@@ -1,5 +1,5 @@
 import { badge } from "../portrait";
-import { activeOwner, arrange, deadline, deliveryInfo, overview, type Column, type Field, type Labels, type Layout,
+import { activeOwner, arrange, columnWidth, deadline, deliveryInfo, orderProducts, overview, type Column, type Field, type Labels, type Layout,
   type Order, type Person, type Selection } from "./data";
 
 export interface TableContext {
@@ -33,7 +33,7 @@ function displayCell(order: Order, key: string, today: string, ctx: TableContext
     `<span class="np-person">${badge(id||"",name,22)}${primary(name)}</span>`;
   switch (key) {
     case "name":
-      return primary(order.name) + secondary([order.sourceQuote.code, order.sourceQuote.version].filter(Boolean).join(" · "));
+      return primary(orderProducts(order) || "—");
     case "stage":
       return stage(order.stage) + secondary(order.currentNode !== stages[order.stage]?.label ? order.currentNode : "");
     case "actor": {
@@ -67,6 +67,7 @@ const previewIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0
 export function density(width: number) {
   return width < 736 ? "split" : width < 982 ? "laptop" : "full";
 }
+const settingsWidth = 36;
 function columnGroups(ctx: TableContext, fields: string, layout: Layout) {
   if (fields !== "all") return [{
     label: ctx.groups[fields].label, columns: arrange(columnsFor(ctx, fields), layout).filter(column => !column.hidden)
@@ -90,7 +91,7 @@ export function exportRows(ctx: TableContext, orders: Order[], fields: string, l
     const stage = ctx.stages[order.stage]?.label;
     const delivery = deliveryInfo(order);
     const overviewValues: Record<string, string | number> = {
-      name: join(order.name, order.sourceQuote.code, order.sourceQuote.version),
+      name: orderProducts(order),
       stage: join(stage, order.currentNode !== stage ? order.currentNode : ""),
       actor: ctx.person(actor, actor === order.owner ? order.ownerName : undefined),
       due: order.due ?? "",
@@ -117,41 +118,56 @@ export function renderRows(ctx: TableContext, orders: Order[], selection: Select
   const size = compact && !layout.length ? density(table.parentElement!.clientWidth || 1000) : "full";
   table.dataset.density = size;
   const narrow = size !== "full";
-  const split = size === "split";
-  const widthsByKey: Record<string, number> = { stage: 108, actor: 101, due: 106, delivery: 117, amount: 122 };
+  const widthsByKey: Record<string, number> = { name: 132, stage: 108, actor: 101, due: 106, delivery: 117, amount: 122 };
   const columns = grouped.flatMap(group => group.columns)
-    .filter(col => !(narrow && col.key === "name" || split && col.key === "delivery"))
     .map(col => narrow ? { ...col, width: widthsByKey[col.key] ?? col.width } : col);
   const byLine = all || fields === "lines";
-  const pinWidth = narrow ? 166 : compact ? 193 : 168;
+  const pinned = [
+    { key: "id", label: "订单编号", width: narrow ? 152 : 168 },
+    { key: "customer", label: "客户", width: narrow ? 112 : compact ? 126 : 150 },
+  ].map(col => arrange([col], layout)[0]);
+  const widths = [...pinned, ...columns].map(col => col.width);
+  const custom = layout.some(col => col?.key === "id" || col?.key === "customer");
+  if (!custom && columns.length) {
+    const available = table.parentElement!.clientWidth - settingsWidth;
+    const spare = Math.max(0, available - widths.reduce((total, width) => total + width, 0));
+    widths[pinned.length] += spare;
+  }
   table.dataset.layout = fields;
-  table.style.setProperty("--ledger-code-width", pinWidth + "px");
-  table.style.setProperty("--ledger-total", (pinWidth + (compact ? 0 : 150) + columns.reduce((n,c) => n + c.width, 0)) + "px");
+  table.toggleAttribute("data-custom-widths", custom);
+  table.style.setProperty("--ledger-code-width", widths[0] + "px");
+  table.style.setProperty("--ledger-customer-width", widths[1] + "px");
+  table.style.setProperty("--ledger-total", (widths.reduce((total, width) => total + width, 0) + settingsWidth) + "px");
   const header = (label: string, key: string, width: number, cls = "") => {
     const active = sort?.key === key;
     const direction = active ? (sort.direction === 1 ? "ascending" : "descending") : "none";
-    const sortable = !key.startsWith("line.");
+    const sortable = key !== "customer" && !key.startsWith("line.");
     const arrow = active ? (sort.direction === 1 ? "↑" : "↓") : "↕";
-    return `<th scope="col" style="width:${width}px" class="${cls}"${sortable ? ' aria-sort="' + direction + '"' : ""}>` +
-      (sortable ? `<button type="button" data-ol-sort="${esc(key)}" title="按${esc(label)}排序">${esc(label)}<span aria-hidden="true">${arrow}</span></button>` : esc(label)) + "</th>";
+    const content = key === "customer" ? `<span class="ol-customer-heading">${esc(label)}<span data-ol-customer-filter></span></span>` :
+      sortable ? `<button type="button" data-ol-sort="${esc(key)}" title="按${esc(label)}排序">${esc(label)}<span aria-hidden="true">${arrow}</span></button>` : esc(label);
+    const resize = all ? "" : `<span class="ol-resize" role="separator" tabindex="0" aria-orientation="vertical"
+      aria-label="调整${esc(label)}列宽" aria-valuemin="${columnWidth.min}" aria-valuemax="${columnWidth.max}"
+      aria-valuenow="${width}" data-ol-resize="${esc(key)}"></span>`;
+    return `<th scope="col" class="${cls}"${sortable ? ' aria-sort="' + direction + '"' : ""}>${content}${resize}</th>`;
   };
-  const pins = header(compact ? "订单编号 / 客户" : "订单编号", "id", pinWidth, "order-ledger-pin order-ledger-code") +
-    (compact ? "" : header("客户 / 需方", "customer", 150, "order-ledger-pin order-ledger-customer"));
+  const pins = header("订单编号", "id", widths[0], "order-ledger-pin order-ledger-code") +
+    header("客户", "customer", widths[1], "order-ledger-pin order-ledger-customer");
   const aligned = (col: Column) => col.key === "amount" || col.field?.[2] === "money" ? "ol-end" : "";
   // A real colgroup keeps sticky cells aligned with the header even in the multi-row view.
-  let widths = table.querySelector<HTMLTableColElement>("colgroup.ol-widths");
-  if (!widths) {
-    widths = document.createElement("colgroup");
-    widths.className = "ol-widths";
-    table.insertBefore(widths, head);
+  let colgroup = table.querySelector<HTMLTableColElement>("colgroup.ol-widths");
+  if (!colgroup) {
+    colgroup = document.createElement("colgroup");
+    colgroup.className = "ol-widths";
+    table.insertBefore(colgroup, head);
   }
-  widths.innerHTML = [pinWidth, ...(compact ? [] : [150]), ...columns.map(col => col.width)]
+  colgroup.innerHTML = [...widths, settingsWidth]
     .map(width => `<col style="width:${width}px">`).join("");
   head.innerHTML = (all ? `<tr><th colspan="2" class="order-ledger-pin">订单</th>${grouped.map(group =>
-    `<th scope="colgroup" colspan="${group.columns.length}">${esc(group.label)}</th>`).join("")}</tr>` : "") +
-    `<tr>${pins}${columns.map(col => header(col.label, col.key, col.width, aligned(col))).join("")}</tr>`;
+    `<th scope="colgroup" colspan="${group.columns.length}">${esc(group.label)}</th>`).join("")}<th></th></tr>` : "") +
+    `<tr>${pins}${columns.map((col, index) => header(col.label, col.key, widths[pinned.length+index], aligned(col))).join("")}
+      <th scope="col" class="ol-settings-cell"><span data-ol-column-settings></span></th></tr>`;
   if (!orders.length) {
-    rows.innerHTML = `<tr><td class="empty-table" colspan="${columns.length + (compact ? 1 : 2)}">${empty}</td></tr>`;
+    rows.innerHTML = `<tr><td class="empty-table" colspan="${columns.length + pinned.length + 1}">${empty}</td></tr>`;
     return;
   }
   rows.innerHTML = orders.flatMap(order => {
@@ -162,11 +178,12 @@ export function renderRows(ctx: TableContext, orders: Order[], selection: Select
     return lines.map((line, index) => `<tr class="data-row${order.id === selected ? " is-selected" : ""}" data-project="${id}" data-line-index="${index}">
       <td class="order-ledger-pin order-ledger-code"><div class="ol-identity">
         <div><a class="project-trigger" href="${link}" title="打开订单 ${id}">${id}</a>
-        ${compact ? `<small title="${customer}">${customer}</small>${narrow ? `<small class="ol-subproject" title="${esc(order.name)}">${esc(order.name)}</small>` : ""}` : line ? `<small>第 ${index+1} 行</small>` : ""}</div>
+        ${line ? `<small>第 ${index+1} 行</small>` : ""}</div>
         <button class="ol-preview" type="button" aria-haspopup="dialog" aria-label="快速预览 ${id}" title="快速预览（空格）">${ctx.directDetails ? quickViewIcon : previewIcon}</button>
       </div></td>
-      ${compact ? "" : `<td class="order-ledger-pin order-ledger-customer">${customer}</td>`}
-      ${columns.map(col => `<td class="${aligned(col)}">${col.field ? ctx.field(order, col.field, line) : displayCell(order, col.key, today, ctx)}${split && col.key === "amount" ? `<small>${esc(deliveryInfo(order).label)}</small>` : ""}</td>`).join("")}
+      <td class="order-ledger-pin order-ledger-customer" title="${customer}">${customer}</td>
+      ${columns.map(col => `<td class="${aligned(col)}">${col.field ? ctx.field(order, col.field, line) : displayCell(order, col.key, today, ctx)}</td>`).join("")}
+      <td class="ol-settings-cell" aria-hidden="true"></td>
     </tr>`);
   }).join("");
 }

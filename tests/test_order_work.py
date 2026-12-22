@@ -13,7 +13,7 @@ class OrderWorkTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        path = Path(folder.name) / "order.sqlite3"
+        path = self.path = Path(folder.name) / "order.sqlite3"
         wb.init(path)
         self.db = wb.connect(path)
         self.addCleanup(self.db.close)
@@ -21,6 +21,9 @@ class OrderWorkTest(unittest.TestCase):
             people, self.source = seed(self.db)
         self.seller, self.reviewer = people["001"], people["grid-supervisor"]
         self.engineer, self.outside, self.admin = people["002"], people["grid-external"], people["000"]
+        self.tech_lead = people["grid-tech-lead"]
+        self.db.preview_fulfillment = {"technicalDispatcher": {self.tech_lead.username},
+                                       "technicalReviewer": {self.tech_lead.username}}
         self.number = NUMBER
 
     def case(self, actor=None):
@@ -50,9 +53,10 @@ class OrderWorkTest(unittest.TestCase):
         self.confirm()
         self.act(self.reviewer, "approve")
 
-    def assign_task(self, lines=None, **values):
-        self.act(self.seller, "handoff", deadline="2027-01-01", note="核对", lines=lines or ["0"], **values)
-        return self.case().data["tasks"][-1]["id"]
+    def dispatch_technical(self, task=None):
+        task = task or self.case().data["tasks"][0]["id"]
+        self.act(self.tech_lead, "acceptTechnical", ref=task)
+        self.act(self.tech_lead, "assignTechnical", ref=task, person=self.engineer.id)
 
     def upload(self, category, name, content):
         self.act(self.seller, "upload", category=category, filename=name, content=base64.b64encode(content).decode())
@@ -126,7 +130,7 @@ class OrderWorkTest(unittest.TestCase):
             )
         self.upload("合同资料", "后补合同.pdf", b"%PDF-1.4\n%%EOF")
         self.act(self.reviewer, "approve")
-        self.assertEqual(self.case().phase, "approved")
+        self.assertEqual(self.case().phase, "working")
         self.assertEqual(self.case().values["contractNumber"], "HT-LATE-REPLACEMENT")
 
     def test_change_decision_and_source_preservation(self):
@@ -148,11 +152,43 @@ class OrderWorkTest(unittest.TestCase):
                 {**self.source,"lines":self.source["lines"][:1]}]})
 
     def test_handoff_and_technical_visibility(self):
-        self.approve()
-        self.deny(self.seller, "handoff", lines=["0"], person=self.outside.id, deadline="2027-01-02", note="图纸")
-        task = self.assign_task()
+        self.confirm()
+        self.assertEqual(work.inbox(self.db, wb.COMPANY, self.engineer)["items"], [])
+        approval = self.payload(self.reviewer, "approve")
+        self.send(self.reviewer, approval)
+        self.send(self.reviewer, approval)
+        case = self.case()
+        record, = case.data["tasks"]
+        task = record["id"]
+        self.assertEqual(record["lines"], [0, 1])
+        self.assertEqual(record["person"], "")
+        self.assertEqual(work.current_node(case), ("待技术主管接收", ""))
+        self.assertEqual(work.inbox(self.db, wb.COMPANY, self.engineer)["items"], [])
+        supervisor_queue = work.inbox(self.db, wb.COMPANY, self.tech_lead)
+        self.assertTrue(supervisor_queue["supervisor"])
+        self.assertEqual([item["task"]["id"] for item in supervisor_queue["items"]], [task])
+        self.assertFalse(work.sales_todos(case))
+        self.deny(self.engineer, "take", ref=task)
+        self.deny(self.reviewer, "acceptTechnical", ref=task)
+        self.deny(self.tech_lead, "assignTechnical", ref=task, person=self.engineer.id)
+        self.act(self.tech_lead, "acceptTechnical", ref=task)
+        self.assertEqual(work.current_node(self.case()), ("待技术主管分配", self.tech_lead.id))
+        self.assertEqual(work.inbox(self.db, wb.COMPANY, self.engineer)["items"], [])
+        self.deny(self.tech_lead, "assignTechnical", ref=task, person=self.outside.id)
+        self.deny(self.tech_lead, "assignTechnical", ref=task, person=self.engineer.id, drawingDeadline="2027-02-30T15:30")
+        self.act(self.tech_lead, "assignTechnical", ref=task, person=self.engineer.id, drawingDeadline="2027-01-01T15:30")
+        self.assertEqual(work.current_node(self.case()), ("待技术人员接收", self.engineer.id))
+        for actor in (self.tech_lead, self.engineer):
+            row, = work.technical_report(self.db, wb.COMPANY, actor)["items"]
+            self.assertEqual(row["deadline"], "2027-01-01T15:30")
+        self.assertEqual(work.technical_report(self.db, wb.COMPANY, self.engineer)["supervisor"], False)
+        with self.assertRaises(wb.Problem):
+            work.technical_report(self.db, wb.COMPANY, self.reviewer)
+        self.assertEqual(work.inbox(self.db, wb.COMPANY, self.tech_lead)["items"], [])
+        self.assertNotIn("handoff", work.sales_actions(case))
         self.deny(self.seller, "handoff", lines=["0"], deadline="2027-01-02", note="重复")
         view = work.inbox(self.db, wb.COMPANY, self.engineer)
+        self.assertEqual([item["task"]["id"] for item in view["items"]], [task])
         for name in ("amount","unitPrice","contractNumber","comments","changeLog"):
             self.assertNotIn(name, json.dumps(view))
         self.deny(self.engineer, "finish", ref=task, note="未接收")
@@ -160,11 +196,41 @@ class OrderWorkTest(unittest.TestCase):
         self.act(self.engineer, "return", ref=task, note="补件")
         self.act(self.seller, "supplement", ref=task, note="补齐")
         self.act(self.engineer, "finish", ref=task, note="核对")
-        self.assertEqual(work.available_lines(self.case()), [1])
-        task = self.assign_task(["1"], person=self.engineer.id)
+        self.assertEqual(work.available_lines(self.case()), [])
+        self.assertEqual(self.case().phase, "technicalReview")
+        self.assertIsNone(self.case().data.get("production"))
+
+    def test_bound_design_role_can_pick_up_assigned_work(self):
+        self.approve()
+        self.dispatch_technical()
+        roles = work.OFFICE_ROLES
+        policy = work.Policy(self.engineer.id, wb.COMPANY, "技术", self.engineer.team,
+                             {"design": roles["design"]}, crew="设计组")
+        policy.units = {self.engineer.id: ("技术", "设计组")}
+        self.db.staff_policy = policy
+        self.addCleanup(delattr, self.db, "staff_policy")
+
+        item, = work.inbox(self.db, wb.COMPANY, self.engineer)["items"]
+        task = item["task"]["id"]
+        self.deny(self.engineer, "finish", ref=task, note="尚未接收")
         self.act(self.engineer, "take", ref=task)
-        self.act(self.engineer, "finish", ref=task, note="已核")
-        self.assertEqual(self.case().phase,"done")
+        self.act(self.engineer, "finish", ref=task, note="图纸核对完毕")
+
+    def test_startup_recovers_previously_approved_order_once(self):
+        self.approve()
+        case = self.case()
+        case.data.update(phase="approved", tasks=[])
+        with self.db:
+            work.save_case(case)
+        wb.init(self.path)
+        case = self.case()
+        task, = case.data["tasks"]
+        self.assertTrue(task["automatic"])
+        self.assertEqual(task["lines"], [0, 1])
+        self.assertEqual(work.current_node(case)[0], "待技术主管接收")
+        with self.db:
+            work.route_previously_approved(self.db, wb.COMPANY)
+        self.assertEqual(self.case().data["tasks"], [task])
 
     def assign_factory_in_fixture(self, actor):
         data = self.case().data
@@ -193,10 +259,10 @@ class OrderWorkTest(unittest.TestCase):
         self.assertEqual(self.case().phase, "draft")
 
     def test_files_scoped_versions_and_task_pinning(self):
-        self.approve()
         original = self.upload("技术资料", "原图.pdf", b"%PDF-1.4")
         private = self.upload("合同资料", "合同.txt", b"private")
-        self.assign_task(files=[original])
+        self.approve()
+        self.dispatch_technical()
         updated = self.upload("技术资料", "原图.pdf", b"%PDF-1.5")
         self.assertFalse(self.case().data["files"][0]["current"])
         self.assertEqual(work.download(self.db,wb.COMPANY,self.engineer,original)[1], b"%PDF-1.4")
@@ -214,7 +280,7 @@ class OrderWorkTest(unittest.TestCase):
             wb.quote_flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion":1, "orders":[self.source]})
         self.approve()
         self.assertIn(0,work.source_drawings(self.case()))
-        self.assign_task(originals="on")
+        self.dispatch_technical()
         task, = work.inbox(self.db, wb.COMPANY, self.engineer)["items"]
         attachment, = task["work"]["files"]
         self.assertEqual(attachment["revision"],"B1")

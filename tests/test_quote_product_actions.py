@@ -69,7 +69,7 @@ class QuoteProductTests(unittest.TestCase):
 
     def test_ja_je_door_values_survive_copy(self):
         stock = self.doc["lines"][0]["fields"]
-        for series in ("JA", "JE"):
+        for series in ("AE", "JA", "JE"):
             for door in ("LEFT_SINGLE", "RIGHT_SINGLE", "DOUBLE"):
                 with self.subTest(series=series, door=door):
                     shape = "DOUBLE" if door == "DOUBLE" else "SINGLE"
@@ -138,14 +138,31 @@ class QuoteProductTests(unittest.TestCase):
         self.assertTrue(records)
         for row in records:
             for material in row["material"].split("/"):
-                with self.subTest(series=row["series"], serial=row["serial"], material=material):
-                    fields = {key: str(row[key]) for key in ("series", "width", "depth", "height")}
-                    fields.update(material=material, quantity="2")
-                    result = wb.quick_quote.calculate_sales(self.db, wb.COMPANY, [
-                        (self.doc["lines"][0], {"fields": fields, "factor": 0.5})])
-                    unit = wb.quick_quote.money(Decimal(row["unitPrice"]))
-                    self.assertEqual(result["lines"][0]["unitPrice"], float(unit))
-                    self.assertEqual(result["total"], float(2 * wb.quick_quote.money(unit / 2)))
+                for series in ("AE", "JA", "JE"):
+                    with self.subTest(series=series, source=row["series"], serial=row["serial"], material=material):
+                        fields = {key: str(row[key]) for key in ("width", "depth", "height")}
+                        fields.update(series=series, material=material, quantity="2")
+                        result = wb.quick_quote.calculate_sales(self.db, wb.COMPANY, [
+                            (self.doc["lines"][0], {"fields": fields, "factor": 0.5})])
+                        unit = wb.quick_quote.money(Decimal(row["unitPrice"]))
+                        self.assertEqual(result["lines"][0]["unitPrice"], float(unit))
+                        self.assertEqual(result["lines"][0]["type"], "AE")
+                        self.assertEqual(result["total"], float(2 * wb.quick_quote.money(unit / 2)))
+
+    def test_ae_pool_matches_nearest_size_across_original_series(self):
+        for series, width, height, depth, reference, expected in (
+            ("JA", "600", "801", "210", "600 × 800 × 210", 76714),
+            ("JE", "200", "301", "155", "200 × 300 × 155", 25312),
+        ):
+            with self.subTest(series=series):
+                fields = {"series": series, "width": width, "height": height, "depth": depth,
+                          "material": "SECC", "quantity": "1"}
+                line = self.doc["lines"][0]
+                result = wb.quick_quote.calculate_sales(self.db, wb.COMPANY, [
+                    (line, {"fields": fields, "factor": 1})])
+                self.assertIn("AE · SECC", result["discounted"][0]["specification"])
+                self.assertIn(reference, result["discounted"][0]["specification"])
+                self.assertEqual(result["priceAudit"][line["key"]]["cabinetCents"], expected)
 
     def generate(self):
         rows = []
@@ -237,6 +254,29 @@ class QuoteProductTests(unittest.TestCase):
         self.assertEqual(saved["productFreightCents"], pricing["productFreightCents"])
         self.assertEqual([response["result"]["priceAudit"][key]["factor"] for key in KEYS], [0.45, 0, 0.45])
         self.assertTrue(all(line["status"] == "confirmed" for line in response["selection"]["lines"]))
+
+    def test_unified_ae_discount_applies_to_new_and_legacy_cabinets(self):
+        series = ["JA", "JE", "AE"]
+        lines = self.confirmation_inputs(series)
+        lines[2]["configuration"]["frontDoor"] = "RIGHT_SINGLE"
+        with self.db:
+            old = wb.confirm_sales_calculation(self.db, QUOTE, {"lines": lines, "pricing": {
+                "revision": 0, "seriesDiscountFactors": {"JA": 0.65, "JE": 0.75},
+            }})
+        self.doc = old["selection"]
+        self.assertEqual([old["result"]["priceAudit"][key]["factor"] for key in KEYS], [0.65, 0.75, 0.5])
+        lines = self.confirmation_inputs(series)
+        lines[2]["configuration"]["frontDoor"] = "RIGHT_SINGLE"
+        with self.db:
+            merged = wb.confirm_sales_calculation(self.db, QUOTE, {"lines": lines, "pricing": {
+                "revision": 1, "seriesDiscountFactors": {"AE": 0.6},
+            }})
+        self.assertEqual([merged["result"]["priceAudit"][key]["factor"] for key in KEYS], [0.6, 0.6, 0.6])
+        snapshot = wb.review_snapshot(merged["selection"])
+        self.assertEqual(snapshot["productDiscountFactors"], dict.fromkeys(KEYS, 0.6))
+        fields = merged["selection"]["lines"][2]["fields"]
+        self.assertEqual((fields["series"], fields["model"], fields["frontDoor"]), ("AE", "AE_SINGLE", "RIGHT_SINGLE"))
+        self.assertIn("右单门", fields["quoteRemark"])
 
     def test_series_discounts_share_factors_without_sharing_freight(self):
         series = ["JA", "JA", "JE"]

@@ -974,6 +974,36 @@
     .business-table .business-col-customer { min-width: 132px; }
     .business-table .business-col-project { min-width: 174px; }
     .business-table .business-col-issue { min-width: 190px; }
+    .finance-orders-scroll { max-height: min(66vh, 700px); overflow: auto; }
+    .finance-orders .business-table { min-width: 770px; }
+    .finance-orders .business-table tbody td { padding-block: 9px; }
+    .finance-orders .business-table tbody tr:last-child td { border-bottom: 0; }
+    .finance-orders .finance-order-select { min-height: 28px; padding-inline: 7px; color: var(--accent); white-space: nowrap; }
+    .finance-orders .finance-order-select[aria-pressed="true"] { background: var(--selected); }
+    .finance-orders .finance-orders-empty { padding: 24px 16px; text-align: center; color: var(--secondary); }
+    .finance-order-identity, .finance-column-heading { display: inline-flex; align-items: center; gap: 6px; }
+    .finance-order-identity input, #finance-select-all { margin: 0; accent-color: var(--accent); cursor: pointer; }
+    .finance-order-identity input:disabled, #finance-select-all:disabled { cursor: default; }
+    .finance-column-action {
+      display: inline-grid; place-items: center; inline-size: 26px; block-size: 26px; padding: 0;
+      border: 0; border-radius: var(--workspace-control-radius); color: var(--secondary); background: transparent; cursor: pointer;
+    }
+    .finance-column-action:is([aria-pressed="true"], [aria-expanded="true"], :hover) { color: var(--accent); background: var(--selected); }
+    .finance-column-action:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+    .finance-column-action [data-sort-arrow] { opacity: .45; }
+    .finance-column-action[aria-pressed="false"] [data-sort-arrow],
+    th[aria-sort="ascending"] [data-sort-arrow="ascending"], th[aria-sort="descending"] [data-sort-arrow="descending"] { opacity: 1; }
+    .finance-filter-options {
+      position: fixed; inset: auto; margin: 0; inline-size: min(248px, calc(100vw - 24px)); max-block-size: min(300px, 54dvh);
+      overflow: auto; padding: 4px; border: 1px solid var(--edge); border-radius: var(--workspace-control-radius);
+      color: var(--text); background: var(--raised); box-shadow: var(--queue-card-shadow);
+    }
+    .finance-filter-options button {
+      display: block; width: 100%; min-height: var(--workspace-control-height); padding: 4px 8px; border: 0;
+      border-radius: var(--workspace-control-radius); color: inherit; background: transparent; text-align: start; font: inherit; cursor: pointer;
+    }
+    .finance-filter-options button:is([aria-pressed="true"], :hover) { color: var(--accent); background: var(--selected); }
+    .finance-filter-options button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
     .business-table.is-compact { min-width: 0; margin-top: 2px; }
     .business-table.is-compact th { position: static; }
     .business-table.is-compact td { padding: 9px 10px; }
@@ -1004,7 +1034,6 @@
     .business-record-top { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; }
     .business-record-top .sales-record-path { flex: 1; }
     #business-record-code { min-width: 0; overflow-wrap: anywhere; }
-    #contract-record-create { flex: none; }
     #business-record-kind:focus { outline: none; }
     .business-record-title-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; }
     .business-record-identity { display: grid; gap: 3px; min-width: 0; }
@@ -1086,8 +1115,8 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=sales-orders-20261215b">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-discount-type-20261217">
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=material-list-20261219">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=opportunity-followup-fields">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=ae-sales-20261222">
   <link rel="stylesheet" href="/workbench-toolbar.css?v=order-workflow-20261216">
   <script defer src="/workbench-toolbar.js?v=toolbar-states-20261216"></script>
 </head>
@@ -1152,9 +1181,9 @@
       <template id="sales-workspace-template">
         <article class="sales-workspace">
           <div class="sales-workspace-grid">
-            <aside class="sales-workspace-products" aria-label="报价产品">
+            <aside class="sales-workspace-products" aria-label="产品">
               <header class="sales-workspace-products-heading">
-                <h2 tabindex="-1">报价产品</h2>
+                <h2 tabindex="-1">产品</h2>
                 <small data-field="lineCount">1 项</small>
                 <div class="quote-product-tools" hidden>
                   <button type="button" class="button quote-product-add" data-workspace-add-product aria-label="添加产品" title="添加产品">
@@ -1342,6 +1371,8 @@
           <button type="button" class="button" id="sales-output-related" aria-haspopup="dialog" aria-controls="sales-output-related-dialog">关联查询</button>
           <button type="button" class="button" id="sales-review-details" aria-controls="sales-record-content" aria-expanded="false" hidden>报价详情</button>
           <button type="button" class="button" id="sales-output-generate">生成报价单</button>
+          <button type="button" class="button" id="sales-output-technical-costing" aria-haspopup="dialog" disabled>申请技术核算</button>
+          <button type="button" class="button" id="sales-output-previous-review" hidden>上一轮报价单</button>
           <button type="button" class="button" id="sales-output-check-freight" hidden>核对历史运费</button>
           <button type="button" class="button" id="sales-output-save-review" hidden>保存修改</button>
           <span class="sales-output-disabled" id="sales-output-review"
@@ -1530,11 +1561,7 @@
             <div id="home-recent-quotes"></div>
           </div>
           <div id="home-task-desktop">
-            <div id="home-quote-followup">
-              <div class="home-quote-stack">
-                <section class="home-quote-card home-quote-tools" id="home-quote-tools" aria-labelledby="home-shortcuts-title"></section>
-              </div>
-            </div>
+            <div id="home-quote-followup"></div>
           </div>
           <div id="home-pipeline"></div>
         </div>
@@ -1576,8 +1603,12 @@
             <span class="queue-count" id="order-data-status" role="status"></span>
             <input type="file" id="order-import-file" accept=".json,application/json" hidden>
             <button type="button" class="button" id="order-import" hidden>导入订单</button>
-            <button type="button" class="button" id="order-refresh">更新</button>
-            <button type="button" class="button" id="order-excel-export" hidden disabled>导出 Excel</button>
+            <button type="button" class="button icon-button" id="order-refresh" aria-label="更新订单" title="更新订单">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-14-4M4 14a8 8 0 0 0 14 4"/></svg>
+            </button>
+            <button type="button" class="button icon-button" id="order-excel-export" aria-label="导出 Excel" title="导出 Excel" hidden disabled>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+            </button>
           </div>
         </header>
 
@@ -1782,8 +1813,6 @@
               <span aria-hidden="true">›</span>
               <strong id="business-record-kind" aria-current="page" tabindex="-1">详情</strong>
             </nav>
-            <div id="contract-record-create" hidden></div>
-            <div id="order-business-action" hidden></div>
             <div id="fo-new-case" hidden></div>
           </div>
           <div class="business-record-title-row" id="business-record-summary">
@@ -1833,23 +1862,13 @@
         </div>
         <section id="finance-record-bar" class="sales-output-bar" aria-label="开票操作栏" hidden>
           <div class="sales-output-actions">
-            <div class="sales-output-navigation" role="group" aria-label="开票翻页">
-              <button type="button" class="button icon-button" id="finance-record-picker" data-document-picker aria-label="开票列表" title="开票列表" aria-haspopup="dialog" aria-controls="document-picker" aria-expanded="false">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><use href="#document-picker-icon"></use></svg>
-              </button>
-              <button type="button" class="button icon-button" data-finance-nav="first" aria-label="首条开票记录" title="首条开票记录"><span aria-hidden="true">≪</span></button>
-              <button type="button" class="button icon-button" data-finance-nav="previous" aria-label="上一条开票记录" title="上一条开票记录"><span aria-hidden="true">‹</span></button>
-              <span id="finance-record-position" class="sales-output-position tabular" aria-live="polite"></span>
-              <button type="button" class="button icon-button" data-finance-nav="next" aria-label="下一条开票记录" title="下一条开票记录"><span aria-hidden="true">›</span></button>
-              <button type="button" class="button icon-button" data-finance-nav="last" aria-label="末条开票记录" title="末条开票记录"><span aria-hidden="true">≫</span></button>
-            </div>
             <button type="button" class="button" id="finance-document-related" aria-haspopup="dialog" aria-controls="sales-output-related-dialog">关联查询</button>
             <button type="button" class="button" id="finance-voucher-tab" aria-pressed="false">票据</button>
+            <button type="button" class="button" id="finance-batch-open" aria-haspopup="dialog" aria-controls="ow-dialog" hidden>登记开票</button>
             <div class="sales-output-tools">
-              <button type="button" class="button" id="finance-batch-open" aria-haspopup="dialog" aria-controls="ow-dialog" hidden>批量登记开票</button>
-              <button type="button" class="button icon-button" id="finance-filter-open" aria-label="筛选开票记录" title="筛选开票记录" aria-haspopup="dialog" aria-controls="finance-customer-filter" aria-pressed="false">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16l-6 7v5l-4 2v-7z"/></svg>
-              </button>
+              <label class="button icon-button" id="finance-select-all-control" title="全选当前列表的可开票订单">
+                <input type="checkbox" id="finance-select-all" aria-label="全选可开票订单" disabled>
+              </label>
               <button type="button" class="button icon-button" id="finance-record-export" aria-label="导出全部开票台账为 Excel" title="导出全部开票台账为 Excel" disabled>
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
               </button>
@@ -1882,6 +1901,7 @@
           </div>
         </section>
         <div id="business-record-body"></div>
+        <div id="contract-create-root"></div>
         <dialog id="contract-review-dialog" class="ow-dialog arc-workbench-theme" aria-labelledby="contract-review-title"></dialog>
         <dialog id="contract-send-dialog" class="ow-dialog arc-workbench-theme" aria-labelledby="contract-send-title">
           <form id="contract-send-form" class="ow-form">
@@ -1905,7 +1925,7 @@
           </form>
         </dialog>
       </section>
-    <section id="order-hub" aria-label="订单履约" hidden></section>
+    <section id="order-hub" aria-label="订单办理" hidden></section>
     <section id="order-sales-report" aria-label="数据报表" hidden></section>
       <section id="order-record" aria-labelledby="detail-title" hidden>
         <header class="order-record-heading">
@@ -1999,24 +2019,6 @@
     <p id="selection-status" class="sr-only" role="status"></p>
   </div>
 
-      <dialog id="finance-customer-filter" class="ow-dialog ow-compact arc-workbench-theme" aria-labelledby="finance-filter-title">
-        <form class="ow-form">
-          <header><h2 id="finance-filter-title">筛选开票记录</h2></header>
-          <section class="ow-fields">
-            <label class="ow-field ow-wide"><span>开票状态</span>
-              <select id="finance-status-value" aria-describedby="finance-status-hint">
-                <option value="">全部状态</option>
-                <option value="issued">已开票</option>
-                <option value="unissued">未开票</option>
-              </select>
-              <small id="finance-status-hint">「已开票」包含部分开票的订单。</small>
-            </label>
-            <label class="ow-field ow-wide"><span>客户</span><select id="finance-customer-value"></select></label>
-          </section>
-          <footer><button type="button" class="ow-btn" id="finance-filter-cancel">取消</button>
-            <button type="submit" class="ow-btn ow-primary">应用</button></footer>
-        </form>
-      </dialog>
       <dialog id="order-contract-dialog" class="ow-dialog arc-workbench-theme" aria-labelledby="order-contract-title">
         <form id="order-contract-form" class="ow-form">
           <header>
@@ -2093,14 +2095,14 @@
   <script src="/staff-accounts.js"></script>
   <script src="/staff-management.js"></script>
   <script src="/staff-directory.js"></script>
-  <link rel="stylesheet" href="/order-fulfillment.css?v=sales-report-layout-20261215b">
-  <script src="/order-fulfillment.js?v=finance-status-20261217"></script>
-  <script src="/order-work.js?v=finance-status-20261217"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=material-list-20261219"></script>
+  <link rel="stylesheet" href="/order-fulfillment.css?v=invoice-registration">
+  <script src="/order-fulfillment.js?v=invoice-table-selection"></script>
+  <script src="/order-work.js?v=invoice-registration"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=ae-sales-20261222"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=progress-20261218"></script>
-  <script src="/sales-workbench/workbench-home.js?v=overdue-batch-alert-20261217"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=technical-costing-fields"></script>
+  <script src="/sales-workbench/workbench-home.js?v=sales-todo-quoted"></script>
   <script>
     "use strict";
 
@@ -2215,17 +2217,16 @@
     ledger.head.hidden = true;
     const businessRecord = byId("business-record");
     const orderBusiness = byId("order-business");
-    const renderBusinessAction = window.WorkbenchArcScope.mountBusinessAction(byId("order-business-action"));
-    const renderContractAction = window.WorkbenchArcScope.mountBusinessAction(byId("contract-record-create"));
+    const renderContractAction = window.WorkbenchArcScope.mountBusinessAction(byId("contract-create-root"));
     const orderSalesReport = byId("order-sales-report");
     const orderHub = byId("order-hub");
     const fulfillment = window.NodoOrders.fulfillment;
     const renderComplaintTrigger = window.WorkbenchArcScope.mountComplaintTrigger(byId("fo-new-case"),
       () => fulfillment.newCase(fulfillmentOrders()));
     const fulfillmentOrders = () => (workbenchData.salesOrders || []).filter(o=>o.work?.ops && isSalesOrder(o));
-    function refreshHub() {
-      fulfillment.hub(orderHub,fulfillmentOrders(),"order-delivery",
-        orderSourceState(),()=>salesWorkbench.refreshOrders(),shortcutsHref);
+    function refreshAssignedOrder() {
+      const route = new URLSearchParams(location.search);
+      fulfillment.assignedOrder(orderHub, dashboardHref, route.get("factoryTask"));
     }
     const renderQuoteReport = window.WorkbenchArcScope?.mountQuoteReport?.(orderSalesReport);
     const homeView = { page: byId("home-workbench") };
@@ -2265,6 +2266,13 @@
     }
     addWorkspaceModule("dashboard", "工作台", { view: "dashboard" });
     if (!canUseSales || framePreview) addWorkspaceModule("all", "订单管理", {});
+    if (canUseSales && !framePreview) {
+      addWorkspaceModule("newQuote", "新建报价", { view: "dashboard", newQuote: "1" });
+      addWorkspaceModule("newCustomer", "新建客户", { role: "sales", view: "customers", newCustomer: "1" });
+      if (isSalesSupervisor) addWorkspaceModule("orders", "全部订单", { scope: "all" });
+      addWorkspaceModule("contracts", "新建合同", { view: "order-contracts", newContract: "1" });
+      addWorkspaceModule("newOpportunity", "新建商机", { view: "dashboard", newOpportunity: "1" });
+    }
     if (canUseSales || framePreview) {
       addWorkspaceModule("reports", "数据报表", { view: "order-sales" });
       addWorkspaceModule("prices", "价格库", { view: "prices" });
@@ -2451,7 +2459,7 @@
       return Math.max(0, record.total - record.billed);
     }
     function invoiceStatus(record) {
-      return record.invoiceStatus || (record.billed <= 0 ? "待开票" : invoiceBalance(record) ? "部分开票" : "已开票");
+      return invoiceBalance(record) ? "待开票" : "已开票";
     }
     function businessComplaintOverdue(record) {
       return Boolean(record.due) && record.status !== "已关闭" && record.due < businessToday();
@@ -2460,7 +2468,9 @@
       return record.status === "已关闭" ? 3 : Math.max(0, complaintStages.indexOf(record.status));
     }
     function complaintStatus(record) {
-      return record.status === "已关闭" ? businessPill("完成", "green") : businessPill(record.status || "待受理");
+      if (record.status === "已关闭") return businessPill("完成", "green");
+      if (record.status === "待验证") return businessPill("待客户确认", "lavender");
+      return businessPill(record.status || "待受理");
     }
 
     const orderBusinessViews = {
@@ -2563,6 +2573,7 @@
       controls: "project-rows", variant: "workbench"
     });
     let dashboardOrders = [];
+    let salesViewOwner = "";
     const listStages = () => state.orders ? orderStages : stages;
     const orderDataActions = byId("order-data-actions");
     const orderDemoStatus = byId("order-demo-status");
@@ -2575,13 +2586,12 @@
     let exportingOrders = false;
     const orderActionHeader = orderDataActions.parentElement;
     const homeOrdersAnchor = "#home-pipeline";
-    const shortcutsAnchor = "#home-quote-tools";
-    const shortcutsHref = workspaceDestination({ view: "dashboard" }, location.pathname) + shortcutsAnchor;
+    const dashboardHref = workspaceDestination({ view: "dashboard" }, location.pathname);
     const orderListHome = byId("order-list-home");
-    orderListHome.href = shortcutsHref;
+    orderListHome.href = dashboardHref;
     orderListHome.addEventListener("click", navigateWorkspace);
     const businessParent = byId("business-parent");
-    businessParent.href = canUseSales ? shortcutsHref : technicalOrderHref();
+    businessParent.href = canUseSales ? dashboardHref : technicalOrderHref();
     businessParent.textContent = canUseSales ? "工作台" : "订单管理";
     businessParent.addEventListener("click", navigateWorkspace);
 
@@ -2626,7 +2636,7 @@
       const data = orderDesk.exportData();
       if (!data) return;
       exportingOrders = orderExcelExport.disabled = true;
-      orderExcelExport.textContent = "正在导出…";
+      orderExcelExport.setAttribute("aria-busy", "true");
       try {
         await downloadGridWorkbook("订单流转", data.headers, data.rows);
       } catch {
@@ -2634,7 +2644,7 @@
       } finally {
         exportingOrders = false;
         orderExcelExport.disabled = !orderExportAvailable;
-        orderExcelExport.textContent = "导出 Excel";
+        orderExcelExport.removeAttribute("aria-busy");
       }
     });
     orderImport.hidden = !isSalesSupervisor;
@@ -2743,6 +2753,11 @@
       return workbenchData.salesOrders?.filter(isSalesOrder) ?? [];
     }
 
+    function orderLedgerOwnerMatches(order) {
+      if (!state.orders || !canUseSales) return true;
+      return isSalesSupervisor ? !salesViewOwner || order.owner === salesViewOwner : order.owner === homeOwnerId;
+    }
+
     function orderUrl(id) {
       const url = new URL(location.href);
       url.hash = "";
@@ -2772,6 +2787,7 @@
     function projectsMatchingFilters() {
       const query = state.query.trim().toLowerCase();
       const matches = listRecords().filter(project => {
+        if (!orderLedgerOwnerMatches(project)) return false;
         if (state.role !== "all" && (project.role ?? listStages()[project.stage].role) !== state.role) return false;
         if (state.status !== "all" && project.stage !== state.status) return false;
         if (state.orders) {
@@ -2783,7 +2799,7 @@
         }
         return !query || project.name.toLowerCase().includes(query) || project.id.toLowerCase().includes(query);
       });
-      if (state.orders) return desk.sortOrders(matches, state.sort, orderStages, orderPerson);
+      if (state.orders) return desk.sortOrders(matches, state.sort, orderStages, orderPerson, state.fields);
       if (!state.sort) return matches;
       const { key, direction } = state.sort;
       return matches.sort((a, b) => {
@@ -2884,7 +2900,18 @@
 
     function renderOrderLedger(orders, statuses, today) {
       orderDemoStatus.hidden = !showingDemoOrders();
-      const source = listRecords().filter(scopeFilters[state.scope]);
+      const scoped = listRecords().filter(scopeFilters[state.scope]);
+      const source = scoped.filter(orderLedgerOwnerMatches);
+      const sellers = new Map(scoped.filter(order => order.owner).map(order =>
+        [order.owner, orderPerson(order.owner, order.ownerName)]));
+      const salesView = isSalesSupervisor ? {
+        owner: salesViewOwner,
+        options: [...sellers].map(([id, label]) => ({ id, label })).sort((a,b) => a.label.localeCompare(b.label, "zh-CN")),
+        select: owner => {
+          salesViewOwner = owner;
+          renderTable({ resetScroll: true });
+        }
+      } : undefined;
       const unavailable = orderSourceState() === "unavailable";
       const loading = orderSourceState() === "loading";
       const noData = !source.length && (loading || unavailable || orderSourceState() === "unconnected");
@@ -2895,7 +2922,7 @@
         !source.length ? (state.scope === "mine" ? "暂无分配给我的订单" : "暂无已转单的销售订单") :
         missing ? "暂无可判断「" + textValue(missing.label) + "」的记录" : "没有符合当前条件的订单";
       renderLedgerTags(statuses, source);
-      orderDesk.render({ source, orders, statuses, today, empty, selection: currentSelection() });
+      orderDesk.render({ source, orders, statuses, today, empty, salesView, selection: currentSelection() });
       orderExportAvailable = Boolean(orders.length && !loading && !unavailable);
       orderExcelExport.disabled = exportingOrders || !orderExportAvailable;
       motion?.loading(ui.rows, loading && !orders.length);
@@ -3082,7 +3109,7 @@
     function complaintAction(record, order, primary = false) {
       if (record.status === "待验证" && record.verification?.person === homeOwnerId) {
         return `<button type="button" class="ow-btn${primary ? " ow-primary" : ""}"
-          data-complaint-verify="${textValue(record.id)}" aria-haspopup="dialog">去验证</button>`;
+          data-complaint-verify="${textValue(record.id)}" aria-haspopup="dialog">记录客户确认</button>`;
       }
       const action = fulfillment.caseNext(record.status);
       return order && action ? fulfillment.btn(order, "caseStep", record.id, action, primary) : "";
@@ -3120,7 +3147,7 @@
       const back = byId("business-record-back");
       const fromTodo = history.state?.[todoBusinessOrigin[section]] === "todo";
       back.textContent = fromTodo ? "我的待办" : "工作台";
-      back.href = fromTodo ? workspaceDestination({ view: "dashboard" }, location.pathname) + todoAnchor : shortcutsHref;
+      back.href = fromTodo ? workspaceDestination({ view: "dashboard" }, location.pathname) + todoAnchor : dashboardHref;
     }
 
     function contractListUrl(completed, id) {
@@ -3147,6 +3174,12 @@
       if (record) {
         if (!id) history.replaceState(history.state, "", contractListUrl(completed, record.id));
         renderBusinessRecord(section, record.id, { focus, data: { ...data, records } });
+        const address = new URL(location.href);
+        if (contractDocuments !== undefined && address.searchParams.get("action") === "editReturnedContract") {
+          address.searchParams.delete("action");
+          history.replaceState(history.state, "", address);
+          if (record.canSubmit && record.review?.state === "returned") openContractReview(record, "editTerms");
+        }
       } else {
         restoreBusinessReturnLink(section);
         renderEmptyBusinessDetail("合同管理", loading ? "正在读取合同资料…" : unavailable ? "暂时无法读取合同资料，请点击更新重试。"
@@ -3201,12 +3234,10 @@
     function renderOrderBusiness(section, { focus = true, recordId = "" } = {}) {
       const isFinance = section === "order-finance";
       byId("finance-record-bar").hidden = !isFinance;
-      byId("order-business-action").hidden = !isFinance;
       if (isFinance) {
         renderFinancePage(recordId, focus);
         return;
       }
-      renderBusinessAction(null);
       if (section === "order-complaints" || section === "order-contracts") {
         if (section === "order-contracts") renderContractPage(recordId, focus);
         else renderComplaintPage(recordId, focus);
@@ -3366,7 +3397,7 @@
           const current = complaintStage(record);
           progress.hidden = false;
           progress.innerHTML = complaintStages.map((stage, index) =>
-            `<li${index === current ? ' aria-current="step"' : ""}>${stage}</li>`).join("");
+            `<li${index === current ? ' aria-current="step"' : ""}>${stage === "待验证" ? "待客户确认" : stage}</li>`).join("");
         }
       }
 
@@ -3527,8 +3558,8 @@
       submit.hidden = !visible || !record?.canSubmit;
       submit.onclick = submit.hidden ? null : () => openContractReview(record, "submit");
       toolbar.hidden = !visible;
-      byId("contract-record-create").hidden = !visible;
-      renderContractAction(visible ? { section: "order-contracts", today: businessToday(),
+      renderContractAction(visible ? { today: businessToday(),
+        opener: workspaceSidebar.querySelector('[data-workspace-view="contracts"]'),
         created: showDirectContract, merge: () => openOrderContract({ merge: true }) } : null);
       const buttons = byId("contract-record-actions");
       buttons.replaceChildren();
@@ -3955,52 +3986,76 @@
         </div>`;
     }
 
-    const financeFilterDialog = byId("finance-customer-filter");
-    const financeCustomerValue = byId("finance-customer-value");
-    const financeStatusValue = byId("finance-status-value");
     const financeExport = byId("finance-record-export");
-    const financeStatusLabels = new Map(Array.from(financeStatusValue.options, option => [option.value, option.text]));
+    const financeStatusLabels = new Map([["unissued", "待开票"], ["issued", "已开票"], ["all", "全部状态"]]);
+    const checkedFinanceOrders = new Set();
+    let financeAmountSort = null;
     let exportingFinance = false;
-    function financeCustomerKey(record) {
-      const name = String(record.customer ?? "").normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
-      return record.customerId ? "id:" + record.customerId : name ? "name:" + name : "";
-    }
-    byId("finance-filter-open").onclick = () => {
-      const customers = new Map(businessRecords("order-finance").records.filter(item => item.customer)
-        .map(item => [financeCustomerKey(item), item.customer]));
-      const route = new URLSearchParams(location.search);
-      const selected = route.get("financeCustomer") || "";
-      financeStatusValue.value = route.get("financeStatus") || "";
-      if (financeStatusValue.selectedIndex < 0) financeStatusValue.selectedIndex = 0;
-      financeCustomerValue.replaceChildren(new Option("全部客户", ""),
-        ...[...customers].sort((a, b) => a[1].localeCompare(b[1], "zh-CN")).map(([id, label]) => new Option(label, id)));
-      if (selected && !customers.has(selected)) {
-        financeCustomerValue.add(new Option("已筛选客户（暂无订单）", selected));
-      }
-      financeCustomerValue.value = selected;
-      financeFilterDialog.showModal();
-    };
-    byId("finance-filter-cancel").onclick = () => financeFilterDialog.close();
-    financeFilterDialog.querySelector("form").onsubmit = event => {
-      event.preventDefault();
+    function applyFinanceFilters(customer, status) {
       const url = businessListUrl("order-finance");
-      const filters = { financeCustomer: financeCustomerValue.value, financeStatus: financeStatusValue.value };
+      const filters = { financeCustomer: customer, financeStatus: status === "unissued" ? "" : status };
       for (const [key, value] of Object.entries(filters)) {
         if (value) url.searchParams.set(key, value);
         else url.searchParams.delete(key);
       }
-      financeFilterDialog.close();
       history.replaceState(history.state, "", url);
       renderFinancePage("", false);
-    };
+    }
+    function financeCustomerKey(record) {
+      const name = String(record.customer ?? "").normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+      return record.customerId ? "id:" + record.customerId : name ? "name:" + name : "";
+    }
+    function financeFilterHeading(key, label, options, value, active) {
+      const selected = options.get(value);
+      const buttons = [...options].map(([id, name]) =>
+        `<button type="button" data-finance-filter-value="${textValue(id)}" aria-pressed="${id === value}">${textValue(name)}</button>`
+      ).join("");
+      return `<span class="finance-column-heading">${label}
+        <button type="button" class="finance-column-action" id="finance-filter-${key}" popovertarget="finance-options-${key}"
+          aria-label="筛选${label}" title="${textValue(selected ? label + " · " + selected : "筛选" + label)}" aria-pressed="${active}">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16l-6 7v5l-4 2v-7z"/></svg>
+        </button></span>
+        <div class="finance-filter-options arc-workbench-theme" id="finance-options-${key}" popover="auto"
+          role="dialog" aria-label="筛选${label}">${buttons}</div>`;
+    }
 
-    function switchFinanceRecord(id) {
-      if (id === businessState.recordId) return;
-      const url = businessRecordUrl("order-finance", id);
-      history.replaceState(history.state, "", url);
-      renderFinancePage(id, false);
-      listView.page.scrollTop = 0;
-      showDestination(url.searchParams);
+    function financeSortHeading(key, label) {
+      const direction = financeAmountSort?.key === key ? financeAmountSort.direction : "none";
+      const next = direction === "ascending" ? "降序" : "升序";
+      return `<th scope="col" class="is-end" aria-sort="${direction}">
+        <span class="finance-column-heading">${label}
+          <button type="button" id="finance-amount-sort-${key}" class="finance-column-action" data-finance-sort="${key}"
+            aria-label="${label}${next}排序" title="${label}${next}排序" aria-pressed="${direction !== "none"}">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path data-sort-arrow="ascending" d="M8 20V4m-4 4 4-4 4 4"/>
+              <path data-sort-arrow="descending" d="M16 4v16m-4-4 4 4 4-4"/>
+            </svg>
+          </button>
+        </span></th>`;
+    }
+
+    function updateFinanceSelection(eligible, orders, showVoucher) {
+      const selected = eligible.filter(item => checkedFinanceOrders.has(item.orderId));
+      const selectAll = byId("finance-select-all");
+      byId("finance-select-all-control").hidden = showVoucher;
+      selectAll.disabled = !eligible.length || showVoucher;
+      selectAll.checked = Boolean(eligible.length && selected.length === eligible.length);
+      selectAll.indeterminate = selected.length > 0 && selected.length < eligible.length;
+      byId("business-record-body").querySelectorAll("[data-finance-check]").forEach(box => {
+        box.checked = checkedFinanceOrders.has(box.value);
+      });
+      const register = byId("finance-batch-open");
+      register.hidden = false;
+      register.disabled = !selected.length;
+      register.title = selected.length ? `登记开票 · 已选 ${selected.length} 张订单` : "请先勾选可开票订单";
+      register.onclick = selected.length ? () => {
+        const customers = new Set(selected.map(financeCustomerKey));
+        if (selected.length > 1 && (customers.size !== 1 || customers.has(""))) {
+          window.NodoOrders.notify("批量登记请选择同一客户的订单。");
+          return;
+        }
+        fulfillment.registerInvoice(selected.map(item => orders.get(item.orderId)), selected[0].customer);
+      } : null;
     }
 
     function renderFinancePage(id, focus) {
@@ -4009,76 +4064,77 @@
       const { records: allRecords, loading, unavailable } = data;
       const route = new URLSearchParams(location.search);
       const financeCustomer = route.get("financeCustomer") || "";
-      const status = route.get("financeStatus") || "";
-      const statusLabel = status && financeStatusLabels.get(status);
-      const filtered = Boolean(financeCustomer || statusLabel);
-      const records = allRecords.filter(item =>
-        (!financeCustomer || financeCustomerKey(item) === financeCustomer) &&
-        (!statusLabel || (item.billed > 0) === (status === "issued")));
-      const requestedIndex = id ? records.findIndex(item => item.orderId === id) : -1;
-      const index = requestedIndex < 0 && !loading && records.length && (filtered || !id) ? 0 : requestedIndex;
-      const filter = byId("finance-filter-open");
-      const customerLabel = financeCustomer &&
-        (allRecords.find(item => financeCustomerKey(item) === financeCustomer)?.customer || "已筛选客户");
-      filter.setAttribute("aria-pressed", String(filtered));
-      filter.title = filtered ? [statusLabel, customerLabel].filter(Boolean).join(" · ") : "筛选开票记录";
+      const requestedStatus = route.get("financeStatus");
+      const status = financeStatusLabels.has(requestedStatus) ? requestedStatus : "unissued";
+      const orders = new Map(fulfillmentOrders().map(order => [order.id, order]));
+      const pending = new Set(allRecords.filter(item =>
+        invoiceBalance(item) > 0 && orders.get(item.orderId)?.work.ops.includes("invoice")
+      ).map(item => item.orderId));
+      const records = allRecords.filter(item => {
+        if (financeCustomer && financeCustomerKey(item) !== financeCustomer) return false;
+        if (status === "all") return true;
+        return status === "issued" ? invoiceBalance(item) === 0 : pending.has(item.orderId);
+      });
+      if (financeAmountSort) {
+        const direction = financeAmountSort.direction === "ascending" ? 1 : -1;
+        const amount = financeAmountSort.key === "balance" ? invoiceBalance : record => record.total;
+        records.sort((a, b) => direction * (amount(a) - amount(b)));
+      }
       financeExport.disabled = exportingFinance || !canExportFinance(data);
-      const record = records[index];
-      const order = fulfillmentOrders().find(item => item.id === record?.orderId);
-      const voucher = requestedIndex >= 0 ? route.get("voucher") : null;
+      const voucher = route.get("voucher");
+      const record = (voucher === null ? records : allRecords).find(item => item.orderId === id);
+      const order = orders.get(record?.orderId);
       const voucherTab = byId("finance-voucher-tab");
       voucherTab.disabled = !order;
       voucherTab.setAttribute("aria-pressed", String(voucher !== null && !!order));
       voucherTab.onclick = order ? () => {
         const url = businessRecordUrl(section, order.id);
-        if (voucher === null) {
-          const latest = (order.work.entries || []).findLast(entry => entry.kind === "invoice");
-          url.searchParams.set("voucher", latest?.id || "");
-        }
+        if (voucher === null) url.searchParams.set("voucher", "");
         openWorkspaceDestination(url);
       } : null;
       showBusinessDetail(section, record?.orderId);
       byId("complaint-record-bar").hidden = true;
-      if (record) {
-        if (record.orderId !== id) history.replaceState(history.state, "", businessRecordUrl(section, record.orderId));
-        renderBusinessRecord(section, record.orderId, { focus, data });
-        if (order && voucher !== null) renderInvoiceVoucher(order, voucher);
+      renderContractToolbar(null);
+      restoreBusinessReturnLink(section);
+      const kind = byId("business-record-kind");
+      const showVoucher = Boolean(order && voucher !== null);
+      const eligible = loading || unavailable ? [] : records.filter(item => pending.has(item.orderId));
+      if (!loading && !unavailable) {
+        const eligibleIds = new Set(eligible.map(item => item.orderId));
+        for (const id of checkedFinanceOrders) if (!eligibleIds.has(id)) checkedFinanceOrders.delete(id);
+      }
+      const syncSelection = () => updateFinanceSelection(eligible, orders, showVoucher);
+      const selectAll = byId("finance-select-all");
+      selectAll.onchange = () => {
+        for (const item of eligible) {
+          if (selectAll.checked) checkedFinanceOrders.add(item.orderId);
+          else checkedFinanceOrders.delete(item.orderId);
+        }
+        syncSelection();
+      };
+      kind.textContent = showVoucher ? "票据详情" : "开票订单";
+      const code = byId("business-record-code");
+      code.textContent = showVoucher ? order.id : "";
+      code.nextElementSibling.hidden = !showVoucher;
+      businessRecord.setAttribute("aria-labelledby", showVoucher ? "business-record-code business-record-kind" : "business-record-kind");
+      byId("business-record-summary").hidden = true;
+      document.title = kind.textContent + " · NODO";
+      if (showVoucher) {
+        renderInvoiceVoucher(order, voucher);
       } else {
-        renderContractToolbar(null);
-        restoreBusinessReturnLink(section);
-        renderEmptyBusinessDetail("开票详情", loading ? "正在读取开票资料…" : unavailable ? "暂时无法读取开票资料，请点击更新重试。"
-          : filtered ? "没有符合当前筛选条件的开票记录。" :
-            id ? "找不到该订单的开票资料，或当前账号没有查看权限。" : "暂无开票资料。");
+        const title = status === "issued" ? "已开票订单" : status === "all" ? "全部开票订单" : "待开票订单";
+        const empty = loading ? "正在读取开票资料…" : unavailable ? "暂时无法读取开票资料，请点击更新重试。"
+          : financeCustomer ? "该客户暂无符合条件的订单。" : `暂无${title}。`;
+        const customers = new Map(allRecords.filter(item => item.customer)
+          .map(item => [financeCustomerKey(item), item.customer]));
+        const customerOptions = new Map([["", "全部客户"], ...[...customers].sort((a, b) => a[1].localeCompare(b[1], "zh-CN"))]);
+        if (financeCustomer && !customerOptions.has(financeCustomer)) customerOptions.set(financeCustomer, "已筛选客户");
+        renderFinanceTable(records, record, pending, {
+          title, empty, status, customer: financeCustomer, customerOptions, syncSelection, ready: !loading && !unavailable
+        });
       }
-      const filteredIds = new Set(records.map(item => item.orderId));
-      const eligible = fulfillmentOrders().filter(order => filteredIds.has(order.id) &&
-        order.work.ops.includes("invoice") && order.finance && invoiceBalance(order.finance) > 0);
-      const choices = eligible.map(order => ({ id: order.id, name: order.name, customer: order.customer,
-        balance: formatAmount(invoiceBalance(order.finance) / 100) }));
-      const batch = byId("finance-batch-open");
-      batch.hidden = !financeCustomer;
-      batch.disabled = loading || unavailable || eligible.length < 2;
-      batch.title = eligible.length < 2 ? "该客户需要至少两张可登记开票的订单" : "批量登记同一客户的订单";
-      batch.onclick = () => fulfillment.batchInvoice(eligible, records[0].customer);
-      renderBusinessAction({ section, choices, loading, unavailable, open: switchFinanceRecord });
-
-      byId("finance-record-position").textContent = (index < 0 ? "—" : index + 1) + " / " + records.length;
-      setDocumentPicker(byId("finance-record-picker"), records.map(item => ({
-        code: item.orderId, subject: item.project, context: [item.customer, invoiceStatus(item)].filter(Boolean).join(" · "),
-        current: item === record, href: businessRecordUrl(section, item.orderId).href,
-        select: () => switchFinanceRecord(item.orderId)
-      })));
-      const positions = { first: 0, previous: index - 1, next: index + 1, last: records.length - 1 };
-      for (const button of byId("finance-record-bar").querySelectorAll("[data-finance-nav]")) {
-        const targetIndex = positions[button.dataset.financeNav];
-        const target = records[targetIndex];
-        button.disabled = !target || targetIndex === index;
-        button.onclick = () => {
-          if (!target) return;
-          switchFinanceRecord(target.orderId);
-          if (button.disabled) byId("business-record-kind").focus({ preventScroll: true });
-        };
-      }
+      if (focus) kind.focus({ preventScroll: true });
+      syncSelection();
 
       const related = byId("finance-document-related");
       related.disabled = !order;
@@ -4094,6 +4150,95 @@
         ],
         [["客户", order.customer], ["项目", order.name]]
       ) : null;
+    }
+
+    function renderFinanceTable(records, selected, pending, { title, empty, status, customer, customerOptions, syncSelection, ready }) {
+      const body = byId("business-record-body");
+      const rows = records.map(item => {
+        const balance = invoiceBalance(item);
+        const rowStatus = pending.has(item.orderId) ? "待开票" : balance ? "未开票" : "已开票";
+        const current = item === selected;
+        return `<tr data-finance-order="${textValue(item.orderId)}"${current ? ' class="is-selected"' : ""}>
+          <td><span class="finance-order-identity">
+            <input type="checkbox" data-finance-check value="${textValue(item.orderId)}"
+              aria-label="勾选订单 ${textValue(item.orderId)}"${ready && pending.has(item.orderId) ? "" : " disabled"}>
+            <button type="button" class="button ghost finance-order-select" aria-pressed="${current}">${textValue(item.orderId)}</button>
+          </span></td>
+          <td>${textValue(item.customer || "—")}</td><td>${textValue(item.project || "—")}</td>
+          <td class="is-end business-num">${businessMoney(item.total / 100)}</td>
+          <td class="is-end business-num">${businessMoney(balance / 100)}</td>
+          <td>${businessPill(rowStatus)}</td></tr>`;
+      }).join("");
+      body.innerHTML = `<section class="business-card finance-orders">
+        <div class="finance-orders-scroll" tabindex="0" role="region" aria-label="${title}">
+          <table class="business-table" aria-label="${title}">
+            <thead><tr><th scope="col">订单编号</th>
+              <th scope="col">${financeFilterHeading("customer", "客户", customerOptions, customer, Boolean(customer))}</th>
+              <th scope="col">项目</th>
+              ${financeSortHeading("total", "订单金额")}
+              ${financeSortHeading("balance", "未开票金额")}
+              <th scope="col">${financeFilterHeading("status", "开票状态", financeStatusLabels, status, status !== "unissued")}</th>
+            </tr></thead>
+            <tbody>${rows || `<tr><td colspan="6" class="finance-orders-empty" role="status">${empty}</td></tr>`}</tbody>
+          </table>
+        </div></section>`;
+      const scroll = body.querySelector(".finance-orders-scroll");
+      function updateTable(trigger, update) {
+        const left = scroll.scrollLeft;
+        update();
+        body.querySelector(".finance-orders-scroll").scrollLeft = left;
+        byId(trigger).focus({ preventScroll: true });
+      }
+      for (const key of ["customer", "status"]) {
+        const menu = byId("finance-options-" + key);
+        const button = byId("finance-filter-" + key);
+        menu.addEventListener("toggle", event => {
+          if (event.newState !== "open") return;
+          const anchor = button.getBoundingClientRect();
+          const width = menu.offsetWidth;
+          const height = menu.offsetHeight;
+          menu.style.left = Math.max(8, Math.min(anchor.left, document.documentElement.clientWidth - width - 8)) + "px";
+          menu.style.top = (anchor.bottom + 5 + height <= window.innerHeight
+            ? anchor.bottom + 5 : Math.max(8, anchor.top - height - 5)) + "px";
+          menu.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+        });
+        menu.addEventListener("click", event => {
+          const option = event.target.closest("[data-finance-filter-value]");
+          if (!option) return;
+          const value = option.dataset.financeFilterValue;
+          menu.hidePopover();
+          updateTable(button.id, () => applyFinanceFilters(key === "customer" ? value : customer, key === "status" ? value : status));
+        });
+      }
+      scroll.querySelectorAll("[data-finance-sort]").forEach(button => {
+        button.onclick = () => {
+          const key = button.dataset.financeSort;
+          const direction = financeAmountSort?.key === key && financeAmountSort.direction === "ascending"
+            ? "descending" : "ascending";
+          financeAmountSort = { key, direction };
+          updateTable(button.id, () => renderFinancePage(selected?.orderId, false));
+        };
+      });
+      scroll.addEventListener("change", event => {
+        const box = event.target.closest("[data-finance-check]");
+        if (!box || box.disabled) return;
+        if (box.checked) checkedFinanceOrders.add(box.value);
+        else checkedFinanceOrders.delete(box.value);
+        syncSelection();
+      });
+      scroll.addEventListener("click", event => {
+        if (event.target.closest("[data-finance-check]")) return;
+        const row = event.target.closest("tr[data-finance-order]");
+        if (!row) return;
+        const id = row.dataset.financeOrder;
+        if (id === selected?.orderId) return;
+        const left = scroll.scrollLeft;
+        const top = scroll.scrollTop;
+        history.replaceState(history.state, "", businessRecordUrl("order-finance", id));
+        renderFinancePage(id, false);
+        body.querySelector(".finance-orders-scroll").scrollTo(left, top);
+        body.querySelector(".finance-order-select[aria-pressed='true']")?.focus({ preventScroll: true });
+      });
     }
 
     function canExportFinance({ records, loading, unavailable }) {
@@ -4123,6 +4268,11 @@
       const button = event.currentTarget;
       button.disabled = true;
       try {
+        const listUrl = businessListUrl("order-finance");
+        if (listUrl.href !== location.href) {
+          history.replaceState(history.state, "", listUrl);
+          renderFinancePage("", false);
+        }
         const updated = await salesWorkbench.refreshOrders();
         window.NodoOrders.notify(updated ? "开票资料已更新。" : "开票资料未能更新，请重试。");
       } finally {
@@ -4132,11 +4282,14 @@
 
     function renderInvoiceVoucher(order, requested) {
       const entries = (order.work.entries || []).filter(entry => entry.kind === "invoice").slice().reverse();
-      const entry = requested ? entries.find(item => item.id === requested) : entries[0];
+      const entry = entries.find(item => item.id === requested);
       const back = businessRecordUrl("order-finance", order.id);
-      const backLink = `<a class="button" href="${textValue(back.href)}">开票记录</a>`;
+      const backLink = `<a class="button" href="${textValue(back.href)}">返回开票订单</a>`;
       const body = byId("business-record-body");
-      byId("business-record-kind").textContent = "票据详情";
+      if (!requested && entries.length) {
+        body.innerHTML = financeDetailMarkup(order.finance);
+        return;
+      }
       if (!entry) {
         body.innerHTML = `<section class="business-card"><header><h2>票据</h2>${backLink}</header>
           <div class="business-card-body"><p>${requested ? "找不到该订单的票据。" : "该订单暂无已登记的票据。"}</p></div></section>`;
@@ -4174,7 +4327,7 @@
 
     function financeDetailMarkup(record) {
       const order=fulfillmentOrders().find(o=>o.id===record.orderId);
-      return order?`<div class="fo-stack">${fulfillment.finance(order)}</div>`:"";
+      return order?`<div class="fo-stack">${fulfillment.finance(order, { invoiceTable: true })}</div>`:"";
     }
 
     function complaintDetailMarkup(record) {
@@ -4189,15 +4342,17 @@
       const upload = order && record.status !== "已关闭"
         ? fulfillment.btn(order, "caseEvidence", record.id, "点击或拖入附件") : "";
       const timeline = record.timeline ?? [];
+      const confirmed = record.verificationResult?.customer;
+      const copied = record.closeCopy?.departments ?? [];
       const stage = complaintStage(record);
       const remaining = record.due ? (Date.parse(record.due) - Date.parse(businessToday())) / 86400000 : null;
       const timing = record.status === "已关闭" ? "已完成" : remaining === null ? "未设置截止日" :
         remaining < 0 ? `已逾期 ${-remaining} 天` : remaining === 0 ? "今天截止" : `${remaining} 天后截止`;
       const nextText = [
         "受理后核对问题并记录处理情况。",
-        "填写根因、责任部门和纠正措施，选择验证部门与责任人。提交后进入待验证，由指定人员确认处理结果。",
-        "由指定责任人验证处理结果。验证通过后完成客诉，未通过则退回处理。",
-        "客诉已完成，处理记录已归档。"
+        "填写根因、责任部门和纠正措施，指定该部门的结案经办人。",
+        "责任部门完成整改并取得客户确认后，在这里记录确认信息并结案。",
+        "客诉已结案，处理记录已归档。"
       ][stage];
       const rectifications = order?.work.tasks?.filter(task => task.type === "issue") ?? [];
       return `
@@ -4222,7 +4377,7 @@
                   ${timeline.map((step, index) => `<li ${index === timeline.length - 1 && stage < 3 ? "data-current" : "data-done"}>
                     <span class="dot"></span><div><strong>${textValue(step.label)}</strong>
                     <p>${textValue(step.note || "")}</p><p class="business-meta">${textValue([businessDate(step.date), step.owner].filter(Boolean).join(" · "))}</p></div></li>`).join("")}
-                  ${["受理客诉", "提交验证", "验证通过 · 完成客诉"].slice(stage).map(label =>
+                  ${["受理客诉", "提交客户确认", "客户确认 · 结案"].slice(stage).map(label =>
                     `<li><span class="dot"></span><div><strong>${label}</strong></div></li>`).join("")}
                 </ol>
               </div>
@@ -4247,8 +4402,10 @@
                 <div><dt>来源渠道</dt><dd>${textValue(record.channel || "客户反馈")}</dd></div>
                 <div><dt>负责人</dt><dd>${ownerMarkup(record.owner, record.ownerName)}</dd></div>
                 <div><dt>责任判定</dt><dd>${textValue(record.responsibility || record.cause || "待判定")}</dd></div>
-                ${record.verification ? `<div><dt>验证责任部门</dt><dd>${textValue(record.verification.department)}</dd></div>
-                  <div><dt>验证责任人</dt><dd>${ownerMarkup(record.verification.person, record.verification.personName)}</dd></div>` : ""}
+                ${record.verification ? `<div><dt>结案部门</dt><dd>${textValue(record.verification.department)}</dd></div>
+                  <div><dt>结案经办人</dt><dd>${ownerMarkup(record.verification.person, record.verification.personName)}</dd></div>` : ""}
+                ${confirmed ? `<div><dt>客户确认</dt><dd>${textValue([confirmed.contact, confirmed.date, confirmed.channel].join(" · "))}</dd></div>` : ""}
+                ${copied.length ? `<div><dt>抄送部门</dt><dd>${textValue(copied.join("、"))}</dd></div>` : ""}
               </dl></div>
             </section>
             <section class="business-card">
@@ -5023,8 +5180,9 @@
     const onlyOverdueOrders = () => canUseSales && new URLSearchParams(location.search).get("orderDue") === "overdue";
 
     function overdueOrderRecords() {
-      return listRecords().filter(order => order.work?.overduePromise && scopeFilters[state.scope](order))
-        .sort((left,right) => left.due.localeCompare(right.due) || left.id.localeCompare(right.id));
+      return listRecords().filter(order => order.work?.dueOverdueReasons?.length && scopeFilters[state.scope](order))
+        .sort((left,right) => left.work.dueOverdueReasons[0].due.localeCompare(right.work.dueOverdueReasons[0].due)
+          || left.id.localeCompare(right.id));
     }
 
     function orderListIndex() {
@@ -5087,7 +5245,8 @@
       orderOverdueFilter.title = filtered ? "已筛选逾期订单，点击恢复全部订单" : "筛选逾期订单";
       orderRescheduleDue.hidden = !canFilterDue;
       orderRescheduleDue.disabled = !canFilterDue || !overdueOrderRecords().some(item => item.work.canRescheduleDue);
-      orderRescheduleDue.title = orderRescheduleDue.disabled ? "当前范围暂无可改期的逾期订单" : "修改逾期订单的承诺交期";
+      orderRescheduleDue.title = orderRescheduleDue.disabled ? "当前范围暂无可改期的逾期订单"
+        : "修改交期（适用于承诺交期或订单环节逾期）";
       const { ids, index } = orderListIndex();
       orderRecord.position.textContent = filtered && !ids.length ? "暂无逾期订单"
         : (index < 0 ? "—" : index + 1) + " / " + ids.length;
@@ -5124,6 +5283,7 @@
     function openOrderFromList(id, line = 0, preview = false) {
       const position = {
         href: location.href, id, line, preview, account: homeOwnerId, role: state.role, scope: state.scope, ...currentSelection(),
+        salesViewOwner,
         top: (activeView === homeView ? byId("home-workbench-scroll") : listView.page).scrollTop,
         scrollTop: ui.scroll.scrollTop, left: ui.scroll.scrollLeft
       };
@@ -5638,11 +5798,14 @@
       const role = route.get("role");
       let current = Object.hasOwn(roleNames, role) ? role : "all";
       if (canUseSales || activeView === homeView || activeView === customerView) current = "dashboard";
-      if (canUseSales && route.get("view") === "order-sales") current = "reports";
+      if (canUseSales) {
+        current = ({customers:"newCustomer", "order-sales":"reports", "order-contracts":"contracts"})[route.get("view")] || current;
+        if (isSalesSupervisor && !route.has("view") && route.get("scope")==="all" && activeView===listView) current="orders";
+      }
       if (activeView === priceView) current = "prices";
       if (activeView === staffView) current = "staff";
       if (renderWorkspaceNav) {
-        if (workspaceTools) workspaceTools.notifications = getWorkspaceNotifications(homeTasks);
+        if (workspaceTools) workspaceTools.notifications = [...complaintNotices, ...getWorkspaceNotifications(homeTasks)];
         renderWorkspaceNav(current, workspaceBrand.href);
         return;
       }
@@ -5677,12 +5840,18 @@
       return homeVersionLines.get(id);
     }
     function tasksForQuotes() {
+      const activeAssignments = new Map(fulfillmentAssignments.map(order => [order.id, order]));
       const orders = canUseSales ? (workbenchData.salesOrders ?? []).filter(order => isSalesOrder(order) &&
         (isSalesSupervisor || order.owner === homeOwnerId || order.work?.assignee === homeOwnerId ||
           (order.work?.ops?.includes("inspect") && order.work.operators?.inspector === homeOwnerId) ||
-          (order.work?.ops?.includes("ship") && order.work.operators?.dispatcher === homeOwnerId))) : [];
+          (order.work?.ops?.includes("ship") && order.work.operators?.dispatcher === homeOwnerId)))
+        .map(order => {
+          const task = activeAssignments.get(order.id);
+          return task ? { ...order, currentOwner: homeOwnerId,
+            work: { ...order.work, ops: [...new Set([...order.work.ops, ...task.work.ops])] } } : order;
+        }) : [];
       const existingOrderIds = new Set(orders.map(order => order.id));
-      const assignments = shipmentAssignments.filter(order => !existingOrderIds.has(order.id));
+      const assignments = fulfillmentAssignments.filter(order => !existingOrderIds.has(order.id));
       const now = Date.now();
       homeExamples = todoExamples(now);
       const tasks = getHomeWorkbenchTasks({
@@ -5692,6 +5861,19 @@
         complaintVerifications,
         orders: [...orders, ...assignments], orderTasks: window.NodoOrders?.todos(orders) ?? [], versionLines, framePreview
       });
+      const signingOrders = new Map();
+      for (const order of orders) {
+        if (order.contractNumber && order.work?.ops?.includes("signContract") && !order.work.signature &&
+            !order.cancelled && !signingOrders.has(order.contractNumber)) signingOrders.set(order.contractNumber, order);
+      }
+      for (const [contract, order] of signingOrders) {
+        const updated = order.updated ?? order.confirmedOn;
+        const href = workspaceDestination({ project: order.id, orderTask: "agreement.signContract" }, location.pathname);
+        tasks.push({ id: "contract-sign:" + contract, docCode: contract, category: "合同", activity: "signing",
+          title: "确认合同签订", label: "待签约", tone: "blue", customer: order.customer, context: order.name,
+          assignee: homeOwnerId, updated, updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—",
+          next: "客户签订后，在合同履约中登记签订凭证。", href, stageHref: href });
+      }
       for (const record of contractDocuments ?? []) {
         const source = record.owner === homeOwnerId && record.review?.state === "approved" && contractQuoteUrl(record);
         const version = record.sourceQuote?.versionId;
@@ -5699,8 +5881,8 @@
           !order.cancelled && (order.sourceQuote?.versionId === version || order.sourceQuote?.quoteId === record.sourceQuote?.quoteId))) {
           source.searchParams.set("action", "convert");
           const updated = record.review.decidedAt;
-          tasks.push({ id: "contract-convert:" + record.id, docCode: record.sourceQuoteNumber, title: "合同已审核，待转订单",
-            category: "报价", activity: "convert", label: "待转订单", tone: "blue", customer: record.customer,
+          tasks.push({ id: "contract-convert:" + record.id, docCode: record.id, title: "合同已审核，待转订单",
+            category: "合同", activity: "convert", label: "待转订单", tone: "blue", customer: record.customer,
             context: record.project, flow: todoFlow(["合同审核通过", "待转订单"], "待转订单"), assignee: homeOwnerId,
             updated, updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—",
             href: source.href, stageHref: source.href });
@@ -5708,18 +5890,22 @@
         const reviewing = record.review?.state === "pending";
         const returned = record.canSubmit && record.review?.state === "returned";
         if (!record.canReview && !record.canSubmit && !(reviewing && record.owner === homeOwnerId)) continue;
-        const label = returned ? "待修改" : reviewing ? "待主管审核" : "待提交审核";
+        const label = returned ? "合同退回（需修改）" : reviewing ? "待主管审核" : "待提交审核";
         const updated = record.review?.decidedAt ?? record.review?.submittedAt ?? record.generatedOn;
         const href = workspaceDestination({ view: "order-contracts", contract: record.id }, location.pathname);
+        const revisionHref = returned ? workspaceDestination({
+          view: "order-contracts", contract: record.id, action: "editReturnedContract"
+        }, location.pathname) : undefined;
         tasks.push({
           id: "contract:" + record.id, docCode: record.id, title: "合同", category: "合同",
           activity: returned ? "revision" : "approval", approvalStep: returned ? undefined : reviewing ? "review" : "submit",
-          flow: todoFlow(returned ? revisionStages : approvalStages, label),
+          flow: returned ? todoFlow(revisionStages, "待修改") : todoFlow(approvalStages, label),
           customer: record.customer, context: record.project, label, tone: "amber",
           assignee: reviewing && !record.canReview ? "approval" : homeOwnerId,
           owner: reviewing && !record.canReview ? "销售主管" : undefined,
           updated, updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—",
-          next: returned ? record.review.reason : "核对合同金额、明细和条款。", href, stageHref: href
+          next: returned ? record.review.reason : "核对合同金额、明细和条款。",
+          returnReason: returned ? record.review.reason : undefined, revisionHref, href, stageHref: href
         });
       }
       for (const opportunity of opportunities?.records ?? []) {
@@ -5737,15 +5923,15 @@
       for (const item of factoryTasks) {
         if (!["waiting", "active"].includes(item.task.state)) continue;
         const task = item.task;
-        const href = workspaceDestination({ view: "order-delivery", factoryTask: task.id }, location.pathname);
+        const href = workspaceDestination({ project: item.id, factoryTask: task.id }, location.pathname);
         const deadlineAt = todoDeadline(task.deadline);
         tasks.push({ id: "factory:" + task.id, docCode: task.id, category: "整改单", activity: "order",
           title: task.title, label: task.stateLabel, assignee: homeOwnerId, context: item.id + " · " + task.title,
-          next: task.instructions, deadlineAt, alert: todoAlert(deadlineAt, now),
+          next: task.instructions, deadlineAt, alert: todoAlert(deadlineAt, now), complaintRelated: Boolean(task.complaintId),
           updated: task.updated || task.created, updatedAt: Date.parse(task.updated || task.created),
           date: formatQueueDate(task.updated || task.created), href, stageHref: href });
       }
-      return tasks;
+      return mergeTechnicalCostingTodos(tasks, technicalCostingRequests, homeOwnerId, accountName);
     }
     const todoExamples = now => !framePreview && workspaceRoleSwitch && canUseSales
       ? getHomeWorkbenchTasks({
@@ -5757,28 +5943,36 @@
           : []
       }) : [];
     const complaintsAvailable = () => workbenchData.orderComplaints !== null || showingDemoOrders();
-    let complaintVerifications = [];
+    let complaintVerifications = [], complaintNotices = [];
     let homeTasks = [];
     let homeExamples = [];
     let renderHomeKpis;
     let renderHomeTodos;
     let renderHomePipeline;
-    let homePipelineTab = "production";
+    let todoHeadingHost = null;
+    let homePipelineTab = canUseSales ? "todo" : "production";
     let opportunities;
     let opportunityError = false;
+    let opportunityCreateRequest = 0;
     let opportunityRequest;
     let factoryTasks = [];
     let factoryTasksRequest;
-    let shipmentAssignments = [];
+    let technicalCostingRequests = [];
+    let technicalCostingRequest;
+    let fulfillmentAssignments = [];
     let shipmentRequest;
 
     function refreshShipmentAssignments() {
       if (!canUseSales || !workspaceAccount) return;
       shipmentRequest ??= fulfillment.assignedOrders().then(orders => {
-        const next = orders.filter(order => !order.delivery?.complete && order.work.ops.includes("ship"))
-          .map(order => ({ ...order, shipmentAssignment: true, owner: homeOwnerId, stage: "delivery" }));
-        if (JSON.stringify(next) === JSON.stringify(shipmentAssignments)) return;
-        shipmentAssignments = next;
+        const operation = { technical: ["approveDrawings", "returnDrawings"],
+          production: ["scheduleProduction", "receiveProduction", "step"],
+          quality: ["receiveQuality", "inspect"], delivery: ["plan", "ship"] };
+        const next = orders.filter(order => operation[order.stage]?.some(key => order.work.ops.includes(key)))
+          .map(order => ({ ...order, fulfillmentAssignment: true,
+            shipmentAssignment: order.stage === "delivery", owner: homeOwnerId }));
+        if (JSON.stringify(next) === JSON.stringify(fulfillmentAssignments)) return;
+        fulfillmentAssignments = next;
         homeTasks = tasksForQuotes();
         refreshHomeTodos();
       }).catch(() => {}).finally(() => { shipmentRequest = null; });
@@ -5809,6 +6003,19 @@
       }).catch(() => {}).finally(() => { factoryTasksRequest = null; });
     }
 
+    function refreshTechnicalCosting() {
+      if (!canUseSales || !workspaceAccount) return;
+      technicalCostingRequest ??= fetch("/api/quote-technical-costing", { cache: "no-store" }).then(async response => {
+        if (!response.ok) return;
+        const { items } = await response.json();
+        if (JSON.stringify(items) === JSON.stringify(technicalCostingRequests)) return;
+        technicalCostingRequests = items;
+        homeTasks = tasksForQuotes();
+        refreshHomeTodos();
+      }).catch(() => {}).finally(() => { technicalCostingRequest = null; });
+      return technicalCostingRequest;
+    }
+
     let salesWorkbench;
     let todoScope = "all";
     let todoCategory = "all";
@@ -5819,10 +6026,19 @@
         available: salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable,
         todoTasks: homeTasks, todoExamples: homeExamples, currentOwner: homeOwnerId
       }) : null;
-      renderHomeTodos?.(homeTasks, activeView === homeView && !document.hidden, homeTaskPanel.id, todoScope, todoCategory,
+      const visible = activeView === homeView && !document.hidden && (!canUseSales || selectedHomeTab() === "todo");
+      if (todoSummary && visible && !isSalesSupervisor) {
+        todoSummary.approvalResults = salesApprovalResults({
+          quotes: scopedQuotes(salesWorkbench.reportQuotes),
+          contracts: contractDocuments ?? [],
+          orders: (workbenchData.salesOrders ?? []).filter(isSalesOrder),
+          currentOwner: homeOwnerId
+        });
+      }
+      renderHomeTodos?.(homeTasks, visible, homeTaskPanel.id, todoScope, todoCategory,
         canUseSales && complaintsAvailable(), !canUseSales ? technicalOrderStatusMessage() :
           !salesWorkbench?.recordsLoaded ? "正在读取待办…" :
-            salesWorkbench.quoteServiceUnavailable ? "报价待办暂不可用" : "", homeExamples, todoSummary);
+            salesWorkbench.quoteServiceUnavailable ? "报价待办暂不可用" : "", homeExamples, todoSummary, todoHeadingHost);
     }
     if (framePreview) {
       document.documentElement.dataset.preview = "frame";
@@ -5868,7 +6084,7 @@
           if (workspaceAccount && canUseSales) {
             workbenchData.orderFinance=updated.filter(o=>o.finance?.total).map(o=>o.finance);
             workbenchData.orderComplaints=updated.flatMap(o=>o.work.cases||[]);
-            if (!orderHub.hidden) refreshHub();
+            if (!orderHub.hidden) refreshAssignedOrder();
           }
           for (const order of workbenchData.salesOrders ?? []) {
             if (!order.work) continue;
@@ -5907,18 +6123,16 @@
       });
       homeTasks = tasksForQuotes();
       if (canUseSales) {
-        window.WorkbenchArcScope?.mountHomeCreateButton?.(byId("home-create-inquiry"), "新建报价", () => {
-          salesWorkbench.openCreate();
-        });
+        byId("home-workbench-kpis").closest(".home-overview").remove();
       } else {
         mountTechnicalHome();
+        renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
+          byId("home-workbench-kpis"), technicalHomeMetrics, navigateWorkspace
+        );
       }
-      const kpiHost = byId("home-workbench-kpis");
-      if (!canUseSales) renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
-        kpiHost, technicalHomeMetrics, navigateWorkspace
-      );
       function selectTodoCategory(category) {
         todoCategory = category;
+        if (category === "quote") void refreshTechnicalCosting();
         const url = new URL(location.href);
         if (category !== "approval" && url.searchParams.has("todo")) {
           url.searchParams.delete("todo");
@@ -5929,50 +6143,61 @@
       renderHomeTodos = window.WorkbenchArcScope?.mountHomeWorkbench?.(byId("home-workbench-todos"), homeTasks, homeOwnerId,
         scope => { todoScope = scope; refreshHomeTodos(); },
         selectTodoCategory, restoreWorkbenchPosition, supervisorLayout, !canUseSales,
-        canUseSales ? kpiHost : undefined, canUseSales && !framePreview ? (host, orderIds) => {
+        undefined, canUseSales && !framePreview ? (host, orderIds) => {
           const pending = new Set(orderIds);
-          const orders = new Map(shipmentAssignments.map(order => [order.id, order]));
+          const orders = new Map(fulfillmentAssignments.filter(order => order.shipmentAssignment).map(order => [order.id, order]));
           for (const order of fulfillmentOrders()) orders.set(order.id, order);
           const scheduled = [...pending].map(id => orders.get(id)).filter(order => order?.delivery);
           fulfillment.shipmentSchedule(host, scheduled, orderSourceState(), shipmentTaskHref);
         } : undefined);
-      if (canUseSales) window.NodoOrders?.observeVerifications((tasks, managedChanged) => {
+      if (canUseSales) window.NodoOrders?.observeVerifications((tasks, managedChanged, notices) => {
+        const noticesChanged = complaintNotices !== notices;
         complaintVerifications = tasks;
+        complaintNotices = notices;
         homeTasks = tasksForQuotes();
         refreshHomeTodos();
         const route = new URLSearchParams(location.search);
         if (route.get("view") === "order-complaints") renderComplaintPage(route.get("complaint") || "", false);
+        if (noticesChanged && notices.length) syncWorkspaceNavigation();
         if (managedChanged) return salesWorkbench.refreshOrders();
       });
-      if (canUseSales) {
-        window.WorkbenchArcScope.mountHomeShortcuts(byId("home-quote-tools"), {
-          customers: workspaceDestination({ role: "sales", view: "customers" }, location.pathname),
-          allOrders: isSalesSupervisor ? workspaceDestination({ scope: "all" }, location.pathname) : undefined,
-          contracts: workspaceDestination({ view: "order-contracts" }, location.pathname),
-          delivery: workspaceDestination({ view: "order-delivery" }, location.pathname),
-          finance: workspaceDestination({ view: "order-finance" }, location.pathname),
-          complaints: workspaceDestination({ view: "order-complaints" }, location.pathname),
-          reports: workspaceDestination({ view: "order-sales" }, location.pathname)
-        });
-      }
       renderHomePipeline = window.WorkbenchArcScope?.mountHomePipeline?.(byId("home-pipeline"), {
         mountLedger: placeOrderLedger,
+        mountTodos: slot => { if (slot && canUseSales) slot.append(byId("home-workbench-todos")); },
+        mountTodoHeading(slot) {
+          if (todoHeadingHost === slot) return;
+          todoHeadingHost = slot;
+          refreshHomeTodos();
+        },
         refreshOpportunities,
         createOpportunityQuote(customerName) { salesWorkbench.openCreate({ customerName }); },
+        focusOpportunityCreateEntry() {
+          workspaceSidebar.querySelector('[data-workspace-view="newOpportunity"]')?.focus({ preventScroll: true });
+        },
         closeOpportunity() {
           const url = new URL(location.href);
           url.searchParams.delete("opportunity");
+          if (url.hash === homeOrdersAnchor) url.hash = "";
           history.replaceState({ ...history.state, homePipelineTab: "pipeline" }, "", url);
         },
         selectDue(from, through) {
           setLedgerSelection({ ...currentSelection(), filters: { ...state.filters, from, through } });
         },
         selectTab(tab) {
-          const url = new URL(location.href);
+          const leavingTask = Boolean(homeTaskPanel.id && tab !== "todo");
+          const url = new URL(leavingTask ? dashboardHref : location.href);
           if (tab !== "pipeline") url.searchParams.delete("opportunity");
-          history.replaceState({ ...history.state, homePipelineTab: tab, orderListPosition: null }, "", url);
+          if (tab !== "production") url.searchParams.delete("productionOrder");
+          if (tab !== "todo") url.searchParams.delete("todo");
+          if ([todoAnchor, homeOrdersAnchor].includes(url.hash)) url.hash = "";
+          history.replaceState({ ...history.state, homePipelineTab: tab,
+            orderListPosition: null, todoPosition: null, reminderPosition: null }, "", url);
           if (tab === "pipeline") void refreshOpportunities();
-          refreshHomePipeline();
+          if (leavingTask) applyWorkspaceLocation();
+          else {
+            refreshHomePipeline();
+            refreshHomeTodos();
+          }
         },
         // Stay in this document even when the sales dashboard was opened at "/".
         // The workspace history handler can then restore the table, sort, filter and focus.
@@ -6002,6 +6227,7 @@
         if (!canUseSales || document.hidden || activeView !== homeView) return;
         salesWorkbench.refreshOwnQuoteReviews();
         if (isSalesSupervisor) void salesWorkbench.refreshTeamReviews();
+        void refreshTechnicalCosting();
         if (!contractRequest) contractRequest = loadContractDocuments();
       };
       if (canUseSales) {
@@ -6066,7 +6292,7 @@
 
     function refreshQuoteReport() {
       const sentDates = new Map();
-      for (const item of scopedQuotes(salesWorkbench.sentQuotes)) {
+      for (const item of scopedQuotes(salesWorkbench.sentQuoteHistory)) {
         const key = item.requestId ?? item.intake?.requestId ?? item.id;
         const previous = sentDates.get(key);
         if (!previous || Date.parse(item.issuedAt) < Date.parse(previous.issuedAt)) sentDates.set(key, item);
@@ -6095,7 +6321,6 @@
       });
       renderQuoteReport?.(true, { quotes, orders: scopedOrderRecords(), loading: !salesWorkbench.recordsLoaded,
         unavailable: salesWorkbench.quoteServiceUnavailable,
-        shortcutsHref: history.state?.fromReportShortcut ? shortcutsHref : undefined,
         team: supervisorLayout, onRefresh: salesWorkbench.refresh,
         initialAnalysis: new URLSearchParams(location.search).get("analysis"),
         initialQuoteStatus: new URLSearchParams(location.search).get("quoteStatus"),
@@ -6107,16 +6332,29 @@
         },
         fulfillment(host, filters) {
           const orders = fulfillmentOrders().filter(o => !o.isDemo && !o.isExample);
-          fulfillment.hub(host, orders, "fulfillment", orderSourceState(), () => salesWorkbench.refreshOrders(), undefined, filters);
+          fulfillment.hub(host, orders, "fulfillment", orderSourceState(), () => salesWorkbench.refreshOrders(), filters);
         }
       });
+    }
+
+    function selectedHomeTab() {
+      if (!canUseSales) return "production";
+      const url = new URL(location.href);
+      const route = url.searchParams;
+      const saved = history.state;
+      if (route.has("opportunity") || route.get("newOpportunity") === "1") return "pipeline";
+      if (route.has("productionOrder")) return "production";
+      if (url.hash === todoAnchor || route.has("todo") || route.get("task") === "current" || saved?.todoPosition) return "todo";
+      if (url.hash === homeOrdersAnchor || saved?.orderListPosition) return "production";
+      return saved?.homePipelineTab === "production" || saved?.homePipelineTab === "pipeline" ? saved.homePipelineTab : "todo";
     }
 
     function refreshHomePipeline() {
       if (!renderHomePipeline) return;
       const parameters = new URLSearchParams(location.search);
-      const opportunityId = activeView === homeView ? parameters.get("opportunity") : null;
-      if (activeView === homeView) homePipelineTab = opportunityId ? "pipeline" : history.state?.homePipelineTab ?? "production";
+      const visible = activeView === homeView;
+      const opportunityId = visible ? parameters.get("opportunity") : null;
+      if (visible) homePipelineTab = selectedHomeTab();
       const orderId = activeView === homeView ? parameters.get("productionOrder") : null;
       const orders = canUseSales ? homeSalesOrders()
         : technicalOrderStatusMessage() ? null : technicalOrderRecords().map(order => ({
@@ -6124,9 +6362,10 @@
         }));
       renderHomePipeline({
         selectedTab: homePipelineTab,
+        visible,
         dueFrom: state.filters.from,
         dueThrough: state.filters.through,
-        opportunities, opportunityError, opportunityId: opportunityId || undefined, today: businessToday(),
+        opportunities, opportunityError, opportunityId: opportunityId || undefined, opportunityCreateRequest,
         orders: workbenchData.productionOrders?.filter(order => orders?.some(sale => sale.id === order.salesOrderId)) ?? null,
         salesOrders: (canUseSales ? dashboardOrders : orders)?.map(order => order.stage === "production" && order.work?.production?.state === "working"
           ? { ...order, currentNode: ["下料", "折弯", "焊接", "装配"][order.work.production.steps.length] }
@@ -6346,7 +6585,6 @@
         attach();
       };
       watch(customerView.page,".customer-page-head","客户管理");
-      watch(orderHub,".fo-title","生产与交付");
       watch(orderSalesReport,".quote-report-header .fo-toolbar","人员负荷");
       document.addEventListener("click",ev=>{
         const entry=ev.target.closest("[data-plan-flow]");
@@ -6483,7 +6721,8 @@
     function restoreTodoFocus(id) {
       if (activeView !== homeView || homeTaskPanel.id) return;
       const row = byId("home-todo-table")?.querySelector(`[data-task-id="${CSS.escape(id)}"]`);
-      (row ?? byId("home-workbench-todos").querySelector('[aria-pressed="true"]'))?.focus({ preventScroll: true });
+      const heading = todoHeadingHost ?? byId("home-workbench-todos");
+      (row ?? heading.querySelector('[aria-pressed="true"]'))?.focus({ preventScroll: true });
     }
 
     function isSalesRecord(route) {
@@ -6496,11 +6735,11 @@
 
     function restoreWorkbenchPosition() {
       if (activeView !== homeView || !salesWorkbench?.recordsLoaded) return;
-      if ([shortcutsAnchor, homeOrdersAnchor].includes(pendingHomeSection)) {
+      if (pendingHomeSection === homeOrdersAnchor) {
         byId(pendingHomeSection.slice(1)).scrollIntoView({ block: "start", behavior: "instant" });
         pendingHomeSection = null;
       }
-      if (!pendingTodoReturn) return;
+      if (!pendingTodoReturn || byId("home-workbench-todos").closest("[hidden]")) return;
       const { taskId, top, left, listTop = 0 } = pendingTodoReturn;
       pendingTodoReturn = null;
       restoreTodoFocus(taskId);
@@ -6524,7 +6763,7 @@
 
     function focusTodoList() {
       if (activeView !== homeView || location.hash !== todoAnchor) return;
-      const list = byId("home-workbench-todos");
+      const list = todoHeadingHost ? byId("home-pipeline") : byId("home-workbench-todos");
       if (motion) motion.locate(list);
       else list.scrollIntoView({ block: "start" });
       byId("home-todo-title")?.focus({ preventScroll: true });
@@ -6565,11 +6804,29 @@
         route.get("orderFrom"), route.get("orderTo")].join("/"), content: ui.rows });
     }
 
+    function restoreOldDashboardLink(address) {
+      const route = address.searchParams;
+      if (address.hash === "#home-quote-tools") address.hash = "";
+      if (route.get("view") !== "order-delivery") return address;
+      const workItem = route.get("workItem");
+      route.delete("view");
+      route.delete("workItem");
+      if (workItem) route.set("project", workItem);
+      if (!route.has("project") && !route.has("factoryTask")) {
+        route.delete("workQueue");
+        route.delete("orderTask");
+        route.set("view", "dashboard");
+      }
+      return address;
+    }
+
     function applyWorkspaceLocation() {
       orderDesk.close();
       returningFromTask = false;
       returningFromProductionOrder = false;
-      let route = new URLSearchParams(location.search);
+      const address = restoreOldDashboardLink(new URL(location.href));
+      if (address.href !== location.href) history.replaceState(history.state, "", address);
+      let route = address.searchParams;
       if (!route.has("view") && route.has("role") && !Object.hasOwn(roleNames, route.get("role"))) {
         const destination = new URL(workspaceDestination({ view: "dashboard" }, location.pathname));
         history.replaceState(null, "", destination);
@@ -6577,7 +6834,7 @@
       }
       if (!framePreview && !canUseSales) {
         const view = route.get("view");
-        const salesOrderView = ["order-sales","order-delivery"].includes(view)
+        const salesOrderView = view === "order-sales"
           || (view !== technicalReportView && Object.hasOwn(orderBusinessViews, view));
         if (view === "prices" || salesOrderView) {
           const destination = new URL(workspaceDestination(view === "prices" ? { view: "dashboard" }
@@ -6609,7 +6866,8 @@
       const onHome = !onRecord && (route.get("view") === "dashboard" || Boolean(stage));
       const homeOrders = onHome && canUseSales && !framePreview;
       const savedList = history.state?.orderListPosition;
-      const saved = savedList?.account === homeOwnerId && (!homeOrders || savedList.scope === "mine") ? savedList : null;
+      const saved = savedList?.account === homeOwnerId &&
+        (!homeOrders || savedList.scope === "mine" || (isSalesSupervisor && savedList.scope === "all")) ? savedList : null;
       const returningToLedger = homeOrders && saved?.href === location.href && activeView !== homeView;
       if (onHome) window.NodoOrders?.reset();
       const requestedRole = route.get("role");
@@ -6617,7 +6875,8 @@
       const onPrices = !framePreview && !onRecord && route.get("view") === "prices";
       const onStaff = !framePreview && !onRecord && !onHome && route.get("view") === "staff";
       const section = route.get("view");
-      const onHub = canUseSales && !onHome && !onRecord && !framePreview && section === "order-delivery";
+      const onHub = canUseSales && !onHome && !onRecord && !framePreview &&
+        (route.has("factoryTask") || (route.has("project") && ["shipment","production"].includes(route.get("workQueue"))));
       if (!onHub && !orderHub.hidden) {
         orderHub.hidden=true;
         orderRecord.list.hidden=!orderRecord.page.hidden;
@@ -6626,8 +6885,12 @@
       const onOrderBusiness = !framePreview && Object.hasOwn(orderBusinessViews, section)
         && (section === technicalReportView ? !canUseSales : canUseSales);
       const leavingOrderBusiness = (!onOrderBusiness && (!orderBusiness.hidden || !businessRecord.hidden)) || (!onOrderSales && !orderSalesReport.hidden);
+      const contractReviewDialog = byId("contract-review-dialog");
+      if (contractReviewDialog.open && (!onOrderBusiness || section !== "order-contracts" ||
+          contractReviewDialog.querySelector("form")?.dataset.contractReview !== route.get("contract"))) {
+        contractReviewDialog.close();
+      }
       if (leavingOrderBusiness) {
-        renderBusinessAction(null);
         renderContractToolbar(null);
         orderBusiness.hidden = true;
         businessRecord.hidden = true;
@@ -6666,6 +6929,7 @@
         placeOrderLedger();
         if (onHome && canUseSales && salesWorkbench) {
           homeTasks = tasksForQuotes();
+          void refreshTechnicalCosting();
         }
         if (!canUseSales) renderHomeKpis?.(onHome);
       }
@@ -6699,7 +6963,7 @@
       }
       if (stage) renderHomeTask(stage, { animate: !viewChanged });
       else if (onHome && previousTask) homeTaskPanel.close({
-        afterClose: locateTodos ? focusTodoList : () => restoreTodoFocus(previousTask)
+        afterClose: locateTodos ? focusTodoList : () => { if (selectedHomeTab() === "todo") restoreTodoFocus(previousTask); }
       });
       else if (viewChanged) homeTaskPanel.close({ animate: false });
 
@@ -6721,7 +6985,7 @@
         document.title = "价格库 · NODO";
         renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, library =>
           openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library }))), salesWorkbench ? () => ({
-            quotes: salesWorkbench.sentQuotes,
+            quotes: salesWorkbench.sentQuoteHistory,
             pending: !salesWorkbench.recordsLoaded,
             unavailable: salesWorkbench.quoteServiceUnavailable,
             quoteHref: quote => salesRecordUrl(quote).href,
@@ -6731,10 +6995,9 @@
         document.title = "客户档案 · 工作台 · NODO";
         renderCustomers ??= window.WorkbenchArcScope.mountCustomerDirectory(customerView.page, {
           ownerId: homeOwnerId, ownerName: workspaceAccount ? accountName : canUseSales ? people.lin.name : accountName,
-          canUseDirectory: canUseSales,
-          shortcutsHref: canUseSales ? shortcutsHref : undefined,
+          canUseDirectory: canUseSales, showCreateActions: false,
+          shortcutsHref: canUseSales ? dashboardHref : undefined,
           directoryHref: workspaceDestination({ role: "sales", view: "customers" }),
-          openInquiry: customer => salesWorkbench.openCreate({ inquiry: true, customer }),
           openQuote: (customer, customerName) => salesWorkbench.openCreate({ customer, customerName }),
           select: (customer, scope) => openWorkspaceDestination(new URL(workspaceDestination({
             role: "sales", view: "customers", ...(customer ? { customer } : {}),
@@ -6754,15 +7017,15 @@
         setFilterOpen(false);
         orderRecord.list.hidden=true;
         orderHub.hidden=false;
-        document.title=(route.get("workQueue")==="shipment" ? "发货办理" : "交付管理") + " · 工作台 · NODO";
-        refreshHub();
+        document.title = "订单办理 · NODO";
+        refreshAssignedOrder();
         listView.page.scrollTop=history.state?.hubTop || 0;
       } else if (onOrderSales) {
         closeDetail({ restoreFocus: false });
         setFilterOpen(false);
         orderRecord.list.hidden = true;
         orderSalesReport.hidden = false;
-        document.title = history.state?.fromReportShortcut ? "数据报表 · 工作台 · NODO" : "数据报表 · NODO";
+        document.title = "数据报表 · NODO";
         refreshQuoteReport();
         requestAnimationFrame(() => {
           if (!orderSalesReport.hidden) listView.page.scrollTop = history.state?.hubTop || 0;
@@ -6797,8 +7060,8 @@
           orderConfirmedRange.textContent = "确认日期 " + period + " ×";
           orderConfirmedRange.setAttribute("aria-label", "清除订单确认日期筛选 " + period);
         }
-        const requestedScope = homeOrders ? "mine" : route.get("scope");
-        const teamOrders = orders && isSalesSupervisor && requestedScope === "all";
+        const requestedScope = homeOrders ? (isSalesSupervisor ? "all" : "mine") : route.get("scope");
+        const teamOrders = orders && !homeOrders && isSalesSupervisor && requestedScope === "all";
         const listTitle = teamOrders ? "全部订单" : role === "all" ? "订单管理" : roleNames[role];
         orderListHome.hidden = byId("order-list-separator").hidden = !teamOrders;
         byId("page-title").textContent = listTitle;
@@ -6810,6 +7073,7 @@
         const useStatus = status === "all" || (Object.hasOwn(listStages(), status) && (role === "all" || listStages()[status].role === role));
         if (restoreOrderFilters) {
           state.scope = saved.scope;
+          salesViewOwner = isSalesSupervisor ? saved.salesViewOwner ?? "" : "";
           state.status = saved.status;
           state.query = saved.query;
           state.sort = saved.sort;
@@ -6852,8 +7116,25 @@
           else restore();
         }
       }
+      if (onHome && canUseSales && !framePreview && route.get("newOpportunity") === "1") {
+        const address = new URL(location.href);
+        address.searchParams.delete("newOpportunity");
+        address.searchParams.delete("opportunity");
+        history.replaceState({ ...history.state, homePipelineTab: "pipeline", todoPosition: null,
+          orderListPosition: null, reminderPosition: null }, "", address);
+        opportunityCreateRequest++;
+        void refreshOpportunities();
+      }
       refreshHomeTodos();
       refreshHomePipeline();
+      const openNewCustomer = canUseSales && onCustomers && route.get("newCustomer") === "1";
+      const openNewQuote = canUseSales && onHome && route.get("newQuote") === "1";
+      const openNewContract = canUseSales && onOrderBusiness && section === "order-contracts" && route.get("newContract") === "1";
+      if (openNewCustomer || openNewQuote || openNewContract) {
+        const address = new URL(location.href);
+        address.searchParams.delete(openNewCustomer ? "newCustomer" : openNewContract ? "newContract" : "newQuote");
+        history.replaceState(history.state, "", address);
+      }
       if (renderCustomers) {
         const documents = onCustomers ? salesWorkbench.pipelineQuotes
           .filter(quote => quote.customerId || ((quote.requestId || quote.intake?.requestId)
@@ -6870,15 +7151,18 @@
         const orders = scopedOrderRecords()?.map(order => ({
           ...order, href: workspaceDestination({ project: order.id }), stageLabel: orderStages[order.stage].label
         })) ?? null;
-        renderCustomers(onCustomers, route.get("customer"), documents, orders, !salesWorkbench.recordsLoaded, route.get("customerScope") || "all");
+        renderCustomers(onCustomers, route.get("customer"), documents, orders, !salesWorkbench.recordsLoaded,
+          route.get("customerScope") || "all", openNewCustomer);
       }
       salesWorkbench?.syncDetails(onHome ? route.get("quoteDetail") : null);
+      if (openNewQuote) salesWorkbench.openCreate();
+      if (openNewContract) renderContractAction.openContract();
       renderPrices?.(onPrices, route.get("library"));
       showDestination(route);
       syncWorkspaceNavigation();
       pendingHomeSection = homeOrders && !returningToLedger && !reminderPosition && !hasTodoPosition
-        && [homeOrdersAnchor, shortcutsAnchor].includes(location.hash) ? location.hash : null;
-      if (pendingHomeSection) requestAnimationFrame(restoreWorkbenchPosition);
+        && location.hash === homeOrdersAnchor ? location.hash : null;
+      if (pendingHomeSection || pendingTodoReturn) requestAnimationFrame(restoreWorkbenchPosition);
       else if (locateTodos && !previousTask) requestAnimationFrame(focusTodoList);
       else if (!locateTodos && !onRecord && !hasTodoPosition && restoreNavigationFocus && !stage && !state.selected) {
         const visibleCurrentLink = [...workspaceSidebar.querySelectorAll('[aria-current="page"]')].find(link => link.getClientRects().length);
@@ -6907,6 +7191,7 @@
     }
 
     function openWorkspaceDestination(next, link = null) {
+      restoreOldDashboardLink(next);
       if (activeView === priceView && next.searchParams.get("view") === "prices" && !next.searchParams.has("cabinet")) {
         const cabinet = new URLSearchParams(location.search).get("cabinet");
         if (cabinet) next.searchParams.set("cabinet", cabinet);
@@ -6918,12 +7203,9 @@
           return true;
         }
       }
-      const opensReport = next.searchParams.get("view") === "order-sales";
-      const fromReportShortcut = opensReport && Boolean(link?.closest(shortcutsAnchor));
-      // The sidebar and dashboard shortcut share a URL but have different breadcrumb parents.
-      const reportEntryChanged = opensReport && fromReportShortcut !== Boolean(history.state?.fromReportShortcut);
-      if (next.href !== location.href || reportEntryChanged) {
-        if (homeTaskPanel.id && !next.hash && next.searchParams.get("view") === "dashboard" && !next.searchParams.has("task")) {
+      if (next.href !== location.href) {
+        if (homeTaskPanel.id && !next.hash && next.searchParams.get("view") === "dashboard" &&
+            !next.searchParams.has("task") && !next.searchParams.has("newQuote") && !next.searchParams.has("newOpportunity")) {
           returnFromTodoStage();
           return true;
         }
@@ -6935,8 +7217,7 @@
           const openingRecord = isSalesRecord(next.searchParams);
           let salesOrigin;
           let projectOrigin;
-          const openingShipment = next.searchParams.get("workQueue") === "shipment" && next.searchParams.has("workItem");
-          const openingProject = (next.searchParams.has("project") || openingShipment) &&
+          const openingProject = (next.searchParams.has("project") || next.searchParams.has("factoryTask")) &&
             (activeView === homeView || activeView === customerView);
           const businessView = next.searchParams.get("view");
           const businessOrigin = activeView === homeView && Object.hasOwn(todoBusinessOrigin, businessView)
@@ -6958,8 +7239,8 @@
               const region = link?.closest("#home-pipeline, #home-quote-followup, #home-shipment-schedule")?.id;
               history.replaceState({ ...history.state, todoPosition: null, reminderPosition: { top, href: next.href, pipeline, region } }, "");
             }
-          } else if (next.searchParams.has("orderTask") && (!orderHub.hidden || !orderSalesReport.hidden)) {
-            projectOrigin=orderHub.hidden ? "数据报表" : "交付管理";
+          } else if (next.searchParams.has("orderTask") && !orderSalesReport.hidden) {
+            projectOrigin="数据报表";
             history.replaceState({...history.state,hubTop:listView.page.scrollTop},"");
           } else if (next.searchParams.has("orderTask") && !businessRecord.hidden) {
             projectOrigin = orderBusinessViews[businessRecord.dataset.section]?.title || "订单管理";
@@ -6990,7 +7271,6 @@
           if (switchingQuote || (fromTodoList && homeTaskPanel.id)) history.replaceState(history.state, "", next);
           else if (contractFromQuote) history.pushState({ contractFromQuote }, "", next);
           else if (businessOrigin) history.pushState({ [businessOrigin]: "todo" }, "", next);
-          else if (fromReportShortcut) history.pushState({ fromReportShortcut }, "", next);
           else history.pushState(salesOrigin ? { salesOrigin } : fromTodoList ? { fromTodoList: true }
             : fromPipeline ? { fromPipeline: true } : projectOrigin ? { projectOrigin } : null, "", next);
         } catch {

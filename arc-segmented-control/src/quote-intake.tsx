@@ -245,7 +245,7 @@ function QuoteIntake({ open, session, options, close }: {
 
   return <Dialog open={open} onOpenChange={value => { if (!value && !locked.current && !savingCustomer) close(); }}>
     <DialogContent id="sales-create-dialog" className="arc-workbench-theme intake-dialog"
-      title={isInquiry ? "新建询价" : "补录报价资料"} description={options.company + "  /  销售负责人 " + options.owner}
+      title="补录报价资料" description={options.company + "  /  销售负责人 " + options.owner}
       onOpenAutoFocus={event => {
         event.preventDefault();
         const dialog = form.current?.closest('[role="dialog"]');
@@ -391,9 +391,9 @@ export function mountQuoteIntake(host: HTMLElement, options: IntakeOptions) {
     if (open) { open = false; render(); }
   }
   return {
-    open(kind: IntakeKind, customer?: Customer, customerName?: string) {
+    open(customer?: Customer, customerName?: string) {
       if (open) return;
-      session = { id: newRecordId(), kind, customer, customerName, trigger: document.activeElement as HTMLElement,
+      session = { id: newRecordId(), kind: "quote", customer, customerName, trigger: document.activeElement as HTMLElement,
         projects: options.getProjects(), inquiries: options.getInquiries() };
       open = true;
       render();

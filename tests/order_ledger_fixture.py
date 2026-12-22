@@ -80,6 +80,10 @@ class Handler(BaseHTTPRequestHandler):
             body = b'{"tasks":[], "managedVersion":1}'
         elif path == "/api/workspace/order-work" and "factory=1" in self.path:
             body = b'{"items":[]}'
+        elif path == "/api/quote-technical-costing":
+            body = b'{"items":[]}'
+        elif path == "/api/opportunities":
+            body = b'{"records":[],"quotes":[]}'
         elif path == "/api/quote-flow/orders":
             # Include the entire set even for a sales clerk to catch client-side scope regressions.
             body = json.dumps(dict(orders=[order(i) for i in range(33)])).encode()

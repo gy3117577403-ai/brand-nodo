@@ -136,7 +136,7 @@ def current_time():
 
 def cabinet_quantity(fields):
     """Count classified cabinet lines with recorded quantities."""
-    if not fields or any(field.get("kind") not in {"cabinet", "sheet", "other"} for field in fields):
+    if not fields or any(field.get("kind") not in {"cabinet", "sheet", "other", "accessory"} for field in fields):
         return None
     total = Decimal(0)
     for field in fields:
@@ -234,6 +234,7 @@ def snapshot_line(db, quote_id, line, notes):
         "quantity": float(quantity), "unit": required_text(line.get("unit"), 24, "计量单位"),
         "unitPriceCents": price, "amountCents": amount, "drawing": drawing,
         "revision": string(line.get("revision"), 80), "fileId": file_id,
+        **({"productKind": "accessory"} if line.get("productKind") == "accessory" else {}),
         **({"note": string(note, MAX_REMARK_LENGTH)} if note is not None else {}),
     }
 
@@ -326,6 +327,14 @@ def followup_view(row):
     }
 
 
+def legacy_ae_quote(fields):
+    series = {
+        re.sub(r"_(?:SINGLE|DOUBLE)$", "", string(item.get("series") or item.get("model"), 100).upper())
+        for item in fields
+    }
+    return bool(series & {"JA", "JE"}) and "AE" not in series
+
+
 def version_view(db, row, detail=False):
     snapshot = json.loads(row["snapshot"])
     header = json.loads(row["header"])
@@ -362,6 +371,13 @@ def version_view(db, row, detail=False):
     if not selection and review:
         selection = json.loads(review["submitted_snapshot"])["lines"]
     kinds = {line["key"]: line["fields"].get("kind") for line in selection or []}
+    if selection:
+        configurations = [line["fields"] for line in selection]
+    else:
+        configurations = [json.loads(item["fields"]) for item in db.execute(
+            "SELECT fields FROM lines WHERE quote_id=?", (row["quote_id"],)
+        )]
+    legacy_ae = legacy_ae_quote(configurations)
     cabinet_count = cabinet_quantity([
         {"kind": kinds.get(line["lineId"]), "quantity": line["quantity"]} for line in snapshot["lines"]
     ])
@@ -370,6 +386,7 @@ def version_view(db, row, detail=False):
         "id": row["id"], "quoteId": row["quote_id"], "code": row["code"], "number": row["number"],
         **({"salesOrderId": sales_order["id"]} if sales_order else {}),
         "version": "V" + str(row["number"]), "owner": header.get("owner") or row["owner"], "ownerId": row["owner"],
+        **({"legacyAEQuote": True} if legacy_ae else {}),
         "customer": snapshot["customer"], "subject": snapshot["subject"], "createdAt": header.get("createdAt"),
         "customerAlias": alias, "cabinetQuantity": cabinet_count,
         **({"customerId": header["customerId"]} if header.get("customerId") else {}),
@@ -681,6 +698,8 @@ def sales_order_line(item):
     for field in ("code", "specification", "material", "color", "packaging", "unit", "due", "drawingVersion", "erpCode", "note"):
         if field in item:
             line[field] = string(item[field], 1000 if field == "note" else 200)
+    if item.get("sourceQuoteLineId"):
+        line["sourceQuoteLineId"] = uid(item["sourceQuoteLineId"])
     for field in ("originalQuantity", "cancelledQuantity", "quantity"):
         if field in item:
             value = item[field]
@@ -852,7 +871,7 @@ def convert_to_sales_order(db, company, owner, version_id, data):
         freight += product_freight.get(line_id, 0)
         lines.append({
             **{key: line[key] for key in ("name", "specification", "unit", "unitPriceCents")},
-            "quantity": quantity, "amountCents": int(amount),
+            "quantity": quantity, "amountCents": int(amount), "sourceQuoteLineId": line_id,
             **({"drawingVersion": line["revision"]} if line.get("revision") else {}),
         })
     if order_id is None:

@@ -74,7 +74,7 @@ const drawingStages = ["分配中", "待接收", "出图中"];
 const productionStages = ["待接收", "下料", "折弯", "焊接", "装配"];
 const qualityStages = ["待接收", "质检中", "质检完成"];
 const shipmentStages = ["质检完成", "待发货", "已发货"];
-const complaintStages = ["待受理", "处理中", "待验证", "完成"];
+const complaintStages = ["待受理", "处理中", "待客户确认", "完成"];
 
 function todoFlow(steps, stage) {
   const current = steps.indexOf(stage);
@@ -88,19 +88,24 @@ function getQuoteTask(quote, currentOwner) {
   const documentType = quote.intake?.kind === "inquiry" ? "询价" : "报价";
   const quoteAction = (sent ? "已" : "待") + flow.steps[flow.current];
   const directlyFinalized = quote.approved?.approvalRequired === false;
+  const quoteUrl = salesRecordUrl(quote);
+  const revising = quote.stage === "revision";
+  const returnReason = revising ? quote.selection?.review?.reason : undefined;
   const quoteLabel = quote.stage === "approval" ? "待主管审核"
+    : quote.stage === "revision" ? "报价退回（需修改）"
     : quote.stage === "approved" ? (directlyFinalized ? "已定稿待发出" : "已批准待发出") : quoteAction;
   const notes = {
     selection: quote.intake ? "核对需求明细、数量和原图，确认选型。" : "核对柜体规格和原图，确认选型。",
     costing: "在「报价」页签提交核算，计算报价。",
     approval: review ? "核对本版报价，批准或退回修改。" : "等待销售主管审核报价。",
-    revision: quote.selection?.review?.reason ?? "核对退回意见，修改后重新提交审核。",
+    revision: returnReason || "核对退回意见，修改后重新提交审核。",
     approved: "核对 " + quote.version + " 报价和" + (quote.drawing?.revision ? " " + quote.drawing.revision + " " : "") + "原图。发送后在原报价登记发出。",
     sent: "跟进客户对本版报价的反馈。"
   };
   return {
     id: quote.id, version: quote.version, title: quote.subject + " · " + documentType + quoteAction, context: quote.customer + " · " + quote.subject,
-    notificationTitle: quote.subject + " · " + documentType + (quote.stage === "approved" ? quoteLabel : quoteAction),
+    requestId: quoteUrl.searchParams.get("rid"),
+    notificationTitle: quote.subject + " · " + (quote.stage === "revision" ? quoteLabel : documentType + quoteLabel),
     customer: quote.customer, category: quote.stage === "approval" ? "审批" : documentType, activity: sent ? "approved" : quote.stage,
     flow: quote.stage === "approval" ? todoFlow(feedbackStages, "主管审核")
       : quote.stage === "revision" ? todoFlow(revisionStages, "待修改") : flow,
@@ -114,7 +119,59 @@ function getQuoteTask(quote, currentOwner) {
     handoff: quote.stage === "approved" || sent ? (directlyFinalized ? "已定稿对客报价 " : "已批准对客报价 ") + quote.version : quoteLabel,
     from: quote.stage === "approved" || sent ? (directlyFinalized ? "销售主管" : "批准岗") : "销售",
     source: quote.version ? quote.id + " / " + quote.version : quote.id, sourceContext: quote.drawing?.file,
-    href: review || salesRecordUrl(quote).href, action: "打开原" + documentType
+    href: review || quoteUrl.href, action: "打开原" + documentType, returnReason,
+    revisionHref: revising && !quoteUrl.searchParams.has("quoteHistory") ? quoteUrl.href : undefined
+  };
+}
+
+function mergeTechnicalCostingTodos(tasks, requests, currentOwner, accountName) {
+  const byQuote = new Map(requests.map(request => [request.quoteId, request]));
+  const labels = {
+    pending: "技术协同 · 待分配",
+    working: "技术协同 · 核算中",
+    done: "技术协同 · 核算完成"
+  };
+  const covered = new Set();
+  const quoteTasks = new Map();
+  for (const task of tasks) {
+    if (!task.salesRecord || !byQuote.has(task.requestId)) continue;
+    if (!quoteTasks.has(task.requestId)) quoteTasks.set(task.requestId, []);
+    quoteTasks.get(task.requestId).push(task);
+  }
+  const entries = tasks.flatMap(task => {
+    const request = task.salesRecord && byQuote.get(task.requestId);
+    if (!request || !labels[request.state]) return [task];
+    const laterTask = quoteTasks.get(task.requestId).find(item =>
+      item.approvalStep === "review" || item.activity === "revision" || item.activity === "approved");
+    if (laterTask) {
+      return task === laterTask && task.activity !== "approved"
+        ? [{ ...task, technicalCostingLabel: labels[request.state] }] : [task];
+    }
+    if (covered.has(request.quoteId)) return [];
+    covered.add(request.quoteId);
+    return [technicalCostingTodo(request, labels[request.state], currentOwner, accountName, task)];
+  });
+  for (const [quoteId, request] of byQuote) {
+    if (!quoteTasks.has(quoteId) && labels[request.state]) {
+      entries.push(technicalCostingTodo(request, labels[request.state], currentOwner, accountName));
+    }
+  }
+  return entries;
+}
+
+function technicalCostingTodo(request, label, currentOwner, accountName, task) {
+  const href = workspaceDestination({ role: "sales", quote: request.code, rid: request.quoteId,
+    task: "current", technicalCosting: "1" }, location.pathname);
+  const finished = request.state === "done";
+  const updated = (Date.parse(task?.updated) || 0) > (Date.parse(request.updated) || 0) ? task.updated : request.updated;
+  return {
+    id: task?.id ?? "technical-costing:" + request.id, docCode: request.code, customer: request.customer,
+    category: "报价", activity: "technical-costing", salesRecord: true, title: label, label,
+    context: task?.context || "申请技术核算", tone: finished ? "blue" : "amber",
+    assignee: finished ? currentOwner : "technical", owner: finished ? accountName : request.assignee || "技术主管",
+    updated, updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—",
+    next: finished ? "查看柜体和附件的核算结果。" : "等待技术人员填写本次申请的核算信息。",
+    href, stageHref: href
   };
 }
 
@@ -244,7 +301,7 @@ function salesInvoiceOrder(order) {
 
 function shipmentTaskHref(order, target) {
   const route = order.shipmentAssignment ? {
-    view: "order-delivery", workQueue: "shipment", workItem: order.id, orderTask: target
+    project: order.id, workQueue: "shipment", orderTask: target
   } : { project: order.id, orderTask: target };
   return "?" + new URLSearchParams(route);
 }
@@ -262,16 +319,18 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
     const prefix = "order:" + order.id + ":";
     const active = !order.cancelled && order.stage !== "closed" && work.active !== false;
     const risks = (work.risks ?? []).filter(risk => risk.kind !== "签收超期");
-    const drawings = new Map((work.tasks ?? []).filter(task =>
-      task.type === "handoff" && ["waiting", "active"].includes(task.state)).map(task => [
-        task.id, task.state === "active" ? "出图中" : task.person ? "待接收" : "分配中"
+    const drawings = new Map((work.tasks ?? []).filter(task => task.type === "handoff" &&
+      ["awaitingSupervisor", "awaitingAssignment", "waiting", "active"].includes(task.state)).map(task => [
+        task.id, { awaitingSupervisor: "待技术主管接收", awaitingAssignment: "待技术主管分配", active: "出图中" }[task.state]
+          ?? ((task.automatic || task.person) ? "待接收" : "分配中")
       ]));
     const productionState = work.production?.state;
-    const productionPending = !work.delivered && (["waiting", "working"].includes(productionState) ||
+    const productionPending = !work.delivered && (["planning", "waiting", "working"].includes(productionState) ||
       (!productionState && (order.stage === "technical" && work.phase === "done" && work.local ||
         order.stage === "production")));
     const waitingQuality = (productionState === "quality" || (!productionState && order.stage === "quality"))
       && !work.change && !work.externalChanges?.length;
+    const complaintTasks = new Set((work.tasks ?? []).filter(task => task.complaintId).map(task => task.id));
     const generated = new Set(risks.map(risk => risk.uid));
     const existing = new Map();
     for (const task of tasks.get(order.id) ?? []) {
@@ -288,9 +347,14 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
       const approvalStep = key === "review" ? "review"
         : key === "order" && work.phase === "draft" && work.actions?.includes("submit") ? "submit" : undefined;
       const returned = key === "order" && work.phase === "returned";
+      const revisionUrl = returned && work.actions?.includes("edit") ? new URL(task.href, location.href) : undefined;
+      revisionUrl?.searchParams.set("orderTask", "edit-returned");
       const label = approvalStep === "review" ? "待主管审核" : approvalStep === "submit" ? "待提交审核"
         : returned ? "待修改" : drawings.get(key) ?? task.label.replace(/^超期 · /, "");
       rows.set(task.id, { ...task, deadlineAt, label, approvalStep,
+        complaintRelated: complaintTasks.has(key),
+        returnReason: returned ? work.reason || work.reviewed?.note : undefined,
+        revisionHref: revisionUrl?.href,
         activity: approvalStep ? "approval" : returned ? "revision" : drawings.has(key) ? "drawing" : task.activity,
         flow: approvalStep ? todoFlow(approvalStages, label) : returned ? todoFlow(revisionStages, label)
           : todoFlow(drawingStages, drawings.get(key)) ?? task.flow,
@@ -315,6 +379,18 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
       });
     }
     if (!active) continue;
+    if (work.technicalApproval?.state === "pending" && !work.change && !work.externalChanges?.length) {
+      const id = prefix + "execution.drawings";
+      const assigned = work.ops?.includes("approveDrawings");
+      const href = "?" + new URLSearchParams(order.fulfillmentAssignment
+        ? { project: order.id, workQueue: "production", orderTask: "execution.drawings" }
+        : { project: order.id, orderTask: "execution.drawings" });
+      const updated = work.technicalApproval.submittedAt ?? order.updated;
+      rows.set(id, { id, docCode: order.id, context: order.name, customer: order.customer, module: "技术交接",
+        category: "订单", tone: "blue", activity: "drawing", title: "待技术主管审核图纸", label: "待技术主管审核图纸",
+        assignee: assigned ? work.actor ?? order.owner : "技术主管", updated, href, stageHref: href,
+        updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—" });
+    }
 
     // A delivery date and several batches still lead to one delivery action on this order.
     // Keep unrelated steps (approval, production, receipt) independent.
@@ -351,7 +427,7 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
     if (productionPending) {
       const step = productionState === "working" ? productionStages[(work.production.steps?.length ?? 0) + 1]
         : productionStages.find(name => name !== "待接收" && order.currentNode?.startsWith(name));
-      const label = step ?? "待接收";
+      const label = productionState === "planning" ? "待安排生产计划" : step ?? "待接收";
       add("execution.production", { due: work.production?.end }, "execution.production", label);
       const production = reminders.get("execution.production");
       production.label = label;
@@ -409,17 +485,24 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
       const original = task ?? existing.get(risk.uid);
       const drawing = drawings.get(key);
       const label = drawing ?? reminderLabel;
-      const activity = category ?? (drawing ? "drawing" : original?.activity ?? "order");
+      const progressActivity = { 技术延期: "drawing", 生产延期: "production", 质检延期: "quality" }[risk.kind];
+      const activity = category ?? (drawing ? "drawing" : progressActivity ?? original?.activity ?? "order");
       const steps = { drawing: drawingStages, production: productionStages, quality: qualityStages, shipment: shipmentStages }[activity];
-      const handler = activity === "shipment" ? (readyBatch ? work.operators?.dispatcher : order.currentOwner || work.assignee || order.owner)
-        : activity === "production" ? work.operators?.factory || (order.stage === "production" ? order.currentOwner : undefined)
+      const dept = { shipment: "发货组", production: "生产组", quality: "质量组" }[activity];
+      const assigneeFromQueue = work.automaticFulfillment && !order.currentOwner ? dept : undefined;
+      const handler = order.fulfillmentAssignment ? order.owner : activity === "shipment"
+        ? ((readyBatch || work.automaticFulfillment) ? work.operators?.dispatcher : undefined)
+          || order.currentOwner || assigneeFromQueue || work.assignee || order.owner
+        : activity === "production" ? work.operators?.factory || order.currentOwner || assigneeFromQueue
         : activity === "quality" ? work.operators?.inspector || order.currentOwner || "质量组"
         : undefined;
       const assignee = handler ?? original?.assignee ?? work.assignee ?? order.owner;
       const href = activity === "shipment" ? shipmentTaskHref(order, target) :
-        "?" + new URLSearchParams({ project: order.id, orderTask: target });
+        "?" + new URLSearchParams(order.fulfillmentAssignment
+          ? { project: order.id, workQueue: "production", orderTask: target }
+          : { project: order.id, orderTask: target });
       const updated = original?.updated ?? order.updated ?? order.confirmedOn;
-      const deadline = activity === "quality" ? undefined : deadlineAt ?? task?.deadlineAt;
+      const deadline = activity === "quality" && progressActivity !== "quality" ? undefined : deadlineAt ?? task?.deadlineAt;
       const context = task?.context ?? order.name;
       rows.set(id, {
         docCode: order.id, context: order.name, customer: order.customer, module: "订单管理",
@@ -450,8 +533,9 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
     const deadlineAt = todoDeadline(item.due);
     rows.set(id, {
       id, docCode: item.id, title: item.issue || "客诉处理", context: item.issue || item.orderId || "客诉处理",
-      customer: item.customer || item.orderId, category: "客诉", activity: "complaint", module: "订单管理", label: item.status, tone: "amber",
-      flow: todoFlow(complaintStages, item.status),
+      customer: item.customer || item.orderId, category: "客诉", activity: "complaint", module: "订单管理",
+      label: item.status === "待验证" ? "待客户确认" : item.status, tone: "amber",
+      flow: todoFlow(complaintStages, item.status === "待验证" ? "待客户确认" : item.status),
       verificationAction: assignedCases.has(item.id),
       isExample: item.isExample, assignee: item.verification?.person && item.status === "待验证" ? item.verification.person : item.owner,
       owner: item.status === "待验证" && item.verification ? item.verification.personName : item.ownerName,
@@ -577,6 +661,51 @@ function getTechnicalProjectTodos(projects, people, owners, stages, projectHref)
       next: project.summary, href, stageHref: href
     };
   });
+}
+
+function salesApprovalResults({ quotes, contracts, orders, currentOwner }) {
+  const results = [];
+  function add(category, code, { id, customer, context, decidedAt, reviewer, href, version, note }) {
+    const updatedAt = Date.parse(decidedAt);
+    if (!Number.isFinite(updatedAt)) return;
+    results.push({
+      id: "approval-passed:" + category + ":" + id, docCode: code, category, version, customer, context,
+      activity: "approval-passed", title: "审批通过", label: "审批通过", tone: "green",
+      assignee: currentOwner, owner: reviewer, updated: decidedAt, updatedAt, date: formatQueueDate(decidedAt),
+      next: note || "查看已通过的原单。", stageHref: href
+    });
+  }
+  for (const quote of quotes) {
+    const approval = quote.approved;
+    if (!approval || approval.approvalRequired === false || !approval.approvedBy ||
+        approval.legacyAEQuote || quote.ownerId !== currentOwner) continue;
+    add("报价", quote.id, {
+      id: quote.versionId, customer: quote.customer, context: quote.subject, version: quote.version,
+      decidedAt: approval.approvedAt, reviewer: approval.approvedBy,
+      href: salesRecordUrl(quote, undefined, false, true).href
+    });
+  }
+  for (const contract of contracts) {
+    const review = contract.review;
+    if (contract.owner !== currentOwner || review?.state !== "approved") continue;
+    add("合同", contract.id, {
+      id: contract.id, customer: contract.customer, context: contract.project,
+      decidedAt: review.decidedAt, reviewer: review.reviewer, note: review.reason ?? review.note,
+      href: workspaceDestination({ view: "order-contracts", contract: contract.id }, location.pathname)
+    });
+  }
+  for (const order of orders) {
+    const work = order.work;
+    const review = work?.reviewed;
+    if (!review?.approved || ["returned", "review"].includes(work.phase) ||
+        ![order.owner, work.assignee, work.submittedBy].includes(currentOwner)) continue;
+    add("订单", order.id, {
+      id: order.id, customer: order.customer, context: order.name, decidedAt: review.at,
+      reviewer: review.name, note: review.note,
+      href: workspaceDestination({ project: order.id, orderTask: "approval-result" }, location.pathname)
+    });
+  }
+  return results;
 }
 
 // Cards and category counts use the very same unfinished rows, including the current owner scope.

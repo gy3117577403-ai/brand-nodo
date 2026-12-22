@@ -1,11 +1,10 @@
 import { useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowDown, ArrowUp, Bookmark, BookmarkPlus, Columns3, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Columns3, Filter, SlidersHorizontal, X } from "lucide-react";
 import { activeOwner, arrange, emptyFilters, type Column, type Filters, type Layout, type Order, type Selection } from "./data";
 import { columnsFor, type TableContext } from "./table";
 
-export interface View { name: string; selection: Selection; layout: Layout }
-export interface Preferences { views: View[]; layouts: Record<string, Layout> }
+export interface Preferences { layouts: Record<string, Layout> }
 export interface ToolsProps {
   context: TableContext;
   source: Order[];
@@ -14,16 +13,20 @@ export interface ToolsProps {
   change: (next: Selection) => void;
   save: (prefs: Preferences) => boolean;
   statuses: { label: string; value: string; count: string | number }[];
+  salesView?: { owner: string; options: { id: string; label: string }[]; select: (id: string) => void };
 }
-function Panel({ label, icon, children, count, disabled }: {
-  label: string; icon: ReactNode; count?: number; disabled?: boolean; children: (close: () => void) => ReactNode;
+function Panel({ label, icon, children, count, disabled, iconOnly, align = "end" }: {
+  label: string; icon: ReactNode; count?: number; disabled?: boolean; iconOnly?: boolean; align?: "start" | "end";
+  children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Popover.Trigger className="button ol-tool" disabled={disabled} title={disabled ? "全部业务字段始终显示完整列" : label}
-      aria-label={label}>{icon}<span>{label}</span>{!!count && <b>{count}</b>}</Popover.Trigger>
+    <Popover.Trigger className={iconOnly ? "ol-header-tool" : "button ol-tool"} disabled={disabled}
+      data-filtered={iconOnly && count ? "true" : undefined} title={disabled ? "全部业务字段始终显示完整列" : label}
+      aria-label={label}>{icon}{!iconOnly && <><span>{label}</span>{!!count && <b>{count}</b>}</>}</Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className="ol-panel" align="end" sideOffset={8} collisionPadding={12} aria-label={label}>
+      <Popover.Content className={align === "start" ? "ol-panel ol-customer-panel" : "ol-panel"} align={align}
+        sideOffset={8} collisionPadding={12} aria-label={label}>
         <header><strong>{label}</strong><Popover.Close type="button" aria-label={"关闭" + label}><X size={16}/></Popover.Close></header>
         {children(() => setOpen(false))}
       </Popover.Content>
@@ -32,22 +35,48 @@ function Panel({ label, icon, children, count, disabled }: {
 }
 
 type PanelProps = ToolsProps & { close: () => void };
+function FilterSelect({ source, id, label, get, name, value, onChange }: {
+  source: Order[]; id: string; label: string; get: (row: Order) => string | undefined; name?: (row: Order) => string;
+  value: string; onChange: (value: string) => void;
+}) {
+  const items = new Map<string, string>();
+  for (const row of source) {
+    const key = get(row);
+    if (key) items.set(key, name?.(row) || key);
+  }
+  if (value && !items.has(value)) items.set(value, "当前范围无匹配项");
+  return <label>{label}<select id={id} value={value} onChange={event => onChange(event.target.value)}>
+    <option value="">全部{label}</option>
+    {[...items].sort((a,b) => a[1].localeCompare(b[1], "zh-CN")).map(([k,v]) => <option value={k} key={k}>{v}</option>)}
+  </select></label>;
+}
+
+function CustomerFilterForm({ source, value, apply, close }: {
+  source: Order[]; value: string; apply: (value: string) => void; close: () => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  return <form onSubmit={event => { event.preventDefault(); apply(draft); close(); }}>
+    <FilterSelect {...{ source }} id="order-customer-column" label="客户" get={row => row.customer}
+      value={draft} onChange={setDraft}/>
+    <footer><button className="button primary" type="submit">应用筛选</button></footer>
+  </form>;
+}
+
+export function CustomerFilter({ source, value, apply }: {
+  source: Order[]; value: string; apply: (value: string) => void;
+}) {
+  return <Panel label="筛选客户" icon={<Filter size={15}/>} count={Number(Boolean(value))} iconOnly align="start">
+    {close => <CustomerFilterForm {...{ source, value, apply, close }}/>}
+  </Panel>;
+}
+
 function FilterForm({ context: ctx, source, selection, change, close, statuses }: PanelProps) {
   const [stage, setStage] = useState(selection.status);
   const [quick, setQuick] = useState(selection.orderStatus);
   const [draft, setDraft] = useState(selection.filters);
-  const options = (key: keyof Filters, label: string, get: (row: Order) => string | undefined, name?: (row: Order) => string) => {
-    const items = new Map<string, string>();
-    for (const row of source) {
-      const id = get(row);
-      if (id) items.set(id, name?.(row) || id);
-    }
-    if (draft[key] && !items.has(draft[key])) items.set(draft[key], "当前范围无匹配项");
-    return <label>{label}<select id={"order-" + key} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })}>
-      <option value="">全部{label}</option>
-      {[...items].sort((a,b) => a[1].localeCompare(b[1], "zh-CN")).map(([k,v]) => <option value={k} key={k}>{v}</option>)}
-    </select></label>;
-  };
+  const options = (key: keyof Filters, label: string, get: (row: Order) => string | undefined, name?: (row: Order) => string) =>
+    <FilterSelect {...{ source, label, get, name }} id={"order-" + key} value={draft[key]}
+      onChange={value => setDraft({ ...draft, [key]: value })}/>;
   const actor = (row: Order) => activeOwner(row, ctx.stages);
   const invalid = !!(draft.from && draft.through && draft.from > draft.through);
   return <form onSubmit={e => {
@@ -88,6 +117,7 @@ function ColumnForm({ context, preferences: prefs, selection, close, save, chang
   const group = selection.fields;
   const defaults = columnsFor(context, group);
   const [draft, setDraft] = useState(() => arrange(defaults, prefs.layouts[group]));
+  const [resetWidths, setResetWidths] = useState(false);
   const [error, setError] = useState(false);
   function move(index: number, target: number) {
     const next = draft.slice();
@@ -101,74 +131,40 @@ function ColumnForm({ context, preferences: prefs, selection, close, save, chang
     e.preventDefault();
     const layout = layoutOf(draft);
     const reset = JSON.stringify(layout) === JSON.stringify(layoutOf(defaults));
-    if (!save({ ...prefs, layouts: { ...prefs.layouts, [group]: reset ? [] : layout } })) return setError(true);
+    const pins = resetWidths ? [] : (prefs.layouts[group] ?? []).filter(item => item?.key === "id" || item?.key === "customer");
+    if (!save({ ...prefs, layouts: { ...prefs.layouts, [group]: [...pins, ...(reset ? [] : layout)] } })) return setError(true);
     if (draft.some(c => c.hidden && c.key === selection.sort?.key)) change({ ...selection, sort: null });
     close();
   }}>
-    <p>{context.groups[group].label} · 订单编号和客户始终固定在左侧</p>
     <div className="ol-columns">
       {draft.map((col,i) => <div key={col.key}>
         <label><input type="checkbox" checked={!col.hidden} onChange={() => update(col, { hidden: !col.hidden })}/>{col.label}</label>
-        <input type="number" required min="100" max="380" value={col.width || ""} aria-label={col.label + "列宽"}
-          onChange={e => update(col, { width: Number(e.target.value) })}/>
-        <span>px</span>
         <button type="button" aria-label={"上移" + col.label} disabled={!i} onClick={() => move(i, i - 1)}><ArrowUp size={15}/></button>
         <button type="button" aria-label={"下移" + col.label} disabled={i === draft.length-1} onClick={() => move(i, i + 1)}><ArrowDown size={15}/></button>
       </div>)}
     </div>
     {error && <p role="alert">无法保存，浏览器本地存储不可用。</p>}
-    <footer><button className="button ghost" type="button" onClick={() => setDraft(defaults)}>恢复默认</button>
+    <footer><button className="button ghost" type="button" onClick={() => { setDraft(defaults); setResetWidths(true); }}>恢复默认</button>
       <button className="button primary" disabled={draft.every(col => col.hidden)}>应用列设置</button></footer>
   </form>;
 }
 
-function ViewForm({ preferences: prefs, selection, save, change, close }: PanelProps) {
-  const [name, setName] = useState("");
-  const [error, setError] = useState("");
-  const [remove, setRemove] = useState("");
-  const persist = (views: View[], layouts = prefs.layouts) => {
-    if (save({ views, layouts })) { setError(""); return true; }
-    setError("无法保存，请检查浏览器的本地存储权限和空间。");
-    return false;
-  };
-  return <form onSubmit={e => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    if (prefs.views.some(view => view.name === name.trim())) return setError("已有同名视图，请更换名称。");
-    const layout = prefs.layouts[selection.fields] || [];
-    if (persist([{ name: name.trim(), selection, layout }, ...prefs.views])) setName("");
-  }}>
-    <p>保存搜索、筛选、排序和当前列设置，仅用于本机本账号。切换视图保留当前订单范围和首页带入的确认日期。</p>
-    <div className="ol-view-list">
-      {prefs.views.map(view => <div key={view.name}>
-        {remove === view.name ? <>
-          <span>移除「{view.name}」？</span>
-          <button type="button" onClick={() => setRemove("")}>取消</button>
-          <button type="button" onClick={() => { if (persist(prefs.views.filter(v => v !== view))) setRemove(""); }}>确认移除</button>
-        </> : <>
-          <button type="button" onClick={() => {
-            if (!persist(prefs.views, { ...prefs.layouts, [view.selection.fields]: view.layout })) return;
-            change(view.selection);
-            close();
-          }}><Bookmark size={15}/>{view.name}</button>
-          <button type="button" aria-label={"移除视图 " + view.name} onClick={() => setRemove(view.name)}><Trash2 size={15}/></button>
-        </>}
-      </div>)}
-    </div>
-    <footer>
-      <input required placeholder="输入视图名称" maxLength={30} aria-label="视图名称" value={name} onChange={e => setName(e.target.value)}/>
-      <button className="button primary" disabled={!name.trim()}><BookmarkPlus size={15}/>保存当前视图</button>
-    </footer>
-    {error && <p role="alert">{error}</p>}
-  </form>;
+export function ColumnSettings(props: ToolsProps) {
+  return <Panel label="列设置" icon={<Columns3 size={16}/>} disabled={props.selection.fields === "all"} iconOnly>
+    {close => <ColumnForm {...props} close={close}/>}
+  </Panel>;
 }
 
 export function Tools(props: ToolsProps) {
-  const { filters, status, fields } = props.selection;
+  const { filters, status } = props.selection;
+  const salesView = props.salesView;
   const count = Object.values(filters).filter(Boolean).length + Number(status !== "all");
   return <>
     <Panel label="筛选" icon={<SlidersHorizontal size={15}/>} count={count}>{close => <FilterForm {...props} close={close}/>}</Panel>
-    <Panel label="个人视图" icon={<Bookmark size={15}/>}>{close => <ViewForm {...props} close={close}/>}</Panel>
-    <Panel label="列设置" icon={<Columns3 size={15}/>} disabled={fields === "all"}>{close => <ColumnForm {...props} close={close}/>}</Panel>
+    {salesView && <select className="button order-field-picker" aria-label="销售视图" value={salesView.owner}
+      onChange={event => salesView.select(event.target.value)}>
+      <option value="">全部销售</option>
+      {salesView.options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+    </select>}
   </>;
 }

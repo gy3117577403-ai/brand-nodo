@@ -1,6 +1,6 @@
 .home-overview {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: var(--home-column-gap);
 }
@@ -238,7 +238,6 @@ a.home-kpi-detail-row:focus-visible { outline-offset: -2px; }
     grid-template-columns: minmax(0, 1fr);
     reading-flow: grid-rows;
   }
-  #home-create-inquiry { grid-row: 1; }
 }
 
 @media (width < 520px) {

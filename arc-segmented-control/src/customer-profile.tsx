@@ -170,7 +170,6 @@ export function CustomerProfile({ entry, customers, documents, allDocuments, ord
         <TabsTrigger value="contacts">联系人与地址</TabsTrigger><TabsTrigger value="credit">商务与开票</TabsTrigger><TabsTrigger value="business">业务往来</TabsTrigger>
         <TabsTrigger value="compare">对比</TabsTrigger><TabsTrigger value="changes">变更历史</TabsTrigger></TabsList>
       <TabsContent value="overview">
-        {entry.unfiled && <p className="customer-muted">客户名称来自报价记录，档案资料待补充。</p>}
         {(orders?.length||result.sent||result.changes)?<dl className="customer-profile-metrics customer-metrics">
           <ReadField label="累计成交额" value={amountText(result.total)}/>
           <ReadField label="订单 / 已发报价" value={(result.orders ?? "—") + " / " + result.sent}/>

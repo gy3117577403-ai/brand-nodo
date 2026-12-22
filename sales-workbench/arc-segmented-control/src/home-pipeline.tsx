@@ -19,11 +19,12 @@ interface PipelineInput {
   opportunities?: OpportunityData;
   opportunityError?: boolean;
   opportunityId?: string;
-  today?: string;
+  opportunityCreateRequest?: number;
   orders: readonly ProductionOrder[] | null;
   salesOrders?: readonly WorkbenchOrder[] | null;
   orderId: string | null;
   selectedTab?: string;
+  visible?: boolean;
 }
 
 interface PipelineLinks {
@@ -33,11 +34,14 @@ interface PipelineLinks {
   orderHref?: (id: string) => string;
   technical?: boolean;
   mountLedger?: (host: HTMLDivElement | null) => void;
+  mountTodos?: (host: HTMLDivElement | null) => void;
+  mountTodoHeading?: (host: HTMLDivElement | null) => void;
   selectTab?: (tab: string) => void;
   selectDue?: (from: string, through: string) => void;
   refreshOpportunities?: () => Promise<unknown>;
   createOpportunityQuote?: (customer: string) => void;
   closeOpportunity?: () => void;
+  focusOpportunityCreateEntry?: () => void;
 }
 
 type OriginalLinkProps = Pick<AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "aria-haspopup" | "onClick">;
@@ -78,9 +82,9 @@ function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; for
 }
 
 function HomePipeline({ orders: production, salesOrders, orderId, originalHref, orderHref, formatAmount, closeOrder,
-  technical = false, selectedTab, mountLedger, selectTab, dueFrom, dueThrough, selectDue,
-  opportunities, opportunityError, opportunityId, today, refreshOpportunities, createOpportunityQuote,
-  closeOpportunity }: PipelineInput & PipelineLinks) {
+  technical = false, selectedTab, visible = true, mountLedger, mountTodos, mountTodoHeading, selectTab, dueFrom, dueThrough, selectDue,
+  opportunities, opportunityError, opportunityId, opportunityCreateRequest, refreshOpportunities, createOpportunityQuote,
+  closeOpportunity, focusOpportunityCreateEntry }: PipelineInput & PipelineLinks) {
   const orders = production ?? emptyProductionOrders;
   const order = orders.find(item => item.id === orderId);
   const [productionView, setProductionView] = useState("table");
@@ -94,7 +98,9 @@ function HomePipeline({ orders: production, salesOrders, orderId, originalHref, 
   const scrollBoundary = useRef<HTMLSpanElement>(null);
 
   const flowCards = useMemo(() => buildOrderFlowCards(salesOrders ?? [], orders, !technical), [salesOrders, orders, technical]);
-  const view = !technical && selectedTab === "pipeline" ? "pipeline" : "production";
+  const unified = !technical && Boolean(mountTodos);
+  const view = !technical && selectedTab === "pipeline" ? "pipeline"
+    : unified && selectedTab !== "production" ? "todo" : "production";
 
   useEffect(() => {
     const boundary = scrollBoundary.current;
@@ -124,24 +130,30 @@ function HomePipeline({ orders: production, salesOrders, orderId, originalHref, 
     productionLink={id => originalLinkProps(id, "production")} formatAmount={formatAmount} technical={technical} />;
 
   return <>
-    <section className="home-pipeline arc-workbench-theme" data-view={view}
-      aria-label={technical ? "技术订单流转" : "订单流转与商机管线"}>
+    <section className="home-pipeline arc-workbench-theme" data-view={view} data-workbench-tabs={unified || undefined}
+      aria-label={technical ? "技术订单流转" : "销售工作台内容"}>
       <span ref={scrollBoundary} className="pipeline-scroll-boundary" aria-hidden="true" />
       <Tabs className="pipeline-tabs" value={view} onValueChange={selectTab}>
         <header className="pipeline-heading">
-          <TabsList variant="workbench" aria-label="管线视图">
+          <TabsList variant="workbench" aria-label={technical ? "管线视图" : "工作台视图"}>
+            {unified && <TabsTrigger value="todo">我的待办</TabsTrigger>}
             <TabsTrigger value="production">
-              <span className="pipeline-tab-caption">{technical ? "技术订单流转" : "订单流转"}</span>
+              <span className="pipeline-tab-caption">{technical ? "技术订单流转" : "订单进度"}</span>
             </TabsTrigger>
-            {!technical && <TabsTrigger value="pipeline">商机管线</TabsTrigger>}
+            {!technical && <TabsTrigger value="pipeline">商机线索</TabsTrigger>}
           </TabsList>
+          {unified && mountTodoHeading && <div ref={mountTodoHeading} className="pipeline-todo-heading"
+            hidden={view !== "todo"} />}
           {!technical && <div className="pipeline-production-tools" hidden={view !== "production"}>
             <div id="home-order-tools" />
             <PlannedDeliveryFilter range={dueRange} from={dueFrom} through={dueThrough} onChange={changeDueRange} />
-            <SegmentedControl variant="workbench" label="订单流转视图"
+            <SegmentedControl variant="workbench" label="订单进度视图"
               options={productionViews} value={productionView} onValueChange={setProductionView} />
           </div>}
         </header>
+        {unified && <TabsContent value="todo" forceMount hidden={view !== "todo"} className="pipeline-todos">
+          <div ref={mountTodos} />
+        </TabsContent>}
         {technical ? <TabsContent value="production" className="pipeline-content pipeline-content-production">
           {board}
         </TabsContent> : <TabsContent value="production" forceMount hidden={view !== "production"}
@@ -149,9 +161,11 @@ function HomePipeline({ orders: production, salesOrders, orderId, originalHref, 
           <div id="home-order-slot" ref={mountLedger} />
           {productionView === "board" && flowCards.length > 0 && <div className="pipeline-content-production">{board}</div>}
         </TabsContent>}
-        {!technical && <TabsContent value="pipeline" className="pipeline-content pipeline-content-opportunity">
+        {!technical && <TabsContent value="pipeline" forceMount hidden={view !== "pipeline"}
+          className="pipeline-content pipeline-content-opportunity">
           {refreshOpportunities && createOpportunityQuote && closeOpportunity &&
-            <OpportunityBoard data={opportunities} failed={opportunityError} selectedId={opportunityId} today={today ?? ""}
+            <OpportunityBoard data={opportunities} failed={opportunityError} selectedId={opportunityId}
+              visible={visible && view === "pipeline"} createRequest={opportunityCreateRequest} focusCreateEntry={focusOpportunityCreateEntry}
               format={formatAmount} reload={refreshOpportunities} createQuote={createOpportunityQuote} clearSelection={closeOpportunity} />}
         </TabsContent>}
       </Tabs>

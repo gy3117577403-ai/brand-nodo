@@ -14,6 +14,7 @@ export type DataColumn<T> = {
   key: string;
   label: string;
   sortable?: boolean;
+  header?: ReactNode;
   render?: (value: unknown, row: T) => ReactNode;
   /** Right-aligns the column with tabular numerals. Detected when every value is a number. */
   numeric?: boolean;
@@ -289,7 +290,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
                 aria-label={getSortLabel?.(column.label, active ? sort.direction : undefined) ??
                   `Sort by ${column.label}${active ? `, currently ${sort.direction === "asc" ? "ascending" : "descending"}` : ""}`}>
                 <span className={styles.sortInner}><span>{column.label}</span><SortGlyph active={active} descending={active && sort.direction === "desc"} reduced={reduced} /></span>
-              </button> : column.label}
+              </button> : column.header ?? column.label}
             </th>;
           })}
         </tr></thead>

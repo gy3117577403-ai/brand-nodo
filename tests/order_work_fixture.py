@@ -10,11 +10,12 @@ import order_work as work
 
 PROFILES = [("001", "销售二", "sales", "office"), ("002", "工程一", "engineering", "office"),
             ("000", "管理员", "sales", "office"), ("grid-supervisor", "销售主管", "sales", "office"),
-            ("grid-external", "销售协作", "sales", "external")]
+            ("grid-external", "销售协作", "sales", "external"),
+            ("grid-tech-lead", "技术主管", "engineering", "office")]
 NUMBER = "PO-2612-048"
 
 
-def seed(db):
+def seed_accounts(db):
     password = secrets.token_urlsafe()
     for username, name, role, team in PROFILES:
         wb.accounts.create(db, username, name, role, team, False, password, "fixture")
@@ -23,7 +24,11 @@ def seed(db):
     supervisor = wb.accounts.find(db, "grid-supervisor")["id"]
     wb.accounts.grant_administrator(db, admin, "fixture")
     db.execute("INSERT INTO office_quote_reviewers VALUES(?)", (supervisor,))
-    profiles = {p.username: p for p in work.roster(db).values()}
+    return {p.username: p for p in work.roster(db).values()}
+
+
+def seed(db):
+    profiles = seed_accounts(db)
     doc = quotation(db)
     flow = wb.quote_flow
     flow.import_approved_versions(db, wb.COMPANY, wb.OWNER, manifest(doc))
@@ -55,10 +60,13 @@ def prepare_production(db, people):
     send("001", "edit", fields=dict(batchesAllowed="是", address="西区一号库", contact="收货组", due=due))
     send("001", "submit")
     send("grid-supervisor", "approve")
-    send("001", "handoff", deadline=due, lines=["0", "1"], note="按图核对")
     task = work.load(db, wb.COMPANY, people["001"], NUMBER).data["tasks"][0]["id"]
+    db.preview_fulfillment = {"technicalDispatcher": {"grid-tech-lead"}, "technicalReviewer": {"grid-tech-lead"}}
+    send("grid-tech-lead", "acceptTechnical", ref=task)
+    send("grid-tech-lead", "assignTechnical", ref=task, person=people["002"].id)
     send("002", "take", ref=task)
     send("002", "finish", ref=task, note="资料核对完成")
+    send("grid-tech-lead", "approveDrawings")
 
 
 def run(fulfillment=False):

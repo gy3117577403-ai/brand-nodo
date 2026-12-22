@@ -1,4 +1,5 @@
 export interface QuotePriceAudit {
+  standalone?: boolean;
   cabinetCents: number;
   cabinetDiscountedCents: number;
   factor: number;
@@ -48,7 +49,7 @@ export function quoteComponentPricing(audit: QuotePriceAudit, prices?: Component
       : part.discountable ? discountedCents(amountCents, audit.factor) : amountCents };
   });
   return {
-    cabinetCents, attachments,
+    cabinetCents, cabinetDiscountedCents: cabinetTotal, attachments,
     originalUnitCents: attachments.reduce((amount, part) => amount + part.amountCents, cabinetCents),
     finalUnitCents: attachments.reduce((amount, part) => amount + part.discountedCents, cabinetTotal),
   };
@@ -77,7 +78,14 @@ export function quotePriceAuditTable({ lines, priceAudit, productFreightCents, p
     { label: "原价单价", kind: "original-unit", values: pricing.map(entry => entry?.originalUnitCents) },
     { label: "折后单价（含运费）", kind: "sale-unit", values: lines.map((line, index) =>
       quoteDeliveredUnitCents(line.unitPriceCents, line.quantity ?? 1, line.amountCents ?? line.unitPriceCents, productFreightCents?.[keys[index]])) },
-    { label: "柜体", kind: "amount", component: "cabinet", values: pricing.map(entry => entry?.cabinetCents) },
+    ...(audits.some(audit => audit && !audit.standalone) ? [{
+      label: "柜体", kind: "amount" as const, component: "cabinet",
+      values: pricing.map((entry, index) => audits[index]?.standalone ? undefined : entry?.cabinetCents),
+    }] : []),
+    ...(audits.some(audit => audit?.standalone) ? [{
+      label: "附件面价", kind: "amount" as const, component: "cabinet",
+      values: pricing.map((entry, index) => audits[index]?.standalone ? entry?.cabinetCents : undefined),
+    }] : []),
     ...attachments.map(({ label, key, id }) => ({
       label, kind: "amount" as const, component: key, values: attachmentAmounts.map(amounts => amounts.get(id)),
     })),

@@ -110,7 +110,7 @@ export function SpecForm({
   const historical = seriesLabel(f, series);
   const set = (k: SpecKey, value: string) => onChange({
     ...f, [k]: value,
-    ...(k === "frontDoor" && f.series && product ? { model: catalogModel(product, value) } : {}),
+    ...(k === "frontDoor" && f.series && product ? { model: catalogModel(product, value, f.model) } : {}),
   });
   useEffect(() => {
     let active = true;

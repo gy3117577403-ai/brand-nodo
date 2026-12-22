@@ -18,7 +18,6 @@ if (CSS.supports("appearance", "base-select") && CSS.supports("selector(select:o
 
 export { mountHomeWorkbench } from "./home-workbench";
 export { mountHomeKpis } from "./home-kpis";
-export { mountHomeShortcuts } from "./home-quote-followup";
 export { mountBusinessAction } from "./order-business-actions";
 export { mountHomePipeline } from "./home-pipeline";
 export { parseQuoteSentRange } from "./recent-quote-data";
@@ -58,10 +57,6 @@ export function mountComplaintTrigger(host: HTMLElement, onOpen: () => void) {
   return (disabled: boolean) => root.render(
     <WorkspaceCreateButton label="登记客诉" dialogId="ow-dialog" disabled={disabled} onOpen={onOpen} />
   );
-}
-
-export function mountHomeInquiryButton(host: HTMLElement, onOpen: () => void, disabled = false) {
-  mountHomeCreateButton(host, "新建询价", onOpen, disabled);
 }
 
 interface ScopeOption {

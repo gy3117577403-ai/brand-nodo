@@ -33,8 +33,12 @@ export type Person = (id?: string, name?: string) => string;
 export type Field = [label: string, path: string, type?: string];
 export interface Column { key: string; label: string; width: number; hidden?: boolean; field?: Field }
 export type Layout = Pick<Column, "key" | "width" | "hidden">[];
+export const columnWidth = { min: 100, max: 380 };
+export function clampColumnWidth(width: number) {
+  return Math.max(columnWidth.min, Math.min(columnWidth.max, Math.round(width)));
+}
 export const overview: Column[] = [
-  { key: "name", label: "项目 / 来源报价", width: 166 },
+  { key: "name", label: "产品", width: 166 },
   { key: "stage", label: "业务阶段", width: 122 },
   { key: "actor", label: "当前负责人", width: 115 },
   { key: "due", label: "承诺交期", width: 115 },
@@ -54,7 +58,7 @@ export function arrange(columns: Column[], saved?: Layout): Column[] {
     const column = left.get(item?.key);
     if (!column) continue;
     left.delete(column.key);
-    result.push({ ...column, width: Number.isInteger(item.width) ? Math.max(100, Math.min(380, item.width)) : column.width,
+    result.push({ ...column, width: Number.isInteger(item.width) ? clampColumnWidth(item.width) : column.width,
       hidden: typeof item.hidden === "boolean" ? item.hidden : column.hidden });
   }
   return [...result, ...left.values()];
@@ -133,7 +137,10 @@ export function deliveryInfo(order: Order) {
 }
 
 const collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
-export function sortOrders(rows: Order[], sort: Sort, stages: Labels, person: Person) {
+export function orderProducts(order: Order) {
+  return [...new Set((order.lines ?? []).map(line => line.name?.trim() || line.code?.trim()).filter(Boolean))].join("、");
+}
+export function sortOrders(rows: Order[], sort: Sort, stages: Labels, person: Person, fields?: string) {
   if (!sort) return rows;
   const { key, direction } = sort;
   const value = (order: Order) => {
@@ -142,6 +149,7 @@ export function sortOrders(rows: Order[], sort: Sort, stages: Labels, person: Pe
       return person(id, id === order.owner ? order.ownerName : undefined);
     }
     if (key === "owner") return person(order.owner, order.ownerName);
+    if (key === "name" && fields === "overview") return orderProducts(order);
     if (key === "delivery") return deliveryInfo(order).percent;
     if (key === "stage") return Object.keys(stages).indexOf(order.stage);
     if (key === "confirmedOn") return order.confirmedOn ? Date.parse(order.confirmedOn) : null;

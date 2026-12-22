@@ -10,19 +10,19 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { CustomerAction, RecycleDialog, RemovalDialog, type RemoveTarget } from "./customer-recycle";
 import { CustomerEditor } from "./customer-editor";
 import { DiscardDialog, PreflightPanel } from "./customer-tools";
-import { assignedStatus, available, defaultContact, directoryOptions, newCustomer, normalizedName, ownership, searchTerms, useCustomers,
+import { assignedStatus, defaultContact, directoryOptions, newCustomer, normalizedName, ownership, searchTerms, useCustomers,
   type Customer, type DirectoryOptions as Desk } from "./customers-api";
 import { CustomerProfile, ReadField, type CustomerEntry, type WorkDocument, type WorkOrder } from "./customer-profile";
 import "./customers.css";
 
 type DirectoryOptions = {
   shortcutsHref?: string;
-  openInquiry?: (c:Customer) => void;
+  showCreateActions?: boolean;
   openQuote: (c: Customer | undefined, name?: string) => void;
   select: (id?: string, scope?: string) => void; ownerId: string; ownerName: string; directoryHref: string; canUseDirectory?: boolean;
 };
 type DirectoryProps = DirectoryOptions & {
-  active: boolean; id: string | null; requestedScope: string; documents: WorkDocument[]; orders: WorkOrder[] | null; documentsPending: boolean;
+  active: boolean; createRequest: number; id: string | null; requestedScope: string; documents: WorkDocument[]; orders: WorkOrder[] | null; documentsPending: boolean;
 };
 const pageSize=30;
 const defaultSort: SortState = {key:"name",direction:"asc"};
@@ -35,8 +35,8 @@ function groupByCustomer<T extends {customerId?:string}>(records:T[]){
   }
   return index;
 }
-function CustomerDirectory({ active, id, requestedScope, documents, orders, openInquiry, openQuote, select, ownerId, ownerName,
-  documentsPending, canUseDirectory = true, shortcutsHref, directoryHref }: DirectoryProps) {
+function CustomerDirectory({ active, id, requestedScope, documents, orders, openQuote, select, ownerId, ownerName,
+  documentsPending, canUseDirectory = true, showCreateActions = true, shortcutsHref, directoryHref, createRequest }: DirectoryProps) {
   const { items, error, loaded, reload } = useCustomers(active && canUseDirectory);
   const [desk,setDesk]=useState<Desk>();
   const [optionsError,setOptionsError]=useState(false);
@@ -62,6 +62,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
   const search=useRef<HTMLInputElement>(null);
   const picker=useRef<HTMLButtonElement>(null);
   const opener=useRef<HTMLElement|null>(null);
+  const handledCreate=useRef(0);
   const open=Boolean(active&&(checking||editing||comparing));
   useEffect(()=>{
     if(!active || !canUseDirectory)return;
@@ -116,7 +117,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
     {id:"usage",label:"使用状态",options:["正常","已停用"]}
   ].filter(f=>f.options.length);
   const scopes=[
-    {value:"all",label:"全部客户"},{value:"mine",label:"我负责的"},{value:"pool",label:"公海"},
+    {value:"all",label:"全部客户"},{value:"mine",label:"私海"},{value:"pool",label:"公海"},
     {value:"requests",label:desk?.admin?"待认领审批":desk?.supervisor?"认领审批":"我的申请"},
     {value:"unfiled",label:"待建档"},{value:"paused",label:"已停用"}];
   const scope=scopes.some(option=>option.value===requestedScope) ? requestedScope : "all";
@@ -224,6 +225,14 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
   }
   const linked=(key:string)=>Boolean(byRecord.get(key)?.length || byOrder.get(key)?.length);
   const canView=canUseDirectory&&loaded&&!error;
+  useEffect(()=>{
+    if (!active || !canView || createRequest === handledCreate.current) return;
+    handledCreate.current=createRequest;
+    opener.current=document.querySelector<HTMLElement>('[data-workspace-view="newCustomer"]');
+    setPickerOpen(false);
+    setNotice("");
+    setEditing(newCustomer());
+  },[active,canView,createRequest]);
   const quoteCustomer = canView && selected && !selected.poolTeam && !selected.paused ? selected : undefined;
   const editableCustomer = canView && selected && !selected.poolTeam && (selected.unfiled || selected.canEdit !== false) ? selected : undefined;
   const canCompare=multi&&picked.length>=2;
@@ -241,16 +250,14 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
         <span>客户档案</span><span aria-hidden="true">›</span>
         <strong aria-current="page">{selected?.name || "客户详情"}</strong>
       </nav>
-      <div className="customer-create-actions">
-        {quoteCustomer && openInquiry && !quoteCustomer.unfiled && available(quoteCustomer) &&
-          <Button type="button" size="sm" variant="secondary" onClick={()=>openInquiry(quoteCustomer)}>新建询价</Button>}
+      {showCreateActions && <div className="customer-create-actions">
         {quoteCustomer&&<Button type="button" size="sm" className="customer-primary"
           onClick={()=>quoteCustomer.unfiled ? openQuote(undefined,quoteCustomer.name) : openQuote(quoteCustomer)}>
           <Plus size={16} aria-hidden="true"/>新建报价
         </Button>}
         <Button type="button" size="sm" className="customer-primary" disabled={!canView}
           onClick={event=>{openTool(event.currentTarget);setEditing(newCustomer());}}><Plus size={16} aria-hidden="true"/>新建客户</Button>
-      </div>
+      </div>}
     </header>
     <section className="sales-output-bar customer-record-bar" id="customer-record-bar" aria-label="客户操作栏">
       <div className="sales-output-actions">
@@ -328,10 +335,6 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
           {navigationButton("下一家","›",position+1)}
           {navigationButton("最后一家","≫",records.length-1)}
         </div>
-        <button type="button" className="button icon-button" aria-label="更新客户" title="更新客户 · 恢复全部客户"
-          disabled={!canUseDirectory} onClick={refreshDirectory}>
-          <RefreshCw size={17} strokeWidth={1.8} aria-hidden="true"/>
-        </button>
         {editableCustomer&&<button type="button" className="button" aria-haspopup="dialog"
           onClick={event=>{
             openTool(event.currentTarget);
@@ -363,6 +366,10 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
+          <button type="button" className="button icon-button" aria-label="更新客户" title="更新客户 · 恢复全部客户"
+            disabled={!canUseDirectory} onClick={refreshDirectory}>
+            <RefreshCw size={17} strokeWidth={1.8} aria-hidden="true"/>
+          </button>
         </div>
       </div>
     </section>
@@ -423,11 +430,15 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
 
 export function mountCustomerDirectory(host: HTMLElement, options: DirectoryOptions) {
   const root = createRoot(host);
-  let current: Omit<DirectoryProps,keyof DirectoryOptions | "active"> =
+  let current: Omit<DirectoryProps,keyof DirectoryOptions | "active" | "createRequest"> =
     { id:null, requestedScope:"all", documents:[], orders:null, documentsPending:false };
+  let createRequest=0;
   return (active: boolean, id: string | null, documents: WorkDocument[], orders: WorkOrder[] | null = null,
-    documentsPending = false, requestedScope = "all") => {
-    if (active) current = { id, requestedScope, documents, orders, documentsPending };
-    root.render(<CustomerDirectory {...options} active={active} {...current}/>);
+    documentsPending = false, requestedScope = "all", openCreate = false) => {
+    if (active) {
+      current = { id, requestedScope, documents, orders, documentsPending };
+      if (openCreate) createRequest++;
+    }
+    root.render(<CustomerDirectory {...options} active={active} createRequest={createRequest} {...current}/>);
   };
 }

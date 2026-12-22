@@ -5,17 +5,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { QuoteHistory, type QuoteHistoryProps } from "./home-quote-followup";
 import experience from "./price-experience-data.json";
 
-type ExperienceRow = {
-  series: string;
-  serial: number;
-  width: number;
-  height: number;
-  depth: number;
-  unitPrice: number;
-  material: string;
-};
-
-const experienceRows: ExperienceRow[] = experience.rows;
+const experienceRows = experience.rows.map((row) => ({
+  ...row,
+  id: `${row.series}:${row.serial}`,
+  series: row.series === "JA" || row.series === "JE" ? "AE" : row.series,
+}));
+type ExperienceRow = (typeof experienceRows)[number];
 const seriesOptions = [...new Set(experienceRows.map((row) => row.series))];
 const materialOptions = [...new Set(experienceRows.flatMap((row) => row.material.split("/")))];
 const priceFormat = new Intl.NumberFormat("zh-CN", {
@@ -89,13 +84,13 @@ export function QuotePriceLibrary({ history }: { history: QuoteHistoryProps }) {
           <SortableDataTable
             rows={rows}
             columns={columns}
-            rowKey={(row) => `${row.series}:${row.serial}`}
+            rowKey={(row) => row.id}
             caption="柜体面价明细"
             emptyMessage={experienceRows.length ? "没有符合条件的柜体面价" : "经验面价数据未接入"}
           />
         </div>
         <div className="price-experience-footer">
-          {experience.source && <span>来源：{experience.source} · {seriesOptions.join("、")} 工作表</span>}
+          {experience.source && <span>来源：{experience.source}</span>}
           <span role="status">{rows.length} 条柜体面价</span>
         </div>
       </section>
