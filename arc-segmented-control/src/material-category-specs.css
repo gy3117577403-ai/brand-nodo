@@ -34,11 +34,6 @@
 .ms-specs td small { display: block; font-size: max(11px, var(--text-xs)); color: var(--text-secondary); }
 .ms-assigned { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
 .ms-assigned button { min-height: 25px; padding-inline: 5px; color: var(--dir-teal); }
-.ms-calc summary { color: var(--dir-teal); cursor: pointer; font-weight: 500; }
-.ms-calc[open] summary { margin-bottom: 6px; }
-.ms-calc small { margin-top: 5px; }
-.ms-calc > div { min-width: 0; }
-.ms-calc input { width: 100%; }
 .ms-specs tr:has(.ms-assigned) td { padding-block: 3px; }
 @media (prefers-reduced-motion: no-preference) {
   .ms-specs .price-model-block { animation: dir-reveal var(--duration-fast) var(--ease-standard); }

@@ -80,8 +80,8 @@ export function BracePanel({input,test,update,edit}:Props&{edit?:BraceEdit}){
       <dl className="cpr-facts">
         <div><dt>材质</dt><dd>{metric.material}</dd></div>
         <div><dt>截面 / 板厚</dt><dd>{rule.width} × {rule.depth} / {metric.gauge}</dd></div>
-        {(!error?weights(metric,b.perUnit):[["单重","—"],["合计重量","—"]]).map(([k,v])=>
-          <div key={k}><dt>{k}</dt><dd title="按成形净体积和材质密度计算">{v}</dd></div>)}
+        {(!error?weights(metric,b.perUnit):[["单重",""],["合计重量",""]]).map(([k,v])=>
+          <div key={k}><dt>{k}</dt><dd title={v?"按成形净体积和材质密度计算":undefined}>{v}</dd></div>)}
       </dl>
     </section>
     {!error&&<section><div className="cpr-heading"><h4>装配规则</h4><span>随外门板焊接</span></div>
@@ -90,7 +90,7 @@ export function BracePanel({input,test,update,edit}:Props&{edit?:BraceEdit}){
         {dual&&<div><dt>中缝侧中线</dt><dd>{mm(b.seam)} mm</dd></div>}
         <div><dt>{dual?"侧边 / 中缝至孔心":"门边至孔心"}</dt><dd>{mm(b.hole)}{dual?" / "+mm(b.seamHole):""} mm</dd></div>
         <div><dt>每根排孔</dt><dd>{b.count} × Ø{rule.bore} · 间距 {rule.pitch} mm</dd></div>
-        <div><dt>首末孔距端</dt><dd>{b.count?mm(b.first)+" mm":"—"}</dd></div>
+        <div><dt>首末孔距端</dt><dd>{b.count?mm(b.first)+" mm":""}</dd></div>
         <div><dt>两端孔</dt><dd>Ø{rule.endBore} · 距端 {rule.endInset} mm{rule.pending&&" · 试装待核"}</dd></div>
       </dl>
     </section>}

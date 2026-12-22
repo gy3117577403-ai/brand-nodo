@@ -132,7 +132,7 @@ function TrialSession({subject,data,book,update,fail,visit,busy,wait,onDirty,pub
                 onValueChange={seat=>{report("");setDraft({...v,seat:seat as Values["seat"]});}}/>:
                 <ValueLine title="高度基准">{seatLabel(v)}</ValueLine>}
               {seat&&q&&<ValueLine title="整体下移">{q.height} − {q.gauge} ＝ {drop} mm</ValueLine>}
-              <ValueLine title="带孔面间隙">{gap==null?"—":gap+" mm"+(gap?" · 待核":" · 贴合")}</ValueLine>
+              <ValueLine title="带孔面间隙">{gap==null?"":gap+" mm"+(gap?" · 待核":" · 贴合")}</ValueLine>
               <ValueLine title="左右居中">两侧各伸 {v.side} mm</ValueLine>
               <ValueLine title="门侧齐平">向后伸 {v.rear} mm</ValueLine>
               <ValueLine title="向后排水">前高后低 · 门向不影响</ValueLine>
@@ -156,7 +156,7 @@ function TrialSession({subject,data,book,update,fail,visit,busy,wait,onDirty,pub
                   ["固定板长度","D"+minus(v.frontGap+v.rearGap-v.rear),q?.length],
                   ["左右孔距","W"+minus(2*v.inset),p?.pitchX],
                   ["前后孔距","D"+minus(v.subtract),p?.pitchY]
-                ].map(([name,formula,value])=><div key={name}><span>{name}</span><span>{formula}</span><b>{value??"—"}</b></div>)}
+                ].map(([name,formula,value])=><div key={name}><span>{name}</span><span>{formula}</span><b>{value}</b></div>)}
               </div>
             </section>
             <section className="br-section"><h4>固定尺寸 <small>mm</small></h4>
@@ -164,7 +164,7 @@ function TrialSession({subject,data,book,update,fail,visit,busy,wait,onDirty,pub
               {p&&<ValueLine title="高出柜顶">{mm(p.height-drop)} / {mm(v.low-drop)}</ValueLine>}
               {seat&&<ValueLine title="装配总高">{trial?.sheet.fixingPlan?.outfit?.totalHeight}</ValueLine>}
               <ValueLine title="顶板 / 固定板">{v.steel} / {v.gauge} 厚</ValueLine>
-              <ValueLine title="固定板截面">{q?q.width+" × "+q.height:"—"} · 2 件</ValueLine>
+              <ValueLine title="固定板截面">{q?q.width+" × "+q.height+" · 2 件":""}</ValueLine>
               <ValueLine title="后孔距顶后沿">{v.datum}</ValueLine>
               <ValueLine title="柜顶孔 / 槽孔">Ø{v.diameter} / {v.slotX} × {v.slotY}</ValueLine>
             </section>
@@ -182,9 +182,9 @@ function TrialSession({subject,data,book,update,fail,visit,busy,wait,onDirty,pub
                   <b>{i+1} 号</b><span>{point.x}</span><span>{point.y}</span><span>Ø{point.diameter}</span>
                 </button>)}
               </div>
-              <ValueLine title="左右 × 前后">{p?p.pitchX+" × "+p.pitchY+" mm":"—"}</ValueLine>
+              <ValueLine title="左右 × 前后">{p?p.pitchX+" × "+p.pitchY+" mm":""}</ValueLine>
               <ValueLine title="孔位和折边">{issue?"请核对提示":result.ready?"四孔对齐，未见折边冲突":"计算中…"}</ValueLine>
-              <ValueLine title="带孔面间隙">{gap==null?"—":gap+" mm"+(gap?" · 待核":" · 贴合")}</ValueLine>
+              <ValueLine title="带孔面间隙">{gap==null?"":gap+" mm"+(gap?" · 待核":" · 贴合")}</ValueLine>
               {seat&&<>
                 <ValueLine title="折边距柜侧">左右各 {seat.side} mm</ValueLine>
                 <ValueLine title="后沿距柜背">{seat.rear} mm</ValueLine>
@@ -192,7 +192,7 @@ function TrialSession({subject,data,book,update,fail,visit,busy,wait,onDirty,pub
               </>}
             </section>
             <section className="br-section"><h4>随防雨顶配套</h4>
-              <ValueLine title="顶盖固定板">{p?.structure?.plates.length??"—"} 件</ValueLine>
+              <ValueLine title="顶盖固定板">{p?.structure?p.structure.plates.length+" 件":""}</ValueLine>
               <ValueLine title="紧固件">{p?.kit} {p?.kitQty} 套</ValueLine>
               <span className="standard-note">仅作模型试装，不开孔，不更改工程或生效版本。</span>
             </section>

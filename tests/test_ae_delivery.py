@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 from ae_delivery import build_bill, attach_measurements
-from ae_delivery_excel import costing, exports
+from ae_delivery_excel import costing, exports, mass_values, workbook
 import engineering_drawings as drawings
 
 
@@ -41,6 +41,26 @@ def cells(data):
 
 
 class DeliveryTest(unittest.TestCase):
+    def test_empty_mass_cells_and_old_preview_results(self):
+        for source in ("装配模型估算", "模型估算 · 图纸待核", "缺实重", None):
+            row = dict(massSource=source, unitKg=.2, cabinetKg=.4, totalKg=1.2, massPending="待核")
+            self.assertEqual(mass_values(row)[2:], [None]*4)
+        cells = mass_values(dict(massSource="CAD 净体积", gauge="1.5 mm", cabinetKg=.4, totalKg=1.2))
+        self.assertEqual(cells, ["", "1.5 mm", None, None, None, None])
+        with ZipFile(BytesIO(workbook("清单",[("字段",12)]*6,[cells]))) as f:
+            data = ElementTree.fromstring(f.read("xl/worksheets/sheet1.xml")).findall(".//{*}row")[1]
+            self.assertTrue(all(len(c)==0 and "t" not in c.attrib for c in data[2:]))
+        sample = dict(unitKg=.25, cabinetKg=.5, totalKg=1.5, massSource="原始 STEP 净体积")
+        self.assertEqual(mass_values(sample)[2:5], [.25,.5,1.5])
+
+    def test_unverified_scene_preserves_dimensions_without_weight_or_pending_labels(self):
+        m = dict(kg=1.25, source="装配模型估算", gauge="2 mm", size="140 × 60 mm", material="材料待确认")
+        rows = [dict(key="item/A", points=[dict(id="A")], per=1, material="")]
+        attach_measurements(rows, dict(placements=[dict(id="A",measure=m)]), dict(parts=[]), 1)
+        row = rows[0]
+        self.assertEqual((row["gauge"], row["installedSize"], row["material"]), ("2 mm", "140 × 60 mm", ""))
+        self.assertFalse(set(row) & {"unitKg", "cabinetKg", "totalKg", "massSource", "massPending"})
+
     def test_precise_weights_from_distinct_plates_and_incomplete_assemblies(self):
         part = dict(material=dict(category="stainless", grade="SUS304"), thickness=2)
         mesh = dict(parts=[dict(part, id="p1", volume=48694.9464537547), dict(part, id="p2", volume=50000)])

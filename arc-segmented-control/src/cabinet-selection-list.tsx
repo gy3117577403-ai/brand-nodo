@@ -4,6 +4,7 @@ import SegmentedControl from "./arc/segmented-control/segmented-control";
 import {GridPoster, Preview, Thumbnail, posterKey} from "./mount-directory-parts";
 import type {PriceRecord} from "./price-library-api";
 import {inPickPage, pickerCode, type PickPage, type CabinetEntry} from "./cabinet-selection";
+import {parameter} from "./assembly-mass";
 import {norm} from "./material-category-proposal";
 
 export function PickStatus({entry,passed=false,pending=false}:{entry:CabinetEntry;passed?:boolean;pending?:boolean}){
@@ -21,7 +22,7 @@ type BrowseProps={
   locate:(entry:CabinetEntry)=>void; selected?:string; active:boolean; passed?:string; pending:boolean;
 };
 const pages=[["candidate","本柜候选"],["installed","已装配"],["all","全部物料"]] as const;
-const title=(p:PriceRecord)=>[p.name,pickerCode(p),p.specification].filter(Boolean).join(" · ");
+const title=(p:PriceRecord)=>[p.name,pickerCode(p),parameter(p.specification)].filter(Boolean).join(" · ");
 const iconSize=16;
 export function CabinetBrowser({purchase,entries,page,setPage,query,search,group,category,inspect,locate,selected,active,passed,pending}:BrowseProps){
   const [preview,show]=useState<PriceRecord>();
@@ -90,8 +91,9 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     const go=<button type="button" className="cp-row-action" data-primary={trial||!!installed}
       onClick={e=>entry.brace||entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?open(e.currentTarget,true):installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
       {entry.brace?<Box/>:entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
-    const spec=[(entry.local||entry.roofMount)&&p.specification?"原规格 "+p.specification:p.specification,
-      installed && installed.perUnit+" "+installed.unit+"/台"].filter(Boolean).join(" · ")||"—";
+    const value=parameter(p.specification);
+    const spec=[(entry.local||entry.roofMount)&&value?"原规格 "+value:value,
+      installed && installed.perUnit+" "+installed.unit+"/台"].filter(Boolean).join(" · ");
     if(grid)return <article key={p.id} className="cp-card" data-active={selectedRow}>
       {id}<div>{spec}{entry.hint&&<small className="cp-hint">{entry.hint}</small>}</div><div><span>{entry.category}</span>{state}</div><footer>
         <button type="button" onClick={e=>open(e.currentTarget)}>详情<ChevronRight/></button>{go}</footer></article>;

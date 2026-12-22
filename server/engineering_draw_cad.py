@@ -318,9 +318,13 @@ def run(legacy, folder):
         from engineering_assembly_layers import adapt_assembly, render_hidden_preview
         import engineering_native
         adapters = [adapt_assembly(request.get("doorHinge") == "right"), {"incremental": engineering_native.install}]
+        from engineering_structure_cad import blank_bom_cells, sheet_title
+        adapters.append({"modular_drawing": blank_bom_cells})
         if uses_material_intersection(parameters):
             from engineering_opening_cad import ADAPTERS
             adapters.append({**ADAPTERS, "drawings": lambda module: ADAPTERS["drawings"](module, work/"mesh.json")})
+        else:
+            adapters.append({"drawings": lambda module: sheet_title(module, work/"mesh.json")})
         if request.get("doorHinge") == "right":
             adapters.append(right_hand(parameters["width"]))
         install_adapters(engine / "src", *adapters)
