@@ -299,6 +299,9 @@ def verify_mesh(model, params):
     if not plan:
         return
     parts = {p["id"]:p for p in model["parts"]}
+    if plan.get("flatEntry"):
+        from ae_flat_entry import verify_floor
+        verify_floor(parts["bottom"], plan["flatEntry"])
     if plan.get("formedEntry"):
         from ae_formed_entry import verify_floor
         verify_floor(parts["bottom"],plan["formedEntry"])

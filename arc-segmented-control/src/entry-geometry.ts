@@ -72,6 +72,10 @@ export function floorSkin(root:T.Group,s:Spec,plan:Parts,inspect=false){
     for(const a of plan.plates){
       if(a.issue)continue;
       const {x,y,width,depth,points}=a;
+      if("frameGap" in r){
+        holes.push(rect(x,a.openingY!,a.clearWidth,a.clearDepth));
+        continue;
+      }
       const rim=(gap:number)=>rounded(x,y,width+2*gap,depth+2*gap,t.radius+gap);
       holes.push(rim(1));
       const side=formedLayer(root,rim(1+bottom),[rim(1)],bottom,r.formedHeight-2*bottom,"#a1b5c5");
@@ -89,6 +93,11 @@ export function floorSkin(root:T.Group,s:Spec,plan:Parts,inspect=false){
   const front=22.5,end=d-wrap-.1;
   const skin=sheet(root,w/2,(end+front)/2,w-2*wrap,end-front,0,bottom,"#c9d7e1",holes,"");
   skin.userData.surface="bottom";
+  if(inspect&&r&&"frameGap" in r)for(const a of plan.plates){
+    if(a.issue)continue;
+    perimeter(root,a.x,a.y,a.width,a.depth,-.2,teal);
+    for(const v of a.points)pin(root,v.x,v.y,r.studDiameter/2,-.55,.5,amber);
+  }
   if(inspect&&!t)for(const [i,a] of plan.plates.entries()){
     if(a.issue||Math.min(a.clearDepth,a.clearWidth)<=0)continue;
     const p=plan.config.plates[i];
@@ -120,12 +129,22 @@ export function covers(root:T.Group,s:Spec,plan:Parts,active=-1){
       root.add(group);layers.push({group,factor});return group;
     };
     const p=plan.config.plates[i],g=p.gauge,k=p.boss;
-    const seal=layer("seal",.50),cover=layer("cover",1),fix=layer("fix",spreadFactor);
+    const t=plan.standard,r=plan.rule;
+    const flat=r&&"frameGap" in r;
+    const cover=layer("cover",1),fix=layer("fix",flat?0:spreadFactor);
     const edge=a.issue?"#c24537":active===i?teal:ink;
     const color=a.issue?"#eda797":active===i?"#73c3c0":"#acbfd0";
     const valid=Math.min(c,l)>0&&!a.issue,step=valid&&k>=g*2;
     const holes=valid?a.points.map(pt=>circle(pt.x,pt.y,p.bore/2)):[];
-    const t=plan.standard,r=plan.rule;
+    if(r&&"frameGap" in r){
+      if(valid){
+        sheet(cover,x,y,w,d,-g,g,color,holes,edge);
+        // The five welds stay on the cabinet during removal. No assumed gasket.
+        for(const pt of a.points)pin(fix,pt.x,pt.y,r.studDiameter/2,-r.studLength,r.studLength,"#566f83");
+      }
+      continue;
+    }
+    const seal=layer("seal",.50);
     if(t&&r){
       if(!valid)continue;
       const strip=(offset:number)=>rounded(x,y,c+2*offset,l+2*offset,t.opening[2]+offset);
@@ -187,9 +206,13 @@ export function underside(s:Spec,plan:Layout,active:number,inspect:boolean){
   }
   if(plan.base){
     const {width,depth}=plan.base,frame=rule.frame;
-    sheet(root,w/2,(d+20)/2,width,depth,-2,2,"#839aaa",[rect(w/2,(d+20)/2,width-frame*2,depth-frame*2)]);
+    const v=plan.frameWindow;
+    const inner=v?rect((v.left+v.right)/2,(v.front+v.rear)/2,v.right-v.left,v.rear-v.front):
+      rect(w/2,(d+20)/2,width-frame*2,depth-frame*2);
+    sheet(root,(plan.base.left??(w-width)/2)+width/2,plan.base.front+depth/2,width,depth,-2,2,"#839aaa",[inner]);
   }
   for(const v of plan.obstacles){
+    if(plan.plates.some(a=>"openingY" in a)&&v.label==="安装板下沿"&&!plan.issues.length)continue;
     const z=inspect?-2.8:-.7;
     if(v.circle)pin(root,v.x,v.y,v.width/2,z,.5,amber);
     else perimeter(root,v.x,v.y,v.width,v.depth,z,amber);

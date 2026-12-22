@@ -84,6 +84,14 @@ def register_entry(db, company, actor, now):
     return _register_structure(db, company, actor, now, AE_PROFILE["entryRule"], entry_registered)
 
 
+def flat_entry_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["flatEntryRule"], "普通底盖板")
+
+
+def register_flat_entry(db, company, actor, now):
+    return _register_structure(db, company, actor, now, AE_PROFILE["flatEntryRule"], flat_entry_registered)
+
+
 def register_earth(db, company, actor, now):
     """Only an explicit registration can create a cabinet-level rule."""
     return _register_structure(db,company,actor,now,earth_standard(),earth_registered)

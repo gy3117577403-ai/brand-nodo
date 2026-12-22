@@ -172,13 +172,16 @@ def attach_assembly(db, company, sheet, items):
     """Freeze the rule alongside its model version. Never copy prices or mesh data into a rule."""
     if sheet["spec"]["model"] not in MODELS:
         return
-    from mount_stud_rule import registered, earth_registered, inner_registered, entry_registered
+    from mount_stud_rule import registered, earth_registered, inner_registered, entry_registered, flat_entry_registered
     rule = registered(db, company)
     if rule:
         sheet["studRule"] = rule
     entry = entry_registered(db, company)
     if entry:
         sheet["entryRule"] = entry
+    flat_entry = flat_entry_registered(db, company)
+    if flat_entry:
+        sheet["flatEntryRule"] = flat_entry
     earth = earth_registered(db, company)
     if earth:
         sheet["earthRule"] = earth

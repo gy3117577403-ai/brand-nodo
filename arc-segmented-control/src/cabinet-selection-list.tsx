@@ -63,11 +63,11 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     const open=(button:HTMLElement,start=false)=>inspect(entry,button,start);
     const id=<div className="md-item" data-item={p.id} data-selected={selectedRow||undefined}>
       {entry.bottom?<button type="button" className={grid?"cp-poster":"md-thumb"} aria-label={"预览 "+name} onClick={e=>open(e.currentTarget)}>
-        <svg viewBox="-224 -112 448 224" width="100%" height="100%" aria-hidden="true">
+        <svg viewBox={"frameGap" in entry.bottom.rule?"-95 -50 190 100":"-224 -112 448 224"} width="100%" height="100%" aria-hidden="true">
           <g transform="skewX(-15) rotate(-9)">
             <rect x={-entry.bottom.template.width/2} y={-entry.bottom.template.depth/2} width={entry.bottom.template.width}
               height={entry.bottom.template.depth} rx={entry.bottom.template.radius} fill="#abbfce" stroke="#536d81" strokeWidth={5}/>
-            {entry.bottom.template.offsets.map(([x,y],i)=><circle key={i} cx={x} cy={y} r={6} fill="#304c62"/>)}
+            {entry.bottom.template.offsets.map(([x,y],i)=><circle key={i} cx={x} cy={y} r={entry.bottom!.rule.bore/2+1} fill="#304c62"/>)}
           </g>
         </svg></button>:grid?<button type="button" className="cp-poster" onClick={()=>p.meshUrl&&show(p)}
         aria-label={"预览 "+name} aria-disabled={!p.meshUrl}><GridPoster key={posterKey(p)} item={p}/></button>:

@@ -316,7 +316,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   const settings:Manage=(kind,mode)=>manage({kind,mode});
   const props=data&&view?{data,list,view,f:filter,update,manage:settings,folded:small,fold:()=>fold(!small),refresh:again}:undefined;
   const fields=Object.keys(filter.advanced) as Facet[];
-  const structureOnly=!!(view?.entryRule||view?.studRule||view?.earthRule||view?.innerPostRule)&&!view.rows.length;
+  const structureOnly=!!(view?.flatEntryRule||view?.entryRule||view?.studRule||view?.earthRule||view?.innerPostRule)&&!view.rows.length;
   return <Dialog open={open} onOpenChange={v=>{if(!v){if(discard)ask(undefined);else guard();}}}>
     <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={trial?"焊接式防雨顶 · 试装":seat?partTitle(seat.item):entry?partTitle(entry.item)+(driveOf(entry)?"总成 · "+(entry.item.specification??"").replace(/配置$/,""):""):"装配规则库"}
       data-wide={wide||undefined} closeLabel="关闭装配规则库" onPointerDownOutside={e=>e.preventDefault()}
@@ -392,7 +392,8 @@ export function MountReviewLibrary({open,close,start}:Props){
               {view.innerPostRule&&<InnerPostLibrary records={data.items} rule={view.innerPostRule} scopes={filter.scopes}
                 alone={structureOnly&&!view.studRule&&!view.earthRule}/>}
               {view.earthRule&&<StudLibrary rule={view.earthRule} scopes={filter.scopes} alone={structureOnly&&!view.studRule&&!view.innerPostRule}/>}
-              {view.entryRule&&<EntryLibrary rule={view.entryRule} alone={structureOnly}/>}
+              {view.flatEntryRule&&<EntryLibrary key="flat" rule={view.flatEntryRule} alone={structureOnly&&!view.entryRule}/>}
+              {view.entryRule&&<EntryLibrary key="formed" rule={view.entryRule} alone={structureOnly&&!view.flatEntryRule}/>}
               {view.studRule&&<StudLibrary rule={view.studRule} scopes={filter.scopes} alone={structureOnly&&!view.earthRule&&!view.innerPostRule}/>}
               {!structureOnly&&<div className="md-table" ref={table} onClick={e=>{
                 const hit=e.target as HTMLElement;
@@ -412,7 +413,7 @@ export function MountReviewLibrary({open,close,start}:Props){
             </div>
           </div>
           <footer className="md-footer">
-            {structureOnly?<><small>{view.entryRule?"底部进线":"箱体焊接 · 基础结构"}</small><span className="mr-spacer"/>
+            {structureOnly?<><small>{view.flatEntryRule||view.entryRule?"底部进线":"箱体焊接 · 基础结构"}</small><span className="mr-spacer"/>
               <Button variant="secondary" disabled={waiting||busy} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
             </>:view.related?<small>关联参考仅供比对，不计入核对进度</small>:<>
               <div className="md-progress"><ShieldCheck/><span id="mr-progress-description">柜型与门向</span>

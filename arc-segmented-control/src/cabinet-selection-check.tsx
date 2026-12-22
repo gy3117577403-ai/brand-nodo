@@ -23,7 +23,7 @@ import {errorText} from "./standard-config";
 import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from "./cabinet-selection";
 import Button from "./arc/button/button";
 
-type Catalog={entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
+type Catalog={flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
   const purchase=kind==="auxiliary"?d:undefined;
   const [catalog,setCatalog]=useState<Catalog>();
@@ -57,7 +57,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
             throw Error("目录正在更新，请重新读取物料。");
           return current?{...r,...current,standard:r.standard}:{...r,applicable:false};
         });
-        const next={entryRule:registry?.entryRule,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
+        const next={flatEntryRule:registry?.flatEntryRule,entryRule:registry?.entryRule,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
         setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
     return ()=>ac.abort();
@@ -65,7 +65,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
   const current=catalog?.model===d.model&&catalog.kind===kind?catalog:undefined;
   const entries=useMemo(()=>{
     if(!current)return [];
-    const bottom=bottomChoices(current.entryRule,d,replaceId);
+    const bottom=[...bottomChoices(current.flatEntryRule,d,replaceId),...bottomChoices(current.entryRule,d,replaceId)];
     if(isBottomId(replaceId))return bottom;
     const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount);
     const index=list.findIndex(e=>e.category===bottom[0]?.category);

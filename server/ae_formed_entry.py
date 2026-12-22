@@ -127,6 +127,8 @@ def add_layers(model, entry):
         raise ValueError("底盖板装配图层生成失败。") from exc
     palette = {"cover":("凸台底盖板",[.41,.56,.66]),"seal":("底盖板密封垫",[.19,.25,.32]),
                "fix":("M4 固定螺钉",[.32,.42,.49])}
+    if entry["rule"]["direction"] == "outside":
+        palette = {"cover":("普通底盖板",[.41,.56,.66]), "fix":("M5×12 种焊螺柱",[.32,.42,.49])}
     expected = {(i,key) for i in range(len(entry["plates"])) for key in palette}
     for layer in layers:
         key,index = layer["kind"],layer["index"]

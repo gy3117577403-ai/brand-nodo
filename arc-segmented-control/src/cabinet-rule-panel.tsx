@@ -85,8 +85,8 @@ export function AssemblyRulePanel({input,test,measure,field}:{input:TestInput;te
       {r&&t&&data&&<>
         <section><h4><MapPin/>安装位置</h4>
           <Facts lines={[["底板",data.plates.length===2?"左右对称 · 两块":"居中 · 一块"],
-            ["密封层",r.gauge+" mm 盖板 + "+r.seal+" mm 垫片"],
-            ["每块固定",t.offsets.length+" × "+r.thread+" · Ø"+r.bore+" / Ø"+r.pilot]]}/></section>
+            ["frameGap" in r?"盖板":"密封层","frameGap" in r?r.gauge+" mm · 贴底板外侧":r.gauge+" mm 盖板 + "+r.seal+" mm 垫片"],
+            ["每块固定",t.offsets.length+" × "+r.thread+" · Ø"+r.bore+("pilot" in r?" / Ø"+r.pilot:" 盖板孔")]]}/></section>
         <section><h4><ScanLine/>装配尺寸</h4><DimensionRows lines={bottomLines(data)} field={field} measure={measure}/></section>
         <p className="cp-warn">{data.hold}</p>
       </>}

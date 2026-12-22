@@ -53,6 +53,17 @@
        "offsets":[[-160,-57.5],[0,-57.5],[160,-57.5],[-160,57.5],[0,57.5],[160,57.5],[-197.5,0.25],[197.5,0.25]]}
     ]
   },
+  "flatEntryRule": {
+    "family":"ae/bottom/flat-entry","revision":1,"code":"FJ.AE.DDGB.140.60","name":"普通底盖板",
+    "scopes":["AE-101:left","AE-101:right","AE-202"],"pairAt":1000,
+    "rear":2,"frameGap":10,"openingShift":4,"gauge":2,"bore":7,
+    "direction":"outside","thread":"M5×12","studDiameter":5,"studLength":12,
+    "pending":true,"hold":"螺柱方向、密封件待核，暂不下发加工。",
+    "templates":[
+      {"no":0,"code":"FJ.AE.DDGB.140.60","width":140,"depth":60,"radius":0,"opening":[100,40,0],
+       "offsets":[[-60,-14],[60,-14],[-60,16],[60,16],[0,24]]}
+    ]
+  },
   "entry": {
     "plate":{"side":80,"inner":20,"front":80,"rear":60,"lap":24,"gauge":1.5,"boss":0,"seal":6,"edge":9,"bore":6.5,"pitch":230,"stud":false},
     "limits":{"side":[0,2000],"inner":[0,2000],"front":[0,1200],"rear":[0,1200],"lap":[10,100],
