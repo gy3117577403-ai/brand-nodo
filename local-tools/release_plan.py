@@ -45,6 +45,8 @@ def generate(args):
                 title=title, author=args.author or authors, module=args.module or module, kind=args.kind or kind,
                 detail=args.detail or "\n".join(dict.fromkeys(subjects)), impact=args.impact,
                 action=args.action, files=files)
+    if getattr(args, "request", None):
+        plan["requests"] = args.request
     registry.validate(plan)
     return plan
 
@@ -53,6 +55,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
     parser.add_argument("--file", action="append")
+    parser.add_argument("--request", action="append", help="可重复，格式 REQ-000001:1")
     parser.add_argument("--title")
     parser.add_argument("--detail")
     parser.add_argument("--author")

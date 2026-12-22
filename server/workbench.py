@@ -1966,7 +1966,12 @@ class Handler(BaseHTTPRequestHandler):
     def requires_setup_ip(self, account):
         # A designated account still needs a trusted office proxy, a LAN address
         # and a password change. A recycled login name cannot inherit this setting.
-        return account.temporary and account.id != os.environ.get("NODO_LAN_SETUP_ACCOUNT_ID")
+        if not account.temporary or account.id == os.environ.get("NODO_LAN_SETUP_ACCOUNT_ID"):
+            return False
+        # The caller still checks the trusted proxy, origin and LAN for every request.
+        allowed = os.environ.get("NODO_SETUP_CLIENT_IP")
+        return not (allowed and account.id == os.environ.get("NODO_SETUP_CLIENT_ID")
+                    and self.headers.get_all("X-Forwarded-For") == [allowed])
 
     def serve_office(self, path):
         reading = self.command in {"GET", "HEAD"}

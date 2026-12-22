@@ -3,6 +3,8 @@ import {createRoot} from "react-dom/client";
 import {ChevronDown, History, RefreshCw, Search, CheckCheck, SlidersHorizontal, Settings2} from "lucide-react";
 import {Dialog, DialogContent, DialogTrigger} from "./arc/dialog/dialog";
 import "./release-center.css";
+import {Requests} from "./request-center";
+import type {Feed as RequestFeed} from "./request-flow";
 
 type Release = {
   id:string; version:string; module:string; title:string; detail:string; author:string;
@@ -117,7 +119,14 @@ function Center({actor}:{actor:string}) {
     filter==="未读"&&(!r.read||expanded===r.id)));
   const tabs=["全部","工程端","销售端","系统","未读"];
   const reset=()=>{expand("");list.current?.scrollTo(0,0);};
-  return <Dialog open={open} onOpenChange={v=>{setOpen(v);if(v) void sync();}}>
+  const [requests,saveRequests] = useState<RequestFeed>();
+  const [selected,chooseRequest] = useState<{number:number}>();
+  return <>
+  <Requests actor={actor} onFeed={saveRequests} selected={selected} showRelease={id=>{
+    select("全部");search("");expand(id);setOpen(true);void sync([id]);
+    setTimeout(()=>document.getElementById("rc-"+id)?.scrollIntoView({block:"nearest"}),300);
+  }}/>
+  <Dialog open={open} onOpenChange={v=>{setOpen(v);if(v) void sync();}}>
     <DialogTrigger asChild>
       <button className="rc-trigger" type="button" title="更新中心"
         aria-label={count?"更新中心，"+count+" 条未读":"更新中心"}>
@@ -151,7 +160,7 @@ function Center({actor}:{actor:string}) {
         {message&&<div className="rc-feedback" role="alert">{message} <button type="button" onClick={()=>void sync()}>重试</button></div>}
         <div className="rc-list" ref={list}>
           {filter===manage && data?.management ? <Plans info={data.management} matches={matches}/> :
-            visible.map(row=><article className="rc-item" key={row.id}>
+            visible.map(row=><article className="rc-item" key={row.id} id={"rc-"+row.id}>
               <button className="rc-entry" type="button" aria-expanded={expanded===row.id}
                 onClick={()=>{
                   expand(expanded===row.id?"":row.id);
@@ -162,7 +171,10 @@ function Center({actor}:{actor:string}) {
                 <span className="rc-person" data-tone={row.tone||"gray"}>{row.publisher}</span>
                 <ChevronDown size={16}/>
               </button>
-              {expanded===row.id&&<div className="rc-detail">{row.detail}</div>}
+              {expanded===row.id&&<div className="rc-detail">{row.detail}
+                {requests?.cards.filter(c=>c.events.some(e=>e.release===row.id)).map(c=>
+                  <button type="button" key={c.code} onClick={()=>{setOpen(false);chooseRequest({number:c.number});}}>
+                    {c.code} · {c.title}</button>)}</div>}
             </article>)}
           {filter!==manage&&!visible.length&&!message&&<p className="rc-empty">
             {!data?"正在读取更新…":data.unconfigured?"尚未接入发布记录":filter==="未读"?"没有符合条件的未读更新":"暂无符合条件的更新"}
@@ -170,7 +182,7 @@ function Center({actor}:{actor:string}) {
         </div>
       </div>
     </DialogContent>
-  </Dialog>;
+  </Dialog></>;
 }
 
 const account=JSON.parse(document.querySelector("#nodo-account")?.textContent||"null");

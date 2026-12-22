@@ -72,6 +72,10 @@ def validate(plan):
     check(plan.get("module") in MODULES and plan.get("kind") in KINDS, "请检查模块和类型")
     for key in ("base", "commit"):
         check(re.fullmatch("[0-9a-f]{40}", str(plan.get(key))), "请检查提交号")
+    refs = plan.get("requests", [])
+    check(isinstance(refs, list) and len(refs) <= 100 and all(
+        isinstance(r, str) and re.fullmatch(r"REQ-[0-9]{6,}:[1-9][0-9]*", r) for r in refs),
+        "需求引用请使用需求编号:轮次")
     files = plan.get("files")
     check(isinstance(files, dict) and 0 < len(files) <= 1000, "缺少发布文件")
     for name, pair in files.items():
@@ -187,6 +191,8 @@ def entry(state, plan, publisher, expected, mode, tone="gray", operator=None):
     row.update(id=uuid.uuid4().hex, version=prefix + f"{number:02d}", time=stamp, source=plan["source"],
                publisher=publisher, tone=tone, operator=operator or publisher,
                mode=mode, files=changed(state["manifest"], expected))
+    if mode == "发布" and plan.get("requests"):
+        row["requests"] = list(dict.fromkeys(plan["requests"]))
     state["history"].insert(0, row)
     state.update(manifest=expected, revision=plan["commit"])
     state["plans"].pop(validate(plan), None)

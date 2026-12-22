@@ -27,6 +27,8 @@ def feed(state, seen, manager, root):
     out = []
     for item in state["history"]:
         row = {k: v for k, v in item.items() if manager or k not in ("files", "commit", "source", "operator")}
+        row.pop("requests", None)  # Exposed only to authorized participants in the request feed.
+        row["publisher"] = state.get("displayNames", {}).get(item["id"], row["publisher"])
         if not manager:
             row["publisher"] = "发布服务" if row["publisher"] == "root" else row["publisher"]
         row["read"] = row["id"] in seen
@@ -63,6 +65,9 @@ def receipts(path, actor, ids, known):
 def serve(handler, root):
     actor = handler.principal
     need(handler.office_origin and actor and not actor.temporary, "请登录后查看更新。", 403)
+    if handler.headers.get("X-NODO-Request") == "requests":
+        import request_center
+        return request_center.serve(handler)
     need(handler.command == "POST" and handler.headers.get("Origin") == handler.office_origin
          and handler.headers.get("X-NODO-Request") == "releases", "请从工作台打开更新中心。", 403)
     length = int(handler.headers.get("Content-Length", 0))
