@@ -1,0 +1,53 @@
+import {braceStandard,doorBraces,type DoorBraceRule} from "./door-brace";
+import {defaults,type PanelSettings} from "./panel-layout";
+import {coreDefault,type Core} from "./structure-layout";
+import {defaultFixing} from "./fixing-layout";
+import type {CabinetDraft,CabinetPart} from "./engineering-api";
+import type {CabinetEntry} from "./cabinet-selection";
+
+// A structural choice edits the original weldment. Its identity is stable across
+// resizes and must never be sent in draft.parts, priced or mounted a second time.
+export const braceId="structure/door/brace";
+export type BracePosition=PanelSettings["brace"];
+export type BraceChoice={rule:DoorBraceRule;position:BracePosition;manual:boolean;count:number};
+export type BraceEdit={position:BracePosition;restore?:boolean};
+export const asDefault=(r:DoorBraceRule):BracePosition=>({inset:r.inset,end:r.end});
+const part=(model:string,h:number,pos:BracePosition,r:DoorBraceRule)=>{
+  const {length,perUnit}=doorBraces(h,model==="AE-202",r,pos);
+  return {id:braceId,name:r.name,code:r.code+"."+Number(length.toFixed(6)),unit:"根",perUnit,version:r.revision,
+    specification:[r.width,r.depth,Number(length.toFixed(6))].join(" × ")+" mm"};
+};
+
+export function pickedBrace(model:string,h:number,panels?:PanelSettings,r=braceStandard):CabinetPart|undefined{
+  if(!panels?.braceRevision)return;
+  return {...part(model,h,panels.brace,r),kind:"accessory",origin:"engineering",state:"placeable",
+    partId:null,note:"随外门板焊接",version:panels.braceRevision};
+}
+
+export function braceChoice(rule:DoorBraceRule|undefined,d:CabinetDraft,replace?:string):CabinetEntry|undefined{
+  if(!rule||replace&&replace!==braceId)return;
+  const scope=d.model==="AE-101"?d.model+":"+d.doorHinge:d.model;
+  if(!rule.scopes.includes(scope))return;
+  const panels=d.fixingSettings?.structure?.panels;
+  const position=panels?.brace??asDefault(rule),manual=!!panels?.braceRevision;
+  const {perUnit:count,...item}=part(d.model,+d.dimensions.height,position,rule);
+  const category="柜门及配件";
+  const p={...item,kind:"accessory" as const,modelCode:rule.code,category,measure:"",price:null,basis:"参考价" as const,
+    note:"",revision:rule.revision,effectiveFrom:"",modelStatus:"",meshUrl:null,imageUrl:null,image2x:null,selectable:true,editable:false};
+  return {p,category,brace:{rule,position,manual,count},caption:"门板加强件 外门板焊接 弯角件",sort:0,
+    installed:{perUnit:count,unit:p.unit,version:panels?.braceRevision??rule.revision},
+    state:manual?"已装配":"已标配",reason:""};
+}
+
+export function changeBrace(d:CabinetDraft,item:BraceChoice,edit?:BraceEdit){
+  const fixing=d.fixingSettings??defaultFixing;
+  const structure:Core={...(d.fixingSettings?.structure??coreDefault)};
+  const previous=structure.panels??defaults;
+  const pos=edit?.restore?asDefault(item.rule):edit?.position??item.position;
+  const panels:PanelSettings={...previous,brace:{inset:pos.inset,end:pos.end}};
+  if(pos.inset!==previous.brace.inset||pos.end!==previous.brace.end)delete panels.approved;
+  if(edit?.restore)delete panels.braceRevision;
+  else panels.braceRevision=item.rule.revision;
+  structure.panels=panels;
+  return {fixingSettings:{...fixing,structure}};
+}

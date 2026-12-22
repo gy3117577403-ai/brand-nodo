@@ -28,7 +28,7 @@ def number(x, lo, hi):
 
 
 def options(raw):
-    need(isinstance(raw,dict) and raw.keys()-{"approved"} == DEFAULT.keys(), MESSAGE)
+    need(isinstance(raw,dict) and raw.keys()-{"approved","braceRevision"} == DEFAULT.keys(), MESSAGE)
     b, lock, vents = (raw[k] for k in ("brace","lock","vents"))
     need(isinstance(b,dict) and b.keys()==RULE["brace"].keys(), MESSAGE)
     need(isinstance(lock,dict) and lock.keys()-{"drive","keeper","followAssembly"}==RULE["lock"].keys(), MESSAGE)
@@ -62,6 +62,12 @@ def options(raw):
         need(v["model"]==2 or bore==template["bore"],"固定孔径应与原图一致。")
         need(not (v["model"]==5 and v["kit"]=="filter" and v["cut"]), "国产 9802 单独滤网不加工。")
         out["vents"].append(dict(v,x=number(v["x"],0,100),z=number(v["z"],0,100),bore=bore))
+    # Hand selection owns the existing pair, never a second assembly or priced item.
+    if "braceRevision" in raw:
+        revision = raw["braceRevision"]
+        need(type(revision) is int and revision == material_fittings.AE_PROFILE["doorBraceRule"]["revision"],
+             "弯角件规则版本已变更，请重新试装。")
+        out["braceRevision"] = revision
     if "approved" in raw:
         need(isinstance(raw["approved"],str) and len(raw["approved"])==64,MESSAGE)
         out["approved"]=raw["approved"]
@@ -153,6 +159,10 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     cfg=core["config"].get("panels",DEFAULT)
     rule=core.get("doorBraceRule") or sheet.get("doorBraceRule")
     standard=rule or material_fittings.AE_PROFILE["doorBraceRule"]
+    if "braceRevision" in cfg:
+        scope = spec["model"] + (":" + spec.get("hinge", "") if spec["model"]=="AE-101" else "")
+        need(rule and cfg["braceRevision"]==rule["revision"] and scope in rule["scopes"],
+             "本柜未匹配弯角件装配规则，请重新核对柜型和版本。")
     b=cfg["brace"] if "panels" in core["config"] or not rule else {k:rule[k] for k in ("inset","end")}
     lock=cfg["lock"]
     dual=spec["model"]=="AE-202"
@@ -193,7 +203,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
                                           and not r.get("depth") for r in sheet["rows"]):
         issues.append("请核对原锁杆用量，不自动套用新锁")
     existing=list(manual)
-    if b!=DEFAULT["brace"]:
+    if b!=DEFAULT["brace"] or "braceRevision" in cfg:
         for hole in manual:
             if not hole["face"].startswith("door"):
                 continue
@@ -214,6 +224,23 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     boxes=list(occupied_boxes(sheet,parts)) if cfg["vents"] or lock["kind"] in TEMPLATES else []
     foam=sheet["linkage"]["settings"]
     margin=max(18,foam.get("inset",17)+foam.get("radius",6) if foam.get("foam",True) else 0)
+    if "braceRevision" in cfg:
+        # Check the outer foot against the inner edge of the existing rounded seal.
+        # A tangent nominal envelope remains a trial, not clearance certification.
+        side=inset-standard["width"]/2
+        tip=b["end"]-(spec["height"]-height)/2
+        corner=foam.get("corner",16)
+        centre=foam.get("inset",17)+corner
+        radius=corner-foam.get("radius",6)
+        if min(side,tip)<margin:
+            issues.append("弯角件进入门板折边或密封带，请增大边距")
+        elif foam.get("foam",True) and max(0,centre-side)**2+max(0,centre-tip)**2>radius**2+1e-8:
+            issues.append("弯角件与密封条转角重叠，请增大距柜顶和柜底的距离")
+        for side,rect,name in occupied_boxes(sheet,parts):
+            x,z,X,Z=rect
+            if side.startswith("door") and z<height-b["end"]+3 and Z>b["end"]-3 and any(
+                    x<cx+standard["width"]/2 and X>cx-standard["width"]/2 for cx in (inset,right)):
+                issues.append("弯角件与"+name+"重叠，请调整门边距或资料盒位置")
     # Reserve existing through holes, welds, both braces and hardware, even when viewing a bare panel.
     def obstacle(face,r,vent=False,reused=()):
         w,h=dims(spec,face)

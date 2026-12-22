@@ -97,3 +97,11 @@
   .cp-preview[data-rules] .fit-stage .fit-view-tools button { height: clamp(24px,3.6dvh,28px); padding-block: 1px; }
   .cp-preview[data-rules] .fit-stage .fit-view-tools svg { height: 15px; }
 }
+
+.cp-brace-edit { display:grid; gap:8px; margin:12px 0 4px; }
+.cp-brace-edit label,.cp-brace-edit label span:last-child { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.cp-brace-edit label span:last-child { color:var(--text-secondary); }
+.cp-brace-edit input { box-sizing:border-box; width:91px; height:34px; padding:0 8px; border:1px solid var(--border); border-radius:9px; font:inherit; text-align:right; background:var(--surface); color:var(--foreground); }
+.cp-brace-edit input:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
+.cpr-panel button.cp-brace-restore { display:inline-flex; align-items:center; gap:6px; color:var(--focus); padding:8px 0; }
+.cpr-panel button.cp-brace-restore:hover { text-decoration:underline; }

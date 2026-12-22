@@ -59,10 +59,20 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     const name=title(p), selectedRow=selected===p.id;
     const trial=entry.state==="可试装";
     const thumbnail=purchase&&p.specification.endsWith("配置")?{...p,name:p.name+"（"+p.specification+"）"}:p;
-    const action=(entry.bottom||entry.wall||entry.lift)&&installed?"规则":entry.roofMode==="fitted"?"规则":entry.roofMode==="compare"?"对比":installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
+    const action=entry.brace?entry.brace.manual?"编辑":"试装":(entry.bottom||entry.wall||entry.lift)&&installed?"规则":entry.roofMode==="fitted"?"规则":entry.roofMode==="compare"?"对比":installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
     const open=(button:HTMLElement,start=false)=>inspect(entry,button,start);
     const id=<div className="md-item" data-item={p.id} data-selected={selectedRow||undefined}>
-      {entry.bottom?<button type="button" className={grid?"cp-poster":"md-thumb"} aria-label={"预览 "+name} onClick={e=>open(e.currentTarget)}>
+      {entry.brace?<button type="button" className={grid?"cp-poster":"md-thumb"} aria-label={"预览 "+name} onClick={e=>open(e.currentTarget,true)}>
+        <svg viewBox="0 0 80 80" width="100%" height="100%" aria-hidden="true">
+          <g transform="rotate(-37 40 40)">
+            <path fill="#657e8c" d="M4 32h68l5 7v10H9l-5-7Z"/>
+            <path fill="#405969" d="M4 32h68v10H4Z"/>
+            <path fill="#bdcdd7" d="M4 32l6-5h66l-4 5Z"/>
+            <path fill="#94aebd" d="M4 42h68l5 7H9Z"/>
+            {[10,18,26,34,42,50,58,66].map(x=><circle key={x} cx={x} cy="37" r={x===10||x===66?2.45:1.65} fill="#f1f6fa"/>)}
+          </g>
+        </svg>
+      </button>:entry.bottom?<button type="button" className={grid?"cp-poster":"md-thumb"} aria-label={"预览 "+name} onClick={e=>open(e.currentTarget)}>
         <svg viewBox={"frameGap" in entry.bottom.rule?"-95 -50 190 100":"-224 -112 448 224"} width="100%" height="100%" aria-hidden="true">
           <g transform="skewX(-15) rotate(-9)">
             <rect x={-entry.bottom.template.width/2} y={-entry.bottom.template.depth/2} width={entry.bottom.template.width}
@@ -78,8 +88,8 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     </div>;
     const state=<><PickStatus entry={entry} passed={approved} pending={approved&&pending}/>{(entry.local||entry.origin)&&<small>{entry.local||entry.origin}</small>}</>;
     const go=<button type="button" className="cp-row-action" data-primary={trial||!!installed}
-      onClick={e=>entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?open(e.currentTarget,true):installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
-      {entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
+      onClick={e=>entry.brace||entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?open(e.currentTarget,true):installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
+      {entry.brace?<Box/>:entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
     const spec=[(entry.local||entry.roofMount)&&p.specification?"原规格 "+p.specification:p.specification,
       installed && installed.perUnit+" "+installed.unit+"/台"].filter(Boolean).join(" · ")||"—";
     if(grid)return <article key={p.id} className="cp-card" data-active={selectedRow}>
