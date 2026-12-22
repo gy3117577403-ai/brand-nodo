@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build:ui": "tsc --noEmit && vite build && vite build --config vite.scene.config.ts",
+    "build:releases": "vite build --config vite.releases.config.ts",
+    "build:ui": "tsc --noEmit && npm run build:releases && vite build && vite build --config vite.scene.config.ts",
     "build": "npm run build:ui && vite build --config vite.quote-excel.config.ts"
   },
   "dependencies": {

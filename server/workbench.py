@@ -40,6 +40,7 @@ import staff_directory
 import account_profile
 import staff_business
 import messages
+import releases
 import order_work
 import fulfillment
 import engineering_projects
@@ -74,6 +75,8 @@ WORKSPACE = "/api/workspace"
 SUPERVISOR = "销售主管"
 SUPERVISOR_OWNER = "sales-supervisor"
 MAX_BODY = 128 * 1024 * 1024
+# Bound the encoded HTTP body, not the character count of a password.
+AUTH_FORM_BYTES = 1024 * 1024
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY, company TEXT NOT NULL, owner TEXT NOT NULL, code TEXT NOT NULL, header TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lines(quote_id TEXT NOT NULL REFERENCES quotes(id), id TEXT NOT NULL, ordinal INTEGER NOT NULL, seed TEXT NOT NULL, fields TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL, reason TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(quote_id,id));
@@ -89,6 +92,7 @@ CREATE TABLE IF NOT EXISTS quote_review_rounds(
 );
 """
 STATIC = {
+    "/arc-segmented-control/dist/release-center.js", "/arc-segmented-control/dist/release-center.css",
     "/order-work.js", "/order-work.css", "/order-fulfillment.js", "/order-fulfillment.css",
     "/staff-directory.js", "/staff-directory.css", "/staff-management.js", "/staff-management.css",
     "/staff-planning.js", "/staff-access.js", "/staff-access.css",
@@ -1951,10 +1955,10 @@ class Handler(BaseHTTPRequestHandler):
             )
         })
 
-    def form_data(self):
+    def form_data(self, *, limit=4096):
         need(self.headers.get_content_type() == "application/x-www-form-urlencoded", "表单格式无效。", 400)
         length = int(self.headers.get("Content-Length", 0))
-        need(0 < length <= 4096, "表单内容过长。", 413)
+        need(0 < length <= limit, "表单内容过长。", 413)
         fields = parse_qs(self.rfile.read(length).decode("utf-8"), max_num_fields=5, keep_blank_values=True)
         need(all(len(value) == 1 for value in fields.values()), "表单格式无效。", 400)
         return {key: value[0] for key, value in fields.items()}
@@ -1979,7 +1983,7 @@ class Handler(BaseHTTPRequestHandler):
                         self.redirect("/account/password" if self.principal.temporary else "/")
                 else:
                     need(self.command == "POST", "登录地址无效。", 405)
-                    form = self.form_data()
+                    form = self.form_data(limit=AUTH_FORM_BYTES)
                     username, password = form.get("username", "").strip().lower(), form.get("password", "")
                     need(accounts.LOGIN_NAME.fullmatch(username) and password,
                          "工号或密码不正确。", 401)
@@ -2019,7 +2023,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.sign_in_page("password", "请先修改初始密码。" if self.principal.temporary else "")
                 else:
                     need(self.command == "POST", "改密地址无效。", 405)
-                    form = self.form_data()
+                    form = self.form_data(limit=AUTH_FORM_BYTES)
                     old, password = form.get("password", ""), form.get("new_password", "")
                     need(old and password, "请填写当前密码和新密码。")
                     need(password == form.get("confirmation") and password != old, "请确认两次新密码一致，并使用不同的密码。")
@@ -3076,6 +3080,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_price_library(route, origin)
         if path in (staff_directory.PATH, staff_directory.MANAGE):
             return staff_directory.serve(self, COMPANY, manage=path == staff_directory.MANAGE)
+        if path == releases.PATH:
+            return releases.serve(self, ROOT)
         if path == messages.PATH:
             return messages.serve(self, COMPANY, route)
         if path == account_profile.PATH:
@@ -3269,6 +3275,8 @@ class Handler(BaseHTTPRequestHandler):
                     account["staffDirectory"] = accounts.is_password_session(token)
                 identity = encoded(account).replace("<", "\\u003c")
                 tag = f'<script type="application/json" id="nodo-account">{identity}</script>'
+                if not self.principal.temporary:
+                    tag += '<link rel="stylesheet" href="/arc-segmented-control/dist/release-center.css"><script defer src="/arc-segmented-control/dist/release-center.js"></script>'
                 body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
             return self.reply(200, body, MIMES[file.suffix])
         db = self.connect_workspace()

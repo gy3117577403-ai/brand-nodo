@@ -1,0 +1,96 @@
+body .rc-trigger {
+  position: relative; display: flex; align-items: center; gap: 9px; width: 100%;
+  min-height: 33px; padding: 6px 10px; border: 0; border-radius: 9px; cursor: pointer;
+  font: inherit; font-size: var(--rail-item-font-size, 14px); font-weight: 400;
+  color: var(--rail-text, var(--text)); background: transparent; box-shadow: none;
+}
+body .rc-trigger:hover { background: var(--rail-hover, var(--line)); }
+.rc-trigger svg { width: 16px; height: 16px; flex: none; }
+.rc-trigger b:not([hidden]) {
+  display: grid; place-content: center; margin-inline-start: auto; min-width: 17px; height: 17px;
+  border-radius: 10px; padding: 0 4px; font: 600 11px/1 system-ui; background: var(--accent); color: var(--surface);
+}
+.workspace-sidebar[data-collapsed] .rc-trigger { justify-content: center; padding: 4px; }
+.workspace-sidebar[data-collapsed] .rc-trigger span { display: none; }
+.workspace-sidebar[data-collapsed] .rc-trigger b { position: absolute; top: -3px; right: -2px; }
+#costing-session .rc-trigger { width: auto; }
+.arc-workbench-theme.rc-modal {
+  width: min(660px, calc(100vw - 24px)); height: min(728px, calc(100dvh - 32px));
+  display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box;
+  --rc-soft: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  --rc-sub: color-mix(in srgb, var(--text) 76%, var(--surface));
+  background: var(--surface); color: var(--text);
+  --text-lg: 19px; --text-sm: 13px;
+}
+.arc-workbench-theme.rc-modal > div:first-child { flex: none; padding: 20px 24px 16px; }
+.arc-workbench-theme.rc-modal > div:last-child { flex: 1; min-height: 0; padding: 0; }
+#release-center {
+  display: flex; flex-direction: column; height: 100%; padding-top: 16px;
+  color: var(--text); font: 14px/1.6 system-ui, "Microsoft YaHei", sans-serif;
+}
+#release-center * { box-sizing: border-box; }
+#release-center :is(button,input) {
+  appearance: none; font: inherit; letter-spacing: normal; border: none; margin: 0; width: auto;
+  height: auto; min-height: 34px; padding: 5px 9px; border-radius: 9px; box-shadow: none;
+  color: inherit; background: transparent; cursor: pointer; white-space: normal; transform: none;
+}
+#release-center button:enabled:hover { background: var(--rc-soft); }
+#release-center button:disabled { opacity: .55; cursor: default; }
+#release-center :is(button,input,summary):focus-visible, body .rc-trigger:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: -2px;
+}
+#release-center :is(.rc-bar,.rc-foot,.rc-tabs,.rc-meta) {
+  display: flex; align-items: center; gap: 8px; flex: none;
+}
+#release-center .rc-foot { justify-content: space-between; padding: 22px 24px 16px; }
+#release-center :is(.rc-meta,.rc-by,.rc-foot,.rc-status div) {
+  font-size: 13px; font-variant-numeric: tabular-nums; color: var(--rc-sub);
+}
+#release-center .rc-bar { padding: 0 20px 12px 24px; }
+#release-center input { flex: 1; min-width: 0; background: var(--rc-soft); padding: 8px 12px; cursor: text; }
+#release-center input::placeholder { color: var(--rc-sub); }
+#release-center .rc-tabs { padding: 0 16px 12px; gap: 1px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#release-center .rc-tabs button { font-size: 13px; }
+#release-center .rc-tabs [aria-pressed=true] { background: var(--rc-soft); color: var(--accent); font-weight: 650; }
+#release-center .rc-feedback:not(:empty) { padding: 6px 24px; color: var(--accent); }
+#release-center .rc-list { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 16px; overflow-wrap: anywhere; }
+#release-center :is(.rc-item,.rc-plan) { border-bottom: 1px solid var(--line); padding: 6px 0; }
+#release-center .rc-entry { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; width: 100%; padding: 12px 22px 12px 9px; text-align: left; justify-content: stretch; }
+#release-center .rc-entry > svg { position: absolute; top: 18px; right: 8px; color: var(--rc-sub); }
+#release-center .rc-entry[aria-expanded=true] > svg { transform: rotate(180deg); }
+#release-center .rc-meta { flex-wrap: wrap; font-size: 12px; }
+#release-center :is(.rc-tag,.rc-new) { color: var(--accent); font-weight: 600; }
+#release-center .rc-tag { background: var(--rc-soft); padding: 2px 7px; border-radius: 6px; }
+#release-center .rc-name { font-size: 16px; font-weight: 650; }
+#release-center .rc-detail { padding: 0 9px 12px; }
+#release-center .rc-text { margin: 4px 0 12px; white-space: pre-line; line-height: 1.8; }
+#release-center dl { display: grid; grid-template-columns: 64px 1fr; gap: 5px; margin: 6px 0; font-size: 13px; }
+#release-center dt { color: var(--rc-sub); }
+#release-center dd { margin: 0; color: var(--text); }
+#release-center summary { cursor: pointer; color: var(--accent); font-size: 13px; padding: 7px 0; }
+#release-center :is(.rc-warning,.rc-status,.rc-plan) { padding: 12px; }
+#release-center :is(.rc-warning,.rc-status) { margin: 14px 0; background: var(--rc-soft); border-radius: 10px; white-space: pre-line; }
+#release-center .rc-warning { border-inline-start: 3px solid #cf8428; }
+#release-center .rc-paths { white-space: pre-line; font-size: 12px; line-height: 1.7; margin-top: 6px; }
+#release-center h3 { font-size: 15px; margin: 18px 12px 4px; }
+#release-center .rc-empty { text-align: center; padding: 32px 0; color: var(--rc-sub); }
+#release-center .rc-foot { padding: 10px 16px 12px 24px; border-top: 1px solid var(--line); }
+#release-center .rc-foot button { color: var(--accent); }
+#release-center [hidden] { display: none; }
+@media (max-width: 500px) {
+  #release-center .rc-tabs { padding-inline: 12px; }
+  #release-center .rc-tabs button { padding-inline: 7px; }
+}
+#release-center .rc-bar label:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+#release-center .rc-bar input:focus-visible { outline: none; }
+#release-center .rc-bar label {
+  border-radius: 9px; background: var(--rc-soft); display: flex; align-items: center;
+  gap: 8px; padding-left: 12px; flex: 1; min-width: 0; color: var(--rc-sub);
+}
+#release-center input { background: transparent; padding-left: 0; color: var(--text); }
+#release-center .rc-reload { display: grid; place-items: center; width: 38px; height: 38px; }
+@media (prefers-reduced-motion: no-preference) {
+  #release-center .rc-entry > svg { transition: transform 150ms ease-out; }
+  #release-center .rc-reload:disabled svg { animation: rc-spin 1s linear infinite; }
+}
+@keyframes rc-spin { to { transform: rotate(360deg); } }
