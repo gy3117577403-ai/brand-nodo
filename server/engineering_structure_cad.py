@@ -133,6 +133,32 @@ def weld_marks(item,p):
     return dict(item,marks=marks)
 
 
+def formed_bottom(shape, config):
+    """Replace only the local flat, maintaining a single connected bottom solid."""
+    t = config["template"]
+    a, b, r = t["width"], t["depth"], t["radius"]
+    gauge, top = config["steel"], config["total"]
+    for panel in config["plates"]:
+        x,y = panel["center"]
+        def rounded(w,d,radius,z,height):
+            face = bd.RectangleRounded(w,d,radius).face().translate((x,y,z))
+            return bd.Solid.extrude(face,(0,0,height))
+        def pad(extra,z,height):
+            return rounded(a+2*extra,b+2*extra,r+extra,z,height)
+        # A stepped forming envelope. Bend tooling/radii are not production data.
+        cut = pad(1,-1,top+2)
+        skirt = pad(1+gauge,gauge,top-gauge).cut(cut)
+        seat = pad(1+gauge,top-gauge,gauge)
+        blank = shape.cut(cut).fuse(skirt,seat)
+        punches = [rounded(*t["opening"],-1,top+2)]
+        punches.extend(bd.Solid.make_cylinder(config["pilot"]/2,top+2,bd.Plane(origin=(px,py,-1)))
+                       for px,py in panel["points"])
+        shape = blank.cut(*punches).clean()
+        if not shape.is_valid or len(shape.solids()) != 1:
+            raise ValueError("凸台成形后底板不连续，请核对柜体与进线开口。")
+    return shape
+
+
 def models(module):
     original, ids, flat = module.build_parts, module.part_ids, module.flat
 
@@ -156,6 +182,10 @@ def models(module):
         braces = sorted(i for i in basic if b and i.startswith("brace_"))
         basic.difference_update(braces)
         parts = original(p,basic) if basic else []
+        if "bottom" in basic and plan(p).get("formedEntry"):
+            floor = next(u for u in parts if u["id"] == "bottom")
+            floor["shape"] = named(formed_bottom(floor["shape"],plan(p)["formedEntry"]),
+                                   "bottom",floor["color"])
         if braces:
             from geometry import bracket
             dual = p["configuration"]["kind"]=="double"
@@ -262,6 +292,10 @@ def modular(module):
             if plan(p).get(key+"Marks"):
                 for target in (out["cuts"],drawings):
                     target[key]=digest([target[key],"box-weld",plan(p)[key+"Marks"]])
+        if plan(p).get("formedEntry"):
+            parts["bottom"] = digest([parts["bottom"], "formed-entry",plan(p)["formedEntry"]])
+            for target in (out["projections"],out["cuts"],drawings):
+                target["bottom"] = digest([target.get("bottom"), parts["bottom"]])
         if plan(p).get("bottomMarks"):
             for target in (out["cuts"],drawings):
                 target["bottom"]=digest([target["bottom"],"entry-weld",plan(p)["bottomMarks"]])

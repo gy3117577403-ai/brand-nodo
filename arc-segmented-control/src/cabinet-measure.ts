@@ -2,7 +2,7 @@ import type {RuleField, RoofRules} from "./cabinet-roof-rules";
 
 type P=[number,number,number];
 export type Callout={
-  key:RuleField; label:string; a:P; b:P; tip?:P; dots:P[]; box:P[];
+  bottomCut?:boolean;key:RuleField; label:string; a:P; b:P; tip?:P; dots:P[]; box:P[];
   angle:[number,number]; supports:boolean;
 };
 export type Ruler=Callout & {layer:{readonly current:SVGSVGElement|null}};

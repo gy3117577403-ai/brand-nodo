@@ -39,6 +39,20 @@
     "stripPitch":461, "lampPitch":366.98, "pitch":25, "railFirst":29.38,
     "railColumns":{"187":6,"227":7,"277":9,"327":11}
   },
+  "entryRule": {
+    "family":"ae/bottom/formed-entry","revision":1,"code":"AE02","name":"凸台底盖板",
+    "scopes":["AE-101:left","AE-101:right","AE-202"],"pairAt":1000,
+    "rear":45,"formedHeight":5,"steel":1.5,"gauge":1.5,"seal":2,"direction":"inside",
+    "bore":4.5,"pilot":3.4,"thread":"M4","reviewOffset":6.6,"pending":true,
+    "templates":[
+      {"no":1,"code":"AE02.180.60","width":204,"depth":84,"radius":22,"opening":[178,58,10],
+       "offsets":[[-75,-36],[0,-36],[75,-36],[-75,36],[0,36],[75,36]]},
+      {"no":2,"code":"AE02.280.79","width":310,"depth":110,"radius":30,"opening":[279,79,15],
+       "offsets":[[-115,-47],[0,-47],[115,-47],[-115,47],[0,47],[115,47],[-147,0],[147,0]]},
+      {"no":3,"code":"AE02.380.100","width":410,"depth":130,"radius":30,"opening":[380,100,15],
+       "offsets":[[-160,-57.5],[0,-57.5],[160,-57.5],[-160,57.5],[0,57.5],[160,57.5],[-197.5,0.25],[197.5,0.25]]}
+    ]
+  },
   "entry": {
     "plate":{"side":80,"inner":20,"front":80,"rear":60,"lap":24,"gauge":1.5,"boss":0,"seal":6,"edge":9,"bore":6.5,"pitch":230,"stud":false},
     "limits":{"side":[0,2000],"inner":[0,2000],"front":[0,1200],"rear":[0,1200],"lap":[10,100],

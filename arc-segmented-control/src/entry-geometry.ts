@@ -3,7 +3,21 @@ import {socket} from "./structure-geometry";
 import type {Spec} from "./fitting-layout";
 import {rule,type Layout,type Plan} from "./entry-layout";
 
-type Parts=Pick<Plan,"plates"|"config">;
+import {opening} from "./fitting-panel";
+type Parts=Pick<Plan,"plates"|"config"|"standard"|"rule">;
+function rounded(x:number,y:number,w:number,d:number,r:number){
+  const shape=new T.Shape(),a=w/2-r,b=d/2-r;
+  for(const [i,dx,dy] of [[0,a,b],[1,-a,b],[2,-a,-b],[3,a,-b]])
+    shape.absarc(x+dx,y+dy,r,i*Math.PI/2,(i+1)*Math.PI/2,false);
+  shape.closePath();
+  return shape;
+}
+function formedLayer(group:T.Group,outer:T.Shape,holes:T.Path[],z:number,height:number,color:string){
+  outer.holes=holes;
+  const m=mesh(group,new T.ExtrudeGeometry(outer,{depth:height,bevelEnabled:false,curveSegments:12}),color,ink);
+  m.position.z=z;
+  return m;
+}
 const ink="#476679",teal="#06857f",amber="#c68639";
 function rectangle<TPath extends T.Path>(path:TPath,x:number,y:number,w:number,d:number){
   path.moveTo(x-w/2,y-d/2);path.lineTo(x+w/2,y-d/2);
@@ -47,6 +61,25 @@ function perimeter(g:T.Group,x:number,y:number,w:number,d:number,z:number,color:
 export function floorSkin(root:T.Group,s:Spec,plan:Parts,inspect=false){
   const w=s.width,d=s.depth,wrap=s.structure?.wrap??1.5,bottom=s.structure?.panel.bottom??1.5;
   const holes:T.Path[]=[];
+  const t=plan.standard,r=plan.rule;
+  if(t&&r){
+    for(const cut of s.bodyCuts??[]){
+      if(cut.face!=="bottom")continue;
+      const path=opening(cut).getPoints(24).map(v=>new T.Vector2(
+        s.model==="AE-101"&&s.hinge==="right"?w-wrap-v.x:wrap+v.x,d-wrap-.1-v.y));
+      holes.push(new T.Path(path));
+    }
+    for(const a of plan.plates){
+      if(a.issue)continue;
+      const {x,y,width,depth,points}=a;
+      const rim=(gap:number)=>rounded(x,y,width+2*gap,depth+2*gap,t.radius+gap);
+      holes.push(rim(1));
+      const side=formedLayer(root,rim(1+bottom),[rim(1)],bottom,r.formedHeight-2*bottom,"#a1b5c5");
+      const top=formedLayer(root,rim(1+bottom),[rounded(x,y,a.clearWidth,a.clearDepth,t.opening[2]),
+        ...points.map(pt=>circle(pt.x,pt.y,r.pilot/2))],r.formedHeight-bottom,bottom,"#bdcfda");
+      side.userData.surface=top.userData.surface="bottom";
+    }
+  }
   if(plan.config.cut)plan.plates.forEach(({x,y,clearWidth:a,clearDepth:b,points,issue},i)=>{
     if(issue||Math.min(a,b)<=0)return;
     const p=plan.config.plates[i];
@@ -56,7 +89,7 @@ export function floorSkin(root:T.Group,s:Spec,plan:Parts,inspect=false){
   const front=22.5,end=d-wrap-.1;
   const skin=sheet(root,w/2,(end+front)/2,w-2*wrap,end-front,0,bottom,"#c9d7e1",holes,"");
   skin.userData.surface="bottom";
-  if(inspect)for(const [i,a] of plan.plates.entries()){
+  if(inspect&&!t)for(const [i,a] of plan.plates.entries()){
     if(a.issue||Math.min(a.clearDepth,a.clearWidth)<=0)continue;
     const p=plan.config.plates[i];
     const g=new T.Group();g.userData.entry=i;root.add(g);
@@ -92,6 +125,20 @@ export function covers(root:T.Group,s:Spec,plan:Parts,active=-1){
     const color=a.issue?"#eda797":active===i?"#73c3c0":"#acbfd0";
     const valid=Math.min(c,l)>0&&!a.issue,step=valid&&k>=g*2;
     const holes=valid?a.points.map(pt=>circle(pt.x,pt.y,p.bore/2)):[];
+    const t=plan.standard,r=plan.rule;
+    if(t&&r){
+      if(!valid)continue;
+      const strip=(offset:number)=>rounded(x,y,c+2*offset,l+2*offset,t.opening[2]+offset);
+      formedLayer(seal,strip(4.5),[strip(1)],g,r.seal,"#344852");
+      formedLayer(cover,rounded(x,y,w,d,t.radius),holes,0,g,color);
+      for(const point of a.points){
+        // Schematic thread root inside the tapped hole. The M4 head is outside.
+        pin(fix,point.x,point.y,r.pilot/2,0,r.formedHeight+3,"#637f93");
+        pin(fix,point.x,point.y,3.8,-2.4,2.4,"#506678");
+        pin(fix,point.x,point.y,1.4,-2.6,.2,"#263e51",6);
+      }
+      continue;
+    }
     if(valid){
       const land=rule.sealLand*2;
       sheet(seal,x,y,c+land+p.seal*2,l+land+p.seal*2,-gasket,gasket,"#344852",[rect(x,y,c+land,l+land)]);

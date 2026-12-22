@@ -407,11 +407,15 @@ def display_mesh(db, task_id, revision, root, *, workspace=False):
     row = db.execute(f"SELECT payload FROM {table} WHERE task_id=? AND revision=?", (task_id, revision)).fetchone()
     payload = json.loads(row["payload"])
     parts = payload.get("assembly", [])
-    if not any(p.get("trialFit") for p in parts):
+    entry = payload.get("structurePlan",{}).get("entry",{})
+    if not entry.get("standard") and not any(p.get("trialFit") for p in parts):
         return raw
     try:
         model = material_catalog.fittings.preview_mesh(json.loads(raw), parts, root, payload.get("lockPlan", []),
                                                        payload.get("structurePlan"))
+        if entry.get("standard"):
+            from ae_formed_entry import add_layers
+            add_layers(model,entry)
         return encoded(model).encode()
     except (OSError, ValueError, TypeError, IndexError, KeyError) as exc:
         raise Problem(409, "未能匹配本版试装网格，请核对原物料模型。") from exc

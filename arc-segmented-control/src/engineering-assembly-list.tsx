@@ -189,6 +189,9 @@ export function AssemblyList(p:Props){
     entries.push({id,target:id,name:label+(vents.length>1?" · "+(i+1):""),source:"试装",qty:"1 组",risk,
       parts:[],vent,ventIndex:i});
   });
+  const bottom=sheet.structurePlan?.entry;
+  if(bottom?.standard)entries.push({id:"entry",target:"entry",name:"凸台底盖板 "+bottom.standard.no+" 号",
+    source:"自选",qty:bottom.plates.length+" 块",risk:bottom.issues[0],parts:[]});
   if(foam)entries.push({id:"foam",target:"foam",name:"发泡条 R"+sheet.linkage?.settings.radius,source:"随门",
     qty:loops+" 圈",risk:foam.issue,parts:[]});
   const fit=p.fit;
@@ -371,6 +374,14 @@ export function AssemblyList(p:Props){
     <button key={i} type="button" aria-pressed={i?a.label==="还原":undefined} onClick={a.run}>{a.label}</button>
   )}</div>;
   const fields=entry&&<div key={String(p.positioning)+"-"+entry.id} className="ae-selection-fields">
+      {entry.id==="entry"&&bottom?.standard&&bottom.rule&&<>
+        <div className="asm-pair"><span>盖板</span><span>{bottom.standard.code}</span></div>
+        <div className="asm-pair"><span>净开口</span><span>{bottom.standard.opening.slice(0,2).join(" × ")} mm</span></div>
+        <div className="asm-pair"><span>向柜内成形</span><span>总高 {bottom.rule.formedHeight} mm</span></div>
+        <div className="asm-pair"><span>开口距底板后沿</span><span>{bottom.rule.rear} mm</span></div>
+        <div className="asm-pair"><span>每块固定</span><span>{bottom.standard.offsets.length} × {bottom.rule.thread}</span></div>
+        <div className="asm-risk">{bottom.hold}</div>
+      </>}
       {entry.risk&&<div className="asm-risk" role="status">{entry.risk}</div>}
       {row&&localRoof(row)&&<div className="asm-pair"><span>装配范围</span><span>仅本柜试装</span></div>}
       {entry.target.startsWith("control/")&&<div className="asm-pair"><span>安装设置</span><span>门控与照明</span></div>}

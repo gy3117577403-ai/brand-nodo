@@ -22,17 +22,18 @@ const fmt=(v:number)=>Math.round(v*100)/100;
 export function EntryEditor({entry,spec:input,source,sheet,resize,close,requestError,apply,toBom,technical,manual=none}:Props){
   const core=source.structurePlan!,link=source.linkage!;
   const spec=useMemo(()=>({...input,structure:core,gauge:core.gauge.door}),[input,core]);
-  const editable=!sheet||!!technical||!!apply;
-  const original=core.config.entry??blank;
-  const [cfg,set]=useState<Config>(()=>sheet?original:preset(spec));
+  const fixed=core.entry?.standard?core.entry:undefined;
+  const editable=!fixed&&(!sheet||!!technical||!!apply);
+  const original=fixed?.config??core.config.entry??blank;
+  const [cfg,set]=useState<Config>(()=>sheet||fixed?original:preset(spec));
   const [active,choose]=useState(entry??0),[view,mode]=useState<View>("bottom");
   const [pull,spread]=useState(1),[error,fail]=useState(""),[busy,wait]=useState(false);
   const [draft,transfer]=useState<Draft>();
   const opener=useRef(document.activeElement);
   const history=useRef<Config[]>([]),latest=useRef(cfg);
   const count=cfg.plates.length,pair=count===2,index=pair?active:0,p=cfg.plates[index];
-  const plan=useMemo(()=>layout(spec,cfg,manual,source.fixingPlan),[spec,cfg,manual,source.fixingPlan]);
-  const scene=useMemo(()=>({...spec,structure:{...core,entry:count?{...emptyPlan,plates:plan.plates,config:cfg}:undefined}}),
+  const plan=useMemo(()=>({...layout(spec,cfg,manual,source.fixingPlan),...fixed}),[fixed,spec,cfg,manual,source.fixingPlan]);
+  const scene=useMemo(()=>({...spec,structure:{...core,entry:fixed??(count?{...emptyPlan,plates:plan.plates,config:cfg}:undefined)}}),
     [spec,core,count,plan,cfg]);
   const a=plan.plates[index],suggest=recommended(spec),dirty=JSON.stringify(cfg)!==JSON.stringify(original);
   const ready=sheet||source.spec.width===spec.width&&source.spec.height===spec.height&&source.spec.depth===spec.depth&&
@@ -97,8 +98,8 @@ export function EntryEditor({entry,spec:input,source,sheet,resize,close,requestE
   const bolts=plan.plates.reduce((n,v,i)=>n+(cfg.plates[i].stud?0:v.points.length),0);
   const marks=plan.plates.reduce((n,v,i)=>n+(cfg.plates[i].stud?v.points.length:0),0);
   const holes=[count+" 个开口",bolts?bolts+" 个固定孔":"",marks?marks+" 个焊点":""].filter(Boolean).join(" · ");
-  const state=!editable?"查看已存版本":!ready?"正在匹配规格…":!count?"沿用原底板":!cfg.cut?"仅定位 · 底板不开孔":
-    !sheet?"试装尺寸 · 出图前须核对":core.entry?.check&&!core.entry.pending&&!dirty?"本版底板已核对":"底板开孔须技术岗核对";
+  const state=fixed?.hold??(!editable?"查看已存版本":!ready?"正在匹配规格…":!count?"沿用原底板":!cfg.cut?"仅定位 · 底板不开孔":
+    !sheet?"试装尺寸 · 出图前须核对":core.entry?.check&&!core.entry.pending&&!dirty?"本版底板已核对":"底板开孔须技术岗核对");
   return <Dialog open onOpenChange={v=>{if(!v)leave();}}>
     <DialogContent className="arc-workbench-theme fit-dialog" title="底部进线" closeLabel="关闭底部进线"
       onCloseAutoFocus={e=>{if(opener.current instanceof HTMLElement&&opener.current.isConnected){
@@ -132,6 +133,15 @@ export function EntryEditor({entry,spec:input,source,sheet,resize,close,requestE
               <strong>底部进线</strong>
               {editable&&<button type="button" disabled={!history.current.length} onClick={undo}><Undo2/>撤销</button>}
             </div>
+            {fixed?.standard&&fixed.rule?<div className="entry-fields">
+              <strong>{fixed.standard.code} · {count} 块</strong>
+              <p>盖板 {a.width} × {a.depth} mm</p>
+              <p>开口 {a.clearWidth} × {a.clearDepth} mm · R{fixed.standard.opening[2]}</p>
+              <p>向柜内成形 · 总高 {fixed.rule.formedHeight} mm</p>
+              <p>开口距底板后沿 {fixed.rule.rear} mm</p>
+              <p>每块 {a.points.length} × {fixed.rule.thread} · Ø{fixed.rule.bore} / Ø{fixed.rule.pilot}</p>
+              {pair&&<Switch label="选中进线板" active={String(index)} pick={v=>choose(+v)} items={[["0","左板"],["1","右板"]]}/>}
+            </div>:<>
             <fieldset className="entry-choice" disabled={!editable}>
               <Switch label="进线布局" active={String(count)} pick={k=>switchCount(Number(k))}
                 items={counts.map((name,i)=>[String(i),name])}/>
@@ -145,12 +155,12 @@ export function EntryEditor({entry,spec:input,source,sheet,resize,close,requestE
                   {cfg.sync?<><Link2/>左右同步</>:<><Unlink2/>独立调整</>}</button>
               </div>}
               <fieldset className="entry-fields" disabled={!editable}>
-                <Switch label="盖板形式" active={p.boss?"boss":"flat"} pick={v=>{
+                {p.boss>0&&!fixed&&<Switch label="盖板形式" active={p.boss?"boss":"flat"} pick={v=>{
                   if((v==="boss")===!!p.boss)return;
                   patch({boss:v==="flat"?0:24});
                   if(v==="boss"&&view==="bottom")go("explode");
                 }}
-                  items={[["flat","普通进线板"],["boss","凸台底盖"]]}/>
+                  items={[["flat","普通进线板"],["boss","凸台底盖"]]}/>}
                 <div className="entry-pair">
                   {dim("板宽",Math.max(0,a.width),1,Math.max(1,maxWidth),n=>patch({inner:mm(maxWidth-n)}))}
                   {dim("板深",Math.max(0,a.depth),1,Math.max(1,maxDepth),n=>patch({rear:mm(maxDepth-n)}))}
@@ -181,6 +191,7 @@ export function EntryEditor({entry,spec:input,source,sheet,resize,close,requestE
                     items={[["locate","仅定位"],["cut","联动开孔"]]}/>
                 </div>
               </fieldset>
+            </>}
             </>}
           </div>
           <div className="fit-actions">

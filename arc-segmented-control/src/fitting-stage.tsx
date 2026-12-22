@@ -659,7 +659,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         if(o instanceof T.Mesh){
           restore.set(o,o.material);
           if(highlight.primary.has(o)){
-            if(!o.userData.lockInsert||!props.spotlight?.review||props.spotlight.contact)
+            if(props.spotlight?.review!=="entry"&&(!o.userData.lockInsert||!props.spotlight?.review||props.spotlight.contact))
               o.material=props.spotlight?.clear?passed:props.spotlight?.review?violet:red;
           }else if(highlight.secondary.has(o))o.material=props.inspection?.through?secondaryInk:amber;
           else if(props.inspection?.isolate){lines.push(o);o.visible=false;}
@@ -692,6 +692,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     }else if(board){
       const moving=props.boardView?.moving;
       (faces??=faceLayer()).draw(base,spec,board,()=>renderer.render(scene,camera),moving?pieces.get(moving)?.object:undefined);
+    }else if(props.inspection?.ruler?.bottomCut&&props.inspection.through){
+      const hide:T.Object3D[]=[];
+      base.traverseVisible(o=>{if(o.userData.entry!=null)hide.push(o);});
+      for(const o of hide)o.visible=false;
+      try{renderer.render(scene,camera);}finally{for(const o of hide)o.visible=true;}
     }else if(selection)colors.draw(renderer,scene,camera,base,doors,spec,props.mounts,selection);
     else renderer.render(scene, camera);
     if(props.parentPick&&selected?.rule.frame){

@@ -1,5 +1,6 @@
 import {readFileSync,writeFileSync} from "node:fs";
-import {Mesh,Vector3} from "three";
+import {Mesh,Vector3,Group} from "three";
+import {covers} from "./src/entry-geometry";
 import {jointGeometry} from "./src/hinge-geometry";
 import {rememberPiece,readAssembly} from "./src/explosion-scene";
 import {checkAssembly,installationResult} from "./src/explosion-check";
@@ -77,7 +78,30 @@ function inspect({sheet,key,path}){
     return {parts,geometry,issues:[...new Set(problems)]};
   }catch{return {parts:[],issues:["当前规格无法解析三维安装基准"]};}
 }
-if(process.argv[2]==="--mount-audit"){
+const mm=x=>Math.round(x*1e5)/1e5;
+function shape(object){
+  const attr=object.geometry.getAttribute("position"), index=object.geometry.getIndex();
+  const v=new Vector3(), vertices=[],triangles=[];
+  for(let i=0;i<attr.count;i++)
+    vertices.push(v.fromBufferAttribute(attr,i).applyMatrix4(object.matrixWorld).toArray().map(mm));
+  for(let i=0;i<(index?.count??attr.count);i+=3)
+    triangles.push(index?[index.getX(i),index.getX(i+1),index.getX(i+2)]:[i,i+1,i+2]);
+  return {vertices,triangles};
+}
+if(process.argv[2]==="--entry-kit"){
+  // The archived CAD already contains the formed floor. Only attach the removable layers.
+  const {dimensions,entry}=JSON.parse(readFileSync(0,"utf8"));
+  const root=new Group();
+  covers(root,dimensions,entry);
+  root.updateMatrixWorld(true);
+  const layers=[];
+  for(const group of root.children){
+    const solids=[];
+    group.traverseVisible(child=>{if(child instanceof Mesh)solids.push(shape(child));});
+    layers.push({index:group.userData.entry,kind:group.name,solids});
+  }
+  process.stdout.write(JSON.stringify(layers));
+}else if(process.argv[2]==="--mount-audit"){
   process.stdout.write(JSON.stringify(JSON.parse(readFileSync(0,"utf8")).map(inspect)));
 }else if(process.argv[2]==="--mount-check"||process.argv[2]==="--mount-links"){
   const {sheet,parts}=JSON.parse(readFileSync(0,"utf8"));
@@ -134,16 +158,6 @@ const {base,doors}=enclosure(spec,{dimensions:spec,doorHinge:spec.hinge,
   parts:spec.model==="AE-202"?[{id:"door_right"}]:[]},true,!!link,true);
 const placements=[], extras=[];
 const issues=checks.map(({row,reason})=>({item:row.id,reason}));
-const mm=x=>Math.round(x*1e5)/1e5;
-function shape(object){
-  const attr=object.geometry.getAttribute("position"), index=object.geometry.getIndex();
-  const v=new Vector3(), vertices=[],triangles=[];
-  for(let i=0;i<attr.count;i++)
-    vertices.push(v.fromBufferAttribute(attr,i).applyMatrix4(object.matrixWorld).toArray().map(mm));
-  for(let i=0;i<(index?.count??attr.count);i+=3)
-    triangles.push(index?[index.getX(i),index.getX(i+1),index.getX(i+2)]:[i,i+1,i+2]);
-  return {vertices,triangles};
-}
 function capture(object,entry){
   object.updateWorldMatrix(true,true);
   const solids=[];

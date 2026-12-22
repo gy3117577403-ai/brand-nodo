@@ -18,12 +18,15 @@ import { MaterialDrawer, type MaterialPicking } from "./quote-materials";
 import { useCompatibility } from "./material-compatibility";
 import { partLabels } from "./part-labels";
 
+import {changeBottom,isBottomId} from "./cabinet-entry-standard";
+
 type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
+  bottom?:CabinetPart;
   pickerProject?:PickProject & {apply:(patch:Partial<CabinetDraft>)=>void};
   replaceRef?:Ref<(id:string)=>void>;
   onTrial:(id?:string)=>void;onLocateFix:(id:string)=>void;
@@ -108,7 +111,7 @@ export function CabinetParts({ pickerProject, onTrial, onLocateFix, model, items
   const detail = part ?? selectedStandard;
   const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
 
-  if (!editing && !items.length && !standard.length && !compatibility.error) return null;
+  if (!bottom && !editing && !items.length && !standard.length && !compatibility.error) return null;
 
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">{isAE(model)?"手动选配":"装配"}</h2>
@@ -117,6 +120,7 @@ export function CabinetParts({ pickerProject, onTrial, onLocateFix, model, items
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);
+      if(bottom&&kind==="accessory")rows.unshift(bottom);
       if (!editing && !rows.length) return null;
       const label = partLabels[kind];
       return <section key={kind} className="eng-assembly-group" aria-label={label}>
@@ -138,11 +142,16 @@ export function CabinetParts({ pickerProject, onTrial, onLocateFix, model, items
         title={detail.name} description={detail.code || undefined}
         onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus({ preventScroll: true }); }}>
         <PartDetails key={part?.id ?? detail.name} detail={detail} part={part} editing={editing && Boolean(part)}
-          disabled={disabled} canLocate={canLocate} canRequest={canRequest && Boolean(part)} onRequest={onRequest}
+          disabled={disabled} canLocate={canLocate} canRequest={canRequest && Boolean(part)&&!isBottomId(part?.id)} onRequest={onRequest}
           onClose={() => setSelection(null)}
           onLocate={() => { if (part?.partId) onSelect(part.partId); setSelection(null); }}
           onReplace={() => { if (part) openPicker(part.kind, part); }}
           onRemove={() => {
+            if(isBottomId(part?.id)&&pickerProject){
+              pickerProject.apply(changeBottom(pickerProject.draft));
+              setSelection(null);
+              return;
+            }
             const group=part?.code===inner.codes.leaf&&items.some(m=>m.code!==part.code&&innerCodes.includes(m.code));
             if(group&&!window.confirm("同时移出内门板与两款立柱？"))return;
             onChange(items.filter(item=>item.id!==part?.id&&!(group&&innerCodes.includes(item.code))&&
@@ -159,7 +168,7 @@ export function CabinetParts({ pickerProject, onTrial, onLocateFix, model, items
           apply={(patch,id)=>{
             pickerProject.apply(patch);
             setPicking(undefined);
-            onLocateFix(trialId(id,0));
+            onLocateFix(isBottomId(id)?"entry":trialId(id,0));
           }}
           locate={id=>{setPicking(undefined);onLocateFix(trialId(id,0));}}/> :
         <MaterialDrawer context={{ model }} picking={picking} productUnit="台" addLabel="应用到变更"
@@ -178,6 +187,7 @@ function PartDetails({ detail, part, editing, disabled, canLocate, canRequest, o
   const [v, setV] = useState(String(part?.placement?.v ?? 0));
   const hasDatum = part?.code === "JN-ATT-010" && part.state === "placeable" && !part.partId?.startsWith("fit_");
   const fixedRoof = part?.code===outfitCodes.weld && !!part.cabinetMount;
+  const fixed=fixedRoof||isBottomId(part?.id);
   const amount = Number(quantity);
   const valid = amount > 0 && amount <= 10000 && (detail.unit === "米" || Number.isInteger(amount))
     && (!hasDatum || [u, v].every(value => value.trim() && Math.abs(Number(value)) <= 1000));
@@ -187,12 +197,12 @@ function PartDetails({ detail, part, editing, disabled, canLocate, canRequest, o
       <dl className="eng-config-facts">
         {detail.specification && <div><dt>{fixedRoof?"原规格":"规格"}</dt><dd>{detail.specification}</dd></div>}
         {part?.version && <div><dt>模型版次</dt><dd>{partVersion(part.version)}</dd></div>}
-        {(!editing||fixedRoof) && <div><dt>每台用量</dt><dd>{detail.perUnit} {detail.unit || "件"}{fixedRoof?" · 每柜固定一套":""}</dd></div>}
+        {(!editing||fixed) && <div><dt>每台用量</dt><dd>{detail.perUnit} {detail.unit || "件"}{fixedRoof?" · 每柜固定一套":""}</dd></div>}
         {part?.note && <div><dt>{hasDatum ? "安装位置" : "安装依据"}</dt><dd>{part.note}</dd></div>}
         {!editing && part?.placement && <div><dt>安装偏移</dt><dd>{part.placement.u} / {part.placement.v} mm</dd></div>}
       </dl>
       {editing && <>
-        {!fixedRoof && <Input label={"每台用量（" + (detail.unit || "件") + "）"} type="number" min={0.001}
+        {!fixed && <Input label={"每台用量（" + (detail.unit || "件") + "）"} type="number" min={0.001}
           step={detail.unit === "米" ? ".001" : "1"} value={quantity} onChange={event => setQuantity(event.target.value)} />}
         {hasDatum && <div className="eng-config-two">
           <Input label="横向偏移（mm）" type="number" value={u} onChange={event => setU(event.target.value)} />
@@ -206,8 +216,8 @@ function PartDetails({ detail, part, editing, disabled, canLocate, canRequest, o
     </div>
     <div className="eng-config-dialog-actions">
       {canLocate && <Button variant="ghost" size="sm" onClick={onLocate}>定位三维</Button>}
-      <Button variant="secondary" size="sm" onClick={onClose}>{editing && !fixedRoof ? "取消" : "关闭"}</Button>
-      {editing && part && !fixedRoof ? <Button variant="primary" size="sm" className="eng-primary-action" disabled={disabled || !valid}
+      <Button variant="secondary" size="sm" onClick={onClose}>{editing && !fixed ? "取消" : "关闭"}</Button>
+      {editing && part && !fixed ? <Button variant="primary" size="sm" className="eng-primary-action" disabled={disabled || !valid}
         onClick={() => onApply({
           ...part, perUnit: amount, placement: hasDatum && (Number(u) || Number(v)) ? { u: Number(u), v: Number(v) } : undefined,
         })}>应用到变更</Button>

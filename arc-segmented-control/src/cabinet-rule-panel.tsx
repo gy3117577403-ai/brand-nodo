@@ -66,6 +66,8 @@ function Checks({test,rule}:{test:CheckView;rule:RoofRules}){
   </section>;
 }
 
+import {bottomLines} from "./cabinet-entry-standard";
+
 export function AssemblyRulePanel({input,test,measure,field}:{input:TestInput;test:CheckView}&Selection){
   const {entry,source:{draft}}=input;
   const {p,roofMode}=entry;
@@ -74,6 +76,22 @@ export function AssemblyRulePanel({input,test,measure,field}:{input:TestInput;te
   const blocked=!!result?.problems.length;
   const pending=!!result?.advice.length;
   const state=error?"检查失败":blocked?"装配受阻":!ready?"核对中":pending?"仍需核对":roofMode==="fitted"?"装配通过":"试装通过";
+  if(entry.bottom){
+    const data=result?.sheet.structurePlan?.entry,r=data?.rule,t=data?.standard;
+    return <div className="cpr-panel">
+      <header><div><h3>{p.name}</h3><span className="cp-code">{p.code}</span></div>
+        <span className="cp-status" role="status" data-tone={error||blocked?"red":pending?"amber":"gray"}>{state}</span></header>
+      {blocked&&<div className="cp-warn" role="alert">{result?.problems.join(" · ")}</div>}
+      {r&&t&&data&&<>
+        <section><h4><MapPin/>安装位置</h4>
+          <Facts lines={[["底板",data.plates.length===2?"左右对称 · 两块":"居中 · 一块"],
+            ["密封层",r.gauge+" mm 盖板 + "+r.seal+" mm 垫片"],
+            ["每块固定",t.offsets.length+" × "+r.thread+" · Ø"+r.bore+" / Ø"+r.pilot]]}/></section>
+        <section><h4><ScanLine/>装配尺寸</h4><DimensionRows lines={bottomLines(data)} field={field} measure={measure}/></section>
+        <p className="cp-warn">{data.hold}</p>
+      </>}
+    </div>;
+  }
   const removed=draft.parts.filter(v=>result?.change.parts&&!result.change.parts.some(i=>v.id===i.id));
   return <div className="cpr-panel">
     <header><div><h3>{p.name}</h3><span className="cp-code">{p.code}</span></div>
