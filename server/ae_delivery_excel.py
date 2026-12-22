@@ -52,9 +52,21 @@ def workbook(title, columns, rows):
     return data.getvalue()
 
 
+def mass_values(row):
+    numeric = [round(row[k], 6) if k in row else None for k in ("unitKg", "cabinetKg", "totalKg")]
+    if row.get("cabinetKg") is not None and row.get("unitKg") is None:
+        numeric[0] = "分件不同"
+    source = row.get("massSource") if row.get("cabinetKg") is not None else row.get("massPending", "待核")
+    if row.get("charge") is False and not row.get("points") and row.get("cabinetKg") is None:
+        source = "未单列"
+    return [row.get("installedSize"), row.get("gauge"), *numeric, source]
+
+
 def exports(bill):
     columns=[("序号",8),("名称",26),("编码 / 原图号",25),("规格 · mm",38),("材质",22),("单台",9),("合计",9),
              ("单位",8),("分类",11),("来源",12),("部位",11),("加工识别码",18),("装配 / 核对",48),("图号索引",22),("柜型",12),("工程版",10),("BOM 版",10),("台数",9)]
+    columns.extend([("装配尺寸", 31), ("板厚", 15), ("单重 kg", 15), ("每柜合计 kg", 17),
+                    ("合计重量 kg", 17), ("重量依据", 24)])
     prefix=[bill["cabinet"],bill["revision"],bill["bomRevision"],bill["qty"]]
     for alias,title,kinds in [("engineering","工程BOM",None),("production","自制件",("自制",)),
                               ("purchase","采购与待分类配套",("采购","配套"))]:
@@ -65,7 +77,7 @@ def exports(bill):
             notes=[r["note"],*(i["text"] for i in bill["issues"] if i["no"]==r["no"])]
             rows.append([r["no"],r["name"],r["code"],r["spec"],r["material"],r["per"],r["total"],r["unit"],
                          r["kind"],r["source"],r["area"],r.get("mark"),
-                         " · ".join(filter(None,notes)),", ".join(r["docs"]),*prefix])
+                         " · ".join(filter(None,notes)),", ".join(r["docs"]),*prefix,*mass_values(r)])
         yield alias,workbook(title,columns,rows)
     yield "positions",workbook("安装定位",[("序号",8),("名称",28),("实例",34),("部位",16),("距左 X",13),
         ("进深 Y",13),("距底 Z",13),("固定方式 / 基准",32),("工程版",12)],

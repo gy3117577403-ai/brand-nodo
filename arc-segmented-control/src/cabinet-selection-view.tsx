@@ -1,3 +1,4 @@
+import {SelectionFacts} from "./assembly-facts";
 import {BraceScene,BracePanel,positionError} from "./cabinet-brace-panel";
 import {asDefault,braceId,type BraceEdit} from "./cabinet-brace";
 import {bottomPart,isBottomId} from "./cabinet-entry-standard";
@@ -58,7 +59,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const qty=Number(units);
   const quantityIssue=(!/^\d+$/.test(units)||qty<min||qty>max||qty%step!==0)?
     (min===max?"此型号每台限 "+max+" 件。":"请输入 "+min+"–"+max+" 的"+(step===2?"偶数":"整数")+"用量。"):"";
-  const braceError=selected?.brace&&positionError(braceEdit?.position);
+  const braceError=selected?.brace&&positionError(braceEdit?.position,+draft.dimensions.height,2*selected.brace.rule.minMargin);
   const validBrace=braceError?undefined:braceEdit;
   const input=useMemo(()=>visible && staged && testing && selected && !quantityIssue && records
     ?{entry:selected,qty,replaceId:replace,records,source:{project,draft},baseline:sheet,postDraft,braceEdit:validBrace}:undefined,
@@ -193,6 +194,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
               <Button size="sm" variant="secondary" onClick={()=>resetScope("candidate",current.category)}>查看适配型号<ArrowRight size={15}/></Button>
             </>}
             </>}
+            {trying&&input&&!current.brace&&<SelectionFacts input={input} test={test}/>}
           </aside>
         </div>
       </section>}

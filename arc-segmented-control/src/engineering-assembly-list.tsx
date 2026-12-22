@@ -2,6 +2,7 @@ import {hostTitle} from "./mount-parents";
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {ContextMenu} from "@base-ui/react/context-menu";
 import * as Menu from "@radix-ui/react-dropdown-menu";
+import {AssemblyFacts} from "./assembly-facts";
 import {braceId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
 import {assemblyTree} from "./assembly-list-tree";
 import * as Popover from "@radix-ui/react-popover";
@@ -22,8 +23,10 @@ import {mm} from "./ae-linkage";
 import {describeRule} from "./standard-config";
 import "./engineering-assembly-list.css";
 
-export type Editor=CabinetEditor & {notice?:string[];dismiss:()=>void;revision?:number;frozen?:boolean};
+export type Editor=CabinetEditor & {stock?:import("./engineering-api").CabinetStock;notice?:string[];dismiss:()=>void;revision?:number;frozen?:boolean};
 type Props={
+  spec:import("./fitting-layout").Spec;cabinet?:import("./fitting-layout").MeshData;
+  assets:Record<string,import("./fitting-layout").MeshData>;
   fit:import("./fit-review").FitReview;
   structure:StructureItem[];panels:()=>void;disabled:boolean;minimized:boolean;toggle:()=>void;
   editor:Editor;sheet:Sheet;records:PriceRecord[];mounts:Mount[];
@@ -386,11 +389,12 @@ export function AssemblyList(p:Props){
         value={active} onValueChange={id=>select(id)}/>}
       {detail?.positions?.map((title,i)=>active===structureSlot(detail.id,i)&&
         <div className="asm-pair" key={i}><span>当前选中</span><span>{title}</span></div>)}
-      {detail?.fields.map(([name,value])=><div className="asm-pair" key={name}><span>{name}</span><span>{value}</span></div>)}
+      <AssemblyFacts entry={entry} active={active} sheet={sheet} stock={editor.stock} cabinet={p.cabinet} assets={p.assets} spec={p.spec}/>
+      {detail?.fields.filter(([key])=>!["板厚","单扇尺寸","尺寸"].includes(key)).map(([name,value])=><div className="asm-pair" key={name}><span>{name}</span><span>{value}</span></div>)}
       {entry.id==="entry"&&bottom?.standard&&bottom.rule&&<>
         <div className="asm-pair"><span>盖板</span><span>{bottom.standard.code}</span></div>
         <div className="asm-pair"><span>净开口</span><span>{bottom.standard.opening.slice(0,2).join(" × ")} mm</span></div>
-        {"frameGap" in bottom.rule?<><div className="asm-pair"><span>盖板贴合</span><span>底板外侧 · 厚 {bottom.rule.gauge} mm</span></div>
+        {"frameGap" in bottom.rule?<><div className="asm-pair"><span>盖板贴合</span><span>底板外侧</span></div>
           <div className="asm-pair"><span>{bottom.frameWindow?"距后翻边内缘":"距底板后沿"}</span><span>{bottom.frameWindow?bottom.rule.frameGap:bottom.rule.rear} mm</span></div>
           <div className="asm-pair"><span>向柜外种焊</span><span>盖板孔 Ø{bottom.rule.bore} mm</span></div></>:<>
         <div className="asm-pair"><span>向柜内成形</span><span>总高 {bottom.rule.formedHeight} mm</span></div>

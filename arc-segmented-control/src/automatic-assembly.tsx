@@ -115,6 +115,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const thickness=gauge??sheet.structurePlan?.gauge.door??(hp?.axis ? 2 : cabinet?.hinge ? mm(cabinet.hinge[0]-9.1+2) : undefined);
   const plan=planAssembly(sheet,projectCatalog,items,reverse,thickness,config,lockRules,manualHoles,!!cabinet&&!onLock,offsets);
   const {spec,mounts,checks,hasRods}=plan;
+  spec.braceGauge=engineering?.stock?.brace?.thickness;
   const locks=mounts.filter(m=>m.profile==="lock"&&m.material.modelCode.startsWith("JN-MS821-"));
   const lock=locks.length===1?locks[0]:undefined;
   const [activePage,setPage]=useState<LinkPage|undefined>(tune?.start);
@@ -472,7 +473,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
       </div>
       {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
       {!collapsed&&!editing&&engineering&&!status?<div className="auto-list asm-dock">
-        <AssemblyList structure={structure} fit={fit} positioning={position.active} editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
+        <AssemblyList assets={assets} cabinet={cabinet} spec={spec} structure={structure} fit={fit} positioning={position.active} editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
           explosion={<><button type="button" className="ex-launch" onClick={explode}
             disabled={loading||!!refreshing||!!display||position.active||fit.comparing||fit.active}
             title={position.active||fit.active?"请先退出调整或试装对比":"逐级拆解整柜，核对配件原位和装配规则"}><Box/>爆炸视图</button>

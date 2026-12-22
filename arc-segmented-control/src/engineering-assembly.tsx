@@ -12,6 +12,7 @@ import type { Sheet } from "./bom-data";
 import type { MeshData, TrialItem } from "./fitting-layout";
 
 type Props={
+  stock?:CabinetDraft["sheetStock"];
   live:ReturnType<typeof usePlateLocks>;retryLive:()=>void;
   onApply:CabinetEditor["apply"];replace:CabinetEditor["replace"];startEdit?:()=>void;undo?:()=>void;
   readOnly:boolean; reviewOpen:boolean; onReviewClose:(adjust?:boolean)=>void;
@@ -41,7 +42,7 @@ export function usePlateLocks(project:string,draft?:CabinetDraft,attempt=0) {
   return result?.key===key?result:undefined;
 }
 
-export function EngineeringAssembly({live,retryLive,project,onApply,replace,startEdit,undo,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
+export function EngineeringAssembly({stock,live,retryLive,project,onApply,replace,startEdit,undo,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
   const [result,update]=useState<{key:string;project:string;sheet?:Sheet;error?:string}>();
   const [attempt,retry]=useState(0);
   // Keep the last matching scene while server-side hole and keeper checks settle.
@@ -102,7 +103,7 @@ export function EngineeringAssembly({live,retryLive,project,onApply,replace,star
   const spec=getSpec({model:preview.spec.model,dimensions:preview.spec,doorHinge:preview.spec.hinge});
   const editable=draft&&!readOnly;
   return <AssemblyScene sheet={preview} refreshing={!sheet} items={items} records={records} projectCatalog={catalog} status={status}
-    engineering={{project,draft:editable?draft:undefined,apply:onApply,replace,startEdit,undo,refreshMounts:editable?retryLive:undefined,
+    engineering={{stock,project,draft:editable?draft:undefined,apply:onApply,replace,startEdit,undo,refreshMounts:editable?retryLive:undefined,
       revision:draft?undefined:revision,frozen:!!frozen&&!draft,notice,dismiss:()=>notify(undefined)}}
     reviewOpen={reviewOpen} onReviewClose={onReviewClose}
     cabinet={matchesCabinet(spec,cabinet)?cabinet:undefined} gauge={draft?.sheetStock.door?.thickness}

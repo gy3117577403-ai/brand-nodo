@@ -9,7 +9,7 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
-from ae_delivery import build_bill
+from ae_delivery import build_bill, attach_measurements
 from ae_delivery_excel import costing, exports
 import engineering_drawings as drawings
 
@@ -41,6 +41,19 @@ def cells(data):
 
 
 class DeliveryTest(unittest.TestCase):
+    def test_precise_weights_from_distinct_plates_and_incomplete_assemblies(self):
+        part = dict(material=dict(category="stainless", grade="SUS304"), thickness=2)
+        mesh = dict(parts=[dict(part, id="p1", volume=48694.9464537547), dict(part, id="p2", volume=50000)])
+        def row(*ids):
+            return dict(points=[dict(id=k) for k in ids], per=len(ids), key="parts", material="")
+        rows = [row("p1","p1"), row("p1","p2"), row("p1","p3")]
+        attach_measurements(rows, {"placements":[]}, mesh, 3)
+        self.assertAlmostEqual(rows[0]["unitKg"], 0.386150925378)
+        self.assertAlmostEqual(rows[0]["totalKg"], rows[0]["unitKg"]*6)
+        self.assertNotIn("unitKg", rows[1])
+        self.assertAlmostEqual(rows[1]["cabinetKg"], rows[0]["unitKg"]+0.3965)
+        self.assertNotIn("cabinetKg", rows[2])
+
     def test_assembly_edition_must_match_bill_for_every_instance(self):
         request, mesh, scene = fixture()
         request["materialBom"]["rows"][0]["mountEdition"] = {"number": 2}

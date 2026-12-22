@@ -1269,7 +1269,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           revision={selected.revision} label={showingDraft ? "草稿三维" : revisionLabel(selected.revision)}
           historical={historical} draftGeometry={showingDraft} pendingDraft={Boolean(visibleDraft && !showingDraft)}
           onViewArchive={showingDraft && revision?.state === "ready" ? () => setShowDraftModel(false) : undefined}
-          model={frozenBom?<EngineeringAssembly project={taskId} live={undefined} retryLive={recheck} readOnly reviewOpen={false} onReviewClose={()=>{}}
+          model={frozenBom?<EngineeringAssembly stock={selected?.sheetStock??spec?.sheetStock} project={taskId} live={undefined} retryLive={recheck} readOnly reviewOpen={false} onReviewClose={()=>{}}
             items={selected.parts??[]} frozen={frozenBom} cabinet={modelMesh.mesh} revision={selected.revision}
             savedHoles={selected.holes} fallback={model} selectedId={trialSelection} onPick={selectTrial}
             onAdjust={()=>{}} onApply={()=>{}} replace={()=>{}} onHinge={()=>{}} onLock={()=>{}} onFixing={()=>{}}/>:model}
@@ -1282,7 +1282,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           manual={manualForms[formKey]} onManual={updateManualForm} onSaveManual={saveManualHole}
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
-        : available && automatic ? <EngineeringAssembly project={taskId} live={locks} retryLive={recheck}
+        : available && automatic ? <EngineeringAssembly stock={trialSource?.sheetStock??selected?.sheetStock??spec?.sheetStock} project={taskId} live={locks} retryLive={recheck}
             onApply={patch=>{setError("");setSaveNotice("");edit(patch);}}
             replace={(id,restore)=>replaceRef.current?.(id,restore)}
             startEdit={canRequest&&!draft?startChange:undefined}
