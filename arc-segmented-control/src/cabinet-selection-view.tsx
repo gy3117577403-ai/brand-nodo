@@ -18,16 +18,20 @@ import {inner,innerCodes} from "./inner-door-layout";
 import {AssemblyRulePanel} from "./cabinet-rule-panel";
 import type {RuleField} from "./cabinet-roof-rules";
 
+import {useUpdateGuard, type PickerResume} from "./workspace-update";
+
 type Props={
+  resume?:PickerResume;
   source:PickProject; kind:ModelKind; replaceId?:string; visible:boolean; disabled:boolean;
   apply:(change:Change,id:string)=>void; locate:(id:string)=>void; afterClose:()=>void;
 };
-export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,locate,afterClose}:Props){
+export function CabinetSelection({resume,source,kind,replaceId,visible,disabled,apply,locate,afterClose}:Props){
   const {draft,project}=source;
   const [replace,changeTarget]=useState(replaceId);
-  const [page,setPage]=useState<PickPage>("candidate");
-  const [query,search]=useState("");
-  const [group,category]=useState("");
+  const saved=resume?.id===project&&resume.kind===kind?resume:undefined;
+  const [page,setPage]=useState<PickPage>(saved?.page??"candidate");
+  const [query,search]=useState(saved?.query??"");
+  const [group,category]=useState(saved?.group??"");
   const [detail,view]=useState("");
   const [selection,pick]=useState("");
   const [units,edit]=useState("1");
@@ -36,6 +40,9 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
   const [submitted,setSubmitted]=useState(false);
   const [field,measure]=useState<RuleField>();
   const [postDraft,setPostDraft]=useState<Fixing>();
+  useUpdateGuard("picker",()=>!visible||testing||chosen||postDraft||submitted||disabled||detail
+    ? {hold:"新版就绪，完成选配后更新"}
+    : {view:{id:project,kind,page,query,group,replace}});
   const purchase=kind==="auxiliary";
   const {entries,records,sheet,error,retry}=useCabinetDirectory(source,kind,visible,replace);
   const current=entries.find(e=>e.p.id===detail);

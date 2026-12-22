@@ -5,7 +5,7 @@ import {isRoof,outfitCodes} from "./outfit-layout";
 import {wallCodes,eyeCode,plateCode} from "./fixing-layout";
 import { isAE, trialId, type Definition } from "./fitting-layout";
 import { Box, ChevronRight, Plus } from "lucide-react";
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Drawer, useDrawerItem } from "./arc/drawer/drawer";
@@ -46,9 +46,17 @@ export function CabinetParts({ bottom, pickerProject, onTrial, onLocateFix, mode
   const compatibility = useCompatibility({ model }, items.filter(p=>!p.cabinetMount||p.cabinetMount.model!==model), editing);
   const [selection, setSelection] = useState<Selected | null>(null);
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string }>();
+  const [resume]=useState(()=>window.nodoUpdate?.take("picker"));
   const activePicker=useDrawerItem(picking);
   const sequence = useRef(0);
   const opener = useRef<HTMLElement>(null);
+  const restored=useRef(false);
+  useEffect(()=>{
+    if(restored.current || !resume || !editing || !pickerProject || disabled) return;
+    restored.current=true;
+    if(resume.id!==pickerProject.project || !modelKinds.includes(resume.kind))return;
+    setPicking({kind:resume.kind,replaceId:resume.replace,sequence:++sequence.current,forCabinet:true});
+  },[resume,editing,pickerProject,disabled]);
   useImperativeHandle(replaceRef,()=>id=>{
     const item=items.find(p=>p.id===id);
     if(!item||!editing||disabled)return;
@@ -163,7 +171,7 @@ export function CabinetParts({ bottom, pickerProject, onTrial, onLocateFix, mode
     </Dialog>}
     <Drawer open={Boolean(picking)} onOpenChange={open => { if (!open) setPicking(undefined); }}>
       {activePicker && pickerProject ?
-        <CabinetSelection key={activePicker.sequence} source={pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
+        <CabinetSelection resume={activePicker.sequence===1?resume:undefined} key={activePicker.sequence} source={pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
           visible={!!picking} disabled={disabled} afterClose={()=>opener.current?.focus({preventScroll:true})}
           apply={(patch,id)=>{
             pickerProject.apply(patch);

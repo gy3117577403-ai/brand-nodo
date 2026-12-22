@@ -1362,7 +1362,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     update:setProps, zoom,explode,
     read:()=>base?readAssembly(base,doors,pieces,!!props.cabinet,[inspectionPlate,outline]):undefined,
     capture:():CameraState=>({az,pitch,zoom:magnification,x:pan.x,y:pan.y,z:pan.z,focus:focus&&{...focus}}),
-    restore(v:CameraState){az=v.az;pitch=v.pitch;magnification=v.zoom;pan.set(v.x,v.y,v.z);focus=v.focus;draw();},
+    restore(v:CameraState){turn=undefined;frameFrom=undefined;az=v.az;pitch=v.pitch;magnification=v.zoom;pan.set(v.x,v.y,v.z);focus=v.focus;draw();},
     reset() { frameFrom=undefined; home(); draw(); },
     inspect(view:LockView) {
       const m=props.selected;
@@ -1470,8 +1470,9 @@ export function FittingStage(props: SceneProps) {
   },[memory,!!props.inspection]);
   useLayoutEffect(() => {
     live.current?.update(input);
-    if(memory?.restore&&props.inspection&&live.current){
-      live.current.restore(memory.restore);delete memory.restore;
+    const pose=memory?.restore??memory?.startup;
+    if(memory&&pose&&props.inspection&&live.current){
+      live.current.restore(pose);delete memory.restore;
     }
   });
   useLayoutEffect(()=>{ if (view!=="whole") live.current?.inspect(view); },

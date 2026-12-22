@@ -1,6 +1,7 @@
 """Local NODO selection and costing handoff. Run with Python 3.10+ (stdlib only)."""
 
 import argparse
+import workspace_update
 import hashlib
 import json
 import math
@@ -87,6 +88,7 @@ CREATE TABLE IF NOT EXISTS quote_review_rounds(
 );
 """
 STATIC = {
+    workspace_update.SCRIPT,
     "/order-work.js", "/order-work.css", "/order-fulfillment.js", "/order-fulfillment.css",
     "/staff-directory.js", "/staff-directory.css", "/staff-management.js", "/staff-management.css",
     "/staff-planning.js", "/staff-access.js", "/staff-access.css",
@@ -2793,6 +2795,12 @@ class Handler(BaseHTTPRequestHandler):
                     "Access-Control-Allow-Headers": "Content-Type,X-NODO-Request",
                 },
             )
+        if path == workspace_update.PATH:
+            need(self.principal and not self.principal.temporary, "请登录工作台。", 401)
+            need(self.command == "GET", "请求方式无效。", 405)
+            result = {"build": workspace_update.build(ROOT, STATIC, OFFICE_SALES_ASSETS, OFFICE_SALES_PAGE),
+                      "actor": self.owner, "role": self.role}
+            return self.reply(200, encoded(result).encode())
         if path == price_library.BASE or path.startswith(price_library.BASE + "/"):
             return self.serve_price_library(route, origin)
         if path in (staff_directory.PATH, staff_directory.MANAGE):
@@ -2975,7 +2983,13 @@ class Handler(BaseHTTPRequestHandler):
                     account["staffDirectory"] = accounts.is_password_session(token)
                 identity = encoded(account).replace("<", "\\u003c")
                 tag = f'<script type="application/json" id="nodo-account">{identity}</script>'
-                body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
+                if path == WORKBENCH_PAGE and not self.principal.temporary:
+                    version = workspace_update.build(ROOT, STATIC, OFFICE_SALES_ASSETS, OFFICE_SALES_PAGE)
+                    tag += f'<script data-build="{version}" src="{workspace_update.SCRIPT}"></script>'
+                    body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
+                    body = workspace_update.stamp_html(body, version)
+                else:
+                    body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
             return self.reply(200, body, MIMES[file.suffix])
         db = self.connect_workspace()
         try:
