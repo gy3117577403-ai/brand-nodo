@@ -173,7 +173,14 @@ def documents(bill,mesh,scene,sheet):
         stations=[(r,p) for r in relevant for p in r["points"] if r.get("item") or r.get("part")=="stud"]
         for start in range(0,max(len(stations),1),21):
             serial=code+("-"+str(start//21+1) if start else "")
-            paper=Paper(bill,area+"装配与定位",serial,"整柜正视左前下角为原点。X 向右，Y 向柜内，Z 向上。配件取安装基点，种焊螺柱取轴心。")
+            note="整柜正视左前下角为原点。X 向右，Y 向柜内，Z 向上。配件取安装基点，种焊螺柱取轴心。"
+            foam=sheet.get("foamRule")
+            usage=sheet.get("linkage",{}).get("foam")
+            if area=="门板" and foam and usage:
+                path=(f'PU R{foam["radius"]} · 外角 R{foam["outer"]} · 距边 {foam["inset"]}，端部 {foam["edge"]}，'
+                      f'过渡 {foam["blend"]} mm · 每扇 {usage["perDoor"]:.2f} mm · {usage["loops"]} 圈/台 · 试装待核')
+                note="整柜左前下角为原点，X 向右，Y 向内，Z 向上。    "+path
+            paper=Paper(bill,area+"装配与定位",serial,note)
             draw_view(paper,selected,(10,24,223,238),"front","正视 · 含内部件",width,hinge,True)
             paper.line(236,20,236,268)
             paper.text(242,258,"安装定位    /    "+area,4,"FITTING")

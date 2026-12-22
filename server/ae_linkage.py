@@ -19,6 +19,10 @@ def mm(value):
 
 
 def settings(raw):
+    # Only a registered, frozen structure rule may change the sweep, never a setting from the client.
+    if isinstance(raw, dict) and "foamRule" in raw:
+        need(raw["foamRule"] == PROFILE["foamRule"], "发泡规则已变更，请重新读取。", 409)
+        raw = {k:v for k,v in raw.items() if k != "foamRule"}
     need(isinstance(raw, dict) and set(raw)-{"fixing"}-mount_followers.MODES <= DEFAULTS.keys(), "请核对联动参数。")
     result = dict(DEFAULTS)
     for name, value in raw.items():
@@ -77,10 +81,22 @@ def perimeter(width, height, count, units, config):
     r = config["corner"]
     if not config["foam"]:
         return None
-    if min(w, h) < 2*r:
-        return dict(issue="门板不足以容纳发泡路径")
-    # Centreline of four straights plus four quarter circles. Round only after summation.
-    loop = 2*(w+h-4*r) + 2*math.pi*r
+    trial = config.get("foamRule")
+    if trial:
+        # Local tangent-to-tangent transition z(t) = edge + delta * (3t² - 2t³).
+        outer, span = trial["outer"], trial["blend"]
+        delta = trial["inset"] - trial["edge"]
+        ends = 4 if count == 1 else 2
+        if w < (outer+span)*(ends//2) + (r if count == 2 else 0) or h < 2*max(outer-delta, r if count == 2 else 0):
+            return dict(issue="门板不足以容纳发泡过渡")
+        def speed(t):
+            return math.hypot(span, 6*delta*t*(1-t))
+        curve = sum((1 if i in (0,64) else 4 if i%2 else 2)*speed(i/64) for i in range(65))/192
+        loop = 2*(w+h) + (math.pi/2-2)*(ends*outer+(4-ends)*r) + ends*(delta+curve-span)
+    else:
+        if min(w, h) < 2*r:
+            return dict(issue="门板不足以容纳发泡路径")
+        loop = 2*(w+h-4*r) + 2*math.pi*r
     return dict(loops=count, perDoor=mm(loop), perUnit=mm(loop*count), totalLength=mm(loop*count*units))
 
 
@@ -157,6 +173,11 @@ def attach(sheet, current, parts=(), options=None, fixing=None):
     model = spec["model"]
     edit = sheet["edits"].get(slot(model))
     config = settings(edit["settings"] if edit else current["settings"])
+    rule = sheet.get("foamRule")
+    if rule:
+        scope = model + (":" + spec.get("hinge","") if model == "AE-101" else "")
+        need(scope in rule["scopes"], "发泡规则与柜型不符。", 409)
+        config.update(foamRule=rule, radius=rule["radius"], inset=rule["inset"], corner=rule["seam"])
     double = model == "AE-202"
     width = (spec["width"]-10)/2 if double else spec["width"]-5
     height = spec["height"]-6

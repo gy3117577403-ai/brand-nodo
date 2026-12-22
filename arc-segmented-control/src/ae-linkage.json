@@ -119,6 +119,12 @@
       {"name":"国产 9802","fan":"9225","size":92,"pitch":101.5,"bore":6}
     ]
   },
+  "foamRule":{
+    "family":"ae/door/foam","revision":1,"name":"PU 发泡密封条","code":"R6",
+    "scopes":["AE-101:left","AE-101:right","AE-202"],
+    "radius":6,"inset":17,"outer":8,"edge":11,"blend":40,"seam":16,"pending":true,
+    "source":"AE 机箱结构流程图 · 密封条。外角轨迹与合门压缩量试装待核，中缝沿用原定位。"
+  },
   "doorBraceRule":{
     "family":"ae/door/brace","revision":1,"name":"弯角件","code":"FJ.WJJ",
     "scopes":["AE-101:left","AE-101:right","AE-202"],

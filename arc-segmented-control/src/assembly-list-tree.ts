@@ -2,7 +2,7 @@ import type {BomRow,Sheet} from "./bom-data";
 import type {Mount} from "./fitting-layout";
 import profile from "./ae-linkage.json" with {type:"json"};
 
-type Item={row?:BomRow;parts:Mount[];structure?:{id:string;parent?:string;owner?:string}};
+type Item={id?:string;row?:BomRow;parts:Mount[];structure?:{id:string;parent?:string;owner?:string}};
 const inner=profile.innerDoor.codes;
 const postCodes=[inner.post03,inner.post0301];
 
@@ -28,6 +28,7 @@ export function assemblyTree<T extends Item>(entries:readonly T[],fix?:Sheet["fi
   function resolve(e:T){
     const r=e.row;
     if(e.structure?.owner)return byId.get(e.structure.owner);
+    if(e.id==="foam")return entries.find(owner=>owner.structure?.id==="structure/door");
     if(e.structure?.parent)return entries.find(owner=>owner.structure?.id===e.structure!.parent);
     if(!r)return;
     // A specific mounting surface takes priority over any quantity rule.

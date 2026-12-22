@@ -106,6 +106,8 @@ export function difference(a:Sheet,b:Sheet){
   }
   for(const r of after)if(!before.some(q=>q.id===r.id))changes.push("加入 "+r.name+" × "+r.perUnit);
   if(a.linkage?.settings.foam!==b.linkage?.settings.foam)changes.push(b.linkage?.settings.foam?"恢复发泡条":"移除发泡条");
+  else if(!!a.linkage?.foam?.manual!==!!b.linkage?.foam?.manual)
+    changes.push(b.linkage?.foam?.manual?"自选 PU 发泡密封条":"密封条恢复标配");
   const holes=(s:Sheet)=>[...s.lockPlan?.flatMap(p=>p.holes)??[],...s.structurePlan?.panels?.holes??[],
     ...s.fixingPlan?.holes??[],...s.structurePlan?.fastening?.holes??[],...s.structurePlan?.entry?.holes??[]];
   const x=holes(a),y=holes(b);

@@ -247,7 +247,7 @@ export interface ModelProject {
 }
 
 export type AssemblyAction = {id:string;type:"remove"|"group"|"quantity"|"replace";target?:string;qty?:number;lock?:boolean};
-export type AssemblyOptions = {actions?:AssemblyAction[];foam?:boolean;reset?:boolean;restore?:string[]};
+export type AssemblyOptions = {actions?:AssemblyAction[];foam?:boolean;foamRevision?:number;reset?:boolean;restore?:string[]};
 
 export interface CabinetDraft {
   mountUpdates?:Record<string,number>;

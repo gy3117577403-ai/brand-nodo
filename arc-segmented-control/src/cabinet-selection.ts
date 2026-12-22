@@ -24,6 +24,7 @@ export type CabinetEntry = {
   required?: string; local?: string; caption: string; sort: number; roofMount?:ProjectMount;
   wall?:{rule:import("./fixing-layout").WallRule;part:import("./fixing-layout").WallVariant};
   lift?:import("./fixing-layout").LiftingRule;
+  foam?:import("./cabinet-foam").FoamChoice;
   brace?:import("./cabinet-brace").BraceChoice;
   bottom?:import("./cabinet-entry-standard").Bottom;
   roofMode?:"fitted"|"compare";
@@ -159,7 +160,7 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
 }
 
 export const inPickPage=(entry:CabinetEntry,page:PickPage)=>page==="all" ||
-  (page==="installed" ? !!entry.installed : !!entry.brace || entry.state==="可试装");
+  (page==="installed" ? !!entry.installed : !!entry.brace || !!entry.foam || entry.state==="可试装");
 export function countLimit(p:PriceRecord) {
   if(innerCodes.includes(p.code) || isRoof(p.code) || p.code===base)return 1;
   if(wallCodes.includes(p.code)||p.code===cover)return 4;

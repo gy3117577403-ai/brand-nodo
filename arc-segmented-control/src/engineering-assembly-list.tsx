@@ -196,7 +196,9 @@ export function AssemblyList(p:Props){
   const bottom=sheet.structurePlan?.entry;
   if(bottom?.standard)entries.push({id:"entry",target:"entry",name:bottom.rule?.direction==="outside"?bottom.rule.name:"凸台底盖板 "+bottom.standard.no+" 号",
     source:"自选",qty:bottom.plates.length+" 块",risk:bottom.issues[0],parts:[]});
-  if(foam)entries.push({id:"foam",target:"foam",name:"发泡条 R"+sheet.linkage?.settings.radius,source:"随门",
+  const seal=sheet.linkage?.settings.foamRule;
+  if(foam)entries.push({id:"foam",target:"foam",name:seal?.name??"发泡条 R"+sheet.linkage?.settings.radius,
+    source:sheet.linkage?.foam?.manual?"自选":"随门",
     qty:loops+" 圈",risk:foam.issue,parts:[]});
   const fit=p.fit;
   const control=sheet.structurePlan?.controls?.config;
@@ -257,7 +259,10 @@ export function AssemblyList(p:Props){
       add(mayEdit?"更换与定位":"查看通风件",panels);
       if(mayEdit)add("删除",()=>ask({type:"vent",index:e.ventIndex!,name:e.name}),true);
     }
-    if(e.id==="foam"&&mayEdit)add("删除",()=>ask({type:"foam"}),true);
+    if(e.id==="foam"&&mayEdit){
+      if(seal)add(e.source==="自选"?"恢复标配":"手动选配",()=>editor.replace("foam",e.source==="自选"));
+      add("删除",()=>ask({type:"foam"}),true);
+    }
     if(e.id==="diagram"){
       if(mayEdit)add("删除",()=>ask({type:"noLock"}),true);
       add(mayEdit?"调整位置":"查看",panels);
@@ -309,7 +314,7 @@ export function AssemblyList(p:Props){
   const showRule=rule||row?.standard||entry?.lock&&entry.custom||linked&&entry?.custom;
   const rodsForLock=entry?.lock?rods.filter(r=>parents.get(r)===entry&&r.parts[0]?.rod):[];
   const multi=!!(current&&group&&entry&&entry.parts.length>1);
-  const at=entry?.id==="foam"?mm(foam!.length)+" mm / 扇":current?.rod?
+  const at=entry?.id==="foam"?(seal?undefined:mm(foam!.length)+" mm / 扇"):current?.rod?
     (current.direction===1?"上杆":"下杆")+" · "+(current.rod.length==null?"待核对":current.rod.length+" mm"):
     multi?(current.hardware==="hinge"&&loops===2?"每扇 "+entry.parts.length/2+" 个":
     "共 "+entry.parts.length+" 处"):current?assemblySide(current):entry?.id==="diagram"?"图纸试装":row?.specification;
@@ -411,6 +416,12 @@ export function AssemblyList(p:Props){
         <button type="button" onClick={()=>select(parent.target,parent.parts.length>1)}>{parent.name}</button>
       </div>}
       {entry.lock&&mayEdit&&!p.positioning&&<LockChoice value={lockLabel(sheet)} variants={variants} choose={variant=>ask({type:"lock",variant})}/>}
+      {entry.id==="foam"&&seal&&<>
+        <div className="asm-pair"><span>外角 / 平滑过渡</span><span>R{seal.outer} / {seal.blend} mm</span></div>
+        <div className="asm-pair"><span>直段 / 端部距边</span><span>{seal.inset} / {seal.edge} mm</span></div>
+        {loops===2&&<div className="asm-pair"><span>中缝侧</span><span>R{seal.seam} · 原轨迹</span></div>}
+        <div className="asm-pair"><span>装配规则</span><span>V{seal.revision} · 试装待核</span></div>
+      </>}
       {at&&<div className="asm-pair"><span>{entry.id==="foam"?"发泡长度":current?.rod?"锁杆长度":multi?"整组数量":current?"安装位置":"规格"}</span>
         <span>{at}{p.alignLock&&<button type="button" onClick={p.alignLock}>对齐锁边</button>}</span></div>}
       {current&&entry.parts.length>1&&<PositionChooser parts={entry.parts} current={current} group={group} select={select}/>}

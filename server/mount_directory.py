@@ -221,8 +221,9 @@ def directory(db, company):
     earth_rule = earth_registered(db, company)
     inner_rule = inner_registered(db, company)
     entry_rule = entry_registered(db, company)
-    from mount_stud_rule import lifting_registered, wall_registered, outer_door_registered, door_brace_registered
+    from mount_stud_rule import lifting_registered, wall_registered, outer_door_registered, door_brace_registered, foam_registered
     outer = outer_door_registered(db, company)
+    foam = foam_registered(db, company)
     brace = door_brace_registered(db, company)
     wall = wall_registered(db, company)
     lift = lifting_registered(db, company)
@@ -234,6 +235,7 @@ def directory(db, company):
                 **({"flatEntryRule": flat_rule} if flat_rule else {}),
                 **({"studRule": stud_rule} if stud_rule else {}),
                 **({"outerDoorRule": outer} if outer else {}),
+                **({"foamRule": foam} if foam else {}),
                 **({"doorBraceRule": brace} if brace else {}),
                 **({"earthRule": earth_rule} if earth_rule else {}),
                 **({"innerPostRule": inner_rule} if inner_rule else {}),

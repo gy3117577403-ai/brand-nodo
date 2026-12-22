@@ -779,7 +779,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       joints=k?jointGeometry(base,doors,spec,hinges,!!cabinet):[];
     }
     const c=props.linkage;
-    const nextKey=c?[c.foam,c.inset,c.radius,c.corner,props.highlightFoam].join("/"):"";
+    const nextKey=c?[c.foam,c.inset,c.radius,c.corner,c.foamRule?.revision,spec.model,spec.width,spec.height,spec.gauge,props.highlightFoam].join("/"):"";
     if (nextKey!==pathKey) {
       paths.forEach(disposeTree);
       paths=c?sealPaths(spec,doors,c,!!props.highlightFoam):[];

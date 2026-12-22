@@ -246,20 +246,37 @@ export function lockDoors(base:T.Group, doors:Doors, spec:Spec, mounts:Mount[], 
   }
 }
 // A half-round, flat-backed section swept around a closed, rounded door path.
-export function foamGeometry(width:number,height:number,gauge:number,c:LinkSettings) {
+export function foamGeometry(width:number,height:number,gauge:number,c:LinkSettings,seamSide?:"left"|"right") {
   const vertices:number[]=[], triangles:number[]=[];
-  const r=c.corner, p=c.inset+r, slices=12, stride=slices+1;
-  const corners=[[width-p,height-p],[p,height-p],[p,p],[width-p,p]];
-  for (let i=0;i<4;i++) {
-    const [cx,cz]=corners[i];
-    for (let j=0;j<=12;j++) {
-      if (j===0 && ((i%2===0 && height===2*p) || (i%2===1 && width===2*p))) continue;
-      const angle=(i+j/12)*Math.PI/2;
-      for (let k=0;k<=slices;k++) {
-        const a=k*Math.PI/slices, rad=r+c.radius*Math.cos(a);
-        vertices.push(cx+rad*Math.cos(angle),gauge+c.radius*Math.sin(a),cz+rad*Math.sin(angle));
-      }
+  const slices=12,stride=slices+1,rule=c.foamRule;
+  const inset=rule?.inset??c.inset,radius=rule?.radius??c.radius;
+  function section(x:number,z:number,nx:number,nz:number){
+    for(let k=0;k<=slices;k++){
+      const a=k*Math.PI/slices,d=radius*Math.cos(a);
+      vertices.push(x+d*nx,gauge+radius*Math.sin(a),z+d*nz);
     }
+  }
+  // Walk counter-clockwise. Only the two corners next to the meeting stile keep R16.
+  for(let i=0;i<4;i++){
+    const left=i===1||i===2,top=i<2;
+    const sx=left?1:-1,sz=top?-1:1;
+    const datumX=left?0:width,datumZ=top?height:0;
+    const outer=rule&&seamSide!==(left?"left":"right")?rule:undefined;
+    const r=outer?.outer??rule?.seam??c.corner,edge=outer?.edge??inset;
+    const cx=datumX+sx*(inset+r),cz=datumZ+sz*(edge+r);
+    function transition(j:number){
+      if(!outer)return;
+      const t=j/20,delta=inset-edge;
+      const slope=6*delta*t*(1-t)/outer.blend,inv=1/Math.hypot(1,slope);
+      section(cx+sx*outer.blend*t,datumZ+sz*(edge+delta*t*t*(3-2*t)),sx*slope*inv,-sz*inv);
+    }
+    if(i%2)for(let j=20;j>0;j--)transition(j);
+    for(let j=0;j<=12;j++){
+      if(!rule&&j===0&&(i%2===0?height:width)===2*(inset+r))continue;
+      const angle=(i+j/12)*Math.PI/2,dx=Math.cos(angle),dz=Math.sin(angle);
+      section(cx+r*dx,cz+r*dz,dx,dz);
+    }
+    if(!(i%2))for(let j=1;j<=20;j++)transition(j);
   }
   const points=vertices.length/3;
   for(let i=0;i<points;i++) {
@@ -277,9 +294,10 @@ export function foamGeometry(width:number,height:number,gauge:number,c:LinkSetti
 
 export function sealPaths(spec:Spec,doors:Doors,config:LinkSettings,highlight:boolean) {
   const {width,height}=panelSize(spec);
-  if (!config.foam || foamPath(width,height,config).issue) return [];
+  if (!config.foam || foamPath(width,height,config,spec.model==="AE-202").issue) return [];
   return Object.values(doors).map(door=>{
-    const shape=foamGeometry(width,height,spec.gauge??2,config);
+    const seam=spec.model==="AE-202"?(door.userData.hand==="right"?"left":"right"):undefined;
+    const shape=foamGeometry(width,height,spec.gauge??2,config,seam);
     const object=body(door,shape,highlight?"#108486":"#425366");
     object.name="foam";
     return object;

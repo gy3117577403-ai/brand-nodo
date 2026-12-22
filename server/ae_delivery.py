@@ -298,9 +298,23 @@ def build_bill(request, mesh, scene):
             else:
                 add(join,"配套",name,"","", "",n,unit,"联动","配套","规格及价格待核")
     foam = placements.pop("@foam",[])
+    if sheet.get("foamRule"):
+        usage = sheet["linkage"].get("foam")
+        expected = (2 if spec["model"] == "AE-202" else 1) if sheet["linkage"]["settings"]["foam"] else 0
+        if len(foam) != expected or len({p["side"] for p in foam}) != expected or (expected and (
+                not usage or usage.get("loops") != expected or not all(p.get("solids") for p in foam) or
+                any(abs(p["length"] - usage["perDoor"]) > .0051 for p in foam) or
+                abs(sum(p["length"] for p in foam) - usage["perUnit"]) > .0051)):
+            raise ValueError("密封条的轨迹、圈数或长度与本柜规则不一致，请重新生成。")
     if foam:
-        row = add("foam","工艺","门板发泡条","","每扇 "+str(round(foam[0]["length"],2))+" mm","",
-                  len(foam),"圈","随门","门板","工艺用量 · 不计价",charge=False)
+        rule = sheet.get("foamRule")
+        usage = sheet.get("linkage",{}).get("foam") or {}
+        spec_text = "每扇 "+str(round(foam[0]["length"],2))+" mm"
+        if rule:
+            spec_text = f'R{rule["radius"]} · 每扇 {usage["perDoor"]:.2f} mm · 每台 {usage["perUnit"]:.2f} mm'
+        row = add("foam","工艺",rule["name"] if rule else "门板发泡条","",spec_text,"PU" if rule else "",
+                  len(foam),"圈","自选" if usage.get("manual") else "随门","门板",
+                  "外角轨迹试装待核 · 不计价" if rule else "工艺用量 · 不计价",charge=False)
         for p in foam:
             place(row,p,p["point"],p["side"],"路径基点")
     extras=placements.pop("@reference",[])

@@ -60,10 +60,15 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     const name=title(p), selectedRow=selected===p.id;
     const trial=entry.state==="可试装";
     const thumbnail=purchase&&p.specification.endsWith("配置")?{...p,name:p.name+"（"+p.specification+"）"}:p;
-    const action=entry.brace?entry.brace.manual?"编辑":"试装":(entry.bottom||entry.wall||entry.lift)&&installed?"规则":entry.roofMode==="fitted"?"规则":entry.roofMode==="compare"?"对比":installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
+    const action=entry.foam?entry.foam.manual?"查看":"试装":entry.brace?entry.brace.manual?"编辑":"试装":(entry.bottom||entry.wall||entry.lift)&&installed?"规则":entry.roofMode==="fitted"?"规则":entry.roofMode==="compare"?"对比":installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
     const open=(button:HTMLElement,start=false)=>inspect(entry,button,start);
     const id=<div className="md-item" data-item={p.id} data-selected={selectedRow||undefined}>
-      {entry.brace?<button type="button" className={grid?"cp-poster":"md-thumb"} aria-label={"预览 "+name} onClick={e=>open(e.currentTarget,true)}>
+      {entry.foam?<button type="button" className={grid?"cp-poster":"md-thumb"} aria-label={"预览 "+name} onClick={e=>open(e.currentTarget,true)}>
+        <svg viewBox="0 0 80 80" width="100%" height="100%" aria-hidden="true" fill="none" transform="rotate(-14)">
+          <rect x="18" y="11" width="44" height="58" rx="7" stroke="#354754" strokeWidth="6"/>
+          <rect x="17" y="10" width="44" height="58" rx="7" stroke="#82929c" strokeWidth="1.8"/>
+        </svg>
+      </button>:entry.brace?<button type="button" className={grid?"cp-poster":"md-thumb"} aria-label={"预览 "+name} onClick={e=>open(e.currentTarget,true)}>
         <svg viewBox="0 0 80 80" width="100%" height="100%" aria-hidden="true">
           <g transform="rotate(-37 40 40)">
             <path fill="#657e8c" d="M4 32h68l5 7v10H9l-5-7Z"/>
@@ -89,8 +94,8 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     </div>;
     const state=<><PickStatus entry={entry} passed={approved} pending={approved&&pending}/>{(entry.local||entry.origin)&&<small>{entry.local||entry.origin}</small>}</>;
     const go=<button type="button" className="cp-row-action" data-primary={trial||!!installed}
-      onClick={e=>entry.brace||entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?open(e.currentTarget,true):installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
-      {entry.brace?<Box/>:entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
+      onClick={e=>entry.foam||entry.brace||entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?open(e.currentTarget,true):installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
+      {entry.foam||entry.brace?<Box/>:entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
     const value=parameter(p.specification);
     const spec=[(entry.local||entry.roofMount)&&value?"原规格 "+value:value,
       installed && installed.perUnit+" "+installed.unit+"/台"].filter(Boolean).join(" · ");
