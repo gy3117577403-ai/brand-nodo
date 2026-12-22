@@ -47,25 +47,25 @@ def options(raw):
     return result
 
 
-def joint(leaf, gauge, angle):
+def joint(leaf, gauge, angle, front=PROFILE["axisY"]):
     a=radians(angle)
-    x, y=leaf["pivot"],gauge+PROFILE["pinY"]-PROFILE["axisY"]
+    x, y=leaf["pivot"],gauge+PROFILE["pinY"]-front
     u,v=x*cos(a)+y*sin(a), y*cos(a)-x*sin(a)
-    return u, v+PROFILE["axisY"]
+    return u, v+front
 
 
-def arm(leaf, gauge, angle):
-    u,v=joint(leaf,gauge,angle)
+def arm(leaf, gauge, angle, front=PROFILE["axisY"]):
+    u,v=joint(leaf,gauge,angle,front)
     return hypot(u-leaf["seat"],v-leaf["back"])
 
 
-def sweep(leaf, gauge, limit, width, depth, wrap, blocks):
+def sweep(leaf, gauge, limit, width, depth, wrap, blocks, pivot=None):
     # Sweep the unscaled 150 x 18 link through intermediate door poses. Bounds
     # here are clearance envelopes, never a source of drilling coordinates.
-    axis=7.1+gauge
+    axis,axis_front=pivot or (7.1+gauge,PROFILE["axisY"])
     end=min(leaf["angle"],limit)
     for i in range(ceil(end*2)+1):
-        u,v=joint(leaf,gauge,min(end,i/2))
+        u,v=joint(leaf,gauge,min(end,i/2),axis_front)
         dx,dy=leaf["seat"]-u,leaf["back"]-v
         length=hypot(dx,dy)
         if length<1e-6:
@@ -89,11 +89,11 @@ def sweep(leaf, gauge, limit, width, depth, wrap, blocks):
     return ""
 
 
-def reach(leaf, gauge):
+def reach(leaf, gauge, front=PROFILE["axisY"]):
     lo,hi=PROFILE["slot"]
     # Check both ends of the guide and the sweep between them, including intermediate extrema.
     def fits(a):
-        return lo-1e-6 <= arm(leaf,gauge,a) <= hi+1e-6
+        return lo-1e-6 <= arm(leaf,gauge,a,front) <= hi+1e-6
     if not fits(0):
         return 0
     for i in range(1,ceil(147.6*4)+1):
@@ -121,7 +121,8 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
     w,h,d=(spec[k] for k in ("width","height","depth"))
     width=w/(2 if dual else 1)-5
     t,top,wrap=core["gauge"]["door"],core["panel"]["top"],core["wrap"]
-    axis=7.1+t
+    datum=(sheet.get("hingePlan") or {}).get("axis", {})
+    axis,front=datum.get("edge",7.1+t),datum.get("front",PROFILE["axisY"])
     fixture=sheet.get("fixingPlan") or {}
     interior=fixture.get("interior",{}).get("parts",[])
     lamp=cfg["light"]
@@ -205,7 +206,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
         limit=147.6
         if q["stop"]:
             down=motion.drop(q)
-            limit=reach(q,t)
+            limit=reach(q,t,front)
             if q["angle"]>limit:
                 issue(title+f"限位槽行程不足，最多 {limit:g}°")
             if q.get("low"):
@@ -375,7 +376,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 swept.append((part["name"],w-x1 if right else x0,y0,w-x0 if right else x1,y1))
         if any(abs(z-level)<26 for level in sheet.get("hingePlan",{}).get("levels",())):
             swept.append(("铰链",0,-3,23,34))
-        fault=sweep(q,t,side["limit"],width,d,wrap,swept)
+        fault=sweep(q,t,side["limit"],width,d,wrap,swept,(axis,front))
         if fault:
             issue(title+fault)
     for part in fixture.get("crossbars",{}).get("parts",[]):
@@ -388,7 +389,8 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
         issue(conflict)
     elif motion.swing(inner,seats,motion.GAP):
         issue("内门与门控运动间隙不足 3 mm")
-    seq=motion.sequence(inner,spec,t,cfg["leaves"][0],leaves[0]["limit"],joint, motion.bands(spec,panels,attachments))
+    seq=motion.sequence(inner,spec,t,cfg["leaves"][0],leaves[0]["limit"],joint,
+                        motion.bands(spec,panels,attachments),(axis,front),datum.get("previewLimit"))
     if seq and seq["issue"]:
         issue(seq["issue"])
     if marks and cfg["mark"]:

@@ -102,7 +102,7 @@ export function PositionChooser({parts,current,group,select}:{parts:Mount[];curr
       m.profile==="lock"&&parts.length===2?(m.y>parts[1-i].y?"上":"下"):String(i+1);
     return {value:m.id,label,title:assemblySide(m)+" · "+label};
   });
-  return <SegmentedControl className="asm-members" label="选择装配位置" fullWidth
+  return <SegmentedControl className={hinge&&both&&parts.length===6?"asm-members asm-six-hinges":"asm-members"} label="选择装配位置" fullWidth
     options={[{value:"all",label:"全部"},...choices]}
     value={group?"all":current.id} onValueChange={v=>v==="all"?select(parts[0].id,true):select(v)}/>;
 }

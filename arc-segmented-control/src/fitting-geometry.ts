@@ -16,7 +16,7 @@ import { rodSeat, tongueDepth } from "./lock-motion";
 import { kindOf, lockPattern } from "./lock-pattern";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { splitReturns } from "./hinge-geometry";
-import { axisOf } from "./hinge-layout";
+import { axisOf, frontOf } from "./hinge-layout";
 import {mounting,posts,socket} from "./structure-geometry";
 import { axialPosition, foamPath, rodGuide, type LinkSettings } from "./ae-linkage";
 import { panelSize, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
@@ -166,7 +166,7 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
   const doors: Doors = {};
   const {width: w} = panelSize(spec);
   const useCad = matchesCabinet(spec,source);
-  const hinge = linked ? [axisOf(spec),8.5] : useCad && source.hinge ? source.hinge : [9.1,8.5];
+  const hinge = linked ? [axisOf(spec),frontOf(spec)] : useCad && source.hinge ? source.hinge : [9.1,8.5];
   const hands: Hand[] = spec.model === "AE-202" ? ["left","right"] : [spec.hinge];
   for (const hand of hands) {
     const pivot = new T.Group();
@@ -377,7 +377,11 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   }
   if (m.hardware === "hinge") {
     // Pivot at the paired knuckle bores, independent of the fastener head envelopes.
-    local.position.set(4.55-bounds.max.x,-center.y,4.525-bounds.max.z);
+    // V1's flat rear datum is 35.60 from the bore. The tessellated knuckle tip
+    // is slightly short of the theoretical circular extreme.
+    const z=spec?.hingeAxis && Math.abs(bounds.max.z-bounds.min.z-40.125)<.01
+      ? bounds.min.z+35.6 : bounds.max.z-4.525;
+    local.position.set(4.55-bounds.max.x,-center.y,-z);
   } else if (m.hardware==="tube") {
     local.position.set(0,0,12.5);
   } else if (m.hardware==="wall") {
@@ -426,10 +430,10 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     object.position.set(m.x,m.fix?.y??(spec.depth+20)/2,m.y);
     object.rotation.set(Math.PI,0,(m.fix?.turn??0)*Math.PI/2);
   } else if (m.hardware === "hinge") {
-    object.position.set(m.x,8.5,m.y);
+    object.position.set(m.x,frontOf(spec),m.y);
     object.rotation.set(Math.PI/2,0,m.hand === "left" ? Math.PI : 0);
   } else if(m.hardware==="tube") {
-    object.position.set(m.x,8.5,m.y);
+    object.position.set(m.x,frontOf(spec),m.y);
     object.rotation.set(0,0,m.hand==="left"?Math.PI:0);
   } else if (m.direction) {
     object.position.set(m.x,rodSeat(spec,m),m.y);

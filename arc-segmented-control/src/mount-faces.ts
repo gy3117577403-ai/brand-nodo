@@ -3,6 +3,7 @@ import {mountingFace,surfaces,type Surface} from "./datum-layout";
 import type {Mount,Spec} from "./fitting-layout";
 import interfaces from "./cabinet-interfaces.json" with {type:"json"};
 import {swing} from "./lock-motion";
+import {previewLimit} from "./hinge-layout";
 
 // A transient view of a real support. Never store this in a rule or correction.
 const leaves=interfaces.mounting.boards.door.leaves;
@@ -39,7 +40,7 @@ export function boardCamera({board:b,inside}:BoardFace,s:Spec,open:boolean):[num
   if(doorPanel(b)){
     const left=b==="door:left"||b==="door"&&s.hinge==="left";
     if(b==="door"&&s.model==="AE-202")return [inside!==open?Math.PI:0,.12];
-    return [(inside?Math.PI:0)+(left?1:-1)*(.19-(open?T.MathUtils.degToRad(swing):0)),.12];
+    return [(inside?Math.PI:0)+(left?1:-1)*(.19-(open?T.MathUtils.degToRad(previewLimit(s,swing)):0)),.12];
   }
   return [.16,.12];
 }

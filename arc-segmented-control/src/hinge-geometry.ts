@@ -1,5 +1,5 @@
 import * as T from "three";
-import { axisOf, returnBores, type HingeView } from "./hinge-layout";
+import { axisOf, frontOf, returnBores, type HingeView } from "./hinge-layout";
 import { panelSize, type Mount, type Spec, type MeshData } from "./fitting-layout";
 import type { Doors } from "./fitting-geometry";
 
@@ -52,17 +52,17 @@ function face(spec:Spec,levels:number[],profile?:ReturnProfile) {
 
 // Door weld drawing: a 1.5 mm wall and 21.2 mm axial length. The purchased
 // 25 mm profile, when selected, comes from its own unmodified mesh instead.
-function roller() {
+function roller(leg:number) {
   const s=new T.Shape();
-  s.moveTo(-4.6,-4.8);s.lineTo(0,-4.8);s.absarc(0,0,4.8,-Math.PI/2,Math.PI/2,false);
-  s.lineTo(-4.6,4.8);s.lineTo(-4.6,3.3);s.lineTo(0,3.3);
-  s.absarc(0,0,3.3,Math.PI/2,-Math.PI/2,true);s.lineTo(-4.6,-3.3);s.closePath();
+  s.moveTo(-leg,-4.8);s.lineTo(0,-4.8);s.absarc(0,0,4.8,-Math.PI/2,Math.PI/2,false);
+  s.lineTo(-leg,4.8);s.lineTo(-leg,3.3);s.lineTo(0,3.3);
+  s.absarc(0,0,3.3,Math.PI/2,-Math.PI/2,true);s.lineTo(-leg,-3.3);s.closePath();
   return new T.ExtrudeGeometry(s,{depth:21.2,bevelEnabled:false,curveSegments:30}).translate(0,0,-10.6);
 }
 
 export function jointGeometry(base:T.Group,doors:Doors,spec:Spec,hinges:Mount[],cad:boolean) {
   const items:T.Group[]=[];
-  const side=axisOf(spec);
+  const side=axisOf(spec),front=frontOf(spec);
   const root=new T.Group();root.name="returns";base.add(root);items.push(root);
   const levels=[...new Set(hinges.map(m=>m.y))].sort((a,b)=>a-b);
   const safe=hinges.some(m=>m.issue)?[]:levels;
@@ -82,14 +82,14 @@ export function jointGeometry(base:T.Group,doors:Doors,spec:Spec,hinges:Mount[],
     const axis=new T.Group();
     axis.name="hinge-axis";axis.userData.item=m.id;
     base.add(axis);items.push(axis);
-    axis.position.set(m.x,8.5,m.y);
+    axis.position.set(m.x,front,m.y);
     const pin=solid(axis,new T.CylinderGeometry(2.45,2.45,60,28),"#c9893d");
     pin.rotation.x=Math.PI/2;
     const center=solid(axis,new T.CylinderGeometry(.45,.45,94,14),"#c97326");
     center.name="center-line";center.rotation.x=Math.PI/2;
-    support.position.set(hand==="left"?side-2.5:panelSize(spec).width-side+2.5,8.5,m.y-3);
+    support.position.set(hand==="left"?side-2.5:panelSize(spec).width-side+2.5,front,m.y-3);
     if(hand==="right")support.rotation.z=Math.PI;
-    if(m.tubeLength!==25)solid(support,roller(),"#bf915c");
+    if(m.tubeLength!==25)solid(support,roller(side-2.5-(spec.gauge??2)),"#bf915c");
   }
   return items;
 }

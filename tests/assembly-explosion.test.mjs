@@ -22,6 +22,9 @@ const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts"
 const {defaultFixing}=await import("../arc-segmented-control/src/fixing-layout.ts");
 const {exportList}=await import("../arc-segmented-control/src/explosion-export.ts");
 const {coordinate,resizeBounds,projectHoles,drawingFrame}=await import("../arc-segmented-control/src/profile-geometry.ts");
+const {hingeTravel}=await import("../arc-segmented-control/src/hinge-travel.ts");
+const {goalPose}=await import("../arc-segmented-control/src/lock-motion.ts");
+const {default:profile}=await import("../arc-segmented-control/src/ae-linkage.json",{with:{type:"json"}});
 hook.deregister();
 
 test("随动段保留两端，孔组基准随投影更新并报告越界",()=>{
@@ -570,6 +573,45 @@ const hingeMesh={parts:[1,-1].map((sign,i)=>strips("hinge-"+(i+1),
   .concat(strips("hinge-4",[2.55,4.55].flatMap(r=>[-30,-13,13,30].map(y=>a=>[r*Math.cos(a),y,r*Math.sin(a)]))))};
 const modelHinges={[hinge.id]:hingeMesh};
 const feature=(r,id)=>r.audit.items.find(i=>i.id===id);
+test("铰链试装 · 左右镜像、焊接管和螺钉同轴，90° 试装仍复核原行程",t=>{
+  for(const [model,hand,count] of [["AE-101","left",3],["AE-101","right",3],["AE-202","both",6]]){
+    const sheet=sample(model,[[hinge,count]]);
+    Object.assign(sheet.spec,{hinge:hand,thickness:1.5});
+    const hp=Object.assign(sheet.hingePlan,{count,tubeCount:0,sides:"installed",levels:[65,400,735]});
+    const legacy=planAssembly(sheet,sheet.rows).spec;
+    assert.equal(Math.max(...["left","right"].map(k=>goalPose(legacy,true,false)[k])),147.6);
+    assert.deepEqual(hingeTravel(legacy,hp),[]);
+    hp.axis=structuredClone(profile.hingeAxis);
+    const f=fixture(t,sheet,{catalog:modelHinges}),s=f.plan.spec;
+    for(const [side,door] of Object.entries(f.doors)){
+      const pivot=door.parent.position;
+      assert.ok(Math.abs(pivot.x-(side==="left"?9.05:s.width-9.05))<1e-6);
+      assert.equal(pivot.y,7.9);
+      assert.equal(goalPose(s,true,false)[side],90);
+      assert.equal(goalPose(s,true,false,{left:110,right:110})[side],90);
+      assert.equal(goalPose(s,true,false,{left:62,right:62})[side],62);
+      door.parent.rotation.z=(side==="left"?-1:1)*Math.PI/2;
+    }
+    const rows=f.check();
+    assert.equal(rows.length,count);
+    for(const row of rows){
+      for(const id of ["upper","lower"]){
+        const v=feature(row,id).values;
+        assert.ok(Math.abs(v.offset)<1e-4);
+        assert.ok(Math.abs(v.space-.5)<1e-4);
+      }
+      const joint=feature(row,"axis");
+      assert.ok(Math.abs(joint.values.bottom-2.4)<1e-4);
+      assert.equal(joint.state,"待确认");
+    }
+    const travel=hingeTravel(s,hp);
+    assert.deepEqual(travel.map(i=>i.text),["门折边与铰链","焊接管与铰链","门折边与围板","焊接管与围板"]);
+    for(const [i,angle] of [91.2,103.3,115,139.1].entries())assert.ok(Math.abs(travel[i].angle-angle)<.12);
+    assert.equal(hingeTravel(s,{...hp,tubeCount:count}).length,2);
+    assert.equal(hingeTravel({...s,gauge:2.5},hp)[0].angle,0);
+  }
+});
+
 test("安装特征 · 单双门共九个铰链分别读取螺杆、两面通孔、轴耳与焊管，偏心无公差不放行",t=>{
   for(const [model,count] of [["AE-101",3],["AE-202",6]]){
     const sheet=sample(model,[[hinge,count]]);

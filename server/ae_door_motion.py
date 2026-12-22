@@ -86,7 +86,7 @@ def bands(spec, panels, boxes):
         yield x-r, x+r, z-r, z+r, d, "门板通风件"
 
 
-def sequence(door, spec, thickness, q, limit, joint, attachments=()):
+def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None, preview_limit=None):
     if spec["model"]!="AE-101" or not door.get("fits") or not door.get("complete"):
         return None
     part = next(p for p in door["parts"] if p["kind"]=="leaf")
@@ -99,7 +99,9 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=()):
         x,X,a = width-X,width-x,width-a
     poses = path((x,y,z,X,Y,Z),(a,b),"left" if (part["hand"]=="left")==left else "right")
     end = min(q["angle"],limit) if q["stop"] else 147.6
-    axis = 7.1+thickness
+    if preview_limit is not None:
+        end = min(end, preview_limit)
+    axis,front = pivot or (7.1+thickness,8.5)
     body = [(2.5,0,width-2.5,17), (width-100,0,width-18,44)]
     if q["stop"]:
         u = axis+q["pivot"]
@@ -108,15 +110,15 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=()):
     start = len(body) + int(q["stop"] and spec["height"]-drop(q)-1.7 < Z+GAP)
 
     def moving(angle):
-        items = [box(*p,axis,8.5,-angle) for p in body]
+        items = [box(*p,axis,front,-angle) for p in body]
         if q["stop"] and spec["height"]-drop(q)-1.7 < Z+GAP:
-            u,v = joint(q,thickness,angle)
+            u,v = joint(q,thickness,angle,front) if pivot else joint(q,thickness,angle)
             dx,dy = q["seat"]-u,q["back"]-v
             span = max(.00001,hypot(dx,dy))
             c,s = dx/span,dy/span
             items.append((axis+u+67*c,v+67*s,75,9,c,s))
         for lo, hi, _, _, depth, _ in swept:
-            items.append(box(lo+2.5, thickness, hi+2.5, thickness+depth, axis, 8.5, -angle))
+            items.append(box(lo+2.5, thickness, hi+2.5, thickness+depth, axis, front, -angle))
         return items
 
     output = dict(outer=end, minimum=None, inner=90, gap=GAP, issue="")

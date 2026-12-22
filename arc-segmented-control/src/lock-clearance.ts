@@ -1,7 +1,7 @@
 import {drawings,transmission,keepers} from "./panel-layout";
 import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import { OBB } from "three/addons/math/OBB.js";
-import { axisOf } from "./hinge-layout";
+import { axisOf, frontOf } from "./hinge-layout";
 import { rodGuide, rodHalfSpan, rodProfile } from "./ae-linkage";
 import { panelSize, type Hand, type Mount, type Spec } from "./fitting-layout";
 import { kindOf } from "./lock-pattern";
@@ -147,7 +147,7 @@ export function checkDoorClearance(mounts:Mount[],spec:Spec) {
       }
     }
   }
-  const axis={x:axisOf(spec),y:8.5};
+  const axis={x:axisOf(spec),y:frontOf(spec)};
   for(const m of mounts){
     if(m.hardware&&!m.direction||boardFixture(m))continue;
     const move=leaf(spec,m.hand,0,axis);
@@ -174,7 +174,7 @@ export function controlRef(spec:Spec,name:string){
 }
 
 export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
-                                axis:Axes={x:axisOf(spec),y:8.5}) {
+                                axis:Axes={x:axisOf(spec),y:frontOf(spec)}) {
   const {width:W,height:H}=spec, {width:w,height:h}=panelSize(spec);
   const dual=spec.model==="AE-202",t=spec.gauge??2,g=spec.frameGauge??1.5;
   const locks=mounts.filter(m=>kindOf(m)||m.direction);

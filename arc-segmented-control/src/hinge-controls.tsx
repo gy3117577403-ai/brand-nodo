@@ -4,7 +4,7 @@ import { Millimetres } from "./assembly-inspector";
 import { leftRight, type Hand, type Mount } from "./fitting-layout";
 import { mm } from "./ae-linkage";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { moveMiddle,positionName,returnPattern, type HingePlan, type HingeSettings, type HingeEnd, type HingeView, type Angles } from "./hinge-layout";
+import { axisLabel,previewLimit,moveMiddle,positionName,returnPattern, type HingePlan, type HingeSettings, type HingeEnd, type HingeView, type Angles } from "./hinge-layout";
 import type { Plan } from "./assembly-layout";
 import "./hinge.css";
 
@@ -59,6 +59,7 @@ export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,
     <div className="hinge-current"><ScanLine/>
       <span>{inspect==="holes"&&gaps.sides==="none"?"仅定位":inspect==="holes"?returnPattern:active.tubeLength===25?"25 mm 采购管 · 原形":"21.2 mm 焊接管"}</span>
     </div>
+    {layout.axis&&<small className="hinge-current">{axisLabel(layout.axis)}</small>}
     {issue&&<small className="link-alert" role="status">{issue}</small>}
     {clip&&<div className="hinge-weld">
       <small>25 mm 管 × {layout.tubeCount} · 自下向上{dual?"，同高先左后右":""}</small>
@@ -66,13 +67,13 @@ export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,
         disabled={busy||!!invalid} onClick={()=>edit({...gaps,confirmed:layout.confirmed?undefined:layout.check})}>
         <Check/>{busy?"核对中…":layout.confirmed?"已确认贴合 · 撤销":"确认凸焊贴合，门板不开槽"}</button>:
         <small>{layout.confirmed?"焊接贴合已确认":"凸点与折边重叠 · 工程出图前确认贴合"}</small>}</div>}
-    <div className="hinge-head"><b>开门角度</b>
+    <div className="hinge-head"><b>开门角度{layout.axis?.previewLimit?" · 试装上限 "+layout.axis.previewLimit+"°":""}</b>
       <button type="button" onClick={()=>{view("cabinet");turn({left:0,right:0});}}><FoldHorizontal/>关门</button></div>
     {hands.map(hand=><label className="hinge-angle" key={hand}><span>{leftRight(hand)}门</span>
-      <input type="range" min={0} max={110} step={1} value={angles[hand]} aria-label={leftRight(hand)+"门角度"}
-        aria-valuetext={angles[hand]+" 度"} onChange={e=>{
+      <input type="range" min={0} max={previewLimit(spec,110)} step={1} value={previewLimit(spec,angles[hand])} aria-label={leftRight(hand)+"门角度"}
+        aria-valuetext={previewLimit(spec,angles[hand])+" 度"} onChange={e=>{
           if(inspect==="holes")view("cabinet");
           turn({...angles,[hand]:e.target.valueAsNumber});
-        }}/><output>{angles[hand]}°</output></label>)}
+        }}/><output>{previewLimit(spec,angles[hand])}°</output></label>)}
   </section>;
 }

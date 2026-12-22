@@ -111,7 +111,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const [angles,turn]=useState<Angles>({left:82,right:82});
   const offsets=hp && (tune?.value?{hingeTop:tune.value.hingeTop??hp.top,hingeBottom:tune.value.hingeBottom??hp.bottom}:
     hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom,sides:hp.sides,middle:hp.middle});
-  const thickness=gauge??sheet.structurePlan?.gauge.door??(cabinet?.hinge ? mm(cabinet.hinge[0]-9.1+2) : undefined);
+  const thickness=gauge??sheet.structurePlan?.gauge.door??(hp?.axis ? 2 : cabinet?.hinge ? mm(cabinet.hinge[0]-9.1+2) : undefined);
   const plan=planAssembly(sheet,projectCatalog,items,reverse,thickness,config,lockRules,manualHoles,!!cabinet&&!onLock,offsets);
   const {spec,mounts,checks,hasRods}=plan;
   const locks=mounts.filter(m=>m.profile==="lock"&&m.material.modelCode.startsWith("JN-MS821-"));

@@ -71,6 +71,12 @@ def examine(db,company,record,dims,edition,batch,path):
         sheet=reviews.build(db,company,key,scope,dims,edition)
         row=next(r for r in sheet["rows"] if not r["depth"] and r["id"]==key)
         sample["qty"]=row["perUnit"]
+        axis=(sheet.get("hingePlan") or {}).get("axis")
+        if record["code"] in (reviews.hinges.HINGE, reviews.hinges.TUBE) and axis and axis.get("pending"):
+            record["axisPending"]=True
+            note=reviews.hinges.axis_label(axis)
+            if note not in record["notes"]:
+                record["notes"].append(note)
         profile=(edition or {}).get("profile",profiles.EMPTY)
         issues,counts=profiles.assess(sheet,key,profile)
         sample.update(issues=issues,companions=counts)
@@ -195,7 +201,7 @@ def report(db,company,data,roots):
         faults=[m for s in row["samples"] for m in s["issues"]]
         if faults:
             row["status"]="待处理"
-        elif row["review"]=="原记录已失配" or len(row["samples"])<2:
+        elif row.get("axisPending") or row["review"]=="原记录已失配" or len(row["samples"])<2:
             row["status"]="待确认"
         else:
             row["status"]="规则一致"

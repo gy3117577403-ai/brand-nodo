@@ -1,7 +1,7 @@
 import * as T from "three";
 import type {Spec,MeshData} from "./fitting-layout";
 import {panelSize} from "./fitting-layout";
-import {axisOf,type Angles} from "./hinge-layout";
+import {axisOf,frontOf,type Angles} from "./hinge-layout";
 import {fit,drop,switchZ} from "./door-motion";
 import {contact,mechanism,outer,refs,rule,spin,lit,liftStroke,followerZ,type Plan,type Spot} from "./control-layout";
 
@@ -55,16 +55,16 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
     const hand=plan.leaves[index].hand,dir=spin(hand);
     const side=mount(root,[outer(s,hand,0),0,0]);
     side.scale.x=dir;
-    const moving=mount(side,[axis,rule.axisY,0]);
+    const moving=mount(side,[axis,frontOf(s),0]);
     moving.name=hand+"-door";
     animate.push(a=>moving.rotation.z=-T.MathUtils.degToRad(a[hand]));
     if(detail&&(detail.index!==index||detail.item==="light"))continue;
     if(q.stop&&(!detail||detail.item==="stop")){
       const spot:Spot={item:"stop",index};
       const z=h-drop(q),chosen=flag(spot);
-      if(chosen)datum(moving,[118,t,152],[q.pivot,t/2-rule.axisY,z-12]);
+      if(chosen)datum(moving,[118,t,152],[q.pivot,t/2-frontOf(s),z-12]);
       const support=mount(side,[axis+q.seat,q.back,z],spot);
-      const joint=mount(moving,[q.pivot,t+rule.pinY-rule.axisY,z],spot);
+      const joint=mount(moving,[q.pivot,t+rule.pinY-frontOf(s),z],spot);
       const arm=mount(side,[0,0,z],spot);
       arm.name=hand+"-arm";support.name=hand+"-slider";
       const fixed=mount(joint,[-142,-25,-39]),head=mount(support,[-22,-25,-39]),beam=mount(arm,[-142,-25,-39]);
@@ -114,9 +114,9 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
     if(q.lift&&(!detail||detail.item==="lift")){
       const spot:Spot={item:"lift",index};
       const x=leaf+2.5-q.liftX;
-      if(detail)datum(moving,[102,t,102],[x-axis,t/2-rule.axisY,q.rise+8]);
+      if(detail)datum(moving,[102,t,102],[x-axis,t/2-frontOf(s),q.rise+8]);
       const z0=followerZ(q),extension=q.rise-z0;
-      const saddle=mount(side,[x,23,z0],spot),cam=mount(moving,[x-axis,t-rule.axisY,z0],spot);
+      const saddle=mount(side,[x,23,z0],spot),cam=mount(moving,[x-axis,t-frontOf(s),z0],spot);
       const wheel=mount(cam,[0,11,0]);wheel.name=hand+"-follower";
       box(cam,[30,3,36],[0,1.5,1+extension],flag(spot)?teal:ink);
       for(const side of [-1,1]){
@@ -145,9 +145,9 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
       const blade=extended?mount(side,[q.sense,t-q.press,z],spot):null;
       if(detail){
         datum(side,[134,95+extra,2],[q.sense,62+extra/2,top+1]);
-        datum(moving,[120,t,100],[q.sense-axis,t/2-rule.axisY,top-52]);
+        datum(moving,[120,t,100],[q.sense-axis,t/2-frontOf(s),top-52]);
       }
-      if(q.pad)box(moving,[18,q.pad,extended?2:16],[q.sense-axis,t+q.pad/2-rule.axisY,z],brass);
+      if(q.pad)box(moving,[18,q.pad,extended?2:16],[q.sense-axis,t+q.pad/2-frontOf(s),z],brass);
       const group=mount(side,[q.sense,y,top],spot);
       const bracket=mount(group,[-30.5,-61,-30]);
       if(blade){

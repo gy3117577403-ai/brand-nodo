@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "hingeAxis": {"revision": 2, "edge": 9.05, "front": 7.9, "previewLimit": 90, "pending": true},
   "pin": 8.5,
   "shaft": 15,
   "lockEdges": {

@@ -88,6 +88,8 @@ def plan(sheet, override=None):
         # The unmodified occurrences still use their original station pattern.
         # A changed station may no longer reuse the prior machining approval.
         layout["detached"] = True
+    elif count and not layout["issue"]:
+        layout["axis"] = dict(ae_linkage.PROFILE["hingeAxis"])
     return layout
 
 
@@ -99,6 +101,8 @@ def review(layout, spec, stock, override=None, structure=None):
            stock, layout["levels"], int(layout["tubeCount"]), layout["version"]]
     if layout.get("sides"):
         key.append(layout["sides"])
+    if "axis" in layout:
+        key.append(layout["axis"])
     if structure and "door" not in stock and structure["gauge"]["door"] != 2:
         key.append(float(structure["gauge"]["door"]))
     token = sha256(json.dumps(key, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -127,8 +131,16 @@ def apply(payload, sheet, override=None, *, initial=False):
                   hingeMachining={k: layout[k] for k in ("version", "tubeCount", "levels")})
     if layout.get("sides"):
         params["hingeMachining"]["sides"] = layout["sides"]
+    if "axis" in layout:
+        params["hingeMachining"]["axis"] = layout["axis"]
     if layout["tubeCount"]:
         params["hingeMachining"]["seated"] = True
+
+
+def axis_label(axis):
+    return (f'转轴距柜侧边 {axis["edge"]:.2f}、距柜前沿 {axis["front"]:.2f} mm'
+            + (f' · 试装上限 {axis["previewLimit"]:g}°' if axis.get("previewLimit") else "")
+            + (" · 试装待核" if axis.get("pending") else ""))
 
 
 def describe(layout):
@@ -140,6 +152,8 @@ def describe(layout):
         return "无铰链"
     mode = {"installed":"仅安装侧", "both":"双侧预留", "none":"不开孔"}[layout.get("sides","both")]
     custom = (" · 中间 " + " / ".join(f"{v:g}" for v in layout["middle"])) if layout.get("middle") else ""
+    if layout.get("axis"):
+        custom += " · " + axis_label(layout["axis"])
     return (mode+custom+" · "+f'{layout["count"]:g} 个 · 上 {layout["top"]:g} / 下 {layout["bottom"]:g} mm'
             f' · 选购 25 mm 管 {layout["tubeCount"]:g} 件' +
             ((" · 已确认贴合" if layout.get("confirmed") else " · 待核对凸焊") if layout["tubeCount"] else ""))
@@ -152,6 +166,10 @@ def verify_mesh(model, params):
     levels = machining["levels"]
     parts = model["parts"]
     double = params["configuration"]["kind"] == "double"
+    axis = machining.get("axis")
+    if axis and (len(model.get("hinge") or []) < 2 or
+                 math.dist(model["hinge"][:2], (axis["edge"], axis["front"])) > .001):
+        raise ValueError("整柜转轴与铰链试装规则不一致")
     for side in (["door", "door_right"] if double else ["door"]):
         tubes = sorted((p for p in parts if p["id"].startswith("hinge_") and p["group"] == side),
                        key=lambda p: p["bounds"][0][2])
@@ -160,6 +178,17 @@ def verify_mesh(model, params):
         for index, (tube, z) in enumerate(zip(tubes, levels)):
             slot = index*2+int(side == "door_right") if double else index
             length = 25 if slot < machining["tubeCount"] else 21.2
+            if axis:
+                # Check the circular section as well as the declared revolute joint.
+                x = params["width"]-axis["edge"] if side == "door_right" else axis["edge"]
+                y = axis["front"]
+                radius = 4.75 if length == 25 else 4.8
+                for r in (radius, radius-1.5):
+                    arc = {(u,v) for u,v,_ in tube["vertices"]
+                           if (u-x)*(-1 if side == "door_right" else 1) > 0
+                           and abs(math.hypot(u-x,v-y)-r) < .005}
+                    if len(arc) < 4:
+                        raise ValueError("焊接管与铰链转轴不同心")
             a, b = (end[2] for end in tube["bounds"])
             if not math.isclose((a+b)/2,z,abs_tol=.01) or not math.isclose(b-a,length,abs_tol=.01):
                 raise ValueError("铰链管与围板孔组未对正")
