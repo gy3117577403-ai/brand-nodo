@@ -26,7 +26,7 @@ export type Trial={sheet:TrialSheet;plan:Plan;pieces:Mount[];problem:string};
 export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMoves?:Changes,publishPreview=false,parameters?:Parameters,restore?:number,sampleParent?:import("./mount-parents").ParentSample,plinth?:BaseInput,surface?:{target:import("./surface-sites").Target;bare:boolean},followers?:import("./ae-linkage").DriveSettings,profile?:{profile:import("./profile-geometry").Profile;samples:Dims[]}){
   const [retry,again]=useState(0);
   const previousDrive=useRef<Trial|undefined>(undefined);
-  const sceneKey=JSON.stringify([s.key,s.entry.stamp,dims,retry]);
+  const sceneKey=JSON.stringify([s.key,s.entry.stamp,dims,retry,s.roofTrial]);
   const token=JSON.stringify([sceneKey,s.tryScope&&!publishPreview?null:viewRevision(s),previewMoves,publishPreview,parameters,restore,sampleParent,plinth,surface,followers,profile]);
   // A size change may take a round trip. Only reuse the canvas for the
   // identical material, scope and edition, never its save token or verdict.
@@ -38,7 +38,9 @@ export function useTrialData(s:Subject,items:PriceRecord[],dims:Dims,previewMove
     const request=new AbortController();
     const timer=setTimeout(async()=>{
       try{
-        const sheet:TrialSheet=s.project?await s.project.preview(s.item,previewMoves??{},request.signal):
+        const sheet:TrialSheet=s.roofTrial?
+          await materialRequest<TrialSheet>("mount-trial",{id:s.item.id,scope:s.scope,operation:"roofStandard",action:"trial",dims,...s.roofTrial},request.signal):
+          s.project?await s.project.preview(s.item,previewMoves??{},request.signal):
           await materialRequest<TrialSheet>("mount-trial",profile?{...identity(s),dims,operation:"profile",...profile}:followers?{...identity(s),dims,operation:"followers",followers,previewMoves}:surface?{...identity(s),dims,operation:"surface",sampleParent,...surface}:plinth?{...identity(s),dims,operation:"baseRule",...plinth}:
             {...identity(s),dims,previewMoves,publishPreview,parameters,restore,sampleParent,placementTools:!s.tryScope},request.signal);
         if(request.signal.aborted)return;

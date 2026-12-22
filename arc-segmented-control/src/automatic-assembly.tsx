@@ -61,8 +61,8 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,refreshing,records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
-  Props & {records:PriceRecord[];status?:string}) {
+export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,refreshing,records,projectCatalog=records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
+  Props & {records:PriceRecord[];projectCatalog?:PriceRecord[];status?:string}) {
   const [audit,showAudit]=useState(false);
   const [id,choose]=useState("");
   const [group,asGroup]=useState(false);
@@ -112,7 +112,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const offsets=hp && (tune?.value?{hingeTop:tune.value.hingeTop??hp.top,hingeBottom:tune.value.hingeBottom??hp.bottom}:
     hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom,sides:hp.sides,middle:hp.middle});
   const thickness=gauge??sheet.structurePlan?.gauge.door??(cabinet?.hinge ? mm(cabinet.hinge[0]-9.1+2) : undefined);
-  const plan=planAssembly(sheet,records,items,reverse,thickness,config,lockRules,manualHoles,!!cabinet&&!onLock,offsets);
+  const plan=planAssembly(sheet,projectCatalog,items,reverse,thickness,config,lockRules,manualHoles,!!cabinet&&!onLock,offsets);
   const {spec,mounts,checks,hasRods}=plan;
   const locks=mounts.filter(m=>m.profile==="lock"&&m.material.modelCode.startsWith("JN-MS821-"));
   const lock=locks.length===1?locks[0]:undefined;
@@ -268,10 +268,10 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     if(!workflow||!engineering||refreshing||status||position.active)return;
     const timer=window.setTimeout(()=>{
       const notes=inspectCabinet(sheet,plan,manualHoles??savedHoles).notes;
-      workflow.report(notes,records);fit.settle(sheet);
+      workflow.report(notes,projectCatalog);fit.settle(sheet);
     },180);
     return ()=>window.clearTimeout(timer);
-  },[sheet,refreshing,status,reviewOpen,records,position.active]);
+  },[sheet,refreshing,status,reviewOpen,projectCatalog,position.active]);
   useEffect(()=>{
     const q=workflow?.next;
     if(!q||q.fit||refreshing||status||q.go==="board"||q.go==="audit")return;

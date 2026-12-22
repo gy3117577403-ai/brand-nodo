@@ -3,7 +3,7 @@ import {crossModel,crossMount,crossLabel} from "./crossbar-layout";
 import {innerModel,innerMount,mountLabel} from "./inner-door-layout";
 import {insideModel,insideMount,faceNames} from "./interior-layout";
 import {checkDoorClearance} from "./lock-clearance";
-import {outfitKind,partPosition} from "./outfit-layout";
+import {outfitCodes,outfitKind,partPosition} from "./outfit-layout";
 import {fixings,wallCodes,plateCode,positionName} from "./fixing-layout";
 import {sameOpening} from "./engineering-hole-placement";
 import { axisOf,stations,type HingeSettings } from "./hinge-layout";
@@ -17,6 +17,15 @@ import { archivedModel, baseRule, eligible, initialRule, isAE, leftRight, overla
   type Hand, type Mount, type Size, type Spec, type TrialItem } from "./fitting-layout";
 
 export type Check = { row: BomRow; reason: string };
+// Only the project BOM can grant a local placement. A picker selection or a
+// draft flag alone must not change the cabinet types assigned to the part.
+export function localRoof(row:BomRow) {
+  const e=row.mountEdition;
+  return !!e?.local && e.number===0 && e.count===1 && row.perUnit===1 && !row.depth &&
+    e.version===1 && row.modelVersion===e.version && row.code===outfitCodes.weld && row.modelCode===row.code;
+}
+
+export const missingRecord="当前目录未找到该物料";
 export type Plan = { spec: Spec; mounts: Mount[]; checks: Check[]; lockContacts?:{text:string;target:string;point:string;face:string;u:number;v:number}[]; hasRods: boolean };
 import {mountLabelOf} from "./datum-layout";
 export const assemblySide = (m: Mount) => m.pose ? mountLabelOf(m) : m.crossbar ? crossLabel(m.crossbar) : m.inner ? mountLabel(m.inner) : m.interior ? faceNames[m.interior.position.face]+"安装" : m.outfit ? partPosition(m) : m.fix ? positionName(m) : m.hardware==="seal" ? (m.index?"底部中缝":"顶部中缝") : m.hardware === "ring" ? "箱顶" : m.hardware === "hinge"
@@ -108,10 +117,16 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     const latest=catalog.get(row.id), custom=overrides.get(row.id);
     const live=latest&&row.fitting ? archivedModel(latest,row.modelVersion,row.fitting)??latest : latest;
     if (!row.modelVersion) { fail("未绑定三维模型"); continue; }
-    if (!live?.meshUrl) { fail("模型不可用"); continue; }
+    if (!live) { fail(missingRecord); continue; }
+    if (live.modelStatus==="restricted") { fail("当前账号无权查看三维模型"); continue; }
+    if (!live.meshUrl) { fail("三维模型文件缺失"); continue; }
     if (live.version!==row.modelVersion || live.modelCode!==row.modelCode || live.code!==row.code) {
-      fail("模型版次不一致"); continue;
+      fail("模型版本不一致"); continue;
     }
+    if (live.applicable===false && live===latest && !localRoof(row)) {
+      fail("当前柜型未关联该配件"); continue;
+    }
+    if (live.applicable!=null && !live.fitting && !row.fitting) { fail("缺少对应的装配规则"); continue; }
     if (custom?.placement) { fail("沿用原工程定位"); continue; }
     const count=row.perUnit;
     if (row.measure!=="piece" || !Number.isInteger(count) || count<1 || count>12) {
@@ -146,13 +161,13 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       const parts=fix?.outfit?.parts??[];
       const mounted=parts.filter(p=>p.item===row.id && p.kind===kind);
       if((s.model!=="AE-101"&&!(s.model==="AE-202"&&kind==="weld")) || mounted.length!==count){
-        fail(fix?.issues[0]||"此版本没有外装定位");continue;
+        fail(fix?.issues[0]||"缺少对应的装配规则，请核对外装定位");continue;
       }
       const invalid=mounted.find(p=>p.invalid);
       if(invalid){fail(invalid.issue||"外装件尺寸不适用");continue;}
       for(const p of mounted){
         const base=parts.find(b=>b.kind==="base");
-        const z=p.face==="top"?s.height+p.height/2:-(base?.height??0)/2;
+        const z=p.face==="top"?s.height+p.height/2-(p.roofSeat?.drop??0):-(base?.height??0)/2;
         const center=p.left===undefined?s.width/2:p.left+p.width/2;
         const m=fixture(material,p.index,kind,spec.hinge,center,z,[p.width,p.height,p.depth],p.issue);
         m.outfit=p;m.baseHeight=base?.height;m.wrap=fix?.wrap;

@@ -24,6 +24,7 @@ import {PartPanel} from "./part-review";
 import {alignPair} from "./part-review-data";
 import {changeText,Sizes,TrialStage,useTrialData} from "./mount-trial";
 import {roofSample} from "./roof-review";
+import {RoofStandard} from "./mount-roof-standard";
 import {trialFaults} from "./scope-trial-review";
 import {rangeText} from "./mount-scope-data";
 import type {OpenScope} from "./mount-scope";
@@ -45,17 +46,21 @@ const stamp=(value:string)=>localTime.format(new Date(value));
 
 export function RuleDetail(props:Props){
   const s=props.subject;
-  if(s.ready&&s.entry.template&&!s.project&&!s.entry.active?.placement)return <CanopySession {...props}/>;
+  const eligible=s.ready&&s.entry.template&&!s.project&&!s.tryScope&&roofSample(s.item)&&!s.entry.active?.placement;
+  const [standard,showStandard]=useState(!props.auditDims&&!props.progress&&!props.projectSize&&!props.resume);
+  if(eligible&&standard)return <RoofStandard {...props} published={()=>props.guard(()=>showStandard(false))}/>;
+  if(s.ready&&s.entry.template&&!s.project&&!s.entry.active?.placement)return <CanopySession {...props}
+    standard={eligible?()=>props.guard(()=>showStandard(true)):undefined}/>;
   return <RuleSession {...props}/>;
 }
-function CanopySession(props:Props){
+function CanopySession(props:Props&{standard?:()=>void}){
   const s=props.subject;
   const canopy=useCanopyRules({s,template:s.entry.template!,initial:props.auditDims??props.projectSize,data:props.data,
     assigned:!!props.data.index[s.item.id]?.[s.scope],busy:props.busy,wait:props.wait,save:r=>props.save(r,false)});
   return <RuleSession {...props} canopy={canopy}/>;
 }
 
-function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,resume,data,siblings,before,after,advance,projectSize,visit,guard,save,busy,wait,refresh,onDirty,progress,editScope,trialSwitch,openKit,canopy}:Props&{canopy?:CanopyRules}){
+function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,resume,data,siblings,before,after,advance,projectSize,visit,guard,save,busy,wait,refresh,onDirty,progress,editScope,trialSwitch,openKit,canopy,standard}:Props&{canopy?:CanopyRules;standard?:()=>void}){
   const relocated=roofSample(s.item)&&s.entry.active?.placement?.kind==="panel";
   const confirmedRelease=s.current?.confirmedRelease;
   const release=confirmedRelease?s.entry.history.find(log=>log.revision===confirmedRelease&&log.matches):s.current;
@@ -355,6 +360,7 @@ function RuleSession({auditDims,openProfile,subject:s,follower,chooseFollower,re
         onClick={()=>expand(!sizing)}>{inProject?"本柜 · ":fitting.draft?"试装尺寸 · ":""}{displaySize(dims)} <ChevronRight className={sizing?"mr-down":""}/></Button>}
       <span className="mr-spacer"/>
       {s.tryScope?<span className="mst-stage">{preview?"核对装配":s.project?"本柜试装":"柜型试装"}</span>:<>
+      {standard&&<Button size="sm" variant="secondary" disabled={busy} onClick={standard}>PDF 试装规则</Button>}
       {roof&&s.entry.template&&openKit&&!s.project&&s.ready&&<Button size="sm" variant="secondary" disabled={busy} onClick={openKit}>总成结构</Button>}
       <div className="br-nav">
       {progress&&<small className="md-step">{progress}</small>}

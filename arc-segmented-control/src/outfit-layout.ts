@@ -11,6 +11,8 @@ export const isRoof=(code:string)=>roofKinds.some(k=>outfitCodes[k]===code);
 export const outfitNames={base:"焊接底座",cover:"底座盖板",weld:"焊接式",slope:"FJD1"};
 export const sides:Record<string,string>={front:"前",back:"后",left:"左",right:"右"};
 export type OutfitPart={
+  roofRevision?:number;
+  roofSeat?:{drop:number;side:number;rear:number;front:number};
   seat?:import("./window-attachment").Seat;
   members?:import("./base-rule-data").WeldPair;
   frame?:{width:number;depth:number;left:number;front:number};

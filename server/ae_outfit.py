@@ -42,10 +42,14 @@ def cabinet_install(part, model):
     placement = part.get("cabinetMount")
     if placement is None:
         return None
-    need(isinstance(placement, dict) and set(placement) == {"model", "moves"}
+    need(isinstance(placement, dict) and set(placement) in ({"model", "moves"}, {"model", "roofRevision"})
          and placement["model"] == model and model in TRIAL_MODELS.get(part.get("code"), ())
          and part.get("version") == 1 and part.get("perUnit") == 1 and not part.get("fitOverrides")
          and not part.get("placement"), "本柜试装物料、柜型或版本已变化，请重新试装。", 409)
+    if "roofRevision" in placement:
+        need(type(placement["roofRevision"]) is int and placement["roofRevision"] == 2,
+             "本柜仅支持已核对的防雨顶 R2 试装版。", 409)
+        return placement
     moves = placement["moves"]
     need(isinstance(moves, dict) and set(moves) <= {"0"}, "请只调整本柜的一个防雨顶。")
     if moves:
@@ -175,8 +179,14 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
         dia = settings["diameter"]
         bw, bd, bh, px, py, offset = shape(key, w, d, frame_height)
         params = row.get("mountEdition", {}).get("parameters") if key == "weld" else None
+        roof_revision = row.get("mountEdition", {}).get("roofRevision") if key == "weld" else None
+        if roof_revision:
+            # A pinned trial owns its seat, hole pattern and placement. Ignore
+            # legacy deltas without rewriting the draft's other outfit settings.
+            settings = dict(DEFAULT["weld"], diameter=params["diameter"], drill=False)
+            dia = settings["diameter"]
         extra, faults, invalid = {}, [], False
-        rear = 0 if floor else setup[key+"Rear"]
+        rear = 0 if floor else DEFAULT["weldRear"] if roof_revision else setup[key+"Rear"]
         left = (w-bw)/2
         plinth = row.get("mountEdition", {}).get("plinth") if floor else None
         if plinth:
@@ -204,11 +214,14 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
             extra = {k: fitted[k] for k in ("left","low","skin","supportGauge","supportLength")}
             extra["kit"] = params["kit"]
             extra["kitQty"] = params["quantity"]
+            if roof_revision:
+                extra["roofRevision"] = roof_revision
             for other in installed:
                 if other["id"] in params["excludes"]:
                     faults.append("与"+other["name"]+"互斥")
         nested = row.get("mountEdition", {}).get("roofKit") if key == "weld" else None
         drawing = nested and nested.get("schema")==2
+        seated = drawing and nested.get("seat") == "plate"
         if drawing:
             import roof_drawing
             bh = roof_drawing.envelope(nested["rules"], bd, bh, extra, mm)
@@ -216,7 +229,7 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
         front = mm(d+rear-bd)
         cx, cy = (left+bw/2 if params or plinth else w/2), front+bd/2+offset
         independent = key == "weld" and row.get("mountEdition", {}).get("placement", {}).get("kind") == "panel"
-        if not floor and not independent:
+        if not floor and not independent and not seated:
             roof_height = max(roof_height, bh)
         gauge = stock.get(face, {}).get("thickness", spec["thickness"])
         p = dict(kind=key, item=row["id"], index=0, width=mm(bw), depth=mm(bd), height=mm(bh),
@@ -242,6 +255,9 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
             p["holeDiameter"] = dia
             turn = mount_editions.move(row)[5]
             structure = p["structure"] = roof_drawing.resolve(p,nested["rules"],turn)
+            if seated and not independent:
+                p["roofSeat"] = roof_drawing.plate_seat(p, w, d, turn, mm)
+                roof_height = max(roof_height, bh - p["roofSeat"]["drop"])
             if settings["across"] or settings["along"]:
                 structure["issues"].append("本柜有手动孔距调整，请先核对与固定板的关系")
             if structure["pending"]:

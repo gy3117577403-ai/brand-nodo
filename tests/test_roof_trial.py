@@ -2,9 +2,12 @@
 import json
 import unittest
 import uuid
+from unittest.mock import patch
 
 import engineering_projects as projects
 import material_catalog as catalog
+import mount_roof_standard as standard
+import roof_drawing
 import test_mount_reviews as fx
 from test_mount_reviews import COMPANY, LEFT, RIGHT, reviews
 from workspace_common import Problem
@@ -95,6 +98,61 @@ class RoofTrialTests(unittest.TestCase):
         for key in ("slope", "base", "auxiliary-rate-16"):
             with self.subTest(key=key), self.assertRaises(Problem):
                 reviews.prepare(self.db, COMPANY, dict(data, id=key))
+
+    def test_project_roof_r2_pins_the_drawing_for_both_hands_and_double(self):
+        db = self.db
+        refs = [dict(id=ROOF, version=1, digest="fixture")]
+        data = dict(id=ROOF, scope=LEFT, operation="roofStandard")
+        def save(values):
+            with patch("mount_roof_kit.reference", return_value=(refs, sorted(roof_drawing.SHEETS))):
+                book = reviews.trial(db, COMPANY, dict(data, action="read"), (None, None))
+                with db:
+                    request = dict(data, revision=book["revision"], fingerprint=book["fingerprint"],
+                                   values=values, action="save")
+                    db.execute("BEGIN IMMEDIATE")
+                    reviews.save(db, COMPANY, request, "Engineer", "2026-12-21T01:00:00+00:00", (None, None))
+        save(dict(standard.DEFAULTS, seat="edge"))
+        with self.assertRaises(Problem):
+            standard.project_edition(db, COMPANY, ROOF, LEFT, 2)
+        save(standard.DEFAULTS)
+        # A newer, different rule must never replace the version named on a draft.
+        save(dict(standard.DEFAULTS, datum=54))
+        for model, hand, width in (("AE-101", "left", 600), ("AE-101", "right", 600), (DOUBLE, "", 1000)):
+            with self.subTest(model=model, hand=hand):
+                uid = projects.create(db, COMPANY, "zhou", dict(id=str(uuid.uuid4()), name="R2 "+model+hand,
+                    model=model, doorHinge=hand, material="SECC", thickness="1.5",
+                    dimensions=dict(width=str(width), height="800", depth="250")))
+                row = db.execute("SELECT * FROM engineering_model_projects WHERE id=?", (uid,)).fetchone()
+                draft = json.loads(row["draft"])
+                part = dict(id=ROOF, kind="accessory", version=1, code="FJ.FYD.400.250", name="roof",
+                            specification="test", unit="件", perUnit=1, cabinetMount=dict(model=model, roofRevision=2))
+                draft["parts"] = [part]
+                stored = projects.save_draft(db, row, None, dict(version=row["draft_version"],
+                                             base=json.loads(row["draft_base"]), value=draft))
+                self.assertEqual(stored["value"]["parts"][0]["cabinetMount"], part["cabinetMount"])
+                def preview(value):
+                    return projects.preview_assembly(db, COMPANY, "zhou", uid, value)
+                sheet = preview(stored["value"])
+                self.assertEqual(sheet["trialIssues"], [])
+                outfit = sheet["fixingPlan"]["outfit"]
+                p, = outfit["parts"]
+                self.assertEqual((p["roofRevision"], p["width"], p["depth"], p["height"]), (2, width+10, 270, 50))
+                self.assertEqual((p["pitchX"], p["pitchY"], p["roofSeat"]["drop"]), (width-41, 145, 15.5))
+                self.assertEqual(outfit["totalHeight"], 834.5)
+                self.assertEqual([q["length"] for q in p["structure"]["plates"]], [222, 222])
+                self.assertEqual({(a["x"], a["y"], a["source"]) for a in p["points"]},
+                    {(x, y, "off") for x in (20.5, width-20.5) for y in (71.5, 216.5)})
+                self.assertFalse(outfit["pending"] or outfit["approved"] or sheet["fixingPlan"]["holes"])
+                delta = sheet["fixingPlan"]["settings"]
+                delta["outfit"].update(weldRear=0, weld=dict(across=5, along=-20, drill=True, diameter=8))
+                self.assertEqual(preview(dict(draft, fixingSettings=delta))["fixingPlan"]["outfit"]["parts"], [p])
+                for bad in (dict(roofRevision=1), dict(roofRevision=3), dict(roofRevision=2, moves=POSE)):
+                    with self.assertRaises(Problem):
+                        preview(dict(draft, parts=[dict(part, cabinetMount=dict(model=model, **bad))]))
+                removed = preview(dict(draft, parts=[]))
+                self.assertNotIn(ROOF, [r["id"] for r in removed["rows"]])
+                self.assertFalse(removed.get("fixingPlan", {}).get("outfit", {}).get("parts"))
+        self.assertEqual(self.targets(), ["AE-101"])
 
     def test_local_project_uses_existing_holes_and_never_publishes(self):
         db = self.db

@@ -31,6 +31,13 @@ CREATE TABLE IF NOT EXISTS material_mount_reviews(
  PRIMARY KEY(company,item,scope,revision),
  FOREIGN KEY(company,item) REFERENCES price_catalog(company,id)
 );
+-- A shared trial is never a release, a single-door review or a project override.
+CREATE TABLE IF NOT EXISTS material_mount_trials(
+ company TEXT NOT NULL, item TEXT NOT NULL, family TEXT NOT NULL, revision INTEGER NOT NULL,
+ fingerprint TEXT NOT NULL, actor TEXT NOT NULL, created TEXT NOT NULL, detail TEXT NOT NULL,
+ PRIMARY KEY(company,item,family,revision),
+ FOREIGN KEY(company,item) REFERENCES price_catalog(company,id)
+);
 """
 SCOPES = {"AE-101:left": ("AE-101", "left"), "AE-101:right": ("AE-101", "right"),
           "AE-202": ("AE-202", "both")}
@@ -591,6 +598,9 @@ def save_parameters(db, company, data, actor, now):
 
 
 def trial(db, company, data, roots=None):
+    if data.get("operation") == "roofStandard":
+        import mount_roof_standard
+        return mount_roof_standard.review(db, company, data, roots)
     if data.get("operation") == "profile":
         return mount_profiles.review(db, company, data)
     if data.get("operation") == "libraryAudit":
@@ -710,6 +720,9 @@ def check_moves(row, moves, case):
 
 
 def save(db, company, data, actor, now, roots=None):
+    if data.get("operation") == "roofStandard":
+        import mount_roof_standard
+        return mount_roof_standard.review(db, company, data, roots, actor, now)
     if data.get("operation") == "profile":
         return mount_profiles.review(db, company, data, actor, now)
     if data.get("operation") == "followers":

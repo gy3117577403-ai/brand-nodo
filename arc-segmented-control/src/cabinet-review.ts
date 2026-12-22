@@ -204,7 +204,9 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   if(a?.pending)report("待核","内门或资料盒固定点");
   if(f?.outfit?.pending)report("待核","外装件孔组");
   const canopy=f?.outfit?.parts.find(q=>q.kind==="weld");
-  if(canopy)report("待核",canopy.left!=null?"焊接防雨顶按参数规则定位，安装孔待独立核对":"焊接防雨顶孔距沿用总装，较流程图小 25 mm",undefined,"top");
+  if(canopy)report("待核",canopy.roofRevision
+    ?"焊接防雨顶 R"+canopy.roofRevision+" · 孔距 "+canopy.pitchX+" × "+canopy.pitchY+" mm，安装孔待独立核对"
+    :canopy.left!=null?"焊接防雨顶按参数规则定位，安装孔待独立核对":"焊接防雨顶孔距沿用总装，较流程图小 25 mm",undefined,"top");
   for(const v of [...l?.notes??[],...f?.outfit?.notes??[]])report("待核",v);
   for(const q of f?.crossbars?.parts??[])report("待核",q.name+(q.supports?" 侧支承试装":" 仅设安装点")+" · 高 "+q.centre[2]+" mm");
   const {suggested,minimum}=sizing(s);

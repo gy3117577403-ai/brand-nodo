@@ -104,7 +104,8 @@ export function outfitMesh(m:Mount,spec:Spec){
     cap.position.set(-w/2,-(n%2?frame?.width??spec.width-1:frame?.depth??spec.depth-20)/2,-h/2);
     cap.rotation.x=half;cap.userData.feature="cover/"+p.side;
   }else if(p.kind==="weld"){
-    const low=p.low??25,rise=h-low,angle=Math.atan2(rise,d),t=p.structure?.skin??p.skin??1.5,z=spec.height,notch=p.structure?.notch??45;
+    const low=p.low??25,rise=h-low,angle=Math.atan2(rise,d),t=p.structure?.skin??p.skin??1.5,notch=p.structure?.notch??45;
+    const z=spec.height-(p.roofSeat?.drop??0);
     // Clip the sloped sheet to the nominal end planes, keeping its gauge normal
     // to the roof. Rotating a flat rectangle around its underside overhangs the datum.
     const drawn=p.structure?.schema===2;

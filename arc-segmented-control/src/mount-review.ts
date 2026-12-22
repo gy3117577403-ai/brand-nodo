@@ -32,7 +32,7 @@ export type ProjectTrial={
   apply:(item:PriceRecord,moves:Changes)=>void;
 };
 export type TrialRequest={id?:string;scope:string;project?:ProjectTrial};
-export type Subject={tryScope?:boolean;project?:ProjectTrial;item:PriceRecord;scope:string;entry:ReviewCase;area:string;place:string;type:string;
+export type Subject={tryScope?:boolean;project?:ProjectTrial;roofTrial?:import("./mount-roof-standard").TrialRule;item:PriceRecord;scope:string;entry:ReviewCase;area:string;place:string;type:string;
   state:State;current?:RecordEntry;rule?:Rule;ready:boolean;reason:string;usage:string[];key:string};
 
 export async function loadLibrary(signal:AbortSignal){

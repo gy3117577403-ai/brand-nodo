@@ -548,7 +548,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
           const cx=p.left==null?width/2:m.x+(m.editionPose?.[0]??0);
           const cy=p.left==null?(depth+20)/2:p.front+p.depth/2+(m.editionPose?.[1]??0);
           for(const i of [-1,1])for(const j of [-1,1])include(new T.Vector3(cx+i*p.width/2,
-            cy+j*p.depth/2,p.face==="top"?height+p.height:-p.height));
+            cy+j*p.depth/2,p.face==="top"?height+p.height-(p.roofSeat?.drop??0):-p.height));
         }
         if(m.fix?.kind==="wall")for(const side of [-1,1])include(new T.Vector3(m.x+side*50,depth+47,m.y+side*50));
         if (m.hardware === "ring") include(new T.Vector3(m.x,(depth+20)/2,height+57));

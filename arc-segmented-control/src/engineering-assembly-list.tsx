@@ -16,7 +16,7 @@ import {specPin} from "./ae-layout-advice";
 import {rails} from "./interior-layout";
 import {drawings,faceName,mirrored,span,type Vent} from "./panel-layout";
 import type {PriceRecord} from "./price-library-api";
-import {assemblySide} from "./assembly-layout";
+import {assemblySide,localRoof} from "./assembly-layout";
 import {mm} from "./ae-linkage";
 import {describeRule} from "./standard-config";
 import "./engineering-assembly-list.css";
@@ -68,7 +68,7 @@ function Line({entry,selected,choose,hover,actions,parent,review,paused,secondar
       data-peer={secondary||undefined} data-paused={paused||undefined} data-child={related||!!row?.mountLink?.instances?.some(i=>i.frame)||undefined} onMouseEnter={()=>hover(entry.id)} onMouseLeave={()=>hover()}>
       <button type="button" className="asm-pick" aria-pressed={selected}
         aria-keyshortcuts={del?"Delete Shift+F10":"Shift+F10"}
-        title={[name,row?.specification,risk].filter(Boolean).join(" · ")} onClick={choose}
+        title={[name,row?.specification,row&&localRoof(row)?"仅本柜试装":"",risk].filter(Boolean).join(" · ")} onClick={choose}
         onDoubleClick={actions.find(a=>a.label==="定位")?.run}
         onKeyDown={e=>{
           if(e.key!=="ContextMenu"&&!(e.key==="F10"&&e.shiftKey))return;
@@ -134,7 +134,7 @@ function describeEntry(row:BomRow,p:Props):Entry {
   const lock=isLock(row.code),rod=parts[0]?.direction;
   const related=!!(row.lockFollower||row.innerFollower||rod);
   const custom=!!(explicit||rowEdit(sheet,row)||lock&&lockMode(sheet)!=="stock");
-  const source=related?"联动":explicit?"选配":custom?(row.source==="改量"&&!lock?"改量":row.source==="替换"?"已更换":"手动"):
+  const source=localRoof(row)?"仅本柜":related?"联动":explicit?"选配":custom?(row.source==="改量"&&!lock?"改量":row.source==="替换"?"已更换":"手动"):
     row.standard?"标配":row.source;
   const name=rod?(rod===1?"上锁杆":"下锁杆")+" "+row.code.slice(-3):row.name;
   return {id:row.id,name,source,qty:String(row.perUnit),row,parts,related,lock,custom,
@@ -371,6 +371,7 @@ export function AssemblyList(p:Props){
   )}</div>;
   const fields=entry&&<div key={String(p.positioning)+"-"+entry.id} className="ae-selection-fields">
       {entry.risk&&<div className="asm-risk" role="status">{entry.risk}</div>}
+      {row&&localRoof(row)&&<div className="asm-pair"><span>装配范围</span><span>仅本柜试装</span></div>}
       {entry.target.startsWith("control/")&&<div className="asm-pair"><span>安装设置</span><span>门控与照明</span></div>}
       {entry.vent&&entry.ventIndex!=null&&<VentFields v={entry.vent} index={entry.ventIndex} sheet={sheet}/>}
       {parent&&<div className="asm-pair"><span>随主件联动</span>

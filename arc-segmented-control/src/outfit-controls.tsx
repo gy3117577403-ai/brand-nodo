@@ -33,14 +33,21 @@ export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,
   const turn=mounts.find(m=>m.hardware==="base")?.editionPose?.[5]??0;
   const issue=problems[0]||p.warning;
   const holeCount=p.points.filter(a=>a.source!=="off").length;
+  const pinned=!!p.roofRevision;
   return <div className="outfit-detail" aria-busy={busy}>
     {!studio&&<div className="outfit-title">
-      <strong>{outfitNames[key]}</strong><span>总高 {plan.totalHeight} mm</span></div>}
+      <strong>{outfitNames[key]}{pinned&&" · R"+p.roofRevision}</strong><span>总高 {plan.totalHeight} mm</span></div>}
     <div className="outfit-size"><span>宽 × 深 × 高</span><b>{p.width} × {p.depth} × {p.height}</b> mm</div>
+    {pinned&&!p.invalid&&p.roofSeat&&<>
+      <div className="outfit-size"><span>固定板孔距</span><b>{p.pitchX} × {p.pitchY}</b> mm</div>
+      <div className="outfit-size"><span>总成下移</span><b>{p.roofSeat.drop}</b> mm</div>
+      <div className="outfit-size"><span>固定板长度</span><b>{p.supportLength}</b> mm</div>
+      <small>柜顶拟开 {p.points.length} × Ø{p.points[0]?.diameter} mm · 仅定位，未下发加工</small>
+    </>}
     {floor&&plan.fixedHeight&&<small>底座高度沿用清单规格</small>}
     {floor&&edit&&!plan.fixedHeight&&<label className="outfit-number">底座高度
       <Value value={p.height} label="底座高度" min={85} max={2000} change={height=>change({height,...(p.left!=null?{heightOverride:true}:{})})}/>mm</label>}
-    {!floor&&edit&&<label className="outfit-number">后伸量
+    {!floor&&edit&&!pinned&&<label className="outfit-number">后伸量
       <Value label="防雨顶后伸量" min={0} max={key==="weld"?20:30.1}
         value={key==="weld"?setup.weldRear:setup.slopeRear} change={v=>change(key==="weld"?{weldRear:v}:{slopeRear:v})}/>mm</label>}
     {floor&&!studio&&!!covers.length&&<div>
@@ -59,7 +66,7 @@ export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,
       {edit&&covers.length<4&&<small>选中盖板，点空闲面换位</small>}
     </div>}
     {issue&&<div className="outfit-alert" role="status"><AlertTriangle/>{issue}</div>}
-    {!p.invalid&&<details className="outfit-advanced">
+    {!p.invalid&&!pinned&&<details className="outfit-advanced">
       <summary>安装孔设置 <span>{field.drill?holeCount+" × Ø"+field.diameter:"不开新孔"}</span></summary>
       <fieldset disabled={!edit||busy}>
         <label>新增安装孔<input type="checkbox" checked={field.drill} onChange={e=>update({drill:e.target.checked})}/></label>
@@ -74,7 +81,7 @@ export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,
         {edit&&<button type="button" onClick={()=>update(defaultOutfit[key])}><RotateCcw/>恢复图纸孔距</button>}
       </fieldset>
     </details>}
-    {review&&edit&&(plan.pending||plan.approved)&&<button type="button" className="outfit-approve"
+    {!pinned&&review&&edit&&(plan.pending||plan.approved)&&<button type="button" className="outfit-approve"
       disabled={!!problems.length||busy} aria-pressed={plan.approved} onClick={()=>{
         if(plan.approved){change({});return;}
         const summary=plan.parts.filter(b=>b.points.some(v=>v.source==="preview")).map(b=>

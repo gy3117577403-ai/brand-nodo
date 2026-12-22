@@ -143,6 +143,28 @@ def resolve(p, rules, turn=0):
                 plates=plates,issues=issues,pending=pending,drawingMatch=match,
                 xs=sorted(q["axis"] for q in plates),ys=[y0,y0+a["pitch"]])
 
+def plate_seat(part, width, depth, turn, mm):
+    """Seat the two upper flanges on the top face. Positive drop lowers the whole weldment."""
+    structure = part["structure"]
+    plates, issues = structure["plates"], structure["issues"]
+    levels = [mm(q["height"]-q["gauge"]) for q in plates]
+    if turn != 2 or any(q["bearing"] != "top" for q in plates) or levels[0] != levels[1]:
+        issues.append("请核对排水方向和两块固定板的带孔面高度")
+    drop = levels[0]
+    # Only the skirt and the outside return legs extend below cabinet height.
+    overhang = min(-part["left"], part["left"]+part["width"]-width)
+    side = mm(overhang - max(q["edge"]+q["gauge"] for q in plates))
+    rear = mm(part["front"]+part["depth"]-depth-structure["skin"])
+    front = mm(part["height"]-part["low"]-drop)
+    if side <= 0:
+        issues.append("固定板折边没有避开柜侧，请核对每侧外伸和板厚")
+    if rear <= 0:
+        issues.append("后沿折边没有避开柜背，请核对向后外伸和顶盖板厚")
+    if front <= 0:
+        issues.append("前沿折边未高出柜顶，请核对坡面高差和固定板高度")
+    return dict(drop=drop, side=side, rear=rear, front=front)
+
+
 def review(db,company,data,roots,case,refs,active,dims,actor,now):
     """Preview the exact project edition. Nothing is persisted on an ordinary trial."""
     import mount_reviews as reviews

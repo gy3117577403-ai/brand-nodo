@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { difference, type CabinetEditor } from "./assembly-choices";
+import { localRoof } from "./assembly-layout";
 import {activeHoles} from "./hole-policy";
 import { previewAssembly, previewLocalBom, type CabinetDraft } from "./engineering-api";
 import { matchesCabinet } from "./fitting-geometry";
 import { getSpec } from "./fitting-layout";
 import type { LockPlan, LockRules } from "./lock-pattern";
 import { AssemblyScene } from "./automatic-assembly";
-import { useFittingData } from "./fitting-data";
+import { fittingCandidate, useFittingData } from "./fitting-data";
 import type { Sheet } from "./bom-data";
 import type { MeshData, TrialItem } from "./fitting-layout";
 
@@ -67,7 +68,15 @@ export function EngineeringAssembly({live,retryLive,project,onApply,replace,star
   // Draft model is already known. Fetch its eligible materials while resolving the
   // project BOM. Archived jobs still use the model on their own frozen revision.
   const model=sheet?.spec.model??draft?.model;
-  const {records,status}=useFittingData(model?{model}:undefined,!!model);
+  const {records:catalog,status}=useFittingData(model?{model}:undefined,!!model,"project");
+  const preview=sheet || (draft && result?.project===project && result.sheet?.spec.model===draft.model ? result.sheet : undefined);
+  const records=useMemo(()=>{
+    // Secondary views can recalculate placements from these records. Include
+    // just the installed local model, never a different or newer catalogue entry.
+    const roof=preview?.rows.find(localRoof);
+    return catalog.filter(m=>fittingCandidate(m) || (roof && m.id===roof.id && m.code===roof.code &&
+      m.modelCode===roof.modelCode && m.version===roof.modelVersion && m.fitting && m.meshUrl));
+  },[catalog,preview]);
   const previous=useRef<{sheet:Sheet;project:string}|undefined>(undefined);
   const [notice,notify]=useState<string[]>();
   useEffect(()=>{
@@ -89,11 +98,10 @@ export function EngineeringAssembly({live,retryLive,project,onApply,replace,star
       <button type="button" onClick={()=>{update(undefined);if(draft)retryLive();else retry(n=>n+1);}}>重试</button></div>
     {fallback}
   </>;
-  const preview=sheet || (draft && result?.project===project && result.sheet?.spec.model===draft.model ? result.sheet : undefined);
   if(!preview) return <div className="eng-plate-empty" role="status">正在匹配柜型与装配件…</div>;
   const spec=getSpec({model:preview.spec.model,dimensions:preview.spec,doorHinge:preview.spec.hinge});
   const editable=draft&&!readOnly;
-  return <AssemblyScene sheet={preview} refreshing={!sheet} items={items} records={records} status={status}
+  return <AssemblyScene sheet={preview} refreshing={!sheet} items={items} records={records} projectCatalog={catalog} status={status}
     engineering={{project,draft:editable?draft:undefined,apply:onApply,replace,startEdit,undo,refreshMounts:editable?retryLive:undefined,
       revision:draft?undefined:revision,frozen:!!frozen&&!draft,notice,dismiss:()=>notify(undefined)}}
     reviewOpen={reviewOpen} onReviewClose={onReviewClose}

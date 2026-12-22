@@ -475,7 +475,13 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             need(trial_item is None and mount_trial is None and items.get(part["id"], {}).get("code") == part["code"],
                  "请核对本柜试装物料及版本。", 409)
             trial_item = part["id"]
-            mount_trial = (trial_item, dict(number=0, local=True, moves=local["moves"], version=part["version"], count=1))
+            if "roofRevision" in local:
+                import mount_roof_standard
+                correction = mount_roof_standard.project_edition(
+                    db, company, trial_item, mount_editions.scope_of(spec), local["roofRevision"])
+            else:
+                correction = dict(number=0, local=True, moves=local["moves"], version=part["version"], count=1)
+            mount_trial = (trial_item, correction)
     if trial_item is not None:
         ae_fixings.ae_outfit.prepare_trial(items, info, trial_item, spec["model"])
     if spec["model"] in standards.AE["doors"]:

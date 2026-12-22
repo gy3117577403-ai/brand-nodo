@@ -11,7 +11,16 @@ export const label = (p:PriceRecord) => p.fitting?.trialLock
   ? "MS813 " + (p.modelCode.endsWith("ZINC") ? "锌合金" : "不锈钢") : p.name;
 export const asTrial = (m:PriceRecord):TrialItem => ({ id:m.id, name:m.name, version:m.version, perUnit:1 });
 export type Pending = Record<string, Rules>;
-export function useFittingData(context?:ModelContext,enabled=true) {
+export const fittingCandidate=(m:PriceRecord)=>m.fitting && m.meshUrl && (m.applicable!==false || m.modelHistory?.length);
+
+// Keep the server's model metadata for diagnostics and for already installed
+// project parts. The candidate list is still filtered for normal selection.
+export async function loadModelCatalog(context:ModelContext|undefined,signal:AbortSignal) {
+  const lists=await Promise.all(modelKinds.map(kind=>loadPrices(kind,context,signal)));
+  return lists.flatMap(list=>list.items);
+}
+
+export function useFittingData(context?:ModelContext,enabled=true,scope:"picker"|"project"="picker") {
   const [records,setRecords] = useState<PriceRecord[]>([]);
   const [status,setStatus] = useState("正在加载物料…");
   const key = JSON.stringify(context);
@@ -21,16 +30,16 @@ export function useFittingData(context?:ModelContext,enabled=true) {
     const controller = new AbortController();
     loaded(undefined);
     setStatus("正在加载物料…");
-    Promise.all(modelKinds.map(kind => loadPrices(kind, key && JSON.parse(key),controller.signal)))
-      .then(lists => {
+    loadModelCatalog(key && JSON.parse(key),controller.signal)
+      .then(catalog => {
         if (controller.signal.aborted) return;
-        const next = lists.flatMap(list => list.items).filter(m => m.fitting && m.meshUrl && (m.applicable !== false || m.modelHistory?.length));
+        const next = scope==="project" ? catalog : catalog.filter(fittingCandidate);
         setRecords(next);
         loaded(key);
         setStatus(next.length ? "" : "暂无可试装的计件模型");
       }).catch(e => { if (!controller.signal.aborted) setStatus(e.message); });
     return () => controller.abort();
-  },[key,enabled]);
+  },[key,enabled,scope]);
   return { records:enabled&&loadedKey===key?records:[],setRecords,status };
 }
 

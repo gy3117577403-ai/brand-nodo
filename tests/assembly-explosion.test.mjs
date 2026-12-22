@@ -323,6 +323,53 @@ test("AE-101 · 选配盖板跟随焊件，第四级单独分离并核对实际�
   assert.equal(f.check()[0].result,"缺件");
   assert.equal(f.check({errors:{[cover.id]:"模型读取失败"}})[0].result,"待确认");
 });
+function localCanopy(){
+  const item={...record(outfitCodes.weld,outfitCodes.weld),applicable:false,targets:["AE-101"]};
+  const sheet=sample("AE-202",[[item]]);
+  sheet.rows[0].mountEdition={number:0,revision:0,local:true,version:1,count:1,moves:{"0":[0,0,0,0,0,2]}};
+  const roof={kind:"weld",index:0,item:item.id,face:"top",gauge:1.5,width:1010,depth:270,
+    height:50,front:0,pitchX:959,pitchY:120,issue:"",points:[]};
+  sheet.fixingPlan={stations:[],settings:defaultFixing,wrap:1.5,outfit:{parts:[roof]}};
+  return {item,sheet};
+}
+
+test("AE-202 · 仅本柜防雨顶按试装方向装入整柜和爆炸视图，移出后不沿用",t=>{
+  const {item,sheet}=localCanopy();
+  const f=fixture(t,sheet,{records:[item]}),[mount]=f.plan.mounts;
+  assert.deepEqual(f.plan.checks,[]);
+  assert.equal(f.plan.mounts.length,1);
+  assert.deepEqual(mount.editionPose,[0,0,0,0,0,2]);
+  assert.deepEqual([mount.outfit.width,mount.outfit.depth,mount.outfit.pitchY],[1010,270,120]);
+  assert.equal(mount.outfit.roofSeat,undefined);
+  assert.ok(fixedToBody(mount));
+  const c=f.input(),rows=checkAssembly(c),tree=assemblyTree(f.plan.spec,c.reading,rows);
+  assert.equal(rows.length,1);
+  assert.equal(tree.nodes.get(itemId(rows[0])).parent.name,"防雨顶总成");
+  assert.equal(item.applicable,false);
+  assert.deepEqual(item.targets,["AE-101"]);
+  sheet.rows=[];
+  assert.equal(planAssembly(sheet,[item]).mounts.length,0);
+});
+
+test("AE-202 · 仅本柜试装不扩大适用柜型，缺模型、版本和定位问题分别提示",()=>{
+  const {item,sheet}=localCanopy();
+  function reason(record,source=sheet){
+    const result=planAssembly(source,[record]);
+    assert.equal(result.mounts.length,0);
+    return result.checks[0].reason;
+  }
+  assert.match(reason({...item,meshUrl:null}),/文件缺失/);
+  assert.match(reason({...item,modelStatus:"restricted",meshUrl:null}),/无权/);
+  assert.match(reason({...item,version:2}),/版本不一致/);
+  assert.match(reason(item,{...sheet,fixingPlan:undefined}),/装配规则/);
+  const row=sheet.rows[0];
+  row.mountEdition.version=2;
+  assert.match(reason(item),/未关联/);
+  delete row.mountEdition;
+  assert.match(reason(item),/未关联/);
+  assert.equal(planAssembly(sheet,[{...item,applicable:true}]).mounts.length,1);
+});
+
 test("AE-101 · 防雨顶先整体抬升，再拆支架，只有一条配料",t=>{
   const item=record(outfitCodes.weld,outfitCodes.weld),sheet=sample("AE-101",[[item]]);
   sheet.spec.depth=300;

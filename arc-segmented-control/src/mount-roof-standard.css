@@ -1,0 +1,10 @@
+.standard-roof .standard-heading,.standard-roof .standard-heading>span{display:flex;align-items:center;gap:6px}
+.standard-roof .standard-heading{justify-content:space-between;padding:9px 0 5px}
+.standard-roof .standard-heading>span,.standard-roof small,.standard-roof .standard-note{font-weight:400;color:var(--mr-sub);font-size:12px}
+.standard-roof .standard-heading svg{width:14px;height:14px}
+.standard-roof .standard-dims>div{grid-template-columns:1.2fr 1fr 1fr}
+.standard-roof .br-grid>button{cursor:pointer}
+.standard-roof .br-grid>button[aria-pressed=true],.standard-roof .br-grid>button:hover{background:var(--mr-mark);color:var(--mr-main)}
+.standard-roof .standard-note{line-height:1.65}
+.standard-roof .br-status{max-width:68%}
+@media(max-width:780px){.standard-roof .br-status{max-width:100%}}

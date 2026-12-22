@@ -1,8 +1,9 @@
 import { followTask } from "./work-progress";
 import { WorkProgress } from "./task-center";
-import {planAssembly} from "./assembly-layout";
+import {missingRecord,planAssembly} from "./assembly-layout";
 import {inspectCabinet} from "./cabinet-review";
-import {loadPrices,modelKinds,type PriceRecord} from "./price-library-api";
+import type {PriceRecord} from "./price-library-api";
+import {loadModelCatalog} from "./fitting-data";
 import type {Sheet} from "./bom-data";
 import {CutDialog} from "./ae-cut-dialog";
 import {trialFixings} from "./fixing-layout";
@@ -257,6 +258,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const historicalRevision = Boolean(revision && revision.revision !== current?.revision);
   const historical = task?.state === "superseded" || historicalRevision;
   const visibleDraft = historicalRevision ? null : draft;
+  const roofMount = useMemo(()=>local && visibleDraft?.model
+    ? {model:visibleDraft.model,roofRevision:2 as const} : undefined, [local,visibleDraft?.model]);
   const draftModel = !local && visibleDraft && showDraftModel ? working : undefined;
   const earlierPreview = Boolean(draftModel && (draftModel.draftVersion !== draftSync.version || draftSync.status !== "saved"));
   const mainPreview = draftModel ?? revision ?? (local && !historicalRevision ? working : undefined);
@@ -765,7 +768,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   function inspectDraft(d:Pick<CabinetDraft,"parts"|"holes"|"sheetStock"|"lockRules"|"hingeSettings"|"holeReview">,s:Sheet){
     const plan=planAssembly(s,library.current,d.parts,false,d.sheetStock.door?.thickness,s.linkage?.settings,d.lockRules,activeHoles(d),false,d.hingeSettings);
     const rows=inspectCabinet(s,plan,activeHoles(d)).notes;
-    return library.current.length?rows:rows.filter(n=>!n.text.includes("模型不可用")&&!/已装 0 \//.test(n.text));
+    return library.current.length?rows:rows.filter(n=>!n.text.includes(missingRecord)&&!/已装 0 \//.test(n.text));
   }
   const [notes,report]=useState<Note[]>([]);
   const [revealed,reveal]=useState(false);
@@ -824,13 +827,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   useEffect(()=>{
     if(!holeMode||!visibleDraft||library.current.length)return;
     const ctl=new AbortController();
-    Promise.all(modelKinds.map(kind=>loadPrices(kind,{model:visibleDraft.model},ctl.signal))).then(lists=>{
+    loadModelCatalog({model:visibleDraft.model},ctl.signal).then(catalog=>{
       if(ctl.signal.aborted)return;
-      library.current=lists.flatMap(v=>v.items).filter(v=>v.applicable!==false&&v.meshUrl&&v.fitting);
+      library.current=catalog;
       check(n=>n+1);
     }).catch(()=>{/* The assembly panel supplies its own retry if the catalog is offline. */});
     return ()=>ctl.abort();
-  },[holeMode,!!visibleDraft,visibleDraft?.model]);
+  },[holeMode,!!visibleDraft,visibleDraft?.model,taskId]);
   useEffect(()=>{
     if(!locks?.sheet||!visibleDraft||!holeMode&&!revealed)return;
     report(inspectDraft(visibleDraft,locks.sheet));
@@ -1154,7 +1157,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
-          <CabinetParts pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft,apply:edit}:undefined}
+          <CabinetParts pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft,roofMount,apply:edit}:undefined}
             replaceRef={replaceRef} onTrial={openTrial} onLocateFix={id=>{
             setShowDraftModel(true);setModelMode("cabinet");setAutomatic(true);selectTrial(id);
           }} model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}
