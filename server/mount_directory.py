@@ -214,15 +214,17 @@ def snapshot(db, company, models=None):
 
 
 def directory(db, company):
-    from mount_stud_rule import registered, earth_registered, inner_registered, entry_registered
+    from mount_stud_rule import registered, earth_registered, inner_registered, entry_registered, flat_entry_registered
     models = {}
     data, links = snapshot(db, company, models)
     stud_rule = registered(db, company)
     earth_rule = earth_registered(db, company)
     inner_rule = inner_registered(db, company)
     entry_rule = entry_registered(db, company)
+    flat_rule = flat_entry_registered(db, company)
     return dict(groups=data["groups"], places=data["places"], links=links,
                 **({"entryRule": entry_rule} if entry_rule else {}),
+                **({"flatEntryRule": flat_rule} if flat_rule else {}),
                 **({"studRule": stud_rule} if stud_rule else {}),
                 **({"earthRule": earth_rule} if earth_rule else {}),
                 **({"innerPostRule": inner_rule} if inner_rule else {}),

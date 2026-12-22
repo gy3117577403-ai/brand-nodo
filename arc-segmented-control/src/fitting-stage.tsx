@@ -924,6 +924,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         if(props.spotlight.wide){
           az=spec.hinge==="right"?-.42:.42;
           pitch=.22;
+        }else if(key==="entry"&&spec.structure?.entry?.rule?.direction==="outside"){
+          // Sight through the plinth opening so its lower flange cannot mask the rear welds.
+          az=.03;
+          pitch=-1.49;
         }else if(props.spotlight.review&&!contact&&selected&&!fixedToBody(selected)){
           az=(selected.rule.side==="inside"?Math.PI:0)+(selected.hand==="right"?.28:-.28);
           pitch=.12;

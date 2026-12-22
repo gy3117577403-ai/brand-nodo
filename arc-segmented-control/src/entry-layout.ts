@@ -5,12 +5,13 @@ import type {CabinetHole} from "./engineering-api";
 
 export const rule=profile.entry;
 export type Plate=typeof rule.plate;
-export type EntryRule=typeof profile.entryRule;
+export type EntryRule=typeof profile.entryRule|typeof profile.flatEntryRule;
 export type Template=EntryRule["templates"][number];
 export type Config={standard?:string;revision?:number;plates:Plate[];sync:boolean;cut:boolean;approved?:string};
 export type Mark={x:number;y:number;u:number;v:number};
-export type Panel=Mark&{width:number;depth:number;clearWidth:number;clearDepth:number;points:Mark[];issue:string};
-export type Plan={standard?:Template;rule?:EntryRule;hold?:string;config:Config;plates:Panel[];holes:CabinetHole[];marks:Mark[];issues:string[];check:string;
+export type Panel=Mark&{openingY?:number;width:number;depth:number;clearWidth:number;clearDepth:number;points:Mark[];issue:string};
+export type FrameWindow={left:number;right:number;front:number;rear:number;unsupported:boolean};
+export type Plan={frameWindow?:FrameWindow|null;standard?:Template;rule?:EntryRule;hold?:string;config:Config;plates:Panel[];holes:CabinetHole[];marks:Mark[];issues:string[];check:string;
   pending:boolean;kits:{name:string;unit:string;perUnit:number}[]};
 export type Handle="move"|"left"|"right"|"front"|"rear";
 export type View="whole"|"bottom"|"explode"|"holes";
@@ -98,4 +99,4 @@ export function layout(s:Spec,cfg:Config,manual:CabinetHole[]=[],fixture?:Fixing
   });
   return {plates,config:cfg,issues,base,obstacles,gap};
 }
-export type Layout=ReturnType<typeof layout>;
+export type Layout=ReturnType<typeof layout>&Pick<Plan,"frameWindow">;

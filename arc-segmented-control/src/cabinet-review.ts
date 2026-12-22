@@ -83,8 +83,14 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
   for(const row of e?.holes??[])hole(row,row.type==="rectangle"?"进线口":"进线板固定",e!.pending);
   for(const q of e?.marks??[])add("种焊","bottom","进线板",q.u,q.v,"螺柱",e!.pending);
   for(const q of e?.plates??[])if(!e!.config.cut||!e!.check){
-    add("定位","bottom","进线口",q.u,q.v,"试装",false,"",q.clearWidth,q.clearDepth,"rectangle");
-    for(const pt of q.points)add("定位","bottom","进线板",pt.u,pt.v,"固定点");
+    const v=q.openingY==null?q.v:mm(q.v+q.y-q.openingY);
+    add("定位","bottom","进线口",q.u,v,"试装",false,"",q.clearWidth,q.clearDepth,"rectangle");
+    const r=e?.rule;
+    for(const pt of q.points){
+      if(r&&"studLength" in r)add("定位","bottom",r.name,pt.u,pt.v,r.thread+" 向柜外种焊 · 待核",false,
+        "",r.studDiameter,r.studDiameter,"circle");
+      else add("定位","bottom","进线板",pt.u,pt.v,"固定点");
+    }
   }
   for(const q of l?.marks??[])add(l!.config.mark&&!l!.issues.length?"种焊":"定位","top",q.owner,q.u,q.v,"M6×16",l!.pending);
   for(const [i,q] of (l?.config.leaves??[]).entries()){

@@ -23,6 +23,7 @@ export function EntryEditor({entry,spec:input,source,sheet,resize,close,requestE
   const core=source.structurePlan!,link=source.linkage!;
   const spec=useMemo(()=>({...input,structure:core,gauge:core.gauge.door}),[input,core]);
   const fixed=core.entry?.standard?core.entry:undefined;
+  const flat=fixed?.rule?.direction==="outside";
   const editable=!fixed&&(!sheet||!!technical||!!apply);
   const original=fixed?.config??core.config.entry??blank;
   const [cfg,set]=useState<Config>(()=>sheet||fixed?original:preset(spec));
@@ -115,16 +116,16 @@ export function EntryEditor({entry,spec:input,source,sheet,resize,close,requestE
             <EntryStage spec={scene} plan={plan} active={index} view={view} pull={pull}
               pick={choose} edit={editable?change:undefined}/>
             <Switch label="进线视图" items={views} active={view} pick={go}/>
-            {view==="holes"&&p&&<div className="entry-caption">{plan.issues.length?"位置待调整":cfg.cut?holes:"仅定位 · 虚线为开口范围"}</div>}
+            {view==="holes"&&p&&<div className="entry-caption">{plan.issues.length?"位置待调整":flat?"净开口 · 焊点仅定位":cfg.cut?holes:"仅定位 · 虚线为开口范围"}</div>}
           </div>
           <div className="inner-play entry-play">
             {view==="explode"&&a?<><button type="button" onClick={()=>spread(pull?0:1)}>{pull?"装回":"拆开"}</button>
               <input type="range" aria-label="拆开程度" min={0} max={1} step={.01} value={pull} onChange={e=>spread(+e.target.value)}/>
-              <small>底板 · 密封圈 · 盖板 · 紧固件</small></>:
+              <small>{flat?"螺柱留在底板 · 仅拆下盖板":"底板 · 密封圈 · 盖板 · 紧固件"}</small></>:
               view==="bottom"&&p&&editable?<><Move/><small>拖板移动 · 拖边点改大小</small>
                 <button type="button" disabled={a.depth<=0||a.width<=0} onClick={()=>patch({front:(spec.depth-a.depth)/2+10,rear:(spec.depth-a.depth)/2-10,
                   ...(!pair?{side:(spec.width-a.width)/2,inner:(spec.width-a.width)/2}:{})})}>居中</button></>:
-              <small>{!p?"整体底板 · 未加进线板":view==="holes"?"虚线为板边 · 绿色为切口 · 金色为定位":"拖动旋转 · 滚轮缩放"}</small>}
+              <small>{!p?"整体底板 · 未加进线板":view==="holes"?(flat?"金色为焊点 · 底板不穿孔":"虚线为板边 · 绿色为切口 · 金色为定位"):"拖动旋转 · 滚轮缩放"}</small>}
           </div>
         </section>
         <aside className="fit-side">
@@ -136,10 +137,14 @@ export function EntryEditor({entry,spec:input,source,sheet,resize,close,requestE
             {fixed?.standard&&fixed.rule?<div className="entry-fields">
               <strong>{fixed.standard.code} · {count} 块</strong>
               <p>盖板 {a.width} × {a.depth} mm</p>
+              {"frameGap" in fixed.rule?<><p>净开口 {a.clearWidth} × {a.clearDepth} mm · 中心偏后 {fixed.rule.openingShift} mm</p>
+              <p>{fixed.frameWindow?"距后翻边内缘 "+fixed.rule.frameGap:"距底板后沿 "+fixed.rule.rear} mm</p>
+              <p>向柜外 {a.points.length} × {fixed.rule.thread} · 盖板孔 Ø{fixed.rule.bore}</p>
+              <p>{fixed.hold}</p></>:<>
               <p>开口 {a.clearWidth} × {a.clearDepth} mm · R{fixed.standard.opening[2]}</p>
               <p>向柜内成形 · 总高 {fixed.rule.formedHeight} mm</p>
               <p>开口距底板后沿 {fixed.rule.rear} mm</p>
-              <p>每块 {a.points.length} × {fixed.rule.thread} · Ø{fixed.rule.bore} / Ø{fixed.rule.pilot}</p>
+              <p>每块 {a.points.length} × {fixed.rule.thread} · Ø{fixed.rule.bore} / Ø{fixed.rule.pilot}</p></>}
               {pair&&<Switch label="选中进线板" active={String(index)} pick={v=>choose(+v)} items={[["0","左板"],["1","右板"]]}/>}
             </div>:<>
             <fieldset className="entry-choice" disabled={!editable}>

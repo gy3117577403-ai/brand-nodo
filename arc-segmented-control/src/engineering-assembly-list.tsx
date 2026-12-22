@@ -189,7 +189,7 @@ export function AssemblyList(p:Props){
       parts:[],vent,ventIndex:i});
   });
   const bottom=sheet.structurePlan?.entry;
-  if(bottom?.standard)entries.push({id:"entry",target:"entry",name:"凸台底盖板 "+bottom.standard.no+" 号",
+  if(bottom?.standard)entries.push({id:"entry",target:"entry",name:bottom.rule?.direction==="outside"?bottom.rule.name:"凸台底盖板 "+bottom.standard.no+" 号",
     source:"自选",qty:bottom.plates.length+" 块",risk:bottom.issues[0],parts:[]});
   if(foam)entries.push({id:"foam",target:"foam",name:"发泡条 R"+sheet.linkage?.settings.radius,source:"随门",
     qty:loops+" 圈",risk:foam.issue,parts:[]});
@@ -376,8 +376,11 @@ export function AssemblyList(p:Props){
       {entry.id==="entry"&&bottom?.standard&&bottom.rule&&<>
         <div className="asm-pair"><span>盖板</span><span>{bottom.standard.code}</span></div>
         <div className="asm-pair"><span>净开口</span><span>{bottom.standard.opening.slice(0,2).join(" × ")} mm</span></div>
+        {"frameGap" in bottom.rule?<><div className="asm-pair"><span>盖板贴合</span><span>底板外侧 · 厚 {bottom.rule.gauge} mm</span></div>
+          <div className="asm-pair"><span>{bottom.frameWindow?"距后翻边内缘":"距底板后沿"}</span><span>{bottom.frameWindow?bottom.rule.frameGap:bottom.rule.rear} mm</span></div>
+          <div className="asm-pair"><span>向柜外种焊</span><span>盖板孔 Ø{bottom.rule.bore} mm</span></div></>:<>
         <div className="asm-pair"><span>向柜内成形</span><span>总高 {bottom.rule.formedHeight} mm</span></div>
-        <div className="asm-pair"><span>开口距底板后沿</span><span>{bottom.rule.rear} mm</span></div>
+        <div className="asm-pair"><span>开口距底板后沿</span><span>{bottom.rule.rear} mm</span></div></>}
         <div className="asm-pair"><span>每块固定</span><span>{bottom.standard.offsets.length} × {bottom.rule.thread}</span></div>
         <div className="asm-risk">{bottom.hold}</div>
       </>}

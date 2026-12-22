@@ -133,6 +133,17 @@ def weld_marks(item,p):
     return dict(item,marks=marks)
 
 
+def flat_bottom(shape, config):
+    """DDGB: cut the net opening only, without passing studs through the floor."""
+    for x, y in config["centers"]:
+        face = bd.Rectangle(*config["opening"]).face().translate((x, y, -1))
+        punch = bd.Solid.extrude(face, (0, 0, config["steel"]+2))
+        shape = shape.cut(punch).clean()
+        if not shape.is_valid or len(shape.solids()) != 1:
+            raise ValueError("普通底盖板进线口切开后底板不连续。")
+    return shape
+
+
 def formed_bottom(shape, config):
     """Replace only the local flat, maintaining a single connected bottom solid."""
     t = config["template"]
@@ -182,6 +193,9 @@ def models(module):
         braces = sorted(i for i in basic if b and i.startswith("brace_"))
         basic.difference_update(braces)
         parts = original(p,basic) if basic else []
+        if "bottom" in basic and plan(p).get("flatEntry"):
+            floor = next(u for u in parts if u["id"] == "bottom")
+            floor["shape"] = named(flat_bottom(floor["shape"], plan(p)["flatEntry"]), "bottom", floor["color"])
         if "bottom" in basic and plan(p).get("formedEntry"):
             floor = next(u for u in parts if u["id"] == "bottom")
             floor["shape"] = named(formed_bottom(floor["shape"],plan(p)["formedEntry"]),
@@ -292,8 +306,11 @@ def modular(module):
             if plan(p).get(key+"Marks"):
                 for target in (out["cuts"],drawings):
                     target[key]=digest([target[key],"box-weld",plan(p)[key+"Marks"]])
+        if plan(p).get("flatEntry"):
+            parts["bottom"] = digest([parts["bottom"], "flat-entry", plan(p)["flatEntry"]])
         if plan(p).get("formedEntry"):
             parts["bottom"] = digest([parts["bottom"], "formed-entry",plan(p)["formedEntry"]])
+        if plan(p).get("flatEntry") or plan(p).get("formedEntry"):
             for target in (out["projections"],out["cuts"],drawings):
                 target["bottom"] = digest([target.get("bottom"), parts["bottom"]])
         if plan(p).get("bottomMarks"):

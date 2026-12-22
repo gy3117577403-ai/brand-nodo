@@ -8,6 +8,7 @@ from math import ceil
 
 import engineering_openings as openings
 import ae_formed_entry as formed
+import ae_flat_entry as flat
 from material_fittings import AE_PROFILE
 import engineering_hole_checks as hole_checks
 from workspace_common import encoded, need
@@ -18,7 +19,7 @@ MESSAGE = "请核对底部进线板尺寸和固定方式。"
 
 def options(raw):
     if isinstance(raw, dict) and "standard" in raw:
-        return formed.selection(raw)
+        return flat.selection(raw) if raw["standard"] == flat.STANDARD["code"] else formed.selection(raw)
     need(isinstance(raw, dict) and raw.keys()-{"approved"} == {"plates","sync","cut"}
          and isinstance(raw["plates"], list) and len(raw["plates"]) in (1, 2)
          and type(raw["sync"]) is bool and type(raw["cut"]) is bool, MESSAGE)
@@ -90,7 +91,8 @@ def plan(sheet, core, manual, fixture):
         return dict(u=mm((w-x if flip else x)-wrap), v=mm(d-wrap-.1-y))
 
     if cfg.get("standard"):
-        return formed.layout(sheet, core, cfg, uv, obstacles, base)
+        module = flat if cfg["standard"] == flat.STANDARD["code"] else formed
+        return module.layout(sheet, core, cfg, uv, obstacles, base)
 
     panels, holes, marks, issues, kits = [], [], [], [], Counter()
     for i, p in enumerate(cfg["plates"]):
@@ -187,7 +189,8 @@ def apply(payload, sheet, initial):
             data["pending"] = True
         return
     if data.get("standard"):
-        formed.apply(payload, sheet, data)
+        module = flat if data["rule"]["family"] == flat.STANDARD["family"] else formed
+        module.apply(payload, sheet, data)
         return
     if data["marks"]:
         params["structureMachining"]["bottomMarks"] = [[p["u"],p["v"]] for p in data["marks"]]
@@ -200,7 +203,7 @@ def describe(data):
     if not data:
         return "整体底板"
     if data.get("standard"):
-        return f'凸台底盖板 {data["standard"]["code"]} × {len(data["plates"])} · {data["hold"]}'
+        return f'{data["rule"]["name"]} {data["standard"]["code"]} × {len(data["plates"])} · {data["hold"]}'
     cfg = data["config"]
     parts = []
     for p, a in zip(cfg["plates"],data["plates"]):
