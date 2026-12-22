@@ -29,7 +29,28 @@ CREATE TABLE IF NOT EXISTS quote_ledger_events(
     after_value TEXT NOT NULL, recorded_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS quote_ledger_events_quote ON quote_ledger_events(quote_id,id);
+CREATE TABLE IF NOT EXISTS quote_ledger_field_changes(
+    event INTEGER PRIMARY KEY REFERENCES quote_ledger_events(id) ON DELETE CASCADE,
+    changes TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS quote_retired_numbers(
+    id TEXT PRIMARY KEY, company TEXT NOT NULL, code TEXT NOT NULL,
+    actor TEXT NOT NULL, retired_at TEXT NOT NULL, UNIQUE(company,code)
+);
 """
+
+
+def code_taken(db, company, code):
+    return bool(db.execute("""SELECT 1 FROM quotes WHERE company=? AND code=?
+        UNION ALL SELECT 1 FROM quote_retired_numbers WHERE company=? AND code=? LIMIT 1""",
+        (company, code, company, code)).fetchone())
+
+
+def highest_number(db, company):
+    return db.execute("""SELECT MAX(CAST(substr(code,2) AS INTEGER)) FROM (
+        SELECT code FROM quotes WHERE company=?
+        UNION ALL SELECT code FROM quote_retired_numbers WHERE company=?)""",
+        (company, company)).fetchone()[0] or 0
 
 
 def scope(db, team_access):
@@ -152,11 +173,13 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def log(db, quote_id, action, before, after):
-    db.execute(
+def log(db, quote_id, action, before, after, *, changes=None):
+    event = db.execute(
         """INSERT INTO quote_ledger_events(quote_id,actor,action,before_value,after_value,recorded_at)
            VALUES(?,?,?,?,?,?)""", (quote_id, db.owner, action, before, after, timestamp()),
     )
+    if changes:
+        db.execute("INSERT INTO quote_ledger_field_changes VALUES(?,?)", (event.lastrowid, encoded(changes)))
 
 
 def change_state(db, quote_id, state):
@@ -222,7 +245,11 @@ def changes(db, company, team_access, data, check_draft, delete_draft):
     return {"items": results}
 
 
-def history(db, company, team_access, quote_id, offset):
+def history(db, company, team_access, quote_id, offset, category=""):
+    categories = {"": "", "batch": "批量修改报价", "print": "批量打印模板",
+                  "download": "导出附件", "upload": "导入附件", "transfer": "调整负责人"}
+    need(category in categories, "无效的操作记录类型。")
+    action = categories[category]
     allowed, values = scope(db, team_access)
     query = f"""
         WITH visible AS (SELECT q.id,q.code FROM quotes q WHERE q.company=? AND (? IS NULL OR q.id=?) AND {allowed}),
@@ -243,19 +270,33 @@ def history(db, company, team_access, quote_id, offset):
         )
         SELECT events.*,COALESCE(a.name,events.actor) AS actor_name FROM events
         LEFT JOIN office_accounts a ON a.id=events.actor
+        WHERE (?='' OR events.action=?)
         ORDER BY julianday(occurred) DESC,event_id DESC LIMIT 51 OFFSET ?
     """
-    rows = db.execute(query, (company, quote_id, quote_id, *values, offset)).fetchall()
+    rows = db.execute(query, (company, quote_id, quote_id, *values, action, action, offset)).fetchall()
+    # Field values only belong in the owner's authenticated, single-record admin log.
+    diffs = {}
+    if quote_id and db.principal and db.principal.role == "admin":
+        event_ids = [int(row["event_id"][7:]) for row in rows[:50] if row["event_id"].startswith("ledger-")]
+        if event_ids:
+            diffs = {"ledger-"+str(i): json.loads(data) for i,data in db.execute(
+                f"""SELECT f.event,f.changes FROM quote_ledger_field_changes f
+                    JOIN quote_ledger_events e ON e.id=f.event JOIN quotes q ON q.id=e.quote_id
+                    WHERE q.company=? AND q.id=? AND q.owner=? AND f.event IN ({','.join('?' for _ in event_ids)})""",
+                (company, quote_id, db.owner, *event_ids))}
     return {"items": [{"id": row["event_id"], "code": row["code"], "actor": row["actor_name"],
+                       **({"changes": diffs[row["event_id"]]} if row["event_id"] in diffs else {}),
                        "action": row["action"], "before": row["before_value"], "after": row["after_value"],
                        "at": row["occurred"]} for row in rows[:50]], "more": len(rows) > 50}
 
 
-def import_rows(db, company, data, register):
+def import_rows(db, company, data, register, *, limit=200):
     rows = data.get("rows")
-    need(isinstance(rows, list) and 0 < len(rows) <= 200, "每次可导入 1 至 200 行报价。")
+    need(isinstance(rows, list) and 0 < len(rows) <= limit, f"每次可导入 1 至 {limit} 行报价。")
     batch = uid(data.get("batch"))
-    customer_data = customers.directory(db, company, db.owner, private=bool(db.principal))
+    # Match register() and the management customer picker for signed-in administrators.
+    owner = None if db.principal and db.principal.role == "admin" else db.owner
+    customer_data = customers.directory(db, company, owner, private=bool(db.principal))
     directory = {}
     for customer in customer_data:
         directory.setdefault(customer["name"].casefold(), []).append(customer)
@@ -295,9 +336,7 @@ def import_rows(db, company, data, register):
             need(len(matched) == 1, "请填写可唯一匹配到现有客户档案的全称。")
             customer = matched[0]
             customers.require_available(customer)
-            duplicate = bool(code and (code in entered_codes or db.execute(
-                "SELECT 1 FROM quotes WHERE company=? AND code=?", (company, code),
-            ).fetchone()))
+            duplicate = bool(code and (code in entered_codes or code_taken(db, company, code)))
             if code:
                 entered_codes.add(code)
             result.update(customer=customer["name"], subject=subject, code=code, duplicate=duplicate)
@@ -323,8 +362,7 @@ def import_rows(db, company, data, register):
     if not apply:
         return {"items": results}
 
-    counter = db.execute("SELECT MAX(CAST(substr(code,2) AS INTEGER)) FROM quotes WHERE company=?",
-                         (company,)).fetchone()[0] or 0
+    counter = highest_number(db, company)
     reserved = {header["code"] for _, header in planned if header["code"]}
     for result, header in planned:
         if not header["code"]:

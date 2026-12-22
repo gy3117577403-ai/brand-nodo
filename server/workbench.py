@@ -56,6 +56,8 @@ import quick_quote
 import quote_calculation
 import quote_flow
 import quote_ledger
+import quote_management
+import quote_uploads
 import quote_members
 import quote_remarks
 from workspace_common import Problem, drawing_point, encoded, need, string, uid
@@ -92,7 +94,8 @@ STATIC = {
     "/staff-directory.js", "/staff-directory.css", "/staff-management.js", "/staff-management.css",
     "/staff-planning.js", "/staff-access.js", "/staff-access.css",
     "/staff-accounts.js", "/staff-accounts.css",
-    "/staff-business.js", "/staff-business.css",
+    "/staff-business.js", "/staff-business.css", "/staff-qr.js",
+    "/sales-workbench/quote-panels.js", "/sales-workbench/quote-panels.css",
     WORKBENCH_PAGE,
     "/costing-inbox.html",
     "/workbench-theme.css",
@@ -312,6 +315,8 @@ def register(db, header, parts):
         403,
     )
     need(not deleted_draft_token(db, qid), "此报价草稿已删除。", 410)
+    need(not db.execute("SELECT 1 FROM quote_retired_numbers WHERE id=?", (qid,)).fetchone(),
+         "此报价草稿已彻底删除。", 410)
     if db.execute("SELECT 1 FROM quotes WHERE id=?", (qid,)).fetchone():
         return documents(db, qid)
     rows = header.get("lines")
@@ -358,10 +363,8 @@ def register(db, header, parts):
         else None
     )
     given_code = info["code"]
-    if db.execute("SELECT 1 FROM quotes WHERE company=? AND code=?", (COMPANY, given_code)).fetchone():
-        highest = db.execute(
-            "SELECT MAX(CAST(substr(code,2) AS INTEGER)) FROM quotes WHERE company=?", (COMPANY,)
-        ).fetchone()[0]
+    if quote_ledger.code_taken(db, COMPANY, given_code):
+        highest = quote_ledger.highest_number(db, COMPANY)
         info["code"] = "S" + str(max(int(given_code[1:]), highest or 0) + 1).zfill(5)
     if db.owner == SUPERVISOR_OWNER:
         info["owner"] = SUPERVISOR
@@ -388,7 +391,9 @@ def register(db, header, parts):
                 "revisionLabel": seed["revisionLabel"],
                 "sha256": hashlib.sha256(part).hexdigest(),
             }
-            db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (fid, qid, key, encoded(meta), part))
+            if item.get("sourceField") in ("source1", "source2", "source3", "source4"):
+                meta["sourceField"] = item["sourceField"]
+            quote_uploads.insert(db, fid, qid, key, encoded(meta), part)
     need(not parts, "收到未关联到明细的文件。")
     assignments = header.get("drawingAssignments", [])
     need(isinstance(assignments, list) and len(assignments) <= 1000, "图纸关联格式无效。")
@@ -595,7 +600,7 @@ def add_originals(db, qid, lid, header, parts, *, replace_id=None):
             "revisionLabel": revision,
             "sha256": hashlib.sha256(content).hexdigest(),
         }
-        db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (fid, qid, lid, encoded(meta), content))
+        quote_uploads.insert(db, fid, qid, lid, encoded(meta), content)
         if replaced:
             previous = {**replaced, "supersededBy": fid}
             db.execute("UPDATE files SET meta=? WHERE id=? AND quote_id=? AND line_id=?",
@@ -712,10 +717,12 @@ def deleted_draft_token(db, qid):
     return row["token"] if row else None
 
 
-def draft_deletion(db, qid):
-    need(not deleted_draft_token(db, qid), "此报价草稿已删除。", 410)
+def draft_deletion(db, qid, *, in_bin=False):
+    if not in_bin:
+        need(not deleted_draft_token(db, qid), "此报价草稿已删除。", 410)
     quote = db.execute("SELECT company,owner,header FROM quotes WHERE id=?", (qid,)).fetchone()
     need(not quote or (quote["company"], quote["owner"]) == (COMPANY, db.owner), "无权删除此报价。", 403)
+    need(not quote or not json.loads(quote["header"]).get("managementStop"), "流程已结束，不能回收此报价。", 409)
     need(
         not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
         "报价已有正式版本，不能删除。", 409,
@@ -1511,6 +1518,7 @@ def supervisor_queue(db, owners, quote_ids, *, pending_only=False):
                    r.submitted_at,r.submitted_snapshot
             FROM quotes q JOIN quote_review_rounds r ON r.quote_id=q.id
             WHERE q.company=? AND q.owner<>? AND q.owner IN ({placeholders})
+              AND json_extract(q.header,'$.managementStop') IS NULL
               AND NOT EXISTS(SELECT 1 FROM quote_member_work m WHERE m.quote_id=q.id
                              AND m.reviewer<>'' AND m.reviewer<>?)
               AND r.round=(SELECT MAX(s.round) FROM quote_review_rounds s WHERE s.quote_id=q.id)
@@ -1544,6 +1552,7 @@ def supervisor_review(db, qid, owners):
     ).fetchone()
     need(quote and allowed and quote["owner"] in owners and quote["owner"] != excluded_owner,
          "找不到可审批的销售人员报价。", 404)
+    need(not json.loads(quote["header"]).get("managementStop"), "流程已结束，不能继续审批。", 409)
     need(not db.execute("SELECT 1 FROM quote_member_work WHERE quote_id=? AND reviewer<>'' AND reviewer<>?",
                         (qid, db.owner)).fetchone(), "此报价已指定其他审批人。", 403)
     if db.principal:
@@ -1811,7 +1820,8 @@ class Handler(BaseHTTPRequestHandler):
             if employee is not None:
                 need(accounts.is_password_session(token) and self.principal.role != "admin",
                      "请使用已核实的员工身份。", 403)
-                member_page = reading and path in {"/", WORKBENCH_PAGE, quote_members.MEMBER_JS, quote_members.MEMBER_CSS}
+                member_page = reading and path in {"/", WORKBENCH_PAGE, quote_members.MEMBER_JS, quote_members.MEMBER_CSS,
+                                                    quote_members.DISCUSSION_JS, quote_members.DISCUSSION_CSS}
                 need(member_page or path == quote_ledger.BASE or path.startswith(quote_ledger.BASE + "/")
                      or path in {account_profile.PATH, WORKSPACE + "/order-work"},
                      "该入口未向个人账号开放。", 403)
@@ -1936,6 +1946,8 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def serve_quote_ledger(self, route, origin):
+        if route.path == quote_ledger.BASE + "/manage":
+            return quote_management.serve(self, route, origin, COMPANY)
         if getattr(self, "bound_employee", None):
             return quote_members.serve(self, route, origin, COMPANY)
         quote_flow.require_role(self.role)
@@ -1954,7 +1966,7 @@ class Handler(BaseHTTPRequestHandler):
                     quote_id = params.get("quote", [None])[0]
                     if quote_id:
                         quote_id = quote_ledger.record(db, COMPANY, quote_id, team_access)["id"]
-                    result = quote_ledger.history(db, COMPANY, team_access, quote_id, offset)
+                    result = quote_ledger.history(db, COMPANY, team_access, quote_id, offset, params.get("category", [""])[0])
                 else:
                     version = params.get("version", [None])[0]
                     result = quote_ledger.detail(db, COMPANY, team_access, suffix, uid(version) if version else None)
@@ -2990,6 +3002,7 @@ class Handler(BaseHTTPRequestHandler):
                     if account["staffDirectory"]:
                         body = body.replace(b"<!-- NODO_BUSINESS_GROUPS -->",
                                             b'<link rel="stylesheet" href="/staff-business.css">'
+                                            b'<script src="/sales-workbench/quote-panels.js"></script>'
                                             b'<script src="/staff-business.js"></script>', 1)
                 identity = encoded(account).replace("<", "\\u003c")
                 tag = f'<script type="application/json" id="nodo-account">{identity}</script>'

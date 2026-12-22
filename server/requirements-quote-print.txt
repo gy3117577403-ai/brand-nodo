@@ -1,0 +1,5 @@
+# Local Excel / Word print templates and embedded QR / Code 128 symbols
+openpyxl==3.1.5
+python-docx==1.2.0
+Pillow>=10.3
+reportlab==4.4.10
