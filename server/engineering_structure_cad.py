@@ -551,6 +551,61 @@ def replace_code(doc,p):
             obj.dxf.text=obj.dxf.text.replace(old,new)
 
 
+def blank_bom_cells(module):
+    from ae_delivery import parameter
+    generate = module.write_bom
+
+    def write_bom(*args, **kwargs):
+        pages = generate(*args, **kwargs)
+        for page in pages:
+            for row in page.get("coordinates", [])[1:]:
+                # Only the material and gauge columns. The last column is a
+                # review status and must remain available on every sheet.
+                if isinstance(row, list) and len(row) == 7:
+                    row[3:5] = [parameter(v) for v in row[3:5]]
+        return pages
+    module.write_bom = write_bom
+
+
+def clean_sheet_values(doc, info):
+    """Clear generated value cells only. Leave frame, notes and review text intact."""
+    from ae_delivery import parameter
+    fields = {"重量", "长度", "宽度", "厚度", "表面积", "材料名称", "表面处理"}
+    seen = set()
+
+    def clean_bom(block):
+        if block.name in seen:
+            return
+        seen.add(block.name)
+        for cell in block:
+            kind = cell.dxftype()
+            if kind == "INSERT":
+                clean_bom(doc.blocks[cell.dxf.name])
+            elif kind in ("TEXT", "MTEXT", "ATTRIB") and cell.plain_text().strip() == "待核":
+                if kind == "MTEXT":
+                    cell.text = ""
+                else:
+                    cell.dxf.text = ""
+
+    code = info["attributes"].get("图纸编号", "")
+    if "-BOM-" in code or code.endswith("-BOM"):
+        # Empty standalone TEXT entities disappear on DWG conversion. Omit
+        # them at creation so DXF and the DWG round trip agree.
+        space = doc.modelspace()
+        for cell in list(space.query("TEXT MTEXT")):
+            if cell.plain_text().strip() in ("—", "材料待确认", "材质待确认", "板厚待确认"):
+                space.delete_entity(cell)
+    for obj in doc.modelspace().query("INSERT"):
+        if obj.dxf.name.startswith("$CAXA_TITLE"):
+            for attr in obj.attribs:
+                key = attr.dxf.tag
+                if key in fields and not parameter(attr.dxf.text):
+                    attr.dxf.text = ""
+                    info["attributes"][key] = ""
+        elif obj.dxf.name.startswith("$CAXA_BOM"):
+            clean_bom(doc.blocks[obj.dxf.name])
+
+
 def sheet_title(module, mesh_path=None):
     import json
     from functools import lru_cache
@@ -566,6 +621,13 @@ def sheet_title(module, mesh_path=None):
     def title(part, p, *args, **kwargs):
         values = brace_size(p) if part == "brace" and brace_spec(p) else p
         doc, info, layout = setup(part, values, *args, **kwargs)
+        # Reference and modular composers populate the BOM and title *after*
+        # setup. Clean this job's final cells before the normal DXF/DWG checks.
+        save = doc.saveas
+        def save_sheet(*args, **kwargs):
+            clean_sheet_values(doc, info)
+            return save(*args, **kwargs)
+        doc.saveas = save_sheet
         key = "brace_left" if part == "brace" else part
         # Modular sheets reuse the door or mounting-plate title for other
         # components. Do not attribute a plate mass to a different component.

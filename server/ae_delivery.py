@@ -1,6 +1,8 @@
 """AE revision bill. One quantity owner per item; render geometry never determines demand."""
 from collections import defaultdict
 import hashlib
+import math
+import re
 import json
 from pathlib import Path
 
@@ -62,6 +64,21 @@ def equipment_mode(sheet, p):
     return ""
 
 
+def parameter(value):
+    """Blank an absent physical value without suppressing independent review notes."""
+    text = (value or "").strip()
+    if not text or re.fullmatch(r"[-—–/]|0(?:\.0+)?(?:\s*(?:kg|mm))?|待核对?|(?:材料|材质|板厚)?待确认|未提供|未指定|未填写|图纸未注明|暂无数据|未单列|未知|未注明|多材质", text):
+        return ""
+    if any(word in text for word in ("估算", "推测", "图纸待核", "（图示）")):
+        return ""
+    return text
+
+
+def confirmed_mass(kg, source):
+    return (source in ("CAD 净体积", "原始 STEP 净体积", "盖板净体积")
+            and type(kg) in (float, int) and 0 < kg < float("inf"))
+
+
 def native_measure(part):
     """Use the actual solid after machining, in mm³. No finish or stock allowance."""
     mat = part.get("material") or {}
@@ -74,14 +91,12 @@ def native_measure(part):
             rho = 7.98
     volume = part.get("volume")
     fields = {}
-    if part.get("size"):
+    if part.get("size") and all(math.isfinite(v) and v > 0 for v in part["size"]):
         fields["size"] = " × ".join(f"{round(v, 4):g}" for v in part["size"]) + " mm"
-    if part.get("thickness"):
+    if (part.get("thickness") or 0) > 0 and math.isfinite(part["thickness"]):
         fields["gauge"] = f'{part["thickness"]:g} mm'
-    if rho and volume and 0 < volume < float("inf") and part.get("valid", True):
+    if rho and type(volume) in (float, int) and 0 < volume < float("inf") and part.get("valid", True) and not part.get("placeholder"):
         fields.update(kg=volume*rho/1e6, source="CAD 净体积")
-    else:
-        fields["pending"] = "缺材质" if not mat else "密度待核" if not rho else "缺实体体积"
     return fields
 
 
@@ -100,17 +115,18 @@ def attach_measurements(rows, scene, mesh, qty):
         if not items or not all(items):
             continue
         first = items[0]
-        for key in ("material", "size", "gauge", "source", "pending"):
-            if first.get(key) and all(item.get(key) == first[key] for item in items):
-                if key == "material":
-                    row["material"] = row["material"] or first[key]
-                else:
-                    row[{"size":"installedSize","gauge":"gauge","source":"massSource","pending":"massPending"}[key]] = first[key]
-        if len(items) == row["per"] and all(item.get("kg", 0) > 0 for item in items):
+        for key, dest in (("material", "material"), ("size", "installedSize"), ("gauge", "gauge")):
+            value = parameter(first.get(key))
+            if value and not row.get(dest) and all(parameter(item.get(key)) == value for item in items):
+                row[dest] = value
+        source = first.get("source")
+        if len(items) == row["per"] and all(
+                item.get("source") == source and confirmed_mass(item.get("kg"), source) for item in items):
+            # Distinct verified leaves retain their actual sum internally. The
+            # workbook only publishes weights for a row with a common unit mass.
             per_cabinet = sum(item["kg"] for item in items)
-            row["cabinetKg"] = per_cabinet
-            row["totalKg"] = per_cabinet * qty
-            if all(abs(item["kg"] - first["kg"]) < 1e-7 for item in items):
+            row.update(cabinetKg=per_cabinet, totalKg=per_cabinet*qty, massSource=source)
+            if all(abs(item["kg"]-first["kg"]) < 1e-7 for item in items):
                 row["unitKg"] = first["kg"]
 
 
@@ -124,7 +140,7 @@ def build_bill(request, mesh, scene):
     revision = request["parameters"]["revision"]
     def add(key, kind, name, code, size, mat, per, unit, source, area, note="", **fields):
         no = f"{len(rows)+1:02}"
-        row = dict(key=key, no=no, kind=kind, name=name, code=code, spec=size, material=mat or "",
+        row = dict(key=key, no=no, kind=kind, name=name, code=code, spec=parameter(size), material=parameter(mat),
                    per=number(per), total=number(per*qty), unit=unit, source=source, area=area,
                    note=note, points=[], docs=[], **fields)
         rows.append(row)
@@ -211,7 +227,7 @@ def build_bill(request, mesh, scene):
         note = []
         if r.get("mountEdition"):
             note.append("装配规则 V"+str(r["mountEdition"]["number"]))
-        size = r.get("specification") or ""
+        size = parameter(r.get("specification"))
         if r.get("modelStatus") == "pending":
             note.append("模型待核")
         if (r.get("fitting") or {}).get("placeholder"):
@@ -227,7 +243,8 @@ def build_bill(request, mesh, scene):
         area = "门板" if instances and instances[0]["type"] in ("box","lock","short","long","hinge") else "箱体"
         if instances and instances[0].get("mount")=="door":
             area="门板"
-        row = add("item/"+r["path"],kind,r["name"],code,size,r.get("material"),r["perUnit"],r["unit"],
+        mat = "" if code == "FJ.AE.HDXBGJ" and r.get("modelVersion") == 1 else r.get("material")
+        row = add("item/"+r["path"],kind,r["name"],code,size,mat,r["perUnit"],r["unit"],
                   r["source"],area," · ".join(note),item=item,depth=r["depth"],model=r.get("modelVersion"),
                   charge=r.get("charged", True),asset=r.get("modelAsset"),drawing=r.get("drawing") or "")
         if r.get("mountEdition"):

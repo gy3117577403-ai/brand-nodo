@@ -1,3 +1,4 @@
+import {parameter,stockName} from "./assembly-mass";
 import {modes} from "./profile-geometry";
 import {seatName,memberLocation} from "./window-attachment";
 import {originalPair} from "./base-rule-data";
@@ -57,7 +58,7 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
     ["随动尺寸 "+(i+1),m.profile.spans.map(n=>Number(n.toFixed(3))).join(" × ")+" mm · 拟装 "+m.profile.holes+" 孔"]]:[])??[];
   const explanation=r.innerFollower?"随内门板带入":r.lockFollower?"随 MS821 大锁带入":r.rule?describeRule(r.rule,r.dependencies??items):"";
   const data = [
-    ["库别",priceLabels[r.kind]],["物料编码",r.code],["图号",r.drawing||"待核对"],
+    ["库别",priceLabels[r.kind]],["物料编码",r.code],["图号",r.drawing],
     ["模型",r.modelCode+(r.modelVersion?" · V"+r.modelVersion:"")],
     ...(r.mountEdition?[["装配规则","V"+r.mountEdition.number+" · "+(sheet.spec.model==="AE-202"?"双门":sheet.spec.hinge==="left"?"单门左开":"单门右开")]]:[]),
     ...(paired?.length?[["配套来源",paired.join(" · ")]]:[]),
@@ -78,7 +79,7 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
     ...(canopy&&!canopy.invalid?[["总成内含","防雨顶板 × 1 · 顶盖固定板 × 2（左、右各 1）"],
       ...(canopy.structure?.plates.map(q=>[q.role==="left"?"左固定板":"右固定板",
         [q.length,q.width,q.height].join(" × ")+" mm · 侧边距 "+Number(q.edge.toFixed(3))+" mm"])??[])]:[]),
-    ["规格",r.specification],["物料材质",r.material||"待核对"],["配置",r.ruleVersion?"V"+r.ruleVersion:r.rule?"沿用原标配":"本柜选择"],
+    ["规格",parameter(r.specification)],["物料材质",stockName(r.code,r.modelVersion,r.material)],["配置",r.ruleVersion?"V"+r.ruleVersion:r.rule?"沿用原标配":"本柜选择"],
     ...(!custom&&bars?.length?[["柜内横装",bars.map(b=>crossLabel(b)+(b.issue?" · "+b.issue:"")).join("、")],
       ["安装点","每件 4 处 · 476 × 25 mm · 固定支承待核，柜板不开孔"]]:[]),
     ...(!custom&&inner&&door?[["装配尺寸",inner.size.join(" × ")+" mm"],["内门进深",door.config.recess+" mm"],
@@ -97,7 +98,7 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
   return <details className="bom-row-detail">
     <summary><ChevronRight size={14}/><span><strong>{r.name}</strong><small>{custom?r.mountLink?.issue||sites.map(([k,v])=>k+" · "+v).join("、"):r.mountEdition?.placement?.kind==="panel"&&r.mountEdition.placement.host?r.mountLink?.issue||"装于 "+hostTitle(r.mountEdition.placement.host):fitted||r.specification||r.code}
       {r.modelStatus==="unmatched"?" · 模型待核对":""}</small></span></summary>
-    <dl>{data.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v||"—"}</dd></div>)}</dl>
+    <dl>{data.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
   </details>;
 }
 

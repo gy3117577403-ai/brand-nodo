@@ -6,7 +6,7 @@ const hook=registerHooks({resolve(name,ctx,next){
   return next(ctx.parentURL?.includes("/arc-segmented-control/src/")&&/^\.\/[\w-]+$/.test(name)?name+".ts":name,ctx);
 }});
 const {braceStandard,doorBraces}=await import("../arc-segmented-control/src/door-brace.ts");
-const {braceVolume,bracePosition,braceMeasure,weights,metal}=await import("../arc-segmented-control/src/assembly-mass.ts");
+const {braceVolume,bracePosition,braceMeasure,weights,metal,parameter,stockName}=await import("../arc-segmented-control/src/assembly-mass.ts");
 const {braces}=await import("../arc-segmented-control/src/panel-geometry.ts");
 const {solidVolume,installedMeasure,entryMeasure}=await import("../arc-segmented-control/src/assembly-physical.ts");
 const {disposeTree}=await import("../arc-segmented-control/src/fitting-geometry.ts");
@@ -54,9 +54,9 @@ test("outfits use their own sheet thickness rather than the cabinet drilling fac
 });
 
 test("catalogue steel, stainless and entry sheets use net volume without assigning mass to a lock",()=>{
-  const asset={parts:[{volume:100000,thickness:0.8}]};
+  const asset={parts:[{volume:100000,thickness:0.8,valid:true}]};
   const kind="accessory",m={material:{}};
-  for(const [code,kg] of [["JN-ATT-010",.785],["JN-ATT-011-SS",.793],["FJ.A4",.785]]){
+  for(const [code,kg] of [["JN-ATT-010",.785],["JN-ATT-011-SS",.793],["JN-ATT-011",.785],["JN-ATT-010-SS",.793]]){
     assert.equal(installedMeasure({code,kind,modelVersion:1},m,asset,{}).kg,kg);
   }
   assert.equal(installedMeasure({code:"MS713",kind,material:"普钢配置"},{...m,profile:"lock"},asset,{}).kg,undefined);
@@ -66,4 +66,31 @@ test("catalogue steel, stainless and entry sheets use net volume without assigni
   assert.equal(metal("碳钢",0).kg,undefined);
   const cover=entryMeasure({standard:{width:140,depth:60,radius:0,offsets:[1,2,3,4,5]},rule:{bore:6,gauge:2}});
   assert.equal(cover.kg,(140*60-45*Math.PI)*2*7.85/1e6);
+});
+
+test("missing and unconfirmed values leave the cells empty, including totals",()=>{
+  for(const v of [undefined,null,"—","0","未提供","图纸未注明","材料待确认","待核","镀锌板 · 图纸待核","不锈钢（图示）"])
+    assert.equal(parameter(v),"");
+  assert.equal(parameter("0.8 mm"),"0.8 mm");
+  assert.equal(stockName("FJ.AE.HDXBGJ",1,"镀锌板"),"");
+  for(const m of [{kg:3},{kg:0,source:"CAD 净体积"},{kg:NaN},{pending:"缺实重"},{kg:.2,source:"装配模型估算"}]){
+    assert.deepEqual(weights(m,4,99),[["单重",""],["合计重量",""]]);
+  }
+  assert.equal(weights(metal("冷轧板",10000),2,null)[1][1],"");
+});
+
+test("no preview mass for sheet approximations, purchased mechanisms or changed versions",()=>{
+  for(const code of ["FJ.A4","FJ.AE.HDXBGJ","FJ.AE.ATZJ1","FJ.FYD.400.250","JN-ATT-010"]){
+    const asset={parts:[{volume:100000,thickness:1.5,valid:true}]};
+    const row={code,material:"冷轧板",modelVersion:code==="JN-ATT-010"?2:1,kind:"accessory"};
+    const m=installedMeasure(row,{material:{},size:[50,60,12]},asset);
+    assert.equal(m.kg,undefined);
+    assert.equal(m.size,"50 × 60 × 12 mm");
+    assert.equal(m.gauge,"1.5 mm");
+    if(code==="FJ.AE.HDXBGJ")assert.equal(m.material,"");
+  }
+  const raised=entryMeasure({standard:{width:204,depth:84,radius:22,offsets:[1,2,3,4,5,6]},
+    rule:{formedHeight:5,bore:4.5,gauge:1.5}});
+  assert.deepEqual(weights(raised,2),[["单重",""],["合计重量",""]]);
+  assert.equal(raised.material,"冷轧板");
 });

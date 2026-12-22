@@ -1,6 +1,7 @@
 """Small, formula-free OpenXML workbooks for the isolated CAD interpreter."""
 import io
 import re
+from ae_delivery import confirmed_mass, parameter
 from xml.sax.saxutils import escape
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -41,7 +42,9 @@ def workbook(title, columns, rows):
             xml.append(f'<row r="{n}" ht="{28 if n==1 else 38}" customHeight="1">')
             for j, val in enumerate(record):
                 addr=chr(65+j)+str(n)
-                if type(val) in (float,int):
+                if val is None or val == "":
+                    xml.append(f'<c r="{addr}"/>')
+                elif type(val) in (float,int):
                     xml.append(f'<c r="{addr}"><v>{val}</v></c>')
                 else:
                     value=escape(re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', '', str(val or '')))
@@ -53,13 +56,13 @@ def workbook(title, columns, rows):
 
 
 def mass_values(row):
-    numeric = [round(row[k], 6) if k in row else None for k in ("unitKg", "cabinetKg", "totalKg")]
-    if row.get("cabinetKg") is not None and row.get("unitKg") is None:
-        numeric[0] = "分件不同"
-    source = row.get("massSource") if row.get("cabinetKg") is not None else row.get("massPending", "待核")
-    if row.get("charge") is False and not row.get("points") and row.get("cabinetKg") is None:
-        source = "未单列"
-    return [row.get("installedSize"), row.get("gauge"), *numeric, source]
+    source = row.get("massSource")
+    numeric = [row.get(k) for k in ("unitKg", "cabinetKg", "totalKg")]
+    if all(confirmed_mass(v, source) and round(v, 6) > 0 for v in numeric):
+        numeric = [round(v, 6) for v in numeric]
+    else:
+        numeric, source = [None, None, None], None
+    return [parameter(row.get("installedSize")), parameter(row.get("gauge")), *numeric, source]
 
 
 def exports(bill):
@@ -75,7 +78,7 @@ def exports(bill):
             if kinds and r["kind"] not in kinds:
                 continue
             notes=[r["note"],*(i["text"] for i in bill["issues"] if i["no"]==r["no"])]
-            rows.append([r["no"],r["name"],r["code"],r["spec"],r["material"],r["per"],r["total"],r["unit"],
+            rows.append([r["no"],r["name"],r["code"],parameter(r["spec"]),parameter(r["material"]),r["per"],r["total"],r["unit"],
                          r["kind"],r["source"],r["area"],r.get("mark"),
                          " · ".join(filter(None,notes)),", ".join(r["docs"]),*prefix,*mass_values(r)])
         yield alias,workbook(title,columns,rows)

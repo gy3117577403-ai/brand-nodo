@@ -1,3 +1,4 @@
+import {parameter} from "./assembly-mass";
 import {SelectionFacts} from "./assembly-facts";
 import {BraceScene,BracePanel,positionError} from "./cabinet-brace-panel";
 import {asDefault,braceId,type BraceEdit} from "./cabinet-brace";
@@ -181,7 +182,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
               <PickStatus entry={current} passed={trying&&pass} pending={trying&&pending}/>}
               {(current.origin||current.local)&&<span>　{current.origin||current.local}</span>}</div>
             <h3>{current.p.name}</h3><div className="cp-code">{pickerCode(current.p)}</div>
-            <dl><dt>分类</dt><dd>{current.category}</dd><dt>{current.local||current.roofMount?"原规格":"规格"}</dt><dd>{current.p.specification||"—"}</dd>
+            <dl><dt>分类</dt><dd>{current.category}</dd><dt>{current.local||current.roofMount?"原规格":"规格"}</dt><dd>{parameter(current.p.specification)}</dd>
               <dt>{current.local?"原模型":"模型"}</dt><dd>{current.p.version?"V"+current.p.version:"暂无模型"}</dd>
               {current.installed&&<><dt>已装</dt><dd>{current.installed.perUnit} {current.p.unit} / 台
                 {current.installed.version!==current.p.version&&current.installed.version?" · V"+current.installed.version:""}</dd></>}

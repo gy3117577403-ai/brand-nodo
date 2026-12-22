@@ -2,9 +2,19 @@ import type {CabinetStock,SheetKey} from "./engineering-api";
 import type {DoorBraceRule} from "./door-brace";
 
 export type Measure={
-  material:string;size?:string;gauge?:string;kg?:number;source?:string;pending?:string;
+  material:string;size?:string;gauge?:string;kg?:number;source?:string;
 };
 export type Fact=[string,string];
+export function parameter(value?:string|null){
+  const s=value?.trim()??"";
+  return /^(?:[-—–/]|0(?:\.0+)?(?:\s*(?:kg|mm))?|待核对?|(?:材料|材质|板厚)?待确认|未提供|未指定|未填写|图纸未注明|暂无数据|未单列|未知|未注明|多材质)$/.test(s)||
+    /估算|推测|图纸待核|（图示）/.test(s)?"":s;
+}
+export function stockName(code:string,version?:number|null,value?:string|null){
+  // V1 forming and unfolding drawings disagree on the wall bracket stock.
+  if(code==="FJ.AE.HDXBGJ"&&(version??1)===1)return "";
+  return parameter(value);
+}
 export const dimension=(v:number)=>Number(v.toFixed(4));
 export const spanText=(values:number[])=>values.length&&values.every(v=>Number.isFinite(v)&&v>0)
   ?values.map(dimension).join(" × ")+" mm":undefined;
@@ -26,21 +36,23 @@ export function density(material:string){
   if(/SPCC|S[EG]CC|Q235|普钢|冷板/i.test(material))return 7.85;
 }
 export function metal(material:string,volume?:number,source="CAD 净体积"):Measure{
+  material=parameter(material);
   const rho=density(material);
   if(!rho||!volume||!Number.isFinite(volume)||volume<=0)
-    return {material,pending:!material?"缺材质":!rho?"密度待核":"缺实体体积"};
+    return {material};
   return {material,kg:volume*rho/1e6,source};
 }
 export const kgText=(kg:number)=>kg<0.00005?"< 0.0001 kg":Number(kg.toFixed(4))+" kg";
-export function weights(m:Measure,n:number,total?:number):Fact[]{
-  const hint=m.pending||"待核",missing=hint.includes("待核")||hint==="待生成 CAD"?hint:"待核 · "+hint;
-  const ok=m.kg!=null&&m.kg>0&&Number.isFinite(m.kg);
-  const sum=total??(ok?m.kg!*n:undefined);
-  return [["单重",ok?kgText(m.kg!):missing],
-    ["合计重量",sum&&sum>0&&Number.isFinite(sum)?kgText(sum):"待核"]];
+export function weights(m:Measure,n:number,total?:number|null):Fact[]{
+  const valid=m.kg!=null&&m.kg>0&&Number.isFinite(m.kg)&&!!m.source&&
+    ["CAD 净体积","成形净体积","原始 STEP 净体积","盖板净体积"].includes(m.source);
+  const sum=valid&&total!==null?total??m.kg!*n:undefined;
+  return [["单重",valid?kgText(m.kg!):""],
+    ["合计重量",sum&&sum>0&&Number.isFinite(sum)?kgText(sum):""]];
 }
 export const sheetNames={cold_rolled:"冷轧板",galvanized:"镀锌板",stainless:"不锈钢板"};
 export function boardMetal(stock:CabinetStock|undefined,key:SheetKey){
+  if(!stock)return "";
   const group=key==="door"||key==="mount"?key:"body";
   const value=stock?.[key]??stock?.[group];
   return [sheetNames[value?.category??(group==="mount"?"galvanized":"cold_rolled")],value?.grade].filter(Boolean).join(" · ");

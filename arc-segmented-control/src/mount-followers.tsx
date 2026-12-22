@@ -54,7 +54,7 @@ export function DriveFields({s,role,trial,section,choose,update,select,disabled,
   const pair=<div className="br-section drive-pair">
     <h4>{check?"跟随件核对":"配套锁杆"}<small>{group.local?"本柜调整":"随锁轴"}</small></h4>
     {check&&<>
-      <ValueLine title="位置与杆长">{pending?"—":issue||"规则一致"}</ValueLine>
+      <ValueLine title="位置与杆长">{pending?"":issue||"规则一致"}</ValueLine>
       <ValueLine title="啮合与实际行程">待确认</ValueLine>
     </>}
     {slots.map(v=>{
@@ -62,7 +62,7 @@ export function DriveFields({s,role,trial,section,choose,update,select,disabled,
       return <button key={v.role} type="button" aria-pressed={role===v.role}
         onClick={()=>{choose(v.role);if(!check)select("size");}}>
         <CornerDownRight size={15}/><span>{title(v.role)} <small>{v.code.slice(-3)}</small></span>
-        <strong>{v.issue||r?.issue||(r?.length!=null?r.length+" mm":"—")}</strong><ArrowRight size={15}/>
+        <strong>{v.issue||r?.issue||(r?.length!=null?r.length+" mm":"")}</strong><ArrowRight size={15}/>
       </button>;
     })}
   </div>;
@@ -83,13 +83,13 @@ export function DriveFields({s,role,trial,section,choose,update,select,disabled,
   const model=slot&&rodProfile(slot.code);
   return <div className="drive-fields" key={role}>
     <div className="drive-head"><span>{title(role)} · {slot?.code.slice(-3)}</span>
-      <strong>{rod?.length??"—"} <small>mm</small></strong></div>
+      <strong>{rod?.length!=null&&<>{rod.length} <small>mm</small></>}</strong></div>
     {message&&<p className="mr-callout">{message}</p>}
     {section==="place"?<div className="br-section">
       <h4>安装基准</h4>
       <ValueLine title="跟随部件"><Button size="sm" variant="ghost" onClick={()=>choose()}>MS821 大锁<ArrowRight/></Button></ValueLine>
       <ValueLine title="所在门板">{s.scope==="AE-202"?(trial.pieces[0].hand==="right"?"右门板":"左门板"):"门板"}内侧</ValueLine>
-      <ValueLine title="传动轴距门底">{shaft??"—"} mm</ValueLine>
+      <ValueLine title="传动轴距门底">{shaft==null?"":shaft+" mm"}</ValueLine>
       <ValueLine title="伸出方向">{upper?"向上":"向下"} · 至{side}</ValueLine>
       <ValueLine title="配套物料"><Button size="sm" variant="secondary" disabled={disabled}
         onClick={()=>update({reverse:!c.reverse})}><ArrowDownUp/>互换上下杆</Button></ValueLine>
@@ -102,19 +102,19 @@ export function DriveFields({s,role,trial,section,choose,update,select,disabled,
           onValueChange={v=>{if((v==="auto")!==automatic)update({[`${role}Automatic`]:v==="auto",
             ...(v==="fixed"?{[lengthKey]:rod?.length??c[lengthKey]}:{})});}}/>
         {automatic?<>{field("距"+side,`${role}Gap`)}{field("长度补偿",`${role}Extra`)}</>:field("固定杆长",lengthKey)}
-        <ValueLine title={"锁闭距"+side}>{actual??"—"} mm</ValueLine>
-        {!automatic&&<ValueLine title="随动参考长度">{rod?.target??"—"} mm</ValueLine>}
+        <ValueLine title={"锁闭距"+side}>{actual==null?"":actual+" mm"}</ValueLine>
+        {!automatic&&<ValueLine title="随动参考长度">{rod?.target==null?"":rod.target+" mm"}</ValueLine>}
       </div>
       <div className="br-section">
         <h4>原件尺寸 <small>mm</small></h4>
-        <ValueLine title="原长">{model?.stock??"—"}</ValueLine>
+        <ValueLine title="原长">{model?.stock}</ValueLine>
         <ValueLine title="扁杆宽 × 厚">{rodGuide.strapWidth} × {rodGuide.strapThickness}</ValueLine>
         <ValueLine title="折弯偏移">{rodGuide.bend}</ValueLine>
         <ValueLine title="变长部位">中间直杆段</ValueLine>
       </div></>:<>
       <div className="br-section">
         <ValueLine title="锁杆编码">{slot?.code}</ValueLine>
-        <ValueLine title={"锁闭距"+side}>{actual??"—"} mm</ValueLine>
+        <ValueLine title={"锁闭距"+side}>{actual==null?"":actual+" mm"}</ValueLine>
         <ValueLine title="杆长方式">{automatic?"随动":"固定"}</ValueLine>
         <ValueLine title="试装行程">{rodGuide.stroke} mm</ValueLine>
       </div>

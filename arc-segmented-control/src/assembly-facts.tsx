@@ -6,14 +6,14 @@ import type {StructureItem} from "./assembly-structure";
 import {braceId,structureSlot,tubeId} from "./assembly-structure";
 import {sizing} from "./structure-layout";
 import {braceStandard} from "./door-brace";
-import {gauges,boardMetal,braceMeasure,spanText,weights,kgText,type Measure,type Fact} from "./assembly-mass";
+import {parameter,gauges,boardMetal,braceMeasure,spanText,weights,kgText,type Measure,type Fact} from "./assembly-mass";
 import {installedMeasure,nativeMeasure,entryMeasure} from "./assembly-physical";
 import type {TestInput,CheckView} from "./cabinet-selection-check";
 import "./assembly-facts.css";
 
 type Context={sheet:Sheet;stock?:CabinetStock;spec:Spec;cabinet?:MeshData;assets:Record<string,MeshData>};
 type Entry={id:string;row?:BomRow;structure?:StructureItem;parts:Mount[]};
-type Reading={m:Measure;n:number;sum?:number;unit?:string;sizeLabel?:string;extra?:Fact[]};
+type Reading={m:Measure;n:number;sum?:number|null;unit?:string;sizeLabel?:string;extra?:Fact[]};
 
 function structureMeasure(item:StructureItem,active:string,ctx:Context):Reading{
   const {sheet,cabinet,stock}=ctx,plan=sheet.structurePlan!,n=item.count;
@@ -35,49 +35,49 @@ function structureMeasure(item:StructureItem,active:string,ctx:Context):Reading{
     const different=kg.length===2&&Math.abs(kg[0]-kg[1])>1e-7;
     const total=kg.length===n?kg.reduce((a,b)=>a+b,0):undefined;
     const chosen=v.find((_,i)=>parts[i].id===(side?"door_right":key));
-    const m:Measure=chosen??{material:boardMetal(stock,key as SheetKey),pending:"待生成 CAD"};
+    // Never extrapolate one leaf to a second, unverified leaf.
+    const m:Measure=chosen&&(kg.length===n||id!==active)?chosen:
+      {material:chosen?.material??boardMetal(stock,key as SheetKey)};
     const gauge=key==="wrap"?plan.wrap:key==="mount"?plan.gauge.mount:key==="door"?plan.gauge.door:
       key==="top"?plan.panel.top:plan.panel.bottom;
-    return {n,m:{...m,gauge:gauges([gauge]),size:spanText(dims)},sum:total,
+    return {n,m:{...m,gauge:gauges([gauge]),size:spanText(dims)},sum:total??null,
       unit:different&&id===active?kgText(v[parts.findIndex(p=>p.id==="door")].kg!)+" / "+kgText(v[parts.findIndex(p=>p.id==="door_right")].kg!):undefined};
   }
   const text=key==="stud"?"M8 × 32 mm":key==="earth"?"M6 × 14 mm":id===tubeId?undefined:
     item.name.includes("种焊")?"M6 × 16 mm":undefined;
-  return {n,m:{material:"",size:text,pending:"缺实重"}};
+  return {n,m:{material:"",size:text}};
 }
 function selected(entry:Entry,active:string,ctx:Context):Reading{
-  const {sheet,assets,spec}=ctx,{row,id}=entry;
+  const {sheet,assets}=ctx,{row,id}=entry;
   if(entry.structure)return structureMeasure(entry.structure,active,ctx);
   if(row){
     const mounts=entry.parts;
     const current=mounts.find(v=>v.id===active)??mounts[0];
-    const m=installedMeasure(row,current,assets[id],spec);
+    const m=installedMeasure(row,current,assets[id]);
     return {m,n:row.perUnit};
   }
   if(id==="entry"){
     const bottom=sheet.structurePlan?.entry,plate=entryMeasure(bottom);
     if(plate)return {m:plate,n:bottom!.plates.length};
   }
-  if(id==="foam")return {n:sheet.spec.model==="AE-202"?2:1,m:{material:"发泡条",pending:"缺每米重量"}};
-  return {m:{material:"",pending:"缺档案"},n:1};
+  if(id==="foam")return {n:sheet.spec.model==="AE-202"?2:1,m:{material:""}};
+  return {m:{material:""},n:1};
 }
 function Facts({reading}:{reading:Reading}){
   const {m,n,sum,unit,extra,sizeLabel}=reading;
   const list:Fact[]=[];
-  if(m.size)list.push([sizeLabel??"尺寸",m.size]);
+  list.push([sizeLabel??"尺寸",parameter(m.size)]);
   if(extra)list.push(...extra);
-  list.push(["材质",m.material&&m.material!=="图纸未注明"?m.material:"待核"]);
-  if(m.gauge)list.push(["板厚",m.gauge]);
+  list.push(["材质",parameter(m.material)],["板厚",parameter(m.gauge)]);
   const [single,total]=weights(m,n,sum);
   if(unit)list.push(["单重 · 左 / 右",unit]);
   else list.push(single);
   list.push(total);
-  const note=m.source?m.source+" · 本柜 "+n+" 件合计":undefined;
+  const note=single[1]&&m.source?m.source+" · 本柜 "+n+" 件合计":undefined;
   return <dl className="asm-measure" aria-label="规格与重量" title={note}>
     {list.map(([key,value])=><div key={key} data-wide={value.length>17||undefined}>
       <dt>{key}</dt><dd>{value}</dd>
     </div>)}
-    {m.source?.includes("估算")&&<div className="asm-estimate"><dt>重量依据</dt><dd>{m.source}</dd></div>}
   </dl>;
 }
 export function SelectionFacts({input,test}:{input:TestInput;test:CheckView}){

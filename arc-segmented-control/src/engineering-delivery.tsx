@@ -1,3 +1,4 @@
+import {parameter} from "./assembly-mass";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, CircleAlert, Download, FileText, LocateFixed, Search, X } from "lucide-react";
 import { Button } from "./arc/button/button";
@@ -56,7 +57,7 @@ function Details({actions,row}:{actions:DeliveryActions;row:Row}){
       <ChevronDown size={15} style={{transform:collapsed?"rotate(-90deg)":""}}/> {row.no} · {row.name}</button>
       <button type="button" aria-label="关闭零件属性" onClick={()=>pick("")}><X size={15}/></button></header>
     {!collapsed&&<div>
-      <p>{[row.code,row.spec,!row.spec.includes(row.material)&&row.material].filter(Boolean).join(" · ")}</p>
+      <p>{[row.code,parameter(row.spec),!row.spec.includes(row.material)&&parameter(row.material)].filter(Boolean).join(" · ")}</p>
       {point&&<><div className="ae-steppoints">
         {row.points.length>1?<select value={index} aria-label="安装实例" onChange={e=>position(Number(e.target.value))}>
           {row.points.map((p,i)=><option key={p.id} value={i}>{i+1} / {row.points.length}　{p.side}</option>)}</select>:<span>{point.side}</span>}
@@ -131,7 +132,7 @@ export function MaterialTable({actions,downloads,initial}:{actions:DeliveryActio
         const doc=direct(r,sheets),check=data.issues.filter(i=>i.no===r.no);
         return <tr key={r.no} data-current={active===r.no} onClick={()=>pick(r.no)} onDoubleClick={()=>doc&&open(doc.key,r.no)}>
           <td>{r.no}</td><td><button type="button" aria-pressed={active===r.no}>{r.name}</button><small>{r.code||r.kind}</small></td>
-          <td>{r.spec||"—"}<small>{[!r.spec.includes(r.material)&&r.material,r.mark].filter(Boolean).join(" · ")}</small></td>
+          <td>{parameter(r.spec)}<small>{[!r.spec.includes(r.material)&&parameter(r.material),r.mark].filter(Boolean).join(" · ")}</small></td>
           <td>{cost?(r.charge===false?"不重复计价":r.item?"核对原单业务价":r.kind==="配套"||r.kind==="采购"?"待核价":"按工艺核对"):
             warn?check.map(i=>i.text).join(" · "):r.source}
             {!warn&&check.length>0&&<small className="ae-alert-label">待核 {check.length}</small>}</td>

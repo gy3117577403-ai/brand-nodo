@@ -196,7 +196,7 @@ for(const m of mounts){
     size:m.size,issue:m.issue||m.collision||"",face:fixedToBody(m)?"body":m.hand};
   if(m.hardware==="tube")continue; // already present in the archived hinge machining
   const row=records.find(r=>r.id===m.material.id);
-  if(row)data.measure=installedMeasure(row,m,asset,spec,piece);
+  if(row)data.measure=installedMeasure(row,m,asset);
   capture(piece,data);
   if(m.editionNumber!==undefined && !m.site && m.outfit && !m.outfit.side && data.solids){
     // Generated covers use world-coordinate geometry. Report their physical datum,

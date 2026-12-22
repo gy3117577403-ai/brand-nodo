@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Box, Pencil, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
-import { Input } from "./arc/input/input";
+import { parameter,weights } from "./assembly-mass";
+import { catalogMeasure } from "./assembly-physical";
 import { assetUrl, loadPrices, modelStatus, type PriceList, type PriceRecord } from "./price-library-api";
 import { recent } from "./workspace-snapshot";
 import { readCabinetMesh } from "./engineering-cabinet-mesh";
@@ -50,36 +51,23 @@ function NominalData({item}: {item: Item}) {
 }
 
 function Geometry({mesh, record}: {mesh?: CabinetMesh; record?: PriceRecord}) {
-  const [density, setDensity] = useState("");
   const parts = (mesh?.parts ?? []) as Part[];
   const d = mesh?.dimensions;
   const dimensions = d && [d.width,d.depth,d.height].every(positive) ? [d.width,d.depth,d.height] : undefined;
-  const thickness = parts.length && parts.every(p => positive(p.thickness) && p.thickness === parts[0].thickness)
-    ? parts[0].thickness : undefined;
+  const data=record?catalogMeasure({code:record.code,kind:record.kind,material:record.material??"",
+    modelVersion:record.version??undefined},parts):undefined;
   // The model may be a simplified assembly. Never substitute its bounding box
   // for solid volume or apply a guessed density to a mix of materials.
   const volume = parts.length && parts.every(p => p.valid === true && positive(p.solids) && positive(p.volume))
     ? parts.reduce((sum,p) => sum + p.volume!, 0) : undefined;
-  const grams = volume && Number(density) * volume / 1000;
-  const material = record?.modelNote?.match(/图纸预览\s*·\s*(不锈钢|冷轧板|碳钢|镀锌板|普钢)(?=[。\s·]|$)/)?.[1];
   return <>
     {dimensions && <Field name="模型外形"><span>{dimensions.map(display).join(" × ")} mm</span>
       <small>{trialLockModel(mesh) ? "宽 × 高 × 深" : "宽 × 深 × 高"}</small></Field>}
     {dimensions && <Field name="外形最长边">{display(Math.max(...dimensions))} mm</Field>}
-    {record?.material ? <Field name="材质">{record.material}</Field>
-      : material && <Field name="图纸材质">{material}</Field>}
-    {positive(thickness) && <Field name="模型板厚">{display(thickness)} mm</Field>}
+    <Field name="材质">{data?.material}</Field>
+    <Field name="模型板厚">{data?.gauge}</Field>
     {positive(volume) && <Field name="模型体积">{display(volume / 1000)} cm³</Field>}
-    <Field name="单重">未提供</Field>
-    {positive(volume) && <Field name="重量试算">
-      <details className="ms-calc">
-        <summary>{positive(grams) ? "估算 " + display(grams) + " g" : "按密度试算"}</summary>
-        <Input label="密度（g/cm³）" type="number" inputMode="decimal" min="0" step="any"
-          value={density} placeholder="输入材料密度" onChange={event => setDensity(event.target.value)}/>
-        {density && !positive(grams) && <small role="alert">请输入有效的正数</small>}
-        <small>按{parts.length > 1 ? "各部件体积之和与单一密度" : "模型体积"}估算，仅供参考。</small>
-      </details>
-    </Field>}
+    <Field name="单重">{data&&weights(data,1)[0][1]}</Field>
     {parts.length > 0 && <Field name="模型组成">{parts.length} 个部件{record?.version ? " · V" + record.version : ""}</Field>}
     {record?.unit && <Field name="计量单位">{record.unit}</Field>}
     {record?.modelNote && <Field name="模型说明">{record.modelNote}</Field>}
@@ -128,8 +116,8 @@ export function MaterialSpecs({item, entries, onEdit, destination, compact}: Pro
         </div>}
     </div>}
     <table aria-label="物料参数"><tbody>
-      <Field name="物料编码">{item.code || "—"}</Field>
-      <Field name="规格型号">{item.specification || "—"}</Field>
+      <Field name="物料编码">{item.code}</Field>
+      <Field name="规格型号">{parameter(item.specification)}</Field>
       <Field name="适用柜型">{targets(item, entries)}</Field>
       <Field name="所属分类"><div className="ms-assigned">
         <span>{item.category || "未分类"}{current?.status === "disabled" && "（已停用）"}</span>
