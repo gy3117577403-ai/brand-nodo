@@ -16,6 +16,8 @@
   background: var(--surface);
   font-variant-numeric: tabular-nums;
 }
+[data-theme="light"] .cp-drawer[data-side="right"] { --cp-warning: #86500e; }
+[data-theme="dark"] .cp-drawer[data-side="right"] { --cp-warning: #ffcd87; --cp-action: #81d9ce; }
 .cp-drawer > div:has(> .cp-shell) { display: flex; padding: 0; flex: 1; min-height: 0; overflow: hidden; }
 .cp-drawer [hidden] { display: none !important; }
 .cp-shell { display: flex; flex-direction: column; min-width: 0; width: 100%; color: var(--foreground); }

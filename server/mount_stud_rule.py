@@ -76,13 +76,21 @@ def _structure_rule(db, company, expected, title):
     return rule
 
 
+def entry_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["entryRule"], "凸台底盖板")
+
+
+def register_entry(db, company, actor, now):
+    return _register_structure(db, company, actor, now, AE_PROFILE["entryRule"], entry_registered)
+
+
 def register_earth(db, company, actor, now):
     """Only an explicit registration can create a cabinet-level rule."""
     return _register_structure(db,company,actor,now,earth_standard(),earth_registered)
 
 
 def _register_structure(db, company, actor, now, rule, read):
-    need(db.in_transaction, "请在装配规则事务中登记螺柱。")
+    need(db.in_transaction, "请在装配规则事务中登记结构件。")
     existing = read(db, company)
     if existing:
         return existing

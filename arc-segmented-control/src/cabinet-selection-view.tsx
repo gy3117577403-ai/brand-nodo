@@ -1,3 +1,4 @@
+import {bottomPart,isBottomId} from "./cabinet-entry-standard";
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {ArrowLeft, ArrowRight, Box, Check, Focus, Minus, Plus, RotateCcw, X} from "lucide-react";
 import Button from "./arc/button/button";
@@ -39,10 +40,10 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
   const {entries,records,sheet,error,retry}=useCabinetDirectory(source,kind,visible,replace);
   const current=entries.find(e=>e.p.id===detail);
   const selected=entries.find(e=>e.p.id===selection);
-  const old=draft.parts.find(i=>i.id===replace)??sheet?.rows.find(r=>!r.depth&&r.id===replace);
+  const old=isBottomId(replace)?bottomPart(draft.fixingSettings?.structure?.entry,draft.model,+draft.dimensions.width):draft.parts.find(i=>i.id===replace)??sheet?.rows.find(r=>!r.depth&&r.id===replace);
   const staged=selected && (selected.state==="可试装" || !!selected.roofMode || selected.installed && !selected.local &&
     selected.p.version===selected.installed.version && selected.p.selectable);
-  const limits=(entry:CabinetEntry)=>sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
+  const limits=(entry:CabinetEntry)=>entry.bottom?{min:entry.bottom.count,max:entry.bottom.count,step:1}:sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
   const {min,max,step}=selected?limits(selected):{min:1,max:1,step:1};
   const qty=Number(units);
   const quantityIssue=(!/^\d+$/.test(units)||qty<min||qty>max||qty%step!==0)?
@@ -58,8 +59,8 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
   const candidate=current?.state==="可试装";
   const trying=!!current && current===selected && testing;
   const post=!!current&&innerCodes.includes(current.p.code);
-  const showRules=!!(space||trying&&input&&(current?.roofMount||post));
-  const fitted=showRules&&!space&&(current?.roofMode==="fitted"||post&&!!current?.installed);
+  const showRules=!!(space||trying&&input&&(current?.roofMount||current?.bottom||post));
+  const fitted=showRules&&!space&&(current?.roofMode==="fitted"||(post||!!current?.bottom)&&!!current?.installed);
   const compare=showRules&&current?.roofMode==="compare";
   const sameQuantity=!compare && !!selected?.installed && qty===selected.installed.perUnit;
   const origin=useRef<HTMLElement>(null);
@@ -85,7 +86,7 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
   }
   function start(e:CabinetEntry){
     const {p}=e;
-    measure(undefined);
+    measure(e.bottom?"spanX":undefined);
     if(p.id!==selection)setPostDraft(undefined);
     if(e.roofMode)changeTarget(undefined);
     if(p.id!==selection)edit(String(e.installed?.perUnit??Math.max(limits(e).min,initialUnits(p,draft))));
@@ -96,11 +97,11 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
     const innerLeaf=e.p.code===inner.codes.leaf&&draft.model==="AE-101"&&
       (e.state==="可试装"||e.installed&&!e.local&&e.p.version===e.installed.version);
     const roof=e.roofMount&&(e.roofMode==="fitted"||e.state==="可试装");
-    if(trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof))start(e);
+    if(trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||!!e.bottom&&(!!e.installed||e.state==="可试装")))start(e);
     else view(e.p.id);
   }
   function locateInstalled(e:CabinetEntry){
-    if(e.installed)locate(e.p.id);
+    if(e.bottom)measure("spanX");else if(e.installed)locate(e.p.id);
   }
   function confirm(){
     if(fitted||!pass||!test.result||!input||!selected||sameQuantity||submitted||disabled)return;

@@ -84,6 +84,7 @@ def ensure_resolved(payload):
     points=payload.get("structurePlan",{}).get("fastening",{})
     need(not points.get("issues") and not points.get("pending"),"请核对内门与资料盒固定点。",409)
     entry=payload.get("structurePlan",{}).get("entry",{})
+    need(not entry.get("hold"), entry.get("hold", ""), 409)
     need(not entry.get("issues") and not entry.get("pending"),"请核对底部进线与底板开孔。",409)
     controls=payload.get("structurePlan",{}).get("controls",{})
     need(not controls.get("issues") and not controls.get("pending"),"请核对门控与顶板种焊。",409)

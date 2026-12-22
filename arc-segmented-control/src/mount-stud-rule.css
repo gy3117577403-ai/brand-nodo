@@ -69,3 +69,11 @@
   .stud-library .stud-bar {justify-content:center;padding:10px}
   .stud-library .fit-switch button {padding-inline:7px}
 }
+
+.entry-rule-sizes {display:flex;flex-wrap:wrap;gap:8px;padding:10px 18px;border-bottom:1px solid var(--md-rule)}
+.entry-rule-sizes button {display:flex;align-items:center;gap:10px;font-size:13px;color:var(--md-dim);padding:8px 12px;border:1px solid var(--md-rule);border-radius:9px;cursor:pointer;background:var(--surface)}
+.entry-rule-sizes button[aria-pressed=true] {color:var(--fit-teal);background:color-mix(in srgb,currentColor 8%,var(--surface));border-color:currentColor}
+.entry-rule-diagram {margin:0;padding:18px;display:grid;align-content:center;text-align:center;color:var(--fit-teal);background:var(--surface)}
+.stud-result .stud-library .entry-rule-diagram > svg {width:100%;height:auto;max-height:312px}
+.entry-rule-diagram figcaption,.entry-rule-usage {color:var(--md-dim);font-size:13px;line-height:1.7;margin:12px 0}
+.stud-library .cpr-facts {margin-top:14px;row-gap:10px}

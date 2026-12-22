@@ -13,6 +13,8 @@ import {requireRoofRule,roofScope} from "./cabinet-roof-choice";
 import {fittedRoofChange,readRoofRules,type RoofBook,type RoofRules,type RuleField} from "./cabinet-roof-rules";
 import {innerCodes} from "./inner-door-layout";
 import {measurePost,postMeshIssue,validatePosts} from "./inner-post-rule";
+import {bottomChoices,changeBottom,isBottomId,measureBottom} from "./cabinet-entry-standard";
+import type {Directory} from "./mount-directory-data";
 import {measureRoof} from "./cabinet-measure";
 import {difference,isLock} from "./assembly-choices";
 import {purchasePatch} from "./purchase-selection";
@@ -21,7 +23,7 @@ import {errorText} from "./standard-config";
 import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from "./cabinet-selection";
 import Button from "./arc/button/button";
 
-type Catalog={records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
+type Catalog={entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
   const purchase=kind==="auxiliary"?d:undefined;
   const [catalog,setCatalog]=useState<Catalog>();
@@ -43,8 +45,9 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     const scope={model:d.model};
     const other=kind==="auxiliary"?"accessory":"auxiliary";
     Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),loadPrices(other,scope,signal),
-      purchase?previewAssembly(project,purchase,signal):undefined])
-      .then(([all,scoped,related,sheet])=>{
+      purchase?previewAssembly(project,purchase,signal):undefined,
+      !purchase&&roofMount?materialRequest<Directory>("mount-directory",undefined,signal):undefined])
+      .then(([all,scoped,related,sheet,registry])=>{
         if(signal.aborted)return;
         if(!all.materialCatalog)throw Error("未读取到柜型目录，请重新读取。");
         const byId=new Map(scoped.items.map(r=>[r.id,r]));
@@ -54,13 +57,21 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
             throw Error("目录正在更新，请重新读取物料。");
           return current?{...r,...current,standard:r.standard}:{...r,applicable:false};
         });
-        const next={model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
+        const next={entryRule:registry?.entryRule,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
         setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
     return ()=>ac.abort();
-  },[d.model,kind,purchase,project,attempt,visible]);
+  },[d.model,kind,purchase,project,attempt,visible,roofMount]);
   const current=catalog?.model===d.model&&catalog.kind===kind?catalog:undefined;
-  const entries=useMemo(()=>current?cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount):[],[current,d,replaceId,kind,roofMount]);
+  const entries=useMemo(()=>{
+    if(!current)return [];
+    const bottom=bottomChoices(current.entryRule,d,replaceId);
+    if(isBottomId(replaceId))return bottom;
+    const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount);
+    const index=list.findIndex(e=>e.category===bottom[0]?.category);
+    list.splice(index<0?list.length:index,0,...bottom);
+    return list;
+  },[current,d,replaceId,kind,roofMount]);
   return {entries,records:current?.records,sheet:current?.sheet,error,retry};
 }
 
@@ -106,9 +117,17 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     advice.add("资料盒当前仅定位，请在整柜中核对固定方式。");
   }
   const selected=sheet.rows.find(r=>r.id===p.id&&!r.depth);
-  if(!selected||selected.modelVersion!==p.version || selected.perUnit!==qty)
+  if(input.entry.bottom){
+    const bottom=sheet.structurePlan?.entry;
+    if(bottom?.standard?.code!==p.code||bottom.rule?.revision!==p.version||
+       bottom.plates.length!==qty||bottom.kits[0]?.perUnit!==qty||
+       bottom.plates.some(o=>o.points.length!==input.entry.bottom!.template.offsets.length))
+      problems.add("底板、盖板或固定孔与所选规格不一致，请重新核对。");
+    for(const issue of bottom?.issues??[])problems.add(issue);
+    if(bottom?.hold)advice.add(bottom.hold);
+  }else if(!selected||selected.modelVersion!==p.version || selected.perUnit!==qty)
     problems.add("物料版本或整柜用量已变化，请重新核对。");
-  if(installed.length!==qty){
+  if(!input.entry.bottom&&installed.length!==qty){
     const missing=plan.checks.find(c=>c.row.id===p.id);
     if(!tubeOver)problems.add(missing?.reason||"未生成全部安装位置，请核对数量与装配规则。");
   }
@@ -160,6 +179,8 @@ async function check(input:TestInput,signal:AbortSignal) {
   }else if(entry.p.kind==="auxiliary"){
     if(!input.baseline)throw Error("尚未取得本柜采购件清单。");
     change=purchasePatch(draft,input.baseline,entry,qty,replaceId);
+  }else if(entry.bottom){
+    change=changeBottom(draft,entry.bottom);
   }else if(entry.roofMode){
     change=fittedRoofChange(draft,entry);
   }else{
@@ -219,9 +240,10 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
   const inner=innerCodes.includes(p.code)?result?.sheet.fixingPlan?.innerDoor:undefined;
   const ruler=useMemo(()=>{
     if(!field||!result)return;
-    const value=result.roof?measureRoof(result.roof,field):measurePost(result.sheet,field);
+    const entry=result.sheet.structurePlan?.entry;
+    const value=input.entry.bottom&&entry?.standard?measureBottom(entry,field):result.roof?measureRoof(result.roof,field):measurePost(result.sheet,field);
     return value&&{...value,layer};
-  },[field,result]);
+  },[field,result,input.entry.bottom]);
   useEffect(()=>{xray(undefined);if(field)pick("");},[field]);
   useEffect(()=>{turn(0);pick("");},[input.postDraft]);
   if(error)return <div role="alert" className="cp-empty"><AlertTriangle/><strong>未通过试装预检</strong>
@@ -234,7 +256,7 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
   const selected=plan.mounts.find(m=>m.id===ids[0]);
   const inside=!!selected && (selected.inner||selected.crossbar || selected.rule.side==="inside"&&!selected.outfit&&!selected.fix);
   const locate=()=>{
-    measure?.();
+    measure?.(input.entry.bottom?"spanX":undefined);
     if(inner&&result.swing?.warning.includes("短折边")){
       turn(result.swing.limit);
       pick(plan.mounts.find(m=>m.inner?.kind==="post03")?.id??"");
@@ -259,7 +281,7 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
       <output>{angle}°</output>
     </label>}
     <div className="cp-view-actions">
-      {!input.spaceOnly&&<button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={!conflicts.length&&!target.length}>
+      {!input.spaceOnly&&<button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={!input.entry.bottom&&!conflicts.length&&!target.length}>
         <Focus/>{conflicts.length?"定位冲突":field?"定位":"定位选件"}</button>}
       <button type="button" onClick={()=>xray(!transparent)} aria-pressed={transparent}><Eye/>透视</button>
       {field&&<button type="button" onClick={()=>{pick("");measure?.();}}>整柜</button>}

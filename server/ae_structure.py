@@ -299,6 +299,9 @@ def verify_mesh(model, params):
     if not plan:
         return
     parts = {p["id"]:p for p in model["parts"]}
+    if plan.get("formedEntry"):
+        from ae_formed_entry import verify_floor
+        verify_floor(parts["bottom"],plan["formedEntry"])
     ids = {k for k in parts if k.startswith(("stud_", "earth_"))}
     wanted = {f"stud_{i}" for i in range(len(plan["studs"]))} | {"earth_0", "earth_1"}
     if ids != wanted or "mount" not in parts:

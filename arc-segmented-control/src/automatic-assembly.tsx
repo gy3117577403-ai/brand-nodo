@@ -190,7 +190,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   });
   useEffect(()=>{
     if(!engineering||refreshing||status)return;
-    if(key&&!workflow?.fixing?.fit&&!onDiagram&&!onVent&&key!=="foam"&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
+    if(key&&!(key==="entry"&&entry?.standard)&&!workflow?.fixing?.fit&&!onDiagram&&!onVent&&key!=="foam"&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
       pick("");
     }else if(key==="foam"&&!foam||key.startsWith("row/")&&!sheet.rows.some(r=>"row/"+r.id===key))pick("");
     preview(undefined);
@@ -216,7 +216,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     inspector={!!engineering} warning={hingeProblem} review={!!onHinge} busy={refreshing}/>:undefined;
   const roots=sheet.rows.filter(r=>!r.depth);
   const trouble=(m:Mount)=>errors[m.material.id]||m.issue||m.outfit?.warning||motion.get(m.id)||rodNote(m.rod);
-  const placed=mounts.filter(m=>!m.issue&&assets[m.material.id]).length;
+  const formedCount=entry?.standard&&!entry.issues.length?entry.plates.length:0;
+  const placed=mounts.filter(m=>!m.issue&&assets[m.material.id]).length+formedCount;
   const reviewCount=mounts.filter(trouble).length+checks.length+Number(!!foam?.issue);
   const loading=mounts.some(m=>!errors[m.material.id]&&!assets[m.material.id]);
   const lockSelected=!showHinge&&kindOf(selected)?selected:undefined;
@@ -420,7 +421,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     </Dialog>}
     <div className="auto-split" data-placing={position.active||undefined} inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
       <div className="fit-live auto-canvas">
-        <FittingStage assemblySource={engineering?source:undefined} inspection={inspection} spotlight={fit.spotlight} hiddenTrial={fit.paused} innerView={fit.inner}
+        <FittingStage assemblySource={engineering?source:undefined} inspection={inspection} spotlight={fit.spotlight??(key==="entry"&&entry?.standard?{key,review:"entry",showMark:false}:undefined)} hiddenTrial={fit.paused} innerView={fit.inner}
           hideDoorButton={fit.active} spec={display?.spec??spec} cabinet={display||onFixing&&(sheet.structurePlan?.config.panels||entry)?undefined:cabinet} assets={display?{...assets,...fit.extra}:assets} mounts={fit.paused.length?trialMounts.filter(m=>!fit.paused.includes(m.id)):trialMounts} selected={trialSelection}
           windowPick={windowHost&&selected&&fixView==="whole"&&!fit.active?{
             parent:windowHost.id,turn:windowHost.editionPose?.[5]??0,apertureOnly:true,pick:side=>{

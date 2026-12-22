@@ -214,6 +214,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   for(const msg of p?.pending??[])report("待核",msg+" 图纸孔组");
   if(l?.pilots?.length)report("待核","门控试装支架与触片 · 仅定位");
   if(l?.pending)report("待核","顶板种焊点",undefined,"top");
+  if(e?.hold)report("待核",e.hold,undefined,"bottom");
   if(e?.pending)report("待核","底部进线口与紧固点",undefined,"bottom");
   if(a?.pending)report("待核","内门或资料盒固定点");
   if(f?.outfit?.pending)report("待核","外装件孔组");

@@ -21,6 +21,7 @@ export type CabinetEntry = {
   p: PriceRecord; category: string; state: PickState; reason: string;
   installed?: Pick<CabinetPart,"perUnit"|"version"|"unit">; row?:BomRow; origin?:string; swap?:boolean; hint?:string;
   required?: string; local?: string; caption: string; sort: number; roofMount?:ProjectMount;
+  bottom?:import("./cabinet-entry-standard").Bottom;
   roofMode?:"fitted"|"compare";
 };
 type Verdict = Pick<CabinetEntry, "state" | "reason" | "required">;

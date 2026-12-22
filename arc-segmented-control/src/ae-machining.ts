@@ -91,7 +91,7 @@ export function groupsFor(draft:CabinetDraft,s:Sheet){
       }});
   }
   const e=c?.entry;
-  if(e?.plates.length){
+  if(e?.plates.length&&!e.standard){
     const face="bottom",holes:CabinetHole[]=[];
     e.plates.forEach((a,i)=>{
       const item=e.config.plates[i];

@@ -5,10 +5,12 @@ import type {CabinetHole} from "./engineering-api";
 
 export const rule=profile.entry;
 export type Plate=typeof rule.plate;
-export type Config={plates:Plate[];sync:boolean;cut:boolean;approved?:string};
+export type EntryRule=typeof profile.entryRule;
+export type Template=EntryRule["templates"][number];
+export type Config={standard?:string;revision?:number;plates:Plate[];sync:boolean;cut:boolean;approved?:string};
 export type Mark={x:number;y:number;u:number;v:number};
 export type Panel=Mark&{width:number;depth:number;clearWidth:number;clearDepth:number;points:Mark[];issue:string};
-export type Plan={config:Config;plates:Panel[];holes:CabinetHole[];marks:Mark[];issues:string[];check:string;
+export type Plan={standard?:Template;rule?:EntryRule;hold?:string;config:Config;plates:Panel[];holes:CabinetHole[];marks:Mark[];issues:string[];check:string;
   pending:boolean;kits:{name:string;unit:string;perUnit:number}[]};
 export type Handle="move"|"left"|"right"|"front"|"rear";
 export type View="whole"|"bottom"|"explode"|"holes";

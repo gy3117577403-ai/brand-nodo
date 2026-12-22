@@ -80,7 +80,8 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
     else plate(root, [x, d/2+10, h/2], [t,d-20,h], shell).userData.surface=s?"right":"left";
     const face=s?"top":"bottom";
     const cuts=[...spec.bodyCuts??[],...spec.structure?.entry?.holes??[]].filter(q=>q.face===face);
-    if(cuts.length){
+    if(!s&&spec.structure?.entry?.standard)floorSkin(root,spec,spec.structure.entry);
+    else if(cuts.length){
       const shape=piercedPanel(w-2*t,d-t-22.6,cap,spec.model==="AE-101"&&spec.hinge==="right",cuts);
       shape.rotateX(Math.PI/2);
       const mesh=body(root,shape,cover,.24);
