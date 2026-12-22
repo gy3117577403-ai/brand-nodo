@@ -28,6 +28,13 @@ class Releases(unittest.TestCase):
         self.args = SimpleNamespace(journal=home / "journal.json", active=self.old,
                                     service=None, candidate=self.new, command=["switch"], op="init",
                                     baseline="a"*40)
+        session = patch.dict("os.environ", SSH_CONNECTION="192.0.2.7 111 192.0.2.9 22",
+                             SSH_CLIENT="192.0.2.7 111 22")
+        session.start()
+        self.addCleanup(session.stop)
+        self.config = self.args.journal.with_name("publishers.json")
+        registry.save(self.config, {"192.0.2.7": {"name": "甲", "tone": "green"},
+                                    "192.0.2.8": {"name": "乙", "tone": "blue"}})
         registry.execute(self.args, None, "ops")
         self.plan = dict(author="开发", title="报价单", detail="显示审批进度", source="sales",
                          module="销售端", kind="新增", action="刷新", impact="销售", base="a"*40, commit="b"*40,
@@ -49,13 +56,14 @@ class Releases(unittest.TestCase):
         self.run_op("report", other)
         self.run_op("check")
         with patch.object(subprocess, "run", self.switch):
-            with patch.dict("os.environ", SSH_CONNECTION=""):
-                self.run_op("publish")
+            self.run_op("publish")
         state = self.state()
         self.assertEqual(len(state["history"]), 1)
         feed = releases.feed(state, set(), True, self.new)
         self.assertEqual(feed["management"]["plans"][0]["conflicts"], ["sales.js"])
-        self.assertEqual(feed["items"][0]["publisher"], "ops")
+        self.assertEqual(feed["items"][0]["publisher"], "甲")
+        self.assertEqual(feed["items"][0]["tone"], "green")
+        self.assertEqual(state["history"][0]["operator"], "ops")
         viewer = releases.feed(state, set(), False, self.new)
         self.assertNotIn("management", viewer)
         for key in ("files", "commit", "source"):
@@ -65,16 +73,42 @@ class Releases(unittest.TestCase):
         self.assertEqual(len(self.state()["history"]), 1)
 
     def test_origin_comes_from_ssh_not_plan(self):
-        config = self.args.journal.with_name("publishers.json")
-        registry.save(config, {"192.0.2.7": {"name": "甲", "tone": "green"}})
-        state = self.state()
-        def identity(ip):
-            with patch.dict("os.environ", SSH_CONNECTION=ip):
-                return registry.identity(self.args.journal, state, "operator")
-        self.assertEqual(identity("192.0.2.7 111 192.0.2.9 22"), ("甲", "green"))
-        self.assertNotEqual(identity("192.0.2.8")[1], identity("192.0.2.9")[1])
-        self.assertEqual(identity("192.0.2.8")[1], "blue")
-        self.assertEqual(identity("")[1], "gray")
+        self.plan.update(publisher="甲", tone="green", ip="192.0.2.7")
+        self.run_op("check")
+        with patch.dict("os.environ", SSH_CONNECTION="192.0.2.8 112 192.0.2.9 22", SSH_CLIENT=""), \
+                patch.object(subprocess, "run", self.switch):
+            self.run_op("publish")
+        row = self.state()["history"][0]
+        self.assertEqual((row["publisher"], row["tone"], row["operator"]), ("乙", "blue", "ops"))
+        self.assertNotIn("192.0.2.", self.args.journal.read_text("utf-8"))
+
+    def test_bad_origin_cannot_switch_or_record_history(self):
+        self.run_op("report")
+        self.run_op("check")
+        before = self.args.journal.read_bytes()
+        for connection, client, reason in (
+                ("", "", "缺少完整"),
+                ("192.0.2.7", "", "缺少完整"),
+                ("bogus 111 192.0.2.9 22", "", "IP 无效"),
+                ("192.0.2.7 0 192.0.2.9 22", "", "端口无效"),
+                ("192.0.2.7 111 192.0.2.9 22", "192.0.2.8 111 22", "来源信息不一致"),
+                ("192.0.2.6 111 192.0.2.9 22", "", "未登记")):
+            with self.subTest(connection=connection), patch.dict(
+                    "os.environ", SSH_CONNECTION=connection, SSH_CLIENT=client), patch.object(subprocess, "run") as run:
+                for op in ("check", "publish", "adopt"):
+                    with self.assertRaisesRegex(ValueError, reason):
+                        self.run_op(op)
+                run.assert_not_called()
+                self.assertEqual(self.args.journal.read_bytes(), before)
+
+    def test_missing_or_invalid_people_do_not_fall_back_to_operator(self):
+        self.config.unlink()
+        with self.assertRaisesRegex(ValueError, "无法读取"):
+            self.run_op("check")
+        for person in ({"name": " ", "tone": "green"}, {"name": "甲", "tone": "gray"}, {}):
+            registry.save(self.config, {"192.0.2.7": person})
+            with self.assertRaisesRegex(ValueError, "配置不完整"):
+                self.run_op("check")
 
     def test_inherited_files_and_drift(self):
         (self.new / "shared.js").write_text("stale")

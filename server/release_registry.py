@@ -162,24 +162,34 @@ def preflight(state, plan, root, candidate):
     return expected
 
 
-def identity(path, state, operator):
-    """The trusted SSH wrapper supplies the connection, never a browser or a plan."""
+def identity(path):
+    """Resolve the publisher from the SSH session before any switch or history write."""
     connection = os.getenv("SSH_CONNECTION", "").split()
+    check(len(connection) == 4, "缺少完整的 SSH 来源 IP，请从原 SSH 会话传递连接信息后重试")
+    source, port, target, server_port = connection
     try:
-        ip = str(ipaddress.ip_address(connection[0]))
-    except (IndexError, ValueError):
-        return operator, "gray"
+        client_ip = ipaddress.ip_address(source)
+        server_ip = ipaddress.ip_address(target)
+    except ValueError:
+        raise ValueError("SSH 来源或服务器 IP 无效，请检查原始连接信息") from None
+    check(not client_ip.is_unspecified and not client_ip.is_multicast
+          and not server_ip.is_unspecified and not server_ip.is_multicast
+          and all(re.fullmatch(r"[0-9]{1,5}", p) and 0 < int(p) <= 65535 for p in (port, server_port)),
+          "SSH 连接地址或端口无效")
+    client = os.getenv("SSH_CLIENT", "").split()
+    check(not client or client == [source, port, server_port], "SSH 来源信息不一致，请重新连接后发布")
+
     config = path.with_name("publishers.json")
-    people = read(config) if config.exists() else {}
-    if ip in people:
-        person = people[ip]
-        return person["name"], person["tone"]
-    tones = state.setdefault("tones", {})
-    key = digest(ip.encode())
-    if key not in tones:
-        palette = ("blue", "purple", "amber", "rose", "cyan")
-        tones[key] = min(palette, key=lambda tone: list(tones.values()).count(tone))
-    return operator, tones[key]
+    try:
+        people = read(config)
+    except (OSError, ValueError):
+        raise ValueError("无法读取服务器发布人配置，请联系运维核实") from None
+    person = people.get(str(client_ip)) if isinstance(people, dict) else None
+    check(isinstance(person, dict), "SSH 来源 IP 未登记发布人，请联系运维核实")
+    name, tone = person.get("name"), person.get("tone")
+    check(isinstance(name, str) and name.strip() and tone in ("green", "blue", "purple", "amber", "rose", "cyan"),
+          "来源 IP 对应的发布人或颜色配置不完整，请联系运维核实")
+    return name.strip(), tone
 
 
 def entry(state, plan, publisher, expected, mode, tone="gray", operator=None):
@@ -219,7 +229,7 @@ def execute(args, plan, publisher):
         del state["plans"][key]
         save(path, state)
         return "已撤回"
-    name, tone = identity(path, state, publisher)
+    name, tone = identity(path)
     if args.op == "adopt":
         # Explicit reconciliation of an out-of-band deployment. No partial baselines.
         actual = inventory(root)
