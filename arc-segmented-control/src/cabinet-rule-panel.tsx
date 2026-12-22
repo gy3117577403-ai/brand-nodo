@@ -8,7 +8,7 @@ import "./cabinet-rule-panel.css";
 
 type Pair=[string,string];
 type Selection={field?:RuleField;measure:(key?:RuleField)=>void};
-function Facts({lines}:{lines:Pair[]}){
+export function Facts({lines}:{lines:Pair[]}){
   return <dl className="cpr-facts">{lines.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 function RuleSource({entry,rule}:{entry:CabinetEntry;rule:RoofRules}){
@@ -41,7 +41,7 @@ function RuleSource({entry,rule}:{entry:CabinetEntry;rule:RoofRules}){
   </Dialog>;
 }
 
-function DimensionRows({lines,field,measure}:{lines:RoofRules["lines"]}&Selection){
+export function DimensionRows({lines,field,measure}:{lines:RoofRules["lines"]}&Selection){
   return <div className="cpr-metrics" role="group" aria-label="尺寸规则，点击在三维中查看">
     <div className="cpr-grid cpr-labels"><span>参数</span><span>计算规则</span><span>本柜 (mm)</span></div>
     {lines.map(({key,name,value,formula})=>

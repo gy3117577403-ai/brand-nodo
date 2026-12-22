@@ -44,6 +44,43 @@ class InnerDoorTests(unittest.TestCase):
                            (lib.COMPANY, code, "accessory", json.dumps(item), price, "业务价", "", 1, 0))
                 db.execute("INSERT INTO material_assignments VALUES (?,?,NULL,?,1)", (lib.COMPANY, code, '["AE-101"]'))
 
+    def test_registered_z_posts_and_side_studs(self):
+        import mount_stud_rule as rules
+        legacy = door(self.sheet(add(LEAF), spec=SPEC))
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            rule = rules.register_inner(self.db, lib.COMPANY, "a", "t")
+            self.assertEqual(rules.register_inner(self.db, lib.COMPANY, "a", "t"), rule)
+        self.assertNotIn("postRule", legacy)
+        self.assertTrue(rule["pending"])
+        self.assertEqual(rule["slot"], [16, 8])
+        for side, sizes in [("left", [(600,800,250),(550,700,180),(800,1100,350)]),
+                            ("right", [(600,800,250),(520,720,200),(750,1000,350)])]:
+            for w,h,d in sizes:
+                spec = dict(SPEC, hinge=side, width=w, height=h, depth=d)
+                for hand in ("left", "right"):
+                    for recess in (80, 90):
+                        result = self.sheet(add(LEAF), change(hand=hand, recess=recess), spec=spec)
+                        plan = door(result)
+                        self.assertEqual(plan["postRule"], rule)
+                        self.assertEqual(quote_bom.for_technical(result)["innerPostRule"], rule)
+                        self.assertFalse(plan["issues"])
+                        self.assertTrue(plan["complete"] and plan["fits"])
+                        self.assertEqual([k["perUnit"] for k in plan["kits"]], [6, 6])
+                        for post in plan["parts"][1:]:
+                            self.assertEqual(post["hand"] == hand, post["kind"] == "post03")
+                            self.assertEqual(post["section"], "Z")
+                            self.assertEqual(post["size"], [45,h-60,30])
+                            self.assertEqual(post["supports"][0][1::3], [recess+3, recess+17])
+                            x = 1.5 if post["hand"] == "left" else w-1.5
+                            self.assertEqual(post["studs"], [[x,recess+29,z] for z in (80,h/2,h-80)])
+        self.assertNotIn("innerDoor", self.sheet(spec=SPEC).get("fixingPlan", {}))
+        double = self.sheet(spec=lib.DOUBLE)
+        self.assertEqual(double["innerSpaceRule"], rule)
+        self.assertEqual(quote_bom.for_technical(double)["innerSpaceRule"], rule)
+        self.assertNotIn("innerPostRule", double)
+        self.assertNotIn("innerDoor", double.get("fixingPlan", {}))
+
     def test_priced_rows_once_unbound_studs_and_nuts(self):
         for steps in [(add(LEAF),), (add(LEFT), add(LEAF)), (add(LEAF), add(LEFT), add(RIGHT))]:
             result = self.sheet(*steps, spec=SPEC, units=3)

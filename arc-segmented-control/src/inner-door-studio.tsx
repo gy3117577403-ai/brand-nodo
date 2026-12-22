@@ -11,13 +11,14 @@ import {planAssembly} from "./assembly-layout";
 import {checkDoorClearance} from "./lock-clearance";
 import {blank,contact} from "./fastening-layout";
 import {innerTravel} from "./inner-door-geometry";
-import {inner,innerAvailable,innerDefault,innerMount,partName,previewInner,type InnerConfig,type InnerView} from "./inner-door-layout";
+import {offsetOf,postMeshIssue} from "./inner-post-rule";
+import {postRuleOf,type InnerPostRule,inner,innerAvailable,innerDefault,innerMount,partName,previewInner,type InnerConfig,type InnerView} from "./inner-door-layout";
 import type {Sheet} from "./bom-data";
 import "./inner-door.css";
 
 export type ApplyInner=(config:InnerConfig,remove:boolean)=>Promise<void>;
 type Props={initial:Spec;records:PriceRecord[];close:()=>void;start?:PriceRecord;sheet?:Sheet;
-  apply?:ApplyInner;positionOnly?:boolean;current?:Mount;assembly?:Mount[]};
+  embedded?:InnerPostRule;apply?:ApplyInner;positionOnly?:boolean;current?:Mount;assembly?:Mount[]};
 const message=(e:unknown)=>e instanceof Error?e.message:"内门组件暂不可用";
 const views:[InnerView["mode"],string][]=[["cabinet","整柜"],["inner","看内门"],["studs","看焊点"]];
 const same=(a:InnerConfig,b:InnerConfig)=>a.hand===b.hand&&a.axis===b.axis&&a.pivot===b.pivot&&a.recess===b.recess;
@@ -41,6 +42,8 @@ export function InnerDoorStudio(props:Props){
     }).catch(e=>{if(!ctrl.signal.aborted)fail(message(e));});
     return ()=>ctrl.abort();
   },[attempt,width,height,depth,hinge]);
+  if(!source?.linkage&&props.embedded)return <div role="status" className="fit-warning">{error||"正在读取内门规则…"}
+    {error&&<button type="button" onClick={()=>retry(v=>v+1)}>重试</button>}</div>;
   if(!source?.linkage)return <Dialog open onOpenChange={v=>{if(!v)props.close();}}>
     <DialogContent className="arc-workbench-theme" title="内门组件" closeLabel="返回">
       <p role="status">{error||"正在读取安装位置…"}</p>
@@ -50,7 +53,7 @@ export function InnerDoorStudio(props:Props){
     refreshError={error} retry={()=>retry(v=>v+1)}/>;
 }
 
-function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnly,current,assembly,refreshError,retry}:
+function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,positionOnly,current,assembly,refreshError,retry}:
   Props & {source:Sheet;spec:Spec;setSpec:(s:Spec)=>void;refreshError:string;retry:()=>void}){
   const link=source.linkage!;
   const previous=sheet?.fixingPlan?.innerDoor;
@@ -59,7 +62,7 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   const [cfg,update]=useState(base);
   const [version,setVersion]=useState(link.revision);
   const opener=useRef(document.activeElement);
-  const [mode,view]=useState<InnerView["mode"]>("cabinet");
+  const [mode,view]=useState<InnerView["mode"]>(embedded?"studs":"cabinet");
   const [open,outer]=useState(true);
   const [ready,setReady]=useState(false);
   const [angle,turn]=useState(0);
@@ -74,7 +77,7 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   const {mounts,parts,plan,travel}=useMemo(()=>{
     const catalog=records.filter(innerAvailable);
     const plan=previous&&(!editable||positionOnly&&!previous.complete)?previous:
-      previewInner(spec,cfg,catalog,previous,interior);
+      previewInner(spec,cfg,catalog,previous,interior,postRuleOf(source));
     const ground=(!sheet||source.structurePlan?.fastening)&&plan.complete
       ?contact(plan,source.structurePlan?.fastening?.config.ground??blank.ground,spec):undefined;
     const parts=plan.fits?plan.parts.flatMap(p=>{
@@ -91,7 +94,10 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   const loadError=Object.values(errors)[0];
   const visible=parts.filter(m=>mode!=="studs"||m.inner?.kind!=="leaf");
   const selected=visible.find(m=>m.material.code===target)??visible[0];
-  const issue=plan.issues[0]||(missing?"请核对内门组件的模型版次":parts.find(m=>m.issue)?.issue);
+  const r=plan.postRule;
+  const check=embedded&&(!postRuleOf(source)||r?.revision!==embedded.revision)?"请重新读取内门立柱规则。":"";
+  const modelIssue=useMemo(()=>!loading&&!missing&&plan.fits?postMeshIssue(plan,assets):"",[loading,missing,plan,assets]);
+  const issue=check||plan.issues[0]||modelIssue||(missing?"请核对内门组件的模型版次":parts.find(m=>m.issue)?.issue);
   const blocked=!!issue||!!refreshError||!!loadError||loading||busy;
   const allowTurn=mode!=="studs"&&!blocked&&(mode==="inner"||open&&ready)&&travel.limit>0;
   const frame=useRef(0);
@@ -117,7 +123,7 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   const back=()=>{if(!busy&&(!dirty||window.confirm("放弃这次内门调整？")))close();};
   const add=!!sheet&&!positionOnly&&!previous?.complete;
   async function save(remove=false){
-    if(busy||!editable||(!remove&&(blocked||!!travel.warning||!dirty&&!add)))return;
+    if(embedded||busy||!editable||(!remove&&(blocked||!!travel.warning||!dirty&&!add)))return;
     if(remove&&!window.confirm("移除本清单的内门板、两款立柱及配套件？"))return;
     if(!sheet&&!window.confirm("保存 AE-101 内门的开合方向、进深和轴位？不会更改标配、板厚或价格。"))return;
     if(!remove&&add&&previous&&!window.confirm("按每台一块内门板、两款立柱各一根补齐并统一用量？"))return;
@@ -133,13 +139,7 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   const warning=error||refreshError||loadError||issue||travel.warning;
   const actual=allowTurn?Math.min(angle,travel.limit):0;
   const depthMax=Math.max(24,Math.floor(spec.depth-inner.fold-inner.gap-inner.postDepth-27.5));
-  return <Dialog open onOpenChange={v=>{if(!v)back();}}>
-    <DialogContent className="arc-workbench-theme fit-dialog" title="内门组件" closeLabel="关闭内门组件"
-      onCloseAutoFocus={e=>{
-        const button=opener.current;
-        if(button instanceof HTMLButtonElement&&button.isConnected){e.preventDefault();button.focus({preventScroll:true});}
-      }}>
-      <div className="fit-layout inner-layout">
+  const body=<div className="fit-layout inner-layout">
         <section className="fit-main" inert={busy}>
           <CabinetBar spec={spec} single update={sheet?undefined:s=>{scrub(0);setSpec(s);}}/>
           <div className="fit-work">
@@ -173,6 +173,14 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
                 <span>{partName(m.inner!)}</span><small>{m.inner!.kind==="leaf"?plan.width+" × "+plan.height:plan.height+" mm"}</small>
               </button>)}
             </div>
+            {r&&<div className="inner-rule" role="status">
+              <div><strong>焊点距柜前 {cfg.recess+offsetOf(r)} mm</strong><span>进深待核</span></div>
+              <small>内门 {cfg.recess} + 折边 {r.fold} + 间隙 {r.gap} + 孔位 {r.slotDepth}</small>
+              <small>距柜底 {r.edge+r.postEnd} / {spec.height/2} / {spec.height-r.edge-r.postEnd} mm</small>
+              <details><summary>Z 形立柱 · {r.postDepth} × {r.postWidth} × {r.lip}</summary>
+                <small>图号 {r.drawing} · 规则 V{r.revision}。短折边朝门，长折边朝柜内。按展开图长圆孔 {r.slot.join(" × ")} mm 试装，成形图孔心相差 4 mm。</small>
+              </details>
+            </div>}
             <fieldset disabled={busy||!editable}>
               <legend>内门转轴</legend>
               <Switch items={[["left","左侧开合"],["right","右侧开合"]]} label="内门开合方向"
@@ -196,12 +204,19 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
           <div className="fit-actions">
             {warning?<span className="fit-warning" role="alert">{warning}{(loadError||refreshError)&&<button type="button" onClick={refreshError?retry:reload}>重试</button>}</span>:
               <span className="fix-note" role="status">{note||(!editable?"此版本仅查看":"试装尺寸 · 轴位与进深待实物核对")}</span>}
-            <div><button type="button" disabled={busy} onClick={back}>{dirty?"取消":"返回"}</button>
+            {!embedded&&<div><button type="button" disabled={busy} onClick={back}>{dirty?"取消":"返回"}</button>
               {editable&&<button type="button" className="fit-primary" disabled={blocked||!!travel.warning||!dirty&&!add} onClick={()=>save()}>
-                <Check/>{busy?"正在应用…":!sheet?"保存默认位置":positionOnly?"应用到工程":add?(previous?"补齐整套":"加入清单"):"应用到清单"}</button>}</div>
+                <Check/>{busy?"正在应用…":!sheet?"保存默认位置":positionOnly?"应用到工程":add?(previous?"补齐整套":"加入清单"):"应用到清单"}</button>}</div>}
           </div>
         </aside>
-      </div>
+      </div>;
+  if(embedded)return <div className="stud-library inner-inline">{body}</div>;
+  return <Dialog open onOpenChange={v=>{if(!v)back();}}>
+    <DialogContent className="arc-workbench-theme fit-dialog" title="内门组件" closeLabel="关闭内门组件"
+      onCloseAutoFocus={e=>{
+        const button=opener.current;
+        if(button instanceof HTMLButtonElement&&button.isConnected){e.preventDefault();button.focus({preventScroll:true});}
+      }}>{body}
     </DialogContent>
   </Dialog>;
 }

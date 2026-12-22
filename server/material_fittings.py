@@ -172,13 +172,20 @@ def attach_assembly(db, company, sheet, items):
     """Freeze the rule alongside its model version. Never copy prices or mesh data into a rule."""
     if sheet["spec"]["model"] not in MODELS:
         return
-    from mount_stud_rule import registered, earth_registered
+    from mount_stud_rule import registered, earth_registered, inner_registered
     rule = registered(db, company)
     if rule:
         sheet["studRule"] = rule
     earth = earth_registered(db, company)
     if earth:
         sheet["earthRule"] = earth
+    model = sheet["spec"]["model"]
+    if model in ("AE-101", "AE-202"):
+        inner = inner_registered(db, company)
+        if inner:
+            # A double-door cabinet may inspect the envelope but must never
+            # receive an applicable inner-door fixing rule or an installed kit.
+            sheet["innerPostRule" if model == "AE-101" else "innerSpaceRule"] = inner
     saved = latest(db, company)
     for row in sheet["rows"]:
         if row["depth"]:

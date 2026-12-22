@@ -17,6 +17,10 @@
     "codes":{"leaf":"AE04.600.800.02","post03":"AE04.600.800.03","post0301":"AE04.600.800.03.01"},
     "defaults":{"hand":"left","recess":80,"axis":5,"pivot":0},
     "edge":30,"fold":15,"gap":2,"postWidth":45,"postDepth":30,"slotDepth":12,
+    "postRule":{"family":"ae/inner-door/side-studs","revision":1,"name":"内门立柱种焊螺钉","code":"M6×16",
+      "scopes":["AE-101:left","AE-101:right"],"pending":true,"section":"Z","gauge":2,
+      "lip":16,"lipEnd":10,"slot":[16,8],"studLength":16,"studDiameter":6,"count":6,
+      "drawing":"2509165","sideDatum":18},
     "postEnd":50,"jointEnd":54.5,"window":[362,48],"windowTop":46,"pitch":150,
     "lockEdge":50,"minLeaf":[455,620],"doorGauge":2,
     "kits":[{"name":"M6×16 种焊螺钉","perUnit":6,"unit":"件"},{"name":"紧固螺钉组件（含 M6 法兰螺母）","perUnit":6,"unit":"套"}]

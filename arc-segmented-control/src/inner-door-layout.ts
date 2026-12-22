@@ -6,15 +6,21 @@ import type {Block,InteriorPlan} from "./interior-layout";
 import type {Sheet,Step} from "./bom-data";
 
 export const inner=profile.innerDoor;
+const {codes,edge,fold,gap,postWidth,postDepth,slotDepth,postEnd}=inner;
+export const innerStandard={...inner.postRule,codes,edge,fold,gap,postWidth,postDepth,slotDepth,postEnd,recess:inner.defaults.recess};
+export type InnerPostRule=typeof innerStandard;
+export function postRuleOf(sheet:Sheet){
+  return (sheet as Sheet & {innerPostRule?:InnerPostRule}).innerPostRule;
+}
 export const innerCodes=Object.values(inner.codes);
 export type InnerKind=keyof typeof inner.codes;
 export type InnerConfig={hand:Hand;recess:number;axis:number;pivot:number};
 export const innerDefault=inner.defaults as InnerConfig;
 export type Bounds=[number,number,number,number,number,number];
-export type InnerPart={ground?:import("./fastening-layout").Contact;kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string};
+export type InnerPart={ground?:import("./fastening-layout").Contact;kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string;section?:string;supports?:Bounds[]};
 export type InnerPlan={version:number;config:InnerConfig;complete:boolean;fits:boolean;gauge:number;width:number;height:number;
   wrap:number;pivot:[number,number];windows:number[][];blocks:Block[];parts:InnerPart[];
-  kits:typeof inner.kits;issues:string[]};
+  kits:typeof inner.kits;issues:string[];postRule?:InnerPostRule};
 export type InnerView={mode:"cabinet"|"inner"|"studs";angle:number;pivot:[number,number]};
 export const innerKinds=Object.keys(inner.codes) as InnerKind[];
 export const innerModel=(r:PriceRecord)=>innerCodes.includes(r.code)&&r.code===r.modelCode&&r.version===1&&!r.fitting?.revision;
@@ -32,8 +38,10 @@ export function innerMount(p:InnerPart,m:PriceRecord):Mount{
 
 // Adjustable preview uses the same cabinet coordinates as the frozen engineering plan.
 // Existing versions are rendered from their own plan, never from today's library settings.
-export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?:InnerPlan,interior?:InteriorPlan):InnerPlan{
-  const {edge,fold,gap,postWidth,postDepth,postEnd,slotDepth}=inner;
+export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?:InnerPlan,interior?:InteriorPlan,
+  registered:InnerPostRule|undefined=prior?.postRule):InnerPlan{
+  const rule=registered??innerStandard;
+  const {edge,fold,gap,postWidth,postDepth,postEnd,slotDepth}=rule;
   const wrap=prior?.wrap??s.frameGauge??1.5,gauge=prior?.gauge??s.gauge??inner.doorGauge;
   const width=mm(s.width-2*edge),height=mm(s.height-2*edge);
   const front=cfg.recess,seat=mm(front+fold+gap);
@@ -44,6 +52,7 @@ export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?
   const issues:string[]=[],parts:InnerPart[]=[],blocks=prior?.blocks??[];
   if(!fits)issues.push("内门空间不足，请核对四窗、锁孔和折边");
   if(front<24||seat+postDepth>s.depth-27.5)issues.push("内门超出前框与安装板之间的可用深度");
+  if(registered&&seat+rule.gauge-rule.lip<=front+gauge)issues.push("内门板厚度与立柱回边间隙不足");
   for(const kind of innerKinds){
     const code=inner.codes[kind],record=records.find(r=>r.code===code);
     if(!record)continue;
@@ -51,20 +60,23 @@ export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?
     const x=leaf?edge:hand==="left"?wrap:s.width-wrap-postWidth;
     const y=leaf?front:seat,a=leaf?width:postWidth,b=leaf?fold:postDepth;
     const bounds=[x,y,edge,x+a,y+b,s.height-edge].map(mm) as Bounds;
+    const u=hand==="left"?x+a-rule.gauge:x;
+    const lip=[u,seat+rule.gauge-rule.lip,edge+rule.lipEnd,u+rule.gauge,seat,s.height-edge-rule.lipEnd].map(mm) as Bounds;
     const studs:Size[]=leaf?[]:[edge+postEnd,s.height/2,s.height-edge-postEnd].map(z=>
       [mm(hand==="left"?wrap:s.width-wrap),mm(seat+slotDepth),mm(z)] as Size);
     let issue="";
     if(!leaf)for(const v of blocks)if(v.face===hand&&v.u+v.a/2>edge&&v.u-v.a/2<s.height-edge&&v.y+v.b/2>y&&v.y-v.b/2<y+b){
       issue="立柱与"+v.title+"重叠";break;
     }
-    const hit=interior?.parts.find(p=>overlapsBounds(bounds,p.bounds));
+    const hit=interior?.parts.find(p=>overlapsBounds(bounds,p.bounds)||registered&&!leaf&&overlapsBounds(lip,p.bounds));
     if(hit)issue=record.name+"与"+hit.name+"重叠";
     if(issue)issues.push(issue);
-    parts.push({item:record.id,code,kind,hand,bounds,size:[a,height,b],studs,gauge:leaf?gauge:2,issue});
+    parts.push({item:record.id,code,kind,hand,bounds,size:[a,height,b],studs,gauge:leaf?gauge:rule.gauge,issue,
+      ...(registered&&!leaf?{section:rule.section,supports:[lip]}:{})});
   }
   const complete=parts.length===3;
   if(!complete)issues.unshift("内门需配内门板、03 和 03.01 立柱各一件");
-  return {version:1,config:cfg,width,height,wrap,gauge,parts,complete,fits,issues,windows,blocks,kits:inner.kits,
+  return {version:1,config:cfg,width,height,wrap,gauge,parts,complete,fits,issues,windows,blocks,kits:inner.kits,...(registered?{postRule:registered}:{}),
     pivot:[mm(cfg.hand==="left"?edge+cfg.axis:s.width-edge-cfg.axis),mm(front+cfg.pivot)]};
 }
 

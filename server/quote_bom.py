@@ -74,7 +74,8 @@ def project(fields, sheet):
 def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     safe = bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
-                                              "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy") if k in sheet}, False)
+                                              "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy",
+                                              "innerPostRule", "innerSpaceRule") if k in sheet}, False)
     if edits := choices.review(sheet):
         safe["assemblyChanges"] = edits
     return safe

@@ -11,6 +11,9 @@ import {isLock} from "./assembly-choices";
 import {purchaseLimits} from "./purchase-selection";
 import {rails} from "./interior-layout";
 import "./cabinet-selection.css";
+import {InnerPostPanel} from "./inner-post-panel";
+import type {Fixing} from "./fixing-layout";
+import {inner,innerCodes} from "./inner-door-layout";
 import {AssemblyRulePanel} from "./cabinet-rule-panel";
 import type {RuleField} from "./cabinet-roof-rules";
 
@@ -31,6 +34,7 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
   const [chosen,hold]=useState(false);
   const [submitted,setSubmitted]=useState(false);
   const [field,measure]=useState<RuleField>();
+  const [postDraft,setPostDraft]=useState<Fixing>();
   const purchase=kind==="auxiliary";
   const {entries,records,sheet,error,retry}=useCabinetDirectory(source,kind,visible,replace);
   const current=entries.find(e=>e.p.id===detail);
@@ -44,15 +48,18 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
   const quantityIssue=(!/^\d+$/.test(units)||qty<min||qty>max||qty%step!==0)?
     (min===max?"此型号每台限 "+max+" 件。":"请输入 "+min+"–"+max+" 的"+(step===2?"偶数":"整数")+"用量。"):"";
   const input=useMemo(()=>visible && staged && testing && selected && !quantityIssue && records
-    ?{entry:selected,qty,replaceId:replace,records,source:{project,draft},baseline:sheet}:undefined,
-    [visible,staged,testing,selected,quantityIssue,qty,replace,records,project,draft,sheet]);
-  const test=useCabinetCheck(input);
-  const pass=!!input && test.ready && test.result?.problems.length===0;
+    ?{entry:selected,qty,replaceId:replace,records,source:{project,draft},baseline:sheet,postDraft}:undefined,
+    [visible,staged,testing,selected,quantityIssue,qty,replace,records,project,draft,sheet,postDraft]);
+  const space=useMemo(()=>visible&&draft.model==="AE-202"&&current?.p.code===inner.codes.leaf&&records?
+    {entry:current,qty:0,spaceOnly:true,records,source:{draft,project}}:undefined,[visible,current,records,draft,project]);
+  const test=useCabinetCheck(space??input);
+  const pass=!space && !!input && test.ready && test.result?.problems.length===0;
   const pending=pass && !!test.result?.advice.length;
   const candidate=current?.state==="可试装";
   const trying=!!current && current===selected && testing;
-  const showRules=!!(trying&&input&&current?.roofMount);
-  const fitted=showRules&&current?.roofMode==="fitted";
+  const post=!!current&&innerCodes.includes(current.p.code);
+  const showRules=!!(space||trying&&input&&(current?.roofMount||post));
+  const fitted=showRules&&!space&&(current?.roofMode==="fitted"||post&&!!current?.installed);
   const compare=showRules&&current?.roofMode==="compare";
   const sameQuantity=!compare && !!selected?.installed && qty===selected.installed.perUnit;
   const origin=useRef<HTMLElement>(null);
@@ -67,7 +74,7 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
     if(records&&detail&&!current)view("");
   },[records,current,detail]);
   function clear(){
-    measure(undefined);pick("");hold(false);edit("1");tryOn(false);
+    measure(undefined);setPostDraft(undefined);pick("");hold(false);edit("1");tryOn(false);
   }
   function leave(){
     measure(undefined);view("");
@@ -79,13 +86,17 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
   function start(e:CabinetEntry){
     const {p}=e;
     measure(undefined);
+    if(p.id!==selection)setPostDraft(undefined);
     if(e.roofMode)changeTarget(undefined);
     if(p.id!==selection)edit(String(e.installed?.perUnit??Math.max(limits(e).min,initialUnits(p,draft))));
     pick(p.id);view(p.id);tryOn(true);hold(false);
   }
   function inspect(e:CabinetEntry,trigger:HTMLElement,trial:boolean){
     origin.current=trigger;
-    if(trial||e.roofMount&&(!chosen||selection===e.p.id)&&(e.roofMode==="fitted"||e.state==="可试装"))start(e);
+    const innerLeaf=e.p.code===inner.codes.leaf&&draft.model==="AE-101"&&
+      (e.state==="可试装"||e.installed&&!e.local&&e.p.version===e.installed.version);
+    const roof=e.roofMount&&(e.roofMode==="fitted"||e.state==="可试装");
+    if(trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof))start(e);
     else view(e.p.id);
   }
   function locateInstalled(e:CabinetEntry){
@@ -134,11 +145,13 @@ export function CabinetSelection({source,kind,replaceId,visible,disabled,apply,l
           <span>{fitted?"本柜装配":compare?"对比装配规则":trying?"整柜试装":"零件详情"}</span></div>
         <div className="cp-preview" data-rules={showRules||undefined}>
           <div className="cp-preview-stage">
-            {trying ? input?<CabinetTest key={selection} test={test} input={input} field={showRules?field:undefined} measure={showRules?measure:undefined}/>:<div className="cp-empty" role="alert">{quantityIssue||"当前型号或适用条件已改变，请重新选用。"}</div>
+            {space?<CabinetTest key={current.p.id} test={test} input={space} field={field} measure={measure}/>:trying ? input?<CabinetTest key={selection} test={test} input={input} field={showRules?field:undefined} measure={showRules?measure:undefined}/>:<div className="cp-empty" role="alert">{quantityIssue||"当前型号或适用条件已改变，请重新选用。"}</div>
               :visible&&<ModelViewer item={current.p}/>}
           </div>
           <aside className="cp-facts" data-purchase-trial={purchase&&trying||undefined}>
-            {showRules&&input?<AssemblyRulePanel input={input} test={test} field={field} measure={measure}/>:<>
+            {showRules&&post?<InnerPostPanel test={test} space={!!space} field={field} measure={measure}
+              update={space||fitted?undefined:settings=>{hold(false);setPostDraft(settings);}}/>:
+              showRules&&input?<AssemblyRulePanel input={input} test={test} field={field} measure={measure}/>:<>
             <div>{trying&&!pass?<span className="cp-status" data-tone={trialIssue?"red":"gray"}>{trialIssue||"核对中"}</span>:
               <PickStatus entry={current} passed={trying&&pass} pending={trying&&pending}/>}
               {(current.origin||current.local)&&<span>　{current.origin||current.local}</span>}</div>

@@ -11,6 +11,8 @@ import {locateOnly} from "./fastening-layout";
 import {loadPrices, materialRequest, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
 import {requireRoofRule,roofScope} from "./cabinet-roof-choice";
 import {fittedRoofChange,readRoofRules,type RoofBook,type RoofRules,type RuleField} from "./cabinet-roof-rules";
+import {innerCodes} from "./inner-door-layout";
+import {measurePost,postMeshIssue,validatePosts} from "./inner-post-rule";
 import {measureRoof} from "./cabinet-measure";
 import {difference,isLock} from "./assembly-choices";
 import {purchasePatch} from "./purchase-selection";
@@ -63,15 +65,16 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
 }
 
 export type Change = Partial<CabinetDraft>;
-export type TestInput={entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
-type Result={change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[];roof?:RoofRules};
+export type TestInput={spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
+type Result={swing?:{limit:number;warning:string};change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[];roof?:RoofRules};
 export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
   const {entry:{p},qty,records}=input;
   const manual=activeHoles(after);
   const plan=planAssembly(sheet,records,after.parts,false,sheet.structurePlan?.gauge.door,
     sheet.linkage?.settings,after.lockRules,manual,false,after.hingeSettings);
   const installed=plan.mounts.filter(m=>m.material.id===p.id);
-  const notes=inspectCabinet(sheet,plan,manual).notes;
+  if(input.spaceOnly)return {sheet,plan,change:{},problems:[],conflicts:[],advice:[]};
+  const {notes,swing}=inspectCabinet(sheet,plan,manual);
   const problems=new Set<string>(sheet.trialIssues);
   const hinges=sheet.hingePlan;
   const tubeOver=input.baseline && hinges && hinges.tubeCount>hinges.count;
@@ -112,7 +115,9 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   for(const n of notes){
     if(n.fit&&after.fitReview?.[n.fit.key])continue;
     if(n.level==="干涉"||n.level==="缺项"){
-      if(!tubeOver||!/(铰链管|采购管).*超过铰链数量/.test(n.text))problems.add(n.text);
+      if(innerCodes.includes(p.code)&&n.contact?.inner!=null&&n.text.includes("短折边")){
+        problems.add("内门开至约 "+n.contact.inner+"° 时与"+n.contact.label.replace(/^内门与/,"")+"干涉");
+      }else if(!tubeOver||!/(铰链管|采购管).*超过铰链数量/.test(n.text))problems.add(n.text);
       pointTo(n.fit?.a,n.fit?.b,n.target);
     }
     else if((n.target && installed.some(m=>m.id===n.target)) || n.text.includes(p.name))advice.add(n.text);
@@ -124,7 +129,13 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   }
   for(const finding of sheet.holeFindings??[])if(finding.level==="risk" && !finding.ignored)
     advice.add(finding.point+" · "+finding.title);
-  return {change,sheet,plan,problems:[...problems],advice:[...advice],conflicts:[...conflicts]};
+  if(innerCodes.includes(p.code)){
+    const issue=validatePosts(sheet);
+    if(issue)problems.add(issue);
+    if(swing?.warning&&!notes.some(n=>n.contact?.inner!=null))problems.add(swing.warning);
+    advice.add("进深待核");
+  }
+  return {change,sheet,plan,swing,problems:[...problems],advice:[...advice],conflicts:[...conflicts]};
 }
 
 export async function verifyRoofEdition(d:CabinetDraft,id:string,signal:AbortSignal){
@@ -143,7 +154,10 @@ async function check(input:TestInput,signal:AbortSignal) {
   const {entry,qty,replaceId,records,source:{draft,project}}=input;
   let change:Change;
   const book=entry.roofMount?await verifyRoofEdition(draft,entry.p.id,signal):undefined;
-  if(entry.p.kind==="auxiliary"){
+  if(input.spaceOnly){
+    if(draft.model!=="AE-202"||!innerCodes.includes(entry.p.code))throw Error("请重新核对柜型。");
+    change={};
+  }else if(entry.p.kind==="auxiliary"){
     if(!input.baseline)throw Error("尚未取得本柜采购件清单。");
     change=purchasePatch(draft,input.baseline,entry,qty,replaceId);
   }else if(entry.roofMode){
@@ -152,6 +166,8 @@ async function check(input:TestInput,signal:AbortSignal) {
     const {parts,releases}=proposedParts(draft,entry.p,qty,records,replaceId,entry.roofMount);
     change=releases?{parts,mountUpdates:{...releases,...draft.mountUpdates}}:{parts};
   }
+  if(input.postDraft&&innerCodes.includes(entry.p.code)&&!input.spaceOnly&&!entry.installed)
+    change={...change,fixingSettings:input.postDraft};
   const after={...draft,...change};
   const [sheet,prior]=await Promise.all([previewAssembly(project,after,signal),
     entry.roofMode==="compare"?previewAssembly(project,draft,signal):undefined]);
@@ -175,11 +191,16 @@ export function useCabinetCheck(input?:TestInput){
     return ()=>{window.clearTimeout(timer);ac.abort();};
   },[input,attempt]);
   const current=job?.input===input?job:undefined;
-  const mesh=useAssemblyMeshes(current?.result?.plan.mounts??[]);
+  const adjusting=!!input?.postDraft&&job?.input.entry===input.entry&&job.input.source.draft===input.source.draft&&job.input.postDraft!==input.postDraft;
+  const display=adjusting?job:current;
+  const mesh=useAssemblyMeshes(display?.result?.plan.mounts??[]);
   const missing=current?.result?.plan.mounts.find(m=>mesh.errors[m.material.id]);
-  const error=current?.error || (missing?missing.material.name+"的三维模型读取失败。":"");
+  const innerPlan=input&&innerCodes.includes(input.entry.p.code)?current?.result?.sheet.fixingPlan?.innerDoor:undefined;
+  const postIssue=useMemo(()=>innerPlan?.parts.every(p=>mesh.assets[p.item])?
+    postMeshIssue(innerPlan,mesh.assets):"",[innerPlan,mesh.assets]);
+  const error=current?.error || postIssue || (missing?missing.material.name+"的三维模型读取失败。":"");
   const ready=!!current?.result && !error && current.result.plan.mounts.every(m=>mesh.assets[m.material.id]);
-  return {result:current?.result,ready,error,assets:mesh.assets,retry:()=>{
+  return {result:display?.result,adjusting,ready,error,assets:mesh.assets,retry:()=>{
     setJob(undefined);run(v=>v+1);mesh.reload();
   }};
 }
@@ -193,32 +214,53 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
   const [choice,pick]=useState("");
   const {entry:{p},source:{draft}}=input;
   const {result,assets,error,ready}=test;
-  const ruler=useMemo(()=>field&&result?.roof?{...measureRoof(result.roof,field),layer}:undefined,[field,result?.roof]);
+  const [angle,turn]=useState(0);
+  const [openReady,outerReady]=useState(false);
+  const inner=innerCodes.includes(p.code)?result?.sheet.fixingPlan?.innerDoor:undefined;
+  const ruler=useMemo(()=>{
+    if(!field||!result)return;
+    const value=result.roof?measureRoof(result.roof,field):measurePost(result.sheet,field);
+    return value&&{...value,layer};
+  },[field,result]);
   useEffect(()=>{xray(undefined);if(field)pick("");},[field]);
+  useEffect(()=>{turn(0);pick("");},[input.postDraft]);
   if(error)return <div role="alert" className="cp-empty"><AlertTriangle/><strong>未通过试装预检</strong>
     <span>{error}</span><Button size="sm" variant="secondary" onClick={test.retry}><RotateCcw size={14}/>重新检查</Button></div>;
-  if(!result||!ready)return <div role="status" className="cp-empty">{result?"正在加载整柜模型…":"正在核对本柜安装位置…"}</div>;
+  if(!result||!ready&&!test.adjusting)return <div role="status" className="cp-empty">{result?"正在加载整柜模型…":"正在核对本柜安装位置…"}</div>;
   const {plan,sheet,conflicts}=result;
-  const target=plan.mounts.filter(m=>m.material.id===p.id);
+  const target=plan.mounts.filter(m=>inner?!!m.inner:m.material.id===p.id);
   const picked=plan.mounts.find(m=>m.id===choice);
   const ids=ruler?target.map(m=>m.id):picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
   const selected=plan.mounts.find(m=>m.id===ids[0]);
   const inside=!!selected && (selected.inner||selected.crossbar || selected.rule.side==="inside"&&!selected.outfit&&!selected.fix);
-  const locate=()=>{measure?.();zoom(v=>v+1);};
+  const locate=()=>{
+    measure?.();
+    if(inner&&result.swing?.warning.includes("短折边")){
+      turn(result.swing.limit);
+      pick(plan.mounts.find(m=>m.inner?.kind==="post03")?.id??"");
+    }
+    zoom(v=>v+1);
+  };
   const transparent=through??!!ruler?.supports;
   return <div className="cp-scene auto-canvas" aria-label="整柜试装预览">
     <FittingStage spec={plan.spec} mounts={plan.mounts} assets={assets} selected={selected} select={id=>{measure?.();pick(id);}}
-      open={door??!!inside} setOpen={setDoor} linkage={sheet.linkage?.settings} linked={!!sheet.hingePlan}
+      open={inner?true:door??(!!input.spaceOnly||!!inside)} setOpen={setDoor} onOuterReady={inner?outerReady:undefined}
+      innerView={inner?{mode:"cabinet",pivot:inner.pivot,angle:openReady&&!field?Math.min(angle,result.swing?.limit??0):0}:undefined} linkage={sheet.linkage?.settings} linked={!!sheet.hingePlan}
       inspection={{ids,through:transparent,isolate:false,focus,locate,ruler,
-        measure:measure?()=>measure(field?undefined:"spanX"):undefined}} manualHoles={activeHoles(draft)} compact automatic/>
+        measure:measure?()=>measure(field?undefined:inner?"postDepth":input.spaceOnly?"postWidth":"spanX"):undefined}} manualHoles={activeHoles(draft)} compact automatic/>
     {ruler&&<svg ref={layer} role="img" aria-label={ruler.label} className="cp-measure">
       <g>{ruler.dots.map((_,i)=><g key={i}><circle r="6"/><path d="M-9 0H9M0 -9V9"/></g>)}</g>
       <path className="cp-extension"/><path/><path className="cp-anchors"/>
       <g><rect y="-14" height="28" rx="7"/><text y="4.5" textAnchor="middle">{ruler.label}</text></g>
     </svg>}
+    {inner&&result.swing&&!field&&<label className="inner-scrub">内门
+      <input type="range" aria-label="内门试装开度" min={0} max={result.swing.limit} value={angle}
+        disabled={!openReady||!result.swing.limit} onChange={e=>turn(+e.target.value)}/>
+      <output>{angle}°</output>
+    </label>}
     <div className="cp-view-actions">
-      <button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={!conflicts.length&&!target.length}>
-        <Focus/>{conflicts.length?"定位冲突":field?"定位":"定位选件"}</button>
+      {!input.spaceOnly&&<button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={!conflicts.length&&!target.length}>
+        <Focus/>{conflicts.length?"定位冲突":field?"定位":"定位选件"}</button>}
       <button type="button" onClick={()=>xray(!transparent)} aria-pressed={transparent}><Eye/>透视</button>
       {field&&<button type="button" onClick={()=>{pick("");measure?.();}}>整柜</button>}
     </div>

@@ -33,11 +33,38 @@ def fingerprint(rule):
     return hashlib.sha256(json.dumps(rule, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def inner_standard():
+    source = AE_PROFILE["innerDoor"]
+    return dict(source["postRule"], **{k:source[k] for k in (
+        "codes","edge","fold","gap","postWidth","postDepth","slotDepth","postEnd")},
+        recess=source["defaults"]["recess"])
+
+
+def inner_registered(db, company):
+    return _structure_rule(db,company,inner_standard(),"内门立柱")
+
+
+def register_inner(db, company, actor, now):
+    """Register the trial for the matched inner leaf and handed posts only."""
+    rule = inner_standard()
+    codes = list(rule["codes"].values())
+    found = []
+    for raw, in db.execute("SELECT metadata FROM price_catalog WHERE company=? AND archived=0 AND kind='accessory'",(company,)):
+        meta=json.loads(raw)
+        if meta.get("code") in codes and meta.get("modelCode")==meta["code"] and meta.get("version")==1 and meta.get("mesh"):
+            found.append(meta["code"])
+    need(sorted(codes)==sorted(found),"请先核对内门板与两款立柱的物料版本。",409)
+    return _register_structure(db,company,actor,now,rule,inner_registered)
+
+
 def earth_registered(db, company):
+    return _structure_rule(db,company,earth_standard(),"接地螺柱")
+
+
+def _structure_rule(db, company, expected, title):
     # The wrap is part of the cabinet, with no independent entry in price_catalog.
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='material_mount_structure'").fetchone():
         return None
-    expected = earth_standard()
     row = db.execute("SELECT revision,fingerprint,detail FROM material_mount_structure "
                      "WHERE company=? AND family=? ORDER BY revision DESC LIMIT 1",
                      (company, expected["family"])).fetchone()
@@ -45,23 +72,26 @@ def earth_registered(db, company):
         return None
     rule = json.loads(row[2])
     need(row[0] == expected["revision"] and rule == expected and row[1] == fingerprint(rule),
-         "接地螺柱的规则版本不一致，请核对装配规则库。", 409)
+         title+"的规则版本不一致，请核对装配规则库。", 409)
     return rule
 
 
 def register_earth(db, company, actor, now):
     """Only an explicit registration can create a cabinet-level rule."""
-    need(db.in_transaction, "请在装配规则事务中登记接地螺柱。")
-    existing = earth_registered(db, company)
+    return _register_structure(db,company,actor,now,earth_standard(),earth_registered)
+
+
+def _register_structure(db, company, actor, now, rule, read):
+    need(db.in_transaction, "请在装配规则事务中登记螺柱。")
+    existing = read(db, company)
     if existing:
         return existing
-    rule = earth_standard()
     db.execute("""CREATE TABLE IF NOT EXISTS material_mount_structure(
         company TEXT NOT NULL, family TEXT NOT NULL, revision INTEGER NOT NULL, fingerprint TEXT NOT NULL,
         actor TEXT NOT NULL, created TEXT NOT NULL, detail TEXT NOT NULL, PRIMARY KEY(company,family,revision))""")
     db.execute("INSERT INTO material_mount_structure(company,family,revision,fingerprint,actor,created,detail) "
                "VALUES(?,?,?,?,?,?,?)", (company,rule["family"],rule["revision"],fingerprint(rule),actor,now,encoded(rule)))
-    return earth_registered(db,company)
+    return read(db,company)
 
 
 def registered(db, company):

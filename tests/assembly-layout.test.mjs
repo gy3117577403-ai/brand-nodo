@@ -2340,3 +2340,51 @@ test("AE-101 keeps the original door set, guides both hinges and rejects insuffi
     assert.ok(hit.issues.some(t=>t.includes("H1")));
   }
 });
+
+test("Registered Z returns and M6×16 travel for either pivot on both single-door hands",async()=>{
+  const {validatePosts,postDrawing}=await import("../arc-segmented-control/src/inner-post-rule.ts");
+  for(const [hinge,cases] of [["left",[[600,800,250],[550,700,180],[800,1100,350]]],
+      ["right",[[600,800,250],[520,720,200],[750,1000,350]]]]){
+    for(const [width,height,depth] of cases)for(const hand of ["left","right"])for(const recess of [80,90]){
+      const s={...spec,width,height,depth,hinge,gauge:2,frameGauge:1.5};
+      const plan=doors.previewInner(s,{...doors.innerDefault,hand,recess},innerRecords,undefined,undefined,doors.innerStandard),source={spec:{...s,model:"AE-101"},innerPostRule:plan.postRule};
+      assert.equal(validatePosts(source,plan),"");
+      assert.match(validatePosts({...source,innerPostRule:undefined},plan),/未登记/);
+      const travel=innerTravel(s,plan);
+      assert.equal(travel.limit,49);
+      assert.match(travel.warning,hand==="left"?/50°.*左立柱 03/:/50°.*右立柱 03/);
+      assert.equal(innerTravel(s,doorPlan(s,{hand,recess})).limit,90); // frozen pre-Z plan
+      assert.equal(plan.postRule.pending,true);
+      for(const m of doorAssembly(s,plan).mounts.filter(m=>m.inner.kind!=="leaf")){
+        const p=m.inner,left=p.hand==="left",sgn=p.kind==="post03"?1:-1;
+        const id=sgn===1?"post-03":"post-0301";
+        const mesh={parts:[{id:id+"-3",vertices:[[sgn*43,10,0],[sgn*45,10,16],[sgn*43,730,0]],triangles:[[0,1,2]]}]};
+        const obj=accessory(mesh,m,s),lip=obj.children[0].children[0];
+        placeInner(obj,p,{mode:"studs",angle:0,pivot:plan.pivot});
+        const points=[0,1,2].map(i=>lip.localToWorld(obj.position.clone().fromBufferAttribute(lip.geometry.attributes.position,i)).toArray().map(v=>Math.round(v*100)/100));
+        assert.deepEqual(points.map(pt=>pt[1]),[recess+3,recess+19,recess+3]);
+        assert.deepEqual(points.map(pt=>pt[2]),[40,40,height-40]);
+        assert.deepEqual(p.studs,[80,height/2,height-80].map(z=>[left?1.5:width-1.5,recess+29,z]));
+        assert.equal(postDrawing(mesh),mesh);
+        disposeTree(obj);
+      }
+    }
+  }
+});
+
+test("The two catalog returns turn once, retain end reliefs and leave the drawing source unchanged",async()=>{
+  const {postDrawing}=await import("../arc-segmented-control/src/inner-post-rule.ts");
+  for(const [id,key,sign] of [
+    ["post-03","c2591086b3fa83392aa6918e977527ef37da6ecc0818f35c396664a2c3597375",1],
+    ["post-0301","d2488d7a9f4a4e7a20c324b21ae73ee613fd4ca7b481639399fe8e45d87e0830",-1]
+  ]){
+    const source={key,dimensions:{width:45,depth:740,height:30},parts:[1,2,3].map(n=>({id:id+"-"+n,
+      vertices:[[43*sign,10,0],[45*sign,730,16]]}))};
+    const before=structuredClone(source),next=postDrawing(source);
+    assert.deepEqual(next.parts[2].vertices,[[43*sign,10,-14],[45*sign,730,2]]);
+    assert.equal(next.dimensions.height,44);
+    assert.deepEqual(next.parts.slice(0,2),before.parts.slice(0,2));
+    assert.deepEqual(source,before);
+    assert.deepEqual(postDrawing(next),next);
+  }
+});

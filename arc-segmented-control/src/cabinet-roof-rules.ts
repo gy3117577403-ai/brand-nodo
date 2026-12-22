@@ -7,7 +7,7 @@ import {bases,edgeDistances,evaluate,matches,rounded,type Formula,type Parameter
 type Values=Record<"side"|"rear"|"low"|"rise"|"inset"|"subtract"|"datum"|"frontGap"|"rearGap"|
   "steel"|"gauge"|"diameter"|"slotX"|"slotY",number>&{seat:string};
 export type RoofBook={scopes:string[];history:{revision:number;created:string;values:Values}[]};
-export type RuleField="spanX"|"spanY"|"pitchX"|"pitchY"|"support"|"front"|"rear"|"seat";
+export type RuleField="spanX"|"spanY"|"pitchX"|"pitchY"|"support"|"front"|"rear"|"seat"|"postDepth"|"postHeight"|"postPitch"|"postClearance"|"postWidth"|"postRecess";
 export type FieldLine={key:RuleField;name:string;formula:string;value:number};
 type Dims={width:number;height:number;depth:number};
 

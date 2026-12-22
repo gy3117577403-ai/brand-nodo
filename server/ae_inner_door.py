@@ -38,16 +38,17 @@ def intersects(a, b):
     return all(min(a[i+3], b[i+3]) > max(a[i], b[i])+.001 for i in range(3))
 
 
-def arrange(rows, spec, config, stock, wrap, blocks, interior):
+def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None):
     cfg = options(config)
+    post = rule or P
     shifts = {move(r)[1] for r in rows if move(r)[1]}
     if shifts and cfg["recess"] == DEFAULT["recess"]:
         cfg = dict(cfg, recess=mm(cfg["recess"]+next(iter(shifts))))
     width, height, depth = (spec[k] for k in ("width", "height", "depth"))
-    edge = P["edge"]
+    edge = post["edge"]
     w, h = mm(width-2*edge), mm(height-2*edge)
     front = cfg["recess"]
-    seat = mm(front+P["fold"]+P["gap"])
+    seat = mm(front+post["fold"]+post["gap"])
     gauge = stock.get("door", {}).get("thickness", P["doorGauge"])
     issues = []
     if len(shifts)>1:
@@ -68,21 +69,30 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior):
         issues.append("内门空间不足，请核对四窗、锁孔和折边")
     if not 0 < gauge < P["fold"]:
         issues.append("请核对外门板厚")
-    if front < 24 or seat+P["postDepth"] > depth-27.5:
+    if front < 24 or seat+post["postDepth"] > depth-27.5:
         issues.append("内门超出前框与安装板之间的可用深度")
+    if rule and seat+rule["gauge"]-rule["lip"] <= front+gauge:
+        issues.append("内门板厚度与立柱回边间隙不足")
     left = cfg["hand"] == "left"
     pivot = [mm(edge+cfg["axis"] if left else width-edge-cfg["axis"]), mm(front+cfg["pivot"])]
     parts = []
     for kind, row in selected.items():
         leaf = kind == "leaf"
         hand = cfg["hand"] if kind != "post0301" else ("right" if left else "left")
-        x = edge if leaf else wrap if hand == "left" else width-wrap-P["postWidth"]
+        x = edge if leaf else wrap if hand == "left" else width-wrap-post["postWidth"]
         y = front if leaf else seat
-        span = w if leaf else P["postWidth"]
-        reach = P["fold"] if leaf else P["postDepth"]
+        span = w if leaf else post["postWidth"]
+        reach = post["fold"] if leaf else post["postDepth"]
         bounds = [mm(v) for v in (x,y,edge,x+span,y+reach,height-edge)]
-        studs = [] if leaf else [[mm(wrap if hand == "left" else width-wrap), mm(seat+P["slotDepth"]), mm(z)]
-                                 for z in (edge+P["postEnd"], height/2, height-edge-P["postEnd"])]
+        studs = [] if leaf else [[mm(wrap if hand == "left" else width-wrap), mm(seat+post["slotDepth"]), mm(z)]
+                                 for z in (edge+post["postEnd"], height/2, height-edge-post["postEnd"])]
+        # Keep the web datum unchanged. The Z return projects toward the inner leaf.
+        extra = {}
+        if rule and not leaf:
+            t, end = rule["gauge"], rule["lipEnd"]
+            u = x+span-t if hand=="left" else x
+            extra = dict(section=rule["section"], supports=[
+                [mm(v) for v in (u,seat+t-rule["lip"],edge+end,u+t,seat,height-edge-end)]])
         issue = ""
         if not leaf:
             for block in blocks:
@@ -92,17 +102,18 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior):
                     issue = "立柱与"+block["title"]+"重叠"
                     break
         for part in (interior or {}).get("parts", []):
-            if intersects(bounds, part["bounds"]):
+            if any(intersects(b,part["bounds"]) for b in [bounds,*extra.get("supports",())]):
                 issue = row.get("name", row["code"])+"与"+part["name"]+"重叠"
                 break
         if issue:
             issues.append(issue)
         parts.append(dict(item=row["id"], code=row["code"], kind=kind, hand=hand, bounds=bounds, studs=studs,
-                          size=[span,h,reach], gauge=gauge if leaf else 2, issue=issue))
+                          size=[span,h,reach], gauge=gauge if leaf else post.get("gauge",2), issue=issue, **extra))
     return dict(version=1, config=cfg, width=w, height=h, gauge=gauge, wrap=wrap, pivot=pivot, windows=windows,
                 complete=complete, fits=fits and 0 < gauge < P["fold"], parts=parts,
                 blocks=[b for b in blocks if b["face"] in ("left", "right")],
-                kits=P["kits"] if "leaf" in selected else [], issues=list(dict.fromkeys(issues)))
+                kits=P["kits"] if "leaf" in selected else [], issues=list(dict.fromkeys(issues)),
+                **({"postRule":rule} if rule else {}))
 
 
 def describe(plan):

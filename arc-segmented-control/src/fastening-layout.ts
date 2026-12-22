@@ -3,7 +3,7 @@ import {hitsRodEnd} from "./ae-linkage";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {mm} from "./ae-linkage";
 import {baseRule,eligible,initialRule,panelSize,pose,positionRule,type Hand,type Mount,type Rule,type Size,type Spec} from "./fitting-layout";
-import {inner,innerAvailable,innerDefault,innerMount,innerSteps,previewInner,type InnerConfig,type InnerPlan} from "./inner-door-layout";
+import {inner,innerAvailable,innerDefault,innerMount,innerSteps,previewInner,postRuleOf,type InnerConfig,type InnerPlan} from "./inner-door-layout";
 import type {PriceRecord} from "./price-library-api";
 import type {CabinetHole} from "./engineering-api";
 import type {Sheet,Step} from "./bom-data";
@@ -109,7 +109,7 @@ export function moveBox(s:Spec,m:Mount,x:number,y:number,snap=true){
 export function preview(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],manual:CabinetHole[]):Preview{
   const mounts:Mount[]=[],boxes:Mounted[]=[],holes:CabinetHole[]=[],issues:string[]=[];
   const door=d.inner&&s.model==="AE-101"?previewInner(s,d.inner,records.filter(innerAvailable),
-    sheet.fixingPlan?.innerDoor,sheet.fixingPlan?.interior):undefined;
+    sheet.fixingPlan?.innerDoor,sheet.fixingPlan?.interior,postRuleOf(sheet)):undefined;
   const ground=door&&contact(door,d.cfg.ground,s);
   if(door){
     issues.push(...door.issues);

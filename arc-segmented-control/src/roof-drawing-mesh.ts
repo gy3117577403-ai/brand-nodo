@@ -1,4 +1,5 @@
 import * as T from "three";
+import {postDrawing} from "./inner-post-rule";
 import type {CabinetMesh} from "./engineering-board-geometry";
 import type {Mount,Spec} from "./fitting-layout";
 import type {OutfitPart} from "./outfit-layout";
@@ -16,7 +17,8 @@ type XYZ=[number,number,number];
 
 export function drawingPreview(source:CabinetMesh):CabinetMesh{
   const name=originals.get((source as CabinetMesh & {key?:string}).key??"");
-  if(!name||source.parts.some((p,i)=>p.id!==name+"-"+(i+1)))return source;
+  if(!name)return postDrawing(source);
+  if(source.parts.some((p,i)=>p.id!==name+"-"+(i+1)))return source;
   const single=name==="roof-plate",count=single?2:name==="roof-400"?9:5;
   if(source.parts.length!==count)return source;
   const plates=(["left","right"] as const).map(role=>({

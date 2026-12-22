@@ -3,6 +3,7 @@ import {OBB} from "three/addons/math/OBB.js";
 import type {MeshData,Spec} from "./fitting-layout";
 import type {InteriorPlan} from "./interior-layout";
 import {inner,partName,type InnerPart,type InnerPlan,type InnerView,type Bounds} from "./inner-door-layout";
+import {postOffset} from "./inner-post-rule";
 
 const rad=Math.PI/180;
 const edgeColor=0x345069;
@@ -48,7 +49,8 @@ function pillar(local:T.Group,p:InnerPart,mesh:MeshData){
   for(const part of mesh.parts){
     if(!part.vertices||!part.triangles)continue;
     // Both end patterns retain their own references. Only the straight webs change length.
-    const points=part.vertices.flatMap(([x,y,z])=>[x,y+(y<100?0:y>640?delta:delta/2),z]);
+    const offset=p.section==="Z"?postOffset(part.id,p.gauge):0;
+    const points=part.vertices.flatMap(([x,y,z])=>[x,y+(y<100?0:y>640?delta:delta/2),z+offset]);
     const g=new T.BufferGeometry();
     g.setAttribute("position",new T.Float32BufferAttribute(points,3));g.setIndex(part.triangles.flat());g.computeVertexNormals();
     metal(local,g,p.kind==="post03"?"#829db2":"#99adbe");
@@ -85,7 +87,7 @@ export function innerMesh(mesh:MeshData,p:InnerPart,id:string){
       shaft.rotation.z=Math.PI/2;shaft.position.set(sign*8,y-p.bounds[1],z-p.bounds[2]);
       const nut=metal(root,new T.CylinderGeometry(5.8,5.8,6,6),"#a68e6c",true);
       nut.rotation.z=Math.PI/2;nut.position.set(sign*5,y-p.bounds[1],z-p.bounds[2]);
-      const spot=new T.Mesh(new T.SphereGeometry(7,18,12),new T.MeshBasicMaterial({color:0xffab35,depthTest:false}));
+      const spot=new T.Mesh(new T.SphereGeometry(p.section==="Z"?13:7,18,12),new T.MeshBasicMaterial({color:0xffab35,depthTest:false}));
       spot.position.set(sign*16,y-p.bounds[1],z-p.bounds[2]);spot.renderOrder=42;marks.add(spot);
     }
   }
@@ -118,13 +120,29 @@ export function transverseParts(sheet:import("./bom-data").Sheet){
     {name:q.name,bounds:q.bounds},...(q.supports??[]).map(bounds=>({name:"横装侧支承",bounds}))]);
 }
 
+// A single solid envelope fills the empty space between the leaf flanges.
+// Split the folded sheet into its face and four returns before sweeping it.
+export function leafSections(leaf:InnerPart):Bounds[]{
+  const [x,y,z,X,Y,Z]=leaf.bounds,t=leaf.gauge;
+  return [[x,y,z,X,y+t,Z],[x,y+t,z,x+t,Y,Z],[X-t,y+t,z,X,Y,Z],
+    [x+t+.2,y+t,z,X-t-.2,Y,z+t],[x+t+.2,y+t,Z-t,X-t-.2,Y,Z]];
+}
+export function postSections(p:InnerPart):Bounds[]{
+  if(p.section!=="Z"||!p.supports?.length)return [p.bounds];
+  const [x,y,z,X,Y,Z]=p.bounds,t=p.gauge,u=p.hand==="left"?x:X-t;
+  return [[u,y,z,u+t,Y,Z],[x,y,z,X,y+t,Z],...p.supports];
+}
+
 // Rectangular swept envelopes are conservative. They are not production clearances.
 export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:import("./fastening-layout").Contact,
   sheet?:import("./bom-data").Sheet,visit?:(name:string,angle:number,part:OBB,other:OBB,bounds?:Bounds)=>void){
   const leaf=plan.parts.find(p=>p.kind==="leaf");
   if(!leaf||!plan.fits||!plan.complete)return {limit:0,warning:""};
   const [a,b]=plan.pivot,dir=leaf.hand==="left"?-1:1;
-  const fixed:{name:string;box:OBB;bounds?:Bounds}[]=plan.parts.filter(p=>p!==leaf).map(p=>({name:partName(p),box:solid(p.bounds),bounds:p.bounds}));
+  const fixed:{name:string;box:OBB;bounds?:Bounds}[]=plan.parts.filter(p=>p!==leaf)
+    .flatMap(p=>postSections(p).map(section=>({
+      name:partName(p)+(p.supports?.includes(section)?" 短折边":""),box:solid(section),bounds:p.bounds
+    })));
   for(const p of other?.parts??[])fixed.push({name:p.name,box:solid(p.bounds),bounds:p.bounds});
   if(sheet){
     for(const obj of transverseParts(sheet))fixed.push({name:obj.name,box:solid(obj.bounds),bounds:obj.bounds});
@@ -133,24 +151,24 @@ export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:im
   for(const x of [0,s.width-30.5])fixed.push({name:"柜框折边",box:solid([x,10,0,x+30.5,12,s.height])});
   fixed.push({name:"左围板",box:solid([0,20,0,plan.wrap,s.depth,s.height])},
     {name:"右围板",box:solid([s.width-plan.wrap,20,0,s.width,s.depth,s.height])});
-  const moving=[{name:"内门",box:solid(leaf.bounds)}];
+  const moving=(plan.postRule?leafSections(leaf):[leaf.bounds]).map(section=>({name:"内门",box:solid(section)}));
   if(ground){
     const x=leaf.bounds[0]+ground.x,y=leaf.bounds[1]+plan.gauge,z=leaf.bounds[2]+ground.y;
     moving.push({name:"接地螺柱",box:solid([x-5,y,z-5,x+5,y+ground.length,z+5])});
   }
   const sweep=moving.map(m=>({...m,dx:m.box.center.x-a,dy:m.box.center.y-b}));
   let first:{limit:number;warning:string}|undefined;
-  const seen=new Set<OBB>();
+  const seen=new Set<Bounds|OBB>();
   for(let i=0;i<=180;i++){
     const theta=dir*i/2*rad,c=Math.cos(theta),t=Math.sin(theta);
     for(const {name,box,dx,dy} of sweep){
       box.center.x=a+c*dx-t*dy;box.center.y=b+t*dx+c*dy;
       box.rotation.set(c,-t,0,t,c,0,0,0,1);
       for(const hit of fixed){
-        if(seen.has(hit.box)||!box.intersectsOBB(hit.box))continue;
+        if(seen.has(hit.bounds??hit.box)||!box.intersectsOBB(hit.box))continue;
         first??={limit:Math.max(0,Math.floor((i-1)/2)),warning:name+"开至约 "+i/2+"° 时与"+hit.name+"干涉"};
         if(!visit)return first;
-        seen.add(hit.box);
+        seen.add(hit.bounds??hit.box);
         visit(hit.name,i/2,box,hit.box,hit.bounds);
       }
     }

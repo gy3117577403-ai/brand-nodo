@@ -232,7 +232,7 @@ def plan(sheet, manual=(), override=None, stock=None):
     if groups["innerDoor"]:
         blocks = extra["interior"]["blocks"] if "interior" in extra else ae_interior.obstacles(spec, manual, t, stations, extra.get("outfit"), core)
         inner = ae_inner_door.arrange(groups["innerDoor"], spec, config.get("innerDoor", ae_inner_door.DEFAULT),
-                                      stock, t, blocks, extra.get("interior"))
+                                      stock, t, blocks, extra.get("interior"), sheet.get("innerPostRule"))
         extra["innerDoor"] = inner
         issues.extend(inner["issues"])
     if groups["crossbars"]:
