@@ -44,7 +44,7 @@ export function FixModes({sheet,items,info,change,disabled}:{
     <strong>{wall?(ring?"壁挂 + 吊装":"壁挂安装"):foot?"落地安装":floor?"落地预留":ring?"顶部吊装":"普通安装"}</strong>
     <select disabled={disabled} aria-label="背板壁挂件" value={wall?.id??""} onChange={e=>toggle(e.target.value)}>
       <option value="">无壁挂件</option>
-      {options.map((m,i)=>m&&<option key={m.id} value={m.id}>{i?"蝴蝶型壁挂件 40":"蝴蝶型壁挂件"}</option>)}
+      {options.map((m,i)=>m&&<option key={m.id} value={m.id}>{i===2?"小壁挂孔件":i?"蝴蝶型壁挂件 40":"蝴蝶型壁挂件"}</option>)}
     </select>
     {spec.model==="AE-101"&&<label title={!ring&&rain?"预览将防雨顶换为吊环":undefined}>
       <input type="checkbox" checked={!!ring} disabled={disabled||(!ring&&!eye)} onChange={lift}/>

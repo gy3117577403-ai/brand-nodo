@@ -59,7 +59,7 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     const name=title(p), selectedRow=selected===p.id;
     const trial=entry.state==="可试装";
     const thumbnail=purchase&&p.specification.endsWith("配置")?{...p,name:p.name+"（"+p.specification+"）"}:p;
-    const action=(entry.bottom||entry.lift)&&installed?"规则":entry.roofMode==="fitted"?"规则":entry.roofMode==="compare"?"对比":installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
+    const action=(entry.bottom||entry.wall||entry.lift)&&installed?"规则":entry.roofMode==="fitted"?"规则":entry.roofMode==="compare"?"对比":installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
     const open=(button:HTMLElement,start=false)=>inspect(entry,button,start);
     const id=<div className="md-item" data-item={p.id} data-selected={selectedRow||undefined}>
       {entry.bottom?<button type="button" className={grid?"cp-poster":"md-thumb"} aria-label={"预览 "+name} onClick={e=>open(e.currentTarget)}>
@@ -78,8 +78,8 @@ export function CabinetBrowser({purchase,entries,page,setPage,query,search,group
     </div>;
     const state=<><PickStatus entry={entry} passed={approved} pending={approved&&pending}/>{(entry.local||entry.origin)&&<small>{entry.local||entry.origin}</small>}</>;
     const go=<button type="button" className="cp-row-action" data-primary={trial||!!installed}
-      onClick={e=>entry.roofMode||(entry.bottom||entry.lift)&&installed?open(e.currentTarget,true):installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
-      {entry.roofMode||(entry.bottom||entry.lift)&&installed?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
+      onClick={e=>entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?open(e.currentTarget,true):installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
+      {entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
     const spec=[(entry.local||entry.roofMount)&&p.specification?"原规格 "+p.specification:p.specification,
       installed && installed.perUnit+" "+installed.unit+"/台"].filter(Boolean).join(" · ")||"—";
     if(grid)return <article key={p.id} className="cp-card" data-active={selectedRow}>

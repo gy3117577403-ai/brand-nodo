@@ -76,6 +76,28 @@ export function AssemblyRulePanel({input,test,measure,field}:{input:TestInput;te
   const blocked=!!result?.problems.length;
   const pending=!!result?.advice.length;
   const state=error?"检查失败":blocked?"装配受阻":!ready?"核对中":pending?"仍需核对":roofMode==="fitted"?"装配通过":"试装通过";
+  if(entry.wall){
+    const {part,rule:r}=entry.wall,{width,height}=draft.dimensions;
+    const detail=result?.sheet.fixingPlan?.wallRule;
+    return <div className="cpr-panel">
+      <header><div><h3>{part.name}</h3><span className="cp-code">{part.code} · 试装 R{r.revision}</span></div>
+        <span className="cp-status" data-tone={error||blocked?"red":"amber"}>{state}</span></header>
+      {blocked&&<div className="cp-warn" role="alert">{result?.problems.join(" · ")}</div>}
+      <section><h4><MapPin/>安装位置</h4><Facts lines={[
+        ["背板四角",r.quantity+" 件 · 上下向外"],["贴柜面",part.lip?"双孔面 · 靠外孔固定":"凸面 · 圆耳朝墙"],
+        ["适用柜高","优先低于 "+r.preferredBelow+" mm"]]}/></section>
+      <section><h4><ScanLine/>尺寸规则</h4><DimensionRows field={field} measure={measure} lines={[
+        {key:"spanX",name:"横向孔距",formula:"W − "+2*r.edge,value:+width-2*r.edge},
+        {key:"spanY",name:"纵向孔距",formula:"H − "+2*r.edge,value:+height-2*r.edge},
+        {key:"seat",name:"离墙距离",formula:"背板外侧",value:part.gap}
+      ]}/></section>
+      <section><h4><Layers3/>孔位配合</h4><Facts lines={[["背板原孔","Ø"+r.bore+" · 距边 "+r.edge+" mm"],
+        ["挂件孔","Ø"+part.bore+" mm"],["墙侧孔距柜边",part.pitch-r.edge+" mm"]]}/></section>
+      <section className="cpr-inspect"><h4><CheckCircle2/>装配检查</h4>
+        {ready&&!blocked&&<div className="cpr-checks"><span><CheckCircle2/>四孔同心</span></div>}
+        {detail&&<div className="cp-advice">{detail.pending.join("、")}待核，仅供试装。</div>}</section>
+    </div>;
+  }
   if(entry.lift){
     const r=entry.lift, {width,height,depth}=draft.dimensions;
     return <div className="cpr-panel">

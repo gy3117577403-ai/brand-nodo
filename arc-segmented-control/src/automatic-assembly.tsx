@@ -153,7 +153,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const inside=showFoam || !!selected?.crossbar || !!selected?.inner || selected?.rule.side==="inside" && !selected.outfit && !selected.fix && selected.hardware!=="ring";
   const outfit=sheet.fixingPlan?.outfit;
   const external=!!selected?.outfit&&!!outfit&&!editing;
-  const pinnedLift=!!sheet.fixingPlan?.liftingRule&&selected?.fix?.kind==="ring";
+  const pinnedFix=!!selected?.fix?.wallSeat||!!sheet.fixingPlan?.liftingRule&&selected?.fix?.kind==="ring";
   const fixed=(external||!!selected?.fix)&&!!fixing&&!editing;
   const windowHost=external&&fixed&&selected?.hardware==="cover"&&!browse&&!refreshing&&(onFixing||onOutfit)?
     mounts.find(m=>m.hardware==="base"):undefined;
@@ -382,8 +382,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     {fixed&&!browse&&selected&&external&&outfit&&<OutfitDetails selected={selected} settings={sheet.fixingPlan!.settings}
       plan={outfit} edit={onFixing??onOutfit} review={!!onFixing} busy={refreshing}
       problems={sheet.fixingPlan!.issues} mounts={mounts} pick={pick}/>}
-    {fixed&&!external&&!browse&&selected&&<FixControls selected={selected} mounts={mounts} settings={pinnedLift?sheet.fixingPlan!.settings:fixing!} trial={pinnedLift}
-      edit={pinnedLift?undefined:patchFix} pick={pick} problem={fixProblem}/>}
+    {fixed&&!external&&!browse&&selected&&<FixControls selected={selected} mounts={mounts} settings={pinnedFix?sheet.fixingPlan!.settings:fixing!} trial={pinnedFix}
+      edit={pinnedFix?undefined:patchFix} pick={pick} problem={fixProblem}/>}
     {showHinge&&hingeUI}
     {lockSelected && (adjust||!cabinet||savedLock) && <div className={engineering?"asm-lock-fields":"auto-lock"}>
       {engineering?<div className="asm-distances">
@@ -431,7 +431,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
             }
           }:undefined}
           fixView={fixed?fixView:undefined} viewFix={setFixView}
-          onFix={!pinnedLift&&!fit.comparing&&fixed&&!external&&patchFix?dragMount(spec,fixing!,patchFix):undefined}
+          onFix={!pinnedFix&&!fit.comparing&&fixed&&!external&&patchFix?dragMount(spec,fixing!,patchFix):undefined}
           onFace={face=>{
             if(fit.active)return;
             if(face.startsWith("entry/")&&canCore&&!refreshing){showFloor(+face.split("/")[1]);return;}

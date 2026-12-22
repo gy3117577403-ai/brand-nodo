@@ -1,5 +1,15 @@
 {
   "version": 1,
+  "wallRule": {
+    "family": "ae/back/wall", "revision": 1, "modelVersion": 1, "quantity": 4, "edge": 20,
+    "bore": 8.5, "preferredBelow": 1000, "trialOnly": true, "scopes": ["AE-101:left","AE-101:right","AE-202"],
+    "pending": ["紧固与密封","承载能力"],
+    "variants": [
+      {"code":"FJ.AE.HDXBGJ","name":"蝴蝶型壁挂件","gap":15,"lip":4,"bore":9,"pitch":35,"size":[54,53,19],"axis":[20,34,45,15],"quarter":2},
+      {"code":"FJ.AE.HDXBGJ.40","name":"蝴蝶型壁挂件 40","gap":40,"lip":7,"bore":8.5,"pitch":35,"size":[54,59,47],"axis":[18,36,12,40],"quarter":0},
+      {"code":"JN-ATT-026","name":"小壁挂孔件","gap":10,"lip":0,"bore":8.2,"pitch":30,"size":[25,53,10],"axis":[0,0,0,2],"quarter":1}
+    ]
+  },
   "liftingRule": {
     "family": "ae/top/m12", "revision": 1, "name": "M12 吊环螺钉", "code": "30315000020",
     "plate": "FJ.AE.DHJQB.50", "modelVersion": 1, "scopes": ["AE-101:left","AE-101:right","AE-202"],

@@ -30,7 +30,7 @@ class FixingTests(unittest.TestCase):
         self.sheet = self.lib.sheet
         db = self.lib.db
         with db:
-            for key, code in zip(("bracket", "tall", "plate"), (*fixing.WALL, fixing.PLATE)):
+            for key, code in zip(("bracket", "tall", "plate"), (*fixing.WALL[:2], fixing.PLATE)):
                 item = dict(code=code, name=key, category="test", specification="test", modelCode=code,
                             unit="件", measure="piece", selectable=True, mesh=True, version=1, asset=key)
                 db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,?,?,?,?,?)",

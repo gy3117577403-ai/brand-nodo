@@ -91,8 +91,9 @@ def binding_stamp(source, link, scope, versions, saved):
 
 
 def subjects(db, company, offer=None):
-    import ae_lifting
-    from mount_stud_rule import lifting_registered
+    import ae_lifting, ae_wall
+    from mount_stud_rule import lifting_registered, wall_registered
+    wall = wall_registered(db, company)
     lift = lifting_registered(db, company)
     states = catalog.assignments(db, company)
     rules = fit.latest(db, company)
@@ -112,6 +113,9 @@ def subjects(db, company, offer=None):
         key = row["id"]
         item = catalog.describe(dict(json.loads(row["metadata"]), id=key, kind=row["kind"]), states)
         targets = [scope for scope, (model, _) in SCOPES.items() if standards.available(item, model, info)]
+        bracket = ae_wall.variant(item, wall)
+        if bracket:
+            targets = [s for s, (m, _) in SCOPES.items() if info["cabinetIndex"].get(m, {}).get("active")]
         lifting = ae_lifting.eligible(item, lift) and "AE-101" in item.get("targets", [])
         if lifting and info["cabinetIndex"].get("AE-202", {}).get("active"):
             targets = list(dict.fromkeys([*targets, "AE-202"]))
@@ -131,6 +135,8 @@ def subjects(db, company, offer=None):
                       variant=item.get("standardVariant", standards.VARIANTS.get(item.get("specification"))),
                       selectable=item.get("selectable"), fitting=definition, standard=usage.get(key),
                       builtin=fit.AE_PROFILE["version"])
+        if bracket:
+            source["wallRule"] = wall
         if lifting:
             source["liftingRule"] = lift
         cases = {}
@@ -344,6 +350,10 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
     import ae_lifting
     from mount_stud_rule import lifting_registered
     lift = lifting_registered(db, company) if code in (fix.RING, fix.PLATE) else None
+    import ae_wall
+    from mount_stud_rule import wall_registered
+    wall = wall_registered(db, company) if code in fix.WALL else None
+    ae_wall.prepare(items, model, wall)
     ae_lifting.prepare(items, model, lift)
     base = bom.calculate(info, items, spec, 1, {})
     rows = {r["id"]: r for r in base["rows"] if not r["depth"]}
@@ -413,7 +423,7 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
     policy.pop(editions.key_of(scope, key), None)
     sheet = bom.compose(db, company, "", "mount-review", 0, dict(units=1, spec=spec, steps=steps),
                         None, False, sales_trial=True, mount_policy=policy, mount_trial=(key, correction) if correction else None,
-                        trial_item=key if proposed else None, ensure_trial_parts=True, lifting_trial=bool(lift))
+                        trial_item=key if proposed else None, ensure_trial_parts=True, lifting_trial=bool(lift or wall))
     actual = next((r for r in sheet["rows"] if r["id"] == key and not r["depth"]), None)
     need(actual, "当前规格未带入该物料，请核对配套件和选用条件。")
     need(has_rule(actual, scope, spec), "当前柜型及尺寸下没有启用的安装位置，请核对适用范围。")
@@ -788,6 +798,11 @@ def save(db, company, data, actor, now, roots=None):
     state, note = data.get("state"), data.get("note")
     if state == "confirmed":
         from mount_stud_rule import lifting_registered
+        from mount_stud_rule import wall_registered
+        if wall_registered(db, company):
+            record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, key)).fetchone()
+            need(not record or json.loads(record[0]).get("code") not in fix.WALL,
+                 "壁挂件仍在试装，紧固、密封与承载能力待核。", 409)
         if lifting_registered(db, company):
             target_row = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company,key)).fetchone()
             need(not target_row or json.loads(target_row[0]).get("code") not in (fix.RING, fix.PLATE),

@@ -125,7 +125,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     if (live.version!==row.modelVersion || live.modelCode!==row.modelCode || live.code!==row.code) {
       fail("模型版本不一致"); continue;
     }
-    if (live.applicable===false && live===latest && !localRoof(row) &&
+    if (live.applicable===false && live===latest && !localRoof(row) && fix?.wallRule?.code!==row.code &&
         !(fix?.liftingRule && [fix.liftingRule.code,fix.liftingRule.plate].includes(row.code))) {
       fail("当前柜型未关联该配件"); continue;
     }
@@ -184,7 +184,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       if(points.length!==count)fail(plate?"请核对吊环及加强板数量":fix?"请核对安装件数量":"此版本没有安装定位");
       for(const at of points.slice(0,count)){
         const tall=material.code===wallCodes[1];
-        const size:Size=wall?[54,tall?59:53,tall?47:19]:plate?[50,50,2]:[51.66,75,23.6];
+        const size:Size=wall?(at.wallSeat && fix?.wallRule ? fix.wallRule.size as Size : [54,tall?59:53,tall?47:19]):plate?[50,50,2]:[51.66,75,23.6];
         const issue=at.issue||(wall&&!tall&&at.diameter>9?"孔径超过挂耳孔":"");
         const m=fixture(material,at.index,kind,spec.hinge,at.x,at.z,size,issue);
         m.fix=at;m.topGauge=fix?.top??spec.frameGauge;

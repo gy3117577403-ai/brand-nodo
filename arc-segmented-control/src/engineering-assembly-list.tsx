@@ -263,7 +263,7 @@ export function AssemblyList(p:Props){
     if(!e.lock&&!e.related){
       if(explicit)add("更换",()=>editor.replace(r.id));
       else if(available.length)add("更换",()=>ask({type:"replace",row:r,alternatives:available}));
-      if((mayEdit||explicit)&&!explicit?.cabinetMount&&r.code!==sheet.fixingPlan?.liftingRule?.code)add("修改数量",()=>ask({type:"quantity",row:r}));
+      if((mayEdit||explicit)&&!explicit?.cabinetMount&&r.code!==sheet.fixingPlan?.liftingRule?.code&&r.code!==sheet.fixingPlan?.wallRule?.code)add("修改数量",()=>ask({type:"quantity",row:r}));
     }
     if(e.related&&rowLock&&e.parts[0]?.direction&&mayEdit)add("随大锁更换",()=>ask({type:"lock"}));
     if(mayEdit&&e.lock&&e.custom)add("恢复标配",()=>ask({type:"stock"}));

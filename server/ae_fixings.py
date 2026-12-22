@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import ae_outfit
 import ae_lifting
+import ae_wall
 import mount_editions
 import ae_structure
 import ae_entry
@@ -17,7 +18,7 @@ import material_fittings
 import engineering_hole_checks as hole_checks
 from workspace_common import need
 
-WALL = ("FJ.AE.HDXBGJ", "FJ.AE.HDXBGJ.40")
+WALL = tuple(v["code"] for v in material_fittings.AE_PROFILE["wallRule"]["variants"])
 RING = "30315000020"
 PLATE = "FJ.AE.DHJQB.50"
 DEFAULT = material_fittings.AE_PROFILE["fixing"]
@@ -143,6 +144,9 @@ def plan(sheet, manual=(), override=None, stock=None):
     if "door" not in stock:
         stock = dict(stock, door={"thickness":gauge["door"]})
     counts = {k: sum(r["perUnit"] for r in rows) for k, rows in groups.items()}
+    bracket = ae_wall.select(groups["wall"], sheet.get("wallRule"))
+    if bracket:
+        config["wall"] = ae_wall.settings(sheet["wallRule"])
     lift = sheet.get("liftingRule") if counts["ring"] or counts["plate"] else None
     if lift:
         issues.extend(ae_lifting.check(sheet, groups, lift))
@@ -180,6 +184,10 @@ def plan(sheet, manual=(), override=None, stock=None):
                 dia = section["diameter"]
                 at = dict(kind=category, item=row["id"], index=i, x=x, y=y, z=z, turn=p["turn"],
                           face=face, u=u, v=v, diameter=dia, source="off", issue="")
+                if wall and bracket:
+                    at["wallSeat"] = ae_wall.anchor(bracket, i)
+                    need(not any(shift) and str(i) not in row.get("mountEdition", {}).get("sites", {}),
+                         "壁挂件按四角原孔试装，请先清除单独移位或停用设置。", 409)
                 if str(i) in row.get("mountEdition", {}).get("sites", {}):
                     at["detached"] = True
                     stations.append(at)
@@ -222,10 +230,19 @@ def plan(sheet, manual=(), override=None, stock=None):
                     at.update(source="new", holeId=next(available))
                     holes.append(dict(id=at["holeId"], type="circle", face=face, diameter=dia, u=u, v=v))
     extra = {"liftingRule": lift} if lift else {}
+    if bracket:
+        extra["wallRule"] = bracket
     if any(groups[key] for key in ae_outfit.CODES):
         outfit, cuts, faults = ae_outfit.arrange(
             groups, spec, config, stock, t, manual, stations, available, installed=sheet["rows"],
-            wall_offset=40 if any(r["code"] == WALL[1] for r in groups["wall"]) else 15)
+            wall_offset=bracket["gap"] if bracket else 40 if any(r["code"] == WALL[1] for r in groups["wall"]) else 15)
+        if bracket:
+            for roof in outfit["parts"]:
+                if roof["kind"] in ("weld", "slope"):
+                    problem = ae_wall.roof_issue(bracket, roof, d)
+                    if problem:
+                        roof["issue"] = roof["issue"] or problem
+                        issues.append(problem)
         extra["outfit"] = outfit
         holes.extend(cuts)
         issues.extend(faults)

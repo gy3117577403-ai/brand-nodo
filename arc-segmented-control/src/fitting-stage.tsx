@@ -234,6 +234,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       pitch=holes?(top?1:-1)*(Math.PI/2-.0001):top?.49:props.fixView==="split"?-.37:.16;
       if(props.fixView!=="whole")focus={x:selected.x,y:selected.y};
     }
+    if(props.inspection&&selected?.fix?.wallSeat){az=Math.PI+.24;pitch=.14;}
     if(props.fixView&&selected?.fix){
       [az,pitch]=fixingCamera(selected.fix.kind,props.fixView);
       if(props.fixView!=="whole")focus={x:selected.x,y:selected.y};
