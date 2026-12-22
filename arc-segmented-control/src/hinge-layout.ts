@@ -1,14 +1,22 @@
 import { mm } from "./ae-linkage";
+import profile from "./ae-linkage.json" with {type:"json"};
 import { panelSize, type Hand, type Mount, type Spec } from "./fitting-layout";
 
 export type HoleSide="installed"|"both"|"none";
 export type HingeSettings={sides?:HoleSide;middle?:number[];hingeTop:number;hingeBottom:number;confirmed?:string};
-export type HingePlan={sides?:HoleSide;middle?:number[];version:number;count:number;tubeCount:number;top:number;bottom:number;
+export type HingeAxis={revision:number;edge:number;front:number;previewLimit?:number;pending:boolean};
+export type HingePlan={axis?:HingeAxis;detached?:boolean;sides?:HoleSide;middle?:number[];version:number;count:number;tubeCount:number;top:number;bottom:number;
   levels:number[];issue:string;check?:string;confirmed?:boolean};
 export type HingeView="cabinet"|"joint"|"holes"|"axis";
 export type HingeEnd = "hingeTop" | "hingeBottom";
 export const isJoint=(m?:Mount)=>m?.hardware==="hinge"||m?.hardware==="tube";
-export const axisOf=(s:Spec)=>9.1+(s.gauge??2)-2;
+// Revisions without a stored axis retain their original gauge-dependent pivot.
+export const axisOf=(s:Spec)=>s.hingeAxis?.edge??(9.1+(s.gauge??2)-2);
+export const frontOf=(s:Spec)=>s.hingeAxis?.front??8.5;
+// Playback also applies to archived cabinets. Never substitute a new pivot for their saved one.
+export const doorLimit=profile.hingeAxis.previewLimit;
+export const previewLimit=(s:Spec,maximum=doorLimit)=>Math.min(maximum,doorLimit,s.hingeAxis?.previewLimit??doorLimit);
+export const axisLabel=(a:HingeAxis)=>`距侧边 ${a.edge.toFixed(2)} · 距前沿 ${a.front.toFixed(2)} mm${a.pending?" · 试装待核":""}`;
 // AE return drilling drawing. These are nominal dimensions, not fit tolerances.
 export const returnBores={edge:10.5,front:20,diameter:5,pitch:17.5} as const;
 export const returnPattern="2 × Ø"+returnBores.diameter+" · 孔距 "+returnBores.pitch+" mm";
@@ -54,11 +62,11 @@ function overlap(p:Box,q:Box) {
 export type Angles=Record<Hand,number>;
 export function motionIssues(spec:Spec,mounts:Mount[],angles:Angles) {
   const warnings=new Map<string,string>();
-  const {width:w}=panelSize(spec),ax=axisOf(spec);
+  const {width:w}=panelSize(spec),ax=axisOf(spec),front=frontOf(spec);
   const moving=(hand:Hand,x:number,y:number,a:number,b:number):Box=>{
     const right=hand==="right", angle=(right?1:-1)*angles[hand]*Math.PI/180;
     const c=Math.cos(angle),s=Math.sin(angle),dx=right?ax-2.5-w+x:2.5+x-ax;
-    return {x:(right?spec.width-ax:ax)+c*dx-s*(y-8.5),y:8.5+s*dx+c*(y-8.5),a,b,c,s};
+    return {x:(right?spec.width-ax:ax)+c*dx-s*(y-front),y:front+s*dx+c*(y-front),a,b,c,s};
   };
   const fixed=(x:number,y:number,a:number,b:number)=>({x,y,a,b,c:1,s:0});
   const buffer=mounts.filter(m=>m.hardware==="hinge");

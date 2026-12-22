@@ -28,7 +28,7 @@ import {FixControls,dragMount} from "./fixing-controls";
 import type {Fixing} from "./fixing-layout";
 import type {FixView} from "./fixing-geometry";
 import { HingeControls } from "./hinge-controls";
-import { isJoint, motionIssues, moveMiddle, moveStation, type HingeSettings, type HingeView, type Angles } from "./hinge-layout";
+import { doorLimit, isJoint, motionIssues, moveMiddle, moveStation, type HingeSettings, type HingeView, type Angles } from "./hinge-layout";
 import { LinkControls, type LinkPage, type Tuner } from "./linkage-controls";
 import { panelSize, trialId, type Rule } from "./fitting-layout";
 import { LockSettings, Value } from "./fitting-controls";
@@ -108,10 +108,10 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   useEffect(()=>{if(!tune?.value)focusFix(false);},[!!tune?.value]);
   const hp=sheet.hingePlan;
   const [inspect,view]=useState<HingeView>("joint");
-  const [angles,turn]=useState<Angles>({left:82,right:82});
+  const [angles,turn]=useState<Angles>({left:doorLimit,right:doorLimit});
   const offsets=hp && (tune?.value?{hingeTop:tune.value.hingeTop??hp.top,hingeBottom:tune.value.hingeBottom??hp.bottom}:
     hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom,sides:hp.sides,middle:hp.middle});
-  const thickness=gauge??sheet.structurePlan?.gauge.door??(cabinet?.hinge ? mm(cabinet.hinge[0]-9.1+2) : undefined);
+  const thickness=gauge??sheet.structurePlan?.gauge.door??(hp?.axis ? 2 : cabinet?.hinge ? mm(cabinet.hinge[0]-9.1+2) : undefined);
   const plan=planAssembly(sheet,projectCatalog,items,reverse,thickness,config,lockRules,manualHoles,!!cabinet&&!onLock,offsets);
   const {spec,mounts,checks,hasRods}=plan;
   const locks=mounts.filter(m=>m.profile==="lock"&&m.material.modelCode.startsWith("JN-MS821-"));

@@ -163,6 +163,7 @@
 .asm-pair>div:has(.asm-select) { width:155px; }
 .asm-content .asm-members { margin:6px 0 10px; --control-height-sm:27px; --radius-control:8px; }
 .auto-shell .asm-content .asm-members button { padding-inline:9px; font-size:12px; }
+.auto-shell .asm-content .asm-six-hinges button { padding-inline:4px; }
 .auto-shell .asm-content .asm-members button[aria-pressed="true"] { color:var(--asm-violet); }
 .asm-content .asm-distances { display:grid; gap:6px; margin:5px 0 2px; }
 .asm-content .asm-distance>div[data-size] {

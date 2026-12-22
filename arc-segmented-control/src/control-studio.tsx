@@ -1,4 +1,6 @@
 import {bridge} from "./door-motion";
+import {previewLimit} from "./hinge-layout";
+import {swing} from "./lock-motion";
 import {avoidLight,avoidDoors,bracketName} from "./ae-smart";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {AlertTriangle,ArrowUpFromLine,Check,ChevronLeft,ChevronRight,DoorOpen,Lightbulb,MapPin,Play,Plus,Square,ToggleRight,Undo2} from "lucide-react";
@@ -35,7 +37,8 @@ const asDevice=(id:string)=>{
 };
 export function ControlEditor({device,spec:input,source,records,assembly,sheet,resize,close,requestError,apply,toBom,technical,manual=empty}:Props){
   const core=source.structurePlan!,link=source.linkage!,dual=input.model==="AE-202";
-  const spec=useMemo(()=>({...input,structure:core,gauge:core.gauge.door}),[input,core]);
+  const spec=useMemo(()=>({...input,structure:core,gauge:core.gauge.door,hingeAxis:source.hingePlan?.axis}),[input,core,source.hingePlan?.axis]);
+  const trialMax=previewLimit(spec,swing);
   const original=core.config.controls??defaultSettings(spec);
   const [cfg,set]=useState<Settings>(original),state=useRef(cfg);
   const history=useRef<Settings[]>([]),opener=useRef(document.activeElement);
@@ -60,10 +63,10 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const paired=!!inner?.complete&&inner.fits&&!dual;
   const {leaves,light}=scene.config,index=active?.index??0,leaf=leaves[index],hand=scene.leaves[index].hand;
   const pilots=scene.pilots??[];
-  const canCycle=paired&&!scene.issues.length&&sequence?.minimum!=null;
+  const canCycle=paired&&!scene.issues.length&&sequence?.minimum!=null&&sequence.minimum<=trialMax;
   const controlHit=paired&&(leaf.stop||leaf.sensor)&&scene0.issues.some(s=>/限位|内门|开关|传动片|侧装/.test(s));
   const itemPinned=(leaf.pinSwitch&&leaf.sensor)||(leaf.pinStop&&leaf.stop);
-  const canTurn=canCycle&&mode==="whole"&&actual[hand]>=(sequence?.minimum??180)&&actual[hand]===Math.min(target[hand],leaf.stop?Math.min(scene.leaves[0].limit,leaf.angle):147.6);
+  const canTurn=canCycle&&mode==="whole"&&actual[hand]>=(sequence?.minimum??180)&&actual[hand]===Math.min(target[hand],trialMax,leaf.stop?Math.min(scene.leaves[0].limit,leaf.angle):swing);
   const degree=actual[hand],status=contact(spec,leaf,degree);
   const dirty=JSON.stringify(cfg)!==JSON.stringify(original);
   const editable=!sheet||!!technical||!!apply;
@@ -71,8 +74,8 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
     (dual||source.spec.hinge===spec.hinge);
   const issue=error||requestError||scene.issues[0];
   const on=light.enabled&&(manualLight??lit(spec,scene.config,actual));
-  const max=(i:number)=>leaves[i].stop?Math.min(leaves[i].angle,scene.leaves[i].limit):147.6;
-  const opened=(angle=147.6)=>Object.fromEntries(scene.leaves.map((side,i)=>[side.hand,Math.min(angle,max(i))]));
+  const max=(i:number)=>leaves[i].stop?Math.min(trialMax,leaves[i].angle,scene.leaves[i].limit):trialMax;
+  const opened=(angle=trialMax)=>Object.fromEntries(scene.leaves.map((side,i)=>[side.hand,Math.min(angle,max(i))]));
   const goals:Angles={...closed};
   scene.leaves.forEach(({hand:h},i)=>goals[h]=Math.min(max(i),target[h]));
   const anyOpen=goals.left>0||goals.right>0;
@@ -136,7 +139,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const patchLight=(v:Partial<Light>)=>change({...cfg,light:{...light,...v}});
   const setup=()=>{
     const next=defaultSettings(spec,true);
-    change(next);choose();pose({left:147.6,right:147.6});
+    change(next);choose();pose({left:trialMax,right:trialMax});
   };
   const pan=(spot:Spot,dx:number,dy:number,first:boolean)=>{
     if(spot.item==="light"&&scene.support?.reuse||spot.item!=="light"&&!leaves[spot.index]?.[spot.item])return;

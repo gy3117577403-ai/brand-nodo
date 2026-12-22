@@ -1,5 +1,5 @@
 import type { Hand, Mount, Spec } from "./fitting-layout";
-import type { Angles } from "./hinge-layout";
+import { previewLimit, type Angles } from "./hinge-layout";
 import { kindOf } from "./lock-pattern";
 import { rodGuide, rodProfile } from "./ae-linkage";
 
@@ -13,7 +13,7 @@ export const isOpen = (p:Angles)=>Math.max(p.left,p.right)>0;
 export const samePose = (a:Pose,b:Pose)=>a.left===b.left && a.right===b.right && a.release===b.release;
 
 export function goalPose(s:Spec, open:boolean, free:boolean, angles?:Angles):Pose {
-  const angle=(hand:Hand)=>s.model==="AE-101" && s.hinge!==hand ? 0 : angles?.[hand]??(open?swing:0);
+  const angle=(hand:Hand)=>s.model==="AE-101" && s.hinge!==hand ? 0 : previewLimit(s,angles?.[hand]??(open?swing:0));
   const p={left:angle("left"),right:angle("right")};
   return {...p,release:isOpen(p)||free?1:0};
 }

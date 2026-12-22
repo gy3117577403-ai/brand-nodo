@@ -15,6 +15,27 @@ class HingeTests(unittest.TestCase):
         self.library.setUp()
         self.sheet = self.library.sheet
 
+    def test_trial_axis_does_not_move_bores_or_reuse_prior_weld_approval(self):
+        sheet = self.sheet(spec=dict(fx.SPEC, height=800))
+        layout = sheet["hingePlan"]
+        self.assertEqual(layout["axis"], dict(revision=2, edge=9.05, front=7.90, previewLimit=90, pending=True))
+        self.assertEqual(layout["levels"], [57.5, 400, 742.5])
+        self.assertEqual((hinges.FRAME_X, hinges.PITCH), (10.5, 17.5))
+        payload = dict(parameters={})
+        hinges.apply(payload, sheet)
+        self.assertEqual(payload["parameters"]["hingeMachining"]["axis"], layout["axis"])
+        self.assertIn("试装待核", hinges.describe(layout))
+        trial = self.with_tubes(1)
+        historical = copy.deepcopy(trial["hingePlan"])
+        historical.pop("axis")
+        before = hinges.review(historical, trial["spec"], {})
+        latest = hinges.review(trial["hingePlan"], trial["spec"], {}, dict(confirmed=before["check"]))
+        self.assertFalse(latest["confirmed"])
+        self.assertNotIn("axis", before)
+        with self.assertRaisesRegex(ValueError, "转轴"):
+            hinges.verify_mesh(dict(parts=[], hinge=[9.1, 8.5, 0]), dict(payload["parameters"],
+                               configuration={"kind": "single"}))
+
     def test_new_side_policy_middle_and_legacy(self):
         sheet = self.sheet(spec=dict(fx.SPEC, height=800))
         old = hinges.plan(sheet)

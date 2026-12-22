@@ -19,7 +19,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import * as T from "three";
 import { DoorClosed, DoorOpen, Focus, LockKeyhole, LockKeyholeOpen, Maximize, Minus, Plus, RotateCcw, Ruler } from "lucide-react";
 import type { LinkSettings } from "./ae-linkage";
-import { isJoint, type HingeView, type Angles } from "./hinge-layout";
+import { frontOf, previewLimit, isJoint, type HingeView, type Angles } from "./hinge-layout";
 import { isolateJoint, jointGeometry } from "./hinge-geometry";
 import {outfitPlate,positionOutfit} from "./outfit-geometry";
 import {fixingCamera,fixingPlane,fixingPlate,type FixView} from "./fixing-geometry";
@@ -386,11 +386,12 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if(t<1)draw();else turn=undefined;
     }
     const {pose:currentPose,hit,changed,playing}=player.tick(instant?Infinity:Math.max(0,Math.min(55,time-last)));
-    const pose=props.spotlight?.previewPose??props.spotlight?.contact?.pose??currentPose;
+    const requested=props.spotlight?.previewPose??props.spotlight?.contact?.pose??currentPose;
+    const pose={...requested,left:previewLimit(spec,requested.left),right:previewLimit(spec,requested.right)};
     if(changed||props.spotlight?.previewPose)renderer.shadowMap.needsUpdate=true;
     if(playing)draw();
     last=time;
-    door=Math.max(pose.left,pose.right)/swing;
+    door=Math.max(pose.left,pose.right)/previewLimit(spec,swing);
     if (doors.left) doors.left.parent!.rotation.z = -T.MathUtils.degToRad(pose.left);
     if (doors.right) doors.right.parent!.rotation.z = T.MathUtils.degToRad(pose.right);
     for(const m of props.mounts) {
@@ -533,7 +534,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       for(const u of [min.x,max.x])for(const v of [min.y,max.y])for(const w of [min.z,max.z])include(new T.Vector3(u,v,w));
     } else if (focus && selected && doors[selected.hand]) {
       const m = selected, group = fixedToBody(m) ? base : doors[m.hand]!;
-      const y = m.hardware==="ring" ? (depth+20)/2 : isJoint(m) ? 8.5 : m.sealDepth??0;
+      const y = m.hardware==="ring" ? (depth+20)/2 : isJoint(m) ? frontOf(props.spec) : m.sealDepth??0;
       for (const u of [-1,1]) for (const v of [-1,1]) {
         const min=isJoint(m)?props.hingeView==="holes"?29:52:
           props.lockView==="whole"?75:kindOf(m)==="MS821"?77:54;
@@ -758,7 +759,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     floor.visible=!inspecting&&(!props.crossView||props.crossView==="cabinet")&&(!props.innerView||props.innerView.mode==="cabinet")&&!props.insideView&&props.fixView!=="split"&&props.fixView!=="holes";
     const linked=mounts.filter(m=>isJoint(m));
     const hinges=linked.filter(m=>m.hardware==="hinge");
-    const k=props.linked?JSON.stringify([spec.hingeSides,spec.hinge,hinges.map(m=>[m.id,m.hand,m.y,m.tubeLength,!!m.issue])]):"";
+    const k=props.linked?JSON.stringify([spec.hingeAxis,spec.hingeSides,spec.hinge,hinges.map(m=>[m.id,m.hand,m.y,m.tubeLength,!!m.issue])]):"";
     if (jointsKey!==k) {
       joints.forEach(disposeTree);
       jointsKey=k;
@@ -973,7 +974,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       closeUp=true;pan.set(0,0,0);magnification=1;
     }
     const pivot=(doors.left??doors.right)?.parent?.position;
-    const max=props.open?swing:0;
+    const max=props.open?previewLimit(spec,swing):0;
     const angles=show?limitAngles(spec,plan,props.angles??{left:max,right:max}):props.angles;
     if(pivot)player.update({...props,angles,sequence:!!show&&(!props.angles||!!control&&(!max||Math.min(angles!.left,angles!.right)>=16))},{x:doors.left?pivot.x:spec.width-pivot.x,y:pivot.y});
     draw(true);

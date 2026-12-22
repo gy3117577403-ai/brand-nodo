@@ -3,7 +3,7 @@ import {panelSize,type Spec,type Hand,type Mount} from "./fitting-layout";
 import {sequence,bridge,fit,drop,switchZ,movingBands,type Sequence} from "./door-motion";
 import {innerTravel} from "./inner-door-geometry";
 import {transmission,mainFace} from "./panel-layout";
-import {axisOf,type Angles} from "./hinge-layout";
+import {axisOf,frontOf,type Angles} from "./hinge-layout";
 import type {CabinetHole} from "./engineering-api";
 import type {Sheet} from "./bom-data";
 
@@ -33,8 +33,8 @@ export const defaultSettings=(s:Spec,demo=false):Settings=>({
   light:{...rule.light,enabled:demo,mount:"weld"},mark:true
 });
 export function mechanism(s:Spec,l:Leaf,a:number){
-  const angle=a*Math.PI/180,x=l.pivot,y=(s.gauge??2)+rule.pinY-rule.axisY;
-  const u=x*Math.cos(angle)+y*Math.sin(angle),v=rule.axisY+y*Math.cos(angle)-x*Math.sin(angle);
+  const angle=a*Math.PI/180,x=l.pivot,y=(s.gauge??2)+rule.pinY-frontOf(s);
+  const u=x*Math.cos(angle)+y*Math.sin(angle),v=frontOf(s)+y*Math.cos(angle)-x*Math.sin(angle);
   const span=Math.hypot(u-l.seat,v-l.back);
   return {span,u:u+axisOf(s),v,yaw:Math.atan2(v-l.back,u-l.seat)};
 }
@@ -75,7 +75,7 @@ function sweep(s:Spec,q:Leaf,limit:number,width:number,wrap:number,blocks:[strin
 }
 export function contact(s:Spec,l:Leaf,angle:number){
   const r=angle*Math.PI/180;
-  const gap=angle>=89.99?Infinity:((l.sense-axisOf(s))*Math.sin(r)+(rule.axisY-(s.gauge??2))*(1-Math.cos(r)))/Math.cos(r);
+  const gap=angle>=89.99?Infinity:((l.sense-axisOf(s))*Math.sin(r)+(frontOf(s)-(s.gauge??2))*(1-Math.cos(r)))/Math.cos(r);
   const depth=Math.max(0,l.press+(l.pad??0)-gap);
   const state=depth>l.travel?"压入过量":depth>=l.trip?"已触发":angle<.001?"未触发":"已释放";
   return {depth,pressed:depth>=l.trip,state};

@@ -69,6 +69,15 @@ class ControlsTests(unittest.TestCase):
             changed=deepcopy(core)
             changed["config"]["controls"]["leaves"][0].update(patch)
             return ctl.plan(sheet,changed,[],[],[])
+        # The 90° trial must not offer the 93°+ sequence of the old axis.
+        trial=run()
+        self.assertEqual(trial["sequence"]["outer"],90)
+        self.assertIsNone(trial["sequence"]["minimum"])
+        self.assertIn("受阻", trial["sequence"]["issue"])
+        self.assertEqual(trial["issues"], [trial["sequence"]["issue"]])
+        self.assertFalse(trial["check"])
+        # Keep the original assertions for existing jobs with no stored axis.
+        sheet["hingePlan"].pop("axis")
         ok=run()
         self.assertFalse(ok["issues"])
         self.assertEqual((ok["sequence"]["minimum"],ok["sequence"]["outer"]),(93,110))

@@ -98,6 +98,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
   const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||core?.gauge.door||2,frameGauge:core?.wrap??s.thickness,structure:core,bodyCuts:[...sheet.fixingPlan?.holes??[],...manual.filter(h=>h.face==="mount")]};
   const mounts:Mount[]=[], checks:Check[]=[],lockContacts:NonNullable<Plan["lockContacts"]>=[];
   const hp=sheet.hingePlan;
+  spec.hingeAxis=hp?.axis;
   spec.hingeSides=hingeSettings?.sides??hp?.sides;
   const offsets=hp && (hingeSettings??{hingeTop:hp.top,hingeBottom:hp.bottom,middle:hp.middle});
   const layout=hp && offsets && stations(spec,hp.count,offsets);

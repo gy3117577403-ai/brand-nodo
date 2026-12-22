@@ -17,6 +17,8 @@ import {coreDefault} from "./structure-layout";
 import {cross} from "./crossbar-layout";
 import {defaultSettings} from "./control-layout";
 import {defaults,stock,drawings} from "./panel-layout";
+import {swing as fullSwing} from "./lock-motion";
+import {previewLimit} from "./hinge-layout";
 import {inspectCabinet,kinds,assemblyReviewCSV,reviewCSV,type Operation,type Note,type Board} from "./cabinet-review";
 import {choices,dimensionsOf,samplePose} from "./reference-trial";
 import "./cabinet-review.css";
@@ -249,6 +251,11 @@ export function ReviewStudio(props:Props){
                 {report.swing&&<div><span>内门行程</span><b>{report.swing.limit}°</b></div>}
                 <button type="button" onClick={()=>{page("board");filter("只看加工");select(undefined);}}><ScanLine/>只看加工<ChevronRight/></button>
               </div>
+              {!!report.travel.length&&<details className="audit-travel">
+                <summary>超过 {previewLimit(spec)}° 的检查详情</summary>
+                <small>模拟至 {fullSwing}°，仅供参考，不影响装配和出图。</small>
+                {report.travel.map(q=><div key={q.text}><span>{q.text}</span><span>约 {q.angle.toFixed(1)}° 起干涉</span></div>)}
+              </details>}
               <div className="audit-tags">{["全部","干涉","缺项","待核"].map(k=>
                 <button type="button" key={k} aria-pressed={category===k} onClick={()=>choose(k)}>{k} {k==="全部"?notes.length:notes.filter(q=>q.level===k).length}</button>)}</div>
               <div className="audit-list">

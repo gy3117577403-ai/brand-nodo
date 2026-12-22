@@ -119,6 +119,38 @@ def tube25(x, z):
     return shell.fuse(lip,lip.translate((0,8,0))).clean()
 
 
+def geometry(module):
+    # Loaded before the right-hand adapter so the cabinet is mirrored only once.
+    native = module.hinge_point
+
+    def pivot(p):
+        axis = (plan(p) or {}).get("axis")
+        return (axis["edge"], axis["front"], 0.) if axis else native(p)
+
+    module.hinge_point = pivot
+
+
+def welded_tube(axis, z, gauge):
+    """Same 21.2 mm rolled section. Terminate both straight legs on the door return."""
+    from geometry import closed_face
+    x, y, end = axis["edge"], axis["front"], 2.5+gauge
+
+    def point(u,v):
+        return (u,y+v,z-10.6)
+
+    def line(a,b):
+        return bd.Edge.make_line(point(*a),point(*b))
+
+    def arc(r):
+        return bd.Edge.make_three_point_arc(point(x,-r),point(x+abs(r),0),point(x,r))
+
+    profile = closed_face([
+        line((end,-4.8),(x,-4.8)), arc(4.8), line((x,4.8),(end,4.8)),
+        line((end,4.8),(end,3.3)), line((end,3.3),(x,3.3)), arc(-3.3),
+        line((x,-3.3),(end,-3.3)), line((end,-3.3),(end,-4.8))])
+    return bd.Solid.extrude(profile,(0,0,21.2))
+
+
 def models(module):
     original, ids, flat = module.build_parts,module.part_ids,module.flat
 
@@ -141,6 +173,7 @@ def models(module):
                 replace_wrap(record,p)
         gauge = thicknesses(p)["door"]
         d = p["depth"]
+        axis = plan(p).get("axis")
         for ident,z,right,purchased in stations(p):
             if ident not in wanted:
                 continue
@@ -150,7 +183,12 @@ def models(module):
                 # As-welded envelope only. The four raised tabs seat flush
                 # against the door return; no slots are cut in the door.
                 from geometry import box
-                body = tube25(9.1+gauge-2,z).cut(box(-10,0,z-14,12.5+gauge,18,28)).clean()
+                tube = tube25(axis["edge"] if axis else 9.1+gauge-2,z)
+                if axis:
+                    tube = tube.translate((0,axis["front"]-8.5,0))
+                body = tube.cut(box(-10,0,z-14,12.5+gauge,18,28)).clean()
+            elif axis:
+                body = welded_tube(axis,z,gauge)
             else:
                 body = hinge(z,d,gauge).mirror(bd.Plane(origin=(0,d/2,0),z_dir=(0,1,0)))
             if right:
@@ -193,7 +231,10 @@ def modular(module):
                 del parts[key]
                 del out["placements"][key]
         for ident,z,right,purchased in stations(p):
-            parts[ident]=digest([ident,z,right,purchased,p["width"],thicknesses(p)["door"],plan(p)["version"],plan(p).get("seated")])
+            key = [ident,z,right,purchased,p["width"],thicknesses(p)["door"],plan(p)["version"],plan(p).get("seated")]
+            if plan(p).get("axis"):
+                key.append(plan(p)["axis"])
+            parts[ident]=digest(key)
             out["placements"][ident]=[0,0,0]
         parts["wrap"]=digest([parts["wrap"],plan(p)])
         out["projections"].update(wrap=parts["wrap"],assembly=digest(parts))
@@ -223,7 +264,8 @@ def keepouts(module):
         retained=[v for v in items if not v["part"].startswith("hinge_")]
         for key,z,right,purchased in stations(p):
             if bool(right)==(f["id"]=="door_right"):
-                retained.append(dict(part=key,name="铰链管",type="rectangle",x=6.6+f["thickness"]-2,
+                x = plan(p)["axis"]["edge"]-2.5 if plan(p).get("axis") else 6.6+f["thickness"]-2
+                retained.append(dict(part=key,name="铰链管",type="rectangle",x=x,
                                      y=z-3,width=13.4,height=29 if purchased else 25.2))
         return retained
 

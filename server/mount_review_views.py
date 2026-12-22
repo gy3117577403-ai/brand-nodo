@@ -117,10 +117,11 @@ def hinges(sheet, tube, w, h, dual):
             board = ((prefix if dual else "")+"门板 · 铰链折边" if tube else prefix+"侧板 · 前折边")
             seats.append(seat((prefix if dual else "")+name, board,
                               axis("中心距柜底", 2, z)))
-            edge = 9.1+gauge-2 if tube else hinge.FRAME_X
+            pivot = hp.get("axis", {})
+            edge = pivot.get("edge", 9.1+gauge-2) if tube else hinge.FRAME_X
             x = edge if hand == "left" else w-edge
             if tube:
-                points.append(point(x,z,x,8.5,z,"焊接管轴心",i))
+                points.append(point(x,z,x,pivot.get("front", 8.5),z,"焊接管轴心",i))
             else:
                 for pos in (z-hinge.PITCH/2,z+hinge.PITCH/2):
                     points.append(point(x,pos,x,20,pos,"Ø5",i,diameter=5))

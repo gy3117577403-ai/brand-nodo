@@ -1,6 +1,7 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import type {InnerPlan} from "./inner-door-layout";
 import type {Leaf} from "./control-layout";
+import {axisOf,frontOf,previewLimit} from "./hinge-layout";
 import type {Spec,Mount} from "./fitting-layout";
 
 export const fit=profile.controls.jointFit;
@@ -64,21 +65,21 @@ export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
   const [x,y,,X,Y,Z]=part.bounds,[a,b]=door.pivot;
   const dir=part.hand===s.hinge?-1:1;
   const poses=Array.from({length:181},(_,i)=>box(left?x:w-X,y,left?X:w-x,Y,left?a:w-a,b,dir*i/2));
-  const end=q.stop?Math.min(q.angle,limit):147.6,axis=7.1+t;
+  const end=previewLimit(s,q.stop?Math.min(q.angle,limit):147.6),axis=axisOf(s),front=frontOf(s);
   const swept=bands.filter(v=>v[2]+3<Z+gap&&v[3]+3>part.bounds[2]-gap);
   const start=q.stop?(s.height-drop(q)-1.7<Z+gap?4:3):2;
   const title=(i:number)=>i>=start?swept[i-start][5]:i===3?"限位臂":"外门组件";
   function moving(angle:number){
-    const parts=[box(2.5,0,w-2.5,17,axis,8.5,-angle),box(w-100,0,w-18,44,axis,8.5,-angle)];
+    const parts=[box(2.5,0,w-2.5,17,axis,front,-angle),box(w-100,0,w-18,44,axis,front,-angle)];
     if(q.stop){
       const x=axis+q.pivot;
-      parts.push(box(x-19,t,x+27,t+31,axis,8.5,-angle));
+      parts.push(box(x-19,t,x+27,t+31,axis,front,-angle));
       if(s.height-drop(q)-1.7<Z+gap){
         const p=joint(s,q,angle),c=-Math.cos(p.yaw),sn=-Math.sin(p.yaw);
         parts.push([p.u+67*c,p.v+67*sn,75,9,c,sn]);
       }
     }
-    for(const [lo,hi,,,depth] of swept)parts.push(box(lo+2.5,t,hi+2.5,t+depth,axis,8.5,-angle));
+    for(const [lo,hi,,,depth] of swept)parts.push(box(lo+2.5,t,hi+2.5,t+depth,axis,front,-angle));
     return parts;
   }
   const output:Sequence={outer:end,minimum:null,inner:90,gap,issue:""};
