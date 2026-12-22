@@ -1,6 +1,7 @@
 import * as T from "three";
 import {RoundedBoxGeometry} from "three/addons/geometries/RoundedBoxGeometry.js";
 import {piercedPanel} from "./fitting-panel";
+import {innerBend,cornerRadius} from "./assembly-mass";
 import {braceStandard,doorBraces} from "./door-brace";
 import {keepers,transmission,drawings,mainFace,mirrored,physical,span,type Face,type PanelSettings,type Vent} from "./panel-layout";
 import type {CabinetHole} from "./engineering-api";
@@ -42,9 +43,9 @@ export function wrapPanel(parent:T.Group,s:Spec,f:Face,t:number,color:string){
 export function braces(parent:T.Object3D,s:Spec,cfg:PanelSettings,active="",invalid=false){
   const r=s.structure?.doorBraceRule??braceStandard;
   const {inset,length,count,first,seam}=doorBraces(s.height,s.model==="AE-202",r,cfg.brace);
-  const half=r.width/2;
+  const half=r.width/2,g=s.braceGauge??r.thickness,outer=innerBend+g;
   const {width,height}=span(s,"door"),t=s.gauge??2;
-  if(length<30)return;
+  if(length<2*r.minMargin)return;
   const holes:CabinetHole[]=[r.endInset,length-r.endInset].map((v,i)=>({face:"brace",type:"circle",id:"e"+i,
     u:half+r.holeOffset,v,diameter:r.endBore,anchor:"left",anchorV:"bottom"}));
   const flange=holes.slice();
@@ -54,9 +55,33 @@ export function braces(parent:T.Object3D,s:Spec,cfg:PanelSettings,active="",inva
     const paint=active[0]==="b"?invalid?"#db6657":"#25938f":"#879ea8";
     root.scale.x=i?-1:1;root.position.set(cx-half*root.scale.x,t,(height-length)/2);
     root.userData.pick="b"+i;
-    solid(root,piercedPanel(r.width,length,r.thickness,false,holes),active[0]==="b"?"#254959":"#627583",0,0,0,true);
-    block(root,r.thickness,r.depth-2*r.thickness,length,paint,r.thickness/2,r.depth/2,length/2);
-    solid(root,piercedPanel(r.width,length,r.thickness,false,flange),paint,0,r.depth-r.thickness,0,true);
+    // Use the CAD section, including the rounded free ends and both bends.
+    // Only the exposed face has the row of holes. Both faces have end bores.
+    const edge=r.width-cornerRadius;
+    const leaf=(front:boolean)=>{
+      const q=new T.Shape();
+      q.moveTo(outer,0);q.lineTo(edge,0);
+      q.absarc(edge,cornerRadius,cornerRadius,-Math.PI/2,0,false);
+      q.lineTo(r.width,length-cornerRadius);
+      q.absarc(edge,length-cornerRadius,cornerRadius,0,Math.PI/2,false);
+      q.lineTo(outer,length);q.closePath();
+      for(const hole of front?flange:holes)
+        q.holes.push(new T.Path().absarc(half+r.holeOffset,hole.v,(hole.type==="circle"?hole.diameter:r.bore)/2,0,Math.PI*2,true));
+      const geo=new T.ExtrudeGeometry(q,{depth:g,bevelEnabled:false,curveSegments:20});
+      geo.rotateX(Math.PI/2);
+      solid(root,geo,front?paint:active[0]==="b"?"#254959":"#627583",0,front?r.depth:g,0,true);
+    };
+    leaf(false);
+    const web=new T.Shape();
+    web.absarc(outer,outer,outer,-Math.PI/2,-Math.PI,true);
+    web.lineTo(0,r.depth-outer);
+    web.absarc(outer,r.depth-outer,outer,Math.PI,Math.PI/2,true);
+    web.lineTo(outer,r.depth-g);
+    web.absarc(outer,r.depth-outer,innerBend,Math.PI/2,Math.PI,false);
+    web.lineTo(g,outer);web.absarc(outer,outer,innerBend,Math.PI,Math.PI*1.5,false);
+    web.closePath();
+    solid(root,new T.ExtrudeGeometry(web,{depth:length,bevelEnabled:false,curveSegments:14}),paint,0,0,0);
+    leaf(true);
     parent.add(root);
   }
 }

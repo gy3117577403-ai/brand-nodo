@@ -87,6 +87,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   const manual=activeHoles(after);
   const plan=planAssembly(sheet,records,after.parts,false,sheet.structurePlan?.gauge.door,
     sheet.linkage?.settings,after.lockRules,manual,false,after.hingeSettings);
+  plan.spec.braceGauge=after.sheetStock.brace?.thickness;
   const installed=plan.mounts.filter(m=>m.material.id===p.id);
   if(input.spaceOnly)return {sheet,plan,change:{},problems:[],conflicts:[],advice:[]};
   const {notes,swing}=inspectCabinet(sheet,plan,manual);

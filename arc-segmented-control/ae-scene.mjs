@@ -1,5 +1,6 @@
 import {readFileSync,writeFileSync} from "node:fs";
 import {Mesh,Vector3,Group} from "three";
+import {entryMeasure,installedMeasure} from "./src/assembly-physical";
 import {covers} from "./src/entry-geometry";
 import {jointGeometry} from "./src/hinge-geometry";
 import {rememberPiece,readAssembly} from "./src/explosion-scene";
@@ -182,7 +183,8 @@ base.traverseVisible(o=>{
 for(const m of mounts){
   const parent=fixedToBody(m)?base:doors[m.hand];
   if(!parent)continue;
-  const piece=accessory(read(job.assets[m.material.id]),m,spec);
+  const asset=read(job.assets[m.material.id]);
+  const piece=accessory(asset,m,spec);
   parent.add(piece);
   locate(piece,m,spec,false);
   drive(piece,m,spec,0,defaultMotion);
@@ -193,6 +195,8 @@ for(const m of mounts){
     mount:m.pose?.surface,placeholder:m.material.fitting?.placeholder,mode:m.material.fitting?.datum?.mode,
     size:m.size,issue:m.issue||m.collision||"",face:fixedToBody(m)?"body":m.hand};
   if(m.hardware==="tube")continue; // already present in the archived hinge machining
+  const row=records.find(r=>r.id===m.material.id);
+  if(row)data.measure=installedMeasure(row,m,asset,spec,piece);
   capture(piece,data);
   if(m.editionNumber!==undefined && !m.site && m.outfit && !m.outfit.side && data.solids){
     // Generated covers use world-coordinate geometry. Report their physical datum,
@@ -206,5 +210,5 @@ if(config?.foam){
   for(const [index,object] of sealPaths(spec,doors,config,false).entries())
     capture(object,{item:"@foam",type:"foam",id:"foam/"+index,index,length:mm(length),side:object.parent.userData.hand==="right"?"右门":"左门"});
 }
-writeFileSync(process.argv[3],JSON.stringify({placements,issues,extras}));
+writeFileSync(process.argv[3],JSON.stringify({placements,issues,extras,entry:entryMeasure(core?.entry)}));
 }

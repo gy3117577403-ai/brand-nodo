@@ -1,0 +1,17 @@
+/* Keep the dimensions and both masses together above the installation fields. */
+.asm-fields dl.asm-measure,.cp-facts dl.asm-measure {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px;
+  margin:8px 0 10px;padding:10px 14px;border:1px solid var(--asm-edge,var(--border));
+  border-radius:12px;background:var(--asm-tint,var(--surface));text-align:left;
+}
+.asm-measure>div { min-width:0;display:grid;align-content:start;gap:2px; }
+.asm-measure>[data-wide],.asm-measure>.asm-estimate { grid-column:1/-1; }
+.asm-measure>.asm-estimate { display:flex;justify-content:space-between;gap:6px; }
+.asm-fields .asm-measure dt,.cp-facts .asm-measure dt {
+  margin:0;padding:0;font-size:12px;font-weight:400;line-height:1.45;color:var(--asm-quiet,var(--text-secondary));
+}
+.asm-fields .asm-measure dd,.cp-facts .asm-measure dd {
+  margin:0;padding:0;min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;
+  color:var(--asm-ink,var(--text));line-height:1.4;font-size:14px;font-weight:550;font-variant-numeric:tabular-nums;
+}
+.asm-fields .asm-estimate dd,.cp-facts .asm-estimate dd {font-weight:400;font-size:12px;}

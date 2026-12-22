@@ -62,6 +62,58 @@ def equipment_mode(sheet, p):
     return ""
 
 
+def native_measure(part):
+    """Use the actual solid after machining, in mm³. No finish or stock allowance."""
+    mat = part.get("material") or {}
+    grade = (mat.get("grade") or "").upper().replace(" ", "")
+    rho = {"cold_rolled": 7.85, "galvanized": 7.85}.get(mat.get("category"))
+    if mat.get("category") == "stainless":
+        if grade in {"304", "SUS304", "SUS304L", "AISI304", "AISI304L", "06CR19NI10", "304L"}:
+            rho = 7.93
+        elif grade in {"316", "316L", "SUS316", "SUS316L", "AISI316", "AISI316L", "06CR17NI12MO2"}:
+            rho = 7.98
+    volume = part.get("volume")
+    fields = {}
+    if part.get("size"):
+        fields["size"] = " × ".join(f"{round(v, 4):g}" for v in part["size"]) + " mm"
+    if part.get("thickness"):
+        fields["gauge"] = f'{part["thickness"]:g} mm'
+    if rho and volume and 0 < volume < float("inf") and part.get("valid", True):
+        fields.update(kg=volume*rho/1e6, source="CAD 净体积")
+    else:
+        fields["pending"] = "缺材质" if not mat else "密度待核" if not rho else "缺实体体积"
+    return fields
+
+
+def attach_measurements(rows, scene, mesh, qty):
+    # Measurements annotate existing references. No additional line, price or
+    # stock consumption is created. A partial kit never gets a partial weight.
+    sources = {p["id"]: native_measure(p) for p in mesh["parts"] if not p.get("accessoryId")}
+    for piece in scene["placements"]:
+        if piece.get("measure"):
+            sources[piece["id"]] = piece["measure"]
+    for row in rows:
+        if row["key"].startswith("kit/entry/") and row["unit"] == "块" and scene.get("entry"):
+            items = [scene["entry"]] * int(row["per"])
+        else:
+            items = [sources.get(point["id"]) for point in row["points"]]
+        if not items or not all(items):
+            continue
+        first = items[0]
+        for key in ("material", "size", "gauge", "source", "pending"):
+            if first.get(key) and all(item.get(key) == first[key] for item in items):
+                if key == "material":
+                    row["material"] = row["material"] or first[key]
+                else:
+                    row[{"size":"installedSize","gauge":"gauge","source":"massSource","pending":"massPending"}[key]] = first[key]
+        if len(items) == row["per"] and all(item.get("kg", 0) > 0 for item in items):
+            per_cabinet = sum(item["kg"] for item in items)
+            row["cabinetKg"] = per_cabinet
+            row["totalKg"] = per_cabinet * qty
+            if all(abs(item["kg"] - first["kg"]) < 1e-7 for item in items):
+                row["unitKg"] = first["kg"]
+
+
 def build_bill(request, mesh, scene):
     sheet = request["materialBom"]
     qty = request.get("quantity", sheet["units"])
@@ -246,6 +298,7 @@ def build_bill(request, mesh, scene):
         raise ValueError("重复的物料归属")
     for reason in sheet.get("warnings",[]):
         warn(None,str(reason))
+    attach_measurements(rows, scene, mesh, qty)
     return dict(version=1,revision=revision,bomRevision=sheet["revision"],cabinet=spec["model"],
                 size=[spec[k] for k in ("width","height","depth")],qty=qty,rows=rows,
                 issues=issues,changes=[],links=links)

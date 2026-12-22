@@ -320,7 +320,7 @@ def run(legacy, folder):
         adapters = [adapt_assembly(request.get("doorHinge") == "right"), {"incremental": engineering_native.install}]
         if uses_material_intersection(parameters):
             from engineering_opening_cad import ADAPTERS
-            adapters.append(ADAPTERS)
+            adapters.append({**ADAPTERS, "drawings": lambda module: ADAPTERS["drawings"](module, work/"mesh.json")})
         if request.get("doorHinge") == "right":
             adapters.append(right_hand(parameters["width"]))
         install_adapters(engine / "src", *adapters)

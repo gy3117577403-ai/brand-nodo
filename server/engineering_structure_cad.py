@@ -325,6 +325,9 @@ def modular(module):
             for name in ("brace","formed_brace","door_weld","door_right_weld"):
                 if name in drawings:
                     drawings[name]=digest([drawings[name],parts["brace_left"]])
+        for key in ("wrap", "top", "bottom", "mount", "door", "door_right", "brace"):
+            if "formed_"+key in drawings:
+                drawings["formed_"+key] = digest([drawings["formed_"+key], "native-mass-v1", p.get("materials")])
         out["projections"]["assembly"] = digest(parts)
         drawings["body_weld"] = digest([drawings["body_weld"],[parts[i] for i in weld_members(p,"body_weld")]])
         drawings["assembly"] = digest([drawings["assembly"],plan(p)])
@@ -548,11 +551,48 @@ def replace_code(doc,p):
             obj.dxf.text=obj.dxf.text.replace(old,new)
 
 
-def sheet_title(module):
-    setup=module.setup
-    def title(part,p,*args,**kwargs):
-        return setup(part,brace_size(p) if part=="brace" and brace_spec(p) else p,*args,**kwargs)
-    module.setup=title
+def sheet_title(module, mesh_path=None):
+    import json
+    from functools import lru_cache
+    from ae_delivery import native_measure
+
+    @lru_cache(maxsize=1)
+    def masses():
+        # The mesh belongs to this drawing job only. Cache numbers, not geometry.
+        parts = json.loads(mesh_path.read_bytes())["parts"]
+        return {p["id"]: native_measure(p).get("kg") for p in parts if not p.get("accessoryId")}
+
+    setup = module.setup
+    def title(part, p, *args, **kwargs):
+        values = brace_size(p) if part == "brace" and brace_spec(p) else p
+        doc, info, layout = setup(part, values, *args, **kwargs)
+        key = "brace_left" if part == "brace" else part
+        # Modular sheets reuse the door or mounting-plate title for other
+        # components. Do not attribute a plate mass to a different component.
+        if part not in ("brace", "wrap", "top", "bottom", "mount", "door") or not mesh_path:
+            return doc, info, layout
+        if kwargs.get("modular"):
+            from reference_models import sources
+            stem = kwargs.get("template_stem")
+            templates = sources(p)
+            if part == "door" and stem and stem == templates.get("door_right"):
+                key = "door_right"
+            elif not stem or stem != templates.get(part):
+                return doc, info, layout
+        if mesh_path.is_file():
+            kg = masses().get(key)
+            if kg:
+                text = f"{kg:.4f}".rstrip("0").rstrip(".") + " kg"
+                for obj in doc.modelspace().query("INSERT"):
+                    if not obj.dxf.name.startswith("$CAXA_TITLE"):
+                        continue
+                    attr = obj.get_attrib("重量")
+                    if attr is not None:
+                        attr.dxf.text = text
+                        attr.dxf.width = min(attr.dxf.get("width", 1), 6/len(text))
+                        info["attributes"]["重量"] = text
+        return doc, info, layout
+    module.setup = title
 
 def add_inner_reference(work,files,p):
     """The optional inner leaf is not a cabinet blank. Deliver a separate weld jig view."""
