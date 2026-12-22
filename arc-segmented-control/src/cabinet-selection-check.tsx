@@ -13,6 +13,8 @@ import {requireRoofRule,roofScope} from "./cabinet-roof-choice";
 import {fittedRoofChange,readRoofRules,type RoofBook,type RoofRules,type RuleField} from "./cabinet-roof-rules";
 import {innerCodes} from "./inner-door-layout";
 import {measurePost,postMeshIssue,validatePosts} from "./inner-post-rule";
+import {foamId,foamChoice,foamPatch} from "./cabinet-foam";
+import {trialPath} from "./ae-linkage";
 import {braceId,braceChoice,changeBrace,type BraceEdit} from "./cabinet-brace";
 import {bottomChoices,changeBottom,isBottomId,measureBottom} from "./cabinet-entry-standard";
 import type {Directory} from "./mount-directory-data";
@@ -24,7 +26,7 @@ import {errorText} from "./standard-config";
 import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from "./cabinet-selection";
 import Button from "./arc/button/button";
 
-type Catalog={doorBraceRule?:Directory["doorBraceRule"];wallRule?:Directory["wallRule"];flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
+type Catalog={foamRule?:Directory["foamRule"];doorBraceRule?:Directory["doorBraceRule"];wallRule?:Directory["wallRule"];flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
   const purchase=kind==="auxiliary"?d:undefined;
   const [catalog,setCatalog]=useState<Catalog>();
@@ -58,7 +60,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
             throw Error("目录正在更新，请重新读取物料。");
           return current?{...r,...current,standard:r.standard}:{...r,applicable:false};
         });
-        const next={doorBraceRule:registry?.doorBraceRule,wallRule:roofMount?registry?.wallRule:undefined,flatEntryRule:roofMount?registry?.flatEntryRule:undefined,entryRule:roofMount?registry?.entryRule:undefined,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
+        const next={foamRule:registry?.foamRule,doorBraceRule:registry?.doorBraceRule,wallRule:roofMount?registry?.wallRule:undefined,flatEntryRule:roofMount?registry?.flatEntryRule:undefined,entryRule:roofMount?registry?.entryRule:undefined,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
         setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
     return ()=>ac.abort();
@@ -71,6 +73,9 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount,current.wallRule);
     const index=list.findIndex(e=>e.category===bottom[0]?.category);
     list.splice(index<0?list.length:index,0,...bottom);
+    const foam=kind==="accessory"&&foamChoice(current.foamRule,d,replaceId);
+    if(replaceId===foamId)return foam?[foam]:[];
+    if(foam)list.splice(Math.max(0,list.findIndex(e=>e.category===foam.category)),0,foam);
     const brace=kind==="accessory"&&braceChoice(current.doorBraceRule,d,replaceId);
     if(replaceId===braceId)return brace?[brace]:[];
     if(brace)list.splice(Math.max(0,list.findIndex(e=>e.category===brace.category)),0,brace);
@@ -80,7 +85,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
 }
 
 export type Change = Partial<CabinetDraft>;
-export type TestInput={braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
+export type TestInput={restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
 type Result={swing?:{limit:number;warning:string};change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[];roof?:RoofRules};
 export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
   const {entry:{p},qty,records}=input;
@@ -144,7 +149,17 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       problems.add("请核对吊环版次、两处试装孔和加强板同轴位置。");
     advice.add(r.pending.join("、")+"待核。");
   }
-  if(input.entry.brace){
+  if(input.entry.foam){
+    const {rule,count}=input.entry.foam,route=sheet.linkage?.foam,cfg=sheet.linkage?.settings;
+    const dual=sheet.spec.model==="AE-202";
+    const calc=trialPath(dual?(sheet.spec.width-10)/2:sheet.spec.width-5,sheet.spec.height-6,rule,dual);
+    if(!cfg?.foam||!cfg.foamRule||cfg.foamRule.revision!==rule.revision||cfg.foamRule.family!==rule.family||
+      !route||route.issue||route.loops!==count||qty!==count||!!route.manual===!!input.restoreFoam||
+      !route.perDoor||Math.abs(route.perDoor-calc.length)>.0051||!route.perUnit||Math.abs(route.perUnit-count*calc.length)>.0051||
+      calc.issue||selected||installed.length)
+      problems.add(route?.issue||calc.issue||"密封条的版次、轨迹或圈数已变化，请重新试装。");
+    for(const reason of sheet.structurePlan?.panels?.issues??[])if(reason.includes("密封"))problems.add(reason);
+  }else if(input.entry.brace){
     const core=sheet.structurePlan,panels=core?.panels,b=panels?.brace,rule=input.entry.brace.rule;
     const next=after.fixingSettings?.structure?.panels;
     if(!core?.doorBraceRule||core.doorBraceRule.revision!==rule.revision||!panels||!b||
@@ -163,7 +178,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     if(bottom?.hold)advice.add(bottom.hold);
   }else if(!selected||selected.modelVersion!==p.version || selected.perUnit!==qty)
     problems.add("物料版本或整柜用量已变化，请重新核对。");
-  if(!input.entry.bottom&&!input.entry.brace&&installed.length!==qty){
+  if(!input.entry.bottom&&!input.entry.brace&&!input.entry.foam&&installed.length!==qty){
     const missing=plan.checks.find(c=>c.row.id===p.id);
     if(!tubeOver)problems.add(missing?.reason||"未生成全部安装位置，请核对数量与装配规则。");
   }
@@ -229,6 +244,8 @@ async function check(input:TestInput,signal:AbortSignal) {
   }else if(entry.p.kind==="auxiliary"){
     if(!input.baseline)throw Error("尚未取得本柜采购件清单。");
     change=entry.lift&&entry.installed?{}:purchasePatch(draft,input.baseline,entry,qty,replaceId);
+  }else if(entry.foam){
+    change=foamPatch(draft,entry.foam,input.restoreFoam);
   }else if(entry.brace){
     change=changeBrace(draft,entry.brace,input.braceEdit);
   }else if(entry.bottom){
@@ -326,7 +343,7 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
   const {plan,sheet,conflicts}=result;
   const target=plan.mounts.filter(m=>input.entry.lift?m.fix?.kind==="ring":inner?!!m.inner:m.material.id===p.id);
   const picked=plan.mounts.find(m=>m.id===choice);
-  const ids=ruler?target.map(m=>m.id):picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
+  const ids=input.entry.foam?["foam"]:ruler?target.map(m=>m.id):picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
   const selected=plan.mounts.find(m=>m.id===ids[0]);
   const inside=!!selected && (selected.inner||selected.crossbar || selected.rule.side==="inside"&&!selected.outfit&&!selected.fix);
   const locate=()=>{
@@ -340,8 +357,8 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
   const transparent=through??!!ruler?.supports;
   return <div className="cp-scene auto-canvas" data-lift={input.entry.lift?true:undefined} aria-label="整柜试装预览">
     <FittingStage spec={plan.spec} mounts={plan.mounts} assets={assets} selected={selected} select={id=>{measure?.();pick(id);}}
-      open={inner?true:door??(!!input.entry.brace||!!input.spaceOnly||!!inside)} setOpen={setDoor} onOuterReady={inner?outerReady:undefined}
-      innerView={inner?{mode:"cabinet",pivot:inner.pivot,angle:openReady&&!field?Math.min(angle,result.swing?.limit??0):0}:undefined} linkage={sheet.linkage?.settings} linked={!!sheet.hingePlan}
+      open={inner?true:door??(!!input.entry.foam||!!input.entry.brace||!!input.spaceOnly||!!inside)} setOpen={setDoor} onOuterReady={inner?outerReady:undefined}
+      innerView={inner?{mode:"cabinet",pivot:inner.pivot,angle:openReady&&!field?Math.min(angle,result.swing?.limit??0):0}:undefined} highlightFoam={!!input.entry.foam} linkage={sheet.linkage?.settings} linked={!!sheet.hingePlan}
       inspection={{ids,through:transparent,isolate:false,focus,locate,ruler,
         measure:measure?()=>measure(field?undefined:inner?"postDepth":input.spaceOnly?"postWidth":"spanX"):undefined}} manualHoles={activeHoles(draft)} compact automatic/>
     {ruler&&<svg ref={layer} role="img" aria-label={ruler.label} className="cp-measure">
@@ -355,7 +372,7 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
       <output>{angle}°</output>
     </label>}
     <div className="cp-view-actions">
-      {!input.entry.brace&&!input.spaceOnly&&<button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={!input.entry.bottom&&!conflicts.length&&!target.length}>
+      {!input.entry.brace&&!input.spaceOnly&&<button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={!input.entry.foam&&!input.entry.bottom&&!conflicts.length&&!target.length}>
         <Focus/>{conflicts.length?"定位冲突":field?"定位":"定位选件"}</button>}
       <button type="button" onClick={()=>xray(!transparent)} aria-pressed={transparent}><Eye/>透视</button>
       {field&&<button type="button" onClick={()=>{pick("");measure?.();}}>整柜</button>}

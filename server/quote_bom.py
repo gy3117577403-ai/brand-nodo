@@ -75,7 +75,7 @@ def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     safe = bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
                                               "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy",
-                                              "innerPostRule", "innerSpaceRule", "liftingRule", "wallRule") if k in sheet}, False)
+                                              "innerPostRule", "innerSpaceRule", "liftingRule", "wallRule", "foamRule") if k in sheet}, False)
     if edits := choices.review(sheet):
         safe["assemblyChanges"] = edits
     return safe
@@ -367,6 +367,10 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
         row = actual_rows.get(part["id"])
         need(row and part["perUnit"] == row["perUnit"] and part.get("version") == row["modelVersion"],
              "工程选配与当前 BOM 用量或模型版本不一致，请核对「" + part["name"] + "」。", 409)
+    if options.get("foamRevision"):
+        path = sheet["linkage"].get("foam")
+        need(path and not path.get("issue"), "密封条轨迹不适用，请重新试装。", 409)
+        path["manual"] = True
     if now is not None:
         need(not sheet["warnings"], "请核对工程物料 BOM。" + " ".join(sheet["warnings"][:3]))
         bom.freeze(sheet, now)

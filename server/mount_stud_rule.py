@@ -92,6 +92,18 @@ def register_flat_entry(db, company, actor, now):
     return _register_structure(db, company, actor, now, AE_PROFILE["flatEntryRule"], flat_entry_registered)
 
 
+def foam_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["foamRule"], "门板发泡密封条")
+
+
+def register_foam(db, company, actor, now):
+    rule = AE_PROFILE["foamRule"]
+    need(rule["radius"] == 6 and rule["outer"] > rule["radius"] and rule["pending"]
+         and rule["blend"] > 0 and rule["inset"] > rule["edge"] > rule["radius"]
+         and rule["scopes"] == AE_PROFILE["outerDoorRule"]["scopes"], "请核对门板密封轨迹。", 409)
+    return _register_structure(db, company, actor, now, rule, foam_registered)
+
+
 def door_brace_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["doorBraceRule"], "弯角件")
 

@@ -50,7 +50,11 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
           structure:{...core.config,panels}}};
       }
       case "stock":return lockPatch(sheet,d,"stock");
-      case "foam":return {assemblyOptions:{...d.assemblyOptions,foam:!foam}};
+      case "foam":{
+        const assemblyOptions={...d.assemblyOptions,foam:!foam};
+        delete assemblyOptions.foamRevision;
+        return {assemblyOptions};
+      }
       case "lock":{
         if(variant)return lockPatch(sheet,d,variant.kind,variant.count,undefined,variant.article);
         return;

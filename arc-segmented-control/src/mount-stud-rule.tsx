@@ -4,6 +4,7 @@ import type {Sheet} from "./bom-data";
 import {materialRequest} from "./price-library-api";
 import {Value,Switch} from "./fitting-controls";
 import {presets,type Spec} from "./fitting-layout";
+import {FoamReadout} from "./cabinet-foam";
 import {doorBraces,type DoorBraceRule} from "./door-brace";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {sizing,type OuterDoorRule} from "./structure-layout";
@@ -141,13 +142,13 @@ function BraceReadout({rule,spec}:{rule:DoorBraceRule;spec:Spec}){
   </section>;
 }
 
-export function OuterDoorLibrary({rule,scopes,alone}:{rule:OuterDoorRule|DoorBraceRule;scopes:string[];alone:boolean}){
+export function OuterDoorLibrary({rule,scopes,alone}:{rule:OuterDoorRule|DoorBraceRule|import("./ae-linkage").FoamRule;scopes:string[];alone:boolean}){
   const available=rule.scopes.filter(k=>!scopes.length||scopes.includes(k));
   const [selected,select]=useState(available[0]);
   const key=available.includes(selected)?selected:available[0];
   const [size,resize]=useState<Partial<Pick<Spec,"width"|"height">>>({});
   const spec={...cabinets[key][0],...size},dual=spec.model==="AE-202";
-  const door="perLeaf" in rule?profile.outerDoorRule:rule;
+  const door="perLeaf" in rule||"blend" in rule?profile.outerDoorRule:rule;
   const [w,h]=sizing(spec,door).leaf;
   const content=<div className="stud-library">
     <div className="stud-bar">
@@ -160,7 +161,7 @@ export function OuterDoorLibrary({rule,scopes,alone}:{rule:OuterDoorRule|DoorBra
         <span>mm</span>
       </div>
     </div>
-    {"perLeaf" in rule?<BraceReadout rule={rule} spec={spec}/>:<section className="stud-readout">
+    {"blend" in rule?<FoamReadout rule={rule} dual={dual} width={w} height={h}/>: "perLeaf" in rule?<BraceReadout rule={rule} spec={spec}/>:<section className="stud-readout">
       <header><strong>{rule.name} · {dual?"每扇":"单扇"}</strong><b>{w} × {h} mm</b></header>
       <dl>
         <div><dt>宽 × 高</dt><dd>({dual?"W/2":"W"} − {dual?rule.sideGap+rule.middleGap/2:2*rule.sideGap}) × (H − {2*rule.endGap})</dd></div>

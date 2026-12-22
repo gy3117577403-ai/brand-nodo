@@ -122,7 +122,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const page=activePage ?? (lock||hasRods?"rods":spec.model==="AE-202"?"seal":"foam");
   const editing=!!tune?.value&&!editingFix;
   const panel=panelSize(spec);
-  const foam=config?.foam ? foamPath(panel.width,panel.height,config) : undefined;
+  const foam=config?.foam ? foamPath(panel.width,panel.height,config,spec.model==="AE-202") : undefined;
   const key=engineering?selectedId??id:id;
   const structure=engineering?structureItems(sheet,mounts):[];
   const structural=structure.find(r=>r.id===structureGroup(key));

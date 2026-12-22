@@ -1,5 +1,6 @@
 import {parameter} from "./assembly-mass";
 import {SelectionFacts} from "./assembly-facts";
+import {FoamPanel,foamId} from "./cabinet-foam";
 import {BraceScene,BracePanel,positionError} from "./cabinet-brace-panel";
 import {asDefault,braceId,type BraceEdit} from "./cabinet-brace";
 import {bottomPart,isBottomId} from "./cabinet-entry-standard";
@@ -43,6 +44,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const [chosen,hold]=useState(false);
   const [submitted,setSubmitted]=useState(false);
   const [field,measure]=useState<RuleField>();
+  const [restoreFoam,setRestoreFoam]=useState(false);
   const [braceEdit,adjustBrace]=useState<BraceEdit>();
   const [postDraft,setPostDraft]=useState<Fixing>();
   useUpdateGuard("picker",()=>!visible||testing||chosen||postDraft||submitted||disabled||detail
@@ -52,10 +54,10 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const {entries,records,sheet,error,retry}=useCabinetDirectory(source,kind,visible,replace);
   const current=entries.find(e=>e.p.id===detail);
   const selected=entries.find(e=>e.p.id===selection);
-  const old=replace===braceId?undefined:isBottomId(replace)?bottomPart(draft.fixingSettings?.structure?.entry,draft.model,+draft.dimensions.width):draft.parts.find(i=>i.id===replace)??sheet?.rows.find(r=>!r.depth&&r.id===replace);
-  const staged=selected && (!!selected.brace || selected.state==="可试装" || !!selected.roofMode || selected.installed && !selected.local &&
+  const old=replace===braceId||replace===foamId?undefined:isBottomId(replace)?bottomPart(draft.fixingSettings?.structure?.entry,draft.model,+draft.dimensions.width):draft.parts.find(i=>i.id===replace)??sheet?.rows.find(r=>!r.depth&&r.id===replace);
+  const staged=selected && (!!selected.brace || !!selected.foam || selected.state==="可试装" || !!selected.roofMode || selected.installed && !selected.local &&
     selected.p.version===selected.installed.version && selected.p.selectable);
-  const limits=(entry:CabinetEntry)=>entry.brace?{min:entry.brace.count,max:entry.brace.count,step:1}:entry.wall?{min:entry.wall.rule.quantity,max:entry.wall.rule.quantity,step:1}:entry.bottom?{min:entry.bottom.count,max:entry.bottom.count,step:1}:sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
+  const limits=(entry:CabinetEntry)=>entry.foam?{min:entry.foam.count,max:entry.foam.count,step:1}:entry.brace?{min:entry.brace.count,max:entry.brace.count,step:1}:entry.wall?{min:entry.wall.rule.quantity,max:entry.wall.rule.quantity,step:1}:entry.bottom?{min:entry.bottom.count,max:entry.bottom.count,step:1}:sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
   const {min,max,step}=selected?limits(selected):{min:1,max:1,step:1};
   const qty=Number(units);
   const quantityIssue=(!/^\d+$/.test(units)||qty<min||qty>max||qty%step!==0)?
@@ -63,8 +65,8 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const braceError=selected?.brace&&positionError(braceEdit?.position,+draft.dimensions.height,2*selected.brace.rule.minMargin);
   const validBrace=braceError?undefined:braceEdit;
   const input=useMemo(()=>visible && staged && testing && selected && !quantityIssue && records
-    ?{entry:selected,qty,replaceId:replace,records,source:{project,draft},baseline:sheet,postDraft,braceEdit:validBrace}:undefined,
-    [visible,staged,testing,selected,quantityIssue,qty,replace,records,project,draft,sheet,postDraft,validBrace]);
+    ?{entry:selected,qty,replaceId:replace,records,source:{project,draft},baseline:sheet,postDraft,restoreFoam,braceEdit:validBrace}:undefined,
+    [visible,staged,testing,selected,quantityIssue,qty,replace,records,project,draft,sheet,postDraft,validBrace,restoreFoam]);
   const space=useMemo(()=>visible&&draft.model==="AE-202"&&current?.p.code===inner.codes.leaf&&records?
     {entry:current,qty:0,spaceOnly:true,records,source:{draft,project}}:undefined,[visible,current,records,draft,project]);
   const test=useCabinetCheck(space??input);
@@ -73,12 +75,13 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const candidate=current?.state==="可试装";
   const trying=!!current && current===selected && testing;
   const post=!!current&&innerCodes.includes(current.p.code);
-  const showRules=!!(space||trying&&input&&(current?.brace||current?.roofMount||current?.bottom||current?.wall||current?.lift||post));
+  const showRules=!!(space||trying&&input&&(current?.foam||current?.brace||current?.roofMount||current?.bottom||current?.wall||current?.lift||post));
   const fitted=showRules&&!space&&(current?.roofMode==="fitted"||(post||!!current?.bottom||!!current?.wall||!!current?.lift)&&!!current?.installed);
   const compare=showRules&&current?.roofMode==="compare";
   const sameBrace=!!selected?.brace?.manual&&!braceEdit?.restore&&(!braceEdit||
     (braceEdit.position.inset===selected.brace.position.inset&&braceEdit.position.end===selected.brace.position.end));
-  const sameQuantity=!selected?.brace && !compare && !!selected?.installed && qty===selected.installed.perUnit;
+  const sameFoam=!!selected?.foam?.manual&&!restoreFoam;
+  const sameQuantity=!selected?.foam&&!selected?.brace && !compare && !!selected?.installed && qty===selected.installed.perUnit;
   const origin=useRef<HTMLElement>(null);
   const back=useRef<HTMLButtonElement>(null);
   const previous=useRef("");
@@ -91,7 +94,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
     if(records&&detail&&!current)view("");
   },[records,current,detail]);
   function clear(){
-    measure(undefined);setPostDraft(undefined);adjustBrace(undefined);pick("");hold(false);edit("1");tryOn(false);
+    measure(undefined);setPostDraft(undefined);adjustBrace(undefined);setRestoreFoam(false);pick("");hold(false);edit("1");tryOn(false);
   }
   function leave(){
     measure(undefined);view("");
@@ -103,14 +106,19 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   function start(e:CabinetEntry){
     const {p}=e;
     measure(e.bottom?"spanX":undefined);
-    if(p.id!==selection){setPostDraft(undefined);adjustBrace(undefined);}
+    if(p.id!==selection){setRestoreFoam(false);setPostDraft(undefined);adjustBrace(undefined);}
     if(e.roofMode)changeTarget(undefined);
     if(p.id!==selection)edit(String(e.installed?.perUnit??Math.max(limits(e).min,initialUnits(p,draft))));
     pick(p.id);view(p.id);tryOn(true);hold(false);
   }
   const reopened=useRef(false);
   useEffect(()=>{
-    if(replaceId!==braceId||reopened.current||!entries.length)return;
+    if((replaceId!==braceId&&replaceId!==foamId)||reopened.current||!entries.length)return;
+    if(replaceId===foamId){
+      const item=entries.find(e=>e.foam);
+      if(item){reopened.current=true;start(item);setRestoreFoam(!!restoreBrace);}
+      return;
+    }
     const item=entries.find(e=>e.brace);
     if(item?.brace){
       reopened.current=true;start(item);
@@ -122,14 +130,14 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
     const innerLeaf=e.p.code===inner.codes.leaf&&draft.model==="AE-101"&&
       (e.state==="可试装"||e.installed&&!e.local&&e.p.version===e.installed.version);
     const roof=e.roofMount&&(e.roofMode==="fitted"||e.state==="可试装");
-    if(e.brace||trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||(!!e.lift||!!e.wall||!!e.bottom)&&(!!e.installed||e.state==="可试装")))start(e);
+    if(e.foam||e.brace||trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||(!!e.lift||!!e.wall||!!e.bottom)&&(!!e.installed||e.state==="可试装")))start(e);
     else view(e.p.id);
   }
   function locateInstalled(e:CabinetEntry){
     if(e.bottom)measure("spanX");else if(e.installed)locate(e.p.id);
   }
   function confirm(){
-    if(fitted||!pass||!test.result||!input||!selected||sameBrace||sameQuantity||submitted||disabled)return;
+    if(fitted||!pass||!test.result||!input||!selected||sameFoam||sameBrace||sameQuantity||submitted||disabled)return;
     setSubmitted(true);
     apply(test.result.change,selected.p.id);
   }
@@ -148,7 +156,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const showUnits=!!selected && (trying || (!current && chosen));
   const unitError=quantityIssue || (sameQuantity&&!fitted?"用量未变化。":"");
   const blocked=trying && (!!braceError||!test.adjusting&&!!test.result?.problems.length);
-  const caption=blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":selected?.brace?braceEdit?.restore?"应用标配":selected.brace.manual?"应用调整":"添加到手动选配":compare?"应用新版到本柜":"应用到变更";
+  const caption=blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":selected?.foam?restoreFoam?"应用标配":sameFoam?"已选用":"添加到手动选配":selected?.brace?braceEdit?.restore?"应用标配":selected.brace.manual?"应用调整":"添加到手动选配":compare?"应用新版到本柜":"应用到变更";
   const trialIssue=blocked?"装配受阻":test.error?"检查失败":quantityIssue?"用量有误":!input?"需重新选择":"";
   const context=[draft.model,cabinetLabel(draft),dimensionLabel(draft)].join("　·　");
   return <DrawerContent className="arc-workbench-theme eng-theme cp-drawer" title={purchase?"选择采购件":"选择自制件"} description={context}
@@ -171,11 +179,11 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
           <span>{fitted?"本柜装配":compare?"对比装配规则":trying?"整柜试装":"零件详情"}</span></div>
         <div className="cp-preview" data-rules={showRules||undefined}>
           <div className="cp-preview-stage">
-            {current.brace&&trying&&input?<BraceScene input={input} test={test} update={adjustBrace}/>:space?<CabinetTest key={current.p.id} test={test} input={space} field={field} measure={measure}/>:trying ? input?<CabinetTest key={selection} test={test} input={input} field={showRules?field:undefined} measure={showRules?measure:undefined}/>:<div className="cp-empty" role="alert">{quantityIssue||"当前型号或适用条件已改变，请重新选用。"}</div>
+            {current.brace&&trying&&input?<BraceScene input={input} test={test} update={adjustBrace}/>:space?<CabinetTest key={current.p.id} test={test} input={space} field={field} measure={measure}/>:trying ? input?<CabinetTest key={selection} test={test} input={input} field={showRules?field:undefined} measure={showRules&&!current.foam?measure:undefined}/>:<div className="cp-empty" role="alert">{quantityIssue||"当前型号或适用条件已改变，请重新选用。"}</div>
               :visible&&<ModelViewer item={current.p}/>}
           </div>
           <aside className="cp-facts" data-purchase-trial={purchase&&trying||undefined}>
-            {current.brace&&trying&&input?<BracePanel input={input} test={test} edit={braceEdit} update={adjustBrace}/>:showRules&&post?<InnerPostPanel test={test} space={!!space} field={field} measure={measure}
+            {current.foam&&trying&&input?<FoamPanel item={current.foam} test={test} restore={restoreFoam} toggle={()=>setRestoreFoam(v=>!v)}/>:current.brace&&trying&&input?<BracePanel input={input} test={test} edit={braceEdit} update={adjustBrace}/>:showRules&&post?<InnerPostPanel test={test} space={!!space} field={field} measure={measure}
               update={space||fitted?undefined:settings=>{hold(false);setPostDraft(settings);}}/>:
               showRules&&input?<AssemblyRulePanel input={input} test={test} field={field} measure={measure}/>:<>
             <div>{trying&&!pass?<span className="cp-status" data-tone={trialIssue?"red":"gray"}>{trialIssue||"核对中"}</span>:
@@ -195,7 +203,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
               <Button size="sm" variant="secondary" onClick={()=>resetScope("candidate",current.category)}>查看适配型号<ArrowRight size={15}/></Button>
             </>}
             </>}
-            {trying&&input&&!current.brace&&<SelectionFacts input={input} test={test}/>}
+            {trying&&input&&!current.foam&&!current.brace&&<SelectionFacts input={input} test={test}/>}
           </aside>
         </div>
       </section>}
@@ -223,8 +231,8 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
           <Button size="sm" variant="secondary" onClick={leave}>返回选料目录</Button>:
           <>
             {compare&&<Button size="sm" variant="secondary" onClick={leave}>保留原版</Button>}
-            {trying&&!selected?.brace&&!compare&&pass&&!unitError&&<Button size="sm" variant="secondary" onClick={choose}>选用此型号</Button>}
-            <Button size="sm" disabled={!pass||sameBrace||!!unitError||disabled||submitted} onClick={confirm}>
+            {trying&&!selected?.foam&&!selected?.brace&&!compare&&pass&&!unitError&&<Button size="sm" variant="secondary" onClick={choose}>选用此型号</Button>}
+            <Button size="sm" disabled={!pass||sameFoam||sameBrace||!!unitError||disabled||submitted} onClick={confirm}>
               {pass&&<Check size={16}/>}{caption}</Button>
           </>}
       </footer>

@@ -25,7 +25,7 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:
   plan:Plan;lock?:Mount;open:boolean;tune:Tuner;pick:(id:string)=>void;go:(page:LinkPage)=>void;page:LinkPage;selected?:Mount;hinges?:React.ReactNode;
 }) {
   const {spec,mounts,checks}=plan, c=tune.value!, double=spec.model==="AE-202";
-  const panel=panelSize(spec), foam=foamPath(panel.width,panel.height,c);
+  const panel=panelSize(spec), foam=foamPath(panel.width,panel.height,c,spec.model==="AE-202");
   const rods=mounts.filter(m=>m.direction).sort((a,b)=>b.direction!-a.direction!);
   const seals=mounts.filter(m=>m.hardware==="seal");
   const failures=checks.filter(k=>["30199000155","30199000156"].includes(k.row.code));
@@ -96,7 +96,9 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:
         <div className="link-title"><b>门板内侧</b><span>{double?"双门 · 各一圈":"单门 · 一圈"}</span></div>
         <Switch items={[["on","随门生成"],["off","关闭"]]} label="发泡条" active={c.foam?"on":"off"} pick={v=>patch({foam:v==="on"})}/>
         {(c.foam||invalid)&&<>
-          <div className="link-grid">{field("inset","中心线距边")}{field("radius","截面 R")}{field("corner","转角 R")}</div>
+          {c.foamRule?<div className="link-title"><b>截面 R{c.foamRule.radius} · 外角 R{c.foamRule.outer}</b>
+            <span>过渡 {c.foamRule.blend} mm · 试装待核</span></div>:
+            <div className="link-grid">{field("inset","中心线距边")}{field("radius","截面 R")}{field("corner","转角 R")}</div>}
           {foam.issue ? note(foam.issue) : <div className="link-title"><b>每扇 {mm(foam.length)} mm</b><span>仅计长度</span></div>}
         </>}
       </>}

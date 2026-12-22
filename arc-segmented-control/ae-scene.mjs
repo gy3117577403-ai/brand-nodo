@@ -206,7 +206,7 @@ for(const m of mounts){
 }
 if(config?.foam){
   const {width,height}=panelSize(spec);
-  const {length}=foamPath(width,height,config);
+  const {length}=foamPath(width,height,config,spec.model==="AE-202");
   for(const [index,object] of sealPaths(spec,doors,config,false).entries())
     capture(object,{item:"@foam",type:"foam",id:"foam/"+index,index,length:mm(length),side:object.parent.userData.hand==="right"?"右门":"左门"});
 }

@@ -177,6 +177,17 @@ class LinkageTests(unittest.TestCase):
         self.assertIsNone(off["linkage"]["drive"])
         self.assertNotIn("length",by_code(off,SHORT)["rod"])
 
+    def test_trial_foam_scopes_and_unrounded_lengths(self):
+        rule = link.PROFILE["foamRule"]
+        settings = dict(link.PROFILE["defaults"], foamRule=rule)
+        self.assertEqual((rule["radius"], rule["outer"], rule["blend"], rule["pending"]), (6, 8, 40, True))
+        for width, count, length, total in [(595, 1, 2654.41, 2654.41), (495, 2, 2434.47, 4868.94)]:
+            self.assertEqual(link.perimeter(width, 794, count, 1, settings),
+                             dict(loops=count, perDoor=length, perUnit=total, totalLength=total))
+            self.assertIn("issue", link.perimeter(80, 794, count, 1, settings))
+            self.assertIsNone(link.perimeter(width, 794, count, 1, dict(settings, foam=False)))
+        self.assertEqual(link.perimeter(495, 794, 2, 3, settings)["totalLength"], 14606.81)
+
     def test_double_seal_and_length_only_foam(self):
         s = self.sheet(units=3)
         seal = by_code(s,link.SEAL)

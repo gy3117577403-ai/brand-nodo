@@ -77,7 +77,7 @@ export function foamAudit(c:CheckInput,r:CheckLine):Audit{
   const {centers,radii,closed}=profile;
   const plate=boundsOf(panel),b=new Box3().setFromPoints(centers);
   const insets=[b.min.x-plate.min.x,plate.max.x-b.max.x,plate.max.z-b.max.z,b.min.z-plate.min.z];
-  const scale=Math.max(c.plan.spec.width,c.plan.spec.height),match=insets.every(d=>nominal(d,cfg.inset,scale));
+  const scale=Math.max(c.plan.spec.width,c.plan.spec.height),match=insets.every((d,i)=>nominal(d,i>=2&&cfg.foamRule?cfg.foamRule.edge:cfg.inset,scale));
   const attached=centers.every(p=>nominal(p.y,plate.max.y,plate.max.y));
   const rad=radii.every(v=>nominal(v,cfg.radius,scale));
   const radius=Math.max(...radii),outside=Math.min(...insets)<radius;
@@ -90,7 +90,7 @@ export function foamAudit(c:CheckInput,r:CheckLine):Audit{
   const item:Feature={id,title:"发泡路径",part,mate,view,surfaces,marks,rule:"闭合一圈，中心距边 "+cfg.inset+"，半径 "+cfg.radius,
     state:!closed||outside?"配合异常":match&&attached&&rad?"几何符合":"待确认",
     reading:!closed?"扫掠网格未闭合":outside?"路径超出门板":!attached?"基面偏离门内侧":
-      !rad?"截面半径与设置不同":!match?"四边距与设置不同":"闭合 · 四边距均为 "+dim(insets[0])+" mm",
+      !rad?"截面半径与设置不同":!match?"四边距与设置不同":cfg.foamRule?"闭合 · 外角 R"+cfg.foamRule.outer+" · 过渡 "+cfg.foamRule.blend+" mm · 试装待核":"闭合 · 四边距均为 "+dim(insets[0])+" mm",
     values:{radius,left:insets[0],right:insets[1],top:insets[2],bottom:insets[3]}};
   audit.items=[item];
   // Limit this comparison to the straight side runs and to named pressure

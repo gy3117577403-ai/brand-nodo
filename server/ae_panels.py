@@ -229,12 +229,14 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         # A tangent nominal envelope remains a trial, not clearance certification.
         side=inset-standard["width"]/2
         tip=b["end"]-(spec["height"]-height)/2
-        corner=foam.get("corner",16)
+        path_rule=foam.get("foamRule")
+        corner=path_rule["outer"] if path_rule else foam.get("corner",16)
         centre=foam.get("inset",17)+corner
+        vertical=path_rule["edge"]+corner if path_rule else centre
         radius=corner-foam.get("radius",6)
         if min(side,tip)<margin:
             issues.append("弯角件进入门板折边或密封带，请增大边距")
-        elif foam.get("foam",True) and max(0,centre-side)**2+max(0,centre-tip)**2>radius**2+1e-8:
+        elif foam.get("foam",True) and max(0,centre-side)**2+max(0,vertical-tip)**2>radius**2+1e-8:
             issues.append("弯角件与密封条转角重叠，请增大距柜顶和柜底的距离")
         for side,rect,name in occupied_boxes(sheet,parts):
             x,z,X,Z=rect

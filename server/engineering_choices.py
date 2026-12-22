@@ -9,13 +9,17 @@ ACTIONS = {"remove", "replace", "quantity", "group"}
 def options(value):
     if value is None:
         return {}
-    need(isinstance(value, dict) and set(value) <= {"actions", "foam", "reset", "restore"}, "请核对装配调整。")
+    need(isinstance(value, dict) and set(value) <= {"actions", "foam", "foamRevision", "reset", "restore"}, "请核对装配调整。")
     result = {}
     for flag in ("foam", "reset"):
         if flag in value:
             need(type(value[flag]) is bool, "请核对装配开关。")
             if flag == "foam" or value[flag]:
                 result[flag] = value[flag]
+    if "foamRevision" in value:
+        need(value.get("foam") is True and type(value["foamRevision"]) is int and value["foamRevision"] > 0,
+             "请核对密封条选配。")
+        result["foamRevision"] = value["foamRevision"]
     restore = value.get("restore", [])
     need(isinstance(restore, list) and len(restore) <= 80 and
          all(isinstance(k, str) and k.startswith(("part:", "group:")) and len(k) <= 160 for k in restore),
@@ -58,7 +62,7 @@ def summary(options, before=None, after=None, *, catalog=None):
     entries = [labels[c["type"]] + " " + names.get(c["id"], "原规格物料") + (" → " + names.get(c["target"], "替换件") if "target" in c else "")
                + (" × " + str(c["qty"]) if "qty" in c else "") for c in options.get("actions", [])]
     if "foam" in options:
-        entries.append("发泡条随门生成" if options["foam"] else "不装发泡条")
+        entries.append("自选 PU 发泡密封条" if options.get("foamRevision") else "发泡条随门生成" if options["foam"] else "不装发泡条")
     if options.get("reset"):
         entries.insert(0, "恢复整柜标配")
     if options.get("restore"):
@@ -101,6 +105,8 @@ def commands(choices, sheet, parts):
         moves.append(dict(action, reason="工程调整标配"))
     if "foam" in choices:
         need(sheet.get("linkage"), "该工程没有发泡条设置。")
+        if "foamRevision" in choices:
+            need(sheet.get("foamRule", {}).get("revision") == choices["foamRevision"], "请重新选用密封条规则。", 409)
         moves.append(dict(type="linkage", id=sheet["spec"]["model"], reason="工程调整发泡条",
                           settings=dict(sheet["linkage"]["settings"], foam=choices["foam"])))
     return moves
