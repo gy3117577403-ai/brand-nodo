@@ -60,6 +60,7 @@ function roller(leg:number) {
   return new T.ExtrudeGeometry(s,{depth:21.2,bevelEnabled:false,curveSegments:30}).translate(0,0,-10.6);
 }
 
+import {structureSlot,tubeId,wrapId} from "./assembly-structure";
 export function jointGeometry(base:T.Group,doors:Doors,spec:Spec,hinges:Mount[],cad:boolean) {
   const items:T.Group[]=[];
   const side=axisOf(spec),front=frontOf(spec);
@@ -69,10 +70,12 @@ export function jointGeometry(base:T.Group,doors:Doors,spec:Spec,hinges:Mount[],
   for(const right of [false,true]) {
     const drilled=spec.hingeSides!=="none"&&(spec.hingeSides!=="installed"||spec.model==="AE-202"||right===(spec.hinge==="right"));
     const rail=solid(root,face(spec,drilled?safe:[],base.userData.returnProfile),"#c5d2df");
+    rail.userData.assembly=wrapId;
     rail.userData.feature=right?"return-right":"return-left";
     if(right){rail.scale.x=-1;rail.position.x=spec.width;}
   }
   root.userData.cad=cad&&!base.userData.returnProfile;
+  let tube=0;
   for(const m of hinges){
     const hand=m.hand,door=doors[hand];
     if(!door)continue;
@@ -89,7 +92,7 @@ export function jointGeometry(base:T.Group,doors:Doors,spec:Spec,hinges:Mount[],
     center.name="center-line";center.rotation.x=Math.PI/2;
     support.position.set(hand==="left"?side-2.5:panelSize(spec).width-side+2.5,front,m.y-3);
     if(hand==="right")support.rotation.z=Math.PI;
-    if(m.tubeLength!==25)solid(support,roller(side-2.5-(spec.gauge??2)),"#bf915c");
+    if(m.tubeLength!==25)solid(support,roller(side-2.5-(spec.gauge??2)),"#bf915c").userData.assembly=structureSlot(tubeId,tube++);
   }
   return items;
 }

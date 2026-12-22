@@ -7,6 +7,7 @@ import {Millimetres} from "./assembly-inspector";
 import { useEffect, useRef, useState } from "react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {Button} from "./arc/button/button";
+import {structureGroup,structureItems,isStructure} from "./assembly-structure";
 import {AssemblyList,type Editor} from "./engineering-assembly-list";
 import {AssemblyExplosion} from "./assembly-explosion";
 import type {AssemblySource} from "./explosion-scene";
@@ -122,6 +123,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const panel=panelSize(spec);
   const foam=config?.foam ? foamPath(panel.width,panel.height,config) : undefined;
   const key=engineering?selectedId??id:id;
+  const structure=engineering?structureItems(sheet,mounts):[];
+  const structural=structure.find(r=>r.id===structureGroup(key));
   const art=work?.config.lock.kind;
   const diagram=!!art&&["MS705","MS713-C","MS830"].includes(art);
   const onDiagram=diagram&&key==="diagram";
@@ -142,7 +145,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     (editing ? page==="hinges"?mounts.find(m=>m.hardware==="hinge"):page==="seal"?mounts.find(m=>m.hardware==="seal"):lock : undefined) ??
     mounts.find(m=>m.profile==="box" && !m.issue) ?? mounts.find(m=>m.profile==="lock") ?? mounts[0];
   const showHinge=!!hp&&(editing?page==="hinges":isJoint(selected)&&(!group||!!engineering));
-  const ids=onVent||key.startsWith("control/")?[key]:onDiagram?["diagram"]:showFoam?["foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
+  const ids=structural||onVent||key.startsWith("control/")?[key]:onDiagram?["diagram"]:showFoam?["foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
   const inspection=engineering?{ids,focus,locate,hover,minimized,through:mode==="through",isolate:mode==="solo"}:undefined;
   const currentHinge=showHinge ? mounts.find(m=>m.hardware==="hinge"&&m.index===selected?.index)
     ?? mounts.find(m=>m.hardware==="hinge") : undefined;
@@ -165,7 +168,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     if(editingFix&&!m?.fix)return;
     if(engineering){
       minimize(false);asGroup(multiple);
-      if(!key){setMode("normal");preview(undefined);}
+      if(!key||structural&&!isStructure(key)){setMode("normal");preview(undefined);}
+      if(isStructure(key))locate();
       if(key)collapse(false);
       if(m?.hardware==="hinge")view("cabinet");
     }
@@ -191,11 +195,18 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   });
   useEffect(()=>{
     if(!engineering||refreshing||status)return;
-    if(key&&!(key==="entry"&&entry?.standard)&&!workflow?.fixing?.fit&&!onDiagram&&!onVent&&key!=="foam"&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
+    if(key&&!structural&&!(key==="entry"&&entry?.standard)&&!workflow?.fixing?.fit&&!onDiagram&&!onVent&&key!=="foam"&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
       pick("");
     }else if(key==="foam"&&!foam||key.startsWith("row/")&&!sheet.rows.some(r=>"row/"+r.id===key))pick("");
     preview(undefined);
   },[sheet,refreshing,status]);
+  // Picking a structural part from either side should reveal its true position
+  // even when an opaque door covers it. The saved door angle is untouched.
+  useEffect(()=>{
+    if(!engineering||!structural||position.active)return;
+    setMode(structural.through?"through":"normal");
+    setDoor(undefined);minimize(false);collapse(false);
+  },[structural?.id]);
   function go(next:LinkPage) {
     setBrowse(false);setPage(next);setDoor(undefined);
     choose(next==="hinges"?mounts.find(m=>m.hardware==="hinge")?.id??"":next==="rods"?lock?.id??"":next==="foam"?"foam":mounts.find(m=>m.hardware==="seal")?.id??"");
@@ -461,13 +472,13 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
       </div>
       {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
       {!collapsed&&!editing&&engineering&&!status?<div className="auto-list asm-dock">
-        <AssemblyList fit={fit} positioning={position.active} editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
+        <AssemblyList structure={structure} fit={fit} positioning={position.active} editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
           explosion={<><button type="button" className="ex-launch" onClick={explode}
             disabled={loading||!!refreshing||!!display||position.active||fit.comparing||fit.active}
             title={position.active||fit.active?"请先退出调整或试装对比":"逐级拆解整柜，核对配件原位和装配规则"}><Box/>爆炸视图</button>
             {sceneError&&<span role="alert">三维场景未就绪</span>}</>}
           minimized={minimized} toggle={()=>minimize(!minimized)}
-          total={<>{loading?"装配中…":placed+" 件"}{foam&&!foam.issue?" · 发泡条 "+(spec.model==="AE-202"?2:1)+" 圈":""}
+          total={<>{loading?"装配中…":(placed+structure.reduce((n,r)=>n+(r.unit==="组"?0:r.count),0))+" 件"}{foam&&!foam.issue?" · 发泡条 "+(spec.model==="AE-202"?2:1)+" 圈":""}
             {!!reviewCount&&<span className="asm-alert-count">待核对 {reviewCount}</span>}</>}
           alignLock={adjust&&lockSelected?()=>adjust(recommended(lockSelected,spec)):undefined}
           links={links} notices={notices} settings={settings} retry={retry}

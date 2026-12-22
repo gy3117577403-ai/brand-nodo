@@ -2,6 +2,7 @@ import * as T from "three";
 import {opening} from "./fitting-panel";
 import {panelSize, type Mount, type Spec} from "./fitting-layout";
 import {kindOf,lockPattern} from "./lock-pattern";
+import {isStructure,structureGroup} from "./assembly-structure";
 import type {Doors} from "./fitting-geometry";
 
 export type Inspection = {
@@ -51,7 +52,15 @@ export function selectionPass(){
     const foam=state.ids.includes("foam");
     if(foam||!state.isolate&&state.hover==="foam")for(const o of paths)add(o,foam?violet:hover,foam);
     const panel=state.ids.find(id=>id==="diagram"||id.startsWith("panel/v")||id.startsWith("control/"));
-    if(panel||!state.isolate&&state.hover)base.traverseVisible(o=>{
+    const structure=state.ids.find(isStructure);
+    if(structure||panel||!state.isolate&&state.hover)base.traverseVisible(o=>{
+      const target=o.userData.assembly;
+      if(target){
+        const group=structureGroup(target);
+        const main=structure===group||structure===target;
+        if(main||!state.isolate&&state.hover===group)add(o,main?violet:hover,main);
+        return;
+      }
       const c=o.userData.control;
       if(c){
         const id="control/"+c.item+"/"+c.index;

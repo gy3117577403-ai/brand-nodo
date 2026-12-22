@@ -1,5 +1,5 @@
 import {BraceScene,BracePanel,positionError} from "./cabinet-brace-panel";
-import {braceId,type BraceEdit} from "./cabinet-brace";
+import {asDefault,braceId,type BraceEdit} from "./cabinet-brace";
 import {bottomPart,isBottomId} from "./cabinet-entry-standard";
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {ArrowLeft, ArrowRight, Box, Check, Focus, Minus, Plus, RotateCcw, X} from "lucide-react";
@@ -24,10 +24,10 @@ import {useUpdateGuard, type PickerResume} from "./workspace-update";
 
 type Props={
   resume?:PickerResume;
-  source:PickProject; kind:ModelKind; replaceId?:string; visible:boolean; disabled:boolean;
+  source:PickProject; kind:ModelKind; replaceId?:string; restoreBrace?:boolean; visible:boolean; disabled:boolean;
   apply:(change:Change,id:string)=>void; locate:(id:string)=>void; afterClose:()=>void;
 };
-export function CabinetSelection({resume,source,kind,replaceId,visible,disabled,apply,locate,afterClose}:Props){
+export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visible,disabled,apply,locate,afterClose}:Props){
   const {draft,project}=source;
   const [replace,changeTarget]=useState(replaceId);
   const saved=resume?.id===project&&resume.kind===kind?resume:undefined;
@@ -110,8 +110,11 @@ export function CabinetSelection({resume,source,kind,replaceId,visible,disabled,
   useEffect(()=>{
     if(replaceId!==braceId||reopened.current||!entries.length)return;
     const item=entries.find(e=>e.brace);
-    if(item){reopened.current=true;start(item);}
-  },[entries,replaceId]);
+    if(item?.brace){
+      reopened.current=true;start(item);
+      if(restoreBrace)adjustBrace({position:asDefault(item.brace.rule),restore:true});
+    }
+  },[entries,replaceId,restoreBrace]);
   function inspect(e:CabinetEntry,trigger:HTMLElement,trial:boolean){
     origin.current=trigger;
     const innerLeaf=e.p.code===inner.codes.leaf&&draft.model==="AE-101"&&

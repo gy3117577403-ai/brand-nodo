@@ -32,7 +32,7 @@ export function CabinetParts({ brace, wall, lifting, bottom, pickerProject, onTr
   brace?:CabinetPart;
   bottom?:CabinetPart;
   pickerProject?:PickProject & {apply:(patch:Partial<CabinetDraft>)=>void};
-  replaceRef?:Ref<(id:string)=>void>;
+  replaceRef?:Ref<(id:string,restore?:boolean)=>void>;
   onTrial:(id?:string)=>void;onLocateFix:(id:string)=>void;
   model: string;
   items: CabinetPart[];
@@ -50,7 +50,7 @@ export function CabinetParts({ brace, wall, lifting, bottom, pickerProject, onTr
   const isPinned=(p:CabinetPart|null)=>!!p && (p.id===braceId||wall?.code===p.code&&p.version===1 || !!lifting&&p.code===lifting.code&&p.version===lifting.modelVersion);
   const compatibility = useCompatibility({ model }, items.filter(p=>!isPinned(p)&&p.cabinetMount?.model!==model), editing);
   const [selection, setSelection] = useState<Selected | null>(null);
-  const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string }>();
+  const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string;restoreBrace?:boolean }>();
   const [resume]=useState(()=>window.nodoUpdate?.take("picker"));
   const activePicker=useDrawerItem(picking);
   const sequence = useRef(0);
@@ -62,7 +62,13 @@ export function CabinetParts({ brace, wall, lifting, bottom, pickerProject, onTr
     if(resume.id!==pickerProject.project || !modelKinds.includes(resume.kind))return;
     setPicking({kind:resume.kind,replaceId:resume.replace,sequence:++sequence.current,forCabinet:true});
   },[resume,editing,pickerProject,disabled]);
-  useImperativeHandle(replaceRef,()=>id=>{
+  useImperativeHandle(replaceRef,()=>(id,restoreBrace)=>{
+    if(id===braceId&&pickerProject&&editing&&!disabled){
+      opener.current=document.activeElement as HTMLElement;
+      setSelection(null);
+      setPicking({kind:"accessory",replaceId:id,restoreBrace,sequence:++sequence.current,forCabinet:true});
+      return;
+    }
     const item=items.find(p=>p.id===id);
     if(!item||!editing||disabled)return;
     opener.current=document.activeElement as HTMLElement;
@@ -182,12 +188,12 @@ export function CabinetParts({ brace, wall, lifting, bottom, pickerProject, onTr
     </Dialog>}
     <Drawer open={Boolean(picking)} onOpenChange={open => { if (!open) setPicking(undefined); }}>
       {activePicker && pickerProject ?
-        <CabinetSelection resume={activePicker.sequence===1?resume:undefined} key={activePicker.sequence} source={pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
+        <CabinetSelection restoreBrace={activePicker.restoreBrace} resume={activePicker.sequence===1?resume:undefined} key={activePicker.sequence} source={pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
           visible={!!picking} disabled={disabled} afterClose={()=>opener.current?.focus({preventScroll:true})}
           apply={(patch,id)=>{
             pickerProject.apply(patch);
             setPicking(undefined);
-            onLocateFix(id===braceId?"":isBottomId(id)?"entry":trialId(id,0));
+            onLocateFix(id===braceId?braceId:isBottomId(id)?"entry":trialId(id,0));
           }}
           locate={id=>{setPicking(undefined);onLocateFix(trialId(id,0));}}/> :
         <MaterialDrawer context={{ model }} picking={picking} productUnit="台" addLabel="应用到变更"

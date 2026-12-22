@@ -1,0 +1,98 @@
+import type {Mount} from "./fitting-layout";
+import type {Sheet} from "./bom-data";
+import {braceStandard,doorBraces} from "./door-brace";
+import profile from "./ae-linkage.json" with {type:"json"};
+
+// Structure belongs to the cabinet itself. These rows reference the existing
+// meshes and must never be appended to parts, BOM rows or price calculations.
+export const tubeId="structure/hinge-tube";
+export const fixingId=(mount:Mount)=>"structure/fixing/"+encodeURIComponent(mount.id);
+export const doorId="structure/door",braceId=doorId+"/brace",wrapId="structure/wrap";
+export const structureGroup=(target:string)=>target.split("#",1)[0];
+export const isStructure=(target:string)=>target.startsWith("structure/");
+export const structureSlot=(id:string,index:number)=>id+"#"+index;
+export type StructureItem={
+  id:string;name:string;count:number;unit:string;source:string;parent?:string;owner?:string;
+  fields:[string,string][];positions?:string[];labels?:string[];through?:boolean;
+};
+const mm=(v:number)=>Number(v.toFixed(3))+" mm";
+
+export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePlan">,mounts:Mount[]=[]):StructureItem[]{
+  const p=sheet.structurePlan,s=sheet.spec;
+  if(!p||!["AE-101","AE-202"].includes(s.model))return [];
+  const dual=s.model==="AE-202",n=dual?2:1;
+  const board=(id:string,name:string,place:string,gauge:number):StructureItem=>({
+    id:"structure/"+id,name,source:"标配",unit:"件",count:1,
+    fields:[["位置",place],["板厚",mm(gauge)]]
+  });
+  const door=board("door","外门板",dual?"左门、右门":s.hinge==="right"?"右铰链":"左铰链",p.gauge.door);
+  door.unit="扇";door.count=n;
+  if(dual)door.positions=["左门","右门"];
+  door.fields.push(["单扇尺寸",(s.width/n-profile.sizing.leafTrim)+" × "+mm(s.height-profile.sizing.heightTrim)]);
+  const rows=[door];
+  const panel=p.panels;
+  if(panel?.brace){
+    const b=panel.brace,r=p.doorBraceRule??braceStandard;
+    const calc=doorBraces(s.height,dual,r,b),count=b.perUnit??calc.perUnit;
+    const custom=!!panel.config.braceRevision||b.inset!==r.inset||b.end!==r.end;
+    const fields:[string,string][]=[
+      ["位置","外门板内侧 · 每扇 "+r.perLeaf+" 根"],
+      ["图号",r.code+"."+Number(b.length.toFixed(6))],
+      [dual?"铰链侧 / 中缝侧":"中线距门边",dual?b.inset+" / "+mm(calc.seam):mm(b.inset)],
+      ["距柜顶 / 底",mm(b.end)],
+      ["每根排孔",b.count+" × Ø"+r.bore+" · 间距 "+mm(r.pitch)],
+      ["端孔","Ø"+b.endBore+((b.endPending??r.pending)?" · 试装待核":"")]
+    ];
+    rows.push({id:braceId,parent:doorId,name:r.name,source:custom?"自选":"标配",unit:"根",count,through:true,fields,
+      positions:dual?["左门铰链侧","左门中缝侧","右门中缝侧","右门铰链侧"]:["铰链侧","锁侧"],
+      labels:dual?["左外","左内","右内","右外"]:undefined});
+  }
+  rows.push(board("wrap","围板","背面及左右两侧",p.wrap),
+    board("top","顶板","箱体顶部",p.panel.top),board("bottom","底板","箱体底部",p.panel.bottom));
+  const mount=board("mount","安装板","柜内背侧",p.gauge.mount);
+  mount.through=true;
+  mount.fields.push(["尺寸",p.width+" × "+mm(p.height)]);
+  rows.push(mount);
+  if(p.studs.length)rows.push({id:"structure/stud",name:"M8×32 种焊螺柱",parent:wrapId,
+    source:"标配",count:p.studs.length,unit:"根",through:true,fields:[["位置","背板内侧 · 固定安装板"]],
+    positions:p.studs.map(([x,z])=>"距左 "+x+" · 距底 "+mm(z)),labels:p.studs.map((_,i)=>String(i+1))});
+  if(p.earth)rows.push({id:"structure/earth",name:"M6×14 接地螺柱",parent:wrapId,source:"标配",
+    count:2,unit:"根",through:true,positions:["左侧","右侧"],
+    fields:[["位置","围板两侧内壁"],["距柜底",mm(p.earth[1])]]});
+  // The welded tube is separate from a catalogued 25 mm tube. Only count
+  // the supports built by jointGeometry, never both for the same hinge.
+  const tubes=sheet.hingePlan?mounts.filter(m=>m.hardware==="hinge"&&m.tubeLength!==25):[];
+  if(tubes.length)rows.push({id:tubeId,name:"铰链焊接管",owner:tubes[0].material.id,
+    source:"随门",count:tubes.length,unit:"根",through:true,
+    fields:[["位置","外门板铰链侧"],["管长","21.2 mm · 待核"]],
+    positions:tubes.map(m=>(m.hand==="left"?"左":"右")+"侧 · "+mm(m.y)),
+    labels:tubes.map((_,i)=>String(i+1))});
+  for(const m of mounts){
+    const fix=m.fastening;
+    if(!fix||fix.mode==="locate"||m.issue||m.pose)continue;
+    const weld=fix.mode==="weld";
+    rows.push({id:fixingId(m),owner:m.material.id,source:"联动",count:fix.count,unit:"组",through:true,
+      name:(weld?"种焊固定件":"螺钉固定件")+(m.index?" "+(m.index+1):""),
+      fields:[["位置",m.material.name+" · 门内侧"],["横向孔距",mm(fix.dx)],
+        ...(fix.count===2?[]:[["纵向孔距",mm(fix.dy)] as [string,string]])],
+      positions:Array.from({length:fix.count},(_,i)=>"固定点 "+(i+1)),labels:Array.from({length:fix.count},(_,i)=>String(i+1))});
+  }
+  return rows;
+}
+
+// Match native CAD identifiers. The right leaf uses mirrored coordinates.
+export function cadTarget(id:string,dual:boolean,right:boolean){
+  if(id==="wrap"||id==="top"||id==="bottom"||id==="mount")return "structure/"+id;
+  if(id==="door"||id==="door_right")return structureSlot(doorId,id==="door_right"?1:0);
+  if(/^brace_(left|right)(_right)?$/.test(id)){
+    const side=id.startsWith("brace_right")?1:0;
+    return structureSlot(braceId,dual&&id.split("_").length===3?3-side:side);
+  }
+  const post=/^(earth|stud)_(\d+)$/.exec(id);
+  if(post){
+    const i=Number(post[2]);
+    // Mirrored CAD keeps the identifiers from the left-hand prototype.
+    const mirrored=right&&!dual?(post[1]==="earth"?1-i:i<4?(i+2)%4:i):i;
+    return structureSlot("structure/"+post[1],mirrored);
+  }
+}

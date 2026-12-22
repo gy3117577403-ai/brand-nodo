@@ -238,7 +238,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     selectTrial(restoredView?.id===taskId?restoredView.part:"");
     if (restoredView?.id===taskId && restoredView.specTab==="stock") onSpecTab("stock");
   },[taskId]);
-  const replaceRef=useRef<(id:string)=>void>(null);
+  const replaceRef=useRef<(id:string,restore?:boolean)=>void>(null);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
   const [action, setAction] = useState<"change" | "complete" | null>(null);
@@ -1284,7 +1284,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
         : available && automatic ? <EngineeringAssembly project={taskId} live={locks} retryLive={recheck}
             onApply={patch=>{setError("");setSaveNotice("");edit(patch);}}
-            replace={id=>replaceRef.current?.(id)}
+            replace={(id,restore)=>replaceRef.current?.(id,restore)}
             startEdit={canRequest&&!draft?startChange:undefined}
             undo={canReplay&&draftSync.canUndo?()=>replay(false):undefined}
             readOnly={!editing} reviewOpen={requestedMode === "audit"}

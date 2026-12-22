@@ -2,6 +2,7 @@ import {hostTitle} from "./mount-parents";
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {ContextMenu} from "@base-ui/react/context-menu";
 import * as Menu from "@radix-ui/react-dropdown-menu";
+import {braceId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
 import {assemblyTree} from "./assembly-list-tree";
 import * as Popover from "@radix-ui/react-popover";
 import {AssemblyActions,type Operation} from "./assembly-actions";
@@ -25,7 +26,7 @@ import "./engineering-assembly-list.css";
 export type Editor=CabinetEditor & {notice?:string[];dismiss:()=>void;revision?:number;frozen?:boolean};
 type Props={
   fit:import("./fit-review").FitReview;
-  panels:()=>void;disabled:boolean;minimized:boolean;toggle:()=>void;
+  structure:StructureItem[];panels:()=>void;disabled:boolean;minimized:boolean;toggle:()=>void;
   editor:Editor;sheet:Sheet;records:PriceRecord[];mounts:Mount[];
   active:string;group:boolean;select:(id:string,group?:boolean)=>void;hover:(id?:string)=>void;
   mode:"normal"|"through"|"solo";modeTo:(m:Props["mode"])=>void;locate:()=>void;
@@ -37,7 +38,7 @@ import {useWork} from "./ae-workflow";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 type Entry={
   id:string;name:string;source:string;qty:string;risk?:string;row?:BomRow;parts:Mount[];
-  related?:boolean;lock?:boolean;custom?:boolean;target:string;vent?:Vent;ventIndex?:number;
+  structure?:StructureItem;related?:boolean;lock?:boolean;custom?:boolean;target:string;vent?:Vent;ventIndex?:number;
 };
 type Action={label:string;run:()=>void;danger?:boolean};
 
@@ -206,8 +207,13 @@ export function AssemblyList(p:Props){
     const label=({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
     if(label)entries.push({id,target:id,name:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:"试装",qty:"1",parts:[]});
   }
+  for(const structure of p.structure){
+    const {id,name,source,count,unit}=structure;
+    entries.push({id,name,source,qty:count+" "+unit,target:id,parts:[],structure});
+  }
   const {ordered,parents}=assemblyTree(entries,sheet.fixingPlan);
-  const entry=entries.find(e=>e.target===active||e.parts.some(m=>m.id===active));
+  const entry=entries.find(e=>e.target===active||e.structure?.id===structureGroup(active)||e.parts.some(m=>m.id===active));
+  const detail=entry?.structure;
   const current=entry?.parts.find(m=>m.id===active);
   const row=entry?.row;
   const rule=row&&!entry?.custom&&row.standard&&row.rule?.groups?.length?describeRule(row.rule,records):"";
@@ -233,11 +239,15 @@ export function AssemblyList(p:Props){
     {label:mode==="solo"?"还原":"隔离",run:()=>modeTo(mode==="solo"?"normal":"solo")}
   ];
   function viewActions(e:Entry){
-    return fit.active||e.target.startsWith("control/")||e.parts.length||e.vent||e.id==="diagram"||e.id==="foam"&&!e.risk?tools:[];
+    return fit.active||e.structure||e.target.startsWith("control/")||e.parts.length||e.vent||e.id==="diagram"||e.id==="foam"&&!e.risk?tools:[];
   }
   function editActions(e:Entry):Action[]{
     const result:Action[]=[];
     const add=(label:string,run:()=>void,danger?:boolean)=>result.push({label,run,danger});
+    if(e.id===braceId&&mayEdit){
+      add("调整参数",()=>editor.replace(braceId));
+      if(e.source==="自选")add("恢复标配",()=>editor.replace(braceId,true));
+    }
     if(e.target.startsWith("control/"))add(mayEdit?"调整位置":"查看设置",()=>fit.edit(e.target));
     if(e.lock&&mayEdit)add("更换锁型",()=>ask({type:"lock"}));
     if(e.ventIndex!=null){
@@ -370,6 +380,14 @@ export function AssemblyList(p:Props){
     <button key={i} type="button" aria-pressed={i?a.label==="还原":undefined} onClick={a.run}>{a.label}</button>
   )}</div>;
   const fields=entry&&<div key={String(p.positioning)+"-"+entry.id} className="ae-selection-fields">
+      {detail?.positions&&<SegmentedControl className={detail.positions.length===6?"asm-members asm-six-hinges":"asm-members"}
+        label={"选择"+detail.name+"位置"} fullWidth
+        options={[{label:"全部",value:detail.id},...detail.positions.map((title,i)=>({
+          label:detail.labels?.[i]??title,title,value:structureSlot(detail.id,i)}))]}
+        value={active} onValueChange={id=>select(id)}/>}
+      {detail?.positions?.map((title,i)=>active===structureSlot(detail.id,i)&&
+        <div className="asm-pair" key={i}><span>当前选中</span><span>{title}</span></div>)}
+      {detail?.fields.map(([name,value])=><div className="asm-pair" key={name}><span>{name}</span><span>{value}</span></div>)}
       {entry.id==="entry"&&bottom?.standard&&bottom.rule&&<>
         <div className="asm-pair"><span>盖板</span><span>{bottom.standard.code}</span></div>
         <div className="asm-pair"><span>净开口</span><span>{bottom.standard.opening.slice(0,2).join(" × ")} mm</span></div>
