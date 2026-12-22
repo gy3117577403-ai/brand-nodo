@@ -82,7 +82,9 @@ def lock_rule(rule, kind, index, count, cfg):
         return dict(rule,face="right",side="outside",across="latch",x=lock["edge"],
                     vertical="ratio",y=round(y,3),turn=0,cut=lock["cut"],allowance=rule.get("allowance",0))
     if kind=="MS813" and count==2:
-        return dict(rule,face="right",vertical="ratio",y=25 if index else 75)
+        from material_standards import LOCK_POLICY
+        return dict(rule, face="right", vertical="ratio",
+                    y=LOCK_POLICY["lowerPercent" if index else "upperPercent"])
     return rule
 
 

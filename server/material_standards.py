@@ -48,10 +48,27 @@ def keep_variant(meta, specification):
              "此规格属于另一材质价档，请在对应档案中维护。")
 
 
+LOCK_POLICY = AE["doorLocks"]
+STOCK_LOCKS = frozenset(code for code, group in GROUPS.items() if group == "门锁")
+DOOR_LOCKS = STOCK_LOCKS | catalog.fittings.TRIAL_LOCKS.keys()
+
+
 def policy_rows():
+    # The rule editor and sales BOM evaluate cabinet height. Translate the
+    # door-height breakpoints once, including the exact 600 / 800 boundaries.
+    offset = LOCK_POLICY["doorDeduction"]
+    pair = LOCK_POLICY["singlePairAt"] + offset
+    limit = LOCK_POLICY["rodAbove"] + offset
     for part in AE["parts"]:
-        for tier in part.get("tiers", [{}]):
-            yield {**part, **tier}
+        if part.get("lockRole") == "point":
+            yield dict(part, below=pair, single=1)
+            yield dict(part, minHeight=pair, maxHeight=limit, single=2)
+            yield dict(part, maxHeight=limit, double=2)
+        elif part.get("lockRole") == "rod":
+            yield dict(part, above=limit)
+        else:
+            for tier in part.get("tiers", [{}]):
+                yield {**part, **tier}
 
 
 def height_tests(part):
@@ -67,6 +84,11 @@ def presets(item):
     # Reuse the existing policy only for matching selectable price records. A reference
     # mesh, a similar name or a shared article code alone never binds a different SKU.
     found = []
+    if item["code"] in catalog.fittings.TRIAL_LOCKS and item["code"] == item.get("modelCode"):
+        variant = "stainless" if item["code"].endswith("-STAINLESS") else "steel"
+        return [dict(target=model, mode="optional", groups=[], variant=variant, group="门锁",
+                     exclusive=True, qty=dict(type="fixed", value=1)) for model in AE["doors"]
+                if set(item["targets"]) & {"*", "AE", model}]
     if item["code"] in fix.WALL and item.get("modelCode") == item["code"]:
         return [dict(target=model, mode="optional", groups=[], variant="", group="壁挂件", exclusive=True,
                      qty=dict(type="fixed", value=4)) for model in AE["doors"]
@@ -365,6 +387,11 @@ def resolve(info, items, data, show_price, *, changes=None):
     amounts, rows, warnings = {}, {}, []
     pending = {i: set(dependencies(rules, i in selected))
                for i, rules in active.items() if rules or i in selected}
+    if model in AE["doors"]:
+        chosen = {k for k in selected if items[k]["code"] in DOOR_LOCKS}
+        need(len(chosen) <= 1, "同一柜体只能选择一种门锁方案，请先更换原锁。")
+        if chosen:
+            disabled = {**disabled, "门锁": next(iter(chosen))}
     # Only the verified inner leaf can request the two handed posts. Explicit choices,
     # deletions and saved quantity rules keep their existing precedence.
     leaves, posts = set(), set()
@@ -379,7 +406,7 @@ def resolve(info, items, data, show_price, *, changes=None):
                     if key not in selected and not items[key]["standard"]["revision"]:
                         posts.add(key)
                         pending.setdefault(key, set()).update(leaves)
-    sources = follower_sources(items, pending, model) if bom else {}
+    sources = follower_sources(items, pending, model) if bom or disabled.get("门锁") else {}
     followers = {i: sources[items[i]["code"]] for i in pending if items[i]["code"] in sources
                  and not items[i]["standard"]["revision"] and active[i]}
     for i, owners in followers.items():
@@ -423,7 +450,8 @@ def resolve(info, items, data, show_price, *, changes=None):
                 continue
             rule = hits[0] if hits else next((r for r in candidates if r["mode"] == "optional"), None)
             assigned = rule or (candidates[0] if candidates else None)
-            label = assigned["group"] if assigned else ""
+            label = "门锁" if model in AE["doors"] and item["code"] in DOOR_LOCKS else (
+                assigned["group"] if assigned else "")
             if label and label in disabled and key != disabled[label]:
                 continue
             qty = rule["qty"] if rule else dict(type="fixed", value=1)
@@ -444,7 +472,7 @@ def resolve(info, items, data, show_price, *, changes=None):
                           unit=item["unit"], perUnit=count, rule=rule, manual=not hits,
                           version=item["standard"]["revision"])
             if bom:
-                result.update(group=label, exclusive=bool(assigned and assigned["exclusive"]),
+                result.update(group=label, exclusive=label == "门锁" or bool(assigned and assigned["exclusive"]),
                               lockFollower=bool(parent_count))
             if paired:
                 result["companions"] = [dict(id=k, count=n) for k,n in paired]

@@ -126,6 +126,7 @@ export function LockSettings({m,spec,change,plan,confirm,foam,busy,inspector}:{
     {warning?<span className="lock-alert">{warning}</span>:small?
       <LatchSection m={m} spec={spec} edge={edge} overlap={overlap}/>:
       <span>传动轴{m.rotation===2?"上":"下"}偏 15 mm</span>}
+    {dual&&small&&!cut&&!warning&&<span className="lock-alert">中缝锁扣待核 · 仅定位</span>}
     {dual&&small&&cut&&!warning&&(confirm&&plan?.check?
       <button type="button" className="lock-verify" disabled={busy} aria-pressed={!!plan.confirmed}
         onClick={()=>confirm(plan.confirmed?"":plan.check!)}>{busy?"核对位置中…":plan.confirmed?"已确认锁扣 · 撤销":"已核对中缝锁扣，确认开孔"}</button>:

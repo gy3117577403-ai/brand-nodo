@@ -70,7 +70,7 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:
             {auto?field(`${side}Gap`,top?"距门顶":"距门底"):field(key,name+"长度")}
           </div>;
         })}
-        {note(lock?.issue || (!lock?"需一把 MS821 · 高于 800 mm 标配大锁":undefined))}
+        {note(lock?.issue || (!lock?"需一把 MS821 · 按门板净高选锁":undefined))}
         {lock&&!rods.length&&!failures.length&&note("清单无联动锁杆")}
         {failures.map(f=><div key={f.row.id}>{note(f.row.code.slice(-3)+" · "+f.reason)}</div>)}
         {lift!==undefined&&<button className="link-swap" type="button" onClick={()=>patch({lift})}>

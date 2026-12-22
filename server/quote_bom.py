@@ -346,7 +346,8 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
         sheet = evaluate(moves)
     panels=(fixing_settings or {}).get("structure",{}).get("panels")
     if panels and (reselect or panels["lock"]["kind"]!="stock") and not any(
-            p.get("code") in ae_panels.KNOWN for p in parts):
+            p.get("code") in rules.DOOR_LOCKS
+            for p in parts):
         settings=dict(sheet["linkage"]["settings"],fixing=fixing_settings)
         moves.append(dict(type="linkage",id=spec["model"],settings=settings,panelLock=True,
                           reason="按工程门板更新门锁"))

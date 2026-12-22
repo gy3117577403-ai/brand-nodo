@@ -195,6 +195,14 @@ def report(db,company,data,roots):
         faults=[m for s in row["samples"] for m in s["issues"]]
         if faults:
             row["status"]="待处理"
+        elif row["code"] in reviews.fit.TRIAL_LOCKS:
+            row["status"]="待确认"
+            row["notes"].append("替换原锁及锁杆，仅核对定位，锁舌与传动待核，不联动开孔")
+            if row["scope"]=="AE-101:left" and not row["code"].startswith("JN-MS705-"):
+                row["notes"].append("左开门需核对锁舌换向")
+        elif row["code"]=="30102000002" and row["scope"]=="AE-202":
+            row["status"]="待确认"
+            row["notes"].append("右主动门双锁，距中缝侧默认 35 mm，锁扣配合待逐把核对")
         elif row["review"]=="原记录已失配" or len(row["samples"])<2:
             row["status"]="待确认"
         else:

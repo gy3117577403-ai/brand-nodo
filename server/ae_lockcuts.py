@@ -140,7 +140,8 @@ def resolve(sheet, parts, overrides):
             key = row["id"]+"/"+str(i)
             custom = overrides.get(key, {}).get("rule") or (specific[i] if i < len(specific) else None)
             rule = dict(custom or base)
-            if not custom and sheet.get("structurePlan",{}).get("panels"):
+            pair = count == 2 and kind == "MS813"
+            if not custom and (pair or sheet.get("structurePlan",{}).get("panels")):
                 rule = ae_panels.lock_rule(rule,kind,i,count,ae_panels.selected(sheet))
                 if kind=="MS813" and model=="AE-202" and rule!=base:
                     rule=fit.rule(rule,"lock")
@@ -148,8 +149,7 @@ def resolve(sheet, parts, overrides):
             if sheet.get("hingePlan", {}).get("version") == 2 and key not in overrides and (
                     custom or ae_panels.selected(sheet)["lock"]["kind"] != kind):
                 rule["cut"] = False
-            if not custom and i % 2 and model == "AE-202" and not (
-                    count==2 and kind=="MS813" and sheet.get("structurePlan",{}).get("panels")):
+            if not custom and i % 2 and model == "AE-202" and not pair:
                 rule["face"] = "left" if rule["face"] == "right" else "right"
             rows.append(locate(sheet, key, kind, definition["size"], rule))
     return rows
@@ -188,6 +188,8 @@ def locate(sheet, key, kind, size, rule):
     out = dict(id=key, kind=kind, face=face, hand="right" if right else "left", rule=rule,
                x=round(x, 6), y=round(y, 6), u=round(u, 6), edge=round(edge, 6), holes=[])
     if not big:
+        if dual:
+            out["keeperReview"] = "中缝锁扣待核"
         # The passive leaf returns 15 mm beyond its edge across the 5 mm seam.
         reach = ae_panels.selected(sheet)["lock"].get("keeper",15) if dual else 22
         overlap = min(reach, 44+reach-(5 if dual else 2.5)-edge)
@@ -295,6 +297,8 @@ def plan(sheet, parts=(), overrides=None, manual=()):
             token = sha256(encoded([key, group["id"], signed, holes]).encode()).hexdigest()
             group["check"] = token
             group["confirmed"] = overrides.get(group["id"], {}).get("confirmed") == token
+            if group["confirmed"]:
+                group.pop("keeperReview", None)
     return groups
 
 

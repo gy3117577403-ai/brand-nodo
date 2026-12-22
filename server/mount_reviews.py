@@ -45,7 +45,7 @@ SCOPES = {"AE-101:left": ("AE-101", "left"), "AE-101:right": ("AE-101", "right")
 REFERENCES = {"JN-ATT-026", "JN-ATT-027", "JN-ATT-033", "JN-ATT-009-LIGHT", "JN-ATT-009-LIMIT",
               "JN-AE-EYE-BOLT", "JN-AE-HINGE", "JN-AE-HINGE-PLATE", "JN-AE-LOCK-ROD", "AE-REF-EARTH-200"}
 RODS = standards.AE_RODS
-LOCKS = {"30102000002", "30104000002"}
+LOCKS = standards.DOOR_LOCKS
 
 
 def digest(value):
@@ -372,7 +372,12 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
         wanted = find(standards.AE_LARGE_LOCK) if code in RODS else key
         old = next((k for k, r in rows.items() if r["code"] in LOCKS), None)
         if old and old != wanted:
-            steps.append(dict(type="replace", id=old, target=wanted, qty=1))
+            # One replacement represents the whole lock set, including both
+            # MS813 instances. Followers are recomputed from the new parent.
+            qty = 2 if items[wanted]["code"] == "30102000002" and (
+                model == "AE-202" or spec["height"] - standards.LOCK_POLICY["doorDeduction"]
+                >= standards.LOCK_POLICY["singlePairAt"]) else 1
+            steps.append(dict(type="replace", id=old, target=wanted, qty=qty))
         else:
             add(wanted)
     elif code in inner.POSTS:

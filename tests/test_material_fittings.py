@@ -104,6 +104,17 @@ class FittingTests(unittest.TestCase):
             item = dict(meta, id=key, meshUrl="sample")
             self.assertEqual(fitting.describe(item, {(key, 1):saved})["fitting"]["rules"]["AE-202"]["x"], 35)
 
+    def test_pair_on_same_latch_side_for_each_cabinet(self):
+        for model, hand, width, x in [("AE-101", "left", 600, 545), ("AE-101", "right", 600, 55),
+                                      ("AE-202", "", 1000, 537.5)]:
+            for article in (C, D):
+                with self.subTest(hand=hand, article=article):
+                    rows = self.bind([self.part(article, 2)], model, hand, width, 800)
+                    mesh = self.cabinet(model == "AE-202", hand, width, 800)
+                    locks = fitting.preview_mesh(mesh, rows, self.root)["parts"]
+                    self.assertEqual([r["group"] for r in locks], ["door" if hand == "left" else "door_right"] * 2)
+                    self.assertEqual([r["vertices"][0] for r in locks], [[x, 0, 598.5], [x, 0, 201.5]])
+
     def test_single_handedness_dual_door_seam_and_resizing(self):
         for model, hand in [("AE-101", "right"), ("AE-101", "left"), ("AE-202", "")]:
             double = model == "AE-202"

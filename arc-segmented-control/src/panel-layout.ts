@@ -1,4 +1,5 @@
 import profile from "./ae-linkage.json" with {type:"json"};
+import {pointCount,usesRods,policy} from "./door-lock-policy";
 import {hitsRodEnd,mm} from "./ae-linkage";
 import {lockEdge,panelSize,type Mount,type Spec} from "./fitting-layout";
 import {bounds,stockCuts,type LockPlan} from "./lock-pattern";
@@ -43,11 +44,11 @@ export const span=(s:Spec,f:Face)=>f.startsWith("door")?panelSize(s):{width:f===
 export const pct=(n:number,size:number)=>Math.max(0,Math.min(100,Math.round(n/size*1e8)/1e6));
 export const stock=(s:Spec,k:LockKind,count=1):Lock=>({...drawings.lock,kind:k,count,cut:false,
   edge:k in drawings.templates?(s.model==="AE-202"?(k==="MS713-C"?38:36):58):lockEdge(s.model,"JN-"+k+"-"),
-  top:count===2?75:50});
+  top:count===2?policy.upperPercent:50,bottom:policy.lowerPercent});
 export function resolved(s:Spec,lock:Lock,rows?:LockPlan[],lift=0):Lock{
   if(lock.kind!=="stock"&&!lock.followAssembly)return lock;
   const item=rows?.[0],h=s.height-6;
-  if(!item?.rule)return stock(s,rows?"none":s.height>800?"MS821":"MS813");
+  if(!item?.rule)return rows?stock(s,"none"):usesRods(s)?stock(s,"MS821"):stock(s,"MS813",pointCount(s));
   return {...stock(s,item.kind,rows!.length),edge:item.edge,top:pct(item.y-(item.kind==="MS821"?lift:0),h),bottom:rows?.[1]?pct(rows[1].y,h):25,cut:item.rule.cut!==false};
 }
 export function makeVent(face:Face="door",model=0,x=50,z=50):Vent{

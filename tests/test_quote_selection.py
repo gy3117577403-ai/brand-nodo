@@ -41,7 +41,7 @@ class SelectionTests(unittest.TestCase):
 
     def test_partial_and_retry(self):
         self.put(
-            0, kind="cabinet", model="AE-202", width="1000", depth="300", height="801", finish="喷粉"
+            0, kind="cabinet", model="AE-202", width="1000", depth="300", height="807", finish="喷粉"
         )
         with self.assertRaises(wb.Problem):
             self.put(1, "missing", reason="待客户补充孔距")
@@ -118,8 +118,12 @@ class SelectionTests(unittest.TestCase):
 
         self.assertIn("30102000002", parts("AE-202", 800))
         self.assertNotIn("30104000002", parts("AE-202", 800))
-        self.assertIn("30199000155", parts("AE-202", 801))
-        self.assertIn("30199000156", parts("AE-202", 801))
+        self.assertEqual(parts("AE-101", 605)["30102000002"], 1)
+        self.assertEqual(parts("AE-101", 606)["30102000002"], 2)
+        self.assertEqual(parts("AE-202", 605)["30102000002"], 2)
+        self.assertEqual(parts("AE-202", 806)["30102000002"], 2)
+        self.assertIn("30199000155", parts("AE-202", 807))
+        self.assertIn("30199000156", parts("AE-202", 807))
         self.assertEqual(parts("AE-202", 801)["30209000001"], 6)
         self.assertEqual(parts("AE-101", 801)["30209000001"], 3)
         self.assertNotIn("30315000020", parts("AE-101", 999))

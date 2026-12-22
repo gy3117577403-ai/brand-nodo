@@ -3,7 +3,7 @@ import type { LinkSettings } from "./ae-linkage";
 import { lockEdge, panelSize, type Hand, type Mount, type Rule, type Spec } from "./fitting-layout";
 
 export type LockPlan = {
-  id:string; face:string; kind:"MS813"|"MS821"; hand:Hand; rule:Rule; x:number; y:number; u:number; edge:number;
+  id:string; face:string; keeperReview?:string; kind:"MS813"|"MS821"; hand:Hand; rule:Rule; x:number; y:number; u:number; edge:number;
   reused?:string[];issue:string; overlap?:number; holes:CabinetHole[]; check?:string; confirmed?:boolean;
 };
 export type LockRules=Record<string,{rule:Rule;confirmed?:string}>;

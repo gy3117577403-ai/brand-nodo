@@ -9,6 +9,7 @@ import {lockOptions} from "./assembly-locks";
 import {MountReviewLibrary} from "./mount-review-library";
 import {MountUpdates} from "./mount-updates";
 import {InspectorSplit,LockChoice,PositionChooser} from "./assembly-inspector";
+import {trialCode} from "./door-lock-policy";
 import {isLock,lockLabel,lockMode,removals,rootsOf,rowEdit,type CabinetEditor} from "./assembly-choices";
 import type {BomRow,Sheet} from "./bom-data";
 import {getSpec,type Mount} from "./fitting-layout";
@@ -162,7 +163,7 @@ export function AssemblyList(p:Props){
   const d=editor.draft,roots=rootsOf(sheet);
   const removed=d?removals(sheet,d):[];
   const loops=sheet.spec.model==="AE-202"?2:1;
-  const rowLock=roots.find(r=>isLock(r.code)),chosenLock=lockMode(sheet);
+  const rowLock=roots.find(r=>isLock(r.code)||trialCode(r.code)),chosenLock=lockMode(sheet);
   const mayEdit=!!d&&!!sheet.structurePlan;
   const showLock=!!sheet.structurePlan&&!rowLock;
   const diagram=showLock&&chosenLock!=="none"&&chosenLock!=="stock";

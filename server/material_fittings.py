@@ -381,7 +381,10 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
             if trial:
                 need(not setting.get("cut"), "该款门锁仅供定位试装，不生成门板孔。")
                 setting.update(cut=False)
-            if i % 2 and double and not custom:
+            if not custom and count == 2 and meta.get("code") == "30102000002" and template == "lock":
+                from ae_panels import lock_rule, DEFAULT
+                setting = lock_rule(setting, "MS813", i, count, DEFAULT)
+            elif i % 2 and double and not custom:
                 setting["face"] = "right" if setting["face"] == "left" else "left"
             right = (setting["face"] if double else hinge) == "right"
             setting["face"] = "right" if right else "left"

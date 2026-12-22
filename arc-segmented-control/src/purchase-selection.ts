@@ -6,6 +6,7 @@ import {editRow, isLock, lockMode, lockPatch, lockSet, rootsOf} from "./assembly
 import {lockOptions} from "./assembly-locks";
 import {hardware} from "./assembly-layout";
 import {eyeCode} from "./fixing-layout";
+import {trialCode} from "./door-lock-policy";
 import {isRoof} from "./outfit-layout";
 
 const hinge="30209000001", tube="30209000002", seal="30215000004";
@@ -23,7 +24,7 @@ export function purchaseLimits(p:PriceRecord, sheet:Sheet) {
 export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraft,replacing?:string){
   const roots=rootsOf(sheet);
   const byId=new Map(roots.map(r=>[r.id,r]));
-  const lock=roots.find(r=>isLock(r.code));
+  const lock=roots.find(r=>isLock(r.code)||trialCode(r.code));
   const roof=roots.find(r=>isRoof(r.code));
   const target=replacing?byId.get(replacing):undefined;
   const variants=lockOptions(sheet,entries.map(e=>e.p));
@@ -53,13 +54,17 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
     }
     if(e.state==="待配置"&&!p.meshUrl&&!p.targets?.length)e.reason="尚未指定适用柜型，也没有可用的三维模型。";
     if(e.state!=="可试装")continue;
-    if(target && isLock(target.code)!==isLock(p.code)){
+    if(target && (isLock(target.code)||trialCode(target.code))!==(isLock(p.code)||trialCode(p.code))){
       e.state="不适用";
       e.reason="门锁使用独立换型规则，请先取消当前更换再选此项。";
     }else if(rod){
       e.state="随件配套";
       e.required=large;
       e.reason="由 MS821 大锁带入上、下锁杆，不能单独添加。";
+    }else if(p.fitting?.trialLock){
+      e.swap=!!lock||explicitLock;
+      e.hint=lock?"替换 "+lock.name:"门锁定位";
+      e.reason="仅试装定位，移出原锁及配套锁杆，不生成门板孔。";
     }else if(isLock(p.code)){
       if(!sheet.structurePlan || !variants.some(v=>v.article?.id===p.id)){
         e.state="待配置";
@@ -101,6 +106,10 @@ export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quan
   if(row)return editRow(d,row,{type:"quantity",id:row.id,qty:quantity});
   const item:CabinetPart={id:p.id,kind:p.kind,code:p.code,name:p.name,version:p.version,unit:p.unit,
     specification:p.specification,perUnit:quantity,origin:"engineering",state:"draft",partId:null,note:""};
+  if(p.fitting?.trialLock){
+    const patch=lockPatch(sheet,d,"stock");
+    return {...patch,parts:[...patch.parts!,item]};
+  }
   if(replaceId&&!d.parts.some(i=>i.id===replaceId&&i.kind==="auxiliary"))
     throw Error("原采购件已变化，请重新打开选料。");
   const parts=d.parts.filter(i=>!(p.code===eyeCode&&entry.swap&&isRoof(i.code)));

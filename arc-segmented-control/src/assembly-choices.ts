@@ -5,6 +5,7 @@ import {defaults,stock,type LockKind} from "./panel-layout";
 import {getSpec} from "./fitting-layout";
 import {followerFamilies} from "./ae-linkage";
 import {inner,innerCodes} from "./inner-door-layout";
+import {trialCode} from "./door-lock-policy";
 import {outfitCodes} from "./outfit-layout";
 
 export type CabinetEditor={
@@ -14,13 +15,15 @@ export type CabinetEditor={
 };
 export const isLock=(code:string)=>["30102000002","30104000002"].includes(code);
 const lockFollowers=new Set(followerFamilies.filter(f=>isLock(f.code)).flatMap(f=>f.slots.map(s=>s.code)));
-export const lockSet=(code:string)=>isLock(code)||lockFollowers.has(code);
+export const lockSet=(code:string)=>isLock(code)||trialCode(code)||lockFollowers.has(code);
 export const rootsOf=(s:Sheet)=>s.rows.filter(r=>!r.depth);
 export const dropLockChoices=(opts?:AssemblyOptions)=>opts?.actions?.some(a=>a.lock)
   ?{...opts,actions:opts.actions.filter(a=>!a.lock)}:opts;
 export const lockMode=(s:Sheet)=>s.structurePlan?.config.panels?.lock.kind??"stock";
 export const lockLabel=(s:Sheet)=>{
   const lock=rootsOf(s).find(r=>isLock(r.code)), k=lockMode(s);
+  const trial=rootsOf(s).find(r=>trialCode(r.code));
+  if(trial)return trial.name+" · 定位";
   return lock?(lock.code==="30102000002"?"MS813":"MS821")+(lock.perUnit===2?" 双锁":""):
     k==="none"||k==="stock"?"不装锁":k+" · 图纸";
 };

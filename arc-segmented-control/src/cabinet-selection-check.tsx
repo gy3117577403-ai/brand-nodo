@@ -89,7 +89,15 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       if(!tubeOver || warning!==hinges.issue)problems.add(warning);
     }
     if(sheet.hingePlan?.issue&&!tubeOver)problems.add(sheet.hingePlan.issue);
+    if(p.fitting?.trialLock){
+      if(plan.mounts.some(m=>m.material.id!==p.id&&(m.profile==="lock"||m.direction)))
+        problems.add("原锁或配套锁杆仍在柜内，请重新核对换装。");
+      if(after.model==="AE-101"&&after.doorHinge==="left"&&p.fitting.trialLock!=="MS705-1")
+        advice.add("当前锁舌朝左，左开门需核对锁舌换向。");
+    }
     if(isLock(p.code)){
+      if(p.code==="30102000002"&&after.model==="AE-202")
+        advice.add("右主动门中缝锁扣逐把待核，未确认不开孔。");
       for(const l of sheet.lockPlan??[]){
         if(l.issue)problems.add(l.issue);
         if(l.check&&!l.confirmed)advice.add("请核对双门小方锁与中缝锁扣的配合。");
@@ -284,6 +292,10 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
       {changes.map((t,i)=><div key={i} className={t.startsWith("移除")?"cp-warn":""}>{t}</div>)}</div>}
     {removed.map(i=><p key={i.id} className="cp-warn">应用后移出 {i.name} × {i.perUnit}</p>)}
     {companions.map(i=><p key={i.id}>随同装入 {i.name} × {i.perUnit}</p>)}
+    {p.fitting?.template==="lock"&&mounted.length>0&&<>
+      <p>锁心距门底　{mounted.map(m=>Number(m.y.toFixed(2))).join(" / ")} mm</p>
+      <p>距锁边　{Number((mounted[0].hand==="right"?mounted[0].x:plan.spec.width-5-mounted[0].x).toFixed(2))} mm</p>
+    </>}
     {!!mounted.length && <p>安装位置　{[...new Set(positions)].join("、")}</p>}
     {problems.length?<div className="cp-warn" role="alert">
       <strong>未通过装配检查</strong>{problems.map(t=><p key={t}>{t}</p>)}
