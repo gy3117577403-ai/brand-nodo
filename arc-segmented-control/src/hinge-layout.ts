@@ -1,4 +1,5 @@
 import { mm } from "./ae-linkage";
+import profile from "./ae-linkage.json" with {type:"json"};
 import { panelSize, type Hand, type Mount, type Spec } from "./fitting-layout";
 
 export type HoleSide="installed"|"both"|"none";
@@ -12,7 +13,9 @@ export const isJoint=(m?:Mount)=>m?.hardware==="hinge"||m?.hardware==="tube";
 // Revisions without a stored axis retain their original gauge-dependent pivot.
 export const axisOf=(s:Spec)=>s.hingeAxis?.edge??(9.1+(s.gauge??2)-2);
 export const frontOf=(s:Spec)=>s.hingeAxis?.front??8.5;
-export const previewLimit=(s:Spec,maximum:number)=>Math.min(maximum,s.hingeAxis?.previewLimit??maximum);
+// Playback also applies to archived cabinets. Never substitute a new pivot for their saved one.
+export const doorLimit=profile.hingeAxis.previewLimit;
+export const previewLimit=(s:Spec,maximum=doorLimit)=>Math.min(maximum,doorLimit,s.hingeAxis?.previewLimit??doorLimit);
 export const axisLabel=(a:HingeAxis)=>`距侧边 ${a.edge.toFixed(2)} · 距前沿 ${a.front.toFixed(2)} mm${a.pending?" · 试装待核":""}`;
 // AE return drilling drawing. These are nominal dimensions, not fit tolerances.
 export const returnBores={edge:10.5,front:20,diameter:5,pitch:17.5} as const;

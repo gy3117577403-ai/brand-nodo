@@ -18,6 +18,7 @@ import {cross} from "./crossbar-layout";
 import {defaultSettings} from "./control-layout";
 import {defaults,stock,drawings} from "./panel-layout";
 import {swing as fullSwing} from "./lock-motion";
+import {previewLimit} from "./hinge-layout";
 import {inspectCabinet,kinds,assemblyReviewCSV,reviewCSV,type Operation,type Note,type Board} from "./cabinet-review";
 import {choices,dimensionsOf,samplePose} from "./reference-trial";
 import "./cabinet-review.css";
@@ -145,7 +146,7 @@ export function ReviewStudio(props:Props){
   const findings=flow?.issues.filter(p=>p.finding)??[];
   const accepted=findings.filter(q=>q.finding?.ignored);
   const pending=findings.filter(q=>!q.finding?.ignored);
-  const notes:Note[]=[...warnings,...(report?.travel??[]),...(report?.notes??[]).filter(n=>!((n.seal||n.edge==="partial"||/重叠|相交/.test(n.text))&&
+  const notes:Note[]=[...warnings,...(report?.notes??[]).filter(n=>!((n.seal||n.edge==="partial"||/重叠|相交/.test(n.text))&&
     findings.some(q=>q.title===n.text||n.text.match(/\bH\d+\b/g)?.includes(q.point!))))];
   const conflicts=flow?.issues.filter(p=>p.fit)??[];
   const handled=conflicts.filter(p=>p.fit?.decision);
@@ -154,7 +155,6 @@ export function ReviewStudio(props:Props){
   const selectedMount=mounts.find(m=>m.id===active);
   const loading=mounts.some(m=>!assets[m.material.id]&&!errors[m.material.id]);
   const hit=notes.filter(q=>q.level==="干涉"&&!resolved(q)).length;
-  const onlyReference=hit>0&&hit===report?.travel.length;
   const reset=()=>{rotate(0);move(zero);};
   function locate(q:Operation){
     select(q);
@@ -224,7 +224,7 @@ export function ReviewStudio(props:Props){
             {tab==="check"&&report&&<>
               <div className="audit-status" data-warn={!!hit||unresolved} data-risk={!!hit} role="status">
                 {hit||unresolved?<AlertTriangle/>:<CheckCircle2/>}<div>
-                  <strong>{loading?"正在检查…":onlyReference?"原行程 "+fullSwing+"° · "+hit+" 项干涉":hit?"存在干涉 · "+hit+" 项":unresolved?"技术待核":handled.length?"已复核 · 有忽略项":"装配通过"}</strong>
+                  <strong>{loading?"正在检查…":hit?"存在干涉 · "+hit+" 项":unresolved?"技术待核":handled.length?"已复核 · 有忽略项":"装配通过"}</strong>
                   <small>{spec.model} · {mounts.length} 件库内物料 · {all.filter(q=>q.kind==="开孔").length} 孔 · {all.filter(q=>q.kind==="种焊").length} 焊点</small>
                 </div>
               </div>
@@ -247,16 +247,21 @@ export function ReviewStudio(props:Props){
                 {props.avoid&&<button type="button" onClick={()=>{close();props.avoid!();}}>预览避让<ArrowRight/></button>}
               </div>}
               <div className="audit-route">
-                <div><span>{spec.hingeAxis?.previewLimit?"试装开门":"外门开合"}</span><b>{report.hit?"有干涉风险":spec.model==="AE-202"?"右 "+mm(report.end.right)+"° · 左 "+mm(report.end.left)+"°":mm(Math.max(report.end.left,report.end.right))+"°"}</b></div>
+                <div><span>外门开合</span><b>{report.hit?"有干涉风险":spec.model==="AE-202"?"右 "+mm(report.end.right)+"° · 左 "+mm(report.end.left)+"°":mm(Math.max(report.end.left,report.end.right))+"°"}</b></div>
                 {report.swing&&<div><span>内门行程</span><b>{report.swing.limit}°</b></div>}
                 <button type="button" onClick={()=>{page("board");filter("只看加工");select(undefined);}}><ScanLine/>只看加工<ChevronRight/></button>
               </div>
+              {!!report.travel.length&&<details className="audit-travel">
+                <summary>超过 {previewLimit(spec)}° 的检查详情</summary>
+                <small>模拟至 {fullSwing}°，仅供参考，不影响装配和出图。</small>
+                {report.travel.map(q=><div key={q.text}><span>{q.text}</span><span>约 {q.angle.toFixed(1)}° 起干涉</span></div>)}
+              </details>}
               <div className="audit-tags">{["全部","干涉","缺项","待核"].map(k=>
                 <button type="button" key={k} aria-pressed={category===k} onClick={()=>choose(k)}>{k} {k==="全部"?notes.length:notes.filter(q=>q.level===k).length}</button>)}</div>
               <div className="audit-list">
                 {items.map((q,i)=><button key={i} type="button" data-level={resolved(q)?"待核":q.level}
                   aria-pressed={!!issue&&issue.text===q.text} disabled={!q.face&&!targetOf(q)} onClick={()=>chooseIssue(q)}>
-                  <i/>{resolved(q)?"已忽略 · ":""}{!onlyReference&&report.travel.includes(q)?"原行程 · ":""}{q.text}{(q.face||targetOf(q))&&<ChevronRight/>}</button>)}
+                  <i/>{resolved(q)?"已忽略 · ":""}{q.text}{(q.face||targetOf(q))&&<ChevronRight/>}</button>)}
                 {!items.length&&<small>本组暂无记录</small>}
                 {!!warnings.length&&<button type="button" onClick={reload}>重新加载模型</button>}
               </div>

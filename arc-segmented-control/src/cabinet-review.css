@@ -38,6 +38,9 @@
 .audit-layout fieldset input {margin-left:auto;width:110px;text-align:right}
 .audit-layout fieldset .audit-bar {padding:8px 0}
 .audit-layout summary {cursor:pointer;color:#146569;margin:8px 0;font-weight:550}
+.audit-layout .audit-travel {padding:0 4px;font-size:13px;color:#41586a}
+.audit-layout .audit-travel summary {margin:0;padding:5px 0}
+.audit-travel>div {display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 6px;line-height:1.6;margin-top:5px;font-variant-numeric:tabular-nums}
 .audit-layout .audit-refs {display:grid;gap:8px}
 .audit-layout .audit-refs button {display:grid;text-align:left;padding:12px;grid-template-columns:1fr;gap:4px;white-space:normal;border:1px solid var(--fit-line)}
 .audit-layout .audit-refs [aria-pressed=true] {border-color:#bc792f;background:#fff6ec}

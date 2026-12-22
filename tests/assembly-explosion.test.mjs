@@ -23,6 +23,9 @@ const {defaultFixing}=await import("../arc-segmented-control/src/fixing-layout.t
 const {exportList}=await import("../arc-segmented-control/src/explosion-export.ts");
 const {coordinate,resizeBounds,projectHoles,drawingFrame}=await import("../arc-segmented-control/src/profile-geometry.ts");
 const {hingeTravel}=await import("../arc-segmented-control/src/hinge-travel.ts");
+const {inspectCabinet}=await import("../arc-segmented-control/src/cabinet-review.ts");
+const {problems,blocks}=await import("../arc-segmented-control/src/ae-issues.ts");
+const {axisOf,frontOf}=await import("../arc-segmented-control/src/hinge-layout.ts");
 const {goalPose}=await import("../arc-segmented-control/src/lock-motion.ts");
 const {default:profile}=await import("../arc-segmented-control/src/ae-linkage.json",{with:{type:"json"}});
 hook.deregister();
@@ -579,7 +582,9 @@ test("铰链试装 · 左右镜像、焊接管和螺钉同轴，90° 试装仍�
     Object.assign(sheet.spec,{hinge:hand,thickness:1.5});
     const hp=Object.assign(sheet.hingePlan,{count,tubeCount:0,sides:"installed",levels:[65,400,735]});
     const legacy=planAssembly(sheet,sheet.rows).spec;
-    assert.equal(Math.max(...["left","right"].map(k=>goalPose(legacy,true,false)[k])),147.6);
+    assert.equal(Math.max(...["left","right"].map(k=>goalPose(legacy,true,false)[k])),90);
+    assert.equal(axisOf(legacy),9.1);
+    assert.equal(frontOf(legacy),8.5);
     assert.deepEqual(hingeTravel(legacy,hp),[]);
     hp.axis=structuredClone(profile.hingeAxis);
     const f=fixture(t,sheet,{catalog:modelHinges}),s=f.plan.spec;
@@ -609,6 +614,31 @@ test("铰链试装 · 左右镜像、焊接管和螺钉同轴，90° 试装仍�
     for(const [i,angle] of [91.2,103.3,115,139.1].entries())assert.ok(Math.abs(travel[i].angle-angle)<.12);
     assert.equal(hingeTravel(s,{...hp,tubeCount:count}).length,2);
     assert.equal(hingeTravel({...s,gauge:2.5},hp)[0].angle,0);
+  }
+});
+
+test("三柜检查 · 超出 90° 只保留详情，零间隙和管长待核，真实穿入仍拦截",()=>{
+  for(const [model,hingeSide,count] of [["AE-101","left",3],["AE-101","right",3],["AE-202","both",6]]){
+    const sheet=sample(model,[[hinge,count]]);
+    Object.assign(sheet.spec,{hinge:hingeSide,thickness:1.5});
+    Object.assign(sheet.hingePlan,{axis:structuredClone(profile.hingeAxis),count,tubeCount:0,levels:[65,400,735]});
+    const plan=planAssembly(sheet,sheet.rows);
+    const {notes,travel,end}=inspectCabinet(sheet,plan);
+    assert.equal(end.left,hingeSide==="right"?0:90);
+    assert.equal(end.right,hingeSide==="left"?0:90);
+    assert.equal(travel.length,4);
+    assert.ok(travel.every(e=>e.angle>90));
+    assert.ok(!notes.some(n=>n.text.includes("起干涉")));
+    const review=problems(sheet,notes,[],"","").filter(p=>/名义间隙|铰链管长度/.test(p.title));
+    assert.equal(review.length,2);
+    assert.ok(review.every(p=>p.level==="待核"&&!blocks(p)));
+    assert.ok(review.some(p=>p.title.includes("21.2 mm")&&p.title.includes("25 mm")));
+    const allPurchased={...sheet,hingePlan:{...sheet.hingePlan,tubeCount:count}};
+    assert.ok(!inspectCabinet(allPurchased,planAssembly(allPurchased,allPurchased.rows)).notes.some(n=>n.text.includes("21.2 mm")));
+    const thick={...plan,spec:{...plan.spec,gauge:2.5}};
+    const collision=inspectCabinet(sheet,thick);
+    assert.ok(problems(sheet,collision.notes,[],"","").some(p=>p.title.includes("闭门干涉")&&blocks(p)));
+    assert.ok(!collision.travel.some(e=>e.angle===0));
   }
 });
 

@@ -387,7 +387,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     }
     const {pose:currentPose,hit,changed,playing}=player.tick(instant?Infinity:Math.max(0,Math.min(55,time-last)));
     const requested=props.spotlight?.previewPose??props.spotlight?.contact?.pose??currentPose;
-    const pose=spec.hingeAxis?.previewLimit?{...requested,left:previewLimit(spec,requested.left),right:previewLimit(spec,requested.right)}:requested;
+    const pose={...requested,left:previewLimit(spec,requested.left),right:previewLimit(spec,requested.right)};
     if(changed||props.spotlight?.previewPose)renderer.shadowMap.needsUpdate=true;
     if(playing)draw();
     last=time;

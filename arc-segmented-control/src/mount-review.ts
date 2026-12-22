@@ -1,7 +1,7 @@
 import type {Parameters,ParameterTemplate,RuleDraft} from "./mount-parameter-data";
 import {automaticRod} from "./ae-linkage";
 import {hardware,assemblySide} from "./assembly-layout";
-import {axisLabel,returnPattern,returnBores} from "./hinge-layout";
+import {axisLabel,doorLimit,returnPattern,returnBores} from "./hinge-layout";
 import type {Sheet} from "./bom-data";
 import {surfaces,templates} from "./datum-layout";
 import {presets,baseRule,type Dim,type Mount,type Rule,type Spec} from "./fitting-layout";
@@ -209,7 +209,7 @@ export function facts(s:Subject,m?:Mount,sheet?:Sheet){
     add("距顶 / 底",mm(h.top)+" / "+mm(h.bottom));
     add("中心距底",h.levels.join(" · ")+" mm");add("铰链管",mm(m.tubeLength??21.2));
     if(h.axis)add("转轴",axisLabel(h.axis));
-    if(h.axis?.previewLimit)add("试装开门",h.axis.previewLimit+"° · 全行程干涉待核");
+    add("开门上限",Math.min(doorLimit,h.axis?.previewLimit??doorLimit)+"°");
     if(m.hardware==="hinge")add("围板孔组",h.sides==="none"?"仅定位":returnPattern+" · 距侧边 "+returnBores.edge+" mm");
   }else if(m.hardware==="seal"){
     add("位置",m.index?"中缝下部":"中缝上部");add("中心距底",mm(m.y));

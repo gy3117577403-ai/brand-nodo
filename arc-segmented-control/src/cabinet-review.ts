@@ -6,12 +6,12 @@ import {checkPatterns,crosses} from "./cut-audit";
 import {mm} from "./ae-linkage";
 import {isPunch} from "./engineering-hole-placement";
 import {sizing,slot} from "./structure-layout";
-import {returnBores} from "./hinge-layout";
+import {previewLimit,returnBores} from "./hinge-layout";
 import {transmission,keepers} from "./panel-layout";
 import {innerTravel,transverseParts} from "./inner-door-geometry";
 import {drop,switchZ} from "./door-motion";
 import {limitAngles} from "./control-layout";
-import {advance,closed,defaultMotion,goalPose,swing as fullSwing} from "./lock-motion";
+import {advance,closed,defaultMotion,goalPose} from "./lock-motion";
 import {hingeTravel} from "./hinge-travel";
 import {classifyContacts} from "./fit-check";
 import {createClearance,contactText,overlapPoint,controlRef} from "./lock-clearance";
@@ -189,14 +189,13 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
     if(Math.abs(hp.axis.edge-2.5-(s.gauge??2)-4.55)<1e-5)
       report("待核","门折边与轴耳相切 · 名义间隙 0 mm");
   }
-  // Unrestricted reference travel is visible in the inspection report. Only
-  // contacts inside the selected trial travel belong to the live fit check.
-  const travel:Note[]=[];
+  if(hp&&!hp.detached&&!hp.issue&&hp.count>hp.tubeCount)
+    report("待核","铰链管长度 · 焊接管 21.2 mm，采购件 25 mm");
+  // Keep the over-travel trace out of actionable notes, issue counts and machining checks.
+  const limit=previewLimit(s),travel=[];
   for(const event of hingeTravel(s,hp)){
-    const limit=hp?.axis?.previewLimit??fullSwing;
-    const text=event.text+(event.angle>0?"约 "+event.angle.toFixed(1)+"° 起干涉":"闭门干涉");
-    if(event.angle>limit)travel.push({level:"干涉",text});
-    else report("干涉",text);
+    if(event.angle>limit)travel.push(event);
+    else report("干涉",event.text+(event.angle>0?"约 "+event.angle.toFixed(1)+"° 起干涉":"闭门干涉"));
   }
   if(hp?.tubeCount&&!hp.confirmed)report("待核","25 mm 铰链管焊后贴合");
   if(dual&&c&&c.slots.length!==2)report("缺项","双门上下密封胶未配齐");
