@@ -92,6 +92,21 @@ def register_flat_entry(db, company, actor, now):
     return _register_structure(db, company, actor, now, AE_PROFILE["flatEntryRule"], flat_entry_registered)
 
 
+def outer_door_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["outerDoorRule"], "外门板")
+
+
+def register_outer_door(db, company, actor, now):
+    rule = AE_PROFILE["outerDoorRule"]
+    sizes = AE_PROFILE["sizing"]
+    need(rule["sideGap"] * 2 == sizes["leafTrim"] == rule["middleGap"]
+         and rule["endGap"] * 2 == sizes["heightTrim"]
+         and rule["limit"] == AE_PROFILE["hingeAxis"]["previewLimit"]
+         and rule["active"] == "right" and 0 < rule["lead"] < rule["limit"],
+         "外门板门缝或开门顺序与整柜模型不符。", 409)
+    return _register_structure(db, company, actor, now, rule, outer_door_registered)
+
+
 def wall_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["wallRule"], "背板壁挂件")
 

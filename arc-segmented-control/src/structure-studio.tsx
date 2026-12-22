@@ -105,7 +105,8 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
   const orderEditable=canEdit&&!!sheet;
   const customGround=orderMode||isSpecialGround(plan);
   const {gauge,pad,studs,folded}=plan;
-  const dim=sizing(spec),model=dim.suggested;
+  const leafRule=plan.outerDoorRule;
+  const dim=sizing(spec,leafRule),model=dim.suggested;
   const board=dim.board(plan.wrap);
   const dimensions=[
     [dual?"每扇门":"门板",dim.leaf,gauge.door],["围板",dim.wrap,plan.wrap],
@@ -220,9 +221,10 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
                 {model&&model!==spec.model&&!sheet?<button type="button" onClick={()=>{
                   if(leave())resize({...presets[model],width:spec.width,height:spec.height,depth:spec.depth,frameGauge:spec.frameGauge});
                 }}>试用 {model}</button>:<span>围板建议 {dim.range} mm</span>}</div>
-              <details><summary>查看板件尺寸{dual?" · 单扇宽差 1 mm":""}</summary>
+              <details><summary>查看板件尺寸</summary>
                 {dimensions.map(([key,values,t])=><div key={key}><span>{key}</span><b>{values.map(mm).join(" × ")}</b><span>厚 {t}</span></div>)}
-                {dual&&<small>单扇比流程图窄 1 mm，沿用总装，待核。</small>}
+                {leafRule&&<small>门缝 · 左右各 {leafRule.sideGap}，上下各 {leafRule.endGap}{dual&&`，中缝 ${leafRule.middleGap}`} mm</small>}
+                {dual&&leafRule&&<small>右门先开 {leafRule.lead}°，关门时左门先合</small>}
                 {spec.height>500&&spec.height<600&&<small>安装板默认 2 mm，分界待核。</small>}
               </details>
             </div>}
@@ -249,7 +251,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
                   {!lock&&values[k]!==0&&<button className="core-auto" type="button" onClick={()=>edit({...values,[k]:0})}>
                     <RotateCcw/>恢复自动 · {plan.recommended[k]} mm</button>}</div>;
               })}
-              <small>{plan.locked.length?"指定板材在工程用料中调整":"板厚随柜体尺寸变化，手动输入后固定"}</small>
+              <small>{plan.locked.length?"指定板材在工程用料中调整":"外门板标准厚 2.0 mm，手动输入后固定"}</small>
               {mode==="plate"&&<button type="button" className="core-go" onClick={()=>inspect("stud")}>调整焊点与缺口<ChevronRight/></button>}
             </fieldset>}
             {mode==="stud"&&<>

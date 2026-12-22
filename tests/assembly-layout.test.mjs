@@ -49,6 +49,23 @@ const {lockOptions,installedLock,isDrawingLock,lockDirectory}=await import("../a
 const {lockAssembly,drawingLock,doorLayer}=await import("../arc-segmented-control/src/assembly-lock-model.ts");
 const {windowRange:lockWindow}=await import("../arc-segmented-control/src/table-window.ts");
 const {lockPatch}=await import("../arc-segmented-control/src/assembly-choices.ts");
+const {registeredTrial}=await import("../arc-segmented-control/src/fixing-layout.ts");
+const {default:trialProfile}=await import("../arc-segmented-control/src/ae-linkage.json",{with:{type:"json"}});
+test("registered review trials never bypass item identity, target or version checks",()=>{
+  const lift=trialProfile.liftingRule,wall=trialProfile.wallRule;
+  const hanger={selectable:true,version:wall.modelVersion,code:wall.variants[2].code,modelCode:wall.variants[2].code,meshUrl:"sample"};
+  const ring={selectable:true,version:lift.modelVersion,code:lift.code,modelCode:"AE-PUR-"+lift.code,targets:["AE-101"]};
+  const plate={...ring,code:lift.plate,modelCode:lift.plate};
+  for(const scope of wall.scopes)assert.equal(registeredTrial(hanger,scope,trialProfile),true);
+  for(const p of [ring,plate,hanger]){
+    assert.equal(registeredTrial(p,"AE-202",trialProfile),true);
+    for(const override of [{version:2},{modelCode:"other"},{selectable:false}])
+      assert.equal(registeredTrial({...p,...override},"AE-202",trialProfile),false);
+    assert.equal(registeredTrial(p,"AE-202",{}),false);
+  }
+  assert.equal(registeredTrial({...ring,targets:[]},"AE-202",trialProfile),false);
+  assert.equal(registeredTrial({...hanger,meshUrl:null},"AE-202",trialProfile),false);
+});
 hook.deregister();
 
 const make = (code,modelCode="AE-PUR-"+code,template="panel",size=null) => {
@@ -555,7 +572,7 @@ function structureOf(spec,config={},source={},holes=[],wall=[]) {
 }
 
 test("plate gauge, bent sides and weld pattern follow independent thresholds",()=>{
-  for (const [width,height,n,mount,door,folded] of [[599,599,4,2,1.5,false],[600,600,6,2.5,1.5,false],
+  for (const [width,height,n,mount,door,folded] of [[599,599,4,2,2,false],[600,600,6,2.5,2,false],
     [601,501,6,2,2,false],[500,800,4,2.5,2,false],[600,801,6,2.5,2,true]]){
     const s={width,height,model:"AE-101",depth:250};
     const p=structureOf(s);
@@ -2052,11 +2069,12 @@ test("AE formed top and bottom use the wrap gauge and the drawing's rear clearan
   assert.deepEqual(mixed.panel,{top:1.5,bottom:1.8});
 });
 
-test("AE width recommendations keep the middle band manual, the actual leaf and existing gauge cutoffs",()=>{
-  for(const [width,expected] of [[800,"AE-101"],[801,""],[999,""],[1000,"AE-202"]])
+test("AE width recommendations share 800, preserve the actual leaf and use a uniform outer gauge",()=>{
+  for(const [width,expected] of [[799,"AE-101"],[800,""],[801,"AE-202"],[999,"AE-202"],[1000,"AE-202"]])
     assert.equal(core.sizing({...spec,width}).suggested,expected);
   for(const [height,mount] of [[500,2],[501,2],[599,2],[600,2.5]])
     assert.equal(core.sizing({...spec,height}).recommended.mount,mount);
+  assert.equal(core.sizing({...spec,width:380,height:300}).recommended.door,2);
   assert.deepEqual(core.sizing(double).leaf,[495,1094]);
   assert.equal(core.sizing({...spec,height:600,depth:249}).minimum,1.2);
   assert.equal(core.sizing({...spec,height:600,depth:250}).minimum,1.5);

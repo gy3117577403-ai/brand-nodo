@@ -6,14 +6,16 @@ import type {CabinetHole} from "./engineering-api";
 
 import {mountLayout,type Mounting,type StudRule} from "./mount-layout";
 const size=profile.sizing;
-export function sizing({width:w,height:h,depth:d,model}:{width:number;height:number;depth:number;model:string}){
-  const suggested:"AE-101"|"AE-202"|""=w<=size.singleMax?"AE-101":w>=size.doubleMin?"AE-202":"";
+export type OuterDoorRule=typeof profile.outerDoorRule;
+export function sizing({width:w,height:h,depth:d,model}:{width:number;height:number;depth:number;model:string},door:OuterDoorRule=profile.outerDoorRule){
+  const suggested:"AE-101"|"AE-202"|""=w<door.doubleMin?"AE-101":w>door.singleMax?"AE-202":"";
   const small=Math.max(w,h)<=size.small,dual=model==="AE-202";
   const minimum=small&&d<size.shallow?1.2:1.5;
   // Formed top and bottom fit between the sides, with 0.1 mm at the rear of the wrap.
   const board=(wrap:number)=>[mm(w-2*wrap),mm(d-size.front-wrap-0.1)];
-  return {suggested,minimum,range:minimum===1.5?"1.5":"1.2–1.5",leaf:[w/(dual?2:1)-size.leafTrim,h-size.heightTrim],
-    wrap:[w,d-size.front,h],board,recommended:{door:small?1.5:2,mount:h<size.small?2:2.5}};
+  const clear=w-2*door.sideGap;
+  return {suggested,minimum,range:minimum===1.5?"1.5":"1.2–1.5",leaf:[dual?(clear-door.middleGap)/2:clear,h-2*door.endGap],
+    wrap:[w,d-size.front,h],board,recommended:{door:door.standardGauge,mount:h<size.small?2:2.5}};
 }
 export const {slot,defaults:coreDefault,ranges:coreRanges}=profile.structure;
 export const earthStandard={...profile.structure.earthRule,frontPlane:size.front,
@@ -28,7 +30,7 @@ export type XY=[number,number];
 type Gauges=Record<"door"|"mount",number>;
 export type Structure={version:number;origin?:XY;config:Core;fastening?:import("./fastening-layout").Plan;entry?:import("./entry-layout").Plan;controls?:import("./control-layout").Plan;panels?:import("./panel-layout").PanelPlan;width:number;height:number;wrap:number;gauge:Gauges;recommended:Gauges;
   panel:{top:number;bottom:number};locked:(keyof Gauges)[];folded:boolean;studs:XY[];earth:XY;pad:Pad;slots:ReturnType<typeof seats>;issues:string[];
-  studRule?:StudRule;earthRule?:EarthRule;kits:{name:string;perUnit:number;unit:string}[]};
+  outerDoorRule?:OuterDoorRule;studRule?:StudRule;earthRule?:EarthRule;kits:{name:string;perUnit:number;unit:string}[]};
 export function padOf({sealX,sealTop,sealBottom,sealDepth,sealWidth,sealHeight,sealThickness}:Pad):Pad{
   return {sealX,sealTop,sealBottom,sealDepth,sealWidth,sealHeight,sealThickness};
 }
@@ -53,7 +55,7 @@ export function points(w:number,h:number,c:Core=coreDefault):XY[]{
 }
 export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetHole[]=[],wall:{x:number;z:number;diameter:number}[]=[],groups?:FixingPlan):Structure{
   const {width:w,height:h,depth:d}=s;
-  const {recommended}=sizing(s);
+  const {recommended}=sizing(s,source.outerDoorRule);
   const gauge=(k:keyof Gauges)=>source.locked.includes(k)?source.gauge[k]:c[k]||recommended[k];
   const {b:{x:left,z:base,width:pw,height:ph},studs,issues}=mountLayout(s,c,source.studRule);
   const reverse=s.model==="AE-101"&&s.hinge==="right";

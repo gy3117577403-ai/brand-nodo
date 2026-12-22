@@ -119,7 +119,15 @@
       {"name":"国产 9802","fan":"9225","size":92,"pitch":101.5,"bore":6}
     ]
   },
-  "sizing":{"singleMax":800,"doubleMin":1000,"small":600,"shallow":250,"foldAbove":800,
+  "outerDoorRule":{
+    "family":"ae/door/outer","revision":1,"name":"外门板","code":"AE04 / AE05",
+    "scopes":["AE-101:left","AE-101:right","AE-202"],
+    "standardGauge":2,"sideGap":2.5,"endGap":3,"middleGap":5,"returnDepth":15,
+    "lap":15,"lapDepth":21.5,"active":"right","lead":16,"limit":90,
+    "singleMin":250,"singleMax":800,"doubleMin":800,"doubleMax":1200,
+    "source":"AE 箱设计规范 · AE04、AE05 门板及总装图"
+  },
+  "sizing":{"singleMax":800,"doubleMin":800,"small":600,"shallow":250,"foldAbove":800,
     "extraStudAt":600,"mountWidth":55,"mountHeight":35,"front":20,"leafTrim":5,"heightTrim":6},
   "structure": {
     "earthRule": {

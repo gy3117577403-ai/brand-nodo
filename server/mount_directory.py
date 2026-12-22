@@ -221,7 +221,8 @@ def directory(db, company):
     earth_rule = earth_registered(db, company)
     inner_rule = inner_registered(db, company)
     entry_rule = entry_registered(db, company)
-    from mount_stud_rule import lifting_registered, wall_registered
+    from mount_stud_rule import lifting_registered, wall_registered, outer_door_registered
+    outer = outer_door_registered(db, company)
     wall = wall_registered(db, company)
     lift = lifting_registered(db, company)
     flat_rule = flat_entry_registered(db, company)
@@ -231,6 +232,7 @@ def directory(db, company):
                 **({"liftingRule": lift} if lift else {}),
                 **({"flatEntryRule": flat_rule} if flat_rule else {}),
                 **({"studRule": stud_rule} if stud_rule else {}),
+                **({"outerDoorRule": outer} if outer else {}),
                 **({"earthRule": earth_rule} if earth_rule else {}),
                 **({"innerPostRule": inner_rule} if inner_rule else {}),
                 registry=registry.library(reviews.catalog.catalog(db, company), models),

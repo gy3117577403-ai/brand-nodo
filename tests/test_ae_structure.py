@@ -19,7 +19,7 @@ class StructureTests(unittest.TestCase):
         self.sheet = lib.sheet
 
     def test_width_and_height_switches_are_independent(self):
-        for w,h,door,t,folded,count in [(599,599,1.5,2,False,4), (600,600,1.5,2.5,False,6),
+        for w,h,door,t,folded,count in [(599,599,2,2,False,4), (600,600,2,2.5,False,6),
                                         (601,500,2,2,False,6), (500,800,2,2.5,False,4),
                                         (600,801,2,2.5,True,6)]:
             with self.subTest(w=w,h=h):

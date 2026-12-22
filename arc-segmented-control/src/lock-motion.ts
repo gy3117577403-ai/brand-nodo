@@ -1,6 +1,7 @@
 import type { Hand, Mount, Spec } from "./fitting-layout";
 import { previewLimit, type Angles } from "./hinge-layout";
 import { kindOf } from "./lock-pattern";
+import profile from "./ae-linkage.json" with {type:"json"};
 import { rodGuide, rodProfile } from "./ae-linkage";
 
 // Presentation only. Neither the mechanism travel nor the guides are machining dimensions.
@@ -45,7 +46,7 @@ export function advance(p:Pose, goal:Pose, ms:number, independent=false):Pose[] 
   if(goal.release>p.release)travel({...p,release:goal.release});
   if (!independent) {
     // The right leaf seats in front of the return on the left leaf.
-    const lead=16;
+    const lead=profile.outerDoorRule.lead;
     if (goal.left && goal.right && !p.left && p.right<lead) travel({...p,right:lead});
     if (!goal.left && !goal.right && p.left && p.right>=lead) travel({...p,left:0,right:lead});
   }

@@ -232,9 +232,8 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
     :canopy.left!=null?"焊接防雨顶按参数规则定位，安装孔待独立核对":"焊接防雨顶孔距沿用总装，较流程图小 25 mm",undefined,"top");
   for(const v of [...l?.notes??[],...f?.outfit?.notes??[]])report("待核",v);
   for(const q of f?.crossbars?.parts??[])report("待核",q.name+(q.supports?" 侧支承试装":" 仅设安装点")+" · 高 "+q.centre[2]+" mm");
-  const {suggested,minimum}=sizing(s);
+  const {suggested,minimum}=sizing(s,c?.outerDoorRule);
   if(suggested&&suggested!==s.model)report("待核","按柜宽推荐 "+suggested+"，保留当前柜型");
-  if(dual)report("待核","单扇沿用总装宽，较流程图窄 1 mm");
   if(s.height>500&&s.height<600)report("待核","安装板默认 2 mm，分界待核");
   if(c&&[c.wrap,c.panel.top,c.panel.bottom].some(t=>t<minimum||t>1.5))report("待核","围板或顶底板厚度超出推荐范围");
   const kits=[...c?.kits??[],...p?.kits??[],...l?.kits??[],...a?.kits??[],...e?.kits??[],...inner?.kits??[],
