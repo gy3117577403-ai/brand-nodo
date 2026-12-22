@@ -12,7 +12,7 @@ import {actions,blocks,ignored,type Problem} from "./ae-issues";
 import "./ae-workflow.css";
 
 export type CameraState={az:number;pitch:number;zoom:number;x:number;y:number;z:number;focus?:{x:number;y:number}};
-export type ViewMemory={capture?:()=>CameraState;restore?:CameraState};
+export type ViewMemory={capture?:()=>CameraState;restore?:CameraState;startup?:CameraState};
 type Work={visit:(q:Problem)=>void;finish:()=>void;track:(q?:Problem)=>void;openPlate:()=>void;flow:import("./hole-flow").HoleFlow;moving:(on:boolean)=>void;camera:ViewMemory;report:(rows:Note[],records:PriceRecord[])=>void;error:(message:string)=>void;show:()=>void;showIgnored:()=>void;
   next?:Problem;ready:()=>void;issues:Problem[];back:()=>void;fixing?:Problem};
 export const WorkContext=createContext<Work|null>(null);

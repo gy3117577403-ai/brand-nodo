@@ -44,6 +44,7 @@ import { boardRect, mountKey, pinHoles } from "./mount-layout";
 import { manualHoleBoard, sameManualBoard } from "./engineering-manual-opening";
 import { newManualOpening, hasManualPoint, type ManualOpeningForm } from "./engineering-manual-opening-panel";
 import { CabinetPlateView } from "./engineering-plate-view";
+import { restoreCabinet, useUpdateGuard } from "./workspace-update";
 import { useCabinetDraft } from "./engineering-project-draft";
 import {dropLockChoices} from "./assembly-choices";
 import { engineeringSelectPopup, LocalProjectDialog, ProjectPicker } from "./engineering-project-picker";
@@ -206,6 +207,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   specTab: string;
   onSpecTab: (value: string) => void;
 }) {
+  const [restoredView] = useState(()=>restoreCabinet(taskId));
   const [configuration, setConfiguration] = useState<ModelProjectConfiguration | null>(null);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -218,20 +220,23 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   });
   const draftSync = useCabinetDraft(taskId, configuration?.workingDraft);
   const { draft, setDraft } = draftSync;
-  const [showDraftModel, setShowDraftModel] = useState(true);
+  const [showDraftModel, setShowDraftModel] = useState(restoredView?.showDraftModel??true);
   const [requestedMode, setModelMode] = useState<CabinetView>(() =>
-    new URLSearchParams(location.search).get("cabinetView") === "drawings" ? "drawings" : "cabinet");
+    restoredView?.mode??(new URLSearchParams(location.search).get("cabinetView") === "drawings" ? "drawings" : "cabinet"));
   const [generateFor, setGenerateFor] = useState<GeneratedView>();
   const [pendingView, setPendingView] = useState<PendingView>();
   const [generationError, setGenerationError] = useState("");
   const reviewOrigin = useRef<CabinetView>("cabinet");
-  const [doorsOpen, setDoorsOpen] = useState(false);
+  const [doorsOpen, setDoorsOpen] = useState(restoredView?.doorsOpen??false);
   const [inspectDoor, setInspectDoor] = useState(0);
   const [trial,setTrial] = useState<string>();
   const [automatic,setAutomatic] = useState(true);
   const [trialSelection,selectTrial] = useState("");
   const [paperPosition,rememberPaper]=useState<{ref:string;no:string;key:string}>();
-  useEffect(()=>selectTrial(""),[taskId]);
+  useEffect(()=>{
+    selectTrial(restoredView?.id===taskId?restoredView.part:"");
+    if (restoredView?.id===taskId && restoredView.specTab==="stock") onSpecTab("stock");
+  },[taskId]);
   const replaceRef=useRef<(id:string)=>void>(null);
   const [selectedPart, setSelectedPart] = useState<string | null>(null);
   const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
@@ -304,7 +309,19 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const modelMesh = usingPlateReview ? reviewMesh : archiveMesh;
   const visibleFaces = modelMesh.mesh?.faces ?? noFaces;
   const [moving,isMoving]=useState(false);
-  const camera=useRef<ViewMemory>({}).current;
+  const camera=useRef<ViewMemory>({startup:restoredView?.camera}).current;
+  useLayoutEffect(()=>{
+    if(!camera.startup) return;
+    // The catalogue, draft and CAD geometry may mount the scene in stages.
+    // Retain the pose through those rebuilds until the user takes control.
+    const events=["pointerdown","keydown","wheel"];
+    const release=()=>{
+      delete camera.startup;
+      for(const name of events) window.removeEventListener(name,release,true);
+    };
+    for(const name of events) window.addEventListener(name,release,true);
+    return release;
+  },[taskId,camera]);
   const [cutting,setCutting]=useState(false);
   const [checking,check]=useState(0);
   const enough=visibleDraft&&dimensionFields.every(([key])=>+visibleDraft.dimensions[key]>=1&&+visibleDraft.dimensions[key]<=10000)&&
@@ -947,6 +964,29 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     !!(trialSource || (local && revision?.state==="ready") || frozenBom);
   const available=!drawingMode && !holeMode && hasAssembly;
   const trialDimensions = available && automatic && trialSource ? trialSource.dimensions : undefined;
+  useUpdateGuard("cabinet",()=>{
+    if (!configuration || switching || busy || inProgress(working) || inProgress(plateReview??undefined) ||
+        moving || holeImport || waitingApproval || pendingView)
+      return {hold:"当前任务完成后更新"};
+    if (pendingManual || trial!==undefined || repairing || cutting || action || revisionReview || stockDetail)
+      return {hold:"新版就绪，完成当前操作后更新"};
+    if (stale) return {error:"工程基线已变化，已保留本页"};
+    if (draftSync.status==="failed" && !draftSync.retryable)
+      return {error:"暂存失败，已暂停更新"};
+    if (draftSync.status==="saving") return {hold:"等待草稿暂存"};
+    const version=draftSync.version;
+    const view={id:taskId,version,mode:requestedMode,specTab,doorsOpen,showDraftModel,
+      part:trialSelection,camera:camera.capture?.()};
+    return {view,verify:async (signal:AbortSignal)=>{
+      if (!draft && !draftSync.pending()) return;
+      const server=await getModelProject(taskId,signal);
+      if (server.workingDraft.version!==version || server.workingDraft.stale ||
+          server.activeRevision!==configuration.activeRevision)
+        return "另一页已更新工程，已保留本页";
+      if (draftSync.pending() && (await draftSync.flush()===null || draftSync.pending()))
+        return "暂存未完成，已暂停更新";
+    }};
+  });
   function openTrial(id?:string) {
     setShowDraftModel(true);
     setModelMode("cabinet");

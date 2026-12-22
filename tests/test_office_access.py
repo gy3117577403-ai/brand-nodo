@@ -423,6 +423,30 @@ class OfficeAccessTests(unittest.TestCase):
             db.execute("DELETE FROM office_quote_reviewers WHERE account_id=?", (reviewers["sales-b"].id,))
         self.assertEqual(reviewer.request(queue)[0], 403)
 
+    def test_workspace_build_is_authenticated_and_matches_both_pages(self):
+        endpoint = "/api/workspace/build"
+        self.assertEqual(Client(self.origin).request(endpoint)[0], 401)
+        versions = set()
+        actors = set()
+        for username, role, view in (("sales-a", "sales", "dashboard"), ("eng-a", "engineering", "models")):
+            client = self.login(username)
+            code, headers, raw = client.request(endpoint)
+            self.assertEqual(code, 200)
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            stamp = json.loads(raw)
+            self.assertEqual(stamp["role"], role)
+            self.assertRegex(stamp["build"], r"^[a-f0-9]{24}$")
+            versions.add(stamp["build"])
+            actors.add(stamp["actor"])
+            page = client.request("/project-workbench.html?view=" + view)[2].decode()
+            self.assertIn('data-build="' + stamp["build"] + '"', page)
+            self.assertIn('/workbench-update.js?nodo=' + stamp["build"], page)
+            self.assertLess(page.index('/workbench-update.js?'), page.index('project-scope.js?'))
+            self.assertIn('&amp;nodo=' + stamp["build"], page)
+            self.assertEqual(client.request("/workbench-update.js?nodo=" + stamp["build"])[0], 200)
+        self.assertEqual(len(versions), 1)
+        self.assertEqual(len(actors), 2)
+
     def test_office_sales_and_engineering_use_separate_workbench_assets(self):
         sales, engineering = self.login("sales-a"), self.login("eng-a")
         sales_page = sales.request("/project-workbench.html?view=dashboard")

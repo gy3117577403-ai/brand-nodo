@@ -12,6 +12,7 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
   const [error, setError] = useState("");
   const [editCount, recordEdit] = useState(0);
   const edit = useRef({ value: null as CabinetDraft | null, base: undefined as CabinetDraftBase | undefined, count: 0 });
+  const retryable=useRef(false);
   const saved = useRef({ version: -1, count: 0 });
   const writes = useRef<Promise<number | null>>(Promise.resolve(null));
   const emptyHistory=()=>({past:[] as CabinetDraft[],future:[] as CabinetDraft[],field:"",time:0});
@@ -69,6 +70,7 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
         }
         return result.version;
       } catch (cause) {
+        retryable.current=cause instanceof TypeError;
         setStatus("failed");
         setError(explain(cause));
         return null;
@@ -121,6 +123,7 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
     h.field="";
     setDraft(next,undefined,true);
   },[setDraft]);
-  return { draft: value, base, version: saved.current.version, status, error, setDraft, flush, clearAfterSubmit,
+  return { pending:()=>edit.current.count!==saved.current.count, retryable:retryable.current,
+    draft: value, base, version: saved.current.version, status, error, setDraft, flush, clearAfterSubmit,
     replay,canUndo:!!history.current.past.length,canRedo:!!history.current.future.length };
 }

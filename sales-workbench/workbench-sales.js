@@ -418,6 +418,58 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   let outputNatureAction;
   let savingOutput = false;
   let exportingOutput = false;
+
+  // Selection drafts belong to this tab. The update coordinator must never
+  // invoke a quote's save, confirm, review or submit action.
+  const draftFields = new Set();
+  recordContent.addEventListener("input", e => {
+    if (e.target.closest(".sel-page [data-spec]")) draftFields.add(e.target);
+  }, true);
+  window.nodoUpdate?.register("quote", () => {
+    if (savingOutput || exportingOutput || deletingDraft || outputSheet) return { hold: "完成报价操作后更新" };
+    const selection = recordContent.querySelector(".sel-page");
+    if (!selection) return {};
+    if (!selectionControls) return { hold: "正在读取报价" };
+    if (selectionControls.actions?.reload || selectionControls.feedback?.error || reviewControls?.feedback?.error)
+      return { error: "请先核对报价，已保留本页" };
+    const route = new URLSearchParams(location.search);
+    const id = route.get("rid"), line = route.get("line");
+    if (!id || !line || !activeRecordKey?.startsWith(id + ".")) return {hold: "等待报价定位"};
+    const actor = JSON.parse(document.getElementById("nodo-account").textContent);
+    const key = "nodo.selection.edit." + id + (actor.previewAccountSwitch ? "." + actor.id : "");
+    let raw, edits;
+    try {
+      raw = sessionStorage.getItem(key);
+      edits = JSON.parse(raw || "{}");
+    } catch { return {error:"报价暂存不可用，已暂停更新"}; }
+    const current = edits[line];
+    if (selectionControls.actions?.save && !current) return {error:"报价未暂存，已暂停更新"};
+    for (const field of draftFields) {
+      if (!field.isConnected) { draftFields.delete(field); continue; }
+      const keys = field.closest("[data-spec]")?.dataset.spec?.split(" ");
+      if (!keys || !current) return {hold:"等待报价编辑完成"};
+      const values = keys.map(k => String(current.fields[k] ?? ""));
+      const value = field.value;
+      const same = keys.length > 1 ? values.every(Boolean) && values.join("×") === value.replace(/[\sxX*]/g, c => c.trim() ? "×" : "")
+        : keys[0] === "quantity" ? value.trim() && Number(value.replaceAll(",", "")) === Number(values[0])
+        : value === values[0];
+      if (!same || field.validity?.badInput) return {hold:"等待当前输入完成"};
+    }
+    if (!Object.keys(edits).length) return {};
+    return {
+      verify: async signal => {
+        const response = await fetch("/api/selection/quotes/" + encodeURIComponent(id),
+          {cache:"no-store",redirect:"error",signal});
+        if (!response.ok) return "无法核对报价，已保留本页";
+        const doc = await response.json();
+        if (doc.id !== id || doc.hasOfficialVersion || doc.review?.status === "approval" ||
+            Object.entries(edits).some(([k, row]) => !doc.lines.some(l =>
+              l.key === k && l.revision === row.revision && (l.status !== "submitted" || doc.review))))
+          return "另一页已更新报价，已保留本页";
+        if (sessionStorage.getItem(key) !== raw) return "报价正在变化，已暂停更新";
+      },
+    };
+  });
   let recordPath = { code: "", label: "" };
   let disposeDrawing;
   const stagedPreviewByQuote = new Map();
@@ -2183,6 +2235,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   }
 
   function closeRecord() {
+    draftFields.clear();
     activeRecordKey = null;
     disposeRecord?.();
     disposeRecord = undefined;
@@ -2362,6 +2415,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         renderOutputAvailability();
       },
       onChanged(doc, notifyOtherTabs) {
+        if (notifyOtherTabs) draftFields.clear();
         const updated = acceptSelection(doc);
         activeReviewStatus = doc.review?.status;
         const currentLine = doc.lines.find(item => keyFor(item.key) === activeRecordKey);
@@ -2382,6 +2436,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         if (doc.hasOfficialVersion) void restoreDrafts();
       },
       onLine(key) {
+        draftFields.clear();
         const nextLine = selectionLines(quote)?.find(item => item.key === key);
         if (!nextLine) return;
         activeRecordKey = keyFor(key);
