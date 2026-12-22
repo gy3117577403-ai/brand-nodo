@@ -50,23 +50,24 @@ def options(raw):
     return result
 
 
-def gauges(spec, cfg, stock):
+def gauges(spec, cfg, stock, door_rule=None):
     w, h = spec["width"], spec["height"]
-    auto = dict(door=2 if max(w,h) > SIZE["small"] else 1.5, mount=2 if h < SIZE["small"] else 2.5)
+    auto = dict(door=(door_rule or PROFILE["outerDoorRule"])["standardGauge"], mount=2 if h < SIZE["small"] else 2.5)
     chosen = {k: stock.get(k, {}).get("thickness") or cfg[k] or auto[k] for k in auto}
     return auto, chosen
 
 
-def sizing(spec, wrap, panel):
+def sizing(spec, wrap, panel, door_rule=None):
     w, h, d = (spec[k] for k in ("width","height","depth"))
-    model = "AE-101" if w <= SIZE["singleMax"] else "AE-202" if w >= SIZE["doubleMin"] else ""
+    door = door_rule or PROFILE["outerDoorRule"]
+    model = "AE-101" if w < door["doubleMin"] else "AE-202" if w > door["singleMax"] else ""
     dual = spec["model"] == "AE-202"
     low = 1.2 if max(w,h) <= SIZE["small"] and d < SIZE["shallow"] else 1.5
     notes = []
     if model and model != spec["model"]:
         notes.append("按柜宽推荐 "+model+"，保留当前柜型")
-    if dual:
-        notes.append("单扇沿用总装宽，较流程图窄 1 mm")
+    clear = w - 2 * door["sideGap"]
+    leaf_width = (clear - door["middleGap"]) / 2 if dual else clear
     if 500 < h < SIZE["small"]:
         notes.append("安装板默认 2 mm，分界待核")
     if not all(low <= t <= 1.5 for t in (wrap,*panel.values())):
@@ -75,7 +76,7 @@ def sizing(spec, wrap, panel):
     panel_width = round(w - 2 * wrap, 3)
     panel_depth = round(d - SIZE["front"] - wrap - 0.1, 3)
     return dict(model=model, minimum=low, notes=notes,
-                leaf=[w/(2 if dual else 1)-SIZE["leafTrim"],h-SIZE["heightTrim"]],
+                leaf=[leaf_width,h-2*door["endGap"]],
                 wrap=[w,d-SIZE["front"],h],
                 **{k:[panel_width, panel_depth] for k in panel})
 
@@ -144,7 +145,8 @@ def plan(sheet, config, manual=(), stock=None):
     cfg = config.get("structure", DEFAULT)
     w, h, d = (spec[k] for k in ("width", "height", "depth"))
     wrap = stock.get("wrap", {}).get("thickness", spec["thickness"])
-    recommended, gauge = gauges(spec, cfg, stock)
+    door_rule = sheet.get("outerDoorRule")
+    recommended, gauge = gauges(spec, cfg, stock, door_rule)
     folded = cfg["fold"] == 2 if cfg["fold"] else h > SIZE["foldAbove"]
     rule = sheet.get("studRule") or mount_stud_rule.standard()
     positions = studs(w, h, cfg, rule)
@@ -208,7 +210,8 @@ def plan(sheet, config, manual=(), stock=None):
     faults.extend(s["issue"] for s in slots if s["issue"])
     panel = {k:stock.get(k, {}).get("thickness", spec["thickness"]) for k in ("top","bottom")}
     return dict(version=1, config=cfg, width=pw, height=ph, **({"origin":[left,base]} if "mounting" in cfg else {}),
-                wrap=wrap, gauge=gauge, recommended=recommended, sizing=sizing(spec, wrap, panel),
+                wrap=wrap, gauge=gauge, recommended=recommended, sizing=sizing(spec, wrap, panel, door_rule),
+                **({"outerDoorRule":door_rule} if door_rule else {}),
                 locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z],
                 pad=pad, slots=slots, issues=list(dict.fromkeys(faults)),
                 panel=panel, **({"studRule":rule} if "studRule" in sheet else {}),

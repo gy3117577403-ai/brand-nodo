@@ -13,6 +13,7 @@ import type {Changes} from "./review-pose";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {refs} from "./control-layout";
 import {locationName} from "./mount-placement";
+import {registeredTrial} from "./fixing-layout";
 import type {Directory} from "./mount-directory-data";
 
 export const labels:Record<string,string>={"AE-101:left":"单门左开","AE-101:right":"单门右开","AE-202":"双开门",reference:"关联参考"};
@@ -55,7 +56,8 @@ export async function loadLibrary(signal:AbortSignal){
     if(!p||!directory.links.groups[id]||Object.keys(cases).some(scope=>{
       const model=scope.split(":")[0];
       const assigned=scope==="reference"||p.targets?.some(t=>t==="*"||t===model||t===info.cabinetIndex[model]?.parent);
-      return !assigned||!directory.links.places[id+"@"+scope];
+      const trial=info.cabinetIndex[model]?.active&&registeredTrial(p,scope,directory);
+      return !(assigned||trial)||!directory.links.places[id+"@"+scope];
     })||
        Object.values(cases).some(c=>(p.version??null)!==c.version||(p.fitting?.revision??0)!==c.rule))
       throw new Error("读取期间物料版本有变化，请刷新。");

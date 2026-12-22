@@ -4,6 +4,7 @@ import type {Sheet} from "./bom-data";
 import {materialRequest} from "./price-library-api";
 import {Value,Switch} from "./fitting-controls";
 import {presets,type Spec} from "./fitting-layout";
+import {sizing,type OuterDoorRule} from "./structure-layout";
 import {StructureStage} from "./structure-stage";
 import type {EarthRule,EarthSide,Structure} from "./structure-layout";
 import {EarthReadout} from "./earth-stud";
@@ -112,5 +113,40 @@ export function StudLibrary({rule,scopes,alone}:{rule:LibraryRule;scopes:string[
   return <details name="mount-structure-rule" className="stud-result" onToggle={e=>expand(e.currentTarget.open)}>
     <summary><Crosshair size={16}/>{rule.name} · {rule.code}</summary>
     {open&&<StudPreview rule={rule} scopes={scopes}/>}
+  </details>;
+}
+
+export function OuterDoorLibrary({rule,scopes,alone}:{rule:OuterDoorRule;scopes:string[];alone:boolean}){
+  const available=rule.scopes.filter(k=>!scopes.length||scopes.includes(k));
+  const [selected,select]=useState(available[0]);
+  const key=available.includes(selected)?selected:available[0];
+  const [size,resize]=useState<Partial<Pick<Spec,"width"|"height">>>({});
+  const spec={...cabinets[key][0],...size},dual=spec.model==="AE-202";
+  const [w,h]=sizing(spec,rule).leaf;
+  const content=<div className="stud-library">
+    <div className="stud-bar">
+      <Switch label="适用柜型" items={available.map(k=>[k,cabinets[k][1]])} active={key}
+        pick={k=>{select(k);resize({});}}/>
+      <div className="fit-dims">
+        <label>宽<Value label="柜体宽度" value={spec.width} min={dual?rule.doubleMin:rule.singleMin}
+          max={dual?rule.doubleMax:rule.singleMax} change={v=>resize({...size,width:v})}/></label>
+        <label>高<Value label="柜体高度" value={spec.height} min={300} max={1200} change={v=>resize({...size,height:v})}/></label>
+        <span>mm</span>
+      </div>
+    </div>
+    <section className="stud-readout">
+      <header><strong>{rule.name} · {dual?"每扇":"单扇"}</strong><b>{w} × {h} mm</b></header>
+      <dl>
+        <div><dt>宽 × 高</dt><dd>({dual?"W/2":"W"} − {dual?rule.sideGap+rule.middleGap/2:2*rule.sideGap}) × (H − {2*rule.endGap})</dd></div>
+        <div><dt>标准板厚</dt><dd>{rule.standardGauge.toFixed(1)} mm · 特殊订单可指定</dd></div>
+        <div><dt>门缝</dt><dd>左右各 {rule.sideGap}，上下各 {rule.endGap}{dual&&`，中缝 ${rule.middleGap}`} mm</dd></div>
+        <div><dt>折边</dt><dd>{rule.returnDepth} mm{dual&&` · 左门搭边 ${rule.lap} mm，深 ${rule.lapDepth} mm`}</dd></div>
+        <div><dt>开门</dt><dd>{dual?`右门先开 ${rule.lead}°，关门时左门先合 · `:cabinets[key][1]+" · "}{rule.limit}°</dd></div>
+      </dl>
+      <details><summary>规则依据</summary><p>{rule.source} · V{rule.revision}</p></details>
+    </section>
+  </div>;
+  return alone?content:<details name="mount-structure-rule" className="stud-result">
+    <summary><Crosshair size={16}/>{rule.name} · {rule.code}</summary>{content}
   </details>;
 }

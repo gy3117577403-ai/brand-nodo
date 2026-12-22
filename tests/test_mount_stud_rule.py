@@ -26,6 +26,31 @@ class StudRuleTests(unittest.TestCase):
             self.db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,'0','','',1,0)",
                             (self.company,"plate","accessory",json.dumps(plate)))
 
+    def test_outer_leaf_rule_gaps_handover_and_project_stock(self):
+        db = self.db
+        self.assertIsNone(rules.outer_door_registered(db, self.company))
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            rule = rules.register_outer_door(db, self.company, "test", "2026-12-23")
+            self.assertEqual(rules.register_outer_door(db, self.company, "test", "2026-12-23"), rule)
+        self.assertEqual(mount_directory.directory(db, self.company)["outerDoorRule"], rule)
+        self.assertEqual((rule["active"],rule["lead"],rule["limit"]), ("right",16,90))
+        for model,side,w,h in (("AE-101","left",380,300),("AE-101","right",600,600),
+                               ("AE-101","right",800,800),("AE-202","both",800,800),
+                               ("AE-202","both",1000,700),("AE-202","both",1200,1000)):
+            dual = model=="AE-202"
+            spec = dict(fixture.SPEC,model=model,width=w,height=h,hinge=side,door="double" if dual else "single")
+            plan = self.lib.sheet(spec=spec,price=False)["structurePlan"]
+            self.assertEqual(plan["outerDoorRule"], rule)
+            self.assertEqual(plan["gauge"]["door"], 2)
+            width,height = plan["sizing"]["leaf"]
+            self.assertEqual((width * (2 if dual else 1) + (10 if dual else 5), height + 6), (w,h))
+            if w == 800:
+                self.assertFalse(plan["sizing"]["model"])
+        for custom,stock,target in ((1.5,{},1.5),(2,{"door":{"thickness":1.5}},1.5)):
+            auto,chosen = ae_structure.gauges(spec,dict(ae_structure.DEFAULT,door=custom),stock,rule)
+            self.assertEqual((auto["door"],chosen["door"]), (2,target))
+
     def register(self):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")

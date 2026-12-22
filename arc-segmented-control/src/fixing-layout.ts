@@ -4,6 +4,19 @@ import {mm} from "./ae-linkage";
 import type {CabinetHole} from "./engineering-api";
 import type {Spec, Mount} from "./fitting-layout";
 
+import type {PriceRecord} from "./price-library-api";
+
+// The review index includes registered engineering trials in addition to catalog targets.
+// Mirror the exact model/version predicates without extending the commercial catalog.
+export function registeredTrial(p:PriceRecord,scope:string,{wallRule:wall,liftingRule:lift}:{wallRule?:WallRule;liftingRule?:LiftingRule}){
+  if(!p.selectable)return false;
+  if(wall?.scopes.includes(scope)&&p.version===wall.modelVersion&&p.code===p.modelCode&&p.meshUrl&&
+      wall.variants.some(v=>v.code===p.code))return true;
+  return scope==="AE-202"&&!!lift?.scopes.includes(scope)&&p.version===lift.modelVersion&&
+    !!p.targets?.includes("AE-101")&&((p.code===lift.code&&p.modelCode==="AE-PUR-"+p.code)||
+      (p.code===lift.plate&&p.modelCode===p.code));
+}
+
 export type WallRule=typeof profile.wallRule;
 export type WallVariant=WallRule["variants"][number];
 export const wallCodes=profile.wallRule.variants.map(v=>v.code);
