@@ -113,9 +113,6 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
       pin(root, x,d-33,z,3.5,4,rail);
     }
   }
-  for (const z of [56, h-56]) for (const x of [58, w-58]) {
-    pin(root,x,18,z,5,15,fold);
-  }
 }
 function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean, customSeal:boolean) {
   const { width: w, height: h } = panelSize(spec);
@@ -151,8 +148,6 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
     const layer=frame(spec,spec.model==="AE-202"&&hand==="right"?"door_right":"door");
     braces(layer,spec,spec.structure.panels.config);group.add(layer);
   }
-  const stud = hand === "left" ? 53 : w-53;
-  pin(group,stud,10,51,5,17,"#bda16a");
 }
 export type Doors = Partial<Record<Hand, T.Group>>;
 export function matchesCabinet(spec: Spec, source?: MeshData): source is MeshData {
