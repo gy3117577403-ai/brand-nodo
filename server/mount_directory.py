@@ -221,9 +221,12 @@ def directory(db, company):
     earth_rule = earth_registered(db, company)
     inner_rule = inner_registered(db, company)
     entry_rule = entry_registered(db, company)
+    from mount_stud_rule import lifting_registered
+    lift = lifting_registered(db, company)
     flat_rule = flat_entry_registered(db, company)
     return dict(groups=data["groups"], places=data["places"], links=links,
                 **({"entryRule": entry_rule} if entry_rule else {}),
+                **({"liftingRule": lift} if lift else {}),
                 **({"flatEntryRule": flat_rule} if flat_rule else {}),
                 **({"studRule": stud_rule} if stud_rule else {}),
                 **({"earthRule": earth_rule} if earth_rule else {}),

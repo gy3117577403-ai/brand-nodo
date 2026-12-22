@@ -124,7 +124,8 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     if (live.version!==row.modelVersion || live.modelCode!==row.modelCode || live.code!==row.code) {
       fail("模型版本不一致"); continue;
     }
-    if (live.applicable===false && live===latest && !localRoof(row)) {
+    if (live.applicable===false && live===latest && !localRoof(row) &&
+        !(fix?.liftingRule && [fix.liftingRule.code,fix.liftingRule.plate].includes(row.code))) {
       fail("当前柜型未关联该配件"); continue;
     }
     if (live.applicable!=null && !live.fitting && !row.fitting) { fail("缺少对应的装配规则"); continue; }

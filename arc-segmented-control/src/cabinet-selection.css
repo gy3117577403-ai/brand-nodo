@@ -170,6 +170,7 @@
   .cp-search { flex:1; }
   .cp-results { flex:1; }
   .cp-preview { display: block; overflow: auto; }
+  .cp-preview-stage:has(.cp-scene[data-lift]) { min-height: 320px; }
   .cp-preview-stage { height: clamp(260px,43dvh,420px); }
   .cp-facts { overflow: visible; }
   .cp-detail { padding: 10px 14px; }
@@ -197,6 +198,7 @@
   .cp-view-actions button { padding-inline: 7px; }
 }
 @container cp-scene (max-width: 716px) {
+  .cp-scene[data-lift] .fit-stage,
   .cp-scene .fit-stage:has(.lock-views) { top: 43px; }
   .cp-scene .fit-stage:has(.lock-views) ~ .cp-view-actions { left: 8px; top: 5px; }
 }

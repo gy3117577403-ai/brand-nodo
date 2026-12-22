@@ -95,11 +95,26 @@ test("铰链管受实际铰链数限制，双门铰链数量成对调整",()=>{
   assert.deepEqual(d.parts,[]);
 });
 
-test("吊环互斥时仅预演换装，保留原工程防雨顶，双门不提供吊环",()=>{
+test("吊环互斥时仅预演换装，保留原工程防雨顶，未登记时双门不提供吊环",()=>{
   const {d,sheet,items}=example();
   const [entry]=items([eye]);
   assert.equal(entry.swap,true);
   assert.deepEqual(purchasePatch(d,sheet,entry,2).parts.map(p=>p.code),[eye.code]);
   assert.deepEqual(d.parts,[roof]);
   assert.equal(example(true).items([eye])[0].state,"不适用");
+});
+
+test("已登记的双门工程按柜高试装配对吊环，禁止单只及错误材质",()=>{
+  const {d,sheet,items}=example(true);
+  sheet.liftingRule={code:eye.code,modelVersion:1,minHeight:1000,maxHeight:1200,quantity:2};
+  const part={...eye,applicable:false};
+  assert.equal(items([part])[0].state,"尺寸不符");
+  d.dimensions.height="1000";
+  sheet.spec.height=1000;
+  const [entry]=items([part]);
+  assert.equal(entry.state,"可试装");
+  assert.deepEqual(purchaseLimits(part,sheet),{min:2,step:1,max:2});
+  assert.throws(()=>purchasePatch(d,sheet,entry,1));
+  assert.equal(purchasePatch(d,sheet,entry,2).parts[0].perUnit,2);
+  assert.equal(items([{...part,specification:"不锈钢配置"}])[0].state,"不适用");
 });

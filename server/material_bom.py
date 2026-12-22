@@ -455,7 +455,7 @@ def select_door_lock(edits, lock, base, spec, info, items, prices):
 
 
 def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
-            sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False):
+            sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False, lifting_trial=False):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
@@ -469,6 +469,12 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
         if key in items and part.get("mountRevision") and items[key].get("version")==part.get("version"):
             items[key]["mountRevision"] = part["mountRevision"]
     spec = standards.parameters(info, data.get("spec"))
+    lift = None
+    if lifting_trial and spec["model"] in ("AE-101", "AE-202"):
+        import ae_lifting
+        from mount_stud_rule import lifting_registered
+        lift = lifting_registered(db, company)
+        ae_lifting.prepare(items, spec["model"], lift)
     for part in project_parts:
         local = ae_fixings.ae_outfit.cabinet_install(part, spec["model"])
         if local:
@@ -541,6 +547,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
                   changes=changes(base, latest), comparison=comparison, document=key, title=title,
                   revision=revision, units=units, spec=spec, actor=actor, baseline=base["rows"],
                   cabinet=cabinet)
+    if lift:
+        result["liftingRule"] = lift
     rules = material_catalog.fittings.attach_assembly(db, company, result, items)
     if rules is not None:
         if trial_item:

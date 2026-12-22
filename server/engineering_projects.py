@@ -614,7 +614,8 @@ def preview_assembly(db, company, member, reference, data):
     manual = hole_checks.active(draft)
     active = active_model(db, row, task)
     _, _, _, proposal, parts = draft_inputs(db, row if row is not None else task, task, active, draft)
-    material_catalog.validate_parts(db, company, proposal, [p for p in parts if not p.get("cabinetMount")])
+    material_catalog.validate_parts(db, company, proposal, [p for p in parts if not p.get("cabinetMount")],
+                                    independent=task is None)
     original = {}
     if task is not None and engineering.configuration_packet(task).get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])
@@ -680,7 +681,8 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     baseline, orig, dims, proposal, selected = draft_inputs(db, row, task, active, draft)
     parts = assembly.placement(task if task is not None else row, proposal, dims, selected, local=task is None, db=db,
                                boxes=(draft.get("fixingSettings") or {}).get("structure", {}).get("fastening", {}).get("boxes", ()))
-    material_catalog.validate_parts(db, row["company"], proposal, [p for p in parts if not p.get("cabinetMount")])
+    material_catalog.validate_parts(db, row["company"], proposal, [p for p in parts if not p.get("cabinetMount")],
+                                    independent=task is None)
     holes = hole_checks.active(draft)
     need(len(holes) <= hole_checks.CAD_LIMIT, "本次加工超过 300 孔，请停用部分孔位后继续。")
     cabinet.check_linked_removals(db, active, holes, workspace=task is None)

@@ -50,6 +50,7 @@ export type Sheet = Omit<Draft, "steps"> & {
   holeFindings?:import("./hole-policy").Finding[];
   assemblyChanges?:(import("./engineering-api").AssemblyAction & {slot:string;label:string})[];
   structurePlan?:import("./structure-layout").Structure;
+  liftingRule?:import("./fixing-layout").LiftingRule;
   fixingPlan?:import("./fixing-layout").FixingPlan;
   hingePlan?:import("./hinge-layout").HingePlan;
   lockPlan?:import("./lock-pattern").LockPlan[];

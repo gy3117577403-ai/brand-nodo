@@ -104,9 +104,22 @@ def incompatible(db, company, fields, ids):
     return [key for key in ids if not matches(states.get(key, {}).get("targets", []), ctx)]
 
 
-def validate_parts(db, company, fields, parts):
+def validate_parts(db, company, fields, parts, *, independent=False):
     names = {p["id"]: p["name"] for p in parts}
     invalid = list(incompatible(db, company, fields, names))
+    if invalid and independent and fields.get("model") == "AE-202":
+        import ae_lifting
+        import material_standards
+        from mount_stud_rule import lifting_registered
+        rule = lifting_registered(db, company)
+        if rule:
+            items = material_standards.inventory(db, company)
+            ae_lifting.prepare(items, fields["model"], rule)
+            for part in parts:
+                item = items.get(part["id"], {})
+                if (part["id"] in invalid and item.get("liftingTrial") and item["code"] == rule["code"]
+                        and part.get("version") == item["version"]):
+                    invalid.remove(part["id"])
     if invalid:
         info = catalog(db,company)
         for part in parts:

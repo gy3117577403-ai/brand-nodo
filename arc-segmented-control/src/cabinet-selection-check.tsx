@@ -44,7 +44,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     // in the full catalog, but only offer a real candidate returned for this project.
     const scope={model:d.model};
     const other=kind==="auxiliary"?"accessory":"auxiliary";
-    Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),loadPrices(other,scope,signal),
+    Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),loadPrices(other,purchase&&d.model==="AE-202"?undefined:scope,signal),
       purchase?previewAssembly(project,purchase,signal):undefined,
       !purchase&&roofMount?materialRequest<Directory>("mount-directory",undefined,signal):undefined])
       .then(([all,scoped,related,sheet,registry])=>{
@@ -117,6 +117,17 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     advice.add("资料盒当前仅定位，请在整柜中核对固定方式。");
   }
   const selected=sheet.rows.find(r=>r.id===p.id&&!r.depth);
+  if(input.entry.lift){
+    const r=input.entry.lift, fix=sheet.fixingPlan;
+    const pts=fix?.stations.filter(v=>v.kind==="ring")??[];
+    const pair=plan.mounts.filter(m=>m.hardware==="plate");
+    if(!fix?.liftingRule||JSON.stringify(fix.liftingRule)!==JSON.stringify(r)||pts.length!==r.quantity||
+      pair.length!==r.quantity||pts.some((p,i)=>p.issue||p.diameter!==r.bore||
+        Math.abs(p.x-(i?sheet.spec.width-r.side:r.side))>.01||Math.abs(p.y-(sheet.spec.depth+r.frontAllowance)/2)>.01||
+        !pair.some(m=>m.fix?.x===p.x&&m.fix?.y===p.y)||!["new","manual"].includes(p.source)))
+      problems.add("请核对吊环版次、两处试装孔和加强板同轴位置。");
+    advice.add(r.pending.join("、")+"待核。");
+  }
   if(input.entry.bottom){
     const bottom=sheet.structurePlan?.entry;
     if(bottom?.standard?.code!==p.code||bottom.rule?.revision!==p.version||
@@ -178,7 +189,7 @@ async function check(input:TestInput,signal:AbortSignal) {
     change={};
   }else if(entry.p.kind==="auxiliary"){
     if(!input.baseline)throw Error("尚未取得本柜采购件清单。");
-    change=purchasePatch(draft,input.baseline,entry,qty,replaceId);
+    change=entry.lift&&entry.installed?{}:purchasePatch(draft,input.baseline,entry,qty,replaceId);
   }else if(entry.bottom){
     change=changeBottom(draft,entry.bottom);
   }else if(entry.roofMode){
@@ -241,6 +252,17 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
   const ruler=useMemo(()=>{
     if(!field||!result)return;
     const entry=result.sheet.structurePlan?.entry;
+    const lift=result.sheet.fixingPlan?.liftingRule;
+    if(input.entry.lift&&lift){
+      const {width:w,height:h,depth:d}=result.sheet.spec;
+      const x=lift.side,y=(d+lift.frontAllowance)/2;
+      const a:[number,number,number]=[x,y,h],b:[number,number,number]=[w-x,y,h];
+      const line:import("./cabinet-measure").Callout={key:field,angle:[.08,1.27],supports:true,
+        a,b,label:"孔距 "+(w-2*x)+" mm",dots:[a,b],box:[[0,0,h-6],[w,d,h+60]]};
+      if(field==="front"){line.b=[x,0,h];line.label="距柜前 "+y+" mm";}
+      if(field==="seat"){line.b=[0,y,h];line.label="距侧边 "+x+" mm";}
+      return {...line,layer};
+    }
     const value=input.entry.bottom&&entry?.standard?measureBottom(entry,field):result.roof?measureRoof(result.roof,field):measurePost(result.sheet,field);
     return value&&{...value,layer};
   },[field,result,input.entry.bottom]);
@@ -250,7 +272,7 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
     <span>{error}</span><Button size="sm" variant="secondary" onClick={test.retry}><RotateCcw size={14}/>重新检查</Button></div>;
   if(!result||!ready&&!test.adjusting)return <div role="status" className="cp-empty">{result?"正在加载整柜模型…":"正在核对本柜安装位置…"}</div>;
   const {plan,sheet,conflicts}=result;
-  const target=plan.mounts.filter(m=>inner?!!m.inner:m.material.id===p.id);
+  const target=plan.mounts.filter(m=>input.entry.lift?m.fix?.kind==="ring":inner?!!m.inner:m.material.id===p.id);
   const picked=plan.mounts.find(m=>m.id===choice);
   const ids=ruler?target.map(m=>m.id):picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
   const selected=plan.mounts.find(m=>m.id===ids[0]);
@@ -264,7 +286,7 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
     zoom(v=>v+1);
   };
   const transparent=through??!!ruler?.supports;
-  return <div className="cp-scene auto-canvas" aria-label="整柜试装预览">
+  return <div className="cp-scene auto-canvas" data-lift={input.entry.lift?true:undefined} aria-label="整柜试装预览">
     <FittingStage spec={plan.spec} mounts={plan.mounts} assets={assets} selected={selected} select={id=>{measure?.();pick(id);}}
       open={inner?true:door??(!!input.spaceOnly||!!inside)} setOpen={setDoor} onOuterReady={inner?outerReady:undefined}
       innerView={inner?{mode:"cabinet",pivot:inner.pivot,angle:openReady&&!field?Math.min(angle,result.swing?.limit??0):0}:undefined} linkage={sheet.linkage?.settings} linked={!!sheet.hingePlan}

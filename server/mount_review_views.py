@@ -188,7 +188,8 @@ def horizontal(sheet, row, w, h, d):
     face = panel(("顶板" if top else "底板")+" · 俯视","top" if top else "bottom",pw,pd,points,vertical="距前沿")
     return view(kind, "底座孔位" if kind == "cover" else "联动孔位", seats,[face],
                 "盖板随窗口定位，显示底座与柜体连接孔。" if kind == "cover" else
-                "从上向下看，门侧在下方。尺寸从板面边缘量取。",
+                ("M12 吊环 R1 · 2 件配 2 块加强板，左右各 50 mm，进深 (D+20)/2。与两款防雨顶互斥。孔位、锁紧螺母及承载能力待核。"
+                 if plan.get("liftingRule") and kind in ("ring", "plate") else "从上向下看，门侧在下方。尺寸从板面边缘量取。"),
                 related=related,kits=kits,turn=None if kind=="cover" else 5,step=1,
                 parent=target["item"] if kind=="cover" else None)
 

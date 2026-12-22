@@ -8,7 +8,8 @@ export function dragMount(spec:Spec,f:Fixing,edit:(v:Fixing)=>void) {
   return (m:Mount,x:number,y:number,snap:boolean)=>{if(m.fix)edit(dragFixing(f,spec,m.fix,x,y,snap));};
 }
 
-export function FixControls({selected,mounts,settings,edit,pick,problem}:{
+export function FixControls({selected,mounts,settings,edit,pick,problem,trial}:{
+  trial?:boolean;
   selected:Mount; mounts:Mount[]; settings:Fixing; edit?:(next:Fixing)=>void; pick:(id:string)=>void;problem?:string;
 }) {
   const at=selected.fix!, {kind,index:i}=at;
@@ -19,7 +20,7 @@ export function FixControls({selected,mounts,settings,edit,pick,problem}:{
   const shift=(patch:Partial<typeof p>)=>edit?.(adjustPoint(settings,kind,i,patch));
   const set=(patch:Partial<typeof group>)=>edit?.({...settings,[kind]:{...group,...patch}});
   const status=at.source==="manual"?"沿用手动孔 "+at.holeId:at.source==="native"?"沿用背板原孔":
-    at.source==="new"?(wall?"背板开孔":"顶板开孔"):"不开新孔";
+    at.source==="new"?(wall?"背板开孔":trial?"顶板拟孔":"顶板开孔"):"不开新孔";
   const warning=selected.issue||problem;
   return <div className="fix-panel">
     <div className="fix-row"><strong>{wall?"背面安装点":reinforced?"吊环与加强板":"吊环安装点"}</strong>
@@ -31,7 +32,7 @@ export function FixControls({selected,mounts,settings,edit,pick,problem}:{
       {parts.map(m=><button key={m.id} type="button" aria-pressed={m.index===i}
         onClick={()=>pick(m.id)}>{wall?cornerNames[m.index]:centered?"居中":m.index?"右侧":"左侧"}</button>)}
     </div>
-    <fieldset disabled={!edit}>
+    {trial?<div className="fix-row">距侧边 {p.a} mm · 距柜前 {at.y} mm</div>:<fieldset disabled={!edit}>
       <div className="fix-fields">
         <label>{centered?"水平居中":"距侧边"}<span>{centered?"自动":<><Value label="距侧边" min={0} value={p.a} change={a=>shift({a})}/>mm</>}</span></label>
         <label>{wall?(i<2?"距上边":"距下边"):"前后偏移"}<span><Value label={wall?"距上下边":"前后偏移"}
@@ -49,7 +50,7 @@ export function FixControls({selected,mounts,settings,edit,pick,problem}:{
             min={wall?8:12} max={wall?selected.material.code===wallCodes[1]?10.2:9:13.5} change={diameter=>set({diameter})}/>mm</span>
         </label>}
       </details>
-    </fieldset>
+    </fieldset>}
     <div className="fix-result" data-warning={!!warning||undefined} role="status">
       {warning?<><CircleAlert/>{warning}</>:<><Check/>{status}{at.source!=="off"?" · Ø"+at.diameter+" mm":""}</>}
     </div>

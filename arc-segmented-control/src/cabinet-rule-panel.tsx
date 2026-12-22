@@ -76,6 +76,31 @@ export function AssemblyRulePanel({input,test,measure,field}:{input:TestInput;te
   const blocked=!!result?.problems.length;
   const pending=!!result?.advice.length;
   const state=error?"检查失败":blocked?"装配受阻":!ready?"核对中":pending?"仍需核对":roofMode==="fitted"?"装配通过":"试装通过";
+  if(entry.lift){
+    const r=entry.lift, {width,height,depth}=draft.dimensions;
+    return <div className="cpr-panel">
+      <header><div><h3>{r.name}</h3><span className="cp-code">{p.specification} · 试装 R{r.revision}</span></div>
+        <span className="cp-status" data-tone={error||blocked?"red":"amber"}>{state}</span></header>
+      {blocked&&<div className="cp-warn" role="alert">{result?.problems.join(" · ")}</div>}
+      {entry.swap&&<div className="cp-advice">应用后移出本柜防雨顶，保留手工孔。</div>}
+      <section><h4><MapPin/>安装位置</h4>
+        <Facts lines={[[draft.model==="AE-202"?"双开门试装":"重型箱体",height+" mm · 顶板两侧"],
+          ["适用柜高",r.minHeight+"–"+r.maxHeight+" mm"],["安装面","吊环朝上 · 加强板贴内侧"]]}/></section>
+      <section><h4><ScanLine/>尺寸规则</h4>
+        <DimensionRows field={field} measure={measure} lines={[
+          {key:"seat",name:"距侧边",formula:"左右等距",value:r.side},
+          {key:"pitchX",name:"左右孔距",formula:"W − "+2*r.side,value:+width-2*r.side},
+          {key:"front",name:"距柜前",formula:"(D + "+r.frontAllowance+") / 2",value:(+depth+r.frontAllowance)/2}
+        ]}/></section>
+      <section><h4><Layers3/>连接及配套</h4>
+        <Facts lines={[["顶板拟孔",r.quantity+" × Ø"+r.bore+" mm"],["加强板",r.quantity+" × Φ"+r.plateSize.join(" × ")+" mm"],
+          ["互斥","焊接式、FJD1 防雨顶"]]}/></section>
+      <section className="cpr-inspect"><h4><CheckCircle2/>装配检查</h4>
+        {ready&&!blocked&&<div className="cpr-checks"><span><CheckCircle2/>两处同轴</span><span><CheckCircle2/>未发现干涉</span></div>}
+        <div className="cp-advice">{r.pending.join("、")}待核。仅供试装，不可吊装或加工。</div></section>
+      <details><summary>技术资料</summary><Facts lines={[["采购件",r.code],["加强板",r.plate],["依据","AE 机箱结构流程图 · 箱体"]]}/></details>
+    </div>;
+  }
   if(entry.bottom){
     const data=result?.sheet.structurePlan?.entry,r=data?.rule,t=data?.standard;
     return <div className="cpr-panel">
