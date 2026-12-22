@@ -1198,7 +1198,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
-          <CabinetParts lifting={reviewSheet?.fixingPlan?.liftingRule} bottom={bottomPart((visibleDraft??revision)?.fixingSettings?.structure?.entry,
+          <CabinetParts wall={reviewSheet?.fixingPlan?.wallRule} lifting={reviewSheet?.fixingPlan?.liftingRule} bottom={bottomPart((visibleDraft??revision)?.fixingSettings?.structure?.entry,
             (visibleDraft??spec).model,+(visibleDraft??spec).dimensions.width)} pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft,roofMount,apply:edit}:undefined}
             replaceRef={replaceRef} onTrial={openTrial} onLocateFix={id=>{
             setShowDraftModel(true);setModelMode("cabinet");setAutomatic(true);selectTrial(id);

@@ -32,7 +32,7 @@ export function FixControls({selected,mounts,settings,edit,pick,problem,trial}:{
       {parts.map(m=><button key={m.id} type="button" aria-pressed={m.index===i}
         onClick={()=>pick(m.id)}>{wall?cornerNames[m.index]:centered?"居中":m.index?"右侧":"左侧"}</button>)}
     </div>
-    {trial?<div className="fix-row">距侧边 {p.a} mm · 距柜前 {at.y} mm</div>:<fieldset disabled={!edit}>
+    {trial?<div className="fix-row">距侧边 {p.a} mm · {at.wallSeat?"离墙 "+at.wallSeat.gap:"距柜前 "+at.y} mm</div>:<fieldset disabled={!edit}>
       <div className="fix-fields">
         <label>{centered?"水平居中":"距侧边"}<span>{centered?"自动":<><Value label="距侧边" min={0} value={p.a} change={a=>shift({a})}/>mm</>}</span></label>
         <label>{wall?(i<2?"距上边":"距下边"):"前后偏移"}<span><Value label={wall?"距上下边":"前后偏移"}

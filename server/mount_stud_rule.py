@@ -92,6 +92,19 @@ def register_flat_entry(db, company, actor, now):
     return _register_structure(db, company, actor, now, AE_PROFILE["flatEntryRule"], flat_entry_registered)
 
 
+def wall_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["wallRule"], "背板壁挂件")
+
+
+def register_wall(db, company, actor, now):
+    import ae_wall
+    rule = AE_PROFILE["wallRule"]
+    rows = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND archived=0 AND kind='accessory'", (company,))
+    codes = [v["code"] for raw, in rows if (v := ae_wall.variant(json.loads(raw), rule))]
+    need(sorted(codes) == sorted(v["code"] for v in rule["variants"]), "请核对三款壁挂件及模型版本。", 409)
+    return _register_structure(db, company, actor, now, rule, wall_registered)
+
+
 def lifting_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["liftingRule"], "M12 吊环")
 

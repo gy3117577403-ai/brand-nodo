@@ -19,7 +19,7 @@ export function FixingStudio({initial,start,records,close}:{
   const [spec,setSpec]=useState<Spec>({...initial,height:Math.max(initial.height,1000),
     ...(lift&&initial.model!=="AE-101"?{model:"AE-101",width:600}:{})});
   const [active,select]=useState<Family>(lift?"ring":"wall");
-  const [variant,choose]=useState(start?.code===wallCodes[1]?1:0);
+  const [variant,choose]=useState(Math.max(0,wallCodes.indexOf(start?.code??"")));
   const [point,index]=useState(0);
   const [includeLift,include]=useState(lift);
   const [plate,focusPlate]=useState(start?.code===plateCode);
@@ -126,7 +126,7 @@ export function FixingStudio({initial,start,records,close}:{
             {active==="wall"?<div className="fix-models" role="group" aria-label="壁挂件款式">
               {walls.map((m,i)=><button type="button" key={i} aria-pressed={i===variant} disabled={!m} onClick={()=>{choose(i);say("");}}>
                 {m?.imageUrl&&<img src={assetUrl(m.imageUrl)} alt=""/>}
-                <span>{i?"蝴蝶型 40":"蝴蝶型"}</span></button>)}
+                <span>{i===2?"小壁挂孔件":i?"蝴蝶型 40":"蝴蝶型"}</span></button>)}
             </div>:<div className="fix-kit">
               {mounts.filter(m=>m.index===0&&m.fix?.kind==="ring").map(m=>
                 <button key={m.id} type="button" aria-pressed={selected?.hardware===m.hardware}

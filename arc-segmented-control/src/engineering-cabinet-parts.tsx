@@ -24,8 +24,9 @@ type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ lifting, bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ wall, lifting, bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
+  wall?:import("./fixing-layout").FixingPlan["wallRule"];
   lifting?:import("./fixing-layout").LiftingRule;
   bottom?:CabinetPart;
   pickerProject?:PickProject & {apply:(patch:Partial<CabinetDraft>)=>void};
@@ -44,8 +45,8 @@ export function CabinetParts({ lifting, bottom, pickerProject, onTrial, onLocate
   onRequest: () => void;
   onChange: (parts: CabinetPart[], releases?:Record<string,number>) => void;
 }) {
-  const isLift=(p:CabinetPart|null)=>!!lifting && p?.code===lifting.code && p.version===lifting.modelVersion;
-  const compatibility = useCompatibility({ model }, items.filter(p=>!isLift(p)&&p.cabinetMount?.model!==model), editing);
+  const isPinned=(p:CabinetPart|null)=>!!p && (wall?.code===p.code&&p.version===1 || !!lifting&&p.code===lifting.code&&p.version===lifting.modelVersion);
+  const compatibility = useCompatibility({ model }, items.filter(p=>!isPinned(p)&&p.cabinetMount?.model!==model), editing);
   const [selection, setSelection] = useState<Selected | null>(null);
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string }>();
   const [resume]=useState(()=>window.nodoUpdate?.take("picker"));
@@ -106,10 +107,11 @@ export function CabinetParts({ lifting, bottom, pickerProject, onTrial, onLocate
   }
 
   function row(item: StandardPart | CabinetPart, value: Selected) {
+    const name=wall&&item.code===wall.code?wall.name:item.name;
     const selected = "partId" in item && item.partId && selectedPart === item.partId;
     return <button type="button" className="eng-config-row" data-current={selected || undefined}
       onClick={event => { opener.current = event.currentTarget; setSelection(value); }}>
-      <span><strong>{item.name}</strong>
+      <span><strong>{name}</strong>
         {"part" in value && value.part.cabinetMount?.model!==model && compatibility.invalid.includes(value.part.id) &&
           <strong className="mat-warning">不适用，请更换或移除</strong>}{item.code && <small>{item.code}</small>}</span>
       <span>{item.perUnit} {item.unit || "件"}/台</span><ChevronRight size={14} aria-hidden="true" />
@@ -149,9 +151,9 @@ export function CabinetParts({ lifting, bottom, pickerProject, onTrial, onLocate
     </details>}
     {detail && <Dialog open onOpenChange={open => { if (!open) setSelection(null); }}>
       <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog"
-        title={detail.name} description={detail.code || undefined}
+        title={wall&&detail.code===wall.code?wall.name:detail.name} description={detail.code || undefined}
         onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus({ preventScroll: true }); }}>
-        <PartDetails fixedLift={isLift(part)} key={part?.id ?? detail.name} detail={detail} part={part} editing={editing && Boolean(part)}
+        <PartDetails fixedKit={isPinned(part)} key={part?.id ?? detail.name} detail={detail} part={part} editing={editing && Boolean(part)}
           disabled={disabled} canLocate={canLocate} canRequest={canRequest && Boolean(part)&&!isBottomId(part?.id)} onRequest={onRequest}
           onClose={() => setSelection(null)}
           onLocate={() => { if (part?.partId) onSelect(part.partId); setSelection(null); }}
@@ -187,8 +189,8 @@ export function CabinetParts({ lifting, bottom, pickerProject, onTrial, onLocate
   </section>;
 }
 
-function PartDetails({ detail, part, fixedLift, editing, disabled, canLocate, canRequest, onRequest, onLocate, onReplace, onRemove, onClose, onApply }: {
-  fixedLift:boolean; detail: StandardPart | CabinetPart; part: CabinetPart | null; editing: boolean; disabled: boolean;
+function PartDetails({ detail, part, fixedKit, editing, disabled, canLocate, canRequest, onRequest, onLocate, onReplace, onRemove, onClose, onApply }: {
+  fixedKit:boolean; detail: StandardPart | CabinetPart; part: CabinetPart | null; editing: boolean; disabled: boolean;
   canLocate: boolean; canRequest: boolean; onRequest: () => void; onLocate: () => void;
   onReplace: () => void; onRemove: () => void; onClose: () => void; onApply: (part: CabinetPart) => void;
 }) {
@@ -197,7 +199,7 @@ function PartDetails({ detail, part, fixedLift, editing, disabled, canLocate, ca
   const [v, setV] = useState(String(part?.placement?.v ?? 0));
   const hasDatum = part?.code === "JN-ATT-010" && part.state === "placeable" && !part.partId?.startsWith("fit_");
   const fixedRoof = part?.code===outfitCodes.weld && !!part.cabinetMount;
-  const fixed=fixedLift||fixedRoof||isBottomId(part?.id);
+  const fixed=fixedKit||fixedRoof||isBottomId(part?.id);
   const amount = Number(quantity);
   const valid = amount > 0 && amount <= 10000 && (detail.unit === "米" || Number.isInteger(amount))
     && (!hasDatum || [u, v].every(value => value.trim() && Math.abs(Number(value)) <= 1000));

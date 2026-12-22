@@ -21,6 +21,7 @@ export type CabinetEntry = {
   p: PriceRecord; category: string; state: PickState; reason: string;
   installed?: Pick<CabinetPart,"perUnit"|"version"|"unit">; row?:BomRow; origin?:string; swap?:boolean; hint?:string;
   required?: string; local?: string; caption: string; sort: number; roofMount?:ProjectMount;
+  wall?:{rule:import("./fixing-layout").WallRule;part:import("./fixing-layout").WallVariant};
   lift?:import("./fixing-layout").LiftingRule;
   bottom?:import("./cabinet-entry-standard").Bottom;
   roofMode?:"fitted"|"compare";
@@ -102,7 +103,7 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
 }
 
 export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:CabinetDraft, replacing?:string,
-  kind:ModelKind="accessory",sheet?:Sheet, mount?:ProjectMount) {
+  kind:ModelKind="accessory",sheet?:Sheet, mount?:ProjectMount, wallRule?:import("./fixing-layout").WallRule) {
   const spec=cabinetSpec(d);
   const source=records.filter(p=>p.kind===kind);
   const rule=kind==="accessory"?projectRoof(d,mount):undefined;
@@ -123,6 +124,9 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
       !installed.fitOverrides&&!installed.placement&&roofModel(p)&&roofs.length===1;
     const roofMode:CabinetEntry["roofMode"]=!canInspect?undefined:projectRoof(d,placement)?"fitted":!placement?"compare":undefined;
     const roofMount=(!installed||roofMode)&&p.code===weld?rule:undefined;
+    const variant=wallRule?.variants.find(v=>v.code===p.code&&p.modelCode===p.code&&p.version===wallRule.modelVersion);
+    const wall=variant&&wallRule&&p.selectable&&p.meshUrl&&p.fitting&&!p.fitting.revision&&
+      wallRule.scopes.includes(d.model==="AE-202"?d.model:d.model+":"+d.doorHinge)?{rule:wallRule,part:variant}:undefined;
     const lift=sheet?.liftingRule?.code===p.code?sheet.liftingRule:undefined;
     const trial=lift&&d.model==="AE-202"&&p.targets?.includes("AE-101")&&p.selectable&&p.modelCode==="AE-PUR-"+p.code&&
       p.version===lift.modelVersion&&!!p.meshUrl&&!!p.fitting&&info.cabinetIndex[d.model]?.active;
@@ -130,6 +134,7 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
       installed.version!==p.version?"本柜沿用已装版本。点「定位」查看实际装配，零件预览显示库内最新模型。":"当前整柜已选用此型号。")
       : isRoof(p.code)&&d.parts.some(i=>i.code===eyeCode)?issue("互斥","请先移除吊环和随装加强板。")
       : roofMount&&(roofs.length!==1||!roofModel(p))?issue("待配置","请核对焊接式防雨顶的物料、模型版本和装配规则。")
+      : wall?candidate({...p,applicable:true,targets:[d.model]},d,info,spec,replacing)
       : trial?issue("可试装","双开门仅试装，暂不加工。")
       : candidate(p,d,info,spec,replacing,roofMount);
     if(lift&&!installed&&status.state==="可试装"){
@@ -140,10 +145,11 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
         Object.assign(status,issue("尺寸不符","仅供柜高 "+lift.minHeight+"–"+lift.maxHeight+" mm 的重型箱体试装。"));
       else status.reason="顶板两侧各 1 件，随装 2 块加强板。";
     }
-    const existing=isRoof(p.code)?d.parts.find(i=>isRoof(i.code)):undefined;
+    const existing=wall?d.parts.find(i=>wallCodes.includes(i.code)):isRoof(p.code)?d.parts.find(i=>isRoof(i.code)):undefined;
     const swap=!!existing&&status.state==="可试装";
     const hint=swap?"替换 "+existing.name:roofMode==="compare"?"现装原版 · 可对比新规则":!installed&&roofMount&&status.state==="可试装"?"随柜宽、柜深调整":undefined;
-    return {p,installed,local,roofMount,roofMode,swap,hint,lift,...assignment,...status};
+    if(wall)p={...p,name:wall.part.name};
+    return {p,installed,local,roofMount,roofMode,swap,hint,lift,wall,...assignment,...status};
   });
   entries.sort((a,b)=>a.sort-b.sort || a.category.localeCompare(b.category,"zh-CN") || a.p.code.localeCompare(b.p.code));
   if(kind==="auxiliary")return sheet?purchaseEntries(entries,sheet,d,replacing):[];
@@ -171,12 +177,12 @@ export function proposedParts(d:CabinetDraft,p:PriceRecord,quantity:number,catal
     perUnit:quantity,origin:"engineering",state:"draft",partId:null,note:"",
   };
   if(roofMount)item.cabinetMount=roofMount;
-  const replace=replaceId ?? (isRoof(p.code)?d.parts.find(i=>isRoof(i.code))?.id:undefined) ?? p.id;
+  const replace=replaceId ?? (wallCodes.includes(p.code)?d.parts.find(i=>wallCodes.includes(i.code))?.id:undefined) ?? (isRoof(p.code)?d.parts.find(i=>isRoof(i.code))?.id:undefined) ?? p.id;
   const old=d.parts.find(i=>i.id===replace);
   const removeCover=old?.code===base && p.code!==base;
   const removePosts=old?.code===inner.codes.leaf && !innerCodes.includes(p.code);
   const parts=d.parts.flatMap(i=>i.id===replace?[item]:i.id===p.id || (removeCover && i.code===cover) ||
-    (removePosts && innerCodes.includes(i.code)) || (isRoof(p.code)&&isRoof(i.code)) ? [] : [i]);
+    (wallCodes.includes(p.code)&&wallCodes.includes(i.code)) || (removePosts && innerCodes.includes(i.code)) || (isRoof(p.code)&&isRoof(i.code)) ? [] : [i]);
   if(!old)parts.push(item);
   if(d.model==="AE-101" && p.code===inner.codes.leaf && innerAvailable(p)){
     for(const code of [inner.codes.post03,inner.codes.post0301]){

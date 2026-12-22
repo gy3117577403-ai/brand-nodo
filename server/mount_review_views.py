@@ -151,6 +151,11 @@ def horizontal(sheet, row, w, h, d):
             seats.append(seat(corner,"背板外侧", axis("距右边" if i%2 else "距左边",0,x if i%2 else w-x,1 if i%2 else -1),
                               axis("距顶边" if i<2 else "距底边",2,h-z if i<2 else z,-1 if i<2 else 1)))
             points.append(point(w-x,z,x,d,z,f'Ø{p["diameter"]:g}',i,diameter=p["diameter"],source=p["source"]))
+        rule = plan.get("wallRule")
+        if rule:
+            face = "双孔贴柜，折边朝柜" if rule["lip"] else "凸面贴柜，圆耳朝墙"
+            return view("wall","四角原孔",seats,[panel("背板 · 背视","rear",w,h,points)],
+                        f"{face} · 离墙 {rule['gap']} mm · " + "、".join(rule["pending"]) + "待核")
         return view("wall","联动孔位",seats,[panel("背板 · 背视","rear",w,h,points)],
                     "从柜后看，原孔可复用。移位后按新中心核对。",turn=4,step=1)
     seats, points, related, kits = [], [], [], []

@@ -386,8 +386,10 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   } else if (m.hardware==="tube") {
     local.position.set(0,0,12.5);
   } else if (m.hardware==="wall") {
-    // Single bore on the slotted flange is the cabinet datum. Do not centre on the folded bounds.
-    local.position.set(-27,m.material.code.endsWith(".40")?-47:-10,0);
+    const origin=m.fix?.wallSeat?.origin;
+    // Archived revisions without a registered seat retain their saved convention.
+    if(origin)local.position.set(-origin[0],-origin[1],-origin[2]);
+    else local.position.set(-27,m.material.code.endsWith(".40")?-47:-10,0);
   } else if (m.hardware==="plate") {
     local.position.set(0,0,0);
   } else if (m.hardware === "ring") {
@@ -424,7 +426,8 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     const side=turn%2 ? index%2?3:1 : index<2?0:2;
     const quarter=outward[side]+(turn>=2?2:0)+(m.material.code.endsWith(".40")?2:0);
     object.position.set(x,y,z);
-    object.rotation.set(-Math.PI/2,0,quarter*Math.PI/2);
+    if(m.fix.wallSeat)object.rotation.set(Math.PI/2,0,m.fix.wallSeat.quarter*Math.PI/2);
+    else object.rotation.set(-Math.PI/2,0,quarter*Math.PI/2);
   } else if(m.hardware==="plate" && m.fix){
     object.position.set(m.x,m.fix.y,m.y-(m.topGauge??1.5)-2);
   } else if (m.hardware === "ring") {

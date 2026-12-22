@@ -107,6 +107,18 @@ def incompatible(db, company, fields, ids):
 def validate_parts(db, company, fields, parts, *, independent=False):
     names = {p["id"]: p["name"] for p in parts}
     invalid = list(incompatible(db, company, fields, names))
+    if invalid and independent and fields.get("model") in ("AE-101", "AE-202"):
+        import ae_wall, material_standards
+        from mount_stud_rule import wall_registered
+        wall = wall_registered(db, company)
+        if wall:
+            inventory = material_standards.inventory(db, company)
+            ae_wall.prepare(inventory, fields["model"], wall)
+            for part in parts:
+                item = inventory.get(part["id"], {})
+                if (part["id"] in invalid and item.get("wallTrial") and part.get("version") == item["version"]
+                        and part.get("code") == item["code"]):
+                    invalid.remove(part["id"])
     if invalid and independent and fields.get("model") == "AE-202":
         import ae_lifting
         import material_standards

@@ -50,7 +50,7 @@ export function CabinetSelection({resume,source,kind,replaceId,visible,disabled,
   const old=isBottomId(replace)?bottomPart(draft.fixingSettings?.structure?.entry,draft.model,+draft.dimensions.width):draft.parts.find(i=>i.id===replace)??sheet?.rows.find(r=>!r.depth&&r.id===replace);
   const staged=selected && (selected.state==="可试装" || !!selected.roofMode || selected.installed && !selected.local &&
     selected.p.version===selected.installed.version && selected.p.selectable);
-  const limits=(entry:CabinetEntry)=>entry.bottom?{min:entry.bottom.count,max:entry.bottom.count,step:1}:sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
+  const limits=(entry:CabinetEntry)=>entry.wall?{min:entry.wall.rule.quantity,max:entry.wall.rule.quantity,step:1}:entry.bottom?{min:entry.bottom.count,max:entry.bottom.count,step:1}:sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
   const {min,max,step}=selected?limits(selected):{min:1,max:1,step:1};
   const qty=Number(units);
   const quantityIssue=(!/^\d+$/.test(units)||qty<min||qty>max||qty%step!==0)?
@@ -66,8 +66,8 @@ export function CabinetSelection({resume,source,kind,replaceId,visible,disabled,
   const candidate=current?.state==="可试装";
   const trying=!!current && current===selected && testing;
   const post=!!current&&innerCodes.includes(current.p.code);
-  const showRules=!!(space||trying&&input&&(current?.roofMount||current?.bottom||current?.lift||post));
-  const fitted=showRules&&!space&&(current?.roofMode==="fitted"||(post||!!current?.bottom||!!current?.lift)&&!!current?.installed);
+  const showRules=!!(space||trying&&input&&(current?.roofMount||current?.bottom||current?.wall||current?.lift||post));
+  const fitted=showRules&&!space&&(current?.roofMode==="fitted"||(post||!!current?.bottom||!!current?.wall||!!current?.lift)&&!!current?.installed);
   const compare=showRules&&current?.roofMode==="compare";
   const sameQuantity=!compare && !!selected?.installed && qty===selected.installed.perUnit;
   const origin=useRef<HTMLElement>(null);
@@ -104,7 +104,7 @@ export function CabinetSelection({resume,source,kind,replaceId,visible,disabled,
     const innerLeaf=e.p.code===inner.codes.leaf&&draft.model==="AE-101"&&
       (e.state==="可试装"||e.installed&&!e.local&&e.p.version===e.installed.version);
     const roof=e.roofMount&&(e.roofMode==="fitted"||e.state==="可试装");
-    if(trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||(!!e.lift||!!e.bottom)&&(!!e.installed||e.state==="可试装")))start(e);
+    if(trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||(!!e.lift||!!e.wall||!!e.bottom)&&(!!e.installed||e.state==="可试装")))start(e);
     else view(e.p.id);
   }
   function locateInstalled(e:CabinetEntry){

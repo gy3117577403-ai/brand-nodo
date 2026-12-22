@@ -23,7 +23,7 @@ import {errorText} from "./standard-config";
 import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from "./cabinet-selection";
 import Button from "./arc/button/button";
 
-type Catalog={flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
+type Catalog={wallRule?:Directory["wallRule"];flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
   const purchase=kind==="auxiliary"?d:undefined;
   const [catalog,setCatalog]=useState<Catalog>();
@@ -57,7 +57,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
             throw Error("目录正在更新，请重新读取物料。");
           return current?{...r,...current,standard:r.standard}:{...r,applicable:false};
         });
-        const next={flatEntryRule:registry?.flatEntryRule,entryRule:registry?.entryRule,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
+        const next={wallRule:registry?.wallRule,flatEntryRule:registry?.flatEntryRule,entryRule:registry?.entryRule,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
         setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
     return ()=>ac.abort();
@@ -67,7 +67,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     if(!current)return [];
     const bottom=[...bottomChoices(current.flatEntryRule,d,replaceId),...bottomChoices(current.entryRule,d,replaceId)];
     if(isBottomId(replaceId))return bottom;
-    const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount);
+    const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount,current.wallRule);
     const index=list.findIndex(e=>e.category===bottom[0]?.category);
     list.splice(index<0?list.length:index,0,...bottom);
     return list;
@@ -117,6 +117,17 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     advice.add("资料盒当前仅定位，请在整柜中核对固定方式。");
   }
   const selected=sheet.rows.find(r=>r.id===p.id&&!r.depth);
+  if(input.entry.wall){
+    const {rule,part}=input.entry.wall, fix=sheet.fixingPlan;
+    const pts=fix?.stations.filter(v=>v.kind==="wall")??[];
+    if(fix?.wallRule?.code!==part.code||fix.wallRule.revision!==rule.revision||pts.length!==rule.quantity||
+      pts.some(at=>at.source!=="native"||at.issue||at.diameter!==rule.bore||at.wallSeat?.gap!==part.gap||
+        Math.min(at.x,sheet.spec.width-at.x)!==rule.edge||Math.min(at.z,sheet.spec.height-at.z)!==rule.edge))
+      problems.add("请核对背板四角原孔、挂耳型号和离墙距离。");
+    if(fix?.wallRule)advice.add(fix.wallRule.pending.join("、")+"待核。");
+  }
+  if(input.entry.wall||input.entry.roofMount||sheet.fixingPlan?.wallRule)
+    for(const message of sheet.fixingPlan?.issues??[])problems.add(message);
   if(input.entry.lift){
     const r=input.entry.lift, fix=sheet.fixingPlan;
     const pts=fix?.stations.filter(v=>v.kind==="ring")??[];
@@ -164,6 +175,12 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     if(issue)problems.add(issue);
     if(swing?.warning&&!notes.some(n=>n.contact?.inner!=null))problems.add(swing.warning);
     advice.add("进深待核");
+  }
+  if(sheet.fixingPlan?.wallRule){
+    for(const message of sheet.fixingPlan.issues){
+      advice.delete(message);
+      for(const text of problems)if(text.endsWith(" · "+message))problems.delete(text);
+    }
   }
   return {change,sheet,plan,swing,problems:[...problems],advice:[...advice],conflicts:[...conflicts]};
 }
@@ -253,6 +270,16 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
     if(!field||!result)return;
     const entry=result.sheet.structurePlan?.entry;
     const lift=result.sheet.fixingPlan?.liftingRule;
+    const wall=result.sheet.fixingPlan?.wallRule;
+    if(input.entry.wall&&wall){
+      const {width:w,height:h,depth:d}=result.sheet.spec, e=wall.edge;
+      const line:import("./cabinet-measure").Callout={key:field,angle:[Math.PI,.12],supports:true,
+        a:[e,d,h-e],b:[w-e,d,h-e],label:"横向孔距 "+(w-2*e)+" mm",dots:[],box:[[0,d-10,-30],[w,d+wall.gap,h+30]]};
+      if(field==="spanY"){line.b=[e,d,e];line.label="纵向孔距 "+(h-2*e)+" mm";}
+      if(field==="seat"){line.b=[e,d+wall.gap,h-e];line.label="离墙 "+wall.gap+" mm";line.angle=[2.1,.15];}
+      line.dots=[line.a,line.b];
+      return {...line,layer};
+    }
     if(input.entry.lift&&lift){
       const {width:w,height:h,depth:d}=result.sheet.spec;
       const x=lift.side,y=(d+lift.frontAllowance)/2;
