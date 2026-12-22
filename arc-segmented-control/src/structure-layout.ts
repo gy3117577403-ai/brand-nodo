@@ -4,7 +4,7 @@ import type {Spec} from "./fitting-layout";
 import type {FixingPlan} from "./fixing-layout";
 import type {CabinetHole} from "./engineering-api";
 
-import {mountLayout,type Mounting} from "./mount-layout";
+import {mountLayout,type Mounting,type StudRule} from "./mount-layout";
 const size=profile.sizing;
 export function sizing({width:w,height:h,depth:d,model}:{width:number;height:number;depth:number;model:string}){
   const suggested:"AE-101"|"AE-202"|""=w<=size.singleMax?"AE-101":w>=size.doubleMin?"AE-202":"";
@@ -24,7 +24,7 @@ export type XY=[number,number];
 type Gauges=Record<"door"|"mount",number>;
 export type Structure={version:number;origin?:XY;config:Core;fastening?:import("./fastening-layout").Plan;entry?:import("./entry-layout").Plan;controls?:import("./control-layout").Plan;panels?:import("./panel-layout").PanelPlan;width:number;height:number;wrap:number;gauge:Gauges;recommended:Gauges;
   panel:{top:number;bottom:number};locked:(keyof Gauges)[];folded:boolean;studs:XY[];earth:XY;pad:Pad;slots:ReturnType<typeof seats>;issues:string[];
-  kits:{name:string;perUnit:number;unit:string}[]};
+  studRule?:StudRule;kits:{name:string;perUnit:number;unit:string}[]};
 export function padOf({sealX,sealTop,sealBottom,sealDepth,sealWidth,sealHeight,sealThickness}:Pad):Pad{
   return {sealX,sealTop,sealBottom,sealDepth,sealWidth,sealHeight,sealThickness};
 }
@@ -51,7 +51,7 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
   const {width:w,height:h,depth:d}=s;
   const {recommended}=sizing(s);
   const gauge=(k:keyof Gauges)=>source.locked.includes(k)?source.gauge[k]:c[k]||recommended[k];
-  const {b:{x:left,z:base,width:pw,height:ph},studs,issues}=mountLayout(s,c);
+  const {b:{x:left,z:base,width:pw,height:ph},studs,issues}=mountLayout(s,c,source.studRule);
   const reverse=s.model==="AE-101"&&s.hinge==="right";
   const y=20+c.earthFront,z=c.earthBase,wrap=source.wrap;
   const folded=c.fold?c.fold===2:h>size.foldAbove;

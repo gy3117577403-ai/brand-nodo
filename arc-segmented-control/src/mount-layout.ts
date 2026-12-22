@@ -10,6 +10,13 @@ export type Mounting=Size & {
 };
 export type Rect=Size & {x:number;z:number};
 export const standard:Mounting={width:0,height:0,anchor:4,dx:0,dz:0,count:0};
+export const studStandard={...profile.structure.studRule,threshold:profile.sizing.extraStudAt,
+  edge:profile.structure.defaults.edge,end:profile.structure.defaults.end};
+export type StudRule=typeof studStandard;
+export const studCount=(width:number,rule=studStandard)=>rule.counts[width>=rule.threshold?1:0];
+export function standardWelds(c:Core,rule=studStandard){
+  return !c.mounting?.stations&&!c.mounting?.count&&c.edge===rule.edge&&c.end===rule.end;
+}
 export const anchorNames=["左上","上中","右上","左中","中心","右中","左下","下中","右下"];
 const round=(n:number)=>Math.round(n*10000)/10000;
 export function mountKey(m?:Mounting){
@@ -32,21 +39,32 @@ export function locate(s:Size,m:Mounting,b:Rect):Mounting{
   const axis=(gap:number,side:number,at:number)=>round([at,at-gap/2,gap-at][side]);
   return {...m,dx:axis(s.width-b.width,m.anchor%3,b.x),dz:axis(s.height-b.height,2-Math.floor(m.anchor/3),b.z)};
 }
-export function stations(b:Rect,c:Core):Station[]{
+export function stations(s:Size,b:Rect,c:Core,rule=studStandard):Station[]{
   const m=c.mounting;
   if(m?.stations)return m.stations;
+  const count=m?.count||studCount(s.width,rule);
+  if(standardWelds(c,rule)){
+    // Plate-local coordinates, measured from the corresponding open edge.
+    const xs=[rule.edge,s.width-rule.edge];
+    if(count===6)xs.push(s.width/2);
+    return xs.flatMap(x=>[[round(x-b.x),round(rule.end-b.z),0],
+      [round(x-b.x),round(b.z+b.height-s.height+rule.end),1]] as Station[]);
+  }
   const edge=c.edge-27.5, end=c.end-17.5;
   const xs=[edge,b.width-edge];
-  if((m?.count||(b.width>=profile.sizing.extraStudAt-55?6:4))===6)xs.push(b.width/2);
+  if(count===6)xs.push(b.width/2);
   return xs.flatMap(u=>[[round(u),round(end),0],[round(u),round(end),1]] as Station[]);
 }
-export function mountLayout(s:Size,c:Core){
+export function mountLayout(s:Size,c:Core,rule=studStandard){
   const b=boardRect(s,c.mounting),{x,z,width,height}=b;
-  const rows=stations(b,c),issues:string[]=[];
+  const rows=stations(s,b,c,rule),issues:string[]=[];
   if(Math.min(...margins(s,b))<2)issues.push("安装板超出柜内范围，请调整尺寸或留边");
   if(width<=36||height<=32)issues.push("安装板过小，无法容纳折角和缺口");
   const studs:XY[]=rows.map(([u,d,top],i)=>{
-    if(Math.min(u,width-u)<18||d<7.5||2*d+16>height)issues.push("安装板螺柱 "+(i+1)+" 超出缺口可用范围");
+    if(Math.min(u,width-u)<18||d<7.5||2*d+16>height){
+      const issue=standardWelds(c,rule)?"安装板无法覆盖标准焊点，请调整板尺寸或位置":"安装板螺柱 "+(i+1)+" 超出缺口可用范围";
+      if(!issues.includes(issue))issues.push(issue);
+    }
     if(rows.slice(0,i).some(([v,e,t])=>Math.abs(u-v)<19.999999&&(t===top||Math.hypot(u-v,height-d-e)<19.999999)))
       issues.push("安装板缺口间距不足");
     return [round(x+u),round(z+(top?height-d:d))];

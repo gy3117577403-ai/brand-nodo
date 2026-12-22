@@ -573,7 +573,21 @@ test("plate gauge, bent sides and weld pattern follow independent thresholds",()
   }
 });
 
-test("custom plate datums keep every anchor stationary; dimensions and nominal widths drive the correct kit",()=>{
+test("M8 automatic welds use cabinet W and H even with a resized or offset mounting plate",()=>{
+  for(const [w,pw,n] of [[599,560,4],[600,544,6],[600,545,6],[1000,945,6]]){
+    const s={...(w===1000?double:spec),width:w,height:800};
+    const cfg={mounting:{...mountLayout.standard,width:pw,height:768,dz:1}};
+    const p=structureOf(s,cfg);
+    const xs=[50,w-50,...n===6?[w/2]:[]];
+    assert.deepEqual(p.studs,xs.flatMap(x=>[[x,27.5],[x,772.5]]));
+    assert.deepEqual(p.kits.map(k=>k.perUnit),[n,2]);
+    assert.deepEqual(p.issues,[]);
+    const rows=mountLayout.stations(s,mountLayout.boardRect(s,cfg.mounting),p.config);
+    assert.deepEqual(rows.slice(0,2).map(r=>r[1]),[10.5,12.5]);
+  }
+});
+
+test("custom plate datums keep every anchor stationary and flag uncovered cabinet welds",()=>{
   const s={width:600,height:800,depth:300,model:"AE-101",hinge:"right"};
   const {locate,boardRect,standard,dragBoard,pinHoles}=mountLayout;
   const b={x:35,z:65,width:485,height:520};
@@ -582,7 +596,8 @@ test("custom plate datums keep every anchor stationary; dimensions and nominal w
     assert.deepEqual(boardRect(s,m),b);
     const p=structureOf(s,{mounting:m});
     assert.deepEqual(p.origin,[35,65]);
-    assert.equal(p.kits[0].perUnit,4);
+    assert.equal(p.kits[0].perUnit,6);
+    assert.match(p.issues[0],/无法覆盖标准焊点/);
     const moved=dragBoard(s,p,4,6,-7);
     assert.deepEqual(boardRect(s,moved.mounting),{...b,x:41,z:58});
     assert.deepEqual(boardRect(s,dragBoard(s,p,2,8,15).mounting),{...b,width:493,height:535});

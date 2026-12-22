@@ -16,6 +16,7 @@ import {EntryEditor} from "./entry-studio";
 import {ControlEditor} from "./control-studio";
 import {PanelEditor,type ApplyPanels,type OpenBom} from "./panel-studio";
 import {MountControls,StudControls} from "./mount-controls";
+import {StudReadout} from "./mount-stud-rule";
 import {boardRect,mountKey,pinHoles} from "./mount-layout";
 import {StructureStage} from "./structure-stage";
 import "./inner-door.css";
@@ -92,8 +93,11 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
     source.spec.height!==spec.height||!dual&&source.spec.hinge!==spec.hinge);
   const activeHoles=useMemo(()=>values.mounting?.fixed?pinHoles(manual??[],boardRect(spec,base.mounting),
     boardRect(spec,values.mounting),!dual&&spec.hinge==="right"):manual??[],[values.mounting,manual,base,spec,dual]);
-  const plan=useMemo(()=>structure(spec,values,stored,values.pad!,activeHoles,
-    source.fixingPlan?.stations.filter(s=>s.kind==="wall"),source.fixingPlan),[spec,values,stored,activeHoles,source.fixingPlan]);
+  const plan=useMemo(()=>{
+    if(!canEdit)return stored;
+    return structure(spec,values,stored,values.pad!,activeHoles,
+      source.fixingPlan?.stations.filter(s=>s.kind==="wall"),source.fixingPlan);
+  },[spec,values,stored,activeHoles,source.fixingPlan,canEdit]);
   const {gauge,pad,studs,folded}=plan;
   const dim=sizing(spec),model=dim.suggested;
   const board=dim.board(plan.wrap);
@@ -168,7 +172,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
             if(s.model!==spec.model&&!leave())return;
             resize(s);fail("");say("");
           }}/>
-          <div className="fit-work">
+          <div className="fit-work" data-stud-view={detail==="stud"||undefined}>
             {mode==="cabinet"?<FittingStage spec={scene} mounts={mounts} assets={assets} compact automatic linked
               open={open} setOpen={door} select={pick} linkage={{...link.settings,...pad}} manualHoles={activeHoles} onFace={key=>{
                 if(key==="mount")inspect("plate");
@@ -244,13 +248,15 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
             {mode==="stud"&&<>
               <Switch label="螺柱类型" active={ground?"earth":"stud"} pick={v=>earth(v==="earth")}
                 items={[["stud","安装板 M8"],["earth","接地 M6"]]}/>
-              <fieldset disabled={!canEdit}>
-                {ground?<><p className="core-stat">M6 × 14 <small>左右各 1 根</small></p>
-                  {field("earthFront","距前折边")}{field("earthBase","距柜底")}</>:
-                <><p className="core-stat">M8 × 32 <small>每台 {studs.length} 根</small></p>
-                  <StudControls spec={spec} plan={plan} edit={edit}/></>}
+              {ground?<fieldset disabled={!canEdit}><p className="core-stat">M6 × 14 <small>左右各 1 根</small></p>
+                {field("earthFront","距前折边")}{field("earthBase","距柜底")}
                 <small>围板标焊点，不打穿孔</small>
-              </fieldset>
+              </fieldset>:<>
+                <StudReadout spec={spec} plan={plan}/>
+                {canEdit&&<details className="stud-custom"><summary>自定义焊点</summary>
+                  <fieldset><StudControls spec={spec} plan={plan} edit={edit}/></fieldset>
+                </details>}
+              </>}
             </>}
             {mode==="slot"&&<>
               <Switch label="槽口位置" active={top?"top":"bottom"} pick={v=>upper(v==="top")} items={[["top","顶板"],["bottom","底板"]]}/>

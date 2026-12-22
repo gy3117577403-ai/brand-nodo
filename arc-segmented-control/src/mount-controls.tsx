@@ -4,7 +4,7 @@ import {Value,Switch} from "./fitting-controls";
 import type {Spec} from "./fitting-layout";
 import type {Core,Structure} from "./structure-layout";
 import type {CabinetHole} from "./engineering-api";
-import {anchorNames,boardRect,growPlate,locate,margins,standard,stations,type Mounting,type Station} from "./mount-layout";
+import {anchorNames,boardRect,growPlate,locate,margins,standard,standardWelds,stations,studStandard,type Mounting,type Station} from "./mount-layout";
 
 type Props={spec:Spec;plan:Structure;edit:(c:Core)=>void};
 export function MountControls({spec:s,plan,edit,holes}:{holes:CabinetHole[]}&Props){
@@ -55,7 +55,7 @@ export function MountControls({spec:s,plan,edit,holes}:{holes:CabinetHole[]}&Pro
 }
 
 export function StudControls({spec:s,plan,edit}:Props){
-  const c=plan.config,m=c.mounting??standard,b=boardRect(s,m),rows=stations(b,c);
+  const c=plan.config,m=c.mounting??standard,b=boardRect(s,m),rule=plan.studRule??studStandard,rows=stations(s,b,c,rule);
   const [selected,select]=useState(0);
   const i=Math.min(selected,rows.length-1),[u,d,top]=rows[i];
   const set=(next:Partial<Mounting>)=>edit({...c,mounting:{...m,...next}});
@@ -67,9 +67,11 @@ export function StudControls({spec:s,plan,edit}:Props){
     set({stations:[...rows,[pos,c.end-17.5,upper]]});select(rows.length);
   };
   return <div className="mp-controls">
-    <Switch label="安装板螺柱数量" active={m.stations?"manual":String(m.count)}
+    <Switch label="安装板螺柱数量" active={m.stations?"manual":standardWelds(c,rule)?"0":String(rows.length)}
       items={[["0","自动"],["4","4 根"],["6","6 根"],["manual","逐点"]]}
-      pick={v=>v==="manual"?set({stations:rows}):set({count:Number(v) as Mounting["count"],stations:undefined})}/>
+      pick={v=>v==="manual"?set({stations:rows}):v==="0"?
+        edit({...c,edge:rule.edge,end:rule.end,mounting:{...m,count:0,stations:undefined}}):
+        set({count:Number(v) as Mounting["count"],stations:undefined})}/>
     {m.stations?<><div className="mp-stations">{rows.map((r,k)=><button type="button" key={k} aria-pressed={i===k}
       onClick={()=>select(k)}>{r[2]?"上":"下"} {k+1}</button>)}</div>
       <Switch label="缺口方向" items={[["0","下沿"],["1","上沿"]]} active={String(top)} pick={v=>update([u,d,+v as 0|1])}/>
@@ -79,10 +81,12 @@ export function StudControls({spec:s,plan,edit}:Props){
         <button type="button" disabled={rows.length>=12} onClick={add}><Plus/>新增焊点</button>
         <button type="button" disabled={rows.length<=1} onClick={()=>set({stations:rows.filter((_,k)=>k!==i)})}><Trash2/>移除本点</button>
       </div>
+    </>:standardWelds(c,rule)?<>
+      <label>距柜左右<b>{rule.edge}</b>mm</label>
+      <label>距柜上下<b>{rule.end}</b>mm</label>
     </>:<>
       <label>距板左右<Value label="距板左右" min={18.5} max={4972.5} value={c.edge-27.5} change={v=>edit({...c,edge:v+27.5})}/>mm</label>
       <label>距板上下<Value label="距板上下" min={7.5} max={482.5} value={c.end-17.5} change={v=>edit({...c,end:v+17.5})}/>mm</label>
-      <small>外排间距 {+(b.width-2*c.edge+55).toFixed(2)} × {+(b.height-2*c.end+35).toFixed(2)} mm</small>
     </>}
   </div>;
 }

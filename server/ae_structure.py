@@ -9,6 +9,7 @@ import ae_entry
 import ae_fastening
 import engineering_openings as openings
 import material_fittings
+import mount_stud_rule
 import engineering_hole_checks as hole_checks
 from workspace_common import need
 
@@ -79,9 +80,9 @@ def sizing(spec, wrap, panel):
                 **{k:[panel_width, panel_depth] for k in panel})
 
 
-def studs(w, h, cfg):
+def studs(w, h, cfg, rule=None):
     # Keep the four historical IDs stable. The centre pair is always 4 and 5.
-    return ae_mount.studs(ae_mount.bounds(w,h,cfg), cfg, SIZE["extraStudAt"])
+    return ae_mount.studs(w, h, ae_mount.bounds(w,h,cfg), cfg, rule or mount_stud_rule.standard())
 
 
 def seals(spec, pad, qty):
@@ -139,11 +140,12 @@ def plan(sheet, config, manual=(), stock=None):
     wrap = stock.get("wrap", {}).get("thickness", spec["thickness"])
     recommended, gauge = gauges(spec, cfg, stock)
     folded = cfg["fold"] == 2 if cfg["fold"] else h > SIZE["foldAbove"]
-    positions = studs(w, h, cfg)
+    rule = sheet.get("studRule") or mount_stud_rule.standard()
+    positions = studs(w, h, cfg, rule)
     y, z = 20+cfg["earthFront"], cfg["earthBase"]
     rect = ae_mount.bounds(w, h, cfg)
     left, base, pw, ph = rect
-    faults = list(ae_mount.issues(w,h,rect,positions,cfg))
+    faults = list(ae_mount.issues(w,h,rect,positions,cfg,rule))
     if y > d-wrap-7 or z > h-8:
         faults.append("接地螺柱超出侧板")
     if d-25-(cfg["lip"] if folded else gauge["mount"]) < 24:
@@ -195,8 +197,8 @@ def plan(sheet, config, manual=(), stock=None):
                 wrap=wrap, gauge=gauge, recommended=recommended, sizing=sizing(spec, wrap, panel),
                 locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z],
                 pad=pad, slots=slots, issues=list(dict.fromkeys(faults)),
-                panel=panel,
-                kits=[dict(name="安装板种焊螺柱 M8×32", perUnit=len(positions), unit="根"),
+                panel=panel, **({"studRule":rule} if "studRule" in sheet else {}),
+                kits=[dict(name=rule["name"]+" "+rule["code"], perUnit=len(positions), unit="根"),
                       dict(name="接地种焊螺柱 M6×14", perUnit=2, unit="根")])
 
 
@@ -265,6 +267,9 @@ def describe(plan):
         link = "孔位固定" if m.get("fixed") else "孔随板"
         if m.get("stations"):
             pitch = "逐点 " + "、".join(f"{'上' if top else '下'} {u:g}/{d:g}" for u,d,top in m["stations"])
+        elif plan.get("studRule") and ae_mount.automatic(c, plan["studRule"]):
+            xs, zs = zip(*plan["studs"])
+            pitch = f"按柜宽 · 间距 {max(xs)-min(xs):g} × {max(zs)-min(zs):g}"
         else:
             pitch = ("指定" if m["count"] else "自动")+f" · 距板边 {c['edge']-27.5:g} × {c['end']-17.5:g}"
         return (f"{shape} · {plan['width']:g} × {plan['height']:g} · 左 {x:g} 底 {z:g} · {mode} · {link} · "

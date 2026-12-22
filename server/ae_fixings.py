@@ -137,7 +137,7 @@ def plan(sheet, manual=(), override=None, stock=None):
     available = (f"H{n}" for n in range(8001, 9000) if f"H{n}" not in used)
     native = [(a, b) for a in (20, w-20) for b in (20, h-20)]
     core = config.get("structure", ae_structure.DEFAULT)
-    studs = ae_structure.studs(w, h, core)
+    studs = ae_structure.studs(w, h, core, sheet.get("studRule"))
     gauge = ae_structure.gauges(spec, core, stock)[1]
     if "door" not in stock:
         stock = dict(stock, door={"thickness":gauge["door"]})

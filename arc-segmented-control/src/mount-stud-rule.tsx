@@ -1,0 +1,107 @@
+import {useEffect,useState} from "react";
+import {Crosshair} from "lucide-react";
+import type {Sheet} from "./bom-data";
+import {materialRequest} from "./price-library-api";
+import {Value,Switch} from "./fitting-controls";
+import {presets,type Spec} from "./fitting-layout";
+import {StructureStage} from "./structure-stage";
+import type {Structure} from "./structure-layout";
+import {standardWelds,studCount,studStandard,type StudRule} from "./mount-layout";
+import "./mount-stud-rule.css";
+
+const mm=(v:number)=>Number(v.toFixed(3));
+const span=(v:number[])=>mm(Math.max(...v)-Math.min(...v));
+export function StudReadout({spec,plan}:{spec:Spec;plan:Structure}){
+  const {studs,studRule:rule=studStandard}=plan;
+  const n=studCount(spec.width,rule),ref=rule.designSpec;
+  const other=rule.counts[plan.width>=ref.threshold?1:0];
+  const x=span(studs.map(p=>p[0])),z=span(studs.map(p=>p[1]));
+  const matches=standardWelds(plan.config,rule)&&studs.length===n&&
+    x===mm(spec.width-2*rule.edge)&&z===mm(spec.height-2*rule.end);
+  return <section className="stud-readout" aria-label="安装板螺柱规则">
+    <header><strong>{rule.code}</strong><b aria-live="polite">{studs.length} 根 / 台</b></header>
+    {!matches&&<div className="stud-custom-tag">按工程设置 · 标准 {n} 根</div>}
+    <dl>
+      <div><dt>柜宽 W</dt><dd>{spec.width} mm</dd></div>
+      <div><dt>柜高 H</dt><dd>{spec.height} mm</dd></div>
+    </dl>
+    <div className="stud-steps">
+      {rule.counts.map((v,i)=><div key={v} aria-current={n===v?"true":undefined}>
+        <span>W {i?"≥":"<"} {rule.threshold}</span><b>{v} 根</b>
+      </div>)}
+    </div>
+    <dl>
+      <div><dt>横向跨距{matches&&<small>W − {2*rule.edge}</small>}</dt><dd>{x} mm</dd></div>
+      <div><dt>纵向间距{matches&&<small>H − {2*rule.end}</small>}</dt><dd>{z} mm</dd></div>
+      {matches&&n===6&&<div><dt>中列距柜左<small>W ÷ 2</small></dt><dd>{mm(spec.width/2)} mm</dd></div>}
+    </dl>
+    <details>
+      <summary>规则依据{other!==n?" · 数量有差异":""}</summary>
+      <p>{rule.source} · V{rule.revision} 按柜宽取 {n} 根。左右各距 {rule.edge} mm，上下各距 {rule.end} mm。</p>
+      <p>{ref.name}按安装板宽度判断。板宽 {plan.width} mm，按 {ref.threshold} mm 分界为 {other} 根。</p>
+      <p>围板内侧标焊点，安装板配缺口。接地 M6 另计。</p>
+    </details>
+  </section>;
+}
+
+const cabinets:Record<string,[Spec,string]>={
+  "AE-101:left":[{...presets["AE-101"],hinge:"left"},"单门左开"],
+  "AE-101:right":[presets["AE-101"],"单门右开"],
+  "AE-202":[presets["AE-202"],"双开门"]
+};
+
+function StudPreview({rule,scopes}:{rule:StudRule;scopes:string[]}){
+  const available=rule.scopes.filter(k=>!scopes.length||scopes.includes(k));
+  const [selected,select]=useState(available[0]);
+  const key=available.includes(selected)?selected:available[0];
+  const [size,resize]=useState<Partial<Pick<Spec,"width"|"height">>>({});
+  const spec={...cabinets[key][0],...size};
+  const {width,height,depth,model,hinge}=spec;
+  const [detail,view]=useState<"stud"|"plate">("stud");
+  const [attempt,retry]=useState(0);
+  const [result,show]=useState<{id:string;spec:Spec;plan?:Structure;error?:string}>();
+  const id=[key,width,height,depth,rule.revision,attempt].join("/");
+  useEffect(()=>{
+    const ctrl=new AbortController();
+    materialRequest<Sheet>("bom",{document:crypto.randomUUID(),revision:0,units:1,steps:[],
+      spec:{model,width,height,depth,hinge,door:model==="AE-101"?"single":"double",material:"steel",baseHeight:0,thickness:1.5},
+    },ctrl.signal).then(sheet=>{
+      const plan=sheet.structurePlan;
+      if(!plan?.studRule||plan.studRule.revision!==rule.revision||plan.studRule.family!==rule.family)
+        throw new Error("装配规则版本已变化，请重新打开规则库。");
+      if(!ctrl.signal.aborted)show({id,plan,spec});
+    }).catch(e=>{if(!ctrl.signal.aborted)show({id,spec,error:e instanceof Error?e.message:"未能读取结构规则"});});
+    return ()=>ctrl.abort();
+  },[id,model,width,height,depth,hinge,rule.family,rule.revision]);
+  const pending=result?.id!==id;
+  return <div className="stud-library">
+    <div className="stud-bar">
+      <Switch label="适用柜型" items={available.map(k=>[k,cabinets[k][1]])} active={key}
+        pick={k=>{if(k!==key){select(k);resize({});}}}/>
+      <div className="fit-dims">
+        <label>宽<Value label="柜体宽度" value={width} min={model==="AE-101"?250:800} max={model==="AE-101"?800:1200}
+          change={v=>resize({...size,width:v})}/></label>
+        <label>高<Value label="柜体高度" value={height} min={250} max={1200} change={v=>resize({...size,height:v})}/></label>
+        <span>mm</span>
+      </div>
+    </div>
+    {result?.plan?<div className="stud-library-main" aria-busy={pending} inert={pending}>
+      <div className="stud-viewport">
+        <StructureStage spec={result.spec} p={result.plan} detail={detail} pull={0}/>
+        <Switch label="结构视图" items={[["stud","看焊点"],["plate","安装板"]]} active={detail} pick={view}/>
+      </div>
+      <aside><h3>{rule.name}</h3><StudReadout spec={result.spec} plan={result.plan}/></aside>
+    </div>:!pending&&result?.error?<div role="alert" className="mr-message">{result.error}
+      <button type="button" onClick={()=>retry(a=>a+1)}>重试</button></div>:
+      <div className="mr-message" role="status">正在读取焊点…</div>}
+  </div>;
+}
+
+export function StudLibrary({rule,scopes,alone}:{rule:StudRule;scopes:string[];alone:boolean}){
+  const [open,expand]=useState(false);
+  if(alone)return <StudPreview rule={rule} scopes={scopes}/>;
+  return <details className="stud-result" onToggle={e=>expand(e.currentTarget.open)}>
+    <summary><Crosshair size={16}/>{rule.name} · {rule.code}</summary>
+    {open&&<StudPreview rule={rule} scopes={scopes}/>}
+  </details>;
+}

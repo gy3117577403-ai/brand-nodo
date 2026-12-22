@@ -48,20 +48,33 @@ def bounds(w, h, cfg):
     return round(x, 4), round(z, 4), width, height
 
 
-def studs(rect, cfg, threshold):
+def automatic(cfg, rule):
+    m = cfg.get("mounting", {})
+    return not (m.get("stations") or m.get("count")) and cfg["edge"] == rule["edge"] and cfg["end"] == rule["end"]
+
+
+def studs(w, h, rect, cfg, rule):
     x, z, width, height = rect
     m = cfg.get("mounting", {})
     rows = m.get("stations")
+    count = m.get("count") or rule["counts"][int(w >= rule["threshold"])]
+    # Cabinet datums are fixed even when the plate moves. A plate that no longer
+    # covers them is reported below instead of quietly dropping the centre pair.
+    if automatic(cfg, rule):
+        xs = [rule["edge"], w-rule["edge"]]
+        if count == 6:
+            xs.append(w/2)
+        return [[round(u, 4), round(v, 4)] for u in xs for v in (rule["end"], h-rule["end"])]
     if not rows:
         edge, end = cfg["edge"]-27.5, cfg["end"]-17.5
         xs = [edge, width-edge]
-        if (m.get("count") or (6 if width >= threshold-55 else 4)) == 6:
+        if count == 6:
             xs.append(width/2)
         rows = [(u, end, top) for u in xs for top in (0, 1)]
     return [[round(x+u, 4), round(z+(height-d if top else d), 4)] for u,d,top in rows]
 
 
-def issues(w, h, rect, positions, cfg):
+def issues(w, h, rect, positions, cfg, rule):
     x, z, width, height = rect
     if min(x, z, w-x-width, h-z-height) < 2-1e-6:
         yield "安装板超出柜内范围，请调整尺寸或留边"
@@ -69,7 +82,10 @@ def issues(w, h, rect, positions, cfg):
         yield "安装板过小，无法容纳折角和缺口"
     rows = cfg.get("mounting", {}).get("stations")
     for i, (u, v) in enumerate(positions):
-        d = rows[i][1] if rows else cfg["end"]-17.5
+        d = rows[i][1] if rows else min(v-z, z+height-v)
+        if automatic(cfg, rule) and (min(u-x, x+width-u) < 18 or d < 7.5 or 2*d+16 > height):
+            yield "安装板无法覆盖标准焊点，请调整板尺寸或位置"
+            break
         if min(u-x, x+width-u) < 18 or d < 7.5 or 2*d+16 > height:
             yield f"安装板螺柱 {i+1} 超出缺口可用范围"
         if any(math.hypot(u-a, v-b) < 20-1e-6 or

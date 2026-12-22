@@ -44,8 +44,8 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(job["materialBom"]["structurePlan"],job["structurePlan"])
         self.assertFalse(any("price" in k for k in s["structurePlan"]["kits"]))
 
-    def test_custom_mount_kit_tracks_plate_width_and_separate_earth_pair(self):
-        for width,count,expected in ((544,0,4),(545,0,6),(420,6,6),(620,4,4)):
+    def test_custom_mount_kit_preserves_explicit_count_and_separate_earth_pair(self):
+        for width,count,expected in ((420,6,6),(620,4,4)):
             m=dict(width=width,height=370,anchor=6,dx=45,dz=70,count=count)
             s=self.sheet(fx.step(fixing=setup(mounting=m)), units=2)
             p=s["structurePlan"]
@@ -55,6 +55,23 @@ class StructureTests(unittest.TestCase):
             self.assertEqual(p["earth"],[62,30])
             self.assertEqual(s["total"],self.sheet(units=2)["total"])
             self.assertFalse(p["issues"])
+
+    def test_auto_welds_stay_on_cabinet_when_plate_is_custom(self):
+        for w, plate, count in ((599,560,4),(600,544,6),(600,600-55,6),(1000,945,6)):
+            cfg=setup(mounting=dict(width=plate,height=768,anchor=4,dx=0,dz=1,count=0))
+            s=self.sheet(spec=dict(fx.SPEC if w<800 else fx.DOUBLE,width=w,height=800))
+            p=core.plan(s,cfg)
+            self.assertEqual([k["perUnit"] for k in p["kits"]],[count,2])
+            self.assertEqual(p["studs"],[[x,z] for x in ([50,w-50]+([w/2] if count==6 else []))
+                                         for z in [27.5,772.5]])
+            self.assertFalse(p["issues"])
+        m=dict(width=485,height=520,anchor=4,dx=0,dz=0,count=0)
+        s=self.sheet(spec=dict(fx.SPEC,width=600,height=800))
+        p=core.plan(s,setup(mounting=m))
+        self.assertEqual(len(p["studs"]),6)
+        self.assertIn("无法覆盖标准焊点",p["issues"][0])
+        with self.assertRaises(Problem):
+            core.apply({"parameters":{"holes":[]}},s,setup(mounting=m),False)
 
     def test_asymmetric_plate_notches_and_right_door_registered_in_front_view(self):
         m=dict(width=390,height=200,anchor=8,dx=63,dz=30,count=4,

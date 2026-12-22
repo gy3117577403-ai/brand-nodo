@@ -75,6 +75,12 @@
   "sizing":{"singleMax":800,"doubleMin":1000,"small":600,"shallow":250,"foldAbove":800,
     "extraStudAt":600,"mountWidth":55,"mountHeight":35,"front":20,"leafTrim":5,"heightTrim":6},
   "structure": {
+    "studRule": {
+      "family":"ae/box-weld/m8", "revision":1, "host":"JN-ATT-002",
+      "name":"安装板种焊螺柱", "code":"M8×32", "scopes":["AE-101:left","AE-101:right","AE-202"],
+      "source":"AE 机箱结构流程图", "widthBasis":"cabinet", "counts":[4,6],
+      "designSpec":{"name":"AE 箱设计规范","widthBasis":"plate","threshold":600}
+    },
     "defaults": {"edge":50,"end":27.5,"earthFront":42,"earthBase":30,"fold":0,"lip":15,"door":0,"mount":0},
     "ranges": {"edge":[46,5000],"end":[25,500],"earthFront":[8,5000],"earthBase":[8,5000],
                "fold":[0,2],"lip":[10,60],"door":[1,3],"mount":[1,4]},
