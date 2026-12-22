@@ -62,6 +62,7 @@ export interface EngineeringTask extends EngineeringSummary {
 export interface EngineeringQueue {
   member: string;
   tasks: EngineeringTask[];
+  costingRequests?: import("./quote-technical-costing-api").CostingRequestSummary[];
 }
 
 export type CabinetDimensions = Record<"width" | "depth" | "height", number>;

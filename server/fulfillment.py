@@ -1,4 +1,5 @@
 """Order fulfillment ledger. All mutations share order_work's transaction, nonce and version."""
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 import json
@@ -118,8 +119,8 @@ def quantities(c, data, limits):
     return result
 
 
-def event(c, stage, title, note="", changes=None):
-    c.event(title, note, changes=changes)
+def event(c, stage, title, note="", changes=None, *, system=False):
+    c.event(title, note, changes=changes, system=system)
     c.data["events"][0]["stage"] = stage
 
 
@@ -188,6 +189,41 @@ OPERATOR_RIGHTS = {"factory": ("生产管理", "生产"), "inspector": ("质量�
                    "dispatcher": ("发货管理", "发货")}
 
 
+QUEUE_RIGHTS = {"technicalDispatcher": ("技术交接", "分配"), "technicalReviewer": ("技术交接", "审核"), "planner": ("生产管理", "排产"), **OPERATOR_RIGHTS}
+QUEUE_STAGE = {"planner": "planning", "factory": "waiting", "inspector": "quality", "dispatcher": "qualified"}
+
+
+def role_resource(c, key):
+    menu, _ = QUEUE_RIGHTS[key]
+    if c.data.get("operators", {}).get(key) == c.actor.id:
+        return staff_business.order_resource(c, menu)
+    return staff_business.department_task_resource(c, menu)
+
+
+def department_grants(c, key):
+    policy = getattr(c.db, "staff_policy", None)
+    if policy:
+        target = role_resource(c, key)
+        if not target:
+            return False
+        if key == "technicalReviewer":
+            authors = {t["person"] for t in c.data.get("tasks", []) if t["type"] == "handoff"}
+            target = replace(target, author=min(authors - {""}, default=c.owner))
+        roles = policy.grants(*QUEUE_RIGHTS[key], target)
+        return bool(roles) and (key != "planner" or bool(policy.grants("生产管理", "生产", target)))
+    return c.actor.username in getattr(c.db, "preview_fulfillment", {}).get(key, ())
+
+
+def route_to_production(c):
+    w = c.data
+    if (not c.local or not c.team or w.get("phase") != "done" or w.get("production") or shipping_complete(c)
+            or w.get("technicalApproval", {}).get("state") != "approved"):
+        return False
+    w.update(production={"state": "planning", "steps": []}, automaticFulfillment=True)
+    event(c, "生产", "自动转入生产排期", system=True)
+    return True
+
+
 def operator_grants(c):
     # Existing logins receive only their server-side per-order delegation. Never
     # infer a staff identity from an account's name, login, team or request body.
@@ -201,9 +237,20 @@ def operator_grants(c):
     policy = Policy(actor.id, c.company, "", actor.team, roles)
     record = Resource(c.owner, "", c.team, tuple(operators.values()), "", c.company)
     bound = getattr(c.db, "staff_policy", None)
-    return {key: actor.id for key in roles if policy.grants(*OPERATOR_RIGHTS[key], record)
-            and (not bound or bound.grants(*OPERATOR_RIGHTS[key],
-                                           staff_business.order_resource(c, OPERATOR_RIGHTS[key][0])))}
+    grants = {key: actor.id for key in roles if policy.grants(*OPERATOR_RIGHTS[key], record)
+              and (not bound or bound.grants(*OPERATOR_RIGHTS[key],
+                                             staff_business.order_resource(c, OPERATOR_RIGHTS[key][0])))}
+    if c.local and c.phase == "technicalReview" and any(
+            task["type"] == "handoff" and task.get("person") == actor.id for task in c.data.get("tasks", [])):
+        return grants
+    if c.local and c.phase == "technicalReview" and department_grants(c, "technicalReviewer"):
+        grants["technicalReviewer"] = actor.id
+    if c.data.get("automaticFulfillment") and not shipping_complete(c):
+        state = c.data.get("production", {}).get("state")
+        for key, available in QUEUE_STAGE.items():
+            if state == available and not operators.get(key) and department_grants(c, key):
+                grants[key] = actor.id
+    return grants
 
 
 def member(c):
@@ -213,7 +260,14 @@ def member(c):
 def production(c, action, data, today):
     w, who = c.data, c.actor
     p = w.setdefault("production", {})
-    if action == "delegate":
+    if action == "scheduleProduction":
+        start, end = day(data.get("start"), "计划开始"), day(data.get("end"), "计划完成")
+        need(start <= end, "计划完成不能早于开始。")
+        p.update(start=start, end=end, state="waiting")
+        w.setdefault("operators", {})["planner"] = who.id
+        event(c, "生产", "保存生产排期", string(data.get("note"), 1500),
+              [["计划开始", "", start], ["计划完成", "", end]])
+    elif action == "delegate":
         roles = {role: required_text(data.get(role), 100, label + "经办人") for role, label in ROLES.items()}
         need(all(pid in c.people and c.people[pid].team == c.team and
                  c.people[pid].role in ("sales", "engineering", "admin") for pid in roles.values()),
@@ -227,12 +281,14 @@ def production(c, action, data, today):
         need(changes, "没有变更。")
         note = string(data.get("note"), 1500)
         need(not w.get("operators") or note, "请填写调整原因。")
-        w["operators"] = roles
+        w.setdefault("operators", {}).update(roles)
         p.update(start=start, end=end)
-        p.setdefault("state", "waiting")
+        if p.get("state") in (None, "planning"):
+            p["state"] = "waiting"
         p.setdefault("steps", [])
-        event(c, "生产", "指派履约经办人", note, changes)
+        event(c, "生产", "调整履约分工与计划", note, changes)
     elif action == "receiveProduction":
+        w.setdefault("operators", {}).setdefault("factory", who.id)
         p.update(state="working", started=c.now, receiver=who.name, stepStart=c.now)
         event(c, "生产", "接收生产任务", string(data.get("note"), 1500))
     elif action == "step":
@@ -246,9 +302,11 @@ def production(c, action, data, today):
             p.update(state="quality", finished=c.now)
         event(c, "生产", "完成" + step, note)
     elif action == "receiveQuality":
+        w.setdefault("operators", {}).setdefault("inspector", who.id)
         p.update(qualityStarted=c.now, qualityReceiver=who.name)
         event(c, "质量", "接收质检任务", string(data.get("note"), 1500))
     else:
+        w.setdefault("operators", {}).setdefault("inspector", who.id)
         note = required_text(data.get("note"), 1500, "检验结论")
         evidence = attachment(c, data, "交付资料")
         p.setdefault("inspections", []).append(dict(by=who.name, at=c.now, file=evidence,
@@ -278,19 +336,21 @@ def stage(c):
     if shipping_complete(c):
         return "closed", "全部发货", ""
     if not state:
-        return "technical", "技术处理完成", ""
+        label = "待技术主管审核图纸" if c.phase == "technicalReview" else "技术处理完成"
+        return "technical", label, ""
+    if state == "planning":
+        return "production", "待安排生产计划", ""
     if state == "waiting":
-        return "production", "待生产接收", ops["factory"]
+        return "production", "待生产接收", ops.get("factory", "")
     if state == "working":
         return "production", STEPS[len(p["steps"])] + "中", ops["factory"]
     if state == "quality":
-        return "quality", "质检中" if p.get("qualityStarted") else "待接收质检", ops["inspector"]
-    _, allocations = totals(c)
-    ready = any(x["sent"] < x["planned"] for x in allocations.values())
-    return "delivery", "待发货", ops.get("dispatcher", c.assignee) if ready else c.assignee
+        return "quality", "质检中" if p.get("qualityStarted") else "待接收质检", ops.get("inspector", "")
+    return "delivery", "待发货", ops.get("dispatcher", "") if w.get("automaticFulfillment") else ops.get("dispatcher", c.assignee)
 
 
-PRODUCTION = {"delegate", "receiveProduction", "step", "receiveQuality", "inspect"}
+DRAWING_REVIEW = {"approveDrawings", "returnDrawings"}
+PRODUCTION = {"delegate", "scheduleProduction", "receiveProduction", "step", "receiveQuality", "inspect", *DRAWING_REVIEW}
 DELIVERY = {"plan", "ship"}
 COMMERCIAL = {"signContract", "installment", "payment", "invoice", "reverse", "complaint", "caseStep", "caseEvidence"}
 
@@ -306,14 +366,18 @@ def actions(c):
         result.extend(commercial_actions(c))
     if not c.local or shipping_complete(c) or w.get("change") or w.get("externalChanges"):
         return result
-    if c.phase in ("approved", "working", "done") and c.editor and c.actor.role == "sales" and item_limits(c):
+    if c.phase in ("approved", "working", "technicalReview", "done") and c.editor and c.actor.role == "sales" and item_limits(c) and c.permits("订单管理", "编辑"):
         result.append("plan")
+    if c.phase == "technicalReview" and operator_grants(c).get("technicalReviewer") == who:
+        result.extend(("approveDrawings", "returnDrawings"))
     if c.phase != "done":
         return result
     if c.actor.role == "sales" and c.permits("订单管理", "指派"):
         result.append("delegate")
     roles = operator_grants(c)
     state = w.get("production", {}).get("state")
+    if roles.get("planner") == who and state == "planning":
+        result.append("scheduleProduction")
     if roles.get("factory") == who and state in ("waiting", "working"):
         result.append("receiveProduction" if state == "waiting" else "step")
     if roles.get("inspector") == who and state == "quality":
@@ -322,19 +386,27 @@ def actions(c):
         result.append("inspect")
     if state == "qualified":
         _, allocations = totals(c)
-        if roles.get("dispatcher") == who and any(a["sent"] < a["planned"] for a in allocations.values()):
-            result.append("ship")
+        if roles.get("dispatcher") == who:
+            if "plan" not in result and item_limits(c) and not (getattr(c.db, "staff_policy", None)
+                    and not c.db.staff_policy.grants("发货管理", "备货", role_resource(c, "dispatcher"))):
+                result.append("plan")
+            if any(a["sent"] < a["planned"] for a in allocations.values()):
+                result.append("ship")
     return result
 
 
 def act(c, action, data):
     from order_work import today
     need(action in actions(c), "当前账号或履约进度不允许此操作，请刷新核对。", 403)
-    if action in PRODUCTION:
+    if action in DRAWING_REVIEW:
+        from order_work import review_technical_drawings
+        review_technical_drawings(c, data, action == "approveDrawings")
+    elif action in PRODUCTION:
         production(c, action, data, today())
     elif action == "plan":
         plan(c, data)
     elif action == "ship":
+        c.data.setdefault("operators", {}).setdefault("dispatcher", c.actor.id)
         ship(c, data, today())
     else:
         commercial(c, action, data, today())
@@ -351,7 +423,7 @@ def progress(c):
     filters = []
     complete = shipping_complete(c, lines)
     delivery = dict(batches=batches, shipments=shipments, items=lines, scale=SCALE, filters=filters, complete=complete)
-    if lines and (batches or c.phase in ("approved", "working", "done")):
+    if lines and (batches or c.phase in ("approved", "working", "technicalReview", "done")):
         if len({line["unit"] for line in c.lines}) == 1:
             delivery.update(shipped=quantity(sum(x["sent"] for x in lines)),
                             received=quantity(sum(x["accepted"] for x in lines)))
@@ -374,6 +446,21 @@ def progress(c):
     return delivery
 
 
+def production_files(c, grants=None):
+    if not c.active:
+        return []
+    state = c.data.get("production", {}).get("state")
+    accepted = {"planning": "planner", "waiting": "factory", "working": "factory", "quality": "inspector"}
+    roles = operator_grants(c) if grants is None else grants
+    key = "technicalReviewer" if c.phase == "technicalReview" else accepted.get(state)
+    if key not in roles:
+        return []
+    ids = {file for task in c.data.get("tasks", []) if task["type"] == "handoff" and task["state"] == "done"
+           for file in task["files"]}
+    return [{"id": file["id"], "name": file["name"]} for file in c.data.get("files", [])
+            if file["id"] in ids and file["current"] and file["category"] == "技术资料"]
+
+
 def assigned(db, company, actor):
     """Operational projection only. Delegation never grants access to the source order or quote."""
     from order_work import ORDER_TEAM, Order, SOURCE, roster
@@ -394,18 +481,28 @@ def assigned(db, company, actor):
                                "plate", "driver", "waybill", "boxes", "address", "contact", "by", "note")
                                if not getattr(db, "staff_policy", None) or k not in ("contact", "address", "note")}
                               for s in d["shipments"]]
-        p = w["production"]
+        p = w.get("production", {})
+        drawing_deadlines = [task.get("drawingDeadline") or task["deadline"] for task in w.get("tasks", [])
+                             if task["type"] == "handoff" and task.get("deadline")]
+        stage_code, label, owner = stage(c)
+        stage_ops = {"technical": DRAWING_REVIEW, "production": {"scheduleProduction", "receiveProduction", "step"},
+                     "quality": {"receiveQuality", "inspect"}, "delivery": {"plan", "ship"}}
+        ops = stage_ops.get(stage_code, set()) if stage_code != "delivery" or shipping else set()
         results.append(dict(id=c.id, name=c.values["name"], due=c.values.get("due"),
-                       currentNode=stage(c)[1], delivery=d, batchesAllowed=c.values.get("batchesAllowed"),
+                       stage=stage_code, currentNode=label, currentOwner=owner,
+                       updated=(w.get("events") or [{}])[0].get("at"),
+                       delivery=d, batchesAllowed=c.values.get("batchesAllowed"),
                        customer=c.values["customer"] if shipping else "",
                        lines=[{k: line.get(k) for k in ("name", "specification", "unit", "quantity", "drawingVersion")}
                               for line in c.lines],
-                       work=dict(actor=actor.id, version=c.version, production={k: p[k] for k in
+                       work=dict(actor=actor.id, version=c.version, technicalFiles=production_files(c, grants),
+                                 technicalApproval=w.get("technicalApproval"), drawingDeadline=min(drawing_deadlines, default=""),
+                                 production={k: p[k] for k in
                                  ("start", "end", "state", "steps", "started", "receiver", "stepStart", "finished",
                                   "qualifiedOn", "qualified", "inspector", "reworkNote", "qualityStarted",
                                   "qualityReceiver") if k in p},
-                                 roles=[label for k, label in ROLES.items() if k in grants],
-                                 ops=[a for a in actions(c) if a in ("receiveProduction", "step", "receiveQuality", "inspect", "ship")])))
+                                 roles=[label for k, label in {"technicalReviewer": "图纸审核", "planner": "生产排期", **ROLES}.items() if k in grants],
+                                 ops=[a for a in actions(c) if a in ops])))
     return {"orders": results}
 
 
@@ -740,11 +837,11 @@ def risks(c, d, f, today):
                            uid=kind + "." + ref))
 
     for task in w.get("tasks", []):
-        if task["state"] != "done" and task["deadline"] < today:
+        if task["state"] != "done" and task["deadline"] and task["deadline"] < today:
             add("技术延期" if task["type"] == "handoff" else "整改延期", "execution", task["id"],
                 task["deadline"], task["title"])
     p = w.get("production", {})
-    if p and p["state"] in ("waiting", "working") and p["end"] < today:
+    if p.get("state") in ("waiting", "working") and p.get("end") and p["end"] < today:
         add("生产延期", "execution", "production", p["end"], stage(c)[1])
     if not d["complete"] and c.active:
         dates = [(b["id"], b["due"]) for b in d["batches"] if not b["complete"]]
@@ -774,6 +871,7 @@ def describe(c, order, work):
                 roster=[{"id": p.id, "name": p.name} for p in c.people.values()
                         if c.reviewer and p.team == c.team and p.role in ("sales", "engineering", "admin")])
     work["operatorNames"] = {k: c.name(v) for k, v in work["operators"].items()}
+    work["technicalFiles"] = production_files(c)
     if "caseStep" in work["ops"]:
         work["verificationPeople"] = verification_people(c)
     order["delivery"] = d
@@ -801,7 +899,7 @@ def describe(c, order, work):
                                  note=row["text"], deadline=row["due"]))
     if c.phase == "done" and c.local and not d["complete"] and not w.get("change") and not w.get("externalChanges"):
         code, label, person = stage(c)
-        if person == c.actor.id or not person and c.reviewer:
+        if person == c.actor.id or not person and c.reviewer and not w.get("automaticFulfillment"):
             target = "execution.promise" if code == "delivery" else "execution.production"
             work["todos"].append(dict(key=target, at=updated, label=label if w.get("operators") else "待指派生产与交付",
                                 person=c.actor.id, personName=c.actor.name, note=order["name"],

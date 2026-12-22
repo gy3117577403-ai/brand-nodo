@@ -23,6 +23,8 @@ import preview_accounts
 import contracts
 import contract_sheet
 import opportunities
+import quote_technical_costing
+import quote_color_options
 import customers
 import customer_desk
 import customer_recycle
@@ -181,7 +183,8 @@ def init(path):
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + material_bom.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
                          + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA + quote_ledger.SCHEMA
-                         + order_work.SCHEMA + messages.SCHEMA + opportunities.SCHEMA)
+                         + order_work.SCHEMA + messages.SCHEMA + opportunities.SCHEMA + quote_technical_costing.SCHEMA
+                         + quote_color_options.SCHEMA)
         quote_flow.ensure_order_sources(db)
         with db:
             db.execute("BEGIN IMMEDIATE")
@@ -190,6 +193,8 @@ def init(path):
             price_library.ensure_schema(db)
             engineering.ensure_schema(db)
             engineering_drawings.ensure_schema(db)
+            quote_technical_costing.ensure_schema(db)
+            order_work.route_previously_approved(db, COMPANY)
     finally:
         db.close()
 
@@ -650,9 +655,9 @@ def add_originals(db, qid, lid, header, parts, *, replace_id=None):
     return documents(db, qid)
 
 
-def submit(db, qid, data):
+def submit(db, qid, data, *, automatic=False):
     doc = documents(db, qid)
-    quote_customers.guard_submission(db, COMPANY, doc)
+    quote_customers.guard_submission(db, COMPANY, doc, check_owner=automatic)
     require_review_editable(doc.get("review"))
     selected = data.get("lines")
     need(isinstance(selected, list) and 0 < len(selected) <= len(doc["lines"]), "请选择已确认的明细。")
@@ -712,11 +717,35 @@ def submit(db, qid, data):
             "INSERT INTO costing VALUES(?,?,?,?,?,?)", (rid, qid, key, version, encoded(snapshot), at)
         )
         if db.principal:
-            accounts.audit(db, db.owner, "提交核算", rid)
+            accounts.audit(db, db.principal.id if automatic else db.owner,
+                           "自动转入核算" if automatic else "提交核算", rid)
         db.execute(
             "UPDATE lines SET status='submitted',updated=? WHERE quote_id=? AND id=?", (at, qid, key)
         )
     return documents(db, qid)
+
+
+def route_reviewed_line_to_costing(db, task):
+    """Forward the confirmed line from the technical review just completed."""
+    qid, lid = task["quote_id"], task["line_id"]
+    row = db.execute("""SELECT q.owner, l.revision, l.status FROM quotes q JOIN lines l ON l.quote_id=q.id
+                        WHERE q.company=? AND q.id=? AND l.id=?""", (COMPANY, qid, lid)).fetchone()
+    if task["state"] != "done" or not row or row["status"] != "confirmed" or row["revision"] != task["input_revision"]:
+        return False
+    owner, team_read = db.owner, db.team_read
+    db.owner, db.team_read = row["owner"], False
+    db.execute("SAVEPOINT automatic_costing")
+    try:
+        submit(db, qid, {"lines": [{"key": lid, "revision": row["revision"]}]}, automatic=True)
+        return True
+    except Problem:
+        db.execute("ROLLBACK TO automatic_costing")
+        if db.principal:
+            accounts.audit(db, db.principal.id, "核对已完成 · 待补齐核算资料", qid)
+        return False
+    finally:
+        db.execute("RELEASE automatic_costing")
+        db.owner, db.team_read = owner, team_read
 
 
 def sales_response(documents):
@@ -1859,7 +1888,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.principal.can_review_quotes if self.principal else self.role == "admin"
 
     def connect_workspace(self):
-        return connect(self.server.db_path, principal=self.principal)
+        db = connect(self.server.db_path, principal=self.principal)
+        db.preview_fulfillment = getattr(self.server, "preview_fulfillment", {})
+        db.staff_database = self.server.db_path
+        return db
 
     @property
     def office_team(self):
@@ -2114,6 +2146,47 @@ class Handler(BaseHTTPRequestHandler):
         need(isinstance(data, dict), "请求格式无效。")
         return data
 
+    def serve_quote_technical_costing(self, route, origin):
+        need(self.principal, "请登录后查看技术核算。", 403)
+        service = quote_technical_costing
+        actor = self.principal
+        tail = route.path.removeprefix(service.BASE).strip("/")
+        parts = tail.split("/") if tail else []
+        data = self.workspace_post(origin, limit=128 * 1024) if self.command == "POST" else None
+        need(self.command in ("GET", "HEAD", "POST"), "技术核算接口不支持此操作。", 405)
+        with closing(self.connect_workspace()) as db, db:
+            db.execute("BEGIN IMMEDIATE" if data is not None else "BEGIN")
+            if not parts:
+                need(actor.role in ("sales", "admin"), "只有报价负责人可申请技术核算。", 403)
+                query_quote = parse_qs(route.query).get("quote", [""])[0]
+                if data is None and not query_quote:
+                    result = {"items": service.sales_queue(db, COMPANY, actor)}
+                    return self.reply(200, encoded(result).encode(), extra={"Cache-Control": "no-store"})
+                quote_id = uid(data.get("quoteId") if data is not None else query_quote)
+                quote = record(db, quote_id)
+                need(quote["owner"] == actor.id, "只有报价负责人可申请技术核算。", 403)
+                doc = documents(db, quote_id)
+                if data is not None:
+                    need(not doc.get("hasOfficialVersion") and (doc.get("review") or {}).get("status") != "approval",
+                         "当前报价已送审或已生成正式版本。", 409)
+                    row = service.create(db, COMPANY, actor, doc, data.get("fields"))
+                else:
+                    row = service.active(db, COMPANY, quote_id)
+                result = {"request": service.detail(db, row, actor) if row else None,
+                          "products": service.public_products(service.snapshot(doc))}
+            else:
+                row = service.lookup(db, COMPANY, uid(parts[0]), actor)
+                if len(parts) == 3 and parts[1] == "files" and data is None:
+                    name, content = service.drawing(db, row, uid(parts[2]))
+                    return self.reply_file(name, content)
+                need(len(parts) == 1, "技术核算地址无效。", 404)
+                if data is not None:
+                    row = service.update(db, row, actor, data)
+                    accounts.audit(db, actor.id, {"assign": "分配技术核算", "save": "保存核算信息", "complete": "完成技术核算"}[data["action"]],
+                                   row["quote_id"])
+                result = service.detail(db, row, actor)
+        return self.reply(200, encoded(result).encode(), extra={"Cache-Control": "no-store"})
+
     def serve_quote_ledger(self, route, origin):
         quote_flow.require_role(self.role)
         suffix = route.path.removeprefix(quote_ledger.BASE).strip("/")
@@ -2169,7 +2242,9 @@ class Handler(BaseHTTPRequestHandler):
                         "Content-Disposition": f"{mode}; filename*=UTF-8''{quote(name, safe='')}",
                         "Content-Security-Policy": "sandbox; default-src 'none'",
                     })
-                if args.get("verification") == ["1"]:
+                if args.get("technicalReport") == ["1"]:
+                    result = order_work.technical_report(db, COMPANY, self.principal)
+                elif args.get("verification") == ["1"]:
                     result = fulfillment.verification_inbox(db, COMPANY, self.principal)
                 elif args.get("assigned") == ["1"]:
                     result = fulfillment.assigned(db, COMPANY, self.principal)
@@ -2654,6 +2729,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not steps:
                     result = engineering.queue(db, COMPANY, member, team=team)
                     result["recentResources"] = price_library.recent_views(db, COMPANY, member)
+                    result["costingRequests"] = quote_technical_costing.queue(db, COMPANY, self.principal)
                 elif steps[0] == "models":
                     # The standalone admin preview has no authenticated technical identity.
                     need(role == "engineering" or self.principal is not None, "当前岗位无权查看技术模型资料。", 403)
@@ -2723,7 +2799,10 @@ class Handler(BaseHTTPRequestHandler):
                         draft = engineering_projects.sales_project(db, task, member)
                         need(not draft or not draft["draft"], "请先处理已暂存的工程变更，再完成核对。", 409)
                     engineering.act(db, task, action, member, data)
-                    result = engineering.view(db, engineering.find(db, COMPANY, task["id"], team=self.office_team), member)
+                    updated_task = engineering.find(db, COMPANY, task["id"], team=self.office_team)
+                    if action == "complete":
+                        route_reviewed_line_to_costing(db, updated_task)
+                    result = engineering.view(db, updated_task, member)
                     if self.principal:
                         label = {"claim": "技术接单", "return": "技术退回", "complete": "完成核对"}[action]
                         accounts.audit(db, self.owner, label, task["id"])
@@ -2956,6 +3035,19 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_quote_flow(path, origin)
         if path == engineering.BASE or path.startswith(engineering.BASE + "/"):
             return self.serve_engineering(route, origin)
+        if path == quote_technical_costing.BASE or path.startswith(quote_technical_costing.BASE + "/"):
+            return self.serve_quote_technical_costing(route, origin)
+        if path == quote_color_options.BASE:
+            need(self.principal and self.role in ("sales", "admin"), "当前账号无权设置报价色号。", 403)
+            need(self.command in ("GET", "POST"), "色号接口不支持此操作。", 405)
+            data = self.workspace_post(origin) if self.command == "POST" else None
+            with closing(self.connect_workspace()) as db, db:
+                if data is not None:
+                    db.execute("BEGIN IMMEDIATE")
+                    result = quote_color_options.change(db, COMPANY, self.owner, data)
+                else:
+                    result = quote_color_options.choices(db, COMPANY, self.owner)
+            return self.reply(200, encoded(result).encode(), extra={"Cache-Control": "no-store"})
         if path == opportunities.BASE:
             need(self.principal and self.role in ("sales", "admin"), "当前账号无权使用商机管理。", 403)
             if self.command == "GET":
@@ -3113,6 +3205,8 @@ class Handler(BaseHTTPRequestHandler):
                         account["portraits"] = photos
                 if self.preview_account_switch:
                     account["number"] = self.principal.username
+                    account["technicalSupervisor"] = self.principal.username in getattr(
+                        self.server, "preview_fulfillment", {}).get("technicalDispatcher", ())
                 if sales_page and staff_directory.available(self):
                     token = accounts.read_token(self.headers.get("Cookie"))
                     account["staffDirectory"] = accounts.is_password_session(token)

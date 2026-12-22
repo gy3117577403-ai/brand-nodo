@@ -31,6 +31,7 @@ import { QuoteBom, isBound, onCabinetChanged } from "./quote-bom";
 import { sendToCosting } from "./selection-api";
 import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
+import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
 import { costCategories, QuoteDetailTabs } from "./quote-detail-tabs";
 import { QuoteCoefficients, type QuoteCoefficientsHandle } from "./quote-coefficients";
 import { QuoteProductList } from "./quote-product-list";
@@ -101,6 +102,7 @@ type Props = {
   initialStagedDrawing?: string;
   onStagedDrawing?: (id: string) => void;
   openAccessoryInitially?: boolean;
+  openTechnicalCostingInitially?: boolean;
   versions: { label: string; href: string; current?: boolean }[];
   formatAmount: (amount: number) => string;
   discountScope: string;
@@ -124,6 +126,8 @@ type Props = {
       saved: (result: QuoteOutputSettings) => void;
     };
     actions: SelectionActions; confirmLabel: string; feedback?: { text: string; error: boolean };
+    technicalCosting?: () => void;
+    technicalCostingReason?: string;
   }) => void;
   onChanged: (doc: SelectionDoc, notifyOtherTabs?: boolean) => void;
   onLine: (key: string) => void;
@@ -258,7 +262,7 @@ function frozenSelection(version: QuoteVersion): SelectionDoc {
   };
 }
 
-export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, versions, formatAmount, discountScope, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
+export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, versions, formatAmount, discountScope, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
   const id = approved?.quoteId ?? quote!.intake.requestId;
   const [doc, setDoc] = useState<SelectionDoc | null>(() => approved ? frozenSelection(approved) : null),
     [key, setKey] = useState(initialLine);
@@ -432,6 +436,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   }, [approved, calculation, discountScope, doc, id]);
 
   const selectedLine = doc?.lines.find((item) => item.key === key);
+  const [technicalCostingOpen, setTechnicalCostingOpen] = useState(Boolean(openTechnicalCostingInitially));
   useEffect(() => {
     if (!selectedLine) {
       onSelectionControls?.();
@@ -442,6 +447,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     const confirmPricing = !pricingReadOnly && !busy && !calculating && Boolean(pricingIssue);
     const confirmReviewEdits = revising && !busy && !calculating && Object.keys(edits).length > 0;
     onSelectionControls?.({
+      technicalCosting: !readOnly && !approved && !awaitingReview && !busy && !Object.keys(edits).length
+        ? () => setTechnicalCostingOpen(true) : undefined,
+      technicalCostingReason: Object.keys(edits).length ? "请先保存当前明细。" : undefined,
       confirmLabel: revising && (!confirmPricing || confirmReviewEdits) ? "确认当前修改" : "确认并核算",
       draftOutput: !review && !readOnly ? {
         reason: draftOutputReason,
@@ -1447,6 +1455,16 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     </section>
   );
   return <>
+    {technicalCostingOpen && <QuoteTechnicalCostingDialog quoteId={id} code={doc.code} canRequest={!readOnly && !approved && !awaitingReview}
+      onClose={() => {
+        setTechnicalCostingOpen(false);
+        const url = new URL(location.href);
+        if (url.searchParams.has("technicalCosting")) {
+          url.searchParams.delete("technicalCosting");
+          history.replaceState(history.state, "", url);
+        }
+        requestAnimationFrame(() => document.getElementById("sales-output-technical-costing")?.focus());
+      }} />}
     {previewLine?.key===line.key && <FitStudio close={()=>setPreviewLine(undefined)}
       context={{quote:id,line:line.key,model:f.model,series:f.series}}
       source={{model:f.model,doorHinge:"doorHinge" in f ? String(f.doorHinge) : undefined,

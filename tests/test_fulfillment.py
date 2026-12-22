@@ -17,6 +17,7 @@ class FulfillmentTest(unittest.TestCase):
     send = core.OrderWorkTest.send
     deny = core.OrderWorkTest.deny
     assign_factory_in_fixture = core.OrderWorkTest.assign_factory_in_fixture
+    dispatch_technical = core.OrderWorkTest.dispatch_technical
 
     @property
     def today(self):
@@ -31,16 +32,18 @@ class FulfillmentTest(unittest.TestCase):
         c.describe(order)
         return order
 
-    def technical(self, partial=True):
+    def technical(self, partial=True, approve_drawings=True):
         if partial:
             self.act(self.seller, "edit", fields={"batchesAllowed": "是"})
         self.act(self.seller, "edit", fields={"due": self.shift(10)})
         self.act(self.seller, "submit")
         self.act(self.reviewer, "approve")
-        self.act(self.seller, "handoff", deadline=self.shift(2), note="核对", lines=["0", "1"])
         task = self.case().data["tasks"][0]["id"]
+        self.dispatch_technical(task)
         self.act(self.engineer, "take", ref=task)
         self.act(self.engineer, "finish", ref=task, note="技术完成")
+        if approve_drawings:
+            self.act(self.tech_lead, "approveDrawings", note="图纸核对通过")
 
     def roles(self):
         return dict(factory=self.engineer.id, inspector=self.reviewer.id, dispatcher=self.seller.id,
@@ -65,6 +68,56 @@ class FulfillmentTest(unittest.TestCase):
         self.act(self.seller, "ship", **dict(dict(ref="PC-01", sent=self.today,
                  boxes="1", carrier="专车", qty0="2", qty1="4"), **fields))
         return self.case().data["shipments"][-1]["id"]
+
+    def test_department_queues_follow_completion_without_upstream_assignment(self):
+        self.db.preview_fulfillment.update(planner={self.engineer.username}, factory={self.engineer.username},
+                                           inspector={self.reviewer.username}, dispatcher={self.seller.username})
+        def tasks(actor):
+            return [order for order in flow.assigned(self.db, core.wb.COMPANY, actor)["orders"]
+                    if order["work"]["ops"]]
+        self.assertEqual(tasks(self.engineer), [])
+        self.technical(approve_drawings=False)
+        self.assertEqual(tasks(self.engineer), [])
+        self.assertEqual(tasks(self.tech_lead)[0]["work"]["ops"], ["approveDrawings", "returnDrawings"])
+        self.assertEqual(self.render()["currentNode"], "待技术主管审核图纸")
+        self.deny(self.engineer, "approveDrawings")
+        self.deny(self.tech_lead, "returnDrawings", note="")
+        self.act(self.tech_lead, "returnDrawings", note="补充加工尺寸")
+        self.assertEqual(tasks(self.tech_lead), [])
+        task = self.case().data["tasks"][0]["id"]
+        self.act(self.engineer, "finish", ref=task, note="更新加工尺寸")
+        self.act(self.tech_lead, "approveDrawings", note="确认生产用图")
+        self.assertEqual(tasks(self.engineer)[0]["work"]["ops"], ["scheduleProduction"])
+        self.assertEqual(tasks(self.outside), [])
+        self.assertEqual(tasks(self.reviewer), [])
+        self.assertEqual(self.render()["currentNode"], "待安排生产计划")
+        self.deny(self.reviewer, "scheduleProduction", start=self.today, end=self.shift(1))
+        self.act(self.engineer, "scheduleProduction", start=self.today, end=self.shift(1))
+        self.assertEqual(tasks(self.engineer)[0]["work"]["ops"], ["receiveProduction"])
+        self.act(self.engineer, "receiveProduction")
+        for step in flow.STEPS:
+            self.act(self.engineer, "step", step=step)
+        self.assertEqual(tasks(self.engineer), [])
+        self.assertEqual(tasks(self.reviewer)[0]["currentNode"], "待接收质检")
+        self.assertEqual(tasks(self.seller), [])
+
+        self.act(self.reviewer, "inspect", result="退回返工", step="装配", note="重装检验")
+        self.assertEqual(tasks(self.engineer)[0]["work"]["ops"], ["step"])
+        self.assertEqual(tasks(self.reviewer), [])
+        self.act(self.engineer, "step", step="装配")
+        self.act(self.reviewer, "inspect", result="通过", note="复检通过")
+        self.assertEqual(tasks(self.reviewer), [])
+        self.assertEqual(tasks(self.seller)[0]["work"]["ops"], ["plan"])
+        self.assertEqual(self.render()["currentNode"], "待发货")
+        self.act(self.seller, "plan", **self.batch())
+        self.dispatch(qty0="1", qty1="2")
+        self.assertIn("ship", tasks(self.seller)[0]["work"]["ops"])
+        self.assertNotIn("invoice", self.render()["work"]["ops"])
+        self.dispatch(qty0="1", qty1="2")
+        self.assertEqual(tasks(self.seller), [])
+        self.assertIn("invoice", self.render()["work"]["ops"])
+        self.act(self.seller, "invoice", date=self.today, number="AUTO-001", money="10900")
+        self.assertNotIn("invoice", self.render()["work"]["ops"])
 
     def test_authorized_operators_only(self):
         self.deny(self.reviewer, "delegate", **self.roles())
@@ -203,7 +256,7 @@ class FulfillmentTest(unittest.TestCase):
         self.assertEqual(self.render()["finance"]["paid"], 0)
         self.assertNotIn("invoice", self.render()["work"]["ops"])
 
-    def test_invoice_batch_checks_customer_and_rolls_back_all_allocations(self):
+    def test_invoice_selection_accepts_one_or_multiple_and_rolls_back_invalid_allocations(self):
         company = core.wb.COMPANY
         with self.db:
             self.db.execute("UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.stage','closed') WHERE id=?",
@@ -229,6 +282,8 @@ class FulfillmentTest(unittest.TestCase):
         with self.db:
             core.work.save_case(prior)
         for invalid, status in (
+            (batch(), 422),
+            (batch(allocation(self.number, "5000")), 422),
             (batch(allocation(self.number, "10900"), allocation("PO-BATCH-A", "8900.01")), 422),
             (batch(allocation(self.number, "10900"), allocation("PO-BATCH-A", "5000")), 422),
             (batch(allocation(self.number, "10900"), allocation("PO-ANOTHER", "10900")), 409),
@@ -253,6 +308,14 @@ class FulfillmentTest(unittest.TestCase):
         self.assertEqual(flow.financial(case("PO-BATCH-A"))["billed"], 1_090_000)
         self.assertEqual(flow.financial(case("PO-BATCH-A"))["invoiceStatus"], "已开票")
         self.assertNotIn("batchId", old)
+
+        single = batch(allocation("PO-ANOTHER", "10900"))
+        self.send(self.seller, single)
+        self.send(self.seller, single)
+        invoice, = case("PO-ANOTHER").data["entries"]
+        self.assertEqual(invoice["number"], "KP-共同")
+        self.assertNotIn("batchId", invoice)
+        self.assertEqual(flow.financial(case("PO-ANOTHER"))["invoiceStatus"], "已开票")
 
     def test_reschedule_overdue_orders_directly_and_atomically(self):
         self.ready()
@@ -340,10 +403,9 @@ class FulfillmentTest(unittest.TestCase):
         self.assertTrue(any(risk["kind"] == "生产延期" for risk in after["work"]["risks"]))
 
     def test_reschedule_after_technical_deadline_before_promise(self):
-        self.act(self.seller, "edit", fields={"due": self.shift(10)})
+        self.act(self.seller, "edit", fields={"due": self.shift(10), "deadline": self.shift(1)})
         self.act(self.seller, "submit")
         self.act(self.reviewer, "approve")
-        self.act(self.seller, "handoff", deadline=self.shift(1), note="技术检查", lines=["0", "1"])
         as_of, due = self.shift(2), self.shift(12)
         with patch("order_work.today", return_value=as_of):
             order = self.render()

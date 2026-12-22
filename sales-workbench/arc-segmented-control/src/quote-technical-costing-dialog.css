@@ -1,0 +1,39 @@
+.quote-costing-dialog[role="dialog"] { width: min(37rem, calc(100vw - 2rem)); }
+.quote-costing-request-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+}
+.quote-costing-request-label { padding-block: var(--space-2); font-weight: 600; }
+.quote-costing-request-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.quote-costing-request-items > span {
+  background: var(--surface-muted);
+  border-radius: var(--radius-control);
+  padding: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.quote-costing-request-fields input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+.quote-costing-request-fields small { display: block; margin-top: var(--space-1); color: var(--text-muted); }
+.quote-costing-saved { margin-top: var(--space-3); }
+.quote-costing-saved-table { overflow: auto; }
+.quote-costing-saved table { width: 100%; text-align: start; border-collapse: collapse; }
+.quote-costing-saved :is(th, td) {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  overflow-wrap: anywhere;
+}

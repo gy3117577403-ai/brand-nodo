@@ -18,7 +18,6 @@ if (CSS.supports("appearance", "base-select") && CSS.supports("selector(select:o
 
 export { mountHomeWorkbench } from "./home-workbench";
 export { mountHomeKpis } from "./home-kpis";
-export { mountHomeShortcuts } from "./home-quote-followup";
 export { mountBusinessAction } from "./order-business-actions";
 export { mountHomePipeline } from "./home-pipeline";
 export { parseQuoteSentRange } from "./recent-quote-data";

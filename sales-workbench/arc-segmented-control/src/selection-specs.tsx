@@ -7,6 +7,7 @@ import { Select } from "./arc/select/select";
 import { Textarea } from "./arc/textarea/textarea";
 import { kindNames, selectionMaterialOptions, type Specs, type SpecKey } from "./selection-api";
 import { catalogModel, usesCombinedDoorField, loadSeries, selectedSeries, seriesLabel, snapshotSeries } from "./product-series";
+import { QuoteColorField } from "./quote-color-field";
 
 export const labels: Record<SpecKey, string> = {
   kind: "产品系列",
@@ -113,10 +114,6 @@ export function surfaceFinishLabel(value: string) {
 export function withCabinetUnit(fields: Specs): Specs {
   return fields.kind === "cabinet" && fields.unit !== "台" ? { ...fields, unit: "台" } : fields;
 }
-const colors = [
-  ["RAL7035", "浅灰"], ["RAL7032", "灰"], ["RAL9005", "黑"], ["RAL9016", "白"], ["RAL5015", "蓝"],
-];
-const colorOptions = colors.map(([code, name]) => ({ value: code, label: code + " · " + name }));
 export function findIssue(f: Specs): [SpecKey, string] | null {
   if (!kindNames[f.kind]) return ["kind", "请选择产品系列。"];
   if (f.series && !f.model) {
@@ -326,9 +323,8 @@ export function SpecForm({
         </div>
         <div data-spec="color" className="sel-field" data-changed={changed("color") || undefined}>
           {bind("color", changed("color"))}
-          <Combobox label="色号" value={f.color ?? ""} options={colorOptions} allowCustomValue
-            placeholder="选择或输入色号" emptyMessage="可保留输入的色号"
-            disabled={readOnly} aria-invalid={problem === "color"} onValueChange={value => set("color", value)} />
+          <QuoteColorField value={f.color ?? ""} disabled={readOnly} invalid={problem === "color"}
+            onChange={value => set("color", value)} />
         </div>
       </section>}
       {cabinet && <section className="sel-surface-fields" role="group" aria-labelledby={doorTitleId}>

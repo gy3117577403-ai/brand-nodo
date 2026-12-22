@@ -31792,6 +31792,7 @@ function m(e, t) {
 	});
 	return {
 		cabinetCents: n,
+		cabinetDiscountedCents: r,
 		attachments: i,
 		originalUnitCents: i.reduce((e, t) => e + t.amountCents, n),
 		finalUnitCents: i.reduce((e, t) => e + t.discountedCents, r)
@@ -31823,12 +31824,18 @@ function h({ lines: e, priceAudit: t, productFreightCents: n, productDiscountFac
 			kind: "sale-unit",
 			values: e.map((e, t) => f(e.unitPriceCents, e.quantity ?? 1, e.amountCents ?? e.unitPriceCents, n?.[a[t]]))
 		},
-		{
+		...o.some((e) => e && !e.standalone) ? [{
 			label: "柜体",
 			kind: "amount",
 			component: "cabinet",
-			values: s.map((e) => e?.cabinetCents)
-		},
+			values: s.map((e, t) => o[t]?.standalone ? void 0 : e?.cabinetCents)
+		}] : [],
+		...o.some((e) => e?.standalone) ? [{
+			label: "附件面价",
+			kind: "amount",
+			component: "cabinet",
+			values: s.map((e, t) => o[t]?.standalone ? e?.cabinetCents : void 0)
+		}] : [],
 		...h.map(({ label: e, key: t, id: n }) => ({
 			label: e,
 			kind: "amount",

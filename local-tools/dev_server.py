@@ -48,11 +48,12 @@ def initialize(folder):
             private.chmod(0o600)
             pending.rename(folder)
     else:
-        # Never initialize an unrecognized DB, replace its data or grant accounts on subsequent runs.
+        # Validate the isolated workspace before adding the preview account.
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
             if db.execute("SELECT workspace_key FROM nodo_dev_workspace").fetchall() != [(folder.name,)]:
                 raise ValueError("开发库与当前目录不匹配，已停止启动。")
         wb.init(database)
+    dev_samples.ensure_technical_supervisor(database, note)
     if not wb.staff_directory.store_path(database).exists():
         dev_samples.seed_staff(database)
     return database, note, fresh
@@ -92,6 +93,7 @@ def serve(port, browser):
         server.engineering_user = "zhou"
         server.preview_account_switch = True
         server.preview_direct_accounts = dev_samples.DIRECT
+        server.preview_fulfillment = dev_samples.FULFILLMENT_ROLES
         server.login_attempts = wb.accounts.LoginAttempts()
         server.auth_slots = threading.BoundedSemaphore(4)
         server.price_assets = server.price_viewer = server.price_covers = None

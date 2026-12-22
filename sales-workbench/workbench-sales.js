@@ -346,6 +346,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   previewBackLink.title = "报价详情";
   const outputBar = recordPage.querySelector("#sales-output-bar");
   const outputGenerate = recordPage.querySelector("#sales-output-generate");
+  const outputTechnicalCosting = recordPage.querySelector("#sales-output-technical-costing");
   const outputPreviousReview = recordPage.querySelector("#sales-output-previous-review");
   const outputCheckFreight = recordPage.querySelector("#sales-output-check-freight");
   const outputPrintQuote = recordPage.querySelector("#sales-output-print-quote");
@@ -1279,6 +1280,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     outputHistory.hidden = !quoteDetails || !outputQuote || outputQuote.isExample || !ledgerQuoteId(outputQuote);
     const locked = !writable || busy || !version || Boolean(order || version.contractId);
     outputFollowup.disabled = locked || !quoteFlowControls?.followup;
+    outputTechnicalCosting.hidden = Boolean(version || outputQuote?.selection?.review?.status === "approval");
+    outputTechnicalCosting.disabled = !writable || !selectionControls?.technicalCosting || busy;
+    outputTechnicalCosting.title = selectionControls?.technicalCostingReason
+      || (outputTechnicalCosting.disabled ? "请先添加并保存报价产品。" : "按当前报价提交需要技术核算的信息");
     outputFollowup.parentElement.title = !version ? "报价审核通过后可跟进"
       : !writable ? "仅报价负责人可跟进" : order ? "本版已转为销售订单" : version.contractId ? "本版已有合同"
       : version.dispatch ? "登记客户确认、其他反馈或报价失败" : "登记报价发出与客户反馈";
@@ -1374,6 +1379,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     void quoteDetails.showHistory(ledgerQuoteId(outputQuote));
   });
   outputFollowup.addEventListener("click", () => quoteFlowControls?.followup?.());
+  outputTechnicalCosting.addEventListener("click", () => selectionControls?.technicalCosting?.());
   outputContract.addEventListener("click", () => quoteFlowControls?.contract?.());
   outputOrder.addEventListener("click", () => {
     const order = linkedSalesOrder(outputQuote);
@@ -2340,6 +2346,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     }
     disposeRecord = window.WorkbenchArcScope.mountQuoteSelection(recordContent, {
       quote, initialLine: line.key, openAccessoryInitially, formatAmount, discountScope: quote.discountScope ?? quote.intake.requestId,
+      openTechnicalCostingInitially: route.get("technicalCosting") === "1",
       readOnly: historical || !ownsQuote(quote), direct: !intakeOptions.office && supervisor && ownsQuote(quote),
       initialStagedDrawing: stagedPreviewByQuote.get(quote.intake.requestId),
       onStagedDrawing: id => stagedPreviewByQuote.set(quote.intake.requestId, id),

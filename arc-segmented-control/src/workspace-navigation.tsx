@@ -4,7 +4,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
   BookUser, BriefcaseBusiness, ChartColumn, Check, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
-  FolderKanban, House, Hourglass, Inbox, Layers3, Package, PanelLeft, Search, Truck, UserRound, Wrench
+  FilePlus2, FolderKanban, Headset, House, Hourglass, Inbox, Layers3, Package, PanelLeft, ReceiptText, Search, Truck, UserPlus, UserRound, Wrench
 } from "lucide-react";
 import { WorkspaceNavigationSearch } from "./workspace-navigation-search";
 import { WorkspaceTools, type WorkspaceToolsOptions } from "./workspace-header";
@@ -21,6 +21,7 @@ const icons = {
 const moduleIcons: Record<string, typeof House> = {
   dashboard: House, reports: ChartColumn, all: FolderKanban, sales: FileText, orders: ClipboardList,
   models: DraftingCompass, prices: Package, buy: Truck,
+  newQuote: FilePlus2, newCustomer: UserPlus, newOpportunity: ClipboardList, contracts: FileText, finance: ReceiptText, complaints: Headset,
 };
 
 const workspaces = [

@@ -79,6 +79,13 @@
 .fo-table table tbody tr:last-child :is(td,th) {border:0}
 .fo-table table tbody tr:hover {background:var(--hover)}
 .fo-table a.ow-link {padding:0;min-height:0;}
+.fo-invoice-summary,.fo-invoice-journal {border:1px solid var(--line);}
+.fo-invoice-summary table {table-layout:fixed;}
+.fo-invoice-summary table td:first-child {text-align:left;}
+.fo-invoice-journal {margin-top:12px;}
+.fo-invoice-journal table :is(th,td):not(.fo-invoice-amount) {text-align:left;}
+.fo-invoice-journal table td:nth-child(5) {white-space:normal;}
+.fo-invoice-journal table td.fo-invoice-empty {text-align:center;color:var(--secondary);}
 .fo-board {display:grid;grid-template-columns:repeat(5,minmax(178px,1fr));overflow:auto;gap:12px;padding-bottom:12px}
 .fo-board section {padding:11px;background:color-mix(in srgb,var(--line) 26%,transparent);border-radius:12px;min-height:180px}
 .fo-board header {margin:2px 4px 13px;font-weight:600}

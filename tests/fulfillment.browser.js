@@ -118,7 +118,7 @@ async page => {
   }
   if (["all","ledgers"].includes(part)){
     for(const [name,view,expected] of [["合同管理","contracts","已收盖章件"],["开票管理","finance","5,160.00"],["客诉处理","complaints","已核实"]]){
-      await go(home+"?view=order-"+view);
+      await go(home+"?view=order-"+view+(view==="finance"?"&order=PO-2612-048":""));
       if(view==="contracts"){
         await button("新建合同").click();
         await button("选择已有订单生成合同").waitFor();
@@ -130,8 +130,8 @@ async page => {
         await form.getByRole("button",{name:"取消"}).click();
       }
       if(view==="finance"){
-        await button("开票申请").click();
-        await page.getByRole("dialog",{name:"开票申请"}).getByRole("button",{name:/PO-2612-048/}).click();
+        await page.locator("#finance-record-bar:visible").waitFor();
+        if (await button("开票申请").isVisible()) throw Error("开票详情顶部仍显示开票申请");
       }else if(view==="complaints" && !await page.locator("#business-record").isVisible()){
         await page.locator("#order-business-table tbody tr[data-business-id]").first().click();
       }

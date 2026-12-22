@@ -24,15 +24,27 @@ CREATE TABLE IF NOT EXISTS sales_opportunity_quotes(
 );
 CREATE INDEX IF NOT EXISTS sales_opportunity_quotes_by_opportunity
     ON sales_opportunity_quotes(company,opportunity_id);
+CREATE TABLE IF NOT EXISTS sales_opportunity_choices(
+    company TEXT NOT NULL, owner TEXT NOT NULL, field TEXT NOT NULL,
+    choice_key TEXT NOT NULL, label TEXT NOT NULL,
+    PRIMARY KEY(company,owner,field,choice_key)
+);
 """
 OPEN_STAGES = {"intent", "qualified"}
-KINDS = {"报价意向", "采购意向"}
 
 
 def require_text(data, key, name, limit):
     value = string(data.get(key), limit)
     need(value, f"请填写{name}。")
     return value
+
+
+def remember_choice(db, company, owner, field, label):
+    key = (company, owner, field, normalized(label))
+    db.execute("""INSERT INTO sales_opportunity_choices(company,owner,field,choice_key,label)
+                  VALUES(?,?,?,?,?) ON CONFLICT(company,owner,field,choice_key) DO NOTHING""", (*key, label))
+    return db.execute("""SELECT label FROM sales_opportunity_choices
+                         WHERE company=? AND owner=? AND field=? AND choice_key=?""", key).fetchone()["label"]
 
 
 def amount_cents(raw):
@@ -94,7 +106,7 @@ def projection(db, company, row, quote_rows=None):
     effective = next((q["quoteAmountCents"] for q in quotes
                       if q["sent"] and q["outcome"] != "lost" and q["quoteAmountCents"] is not None), None)
     return {**record, "id": row["id"], "owner": row["owner"], "revision": row["revision"],
-            "stage": stage, "quotes": quotes,
+            "stage": stage, "quotes": quotes, "quotedAmountCents": effective,
             "amountCents": effective if effective is not None else record.get("estimateCents")}
 
 
@@ -114,7 +126,11 @@ def list_records(db, company, actor):
             owner_quotes[row["owner"]] = owned_quotes(db, company, row["owner"]).fetchall()
         records.append({**projection(db, company, row, owner_quotes[row["owner"]]),
                         "ownerName": row["owner_name"], "canEdit": row["owner"] == actor.id})
-    return {"records": sorted(records, key=lambda item: (item["updated"], item["id"]), reverse=True),
+    choices = {"kind": [], "followupStage": []}
+    for choice in db.execute("""SELECT field,label FROM sales_opportunity_choices
+                                WHERE company=? AND owner=? ORDER BY choice_key""", (company, actor.id)):
+        choices[choice["field"]].append(choice["label"])
+    return {"records": sorted(records, key=lambda item: (item["updated"], item["id"]), reverse=True), "choices": choices,
             "quotes": [quote_identity(q) for q in owner_quotes[actor.id]]}
 
 
@@ -145,15 +161,24 @@ def save(db, company, actor, data):
     label, note = "登记商机", ""
     if action in ("create", "update"):
         customer = require_text(data, "customer", "客户名称", 200)
-        project = require_text(data, "project", "项目名称", 200)
-        kind = string(data.get("kind"), 50)
-        stage = string(data.get("stage"), 50)
-        need(kind in KINDS and stage in OPEN_STAGES, "请选择意向类型及跟进阶段。")
-        due = require_text(data, "nextOn", "下次跟进日期", 10)
-        try:
-            need(date.fromisoformat(due).isoformat() == due, "下次跟进日期格式无效。")
-        except ValueError:
-            need(False, "下次跟进日期格式无效。")
+        project = require_text(data, "project", "产品", 200)
+        kind = require_text(data, "kind", "意向类型", 50)
+        followup_stage = None
+        if "stage" in data and "followupStage" not in data:
+            stage = string(data["stage"], 50)
+            need(stage in OPEN_STAGES, "请选择有效的跟进阶段。")
+            record["stage"] = stage
+        else:
+            followup_stage = require_text(data, "followupStage", "跟进阶段", 50)
+        if "nextOn" in data:
+            due = require_text(data, "nextOn", "下次跟进日期", 10)
+            try:
+                need(date.fromisoformat(due).isoformat() == due, "下次跟进日期格式无效。")
+            except ValueError:
+                need(False, "下次跟进日期格式无效。")
+            record["nextOn"] = due
+        if "estimate" in data:
+            record["estimateCents"] = amount_cents(data["estimate"])
         customer_key, project_key = normalized(customer), normalized(project)
         if creating or customer_key != row["customer_key"]:
             need(not has_sales_order(db, company, customer_key), "该客户已有正式订单，请按现有客户业务办理。", 409)
@@ -162,10 +187,12 @@ def save(db, company, actor, data):
                                 (company, opportunity_id)).fetchone(), "请先解除报价关联，再调整客户。", 409)
         for existing in db.execute("""SELECT * FROM sales_opportunities WHERE company=? AND customer_key=? AND project_key=?
                                       AND id!=?""", (company, customer_key, project_key, opportunity_id)):
-            need(projection(db, company, existing)["stage"] in ("won", "lost"), "该客户已有同项目的在跟商机。", 409)
-        record.update(customer=customer, project=project, kind=kind, stage=stage, nextOn=due,
-                      source=string(data.get("source"), 150), details=string(data.get("details"), 2000),
-                      estimateCents=amount_cents(data.get("estimate")))
+            need(projection(db, company, existing)["stage"] in ("won", "lost"), "该客户已有同产品的在跟商机。", 409)
+        if followup_stage:
+            kind = remember_choice(db, company, actor.id, "kind", kind)
+            record["followupStage"] = remember_choice(db, company, actor.id, "followupStage", followup_stage)
+        record.update(customer=customer, project=project, kind=kind,
+                      source=string(data.get("source"), 150), details=string(data.get("details"), 2000))
         note = string(data.get("note"), 1500)
         if not creating:
             label = "更新跟进"

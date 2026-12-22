@@ -235,25 +235,18 @@
 }
 
 #home-workbench[data-sales-home] {
+  --home-workbench-list-limit: clamp(320px, calc(100dvh - 196px), 700px);
   & .home-todo-controls { justify-content: end; }
-  & .home-todo-deadline, & .home-todo-sorting-note { font-size: 12px; line-height: 18px; color: var(--secondary); }
+  & .home-todo-deadline { font-size: 12px; line-height: 18px; color: var(--secondary); }
   & .home-todo-deadline { display: block; margin-top: 2px; white-space: nowrap; }
-  & .home-todo-sorting-note { margin: 0; padding: 0 var(--home-card-inset) 10px; }
   & .home-todo-table > div:first-child > div:has(> table) {
-    max-height: clamp(290px, 51dvh, 446px);
+    max-height: var(--home-workbench-list-limit);
     overflow: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--scroll-thumb) transparent;
     scroll-padding-block-start: var(--home-todo-head-height);
   }
   & .home-todo-table thead { position: sticky; top: 0; z-index: 2; background: var(--well); }
-}
-@container sales-todos (width < 525px) {
-  #home-workbench[data-sales-home] .home-todo-controls:has(.home-todo-sort) {
-    flex-basis: 100%;
-    justify-content: start;
-    gap: 6px;
-  }
 }
 
 #home-workbench[data-sales-home] {

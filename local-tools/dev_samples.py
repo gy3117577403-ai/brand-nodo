@@ -16,15 +16,20 @@ import staff_directory_fixture
 import workbench as wb
 
 
+TECHNICAL_SUPERVISOR = "dev-tech-lead"
 USERS = {
     "000": ("dev-admin", "管理员"),
     "grid-supervisor": ("dev-lead", "销售主管"),
     "001": ("dev-sales", "销售"),
     "002": ("dev-tech", "技术"),
+    "grid-tech-lead": (TECHNICAL_SUPERVISOR, "技术主管"),
     "grid-external": ("dev-other", "另一组销售"),
     "cost": ("dev-cost", "核算"),
 }
 DIRECT = frozenset(number for number, role in USERS.values())
+FULFILLMENT_ROLES = {"technicalDispatcher": {TECHNICAL_SUPERVISOR}, "technicalReviewer": {TECHNICAL_SUPERVISOR},
+                     "planner": {"dev-tech"}, "factory": {"dev-tech"},
+                     "inspector": {"dev-lead"}, "dispatcher": {"dev-sales"}}
 CUSTOMERS = ("岫汀装配", "北岫装配一组", "云砚成套协作组", "松涧机柜工坊", "云栖技术协作站", "杉屿钣金工坊",
              "巡屿设备协作组", "长棠电控技术组", "辰岚装配组", "澄湾工装组", "青峦配电组", "砚湾节能设备协作组")
 
@@ -48,6 +53,28 @@ def create_people(db, *, published=False):
         db.execute("UPDATE office_accounts SET username=? WHERE id=?", (number, person.id))
         passwords[number] = password
     return passwords
+
+
+def ensure_technical_supervisor(database, account_note):
+    with closing(wb.connect(database)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if wb.accounts.find(db, TECHNICAL_SUPERVISOR):
+            return
+        password = secrets.token_urlsafe(21)
+        wb.accounts.create(db, TECHNICAL_SUPERVISOR, "技术主管", "engineering", "office", False, password, "dev")
+        actor = wb.accounts.account(wb.accounts.find(db, TECHNICAL_SUPERVISOR))
+        wb.accounts.change_password(db, actor, password, temporary=False, actor="dev")
+        lines = account_note.read_text(encoding="utf-8-sig").splitlines()
+        header = lines.index("岗位\t工号\t密码")
+        end = next(i for i in range(header + 1, len(lines)) if not lines[i])
+        lines.insert(end, f"技术主管\t{TECHNICAL_SUPERVISOR}\t{password}")
+        pending = account_note.with_suffix(".pending")
+        try:
+            pending.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
+            pending.chmod(0o600)
+            pending.replace(account_note)
+        finally:
+            pending.unlink(missing_ok=True)
 
 
 def directory(db, people):

@@ -1,4 +1,5 @@
-import { ArrowRight, Check, ChevronDown, ListTodo, StickyNote, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Funnel, ListTodo, StickyNote, X } from "lucide-react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { motion, useReducedMotion } from "motion/react";
 import { workspaceMotion } from "./workspace-motion";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
@@ -8,9 +9,9 @@ import { SalesHomeMetrics } from "./home-kpis";
 import { Button } from "./arc/button/button";
 import { Select } from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
+import { SortableDataTable, type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
 import { actionColumnWidth, noteWidths, ownerColumnWidth, todoColumnLayout,
-  orderedTasks, taskSortOptions, taskDeadline, type TaskSort } from "./sales-home-presentation";
+  taskDeadline } from "./sales-home-presentation";
 import "./home-workbench.css";
 import "./sales-home-polish.css";
 
@@ -30,6 +31,7 @@ type WorkbenchTask = {
   flow?: { steps: string[]; current: number; completed: number; showAll?: boolean } | null;
   responsibility?: string;
   verificationAction?: boolean;
+  complaintRelated?: boolean;
   label: string;
   tone?: string;
   alert?: { bucket: "near" | "overdue" | null; label: string; priority: number };
@@ -40,6 +42,9 @@ type WorkbenchTask = {
   updatedAt?: number;
   date: string;
   next: string;
+  technicalCostingLabel?: string;
+  returnReason?: string;
+  revisionHref?: string;
   stageHref: string;
   salesRecord?: boolean;
 };
@@ -53,31 +58,26 @@ const filters = [
 ] as const;
 
 type TodoScope = typeof filters[number]["value"];
-type TodoSummary = { known: boolean; groups: Record<TodoScope, WorkbenchTask[]> };
+type TodoSummary = { known: boolean; groups: Record<TodoScope, WorkbenchTask[]>; approvalResults?: WorkbenchTask[] };
 const categories: { value: string; label: string; help?: string }[] = [
-  { value: "all", label: "全部事项" },
-  { value: "alert", label: "预警", help: "各类待办中的临期、逾期和异常" },
-  { value: "approval", label: "待审批", help: "待提交审核及待主管审核的单据" },
-  { value: "revision", label: "待修改" },
-  { value: "followup", label: "待反馈", help: "等待客户反馈的报价和已有的跟进计划" },
-  { value: "drawing", label: "待出图", help: "技术交接后待接收或正在处理的出图事项" },
-  { value: "production", label: "待生产", help: "技术处理完成，等待排产或生产接收" },
-  { value: "quality", label: "待质检" },
+  { value: "all", label: "全部待办" },
+  { value: "complaint", label: "客诉处理" },
+  { value: "alert", label: "逾期预警", help: "需要销售关注的逾期事项，客诉统一在客诉处理中查看" },
+  { value: "quote", label: "待报价" },
+  { value: "followup", label: "已报价", help: "已发出报价单的客户反馈、跟进和到期事项" },
+  { value: "approval", label: "待审批", help: "已提交给当前主管审批的单据" },
+  { value: "revision", label: "审批", help: "查看审批通过的单据，处理退回后需要修改的单据" },
+  { value: "contract", label: "合同" },
   { value: "shipment", label: "待发货" },
-  { value: "invoice", label: "待开票" },
-  { value: "complaint", label: "客诉处理" }
+  { value: "invoice", label: "待开票" }
 ];
+const orderProgressLabels: Record<string, string> = { drawing: "出图", production: "生产", quality: "质检" };
+
 const technicalCategories: typeof categories = [
-  categories[0],
+  { value: "all", label: "全部事项" },
   { value: "technical-task", label: "技术任务" },
   { value: "technical-order", label: "技术订单" }
 ];
-const approvalFilters = [
-  { value: "all", label: "全部审核事项" },
-  { value: "submit", label: "待提交审核" },
-  { value: "review", label: "待主管审核" },
-] as const;
-type ApprovalFilter = typeof approvalFilters[number]["value"];
 const shipmentViews = [
   { value: "list", label: "待发货列表" },
   { value: "schedule", label: "发货排期" }
@@ -85,17 +85,21 @@ const shipmentViews = [
 type ShipmentView = typeof shipmentViews[number]["value"];
 type ShipmentSchedule = (host: HTMLElement, orderIds: string[]) => void;
 
-function matchesTodoCategory(task: WorkbenchTask, category: string, supervisor: boolean) {
-  if (category === "all") return true;
-  if (category === "alert") return Boolean(task.alert);
-  if (category === "followup" && !supervisor && task.activity === "approval") {
-    return task.approvalStep === "review";
+function matchesSalesCategory(task: WorkbenchTask, category: string, mayApprove: boolean, currentOwner: string) {
+  if (mayApprove && task.activity === "revision") return false;
+  if (category === "alert") {
+    return task.alert?.bucket === "overdue" && task.activity !== "complaint" && task.category !== "客诉" && !task.complaintRelated;
   }
+  if (task.activity && Object.hasOwn(orderProgressLabels, task.activity)) return false;
+  if (category === "all") return true;
+  if (task.activity === "revision") return category === "revision";
+  const assignedApproval = mayApprove && task.activity === "approval" && task.approvalStep === "review"
+    && task.assignee === currentOwner && !task.previewOnly;
+  if (category === "approval") return assignedApproval;
+  if (category === "quote") return Boolean(task.salesRecord) && !assignedApproval && task.activity !== "followup";
+  if (category === "followup") return Boolean(task.salesRecord) && task.activity === "followup" && task.category === "报价";
+  if (category === "contract") return task.category === "合同" && !assignedApproval;
   return task.activity === category;
-}
-
-function matchesApprovalFilter(task: WorkbenchTask, value: ApprovalFilter) {
-  return value === "all" || (task.approvalStep ?? "review") === value;
 }
 
 function isFinished(task: WorkbenchTask) {
@@ -192,6 +196,43 @@ function TaskProgressDialog({ task, flow, onClose }: {
   </dialog>;
 }
 
+function currentStageLabel({ flow, label, lineName, approvalStep }: WorkbenchTask) {
+  if (!flow || flow.showAll || lineName || approvalStep || !flow.steps[flow.current]) return label;
+  return (flow.current < flow.completed ? "已" : "待") + flow.steps[flow.current];
+}
+
+function StageFilter({ options, value, onChange }: {
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return <span className="home-todo-stage-heading">
+    <span>当前环节</span>
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger asChild>
+        <button type="button" className="home-todo-stage-filter" aria-label="筛选当前环节"
+          title={value ? "当前环节：" + value : "筛选当前环节"} aria-pressed={Boolean(value)}
+          data-nav="head">
+          <Funnel size={15} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="home-todo-stage-menu arc-workbench-theme" align="start" sideOffset={5}
+          collisionPadding={12} aria-label="当前环节状态">
+          <DropdownMenu.RadioGroup value={value} onValueChange={onChange}>
+            {["", ...options].map(option => (
+              <DropdownMenu.RadioItem key={option} value={option} textValue={option || "全部状态"}>
+                <span>{option || "全部状态"}</span>
+                <DropdownMenu.ItemIndicator><Check size={15} aria-hidden="true" /></DropdownMenu.ItemIndicator>
+              </DropdownMenu.RadioItem>
+            ))}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  </span>;
+}
+
 function TaskFlow({ task }: { task: WorkbenchTask }) {
   const reduced = useReducedMotion();
   const { flow } = task;
@@ -214,7 +255,7 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
         const current = index === flow.current;
         const done = index < flow.completed;
         const state = current ? (done ? "finished" : "current") : (done ? "done" : "next");
-        const label = current ? (flow.showAll || task.lineName || task.approvalStep ? task.label : (done ? "已" : "待") + name) : name;
+        const label = current ? currentStageLabel(task) : name;
         return <motion.li key={name} layout={reduced ? false : "position"} transition={{ duration: .18 }}
           data-state={state} data-tone={current && !done ? task.tone : undefined}
           aria-label={label + (done ? "，已完成" : current ? "，当前" : "，待办理")}
@@ -234,12 +275,13 @@ function TaskFlow({ task }: { task: WorkbenchTask }) {
   </div>;
 }
 
-function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visible, activeTaskId, scope, category, supervisor, technical, technicalStatus,
+function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, currentOwner, visible, activeTaskId, scope, category, supervisor, technical, technicalStatus,
   complaintsAvailable, setScope, setCategory, onLayout, shipmentSchedule }: {
   tasks: WorkbenchTask[];
   examples: WorkbenchTask[];
   summary?: TodoSummary;
   cardHost?: HTMLElement;
+  headingHost?: HTMLElement | null;
   currentOwner: string;
   visible: boolean;
   activeTaskId: string | null;
@@ -256,16 +298,13 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
 }) {
   const [notesOpen, setNotesOpen] = useState(false);
   const [activeNote, setActiveNote] = useState<string | null>(null);
-  const [approvalFilter, setApprovalFilter] = useState<ApprovalFilter>("all");
   const [shipmentView, setShipmentView] = useState<ShipmentView>("list");
   const shipmentCalendar = useRef<HTMLDivElement>(null);
   const [progressId, setProgressId] = useState<string | null>(null);
   const progressTask = tasks.find(task => task.id === progressId);
   const [noteWidth, setNoteWidth] = useState(noteWidths.initial);
-  const [order, setOrder] = useState<TaskSort | "priority">(technical ? "recent" : "priority");
-  // A new preset resets Arc's initial sort. Header clicks stay native and keep keyboard focus.
-  const [presetKey, setPresetKey] = useState(0);
-  const [numberSort, setNumberSort] = useState<"asc" | "desc" | null>(null);
+  const [sort, setSort] = useState<SortState>({ key: "updatedAt", direction: "desc" });
+  const [stageSelection, setStageSelection] = useState({ category: "", label: "" });
   const [tableWidth, setTableWidth] = useState(0);
   const tableFrame = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; startX: number; width: number } | null>(null);
@@ -305,16 +344,24 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
   };
 
   const availableCategories = technical ? technicalCategories
-    : categories.filter(option => supervisor || option.value !== "approval");
+    : categories.filter(({ value }) => value === "approval" ? supervisor : value !== "revision" || !supervisor);
   const activeCategory = availableCategories.some(option => option.value === category) ? category : "all";
   const showShipmentViews = activeCategory === "shipment" && Boolean(shipmentSchedule);
   const scheduleOpen = showShipmentViews && shipmentView === "schedule";
-  const activeScope = technical && !supervisor ? "all" : scope;
-  const tasksForCategory = (value: string) => groups[activeScope].filter(task => matchesTodoCategory(task, value, supervisor));
+  const activeScope = technical && supervisor ? scope : "all";
+  const matchesCategory = (task: WorkbenchTask, value: string) =>
+    technical ? value === "all" || task.activity === value : matchesSalesCategory(task, value, supervisor, currentOwner);
+  const tasksForCategory = (value: string) => {
+    const matching = groups[activeScope].filter(task => matchesCategory(task, value));
+    return value === "revision" ? [...matching, ...(summary?.approvalResults ?? [])] : matching;
+  };
   const categoryTasks = tasksForCategory(activeCategory);
-  const showApprovalFilter = activeCategory === "approval" && !supervisor;
-  const selected = showApprovalFilter
-    ? categoryTasks.filter(task => matchesApprovalFilter(task, approvalFilter)) : categoryTasks;
+  const stage = !technical && stageSelection.category === activeCategory ? stageSelection.label : "";
+  const stages = technical ? [] : [...new Set([
+    ...categoryTasks.filter(task => !isFinished(task)).map(currentStageLabel).filter(Boolean),
+    ...(stage ? [stage] : [])
+  ])].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  const filteredTasks = stage ? categoryTasks.filter(task => currentStageLabel(task) === stage) : categoryTasks;
   useLayoutEffect(() => {
     if (scheduleOpen && shipmentCalendar.current) {
       shipmentSchedule?.(shipmentCalendar.current, categoryTasks.map(task => task.docCode ?? task.id));
@@ -323,14 +370,10 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
   // Keep the existing short completion animation without adding finished rows to any counter.
   const finishing = summary ? pending.filter(task => isFinished(task) &&
     (activeScope === "all" || (task.assignee === currentOwner) === (activeScope === "mine")) &&
-    matchesTodoCategory(task, activeCategory, supervisor) &&
-    (!showApprovalFilter || matchesApprovalFilter(task, approvalFilter))) : [];
-  const sorted = orderedTasks([...selected, ...finishing], order === "priority" ? "recent" : order, currentOwner);
-  if (order === "priority") sorted.sort((a, b) => (a.alert?.priority ?? 3) - (b.alert?.priority ?? 3)
-    || (a.alert && b.alert ? (a.deadlineAt ?? Infinity) - (b.deadlineAt ?? Infinity) : 0));
-  const visibleTasks = technical ? selected : sorted.map(task =>
+    matchesCategory(task, activeCategory) && (!stage || currentStageLabel(task) === stage)) : [];
+  const visibleTasks = technical ? categoryTasks : [...filteredTasks, ...finishing].map(task =>
     task.updatedAt && task.docCode ? task : { ...task, docCode: task.docCode ?? task.id, updatedAt: task.updatedAt || undefined });
-  const hasRows = technical || visibleTasks.length > 0;
+  const hasRows = technical || visibleTasks.length > 0 || Boolean(stage);
   useLayoutEffect(() => {
     const frame = tableFrame.current;
     if (!frame) return;
@@ -338,25 +381,26 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
     const measure = () => {
       // Reserve only the actual scrollbar. Round down at fractional Windows scaling.
       const gutter = scroller ? scroller.offsetWidth - scroller.clientWidth : 0;
-      setTableWidth(Math.floor(frame.getBoundingClientRect().width) - gutter);
+      const width = Math.floor(frame.getBoundingClientRect().width);
+      if (width > 0) setTableWidth(width - gutter);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(frame);
     if (scroller) observer.observe(scroller);
     return () => observer.disconnect();
-  }, [hasRows, presetKey, scheduleOpen]);
+  }, [hasRows, scheduleOpen]);
   const firstFilter = useRef(true);
   useLayoutEffect(() => {
     const table = tableFrame.current?.querySelector("table");
     if (table?.parentElement && !technical) table.parentElement.scrollTop = 0;
     if (!firstFilter.current) workspaceMotion.change(table?.tBodies[0] ?? tableFrame.current, 100);
     firstFilter.current = false;
-  }, [scope, activeCategory, approvalFilter, order, numberSort, technical]);
-  const emptyMessage = activeCategory === "technical-task" ? "暂无待处理技术任务" :
+  }, [scope, activeCategory, stage, sort, technical]);
+  const emptyMessage = stage ? "没有符合所选状态的待办" : activeCategory === "technical-task" ? "暂无待处理技术任务" :
     technicalStatus || (activeCategory === "complaint" ? (complaintsAvailable ? "暂无待处理客诉" : "客诉数据待接入") : "暂无待办");
-  const visibleExampleCount = selected.filter(task => examples.includes(task)).length;
-  const showScope = technical ? supervisor : scope !== "all" || hasAssignees;
+  const visibleExampleCount = filteredTasks.filter(task => examples.includes(task)).length;
+  const showScope = technical && supervisor;
   const finished = pending.find(task => task.id !== activeTaskId && isFinished(task));
   const finishedKey = finished && completionKey(finished);
   const [announcement, setAnnouncement] = useState("");
@@ -486,14 +530,21 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
     },
     {
       key: "label", label: "当前环节", width: technical ? flowWidth : flowWidth + actionColumnWidth, sortable: false,
+      header: technical ? undefined : <StageFilter options={stages} value={stage} onChange={label => {
+        setStageSelection({ category: activeCategory, label });
+        setActiveNote(null);
+      }} />,
       render: (_, task) => technical ? <TaskFlow task={task} /> :
         <>
-          {activeCategory === "alert" && <span className="home-todo-row-category">{availableCategories.find(({ value }) =>
-            value !== "all" && value !== "alert" && matchesTodoCategory(task, value, supervisor))?.label ?? task.category}</span>}
-          {activeCategory === "followup" && !supervisor && <span className="home-todo-row-category">
-            {task.activity === "approval" ? "主管审核反馈" : "客户反馈"}
-          </span>}
+          {activeCategory === "alert" && <span className="home-todo-row-category">{
+            orderProgressLabels[task.activity ?? ""] ?? availableCategories.find(({ value }) =>
+              value !== "all" && value !== "alert" && matchesCategory(task, value))?.label ?? task.category
+          }</span>}
           <TaskFlow task={task} />
+          {task.technicalCostingLabel && <span className="home-todo-context">{task.technicalCostingLabel}</span>}
+          {activeCategory === "revision" && task.activity === "revision" && <div className="home-todo-return-reason">
+            <strong>退回原因</strong><span>{task.returnReason?.trim() || "未记录退回原因"}</span>
+          </div>}
           {task.deadlineAt && <time className="home-todo-deadline" dateTime={new Date(task.deadlineAt).toISOString()}>
             {task.category === "报价" ? taskDeadline(task.deadlineAt) : taskDeadline(task.deadlineAt).split(" ")[0]}
           </time>}
@@ -506,13 +557,19 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
       key: "updatedAt", label: technical ? "记录时间" : "最近更新", width: dateColumnWidth,
       render: (_, task) => {
         const finished = isFinished(task);
-        const actionable = task.assignee === currentOwner && !finished && !task.previewOnly;
+        const approved = task.activity === "approval-passed";
+        const actionable = task.assignee === currentOwner && !finished && !task.previewOnly && !approved;
         const complaint = task.activity === "complaint";
         const opensQuote = task.salesRecord && (task.activity === "revision" || task.isExample);
         const verify = task.verificationAction && actionable;
         const submit = actionable && task.approvalStep === "submit";
-        const action = verify ? "去验证" : technical ? (task.activity === "technical-task" ? "查看任务" : "查看订单")
+        const revisionHref = actionable && task.activity === "revision" ? task.revisionHref : undefined;
+        const action = verify ? "去验证" : task.activity === "technical-costing" ? "查看核算"
+          : technical ? (task.activity === "technical-task" ? "查看任务" : "查看订单")
           : submit ? "去提交"
+          : revisionHref ? "去修改"
+          : approved ? "查看原单"
+          : actionable && task.activity === "signing" ? "去确认签订"
           : actionable && task.activity === "convert" ? "去转单"
           : actionable && task.approvalStep === "review" ? "去审批"
           : complaint ? "查看客诉" : finished ? "查看回执" : actionable ? "去办理" : opensQuote ? "查看报价" : "看进度";
@@ -534,7 +591,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
             }}>
             {action}<ArrowRight size={13} strokeWidth={1.9} aria-hidden="true" />
           </button> : <a
-            className="home-todo-open" href={task.stageHref} data-task-id={task.id}
+            className="home-todo-open" href={revisionHref ?? task.stageHref} data-task-id={task.id}
             data-actionable={actionable || undefined}
             data-todo-workflow={submit || task.activity === "convert" || undefined}
             aria-controls={technical || task.salesRecord || complaint || task.category === "订单" || task.category === "合同" ? undefined : "home-task-panel"} aria-current={task.id === activeTaskId ? "true" : undefined}
@@ -568,31 +625,28 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
     const count = tasksForCategory(option.value).filter(task => !isFinished(task)).length;
     const unavailable = option.value === "complaint" && !complaintsAvailable
       ? "客诉数据待接入" : option.value === "technical-order" ? technicalStatus : "";
-    const description = option.value === "followup" && !supervisor ? "客户反馈及等待主管审核结果的单据" : help;
-    return { ...option, title: unavailable || description,
+    return { ...option, title: unavailable || help,
       count: (unavailable || summary?.known === false) && !count ? "—" : String(count) };
   });
   function selectCategory(value: string) {
     setCategory(value);
+    if (value !== activeCategory) setStageSelection({ category: value, label: "" });
     setActiveNote(null);
-    if (value !== activeCategory) setApprovalFilter("all");
-    if (value === "alert" && activeCategory !== "alert") {
-      setOrder("priority");
-      setNumberSort(null);
-      setPresetKey(key => key + 1);
-    }
+
   }
 
-  return (
-    <section className="home-todo-panel arc-workbench-theme" aria-labelledby="home-todo-title">
-      {cardHost && createPortal(<SalesHomeMetrics options={options.filter(option => !["all", "alert", "complaint"].includes(option.value))}
-        selected={activeCategory} onSelect={selectCategory} />, cardHost)}
-      <header className="home-todo-heading">
-        <h2 id="home-todo-title" tabIndex={-1}><span className="home-todo-heading-icon" aria-hidden="true"><ListTodo size={18} strokeWidth={1.8} /></span>我的待办</h2>
+  const heading = (
+      <div className="home-todo-heading">
+        <h2 id="home-todo-title" className={technical ? undefined : "sr-only"} tabIndex={-1}>
+          {technical && <span className="home-todo-heading-icon" aria-hidden="true"><ListTodo size={18} strokeWidth={1.8} /></span>}我的待办
+        </h2>
         <div className="home-todo-category-bar">
           <SegmentedControl variant="workbench" label="待办分类"
             options={options.map(({ count, ...option }) => ({
-              ...option, accessory: <span className="nodo-segment-count tabular">{count}</span>
+              ...option, accessory: technical || count === "—" ? <span className="nodo-segment-count tabular">{count}</span>
+                : count === "0" ? <span className="sr-only"> 0 项</span>
+                : <span className="workspace-rail-unread home-todo-count"
+                  data-urgent={option.value === "complaint" || option.value === "alert" || undefined}>{count}</span>
             }))}
             value={activeCategory} onValueChange={selectCategory}
           />
@@ -610,26 +664,14 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
                 : (technical && filter.value === "waiting" ? "其他负责人" : filter.label) +
                   " · " + groups[filter.value].filter(task => !isFinished(task)).length
             }))} />}
-          {!technical && !scheduleOpen && (listedTasks.length > 0 || order !== "recent" || numberSort) &&
-            <Select className="home-todo-scope home-todo-sort" label="待办排序" hideLabel
-              value={numberSort ? "number" : order}
-              onValueChange={value => {
-                if (value === "number") return;
-                setNumberSort(null);
-                setOrder(value as TaskSort | "priority");
-                setPresetKey(key => key + 1);
-              }}
-              options={[{ value: "priority", label: "紧急优先" }, ...taskSortOptions, ...(numberSort ? [{ value: "number", label: numberSort === "asc" ? "单号升序" : "单号降序" }] : [])]} />}
         </div>
-      </header>
-      {showApprovalFilter &&
-        <div className="home-todo-review-filter">
-          <SegmentedControl variant="workbench" label="审核状态" value={approvalFilter}
-            options={approvalFilters.map(option => ({ ...option, accessory: <span className="nodo-segment-count tabular">
-              {categoryTasks.filter(task => !isFinished(task) && matchesApprovalFilter(task, option.value)).length}
-            </span> }))}
-            onValueChange={value => { setApprovalFilter(value as ApprovalFilter); setActiveNote(null); }} />
-        </div>}
+      </div>
+  );
+  return (
+    <section className="home-todo-panel arc-workbench-theme" aria-labelledby="home-todo-title">
+      {cardHost && createPortal(<SalesHomeMetrics options={options.filter(option => !["all", "alert", "complaint"].includes(option.value))}
+        selected={activeCategory} onSelect={selectCategory} />, cardHost)}
+      {headingHost ? createPortal(heading, headingHost) : heading}
       {showShipmentViews && <div className="home-todo-review-filter">
         <SegmentedControl variant="workbench" label="待发货视图" value={shipmentView}
           options={shipmentViews.map(option => ({ ...option }))}
@@ -637,26 +679,20 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, currentOwner, visib
       </div>}
       {shipmentSchedule && <div id="home-shipment-schedule" className="home-todo-shipment-schedule"
         ref={shipmentCalendar} hidden={!scheduleOpen} />}
-      {!technical && !scheduleOpen && order === "due" && !numberSort &&
-        <p className="home-todo-sorting-note" role="status">按办理期限从早到晚排列，未设时间的事项排在最后。</p>}
       {!scheduleOpen && <div className="home-todo-table" id="home-todo-table" ref={tableFrame} onClick={openTaskFromRow} onAuxClick={openTaskFromRow}>
-        {!technical && visibleTasks.length === 0 && (
+        {!hasRows && (
           <p className="sales-home-status home-todo-empty" role="status">
             {emptyMessage !== "暂无待办" ? emptyMessage : activeCategory !== "all" ? "此分类暂无待办" : "当前范围暂无待办"}
           </p>
         )}
-        {hasRows && <SortableDataTable<WorkbenchTask> key={presetKey}
+        {hasRows && <SortableDataTable<WorkbenchTask>
           rows={visibleTasks}
           rowKey="id"
           columns={cells}
           caption="待办事项"
           emptyMessage={emptyMessage}
-          defaultSort={numberSort ? { key: "docCode", direction: numberSort } :
-            order === "priority" || order === "mine" || order === "due" ? undefined : { key: "updatedAt", direction: order === "recent" ? "desc" : "asc" }}
-          onSortChange={technical ? undefined : sort => {
-            setNumberSort(sort.key === "docCode" ? sort.direction : null);
-            if (sort.key === "updatedAt") setOrder(sort.direction === "asc" ? "oldest" : "recent");
-          }}
+          defaultSort={technical ? undefined : sort}
+          onSortChange={technical ? undefined : setSort}
         />}
         {showNoteColumn && maximumNoteWidth > noteWidths.minimum && visibleTasks.length > 0 && (
           <div
@@ -693,8 +729,8 @@ export function mountHomeWorkbench(host: HTMLElement, tasks: WorkbenchTask[], cu
   const root = createRoot(host);
   const render = (items: WorkbenchTask[], visible: boolean, activeTaskId: string | null = null, scope: TodoScope = "all",
     category = "all", complaintsAvailable = false, technicalStatus = "", examples: WorkbenchTask[] = [],
-    summary?: TodoSummary) =>
-    root.render(<HomeWorkbench tasks={items} examples={examples} summary={summary} cardHost={cardHost} currentOwner={currentOwner}
+    summary?: TodoSummary, headingHost?: HTMLElement | null) =>
+    root.render(<HomeWorkbench tasks={items} examples={examples} summary={summary} cardHost={cardHost} headingHost={headingHost} currentOwner={currentOwner}
       visible={visible} activeTaskId={activeTaskId} scope={scope} category={category}
       supervisor={supervisor} technical={technical} technicalStatus={technicalStatus}
       complaintsAvailable={complaintsAvailable}

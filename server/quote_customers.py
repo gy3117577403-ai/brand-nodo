@@ -36,12 +36,12 @@ def draft_only(db, company, qid, actor):
     return row
 
 
-def guard_submission(db, company, doc):
+def guard_submission(db, company, doc, *, check_owner=False):
     key = doc.get("customerId")
     if not key:
         return
     customers.check_business(db, company, doc)
-    if db.principal and db.principal.role == "sales":
+    if check_owner or db.principal and db.principal.role == "sales":
         current = db.execute("SELECT owner FROM customers WHERE company=? AND id=?", (company, key)).fetchone()
         need(current and current[0] == db.owner, "客户归属已变化，请与负责人核对。", 403)
 

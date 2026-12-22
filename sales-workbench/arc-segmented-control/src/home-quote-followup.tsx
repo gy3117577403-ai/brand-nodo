@@ -1,8 +1,5 @@
-import {
-  ArrowUpRight, ChartColumn, ClipboardList, FileText, Headset, ScrollText, Truck, Users,
-} from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { useState } from "react";
-import { createRoot } from "react-dom/client";
 import { sentQuoteAmountCents, type SentQuoteRecord } from "./recent-quote-data";
 import type { QuoteFollowup } from "./quote-flow-api";
 import "./home-quote-followup.css";
@@ -28,31 +25,6 @@ interface QuoteLinks {
 }
 
 const reference = (quote: SentQuote) => quote.id + (quote.version ? " / " + quote.version : "");
-
-interface ShortcutOptions {
-  customers: string;
-  allOrders?: string;
-  contracts: string;
-  delivery: string;
-  finance: string;
-  complaints: string;
-  reports: string;
-}
-
-function HomeShortcuts({ options }: { options: ShortcutOptions }) {
-  return <>
-    <header className="home-quote-tab-heading"><h2 id="home-shortcuts-title">快捷入口</h2></header>
-    <div className="home-shortcuts">
-      <a href={options.customers} data-tone="blue"><span><Users /></span>客户档案</a>
-      {options.allOrders && <a href={options.allOrders} data-tone="blue"><span><ClipboardList /></span>全部订单</a>}
-      <a href={options.contracts}><span><FileText /></span>合同管理</a>
-      <a href={options.delivery} data-tone="blue"><span><Truck /></span>交付管理</a>
-      <a href={options.finance} data-tone="green"><span><ScrollText /></span>开票管理</a>
-      <a href={options.complaints} data-tone="blue"><span><Headset /></span>客诉处理</a>
-      <a href={options.reports}><span><ChartColumn /></span>数据报表</a>
-    </div>
-  </>;
-}
 
 export type QuoteHistoryProps = Pick<QuoteLinks, "quoteHref" | "formatAmount"> & {
   quotes: SentQuote[];
@@ -87,9 +59,4 @@ export function QuoteHistory({ quotes, quoteHref, formatAmount, pending, unavail
       </li>)}
     </ul> : <p className="quote-tool-description" role="status">{emptyMessage}</p>}
   </div>;
-}
-
-export function mountHomeShortcuts(host: HTMLElement, options: ShortcutOptions) {
-  const root = createRoot(host);
-  root.render(<HomeShortcuts options={options} />);
 }
