@@ -1963,6 +1963,11 @@ class Handler(BaseHTTPRequestHandler):
         need(all(len(value) == 1 for value in fields.values()), "表单格式无效。", 400)
         return {key: value[0] for key, value in fields.items()}
 
+    def requires_setup_ip(self, account):
+        # A designated account still needs a trusted office proxy, a LAN address
+        # and a password change. A recycled login name cannot inherit this setting.
+        return account.temporary and account.id != os.environ.get("NODO_LAN_SETUP_ACCOUNT_ID")
+
     def serve_office(self, path):
         reading = self.command in {"GET", "HEAD"}
         if reading and path in LOGIN_ASSETS:
@@ -1973,7 +1978,7 @@ class Handler(BaseHTTPRequestHandler):
             self.principal = accounts.session_account(db, token)
             network = getattr(self.server, "office_network", None)
             if network and self.principal and self.principal.role == "admin":
-                need(network.accepts(self, setup=self.principal.temporary)
+                need(network.accepts(self, setup=self.requires_setup_ip(self.principal))
                      and accounts.is_password_session(token), "请从指定办公入口重新登录。", 403)
             if path == "/login":
                 if reading:
@@ -1995,7 +2000,8 @@ class Handler(BaseHTTPRequestHandler):
                             if network:
                                 row = accounts.find(db, username)
                                 if row and row["administrator"]:
-                                    need(network.accepts(self, setup=row["temporary"]), "工号或密码不正确。", 401)
+                                    restricted = self.requires_setup_ip(accounts.account(row))
+                                    need(network.accepts(self, setup=restricted), "工号或密码不正确。", 401)
                             current = accounts.authenticate(db, username, password)
                             accounts.end_session(db, token)
                             new_token = accounts.new_session(db, current, password_verified=True)
