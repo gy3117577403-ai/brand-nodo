@@ -66,8 +66,8 @@ export function CabinetSelection({resume,source,kind,replaceId,visible,disabled,
   const candidate=current?.state==="可试装";
   const trying=!!current && current===selected && testing;
   const post=!!current&&innerCodes.includes(current.p.code);
-  const showRules=!!(space||trying&&input&&(current?.roofMount||current?.bottom||post));
-  const fitted=showRules&&!space&&(current?.roofMode==="fitted"||(post||!!current?.bottom)&&!!current?.installed);
+  const showRules=!!(space||trying&&input&&(current?.roofMount||current?.bottom||current?.lift||post));
+  const fitted=showRules&&!space&&(current?.roofMode==="fitted"||(post||!!current?.bottom||!!current?.lift)&&!!current?.installed);
   const compare=showRules&&current?.roofMode==="compare";
   const sameQuantity=!compare && !!selected?.installed && qty===selected.installed.perUnit;
   const origin=useRef<HTMLElement>(null);
@@ -104,7 +104,7 @@ export function CabinetSelection({resume,source,kind,replaceId,visible,disabled,
     const innerLeaf=e.p.code===inner.codes.leaf&&draft.model==="AE-101"&&
       (e.state==="可试装"||e.installed&&!e.local&&e.p.version===e.installed.version);
     const roof=e.roofMount&&(e.roofMode==="fitted"||e.state==="可试装");
-    if(trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||!!e.bottom&&(!!e.installed||e.state==="可试装")))start(e);
+    if(trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||(!!e.lift||!!e.bottom)&&(!!e.installed||e.state==="可试装")))start(e);
     else view(e.p.id);
   }
   function locateInstalled(e:CabinetEntry){

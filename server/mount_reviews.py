@@ -91,6 +91,9 @@ def binding_stamp(source, link, scope, versions, saved):
 
 
 def subjects(db, company, offer=None):
+    import ae_lifting
+    from mount_stud_rule import lifting_registered
+    lift = lifting_registered(db, company)
     states = catalog.assignments(db, company)
     rules = fit.latest(db, company)
     usage = standards.latest(db, company)
@@ -109,6 +112,9 @@ def subjects(db, company, offer=None):
         key = row["id"]
         item = catalog.describe(dict(json.loads(row["metadata"]), id=key, kind=row["kind"]), states)
         targets = [scope for scope, (model, _) in SCOPES.items() if standards.available(item, model, info)]
+        lifting = ae_lifting.eligible(item, lift) and "AE-101" in item.get("targets", [])
+        if lifting and info["cabinetIndex"].get("AE-202", {}).get("active"):
+            targets = list(dict.fromkeys([*targets, "AE-202"]))
         if offer and offer[0] == key:
             scope = offer[1]
             model = SCOPES[scope][0]
@@ -125,6 +131,8 @@ def subjects(db, company, offer=None):
                       variant=item.get("standardVariant", standards.VARIANTS.get(item.get("specification"))),
                       selectable=item.get("selectable"), fitting=definition, standard=usage.get(key),
                       builtin=fit.AE_PROFILE["version"])
+        if lifting:
+            source["liftingRule"] = lift
         cases = {}
         for scope in targets or ["reference"]:
             model = SCOPES.get(scope, ("", ""))[0]
@@ -333,6 +341,10 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
     code = item["code"]
     material = item.get("standardVariant") or standards.VARIANTS.get(item.get("specification")) or "steel"
     spec = standards.parameters(info, dict(dims, model=model, hinge=hand, material=material, thickness=1.5, baseHeight=0))
+    import ae_lifting
+    from mount_stud_rule import lifting_registered
+    lift = lifting_registered(db, company) if code in (fix.RING, fix.PLATE) else None
+    ae_lifting.prepare(items, model, lift)
     base = bom.calculate(info, items, spec, 1, {})
     rows = {r["id"]: r for r in base["rows"] if not r["depth"]}
     steps = []
@@ -401,7 +413,7 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
     policy.pop(editions.key_of(scope, key), None)
     sheet = bom.compose(db, company, "", "mount-review", 0, dict(units=1, spec=spec, steps=steps),
                         None, False, sales_trial=True, mount_policy=policy, mount_trial=(key, correction) if correction else None,
-                        trial_item=key if proposed else None, ensure_trial_parts=True)
+                        trial_item=key if proposed else None, ensure_trial_parts=True, lifting_trial=bool(lift))
     actual = next((r for r in sheet["rows"] if r["id"] == key and not r["depth"]), None)
     need(actual, "当前规格未带入该物料，请核对配套件和选用条件。")
     need(has_rule(actual, scope, spec), "当前柜型及尺寸下没有启用的安装位置，请核对适用范围。")
@@ -774,6 +786,12 @@ def save(db, company, data, actor, now, roots=None):
                       (company, key, scope)).fetchone()[0] or 0
     need(type(data.get("revision")) is int and data["revision"] == last, "同事已更新本条核对，请重新读取。", 409)
     state, note = data.get("state"), data.get("note")
+    if state == "confirmed":
+        from mount_stud_rule import lifting_registered
+        if lifting_registered(db, company):
+            target_row = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company,key)).fetchone()
+            need(not target_row or json.loads(target_row[0]).get("code") not in (fix.RING, fix.PLATE),
+                 "吊环孔位、M12 锁紧螺母及吊装承载能力待核，暂不能确认。", 409)
     need(state in ("confirmed", "issue", "missing", "draft", "pending"), "核对状态无效。")
     need(isinstance(note, str) and len(note) <= 600, "备注请控制在 600 字内。")
     need(note.strip() or state not in ("issue", "missing"), "请记录需要修改或补充的内容。")

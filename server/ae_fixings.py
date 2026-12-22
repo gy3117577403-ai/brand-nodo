@@ -4,6 +4,7 @@ from math import hypot
 from decimal import Decimal, ROUND_HALF_UP
 
 import ae_outfit
+import ae_lifting
 import mount_editions
 import ae_structure
 import ae_entry
@@ -142,9 +143,13 @@ def plan(sheet, manual=(), override=None, stock=None):
     if "door" not in stock:
         stock = dict(stock, door={"thickness":gauge["door"]})
     counts = {k: sum(r["perUnit"] for r in rows) for k, rows in groups.items()}
+    lift = sheet.get("liftingRule") if counts["ring"] or counts["plate"] else None
+    if lift:
+        issues.extend(ae_lifting.check(sheet, groups, lift))
+        config["ring"] = ae_lifting.settings(lift)
     if counts["plate"] and counts["plate"] != counts["ring"]:
         issues.append("吊环与加强板数量不一致")
-    if (counts["ring"] or counts["plate"]) and spec["model"] != "AE-101":
+    if (counts["ring"] or counts["plate"]) and not lift and spec["model"] != "AE-101":
         issues.append("吊环和加强板仅适用于 AE-101")
     for category in ("wall", "ring"):
         section = config[category]
@@ -168,7 +173,7 @@ def plan(sheet, manual=(), override=None, stock=None):
                     u, v = (mm(w-x) if mirror else x), z
                 else:
                     x = mm(w/2 if counts["ring"] == 1 and section["sync"] else w-p["a"] if i else p["a"])
-                    y, z = mm((d+20)/2+p["b"]), h
+                    y, z = mm((d+(lift["frontAllowance"] if lift else 20))/2+p["b"]), h
                     x, y = mm(x+shift[0]), mm(y+shift[1])
                     # Face coordinates of the actual folded sheet, not the outside cabinet dimensions.
                     u, v = mm((w-x if mirror else x)-t), mm(d-t-.1-y)
@@ -216,7 +221,7 @@ def plan(sheet, manual=(), override=None, stock=None):
                 elif section["drill"] and at["source"] == "off":
                     at.update(source="new", holeId=next(available))
                     holes.append(dict(id=at["holeId"], type="circle", face=face, diameter=dia, u=u, v=v))
-    extra = {}
+    extra = {"liftingRule": lift} if lift else {}
     if any(groups[key] for key in ae_outfit.CODES):
         outfit, cuts, faults = ae_outfit.arrange(
             groups, spec, config, stock, t, manual, stations, available, installed=sheet["rows"],

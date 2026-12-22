@@ -92,6 +92,21 @@ def register_flat_entry(db, company, actor, now):
     return _register_structure(db, company, actor, now, AE_PROFILE["flatEntryRule"], flat_entry_registered)
 
 
+def lifting_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["liftingRule"], "M12 吊环")
+
+
+def register_lifting(db, company, actor, now):
+    import ae_lifting
+    rule = AE_PROFILE["liftingRule"]
+    rows = [json.loads(row[0]) for row in db.execute(
+        "SELECT metadata FROM price_catalog WHERE company=? AND archived=0 AND kind IN ('accessory','auxiliary')", (company,))]
+    catalog = [m for m in rows if ae_lifting.eligible(m, rule) and m.get("mesh")]
+    eyes = [m["specification"] for m in catalog if m["code"] == rule["code"]]
+    need(sorted(eyes) == ["不锈钢配置", "普钢配置"] and len(catalog) == 3, "请先核对两档 M12 吊环与加强板模型。", 409)
+    return _register_structure(db, company, actor, now, rule, lifting_registered)
+
+
 def register_earth(db, company, actor, now):
     """Only an explicit registration can create a cabinet-level rule."""
     return _register_structure(db,company,actor,now,earth_standard(),earth_registered)

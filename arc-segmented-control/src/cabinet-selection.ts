@@ -22,6 +22,7 @@ export type CabinetEntry = {
   p: PriceRecord; category: string; state: PickState; reason: string;
   installed?: Pick<CabinetPart,"perUnit"|"version"|"unit">; row?:BomRow; origin?:string; swap?:boolean; hint?:string;
   required?: string; local?: string; caption: string; sort: number; roofMount?:ProjectMount;
+  lift?:import("./fixing-layout").LiftingRule;
   bottom?:import("./cabinet-entry-standard").Bottom;
   roofMode?:"fitted"|"compare";
 };
@@ -97,7 +98,7 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
   if(code===cover && !present(base))return issue("缺少配套","底座盖板需要先安装底座焊接总成。",base);
   if(innerModel(p) && code!==inner.codes.leaf && !present(inner.codes.leaf))
     return issue("缺少配套","请先选内门板，试装时将同时核对两款立柱。",inner.codes.leaf);
-  if(code===plateCode && !present(eyeCode))return issue("缺少配套","吊环加强板需要配套吊环，请先在采购件中核对。");
+  if(code===plateCode)return issue("随件配套","吊环加强板由采购件中的 M12 吊环自动带入。");
   return issue("可试装", rails[code] ? "侧面净深 "+zone(spec,"left").clear+" mm，顶底净深 "+zone(spec,"top").clear+" mm。" : "");
 }
 
@@ -123,14 +124,27 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
       !installed.fitOverrides&&!installed.placement&&roofModel(p)&&roofs.length===1;
     const roofMode:CabinetEntry["roofMode"]=!canInspect?undefined:projectRoof(d,placement)?"fitted":!placement?"compare":undefined;
     const roofMount=(!installed||roofMode)&&p.code===weld?rule:undefined;
+    const lift=sheet?.liftingRule?.code===p.code?sheet.liftingRule:undefined;
+    const trial=lift&&d.model==="AE-202"&&p.targets?.includes("AE-101")&&p.selectable&&p.modelCode==="AE-PUR-"+p.code&&
+      p.version===lift.modelVersion&&!!p.meshUrl&&!!p.fitting&&info.cabinetIndex[d.model]?.active;
     const status=installed ? issue("已装配",roofMode==="compare"?"现装沿用原图孔距。点「试装新版规则」查看本柜尺寸和孔距变化。":local?"这里展示库内原模型。点「定位」查看随本柜尺寸变化的防雨顶。":
       installed.version!==p.version?"本柜沿用已装版本。点「定位」查看实际装配，零件预览显示库内最新模型。":"当前整柜已选用此型号。")
+      : isRoof(p.code)&&d.parts.some(i=>i.code===eyeCode)?issue("互斥","请先移除吊环和随装加强板。")
       : roofMount&&(roofs.length!==1||!roofModel(p))?issue("待配置","请核对焊接式防雨顶的物料、模型版本和装配规则。")
+      : trial?issue("可试装","双开门仅试装，暂不加工。")
       : candidate(p,d,info,spec,replacing,roofMount);
+    if(lift&&!installed&&status.state==="可试装"){
+      const family=stockFamily(d);
+      if(!["steel","stainless"].includes(family)||p.specification!==(family==="steel"?"普钢配置":"不锈钢配置"))
+        Object.assign(status,issue("不适用","请选择与柜体材质相符的吊环。"));
+      else if(!(spec.height>=lift.minHeight&&spec.height<=lift.maxHeight))
+        Object.assign(status,issue("尺寸不符","仅供柜高 "+lift.minHeight+"–"+lift.maxHeight+" mm 的重型箱体试装。"));
+      else status.reason="顶板两侧各 1 件，随装 2 块加强板。";
+    }
     const existing=isRoof(p.code)?d.parts.find(i=>isRoof(i.code)):undefined;
     const swap=!!existing&&status.state==="可试装";
     const hint=swap?"替换 "+existing.name:roofMode==="compare"?"现装原版 · 可对比新规则":!installed&&roofMount&&status.state==="可试装"?"随柜宽、柜深调整":undefined;
-    return {p,installed,local,roofMount,roofMode,swap,hint,...assignment,...status};
+    return {p,installed,local,roofMount,roofMode,swap,hint,lift,...assignment,...status};
   });
   entries.sort((a,b)=>a.sort-b.sort || a.category.localeCompare(b.category,"zh-CN") || a.p.code.localeCompare(b.p.code));
   if(kind==="auxiliary")return sheet?purchaseEntries(entries,sheet,d,replacing):[];

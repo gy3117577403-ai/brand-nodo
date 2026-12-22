@@ -75,7 +75,7 @@ def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     safe = bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
                                               "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy",
-                                              "innerPostRule", "innerSpaceRule") if k in sheet}, False)
+                                              "innerPostRule", "innerSpaceRule", "liftingRule") if k in sheet}, False)
     if edits := choices.review(sheet):
         safe["assemblyChanges"] = edits
     return safe
@@ -337,7 +337,7 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
     data = dict(spec=spec, units=units, title=prior["title"] if prior else spec["model"] + " 工程物料")
     def evaluate(steps):
         return bom.compose(db, company, actor, key, revision, dict(data, steps=steps), prior, False,
-                           project_parts=parts, lock_rules=lock_rules, hinge_settings=hinge_settings,
+                           project_parts=parts, lock_rules=lock_rules, hinge_settings=hinge_settings, lifting_trial=not original,
                            fixing_settings=fixing_settings, sheet_stock=fields.get("sheetStock"),
                            mount_policy=(original.get("materialBom") or {}).get("mountPolicy", {}) if mount_policy is None else mount_policy)
     sheet = evaluate([])

@@ -15,7 +15,8 @@ export type Station={
   face:"back"|"top"; u:number; v:number; diameter:number; source:"native"|"manual"|"new"|"off";
   holeId?:string; issue:string;
 };
-export type FixingPlan={crossbars?:import("./crossbar-layout").CrossPlan;innerDoor?:import("./inner-door-layout").InnerPlan;interior?:import("./interior-layout").InteriorPlan;outfit?:import("./outfit-layout").OutfitPlan;settings:Fixing;stations:Station[];holes:CabinetHole[];issues:string[];wrap?:number;top?:number};
+export type LiftingRule=typeof profile.liftingRule;
+export type FixingPlan={liftingRule?:LiftingRule;crossbars?:import("./crossbar-layout").CrossPlan;innerDoor?:import("./inner-door-layout").InnerPlan;interior?:import("./interior-layout").InteriorPlan;outfit?:import("./outfit-layout").OutfitPlan;settings:Fixing;stations:Station[];holes:CabinetHole[];issues:string[];wrap?:number;top?:number};
 export const defaultFixing=profile.fixing;
 export function trialFixings():Fixing{
   const out=structuredClone({...profile.fixing,outfit:profile.outfit});
@@ -80,7 +81,7 @@ export function liveStation(s:Spec,f:Fixing,seed:Station,count:number,manual:Cab
 export function fixings(plan:FixingPlan,s:Spec,f:Fixing|undefined,manual:CabinetHole[]){
   if(!f)return plan.stations;
   const count=plan.stations.filter(p=>p.kind==="ring").length;
-  const points=plan.stations.map(p=>liveStation(s,f,p,count,manual,plan.wrap));
+  const points=plan.stations.map(p=>plan.liftingRule&&p.kind==="ring"?p:liveStation(s,f,p,count,manual,plan.wrap));
   for(const p of points){
     const wall=p.kind==="wall";
     if(points.some(q=>q!==p&&q.kind===p.kind&&Math.abs(q.u-p.u)<(wall?59:52)&&Math.abs(q.v-p.v)<(wall?59:50)))

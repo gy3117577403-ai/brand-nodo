@@ -206,6 +206,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   if(hp?.tubeCount&&!hp.confirmed)report("待核","25 mm 铰链管焊后贴合");
   if(dual&&c&&c.slots.length!==2)report("缺项","双门上下密封胶未配齐");
   if(inner&&!inner.complete)report("缺项","内门板与左右立柱未配齐");
+  if(f?.liftingRule)report("待核","M12 吊环 · "+f.liftingRule.pending.join("、"));
   if(f?.stations.some(q=>q.kind==="ring")&&!mounts.some(m=>m.hardware==="plate"))report("待核","吊环加强板配套");
   const trialLocks=mounts.filter(m=>m.material.fitting?.trialLock);
   if(trialLocks.length){

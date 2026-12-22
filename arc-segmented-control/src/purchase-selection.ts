@@ -13,6 +13,7 @@ const hinge="30209000001", tube="30209000002", seal="30215000004";
 const small="30102000002", large="30104000002";
 export function purchaseLimits(p:PriceRecord, sheet:Sheet) {
   const dual=sheet.spec.model==="AE-202";
+  if(sheet.liftingRule?.code===p.code)return {min:sheet.liftingRule.quantity,step:1,max:sheet.liftingRule.quantity};
   if(p.code===hinge)return {min:dual?4:2,step:dual?2:1,max:12};
   if(p.code===seal)return {min:2,step:1,max:2};
   const max = p.code===tube?Math.min(12,sheet.hingePlan?.count??0):
@@ -48,7 +49,7 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
       else if(p.code===hinge)e.reason=sheet.spec.model==="AE-202"?"左右门铰链数量须相等，每扇至少 2 件。":"每扇门至少 2 件铰链。";
       else if(isLock(p.code))e.reason=p.code===small?"可用单锁或上下双锁，更换门锁时重新核对孔位。":"上、下锁杆随大锁装配。";
       else if(p.code===tube)e.reason="每个铰链最多配 1 件，本柜上限 "+sheet.hingePlan?.count+" 件。";
-      else if(p.code===eyeCode)e.reason="每台可装 1 或 2 件，吊环加强板随用量变化。";
+      else if(p.code===eyeCode)e.reason=e.lift?"吊环与加强板各 2 件，孔位、螺母及承载能力待核。":"吊环加强板随用量变化。";
       else e.reason="已计入本柜清单，无需重复添加。";
       continue;
     }
