@@ -1,3 +1,4 @@
+import {braceId} from "./assembly-structure";
 import {braceStandard,doorBraces,type DoorBraceRule} from "./door-brace";
 import {defaults,type PanelSettings} from "./panel-layout";
 import {coreDefault,type Core} from "./structure-layout";
@@ -7,7 +8,7 @@ import type {CabinetEntry} from "./cabinet-selection";
 
 // A structural choice edits the original weldment. Its identity is stable across
 // resizes and must never be sent in draft.parts, priced or mounted a second time.
-export const braceId="structure/door/brace";
+export {braceId};
 export type BracePosition=PanelSettings["brace"];
 export type BraceChoice={rule:DoorBraceRule;position:BracePosition;manual:boolean;count:number};
 export type BraceEdit={position:BracePosition;restore?:boolean};

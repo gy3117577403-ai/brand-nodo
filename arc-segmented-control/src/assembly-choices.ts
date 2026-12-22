@@ -10,7 +10,7 @@ import {outfitCodes} from "./outfit-layout";
 export type CabinetEditor={
   refreshMounts?:()=>void;
   project:string; draft?:CabinetDraft; apply:(patch:Partial<CabinetDraft>)=>void;
-  replace:(id:string)=>void; startEdit?:()=>void; undo?:()=>void;
+  replace:(id:string,restore?:boolean)=>void; startEdit?:()=>void; undo?:()=>void;
 };
 export const isLock=(code:string)=>["30102000002","30104000002"].includes(code);
 const lockFollowers=new Set(followerFamilies.filter(f=>isLock(f.code)).flatMap(f=>f.slots.map(s=>s.code)));

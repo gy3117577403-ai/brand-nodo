@@ -1,3 +1,4 @@
+import {doorId,wrapId,braceId,structureSlot,cadTarget,fixingId} from "./assembly-structure";
 import {cutBody} from "./body-cuts";
 import {adjustPose,reviewBase} from "./review-pose";
 import {covers,floorSkin} from "./entry-geometry";
@@ -106,6 +107,15 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
   }
   if(spec.structure){
     mounting(root,spec,spec.structure);posts(root,spec,spec.structure);
+    let stud=0,earth=0;
+    for(const part of root.children){
+      const {surface,frame}=part.userData;
+      if(surface==="stud")part.userData.assembly=structureSlot("structure/stud",stud++);
+      else if(surface==="earth")part.userData.assembly=structureSlot("structure/earth",earth++);
+      else if(["top","bottom","mount"].includes(surface))part.userData.assembly="structure/"+surface;
+      else if(["left","right","back"].includes(surface))part.userData.assembly=wrapId;
+      else if(frame)part.userData.assembly=frame==="frame/上框"?"structure/top":frame==="frame/下框"?"structure/bottom":wrapId;
+    }
   }else{
     plate(root, [w/2,d-26.25,h/2],[w-55,2.5,h-35], "#b8c7d5", .38).userData.surface="mount";
     for (const x of [47, w-47]) for (const z of [45, h-45]) {
@@ -141,6 +151,8 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
     plate(group, [rx,t+15.5,h/2],[8,.9,h-54],rail,.12);
     for (let y=44; y<=h-35; y+=25) pin(group,rx,t+16,y,2.3,1,dark);
   }
+  const rightLeaf=spec.model==="AE-202"&&hand==="right";
+  for(const part of group.children)part.userData.assembly=structureSlot(doorId,rightLeaf?1:0);
   // In assembly mode the purchased hinges belong to the frame, not the moving leaf.
   if (!automatic) for (const y of [44, h-44]) {
     const x = hand === "left" ? 6.6 : w-6.6;
@@ -150,7 +162,12 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
   }
   if(spec.structure?.panels){
     const layer=frame(spec,spec.model==="AE-202"&&hand==="right"?"door_right":"door");
-    braces(layer,spec,spec.structure.panels.config);group.add(layer);
+    braces(layer,spec,spec.structure.panels.config);
+    for(const part of layer.children){
+      const index=part.userData.pick==="b0"?0:1;
+      part.userData.assembly=structureSlot(braceId,rightLeaf?3-index:index);
+    }
+    group.add(layer);
   }
   const stud = hand === "left" ? 53 : w-53;
   pin(group,stud,10,51,5,17,"#bda16a");
@@ -191,6 +208,7 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     if(updated)base.userData.returnProfile=updated.profile;
     const model=updated?.wrap??part;
     const object = body(door || base, geometry(linked&&editHinges?cutBody(model,spec):model), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
+    if(part.id)object.userData.assembly=cadTarget(part.id,spec.model==="AE-202",spec.hinge==="right");
     if(!door)object.userData.surface=part.id==="wrap"?"back":part.id;
     if (door) {
       object.position.sub(door.position).sub(door.parent!.position);
@@ -225,6 +243,7 @@ export function lockDoors(base:T.Group, doors:Doors, spec:Spec, mounts:Mount[], 
     if (door.userData.sketchKey!==key) {
       if (door.userData.sketch) disposeTree(door.userData.sketch);
       door.userData.sketch=dynamic ? body(door,piercedPanel(width,height,spec.gauge??2,hand==="right",holes),cover,.5) : undefined;
+      if(door.userData.sketch)door.userData.sketch.userData.assembly=sheet.userData.assembly;
       door.userData.sketchKey=key;
     }
     const current=door.userData.sketch??sheet;
@@ -361,9 +380,12 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     const weld=mode==="weld",radius=weld?3:bore/2-.35,gauge=spec?.gauge??2;
     // Door-local X reverses on the inside. These remain children of the same
     // mount so alternate hands, turns and animated openings use one transform.
+    let pos=0;
     for(const x of [-dx/2,dx/2])for(const y of count===2?[dy/2]:[dy/2,-dy/2]){
+      const target=structureSlot(fixingId(m),pos++);
       const pin=(r:number,length:number,z:number,color:string,n=20)=>{
         const obj=body(root,new T.CylinderGeometry(r,r,length,n),color,.35);
+        obj.userData.assembly=target;
         obj.rotation.x=Math.PI/2;obj.position.set(x,y,z);
       };
       pin(radius,16,weld?8:8-gauge,weld?"#b77833":"#607b93");
