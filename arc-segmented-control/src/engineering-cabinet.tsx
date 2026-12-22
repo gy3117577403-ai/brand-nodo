@@ -1,3 +1,4 @@
+import {pickedBrace} from "./cabinet-brace";
 import {bottomPart} from "./cabinet-entry-standard";
 import { followTask } from "./work-progress";
 import { WorkProgress } from "./task-center";
@@ -1198,7 +1199,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
-          <CabinetParts wall={reviewSheet?.fixingPlan?.wallRule} lifting={reviewSheet?.fixingPlan?.liftingRule} bottom={bottomPart((visibleDraft??revision)?.fixingSettings?.structure?.entry,
+          <CabinetParts brace={pickedBrace((visibleDraft??spec).model,+(visibleDraft??spec).dimensions.height,
+            (visibleDraft??revision)?.fixingSettings?.structure?.panels,reviewSheet?.structurePlan?.doorBraceRule)} wall={reviewSheet?.fixingPlan?.wallRule} lifting={reviewSheet?.fixingPlan?.liftingRule} bottom={bottomPart((visibleDraft??revision)?.fixingSettings?.structure?.entry,
             (visibleDraft??spec).model,+(visibleDraft??spec).dimensions.width)} pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft,roofMount,apply:edit}:undefined}
             replaceRef={replaceRef} onTrial={openTrial} onLocateFix={id=>{
             setShowDraftModel(true);setModelMode("cabinet");setAutomatic(true);selectTrial(id);

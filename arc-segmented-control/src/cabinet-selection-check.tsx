@@ -13,6 +13,7 @@ import {requireRoofRule,roofScope} from "./cabinet-roof-choice";
 import {fittedRoofChange,readRoofRules,type RoofBook,type RoofRules,type RuleField} from "./cabinet-roof-rules";
 import {innerCodes} from "./inner-door-layout";
 import {measurePost,postMeshIssue,validatePosts} from "./inner-post-rule";
+import {braceId,braceChoice,changeBrace,type BraceEdit} from "./cabinet-brace";
 import {bottomChoices,changeBottom,isBottomId,measureBottom} from "./cabinet-entry-standard";
 import type {Directory} from "./mount-directory-data";
 import {measureRoof} from "./cabinet-measure";
@@ -23,7 +24,7 @@ import {errorText} from "./standard-config";
 import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from "./cabinet-selection";
 import Button from "./arc/button/button";
 
-type Catalog={wallRule?:Directory["wallRule"];flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
+type Catalog={doorBraceRule?:Directory["doorBraceRule"];wallRule?:Directory["wallRule"];flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
   const purchase=kind==="auxiliary"?d:undefined;
   const [catalog,setCatalog]=useState<Catalog>();
@@ -46,7 +47,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     const other=kind==="auxiliary"?"accessory":"auxiliary";
     Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),loadPrices(other,purchase&&d.model==="AE-202"?undefined:scope,signal),
       purchase?previewAssembly(project,purchase,signal):undefined,
-      !purchase&&roofMount?materialRequest<Directory>("mount-directory",undefined,signal):undefined])
+      !purchase&&(roofMount||d.model==="AE-101"||d.model==="AE-202")?materialRequest<Directory>("mount-directory",undefined,signal):undefined])
       .then(([all,scoped,related,sheet,registry])=>{
         if(signal.aborted)return;
         if(!all.materialCatalog)throw Error("未读取到柜型目录，请重新读取。");
@@ -57,7 +58,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
             throw Error("目录正在更新，请重新读取物料。");
           return current?{...r,...current,standard:r.standard}:{...r,applicable:false};
         });
-        const next={wallRule:registry?.wallRule,flatEntryRule:registry?.flatEntryRule,entryRule:registry?.entryRule,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
+        const next={doorBraceRule:registry?.doorBraceRule,wallRule:roofMount?registry?.wallRule:undefined,flatEntryRule:roofMount?registry?.flatEntryRule:undefined,entryRule:roofMount?registry?.entryRule:undefined,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
         setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
     return ()=>ac.abort();
@@ -70,13 +71,16 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount,current.wallRule);
     const index=list.findIndex(e=>e.category===bottom[0]?.category);
     list.splice(index<0?list.length:index,0,...bottom);
+    const brace=kind==="accessory"&&braceChoice(current.doorBraceRule,d,replaceId);
+    if(replaceId===braceId)return brace?[brace]:[];
+    if(brace)list.splice(Math.max(0,list.findIndex(e=>e.category===brace.category)),0,brace);
     return list;
   },[current,d,replaceId,kind,roofMount]);
   return {entries,records:current?.records,sheet:current?.sheet,error,retry};
 }
 
 export type Change = Partial<CabinetDraft>;
-export type TestInput={spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
+export type TestInput={braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
 type Result={swing?:{limit:number;warning:string};change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[];roof?:RoofRules};
 export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
   const {entry:{p},qty,records}=input;
@@ -147,7 +151,16 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       problems.add("请核对吊环版次、两处试装孔和加强板同轴位置。");
     advice.add(r.pending.join("、")+"待核。");
   }
-  if(input.entry.bottom){
+  if(input.entry.brace){
+    const core=sheet.structurePlan,panels=core?.panels,b=panels?.brace,rule=input.entry.brace.rule;
+    const next=after.fixingSettings?.structure?.panels;
+    if(!core?.doorBraceRule||core.doorBraceRule.revision!==rule.revision||!panels||!b||
+       b.perUnit!==qty||b.inset!==next?.brace.inset||b.end!==next?.brace.end||
+       panels.config.braceRevision!==next?.braceRevision||selected||installed.length)
+      problems.add("弯角件版次、位置或数量与门板不符，请重新试装。");
+    for(const reason of [...panels?.issues??[],...core?.fastening?.issues??[],...core?.controls?.issues??[]])problems.add(reason);
+    for(const lock of sheet.lockPlan??[])if(lock.issue)problems.add(lock.kind+" · "+lock.issue.replace("门内加强件","弯角件"));
+  }else if(input.entry.bottom){
     const bottom=sheet.structurePlan?.entry;
     if(bottom?.standard?.code!==p.code||bottom.rule?.revision!==p.version||
        bottom.plates.length!==qty||bottom.kits[0]?.perUnit!==qty||
@@ -157,7 +170,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     if(bottom?.hold)advice.add(bottom.hold);
   }else if(!selected||selected.modelVersion!==p.version || selected.perUnit!==qty)
     problems.add("物料版本或整柜用量已变化，请重新核对。");
-  if(!input.entry.bottom&&installed.length!==qty){
+  if(!input.entry.bottom&&!input.entry.brace&&installed.length!==qty){
     const missing=plan.checks.find(c=>c.row.id===p.id);
     if(!tubeOver)problems.add(missing?.reason||"未生成全部安装位置，请核对数量与装配规则。");
   }
@@ -190,6 +203,14 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       for(const text of problems)if(text.endsWith(" · "+message))problems.delete(text);
     }
   }
+  if(input.entry.brace){
+    const lockIssues=(sheet.lockPlan??[]).filter(lock=>lock.issue?.includes("与门内加强件重叠"));
+    if(lockIssues.length){
+      for(const text of problems)if(text==="与门内加强件重叠"||lockIssues.some(lock=>
+        text===lock.kind+" · 与弯角件重叠"||text.startsWith(lock.kind+" ")&&text.endsWith(" · 与门内加强件重叠")))problems.delete(text);
+      for(const lock of lockIssues)problems.add(lock.kind+" 与弯角件重叠，请调整中线距门边的距离。");
+    }
+  }
   return {change,sheet,plan,swing,problems:[...problems],advice:[...advice],conflicts:[...conflicts]};
 }
 
@@ -215,6 +236,8 @@ async function check(input:TestInput,signal:AbortSignal) {
   }else if(entry.p.kind==="auxiliary"){
     if(!input.baseline)throw Error("尚未取得本柜采购件清单。");
     change=entry.lift&&entry.installed?{}:purchasePatch(draft,input.baseline,entry,qty,replaceId);
+  }else if(entry.brace){
+    change=changeBrace(draft,entry.brace,input.braceEdit);
   }else if(entry.bottom){
     change=changeBottom(draft,entry.bottom);
   }else if(entry.roofMode){
@@ -248,7 +271,8 @@ export function useCabinetCheck(input?:TestInput){
     return ()=>{window.clearTimeout(timer);ac.abort();};
   },[input,attempt]);
   const current=job?.input===input?job:undefined;
-  const adjusting=!!input?.postDraft&&job?.input.entry===input.entry&&job.input.source.draft===input.source.draft&&job.input.postDraft!==input.postDraft;
+  const adjusting=!!input&&job?.input.entry===input.entry&&job.input.source.draft===input.source.draft&&
+    (!!input.postDraft&&job.input.postDraft!==input.postDraft||!!input.entry.brace&&job.input.braceEdit!==input.braceEdit);
   const display=adjusting?job:current;
   const mesh=useAssemblyMeshes(display?.result?.plan.mounts??[]);
   const missing=current?.result?.plan.mounts.find(m=>mesh.errors[m.material.id]);
@@ -323,7 +347,7 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
   const transparent=through??!!ruler?.supports;
   return <div className="cp-scene auto-canvas" data-lift={input.entry.lift?true:undefined} aria-label="整柜试装预览">
     <FittingStage spec={plan.spec} mounts={plan.mounts} assets={assets} selected={selected} select={id=>{measure?.();pick(id);}}
-      open={inner?true:door??(!!input.spaceOnly||!!inside)} setOpen={setDoor} onOuterReady={inner?outerReady:undefined}
+      open={inner?true:door??(!!input.entry.brace||!!input.spaceOnly||!!inside)} setOpen={setDoor} onOuterReady={inner?outerReady:undefined}
       innerView={inner?{mode:"cabinet",pivot:inner.pivot,angle:openReady&&!field?Math.min(angle,result.swing?.limit??0):0}:undefined} linkage={sheet.linkage?.settings} linked={!!sheet.hingePlan}
       inspection={{ids,through:transparent,isolate:false,focus,locate,ruler,
         measure:measure?()=>measure(field?undefined:inner?"postDepth":input.spaceOnly?"postWidth":"spanX"):undefined}} manualHoles={activeHoles(draft)} compact automatic/>
@@ -338,7 +362,7 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
       <output>{angle}°</output>
     </label>}
     <div className="cp-view-actions">
-      {!input.spaceOnly&&<button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={!input.entry.bottom&&!conflicts.length&&!target.length}>
+      {!input.entry.brace&&!input.spaceOnly&&<button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={!input.entry.bottom&&!conflicts.length&&!target.length}>
         <Focus/>{conflicts.length?"定位冲突":field?"定位":"定位选件"}</button>}
       <button type="button" onClick={()=>xray(!transparent)} aria-pressed={transparent}><Eye/>透视</button>
       {field&&<button type="button" onClick={()=>{pick("");measure?.();}}>整柜</button>}

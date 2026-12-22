@@ -26,6 +26,32 @@ class StudRuleTests(unittest.TestCase):
             self.db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,'0','','',1,0)",
                             (self.company,"plate","accessory",json.dumps(plate)))
 
+    def test_manual_brace_uses_the_same_panel_and_rejects_stale_or_extra_parts(self):
+        import ae_panels
+        raw=dict(ae_panels.DEFAULT,braceRevision=1,brace=dict(inset=30,end=32))
+        for invalid in [dict(braceRevision=True),dict(braceRevision=2),dict(perUnit=4),
+                        dict(brace=dict(inset=31,end=30,quantity=4))]:
+            with self.assertRaises(Problem):
+                ae_panels.options(dict(raw,**invalid))
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            rules.register_door_brace(self.db,self.company,"test","2026-12-23")
+        for model,side,w,n in [("AE-101","left",600,2),("AE-101","right",600,2),("AE-202","both",1000,4)]:
+            spec=dict(fixture.SPEC,model=model,width=w,height=800,hinge=side,door="double" if n==4 else "single")
+            sheet=self.lib.sheet(spec=spec,price=False)
+            core=sheet["structurePlan"]
+            def trial(config):
+                return ae_panels.plan(sheet,dict(core,config=dict(core["config"],panels=ae_panels.options(config))))
+            moved=trial(raw)
+            self.assertEqual(moved["config"]["braceRevision"],1)
+            self.assertEqual([moved["brace"][k]for k in ("perUnit","length","inset","count","first")],[n,736,30,27,43])
+            self.assertTrue(any("密封带"in s for s in trial(dict(raw,brace=dict(inset=26,end=20)))["issues"]))
+            self.assertTrue(any("转角"in s for s in trial(dict(raw,brace=dict(inset=30,end=31)))["issues"]))
+            self.assertFalse(any("转角"in s for s in moved["issues"]))
+            self.assertFalse(any("转角"in s for s in trial(dict(raw,brace=dict(inset=31,end=30)))["issues"]))
+            self.assertNotIn("braceRevision",trial(ae_panels.DEFAULT)["config"])
+            self.assertEqual(trial(ae_panels.DEFAULT)["brace"],core["panels"]["brace"])
+
     def test_door_brace_trial_is_versioned_and_does_not_duplicate_a_sku(self):
         db = self.db
         self.assertIsNone(rules.door_brace_registered(db, self.company))

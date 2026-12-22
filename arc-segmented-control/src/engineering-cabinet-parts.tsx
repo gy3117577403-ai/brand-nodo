@@ -18,16 +18,18 @@ import { MaterialDrawer, type MaterialPicking } from "./quote-materials";
 import { useCompatibility } from "./material-compatibility";
 import { partLabels } from "./part-labels";
 
+import {braceId} from "./cabinet-brace";
 import {changeBottom,isBottomId} from "./cabinet-entry-standard";
 
 type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ wall, lifting, bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ brace, wall, lifting, bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
   wall?:import("./fixing-layout").FixingPlan["wallRule"];
   lifting?:import("./fixing-layout").LiftingRule;
+  brace?:CabinetPart;
   bottom?:CabinetPart;
   pickerProject?:PickProject & {apply:(patch:Partial<CabinetDraft>)=>void};
   replaceRef?:Ref<(id:string)=>void>;
@@ -45,7 +47,7 @@ export function CabinetParts({ wall, lifting, bottom, pickerProject, onTrial, on
   onRequest: () => void;
   onChange: (parts: CabinetPart[], releases?:Record<string,number>) => void;
 }) {
-  const isPinned=(p:CabinetPart|null)=>!!p && (wall?.code===p.code&&p.version===1 || !!lifting&&p.code===lifting.code&&p.version===lifting.modelVersion);
+  const isPinned=(p:CabinetPart|null)=>!!p && (p.id===braceId||wall?.code===p.code&&p.version===1 || !!lifting&&p.code===lifting.code&&p.version===lifting.modelVersion);
   const compatibility = useCompatibility({ model }, items.filter(p=>!isPinned(p)&&p.cabinetMount?.model!==model), editing);
   const [selection, setSelection] = useState<Selected | null>(null);
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string }>();
@@ -110,7 +112,11 @@ export function CabinetParts({ wall, lifting, bottom, pickerProject, onTrial, on
     const name=wall&&item.code===wall.code?wall.name:item.name;
     const selected = "partId" in item && item.partId && selectedPart === item.partId;
     return <button type="button" className="eng-config-row" data-current={selected || undefined}
-      onClick={event => { opener.current = event.currentTarget; setSelection(value); }}>
+      onClick={event => {
+        opener.current=event.currentTarget;
+        if("part" in value&&value.part.id===braceId&&editing&&pickerProject&&!disabled)openPicker("accessory",value.part);
+        else setSelection(value);
+      }}>
       <span><strong>{name}</strong>
         {"part" in value && value.part.cabinetMount?.model!==model && compatibility.invalid.includes(value.part.id) &&
           <strong className="mat-warning">不适用，请更换或移除</strong>}{item.code && <small>{item.code}</small>}</span>
@@ -123,7 +129,7 @@ export function CabinetParts({ wall, lifting, bottom, pickerProject, onTrial, on
   const detail = part ?? selectedStandard;
   const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
 
-  if (!bottom && !editing && !items.length && !standard.length && !compatibility.error) return null;
+  if (!brace && !bottom && !editing && !items.length && !standard.length && !compatibility.error) return null;
 
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">{isAE(model)?"手动选配":"装配"}</h2>
@@ -133,6 +139,7 @@ export function CabinetParts({ wall, lifting, bottom, pickerProject, onTrial, on
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);
       if(bottom&&kind==="accessory")rows.unshift(bottom);
+      if(brace&&kind==="accessory")rows.unshift(brace);
       if (!editing && !rows.length) return null;
       const label = partLabels[kind];
       return <section key={kind} className="eng-assembly-group" aria-label={label}>
@@ -153,7 +160,7 @@ export function CabinetParts({ wall, lifting, bottom, pickerProject, onTrial, on
       <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog"
         title={wall&&detail.code===wall.code?wall.name:detail.name} description={detail.code || undefined}
         onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus({ preventScroll: true }); }}>
-        <PartDetails fixedKit={isPinned(part)} key={part?.id ?? detail.name} detail={detail} part={part} editing={editing && Boolean(part)}
+        <PartDetails fixedKit={isPinned(part)} key={part?.id ?? detail.name} detail={detail} part={part} editing={editing && Boolean(part)&&part?.id!==braceId}
           disabled={disabled} canLocate={canLocate} canRequest={canRequest && Boolean(part)&&!isBottomId(part?.id)} onRequest={onRequest}
           onClose={() => setSelection(null)}
           onLocate={() => { if (part?.partId) onSelect(part.partId); setSelection(null); }}
@@ -180,7 +187,7 @@ export function CabinetParts({ wall, lifting, bottom, pickerProject, onTrial, on
           apply={(patch,id)=>{
             pickerProject.apply(patch);
             setPicking(undefined);
-            onLocateFix(isBottomId(id)?"entry":trialId(id,0));
+            onLocateFix(id===braceId?"":isBottomId(id)?"entry":trialId(id,0));
           }}
           locate={id=>{setPicking(undefined);onLocateFix(trialId(id,0));}}/> :
         <MaterialDrawer context={{ model }} picking={picking} productUnit="台" addLabel="应用到变更"

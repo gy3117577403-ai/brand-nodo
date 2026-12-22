@@ -9,7 +9,40 @@ const {cabinetEntries,inPickPage,pickerCode,proposedParts}=await import("../arc-
 const {innerCodes,inner}=await import("../arc-segmented-control/src/inner-door-layout.ts");
 const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts");
 const {checkedRoof,requireRoofRule,roofScope}=await import("../arc-segmented-control/src/cabinet-roof-choice.ts");
+const {braceChoice,changeBrace,pickedBrace,braceId}=await import("../arc-segmented-control/src/cabinet-brace.ts");
+const {braceStandard}=await import("../arc-segmented-control/src/door-brace.ts");
 hook.deregister();
+test("a manual brace selection owns the existing pair on each leaf and restores only that pair",()=>{
+  for(const [model,doorHinge,n] of [["AE-101","left",2],["AE-101","right",2],["AE-202","",4]]){
+    const d={...draft,model,doorHinge,parts:[{id:"kept"}]};
+    const entry=braceChoice(braceStandard,d);
+    assert.equal(entry.state,"已标配");
+    assert.equal(entry.category,"柜门及配件");
+    assert.equal(entry.installed.perUnit,n);
+    for(const scope of ["candidate","all","installed"])assert.ok(inPickPage(entry,scope));
+    assert.equal(braceChoice(braceStandard,d,"other"),undefined);
+    const first=changeBrace(d,entry.brace);
+    assert.equal(first.parts,undefined);
+    const saved={...d,...first},cfg=saved.fixingSettings.structure.panels;
+    assert.equal(cfg.braceRevision,1);
+    cfg.lock={...cfg.lock,top:61};
+    cfg.vents=[{id:"retained"}];
+    const again=braceChoice(braceStandard,saved,braceId);
+    assert.equal(again.state,"已装配");
+    assert.ok(inPickPage(again,"candidate"));
+    const moved=changeBrace(saved,again.brace,{position:{inset:30,end:32}});
+    const p=pickedBrace(model,800,moved.fixingSettings.structure.panels);
+    assert.deepEqual([p.id,p.code,p.perUnit],[braceId,"FJ.WJJ.736",n]);
+    const restored=changeBrace({...saved,...moved},again.brace,{restore:true}).fixingSettings.structure.panels;
+    assert.equal(pickedBrace(model,800,restored),undefined);
+    assert.deepEqual(restored.brace,{inset:31,end:30});
+    assert.equal(restored.lock.top,61);
+    assert.deepEqual(restored.vents,[{id:"retained"}]);
+    assert.equal(cfg.braceRevision,1);
+    assert.deepEqual(d.parts,[{id:"kept"}]);
+  }
+});
+
 
 const models=["AE-101","AE-202"];
 const info={cabinetIndex:Object.fromEntries(models.map(key=>[key,{active:true,parent:"AE",name:key}]))};
