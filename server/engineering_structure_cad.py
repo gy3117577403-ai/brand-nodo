@@ -206,7 +206,8 @@ def models(module):
             for ident in braces:
                 inside = ident.startswith("brace_right")
                 second = dual and ident in ("brace_left_right","brace_right_right")
-                dx = (b["inset"]-31)*(-1 if inside else 1) - (35 if inside and dual else 0)
+                latch = b.get("seam", b["inset"]+(35 if dual else 0))
+                dx = 31-latch if inside else b["inset"]-31
                 shape = bracket(inside,w/2 if dual else w,brace_size(p)["height"],d,ts["brace"],ts["door"],end_radius=3)
                 shape = shape.mirror(bd.Plane(origin=(0,d/2,0),z_dir=(0,1,0))).translate((dx,0,b["end"]-30))
                 if second:
@@ -348,7 +349,11 @@ def keepouts(module):
         if b and face["id"] in ("door","door_right"):
             for k in items:
                 if k["part"].startswith("brace_"):
-                    k["x"]+=(b["inset"]-31)*(-1 if k["part"].startswith("brace_right") else 1)
+                    if k["part"].startswith("brace_right"):
+                        dual = p["configuration"]["kind"]=="double"
+                        k["x"]=face["width"]-b.get("seam", b["inset"]+(35 if dual else 0))
+                    else:
+                        k["x"]=b["inset"]
                     k["height"]+=60-2*b["end"]
         if face["id"] == "back":
             for x,z in plan(p)["studs"]:
@@ -409,7 +414,9 @@ def drawing(module):
     native = module.compose
 
     def compose(part,p,*args,**kwargs):
-        if not plan(p) or part not in ("mount","wrap","body_weld"):
+        door = part in ("door_weld","door_right_weld")
+        b = brace_spec(p)
+        if not plan(p) or not (part in ("mount","wrap","body_weld") or door and b and "seam" in b):
             return native(part,p,*args,**kwargs)
         document = module.document
         x,z = plan(p)["studs"][0]
@@ -425,7 +432,26 @@ def drawing(module):
                     raise ValueError("焊接或缺口尺寸与参考图不符")
                 dim.dxf.defpoint2 += (*start,0)
                 dim.dxf.defpoint3 += (a,b,0)
-            if plan(p).get("plate") and part in ("mount","body_weld"):
+            if door:
+                # Registered AE04/AE05 witness lines terminate at the near edge,
+                # 6 mm from the strip centre. AE05's view is rotated on the sheet.
+                hinge,latch,end = b["inset"]-6,b["seam"]-6,b["end"]-30
+                if not double:
+                    left,right = (latch,hinge) if getattr(module,"nodo_right",False) else (hinge,latch)
+                    translate("6E5",left-25,-end)
+                    translate("6EF",left-25,-end)
+                    translate("6F9",25-right,-end)
+                elif part=="door_weld":
+                    for handle in ("873","87D"):
+                        translate(handle,latch-60,-end)
+                    for handle in ("887","891"):
+                        translate(handle,25-hinge,-end)
+                else:
+                    for handle in ("880","88A"):
+                        translate(handle,-end,60-latch)
+                    for handle in ("894","89E"):
+                        translate(handle,-end,hinge-25)
+            elif plan(p).get("plate") and part in ("mount","body_weld"):
                 # The registered offsets assume the stock symmetric slot pattern.
                 # Keep the sheet's overall dimensions and replace only the pitches.
                 if part=="mount":

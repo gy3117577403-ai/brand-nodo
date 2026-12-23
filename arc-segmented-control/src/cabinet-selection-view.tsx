@@ -85,7 +85,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const fitted=showRules&&!space&&(current?.roofMode==="fitted"||(post||!!current?.bottom||!!current?.wall||!!current?.lift)&&!!current?.installed);
   const compare=showRules&&current?.roofMode==="compare";
   const sameBrace=!!selected?.brace?.manual&&!braceEdit?.restore&&(!braceEdit||
-    (braceEdit.position.inset===selected.brace.position.inset&&braceEdit.position.end===selected.brace.position.end));
+    (braceEdit.position.inset===selected.brace.position.inset&&braceEdit.position.seam===selected.brace.position.seam&&braceEdit.position.end===selected.brace.position.end));
   const sameFoam=!!selected?.foam?.manual&&!restoreFoam;
   const sameQuantity=!selected?.foam&&!selected?.brace && !compare && !!selected?.installed && qty===selected.installed.perUnit;
   const origin=useRef<HTMLElement>(null);
@@ -133,7 +133,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
     const item=entries.find(e=>e.brace);
     if(item?.brace){
       reopened.current=true;start(item);
-      if(restoreBrace)adjustBrace({position:asDefault(item.brace.rule),restore:true});
+      if(restoreBrace)adjustBrace({position:item.brace.standard??asDefault(item.brace.rule),restore:true});
     }
   },[entries,replaceId,restoreBrace]);
   function inspect(e:CabinetEntry,trigger:HTMLElement,trial:boolean){

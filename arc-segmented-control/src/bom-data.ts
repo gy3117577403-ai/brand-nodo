@@ -49,6 +49,7 @@ export type Sheet = Omit<Draft, "steps"> & {
   fitFindings?:import("./fit-check").Gap[];
   holeFindings?:import("./hole-policy").Finding[];
   assemblyChanges?:(import("./engineering-api").AssemblyAction & {slot:string;label:string})[];
+  lockBraceRule?:import("./door-brace").LockBraceRule;
   structurePlan?:import("./structure-layout").Structure;
   liftingRule?:import("./fixing-layout").LiftingRule;
   fixingPlan?:import("./fixing-layout").FixingPlan;

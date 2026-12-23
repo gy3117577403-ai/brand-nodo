@@ -27,9 +27,13 @@
   "hingeAxis": {"revision": 2, "edge": 9.05, "front": 7.9, "previewLimit": 90, "pending": true},
   "pin": 8.5,
   "shaft": 15,
-  "lockEdges": {
+  "legacyLockEdges": {
     "MS813": { "AE-101": 52.5, "AE-202": 35 },
     "MS821": { "AE-101": 56, "AE-202": 38 }
+  },
+  "lockEdges": {
+    "MS813": { "AE-101": 55, "AE-202": 35 },
+    "MS821": { "AE-101": 35, "AE-202": 35 }
   },
   "crossbars": {
     "panel":"FJ.AE.1UMB", "bracket":"FJ.AE.ATZJ1",
@@ -137,6 +141,19 @@
     "scopes":["AE-101:left","AE-101:right","AE-202"],
     "radius":6,"inset":17,"outer":8,"edge":11,"blend":40,"seam":16,"pending":true,
     "source":"AE 机箱结构流程图 · 密封条。外角轨迹与合门压缩量试装待核，中缝沿用原定位。"
+  },
+  "lockBraceRule":{
+    "family":"ae/door/lock-brace","revision":1,"name":"门锁与弯角件",
+    "scopes":["AE-101:left","AE-101:right","AE-202"],"pending":true,
+    "single":{
+      "MS813":{"edge":55,"end":100,"hinge":25,"latch":25},
+      "MS821":{"edge":35,"end":0,"hinge":25,"latch":60}
+    },
+    "double":{
+      "MS813":{"edge":35,"end":50,"hinge":55,"latch":55},
+      "MS821":{"edge":35,"end":0,"hinge":25,"latch":60}
+    },
+    "source":"AE 门板焊接图及 2026-12-23 锁具定位确认。锁芯按成品门边计，弯角件量至近边。单门小锁横向扣侧框，双门小锁扣上下框。实物配合与开孔另核。"
   },
   "doorBraceRule":{
     "family":"ae/door/brace","revision":1,"name":"弯角件","code":"FJ.WJJ",

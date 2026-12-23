@@ -1,7 +1,7 @@
 import type { AssemblyAction,AssemblyOptions,CabinetDraft } from "./engineering-api";
 import type {BomRow,Sheet} from "./bom-data";
 import {defaultFixing} from "./fixing-layout";
-import {defaults,stock,type LockKind} from "./panel-layout";
+import {defaults,stock,switchesLock,withLock,type LockKind} from "./panel-layout";
 import {getSpec} from "./fitting-layout";
 import {followerFamilies} from "./ae-linkage";
 import {inner,innerCodes} from "./inner-door-layout";
@@ -44,13 +44,18 @@ export function removals(s:Sheet,d:CabinetDraft){
   return list;
 }
 
+const fittedLock=(s:Sheet)=>{
+  const code=rootsOf(s).find(r=>isLock(r.code))?.code;
+  return code==="30102000002"?"MS813":code==="30104000002"?"MS821":s.lockPlan?.[0]?.kind;
+};
 export function lockPatch(s:Sheet,d:CabinetDraft,kind:LockKind,count=1,omit?:string,article?:import("./price-library-api").PriceRecord):Partial<CabinetDraft>{
-  const spec=getSpec({model:s.spec.model,dimensions:s.spec,doorHinge:s.spec.hinge});
+  const spec=getSpec({model:s.spec.model,dimensions:s.spec,doorHinge:s.spec.hinge,structure:s.structurePlan});
   const core=s.structurePlan!.config;
-  const panels={...(core.panels??defaults),approved:undefined,lock:kind==="stock"?defaults.lock:stock(spec,kind,count)};
+  const panels=withLock(spec,core.panels??defaults,omit?undefined:fittedLock(s),kind==="stock"?defaults.lock:stock(spec,kind,count));
   // Picking a lock does not specify a new height or authorize machining.
   // Keep existing cabinet edits and explicit pins when revisiting this choice.
   let pins:Record<string,number>|undefined;
+  if(kind==="MS813")panels.lock={...panels.lock,followAssembly:true};
   if(kind==="MS821"&&article&&article.code==="30104000002"){
     const existing=rootsOf(s).some(r=>r.id===article.id);
     if(existing&&core.panels?.lock.kind===kind)panels.lock=core.panels.lock;
@@ -105,6 +110,7 @@ export function difference(a:Sheet,b:Sheet){
     else if(r.rod?.length!==next.rod?.length)changes.push(r.name+" "+next.rod?.length+" mm");
   }
   for(const r of after)if(!before.some(q=>q.id===r.id))changes.push("加入 "+r.name+" × "+r.perUnit);
+  if(switchesLock(fittedLock(a),fittedLock(b)))changes.push("弯角件边距随新锁型调整");
   if(a.linkage?.settings.foam!==b.linkage?.settings.foam)changes.push(b.linkage?.settings.foam?"恢复发泡条":"移除发泡条");
   else if(!!a.linkage?.foam?.manual!==!!b.linkage?.foam?.manual)
     changes.push(b.linkage?.foam?.manual?"自选 PU 发泡密封条":"密封条恢复标配");

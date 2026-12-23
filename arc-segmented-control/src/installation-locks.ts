@@ -12,33 +12,37 @@ function latch(c:CheckInput,r:CheckLine,core?:Surface):Feature{
   const {reading,plan:{spec}}=c,m=r.reference!,dual=spec.model==="AE-202",right=m.hand==="right";
   const tongue=unique(r.instance!.surfaces.filter(s=>!s.line&&s.name?.startsWith("R_锁舌")));
   const fit=lockFit(m,spec,c.sheet.linkage?.settings);
-  const rule="闭锁朝锁边，名义搭接 "+dim(fit.overlap)+" mm"+(fit.issue?" · "+fit.issue:"");
+  const frame=m.lockFrame,axis=frame?"z":"x";
+  const rule="闭锁朝"+(frame?frame==="top"?"上框":"下框":"锁边")+"，名义搭接 "+dim(fit.overlap)+" mm"+(fit.issue?" · "+fit.issue:"");
   const name="锁舌搭接",id="tongue";
   if(!tongue||!core)return missing(id,name,rule,"需识别闭锁轴心与锁舌端面");
   const at=boundsOf(core).getCenter(new Vector3()),box=boundsOf(tongue);
-  const tip=right?box.min.x:box.max.x,reach=Math.abs(at.x-tip);
+  const tip=frame?(frame==="top"?box.max.z:box.min.z):right?box.min.x:box.max.x,reach=Math.abs(at[axis]-tip);
   const part="轴心至舌端 "+dim(reach)+"，舌前面 Y "+dim(box.min.y);
   const keeper=dual&&!!spec.structure?.panels?.config.lock.keeper;
-  const target=keeper?"试装锁扣":dual?"左门搭边":"柜框折边";
-  const match=keeper?reading.shell.left.filter(s=>!s.line&&s.part==="keeper"&&
+  const target=frame?(frame==="top"?"上框":"下框"):keeper?"试装锁扣":dual?"左门搭边":"柜框折边";
+  const match=frame?reading.shell.body.filter(s=>!s.line&&s.feature==="slot-"+frame):
+    keeper?reading.shell.left.filter(s=>!s.line&&s.part==="keeper"&&
     Math.abs(boundsOf(s).getCenter(new Vector3()).z-at.z)<=boundsOf(s).getSize(new Vector3()).z/2):
     (dual?reading.shell.left:reading.shell.body).filter(s=>!s.line&&s.feature===(dual?"lip":right?"return-left":"return-right"));
   const lip=unique(match);
   if(!lip||dual&&!right)return missing(id,name,rule,"缺少对应的"+target,part);
   const b=boundsOf(lip);
-  const start=Math.max(box.min.x,b.min.x),end=Math.min(box.max.x,b.max.x);
+  const start=Math.max(box.min[axis],b.min[axis]),end=Math.min(box.max[axis],b.max[axis]);
   const overlap=end-start,depth=box.min.y-b.max.y;
-  const high=Math.min(box.max.z,b.max.z)-Math.max(box.min.z,b.min.z);
+  const cross=frame?"x":"z";
+  const high=Math.min(box.max[cross],b.max[cross])-Math.max(box.min[cross],b.min[cross]);
   const issue=overlap<=0||high<=0?"锁舌未搭接"+target:depth<0&&box.max.y>b.min.y?"深度包络重叠":
     box.max.y<=b.min.y?"锁舌在挡边前方":"";
-  const p=new Vector3(tip,box.min.y,at.z),a=new Vector3(b.min.x,b.max.y,at.z),z=a.clone().setX(b.max.x);
+  const pt=(v:number,y:number)=>frame?new Vector3(at.x,y,v):new Vector3(v,y,at.z);
+  const p=pt(tip,box.min.y),a=pt(b.min[axis],b.max.y),z=pt(b.max[axis],b.max.y);
   const matched=nominal(overlap,fit.overlap,spec.width);
-  return {id,title:name,rule,part,mate:target+" X "+dim(b.min.x)+" – "+dim(b.max.x)+"，背面 Y "+dim(b.max.y),
+  return {id,title:name,rule,part,mate:target+" "+axis.toUpperCase()+" "+dim(b.min[axis])+" – "+dim(b.max[axis])+"，背面 Y "+dim(b.max.y),
     state:issue?"配合异常":matched&&!fit.issue?"几何符合":"待确认",
     reading:issue||"投影 "+dim(overlap)+" · 深度间隙 "+dim(depth)+" mm",values:{overlap,depth,reach,high},
     surfaces:[lip,core,tongue],view:"back",
-    marks:[path("mate",[a,z],target),path("part",[p,p.clone().setX(at.x)],"舌长 "+dim(reach)),
-      path("rule",[a.clone().setX(start),z.clone().setX(end)],issue?"无有效搭接":"搭接 "+dim(overlap))]};
+    marks:[path("mate",[a,z],target),path("part",[p,pt(at[axis],box.min.y)],"舌长 "+dim(reach)),
+      path("rule",[pt(start,b.max.y),pt(end,b.max.y)],issue?"无有效搭接":"搭接 "+dim(overlap))]};
 }
 
 export function lockInspector(c:CheckInput,lines:CheckLine[]){

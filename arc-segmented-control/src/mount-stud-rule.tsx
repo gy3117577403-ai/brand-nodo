@@ -5,7 +5,8 @@ import {materialRequest} from "./price-library-api";
 import {Value,Switch} from "./fitting-controls";
 import {presets,type Spec} from "./fitting-layout";
 import {FoamReadout} from "./cabinet-foam";
-import {doorBraces,type DoorBraceRule} from "./door-brace";
+import {usesRods,pointCount} from "./door-lock-policy";
+import {doorBraces,lockRails,type LockBraceRule,type DoorBraceRule} from "./door-brace";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {sizing,type OuterDoorRule} from "./structure-layout";
 import {StructureStage} from "./structure-stage";
@@ -119,22 +120,33 @@ export function StudLibrary({rule,scopes,alone}:{rule:LibraryRule;scopes:string[
   </details>;
 }
 
-function BraceReadout({rule,spec}:{rule:DoorBraceRule;spec:Spec}){
-  const dual=spec.model==="AE-202",b=doorBraces(spec.height,dual,rule);
-  const pair=(side:number,seam:number)=>(dual?[side,seam]:[side]).join(" / ")+" mm";
+function BraceReadout({rule,spec,lockRule}:{rule:DoorBraceRule;spec:Spec;lockRule?:LockBraceRule}){
+  const [override,pick]=useState<"MS821"|"MS813">();
+  const dual=spec.model==="AE-202",kind=override??(usesRods(spec)?"MS821":"MS813");
+  const lock=lockRule?.[dual?"double":"single"][kind];
+  const b=doorBraces(spec.height,dual,rule,lockRule&&lockRails(dual,kind,lockRule,rule));
+  const pair=(side:number,seam:number)=>(lock||dual?[side,seam]:[side]).join(" / ")+" mm";
   return <section className="stud-readout">
     <header><strong>{rule.name} · {rule.code}.{b.length}</strong><b>每台 {b.perUnit} 根</b></header>
+    {lock&&<Switch label="联动锁型" items={[["MS813","MS813 小方锁"],["MS821","MS821 大锁"]]} active={kind} pick={pick}/>}
     <dl>
+      {lock&&<>
+        <div><dt>锁芯距锁边</dt><dd>{lock.edge} mm</dd></div>
+        <div><dt>锁位</dt><dd>{kind==="MS821"?"居中 · 上下锁杆":pointCount(spec)===2?"距门顶、门底各 "+lock.end+" mm":"单把居中"}</dd></div>
+        {kind==="MS813"&&<div><dt>锁闭方向</dt><dd>{dual?"上锁扣顶框 · 下锁扣底框":"横向扣侧框"}</dd></div>}
+        <div><dt>铰链侧 / {dual?"中缝侧":"锁侧"}边距</dt><dd>{lock.hinge} / {lock.latch} mm</dd></div>
+      </>}
       <div><dt>外门板焊接</dt><dd>每扇 {rule.perLeaf} 根 · 左右各一</dd></div>
       <div><dt>长度 H − {rule.end*2}</dt><dd>{b.length} mm</dd></div>
       <div><dt>距柜顶 / 底</dt><dd>各 {b.end} mm · 距门端 {b.end-profile.outerDoorRule.endGap} mm</dd></div>
-      <div><dt>{dual?"侧边 / 中缝":"门边"}至中线</dt><dd>{pair(b.inset,b.seam)}</dd></div>
-      <div><dt>{dual?"侧边 / 中缝":"门边"}至孔心</dt><dd>{pair(b.hole,b.seamHole)}</dd></div>
+      <div><dt>{dual?"铰链侧 / 中缝侧":lock?"铰链侧 / 锁侧":"门边"}至中线</dt><dd>{pair(b.inset,b.seam)}</dd></div>
+      <div><dt>{dual?"铰链侧 / 中缝侧":lock?"铰链侧 / 锁侧":"门边"}至孔心</dt><dd>{pair(b.hole,b.seamHole)}</dd></div>
       <div><dt>每根排孔</dt><dd>{b.count} × Ø{rule.bore} · 孔距 {rule.pitch} mm</dd></div>
       <div><dt>首末孔距端</dt><dd>各 {mm(b.first)} mm</dd></div>
       <div><dt>两端接地孔</dt><dd>Ø{b.endBore} · 距端 {rule.endInset} mm{rule.pending&&" · 试装待核"}</dd></div>
     </dl>
     <details><summary>规则依据 · V{rule.revision}</summary>
+      {lockRule&&<p>{lockRule.name} · V{lockRule.revision}　{lockRule.source}</p>}
       <p>{rule.source}</p>
       <p>截面 {rule.width} × {rule.depth} mm，厚 {rule.thickness} mm。H 取柜高，排孔居中，首末孔距端至少 {rule.minMargin} mm。</p>
       <p>弯角件外缘距门边 {pair(b.inset-rule.width/2,b.seam-rule.width/2)}{dual?"，依次为铰链侧和中缝侧":""}。</p>
@@ -142,7 +154,7 @@ function BraceReadout({rule,spec}:{rule:DoorBraceRule;spec:Spec}){
   </section>;
 }
 
-export function OuterDoorLibrary({rule,scopes,alone}:{rule:OuterDoorRule|DoorBraceRule|import("./ae-linkage").FoamRule;scopes:string[];alone:boolean}){
+export function OuterDoorLibrary({rule,scopes,alone,lockRule}:{lockRule?:LockBraceRule;rule:OuterDoorRule|DoorBraceRule|import("./ae-linkage").FoamRule;scopes:string[];alone:boolean}){
   const available=rule.scopes.filter(k=>!scopes.length||scopes.includes(k));
   const [selected,select]=useState(available[0]);
   const key=available.includes(selected)?selected:available[0];
@@ -161,7 +173,7 @@ export function OuterDoorLibrary({rule,scopes,alone}:{rule:OuterDoorRule|DoorBra
         <span>mm</span>
       </div>
     </div>
-    {"blend" in rule?<FoamReadout rule={rule} dual={dual} width={w} height={h}/>: "perLeaf" in rule?<BraceReadout rule={rule} spec={spec}/>:<section className="stud-readout">
+    {"blend" in rule?<FoamReadout rule={rule} dual={dual} width={w} height={h}/>: "perLeaf" in rule?<BraceReadout rule={rule} spec={spec} lockRule={lockRule}/>:<section className="stud-readout">
       <header><strong>{rule.name} · {dual?"每扇":"单扇"}</strong><b>{w} × {h} mm</b></header>
       <dl>
         <div><dt>宽 × 高</dt><dd>({dual?"W/2":"W"} − {dual?rule.sideGap+rule.middleGap/2:2*rule.sideGap}) × (H − {2*rule.endGap})</dd></div>

@@ -25,6 +25,7 @@ export function purchaseLimits(p:PriceRecord, sheet:Sheet) {
   if(sheet.liftingRule?.code===p.code)return {min:sheet.liftingRule.quantity,step:1,max:sheet.liftingRule.quantity};
   if(p.code===tube&&sheet.hingePlan?.joint)return {min:sheet.hingePlan.count,max:sheet.hingePlan.count,step:1};
   if(p.code===hinge)return {min:dual?4:2,step:dual?2:1,max:12};
+  if(dual&&p.code===small)return {min:2,step:1,max:2};
   if(p.code===seal)return {min:2,step:1,max:2};
   const max = p.code===tube?Math.min(12,sheet.hingePlan?.count??0):
     p.code===small||p.code===eyeCode?2:p.code===large||lockSet(p.code)?1:12;
@@ -57,7 +58,8 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
         e.required=large;
       }else if(p.code===seal)e.reason="双开门上下中缝各 1 件，用量随柜型确定。";
       else if(p.code===hinge)e.reason=sheet.spec.model==="AE-202"?"左右门铰链数量须相等，每扇至少 2 件。":"每扇门至少 2 件铰链。";
-      else if(isLock(p.code))e.reason=p.code===small?"可用单锁或上下双锁，更换门锁时重新核对孔位。":"上、下锁杆随大锁装配。";
+      else if(isLock(p.code))e.reason=p.code===small?(sheet.spec.model==="AE-202"?
+        "右门双锁分别锁住上、下框。":"可用单锁或上下双锁，更换门锁时重新核对孔位。"):"上、下锁杆随大锁装配。";
       else if(p.code===tube)e.reason="每个铰链最多配 1 件，本柜上限 "+sheet.hingePlan?.count+" 件。";
       else if(p.code===eyeCode)e.reason=e.lift?"吊环与加强板各 2 件，孔位、螺母及承载能力待核。":"吊环加强板随用量变化。";
       else e.reason="已计入本柜清单，无需重复添加。";
@@ -91,7 +93,8 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
       }else{
         e.swap=!!lock||explicitLock;
         e.hint=lock?"替换 "+lock.name:explicitLock?"替换门板图纸锁":"按门板设置选锁";
-        e.reason=(lock?"换装将替换 "+lock.name+"。":"")+(p.code===large?"大锁随装上、下锁杆。":"可选单锁或上下双锁。");
+        e.reason=(lock?"换装将替换 "+lock.name+"。":"")+(p.code===large?"大锁随装上、下锁杆。":
+          sheet.spec.model==="AE-202"?"右门双锁分别锁住上、下框。":"可选单锁或上下双锁。");
       }
     }else if(p.code===tube){
       if(hp?.joint){

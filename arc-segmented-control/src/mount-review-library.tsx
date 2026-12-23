@@ -394,7 +394,7 @@ export function MountReviewLibrary({open,close,start}:Props){
               {evidence.problem&&<div className="md-failure" role="alert">{evidence.problem}<Button variant="ghost" size="sm" onClick={again}>重新读取</Button></div>}
               {!!evidence.failures&&<small className="md-failure">{evidence.failures} 个试装场景需复核，暂未计入孔位或配套筛选</small>}
               {view.outerDoorRule&&<OuterDoorLibrary rule={view.outerDoorRule} scopes={filter.scopes} alone={structureOnly&&!view.doorBraceRule&&!view.foamRule}/>}
-              {view.doorBraceRule&&<OuterDoorLibrary rule={view.doorBraceRule} scopes={filter.scopes} alone={structureOnly&&!view.outerDoorRule&&!view.foamRule}/>}
+              {view.doorBraceRule&&<OuterDoorLibrary rule={view.doorBraceRule} lockRule={data.directory.lockBraceRule} scopes={filter.scopes} alone={structureOnly&&!view.outerDoorRule&&!view.foamRule}/>}
               {data.directory.hingeJointRule&&(filter.group||filter.query)&&view.ordered.some(s=>[data.directory.hingeJointRule!.fixedCode,data.directory.hingeJointRule!.tubeCode].includes(s.item.code))&&
                 <details className="stud-readout">
                   <summary>动静铰链与插销 · 每扇 2 / 3 / 4 套 · 试装待核</summary>

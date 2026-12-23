@@ -261,7 +261,9 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
         picking = picking if picking is not None else ({} if scoped else None)
         ctx = material_catalog.context(info, **picking) if picking is not None else None
         fit_rules = material_catalog.fittings.latest(db, company)
-        rows = [material_catalog.fittings.describe(material_catalog.describe(row, states, ctx), fit_rules) for row in rows
+        from mount_stud_rule import lock_brace_registered
+        lock_brace = lock_brace_registered(db, company)
+        rows = [material_catalog.fittings.describe(material_catalog.describe(row, states, ctx), fit_rules, lock_brace) for row in rows
                 if not ctx or row.get("selectable")]
         if not ctx:
             # Draw cross-library labels from the same snapshot as the BOM. Never expose

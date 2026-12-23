@@ -1,12 +1,12 @@
 import profile from "./ae-linkage.json" with {type:"json"};
-import {pointCount,usesRods,policy} from "./door-lock-policy";
+import {pointCount,usesRods,lockDatum} from "./door-lock-policy";
 import {hitsRodEnd,mm} from "./ae-linkage";
 import {lockEdge,panelSize,type Mount,type Spec} from "./fitting-layout";
 import {bounds,stockCuts,type LockPlan} from "./lock-pattern";
 import type {CabinetHole} from "./engineering-api";
 import type {Sheet} from "./bom-data";
 
-import {braceStandard,doorBraces} from "./door-brace";
+import {braceStandard,lockRails,doorBraces} from "./door-brace";
 
 export const drawings=profile.panels;
 export type Face="door"|"door_right"|"left"|"right"|"back";
@@ -32,11 +32,21 @@ export function transmission(lock:Lock,height:number){
   }
   return {upper:rod(1,height-d.upper),lower:rod(-1,d.lower),stroke:d.stroke};
 }
-export type PanelSettings={braceRevision?:number;brace:typeof drawings.brace;lock:Lock;vents:Vent[];approved?:string};
-export type PanelPlan={config:PanelSettings;brace:{length:number;count:number;inset:number;end:number;endBore:number;perUnit?:number;first?:number|null;endPending?:boolean;revision?:number};
+export type PanelSettings={braceRevision?:number;brace:typeof drawings.brace & {seam?:number};lock:Lock;vents:Vent[];approved?:string};
+export type PanelPlan={config:PanelSettings;brace:{seam?:number;length:number;count:number;inset:number;end:number;endBore:number;perUnit?:number;first?:number|null;endPending?:boolean;revision?:number};
   groups:{face:Face;name:string;at:number[];bounds:number[];ids:string[];issue:string}[];holes:CabinetHole[];
   kits:{name:string;perUnit:number;unit:string}[];issues:string[];check:string;pending:string[]};
 export const defaults:PanelSettings={brace:drawings.brace,lock:{...drawings.lock,kind:"stock"},vents:[]};
+export const switchesLock=(from?:string,to?:string)=>
+  from==="MS813"&&to==="MS821"||from==="MS821"&&to==="MS813";
+
+// Removing explicit horizontal offsets re-enables the active lock's rule.
+// The length and any manual takeover revision belong to the rails, not the lock.
+export function withLock(s:Spec,panels:PanelSettings,from:string|undefined,lock:Lock):PanelSettings{
+  const to=lock.kind==="stock"?(usesRods(s)?"MS821":"MS813"):lock.kind;
+  const brace=switchesLock(from,to)?{end:panels.brace.end,inset:(s.structure?.doorBraceRule??braceStandard).inset}:panels.brace;
+  return {...panels,brace,lock,approved:undefined};
+}
 export const mainFace=(spec:Spec):Face=>spec.model==="AE-202"?"door_right":"door";
 export const mirrored=(s:Spec)=>s.model==="AE-101"&&s.hinge==="right";
 export const otherFace=(face:Face):Face=>({door:"door_right",door_right:"door",left:"right",right:"left",back:"back"} as const)[face];
@@ -44,12 +54,17 @@ export const physical=(s:Spec,face:Face)=>mirrored(s)&&(face==="left"||face==="r
 export const faceName=(s:Spec,face:Face)=>({door:s.model==="AE-202"?"左门":"门板",door_right:"右门",left:"左侧板",right:"右侧板",back:"背板"})[physical(s,face)];
 export const span=(s:Spec,f:Face)=>f.startsWith("door")?panelSize(s):{width:f==="back"?s.width:s.depth-20,height:s.height};
 export const pct=(n:number,size:number)=>Math.max(0,Math.min(100,Math.round(n/size*1e8)/1e6));
-export const stock=(s:Spec,k:LockKind,count=1):Lock=>({...drawings.lock,kind:k,count,cut:false,
-  edge:k in drawings.templates?(s.model==="AE-202"?(k==="MS713-C"?38:36):58):lockEdge(s.model,"JN-"+k+"-"),
-  top:count===2?policy.upperPercent:50,bottom:policy.lowerPercent});
+export function stock(s:Spec,k:LockKind,count=k==="MS813"?pointCount(s):1):Lock {
+  const datum=(k==="MS813"||k==="MS821")?lockDatum(s,k):undefined;
+  const end=count===2&&datum?pct(datum.end,panelSize(s).height):drawings.lock.bottom;
+  return {...drawings.lock,kind:k,count,cut:false,
+    edge:datum?.edge??(k in drawings.templates?(s.model==="AE-202"?(k==="MS713-C"?38:36):58):lockEdge(s.model,"JN-"+k+"-")),
+    top:count===2?100-end:50,bottom:end};
+}
 export function resolved(s:Spec,lock:Lock,rows?:LockPlan[],lift=0):Lock{
   if(lock.kind!=="stock"&&!lock.followAssembly)return lock;
   const item=rows?.[0],h=s.height-6;
+  if(lock.followAssembly&&(item?.kind!==lock.kind||lock.count!==rows?.length))return stock(s,lock.kind,lock.count);
   if(!item?.rule)return rows?stock(s,"none"):usesRods(s)?stock(s,"MS821"):stock(s,"MS813",pointCount(s));
   return {...stock(s,item.kind,rows!.length),edge:item.edge,top:pct(item.y-(item.kind==="MS821"?lift:0),h),bottom:rows?.[1]?pct(rows[1].y,h):25,cut:item.rule.cut!==false};
 }
@@ -91,7 +106,10 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
   const stockRows=p.lock.kind==="stock"&&sheet.structurePlan?.config.panels&&sheet.structurePlan.config.panels.lock.kind!=="stock"?undefined:sheet.lockPlan;
   const {brace:b,vents}=p,lock=resolved(s,p.lock,stockRows,lift),{width:w,height:h}=panelSize(s);
   const standard=sheet.structurePlan?.doorBraceRule??braceStandard;
-  const brace=doorBraces(s.height,s.model==="AE-202",standard,b);
+  const dual=s.model==="AE-202",profileRule=sheet.structurePlan?.lockBraceRule??sheet.lockBraceRule;
+  const auto=(profileRule||!sheet.structurePlan)&&b.seam==null&&b.inset===standard.inset
+    ?lockRails(dual,lock.kind,profileRule,standard):undefined;
+  const brace=doorBraces(s.height,dual,standard,auto?{...auto,end:b.end}:b);
   const {inset,end}=brace,inside=w-brace.seam;
   const faults:string[]=[],groups:Group[]=[],cfg=sheet.linkage?.settings,core=sheet.structurePlan;
   const edge=cfg?.foam?Math.max(18,cfg.inset+cfg.radius):18;
@@ -166,8 +184,10 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
     const cuts=stockRow?.holes??lockHoles(k,face,u,v,id),special=k in drawings.templates;
     const a=k==="MS813"?10.6:k==="MS821"?9.25:k==="MS713-C"?13.5:10.05;
     const big=k==="MS821",small=k==="MS813";
+    const frame=small&&s.model==="AE-202"&&(stockRow?!!stockRow.frame:lock.count===2&&!lock.keeper);
+    const endGap=i?v:h-v;
     const issue=(big||small)&&Math.abs(u-inside)<=(big?24.7:21)?"与弯角件重叠":
-      small&&(s.model==="AE-101"?(lock.edge<41.5||lock.edge>=63.5):lock.edge>=54)?"请核对锁舌搭接":"";
+      small&&(frame?(endGap<41||endGap>=63):s.model==="AE-101"?(lock.edge<41.5||lock.edge>=63.5):lock.edge>=54)?"请核对锁舌搭接":"";
     add({id,face,u,v:v-(k==="MS830"?32:k==="MS713-C"?27.5:0),a,b:small?17.5:big?58.5:k==="MS830"?92:k==="MS713-C"?42.5:10.05,
       name:lock.count===2?(i?"下锁":"上锁"):k,holes:lock.cut?cuts:[],issue,review:lock.cut&&(special||small&&s.model==="AE-202")});
   }
@@ -178,7 +198,7 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
     add({id,face:r.face,u,v,a,b:a,name:t.name+" · "+(i+1),issue:r.face==="door_right"&&s.model!=="AE-202"?"请重选门板":"",
       holes:r.cut?ventHoles(r,u,v,id):[],review:r.cut&&(r.model===2||r.model===5)});
   });
-  for(const hole of manual)if(hole.face.startsWith("door")&&(b.end!==30||b.inset!==31)){
+  for(const hole of manual)if(hole.face.startsWith("door")&&(b.end!==30||inset!==31||brace.seam!==(dual?66:31))){
     const size=bounds(hole);
     if(hitsBrace(hole.u,hole.v,size.a,size.b))faults.push("弯角件与已有孔 "+hole.id+" 重叠");
   }
@@ -186,8 +206,15 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
 }
 export function move(s:Spec,p:PanelSettings,lock:Lock,id:string,dx:number,dz:number):PanelSettings{
   const i=Number(id.slice(1)),h=s.height-6;
-  if(id[0]==="b")return {...p,brace:{inset:mm(Math.max(26,Math.min(500,p.brace.inset+dx*(i?-1:1)))),
-    end:mm(Math.max(20,Math.min(500,p.brace.end+dz)))}};
+  if(id[0]==="b"){
+    const dual=s.model==="AE-202",r=s.structure?.doorBraceRule??braceStandard;
+    const pos=p.brace.seam==null&&p.brace.inset===r.inset&&s.structure?.lockBraceRule
+      ?lockRails(dual,lock.kind,s.structure.lockBraceRule,r) : undefined;
+    const {inset,seam}=doorBraces(s.height,dual,r,pos??p.brace);
+    const clamp=(value:number)=>mm(Math.max(26,Math.min(500,value)));
+    return {...p,brace:{...p.brace,...dx?{inset:i?inset:clamp(inset+dx),seam:i?clamp(seam-dx):seam}:{},
+      end:mm(Math.max(20,Math.min(500,p.brace.end+dz)))}};
+  }
   if(id[0]==="l"){
     const key=i?"bottom":"top",y=pct(lock[key]*h/100+dz,h);
     const change={...lock,[key]:y,edge:mm(Math.max(0,lock.edge-dx))};

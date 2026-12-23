@@ -213,6 +213,7 @@ def plan(sheet, config, manual=(), stock=None):
                 wrap=wrap, gauge=gauge, recommended=recommended, sizing=sizing(spec, wrap, panel, door_rule),
                 **({"outerDoorRule":door_rule} if door_rule else {}),
                 **({"doorBraceRule":sheet["doorBraceRule"]} if sheet.get("doorBraceRule") else {}),
+                **({"lockBraceRule":sheet["lockBraceRule"]} if sheet.get("lockBraceRule") else {}),
                 locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z],
                 pad=pad, slots=slots, issues=list(dict.fromkeys(faults)),
                 panel=panel, **({"studRule":rule} if "studRule" in sheet else {}),
@@ -352,7 +353,7 @@ def verify_mesh(model, params):
         b=plan["brace"]
         width=params["width"]
         expected={"brace_left":b["inset"]+3.5,
-                  "brace_right":width/(2 if dual else 1)-b["inset"]-3.5-(35 if dual else 0)}
+                  "brace_right":width/(2 if dual else 1)-b.get("seam", b["inset"]+(35 if dual else 0))-3.5}
         if dual:
             expected.update({k+"_right":width-u for k,u in list(expected.items())})
         if {k for k in parts if k.startswith("brace_")}!=set(expected):

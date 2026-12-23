@@ -10,7 +10,7 @@ const {planAssembly,fixedToBody}=await import("../arc-segmented-control/src/asse
 const {defaultLink,rodProfile,foamPath,balancedLift,hitsRodEnd}=await import("../arc-segmented-control/src/ae-linkage.ts");
 const {initialRule,positionRule,archivedModel}=await import("../arc-segmented-control/src/fitting-layout.ts");
 const {groupsFor}=await import("../arc-segmented-control/src/ae-machining.ts");
-const {lockPattern,recommended}=await import("../arc-segmented-control/src/lock-pattern.ts");
+const {lockPattern,recommended,lockFit}=await import("../arc-segmented-control/src/lock-pattern.ts");
 const {accessory,locate,enclosure,disposeTree,sealPaths,lockDoors}=await import("../arc-segmented-control/src/fitting-geometry.ts");
 const {motionIssues,stations,moveStation,axisOf}=await import("../arc-segmented-control/src/hinge-layout.ts");
 const {jointGeometry,isolateJoint,splitReturns}=await import("../arc-segmented-control/src/hinge-geometry.ts");
@@ -48,7 +48,7 @@ const {choice,exchange,selection,exchangeSteps}=await import("../arc-segmented-c
 const {lockOptions,installedLock,isDrawingLock,lockDirectory}=await import("../arc-segmented-control/src/assembly-locks.ts");
 const {lockAssembly,drawingLock,doorLayer}=await import("../arc-segmented-control/src/assembly-lock-model.ts");
 const {windowRange:lockWindow}=await import("../arc-segmented-control/src/table-window.ts");
-const {lockPatch}=await import("../arc-segmented-control/src/assembly-choices.ts");
+const {lockPatch,difference}=await import("../arc-segmented-control/src/assembly-choices.ts");
 const {registeredTrial}=await import("../arc-segmented-control/src/fixing-layout.ts");
 const {default:trialProfile}=await import("../arc-segmented-control/src/ae-linkage.json",{with:{type:"json"}});
 test("registered review trials never bypass item identity, target or version checks",()=>{
@@ -109,7 +109,7 @@ test("Lock picker matches AE family, door hand, cabinet range and material witho
   const list=(s,items=catalog)=>lockOptions(sheet([],{material:"steel",...s}),items).map(o=>o.value);
   const trial=["MS705","MS713-C","MS830","stock","none"];
   assert.deepEqual(list(spec),["MS813","MS813-pair",...trial]);
-  assert.deepEqual(list(double),["MS813","MS813-pair","MS821",...trial]);
+  assert.deepEqual(list(double),["MS813-pair","MS821",...trial]);
   assert.deepEqual(list({...double,material:"stainless"}),trial);
   assert.deepEqual(list({...spec,material:"stainless"}),["MS813","MS813-pair",...trial]);
   assert.deepEqual(list({...spec,model:"other"}),[]);
@@ -188,7 +188,7 @@ test("Lock picker preserves actual door handing, saved lock spacing and unscaled
     assert.equal(sites.length,2);
     assert.ok(Math.abs(sites[0].point.z-sites[1].point.z-(box.height-6)*.52)<.001);
     assert.ok(sites.every(s=>s.hand===(box===double?"right":box.hinge)));
-    assert.ok(sites.every(s=>Math.abs(s.point.x-(box===double?537.5:box.hinge==="left"?545:55))<.001));
+    assert.ok(sites.every(s=>Math.abs(s.point.x-(box===double?537.5:box.hinge==="left"?542.5:57.5))<.001));
     const placed=new Map();
     base.traverse(o=>{if(o.userData.item)placed.set(o.userData.item,o);});
     for(const m of plan.mounts){
@@ -214,9 +214,9 @@ test("Lock picker mounts MS821 and only the paired BOM rods on the active door",
   const placed=[];
   base.traverse(o=>{if(o.userData.item)placed.push(o);});
   assert.equal(sites.length,1);
-  assert.equal(sites[0].edge,38);
+  assert.equal(sites[0].edge,35);
   assert.equal(placed.length,3);
-  assert.ok(placed.every(o=>o.parent.userData.hand==="right"&&o.position.x===38&&o.layers.isEnabled(doorLayer)));
+  assert.ok(placed.every(o=>o.parent.userData.hand==="right"&&o.position.x===35&&o.layers.isEnabled(doorLayer)));
   assert.equal(placed.filter(o=>o.layers.isEnabled(sites[0].layer)).length,1);
   disposeTree(base);
 });
@@ -769,12 +769,12 @@ test("Double MS813 keeps one active leaf, symmetric centres and two true cuts af
     assert.ok(Math.abs(a.holes[0].v-start.holes[0].v+15)<1e-5);
     assert.ok(a.holes.every(h=>h.face===panels.mainFace(s)&&h.width===21.2));
     const b=panels.move(s,c,{...c.lock,sync:false},"l0",0,-12);
-    assert.equal(b.lock.bottom,25);
+    assert.equal(b.lock.bottom,c.lock.bottom);
   }
 });
 test("Drawing locks are independent contours and never punch twice",()=>{
   for(const [kind,n] of [["MS705",1],["MS713-C",1],["MS830",4],["MS821",3],["MS813",1]]){
-    const p={...panels.defaults,lock:{...panels.stock(spec,kind),cut:true}};
+    const p={...panels.defaults,lock:{...panels.stock(spec,kind,1),cut:true}};
     const plan=panels.layout(spec,p,sheet([]));
     assert.equal(plan.holes.length,n);
     assert.deepEqual(plan.faults,[]);
@@ -1063,11 +1063,11 @@ test("one cabinet, root rows only, hinge hand and double-door copies",()=>{
   const first=planAssembly(s,records);
   assert.equal(first.mounts.length,5);
   assert.deepEqual(first.mounts.slice(0,3).map(m=>m.y),[57.5,400,742.5]);
-  assert.equal(first.mounts[3].x,52.5);
+  assert.equal(first.mounts[3].x,55);
   assert.equal(first.mounts[4].x,297.5);
   s.spec.hinge="left";
   s.spec.width=700;
-  assert.equal(planAssembly(s,records).mounts[3].x,642.5);
+  assert.equal(planAssembly(s,records).mounts[3].x,640);
   const double=planAssembly(sheet([[hinge,6],[a3,2]],{model:"AE-202",width:1000}),records);
   assert.deepEqual(double.mounts.map(m=>m.hand),["left","right","left","right","left","right","right","left"]);
   assert.equal(double.mounts.filter(m=>m.issue).length,0);
@@ -1244,6 +1244,68 @@ test("The lock finishes turning before either leaf moves, including reversals an
   assert.deepEqual(goalPose(double,false,false,{left:10,right:82}),{left:10,right:82,release:1});
 });
 
+test("Only a change of lock family resets the two rail offsets; retain manual length and ownership",()=>{
+  for(const box of [spec,{...spec,hinge:"left"},{...double,height:800}]){
+    const custom={inset:70,seam:80,end:37};
+    const original={...panels.defaults,brace:custom,braceRevision:3};
+    const core={config:{panels:original},lockBraceRule:trialProfile.lockBraceRule};
+    const source={...sheet([[small,2]],box),structurePlan:core};
+    const apply=(s,kind,n,a)=>lockPatch(s,{parts:[]},kind,n,undefined,a).fixingSettings.structure.panels;
+    assert.deepEqual(apply(source,"MS813",2,small).brace,custom);
+    const next=apply(source,"MS821",1,big);
+    assert.equal(next.braceRevision,3);
+    assert.deepEqual(next.brace,{inset:31,end:37});
+    const large={...sheet([[big]],box),structurePlan:{...core,config:{panels:{...next,brace:custom}}}};
+    assert.deepEqual(apply(large,"MS821",1,big).brace,custom);
+    const back=apply(large,"MS813",2,small);
+    assert.deepEqual(back.brace,{inset:31,end:37});
+    assert.equal(back.braceRevision,3);
+    assert.ok(difference(source,large).some(v=>v.includes("弯角件边距")));
+    assert.deepEqual(original.brace,custom);
+  }
+});
+
+test("MS813 and MS821 follow each door's edges and release before a complete 90 degree swing",()=>{
+  const part=name=>({name,vertices:[[0,0,0],[1,0,0],[0,1,0]],triangles:[[0,1,2]]});
+  for(const box of [spec,{...spec,hinge:"left"},{...double,height:800}]){
+    const dual=box.model==="AE-202",end=dual?50:100,h=box.height-6;
+    const sheet813=sheet([[small,2]],{...box,thickness:1.5});
+    const pair=planAssembly(sheet813,[small]);
+    const {spec:s,mounts}=pair;
+    assert.deepEqual(mounts.map(m=>m.y),[h-end,end]);
+    assert.deepEqual(mounts.map(m=>m.lockFrame),dual?["top","bottom"]:[undefined,undefined]);
+    for(const m of mounts){
+      const fit=lockFit(m,s);
+      assert.equal(fit.issue,"");
+      assert.equal(fit.edge,dual?35:55);
+      assert.equal(fit.overlap,dual?13:8.5);
+      if(!dual)continue;
+      const root=accessory({parts:[part("R_锁舌_轴心至端44"),part("R_面板")]},m,s);
+      locate(root,m,s,false);
+      const tongue=root.children[0].children[0];
+      const tip=()=>tongue.localToWorld(tongue.position.clone().set(-44,0,-21));
+      assert.ok(Math.abs(tip().z-m.y-(m.lockFrame==="top"?44:-44))<1e-6);
+      drive(root,m,s,1,defaultMotion);
+      assert.ok(Math.abs(tip().x-m.x-44)<1e-6);
+      disposeTree(root);
+    }
+    const base={...sheet813,structurePlan:{config:{},lockBraceRule:trialProfile.lockBraceRule}};
+    for(const [kind,article,count,edge] of [["MS821",big,1,35],["MS813",small,2,dual?35:55]]){
+      const lock=lockPatch(base,{parts:[]},kind,count,undefined,article).fixingSettings.structure.panels.lock;
+      assert.equal(lock.followAssembly,true);assert.equal(lock.edge,edge);assert.equal(lock.cut,false);
+      const plan=kind==="MS813"?pair:lockScene(box,big);
+      const scan=createClearance(plan.spec,plan.mounts,defaultMotion);
+      const open=goalPose(plan.spec,true,false,{left:90,right:90});
+      if(kind==="MS813"&&dual) assert.match(scan.sweep(closed,{left:0,right:2,release:0}).label,/锁舌与[上下]框/);
+      let p=closed;
+      for(const goal of [open,closed])for(const stop of advance(p,goal,Infinity)){
+        assert.equal(scan.sweep(p,stop),undefined);
+        p=stop;
+      }
+    }
+  }
+});
+
 test("MS813 turns about the spindle on either hand without moving the escutcheon, hole or sheet",()=>{
   const part=name=>({name,vertices:[[0,0,0],[1,0,0],[0,1,0]],triangles:[[0,1,2]]});
   for(const box of [spec,{...spec,hinge:"left"},double]){
@@ -1386,7 +1448,7 @@ test("Swept contacts detect a locked tongue within a fraction of a degree and cl
   }
 });
 
-test("Only the dual MS821 defaults to 38 mm, including alignment, all three cuts and both rods",()=>{
+test("MS821 defaults to 35 mm on both cabinets, including alignment, all three cuts and both rods",()=>{
   for(const code of ["JN-MS821-PLASTIC","JN-MS821-STAINLESS"]){
     const lock=make(big.code,code,"lock",big.fitting.size);
     const items=[lock,short,long];
@@ -1394,29 +1456,29 @@ test("Only the dual MS821 defaults to 38 mm, including alignment, all three cuts
       const data=sheet(items.map(m=>[m]),{...double,width});
       data.linkage={settings:defaultLink};
       const {spec:s,mounts}=planAssembly(data,items);
-      assert.deepEqual(mounts.map(m=>m.x),[38,38,38]);
-      assert.equal(recommended(mounts[0],s).x,38);
-      assert.equal(recommended(mounts[0],spec).x,56);
-      assert.deepEqual(lockPattern(mounts[0],s).map(h=>h.u),Array(3).fill(width/2-5-38));
+      assert.deepEqual(mounts.map(m=>m.x),[35,35,35]);
+      assert.equal(recommended(mounts[0],s).x,35);
+      assert.equal(recommended(mounts[0],spec).x,35);
+      assert.deepEqual(lockPattern(mounts[0],s).map(h=>h.u),Array(3).fill(width/2-5-35));
       const frozen=structuredClone(data);
-      frozen.rows[0].fitting.rules["AE-202"].x=35;
+      frozen.rows[0].fitting.rules["AE-202"].x=38;
       const old=planAssembly(frozen,items).mounts;
-      assert.deepEqual(old.map(m=>m.x),[35,35,35]);
+      assert.deepEqual(old.map(m=>m.x),[38,38,38]);
       assert.deepEqual(old.map(m=>[m.y,m.h]),mounts.map(m=>[m.y,m.h]));
-      assert.equal(recommended(old[0],s).x,38);
-      assert.equal(frozen.rows[0].fitting.rules["AE-202"].x,35);
+      assert.equal(recommended(old[0],s).x,35);
+      assert.equal(frozen.rows[0].fitting.rules["AE-202"].x,38);
     }
   }
   const smallLock=lockScene(double).mounts[0];
   assert.equal(smallLock.x,35);
   assert.equal(recommended(smallLock,double).x,35);
-  assert.equal(recommended(smallLock,spec).x,52.5);
+  assert.equal(recommended(smallLock,spec).x,55);
 });
 
-test("Upright rods clear the old 35 and default 38 mm returns but detect a close sweep",()=>{
-  for(const reverse of [true,false])for(const x of [22,35,undefined]){
+test("Upright rods clear the old 38 and default 35 mm returns but detect a close sweep",()=>{
+  for(const reverse of [true,false])for(const x of [22,38,undefined]){
     const {spec:s,mounts}=lockScene(double,big,x,reverse);
-    assert.deepEqual(mounts.map(m=>m.x),Array(3).fill(x??38));
+    assert.deepEqual(mounts.map(m=>m.x),Array(3).fill(x??35));
     const scan=createClearance(s,mounts,defaultMotion);
     const open=goalPose(s,true,false),unlocked={...closed,release:1};
     assert.equal(scan.at(closed),undefined);
@@ -1446,10 +1508,10 @@ test("Playback tracks brief contacts through slider changes, a dragged lock and 
     player.update({...input,angles:{left:0,right}},axis);
     const frame=player.tick(Infinity);
     assert.equal(frame.hit.label,"下锁杆与中缝搭边");
-    assert.match(ui.tip,/38 mm/);
+    assert.match(ui.tip,/35 mm/);
     assert.deepEqual(frame.pose,{left:0,right,release:1});
   }
-  player.update({...input,open:true,mounts:mounts.map(m=>({...m,x:38}))},axis);
+  player.update({...input,open:true,mounts:mounts.map(m=>({...m,x:35}))},axis);
   assert.equal(player.tick(Infinity).hit,undefined);
   assert.equal(ui.warning,undefined);
   assert.equal(ui.phase,"已开门");
@@ -1776,7 +1838,8 @@ test("The lock tongue sees a front rail and clears a shorter rail moved back wit
   assert.equal(player.tick(0).hit,undefined);
 });
 test("Cabinet editing warns about the same partial release as the MS813 player before applying a pair",()=>{
-  const {spec:s,mounts:[lock]}=lockScene({...internalSpec,hinge:"left"});
+  // Preserve this legacy offset to exercise the rail collision after the switch to 55 mm.
+  const {spec:s,mounts:[lock]}=lockScene({...internalSpec,hinge:"left"},small,52.5);
   const code="FJ.AE.KZG.277",m=make(code,code);
   for(const z of [50,inside.defaultPosition(code,0,s).across]){
     const rail=inside.insideMount(inside.planInside(s,[item(code,"rail","right",z)]).parts[0],m);

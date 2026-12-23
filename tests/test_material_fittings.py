@@ -115,6 +115,27 @@ class FittingTests(unittest.TestCase):
                     self.assertEqual([r["group"] for r in locks], ["door" if hand == "left" else "door_right"] * 2)
                     self.assertEqual([r["vertices"][0] for r in locks], [[x, 0, 598.5], [x, 0, 201.5]])
 
+    def test_pair_turns_only_the_cam_into_the_top_and_bottom_frame(self):
+        import mount_stud_rule
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            mount_stud_rule.register_door_brace(self.db,self.company,"test","t")
+            mount_stud_rule.register_lock_brace(self.db,self.company,"test","t")
+        parts = self.bind([self.part(C, 2)], "AE-202", "", 1000, 800)
+        definition = parts[0]["trialFit"]
+        rules = definition["instances"]
+        self.assertEqual([(p["vertical"],p["y"]) for p in rules],[("top",50),("bottom",50)])
+        source = self.root / "meshes" / (parts[0]["asset"]+".json")
+        source.write_text(json.dumps(dict(parts=[
+            dict(name="R_面板",vertices=[[0,0,0],[15,0,0],[0,17,0]],triangles=[[0,1,2]]),
+            dict(name="R_锁舌",vertices=[[-44,0,-21],[-44,10,-21],[0,0,-21]],triangles=[[0,1,2]])])))
+        groups = [dict(id=C+"/"+str(i),kind="MS813",face="door_right",rule=rule,
+                       x=35,y=50 if i else 744,frame=rule["vertical"]) for i,rule in enumerate(rules)]
+        mesh = fitting.preview_mesh(self.cabinet(True, "", 1000), parts, self.root, groups)
+        upper,lower = [item["vertices"] for item in mesh["parts"]]
+        self.assertEqual([upper[3],lower[3]],[[537.5,22,791],[537.5,22,9]])
+        self.assertEqual([upper[1],lower[1]],[[552.5,0,747],[552.5,0,53]])
+
     def test_single_handedness_dual_door_seam_and_resizing(self):
         for model, hand in [("AE-101", "right"), ("AE-101", "left"), ("AE-202", "")]:
             double = model == "AE-202"

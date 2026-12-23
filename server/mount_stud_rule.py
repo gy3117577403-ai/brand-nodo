@@ -146,6 +146,24 @@ def door_brace_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["doorBraceRule"], "弯角件")
 
 
+def lock_brace_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["lockBraceRule"], "门锁与弯角件")
+
+
+def register_lock_brace(db, company, actor, now):
+    rule = AE_PROFILE["lockBraceRule"]
+    brace = door_brace_registered(db, company)
+    need(brace and rule["scopes"] == brace["scopes"] and rule["pending"],
+         "请先核对弯角件原图版本与柜型。", 409)
+    for cabinet, model in (("single", "AE-101"), ("double", "AE-202")):
+        for kind, edges in AE_PROFILE["lockEdges"].items():
+            item = rule[cabinet][kind]
+            need(item["edge"] == edges[model] and min(item["latch"], item["hinge"]) > 0
+                 and (item["end"] > 0 if kind == "MS813" else item["end"] == 0),
+                 "请核对锁边、端距与两侧弯角件定位。", 409)
+    return _register_structure(db, company, actor, now, rule, lock_brace_registered)
+
+
 def register_door_brace(db, company, actor, now):
     rule = AE_PROFILE["doorBraceRule"]
     # These dimensions are fixed by the existing formed part and the flat pattern.

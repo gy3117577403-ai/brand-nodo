@@ -4,7 +4,19 @@ import type { PriceRecord } from "./price-library-api";
 export type Hand = "left" | "right";
 export type Model = "AE-101" | "AE-202";
 export type Dim = "width" | "height" | "depth";
-export type Spec = Record<Dim, number> & { hingeAxis?:import("./hinge-layout").HingeAxis; hingeSides?:import("./hinge-layout").HoleSide; bodyCuts?:import("./engineering-api").CabinetHole[]; model: Model; hinge: Hand; gauge?: number; frameGauge?:number; braceGauge?:number; structure?:import("./structure-layout").Structure };
+export type Spec = Record<Dim, number> & { previewRails?:{inset:number;seam?:number;end:number}; hingeAxis?:import("./hinge-layout").HingeAxis; hingeSides?:import("./hinge-layout").HoleSide; bodyCuts?:import("./engineering-api").CabinetHole[]; model: Model; hinge: Hand; gauge?: number; frameGauge?:number; braceGauge?:number; structure?:import("./structure-layout").Structure };
+
+// AE side return in the cabinet XY section. The 45° leg folds back towards
+// the side wall. Its outer tangent is y = x - 10.5, terminating at x = 22.
+export function sideReturn(width:number,gauge:number,right:boolean){
+  const x=22-gauge/2, y=11.5+gauge*(Math.SQRT2-1)/2;
+  const tip=15.636-gauge*Math.SQRT1_2/2, run=x-tip;
+  const mirror=(u:number)=>right?width-u:u;
+  return [
+    {x:mirror(x),y:(y+20)/2,w:gauge,d:20-y,angle:0},
+    {x:mirror(x-run/2),y:y-run/2,w:run*Math.SQRT2,d:gauge,angle:(right?-1:1)*Math.PI/4},
+  ];
+}
 export type Source = { structure?:Spec["structure"]; holes?:import("./engineering-api").CabinetHole[]; model?: string; doorHinge?: string; dimensions?: Partial<Record<Dim, string | number>>; gauge?: number };
 export type Profile = "box" | "lock" | "panel";
 export type Rules = Partial<Record<string, Rule>>;
@@ -24,6 +36,7 @@ export type Definition = {
 export type Adjustments = Partial<Record<string, (Rule | null)[]>>;
 export type TrialItem = { frozenFitting?:Definition; id: string; version: number | null; name: string; perUnit: number; fitOverrides?: Adjustments; placement?: { u: number; v: number } };
 export type Mount = {
+  lockFrame?:"top"|"bottom";
   siteInner?:import("./inner-door-layout").InnerPart;siteRod?:number;
   site?:import("./surface-sites").Seat; memberSites?:Record<string,Mount>; carrier?:Mount;
   editionPose?:import("./review-pose").Correction;

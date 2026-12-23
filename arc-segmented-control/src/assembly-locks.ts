@@ -45,8 +45,8 @@ export function lockOptions(sheet: Sheet, records: PriceRecord[]) {
   const choices: LockOption[] = [];
   const small = matches("30102000002", "MS813", "ZINC");
   if (small) {
-    choices.push({...option("MS813", "MS813", "单锁"), article:small},
-      {...option("MS813", "MS813", "上下双锁", 2), article:small});
+    if(model==="AE-101")choices.push({...option("MS813", "MS813", "单锁"), article:small});
+    choices.push({...option("MS813", "MS813", "上下双锁", 2), article:small});
   }
   const large = matches("30104000002", "MS821", "PLASTIC");
   if (large) choices.push({...option("MS821", "MS821", "大锁与上下杆"), article:large});

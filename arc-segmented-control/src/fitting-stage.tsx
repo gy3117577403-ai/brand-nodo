@@ -1557,7 +1557,7 @@ export function FittingStage(props: SceneProps) {
       {([["cabinet","整柜"],["joint","配合"],["holes","看孔"],["axis","轴线"]] as const).map(([mode,title])=>
         <button type="button" key={mode} aria-pressed={props.hingeView===mode} onClick={()=>props.hingeView===mode?live.current?.reset():props.viewHinge?.(mode)}>{title}</button>)}
     </div>}
-    {lock&&props.selected&&<LockTools key={props.selected.id} kind={lock} rods={props.mounts.filter(m=>m.direction).length}
+    {lock&&props.selected&&<LockTools key={props.selected.id} kind={lock} pairedFrame={!!props.selected.lockFrame} rods={props.mounts.filter(m=>m.direction).length}
       view={view} choose={choose} reading={reading} trial={trial} change={setTrial} open={props.open}
       released={input.released} action={(open,free)=>{
         if(open!==props.open&&view!=="section")choose("whole");

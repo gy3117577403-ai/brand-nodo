@@ -3,8 +3,9 @@ import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import { OBB } from "three/addons/math/OBB.js";
 import { axisOf, frontOf } from "./hinge-layout";
 import { rodGuide, rodHalfSpan, rodProfile } from "./ae-linkage";
-import { panelSize, type Hand, type Mount, type Spec } from "./fitting-layout";
+import { panelSize, sideReturn, type Hand, type Mount, type Spec } from "./fitting-layout";
 import { kindOf } from "./lock-pattern";
+import { lockRails } from "./door-brace";
 import { defaultMotion, rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
 
 type Part={ref?:string;box:OBB;name:string;item?:Mount;panel?:Hand};
@@ -91,12 +92,13 @@ function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
   // The MS821 insert turns within the fixed face envelope.
   return big ? [
     oriented("锁面",0,0,-4,28,8,117),
-    oriented("传动壳",0,0,t+9,22,18,115),
+    oriented("后安装板",0,0,t+1,22,2,115),
+    oriented("传动壳",0,0,t+10,18,16,115),
   ] : [
     oriented("锁面",0,0,-4,31,8,35),
     oriented("锁体",0,0,8.5,20.8,17,20.8),
     oriented("压板",0,0,t+1,26,2,25),
-    oriented("锁舌",-17.5,0,tongueDepth(spec)+2.25,53,4.5,20,a+turnRadians(m,r,cfg)),
+    oriented("锁舌",-17.5,0,tongueDepth(spec,m)+2.25,53,4.5,20,a+turnRadians(m,r,cfg)),
   ];
 }
 
@@ -193,9 +195,13 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
   }
   for(const s of [0,1]) {
     const side=s?"右框":"左框", end=s?"上框":"下框";
+    for(const fold of sideReturn(W,g,!!s)){
+      const p=part(side,fold.x,fold.y,H/2,fold.w,fold.d,H-(fold.angle?43:39));
+      const c=Math.cos(fold.angle),sine=Math.sin(fold.angle);
+      p.box.rotation.set(c,-sine,0,sine,c,0,0,0,1);
+      fixed.push(p);
+    }
     fixed.push(part(side,s?W-11:11,20+g/2,H/2,22,g,H),
-      part(side,s?W-21:21,15,H/2,2,10,H-39),
-      part(side,s?W-26:26,11,H/2,9,2,H-43),
       part(end,W/2,20+g/2,s?H-11:11,W,g,22),
       part(end,W/2,16,s?H-22:22,W-42,11,2),
       part(end,W/2,11,s?H-26:26,W-42,2,9));
@@ -205,6 +211,8 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     if(m.hardware==="hinge")fixed.push(part("铰链",m.x,12,m.y,16,18,58,m));
   }
   const panels=core?.panels?.config;
+  const rails=core?.panels?.brace??core?.config.panels?.brace??
+    lockRails(dual,kindOf(locks.find(m=>kindOf(m)))??"",core?.lockBraceRule,core?.doorBraceRule);
   const drive=panels&&transmission(panels.lock,h);
   for(const q of core?.controls?.seats??[]){
     const [x,y,z,X,Y,Z]=q.bounds;
@@ -237,11 +245,11 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
       panel.panel=hand; // the mounting hole is checked separately
       obstacles.push(move(panel));
       for(const s of [0,1]) {
-        const b=spec.structure?.config.panels?.brace;
-        const d=(b?.inset??31)+(dual && Boolean(s)===(hand==="left")?35:0);
+        const hinge=rails?.inset??31,latch=rails?.seam??hinge+(dual?35:0);
+        const d=Boolean(s)===(hand==="left")?latch:hinge;
         obstacles.push(move(part("门折边",s?w-1:1,8,h/2,2,14,h)),
           move(part("门折边",w/2,8,s?h-1:1,w,14,2)),
-          move(part("加强件",s?w-d:d,t+8,h/2,12,16,h+6-2*(b?.end??30))));
+          move(part("加强件",s?w-d:d,t+8,h/2,12,16,h+6-2*(rails?.end??30))));
       }
       if(dual && hand==="left"){
         const seam=move(part("中缝搭边",w+7.5,19.5+t/2,h/2,15,t,spec.height-52.55));

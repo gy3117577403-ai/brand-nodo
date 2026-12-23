@@ -8,6 +8,8 @@ import test_quote_bom as sales
 import ae_lockcuts as locks
 import engineering_openings as openings
 import material_fittings
+import mount_directory
+import mount_stud_rule
 import quote_bom
 from workspace_common import Problem
 
@@ -34,6 +36,75 @@ class LockTests(unittest.TestCase):
         self.db = self.fixture.db
         with self.db:
             enable_models(self.db)
+
+    def register_link(self):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            mount_stud_rule.register_door_brace(self.db, fixtures.COMPANY, "test", "2026")
+            rule = mount_stud_rule.register_lock_brace(self.db, fixtures.COMPANY, "test", "2026")
+            self.assertEqual(mount_stud_rule.register_lock_brace(self.db, fixtures.COMPANY, "test", "2026"), rule)
+        self.assertEqual(mount_directory.directory(self.db, fixtures.COMPANY)["lockBraceRule"], rule)
+        return rule
+
+    def test_lock_brace_registration_switch_and_reversion(self):
+        from test_ae_panels import choose
+        rule = self.register_link()
+        for spec in (fixtures.SPEC, dict(fixtures.SPEC, hinge="right"), dict(fixtures.DOUBLE,height=800)):
+            model = spec["model"]
+            double = model == "AE-202"
+            steps = []
+            for mode in ("stock", "MS821", "MS813"):
+                if mode != "stock":
+                    edit = choose(mode, count=2 if mode=="MS813" else 1, followAssembly=True, cut=False)
+                    edit["id"] = model
+                    steps.append(edit)
+                sheet = self.fixture.sheet(*steps,spec=spec)
+                groups = sheet["lockPlan"]
+                structure = sheet["structurePlan"]
+                self.assertEqual(structure["lockBraceRule"],rule)
+                brace = structure["panels"]["brace"]
+                self.assertNotIn("seam", structure["panels"]["config"]["brace"])
+                self.assertFalse(structure["panels"]["issues"] or any(g["issue"] for g in groups))
+                self.assertEqual(brace["perUnit"],4 if double else 2)
+                actual = (brace["inset"],brace["seam"])
+                if mode=="MS821":
+                    large, = groups
+                    self.assertEqual(actual,(31,66))
+                    self.assertEqual((large["edge"],large["y"]),(35,397))
+                    self.assertEqual(sheet["linkage"]["drive"]["x"],large["x"])
+                    self.assertEqual(len(fixtures.rod_lengths(sheet)),2)
+                else:
+                    upper,lower = groups
+                    self.assertFalse(sheet["linkage"]["drive"])
+                    self.assertEqual(actual,(61,61) if double else (31,31))
+                    self.assertEqual([g["edge"] for g in groups],[35 if double else 55]*2)
+                    self.assertEqual([g["y"] for g in groups],[744,50] if double else [694,100])
+                    self.assertEqual([g.get("frame") for g in groups],["top","bottom"] if double else [None,None])
+                    self.assertEqual(upper["overlap"],13 if double else 8.5)
+        small, = self.fixture.sheet(spec=dict(fixtures.SPEC,height=600))["lockPlan"]
+        self.assertEqual((small["edge"],small["y"]),(55,297))
+
+    def test_frame_cuts_need_new_confirmation_and_keep_custom_braces(self):
+        spec=dict(fixtures.DOUBLE,height=800)
+        old = self.fixture.sheet(spec=spec)
+        self.register_link()
+        sheet = self.fixture.sheet(spec=spec)
+        group = sheet["lockPlan"][0]
+        def approved(source):
+            return {g["id"]:dict(rule=g["rule"],confirmed=g["check"]) for g in source["lockPlan"]}
+        payload = request()
+        self.assertRaisesRegex(Problem,"上下框",locks.apply,payload,sheet)
+        locks.apply(payload,sheet,approved(sheet))
+        self.assertEqual([h["v"] for h in payload["parameters"]["holes"]],[744,50])
+        self.assertEqual([g["y"] for g in old["lockPlan"]],[595.5,198.5])
+        self.assertNotIn("frame",locks.plan(old)[0])
+        moved = approved(sheet)
+        moved[group["id"]]["rule"] = dict(group["rule"],y=80)
+        self.assertRaisesRegex(Problem,"未搭接上框",locks.apply,request(),sheet,moved)
+        config=locks.ae_panels.options(dict(locks.ae_panels.DEFAULT,braceRevision=1,brace=dict(inset=31,end=32)))
+        self.assertEqual(locks.ae_panels.brace_position(sheet,config),dict(inset=61,seam=61,end=32))
+        config["brace"].update(seam=64)
+        self.assertEqual(locks.ae_panels.brace_position(sheet,config),dict(inset=31,seam=64,end=32))
 
     def test_rail_may_clear_closed_tongue_but_block_release(self):
         for hand, face, x, left, right in (("right", "left", 52.5, 1.5, 26.12),

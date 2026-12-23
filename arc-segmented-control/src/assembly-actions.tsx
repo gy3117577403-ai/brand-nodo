@@ -84,7 +84,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
   const after=result?.sheet,delta=after?difference(sheet,after):[];
   const problem=result?.error||after?.warnings[0]||after?.hingePlan?.issue;
   const risk=after?.lockPlan?.find(l=>l.issue)?.issue||
-    (after?.lockPlan?.some(l=>l.check&&!l.confirmed)?"双门小方锁须由技术岗核对中缝锁扣。":"")||
+    (after?.lockPlan?.some(l=>l.check&&!l.confirmed)?"双门小方锁须由技术岗逐把核对锁舌搭接。":"")||
     after?.structurePlan?.panels?.issues[0]||
     after?.fixingPlan?.issues[0]||(after?.structurePlan?.panels?.pending.length?"图纸孔组需技术核对":"");
   const target=action.type==="vent"?action.name:type==="foam"?"发泡条":type==="noLock"?lockLabel(sheet):row?.name??"配件";
@@ -125,7 +125,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
         <div className="asm-impact" role="status">
           {variant&&isDrawingLock(variant.kind)&&<p>配套件待核价，加工前需核对图纸孔组。</p>}
           {type==="lock"&&after?.spec.model==="AE-202"&&after.lockPlan?.some(l=>l.kind==="MS813")&&!risk&&
-            <p>小方锁装在右侧主动门，开孔前需逐把核对中缝锁扣。</p>}
+            <p>小方锁装在右侧主动门，开孔前需逐把核对锁舌搭接。</p>}
           {problem?<p className="mat-warning">{problem}</p>:!patch?type==="quantity"?"请输入大于零的用量":type==="lock"?"选择锁型可预览装配与开孔变化，应用后才会修改本柜。":"选择后预览本柜变化":
             !after?<WorkProgress label="正在核对装配与开孔…" delayed />:<>
             <strong>本柜变化</strong>

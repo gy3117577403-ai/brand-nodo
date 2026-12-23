@@ -19,6 +19,7 @@ export type Directory = Record<Type, Entry[]> & {
   roofSample?:{id:string;scopes:string[]};
   hingeJointRule?:import("./hinge-layout").HingeJoint["rule"];
   foamRule?:import("./ae-linkage").FoamRule;
+  lockBraceRule?:import("./door-brace").LockBraceRule;
   doorBraceRule?:import("./door-brace").DoorBraceRule;
   outerDoorRule?:import("./structure-layout").OuterDoorRule;
   wallRule?:import("./fixing-layout").WallRule;
@@ -169,7 +170,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   const entry=structural(d.entryRule,["bottom"],"底板 底部进线 "+d.entryRule?.templates.map(t=>t.code).join(" "));
   const doorPlaces=["door",...Object.keys(leafNames).map(k=>"door:"+k)];
   const foam=structural(d.foamRule,doorPlaces,"密封条 PU 现场发泡 发泡条 R6 门板内侧");
-  const brace=structural(d.doorBraceRule,doorPlaces,"门板加强件 门内带孔安装条 外门板焊接 排孔 接地孔 端孔");
+  const brace=structural(d.doorBraceRule,doorPlaces,"门板加强件 门内带孔安装条 外门板焊接 排孔 接地孔 端孔 门锁与弯角件 MS813 MS821 锁型联动");
   const outer=structural(d.outerDoorRule,doorPlaces,"柜门 门缝 板厚 单门 双门 双开门 开门顺序");
   const weld=structural(d.studRule,["back"],(d.studRule?.host??"")+" 安装板组件 背板 M8×32 M8x32 M8*32");
   const post=structural(d.innerPostRule,["left","right","inner"],"内门组件 内门板 立柱03 03.01 Z形 M6×16 M6x16 M6*16");
@@ -237,7 +238,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   counts[""]=count(counted.filter(isMain));
   counts.reference=count(counted.filter(s=>isMain(s)&&s.item.selectable===false));
   counts.related=count(candidates.filter(s=>!isMain(s)));
-  counts.structure=[d.entryRule,d.flatEntryRule,d.studRule,d.earthRule,d.innerPostRule,d.outerDoorRule,d.doorBraceRule,d.foamRule,d.foamRule?.meeting,d.roofSample,d.hingeJointRule,d.wallRule,d.liftingRule].filter(Boolean).length;
+  counts.structure=[d.entryRule,d.flatEntryRule,d.studRule,d.earthRule,d.innerPostRule,d.outerDoorRule,d.doorBraceRule,d.lockBraceRule,d.foamRule,d.foamRule?.meeting,d.roofSample,d.hingeJointRule,d.wallRule,d.liftingRule].filter(Boolean).length;
   const flatEntryRule=flat&&(f.group==="base"||!f.group&&!!query)?d.flatEntryRule:undefined;
 
   const entryRule=entry&&(f.group==="base"||!f.group&&!!query)?d.entryRule:undefined;

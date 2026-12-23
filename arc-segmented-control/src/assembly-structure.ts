@@ -35,11 +35,12 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
   if(panel?.brace){
     const b=panel.brace,r=p.doorBraceRule??braceStandard;
     const calc=doorBraces(s.height,dual,r,b),count=b.perUnit??calc.perUnit;
-    const custom=!!panel.config.braceRevision||b.inset!==r.inset||b.end!==r.end;
+    const custom=!!panel.config.braceRevision||panel.config.brace.seam!=null||panel.config.brace.inset!==r.inset||b.end!==r.end;
     const fields:[string,string][]=[
       ["位置","外门板内侧 · 每扇 "+r.perLeaf+" 根"],
       ["图号",r.code+"."+Number(b.length.toFixed(6))],
-      [dual?"铰链侧 / 中缝侧":"中线距门边",dual?b.inset+" / "+mm(calc.seam):mm(b.inset)],
+      ["铰链侧边距",mm(b.inset-r.width/2)],
+      [dual?"中缝侧边距":"锁侧边距",mm(calc.seam-r.width/2)],
       ["距柜顶 / 底",mm(b.end)],
       ["每根排孔",b.count+" × Ø"+r.bore+" · 间距 "+mm(r.pitch)],
       ["端孔","Ø"+b.endBore+((b.endPending??r.pending)?" · 试装待核":"")]

@@ -239,7 +239,32 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const loading=mounts.some(m=>!errors[m.material.id]&&!assets[m.material.id]);
   const lockSelected=!showHinge&&kindOf(selected)?selected:undefined;
   const savedLock=sheet.lockPlan?.find(g=>g.id===lockSelected?.id);
-  const adjust=lockSelected && onLock ? (rule:Rule,confirmed?:string)=>onLock({...lockRules,[lockSelected.id]:{rule,confirmed}}) : undefined;
+  const pair=lockSelected&&kindOf(lockSelected)==="MS813"?mounts.filter(m=>m.material.id===lockSelected.material.id):[];
+  const topLock=pair.length===2&&lockSelected?.index===0;
+  const lockLabelY=group&&pair.length===2?"距门顶 / 底":topLock?"距门顶":"距门底";
+  const adjust=lockSelected && onLock ? (rule:Rule,confirmed?:string)=>{
+    const next:LockRules={...lockRules,[lockSelected.id]:{rule,confirmed}};
+    // A group edit mirrors only the dimension being changed. Never share drill confirmations.
+    const other=pair.find(m=>m!==lockSelected);
+    if(group&&pair.length===2&&other&&confirmed===undefined&&!position.active){
+      const before=lockSelected.rule,mirror={...other.rule};
+      if(rule.across!==before.across||rule.x!==before.x)Object.assign(mirror,{across:rule.across,x:rule.x});
+      if(rule.vertical!==before.vertical||rule.y!==before.y){
+        mirror.vertical=rule.vertical==="top"?"bottom":rule.vertical==="bottom"?"top":rule.vertical;
+        mirror.y=rule.vertical==="ratio"?100-rule.y:rule.vertical==="center"?-rule.y:rule.y;
+      }
+      if(rule.cut!==before.cut)mirror.cut=rule.cut;
+      if(rule.allowance!==before.allowance)mirror.allowance=rule.allowance;
+      if(JSON.stringify(mirror)!==JSON.stringify(other.rule))next[other.id]={rule:mirror};
+    }
+    onLock(next);
+  } : undefined;
+  const lockY=lockSelected?mm(topLock?panel.height-lockSelected.y:lockSelected.y):0;
+  const editLockY=adjust&&lockSelected?(value:number)=>{
+    const y=topLock?panel.height-value:value;
+    adjust(position.active?positionRule(spec,lockSelected,lockSelected.x,y):
+      {...lockSelected.rule,vertical:topLock?"top":"bottom",y:mm(value-(lockSelected.lift??0))});
+  }:undefined;
   const canMove=selected && !(sheet.structurePlan&&isBox(selected.material.code)) && !kindOf(selected) && !selected.hardware && items?.some(p=>p.id===selected.material.id) && onAdjust;
   const workflow=useWork();
   const fit=useFitReview({editor:engineering,sheet,plan,records,active:key,position,busy:!!refreshing||!!status||!!reviewOpen,pick,mode:setMode,locate,
@@ -406,15 +431,14 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
         <Millimetres label="距锁边" max={panel.width}
           value={mm(lockSelected.hand==="right"?lockSelected.x:panel.width-lockSelected.x)}
           change={adjust?x=>adjust(position.active?positionRule(spec,lockSelected,lockSelected.hand==="right"?x:panel.width-x,lockSelected.y):{...lockSelected.rule,across:"latch",x}):undefined}/>
-        <Millimetres label="距门底" max={panel.height} value={mm(lockSelected.y)}
-          change={adjust?y=>adjust(position.active?positionRule(spec,lockSelected,lockSelected.x,y):{...lockSelected.rule,vertical:"bottom",y:mm(y-(lockSelected.lift??0))}):undefined}/>
+        <Millimetres label={lockLabelY} max={panel.height} value={lockY} change={editLockY}/>
       </div>:adjust&&<div className="lock-offsets">
         <div><strong>{kindOf(lockSelected)} · 定位</strong><button type="button" onClick={()=>adjust(recommended(lockSelected,spec))}>对齐锁边</button></div>
         <label>距锁边<Value label="锁中心距锁边" min={0} max={panel.width}
           value={mm(lockSelected.hand==="right"?lockSelected.x:panel.width-lockSelected.x)}
           change={x=>adjust({...lockSelected.rule,across:"latch",x})}/>mm</label>
-        <label>距门底<Value label="锁中心距门底" min={0} max={panel.height}
-          value={mm(lockSelected.y)} change={y=>adjust({...lockSelected.rule,vertical:"bottom",y:mm(y-(lockSelected.lift??0))})}/>mm</label>
+        <label>{lockLabelY}<Value label={"锁中心"+lockLabelY} min={0} max={panel.height}
+          value={lockY} change={editLockY!}/>mm</label>
       </div>}
       <LockSettings spec={spec} m={lockSelected} change={adjust} plan={savedLock} busy={refreshing} foam={config} inspector={!!engineering}
         confirm={adjust?token=>adjust(lockSelected.rule,token):undefined}/>
@@ -490,7 +514,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           panels={()=>showPanels(true)} disabled={!!refreshing||showing}
           active={showFoam&&onFoam?key:selected?.id??key} group={group} hover={preview} select={pickReview}
           issue={id=>checks.find(c=>c.row.id===id)?.reason||mounts.filter(m=>m.material.id===id)
-            .map(m=>{const l=sheet.lockPlan?.find(g=>g.id===m.id);return trouble(m)||l?.issue||(l?.check&&!l.confirmed?"中缝锁扣待核对":undefined);}).find(Boolean)}
+            .map(m=>{const l=sheet.lockPlan?.find(g=>g.id===m.id);return trouble(m)||l?.issue||(l?.check&&!l.confirmed?"锁舌搭接待核对":undefined);}).find(Boolean)}
           locate={fit.locate} mode={mode} modeTo={setMode} linked={!!sheet.assemblyChanges?.length}
           adjust={position.active?undefined:adjustItem||undefined}/>
       </div>:!collapsed&&!editing&&<div className="auto-list">
