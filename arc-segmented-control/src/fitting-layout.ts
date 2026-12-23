@@ -50,6 +50,7 @@ export type Mount = {
   outfit?:import("./outfit-layout").OutfitPart; baseHeight?:number; wrap?:number;
   fix?:import("./fixing-layout").Station; topGauge?:number;
   hardware?: "crossbar" | "innerDoor" | "interior" | import("./outfit-layout").OutfitKind | "wall" | "plate" | "hinge" | "tube" | "ring" | "long" | "short" | "seal"; direction?: 1 | -1;
+  guide?:{id:string;owner:string;x:number;y:number;axis:number;rule:import("./door-brace").LockBraceRule["guide"]};
   rod?:import("./ae-linkage").RodResult; sealDepth?:number; lift?:number;
   id: string; material: PriceRecord; index: number; rule: Rule; profile: Profile; size: Size;
   hand: Hand; x: number; y: number; w: number; h: number; rotation: number; issue: string; collision?:boolean;

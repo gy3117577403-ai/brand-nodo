@@ -12,7 +12,7 @@ import type { CabinetHole } from "./engineering-api";
 import {braces,frame,hardware,wrapPanel} from "./panel-geometry";
 import type {Face} from "./panel-layout";
 import { piercedPanel } from "./fitting-panel";
-import { prepareDrive } from "./lock-rig";
+import { prepareDrive, pinGuide } from "./lock-rig";
 import { rodSeat, tongueDepth } from "./lock-motion";
 import { kindOf, lockPattern } from "./lock-pattern";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -342,6 +342,42 @@ export function sizeOf(mesh: MeshData): Size {
   for (const p of mesh.parts) for (const [x,y,z] of p.vertices ?? []) bounds.expandByPoint(new T.Vector3(x,y,z));
   return bounds.getSize(new T.Vector3()).toArray();
 }
+// FJ.SGDXK (drawing FJ.DXK). The web lies on the leaf. The return lips face the cabinet.
+function fixedGuide(root:T.Group,guide:NonNullable<Mount["guide"]>){
+  const {width,length,depth:d,lip,thickness:t,pitch,bore}=guide.rule;
+  const half=width/2,u=half-t,h=length/2,group=new T.Group();
+  group.userData.guide=true;
+  group.userData.item=guide.id;
+  group.name=guide.rule.code;
+  root.add(group);
+  const solid=(shape:T.Shape,depth:number)=>{
+    const g=new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:16});
+    const item=body(group,g,"#879eac",.32);
+    item.userData.assembly=guide.id;
+    item.name=guide.rule.code;
+    return item;
+  };
+  const web=new T.Shape();
+  web.moveTo(-u,-h);web.lineTo(u,-h);web.lineTo(u,h);web.lineTo(-u,h);web.closePath();
+  for(const z of [-pitch/2,pitch/2]){
+    const hole=new T.Path();
+    hole.absarc(0,z,bore/2,0,Math.PI*2,true);
+    web.holes.push(hole);
+  }
+  const back=solid(web,t);
+  back.rotation.x=Math.PI/2;
+  back.position.y=t;
+  const wall=new T.Shape();
+  wall.moveTo(u,0);wall.absarc(u,t,t,-Math.PI/2,0,false);
+  wall.lineTo(half,d-t);wall.absarc(u,d-t,t,0,Math.PI/2,false);
+  wall.lineTo(half-lip,d);wall.lineTo(half-lip,d-t);wall.lineTo(u,d-t);wall.closePath();
+  for(const side of [-1,1]){
+    const flange=solid(wall,length);
+    flange.rotation.y=side===1?0:Math.PI;
+    flange.position.z=-side*h;
+  }
+}
+
 export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   if(m.siteInner){
     const root=innerMesh(mesh,m.siteInner,m.id),[local,marks]=root.children;
@@ -390,6 +426,12 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     const color=trialLock && part.color?.length===3 ? "#"+new T.Color().fromArray(part.color).getHexString() :
       lock ? (core?"#172933":tongue?"#be8842":/^R_(锁面壳|面板)/.test(name)?"#556d7c":"#adbbc5") : "#849aaa";
     const object = body(local, geometry(part,m), color, m.direction ? 0 : lock ? .24 : .45);
+    // Only the roller/slider assembly protrudes beyond the shank. Turn about its bore,
+    // leaving the two drive tabs and the handed bend at the lock untouched.
+    if(m.guide&&part.vertices.some(v=>v[2]<-rodGuide.strapWidth)){
+      object.rotation.x=Math.PI;
+      object.position.y=-2*rodGuide.bend;
+    }
     object.userData.catalogPart=part.id;
     object.userData.faceStart=faceStart;faceStart+=part.triangles.length;
     object.name=name;
@@ -465,6 +507,7 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
   } else if (m.direction) {
     // Catalog Y = -10.5 is the common axis of the straight rod and guide.
     local.position.set(-center.x,rodGuide.bend,0);
+    if(m.guide)fixedGuide(root,m.guide);
   }
   root.userData.item = m.id;
   return root;
@@ -509,8 +552,7 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     object.rotation.set(0,0,m.hand==="left"?Math.PI:0);
   } else if (m.direction) {
     object.position.set(m.x,rodSeat(spec,m),m.y);
-    // Catalog X -> ±door Z, Y -> ±door X, Z -> door Y. Both mounting
-    // faces (-Z) point at the sheet and the 13 mm strap stands on its edge.
+    // Catalog X -> ±door Z, Y -> ±door X, Z -> door Y.
     object.rotation.set(-Math.PI/2,0,-m.direction*Math.PI/2);
   } else {
     object.position.set(m.x, inside ? (spec.gauge ?? 2) : 0, m.y);
@@ -524,6 +566,7 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     adjustPose(object,m.editionPose);
     object.userData.editionApplied=true;
   }
+  pinGuide(object,m,spec);
   object.traverse(o => {
     if (o instanceof T.Mesh && o.userData.color) {
       const warning=m.issue||m.collision||m.outfit?.warning&&m.outfit.face==="top";

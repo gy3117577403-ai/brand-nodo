@@ -5,7 +5,7 @@ import {blocks,problems,type Problem} from "./ae-issues";
 import {previewAssembly,type CabinetDraft} from "./engineering-api";
 import type {Sheet} from "./bom-data";
 import {getSpec,panelSize} from "./fitting-layout";
-import {lockDatum} from "./door-lock-policy";
+import {lockDatum,upperEnd} from "./door-lock-policy";
 import {groupsFor,translations,withCuts} from "./ae-machining";
 import {mm} from "./ae-linkage";
 import {trialFixings} from "./fixing-layout";
@@ -29,9 +29,9 @@ export function* suggestions(q:Problem,d:CabinetDraft,s:Sheet):Generator<Candida
         patch:{lockRules:next.lockRules},match:l.id};
     }
     const lift=l.kind==="MS821"?s.linkage?.settings.lift??0:0;
-    const {edge,end}=lockDatum({...spec,structure:s.structurePlan},l.kind);
+    const datum=lockDatum({...spec,structure:s.structurePlan},l.kind),{edge,end}=datum;
     const h=panelSize(spec).height;
-    const regular=s.lockPlan?.length===2?l.id.endsWith("/0")?h-end:end:h/2;
+    const regular=s.lockPlan?.length===2?l.id.endsWith("/0")?h-upperEnd(datum):end:h/2;
     for(const y of [l.y,regular+lift,l.y+30,l.y-30,l.y+65,l.y-65,l.y+120,l.y-120]){
       if(y<25||y>h-25||y===l.y&&edge===l.edge)continue;
       const rule={...l.rule,across:"latch" as const,x:edge,side:"outside" as const,

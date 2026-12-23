@@ -71,14 +71,21 @@ function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
     // narrow foot and projecting roller in depth measured from the inner skin.
     const head=(lo:number,hi:number,w:number,near:number,far:number)=>
       part(key+"端头",x,(spec.gauge??2)+(near+far)/2,z+dir*(m.h/2-(lo+hi)/2),w,far-near,hi-lo,m);
-    const shoulder=stock-end;
+    const shoulder=stock-end,block=m.guide;
+    const fixed=block?[part(key+"导向块",block.x,(spec.gauge??2)+block.rule.depth/2,block.y,
+      block.rule.width,block.rule.depth,block.rule.length,m)]:[];
+    const tip=block?block.axis+rodProfile(m.material.code).reach:0;
+    const endParts=block?[
+      head(block.rule.sliderStart,length,width,tip-guideDepth,tip-18.9),
+      head(0,length,12.7,tip-18.9,tip-2.2),head(2,13,4,tip-2.2,tip),
+    ]:[head(length-41,length,width,18.9,guideDepth),
+      head(0,length,12.7,2.2,18.9),head(2,13,4,0,2.2)];
     return [
       bar(0,100,bend-strapThickness/2,rodHalfSpan),
       bar(100,120,-strapThickness/2,rodHalfSpan),
       bar(120,start,-3.5,3.5),bar(start,m.h-shoulder,-3.5,3.5,7),
       bar(m.h-shoulder,m.h-length,-3.5,3.5),
-      head(length-41,length,width,18.9,guideDepth),
-      head(0,length,12.7,2.2,18.9),head(2,13,4,0,2.2),
+      ...endParts,...fixed,
     ];
   }
   const big=kindOf(m)==="MS821",a=m.rotation*Math.PI/2,x=m.x;

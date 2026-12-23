@@ -52,10 +52,20 @@ export function prepareDrive(root:T.Group,local:T.Group,m:Mount,spec?:Spec) {
   if(m.lockFrame)for(const piece of moving)piece.rotation.z=turnRadians(m,0,defaultMotion);
 }
 
+// World datum in the leaf's local frame. Cancel the moving rod transform, not the door swing.
+export function pinGuide(root:T.Group,m:Mount,spec:Spec){
+  if(!m.guide)return;
+  const block=root.children.find(child=>child.userData.guide);
+  if(!block)return;
+  block.quaternion.copy(root.quaternion).invert();
+  block.position.set(m.guide.x,spec.gauge??2,m.guide.y).sub(root.position).applyQuaternion(block.quaternion);
+}
+
 export function drive(root:T.Group,m:Mount,spec:Spec,release:number,cfg:TrialMotion) {
   if (m.direction) {
     const {x,y,z}=rodPosition(spec,m,release,cfg);
     root.position.set(x,y,z);
+    pinGuide(root,m,spec);
     return;
   }
   const rotor=rotors.get(root);

@@ -32,9 +32,16 @@ export function hitsRodEnd(sheet:import("./bom-data").Sheet,lock:import("./lock-
     x:number,y:number,X:number,Y:number){
   const drive=sheet.linkage?.drive;
   if(!drive||lock.kind!=="MS821")return false;
+  const block=(sheet.structurePlan?.lockBraceRule??sheet.lockBraceRule)?.guide;
+  const spec=sheet.spec,dual=spec.model==="AE-202",height=spec.height-6;
+  const cx=block?(dual||spec.hinge==="right"?block.edge:spec.width-5-block.edge):0;
   return sheet.rows.some(({rod})=>{
     if(!rod?.length||rod.issue)return false;
     const sign=rod.side==="top"?1:-1,z=drive.shaft+sign*(rod.length-pin);
+    if(block){
+      const low=sign===1?height-block.end-block.length:block.end,hw=block.width/2+.5;
+      if(x<cx+hw&&X>cx-hw&&y<low+block.length+.5&&Y>low-.5)return true;
+    }
     const end=z-sign*(rodGuide.length+rodGuide.stroke),half=rodGuide.width/2+.5;
     return x<lock.u+half&&X>lock.u-half&&y<Math.max(z,end)+.5&&Y>Math.min(z,end)-.5;
   });

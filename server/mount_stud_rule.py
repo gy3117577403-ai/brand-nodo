@@ -72,7 +72,7 @@ def _structure_rule(db, company, expected, title, *, previous=None):
         return None
     rule = json.loads(row[2])
     current = row[0] == expected["revision"] and rule == expected
-    legacy = previous is not None and (row[0], row[1]) == previous and row[0] < expected["revision"]
+    legacy = previous is not None and (row[0], row[1]) in previous and row[0] < expected["revision"]
     need((current or legacy) and row[1] == fingerprint(rule),
          title+"的规则版本不一致，请核对装配规则库。", 409)
     return rule
@@ -151,20 +151,24 @@ def door_brace_registered(db, company):
 LOCK_BRACE_V1 = (1, "b5131544e15cc575acca9402d398d275ee16f20570a09a33c5cd9ba54fcf57e1")
 
 
+LOCK_BRACE_V2 = (2, "383f52aa44370cfaed253c0fa81f936c73ec0ccff0f1de0c64994901720909f5")
+
+
 def lock_brace_review_basis(rule):
-    """V2 changed only the paired AE-202 MS813. Keep other V1 review identities."""
-    if rule and rule["revision"] == 2:
+    """Keep the original review identity for unchanged single-door MS813 fittings."""
+    if rule and rule["revision"] in (2, 3):
         previous = dict(rule, revision=1, double=dict(rule["double"],
                         MS813=dict(edge=35, end=50, hinge=55, latch=55)))
+        previous.pop("guide", None)
         if fingerprint(previous) == LOCK_BRACE_V1[1]:
             return previous
     return rule
 
 
 def lock_brace_registered(db, company):
-    # Only the published V1 may remain active until an explicit V2 registration.
+    # Only known published versions may remain active before explicit registration.
     return _structure_rule(db, company, AE_PROFILE["lockBraceRule"], "门锁与弯角件",
-                           previous=LOCK_BRACE_V1)
+                           previous=(LOCK_BRACE_V1, LOCK_BRACE_V2))
 
 
 def register_lock_brace(db, company, actor, now):
