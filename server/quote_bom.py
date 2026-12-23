@@ -75,7 +75,16 @@ def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     safe = bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
                                               "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy",
-                                              "innerPostRule", "innerSpaceRule", "liftingRule", "wallRule", "foamRule") if k in sheet}, False)
+                                              "innerPostRule", "innerSpaceRule", "baseWindowRule", "liftingRule", "wallRule", "foamRule") if k in sheet}, False)
+    # The catalogue keeps the source drawing size. The engineering bill uses
+    # the actual folded envelope and the faces of the current revision.
+    outfit = safe.get("fixingPlan", {}).get("outfit", {}).get("parts", [])
+    base = next((p for p in outfit if p["kind"] == "base" and "windows" in p), None)
+    if base:
+        sizes = {p["item"]: f'{p["width"]:g} × {p["height"]:g} × {p["depth"]:g} mm'
+                 for p in outfit if p["kind"] in ("base", "cover")}
+        safe["rows"] = [dict(row, specification=sizes[row["id"]])
+                        if not row["depth"] and row["id"] in sizes else row for row in safe["rows"]]
     if edits := choices.review(sheet):
         safe["assemblyChanges"] = edits
     return safe

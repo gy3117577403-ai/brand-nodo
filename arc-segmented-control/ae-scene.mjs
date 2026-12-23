@@ -208,6 +208,18 @@ for(const m of mounts){
   const row=records.find(r=>r.id===m.material.id);
   if(row)data.measure=installedMeasure(row,m,asset);
   capture(piece,data);
+  // These meshes are authored in cabinet coordinates. The group's origin
+  // is not the BOM datum. Use the centre of the base or the cover contact face.
+  if(m.outfit && (m.outfit.windows || m.outfit.kind==="cover" && sheet.fixingPlan?.settings?.outfit?.windows)){
+    const p=m.outfit, placed=placements.at(-1);
+    if(placed?.id===m.id){
+      if(p.kind==="base")placed.point=piece.localToWorld(new Vector3(m.x,p.front+p.depth/2,m.y)).toArray().map(mm);
+      else piece.traverseVisible(child=>{
+        if(child.userData.feature==="cover/"+p.side)
+          placed.point=child.localToWorld(new Vector3(p.width/2,p.height/2,0)).toArray().map(mm);
+      });
+    }
+  }
   if(m.editionNumber!==undefined && !m.site && m.outfit && !m.outfit.side && data.solids){
     // Generated covers use world-coordinate geometry. Report their physical datum,
     // not the translation component of a rotation about the cabinet top.

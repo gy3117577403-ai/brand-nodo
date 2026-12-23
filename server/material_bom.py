@@ -478,10 +478,12 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
         if key in items and part.get("mountRevision") and items[key].get("version")==part.get("version"):
             items[key]["mountRevision"] = part["mountRevision"]
     spec = standards.parameters(info, data.get("spec"))
-    wall = lift = None
+    wall = lift = windows = None
     if lifting_trial and spec["model"] in ("AE-101", "AE-202"):
         import ae_lifting, ae_wall
-        from mount_stud_rule import lifting_registered, wall_registered
+        from mount_stud_rule import lifting_registered, wall_registered, base_window_registered
+        windows = base_window_registered(db, company)
+        ae_fixings.ae_outfit.prepare_plinth(items, spec["model"], windows)
         wall = wall_registered(db, company)
         ae_wall.prepare(items, spec["model"], wall)
         lift = lifting_registered(db, company)
@@ -562,6 +564,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
         result["wallRule"] = wall
     if lift:
         result["liftingRule"] = lift
+    if windows:
+        result["baseWindowRule"] = windows
     rules = material_catalog.fittings.attach_assembly(db, company, result, items)
     if rules is not None:
         if trial_item:

@@ -51,6 +51,7 @@ export type Sheet = Omit<Draft, "steps"> & {
   assemblyChanges?:(import("./engineering-api").AssemblyAction & {slot:string;label:string})[];
   lockBraceRule?:import("./door-brace").LockBraceRule;
   structurePlan?:import("./structure-layout").Structure;
+  baseWindowRule?:typeof import("./ae-linkage.json").baseWindowRule;
   liftingRule?:import("./fixing-layout").LiftingRule;
   fixingPlan?:import("./fixing-layout").FixingPlan;
   hingePlan?:import("./hinge-layout").HingePlan;

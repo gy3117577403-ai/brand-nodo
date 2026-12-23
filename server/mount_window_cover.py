@@ -31,6 +31,11 @@ def seating(parent, side, rule, clearance, mm):
     long = side in ("front", "back")
     span = parent["width" if long else "depth"]
     hole_w, hole_h = panel["windowWidth"], panel["windowHeight"]
+    cut = next((q for q in parent.get("windows", []) if q["side"] == side), None)
+    u, v = mm(span/2), mm(parent["height"]/2)
+    if cut:
+        hole_w, hole_h = cut["width"], cut["height"]
+        u, v = cut["u"], cut["v"]
     if rule["mode"] == "window":
         width, height = mm(hole_w + 2*rule["x"]), mm(hole_h + 2*rule["y"])
     else:
@@ -40,6 +45,16 @@ def seating(parent, side, rule, clearance, mm):
     lip_x, lip_y = mm((width-hole_w)/2), mm((height-hole_h)/2)
     edge_x, edge_y = mm((span-width)/2), mm((parent["height"]-height)/2)
     problems = []
+    if cut:
+        from material_fittings import AE_PROFILE
+        pattern = AE_PROFILE["baseWindowRule"]
+        edge_x = mm(min(u, span-u)-width/2)
+        edge_y = mm(min(v, parent["height"]-v)-height/2)
+        dx, dy = (pattern["pitchX"]-hole_w)/2, (pattern["pitchY"]-hole_h)/2
+        if math.hypot(max(0, dx), max(0, dy)) <= max(pattern["bore"], pattern["coverBore"])/2:
+            problems.append("固定孔与开口相交")
+        if min(lip_x, lip_y) <= 0 or min(v, parent["height"]-v)-hole_h/2 <= 2:
+            problems.append("开口搭边不足或碰到底座折边")
     if min(lip_x, lip_y) < 0 or math.hypot(max(0, 3-lip_x), max(0, 3-lip_y)) > 3:
         problems.append("无法覆盖检修窗")
     if width <= 166 or height <= 66:
@@ -50,7 +65,7 @@ def seating(parent, side, rule, clearance, mm):
         problems.append("与底座边缘间距不足")
     seat = dict(member=member, side=side, span=span, window=[hole_w, hole_h],
                 margins=[lip_x, lip_y], edges=[edge_x, edge_y], pitch=[160, 60],
-                centre=[mm(span/2), mm(parent["height"]/2)], mode=rule["mode"])
+                centre=[u, v], mode=rule["mode"])
     return width, height, rule["thickness"], seat, problems
 
 

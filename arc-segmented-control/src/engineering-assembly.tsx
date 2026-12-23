@@ -75,7 +75,8 @@ export function EngineeringAssembly({stock,live,retryLive,project,onApply,replac
     // Secondary views can recalculate placements from these records. Include
     // just the installed local model, never a different or newer catalogue entry.
     const roof=preview?.rows.find(localRoof);
-    return catalog.filter(m=>fittingCandidate(m) || (roof && m.id===roof.id && m.code===roof.code &&
+    const plinth=preview?.fixingPlan?.outfit?.parts.filter(p=>p.windows!==undefined||p.kind==="cover"&&p.parent);
+    return catalog.filter(m=>fittingCandidate(m) || plinth?.some(p=>p.item===m.id) || (roof && m.id===roof.id && m.code===roof.code &&
       m.modelCode===roof.modelCode && m.version===roof.modelVersion && m.fitting && m.meshUrl));
   },[catalog,preview]);
   const previous=useRef<{sheet:Sheet;project:string}|undefined>(undefined);

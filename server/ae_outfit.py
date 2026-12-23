@@ -29,6 +29,17 @@ def supports(item, model):
             and item.get("modelCode") == code and item.get("selectable") is True)
 
 
+def prepare_plinth(items, model, rule):
+    if not rule or model not in ("AE-101", "AE-202"):
+        return
+    for key, item in items.items():
+        code = item.get("code")
+        if (code in (CODES["base"], CODES["cover"]) and item.get("version") == rule["modelVersion"]
+                and item.get("modelCode") == code and item.get("selectable") is True
+                and "AE-101" in item["targets"]):
+            items[key] = dict(item, plinthTrial=True, targets=list(dict.fromkeys([*item["targets"], model])))
+
+
 def prepare_trial(items, info, key, model):
     item = items.get(key)
     need(item and supports(item, model) and info["cabinetIndex"].get(model, {}).get("active"),
@@ -66,13 +77,26 @@ def mm(value):
 
 
 def options(raw):
-    need(isinstance(raw, dict) and raw.keys()-{"approved", "heightOverride", "windowOrder"} == DEFAULT.keys(), "请核对底座与防雨顶设置。")
+    need(isinstance(raw, dict) and raw.keys()-{"approved", "heightOverride", "windowOrder", "windows"} == DEFAULT.keys(), "请核对底座与防雨顶设置。")
     def dim(v, lo, hi):
         need(type(v) in (float, int) and lo <= v <= hi, "底座或防雨顶尺寸超出范围。")
         return mm(v)
     sides = raw["sides"]
     need(isinstance(sides, list) and len(sides) == 4 and all(k in sides for k in SIDE), "请核对盖板安装面。")
     result = dict(sides=sides[:], height=dim(raw["height"], 85, 2000))
+    if "windows" in raw:
+        windows = raw["windows"]
+        need(type(windows) is list and len(windows) <= 4, "底座每面最多一个开口。")
+        result["windows"] = []
+        for cut in windows:
+            need(type(cut) is dict and set(cut)-{"automatic"} == {"side", "u", "v", "width", "height"}
+                 and type(cut.get("automatic", False)) is bool
+                 and type(cut["side"]) is str and cut["side"] in SIDE
+                 and not any(q["side"] == cut["side"] for q in result["windows"]), "请检查底座开口面。")
+            result["windows"].append(dict(side=cut["side"], **{k:dim(cut[k], .01, 5000)
+                                                   for k in ("u", "v", "width", "height")}))
+            if cut.get("automatic"):
+                result["windows"][-1]["automatic"] = True
     if "windowOrder" in raw:
         need(type(raw["windowOrder"]) is bool, "盖板窗口顺序无效。")
         if raw["windowOrder"]:
@@ -154,8 +178,13 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
         setup["height"] = mm(specified)
     count = sum(r["perUnit"] for r in groups["cover"])
     parts, pending, issues, notes, kits = [], [], [], [], []
+    windows = setup.get("windows")
+    if windows is not None and (count != len(windows) or not base):
+        issues.append("底座开口与配套盖板数量不一致，请重新选配")
     if spec["model"] != "AE-101":
         for kind, code in CODES.items():
+            if spec["model"] == "AE-202" and kind in ("base", "cover") and windows is not None:
+                continue
             if groups[kind] and spec["model"] not in TRIAL_MODELS.get(code, ()):
                 issues.append(LABEL[kind]+"仅用于 AE-101")
     if specified and not 85 <= specified <= 2000:
@@ -234,6 +263,8 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
         gauge = stock.get(face, {}).get("thickness", spec["thickness"])
         p = dict(kind=key, item=row["id"], index=0, width=mm(bw), depth=mm(bd), height=mm(bh),
                  pitchX=px, pitchY=py, front=front, face=face, gauge=mm(gauge), points=[], issue="", warning="", **extra)
+        if floor and windows is not None:
+            p["windows"] = windows
         parts.append(p)
         def fail(text):
             p["issue"] = p["issue"] or text
@@ -388,6 +419,8 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
         if preview:
             order, rule = preview["seats"], preview["rule"]
             need(len(order) == count, "盖板试装数量与窗口不一致。")
+        if windows is not None:
+            order = [cut["side"] for cut in windows]
         for i, side in enumerate(order[:int(count)]):
             # Keep the four bore centres fixed at the window datum.
             width, height, gauge, seat, faults = covers.seating(

@@ -13,6 +13,7 @@ const faceNames: Record<string, string> = {
 export const mirrorDirections = (text: string) => text.replace(/[左右]/g, side => side === "左" ? "右" : "左");
 
 export function cabinetFaceName(face: CabinetFace, model?: string, rightHand?: boolean) {
+  if (face.part==="base") return face.name;
   if (face.id === "door" && model === "AE-101") return "门板";
   const name = faceNames[face.id] ?? face.name;
   return rightHand ? mirrorDirections(name) : name;
@@ -63,7 +64,7 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
             aria-pressed={face.id === item.id} onClick={() => plate.selectFace(item.id)}>
             <span className="eng-hole-face-name">{label}</span>
             <span className="eng-hole-face-count" id={description} data-has-holes={count > 0 || undefined}>
-              {pendingFaces.includes(item.id) ? "待添加 · " : ""}{count} 孔</span>
+              {pendingFaces.includes(item.id) ? "待添加 · " : ""}{item.part==="base"?(count?"1 口":"完整"):count+" 孔"}</span>
           </button>;
           return item.id==="mount" && quickMount ? <div className="eng-quick-mount" key={item.id}>
             {button}<button type="button" disabled={busy} aria-label="安装板快速开孔" title="安装板快速开孔"
@@ -89,7 +90,7 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
           </Popover.Portal>
         </Popover.Root>}
       </div>
-      <HolePreferences/>
+      {face.part!=="base"&&<HolePreferences/>}
       {accessory}
       {canImport && <Button className="eng-hole-import-button" type="button" disabled={busy}
         onClick={event => onImport(event.currentTarget)}><Upload size={15} aria-hidden="true" />导入孔组</Button>}

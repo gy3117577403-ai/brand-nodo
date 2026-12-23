@@ -29,6 +29,8 @@ import { actOnEngineering, configurationChangeLabel, generateProjectModel, getMo
   type CabinetBoard, type CabinetDraft, type CabinetFace, type CabinetHole, type CabinetModel, type CabinetPreview, type DoorHinge,
   type EngineeringTask, type ModelProject, type ModelProjectConfiguration, type ModelProjectSaveDecision,
   type SavedCabinetDraft, type SheetKey } from "./engineering-api";
+import {baseBoards,syncPlinth} from "./base-windows";
+import {BaseWindowBoard} from "./base-window-board";
 import { CabinetHolePanel, cabinetFaceName, useCabinetPlate } from "./engineering-cabinet-holes";
 import { linkedCabinetHoles } from "./engineering-board-geometry";
 import { useCabinetMesh } from "./engineering-cabinet-mesh";
@@ -310,7 +312,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const archiveMesh = useCabinetMesh(mainPreview?.meshUrl);
   const reviewMesh = useCabinetMesh(verifiedPlate?.meshUrl);
   const modelMesh = usingPlateReview ? reviewMesh : archiveMesh;
-  const visibleFaces = modelMesh.mesh?.faces ?? noFaces;
+  const panelFaces = modelMesh.mesh?.faces ?? noFaces;
+  const [pendingWindow,markWindow]=useState(false);
   const [moving,isMoving]=useState(false);
   const camera=useRef<ViewMemory>({startup:restoredView?.camera}).current;
   useLayoutEffect(()=>{
@@ -345,14 +348,21 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const machining=activeHoles({holes,holeReview:policy});
   const items = visibleDraft?.parts ?? revision?.parts ?? configuration?.sourceParts ?? [];
   const canEditHoles = editing && selected?.state === "ready";
+  const baseHost=(visibleDraft?locks?.sheet:selected)?.fixingPlan?.outfit?.parts.find(p=>p.kind==="base");
+  const extraFaces=baseBoards(visibleDraft,baseHost);
+  const visibleFaces=extraFaces.length?[...panelFaces,...extraFaces]:panelFaces;
+  const windows=visibleDraft?visibleDraft.fixingSettings?.outfit?.windows:baseHost?.windows;
   const plate = useCabinetPlate(visibleFaces, [...holes,...owned]);
+  const baseFace=extraFaces.find(f=>f.id===plate.face?.id);
+  for(const cut of windows??[])plate.counts.set("base-"+cut.side,1);
+  const baseCut=windows?.find(cut=>"base-"+cut.side===baseFace?.id);
   const rightHand = selected?.doorHinge === "right";
   const plateName = plate.face ? cabinetFaceName(plate.face, selected?.model, rightHand) : "";
   const matchingGeometry = !visibleDraft || matchingPlateSpecs(selected, visibleDraft);
-  const canManagePlate = Boolean(canRequest && !stale && !switching && plate.face && selected?.state === "ready" && matchingGeometry);
+  const canManagePlate = Boolean(!baseFace && canRequest && !stale && !switching && plate.face && selected?.state === "ready" && matchingGeometry);
   const canImport = canManagePlate;
   useEffect(()=>{if(!holeMode)setCutting(false);},[holeMode,taskId]);
-  const currentBoard = selected && plate.face ? manualHoleBoard(plate.face, selected.model, selected.doorHinge) : undefined;
+  const currentBoard = !baseFace && selected && plate.face ? manualHoleBoard(plate.face, selected.model, selected.doorHinge) : undefined;
   const formKey = manualFormKey(selected?.meshUrl, plate.face?.id ?? "");
   const pendingManual = Object.values(manualForms).some(form => form && hasManualPoint(form));
   const canReplay=editing&&!moving&&!pendingManual&&(requestedMode==="holes"||requestedMode==="cabinet"&&automatic)&&!trial;
@@ -435,7 +445,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   function edit(patch: Partial<CabinetDraft>) {
     setDraft(previous=>{
       if(!previous)return previous;
-      const next={...previous,...patch};
+      const next={...previous,...(local?syncPlinth(previous,patch):patch)};
       const m=next.fixingSettings?.structure?.mounting;
       if(!patch.holes&&m?.fixed&&(patch.fixingSettings||patch.dimensions)){
         const rect=(d:CabinetDraft)=>boardRect({width:+d.dimensions.width,height:+d.dimensions.height},d.fixingSettings?.structure?.mounting);
@@ -971,7 +981,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     if (!configuration || switching || busy || inProgress(working) || inProgress(plateReview??undefined) ||
         moving || holeImport || waitingApproval || pendingView)
       return {hold:"当前任务完成后更新"};
-    if (pendingManual || trial!==undefined || repairing || cutting || action || revisionReview || stockDetail)
+    if (pendingWindow || pendingManual || trial!==undefined || repairing || cutting || action || revisionReview || stockDetail)
       return {hold:"新版就绪，完成当前操作后更新"};
     if (stale) return {error:"工程基线已变化，已保留本页"};
     if (draftSync.status==="failed" && !draftSync.retryable)
@@ -1015,6 +1025,12 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     setGenerationError("");
     if(repairing?.go==="board"&&view!=="holes")flow.exit();
     if((view==="holes"||view==="drawings")&&visibleDraft&&incomplete){beginProblems(view);return;}
+    if(view==="holes"&&extraFaces.length&&!pendingManual&&(!plate.face||!panelFaces.length||
+        (visibleDraft&&needsPlateReview&&!verifiedPlate)||trialSelection&&baseHost?.item===trialSelection)){
+      plate.selectFace(baseFace?.id??extraFaces[0].id);
+      setModelMode("holes");
+      return;
+    }
     if(view==="holes"&&editing&&!incomplete&&needsPlateReview&&!verifiedPlate&&
       (mainPreview?.state==="ready"||problemRows.some(blocks)||mainPreview?.state==="failed")){
       setModelMode("holes");
@@ -1146,11 +1162,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             plate.selectFace("mount");
             setManualForms(prev=>({...prev,[key]:prev[key]??newManualOpening()}));
           }:undefined}
-          rightHand={rightHand} editable={canEditHoles} canImport={canImport} busy={Boolean(busy)}
+          rightHand={rightHand} editable={!baseFace&&canEditHoles} canImport={canImport} busy={Boolean(busy)}
           pendingFaces={pendingFaces} accessory={canManagePlate?<Button type="button" size="sm" variant="secondary"
             disabled={!!busy||pendingManual||!!draft&&!locks?.sheet} onClick={()=>{if(!draft)startChange();setCutting(true);}}>配件开孔</Button>:null}
           lastBatchSize={visibleDraft?.lastHoleGroup?.filter(id => !linkedHoles.has(id)).length ?? 0}
-          message={selected?.message || workerHint || viewerHint || locks?.error || locks?.issue ||
+          message={baseFace?locks?.error:selected?.message || workerHint || viewerHint || locks?.error || locks?.issue ||
             lockPlan?.find(g=>g.issue)?.issue || (lockPlan?.some(g=>g.check&&!g.confirmed)?"双门小方锁待确认锁扣，请在三维装配中核对。":"") || (!matchingGeometry ? "规格已改变，请先预览新规格板面。" : "")}
           onImport={opener => {
             if (!selected?.meshUrl || !plate.face) return;
@@ -1277,6 +1293,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             savedHoles={selected.holes} fallback={model} selectedId={trialSelection} onPick={selectTrial}
             onAdjust={()=>{}} onApply={()=>{}} replace={()=>{}} onHinge={()=>{}} onLock={()=>{}} onFixing={()=>{}}/>:model}
           disabled={submitting || switching} onRevision={openRevision} />
+        : holeMode && baseFace ? <BaseWindowBoard key={[taskId,baseFace.id,baseFace.width,baseFace.height,JSON.stringify(baseCut),!!visibleDraft].join("/")}
+          face={baseFace} cut={baseCut} draft={editing&&visibleDraft?visibleDraft:undefined} apply={edit} dirty={markWindow}
+          start={!draft&&canRequest?startChange:undefined}/>
         : holeMode && !modelMesh.error ? modelMesh.mesh && plate.face && currentBoard && selected ? <CabinetPlateView key={formKey}
           project={taskId} mesh={modelMesh.mesh} face={plate.face} name={plateName} board={currentBoard}
           revision={usingPlateReview ? "新规格预览" : showingDraft ? "草稿三维" : revisionLabel(selected.revision)}
@@ -1315,7 +1334,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       </section>
     </div>}
     {cutting&&holeMode&&plate.face&&canManagePlate&&visibleDraft&&locks?.sheet&&<CutDialog
-      project={taskId} faces={visibleFaces} face={plate.face.id} sheet={locks.sheet} draft={visibleDraft}
+      project={taskId} faces={panelFaces} face={plate.face.id} sheet={locks.sheet} draft={visibleDraft}
       close={()=>setCutting(false)} apply={(patch,review)=>{
         setCutting(false);setError("");edit(patch);
         if(review)beginProblems();
@@ -1347,7 +1366,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     {holeImport && importOpen && plate.face && selected && <HoleImportDialog project={taskId} face={plate.face}
       name={plateName} holes={holes} geometryRevision={selected.revision} plateReview={usingPlateReview} draftGeometry={Boolean(draftModel)}
       draftVersion={draftSync.version}
-      rightHand={rightHand} boards={visibleFaces.map(face => ({ id: face.id,
+      rightHand={rightHand} boards={panelFaces.map(face => ({ id: face.id,
         name: cabinetFaceName(face, selected.model, rightHand), count: plate.counts.get(face.id) ?? 0 }))}
       onBoardChange={plate.selectFace}
       opener={holeImport.opener} saveDraft={draftSync.flush} onClose={() => setHoleImport(null)} onApplied={showAppliedHoles} />}

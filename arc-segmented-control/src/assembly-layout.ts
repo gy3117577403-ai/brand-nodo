@@ -125,7 +125,9 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     if (live.version!==row.modelVersion || live.modelCode!==row.modelCode || live.code!==row.code) {
       fail("模型版本不一致"); continue;
     }
-    if (live.applicable===false && live===latest && !localRoof(row) && fix?.wallRule?.code!==row.code &&
+    const plinth=!!fix?.outfit?.parts.some(p=>p.kind==="base"&&p.windows!==undefined)&&
+      [outfitCodes.base,outfitCodes.cover].includes(row.code)&&row.modelVersion===1&&row.code===row.modelCode;
+    if (!plinth && live.applicable===false && live===latest && !localRoof(row) && fix?.wallRule?.code!==row.code &&
         !(fix?.liftingRule && [fix.liftingRule.code,fix.liftingRule.plate].includes(row.code))) {
       fail("当前柜型未关联该配件"); continue;
     }
@@ -163,7 +165,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     if(kind==="base"||kind==="cover"||kind==="weld"||kind==="slope"){
       const parts=fix?.outfit?.parts??[];
       const mounted=parts.filter(p=>p.item===row.id && p.kind===kind);
-      if((s.model!=="AE-101"&&!(s.model==="AE-202"&&kind==="weld")) || mounted.length!==count){
+      if((s.model!=="AE-101"&&!(s.model==="AE-202"&&(kind==="weld"||plinth))) || mounted.length!==count){
         fail(fix?.issues[0]||"缺少对应的装配规则，请核对外装定位");continue;
       }
       const invalid=mounted.find(p=>p.invalid);
