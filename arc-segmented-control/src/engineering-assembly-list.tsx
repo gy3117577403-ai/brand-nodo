@@ -142,9 +142,11 @@ function describeEntry(row:BomRow,p:Props):Entry {
   const parts=mounts.filter(m=>m.material.id===row.id);
   const explicit=editor.draft?.parts.some(m=>m.id===row.id);
   const lock=isLock(row.code),rod=parts[0]?.direction;
-  const related=!!(row.lockFollower||row.innerFollower||rod);
+  const windows=parts[0]?.outfit?.kind==="cover"?sheet.fixingPlan?.settings.outfit?.windows:undefined;
+  const linked=windows?.filter(q=>q.automatic).length??0;
+  const related=!!(linked&&linked===row.perUnit||row.lockFollower||row.innerFollower||rod);
   const custom=!!(explicit||rowEdit(sheet,row)||lock&&lockMode(sheet)!=="stock");
-  const source=localRoof(row)?"仅本柜":related?"联动":explicit?"选配":custom?(row.source==="改量"&&!lock?"改量":row.source==="替换"?"已更换":"手动"):
+  const source=localRoof(row)?"仅本柜":related?"联动":linked?"混合":explicit?"选配":custom?(row.source==="改量"&&!lock?"改量":row.source==="替换"?"已更换":"手动"):
     row.standard?"标配":row.source;
   const name=rod?(rod===1?"上锁杆":"下锁杆")+" "+row.code.slice(-3):row.name;
   return {id:row.id,name,source,qty:String(row.perUnit),row,parts,related,lock,custom,
@@ -294,7 +296,7 @@ export function AssemblyList(p:Props){
     if(!e.lock&&!e.related){
       if(explicit)add("更换",()=>editor.replace(r.id));
       else if(available.length)add("更换",()=>ask({type:"replace",row:r,alternatives:available}));
-      if((mayEdit||explicit)&&!explicit?.cabinetMount&&r.code!==sheet.fixingPlan?.liftingRule?.code&&r.code!==sheet.fixingPlan?.wallRule?.code)add("修改数量",()=>ask({type:"quantity",row:r}));
+      if((mayEdit||explicit)&&!explicit?.cabinetMount&&!e.parts.some(m=>m.outfit?.windows||m.outfit?.kind==="cover"&&sheet.fixingPlan?.settings.outfit?.windows)&&r.code!==sheet.fixingPlan?.liftingRule?.code&&r.code!==sheet.fixingPlan?.wallRule?.code)add("修改数量",()=>ask({type:"quantity",row:r}));
     }
     if(e.related&&rowLock&&e.parts[0]?.direction&&mayEdit)add("随大锁更换",()=>ask({type:"lock"}));
     if(mayEdit&&e.lock&&e.custom)add("恢复标配",()=>ask({type:"stock"}));

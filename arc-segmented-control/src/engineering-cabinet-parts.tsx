@@ -51,7 +51,9 @@ export function CabinetParts({ joint, foam, brace, wall, lifting, bottom, picker
   onRequest: () => void;
   onChange: (parts: CabinetPart[], releases?:Record<string,number>) => void;
 }) {
-  const isPinned=(p:CabinetPart|null)=>!!p && (p.id===tubeId||p.id===foamId||p.id===braceId||wall?.code===p.code&&p.version===1 || !!lifting&&p.code===lifting.code&&p.version===lifting.modelVersion);
+  const plinth=(p:CabinetPart)=>!!pickerProject?.draft.fixingSettings?.outfit?.windows&&
+    [outfitCodes.base,outfitCodes.cover].includes(p.code)&&p.version===1&&isAE(model);
+  const isPinned=(p:CabinetPart|null)=>!!p && (plinth(p)||p.id===tubeId||p.id===foamId||p.id===braceId||wall?.code===p.code&&p.version===1 || !!lifting&&p.code===lifting.code&&p.version===lifting.modelVersion);
   const compatibility = useCompatibility({ model }, items.filter(p=>!isPinned(p)&&p.cabinetMount?.model!==model), editing);
   const [selection, setSelection] = useState<Selected | null>(null);
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string;restoreBrace?:boolean }>();
@@ -129,7 +131,7 @@ export function CabinetParts({ joint, foam, brace, wall, lifting, bottom, picker
         else setSelection(value);
       }}>
       <span><strong>{name}</strong>
-        {"part" in value && value.part.cabinetMount?.model!==model && compatibility.invalid.includes(value.part.id) &&
+        {"part" in value && !isPinned(value.part) && value.part.cabinetMount?.model!==model && compatibility.invalid.includes(value.part.id) &&
           <strong className="mat-warning">不适用，请更换或移除</strong>}{item.code && <small>{item.code}</small>}</span>
       <span>{item.perUnit} {item.unit || "件"}/台</span><ChevronRight size={14} aria-hidden="true" />
     </button>;
@@ -227,7 +229,7 @@ function PartDetails({ detail, part, fixedKit, editing, disabled, canLocate, can
   return <>
     <div className="eng-config-dialog-body">
       <dl className="eng-config-facts">
-        {detail.specification && <div><dt>{fixedRoof?"原规格":"规格"}</dt><dd>{detail.specification}</dd></div>}
+        {detail.specification && <div><dt>{fixedRoof||part?.code===outfitCodes.base?"原规格":"规格"}</dt><dd>{detail.specification}</dd></div>}
         {part?.version && <div><dt>模型版次</dt><dd>{partVersion(part.version)}</dd></div>}
         {(!editing||fixed) && <div><dt>每台用量</dt><dd>{detail.perUnit} {detail.unit || "件"}{fixedRoof?" · 每柜固定一套":""}</dd></div>}
         {part?.note && <div><dt>{hasDatum ? "安装位置" : "安装依据"}</dt><dd>{part.note}</dd></div>}

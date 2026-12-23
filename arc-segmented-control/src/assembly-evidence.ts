@@ -24,6 +24,7 @@ const builtins:Record<string,string>={
   "ae/inner-door/side-studs":"109 mm 焊点待核",
   "ae/back/wall":"三款壁挂件 · 小壁挂件待核",
   "ae/top/m12":"吊环加强板 · 锁紧与承载能力待核",
+  "ae/base/windows":"侧面开孔与盖板联动 · 柜底安装孔距待核",
   "ae/door/hinge-joint":"铰链管与插销 · 零间隙、凸焊与供货待核"
 };
 export function structureProof(rule:{family?:string;revision:number;scopes:string[]},scope:string){
@@ -74,7 +75,7 @@ export function summarize(rows:Proof[],detail:string):Proof{
   return proof(worst,detail);
 }
 export function chosenProof(e:CabinetEntry,scope:string,saved:Proof|undefined,roof?:Directory["roofSample"]):Proof{
-  const rule=e.brace?.rule??e.foam?.rule??e.bottom?.rule;
+  const rule=e.plinth??e.brace?.rule??e.foam?.rule??e.bottom?.rule;
   if(e.installed&&e.installed.version!==e.p.version)return proof("pending","已装版本与库内版本不同");
   if(e.foam&&scope==="AE-202"&&(!e.foam.rule.meeting||structureProof(e.foam.rule.meeting,scope).grade!=="trial"))
     return proof("pending","双开中缝规则需核对");

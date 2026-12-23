@@ -249,6 +249,23 @@ def register_wall(db, company, actor, now):
     return _register_structure(db, company, actor, now, rule, wall_registered)
 
 
+def base_window_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["baseWindowRule"], "底座开口与盖板")
+
+
+def register_base_window(db, company, actor, now):
+    import ae_outfit, material_standards
+    rule = AE_PROFILE["baseWindowRule"]
+    items = material_standards.inventory(db, company)
+    ae_outfit.prepare_plinth(items, "AE-202", rule)
+    codes = [i["code"] for i in items.values() if i.get("plinthTrial")]
+    need(sorted(codes) == sorted(ae_outfit.CODES[k] for k in ("base", "cover"))
+         and rule["scopes"] == AE_PROFILE["outerDoorRule"]["scopes"] and rule["pending"]
+         and (rule["pitchX"], rule["pitchY"], rule["bore"]) == (160, 60, 4.2),
+         "请核对底座与盖板版本及孔距。", 409)
+    return _register_structure(db, company, actor, now, rule, base_window_registered)
+
+
 def lifting_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["liftingRule"], "M12 吊环")
 

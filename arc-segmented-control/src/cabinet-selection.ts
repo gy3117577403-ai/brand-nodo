@@ -8,6 +8,7 @@ import { hardware } from "./assembly-layout";
 import { eligible, getSpec, ruleKey, type Spec } from "./fitting-layout";
 import { rails, zone, insideModel } from "./interior-layout";
 import { innerAvailable, inner, innerCodes, innerModel } from "./inner-door-layout";
+import {plinthModel} from "./base-windows";
 import { isRoof, outfitCodes } from "./outfit-layout";
 import {projectRoof,roofModel,type ProjectMount} from "./cabinet-roof-choice";
 import { initialCount, plateCode, eyeCode, wallCodes } from "./fixing-layout";
@@ -24,6 +25,7 @@ export type CabinetEntry = {
   installed?: Pick<CabinetPart,"perUnit"|"version"|"unit">; row?:BomRow; origin?:string; swap?:boolean; hint?:string;
   required?: string; local?: string; caption: string; sort: number; roofMount?:ProjectMount;
   wall?:{rule:import("./fixing-layout").WallRule;part:import("./fixing-layout").WallVariant};
+  plinth?:Sheet["baseWindowRule"];
   lift?:import("./fixing-layout").LiftingRule;
   joint?:import("./hinge-layout").HingeJoint;
   foam?:import("./cabinet-foam").FoamChoice;
@@ -58,7 +60,7 @@ function stockFamily(d: CabinetDraft) {
   return "";
 }
 
-function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec: Spec, replacing?: string, roofMount?:ProjectMount): Verdict {
+function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec: Spec, replacing?: string, roofMount?:ProjectMount,plinth=false): Verdict {
   if(!p.selectable)return issue("仅供参考","属于总成或参考模型，不能单独添加到整柜。");
   const {code,targets=[]}=p;
   if(!roofMount&&!targets.length)return issue("待配置","尚未指定适用柜型。请先在物料库核对适用范围。");
@@ -68,7 +70,7 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
     return issue("不适用","当前适用范围为"+names.join("、")+"，未包含"+cabinetLabel(d)+"。");
   }
   // The special double-door adapter cannot be inferred from family/universal tags.
-  if(!roofMount && d.model==="AE-202" && [eyeCode,plateCode,...Object.values(outfitCodes),...innerCodes].includes(code) &&
+  if(!plinth&&!roofMount && d.model==="AE-202" && [eyeCode,plateCode,...Object.values(outfitCodes),...innerCodes].includes(code) &&
     !(code===weld && targets.includes(d.model) && p.modelCode===code && p.version===1))
     return issue("不适用","此版本未开放双开门独立装配。");
   const family=stockFamily(d);
@@ -132,6 +134,8 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
     const variant=wallRule?.variants.find(v=>v.code===p.code&&p.modelCode===p.code&&p.version===wallRule.modelVersion);
     const wall=variant&&wallRule&&p.selectable&&p.meshUrl&&p.fitting&&!p.fitting.revision&&
       wallRule.scopes.includes(d.model==="AE-202"?d.model:d.model+":"+d.doorHinge)?{rule:wallRule,part:variant}:undefined;
+    const plinth=mount&&plinthModel(p)&&sheet?.baseWindowRule?.scopes.includes(d.model==="AE-202"?d.model:d.model+":"+d.doorHinge)&&
+      (!d.parts.some(q=>q.code===base)||!!d.fixingSettings?.outfit?.windows)?sheet.baseWindowRule:undefined;
     const lift=sheet?.liftingRule?.code===p.code?sheet.liftingRule:undefined;
     const trial=lift&&d.model==="AE-202"&&p.targets?.includes("AE-101")&&p.selectable&&p.modelCode==="AE-PUR-"+p.code&&
       p.version===lift.modelVersion&&!!p.meshUrl&&!!p.fitting&&info.cabinetIndex[d.model]?.active;
@@ -139,9 +143,14 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
       installed.version!==p.version?"本柜沿用已装版本。点「定位」查看实际装配，零件预览显示库内最新模型。":"当前整柜已选用此型号。")
       : isRoof(p.code)&&d.parts.some(i=>i.code===eyeCode)?issue("互斥","请先移除吊环和随装加强板。")
       : roofMount&&(roofs.length!==1||!roofModel(p))?issue("待配置","请核对焊接式防雨顶的物料、模型版本和装配规则。")
+      : plinth?candidate({...p,applicable:true,targets:[d.model]},d,info,spec,replacing,undefined,true)
       : wall?candidate({...p,applicable:true,targets:[d.model]},d,info,spec,replacing)
       : trial?issue("可试装","双开门仅试装，暂不加工。")
       : candidate(p,d,info,spec,replacing,roofMount);
+    if(plinth&&!installed&&status.state==="可试装"){
+      if(spec.width<431||spec.depth<225)Object.assign(status,issue("尺寸不符","底座要求柜宽至少 431 mm，柜深至少 225 mm。"));
+      else status.reason=p.code===base?"四面完整，可在板面开孔中选面开口。":"随开口安装。直接添加时按前、后、左、右依次开口。";
+    }
     if(lift&&!installed&&status.state==="可试装"){
       const family=stockFamily(d);
       if(!["steel","stainless"].includes(family)||p.specification!==(family==="steel"?"普钢配置":"不锈钢配置"))
@@ -154,7 +163,7 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
     const swap=!!existing&&status.state==="可试装";
     const hint=swap?"替换 "+existing.name:roofMode==="compare"?"现装原版 · 可对比新规则":!installed&&roofMount&&status.state==="可试装"?"随柜宽、柜深调整":undefined;
     if(wall)p={...p,name:wall.part.name};
-    return {p,installed,custom:!!(installed?.fitOverrides||installed?.placement),local,roofMount,roofMode,swap,hint,lift,wall,...assignment,...status};
+    return {p,installed,custom:!!(installed?.fitOverrides||installed?.placement),local,roofMount,roofMode,swap,hint,lift,wall,plinth,...assignment,...status};
   });
   entries.sort((a,b)=>a.sort-b.sort || a.category.localeCompare(b.category,"zh-CN") || a.p.code.localeCompare(b.p.code));
   if(kind==="auxiliary")return sheet?purchaseEntries(entries,sheet,d,replacing):[];

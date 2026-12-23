@@ -31,7 +31,7 @@ def available(item, code, info):
     if code == "AE-202" and item.get("code") in (fix.RING, fix.PLATE, *fix.ae_outfit.KINDS, *inner.KINDS):
         # An explicit assignment enables the new double-door adapter without
         # widening historic AE / universal tags, including reference models.
-        if code not in (item.get("targets") or []) or not (item.get("liftingTrial") or fix.ae_outfit.supports(item, code)):
+        if code not in (item.get("targets") or []) or not (item.get("liftingTrial") or item.get("plinthTrial") or fix.ae_outfit.supports(item, code)):
             return False
     entry = info["cabinetIndex"].get(code)
     if not entry or not entry["active"]:

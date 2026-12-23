@@ -3,7 +3,9 @@ import type {Mount} from "./fitting-layout";
 
 export const outfitCodes=profile.outfitCodes;
 export const defaultOutfit=profile.outfit;
-export type OutfitSettings=typeof defaultOutfit & {approved?:string;heightOverride?:boolean;windowOrder?:boolean};
+export const windowPattern=profile.baseWindowRule;
+export type BaseCut={automatic?:boolean;side:string;u:number;v:number;width:number;height:number};
+export type OutfitSettings=typeof defaultOutfit & {windows?:BaseCut[];approved?:string;heightOverride?:boolean;windowOrder?:boolean};
 export type OutfitKind=keyof typeof outfitCodes;
 export const roofKinds=["weld","slope"] as const;
 export const outfitKind=(code:string)=>(Object.keys(outfitCodes) as OutfitKind[]).find(k=>outfitCodes[k]===code);
@@ -11,6 +13,7 @@ export const isRoof=(code:string)=>roofKinds.some(k=>outfitCodes[k]===code);
 export const outfitNames={base:"焊接底座",cover:"底座盖板",weld:"焊接式",slope:"FJD1"};
 export const sides:Record<string,string>={front:"前",back:"后",left:"左",right:"右"};
 export type OutfitPart={
+  windows?:BaseCut[];
   roofRevision?:number;
   roofSeat?:{drop:number;side:number;rear:number;front:number};
   seat?:import("./window-attachment").Seat;

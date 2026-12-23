@@ -163,7 +163,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const external=!!selected?.outfit&&!!outfit&&!editing;
   const pinnedFix=!!selected?.fix?.wallSeat||!!sheet.fixingPlan?.liftingRule&&selected?.fix?.kind==="ring";
   const fixed=(external||!!selected?.fix)&&!!fixing&&!editing;
-  const windowHost=external&&fixed&&selected?.hardware==="cover"&&!browse&&!refreshing&&(onFixing||onOutfit)?
+  const windowHost=external&&fixed&&!fixing?.outfit?.windows&&selected?.hardware==="cover"&&!browse&&!refreshing&&(onFixing||onOutfit)?
     mounts.find(m=>m.hardware==="base"):undefined;
   const fixProblem=mounts.find(m=>m.fix&&m.issue)?.issue;
   const pick=(key:string,multiple=false)=>{

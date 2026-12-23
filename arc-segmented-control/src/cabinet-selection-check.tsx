@@ -26,6 +26,7 @@ import {useRegister,forItem} from "./assembly-register";
 import {chosenProof,proof} from "./assembly-evidence";
 import {materialsChanged} from "./material-management";
 import {errorText} from "./standard-config";
+import {syncPlinth} from "./base-windows";
 import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from "./cabinet-selection";
 import Button from "./arc/button/button";
 
@@ -295,6 +296,7 @@ async function check(input:TestInput,signal:AbortSignal) {
   }
   if(input.postDraft&&innerCodes.includes(entry.p.code)&&!input.spaceOnly&&!entry.installed)
     change={...change,fixingSettings:input.postDraft};
+  if(entry.plinth||draft.fixingSettings?.outfit?.windows)change=syncPlinth(draft,change);
   const after={...draft,...change};
   const [sheet,prior]=await Promise.all([previewAssembly(project,after,signal),
     entry.roofMode==="compare"?previewAssembly(project,draft,signal):undefined]);

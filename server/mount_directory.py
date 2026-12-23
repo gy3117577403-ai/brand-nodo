@@ -231,11 +231,14 @@ def directory(db, company):
     foam = foam_for(db, company, True)
     brace = door_brace_registered(db, company)
     wall = wall_registered(db, company)
+    from mount_stud_rule import base_window_registered
+    windows = base_window_registered(db, company)
     lift = lifting_registered(db, company)
     flat_rule = flat_entry_registered(db, company)
     return dict(groups=data["groups"], places=data["places"], links=links,
                 **({"entryRule": entry_rule} if entry_rule else {}),
                 **({"wallRule": wall} if wall else {}),
+                **({"baseWindowRule": windows} if windows else {}),
                 **({"liftingRule": lift} if lift else {}),
                 **({"flatEntryRule": flat_rule} if flat_rule else {}),
                 **({"studRule": stud_rule} if stud_rule else {}),

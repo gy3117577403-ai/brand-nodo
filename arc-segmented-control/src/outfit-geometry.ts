@@ -1,6 +1,7 @@
 import * as T from "three";
 import type {Mount,Spec} from "./fitting-layout";
 import type {CabinetHole} from "./engineering-api";
+import {windowPattern as pattern} from "./outfit-layout";
 import {memberAt,faces} from "./window-attachment";
 import {originalPair} from "./base-rule-data";
 import {piercedPanel} from "./fitting-panel";
@@ -54,7 +55,7 @@ function sideProfile(d:number,notch:number,rise:number,h:number,low:number,t:num
     [d,rise],[d,h-t],[0,low-t]];
 }
 const sign=[-1,1];
-const bores=(width:number,height:number,r:number)=>sign.flatMap(i=>sign.map(j=>circle(width/2+i*80,height/2+j*30,r)));
+const bores=(x:number,z:number,r:number)=>sign.flatMap(i=>sign.map(j=>circle(x+i*pattern.pitchX/2,z+j*pattern.pitchY/2,r)));
 
 export function outfitMesh(m:Mount,spec:Spec){
   const root=new T.Group(),p=m.outfit!;
@@ -74,10 +75,16 @@ export function outfitMesh(m:Mount,spec:Spec){
       const key=memberAt(p,faces[n]);
       side.userData.weldment=key;
       const {flange:f,windowWidth:a,windowHeight:b}=pair[key];
-      side.userData.windowFace={name:faces[n],span,height:h,width:a,opening:b};
+      // Missing windows identifies an archived four-window weldment. [] is a solid side wall.
+      const cut=p.windows===undefined?{u:span/2,v:h/2,width:a,height:b}:p.windows.find(q=>q.side===faces[n]);
       const wall=n%2?rect(span-4,h,2):rect(span,h);
-      const window=polygon(rect(a,b,(span-a)/2,(h-b)/2));
-      sheet(side,wall,[window,...bores(span,h,2.1)],2,[0,2,0],[half,0,0]).userData.feature="window/"+faces[n];
+      const holes:T.Path[]=[];
+      if(cut){
+        const {u,v,width,height}=cut;
+        side.userData.windowFace={name:faces[n],span,height:h,width,opening:height,u,v};
+        holes.push(polygon(rect(width,height,u-width/2,v-height/2)),...bores(u,v,pattern.bore/2));
+      }
+      sheet(side,wall,holes,2,[0,2,0],[half,0,0]).userData.feature=(cut?"window/":"wall/")+faces[n];
       const relief=n%2 ? .15 : 0; // Short-edge mitre relief measured in both part meshes.
       const rim:XY[]=[[2+relief,2],[span-2-relief,2],[span-f-relief,f],[f+relief,f]];
       for(const z of [0,h-2]){
@@ -99,9 +106,10 @@ export function outfitMesh(m:Mount,spec:Spec){
     shape.moveTo(r,0).lineTo(w-r,0).absarc(w-r,r,r,-half,0,false).lineTo(w,h-r)
       .absarc(w-r,h-r,r,0,half,false).lineTo(r,h).absarc(r,h-r,r,half,Math.PI,false)
       .lineTo(0,r).absarc(r,r,r,Math.PI,3*half,false);
-    if(w>166&&h>66)shape.holes=bores(w,h,3);
+    if(w>166&&h>66)shape.holes=bores(w/2,h/2,pattern.coverBore/2);
     const cap=surface(side,new T.ExtrudeGeometry(shape,{depth:d,bevelEnabled:false,curveSegments:12}),"#b7c7d4");
-    cap.position.set(-w/2,-(n%2?frame?.width??spec.width-1:frame?.depth??spec.depth-20)/2,-h/2);
+    const dx=p.seat?p.seat.centre[0]-p.seat.span/2:0,dz=p.seat?p.seat.centre[1]-m.baseHeight!/2:0;
+    cap.position.set(dx-w/2,-(n%2?frame?.width??spec.width-1:frame?.depth??spec.depth-20)/2,dz-h/2);
     cap.rotation.x=half;cap.userData.feature="cover/"+p.side;
   }else if(p.kind==="weld"){
     const low=p.low??25,rise=h-low,angle=Math.atan2(rise,d),t=p.structure?.skin??p.skin??1.5,notch=p.structure?.notch??45;

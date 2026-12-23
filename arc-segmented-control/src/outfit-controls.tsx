@@ -8,6 +8,7 @@ import {defaultOutfit,orderSides,outfitNames,type OutfitPlan,type OutfitSettings
 import "./outfit.css";
 
 export function moveCover(settings:Fixing,mounts:Mount[],selected:Mount,side:string):Fixing{
+  if(settings.outfit?.windows)return settings;
   const setup=settings.outfit??defaultOutfit;
   const covers=mounts.filter(m=>m.hardware==="cover"&&m.outfit?.side).sort((a,b)=>a.index-b.index);
   const actual=covers.map(m=>m.outfit!.side!);
@@ -50,20 +51,24 @@ export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,
     {!floor&&edit&&!pinned&&<label className="outfit-number">后伸量
       <Value label="防雨顶后伸量" min={0} max={key==="weld"?20:30.1}
         value={key==="weld"?setup.weldRear:setup.slopeRear} change={v=>change(key==="weld"?{weldRear:v}:{slopeRear:v})}/>mm</label>}
+    {floor&&!studio&&p.windows&&<div className="outfit-title"><strong>侧面开口</strong><span>{p.windows.length} / 4 · 板面开孔</span></div>}
     {floor&&!studio&&!!covers.length&&<div>
       <div className="outfit-title"><strong>盖板位置</strong><span>共 {covers.length} 块</span></div>
       <div className="outfit-faces" role="group" aria-label="盖板安装面">
         {faces.map(side=>{
           const title=faceNames[facing(side,turn)];
           const existing=covers.find(c=>c.outfit?.side===side);
-          return <button key={side} type="button" disabled={busy||!existing&&!edit} aria-pressed={!!existing}
+          return <button key={side} type="button" disabled={busy||!existing&&(!edit||!!p.windows)} aria-pressed={!!existing}
             data-active={existing===selected||undefined}
             onClick={()=>{if(existing)pick(existing.id);else edit?.(moveCover(settings,mounts,selected,side));}}>
             {existing&&<Check/>}{title}</button>;
         })}
       </div>
+      {panel.seat&&p.windows&&<div className="outfit-size"><span>{p.windows.find(q=>q.side===panel.side)?.automatic?"联动":"手选"} · 开口</span>
+        <b>{panel.seat.window.join(" × ")}</b> mm</div>}
+      {panel.seat&&p.windows&&<div className="outfit-size"><span>距左 / 距底</span><b>{panel.seat.centre.join(" / ")}</b> mm</div>}
       {panel.seat&&<small>焊件 {panel.seat.member==="one"?1:2} · {panel.width} × {panel.height} × {panel.depth} mm</small>}
-      {edit&&covers.length<4&&<small>选中盖板，点空闲面换位</small>}
+      {edit&&!p.windows&&covers.length<4&&<small>选中盖板，点空闲面换位</small>}
     </div>}
     {issue&&<div className="outfit-alert" role="status"><AlertTriangle/>{issue}</div>}
     {!p.invalid&&!pinned&&<details className="outfit-advanced">

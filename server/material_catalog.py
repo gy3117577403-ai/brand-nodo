@@ -122,7 +122,17 @@ def validate_parts(db, company, fields, parts, *, independent=False):
     if invalid and independent and fields.get("model") == "AE-202":
         import ae_lifting
         import material_standards
-        from mount_stud_rule import lifting_registered
+        import ae_outfit
+        from mount_stud_rule import lifting_registered, base_window_registered
+        windows = base_window_registered(db, company)
+        if windows:
+            stock = material_standards.inventory(db, company)
+            ae_outfit.prepare_plinth(stock, fields["model"], windows)
+            for part in parts:
+                item = stock.get(part["id"], {})
+                if (part["id"] in invalid and item.get("plinthTrial") and part.get("version") == item["version"]
+                        and part.get("code") == item["code"]):
+                    invalid.remove(part["id"])
         rule = lifting_registered(db, company)
         if rule:
             items = material_standards.inventory(db, company)

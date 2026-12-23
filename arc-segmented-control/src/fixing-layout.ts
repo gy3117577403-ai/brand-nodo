@@ -8,8 +8,10 @@ import type {PriceRecord} from "./price-library-api";
 
 // The review index includes registered engineering trials in addition to catalog targets.
 // Mirror the exact model/version predicates without extending the commercial catalog.
-export function registeredTrial(p:PriceRecord,scope:string,{wallRule:wall,liftingRule:lift}:{wallRule?:WallRule;liftingRule?:LiftingRule}){
+export function registeredTrial(p:PriceRecord,scope:string,{wallRule:wall,liftingRule:lift,baseWindowRule:windows}:{baseWindowRule?:typeof profile.baseWindowRule;wallRule?:WallRule;liftingRule?:LiftingRule}){
   if(!p.selectable)return false;
+  if(windows?.scopes.includes(scope)&&p.version===windows.modelVersion&&p.code===p.modelCode&&p.meshUrl&&p.fitting&&
+      p.targets?.includes("AE-101")&&[profile.outfitCodes.base,profile.outfitCodes.cover].includes(p.code))return true;
   if(wall?.scopes.includes(scope)&&p.version===wall.modelVersion&&p.code===p.modelCode&&p.meshUrl&&
       wall.variants.some(v=>v.code===p.code))return true;
   return scope==="AE-202"&&!!lift?.scopes.includes(scope)&&p.version===lift.modelVersion&&
