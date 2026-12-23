@@ -3,6 +3,12 @@ import {hands,handName,proof,structureProof} from "./assembly-evidence";
 import {EvidenceTag} from "./assembly-badge";
 import {clearFilter,tidy,type Filter} from "./mount-directory-data";
 import type {Data,Subject} from "./mount-review";
+import type {HingeJoint} from "./hinge-layout";
+
+export function hingeBand(t:HingeJoint["rule"]["tiers"][number]){
+  const range=t.below!=null?"＜"+t.below:t.above!=null?"＞"+t.above:t.minHeight+"–"+t.maxHeight;
+  return range+" mm";
+}
 
 type Rule={revision:number;family?:string;scopes:string[];code?:string};
 export function StructureIndex({data,list,filter,begin,update}:{data:Data;list:Subject[];filter:Filter;begin:(s:Subject)=>void;update:(f:Filter)=>void}){
@@ -23,7 +29,8 @@ export function StructureIndex({data,list,filter,begin,update}:{data:Data;list:S
     [d.doorBraceRule,"弯角件","门板内侧","弯角件","Ø6 端孔待核"],
     [d.foamRule,"R6 密封条","门板内侧","密封条","外角和双门中缝待核"],
     [d.foamRule?.meeting,"双开中缝密封条","双门中缝","密封条",d.foamRule?.meeting?.leftOpen?"左右门三边 · 搭边纵条待核":d.foamRule?.meeting?.rightOpen?"右门三边 · 端部衔接待核":"右门留边 15 mm · 纵条衔接待核"],
-    [d.hingeJointRule,"动静铰链与插销","门板折边","铰链","零间隙、凸焊与插销供货待核"]
+    [d.hingeJointRule,"动静铰链与插销","门板折边","铰链",d.hingeJointRule?.tiers.map(t=>
+      hingeBand(t)+" 每扇 "+t.single+" 套").join(" · ")??""]
   ];
   const shown=rows.filter(([r,n,p,q,t])=>r&&(!filter.scopes.length||r.scopes.some(s=>filter.scopes.includes(s)))&&
     tidy([n,p,q,t,r.code,r.family].join(" ")).includes(tidy(filter.query)));

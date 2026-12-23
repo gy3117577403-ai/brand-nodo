@@ -95,7 +95,8 @@ def register_flat_entry(db, company, actor, now):
 
 
 def hinge_joint_registered(db, company):
-    return _structure_rule(db, company, AE_PROFILE["hingeJointRule"], "动静铰链与插销")
+    return _structure_rule(db, company, AE_PROFILE["hingeJointRule"], "动静铰链与插销",
+                           previous={(1, "b42940a032b91e82b22d99360922e0f9281cea9ba6a39909247dbdae32007e4d")})
 
 
 def register_hinge_joint(db, company, actor, now):

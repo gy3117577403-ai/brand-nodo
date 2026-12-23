@@ -29,6 +29,8 @@ const builtins:Record<string,string>={
   "ae/door/hinge-joint":"铰链管与插销 · 零间隙、凸焊与供货待核"
 };
 export function structureProof(rule:{family?:string;revision:number;scopes:string[]},scope:string){
+  if(rule.family==="ae/door/hinge-joint"&&rule.revision===2&&rule.scopes.includes(scope))
+    return proof("trial","结构规则 R2 · 动静铰链与插销联动 · 零间隙、凸焊与插销供货待核");
   if(rule.family==="ae/back/wall"&&rule.revision===2&&rule.scopes.includes(scope))
     return proof("trial","结构规则 R2 · 上下或左右安装 · 紧固、密封与承载待核");
   if(rule.family==="ae/top/m12"&&rule.revision===2&&rule.scopes.includes(scope))
@@ -77,6 +79,8 @@ export function statusFor(s:Subject,d:Directory):Proof{
   if(!ref||!ref.stamps[s.scope]||ref.stamps[s.scope]!==s.entry.stamp)return proof("pending");
   const rule=ref.group==="joint"?d.hingeJointRule:ref.group==="wall"?d.wallRule:
     ref.group==="lift"?d.liftingRule:ref.group==="inside"?d.innerPostRule:null;
+  if(ref.group==="joint"&&rule?.family==="ae/door/hinge-joint"&&rule.revision===2)
+    return structureProof(rule,s.scope);
   if(rule!==null&&(!rule||rule.revision!==1||!rule.scopes.includes(s.scope)))return proof("pending");
   const source=sources[ref.group];
   if(!source)return proof("pending");

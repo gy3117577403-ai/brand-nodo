@@ -2,11 +2,11 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {registerHooks} from "node:module";
 import records from "../arc-segmented-control/src/assembly-samples.json" with {type:"json"};
-import {chosenProof,confirmed,hands,statusFor,summarize,proof,unitPrice,structureProof} from "../arc-segmented-control/src/assembly-evidence.ts";
 
 const hook=registerHooks({resolve(name,ctx,next){
   return next(ctx.parentURL?.includes("/arc-segmented-control/src/")&&/^\.\/[\w-]+$/.test(name)?name+".ts":name,ctx);
 }});
+const {chosenProof,confirmed,hands,statusFor,summarize,proof,unitPrice,structureProof}=await import("../arc-segmented-control/src/assembly-evidence.ts");
 const {inPickPage}=await import("../arc-segmented-control/src/cabinet-selection.ts");
 hook.deregister();
 
@@ -15,6 +15,12 @@ const directory={hingeJointRule:rule,wallRule:rule,liftingRule:rule,innerPostRul
 const subject=(code,scope)=>({item:{code,version:1},scope,state:"pending",ready:true,
   entry:{stamp:records.items[code]?.stamps[scope],history:[],revision:0,rule:0,version:1}});
 for(const scope of hands)test(scope+" keeps evidence independent from local fit and approvals",()=>{
+  const joint={...directory,hingeJointRule:{...rule,family:"ae/door/hinge-joint",revision:2}};
+  for(const code of ["30209000001","30209000002"]){
+    const item=subject(code,scope);
+    assert.equal(statusFor(item,joint).grade,"trial");
+    assert.equal(statusFor({...item,entry:{...item.entry,stamp:"stale"}},joint).grade,"pending");
+  }
   const s=subject("JN-ATT-010",scope);
   const p=statusFor(s,directory);
   assert.equal(p.grade,"trial");
