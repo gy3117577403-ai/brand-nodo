@@ -41,6 +41,26 @@ const example=(dual=false)=>{
   return {d,sheet,items};
 };
 
+test("按静铰链数量手选动铰链管，恢复标配不增加采购行",()=>{
+  for(const hand of ["left","right","both"]){
+    const {d,sheet,items}=example(hand==="both");
+    if(hand==="right")sheet.spec.hinge=d.doorHinge=hand;
+    const count=sheet.hingePlan.count;
+    Object.assign(sheet.hingePlan,{top:57.5,bottom:57.5,sides:"installed",joint:{length:25,manual:false}});
+    const choice=items([tube,hinge]).find(e=>e.p.code===tube.code);
+    assert.equal(choice.state,"可试装");
+    assert.deepEqual(purchaseLimits(tube,sheet),{min:count,max:count,step:1});
+    for(const length of [25,21.2,"auto"]){
+      const patch=purchasePatch(d,sheet,choice,count,undefined,length);
+      assert.deepEqual(Object.keys(patch),["hingeSettings"]);
+      assert.equal(patch.hingeSettings.tubeLength,length==="auto"?undefined:length);
+      assert.equal(patch.hingeSettings.sides,"installed");
+      Object.assign(d,patch);
+    }
+    assert.throws(()=>purchasePatch(d,sheet,choice,count-1));
+  }
+});
+
 test("按分类图匹配采购件，排除自制件和未绑定、仅供参考的模型",()=>{
   const {items}=example();
   const unbound=make("JN-MS713-3A-STEEL",{targets:[],name:"MS713-3A 按钮锁",specification:"普钢配置"});

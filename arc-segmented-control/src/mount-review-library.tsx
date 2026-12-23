@@ -391,6 +391,16 @@ export function MountReviewLibrary({open,close,start}:Props){
               {!!evidence.failures&&<small className="md-failure">{evidence.failures} 个试装场景需复核，暂未计入孔位或配套筛选</small>}
               {view.outerDoorRule&&<OuterDoorLibrary rule={view.outerDoorRule} scopes={filter.scopes} alone={structureOnly&&!view.doorBraceRule&&!view.foamRule}/>}
               {view.doorBraceRule&&<OuterDoorLibrary rule={view.doorBraceRule} scopes={filter.scopes} alone={structureOnly&&!view.outerDoorRule&&!view.foamRule}/>}
+              {data.directory.hingeJointRule&&view.ordered.some(s=>[data.directory.hingeJointRule!.fixedCode,data.directory.hingeJointRule!.tubeCode].includes(s.item.code))&&
+                <details className="stud-readout">
+                  <summary>动静铰链与插销 · 每扇 2 / 3 / 4 套 · 试装待核</summary>
+                  <dl>
+                    <div><dt>柜高分档</dt><dd>＜600 / 600–1000 / ＞1000 mm</dd></div>
+                    <div><dt>每处各 1 件</dt><dd>静铰链、动铰链管、插销</dd></div>
+                    <div><dt>标配 / 可选</dt><dd>{data.directory.hingeJointRule.defaultLength} / {data.directory.hingeJointRule.alternateLength} mm</dd></div>
+                    <div><dt>待核</dt><dd>{data.directory.hingeJointRule.pending.join("、")}</dd></div>
+                  </dl>
+                </details>}
               {view.foamRule&&<OuterDoorLibrary rule={view.foamRule} scopes={filter.scopes} alone={structureOnly&&!view.outerDoorRule&&!view.doorBraceRule}/>}
               {view.innerPostRule&&<InnerPostLibrary records={data.items} rule={view.innerPostRule} scopes={filter.scopes}
                 alone={structureOnly&&!view.studRule&&!view.earthRule}/>}

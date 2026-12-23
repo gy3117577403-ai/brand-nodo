@@ -42,7 +42,7 @@ function hingeAxis(c:CheckInput,line:CheckLine,s?:Surface):Feature{
   const rule=axisRule+"，"+(purchased?"采购管":"焊管")+"长 "+expected;
   const tubeMount=unique(c.plan.mounts.filter(x=>x.hardware==="tube"&&x.hand===hand&&x.index===m.index));
   const tube=tubeMount&&unique(reading.instances.filter(i=>i.id===tubeMount.id&&i.parent===hand));
-  const roller=purchased?(tube&&tube.model?.version===tubeMount?.material.version&&tube.model?.id===tubeMount?.material.id?
+  const roller=purchased&&!m.joint?(tube&&tube.model?.version===tubeMount?.material.version&&tube.model?.id===tubeMount?.material.id?
     unique(tube.surfaces.filter(v=>!v.line)):undefined):
     unique(reading.shell[hand].filter(v=>!v.line&&v.part==="roller/"+m.id));
   const eyes=s&&bearing(s,"y"),ends=roller&&bearing(roller,"z");

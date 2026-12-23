@@ -3,7 +3,7 @@ import type {CabinetStock,SheetKey} from "./engineering-api";
 import type {Sheet,BomRow} from "./bom-data";
 import type {Spec,Mount,MeshData} from "./fitting-layout";
 import type {StructureItem} from "./assembly-structure";
-import {braceId,structureSlot,tubeId} from "./assembly-structure";
+import {braceId,structureSlot,tubeId,pinId} from "./assembly-structure";
 import {sizing} from "./structure-layout";
 import {braceStandard} from "./door-brace";
 import {parameter,gauges,boardMetal,braceMeasure,spanText,weights,kgText,type Measure,type Fact} from "./assembly-mass";
@@ -18,6 +18,9 @@ type Reading={m:Measure;n:number;sum?:number|null;unit?:string;sizeLabel?:string
 function structureMeasure(item:StructureItem,active:string,ctx:Context):Reading{
   const {sheet,cabinet,stock}=ctx,plan=sheet.structurePlan!,n=item.count;
   const id=item.id,key=id.slice("structure/".length);
+  const joint=sheet.hingePlan?.joint;
+  if(joint&&id===tubeId)return {n,m:{material:"",size:spanText([joint.length]),gauge:gauges([1.5])},sizeLabel:"管长"};
+  if(joint&&id===pinId)return {n,m:{material:"",size:"Ø"+joint.rule.pinDiameter+" × "+joint.rule.pinLength+" mm"},sizeLabel:"试装尺寸"};
   const b=plan.panels?.brace;
   if(id===braceId&&b){
     const r=plan.doorBraceRule??braceStandard;
@@ -79,7 +82,7 @@ function Facts({reading}:{reading:Reading}){
   list.push([sizeLabel??"尺寸",parameter(m.size)]);
   if(extra)list.push(...extra);
   list.push(["材质",parameter(m.material)]);
-  if(!["单圈长度","左圈长度","纵条长度"].includes(sizeLabel??""))list.push(["板厚",parameter(m.gauge)]);
+  if(!["单圈长度","左圈长度","纵条长度","试装尺寸"].includes(sizeLabel??""))list.push([sizeLabel==="管长"?"壁厚":"板厚",parameter(m.gauge)]);
   const [single,total]=weights(m,n,sum);
   if(unit)list.push(["单重 · 左 / 右",unit]);
   else list.push(single);

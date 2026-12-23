@@ -223,6 +223,8 @@ def directory(db, company):
     entry_rule = entry_registered(db, company)
     from mount_stud_rule import lifting_registered, wall_registered, outer_door_registered, door_brace_registered, foam_for
     outer = outer_door_registered(db, company)
+    from mount_stud_rule import hinge_joint_registered
+    joint = hinge_joint_registered(db, company)
     foam = foam_for(db, company, True)
     brace = door_brace_registered(db, company)
     wall = wall_registered(db, company)
@@ -236,6 +238,7 @@ def directory(db, company):
                 **({"studRule": stud_rule} if stud_rule else {}),
                 **({"outerDoorRule": outer} if outer else {}),
                 **({"foamRule": foam} if foam else {}),
+                **({"hingeJointRule": joint} if joint else {}),
                 **({"doorBraceRule": brace} if brace else {}),
                 **({"earthRule": earth_rule} if earth_rule else {}),
                 **({"innerPostRule": inner_rule} if inner_rule else {}),

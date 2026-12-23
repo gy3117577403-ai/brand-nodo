@@ -195,7 +195,8 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
     if(Math.abs(hp.axis.edge-2.5-(s.gauge??2)-4.55)<1e-5)
       report("待核","门折边与轴耳相切 · 名义间隙 0 mm");
   }
-  if(hp&&!hp.detached&&!hp.issue&&hp.count>hp.tubeCount)
+  if(hp?.joint)report("待核",hp.joint.rule.pending.join("、"));
+  else if(hp&&!hp.detached&&!hp.issue&&hp.count>hp.tubeCount)
     report("待核","铰链管长度 · 焊接管 21.2 mm，采购件 25 mm");
   // Keep the over-travel trace out of actionable notes, issue counts and machining checks.
   const limit=previewLimit(s),travel=[];

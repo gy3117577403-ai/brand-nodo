@@ -5,6 +5,7 @@ import profile from "./ae-linkage.json" with {type:"json"};
 
 // Structure belongs to the cabinet itself. These rows reference the existing
 // meshes and must never be appended to parts, BOM rows or price calculations.
+export const pinId="structure/hinge-pin";
 export const tubeId="structure/hinge-tube";
 export const fixingId=(mount:Mount)=>"structure/fixing/"+encodeURIComponent(mount.id);
 export const doorId="structure/door",braceId=doorId+"/brace",wrapId="structure/wrap";
@@ -61,8 +62,18 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
     fields:[["位置","围板两侧内壁"],["距柜底",mm(p.earth[1])]]});
   // The welded tube is separate from a catalogued 25 mm tube. Only count
   // the supports built by jointGeometry, never both for the same hinge.
-  const tubes=sheet.hingePlan?mounts.filter(m=>m.hardware==="hinge"&&m.tubeLength!==25):[];
-  if(tubes.length)rows.push({id:tubeId,name:"铰链焊接管",owner:tubes[0].material.id,
+  const joint=sheet.hingePlan?.joint;
+  const tubes=sheet.hingePlan?mounts.filter(m=>m.hardware==="hinge"&&(joint||m.tubeLength!==25)):[];
+  if(joint&&tubes.length){
+    const {manual,endGap}=joint;
+    const common={owner:tubes[0].material.id,count:tubes.length,unit:"根",through:true,
+      positions:tubes.map(m=>(m.hand==="left"?"左":"右")+"侧 · "+mm(m.y)),
+      labels:tubes.map((_,i)=>String(i+1))};
+    rows.push({...common,id:tubeId,name:"动铰链管",source:manual?"手选":"联动",
+      fields:[["上下端间隙","各 "+mm(endGap)],["凸焊贴合","待核"]]});
+    rows.push({...common,id:pinId,name:"铰链插销",source:"联动",
+      fields:[["插销供货","待核"]]});
+  }else if(tubes.length)rows.push({id:tubeId,name:"铰链焊接管",owner:tubes[0].material.id,
     source:"随门",count:tubes.length,unit:"根",through:true,
     fields:[["位置","外门板铰链侧"],["管长","21.2 mm · 待核"]],
     positions:tubes.map(m=>(m.hand==="left"?"左":"右")+"侧 · "+mm(m.y)),

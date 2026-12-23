@@ -18,6 +18,7 @@ import { MaterialDrawer, type MaterialPicking } from "./quote-materials";
 import { useCompatibility } from "./material-compatibility";
 import { partLabels } from "./part-labels";
 
+import {tubeId} from "./assembly-structure";
 import {foamId} from "./cabinet-foam";
 import {braceId} from "./cabinet-brace";
 import {changeBottom,isBottomId} from "./cabinet-entry-standard";
@@ -26,10 +27,11 @@ type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ foam, brace, wall, lifting, bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ joint, foam, brace, wall, lifting, bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
   wall?:import("./fixing-layout").FixingPlan["wallRule"];
   lifting?:import("./fixing-layout").LiftingRule;
+  joint?:CabinetPart;
   foam?:CabinetPart;
   brace?:CabinetPart;
   bottom?:CabinetPart;
@@ -49,7 +51,7 @@ export function CabinetParts({ foam, brace, wall, lifting, bottom, pickerProject
   onRequest: () => void;
   onChange: (parts: CabinetPart[], releases?:Record<string,number>) => void;
 }) {
-  const isPinned=(p:CabinetPart|null)=>!!p && (p.id===foamId||p.id===braceId||wall?.code===p.code&&p.version===1 || !!lifting&&p.code===lifting.code&&p.version===lifting.modelVersion);
+  const isPinned=(p:CabinetPart|null)=>!!p && (p.id===tubeId||p.id===foamId||p.id===braceId||wall?.code===p.code&&p.version===1 || !!lifting&&p.code===lifting.code&&p.version===lifting.modelVersion);
   const compatibility = useCompatibility({ model }, items.filter(p=>!isPinned(p)&&p.cabinetMount?.model!==model), editing);
   const [selection, setSelection] = useState<Selected | null>(null);
   const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string;restoreBrace?:boolean }>();
@@ -65,10 +67,10 @@ export function CabinetParts({ foam, brace, wall, lifting, bottom, pickerProject
     setPicking({kind:resume.kind,replaceId:resume.replace,sequence:++sequence.current,forCabinet:true});
   },[resume,editing,pickerProject,disabled]);
   useImperativeHandle(replaceRef,()=>(id,restoreBrace)=>{
-    if((id===braceId||id===foamId)&&pickerProject&&editing&&!disabled){
+    if((id===tubeId||id===braceId||id===foamId)&&pickerProject&&editing&&!disabled){
       opener.current=document.activeElement as HTMLElement;
       setSelection(null);
-      setPicking({kind:"accessory",replaceId:id,restoreBrace,sequence:++sequence.current,forCabinet:true});
+      setPicking({kind:id===tubeId?"auxiliary":"accessory",replaceId:id,restoreBrace,sequence:++sequence.current,forCabinet:true});
       return;
     }
     const item=items.find(p=>p.id===id);
@@ -122,7 +124,8 @@ export function CabinetParts({ foam, brace, wall, lifting, bottom, pickerProject
     return <button type="button" className="eng-config-row" data-current={selected || undefined}
       onClick={event => {
         opener.current=event.currentTarget;
-        if("part" in value&&(value.part.id===braceId||value.part.id===foamId)&&editing&&pickerProject&&!disabled)openPicker("accessory",value.part);
+        if("part" in value&&value.part.id===tubeId&&editing&&pickerProject&&!disabled)openPicker("auxiliary",value.part);
+        else if("part" in value&&(value.part.id===braceId||value.part.id===foamId)&&editing&&pickerProject&&!disabled)openPicker("accessory",value.part);
         else setSelection(value);
       }}>
       <span><strong>{name}</strong>
@@ -137,7 +140,7 @@ export function CabinetParts({ foam, brace, wall, lifting, bottom, pickerProject
   const detail = part ?? selectedStandard;
   const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
 
-  if (!foam && !brace && !bottom && !editing && !items.length && !standard.length && !compatibility.error) return null;
+  if (!joint && !foam && !brace && !bottom && !editing && !items.length && !standard.length && !compatibility.error) return null;
 
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">{isAE(model)?"手动选配":"装配"}</h2>
@@ -147,6 +150,7 @@ export function CabinetParts({ foam, brace, wall, lifting, bottom, pickerProject
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);
       if(bottom&&kind==="accessory")rows.unshift(bottom);
+      if(joint&&kind==="auxiliary")rows.unshift(joint);
       if(foam&&kind==="accessory")rows.unshift(foam);
       if(brace&&kind==="accessory")rows.unshift(brace);
       if (!editing && !rows.length) return null;
@@ -169,7 +173,7 @@ export function CabinetParts({ foam, brace, wall, lifting, bottom, pickerProject
       <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog"
         title={wall&&detail.code===wall.code?wall.name:detail.name} description={detail.code || undefined}
         onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus({ preventScroll: true }); }}>
-        <PartDetails fixedKit={isPinned(part)} key={part?.id ?? detail.name} detail={detail} part={part} editing={editing && Boolean(part)&&part?.id!==braceId&&part?.id!==foamId}
+        <PartDetails fixedKit={isPinned(part)} key={part?.id ?? detail.name} detail={detail} part={part} editing={editing && Boolean(part)&&part?.id!==tubeId&&part?.id!==braceId&&part?.id!==foamId}
           disabled={disabled} canLocate={canLocate} canRequest={canRequest && Boolean(part)&&!isBottomId(part?.id)} onRequest={onRequest}
           onClose={() => setSelection(null)}
           onLocate={() => { if (part?.partId) onSelect(part.partId); setSelection(null); }}
@@ -196,7 +200,7 @@ export function CabinetParts({ foam, brace, wall, lifting, bottom, pickerProject
           apply={(patch,id)=>{
             pickerProject.apply(patch);
             setPicking(undefined);
-            onLocateFix(id===braceId||id===foamId?id:isBottomId(id)?"entry":trialId(id,0));
+            onLocateFix(id===tubeId||id===braceId||id===foamId?id:isBottomId(id)?"entry":trialId(id,0));
           }}
           locate={id=>{setPicking(undefined);onLocateFix(trialId(id,0));}}/> :
         <MaterialDrawer context={{ model }} picking={picking} productUnit="台" addLabel="应用到变更"

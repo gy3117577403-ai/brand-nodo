@@ -3,7 +3,7 @@ import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {ContextMenu} from "@base-ui/react/context-menu";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {AssemblyFacts} from "./assembly-facts";
-import {braceId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
+import {braceId,tubeId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
 import {assemblyTree} from "./assembly-list-tree";
 import * as Popover from "@radix-ui/react-popover";
 import {AssemblyActions,type Operation} from "./assembly-actions";
@@ -250,6 +250,10 @@ export function AssemblyList(p:Props){
   function editActions(e:Entry):Action[]{
     const result:Action[]=[];
     const add=(label:string,run:()=>void,danger?:boolean)=>result.push({label,run,danger});
+    if(e.id===tubeId&&sheet.hingePlan?.joint&&mayEdit){
+      add("调整管长",()=>editor.replace(tubeId));
+      if(sheet.hingePlan.joint.manual)add("恢复标配",()=>editor.replace(tubeId,true));
+    }
     if(e.id===braceId&&mayEdit){
       add("调整参数",()=>editor.replace(braceId));
       if(e.source==="自选")add("恢复标配",()=>editor.replace(braceId,true));

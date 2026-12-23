@@ -20,6 +20,7 @@ import {bottomChoices,changeBottom,isBottomId,measureBottom} from "./cabinet-ent
 import type {Directory} from "./mount-directory-data";
 import {measureRoof} from "./cabinet-measure";
 import {difference,isLock} from "./assembly-choices";
+import {tubeId,pinId} from "./assembly-structure";
 import {purchasePatch} from "./purchase-selection";
 import {materialsChanged} from "./material-management";
 import {errorText} from "./standard-config";
@@ -74,6 +75,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     const index=list.findIndex(e=>e.category===bottom[0]?.category);
     list.splice(index<0?list.length:index,0,...bottom);
     const foam=kind==="accessory"&&foamChoice(current.foamRule,d,replaceId);
+    if(replaceId===tubeId)return list.filter(e=>!!e.joint);
     if(replaceId===foamId)return foam?[foam]:[];
     if(foam)list.splice(Math.max(0,list.findIndex(e=>e.category===foam.category)),0,foam);
     const brace=kind==="accessory"&&braceChoice(current.doorBraceRule,d,replaceId);
@@ -85,7 +87,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
 }
 
 export type Change = Partial<CabinetDraft>;
-export type TestInput={restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
+export type TestInput={jointTube?:25|21.2|"auto";restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
 type Result={swing?:{limit:number;warning:string};change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[];roof?:RoofRules};
 export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
   const {entry:{p},qty,records}=input;
@@ -93,7 +95,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   const plan=planAssembly(sheet,records,after.parts,false,sheet.structurePlan?.gauge.door,
     sheet.linkage?.settings,after.lockRules,manual,false,after.hingeSettings);
   plan.spec.braceGauge=after.sheetStock.brace?.thickness;
-  const installed=plan.mounts.filter(m=>m.material.id===p.id);
+  const installed=plan.mounts.filter(m=>input.entry.joint?m.hardware==="hinge":m.material.id===p.id);
   if(input.spaceOnly)return {sheet,plan,change:{},problems:[],conflicts:[],advice:[]};
   const {notes,swing}=inspectCabinet(sheet,plan,manual);
   const problems=new Set<string>(sheet.trialIssues);
@@ -119,7 +121,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       if(sheet.structurePlan?.panels?.pending.length)advice.add("门板孔组待技术核对。");
       if(Object.keys(input.source.draft.lockRules??{}).length)advice.add("换锁将重算锁位和自动孔，请复核原手动定位。");
     }
-    if(p.code==="30209000002"&&!sheet.hingePlan?.confirmed)advice.add("请核对 25 mm 铰链管与焊接凸点的贴合。");
+    if(!input.entry.joint&&p.code==="30209000002"&&!sheet.hingePlan?.confirmed)advice.add("请核对 25 mm 铰链管与焊接凸点的贴合。");
   }
   if(locateOnly(p.code,p.version??0)){
     advice.add("原图四点定位，固定方式和紧固件待核。暂不生成门板孔、焊点和紧固件。");
@@ -149,7 +151,13 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       problems.add("请核对吊环版次、两处试装孔和加强板同轴位置。");
     advice.add(r.pending.join("、")+"待核。");
   }
-  if(input.entry.foam){
+  if(input.entry.joint){
+    const joint=hinges?.joint;
+    const expected=input.jointTube==="auto"?input.entry.joint.rule.defaultLength:input.jointTube;
+    if(!joint||selected||joint.length!==expected||joint.manual!==(input.jointTube!=="auto")||
+       hinges.count!==qty||installed.some(m=>m.tubeLength!==expected||!m.joint))
+      problems.add("动静铰链、插销与本柜用量不一致。");
+  }else if(input.entry.foam){
     const {rule,count}=input.entry.foam,route=sheet.linkage?.foam,cfg=sheet.linkage?.settings;
     const dual=sheet.spec.model==="AE-202";
     const calc=trialPath(dual?(sheet.spec.width-10)/2:sheet.spec.width-5,sheet.spec.height-6,rule,dual);
@@ -248,7 +256,7 @@ async function check(input:TestInput,signal:AbortSignal) {
     change={};
   }else if(entry.p.kind==="auxiliary"){
     if(!input.baseline)throw Error("尚未取得本柜采购件清单。");
-    change=entry.lift&&entry.installed?{}:purchasePatch(draft,input.baseline,entry,qty,replaceId);
+    change=entry.lift&&entry.installed?{}:purchasePatch(draft,input.baseline,entry,qty,replaceId,input.jointTube);
   }else if(entry.foam){
     change=foamPatch(draft,entry.foam,input.restoreFoam);
   }else if(entry.brace){
@@ -287,7 +295,7 @@ export function useCabinetCheck(input?:TestInput){
   },[input,attempt]);
   const current=job?.input===input?job:undefined;
   const adjusting=!!input&&job?.input.entry===input.entry&&job.input.source.draft===input.source.draft&&
-    (!!input.postDraft&&job.input.postDraft!==input.postDraft||!!input.entry.brace&&job.input.braceEdit!==input.braceEdit);
+    (!!input.entry.joint&&job.input.jointTube!==input.jointTube||!!input.postDraft&&job.input.postDraft!==input.postDraft||!!input.entry.brace&&job.input.braceEdit!==input.braceEdit);
   const display=adjusting?job:current;
   const mesh=useAssemblyMeshes(display?.result?.plan.mounts??[]);
   const missing=current?.result?.plan.mounts.find(m=>mesh.errors[m.material.id]);
@@ -346,9 +354,9 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
     <span>{error}</span><Button size="sm" variant="secondary" onClick={test.retry}><RotateCcw size={14}/>重新检查</Button></div>;
   if(!result||!ready&&!test.adjusting)return <div role="status" className="cp-empty">{result?"正在加载整柜模型…":"正在核对本柜安装位置…"}</div>;
   const {plan,sheet,conflicts}=result;
-  const target=plan.mounts.filter(m=>input.entry.lift?m.fix?.kind==="ring":inner?!!m.inner:m.material.id===p.id);
+  const target=plan.mounts.filter(m=>input.entry.joint?m.hardware==="hinge":input.entry.lift?m.fix?.kind==="ring":inner?!!m.inner:m.material.id===p.id);
   const picked=plan.mounts.find(m=>m.id===choice);
-  const ids=input.entry.foam?["foam"]:ruler?target.map(m=>m.id):picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
+  const ids=input.entry.joint&&!picked?[tubeId,pinId,...target.map(m=>m.id)]:input.entry.foam?["foam"]:ruler?target.map(m=>m.id):picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
   const selected=plan.mounts.find(m=>m.id===ids[0]);
   const inside=!!selected && (selected.inner||selected.crossbar || selected.rule.side==="inside"&&!selected.outfit&&!selected.fix);
   const locate=()=>{
@@ -362,7 +370,7 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
   const transparent=through??!!ruler?.supports;
   return <div className="cp-scene auto-canvas" data-lift={input.entry.lift?true:undefined} aria-label="整柜试装预览">
     <FittingStage spec={plan.spec} mounts={plan.mounts} assets={assets} selected={selected} select={id=>{measure?.();pick(id);}}
-      open={inner?true:door??(!!input.entry.foam||!!input.entry.brace||!!input.spaceOnly||!!inside)} setOpen={setDoor} onOuterReady={inner?outerReady:undefined}
+      open={inner?true:door??(!!input.entry.joint||!!input.entry.foam||!!input.entry.brace||!!input.spaceOnly||!!inside)} setOpen={setDoor} onOuterReady={inner?outerReady:undefined}
       innerView={inner?{mode:"cabinet",pivot:inner.pivot,angle:openReady&&!field?Math.min(angle,result.swing?.limit??0):0}:undefined} highlightFoam={!!input.entry.foam} linkage={sheet.linkage?.settings} linked={!!sheet.hingePlan}
       inspection={{ids,through:transparent,isolate:false,focus,locate,ruler,
         measure:measure?()=>measure(field?undefined:inner?"postDepth":input.spaceOnly?"postWidth":"spanX"):undefined}} manualHoles={activeHoles(draft)} compact automatic/>
@@ -390,7 +398,7 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
   if(!result||error)return null;
   const {plan,problems,advice,change}=result;
   const {source:{draft},entry:{p}}=input;
-  const mounted=plan.mounts.filter(m=>m.material.id===p.id);
+  const mounted=plan.mounts.filter(m=>input.entry.joint?m.hardware==="hinge":m.material.id===p.id);
   const parts=change.parts??draft.parts;
   const removed=input.baseline?[]:draft.parts.filter(i=>!parts.some(v=>v.id===i.id));
   const companions=input.baseline?[]:parts.filter(i=>i.id!==p.id&&!draft.parts.some(v=>i.id===v.id));

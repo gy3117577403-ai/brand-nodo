@@ -163,6 +163,8 @@ def build_bill(request, mesh, scene):
     groups = {}
     brace = (core.get("panels") or {}).get("brace") or {}
     trial = brace.get("endPending")
+    hp = sheet.get("hingePlan") or {}
+    joint = hp.get("joint")
     for p in mesh["parts"]:
         ident, name = p["id"], p["name"]
         if p.get("accessoryId"):
@@ -207,6 +209,12 @@ def build_bill(request, mesh, scene):
                       code, size, mat, 0, "根" if group=="stud" or (group=="brace" and trial) else "件",
                       "结构",group_name,note,
                       mark=mark, part=group)
+            if group=="tube" and joint:
+                if abs(hi[2]-lo[2]-joint["length"]) > .01:
+                    raise ValueError("动铰链管长度与试装规则不符")
+                row.update(name="动铰链管", spec=f'{joint["length"]:g} mm · t1.5', unit="根",
+                           kind="采购" if bought_tube else "自制", source="手选" if joint["manual"] else "联动",
+                           note=f'上下各 {joint["endGap"]:g} mm · 凸焊贴合待核', charge=False)
             groups[mark] = row
         row = groups[mark]
         row["per"] += 1
@@ -297,6 +305,24 @@ def build_bill(request, mesh, scene):
                 same["total"]=number(same["per"]*qty)
             else:
                 add(join,"配套",name,"","", "",n,unit,"联动","配套","规格及价格待核")
+    if joint:
+        pins = placements.pop("@hinge-pin", [])
+        rule = joint["rule"]
+        count = hp["count"]
+        fixed = sum(r["per"] for r in rows if r["code"] == rule["fixedCode"])
+        tubes = sum(r["per"] for r in rows if r.get("part") == "tube")
+        expected = sorted((round(x, 2), round(hp["axis"]["front"], 2), round(z, 2))
+                          for z in hp["levels"] for x in (
+                              [hp["axis"]["edge"], spec["width"]-hp["axis"]["edge"]] if spec["doors"]==2
+                              else [hp["axis"]["edge"] if spec["hinge"]=="left" else spec["width"]-hp["axis"]["edge"]]))
+        if fixed != count or tubes != count or len(pins) != count or any(
+                abs(v-w) > .011 for one,two in zip(expected, sorted(p["point"] for p in pins))
+                for v,w in zip(one,two)):
+            raise ValueError("动静铰链和插销数量或轴线不一致")
+        row = add("hinge-pin","配套","铰链插销","",f'Ø{rule["pinDiameter"]:g} × {rule["pinLength"]:g} mm',
+                  "",count,"根","联动","门板","试装 · 供货待核 · 不另计价",charge=False,part="pin")
+        for p in pins:
+            place(row,p,p["point"],p["side"],"试装")
     foam = placements.pop("@foam",[])
     meeting = (sheet.get("foamRule") or {}).get("meeting")
     if meeting and spec["model"] == "AE-202" and sheet["linkage"]["settings"]["foam"]:

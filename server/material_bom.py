@@ -574,7 +574,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
             settings["fixing"] = fixing_settings
         configured = fixing_settings or settings.get("fixing", {})
         if any(r.get("modelCode") == "AE-PUR-"+ae_hinges.HINGE for r in items.values()):
-            result["hingePlan"] = ae_hinges.plan(result, hinge_settings)
+            from mount_stud_rule import hinge_joint_registered
+            result["hingePlan"] = ae_hinges.plan(result, hinge_settings, hinge_joint_registered(db, company))
         layout = ae_fixings.attach(result, fixing_settings, structure=modeled or "structure" in configured, stock=sheet_stock)
         if "structurePlan" in result:
             result["warnings"].extend(x for x in result["structurePlan"]["issues"] if x not in result["warnings"])

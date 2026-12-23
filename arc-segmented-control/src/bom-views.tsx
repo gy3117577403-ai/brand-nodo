@@ -157,6 +157,8 @@ export function Tree({sheet,items,edit}:ViewProps){
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.fixingPlan?.outfit?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
       {kit.name} · 每台 {kit.perUnit} 套 · 合计 {sheet.units*kit.perUnit} 套 · 待核价，未计入金额</div>)}
+    {sheet.hingePlan?.joint&&<div className="bom-line link-length">
+      动铰链管 {sheet.hingePlan.joint.length} mm ＋ 插销 · 每台各 {sheet.hingePlan.count} 根 · 合计各 {sheet.units*sheet.hingePlan.count} 根 · 试装待核，未另计价</div>}
     {sheet.linkage?.foam&&<div className="bom-line link-length">
       {sheet.linkage.settings.foamRule?.name??"发泡条"} R{sheet.linkage.settings.radius} · {sheet.linkage.foam.issue ||
         (sheet.linkage.foam.strip!=null?"左圈 "+sheet.linkage.foam.left+" mm · 右圈 "+sheet.linkage.foam.right+" mm · 左搭边纵条 "+sheet.linkage.foam.strip+" mm":"每扇 "+sheet.linkage.foam.perDoor+" mm")+" · 每台 "+sheet.linkage.foam.perUnit+" mm · 合计 "+sheet.linkage.foam.totalLength+" mm · "+(sheet.linkage.settings.foamRule?"试装待核":"仅计长度")}

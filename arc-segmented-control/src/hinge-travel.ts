@@ -51,7 +51,8 @@ export function hingeTravel(s:Spec,h?:HingePlan){
   if(!h||!axis||axis.revision!==2||!h.count||h.detached||h.issue)return events;
   const {edge,front}=axis,t=s.gauge??2,x=2.5+t-edge;
   const lip:Strip[]=[[2.5-edge,2.2-front,x,15-front]];
-  const legs:Strip[]=[[x,-4.8,0,-3.3],[x,3.3,0,4.8]];
+  const r=h.joint?.length===25?4.75:4.8;
+  const legs:Strip[]=[[x,-r,0,1.5-r],[x,r-1.5,0,r]];
   const check=(part:string,line:Line,section:Strip[])=>{
     const angle=firstContact(line,section,swing);
     if(angle!=null)events.push({text:part,angle});

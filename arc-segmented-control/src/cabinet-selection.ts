@@ -23,6 +23,7 @@ export type CabinetEntry = {
   required?: string; local?: string; caption: string; sort: number; roofMount?:ProjectMount;
   wall?:{rule:import("./fixing-layout").WallRule;part:import("./fixing-layout").WallVariant};
   lift?:import("./fixing-layout").LiftingRule;
+  joint?:import("./hinge-layout").HingeJoint;
   foam?:import("./cabinet-foam").FoamChoice;
   brace?:import("./cabinet-brace").BraceChoice;
   bottom?:import("./cabinet-entry-standard").Bottom;

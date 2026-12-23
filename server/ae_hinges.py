@@ -18,11 +18,14 @@ FRAME_X = 10.5
 def options(raw):
     if raw is None:
         return None
-    need(isinstance(raw, dict) and set(raw)-{"confirmed", "sides", "middle"} == set(ENDS), "请同时设置上下铰链边距。")
+    need(isinstance(raw, dict) and set(raw)-{"confirmed", "sides", "middle", "tubeLength"} == set(ENDS), "请同时设置上下铰链边距。")
     config = ae_linkage.settings({k: raw[k] for k in ENDS})
     token = raw.get("confirmed", "")
     need(isinstance(token, str) and len(token) <= 64, "请核对铰链管焊接确认。")
     extra = {}
+    if "tubeLength" in raw:
+        need(raw["tubeLength"] in (21.2, 25), "铰链管长须为 25 或 21.2 mm。")
+        extra["tubeLength"] = raw["tubeLength"]
     if "sides" in raw:
         need(raw["sides"] in ("installed", "both", "none"), "请选择铰链孔的加工侧。")
         extra["sides"] = raw["sides"]
@@ -46,7 +49,7 @@ def owned(row, code):
             and row.get("modelVersion") == 1 and not (row.get("fitting") or {}).get("revision"))
 
 
-def plan(sheet, override=None):
+def plan(sheet, override=None, joint_rule=None):
     spec = sheet["spec"]
     dual = spec["model"] == "AE-202"
     config = {**ae_linkage.DEFAULTS, **sheet["linkage"]["settings"], **(options(override) or {})}
@@ -90,6 +93,14 @@ def plan(sheet, override=None):
         layout["detached"] = True
     elif count and not layout["issue"]:
         layout["axis"] = dict(ae_linkage.PROFILE["hingeAxis"])
+        # A separately purchased tube keeps its original seating approval workflow.
+        rule = joint_rule or (sheet.get("hingePlan") or {}).get("joint", {}).get("rule")
+        if rule and not purchased:
+            length = config.get("tubeLength", rule["defaultLength"])
+            layout["joint"] = dict(rule=rule, length=length, manual="tubeLength" in config,
+                                   perLeaf=int(n), endGap=round((rule["inside"]-length)/2, 2))
+    need("tubeLength" not in config or "joint" in layout,
+         problem or "请核对铰链联动规则，已单独采购或独立定位的铰链管不能重复联动。")
     return layout
 
 
@@ -121,6 +132,8 @@ def apply(payload, sheet, override=None, *, initial=False):
         payload["materialBom"] = dict(payload["materialBom"], hingePlan=layout)
     payload["hingeSettings"] = dict(hingeTop=layout["top"], hingeBottom=layout["bottom"])
     payload["hingeSettings"].update({k:layout[k] for k in ("sides","middle") if k in layout})
+    if layout.get("joint", {}).get("manual"):
+        payload["hingeSettings"]["tubeLength"] = layout["joint"]["length"]
     if layout.get("confirmed"):
         payload["hingeSettings"]["confirmed"] = layout["check"]
     if layout["issue"] or layout.get("check") and not layout["confirmed"]:
@@ -135,6 +148,8 @@ def apply(payload, sheet, override=None, *, initial=False):
         params["hingeMachining"]["axis"] = layout["axis"]
     if layout["tubeCount"]:
         params["hingeMachining"]["seated"] = True
+    if layout.get("joint", {}).get("length") == 25:
+        params["hingeMachining"].update(tubeCount=int(layout["count"]), trialSeat=1)
 
 
 def axis_label(axis):
@@ -154,6 +169,9 @@ def describe(layout):
     custom = (" · 中间 " + " / ".join(f"{v:g}" for v in layout["middle"])) if layout.get("middle") else ""
     if layout.get("axis"):
         custom += " · " + axis_label(layout["axis"])
+    if joint := layout.get("joint"):
+        return (mode+custom+f' · 每扇 {joint["perLeaf"]} 套 · 动铰链管 {joint["length"]:g} mm'
+                f' · 两端各 {joint["endGap"]:g} mm · 插销同步 · 试装待核')
     return (mode+custom+" · "+f'{layout["count"]:g} 个 · 上 {layout["top"]:g} / 下 {layout["bottom"]:g} mm'
             f' · 选购 25 mm 管 {layout["tubeCount"]:g} 件' +
             ((" · 已确认贴合" if layout.get("confirmed") else " · 待核对凸焊") if layout["tubeCount"] else ""))
