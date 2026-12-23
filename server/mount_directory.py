@@ -233,7 +233,8 @@ def directory(db, company):
     plate = mount_plate_registered(db, company) if stud_rule else None
     brace = door_brace_registered(db, company)
     strip = door_strip_registered(db, company) if brace else None
-    from mount_stud_rule import rail_registered
+    from mount_stud_rule import rail_registered, stay_registered
+    stay = stay_registered(db, company)
     rail = rail_registered(db, company)
     wall = wall_registered(db, company)
     from mount_stud_rule import base_window_registered
@@ -242,6 +243,7 @@ def directory(db, company):
     flat_rule = flat_entry_registered(db, company)
     return dict(groups=data["groups"], places=data["places"], links=links,
                 **({"entryRule": entry_rule} if entry_rule else {}),
+                **({"stayRule": stay} if stay else {}),
                 **({"railRule": rail} if rail else {}),
                 **({"wallRule": wall} if wall else {}),
                 **({"baseWindowRule": windows} if windows else {}),

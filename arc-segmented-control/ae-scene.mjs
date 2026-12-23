@@ -176,7 +176,12 @@ if(sheet.hingePlan?.joint){
       side:m.hand==="left"?"左框":"右框",face:"body"});
   }
 }
-if(core?.controls)base.add(buildRig(spec,core.controls,{}).root);
+if(core?.controls){
+  const stay=core.controls.config.leaves.some(l=>l.stopR1);
+  const stop=stay&&job.assets["@stay"]?read(job.assets["@stay"]):undefined;
+  if(stay&&!stop?.parts?.some(p=>p.name==="滑块上座"))throw Error("缺少 2519.000 V2 试装模型");
+  base.add(buildRig(spec,core.controls,{stop}).root);
+}
 base.updateMatrixWorld(true);
 base.traverseVisible(o=>{
   if(!(o instanceof Mesh))return;

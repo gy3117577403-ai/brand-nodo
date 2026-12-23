@@ -1495,7 +1495,7 @@ export function FittingStage(props: SceneProps) {
   },[props.assemblySource]);
   useLayoutEffect(()=>onOuterReady?.(reading.phase==="已开门"),[reading.phase,onOuterReady]);
   const controlPlan=props.controls?.plan??props.spec.structure?.controls;
-  const references=useControlAssets(!!controlPlan,controlPlan?.support?.rails?.map(v=>v.length).join(","));
+  const references=useControlAssets(!!controlPlan,controlPlan?.support?.rails?.map(v=>v.length).join(","),controlPlan?.config.leaves.some(l=>l.stop&&!l.stopR1));
   const reportRefs=props.controls?.loaded;
   useLayoutEffect(()=>{reportRefs?.(references);},[references,reportRefs]);
   const input:StageInput={...props,references,bare:view==="holes",trial,lockView:view,

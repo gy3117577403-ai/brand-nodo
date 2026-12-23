@@ -201,7 +201,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   });
   useEffect(()=>{
     if(!engineering||refreshing||status)return;
-    if(key&&!structural&&!(key==="entry"&&entry?.standard)&&!workflow?.fixing?.fit&&!onDiagram&&!onVent&&!onFoam&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
+    const stay=key.startsWith("control/stop/")&&devices?.config.leaves[+key.split("/")[2]]?.stopR1;
+    if(key&&!stay&&!structural&&!(key==="entry"&&entry?.standard)&&!workflow?.fixing?.fit&&!onDiagram&&!onVent&&!onFoam&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
       pick("");
     }else if(onFoam&&!foam||key.startsWith("row/")&&!sheet.rows.some(r=>"row/"+r.id===key))pick("");
     preview(undefined);
@@ -235,7 +236,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const roots=sheet.rows.filter(r=>!r.depth);
   const trouble=(m:Mount)=>errors[m.material.id]||m.issue||m.outfit?.warning||motion.get(m.id)||rodNote(m.rod);
   const formedCount=entry?.standard&&!entry.issues.length?entry.plates.length:0;
-  const placed=mounts.filter(m=>!m.issue&&assets[m.material.id]).length+formedCount;
+  const stayCount=devices?.config.leaves.filter(l=>l.stopR1).length??0;
+  const placed=mounts.filter(m=>!m.issue&&assets[m.material.id]).length+formedCount+stayCount;
   const reviewCount=mounts.filter(trouble).length+checks.length+Number(!!foam?.issue);
   const loading=mounts.some(m=>!errors[m.material.id]&&!assets[m.material.id]);
   const lockSelected=!showHinge&&kindOf(selected)?selected:undefined;

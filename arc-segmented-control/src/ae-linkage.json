@@ -1,5 +1,13 @@
 {
   "version": 1,
+  "stayRule": {
+    "family":"ae/door/stay","revision":1,"scopes":["AE-101:left","AE-101:right","AE-202"],
+    "code":"2519.000","name":"门限位器 2519.000","modelVersion":2,"perLeaf":1,
+    "side":150.6,"top":8.6,"hole":6.5,"angle":90,"blockY":29,"drop":25.7,
+    "pivotX":44.5,"pivotY":26,"axis":9.05,"arm":150,"width":18,"gauge":3,
+    "slot":[24,134],"slotWidth":8,"detent":12,"pin":7,"braceInset":31,
+    "pending":["固定孔位","锁止配合"]
+  },
   "hingeJointRule": {
     "family": "ae/door/hinge-joint", "revision": 2, "scopes": ["AE-101:left","AE-101:right","AE-202"],
     "fixedCode": "30209000001", "tubeCode": "30209000002", "defaultLength": 25, "alternateLength": 21.2,
@@ -117,7 +125,7 @@
     "jointFit":{"clearance":3,"transferDrop":26,"blade":1.5,"guideDrop":25.1,"sideReach":210},
     "slot":[24,120],"axisY":8.5,"pinY":25,"switchHoles":50,"lightSize":[987,116,50],
     "compactLift":{"axis":22,"seatHead":5},
-    "fittings":{"leaf":{"saddle":24,"roller":7,"pad":0,"offsetY":0,"fixedStroke":0,"fit":"jp","pinSwitch":false,"pinStop":false,"low":false,"guideDrop":25.1,"compact":false},"light":{"clip":0,"drop":4}},
+    "fittings":{"leaf":{"saddle":24,"roller":7,"pad":0,"offsetY":0,"fixedStroke":0,"fit":"jp","pinSwitch":false,"pinStop":false,"stopR1":false,"low":false,"guideDrop":25.1,"compact":false},"light":{"clip":0,"drop":4}},
     "limits":{"fixedStroke":[0,2500],"guideDrop":[24.5,28],"offsetY":[0,120],"saddle":[20,60],"roller":[5,9],"pad":[0,6],"clip":[0,1800],"drop":[2,40],"angle":[45,147.6],"pivot":[35,240],"seat":[24,220],"back":[32,250],"down":[52,1800],
       "liftX":[35,1800],"rise":[26,800],"gap":[0,8],"sense":[42,2500],"press":[-5,10],"trip":[0.1,8],"travel":[0.5,10],
       "length":[100,2000],"offset":[-2500,2500],"at":[0,100]}

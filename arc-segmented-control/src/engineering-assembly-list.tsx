@@ -215,8 +215,9 @@ export function AssemblyList(p:Props){
   if(control?.light.enabled)controls.add("control/light/0");
   for(const id of controls){
     const [,device,index]=id.split("/");
-    const label=({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
-    if(label)entries.push({id,target:id,name:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:"试装",qty:"1",parts:[]});
+    const stay=device==="stop"&&control?.leaves[+index]?.stopR1?sheet.stayRule:undefined;
+    const label=stay?.name??({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
+    if(label)entries.push({id,target:id,name:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:stay?"手动":"试装",qty:stay?"1 套":"1",parts:[]});
   }
   for(const structure of p.structure){
     const {id,name,source,count,unit}=structure;
@@ -269,7 +270,9 @@ export function AssemblyList(p:Props){
       add("调整参数",()=>editor.replace(e.id));
       if(e.source==="自选")add("恢复标配",()=>editor.replace(e.id,true));
     }
-    if(e.target.startsWith("control/"))add(mayEdit?"调整位置":"查看设置",()=>fit.edit(e.target));
+    if(e.target.startsWith("control/stop/")&&control?.leaves[+e.target.split("/")[2]]?.stopR1){
+      if(mayEdit)add("删除",()=>ask({type:"stay"}),true);
+    }else if(e.target.startsWith("control/"))add(mayEdit?"调整位置":"查看设置",()=>fit.edit(e.target));
     if(e.lock&&mayEdit)add("更换锁型",()=>ask({type:"lock"}));
     if(e.ventIndex!=null){
       add(mayEdit?"更换与定位":"查看通风件",panels);
@@ -445,7 +448,12 @@ export function AssemblyList(p:Props){
       </>}
       {entry.risk&&<div className="asm-risk" role="status">{entry.risk}</div>}
       {row&&localRoof(row)&&<div className="asm-pair"><span>装配范围</span><span>仅本柜试装</span></div>}
-      {entry.target.startsWith("control/")&&<div className="asm-pair"><span>安装设置</span><span>门控与照明</span></div>}
+      {entry.target.startsWith("control/stop/")&&sheet.stayRule&&sheet.structurePlan?.controls?.config.leaves[+entry.target.split("/")[2]]?.stopR1?<div>
+        <div className="asm-pair"><span>上框距铰链侧</span><span>{sheet.stayRule.side} mm</span></div>
+        <div className="asm-pair"><span>开门限位</span><span>{sheet.stayRule.angle}°</span></div>
+        <div className="asm-pair"><span>长槽 / 止位孔</span><span>{sheet.stayRule.slotWidth} / Ø{sheet.stayRule.detent} mm</span></div>
+        <div className="asm-pair"><span>固定孔位、锁止配合</span><span>待核</span></div>
+      </div>:entry.target.startsWith("control/")&&<div className="asm-pair"><span>安装设置</span><span>门控与照明</span></div>}
       {entry.vent&&entry.ventIndex!=null&&<VentFields v={entry.vent} index={entry.ventIndex} sheet={sheet}/>}
       {parent&&<div className="asm-pair"><span>{entry.related?"随主件联动":"装配主件"}</span>
         <button type="button" onClick={()=>select(parent.target,parent.parts.length>1)}>{parent.name}</button>
