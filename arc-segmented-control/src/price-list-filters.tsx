@@ -6,6 +6,7 @@ import Button from "./arc/button/button";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import { SearchField } from "./arc/search-field/search-field";
 import Segments from "./arc/segmented-control/segmented-control";
+import { filterLabels } from "./assembly-register";
 import { Menu } from "./mount-directory-filters";
 import type { useMaterials } from "./material-management";
 import { progressOptions } from "./material-zone";
@@ -101,8 +102,8 @@ function MoreFilters({query:q,hidden,update,order,orderBy}:Props) {
   </Menu>;
 }
 
-function Columns({layout,arrange,hidden}:Props){
-  const choices=[["code","型号 / 编码"],["spec","规格 / 材质"],...hidden?[]:[["price","单价"]]];
+function Columns({layout,arrange,hidden,manage}:Props){
+  const choices=[["code","型号 / 编码"],["spec","规格 / 材质"],...hidden?[]:[["price","单价"]],...manage?[["assembly","装配核对"]]:[]];
   return <Menu title="列设置" icon align="end" trigger={<Columns3 size={16}/>}>
     <strong>显示列</strong>
     {choices.map(([id,label])=><Checkbox key={id} label={label} checked={!layout.hidden.includes(id)}
@@ -129,7 +130,7 @@ function Operations({manager:m,canMaintain,manage,rows,kind}:Props){
 }
 export function Filters(props:Props){
   const {manager:m,manage,hidden,query:q,update,arrange,layout,rows,list,reset}=props;
-  const filtered=m.filter||q.category||q.text||q.rate||q.config||q.progress.length||q.mesh;
+  const filtered=m.filter||q.category||q.text||q.rate||q.config||q.progress.length||q.mesh||q.assembly;
   const category=q.category===":reference"?"参考模型":q.category===":pending"?"用途待分类":q.category;
   const label=layout.collapsed?"展开分类":"收起分类";
   return <>
@@ -139,6 +140,7 @@ export function Filters(props:Props){
       <CabinetMenu {...props}/>
       <Single title="配置属性" value={q.config} values={["标配","条件标配","选配","仅参考","待设置"]} change={config=>update({config})}/>
       {!hidden&&<Single title="价格状态" value={q.rate} values={["业务价","参考价","待定价","已定价"]} change={rate=>update({rate})}/>}
+      {manage&&<Single title="装配核对" value={q.assembly??""} values={filterLabels} change={assembly=>update({assembly})}/>}
       <MoreFilters {...props}/>
       <small role="status">{m.adding?"可添加 ":""}{rows.length} 项</small>
       {!!filtered&&<Button size="sm" className="md-icon" variant="ghost" title="清空筛选" aria-label="清空筛选" onClick={reset}><RotateCcw size={15}/></Button>}

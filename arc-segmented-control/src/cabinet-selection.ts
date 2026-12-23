@@ -16,9 +16,10 @@ import { rulesIn } from "./standard-config";
 import { locateOnly } from "./fastening-layout";
 
 export type PickProject = { project: string; draft: CabinetDraft; roofMount?:ProjectMount };
-export type PickPage = "candidate" | "installed" | "all";
+export type PickPage = "candidate" | "confirmed" | "trial" | "installed" | "all";
 export type PickState = "已标配" | "可试装" | "已装配" | "待配置" | "缺少配套" | "尺寸不符" | "不适用" | "仅供参考" | "随件配套" | "互斥";
 export type CabinetEntry = {
+  proof?:import("./assembly-evidence").Proof;custom?:boolean;
   p: PriceRecord; category: string; state: PickState; reason: string;
   installed?: Pick<CabinetPart,"perUnit"|"version"|"unit">; row?:BomRow; origin?:string; swap?:boolean; hint?:string;
   required?: string; local?: string; caption: string; sort: number; roofMount?:ProjectMount;
@@ -153,7 +154,7 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
     const swap=!!existing&&status.state==="可试装";
     const hint=swap?"替换 "+existing.name:roofMode==="compare"?"现装原版 · 可对比新规则":!installed&&roofMount&&status.state==="可试装"?"随柜宽、柜深调整":undefined;
     if(wall)p={...p,name:wall.part.name};
-    return {p,installed,local,roofMount,roofMode,swap,hint,lift,wall,...assignment,...status};
+    return {p,installed,custom:!!(installed?.fitOverrides||installed?.placement),local,roofMount,roofMode,swap,hint,lift,wall,...assignment,...status};
   });
   entries.sort((a,b)=>a.sort-b.sort || a.category.localeCompare(b.category,"zh-CN") || a.p.code.localeCompare(b.p.code));
   if(kind==="auxiliary")return sheet?purchaseEntries(entries,sheet,d,replacing):[];
@@ -161,7 +162,8 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
 }
 
 export const inPickPage=(entry:CabinetEntry,page:PickPage)=>page==="all" ||
-  (page==="installed" ? !!entry.installed : !!entry.brace || !!entry.foam || entry.state==="可试装");
+  (page==="installed" ? !!entry.installed : page==="candidate" ? !!entry.brace || !!entry.foam || entry.state==="可试装" :
+    entry.proof?.grade===page&&(!!entry.installed||!!entry.brace||!!entry.foam||entry.state==="可试装"));
 export function countLimit(p:PriceRecord) {
   if(innerCodes.includes(p.code) || isRoof(p.code) || p.code===base)return 1;
   if(wallCodes.includes(p.code)||p.code===cover)return 4;

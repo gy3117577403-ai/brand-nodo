@@ -15,6 +15,9 @@ import { Rate } from "./price-list-rate";
 import { categoryOf, describe, editable, emptyQuery, inGroup, matches, normalize, preferences,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
+import {useRegister,forItem,matchProof} from "./assembly-register";
+import {proof} from "./assembly-evidence";
+import {EvidenceTag} from "./assembly-badge";
 
 type Props=CatalogProps&{kind:ModelKind};
 export function MaterialCatalogView(props:Props) {
@@ -54,11 +57,13 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     return [...new Set([...info.categories.filter(c=>c.scope==="both"||c.scope===kind).map(c=>c.name),...actual])];
   },[data.items,info,kind]);
   const words=normalize(query.text).split(/\s+/).filter(Boolean);
-  const candidates=catalog.filter(r=>matches(r,query,words)).map(r=>r.p);
+  const {book,failed,reload}=useRegister(data.items,info,manage);
+  const verdicts=useMemo(()=>new Map(data.items.map(p=>[p.id,forItem(book,p,scope)])),[data.items,book,scope]);
+  const candidates=catalog.filter(r=>matches(r,query,words)&&(!manage||matchProof(verdicts.get(r.id)!,query.assembly))).map(r=>r.p);
   const filters=query.progress.map(value=>({id:"progress/"+value,label:"完善状态",value}));
   const manager=useMaterials(data,kind,JSON.stringify(query),filters,candidates,true);
   const visible=new Set(manager.rows.filter(p=>inGroup(p,query.category)).map(p=>p.id));
-  const entries=catalog.filter(row=>visible.has(row.id));
+  const entries=catalog.filter(row=>visible.has(row.id)).map(row=>({...row,assembly:verdicts.get(row.id)!.label}));
   const ordered=sortDataTableRows(entries,sort??null);
   const rows=ordered.map(r=>r.p);
   const ids=rows.map(r=>r.id);
@@ -119,6 +124,21 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   if(!layout.hidden.includes("spec"))columns.push({key:"spec",label:"规格 / 材质",render:(_,r)=>
     <span className="pc-spec" title={r.p.specification}>{r.spec||"—"}</span>});
   if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:"单价",numeric:true,render:(_,r)=>rate(r.p)});
+  function badge(p:PriceRecord,clickable:boolean){
+    const value=verdicts.get(p.id)!;
+    if(!manage||layout.hidden.includes("assembly"))return null;
+    if(failed)return <button className="ae-retry" type="button" onClick={reload}>重新读取</button>;
+    if(!book)return <span className="ae-empty" aria-label="正在读取装配记录">…</span>;
+    const linked=book.rows.has(p.id);
+    const pdf="pdf" in value&&value.pdf;
+    const jump=clickable&&linked&&!manager.batch;
+    const trial=pdf&&(query.assembly==="试装通过"||scope==="AE-202");
+    return <span className="ae-price-proof"><EvidenceTag value={trial?proof("trial","PDF 试装规则 · 单门与双开","R2 试装通过"):value} label={p.name}
+      onClick={jump?()=>manager.review(p.id,!!trial):undefined}/>
+      {pdf&&!trial&&!query.assembly&&(jump?<button type="button" aria-label="查看防雨顶 R2 试装规则"
+        onClick={e=>{e.stopPropagation();manager.review(p.id,true);}}>R2 试装</button>:<small>R2 试装</small>)}</span>;
+  }
+  if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:"装配核对",render:(_,r)=>badge(r.p,true)});
   columns.push(
     {key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)}/>},
     {key:"config",label:"配置属性",render:(_,r)=><Rule {...common(r)}/>},
@@ -143,7 +163,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
               if(p)manager.batch?manager.toggle(id):open(p,trigger);
             }}/>:
           <div className="pc-scroll" ref={grid}><div className="price-grid" aria-label={priceLabels[kind]}>
-            {ordered.map(r=><GridCard key={r.id} {...common(r)} rate={hidden?null:rate(r.p)}/>)}
+            {ordered.map(r=><GridCard key={r.id} {...common(r)} evidence={badge(r.p,false)} rate={hidden?null:rate(r.p)}/>)}
           </div></div>}
       </div>
     </div>

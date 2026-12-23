@@ -8,7 +8,7 @@ type Props = {
   caption:string;sort?:SortState;onSort:(state:SortState)=>void;top:number;pin:string;
   onScroll:(top:number)=>void;onOpen:(id:string,target:HTMLElement)=>void;
 };
-const portions:Record<string,number>={name:42,spec:22,price:9,cabinet:18,config:9};
+const portions:Record<string,number>={name:42,spec:22,price:9,cabinet:18,config:9,assembly:11};
 const clamp=(id:string,w:number)=>Math.min(520,Math.max(minimum[id],Math.round(w)));
 
 export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,pin,onScroll,onOpen}:Props) {

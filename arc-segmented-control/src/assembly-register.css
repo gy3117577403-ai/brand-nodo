@@ -1,0 +1,52 @@
+.ae-link,.ae-log button,.ae-retry,.ae-structures button{
+  display:inline-flex;align-items:center;gap:4px;font:inherit;line-height:1.45;padding:0;border:0;
+  background:transparent;color:inherit;cursor:pointer;max-width:100%;text-align:left;
+}
+.ae-evidence{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:520;
+  color:var(--text-secondary);white-space:nowrap;font-variant-numeric:tabular-nums;line-height:1.7}
+.ae-evidence::before{content:"";flex:none;display:block;width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.68}
+.ae-evidence[data-grade=confirmed]{color:light-dark(#087461,#7bd6bf);font-weight:610}
+.ae-evidence[data-grade=trial]{color:light-dark(#275eb2,#94bcff)}
+.ae-evidence[data-grade=partial],.ae-evidence[data-grade=draft],.ae-evidence[data-grade=missing]{color:light-dark(#975510,#fac481)}
+.ae-evidence[data-grade=issue]{color:light-dark(#b62a36,#ff969e)}
+.ae-evidence[data-grade=confirmed]::before,.ae-evidence[data-grade=trial]::before{opacity:1}
+.ae-link:hover .ae-evidence,.ae-log button:hover,.ae-structures button:hover{text-decoration:underline;text-underline-offset:3px}
+.ae-evidence-tip{display:block;max-width:min(330px,75vw);white-space:pre-line;line-height:1.6}
+.ae-empty{color:var(--text-secondary);opacity:.68}
+.ae-log,.ae-price-proof{display:flex;align-items:center;flex-wrap:wrap;gap:4px;color:var(--text-secondary);font-size:12px}
+.ae-log{flex-wrap:nowrap;justify-content:space-between}
+.ae-log button:first-child{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ae-log .md-range-edit{flex:none;display:grid;place-items:center;height:26px;width:26px;opacity:.75}
+.ae-log .md-range-edit svg{width:14px;height:14px}
+.ae-pdf-label{font-size:11px;font-weight:500;color:light-dark(#275eb2,#94bcff);margin-inline-start:7px}
+.cp-shell .cp-status[data-tone="blue"]{color:light-dark(#375a88,#b2ceef)}
+.ae-price-proof button[aria-label="查看防雨顶 R2 试装规则"]{background:none;border:0;padding:0;font:inherit;cursor:pointer;color:light-dark(#275eb2,#94bcff)}
+.ae-price-proof button[aria-label="查看防雨顶 R2 试装规则"]:hover{text-decoration:underline}
+.ae-price-proof small{color:light-dark(#275eb2,#94bcff);font-size:11px}
+.ae-retry,.ae-structures button{color:var(--focus)}
+.ae-structures{flex:1;overflow:auto;min-height:0;min-width:0;border-top:1px solid var(--md-rule)}
+.ae-structures table{width:100%;border-collapse:separate;border-spacing:0;text-align:left;font-size:13px;min-width:780px}
+.ae-structures th{position:sticky;top:0;background:var(--surface-muted);color:var(--text-secondary);font-weight:500;z-index:1}
+.ae-structures td,.ae-structures th{padding:11px 15px;border-bottom:1px solid var(--md-rule)}
+.ae-structures tr:hover td{background:var(--md-hover)}
+.ae-structures small,.ae-structures td:last-child{color:var(--text-secondary);font-size:12px}
+.ae-structures small{margin-left:6px}
+.ae-structures p{padding:32px;text-align:center}
+.cp-table th:nth-child(5){width:94px}
+.cp-table td:nth-child(5) small,.cp-shell .ae-money,.cp-shell .ae-units{display:block;font-size:12px;color:var(--text-secondary);margin-top:3px}
+.cp-shell .ae-money{font-variant-numeric:tabular-nums}
+.cp-shell .cp-tools [role=group][aria-label=物料范围] button{font-size:13px;white-space:nowrap}
+.cp-shell .cp-search{flex:1 1 140px;max-width:310px}
+.cp-shell .cp-table th:nth-child(4){width:106px}
+@media(max-width:1000px){
+  .cp-shell .cp-tools{gap:8px}
+  .cp-shell .cp-tools [role=group][aria-label=物料范围] button{padding-inline:6px}
+}
+@media(max-width:760px){
+  .cp-shell .cp-tools [aria-label=物料范围]{overflow-x:auto;max-width:100%}
+  .cp-shell .cp-tools .cp-total{display:none}
+  .cp-shell .cp-search{max-width:none}
+  .cp-table tr td:nth-child(5){grid-column:1;grid-row:3}
+  .cp-table tr td:nth-child(4){grid-column:2;grid-row:1}
+  .md-table td[data-label] .ae-link::before{color:var(--text-secondary);font-size:11px}
+}

@@ -94,7 +94,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const [simulation, setSimulation] = useState(false);
   const [definition,define]=useState(false);
   const [trial,setTrial] = useState(false);
-  const [review,showReview]=useState<{id?:string;scope?:string}>();
+  const [review,showReview]=useState<{id?:string;scope?:string;pdf?:boolean}>();
   const [explicit, setBatch] = useState(false);
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -190,7 +190,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
       {browsing && bom && <BomStudio info={info} scope={filter} close={()=>setBom(false)}/>}
       {browsing && simulation && <StandardPreview info={info} scope={filter} close={()=>setSimulation(false)}/>}
       {manage && definition && <DefinitionStudio kind={kind as ModelKind} close={()=>define(false)} saved={s=>{define(false);setNotice(s);}}/>}
-      {manage && !picking && review && <MountReviewLibrary open start={review} close={()=>showReview(undefined)}/>}
+      {manage && !picking && review && <MountReviewLibrary open start={review} close={()=>{showReview(undefined);window.dispatchEvent(new Event("nodo:review-closed"));}}/>}
       {manage && trial && <FitStudio toBom={(draft,close)=><BomStudio info={info} scope={draft.spec.model} trial={draft} close={close}/>} preferLock={kind==="auxiliary"} close={()=>setTrial(false)}/>}
       {batch && manage && <div className="mat-batch" role="group" aria-label="批量管理">
         {adding && <strong>加入{targetLabel}</strong>}
@@ -239,7 +239,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   return { tools, action, badge, notice:setNotice, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
     filter, setFilter, active, adding, batchMode, openDirectory,
     edit: (action:Action, row?:PriceRecord, launch?:Launch)=>setJob({action, rows:row?[row]:[],launch}),
-    review: (id?: string)=>showReview({id,scope:data.materialCatalog?.cabinetIndex[filter]?filter:undefined}),
+    review: (id?: string,pdf=false)=>showReview({id,pdf,scope:data.materialCatalog?.cabinetIndex[filter]?filter:undefined}),
     create: ()=>define(true), test: ()=>setTrial(true), standard: ()=>setSimulation(true),
     bom: ()=>setBom(true), rates: ()=>setRates(true),
     status: browsing ? progressField(filtered.filter(covers), current, data.items.some(row => row.priceHidden), filters) : null };

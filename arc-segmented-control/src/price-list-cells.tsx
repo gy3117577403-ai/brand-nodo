@@ -95,14 +95,14 @@ export function Actions({row,manager:m,manage,open,preview,info}:RowProps&Detail
   </div>;
 }
 
-export function GridCard({row,manager:m,open,info,rate}:RowProps&Detail&{rate:ReactNode}){
+export function GridCard({row,manager:m,open,info,rate,evidence}:RowProps&Detail&{rate:ReactNode;evidence?:ReactNode}){
   const {p}=row;
   return <Card className="price-card" title={p.name} description={[p.code,p.specification].filter(Boolean).join(" · ")}
     media={<div className="price-cover">
       <GridPoster key={posterKey(p)} item={p}/>
       {p.meshUrl&&<span className="price-3d-mark"><Box size={13}/>3D</span>}
     </div>}>
-    <div className="zone-card-row">{rate}<MaterialProgress item={p} info={info}/></div>
+    <div className="zone-card-row">{rate}{evidence}<MaterialProgress item={p} info={info}/></div>
     <MaterialTags item={p} info={info}/>{m.badge(p)}
     <button type="button" className="price-card-target" aria-label={(m.batch?"选择 ":"查看 ")+[p.name,p.code,p.specification].join(" ")}
       aria-pressed={m.batch?m.selected.includes(p.id):undefined}

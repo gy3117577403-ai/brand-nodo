@@ -1,3 +1,4 @@
+import {confirmed,proofLabels,statusFor} from "./assembly-evidence";
 import {assemblyIndex,type Child} from "./welded-assemblies";
 import {useEffect, useMemo, useState} from "react";
 import {materialRequest, type MaterialCatalog} from "./price-library-api";
@@ -15,6 +16,7 @@ import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sorta
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
 export type Directory = Record<Type, Entry[]> & {
+  roofSample?:{id:string;scopes:string[]};
   hingeJointRule?:import("./hinge-layout").HingeJoint["rule"];
   foamRule?:import("./ae-linkage").FoamRule;
   doorBraceRule?:import("./door-brace").DoorBraceRule;
@@ -85,10 +87,10 @@ export type Filter = {
 };
 export const clearFilter:Filter={scopes:[],places:[],kind:"",group:"",status:"",query:"",advanced:{}};
 export const stateOrder:State[]=["issue","missing","draft","pending","undefined","disabled","reference","confirmed"];
-export const basicStates = ["","pending","draft","confirmed","issue"];
-export const moreStates = ["missing","undefined","disabled","reference"] as const;
+export const basicStates = ["confirmed","trial","pending","issue",""];
+export const moreStates = ["draft","missing","undefined","disabled","reference"] as const;
 export function cleanFilter(f:Filter,d:Directory) {
-  return {...f,group:["","related","reference",...d.groups.map(v=>v.id)].includes(f.group)?f.group:"",
+  return {...f,group:["","related","reference","structure",...d.groups.map(v=>v.id)].includes(f.group)?f.group:"",
     places:unique(f.places.flatMap(id=>d.formerPlaces?.[id]??[id])).filter(id=>
       id.startsWith("parent:")||d.places.some(r=>r.id===(leafId(id)?"door":id)))};
 }
@@ -169,9 +171,9 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   const foam=structural(d.foamRule,doorPlaces,"密封条 PU 现场发泡 发泡条 R6 门板内侧");
   const brace=structural(d.doorBraceRule,doorPlaces,"门板加强件 门内带孔安装条 外门板焊接 排孔 接地孔 端孔");
   const outer=structural(d.outerDoorRule,doorPlaces,"柜门 门缝 板厚 单门 双门 双开门 开门顺序");
-  const weld=structural(d.studRule,["back"],(d.studRule?.host??"")+" 安装板组件 背板 M8x32 M8*32");
-  const post=structural(d.innerPostRule,["left","right","inner"],"内门组件 内门板 立柱03 03.01 Z形 M6x16 M6*16");
-  const ground=structural(d.earthRule,["left","right"],"柜内安装件 左侧板 右侧板 接地螺柱 接地螺钉 M6x14 M6*14");
+  const weld=structural(d.studRule,["back"],(d.studRule?.host??"")+" 安装板组件 背板 M8×32 M8x32 M8*32");
+  const post=structural(d.innerPostRule,["left","right","inner"],"内门组件 内门板 立柱03 03.01 Z形 M6×16 M6x16 M6*16");
+  const ground=structural(d.earthRule,["left","right"],"柜内安装件 左侧板 右侧板 接地螺柱 接地螺钉 M6×14 M6x14 M6*14");
   const {byParent,hidden}=assemblyIndex(list);
   const matchesChild=new Set<string>();
   if(query)for(const [key,children] of byParent){
@@ -196,7 +198,9 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
       (f.scopes.includes("unbound")&&!s.item.targets?.length);
   const candidates=eligible.filter(s=>!f.places.length||positions(s).some(r=>f.places.includes(r.id)));
   const matches=candidates.filter(fitsScope);
-  const withState=(s:Subject)=>!f.status||f.status===s.state;
+  const proofs=new Map(list.map(s=>[s.key,statusFor(s,d)]));
+  const grade=(s:Subject)=>proofs.get(s.key)!.grade;
+  const withState=(s:Subject)=>!f.status||f.status===grade(s);
   const inGroup=(s:Subject)=>related?!isMain(s):isMain(s)&&(!f.group||
     (f.group==="reference"?s.item.selectable===false:group(s)?.id===f.group));
   const count=(rows:Subject[])=>unique(rows.map(r=>r.item.id)).length;
@@ -228,27 +232,26 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
       [r,...leaves.map(l=>({...l,color:r.color,active:r.active}))]:[r])
     .map(r=>({...r,count:atBoard.get(r.id)?.size??0}));
   const counts:Record<string,number>={};
-  const counted=related?candidates.filter(isMain):matches.filter(withState);
+  const counted=related?candidates.filter(isMain):matches;
   for(const g of d.groups)counts[g.id]=count(counted.filter(s=>isMain(s)&&group(s)?.id===g.id));
   counts[""]=count(counted.filter(isMain));
   counts.reference=count(counted.filter(s=>isMain(s)&&s.item.selectable===false));
   counts.related=count(candidates.filter(s=>!isMain(s)));
-  if(flat)counts.base=(counts.base??0)+1;
+  counts.structure=[d.entryRule,d.flatEntryRule,d.studRule,d.earthRule,d.innerPostRule,d.outerDoorRule,d.doorBraceRule,d.foamRule,d.foamRule?.meeting,d.roofSample,d.hingeJointRule,d.wallRule,d.liftingRule].filter(Boolean).length;
   const flatEntryRule=flat&&(f.group==="base"||!f.group&&!!query)?d.flatEntryRule:undefined;
-  if(entry)counts.base=(counts.base??0)+1;
+
   const entryRule=entry&&(f.group==="base"||!f.group&&!!query)?d.entryRule:undefined;
   const foamRule=foam&&(f.group==="door"||!f.group&&!!query)?d.foamRule:undefined;
-  if(outer||brace||foam)counts.door=Number(!!foam)+(counts.door??0)+Number(!!outer)+Number(!!brace);
+
   const doorBraceRule=brace&&(f.group==="door"||!f.group&&!!query)?d.doorBraceRule:undefined;
   const outerDoorRule=outer&&(f.group==="door"||!f.group&&!!query)?d.outerDoorRule:undefined;
-  if(post)counts.inner=(counts.inner??0)+1;
+
   const innerPostRule=post&&(f.group==="inner"||!f.group&&!!query)?d.innerPostRule:undefined;
-  if(weld)counts.mount=(counts.mount??0)+1;
-  if(ground)counts.inside=(counts.inside??0)+1;
+
   const studRule=weld&&(f.group==="mount"||!f.group&&!!query)?d.studRule:undefined;
   const earthRule=ground&&(f.group==="inside"||!f.group&&!!query)?d.earthRule:undefined;
   const pool=matches.filter(inGroup);
-  const totals=Object.fromEntries(["",...stateOrder].map(k=>[k,count(pool.filter(s=>!k||s.state===k))]));
+  const totals=Object.fromEntries(["","trial",...stateOrder].map(k=>[k,count(pool.filter(s=>!k||grade(s)===k))]));
   const progress=pool.filter(s=>s.ready);
   const rows=[...groupItems(pool.filter(withState))].map(([id,visible])=>{
     const cases=all.get(id)!;
@@ -259,7 +262,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
     // Always obtain the complete applicable range, independently of the active queue.
     const models=unique(cases.filter(isMain).map(modelCode));
     const badges=p.targets?.includes("*")?["*",...models]:models;
-    const confirmed=cases.filter(s=>s.ready&&s.state==="confirmed").length;
+    const accepted=cases.filter(confirmed).length;
     const problems:string[]=[];
     if(!p.meshUrl)problems.push("缺少三维模型");
     if(isMain(first)&&p.selectable!==false){
@@ -269,14 +272,14 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
       if(!first.current&&first.entry.history.length)problems.push("模型或规则已更新，需重新核对");
       if(evidence.facts?.[first.key]?.error)problems.push(evidence.facts[first.key].error!);
     }
-    return {id,first,p,cases,visible,confirmed,locations,badges,problems,
+    return {id,first,p,cases,visible,confirmed:accepted,locations,badges,problems,
       kit:first.ready?byParent.get(p.id):undefined,child:undefined as Child|undefined,
       title:partTitle(p),place:locations.map(x=>x.name).join(" / "),
-      cabinet:models.map(name).join(" / "),status:states[first.state]};
+      cabinet:models.map(name).join(" / "),status:proofLabels[grade(first)]};
   });
   const ordered=queueFor(sortDataTableRows(rows,sort??null).flatMap(r=>r.visible));
   const pending=ordered.filter(s=>canReview(s)||(s.ready&&s.state===f.status&&["issue","missing"].includes(f.status)));
-  return {rows,foamRule,doorBraceRule,outerDoorRule,entryRule,flatEntryRule,innerPostRule,studRule,earthRule,matchesChild,ordered,pending,pool,progress,done:progress.filter(s=>s.state==="confirmed").length,
+  return {rows,roofSample:d.roofSample,foamRule,doorBraceRule,outerDoorRule,entryRule,flatEntryRule,innerPostRule,studRule,earthRule,matchesChild,ordered,pending,pool,progress,proofs,done:progress.filter(confirmed).length,trialCount:progress.filter(s=>grade(s)==="trial").length,
     counts,totals,name,related,options,design:model?.[1],sample,independent:count(progress),reference:count(pool.filter(r=>r.item.selectable===false))};
 }
 export type View=ReturnType<typeof makeDirectory>;

@@ -22,12 +22,14 @@ import {measureRoof} from "./cabinet-measure";
 import {difference,isLock} from "./assembly-choices";
 import {tubeId,pinId} from "./assembly-structure";
 import {purchasePatch} from "./purchase-selection";
+import {useRegister,forItem} from "./assembly-register";
+import {chosenProof,proof} from "./assembly-evidence";
 import {materialsChanged} from "./material-management";
 import {errorText} from "./standard-config";
 import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from "./cabinet-selection";
 import Button from "./arc/button/button";
 
-type Catalog={foamRule?:Directory["foamRule"];doorBraceRule?:Directory["doorBraceRule"];wallRule?:Directory["wallRule"];flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
+type Catalog={registry?:Directory;foamRule?:Directory["foamRule"];doorBraceRule?:Directory["doorBraceRule"];wallRule?:Directory["wallRule"];flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
   const purchase=kind==="auxiliary"?d:undefined;
   const [catalog,setCatalog]=useState<Catalog>();
@@ -61,7 +63,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
             throw Error("目录正在更新，请重新读取物料。");
           return current?{...r,...current,standard:r.standard}:{...r,applicable:false};
         });
-        const next={foamRule:registry?.foamRule,doorBraceRule:registry?.doorBraceRule,wallRule:roofMount?registry?.wallRule:undefined,flatEntryRule:roofMount?registry?.flatEntryRule:undefined,entryRule:roofMount?registry?.entryRule:undefined,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
+        const next={registry,foamRule:registry?.foamRule,doorBraceRule:registry?.doorBraceRule,wallRule:roofMount?registry?.wallRule:undefined,flatEntryRule:roofMount?registry?.flatEntryRule:undefined,entryRule:roofMount?registry?.entryRule:undefined,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
         setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
     return ()=>ac.abort();
@@ -83,7 +85,17 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     if(brace)list.splice(Math.max(0,list.findIndex(e=>e.category===brace.category)),0,brace);
     return list;
   },[current,d,replaceId,kind,roofMount]);
-  return {entries,records:current?.records,sheet:current?.sheet,error,retry};
+  const {book,failed,reload}=useRegister(current?.records,current?.info,visible,current?.registry);
+  const annotated=useMemo(()=>{
+    const scope=d.model==="AE-101"?d.model+":"+d.doorHinge:d.model;
+    return entries.map(e=>{
+      const sets=book?.rows.get(e.p.id);
+      const saved=sets?.get(scope)??sets?.get("reference")??(sets?proof("undefined"):forItem(book,e.p,d.model));
+      const value=chosenProof(e,scope,saved,book?.directory.roofSample);
+      return {...e,proof:!book&&!failed&&!e.brace&&!e.foam&&!e.bottom?proof("unknown","","…"):value};
+    });
+  },[entries,book,failed,d.model,d.doorHinge]);
+  return {entries,annotated,failed,reload,records:current?.records,sheet:current?.sheet,error,retry};
 }
 
 export type Change = Partial<CabinetDraft>;

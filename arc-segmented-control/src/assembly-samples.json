@@ -1,0 +1,214 @@
+{
+  "sources": {
+    "wall": {
+      "test": "背板四角定位与离墙距离",
+      "pending": "小壁挂件对应关系、紧固件待核",
+      "date": "2026-12-23"
+    },
+    "lift": {
+      "test": "吊环与加强板联动",
+      "pending": "孔位、锁紧和承载能力待核",
+      "date": "2026-12-22"
+    },
+    "joint": {
+      "test": "动静铰链与插销联动",
+      "pending": "零间隙、凸焊贴合与插销供货待核",
+      "date": "2026-12-23"
+    },
+    "box": {
+      "test": "资料盒 15 组定位复核",
+      "pending": "固定工艺仍需核对",
+      "date": "2026-12-22"
+    },
+    "lock": {
+      "test": "门锁数量与互斥",
+      "pending": "双开门 35 mm 待核",
+      "date": "2026-12-22"
+    },
+    "replacement": {
+      "test": "替代锁互斥与定位",
+      "pending": "仅验证替换，锁舌和开孔待核",
+      "date": "2026-12-22"
+    },
+    "inside": {
+      "test": "内门与立柱联动",
+      "pending": "109 mm 焊点待核，双门仅核空间",
+      "date": "2026-12-22"
+    }
+  },
+  "items": {
+    "30102000002": {
+      "group": "lock",
+      "stamps": {
+        "AE-101:left": "fbb03b06072405dcf3e26df98206b43d7e340560155a93c3aaec3764df378db9",
+        "AE-101:right": "6c381c77bb3e646889d43c6e06c22a56a6b5ba036f4434fe133f672385026261",
+        "AE-202": "80d151ce89e921546ed31a31ff4c782aa7f5e586591292f0f75195533659f5e1"
+      }
+    },
+    "30209000001": {
+      "group": "joint",
+      "stamps": {
+        "AE-101:left": "10dc639867c2c20b734129ac0b9628d49d6548209f5438b20ce97972035d06b7",
+        "AE-101:right": "02bfc1cfcab3bed96e7f0f7fd4872d7e3d796c7117ad37fdb98390f21755f7fb",
+        "AE-202": "aad46daa6a82631d17d3e7d2c80bb02653e44bef8c0c69290e91f7b6040286f6"
+      }
+    },
+    "30209000002": {
+      "group": "joint",
+      "stamps": {
+        "AE-101:left": "232e00db0747aa46aa0f72d14ff5844e0b5744de9cc54c9729e2bbff106074f2",
+        "AE-101:right": "9d635e5cea844a3a76a6a424e394d03bb8fc24a65121f484e2ffd061c546ed3e",
+        "AE-202": "7a1e8532851bcb010d0ac28214839b2628367a6b3f53f28e39bb9b2f551b48cb"
+      }
+    },
+    "30315000020": {
+      "group": "lift",
+      "stamps": {
+        "AE-101:left": "4fa7a7d62b3b1ae36e9da1be33e2b8d1a9bc8f233c99bc8028ceb6d167cccd6a",
+        "AE-101:right": "02e6254fad31bc2ebc15f18b8ae3c0e3f0a770a8b7e480ea5afb19703228c4b3",
+        "AE-202": "01419ef924ff26e66d2513947139bdd04ccc164e93760f476a8f6dbae0505b45"
+      }
+    },
+    "AE04.600.800.02": {
+      "group": "inside",
+      "stamps": {
+        "AE-101:left": "b74a768b83c8e87cb823c16847aa0702977f4e45fae5ce20b75f4aa160a0fbd8",
+        "AE-101:right": "c6b92b9d08b8c136933f17540ad34bc5c2159eae83f5589e2015879c1ee19963"
+      }
+    },
+    "AE04.600.800.03": {
+      "group": "inside",
+      "stamps": {
+        "AE-101:left": "5180c22841a80f47d8bb3a3d203cab5f7e86ad438da457f6b834af52f0cf3315",
+        "AE-101:right": "2caf06b8adbad65b6bbcbc6b4fa4f9ad3ff954cce0e14eaf5c565f1cafcb59eb"
+      }
+    },
+    "AE04.600.800.03.01": {
+      "group": "inside",
+      "stamps": {
+        "AE-101:left": "238ecfed151a616a42e1ed62492ad4d8cc8249b51410c7dbbf25856bd2b34902",
+        "AE-101:right": "4c54f58dd9751dfd2aea7c42d2146258343f63b1aca5cda4997a5cf6930b1471"
+      }
+    },
+    "FJ.A4": {
+      "group": "box",
+      "stamps": {
+        "AE-101:left": "5f93036f6440d0edfc13901557ce0cbb7b05ef4f01e80ea589e8ddf3d3469f2f",
+        "AE-101:right": "9a8522942869b00fb1db4886d002aed801bbca72070f54efe7a468363bdcab39",
+        "AE-202": "f117364d0c018c0dd353612e635362041204ed208632ddc02ffe6d016321749a"
+      }
+    },
+    "FJ.AE.DHJQB.50": {
+      "group": "lift",
+      "stamps": {
+        "AE-101:left": "90ff2270bbf8dbc624676990246532e4d0a7ccfb01c3f6b9cdbfbe251ea75a5e",
+        "AE-101:right": "9d08e397f87eae85e75da7000a7cc1bdf3f1f29346ed7e7164d6fcfa92185fcc",
+        "AE-202": "3b5d42227539c8a96e31332cf76ff7260e5913d7333ba7479966b5ca44a70b6c"
+      }
+    },
+    "FJ.AE.HDXBGJ": {
+      "group": "wall",
+      "stamps": {
+        "AE-101:left": "08c0eeda44da69ba9544318dd842b91b736fe74909e7b6c648608373998d36ee",
+        "AE-101:right": "c130e4cf5ac7228b07c2b9d194e7f6a4ecbec6ce690d4adc833bbe0370a78430",
+        "AE-202": "006d17c26a6854bc01a1ab8881033ff4654bc7be63d4a6ad313a215377a046d4"
+      }
+    },
+    "FJ.AE.HDXBGJ.40": {
+      "group": "wall",
+      "stamps": {
+        "AE-101:left": "e1a7129f2af37d4d935c2390a246c34e562ce3a4fc535acfcc916916bd3fd450",
+        "AE-101:right": "5ef514328f08dab7e55e6aae054204ba3a0452e7a68ff0e2da1419ceec064fa5",
+        "AE-202": "1ac16f8aec27f0563899110c53ce2f172ffbcc16bab1dbb9995caad3aef00fa5"
+      }
+    },
+    "JN-ATT-010": {
+      "group": "box",
+      "stamps": {
+        "AE-101:left": "553cd894f73a03e80ab91c9282348662293447cd60d1ae389f93f1e3882a63b1",
+        "AE-101:right": "4d320242387d443cb5d6feeef5b3b23e903af5f5c8490311bb89232cfdab3d49",
+        "AE-202": "4caa98886bb68dc8150afd4fcd34f2d1af267e11df94729b613845b549914731"
+      }
+    },
+    "JN-ATT-010-SS": {
+      "group": "box",
+      "stamps": {
+        "AE-101:left": "05137281eb6090fe0da13ff6e65ac5b8377c37d19cd124f8e27835fe1858eedb",
+        "AE-101:right": "a7896c33cc4c4ae41da10c8df045dc385465a3ce03de1e5fe10b97a2464bbddf",
+        "AE-202": "538a36852c972f876575f485fdd67598457be8f21a00afc430e72f011bb0a5ff"
+      }
+    },
+    "JN-ATT-011": {
+      "group": "box",
+      "stamps": {
+        "AE-101:left": "93e148d3723da9e4b59d4161c0a5e20a865f2d0a9e06e66923d8eff1e091839e",
+        "AE-101:right": "3e33edcb71c52744d1c486b50099ac82ad4c042e81fa2e85e5a1ab7897cfc437",
+        "AE-202": "e567b027a30fb046e375699a2b9a2a2123517a44f19afe2968ab24c4d188f5b6"
+      }
+    },
+    "JN-ATT-011-SS": {
+      "group": "box",
+      "stamps": {
+        "AE-101:left": "66549f8e95b8449fa4816d8d8a1a970b683cbefe420cf4fc00e27bea8aaff6f9",
+        "AE-101:right": "4e8d5d36ac0ff96802bb7e691f67eda88f6954644ec9a1978784327123838bdd",
+        "AE-202": "b95de5f7ffd3e838da0749df4bfe19e4edc4fd07f55d5076b4f419083e457c6e"
+      }
+    },
+    "JN-ATT-026": {
+      "group": "wall",
+      "stamps": {
+        "AE-101:left": "cd887a552b0d96d1496500d3f31a947590f9163def9bcc2da17d9d88f2cd7f18",
+        "AE-101:right": "ce9a29246c163a2eda8942ff25a811b19ae950f6b84777d2e716714b1949eace",
+        "AE-202": "8be9e876d8f5c7be0a4a9f931dd26b27c4674cf2fc39bf0c94437cffa8e83b9f"
+      }
+    },
+    "JN-MS705-1-STAINLESS": {
+      "group": "replacement",
+      "stamps": {
+        "AE-101:left": "0640c36ed4fca3185dc35edd1b5fbdc8f07db81f41aff7dfb95008b5b09e2b76",
+        "AE-101:right": "bbdc49c5f9321a1ee39b0618575e393fc89e8660747ee4d3507aeaae4e20de00",
+        "AE-202": "40f6ed1dda409abb5eb46d175442cac6b7b6a76aa5105c8ad551dc9c13d35ea9"
+      }
+    },
+    "JN-MS705-1-STEEL": {
+      "group": "replacement",
+      "stamps": {
+        "AE-101:left": "1c2dd443ebff6ad71bde347017c95111283fbdd4a4217f7db0cbc598cfb888a6",
+        "AE-101:right": "dd98d2336f87e7f4bc95b68dfd4c9f2d64a8a71d61243901efb0e580a2c111ca",
+        "AE-202": "8605db8f74722bf178800f1fbe7d2ad5912b93f247a7fb39749da6c023878d68"
+      }
+    },
+    "JN-MS713-3A-STAINLESS": {
+      "group": "replacement",
+      "stamps": {
+        "AE-101:left": "cd51ef00588fcc7184451aaed2455069de29f1ef444b5621211567de1b2365d3",
+        "AE-101:right": "b9702f4a7fb0850378ccbc5acf1ce76f352cf2347daab2ae05211d120cbc0b3c",
+        "AE-202": "6639fcc3c11e4723b3348c432975283370b7c08b7538bb50b29817330df70488"
+      }
+    },
+    "JN-MS713-3A-STEEL": {
+      "group": "replacement",
+      "stamps": {
+        "AE-101:left": "91919453daa9a1231cff9bed4b6c540e444f05449ce3a551145400a464fd6d7f",
+        "AE-101:right": "b607959b30a85d77661275f0ce5a14b6aa150f8beef6f06b6f28804c70145950",
+        "AE-202": "81f27cd453bf91b46161552683d6caf1e90a4b320651c127cd17c70bbd3709e1"
+      }
+    },
+    "JN-MS830-STAINLESS": {
+      "group": "replacement",
+      "stamps": {
+        "AE-101:left": "693474aa4b2f77b68f26ce2f9ed1cbb8538ce2ed65c42614914e0a9c64e3b42b",
+        "AE-101:right": "0d871334d1a6c8784b4b1102a44d2538a8db35e69ca77f3f2812c22f63a07885",
+        "AE-202": "d8b4914b579ac51f960a68969f41db94ccb000a17c9adb85ff4f9671c08db7ac"
+      }
+    },
+    "JN-MS830-STEEL": {
+      "group": "replacement",
+      "stamps": {
+        "AE-101:left": "d672f7caca0e0595d34d7e6f6e5fd85b15cb8d87495e934aea2162d78944b874",
+        "AE-101:right": "a8579cde8a4781384e8f3200331f86ed37fced8c023451445c11387fb56023d4",
+        "AE-202": "903e003bbd0b7cae4392c432004a39f703001fb0d641eab8364ff3f95f14c0e8"
+      }
+    }
+  }
+}
