@@ -144,9 +144,10 @@ export function preview(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],m
     const bore=o.mode==="screw"?o.bore:6;
     const g=panels?.groups.find(t=>sameFace(t.face,m.hand)&&a<t.bounds[2]+1&&c>t.bounds[0]-1&&b<t.bounds[3]+1&&e>t.bounds[1]-1);
     const hole=manual.find(t=>sameFace(t.face,m.hand)&&hit(t.u,t.v,t.type==="circle"?t.diameter:t.width,t.type==="circle"?t.diameter:t.height));
+    const lockMargin=s.model==="AE-202"&&m.hand==="right"&&foam?.foamRule?.meeting?.rightOpen?18:margin;
     const issue=m.issue||(invalid?"仅支持原图四点定位，请恢复试装位置和点距":
       !eligible(o.rule,s)?"安装规则不适用":
-      Math.min(a,b,width-c,height-e)<margin?"靠近折边或密封带":
+      Math.min(a,b,height-e)<margin||width-c<lockMargin?"靠近折边或密封带":
       [inset,width-(panels?.brace.seam??inset+(s.model==="AE-202"?35:0))].some(t=>a<t+7&&c>t-7)&&b<height-(panels?.brace.end??30)&&e>(panels?.brace.end??30)?"与门内弯角件重叠":
       o.dx+bore>m.size[0]||o.dy+bore>m.size[1]||Math.min(o.dx,o.dy)<=bore?"固定点超出盒体或间距不足":
       g?"与"+g.name+"重叠":hole?"与已有孔 "+hole.id+" 重叠":

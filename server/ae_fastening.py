@@ -196,8 +196,9 @@ def plan(sheet,core,manual,layout,parts,locks):
         w,h,d = b["size"]
         if not fit.applicable(opt["rule"],spec) or opt["rule"]["side"]!="inside":
             return "请核对门板内侧安装规则"
-        margin = min(x,y,width-X,height-Y)
-        if margin < edge and (margin < 0 or not hole_checks.fit_gap(b, "靠近折边或密封带", [width,height,edge])):
+        lock_edge = 18 if face == "door_right" and (foam.get("foamRule") or {}).get("meeting", {}).get("rightOpen") else edge
+        if (min(x,y,height-Y) < edge or width-X < lock_edge) and (
+                min(x,y,width-X,height-Y) < 0 or not hole_checks.fit_gap(b, "靠近折边或密封带", [width,height,edge])):
             return "靠近折边或密封带"
         inset = brace["inset"]
         latch = brace.get("seam", inset+(35 if spec["model"]=="AE-202" else 0))

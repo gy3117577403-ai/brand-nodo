@@ -3,7 +3,7 @@ import type { Rule } from "./fitting-layout";
 
 export type MeetingRule = typeof profile.foamSeamRule;
 export type FoamRule = typeof profile.foamRule & {meeting?:MeetingRule};
-export type FoamRun = {issue:string;length:number;pair?:{right:number;strip:number;total:number}};
+export type FoamRun = {issue:string;length:number;pair?:{right:number;strip:number;total:number;rightOpen?:boolean}};
 export const lapInset=(m:MeetingRule)=>(m.lapWidth+m.bend)/2;
 export const lapEnd=(m:MeetingRule)=>m.end-m.doorEnd;
 export type LinkSettings = typeof profile.defaults & {foamRule?:FoamRule;topAutomatic?:boolean;bottomAutomatic?:boolean;fixing?:import("./fixing-layout").Fixing};
@@ -17,7 +17,7 @@ export const automaticRod=(c:LinkSettings,side:FollowerRole)=>c[`${side}Automati
 export type Linkage = {
   followers?:FollowerSet&{parent:string;local:boolean;issue?:string};
   version:number; revision:number; settings:LinkSettings;
-  foam?:{manual?:boolean;loops?:number;perDoor?:number;left?:number;right?:number;strip?:number;endGaps?:number[];perUnit?:number;totalLength?:number;issue?:string}|null;
+  foam?:{manual?:boolean;loops?:number;openRuns?:number;perDoor?:number;left?:number;right?:number;strip?:number;endGaps?:number[];perUnit?:number;totalLength?:number;issue?:string}|null;
   drive?:{id:string;rule:Rule;x:number;y:number;shaft:number}|null;
 };
 export type RodResult = {
@@ -122,12 +122,49 @@ export function trialPath(width:number,height:number,trial:FoamRule,double:boole
   }
   const length=2*(w+h)+(Math.PI/2-2)*(n*outer+(4-n)*seam)+n*(d+sum/192-blend);
   if(double&&trial.meeting){
-    const right=length+2*(inset-trial.meeting.rightInset),strip=height-2*lapEnd(trial.meeting);
+    const {rightInset,rightOpen}=trial.meeting,strip=height-2*lapEnd(trial.meeting);
+    // The open run has two horizontal terminals and only the hinge-side corners.
+    const right=rightOpen?2*(width-inset-outer-blend-rightInset+sum/192)+Math.PI*outer+height-2*(edge+outer)
+      :length+2*(inset-rightInset);
     if(strip<=0)return {issue:"左门搭边长度不足",length:0};
-    return {issue:"",length,pair:{right,strip,total:length+right+strip}};
+    return {issue:"",length,pair:{right,strip,total:length+right+strip,rightOpen}};
   }
   return {issue:"",length};
 }
+export function walkFoam(width:number,height:number,c:LinkSettings,seamSide:"left"|"right"|undefined,
+    section:(x:number,z:number,nx:number,nz:number)=>void){
+  const rule=c.foamRule,inset=rule?.inset??c.inset;
+  // On the right door the free edge is local X=0. Start at the lower
+  // terminal and walk around the hinge side to the upper terminal.
+  const open=seamSide==="left"&&rule?.meeting?.rightOpen;
+  const stop=rule?.meeting?.rightInset??inset;
+  if(open)section(stop,inset,0,-1);
+  for(const i of open?[3,0]:[0,1,2,3]){
+    const left=i===1||i===2,top=i<2;
+    const sx=left?1:-1,sz=top?-1:1;
+    const datumX=left?0:width,datumZ=top?height:0;
+    const outer=rule&&seamSide!==(left?"left":"right")?rule:undefined;
+    const r=outer?.outer??rule?.seam??c.corner,edge=outer?.edge??inset;
+    const sideInset=left&&seamSide==="left"&&rule?.meeting?rule.meeting.rightInset:inset;
+    const cx=datumX+sx*(sideInset+r),cz=datumZ+sz*(edge+r);
+    function transition(j:number){
+      if(!outer)return;
+      const t=j/20,delta=inset-edge;
+      const slope=6*delta*t*(1-t)/outer.blend,inv=1/Math.hypot(1,slope);
+      section(cx+sx*outer.blend*t,datumZ+sz*(edge+delta*t*t*(3-2*t)),sx*slope*inv,-sz*inv);
+    }
+    if(i%2)for(let j=20;j>0;j--)transition(j);
+    for(let j=0;j<=12;j++){
+      if(!rule&&j===0&&(i%2===0?height:width)===2*(inset+r))continue;
+      const angle=(i+j/12)*Math.PI/2,dx=Math.cos(angle),dz=Math.sin(angle);
+      section(cx+r*dx,cz+r*dz,dx,dz);
+    }
+    if(!(i%2))for(let j=1;j<=20;j++)transition(j);
+  }
+  if(open)section(stop,height-inset,0,1);
+  return !!open;
+}
+
 export function foamPath(width:number,height:number,c:LinkSettings,double=false):FoamRun {
   if(c.foamRule)return trialPath(width,height,c.foamRule,double);
   const w=width-2*c.inset,h=height-2*c.inset,r=c.corner;

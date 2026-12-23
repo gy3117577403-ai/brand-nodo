@@ -178,8 +178,9 @@ def documents(bill,mesh,scene,sheet):
             usage=sheet.get("linkage",{}).get("foam")
             if area=="门板" and foam and usage and "strip" in usage:
                 seam=foam["meeting"]
+                right_label="右三边" if seam.get("rightOpen") else "右圈"
                 note=(f'PU R{seam["radius"]} · 外角 R{foam["outer"]} / 过渡 {foam["blend"]} · 中缝距边 左 {foam["inset"]} / 右 {seam["rightInset"]} mm'
-                      f'    左圈 {usage["left"]:.2f} · 右圈 {usage["right"]:.2f} · 左搭边纵条 {usage["strip"]:.2f}'
+                      f'    左圈 {usage["left"]:.2f} · {right_label} {usage["right"]:.2f} · 左搭边纵条 {usage["strip"]:.2f}'
                       f' · 合计 {usage["perUnit"]:.2f} mm/台 · 两端衔接及压缩待核')
             elif area=="门板" and foam and usage:
                 path=(f'PU R{foam["radius"]} · 外角 R{foam["outer"]} · 距边 {foam["inset"]}，端部 {foam["edge"]}，'

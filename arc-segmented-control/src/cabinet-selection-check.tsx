@@ -183,14 +183,15 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     const dual=sheet.spec.model==="AE-202";
     const calc=trialPath(dual?(sheet.spec.width-10)/2:sheet.spec.width-5,sheet.spec.height-6,rule,dual);
     if(!cfg?.foam||!cfg.foamRule||cfg.foamRule.revision!==rule.revision||cfg.foamRule.family!==rule.family||
-      !route||route.issue||route.loops!==count||qty!==count||!!route.manual===!!input.restoreFoam||
+      !route||route.issue||route.loops!==(calc.pair?.rightOpen?1:count)||
+      (route.openRuns??0)!==(calc.pair?.rightOpen?1:0)||qty!==count||!!route.manual===!!input.restoreFoam||
       (calc.pair?cfg.foamRule.meeting?.revision!==rule.meeting?.revision||
         !route.left||!route.right||!route.strip||Math.abs(route.left-calc.length)>.0051||
         Math.abs(route.right-calc.pair.right)>.0051||Math.abs(route.strip-calc.pair.strip)>.0051:
         !route.perDoor||Math.abs(route.perDoor-calc.length)>.0051||route.strip!=null)||
       !route.perUnit||Math.abs(route.perUnit-(calc.pair?.total??count*calc.length))>.0051||
       calc.issue||selected||installed.length)
-      problems.add(route?.issue||calc.issue||"密封条的版次、轨迹或圈数已变化，请重新试装。");
+      problems.add(route?.issue||calc.issue||"密封条的版次、轨迹或用量已变化，请重新试装。");
     for(const reason of sheet.structurePlan?.panels?.issues??[])if(reason.includes("密封"))problems.add(reason);
     if(calc.pair)for(const lock of sheet.lockPlan??[])if(lock.issue?.includes("密封"))problems.add(lock.kind+" · "+lock.issue);
   }else if(input.entry.brace){

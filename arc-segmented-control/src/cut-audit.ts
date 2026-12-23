@@ -1,3 +1,4 @@
+import {walkFoam} from "./ae-linkage";
 import {opening} from "./fitting-panel";
 import {stockCuts} from "./lock-pattern";
 import {ventHoles} from "./panel-layout";
@@ -56,6 +57,19 @@ export function inSeal(q:Operation,b:Pick<Board,"width"|"height">,foam:NonNullab
     return Math.hypot(Math.max(0,x),Math.max(0,y))+Math.min(0,Math.max(x,y))-corner;
   };
   const ring=outline(q);
+  if(q.face==="door_right"&&foam.foamRule?.meeting?.rightOpen){
+    // The active door is mirrored in board coordinates. Use both swept
+    // edges, joining them only at the two flat ends of the open seal.
+    if(!ring.length)return false;
+    const outer:Pt[]=[],inner:Pt[]=[],r=foam.foamRule.radius;
+    walkFoam(b.width,b.height,foam,"left",(x,z,nx,nz)=>{
+      outer.push({x:b.width-x-r*nx,y:z+r*nz});
+      inner.push({x:b.width-x+r*nx,y:z-r*nz});
+    });
+    const band=outer.concat(inner.reverse());
+    return inside(ring[0],band)||inside(band[0],ring)||ring.some((p,i)=>band.some((v,j)=>
+      intersects(p,ring[(i+1)%ring.length],v,band[(j+1)%band.length])));
+  }
   if(inside({x:inset,y:b.height/2},ring))return true;
   return ring.some((p,i)=>{
     const r=ring[(i+1)%ring.length],n=Math.ceil(gap(p,r)/Math.max(radius,1));

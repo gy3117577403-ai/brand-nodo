@@ -121,15 +121,19 @@ def register_foam(db, company, actor, now):
     return _register_structure(db, company, actor, now, rule, foam_registered)
 
 
+FOAM_SEAM_V1 = (1, "134b2d6396c1e907d7bee25c001f9089745b694fb9db3145f1b7457400f377c4")
+
+
 def foam_seam_registered(db, company):
-    return _structure_rule(db, company, AE_PROFILE["foamSeamRule"], "双开门中缝发泡")
+    return _structure_rule(db, company, AE_PROFILE["foamSeamRule"], "双开门中缝发泡",
+                           previous=(FOAM_SEAM_V1,))
 
 
 def register_foam_seam(db, company, actor, now):
     rule = AE_PROFILE["foamSeamRule"]
     base, door = foam_registered(db, company), outer_door_registered(db, company)
     need(base and door and rule["scopes"] == ["AE-202"] and rule["pending"]
-         and rule["radius"] == base["radius"] == 6 and rule["rightInset"] == 15
+         and rule["radius"] == base["radius"] == 6 and rule["rightInset"] == 15 and rule["rightOpen"] is True
          and rule["lapWidth"] == door["lap"] and rule["doorEnd"] == door["endGap"]
          and rule["lapWidth"] - rule["bend"] >= 2*rule["radius"]
          and rule["seat"] == door["lapDepth"] - door["standardGauge"]

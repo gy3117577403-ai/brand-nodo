@@ -294,7 +294,9 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         leaf=face.startswith("door")
         if face=="door_right" and not dual:
             return "柜型已变化，请重选门板"
-        if min(x,z,w-X,h-Z)<(margin if leaf else 12):
+        edge = margin if leaf else 12
+        lock_edge = 18 if face == "door_right" and (foam.get("foamRule") or {}).get("meeting", {}).get("rightOpen") else edge
+        if min(x,z,h-Z)<edge or w-X<lock_edge:
             return "靠近折边或密封带"
         if vent and face in ("left","right") and fixture:
             # The side-board U datum is at the back. Inside parts are positioned from the front.

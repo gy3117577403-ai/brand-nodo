@@ -195,7 +195,7 @@ def locate(sheet, key, kind, size, rule, frame=None):
     if meeting and not big:
         half = max(half, meeting["plateWidth"]/2)
     seam = meeting["rightInset"] if meeting else cfg["inset"]
-    if cfg.get("foam") and (edge-half < seam+cfg["radius"] or
+    if cfg.get("foam") and ((not (meeting and meeting.get("rightOpen")) and edge-half < seam+cfg["radius"]) or
                             min(width-edge-radius, y-h/2, height-y-h/2) < cfg["inset"]+cfg["radius"]):
         checks.append("与发泡密封带重叠")
     out = dict(id=key, kind=kind, face=face, hand="right" if right else "left", rule=rule,
