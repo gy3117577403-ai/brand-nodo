@@ -18,8 +18,8 @@
       "name": "AE 箱铰链配件",
       "tiers": [
         {"below": 600, "single": 2, "double": 4},
-        {"minHeight": 600, "maxHeight": 1000, "single": 3, "double": 6},
-        {"above": 1000, "single": 4, "double": 8}
+        {"minHeight": 600, "maxHeight": 1200, "single": 3, "double": 6},
+        {"above": 1200, "single": 4, "double": 8}
       ]
     },
     {

@@ -1,10 +1,10 @@
 {
   "version": 1,
   "hingeJointRule": {
-    "family": "ae/door/hinge-joint", "revision": 1, "scopes": ["AE-101:left","AE-101:right","AE-202"],
+    "family": "ae/door/hinge-joint", "revision": 2, "scopes": ["AE-101:left","AE-101:right","AE-202"],
     "fixedCode": "30209000001", "tubeCode": "30209000002", "defaultLength": 25, "alternateLength": 21.2,
     "inside": 26, "pinDiameter": 4.9, "pinLength": 60, "trialOnly": true,
-    "tiers": [{"below":600,"single":2,"double":4},{"minHeight":600,"maxHeight":1000,"single":3,"double":6},{"above":1000,"single":4,"double":8}],
+    "tiers": [{"below":600,"single":2,"double":4},{"minHeight":600,"maxHeight":1200,"single":3,"double":6},{"above":1200,"single":4,"double":8}],
     "pending": ["门折边零间隙","凸焊贴合","插销供货"]
   },
   "wallRule": {

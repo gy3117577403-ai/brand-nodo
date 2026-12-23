@@ -15,7 +15,7 @@ import Button from "./arc/button/button";
 import Progress from "./arc/progress/progress";
 import type {SortState} from "./arc/sortable-data-table/sortable-data-table";
 import DirectoryTable from "./directory-table";
-import {StructureIndex} from "./assembly-structure-index";
+import {hingeBand,StructureIndex} from "./assembly-structure-index";
 import { recent, refreshSnapshot, remember as rememberSnapshot } from "./workspace-snapshot";
 import {errorText} from "./standard-config";
 import {loadLibrary,subjects,states,viewRevision,isMain,labels,type ReviewCase,type RecordEntry,type Subject,type Data,type Dims} from "./mount-review";
@@ -397,9 +397,12 @@ export function MountReviewLibrary({open,close,start}:Props){
               {view.doorBraceRule&&<OuterDoorLibrary rule={view.doorBraceRule} lockRule={data.directory.lockBraceRule} scopes={filter.scopes} alone={structureOnly&&!view.outerDoorRule&&!view.foamRule}/>}
               {data.directory.hingeJointRule&&(filter.group||filter.query)&&view.ordered.some(s=>[data.directory.hingeJointRule!.fixedCode,data.directory.hingeJointRule!.tubeCode].includes(s.item.code))&&
                 <details className="stud-readout">
-                  <summary>动静铰链与插销 · 每扇 2 / 3 / 4 套 · 试装待核</summary>
+                  <summary>动静铰链与插销 · 每扇 {data.directory.hingeJointRule.tiers.map(t=>t.single).join(" / ")} 套 · 试装待核</summary>
                   <dl>
-                    <div><dt>柜高分档</dt><dd>＜600 / 600–1000 / ＞1000 mm</dd></div>
+                    {data.directory.hingeJointRule.tiers.map(t=><div key={t.single}>
+                      <dt>柜高 {hingeBand(t)}</dt>
+                      <dd>每扇 {t.single} 套 · 双门共 {t.double} 套</dd>
+                    </div>)}
                     <div><dt>每处各 1 件</dt><dd>静铰链、动铰链管、插销</dd></div>
                     <div><dt>标配 / 可选</dt><dd>{data.directory.hingeJointRule.defaultLength} / {data.directory.hingeJointRule.alternateLength} mm</dd></div>
                     <div><dt>待核</dt><dd>{data.directory.hingeJointRule.pending.join("、")}</dd></div>

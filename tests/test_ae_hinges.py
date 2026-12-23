@@ -5,6 +5,7 @@ import unittest
 import test_ae_linkage as fx
 import ae_hinges as hinges
 import ae_lockcuts
+import mount_stud_rule as rules
 from workspace_common import Problem
 
 
@@ -15,9 +16,25 @@ class HingeTests(unittest.TestCase):
         self.library.setUp()
         self.sheet = self.library.sheet
 
+    def test_height_rule_keeps_previous_trial_and_registers_once(self):
+        db = self.library.db
+        current = hinges.ae_linkage.PROFILE["hingeJointRule"]
+        old = copy.deepcopy(current)
+        old["revision"] = 1
+        old["tiers"][1]["maxHeight"] = old["tiers"][2]["above"] = 1000
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            rules._register_structure(db, fx.COMPANY, "first", "t1", old, rules.hinge_joint_registered)
+            self.assertEqual(rules.hinge_joint_registered(db, fx.COMPANY), old)
+            for _ in range(2):
+                self.assertEqual(rules.register_hinge_joint(db, fx.COMPANY, "second", "t2"), current)
+            versions = db.execute("SELECT revision, actor FROM material_mount_structure "
+                                  "WHERE company=? AND family=? ORDER BY revision", (fx.COMPANY, current["family"]))
+            self.assertEqual([tuple(r) for r in versions], [(1, "first"), (2, "second")])
+
     def test_joint_follows_stations_without_forging_weld_approval(self):
         rule = hinges.ae_linkage.PROFILE["hingeJointRule"]
-        for h, n in ((599, 2), (600, 3), (1000, 3), (1001, 4)):
+        for h, n in ((599, 2), (600, 3), (1000, 3), (1001, 3), (1200, 3), (1201, 4)):
             sheet = self.sheet(spec=dict(fx.SPEC, height=h))
             layout = hinges.plan(sheet, joint_rule=rule)
             self.assertEqual(layout["count"], n)
@@ -109,7 +126,7 @@ class HingeTests(unittest.TestCase):
 
     def test_each_leaf_at_thresholds_and_old_sales_selection(self):
         for model, multiplier in ((fx.SPEC, 1), (fx.DOUBLE, 2)):
-            for height, per_door in ((599, 2), (600, 3), (1000, 3), (1001, 4)):
+            for height, per_door in ((599, 2), (600, 3), (1000, 3), (1001, 3), (1200, 3), (1201, 4)):
                 spec = dict(model, height=height)
                 with self.subTest(height=height, model=spec["model"]):
                     sheet = self.sheet(spec=spec, units=3)
@@ -124,12 +141,12 @@ class HingeTests(unittest.TestCase):
 
     def test_user_quantity_and_changed_spacing_keep_original_prices(self):
         key = fx.by_code(self.sheet(), hinges.HINGE)["id"]
-        qty = dict(type="quantity", id=key, qty=6, reason="保留原配")
+        qty = dict(type="quantity", id=key, qty=4, reason="保留原配")
         original = self.sheet(qty)
         sheet = self.sheet(qty, fx.step(hingeTop=80, hingeBottom=65), save=True)
-        self.assertEqual(sheet["hingePlan"]["levels"], [65, 542.5, 1020])
+        self.assertEqual(sheet["hingePlan"]["levels"], [65, 1020])
         self.assertEqual(sheet["total"], original["total"])
-        self.assertEqual(fx.by_code(sheet, hinges.HINGE)["quantity"], 6)
+        self.assertEqual(fx.by_code(sheet, hinges.HINGE)["quantity"], 4)
         self.assertEqual(fx.by_code(sheet, hinges.HINGE)["price"], fx.by_code(original, hinges.HINGE)["price"])
         self.assertEqual(self.sheet(dict(qty, type="remove"))["hingePlan"]["levels"], [])
         asymmetric = self.sheet(dict(qty, qty=5))
@@ -138,7 +155,9 @@ class HingeTests(unittest.TestCase):
             hinges.apply({"parameters": {}}, asymmetric)
 
     def test_position_only_edits_use_frozen_rows_and_recalculate_centres(self):
-        original = self.sheet(save=True)
+        # An older or explicitly configured 1100 mm double door may still have four sets per leaf.
+        key = fx.by_code(self.sheet(), hinges.HINGE)["id"]
+        original = self.sheet(dict(type="quantity", id=key, qty=8, reason="保留原配"), save=True)
         snapshot = copy.deepcopy(original)
         fields = dict(fx.DOUBLE, material="SECC", kind="cabinet", quantity=1, unit="台", materialBom=original)
         adjusted = fx.quotes.engineering_revision(self.library.db, fx.COMPANY, self.library.key, fields,
