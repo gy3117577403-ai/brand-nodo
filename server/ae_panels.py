@@ -295,7 +295,8 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         if face=="door_right" and not dual:
             return "柜型已变化，请重选门板"
         edge = margin if leaf else 12
-        lock_edge = 18 if face == "door_right" and (foam.get("foamRule") or {}).get("meeting", {}).get("rightOpen") else edge
+        meeting = (foam.get("foamRule") or {}).get("meeting", {})
+        lock_edge = 18 if dual and leaf and meeting.get("rightOpen" if face == "door_right" else "leftOpen") else edge
         if min(x,z,h-Z)<edge or w-X<lock_edge:
             return "靠近折边或密封带"
         if vent and face in ("left","right") and fixture:

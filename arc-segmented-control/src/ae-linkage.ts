@@ -3,7 +3,7 @@ import type { Rule } from "./fitting-layout";
 
 export type MeetingRule = typeof profile.foamSeamRule;
 export type FoamRule = typeof profile.foamRule & {meeting?:MeetingRule};
-export type FoamRun = {issue:string;length:number;pair?:{right:number;strip:number;total:number;rightOpen?:boolean}};
+export type FoamRun = {issue:string;length:number;pair?:{right:number;strip:number;total:number;rightOpen?:boolean;leftOpen?:boolean}};
 export const lapInset=(m:MeetingRule)=>(m.lapWidth+m.bend)/2;
 export const lapEnd=(m:MeetingRule)=>m.end-m.doorEnd;
 export type LinkSettings = typeof profile.defaults & {foamRule?:FoamRule;topAutomatic?:boolean;bottomAutomatic?:boolean;fixing?:import("./fixing-layout").Fixing};
@@ -122,24 +122,26 @@ export function trialPath(width:number,height:number,trial:FoamRule,double:boole
   }
   const length=2*(w+h)+(Math.PI/2-2)*(n*outer+(4-n)*seam)+n*(d+sum/192-blend);
   if(double&&trial.meeting){
-    const {rightInset,rightOpen}=trial.meeting,strip=height-2*lapEnd(trial.meeting);
+    const {rightInset,rightOpen,leftOpen}=trial.meeting,strip=height-2*lapEnd(trial.meeting);
     // The open run has two horizontal terminals and only the hinge-side corners.
     const right=rightOpen?2*(width-inset-outer-blend-rightInset+sum/192)+Math.PI*outer+height-2*(edge+outer)
       :length+2*(inset-rightInset);
     if(strip<=0)return {issue:"左门搭边长度不足",length:0};
-    return {issue:"",length,pair:{right,strip,total:length+right+strip,rightOpen}};
+    const left=leftOpen?right:length;
+    return {issue:"",length:left,pair:{right,strip,total:left+right+strip,rightOpen,leftOpen}};
   }
   return {issue:"",length};
 }
 export function walkFoam(width:number,height:number,c:LinkSettings,seamSide:"left"|"right"|undefined,
     section:(x:number,z:number,nx:number,nz:number)=>void){
   const rule=c.foamRule,inset=rule?.inset??c.inset;
-  // On the right door the free edge is local X=0. Start at the lower
-  // terminal and walk around the hinge side to the upper terminal.
-  const open=seamSide==="left"&&rule?.meeting?.rightOpen;
-  const stop=rule?.meeting?.rightInset??inset;
-  if(open)section(stop,inset,0,-1);
-  for(const i of open?[3,0]:[0,1,2,3]){
+  // Mirror the open path and reverse its traversal to keep the sweep winding.
+  const active=seamSide==="left";
+  const open=active?rule?.meeting?.rightOpen:seamSide==="right"&&rule?.meeting?.leftOpen;
+  const margin=rule?.meeting?.rightInset??inset,stop=active?margin:width-margin;
+  if(open)section(stop,active?inset:height-inset,0,active?-1:1);
+  const corners=open?(active?[3,0]:[1,2]):[0,1,2,3];
+  for(const i of corners){
     const left=i===1||i===2,top=i<2;
     const sx=left?1:-1,sz=top?-1:1;
     const datumX=left?0:width,datumZ=top?height:0;
@@ -161,7 +163,7 @@ export function walkFoam(width:number,height:number,c:LinkSettings,seamSide:"lef
     }
     if(!(i%2))for(let j=1;j<=20;j++)transition(j);
   }
-  if(open)section(stop,height-inset,0,1);
+  if(open)section(stop,active?height-inset:inset,0,active?1:-1);
   return !!open;
 }
 

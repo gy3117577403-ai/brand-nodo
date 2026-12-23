@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {registerHooks} from "node:module";
 import profile from "../arc-segmented-control/src/ae-linkage.json" with {type:"json"};
-import {foamPath} from "../arc-segmented-control/src/ae-linkage.ts";
+import {foamPath,walkFoam} from "../arc-segmented-control/src/ae-linkage.ts";
 
 const hook=registerHooks({resolve(name,ctx,next){
   return next(ctx.parentURL?.includes("/arc-segmented-control/src/")&&/^\.\/[\w-]+$/.test(name)?name+".ts":name,ctx);
@@ -10,7 +10,7 @@ const hook=registerHooks({resolve(name,ctx,next){
 const {closed,advance,goalPose}=await import("../arc-segmented-control/src/lock-motion.ts");
 hook.deregister();
 
-test("the active leaf gains 4 mm and only a registered pair gets a lap strip",()=>{
+test("both open beads face the seam and the separate lap strip is counted once",()=>{
   const {defaults,foamRule,foamSeamRule:meeting}=profile;
   const base={...defaults,foamRule},trial={...defaults,foamRule:{...foamRule,meeting}};
   assert.deepEqual([meeting.scopes,meeting.rightInset,meeting.radius,meeting.pending],[["AE-202"],15,6,true]);
@@ -19,10 +19,23 @@ test("the active leaf gains 4 mm and only a registered pair gets a lap strip",()
     const old=foamPath(495,height,base,true);
     const {length,pair}=foamPath(495,height,trial,true);
     assert.equal(old.pair,undefined);
-    assert.equal(length,old.length);
-    assert.equal(pair.right-length,4);
+    assert.equal(pair.right,length);
+    const left=[],right=[];
+    assert.equal(walkFoam(495,height,trial,"right",(x,z)=>left.push([x,z])),true);
+    assert.equal(walkFoam(495,height,trial,"left",(x,z)=>right.push([x,z])),true);
+    assert.deepEqual([left.at(0),left.at(-1)],[[480,height-17],[480,17]]);
+    assert.deepEqual([right.at(0),right.at(-1)],[[15,17],[15,height-17]]);
+    assert.equal(left.length,right.length);
+    for(const [i,[x,z]] of left.entries()){
+      const [u,v]=right.at(-1-i);
+      assert.ok(Math.abs(x+u-495)<1e-7 && Math.abs(z-v)<1e-7);
+    }
+    const previous=foamPath(495,height,{...base,foamRule:{...foamRule,meeting:{...meeting,leftOpen:false}}},true);
+    assert.equal(previous.length,old.length);
+    assert.equal(previous.pair.right,length);
+    assert.equal(previous.pair.strip,pair.strip);
     assert.equal(+pair.strip.toFixed(2),height-46.55);
-    assert.equal(+pair.total.toFixed(2),height===794?5620.39:5120.39);
+    assert.equal(+pair.total.toFixed(2),height===794?4131.86:3831.86);
   }
 });
 

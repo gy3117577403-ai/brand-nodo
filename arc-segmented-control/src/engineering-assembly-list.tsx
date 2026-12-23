@@ -201,7 +201,7 @@ export function AssemblyList(p:Props){
   const meeting=loops===2&&usage?.strip!=null?seal?.meeting:undefined;
   if(foam)entries.push({id:"foam",target:"foam",name:seal?.name??"发泡条 R"+sheet.linkage?.settings.radius,
     source:sheet.linkage?.foam?.manual?"自选":"随门",
-    qty:meeting?.rightOpen?"1 圈 + 1 条":loops+" 圈",risk:foam.issue,parts:[]});
+    qty:meeting?.leftOpen?"2 条":meeting?.rightOpen?"1 圈 + 1 条":loops+" 圈",risk:foam.issue,parts:[]});
   if(foam&&meeting)entries.push({id:"foam-lap",target:"foam-lap",name:"左门搭边纵条",source:"联动",qty:"1 条",parts:[]});
   const fit=p.fit;
   const control=sheet.structurePlan?.controls?.config;
@@ -401,7 +401,7 @@ export function AssemblyList(p:Props){
   )}</div>;
   const fields=entry&&<div key={String(p.positioning)+"-"+entry.id} className="ae-selection-fields">
       {meeting&&entry.id==="foam"&&<SegmentedControl className="asm-members" label="选择密封条位置" fullWidth
-        options={[{label:"全部",value:"foam"},{label:"左圈",value:"foam-left"},{label:meeting.rightOpen?"右三边":"右圈",value:"foam-right"}]}
+        options={[{label:"全部",value:"foam"},{label:meeting.leftOpen?"左三边":"左圈",value:"foam-left"},{label:meeting.rightOpen?"右三边":"右圈",value:"foam-right"}]}
         value={active} onValueChange={id=>select(id)}/>}
       {detail?.positions&&<SegmentedControl className={detail.positions.length===6?"asm-members asm-six-hinges":"asm-members"}
         label={"选择"+detail.name+"位置"} fullWidth
@@ -443,7 +443,7 @@ export function AssemblyList(p:Props){
       {entry.id==="foam"&&seal&&<>
         <div className="asm-pair"><span>外角 / 平滑过渡</span><span>R{seal.outer} / {seal.blend} mm</span></div>
         <div className="asm-pair"><span>直段 / 端部距边</span><span>{seal.inset} / {seal.edge} mm</span></div>
-        {meeting?<>{meeting.rightOpen?<div className="asm-pair"><span>右门横条距锁边</span><span>{meeting.rightInset} mm · 直收</span></div>:
+        {meeting?<>{meeting.rightOpen?<div className="asm-pair"><span>{meeting.leftOpen?"两扇横条距中缝门边":"右门横条距锁边"}</span><span>{meeting.rightInset} mm · 直收</span></div>:
           <div className="asm-pair"><span>中缝距边 · 左 / 右</span><span>{seal.inset} / {meeting.rightInset} mm</span></div>}
           <div className="asm-pair"><span>搭边纵条</span><button type="button" onClick={()=>select("foam-lap")}>定位纵条</button></div></>:
           loops===2&&<div className="asm-pair"><span>中缝侧</span><span>R{seal.seam} · 原轨迹</span></div>}

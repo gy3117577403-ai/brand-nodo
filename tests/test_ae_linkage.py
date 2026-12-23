@@ -183,6 +183,16 @@ class LinkageTests(unittest.TestCase):
         self.assertEqual(link.perimeter(595, 794, 1, 3, trial), link.perimeter(595, 794, 1, 3, base))
         self.assertIsNone(link.perimeter(495, 794, 2, 3, dict(trial, foam=False)))
         self.assertEqual(link.perimeter(495, 794, 2, 3, trial),
+                         dict(loops=0, openRuns=2, left=1692.20, right=1692.20, strip=747.45,
+                              perUnit=4131.86, totalLength=12395.57))
+        v2 = dict(link.PROFILE["foamSeamRule"], leftOpen=False, revision=2)
+        prior = dict(base, foamRule=dict(base["foamRule"], meeting=v2))
+        self.assertEqual(link.perimeter(495, 794, 2, 1, prior),
+                         dict(loops=1, openRuns=1, left=2434.47, right=1692.20, strip=747.45,
+                              perUnit=4874.12, totalLength=4874.12))
+        v1 = dict(v2, rightOpen=False, revision=1)
+        initial = dict(base, foamRule=dict(base["foamRule"], meeting=v1))
+        self.assertEqual(link.perimeter(495, 794, 2, 3, initial),
                          dict(loops=2, left=2434.47, right=2438.47, strip=747.45,
                               perUnit=5620.39, totalLength=16861.16))
         self.assertNotIn("strip", link.perimeter(495, 794, 2, 1, base))

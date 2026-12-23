@@ -182,9 +182,10 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     const {rule,count}=input.entry.foam,route=sheet.linkage?.foam,cfg=sheet.linkage?.settings;
     const dual=sheet.spec.model==="AE-202";
     const calc=trialPath(dual?(sheet.spec.width-10)/2:sheet.spec.width-5,sheet.spec.height-6,rule,dual);
+    const openRuns=Number(!!calc.pair?.leftOpen)+Number(!!calc.pair?.rightOpen);
     if(!cfg?.foam||!cfg.foamRule||cfg.foamRule.revision!==rule.revision||cfg.foamRule.family!==rule.family||
-      !route||route.issue||route.loops!==(calc.pair?.rightOpen?1:count)||
-      (route.openRuns??0)!==(calc.pair?.rightOpen?1:0)||qty!==count||!!route.manual===!!input.restoreFoam||
+      !route||route.issue||route.loops!==count-openRuns||
+      (route.openRuns??0)!==openRuns||qty!==count||!!route.manual===!!input.restoreFoam||
       (calc.pair?cfg.foamRule.meeting?.revision!==rule.meeting?.revision||
         !route.left||!route.right||!route.strip||Math.abs(route.left-calc.length)>.0051||
         Math.abs(route.right-calc.pair.right)>.0051||Math.abs(route.strip-calc.pair.strip)>.0051:

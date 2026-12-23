@@ -161,7 +161,7 @@ export function Tree({sheet,items,edit}:ViewProps){
       动铰链管 {sheet.hingePlan.joint.length} mm ＋ 插销 · 每台各 {sheet.hingePlan.count} 根 · 合计各 {sheet.units*sheet.hingePlan.count} 根 · 试装待核，未另计价</div>}
     {sheet.linkage?.foam&&<div className="bom-line link-length">
       {sheet.linkage.settings.foamRule?.name??"发泡条"} R{sheet.linkage.settings.radius} · {sheet.linkage.foam.issue ||
-        (sheet.linkage.foam.strip!=null?"左圈 "+sheet.linkage.foam.left+(sheet.linkage.foam.openRuns?" mm · 右三边 ":" mm · 右圈 ")+sheet.linkage.foam.right+" mm · 左搭边纵条 "+sheet.linkage.foam.strip+" mm":"每扇 "+sheet.linkage.foam.perDoor+" mm")+" · 每台 "+sheet.linkage.foam.perUnit+" mm · 合计 "+sheet.linkage.foam.totalLength+" mm · "+(sheet.linkage.settings.foamRule?"试装待核":"仅计长度")}
+        (sheet.linkage.foam.strip!=null?(sheet.linkage.foam.openRuns===2?"左三边 ":"左圈 ")+sheet.linkage.foam.left+(sheet.linkage.foam.openRuns?" mm · 右三边 ":" mm · 右圈 ")+sheet.linkage.foam.right+" mm · 左搭边纵条 "+sheet.linkage.foam.strip+" mm":"每扇 "+sheet.linkage.foam.perDoor+" mm")+" · 每台 "+sheet.linkage.foam.perUnit+" mm · 合计 "+sheet.linkage.foam.totalLength+" mm · "+(sheet.linkage.settings.foamRule?"试装待核":"仅计长度")}
     </div>}
     <table>
       <thead><tr><th>序号 / 物料</th><th>来源</th><th>单台</th><th>总数</th>

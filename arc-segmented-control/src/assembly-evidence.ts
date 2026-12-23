@@ -27,6 +27,8 @@ const builtins:Record<string,string>={
   "ae/door/hinge-joint":"铰链管与插销 · 零间隙、凸焊与供货待核"
 };
 export function structureProof(rule:{family?:string;revision:number;scopes:string[]},scope:string){
+  if(rule.family==="ae/door/foam-seam"&&rule.revision===3&&scope==="AE-202"&&rule.scopes.includes(scope))
+    return proof("trial","结构规则 R3 · 左右门三边发泡，保留搭边纵条，端部衔接待核");
   if(rule.family==="ae/door/foam-seam"&&rule.revision===2&&scope==="AE-202"&&rule.scopes.includes(scope))
     return proof("trial","结构规则 R2 · 右门三边，横条距锁边 15 mm，端部衔接待核");
   const note=rule.family&&Object.hasOwn(builtins,rule.family)&&builtins[rule.family];

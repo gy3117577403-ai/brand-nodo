@@ -21,10 +21,11 @@ def mm(value):
 def settings(raw):
     # Only a registered, frozen structure rule may change the sweep, never a setting from the client.
     if isinstance(raw, dict) and "foamRule" in raw:
-        from mount_stud_rule import fingerprint, FOAM_SEAM_V1
+        from mount_stud_rule import fingerprint, FOAM_SEAM_V1, FOAM_SEAM_V2
         rule = raw["foamRule"]
         meeting = rule.get("meeting") if isinstance(rule, dict) else None
-        legacy = (isinstance(meeting, dict) and fingerprint(meeting) == FOAM_SEAM_V1[1]
+        legacy = (isinstance(meeting, dict)
+                  and (meeting.get("revision"), fingerprint(meeting)) in (FOAM_SEAM_V1, FOAM_SEAM_V2)
                   and rule == dict(PROFILE["foamRule"], meeting=meeting))
         need(legacy or rule in (PROFILE["foamRule"], dict(PROFILE["foamRule"], meeting=PROFILE["foamSeamRule"])),
              "发泡规则已变更，请重新读取。", 409)
@@ -115,9 +116,12 @@ def perimeter(width, height, count, units, config):
         length = height - 2*(meeting["end"]-meeting["doorEnd"])
         if length <= 0:
             return dict(issue="左门搭边长度不足")
-        total = loop + right + length
-        return dict(loops=1 if opened else 2, **({"openRuns": 1} if opened else {}),
-                    left=mm(loop), right=mm(right), strip=mm(length),
+        # V3 mirrors the active leaf. The lap strip remains a separate run.
+        left = right if meeting.get("leftOpen") else loop
+        runs = int(opened) + int(meeting.get("leftOpen", False))
+        total = left + right + length
+        return dict(loops=2-runs, **({"openRuns": runs} if runs else {}),
+                    left=mm(left), right=mm(right), strip=mm(length),
                     perUnit=mm(total), totalLength=mm(total*units))
     return dict(loops=count, perDoor=mm(loop), perUnit=mm(loop*count), totalLength=mm(loop*count*units))
 

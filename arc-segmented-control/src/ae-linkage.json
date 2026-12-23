@@ -131,10 +131,10 @@
     ]
   },
   "foamSeamRule":{
-    "family":"ae/door/foam-seam","revision":2,"rightOpen":true,"scopes":["AE-202"],"name":"双开门中缝发泡",
+    "family":"ae/door/foam-seam","revision":3,"rightOpen":true,"leftOpen":true,"scopes":["AE-202"],"name":"双开门中缝发泡",
     "radius":6,"rightInset":15,"plateWidth":26,"lapWidth":15,"bend":0.5,"seat":19.5,
     "end":26.2749643874,"doorEnd":3,"pending":true,
-    "source":"AE04 左门搭边平面居中，纵条止于两端 R9 避让口。AE05 右门只发泡上、下和铰链侧，横条距锁边 15 mm 直收。端部衔接及压缩量待核。"
+    "source":"AE04、AE05 左右门对称发泡，只走上、下和铰链侧，横条距各自中缝门边 15 mm 直收。左门搭边另保留居中的 R6 纵条，止于两端 R9 避让口。端部衔接及压缩量待核。"
   },
   "foamRule":{
     "family":"ae/door/foam","revision":1,"name":"PU 发泡密封条","code":"R6",

@@ -57,14 +57,16 @@ export function inSeal(q:Operation,b:Pick<Board,"width"|"height">,foam:NonNullab
     return Math.hypot(Math.max(0,x),Math.max(0,y))+Math.min(0,Math.max(x,y))-corner;
   };
   const ring=outline(q);
-  if(q.face==="door_right"&&foam.foamRule?.meeting?.rightOpen){
-    // The active door is mirrored in board coordinates. Use both swept
-    // edges, joining them only at the two flat ends of the open seal.
+  const active=q.face==="door_right";
+  if((active||q.face==="door")&&foam.foamRule?.meeting?.[active?"rightOpen":"leftOpen"]){
+    // Both boards measure from the hinge edge. Only the active door
+    // needs its local X coordinates reflected into board coordinates.
     if(!ring.length)return false;
     const outer:Pt[]=[],inner:Pt[]=[],r=foam.foamRule.radius;
-    walkFoam(b.width,b.height,foam,"left",(x,z,nx,nz)=>{
-      outer.push({x:b.width-x-r*nx,y:z+r*nz});
-      inner.push({x:b.width-x+r*nx,y:z-r*nz});
+    walkFoam(b.width,b.height,foam,active?"left":"right",(x,z,nx,nz)=>{
+      const u=active?b.width-x:x,nu=active?-nx:nx;
+      outer.push({x:u+r*nu,y:z+r*nz});
+      inner.push({x:u-r*nu,y:z-r*nz});
     });
     const band=outer.concat(inner.reverse());
     return inside(ring[0],band)||inside(band[0],ring)||ring.some((p,i)=>band.some((v,j)=>
