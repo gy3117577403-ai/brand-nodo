@@ -270,7 +270,8 @@ def register_base_window(db, company, actor, now):
 
 
 def lifting_registered(db, company):
-    return _structure_rule(db, company, AE_PROFILE["liftingRule"], "M12 吊环")
+    return _structure_rule(db, company, AE_PROFILE["liftingRule"], "M12 吊环",
+                           previous={(1, "f81ab8339088af6585065764485fefbd80b993e54ef2e8fb00c78e568d7bb21b")})
 
 
 def register_lifting(db, company, actor, now):

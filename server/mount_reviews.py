@@ -366,7 +366,7 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
     spec = standards.parameters(info, dict(dims, model=model, hinge=hand, material=material, thickness=1.5, baseHeight=0))
     import ae_lifting
     from mount_stud_rule import lifting_registered
-    lift = lifting_registered(db, company) if code in (fix.RING, fix.PLATE) else None
+    lift = ae_lifting.resolve(lifting_registered(db, company), spec["depth"]) if code in (fix.RING, fix.PLATE) else None
     import ae_wall
     from mount_stud_rule import wall_registered
     wall = wall_registered(db, company) if code in fix.WALL else None
@@ -422,7 +422,7 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
     elif code in inner.POSTS:
         add(find(inner.CODES["leaf"]))
     elif code in (fix.PLATE, fix.RING):
-        add(key if code == fix.RING else find(fix.RING), 2)
+        add(key if code == fix.RING else find(fix.RING), lift["quantity"] if lift else 2)
     else:
         if code in (ae_outfit.CODES["weld"], ae_outfit.CODES["slope"]):
             steps.extend(dict(type="remove", id=k) for k, r in rows.items() if r["code"] == fix.RING)

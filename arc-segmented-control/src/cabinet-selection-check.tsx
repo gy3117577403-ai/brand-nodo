@@ -166,11 +166,14 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     const r=input.entry.lift, fix=sheet.fixingPlan;
     const pts=fix?.stations.filter(v=>v.kind==="ring")??[];
     const pair=plan.mounts.filter(m=>m.hardware==="plate");
+    const d=sheet.spec.depth;
+    const corners=r.quantity===4;
     if(!fix?.liftingRule||JSON.stringify(fix.liftingRule)!==JSON.stringify(r)||pts.length!==r.quantity||
       pair.length!==r.quantity||pts.some((p,i)=>p.issue||p.diameter!==r.bore||
-        Math.abs(p.x-(i?sheet.spec.width-r.side:r.side))>.01||Math.abs(p.y-(sheet.spec.depth+r.frontAllowance)/2)>.01||
+        Math.abs(p.x-(i%2?sheet.spec.width-r.side:r.side))>.01||
+        Math.abs(p.y-(corners?(i<2?r.side:d-r.side):(d+r.frontAllowance)/2))>.01||
         !pair.some(m=>m.fix?.x===p.x&&m.fix?.y===p.y)||!["new","manual"].includes(p.source)))
-      problems.add("请核对吊环版次、两处试装孔和加强板同轴位置。");
+      problems.add("请核对吊环版次、试装孔和加强板同轴位置。");
     advice.add(r.pending.join("、")+"待核。");
   }
   if(input.entry.joint){
@@ -363,10 +366,14 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
     }
     if(input.entry.lift&&lift){
       const {width:w,height:h,depth:d}=result.sheet.spec;
-      const x=lift.side,y=(d+lift.frontAllowance)/2;
+      const x=lift.side,y=lift.quantity===4?x:(d+lift.frontAllowance)/2;
       const a:[number,number,number]=[x,y,h],b:[number,number,number]=[w-x,y,h];
       const line:import("./cabinet-measure").Callout={key:field,angle:[.08,1.27],supports:true,
         a,b,label:"孔距 "+(w-2*x)+" mm",dots:[a,b],box:[[0,0,h-6],[w,d,h+60]]};
+      if(lift.quantity===4){
+        line.dots=[a,b,[x,d-y,h],[w-x,d-y,h]];
+        if(field==="pitchY"){line.b=[x,d-y,h];line.label="前后孔距 "+(d-2*y)+" mm";}
+      }
       if(field==="front"){line.b=[x,0,h];line.label="距柜前 "+y+" mm";}
       if(field==="seat"){line.b=[0,y,h];line.label="距侧边 "+x+" mm";}
       return {...line,layer};

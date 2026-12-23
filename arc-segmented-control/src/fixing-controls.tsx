@@ -30,7 +30,7 @@ export function FixControls({selected,mounts,settings,edit,pick,problem,trial}:{
     </div>
     <div className="fix-points" role="group" aria-label="选择安装点">
       {parts.map(m=><button key={m.id} type="button" aria-pressed={m.index===i}
-        onClick={()=>pick(m.id)}>{wall?cornerNames[m.index]:centered?"居中":m.index?"右侧":"左侧"}</button>)}
+        onClick={()=>pick(m.id)}>{wall?cornerNames[m.index]:m.fix?.corner??(centered?"居中":m.index?"右侧":"左侧")}</button>)}
     </div>
     {trial?<div className="fix-row">距侧边 {p.a} mm · {at.wallSeat?"离墙 "+at.wallSeat.gap:"距柜前 "+at.y} mm</div>:<fieldset disabled={!edit}>
       <div className="fix-fields">

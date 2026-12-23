@@ -182,7 +182,7 @@ def horizontal(sheet, row, w, h, d):
         related = [r["id"] for r in sheet["rows"] if r["code"] == (fix.RING if plate else fix.PLATE)]
         for p in stations:
             right = p["index"] % 2
-            seats.append(seat("右" if right else "左","顶板内侧" if plate else "顶板外侧",
+            seats.append(seat(p.get("corner") or ("右" if right else "左"),"顶板内侧" if plate else "顶板外侧",
                               axis("距右边" if right else "距左边",0,w-p["x"] if right else p["x"],-1 if right else 1),
                               axis("距柜前",1,p["y"])))
     for p in stations:
@@ -193,7 +193,10 @@ def horizontal(sheet, row, w, h, d):
     face = panel(("顶板" if top else "底板")+" · 俯视","top" if top else "bottom",pw,pd,points,vertical="距前沿")
     return view(kind, "底座孔位" if kind == "cover" else "联动孔位", seats,[face],
                 "盖板随窗口定位，显示底座与柜体连接孔。" if kind == "cover" else
-                ("M12 吊环 R1 · 2 件配 2 块加强板，左右各 50 mm，进深 (D+20)/2。与两款防雨顶互斥。孔位、锁紧螺母及承载能力待核。"
+                (f'M12 吊环 R{plan["liftingRule"]["revision"]} · '
+                 + ("4 件配 4 块加强板，四角距柜侧及前后边各 50 mm。" if plan["liftingRule"]["quantity"] == 4
+                    else "2 件配 2 块加强板，左右各 50 mm，进深 (D+20)/2。")
+                 + "与两款防雨顶互斥。孔位、锁紧螺母及承载能力待核。"
                  if plan.get("liftingRule") and kind in ("ring", "plate") else "从上向下看，门侧在下方。尺寸从板面边缘量取。"),
                 related=related,kits=kits,turn=None if kind=="cover" else 5,step=1,
                 parent=target["item"] if kind=="cover" else None)

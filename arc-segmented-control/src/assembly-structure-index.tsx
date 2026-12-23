@@ -16,7 +16,7 @@ export function StructureIndex({data,list,filter,begin,update}:{data:Data;list:S
     [d.entryRule,"凸台底盖板","底板","凸台","三档规格 · 6.6 mm 待核"],
     [d.flatEntryRule,"普通底盖板","底板","普通底盖板","方向与密封件待核，双开带底座仅验空间"],
     [d.baseWindowRule,"底座开口与盖板","底座四面","底座",(d.baseWindowRule?.revision??0)>=2?"底座高 100 · 前后孔距 D−90 · 侧孔外移 5 · 盖板搭边 15 mm":"每面一口 · 4 × Ø4.2 · 孔距 160 × 60 mm"],
-    [d.liftingRule,"吊环与加强板","顶板","吊环","孔位、锁紧及承载待核"],
+    [d.liftingRule,"吊环与加强板","顶板","吊环",d.liftingRule?.revision===2?"不限柜高 · 柜深 ≥ 500 mm 用 4 件，其他用 2 件 · 承载待核":"孔位、锁紧及承载待核"],
     [d.wallRule,"三款壁挂件","背板","壁挂","小壁挂件对应关系待核"],
     [d.outerDoorRule,"外门板","柜门","门缝","板厚、门缝及开启顺序"],
     [d.lockBraceRule,"门锁与弯角件","柜门","门锁与弯角件","MS813 / MS821 · 锁位与两侧边距"],

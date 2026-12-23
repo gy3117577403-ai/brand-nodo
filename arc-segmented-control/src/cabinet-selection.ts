@@ -155,9 +155,9 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
       const family=stockFamily(d);
       if(!["steel","stainless"].includes(family)||p.specification!==(family==="steel"?"普钢配置":"不锈钢配置"))
         Object.assign(status,issue("不适用","请选择与柜体材质相符的吊环。"));
-      else if(!(spec.height>=lift.minHeight&&spec.height<=lift.maxHeight))
+      else if(lift.revision===1&&!(spec.height>=lift.minHeight!&&spec.height<=lift.maxHeight!))
         Object.assign(status,issue("尺寸不符","仅供柜高 "+lift.minHeight+"–"+lift.maxHeight+" mm 的重型箱体试装。"));
-      else status.reason="顶板两侧各 1 件，随装 2 块加强板。";
+      else status.reason=lift.quantity===4?"顶板四角各 1 件，随装 4 块加强板。":"顶板两侧各 1 件，随装 2 块加强板。";
     }
     const existing=wall?d.parts.find(i=>wallCodes.includes(i.code)):isRoof(p.code)?d.parts.find(i=>isRoof(i.code)):undefined;
     const swap=!!existing&&status.state==="可试装";
