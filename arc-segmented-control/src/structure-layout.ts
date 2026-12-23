@@ -15,7 +15,7 @@ export function sizing({width:w,height:h,depth:d,model}:{width:number;height:num
   const board=(wrap:number)=>[mm(w-2*wrap),mm(d-size.front-wrap-0.1)];
   const clear=w-2*door.sideGap;
   return {suggested,minimum,range:minimum===1.5?"1.5":"1.2–1.5",leaf:[dual?(clear-door.middleGap)/2:clear,h-2*door.endGap],
-    wrap:[w,d-size.front,h],board,recommended:{door:door.standardGauge,mount:h<size.small?2:2.5}};
+    wrap:[w,d-size.front,h],board,recommended:{door:door.standardGauge,mount:profile.mountPlateRule.thickness}};
 }
 export const {slot,defaults:coreDefault,ranges:coreRanges}=profile.structure;
 export const earthStandard={...profile.structure.earthRule,frontPlane:size.front,
@@ -31,6 +31,7 @@ type Gauges=Record<"door"|"mount",number>;
 export type Structure={version:number;origin?:XY;config:Core;fastening?:import("./fastening-layout").Plan;entry?:import("./entry-layout").Plan;controls?:import("./control-layout").Plan;panels?:import("./panel-layout").PanelPlan;width:number;height:number;wrap:number;gauge:Gauges;recommended:Gauges;
   panel:{top:number;bottom:number};locked:(keyof Gauges)[];folded:boolean;studs:XY[];earth:XY;pad:Pad;slots:ReturnType<typeof seats>;issues:string[];
   lockBraceRule?:import("./door-brace").LockBraceRule;
+  mountPlateRule?:typeof profile.mountPlateRule;
   doorStripRule?:import("./door-strip").StripRule;
   doorBraceRule?:import("./door-brace").DoorBraceRule;
   outerDoorRule?:OuterDoorRule;studRule?:StudRule;earthRule?:EarthRule;kits:{name:string;perUnit:number;unit:string}[]};
@@ -64,7 +65,7 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
   const reverse=s.model==="AE-101"&&s.hinge==="right";
   const earth=source.earthRule??earthStandard;
   const y=earth.frontPlane+c.earthFront,z=c.earthBase,wrap=source.wrap;
-  const folded=c.fold?c.fold===2:h>size.foldAbove;
+  const folded=c.fold?c.fold===2:h>(source.mountPlateRule??profile.mountPlateRule).foldAbove;
   if(y>d-wrap-7||z>h-8)issues.push("接地螺柱超出侧板");
   if(d-25-(folded?c.lip:gauge("mount"))<24)issues.push("安装板与前框间距不足");
   for(const p of wall)if(studs.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<=6+p.diameter/2))issues.push("焊点与壁挂孔重叠");

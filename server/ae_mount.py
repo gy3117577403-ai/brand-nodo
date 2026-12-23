@@ -6,7 +6,7 @@ from workspace_common import need
 
 def options(raw):
     keys = {"width", "height", "anchor", "dx", "dz", "count"}
-    need(isinstance(raw, dict) and raw.keys()-{"margins", "stations", "fixed"} == keys,
+    need(isinstance(raw, dict) and raw.keys()-{"margins", "stations", "fixed", "weld", "edition"} == keys,
          "请检查安装板定位设置。")
 
     def distance(n, low=0):
@@ -28,6 +28,13 @@ def options(raw):
         for row in rows:
             need(isinstance(row, list) and len(row) == 3 and type(row[2]) is int and row[2] in (0, 1), "请检查螺柱坐标。")
             value["stations"].append([distance(row[0]), distance(row[1]), row[2]])
+    if "edition" in raw:
+        need(type(raw["edition"]) is int and raw["edition"] == 1, "请核对安装板规则版本。")
+        value["edition"] = raw["edition"]
+    if "weld" in raw:
+        need(raw["weld"] in ("plate", "cabinet", "points")
+             and (raw["weld"] == "points") == bool(raw.get("stations")), "请检查安装板焊点方式。")
+        value["weld"] = raw["weld"]
     if "fixed" in raw:
         need(type(raw["fixed"]) is bool, "请检查安装孔定位方式。")
         value["fixed"] = raw["fixed"]
@@ -50,6 +57,9 @@ def bounds(w, h, cfg):
 
 def automatic(cfg, rule):
     m = cfg.get("mounting", {})
+    # Legacy drafts encoded plate-relative placement via an explicit count or offset.
+    if m.get("weld"):
+        return m["weld"] == "cabinet"
     return not (m.get("stations") or m.get("count")) and cfg["edge"] == rule["edge"] and cfg["end"] == rule["end"]
 
 

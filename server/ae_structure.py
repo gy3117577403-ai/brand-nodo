@@ -50,9 +50,8 @@ def options(raw):
     return result
 
 
-def gauges(spec, cfg, stock, door_rule=None):
-    w, h = spec["width"], spec["height"]
-    auto = dict(door=(door_rule or PROFILE["outerDoorRule"])["standardGauge"], mount=2 if h < SIZE["small"] else 2.5)
+def gauges(spec, cfg, stock, door_rule=None, plate_rule=None):
+    auto = dict(door=(door_rule or PROFILE["outerDoorRule"])["standardGauge"], mount=(plate_rule or PROFILE["mountPlateRule"])["thickness"])
     chosen = {k: stock.get(k, {}).get("thickness") or cfg[k] or auto[k] for k in auto}
     return auto, chosen
 
@@ -68,8 +67,6 @@ def sizing(spec, wrap, panel, door_rule=None):
         notes.append("按柜宽推荐 "+model+"，保留当前柜型")
     clear = w - 2 * door["sideGap"]
     leaf_width = (clear - door["middleGap"]) / 2 if dual else clear
-    if 500 < h < SIZE["small"]:
-        notes.append("安装板默认 2 mm，分界待核")
     if not all(low <= t <= 1.5 for t in (wrap,*panel.values())):
         notes.append("围板或顶底板超出推荐厚度，保留指定值")
     # Both formed panels fit inside the wrap and end 0.1 mm before its rear inner face.
@@ -146,8 +143,9 @@ def plan(sheet, config, manual=(), stock=None):
     w, h, d = (spec[k] for k in ("width", "height", "depth"))
     wrap = stock.get("wrap", {}).get("thickness", spec["thickness"])
     door_rule = sheet.get("outerDoorRule")
-    recommended, gauge = gauges(spec, cfg, stock, door_rule)
-    folded = cfg["fold"] == 2 if cfg["fold"] else h > SIZE["foldAbove"]
+    plate_rule = sheet.get("mountPlateRule")
+    recommended, gauge = gauges(spec, cfg, stock, door_rule, plate_rule)
+    folded = cfg["fold"] == 2 if cfg["fold"] else h > (plate_rule or PROFILE["mountPlateRule"])["foldAbove"]
     rule = sheet.get("studRule") or mount_stud_rule.standard()
     positions = studs(w, h, cfg, rule)
     earth = sheet.get("earthRule") or mount_stud_rule.earth_standard()
@@ -155,6 +153,8 @@ def plan(sheet, config, manual=(), stock=None):
     rect = ae_mount.bounds(w, h, cfg)
     left, base, pw, ph = rect
     faults = list(ae_mount.issues(w,h,rect,positions,cfg,rule))
+    if cfg.get("mounting", {}).get("edition") and not plate_rule:
+        faults.append("请先登记安装板装配规则")
     if y > d-wrap-7 or z > h-8:
         faults.append("接地螺柱超出侧板")
     # The stud reaches in from either side wall. A narrow or off-centre custom
@@ -213,6 +213,7 @@ def plan(sheet, config, manual=(), stock=None):
                 wrap=wrap, gauge=gauge, recommended=recommended, sizing=sizing(spec, wrap, panel, door_rule),
                 **({"outerDoorRule":door_rule} if door_rule else {}),
                 **({"doorBraceRule":sheet["doorBraceRule"]} if sheet.get("doorBraceRule") else {}),
+                **({"mountPlateRule":plate_rule} if plate_rule else {}),
                 **({"doorStripRule":sheet["doorStripRule"]} if sheet.get("doorStripRule") else {}),
                 **({"lockBraceRule":sheet["lockBraceRule"]} if sheet.get("lockBraceRule") else {}),
                 locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z],

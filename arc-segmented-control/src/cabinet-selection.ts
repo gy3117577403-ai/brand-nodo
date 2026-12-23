@@ -29,6 +29,7 @@ export type CabinetEntry = {
   lift?:import("./fixing-layout").LiftingRule;
   joint?:import("./hinge-layout").HingeJoint;
   foam?:import("./cabinet-foam").FoamChoice;
+  plate?:import("./cabinet-plate").PlateChoice;
   strip?:import("./door-strip").StripChoice;
   brace?:import("./cabinet-brace").BraceChoice;
   bottom?:import("./cabinet-entry-standard").Bottom;
@@ -172,8 +173,8 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
 }
 
 export const inPickPage=(entry:CabinetEntry,page:PickPage)=>page==="all" ||
-  (page==="installed" ? !!entry.installed : page==="candidate" ? !!entry.strip || !!entry.brace || !!entry.foam || entry.state==="可试装" :
-    entry.proof?.grade===page&&(!!entry.installed||!!entry.strip||!!entry.brace||!!entry.foam||entry.state==="可试装"));
+  (page==="installed" ? !!entry.installed : page==="candidate" ? !!entry.plate||!!entry.strip || !!entry.brace || !!entry.foam || entry.state==="可试装" :
+    entry.proof?.grade===page&&(!!entry.installed||!!entry.plate||!!entry.strip||!!entry.brace||!!entry.foam||entry.state==="可试装"));
 export function countLimit(p:PriceRecord) {
   if(innerCodes.includes(p.code) || isRoof(p.code) || p.code===base)return 1;
   if(wallCodes.includes(p.code)||p.code===cover)return 4;

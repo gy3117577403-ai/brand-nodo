@@ -117,3 +117,23 @@
 .cp-strip-add:disabled,.cp-strip-row button:disabled { opacity:.4; cursor:default; }
 .cp-strip-add:enabled:hover,.cp-strip-row button:enabled:hover { background:var(--surface-hover,#f2f2f7); }
 .cp-strip-row button:last-child:enabled:hover { color:#b42318; }
+
+.cp-preview.cp-plate {
+  --fit-line:var(--edge,#dae2ec);--fit-ink:var(--text,#25334a);--fit-soft:var(--secondary,#5c7185);
+  --fit-teal:var(--assembly-ink,#126d70);--fit-tint:var(--selected,#e6f4f2);--fit-bg:var(--well,#f5f7fb);
+  height:auto;min-height:0;
+}
+.cp-preview.cp-plate .cp-preview-stage {position:relative;min-width:0;background:var(--fit-bg)}
+.cp-preview.cp-plate .core-spacing {padding:0;justify-content:space-between;flex-wrap:wrap}
+.cp-preview.cp-plate .fit-controls .mp-title b {width:auto;text-align:left}
+.cp-preview.cp-plate .fit-controls>.fit-switch {margin-top:15px}
+.cp-preview.cp-plate .fit-controls label {line-height:1.5}
+.cp-preview.cp-plate .fit-controls input {font-variant-numeric:tabular-nums}
+.cp-preview.cp-plate .fit-controls>.core-auto {float:right}
+.cp-preview.cp-plate .fit-controls .mp-title svg {width:15px;height:15px}
+.cp-preview.cp-plate .fit-controls {font-size:14px;display:block}
+.cp-preview.cp-plate .fit-controls>fieldset {border:0;min-width:0;padding:0;margin:14px 0}
+.cp-preview.cp-plate .fit-controls>.mp-title {margin:0 0 12px;gap:8px;flex-wrap:wrap}
+.cp-preview.cp-plate .mp-title strong {font-size:19px;color:var(--fit-ink)}
+.cp-preview.cp-plate .fit-controls>.mp-title span {font-size:13px;color:var(--fit-soft)}
+.cp-preview.cp-plate [role=alert] {color:var(--amber,#a04414);margin:10px 0;line-height:1.5}

@@ -19,8 +19,8 @@ class StructureTests(unittest.TestCase):
         self.sheet = lib.sheet
 
     def test_width_and_height_switches_are_independent(self):
-        for w,h,door,t,folded,count in [(599,599,2,2,False,4), (600,600,2,2.5,False,6),
-                                        (601,500,2,2,False,6), (500,800,2,2.5,False,4),
+        for w,h,door,t,folded,count in [(599,599,2,2.5,False,4), (600,600,2,2.5,False,6),
+                                        (601,500,2,2.5,False,6), (500,800,2,2.5,False,4),
                                         (600,801,2,2.5,True,6)]:
             with self.subTest(w=w,h=h):
                 p = self.sheet(spec=dict(fx.SPEC,width=w,height=h))["structurePlan"]
@@ -55,6 +55,27 @@ class StructureTests(unittest.TestCase):
             self.assertEqual(p["earth"],[62,30])
             self.assertEqual(s["total"],self.sheet(units=2)["total"])
             self.assertFalse(p["issues"])
+
+    def test_plate_weld_modes_and_notches_share_the_same_origin(self):
+        sheet = self.sheet(spec=dict(fx.SPEC,width=600,height=800))
+        sheet["mountPlateRule"] = core.PROFILE["mountPlateRule"]
+        m = dict(width=490,height=710,anchor=4,dx=-4,dz=3,count=0,edition=1,weld="plate")
+        def result(**changes):
+            return core.plan(sheet,setup(mounting=core.ae_mount.options({**m,**changes})))
+        plate = result()
+        self.assertEqual((plate["origin"],plate["studs"][0],plate["issues"]),([51,48],[73.5,58],[]))
+        self.assertEqual(len(plate["studs"]),6)
+        fixed = result(weld="cabinet")
+        self.assertEqual(fixed["studs"][0],[50,27.5])
+        self.assertIn("无法覆盖",fixed["issues"][0])
+        adjust = result(weld="points",stations=[[28,14,0],[35,16,1],[456,10,0],[456,10,1]])
+        self.assertEqual(adjust["studs"],[[79,62],[86,742],[507,58],[507,748]])
+        self.assertEqual(adjust["issues"],[])
+        self.assertEqual(adjust["kits"][0]["perUnit"],4)
+        with self.assertRaises(Problem):
+            result(weld="points")
+        with self.assertRaises(Problem):
+            result(weld="cabinet",stations=[[30,10,1]])
 
     def test_auto_welds_stay_on_cabinet_when_plate_is_custom(self):
         for w, plate, count in ((599,560,4),(600,544,6),(600,600-55,6),(1000,945,6)):

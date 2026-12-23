@@ -229,7 +229,8 @@ def directory(db, company):
     lock_brace = lock_brace_registered(db, company)
     joint = hinge_joint_registered(db, company)
     foam = foam_for(db, company, True)
-    from mount_stud_rule import door_strip_registered
+    from mount_stud_rule import door_strip_registered, mount_plate_registered
+    plate = mount_plate_registered(db, company) if stud_rule else None
     brace = door_brace_registered(db, company)
     strip = door_strip_registered(db, company) if brace else None
     wall = wall_registered(db, company)
@@ -244,6 +245,7 @@ def directory(db, company):
                 **({"liftingRule": lift} if lift else {}),
                 **({"flatEntryRule": flat_rule} if flat_rule else {}),
                 **({"studRule": stud_rule} if stud_rule else {}),
+                **({"mountPlateRule": plate} if plate else {}),
                 **({"outerDoorRule": outer} if outer else {}),
                 **({"foamRule": foam} if foam else {}),
                 **({"hingeJointRule": joint} if joint else {}),

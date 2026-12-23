@@ -179,6 +179,10 @@ def attach_assembly(db, company, sheet, items):
     rule = registered(db, company)
     if rule:
         sheet["studRule"] = rule
+        from mount_stud_rule import mount_plate_registered
+        plate = mount_plate_registered(db, company)
+        if plate:
+            sheet["mountPlateRule"] = plate
     entry = entry_registered(db, company)
     if entry:
         sheet["entryRule"] = entry

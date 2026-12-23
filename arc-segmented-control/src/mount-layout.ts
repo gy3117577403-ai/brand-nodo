@@ -5,6 +5,7 @@ import profile from "./ae-linkage.json" with {type:"json"};
 type Size={width:number;height:number};
 export type Station=[number,number,0|1];
 export type Mounting=Size & {
+  weld?:"plate"|"cabinet"|"points"; edition?:number;
   anchor:number; dx:number; dz:number; count:0|4|6;
   margins?:[number,number,number,number]; stations?:Station[]; fixed?:boolean;
 };
@@ -15,12 +16,13 @@ export const studStandard={...profile.structure.studRule,threshold:profile.sizin
 export type StudRule=typeof studStandard;
 export const studCount=(width:number,rule=studStandard)=>rule.counts[width>=rule.threshold?1:0];
 export function standardWelds(c:Core,rule=studStandard){
+  if(c.mounting?.weld)return c.mounting.weld==="cabinet";
   return !c.mounting?.stations&&!c.mounting?.count&&c.edge===rule.edge&&c.end===rule.end;
 }
 export const anchorNames=["左上","上中","右上","左中","中心","右中","左下","下中","右下"];
 const round=(n:number)=>Math.round(n*10000)/10000;
 export function mountKey(m?:Mounting){
-  return m&&JSON.stringify([m.width,m.height,m.anchor,m.dx,m.dz,m.count,m.margins,m.stations,!!m.fixed]);
+  return m&&JSON.stringify([m.width,m.height,m.anchor,m.dx,m.dz,m.count,m.margins,m.stations,!!m.fixed,m.weld,m.edition]);
 }
 export function boardRect(s:Size,m=standard):Rect{
   if(m.margins){

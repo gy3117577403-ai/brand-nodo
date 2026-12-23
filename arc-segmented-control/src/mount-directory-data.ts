@@ -20,6 +20,7 @@ export type Directory = Record<Type, Entry[]> & {
   hingeJointRule?:import("./hinge-layout").HingeJoint["rule"];
   foamRule?:import("./ae-linkage").FoamRule;
   lockBraceRule?:import("./door-brace").LockBraceRule;
+  mountPlateRule?:import("./cabinet-plate").PlateRule;
   doorStripRule?:import("./door-strip").StripRule;
   doorBraceRule?:import("./door-brace").DoorBraceRule;
   outerDoorRule?:import("./structure-layout").OuterDoorRule;
@@ -163,11 +164,11 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   const related=f.group==="related";
   const query=tidy(f.query);
   // Fixed structures are not orderable parts and have no review queue or price.
-  const structural=(rule:Directory["entryRule"]|Directory["outerDoorRule"]|Directory["doorStripRule"]|Directory["doorBraceRule"]|Directory["foamRule"]|StudRule|EarthRule|InnerPostRule|undefined,places:string[],words:string)=>rule&&(!f.kind||(rule===d.entryRule||rule===d.flatEntryRule||rule===d.doorStripRule||rule===d.doorBraceRule||rule===d.foamRule)&&f.kind==="accessory")&&!f.status&&
+  const structural=(rule:Directory["mountPlateRule"]|Directory["entryRule"]|Directory["outerDoorRule"]|Directory["doorStripRule"]|Directory["doorBraceRule"]|Directory["foamRule"]|StudRule|EarthRule|InnerPostRule|undefined,places:string[],words:string)=>rule&&(!f.kind||(rule===d.mountPlateRule||rule===d.entryRule||rule===d.flatEntryRule||rule===d.doorStripRule||rule===d.doorBraceRule||rule===d.foamRule)&&f.kind==="accessory")&&!f.status&&
     (!f.places.length||f.places.some(k=>places.includes(k)))&&
     (!f.scopes.length||f.scopes.some(k=>rule.scopes.includes(k)))&&
     Object.entries(f.advanced).every(([k,v])=>v===(k==="model"))&&
-    (!query||tidy([rule.name,rule.code,rule===d.outerDoorRule||rule===d.doorStripRule||rule===d.doorBraceRule||rule===d.foamRule?"门板附件":rule===d.entryRule||rule===d.flatEntryRule?"底座组件":"箱体焊接 围板 种焊螺钉",words,...rule.scopes].join(" ")).includes(query));
+    (!query||tidy([rule.name,rule.code,rule===d.mountPlateRule?"安装板组件":rule===d.outerDoorRule||rule===d.doorStripRule||rule===d.doorBraceRule||rule===d.foamRule?"门板附件":rule===d.entryRule||rule===d.flatEntryRule?"底座组件":"箱体焊接 围板 种焊螺钉",words,...rule.scopes].join(" ")).includes(query));
   const flat=structural(d.flatEntryRule,["bottom"],"底板 底部进线 种焊螺柱 M5×12");
   const entry=structural(d.entryRule,["bottom"],"底板 底部进线 "+d.entryRule?.templates.map(t=>t.code).join(" "));
   const doorPlaces=["door",...Object.keys(leafNames).map(k=>"door:"+k)];
@@ -175,6 +176,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   const strip=structural(d.doorStripRule,doorPlaces,"门安装条 横装 安装条 477 弯角件");
   const brace=structural(d.doorBraceRule,doorPlaces,"门板加强件 门内带孔安装条 外门板焊接 排孔 接地孔 端孔 门锁与弯角件 MS813 MS821 锁型联动");
   const outer=structural(d.outerDoorRule,doorPlaces,"柜门 门缝 板厚 单门 双门 双开门 开门顺序");
+  const board=structural(d.mountPlateRule,["back","mount"],"安装板组件 安装板 板厚 镀锌板 折边 缺口 九宫格 定位 焊点 M8");
   const weld=structural(d.studRule,["back"],(d.studRule?.host??"")+" 安装板组件 背板 M8×32 M8x32 M8*32");
   const post=structural(d.innerPostRule,["left","right","inner"],"内门组件 内门板 立柱03 03.01 Z形 M6×16 M6x16 M6*16");
   const ground=structural(d.earthRule,["left","right"],"柜内安装件 左侧板 右侧板 接地螺柱 接地螺钉 M6×14 M6x14 M6*14");
@@ -241,7 +243,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   counts[""]=count(counted.filter(isMain));
   counts.reference=count(counted.filter(s=>isMain(s)&&s.item.selectable===false));
   counts.related=count(candidates.filter(s=>!isMain(s)));
-  counts.structure=[d.entryRule,d.flatEntryRule,d.studRule,d.earthRule,d.innerPostRule,d.outerDoorRule,d.doorStripRule,d.doorBraceRule,d.lockBraceRule,d.foamRule,d.foamRule?.meeting,d.roofSample,d.hingeJointRule,d.wallRule,d.liftingRule].filter(Boolean).length;
+  counts.structure=[d.mountPlateRule,d.entryRule,d.flatEntryRule,d.studRule,d.earthRule,d.innerPostRule,d.outerDoorRule,d.doorStripRule,d.doorBraceRule,d.lockBraceRule,d.foamRule,d.foamRule?.meeting,d.roofSample,d.hingeJointRule,d.wallRule,d.liftingRule].filter(Boolean).length;
   const flatEntryRule=flat&&(f.group==="base"||!f.group&&!!query)?d.flatEntryRule:undefined;
 
   const entryRule=entry&&(f.group==="base"||!f.group&&!!query)?d.entryRule:undefined;
@@ -253,6 +255,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
 
   const innerPostRule=post&&(f.group==="inner"||!f.group&&!!query)?d.innerPostRule:undefined;
 
+  const mountPlateRule=board&&(f.group==="mount"||!f.group&&!!query)?d.mountPlateRule:undefined;
   const studRule=weld&&(f.group==="mount"||!f.group&&!!query)?d.studRule:undefined;
   const earthRule=ground&&(f.group==="inside"||!f.group&&!!query)?d.earthRule:undefined;
   const pool=matches.filter(inGroup);
@@ -284,7 +287,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   });
   const ordered=queueFor(sortDataTableRows(rows,sort??null).flatMap(r=>r.visible));
   const pending=ordered.filter(s=>canReview(s)||(s.ready&&s.state===f.status&&["issue","missing"].includes(f.status)));
-  return {rows,roofSample:d.roofSample,foamRule,doorStripRule,doorBraceRule,outerDoorRule,entryRule,flatEntryRule,innerPostRule,studRule,earthRule,matchesChild,ordered,pending,pool,progress,proofs,done:progress.filter(confirmed).length,trialCount:progress.filter(s=>grade(s)==="trial").length,
+  return {rows,mountPlateRule,roofSample:d.roofSample,foamRule,doorStripRule,doorBraceRule,outerDoorRule,entryRule,flatEntryRule,innerPostRule,studRule,earthRule,matchesChild,ordered,pending,pool,progress,proofs,done:progress.filter(confirmed).length,trialCount:progress.filter(s=>grade(s)==="trial").length,
     counts,totals,name,related,options,design:model?.[1],sample,independent:count(progress),reference:count(pool.filter(r=>r.item.selectable===false))};
 }
 export type View=ReturnType<typeof makeDirectory>;
