@@ -180,7 +180,7 @@ export function Tree({sheet,items,edit}:ViewProps){
                 <td><div className="bom-tree-name" style={{paddingLeft:Math.min(45,r.depth*13)}}>
                   <small>{index+1}.{path.join(".")}</small>
                   <div><Details row={r} items={items} sheet={sheet}/><small>{r.code} · {r.kind==="accessory"?"自制":"采购"}</small>
-                    {r.rod?.length!=null&&<small>{r.rod.side==="top"?"上杆":"下杆"} · 试装 {r.rod.length} mm · 原长 {r.rod.stock} mm</small>}
+                    {r.rod?.length!=null&&<small>{r.rod.side==="top"?"上杆":"下杆"} · 装配长度 {r.rod.length} mm</small>}
                     {rodNote(r.rod)&&<small className="link-alert">{rodNote(r.rod)}</small>}
                     {r.seal&&<small className={r.seal.issue?"link-alert":""}>{r.seal.issue||"上下各一件 · 示意 "+r.seal.size.join(" × ")+" mm"}</small>}
                   </div>

@@ -575,9 +575,9 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
   object.traverse(o => {
     if (o instanceof T.Mesh && o.userData.color) {
       const warning=m.issue||m.collision||m.outfit?.warning&&m.outfit.face==="top";
-      const tint = warning ? "#d46049" : m.rod?.extension ? "#d7903a" : m.profile === "lock" ? "#208d8f" : "#429b9b";
+      const tint = warning ? "#d46049" : m.rod?.overLimit ? "#d7903a" : m.profile === "lock" ? "#208d8f" : "#429b9b";
       o.material.color.set(o.userData.color);
-      if (warning || m.rod?.extension || selected&&!o.userData.detail) o.material.color.lerp(new T.Color(tint), warning ? .86 : .83);
+      if (warning || m.rod?.overLimit || selected&&!o.userData.detail) o.material.color.lerp(new T.Color(tint), warning ? .86 : .83);
     }
   });
 }

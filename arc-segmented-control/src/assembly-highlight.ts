@@ -43,7 +43,7 @@ export function selectionPass(){
       const main=state.ids.includes(m.id);
       const linked=m.direction&&!state.isolate&&locks.some(l=>l.hand===m.hand);
       if(main||linked||!state.isolate&&m.material.id===state.hover) {
-        const risk=m.issue||m.collision||m.rod?.extension||m.outfit?.warning||warning(m.id);
+        const risk=m.issue||m.collision||m.rod?.overLimit||m.outfit?.warning||warning(m.id);
         if(main&&state.ruler?.supports){
           root.traverse(o=>{if(o.userData.support)add(o,risk?line:violet,true);});
         }else add(root,risk?line:main?violet:linked?lilac:hover,main);

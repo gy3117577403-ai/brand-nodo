@@ -95,6 +95,7 @@ def subjects(db, company, offer=None):
     from mount_stud_rule import lifting_registered, wall_registered, lock_brace_registered, lock_brace_review_basis
     lock_brace = lock_brace_registered(db, company)
     unchanged = lock_brace_review_basis(lock_brace)
+    double_small = lock_brace_review_basis(lock_brace, double=True)
     wall = wall_registered(db, company)
     lift = lifting_registered(db, company)
     states = catalog.assignments(db, company)
@@ -157,6 +158,8 @@ def subjects(db, company, offer=None):
                 lock_brace and lock_brace.get("guide") and
                 (item["code"] == "30104000002" or item["code"] in RODS))
             basis = source if changed else previous
+            if item["code"] == "30102000002" and model == "AE-202" and double_small is not lock_brace:
+                basis = dict(source, lockBraceRule=double_small)
             stamp = binding_stamp(basis, link, scope, versions.get("cabinet-linkage:"+model, ()), saved.get((key, scope)))
             cases[scope] = dict(stamp=stamp, version=v, rule=definition.get("revision", 0),
                                 link=link.get("revision", 0), revision=0, history=[])

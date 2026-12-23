@@ -22,11 +22,11 @@ export type Linkage = {
 };
 export type RodResult = {
   side?:"top"|"bottom"; stock?:number; length?:number; target?:number;
-  issue?:string; extension?:number; deviation?:number;
+  issue?:string; supplyLimit?:number|null; overLimit?:number; deviation?:number;
 };
 // The guide and round section share the lock centreline. Only the drive tabs
 // are offset to opposite sides of the spindle by the bend in each strap.
-export const rodGuide=profile.rodGuide;
+export const rodGuide={...profile.rodGuide,stroke:profile.lockBraceRule.guide.stroke};
 export const rodHalfSpan=rodGuide.bend+rodGuide.strapThickness/2;
 export function hitsRodEnd(sheet:import("./bom-data").Sheet,lock:import("./lock-pattern").LockPlan,
     x:number,y:number,X:number,Y:number){
@@ -42,7 +42,7 @@ export function hitsRodEnd(sheet:import("./bom-data").Sheet,lock:import("./lock-
       const low=sign===1?height-block.end-block.length:block.end,hw=block.width/2+.5;
       if(x<cx+hw&&X>cx-hw&&y<low+block.length+.5&&Y>low-.5)return true;
     }
-    const end=z-sign*(rodGuide.length+rodGuide.stroke),half=rodGuide.width/2+.5;
+    const end=z-sign*(rodGuide.length+(block?.stroke??rodGuide.stroke)),half=rodGuide.width/2+.5;
     return x<lock.u+half&&X>lock.u-half&&y<Math.max(z,end)+.5&&Y>Math.min(z,end)-.5;
   });
 }
@@ -64,10 +64,12 @@ export function rodSize(code:string,shaft:number,height:number,c:LinkSettings):R
   const span=top ? height-shaft : shaft;
   const target=mm(span+pin+(top ? c.topExtra-c.topGap : c.bottomExtra-c.bottomGap));
   const length=automaticRod(c,top?"top":"bottom")?target:top?c.topLength:c.bottomLength;
-  const result:RodResult={side:top?"top":"bottom",stock,length,target};
+  // Stock is the CAD reference length. Purchasing limits come only from a verified supplier.
+  const supplyLimit:number|null=source.supplyLimit;
+  const result:RodResult={side:top?"top":"bottom",stock,length,target,supplyLimit};
   if(length<=mm(stock-source.end+source.start)) result.issue="直杆段不足，无法保留两端";
   else if(length>span+pin+.001) result.issue="超出门板";
-  if(length>stock)result.extension=mm(length-stock);
+  if(supplyLimit!=null&&length>supplyLimit)result.overLimit=mm(length-supplyLimit);
   if(length!==target)result.deviation=mm(length-target);
   return result;
 }
@@ -105,7 +107,7 @@ export function balancedLift(y:number,turn:number,height:number,c:LinkSettings){
   return lift;
 }
 export const rodNote=(r?:RodResult)=>!r?"":r.issue||
-  (r.extension?"超原长 "+r.extension+" mm，核对采购":r.deviation?"偏离目标 "+r.deviation+" mm":"");
+  (r.overLimit?"超出供货上限 "+r.overLimit+" mm":r.deviation?"偏离目标 "+r.deviation+" mm":"");
 
 export function trialPath(width:number,height:number,trial:FoamRule,double:boolean):FoamRun {
   const {inset,edge,outer,blend,seam}=trial;

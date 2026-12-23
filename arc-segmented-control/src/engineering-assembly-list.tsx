@@ -429,7 +429,8 @@ export function AssemblyList(p:Props){
         <div className="asm-pair"><span>长 × 宽 × 高</span><span>{entry.guide.rule.length} × {entry.guide.rule.width} × {entry.guide.rule.depth} mm</span></div>
         <div className="asm-pair"><span>冷轧板厚</span><span>{entry.guide.rule.thickness} mm</span></div>
         <div className="asm-pair"><span>孔径 / 孔距</span><span>2 × Ø{entry.guide.rule.bore} / {entry.guide.rule.pitch} mm</span></div>
-        <div className="asm-pair"><span>滑块行程余量</span><span>各 {entry.guide.rule.clearance} mm · 待核</span></div>
+        {entry.guide.rule.stroke!=null&&<div className="asm-pair"><span>单杆解锁行程</span><span>{entry.guide.rule.stroke} mm</span></div>}
+        {entry.guide.rule.fitPending!==false&&<div className="asm-pair"><span>滑块配合</span><span>待核</span></div>}
       </>}
       {entry.risk&&<div className="asm-risk" role="status">{entry.risk}</div>}
       {row&&localRoof(row)&&<div className="asm-pair"><span>装配范围</span><span>仅本柜试装</span></div>}
@@ -462,7 +463,10 @@ export function AssemblyList(p:Props){
         {current.fastening&&<div className="asm-pair"><span>固定方式</span>
           <span>{{locate:"仅定位",weld:"种焊",screw:"螺钉固定"}[current.fastening.mode]}</span></div>}
       </>}
-      {current?.rod?.stock!=null&&<div className="asm-pair"><span>原料长度</span><span>{mm(current.rod.stock)} mm</span></div>}
+      {current?.rod?.stock!=null&&<>
+        <div className="asm-pair"><span>原模型长度</span><span>{mm(current.rod.stock)} mm</span></div>
+        <div className="asm-pair"><span>供货上限</span><span>{current.rod.supplyLimit==null?"":mm(current.rod.supplyLimit)+" mm"}</span></div>
+      </>}
       {p.settings}
       {rodsForLock.length>0&&<details className="asm-basis"><summary>联动锁杆 · {rodsForLock.length} 根</summary>
         {rodsForLock.map(r=><div className="asm-pair" key={r.id}>

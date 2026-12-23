@@ -189,7 +189,8 @@ def hits_rod_end(sheet, lock, bounds):
                 return True
         z=drive["shaft"]+sign*(rod["length"]-material_fittings.AE_PROFILE["pin"])
         u=lock["u"]
-        stop=z-sign*(guide["length"]+guide["stroke"])
+        stroke=(block or {}).get("stroke", material_fittings.AE_PROFILE["lockBraceRule"]["guide"]["stroke"])
+        stop=z-sign*(guide["length"]+stroke)
         if overlap(bounds,(u-half,min(z,stop),u+half,max(z,stop)),.5):
             return True
     return False

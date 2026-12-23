@@ -149,7 +149,9 @@ def rod(code, lock, config, width, height, depth):
     guide = PROFILE["rodGuide"]
     half_span = guide["bend"] + guide["strapThickness"]/2
     stock = source["stock"]
-    result = dict(side=side, stock=stock)
+    # Reference geometry fixes the two rigid ends. It does not specify the available lengths.
+    limit = source.get("supplyLimit")
+    result = dict(side=side, stock=stock, supplyLimit=limit)
     if not lock:
         return dict(result, issue="需一把有效的竖装 MS821")
     span = height-lock["shaft"] if upper else lock["shaft"]
@@ -162,8 +164,8 @@ def rod(code, lock, config, width, height, depth):
         result["issue"] = "超出门板"
     elif min(lock["x"], width-lock["x"]) < half_span or depth < 40:
         result["issue"] = "门内空间不足"
-    if length > stock:
-        result["extension"] = mm(length-stock)
+    if limit is not None and length > limit:
+        result["overLimit"] = mm(length-limit)
     if length != target:
         result["deviation"] = mm(length-target)
     return result
