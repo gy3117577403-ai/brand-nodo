@@ -1,4 +1,5 @@
 import type {Parameters,ParameterTemplate,RuleDraft} from "./mount-parameter-data";
+import {leafHeight,policy,stockLock} from "./door-lock-policy";
 import {automaticRod} from "./ae-linkage";
 import {hardware,assemblySide} from "./assembly-layout";
 import {axisLabel,doorLimit,returnPattern,returnBores} from "./hinge-layout";
@@ -233,7 +234,17 @@ export function facts(s:Subject,m?:Mount,sheet?:Sheet){
   }else if(m.hardware==="seal"){
     add("位置",m.index?"中缝下部":"中缝上部");add("中心距底",mm(m.y));
   }else if(m.profile==="lock"){
-    add("中心距底",mm(m.y));
+    add("门板净高","H − "+policy.doorDeduction+" = "+mm(leafHeight(sheet.spec)));
+    add("本柜标配",stockLock(sheet.spec));
+    add("换型","整组互斥，锁杆随 MS821");
+    if(m.material.fitting?.trialLock)add("适用状态","仅试装定位 · 不开孔");
+    if(m.material.code==="30102000002"){
+      add("数量规则",sheet.spec.model==="AE-202"?"右主动门 2 把":"门高 < "+policy.singlePairAt+" mm 1 把，至 "+policy.rodAbove+" mm 2 把");
+      if(sheet.spec.model==="AE-202")add(m.lockFrame?(m.lockFrame==="top"?"锁舌朝上扣顶框":"锁舌朝下扣底框"):"中缝锁扣","逐把待核 · 未确认不开孔");
+    }
+    add("连杆锁","门高 > "+policy.rodAbove+" mm");
+    if(m.lockFrame==="top"||m.rule.vertical==="top")add("中心距顶",mm(leafHeight(sheet.spec)-m.y));
+    else add("中心距底",mm(m.y));
     if(m.material.modelCode.includes("821"))add("传动轴","下偏 "+mm(profile.shaft));
   }
   return out;

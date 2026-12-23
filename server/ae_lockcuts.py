@@ -134,6 +134,7 @@ def resolve(sheet, parts, overrides):
                       and p.get("version") == row["modelVersion"]), {})
         specific = local.get(fit.rule_key(model, spec["hinge"], local), [])
         count = row["perUnit"]
+        pos = ae_panels.lock_positions(sheet.get("lockBraceRule"), model, kind)
         if not (1 <= count <= fit.MAX_COPIES and int(count) == count):
             rows.append(dict(id=row["id"]+"/0", kind=kind, issue="请核对每柜锁具数量", holes=[]))
             continue
@@ -141,22 +142,26 @@ def resolve(sheet, parts, overrides):
             key = row["id"]+"/"+str(i)
             custom = overrides.get(key, {}).get("rule") or (specific[i] if i < len(specific) else None)
             rule = dict(custom or base)
-            if not custom and sheet.get("structurePlan",{}).get("panels"):
-                rule = ae_panels.lock_rule(rule,kind,i,count,ae_panels.selected(sheet))
+            pair = count == 2 and kind == "MS813"
+            if not custom and (pos or pair or sheet.get("structurePlan",{}).get("panels")):
+                rule = ae_panels.lock_rule(rule,kind,i,count,ae_panels.selected(sheet),pos)
                 if kind=="MS813" and model=="AE-202" and rule!=base:
                     rule=fit.rule(rule,"lock")
             # Engineering version two defaults to positioning, without touching old revisions.
             if sheet.get("hingePlan", {}).get("version") == 2 and key not in overrides and (
                     custom or ae_panels.selected(sheet)["lock"]["kind"] != kind):
                 rule["cut"] = False
-            if not custom and i % 2 and model == "AE-202" and not (
-                    count==2 and kind=="MS813" and sheet.get("structurePlan",{}).get("panels")):
+            if not custom and i % 2 and model == "AE-202" and not pair:
                 rule["face"] = "left" if rule["face"] == "right" else "right"
-            rows.append(locate(sheet, key, kind, definition["size"], rule))
+            frame = ("bottom" if i else "top") if pos and pair and model=="AE-202" else None
+            item = locate(sheet, key, kind, definition["size"], rule, frame)
+            if pos and (kind=="MS821" and count!=1 or kind=="MS813" and (count>2 or model=="AE-202" and not pair)):
+                item.update(issue="请核对本柜的门锁数量", holes=[])
+            rows.append(item)
     return rows
 
 
-def locate(sheet, key, kind, size, rule):
+def locate(sheet, key, kind, size, rule, frame=None):
     spec = sheet["spec"]
     dual = spec["model"] == "AE-202"
     right = (rule["face"] if dual else spec["hinge"]) == "right"
@@ -180,8 +185,10 @@ def locate(sheet, key, kind, size, rule):
     if min(x, width-x) < w/2 or min(y, height-y) < h/2 or spec["depth"] < size[2]:
         checks.append("锁体超出门板或柜内空间")
     radius = 16.7 if big else 13
-    inset = ae_panels.selected(sheet)["brace"]["inset"]
-    if abs(edge-inset-(35 if dual else 0)) <= 8+radius or abs(width-edge-inset) <= 8+radius:
+    brace = ae_panels.brace_position(sheet, ae_panels.selected(sheet))
+    inset = brace["inset"]
+    latch = brace.get("seam", inset+(35 if dual else 0))
+    if abs(edge-latch) <= 8+radius or abs(width-edge-inset) <= 8+radius:
         checks.append("与门内加强件重叠")
     meeting = (cfg.get("foamRule") or {}).get("meeting") if dual and right else None
     half = (9.25 if big else 10.6) + allowance
@@ -193,7 +200,21 @@ def locate(sheet, key, kind, size, rule):
         checks.append("与发泡密封带重叠")
     out = dict(id=key, kind=kind, face=face, hand="right" if right else "left", rule=rule,
                x=round(x, 6), y=round(y, 6), u=round(u, 6), edge=round(edge, 6), holes=[])
-    if not big:
+    if frame:
+        # On the active leaf each MS813 engages its own horizontal frame.
+        # Measure from the cabinet end: door clearance 3, frame return 22.
+        outer = sheet.get("outerDoorRule") or fit.AE_PROFILE["outerDoorRule"]
+        distance = (height-y if frame=="top" else y)+outer["endGap"]
+        overlap = 44+22-distance
+        label = "上框" if frame=="top" else "下框"
+        out.update(frame=frame, overlap=round(overlap,3), keeperReview=label+"搭接待核")
+        if distance < 44:
+            checks.append("锁舌伸出"+label)
+        elif overlap <= 0:
+            checks.append("锁舌未搭接"+label)
+    elif not big:
+        if dual:
+            out["keeperReview"] = "中缝锁扣待核"
         # The passive leaf returns 15 mm beyond its edge across the 5 mm seam.
         reach = ae_panels.selected(sheet)["lock"].get("keeper",15) if dual else 22
         overlap = min(reach, 44+reach-(5 if dual else 2.5)-edge)
@@ -206,7 +227,7 @@ def locate(sheet, key, kind, size, rule):
         checks.append("双门锁具须装在右侧主动门")
     # A trial seam pad without overlap cannot produce even a provisional door cut.
     if rule.get("cut", True) and not (dual and not big and overlap <= 0 and
-                                      "keeper" in ae_panels.selected(sheet)["lock"]):
+                                      (frame or "keeper" in ae_panels.selected(sheet)["lock"])):
         out["holes"] = pattern(kind, face, u, y, allowance)
     out["issue"] = " · ".join(checks)
     return out
@@ -286,13 +307,15 @@ def plan(sheet, parts=(), overrides=None, manual=()):
         if group["face"] == "door_right" and group["kind"] == "MS813" and holes:
             spec = sheet["spec"]
             key = [spec[k] for k in ("model", "width", "height", "depth")]
+            if group.get("frame"):
+                key.extend([group["frame"],sheet["lockBraceRule"]["revision"]])
             gauge = sheet.get("structurePlan", {}).get("gauge", {}).get("door", 2)
             if gauge != 2:
                 key.append(float(gauge))
             # A JSON client sends e.g. 75.0 back as 75. Preserve old tokens outside panel edits.
             signed=group["rule"]
             if ae_panels.selected(sheet)["lock"]["kind"]=="MS813":
-                keeper=ae_panels.selected(sheet)["lock"].get("keeper")
+                keeper=None if group.get("frame") else ae_panels.selected(sheet)["lock"].get("keeper")
                 if keeper is not None:
                     key.append(float(keeper))
                 signed={k:float(v) if type(v) in (int,float) else v for k,v in signed.items()}
@@ -301,6 +324,8 @@ def plan(sheet, parts=(), overrides=None, manual=()):
             token = sha256(encoded([key, group["id"], signed, holes]).encode()).hexdigest()
             group["check"] = token
             group["confirmed"] = overrides.get(group["id"], {}).get("confirmed") == token
+            if group["confirmed"]:
+                group.pop("keeperReview", None)
     return groups
 
 
@@ -313,7 +338,8 @@ def apply(payload, sheet, overrides=None, *, managed=False, initial=False):
     cuts = []
     for g in groups:
         pending = g.get("check") and not g["confirmed"]
-        error = g["issue"] or ("请由技术岗核对双门小方锁的中缝锁扣并确认。" if pending else "")
+        target = "上下框搭接" if g.get("frame") else "中缝锁扣"
+        error = g["issue"] or (f"请由技术岗核对双门小方锁的{target}并确认。" if pending else "")
         if error:
             # A sales handoff needs a base model before a technician can edit/confirm it.
             need(initial, g["kind"]+" · "+error)

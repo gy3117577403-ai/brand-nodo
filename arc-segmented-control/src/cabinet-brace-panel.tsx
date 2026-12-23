@@ -13,7 +13,7 @@ type Props={test:CheckView;input:TestInput;update:(edit:BraceEdit)=>void};
 const mm=(v:number)=>Number(v.toFixed(6));
 export function positionError(position:BracePosition|undefined,height:number,minLength:number){
   if(!position)return "";
-  if(!Number.isFinite(position.inset)||position.inset<26||position.inset>500)return "中线距门边应为 26–500 mm";
+  if([position.inset,position.seam??position.inset].some(v=>!Number.isFinite(v)||v<26||v>500))return "弯角件边距应为 20–494 mm";
   if(!Number.isFinite(position.end)||position.end<20||position.end>500)return "距柜顶和柜底应为 20–500 mm";
   if(height-2*position.end<minLength)return "单根长度至少 "+minLength+" mm";
   return "";
@@ -29,7 +29,7 @@ export function BraceScene({test,input,update}:Props){
   const {sheet,plan}=result,core=sheet.structurePlan!,spec={...plan.spec,gauge:core.gauge.door,structure:core};
   const manual=activeHoles(input.source.draft);
   const dual=spec.model==="AE-202";
-  const cfg={...core.panels!.config,brace:input.braceEdit?.position??core.panels!.config.brace};
+  const cfg={...core.panels!.config,brace:input.braceEdit?.position??core.panels!.brace};
   const local=layout(spec,cfg,sheet,manual,plan.mounts);
   const locks=plan.mounts.filter(m=>m.profile==="lock"||m.direction);
   const modes=dual?["door","door_right","cabinet"] as const:["door","cabinet"] as const;
@@ -57,21 +57,22 @@ export function BracePanel({input,test,update,edit}:Props&{edit?:BraceEdit}){
   const metric=braceMeasure(draft.sheetStock,rule,b);
   const field=(key:keyof BracePosition|"length",text:string,min:number)=>{
     const length=key==="length";
-    const value=length?height-2*pos.end:pos[key];
+    const side=key==="inset"||key==="seam",offset=side?rule.width/2:0;
+    const value=length?height-2*pos.end:(key==="seam"?pos.seam??pos.inset+(dual?rule.seamExtra:0):pos[key])-offset;
     return <label>
     <span>{text}</span>
-    <span><input type="number" aria-label={text} min={min} max={length?height-40:500} step={length?1:0.5} value={Number.isFinite(value)?mm(value):""}
+    <span><input type="number" aria-label={text} min={min} max={length?height-40:500-offset} step={length?1:0.5} value={Number.isFinite(value)?mm(value):""}
       onChange={e=>update({position:length?{...pos,end:bracePosition(height,e.target.valueAsNumber)}:
-          {...pos,[key]:e.target.valueAsNumber}})}/>mm</span>
+          {...pos,...(side?{seam:pos.seam??pos.inset+(dual?rule.seamExtra:0)}:{}),[key]:e.target.valueAsNumber+offset}})}/>mm</span>
     </label>;
   };
   return <div className="cpr-panel">
     <header><div><h3>{rule.name}</h3><div className="cp-code">{rule.code}{!error&&"."+mm(b.length)} · V{rule.revision}</div></div>
       <span className="cp-status" data-tone={issues.length?"red":test.ready?"green":"gray"}>{label}</span></header>
     <section>
-      <div className="cpr-heading"><h4>对称定位</h4><span>每扇 {rule.perLeaf} 根</span></div>
+      <div className="cpr-heading"><h4>安装位置</h4><span>每扇 {rule.perLeaf} 根</span></div>
       <div className="cp-brace-edit">{field("length","单根长度",Math.max(2*rule.minMargin,height-1000))}
-        {field("end","距柜顶 / 底",20)}{field("inset","中线距门边",26)}</div>
+        {field("end","距柜顶 / 底",20)}{field("inset","铰链侧边距",20)}{field("seam",dual?"中缝侧边距":"锁侧边距",20)}</div>
       {issues.length>0&&<div className="cp-warn" role="alert">{issues.map(s=><div key={s}>{s}</div>)}</div>}
       {test.error&&<button type="button" onClick={test.retry}><RotateCcw size={14}/> 重新检查</button>}
     </section>
@@ -87,15 +88,14 @@ export function BracePanel({input,test,update,edit}:Props&{edit?:BraceEdit}){
     {!error&&<section><div className="cpr-heading"><h4>装配规则</h4><span>随外门板焊接</span></div>
       <dl className="cpr-facts">
         <div><dt>长度 · H − {mm(2*b.end)}</dt><dd>{mm(b.length)} mm</dd></div>
-        {dual&&<div><dt>中缝侧中线</dt><dd>{mm(b.seam)} mm</dd></div>}
-        <div><dt>{dual?"侧边 / 中缝至孔心":"门边至孔心"}</dt><dd>{mm(b.hole)}{dual?" / "+mm(b.seamHole):""} mm</dd></div>
+        <div><dt>{dual?"铰链侧 / 中缝侧孔心":"铰链侧 / 锁侧孔心"}</dt><dd>{mm(b.hole)} / {mm(b.seamHole)} mm</dd></div>
         <div><dt>每根排孔</dt><dd>{b.count} × Ø{rule.bore} · 间距 {rule.pitch} mm</dd></div>
         <div><dt>首末孔距端</dt><dd>{b.count?mm(b.first)+" mm":""}</dd></div>
         <div><dt>两端孔</dt><dd>Ø{rule.endBore} · 距端 {rule.endInset} mm{rule.pending&&" · 试装待核"}</dd></div>
       </dl>
     </section>}
     {manual&&!edit?.restore?<button className="cp-brace-restore" type="button"
-      onClick={()=>update({position:asDefault(rule),restore:true})}><RotateCcw size={15}/>恢复标配</button>:
+      onClick={()=>update({position:input.entry.brace!.standard??asDefault(rule),restore:true})}><RotateCcw size={15}/>恢复标配</button>:
       <p className="cp-code">{edit?.restore?"恢复后随门板自动配置。":"选用后接管现有 "+b.perUnit+" 根，数量不变。"}</p>}
   </div>;
 }

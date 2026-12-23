@@ -201,7 +201,8 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 if hole["face"]==face and abs(hole["u"]-u)<a+hole.get("width",hole.get("diameter",0))/2 and abs(hole["v"]+3-z)<b+hole.get("height",hole.get("diameter",0))/2:
                     if not hole_checks.allow(hole,"control","与"+name+"重叠",[a,b],at=(u,z-3),target="controls"):
                         issue(name+"与已有孔 "+hole["id"]+" 重叠")
-            if min(abs(u-brace["inset"]),abs(width-u-brace["inset"]-(35 if dual else 0)))<a+7:
+            latch = brace.get("seam", brace["inset"]+(35 if dual else 0))
+            if min(abs(u-brace["inset"]),abs(width-u-latch))<a+7:
                 issue(name+"与门内弯角件重叠")
         limit=147.6
         if q["stop"]:

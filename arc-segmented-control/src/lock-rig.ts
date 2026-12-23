@@ -2,7 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { Mount, Spec } from "./fitting-layout";
 import { kindOf } from "./lock-pattern";
-import { rodPosition, tongueDepth, turnRadians, type TrialMotion } from "./lock-motion";
+import { defaultMotion, rodPosition, tongueDepth, turnRadians, type TrialMotion } from "./lock-motion";
 
 type Insert=T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
 const rotors=new WeakMap<T.Group,{moving:T.Object3D[];centre:T.Vector3;slot?:Insert}>();
@@ -43,11 +43,13 @@ export function prepareDrive(root:T.Group,local:T.Group,m:Mount,spec?:Spec) {
   moving.push(marker);
   // The catalog spindle stops inside the bezel. Show the drive to the tool recess
   // in section without filling in the tool slot itself.
-  const front=1.5+21-(spec?tongueDepth(spec):22);
+  const front=1.5+21-(spec?tongueDepth(spec,m):22);
   const spindle=trim(marker,new T.CylinderGeometry(5.9,4,6.5-front,48),"#788c9c",0,0,(front+6.5)/2);
   spindle.rotation.x=Math.PI/2;
   trim(marker,new RoundedBoxGeometry(1.35,2.7,.36,2,.18),"#f4bb61",0,4.3,7.92);
   rotors.set(root,{moving,centre:new T.Vector3()});
+  // Static previews, explosion and export also need the closed pose.
+  if(m.lockFrame)for(const piece of moving)piece.rotation.z=turnRadians(m,0,defaultMotion);
 }
 
 export function drive(root:T.Group,m:Mount,spec:Spec,release:number,cfg:TrialMotion) {

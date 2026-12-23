@@ -32,6 +32,7 @@ import Button from "./arc/button/button";
 type Catalog={registry?:Directory;foamRule?:Directory["foamRule"];doorBraceRule?:Directory["doorBraceRule"];wallRule?:Directory["wallRule"];flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
   const purchase=kind==="auxiliary"?d:undefined;
+  const preview=purchase??(d.model==="AE-101"||d.model==="AE-202"?d:undefined);
   const [catalog,setCatalog]=useState<Catalog>();
   const [error,fail]=useState("");
   const [attempt,setAttempt]=useState(0);
@@ -51,7 +52,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     const scope={model:d.model};
     const other=kind==="auxiliary"?"accessory":"auxiliary";
     Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),loadPrices(other,purchase&&d.model==="AE-202"?undefined:scope,signal),
-      purchase?previewAssembly(project,purchase,signal):undefined,
+      preview?previewAssembly(project,preview,signal):undefined,
       !purchase&&(roofMount||d.model==="AE-101"||d.model==="AE-202")?materialRequest<Directory>("mount-directory",undefined,signal):undefined])
       .then(([all,scoped,related,sheet,registry])=>{
         if(signal.aborted)return;
@@ -67,7 +68,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
         setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
     return ()=>ac.abort();
-  },[d.model,kind,purchase,project,attempt,visible,roofMount]);
+  },[d.model,kind,preview,project,attempt,visible,roofMount]);
   const current=catalog?.model===d.model&&catalog.kind===kind?catalog:undefined;
   const entries=useMemo(()=>{
     if(!current)return [];
@@ -80,7 +81,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     if(replaceId===tubeId)return list.filter(e=>!!e.joint);
     if(replaceId===foamId)return foam?[foam]:[];
     if(foam)list.splice(Math.max(0,list.findIndex(e=>e.category===foam.category)),0,foam);
-    const brace=kind==="accessory"&&braceChoice(current.doorBraceRule,d,replaceId);
+    const brace=kind==="accessory"&&braceChoice(current.doorBraceRule,d,replaceId,current.sheet);
     if(replaceId===braceId)return brace?[brace]:[];
     if(brace)list.splice(Math.max(0,list.findIndex(e=>e.category===brace.category)),0,brace);
     return list;
@@ -95,7 +96,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
       return {...e,proof:!book&&!failed&&!e.brace&&!e.foam&&!e.bottom?proof("unknown","","…"):value};
     });
   },[entries,book,failed,d.model,d.doorHinge]);
-  return {entries,annotated,failed,reload,records:current?.records,sheet:current?.sheet,error,retry};
+  return {entries,annotated,failed,reload,records:current?.records,sheet:purchase?current?.sheet:undefined,error,retry};
 }
 
 export type Change = Partial<CabinetDraft>;
@@ -124,10 +125,18 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       if(!tubeOver || warning!==hinges.issue)problems.add(warning);
     }
     if(sheet.hingePlan?.issue&&!tubeOver)problems.add(sheet.hingePlan.issue);
+    if(p.fitting?.trialLock){
+      if(plan.mounts.some(m=>m.material.id!==p.id&&(m.profile==="lock"||m.direction)))
+        problems.add("原锁或配套锁杆仍在柜内，请重新核对换装。");
+      if(after.model==="AE-101"&&after.doorHinge==="left"&&p.fitting.trialLock!=="MS705-1")
+        advice.add("当前锁舌朝左，左开门需核对锁舌换向。");
+    }
     if(isLock(p.code)){
+      if(p.code==="30102000002"&&after.model==="AE-202")
+        advice.add("右主动门锁舌搭接逐把待核，未确认不开孔。");
       for(const l of sheet.lockPlan??[]){
         if(l.issue)problems.add(l.issue);
-        if(l.check&&!l.confirmed)advice.add("请核对双门小方锁与中缝锁扣的配合。");
+        if(l.check&&!l.confirmed)advice.add("右主动门锁舌搭接逐把待核，未确认不开孔。");
       }
       for(const reason of sheet.structurePlan?.panels?.issues??[])problems.add(reason);
       if(sheet.structurePlan?.panels?.pending.length)advice.add("门板孔组待技术核对。");
@@ -187,8 +196,9 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   }else if(input.entry.brace){
     const core=sheet.structurePlan,panels=core?.panels,b=panels?.brace,rule=input.entry.brace.rule;
     const next=after.fixingSettings?.structure?.panels;
+    const expected=input.braceEdit?.position??input.entry.brace.position;
     if(!core?.doorBraceRule||core.doorBraceRule.revision!==rule.revision||!panels||!b||
-       b.perUnit!==qty||b.inset!==next?.brace.inset||b.end!==next?.brace.end||
+       b.perUnit!==qty||b.inset!==expected.inset||b.end!==expected.end||expected.seam!=null&&b.seam!==expected.seam||
        panels.config.braceRevision!==next?.braceRevision||selected||installed.length)
       problems.add("弯角件版次、位置或数量与门板不符，请重新试装。");
     for(const reason of [...panels?.issues??[],...core?.fastening?.issues??[],...core?.controls?.issues??[]])problems.add(reason);
@@ -241,7 +251,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     if(lockIssues.length){
       for(const text of problems)if(text==="与门内加强件重叠"||lockIssues.some(lock=>
         text===lock.kind+" · 与弯角件重叠"||text.startsWith(lock.kind+" ")&&text.endsWith(" · 与门内加强件重叠")))problems.delete(text);
-      for(const lock of lockIssues)problems.add(lock.kind+" 与弯角件重叠，请调整中线距门边的距离。");
+      for(const lock of lockIssues)problems.add(lock.kind+" 与弯角件重叠，请调整弯角件边距。");
     }
   }
   return {change,sheet,plan,swing,problems:[...problems],advice:[...advice],conflicts:[...conflicts]};
@@ -422,6 +432,12 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
       {changes.map((t,i)=><div key={i} className={t.startsWith("移除")?"cp-warn":""}>{t}</div>)}</div>}
     {removed.map(i=><p key={i.id} className="cp-warn">应用后移出 {i.name} × {i.perUnit}</p>)}
     {companions.map(i=><p key={i.id}>随同装入 {i.name} × {i.perUnit}</p>)}
+    {p.fitting?.template==="lock"&&mounted.length>0&&<>
+      {mounted.length===2&&p.code==="30102000002"?
+        <p>上锁距顶 / 下锁距底　{Number((plan.spec.height-6-mounted[0].y).toFixed(2))} / {Number(mounted[1].y.toFixed(2))} mm</p>:
+        <p>锁芯距门底　{mounted.map(m=>Number(m.y.toFixed(2))).join(" / ")} mm</p>}
+      <p>距锁边　{Number((mounted[0].hand==="right"?mounted[0].x:plan.spec.width-5-mounted[0].x).toFixed(2))} mm</p>
+    </>}
     {!!mounted.length && <p>安装位置　{[...new Set(positions)].join("、")}</p>}
     {problems.length?<div className="cp-warn" role="alert">
       <strong>未通过装配检查</strong>{problems.map(t=><p key={t}>{t}</p>)}

@@ -210,11 +210,15 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   if(f?.wallRule)report("待核",f.wallRule.name+" · "+f.wallRule.pending.join("、"));
   if(f?.liftingRule)report("待核","M12 吊环 · "+f.liftingRule.pending.join("、"));
   if(f?.stations.some(q=>q.kind==="ring")&&!mounts.some(m=>m.hardware==="plate"))report("待核","吊环加强板配套");
-  if(!sheet.lockPlan?.length&&(!p||p.config.lock.kind==="stock"))report("缺项","未匹配门锁，请核对非标选择");
+  const trialLocks=mounts.filter(m=>m.material.fitting?.trialLock);
+  if(trialLocks.length){
+    if(trialLocks.length>1||sheet.lockPlan?.length||mounts.some(m=>m.direction))report("干涉","门锁与原锁或锁杆重复");
+    for(const m of trialLocks)report("待核",m.material.name+" 仅试装定位，锁舌与传动待核，不生成门板孔。",m.id);
+  }else if(!sheet.lockPlan?.length&&(!p||p.config.lock.kind==="stock"))report("缺项","未匹配门锁，请核对非标选择");
   if(p?.config.lock.kind==="none")report("待核","已选不装锁");
   for(const k of sheet.lockPlan??[]){
     report("干涉",k.issue,k.id);
-    if(k.check&&!k.confirmed)report("待核",k.kind+" 锁扣配合",k.id);
+    if(k.keeperReview||k.check&&!k.confirmed)report("待核",k.kind+" · "+k.edge+" mm "+(k.keeperReview||"锁扣配合"),k.id);
     if(!k.holes?.length&&!k.reused?.length)report("待核",k.kind+" 未开孔",k.id);
     if(k.kind==="MS821"&&mounts.filter(m=>m.direction).length!==2)report("缺项","MS821 上下锁杆未配齐",k.id);
   }

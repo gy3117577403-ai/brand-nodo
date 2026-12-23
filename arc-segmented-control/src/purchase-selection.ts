@@ -8,6 +8,7 @@ import {editRow, isLock, lockMode, lockPatch, lockSet, rootsOf} from "./assembly
 import {lockOptions} from "./assembly-locks";
 import {hardware} from "./assembly-layout";
 import {eyeCode} from "./fixing-layout";
+import {trialCode} from "./door-lock-policy";
 import {isRoof} from "./outfit-layout";
 
 const hinge="30209000001", tube="30209000002", seal="30215000004";
@@ -24,6 +25,7 @@ export function purchaseLimits(p:PriceRecord, sheet:Sheet) {
   if(sheet.liftingRule?.code===p.code)return {min:sheet.liftingRule.quantity,step:1,max:sheet.liftingRule.quantity};
   if(p.code===tube&&sheet.hingePlan?.joint)return {min:sheet.hingePlan.count,max:sheet.hingePlan.count,step:1};
   if(p.code===hinge)return {min:dual?4:2,step:dual?2:1,max:12};
+  if(dual&&p.code===small)return {min:2,step:1,max:2};
   if(p.code===seal)return {min:2,step:1,max:2};
   const max = p.code===tube?Math.min(12,sheet.hingePlan?.count??0):
     p.code===small||p.code===eyeCode?2:p.code===large||lockSet(p.code)?1:12;
@@ -34,7 +36,7 @@ export function purchaseLimits(p:PriceRecord, sheet:Sheet) {
 export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraft,replacing?:string){
   const roots=rootsOf(sheet);
   const byId=new Map(roots.map(r=>[r.id,r]));
-  const lock=roots.find(r=>isLock(r.code));
+  const lock=roots.find(r=>isLock(r.code)||trialCode(r.code));
   const roof=roots.find(r=>isRoof(r.code));
   const target=replacing?byId.get(replacing):undefined;
   const variants=lockOptions(sheet,entries.map(e=>e.p));
@@ -56,7 +58,8 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
         e.required=large;
       }else if(p.code===seal)e.reason="双开门上下中缝各 1 件，用量随柜型确定。";
       else if(p.code===hinge)e.reason=sheet.spec.model==="AE-202"?"左右门铰链数量须相等，每扇至少 2 件。":"每扇门至少 2 件铰链。";
-      else if(isLock(p.code))e.reason=p.code===small?"可用单锁或上下双锁，更换门锁时重新核对孔位。":"上、下锁杆随大锁装配。";
+      else if(isLock(p.code))e.reason=p.code===small?(sheet.spec.model==="AE-202"?
+        "右门双锁分别锁住上、下框。":"可用单锁或上下双锁，更换门锁时重新核对孔位。"):"上、下锁杆随大锁装配。";
       else if(p.code===tube)e.reason="每个铰链最多配 1 件，本柜上限 "+sheet.hingePlan?.count+" 件。";
       else if(p.code===eyeCode)e.reason=e.lift?"吊环与加强板各 2 件，孔位、螺母及承载能力待核。":"吊环加强板随用量变化。";
       else e.reason="已计入本柜清单，无需重复添加。";
@@ -72,13 +75,17 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
     }
     if(e.state==="待配置"&&!p.meshUrl&&!p.targets?.length)e.reason="尚未指定适用柜型，也没有可用的三维模型。";
     if(e.state!=="可试装")continue;
-    if(target && isLock(target.code)!==isLock(p.code)){
+    if(target && (isLock(target.code)||trialCode(target.code))!==(isLock(p.code)||trialCode(p.code))){
       e.state="不适用";
       e.reason="门锁使用独立换型规则，请先取消当前更换再选此项。";
     }else if(rod){
       e.state="随件配套";
       e.required=large;
       e.reason="由 MS821 大锁带入上、下锁杆，不能单独添加。";
+    }else if(p.fitting?.trialLock){
+      e.swap=!!lock||explicitLock;
+      e.hint=lock?"替换 "+lock.name:"门锁定位";
+      e.reason="仅试装定位，移出原锁及配套锁杆，不生成门板孔。";
     }else if(isLock(p.code)){
       if(!sheet.structurePlan || !variants.some(v=>v.article?.id===p.id)){
         e.state="待配置";
@@ -86,7 +93,8 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
       }else{
         e.swap=!!lock||explicitLock;
         e.hint=lock?"替换 "+lock.name:explicitLock?"替换门板图纸锁":"按门板设置选锁";
-        e.reason=(lock?"换装将替换 "+lock.name+"。":"")+(p.code===large?"大锁随装上、下锁杆。":"可选单锁或上下双锁。");
+        e.reason=(lock?"换装将替换 "+lock.name+"。":"")+(p.code===large?"大锁随装上、下锁杆。":
+          sheet.spec.model==="AE-202"?"右门双锁分别锁住上、下框。":"可选单锁或上下双锁。");
       }
     }else if(p.code===tube){
       if(hp?.joint){
@@ -131,6 +139,10 @@ export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quan
   if(row)return editRow(d,row,{type:"quantity",id:row.id,qty:quantity});
   const item:CabinetPart={id:p.id,kind:p.kind,code:p.code,name:p.name,version:p.version,unit:p.unit,
     specification:p.specification,perUnit:quantity,origin:"engineering",state:"draft",partId:null,note:""};
+  if(p.fitting?.trialLock){
+    const patch=lockPatch(sheet,d,"stock");
+    return {...patch,parts:[...patch.parts!,item]};
+  }
   if(replaceId&&!d.parts.some(i=>i.id===replaceId&&i.kind==="auxiliary"))
     throw Error("原采购件已变化，请重新打开选料。");
   const parts=d.parts.filter(i=>!(p.code===eyeCode&&entry.swap&&isRoof(i.code)));

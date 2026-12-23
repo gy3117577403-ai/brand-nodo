@@ -83,17 +83,18 @@ export function Position({ spec, m, change }: { spec:Spec; m:Mount; change?:(r:R
 }
 
 function LatchSection({m,spec,edge,overlap}:{m:Mount;spec:Spec;edge:number;overlap:number}) {
-  const dual=spec.model==="AE-202";
+  const dual=spec.model==="AE-202"&&!m.lockFrame;
   const t=spec.gauge??2, frame=spec.frameGauge??1.5;
-  const contact=dual?10:19.5, rear=dual?19.5+t:20+frame;
+  const contact=dual?10:m.lockFrame?19:19.5, rear=dual?19.5+t:20+frame;
+  const target=m.lockFrame==="top"?"上框":m.lockFrame==="bottom"?"下框":dual?"中缝":"柜框";
   const a=contact-overlap;
   return <details className="latch-detail">
-    <summary>{dual?"中缝":"柜框"}搭接 {Number(overlap.toFixed(3))} mm · 试装</summary>
-    <svg viewBox="-9 -9 91 43" aria-label="关门时锁舌与承接边的水平剖面示意" role="img">
+    <summary>{target}搭接 {Number(overlap.toFixed(3))} mm · 试装</summary>
+    <svg viewBox="-9 -9 91 43" aria-label={"锁舌与"+target+"搭接剖面示意"} role="img">
       <g transform={m.hand==="left"?"translate(73,0) scale(-1,1)":undefined}>
         <path d={`M${edge-10.6} 0H0V15 M${edge+10.6} 0H82`} fill="none" stroke="#849cad" strokeWidth={t}/>
         {dual&&<path d="M-9 0H-5V19.5" stroke="#849cad" fill="none" strokeWidth={t}/>}
-        <path d={dual?"M-5 19.5H10":"M-2.5 32V20H19.5V10"} fill="none" stroke="#197876"
+        <path d={dual?"M-5 19.5H10":m.lockFrame?"M-3 32V20H19V10":"M-2.5 32V20H19.5V10"} fill="none" stroke="#197876"
           strokeWidth={dual?t:frame} strokeLinecap="square"/>
         <rect x={edge-15.5} y="-7" width="31" height="7" rx="1" fill="#436070"/>
         <rect x={edge-10.4} y="0" width="20.8" height="17" fill="#b0c3cb"/>
@@ -102,7 +103,7 @@ function LatchSection({m,spec,edge,overlap}:{m:Mount;spec:Spec;edge:number;overl
         <path d={`M${a} 28v4m0-2h${overlap}m0-2v4`} stroke="#197876" strokeWidth=".75"/>
       </g>
     </svg>
-    <span>锁舌与{dual?"折边":"柜框"}预留 0.5 mm · 示意</span>
+    <span>锁舌与{target}预留 0.5 mm · 示意</span>
   </details>;
 }
 
@@ -112,6 +113,8 @@ export function LockSettings({m,spec,change,plan,confirm,foam,busy,inspector}:{
   const kind=kindOf(m);
   if (!kind) return null;
   const {edge,overlap,issue}=lockFit(m,spec,foam), small=kind==="MS813", dual=spec.model==="AE-202";
+  const reach=m.lockFrame==="top"?spec.height-6-m.y:m.lockFrame==="bottom"?m.y:edge;
+  const keeper=m.lockFrame==="top"?"上框搭接":m.lockFrame==="bottom"?"下框搭接":"中缝锁扣";
   const rule=m.rule, cut=rule.cut!==false, c=rule.allowance??0;
   const fmt=(n:number)=>Number(n.toFixed(3));
   const warning=m.issue||issue||(!busy&&plan?.issue);
@@ -124,12 +127,13 @@ export function LockSettings({m,spec,change,plan,confirm,foam,busy,inspector}:{
     {cut&&(inspector&&change?<details className="asm-hole"><summary>{pattern} mm</summary>{allowance}</details>:
       <><span>{pattern} mm</span>{allowance}</>)}
     {warning?<span className="lock-alert">{warning}</span>:small?
-      <LatchSection m={m} spec={spec} edge={edge} overlap={overlap}/>:
+      <LatchSection m={m} spec={spec} edge={reach} overlap={overlap}/>:
       <span>传动轴{m.rotation===2?"上":"下"}偏 15 mm</span>}
+    {dual&&small&&!cut&&!warning&&<span className="lock-alert">{keeper}待核 · 仅定位</span>}
     {dual&&small&&cut&&!warning&&(confirm&&plan?.check?
       <button type="button" className="lock-verify" disabled={busy} aria-pressed={!!plan.confirmed}
-        onClick={()=>confirm(plan.confirmed?"":plan.check!)}>{busy?"核对位置中…":plan.confirmed?"已确认锁扣 · 撤销":"已核对中缝锁扣，确认开孔"}</button>:
-      <span className={plan?.confirmed?"":"lock-alert"}>{plan?.confirmed?"锁扣已确认":"工程开孔前核对中缝锁扣"}</span>)}
+        onClick={()=>confirm(plan.confirmed?"":plan.check!)}>{busy?"核对位置中…":plan.confirmed?"已确认"+keeper+" · 撤销":"已核对"+keeper+"，确认开孔"}</button>:
+      <span className={plan?.confirmed?"":"lock-alert"}>{plan?.confirmed?keeper+"已确认":"工程开孔前核对"+keeper}</span>)}
   </section>;
 }
 

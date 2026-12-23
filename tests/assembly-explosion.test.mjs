@@ -118,7 +118,7 @@ test("AE-101 · 规则自动开孔只能规则一致；独立导入孔、孔面�
   const [row]=f.check();
   assert.equal(row.result,"规则一致",row.reason);
   assert.match(row.reason,/待确认/);
-  assert.deepEqual(pointOf(row.target).toArray(),[55,0,400]);
+  assert.deepEqual(pointOf(row.target).toArray(),[57.5,0,400]);
   const hole={...lock.holes[0],id:"H12",sourceId:"external",sourceContourId:9};
   lock.reused=["H12"];lock.holes=[];
   assert.equal(f.check({holes:[hole]})[0].result,"已核对");
@@ -449,7 +449,7 @@ test("人工调整对照有效规则与基础定位，原位偏差仍单独报�
   const [moved]=f.check();
   assert.equal(moved.result,"位置偏差");
   const d=inspectPlacement(moved,f.input());
-  assert.deepEqual(d.measures.map(m=>[m.expected,m.actual]),[[52.5,52.5],[462,397]]);
+  assert.deepEqual(d.measures.map(m=>[m.expected,m.actual]),[[55,55],[462,397]]);
   assert.match(d.note,/偏移 65 mm/);
 });
 test("历史规则按本柜快照及修正量核对，缺失或冲突不回退到新版",t=>{
@@ -475,9 +475,9 @@ test("安装特写 · AE-101 左右门镜像，同一原位尺寸不随爆炸距
     const tree=assemblyTree(c.plan.spec,c.reading,rows),u=initialSelection(tree,line.key,[]);
     assert.equal(u.line,line);
     const data=inspectPlacement(line,c);
-    assert.deepEqual(data.measures.map(m=>[m.label,m.expected,m.actual]),[["距锁边",52.5,52.5],["距门底",397,397]]);
+    assert.deepEqual(data.measures.map(m=>[m.label,m.expected,m.actual]),[["距锁边",55,55],["距门底",397,397]]);
     assert.equal(data.measures[0].from.x,hand==="right"?2.5:597.5);
-    assert.equal(data.measures[0].to.x,hand==="right"?55:545);
+    assert.equal(data.measures[0].to.x,hand==="right"?57.5:542.5);
     const xs=data.contours[0].points.map(p=>p.x);
     assert.ok(Math.abs((Math.min(...xs)+Math.max(...xs))/2-data.expected.x)<1e-6);
     assert.ok(Math.abs(Math.max(...xs)-Math.min(...xs)-21.2)<1e-6);
@@ -517,7 +517,7 @@ test("安装特写 · 缺件只标规则点，未建模不造点，错位和孔�
   o.position.x+=8;
   const [moved]=f.check(),d=inspectPlacement(moved,f.input());
   assert.equal(moved.result,"位置偏差");
-  assert.equal(d.measures[0].actual,60.5);assert.equal(d.measures[0].expected,52.5);
+  assert.equal(d.measures[0].actual,63);assert.equal(d.measures[0].expected,55);
   o.removeFromParent();
   const [missing]=f.check(),expected=inspectPlacement(missing,f.input());
   assert.equal(missing.result,"缺件");assert.ok(expected.expected);assert.equal(expected.actual,undefined);
@@ -744,7 +744,7 @@ test("安装特征 · MS813 参考孔与真实通孔分开，独立孔位核对�
   const f=fixture(t,s,{catalog:{[small.id]:lockMesh}}),[r]=f.check();
   assert.match(feature(r,"lock-bore").rule,/未启用/);
   assert.equal(feature(r,"lock-bore").values,undefined);
-  assert.equal(feature(r,"tongue").values.overlap,11);
+  assert.equal(feature(r,"tongue").values.overlap,8.5);
   const cut=sample(),g=fixture(t,cut,{catalog:{[small.id]:lockMesh}}),link=cut.lockPlan[0];
   const h={...link.holes[0],id:"D-1",sourceId:"drawing",sourceContourId:4};
   link.reused=[h.id];link.holes=[];

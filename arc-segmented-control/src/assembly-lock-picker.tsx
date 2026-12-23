@@ -28,7 +28,7 @@ const mm = (n:number) => Number(n.toFixed(2)) + " mm";
 function positionLabel(p:LockPosition, dual:boolean, inside:boolean) {
   const edge = dual ? (p.hand === "right" ? "右门" : "左门") + "中缝边" :
     inside ? "锁边" : p.hand === "right" ? "左门边" : "右门边";
-  return "距" + edge + " " + mm(p.edge) + " · 距门底 " + mm(p.height);
+  return "距" + edge + " " + mm(p.edge) + (p.top==null?" · 距门底 "+mm(p.height):" · 距门顶 "+mm(p.top));
 }
 
 function LockPreview({preview, records, choice, error}: Pick<Props, "preview" | "records" | "choice" | "error">) {

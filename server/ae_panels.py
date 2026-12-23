@@ -30,7 +30,7 @@ def number(x, lo, hi):
 def options(raw):
     need(isinstance(raw,dict) and raw.keys()-{"approved","braceRevision"} == DEFAULT.keys(), MESSAGE)
     b, lock, vents = (raw[k] for k in ("brace","lock","vents"))
-    need(isinstance(b,dict) and b.keys()==RULE["brace"].keys(), MESSAGE)
+    need(isinstance(b,dict) and b.keys()-{"seam"}==RULE["brace"].keys(), MESSAGE)
     need(isinstance(lock,dict) and lock.keys()-{"drive","keeper","followAssembly"}==RULE["lock"].keys(), MESSAGE)
     need(lock["kind"] in ("stock","none","MS813","MS821",*TEMPLATES)
          and type(lock["count"]) is int and lock["count"] in (1,2)
@@ -39,8 +39,10 @@ def options(raw):
     out = dict(brace=dict(inset=number(b["inset"],26,500),end=number(b["end"],20,500)),
                lock=dict(lock,edge=number(lock["edge"],0,5000),top=number(lock["top"],0,100),
                          bottom=number(lock["bottom"],0,100)),vents=[])
+    if "seam" in b:
+        out["brace"]["seam"] = number(b["seam"],26,500)
     if "followAssembly" in lock:
-        need(lock["followAssembly"] is True and lock["kind"] == "MS821", MESSAGE)
+        need(lock["followAssembly"] is True and lock["kind"] in KNOWN.values(), MESSAGE)
     if "keeper" in lock:
         need(lock["kind"]=="MS813", MESSAGE)
         out["lock"]["keeper"]=number(lock["keeper"],1,15)
@@ -79,16 +81,45 @@ def selected(sheet):
     return source.get("panels",DEFAULT)
 
 
-def lock_rule(rule, kind, index, count, cfg):
+def lock_positions(standard, model, kind):
+    if standard:
+        return standard["double" if model == "AE-202" else "single"].get(kind)
+
+
+def brace_position(sheet, cfg, core=None):
+    """Only the resolved plan receives automatic insets. Never pin them in the user's settings."""
+    core = core if core is not None else sheet.get("structurePlan", {})
+    rule = core.get("doorBraceRule") or sheet.get("doorBraceRule") or material_fittings.AE_PROFILE["doorBraceRule"]
+    b = cfg["brace"]
+    if "seam" in b or b["inset"] != RULE["brace"]["inset"]:
+        return b
+    kind = next((KNOWN[r["code"]] for r in sheet.get("rows",()) if not r.get("depth") and r.get("code") in KNOWN), None)
+    standard = core.get("lockBraceRule") or sheet.get("lockBraceRule")
+    pos = lock_positions(standard, sheet["spec"]["model"], kind)
+    if not pos:
+        return b
+    half = rule["width"]/2
+    return dict(b, inset=pos["hinge"]+half, seam=pos["latch"]+half)
+
+
+def lock_rule(rule, kind, index, count, cfg, pos=None):
     lock = cfg["lock"]
-    if lock["kind"] == kind and lock["count"]==count:
-        if lock.get("followAssembly") and kind == "MS821":
-            return dict(rule, cut=lock["cut"])
+    chosen = lock["kind"] == kind and lock["count"] == count
+    if chosen and not lock.get("followAssembly"):
         y = lock["bottom" if index else "top"]
         return dict(rule,face="right",side="outside",across="latch",x=lock["edge"],
                     vertical="ratio",y=round(y,3),turn=0,cut=lock["cut"],allowance=rule.get("allowance",0))
+    if chosen:
+        rule = dict(rule, cut=lock["cut"])
+    if pos:
+        pair = kind=="MS813" and count==2
+        return dict(rule, face="right", across="latch", x=pos["edge"],
+                    vertical=("bottom" if index else "top") if pair else "center",
+                    y=pos["end"] if pair else 0)
     if kind=="MS813" and count==2:
-        return dict(rule,face="right",vertical="ratio",y=25 if index else 75)
+        from material_standards import LOCK_POLICY
+        return dict(rule, face="right", vertical="ratio",
+                    y=LOCK_POLICY["lowerPercent" if index else "upperPercent"])
     return rule
 
 
@@ -163,7 +194,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         scope = spec["model"] + (":" + spec.get("hinge", "") if spec["model"]=="AE-101" else "")
         need(rule and cfg["braceRevision"]==rule["revision"] and scope in rule["scopes"],
              "本柜未匹配弯角件装配规则，请重新核对柜型和版本。")
-    b=cfg["brace"] if "panels" in core["config"] or not rule else {k:rule[k] for k in ("inset","end")}
+    b=brace_position(sheet,cfg,core)
     lock=cfg["lock"]
     dual=spec["model"]=="AE-202"
     door="door_right" if dual else "door"
@@ -176,10 +207,12 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
                      first=(length-(count-1)*rule["pitch"])/2 if count else None,
                      revision=rule["revision"],endPending=rule["pending"])
     inset=b["inset"]
-    right=width-inset-(standard["seamExtra"] if dual else 0)
+    if "seam" in b:
+        brace["seam"] = b["seam"]
+    right=width-b.get("seam",inset+(standard["seamExtra"] if dual else 0))
     issues,groups,holes,reviews=[],[],[],[]
     kits=Counter()
-    if "keeper" in lock:
+    if "keeper" in lock and not (sheet.get("lockBraceRule") or core.get("lockBraceRule")):
         if not dual:
             issues.append("中缝锁扣仅适用于双门")
         elif round(44+lock["keeper"]-5-lock["edge"],2)<=0:
@@ -187,7 +220,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         kits[f'MS813 中缝锁扣 {lock["keeper"]:g} mm（试装待核）']+=lock["count"]
     if count<1 or right-inset<30:
         issues.append("弯角件长度或左右间距不足")
-    if lock["count"]==2 and lock["top"]<=lock["bottom"]:
+    if lock["count"]==2 and not lock.get("followAssembly") and lock["top"]<=lock["bottom"]:
         issues.append("上锁应高于下锁")
     picked=[r for r in sheet["rows"] if not r.get("depth") and r.get("code") in KNOWN]
     if lock["kind"] in KNOWN.values() and (len(picked)!=1 or KNOWN[picked[0]["code"]]!=lock["kind"]
@@ -227,7 +260,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     if "braceRevision" in cfg:
         # Check the outer foot against the inner edge of the existing rounded seal.
         # A tangent nominal envelope remains a trial, not clearance certification.
-        side=inset-standard["width"]/2
+        side=min(inset,width-right)-standard["width"]/2
         tip=b["end"]-(spec["height"]-height)/2
         path_rule=foam.get("foamRule")
         corner=path_rule["outer"] if path_rule else foam.get("corner",16)
@@ -394,7 +427,9 @@ def describe(plan):
     p=plan["config"]
     b=plan["brace"]
     pending=" 试装待核" if b.get("endPending") else ""
-    data=[f'弯角件 长 {b["length"]:g} · 中线距门边 {b["inset"]:g} · 端孔 Ø{b["endBore"]:g}{pending}']
+    location = (f'铰链侧 / 锁侧中线 {b["inset"]:g} / {b["seam"]:g}' if "seam" in b
+                else f'中线距门边 {b["inset"]:g}')
+    data=[f'弯角件 长 {b["length"]:g} · {location} · 端孔 Ø{b["endBore"]:g}{pending}']
     faces=dict(door="左门" if plan.get("double") else "门板",door_right="右门",
                left="左侧板",right="右侧板",back="背板")
     if plan.get("mirror"):
@@ -461,7 +496,7 @@ def apply(payload, sheet, value, initial):
         data["holes"]=[]
         return
     if "structureMachining" in params:
-        params["structureMachining"]["brace"]=data["config"]["brace"]
+        params["structureMachining"]["brace"]={k:data["brace"][k] for k in ("inset","end","seam") if k in data["brace"]}
     if data["holes"] and not value["issues"]:
         params["fixingHoleIds"]=[h["id"] for h in data["holes"]]
         params["holes"]=openings.normalize([*params["holes"],*data["holes"]])

@@ -170,7 +170,7 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     function check(name:string,x:number,z:number,a:number,b:number){
       const u=x-2.5,brace=base?.panels?.brace.inset??31,f=singles(s)||hand==="left"?"door":"door_right";
       if(Math.min(u-a,leaf-u-a,z-b,h-z-b)<20)warn(name+"靠近门折边");
-      if(Math.min(Math.abs(u-brace),Math.abs(leaf-u-brace-(singles(s)?0:35)))<a+7)warn(name+"与门内弯角件重叠");
+      if(Math.min(Math.abs(u-brace),Math.abs(leaf-u-(base?.panels?.brace.seam??brace+(singles(s)?0:35))))<a+7)warn(name+"与门内弯角件重叠");
       for(const m of mounts){
         if(m.hand!==hand||m.hardware||m.profile==="panel")continue;
         const dx=Math.abs((hand==="right"?leaf-m.x:m.x)-u);

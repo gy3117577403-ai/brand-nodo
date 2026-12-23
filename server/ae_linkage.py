@@ -110,7 +110,7 @@ def perimeter(width, height, count, units, config):
     return dict(loops=count, perDoor=mm(loop), perUnit=mm(loop*count), totalLength=mm(loop*count*units))
 
 
-def drive(rows, spec, config, width, height, parts, options=None, panel=None):
+def drive(rows, spec, config, width, height, parts, options=None, panel=None, lock_brace=None):
     locks = [r for r in rows if r.get("modelCode") in ("JN-MS821-PLASTIC", "JN-MS821-STAINLESS")
              and r.get("code") == "30104000002"]
     if len(locks) != 1 or locks[0]["perUnit"] != 1:
@@ -127,8 +127,9 @@ def drive(rows, spec, config, width, height, parts, options=None, panel=None):
     overrides = next((p.get("fitOverrides") or {} for p in parts if p["id"] == row["id"]
                       and p.get("version") == row.get("modelVersion")), {})
     positions = overrides.get(fitting.rule_key(model, hinge, overrides))
+    pos = ae_panels.lock_positions(lock_brace, model, "MS821")
     rule = (options or {}).get(row["id"]+"/0", {}).get("rule") or (
-        positions[0] if positions and positions[0] else ae_panels.lock_rule(base,"MS821",0,1,panel or ae_panels.DEFAULT))
+        positions[0] if positions and positions[0] else ae_panels.lock_rule(base,"MS821",0,1,panel or ae_panels.DEFAULT,pos))
     if not fitting.applicable(rule, spec):
         return None
     right = (rule["face"] if model == "AE-202" else hinge) == "right"
@@ -198,7 +199,7 @@ def attach(sheet, current, parts=(), options=None, fixing=None):
                               for k in mount_followers.DRIVE_FIELDS | {"automatic"}))
     group = mount_followers.configure(rows, config, local)
     panel = (fixing or config.get("fixing",{})).get("structure",{}).get("panels")
-    lock = drive(rows, spec, config, width, height, parts, options, panel)
+    lock = drive(rows, spec, config, width, height, parts, options, panel, sheet.get("lockBraceRule"))
     sheet["linkage"] = dict(version=VERSION, revision=current["revision"], settings=config, drive=lock,
                             foam=perimeter(width, height, 2 if double else 1, sheet["units"], config))
     if group:

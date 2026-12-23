@@ -2,6 +2,7 @@ import {resolveParents} from "./mount-parents";
 import {crossModel,crossMount,crossLabel} from "./crossbar-layout";
 import {innerModel,innerMount,mountLabel} from "./inner-door-layout";
 import {insideModel,insideMount,faceNames} from "./interior-layout";
+import {lockDatum} from "./door-lock-policy";
 import {checkDoorClearance} from "./lock-clearance";
 import {outfitCodes,outfitKind,partPosition} from "./outfit-layout";
 import {fixings,wallCodes,plateCode,positionName} from "./fixing-layout";
@@ -245,9 +246,14 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
         b.option.index===i&&b.option.version===row.modelVersion):undefined;
       const moving=point&&override?.structure?.fastening?.boxes.find(o=>o.id===row.id&&o.index===i&&o.version===row.modelVersion);
       const chosen=moving?.rule??point?.option.rule??(fitting.template==="lock" ? lockRules?.[id]?.rule : undefined) ?? archived?.rule ?? use?.[i] ??
-        (frozen?.id===row.id ? frozen.rule : undefined) ?? baseRule(spec,fitting.rules,i)!;
+        (frozen?.id===row.id ? frozen.rule : undefined) ??
+        (row.code==="30102000002"&&count===2?{...rule,face:"right" as const,vertical:i?"bottom" as const:"top" as const,
+          y:lockDatum(spec,"MS813").end}:baseRule(spec,fitting.rules,i)!);
       const big=material.modelCode.startsWith("JN-MS821-") && fitting.template==="lock";
       const m=pose(spec,material,fitting.size,chosen,i);
+      // Keep the old seam latch on archived projects without a frame datum.
+      if(archived?.frame)m.lockFrame=archived.frame;
+      else if(!archived&&spec.model==="AE-202"&&count===2&&kindOf(m)==="MS813")m.lockFrame=i?"bottom":"top";
       if(point)m.fastening=point.option;
       if(point?.issue)m.issue=point.issue;
       if (big && config) {

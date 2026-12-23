@@ -179,6 +179,8 @@ def original_label(meta, rule, scope, place):
 
 
 def snapshot(db, company, models=None):
+    from mount_stud_rule import lock_brace_registered
+    lock_brace = lock_brace_registered(db, company)
     row = None
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mount_review_directory'").fetchone():
         row = db.execute("SELECT data FROM mount_review_directory WHERE company=?", (company,)).fetchone()
@@ -190,7 +192,7 @@ def snapshot(db, company, models=None):
     for item, raw in db.execute("SELECT id, metadata FROM price_catalog WHERE company=? AND archived=0 "
                                 "AND kind IN ('accessory','auxiliary')", (company,)):
         meta = json.loads(raw)
-        rule = saved.get((item, meta.get("version"))) or reviews.fit.defaults(meta) or {}
+        rule = saved.get((item, meta.get("version"))) or reviews.fit.defaults(meta, lock_brace) or {}
         if models is not None and (meta.get("version") or meta.get("modelCode") or item in index):
             models[item] = registry.describe(meta, rule, index.get(item, {}))
         if item not in index:
@@ -223,7 +225,8 @@ def directory(db, company):
     entry_rule = entry_registered(db, company)
     from mount_stud_rule import lifting_registered, wall_registered, outer_door_registered, door_brace_registered, foam_for
     outer = outer_door_registered(db, company)
-    from mount_stud_rule import hinge_joint_registered
+    from mount_stud_rule import hinge_joint_registered, lock_brace_registered
+    lock_brace = lock_brace_registered(db, company)
     joint = hinge_joint_registered(db, company)
     foam = foam_for(db, company, True)
     brace = door_brace_registered(db, company)
@@ -239,6 +242,7 @@ def directory(db, company):
                 **({"outerDoorRule": outer} if outer else {}),
                 **({"foamRule": foam} if foam else {}),
                 **({"hingeJointRule": joint} if joint else {}),
+                **({"lockBraceRule": lock_brace} if lock_brace else {}),
                 **({"doorBraceRule": brace} if brace else {}),
                 **({"earthRule": earth_rule} if earth_rule else {}),
                 **({"innerPostRule": inner_rule} if inner_rule else {}),

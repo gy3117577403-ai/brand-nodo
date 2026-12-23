@@ -81,7 +81,7 @@ class BomTests(unittest.TestCase):
         self.assertFalse(actual["warnings"])
         self.assertEqual(actual["events"][0]["reason"], "客户不要门锁")
         self.assertEqual(actual["events"][0]["actor"], "技术甲")
-        self.assertEqual(actual["events"][0]["difference"], "-3.0000")
+        self.assertEqual(actual["events"][0]["difference"], "-6.0000")
         self.assertFalse((self.rods | {self.large}).intersection(self.rows(revision=1, spec=high)))
         restored = self.rows(new("restore", "group:门锁"), revision=1, spec=high)
         self.assertTrue((self.rods | {self.large}).issubset(restored))

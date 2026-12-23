@@ -144,7 +144,7 @@ def at_version(meta, version):
                 mesh=True, **({"targets":archived["targets"]} if "targets" in archived else {}))
 
 
-def defaults(meta):
+def defaults(meta, lock_brace=None):
     if meta.get("selectable") is False:
         return None
     if not meta.get("mesh") or not meta.get("asset") or not meta.get("version") or meta.get("measure") != "piece":
@@ -162,9 +162,11 @@ def defaults(meta):
     template, size = sample if sample else ("panel", None)
     rules = {key: initial(template) for key in MODELS} if sample else {}
     if template == "lock":
+        from ae_panels import lock_positions
         kind = "MS821" if meta["code"] == "30104000002" else "MS813"
         for model, position in rules.items():
-            position["x"] = AE_PROFILE["lockEdges"][kind][model]
+            loc = lock_positions(lock_brace, model, kind)
+            position["x"] = loc["edge"] if loc else AE_PROFILE["legacyLockEdges"][kind][model]
     return dict(template=template, size=size, revision=0, rules=rules)
 
 
@@ -173,7 +175,7 @@ def attach_assembly(db, company, sheet, items):
     if sheet["spec"]["model"] not in MODELS:
         return
     from mount_stud_rule import registered, earth_registered, inner_registered, entry_registered, flat_entry_registered
-    from mount_stud_rule import outer_door_registered, door_brace_registered, foam_for
+    from mount_stud_rule import outer_door_registered, door_brace_registered, lock_brace_registered, foam_for
     rule = registered(db, company)
     if rule:
         sheet["studRule"] = rule
@@ -197,6 +199,9 @@ def attach_assembly(db, company, sheet, items):
         brace = door_brace_registered(db, company)
         if brace:
             sheet["doorBraceRule"] = brace
+        joint = lock_brace_registered(db, company)
+        if joint:
+            sheet["lockBraceRule"] = joint
         inner = inner_registered(db, company)
         if inner:
             # A double-door cabinet may inspect the envelope but must never
@@ -207,7 +212,7 @@ def attach_assembly(db, company, sheet, items):
         if row["depth"]:
             continue
         meta = items[row["id"]]
-        definition = defaults(meta)
+        definition = defaults(meta, sheet.get("lockBraceRule"))
         if definition:
             row["fitting"] = pinned(db,company,meta,saved.get((row["id"], meta["version"]), definition))
     return saved
@@ -221,7 +226,7 @@ def latest(db, company):
            ) s USING(company,item,version,revision)""", (company,))}
 
 
-def describe(item, saved):
+def describe(item, saved, lock_brace=None):
     for old in item.get("modelHistory", ()):
         if archived := saved.get((item["id"], old["version"])):
             old["fitting"] = archived
@@ -232,7 +237,7 @@ def describe(item, saved):
     if current:
         item["fitting"] = current
     elif item.get("meshUrl"):
-        item["fitting"] = defaults(dict(item, mesh=True, asset=True))
+        item["fitting"] = defaults(dict(item, mesh=True, asset=True), lock_brace)
     return item
 
 
@@ -247,7 +252,7 @@ def geometry(path, modified, length, seat=None):
         start = len(vertices)
         dz = 0
         if seat:
-            kind, gauge, rear = seat
+            kind, gauge, rear = seat[:3]
             name = part.get("name", "")
             if kind == "MS821" and name.startswith(("H_后安装", "H_后部传动")):
                 dz = -gauge
@@ -256,7 +261,13 @@ def geometry(path, modified, length, seat=None):
                     dz = 2-gauge
                 if name.startswith(("H_连接轴", "H_锁舌", "R_锁舌")):
                     dz = 21-(rear+.5)
-        vertices.extend([[x, y, z+dz] for x, y, z in part["vertices"]] if dz else part["vertices"])
+        # The face remains upright. Only the rotating MS813 mechanism engages the frame.
+        if (seat and len(seat) > 3 and kind == "MS813" and
+                name.startswith(("H_连接轴", "H_锁舌", "R_锁舌", "H_锁芯_工具孔", "H_锁芯中心定位柱"))):
+            sign = 1 if seat[3] == "top" else -1
+            vertices.extend([[sign*y, -sign*x, z+dz] for x, y, z in part["vertices"]])
+        else:
+            vertices.extend([[x, y, z+dz] for x, y, z in part["vertices"]] if dz else part["vertices"])
         triangles.extend([[i + start for i in tri] for tri in part["triangles"]])
     if not vertices or not triangles:
         raise ValueError("模型缺少三维网格")
@@ -355,6 +366,9 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
     """Resolve rules on the server. Persist an immutable copy in each new engineering preview."""
     saved = latest(db, company)
     model, hinge = spec["model"], spec.get("doorHinge") or ""
+    from mount_stud_rule import lock_brace_registered
+    from ae_panels import lock_rule, lock_positions, KNOWN, DEFAULT
+    standard = lock_brace_registered(db, company) if model in MODELS else None
     double = model == "AE-202"
     width = (dims["width"]-10)/2 if double else dims["width"]-5
     height = dims["height"]-6
@@ -364,7 +378,7 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
     for part in rows:
         raw = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, part["id"])).fetchone()
         meta = at_version(json.loads(raw[0]),part["version"]) if raw else {}
-        default = defaults(meta)
+        default = defaults(meta, standard)
         if not default or meta.get("version") != part["version"] or part.get("asset") != meta["asset"] or part.get("placement"):
             need(not part.get("fitOverrides"), "请重新选择与安装位置匹配的模型。", 409)
             continue
@@ -397,7 +411,10 @@ def bind(db, company, spec, dims, rows, *, strict=True, boxes=()):
             if trial:
                 need(not setting.get("cut"), "该款门锁仅供定位试装，不生成门板孔。")
                 setting.update(cut=False)
-            if i % 2 and double and not custom:
+            kind = KNOWN.get(meta.get("code")) if template == "lock" else None
+            if not custom and kind and (standard or count == 2 and kind=="MS813"):
+                setting = lock_rule(setting, kind, i, count, DEFAULT, lock_positions(standard, model, kind))
+            elif i % 2 and double and not custom:
                 setting["face"] = "right" if setting["face"] == "left" else "left"
             right = (setting["face"] if double else hinge) == "right"
             setting["face"] = "right" if right else "left"
@@ -450,14 +467,15 @@ def preview_mesh(model, assembly, root, locks=(), structure=None):
             gauge = faces[sample["face"]]["thickness"]
             wrap = model.get("parameters", {}).get("thickness", {}).get("body", 1.5)
             seat = (sample["kind"], gauge, 19.5+gauge if double else 20+wrap)
-        verts, triangles, (lo, hi), digest = read_asset(root, part["asset"], seat)
-        if fit.get("digest") and digest != fit["digest"]:
-            raise ValueError("试装模型内容与修订不符")
         lock = fit["template"] == "lock"
         for index, rule in enumerate(fit["instances"]):
             group = groups.get(part["id"]+"/"+str(index))
             if group:
                 rule = group["rule"]
+            pose_seat = (*seat, group["frame"]) if group and group.get("frame") else seat
+            verts, triangles, (lo, hi), digest = read_asset(root, part["asset"], pose_seat)
+            if fit.get("digest") and digest != fit["digest"]:
+                raise ValueError("试装模型内容与修订不符")
             right = (rule["face"] if double else model.get("doorHinge")) == "right"
             if fit.get("datum"):
                 mat = next(transforms)

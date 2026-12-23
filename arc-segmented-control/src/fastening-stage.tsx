@@ -97,7 +97,7 @@ function geometry(p:Props){
     const board=piece(piercedPanel(w,h,gauge,right,holes),0xd5e3ed,0,0,0);
     board.receiveShadow=true;
     const brace=s.structure?.panels?.brace,offset=brace?.inset??31,end=brace?.end??30;
-    for(const u of [offset,w-offset-(s.model==="AE-202"?35:0)]){
+    for(const u of [offset,w-(brace?.seam??offset+(s.model==="AE-202"?35:0))]){
       const x=right?w-u:u;
       piece(new T.BoxGeometry(12,10,Math.max(1,h-end*2)),0x93aabd,x,gauge+5,h/2);
       for(let k=32.5;k<=h-end*2-32.5;k+=25){

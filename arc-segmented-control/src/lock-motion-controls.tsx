@@ -6,12 +6,12 @@ import "./lock-motion.css";
 
 export type LockView="whole"|"front"|"inside"|"section"|"holes";
 type Controls={
-  kind:"MS813"|"MS821"; rods:number; view:LockView; choose:(v:LockView)=>void;
+  kind:"MS813"|"MS821"; pairedFrame?:boolean; rods:number; view:LockView; choose:(v:LockView)=>void;
   reading:Reading; trial:TrialMotion; change:(cfg:TrialMotion)=>void;
   open:boolean; released:boolean; action:(open:boolean,free:boolean)=>void;
 };
 
-export function LockTools({kind,rods,view,choose,reading,trial,change,open,released,action}:Controls) {
+export function LockTools({kind,pairedFrame,rods,view,choose,reading,trial,change,open,released,action}:Controls) {
   const [tune,setTune]=useState(false);
   const large=kind==="MS821", unlocked=open||released;
   const slider=(key:"turn"|"stroke",label:string,max:number)=>
@@ -34,7 +34,7 @@ export function LockTools({kind,rods,view,choose,reading,trial,change,open,relea
         {large?<><div><span>锁芯转角</span><output>90°</output></div>
           {rods>0?slider("stroke","单杆行程",24):<p>当前无锁杆</p>}</>:
           <>{slider("turn","锁舌转角",110)}
-            <div><span>收舌方向</span>{["向上","向下"].map((d,i)=><button key={d} type="button"
+            <div><span>收舌方向</span>{pairedFrame?<output>铰链侧</output>:["向上","向下"].map((d,i)=><button key={d} type="button"
               aria-pressed={trial.down===!!i} onClick={()=>change({...trial,down:!!i})}>{d}</button>)}</div></>}
         <small>{large?"锁芯仅显示起止位 · 行程为试装值":"转角为试装值 · 不写入工程或图纸"}</small>
       </div>}

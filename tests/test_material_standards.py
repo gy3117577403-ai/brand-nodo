@@ -206,15 +206,15 @@ class StandardTests(unittest.TestCase):
             for key, variant in [(A, "普钢配置"), (B, "不锈钢配置")]:
                 self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.code','30102000002',"
                                 "'$.specification',?) WHERE id=?", (variant, key))
-        self.assertEqual(self.quantities(height=800), {A: 1})
-        self.assertEqual(self.quantities(material="stainless"), {B: 1})
-        self.assertEqual(self.quantities(height=801), {})
+        for height, expected in ((605, {A: 1}), (606, {A: 2}), (800, {A: 2}), (806, {A: 2}), (807, {})):
+            self.assertEqual(self.quantities(height=height), expected)
+        self.assertEqual(self.quantities(material="stainless"), {B: 2})
         self.assertEqual(self.quantities(material="galvanized"), {})
-        self.assertEqual(self.quantities(model="AE-202"), {A: 1})
+        self.assertEqual(self.quantities(model="AE-202"), {A: 2})
         with self.db:
             prices.update_price(self.db, COMPANY, A, dict(revision=1, basis="业务价", price="10.5",
                                 note="试算", details=dict(specification="普钢配置 新规格")))
-        self.assertEqual(self.quantities(), {A: 1})
+        self.assertEqual(self.quantities(), {A: 2})
         with self.assertRaisesRegex(Problem, "另一材质"), self.db:
             prices.update_price(self.db, COMPANY, A, dict(revision=2, basis="业务价", price="10.5",
                                 note="试算", details=dict(specification="不锈钢配置")))

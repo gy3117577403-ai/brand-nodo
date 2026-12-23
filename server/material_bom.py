@@ -158,6 +158,13 @@ def apply(edits, cmd, current, spec, info, items, prices):
                 (action == "assembly" or r["depth"] == 0)), None)
     need(row is not None or action == "add", "物料已不在当前清单，请重新核对。", 409)
     item = items[key]
+    if (action == "add" and not row and spec["model"] in standards.AE["doors"]
+            and item["code"] in standards.DOOR_LOCKS):
+        fitted = [r for r in current["rows"] if not r["depth"] and r["code"] in standards.DOOR_LOCKS]
+        need(len(fitted) <= 1, "请先核对清单中的门锁配置。")
+        if fitted:
+            return apply(edits, dict(cmd, type="replace", id=fitted[0]["id"], target=key,
+                                     qty=1 if cmd.get("qty") is None else cmd["qty"]), current, spec, info, items, prices)
     # An engineering picker may send all three rows after the leaf has already brought in the posts.
     if action == "add" and row and row.get("innerFollower"):
         if cmd.get("qty") is None or count(cmd["qty"], item) == row["perUnit"]:
@@ -415,7 +422,7 @@ def reset_panel_selection(edits,cmd,spec,items):
     if not panel or panel["lock"]["kind"]=="stock":
         return
     old=edits.get(string(cmd.get("id"),170),{}) if cmd["type"]=="restore" else cmd
-    if not any(items.get(string(old.get(k),170),{}).get("code") in ae_panels.KNOWN for k in ("id","target")):
+    if not any(items.get(string(old.get(k),170),{}).get("code") in standards.DOOR_LOCKS for k in ("id","target")):
         return
     new=dict(panel,lock=ae_panels.DEFAULT["lock"])
     new.pop("approved",None)
@@ -425,6 +432,8 @@ def reset_panel_selection(edits,cmd,spec,items):
 def select_door_lock(edits, lock, base, spec, info, items, prices):
     """Replace the exclusive lock group in one edit. Recalculate its dependent rods normally."""
     def model(item):
+        if item.get("code") in material_catalog.fittings.TRIAL_LOCKS:
+            return item["code"]
         return ae_lockcuts.MODELS.get((item.get("code"),item.get("modelCode")))
     for key,edit in list(edits.items()):
         if edit["type"] in ("linkage","assembly"):

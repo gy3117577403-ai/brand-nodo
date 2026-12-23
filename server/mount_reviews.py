@@ -45,7 +45,7 @@ SCOPES = {"AE-101:left": ("AE-101", "left"), "AE-101:right": ("AE-101", "right")
 REFERENCES = {"JN-ATT-026", "JN-ATT-027", "JN-ATT-033", "JN-ATT-009-LIGHT", "JN-ATT-009-LIMIT",
               "JN-AE-EYE-BOLT", "JN-AE-HINGE", "JN-AE-HINGE-PLATE", "JN-AE-LOCK-ROD", "AE-REF-EARTH-200"}
 RODS = standards.AE_RODS
-LOCKS = {"30102000002", "30104000002"}
+LOCKS = standards.DOOR_LOCKS
 
 
 def digest(value):
@@ -92,7 +92,8 @@ def binding_stamp(source, link, scope, versions, saved):
 
 def subjects(db, company, offer=None):
     import ae_lifting, ae_wall
-    from mount_stud_rule import lifting_registered, wall_registered
+    from mount_stud_rule import lifting_registered, wall_registered, lock_brace_registered
+    lock_brace = lock_brace_registered(db, company)
     wall = wall_registered(db, company)
     lift = lifting_registered(db, company)
     states = catalog.assignments(db, company)
@@ -130,7 +131,7 @@ def subjects(db, company, offer=None):
         if not targets and item["code"] not in REFERENCES:
             continue
         v = item.get("version")
-        definition = rules.get((key, v)) or fit.defaults(item) or {}
+        definition = rules.get((key, v)) or fit.defaults(item, lock_brace) or {}
         source = dict(model=v, code=item["code"], asset=item.get("modelCode"), kind=item["kind"],
                       variant=item.get("standardVariant", standards.VARIANTS.get(item.get("specification"))),
                       selectable=item.get("selectable"), fitting=definition, standard=usage.get(key),
@@ -139,6 +140,9 @@ def subjects(db, company, offer=None):
             source["wallRule"] = wall
         if lifting:
             source["liftingRule"] = lift
+        # A previous latch review must not approve a new frame engagement or shifted rod.
+        if lock_brace and (item["code"] in ("30102000002", "30104000002") or item["code"] in RODS):
+            source["lockBraceRule"] = lock_brace
         cases = {}
         for scope in targets or ["reference"]:
             model = SCOPES.get(scope, ("", ""))[0]
@@ -394,7 +398,12 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
         wanted = find(standards.AE_LARGE_LOCK) if code in RODS else key
         old = next((k for k, r in rows.items() if r["code"] in LOCKS), None)
         if old and old != wanted:
-            steps.append(dict(type="replace", id=old, target=wanted, qty=1))
+            # One replacement represents the whole lock set, including both
+            # MS813 instances. Followers are recomputed from the new parent.
+            qty = 2 if items[wanted]["code"] == "30102000002" and (
+                model == "AE-202" or spec["height"] - standards.LOCK_POLICY["doorDeduction"]
+                >= standards.LOCK_POLICY["singlePairAt"]) else 1
+            steps.append(dict(type="replace", id=old, target=wanted, qty=qty))
         else:
             add(wanted)
     elif code in inner.POSTS:
@@ -424,7 +433,7 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
     need(has_rule(actual, scope, spec), "当前柜型及尺寸下没有启用的安装位置，请核对适用范围。")
     # No price fields or temporary edit history belong to a technical review.
     kept = {k: sheet[k] for k in ("spec", "rows", "linkage", "fixingPlan", "hingePlan", "structurePlan",
-                                  "lockPlan", "warnings", "units") if k in sheet}
+                                  "lockPlan", "lockBraceRule", "warnings", "units") if k in sheet}
     # Keep review-only dimensions outside the production plan and its approval token.
     if actual["code"] == ae_outfit.CODES["weld"]:
         kept["reviewPlate"] = ae_outfit.review_plate(sheet, key)

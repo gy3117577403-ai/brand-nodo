@@ -200,8 +200,9 @@ def plan(sheet,core,manual,layout,parts,locks):
         if margin < edge and (margin < 0 or not hole_checks.fit_gap(b, "靠近折边或密封带", [width,height,edge])):
             return "靠近折边或密封带"
         inset = brace["inset"]
+        latch = brace.get("seam", inset+(35 if spec["model"]=="AE-202" else 0))
         if y<height-brace["end"] and Y>brace["end"] and any(
-                x<t+7 and X>t-7 for t in (inset,width-inset-(35 if spec["model"]=="AE-202" else 0))):
+                x<t+7 and X>t-7 for t in (inset,width-latch)):
             return "与门内弯角件重叠"
         clearance = opt["bore"]/2 if opt["mode"]=="screw" else 3
         if (opt["dx"]+2*clearance>w or opt["dy"]+2*clearance>h or

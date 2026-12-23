@@ -83,7 +83,7 @@ function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
       if(leaf){
         for(const x of [1,w-1])solid(layer,new T.BoxGeometry(2,14,h-2),"#879cae",x,t+7,h/2,true);
         for(const z of [1,h-1])solid(layer,new T.BoxGeometry(w,14,2),"#879cae",w/2,t+7,z,true);
-        braces(layer,s,cfg,active,!!plan.faults.length);
+        braces(layer,s,{...cfg,brace:plan.brace},active,!!plan.faults.length);
       }
       hardware(layer,s,cfg,f,active,spread);
       if(f===mainFace(s))for(const mount of state.locks){
@@ -95,7 +95,7 @@ function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
         object.add(model);
       }
     }
-    const b=cfg.brace,ref=active==="b1"?w-plan.brace.seam:b.inset;
+    const b=plan.brace,ref=active==="b1"?w-plan.brace.seam:b.inset;
     start.set(flipped?w-ref:ref,inside?18:-1,b.end+3.5);
     for(const g of plan.groups){
       if(g.face!==f)continue;

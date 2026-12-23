@@ -22,7 +22,7 @@ import { CabinetBar, MoreRules, Position, RestoreRules, LockSettings } from "./f
 import { asTrial, label, useFittingData, useTrial, type Pending } from "./fitting-data";
 import { eligible, flip, getSpec, initialRule, leftRight, ruleKey, trialId, type Adjustments,
   type Definition, type MeshData, type Rule, type Rules, type Source, type Spec, type TrialItem } from "./fitting-layout";
-import policy from "./ae-standard.json";
+import {stockLock as lockHint,usesRods} from "./door-lock-policy";
 import "./fitting-studio.css";
 
 type Props = {
@@ -56,8 +56,6 @@ function Tray({ choices,active,add,remove,more }: {
   </div>;
 }
 function same(a:unknown,b:unknown) { return JSON.stringify(a)===JSON.stringify(b); }
-const lockLimit = policy.parts.find(p=>p.code==="30102000002")!.maxHeight!;
-const lockHint = (spec:Spec) => spec.height>lockLimit ? "高于 "+lockLimit+" mm，标配为 MS821 和两根锁杆" : "标配 MS813 × 1";
 export function FitStudio({ toBom, start, preferLock, close, cabinet, context, source, items, apply }:Props) {
   const [audit,inspect]=useState(false);
   const auditEntry=useRef<HTMLButtonElement>(null);
@@ -133,7 +131,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
   const invalid = (!!problem && (!editing || r?.enabled)) || !!failure || loading || !!status;
   const lock = current?.fitting!.template === "lock";
   const trialLock = current?.fitting?.trialLock;
-  const manualLock = mounts.some(m=>m.profile==="lock") && spec.height>lockLimit;
+  const manualLock = mounts.some(m=>m.profile==="lock") && usesRods(spec);
   const incomplete = !!items && (["width","height","depth"] as const).some(d=>!(Number(source?.dimensions?.[d])>0));
   const hingeUnknown = !!items && spec.model==="AE-101" && !["left","right"].includes(source?.doorHinge??"");
   const resetNotice = () => { setError(""); setNotice(""); };
@@ -332,7 +330,7 @@ export function LiveTrial({items,source,cabinet,fallback,id,select,edit}:{
   const issue = mounts.find(m=>m.issue)?.issue;
   return <div className="fit-live"><FittingStage {...{spec,mounts,assets,selected,cabinet,select,setOpen}}
     open={open??selected.rule.side==="inside"} compact focusField={()=>edit(selected.id)}/>
-    {spec.height>lockLimit && mounts.some(m=>m.profile==="lock") &&
+    {usesRods(spec) && mounts.some(m=>m.profile==="lock") &&
       <span className="fit-lock-hint">{lockHint(spec)}</span>}
     <button type="button" className="fit-hint" onClick={()=>edit(selected.id)}><Move size={14}/>
       {issue || "调整 · "+label(selected.material)}</button></div>;

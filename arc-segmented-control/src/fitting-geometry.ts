@@ -20,7 +20,7 @@ import { splitReturns } from "./hinge-geometry";
 import { axisOf, frontOf } from "./hinge-layout";
 import {mounting,posts,socket} from "./structure-geometry";
 import { axialPosition, foamPath, lapEnd, lapInset, rodGuide, type LinkSettings } from "./ae-linkage";
-import { panelSize, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
+import { panelSize, sideReturn, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
 
 const metal = (color: string) => new T.MeshStandardMaterial({
   color, roughness: .68, metalness: .13, side: T.DoubleSide, flatShading: true,
@@ -95,9 +95,10 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
     const capStart=root.children.length;
     if(dual)socket(root,spec,dual,!!s);
     else plate(root, [w/2,21,s ? h-12 : 12],[w-44,2,24], fold);
-    plate(root, [s ? w-22 : 22,16,h/2],[2,11,h-39], cover);
+    for(const f of sideReturn(w,gauge,!!s)){
+      plate(root,[f.x,f.y,h/2],[f.w,f.d,h-(f.angle?43:39)],f.angle?shell:cover).rotation.z=f.angle;
+    }
     if(!dual)plate(root, [w/2,16,s ? h-22 : 22],[w-42,11,2], cover);
-    plate(root, [s ? w-26 : 26,11,h/2],[9,2,h-43], shell);
     if(!dual)plate(root, [w/2,11,s ? h-26 : 26],[w-42,2,9], shell);
     for(let i=edgeStart;i<root.children.length;i++){
       const obj=root.children[i];
@@ -145,10 +146,12 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
       plate(group, [w/2, t+3, s ? h-17 : 17], [w-32,6,8], dark, .14);
     }
     if(spec.structure?.panels)continue;
-    const inset=spec.model==="AE-202" && Boolean(s)===(hand==="left") ? 66 : 31;
+    const rails=spec.previewRails;
+    const inset=Boolean(s)===(hand==="left") ? rails?.seam??(spec.model==="AE-202"?66:31) : rails?.inset??31;
     const rx = s ? w-inset : inset;
-    plate(group, [rx,t+7.5,h/2],[12,15,h-54],fold);
-    plate(group, [rx,t+15.5,h/2],[8,.9,h-54],rail,.12);
+    const length=h+6-2*(rails?.end??30);
+    plate(group, [rx,t+7.5,h/2],[12,15,length],fold);
+    plate(group, [rx,t+15.5,h/2],[8,.9,length],rail,.12);
     for (let y=44; y<=h-35; y+=25) pin(group,rx,t+16,y,2.3,1,dark);
   }
   const rightLeaf=spec.model==="AE-202"&&hand==="right";
@@ -162,7 +165,7 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
   }
   if(spec.structure?.panels){
     const layer=frame(spec,spec.model==="AE-202"&&hand==="right"?"door_right":"door");
-    braces(layer,spec,spec.structure.panels.config);
+    braces(layer,spec,{...spec.structure.panels.config,brace:spec.structure.panels.brace});
     for(const part of layer.children){
       const index=part.userData.pick==="b0"?0:1;
       part.userData.assembly=structureSlot(braceId,rightLeaf?3-index:index);
@@ -402,7 +405,7 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
       if (big && /^H_后(安装|部传动)/.test(name)) object.position.z=-gauge;
       if (small && name.startsWith("H_安装压板")) object.position.z=2-gauge;
       if (small && /^(H_连接轴|[HR]_锁舌)/.test(name)) {
-        object.position.z=21-(spec?tongueDepth(spec):22);
+        object.position.z=21-(spec?tongueDepth(spec,m):22);
       }
       object.userData.detail=!!trialLock||core||tongue||name.includes("锁芯环");
     }

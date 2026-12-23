@@ -5,7 +5,7 @@ import {registerHooks} from "node:module";
 const hooks=registerHooks({resolve(name,ctx,next){
   return next(ctx.parentURL?.includes("/arc-segmented-control/src/")&&/^\.\/[\w-]+$/.test(name)?name+".ts":name,ctx);
 }});
-const {cabinetEntries,inPickPage}=await import("../arc-segmented-control/src/cabinet-selection.ts");
+const {cabinetEntries,inPickPage,initialUnits}=await import("../arc-segmented-control/src/cabinet-selection.ts");
 const {purchasePatch,purchaseLimits}=await import("../arc-segmented-control/src/purchase-selection.ts");
 hooks.deregister();
 
@@ -71,6 +71,38 @@ test("按分类图匹配采购件，排除自制件和未绑定、仅供参考�
   assert.deepEqual(all.map(e=>e.category),["吊装件","密封件","接地带","铰链","门限位器","门锁及锁杆"]);
   assert.deepEqual(all.map(e=>e.state),["可试装","不适用","待配置","已装配","仅供参考","待配置"]);
   assert.match(all[2].reason,/三维模型/);
+});
+
+test("三柜型换用六款试装锁都清掉上一组，选回 MS813 按门板净高恢复两把",()=>{
+  for(const direction of ["left","right","both"])for(const ss of [false,true]){
+    const {sheet,d,items}=example(direction==="both");
+    const point=lock(false,ss),rod=lock(true,ss);
+    d.doorHinge=direction==="both"?"":direction;
+    sheet.spec.hinge=direction;
+    if(ss){d.sheetStock.body.grade="SUS304";sheet.spec.material="stainless";}
+    sheet.rows=[base(point,2)];
+    let previous;
+    for(const kind of ["MS705-1","MS713-3A","MS830"]){
+      const code="JN-"+kind+(ss?"-STAINLESS":"-STEEL");
+      const trial=make(code,{modelCode:code,specification:point.specification,standard:point.standard,
+        fitting:{...point.fitting,trialLock:kind}});
+      const [e]=items([trial]);
+      assert.equal(e.swap,true);
+      assert.match(e.reason,/不生成门板孔/);
+      d.parts.push(rod,make("30199000155"),make("30199000156"));
+      const patch=purchasePatch(d,sheet,e,1);
+      assert.deepEqual(patch.parts.filter(r=>r.kind==="auxiliary").map(r=>r.code),[code]);
+      assert.deepEqual(patch.lockRules,{});
+      Object.assign(d,patch);
+      sheet.rows=[base(trial)];
+      previous=trial;
+    }
+    const [back]=items([point]);
+    assert.equal(back.swap,true);
+    const restore=purchasePatch(d,sheet,back,initialUnits(point,d));
+    assert.equal(restore.parts.some(p=>p.id===previous.id),false);
+    assert.equal(restore.fixingSettings.structure.panels.lock.count,2);
+  }
 });
 
 test("同编码按材质及实际标配识别，切换材质不混入另一档锁",()=>{

@@ -5,6 +5,8 @@ import { opening } from "./fitting-panel";
 import { frame, hardware, outlineLock, solid } from "./panel-geometry";
 import { lockHoles, mainFace, type drawings } from "./panel-layout";
 import type { Plan } from "./assembly-layout";
+import {kindOf} from "./lock-pattern";
+import {lockRails} from "./door-brace";
 
 type Drawing = keyof typeof drawings.templates;
 
@@ -28,7 +30,7 @@ export function drawingLock(kind: Drawing, model = outlineLock(kind), gauge = 0)
   return model;
 }
 
-export type LockPosition = {hand:Hand; edge:number; height:number};
+export type LockPosition = {hand:Hand; edge:number; height:number; top?:number};
 export type LockSite = LockPosition & {point:T.Vector3; bounds:T.Box3; layer:number};
 export const doorLayer = 1;
 
@@ -37,7 +39,9 @@ export const doorLayer = 1;
 export function lockAssembly({spec, mounts}: Plan, assets: Record<string, MeshData>, drawing?: Drawing) {
   // Use the same folded AE shell, hinges and leaf origins as the assembly
   // viewer, omitting unrelated project parts, cutouts and fabrication details.
-  const {base, doors} = enclosure({...spec, structure:undefined, bodyCuts:undefined});
+  const previewRails=spec.structure?.panels?.brace??lockRails(spec.model==="AE-202",
+    kindOf(mounts.find(m=>kindOf(m)))??"",spec.structure?.lockBraceRule,spec.structure?.doorBraceRule);
+  const {base, doors} = enclosure({...spec, previewRails, structure:undefined, bodyCuts:undefined});
   const {width} = panelSize(spec);
   const sites: LockSite[] = [];
   function register(part:T.Group, hand:Hand) {
@@ -78,5 +82,6 @@ export function lockAssembly({spec, mounts}: Plan, assets: Record<string, MeshDa
   }
   for (const door of Object.values(doors)) door.traverse(o => o.layers.enable(doorLayer));
   sites.sort((a,b) => b.height - a.height);
+  if(sites.length===2)sites[0].top=panelSize(spec).height-sites[0].height;
   return {base, sites, spec};
 }

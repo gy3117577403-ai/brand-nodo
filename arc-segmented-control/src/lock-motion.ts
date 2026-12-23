@@ -55,11 +55,14 @@ export function advance(p:Pose, goal:Pose, ms:number, independent=false):Pose[] 
   return stops;
 }
 
-export const tongueDepth=(s:Spec)=>(s.model==="AE-202"?19.5+(s.gauge??2):20+(s.frameGauge??1.5))+.5;
+export const tongueDepth=(s:Spec,m?:Mount)=>(s.model==="AE-202"&&!m?.lockFrame?19.5+(s.gauge??2):20+(s.frameGauge??1.5))+.5;
 export function turnRadians(m:Mount, release:number, cfg:TrialMotion) {
   // The MS821 tool slot has two equivalent ends. A quarter turn either way
   // gives the same perpendicular slot. Never infer a signed arc from the hinge.
   if(kindOf(m)==="MS821")return release<.5?0:Math.PI/2;
+  // The two blades lock into opposite returns and withdraw towards the right hinge.
+  // The catalog blade points along -X and the escutcheon stays upright.
+  if(m.lockFrame)return (m.lockFrame==="top"?-1:1)*(90+cfg.turn*release)*Math.PI/180;
   const sign=(m.hand==="right"?-1:1)*(cfg.down?-1:1);
   return sign*cfg.turn*release*Math.PI/180;
 }

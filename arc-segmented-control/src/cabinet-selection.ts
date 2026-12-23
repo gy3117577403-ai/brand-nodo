@@ -1,6 +1,7 @@
 import type { CabinetDraft, CabinetPart } from "./engineering-api";
 import type { PriceRecord, MaterialCatalog, ModelKind } from "./price-library-api";
 import type { BomRow, Sheet } from "./bom-data";
+import {pointCount} from "./door-lock-policy";
 import { purchaseEntries } from "./purchase-selection";
 import { compareProposal } from "./material-category-proposal";
 import { hardware } from "./assembly-layout";
@@ -39,7 +40,7 @@ export const dimensionLabel = (d: CabinetDraft) =>
   [d.dimensions.width, d.dimensions.height, d.dimensions.depth].map(v=>v || "—").join(" × ")+"\u00a0mm";
 // The drawing identifier is a search/display alias. Keep the original name and BOM code.
 export const pickerCode=(p:PriceRecord)=>locateOnly(p.code,p.version??0)?p.code+" · 图纸版":p.code||p.modelCode;
-export const initialUnits = (p: PriceRecord, d: CabinetDraft) => d.parts.find(x=>x.id===p.id)?.perUnit ?? initialCount(p.code,d.model);
+export const initialUnits = (p: PriceRecord, d: CabinetDraft) => d.parts.find(x=>x.id===p.id)?.perUnit ?? (p.code==="30102000002"?pointCount({model:d.model,height:Number(d.dimensions.height)}):initialCount(p.code,d.model));
 
 export function cabinetSpec(d: CabinetDraft): Spec {
   return {...getSpec(d), gauge:d.sheetStock.door?.thickness, frameGauge:d.sheetStock.wrap?.thickness ?? d.sheetStock.body?.thickness};

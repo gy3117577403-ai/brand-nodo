@@ -49,7 +49,7 @@ export function paintSection(canvas:HTMLCanvasElement,base:T.Group,leaf:T.Group,
   if(canvas.height!==Math.round(h*dpi))canvas.height=Math.round(h*dpi);
   ctx.setTransform(dpi,0,0,dpi,0,0);
   ctx.clearRect(0,0,w,h);
-  const big=kindOf(m)==="MS821",right=m.hand==="right";
+  const big=kindOf(m)==="MS821"||!!m.lockFrame,right=m.hand==="right";
   // Small offsets avoid coplanar triangles on the symmetry plane.
   const plane=big ? new T.Matrix4().set(0,1,0,0, 0,0,-1,m.y, 1,0,0,-m.x-.07, 0,0,0,1)
     :new T.Matrix4().makeTranslation(-m.x,0,-m.y-.07);
@@ -65,7 +65,7 @@ export function paintSection(canvas:HTMLCanvasElement,base:T.Group,leaf:T.Group,
   ctx.save();
   ctx.strokeStyle="#46768788";ctx.lineWidth=1;ctx.setLineDash([7,5,2,5]);
   ctx.beginPath();
-  const cy=y+(m.rotation===2?-15:15)*scale;
+  const cy=y+(m.lockFrame?0:m.rotation===2?-15:15)*scale;
   if(big){ctx.moveTo(Math.max(15,x-26*scale),cy);ctx.lineTo(Math.min(w-15,x+39*scale),cy);}
   else {ctx.moveTo(x,y-13*scale);ctx.lineTo(x,y+32*scale);}
   ctx.stroke();

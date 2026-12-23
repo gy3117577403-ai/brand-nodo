@@ -14,7 +14,7 @@ import {rodFixture,planAssembly} from "./assembly-layout";
 import type {Draft,Sheet} from "./bom-data";
 import type {CabinetHole} from "./engineering-api";
 import {PanelStage} from "./panel-stage";
-import {defaults,drawings,duplicate,faceName,layout,mainFace,makeVent,pct,span,stock,ventPatch,
+import {defaults,drawings,duplicate,faceName,layout,mainFace,makeVent,pct,span,stock,switchesLock,withLock,ventPatch,
   type PanelSettings,type LockKind,type Vent,type Face,type PanelPlan} from "./panel-layout";
 import "./panel.css";
 
@@ -32,7 +32,8 @@ const mmField=(title:string,n:number,set:(n:number)=>void,min=0,max=5000)=>
   <label>{title}<Value value={mm(n)} label={title} change={set} min={min} max={max}/>mm</label>;
 
 function previewLocks(s:Spec,c:PanelSettings,source:Sheet,records:PriceRecord[],assembly:Mount[],plan:ReturnType<typeof layout>){
-  if(c.lock.followAssembly||c.lock.kind==="stock"&&(!source.structurePlan?.config.panels||source.structurePlan.config.panels.lock.kind==="stock"))
+  if(c.lock.followAssembly&&source.lockPlan?.[0]?.kind===c.lock.kind&&source.lockPlan.length===c.lock.count||
+      c.lock.kind==="stock"&&(!source.structurePlan?.config.panels||source.structurePlan.config.panels.lock.kind==="stock"))
     return assembly.filter(m=>m.profile==="lock"||m.direction);
   const k=plan.lock.kind;
   if(k!=="MS813"&&k!=="MS821")return [];
@@ -42,6 +43,7 @@ function previewLocks(s:Spec,c:PanelSettings,source:Sheet,records:PriceRecord[],
     const rule={...initialRule("lock",s.model,rec.modelCode),cut:plan.lock.cut,x:plan.lock.edge,vertical:"ratio" as const,
       y:plan.lock[i?"bottom":"top"]};
     const model=pose(s,rec,rec.fitting!.size!,rule,i);
+    if(k==="MS813"&&s.model==="AE-202"&&plan.lock.count===2&&!plan.lock.keeper)model.lockFrame=i?"bottom":"top";
     model.y+=plan.lift;model.lift=plan.lift;
     return model;
   });
@@ -73,7 +75,7 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
   const history=useRef<{cfg:PanelSettings;active:string}[]>([]);
   const editable=!sheet||!!technical||!!onPanels,dirty=JSON.stringify(original)!==JSON.stringify(cfg);
   const old=assembly??planAssembly(source,records).mounts;
-  const {vents,brace}=cfg,plan=layout(s,cfg,source,manual,old),{lock,groups,holes}=plan;
+  const {vents}=cfg,plan=layout(s,cfg,source,manual,old),{lock,groups,holes,brace}=plan;
   const index=+active.slice(1),vent=active.startsWith("v")?vents[index]:undefined,angle=active.startsWith("b");
   const face=vent?.face??(angle&&dual&&!otherLeaf?"door":primary),t=vent&&drawings.vents[vent.model];
   const faces:Face[]=dual?["door","door_right","left","right","back"]:["door","left","right","back"];
@@ -149,7 +151,7 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
       <span>{i+1}</span>{faceName(spec,v.face)} · {drawings.vents[v.model].name}</button>);
   const art=lock.kind in drawings.templates;
   const onDemo=()=>{
-    edit({...cfg,lock:stock(s,"MS813",2),vents:[makeVent("door",2,50,32),makeVent("door",0,50,74)]});
+    edit({...withLock(spec,cfg,lock.kind,stock(spec,"MS813",2)),vents:[makeVent("door",2,50,32),makeVent("door",0,50,74)]});
     view("whole");door(false);select("l0");
   };
   if(draft&&toBom)return toBom(draft,()=>transfer(undefined));
@@ -205,11 +207,12 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
             {page==="door"&&<>
               <Switch items={[["lock","门锁"],["brace","弯角件"]]} active={angle?"brace":"lock"} label="门板部件" pick={v=>select(v==="lock"?"l0":"b0")}/>
               {angle?<fieldset disabled={!editable}>
-                <legend>两侧对称</legend>
+                <legend>侧边定位</legend>
                 {dual&&<Switch label="查看弯角件" active={otherLeaf?"right":"left"} items={[["left","左门"],["right","右门"]]}
                   pick={v=>switchLeaf(v==="right")}/>}
-                {mmField("中线距门边",brace.inset,inset=>edit({...cfg,brace:{...brace,inset}}),26,500)}
-                {mmField("距柜顶 / 底",brace.end,end=>edit({...cfg,brace:{...brace,end}}),20,500)}
+                {mmField("铰链侧边距",brace.inset-rule.width/2,v=>edit({...cfg,brace:{end:brace.end,inset:v+rule.width/2,seam:brace.seam}}),20,494)}
+                {mmField(dual?"中缝侧边距":"锁侧边距",brace.seam-rule.width/2,v=>edit({...cfg,brace:{end:brace.end,inset:brace.inset,seam:v+rule.width/2}}),20,494)}
+                {mmField("距柜顶 / 底",brace.end,end=>edit({...cfg,brace:{...cfg.brace,end}}),20,500)}
                 <div className="core-stat">{plan.brace.length} <small>mm · 每扇 {rule.perLeaf} 根</small></div>
                 <small>排孔 {plan.brace.count} × Ø{rule.bore} · 间距 {rule.pitch} mm</small>
                 <small>端孔 Ø{rule.endBore}{base.doorBraceRule?.pending&&" · 试装待核"}</small>
@@ -218,18 +221,17 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
                 <legend>{dual?"右侧主动门":"门板锁边"}</legend>
                 <select aria-label="锁具系列" value={cfg.lock.kind} onChange={e=>{
                   const kind=e.target.value as LockKind;
-                  edit({...cfg,lock:kind==="stock"?defaults.lock:stock(s,kind)});pick("l0");
+                  const next=kind==="stock"?defaults.lock:stock(spec,kind);
+                  edit(withLock(spec,cfg,lock.kind,kind==="MS813"||kind==="MS821"?{...next,followAssembly:true}:next));pick("l0");
                 }}>{types.map(([k,n])=><option key={k} value={k}>{k==="stock"?"随清单"+(cfg.lock.kind==="stock"?" · "+summary:""):n}</option>)}</select>
+                {changedSeries&&switchesLock(source.lockPlan?.[0]?.kind,lock.kind)&&
+                  <small>弯角件边距随新锁型调整</small>}
                 {lock.kind!=="none"&&<>
-                  {lock.kind==="MS813"&&<Switch label="门锁数量" items={[["one","单锁"],["two","上下双锁"]]} active={lock.count===2?"two":"one"}
-                    pick={v=>{setLock({count:v==="two"?2:1,top:v==="two"?75:50,bottom:25,sync:true});pick("l0");}}/>}
+                  {lock.kind==="MS813"&&!dual&&<Switch label="门锁数量" items={[["one","单锁"],["two","上下双锁"]]} active={lock.count===2?"two":"one"}
+                    pick={v=>{setLock({...stock(s,"MS813",v==="two"?2:1),followAssembly:true,cut:lock.cut});pick("l0");}}/>}
                   {mmField("锁边距",lock.edge,edge=>setLock({edge}))}
-                  {dual&&lock.kind==="MS813"&&<>
-                    <label className="panels-toggle"><input type="checkbox" checked={!!lock.keeper}
-                      onChange={e=>setLock({keeper:e.target.checked?15:undefined})}/>试装中缝锁扣</label>
-                    {lock.keeper&&<>{mmField("锁扣伸出",lock.keeper,keeper=>setLock({keeper}),1,15)}
-                      <small>搭接 {mm(Math.min(lock.keeper,39+lock.keeper-lock.edge))} mm · 仅定位，待核价</small></>}
-                  </>}
+                  {dual&&lock.kind==="MS813"&&lock.keeper&&
+                    <label className="panels-toggle"><input type="checkbox" checked onChange={()=>setLock({keeper:undefined})}/>试装中缝锁扣</label>}
                   {lock.count===2&&<label className="panels-toggle"><input type="checkbox" checked={lock.sync} onChange={e=>setLock({sync:e.target.checked,bottom:e.target.checked?100-lock.top:lock.bottom})}/>上下对称</label>}
                   {mmField(lock.count===2?"上锁距顶":"定位距底",shape.height*(lock.count===2?100-lock.top:lock.top)/100+plan.lift,y=>{
                     const top=lock.count===2?100-pct(y,shape.height):pct(y-plan.lift,shape.height);
@@ -255,7 +257,7 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
                   </>}
                   {cutSwitch(lock.cut,cut=>setLock({cut}))}
                   {art&&<small>图纸孔型 · 锁体示意，待核孔和核价</small>}
-                  {lock.kind==="MS813"&&dual&&lock.cut&&<small>出图前逐把核对中缝锁扣</small>}
+                  {lock.kind==="MS813"&&dual&&lock.cut&&<small>出图前逐把核对锁舌搭接</small>}
                   {lock.kind==="MS821"&&<small>上下锁杆随锁位联动</small>}
                   <button type="button" className="core-go" onClick={()=>go("holes",active)}><ScanLine/>看锁孔</button>
                 </>}

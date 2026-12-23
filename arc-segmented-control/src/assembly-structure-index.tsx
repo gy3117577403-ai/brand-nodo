@@ -18,6 +18,7 @@ export function StructureIndex({data,list,filter,begin,update}:{data:Data;list:S
     [d.liftingRule,"吊环与加强板","顶板","吊环","孔位、锁紧及承载待核"],
     [d.wallRule,"三款壁挂件","背板","壁挂","小壁挂件对应关系待核"],
     [d.outerDoorRule,"外门板","柜门","门缝","板厚、门缝及开启顺序"],
+    [d.lockBraceRule,"门锁与弯角件","柜门","门锁与弯角件","MS813 / MS821 · 锁位与两侧边距"],
     [d.doorBraceRule,"弯角件","门板内侧","弯角件","Ø6 端孔待核"],
     [d.foamRule,"R6 密封条","门板内侧","密封条","外角和双门中缝待核"],
     [d.foamRule?.meeting,"双开中缝密封条","左门搭边","密封条","右门留边 15 mm · 纵条衔接待核"],
