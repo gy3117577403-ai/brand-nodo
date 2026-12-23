@@ -349,7 +349,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const items = visibleDraft?.parts ?? revision?.parts ?? configuration?.sourceParts ?? [];
   const canEditHoles = editing && selected?.state === "ready";
   const baseHost=(visibleDraft?locks?.sheet:selected)?.fixingPlan?.outfit?.parts.find(p=>p.kind==="base");
-  const extraFaces=baseBoards(visibleDraft,baseHost);
+  // Append optional base faces only after the regular cabinet boards are available.
+  const extraFaces = panelFaces.length ? baseBoards(visibleDraft, baseHost) : [];
   const visibleFaces=extraFaces.length?[...panelFaces,...extraFaces]:panelFaces;
   const windows=visibleDraft?visibleDraft.fixingSettings?.outfit?.windows:baseHost?.windows;
   const plate = useCabinetPlate(visibleFaces, [...holes,...owned]);
@@ -1025,12 +1026,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     setGenerationError("");
     if(repairing?.go==="board"&&view!=="holes")flow.exit();
     if((view==="holes"||view==="drawings")&&visibleDraft&&incomplete){beginProblems(view);return;}
-    if(view==="holes"&&extraFaces.length&&!pendingManual&&(!plate.face||!panelFaces.length||
-        (visibleDraft&&needsPlateReview&&!verifiedPlate)||trialSelection&&baseHost?.item===trialSelection)){
-      plate.selectFace(baseFace?.id??extraFaces[0].id);
-      setModelMode("holes");
-      return;
-    }
+    if(view==="cabinet" && holeMode && baseFace) plate.reset();
     if(view==="holes"&&editing&&!incomplete&&needsPlateReview&&!verifiedPlate&&
       (mainPreview?.state==="ready"||problemRows.some(blocks)||mainPreview?.state==="failed")){
       setModelMode("holes");
