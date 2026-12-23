@@ -1,5 +1,5 @@
 import profile from "./ae-linkage.json" with {type:"json"};
-import {pointCount,usesRods,lockDatum} from "./door-lock-policy";
+import {pointCount,usesRods,lockDatum,upperEnd} from "./door-lock-policy";
 import {hitsRodEnd,mm} from "./ae-linkage";
 import {lockEdge,panelSize,type Mount,type Spec} from "./fitting-layout";
 import {bounds,stockCuts,type LockPlan} from "./lock-pattern";
@@ -59,7 +59,7 @@ export function stock(s:Spec,k:LockKind,count=k==="MS813"?pointCount(s):1):Lock 
   const end=count===2&&datum?pct(datum.end,panelSize(s).height):drawings.lock.bottom;
   return {...drawings.lock,kind:k,count,cut:false,
     edge:datum?.edge??(k in drawings.templates?(s.model==="AE-202"?(k==="MS713-C"?38:36):58):lockEdge(s.model,"JN-"+k+"-")),
-    top:count===2?100-end:50,bottom:end};
+    top:count===2?100-(datum?pct(upperEnd(datum),panelSize(s).height):end):50,bottom:end};
 }
 export function resolved(s:Spec,lock:Lock,rows?:LockPlan[],lift=0):Lock{
   if(lock.kind!=="stock"&&!lock.followAssembly)return lock;

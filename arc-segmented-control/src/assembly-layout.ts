@@ -2,7 +2,7 @@ import {resolveParents} from "./mount-parents";
 import {crossModel,crossMount,crossLabel} from "./crossbar-layout";
 import {innerModel,innerMount,mountLabel} from "./inner-door-layout";
 import {insideModel,insideMount,faceNames} from "./interior-layout";
-import {lockDatum} from "./door-lock-policy";
+import {lockDatum,upperEnd} from "./door-lock-policy";
 import {checkDoorClearance} from "./lock-clearance";
 import {outfitCodes,outfitKind,partPosition} from "./outfit-layout";
 import {fixings,wallCodes,plateCode,positionName} from "./fixing-layout";
@@ -248,10 +248,11 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       // Apply the live datum only to automatic pairs. A user offset can equal a former default.
       const pair=row.code==="30102000002"&&count===2;
       const linked=pair&&spec.model==="AE-202"&&!archivedPanel?(core?.lockBraceRule??sheet.lockBraceRule)?.double.MS813:undefined;
+      const datum=linked??lockDatum(spec,"MS813");
       const chosen=moving?.rule??point?.option.rule??(fitting.template==="lock" ? lockRules?.[id]?.rule : undefined) ?? archived?.rule ?? use?.[i] ??
         (frozen?.id===row.id ? frozen.rule : undefined) ??
         (pair?{...rule,face:"right" as const,vertical:i?"bottom" as const:"top" as const,
-          x:linked?.edge??rule.x,y:linked?.end??lockDatum(spec,"MS813").end}:baseRule(spec,fitting.rules,i)!);
+          x:linked?.edge??rule.x,y:i?datum.end:upperEnd(datum)}:baseRule(spec,fitting.rules,i)!);
       const big=material.modelCode.startsWith("JN-MS821-") && fitting.template==="lock";
       const m=pose(spec,material,fitting.size,chosen,i);
       // Keep the old seam latch on archived projects without a frame datum.
@@ -301,6 +302,12 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
     m.issue=excess>.001 ? "超出门板 "+Number(excess.toFixed(1))+" mm" :
       lock.x<rodHalfSpan || lock.x>width-rodHalfSpan || spec.depth<40 ? "门内空间不足" : "";
     m.rod=rod;
+    const guide=(core?.lockBraceRule??sheet.lockBraceRule)?.guide;
+    if(guide&&rod){
+      const end=guide.end+guide.length/2;
+      m.guide={id:"guide/"+m.id,owner:m.material.id,rule:guide,axis:guide.axis[row.code as keyof typeof guide.axis],
+        x:lock.hand==="right"?guide.edge:width-guide.edge,y:dir===1?height-end:end};
+    }
     mounts.push(m);
   }
   // The server resolves anchor-dependent moves before planning the drive and cuts.

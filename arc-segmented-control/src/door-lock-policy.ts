@@ -13,3 +13,4 @@ export function lockDatum(s:Spec,kind:"MS813"|"MS821") {
   return (s.model==="AE-202"?rule.double:rule.single)[kind];
 }
 export const trialCode=(code:string)=>/^JN-MS(?:705-1|713-3A|830)-(?:STEEL|STAINLESS)$/.test(code);
+export const upperEnd=(p:{end:number;topEnd?:number})=>p.topEnd??p.end;

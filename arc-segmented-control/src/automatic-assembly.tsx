@@ -431,7 +431,11 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
         <Millimetres label="距锁边" max={panel.width}
           value={mm(lockSelected.hand==="right"?lockSelected.x:panel.width-lockSelected.x)}
           change={adjust?x=>adjust(position.active?positionRule(spec,lockSelected,lockSelected.hand==="right"?x:panel.width-x,lockSelected.y):{...lockSelected.rule,across:"latch",x}):undefined}/>
-        <Millimetres label={lockLabelY} max={panel.height} value={lockY} change={editLockY}/>
+        {group&&pair.length===2&&spec.model==="AE-202"&&!position.active?pair.map(m=>
+          <Millimetres key={m.id} label={m.index?"距门底":"距门顶"} max={panel.height}
+            value={mm(m.index?m.y:panel.height-m.y)} change={onLock?(value:number)=>onLock({...lockRules,
+              [m.id]:{rule:{...m.rule,vertical:m.index?"bottom":"top",y:mm(value)}}}):undefined}/>):
+          <Millimetres label={lockLabelY} max={panel.height} value={lockY} change={editLockY}/>}
       </div>:adjust&&<div className="lock-offsets">
         <div><strong>{kindOf(lockSelected)} · 定位</strong><button type="button" onClick={()=>adjust(recommended(lockSelected,spec))}>对齐锁边</button></div>
         <label>距锁边<Value label="锁中心距锁边" min={0} max={panel.width}

@@ -115,7 +115,7 @@ def lock_rule(rule, kind, index, count, cfg, pos=None):
         pair = kind=="MS813" and count==2
         return dict(rule, face="right", across="latch", x=pos["edge"],
                     vertical=("bottom" if index else "top") if pair else "center",
-                    y=pos["end"] if pair else 0)
+                    y=(pos["end"] if index else pos.get("topEnd", pos["end"])) if pair else 0)
     if kind=="MS813" and count==2:
         from material_standards import LOCK_POLICY
         return dict(rule, face="right", vertical="ratio",
@@ -166,17 +166,27 @@ def transmission(lock, face, width, height):
 
 
 def hits_rod_end(sheet, lock, bounds):
-    """Upright guides are centred on the lock on either leaf. Only the stroke reverses."""
+    """Check the moving roller sweep and the separate door-fixed guide footprint."""
     drive=sheet.get("linkage",{}).get("drive")
     if not drive or lock.get("kind")!="MS821":
         return False
     guide=material_fittings.AE_PROFILE["rodGuide"]
     half=guide["width"]/2
+    block=((sheet.get("structurePlan") or {}).get("lockBraceRule") or sheet.get("lockBraceRule") or {}).get("guide")
+    if block:
+        spec=sheet["spec"]
+        right=spec["model"]=="AE-202" or spec.get("hinge")=="right"
+        cx=block["edge"] if right else spec["width"]-5-block["edge"]
+        hw=block["width"]/2
     for row in sheet.get("rows",()):
         rod=row.get("rod")
         if not rod or not rod.get("length") or rod.get("issue"):
             continue
         sign=1 if rod["side"]=="top" else -1
+        if block:
+            low=spec["height"]-6-block["end"]-block["length"] if sign==1 else block["end"]
+            if overlap(bounds,(cx-hw,low,cx+hw,low+block["length"]),.5):
+                return True
         z=drive["shaft"]+sign*(rod["length"]-material_fittings.AE_PROFILE["pin"])
         u=lock["u"]
         stop=z-sign*(guide["length"]+guide["stroke"])

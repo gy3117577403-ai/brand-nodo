@@ -1,3 +1,4 @@
+import {upperEnd} from "./door-lock-policy";
 import {useEffect,useState} from "react";
 import {Crosshair} from "lucide-react";
 import type {Sheet} from "./bom-data";
@@ -132,7 +133,11 @@ function BraceReadout({rule,spec,lockRule}:{rule:DoorBraceRule;spec:Spec;lockRul
     <dl>
       {lock&&<>
         <div><dt>锁芯距锁边</dt><dd>{lock.edge} mm</dd></div>
-        <div><dt>锁位</dt><dd>{kind==="MS821"?"居中 · 上下锁杆":pointCount(spec)===2?"距门顶、门底各 "+lock.end+" mm":"单把居中"}</dd></div>
+        <div><dt>锁位</dt><dd>{kind==="MS821"?"居中 · 上下锁杆":pointCount(spec)===2?"距门顶 "+upperEnd(lock)+" / 距门底 "+lock.end+" mm":"单把居中"}</dd></div>
+        {kind==="MS821"&&lockRule?.guide&&<>
+          <div><dt>导向块端距 / 锁边中心距</dt><dd>{lockRule.guide.end} / {lockRule.guide.edge} mm</dd></div>
+          <div><dt>锁杆端距 / 行程余量</dt><dd>{Number((lockRule.guide.end+lockRule.guide.clearance-lockRule.guide.sliderStart).toFixed(2))} / 各 {lockRule.guide.clearance} mm · 待核</dd></div>
+        </>}
         {kind==="MS813"&&<div><dt>锁闭方向</dt><dd>{dual?"上锁扣顶框 · 下锁扣底框":"横向扣侧框"}</dd></div>}
         <div><dt>铰链侧 / {dual?"中缝侧":"锁侧"}边距</dt><dd>{lock.hinge} / {lock.latch} mm</dd></div>
       </>}

@@ -66,7 +66,7 @@ export function turnRadians(m:Mount, release:number, cfg:TrialMotion) {
   const sign=(m.hand==="right"?-1:1)*(cfg.down?-1:1);
   return sign*cfg.turn*release*Math.PI/180;
 }
-export const rodSeat=(s:Spec,m:Mount)=>(s.gauge??2)+rodProfile(m.material.code).reach;
+export const rodSeat=(s:Spec,m:Mount)=>(s.gauge??2)+(m.guide?.axis??rodProfile(m.material.code).reach);
 export const rodPosition=(s:Spec,m:Mount,release:number,cfg:TrialMotion)=>({
   // Keep the published correction while moving from the installed location.
   x:m.x+(m.editionPose?.[0]??0),

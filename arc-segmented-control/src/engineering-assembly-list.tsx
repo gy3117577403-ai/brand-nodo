@@ -40,6 +40,7 @@ type Props={
 import {useWork} from "./ae-workflow";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 type Entry={
+  guide?:Mount["guide"];
   id:string;name:string;source:string;qty:string;risk?:string;row?:BomRow;parts:Mount[];
   structure?:StructureItem;related?:boolean;lock?:boolean;custom?:boolean;target:string;vent?:Vent;ventIndex?:number;
 };
@@ -217,6 +218,11 @@ export function AssemblyList(p:Props){
   for(const structure of p.structure){
     const {id,name,source,count,unit}=structure;
     entries.push({id,name,source,qty:count+" "+unit,target:id,parts:[],structure});
+  }
+  for(const m of mounts)if(m.guide){
+    const guide=m.guide;
+    entries.push({id:guide.id,target:guide.id,guide,name:(m.direction===1?"上":"下")+"锁杆导向块",
+      source:"联动",qty:"1 件",parts:[],related:true});
   }
   const {ordered,parents}=assemblyTree(entries,sheet.fixingPlan);
   const entry=entries.find(e=>e.target===active||e.id==="foam"&&(active==="foam-left"||active==="foam-right")||e.structure?.id===structureGroup(active)||e.parts.some(m=>m.id===active));
@@ -416,6 +422,14 @@ export function AssemblyList(p:Props){
         <div className="asm-pair"><span>开口距底板后沿</span><span>{bottom.rule.rear} mm</span></div></>}
         <div className="asm-pair"><span>每块固定</span><span>{bottom.standard.offsets.length} × {bottom.rule.thread}</span></div>
         <div className="asm-risk">{bottom.hold}</div>
+      </>}
+      {entry.guide&&<>
+        <div className="asm-pair"><span>固定位置</span><span>门板内侧 · {entry.guide.rule.code}</span></div>
+        <div className="asm-pair"><span>距门端 / 中心距锁边</span><span>{entry.guide.rule.end} / {entry.guide.rule.edge} mm</span></div>
+        <div className="asm-pair"><span>长 × 宽 × 高</span><span>{entry.guide.rule.length} × {entry.guide.rule.width} × {entry.guide.rule.depth} mm</span></div>
+        <div className="asm-pair"><span>冷轧板厚</span><span>{entry.guide.rule.thickness} mm</span></div>
+        <div className="asm-pair"><span>孔径 / 孔距</span><span>2 × Ø{entry.guide.rule.bore} / {entry.guide.rule.pitch} mm</span></div>
+        <div className="asm-pair"><span>滑块行程余量</span><span>各 {entry.guide.rule.clearance} mm · 待核</span></div>
       </>}
       {entry.risk&&<div className="asm-risk" role="status">{entry.risk}</div>}
       {row&&localRoof(row)&&<div className="asm-pair"><span>装配范围</span><span>仅本柜试装</span></div>}

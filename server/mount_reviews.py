@@ -153,7 +153,10 @@ def subjects(db, company, offer=None):
         for scope in targets or ["reference"]:
             model = SCOPES.get(scope, ("", ""))[0]
             link = rules.get((ae_linkage.slot(model), ae_linkage.VERSION), {}) if model else {}
-            basis = source if item["code"] == "30102000002" and model == "AE-202" else previous
+            changed = (item["code"] == "30102000002" and model == "AE-202") or (
+                lock_brace and lock_brace.get("guide") and
+                (item["code"] == "30104000002" or item["code"] in RODS))
+            basis = source if changed else previous
             stamp = binding_stamp(basis, link, scope, versions.get("cabinet-linkage:"+model, ()), saved.get((key, scope)))
             cases[scope] = dict(stamp=stamp, version=v, rule=definition.get("revision", 0),
                                 link=link.get("revision", 0), revision=0, history=[])
