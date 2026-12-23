@@ -12,6 +12,8 @@ import Button from "./arc/button/button";
 import {DrawerContent} from "./arc/drawer/drawer";
 import {ModelViewer} from "./price-model-viewer";
 import {cabinetLabel,countLimit,dimensionLabel,initialUnits,pickerCode, type CabinetEntry, type PickPage, type PickProject} from "./cabinet-selection";
+import {unitPrice} from "./assembly-evidence";
+import {EvidenceTag} from "./assembly-badge";
 import {CabinetBrowser,PickStatus} from "./cabinet-selection-list";
 import {CabinetTest,CheckFacts,useCabinetCheck,useCabinetDirectory, type Change} from "./cabinet-selection-check";
 import type {ModelKind} from "./price-library-api";
@@ -54,8 +56,9 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
     ? {hold:"新版就绪，完成选配后更新"}
     : {view:{id:project,kind,page,query,group,replace}});
   const purchase=kind==="auxiliary";
-  const {entries,records,sheet,error,retry}=useCabinetDirectory(source,kind,visible,replace);
+  const {entries,annotated,failed,reload,records,sheet,error,retry}=useCabinetDirectory(source,kind,visible,replace);
   const current=entries.find(e=>e.p.id===detail);
+  const review=annotated.find(e=>e.p.id===detail)?.proof;
   const selected=entries.find(e=>e.p.id===selection);
   const old=replace===tubeId||replace===braceId||replace===foamId?undefined:isBottomId(replace)?bottomPart(draft.fixingSettings?.structure?.entry,draft.model,+draft.dimensions.width):draft.parts.find(i=>i.id===replace)??sheet?.rows.find(r=>!r.depth&&r.id===replace);
   const staged=selected && (!!selected.brace || !!selected.foam || selected.state==="可试装" || !!selected.roofMode || selected.installed && !selected.local &&
@@ -179,7 +182,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
       {error?<div role="alert" className="cp-empty">{error}
         <Button variant="secondary" size="sm" onClick={retry}><RotateCcw/>重新读取</Button></div>:
         !records?<div className="cp-empty" role="status">正在核对本柜物料…</div>:
-        <CabinetBrowser purchase={purchase} entries={entries} query={query} search={search} page={page} setPage={setPage}
+        <CabinetBrowser purchase={purchase} entries={annotated} retry={failed?reload:undefined} query={query} search={search} page={page} setPage={setPage}
           group={group} category={category} active={!current} selected={selection} passed={pass?selection:undefined} pending={pending}
           inspect={inspect} locate={locateInstalled}/>}
       {current&&<section className="cp-detail" key={current.p.id} aria-label="物料详情">
@@ -198,7 +201,9 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
               <PickStatus entry={current} passed={trying&&pass} pending={trying&&pending}/>}
               {(current.origin||current.local)&&<span>　{current.origin||current.local}</span>}</div>
             <h3>{current.p.name}</h3><div className="cp-code">{pickerCode(current.p)}</div>
-            <dl><dt>分类</dt><dd>{current.category}</dd><dt>{current.local||current.roofMount?"原规格":"规格"}</dt><dd>{parameter(current.p.specification)}</dd>
+            <dl>{review&&<><dt>装配核对</dt><dd><EvidenceTag value={review}/></dd></>}
+              {unitPrice(current)&&<><dt>{current.p.basis}</dt><dd>{unitPrice(current)}</dd></>}
+              <dt>分类</dt><dd>{current.category}</dd><dt>{current.local||current.roofMount?"原规格":"规格"}</dt><dd>{parameter(current.p.specification)}</dd>
               <dt>{current.local?"原模型":"模型"}</dt><dd>{current.p.version?"V"+current.p.version:"暂无模型"}</dd>
               {current.installed&&<><dt>已装</dt><dd>{current.installed.perUnit} {current.p.unit} / 台
                 {current.installed.version!==current.p.version&&current.installed.version?" · V"+current.installed.version:""}</dd></>}

@@ -36,6 +36,23 @@ export type TrialRequest={id?:string;scope:string;project?:ProjectTrial};
 export type Subject={tryScope?:boolean;project?:ProjectTrial;roofTrial?:import("./mount-roof-standard").TrialRule;item:PriceRecord;scope:string;entry:ReviewCase;area:string;place:string;type:string;
   state:State;current?:RecordEntry;rule?:Rule;ready:boolean;reason:string;usage:string[];key:string};
 
+// The PDF roof is a separate project rule. A signed catalogue edition cannot approve it.
+export async function withRoofSample(directory:Directory,items:PriceRecord[],signal:AbortSignal):Promise<Directory>{
+  const roofs=items.filter(p=>p.code==="FJ.FYD.400.250"&&p.version===1&&p.modelCode===p.code);
+  if(roofs.length!==1)return directory;
+  const id=roofs[0].id;
+  try{
+    const book=await materialRequest<{scopes:string[];fingerprint:string;history:{revision:number;values:Record<string,unknown>}[]}>(
+      "mount-trial",{operation:"roofStandard",action:"read",id,scope:"AE-101:left"},signal);
+    const v=book.history.find(r=>r.revision===2)?.values;
+    const tested={side:5,rear:20,low:25,rise:25,inset:20.5,subtract:105,datum:53.5,frontGap:40,rearGap:8,steel:1.5,gauge:1.5,diameter:7,slotX:12.5,slotY:10.5,seat:"plate"};
+    if(book.fingerprint==="72cf0347ce6715725ef47aa1daee46220a0cde44b27368bd5d48f476680210e5"&&v&&
+      Object.entries(tested).every(([k,n])=>v[k]===n)&&Array.isArray(book.scopes))
+      return {...directory,roofSample:{id,scopes:book.scopes}};
+  }catch(error){if(signal.aborted)throw error;}
+  return directory;
+}
+
 export async function loadLibrary(signal:AbortSignal){
   const [index,directory,...lists]=await Promise.all([materialRequest<Index>("mount-reviews",undefined,signal),
     materialRequest<Directory>("mount-directory",undefined,signal),
@@ -61,7 +78,7 @@ export async function loadLibrary(signal:AbortSignal){
        Object.values(cases).some(c=>(p.version??null)!==c.version||(p.fitting?.revision??0)!==c.rule))
       throw new Error("读取期间物料版本有变化，请刷新。");
   }
-  return {index,items,info,directory};
+  return {index,items,info,directory:await withRoofSample(directory,items,signal)};
 }
 
 const places:Partial<Record<NonNullable<Mount["hardware"]>,[string,string]>>={

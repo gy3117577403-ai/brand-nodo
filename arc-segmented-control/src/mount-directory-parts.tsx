@@ -6,12 +6,13 @@ import Button from "./arc/button/button";
 import {Badge} from "./arc/badge/badge";
 import Tooltip from "./arc/tooltip/tooltip";
 import {ModelViewer} from "./price-model-viewer";
-import {Status} from "./mount-review-detail";
+import {hands,handName} from "./assembly-evidence";
+import {EvidenceTag} from "./assembly-badge";
 import {assetUrl,type PriceRecord} from "./price-library-api";
 import {readCabinetMesh} from "./engineering-cabinet-mesh";
 import {onSnapshotClear} from "./workspace-snapshot";
 import {partTitle} from "./part-review-data";
-import {labels,states} from "./mount-review";
+import {labels} from "./mount-review";
 import type {Row,Entry,View,Filter} from "./mount-directory-data";
 import type {OpenScope} from "./mount-scope";
 import type {Subject} from "./mount-review";
@@ -171,13 +172,13 @@ export function Preview({item,close}:{item?:PriceRecord;close:()=>void}){
 export function columns(view:View,filters:Filter,selected:string,open:(s:Subject)=>void,preview:(item:PriceRecord)=>void,
   filter:(patch:Partial<Filter>)=>void,showScopes:(r:Row)=>void,editScope:OpenScope,
   kit:{expanded:(id:string)=>boolean;toggle:(id:string)=>void;select:(s:Subject,role:Child)=>void}):DataColumn<Row>[]{
-  const label=(c:string)=>c==="*"?"通用":c==="unbound"?"未绑定":view.name(c);
+  const label=(c:string)=>labels[c]??c;
   const toggle=(active:string[],keys:string[])=>active.length===keys.length&&keys.every(k=>active.includes(k))?[]:keys;
   // Respect the active filter and explicit queue order. A free re-open resumes the last applicable door.
   const resume=(row:Row)=>row.kit?
     row.visible.find(q=>q.key===selected&&q.ready)??row.first:row.first;
   return [
-    {key:"title",label:"物料名称",width:"36%",render:(_,r)=>{
+    {key:"title",label:"物料名称",width:"30%",render:(_,r)=>{
       if(r.child&&r.kit){
         const c=r.kit.find(x=>x.role===r.child)!;
         return <button type="button" className="md-item rk-child" data-item={r.id} onClick={()=>kit.select(resume(r),c.role)}>
@@ -194,15 +195,15 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
         <Thumbnail key={posterKey(p)} item={p} preview={()=>preview(p)}/>
         <button type="button" className="md-name" onClick={()=>open(resume(r))}
           title={[p.name,p.code,p.specification].filter(Boolean).join(" · ")}>
-          <strong>{r.title}{r.kit&&<span className="rk-tag">总成</span>}</strong>
-          <small>{[p.kind==="accessory"?"自制件":"采购件",spec].filter(Boolean).join(" · ")}</small>
+          <strong>{r.title}{r.kit&&<span className="rk-tag">总成</span>}{view.roofSample?.id===p.id&&<span className="ae-pdf-label" title="结构与联动中查看 R2 试装">R2 试装</span>}</strong>
+          <small>{[p.kind==="accessory"?"自制件":"采购件",spec||p.code].filter(Boolean).join(" · ")}</small>
         </button>
         {!!r.problems.length&&<Tooltip content={<span className="md-tip">{r.problems.join(" · ")}</span>}>
           <button type="button" className="md-alert" aria-label={r.problems.join(" · ")} onClick={()=>open(r.first)}><Info/></button>
         </Tooltip>}
       </div>;
     }},
-    {key:"place",label:"安装位置",width:"22%",render:(_,r)=>r.child?
+    {key:"place",label:"安装位置",width:"19%",render:(_,r)=>r.child?
       <span className="rk-inherit">{childLocation(r.kit!.find(c=>c.role===r.child)!,resume(r))}</span>:<div className="md-badges md-positions">
       {r.locations.map(entry=>{
         if(entry.id==="unset")return <span className="md-unspecified" key={entry.id} aria-label={entry.name} title={entry.name}>—</span>;
@@ -212,29 +213,27 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
           onClick={()=>filter({places:toggle(filters.places,[entry.id])})}><Location entry={entry}/></button>;
       })}
     </div>},
-    {key:"cabinet",label:"适用柜型",width:"24%",render:(_,r)=>{
-      if(r.child)return <span className="rk-inherit">{r.cabinet}</span>;
-      const cabinet=r.badges.length?r.badges:["unbound"];
-      const extra=cabinet.length>3;
-      return <div className="md-range-cell"><div className="md-badges">{cabinet.slice(0,extra?2:3).map(c=>
-        <button type="button" key={c} title={"筛选 · "+label(c)}
-          onClick={()=>filter({scopes:toggle(filters.scopes,c==="*"||c==="unbound"?[c]:r.cases.filter(q=>q.scope.split(":")[0]===c).map(q=>q.scope))})}>
-          <Cabinet code={c} label={label(c)}/></button>)}
-        {extra&&<Tooltip content={<span className="md-tip">{cabinet.map(label).join(" · ")}</span>}>
-          <button type="button" onClick={()=>showScopes(r)}><Badge pill size="sm">+{cabinet.length-2}</Badge></button></Tooltip>}
-      </div>
-      <button type="button" className="md-range-edit" title="编辑适用柜型"
-        aria-label={"编辑适用柜型 · "+[r.title,r.p.specification].filter(Boolean).join(" · ")}
-        onClick={e=>editScope(r.p,e.currentTarget)}><Pencil/></button></div>;
-    }},
-    {key:"status",label:"核对状态",width:"18%",render:(_,r)=>{
+    ...hands.map((scope,i):DataColumn<Row>=>({key:"hand"+i,label:handName[i],width:"11%",sortable:false,render:(_,r)=>{
+      const s=r.cases.find(c=>c.scope===scope);
+      if(r.child||!s)return <span className="ae-empty" aria-label="无独立核对记录">—</span>;
+      const value=view.proofs.get(s.key)!;
+      return <EvidenceTag value={value} label={r.title+" · "+handName[i]} onClick={()=>open(s)}/>;
+    }})),
+    {key:"status",label:"核对记录",width:"18%",render:(_,r)=>{
       if(r.child)return <button className="md-verdict rk-link" onClick={()=>kit.select(resume(r),r.child!)} aria-label={"查看装配 · "+r.kit!.find(c=>c.role===r.child)!.name}>查看装配<ChevronRight/></button>;
-      const partial=r.confirmed>0&&r.confirmed<r.cases.length;
-      const next=r.visible.find(x=>x.ready&&x.state!=="confirmed")??r.first;
-      return <button type="button" className="md-verdict" onClick={()=>open(next)}
-        title={r.cases.map(c=>(labels[c.scope]||c.scope)+" · "+states[c.state]).join("\n")}>
-        <span><Status row={r.first}/>{partial&&<small>总进度 {r.confirmed}/{r.cases.length}</small>}</span><ChevronRight/>
-      </button>;
+      const logs=r.cases.filter(c=>c.current?.created&&view.proofs.get(c.key)?.grade==="confirmed")
+        .sort((a,b)=>b.current!.created.localeCompare(a.current!.created));
+      const target=logs.find(c=>r.visible.includes(c))??r.first;
+      const latest=logs.includes(target)?target.current:undefined;
+      const extra=r.cases.filter(s=>!hands.some(h=>h===s.scope));
+      const text=latest?[latest.actor,new Date(latest.created).toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai"})].join(" · "):
+        extra.length?label(extra[0].scope):r.cases.some(c=>c.entry.history.length)?"历史记录":"查看规则";
+      return <div className="ae-log">
+        <button type="button" onClick={()=>extra.length?showScopes(r):open(target)}
+          title={r.cases.map(c=>[label(c.scope),view.proofs.get(c.key)?.label,view.proofs.get(c.key)?.detail].filter(Boolean).join(" · ")).join("\n")}>{text}</button>
+        <button type="button" className="md-range-edit" title="编辑适用柜型"
+          aria-label={"编辑适用柜型 · "+[r.title,r.p.specification].filter(Boolean).join(" · ")}
+          onClick={e=>editScope(r.p,e.currentTarget)}><Pencil/></button></div>;
     }}
   ];
 }

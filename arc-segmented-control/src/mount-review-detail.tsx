@@ -33,7 +33,7 @@ import {cabinetShortName} from "./material-zone";
 export function Status({row}:{row:Subject}){
   return <span className="mr-state" data-state={row.state}>{states[row.state]}</span>;
 }
-type Props={openProfile?:(v:ProfileStart)=>void;resume?:import("./surface-editor").Selection;subject:Subject;data:Data;siblings:Subject[];before?:string;after?:string;advance:boolean;projectSize?:Dims;auditDims?:Dims;
+type Props={preferPdf?:boolean;openProfile?:(v:ProfileStart)=>void;resume?:import("./surface-editor").Selection;subject:Subject;data:Data;siblings:Subject[];before?:string;after?:string;advance:boolean;projectSize?:Dims;auditDims?:Dims;
   follower?:FollowerRole;chooseFollower?:(role?:FollowerRole)=>void;
   progress?:string;openKit?:()=>void;editScope:OpenScope;
   trialSwitch?:{options:{value:string;label:string}[];select:(next:string)=>void};
@@ -47,7 +47,7 @@ const stamp=(value:string)=>localTime.format(new Date(value));
 export function RuleDetail(props:Props){
   const s=props.subject;
   const eligible=s.ready&&s.entry.template&&!s.project&&!s.tryScope&&roofSample(s.item)&&!s.entry.active?.placement;
-  const [standard,showStandard]=useState(!props.auditDims&&!props.progress&&!props.projectSize&&!props.resume);
+  const [standard,showStandard]=useState((props.preferPdf||s.state!=="confirmed")&&!props.auditDims&&!props.progress&&!props.projectSize&&!props.resume);
   if(eligible&&standard)return <RoofStandard {...props} published={()=>props.guard(()=>showStandard(false))}/>;
   if(s.ready&&s.entry.template&&!s.project&&!s.entry.active?.placement)return <CanopySession {...props}
     standard={eligible?()=>props.guard(()=>showStandard(true)):undefined}/>;

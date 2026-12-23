@@ -17,10 +17,10 @@ export function targetName(info:MaterialCatalog,code:string,full=false) {
   return (full || !entry.parent ? cabinetName(entry) : cabinetShortName(entry))+(entry.active?"":"（停用）");
 }
 
-export type Query = {text:string;category:string;config:string;rate:string;mesh:string;progress:string[]};
-export const emptyQuery:Query = {text:"",category:"",config:"",rate:"",mesh:"",progress:[]};
-export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",price:"单价",cabinet:"适用柜型",config:"配置属性"};
-export const minimum:Record<string,number> = {name:178,spec:112,price:105,cabinet:128,config:105};
+export type Query = {assembly?:string;text:string;category:string;config:string;rate:string;mesh:string;progress:string[]};
+export const emptyQuery:Query = {assembly:"",text:"",category:"",config:"",rate:"",mesh:"",progress:[]};
+export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",price:"单价",cabinet:"适用柜型",config:"配置属性",assembly:"装配核对"};
+export const minimum:Record<string,number> = {name:178,spec:112,price:105,cabinet:128,config:105,assembly:140};
 export type Layout = {collapsed:boolean;hidden:string[];widths:Record<string,number>};
 export const defaults:Layout={collapsed:false,hidden:[],widths:{}};
 export type Resume = {query:Query;sort?:SortState;scope:string;top:number;last:string;byCode:boolean};
@@ -36,7 +36,7 @@ export function preferences(key:string,scope:string,privatePrices:boolean) {
         const w=saved.widths[id];
         if(Number.isFinite(w)&&w>=n&&w<=520)widths[id]=w;
       }
-      layout={collapsed:!!saved.collapsed,hidden:saved.hidden.filter((v:string)=>["code","spec","price"].includes(v)),widths};
+      layout={collapsed:!!saved.collapsed,hidden:saved.hidden.filter((v:string)=>["code","spec","price","assembly"].includes(v)),widths};
     }
     const view=JSON.parse(sessionStorage.getItem(key)||"null");
     if (view?.scope===scope && Array.isArray(view.query?.progress) && typeof view.query.text==="string"){

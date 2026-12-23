@@ -1,0 +1,92 @@
+import samples from "./assembly-samples.json" with {type:"json"};
+import type {Subject} from "./mount-review";
+import type {Directory} from "./mount-directory-data";
+import type {CabinetEntry} from "./cabinet-selection";
+
+export const hands=["AE-101:left","AE-101:right","AE-202"] as const;
+export const handName=["单门左开","单门右开","双开门"];
+export const proofLabels={confirmed:"人工确认",partial:"部分确认",trial:"试装通过",pending:"待复核",
+  issue:"有问题",missing:"待补资料",undefined:"待配置",disabled:"已停用",reference:"仅参考",draft:"已校正",unknown:"未读取"};
+export type Grade=keyof typeof proofLabels;
+export type Proof={grade:Grade;label:string;detail:string};
+export function proof(grade:Grade,detail="",label:string=proofLabels[grade]):Proof{return {grade,detail,label};}
+const records:Record<string,{group:string;stamps:Record<string,string>}>=samples.items;
+const sources:Record<string,{date:string;test:string;pending:string}>=samples.sources;
+const builtins:Record<string,string>={
+  "ae/bottom/formed-entry":"三种凸台规格 · 6.6 mm 差异待核",
+  "ae/bottom/flat-entry":"螺柱方向与密封件待核，双开带底座仅核空间",
+  "ae/door/foam":"R6 与转角，双开中缝仍待核",
+  "ae/door/foam-seam":"中缝侧 15 mm 与左门搭边纵条待核",
+  "ae/door/brace":"长度与排孔 · Ø6 端孔待核",
+  "ae/door/outer":"门缝、板厚和开启顺序",
+  "ae/box-weld/m8":"按柜宽分档 · 安装板宽度基准待核",
+  "ae/box-weld/earth":"42 / 30 mm 定位",
+  "ae/inner-door/side-studs":"109 mm 焊点待核",
+  "ae/back/wall":"三款壁挂件 · 小壁挂件待核",
+  "ae/top/m12":"吊环加强板 · 锁紧与承载能力待核",
+  "ae/door/hinge-joint":"铰链管与插销 · 零间隙、凸焊与供货待核"
+};
+export function structureProof(rule:{family?:string;revision:number;scopes:string[]},scope:string){
+  const note=rule.family&&Object.hasOwn(builtins,rule.family)&&builtins[rule.family];
+  return note&&rule.revision===1&&rule.scopes.includes(scope)?proof("trial","结构规则 R1 · "+note):proof("pending");
+}
+export function confirmed(s:Subject){
+  const c=s.current;
+  return !!(s.ready&&s.state==="confirmed"&&c?.state==="confirmed"&&c.matches&&c.actor?.trim()&&Number.isFinite(Date.parse(c.created))&&!c.selected&&!c.kitChange&&
+    !s.entry.blocked&&s.entry.version===(s.item.version??null)&&s.entry.rule===(s.item.fitting?.revision??0));
+}
+export function statusFor(s:Subject,d:Directory):Proof{
+  const c=s.current;
+  if(confirmed(s)&&c){
+    const size=c.dims?[c.dims.width,c.dims.height,c.dims.depth].join(" × ")+" mm":"";
+    const date=new Date(c.created);
+    const when=Number.isFinite(+date)?date.toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false}):"";
+    const v="V"+(s.entry.active?.number??c.confirmedRelease??1);
+    return proof("confirmed",[v,c.actor,when,size].filter(Boolean).join(" · "),
+      s.item.code==="FJ.FYD.400.250"?"原版已确认":"已确认");
+  }
+  const grade=s.state==="confirmed"?"pending":s.state;
+  if(grade!=="pending"||!s.ready||s.entry.blocked||s.entry.revision||s.entry.history.length||
+    s.entry.parameterDraft||s.entry.active?.number&&s.entry.active.number!==1||
+    s.entry.version!==s.item.version||s.entry.rule!==(s.item.fitting?.revision??0))
+    return proof(grade,s.reason||c?.note||(s.entry.history.length&&!c?"历史记录与现版不匹配":""));
+  // A sample identifies an exact material binding and hand. It never writes to the review log.
+  const ref=Object.hasOwn(records,s.item.code)&&records[s.item.code];
+  if(!ref||!ref.stamps[s.scope]||ref.stamps[s.scope]!==s.entry.stamp)return proof("pending");
+  const rule=ref.group==="joint"?d.hingeJointRule:ref.group==="wall"?d.wallRule:
+    ref.group==="lift"?d.liftingRule:ref.group==="inside"?d.innerPostRule:null;
+  if(rule!==null&&(!rule||rule.revision!==1||!rule.scopes.includes(s.scope)))return proof("pending");
+  const source=sources[ref.group];
+  if(!source)return proof("pending");
+  const detail=[source.date,source.test,source.pending].join(" · ");
+  return ref.group==="replacement"?proof("pending",detail,"仅定位"):proof("trial",detail);
+}
+export function summarize(rows:Proof[],detail:string):Proof{
+  if(!rows.length)return proof("undefined",detail);
+  const n=rows.filter(p=>p.grade==="confirmed").length;
+  if(n)return proof(n===rows.length?"confirmed":"partial",detail,(n===rows.length?"已确认 ":"部分确认 ")+n+"/"+rows.length);
+  const worst=(["issue","missing","unknown","draft","pending","undefined","disabled","trial","reference"] as Grade[])
+    .find(g=>rows.some(r=>r.grade===g))??"pending";
+  return proof(worst,detail);
+}
+export function chosenProof(e:CabinetEntry,scope:string,saved:Proof|undefined,roof?:Directory["roofSample"]):Proof{
+  const rule=e.brace?.rule??e.foam?.rule??e.bottom?.rule;
+  if(e.installed&&e.installed.version!==e.p.version)return proof("pending","已装版本与库内版本不同");
+  if(e.foam&&scope==="AE-202"&&(!e.foam.rule.meeting||structureProof(e.foam.rule.meeting,scope).grade!=="trial"))
+    return proof("pending","双开中缝规则需核对");
+  if(rule)return structureProof(rule,scope);
+  if(e.roofMount&&e.roofMode!=="compare"){
+    return "roofRevision" in e.roofMount&&e.roofMount.roofRevision===2&&e.p.version===1&&
+      e.p.code==="FJ.FYD.400.250"&&roof?.id===e.p.id&&roof.scopes.includes(scope)&&hands.some(k=>k===scope)?
+      proof("trial","PDF R2 · 仅用于本柜试装，独立于原装配规则","R2 试装通过"):proof("pending");
+  }
+  if(e.joint?.manual&&e.joint.length!==25)return proof("pending","非标配管长需按本柜复核");
+  if(e.custom||e.local||e.roofMode==="compare"&&saved?.grade!=="confirmed")
+    return proof("pending","本柜配置需单独核对");
+  return saved??proof("unknown");
+}
+export function unitPrice(e:CabinetEntry){
+  const p=e.p;
+  if(p.priceHidden||p.price==null||!String(p.price).trim()||!Number.isFinite(Number(p.price)))return "";
+  return "¥"+Number(p.price).toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:4})+(p.unit?"/"+p.unit:"");
+}

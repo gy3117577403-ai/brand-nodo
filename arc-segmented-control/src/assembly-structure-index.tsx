@@ -1,0 +1,39 @@
+import {ChevronRight} from "lucide-react";
+import {hands,handName,proof,structureProof} from "./assembly-evidence";
+import {EvidenceTag} from "./assembly-badge";
+import {clearFilter,tidy,type Filter} from "./mount-directory-data";
+import type {Data,Subject} from "./mount-review";
+
+type Rule={revision:number;family?:string;scopes:string[];code?:string};
+export function StructureIndex({data,list,filter,begin,update}:{data:Data;list:Subject[];filter:Filter;begin:(s:Subject)=>void;update:(f:Filter)=>void}){
+  const d=data.directory;
+  const roof=list.find(s=>s.item.id===d.roofSample?.id&&s.ready);
+  const rows:[Rule|undefined,string,string,string,string][]=[
+    [d.roofSample&&{revision:2,scopes:d.roofSample.scopes},"焊接式防雨顶","顶板外侧","防雨顶","PDF R2 · 孔距与原版分开核对"],
+    [d.studRule,"M8 安装板螺柱","背板","M8","安装板宽度基准待核"],
+    [d.earthRule,"M6×14 接地螺柱","围板","接地螺柱","42 / 30 mm"],
+    [d.innerPostRule,"内门立柱与 M6×16 螺钉","围板","M6×16","109 mm 焊点待核"],
+    [d.entryRule,"凸台底盖板","底板","凸台","三档规格 · 6.6 mm 待核"],
+    [d.flatEntryRule,"普通底盖板","底板","普通底盖板","方向与密封件待核，双开带底座仅验空间"],
+    [d.liftingRule,"吊环与加强板","顶板","吊环","孔位、锁紧及承载待核"],
+    [d.wallRule,"三款壁挂件","背板","壁挂","小壁挂件对应关系待核"],
+    [d.outerDoorRule,"外门板","柜门","门缝","板厚、门缝及开启顺序"],
+    [d.doorBraceRule,"弯角件","门板内侧","弯角件","Ø6 端孔待核"],
+    [d.foamRule,"R6 密封条","门板内侧","密封条","外角和双门中缝待核"],
+    [d.foamRule?.meeting,"双开中缝密封条","左门搭边","密封条","右门留边 15 mm · 纵条衔接待核"],
+    [d.hingeJointRule,"动静铰链与插销","门板折边","铰链","零间隙、凸焊与插销供货待核"]
+  ];
+  const shown=rows.filter(([r,n,p,q,t])=>r&&(!filter.scopes.length||r.scopes.some(s=>filter.scopes.includes(s)))&&
+    tidy([n,p,q,t,r.code,r.family].join(" ")).includes(tidy(filter.query)));
+  return <div className="ae-structures"><table aria-label="结构与联动规则">
+    <thead><tr><th>规则名称</th><th>安装位置</th>{handName.map(l=><th key={l}>{l}</th>)}<th>核对要点</th></tr></thead>
+    <tbody>{shown.map(([r,n,p,q,t])=>{
+      if(!r)return null;
+      const pdf=!r.family&&r.revision===2;
+      const view=()=>pdf&&roof?begin(roof):update({...clearFilter,query:q});
+      return <tr key={n}><td><button type="button" onClick={view}>{n}<ChevronRight size={14}/></button><small>R{r.revision}</small></td>
+        <td>{p}</td>{hands.map(s=><td key={s}>{r.scopes.includes(s)?
+          <EvidenceTag value={pdf?proof("trial",t):structureProof(r,s)}/>:<span className="ae-empty">—</span>}</td>)}<td>{t}</td></tr>;
+    })}</tbody></table>
+    {!shown.length&&<p role="status">没有匹配的结构规则</p>}</div>;
+}

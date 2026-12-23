@@ -15,6 +15,7 @@ import Button from "./arc/button/button";
 import Progress from "./arc/progress/progress";
 import type {SortState} from "./arc/sortable-data-table/sortable-data-table";
 import DirectoryTable from "./directory-table";
+import {StructureIndex} from "./assembly-structure-index";
 import { recent, refreshSnapshot, remember as rememberSnapshot } from "./workspace-snapshot";
 import {errorText} from "./standard-config";
 import {loadLibrary,subjects,states,viewRevision,isMain,labels,type ReviewCase,type RecordEntry,type Subject,type Data,type Dims} from "./mount-review";
@@ -36,9 +37,9 @@ import "./part-review.css";
 import "./mount-directory.css";
 
 type Preferences={filter:Filter;folded:boolean;last:string;top:number;side:number;sort?:SortState};
-const resume="nodo.mountReview.list.v2.";
+const resume="nodo.mountReview.list.v3.";
 function read(d:Directory):Preferences{
-  const blank={filter:clearFilter,folded:false,last:"",top:0,side:0};
+  const blank={filter:{...clearFilter,status:"confirmed"},folded:false,last:"",top:0,side:0};
   try{
     const v=JSON.parse(localStorage.getItem(resume+d.preferenceKey)??"null");
     if(!v||!Array.isArray(v.filter?.scopes)||!Array.isArray(v.filter?.places)||typeof v.filter.query!=="string")return blank;
@@ -46,7 +47,7 @@ function read(d:Directory):Preferences{
   }catch{return blank;}
 }
 
-export type ReviewLaunch={id?:string;scope?:string;dims?:Dims;project?:ProjectTrial};
+export type ReviewLaunch={pdf?:boolean;id?:string;scope?:string;dims?:Dims;project?:ProjectTrial};
 type Props={open:boolean;close:()=>void;start?:ReviewLaunch};
 export function MountReviewLibrary({open,close,start}:Props){
   const [data,set]=useState<Data>();
@@ -104,6 +105,7 @@ export function MountReviewLibrary({open,close,start}:Props){
         // Price filters identify a family or a model. Project links identify an exact door.
         const match=list.find(q=>{
           if(q.item.id!==target.id)return false;
+          if(target.pdf&&value.directory.roofSample?.id===target.id)return q.ready;
           const model=q.scope.split(":")[0];
           return !target.scope||q.scope===target.scope||model===target.scope||
             value.info.cabinetIndex[model]?.parent===target.scope;
@@ -113,7 +115,7 @@ export function MountReviewLibrary({open,close,start}:Props){
           order(relevant.map(q=>q.key));focus(match.key);
         }else say(target.scope?"该柜型和门向没有可用规则，已打开全库。":"此物料尚未关联 AE，已打开全库。");
         memory.current={last:match?.key??"",top:0,side:0};
-        filterBy({...clearFilter,group:match&&!isMain(match)?"related":""});
+        filterBy({...clearFilter,group:target.pdf&&value.directory.roofSample?.id===target.id?"structure":match&&!isMain(match)?"related":""});
         initial.current=undefined;
       }
     };
@@ -218,7 +220,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   });
   const begin=(s:Subject,run=false)=>{
     if(!view)return;
-    const cases=run?view.pending:view.ordered;
+    const cases=run?view.pending:view.ordered.includes(s)?view.ordered:list.filter(r=>r.item.id===s.item.id);
     continuous(run);order(cases.map(q=>q.key));go(s.key);say("");
   };
   const openKit=(s:Subject,role:Child)=>guard(()=>{
@@ -250,6 +252,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   function update(patch:Partial<Filter>){
     filterBy(old=>{
       const next={...old,...patch};
+
       if(next.group!=="related"&&next.scopes.includes("unbound")){
         if(patch.scopes)next.group="related";
         else next.scopes=[];
@@ -363,7 +366,7 @@ export function MountReviewLibrary({open,close,start}:Props){
             before={queue[selected-1]} after={queue[selected+1]} visit={visit} editScope={editScope}
             projectSize={entry.scope===start?.scope?start?.dims:undefined}
             busy={busy} wait={wait} onDirty={change} saved={log=>saved(log,false)}/>:
-        entry?<RuleDetail auditDims={auditDims} openProfile={openProfile} follower={isFollower(inside)?inside:undefined} chooseFollower={role=>{showInside(role);if(role)branch(entry.item.id,true);}} resume={resume?.key===entry.key?resume:undefined} openKit={()=>openKit(entry,"lid")} key={entry.key+":"+entry.entry.stamp+":"+viewRevision(entry)} editScope={editScope} subject={entry} data={data} siblings={siblings}
+        entry?<RuleDetail preferPdf={filter.group==="structure"} auditDims={auditDims} openProfile={openProfile} follower={isFollower(inside)?inside:undefined} chooseFollower={role=>{showInside(role);if(role)branch(entry.item.id,true);}} resume={resume?.key===entry.key?resume:undefined} openKit={()=>openKit(entry,"lid")} key={entry.key+":"+entry.entry.stamp+":"+viewRevision(entry)} editScope={editScope} subject={entry} data={data} siblings={siblings}
           projectSize={entry.scope===start?.scope?start?.dims:undefined}
           progress={batch?(selected+1)+" / "+queue.length:undefined}
           before={queue[selected-1]} after={queue[selected+1]} advance={!!following} visit={visit} save={saved} guard={guard}
@@ -379,7 +382,8 @@ export function MountReviewLibrary({open,close,start}:Props){
           }}>
             <Sidebar {...props}/>
             <div className="md-results">
-              {!structureOnly&&<StateBar {...props}/>}
+              {filter.group==="structure"?<StructureIndex data={data} list={list} filter={filter} begin={begin} update={update}/>:<>
+              {structureOnly?<div className="md-states"><Button variant="ghost" size="sm" onClick={()=>update({...clearFilter,group:"structure"})}>返回结构与联动</Button></div>:<StateBar {...props}/>}
               {(!!fields.length||small&&filter.group)&&<div className="md-applied">
                 {small&&filter.group&&<Button variant="secondary" size="sm" onClick={()=>update({group:""})}>
                   {data.directory.groups.find(g=>g.id===filter.group)?.name??(view.related?"关联参考":"参考模型")}<X/></Button>}
@@ -391,7 +395,7 @@ export function MountReviewLibrary({open,close,start}:Props){
               {!!evidence.failures&&<small className="md-failure">{evidence.failures} 个试装场景需复核，暂未计入孔位或配套筛选</small>}
               {view.outerDoorRule&&<OuterDoorLibrary rule={view.outerDoorRule} scopes={filter.scopes} alone={structureOnly&&!view.doorBraceRule&&!view.foamRule}/>}
               {view.doorBraceRule&&<OuterDoorLibrary rule={view.doorBraceRule} scopes={filter.scopes} alone={structureOnly&&!view.outerDoorRule&&!view.foamRule}/>}
-              {data.directory.hingeJointRule&&view.ordered.some(s=>[data.directory.hingeJointRule!.fixedCode,data.directory.hingeJointRule!.tubeCode].includes(s.item.code))&&
+              {data.directory.hingeJointRule&&(filter.group||filter.query)&&view.ordered.some(s=>[data.directory.hingeJointRule!.fixedCode,data.directory.hingeJointRule!.tubeCode].includes(s.item.code))&&
                 <details className="stud-readout">
                   <summary>动静铰链与插销 · 每扇 2 / 3 / 4 套 · 试装待核</summary>
                   <dl>
@@ -417,27 +421,28 @@ export function MountReviewLibrary({open,close,start}:Props){
                 }
               }}>
                 {waiting?<div className="mr-message" role="status">{!evidence.problem&&<><span className="mr-spin"/>正在核对装配资料…</>}</div>:
-                !view.rows.length?<div className="mr-message"><SearchX/>没有匹配的物料<Button variant="secondary" size="sm" onClick={()=>update(clearFilter)}>清空筛选</Button></div>:
+                !view.rows.length?<div className="mr-message"><SearchX/>没有匹配的物料{filter.status&&view.totals[""]>0?<Button variant="secondary" size="sm" onClick={()=>update({status:""})}>查看其他状态</Button>:<Button variant="secondary" size="sm" onClick={()=>update(clearFilter)}>清空筛选</Button>}</div>:
                 <DirectoryTable rows={treeRows} caption="装配规则清单" defaultSort={sort} onSortChange={sortBy}
                   top={memory.current.top} minWidth={871} locate={row=>row.cases.some(c=>c.key===memory.current.last)}
                   columns={columns(view,filter,memory.current.last,s=>begin(s),preview,update,r=>begin(r.first),editScope,
                     {expanded,toggle:id=>branch(id,!expanded(id)),select:openKit})}/>}
               </div>}
+              </>}
             </div>
           </div>
           <footer className="md-footer">
-            {structureOnly?<><small>{view.outerDoorRule||view.doorBraceRule||view.foamRule?"门板附件 · 基础结构":view.flatEntryRule||view.entryRule?"底部进线":"箱体焊接 · 基础结构"}</small><span className="mr-spacer"/>
+            {filter.group==="structure"?<><small>结构与联动按规则计数，试装记录独立于物料人工确认。</small><span className="mr-spacer"/><Button variant="secondary" onClick={()=>update(clearFilter)}>返回物料清单</Button></>:structureOnly?<><small>{view.outerDoorRule||view.doorBraceRule||view.foamRule?"门板附件 · 基础结构":view.flatEntryRule||view.entryRule?"底部进线":"箱体焊接 · 基础结构"}</small><span className="mr-spacer"/>
               <Button variant="secondary" disabled={waiting||busy} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
             </>:view.related?<small>关联参考仅供比对，不计入核对进度</small>:<>
-              <div className="md-progress"><ShieldCheck/><span id="mr-progress-description">柜型与门向</span>
+              <div className="md-progress"><ShieldCheck/><span id="mr-progress-description">人工确认组合</span>
                 <b>{view.done} / {view.progress.length}</b>
                 <Progress value={view.done} max={Math.max(1,view.progress.length)} aria-labelledby="mr-progress-description"/></div>
-              <small>{view.independent} 件可独立核对　·　{view.reference} 件仅参考</small>
+              <small>试装通过 {view.trialCount} 组　·　可核对 {view.independent} 件</small>
               <span className="mr-spacer"/>
               <Button variant="secondary" disabled={waiting||busy} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
-              <Button disabled={!view.pending.length||waiting} onClick={()=>begin(view.pending[0],true)}
+              {(!!view.pending.length||waiting)&&<Button disabled={!view.pending.length||waiting} onClick={()=>begin(view.pending[0],true)}
                 title={"按当前筛选和排序核对 "+view.pending.length+" 个场景"}>
-                {waiting?"读取中":!view.pending.length?"当前无待核对项":view.done?"继续核对":"开始连续核对"}{!!view.pending.length&&<ArrowRight/>}</Button></>}
+                {waiting?"读取中":!view.pending.length?"当前无待核对项":view.done?"继续核对":"开始连续核对"}{!!view.pending.length&&<ArrowRight/>}</Button>}</>}
           </footer>
           <Preview item={item} close={()=>preview(undefined)}/>
           {edit&&<DirectoryEditor selected={edit} data={data} list={list} visible={view.ordered} change={changed} close={()=>manage(undefined)}/>}

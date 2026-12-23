@@ -202,13 +202,13 @@ export function Toolbar(props:Props){
   return <div className="md-bar">
     <Button size="sm" variant="ghost" className="md-icon" aria-label={folded?"展开分类":"折叠分类"} title={folded?"展开分类":"折叠分类"} onClick={fold}><PanelLeft/></Button>
     <Menu title="适用柜型" active={!!names.length} trigger={<span>{short(names,"全部柜型")}</span>}><Scopes {...props}/></Menu>
-    <Menu title="安装位置" active={!!places.length} trigger={<span className="md-place-title" title={places.join("、")||"安装位置"}>{short(places,"全部位置")}</span>}><Positions {...props}/></Menu>
+    {f.group!=="structure"&&<><Menu title="安装位置" active={!!places.length} trigger={<span className="md-place-title" title={places.join("、")||"安装位置"}>{short(places,"全部位置")}</span>}><Positions {...props}/></Menu>
     <Segments className="md-kind" label="物料类型" value={f.kind} onValueChange={kind=>update({kind})}
-      options={[{value:"",label:"全部"},{value:"accessory",label:"自制件"},{value:"auxiliary",label:"采购件"}]}/>
+      options={[{value:"",label:"全部"},{value:"accessory",label:"自制件"},{value:"auxiliary",label:"采购件"}]}/></>}
     <span className="mr-spacer"/>
     <div className="md-search"><SearchField label="搜索装配规则" placeholder="搜索物料、编码或板件"
       clearLabel="清空搜索" value={f.query} onValueChange={query=>update({query})}/></div>
-    <Menu title="高级筛选" align="end" active={!!n} trigger={<><SlidersHorizontal/><span>筛选{n?" "+n:""}</span></>}><Advanced {...props}/></Menu>
+    {f.group!=="structure"&&<Menu title="高级筛选" align="end" active={!!n} trigger={<><SlidersHorizontal/><span>筛选{n?" "+n:""}</span></>}><Advanced {...props}/></Menu>}
     <Menu title="目录设置" align="end" icon trigger={<><Settings2/><span className="md-config">目录设置</span></>}>
       {(["groups","places"] as const).map(t=><Popover.Close asChild key={t}>
         <Button variant="ghost" onClick={()=>manage(t)}>{t==="groups"?<><FolderCog/>分类管理</>:<><LayoutPanelTop/>安装位置管理</>}</Button>
@@ -226,10 +226,11 @@ const icons:Record<string,typeof Box>={roof:PanelTop,base:PanelBottom,lock:Wrenc
 export function Sidebar({view,f,data,update,manage}:Props){
   const button=(id:string,title:string,Icon:typeof Box,inactive=false)=><button type="button" key={id}
     title={title+(inactive?" · 已停用":"")} aria-pressed={f.group===id} onClick={()=>{
-      update({group:id,...(id==="related"||view.related?{scopes:[],status:""}:{})});
+      update(id==="structure"||f.group==="structure"?{...clearFilter,group:id}:{group:id,...(id==="related"||view.related?{scopes:[],status:""}:{status:""})});
     }}><Icon/><span>{title}{inactive?" · 已停用":""}</span><small>{view.counts[id]}</small></button>;
   return <nav className="md-nav" aria-label="装配分类">
     {button("","全部物料",Boxes)}
+    {!!view.counts.structure&&button("structure","结构与联动",Layers)}
     <div className="md-nav-label">物料分类<Button size="sm" variant="ghost" title="新增分类" aria-label="新增分类" onClick={()=>manage("groups","add")}><Plus/></Button></div>
     {data.directory.groups.map(g=>view.counts[g.id]||f.group===g.id?button(g.id,g.name,icons[g.id]||Folder,!g.active):null)}
     <hr/>
@@ -244,7 +245,7 @@ export function StateBar({view,update,f}:Props){
   const filtered=!!(f.query||f.group||f.status||f.scopes.length||f.kind||f.places.length||Object.keys(f.advanced).length);
   return <div className="md-states">
     <Segments label="核对状态" variant="workbench" value={f.status} onValueChange={status=>update({status})}
-      options={basicStates.map(key=>({value:key,label:key==="issue"?"有问题":states[key as State]??"全部",accessory:<small>{view.totals[key]}</small>}))}/>
+      options={basicStates.map(key=>({value:key,label:key==="confirmed"?"人工确认":key==="trial"?"试装通过":key==="pending"?"待复核":key==="issue"?"有问题":states[key as State]??"全部",accessory:<small>{view.totals[key]}</small>}))}/>
     <Menu title="更多状态" align="end" active={more} trigger={<span>{more?states[f.status as State]+" "+view.totals[f.status]:"更多"}</span>}>
       {moreStates.map(key=><Popover.Close key={key} asChild><Button variant="ghost" onClick={()=>update({status:key})}>
         {f.status===key&&<Check/>}{states[key]}　{view.totals[key]}</Button></Popover.Close>)}
