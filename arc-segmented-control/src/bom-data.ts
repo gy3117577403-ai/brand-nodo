@@ -54,6 +54,7 @@ export type Sheet = Omit<Draft, "steps"> & {
   lockBraceRule?:import("./door-brace").LockBraceRule;
   structurePlan?:import("./structure-layout").Structure;
   baseWindowRule?:typeof import("./ae-linkage.json").baseWindowRule;
+  railRule?:typeof import("./ae-linkage.json").railRule;
   liftingRule?:import("./fixing-layout").LiftingRule;
   fixingPlan?:import("./fixing-layout").FixingPlan;
   hingePlan?:import("./hinge-layout").HingePlan;

@@ -50,6 +50,13 @@ def roots(sheet):
     return [r for r in sheet["rows"] if r["depth"] == 0]
 
 
+def manual_roots(sheet):
+    for row in roots(sheet):
+        qty = row["perUnit"] - len(row.get("railLinked", ()))
+        if qty:
+            yield dict(row, perUnit=qty) if row.get("railLinked") else row
+
+
 def standard(sheet):
     return [{k: r[k] for k in ("id", "code", "name", "specification", "unit", "perUnit")}
             for r in roots(sheet) if r["standard"]]
@@ -58,7 +65,7 @@ def standard(sheet):
 def picks(sheet):
     # Only the independent, non-standard top level is passed to existing manual CAD selection.
     result = {"accessory": [], "auxiliary": []}
-    for r in roots(sheet):
+    for r in manual_roots(sheet):
         if not r["standard"]:
             result[r["kind"]].append(dict(
                 **{k: r[k] for k in ("id", "code", "name", "specification", "unit", "measure", "perUnit")},
@@ -75,7 +82,7 @@ def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     safe = bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
                                               "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy",
-                                              "innerPostRule", "innerSpaceRule", "baseWindowRule", "liftingRule", "wallRule", "foamRule") if k in sheet}, False)
+                                              "innerPostRule", "innerSpaceRule", "baseWindowRule", "liftingRule", "wallRule", "railRule", "foamRule") if k in sheet}, False)
     # The catalogue keeps the source drawing size. The engineering bill uses
     # the actual folded envelope and the faces of the current revision.
     outfit = safe.get("fixingPlan", {}).get("outfit", {}).get("parts", [])
@@ -290,6 +297,9 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
             reselect=False
     local_mount = any(p.get("cabinetMount") for p in parts) or any(
         (r.get("mountEdition") or {}).get("local") for r in (prior or {}).get("rows", []))
+    rail_light = ((fixing_settings or {}).get("structure") or {}).get("controls",{}).get("light",{})
+    if rail_light.get("enabled") and rail_light.get("mount")=="rail" or any(r.get("railLinked") for r in (prior or {}).get("rows",())):
+        local_mount=True  # Recompute paired supports even when only a rail position changed.
     if prior and not local_mount and not options and not reselect and all(prior["spec"].get(k) == v for k, v in spec.items()) and units == prior["units"] and actual == previous:
         # A moved MS821 can change rod lengths without changing the sales selection or its prices.
         linkage = prior.get("linkage")
@@ -366,7 +376,7 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
                            fixing_settings=fixing_settings, sheet_stock=fields.get("sheetStock"),
                            mount_policy=(original.get("materialBom") or {}).get("mountPolicy", {}) if mount_policy is None else mount_policy)
     sheet = evaluate([])
-    moves = reconcile(roots(sheet), old, parts, "技术调整选配")
+    moves = reconcile(list(manual_roots(sheet)), old, parts, "技术调整选配")
     if moves:
         sheet = evaluate(moves)
     panels=(fixing_settings or {}).get("structure",{}).get("panels")
@@ -388,7 +398,7 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
                 need(target and target["group"] == before[cmd["id"]]["group"], "替换物料须在同一配置组且适用当前柜体。")
     # A changed cabinet can turn a manually placed option into a standard part.
     # Never silently change the count or bind a different model to that placement.
-    actual_rows = {r["id"]: r for r in roots(sheet)}
+    actual_rows = {r["id"]: r for r in manual_roots(sheet)}
     for part in parts:
         row = actual_rows.get(part["id"])
         need(row and part["perUnit"] == row["perUnit"] and part.get("version") == row["modelVersion"],

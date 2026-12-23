@@ -20,6 +20,7 @@ export type Directory = Record<Type, Entry[]> & {
   hingeJointRule?:import("./hinge-layout").HingeJoint["rule"];
   foamRule?:import("./ae-linkage").FoamRule;
   lockBraceRule?:import("./door-brace").LockBraceRule;
+  railRule?:typeof import("./ae-linkage.json").railRule;
   mountPlateRule?:import("./cabinet-plate").PlateRule;
   doorStripRule?:import("./door-strip").StripRule;
   doorBraceRule?:import("./door-brace").DoorBraceRule;
@@ -243,7 +244,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   counts[""]=count(counted.filter(isMain));
   counts.reference=count(counted.filter(s=>isMain(s)&&s.item.selectable===false));
   counts.related=count(candidates.filter(s=>!isMain(s)));
-  counts.structure=[d.mountPlateRule,d.entryRule,d.flatEntryRule,d.studRule,d.earthRule,d.innerPostRule,d.outerDoorRule,d.doorStripRule,d.doorBraceRule,d.lockBraceRule,d.foamRule,d.foamRule?.meeting,d.roofSample,d.hingeJointRule,d.wallRule,d.liftingRule].filter(Boolean).length;
+  counts.structure=[d.railRule,d.mountPlateRule,d.entryRule,d.flatEntryRule,d.studRule,d.earthRule,d.innerPostRule,d.outerDoorRule,d.doorStripRule,d.doorBraceRule,d.lockBraceRule,d.foamRule,d.foamRule?.meeting,d.roofSample,d.hingeJointRule,d.wallRule,d.liftingRule].filter(Boolean).length;
   const flatEntryRule=flat&&(f.group==="base"||!f.group&&!!query)?d.flatEntryRule:undefined;
 
   const entryRule=entry&&(f.group==="base"||!f.group&&!!query)?d.entryRule:undefined;

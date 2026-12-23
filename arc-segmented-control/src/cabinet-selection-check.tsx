@@ -12,6 +12,8 @@ import {locateOnly} from "./fastening-layout";
 import {loadPrices, materialRequest, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
 import {requireRoofRule,roofScope} from "./cabinet-roof-choice";
 import {fittedRoofChange,readRoofRules,type RoofBook,type RoofRules,type RuleField} from "./cabinet-roof-rules";
+import {changeRail} from "./cabinet-rail-panel";
+import {rails,railRule,snapPosition} from "./interior-layout";
 import {innerCodes} from "./inner-door-layout";
 import {measurePost,postMeshIssue,validatePosts} from "./inner-post-rule";
 import {foamId,foamChoice,foamPatch} from "./cabinet-foam";
@@ -122,6 +124,9 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   const plan=planAssembly(sheet,records,after.parts,false,sheet.structurePlan?.gauge.door,
     sheet.linkage?.settings,after.lockRules,manual,false,after.hingeSettings);
   plan.spec.braceGauge=after.sheetStock.brace?.thickness;
+  const rail=!!rails[p.code];
+  const railParts=rail?sheet.fixingPlan?.interior?.parts.filter(k=>k.item===p.id)??[]:[];
+  const expectedCount=qty+railParts.filter(k=>k.linked).length;
   const installed=plan.mounts.filter(m=>input.entry.joint?m.hardware==="hinge":m.material.id===p.id);
   if(input.spaceOnly)return {sheet,plan,change:{},problems:[],conflicts:[],advice:[]};
   const {notes,swing}=inspectCabinet(sheet,plan,manual);
@@ -245,9 +250,15 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       problems.add("底板、盖板或固定孔与所选规格不一致，请重新核对。");
     for(const issue of bottom?.issues??[])problems.add(issue);
     if(bottom?.hold)advice.add(bottom.hold);
-  }else if(!selected||selected.modelVersion!==p.version || selected.perUnit!==qty)
+  }else if(!selected||selected.modelVersion!==p.version || selected.perUnit!==expectedCount)
     problems.add("物料版本或整柜用量已变化，请重新核对。");
-  if(!input.entry.plate&&!input.entry.strip&&!input.entry.bottom&&!input.entry.brace&&!input.entry.foam&&installed.length!==qty){
+  if(rail){
+    if(sheet.railRule?.revision!==railRule.revision||railParts.length!==expectedCount)
+      problems.add("扩展轨规则或数量与本柜不符，请核对装配规则库。");
+    for(const msg of [...sheet.fixingPlan?.issues??[],...sheet.structurePlan?.issues??[],...sheet.structurePlan?.controls?.issues??[]])problems.add(msg);
+    for(const v of railParts)if(v.issue)problems.add(v.name+" · "+v.issue);
+  }
+  if(!input.entry.plate&&!input.entry.strip&&!input.entry.bottom&&!input.entry.brace&&!input.entry.foam&&installed.length!==expectedCount){
     const missing=plan.checks.find(c=>c.row.id===p.id);
     if(!tubeOver)problems.add(missing?.reason||"未生成全部安装位置，请核对数量与装配规则。");
   }
@@ -336,7 +347,7 @@ async function check(input:TestInput,signal:AbortSignal) {
     // Changing only the direction keeps the installed row, version and any manual dimensions.
     change=entry.installed?{fixingSettings:settings}:{...change,fixingSettings:settings};
   }
-  if(input.postDraft&&innerCodes.includes(entry.p.code)&&!input.spaceOnly&&!entry.installed)
+  if(input.postDraft&&!input.spaceOnly&&(rails[entry.p.code]||innerCodes.includes(entry.p.code)&&!entry.installed))
     change={...change,fixingSettings:input.postDraft};
   if(entry.plinth||draft.fixingSettings?.outfit?.windows)change=syncPlinth(draft,change);
   const after={...draft,...change};
@@ -378,7 +389,7 @@ export function useCabinetCheck(input?:TestInput){
 }
 export type CheckView=ReturnType<typeof useCabinetCheck>;
 
-export function CabinetTest({test,input,field,measure}:{test:CheckView;input:TestInput;field?:RuleField;measure?:(key?:RuleField)=>void}){
+export function CabinetTest({test,input,field,measure,railChange,railIndex}:{railIndex?:number;railChange?:(v:NonNullable<TestInput["postDraft"]>,index:number)=>void;test:CheckView;input:TestInput;field?:RuleField;measure?:(key?:RuleField)=>void}){
   const layer=useRef<SVGSVGElement>(null);
   const [through,xray]=useState<boolean>();
   const [focus,zoom]=useState(0);
@@ -428,7 +439,7 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
   if(!result||!ready&&!test.adjusting)return <div role="status" className="cp-empty">{result?"正在加载整柜模型…":"正在核对本柜安装位置…"}</div>;
   const {plan,sheet,conflicts}=result;
   const target=plan.mounts.filter(m=>input.entry.joint?m.hardware==="hinge":input.entry.lift?m.fix?.kind==="ring":inner?!!m.inner:m.material.id===p.id);
-  const picked=plan.mounts.find(m=>m.id===choice);
+  const picked=railChange?target.find(m=>m.interior?.index===railIndex):plan.mounts.find(m=>m.id===choice);
   const points=input.entry.strip?sheet.structurePlan?.panels?.strips?.points:undefined;
   const pair=input.entry.strip&&sheet.spec.model==="AE-202";
   const side=pair&&points?.some(p=>p.face===leaf)?leaf:undefined;
@@ -445,7 +456,17 @@ export function CabinetTest({test,input,field,measure}:{test:CheckView;input:Tes
   };
   const transparent=through??!!ruler?.supports;
   return <div className="cp-scene auto-canvas" data-lift={input.entry.lift?true:undefined} aria-label="整柜试装预览">
-    <FittingStage spec={plan.spec} mounts={plan.mounts} assets={assets} selected={selected} select={id=>{measure?.();pick(id);}}
+    <FittingStage spec={plan.spec} mounts={plan.mounts} assets={assets} selected={selected} select={id=>{
+        const v=target.find(m=>m.id===id)?.interior;
+        if(railChange&&input.postDraft&&v&&!v.linked)railChange(input.postDraft,v.index);
+        else{measure?.();pick(id);}
+      }}
+      onInside={railChange?(m,u,_,snap)=>{
+        const v=m.interior,layout=sheet.fixingPlan?.interior,fix=input.postDraft;
+        if(!v||!layout||v.code!==p.code||v.linked||!fix?.interior?.[p.code]?.[v.index])return;
+        const next=snapPosition(v,layout,u,0,snap);
+        railChange(changeRail(fix,p.code,v.index,next.position),v.index);
+      }:undefined}
       open={inner?true:door??(!!input.entry.joint||!!input.entry.foam||!!input.entry.strip||!!input.entry.brace||!!input.spaceOnly||!!inside)} setOpen={setDoor} onOuterReady={inner?outerReady:undefined}
       innerView={inner?{mode:"cabinet",pivot:inner.pivot,angle:openReady&&!field?Math.min(angle,result.swing?.limit??0):0}:undefined} highlightFoam={!!input.entry.foam} linkage={sheet.linkage?.settings} linked={!!sheet.hingePlan}
       inspection={{ids,through:transparent,isolate:false,focus,locate,ruler,

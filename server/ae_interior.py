@@ -2,6 +2,7 @@
 The two lamp points are layout datums only. This module never emits machining jobs or holes.
 """
 from decimal import Decimal, ROUND_HALF_UP
+import ae_rails
 
 from material_fittings import AE_PROFILE
 from mount_editions import move
@@ -43,8 +44,8 @@ def options(data):
 
 
 def limits(spec, stock, wrap):
-    # Side rails fit in the recess alongside the mounting plate. The top and bottom
-    # share its width, so reserve the back 27.5 mm there. No scaling of catalog meshes.
+    # Ordinary interior parts retain the flat working zone. Rails bridge the
+    # front return and rear wall; the plate is checked separately by profile.
     w, h, d = (spec[k] for k in ("width", "height", "depth"))
     top, bottom = (stock.get(k, {}).get("thickness", spec["thickness"]) for k in ("top", "bottom"))
     result = {}
@@ -55,7 +56,7 @@ def limits(spec, stock, wrap):
         gauge = wrap if side else top if face == "top" else bottom
         low, high = (bottom, h-top) if side else (wrap, w-wrap)
         result[face] = dict(first=mm(first), last=mm(last), low=mm(low), high=mm(high), gauge=mm(gauge),
-                            clear=max(0, clear), recommended=max((v for v in RAILS.values() if v <= clear), default=0))
+                            clear=max(0, clear), recommended=ae_rails.length(d))
     return result
 
 
@@ -80,7 +81,7 @@ def dimensions(code):
 
 def datums(code, u, y):
     if code in RAILS:
-        return [[u, mm(y-RAILS[code]/2+13.38)]]
+        return [[u, mm(y-RAILS[code]/2+ae_rails.RULE["clamp"])]]
     pitch = PROFILE["stripPitch" if code == STRIP else "lampPitch"]
     return [[mm(u+sign*pitch/2), mm(y+(13.75 if code == LAMP else 0))] for sign in (-1, 1)]
 
@@ -153,13 +154,19 @@ def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=N
         if not 1 <= qty <= 12 or qty != int(qty):
             issues.append(row["name"]+" 每台限 1–12 件")
             continue
-        saved = settings.get(code, [])[:int(qty)]
+        linked = row.get("railLinked", [])
+        manual_count = int(qty)-len(linked)
+        saved = settings.get(code, [])[:manual_count]
         for i in range(int(qty)):
-            pos = (saved[i] if i < len(saved) else default_position(code, i, zones["left"]["clear"])).copy()
+            pos = (linked[i-manual_count] if i>=manual_count else saved[i] if i < len(saved)
+                   else default_position(code, i, zones["left"]["clear"])).copy()
             dx, dy, dz, rx, _, rz = move(row, i)
-            if i >= len(saved):
+            if i >= len(saved) and i < manual_count:
                 pos["across"] += dz if pos["face"] in OPPOSITE else dx
                 pos["along"] += dy
+            rail = code in RAILS
+            if rail:
+                pos["along"] = 0
             if pos["pair"] and sum(q["pair"] == pos["pair"] for q in saved) < 2:
                 pos["pair"] = 0
             face = pos["face"]
@@ -167,20 +174,30 @@ def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=N
             size = dimensions(code)
             a, b, _ = size
             u = mm((z["high"]+z["low"])/2+pos["across"])
-            y = mm((z["first"]+z["last"])/2+pos["along"])
+            y = mm(ae_rails.RULE["front"]+b/2 if rail else (z["first"]+z["last"])/2+pos["along"])
             bounds = envelope(spec, face, z, size, u, y)
             points = datums(code, u, y)
-            if rx == 2 or rz == 2:
+            if not rail and (rx == 2 or rz == 2):
                 points = [[mm(2*u-px), mm(2*y-py)] for px, py in points]
             part = dict(item=row["id"], code=code, index=i, name=row["name"], position=pos, u=u, y=y,
                         size=size, bounds=bounds, points=points, gauge=z["gauge"], issue="")
-            if b > z["clear"]:
+            if rail:
+                part["linked"] = i >= manual_count
+                part["pending"] = ae_rails.RULE["pending"]
+                if b != z["recommended"]:
+                    fail(part, f'柜深 {spec["depth"]:g} mm 需 L{z["recommended"]:g} 扩展轨' if z["recommended"]
+                         else f'柜深 {spec["depth"]:g} mm 无 D−23 标准扩展轨')
+                elif abs(wrap-ae_rails.RULE["rear"])>.005:
+                    fail(part, "非标准围板厚度，请核对前后夹紧位置")
+                elif rx or rz:
+                    fail(part, "扩展轨夹紧端须朝柜前，请恢复安装方向")
+            elif b > z["clear"]:
                 fail(part, f'净深 {z["clear"]:g} mm，放不下 {b:g} mm')
-            elif u-a/2 < z["low"]-.005 or u+a/2 > z["high"]+.005:
+            if u-a/2 < z["low"]-.005 or u+a/2 > z["high"]+.005:
                 fail(part, "超出安装面")
-            elif y-b/2 < z["first"]-.005 or y+b/2 > z["last"]+.005:
+            elif not rail and (y-b/2 < z["first"]-.005 or y+b/2 > z["last"]+.005):
                 fail(part, "前后位置超界")
-            if face in OPPOSITE and z["gauge"]+size[2] > 27.5 and y+b/2 > spec["depth"]-27.5:
+            if not rail and face in OPPOSITE and z["gauge"]+size[2] > 27.5 and y+b/2 > spec["depth"]-27.5:
                 fail(part, "与安装板重叠")
             for block in blocks:
                 if block["face"] != face or abs(u-block["u"]) >= (a+block["a"])/2 or abs(y-block["y"]) >= (b+block["b"])/2:

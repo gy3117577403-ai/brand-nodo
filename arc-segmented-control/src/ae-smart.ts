@@ -9,7 +9,7 @@ import {innerTravel} from "./inner-door-geometry";
 import {overlapsBounds,type InnerPlan} from "./inner-door-layout";
 import {checkDoorClearance,createClearance} from "./lock-clearance";
 import {closed,defaultMotion} from "./lock-motion";
-import {insideMount,kit,planInside,rails,setPosition,settingsFor,type Entry,type InsidePart} from "./interior-layout";
+import {insideMount,kit,planInside,railLength,rails,setPosition,settingsFor,type Entry,type InsidePart} from "./interior-layout";
 import {panelSize,type Mount,type Spec} from "./fitting-layout";
 import {crossSettings,planCrossbars,type CrossPart} from "./crossbar-layout";
 import type {CabinetHole} from "./engineering-api";
@@ -137,13 +137,14 @@ export function* insideMoves(s:Spec,entries:Entry[],sheet:Sheet,index:number,mou
   const old=planInside(s,entries,fixed);
   const q=old.parts[index];
   const parts=old.parts.map(p=>mounts.find(m=>m.interior?.code===p.code&&m.interior.index===p.index));
-  if((!force&&!q.issue&&!parts[index]?.issue&&!otherFixture(s,sheet,q))||q.size[1]>old.zones[e.position.face].clear)return;
+  if((!force&&!q.issue&&!parts[index]?.issue&&!otherFixture(s,sheet,q))||(!rails[e.code]&&q.size[1]>old.zones[e.position.face].clear))return;
   const zone=old.zones[e.position.face],vertical=e.position.face==="left"||e.position.face==="right";
   const seen=new Set<string>();
   for(let n=5;n<=Math.max(s.width,s.height,s.depth);n+=5)for(const [dx,dy] of [[n,0],[-n,0],[0,n],[0,-n]]){
+    if(rails[e.code]&&dy)continue;
     const dir=dx>0?"right":dx<0?"left":dy>0?"back":"front";
     if(seen.has(dir)||q.u+dx-q.size[0]/2<zone.low||q.u+dx+q.size[0]/2>zone.high||
-      q.y+dy-q.size[1]/2<zone.first||q.y+dy+q.size[1]/2>zone.last)continue;
+      !rails[e.code]&&(q.y+dy-q.size[1]/2<zone.first||q.y+dy+q.size[1]/2>zone.last))continue;
     const next=setPosition(entries,e.id,{...e.position,across:mm(e.position.across+dx),along:mm(e.position.along+dy)});
     const test=planInside(s,next,fixed);
     if(test.parts.some((p,i)=>next[i]!==entries[i]?p.issue||otherFixture(s,sheet,p):p.issue&&!old.parts[i].issue))continue;
@@ -254,7 +255,7 @@ export function avoidLight(s:Spec,cfg:Settings,sheet:Sheet,manual:CabinetHole[],
     Object.assign(light,{length:330,original:false,offset:0});
     edits.push("改用 330 mm 短灯示意");
   }
-  if(light.mount==="rail"&&s.depth-50<Math.min(...Object.values(rails))){
+  if(light.mount==="rail"&&!railLength(s.depth)){
     light.mount="weld";
     edits.push("改用灯支架");
   }

@@ -558,8 +558,8 @@ test("AE supports use the same top marks, mirror only in the drawing, and never 
     assert.equal(support.marks.length,2);
     assert.deepEqual(support.issues,[]);
     if(mount==="rail"){
-      assert.deepEqual(support.support.rails.map(q=>q.length),[187,187]);
-      assert.match(devices.plan({...s,depth:220},c).issues.join(),/净深不足/);
+      assert.deepEqual(support.support.rails.map(q=>q.length),[227,227]);
+      assert.match(devices.plan({...s,depth:220},c).issues.join(),/无 D−23 标准扩展轨/);
       const shifted=devices.moved(c,s,{item:"light",index:0},-55,0);
       assert.match(devices.plan(s,shifted).issues.join(),/扩展轨与门板行程开关重叠/);
     }
@@ -1767,15 +1767,15 @@ test("A tight side rail clears the central lock or hinge, with saved positions s
     }
   }
 });
-test("Recommendations preserve the original length and use different top and side clearances",()=>{
-  for(const [d,recommended] of [[200,0],[210,187],[249,187],[250,227],[300,277],[350,327],[400,327]]){
+test("Recommendations require an exact depth match on all four faces",()=>{
+  for(const [d,recommended] of [[200,0],[210,187],[249,0],[250,227],[300,277],[350,327],[400,0]]){
     const depth={...internalSpec,depth:d};
     const view=inside.planInside(depth,[item("FJ.AE.KZG.277","rail","left")]);
     assert.equal(view.zones.left.recommended,recommended);
     assert.equal(view.parts[0].size[1],277);
-    assert.equal(!!view.parts[0].issue,d<300);
+    assert.equal(!!view.parts[0].issue,d!==300);
   }
-  assert.equal(inside.zone(internalSpec,"top").recommended,227);
+  assert.equal(inside.zone(internalSpec,"top").recommended,277);
 });
 test("All six rigid bodies align their mounting datums on each face without changes on reselect",()=>{
   for(const code of inside.insideCodes)for(const f of Object.keys(inside.faceNames)){
@@ -1845,11 +1845,12 @@ test("Straight drags keep the untouched axis even near an opposite hole column",
   assert.equal(moved.position.across,0);
   assert.equal(moved.position.along,-50);
 });
-test("The lock tongue sees a front rail and clears a shorter rail moved back without changing its face",()=>{
+test("A full rail clears the lock only by moving up the same side, never by moving rearward",()=>{
   const {spec:s,mounts:[lock]}=lockScene(internalSpec);
-  const code="FJ.AE.KZG.187",m=make(code,code);
-  const rail=offset=>inside.insideMount(inside.planInside(s,[item(code,"rail","left",0,offset)]).parts[0],m);
-  const front=rail(-45),rear=rail(45);
+  const code="FJ.AE.KZG.277",m=make(code,code);
+  const rail=(z,offset)=>inside.insideMount(inside.planInside(s,[item(code,"rail","left",z,offset)]).parts[0],m);
+  const front=rail(0,-45),rear=rail(75,45);
+  assert.equal(front.interior.y,rear.interior.y);
   checkDoorClearance([lock,front,rear],s);
   assert.match(front.issue,/锁舌/);assert.equal(rear.issue,"");
   const player=playback(()=>{});
@@ -2000,12 +2001,13 @@ test("Inner swing and exterior sweep report actual obstructions while leaving ro
 const bigBox=make("JN-ATT-010","JN-ATT-010","box",[342.1,430.8,90]);
 const fixtureRecords=[...innerRecords,a4,bigBox];
 const tryPoints=(s,d,manual=[])=>points.preview(s,d,sheet([],s),fixtureRecords,manual);
-test("An installed inner door changes advisory rail length without substituting the part",()=>{
-  for(const [depth,long,accepted] of [[300,227,187],[350,277,227],[400,327,277]]){
+test("An inner door may require a different face but never a shorter rail",()=>{
+  for(const [depth,long] of [[250,227],[300,277],[350,327]]){
     const s={...spec,depth};
     const source={...sheet([],s),fixingPlan:{innerDoor:doorPlan(s,{hand:"left",recess:80})}};
     const advice=choice(source,"FJ.AE.KZG."+long);
-    assert.equal(advice.alternative,"FJ.AE.KZG."+accepted);
+    assert.equal(advice.alternative,undefined);
+    assert.equal(choice(source,"FJ.AE.KZG.187").state,"blocked");
     assert.equal(advice.state,"adjust");
     assert.equal(source.rows.length,0);
     assert.equal(source.fixingPlan.innerDoor.config.recess,80);

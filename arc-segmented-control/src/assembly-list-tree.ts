@@ -28,6 +28,7 @@ export function assemblyTree<T extends Item>(entries:readonly T[],fix?:Sheet["fi
   function resolve(e:T){
     const r=e.row;
     if(e.guide)return byId.get(e.guide.owner);
+    if(e.parts.length&&e.parts.every(m=>m.interior?.linked))return entries.find(owner=>owner.id==="control/light/0");
     if(e.structure?.owner)return byId.get(e.structure.owner);
     if(e.id==="foam-lap")return entries.find(owner=>owner.id==="foam");
     if(e.id==="foam")return entries.find(owner=>owner.structure?.id==="structure/door");

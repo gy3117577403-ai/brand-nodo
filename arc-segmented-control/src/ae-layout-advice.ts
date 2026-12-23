@@ -55,6 +55,7 @@ const interiorEntries=(sheet:Sheet):Entry[]=>(sheet.fixingPlan?.interior?.parts?
 // rear limit and current offsets. A paired set changes SKU together or not at all.
 export function railAdvice(c:Context):Advice[]{
   const {sheet,plan:{spec:s},pins,records,manual}=c;
+  if(sheet.railRule)return [];
   const f=sheet.fixingPlan,door=f?.innerDoor,layout=f?.interior;
   if(!door?.complete||!door.fits||!layout)return [];
   const post=door.parts.filter(k=>k.kind!=="leaf");
@@ -66,11 +67,8 @@ export function railAdvice(c:Context):Advice[]{
   const lockDoor=door.parts.some(k=>pins.includes(k.item+"/0"));
   const base=fixing(c),entries=interiorEntries(sheet);
   const locked=group.some(p=>pins.includes(p.item+"/"+p.index));
-  const stock=records.filter(r=>rails[r.code]&&availableInside(r,s)&&
-    !sheet.rows.some(row=>row.code===r.code)&&rails[r.code]<rails[src]);
-  const alternatives=locked||pins.includes(specPin(conflict.item))?[]:
-    stock.filter(r=>stock.filter(k=>k.code===r.code).length===1).sort((a,b)=>rails[b.code]-rails[a.code]);
-  const choices=[records.find(r=>r.id===conflict.item),...alternatives];
+  // The full-depth rail cannot move behind a post or use a shorter substitute.
+  const choices=locked?[]:[records.find(r=>r.id===conflict.item)];
   const results:Advice[]=[];
   const end=Math.max(...post.map(p=>p.bounds[4]));
   for(const row of choices){

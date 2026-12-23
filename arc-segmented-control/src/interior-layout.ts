@@ -6,6 +6,13 @@ import type {FixingPlan} from "./fixing-layout";
 import type {Step,Sheet} from "./bom-data";
 
 export const kit=profile.interior;
+export const railRule=profile.railRule;
+export const railLength=(depth:number)=>railRule.lengths.includes(depth-railRule.deduct)?depth-railRule.deduct:0;
+export function lampRow(depth:number,target:number){
+  const count=(kit.railColumns as Record<number,number>)[railLength(depth)];
+  const first=railRule.front+kit.railFirst;
+  return count?first+Math.max(0,Math.min(count-1,Math.round((target-first)/kit.pitch)))*kit.pitch:target;
+}
 export const rails:Record<string,number>=kit.rails;
 export const insideCodes=[kit.strip,...Object.keys(rails),kit.lamp];
 export const faceNames={left:"左侧",right:"右侧",top:"顶部",bottom:"底部"};
@@ -20,7 +27,7 @@ export type Block={face:Face;u:number;y:number;a:number;b:number;title:string;bo
 type Bounds=[number,number,number,number,number,number];
 type Point=[number,number];
 export type InsidePart={
-  item:string;code:string;name:string;index:number;position:Offset;u:number;y:number;
+  linked?:boolean;pending?:string[];item:string;code:string;name:string;index:number;position:Offset;u:number;y:number;
   bounds:Bounds;points:Point[];size:Size;gauge:number;issue:string;
 };
 export type InteriorPlan={parts:InsidePart[];zones:Record<Face,Zone>;blocks:Block[]};
@@ -46,14 +53,14 @@ export function zone(spec:Spec,face:Face):Zone {
   const gauge=spec.frameGauge??1.5,wall=side(face);
   const first=wall?20+gauge:22.5,last=mm(spec.depth-(wall?gauge:27.5)),clear=Math.max(0,mm(last-first));
   return {first,last,clear,low:gauge,high:mm((wall?spec.height:spec.width)-gauge),gauge,
-    recommended:Math.max(0,...Object.values(rails).filter(len=>len<=clear))};
+    recommended:railLength(spec.depth)};
 }
 export const mid=(z:Zone)=>(z.low+z.high)/2;
 export const depthMid=(z:Zone)=>(z.first+z.last)/2;
 export const partSize=(code:string):Size=>rails[code]?[kit.railSpan,rails[code],kit.railRise]:
   [...(code===kit.strip?kit.stripSize:kit.lampSize)] as Size;
 export function datums(code:string,u:number,y:number):Point[] {
-  if(rails[code])return [[u,mm(y-rails[code]/2+13.38)]];
+  if(rails[code])return [[u,mm(y-rails[code]/2+railRule.clamp)]];
   const pitch=code===kit.lamp?kit.lampPitch:kit.stripPitch;
   return [-1,1].map(sign=>[mm(u+sign*pitch/2),mm(y+(code===kit.lamp?13.75:0))]);
 }
@@ -82,17 +89,19 @@ export function planInside(spec:Spec,entries:Entry[],fixed?:FixingPlan):Interior
   }
   const parts:InsidePart[]=[];
   for(const e of entries){
-    const {position,code}=e,face=position.face,z=zones[face],wall=side(face);
-    const size=partSize(code),[a,b,rise]=size,u=mm(mid(z)+position.across),y=mm(depthMid(z)+position.along);
+    const {code}=e,position=rails[code]?{...e.position,along:0}:e.position,face=position.face,z=zones[face],wall=side(face);
+    const size=partSize(code),[a,b,rise]=size,u=mm(mid(z)+position.across),y=mm(rails[code]?railRule.front+b/2:depthMid(z)+position.along);
     const g=z.gauge+rise/2,x=wall?(face==="left"?g:spec.width-g):u,h=wall?u:face==="bottom"?g:spec.height-g;
     const dx=(wall?rise:a)/2,dz=(wall?a:rise)/2;
     const bounds=[x-dx,y-b/2,h-dz,x+dx,y+b/2,h+dz].map(mm) as Bounds;
     const points=datums(code,u,y);
     const part:InsidePart={code,position,size,u,y,gauge:z.gauge,bounds,points,item:e.id,name:insideName(code),
       index:parts.filter(p=>p.code===code).length,issue:""};
-    if(b>z.clear)part.issue="净深 "+z.clear+" mm，放不下 "+b+" mm";
+    if(rails[code]&&b!==z.recommended)part.issue=z.recommended?"该柜深需 L"+z.recommended+" 扩展轨":"该柜深无 D−23 标准扩展轨";
+    else if(rails[code]&&Math.abs((spec.frameGauge??1.5)-railRule.rear)>.005)part.issue="非标准围板厚度，请核对前后夹紧位置";
+    else if(!rails[code]&&b>z.clear)part.issue="净深 "+z.clear+" mm，放不下 "+b+" mm";
     else if(u-a/2<z.low-.005||u+a/2>z.high+.005)part.issue="超出安装面";
-    else if(y-b/2<z.first-.005||y+b/2>z.last+.005)part.issue="前后位置超界";
+    else if(!rails[code]&&(y-b/2<z.first-.005||y+b/2>z.last+.005))part.issue="前后位置超界";
     if(wall&&z.gauge+rise>27.5&&y+b/2>spec.depth-27.5)part.issue||="与安装板重叠";
     for(const block of blocks){
       if(block.face!==face||Math.abs(u-block.u)>=(a+block.a)/2||Math.abs(y-block.y)>=(b+block.b)/2)continue;
@@ -117,7 +126,7 @@ export function setPosition(entries:Entry[],id:string,position:Offset){
   const target=entries.find(e=>e.id===id);
   if(!target)return entries;
   const group=target.position.pair;
-  const pos=side(position.face)?position:{...position,pair:0};
+  const pos={...position,pair:side(position.face)?position.pair:0,along:rails[target.code]?0:position.along};
   return entries.map(e=>{
     if(e.id===id)return {...e,position:pos};
     if(!group||e.code!==target.code||e.position.pair!==group)return e;
@@ -191,5 +200,5 @@ export function snapPosition(p:InsidePart,plan:InteriorPlan,across:number,along:
       if(dx<6||dy<6)hint=dx<6&&dy<6?"对齐对侧孔位":dx<6?(side(face)?"对齐对侧孔高":"对齐对侧孔列"):"对齐对侧孔深";
     }
   }
-  return {position:{...p.position,across:u,along:v},hint};
+  return {position:{...p.position,across:u,along:rails[p.code]?0:v},hint};
 }

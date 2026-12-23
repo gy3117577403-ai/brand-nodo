@@ -48,19 +48,31 @@ class InsideTests(unittest.TestCase):
                            (lib.COMPANY, code, "accessory", json.dumps(item), "8.25", "参考价", "", 1, 0))
                 db.execute("INSERT INTO material_assignments VALUES (?,?,NULL,?,1)", (lib.COMPANY, code, '["AE"]'))
 
-    def test_side_rail_datum_reverses_about_the_adjusted_centre(self):
+    def test_rail_datum_is_fixed_and_reversed_clamp_rejected(self):
         for code in RAIL.values():
             def position_at(turn):
                 row = dict(id=code, code=code, name=code, perUnit=1,
                            mountEdition={"moves":{"0":[0,4,2,turn,0,0]}})
-                data, _ = kit.arrange([row], dict(SPEC,depth=450), {}, {}, 1.5, [], [], None)
+                data, _ = kit.arrange([row], dict(SPEC,depth=kit.RAILS[code]+23), {}, {}, 1.5, [], [], None)
                 return data["parts"][0]
             original, rotated = position_at(0), position_at(2)
             self.assertEqual(original["bounds"], rotated["bounds"])
-            for a, b in zip(original["points"], rotated["points"]):
-                self.assertNotEqual(a[1], b[1])
-                self.assertAlmostEqual(a[1]+b[1], 2*rotated["y"])
-                self.assertAlmostEqual(a[0]+b[0], 2*rotated["u"])
+            self.assertEqual(original["points"],rotated["points"])
+            self.assertEqual(original["points"][0][1],34.88)
+            self.assertIn("朝柜前",rotated["issue"])
+
+    def test_all_faces_fix_depth_and_lock_to_a_single_rail_length(self):
+        for length,code in RAIL.items():
+            for model,hand in (("AE-101","left"),("AE-101","right"),("AE-202","")):
+                spec=dict(SPEC,model=model,hinge=hand,depth=length+23)
+                for f in kit.FACES:
+                    rec=dict(id=code,code=code,name=code,perUnit=1)
+                    result,issues=kit.arrange([rec],spec,{code:[position(f,-45,22)]},{},1.5,[],[],None)
+                    self.assertFalse(issues)
+                    point=result["parts"][0]
+                    self.assertEqual(point["bounds"][1::3],[21.5,spec["depth"]-1.5])
+                    self.assertEqual(point["position"]["along"],0)
+                    self.assertEqual(point["u"],(spec["width"] if f in ("top","bottom") else spec["height"])/2-45)
 
     def test_close_fit_avoids_lock_or_axle_without_moving_saved_rails(self):
         for hand in ("left", "right"):
@@ -74,15 +86,15 @@ class InsideTests(unittest.TestCase):
                 self.assertEqual(deep["parts"][0]["u"],400)
 
     def test_depth_match_does_not_change_sku_or_price(self):
-        for d, length in [(200, 0), (210, 187), (249, 187), (250, 227), (300, 277), (350, 327), (420, 327)]:
+        for d, length in [(200, 0), (210, 187), (249, 0), (250, 227), (300, 277), (350, 327), (420, 0)]:
             data = self.sheet(add(RAIL[227], 2), spec=dict(SPEC, depth=d), units=3)
             self.assertEqual(interior(data)["zones"]["right"]["recommended"], length)
-            self.assertEqual(bool(data["warnings"]), d < 250)
+            self.assertEqual(bool(data["warnings"]), d != 250)
             row = lib.by_code(data, RAIL[227])
             self.assertEqual((row["quantity"], row["total"]), (6, "49.5000"))
             self.assertEqual(len(interior(data)["parts"]), 2)
-        self.assertEqual(kit.limits(SPEC, {}, 2)["left"]["recommended"], 227)
-        self.assertEqual(kit.limits(SPEC, {}, 1.5)["top"]["recommended"], 227)
+        self.assertEqual(kit.limits(SPEC, {}, 2)["left"]["recommended"], 277)
+        self.assertEqual(kit.limits(SPEC, {}, 1.5)["top"]["recommended"], 277)
 
     def test_two_models_and_four_rails_no_machining(self):
         for spec in (SPEC, dict(lib.DOUBLE, height=800)):
@@ -109,6 +121,28 @@ class InsideTests(unittest.TestCase):
                 self.assertEqual(p["u"],412 if face in kit.OPPOSITE else 312)
                 self.assertFalse(data["warnings"])
                 self.assertFalse(data["fixingPlan"]["holes"])
+
+    def test_registered_light_reuses_manual_supports_and_bills_only_missing_rails(self):
+        import ae_controls
+        import ae_structure
+        import mount_stud_rule
+        with self.source.db:
+            self.source.db.execute("BEGIN IMMEDIATE")
+            mount_stud_rule.register_rail(self.source.db,lib.COMPANY,"test","2026-01-01")
+        code=RAIL[277]
+        for qty in range(3):
+            p=config(code,*[position("top",x) for x in [-90,90][:qty]])
+            p["structure"]=dict(ae_structure.DEFAULT,
+                controls=dict(mark=True,leaves=[ae_controls.PROFILE["leaf"]],
+                              light=dict(ae_controls.PROFILE["light"],enabled=True,mount="rail")))
+            ops=[add(code,qty)] if qty else []
+            data=self.sheet(*ops,dict(lib.step(fixing=p),id="AE-101"),spec=SPEC)
+            row=lib.by_code(data,code)
+            self.assertEqual((row["perUnit"],row["total"]),(2,"16.5000"))
+            self.assertEqual(len(row.get("railLinked",[])),2-qty)
+            self.assertEqual([q["u"] for q in interior(data)["parts"]],[210,390])
+            manual=[v["perUnit"] for v in quote_bom.manual_roots(data) if v["code"]==code]
+            self.assertEqual(manual,[qty] if qty else [])
 
     def test_pairs_follow_height_and_quantity(self):
         rail = RAIL[227]

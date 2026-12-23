@@ -144,7 +144,7 @@ function describeEntry(row:BomRow,p:Props):Entry {
   const explicit=editor.draft?.parts.some(m=>m.id===row.id);
   const lock=isLock(row.code),rod=parts[0]?.direction;
   const windows=parts[0]?.outfit?.kind==="cover"?sheet.fixingPlan?.settings.outfit?.windows:undefined;
-  const linked=windows?.filter(q=>q.automatic).length??0;
+  const linked=windows?.filter(q=>q.automatic).length??parts.filter(m=>m.interior?.linked).length;
   const related=!!(linked&&linked===row.perUnit||row.lockFollower||row.innerFollower||rod);
   const custom=!!(explicit||rowEdit(sheet,row)||lock&&lockMode(sheet)!=="stock");
   const source=localRoof(row)?"仅本柜":related?"联动":linked?"混合":explicit?"选配":custom?(row.source==="改量"&&!lock?"改量":row.source==="替换"?"已更换":"手动"):
@@ -288,6 +288,7 @@ export function AssemblyList(p:Props){
     if(!d||!r)return result;
     const explicit=d.parts.find(p=>p.id===r.id);
     if(rails[r.code]&&mayEdit){
+      if(explicit)add("调整扩展轨",()=>editor.replace(r.id));
       const key=specPin(r.id),pins=d.positionPins??[],locked=pins.includes(key);
       add(locked?"解除规格锁定":"锁定规格",()=>editor.apply({positionPins:locked?pins.filter(p=>p!==key):[...pins,key]}));
     }
@@ -298,7 +299,7 @@ export function AssemblyList(p:Props){
     if(!e.lock&&!e.related){
       if(explicit)add("更换",()=>editor.replace(r.id));
       else if(available.length)add("更换",()=>ask({type:"replace",row:r,alternatives:available}));
-      if((mayEdit||explicit)&&!explicit?.cabinetMount&&!e.parts.some(m=>m.outfit?.windows||m.outfit?.kind==="cover"&&sheet.fixingPlan?.settings.outfit?.windows)&&r.code!==sheet.fixingPlan?.liftingRule?.code&&r.code!==sheet.fixingPlan?.wallRule?.code)add("修改数量",()=>ask({type:"quantity",row:r}));
+      if(!rails[r.code]&&(mayEdit||explicit)&&!explicit?.cabinetMount&&!e.parts.some(m=>m.outfit?.windows||m.outfit?.kind==="cover"&&sheet.fixingPlan?.settings.outfit?.windows)&&r.code!==sheet.fixingPlan?.liftingRule?.code&&r.code!==sheet.fixingPlan?.wallRule?.code)add("修改数量",()=>ask({type:"quantity",row:r}));
     }
     if(e.related&&rowLock&&e.parts[0]?.direction&&mayEdit)add("随大锁更换",()=>ask({type:"lock"}));
     if(mayEdit&&e.lock&&e.custom)add("恢复标配",()=>ask({type:"stock"}));
@@ -326,7 +327,7 @@ export function AssemblyList(p:Props){
     window.addEventListener("keydown",keydown);
     return ()=>window.removeEventListener("keydown",keydown);
   },[remove,disabled,action,entry]);
-  if(adjust&&current&&d)edits.unshift({label:"调整位置",run:()=>adjust(current)});
+  if(adjust&&current&&d&&!current.interior?.linked)edits.unshift({label:"调整位置",run:()=>adjust(current)});
   const showRule=rule||row?.standard||entry?.lock&&entry.custom||linked&&entry?.custom;
   const rodsForLock=entry?.lock?rods.filter(r=>parents.get(r)===entry&&r.parts[0]?.rod):[];
   const multi=!!(current&&group&&entry&&entry.parts.length>1);
@@ -364,7 +365,7 @@ export function AssemblyList(p:Props){
         const actions=[...viewActions(e),...editActions(e)];
         const material=e.row?.id??e.parts[0]?.material.id;
         if(material)actions.push({label:"核对装配规则",run:()=>openRule(material)});
-        if(selected&&adjust&&current&&d)actions.push({label:"调整位置",run:()=>adjust(current)});
+        if(selected&&adjust&&current&&d&&!current.interior?.linked)actions.push({label:"调整位置",run:()=>adjust(current)});
         const rod=e.lock&&rods.find(r=>parents.get(r)===e);
         if(rod)actions.push({label:"查看锁杆",run:()=>select(rod.target)});
         const master=parents.get(e);
@@ -468,6 +469,12 @@ export function AssemblyList(p:Props){
       {at&&<div className="asm-pair"><span>{entry.id==="foam"?"发泡长度":current?.rod?"锁杆长度":multi?"整组数量":current?"安装位置":"规格"}</span>
         <span>{at}{p.alignLock&&<button type="button" onClick={p.alignLock}>对齐锁边</button>}</span></div>}
       {current&&entry.parts.length>1&&<PositionChooser parts={entry.parts} current={current} group={group} select={select}/>}
+      {current?.interior&&rails[current.interior.code]&&sheet.railRule&&!multi&&<>
+        <div className="asm-pair"><span>来源</span><span>{current.interior.linked?"照明联动":"手动选配"}</span></div>
+        <div className="asm-pair"><span>{["top","bottom"].includes(current.interior.position.face)?"中心距柜左":"中心距柜底"}</span><span>{current.interior.u} mm</span></div>
+        <div className="asm-pair"><span>距柜前 / 后</span><span>{sheet.railRule.front} / {sheet.railRule.rear} mm</span></div>
+        <div className="asm-risk">夹紧端待核</div>
+      </>}
       {current?.profile==="box"&&!p.positioning&&!multi&&<>
         <div className="asm-pair"><span>中心距门左边</span><span>{mm(current.x)} mm</span></div>
         <div className="asm-pair"><span>中心距门底</span><span>{mm(current.y)} mm</span></div>

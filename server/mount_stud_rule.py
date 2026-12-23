@@ -270,6 +270,23 @@ def register_outer_door(db, company, actor, now):
     return _register_structure(db, company, actor, now, rule, outer_door_registered)
 
 
+def rail_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["railRule"], "AE 箱深度扩展轨")
+
+
+def register_rail(db, company, actor, now):
+    rule = AE_PROFILE["railRule"]
+    rails = AE_PROFILE["interior"]["rails"]
+    rows = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND archived=0 AND kind='accessory'", (company,))
+    models = [m["code"] for raw, in rows if (m := json.loads(raw)).get("code") in rails
+              and m.get("version")==rule["modelVersion"] and m.get("mesh") and m.get("selectable")
+              and m.get("modelCode")==m["code"]]
+    need(sorted(models)==sorted(rails) and sorted(rails.values())==rule["lengths"]
+         and rule["front"]+rule["rear"]==rule["deduct"]==23 and rule["lampCount"]==2
+         and rule["scopes"]==AE_PROFILE["outerDoorRule"]["scopes"], "请先核对四款深度扩展轨及模型版本。", 409)
+    return _register_structure(db, company, actor, now, rule, rail_registered)
+
+
 def wall_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["wallRule"], "背板壁挂件",
                            previous={(1, "f9122609039cc5a12463093f8816fe88b982c8ddbaba8373f6fdf0f05eefba84")})

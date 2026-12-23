@@ -1,3 +1,4 @@
+import {rails} from "./interior-layout";
 import {plinthModel} from "./base-windows";
 import samples from "./assembly-samples.json" with {type:"json"};
 import type {Subject} from "./mount-review";
@@ -18,6 +19,7 @@ const builtins:Record<string,string>={
   "ae/bottom/flat-entry":"螺柱方向与密封件待核，双开带底座仅核空间",
   "ae/door/foam":"R6 与转角，双开中缝仍待核",
   "ae/door/foam-seam":"中缝侧 15 mm 与左门搭边纵条待核",
+  "ae/inside/depth-rail":"D−23 · 四面定位，夹紧端、灯夹和开关支架固定方式待核",
   "ae/back/mount-plate":"安装板 · 15 mm 折边待核",
   "ae/door/strip":"横装 · 随弯角件孔距，固定件待核",
   "ae/door/brace":"长度与排孔 · Ø6 端孔待核",
@@ -70,6 +72,9 @@ export function statusFor(s:Subject,d:Directory):Proof{
   if(lift?.revision===2&&p.selectable&&p.version===lift.modelVersion&&p.targets?.includes("AE-101")&&
      ((p.code===lift.code&&p.modelCode==="AE-PUR-"+p.code)||(p.code===lift.plate&&p.modelCode===p.code)))
     return structureProof(lift,s.scope);
+  const rail=d.railRule;
+  if(rail&&p.selectable&&p.version===rail.modelVersion&&p.modelCode===p.code&&p.meshUrl&&rail.lengths.includes(rails[p.code]))
+    return structureProof(rail,s.scope);
   const wall=d.wallRule;
   if(wall?.revision===2&&p.selectable&&p.version===wall.modelVersion&&p.modelCode===p.code&&p.meshUrl&&
      wall.variants.some(v=>v.code===p.code))return structureProof(wall,s.scope);
