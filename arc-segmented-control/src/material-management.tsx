@@ -83,7 +83,8 @@ function directoryOrigin(button: HTMLButtonElement) {
   return {style, focus: toggle ?? button};
 }
 
-export function useMaterials(data: Data, kind: PriceKind, query: string, filters: FilterChip[], filtered: PriceRecord[], compact = false) {
+export function useMaterials(data: Data, kind: PriceKind, query: string, filters: FilterChip[], filtered: PriceRecord[], compact = false,
+  trialMatch?:(item:PriceRecord,scope:string)=>boolean) {
   const [filter, setFilter] = useCabinetScope(!!data.picking);
   const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
@@ -131,7 +132,8 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const visible = filtered.filter(row => selectedStates.every(chip =>
     current.get(row.id)?.some(state => state === chip.value)));
   const covers = (item: PriceRecord) => !info || (picking ? pickerMatches(item, filter) :
-    (adding && active ? !inZone(item, info, filter) : inZone(item, info, filter)));
+    (adding && active ? !inZone(item, info, filter) : inZone(item, info, filter)||
+      !!(manage&&!batch&&!adding&&trialMatch?.(item,filter))));
   function batchMode(value: boolean, add = false) {
     setBatch(value); setAdding(add); setSelected([]); setNotice("");
   }

@@ -12,7 +12,7 @@ import { Actions, GridCard, Identity, ScopeTags, Rule } from "./price-list-cells
 import { Categories, CatalogTools, Filters } from "./price-list-filters";
 import { PriceTable } from "./price-list-table";
 import { Rate } from "./price-list-rate";
-import { categoryOf, describe, editable, emptyQuery, inGroup, matches, normalize, preferences,
+import { categoryOf, describe, editable, emptyQuery, inGroup, matches, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
 import {useRegister,forItem,matchProof} from "./assembly-register";
@@ -59,9 +59,11 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   const words=normalize(query.text).split(/\s+/).filter(Boolean);
   const {book,failed,reload}=useRegister(data.items,info,manage);
   const verdicts=useMemo(()=>new Map(data.items.map(p=>[p.id,forItem(book,p,scope)])),[data.items,book,scope]);
-  const candidates=catalog.filter(r=>matches(r,query,words)&&(!manage||matchProof(verdicts.get(r.id)!,query.assembly))).map(r=>r.p);
+  const extra=useMemo(()=>new Map(data.items.map(p=>[p.id,extraTrialModels(p,info,book?.directory)])),[data.items,info,book]);
+  const candidates=catalog.filter(r=>matches({...r,text:r.text+" "+trialLabel(extra.get(r.id)??[])},query,words)&&(!manage||matchProof(verdicts.get(r.id)!,query.assembly))).map(r=>r.p);
   const filters=query.progress.map(value=>({id:"progress/"+value,label:"完善状态",value}));
-  const manager=useMaterials(data,kind,JSON.stringify(query),filters,candidates,true);
+  const manager=useMaterials(data,kind,JSON.stringify(query),filters,candidates,true,(p,f)=>coversTrial(extra.get(p.id)??[],info,f));
+  const trialText=(p:PriceRecord)=>manager.batch?"":trialLabel(extra.get(p.id)??[]);
   const visible=new Set(manager.rows.filter(p=>inGroup(p,query.category)).map(p=>p.id));
   const entries=catalog.filter(row=>visible.has(row.id)).map(row=>({...row,assembly:verdicts.get(row.id)!.label}));
   const ordered=sortDataTableRows(entries,sort??null);
@@ -140,7 +142,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   }
   if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:"装配核对",render:(_,r)=>badge(r.p,true)});
   columns.push(
-    {key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)}/>},
+    {key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)} trial={trialText(r.p)}/>},
     {key:"config",label:"配置属性",render:(_,r)=><Rule {...common(r)}/>},
     {key:"actions",label:"操作",sortable:false,render:(_,r)=><Actions {...common(r)}/>});
 
@@ -163,7 +165,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
               if(p)manager.batch?manager.toggle(id):open(p,trigger);
             }}/>:
           <div className="pc-scroll" ref={grid}><div className="price-grid" aria-label={priceLabels[kind]}>
-            {ordered.map(r=><GridCard key={r.id} {...common(r)} evidence={badge(r.p,false)} rate={hidden?null:rate(r.p)}/>)}
+            {ordered.map(r=><GridCard key={r.id} {...common(r)} trial={trialText(r.p)} evidence={badge(r.p,false)} rate={hidden?null:rate(r.p)}/>)}
           </div></div>}
       </div>
     </div>

@@ -366,7 +366,7 @@ export function MountReviewLibrary({open,close,start}:Props){
             before={queue[selected-1]} after={queue[selected+1]} visit={visit} editScope={editScope}
             projectSize={entry.scope===start?.scope?start?.dims:undefined}
             busy={busy} wait={wait} onDirty={change} saved={log=>saved(log,false)}/>:
-        entry?<RuleDetail preferPdf={filter.group==="structure"} auditDims={auditDims} openProfile={openProfile} follower={isFollower(inside)?inside:undefined} chooseFollower={role=>{showInside(role);if(role)branch(entry.item.id,true);}} resume={resume?.key===entry.key?resume:undefined} openKit={()=>openKit(entry,"lid")} key={entry.key+":"+entry.entry.stamp+":"+viewRevision(entry)} editScope={editScope} subject={entry} data={data} siblings={siblings}
+        entry?<RuleDetail pdfScope={start?.pdf&&start.id===entry.item.id?start.scope:undefined} preferPdf={filter.group==="structure"} auditDims={auditDims} openProfile={openProfile} follower={isFollower(inside)?inside:undefined} chooseFollower={role=>{showInside(role);if(role)branch(entry.item.id,true);}} resume={resume?.key===entry.key?resume:undefined} openKit={()=>openKit(entry,"lid")} key={entry.key+":"+entry.entry.stamp+":"+viewRevision(entry)} editScope={editScope} subject={entry} data={data} siblings={siblings}
           projectSize={entry.scope===start?.scope?start?.dims:undefined}
           progress={batch?(selected+1)+" / "+queue.length:undefined}
           before={queue[selected-1]} after={queue[selected+1]} advance={!!following} visit={visit} save={saved} guard={guard}

@@ -1,5 +1,7 @@
 import type { MaterialCatalog, PriceRecord } from "./price-library-api";
-import { cabinetName, cabinetShortName } from "./material-zone";
+import { registeredTrial } from "./fixing-layout";
+import type {Directory} from "./mount-directory-data";
+import { cabinetName, cabinetShortName, inZone } from "./material-zone";
 import { describeRule, modes, rulesIn } from "./standard-config";
 import type { SortState } from "./arc/sortable-data-table/sortable-data-table";
 
@@ -53,6 +55,22 @@ export function preferences(key:string,scope:string,privatePrices:boolean) {
     }
   } catch { /* Storage is optional in private windows. */ }
   return {layout,resume};
+}
+
+// These scopes affect the engineering price view only. Never extend the product's targets.
+export function extraTrialModels(p:PriceRecord,info:MaterialCatalog,d?:Directory){
+  if(!d||!p.selectable||!p.meshUrl)return [];
+  return ["AE-101","AE-202"].filter(model=>{
+    if(!info.cabinetIndex[model]?.active||inZone(p,info,model))return false;
+    const scopes=model==="AE-101"?["AE-101:left","AE-101:right"]:[model];
+    return scopes.some(s=>(d.roofSample?.id===p.id&&d.roofSample.scopes.includes(s))||registeredTrial(p,s,d));
+  });
+}
+export function coversTrial(models:string[],info:MaterialCatalog,scope:string){
+  return !!info.cabinetIndex[scope]?.active&&models.some(m=>scope===m||info.cabinetIndex[m]?.parent===scope);
+}
+export function trialLabel(models:string[]){
+  return models.length>1?"单开、双开仅试装":models[0]==="AE-202"?"双开仅试装":models[0]==="AE-101"?"单开仅试装":"";
 }
 
 export function describe(p:PriceRecord,info:MaterialCatalog,scope:string) {

@@ -33,7 +33,7 @@ import {cabinetShortName} from "./material-zone";
 export function Status({row}:{row:Subject}){
   return <span className="mr-state" data-state={row.state}>{states[row.state]}</span>;
 }
-type Props={preferPdf?:boolean;openProfile?:(v:ProfileStart)=>void;resume?:import("./surface-editor").Selection;subject:Subject;data:Data;siblings:Subject[];before?:string;after?:string;advance:boolean;projectSize?:Dims;auditDims?:Dims;
+type Props={pdfScope?:string;preferPdf?:boolean;openProfile?:(v:ProfileStart)=>void;resume?:import("./surface-editor").Selection;subject:Subject;data:Data;siblings:Subject[];before?:string;after?:string;advance:boolean;projectSize?:Dims;auditDims?:Dims;
   follower?:FollowerRole;chooseFollower?:(role?:FollowerRole)=>void;
   progress?:string;openKit?:()=>void;editScope:OpenScope;
   trialSwitch?:{options:{value:string;label:string}[];select:(next:string)=>void};
