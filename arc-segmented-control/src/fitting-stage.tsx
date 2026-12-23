@@ -4,7 +4,7 @@ import {projectMeasure} from "./cabinet-measure";
 import {useWork,type CameraState} from "./ae-workflow";
 import {adjustPose,reviewBase,type Changes} from "./review-pose";
 import {projectHandles} from "./review-handles";
-import {isStructure,structureGroup,braceId} from "./assembly-structure";
+import {isStructure,structureGroup,braceId,stripId} from "./assembly-structure";
 import { selectionPass, type Inspection } from "./assembly-highlight";
 import {buildRig,focusPoint,type Library,type ControlScene} from "./control-rig";
 import {enabled,limitAngles,spin,type Spot} from "./control-layout";
@@ -1008,7 +1008,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         (structural!==old.inspection?.ids[0]||props.inspection?.focus!==old.inspection?.focus)){
       const id=structureGroup(structural);
       home();
-      az=spec.model==="AE-101"&&spec.hinge==="right"?-.32:.32;
+      const row=spec.structure?.panels?.strips?.points[Number(structural.split("#")[1])];
+      const right=spec.model==="AE-101"?spec.hinge==="right":row?.face==="door_right";
+      // See the bearing faces, keeping the opposite open leaf clear of the sight line.
+      const sideAngle=spec.model==="AE-202"?.91:1.16;
+      az=id===stripId&&props.open?(spec.model==="AE-202"&&!row?-.4:right?-sideAngle:sideAngle):spec.model==="AE-101"&&spec.hinge==="right"?-.32:.32;
       pitch=id==="structure/top"?.79:id==="structure/bottom"?-.79:.14;
       closeUp=true;
       if(priorUnit&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
@@ -1185,7 +1189,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     if(surface==="back"&&props.cabinet&&Math.abs(Math.cos(az))<.08)surface=undefined;
     let hit: string | undefined, hand: Hand | undefined;
     while (node) {
-      if(props.assemblySource&&props.spec.structure?.panels&&node.userData.assembly?.startsWith(braceId+"#"))
+      if(props.assemblySource&&props.spec.structure?.panels&&(node.userData.assembly?.startsWith(braceId+"#")||node.userData.assembly?.startsWith(stripId+"#")))
         hit=node.userData.assembly;
       if (node.userData.item&&!(props.inspection&&hit?.startsWith("guide/"))) hit = node.userData.item;
       if (node.userData.control) {
@@ -1299,7 +1303,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if(d.parentHit)props.parentPick?.pick(d.parentHit.id,d.parentHit.at);
       else if(d.windowSide)props.windowPick?.pick(d.windowSide);
       else if(d.board)props.boardView?.pick(d.board);
-      else if(d.hit?.startsWith(braceId+"#"))props.select(d.hit);
+      else if(d.hit?.startsWith(braceId+"#")||d.hit?.startsWith(stripId+"#"))props.select(d.hit);
       else if(props.inspection&&!props.inspection.ruler&&!d.hit&&!d.surface&&!d.hand)props.select("");
     }
     delete canvas.dataset.tool;
@@ -1375,7 +1379,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     cast(event as PointerEvent);
     let o:T.Object3D|null=pickAt(event as PointerEvent)??null;
     while(o){
-      if(o.userData.assembly?.startsWith(braceId+"#")||o.userData.item||o.userData.pick==="l0"||/^v\d+$/.test(o.userData.pick)){props.inspection.locate();break;}
+      if(o.userData.assembly?.startsWith(braceId+"#")||o.userData.assembly?.startsWith(stripId+"#")||o.userData.item||o.userData.pick==="l0"||/^v\d+$/.test(o.userData.pick)){props.inspection.locate();break;}
       o=o.parent;
     }
   };

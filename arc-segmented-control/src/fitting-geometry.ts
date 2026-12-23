@@ -9,7 +9,7 @@ import {seatCrossbar} from "./crossbar-geometry";
 import {memberPositions,seatMatrix,roleOf} from "./surface-sites";
 import {outfitMesh,positionOutfit} from "./outfit-geometry";
 import type { CabinetHole } from "./engineering-api";
-import {braces,frame,hardware,wrapPanel} from "./panel-geometry";
+import {braces,doorStrips,frame,hardware,wrapPanel} from "./panel-geometry";
 import type {Face} from "./panel-layout";
 import { piercedPanel } from "./fitting-panel";
 import { prepareDrive, pinGuide } from "./lock-rig";
@@ -203,6 +203,9 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
   if (!useCad) previewBody(base, spec, linked);
   else for (const part of source.parts) {
     if(linked && part.id?.startsWith("hinge_"))continue;
+    // A saved cabinet can be the background of a changed draft. Render the
+    // current plan once on its door pivot, never both it and the archived strip.
+    if(spec.structure?.panels&&part.id?.startsWith("strip_"))continue;
     if (!part.vertices || !part.triangles || part.accessoryId || part.trialFit) continue;
     const hand = part.group === "door_right" ? "right" : part.group === "door" ? (spec.model === "AE-101" ? spec.hinge : "left") : undefined;
     const door = hand && doors[hand];
@@ -225,6 +228,7 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     const target=f==="door"?doors[spec.model==="AE-202"?"left":spec.hinge]:f==="door_right"?doors.right:base;
     const layer=frame(spec,f);
     hardware(layer,spec,cfg,f);
+    if(f==="door"||f==="door_right")doorStrips(layer,spec,f);
     if(layer.children.length)target?.add(layer);
   }
   return { base, doors };

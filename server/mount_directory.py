@@ -229,7 +229,9 @@ def directory(db, company):
     lock_brace = lock_brace_registered(db, company)
     joint = hinge_joint_registered(db, company)
     foam = foam_for(db, company, True)
+    from mount_stud_rule import door_strip_registered
     brace = door_brace_registered(db, company)
+    strip = door_strip_registered(db, company) if brace else None
     wall = wall_registered(db, company)
     from mount_stud_rule import base_window_registered
     windows = base_window_registered(db, company)
@@ -247,6 +249,7 @@ def directory(db, company):
                 **({"hingeJointRule": joint} if joint else {}),
                 **({"lockBraceRule": lock_brace} if lock_brace else {}),
                 **({"doorBraceRule": brace} if brace else {}),
+                **({"doorStripRule": strip} if strip else {}),
                 **({"earthRule": earth_rule} if earth_rule else {}),
                 **({"innerPostRule": inner_rule} if inner_rule else {}),
                 registry=registry.library(reviews.catalog.catalog(db, company), models),

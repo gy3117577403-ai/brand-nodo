@@ -28,7 +28,7 @@ def number(x, lo, hi):
 
 
 def options(raw):
-    need(isinstance(raw,dict) and raw.keys()-{"approved","braceRevision"} == DEFAULT.keys(), MESSAGE)
+    need(isinstance(raw,dict) and raw.keys()-{"approved","braceRevision","strips"} == DEFAULT.keys(), MESSAGE)
     b, lock, vents = (raw[k] for k in ("brace","lock","vents"))
     need(isinstance(b,dict) and b.keys()-{"seam"}==RULE["brace"].keys(), MESSAGE)
     need(isinstance(lock,dict) and lock.keys()-{"drive","keeper","followAssembly"}==RULE["lock"].keys(), MESSAGE)
@@ -65,6 +65,14 @@ def options(raw):
         need(not (v["model"]==5 and v["kit"]=="filter" and v["cut"]), "国产 9802 单独滤网不加工。")
         out["vents"].append(dict(v,x=number(v["x"],0,100),z=number(v["z"],0,100),bore=bore))
     # Hand selection owns the existing pair, never a second assembly or priced item.
+    if "strips" in raw:
+        strips = raw["strips"]
+        need(isinstance(strips,dict) and set(strips)=={"revision","rows"}
+             and type(strips["revision"]) is int and strips["revision"]>0
+             and isinstance(strips["rows"],list) and 1<=len(strips["rows"])<=2
+             and all(isinstance(row,list) and len(row)<=400 and all(type(k) is int and abs(k)<=400 for k in row)
+                     for row in strips["rows"]) and any(strips["rows"]), "请核对门安装条的门扇与孔排。")
+        out["strips"] = strips
     if "braceRevision" in raw:
         revision = raw["braceRevision"]
         need(type(revision) is int and revision == material_fittings.AE_PROFILE["doorBraceRule"]["revision"],
@@ -194,6 +202,64 @@ def hits_rod_end(sheet, lock, bounds):
         if overlap(bounds,(u-half,min(z,stop),u+half,max(z,stop)),.5):
             return True
     return False
+
+
+def strip_layout(sheet, core, request, brace, manual, locks, groups, parts, drive, issues):
+    """Rows are offsets from the nearest common pair of brace holes, lower on ties."""
+    spec, rule, base = sheet["spec"], core.get("doorStripRule"), core.get("doorBraceRule")
+    dual = spec["model"]=="AE-202"
+    scope = "AE-202" if dual else "AE-101:"+spec["hinge"]
+    need(rule and base and request["revision"]==rule["revision"] and scope in rule["scopes"]
+         and base["pitch"]==rule["pitch"], "当前门安装条版次与弯角件不匹配，请重新选配。")
+    width,height = dims(spec,"door")
+    pitch,half = rule["pitch"],rule["width"]/2
+    left = brace["inset"]+base["holeOffset"]
+    right = width-brace.get("seam",brace["inset"]+(base["seamExtra"] if dual else 0))-base["holeOffset"]
+    start,stop = left-rule["end"],right+rule["end"]
+    length = round(stop-start,6)
+    n = max(0,floor((length-2*rule["minMargin"])/pitch)+1)
+    if length<2*rule["relief"]+2*rule["radius"] or not n or not brace["count"]:
+        issues.append("门安装条缺少可用孔位，请调整弯角件。")
+    if len(request["rows"]) != (2 if dual else 1):
+        issues.append("请按当前柜型重新选择门安装条的门扇。")
+    points = []
+    occupied = list(occupied_boxes(sheet,parts))
+    occupied += [(g["face"],g["bounds"],g["name"]) for g in groups]
+    occupied += [(h["face"],box(h),"门板开孔") for h in manual if h["face"].startswith("door")]
+    if drive:
+        u,r = drive["u"],RULE["gear"]["reach"]
+        occupied.append(("door_right" if dual else "door",[u-r,drive["lower"]["end"],u+r,drive["upper"]["end"]],"MS830 传动"))
+    count=brace["count"]
+    mid=(count-1)//2
+    for leaf, rows in enumerate(request["rows"]):
+        face = "door_right" if leaf else "door"
+        if len(set(rows))!=len(rows):
+            issues.append("门安装条占用了同一排孔，请上下错开。")
+        for offset in rows:
+            index = mid+offset
+            if not 0<=index<count:
+                issues.append("门安装条超出弯角件排孔范围，请向中间移动。")
+                continue
+            z = round(height/2+(index-(count-1)/2)*pitch,6)
+            box2d = [start,z-half,stop,z+half]
+            if min(start,width-stop,z-half,height-z-half)<23:
+                issues.append("门安装条进入门板折边或密封带。")
+            for side,bounds,name in occupied:
+                if face==side and overlap(box2d,bounds):
+                    issues.append("门安装条与"+name+"重叠，请换一排孔。")
+            for lock in locks:
+                if lock.get("face")!=face or "u" not in lock:
+                    continue
+                u,v=lock["u"],lock["y"]
+                large=lock["kind"]=="MS821"
+                extent=62 if large else 19
+                if (overlap(box2d,(u-19,v-extent,u+19,v+extent)) or
+                    large and (start<u+12 and stop>u-12 or hits_rod_end(sheet,lock,box2d))):
+                    issues.append("门安装条与"+lock["kind"]+" 锁具或锁杆重叠，请调整位置。")
+            points.append(dict(face=face,step=offset,row=index+1,z=z))
+    return dict(revision=rule["revision"],length=length,span=round(right-left,6),start=round(start,6),
+                count=n,first=round((length-(n-1)*pitch)/2,6),points=points,perUnit=len(points),
+                low=-mid,high=count-1-mid,seat=core["gauge"]["door"]+base["depth"])
 
 
 def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
@@ -390,8 +456,8 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
             kits[t["name"]+" 过滤网"]+=2 if idx==5 and kit=="pair" else 1
         if kit!="filter":
             kits[t["fan"]+" 风机"]+=1
-        parts=[dict(type="rectangle",face=face,u=u,v=v,width=a,height=a)]
-        parts.extend(dict(type="circle",face=face,diameter=row["bore"],u=round(u+i*g,6),v=round(v+j*g,6))
+        vent_cuts=[dict(type="rectangle",face=face,u=u,v=v,width=a,height=a)]
+        vent_cuts.extend(dict(type="circle",face=face,diameter=row["bore"],u=round(u+i*g,6),v=round(v+j*g,6))
                      for i in (-1,1) for j in (-1,1))
         r=g+max(5,row["bore"]/2)
         if kit!="filter" and face in ("back","left","right"):
@@ -412,7 +478,8 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
                     issues.append("通风件 "+str(n+1)+" 与横装侧支承重叠")
         if drive and face==door and overlap(rect,(u-r,v-r,u+r,v+r),.5):
             issues.append("通风件 "+str(n+1)+" 与 MS830 传动重叠")
-        append(face,t["name"]+" · "+str(n+1),[u,v],[u-r,v-r,u+r,v+r],parts,idx in (2,5),True,enabled=row["cut"] and not (idx==5 and kit=="filter"))
+        append(face,t["name"]+" · "+str(n+1),[u,v],[u-r,v-r,u+r,v+r],vent_cuts,idx in (2,5),True,enabled=row["cut"] and not (idx==5 and kit=="filter"))
+    strips = strip_layout(sheet,core,cfg["strips"],brace,manual,locks,groups,parts,drive,issues) if cfg.get("strips") else None
     if issues:
         # Keep the drawing datums for editing but withhold the entire conflicting cut set.
         holes=[]
@@ -429,7 +496,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     else:
         token=""
     return dict(**({"drive":drive} if drive else {}),config=cfg,double=dual,mirror=not dual and spec.get("hinge")=="right",
-                brace=brace,
+                brace=brace,**({"strips":strips} if strips else {}),
                 groups=groups,holes=openings.normalize(holes),issues=list(dict.fromkeys(issues)),
                 kits=[dict(name=k,perUnit=v,unit="件") for k,v in kits.items()],
                 check=token,pending=reviews if token!=cfg.get("approved","") else [])
@@ -444,6 +511,10 @@ def describe(plan):
     location = (f'铰链侧 / 锁侧中线 {b["inset"]:g} / {b["seam"]:g}' if "seam" in b
                 else f'中线距门边 {b["inset"]:g}')
     data=[f'弯角件 长 {b["length"]:g} · {location} · 端孔 Ø{b["endBore"]:g}{pending}']
+    if plan.get("strips"):
+        rail=plan["strips"]
+        data.append(f'门安装条 {rail["length"]:g} mm · {rail["perUnit"]} 根 · 孔排 '+
+                    "、".join(("右门" if p["face"]=="door_right" else "左门" if plan["double"] else "")+str(p["row"]) for p in rail["points"]))
     faces=dict(door="左门" if plan.get("double") else "门板",door_right="右门",
                left="左侧板",right="右侧板",back="背板")
     if plan.get("mirror"):
@@ -475,6 +546,11 @@ def controls(sheet,core,manual,parts,locks):
     if drive:
         u,r=drive["u"],RULE["gear"]["reach"]
         boxes.append((drive["face"],[u-r,drive["lower"]["end"],u+r,drive["upper"]["end"]],"MS830 传动"))
+    strip=core["panels"].get("strips")
+    if strip:
+        half=core["doorStripRule"]["width"]/2
+        a=strip["start"]
+        boxes.extend((p["face"],[a,p["z"]-half,a+strip["length"],p["z"]+half],"门安装条") for p in strip["points"])
     work=ae_controls.plan(sheet,core,manual,locks,boxes,attached)
     core["controls"]=work
     return work
@@ -510,6 +586,8 @@ def apply(payload, sheet, value, initial):
         data["holes"]=[]
         return
     if "structureMachining" in params:
+        if data.get("strips"):
+            params["structureMachining"]["strips"]=dict(data["strips"],rule=value["doorStripRule"])
         params["structureMachining"]["brace"]={k:data["brace"][k] for k in ("inset","end","seam") if k in data["brace"]}
     if data["holes"] and not value["issues"]:
         params["fixingHoleIds"]=[h["id"] for h in data["holes"]]

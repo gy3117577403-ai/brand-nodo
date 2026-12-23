@@ -213,6 +213,7 @@ def plan(sheet, config, manual=(), stock=None):
                 wrap=wrap, gauge=gauge, recommended=recommended, sizing=sizing(spec, wrap, panel, door_rule),
                 **({"outerDoorRule":door_rule} if door_rule else {}),
                 **({"doorBraceRule":sheet["doorBraceRule"]} if sheet.get("doorBraceRule") else {}),
+                **({"doorStripRule":sheet["doorStripRule"]} if sheet.get("doorStripRule") else {}),
                 **({"lockBraceRule":sheet["lockBraceRule"]} if sheet.get("lockBraceRule") else {}),
                 locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z],
                 pad=pad, slots=slots, issues=list(dict.fromkeys(faults)),
@@ -327,6 +328,22 @@ def verify_mesh(model, params):
     def check(v, target):
         if not math.isclose(v,target,abs_tol=.09):
             raise ValueError("安装板或焊点位置不符。")
+    strips=plan.get("strips",{})
+    if {k for k in parts if k.startswith("strip_")}!={f"strip_{i}" for i,_ in enumerate(strips.get("points",()))}:
+        raise ValueError("门安装条数量与配置不一致。")
+    for i,row in enumerate(strips.get("points",())):
+        ident=f"strip_{i}"
+        r=strips["rule"]
+        a,b,c=bounds(ident)
+        x=2.5+strips["start"]+strips["length"]/2
+        check(sum(a)/2,params["width"]-x if row["face"]=="door_right" else x)
+        check(a[1]-a[0],strips["length"])
+        check(b[1],strips["seat"]+r["thickness"])
+        check(b[1]-b[0],r["depth"])
+        check(c[1]-c[0],r["width"])
+        check(sum(c)/2,3+row["z"])
+        if parts[ident]["group"]!=row["face"]:
+            raise ValueError("门安装条所在门扇与规则不一致。")
     for i, (x,z) in enumerate(plan["studs"]):
         a, b, c = bounds(f"stud_{i}")
         check(sum(a)/2,x)

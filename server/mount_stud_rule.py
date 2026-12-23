@@ -209,6 +209,20 @@ def register_lock_brace(db, company, actor, now):
     return _register_structure(db, company, actor, now, rule, lock_brace_registered)
 
 
+def door_strip_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["doorStripRule"], "门安装条")
+
+
+def register_door_strip(db, company, actor, now):
+    rule = AE_PROFILE["doorStripRule"]
+    brace = door_brace_registered(db, company)
+    need(brace and rule["scopes"] == brace["scopes"] and rule["pitch"] == brace["pitch"] == 25
+         and rule["end"] * 2 + 461 == 477 and rule["defaultRows"] == [0]
+         and rule["slotWidth"] > brace["bore"] and rule["relief"] > rule["end"] + brace["width"],
+         "请先核对弯角件版次和安装条固定槽。", 409)
+    return _register_structure(db, company, actor, now, rule, door_strip_registered)
+
+
 def register_door_brace(db, company, actor, now):
     rule = AE_PROFILE["doorBraceRule"]
     # These dimensions are fixed by the existing formed part and the flat pattern.

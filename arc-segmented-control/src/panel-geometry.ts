@@ -40,6 +40,38 @@ export function wrapPanel(parent:T.Group,s:Spec,f:Face,t:number,color:string){
   surf.userData.surface=m.userData.surface=physical(s,f);
   parent.add(surf);
 }
+// Same bearing plane, rounded ends, through slots, hole row and returns as the CAD solid.
+export function doorStrips(parent:T.Object3D,s:Spec,face:Face){
+  const plan=s.structure?.panels?.strips,r=s.structure?.doorStripRule;
+  if(!plan||!r||plan.length<=2*r.relief||!plan.count)return;
+  const {length:L,start,seat}=plan,t=r.thickness,w=r.width,h=w/2,a=r.radius;
+  for(const [index,point] of plan.points.entries()){
+    if(point.face!==face)continue;
+    const row=new T.Group();
+    row.userData.assembly="structure/door/strip#"+index;
+    row.position.set(start,seat+t,point.z);
+    const q=new T.Shape();
+    q.moveTo(a,-h);
+    q.absarc(L-a,-h+a,a,-Math.PI/2,0,false);
+    q.absarc(L-a,h-a,a,0,Math.PI/2,false);
+    q.absarc(a,h-a,a,Math.PI/2,Math.PI,false);
+    q.absarc(a,-h+a,a,Math.PI,Math.PI*1.5,false);
+    q.closePath();
+    for(const x of [r.end,L-r.end]){
+      const path=new T.Path(),radius=r.slotWidth/2,d=(r.slot-r.slotWidth)/2;
+      path.absarc(x+d,0,radius,Math.PI/2,-Math.PI/2,true);
+      path.absarc(x-d,0,radius,-Math.PI/2,-Math.PI*1.5,true);
+      path.closePath();
+      q.holes.push(path);
+    }
+    for(let j=0;j<plan.count;j++)
+      q.holes.push(new T.Path().absarc(plan.first+j*r.pitch,0,r.bore/2,0,Math.PI*2,true));
+    const geo=new T.ExtrudeGeometry(q,{depth:t,bevelEnabled:false,curveSegments:16});
+    solid(row,geo.rotateX(Math.PI/2),"#819eaa",0,0,0,true);
+    for(const k of [-1,1])block(row,L-2*r.relief,r.depth-t,t,"#708b99",L/2,-(r.depth+t)/2,k*(w-t)/2);
+    parent.add(row);
+  }
+}
 export function braces(parent:T.Object3D,s:Spec,cfg:PanelSettings,active="",invalid=false){
   const r=s.structure?.doorBraceRule??braceStandard;
   const {inset,length,count,first,seam}=doorBraces(s.height,s.model==="AE-202",r,cfg.brace);

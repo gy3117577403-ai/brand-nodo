@@ -1,5 +1,6 @@
 import {pickedJoint} from "./purchase-selection";
 import {pickedFoam} from "./cabinet-foam";
+import {pickedStrip} from "./door-strip";
 import {pickedBrace} from "./cabinet-brace";
 import {bottomPart} from "./cabinet-entry-standard";
 import { followTask } from "./work-progress";
@@ -1224,7 +1225,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
-          <CabinetParts joint={pickedJoint(reviewSheet?.hingePlan)} foam={pickedFoam((visibleDraft??spec).model,(visibleDraft??revision)?.assemblyOptions?.foamRevision,
+          <CabinetParts strip={pickedStrip(reviewSheet?.structurePlan)} joint={pickedJoint(reviewSheet?.hingePlan)} foam={pickedFoam((visibleDraft??spec).model,(visibleDraft??revision)?.assemblyOptions?.foamRevision,
             reviewSheet?.linkage?.settings.foamRule)} brace={pickedBrace((visibleDraft??spec).model,+(visibleDraft??spec).dimensions.height,
             (visibleDraft??revision)?.fixingSettings?.structure?.panels,reviewSheet?.structurePlan?.doorBraceRule)} wall={reviewSheet?.fixingPlan?.wallRule} lifting={reviewSheet?.fixingPlan?.liftingRule} bottom={bottomPart((visibleDraft??revision)?.fixingSettings?.structure?.entry,
             (visibleDraft??spec).model,+(visibleDraft??spec).dimensions.width)} pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft,roofMount,apply:edit}:undefined}

@@ -170,6 +170,24 @@ def formed_bottom(shape, config):
     return shape
 
 
+def door_strip(item):
+    """Build one horizontal strip in the hinge-side frame. The face bears on the braces."""
+    r=item["rule"]
+    t,w,L = r["thickness"],r["width"],item["length"]
+    face=bd.RectangleRounded(L,w,r["radius"]).face()
+    holes=[bd.Circle(r["bore"]/2).face().translate((item["first"]+i*r["pitch"]-L/2,0,0))
+           for i in range(item["count"])]
+    holes.extend(bd.SlotOverall(r["slot"],r["slotWidth"]).face().translate((x,0,0))
+                 for x in (-item["span"]/2,item["span"]/2))
+    face=face.cut(*holes)
+    body=bd.Solid.extrude(face,(0,0,t))
+    # The two tabs leave the ends free for the mounting screws.
+    for y in (-w/2,w/2-t):
+        flange=bd.Solid.make_box(L-2*r["relief"],t,r["depth"]-t)
+        body=body.fuse(flange.translate((-L/2+r["relief"],y,t)))
+    return body.clean().rotate(bd.Axis.X,90)
+
+
 def models(module):
     original, ids, flat = module.build_parts, module.part_ids, module.flat
 
@@ -177,7 +195,8 @@ def models(module):
         base = ids(p)
         if not plan(p):
             return base
-        return [i for i in base if not i.startswith("stud_")] + [f"stud_{i}" for i in range(len(plan(p)["studs"]))]
+        members = [i for i in base if not i.startswith("stud_")] + [f"stud_{i}" for i in range(len(plan(p)["studs"]))]
+        return members + [f"strip_{i}" for i,_ in enumerate(plan(p).get("strips",{}).get("points",()))]
 
     def build(p, only=None):
         if not plan(p):
@@ -188,7 +207,7 @@ def models(module):
         ts = thicknesses(p)
         wrap = ts["wrap"]
         wanted = set(part_ids(p) if only is None else only)
-        basic = {i for i in wanted if i != "mount" and not i.startswith(("stud_", "earth_"))}
+        basic = {i for i in wanted if i != "mount" and not i.startswith(("stud_", "earth_", "strip_"))}
         b = brace_spec(p)
         braces = sorted(i for i in basic if b and i.startswith("brace_"))
         basic.difference_update(braces)
@@ -200,6 +219,22 @@ def models(module):
             floor = next(u for u in parts if u["id"] == "bottom")
             floor["shape"] = named(formed_bottom(floor["shape"],plan(p)["formedEntry"]),
                                    "bottom",floor["color"])
+        strips=plan(p).get("strips")
+        if strips and any(k.startswith("strip_") for k in wanted):
+            body=door_strip(strips)
+            r=strips["rule"]
+            x=2.5+strips["start"]+strips["length"]/2
+            color=(.49,.63,.68)
+            for i,row in enumerate(strips["points"]):
+                ident=f"strip_{i}"
+                if ident not in wanted:
+                    continue
+                shape=body.translate((w-x if row["face"]=="door_right" else x,
+                                      strips["seat"]+r["thickness"],row["z"]+3))
+                if not shape.is_valid or len(shape.solids())!=1:
+                    raise ValueError("门安装条实体无效")
+                parts.append(dict(id=ident,name=r["name"],code=r["code"],thickness=r["thickness"],
+                                  group=row["face"],color=color,explode=[0,-80,0],shape=named(shape,ident,color)))
         if braces:
             from geometry import bracket
             dual = p["configuration"]["kind"]=="double"
@@ -286,7 +321,14 @@ def modular(module):
     module.faces = faces
     original = module.keys
     def keys(p, include_schedule=True):
-        out = original(p,include_schedule)
+        strips=(plan(p) or {}).get("strips")
+        if strips:
+            # Legacy dependency tables only enumerate stock sheets.
+            base=dict(plan(p))
+            base.pop("strips")
+            out=original(dict(p,structureMachining=base),include_schedule)
+        else:
+            out = original(p,include_schedule)
         if not plan(p):
             return out
         from incremental import digest
@@ -329,6 +371,11 @@ def modular(module):
         for key in ("wrap", "top", "bottom", "mount", "door", "door_right", "brace"):
             if "formed_"+key in drawings:
                 drawings["formed_"+key] = digest([drawings["formed_"+key], "native-mass-v1", p.get("materials")])
+        if strips:
+            for i,row in enumerate(strips["points"]):
+                ident=f"strip_{i}"
+                parts[ident]=digest([ident,strips,row,p["width"]])
+                out["placements"][ident]=[0,0,0]
         out["projections"]["assembly"] = digest(parts)
         drawings["body_weld"] = digest([drawings["body_weld"],[parts[i] for i in weld_members(p,"body_weld")]])
         drawings["assembly"] = digest([drawings["assembly"],plan(p)])

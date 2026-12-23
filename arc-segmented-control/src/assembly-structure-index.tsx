@@ -26,6 +26,7 @@ export function StructureIndex({data,list,filter,begin,update}:{data:Data;list:S
     [d.wallRule,"三款壁挂件","背板","壁挂",d.wallRule?.revision===2?"上下 / 左右安装 · 四角原孔 · 小壁挂件待核":"小壁挂件对应关系待核"],
     [d.outerDoorRule,"外门板","柜门","门缝","板厚、门缝及开启顺序"],
     [d.lockBraceRule,"门锁与弯角件","柜门","门锁与弯角件","MS813 / MS821 · 锁位与两侧边距"],
+    [d.doorStripRule,"门安装条","门板内侧","门安装条","两列孔距 + 16 mm · 沿弯角件每 25 mm 调位"],
     [d.doorBraceRule,"弯角件","门板内侧","弯角件","Ø6 端孔待核"],
     [d.foamRule,"R6 密封条","门板内侧","密封条","外角和双门中缝待核"],
     [d.foamRule?.meeting,"双开中缝密封条","双门中缝","密封条",d.foamRule?.meeting?.leftOpen?"左右门三边 · 搭边纵条待核":d.foamRule?.meeting?.rightOpen?"右门三边 · 端部衔接待核":"右门留边 15 mm · 纵条衔接待核"],

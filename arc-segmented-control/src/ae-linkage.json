@@ -163,6 +163,13 @@
     },
     "source":"AE 门板焊接图及 2026-12-23 锁具定位确认。锁芯按成品门边计，弯角件量至近边。单门小锁横向扣侧框，双门小锁扣上下框。实物配合与开孔另核。"
   },
+  "doorStripRule":{
+    "family":"ae/door/strip","revision":1,"name":"门安装条","code":"FJ.AE.AZT.477",
+    "scopes":["AE-101:left","AE-101:right","AE-202"],
+    "material":"镀锌板","width":25,"depth":10,"thickness":2,"end":8,"relief":23,
+    "slot":10,"slotWidth":6.8,"pitch":25,"bore":4.2,"minMargin":26,"radius":3,
+    "defaultRows":[0],"center":"lower","source":"FJ.AE.AZT.477 成形图与展开图，横装在同扇门两根弯角件上。"
+  },
   "doorBraceRule":{
     "family":"ae/door/brace","revision":1,"name":"弯角件","code":"FJ.WJJ",
     "scopes":["AE-101:left","AE-101:right","AE-202"],

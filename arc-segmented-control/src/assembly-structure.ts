@@ -8,6 +8,7 @@ import profile from "./ae-linkage.json" with {type:"json"};
 export const pinId="structure/hinge-pin";
 export const tubeId="structure/hinge-tube";
 export const fixingId=(mount:Mount)=>"structure/fixing/"+encodeURIComponent(mount.id);
+export const stripId="structure/door/strip";
 export const doorId="structure/door",braceId=doorId+"/brace",wrapId="structure/wrap";
 export const structureGroup=(target:string)=>target.split("#",1)[0];
 export const isStructure=(target:string)=>target.startsWith("structure/");
@@ -48,6 +49,15 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
     rows.push({id:braceId,parent:doorId,name:r.name,source:custom?"自选":"标配",unit:"根",count,through:true,fields,
       positions:dual?["左门铰链侧","左门中缝侧","右门中缝侧","右门铰链侧"]:["铰链侧","锁侧"],
       labels:dual?["左外","左内","右内","右外"]:undefined});
+  }
+  const strip=panel?.strips,rule=p.doorStripRule;
+  if(strip&&rule){
+    const {span,points,count}=strip;
+    rows.push({id:stripId,parent:doorId,name:rule.name,source:"自选",unit:"根",count:points.length,through:true,
+      fields:[["两端槽距",mm(span)],["中间排孔",count+" × Ø"+rule.bore+" · "+mm(rule.pitch)],
+        ["固定槽",rule.slot+" × "+mm(rule.slotWidth)]],
+      positions:points.map(row=>(dual?row.face==="door"?"左门 · ":"右门 · ":"")+"第 "+row.row+" 排 · 距门底 "+mm(row.z)),
+      labels:points.map((_,i)=>String(i+1))});
   }
   rows.push(board("wrap","围板","背面及左右两侧",p.wrap),
     board("top","顶板","箱体顶部",p.panel.top),board("bottom","底板","箱体底部",p.panel.bottom));
@@ -96,6 +106,7 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
 export function cadTarget(id:string,dual:boolean,right:boolean){
   if(id==="wrap"||id==="top"||id==="bottom"||id==="mount")return "structure/"+id;
   if(id==="door"||id==="door_right")return structureSlot(doorId,id==="door_right"?1:0);
+  if(/^strip_[0-9]+$/.test(id))return structureSlot(stripId,Number(id.slice(6)));
   if(/^brace_(left|right)(_right)?$/.test(id)){
     const side=id.startsWith("brace_right")?1:0;
     return structureSlot(braceId,dual&&id.split("_").length===3?3-side:side);

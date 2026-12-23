@@ -20,6 +20,8 @@ def number(n):
 
 
 def group_key(key):
+    if key.startswith("strip_"):
+        return "strip"
     if key.startswith("brace"):
         return "brace"
     if key.startswith(("stud_", "earth_")):
@@ -194,6 +196,13 @@ def build_bill(request, mesh, scene):
         mat = " · ".join(filter(None, (material.get("name"),material.get("grade"))))
         size = " × ".join(f"{round(b-a,2):g}" for a,b in zip(lo,hi))+" mm"
         code = p.get("code") or ""
+        if group=="strip":
+            strips=core["panels"]["strips"]
+            rule=core["doorStripRule"]
+            if abs(hi[0]-lo[0]-strips["length"])>.01:
+                raise ValueError("门安装条长度与弯角件孔距不符")
+            mat=rule["material"]
+            code=rule["code"]
         bought_tube = group == "tube" and "25" in name
         if bought_tube and any(r["code"] == "30209000002" for r in sheet["rows"]):
             parts[ident] = p
@@ -209,7 +218,7 @@ def build_bill(request, mesh, scene):
             # Origin is not a fabrication dimension. Slots and through cuts are.
             x,z = core.get("origin", [lo[0],lo[2]])
             ref = [core.get("folded"),sorted((round(px-x,3),round(pz-z,3)) for px,pz in core.get("studs",[]))]
-        if group not in ("stud","tube") and (group!="brace" or p.get("holes")):
+        if group not in ("strip","stud","tube") and (group!="brace" or p.get("holes")):
             shape = sorted(tuple(round(x-o,3) for x,o in zip(v,lo)) for v in p["vertices"])
             ref = [ref,shape]
         mark = fingerprint([code,mat,size,ref])
@@ -226,6 +235,9 @@ def build_bill(request, mesh, scene):
                       code, size, mat, 0, "根" if group=="stud" or (group=="brace" and trial) else "件",
                       "结构",group_name,note,
                       mark=mark, part=group)
+            if group=="strip":
+                row.update(name=rule["name"],area="门板",unit="根",source="手选",note="随弯角件孔距 · 紧固件待核",
+                           spec=f'{strips["length"]:g} × {rule["width"]} × {rule["depth"]} mm · t{rule["thickness"]}')
             if group=="tube" and joint:
                 if abs(hi[2]-lo[2]-joint["length"]) > .01:
                     raise ValueError("动铰链管长度与试装规则不符")

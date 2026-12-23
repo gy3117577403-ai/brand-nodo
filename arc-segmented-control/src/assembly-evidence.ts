@@ -18,6 +18,7 @@ const builtins:Record<string,string>={
   "ae/bottom/flat-entry":"螺柱方向与密封件待核，双开带底座仅核空间",
   "ae/door/foam":"R6 与转角，双开中缝仍待核",
   "ae/door/foam-seam":"中缝侧 15 mm 与左门搭边纵条待核",
+  "ae/door/strip":"横装 · 随弯角件孔距，固定件待核",
   "ae/door/brace":"长度与排孔 · Ø6 端孔待核",
   "ae/door/outer":"门缝、板厚和开启顺序",
   "ae/box-weld/m8":"按柜宽分档 · 安装板宽度基准待核",
@@ -96,7 +97,7 @@ export function summarize(rows:Proof[],detail:string):Proof{
   return proof(worst,detail);
 }
 export function chosenProof(e:CabinetEntry,scope:string,saved:Proof|undefined,roof?:Directory["roofSample"]):Proof{
-  const rule=e.plinth??e.brace?.rule??e.foam?.rule??e.bottom?.rule??(e.lift?.revision===2?e.lift:undefined);
+  const rule=e.plinth??e.strip?.rule??e.brace?.rule??e.foam?.rule??e.bottom?.rule??(e.lift?.revision===2?e.lift:undefined);
   if(e.installed&&e.installed.version!==e.p.version)return proof("pending","已装版本与库内版本不同");
   if(e.foam&&scope==="AE-202"&&(!e.foam.rule.meeting||structureProof(e.foam.rule.meeting,scope).grade!=="trial"))
     return proof("pending","双开中缝规则需核对");

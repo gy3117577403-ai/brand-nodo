@@ -60,7 +60,7 @@ export function selectionPass(){
       const target=o.userData.assembly;
       if(target){
         const group=structureGroup(target);
-        const main=structure===group||structure===target;
+        const main=structure===group||structure===target||state.ids.includes(target);
         if(main||!state.isolate&&state.hover===group)add(o,main?violet:hover,main);
         return;
       }
