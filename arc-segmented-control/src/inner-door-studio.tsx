@@ -11,6 +11,7 @@ import {planAssembly} from "./assembly-layout";
 import {checkDoorClearance} from "./lock-clearance";
 import {blank,contact} from "./fastening-layout";
 import {innerTravel} from "./inner-door-geometry";
+import {plan as controlPlan} from "./control-layout";
 import {offsetOf,postMeshIssue} from "./inner-post-rule";
 import {postRuleOf,type InnerPostRule,inner,innerAvailable,innerDefault,innerMount,partName,previewInner,type InnerConfig,type InnerView} from "./inner-door-layout";
 import type {Sheet} from "./bom-data";
@@ -58,7 +59,9 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   const link=source.linkage!;
   const previous=sheet?.fixingPlan?.innerDoor;
   const fixing:Fixing=source.fixingPlan?.settings??link.settings.fixing??defaultFixing;
-  const [base,reset]=useState(previous?.config??fixing.innerDoor??innerDefault);
+  const paired=source.structurePlan?.controls?.config.leaves[0]?.stopR1;
+  const [base,reset]=useState<InnerConfig>(previous?.config??fixing.innerDoor??(paired
+    ?{...innerDefault,hand:spec.hinge==="left"?"right":"left"}:innerDefault));
   const [cfg,update]=useState(base);
   const [version,setVersion]=useState(link.revision);
   const opener=useRef(document.activeElement);
@@ -74,7 +77,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   const interior=source.fixingPlan?.interior;
   const outside=useMemo(()=>assembly??(refreshing?[]:planAssembly(source,records,[],false,spec.gauge).mounts),
     [assembly,source,records,spec.gauge,refreshing]);
-  const {mounts,parts,plan,travel}=useMemo(()=>{
+  const {mounts,parts,plan,travel,trialSpec}=useMemo(()=>{
     const catalog=records.filter(innerAvailable);
     const plan=previous&&(!editable||positionOnly&&!previous.complete)?previous:
       previewInner(spec,cfg,catalog,previous,interior,postRuleOf(source));
@@ -86,7 +89,16 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
     }):[];
     const mounts=[...outside.filter(m=>!m.inner).map(m=>({...m})),...parts];
     checkDoorClearance(mounts,spec);
-    return {plan,mounts,parts,travel:innerTravel(spec,plan,interior,ground,source)};
+    const core=source.structurePlan,fixture=source.fixingPlan;
+    let trial=source,trialSpec=spec;
+    if(core?.controls&&fixture&&editable&&plan.complete&&plan.fits){
+      trial={...source,fixingPlan:{...fixture,innerDoor:plan}};
+      const controls=controlPlan(spec,core.controls.config,trial,[],mounts);
+      const structure={...core,controls};
+      trial={...trial,structurePlan:structure};
+      trialSpec={...spec,structure};
+    }
+    return {plan,mounts,parts,trialSpec,travel:innerTravel(trialSpec,plan,interior,ground,trial)};
   },[spec,cfg,records,outside,interior,editable,positionOnly,previous,source,sheet]);
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
   const missing=plan.fits&&parts.length!==plan.parts.length;
@@ -143,7 +155,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
         <section className="fit-main" inert={busy}>
           <CabinetBar spec={spec} single update={sheet?undefined:s=>{scrub(0);setSpec(s);}}/>
           <div className="fit-work">
-            <FittingStage spec={spec} mounts={mounts} assets={assets} selected={selected} compact automatic
+            <FittingStage spec={trialSpec} mounts={mounts} assets={assets} selected={selected} compact automatic
               open={open} setOpen={outer} onOuterReady={setReady}
               innerView={{mode,angle:actual,pivot:plan.pivot}}
               select={id=>{const m=parts.find(m=>m.id===id);if(m)select(m.material.code);}}/>
@@ -175,6 +187,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
             </div>
             {r&&<div className="inner-rule" role="status">
               <div><strong>焊点距柜前 {cfg.recess+offsetOf(r)} mm</strong><span>进深待核</span></div>
+              <small>模拟轴距柜前 {plan.pivot[1]} mm · 铰链及轴位待核</small>
               <small>内门 {cfg.recess} + 折边 {r.fold} + 间隙 {r.gap} + 孔位 {r.slotDepth}</small>
               <small>距柜底 {r.edge+r.postEnd} / {spec.height/2} / {spec.height-r.edge-r.postEnd} mm</small>
               <details><summary>Z 形立柱 · {r.postDepth} × {r.postWidth} × {r.lip}</summary>

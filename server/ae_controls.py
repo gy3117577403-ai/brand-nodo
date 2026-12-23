@@ -16,6 +16,7 @@ from workspace_common import encoded, need
 PROFILE = AE_PROFILE["controls"]
 STAY = AE_PROFILE["stayRule"]
 HEADER = AE_PROFILE["headerFit"]
+INNER_GUIDE = AE_PROFILE["innerDoor"]["guide"]
 FRONT = AE_PROFILE["structure"]["slot"]["front"]
 
 
@@ -23,10 +24,10 @@ class StayInterference(ValueError):
     """A generated top must clear the moving pin as well as the slotted arm."""
 
 
-def header_issue(dual, thickness, leaf, points=None, height=0):
-    pin = leaf["down"] - HEADER["stayPinRise"]
-    seat = leaf["back"] - HEADER["staySeatHalf"]
-    ceiling = STAY["top"] - HEADER["staySeatTopOffset"]
+def header_issue(dual, thickness, leaf, points=None, height=0, guide=None):
+    pin = (motion.FIT["guideDrop"] if guide else leaf["down"]) - HEADER["stayPinRise"]
+    seat = leaf["back"] - (guide["depth"]/2 if guide else HEADER["staySeatHalf"])
+    ceiling = thickness if guide else STAY["top"] - HEADER["staySeatTopOffset"]
     eps = 1e-4
     if points is not None:
         # Same coordinates as the browser. Only the front return is relevant.
@@ -61,7 +62,7 @@ def verify_stay_header(model, request):
             vertices = zip(*[iter(vertices)] * 3)
         dual = len(leaves) == 2
         error = header_issue(dual, top.get("thickness") or core["panel"]["top"], leaf,
-                             vertices, model["dimensions"]["height"])
+                             vertices, model["dimensions"]["height"], controls.get("innerGuide"))
         if error:
             title = ("右门" if i == 0 else "左门") if dual else "门板"
             raise StayInterference(title + error + "，请复核上框与限位器。")
@@ -242,6 +243,13 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
     seats=[]
     pilots=[]
     inner=fixture.get('innerDoor') or {}
+    # Resolve the low-profile head only in this assembly. Keep the saved
+    # hardware selection intact so removing the leaf restores the standard head.
+    requested = cfg
+    guide = None
+    if not dual and inner.get("complete") and inner.get("postRule") and cfg["leaves"][0].get("stopR1"):
+        guide = INNER_GUIDE
+        cfg = dict(cfg, leaves=[dict(cfg["leaves"][0], low=True, guideDrop=motion.FIT["guideDrop"])])
     def seat(part, x, y, z, a, b, c):
         seats.append(dict(name=part, bounds=[round(v,4) for v in (x-a/2,y-b/2,z-c,x+a/2,y+b/2,z)]))
     for i,q in enumerate(cfg["leaves"]):
@@ -285,7 +293,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                     issue(title+"限位座与铰链侧弯角件孔位不符")
                 if abs(axis-STAY["axis"])>.001 or abs(arm(q,t,q["angle"],front)-STAY["slot"][1])>.5:
                     issue(title+"限位臂无法对准 90° 止位孔")
-                error=header_issue(dual,top,q)
+                error=header_issue(dual,top,q,guide=guide)
                 if error:
                     issue(title+error)
             elif q.get("low"):
@@ -300,7 +308,15 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 issue(title+"限位支座超出柜内")
             if not trial and q["pivot"]<52 and any(abs(h-down-z)<41 for z in sheet.get("hingePlan",{}).get("levels",())):
                 issue(title+"限位座靠近铰链")
-            if trial:
+            if trial and guide:
+                sx,sy=X(STAY["side"]),q["back"]
+                depth=down+guide["pinDrop"]-top
+                reserve(title+"限位支座",sx,sy,guide["width"],guide["depth"],depth)
+                seat(title+"限位支座",sx,sy,h-top,guide["width"],guide["depth"],depth)
+                mounts[guide["link"]]+=1
+                mounts[guide["name"]]+=1
+                notes.append("2519.000 · 低矮导向座、固定孔位及锁止配合待核")
+            elif trial:
                 sx,sy=X(STAY["side"]),q["back"]
                 reserve(title+"限位支座",sx,sy,15,15,down+8.5-top)
                 seat(title+"限位支座",sx,sy,h-(STAY["top"]-6),15,15,down+8.5-(STAY["top"]-6))
@@ -493,11 +509,12 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
         notes.append("限位及提升器只定位，不在门板和柜框开孔")
     token=""
     if cfg["mark"] and marks and not issues:
-        body=[spec,wrap,top,t,{k:v for k,v in cfg.items() if k!="approved"},marks]
+        body=[spec,wrap,top,t,{k:v for k,v in requested.items() if k!="approved"},marks]
         token=sha256(json.dumps(json.loads(encoded(body),parse_int=float),sort_keys=True).encode()).hexdigest()
     return dict(leaves=leaves,seats=seats,pilots=pilots,sequence=seq,support=support,marks=marks,notes=notes,issues=issues,check=token,
-                pending=bool(token and token!=cfg.get("approved")),config=cfg,
-                kits=[dict(name=k,perUnit=n,unit="套" if "紧固件" in k or k==STAY["name"] else "件") for k,n in mounts.items()])
+                pending=bool(token and token!=requested.get("approved")),config=requested,
+                **({"innerGuide":guide} if guide else {}),
+                kits=[dict(name=k,perUnit=n,unit="套" if "紧固件" in k or k in (STAY["name"], INNER_GUIDE["link"]) else "件") for k,n in mounts.items()])
 
 
 def describe(data):

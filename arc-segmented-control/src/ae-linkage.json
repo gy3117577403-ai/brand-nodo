@@ -58,7 +58,8 @@
   },
   "innerDoor": {
     "codes":{"leaf":"AE04.600.800.02","post03":"AE04.600.800.03","post0301":"AE04.600.800.03.01"},
-    "defaults":{"hand":"left","recess":80,"axis":5,"pivot":0},
+    "defaults":{"hand":"left","recess":80,"axis":5,"pivot":7},
+    "guide":{"name":"AE 低矮导向座","link":"2519.000 长槽臂及门座","width":24,"depth":12,"pinDrop":1.7,"pending":true},
     "edge":30,"fold":15,"gap":2,"postWidth":45,"postDepth":30,"slotDepth":12,
     "postRule":{"family":"ae/inner-door/side-studs","revision":1,"name":"内门立柱种焊螺钉","code":"M6×16",
       "scopes":["AE-101:left","AE-101:right"],"pending":true,"section":"Z","gauge":2,

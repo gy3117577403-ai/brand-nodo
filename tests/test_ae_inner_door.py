@@ -114,7 +114,8 @@ class InnerDoorTests(unittest.TestCase):
 
     def test_pivot_mirror_size_and_gauge(self):
         standard = door(self.sheet(add(LEAF), spec=SPEC))
-        self.assertEqual(standard["pivot"], [35, 80])
+        self.assertEqual(standard["pivot"], [35, 87])
+        self.assertEqual(door(self.sheet(add(LEAF), change(pivot=0), spec=SPEC))["pivot"], [35, 80])
         self.assertEqual(standard["windows"], [[89, y, 362, 48] for y in [646, 496, 346, 196]])
         self.assertEqual({p["code"]: p["hand"] for p in standard["parts"]}, {LEAF:"left", LEFT:"left", RIGHT:"right"})
         result = self.sheet(add(LEAF), change(hand="right", axis=7, recess=90, pivot=2),

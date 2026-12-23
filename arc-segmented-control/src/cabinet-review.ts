@@ -11,7 +11,7 @@ import {previewLimit,returnBores} from "./hinge-layout";
 import {transmission,keepers} from "./panel-layout";
 import {innerTravel,transverseParts} from "./inner-door-geometry";
 import {drop,switchZ} from "./door-motion";
-import {limitAngles} from "./control-layout";
+import {guidedLeaf,limitAngles} from "./control-layout";
 import {advance,closed,defaultMotion,goalPose} from "./lock-motion";
 import {hingeTravel} from "./hinge-travel";
 import {classifyContacts} from "./fit-check";
@@ -96,7 +96,7 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
   for(const q of l?.marks??[])add(l!.config.mark&&!l!.issues.length?"种焊":"定位","top",q.owner,q.u,q.v,"M6×16",l!.pending);
   for(const [i,q] of (l?.config.leaves??[]).entries()){
     const face=dual&&i===0?"door_right":"door",width=sizing(s).leaf[0];
-    if(q.stop)add("定位",face,"限位门销",q.pivot+axisOf(s)-2.5,mm(h-drop(q)-3),"门销中心");
+    if(q.stop)add("定位",face,"限位门销",q.pivot+axisOf(s)-2.5,mm(h-drop(guidedLeaf(q,l?.innerGuide))-3),"门销中心");
     if(q.lift)add("定位",face,"提升器",width-q.liftX,q.rise-3,"滚轮基准");
     if(q.sensor)add("定位",face,"行程开关触点",q.sense-2.5,mm(switchZ(h,c?.panel.top??1.5,q)-3),"关门触点");
   }
@@ -184,7 +184,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
   l?.config.leaves.forEach((q,i)=>{
     if(!q.stop||!q.stopR1)return;
     const title=dual?(l.leaves[i].hand==="left"?"左门":"右门"):"门板";
-    const issue=stayHeaderIssue(dual,c?.panel.top??1.5,q.down,q.back,s.height,cabinet);
+    const issue=stayHeaderIssue(dual,c?.panel.top??1.5,drop(guidedLeaf(q,l.innerGuide)),q.back,s.height,cabinet,l.innerGuide);
     if(issue)report("干涉",title+issue,"control/stop/"+i);
   });
   for(const m of mounts)if(m.issue)report("干涉",m.material.name+" · "+m.issue,m.id);
@@ -214,6 +214,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
   if(hp?.tubeCount&&!hp.confirmed)report("待核","25 mm 铰链管焊后贴合");
   if(dual&&c&&c.slots.length!==2)report("缺项","双门上下密封胶未配齐");
   if(inner&&!inner.complete)report("缺项","内门板与左右立柱未配齐");
+  if(inner?.complete&&inner.postRule)report("待核","内门转轴为试装定位，铰链型号及轴位待核",inner.parts.find(p=>p.kind==="leaf")?.item);
   if(f?.wallRule)report("待核",f.wallRule.name+" · "+f.wallRule.pending.join("、"));
   if(f?.liftingRule)report("待核","M12 吊环 · "+f.liftingRule.pending.join("、"));
   if(f?.stations.some(q=>q.kind==="ring")&&!mounts.some(m=>m.hardware==="plate"))report("待核","吊环加强板配套");

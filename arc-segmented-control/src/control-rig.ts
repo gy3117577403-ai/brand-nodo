@@ -4,7 +4,7 @@ import type {Spec,MeshData} from "./fitting-layout";
 import {panelSize} from "./fitting-layout";
 import {axisOf,frontOf,type Angles} from "./hinge-layout";
 import {fit,drop,switchZ} from "./door-motion";
-import {contact,mechanism,outer,refs,rule,stay,spin,lit,liftStroke,followerZ,type Plan,type Spot} from "./control-layout";
+import {contact,mechanism,outer,refs,rule,stay,spin,lit,liftStroke,followerZ,guidedLeaf,type Plan,type Spot} from "./control-layout";
 
 export type Library=Partial<Record<keyof typeof refs | "originalStop" | `rail${number}`,MeshData>>;
 export type CameraMode="whole"|"detail"|"marks";
@@ -52,7 +52,8 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
     plate.raycast=()=>{};
     plate.add(new T.LineSegments(new T.EdgesGeometry(plate.geometry),new T.LineBasicMaterial({color:0x95aebc,opacity:.55,transparent:true})));
   }
-  for(const [index,q] of config.leaves.entries()){
+  for(const [index,requested] of config.leaves.entries()){
+    const q=guidedLeaf(requested,plan.innerGuide);
     const hand=plan.leaves[index].hand,dir=spin(hand);
     const side=mount(root,[outer(s,hand,0),0,0]);
     side.scale.x=dir;
@@ -68,6 +69,7 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
       const joint=mount(moving,[q.pivot,t+(q.stopR1?stay.pivotY:rule.pinY)-frontOf(s),z],spot);
       const arm=mount(side,[0,0,z],spot);
       arm.name=hand+"-arm";support.name=hand+"-slider";
+      if(plan.innerGuide)support.userData.item="stay-guide";
       const fixed=mount(joint,[-142,-25,-39]),head=mount(support,[-22,-25,-39]),beam=mount(arm,[-142,-25,-39]);
       // The 2519 drawing separates the slotted link, moving clevis and captured pin.
       const model=q.stopR1?assets.stop:assets.originalStop??assets.stop;
@@ -89,16 +91,17 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
           pin(support,4,11,[0,0,18.5],ink);
         }
       }
-      if(!q.stopR1){
+      if(!q.stopR1||plan.innerGuide){
         // Short return from the top attachment to the guide; no assumed holes.
-        const width=q.saddle??24;
+        const width=plan.innerGuide?.width??q.saddle??24;
         if(q.low){
           // The reference cap/slider does not fit the header. The drawn slot,
           // moving pin and clevis keep their actual dimensions and pivot.
-          box(support,[width,18,2],[0,0,top-z-1],teal);
+          box(support,[width,plan.innerGuide?.depth??18,2],[0,0,top-z-1],teal);
           box(support,[width-5,12,top-z-6],[0,0,(top-z+2)/2],steel);
           pin(support,6,2,[0,0,3],ink);
-          pin(support,3.5,3.6,[0,0,.2],brass);
+          const reach=plan.innerGuide?.pinDrop??1.6;
+          pin(support,3.5,2+reach,[0,0,(2-reach)/2],brass);
         }else{
           for(const side of [-1,1]){
             const x=side*(width/2-3);
@@ -108,7 +111,7 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
           box(support,[width-5,24,3],[0,4,25],steel);
           box(support,[width,18,2],[0,9,top-z-1],ink);
         }
-        for(const x of [-13,21])pin(joint,2.2,3,[x,-22,-21],brass,"y");
+        if(!q.stopR1)for(const x of [-13,21])pin(joint,2.2,3,[x,-22,-21],brass,"y");
       }
       animate.push(a=>{
         const {u,v,yaw}=mechanism(s,q,a[hand]);

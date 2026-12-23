@@ -1,4 +1,5 @@
 import * as T from "three";
+import {sideReturn} from "./fitting-layout";
 import {OBB} from "three/addons/math/OBB.js";
 import type {MeshData,Spec} from "./fitting-layout";
 import type {InteriorPlan} from "./interior-layout";
@@ -148,7 +149,16 @@ export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:im
     for(const obj of transverseParts(sheet))fixed.push({name:obj.name,box:solid(obj.bounds),bounds:obj.bounds});
     for(const obj of sheet.structurePlan?.controls?.seats??[])fixed.push({name:obj.name,box:solid(obj.bounds),bounds:obj.bounds});
   }
-  for(const x of [0,s.width-30.5])fixed.push({name:"柜框折边",box:solid([x,10,0,x+30.5,12,s.height])});
+  // Use the formed side returns used by the cabinet, including the 45° tip.
+  for(const right of [false,true]){
+    const t=plan.wrap,x=right?s.width-22:0;
+    fixed.push({name:"柜框折边",box:solid([x,20,0,x+22,20+t,s.height])});
+    for(const f of sideReturn(s.width,t,right)){
+      const box=solid([f.x-f.w/2,f.y-f.d/2,0,f.x+f.w/2,f.y+f.d/2,s.height]);
+      box.rotation.setFromMatrix4(new T.Matrix4().makeRotationZ(f.angle));
+      fixed.push({name:"柜框折边",box});
+    }
+  }
   fixed.push({name:"左围板",box:solid([0,20,0,plan.wrap,s.depth,s.height])},
     {name:"右围板",box:solid([s.width-plan.wrap,20,0,s.width,s.depth,s.height])});
   const moving=(plan.postRule?leafSections(leaf):[leaf.bounds]).map(section=>({name:"内门",box:solid(section)}));
@@ -157,7 +167,9 @@ export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:im
     moving.push({name:"接地螺柱",box:solid([x-5,y,z-5,x+5,y+ground.length,z+5])});
   }
   const sweep=moving.map(m=>({...m,dx:m.box.center.x-a,dy:m.box.center.y-b}));
-  let first:{limit:number;warning:string}|undefined;
+  const motion=sheet?.structurePlan?.controls?.sequence;
+  let first=motion?.issue&&motion.blockedAt!==undefined
+    ?{limit:Math.max(0,Math.ceil(motion.blockedAt)-1),warning:motion.issue}:undefined;
   const seen=new Set<Bounds|OBB>();
   for(let i=0;i<=180;i++){
     const theta=dir*i/2*rad,c=Math.cos(theta),t=Math.sin(theta);
@@ -166,7 +178,7 @@ export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:im
       box.rotation.set(c,-t,0,t,c,0,0,0,1);
       for(const hit of fixed){
         if(seen.has(hit.bounds??hit.box)||!box.intersectsOBB(hit.box))continue;
-        first??={limit:Math.max(0,Math.floor((i-1)/2)),warning:name+"开至约 "+i/2+"° 时与"+hit.name+"干涉"};
+        if(!first||i/2<=first.limit)first={limit:Math.max(0,Math.floor((i-1)/2)),warning:name+"开至约 "+i/2+"° 时与"+hit.name+"干涉"};
         if(!visit)return first;
         seen.add(hit.bounds??hit.box);
         visit(hit.name,i/2,box,hit.box,hit.bounds);

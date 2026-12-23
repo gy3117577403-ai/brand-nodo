@@ -17,7 +17,7 @@ export function InnerPostPanel({test,field,measure,space,update}:{
   const blocked=!!issues.length;
   const settings=result?.sheet.fixingPlan?.settings;
   const cfg=m?.plan?.config;
-  const status=test.adjusting?"核对中":error?"检查失败":!ready?"核对中":space?"仅核空间":blocked?"装配受阻":"进深待核";
+  const status=test.adjusting?"核对中":error?"检查失败":!ready?"核对中":space?"仅核空间":blocked?"装配受阻":"试装待核";
   return <div className="cpr-panel">
     <header><div><h3>{space?"内门安装空间":"内门板与立柱"}</h3>
       <span className="cp-code">{space?"双开门 · 未选配":"03 / 03.01 · Z 形折弯"}</span></div>
@@ -32,6 +32,8 @@ export function InnerPostPanel({test,field,measure,space,update}:{
             pick={hand=>{if(cfg.hand!==hand)update({...settings,innerDoor:{...cfg,hand}});}}/>
           <label>内门进深<Value label="内门试装进深" value={cfg.recess} min={0}
             change={recess=>update({...settings,innerDoor:{...cfg,recess}})}/>mm</label>
+          <label>轴深偏移<Value label="轴深偏移" value={cfg.pivot} min={-15} max={15}
+            change={pivot=>update({...settings,innerDoor:{...cfg,pivot}})}/>mm</label>
         </div>}
         {space?<Facts lines={[
           ["内门参考面","距柜前 "+m.recess+" mm"],
@@ -39,6 +41,7 @@ export function InnerPostPanel({test,field,measure,space,update}:{
           ["参考截面",m.rule.postDepth+" × "+m.rule.postWidth+" × "+m.rule.lip+" mm"]
         ]}/>:<Facts lines={[
           ["转轴侧 03",m.plan?.config.hand==="right"?"右侧":"左侧"],
+          ["模拟轴距柜前",m.plan?.pivot[1]+" mm · 铰链待核"],
           ["锁侧 03.01",m.plan?.config.hand==="right"?"左侧":"右侧"],
           ["焊点距柜底",m.studs.slice(0,3).map(p=>p[2]).join(" / ")+" mm"]
         ]}/>}
@@ -52,7 +55,7 @@ export function InnerPostPanel({test,field,measure,space,update}:{
           <Facts lines={[
             ["种焊螺钉",m.rule.code+" × "+m.rule.count+" 件"],
             ["紧固组件","含 M6 法兰螺母 × "+m.rule.count+" 套"],
-            ["内门试开",!swing?"未验证":swing.warning?"预览限至 "+swing.limit+"°":"0–90°"]
+            ["内门试开",!swing?"未验证":swing.warning?"预览限至 "+swing.limit+"°":blocked?"受阻":"0–90°"]
           ]}/>
         </section>}
       <details><summary>技术资料<ChevronDown/></summary>
