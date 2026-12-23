@@ -31,6 +31,7 @@ type Gauges=Record<"door"|"mount",number>;
 export type Structure={version:number;origin?:XY;config:Core;fastening?:import("./fastening-layout").Plan;entry?:import("./entry-layout").Plan;controls?:import("./control-layout").Plan;panels?:import("./panel-layout").PanelPlan;width:number;height:number;wrap:number;gauge:Gauges;recommended:Gauges;
   panel:{top:number;bottom:number};locked:(keyof Gauges)[];folded:boolean;studs:XY[];earth:XY;pad:Pad;slots:ReturnType<typeof seats>;issues:string[];
   lockBraceRule?:import("./door-brace").LockBraceRule;
+  doorStripRule?:import("./door-strip").StripRule;
   doorBraceRule?:import("./door-brace").DoorBraceRule;
   outerDoorRule?:OuterDoorRule;studRule?:StudRule;earthRule?:EarthRule;kits:{name:string;perUnit:number;unit:string}[]};
 export function padOf({sealX,sealTop,sealBottom,sealDepth,sealWidth,sealHeight,sealThickness}:Pad):Pad{

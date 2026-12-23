@@ -3,7 +3,7 @@ import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {ContextMenu} from "@base-ui/react/context-menu";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {AssemblyFacts} from "./assembly-facts";
-import {braceId,tubeId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
+import {stripId,braceId,tubeId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
 import {assemblyTree} from "./assembly-list-tree";
 import * as Popover from "@radix-ui/react-popover";
 import {AssemblyActions,type Operation} from "./assembly-actions";
@@ -263,6 +263,7 @@ export function AssemblyList(p:Props){
       add("调整管长",()=>editor.replace(tubeId));
       if(sheet.hingePlan.joint.manual)add("恢复标配",()=>editor.replace(tubeId,true));
     }
+    if(e.id===stripId&&mayEdit)add("调整安装条",()=>editor.replace(stripId));
     if(e.id===braceId&&mayEdit){
       add("调整参数",()=>editor.replace(braceId));
       if(e.source==="自选")add("恢复标配",()=>editor.replace(braceId,true));
@@ -407,7 +408,11 @@ export function AssemblyList(p:Props){
       {meeting&&entry.id==="foam"&&<SegmentedControl className="asm-members" label="选择密封条位置" fullWidth
         options={[{label:"全部",value:"foam"},{label:meeting.leftOpen?"左三边":"左圈",value:"foam-left"},{label:meeting.rightOpen?"右三边":"右圈",value:"foam-right"}]}
         value={active} onValueChange={id=>select(id)}/>}
-      {detail?.positions&&<SegmentedControl className={detail.positions.length===6?"asm-members asm-six-hinges":"asm-members"}
+      {detail?.id===stripId&&detail.positions&&detail.positions.length>5?
+        <select aria-label="选择门安装条位置" value={active} onChange={e=>select(e.target.value)}>
+          <option value={stripId}>全部安装条</option>
+          {detail.positions.map((title,i)=><option key={i} value={structureSlot(stripId,i)}>{i+1} · {title}</option>)}
+        </select>:detail?.positions&&<SegmentedControl className={detail.positions.length===6?"asm-members asm-six-hinges":"asm-members"}
         label={"选择"+detail.name+"位置"} fullWidth
         options={[{label:"全部",value:detail.id},...detail.positions.map((title,i)=>({
           label:detail.labels?.[i]??title,title,value:structureSlot(detail.id,i)}))]}

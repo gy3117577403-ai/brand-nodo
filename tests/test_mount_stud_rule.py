@@ -26,6 +26,46 @@ class StudRuleTests(unittest.TestCase):
             self.db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,'0','','',1,0)",
                             (self.company,"plate","accessory",json.dumps(plate)))
 
+    def test_horizontal_strip_uses_real_brace_columns_and_one_row_per_leaf(self):
+        import ae_panels
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            rules.register_door_brace(self.db, self.company, "test", "2026-12-23")
+            rule = rules.register_door_strip(self.db, self.company, "test", "2026-12-23")
+            self.assertEqual(rule, rules.door_strip_registered(self.db, self.company))
+        for hand in ("left", "right", "both"):
+            dual = hand == "both"
+            spec = dict(fixture.SPEC, model="AE-202" if dual else "AE-101", hinge=hand,
+                        width=1000 if dual else 600, height=800, door="double" if dual else "single")
+            sheet = self.lib.sheet(spec=spec, price=False)
+            core = sheet["structurePlan"]
+            self.assertEqual(core["doorStripRule"], rule)
+            self.assertNotIn("strips", core["panels"])
+            def layout(rows, seam=31, cuts=()):
+                problems = []
+                req = dict(revision=1, rows=rows)
+                brace = dict(inset=31, seam=seam, count=28)
+                value = ae_panels.strip_layout(sheet, core, req, brace, cuts, (), (), (), None, problems)
+                return value, problems
+            initial = [rule["defaultRows"] for i in range(2 if dual else 1)]
+            strip, issues = layout(initial)
+            self.assertFalse(issues)
+            self.assertEqual(strip["perUnit"], len(initial))
+            self.assertEqual(strip["length"], 447 if dual else 547)
+            self.assertEqual(strip["span"], strip["length"] - 16)
+            self.assertEqual(strip["points"][0]["z"], 384.5)
+            moved = [[0, 1]] + initial[1:]
+            long_lock, issues = layout(moved, seam=66)
+            self.assertFalse(issues)
+            self.assertEqual(long_lock["points"][1]["z"], 409.5)
+            self.assertEqual(long_lock["length"], strip["length"] - 35)
+            self.assertEqual(long_lock["perUnit"], 1 + len(initial))
+            self.assertTrue(layout([[0, 0]] + initial[1:])[1])
+            self.assertTrue(layout([[15]] + initial[1:])[1])
+            cut = dict(face="door", u=180, v=384.5, diameter=10)
+            self.assertTrue(layout(initial, cuts=[cut])[1])
+            self.assertFalse(layout([[1]] + initial[1:], cuts=[cut])[1])
+
     def test_manual_brace_uses_the_same_panel_and_rejects_stale_or_extra_parts(self):
         import ae_panels
         raw=dict(ae_panels.DEFAULT,braceRevision=1,brace=dict(inset=30,end=32))

@@ -32,8 +32,8 @@ export function transmission(lock:Lock,height:number){
   }
   return {upper:rod(1,height-d.upper),lower:rod(-1,d.lower),stroke:d.stroke};
 }
-export type PanelSettings={braceRevision?:number;brace:typeof drawings.brace & {seam?:number};lock:Lock;vents:Vent[];approved?:string};
-export type PanelPlan={config:PanelSettings;brace:{seam?:number;length:number;count:number;inset:number;end:number;endBore:number;perUnit?:number;first?:number|null;endPending?:boolean;revision?:number};
+export type PanelSettings={strips?:import("./door-strip").StripConfig;braceRevision?:number;brace:typeof drawings.brace & {seam?:number};lock:Lock;vents:Vent[];approved?:string};
+export type PanelPlan={strips?:import("./door-strip").StripPlan;config:PanelSettings;brace:{seam?:number;length:number;count:number;inset:number;end:number;endBore:number;perUnit?:number;first?:number|null;endPending?:boolean;revision?:number};
   groups:{face:Face;name:string;at:number[];bounds:number[];ids:string[];issue:string}[];holes:CabinetHole[];
   kits:{name:string;perUnit:number;unit:string}[];issues:string[];check:string;pending:string[]};
 export const defaults:PanelSettings={brace:drawings.brace,lock:{...drawings.lock,kind:"stock"},vents:[]};

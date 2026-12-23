@@ -64,7 +64,7 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
     const name=title(p), selectedRow=selected===p.id;
     const trial=entry.state==="可试装";
     const thumbnail=purchase&&p.specification.endsWith("配置")?{...p,name:p.name+"（"+p.specification+"）"}:p;
-    const action=entry.foam?entry.foam.manual?"查看":"试装":entry.brace?entry.brace.manual?"编辑":"试装":(entry.bottom||entry.wall||entry.lift)&&installed?"规则":entry.roofMode==="fitted"?"规则":entry.roofMode==="compare"?"对比":installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
+    const action=entry.strip?installed?"编辑":"试装":entry.foam?entry.foam.manual?"查看":"试装":entry.brace?entry.brace.manual?"编辑":"试装":(entry.bottom||entry.wall||entry.lift)&&installed?"规则":entry.roofMode==="fitted"?"规则":entry.roofMode==="compare"?"对比":installed?"定位":trial?entry.swap?"换装":"试装":"看原因";
     const open=(button:HTMLElement,start=false)=>inspect(entry,button,start);
     const id=<div className="md-item" data-item={p.id} data-selected={selectedRow||undefined}>
       {entry.foam?<button type="button" className={grid?"cp-poster":"md-thumb"} aria-label={"预览 "+name} onClick={e=>open(e.currentTarget,true)}>
@@ -103,12 +103,12 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
     </div>;
     const state=<><PickStatus entry={entry} passed={approved} pending={approved&&pending}/>{(entry.local||entry.origin)&&<small>{entry.local||entry.origin}</small>}</>;
     const go=<button type="button" className="cp-row-action" data-primary={trial||!!installed}
-      onClick={e=>entry.foam||entry.brace||entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?open(e.currentTarget,true):installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
-      {entry.foam||entry.brace?<Box/>:entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
+      onClick={e=>entry.strip||entry.foam||entry.brace||entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?open(e.currentTarget,true):installed?locate(entry):open(e.currentTarget,trial)} aria-label={action+" "+name}>
+      {entry.strip||entry.foam||entry.brace?<Box/>:entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
     const value=parameter(p.specification);
     const spec=[(entry.local||entry.roofMount)&&value?"原规格 "+value:value,
       installed && installed.perUnit+" "+installed.unit+"/台"].filter(Boolean).join(" · ");
-    const units=installed?.perUnit??entry.bottom?.count??entry.wall?.rule.quantity??entry.brace?.count??entry.foam?.count;
+    const units=installed?.perUnit??entry.strip?.rows.flat().length??entry.bottom?.count??entry.wall?.rule.quantity??entry.brace?.count??entry.foam?.count;
     const price=unitPrice(entry);
     const amount=price&&<small className="ae-money">{p.basis} {price}</small>;
     const sign=entry.proof&&<EvidenceTag value={entry.proof} label={p.name}/>;

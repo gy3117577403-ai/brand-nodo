@@ -105,3 +105,15 @@
 .cp-brace-edit input:focus-visible { outline:2px solid var(--focus); outline-offset:1px; }
 .cpr-panel button.cp-brace-restore { display:inline-flex; align-items:center; gap:6px; color:var(--focus); padding:8px 0; }
 .cpr-panel button.cp-brace-restore:hover { text-decoration:underline; }
+
+.cp-strip-row,.cp-strip-row > div,.cp-strip-add,.cp-strip-row button { display:flex; align-items:center; }
+.cp-strip-row { gap:8px; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--border); font-variant-numeric:tabular-nums; }
+.cp-strip-row small { display:block; margin-top:3px; color:var(--text-secondary); font-size:12px; }
+.cp-strip-add,.cp-strip-row button { color:var(--foreground); background:var(--surface); border:1px solid var(--border); border-radius:9px; height:32px; gap:4px; justify-content:center; font:inherit; cursor:pointer; }
+.cp-strip-add { padding:0 9px; color:var(--accent); }
+.cp-strip-row > div { gap:4px; }
+.cp-strip-row button { width:32px; }
+.cp-strip-row button svg { width:16px; height:16px; }
+.cp-strip-add:disabled,.cp-strip-row button:disabled { opacity:.4; cursor:default; }
+.cp-strip-add:enabled:hover,.cp-strip-row button:enabled:hover { background:var(--surface-hover,#f2f2f7); }
+.cp-strip-row button:last-child:enabled:hover { color:#b42318; }

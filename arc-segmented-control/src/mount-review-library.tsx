@@ -319,7 +319,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   const settings:Manage=(kind,mode)=>manage({kind,mode});
   const props=data&&view?{data,list,view,f:filter,update,manage:settings,folded:small,fold:()=>fold(!small),refresh:again}:undefined;
   const fields=Object.keys(filter.advanced) as Facet[];
-  const structureOnly=!!(view?.foamRule||view?.doorBraceRule||view?.outerDoorRule||view?.flatEntryRule||view?.entryRule||view?.studRule||view?.earthRule||view?.innerPostRule)&&!view.rows.length;
+  const structureOnly=!!(view?.foamRule||view?.doorStripRule||view?.doorBraceRule||view?.outerDoorRule||view?.flatEntryRule||view?.entryRule||view?.studRule||view?.earthRule||view?.innerPostRule)&&!view.rows.length;
   return <Dialog open={open} onOpenChange={v=>{if(!v){if(discard)ask(undefined);else guard();}}}>
     <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={trial?"焊接式防雨顶 · 试装":seat?partTitle(seat.item):entry?partTitle(entry.item)+(driveOf(entry)?"总成 · "+(entry.item.specification??"").replace(/配置$/,""):""):"装配规则库"}
       data-wide={wide||undefined} closeLabel="关闭装配规则库" onPointerDownOutside={e=>e.preventDefault()}
@@ -393,8 +393,10 @@ export function MountReviewLibrary({open,close,start}:Props){
               </div>}
               {evidence.problem&&<div className="md-failure" role="alert">{evidence.problem}<Button variant="ghost" size="sm" onClick={again}>重新读取</Button></div>}
               {!!evidence.failures&&<small className="md-failure">{evidence.failures} 个试装场景需复核，暂未计入孔位或配套筛选</small>}
-              {view.outerDoorRule&&<OuterDoorLibrary rule={view.outerDoorRule} scopes={filter.scopes} alone={structureOnly&&!view.doorBraceRule&&!view.foamRule}/>}
-              {view.doorBraceRule&&<OuterDoorLibrary rule={view.doorBraceRule} lockRule={data.directory.lockBraceRule} scopes={filter.scopes} alone={structureOnly&&!view.outerDoorRule&&!view.foamRule}/>}
+              {view.outerDoorRule&&<OuterDoorLibrary rule={view.outerDoorRule} scopes={filter.scopes} alone={structureOnly&&!view.doorStripRule&&!view.doorBraceRule&&!view.foamRule}/>}
+              {view.doorStripRule&&<OuterDoorLibrary rule={view.doorStripRule} lockRule={data.directory.lockBraceRule}
+                braceRule={data.directory.doorBraceRule} scopes={filter.scopes} alone={structureOnly&&!view.doorBraceRule&&!view.outerDoorRule&&!view.foamRule}/>}
+              {view.doorBraceRule&&<OuterDoorLibrary rule={view.doorBraceRule} lockRule={data.directory.lockBraceRule} scopes={filter.scopes} alone={structureOnly&&!view.doorStripRule&&!view.outerDoorRule&&!view.foamRule}/>}
               {data.directory.hingeJointRule&&(filter.group||filter.query)&&view.ordered.some(s=>[data.directory.hingeJointRule!.fixedCode,data.directory.hingeJointRule!.tubeCode].includes(s.item.code))&&
                 <details className="stud-readout">
                   <summary>动静铰链与插销 · 每扇 {data.directory.hingeJointRule.tiers.map(t=>t.single).join(" / ")} 套 · 试装待核</summary>
@@ -408,13 +410,13 @@ export function MountReviewLibrary({open,close,start}:Props){
                     <div><dt>待核</dt><dd>{data.directory.hingeJointRule.pending.join("、")}</dd></div>
                   </dl>
                 </details>}
-              {view.foamRule&&<OuterDoorLibrary rule={view.foamRule} scopes={filter.scopes} alone={structureOnly&&!view.outerDoorRule&&!view.doorBraceRule}/>}
+              {view.foamRule&&<OuterDoorLibrary rule={view.foamRule} scopes={filter.scopes} alone={structureOnly&&!view.doorStripRule&&!view.outerDoorRule&&!view.doorBraceRule}/>}
               {view.innerPostRule&&<InnerPostLibrary records={data.items} rule={view.innerPostRule} scopes={filter.scopes}
-                alone={structureOnly&&!view.studRule&&!view.earthRule}/>}
-              {view.earthRule&&<StudLibrary rule={view.earthRule} scopes={filter.scopes} alone={structureOnly&&!view.studRule&&!view.innerPostRule}/>}
-              {view.flatEntryRule&&<EntryLibrary key="flat" rule={view.flatEntryRule} alone={structureOnly&&!view.entryRule}/>}
-              {view.entryRule&&<EntryLibrary key="formed" rule={view.entryRule} alone={structureOnly&&!view.flatEntryRule}/>}
-              {view.studRule&&<StudLibrary rule={view.studRule} scopes={filter.scopes} alone={structureOnly&&!view.earthRule&&!view.innerPostRule}/>}
+                alone={structureOnly&&!view.doorStripRule&&!view.studRule&&!view.earthRule}/>}
+              {view.earthRule&&<StudLibrary rule={view.earthRule} scopes={filter.scopes} alone={structureOnly&&!view.doorStripRule&&!view.studRule&&!view.innerPostRule}/>}
+              {view.flatEntryRule&&<EntryLibrary key="flat" rule={view.flatEntryRule} alone={structureOnly&&!view.doorStripRule&&!view.entryRule}/>}
+              {view.entryRule&&<EntryLibrary key="formed" rule={view.entryRule} alone={structureOnly&&!view.doorStripRule&&!view.flatEntryRule}/>}
+              {view.studRule&&<StudLibrary rule={view.studRule} scopes={filter.scopes} alone={structureOnly&&!view.doorStripRule&&!view.earthRule&&!view.innerPostRule}/>}
               {!structureOnly&&<div className="md-table" ref={table} onClick={e=>{
                 const hit=e.target as HTMLElement;
                 if(!hit.closest("button")){
@@ -434,7 +436,7 @@ export function MountReviewLibrary({open,close,start}:Props){
             </div>
           </div>
           <footer className="md-footer">
-            {filter.group==="structure"?<><small>结构与联动按规则计数，试装记录独立于物料人工确认。</small><span className="mr-spacer"/><Button variant="secondary" onClick={()=>update(clearFilter)}>返回物料清单</Button></>:structureOnly?<><small>{view.outerDoorRule||view.doorBraceRule||view.foamRule?"门板附件 · 基础结构":view.flatEntryRule||view.entryRule?"底部进线":"箱体焊接 · 基础结构"}</small><span className="mr-spacer"/>
+            {filter.group==="structure"?<><small>结构与联动按规则计数，试装记录独立于物料人工确认。</small><span className="mr-spacer"/><Button variant="secondary" onClick={()=>update(clearFilter)}>返回物料清单</Button></>:structureOnly?<><small>{view.outerDoorRule||view.doorStripRule||view.doorBraceRule||view.foamRule?"门板附件 · 基础结构":view.flatEntryRule||view.entryRule?"底部进线":"箱体焊接 · 基础结构"}</small><span className="mr-spacer"/>
               <Button variant="secondary" disabled={waiting||busy} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
             </>:view.related?<small>关联参考仅供比对，不计入核对进度</small>:<>
               <div className="md-progress"><ShieldCheck/><span id="mr-progress-description">人工确认组合</span>

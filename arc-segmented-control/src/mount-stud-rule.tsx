@@ -160,13 +160,33 @@ function BraceReadout({rule,spec,lockRule}:{rule:DoorBraceRule;spec:Spec;lockRul
   </section>;
 }
 
-export function OuterDoorLibrary({rule,scopes,alone,lockRule}:{lockRule?:LockBraceRule;rule:OuterDoorRule|DoorBraceRule|import("./ae-linkage").FoamRule;scopes:string[];alone:boolean}){
+type StripRule=import("./door-strip").StripRule;
+function StripReadout({rule,brace,spec,lockRule,width}:{rule:StripRule;brace:DoorBraceRule;spec:Spec;lockRule?:LockBraceRule;width:number}){
+  const [override,pick]=useState<"MS821"|"MS813">();
+  const dual=spec.model==="AE-202",kind=override??(usesRods(spec)?"MS821":"MS813");
+  const b=doorBraces(spec.height,dual,brace,lockRule&&lockRails(dual,kind,lockRule,brace));
+  const span=width-b.hole-b.seamHole,length=span+2*rule.end;
+  return <section className="stud-readout">
+    <header><strong>{rule.name} · 横装</strong><b>默认每扇 1 根</b></header>
+    <Switch label="联动锁型" items={[["MS813","MS813 小方锁"],["MS821","MS821 大锁"]]} active={kind} pick={pick}/>
+    <dl>
+      <div><dt>弯角件两列孔距</dt><dd>{span} mm</dd></div>
+      <div><dt>单根长度 · 孔距 + {2*rule.end}</dt><dd>{length} mm</dd></div>
+      <div><dt>安装高度</dt><dd>居中就近取孔，等距取下排</dd></div>
+      <div><dt>上下调位</dt><dd>每档 {rule.pitch} mm · 同扇可多根</dd></div>
+      <div><dt>两端固定槽</dt><dd>{rule.slot} × {rule.slotWidth} mm · 距端 {rule.end} mm</dd></div>
+      <div><dt>中间排孔</dt><dd>{Math.max(0,1+Math.floor((length-2*rule.minMargin)/rule.pitch))} × Ø{rule.bore} · 居中</dd></div>
+      <div><dt>{rule.material} · 截面 / 板厚</dt><dd>{rule.width} × {rule.depth} / {rule.thickness} mm</dd></div>
+    </dl><details><summary>规则依据</summary><p>{rule.source} · R{rule.revision}</p></details>
+  </section>;
+}
+export function OuterDoorLibrary({rule,scopes,alone,lockRule,braceRule}:{braceRule?:DoorBraceRule;lockRule?:LockBraceRule;rule:StripRule|OuterDoorRule|DoorBraceRule|import("./ae-linkage").FoamRule;scopes:string[];alone:boolean}){
   const available=rule.scopes.filter(k=>!scopes.length||scopes.includes(k));
   const [selected,select]=useState(available[0]);
   const key=available.includes(selected)?selected:available[0];
   const [size,resize]=useState<Partial<Pick<Spec,"width"|"height">>>({});
   const spec={...cabinets[key][0],...size},dual=spec.model==="AE-202";
-  const door="perLeaf" in rule||"blend" in rule?profile.outerDoorRule:rule;
+  const door="slotWidth" in rule||"perLeaf" in rule||"blend" in rule?profile.outerDoorRule:rule;
   const [w,h]=sizing(spec,door).leaf;
   const content=<div className="stud-library">
     <div className="stud-bar">
@@ -179,7 +199,7 @@ export function OuterDoorLibrary({rule,scopes,alone,lockRule}:{lockRule?:LockBra
         <span>mm</span>
       </div>
     </div>
-    {"blend" in rule?<FoamReadout rule={rule} dual={dual} width={w} height={h}/>: "perLeaf" in rule?<BraceReadout rule={rule} spec={spec} lockRule={lockRule}/>:<section className="stud-readout">
+    {"slotWidth" in rule?<StripReadout rule={rule} spec={spec} brace={braceRule??profile.doorBraceRule} lockRule={lockRule} width={w}/>:"blend" in rule?<FoamReadout rule={rule} dual={dual} width={w} height={h}/>: "perLeaf" in rule?<BraceReadout rule={rule} spec={spec} lockRule={lockRule}/>:<section className="stud-readout">
       <header><strong>{rule.name} · {dual?"每扇":"单扇"}</strong><b>{w} × {h} mm</b></header>
       <dl>
         <div><dt>宽 × 高</dt><dd>({dual?"W/2":"W"} − {dual?rule.sideGap+rule.middleGap/2:2*rule.sideGap}) × (H − {2*rule.endGap})</dd></div>

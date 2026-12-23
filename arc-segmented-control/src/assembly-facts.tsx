@@ -3,7 +3,7 @@ import type {CabinetStock,SheetKey} from "./engineering-api";
 import type {Sheet,BomRow} from "./bom-data";
 import type {Spec,Mount,MeshData} from "./fitting-layout";
 import type {StructureItem} from "./assembly-structure";
-import {braceId,structureSlot,tubeId,pinId} from "./assembly-structure";
+import {stripId,braceId,structureSlot,tubeId,pinId} from "./assembly-structure";
 import {sizing} from "./structure-layout";
 import {braceStandard} from "./door-brace";
 import {parameter,gauges,boardMetal,braceMeasure,spanText,weights,kgText,type Measure,type Fact} from "./assembly-mass";
@@ -22,6 +22,11 @@ function structureMeasure(item:StructureItem,active:string,ctx:Context):Reading{
   if(joint&&id===tubeId)return {n,m:{material:"",size:spanText([joint.length]),gauge:gauges([1.5])},sizeLabel:"管长"};
   if(joint&&id===pinId)return {n,m:{material:"",size:"Ø"+joint.rule.pinDiameter+" × "+joint.rule.pinLength+" mm"},sizeLabel:"试装尺寸"};
   const b=plan.panels?.brace;
+  const strip=plan.panels?.strips,rule=plan.doorStripRule;
+  if(id===stripId&&strip&&rule){
+    return {m:{material:rule.material,size:spanText([strip.length]),gauge:gauges([rule.thickness])},n,
+      sizeLabel:"单根长度",extra:[["截面",spanText([rule.width,rule.depth])!]]};
+  }
   if(id===braceId&&b){
     const r=plan.doorBraceRule??braceStandard;
     return {m:{...braceMeasure(stock,r,b),size:spanText([b.length])},n,sizeLabel:"单根长度",
