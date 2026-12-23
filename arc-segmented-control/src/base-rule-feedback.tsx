@@ -29,7 +29,7 @@ export function drawingDifferences(source:BaseCheck,locate:(field:Metric)=>void,
     return [details(axes[field]+"比总装图"+side+" "+mm(Math.abs(delta)),
       <><dl className="rf-values">
         <div><dt>总装图</dt><dd>{mm(drawing[field])}</dd></div>
-        <div><dt>原模型</dt><dd>{original?mm(original[field]):"缺少匹配版本"}</dd></div>
+        <div><dt>校正模型</dt><dd>{original?mm(original[field]):"缺少匹配版本"}</dd></div>
         <div><dt>原规格试装</dt><dd>{mm(drawing[field]+delta)}</dd></div>
         <div><dt>试装偏差</dt><dd data-diff>{delta>0?"+":"−"}{mm(Math.abs(delta))}</dd></div>
       </dl><div>请核实{axes[field]}的取值依据，再决定是否调整规则。</div></>,

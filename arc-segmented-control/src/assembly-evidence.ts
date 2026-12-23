@@ -1,3 +1,4 @@
+import {plinthModel} from "./base-windows";
 import samples from "./assembly-samples.json" with {type:"json"};
 import type {Subject} from "./mount-review";
 import type {Directory} from "./mount-directory-data";
@@ -28,6 +29,8 @@ const builtins:Record<string,string>={
   "ae/door/hinge-joint":"铰链管与插销 · 零间隙、凸焊与供货待核"
 };
 export function structureProof(rule:{family?:string;revision:number;scopes:string[]},scope:string){
+  if(rule.family==="ae/base/windows"&&rule.revision===2&&rule.scopes.includes(scope))
+    return proof("trial","结构规则 R2 · 柜底孔距 (W−122) × (D−90) · 四面开孔与盖板联动");
   if(rule.family==="ae/door/foam-seam"&&rule.revision===3&&scope==="AE-202"&&rule.scopes.includes(scope))
     return proof("trial","结构规则 R3 · 左右门三边发泡，保留搭边纵条，端部衔接待核");
   if(rule.family==="ae/door/foam-seam"&&rule.revision===2&&scope==="AE-202"&&rule.scopes.includes(scope))
@@ -55,6 +58,9 @@ export function statusFor(s:Subject,d:Directory):Proof{
     s.entry.parameterDraft||s.entry.active?.number&&s.entry.active.number!==1||
     s.entry.version!==s.item.version||s.entry.rule!==(s.item.fitting?.revision??0))
     return proof(grade,s.reason||c?.note||(s.entry.history.length&&!c?"历史记录与现版不匹配":""));
+  const plinth=d.baseWindowRule;
+  if(plinth?.revision===2&&plinth.modelVersion===s.item.version&&plinthModel(s.item))
+    return structureProof(plinth,s.scope);
   // A sample identifies an exact material binding and hand. It never writes to the review log.
   const ref=Object.hasOwn(records,s.item.code)&&records[s.item.code];
   if(!ref||!ref.stamps[s.scope]||ref.stamps[s.scope]!==s.entry.stamp)return proof("pending");

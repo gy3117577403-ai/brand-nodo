@@ -1,3 +1,4 @@
+import profile from "./ae-linkage.json" with {type:"json"};
 import type {ReactNode} from "react";
 import {ArrowLeftRight,ArrowUpDown,ChevronRight,Focus,TriangleAlert} from "lucide-react";
 import Button from "./arc/button/button";
@@ -66,7 +67,7 @@ function MetricRow({field,input,edit,trial,dims}:Props&{field:Metric}){
   const span=hole?(lateral?p?.width:p?.depth):cabinet;
   const value=p?.[field];
   const title=height?"沿用清单或工程":lateral?"随柜宽":"随柜深";
-  const values:Record<string,string>={inherit:height?title:title+" − "+({width:1,depth:20,pitchX:122,pitchY:93.4,height:0})[field]+" mm"};
+  const values:Record<string,string>={inherit:height?title:title+" − "+({width:1,depth:20,pitchX:profile.baseMount.pitchXDeduction,pitchY:profile.baseMount.pitchYDeduction,height:0})[field]+" mm"};
   if(!height){
     values.inset=hole?"固定孔中心边距":"两侧各减";
     values.deduct=lateral?"柜宽减去":"柜深减去";
@@ -141,13 +142,13 @@ export function CheckFields({trial,pin,pick,dims,toggleSize,dimensions}:Props){
       <h4>原图对照 <button type="button" className="br-link" onClick={toggleSize}>
         {sampleSize?"返回试装尺寸":"切到 500 × 250"}<ChevronRight/></button></h4>
       <div className="br-grid">
-        <div><span>mm</span><span>总装图</span><span>原模型</span><span>试装</span></div>
+        <div><span>mm</span><span>总装图</span><span>校正模型</span><span>试装</span></div>
         {(Object.keys(axes) as Metric[]).map(k=><div key={k} data-bad={!!diff?.[k]||undefined}>
           <span>{axes[k]}</span><span>{mmText(source.drawing?.[k])}</span>
           <span>{mmText(source.original?.[k])}</span><b>{mmText(p[k])}</b></div>)}
       </div>
       {!source.drawing?<div className="br-alert">缺少匹配版本的总装图</div>:!sampleSize?
-        <small>原图、原模型为 500 × 250。当前规格仅核对规则。</small>:
+        <small>原图、校正模型为 500 × 250。当前规格仅核对规则。</small>:
         !changed&&<small>外形和孔距符合总装图标注</small>}
     </section>
     <section className="br-section br-kit">

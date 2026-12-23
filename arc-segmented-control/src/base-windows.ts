@@ -44,7 +44,10 @@ export function syncPlinth(d:CabinetDraft,patch:Partial<CabinetDraft>):Partial<C
     const span=side==="front"||side==="back"?Number(dims.width)-1:Number(dims.depth)-20;
     windows.push({side,u:span/2,v:rule.baseHeight/2,width:rule.width,height:rule.height});
   }
-  return {...patch,fixingSettings:{...fixing,outfit:{...setup,height:rule.baseHeight,heightOverride:undefined,approved:undefined,windows}}};
+  // Preview the four mounting holes on first selection. Technical approval
+  // remains tied to the current points, independent of the four face cuts.
+  const mounting=had?setup.base:{...setup.base,drill:defaultOutfit.base.drill};
+  return {...patch,fixingSettings:{...fixing,outfit:{...setup,base:mounting,height:rule.baseHeight,heightOverride:undefined,approved:undefined,windows}}};
 }
 
 export function windowChange(d:CabinetDraft,side:string,cut?:BaseCut,record?:PriceRecord):Partial<CabinetDraft>{

@@ -245,7 +245,8 @@ def describe(item, saved, lock_brace=None):
 def geometry(path, modified, length, seat=None):
     if not 0 < length <= 24 * 1024 * 1024:
         raise ValueError("模型文件大小异常")
-    data = path.read_bytes()
+    import mount_base_rule
+    data = mount_base_rule.current_mesh(path.stem, path.read_bytes())
     parts = json.loads(data)["parts"]
     vertices, triangles = [], []
     for part in parts:
