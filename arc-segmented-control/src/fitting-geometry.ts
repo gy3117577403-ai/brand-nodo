@@ -519,7 +519,11 @@ export function locate(object: T.Group, m: Mount, spec: Spec, selected: boolean)
     const side=turn%2 ? index%2?3:1 : index<2?0:2;
     const quarter=outward[side]+(turn>=2?2:0)+(m.material.code.endsWith(".40")?2:0);
     object.position.set(x,y,z);
-    if(m.fix.wallSeat)object.rotation.set(Math.PI/2,0,m.fix.wallSeat.quarter*Math.PI/2);
+    if(m.fix.wallSeat){
+      // An in-place direction change can use the other bore on the same cached mesh.
+      object.children[0].position.fromArray(m.fix.wallSeat.origin).negate();
+      object.rotation.set(Math.PI/2,0,m.fix.wallSeat.quarter*Math.PI/2);
+    }
     else object.rotation.set(-Math.PI/2,0,quarter*Math.PI/2);
   } else if(m.hardware==="plate" && m.fix){
     object.position.set(m.x,m.fix.y,m.y-(m.topGauge??1.5)-2);

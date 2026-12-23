@@ -10,7 +10,7 @@ import type {PriceRecord} from "./price-library-api";
 import {loadModelCatalog} from "./fitting-data";
 import type {Sheet} from "./bom-data";
 import {CutDialog} from "./ae-cut-dialog";
-import {liftingParts,trialFixings} from "./fixing-layout";
+import {liftingParts,trialFixings,wallCodes} from "./fixing-layout";
 import {activeHoles,defaultReview} from "./hole-policy";
 import {useHoleFlow} from "./hole-flow";
 import {WorkContext,IssueList,IssueButton,type Origin,type ViewMemory} from "./ae-workflow";
@@ -449,6 +449,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       const next={...previous,...(local?syncPlinth(previous,patch):patch)};
       if(local&&(patch.parts||patch.dimensions)&&isAE(next.model))
         next.parts=liftingParts(next.parts,next.dimensions.depth);
+      if(local&&patch.parts&&next.fixingSettings?.wallDirection&&!next.parts.some(p=>wallCodes.includes(p.code))){
+        next.fixingSettings={...next.fixingSettings};
+        delete next.fixingSettings.wallDirection;
+      }
       const m=next.fixingSettings?.structure?.mounting;
       if(!patch.holes&&m?.fixed&&(patch.fixingSettings||patch.dimensions)){
         const rect=(d:CabinetDraft)=>boardRect({width:+d.dimensions.width,height:+d.dimensions.height},d.fixingSettings?.structure?.mounting);

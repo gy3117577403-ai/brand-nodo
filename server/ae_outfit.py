@@ -346,7 +346,7 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
                     anchor["issue"] = anchor["issue"] or "吊环与防雨顶重叠"
                 elif rear > wall_offset:
                     p["warning"] = f"后檐超出挂耳贴墙面 {mm(rear-wall_offset):g} mm，请缩小后伸量"
-                elif rear > 0 and anchor["z"]+47 > h and not p["warning"]:
+                elif rear > 0 and not anchor.get("wallSeat", {}).get("horizontal") and anchor["z"]+47 > h and not p["warning"]:
                     p["warning"] = "上方挂耳靠近后檐，核对离墙空间"
         if p["warning"]:
             notes.append(p["warning"])

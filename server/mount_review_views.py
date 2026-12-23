@@ -154,8 +154,9 @@ def horizontal(sheet, row, w, h, d):
         rule = plan.get("wallRule")
         if rule:
             face = "双孔贴柜，折边朝柜" if rule["lip"] else "凸面贴柜，圆耳朝墙"
+            direction = "左右安装" if rule.get("direction") == "horizontal" else "上下安装"
             return view("wall","四角原孔",seats,[panel("背板 · 背视","rear",w,h,points)],
-                        f"{face} · 离墙 {rule['gap']} mm · " + "、".join(rule["pending"]) + "待核")
+                        f"{direction} · {face} · 离墙 {rule['gap']} mm · " + "、".join(rule["pending"]) + "待核")
         return view("wall","联动孔位",seats,[panel("背板 · 背视","rear",w,h,points)],
                     "从柜后看，原孔可复用。移位后按新中心核对。",turn=4,step=1)
     seats, points, related, kits = [], [], [], []

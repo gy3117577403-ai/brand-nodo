@@ -1,5 +1,7 @@
 import {BookOpen,CheckCircle2,ChevronDown,CircleAlert,Focus,Layers3,MapPin,Ruler,ScanLine} from "lucide-react";
 import {Dialog,DialogContent,DialogTrigger} from "./arc/dialog/dialog";
+import {WallDirectionSwitch} from "./wall-direction";
+import type {WallDirection} from "./fixing-layout";
 import type {CheckView,TestInput} from "./cabinet-selection-check";
 import type {RuleField,RoofRules} from "./cabinet-roof-rules";
 import type {CabinetEntry} from "./cabinet-selection";
@@ -68,7 +70,7 @@ function Checks({test,rule}:{test:CheckView;rule:RoofRules}){
 
 import {bottomLines} from "./cabinet-entry-standard";
 
-export function AssemblyRulePanel({input,test,measure,field}:{input:TestInput;test:CheckView}&Selection){
+export function AssemblyRulePanel({input,test,measure,field,setWallDirection}:{input:TestInput;test:CheckView;setWallDirection?:(v:WallDirection)=>void}&Selection){
   const {entry,source:{draft}}=input;
   const {p,roofMode}=entry;
   const {ready,result,error}=test;
@@ -84,8 +86,9 @@ export function AssemblyRulePanel({input,test,measure,field}:{input:TestInput;te
         <span className="cp-status" data-tone={error||blocked?"red":"amber"}>{state}</span></header>
       {blocked&&<div className="cp-warn" role="alert">{result?.problems.join(" · ")}</div>}
       <section><h4><MapPin/>安装位置</h4><Facts lines={[
-        ["背板四角",r.quantity+" 件 · 上下向外"],["贴柜面",part.lip?"双孔面 · 靠外孔固定":"凸面 · 圆耳朝墙"],
-        ["适用柜高","优先低于 "+r.preferredBelow+" mm"]]}/></section>
+        ["背板四角",r.quantity+" 件"],["贴柜面",part.lip?"双孔面 · 靠外孔固定":"凸面 · 圆耳朝墙"],
+        ["适用柜高","优先低于 "+r.preferredBelow+" mm"]]}/>
+        <WallDirectionSwitch value={input.wallDirection??"vertical"} change={r.revision>=2?setWallDirection:undefined}/></section>
       <section><h4><ScanLine/>尺寸规则</h4><DimensionRows field={field} measure={measure} lines={[
         {key:"spanX",name:"横向孔距",formula:"W − "+2*r.edge,value:+width-2*r.edge},
         {key:"spanY",name:"纵向孔距",formula:"H − "+2*r.edge,value:+height-2*r.edge},

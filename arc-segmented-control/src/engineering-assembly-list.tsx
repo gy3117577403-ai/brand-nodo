@@ -401,6 +401,8 @@ export function AssemblyList(p:Props){
   const views=(entry||fit.active)&&<div className="asm-views">{(entry?viewActions(entry):tools).map((a,i)=>
     <button key={i} type="button" aria-pressed={i?a.label==="还原":undefined} onClick={a.run}>{a.label}</button>
   )}</div>;
+  const wallGroup=!!entry?.parts.some(m=>m.fix?.wallSeat);
+  const facts=entry&&<AssemblyFacts entry={entry} active={active} sheet={sheet} stock={editor.stock} cabinet={p.cabinet} assets={p.assets} spec={p.spec}/>;
   const fields=entry&&<div key={String(p.positioning)+"-"+entry.id} className="ae-selection-fields">
       {meeting&&entry.id==="foam"&&<SegmentedControl className="asm-members" label="选择密封条位置" fullWidth
         options={[{label:"全部",value:"foam"},{label:meeting.leftOpen?"左三边":"左圈",value:"foam-left"},{label:meeting.rightOpen?"右三边":"右圈",value:"foam-right"}]}
@@ -412,7 +414,7 @@ export function AssemblyList(p:Props){
         value={active} onValueChange={id=>select(id)}/>}
       {detail?.positions?.map((title,i)=>active===structureSlot(detail.id,i)&&
         <div className="asm-pair" key={i}><span>当前选中</span><span>{title}</span></div>)}
-      <AssemblyFacts entry={entry} active={active} sheet={sheet} stock={editor.stock} cabinet={p.cabinet} assets={p.assets} spec={p.spec}/>
+      {!wallGroup&&facts}
       {detail?.fields.filter(([key])=>!["板厚","单扇尺寸","尺寸"].includes(key)).map(([name,value])=><div className="asm-pair" key={name}><span>{name}</span><span>{value}</span></div>)}
       {entry.id==="entry"&&bottom?.standard&&bottom.rule&&<>
         <div className="asm-pair"><span>盖板</span><span>{bottom.standard.code}</span></div>
@@ -477,6 +479,7 @@ export function AssemblyList(p:Props){
           <span>{r.parts[0].rod!.length==null?"待核对":r.parts[0].rod!.length+" mm"}</span>
         </div>)}
       </details>}
+      {wallGroup&&facts}
       {row&&!multi&&!entry.lock&&!current?.rod&&<div className="asm-pair"><span>本柜用量</span><span>{row.perUnit} {row.unit}</span></div>}
       {row&&<details className="asm-basis"><summary>{showRule?"物料与标配依据":"物料信息"}</summary>
         <div>{row.name} · {row.code}</div>

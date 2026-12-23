@@ -100,6 +100,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   let props = first;
   let base: T.Group | undefined, doors: Doors = {},sample:T.Group|undefined;
   const pieces = new Map<string,Piece>();
+  // Visual interpolation only. The saved stations and the exported pose are exact.
+  const wallTurns=new Map<string,{start:number;from:T.Quaternion;to:T.Quaternion;offset:T.Vector3;target:T.Vector3}>();
   let rig:ReturnType<typeof buildRig>|undefined, rigKey="",wasPose="";
   let joints:T.Group[]=[], jointsKey="";
   const canShift=(m?:Mount)=>!!props.onShiftHinge && !!m && (!!m.end||!!props.inspection) && m.hardware==="hinge";
@@ -399,6 +401,14 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     for(const m of props.mounts) {
       const object=pieces.get(m.id)?.object;
       if(!object)continue;
+      const swivel=wallTurns.get(m.id);
+      if(swivel){
+        const t=instant?1:T.MathUtils.clamp((time-swivel.start)/200,0,1);
+        const ease=t*t*(3-2*t);
+        object.quaternion.slerpQuaternions(swivel.from,swivel.to,ease);
+        object.children[0].position.lerpVectors(swivel.offset,swivel.target,ease);
+        if(t<1)draw(true);else wallTurns.delete(m.id);
+      }
       if(props.reviewPose)originals.get(m.id)?.();
       drive(object,m,spec,pose.release,props.trial);
       const correction=props.reviewPose?.moves[m.id];
@@ -797,6 +807,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     for (const [id, entry] of pieces) {
       const m = mounts.find(p => p.id === id);
       if (!m || props.assets[m.material.id] !== entry.mesh || entry.shape!==shape(m)) {
+        wallTurns.delete(id);
         disposeTree(entry.object); pieces.delete(id);
       }
     }
@@ -809,8 +820,13 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         pieces.set(m.id,piece);
       }
       if (piece.object.parent !== door) door.add(piece.object);
+      const previous=m.fix?.wallSeat&&old.mounts.find(v=>v.id===m.id)?.fix?.wallSeat;
+      const turning=previous&&previous.quarter!==m.fix?.wallSeat?.quarter&&!props.reviewPose&&
+        !matchMedia("(prefers-reduced-motion: reduce)").matches
+        ?{start:performance.now(),from:piece.object.quaternion.clone(),offset:piece.object.children[0].position.clone()}:undefined;
       const coupled=!!m.direction && selected?.material.modelCode?.startsWith("JN-MS821-");
       locate(piece.object, m, spec, !props.inspection&&(selected?.id === m.id || !!coupled));
+      if(turning)wallTurns.set(m.id,{...turning,to:piece.object.quaternion.clone(),target:piece.object.children[0].position.clone()});
       if(props.assemblySource)rememberPiece(piece,m,props.fixView==="split");
       const swing=props.innerView??props.controls?.swing;
       if(m.inner&&swing)placeInner(piece.object,m.inner,swing);
