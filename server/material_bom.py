@@ -486,7 +486,7 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
         ae_fixings.ae_outfit.prepare_plinth(items, spec["model"], windows)
         wall = wall_registered(db, company)
         ae_wall.prepare(items, spec["model"], wall)
-        lift = lifting_registered(db, company)
+        lift = ae_lifting.resolve(lifting_registered(db, company), spec["depth"])
         ae_lifting.prepare(items, spec["model"], lift)
     for part in project_parts:
         local = ae_fixings.ae_outfit.cabinet_install(part, spec["model"])

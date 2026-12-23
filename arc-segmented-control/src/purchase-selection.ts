@@ -61,7 +61,7 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
       else if(isLock(p.code))e.reason=p.code===small?(sheet.spec.model==="AE-202"?
         "右门双锁分别锁住上、下框。":"可用单锁或上下双锁，更换门锁时重新核对孔位。"):"上、下锁杆随大锁装配。";
       else if(p.code===tube)e.reason="每个铰链最多配 1 件，本柜上限 "+sheet.hingePlan?.count+" 件。";
-      else if(p.code===eyeCode)e.reason=e.lift?"吊环与加强板各 2 件，孔位、螺母及承载能力待核。":"吊环加强板随用量变化。";
+      else if(p.code===eyeCode)e.reason=e.lift?"吊环与加强板各 "+e.lift.quantity+" 件，孔位、螺母及承载能力待核。":"吊环加强板随用量变化。";
       else e.reason="已计入本柜清单，无需重复添加。";
       continue;
     }

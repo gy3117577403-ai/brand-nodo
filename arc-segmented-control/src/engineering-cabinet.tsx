@@ -10,7 +10,7 @@ import type {PriceRecord} from "./price-library-api";
 import {loadModelCatalog} from "./fitting-data";
 import type {Sheet} from "./bom-data";
 import {CutDialog} from "./ae-cut-dialog";
-import {trialFixings} from "./fixing-layout";
+import {liftingParts,trialFixings} from "./fixing-layout";
 import {activeHoles,defaultReview} from "./hole-policy";
 import {useHoleFlow} from "./hole-flow";
 import {WorkContext,IssueList,IssueButton,type Origin,type ViewMemory} from "./ae-workflow";
@@ -447,6 +447,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     setDraft(previous=>{
       if(!previous)return previous;
       const next={...previous,...(local?syncPlinth(previous,patch):patch)};
+      if(local&&(patch.parts||patch.dimensions)&&isAE(next.model))
+        next.parts=liftingParts(next.parts,next.dimensions.depth);
       const m=next.fixingSettings?.structure?.mounting;
       if(!patch.holes&&m?.fixed&&(patch.fixingSettings||patch.dimensions)){
         const rect=(d:CabinetDraft)=>boardRect({width:+d.dimensions.width,height:+d.dimensions.height},d.fixingSettings?.structure?.mounting);
@@ -488,7 +490,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       fixingSettings:returned?returned.fixingSettings:current?.fixingSettings,
       assemblyOptions:returned?returned.assemblyOptions:local?current?.assemblyOptions:undefined,
       mountUpdates:returned?.mountUpdates,
-      parts: initial.parts, holes: initial.holes, hingeSettings:returned?returned.hingeSettings:current?.hingeSettings, lockRules:returned?returned.lockRules:current?.lockRules, reason: initial.reason,
+      parts: local&&isAE(initial.model)?liftingParts(initial.parts,String(initial.dimensions.depth)):initial.parts, holes: initial.holes, hingeSettings:returned?returned.hingeSettings:current?.hingeSettings, lockRules:returned?returned.lockRules:current?.lockRules, reason: initial.reason,
     }, currentBase);
     setError("");
     setSaveNotice("");

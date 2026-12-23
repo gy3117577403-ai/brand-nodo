@@ -318,10 +318,23 @@ def draft_state(row, current):
             "base": base, "stale": bool(row["draft"] and base != current), "savedAt": row["saved_at"]}
 
 
+def sync_draft_lifting(db, row, value):
+    if value and value.get("model") in ("AE-101", "AE-202"):
+        # An incomplete numeric input can be autosaved. Recalculate only on a valid depth.
+        try:
+            depth = float(value["dimensions"]["depth"])
+        except (ValueError, TypeError, KeyError):
+            depth = 0
+        if 1 <= depth <= 10000:
+            value["parts"] = ae_fixings.ae_lifting.sync_parts(db, row["company"], value["parts"], depth)
+
+
 def save_draft(db, row, task, data):
     expected = data.get("version")
     need(type(expected) is int and expected >= 0 and "value" in data, "草稿保存请求无效。")
     value = clean_draft(data["value"])
+    if task is None:
+        sync_draft_lifting(db, row, value)
     draft_base = check_base(data.get("base")) if value is not None else None
     active = active_model(db, row, task)
     current = basis(task, active)
@@ -587,7 +600,10 @@ def draft_inputs(db, row, task, active, draft):
     proposal = cabinet.cabinet_specs(None, specs)
     source_parts = assembly.source_parts(db, task) if task is not None else []
     previous = baseline.get("assembly")
-    selected = assembly.selections(db, row, source_parts, previous, draft["parts"], saved_draft=True)
+    parts = draft["parts"]
+    if task is None and draft["model"] in ("AE-101", "AE-202"):
+        parts = ae_fixings.ae_lifting.sync_parts(db, row["company"], parts, dims["depth"])
+    selected = assembly.selections(db, row, source_parts, previous, parts, saved_draft=True)
     for part in selected:
         if ae_fixings.ae_outfit.cabinet_install(part, draft["model"]):
             need(task is None, "本柜试装仅用于独立工程，不能直接写入报价交接。")
@@ -827,6 +843,8 @@ def view(db, row, task, member, exchange, viewer_available, standard_parts, *, c
             "worker": worker, "viewerAvailable": viewer_available,
             "workingDraft": draft_state(row, {"taskVersion": None, "revision": active["revision"] if active else None}),
         }
+        # Recompute the open draft in memory. Its stored version and prior archives are untouched.
+        sync_draft_lifting(db, row, result["workingDraft"]["value"])
     reviews = plate_reviews(db, row)
     review = None
     if reviews:

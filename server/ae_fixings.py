@@ -1,4 +1,4 @@
-"""AE rear brackets and paired top lifting points. A single plan owns only new holes."""
+"""AE rear brackets and top lifting points. A single plan owns only new holes."""
 import json
 from math import hypot
 from decimal import Decimal, ROUND_HALF_UP
@@ -22,6 +22,8 @@ WALL = tuple(v["code"] for v in material_fittings.AE_PROFILE["wallRule"]["varian
 RING = "30315000020"
 PLATE = "FJ.AE.DHJQB.50"
 DEFAULT = material_fittings.AE_PROFILE["fixing"]
+_LIFT = material_fittings.AE_PROFILE["liftingRule"]
+_CORNERS = ae_lifting.settings(dict(_LIFT, quantity=_LIFT["deepQuantity"]))
 
 
 def trial_settings(saved=None):
@@ -61,6 +63,10 @@ def options(raw):
         result["outfit"] = ae_outfit.options(raw["outfit"])
     for key, template in DEFAULT.items():
         section = raw[key]
+        # Saved four-corner plans can be opened for editing. Keep the manual
+        # template at two slots. The registered rule regenerates all four.
+        if key == "ring" and section == _CORNERS:
+            section = dict(section, points=section["points"][:2])
         need(isinstance(section, dict) and section.keys() == template.keys()
              and all(type(section[k]) is bool for k in ("sync", "drill"))
              and isinstance(section["points"], list) and len(section["points"]) == len(template["points"]),
@@ -160,7 +166,7 @@ def plan(sheet, manual=(), override=None, stock=None):
         wall = category == "wall"
         face = "back" if wall else "top"
         if len(groups[category]) > 1 or counts[category] > len(section["points"]):
-            issues.append("请选用一款壁挂件，每台最多四件" if wall else "请核对吊环规格，每台最多两件")
+            issues.append("请选用一款壁挂件，每台最多四件" if wall else "请核对吊环型号及本柜的配套数量")
         for row in groups[category]:
             for i, p in enumerate(section["points"][:int(row["perUnit"])]):
                 shift = mount_editions.move(row, i)
@@ -176,14 +182,21 @@ def plan(sheet, manual=(), override=None, stock=None):
                     x, z = mm(x+shift[0]), mm(z+shift[2])
                     u, v = (mm(w-x) if mirror else x), z
                 else:
-                    x = mm(w/2 if counts["ring"] == 1 and section["sync"] else w-p["a"] if i else p["a"])
-                    y, z = mm((d+(lift["frontAllowance"] if lift else 20))/2+p["b"]), h
+                    x = mm(w/2 if counts["ring"] == 1 and section["sync"] else w-p["a"] if i % 2 else p["a"])
+                    if lift and lift["quantity"] == 4:
+                        # Front pair first. The datum is the cabinet envelope, not the flat blank.
+                        y = mm(lift["side"] if i < 2 else d-lift["side"])
+                        z = h
+                    else:
+                        y, z = mm((d+(lift["frontAllowance"] if lift else 20))/2+p["b"]), h
                     x, y = mm(x+shift[0]), mm(y+shift[1])
                     # Face coordinates of the actual folded sheet, not the outside cabinet dimensions.
                     u, v = mm((w-x if mirror else x)-t), mm(d-t-.1-y)
                 dia = section["diameter"]
                 at = dict(kind=category, item=row["id"], index=i, x=x, y=y, z=z, turn=p["turn"],
                           face=face, u=u, v=v, diameter=dia, source="off", issue="")
+                if not wall and lift and lift["quantity"] == 4:
+                    at["corner"] = ("左前", "右前", "左后", "右后")[i]
                 if wall and bracket:
                     at["wallSeat"] = ae_wall.anchor(bracket, i)
                     need(not any(shift) and str(i) not in row.get("mountEdition", {}).get("sites", {}),

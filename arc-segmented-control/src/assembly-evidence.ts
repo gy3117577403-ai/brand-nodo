@@ -29,6 +29,8 @@ const builtins:Record<string,string>={
   "ae/door/hinge-joint":"铰链管与插销 · 零间隙、凸焊与供货待核"
 };
 export function structureProof(rule:{family?:string;revision:number;scopes:string[]},scope:string){
+  if(rule.family==="ae/top/m12"&&rule.revision===2&&rule.scopes.includes(scope))
+    return proof("trial","结构规则 R2 · 柜深分档 · 顶板孔位、锁紧与承载能力待核");
   if(rule.family==="ae/base/windows"&&rule.revision===2&&rule.scopes.includes(scope))
     return proof("trial","结构规则 R2 · 柜底孔距 (W−122) × (D−90) · 四面开孔与盖板联动");
   if(rule.family==="ae/door/foam-seam"&&rule.revision===3&&scope==="AE-202"&&rule.scopes.includes(scope))
@@ -58,6 +60,10 @@ export function statusFor(s:Subject,d:Directory):Proof{
     s.entry.parameterDraft||s.entry.active?.number&&s.entry.active.number!==1||
     s.entry.version!==s.item.version||s.entry.rule!==(s.item.fitting?.revision??0))
     return proof(grade,s.reason||c?.note||(s.entry.history.length&&!c?"历史记录与现版不匹配":""));
+  const lift=d.liftingRule,p=s.item;
+  if(lift?.revision===2&&p.selectable&&p.version===lift.modelVersion&&p.targets?.includes("AE-101")&&
+     ((p.code===lift.code&&p.modelCode==="AE-PUR-"+p.code)||(p.code===lift.plate&&p.modelCode===p.code)))
+    return structureProof(lift,s.scope);
   const plinth=d.baseWindowRule;
   if(plinth?.revision===2&&plinth.modelVersion===s.item.version&&plinthModel(s.item))
     return structureProof(plinth,s.scope);
@@ -81,7 +87,7 @@ export function summarize(rows:Proof[],detail:string):Proof{
   return proof(worst,detail);
 }
 export function chosenProof(e:CabinetEntry,scope:string,saved:Proof|undefined,roof?:Directory["roofSample"]):Proof{
-  const rule=e.plinth??e.brace?.rule??e.foam?.rule??e.bottom?.rule;
+  const rule=e.plinth??e.brace?.rule??e.foam?.rule??e.bottom?.rule??(e.lift?.revision===2?e.lift:undefined);
   if(e.installed&&e.installed.version!==e.p.version)return proof("pending","已装版本与库内版本不同");
   if(e.foam&&scope==="AE-202"&&(!e.foam.rule.meeting||structureProof(e.foam.rule.meeting,scope).grade!=="trial"))
     return proof("pending","双开中缝规则需核对");

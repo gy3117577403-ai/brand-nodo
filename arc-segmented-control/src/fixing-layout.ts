@@ -1,7 +1,7 @@
 import {points as studPoints} from "./structure-layout";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {mm} from "./ae-linkage";
-import type {CabinetHole} from "./engineering-api";
+import type {CabinetDraft,CabinetHole} from "./engineering-api";
 import type {Spec, Mount} from "./fitting-layout";
 
 import type {PriceRecord} from "./price-library-api";
@@ -27,13 +27,20 @@ export type Fixing=typeof profile.fixing & {structure?:import("./structure-layou
 export type Point=Fixing["wall"]["points"][number];
 export type Family=keyof typeof profile.fixing;
 export type Station={
-  kind:Family; item:string; index:number; x:number; y:number; z:number; turn:number;
+  kind:Family; corner?:string; item:string; index:number; x:number; y:number; z:number; turn:number;
   wallSeat?:{origin:[number,number,number];quarter:number;gap:number};
   offset?:number[];
   face:"back"|"top"; u:number; v:number; diameter:number; source:"native"|"manual"|"new"|"off";
   holeId?:string; issue:string;
 };
-export type LiftingRule=typeof profile.liftingRule;
+export type LiftingRule=typeof profile.liftingRule & {minHeight?:number;maxHeight?:number};
+export function liftingParts(parts:CabinetDraft["parts"],depth:string) {
+  const r=profile.liftingRule,d=Number(depth);
+  if(!(d>=1&&d<=10000))return parts;
+  const qty=d>=r.fourFromDepth?r.deepQuantity:r.quantity;
+  const change=(p:typeof parts[number])=>p.code===r.code&&p.version===r.modelVersion&&p.perUnit!==qty;
+  return parts.some(change)?parts.map(p=>change(p)?{...p,perUnit:qty}:p):parts;
+}
 export type FixingPlan={wallRule?:WallVariant & {pending:string[];edge:number;quantity:number;revision:number};liftingRule?:LiftingRule;crossbars?:import("./crossbar-layout").CrossPlan;innerDoor?:import("./inner-door-layout").InnerPlan;interior?:import("./interior-layout").InteriorPlan;outfit?:import("./outfit-layout").OutfitPlan;settings:Fixing;stations:Station[];holes:CabinetHole[];issues:string[];wrap?:number;top?:number};
 export const defaultFixing=profile.fixing;
 export function trialFixings():Fixing{
@@ -48,7 +55,7 @@ export function initialCount(code:string,model?:string) {
 }
 export const cornerNames=["左上","右上","左下","右下"];
 export function positionName(m:Mount){
-  return m.fix?.kind==="wall" ? "背面"+cornerNames[m.index] : (m.index?"右":"左")+(m.hardware==="plate"?"加强板":"吊环");
+  return m.fix?.kind==="wall" ? "背面"+cornerNames[m.index] : (m.fix?.corner??(m.index?"右":"左"))+(m.hardware==="plate"?"加强板":"吊环");
 }
 export function adjustPoint(f:Fixing,kind:Family,i:number,patch:Partial<Point>,sync=f[kind].sync):Fixing {
   const active=f[kind], point={...active.points[i],...patch};

@@ -18,9 +18,9 @@
     ]
   },
   "liftingRule": {
-    "family": "ae/top/m12", "revision": 1, "name": "M12 吊环螺钉", "code": "30315000020",
+    "family": "ae/top/m12", "revision": 2, "name": "M12 吊环螺钉", "code": "30315000020",
     "plate": "FJ.AE.DHJQB.50", "modelVersion": 1, "scopes": ["AE-101:left","AE-101:right","AE-202"],
-    "minHeight": 1000, "maxHeight": 1200, "quantity": 2, "side": 50, "frontAllowance": 20,
+    "quantity": 2, "fourFromDepth": 500, "deepQuantity": 4, "side": 50, "frontAllowance": 20,
     "bore": 13.5, "plateSize": [50,13.5,2], "exclude": ["FJ.FYD.400.250","FJ.AE.FJD1.600.300"],
     "pending": ["顶板孔位","M12 锁紧螺母","吊装承载能力"], "trialOnly": true
   },
