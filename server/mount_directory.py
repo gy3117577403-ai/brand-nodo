@@ -221,9 +221,9 @@ def directory(db, company):
     earth_rule = earth_registered(db, company)
     inner_rule = inner_registered(db, company)
     entry_rule = entry_registered(db, company)
-    from mount_stud_rule import lifting_registered, wall_registered, outer_door_registered, door_brace_registered, foam_registered
+    from mount_stud_rule import lifting_registered, wall_registered, outer_door_registered, door_brace_registered, foam_for
     outer = outer_door_registered(db, company)
-    foam = foam_registered(db, company)
+    foam = foam_for(db, company, True)
     brace = door_brace_registered(db, company)
     wall = wall_registered(db, company)
     lift = lifting_registered(db, company)

@@ -1,7 +1,11 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import type { Rule } from "./fitting-layout";
 
-export type FoamRule = typeof profile.foamRule;
+export type MeetingRule = typeof profile.foamSeamRule;
+export type FoamRule = typeof profile.foamRule & {meeting?:MeetingRule};
+export type FoamRun = {issue:string;length:number;pair?:{right:number;strip:number;total:number}};
+export const lapInset=(m:MeetingRule)=>(m.lapWidth+m.bend)/2;
+export const lapEnd=(m:MeetingRule)=>m.end-m.doorEnd;
 export type LinkSettings = typeof profile.defaults & {foamRule?:FoamRule;topAutomatic?:boolean;bottomAutomatic?:boolean;fixing?:import("./fixing-layout").Fixing};
 export type DimensionKey = keyof typeof profile.ranges;
 export const followerFamilies=profile.followerFamilies;
@@ -13,7 +17,7 @@ export const automaticRod=(c:LinkSettings,side:FollowerRole)=>c[`${side}Automati
 export type Linkage = {
   followers?:FollowerSet&{parent:string;local:boolean;issue?:string};
   version:number; revision:number; settings:LinkSettings;
-  foam?:{manual?:boolean;loops?:number;perDoor?:number;perUnit?:number;totalLength?:number;issue?:string}|null;
+  foam?:{manual?:boolean;loops?:number;perDoor?:number;left?:number;right?:number;strip?:number;endGaps?:number[];perUnit?:number;totalLength?:number;issue?:string}|null;
   drive?:{id:string;rule:Rule;x:number;y:number;shaft:number}|null;
 };
 export type RodResult = {
@@ -96,7 +100,7 @@ export function balancedLift(y:number,turn:number,height:number,c:LinkSettings){
 export const rodNote=(r?:RodResult)=>!r?"":r.issue||
   (r.extension?"超原长 "+r.extension+" mm，核对采购":r.deviation?"偏离目标 "+r.deviation+" mm":"");
 
-export function trialPath(width:number,height:number,trial:FoamRule,double:boolean) {
+export function trialPath(width:number,height:number,trial:FoamRule,double:boolean):FoamRun {
   const {inset,edge,outer,blend,seam}=trial;
   const w=width-2*inset,h=height-2*inset,d=inset-edge,n=double?2:4;
   if(w<(outer+blend)*(n/2)+(double?seam:0)||h<2*Math.max(outer-d,double?seam:0))
@@ -107,9 +111,15 @@ export function trialPath(width:number,height:number,trial:FoamRule,double:boole
     const t=i/64;
     sum+=(i===0||i===64?1:i%2?4:2)*Math.hypot(blend,6*d*t*(1-t));
   }
-  return {issue:"",length:2*(w+h)+(Math.PI/2-2)*(n*outer+(4-n)*seam)+n*(d+sum/192-blend)};
+  const length=2*(w+h)+(Math.PI/2-2)*(n*outer+(4-n)*seam)+n*(d+sum/192-blend);
+  if(double&&trial.meeting){
+    const right=length+2*(inset-trial.meeting.rightInset),strip=height-2*lapEnd(trial.meeting);
+    if(strip<=0)return {issue:"左门搭边长度不足",length:0};
+    return {issue:"",length,pair:{right,strip,total:length+right+strip}};
+  }
+  return {issue:"",length};
 }
-export function foamPath(width:number,height:number,c:LinkSettings,double=false) {
+export function foamPath(width:number,height:number,c:LinkSettings,double=false):FoamRun {
   if(c.foamRule)return trialPath(width,height,c.foamRule,double);
   const w=width-2*c.inset,h=height-2*c.inset,r=c.corner;
   const issue=c.inset<c.radius || r<=c.radius?"请增大边距或转角半径":Math.min(w,h)<2*r?"门板不足以容纳发泡路径":"";

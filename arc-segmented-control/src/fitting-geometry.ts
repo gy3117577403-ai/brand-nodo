@@ -19,7 +19,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { splitReturns } from "./hinge-geometry";
 import { axisOf, frontOf } from "./hinge-layout";
 import {mounting,posts,socket} from "./structure-geometry";
-import { axialPosition, foamPath, rodGuide, type LinkSettings } from "./ae-linkage";
+import { axialPosition, foamPath, lapEnd, lapInset, rodGuide, type LinkSettings } from "./ae-linkage";
 import { panelSize, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
 
 const metal = (color: string) => new T.MeshStandardMaterial({
@@ -268,7 +268,8 @@ export function foamGeometry(width:number,height:number,gauge:number,c:LinkSetti
     const datumX=left?0:width,datumZ=top?height:0;
     const outer=rule&&seamSide!==(left?"left":"right")?rule:undefined;
     const r=outer?.outer??rule?.seam??c.corner,edge=outer?.edge??inset;
-    const cx=datumX+sx*(inset+r),cz=datumZ+sz*(edge+r);
+    const sideInset=left&&seamSide==="left"&&rule?.meeting?rule.meeting.rightInset:inset;
+    const cx=datumX+sx*(sideInset+r),cz=datumZ+sz*(edge+r);
     function transition(j:number){
       if(!outer)return;
       const t=j/20,delta=inset-edge;
@@ -297,16 +298,45 @@ export function foamGeometry(width:number,height:number,gauge:number,c:LinkSetti
   return shape;
 }
 
+// The R6 flat face sits on the passive leaf's return. The rounded face points out.
+export function lapGeometry(radius:number,length:number){
+  const points:number[]=[],faces:number[]=[],n=13;
+  for(const z of [0,length])for(let i=0;i<n;i++){
+    const angle=Math.PI*i/(n-1);
+    points.push(radius*Math.cos(angle),-radius*Math.sin(angle),z);
+  }
+  for(let i=0;i<n;i++){
+    const j=(i+1)%n;
+    faces.push(i,n+i,j,j,n+i,n+j);
+    if(i>0&&i<n-1)faces.push(0,i,i+1,n,n+i+1,n+i);
+  }
+  const shape=new T.BufferGeometry();
+  shape.setAttribute("position",new T.Float32BufferAttribute(points,3));
+  shape.setIndex(faces);
+  shape.computeVertexNormals();
+  return shape;
+}
+
 export function sealPaths(spec:Spec,doors:Doors,config:LinkSettings,highlight:boolean) {
   const {width,height}=panelSize(spec);
-  if (!config.foam || foamPath(width,height,config,spec.model==="AE-202").issue) return [];
-  return Object.values(doors).map(door=>{
+  const path=foamPath(width,height,config,spec.model==="AE-202"),meeting=config.foamRule?.meeting;
+  if (!config.foam || path.issue) return [];
+  const objects=Object.values(doors).map(door=>{
     const seam=spec.model==="AE-202"?(door.userData.hand==="right"?"left":"right"):undefined;
     const shape=foamGeometry(width,height,spec.gauge??2,config,seam);
     const object=body(door,shape,highlight?"#108486":"#425366");
     object.name="foam";
+    object.userData.foamKey=door.userData.hand;
     return object;
   });
+  if(path.pair&&meeting&&doors.left){
+    const strip=body(doors.left,lapGeometry(meeting.radius,path.pair.strip),highlight?"#108486":"#425366");
+    strip.position.set(width+lapInset(meeting),meeting.seat,lapEnd(meeting));
+    strip.name="foam";
+    strip.userData.foamKey="lap";
+    objects.push(strip);
+  }
+  return objects;
 }
 
 export function sizeOf(mesh: MeshData): Size {

@@ -42,15 +42,22 @@ export function inspectPlacement(line:CheckLine,c:CheckInput):Inspection{
     info.note="密封件边距 · 示意";
     return info;
   }
+  if(line.key==="foam-lap"&&line.instance){
+    const usage=c.sheet.linkage?.foam;
+    info.note="左搭边纵条 R6"+(usage?.strip!=null?" · "+usage.strip+" mm":"")+" · 两端待核";
+    return info;
+  }
   if(line.key.startsWith("foam/")&&line.instance&&line.parent!=="body"){
     const settings=c.sheet.linkage?.settings;
     if(settings?.foam&&!c.foam?.issue){
       const origin=doorOrigin(spec,line.parent,width);
       const edge=origin.add(new Vector3(width/2,spec.gauge??2,height));
       const measured=line.audit?.items.find(i=>i.id==="foam")?.values?.top;
-      info.actual=edge.clone().add(new Vector3(0,0,-(measured??settings.inset)));
-      info.measures.push({axis:"z",label:"路径距门顶",expected:settings.inset,actual:measured,from:edge,to:info.actual});
-      info.note="沿门内侧 · 转角 R"+measureText(settings.corner)+" · 示意";
+      const inset=settings.foamRule?.meeting?settings.foamRule.edge:settings.inset;
+      info.actual=edge.clone().add(new Vector3(0,0,-(measured??inset)));
+      info.measures.push({axis:"z",label:"路径距门顶",expected:inset,actual:measured,from:edge,to:info.actual});
+      info.note=settings.foamRule?.meeting?"外角 R"+settings.foamRule.outer+" · 中缝 R"+settings.corner+" · 试装待核":
+        "沿门内侧 · 转角 R"+measureText(settings.corner)+" · 示意";
     }
     return info;
   }

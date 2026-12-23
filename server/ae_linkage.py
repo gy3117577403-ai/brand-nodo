@@ -21,7 +21,7 @@ def mm(value):
 def settings(raw):
     # Only a registered, frozen structure rule may change the sweep, never a setting from the client.
     if isinstance(raw, dict) and "foamRule" in raw:
-        need(raw["foamRule"] == PROFILE["foamRule"], "发泡规则已变更，请重新读取。", 409)
+        need(raw["foamRule"] in (PROFILE["foamRule"], dict(PROFILE["foamRule"], meeting=PROFILE["foamSeamRule"])), "发泡规则已变更，请重新读取。", 409)
         raw = {k:v for k,v in raw.items() if k != "foamRule"}
     need(isinstance(raw, dict) and set(raw)-{"fixing"}-mount_followers.MODES <= DEFAULTS.keys(), "请核对联动参数。")
     result = dict(DEFAULTS)
@@ -97,6 +97,16 @@ def perimeter(width, height, count, units, config):
         if min(w, h) < 2*r:
             return dict(issue="门板不足以容纳发泡路径")
         loop = 2*(w+h-4*r) + 2*math.pi*r
+    meeting = trial.get("meeting") if trial and count == 2 else None
+    if meeting:
+        # Same two R16 arcs on the active leaf, both horizontal tangents grow equally.
+        right = loop + 2*(trial["inset"]-meeting["rightInset"])
+        length = height - 2*(meeting["end"]-meeting["doorEnd"])
+        if length <= 0:
+            return dict(issue="左门搭边长度不足")
+        total = loop + right + length
+        return dict(loops=2, left=mm(loop), right=mm(right), strip=mm(length),
+                    perUnit=mm(total), totalLength=mm(total*units))
     return dict(loops=count, perDoor=mm(loop), perUnit=mm(loop*count), totalLength=mm(loop*count*units))
 
 

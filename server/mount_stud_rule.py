@@ -104,6 +104,29 @@ def register_foam(db, company, actor, now):
     return _register_structure(db, company, actor, now, rule, foam_registered)
 
 
+def foam_seam_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["foamSeamRule"], "双开门中缝发泡")
+
+
+def register_foam_seam(db, company, actor, now):
+    rule = AE_PROFILE["foamSeamRule"]
+    base, door = foam_registered(db, company), outer_door_registered(db, company)
+    need(base and door and rule["scopes"] == ["AE-202"] and rule["pending"]
+         and rule["radius"] == base["radius"] == 6 and rule["rightInset"] == 15
+         and rule["lapWidth"] == door["lap"] and rule["doorEnd"] == door["endGap"]
+         and rule["lapWidth"] - rule["bend"] >= 2*rule["radius"]
+         and rule["seat"] == door["lapDepth"] - door["standardGauge"]
+         and abs(rule["end"] - (17.5 + (9**2 - 2**2)**.5)) < 1e-7,
+         "请核对双门搭边与端部让位。", 409)
+    return _register_structure(db, company, actor, now, rule, foam_seam_registered)
+
+
+def foam_for(db, company, double):
+    base = foam_registered(db, company)
+    meeting = foam_seam_registered(db, company) if base and double else None
+    return dict(base, meeting=meeting) if meeting else base
+
+
 def door_brace_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["doorBraceRule"], "弯角件")
 

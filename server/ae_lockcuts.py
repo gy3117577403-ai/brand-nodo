@@ -183,8 +183,13 @@ def locate(sheet, key, kind, size, rule):
     inset = ae_panels.selected(sheet)["brace"]["inset"]
     if abs(edge-inset-(35 if dual else 0)) <= 8+radius or abs(width-edge-inset) <= 8+radius:
         checks.append("与门内加强件重叠")
-    if cfg.get("foam") and min(edge-(9.25 if big else 10.6)-allowance,
-                               width-edge-radius, y-h/2, height-y-h/2) < cfg["inset"]+cfg["radius"]:
+    meeting = (cfg.get("foamRule") or {}).get("meeting") if dual and right else None
+    half = (9.25 if big else 10.6) + allowance
+    if meeting and not big:
+        half = max(half, meeting["plateWidth"]/2)
+    seam = meeting["rightInset"] if meeting else cfg["inset"]
+    if cfg.get("foam") and (edge-half < seam+cfg["radius"] or
+                            min(width-edge-radius, y-h/2, height-y-h/2) < cfg["inset"]+cfg["radius"]):
         checks.append("与发泡密封带重叠")
     out = dict(id=key, kind=kind, face=face, hand="right" if right else "left", rule=rule,
                x=round(x, 6), y=round(y, 6), u=round(u, 6), edge=round(edge, 6), holes=[])

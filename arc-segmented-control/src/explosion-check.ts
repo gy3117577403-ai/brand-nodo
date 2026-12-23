@@ -371,6 +371,8 @@ export function checkAssembly(c:CheckInput):CheckLine[]{
   };
   if(!roots.some(r=>isLock(r.code))&&!["none","stock"].includes(lockMode(sheet)))trial("diagram",lockLabel(sheet),"图纸试装，未绑定物料模型");
   sheet.structurePlan?.panels?.config.vents.forEach((v,i)=>trial("panel/v"+i,"通风组 "+(i+1)+" · "+v.model,""));
+  if(c.foam&&sheet.linkage?.foam?.strip!=null)
+    trial("foam-lap","左门搭边纵条","R6 · 两端衔接和压缩量待核");
   if(c.foam)for(const hand of plan.spec.model==="AE-202"?["left","right"] as const:[plan.spec.hinge])
     trial("foam/"+hand,(hand==="left"?"左门":"右门")+"发泡条",c.foam.issue||"随门生成的密封路径，仅供查看","foam");
   for(const instance of reading.instances)if(!used.has(instance)&&!instance.locationOnly){

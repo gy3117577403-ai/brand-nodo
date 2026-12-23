@@ -60,8 +60,13 @@ function selected(entry:Entry,active:string,ctx:Context):Reading{
     const bottom=sheet.structurePlan?.entry,plate=entryMeasure(bottom);
     if(plate)return {m:plate,n:bottom!.plates.length};
   }
-  if(id==="foam"){
+  if(id==="foam"||id==="foam-lap"){
     const f=sheet.linkage?.foam,r=sheet.linkage?.settings.foamRule;
+    if(r?.meeting&&f?.strip!=null){
+      if(id==="foam-lap")return {n:1,m:{material:"PU",size:f.strip+" mm"},sizeLabel:"纵条长度",extra:[["截面","R"+r.meeting.radius]]};
+      return {n:2,m:{material:"PU",size:f.left+" mm"},sizeLabel:"左圈长度",
+        extra:[["右圈长度",f.right+" mm"],["搭边纵条",f.strip+" mm"],["本柜合计",f.perUnit+" mm"],["截面","R"+r.radius]]};
+    }
     if(r&&f)return {n:f.loops??1,m:{material:"PU",size:f.perDoor==null?"":f.perDoor+" mm"},sizeLabel:"单圈长度",
       extra:[["合计长度",f.perUnit==null?"":f.perUnit+" mm"],["截面","R"+r.radius]]};
     return {n:sheet.spec.model==="AE-202"?2:1,m:{material:""}};
@@ -74,7 +79,7 @@ function Facts({reading}:{reading:Reading}){
   list.push([sizeLabel??"尺寸",parameter(m.size)]);
   if(extra)list.push(...extra);
   list.push(["材质",parameter(m.material)]);
-  if(sizeLabel!=="单圈长度")list.push(["板厚",parameter(m.gauge)]);
+  if(!["单圈长度","左圈长度","纵条长度"].includes(sizeLabel??""))list.push(["板厚",parameter(m.gauge)]);
   const [single,total]=weights(m,n,sum);
   if(unit)list.push(["单重 · 左 / 右",unit]);
   else list.push(single);

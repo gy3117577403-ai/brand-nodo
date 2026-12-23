@@ -176,7 +176,12 @@ def documents(bill,mesh,scene,sheet):
             note="整柜正视左前下角为原点。X 向右，Y 向柜内，Z 向上。配件取安装基点，种焊螺柱取轴心。"
             foam=sheet.get("foamRule")
             usage=sheet.get("linkage",{}).get("foam")
-            if area=="门板" and foam and usage:
+            if area=="门板" and foam and usage and "strip" in usage:
+                seam=foam["meeting"]
+                note=(f'PU R{seam["radius"]} · 外角 R{foam["outer"]} / 过渡 {foam["blend"]} · 中缝距边 左 {foam["inset"]} / 右 {seam["rightInset"]} mm'
+                      f'    左圈 {usage["left"]:.2f} · 右圈 {usage["right"]:.2f} · 左搭边纵条 {usage["strip"]:.2f}'
+                      f' · 合计 {usage["perUnit"]:.2f} mm/台 · 两端衔接及压缩待核')
+            elif area=="门板" and foam and usage:
                 path=(f'PU R{foam["radius"]} · 外角 R{foam["outer"]} · 距边 {foam["inset"]}，端部 {foam["edge"]}，'
                       f'过渡 {foam["blend"]} mm · 每扇 {usage["perDoor"]:.2f} mm · {usage["loops"]} 圈/台 · 试装待核')
                 note="整柜左前下角为原点，X 向右，Y 向内，Z 向上。    "+path

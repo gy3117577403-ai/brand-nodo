@@ -225,6 +225,12 @@ def attach(sheet, config, manual=(), stock=None):
     result = plan(sheet, config, manual, stock)
     sheet["structurePlan"] = result
     ae_panels.attach(sheet, manual)
+    # Vertical separation only. No inference of compression or a waterproof joint.
+    usage = sheet.get("linkage", {}).get("foam")
+    if usage and "strip" in usage and len(result["slots"]) == 2:
+        end = sheet["foamRule"]["meeting"]["end"]
+        pad = result["pad"]
+        usage["endGaps"] = [round(end-pad[name]-pad["sealHeight"], 2) for name in ("sealTop","sealBottom")]
     for r in sheet["rows"]:
         if r.get("seal") and result["slots"]:
             r["seal"] = dict(issue=next((s["issue"] for s in result["slots"] if s["issue"]), ""),
