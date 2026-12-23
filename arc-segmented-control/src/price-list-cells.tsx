@@ -36,12 +36,13 @@ export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<
   </div>;
 }
 
-export function ScopeTags({row,info,manager:m,manage}:RowProps){
+export function ScopeTags({row,info,manager:m,manage,trial}:RowProps&{trial?:string}){
   const {p}=row;
-  const targets=p.targets?.length?p.targets:[""];
+  const targets=p.targets?.length?p.targets:trial?[]:[""];
+  const caption=[targets.length?row.cabinet:"",trial].filter(Boolean).join(" · ");
   // On a resized column show at most two readable pills. The tooltip always contains the whole scope.
-  return <Tooltip content={<span className="pc-tip">{row.cabinet}{manage&&!m.batch&&<span>点击设置适用柜型</span>}</span>}>
-    <button type="button" className="pc-tag pc-scopes" aria-label={"适用柜型 "+titleOf(p)+" "+row.cabinet}
+  return <Tooltip content={<span className="pc-tip">{caption}{manage&&!m.batch&&<span>点击设置适用柜型</span>}</span>}>
+    <button type="button" className="pc-tag pc-scopes" data-trial={trial||undefined} aria-label={"适用柜型 "+titleOf(p)+" "+caption}
       aria-disabled={!manage||m.batch} onClick={()=>{if(manage&&!m.batch)m.edit("scope",p);}}>
       {targets.slice(0,2).map(code=>{
         const index=Array.from(code).reduce((i,k)=>i+k.charCodeAt(0),0)%palette.length;
@@ -50,6 +51,7 @@ export function ScopeTags({row,info,manager:m,manage}:RowProps){
         return <Badge key={code} pill size="sm" outline={!code} className="md-label" style={tint(color)}>{label}</Badge>;
       })}
       {targets.length>2&&<small>+{targets.length-2}</small>}
+      {trial&&<small className="ae-trial-scope">{trial}</small>}
     </button>
   </Tooltip>;
 }
@@ -95,7 +97,7 @@ export function Actions({row,manager:m,manage,open,preview,info}:RowProps&Detail
   </div>;
 }
 
-export function GridCard({row,manager:m,open,info,rate,evidence}:RowProps&Detail&{rate:ReactNode;evidence?:ReactNode}){
+export function GridCard({row,manager:m,open,info,rate,evidence,trial}:RowProps&Detail&{rate:ReactNode;evidence?:ReactNode;trial?:string}){
   const {p}=row;
   return <Card className="price-card" title={p.name} description={[p.code,p.specification].filter(Boolean).join(" · ")}
     media={<div className="price-cover">
@@ -103,7 +105,7 @@ export function GridCard({row,manager:m,open,info,rate,evidence}:RowProps&Detail
       {p.meshUrl&&<span className="price-3d-mark"><Box size={13}/>3D</span>}
     </div>}>
     <div className="zone-card-row">{rate}{evidence}<MaterialProgress item={p} info={info}/></div>
-    <MaterialTags item={p} info={info}/>{m.badge(p)}
+    <MaterialTags item={p} info={info}/>{trial&&<small className="ae-trial-scope">{trial}</small>}{m.badge(p)}
     <button type="button" className="price-card-target" aria-label={(m.batch?"选择 ":"查看 ")+[p.name,p.code,p.specification].join(" ")}
       aria-pressed={m.batch?m.selected.includes(p.id):undefined}
       onClick={e=>m.batch?m.toggle(p.id):open(p,e.currentTarget)}/>

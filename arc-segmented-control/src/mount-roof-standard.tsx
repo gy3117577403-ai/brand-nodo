@@ -20,7 +20,7 @@ type Field=keyof typeof fields;
 type Values=Record<Field,number>&{seat:"plate"|"edge"};
 export type TrialRule={revision:number;fingerprint:string;values:Values};
 type Book=TrialRule & {scopes:string[];history:{revision:number;created:string;values:Values}[]};
-type Props={subject:Subject;data:Data;published:()=>void;visit:(key?:string)=>void;
+type Props={pdfScope?:string;subject:Subject;data:Data;published:()=>void;visit:(key?:string)=>void;
   busy:boolean;wait:(busy:boolean)=>void;onDirty:(dirty:boolean)=>void};
 const mm=(n:number)=>Number(n.toFixed(2));
 const minus=(n:number)=>n>0?"−"+mm(n):n<0?"＋"+mm(-n):"";
@@ -53,8 +53,9 @@ export function RoofStandard(props:Props){
   return <TrialSession {...props} book={book} update={setBook} fail={fail}/>;
 }
 
-function TrialSession({subject,data,book,update,fail,visit,busy,wait,onDirty,published}:Props&{book:Book;update:(b:Book)=>void;fail:(text:string)=>void}){
-  const [scope,choose]=useState(subject.scope),[dims,size]=useState(()=>sample(subject.scope));
+function TrialSession({subject,pdfScope,data,book,update,fail,visit,busy,wait,onDirty,published}:Props&{book:Book;update:(b:Book)=>void;fail:(text:string)=>void}){
+  const initial=pdfScope&&book.scopes.includes(pdfScope)?pdfScope:subject.scope;
+  const [scope,choose]=useState(initial),[dims,size]=useState(()=>sample(initial));
   const [tab,select]=useState<RuleSection>("size"),[sizing,expand]=useState(false);
   const [pin,pick]=useState(-1),[draft,setDraft]=useState<Values>(),[revision,view]=useState(book.revision);
   const [message,report]=useState(""),[history,journal]=useState(false);
