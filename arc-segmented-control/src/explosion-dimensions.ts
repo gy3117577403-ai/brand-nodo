@@ -56,8 +56,9 @@ export function inspectPlacement(line:CheckLine,c:CheckInput):Inspection{
       const inset=settings.foamRule?.meeting?settings.foamRule.edge:settings.inset;
       info.actual=edge.clone().add(new Vector3(0,0,-(measured??inset)));
       info.measures.push({axis:"z",label:"路径距门顶",expected:inset,actual:measured,from:edge,to:info.actual});
-      info.note=line.parent==="right"&&settings.foamRule?.meeting?.rightOpen?
-        "右门三边 · 距锁边 "+settings.foamRule.meeting.rightInset+" mm 直收 · 衔接待核":
+      const seam=settings.foamRule?.meeting,active=line.parent==="right";
+      info.note=seam?.[active?"rightOpen":"leftOpen"]?
+        (active?"右门":"左门")+"三边 · 距中缝门边 "+seam.rightInset+" mm 直收 · 衔接待核":
         settings.foamRule?.meeting?"外角 R"+settings.foamRule.outer+" · 中缝 R"+settings.corner+" · 试装待核":
         "沿门内侧 · 转角 R"+measureText(settings.corner)+" · 示意";
     }

@@ -67,7 +67,7 @@ function selected(entry:Entry,active:string,ctx:Context):Reading{
     const f=sheet.linkage?.foam,r=sheet.linkage?.settings.foamRule;
     if(r?.meeting&&f?.strip!=null){
       if(id==="foam-lap")return {n:1,m:{material:"PU",size:f.strip+" mm"},sizeLabel:"纵条长度",extra:[["截面","R"+r.meeting.radius]]};
-      return {n:2,m:{material:"PU",size:f.left+" mm"},sizeLabel:"左圈长度",
+      return {n:2,m:{material:"PU",size:f.left+" mm"},sizeLabel:r.meeting.leftOpen?"左三边长度":"左圈长度",
         extra:[[r.meeting.rightOpen?"右三边长度":"右圈长度",f.right+" mm"],["搭边纵条",f.strip+" mm"],["本柜合计",f.perUnit+" mm"],["截面","R"+r.radius]]};
     }
     if(r&&f)return {n:f.loops??1,m:{material:"PU",size:f.perDoor==null?"":f.perDoor+" mm"},sizeLabel:"单圈长度",
@@ -82,7 +82,7 @@ function Facts({reading}:{reading:Reading}){
   list.push([sizeLabel??"尺寸",parameter(m.size)]);
   if(extra)list.push(...extra);
   list.push(["材质",parameter(m.material)]);
-  if(!["单圈长度","左圈长度","纵条长度","试装尺寸"].includes(sizeLabel??""))list.push([sizeLabel==="管长"?"壁厚":"板厚",parameter(m.gauge)]);
+  if(!["单圈长度","左三边长度","左圈长度","纵条长度","试装尺寸"].includes(sizeLabel??""))list.push([sizeLabel==="管长"?"壁厚":"板厚",parameter(m.gauge)]);
   const [single,total]=weights(m,n,sum);
   if(unit)list.push(["单重 · 左 / 右",unit]);
   else list.push(single);

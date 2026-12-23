@@ -70,7 +70,10 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
       {entry.foam?<button type="button" className={grid?"cp-poster":"md-thumb"} aria-label={"预览 "+name} onClick={e=>open(e.currentTarget,true)}>
         <svg viewBox="0 0 80 80" width="100%" height="100%" aria-hidden="true" fill="none" transform="rotate(-14)">
           {entry.foam.count===2&&entry.foam.rule.meeting?.rightOpen?
-            <path d="M16 11H29Q35 11 35 17V63Q35 69 29 69H16Q10 69 10 63V17Q10 11 16 11ZM45 11H64Q70 11 70 17V63Q70 69 64 69H45" stroke="#354754" strokeWidth="5" strokeLinecap="round"/>:
+            <g stroke="#354754" strokeWidth="5">
+              <path d={entry.foam.rule.meeting.leftOpen?"M35 11H16Q10 11 10 17V63Q10 69 16 69H35":"M16 11H29Q35 11 35 17V63Q35 69 29 69H16Q10 69 10 63V17Q10 11 16 11Z"}/>
+              <path d="M45 11H64Q70 11 70 17V63Q70 69 64 69H45"/>
+            </g>:
             <><rect x="18" y="11" width="44" height="58" rx="7" stroke="#354754" strokeWidth="6"/>
               <rect x="17" y="10" width="44" height="58" rx="7" stroke="#82929c" strokeWidth="1.8"/></>}
         </svg>

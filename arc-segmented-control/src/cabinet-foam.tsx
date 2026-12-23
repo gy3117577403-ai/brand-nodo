@@ -5,8 +5,8 @@ import type {CheckView} from "./cabinet-selection-check";
 
 export type FoamChoice={rule:FoamRule;manual:boolean;count:number};
 export const foamId="foam";
-const piece=(r:FoamRule,count:number)=>({id:foamId,code:r.code,name:r.name,unit:count===2&&r.meeting?.rightOpen?"道":"圈",perUnit:count,
-  version:r.revision,specification:"PU · 截面 R"+r.radius+" · 外角 R"+r.outer+(count===2&&r.meeting?r.meeting.rightOpen?" · 左圈 / 右三边":" · 联动搭边纵条":"")});
+const piece=(r:FoamRule,count:number)=>({id:foamId,code:r.code,name:r.name,unit:count===2&&r.meeting?.rightOpen?(r.meeting.leftOpen?"条":"道"):"圈",perUnit:count,
+  version:r.revision,specification:"PU · 截面 R"+r.radius+" · 外角 R"+r.outer+(count===2&&r.meeting?r.meeting.leftOpen?" · 左右门各三边":r.meeting.rightOpen?" · 左圈 / 右三边":" · 联动搭边纵条":"")});
 
 export function pickedFoam(model:string,revision?:number,r?:FoamRule):CabinetPart|undefined{
   if(!r||revision!==r.revision)return;
@@ -43,10 +43,10 @@ export function FoamReadout({rule:r,dual,width,height}:{rule:FoamRule;dual:boole
       <div><dt>直段距门边</dt><dd>{r.inset} mm</dd></div>
       <div><dt>外角</dt><dd>R{r.outer} · 端部距边 {r.edge} mm</dd></div>
       <div><dt>平滑过渡</dt><dd>{r.blend} mm</dd></div>
-      {dual&&<div><dt>{seam?.rightOpen?"左门中缝转角":"中缝转角"}</dt><dd>R{r.seam}</dd></div>}
-      {seam&&pair?<>{seam.rightOpen?<div><dt>右门横条距锁边</dt><dd>{seam.rightInset} mm · 直收</dd></div>:
+      {dual&&!seam?.leftOpen&&<div><dt>{seam?.rightOpen?"左门中缝转角":"中缝转角"}</dt><dd>R{r.seam}</dd></div>}
+      {seam&&pair?<>{seam.rightOpen?<div><dt>{seam.leftOpen?"两扇横条距中缝门边":"右门横条距锁边"}</dt><dd>{seam.rightInset} mm · 直收</dd></div>:
         <div><dt>中缝距边 · 左 / 右</dt><dd>{r.inset} / {seam.rightInset} mm</dd></div>}
-        <div><dt>{seam.rightOpen?"左圈 / 右三边":"左圈 / 右圈"}</dt><dd>{mm(length)} / {mm(pair.right)} mm</dd></div>
+        <div><dt>{seam.leftOpen?"左三边 / 右三边":seam.rightOpen?"左圈 / 右三边":"左圈 / 右圈"}</dt><dd>{mm(length)} / {mm(pair.right)} mm</dd></div>
         <div><dt>左门搭边纵条 · R{seam.radius}</dt><dd>{mm(pair.strip)} mm</dd></div>
         <div><dt>纵条距柜顶 / 底</dt><dd>各 {mm(seam.end)} mm</dd></div></>:
         <div><dt>每扇一圈</dt><dd>{issue||length.toFixed(2)+" mm"}</dd></div>}
@@ -63,12 +63,12 @@ export function FoamPanel({item,test,restore,toggle}:{item:FoamChoice;test:Check
   return <div className="cpr-panel">
     <header><div><h3>{r.name}</h3><div className="cp-code">R{r.radius} · V{seam?.revision??r.revision}</div></div>
       <span className="cp-status" data-tone={issues.length?"red":"amber"}>{issues.length?"装配受阻":"试装待核"}</span></header>
-    <section><div className="cpr-heading"><h4>门板内侧</h4><span>{seam?.rightOpen?"左门一圈 · 右门三边":seam?"两圈 + 左搭边纵条":"每扇一圈"}</span></div>
+    <section><div className="cpr-heading"><h4>门板内侧</h4><span>{seam?.leftOpen?"左右门各三边":seam?.rightOpen?"左门一圈 · 右门三边":seam?"两圈 + 左搭边纵条":"每扇一圈"}</span></div>
       <dl className="cpr-facts">
         <div><dt>直段距门边</dt><dd>{r.inset} mm</dd></div>
         <div><dt>外角 / 端部距边</dt><dd>R{r.outer} / {r.edge} mm</dd></div>
         <div><dt>平滑过渡</dt><dd>{r.blend} mm</dd></div>
-        {seam?<>{seam.rightOpen?<div><dt>右门横条距锁边</dt><dd>{seam.rightInset} mm · 直收</dd></div>:
+        {seam?<>{seam.rightOpen?<div><dt>{seam.leftOpen?"两扇横条距中缝门边":"右门横条距锁边"}</dt><dd>{seam.rightInset} mm · 直收</dd></div>:
           <div><dt>中缝距边 · 左 / 右</dt><dd>{r.inset} / {seam.rightInset} mm</dd></div>}
           <div><dt>纵条 · 左搭边居中</dt><dd>R{seam.radius} · 朝外</dd></div>
           <div><dt>端部间距 · 上 / 下</dt><dd>{usage?.endGaps&&usage.endGaps.join(" / ")+" mm"}</dd></div></>:
@@ -76,10 +76,10 @@ export function FoamPanel({item,test,restore,toggle}:{item:FoamChoice;test:Check
       </dl>
       {!!issues.length&&<div className="cp-warn" role="alert">{issues.map(s=><div key={s}>{s}</div>)}</div>}
     </section>
-    <section><div className="cpr-heading"><h4>用料与重量</h4><span>本柜 {seam?.rightOpen?"1 圈 + 2 条":count+" 圈"+(seam?" + 1 条":"")}</span></div>
+    <section><div className="cpr-heading"><h4>用料与重量</h4><span>本柜 {seam?.leftOpen?"3 条":seam?.rightOpen?"1 圈 + 2 条":count+" 圈"+(seam?" + 1 条":"")}</span></div>
       <dl className="cpr-facts">
         <div><dt>材质 / 截面</dt><dd>PU / R{r.radius}</dd></div>
-        {seam?<><div><dt>{seam.rightOpen?"左圈 / 右三边":"左圈 / 右圈"}</dt><dd>{usage?.left!=null&&usage.left+" / "+usage.right+" mm"}</dd></div>
+        {seam?<><div><dt>{seam.leftOpen?"左三边 / 右三边":seam.rightOpen?"左圈 / 右三边":"左圈 / 右圈"}</dt><dd>{usage?.left!=null&&usage.left+" / "+usage.right+" mm"}</dd></div>
           <div><dt>纵条长度</dt><dd>{usage?.strip!=null&&usage.strip+" mm"}</dd></div></>:
           <div><dt>单圈长度</dt><dd>{usage?.perDoor!=null&&usage.perDoor+" mm"}</dd></div>}
         <div><dt>合计长度</dt><dd>{usage?.perUnit!=null&&usage.perUnit+" mm"}</dd></div>

@@ -144,7 +144,7 @@ export function preview(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],m
     const bore=o.mode==="screw"?o.bore:6;
     const g=panels?.groups.find(t=>sameFace(t.face,m.hand)&&a<t.bounds[2]+1&&c>t.bounds[0]-1&&b<t.bounds[3]+1&&e>t.bounds[1]-1);
     const hole=manual.find(t=>sameFace(t.face,m.hand)&&hit(t.u,t.v,t.type==="circle"?t.diameter:t.width,t.type==="circle"?t.diameter:t.height));
-    const lockMargin=s.model==="AE-202"&&m.hand==="right"&&foam?.foamRule?.meeting?.rightOpen?18:margin;
+    const lockMargin=s.model==="AE-202"&&foam?.foamRule?.meeting?.[m.hand==="right"?"rightOpen":"leftOpen"]?18:margin;
     const issue=m.issue||(invalid?"仅支持原图四点定位，请恢复试装位置和点距":
       !eligible(o.rule,s)?"安装规则不适用":
       Math.min(a,b,height-e)<margin||width-c<lockMargin?"靠近折边或密封带":

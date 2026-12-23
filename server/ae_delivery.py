@@ -328,8 +328,10 @@ def build_bill(request, mesh, scene):
         routes = {p["side"]:p for p in foam}
         labels = {"左门":"left","右门":"right","左门搭边":"strip"}
         opened = meeting.get("rightOpen", False)
-        if (len(foam) != 3 or routes.keys() != labels.keys() or usage.get("loops") != (1 if opened else 2) or
-                usage.get("openRuns", 0) != int(opened) or
+        left_open = meeting.get("leftOpen", False)
+        runs = int(opened) + int(left_open)
+        if (len(foam) != 3 or routes.keys() != labels.keys() or usage.get("loops") != 2-runs or
+                usage.get("openRuns", 0) != runs or
                 any(not p.get("solids") or abs(p["length"]-usage.get(labels[side], -1)) > .0051
                     for side,p in routes.items()) or
                 abs(sum(p["length"] for p in foam)-usage.get("perUnit", -1)) > .0051):
@@ -339,9 +341,10 @@ def build_bill(request, mesh, scene):
         if any(abs(u-v) > .001 for u,v in zip(strip["point"],expected)):
             raise ValueError("左门纵条未贴合搭边基准，请核对定位。")
         name = sheet["foamRule"]["name"]
+        left_label = "左三边" if left_open else "左圈"
         right_label = "右三边" if opened else "右圈"
-        size = f'R{meeting["radius"]} · 左圈 {usage["left"]:.2f} / {right_label} {usage["right"]:.2f} mm'
-        row = add("foam","工艺",name,"",size,"PU",2,"道" if opened else "圈","自选" if usage.get("manual") else "随门","门板",
+        size = f'R{meeting["radius"]} · {left_label} {usage["left"]:.2f} / {right_label} {usage["right"]:.2f} mm'
+        row = add("foam","工艺",name,"",size,"PU",2,"条" if left_open else "道" if opened else "圈","自选" if usage.get("manual") else "随门","门板",
                   f'含纵条每台 {usage["perUnit"]:.2f} mm · 试装待核 · 不计价',charge=False)
         for side in ("左门","右门"):
             place(row,routes[side],routes[side]["point"],side,"路径基点")

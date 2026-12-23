@@ -178,9 +178,11 @@ def documents(bill,mesh,scene,sheet):
             usage=sheet.get("linkage",{}).get("foam")
             if area=="门板" and foam and usage and "strip" in usage:
                 seam=foam["meeting"]
+                left_label="左三边" if seam.get("leftOpen") else "左圈"
+                left_inset=seam["rightInset"] if seam.get("leftOpen") else foam["inset"]
                 right_label="右三边" if seam.get("rightOpen") else "右圈"
-                note=(f'PU R{seam["radius"]} · 外角 R{foam["outer"]} / 过渡 {foam["blend"]} · 中缝距边 左 {foam["inset"]} / 右 {seam["rightInset"]} mm'
-                      f'    左圈 {usage["left"]:.2f} · {right_label} {usage["right"]:.2f} · 左搭边纵条 {usage["strip"]:.2f}'
+                note=(f'PU R{seam["radius"]} · 外角 R{foam["outer"]} / 过渡 {foam["blend"]} · 中缝距边 左 {left_inset} / 右 {seam["rightInset"]} mm'
+                      f'    {left_label} {usage["left"]:.2f} · {right_label} {usage["right"]:.2f} · 左搭边纵条 {usage["strip"]:.2f}'
                       f' · 合计 {usage["perUnit"]:.2f} mm/台 · 两端衔接及压缩待核')
             elif area=="门板" and foam and usage:
                 path=(f'PU R{foam["radius"]} · 外角 R{foam["outer"]} · 距边 {foam["inset"]}，端部 {foam["edge"]}，'

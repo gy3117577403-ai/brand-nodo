@@ -71,20 +71,22 @@ function sweep(s:Surface,open:boolean){
 
 export function foamAudit(c:CheckInput,r:CheckLine):Audit{
   const cfg=c.sheet.linkage?.settings,hand=r.parent;
-  const meeting=hand==="right"&&c.plan.spec.model==="AE-202"?cfg?.foamRule?.meeting:undefined;
-  const open=!!meeting?.rightOpen;
+  const active=hand==="right",seamIndex=active?0:1;
+  const meeting=c.plan.spec.model==="AE-202"?cfg?.foamRule?.meeting:undefined;
+  const open=!!meeting?.[active?"rightOpen":"leftOpen"];
   const foam=unique(r.instance!.surfaces.filter(s=>!s.line)),profile=foam&&sweep(foam,open);
   const panel=unique(c.reading.shell[hand].filter(s=>!s.line&&(s.feature==="door"||s.feature==="door-cut")));
   const audit:Audit={source:"发泡设置 · 门板网格 / 半圆扫掠路径",limit:"路径随门生成。缺少实际胶条截面和合门压缩量依据。",
-    items:[missing("foam","发泡路径",open?"右门三边连续":"沿本扇门内侧闭合","缺少有效门板或截面数据")]};
+    items:[missing("foam","发泡路径",open?"三边连续":"沿本扇门内侧闭合","缺少有效门板或截面数据")]};
   if(!foam||!profile||!panel||!cfg?.foam||c.foam?.issue||hand==="body")return audit;
   const {centers,radii,closed}=profile;
   const plate=boundsOf(panel),b=new Box3().setFromPoints(centers);
   const insets=[b.min.x-plate.min.x,plate.max.x-b.max.x,plate.max.z-b.max.z,b.min.z-plate.min.z];
   const scale=Math.max(c.plan.spec.width,c.plan.spec.height);
   const terminals=!open||[centers[0],centers[centers.length-1]].every((p,i)=>
-    nominal(p.x-plate.min.x,meeting.rightInset,scale)&&nominal(i?plate.max.z-p.z:p.z-plate.min.z,cfg.inset,scale));
-  const match=terminals&&insets.every((d,i)=>nominal(d,i===0&&meeting?meeting.rightInset:i>=2&&cfg.foamRule?cfg.foamRule.edge:cfg.inset,scale));
+    nominal(active?p.x-plate.min.x:plate.max.x-p.x,meeting.rightInset,scale)&&
+    nominal(Boolean(i)===active?plate.max.z-p.z:p.z-plate.min.z,cfg.inset,scale));
+  const match=terminals&&insets.every((d,i)=>nominal(d,i===seamIndex&&meeting&&(active||open)?meeting.rightInset:i>=2&&cfg.foamRule?cfg.foamRule.edge:cfg.inset,scale));
   const attached=centers.every(p=>nominal(p.y,plate.max.y,plate.max.y));
   const rad=radii.every(v=>nominal(v,cfg.radius,scale));
   const radius=Math.max(...radii),outside=Math.min(...insets)<radius;
@@ -94,7 +96,7 @@ export function foamAudit(c:CheckInput,r:CheckLine):Audit{
   const top=centers.reduce((a,p)=>a.z>p.z?a:p);
   const marks=[path("part",centers,closed?(open?"三边中心线":"闭合中心线"):"路径不完整",closed&&!open),
     path("mate",[top,top.clone().setZ(plate.max.z)],"距顶 "+dim(insets[2]))];
-  const item:Feature={id,title:"发泡路径",part,mate,view,surfaces,marks,rule:(open?"三边发泡，":"闭合一圈，")+(meeting?"中缝距边 "+meeting.rightInset:"中心距边 "+cfg.inset)+"，半径 "+cfg.radius,
+  const item:Feature={id,title:"发泡路径",part,mate,view,surfaces,marks,rule:(open?"三边发泡，":"闭合一圈，")+(meeting&&(active||open)?"中缝距边 "+meeting.rightInset:"中心距边 "+cfg.inset)+"，半径 "+cfg.radius,
     state:!closed||outside?"配合异常":match&&attached&&rad?"几何符合":"待确认",
     reading:!closed?"扫掠网格未闭合":outside?"路径超出门板":!attached?"基面偏离门内侧":
       !rad?"截面半径与设置不同":!match?"轨迹与设置不同":open?"三边连续 · 两端直收 · 衔接待核":cfg.foamRule?"闭合 · 外角 R"+cfg.foamRule.outer+" · 过渡 "+cfg.foamRule.blend+" mm · 试装待核":"闭合 · 四边距均为 "+dim(insets[0])+" mm",
@@ -108,7 +110,7 @@ export function foamAudit(c:CheckInput,r:CheckLine):Audit{
     if(!pressure)continue;
     const box=boundsOf(pressure),at=box.getCenter(new Vector3());
     const right=at.x>(b.min.x+b.max.x)/2,x=right?b.max.x:b.min.x;
-    if(open&&!right)continue; // The two free endpoints do not form a vertical seal.
+    if(open&&right!==active)continue; // The two free endpoints do not form a vertical seal.
     const side=centers.flatMap((p,i)=>p.x===x?[{z:p.z,r:radii[i]}]:[]);
     if(!closed||side.length<2||box.min.z<Math.min(...side.map(v=>v.z))||box.max.z>Math.max(...side.map(v=>v.z)))continue;
     const sideRadius=Math.max(...side.map(v=>v.r));
