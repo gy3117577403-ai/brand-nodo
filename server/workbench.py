@@ -3015,7 +3015,8 @@ class Handler(BaseHTTPRequestHandler):
                      "无权读取此型号。", 403)
                 if resource == "mesh":
                     need(scoped or view_models, "当前岗位无权预览三维。", 403)
-                if resource == "mesh" and "version" in query and str(meta["version"]) != query["version"][0]:
+                historical = resource == "mesh" and "version" in query and str(meta["version"]) != query["version"][0]
+                if historical:
                     prior=next((v for v in meta.get("modelArchive",[]) if str(v["version"])==query["version"][0]),None)
                     need(prior,"未找到指定模型版本。",404)
                     meta["asset"]=prior["asset"]
@@ -3023,7 +3024,11 @@ class Handler(BaseHTTPRequestHandler):
                 selected_root = covers if resource == "thumbnail" and query.get("scale") == ["2"] else root
                 file = price_library.asset_path(selected_root, meta["asset"], resource)
                 need(file, "预览文件暂不可用。", 404)
-                return self.reply(200, file.read_bytes(), "image/png" if resource == "thumbnail" else
+                data = file.read_bytes()
+                if resource == "mesh" and not historical:
+                    import mount_base_rule
+                    data = mount_base_rule.current_mesh(meta["asset"], data)
+                return self.reply(200, data, "image/png" if resource == "thumbnail" else
                                   "application/json; charset=utf-8")
             else:
                 match = re.fullmatch(re.escape(base) + r"/([^/]+)", path)

@@ -122,7 +122,8 @@ def options(raw):
 def shape(key, w, d, height):
     # Width, depth, height and centre-to-centre pitches. Keep the folds and overhangs constant.
     if key == "base":
-        return w-1, d-20, height, w-122, d-93.4, 0
+        mount = AE_PROFILE["baseMount"]
+        return w-1, d-20, height, w-mount["pitchXDeduction"], d-mount["pitchYDeduction"], 0
     if key == "weld":
         return w+10, d+20, 25+(d+20)*25/270, w-41, d-130, 0
     return w+60, d+30.1, 60, w-30, d-90, 20.05

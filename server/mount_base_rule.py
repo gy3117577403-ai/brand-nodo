@@ -1,6 +1,7 @@
 """AE welded plinth. Only the measured 500 x 250 pattern has drawing evidence."""
 from copy import deepcopy
 import hashlib
+import json
 import math
 
 from workspace_common import need, encoded
@@ -8,9 +9,9 @@ from workspace_common import need, encoded
 CODE = "FJ.AE.DZ.500.100.250"
 ASSEMBLY = "f91cc18ffdb2546b665b862e795dedd01d962f231bd52b02feccdb7de5d87fc1"
 MESH = "33a109e39dc044eecc0f9a75850039e68789111875f242a16ad27c0ac4decf62"
-# The drawing is NOT the source for any cross-size default. V1 has a different Y pitch.
+# The reference drawing is for 500 × 250. Cross-size rules are in ae-linkage.
 PRINT = dict(width=499, depth=230, height=100, pitchX=378, pitchY=160, square=14)
-ORIGINAL = dict(width=499, depth=230, height=100, pitchX=378, pitchY=156.6)
+REFERENCE = {k: v for k, v in PRINT.items() if k != "square"}
 METRICS = ("width", "depth", "height", "pitchX", "pitchY")
 
 
@@ -49,6 +50,36 @@ MEMBER_FILES = {
             {"fbf4f9b3ad6372357f4cd0a5842e41c87c43f810c1a5eb3a690d326f57ebe0f4",
              "d48bd421bc93787dd26ed70bc63e3230fa3bf8e55bbe9135ba29a7e483925bce"})
 }
+
+
+# The archived V1 files stay immutable. Only these exact meshes have the
+# 36.7 mm return datum. Each derived digest is from an independent solid
+# rebuild with the 14 mm squares centred at 35 mm on the 50 mm returns.
+_CORRECTED = {
+    "ae-dwg-base-v1": (MESH, "6e12d11bc5b3a76fade019e521fbc2668d63778982bed74fad91818e90a98fb9"),
+    "ae-dwg-base-01-v1": (MEMBER_FILES["one"][1], "d42f21af1d28b87142754916104e924f7de037ba7814c5afa8f7e61b3daa25a2"),
+    "ae-dwg-base-02-v1": (MEMBER_FILES["two"][1], "2cce831f146fb4c3545b1ed04b2e6ded589fcda6d20c9b166a9da5d7f935df6a"),
+}
+
+
+def current_mesh(asset, data):
+    pair = _CORRECTED.get(asset)
+    if not pair or hashlib.sha256(data).hexdigest() != pair[0]:
+        return data
+    model = json.loads(data)
+    model.pop("key")
+    # Z is depth. Only the two long returns of each weldment carry squares.
+    edges = {29.7: 28.0, 43.7: 42.0, 186.3: 188.0, 200.3: 202.0}
+    for part in model["parts"]:
+        if part["size"][0] != PRINT["width"]-4 or "翻边" not in part["name"]:
+            continue
+        for vertex in part["vertices"]:
+            if vertex[0] in (53.5, 67.5, 431.5, 445.5) and vertex[2] in edges:
+                vertex[2] = edges[vertex[2]]
+    model["key"] = hashlib.sha256(encoded(model).encode()).hexdigest()
+    content = encoded(model).encode()
+    need(hashlib.sha256(content).hexdigest() == pair[1], "底座方孔模型校验失败。", 409)
+    return content
 
 
 def members():
@@ -251,7 +282,7 @@ def review(db,company,data,roots,actor=None,now=None):
     changed=dict(active.get("plinth",defaults()),members=previous)!=dict(r,members=paired) or active["moves"]!=clean
     if actor is None:
         sheet["baseCheck"]=dict(token=token,covers=selection,issues=issues,differences=diff,changed=changed,memberSources=sources,checked=checked,members=paired,
-            drawing=PRINT if drawing else None,original=ORIGINAL if mesh else None,
+            drawing=PRINT if drawing else None,original=REFERENCE if mesh else None,
             sample=sample(dims["width"],dims["depth"]))
         return sheet
     need(db.in_transaction and data.get("token")==token, "底座试装已变化，请重新核对。",409)

@@ -211,6 +211,7 @@
     "weld": {"across":0, "along":0, "diameter":7, "drill":true},
     "slope": {"across":0, "along":0, "diameter":7, "drill":true}
   },
+  "baseMount": {"pitchXDeduction":122,"pitchYDeduction":90},
   "baseWindowRule":{
     "family":"ae/base/windows","revision":2,"name":"底座开口与盖板","modelVersion":1,
     "scopes":["AE-101:left","AE-101:right","AE-202"],"sides":["front","back","left","right"],
