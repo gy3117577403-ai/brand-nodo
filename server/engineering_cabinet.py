@@ -9,6 +9,7 @@ import time
 import uuid
 
 import ae_lockcuts
+import ae_controls
 import ae_hinges
 import ae_structure
 import cad_runtime
@@ -148,6 +149,7 @@ def read_mesh(folder, status, payload):
         raise ValueError("模型与工程规格不符")
     ae_hinges.verify_mesh(model, params)
     ae_structure.verify_mesh(model, params)
+    ae_controls.verify_stay_header(model, request)
     assembly.verify_assembly_mesh(model["parts"], params.get("accessories", ()))
     openings.verify_cut_mesh(model, params.get("holes", ()),
                              material_intersection=openings.uses_material_intersection(params))
@@ -195,6 +197,8 @@ def synchronize(db, preview, exchange, worker, *, workspace=False, plate_review=
                 try:
                     mesh = read_mesh(folder, status, preview["payload"])
                     message = ""
+                except ae_controls.StayInterference as exc:
+                    message = str(exc)
                 except (OSError, ValueError):
                     message = "计算产物不完整或规格不符，请重新生成。"
             with db:

@@ -1,6 +1,7 @@
 import type {Sheet} from "./bom-data";
 import type {Plan} from "./assembly-layout";
-import type {Spec} from "./fitting-layout";
+import type {Spec,MeshData} from "./fitting-layout";
+import {stayHeaderIssue} from "./header-section";
 import type {CabinetHole} from "./engineering-api";
 import {checkPatterns,crosses} from "./cut-audit";
 import {mm} from "./ae-linkage";
@@ -167,7 +168,7 @@ function overlap(a:Operation,b:Operation){
   return round?Math.hypot(Math.max(0,x),Math.max(0,y))<=round+1e-6:x<=1e-6&&y<=1e-6;
 }
 
-export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
+export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cabinet?:MeshData){
   const {spec:s,mounts,checks}=plan,{structurePlan:c,fixingPlan:f,hingePlan:hp}=sheet;
   const p=c?.panels,l=c?.controls,e=c?.entry,a=c?.fastening,inner=f?.innerDoor,dual=s.model==="AE-202";
   const faces=boards(s),rows=operations(s,sheet,manual);
@@ -180,6 +181,12 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
       basis:meta?[s.model,s.hinge,s.width,s.height,s.depth,face&&faces[face]?.width,face&&faces[face]?.height]:undefined});
   }
   for(const q of [c,p,l,a,e,f,inner,f?.crossbars])for(const msg of q?.issues??[])report("干涉",msg);
+  l?.config.leaves.forEach((q,i)=>{
+    if(!q.stop||!q.stopR1)return;
+    const title=dual?(l.leaves[i].hand==="left"?"左门":"右门"):"门板";
+    const issue=stayHeaderIssue(dual,c?.panel.top??1.5,q.down,q.back,s.height,cabinet);
+    if(issue)report("干涉",title+issue,"control/stop/"+i);
+  });
   for(const m of mounts)if(m.issue)report("干涉",m.material.name+" · "+m.issue,m.id);
   for(const {row,reason} of checks)report(reason==="沿用原工程定位"||reason==="按长度计量"?"待核":"缺项",row.name+" · "+reason);
   for(const row of sheet.rows){

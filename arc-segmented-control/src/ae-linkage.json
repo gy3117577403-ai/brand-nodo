@@ -1,5 +1,9 @@
 {
   "version": 1,
+  "headerFit": {
+    "bendCenter":20,"returnRadius":0.5,"crownRadius":2.5,"doubleDrop":22,
+    "stayPinRise":2.3,"staySeatHalf":7.5,"staySeatTopOffset":6,"staySeatHeight":20
+  },
   "stayRule": {
     "family":"ae/door/stay","revision":1,"scopes":["AE-101:left","AE-101:right","AE-202"],
     "code":"2519.000","name":"门限位器 2519.000","modelVersion":2,"perLeaf":1,

@@ -50,6 +50,26 @@ class ControlsTests(unittest.TestCase):
             with self.assertRaises(Problem):
                 ctl.options(dict(raw,leaves=[dict(q,**{k:value})]))
 
+    def test_2519_generated_header_checks_real_fold_and_seat(self):
+        leaf = dict(stop=True, stopR1=True, **ctl.stay_coordinates(ctl.STAY))
+        for count in (1, 2):
+            core = dict(controls=dict(config=dict(leaves=[leaf]*count)), panel=dict(top=1.5))
+            request = dict(structurePlan=core)
+            top = dict(id="top", vertices=[[22, 11, 778], [578, 21.5, 780]])
+            cabinet = dict(parts=[top], dimensions=dict(height=800))
+            ctl.verify_stay_header(cabinet, request)
+            for bad, reason in (([22, 11, 769.5], "上框折边"), ([150, 22, 793], "上座")):
+                top["vertices"].append(bad)
+                with self.assertRaisesRegex(ctl.StayInterference, reason):
+                    ctl.verify_stay_header(cabinet, request)
+                top["vertices"].pop()
+            with self.assertRaisesRegex(ctl.StayInterference, "缺少顶板"):
+                ctl.verify_stay_header(dict(parts=[]), request)
+        ctl.verify_stay_header(dict(parts=[]), {})
+        self.assertFalse(ctl.header_issue(False, 1.5, leaf))
+        self.assertIn("上座", ctl.header_issue(False, 2, leaf))
+        self.assertIn("折边", ctl.header_issue(False, 1.5, dict(leaf, down=24)))
+
     def test_clear_at_rest_does_not_imply_clear_swing(self):
         part=dict(kind="leaf",hand="left",bounds=[30,100,30,770,115,1170])
         door=dict(complete=True,fits=True,pivot=[35,100],parts=[part])
