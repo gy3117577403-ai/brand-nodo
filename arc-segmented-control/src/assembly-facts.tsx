@@ -48,7 +48,7 @@ function structureMeasure(item:StructureItem,active:string,ctx:Context):Reading{
       {material:chosen?.material??boardMetal(stock,key as SheetKey)};
     const gauge=key==="wrap"?plan.wrap:key==="mount"?plan.gauge.mount:key==="door"?plan.gauge.door:
       key==="top"?plan.panel.top:plan.panel.bottom;
-    return {n,m:{...m,gauge:gauges([gauge]),size:spanText(dims)},sum:total??null,
+    return {n,m:{...m,material:m.material||(key==="mount"?plan.mountPlateRule?.material??"":""),gauge:gauges([gauge]),size:spanText(dims)},sum:total??null,
       unit:different&&id===active?kgText(v[parts.findIndex(p=>p.id==="door")].kg!)+" / "+kgText(v[parts.findIndex(p=>p.id==="door_right")].kg!):undefined};
   }
   const text=key==="stud"?"M8 × 32 mm":key==="earth"?"M6 × 14 mm":id===tubeId?undefined:

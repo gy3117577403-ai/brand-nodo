@@ -57,9 +57,23 @@ const cabinets:Record<string,[Spec,string]>={
   "AE-202":[presets["AE-202"],"双开门"]
 };
 
-type LibraryRule=StudRule|EarthRule;
+type LibraryRule=StudRule|EarthRule|typeof profile.mountPlateRule;
+export function PlateReadout({plan,rule}:{plan:Structure;rule:typeof profile.mountPlateRule}){
+  return <section className="stud-readout" aria-label="安装板装配规则">
+    <header><strong>{rule.code} · R{rule.revision}</strong><b>每柜 1 件</b></header>
+    <dl>
+      <div><dt>标准用料</dt><dd>{rule.material} · {rule.thickness} mm</dd></div>
+      <div><dt>宽 × 高<small>W − {rule.widthTrim} · H − {rule.heightTrim}</small></dt><dd>{plan.width} × {plan.height} mm</dd></div>
+      <div><dt>标准折边<small>柜高 ＞ {rule.foldAbove} mm</small></dt><dd>双侧 {rule.lip} mm · 待核</dd></div>
+      <div><dt>当前形式</dt><dd>{plan.folded?"双折边":"平板"}</dd></div>
+      <div><dt>U 形缺口</dt><dd>{plan.studs.length} 处 · 宽 {rule.slotWidth} mm</dd></div>
+      <div><dt>缺口圆心距端</dt><dd>{rule.end+rule.arcInset} mm</dd></div>
+    </dl>
+    <p>默认居中，可按九宫格基点偏移或设置四边留量。M8 可随板、固定在柜体或逐点调整。孔位可独立设置。</p>
+  </section>;
+}
 function StudPreview({rule,scopes}:{rule:LibraryRule;scopes:string[]}){
-  const ground="frontPlane" in rule;
+  const ground="frontPlane" in rule,plate="widthTrim" in rule;
   const [side,selectSide]=useState<EarthSide>("left");
   const available=rule.scopes.filter(k=>!scopes.length||scopes.includes(k));
   const [selected,select]=useState(available[0]);
@@ -67,7 +81,7 @@ function StudPreview({rule,scopes}:{rule:LibraryRule;scopes:string[]}){
   const [size,resize]=useState<Partial<Pick<Spec,"width"|"height"|"depth">>>({});
   const spec={...cabinets[key][0],...size};
   const {width,height,depth,model,hinge}=spec;
-  const [detail,view]=useState<"stud"|"plate">("stud");
+  const [detail,view]=useState<"stud"|"plate">(plate?"plate":"stud");
   const [attempt,retry]=useState(0);
   const [result,show]=useState<{id:string;spec:Spec;plan?:Structure;error?:string}>();
   const id=[key,width,height,depth,rule.revision,attempt].join("/");
@@ -77,13 +91,13 @@ function StudPreview({rule,scopes}:{rule:LibraryRule;scopes:string[]}){
       spec:{model,width,height,depth,hinge,door:model==="AE-101"?"single":"double",material:"steel",baseHeight:0,thickness:1.5},
     },ctrl.signal).then(sheet=>{
       const plan=sheet.structurePlan;
-      const active=ground?plan?.earthRule:plan?.studRule;
+      const active=plate?plan?.mountPlateRule:ground?plan?.earthRule:plan?.studRule;
       if(!plan||!active||active.revision!==rule.revision||active.family!==rule.family)
         throw new Error("装配规则版本已变化，请重新打开规则库。");
       if(!ctrl.signal.aborted)show({id,plan,spec});
     }).catch(e=>{if(!ctrl.signal.aborted)show({id,spec,error:e instanceof Error?e.message:"未能读取结构规则"});});
     return ()=>ctrl.abort();
-  },[id,model,width,height,depth,hinge,rule.family,rule.revision,ground]);
+  },[id,model,width,height,depth,hinge,rule.family,rule.revision,ground,plate]);
   const pending=result?.id!==id;
   return <div className="stud-library">
     <div className="stud-bar">
@@ -102,7 +116,7 @@ function StudPreview({rule,scopes}:{rule:LibraryRule;scopes:string[]}){
         <StructureStage spec={result.spec} p={result.plan} detail={ground?"earth":detail} earthSide={side} pull={0}/>
         {!ground&&<Switch label="结构视图" items={[["stud","看焊点"],["plate","安装板"]]} active={detail} pick={view}/>}
       </div>
-      <aside><h3>{rule.name}</h3>{ground?<EarthReadout spec={result.spec} plan={result.plan} side={side} selectSide={selectSide}/>:
+      <aside><h3>{rule.name}</h3>{plate?<PlateReadout plan={result.plan} rule={rule}/>:ground?<EarthReadout spec={result.spec} plan={result.plan} side={side} selectSide={selectSide}/>:
         <StudReadout spec={result.spec} plan={result.plan}/>}
         {ground&&result.plan.issues.length>0&&<p className="fit-warning" role="alert">{result.plan.issues[0]}</p>}
       </aside>

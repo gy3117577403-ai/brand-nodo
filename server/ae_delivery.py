@@ -210,6 +210,7 @@ def build_bill(request, mesh, scene):
         if group == "stud":
             size = code
         elif group == "mount" and core:
+            mat = mat or (core.get("mountPlateRule") or {}).get("material", "")
             size = f'{core["width"]:g} × {core["height"]:g} × {p["thickness"]:g} mm'
         elif p.get("thickness"):
             size += f' · t{p["thickness"]:g}'

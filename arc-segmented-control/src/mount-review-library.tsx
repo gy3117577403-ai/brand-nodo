@@ -319,7 +319,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   const settings:Manage=(kind,mode)=>manage({kind,mode});
   const props=data&&view?{data,list,view,f:filter,update,manage:settings,folded:small,fold:()=>fold(!small),refresh:again}:undefined;
   const fields=Object.keys(filter.advanced) as Facet[];
-  const structureOnly=!!(view?.foamRule||view?.doorStripRule||view?.doorBraceRule||view?.outerDoorRule||view?.flatEntryRule||view?.entryRule||view?.studRule||view?.earthRule||view?.innerPostRule)&&!view.rows.length;
+  const structureOnly=!!(view?.mountPlateRule||view?.foamRule||view?.doorStripRule||view?.doorBraceRule||view?.outerDoorRule||view?.flatEntryRule||view?.entryRule||view?.studRule||view?.earthRule||view?.innerPostRule)&&!view.rows.length;
   return <Dialog open={open} onOpenChange={v=>{if(!v){if(discard)ask(undefined);else guard();}}}>
     <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={trial?"焊接式防雨顶 · 试装":seat?partTitle(seat.item):entry?partTitle(entry.item)+(driveOf(entry)?"总成 · "+(entry.item.specification??"").replace(/配置$/,""):""):"装配规则库"}
       data-wide={wide||undefined} closeLabel="关闭装配规则库" onPointerDownOutside={e=>e.preventDefault()}
@@ -416,7 +416,8 @@ export function MountReviewLibrary({open,close,start}:Props){
               {view.earthRule&&<StudLibrary rule={view.earthRule} scopes={filter.scopes} alone={structureOnly&&!view.doorStripRule&&!view.studRule&&!view.innerPostRule}/>}
               {view.flatEntryRule&&<EntryLibrary key="flat" rule={view.flatEntryRule} alone={structureOnly&&!view.doorStripRule&&!view.entryRule}/>}
               {view.entryRule&&<EntryLibrary key="formed" rule={view.entryRule} alone={structureOnly&&!view.doorStripRule&&!view.flatEntryRule}/>}
-              {view.studRule&&<StudLibrary rule={view.studRule} scopes={filter.scopes} alone={structureOnly&&!view.doorStripRule&&!view.earthRule&&!view.innerPostRule}/>}
+              {view.mountPlateRule&&<StudLibrary rule={view.mountPlateRule} scopes={filter.scopes} alone={structureOnly&&!view.studRule&&!view.earthRule&&!view.innerPostRule}/>}
+              {view.studRule&&<StudLibrary rule={view.studRule} scopes={filter.scopes} alone={structureOnly&&!view.mountPlateRule&&!view.doorStripRule&&!view.earthRule&&!view.innerPostRule}/>}
               {!structureOnly&&<div className="md-table" ref={table} onClick={e=>{
                 const hit=e.target as HTMLElement;
                 if(!hit.closest("button")){

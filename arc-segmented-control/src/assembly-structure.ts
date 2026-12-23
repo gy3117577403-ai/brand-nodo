@@ -63,6 +63,8 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
     board("top","顶板","箱体顶部",p.panel.top),board("bottom","底板","箱体底部",p.panel.bottom));
   const mount=board("mount","安装板","柜内背侧",p.gauge.mount);
   mount.through=true;
+  if(p.config.mounting?.edition)mount.source="自选";
+  mount.fields.push(["形式",p.folded?"双折边 · "+p.config.lip+" mm 待核":"平板"],["固定缺口",p.studs.length+" 处"]);
   mount.fields.push(["尺寸",p.width+" × "+mm(p.height)]);
   rows.push(mount);
   if(p.studs.length)rows.push({id:"structure/stud",name:"M8×32 种焊螺柱",parent:wrapId,

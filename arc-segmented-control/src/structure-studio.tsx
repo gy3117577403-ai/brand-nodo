@@ -225,7 +225,6 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
                 {dimensions.map(([key,values,t])=><div key={key}><span>{key}</span><b>{values.map(mm).join(" × ")}</b><span>厚 {t}</span></div>)}
                 {leafRule&&<small>门缝 · 左右各 {leafRule.sideGap}，上下各 {leafRule.endGap}{dual&&`，中缝 ${leafRule.middleGap}`} mm</small>}
                 {dual&&leafRule&&<small>右门先开 {leafRule.lead}°，关门时左门先合</small>}
-                {spec.height>500&&spec.height<600&&<small>安装板默认 2 mm，分界待核。</small>}
               </details>
             </div>}
             {mode==="cabinet"&&<div className="core-index">
@@ -240,7 +239,7 @@ function Editor({source,spec,resize,records,close,sheet,apply,technical,assembly
                 <Switch label="安装板形式" active={String(values.fold)} pick={v=>edit({...values,fold:+v})}
                   items={[["0","自动"],["1","平板"],["2","双折边"]]}/>
                 <small>当前{plate} · {studs.length} 处缺口</small>
-                {folded&&field("lip","折边深度")}
+                {folded&&field("lip","折边深度 · 待核")}
               </>}
               {mode==="cabinet"&&<legend>基础板厚</legend>}
               {mode==="cabinet"&&<label>围板<b>{plan.wrap}</b>mm</label>}

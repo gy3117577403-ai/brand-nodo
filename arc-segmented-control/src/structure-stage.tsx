@@ -174,7 +174,7 @@ export function StructureStage(props:Scene){
   return <div className="fit-stage core-stage">
     <canvas ref={canvas} aria-label="基础结构三维细节"/>
     <div ref={labels} className="core-pins" data-slot={slot||undefined}>
-      <button type="button" hidden={!editable||plate||detail==="stud"&&!!p.config.mounting?.stations} title="拖动调整，方向键微调"
+      <button type="button" hidden={!editable||plate||detail==="stud"&&(!!p.config.mounting?.stations||p.config.mounting?.weld==="cabinet")} title="拖动调整，方向键微调"
         aria-label={slot?"拖动密封胶":ground?"拖动接地焊点":"拖动安装板焊点"}
         onPointerDown={e=>{
           if(!live.current||!editable||e.button!==0)return;

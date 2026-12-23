@@ -25,7 +25,7 @@ export function MountControls({spec:s,plan,edit,holes}:{holes:CabinetHole[]}&Pro
   return <div className="mp-controls">
     <div className="mp-title"><b>尺寸与位置</b>
       <button type="button" className="core-auto" title="恢复自动板宽、板高和居中定位，保留螺柱设置"
-        onClick={()=>edit({...c,mounting:m.count||m.stations?{...standard,count:m.count,stations:m.stations}:undefined})}><RotateCcw/>恢复随柜</button>
+        onClick={()=>edit({...c,mounting:m.count||m.stations||m.weld||m.fixed||m.edition?{...standard,count:m.count,stations:m.stations,weld:m.weld,fixed:m.fixed,edition:m.edition}:undefined})}><RotateCcw/>恢复随柜</button>
     </div>
     <Switch label="板面定位" active={m.margins?"gap":"size"} items={[["size","尺寸与基点"],["gap","四边留量"]]}
       pick={v=>{if(v==="gap")set({margins:gap});else if(m.margins)set(locate(s,{...m,margins:undefined,width:b.width,height:b.height},b));}}/>
@@ -67,11 +67,19 @@ export function StudControls({spec:s,plan,edit}:Props){
     set({stations:[...rows,[pos,c.end-17.5,upper]]});select(rows.length);
   };
   return <div className="mp-controls">
-    <Switch label="安装板螺柱数量" active={m.stations?"manual":standardWelds(c,rule)?"0":String(rows.length)}
-      items={[["0","自动"],["4","4 根"],["6","6 根"],["manual","逐点"]]}
-      pick={v=>v==="manual"?set({stations:rows}):v==="0"?
-        edit({...c,edge:rule.edge,end:rule.end,mounting:{...m,count:0,stations:undefined}}):
-        set({count:Number(v) as Mounting["count"],stations:undefined})}/>
+    <Switch label="M8 固定方式" active={m.stations?"points":standardWelds(c,rule)?"cabinet":"plate"}
+      items={[["plate","随板联动"],["cabinet","固定柜体"],["points","逐点调整"]]}
+      pick={weld=>{
+        select(0);
+        if(weld==="points")set({weld,stations:rows.map(([u,d,k])=>[
+          Math.max(18,Math.min(b.width-18,u)),Math.max(7.5,Math.min(b.height/2-8,d)),k])});
+        else if(weld==="cabinet")edit({...c,edge:rule.edge,end:rule.end,mounting:{...m,weld,stations:undefined}});
+        else set({weld:"plate",stations:undefined});
+      }}/>
+    {!m.stations&&<Switch label="安装板螺柱数量" active={String(m.count)}
+      items={[["0","自动"],["4","4 根"],["6","6 根"]]}
+      pick={v=>set({count:Number(v) as Mounting["count"],
+        weld:m.weld??(standardWelds(c,rule)?"cabinet":"plate")})}/>}
     {m.stations?<><div className="mp-stations">{rows.map((r,k)=><button type="button" key={k} aria-pressed={i===k}
       onClick={()=>select(k)}>{r[2]?"上":"下"} {k+1}</button>)}</div>
       <Switch label="缺口方向" items={[["0","下沿"],["1","上沿"]]} active={String(top)} pick={v=>update([u,d,+v as 0|1])}/>

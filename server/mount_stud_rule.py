@@ -209,6 +209,25 @@ def register_lock_brace(db, company, actor, now):
     return _register_structure(db, company, actor, now, rule, lock_brace_registered)
 
 
+def mount_plate_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["mountPlateRule"], "安装板")
+
+
+def register_mount_plate(db, company, actor, now):
+    plate = AE_PROFILE["mountPlateRule"]
+    stud = registered(db, company)
+    size = AE_PROFILE["sizing"]
+    need(stud and stud["family"] == plate["studFamily"]
+         and plate["widthTrim"] == size["mountWidth"] and plate["heightTrim"] == size["mountHeight"]
+         and plate["side"] + plate["widthTrim"]/2 == stud["edge"]
+         and plate["end"] + plate["heightTrim"]/2 == stud["end"]
+         and plate["lip"] == AE_PROFILE["structure"]["defaults"]["lip"]
+         and plate["foldAbove"] == size["foldAbove"]
+         and plate["slotWidth"] == 10 and plate["arcInset"] == 2.5,
+         "安装板与 M8 焊点或缺口基准不一致。")
+    return _register_structure(db, company, actor, now, plate, mount_plate_registered)
+
+
 def door_strip_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["doorStripRule"], "门安装条")
 

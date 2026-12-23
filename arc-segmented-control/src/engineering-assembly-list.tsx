@@ -1,3 +1,4 @@
+import {plateId} from "./cabinet-plate";
 import {hostTitle} from "./mount-parents";
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {ContextMenu} from "@base-ui/react/context-menu";
@@ -264,9 +265,9 @@ export function AssemblyList(p:Props){
       if(sheet.hingePlan.joint.manual)add("恢复标配",()=>editor.replace(tubeId,true));
     }
     if(e.id===stripId&&mayEdit)add("调整安装条",()=>editor.replace(stripId));
-    if(e.id===braceId&&mayEdit){
-      add("调整参数",()=>editor.replace(braceId));
-      if(e.source==="自选")add("恢复标配",()=>editor.replace(braceId,true));
+    if((e.id===plateId||e.id===braceId)&&mayEdit){
+      add("调整参数",()=>editor.replace(e.id));
+      if(e.source==="自选")add("恢复标配",()=>editor.replace(e.id,true));
     }
     if(e.target.startsWith("control/"))add(mayEdit?"调整位置":"查看设置",()=>fit.edit(e.target));
     if(e.lock&&mayEdit)add("更换锁型",()=>ask({type:"lock"}));

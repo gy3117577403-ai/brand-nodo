@@ -16,6 +16,7 @@ import {innerCodes} from "./inner-door-layout";
 import {measurePost,postMeshIssue,validatePosts} from "./inner-post-rule";
 import {foamId,foamChoice,foamPatch} from "./cabinet-foam";
 import {trialPath} from "./ae-linkage";
+import {plateChoice,plateId,changePlate} from "./cabinet-plate";
 import {stripId,stripChoice,changeStrip} from "./door-strip";
 import {braceId,braceChoice,changeBrace,type BraceEdit} from "./cabinet-brace";
 import {bottomChoices,changeBottom,isBottomId,measureBottom} from "./cabinet-entry-standard";
@@ -84,6 +85,13 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     if(replaceId===tubeId)return list.filter(e=>!!e.joint);
     if(replaceId===foamId)return foam?[foam]:[];
     if(foam)list.splice(Math.max(0,list.findIndex(e=>e.category===foam.category)),0,foam);
+    const plate=kind==="accessory"&&plateChoice(d,current.sheet?.structurePlan,replaceId);
+    if(replaceId===plateId)return plate?[plate]:[];
+    if(plate){
+      const old=list.findIndex(e=>e.p.code==="JN-ATT-002"&&!e.installed);
+      if(old>=0)list.splice(old,1);
+      list.unshift(plate);
+    }
     const strip=kind==="accessory"&&stripChoice(current.registry?.doorStripRule,current.records,d,replaceId,current.sheet);
     if(replaceId===stripId)return strip?[strip]:[];
     if(strip)list.splice(Math.max(0,list.findIndex(e=>e.category===strip.category)),0,strip);
@@ -99,14 +107,14 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
       const sets=book?.rows.get(e.p.id);
       const saved=sets?.get(scope)??sets?.get("reference")??(sets?proof("undefined"):forItem(book,e.p,d.model));
       const value=chosenProof(e,scope,saved,book?.directory.roofSample);
-      return {...e,proof:!book&&!failed&&!e.strip&&!e.brace&&!e.foam&&!e.bottom?proof("unknown","","…"):value};
+      return {...e,proof:!book&&!failed&&!e.plate&&!e.strip&&!e.brace&&!e.foam&&!e.bottom?proof("unknown","","…"):value};
     });
   },[entries,book,failed,d.model,d.doorHinge]);
   return {entries,annotated,failed,reload,records:current?.records,sheet:purchase?current?.sheet:undefined,error,retry};
 }
 
 export type Change = Partial<CabinetDraft>;
-export type TestInput={stripRows?:number[][];wallDirection?:WallDirection;jointTube?:25|21.2|"auto";restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
+export type TestInput={plateEdit?:import("./structure-layout").Core;stripRows?:number[][];wallDirection?:WallDirection;jointTube?:25|21.2|"auto";restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
 type Result={swing?:{limit:number;warning:string};change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[];roof?:RoofRules};
 export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
   const {entry:{p},qty,records}=input;
@@ -205,6 +213,12 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       problems.add(route?.issue||calc.issue||"密封条的版次、轨迹或用量已变化，请重新试装。");
     for(const reason of sheet.structurePlan?.panels?.issues??[])if(reason.includes("密封"))problems.add(reason);
     if(calc.pair)for(const lock of sheet.lockPlan??[])if(lock.issue?.includes("密封"))problems.add(lock.kind+" · "+lock.issue);
+  }else if(input.entry.plate){
+    const core=sheet.structurePlan;
+    if(!core||core.mountPlateRule?.revision!==input.entry.plate.rule.revision||selected||installed.length||
+      core.config.mounting?.edition!==input.plateEdit?.mounting?.edition||!core.studs.length)
+      problems.add("安装板与本柜焊点未同步，请重新读取规则。");
+    for(const issue of core?.issues??[])problems.add(issue);
   }else if(input.entry.strip){
     const core=sheet.structurePlan,panels=core?.panels,v=panels?.strips,rule=input.entry.strip.rule;
     const rows=input.stripRows??input.entry.strip.rows;
@@ -233,7 +247,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     if(bottom?.hold)advice.add(bottom.hold);
   }else if(!selected||selected.modelVersion!==p.version || selected.perUnit!==qty)
     problems.add("物料版本或整柜用量已变化，请重新核对。");
-  if(!input.entry.strip&&!input.entry.bottom&&!input.entry.brace&&!input.entry.foam&&installed.length!==qty){
+  if(!input.entry.plate&&!input.entry.strip&&!input.entry.bottom&&!input.entry.brace&&!input.entry.foam&&installed.length!==qty){
     const missing=plan.checks.find(c=>c.row.id===p.id);
     if(!tubeOver)problems.add(missing?.reason||"未生成全部安装位置，请核对数量与装配规则。");
   }
@@ -301,6 +315,9 @@ async function check(input:TestInput,signal:AbortSignal) {
     change=entry.lift&&entry.installed?{}:purchasePatch(draft,input.baseline,entry,qty,replaceId,input.jointTube);
   }else if(entry.foam){
     change=foamPatch(draft,entry.foam,input.restoreFoam);
+  }else if(entry.plate){
+    if(!input.plateEdit)throw Error("请重新选择安装板。");
+    change=changePlate(draft,input.plateEdit);
   }else if(entry.strip){
     change=changeStrip(draft,entry.strip.rule,input.stripRows??entry.strip.rows);
   }else if(entry.brace){
@@ -346,7 +363,7 @@ export function useCabinetCheck(input?:TestInput){
   },[input,attempt]);
   const current=job?.input===input?job:undefined;
   const adjusting=!!input&&job?.input.entry===input.entry&&job.input.source.draft===input.source.draft&&
-    (!!input.entry.strip&&job.input.stripRows!==input.stripRows||!!input.entry.wall&&job.input.wallDirection!==input.wallDirection||!!input.entry.joint&&job.input.jointTube!==input.jointTube||!!input.postDraft&&job.input.postDraft!==input.postDraft||!!input.entry.brace&&job.input.braceEdit!==input.braceEdit);
+    (!!input.entry.plate&&job.input.plateEdit!==input.plateEdit||!!input.entry.strip&&job.input.stripRows!==input.stripRows||!!input.entry.wall&&job.input.wallDirection!==input.wallDirection||!!input.entry.joint&&job.input.jointTube!==input.jointTube||!!input.postDraft&&job.input.postDraft!==input.postDraft||!!input.entry.brace&&job.input.braceEdit!==input.braceEdit);
   const display=adjusting?job:current;
   const mesh=useAssemblyMeshes(display?.result?.plan.mounts??[]);
   const missing=current?.result?.plan.mounts.find(m=>mesh.errors[m.material.id]);

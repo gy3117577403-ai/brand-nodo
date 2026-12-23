@@ -239,7 +239,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[]){
   for(const q of f?.crossbars?.parts??[])report("待核",q.name+(q.supports?" 侧支承试装":" 仅设安装点")+" · 高 "+q.centre[2]+" mm");
   const {suggested,minimum}=sizing(s,c?.outerDoorRule);
   if(suggested&&suggested!==s.model)report("待核","按柜宽推荐 "+suggested+"，保留当前柜型");
-  if(s.height>500&&s.height<600)report("待核","安装板默认 2 mm，分界待核");
+
   if(c&&[c.wrap,c.panel.top,c.panel.bottom].some(t=>t<minimum||t>1.5))report("待核","围板或顶底板厚度超出推荐范围");
   const kits=[...c?.kits??[],...p?.kits??[],...l?.kits??[],...a?.kits??[],...e?.kits??[],...inner?.kits??[],
     ...f?.crossbars?.kits??[],...f?.outfit?.kits??[]];
