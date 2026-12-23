@@ -186,6 +186,10 @@ def documents(bill,mesh,scene,sheet):
                       f'过渡 {foam["blend"]} mm · 每扇 {usage["perDoor"]:.2f} mm · {usage["loops"]} 圈/台 · 试装待核')
                 note="整柜左前下角为原点，X 向右，Y 向内，Z 向上。    "+path
             paper=Paper(bill,area+"装配与定位",serial,note)
+            hp=sheet.get("hingePlan") or {}
+            if area=="门板" and (joint:=hp.get("joint")):
+                paper.text(12,20,f'动静铰链及插销 {hp["count"]:g} 套 · 管长 {joint["length"]:g} mm · 上下各 {joint["endGap"]:g} mm · '
+                           + "、".join(joint["rule"]["pending"])+"待核 · 仅供试装",2.8,"FITTING")
             draw_view(paper,selected,(10,24,223,238),"front","正视 · 含内部件",width,hinge,True)
             paper.line(236,20,236,268)
             paper.text(242,258,"安装定位    /    "+area,4,"FITTING")

@@ -166,6 +166,16 @@ function capture(object,entry){
   if(solids.length)placements.push({...entry,point:object.getWorldPosition(new Vector3()).toArray().map(mm),solids});
 }
 const core=sheet.structurePlan;
+if(sheet.hingePlan?.joint){
+  const hinges=mounts.filter(m=>m.hardware==="hinge");
+  const items=jointGeometry(base,doors,spec,hinges,false);
+  for(const [index,m] of hinges.entries()){
+    const pin=items.find(o=>o.name==="hinge-axis"&&o.userData.item===m.id)?.getObjectByName("hinge-pin");
+    if(!pin)throw new Error("铰链插销缺少对应轴线");
+    capture(pin,{item:"@hinge-pin",type:"hinge-pin",id:"hinge-pin/"+index,index,
+      side:m.hand==="left"?"左框":"右框",face:"body"});
+  }
+}
 if(core?.controls)base.add(buildRig(spec,core.controls,{}).root);
 base.updateMatrixWorld(true);
 base.traverseVisible(o=>{

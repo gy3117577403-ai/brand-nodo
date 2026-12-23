@@ -218,7 +218,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
         const tube=kind==="tube",x=tube?ax-2.5:ax;
         const m=fixture(material,i,kind,hand,hand==="left"?x:(tube?width:spec.width)-x,
           y-(tube?3:0),tube?[10.8,25,9.5]:[15,60,40.125],problem);
-        m.rank=rank;m.tubeLength=i<hp.tubeCount?25:21.2;
+        m.rank=rank;m.joint=hp.joint;m.tubeLength=i<hp.tubeCount?25:hp.joint?.length??21.2;
         m.end=rank===0?"hingeBottom":rank===layout.n-1?"hingeTop":undefined;
         mounts.push(m);
       }

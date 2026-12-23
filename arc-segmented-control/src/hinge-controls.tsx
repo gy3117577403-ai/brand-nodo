@@ -3,6 +3,7 @@ import { Switch, Value } from "./fitting-controls";
 import { Millimetres } from "./assembly-inspector";
 import { leftRight, type Hand, type Mount } from "./fitting-layout";
 import { mm } from "./ae-linkage";
+import {TubeOptions} from "./cabinet-hinge-panel";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { axisLabel,previewLimit,moveMiddle,positionName,returnPattern, type HingePlan, type HingeSettings, type HingeEnd, type HingeView, type Angles } from "./hinge-layout";
 import type { Plan } from "./assembly-layout";
@@ -39,6 +40,8 @@ export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,
       pick={next=>{const other=groups.find(m=>m.rank===active.rank&&m.hand===next);if(other)pick(other.id);}}/>}
     <div className={inspector?"asm-distances":"link-grid"}>{field("hingeTop","距柜顶")}{field("hingeBottom","距柜底")}</div>
     {inspector&&edit&&<div className="ae-hinge-choices">
+      {layout.joint&&<TubeOptions value={gaps.tubeLength??layout.joint.length} manual={layout.joint.manual}
+        select={v=>edit({...gaps,tubeLength:v==="auto"?undefined:v,confirmed:undefined})}/>}
       <SegmentedControl label="铰链孔" fullWidth value={gaps.sides??"both"}
         options={dual?[{value:gaps.sides==="installed"?"installed":"both",label:"两扇安装侧"},{value:"none",label:"不开孔"}]:
           [{value:"installed",label:"仅安装侧"},{value:"both",label:"双侧预留"},{value:"none",label:"不开孔"}]}
@@ -57,7 +60,7 @@ export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,
         <span>{positionName(m.rank!,n)}</span><b>{mm(m.y)}</b>
       </button>)}</div>}
     <div className="hinge-current"><ScanLine/>
-      <span>{inspect==="holes"&&gaps.sides==="none"?"仅定位":inspect==="holes"?returnPattern:active.tubeLength===25?"25 mm 采购管 · 原形":"21.2 mm 焊接管"}</span>
+      <span>{inspect==="holes"&&gaps.sides==="none"?"仅定位":inspect==="holes"?returnPattern:layout.joint?layout.joint.length+" mm 管 · 上下各 "+layout.joint.endGap+" mm":active.tubeLength===25?"25 mm 采购管 · 原形":"21.2 mm 焊接管"}</span>
     </div>
     {layout.axis&&<small className="hinge-current">{axisLabel(layout.axis)}</small>}
     {issue&&<small className="link-alert" role="status">{issue}</small>}

@@ -178,7 +178,9 @@ def models(module):
             if ident not in wanted:
                 continue
             if purchased:
-                if not plan(p).get("seated"):
+                trial = (plan(p).get("trialSeat") == 1 and axis and axis.get("revision") == 2
+                         and plan(p)["tubeCount"] == len(list(stations(p))))
+                if not (plan(p).get("seated") or trial):
                     raise ValueError("25 mm 管焊接贴合未确认")
                 # As-welded envelope only. The four raised tabs seat flush
                 # against the door return; no slots are cut in the door.

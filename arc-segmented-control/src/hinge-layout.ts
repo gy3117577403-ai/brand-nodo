@@ -3,9 +3,11 @@ import profile from "./ae-linkage.json" with {type:"json"};
 import { panelSize, type Hand, type Mount, type Spec } from "./fitting-layout";
 
 export type HoleSide="installed"|"both"|"none";
-export type HingeSettings={sides?:HoleSide;middle?:number[];hingeTop:number;hingeBottom:number;confirmed?:string};
+export type TubeLength=25|21.2;
+export type HingeJoint={rule:typeof profile.hingeJointRule;length:TubeLength;manual:boolean;perLeaf:number;endGap:number};
+export type HingeSettings={tubeLength?:TubeLength;sides?:HoleSide;middle?:number[];hingeTop:number;hingeBottom:number;confirmed?:string};
 export type HingeAxis={revision:number;edge:number;front:number;previewLimit?:number;pending:boolean};
-export type HingePlan={axis?:HingeAxis;detached?:boolean;sides?:HoleSide;middle?:number[];version:number;count:number;tubeCount:number;top:number;bottom:number;
+export type HingePlan={joint?:HingeJoint;axis?:HingeAxis;detached?:boolean;sides?:HoleSide;middle?:number[];version:number;count:number;tubeCount:number;top:number;bottom:number;
   levels:number[];issue:string;check?:string;confirmed?:boolean};
 export type HingeView="cabinet"|"joint"|"holes"|"axis";
 export type HingeEnd = "hingeTop" | "hingeBottom";

@@ -15,6 +15,7 @@ import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sorta
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
 export type Directory = Record<Type, Entry[]> & {
+  hingeJointRule?:import("./hinge-layout").HingeJoint["rule"];
   foamRule?:import("./ae-linkage").FoamRule;
   doorBraceRule?:import("./door-brace").DoorBraceRule;
   outerDoorRule?:import("./structure-layout").OuterDoorRule;

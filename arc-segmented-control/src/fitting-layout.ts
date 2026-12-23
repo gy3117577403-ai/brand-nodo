@@ -29,7 +29,7 @@ export type Mount = {
   editionPose?:import("./review-pose").Correction;
   editionNumber?:number;
   pose?: import("./datum-layout").MountPose;
-  end?:import("./hinge-layout").HingeEnd; rank?:number; tubeLength?:number;
+  end?:import("./hinge-layout").HingeEnd; rank?:number; tubeLength?:number; joint?:import("./hinge-layout").HingeJoint;
   crossbar?:import("./crossbar-layout").CrossPart;
   inner?:import("./inner-door-layout").InnerPart;
   fastening?:import("./fastening-layout").Option;

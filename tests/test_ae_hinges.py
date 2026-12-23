@@ -15,6 +15,29 @@ class HingeTests(unittest.TestCase):
         self.library.setUp()
         self.sheet = self.library.sheet
 
+    def test_joint_follows_stations_without_forging_weld_approval(self):
+        rule = hinges.ae_linkage.PROFILE["hingeJointRule"]
+        for h, n in ((599, 2), (600, 3), (1000, 3), (1001, 4)):
+            sheet = self.sheet(spec=dict(fx.SPEC, height=h))
+            layout = hinges.plan(sheet, joint_rule=rule)
+            self.assertEqual(layout["count"], n)
+            self.assertEqual(layout["joint"]["length"], 25)
+            self.assertFalse(layout["joint"]["manual"])
+            sheet["hingePlan"] = layout
+            for length, gap in ((25, .5), (21.2, 2.4)):
+                payload = dict(parameters={})
+                settings = dict(hingeTop=57.5, hingeBottom=57.5, tubeLength=length, sides="installed")
+                hinges.apply(payload, sheet, settings)
+                job = payload["parameters"]["hingeMachining"]
+                self.assertEqual(payload["hingeSettings"], settings)
+                self.assertEqual(payload["hingePlan"]["joint"]["endGap"], gap)
+                self.assertEqual(job["levels"], layout["levels"])
+                self.assertEqual(job["tubeCount"], n if length==25 else 0)
+                self.assertEqual(bool(job.get("trialSeat")), length==25)
+                self.assertNotIn("seated", job)
+        with self.assertRaises(Problem):
+            hinges.options(dict(hingeTop=57.5, hingeBottom=57.5, tubeLength=26))
+
     def test_trial_axis_does_not_move_bores_or_reuse_prior_weld_approval(self):
         sheet = self.sheet(spec=dict(fx.SPEC, height=800))
         layout = sheet["hingePlan"]

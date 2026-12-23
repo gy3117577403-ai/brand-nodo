@@ -1,3 +1,5 @@
+import {tubeId} from "./assembly-structure";
+import type {TubeLength,HingePlan,HingeSettings} from "./hinge-layout";
 import type {CabinetDraft, CabinetPart} from "./engineering-api";
 import type {Sheet} from "./bom-data";
 import type {PriceRecord} from "./price-library-api";
@@ -11,9 +13,17 @@ import {isRoof} from "./outfit-layout";
 
 const hinge="30209000001", tube="30209000002", seal="30215000004";
 const small="30102000002", large="30104000002";
+export function pickedJoint(hp?:HingePlan):CabinetPart|undefined{
+  const joint=hp?.joint;
+  if(!hp||!joint?.manual)return;
+  return {id:tubeId,name:"动铰链管 · "+joint.length+" mm",kind:"auxiliary",origin:"engineering",state:"placeable",
+    code:joint.length===25?tube:"AE-焊接管",perUnit:hp.count,unit:"根",specification:joint.length+" mm",
+    version:joint.rule.revision,partId:null,note:""};
+}
 export function purchaseLimits(p:PriceRecord, sheet:Sheet) {
   const dual=sheet.spec.model==="AE-202";
   if(sheet.liftingRule?.code===p.code)return {min:sheet.liftingRule.quantity,step:1,max:sheet.liftingRule.quantity};
+  if(p.code===tube&&sheet.hingePlan?.joint)return {min:sheet.hingePlan.count,max:sheet.hingePlan.count,step:1};
   if(p.code===hinge)return {min:dual?4:2,step:dual?2:1,max:12};
   if(p.code===seal)return {min:2,step:1,max:2};
   const max = p.code===tube?Math.min(12,sheet.hingePlan?.count??0):
@@ -53,6 +63,14 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
       else e.reason="已计入本柜清单，无需重复添加。";
       continue;
     }
+    const hp=sheet.hingePlan;
+    if(p.code===tube&&hp?.joint&&(!replacing||replacing===tubeId)&&p.version===1&&p.selectable){
+      e.joint=hp.joint;e.state="可试装";
+      e.caption+=" 动铰链 铰链管 静铰链 插销 21.2 25";
+      e.hint="随静铰链 · "+hp.count+" 套";
+      e.reason="按铰链位置整组换管，插销随装。";
+      continue;
+    }
     if(e.state==="待配置"&&!p.meshUrl&&!p.targets?.length)e.reason="尚未指定适用柜型，也没有可用的三维模型。";
     if(e.state!=="可试装")continue;
     if(target && (isLock(target.code)||trialCode(target.code))!==(isLock(p.code)||trialCode(p.code))){
@@ -76,7 +94,9 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
         e.reason=(lock?"换装将替换 "+lock.name+"。":"")+(p.code===large?"大锁随装上、下锁杆。":"可选单锁或上下双锁。");
       }
     }else if(p.code===tube){
-      if(!sheet.hingePlan?.count||target?.code===hinge){
+      if(hp?.joint){
+        e.state="不适用";e.reason="请从铰链联动设置调整管长。";
+      }else if(!sheet.hingePlan?.count||target?.code===hinge){
         e.state="缺少配套";e.reason="需要先装配铰链，再选择 25 mm 铰链管。";e.required=hinge;
       }else{
         e.hint="本柜最多 "+sheet.hingePlan.count+" 件";
@@ -95,11 +115,20 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
   return entries;
 }
 
-export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string):Partial<CabinetDraft>{
+export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string,length:TubeLength|"auto"=25):Partial<CabinetDraft>{
   const {p,row}=entry;
   const {min,max,step}=purchaseLimits(p,sheet);
   if(p.kind!=="auxiliary"||(!row&&entry.state!=="可试装")||!Number.isInteger(quantity)||
     quantity<min||quantity>max||quantity%step!==0)throw Error("请核对采购件型号、适用范围和每台用量。");
+  const hp=sheet.hingePlan;
+  if(p.code===tube&&hp?.joint){
+    if(row||!entry.joint||replaceId&&replaceId!==tubeId)throw Error("铰链管请随静铰链调整。");
+    const hingeSettings:HingeSettings={hingeTop:hp.top,hingeBottom:hp.bottom,sides:hp.sides,middle:hp.middle,...d.hingeSettings};
+    delete hingeSettings.confirmed;
+    if(length==="auto")delete hingeSettings.tubeLength;
+    else hingeSettings.tubeLength=length;
+    return {hingeSettings};
+  }
   if(isLock(p.code)){
     if(!sheet.structurePlan)throw Error("请先核对门板装配设置。");
     return lockPatch(sheet,d,p.code===small?"MS813":"MS821",quantity,undefined,p);

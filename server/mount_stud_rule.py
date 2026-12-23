@@ -92,6 +92,21 @@ def register_flat_entry(db, company, actor, now):
     return _register_structure(db, company, actor, now, AE_PROFILE["flatEntryRule"], flat_entry_registered)
 
 
+def hinge_joint_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["hingeJointRule"], "动静铰链与插销")
+
+
+def register_hinge_joint(db, company, actor, now):
+    from material_standards import AE
+    rule = AE_PROFILE["hingeJointRule"]
+    tiers = next(p["tiers"] for p in AE["parts"] if p["code"] == rule["fixedCode"])
+    need(rule["tiers"] == tiers and rule["trialOnly"] and rule["pending"]
+         and rule["scopes"] == AE_PROFILE["outerDoorRule"]["scopes"]
+         and rule["inside"] == 26 and rule["defaultLength"] == 25 and rule["alternateLength"] == 21.2,
+         "请核对铰链数量、管长与轴耳净距。", 409)
+    return _register_structure(db, company, actor, now, rule, hinge_joint_registered)
+
+
 def foam_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["foamRule"], "门板发泡密封条")
 

@@ -50,17 +50,16 @@ function face(spec:Spec,levels:number[],profile?:ReturnProfile) {
   return g;
 }
 
-// Door weld drawing: a 1.5 mm wall and 21.2 mm axial length. The purchased
-// 25 mm profile, when selected, comes from its own unmodified mesh instead.
-function roller(leg:number) {
-  const s=new T.Shape();
-  s.moveTo(-leg,-4.8);s.lineTo(0,-4.8);s.absarc(0,0,4.8,-Math.PI/2,Math.PI/2,false);
-  s.lineTo(-leg,4.8);s.lineTo(-leg,3.3);s.lineTo(0,3.3);
-  s.absarc(0,0,3.3,Math.PI/2,-Math.PI/2,true);s.lineTo(-leg,-3.3);s.closePath();
-  return new T.ExtrudeGeometry(s,{depth:21.2,bevelEnabled:false,curveSegments:30}).translate(0,0,-10.6);
+// Seated trial envelope at the door return. Keep the raw purchase asset untouched.
+function roller(leg:number,length=21.2) {
+  const s=new T.Shape(),outer=length===25?4.75:4.8,inner=outer-1.5;
+  s.moveTo(-leg,-outer);s.lineTo(0,-outer);s.absarc(0,0,outer,-Math.PI/2,Math.PI/2,false);
+  s.lineTo(-leg,outer);s.lineTo(-leg,inner);s.lineTo(0,inner);
+  s.absarc(0,0,inner,Math.PI/2,-Math.PI/2,true);s.lineTo(-leg,-inner);s.closePath();
+  return new T.ExtrudeGeometry(s,{depth:length,bevelEnabled:false,curveSegments:30}).translate(0,0,-length/2);
 }
 
-import {structureSlot,tubeId,wrapId} from "./assembly-structure";
+import {structureSlot,tubeId,pinId,wrapId} from "./assembly-structure";
 export function jointGeometry(base:T.Group,doors:Doors,spec:Spec,hinges:Mount[],cad:boolean) {
   const items:T.Group[]=[];
   const side=axisOf(spec),front=frontOf(spec);
@@ -86,13 +85,15 @@ export function jointGeometry(base:T.Group,doors:Doors,spec:Spec,hinges:Mount[],
     axis.name="hinge-axis";axis.userData.item=m.id;
     base.add(axis);items.push(axis);
     axis.position.set(m.x,front,m.y);
-    const pin=solid(axis,new T.CylinderGeometry(2.45,2.45,60,28),"#c9893d");
+    const radius=(m.joint?.rule.pinDiameter??4.9)/2;
+    const pin=solid(axis,new T.CylinderGeometry(radius,radius,m.joint?.rule.pinLength??60,28),"#c9893d");
     pin.rotation.x=Math.PI/2;
+    if(m.joint){pin.name="hinge-pin";pin.userData.assembly=structureSlot(pinId,tube);}
     const center=solid(axis,new T.CylinderGeometry(.45,.45,94,14),"#c97326");
     center.name="center-line";center.rotation.x=Math.PI/2;
     support.position.set(hand==="left"?side-2.5:panelSize(spec).width-side+2.5,front,m.y-3);
     if(hand==="right")support.rotation.z=Math.PI;
-    if(m.tubeLength!==25)solid(support,roller(side-2.5-(spec.gauge??2)),"#bf915c").userData.assembly=structureSlot(tubeId,tube++);
+    if(m.joint||m.tubeLength!==25)solid(support,roller(side-2.5-(spec.gauge??2),m.tubeLength),"#bf915c").userData.assembly=structureSlot(tubeId,tube++);
   }
   return items;
 }
