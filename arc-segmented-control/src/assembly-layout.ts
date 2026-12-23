@@ -245,10 +245,13 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       const point=fitting.template==="box"?core?.fastening?.boxes.find(b=>b.option.id===row.id&&
         b.option.index===i&&b.option.version===row.modelVersion):undefined;
       const moving=point&&override?.structure?.fastening?.boxes.find(o=>o.id===row.id&&o.index===i&&o.version===row.modelVersion);
+      // Apply the live datum only to automatic pairs. A user offset can equal a former default.
+      const pair=row.code==="30102000002"&&count===2;
+      const linked=pair&&spec.model==="AE-202"&&!archivedPanel?(core?.lockBraceRule??sheet.lockBraceRule)?.double.MS813:undefined;
       const chosen=moving?.rule??point?.option.rule??(fitting.template==="lock" ? lockRules?.[id]?.rule : undefined) ?? archived?.rule ?? use?.[i] ??
         (frozen?.id===row.id ? frozen.rule : undefined) ??
-        (row.code==="30102000002"&&count===2?{...rule,face:"right" as const,vertical:i?"bottom" as const:"top" as const,
-          y:lockDatum(spec,"MS813").end}:baseRule(spec,fitting.rules,i)!);
+        (pair?{...rule,face:"right" as const,vertical:i?"bottom" as const:"top" as const,
+          x:linked?.edge??rule.x,y:linked?.end??lockDatum(spec,"MS813").end}:baseRule(spec,fitting.rules,i)!);
       const big=material.modelCode.startsWith("JN-MS821-") && fitting.template==="lock";
       const m=pose(spec,material,fitting.size,chosen,i);
       // Keep the old seam latch on archived projects without a frame datum.

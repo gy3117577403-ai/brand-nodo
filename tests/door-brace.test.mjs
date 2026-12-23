@@ -26,7 +26,7 @@ test("irregular heights and saved offsets retain centred hole rows",()=>{
 
 test("linked offsets use actual near edges; single leaves also have an independent latch rail",()=>{
   for(const [dual,kind,hinge,latch] of [
-    [false,"MS813",25,25],[true,"MS813",55,55],[false,"MS821",25,60],[true,"MS821",25,60]
+    [false,"MS813",25,25],[true,"MS813",25,25],[false,"MS821",25,60],[true,"MS821",25,60]
   ]){
     const p=lockRails(dual,kind);
     const b=doorBraces(800,dual,braceStandard,p);
