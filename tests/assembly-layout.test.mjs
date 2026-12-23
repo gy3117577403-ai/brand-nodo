@@ -1776,6 +1776,17 @@ test("Four service covers use distinct faces on a resized base",()=>{
 
 const internalSpec={...spec,depth:300,frameGauge:1.5};
 const int=inside.kit;
+test("KZG V2 follows the R3 tangent, neck and ramp without changing pinned V1 eligibility",()=>{
+  assert.equal(inside.railRule.revision,2);
+  assert.equal(core.railReach(0,0),18.5);
+  assert.equal(core.railReach(3,0),15.5);
+  assert.ok(Math.abs(core.railReach(4.117,0)-7.789)<.0005);
+  assert.equal(core.railReach(0,18),0);
+  for(const code of Object.keys(inside.rails)){
+    for(const version of [1,2,3])assert.equal(inside.insideModel({code,modelCode:code,version}),version<3);
+  }
+  assert.equal(inside.insideModel({code:int.strip,modelCode:int.strip,version:2}),false);
+});
 function item(code,id,face,across=0,along=0,pair=0){
   return {id,code,position:{face,across,along,pair}};
 }

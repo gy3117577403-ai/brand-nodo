@@ -473,7 +473,7 @@ export function AssemblyList(p:Props){
         <div className="asm-pair"><span>来源</span><span>{current.interior.linked?"照明联动":"手动选配"}</span></div>
         <div className="asm-pair"><span>{["top","bottom"].includes(current.interior.position.face)?"中心距柜左":"中心距柜底"}</span><span>{current.interior.u} mm</span></div>
         <div className="asm-pair"><span>距柜前 / 后</span><span>{sheet.railRule.front} / {sheet.railRule.rear} mm</span></div>
-        <div className="asm-risk">夹紧端待核</div>
+        <div className="asm-risk">{sheet.railRule.pending.join("、")}待核</div>
       </>}
       {current?.profile==="box"&&!p.positioning&&!multi&&<>
         <div className="asm-pair"><span>中心距门左边</span><span>{mm(current.x)} mm</span></div>

@@ -146,7 +146,7 @@ test("单门左右开按方向、材质和适用范围判断，双门不沿用�
 });
 
 test("柜深精确匹配扩展轨，改深度重算",()=>{
-  const rail=make("FJ.AE.KZG.277");
+  const rail={...make("FJ.AE.KZG.277"),version:2};
   assert.equal(single(rail).state,"尺寸不符");
   assert.match(single(rail).reason,/L227/);
   assert.equal(single(rail,{dimensions:{...draft.dimensions,depth:"300"}}).state,"可试装");

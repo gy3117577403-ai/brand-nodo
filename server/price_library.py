@@ -205,7 +205,7 @@ def public_record(row, *, root, covers, view, editable, scope=""):
         meta, id=row["id"], kind=row["kind"], price=row["price"], basis=row["basis"],
         note=row["note"], revision=row["revision"], editable=editable,
         meshUrl=preview_url(row["id"], "mesh", "&".join(filter(None,(scope, "version="+str(meta["version"])
-                              if meta.get("customModel") else "")))) if has_mesh else None,
+                              if meta.get("customModel") or history else "")))) if has_mesh else None,
         imageUrl=preview_url(row["id"], "thumbnail", scope) if has_thumb else None,
         image2x=preview_url(row["id"], "thumbnail", scope, scale=2)
         if has_thumb and asset_path(covers, asset, "thumbnail") else None,

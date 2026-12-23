@@ -5,6 +5,8 @@ from copy import deepcopy
 
 import ae_fixings as fixing
 import ae_interior as kit
+import ae_rails
+import ae_structure
 import quote_bom
 import test_ae_linkage as lib
 from workspace_common import Problem
@@ -33,6 +35,34 @@ def interior(sheet):
     return sheet["fixingPlan"]["interior"]
 
 
+class RailFoldTests(unittest.TestCase):
+    def test_light_only_accepts_current_or_pinned_legacy_rail(self):
+        item = dict(version=1, asset="old")
+        self.assertFalse(ae_rails._compatible_model(item))
+        item["modelArchive"] = [dict(version=1, asset="old")]
+        self.assertTrue(ae_rails._compatible_model(item))
+        self.assertFalse(ae_rails._compatible_model(dict(item, asset="other")))
+
+    def test_r2_fold_at_plate_and_pinned_v1(self):
+        self.assertAlmostEqual(ae_rails.rear_reach(4.117, 0), 7.789, places=3)
+        for length, code in RAIL.items():
+            row = dict(code=code, modelCode=code, modelVersion=2)
+            self.assertEqual(fixing.kind(row), "interior")
+            self.assertIsNone(fixing.kind(dict(row, modelVersion=3)))
+            for cabinet, hinge, w, h in (("AE-101","left",500,599),("AE-101","right",600,800),("AE-202","",1000,1200)):
+                spec = dict(SPEC, model=cabinet, hinge=hinge, width=w, height=h, depth=length+23)
+                keep = ae_structure.plate_bounds(spec, ae_structure.DEFAULT, {"mount":2.5})
+                for face in kit.FACES:
+                    part = dict(position=position(face), u=(h if face in kit.OPPOSITE else w)/2,
+                                gauge=1.5, railVersion=2)
+                    self.assertEqual(ae_rails.plate_penetration(spec, part, keep), 0)
+                    if face == "bottom":
+                        self.assertEqual(ae_rails.plate_penetration(spec, dict(part,railVersion=1), keep), 1.94)
+                        moved = [list(b) for b in keep]
+                        moved[0][2] -= 10
+                        self.assertEqual(ae_rails.plate_penetration(spec, part, moved), 1.789)
+
+
 class InsideTests(unittest.TestCase):
     def setUp(self):
         self.source = lib.LinkageTests()
@@ -43,7 +73,8 @@ class InsideTests(unittest.TestCase):
         with db:
             for code in kit.CODES:
                 item = dict(code=code, name=code, category="test", specification="test", modelCode=code,
-                            unit="件", measure="piece", selectable=True, mesh=True, version=1, asset=code)
+                            unit="件", measure="piece", selectable=True, mesh=True,
+                            version=2 if code in kit.RAILS else 1, asset=code)
                 db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,?,?,?,?,?)",
                            (lib.COMPANY, code, "accessory", json.dumps(item), "8.25", "参考价", "", 1, 0))
                 db.execute("INSERT INTO material_assignments VALUES (?,?,NULL,?,1)", (lib.COMPANY, code, '["AE"]'))
@@ -138,6 +169,8 @@ class InsideTests(unittest.TestCase):
             ops=[add(code,qty)] if qty else []
             data=self.sheet(*ops,dict(lib.step(fixing=p),id="AE-101"),spec=SPEC)
             row=lib.by_code(data,code)
+            self.assertEqual(row["modelVersion"], 2)
+            self.assertTrue(all(p["railVersion"] == 2 for p in interior(data)["parts"]))
             self.assertEqual((row["perUnit"],row["total"]),(2,"16.5000"))
             self.assertEqual(len(row.get("railLinked",[])),2-qty)
             self.assertEqual([q["u"] for q in interior(data)["parts"]],[210,390])

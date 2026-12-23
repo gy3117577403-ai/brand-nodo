@@ -1,5 +1,5 @@
 """AE depth rails. Keep manual rows separate from derived lighting supports."""
-from math import hypot
+from math import hypot, radians, sin, cos, sqrt, tan
 
 from material_fittings import AE_PROFILE
 from workspace_common import need
@@ -44,13 +44,21 @@ def lamp_positions(spec, settings, manual):
     return [dict(face="top", across=x, along=0, pair=0) for x in offsets]
 
 
+def _compatible_model(item):
+    # A pinned pre-R2 draft can request lighting before its manual row is
+    # included in the BOM. Only reuse the exact asset resolved by at_version.
+    return item.get("version") == RULE["modelVersion"] or (
+        item.get("version") == 1 and any(v["version"] == 1 and v["asset"] == item.get("asset")
+                                         for v in item.get("modelArchive", ())))
+
+
 def supplement(items, roots, spec, settings):
     """Called on the resolved BOM before material pricing, using validated settings."""
     code = match(spec["depth"])
     if not code:
         return
     candidates = [key for key, m in items.items() if m.get("code")==code and m.get("modelCode")==code
-                  and m.get("version")==RULE["modelVersion"] and m.get("selectable")
+                  and _compatible_model(m) and m.get("selectable")
                   and not m.get("archived") and m.get("mesh") and m.get("applicable",True)
                   and set(m.get("targets",())).intersection((spec["model"],"AE","*"))]
     need(len(candidates)==1, "未找到唯一可用的灯用扩展轨 "+code+"，请核对物料库。")
@@ -66,32 +74,56 @@ def supplement(items, roots, spec, settings):
     roots[key] = dict(root, perUnit=qty+len(added), railLinked=added)
 
 
-def plate_penetration(spec, part, keep):
-    """Rear tab profile from the actual KZG mesh, in depth/inward coordinates.
-    Front clamp fastener heads project farther but never approach the rear plate.
+def rear_reach(t, dist):
+    """Maximum inward ordinate in the mounting plate zone, measured from the R3 tangent.
+
+    Plate and returns end 25 mm ahead of the back (t <= 6.617). In this zone
+    the section recedes monotonically. The side returns stop at the first bend.
     """
+    b = RULE["bend"]
+    r, inner = b["radius"], b["radius"]-b["sheet"]
+    axis = RULE["railPlane"]-r
+    if dist >= KIT["railSpan"]/2-.005:
+        return 0
+    if t <= 0:
+        edge = max(0, dist-(KIT["railSpan"]/2-r))
+        return axis+sqrt(max(0, r*r-edge*edge))
+    if t <= r:
+        if dist < b["width"]/2-.005:
+            return axis+sqrt(max(0, r*r-t*t))
+        if dist < b["neckWidth"]/2-.005 or dist > KIT["railSpan"]/2-b["sheet"]+.005:
+            return axis
+        return 0
+    angle = radians(b["angle"])
+    x = r+inner
+    tangent = x-inner*sin(angle)
+    if t <= tangent:
+        return b["neckHeight"]-sqrt(max(0, inner*inner-(t-x)**2))
+    return b["neckHeight"]-inner*cos(angle)-(t-tangent)*tan(angle)
+
+
+def plate_penetration(spec, part, keep):
+    """Use the rail section at the front of each plate or return, never the front screw height."""
     face, u, g = part["position"]["face"], part["u"], part["gauge"]
     d = spec["depth"]
     side = face in ("left","right")
     axis, transverse = (0,2) if side else (2,0)
     outer = {"left":0,"right":spec["width"],"top":spec["height"],"bottom":0}[face]
-    y0 = d-RULE["rear"]-RULE["rearStart"]
-    peak = g+RULE["railPlane"]
+    legacy = part.get("railVersion") == 1
+    y0 = d-RULE["rear"]-(27.12 if legacy else RULE["rearStart"])
     depth = 0
     for b in keep:
-        a = max(b[1]-y0, 0)
-        # The folded sheet and the 27.5 mm rear tongue have different widths.
+        t = b[1]-y0
         dist = max(b[transverse]-u, u-b[transverse+3], 0)
-        if b[1] < y0 and dist < KIT["railSpan"]/2-.005:
-            reach = peak
-        elif dist < RULE["rearWidth"]/2-.005 and b[1] < d-RULE["rear"]:
-            # Leading slope 1.8 x .9, then 20.45 x 6.05 and a turned-back foot.
-            drop = min(a,1.8)*.5 + max(0,min(a-1.8,20.45))*6.05/20.45
-            reach = peak-(min(drop,1.3) if b[4]>=y0+24.12 else drop)
+        if legacy:
+            if dist >= (17.5 if t < 0 else 13.75)-.005:
+                continue
+            reach = RULE["railPlane"]-max(0,min(t,1.8))*.5-max(0,t-1.8)*6.05/20.45
         else:
-            continue
+            reach = rear_reach(t, dist)
         edge = outer-b[axis+3] if outer else b[axis]
-        depth = max(depth,reach-edge)
+        if reach:
+            depth = max(depth,g+reach-edge)
     return round(depth, 3)
 
 

@@ -271,7 +271,8 @@ def register_outer_door(db, company, actor, now):
 
 
 def rail_registered(db, company):
-    return _structure_rule(db, company, AE_PROFILE["railRule"], "AE 箱深度扩展轨")
+    return _structure_rule(db, company, AE_PROFILE["railRule"], "AE 箱深度扩展轨",
+                           previous={(1, "61cb7dd207c042c27b01e527cac6d22568506dd09d44b275b6a7194d9faa12b8")})
 
 
 def register_rail(db, company, actor, now):
@@ -281,7 +282,9 @@ def register_rail(db, company, actor, now):
     models = [m["code"] for raw, in rows if (m := json.loads(raw)).get("code") in rails
               and m.get("version")==rule["modelVersion"] and m.get("mesh") and m.get("selectable")
               and m.get("modelCode")==m["code"]]
+    bend = rule["bend"]
     need(sorted(models)==sorted(rails) and sorted(rails.values())==rule["lengths"]
+         and bend["radius"] == 3 and bend["sheet"] == 1.5 and rule["rearStart"] == 30.117
          and rule["front"]+rule["rear"]==rule["deduct"]==23 and rule["lampCount"]==2
          and rule["scopes"]==AE_PROFILE["outerDoorRule"]["scopes"], "请先核对四款深度扩展轨及模型版本。", 409)
     return _register_structure(db, company, actor, now, rule, rail_registered)

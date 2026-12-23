@@ -19,7 +19,7 @@ const builtins:Record<string,string>={
   "ae/bottom/flat-entry":"螺柱方向与密封件待核，双开带底座仅核空间",
   "ae/door/foam":"R6 与转角，双开中缝仍待核",
   "ae/door/foam-seam":"中缝侧 15 mm 与左门搭边纵条待核",
-  "ae/inside/depth-rail":"D−23 · 四面定位，夹紧端、灯夹和开关支架固定方式待核",
+  "ae/inside/depth-rail":"D−23 · 四面定位，夹紧端、后端微量重合、灯夹和开关支架固定方式待核",
   "ae/back/mount-plate":"安装板 · 15 mm 折边待核",
   "ae/door/strip":"横装 · 随弯角件孔距，固定件待核",
   "ae/door/brace":"长度与排孔 · Ø6 端孔待核",

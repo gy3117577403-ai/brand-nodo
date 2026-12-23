@@ -8,22 +8,32 @@ import type {CabinetHole} from "./engineering-api";
 import {mountLayout,type Mounting,type StudRule} from "./mount-layout";
 const size=profile.sizing;
 
-// Match the KZG rear tongue, not the envelope of the screw head at the front.
+// Same section as ae_rails.rear_reach. The mounting plate ends at D−25,
+// before the rear return. t starts at the outer R3 tangent.
+export function railReach(t:number,dist:number){
+  const b=railRule.bend,r=b.radius,inner=r-b.sheet,half=profile.interior.railSpan/2,axis=railRule.railPlane-r;
+  if(dist>=half-.005)return 0;
+  if(t<=0)return axis+Math.sqrt(Math.max(0,r*r-Math.max(0,dist-half+r)**2));
+  if(t<=r){
+    if(dist<b.width/2-.005)return axis+Math.sqrt(Math.max(0,r*r-t*t));
+    return dist<b.neckWidth/2-.005||dist>half-b.sheet+.005?axis:0;
+  }
+  const angle=b.angle*Math.PI/180,x=r+inner,tangent=x-inner*Math.sin(angle);
+  return t<=tangent?b.neckHeight-Math.sqrt(Math.max(0,inner*inner-(t-x)**2))
+    :b.neckHeight-inner*Math.cos(angle)-(t-tangent)*Math.tan(angle);
+}
 function railClearance(s:Spec,p:InsidePart,keep:number[][],studs:number[][],issues:string[]){
   const f=p.position.face,wall=side(f),a=wall?0:2,b=wall?2:0;
   const outer=f==="right"?s.width:f==="top"?s.height:0;
-  const peak=p.gauge+railRule.railPlane,y0=s.depth-railRule.rear-railRule.rearStart;
+  const legacy=p.railVersion===1||p.size[2]===24.62;
+  const peak=p.gauge+railRule.railPlane,y0=s.depth-railRule.rear-(legacy?27.12:railRule.rearStart);
   const label=p.name+" · "+faceNames[f]+"第 "+(p.index+1)+" 根";
   let depth=0;
   for(const k of keep){
-    const t=Math.max(0,k[1]-y0),dist=Math.max(0,k[b]-p.u,p.u-k[b+3]);
-    let reach=peak;
-    if(!(k[1]<y0&&dist<profile.interior.railSpan/2-.005)){
-      if(dist>=railRule.rearWidth/2-.005||k[1]>=s.depth-railRule.rear)continue;
-      const drop=Math.min(t,1.8)*.5+Math.max(0,Math.min(t-1.8,20.45))*6.05/20.45;
-      reach-=k[4]>=y0+24.12?Math.min(drop,1.3):drop;
-    }
-    depth=Math.max(depth,reach-(outer?outer-k[a+3]:k[a]));
+    const t=k[1]-y0,dist=Math.max(0,k[b]-p.u,p.u-k[b+3]);
+    if(legacy&&dist>=(t<0?17.5:13.75)-.005)continue;
+    const reach=legacy?railRule.railPlane-Math.max(0,Math.min(t,1.8))*.5-Math.max(0,t-1.8)*6.05/20.45:railReach(t,dist);
+    if(reach)depth=Math.max(depth,p.gauge+reach-(outer?outer-k[a+3]:k[a]));
   }
   if(depth>.005)issues.push(label+"与安装板或折边重叠 "+Number(depth.toFixed(3))+" mm");
   if(studs.some(([x,z])=>Math.hypot(Math.max(0,Math.abs((wall?z:x)-p.u)-profile.interior.railSpan/2),

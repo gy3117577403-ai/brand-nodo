@@ -11,6 +11,7 @@ import ae_structure
 import ae_entry
 import ae_fastening
 import ae_interior
+import ae_rails
 import ae_inner_door
 import ae_crossbars
 import engineering_openings as openings
@@ -89,9 +90,13 @@ def options(raw):
     return result
 
 
+def supported_version(code, version):
+    return version == 1 or (code in ae_interior.RAILS and version == ae_rails.RULE["modelVersion"])
+
+
 def kind(row):
     code = row["code"]
-    if row.get("modelVersion") != 1 or (row.get("fitting") or {}).get("revision"):
+    if not supported_version(code, row.get("modelVersion")) or (row.get("fitting") or {}).get("revision"):
         return None
     if code == RING and row.get("modelCode") == "AE-PUR-" + RING:
         return "ring"
@@ -108,15 +113,18 @@ def kind(row):
 def explicit_rows(db, company, parts):
     """Pre-BOM handoffs can position only verified, explicitly selected hardware."""
     for part in parts:
-        if part["code"] not in (*WALL, RING, PLATE, *ae_outfit.KINDS, *ae_interior.CODES, *ae_inner_door.KINDS, *ae_crossbars.CODES) or part.get("version") != 1 or part.get("trialFit"):
+        if (part["code"] not in (*WALL, RING, PLATE, *ae_outfit.KINDS, *ae_interior.CODES, *ae_inner_door.KINDS, *ae_crossbars.CODES)
+                or not supported_version(part["code"], part.get("version")) or part.get("trialFit")):
             continue
         record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?",
                             (company, part["id"])).fetchone()
         meta = json.loads(record[0]) if record else {}
-        if (not meta.get("asset") or part.get("asset") != meta["asset"] or meta.get("version") != 1
+        if part["code"] in ae_rails.LENGTHS:
+            meta = material_fittings.at_version(meta, part["version"])
+        if (not meta.get("asset") or part.get("asset") != meta["asset"] or meta.get("version") != part["version"]
                 or meta["code"] != part["code"] or meta["measure"] != "piece"):
             continue
-        row = dict(id=part["id"], depth=0, code=part["code"], modelVersion=1,
+        row = dict(id=part["id"], depth=0, code=part["code"], modelVersion=part["version"],
                    modelCode=meta.get("modelCode"), perUnit=part["perUnit"])
         if kind(row):
             yield row
