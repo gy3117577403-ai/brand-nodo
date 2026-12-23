@@ -81,10 +81,26 @@ def for_technical(sheet):
     outfit = safe.get("fixingPlan", {}).get("outfit", {}).get("parts", [])
     base = next((p for p in outfit if p["kind"] == "base" and "windows" in p), None)
     if base:
-        sizes = {p["item"]: f'{p["width"]:g} × {p["height"]:g} × {p["depth"]:g} mm'
-                 for p in outfit if p["kind"] in ("base", "cover")}
-        safe["rows"] = [dict(row, specification=sizes[row["id"]])
-                        if not row["depth"] and row["id"] in sizes else row for row in safe["rows"]]
+        def size(part):
+            return f'{part["width"]:g} × {part["height"]:g} × {part["depth"]:g} mm'
+
+        # One selection per catalogue id. Split only the engineering bill by size.
+        variants = {}
+        for part in outfit:
+            if part["kind"] == "cover":
+                variants.setdefault(part["item"], {}).setdefault(size(part), []).append(part["side"])
+        for row in safe["rows"]:
+            if row["depth"]:
+                continue
+            if row["id"] == base["item"]:
+                row["specification"] = size(base)
+            elif sizes := variants.get(row["id"]):
+                row["specification"] = next(iter(sizes))
+                if len(sizes) > 1:
+                    row["coverSizes"] = [
+                        dict(specification=label, sides=sides, perUnit=len(sides), quantity=len(sides)*safe["units"])
+                        for label, sides in sizes.items()]
+                    row["specification"] = "、".join(f"{label} × {len(sides)}" for label, sides in sizes.items())
     if edits := choices.review(sheet):
         safe["assemblyChanges"] = edits
     return safe

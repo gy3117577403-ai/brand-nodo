@@ -8,6 +8,8 @@ export type Cabinet = {
 };
 export type Price = string | null;
 export type BomRow = {
+  coverFaces?:string[];
+  coverSizes?:{specification:string;sides:string[];perUnit:number;quantity:number}[];
   modelAsset?:string;
   mountLink?:import("./mount-parents").LinkResult;
   companions?:{id:string;count:number}[];

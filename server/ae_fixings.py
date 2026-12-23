@@ -235,6 +235,7 @@ def plan(sheet, manual=(), override=None, stock=None):
     if any(groups[key] for key in ae_outfit.CODES):
         outfit, cuts, faults = ae_outfit.arrange(
             groups, spec, config, stock, t, manual, stations, available, installed=sheet["rows"],
+            window_rule=sheet.get("baseWindowRule"),
             wall_offset=bracket["gap"] if bracket else 40 if any(r["code"] == WALL[1] for r in groups["wall"]) else 15)
         if bracket:
             for roof in outfit["parts"]:

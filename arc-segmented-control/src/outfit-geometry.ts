@@ -55,7 +55,9 @@ function sideProfile(d:number,notch:number,rise:number,h:number,low:number,t:num
     [d,rise],[d,h-t],[0,low-t]];
 }
 const sign=[-1,1];
-const bores=(x:number,z:number,r:number)=>sign.flatMap(i=>sign.map(j=>circle(x+i*pattern.pitchX/2,z+j*pattern.pitchY/2,r)));
+const stockPitch=[pattern.pitchX,pattern.pitchY];
+const bores=(x:number,z:number,r:number,pitch=stockPitch)=>
+  sign.flatMap(i=>sign.map(j=>circle(x+i*pitch[0]/2,z+j*pitch[1]/2,r)));
 
 export function outfitMesh(m:Mount,spec:Spec){
   const root=new T.Group(),p=m.outfit!;
@@ -76,13 +78,13 @@ export function outfitMesh(m:Mount,spec:Spec){
       side.userData.weldment=key;
       const {flange:f,windowWidth:a,windowHeight:b}=pair[key];
       // Missing windows identifies an archived four-window weldment. [] is a solid side wall.
-      const cut=p.windows===undefined?{u:span/2,v:h/2,width:a,height:b}:p.windows.find(q=>q.side===faces[n]);
+      const cut=p.windows===undefined?{pitch:undefined,u:span/2,v:h/2,width:a,height:b}:p.windows.find(q=>q.side===faces[n]);
       const wall=n%2?rect(span-4,h,2):rect(span,h);
       const holes:T.Path[]=[];
       if(cut){
         const {u,v,width,height}=cut;
         side.userData.windowFace={name:faces[n],span,height:h,width,opening:height,u,v};
-        holes.push(polygon(rect(width,height,u-width/2,v-height/2)),...bores(u,v,pattern.bore/2));
+        holes.push(polygon(rect(width,height,u-width/2,v-height/2)),...bores(u,v,pattern.bore/2,cut.pitch));
       }
       sheet(side,wall,holes,2,[0,2,0],[half,0,0]).userData.feature=(cut?"window/":"wall/")+faces[n];
       const relief=n%2 ? .15 : 0; // Short-edge mitre relief measured in both part meshes.
@@ -101,12 +103,14 @@ export function outfitMesh(m:Mount,spec:Spec){
     else side.position.set(spec.width/2,(spec.depth+20)/2,-m.baseHeight!/2);
     if(p.parent)root.userData.reviewPivot=side.position.clone();
     side.rotation.z=n*half;
-    // Original cover: R3 outside, Ø6 holes, the bore pattern stays at 160 × 60.
+    // Follow the frozen seat pitch, retaining the R3 corners and Ø6 bores.
     const r=Math.min(3,w/2,h/2),shape=new T.Shape();
     shape.moveTo(r,0).lineTo(w-r,0).absarc(w-r,r,r,-half,0,false).lineTo(w,h-r)
       .absarc(w-r,h-r,r,0,half,false).lineTo(r,h).absarc(r,h-r,r,half,Math.PI,false)
       .lineTo(0,r).absarc(r,r,r,Math.PI,3*half,false);
-    if(w>166&&h>66)shape.holes=bores(w/2,h/2,pattern.coverBore/2);
+    const pitch=p.seat?.pitch??stockPitch;
+    if(w>pitch[0]+pattern.coverBore&&h>pitch[1]+pattern.coverBore)
+      shape.holes=bores(w/2,h/2,pattern.coverBore/2,pitch);
     const cap=surface(side,new T.ExtrudeGeometry(shape,{depth:d,bevelEnabled:false,curveSegments:12}),"#b7c7d4");
     const dx=p.seat?p.seat.centre[0]-p.seat.span/2:0,dz=p.seat?p.seat.centre[1]-m.baseHeight!/2:0;
     cap.position.set(dx-w/2,-(n%2?frame?.width??spec.width-1:frame?.depth??spec.depth-20)/2,dz-h/2);

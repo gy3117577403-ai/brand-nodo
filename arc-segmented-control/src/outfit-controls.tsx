@@ -45,7 +45,7 @@ export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,
       <div className="outfit-size"><span>固定板长度</span><b>{p.supportLength}</b> mm</div>
       <small>柜顶拟开 {p.points.length} × Ø{p.points[0]?.diameter} mm · 仅定位，未下发加工</small>
     </>}
-    {floor&&plan.fixedHeight&&<small>底座高度沿用清单规格</small>}
+    {floor&&plan.fixedHeight&&!p.windowRevision&&<small>底座高度沿用清单规格</small>}
     {floor&&edit&&!plan.fixedHeight&&<label className="outfit-number">底座高度
       <Value value={p.height} label="底座高度" min={85} max={2000} change={height=>change({height,...(p.left!=null?{heightOverride:true}:{})})}/>mm</label>}
     {!floor&&edit&&!pinned&&<label className="outfit-number">后伸量
@@ -67,6 +67,7 @@ export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,
       {panel.seat&&p.windows&&<div className="outfit-size"><span>{p.windows.find(q=>q.side===panel.side)?.automatic?"联动":"手选"} · 开口</span>
         <b>{panel.seat.window.join(" × ")}</b> mm</div>}
       {panel.seat&&p.windows&&<div className="outfit-size"><span>距左 / 距底</span><b>{panel.seat.centre.join(" / ")}</b> mm</div>}
+      {panel.seat&&p.windows&&<div className="outfit-size"><span>固定孔距</span><b>{panel.seat.pitch.join(" × ")}</b> mm</div>}
       {panel.seat&&<small>焊件 {panel.seat.member==="one"?1:2} · {panel.width} × {panel.height} × {panel.depth} mm</small>}
       {edit&&!p.windows&&covers.length<4&&<small>选中盖板，点空闲面换位</small>}
     </div>}

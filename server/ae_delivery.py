@@ -130,6 +130,23 @@ def attach_measurements(rows, scene, mesh, qty):
                 row["unitKg"] = first["kg"]
 
 
+def bill_instances(rows, placements):
+    for row in rows:
+        pieces = [] if row["depth"] else placements.pop(row["id"], [])
+        variants = row.get("coverSizes")
+        if not variants:
+            yield row, pieces
+            continue
+        # Match by local face rather than by render order (including mirrored doors).
+        faces = [side for group in variants for side in group["sides"]]
+        if (len(faces) != row["perUnit"] or len(set(faces)) != len(faces)
+                or sorted(faces) != sorted(p.get("windowSide", "") for p in pieces)):
+            raise ValueError("底座盖板的板面与清单数量不符，请重新生成。")
+        for group in variants:
+            yield dict(row, path=row["path"]+"/"+group["sides"][0], **group), [
+                p for p in pieces if p["windowSide"] in group["sides"]]
+
+
 def build_bill(request, mesh, scene):
     sheet = request["materialBom"]
     qty = request.get("quantity", sheet["units"])
@@ -228,10 +245,9 @@ def build_bill(request, mesh, scene):
     for p in scene["placements"]:
         placements[p["item"]].append(p)
     reasons = {c["item"]:c["reason"] for c in scene["issues"]}
-    for r in sheet["rows"]:
+    for r, instances in bill_instances(sheet["rows"], placements):
         item, code = r["id"], r["code"]
         kind = "自制" if r["kind"]=="accessory" else "采购"
-        instances = [] if r["depth"] else placements.pop(item,[])
         note = []
         if r.get("mountEdition"):
             note.append("装配规则 V"+str(r["mountEdition"]["number"]))

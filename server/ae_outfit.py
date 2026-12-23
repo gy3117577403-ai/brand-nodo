@@ -168,7 +168,7 @@ def installation_check(sheet, key):
     return list(dict.fromkeys(warnings))
 
 
-def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, wall_offset, installed=()):
+def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, wall_offset, installed=(), window_rule=None):
     w, h, d = (spec[k] for k in ("width", "height", "depth"))
     mirrored = spec["hinge"] == "right"
     setup = config.setdefault("outfit", options(DEFAULT))
@@ -179,6 +179,10 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
     count = sum(r["perUnit"] for r in groups["cover"])
     parts, pending, issues, notes, kits = [], [], [], [], []
     windows = setup.get("windows")
+    linked = windows is not None and (window_rule or {}).get("revision", 0) >= 2
+    if linked:
+        setup["height"] = window_rule["baseHeight"]
+        setup.pop("heightOverride", None)
     if windows is not None and (count != len(windows) or not base):
         issues.append("底座开口与配套盖板数量不一致，请重新选配")
     if spec["model"] != "AE-101":
@@ -221,7 +225,7 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
         if plinth:
             bw,bd,bh,px,py,left,start = mount_base_rule.resolve(
                 plinth,w,d,(bw,bd,bh,px,py,offset),mm,
-                local_height=bool(specified or setup.get("heightOverride") or setup["height"]!=DEFAULT["height"]))
+                local_height=bool(linked or specified or setup.get("heightOverride") or setup["height"]!=DEFAULT["height"]))
             frame_height=bh
             extra["left"]=left
             rear=start+bd-d
@@ -265,6 +269,11 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
                  pitchX=px, pitchY=py, front=front, face=face, gauge=mm(gauge), points=[], issue="", warning="", **extra)
         if floor and windows is not None:
             p["windows"] = windows
+            if linked:
+                # Keep the pitch on the frozen plan, never in the user-editable cuts.
+                offset = 2 * window_rule["cornerOffset"]
+                p["windows"] = [dict(q, pitch=[mm(q["width"]+offset), mm(q["height"]+offset)]) for q in windows]
+                p["windowRevision"] = window_rule["revision"]
         parts.append(p)
         def fail(text):
             p["issue"] = p["issue"] or text
@@ -421,8 +430,10 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
             need(len(order) == count, "盖板试装数量与窗口不一致。")
         if windows is not None:
             order = [cut["side"] for cut in windows]
+            if linked:
+                margin = window_rule["coverMargin"]
+                rule = dict(mode="window", x=margin, y=margin, thickness=window_rule["coverGauge"])
         for i, side in enumerate(order[:int(count)]):
-            # Keep the four bore centres fixed at the window datum.
             width, height, gauge, seat, faults = covers.seating(
                 parent, side, rule, (target or {}).get("clearance", 0), mm)
             seat["facing"] = covers.SIDES[(covers.SIDES.index(side)+turn) % 4]
@@ -452,16 +463,19 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
             a.update(source="new", holeId=next(available))
             cuts.append(dict(id=a["holeId"], type="circle", face=face, u=a["u"], v=a["v"], diameter=a["diameter"]))
     return dict(parts=parts, kits=kits, notes=notes, token=token, approved=approved, pending=bool(pending) and not approved,
-                totalHeight=mm(h+frame_height+roof_height), fixedHeight=bool(specified)), cuts, issues
+                totalHeight=mm(h+frame_height+roof_height), fixedHeight=bool(linked or specified)), cuts, issues
 
 
 def describe(outfit):
     labels = []
     for p in outfit["parts"]:
         if p["kind"] == "cover":
-            labels.append(SIDE[p.get("seat", {}).get("facing", p["side"])]+"盖板")
+            size = f' {p["width"]:g}×{p["height"]:g} mm' if p.get("seat", {}).get("mode") == "window" else ""
+            labels.append(SIDE[p.get("seat", {}).get("facing", p["side"])]+"盖板"+size)
         else:
             state = "不开孔" if all(pt["source"]=="off" for pt in p["points"]) else "待核孔" if outfit["pending"] else "已核孔"
+            if p.get("windowRevision"):
+                state = "柜底"+state
             start = f' · 前缘 {p["front"]:g} mm' if p["face"] == "top" else ""
             labels.append(f'{LABEL[p["kind"]]} {p["width"]:g}×{p["height"]:g}×{p["depth"]:g} mm{start} · '
                           f'孔距 {p["pitchX"]:g}×{p["pitchY"]:g} · {state}')

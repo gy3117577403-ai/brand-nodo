@@ -250,7 +250,8 @@ def register_wall(db, company, actor, now):
 
 
 def base_window_registered(db, company):
-    return _structure_rule(db, company, AE_PROFILE["baseWindowRule"], "底座开口与盖板")
+    return _structure_rule(db, company, AE_PROFILE["baseWindowRule"], "底座开口与盖板",
+                           previous={(1, "a9e914496e8522054f83edfb9ed08ae25d2a958561e53dc5d7a97be47bece307")})
 
 
 def register_base_window(db, company, actor, now):
@@ -261,7 +262,9 @@ def register_base_window(db, company, actor, now):
     codes = [i["code"] for i in items.values() if i.get("plinthTrial")]
     need(sorted(codes) == sorted(ae_outfit.CODES[k] for k in ("base", "cover"))
          and rule["scopes"] == AE_PROFILE["outerDoorRule"]["scopes"] and rule["pending"]
-         and (rule["pitchX"], rule["pitchY"], rule["bore"]) == (160, 60, 4.2),
+         and (rule["baseHeight"], rule["cornerOffset"], rule["coverMargin"]) == (100, 5, 15)
+         and (rule["pitchX"], rule["pitchY"], rule["bore"]) == (160, 60, 4.2)
+         and (rule["coverWidth"], rule["coverHeight"], rule["coverBore"], rule["coverGauge"]) == (180, 80, 6, 1.5),
          "请核对底座与盖板版本及孔距。", 409)
     return _register_structure(db, company, actor, now, rule, base_window_registered)
 

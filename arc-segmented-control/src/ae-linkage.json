@@ -212,11 +212,12 @@
     "slope": {"across":0, "along":0, "diameter":7, "drill":true}
   },
   "baseWindowRule":{
-    "family":"ae/base/windows","revision":1,"name":"底座开口与盖板","modelVersion":1,
+    "family":"ae/base/windows","revision":2,"name":"底座开口与盖板","modelVersion":1,
     "scopes":["AE-101:left","AE-101:right","AE-202"],"sides":["front","back","left","right"],
+    "baseHeight":100,"cornerOffset":5,"coverMargin":15,
     "width":150,"height":50,"pitchX":160,"pitchY":60,"bore":4.2,
     "coverWidth":180,"coverHeight":80,"coverGauge":1.5,"coverBore":6,"pending":true,
-    "source":"新选底座四面完整。各面从外侧定位，每面一口，固定孔与外盖随开口中心移动。柜底连接孔距另行复核。"
+    "source":"底座高 100 mm，四面默认完整。各面从外侧定位，每面一口。孔心自开口四角横纵各向外 5 mm，盖板四周各搭 15 mm。柜底连接孔距另行复核。"
   },
   "outfitCodes": {
     "base":"FJ.AE.DZ.500.100.250", "cover":"FJ.AE.DZ.600.100.350.03",

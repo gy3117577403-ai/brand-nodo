@@ -1,6 +1,6 @@
 import {parameter,stockName} from "./assembly-mass";
 import {modes} from "./profile-geometry";
-import {seatName,memberLocation} from "./window-attachment";
+import {seatName,memberLocation,isFace} from "./window-attachment";
 import {originalPair} from "./base-rule-data";
 import {boardNames,faceTitle} from "./mount-faces";
 import {hostTitle} from "./mount-parents";
@@ -36,7 +36,7 @@ import {faceNames,kit} from "./interior-layout";
 import {sides} from "./outfit-layout";
 
 function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet}){
-  const parts=!r.depth?sheet.fixingPlan?.outfit?.parts.filter(p=>p.item===r.id):undefined;
+  const parts=!r.depth?sheet.fixingPlan?.outfit?.parts.filter(p=>p.item===r.id&&(!r.coverFaces||!!p.side&&r.coverFaces.includes(p.side))):undefined;
   const p=parts?.[0];
   const titles:Record<string,string>={lid:"防雨顶板",left:"左固定板",right:"右固定板",one:"焊件 1",two:"焊件 2",
     "window/front":"前窗","window/back":"后窗","window/left":"左窗","window/right":"右窗"};
@@ -50,7 +50,7 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
   const bars=!r.depth?sheet.fixingPlan?.crossbars?.parts.filter(v=>v.item===r.id):undefined;
   const door=sheet.fixingPlan?.innerDoor;
   const inner=!r.depth?door?.parts.find(p=>p.item===r.id):undefined;
-  const fitted=bars?.length?(bars.length>1?"柜内横装 · 每台 "+bars.length+" 排":crossLabel(bars[0])):inner?mountLabel(inner)+" · 厚 "+inner.gauge+" mm":inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?"安装面 · "+parts!.map(a=>a.seat?seatName(a.seat.side,turn(a.seat.host)):sides[a.side!]).join("、"):
+  const fitted=bars?.length?(bars.length>1?"柜内横装 · 每台 "+bars.length+" 排":crossLabel(bars[0])):inner?mountLabel(inner)+" · 厚 "+inner.gauge+" mm":inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?(p.seat?[p.width,p.height,p.depth].join(" × ")+" mm · ":"安装面 · ")+parts!.map(a=>a.seat?seatName(a.seat.side,turn(a.seat.host)):sides[a.side!]).join("、"):
     p&&!p.invalid?"本柜宽 × 深 × 高 · "+[p.width,p.depth,p.height].join(" × ")+" mm":"";
   const paired=r.companions?.map(v=>(sheet.rows.find(p=>!p.depth&&p.id===v.id)?.name??v.id)+" × "+v.count);
   const components=r.mountEdition?.profile?.links;
@@ -69,8 +69,9 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
       ...(["one","two"] as const).map((role,i)=>{
         const pair=p.members??originalPair,v=pair[role];
         return ["焊件 "+(i+1),(r.mountEdition?.sites?.[role]?"自定义":memberLocation(pair.front===role,turn(r.id)))+
-          " · 窗口 "+v.windowWidth+" × "+v.windowHeight+" mm · 翻边 "+v.flange+" mm"];
-      })]:[]),
+          (p.windows?"":" · 窗口 "+v.windowWidth+" × "+v.windowHeight+" mm")+" · 翻边 "+v.flange+" mm"];
+      }),...(p.windows??[]).map(c=>[isFace(c.side)?seatName(c.side,turn(r.id)):c.side,c.width+" × "+c.height+" mm"+
+        (c.pitch?" · 孔距 "+c.pitch.join(" × ")+" mm":"")])]:[]),
     ...(p?.kind==="cover"?parts!.flatMap(panel=>{
       const s=panel.seat;
       return s&&!r.mountEdition?.sites?.["window/"+s.side]?[["焊件 "+(s.member==="one"?1:2)+" · "+seatName(s.side,turn(s.host)),
@@ -170,9 +171,10 @@ export function Tree({sheet,items,edit}:ViewProps){
         {Array.from(sections(sheet.rows)).map(([name,rows],index)=>{
           let i=0;
           const path:number[]=[];
+          const lines=price||edit?rows:rows.flatMap(r=>r.coverSizes?.map(v=>({...r,...v,coverFaces:v.sides,path:r.path+"/"+v.sides[0]}))??[r]);
           return <Fragment key={name}>
             <tr className="bom-category"><th scope="rowgroup" colSpan={4+Number(!!edit)+Number(price)*2}>{name}</th></tr>
-            {rows.map(r=>{
+            {lines.map(r=>{
               if(!r.depth)i++;
               path.length=r.depth+1;
               path[r.depth]=r.depth?(path[r.depth]||0)+1:i;

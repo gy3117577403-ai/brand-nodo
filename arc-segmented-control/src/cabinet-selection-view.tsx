@@ -206,8 +206,9 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
               <dt>分类</dt><dd>{current.category}</dd><dt>{current.local||current.roofMount||current.plinth?"原规格":"规格"}</dt><dd>{parameter(current.p.specification)}</dd>
               <dt>{current.local?"原模型":"模型"}</dt><dd>{current.p.version?"V"+current.p.version:"暂无模型"}</dd>
               {current.plinth&&<><dt>标准开口</dt><dd>{current.plinth.width} × {current.plinth.height} mm</dd>
-                <dt>固定孔</dt><dd>4 × Ø{current.plinth.bore} · {current.plinth.pitchX} × {current.plinth.pitchY} mm</dd>
-                <dt>联动盖板</dt><dd>{current.plinth.coverWidth} × {current.plinth.coverHeight} × {current.plinth.coverGauge} mm</dd></>}
+                <dt>标准孔距</dt><dd>4 × Ø{current.plinth.bore} · {current.plinth.pitchX} × {current.plinth.pitchY} mm</dd>
+                <dt>标准盖板</dt><dd>{current.plinth.coverWidth} × {current.plinth.coverHeight} × {current.plinth.coverGauge} mm</dd>
+                {current.plinth.revision>=2&&<><dt>随开口调整</dt><dd>孔心外移 5 · 四周搭边 15 mm</dd></>}</>}
               {current.installed&&<><dt>已装</dt><dd>{current.installed.perUnit} {current.p.unit} / 台
                 {current.installed.version!==current.p.version&&current.installed.version?" · V"+current.installed.version:""}</dd></>}
             </dl>

@@ -11,7 +11,7 @@ export function plinthModel(p:PriceRecord){
 export function baseBoards(d?:CabinetDraft|null,host?:OutfitPart):CabinetFace[]{
   const cfg=d?.fixingSettings?.outfit;
   if(d?(!cfg?.windows||!d.parts.some(p=>p.code===base)):!host?.windows)return [];
-  const height=host?.height??cfg?.height??defaultOutfit.height;
+  const height=d?rule.baseHeight:host?.height??rule.baseHeight;
   const w=host?.width??Number(d?.dimensions.width)-1,depth=host?.depth??Number(d?.dimensions.depth)-20;
   if(!(w>0&&depth>0&&height>0))return [];
   return rule.sides.map(s=>({id:"base-"+s,part:"base",name:"底座"+sides[s]+"面",axes:"外侧视图 · 向右、向上",
@@ -42,9 +42,9 @@ export function syncPlinth(d:CabinetDraft,patch:Partial<CabinetDraft>):Partial<C
     if(windows.length>=qty)break;
     if(windows.some(q=>q.side===side))continue;
     const span=side==="front"||side==="back"?Number(dims.width)-1:Number(dims.depth)-20;
-    windows.push({side,u:span/2,v:setup.height/2,width:rule.width,height:rule.height});
+    windows.push({side,u:span/2,v:rule.baseHeight/2,width:rule.width,height:rule.height});
   }
-  return {...patch,fixingSettings:{...fixing,outfit:{...setup,approved:undefined,windows}}};
+  return {...patch,fixingSettings:{...fixing,outfit:{...setup,height:rule.baseHeight,heightOverride:undefined,approved:undefined,windows}}};
 }
 
 export function windowChange(d:CabinetDraft,side:string,cut?:BaseCut,record?:PriceRecord):Partial<CabinetDraft>{
@@ -64,5 +64,5 @@ export function windowChange(d:CabinetDraft,side:string,cut?:BaseCut,record?:Pri
       parts.push({id,name,code,version,specification,unit,perUnit,kind:"accessory",state:"draft",origin:"engineering",note:"",partId:null});
     }
   }
-  return {parts,fixingSettings:{...fixing,outfit:{...setup,windows,approved:undefined}}};
+  return {parts,fixingSettings:{...fixing,outfit:{...setup,height:rule.baseHeight,heightOverride:undefined,windows,approved:undefined}}};
 }
