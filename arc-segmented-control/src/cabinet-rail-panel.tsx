@@ -2,6 +2,7 @@ import {RotateCcw} from "lucide-react";
 import {cabinetSpec} from "./cabinet-selection";
 import {defaultPosition,faceNames,mirror,rails,railRule,side,type Face,type Offset} from "./interior-layout";
 import {defaultSettings} from "./control-layout";
+import {coreDefault,type Core} from "./structure-layout";
 import {trialFixings,type Fixing} from "./fixing-layout";
 import type {CabinetDraft} from "./engineering-api";
 import type {Sheet} from "./bom-data";
@@ -35,8 +36,9 @@ export function RailPanel({test,input,update,selected,pick}:{test:CheckView;inpu
   if(!point||!fix)return null;
   const spec=cabinetSpec(draft),length=rails[p.code];
   const {result,error}=test,rule=result?.sheet.railRule??baseline?.railRule??railRule;
-  const core=fix.structure??baseline?.structurePlan?.config;
-  const controls=core?.controls??baseline?.structurePlan?.controls?.config??defaultSettings(spec);
+  // An unedited cabinet has no explicit structure until the first trial resolves.
+  const core:Core=fix.structure??baseline?.structurePlan?.config??result?.sheet.structurePlan?.config??coreDefault;
+  const controls=core.controls??baseline?.structurePlan?.controls?.config??defaultSettings(spec);
   const lamp=controls.light,paired=lamp.enabled&&lamp.mount==="rail";
   const parts=result?.sheet.fixingPlan?.interior?.parts.filter(k=>k.code===p.code)??[];
   const linked=parts.filter(k=>k.linked).length;
@@ -56,7 +58,7 @@ export function RailPanel({test,input,update,selected,pick}:{test:CheckView;inpu
     update({...fix,interior:{...fix.interior,[p.code]:next}},next.length);
   }
   function light(enabled:boolean){
-    if(!core||!fix)return;
+    if(!fix)return;
     const {approved:_,...cfg}=controls;
     update({...fix,structure:{...core,controls:{...cfg,light:{...lamp,enabled,mount:"rail"}}}});
   }
@@ -85,7 +87,7 @@ export function RailPanel({test,input,update,selected,pick}:{test:CheckView;inpu
         {vertical&&<button type="button" role="switch" aria-label="左右对称" aria-checked={!!point.pair}
           disabled={points.length>=12&&!point.pair} onClick={pair}>{point.pair?"解除对称":"左右对称"}</button>}</div>
     </section>
-    {core&&<section>
+    <section>
       <div className="cpr-heading"><h4>顶部照明</h4>
         <button type="button" role="switch" aria-label="扩展轨支承照明" aria-checked={paired} onClick={()=>light(!paired)}>{paired?"已联动":"配照明灯"}</button></div>
       {paired&&<dl className="cpr-facts"><div><dt>灯具</dt><dd>{lamp.original?"原长参考":lamp.length+" mm · 示意"}</dd></div>
@@ -101,12 +103,13 @@ export function RailPanel({test,input,update,selected,pick}:{test:CheckView;inpu
         <label key={i}><input type="checkbox" checked={l.sensor} onChange={()=>update({...fix,structure:{...core,
           controls:{...controls,approved:undefined,leaves:controls.leaves.map((v,j)=>i===j?{...v,sensor:!v.sensor}:v)}}})}/>
           {controls.leaves.length===1?"门控开关":i?"左门开关":"右门开关"}</label>)}</div>}
-    </section>}
+    </section>
     {!!problems.length&&<div role="alert" className="cp-warn">{problems.map(s=><p key={s}>{s}</p>)}</div>}
     <section><div className="cpr-heading"><h4>装配规则</h4><span>前后固定</span></div>
       <dl className="cpr-facts"><div><dt>轨长 · D − {rule.deduct}</dt><dd>{length} mm</dd></div>
         <div><dt>距柜前 / 后</dt><dd>{rule.front} / {rule.rear} mm</dd></div>
-        <div><dt>固定端中心距柜前</dt><dd>{Number((rule.front+rule.clamp).toFixed(2))} mm</dd></div>
+        <div><dt>夹紧螺钉中心距柜前</dt><dd>{Number((rule.front+rule.clamp).toFixed(3))} mm</dd></div>
+        {rule.bend&&<div><dt>后端折弯</dt><dd>R{rule.bend.radius}</dd></div>}
       </dl><div className="cp-code">{rule.pending.join("、")}待核</div>
     </section>
   </div>;

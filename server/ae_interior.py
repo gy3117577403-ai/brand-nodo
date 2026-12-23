@@ -172,6 +172,8 @@ def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=N
             face = pos["face"]
             z = zones[face]
             size = dimensions(code)
+            if rail and row.get("modelVersion") == 1:
+                size[2] = 24.62
             a, b, _ = size
             u = mm((z["high"]+z["low"])/2+pos["across"])
             y = mm(ae_rails.RULE["front"]+b/2 if rail else (z["first"]+z["last"])/2+pos["along"])
@@ -182,6 +184,7 @@ def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=N
             part = dict(item=row["id"], code=code, index=i, name=row["name"], position=pos, u=u, y=y,
                         size=size, bounds=bounds, points=points, gauge=z["gauge"], issue="")
             if rail:
+                part["railVersion"] = row.get("modelVersion", ae_rails.RULE["modelVersion"])
                 part["linked"] = i >= manual_count
                 part["pending"] = ae_rails.RULE["pending"]
                 if b != z["recommended"]:

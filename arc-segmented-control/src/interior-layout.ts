@@ -27,13 +27,14 @@ export type Block={face:Face;u:number;y:number;a:number;b:number;title:string;bo
 type Bounds=[number,number,number,number,number,number];
 type Point=[number,number];
 export type InsidePart={
-  linked?:boolean;pending?:string[];item:string;code:string;name:string;index:number;position:Offset;u:number;y:number;
+  linked?:boolean;pending?:string[];railVersion?:number;item:string;code:string;name:string;index:number;position:Offset;u:number;y:number;
   bounds:Bounds;points:Point[];size:Size;gauge:number;issue:string;
 };
 export type InteriorPlan={parts:InsidePart[];zones:Record<Face,Zone>;blocks:Block[]};
 export const insideName=(code:string)=>code===kit.strip?"安装条 477":code===kit.lamp?"灯支架 400":"扩展轨 "+rails[code];
+const supported=(code:string,version?:number|null)=>version===1||!!rails[code]&&version===railRule.modelVersion;
 export function insideModel(m:PriceRecord) {
-  return insideCodes.includes(m.code)&&m.modelCode===m.code&&m.version===1&&!m.fitting?.revision;
+  return insideCodes.includes(m.code)&&m.modelCode===m.code&&supported(m.code,m.version)&&!m.fitting?.revision;
 }
 export const availableInside=(m:PriceRecord,s:Spec)=>insideModel(m)&&m.selectable!==false&&m.meshUrl&&m.applicable!==false&&
   m.targets?.some(t=>[s.model,"AE","*"].includes(t));
@@ -102,7 +103,7 @@ export function planInside(spec:Spec,entries:Entry[],fixed?:FixingPlan):Interior
     else if(!rails[code]&&b>z.clear)part.issue="净深 "+z.clear+" mm，放不下 "+b+" mm";
     else if(u-a/2<z.low-.005||u+a/2>z.high+.005)part.issue="超出安装面";
     else if(!rails[code]&&(y-b/2<z.first-.005||y+b/2>z.last+.005))part.issue="前后位置超界";
-    if(wall&&z.gauge+rise>27.5&&y+b/2>spec.depth-27.5)part.issue||="与安装板重叠";
+    if(!rails[code]&&wall&&z.gauge+rise>27.5&&y+b/2>spec.depth-27.5)part.issue||="与安装板重叠";
     for(const block of blocks){
       if(block.face!==face||Math.abs(u-block.u)>=(a+block.a)/2||Math.abs(y-block.y)>=(b+block.b)/2)continue;
       if(code===kit.strip&&block.bore>0&&block.bore<=6.8&&points.some(([x,v])=>Math.abs(x-block.u)<.01&&Math.abs(v-block.y)<.01))continue;
@@ -152,7 +153,7 @@ export function settingsFor(entries:Entry[],prior:InteriorSettings={},samples?:E
 export function deltaSteps(sheet:Sheet,records:PriceRecord[],entries:Entry[]):Step[]{
   const batch:Step[]=[];
   for(const code of insideCodes){
-    const row=sheet.rows.find(r=>r.code===code&&!r.depth&&r.modelCode===code&&r.modelVersion===1&&!r.fitting?.revision);
+    const row=sheet.rows.find(r=>r.code===code&&!r.depth&&r.modelCode===code&&supported(code,r.modelVersion)&&!r.fitting?.revision);
     const qty=entries.filter(e=>e.code===code).length;
     if((row?.perUnit??0)===qty)continue;
     const id=row?.id??records.find(r=>r.code===code&&insideModel(r))?.id;

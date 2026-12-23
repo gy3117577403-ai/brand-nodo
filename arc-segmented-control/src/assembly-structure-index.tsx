@@ -16,7 +16,7 @@ export function StructureIndex({data,list,filter,begin,update}:{data:Data;list:S
   const roof=list.find(s=>s.item.id===d.roofSample?.id&&s.ready);
   const rows:[Rule|undefined,string,string,string,string][]=[
     [d.roofSample&&{revision:2,scopes:d.roofSample.scopes},"焊接式防雨顶","顶板外侧","防雨顶","PDF R2 · 孔距与原版分开核对"],
-    [d.railRule,"AE 箱深度扩展轨","左右侧、顶底","扩展轨","D−23 · 前 21.5 / 后 1.5 mm · 夹紧端、灯夹和开关支架固定方式待核"],
+    [d.railRule,"AE 箱深度扩展轨","左右侧、顶底","扩展轨","D−23 · R3 折弯 · "+d.railRule?.pending.join("、")+"待核"],
     [d.mountPlateRule,"安装板","柜内背侧","AE03","2.5 mm 镀锌板 · 九宫格定位与 M8 缺口"],
     [d.studRule,"M8 安装板螺柱","背板","M8","按柜宽分档 · 可随板或逐点调整"],
     [d.earthRule,"M6×14 接地螺柱","围板","接地螺柱","42 / 30 mm"],
