@@ -8,7 +8,9 @@
     "pending": ["门折边零间隙","凸焊贴合","插销供货"]
   },
   "wallRule": {
-    "family": "ae/back/wall", "revision": 1, "modelVersion": 1, "quantity": 4, "edge": 20,
+    "family": "ae/back/wall", "revision": 2, "modelVersion": 1, "quantity": 4, "edge": 20,
+    "defaultDirection": "vertical",
+    "directions": {"vertical": [0, 0, 2, 2], "horizontal": [-1, 1, -1, 1]},
     "bore": 8.5, "preferredBelow": 1000, "trialOnly": true, "scopes": ["AE-101:left","AE-101:right","AE-202"],
     "pending": ["紧固与密封","承载能力"],
     "variants": [

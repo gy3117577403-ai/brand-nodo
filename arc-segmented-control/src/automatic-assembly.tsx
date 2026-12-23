@@ -25,6 +25,7 @@ import {innerAvailable} from "./inner-door-layout";
 import {InteriorStudio,type ApplyInside} from "./interior-studio";
 import {availableInside} from "./interior-layout";
 import {OutfitDetails,moveCover} from "./outfit-controls";
+import {WallDirectionSwitch} from "./wall-direction";
 import {FixControls,dragMount} from "./fixing-controls";
 import type {Fixing} from "./fixing-layout";
 import type {FixView} from "./fixing-geometry";
@@ -423,6 +424,10 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     {fixed&&!browse&&selected&&external&&outfit&&<OutfitDetails selected={selected} settings={sheet.fixingPlan!.settings}
       plan={outfit} edit={onFixing??onOutfit} review={!!onFixing} busy={refreshing}
       problems={sheet.fixingPlan!.issues} mounts={mounts} pick={pick}/>}
+    {fixed&&!external&&!browse&&selected?.fix?.wallSeat&&sheet.fixingPlan?.wallRule&&
+      <WallDirectionSwitch value={fixing?.wallDirection??sheet.fixingPlan.wallRule.direction??"vertical"}
+        change={sheet.fixingPlan.wallRule.revision>=2&&engineering?.draft&&onFixing&&!position.active&&!fit.comparing&&!showing
+          ?wallDirection=>onFixing!({...fixing!,wallDirection}):undefined}/>}
     {fixed&&!external&&!browse&&selected&&<FixControls selected={selected} mounts={mounts} settings={pinnedFix?sheet.fixingPlan!.settings:fixing!} trial={pinnedFix}
       edit={pinnedFix?undefined:patchFix} pick={pick} problem={fixProblem}/>}
     {showHinge&&hingeUI}

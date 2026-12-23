@@ -29,6 +29,8 @@ const builtins:Record<string,string>={
   "ae/door/hinge-joint":"铰链管与插销 · 零间隙、凸焊与供货待核"
 };
 export function structureProof(rule:{family?:string;revision:number;scopes:string[]},scope:string){
+  if(rule.family==="ae/back/wall"&&rule.revision===2&&rule.scopes.includes(scope))
+    return proof("trial","结构规则 R2 · 上下或左右安装 · 紧固、密封与承载待核");
   if(rule.family==="ae/top/m12"&&rule.revision===2&&rule.scopes.includes(scope))
     return proof("trial","结构规则 R2 · 柜深分档 · 顶板孔位、锁紧与承载能力待核");
   if(rule.family==="ae/base/windows"&&rule.revision===2&&rule.scopes.includes(scope))
@@ -64,6 +66,9 @@ export function statusFor(s:Subject,d:Directory):Proof{
   if(lift?.revision===2&&p.selectable&&p.version===lift.modelVersion&&p.targets?.includes("AE-101")&&
      ((p.code===lift.code&&p.modelCode==="AE-PUR-"+p.code)||(p.code===lift.plate&&p.modelCode===p.code)))
     return structureProof(lift,s.scope);
+  const wall=d.wallRule;
+  if(wall?.revision===2&&p.selectable&&p.version===wall.modelVersion&&p.modelCode===p.code&&p.meshUrl&&
+     wall.variants.some(v=>v.code===p.code))return structureProof(wall,s.scope);
   const plinth=d.baseWindowRule;
   if(plinth?.revision===2&&plinth.modelVersion===s.item.version&&plinthModel(s.item))
     return structureProof(plinth,s.scope);

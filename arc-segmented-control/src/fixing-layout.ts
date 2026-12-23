@@ -19,11 +19,12 @@ export function registeredTrial(p:PriceRecord,scope:string,{wallRule:wall,liftin
       (p.code===lift.plate&&p.modelCode===p.code));
 }
 
+export type WallDirection=keyof typeof profile.wallRule.directions;
 export type WallRule=typeof profile.wallRule;
 export type WallVariant=WallRule["variants"][number];
 export const wallCodes=profile.wallRule.variants.map(v=>v.code);
 export const eyeCode="30315000020", plateCode="FJ.AE.DHJQB.50";
-export type Fixing=typeof profile.fixing & {structure?:import("./structure-layout").Core;crossbars?:import("./crossbar-layout").CrossSettings;innerDoor?:import("./inner-door-layout").InnerConfig;interior?:import("./interior-layout").InteriorSettings;outfit?:import("./outfit-layout").OutfitSettings};
+export type Fixing=typeof profile.fixing & {wallDirection?:WallDirection;structure?:import("./structure-layout").Core;crossbars?:import("./crossbar-layout").CrossSettings;innerDoor?:import("./inner-door-layout").InnerConfig;interior?:import("./interior-layout").InteriorSettings;outfit?:import("./outfit-layout").OutfitSettings};
 export type Point=Fixing["wall"]["points"][number];
 export type Family=keyof typeof profile.fixing;
 export type Station={
@@ -41,7 +42,7 @@ export function liftingParts(parts:CabinetDraft["parts"],depth:string) {
   const change=(p:typeof parts[number])=>p.code===r.code&&p.version===r.modelVersion&&p.perUnit!==qty;
   return parts.some(change)?parts.map(p=>change(p)?{...p,perUnit:qty}:p):parts;
 }
-export type FixingPlan={wallRule?:WallVariant & {pending:string[];edge:number;quantity:number;revision:number};liftingRule?:LiftingRule;crossbars?:import("./crossbar-layout").CrossPlan;innerDoor?:import("./inner-door-layout").InnerPlan;interior?:import("./interior-layout").InteriorPlan;outfit?:import("./outfit-layout").OutfitPlan;settings:Fixing;stations:Station[];holes:CabinetHole[];issues:string[];wrap?:number;top?:number};
+export type FixingPlan={wallRule?:WallVariant & {direction?:WallDirection;pending:string[];edge:number;quantity:number;revision:number};liftingRule?:LiftingRule;crossbars?:import("./crossbar-layout").CrossPlan;innerDoor?:import("./inner-door-layout").InnerPlan;interior?:import("./interior-layout").InteriorPlan;outfit?:import("./outfit-layout").OutfitPlan;settings:Fixing;stations:Station[];holes:CabinetHole[];issues:string[];wrap?:number;top?:number};
 export const defaultFixing=profile.fixing;
 export function trialFixings():Fixing{
   const out=structuredClone({...profile.fixing,outfit:profile.outfit});

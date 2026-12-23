@@ -237,7 +237,8 @@ def register_outer_door(db, company, actor, now):
 
 
 def wall_registered(db, company):
-    return _structure_rule(db, company, AE_PROFILE["wallRule"], "背板壁挂件")
+    return _structure_rule(db, company, AE_PROFILE["wallRule"], "背板壁挂件",
+                           previous={(1, "f9122609039cc5a12463093f8816fe88b982c8ddbaba8373f6fdf0f05eefba84")})
 
 
 def register_wall(db, company, actor, now):

@@ -44,13 +44,16 @@ def mm(x):
 def options(raw):
     if raw is None:
         return None
-    need(isinstance(raw, dict) and raw.keys()-{"outfit", "interior", "innerDoor", "crossbars", "structure"} == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
+    need(isinstance(raw, dict) and raw.keys()-{"outfit", "interior", "innerDoor", "crossbars", "structure", "wallDirection"} == DEFAULT.keys(), "请检查壁挂和吊装尺寸。")
 
     def dimension(value, lo, hi):
         need(type(value) in (int, float) and lo <= value <= hi, "安装尺寸超出范围。")
         return mm(value)
 
     result = {}
+    if "wallDirection" in raw:
+        need(raw["wallDirection"] in ("vertical", "horizontal"), "请按上下或左右安装壁挂件。")
+        result["wallDirection"] = raw["wallDirection"]
     if "structure" in raw:
         result["structure"] = ae_structure.options(raw["structure"])
     if "crossbars" in raw:
@@ -150,9 +153,11 @@ def plan(sheet, manual=(), override=None, stock=None):
     if "door" not in stock:
         stock = dict(stock, door={"thickness":gauge["door"]})
     counts = {k: sum(r["perUnit"] for r in rows) for k, rows in groups.items()}
-    bracket = ae_wall.select(groups["wall"], sheet.get("wallRule"))
+    bracket = ae_wall.select(groups["wall"], sheet.get("wallRule"), config.get("wallDirection"))
     if bracket:
         config["wall"] = ae_wall.settings(sheet["wallRule"])
+        if "direction" in bracket:
+            config["wallDirection"] = bracket["direction"]
     lift = sheet.get("liftingRule") if counts["ring"] or counts["plate"] else None
     if lift:
         issues.extend(ae_lifting.check(sheet, groups, lift))
@@ -199,6 +204,8 @@ def plan(sheet, manual=(), override=None, stock=None):
                     at["corner"] = ("左前", "右前", "左后", "右后")[i]
                 if wall and bracket:
                     at["wallSeat"] = ae_wall.anchor(bracket, i)
+                    if bracket.get("direction") == "horizontal":
+                        at["wallSeat"]["horizontal"] = True
                     need(not any(shift) and str(i) not in row.get("mountEdition", {}).get("sites", {}),
                          "壁挂件按四角原孔试装，请先清除单独移位或停用设置。", 409)
                 if str(i) in row.get("mountEdition", {}).get("sites", {}):

@@ -1,3 +1,4 @@
+import {trialFixings,type WallDirection} from "./fixing-layout";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {Focus, RotateCcw, Eye, AlertTriangle} from "lucide-react";
 import {planAssembly, assemblySide, type Plan} from "./assembly-layout";
@@ -101,7 +102,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
 }
 
 export type Change = Partial<CabinetDraft>;
-export type TestInput={jointTube?:25|21.2|"auto";restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
+export type TestInput={wallDirection?:WallDirection;jointTube?:25|21.2|"auto";restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
 type Result={swing?:{limit:number;warning:string};change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[];roof?:RoofRules};
 export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
   const {entry:{p},qty,records}=input;
@@ -155,6 +156,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     const {rule,part}=input.entry.wall, fix=sheet.fixingPlan;
     const pts=fix?.stations.filter(v=>v.kind==="wall")??[];
     if(fix?.wallRule?.code!==part.code||fix.wallRule.revision!==rule.revision||pts.length!==rule.quantity||
+      rule.revision>=2&&fix.wallRule.direction!==(input.wallDirection??rule.defaultDirection)||
       pts.some(at=>at.source!=="native"||at.issue||at.diameter!==rule.bore||at.wallSeat?.gap!==part.gap||
         Math.min(at.x,sheet.spec.width-at.x)!==rule.edge||Math.min(at.z,sheet.spec.height-at.z)!==rule.edge))
       problems.add("请核对背板四角原孔、挂耳型号和离墙距离。");
@@ -297,6 +299,12 @@ async function check(input:TestInput,signal:AbortSignal) {
     const {parts,releases}=proposedParts(draft,entry.p,qty,records,replaceId,entry.roofMount);
     change=releases?{parts,mountUpdates:{...releases,...draft.mountUpdates}}:{parts};
   }
+  if(entry.wall&&entry.wall.rule.revision>=2){
+    const direction=input.wallDirection??"vertical";
+    const settings={...draft.fixingSettings??trialFixings(),wallDirection:direction};
+    // Changing only the direction keeps the installed row, version and any manual dimensions.
+    change=entry.installed?{fixingSettings:settings}:{...change,fixingSettings:settings};
+  }
   if(input.postDraft&&innerCodes.includes(entry.p.code)&&!input.spaceOnly&&!entry.installed)
     change={...change,fixingSettings:input.postDraft};
   if(entry.plinth||draft.fixingSettings?.outfit?.windows)change=syncPlinth(draft,change);
@@ -324,7 +332,7 @@ export function useCabinetCheck(input?:TestInput){
   },[input,attempt]);
   const current=job?.input===input?job:undefined;
   const adjusting=!!input&&job?.input.entry===input.entry&&job.input.source.draft===input.source.draft&&
-    (!!input.entry.joint&&job.input.jointTube!==input.jointTube||!!input.postDraft&&job.input.postDraft!==input.postDraft||!!input.entry.brace&&job.input.braceEdit!==input.braceEdit);
+    (!!input.entry.wall&&job.input.wallDirection!==input.wallDirection||!!input.entry.joint&&job.input.jointTube!==input.jointTube||!!input.postDraft&&job.input.postDraft!==input.postDraft||!!input.entry.brace&&job.input.braceEdit!==input.braceEdit);
   const display=adjusting?job:current;
   const mesh=useAssemblyMeshes(display?.result?.plan.mounts??[]);
   const missing=current?.result?.plan.mounts.find(m=>mesh.errors[m.material.id]);
