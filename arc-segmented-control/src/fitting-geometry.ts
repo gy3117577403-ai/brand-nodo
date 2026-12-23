@@ -19,7 +19,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { splitReturns } from "./hinge-geometry";
 import { axisOf, frontOf } from "./hinge-layout";
 import {mounting,posts,socket} from "./structure-geometry";
-import { axialPosition, foamPath, lapEnd, lapInset, rodGuide, type LinkSettings } from "./ae-linkage";
+import { axialPosition, foamPath, walkFoam, lapEnd, lapInset, rodGuide, type LinkSettings } from "./ae-linkage";
 import { panelSize, sideReturn, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
 
 const metal = (color: string) => new T.MeshStandardMaterial({
@@ -252,41 +252,23 @@ export function lockDoors(base:T.Group, doors:Doors, spec:Spec, mounts:Mount[], 
 export function foamGeometry(width:number,height:number,gauge:number,c:LinkSettings,seamSide?:"left"|"right") {
   const vertices:number[]=[], triangles:number[]=[];
   const slices=12,stride=slices+1,rule=c.foamRule;
-  const inset=rule?.inset??c.inset,radius=rule?.radius??c.radius;
+  const radius=rule?.radius??c.radius;
   function section(x:number,z:number,nx:number,nz:number){
     for(let k=0;k<=slices;k++){
       const a=k*Math.PI/slices,d=radius*Math.cos(a);
       vertices.push(x+d*nx,gauge+radius*Math.sin(a),z+d*nz);
     }
   }
-  // Walk counter-clockwise. Only the two corners next to the meeting stile keep R16.
-  for(let i=0;i<4;i++){
-    const left=i===1||i===2,top=i<2;
-    const sx=left?1:-1,sz=top?-1:1;
-    const datumX=left?0:width,datumZ=top?height:0;
-    const outer=rule&&seamSide!==(left?"left":"right")?rule:undefined;
-    const r=outer?.outer??rule?.seam??c.corner,edge=outer?.edge??inset;
-    const sideInset=left&&seamSide==="left"&&rule?.meeting?rule.meeting.rightInset:inset;
-    const cx=datumX+sx*(sideInset+r),cz=datumZ+sz*(edge+r);
-    function transition(j:number){
-      if(!outer)return;
-      const t=j/20,delta=inset-edge;
-      const slope=6*delta*t*(1-t)/outer.blend,inv=1/Math.hypot(1,slope);
-      section(cx+sx*outer.blend*t,datumZ+sz*(edge+delta*t*t*(3-2*t)),sx*slope*inv,-sz*inv);
-    }
-    if(i%2)for(let j=20;j>0;j--)transition(j);
-    for(let j=0;j<=12;j++){
-      if(!rule&&j===0&&(i%2===0?height:width)===2*(inset+r))continue;
-      const angle=(i+j/12)*Math.PI/2,dx=Math.cos(angle),dz=Math.sin(angle);
-      section(cx+r*dx,cz+r*dz,dx,dz);
-    }
-    if(!(i%2))for(let j=1;j<=20;j++)transition(j);
-  }
-  const points=vertices.length/3;
-  for(let i=0;i<points;i++) {
+  const open=walkFoam(width,height,c,seamSide,section);
+  const points=vertices.length/3,last=points-stride;
+  for(let i=0;i<(open?last:points);i++) {
     const next=i%stride===slices ? i-slices : i+1;
     const a=(i+stride)%points,b=(next+stride)%points;
     triangles.push(i,next,a,next,b,a);
+  }
+  // Cap the two R6 sections separately. A wraparound would recreate the missing leg.
+  if(open)for(let j=1;j<stride-1;j++){
+    triangles.push(0,j+1,j,last,last+j,last+j+1);
   }
   const shape=new T.BufferGeometry();
   shape.setAttribute("position",new T.Float32BufferAttribute(vertices,3));

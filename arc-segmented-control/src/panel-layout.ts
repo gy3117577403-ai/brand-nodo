@@ -122,7 +122,9 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
   function check(g:Group){
     const {u,v,a,b,face:f}=g,leaf=f.startsWith("door"),{width,height}=span(s,f);
     const near=(x:number,y:number,l:number,t=l)=>Math.abs(u-x)<a+l+.5&&Math.abs(v-y)<b+t+.5;
-    if(Math.min(u-a,width-u-a,v-b,height-v-b)<(leaf?edge:12)-1e-5)return "靠近折边或密封带";
+    const margin=leaf?edge:12;
+    const lockMargin=f==="door_right"&&cfg?.foamRule?.meeting?.rightOpen?18:margin;
+    if(Math.min(u-a,v-b,height-v-b)<margin-1e-5||width-u-a<lockMargin-1e-5)return "靠近折边或密封带";
     if((f==="left"||f==="right")&&sheet.fixingPlan?.crossbars?.parts.some(p=>p.supports?.some(
       ([,y,z,,Y,Z])=>s.depth-u+a>y&&s.depth-u-a<Y&&v+b>z&&v-b<Z)))return "与横装侧支承重叠";
     if((f==="left"||f==="right")&&g.id.startsWith("v")){

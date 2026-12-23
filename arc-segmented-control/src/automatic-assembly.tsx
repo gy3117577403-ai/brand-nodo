@@ -134,8 +134,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const onFoam=key==="foam"||!!foam?.pair&&["foam-left","foam-right","foam-lap"].includes(key);
   const showFoam=editing?page==="foam":!!foam&&onFoam;
   const foamLabel=foam&&(foam.issue||(foam.pair?key==="foam-lap"?"纵条 "+mm(foam.pair.strip)+" mm":
-    key==="foam-left"?"左圈 "+mm(foam.length)+" mm":key==="foam-right"?"右圈 "+mm(foam.pair.right)+" mm":
-    "两圈 + 纵条 "+mm(foam.pair.total)+" mm":mm(foam.length)+" mm / 扇"));
+    key==="foam-left"?"左圈 "+mm(foam.length)+" mm":key==="foam-right"?(foam.pair.rightOpen?"右三边 ":"右圈 ")+mm(foam.pair.right)+" mm":
+    (foam.pair.rightOpen?"左圈 + 右三边 + 纵条 ":"两圈 + 纵条 ")+mm(foam.pair.total)+" mm":mm(foam.length)+" mm / 扇"));
   useEffect(()=>{if(selectedId){choose(selectedId);setBrowse(false);}},[selectedId]);
   useEffect(()=>{
     if(focusItem){
@@ -511,7 +511,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
             title={position.active||fit.active?"请先退出调整或试装对比":"逐级拆解整柜，核对配件原位和装配规则"}><Box/>爆炸视图</button>
             {sceneError&&<span role="alert">三维场景未就绪</span>}</>}
           minimized={minimized} toggle={()=>minimize(!minimized)}
-          total={<>{loading?"装配中…":(placed+structure.reduce((n,r)=>n+(r.unit==="组"?0:r.count),0))+" 件"}{foam&&!foam.issue?" · 发泡条 "+(foam.pair?"2 圈 + 1 条":spec.model==="AE-202"?"2 圈":"1 圈"):""}
+          total={<>{loading?"装配中…":(placed+structure.reduce((n,r)=>n+(r.unit==="组"?0:r.count),0))+" 件"}{foam&&!foam.issue?" · 发泡条 "+(foam.pair?.rightOpen?"1 圈 + 2 条":foam.pair?"2 圈 + 1 条":spec.model==="AE-202"?"2 圈":"1 圈"):""}
             {!!reviewCount&&<span className="asm-alert-count">待核对 {reviewCount}</span>}</>}
           alignLock={adjust&&lockSelected?()=>adjust(recommended(lockSelected,spec)):undefined}
           links={links} notices={notices} settings={settings} retry={retry}

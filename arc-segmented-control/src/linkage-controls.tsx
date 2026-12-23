@@ -93,13 +93,13 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:
           {field("sealX","左右偏移")}{field("sealDepth","距前面")}</div>
         <div className="link-grid link-three">{field("sealWidth","宽度")}{field("sealHeight","高度")}{field("sealThickness","厚度")}</div>
       </>:<>
-        <div className="link-title"><b>门板内侧</b><span>{double?"双门 · 各一圈":"单门 · 一圈"}</span></div>
+        <div className="link-title"><b>门板内侧</b><span>{foam.pair?.rightOpen?"左门一圈 · 右门三边":double?"双门 · 各一圈":"单门 · 一圈"}</span></div>
         <Switch items={[["on","随门生成"],["off","关闭"]]} label="发泡条" active={c.foam?"on":"off"} pick={v=>patch({foam:v==="on"})}/>
         {(c.foam||invalid)&&<>
           {c.foamRule?<div className="link-title"><b>截面 R{c.foamRule.radius} · 外角 R{c.foamRule.outer}</b>
             <span>过渡 {c.foamRule.blend} mm · 试装待核</span></div>:
             <div className="link-grid">{field("inset","中心线距边")}{field("radius","截面 R")}{field("corner","转角 R")}</div>}
-          {foam.issue ? note(foam.issue) : <div className="link-title"><b>{foam.pair?"两圈 + 纵条 "+mm(foam.pair.total):"每扇 "+mm(foam.length)} mm</b><span>仅计长度</span></div>}
+          {foam.issue ? note(foam.issue) : <div className="link-title"><b>{foam.pair?(foam.pair.rightOpen?"含纵条共 ":"两圈 + 纵条 ")+mm(foam.pair.total):"每扇 "+mm(foam.length)} mm</b><span>仅计长度</span></div>}
         </>}
       </>}
       {page!=="hinges"&&geometryIssue&&note(geometryIssue)}
