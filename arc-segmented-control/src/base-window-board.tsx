@@ -9,23 +9,31 @@ import "./base-window-board.css";
 
 const round=(v:number)=>Math.round(v*100)/100;
 const corners=["左下角","右下角","左上角","右上角"];
-const offsets=[-1,1].flatMap(i=>[-1,1].map(j=>[i*rule.pitchX/2,j*rule.pitchY/2]));
-export function cutProblem(face:CabinetFace,q:BaseCut){
+function dimensions(w:number,h:number,legacy=false){
+  if(legacy)return rule;
+  const grow=(v:number,margin:number)=>round(v+2*margin);
+  return {pitchX:grow(w,rule.cornerOffset),pitchY:grow(h,rule.cornerOffset),
+    coverWidth:grow(w,rule.coverMargin),coverHeight:grow(h,rule.coverMargin)};
+}
+export function cutProblem(face:CabinetFace,q:BaseCut,legacy=false){
   const {width:w,height:h,u,v}=q;
   if(![w,h,u,v].every(Number.isFinite)||Math.min(w,h)<=0)return "请输入有效的开口尺寸与中心坐标";
-  const dx=(rule.coverWidth-w)/2,dy=(rule.coverHeight-h)/2;
+  const {pitchX,pitchY,coverWidth,coverHeight}=dimensions(w,h,legacy);
+  const dx=(coverWidth-w)/2,dy=(coverHeight-h)/2;
   if(Math.min(dx,dy)<=0||Math.hypot(Math.max(0,3-dx),Math.max(0,3-dy))>3)return "开口超出盖板覆盖范围";
-  if(Math.hypot(Math.max(0,rule.pitchX-w),Math.max(0,rule.pitchY-h))<=Math.max(rule.bore,rule.coverBore))
+  if(Math.hypot(Math.max(0,pitchX-w),Math.max(0,pitchY-h))<=Math.max(rule.bore,rule.coverBore))
     return "开口与固定孔相交，请缩小开口";
   const edge=face.id==="base-left"||face.id==="base-right"?2:0;
-  if(Math.min(u,face.width-u)<rule.coverWidth/2+edge||Math.min(v,face.height-v)<rule.coverHeight/2)
+  if(coverWidth>face.width-2*edge||coverHeight>face.height)
+    return "盖板超出板面，开口最大 "+round(face.width-2*edge-2*rule.coverMargin)+" × "+round(face.height-2*rule.coverMargin)+" mm";
+  if(Math.min(u,face.width-u)<coverWidth/2+edge||Math.min(v,face.height-v)<coverHeight/2)
     return "盖板超出底座板面，请移动开口中心";
   if(Math.min(v,face.height-v)-h/2<=2)return "开口碰到底座折边";
   return "";
 }
-type Props={face:CabinetFace;cut?:BaseCut;draft?:CabinetDraft;apply:(patch:Partial<CabinetDraft>)=>void;
+type Props={legacy?:boolean;face:CabinetFace;cut?:BaseCut;draft?:CabinetDraft;apply:(patch:Partial<CabinetDraft>)=>void;
   start?:()=>void;dirty:(v:boolean)=>void};
-export function BaseWindowBoard({face,cut,draft,apply,start,dirty}:Props){
+export function BaseWindowBoard({legacy,face,cut,draft,apply,start,dirty}:Props){
   const {width:W,height:H}=face,side=face.id.slice(5);
   const [datum,setDatum]=useState(0),[custom,setCustom]=useState([0,0]),[pin,pick]=useState(false);
   const [zoom,zoomTo]=useState(false);
@@ -50,11 +58,13 @@ export function BaseWindowBoard({face,cut,draft,apply,start,dirty}:Props){
   const [a,b]=origin(datum),sx=datum===1||datum===3?-1:1,sy=datum===2||datum===3?-1:1;
   const [x,y]=point.map(Number),u=round(a+sx*x),v=round(b+sy*y);
   const w=round(+size[0]),h=square?w:round(+size[1]);
+  const {pitchX,pitchY,coverWidth,coverHeight}=dimensions(w,h,legacy);
+  const offsets=[-1,1].flatMap(i=>[-1,1].map(j=>[i*pitchX/2,j*pitchY/2]));
   const q={side,u,v,width:w,height:h};
   const changed=!cut||cut.u!==u||cut.v!==v||cut.width!==w||cut.height!==h;
   const [touched,touch]=useState(false);
   useEffect(()=>{dirty(!!draft&&touched&&changed);return ()=>dirty(false);},[touched,changed,dirty,!!draft]);
-  const error=point.includes("")?"请补全开口中心坐标":cutProblem(face,q);
+  const error=point.includes("")?"请补全开口中心坐标":cutProblem(face,q,legacy);
   function anchor(n:number,base=origin(n)){
     setDatum(n);pick(false);if(n===4)setCustom(base);
     place([String(round((u-base[0])*(n===1||n===3?-1:1))),String(round((v-base[1])*(n===2||n===3?-1:1)))]);
@@ -69,7 +79,8 @@ export function BaseWindowBoard({face,cut,draft,apply,start,dirty}:Props){
   }
   const show=!!cut||!!draft,detail=zoom&&show&&Number.isFinite(u+v);
   const pad=Math.max(W,H)*.055,ink=error?"#b74c29":"#087979";
-  const box=detail?[u-115,H-v-68,230,136]:[-pad,-pad,W+2*pad,H+2*pad];
+  const dw=Math.max(coverWidth,0)+50,dh=Math.max(coverHeight,0)+56;
+  const box=detail&&Number.isFinite(dw+dh)?[u-dw/2,H-v-dh/2,dw,dh]:[-pad,-pad,W+2*pad,H+2*pad];
   return <section className="base-board" aria-label="底座侧面开孔">
     <div className="base-plot">
       <div className="base-plot-label"><b>{face.name} · 外侧</b><span>{W} × {H} mm</span></div>
@@ -84,9 +95,9 @@ export function BaseWindowBoard({face,cut,draft,apply,start,dirty}:Props){
         <g transform={"translate(0 "+H+") scale(1 -1)"}>
           <rect width={W} height={H} fill="#c7d5df" stroke="#627887"/>
           {[2,H-2].map(z=><path key={z} d={"M0 "+z+"h"+W} stroke="#849aae"/>)}
-          {show&&[u,v,w,h].every(Number.isFinite)&&<g transform={"translate("+u+" "+v+")"} stroke={ink}>
-            <rect x={-rule.coverWidth/2} y={-rule.coverHeight/2} rx="3" width={rule.coverWidth} height={rule.coverHeight} fill={ink} fillOpacity=".09" strokeDasharray="4 3"/>
-            {w>0&&h>0&&<rect x={-w/2} y={-h/2} width={w} height={h} fill="white"/>}
+          {show&&w>0&&h>0&&[u,v,w,h].every(Number.isFinite)&&<g transform={"translate("+u+" "+v+")"} stroke={ink}>
+            <rect x={-coverWidth/2} y={-coverHeight/2} rx="3" width={coverWidth} height={coverHeight} fill={ink} fillOpacity=".09" strokeDasharray="4 3"/>
+            <rect x={-w/2} y={-h/2} width={w} height={h} fill="white"/>
             {offsets.map(([i,j])=><circle key={[i,j].join()} cx={i} cy={j} r={rule.bore/2} fill={ink}/>)}
             <path d="M-6 0H6M0 -6V6" strokeWidth="1.5"/>
           </g>}
@@ -108,8 +119,8 @@ export function BaseWindowBoard({face,cut,draft,apply,start,dirty}:Props){
           <button type="button" aria-pressed={pin} onClick={()=>pick(!pin)}><Crosshair size={15}/>取点</button></div>
         <div className="base-grid">{field("中心 X",point[0],n=>place([n,point[1]]))}{field("中心 Y",point[1],n=>place([point[0],n]))}</div>
         </>:<p>{cut?cut.width+" × "+cut.height+" mm · 中心 ("+cut.u+", "+cut.v+")":"完整板面"}</p>}
-      {show&&<dl><dt>固定孔</dt><dd>4 × Ø{rule.bore}</dd><dt>孔距</dt><dd>{rule.pitchX} × {rule.pitchY}</dd>
-        <dt>底座盖板</dt><dd>{rule.coverWidth} × {rule.coverHeight} × {rule.coverGauge}</dd></dl>}
+      {show&&<dl><dt>固定孔</dt><dd>4 × Ø{rule.bore}</dd><dt>孔距</dt><dd>{pitchX} × {pitchY}</dd>
+        <dt>底座盖板</dt><dd>{coverWidth} × {coverHeight} × {rule.coverGauge}</dd></dl>}
       {show&&(error||failure)&&<div className="base-error" role="alert">{error||failure}
         {failure&&<button type="button" onClick={()=>retry(v=>v+1)}>重试</button>}</div>}
       <footer>{draft?<>{cut&&<Button type="button" size="sm" variant="secondary" onClick={()=>commit()}><Trash2 size={15}/>删除开口</Button>}

@@ -812,6 +812,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const field=dimensionFields.find(([key])=>visibleDraft&&!(Number(visibleDraft.dimensions[key])>=1&&Number(visibleDraft.dimensions[key])<=10000));
   const invalid=field?field[1]+"度应在 1–10000 mm 之间":incomplete?"请选择开门方向":"";
   const reviewSheet=visibleDraft?locks?.sheet:frozenBom;
+  const plinthDraft=local&&visibleDraft&&
+    (visibleDraft.fixingSettings?.outfit?.windows||revision?.fixingSettings?.outfit?.windows);
   const problemRows=problems(reviewSheet,notes,machining,fault||locks?.error||"",invalid,policy,
     visibleDraft?reviewSheet?.holeFindings:selected?.holeFindings??reviewSheet?.holeFindings,(visibleDraft??selected)?.fitReview);
   const quantity=machining.length+owned.length;
@@ -1204,7 +1206,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               }}>调整箱体用料</Button>}
               <CabinetBoardList boards={boardRows} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
             </div>}
-            {local && revision && <div className="eng-spec-bom">
+            {plinthDraft?<div className="eng-spec-bom">
+              {reviewSheet?<BomSnapshot sheet={reviewSheet} label="草稿物料 BOM"/>:
+                <Button size="sm" variant="secondary" type="button" disabled>草稿物料 BOM</Button>}
+            </div>:local && revision && <div className="eng-spec-bom">
               <BomSnapshot key={taskId+"-"+revision.revision} label="预览物料 BOM" modelRevision={revision.revision}
                 preview={()=>previewLocalBom(taskId,revision.revision)}/>
             </div>}
@@ -1290,7 +1295,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             onAdjust={()=>{}} onApply={()=>{}} replace={()=>{}} onHinge={()=>{}} onLock={()=>{}} onFixing={()=>{}}/>:model}
           disabled={submitting || switching} onRevision={openRevision} />
         : holeMode && baseFace ? <BaseWindowBoard key={[taskId,baseFace.id,baseFace.width,baseFace.height,JSON.stringify(baseCut),!!visibleDraft].join("/")}
-          face={baseFace} cut={baseCut} draft={editing&&visibleDraft?visibleDraft:undefined} apply={edit} dirty={markWindow}
+          face={baseFace} cut={baseCut} legacy={!visibleDraft&&!baseHost?.windowRevision} draft={editing&&visibleDraft?visibleDraft:undefined} apply={edit} dirty={markWindow}
           start={!draft&&canRequest?startChange:undefined}/>
         : holeMode && !modelMesh.error ? modelMesh.mesh && plate.face && currentBoard && selected ? <CabinetPlateView key={formKey}
           project={taskId} mesh={modelMesh.mesh} face={plate.face} name={plateName} board={currentBoard}

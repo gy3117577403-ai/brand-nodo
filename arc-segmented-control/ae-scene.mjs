@@ -213,6 +213,7 @@ for(const m of mounts){
   if(m.outfit && (m.outfit.windows || m.outfit.kind==="cover" && sheet.fixingPlan?.settings?.outfit?.windows)){
     const p=m.outfit, placed=placements.at(-1);
     if(placed?.id===m.id){
+      if(p.kind==="cover"&&p.seat)placed.windowSide=p.side;
       if(p.kind==="base")placed.point=piece.localToWorld(new Vector3(m.x,p.front+p.depth/2,m.y)).toArray().map(mm);
       else piece.traverseVisible(child=>{
         if(child.userData.feature==="cover/"+p.side)
