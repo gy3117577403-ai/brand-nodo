@@ -61,7 +61,7 @@ def earth_registered(db, company):
     return _structure_rule(db,company,earth_standard(),"接地螺柱")
 
 
-def _structure_rule(db, company, expected, title):
+def _structure_rule(db, company, expected, title, *, previous=None):
     # The wrap is part of the cabinet, with no independent entry in price_catalog.
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='material_mount_structure'").fetchone():
         return None
@@ -71,7 +71,9 @@ def _structure_rule(db, company, expected, title):
     if not row:
         return None
     rule = json.loads(row[2])
-    need(row[0] == expected["revision"] and rule == expected and row[1] == fingerprint(rule),
+    current = row[0] == expected["revision"] and rule == expected
+    legacy = previous is not None and (row[0], row[1]) == previous and row[0] < expected["revision"]
+    need((current or legacy) and row[1] == fingerprint(rule),
          title+"的规则版本不一致，请核对装配规则库。", 409)
     return rule
 
@@ -146,8 +148,23 @@ def door_brace_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["doorBraceRule"], "弯角件")
 
 
+LOCK_BRACE_V1 = (1, "b5131544e15cc575acca9402d398d275ee16f20570a09a33c5cd9ba54fcf57e1")
+
+
+def lock_brace_review_basis(rule):
+    """V2 changed only the paired AE-202 MS813. Keep other V1 review identities."""
+    if rule and rule["revision"] == 2:
+        previous = dict(rule, revision=1, double=dict(rule["double"],
+                        MS813=dict(edge=35, end=50, hinge=55, latch=55)))
+        if fingerprint(previous) == LOCK_BRACE_V1[1]:
+            return previous
+    return rule
+
+
 def lock_brace_registered(db, company):
-    return _structure_rule(db, company, AE_PROFILE["lockBraceRule"], "门锁与弯角件")
+    # Only the published V1 may remain active until an explicit V2 registration.
+    return _structure_rule(db, company, AE_PROFILE["lockBraceRule"], "门锁与弯角件",
+                           previous=LOCK_BRACE_V1)
 
 
 def register_lock_brace(db, company, actor, now):
@@ -228,7 +245,7 @@ def register_earth(db, company, actor, now):
 def _register_structure(db, company, actor, now, rule, read):
     need(db.in_transaction, "请在装配规则事务中登记结构件。")
     existing = read(db, company)
-    if existing:
+    if existing == rule:
         return existing
     db.execute("""CREATE TABLE IF NOT EXISTS material_mount_structure(
         company TEXT NOT NULL, family TEXT NOT NULL, revision INTEGER NOT NULL, fingerprint TEXT NOT NULL,

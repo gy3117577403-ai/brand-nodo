@@ -76,8 +76,8 @@ class LockTests(unittest.TestCase):
                 else:
                     upper,lower = groups
                     self.assertFalse(sheet["linkage"]["drive"])
-                    self.assertEqual(actual,(61,61) if double else (31,31))
-                    self.assertEqual([g["edge"] for g in groups],[35 if double else 55]*2)
+                    self.assertEqual(actual,(31,31))
+                    self.assertEqual([g["edge"] for g in groups],[55,55])
                     self.assertEqual([g["y"] for g in groups],[744,50] if double else [694,100])
                     self.assertEqual([g.get("frame") for g in groups],["top","bottom"] if double else [None,None])
                     self.assertEqual(upper["overlap"],13 if double else 8.5)
@@ -102,7 +102,7 @@ class LockTests(unittest.TestCase):
         moved[group["id"]]["rule"] = dict(group["rule"],y=80)
         self.assertRaisesRegex(Problem,"未搭接上框",locks.apply,request(),sheet,moved)
         config=locks.ae_panels.options(dict(locks.ae_panels.DEFAULT,braceRevision=1,brace=dict(inset=31,end=32)))
-        self.assertEqual(locks.ae_panels.brace_position(sheet,config),dict(inset=61,seam=61,end=32))
+        self.assertEqual(locks.ae_panels.brace_position(sheet,config),dict(inset=31,seam=31,end=32))
         config["brace"].update(seam=64)
         self.assertEqual(locks.ae_panels.brace_position(sheet,config),dict(inset=31,seam=64,end=32))
 

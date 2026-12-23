@@ -34,6 +34,7 @@ const mountLayout=await import("../arc-segmented-control/src/mount-layout.ts");
 const core=await import("../arc-segmented-control/src/structure-layout.ts");
 const {detailModel}=await import("../arc-segmented-control/src/structure-geometry.ts");
 const panels=await import("../arc-segmented-control/src/panel-layout.ts");
+const {braceChoice,changeBrace}=await import("../arc-segmented-control/src/cabinet-brace.ts");
 const panelMesh=await import("../arc-segmented-control/src/panel-geometry.ts");
 const devices=await import("../arc-segmented-control/src/control-layout.ts");
 const {buildRig,focusPoint}=await import("../arc-segmented-control/src/control-rig.ts");
@@ -188,7 +189,7 @@ test("Lock picker preserves actual door handing, saved lock spacing and unscaled
     assert.equal(sites.length,2);
     assert.ok(Math.abs(sites[0].point.z-sites[1].point.z-(box.height-6)*.52)<.001);
     assert.ok(sites.every(s=>s.hand===(box===double?"right":box.hinge)));
-    assert.ok(sites.every(s=>Math.abs(s.point.x-(box===double?537.5:box.hinge==="left"?542.5:57.5))<.001));
+    assert.ok(sites.every(s=>Math.abs(s.point.x-(box===double?557.5:box.hinge==="left"?542.5:57.5))<.001));
     const placed=new Map();
     base.traverse(o=>{if(o.userData.item)placed.set(o.userData.item,o);});
     for(const m of plan.mounts){
@@ -1265,6 +1266,47 @@ test("Only a change of lock family resets the two rail offsets; retain manual le
   }
 });
 
+test("MS813 V2 uses the new paired datum but preserves manual offsets, drilling and frozen poses",()=>{
+  const data=sheet([[small,2]],{...double,height:800});
+  const current=trialProfile.lockBraceRule;
+  const v1={...current,revision:1,double:{...current.double,MS813:{edge:35,end:50,hinge:55,latch:55}}};
+  const original=["top","bottom"].map(vertical=>({...small.fitting.rules["AE-202"],vertical,x:35,y:50,cut:false,allowance:.15}));
+  const before=structuredClone(original);
+  const rules=Object.fromEntries(original.map((rule,i)=>[small.id+"/"+i,{rule}]));
+  function run(profile,entries=rules,local=[],archived=false){
+    const source={...data,lockBraceRule:profile};
+    return planAssembly(source,[small],local,false,2,undefined,entries,[],archived).mounts;
+  }
+  const expected=[[35,744,false,.15],[35,50,false,.15]];
+  assert.deepEqual(run(current,{}).map(m=>[m.x,m.y]),[[55,744],[55,50]]);
+  assert.deepEqual(run(v1,{}).map(m=>m.x),[35,35]);
+  const actual=mounts=>mounts.map(m=>[m.x,m.y,m.rule.cut,m.rule.allowance]);
+  assert.deepEqual(actual(run(current)),expected);
+  assert.deepEqual(actual(run(current,{},[{...small,perUnit:2,fitOverrides:{"AE-202":original}}])),expected);
+  for(const mounts of [run(v1),run(undefined),run(current,rules,[],true)])assert.deepEqual(mounts.map(m=>m.x),[35,35]);
+  const manual=structuredClone(rules);
+  manual[small.id+"/0"].confirmed="approved";
+  manual[small.id+"/1"].rule.y=51;
+  assert.deepEqual(run(current,manual).map(m=>[m.x,m.y]),[[35,744],[35,51]]);
+  assert.deepEqual(original,before);
+});
+
+test("MS813 V2 links both AE-202 rails to 25 mm and keeps explicit positions until restoring standard",()=>{
+  const r=trialProfile.doorBraceRule,linked=trialProfile.lockBraceRule;
+  const data={lockPlan:[{kind:"MS813"}],structurePlan:{lockBraceRule:linked}};
+  const d={model:"AE-202",dimensions:{height:"800"},fixingSettings:{structure:{panels:{
+    ...panels.defaults,braceRevision:1,brace:{end:38,inset:31}}}}};
+  const selection=()=>braceChoice(r,d,undefined,data).brace;
+  assert.deepEqual(selection().position,{inset:31,seam:31,end:38});
+  d.fixingSettings.structure.panels.brace={inset:61,seam:61,end:38};
+  assert.deepEqual(selection().position,{inset:61,seam:61,end:38});
+  Object.assign(d,changeBrace(d,selection(),{restore:true}));
+  assert.deepEqual(selection().position,{inset:31,seam:31,end:30});
+  assert.equal(selection().manual,false);
+  data.lockPlan[0].kind="MS821";
+  assert.deepEqual(selection().position,{inset:31,seam:66,end:30});
+});
+
 test("MS813 and MS821 follow each door's edges and release before a complete 90 degree swing",()=>{
   const part=name=>({name,vertices:[[0,0,0],[1,0,0],[0,1,0]],triangles:[[0,1,2]]});
   for(const box of [spec,{...spec,hinge:"left"},{...double,height:800}]){
@@ -1277,7 +1319,7 @@ test("MS813 and MS821 follow each door's edges and release before a complete 90 
     for(const m of mounts){
       const fit=lockFit(m,s);
       assert.equal(fit.issue,"");
-      assert.equal(fit.edge,dual?35:55);
+      assert.equal(fit.edge,55);
       assert.equal(fit.overlap,dual?13:8.5);
       if(!dual)continue;
       const root=accessory({parts:[part("R_锁舌_轴心至端44"),part("R_面板")]},m,s);
@@ -1290,7 +1332,7 @@ test("MS813 and MS821 follow each door's edges and release before a complete 90 
       disposeTree(root);
     }
     const base={...sheet813,structurePlan:{config:{},lockBraceRule:trialProfile.lockBraceRule}};
-    for(const [kind,article,count,edge] of [["MS821",big,1,35],["MS813",small,2,dual?35:55]]){
+    for(const [kind,article,count,edge] of [["MS821",big,1,35],["MS813",small,2,55]]){
       const lock=lockPatch(base,{parts:[]},kind,count,undefined,article).fixingSettings.structure.panels.lock;
       assert.equal(lock.followAssembly,true);assert.equal(lock.edge,edge);assert.equal(lock.cut,false);
       const plan=kind==="MS813"?pair:lockScene(box,big);
@@ -1431,7 +1473,9 @@ test("MS821 guide footprint stays centred on the lock through hand and stock swa
 
 test("Swept contacts detect a locked tongue within a fraction of a degree and clear on release",()=>{
   for(const box of [spec,{...spec,hinge:"left"},double]){
-    const {spec:s,mounts}=lockScene(box);
+    // A legacy AE-202 single point latch locks into the seam at its original offset.
+    const {spec:s,mounts}=lockScene(box,small,box===double?35:undefined);
+    if(box===double)s.structure=structureOf(s,{panels:{...panels.defaults,brace:{inset:61,seam:61,end:30}}});
     const scan=createClearance(s,mounts,defaultMotion);
     const goal=goalPose(s,true,false);
     const blocked={...goal,release:0,left:box===double?0:goal.left};
@@ -1470,8 +1514,8 @@ test("MS821 defaults to 35 mm on both cabinets, including alignment, all three c
     }
   }
   const smallLock=lockScene(double).mounts[0];
-  assert.equal(smallLock.x,35);
-  assert.equal(recommended(smallLock,double).x,35);
+  assert.equal(smallLock.x,55);
+  assert.equal(recommended(smallLock,double).x,55);
   assert.equal(recommended(smallLock,spec).x,55);
 });
 

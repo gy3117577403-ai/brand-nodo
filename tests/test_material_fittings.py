@@ -129,12 +129,13 @@ class FittingTests(unittest.TestCase):
         source.write_text(json.dumps(dict(parts=[
             dict(name="R_面板",vertices=[[0,0,0],[15,0,0],[0,17,0]],triangles=[[0,1,2]]),
             dict(name="R_锁舌",vertices=[[-44,0,-21],[-44,10,-21],[0,0,-21]],triangles=[[0,1,2]])])))
+        self.assertEqual([p["x"] for p in rules], [55,55])
         groups = [dict(id=C+"/"+str(i),kind="MS813",face="door_right",rule=rule,
-                       x=35,y=50 if i else 744,frame=rule["vertical"]) for i,rule in enumerate(rules)]
+                       x=rule["x"],y=50 if i else 744,frame=rule["vertical"]) for i,rule in enumerate(rules)]
         mesh = fitting.preview_mesh(self.cabinet(True, "", 1000), parts, self.root, groups)
         upper,lower = [item["vertices"] for item in mesh["parts"]]
-        self.assertEqual([upper[3],lower[3]],[[537.5,22,791],[537.5,22,9]])
-        self.assertEqual([upper[1],lower[1]],[[552.5,0,747],[552.5,0,53]])
+        self.assertEqual([upper[3],lower[3]],[[557.5,22,791],[557.5,22,9]])
+        self.assertEqual([upper[1],lower[1]],[[572.5,0,747],[572.5,0,53]])
 
     def test_single_handedness_dual_door_seam_and_resizing(self):
         for model, hand in [("AE-101", "right"), ("AE-101", "left"), ("AE-202", "")]:
