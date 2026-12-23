@@ -14,6 +14,14 @@ import engineering_hole_checks as hole_checks
 from workspace_common import encoded, need
 
 PROFILE = AE_PROFILE["controls"]
+STAY = AE_PROFILE["stayRule"]
+
+
+def stay_coordinates(rule):
+    return dict(angle=rule["angle"], pivot=round(rule["pivotX"]-rule["axis"],4),
+                seat=round(rule["side"]-rule["axis"],4), back=rule["blockY"], down=rule["drop"])
+
+
 LAMP = AE_PROFILE["interior"]["lamp"]
 STRIP = AE_PROFILE["interior"]["strip"]
 MESSAGE = "请核对门控与照明设置。"
@@ -35,11 +43,16 @@ def options(raw):
                 need(v in ("weld","strip","rail"),MESSAGE)
             elif k in PROFILE["limits"]:
                 low,high=PROFILE["limits"][k]
+                if data.get("stopR1") and k in ("back","down"):
+                    low=high=stay_coordinates(STAY)[k]
                 need(type(v) in (int,float) and low<=v<=high,MESSAGE)
                 v=round(float(v),4)
             else:
                 need(type(v) is bool,MESSAGE)
             out[k]=v
+        if kind=="leaf" and out.get("stopR1"):
+            need(out.get("stop") and not out.get("low") and out.get("pinStop")
+                 and all(out[k]==v for k,v in stay_coordinates(STAY).items()),"请重新选择 2519.000 门限位器。")
         return out
     result=dict(mark=raw["mark"], leaves=[part(d,"leaf") for d in raw["leaves"]],light=part(raw["light"],"light"))
     if "approved" in raw:
@@ -50,7 +63,7 @@ def options(raw):
 
 def joint(leaf, gauge, angle, front=PROFILE["axisY"]):
     a=radians(angle)
-    x, y=leaf["pivot"],gauge+PROFILE["pinY"]-front
+    x, y=leaf["pivot"],gauge+(STAY["pivotY"] if leaf.get("stopR1") else PROFILE["pinY"])-front
     u,v=x*cos(a)+y*sin(a), y*cos(a)-x*sin(a)
     return u, v+front
 
@@ -77,7 +90,8 @@ def sweep(leaf, gauge, limit, width, depth, wrap, blocks, pivot=None):
         if tail<wrap+9 or tail>width-4 or v+142*dy>depth-wrap-9:
             return "限位臂摆动超出柜内"
         for title,left,front,right,rear in blocks:
-            lo,hi=-8,142
+            # R1 has R9 ends. The box below is already inflated by 9 mm.
+            lo,hi=(1,133) if leaf.get('stopR1') else (-8,142)
             for initial,delta,a,b in ((x,dx,left-9,right+9),(v,dy,front-9,rear+9)):
                 if abs(delta)<1e-8:
                     if initial<a or initial>b:
@@ -91,14 +105,15 @@ def sweep(leaf, gauge, limit, width, depth, wrap, blocks, pivot=None):
 
 
 def reach(leaf, gauge, front=PROFILE["axisY"]):
-    lo,hi=PROFILE["slot"]
+    lo,hi=STAY["slot"] if leaf.get("stopR1") else PROFILE["slot"]
     # Check both ends of the guide and the sweep between them, including intermediate extrema.
     def fits(a):
         return lo-1e-6 <= arm(leaf,gauge,a,front) <= hi+1e-6
     if not fits(0):
         return 0
-    for i in range(1,ceil(147.6*4)+1):
-        a=min(147.6,i/4)
+    end=STAY["angle"] if leaf.get("stopR1") else 147.6
+    for i in range(1,ceil(end*4)+1):
+        a=min(end,i/4)
         if not fits(a):
             low,high=(i-1)/4,a
             for _ in range(18):
@@ -108,7 +123,7 @@ def reach(leaf, gauge, front=PROFILE["axisY"]):
                 else:
                     high=mid
             return int(low*10)/10
-    return 147.6
+    return end
 
 
 def inner_sweep(door, seats):
@@ -186,7 +201,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
         title="右门" if dual and right else "左门" if dual else "门板"
         def X(x):
             return w-x if right else x
-        def check(name,x,z,a,b):
+        def check(name,x,z,a,b,bracket=False):
             u=x-2.5
             rect=(u-a,z-b-3,u+a,z+b-3)
             if min(u-a,width-u-a,z-b,h-z-b)<20:
@@ -203,7 +218,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                     if not hole_checks.allow(hole,"control","与"+name+"重叠",[a,b],at=(u,z-3),target="controls"):
                         issue(name+"与已有孔 "+hole["id"]+" 重叠")
             latch = brace.get("seam", brace["inset"]+(35 if dual else 0))
-            if min(abs(u-brace["inset"]),abs(width-u-latch))<a+7:
+            if not bracket and min(abs(u-brace["inset"]),abs(width-u-latch))<a+7:
                 issue(name+"与门内弯角件重叠")
         limit=147.6
         if q["stop"]:
@@ -211,7 +226,18 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
             limit=reach(q,t,front)
             if q["angle"]>limit:
                 issue(title+f"限位槽行程不足，最多 {limit:g}°")
-            if q.get("low"):
+            trial=q.get("stopR1")
+            if trial:
+                need(sheet.get("stayRule")==STAY,"请先登记 2519.000 试装规则。",409)
+                limit=min(limit,STAY["angle"])
+                check(title+"限位座",axis+q["pivot"]+4,h-down-20,23,17,True)
+                if abs(brace["inset"]-STAY["braceInset"])>.01:
+                    issue(title+"限位座与铰链侧弯角件孔位不符")
+                if abs(axis-STAY["axis"])>.001 or abs(arm(q,t,q["angle"],front)-STAY["slot"][1])>.5:
+                    issue(title+"限位臂无法对准 90° 止位孔")
+                if down-1.5<22 or top>2:
+                    issue(title+"限位器与顶框净空不足")
+            elif q.get("low"):
                 need(not dual, "低矮导向座仅用于单门。")
                 check(title+"限位座",axis+q["pivot"]+4,h-down-20,23,17)
                 if down+1.7>30-motion.GAP or down-2.3<22:
@@ -221,9 +247,17 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
             # The stationary slider is held by a reference support, not drilled.
             if q["back"]>d-42 or q["seat"]+axis>width-18:
                 issue(title+"限位支座超出柜内")
-            if q["pivot"]<52 and any(abs(h-down-z)<41 for z in sheet.get("hingePlan",{}).get("levels",())):
+            if not trial and q["pivot"]<52 and any(abs(h-down-z)<41 for z in sheet.get("hingePlan",{}).get("levels",())):
                 issue(title+"限位座靠近铰链")
-            if q.get("low"):
+            if trial:
+                sx,sy=X(STAY["side"]),q["back"]
+                reserve(title+"限位支座",sx,sy,15,15,down+8.5-top)
+                seat(title+"限位支座",sx,sy,h-(STAY["top"]-6),15,15,down+8.5-(STAY["top"]-6))
+                mounts[STAY["name"]]+=STAY["perLeaf"]
+                note="2519.000 · 固定孔位、锁止配合待核"
+                if note not in notes:
+                    notes.append(note)
+            elif q.get("low"):
                 span=q.get("saddle",24)
                 sx,sy=X(axis+q["seat"]),q["back"]
                 reserve(title+"限位支座",sx,sy,span,18,down+1.7-top)
@@ -236,7 +270,8 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 reserve(title+"限位支座",X(axis+q["seat"]),q["back"]+4,span,24,q["down"]+12)
                 seat(title+"限位支座",X(axis+q["seat"]),q["back"]+4,h-top,span,24,q["down"]-top)
                 mounts[f"限位上支座 {span:g} mm（试装）"]+=1
-            mounts["2519.000 原长槽臂与门座（参考）" if q.get("low") else "门限位器 2519.000（参考）"]+=1
+            if not trial:
+                mounts["2519.000 原长槽臂与门座（参考）" if q.get("low") else "门限位器 2519.000（参考）"]+=1
         if q["lift"]:
             check(title+"提升器",width+2.5-q["liftX"],q["rise"],16,18)
             if q["gap"]>=5:
@@ -403,7 +438,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
     if marks and cfg["mark"]:
         mounts["顶板 M6×16 种焊螺钉"]+=len(marks)
         mounts["顶板配套紧固件（待核）"]+=len(marks)
-    if any(q["stop"] or q["lift"] for q in cfg["leaves"]):
+    if any(q["stop"] and not q.get("stopR1") or q["lift"] for q in cfg["leaves"]):
         notes.append("限位及提升器只定位，不在门板和柜框开孔")
     token=""
     if cfg["mark"] and marks and not issues:
@@ -411,7 +446,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
         token=sha256(json.dumps(json.loads(encoded(body),parse_int=float),sort_keys=True).encode()).hexdigest()
     return dict(leaves=leaves,seats=seats,pilots=pilots,sequence=seq,support=support,marks=marks,notes=notes,issues=issues,check=token,
                 pending=bool(token and token!=cfg.get("approved")),config=cfg,
-                kits=[dict(name=k,perUnit=n,unit="套" if "紧固件" in k else "件") for k,n in mounts.items()])
+                kits=[dict(name=k,perUnit=n,unit="套" if "紧固件" in k or k==STAY["name"] else "件") for k,n in mounts.items()])
 
 
 def describe(data):
@@ -421,7 +456,9 @@ def describe(data):
     parts=[]
     for leaf,geometry in zip(cfg["leaves"],data["leaves"]):
         actions=[]
-        if leaf["stop"]:
+        if leaf.get("stopR1"):
+            actions.append(f"2519.000 · 上框距铰链侧 {STAY['side']} mm · {leaf['angle']:g}° · 固定孔位、锁止配合待核")
+        elif leaf["stop"]:
             actions.append(("低矮导向座 " if leaf.get("low") else "")+
                            "限位 {angle:g}° 轴距 {pivot:g} 支座 {seat:g}/{back:g} 距顶 {down:g}".format(**dict(leaf,down=motion.drop(leaf))))
         if leaf["lift"]:
@@ -431,7 +468,7 @@ def describe(data):
                 actions.append(("侧装" if leaf["fit"]=="side" else "紧凑")+"支架 后移余量 "+str(leaf.get("offsetY",0)))
             actions.append("开关 {sense:g} 压入 {press:g} 触发 {trip:g} 行程 {travel:g}".format(**leaf))
         for key,display,enabled in (("saddle","上座宽","stop"),("roller","滚轮半径","lift"),("pad","触片厚度","sensor")):
-            if leaf[enabled] and key in leaf:
+            if leaf[enabled] and key in leaf and not (enabled=="stop" and leaf.get("stopR1")):
                 actions.append(f"{display} {leaf[key]:g}")
         if actions:
             parts.append(("左门 " if geometry["hand"]=="left" else "右门 ")+"、".join(actions))

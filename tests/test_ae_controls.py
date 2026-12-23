@@ -37,6 +37,19 @@ class ControlsTests(unittest.TestCase):
         c=config(single=spec["model"]=="AE-101",**kwargs)
         return self.sheet(dict(fx.step(fixing=c),id=spec["model"]),spec=spec)
 
+    def test_2519_reference_slot_and_side_offset(self):
+        cfg=config(single=True,stopR1=True,pinStop=True,low=False,**ctl.stay_coordinates(ctl.STAY))
+        raw=cfg["structure"]["controls"]
+        q=ctl.options(raw)["leaves"][0]
+        self.assertAlmostEqual(q["seat"]+9.05,150.6)
+        self.assertEqual(ctl.reach(q,2,7.90),90)
+        self.assertAlmostEqual(ctl.arm(q,2,90,7.90),133.97,places=2)
+        self.assertFalse(ctl.sweep(q,2,90,495,250,1.5,[],(9.05,7.90)))
+        self.assertIn("占位",ctl.sweep(q,2,90,495,250,1.5,[("占位",152,24,180,220)],(9.05,7.90)))
+        for k,value in (("angle",110),("seat",150.6),("pinStop",False),("low",True)):
+            with self.assertRaises(Problem):
+                ctl.options(dict(raw,leaves=[dict(q,**{k:value})]))
+
     def test_clear_at_rest_does_not_imply_clear_swing(self):
         part=dict(kind="leaf",hand="left",bounds=[30,100,30,770,115,1170])
         door=dict(complete=True,fits=True,pivot=[35,100],parts=[part])

@@ -18,7 +18,7 @@ import type {LinkSettings} from "./ae-linkage";
 import type {CabinetHole} from "./engineering-api";
 import type {Angles} from "./hinge-layout";
 import type {CameraMode} from "./control-rig";
-import {defaultSettings,plan,enabled,moved,lit,contact,recommends,rule,label,mechanism,liftStroke,reach,
+import {defaultSettings,presetStay,stay,plan,enabled,moved,lit,contact,recommends,rule,label,mechanism,liftStroke,reach,
   type Spot,type Item,type Settings,type Leaf,type Light} from "./control-layout";
 import "./control.css";
 
@@ -139,6 +139,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const patchLight=(v:Partial<Light>)=>change({...cfg,light:{...light,...v}});
   const setup=()=>{
     const next=defaultSettings(spec,true);
+    if(source.stayRule)next.leaves=next.leaves.map(l=>presetStay(l,true,source.stayRule));
     change(next);choose();pose({left:trialMax,right:trialMax});
   };
   const pan=(spot:Spot,dx:number,dy:number,first:boolean)=>{
@@ -180,11 +181,12 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   };
   const item=active?.item,applied=item&&(item==="light"?light.enabled:leaf[item]);
   const title=item?info[item][0]:"门控与照明";
-  const toggle=(item:Item,i:number,v:boolean)=>item==="light"?patchLight({enabled:v}):patch(i,{[item]:v});
+  const toggle=(item:Item,i:number,v:boolean)=>item==="light"?patchLight({enabled:v}):
+    item==="stop"&&source.stayRule?change({...cfg,leaves:leaves.map((q,j)=>v||q.stopR1||i===j?presetStay(q,v,source.stayRule):q)}):patch(i,{[item]:v});
   const reason=scene.issues[0];
   const linkLight=leaves.some(v=>v.sensor);
   const trialBack=rule.limits.back[0];
-  const suggest=item==="stop"&&leaf.stop&&leaf.angle>scene.leaves[index].limit&&leaf.back!==trialBack&&
+  const suggest=item==="stop"&&!leaf.stopR1&&leaf.stop&&leaf.angle>scene.leaves[index].limit&&leaf.back!==trialBack&&
     reach(spec,{...leaf,back:trialBack})>=leaf.angle;
   const hint=(k:Item)=>{
     if(k==="light")return light.enabled?(light.original?"原长 987 mm":"短灯 "+light.length+" mm"):"短灯 / 原长灯";
@@ -239,7 +241,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
               controls={{loaded,plan:scene,previous:preview?scene0:undefined,
                 swing:paired&&inner?{mode:"cabinet",angle:innerAngle,pivot:inner.pivot}:undefined,
                 mode:mode==="detail"&&!applied||mode==="marks"&&!scene.marks.length&&!pilots.length?"whole":mode,
-                active,drag:editable&&!proposal?pan:undefined,motion:observe,forceLight:manualLight}}/>
+                active,drag:editable&&!proposal&&!(item==="stop"&&leaf.stopR1)?pan:undefined,motion:observe,forceLight:manualLight}}/>
             {!proposal&&<Switch label="门控视图" items={options} active={mode} pick={go}/>}
             {lights}
           </div>
@@ -300,10 +302,15 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
               <fieldset disabled={!editable} key={item+index}>
                 <label className="panels-toggle"><input type="checkbox" checked={!!applied}
                   onChange={e=>toggle(item,index,e.target.checked)}/>安装{title}</label>
-                {applied&&<small className="panels-note">{item==="stop"?refs.stop?"2519.000 图纸模型 · 上座试装":"限位器示意":
+                {applied&&<small className="panels-note">{item==="stop"?leaf.stopR1?"2519.000 · 固定孔位、锁止配合待核":refs.stop?"2519.000 图纸模型 · 上座试装":"限位器示意":
                   item==="sensor"?[refs.sensor?"开关原模型":"开关示意",leaf.fit&&leaf.fit!=="jp"?bracketName(leaf):refs.bracket?"JP 图纸支架":"支架示意"].join(" · "):
                   item==="lift"?"提升座与滚轮试装 · 不开孔":light.original&&refs.lamp?"原长灯模型 · 灯夹试装":"灯具示意 · 灯夹试装"}</small>}
-                {applied&&item==="stop"&&<>
+                {applied&&item==="stop"&&leaf.stopR1&&<>
+                  <label>上框距铰链侧<span>{stay.side} mm</span></label>
+                  <label>开门限位<span>{leaf.angle}°</span></label>
+                  <label>滑销距门销<span>{mechanism(spec,leaf,actual[hand]).span.toFixed(2)} mm</span></label>
+                </>}
+                {applied&&item==="stop"&&!leaf.stopR1&&<>
                   <Switch label="限位角" items={[["90","90°"],["110","110°"],["120","120°"]]}
                     active={String(leaf.angle)} pick={a=>patch(index,{angle:+a})}/>
                   {!dual&&<>
@@ -354,8 +361,8 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                   <div className="device-state">{linkLight?"任一开关释放即亮灯":"常亮 · 添加行程开关可联动"}
                     <small>{light.original?"原长仅核对空间":"短灯为可调示意"} · 单列待核价</small></div>
                 </>}
-                {dual&&item!=="light"&&editable&&<button type="button" className="core-go" onClick={()=>{
-                  const keys=item==="stop"?["stop","pivot","back","down","seat","angle"] as const:
+                {dual&&item!=="light"&&!(item==="stop"&&source.stayRule)&&editable&&<button type="button" className="core-go" onClick={()=>{
+                  const keys=item==="stop"?["stop","stopR1","low","pinStop","pivot","back","down","seat","angle"] as const:
                     item==="lift"?["lift","liftX","gap","rise"] as const:["sensor","sense","press","trip","travel"] as const;
                   patch(1-index,Object.fromEntries(keys.map(k=>[k,leaf[k]])));
                 }}>同步到{index===1?"右门":"左门"}</button>}

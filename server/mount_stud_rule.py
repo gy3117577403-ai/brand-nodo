@@ -270,6 +270,21 @@ def register_outer_door(db, company, actor, now):
     return _register_structure(db, company, actor, now, rule, outer_door_registered)
 
 
+def stay_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["stayRule"], "门限位器 2519.000")
+
+
+def register_stay(db, company, actor, now):
+    rule = AE_PROFILE["stayRule"]
+    rows = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND archived=0 AND kind='auxiliary'", (company,))
+    match = [m for raw, in rows if (m := json.loads(raw)).get("code")==rule["code"]]
+    need(len(match)==1 and match[0].get("modelCode")==rule["code"] and match[0].get("mesh")
+         and match[0].get("version")==rule["modelVersion"] and match[0].get("asset")=="ae-dwg-stop-2519-v2"
+         and rule["slot"]==[24,134] and rule["scopes"]==AE_PROFILE["outerDoorRule"]["scopes"],
+         "请先核对 2519.000 门限位器模型与试装规则。",409)
+    return _register_structure(db, company, actor, now, rule, stay_registered)
+
+
 def rail_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["railRule"], "AE 箱深度扩展轨",
                            previous={(1, "61cb7dd207c042c27b01e527cac6d22568506dd09d44b275b6a7194d9faa12b8")})

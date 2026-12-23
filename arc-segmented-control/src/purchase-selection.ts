@@ -1,3 +1,6 @@
+import {defaultSettings,presetStay} from "./control-layout";
+import {getSpec} from "./fitting-layout";
+import {trialFixings} from "./fixing-layout";
 import {tubeId} from "./assembly-structure";
 import type {TubeLength,HingePlan,HingeSettings} from "./hinge-layout";
 import type {CabinetDraft, CabinetPart} from "./engineering-api";
@@ -13,6 +16,14 @@ import {isRoof} from "./outfit-layout";
 
 const hinge="30209000001", tube="30209000002", seal="30215000004";
 const small="30102000002", large="30104000002";
+export const stayId="control/stop/0";
+export function pickedStay(sheet?:Sheet):CabinetPart|undefined{
+  const r=sheet?.stayRule,leaves=sheet?.structurePlan?.controls?.config.leaves;
+  const count=leaves?.filter(l=>l.stopR1).length;
+  if(!r||!count)return;
+  return {id:leaves?.[0].stopR1?stayId:"control/stop/1",name:"门限位器",kind:"auxiliary",origin:"engineering",state:"placeable",
+    code:r.code,perUnit:count,unit:"套",specification:r.angle+"°",version:r.modelVersion,partId:null,note:""};
+}
 export function pickedJoint(hp?:HingePlan):CabinetPart|undefined{
   const joint=hp?.joint;
   if(!hp||!joint?.manual)return;
@@ -22,6 +33,10 @@ export function pickedJoint(hp?:HingePlan):CabinetPart|undefined{
 }
 export function purchaseLimits(p:PriceRecord, sheet:Sheet) {
   const dual=sheet.spec.model==="AE-202";
+  if(sheet.stayRule?.code===p.code){
+    const n=sheet.stayRule.perLeaf*(dual?2:1);
+    return {min:n,max:n,step:1};
+  }
   if(sheet.liftingRule?.code===p.code)return {min:sheet.liftingRule.quantity,step:1,max:sheet.liftingRule.quantity};
   if(p.code===tube&&sheet.hingePlan?.joint)return {min:sheet.hingePlan.count,max:sheet.hingePlan.count,step:1};
   if(p.code===hinge)return {min:dual?4:2,step:dual?2:1,max:12};
@@ -43,6 +58,15 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
   const explicitLock=!["none","stock"].includes(lockMode(sheet));
   for(const e of entries){
     const {p}=e, row=byId.get(p.id), kind=hardware(p);
+    const stay=sheet.stayRule;
+    if(stay&&p.code===stay.code&&p.modelCode===p.code&&p.version===stay.modelVersion&&p.meshUrl&&!replacing&&sheet.structurePlan){
+      const old=pickedStay(sheet);
+      e.stay=stay;e.state=old?"已装配":"可试装";e.category="门限位器";e.caption+=" 门限位器 2519.000";
+      e.hint="每扇 1 套 · "+stay.angle+"°";
+      e.reason="上框距铰链侧 "+stay.side+" mm，固定孔位、锁止配合待核。";
+      if(old){e.installed={perUnit:old.perUnit,unit:"套",version:p.version};e.origin="手动选配";}
+      continue;
+    }
     const rod=kind==="short"||kind==="long";
     if(row){
       e.row=row;
@@ -121,6 +145,14 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
 export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string,length:TubeLength|"auto"=25):Partial<CabinetDraft>{
   const {p,row}=entry;
   const {min,max,step}=purchaseLimits(p,sheet);
+  if(entry.stay){
+    const r=sheet.stayRule,fix=d.fixingSettings??trialFixings(),core=fix.structure??sheet.structurePlan?.config;
+    if(!core||!r||p.code!==r.code||r.modelVersion!==p.version||replaceId||quantity!==min||row)
+      throw Error("请重新选择 2519.000 门限位器。");
+    const cfg=core.controls??defaultSettings(getSpec(d));
+    return {fixingSettings:{...fix,structure:{...core,controls:{...cfg,approved:undefined,
+      leaves:cfg.leaves.map(l=>presetStay(l,true,r))}}}};
+  }
   if(p.kind!=="auxiliary"||(!row&&entry.state!=="可试装")||!Number.isInteger(quantity)||
     quantity<min||quantity>max||quantity%step!==0)throw Error("请核对采购件型号、适用范围和每台用量。");
   const hp=sheet.hingePlan;

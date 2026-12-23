@@ -331,7 +331,11 @@ def build_bill(request, mesh, scene):
                 same["per"]+=n
                 same["total"]=number(same["per"]*qty)
             else:
-                add(join,"配套",name,"","", "",n,unit,"联动","配套","规格及价格待核")
+                stay=sheet.get("stayRule")
+                if stay and name==stay["name"]:
+                    add(join,"采购件",name,stay["code"],"90°","",n,unit,"手动","门板","上框固定孔位、锁止配合待核")
+                else:
+                    add(join,"配套",name,"","", "",n,unit,"联动","配套","规格及价格待核")
     if joint:
         pins = placements.pop("@hinge-pin", [])
         rule = joint["rule"]

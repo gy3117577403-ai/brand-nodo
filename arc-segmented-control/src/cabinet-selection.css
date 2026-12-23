@@ -131,6 +131,8 @@
 .cp-advice summary { cursor: pointer; }
 .cp-facts dl { display: grid; grid-template-columns: 46px minmax(0,1fr); gap: 9px; margin: 16px 0; padding: 14px 0;
   border-block: 1px solid var(--border); }
+.cp-facts dl.cp-stay { grid-template-columns: max-content minmax(0,1fr); column-gap: 16px; }
+.cp-facts dl.cp-stay dd { text-align: right; }
 .cp-facts dt { color: var(--text-secondary); }
 .cp-facts[data-purchase-trial] h3 { margin-top: 6px; }
 .cp-facts[data-purchase-trial] dl { gap: 3px; margin: 10px 0; padding-block: 8px; }

@@ -25,6 +25,13 @@ export const hands=(s:Spec):Hand[]=>s.model==="AE-202"?["right","left"]:[s.hinge
 export const singles=(s:Spec)=>s.model==="AE-101";
 export const recommends=(s:Spec)=>s.width>600||s.height>800;
 export const fixed=(n:number)=>Math.round(n*1e4)/1e4;
+export const stay=profile.stayRule;
+export function presetStay(q:Leaf,on:boolean,r=stay):Leaf{
+  const {angle,pivot,seat,back,down}=rule.leaf;
+  return on?{...q,stop:true,stopR1:true,low:false,pinStop:true,pivot:fixed(r.pivotX-r.axis),
+    seat:fixed(r.side-r.axis),angle:r.angle,down:r.drop,back:r.blockY}:
+    {...q,stop:false,stopR1:false,pinStop:false,low:false,angle,pivot,seat,back,down};
+}
 export const enabled=(q:Settings)=>q.light.enabled||q.leaves.some(l=>l.stop||l.lift||l.sensor);
 export const spin=(side:Hand)=>side==="left"?1:-1;
 export const outer=(s:Spec,hand:Hand,n:number)=>hand==="right"?s.width-n:n;
@@ -34,24 +41,25 @@ export const defaultSettings=(s:Spec,demo=false):Settings=>({
   light:{...rule.light,enabled:demo,mount:"weld"},mark:true
 });
 export function mechanism(s:Spec,l:Leaf,a:number){
-  const angle=a*Math.PI/180,x=l.pivot,y=(s.gauge??2)+rule.pinY-frontOf(s);
+  const angle=a*Math.PI/180,x=l.pivot,y=(s.gauge??2)+(l.stopR1?stay.pivotY:rule.pinY)-frontOf(s);
   const u=x*Math.cos(angle)+y*Math.sin(angle),v=frontOf(s)+y*Math.cos(angle)-x*Math.sin(angle);
   const span=Math.hypot(u-l.seat,v-l.back);
   return {span,u:u+axisOf(s),v,yaw:Math.atan2(v-l.back,u-l.seat)};
 }
 export function reach(s:Spec,l:Leaf){
-  const [lo,hi]=rule.slot;
+  const [lo,hi]=l.stopR1?stay.slot:rule.slot;
   const ok=(n:number)=>{const {span}=mechanism(s,l,n);return span>=lo-1e-6&&span<=hi+1e-6};
   if(!l.stop)return 147.6;
   if(!ok(0))return 0;
-  for(let i=1;i<=591;i++){
-    const a=Math.min(147.6,i/4);
+  const limit=l.stopR1?stay.angle:147.6;
+  for(let i=1;i<=Math.ceil(limit*4);i++){
+    const a=Math.min(limit,i/4);
     if(ok(a))continue;
     let low=(i-1)/4,high=a;
     for(let n=0;n<18;n++){const mid=(low+high)/2;if(ok(mid))low=mid;else high=mid;}
     return Math.floor(low*10)/10;
   }
-  return 147.6;
+  return limit;
 }
 function sweep(s:Spec,q:Leaf,limit:number,width:number,wrap:number,blocks:[string,number,number,number,number][]){
   const end=Math.min(q.angle,limit);
@@ -60,7 +68,7 @@ function sweep(s:Spec,q:Leaf,limit:number,width:number,wrap:number,blocks:[strin
     const dx=-Math.cos(yaw),dy=-Math.sin(yaw),tail=u+142*dx;
     if(tail<wrap+9||tail>width-4||v+142*dy>s.depth-wrap-9)return "限位臂摆动超出柜内";
     for(const [title,left,front,right,rear] of blocks){
-      let lo=-8,hi=142;
+      let lo=q.stopR1?1:-8,hi=q.stopR1?133:142;
       for(const [start,delta,a,b] of [[u,dx,left-9,right+9],[v,dy,front-9,rear+9]]){
         if(Math.abs(delta)<1e-8){
           if(start<a||start>b)hi=lo-1;
@@ -108,6 +116,7 @@ export function moved(cfg:Settings,s:Spec,spot:Spot,dx:number,dy:number):Setting
     const [lo,hi]=rule.limits[key];return Math.min(hi,Math.max(lo,Math.round(v*10)/10));
   };
   if(item==="light")return {...cfg,light:{...light,offset:bound("offset",light.offset+dx),at:fixed(Math.min(100,Math.max(0,light.at+dy*100/s.depth)))}};
+  if(item==="stop"&&cfg.leaves[index]?.stopR1)return cfg;
   const side=hands(s)[index],x=dx*spin(side);
   return {...cfg,leaves:cfg.leaves.map((q,i)=>i!==index?q:item==="stop"?
     {...q,pinStop:true,pivot:bound("pivot",q.pivot+x),
@@ -168,10 +177,10 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
   const leaves=hands(s).map((hand,i)=>{
     const l=cfg.leaves[i],limit=reach(s,l),axis=axisOf(s),title=label(s,hand);
     const X=(x:number)=>outer(s,hand,x);
-    function check(name:string,x:number,z:number,a:number,b:number){
+    function check(name:string,x:number,z:number,a:number,b:number,bracket=false){
       const u=x-2.5,brace=base?.panels?.brace.inset??31,f=singles(s)||hand==="left"?"door":"door_right";
       if(Math.min(u-a,leaf-u-a,z-b,h-z-b)<20)warn(name+"靠近门折边");
-      if(Math.min(Math.abs(u-brace),Math.abs(leaf-u-(base?.panels?.brace.seam??brace+(singles(s)?0:35))))<a+7)warn(name+"与门内弯角件重叠");
+      if(!bracket&&Math.min(Math.abs(u-brace),Math.abs(leaf-u-(base?.panels?.brace.seam??brace+(singles(s)?0:35))))<a+7)warn(name+"与门内弯角件重叠");
       for(const m of mounts){
         if(m.hand!==hand||m.hardware||m.profile==="panel")continue;
         const dx=Math.abs((hand==="right"?leaf-m.x:m.x)-u);
@@ -189,14 +198,24 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     }
     if(l.stop){
       if(l.angle>limit)warn(title+"限位槽行程不足，最多 "+limit+"°");
-      if(l.low){
+      if(l.stopR1){
+        check(title+"限位座",axis+l.pivot+4,h-l.down-20,23,17,true);
+        if(Math.abs((base?.panels?.brace.inset??stay.braceInset)-stay.braceInset)>.01)warn(title+"限位座与铰链侧弯角件孔位不符");
+        if(Math.abs(axis-stay.axis)>.001||Math.abs(mechanism(s,l,l.angle).span-stay.slot[1])>.5)warn(title+"限位臂无法对准 90° 止位孔");
+        if(l.down-1.5<22||top>2)warn(title+"限位器与顶框净空不足");
+      }else if(l.low){
         if(!singles(s))warn("低矮导向座仅用于单门");
         check(title+"限位座",axis+l.pivot+4,h-drop(l)-20,23,17);
         if(drop(l)+1.7>30-fit.clearance||drop(l)-2.3<22)warn("限位臂与内门或顶框净空不足");
       }else check(title+"限位座",axis+l.pivot,h-l.down,19,23);
       if(l.back>d-42||l.seat+axis>leaf-18)warn(title+"限位支座超出柜内");
-      if(l.pivot<52&&sheet?.hingePlan?.levels.some(z=>Math.abs(h-drop(l)-z)<41))warn(title+"限位座靠近铰链");
-      if(l.low){
+      if(!l.stopR1&&l.pivot<52&&sheet?.hingePlan?.levels.some(z=>Math.abs(h-drop(l)-z)<41))warn(title+"限位座靠近铰链");
+      if(l.stopR1){
+        const x=X(stay.side);
+        reserve(title+"限位支座",x,l.back,15,15,l.down+8.5-top);
+        seat(title+"限位支座",x,l.back,h-(stay.top-6),15,15,l.down+8.5-(stay.top-6));
+        if(!notes.includes("2519.000 · 固定孔位、锁止配合待核"))notes.push("2519.000 · 固定孔位、锁止配合待核");
+      }else if(l.low){
         const x=X(axis+l.seat),span=l.saddle??24;
         reserve(title+"限位支座",x,l.back,span,18,drop(l)+1.7-top);
         seat(title+"限位支座",x,l.back,h-top,span,18,drop(l)+1.7-top);

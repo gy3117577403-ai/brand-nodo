@@ -57,6 +57,10 @@ function structureMeasure(item:StructureItem,active:string,ctx:Context):Reading{
 }
 function selected(entry:Entry,active:string,ctx:Context):Reading{
   const {sheet,assets}=ctx,{row,id}=entry;
+  const stay=sheet.stayRule;
+  if(stay&&id.startsWith("control/stop/")&&sheet.structurePlan?.controls?.config.leaves[+id.split("/")[2]]?.stopR1){
+    return {n:1,m:{material:"",size:stay.arm+" × "+stay.width+" mm",gauge:stay.gauge+" mm"},sizeLabel:"限位臂尺寸"};
+  }
   if(entry.structure)return structureMeasure(entry.structure,active,ctx);
   if(row){
     const mounts=entry.parts;

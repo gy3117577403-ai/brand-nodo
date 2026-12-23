@@ -3,11 +3,11 @@ import {assetUrl,loadPrices,modelKinds} from "./price-library-api";
 import type {MeshData} from "./fitting-layout";
 import type {Library} from "./control-rig";
 import {rails} from "./interior-layout";
-import {refs} from "./control-layout";
+import {refs,stay} from "./control-layout";
 
 // An unassigned preview can supply geometry. It must never be used as a selection or rate.
 const empty:Library={};
-export function useControlAssets(active:boolean,railLengths=""){
+export function useControlAssets(active:boolean,railLengths="",legacy=false){
   const [assets,ready]=useState(empty);
   const loaded=useRef<Library>(empty);
   useEffect(()=>{
@@ -19,13 +19,16 @@ export function useControlAssets(active:boolean,railLengths=""){
       const choices=data.flatMap(d=>d?.items??[]);
       const files:Library={...loaded.current};
       const needed:Partial<Record<keyof Library,string>>={...refs};
+      if(legacy)needed.originalStop=refs.stop;
       for(const [code,len] of Object.entries(rails))if(railLengths.split(",").includes(String(len)))needed[`rail${len}`]=code;
       await Promise.all((Object.keys(needed) as (keyof Library)[]).map(async id=>{
         if(files[id])return;
-        const record=choices.find(m=>m.code===needed[id]&&m.modelCode===needed[id]&&m.version===1&&m.meshUrl);
+        const record=choices.find(m=>m.code===needed[id]&&m.modelCode===needed[id]&&(id==="originalStop"?m.modelHistory?.some(v=>v.version===1):m.version===(id==="stop"?stay.modelVersion:1))&&m.meshUrl);
         if(!record?.meshUrl)return;
         try{
-          const r=await fetch(assetUrl(record.meshUrl),{signal,cache:"no-cache"});
+          const url=new URL(assetUrl(record.meshUrl),window.location.href);
+          if(id==="originalStop")url.searchParams.set("version","1");
+          const r=await fetch(url,{signal,cache:"no-cache"});
           if(!r.ok)return;
           const mesh:MeshData=await r.json();
           if(mesh.parts?.length&&mesh.parts.every(p=>p.vertices?.length&&p.triangles?.length))files[id]=mesh;
@@ -34,6 +37,6 @@ export function useControlAssets(active:boolean,railLengths=""){
       if(!signal.aborted){loaded.current=files;ready(files);}
     });
     return ()=>ctrl.abort();
-  },[active,railLengths]);
+  },[active,railLengths,legacy]);
   return active?assets:empty;
 }

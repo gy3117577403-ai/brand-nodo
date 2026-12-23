@@ -27,6 +27,7 @@ export type CabinetEntry = {
   wall?:{rule:import("./fixing-layout").WallRule;part:import("./fixing-layout").WallVariant};
   plinth?:Sheet["baseWindowRule"];
   lift?:import("./fixing-layout").LiftingRule;
+  stay?:NonNullable<Sheet["stayRule"]>;
   joint?:import("./hinge-layout").HingeJoint;
   foam?:import("./cabinet-foam").FoamChoice;
   plate?:import("./cabinet-plate").PlateChoice;

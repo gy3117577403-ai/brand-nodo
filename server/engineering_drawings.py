@@ -221,6 +221,11 @@ def prepare_delivery(payload, roots, revision, versions):
     bill = payload["materialBom"]
     payload["delivery"] = True
     payload["assets"] = {}
+    controls = (bill.get("structurePlan") or {}).get("controls") or {}
+    if any(l.get("stopR1") for l in controls.get("config",{}).get("leaves",[])):
+        path = price_library.asset_path(roots, "ae-dwg-stop-2519-v2", "mesh")
+        need(path, "缺少 2519.000 门限位器 V2 模型，请核对资料库。", 409)
+        payload["assets"]["@stay"] = str(path)
     for row in bill["rows"]:
         path = price_library.asset_path(roots, row.get("modelAsset"), "mesh")
         if path:
