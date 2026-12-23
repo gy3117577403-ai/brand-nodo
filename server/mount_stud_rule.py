@@ -154,9 +154,21 @@ LOCK_BRACE_V1 = (1, "b5131544e15cc575acca9402d398d275ee16f20570a09a33c5cd9ba54fc
 LOCK_BRACE_V2 = (2, "383f52aa44370cfaed253c0fa81f936c73ec0ccff0f1de0c64994901720909f5")
 
 
-def lock_brace_review_basis(rule):
-    """Keep the original review identity for unchanged single-door MS813 fittings."""
-    if rule and rule["revision"] in (2, 3):
+LOCK_BRACE_V3 = (3, "c197f4d48846fdd1502261cd79ab0c6b255b185f8bf53863890819254d252466")
+
+
+def lock_brace_review_basis(rule, *, double=False):
+    """Only the MS821 mechanism changed in V4. Keep the last MS813 review identity."""
+    if double:
+        if rule and rule["revision"] == 4:
+            guide = dict(rule["guide"], clearance=1)
+            for key in ("rodEnd", "stroke", "sliderLength", "fitPending"):
+                guide.pop(key, None)
+            previous = dict(rule, revision=3, guide=guide)
+            if fingerprint(previous) == LOCK_BRACE_V3[1]:
+                return previous
+        return rule
+    if rule and rule["revision"] in (2, 3, 4):
         previous = dict(rule, revision=1, double=dict(rule["double"],
                         MS813=dict(edge=35, end=50, hinge=55, latch=55)))
         previous.pop("guide", None)
@@ -168,11 +180,15 @@ def lock_brace_review_basis(rule):
 def lock_brace_registered(db, company):
     # Only known published versions may remain active before explicit registration.
     return _structure_rule(db, company, AE_PROFILE["lockBraceRule"], "门锁与弯角件",
-                           previous=(LOCK_BRACE_V1, LOCK_BRACE_V2))
+                           previous=(LOCK_BRACE_V1, LOCK_BRACE_V2, LOCK_BRACE_V3))
 
 
 def register_lock_brace(db, company, actor, now):
     rule = AE_PROFILE["lockBraceRule"]
+    guide, defaults = rule["guide"], AE_PROFILE["defaults"]
+    need(guide["rodEnd"] == defaults["topGap"] == defaults["bottomGap"]
+         and guide["stroke"] > 0 and guide["sliderStart"] + guide["sliderLength"] == AE_PROFILE["rodGuide"]["length"]
+         and guide["fitPending"], "请核对 MS821 的杆端位置、行程与滑块尺寸。", 409)
     brace = door_brace_registered(db, company)
     need(brace and rule["scopes"] == brace["scopes"] and rule["pending"],
          "请先核对弯角件原图版本与柜型。", 409)

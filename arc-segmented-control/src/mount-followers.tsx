@@ -107,7 +107,8 @@ export function DriveFields({s,role,trial,section,choose,update,select,disabled,
       </div>
       <div className="br-section">
         <h4>原件尺寸 <small>mm</small></h4>
-        <ValueLine title="原长">{model?.stock}</ValueLine>
+        <ValueLine title="原模型长度">{model?.stock}</ValueLine>
+        <ValueLine title="供货上限">{model?.supplyLimit??""}</ValueLine>
         <ValueLine title="扁杆宽 × 厚">{rodGuide.strapWidth} × {rodGuide.strapThickness}</ValueLine>
         <ValueLine title="折弯偏移">{rodGuide.bend}</ValueLine>
         <ValueLine title="变长部位">中间直杆段</ValueLine>

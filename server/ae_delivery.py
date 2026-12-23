@@ -243,9 +243,7 @@ def build_bill(request, mesh, scene):
         if r.get("rod"):
             rod = r["rod"]
             if rod.get("length"):
-                size += f' · 原长 {rod["stock"]:g} / 装配 {rod["length"]:g} mm'
-                if rod["length"] < rod["stock"]:
-                    note.append("截短工艺待核")
+                size += f' · 装配长度 {rod["length"]:g} mm'
         if r["depth"]:
             note.append("总成子件")
         area = "门板" if instances and instances[0]["type"] in ("box","lock","short","long","hinge") else "箱体"
@@ -259,8 +257,8 @@ def build_bill(request, mesh, scene):
             row["mountEdition"] = r["mountEdition"]["number"]
         if abs(row["total"] - r["quantity"]) > .0001:
             warn(row,"选料总量与工程台数不一致")
-        if (r.get("rod") or {}).get("extension"):
-            warn(row, f'超出采购原长 {r["rod"]["extension"]:g} mm，需另核规格',"stock")
+        if (r.get("rod") or {}).get("overLimit"):
+            warn(row, f'超出供货上限 {r["rod"]["overLimit"]:g} mm',"stock")
         if code=="30209000002":
             for key,part in list(parts.items()):
                 if key.startswith("hinge_"):

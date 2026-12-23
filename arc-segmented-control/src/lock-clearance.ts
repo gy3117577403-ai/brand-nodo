@@ -6,6 +6,7 @@ import { rodGuide, rodHalfSpan, rodProfile } from "./ae-linkage";
 import { panelSize, sideReturn, type Hand, type Mount, type Spec } from "./fitting-layout";
 import { kindOf } from "./lock-pattern";
 import { lockRails } from "./door-brace";
+import { slot } from "./structure-layout";
 import { defaultMotion, rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
 
 type Part={ref?:string;box:OBB;name:string;item?:Mount;panel?:Hand};
@@ -74,12 +75,26 @@ function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
     const shoulder=stock-end,block=m.guide;
     const fixed=block?[part(key+"导向块",block.x,(spec.gauge??2)+block.rule.depth/2,block.y,
       block.rule.width,block.rule.depth,block.rule.length,m)]:[];
-    const tip=block?block.axis+rodProfile(m.material.code).reach:0;
-    const endParts=block?[
-      head(block.rule.sliderStart,length,width,tip-guideDepth,tip-18.9),
-      head(0,length,12.7,tip-18.9,tip-2.2),head(2,13,4,tip-2.2,tip),
-    ]:[head(length-41,length,width,18.9,guideDepth),
-      head(0,length,12.7,2.2,18.9),head(2,13,4,0,2.2)];
+    // On 155/156 the roller sits behind the return when locked. Only the
+    // slider (23.35 mm from the tip) occupies the space next to the door.
+    const endParts:Part[]=[];
+    if(block){
+      const tip=depth-(spec.gauge??2)+rodProfile(m.material.code).reach;
+      const radius=rodGuide.rollerRadius,start=block.rule.sliderStart,centre=tip-radius;
+      endParts.push(head(start,length,width,tip-guideDepth,tip-17.89),
+        head(start,43.5,8.7,tip-18.9,tip-2.2),
+        head(1,15,12.7,tip-12.8,tip-2.2),
+        head(15,start,8.7,tip-14.2,tip-2.2));
+      // Bound the circular tread in axial slices. Its front tangent, not
+      // the depth of the slider, governs the closed clearance to the frame.
+      const step=radius/6;
+      for(let i=0;i<12;i++){
+        const lo=i*step,hi=lo+step,q=Math.max(0,lo-radius,radius-hi);
+        const halfDepth=Math.sqrt(radius*radius-q*q);
+        endParts.push(head(lo,hi,4,centre-halfDepth,centre+halfDepth));
+      }
+    }else endParts.push(head(length-41,length,width,18.9,guideDepth),
+      head(0,length,12.7,2.2,18.9),head(2,13,4,0,2.2));
     return [
       bar(0,100,bend-strapThickness/2,rodHalfSpan),
       bar(100,120,-strapThickness/2,rodHalfSpan),
@@ -107,6 +122,38 @@ function hardware(spec:Spec,m:Mount,r:number,cfg:TrialMotion):Part[] {
     oriented("压板",0,0,t+1,26,2,25),
     oriented("锁舌",-17.5,0,tongueDepth(spec,m)+2.25,53,4.5,20,a+turnRadians(m,r,cfg)),
   ];
+}
+
+// The end returns use the same 22 mm section as the sides, reflected into
+// YZ. Keep the door socket and its relief open on double-door cabinets.
+function formedEnd(spec:Spec,upper:boolean,gauge:number){
+  const {width:W,height:H}=spec,mid=W/2,span=W-44;
+  const g=(upper?spec.structure?.panel.top:spec.structure?.panel.bottom)??gauge;
+  const name=upper?"上框":"下框",z=(v:number)=>upper?H-v:v;
+  const dual=spec.model==="AE-202",parts:Part[]=[];
+  const across=(gap:number,add:(x:number,w:number)=>void)=>{
+    if(!gap)return add(mid,span);
+    const w=(span-gap)/2;
+    for(const sign of [-1,1])add(mid+sign*(gap+w)/2,w);
+  };
+  const face=(x:number,w:number,lo:number,hi:number)=>
+    parts.push(part(name,x,slot.front+g/2,z((lo+hi)/2),w,g,hi-lo));
+  across(dual?slot.width:0,(x,w)=>face(x,w,0,22));
+  if(dual){
+    face(mid,slot.width,0,slot.base-slot.height/2);
+    face(mid,slot.width,slot.base+slot.height/2,22);
+    const edge=slot.tip+1.5-g;
+    parts.push(part(name,mid,(slot.front+edge)/2,z(22-g/2),slot.relief,slot.front-edge,g));
+  }
+  across(dual?slot.relief:0,(x,w)=>{
+    for(const fold of sideReturn(H,g,false)){
+      const angle=(upper?-1:1)*fold.angle,c=Math.cos(angle),s=Math.sin(angle);
+      const p=part(name,x,fold.y,z(fold.x),w,fold.angle?fold.w:fold.d,fold.angle?fold.d:fold.w);
+      p.box.rotation.set(1,0,0,0,c,-s,0,s,c);
+      parts.push(p);
+    }
+  });
+  return parts;
 }
 
 function cabinetParts(mounts:Mount[]){
@@ -200,6 +247,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     for(const [x,z] of core.studs)fixed.push(part("安装板螺柱",x,spec.depth-g-16,z,8,32,8));
     for(const x of [g+7,W-g-7])fixed.push(part("接地螺柱",x,...core.earth,14,6,6));
   }
+  const ends:Part[]=[],guidedEnds:Part[]=[];
   for(const s of [0,1]) {
     const side=s?"右框":"左框", end=s?"上框":"下框";
     for(const fold of sideReturn(W,g,!!s)){
@@ -208,8 +256,9 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
       p.box.rotation.set(c,-sine,0,sine,c,0,0,0,1);
       fixed.push(p);
     }
-    fixed.push(part(side,s?W-11:11,20+g/2,H/2,22,g,H),
-      part(end,W/2,20+g/2,s?H-11:11,W,g,22),
+    fixed.push(part(side,s?W-11:11,20+g/2,H/2,22,g,H));
+    if(locks.some(m=>m.guide))guidedEnds.push(...formedEnd(spec,!!s,g));
+    ends.push(part(end,W/2,20+g/2,s?H-11:11,W,g,22),
       part(end,W/2,16,s?H-22:22,W-42,11,2),
       part(end,W/2,11,s?H-26:26,W-42,2,9));
   }
@@ -225,6 +274,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     const [x,y,z,X,Y,Z]=q.bounds;
     fixed.push({...part(q.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z),ref:controlRef(spec,q.name)});
   }
+  const cabinet=fixed.concat(ends);
   const neighbours=mounts.filter(m=>!m.hardware&&!kindOf(m)&&!boardFixture(m));
   const pads=core&&dual?fixed.filter(p=>p.item?.hardware==="seal"):[];
   const active=!!locks.length||!!neighbours.length||!!pads.length||!!drive||!!panels?.vents.length;
@@ -265,14 +315,14 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
         obstacles.push(seam);
         if(panels)for(const k of keepers(spec,panels.lock)){
           const plate=move(part("中缝锁扣",w+k.width/2,19.5+t+.15,k.z,k.width,.3,30));
-          for(const q of fixed)if(plate.box.intersectsOBB(q.box)){const hit=record("keeper",plate,q);if(hit)return hit;}
+          for(const q of cabinet)if(plate.box.intersectsOBB(q.box)){const hit=record("keeper",plate,q);if(hit)return hit;}
           obstacles.push(plate);
         }
       }
       for(const m of neighbours)if(m.hand===hand) {
         const moving=move(attachment(m,t));
         // A legacy mesh without a structural plan supplies no validated frame envelope.
-        for(const q of core?fixed:inside)if(moving.box.intersectsOBB(q.box))
+        for(const q of core?cabinet:inside)if(moving.box.intersectsOBB(q.box))
           {const hit=record(m.id,moving,q);if(hit)return hit;}
         obstacles.push(moving);
       }
@@ -297,7 +347,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
         }
         for(const component of moving){
           move(component);
-          for(const q of obstacles)if(q.panel!==hand&&component.box.intersectsOBB(q.box))
+          for(const q of ends.concat(obstacles))if(q.panel!==hand&&component.box.intersectsOBB(q.box))
             {const hit=record(component.ref??"diagram",component,q);if(hit)return hit;}
         }
         obstacles.push(...moving);
@@ -307,7 +357,9 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
       }
     }
     for(const p of parts) {
-      for(const q of obstacles) {
+      // Use the formed section for guided rods throughout lock, release and swing.
+      // Other fittings keep their existing frame envelopes.
+      for(const group of [p.item!.guide?guidedEnds:ends,obstacles])for(const q of group) {
         if (q.panel===p.item!.hand || p.item===q.item) continue;
         if (p.box.intersectsOBB(q.box)) {const hit=record(p.item!.id,p,q);if(hit)return hit;}
       }

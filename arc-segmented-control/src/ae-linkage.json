@@ -143,7 +143,7 @@
     "source":"AE 机箱结构流程图 · 密封条。外角轨迹与合门压缩量试装待核，中缝沿用原定位。"
   },
   "lockBraceRule":{
-    "family":"ae/door/lock-brace","revision":3,"name":"门锁与弯角件",
+    "family":"ae/door/lock-brace","revision":4,"name":"门锁与弯角件",
     "scopes":["AE-101:left","AE-101:right","AE-202"],"pending":true,
     "single":{
       "MS813":{"edge":55,"end":100,"hinge":25,"latch":25},
@@ -155,7 +155,8 @@
     },
     "guide":{
       "code":"FJ.SGDXK","drawing":"FJ.DXK","length":55,"width":25,"depth":18.8,"thickness":1.5,
-      "lip":6.5,"bore":2.6,"pitch":40,"end":25,"edge":35,"clearance":1,"sliderStart":23.35,
+      "lip":6.5,"bore":2.6,"pitch":40,"end":25,"edge":35,
+      "rodEnd":5,"stroke":15,"sliderStart":23.35,"sliderLength":41,"fitPending":true,
       "axis":{"30199000155":8.745,"30199000156":8.895}
     },
     "source":"AE 门板焊接图及 2026-12-23 锁具定位确认。锁芯按成品门边计，弯角件量至近边。单门小锁横向扣侧框，双门小锁扣上下框。实物配合与开孔另核。"
@@ -216,7 +217,7 @@
   },
   "rodGuide": {
     "bend": 10.5, "strapThickness": 3, "strapWidth": 13,
-    "width": 19.7, "depth": 33.4, "length": 64.35, "stroke": 12
+    "width": 19.7, "depth": 33.4, "length": 64.35, "rollerRadius": 7.5
   },
   "followerFamilies": [
     {
@@ -229,13 +230,13 @@
     }
   ],
   "rods": {
-    "30199000155": { "stock": 520.6, "start": 149.58, "end": 446, "reach": 26.3 },
-    "30199000156": { "stock": 854.6, "start": 149.58, "end": 780, "reach": 26.15 }
+    "30199000155": { "stock": 520.6, "supplyLimit": null, "start": 149.58, "end": 446, "reach": 26.3 },
+    "30199000156": { "stock": 854.6, "supplyLimit": null, "start": 149.58, "end": 780, "reach": 26.15 }
   },
   "defaults": {
     "hingeBottom": 57.5, "hingeTop": 57.5,
     "reverse": false, "automatic": true, "lift": 0,
-    "topGap": 2.65, "bottomGap": 2.65, "topExtra": 0, "bottomExtra": 0,
+    "topGap": 5, "bottomGap": 5, "topExtra": 0, "bottomExtra": 0,
     "topLength": 520.6, "bottomLength": 854.6,
     "sealTop": 4.92, "sealBottom": 4.92, "sealX": 0, "sealDepth": 10,
     "sealWidth": 32, "sealHeight": 14, "sealThickness": 10,
