@@ -50,6 +50,35 @@ class ControlsTests(unittest.TestCase):
             with self.assertRaises(Problem):
                 ctl.options(dict(raw,leaves=[dict(q,**{k:value})]))
 
+    def test_2519_inner_door_reuses_one_low_guide_and_checks_the_moving_clevis(self):
+        for hand in ("left", "right"):
+            spec = dict(fx.SPEC, width=600, height=800, depth=250, hinge=hand)
+            sheet = self.sample(spec, sensor=False, lift=False, light={"enabled": False})
+            sheet["stayRule"] = ctl.STAY
+            sheet["hingePlan"] = {"axis": {"edge": 9.05, "front": 7.9, "previewLimit": 90}}
+            core = sheet["structurePlan"]
+            core["config"]["controls"]["leaves"][0].update(
+                stopR1=True, pinStop=True, low=False, **ctl.stay_coordinates(ctl.STAY))
+            core["panels"]["brace"]["inset"] = ctl.STAY["braceInset"]
+            original = deepcopy(core["config"]["controls"])
+            self.assertNotIn("innerGuide", ctl.plan(sheet, core, [], [], []))
+            def trial(side):
+                sheet.setdefault("fixingPlan", {})["innerDoor"] = dict(
+                    complete=True, fits=True, postRule={"revision": 1},
+                    pivot=[35 if side == "left" else 565, 87],
+                    parts=[dict(kind="leaf", hand=side, bounds=[30,80,30,570,95,770])])
+                return ctl.plan(sheet, core, [], [], [])
+            allowed = trial("right" if hand == "left" else "left")
+            self.assertEqual(allowed["issues"], [])
+            self.assertEqual(allowed["sequence"]["outer"], 90)
+            self.assertEqual(allowed["innerGuide"], ctl.INNER_GUIDE)
+            self.assertEqual([(k["name"], k["perUnit"]) for k in allowed["kits"]],
+                             [(ctl.INNER_GUIDE["link"], 1), (ctl.INNER_GUIDE["name"], 1)])
+            blocked = trial(hand)["sequence"]
+            self.assertIn("限位器门座", blocked["issue"])
+            self.assertEqual(blocked["blockedAt"], 84)
+            self.assertEqual(original, core["config"]["controls"])
+
     def test_2519_generated_header_checks_real_fold_and_seat(self):
         leaf = dict(stop=True, stopR1=True, **ctl.stay_coordinates(ctl.STAY))
         for count in (1, 2):

@@ -282,7 +282,12 @@ def plan(sheet, manual=(), override=None, stock=None):
         issues.extend(faults)
     if groups["innerDoor"]:
         blocks = extra["interior"]["blocks"] if "interior" in extra else ae_interior.obstacles(spec, manual, t, stations, extra.get("outfit"), core)
-        inner = ae_inner_door.arrange(groups["innerDoor"], spec, config.get("innerDoor", ae_inner_door.DEFAULT),
+        default = ae_inner_door.DEFAULT
+        # The moving clevis sweeps across the inner return on the same hand.
+        # Only choose the opposite hinge for a new, unpositioned assembly.
+        if spec["model"] == "AE-101" and any(q.get("stopR1") for q in core.get("controls", {}).get("leaves", ())):
+            default = dict(default, hand="right" if spec.get("hinge") == "left" else "left")
+        inner = ae_inner_door.arrange(groups["innerDoor"], spec, config.get("innerDoor", default),
                                       stock, t, blocks, extra.get("interior"), sheet.get("innerPostRule"))
         extra["innerDoor"] = inner
         issues.extend(inner["issues"])

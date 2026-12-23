@@ -5,7 +5,7 @@ import {axisOf,frontOf,previewLimit} from "./hinge-layout";
 import type {Spec,Mount} from "./fitting-layout";
 
 export const fit=profile.controls.jointFit;
-export type Sequence={outer:number;minimum:number|null;inner:number;gap:number;issue:string};
+export type Sequence={outer:number;minimum:number|null;inner:number;gap:number;issue:string;blockedAt?:number};
 const gap=fit.clearance;
 type Rect=[number,number,number,number,number,number];
 const rad=Math.PI/180;
@@ -73,7 +73,7 @@ export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
     const parts=[box(2.5,0,w-2.5,17,axis,front,-angle),box(w-100,0,w-18,44,axis,front,-angle)];
     if(q.stop){
       const x=axis+q.pivot;
-      parts.push(box(x-19,t,x+27,t+31,axis,front,-angle));
+      parts.push(box(x-19,t,x+27,t+(q.stopR1?32:31),axis,front,-angle));
       if(s.height-drop(q)-1.7<Z+gap){
         const p=joint(s,q,angle),c=-Math.cos(p.yaw),sn=-Math.sin(p.yaw);
         parts.push([p.u+67*c,p.v+67*sn,75,9,c,sn]);
@@ -86,6 +86,7 @@ export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
   for(let i=0;i<=Math.ceil(end*2);i++){
     const d=Math.min(end,i/2),j=moving(d).findIndex(v=>overlaps(poses[0],v));
     if(j>=0){
+      output.blockedAt=0;
       output.issue="外门开至约 "+d+"° 时"+title(j)+"与内门间隙不足";
       return output;
     }
@@ -96,7 +97,9 @@ export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
     if(hit>=0){
       if(output.minimum===null){
         const obstacle=solids.findIndex(q=>overlaps(poses[hit],q));
-        output.issue="外门开至 "+end+"°，内门约 "+hit/2+"° 时受阻"+(obstacle>=start?" · "+title(obstacle):"");
+        output.blockedAt=hit/2;
+        const detail=obstacle>=start?title(obstacle):obstacle===2&&q.stopR1?"限位器门座，请将内门转轴换到对侧":"";
+        output.issue="外门开至 "+end+"°，内门约 "+hit/2+"° 时受阻"+(detail?" · "+detail:"");
       }
       break;
     }

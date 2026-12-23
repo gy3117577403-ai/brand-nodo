@@ -105,7 +105,7 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None,
     body = [(2.5,0,width-2.5,17), (width-100,0,width-18,44)]
     if q["stop"]:
         u = axis+q["pivot"]
-        body.append((u-19,thickness,u+27,thickness+31))
+        body.append((u-19,thickness,u+27,thickness+(32 if q.get("stopR1") else 31)))
     swept = [p for p in attachments if p[2]+3 < Z+GAP and p[3]+3 > z-GAP]
     start = len(body) + int(q["stop"] and spec["height"]-drop(q)-1.7 < Z+GAP)
 
@@ -127,6 +127,7 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None,
         for j, v in enumerate(moving(angle)):
             if overlaps(poses[0],v):
                 what = swept[j-start][5] if j >= start else "限位臂" if j==3 else "外门组件"
+                output["blockedAt"] = 0
                 output["issue"] = f"外门开至约 {angle:g}° 时{what}与内门间隙不足"
                 return output
     # Lowest safe half-degree stop continuously reachable from the target.
@@ -137,7 +138,9 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None,
         if clash is not None:
             if output["minimum"] is None:
                 j = next(i for i,v in enumerate(parts) if overlaps(poses[clash],v))
-                output["issue"] = f"外门开至 {end:g}°，内门约 {clash/2:g}° 时受阻" + (" · "+swept[j-start][5] if j>=start else "")
+                output["blockedAt"] = clash/2
+                detail = swept[j-start][5] if j>=start else "限位器门座，请将内门转轴换到对侧" if j==2 and q.get("stopR1") else ""
+                output["issue"] = f"外门开至 {end:g}°，内门约 {clash/2:g}° 时受阻" + (" · "+detail if detail else "")
             break
         output["minimum"] = angle
     return output

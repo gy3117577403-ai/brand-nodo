@@ -34,8 +34,8 @@ export function headerSection(t:number){
 // The whole moving linkage passes under the front return. Its pivot pin
 // is higher than the arm. The fixed block bears on the rear of the web.
 export function stayHeaderIssue(dual:boolean,t:number,down:number,back:number,
-                                height:number,cabinet?:MeshData){
-  const front=back-fit.staySeatHalf,seatTop=profile.stayRule.top-fit.staySeatTopOffset;
+                                height:number,cabinet?:MeshData,guide?:typeof profile.innerDoor.guide){
+  const front=back-(guide?guide.depth/2:fit.staySeatHalf),seatTop=guide?t:profile.stayRule.top-fit.staySeatTopOffset;
   const pinTop=down-fit.stayPinRise;
   const eps=1e-4;
   if(cabinet){

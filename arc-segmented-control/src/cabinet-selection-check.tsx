@@ -197,7 +197,10 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   }
   if(input.entry.stay){
     const r=input.entry.stay,core=sheet.structurePlan,c=core?.controls;
-    const parts=c?.kits.filter(k=>k.name===r.name);
+    const parts=c?.kits.filter(k=>k.name===(c.innerGuide?.link??r.name));
+    if(c?.innerGuide&&(!sheet.fixingPlan?.innerDoor?.complete||qty!==1||
+       c.kits.filter(k=>k.name===c.innerGuide?.name&&k.perUnit===1).length!==1||c.kits.some(k=>k.name===r.name)))
+      problems.add("请核对内门与低矮导向座的联动用量。");
     if(!c||sheet.stayRule?.revision!==r.revision||selected||installed.length||
        c.config.leaves.length!==qty||c.config.leaves.some(v=>!v.stopR1||!v.stop||v.angle!==r.angle)||
        c.leaves.some(v=>v.limit!==r.angle)||parts?.length!==1||parts[0].perUnit!==qty)
