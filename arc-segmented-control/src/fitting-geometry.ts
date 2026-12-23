@@ -19,6 +19,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { splitReturns } from "./hinge-geometry";
 import { axisOf, frontOf } from "./hinge-layout";
 import {mounting,posts,socket} from "./structure-geometry";
+import {headerSection,headerTangent} from "./header-section";
 import { axialPosition, foamPath, walkFoam, lapEnd, lapInset, rodGuide, type LinkSettings } from "./ae-linkage";
 import { panelSize, sideReturn, type Hand, type MeshData, type Mount, type Size, type Spec } from "./fitting-layout";
 
@@ -67,6 +68,29 @@ function geometry(part: MeshData["parts"][number], rod?:Mount) {
 
 const shell = "#d9e1e9", cover = "#eef2f5", fold = "#c9d4df", dark = "#596b7b", rail = "#aab9c7";
 
+// Keep the full formed section, including the mitres at the two side returns.
+function singleHeader(width:number,height:number,wrap:number,t:number){
+  const points:number[]=[],indices:number[]=[];
+  const quad=(a:number,b:number,c:number,d:number)=>indices.push(a,c,b,a,d,c);
+  for(const {cut,outer,inner} of headerSection(t)){
+    const i=points.length/3,left=cut+wrap-1.5;
+    for(const x of [left,width-left])for(const [y,down] of [outer,inner])
+      points.push(x,y,height-down);
+    if(i){
+      quad(i-4,i-2,i+2,i);
+      quad(i-3,i+1,i+3,i-1);
+      quad(i-4,i,i+1,i-3);
+      quad(i-2,i-1,i+3,i+2);
+    }
+  }
+  const j=points.length/3-4;
+  quad(0,1,3,2);quad(j,j+2,j+3,j+1);
+  const g=new T.BufferGeometry();
+  g.setAttribute("position",new T.Float32BufferAttribute(points,3));
+  g.setIndex(indices);g.computeVertexNormals();
+  return g;
+}
+
 // Lightweight folded profiles for interactive dimensions when there is no matching archived CAD mesh.
 function previewBody(root: T.Group, spec: Spec, linked=false) {
   const { width: w, height: h, depth: d } = spec;
@@ -75,15 +99,16 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
   if(vent||spec.bodyCuts?.some(h=>h.face==="back"))wrapPanel(root,spec,"back",t,shell);
   else plate(root, [w/2,d-t/2,h/2], [w,t,h], shell).userData.surface="back";
   for (const s of [0,1]) {
-    const gauge=spec.frameGauge??1.5,cap=spec.structure?.panel[s?"top":"bottom"]??2;
+    const singleTop=!!s&&spec.model==="AE-101";
+    const gauge=spec.frameGauge??1.5,cap=spec.structure?.panel[s?"top":"bottom"]??(singleTop?gauge:2);
     const x = s ? w-t/2 : t/2, z = s ? h-cap/2 : cap/2;
     if(vent)wrapPanel(root,spec,s?"right":"left",t,shell);
     else plate(root, [x, d/2+10, h/2], [t,d-20,h], shell).userData.surface=s?"right":"left";
     const face=s?"top":"bottom";
     const cuts=[...spec.bodyCuts??[],...spec.structure?.entry?.holes??[]].filter(q=>q.face===face);
     if(!s&&spec.structure?.entry?.standard)floorSkin(root,spec,spec.structure.entry);
-    else if(cuts.length){
-      const shape=piercedPanel(w-2*t,d-t-22.6,cap,spec.model==="AE-101"&&spec.hinge==="right",cuts);
+    else if(cuts.length||singleTop){
+      const shape=piercedPanel(w-2*t,d-t-.1-headerTangent,cap,spec.model==="AE-101"&&spec.hinge==="right",cuts);
       shape.rotateX(Math.PI/2);
       const mesh=body(root,shape,cover,.24);
       mesh.position.set(t,d-t-.1,s?h-cap:0);
@@ -93,13 +118,16 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
     const edgeStart=root.children.length;
     if(!linked)plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
     const capStart=root.children.length;
-    if(dual)socket(root,spec,dual,!!s);
+    if(singleTop)body(root,singleHeader(w,h,t,cap),fold,.34);
+    else if(dual)socket(root,spec,dual,!!s);
     else plate(root, [w/2,21,s ? h-12 : 12],[w-44,2,24], fold);
     for(const f of sideReturn(w,gauge,!!s)){
       plate(root,[f.x,f.y,h/2],[f.w,f.d,h-(f.angle?43:39)],f.angle?shell:cover).rotation.z=f.angle;
     }
-    if(!dual)plate(root, [w/2,16,s ? h-22 : 22],[w-42,11,2], cover);
-    if(!dual)plate(root, [w/2,11,s ? h-26 : 26],[w-42,2,9], shell);
+    if(!dual&&!singleTop){
+      plate(root, [w/2,16,s ? h-22 : 22],[w-42,11,2], cover);
+      plate(root, [w/2,11,s ? h-26 : 26],[w-42,2,9], shell);
+    }
     for(let i=edgeStart;i<root.children.length;i++){
       const obj=root.children[i];
       const horizontal=i>=capStart&&Math.abs(obj.position.z-h/2)>1;

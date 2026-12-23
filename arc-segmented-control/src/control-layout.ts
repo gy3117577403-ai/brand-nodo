@@ -7,6 +7,7 @@ import {transmission,mainFace} from "./panel-layout";
 import {axisOf,frontOf,type Angles} from "./hinge-layout";
 import type {CabinetHole} from "./engineering-api";
 import type {Sheet} from "./bom-data";
+import {stayHeaderIssue} from "./header-section";
 
 export const rule=profile.controls;
 export const refs={stop:"2519.000",sensor:"JN-ATT-009-LIMIT",bracket:"FJ.JP.XCZJ.30",
@@ -202,7 +203,8 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
         check(title+"限位座",axis+l.pivot+4,h-l.down-20,23,17,true);
         if(Math.abs((base?.panels?.brace.inset??stay.braceInset)-stay.braceInset)>.01)warn(title+"限位座与铰链侧弯角件孔位不符");
         if(Math.abs(axis-stay.axis)>.001||Math.abs(mechanism(s,l,l.angle).span-stay.slot[1])>.5)warn(title+"限位臂无法对准 90° 止位孔");
-        if(l.down-1.5<22||top>2)warn(title+"限位器与顶框净空不足");
+        const conflict=stayHeaderIssue(!singles(s),top,l.down,l.back,h);
+        if(conflict)warn(title+conflict);
       }else if(l.low){
         if(!singles(s))warn("低矮导向座仅用于单门");
         check(title+"限位座",axis+l.pivot+4,h-drop(l)-20,23,17);

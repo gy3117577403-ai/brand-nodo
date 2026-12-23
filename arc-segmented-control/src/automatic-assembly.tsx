@@ -313,11 +313,11 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   useEffect(()=>{
     if(!workflow||!engineering||refreshing||status||position.active)return;
     const timer=window.setTimeout(()=>{
-      const notes=inspectCabinet(sheet,plan,manualHoles??savedHoles).notes;
+      const notes=inspectCabinet(sheet,plan,manualHoles??savedHoles,cabinet).notes;
       workflow.report(notes,projectCatalog);fit.settle(sheet);
     },180);
     return ()=>window.clearTimeout(timer);
-  },[sheet,refreshing,status,reviewOpen,projectCatalog,position.active]);
+  },[sheet,refreshing,status,reviewOpen,projectCatalog,position.active,cabinet]);
   useEffect(()=>{
     const q=workflow?.next;
     if(!q||q.fit||refreshing||status||q.go==="board"||q.go==="audit")return;

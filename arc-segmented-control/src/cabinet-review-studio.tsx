@@ -125,7 +125,7 @@ export function ReviewStudio(props:Props){
   // The saved CAD mesh already contains its cuts. Only the report needs those coordinates.
   const sheet=source??data?.sheet,manual=props.manual??props.savedHoles??noManual;
   const plan=useMemo(()=>props.plan??(sheet?planAssembly(sheet,records):undefined),[props.plan,records,sheet]);
-  const report=useMemo(()=>sheet&&plan?inspectCabinet(sheet,plan,manual):undefined,[sheet,plan,manual]);
+  const report=useMemo(()=>sheet&&plan?inspectCabinet(sheet,plan,manual,props.cabinet):undefined,[sheet,plan,manual,props.cabinet]);
   const spec=plan?.spec??s,mounts=plan?.mounts??[];
   const {assets,errors,reload}=useAssemblyMeshes(mounts);
   const refs=useReferences(tab==="sample");

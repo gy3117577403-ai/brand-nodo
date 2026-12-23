@@ -1,4 +1,5 @@
 import * as T from "three";
+import {doubleHeaderDrop} from "./header-section";
 import {RoundedBoxGeometry} from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type {Spec,Size} from "./fitting-layout";
 import {opening} from "./fitting-panel";
@@ -93,7 +94,8 @@ export function socket(root:T.Group,s:Spec,p:Structure,upper:boolean,span=s.widt
   const {width:w,height:h}=s,t=upper?p.panel.top:p.panel.bottom;
   const y=slot.front,mid=w/2,side=upper?-1:1,z=(v:number)=>upper?h-v:v;
   const face=new T.Shape();
-  face.moveTo(-span/2,0);face.lineTo(span/2,0);face.lineTo(span/2,22);face.lineTo(-span/2,22);face.closePath();
+  const depth=upper?doubleHeaderDrop:22;
+  face.moveTo(-span/2,0);face.lineTo(span/2,0);face.lineTo(span/2,depth);face.lineTo(-span/2,depth);face.closePath();
   const a=slot.width/2,b=slot.height/2,c=slot.base;
   const hole=new T.Path();
   hole.moveTo(-a,c-b);hole.lineTo(-a,c+b);hole.lineTo(a,c+b);hole.lineTo(a,c-b);hole.closePath();
@@ -102,10 +104,10 @@ export function socket(root:T.Group,s:Spec,p:Structure,upper:boolean,span=s.widt
   panel.userData.feature=upper?"slot-top":"slot-bottom";
   panel.rotation.x=Math.PI/2;panel.scale.y=side;
   const front=slot.tip+1.5-t;
-  box(root,[mid,(front+y)/2,z(22-t/2)],[span,y-front,t],steel,"slot");
+  box(root,[mid,(front+y)/2,z(depth-t/2)],[span,y-front,t],steel,"slot");
   for(const n of [-1,1]){
     const width=(span-slot.relief)/2,x=mid+n*(slot.relief+width)/2;
-    box(root,[x,(front+11)/2,z(22-t/2)],[width,front-11,t],steel,"slot");
+    box(root,[x,(front+11)/2,z(depth-t/2)],[width,front-11,t],steel,"slot");
     box(root,[x,(11+5.7)/2,z(18.45)],[width,8.2,t],base,"slot").rotation.x=side*Math.PI/4;
   }
 }

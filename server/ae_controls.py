@@ -15,6 +15,56 @@ from workspace_common import encoded, need
 
 PROFILE = AE_PROFILE["controls"]
 STAY = AE_PROFILE["stayRule"]
+HEADER = AE_PROFILE["headerFit"]
+FRONT = AE_PROFILE["structure"]["slot"]["front"]
+
+
+class StayInterference(ValueError):
+    """A generated top must clear the moving pin as well as the slotted arm."""
+
+
+def header_issue(dual, thickness, leaf, points=None, height=0):
+    pin = leaf["down"] - HEADER["stayPinRise"]
+    seat = leaf["back"] - HEADER["staySeatHalf"]
+    ceiling = STAY["top"] - HEADER["staySeatTopOffset"]
+    eps = 1e-4
+    if points is not None:
+        # Same coordinates as the browser. Only the front return is relevant.
+        limit = FRONT + HEADER["crownRadius"]
+        edge = [(y, height-z) for _, y, z in points if y <= limit + eps]
+        if not edge:
+            return "缺少上框截面，无法核对门限位器"
+        drop = max(z for _, z in edge)
+        if any(y > seat+eps and ceiling+eps < z < ceiling+HEADER["staySeatHeight"]-eps for y, z in edge):
+            return "限位器上座与顶板折弯干涉"
+    else:
+        drop = HEADER["doubleDrop"] if dual else HEADER["bendCenter"] + HEADER["returnRadius"] + thickness
+    if drop > pin + eps:
+        return "门限位器开合与上框折边干涉"
+    if thickness > 2 or FRONT + thickness > seat + eps or thickness > ceiling + eps:
+        return "限位器上座与顶板折弯干涉"
+    return ""
+
+
+def verify_stay_header(model, request):
+    core = request.get("structurePlan") or {}
+    controls = core.get("controls") or {}
+    leaves = controls.get("config", {}).get("leaves", ())
+    for i, leaf in enumerate(leaves):
+        if not (leaf.get("stop") and leaf.get("stopR1")):
+            continue
+        top = next((p for p in model["parts"] if p.get("id") == "top"), None)
+        if not top or not top.get("vertices"):
+            raise StayInterference("缺少顶板模型，无法核对门限位器。")
+        vertices = top["vertices"]
+        if not isinstance(vertices[0], (list, tuple)):
+            vertices = zip(*[iter(vertices)] * 3)
+        dual = len(leaves) == 2
+        error = header_issue(dual, top.get("thickness") or core["panel"]["top"], leaf,
+                             vertices, model["dimensions"]["height"])
+        if error:
+            title = ("右门" if i == 0 else "左门") if dual else "门板"
+            raise StayInterference(title + error + "，请复核上框与限位器。")
 
 
 def stay_coordinates(rule):
@@ -235,8 +285,9 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                     issue(title+"限位座与铰链侧弯角件孔位不符")
                 if abs(axis-STAY["axis"])>.001 or abs(arm(q,t,q["angle"],front)-STAY["slot"][1])>.5:
                     issue(title+"限位臂无法对准 90° 止位孔")
-                if down-1.5<22 or top>2:
-                    issue(title+"限位器与顶框净空不足")
+                error=header_issue(dual,top,q)
+                if error:
+                    issue(title+error)
             elif q.get("low"):
                 need(not dual, "低矮导向座仅用于单门。")
                 check(title+"限位座",axis+q["pivot"]+4,h-down-20,23,17)
