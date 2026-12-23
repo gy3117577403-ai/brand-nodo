@@ -62,6 +62,13 @@
     "locateOnly":{"code":"FJ.A4","version":2,"size":[270,230,30],"slot":[11,7]},
     "count":4,"bore":5.5
   },
+  "railRule": {
+    "family":"ae/inside/depth-rail", "revision":1, "name":"AE 箱深度扩展轨", "modelVersion":1,
+    "scopes":["AE-101:left","AE-101:right","AE-202"], "faces":["left","right","top","bottom"],
+    "deduct":23, "front":21.5, "rear":1.5, "clamp":13.38, "sideOffset":75,
+    "lengths":[187,227,277,327], "railPlane":18.5, "rearStart":27.12, "rearWidth":27.5,
+    "lampCount":2, "lampHalfSpan":90, "pending":["夹紧端","灯夹","开关支架固定方式"]
+  },
   "interior": {
     "strip": "FJ.AE.AZT.477", "lamp": "FJ.AE.DZJ.400.60",
     "rails": {"FJ.AE.KZG.187":187, "FJ.AE.KZG.227":227, "FJ.AE.KZG.277":277, "FJ.AE.KZG.327":327},

@@ -20,6 +20,7 @@ import { partLabels } from "./part-labels";
 
 import {tubeId} from "./assembly-structure";
 import {foamId} from "./cabinet-foam";
+import {rails} from "./interior-layout";
 import {plateId} from "./cabinet-plate";
 import {stripId} from "./assembly-structure";
 import {braceId} from "./cabinet-brace";
@@ -131,7 +132,7 @@ export function CabinetParts({ joint, foam, brace, strip, plate, wall, lifting, 
       onClick={event => {
         opener.current=event.currentTarget;
         if("part" in value&&value.part.id===tubeId&&editing&&pickerProject&&!disabled)openPicker("auxiliary",value.part);
-        else if("part" in value&&(value.part.id===plateId||value.part.id===stripId||value.part.id===braceId||value.part.id===foamId)&&editing&&pickerProject&&!disabled)openPicker("accessory",value.part);
+        else if("part" in value&&(rails[value.part.code]||value.part.id===plateId||value.part.id===stripId||value.part.id===braceId||value.part.id===foamId)&&editing&&pickerProject&&!disabled)openPicker("accessory",value.part);
         else setSelection(value);
       }}>
       <span><strong>{name}</strong>

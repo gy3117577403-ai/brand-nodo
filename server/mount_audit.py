@@ -24,8 +24,8 @@ def sizes(item, scope, case):
     if code==ae_outfit.CODES["cover"]:
         pairs=[(600,800,350),(800,1000,400)]
     if code.startswith("FJ.AE.KZG.") and code.split(".")[-1].isdigit():
-        depth=max(300,int(code.split(".")[-1])+100)
-        pairs=[(w,h,depth+i*100) for i,(w,h,_) in enumerate(pairs)]
+        depth=int(code.split(".")[-1])+23
+        pairs=[(w,h,depth) for w,h,_ in pairs]
     dims=[dict(width=w,height=h,depth=d) for w,h,d in pairs]
     rule=case.get("active",{}).get("profile")
     if rule:

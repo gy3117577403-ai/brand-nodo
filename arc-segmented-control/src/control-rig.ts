@@ -1,3 +1,4 @@
+import {railRule} from "./interior-layout";
 import * as T from "three";
 import type {Spec,MeshData} from "./fitting-layout";
 import {panelSize} from "./fitting-layout";
@@ -201,7 +202,7 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
     const {x,y,reuse}=plan.support,spot:Spot={item:"light",index:0};
     const group=mount(root,[x,y,top],spot);
     group.name="light";
-    const mountDepth=lamp.mount==="weld"?20:lamp.mount==="rail"?24.62:10;
+    const mountDepth=lamp.mount==="weld"?20:lamp.mount==="rail"?railRule.railPlane:10;
     const depth=mountDepth+(lamp.drop??4);
     if(!reuse||detail){
       if(lamp.mount==="weld"&&assets.holder){

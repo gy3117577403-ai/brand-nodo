@@ -121,7 +121,7 @@ function Editor({records,close,start,sheet,apply,positionOnly,current,assembly,s
   const face=part?.position.face??emptyFace??"left";
   const limits=plan.zones[face];
   const allRails=Object.keys(rails).filter(code=>material(code));
-  const longest=allRails.sort((a,b)=>rails[b]-rails[a]).find(code=>rails[code]<=limits.clear);
+  const longest=allRails.find(code=>rails[code]===limits.recommended);
   const isRail=!!part&&!!rails[part.code];
   const activePair=part?.position.pair;
   const editable=!sheet||!!apply;
@@ -252,7 +252,7 @@ function Editor({records,close,start,sheet,apply,positionOnly,current,assembly,s
               select={select} open={false} setOpen={()=>{}} compact automatic
               insideView={{face,flat,plan}} onFlat={setFlat} onInside={tools?drag:undefined}
               onFace={v=>{if(faces.includes(v as Face))switchFace(v as Face);}}/>
-            <div className="inside-chip">{faceNames[face]} · 净深 <strong>{limits.clear}</strong> mm</div>
+            <div className="inside-chip">{faceNames[face]} · {isRail?"轨长":"净深"} <strong>{isRail?rails[entryCode]:limits.clear}</strong> mm</div>
             {loading&&<div className="fit-wait" role="status">正在装配…</div>}
             <span className="fit-hint"><Move/>{!editable?(flat?"拖动画面 · 滚轮缩放":"拖动旋转 · 滚轮缩放"):!entries.length?"选择安装面，再添加物料":
               note||"拖动零件 · Alt 取消吸附 · 方向键微调"}</span>
@@ -289,7 +289,7 @@ function Editor({records,close,start,sheet,apply,positionOnly,current,assembly,s
               </div>
               {isRail&&<div className="outfit-faces" role="group" aria-label="扩展轨长度">
                 {Object.keys(rails).map(code=><button key={code} type="button"
-                  aria-pressed={code===entryCode} disabled={!material(code)||!allowParts}
+                  aria-pressed={code===entryCode} disabled={code!==longest||!material(code)||!allowParts}
                   onClick={()=>swap(code)}>{rails[code]}</button>)}
               </div>}
             </div>}
@@ -298,7 +298,7 @@ function Editor({records,close,start,sheet,apply,positionOnly,current,assembly,s
                 {tools?<Value key={active+"u"} label={side(face)?"中心距柜底":"中心距左边"} value={part.u} min={0}
                   max={side(face)?spec.height:spec.width} change={u=>move(active,{...part.position,across:mm(u-mid(limits))})}/>:<b>{part.u}</b>}mm</label>
               <label className="outfit-number">中心距柜前
-                {tools?<Value key={active+"y"} label="中心距柜前" value={part.y} min={0} max={spec.depth}
+                {tools&&!isRail?<Value key={active+"y"} label="中心距柜前" value={part.y} min={0} max={spec.depth}
                   change={y=>move(active,{...part.position,along:mm(y-depthMid(limits))})}/>:<b>{part.y}</b>}mm</label>
               <div className="inside-fasten"><i/>{part.code===kit.lamp?"固定点距 367 mm · 焊钉待核":isRail?
                 "夹紧端朝门 · 孔距 25 mm":"长圆孔距 461 mm · 不开新孔"}</div>

@@ -145,10 +145,10 @@ test("单门左右开按方向、材质和适用范围判断，双门不沿用�
   assert.equal(single(make(outfitCodes.base),{model:"AE-202"}).state,"不适用");
 });
 
-test("净深不足时列出超限量，改深度重算",()=>{
+test("柜深精确匹配扩展轨，改深度重算",()=>{
   const rail=make("FJ.AE.KZG.277");
   assert.equal(single(rail).state,"尺寸不符");
-  assert.match(single(rail).reason,/50 mm/);
+  assert.match(single(rail).reason,/L227/);
   assert.equal(single(rail,{dimensions:{...draft.dimensions,depth:"300"}}).state,"可试装");
 });
 

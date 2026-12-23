@@ -282,7 +282,7 @@ def plan(sheet, manual=(), override=None, stock=None):
         layout = ae_crossbars.arrange(groups["crossbars"], spec, config.get("crossbars", {}), stock, t, extra, manual)
         extra["crossbars"] = layout
         issues.extend(layout["issues"])
-    issues.extend(ae_structure.clearance(spec, core, gauge, extra, t))
+    issues.extend(ae_structure.clearance(spec, core, gauge, extra, t, studs))
     # A conflicting group is never sent to the CAD worker as a partial set of holes.
     return dict(settings=config, wrap=t, top=top, stations=stations, **extra,
                 holes=[] if issues else openings.normalize(holes), issues=list(dict.fromkeys(issues)))

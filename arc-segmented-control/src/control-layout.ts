@@ -1,3 +1,4 @@
+import {lampRow,railLength} from "./interior-layout";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {panelSize,type Spec,type Hand,type Mount} from "./fitting-layout";
 import {sequence,bridge,fit,drop,switchZ,movingBands,type Sequence} from "./door-motion";
@@ -138,7 +139,7 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
   }
   function reserve(name:string,x:number,y:number,a:number,b:number,depth:number,ignore:typeof list=[]){
     const near=(u:number,v:number,dx:number,dy:number)=>Math.abs(x-u)*2<a+dx&&Math.abs(y-v)*2<b+dy;
-    if(x-a/2<wrap||x+a/2>w-wrap||y-b/2<20||y+b/2>d-26)warn(name+"超出顶部净空");
+    if(x-a/2<wrap||x+a/2>w-wrap||y-b/2<20||y+b/2>d-(name==="灯用扩展轨"?profile.railRule.rear:26))warn(name+"超出顶部净空");
     for(const block of volumes)if(!(name==="照明灯"&&block.name==="灯用扩展轨")&&near(block.x,block.y,block.a,block.b))warn(name+"与"+block.name+"重叠");
     for(const m of mounts){
       if(m.fix?.kind==="ring"&&near(m.x,m.fix.y,50,50))warn(name+"与吊环加强板重叠");
@@ -257,18 +258,18 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     const mode=lights.mount;
     const found=list.filter(p=>p.position.face==="top"&&(mode==="rail"?p.code in profile.interior.rails:p.code===(mode==="strip"?refs.strip:refs.holder))).slice(0,mode==="rail"?2:1);
     const average=(k:"u"|"y")=>found.reduce((sum,t)=>sum+t[k],0)/found.length;
-    const x=found.length?average("u"):w/2+lights.offset,y=found.length?average("y"):lights.at*d/100;
+    const x=found.length?average("u"):w/2+lights.offset,y=mode==="rail"?lampRow(d,lights.at*d/100):found.length?average("y"):lights.at*d/100;
     support={x:fixed(x),y:fixed(y),reuse:!!found.length};
     if(mode==="rail"&&found.length===1)warn("顶部扩展轨需成对支承");
     if(mode==="weld")for(const j of [-1,1])mark("灯支架",x+j*profile.interior.lampPitch/2,y+13.75);
     const [length,depth,height]=lights.original?rule.lightSize:[lights.length,32,24];
     if(mode==="rail"){
-      const long=Math.max(0,...Object.values(profile.interior.rails).filter(v=>v<=d-50));
-      const span=Math.min(90,(length-36)/2),mid=(d-5)/2;
+      const long=railLength(d);
+      const span=Math.min(profile.railRule.lampHalfSpan,(length-36)/2),mid=profile.railRule.front+long/2;
       if(found.length){
         support.rails=found.map(p=>({x:p.u,y:p.y,length:p.size[1]}));
         if(found.some(p=>Math.abs(p.u-x)+12>length/2||Math.abs(p.y-y)+16>p.size[1]/2))warn("灯具未搭接两根扩展轨");
-      }else if(!long)warn("柜内净深不足，放不下顶部扩展轨");
+      }else if(!long)warn("该柜深无 D−23 标准扩展轨");
       else{
         support.rails=[-1,1].map(i=>({x:fixed(x+span*i),y:mid,length:long}));
         if(Math.abs(mid-y)+16>long/2)warn("照明灯超出扩展轨支承范围");

@@ -96,10 +96,9 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
     if(!eligible(rule,spec))return issue("尺寸不符","当前宽、高或深度超出了该物料的安装规则范围。");
   }
   if(insideModel(p) && rails[code]){
-    const side=zone(spec,"left").clear, top=zone(spec,"top").clear;
-    if(rails[code]>Math.max(side,top))
-      return issue("尺寸不符","轨长 "+rails[code]+" mm，侧面净深 "+side+" mm，顶底净深 "+top+" mm。超过最大可用净深 "+
-        +Number((rails[code]-Math.max(side,top)).toFixed(2))+" mm。");
+    const len=zone(spec,"left").recommended;
+    if(!len)return issue("尺寸不符","柜深 "+spec.depth+" mm 无 D−23 标准扩展轨。");
+    if(rails[code]!==len)return issue("尺寸不符","柜深 "+spec.depth+" mm 需 L"+len+" 扩展轨。");
   }
   if(crossCodes.includes(code) && !p.fitting.revision && spec.width<cross.width+2*(spec.frameGauge??0))
     return issue("尺寸不符","柜内净宽不足以容纳 "+cross.width+" mm 横装件。");
@@ -108,7 +107,7 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
   if(innerModel(p) && code!==inner.codes.leaf && !present(inner.codes.leaf))
     return issue("缺少配套","请先选内门板，试装时将同时核对两款立柱。",inner.codes.leaf);
   if(code===plateCode)return issue("随件配套","吊环加强板由采购件中的 M12 吊环自动带入。");
-  return issue("可试装", rails[code] ? "侧面净深 "+zone(spec,"left").clear+" mm，顶底净深 "+zone(spec,"top").clear+" mm。" : "");
+  return issue("可试装", rails[code] ? "柜深 − 23 mm · 左右侧、顶底可选" : "");
 }
 
 export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:CabinetDraft, replacing?:string,

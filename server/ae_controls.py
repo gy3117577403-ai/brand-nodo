@@ -7,6 +7,7 @@ import json
 from math import sin, cos, hypot, radians, ceil
 
 import ae_interior
+import ae_rails
 import ae_door_motion as motion
 from material_fittings import AE_PROFILE
 import engineering_hole_checks as hole_checks
@@ -157,7 +158,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
     blocks=ae_interior.obstacles(spec,manual,wrap,fixture.get("stations",()),fixture.get("outfit"))
     def reserve(name,x,y,a,b,height,ignore=()):
         bounds=[x-a/2,y-b/2,h-top-height,x+a/2,y+b/2,h-top]
-        if bounds[0]<wrap or bounds[3]>w-wrap or bounds[1]<20 or bounds[4]>d-26:
+        if bounds[0]<wrap or bounds[3]>w-wrap or bounds[1]<20 or bounds[4]>d-(ae_rails.RULE["rear"] if name=="灯用扩展轨" else 26):
             issue(name+"超出顶部净空")
         for k in blocks:
             if k["face"]=="top" and abs(k["u"]-x)<(a+k["a"])/2 and abs(k["y"]-y)<(b+k["b"])/2:
@@ -326,11 +327,14 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
             y=sum(v["y"] for v in reuse)/len(reuse)
         elif mode!="rail":
             mounts["灯支架 "+LAMP if mode=="weld" else "安装条 "+STRIP]+=1
+        if mode=="rail":
+            y=ae_rails.lamp_row(d, d*lamp["at"]/100)
+            notes.extend(t+"待核" for t in ae_rails.RULE["pending"])
         support=dict(x=round(x,4),y=round(y,4),reuse=bool(reuse))
         if mode=="weld":
             for sign in (-1,1):
                 weld("灯支架",x+sign*AE_PROFILE["interior"]["lampPitch"]/2,y+13.75)
-        else:
+        elif mode!="rail":
             notes.append(name+"固定配合待核，不另焊顶板")
         length,depth,height=PROFILE["lightSize"] if lamp["original"] else (lamp["length"],32,24)
         if mode=="rail":
@@ -340,12 +344,14 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 if any(abs(p["u"]-x)+12>length/2 or abs(p["y"]-y)+16>p["size"][1]/2 for p in reuse):
                     issue("灯具未搭接两根扩展轨")
             elif not rail:
-                issue("柜内净深不足，放不下顶部扩展轨")
+                issue("该柜深无 D−23 标准扩展轨")
+            elif sheet.get("railRule"):
+                issue("照明灯缺少配套的顶部扩展轨，请核对规则库")
             else:
-                span,mid=min(90,(length-36)/2),(d-5)/2
+                # Unregistered catalogues retain the legacy reference kit, never claim real SKUs.
+                span=min(ae_rails.RULE["lampHalfSpan"],(length-36)/2)
+                mid=ae_rails.RULE["front"]+rail/2
                 support["rails"]=[dict(x=round(x+i*span,4),y=mid,length=rail) for i in (-1,1)]
-                if abs(mid-y)+16>rail/2:
-                    issue("照明灯超出扩展轨支承范围")
                 for r in support["rails"]:
                     reserve("灯用扩展轨",r["x"],mid,35,rail,25)
                 mounts[f"顶部扩展轨 L{rail:g}（推荐待核）"]+=2

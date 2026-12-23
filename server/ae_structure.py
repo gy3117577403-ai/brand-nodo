@@ -5,6 +5,8 @@ import ae_outfit
 import ae_mount
 import ae_panels
 import ae_controls
+import ae_rails
+import ae_interior
 import ae_entry
 import ae_fastening
 import engineering_openings as openings
@@ -122,7 +124,7 @@ def plate_bounds(spec, config, gauge):
     return keep
 
 
-def clearance(spec, config, gauge, groups, wrap):
+def clearance(spec, config, gauge, groups, wrap, positions=()):
     w = spec["width"]
     keep = plate_bounds(spec, config, gauge)
     y, z = SIZE["front"]+config["earthFront"], config["earthBase"]
@@ -130,7 +132,14 @@ def clearance(spec, config, gauge, groups, wrap):
         for item in groups.get(key,{}).get("parts",[]):
             for a in [item["bounds"],*item.get("supports",())]:
                 name = item.get("name") or item["code"]
-                if any(all(min(a[k+3], b[k+3])-max(a[k], b[k])>.005 for k in range(3)) for b in keep):
+                if item.get("code") in ae_rails.LENGTHS:
+                    prefix = f'{name} · {ae_interior.FACES[item["position"]["face"]]}第 {item["index"]+1} 根'
+                    depth = ae_rails.plate_penetration(spec,item,keep)
+                    if depth>.005:
+                        yield f"{prefix}与安装板或折边重叠 {depth:g} mm"
+                    if ae_rails.stud_conflict(spec,item,positions):
+                        yield prefix+"与安装板 M8 螺柱重叠"
+                elif any(all(min(a[k+3], b[k+3])-max(a[k], b[k])>.005 for k in range(3)) for b in keep):
                     yield name+"与安装板或折边重叠"
                 if ((a[0]<wrap+14 or a[3]>w-wrap-14) and a[1]<y+5 and a[4]>y-5 and a[2]<z+5 and a[5]>z-5
                         and "接地螺柱" not in item.get("issue","")):

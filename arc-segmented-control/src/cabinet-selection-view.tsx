@@ -1,3 +1,4 @@
+import {RailPanel,railSettings} from "./cabinet-rail-panel";
 import {parameter} from "./assembly-mass";
 import {SelectionFacts} from "./assembly-facts";
 import {tubeId} from "./assembly-structure";
@@ -58,6 +59,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const [stripRows,setStripRows]=useState<number[][]>();
   const [braceEdit,adjustBrace]=useState<BraceEdit>();
   const [wallEdit,setWallEdit]=useState<WallDirection>();
+  const [railIndex,pickRail]=useState(0);
   const [postDraft,setPostDraft]=useState<Fixing>();
   useUpdateGuard("picker",()=>!visible||testing||chosen||postDraft||submitted||disabled||detail
     ? {hold:"新版就绪，完成选配后更新"}
@@ -81,9 +83,11 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const previousDirection=draft.parts.some(p=>wallCodes.includes(p.code))?draft.fixingSettings?.wallDirection:undefined;
   const wallDirection=selected?.wall?(wallEdit??previousDirection??"vertical"):undefined;
   const directionChanged=!!selected?.wall&&!!selected.installed&&wallDirection!==(previousDirection??"vertical");
+  const railEdit=useMemo(()=>selected&&rails[selected.p.code]&&!quantityIssue?
+    railSettings(selected.p.code,qty,draft,sheet,postDraft):undefined,[selected,qty,quantityIssue,draft,sheet,postDraft]);
   const input=useMemo(()=>visible && staged && testing && selected && !quantityIssue && records
-    ?{entry:selected,plateEdit,stripRows:activeRows,wallDirection,qty,replaceId:replace,records,source:{project,draft},baseline:sheet,postDraft,jointTube,restoreFoam,braceEdit:validBrace}:undefined,
-    [visible,staged,testing,selected,plateEdit,activeRows,wallDirection,quantityIssue,qty,replace,records,project,draft,sheet,postDraft,validBrace,jointTube,restoreFoam]);
+    ?{entry:selected,plateEdit,stripRows:activeRows,wallDirection,qty,replaceId:replace,records,source:{project,draft},baseline:sheet,postDraft:railEdit??postDraft,jointTube,restoreFoam,braceEdit:validBrace}:undefined,
+    [visible,staged,testing,selected,plateEdit,activeRows,wallDirection,quantityIssue,qty,replace,records,project,draft,sheet,postDraft,railEdit,validBrace,jointTube,restoreFoam]);
   const space=useMemo(()=>visible&&draft.model==="AE-202"&&current?.p.code===inner.codes.leaf&&records?
     {entry:current,qty:0,spaceOnly:true,records,source:{draft,project}}:undefined,[visible,current,records,draft,project]);
   const test=useCabinetCheck(space??input);
@@ -92,14 +96,14 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const candidate=current?.state==="可试装";
   const trying=!!current && current===selected && testing;
   const post=!!current&&innerCodes.includes(current.p.code);
-  const showRules=!!(space||trying&&input&&(current?.joint||current?.foam||current?.plate||current?.strip||current?.brace||current?.roofMount||current?.bottom||current?.wall||current?.lift||post));
+  const showRules=!!(space||trying&&input&&(railEdit||current?.joint||current?.foam||current?.plate||current?.strip||current?.brace||current?.roofMount||current?.bottom||current?.wall||current?.lift||post));
   const fitted=showRules&&!space&&!directionChanged&&(current?.roofMode==="fitted"||(post||!!current?.bottom||!!current?.wall||!!current?.lift)&&!!current?.installed);
   const compare=showRules&&current?.roofMode==="compare";
   const sameStrip=!!selected?.strip&&(selected.installed?JSON.stringify(activeRows)===JSON.stringify(selected.strip.rows):!qty);
   const sameBrace=!!selected?.brace?.manual&&!braceEdit?.restore&&(!braceEdit||
     (braceEdit.position.inset===selected.brace.position.inset&&braceEdit.position.seam===selected.brace.position.seam&&braceEdit.position.end===selected.brace.position.end));
   const sameFoam=!!selected?.foam?.manual&&!restoreFoam;
-  const sameQuantity=!selected?.plate&&!selected?.strip&&!directionChanged&&!selected?.foam&&!selected?.brace && !compare && !!selected?.installed && qty===selected.installed.perUnit;
+  const sameQuantity=!(railEdit&&postDraft)&&!selected?.plate&&!selected?.strip&&!directionChanged&&!selected?.foam&&!selected?.brace && !compare && !!selected?.installed && qty===selected.installed.perUnit;
   const origin=useRef<HTMLElement>(null);
   const back=useRef<HTMLButtonElement>(null);
   const previous=useRef("");
@@ -124,7 +128,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   function start(e:CabinetEntry){
     const {p}=e;
     measure(e.bottom?"spanX":undefined);
-    if(p.id!==selection){setWallEdit(undefined);chooseTube(e.joint?.length??25);setRestoreFoam(false);setPostDraft(undefined);adjustBrace(undefined);setStripRows(undefined);}
+    if(p.id!==selection){pickRail(0);setWallEdit(undefined);chooseTube(e.joint?.length??25);setRestoreFoam(false);setPostDraft(undefined);adjustBrace(undefined);setStripRows(undefined);}
     if(e.plate&&p.id!==selection)setPlateEdit(editPlate(e.plate,replaceId===plateId&&!!restoreBrace));
     if(e.roofMode)changeTarget(undefined);
     if(p.id!==selection)edit(String(e.joint?limits(e).min:e.installed?.perUnit??Math.max(limits(e).min,initialUnits(p,draft))));
@@ -132,6 +136,10 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   }
   const reopened=useRef(false);
   useEffect(()=>{
+    if(replaceId&&!reopened.current){
+      const rail=entries.find(e=>e.p.id===replaceId&&rails[e.p.code]&&e.installed);
+      if(rail){reopened.current=true;start(rail);return;}
+    }
     if((replaceId===stripId||replaceId===plateId)&&!reopened.current){
       const item=entries.find(e=>e.p.id===replaceId);
       if(item){reopened.current=true;start(item);}
@@ -159,7 +167,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
     const innerLeaf=e.p.code===inner.codes.leaf&&draft.model==="AE-101"&&
       (e.state==="可试装"||e.installed&&!e.local&&e.p.version===e.installed.version);
     const roof=e.roofMount&&(e.roofMode==="fitted"||e.state==="可试装");
-    if(e.joint||e.foam||e.plate||e.strip||e.brace||trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||(!!e.lift||!!e.wall||!!e.bottom)&&(!!e.installed||e.state==="可试装")))start(e);
+    if(e.joint||e.foam||e.plate||e.strip||e.brace||trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||(!!rails[e.p.code]||!!e.lift||!!e.wall||!!e.bottom)&&(!!e.installed||e.state==="可试装")))start(e);
     else view(e.p.id);
   }
   function locateInstalled(e:CabinetEntry){
@@ -175,6 +183,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
     measure(undefined);hold(true);view("");
   }
   function quantity(value:string){
+    if(railEdit&&Number(value)>0)pickRail(Math.min(railIndex,Number(value)-1));
     edit(value);
     if(chosen&&selected)start(selected);
   }
@@ -183,9 +192,9 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
     && (isLock(current.p.code)||(!e.swap&&draft.parts.some(v=>v.id===current.p.id)))));
   const alternatives=current&&entries.filter(e=>e.category===current.category&&e.state==="可试装");
   const showUnits=!selected?.plate&&!selected?.strip&&!!selected && (trying || (!current && chosen));
-  const unitError=quantityIssue || (sameQuantity&&!fitted?"用量未变化。":"");
+  const unitError=quantityIssue || (sameQuantity&&!fitted&&!railEdit?"用量未变化。":"");
   const blocked=trying && (!!braceError||!test.adjusting&&!!test.result?.problems.length);
-  const caption=blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":selected?.plate?!plateEdit?.mounting?.edition?"应用标配":selected.plate.manual?"应用调整":"添加到手动选配":selected?.strip?!qty?"移除安装条":selected.installed?"应用调整":"添加到手动选配":selected?.joint?jointTube==="auto"?"应用标配":selected.joint.manual?"应用调整":"添加到手动选配":selected?.foam?restoreFoam?"应用标配":sameFoam?"已选用":"添加到手动选配":selected?.brace?braceEdit?.restore?"应用标配":selected.brace.manual?"应用调整":"添加到手动选配":directionChanged?"应用调整":compare?"应用新版到本柜":"应用到变更";
+  const caption=blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":selected?.plate?!plateEdit?.mounting?.edition?"应用标配":selected.plate.manual?"应用调整":"添加到手动选配":selected?.strip?!qty?"移除安装条":selected.installed?"应用调整":"添加到手动选配":selected?.joint?jointTube==="auto"?"应用标配":selected.joint.manual?"应用调整":"添加到手动选配":selected?.foam?restoreFoam?"应用标配":sameFoam?"已选用":"添加到手动选配":selected?.brace?braceEdit?.restore?"应用标配":selected.brace.manual?"应用调整":"添加到手动选配":railEdit?selected?.installed?"应用调整":"添加到手动选配":directionChanged?"应用调整":compare?"应用新版到本柜":"应用到变更";
   const trialIssue=blocked?"装配受阻":test.error?"检查失败":quantityIssue?"用量有误":!input?"需重新选择":"";
   const context=[draft.model,cabinetLabel(draft),dimensionLabel(draft)].join("　·　");
   return <DrawerContent className="arc-workbench-theme eng-theme cp-drawer" title={purchase?"选择采购件":"选择自制件"} description={context}
@@ -195,7 +204,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
       else if(query){event.preventDefault();search("");}
     }}>
     <div className="cp-shell">
-      {old&&<div className="cp-replace"><span>正在更换　<strong>{old.name}</strong>　{old.code}</span>
+      {old&&!railEdit&&<div className="cp-replace"><span>正在更换　<strong>{old.name}</strong>　{old.code}</span>
         <button type="button" onClick={()=>{changeTarget(undefined);resetScope("candidate");}}>取消更换</button></div>}
       {error?<div role="alert" className="cp-empty">{error}
         <Button variant="secondary" size="sm" onClick={retry}><RotateCcw/>重新读取</Button></div>:
@@ -209,11 +218,11 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
         {current.plate&&plateEdit&&trying?<PlatePanel choice={current.plate} draft={draft} values={plateEdit} update={setPlateEdit} test={test}/>:
         <div className="cp-preview" data-rules={showRules||undefined}>
           <div className="cp-preview-stage">
-            {current.brace&&trying&&input?<BraceScene input={input} test={test} update={adjustBrace}/>:space?<CabinetTest key={current.p.id} test={test} input={space} field={field} measure={measure}/>:trying ? input?<CabinetTest key={selection} test={test} input={input} field={showRules?field:undefined} measure={showRules&&!current.foam?measure:undefined}/>:<div className="cp-empty" role="alert">{quantityIssue||"当前型号或适用条件已改变，请重新选用。"}</div>
+            {current.brace&&trying&&input?<BraceScene input={input} test={test} update={adjustBrace}/>:space?<CabinetTest key={current.p.id} test={test} input={space} field={field} measure={measure}/>:trying ? input?<CabinetTest key={selection} railIndex={railIndex} railChange={railEdit?(v,i)=>{pickRail(i);setPostDraft(v);}:undefined} test={test} input={input} field={showRules?field:undefined} measure={showRules&&!current.foam?measure:undefined}/>:<div className="cp-empty" role="alert">{quantityIssue||"当前型号或适用条件已改变，请重新选用。"}</div>
               :visible&&<ModelViewer item={current.p}/>}
           </div>
           <aside className="cp-facts" data-purchase-trial={purchase&&trying||undefined}>
-            {current.strip&&trying&&input&&activeRows?<StripPanel test={test} choice={current.strip} rows={activeRows} change={setStripRows}/>:current.joint&&trying&&input?<JointPanel hp={sheet!.hingePlan!} test={test} value={jointTube} select={chooseTube}/>:current.foam&&trying&&input?<FoamPanel item={current.foam} test={test} restore={restoreFoam} toggle={()=>setRestoreFoam(v=>!v)}/>:current.brace&&trying&&input?<BracePanel input={input} test={test} edit={braceEdit} update={adjustBrace}/>:showRules&&post?<InnerPostPanel test={test} space={!!space} field={field} measure={measure}
+            {railEdit&&trying&&input?<RailPanel test={test} input={input} selected={railIndex} pick={pickRail} update={(v,n)=>{hold(false);if(n)edit(String(n));setPostDraft(v);}}/>:current.strip&&trying&&input&&activeRows?<StripPanel test={test} choice={current.strip} rows={activeRows} change={setStripRows}/>:current.joint&&trying&&input?<JointPanel hp={sheet!.hingePlan!} test={test} value={jointTube} select={chooseTube}/>:current.foam&&trying&&input?<FoamPanel item={current.foam} test={test} restore={restoreFoam} toggle={()=>setRestoreFoam(v=>!v)}/>:current.brace&&trying&&input?<BracePanel input={input} test={test} edit={braceEdit} update={adjustBrace}/>:showRules&&post?<InnerPostPanel test={test} space={!!space} field={field} measure={measure}
               update={space||fitted?undefined:settings=>{hold(false);setPostDraft(settings);}}/>:
               showRules&&input?<AssemblyRulePanel input={input} test={test} setWallDirection={!disabled&&!submitted?setWallEdit:undefined} field={field} measure={measure}/>:<>
             <div>{trying&&!pass?<span className="cp-status" data-tone={trialIssue?"red":"gray"}>{trialIssue||"核对中"}</span>:
@@ -250,7 +259,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
           {!current&&selected&&<button aria-label="清除已选型号" type="button" onClick={clear}><X size={15}/></button>}
         </div>
         {showUnits&&min===max&&<span className="cp-quantity">每台 {min} {selected.joint?"根":selected.p.unit}</span>}
-        {showUnits&&min!==max&&<label className="cp-quantity">每台用量
+        {showUnits&&min!==max&&<label className="cp-quantity">{railEdit?"手动用量":"每台用量"}
           <span><button type="button" aria-label="减少用量" disabled={qty<=min} onClick={()=>quantity(String(Math.max(min,(Math.ceil((qty||min)/step)-1)*step)))}><Minus/></button>
             <input type="text" inputMode="numeric" value={units} onChange={e=>quantity(e.target.value)}
               aria-label="每台用量" aria-invalid={!!quantityIssue}/>

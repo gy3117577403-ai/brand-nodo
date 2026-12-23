@@ -261,7 +261,7 @@ def exceptions(edits, spec, items, info, warnings):
     return selected, dict(quantities=quantities, disabled=disabled, removed=removed), linked, definitions
 
 
-def calculate(info, items, spec, units, edits, base=None):
+def calculate(info, items, spec, units, edits, base=None, *, rail_light=None):
     warnings = []
     selected, exceptions_, links, assemblies = exceptions(edits, spec, items, info, warnings)
     exceptions_["assemblies"] = assemblies
@@ -269,6 +269,9 @@ def calculate(info, items, spec, units, edits, base=None):
     warnings.extend(view["warnings"])
     roots = {r["id"]: r for r in view["items"]}
     baseline = set(roots) if base is None else {r["id"] for r in base["rows"] if not r["depth"]}
+    if rail_light:
+        from ae_rails import supplement
+        supplement(items, roots, spec, rail_light)
     rows, used, missing = [], set(), set()
     no_lock = exceptions_["disabled"].get("门锁", False) is None and spec["model"] in standards.AE["doors"]
 
@@ -287,6 +290,8 @@ def calculate(info, items, spec, units, edits, base=None):
                    group=top.get("group", ""), exclusive=top.get("exclusive", False),
                    edit=links.get(key) if not path else None, charged=charged,
                    rule=top.get("rule"), lockFollower=top.get("lockFollower", False))
+        if top.get("railLinked"):
+            row["railLinked"] = top["railLinked"]
         if top.get("companions"):
             row["companions"] = top["companions"]
         if top.get("innerFollower"):
@@ -551,6 +556,13 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
     if not latest or last_spec != spec or last_units != units:
         base = calculate(info, items, spec, units, {})
         latest = calculate(info, items, spec, units, edits, base) if edits else base
+    if spec["model"] in ("AE-101", "AE-202"):
+        config = fixing_settings or (edits.get(ae_linkage.slot(spec["model"])) or {}).get("settings",{}).get("fixing") or {}
+        light = config.get("structure",{}).get("controls",{}).get("light",{})
+        if light.get("enabled") and light.get("mount")=="rail":
+            from mount_stud_rule import rail_registered
+            if rail_registered(db,company):
+                latest = calculate(info,items,spec,units,edits,base,rail_light=ae_fixings.options(config))
     comparison = changes(prior, latest) if prior else []
     entry = info["cabinetIndex"][spec["model"]]
     cabinet = entry["name"]

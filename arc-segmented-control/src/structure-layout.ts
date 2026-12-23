@@ -1,3 +1,4 @@
+import {rails,railRule,side,faceNames,type InsidePart} from "./interior-layout";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {mm,type LinkSettings} from "./ae-linkage";
 import type {Spec} from "./fitting-layout";
@@ -6,6 +7,28 @@ import type {CabinetHole} from "./engineering-api";
 
 import {mountLayout,type Mounting,type StudRule} from "./mount-layout";
 const size=profile.sizing;
+
+// Match the KZG rear tongue, not the envelope of the screw head at the front.
+function railClearance(s:Spec,p:InsidePart,keep:number[][],studs:number[][],issues:string[]){
+  const f=p.position.face,wall=side(f),a=wall?0:2,b=wall?2:0;
+  const outer=f==="right"?s.width:f==="top"?s.height:0;
+  const peak=p.gauge+railRule.railPlane,y0=s.depth-railRule.rear-railRule.rearStart;
+  const label=p.name+" · "+faceNames[f]+"第 "+(p.index+1)+" 根";
+  let depth=0;
+  for(const k of keep){
+    const t=Math.max(0,k[1]-y0),dist=Math.max(0,k[b]-p.u,p.u-k[b+3]);
+    let reach=peak;
+    if(!(k[1]<y0&&dist<profile.interior.railSpan/2-.005)){
+      if(dist>=railRule.rearWidth/2-.005||k[1]>=s.depth-railRule.rear)continue;
+      const drop=Math.min(t,1.8)*.5+Math.max(0,Math.min(t-1.8,20.45))*6.05/20.45;
+      reach-=k[4]>=y0+24.12?Math.min(drop,1.3):drop;
+    }
+    depth=Math.max(depth,reach-(outer?outer-k[a+3]:k[a]));
+  }
+  if(depth>.005)issues.push(label+"与安装板或折边重叠 "+Number(depth.toFixed(3))+" mm");
+  if(studs.some(([x,z])=>Math.hypot(Math.max(0,Math.abs((wall?z:x)-p.u)-profile.interior.railSpan/2),
+    Math.max(0,Math.abs(outer-(wall?x:z))-peak))<3.995))issues.push(label+"与安装板 M8 螺柱重叠");
+}
 export type OuterDoorRule=typeof profile.outerDoorRule;
 export function sizing({width:w,height:h,depth:d,model}:{width:number;height:number;depth:number;model:string},door:OuterDoorRule=profile.outerDoorRule){
   const suggested:"AE-101"|"AE-202"|""=w<door.doubleMin?"AE-101":w>door.singleMax?"AE-202":"";
@@ -93,7 +116,8 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
   if(groups){
     for(const item of [...groups.interior?.parts??[],...groups.innerDoor?.parts??[],...groups.crossbars?.parts??[]]){
       const a=item.bounds, name="name" in item?item.name:item.kind==="leaf"?"内门板":"内门立柱";
-      if(keep.some(b=>[0,1,2].every(k=>Math.min(a[k+3],b[k+3])-Math.max(a[k],b[k])>.005)))issues.push(name+"与安装板或折边重叠");
+      if("position" in item&&"code" in item&&rails[item.code])railClearance(s,item as InsidePart,keep,studs,issues);
+      else if(keep.some(b=>[0,1,2].every(k=>Math.min(a[k+3],b[k+3])-Math.max(a[k],b[k])>.005)))issues.push(name+"与安装板或折边重叠");
       if((a[0]<wrap+14||a[3]>w-wrap-14)&&a[1]<y+5&&a[4]>y-5&&a[2]<z+5&&a[5]>z-5)issues.push(name+"与接地螺柱重叠");
     }
   }
