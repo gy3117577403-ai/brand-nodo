@@ -159,7 +159,7 @@ export function Tree({sheet,items,edit}:ViewProps){
       {kit.name} · 每台 {kit.perUnit} 套 · 合计 {sheet.units*kit.perUnit} 套 · 待核价，未计入金额</div>)}
     {sheet.linkage?.foam&&<div className="bom-line link-length">
       {sheet.linkage.settings.foamRule?.name??"发泡条"} R{sheet.linkage.settings.radius} · {sheet.linkage.foam.issue ||
-        "每扇 "+sheet.linkage.foam.perDoor+" mm · 每台 "+sheet.linkage.foam.perUnit+" mm · 合计 "+sheet.linkage.foam.totalLength+" mm · "+(sheet.linkage.settings.foamRule?"试装待核":"仅计长度")}
+        (sheet.linkage.foam.strip!=null?"左圈 "+sheet.linkage.foam.left+" mm · 右圈 "+sheet.linkage.foam.right+" mm · 左搭边纵条 "+sheet.linkage.foam.strip+" mm":"每扇 "+sheet.linkage.foam.perDoor+" mm")+" · 每台 "+sheet.linkage.foam.perUnit+" mm · 合计 "+sheet.linkage.foam.totalLength+" mm · "+(sheet.linkage.settings.foamRule?"试装待核":"仅计长度")}
     </div>}
     <table>
       <thead><tr><th>序号 / 物料</th><th>来源</th><th>单台</th><th>总数</th>

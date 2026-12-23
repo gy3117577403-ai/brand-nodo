@@ -177,6 +177,16 @@ class LinkageTests(unittest.TestCase):
         self.assertIsNone(off["linkage"]["drive"])
         self.assertNotIn("length",by_code(off,SHORT)["rod"])
 
+    def test_trial_seam_is_dual_only_and_sums_unrounded_lengths(self):
+        base = dict(link.PROFILE["defaults"], foamRule=link.PROFILE["foamRule"])
+        trial = dict(base, foamRule=dict(base["foamRule"], meeting=link.PROFILE["foamSeamRule"]))
+        self.assertEqual(link.perimeter(595, 794, 1, 3, trial), link.perimeter(595, 794, 1, 3, base))
+        self.assertIsNone(link.perimeter(495, 794, 2, 3, dict(trial, foam=False)))
+        self.assertEqual(link.perimeter(495, 794, 2, 3, trial),
+                         dict(loops=2, left=2434.47, right=2438.47, strip=747.45,
+                              perUnit=5620.39, totalLength=16861.16))
+        self.assertNotIn("strip", link.perimeter(495, 794, 2, 1, base))
+
     def test_trial_foam_scopes_and_unrounded_lengths(self):
         rule = link.PROFILE["foamRule"]
         settings = dict(link.PROFILE["defaults"], foamRule=rule)

@@ -206,9 +206,12 @@ for(const m of mounts){
 }
 if(config?.foam){
   const {width,height}=panelSize(spec);
-  const {length}=foamPath(width,height,config,spec.model==="AE-202");
-  for(const [index,object] of sealPaths(spec,doors,config,false).entries())
-    capture(object,{item:"@foam",type:"foam",id:"foam/"+index,index,length:mm(length),side:object.parent.userData.hand==="right"?"右门":"左门"});
+  const path=foamPath(width,height,config,spec.model==="AE-202");
+  for(const [index,object] of sealPaths(spec,doors,config,false).entries()){
+    const lap=object.userData.foamKey==="lap",right=object.parent.userData.hand==="right";
+    const length=lap?path.pair.strip:right&&path.pair?path.pair.right:path.length;
+    capture(object,{item:"@foam",type:"foam",id:"foam/"+index,index,length:mm(length),side:lap?"左门搭边":right?"右门":"左门"});
+  }
 }
 writeFileSync(process.argv[3],JSON.stringify({placements,issues,extras,entry:entryMeasure(core?.entry)}));
 }

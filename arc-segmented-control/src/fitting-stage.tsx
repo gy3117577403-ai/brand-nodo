@@ -779,11 +779,11 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       joints=k?jointGeometry(base,doors,spec,hinges,!!cabinet):[];
     }
     const c=props.linkage;
-    const nextKey=c?[c.foam,c.inset,c.radius,c.corner,c.foamRule?.revision,spec.model,spec.width,spec.height,spec.gauge,props.highlightFoam].join("/"):"";
+    const nextKey=c?[c.foam,c.inset,c.radius,c.corner,c.foamRule?.revision,c.foamRule?.meeting?.revision,spec.model,spec.width,spec.height,spec.gauge,props.highlightFoam].join("/"):"";
     if (nextKey!==pathKey) {
       paths.forEach(disposeTree);
       paths=c?sealPaths(spec,doors,c,!!props.highlightFoam):[];
-      if(props.inspection)paths.forEach(o=>{o.userData.item="foam";});
+      if(props.inspection)paths.forEach(o=>{o.userData.item=o.userData.foamKey==="lap"?"foam-lap":"foam";});
       pathKey=nextKey;
     }
     if(!drag&&(old.crossView!==props.crossView||old.innerView?.mode!==props.innerView?.mode||inspectChanged||!props.insideView&&old.selected?.interior?.position.face!==selected?.interior?.position.face))home();
@@ -1198,7 +1198,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const mode = e.button !== 0 || e.shiftKey ? "pan" : (canMove(item) || canLift(item) || canShift(item) || canFix(item)) && item && local ? "move" : props.insideView?.flat||props.crossView==="front"||props.crossView==="side" ? "pan" : "rotate";
     drag = { parentHit,windowSide,board:hoverBoard, x:e.clientX, y:e.clientY, yaw:az, pitch, center:pan.clone(), mode, hit, hand, item, device, surface, local:local ?? undefined, moved:false };
     if (!windowSide && !hoverBoard && item && (props.inspection?.minimized || !kindOf(item) || item.id!==props.selected?.id)) props.select(item.id);
-    if(hit==="foam"||hit==="diagram"||hit?.startsWith("panel/v"))props.select(hit);
+    if(hit==="foam"||hit==="foam-lap"||hit==="diagram"||hit?.startsWith("panel/v"))props.select(hit);
     canvas.style.cursor=""; canvas.dataset.tool = mode;
   }
   function move(e: PointerEvent) {

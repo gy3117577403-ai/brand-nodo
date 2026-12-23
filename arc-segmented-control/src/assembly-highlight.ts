@@ -49,8 +49,11 @@ export function selectionPass(){
         }else add(root,risk?line:main?violet:linked?lilac:hover,main);
       }
     }
-    const foam=state.ids.includes("foam");
-    if(foam||!state.isolate&&state.hover==="foam")for(const o of paths)add(o,foam?violet:hover,foam);
+    for(const o of paths){
+      const key="foam-"+o.userData.foamKey;
+      const active=state.ids.includes("foam")||state.ids.includes(key);
+      if(active||!state.isolate&&(state.hover==="foam"||state.hover===key))add(o,active?violet:hover,active);
+    }
     const panel=state.ids.find(id=>id==="diagram"||id.startsWith("panel/v")||id.startsWith("control/"));
     const structure=state.ids.find(isStructure);
     if(structure||panel||!state.isolate&&state.hover)base.traverseVisible(o=>{

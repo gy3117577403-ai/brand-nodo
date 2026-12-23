@@ -99,7 +99,7 @@ export function LinkControls({plan,lock,open,tune,pick,go,page,selected,hinges}:
           {c.foamRule?<div className="link-title"><b>截面 R{c.foamRule.radius} · 外角 R{c.foamRule.outer}</b>
             <span>过渡 {c.foamRule.blend} mm · 试装待核</span></div>:
             <div className="link-grid">{field("inset","中心线距边")}{field("radius","截面 R")}{field("corner","转角 R")}</div>}
-          {foam.issue ? note(foam.issue) : <div className="link-title"><b>每扇 {mm(foam.length)} mm</b><span>仅计长度</span></div>}
+          {foam.issue ? note(foam.issue) : <div className="link-title"><b>{foam.pair?"两圈 + 纵条 "+mm(foam.pair.total):"每扇 "+mm(foam.length)} mm</b><span>仅计长度</span></div>}
         </>}
       </>}
       {page!=="hinges"&&geometryIssue&&note(geometryIssue)}

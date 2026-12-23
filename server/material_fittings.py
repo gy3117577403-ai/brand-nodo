@@ -173,7 +173,7 @@ def attach_assembly(db, company, sheet, items):
     if sheet["spec"]["model"] not in MODELS:
         return
     from mount_stud_rule import registered, earth_registered, inner_registered, entry_registered, flat_entry_registered
-    from mount_stud_rule import outer_door_registered, door_brace_registered, foam_registered
+    from mount_stud_rule import outer_door_registered, door_brace_registered, foam_for
     rule = registered(db, company)
     if rule:
         sheet["studRule"] = rule
@@ -191,7 +191,7 @@ def attach_assembly(db, company, sheet, items):
         outer = outer_door_registered(db, company)
         if outer:
             sheet["outerDoorRule"] = outer
-        foam = foam_registered(db, company)
+        foam = foam_for(db, company, model == "AE-202")
         if foam:
             sheet["foamRule"] = foam
         brace = door_brace_registered(db, company)

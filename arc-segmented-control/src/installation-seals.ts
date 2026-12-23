@@ -77,7 +77,9 @@ export function foamAudit(c:CheckInput,r:CheckLine):Audit{
   const {centers,radii,closed}=profile;
   const plate=boundsOf(panel),b=new Box3().setFromPoints(centers);
   const insets=[b.min.x-plate.min.x,plate.max.x-b.max.x,plate.max.z-b.max.z,b.min.z-plate.min.z];
-  const scale=Math.max(c.plan.spec.width,c.plan.spec.height),match=insets.every((d,i)=>nominal(d,i>=2&&cfg.foamRule?cfg.foamRule.edge:cfg.inset,scale));
+  const meeting=hand==="right"&&c.plan.spec.model==="AE-202"?cfg.foamRule?.meeting:undefined;
+  const scale=Math.max(c.plan.spec.width,c.plan.spec.height);
+  const match=insets.every((d,i)=>nominal(d,i===0&&meeting?meeting.rightInset:i>=2&&cfg.foamRule?cfg.foamRule.edge:cfg.inset,scale));
   const attached=centers.every(p=>nominal(p.y,plate.max.y,plate.max.y));
   const rad=radii.every(v=>nominal(v,cfg.radius,scale));
   const radius=Math.max(...radii),outside=Math.min(...insets)<radius;
@@ -87,7 +89,7 @@ export function foamAudit(c:CheckInput,r:CheckLine):Audit{
   const top=centers.reduce((a,p)=>a.z>p.z?a:p);
   const marks=[path("part",centers,closed?"闭合中心线":"路径不完整",closed),
     path("mate",[top,top.clone().setZ(plate.max.z)],"距顶 "+dim(insets[2]))];
-  const item:Feature={id,title:"发泡路径",part,mate,view,surfaces,marks,rule:"闭合一圈，中心距边 "+cfg.inset+"，半径 "+cfg.radius,
+  const item:Feature={id,title:"发泡路径",part,mate,view,surfaces,marks,rule:"闭合一圈，"+(meeting?"中缝距边 "+meeting.rightInset:"中心距边 "+cfg.inset)+"，半径 "+cfg.radius,
     state:!closed||outside?"配合异常":match&&attached&&rad?"几何符合":"待确认",
     reading:!closed?"扫掠网格未闭合":outside?"路径超出门板":!attached?"基面偏离门内侧":
       !rad?"截面半径与设置不同":!match?"四边距与设置不同":cfg.foamRule?"闭合 · 外角 R"+cfg.foamRule.outer+" · 过渡 "+cfg.foamRule.blend+" mm · 试装待核":"闭合 · 四边距均为 "+dim(insets[0])+" mm",

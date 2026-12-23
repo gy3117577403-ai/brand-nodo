@@ -298,7 +298,32 @@ def build_bill(request, mesh, scene):
             else:
                 add(join,"配套",name,"","", "",n,unit,"联动","配套","规格及价格待核")
     foam = placements.pop("@foam",[])
-    if sheet.get("foamRule"):
+    meeting = (sheet.get("foamRule") or {}).get("meeting")
+    if meeting and spec["model"] == "AE-202" and sheet["linkage"]["settings"]["foam"]:
+        usage = sheet["linkage"].get("foam") or {}
+        routes = {p["side"]:p for p in foam}
+        labels = {"左门":"left","右门":"right","左门搭边":"strip"}
+        if (len(foam) != 3 or routes.keys() != labels.keys() or usage.get("loops") != 2 or
+                any(not p.get("solids") or abs(p["length"]-usage.get(labels[side], -1)) > .0051
+                    for side,p in routes.items()) or
+                abs(sum(p["length"] for p in foam)-usage.get("perUnit", -1)) > .0051):
+            raise ValueError("双开门两圈密封条与搭边纵条的轨迹或长度不符，请重新生成。")
+        strip = routes["左门搭边"]
+        expected = [(spec["width"] - 5 + meeting["lapWidth"] + meeting["bend"])/2, meeting["seat"], meeting["end"]]
+        if any(abs(u-v) > .001 for u,v in zip(strip["point"],expected)):
+            raise ValueError("左门纵条未贴合搭边基准，请核对定位。")
+        name = sheet["foamRule"]["name"]
+        size = f'R{meeting["radius"]} · 左 {usage["left"]:.2f} / 右 {usage["right"]:.2f} mm'
+        row = add("foam","工艺",name,"",size,"PU",2,"圈","自选" if usage.get("manual") else "随门","门板",
+                  f'含纵条每台 {usage["perUnit"]:.2f} mm · 试装待核 · 不计价',charge=False)
+        for side in ("左门","右门"):
+            place(row,routes[side],routes[side]["point"],side,"路径基点")
+        size = f'R{meeting["radius"]} · {usage["strip"]:.2f} mm'
+        row = add("foam-lap","工艺","左门搭边纵条","",size,"PU",1,"条","联动","门板",
+                  "上下端衔接及压缩待核 · 不计价",charge=False)
+        place(row,strip,strip["point"],strip["side"],"纵条下端")
+        foam = []
+    elif sheet.get("foamRule"):
         usage = sheet["linkage"].get("foam")
         expected = (2 if spec["model"] == "AE-202" else 1) if sheet["linkage"]["settings"]["foam"] else 0
         if len(foam) != expected or len({p["side"] for p in foam}) != expected or (expected and (

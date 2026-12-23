@@ -47,7 +47,7 @@ export function readAssembly(base:T.Group,doors:Doors,pieces:Map<string,Piece>,c
   function visit(o:T.Object3D,parent:Parent,frame:T.Matrix4,current?:Instance,moving?:Piece["moving"],section?:string){
     if(exclude.includes(o)||o.name==="center-line"||o.name==="returns"&&o.userData.cad)return;
     const part=roots.get(o),hint=o.userData.pick;
-    const trial=hint==="l0"?"diagram":/^v\d+$/.test(hint)?"panel/"+hint:o.name==="foam"?"foam/"+parent:undefined;
+    const trial=hint==="l0"?"diagram":/^v\d+$/.test(hint)?"panel/"+hint:o.name==="foam"?(o.userData.foamKey==="lap"?"foam-lap":"foam/"+parent):undefined;
     // Only structural identities supplied by the modeller can split a mesh group.
     // Edges inherit the carrier of their mesh. A lock keeper may be on the other door.
     if(o.userData.surface==="mount")section="mount";

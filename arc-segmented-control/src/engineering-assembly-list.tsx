@@ -196,10 +196,12 @@ export function AssemblyList(p:Props){
   const bottom=sheet.structurePlan?.entry;
   if(bottom?.standard)entries.push({id:"entry",target:"entry",name:bottom.rule?.direction==="outside"?bottom.rule.name:"凸台底盖板 "+bottom.standard.no+" 号",
     source:"自选",qty:bottom.plates.length+" 块",risk:bottom.issues[0],parts:[]});
-  const seal=sheet.linkage?.settings.foamRule;
+  const seal=sheet.linkage?.settings.foamRule,usage=sheet.linkage?.foam;
+  const meeting=loops===2&&usage?.strip!=null?seal?.meeting:undefined;
   if(foam)entries.push({id:"foam",target:"foam",name:seal?.name??"发泡条 R"+sheet.linkage?.settings.radius,
     source:sheet.linkage?.foam?.manual?"自选":"随门",
     qty:loops+" 圈",risk:foam.issue,parts:[]});
+  if(foam&&meeting)entries.push({id:"foam-lap",target:"foam-lap",name:"左门搭边纵条",source:"联动",qty:"1 条",parts:[]});
   const fit=p.fit;
   const control=sheet.structurePlan?.controls?.config;
   const controls=new Set<string>();
@@ -217,7 +219,7 @@ export function AssemblyList(p:Props){
     entries.push({id,name,source,qty:count+" "+unit,target:id,parts:[],structure});
   }
   const {ordered,parents}=assemblyTree(entries,sheet.fixingPlan);
-  const entry=entries.find(e=>e.target===active||e.structure?.id===structureGroup(active)||e.parts.some(m=>m.id===active));
+  const entry=entries.find(e=>e.target===active||e.id==="foam"&&(active==="foam-left"||active==="foam-right")||e.structure?.id===structureGroup(active)||e.parts.some(m=>m.id===active));
   const detail=entry?.structure;
   const current=entry?.parts.find(m=>m.id===active);
   const row=entry?.row;
@@ -244,7 +246,7 @@ export function AssemblyList(p:Props){
     {label:mode==="solo"?"还原":"隔离",run:()=>modeTo(mode==="solo"?"normal":"solo")}
   ];
   function viewActions(e:Entry){
-    return fit.active||e.structure||e.target.startsWith("control/")||e.parts.length||e.vent||e.id==="diagram"||e.id==="foam"&&!e.risk?tools:[];
+    return fit.active||e.structure||e.target.startsWith("control/")||e.parts.length||e.vent||e.id==="diagram"||e.id==="foam-lap"||e.id==="foam"&&!e.risk?tools:[];
   }
   function editActions(e:Entry):Action[]{
     const result:Action[]=[];
@@ -388,6 +390,9 @@ export function AssemblyList(p:Props){
     <button key={i} type="button" aria-pressed={i?a.label==="还原":undefined} onClick={a.run}>{a.label}</button>
   )}</div>;
   const fields=entry&&<div key={String(p.positioning)+"-"+entry.id} className="ae-selection-fields">
+      {meeting&&entry.id==="foam"&&<SegmentedControl className="asm-members" label="选择密封条位置" fullWidth
+        options={[{label:"全部",value:"foam"},{label:"左圈",value:"foam-left"},{label:"右圈",value:"foam-right"}]}
+        value={active} onValueChange={id=>select(id)}/>}
       {detail?.positions&&<SegmentedControl className={detail.positions.length===6?"asm-members asm-six-hinges":"asm-members"}
         label={"选择"+detail.name+"位置"} fullWidth
         options={[{label:"全部",value:detail.id},...detail.positions.map((title,i)=>({
@@ -419,8 +424,16 @@ export function AssemblyList(p:Props){
       {entry.id==="foam"&&seal&&<>
         <div className="asm-pair"><span>外角 / 平滑过渡</span><span>R{seal.outer} / {seal.blend} mm</span></div>
         <div className="asm-pair"><span>直段 / 端部距边</span><span>{seal.inset} / {seal.edge} mm</span></div>
-        {loops===2&&<div className="asm-pair"><span>中缝侧</span><span>R{seal.seam} · 原轨迹</span></div>}
+        {meeting?<><div className="asm-pair"><span>中缝距边 · 左 / 右</span><span>{seal.inset} / {meeting.rightInset} mm</span></div>
+          <div className="asm-pair"><span>搭边纵条</span><button type="button" onClick={()=>select("foam-lap")}>定位纵条</button></div></>:
+          loops===2&&<div className="asm-pair"><span>中缝侧</span><span>R{seal.seam} · 原轨迹</span></div>}
         <div className="asm-pair"><span>装配规则</span><span>V{seal.revision} · 试装待核</span></div>
+      </>}
+      {entry.id==="foam-lap"&&meeting&&<>
+        <div className="asm-pair"><span>贴合面</span><span>左门搭边居中 · 朝外</span></div>
+        <div className="asm-pair"><span>距柜顶 / 底</span><span>各 {mm(meeting.end)} mm</span></div>
+        <div className="asm-pair"><span>端部间距 · 上 / 下</span><span>{usage?.endGaps&&usage.endGaps.join(" / ")+" mm"}</span></div>
+        <div className="asm-pair"><span>衔接与压缩</span><span>试装待核</span></div>
       </>}
       {at&&<div className="asm-pair"><span>{entry.id==="foam"?"发泡长度":current?.rod?"锁杆长度":multi?"整组数量":current?"安装位置":"规格"}</span>
         <span>{at}{p.alignLock&&<button type="button" onClick={p.alignLock}>对齐锁边</button>}</span></div>}

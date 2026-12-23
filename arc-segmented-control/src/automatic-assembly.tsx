@@ -131,7 +131,11 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const onDiagram=diagram&&key==="diagram";
   const ventIndex=engineering&&/^panel\/v\d+$/.test(key)?Number(key.slice(7)):-1;
   const onVent=!!work?.config.vents[ventIndex];
-  const showFoam=editing?page==="foam":!!foam&&key==="foam";
+  const onFoam=key==="foam"||!!foam?.pair&&["foam-left","foam-right","foam-lap"].includes(key);
+  const showFoam=editing?page==="foam":!!foam&&onFoam;
+  const foamLabel=foam&&(foam.issue||(foam.pair?key==="foam-lap"?"纵条 "+mm(foam.pair.strip)+" mm":
+    key==="foam-left"?"左圈 "+mm(foam.length)+" mm":key==="foam-right"?"右圈 "+mm(foam.pair.right)+" mm":
+    "两圈 + 纵条 "+mm(foam.pair.total)+" mm":mm(foam.length)+" mm / 扇"));
   useEffect(()=>{if(selectedId){choose(selectedId);setBrowse(false);}},[selectedId]);
   useEffect(()=>{
     if(focusItem){
@@ -146,7 +150,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     (editing ? page==="hinges"?mounts.find(m=>m.hardware==="hinge"):page==="seal"?mounts.find(m=>m.hardware==="seal"):lock : undefined) ??
     mounts.find(m=>m.profile==="box" && !m.issue) ?? mounts.find(m=>m.profile==="lock") ?? mounts[0];
   const showHinge=!!hp&&(editing?page==="hinges":isJoint(selected)&&(!group||!!engineering));
-  const ids=structural||onVent||key.startsWith("control/")?[key]:onDiagram?["diagram"]:showFoam?["foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
+  const ids=structural||onVent||key.startsWith("control/")?[key]:onDiagram?["diagram"]:showFoam?[onFoam?key:"foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
   const inspection=engineering?{ids,focus,locate,hover,minimized,through:mode==="through",isolate:mode==="solo"}:undefined;
   const currentHinge=showHinge ? mounts.find(m=>m.hardware==="hinge"&&m.index===selected?.index)
     ?? mounts.find(m=>m.hardware==="hinge") : undefined;
@@ -196,9 +200,9 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   });
   useEffect(()=>{
     if(!engineering||refreshing||status)return;
-    if(key&&!structural&&!(key==="entry"&&entry?.standard)&&!workflow?.fixing?.fit&&!onDiagram&&!onVent&&key!=="foam"&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
+    if(key&&!structural&&!(key==="entry"&&entry?.standard)&&!workflow?.fixing?.fit&&!onDiagram&&!onVent&&!onFoam&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
       pick("");
-    }else if(key==="foam"&&!foam||key.startsWith("row/")&&!sheet.rows.some(r=>"row/"+r.id===key))pick("");
+    }else if(onFoam&&!foam||key.startsWith("row/")&&!sheet.rows.some(r=>"row/"+r.id===key))pick("");
     preview(undefined);
   },[sheet,refreshing,status]);
   // Picking a structural part from either side should reveal its true position
@@ -242,7 +246,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     edit:id=>{
       if(id.startsWith("control/"))showControls(id);
       else if(id.startsWith("panel/")||id==="diagram")showPanels(true);
-      else if(id==="foam")showCore(true);
+      else if(id==="foam"||id.startsWith("foam-"))showCore(true);
       else if(selected?.inner)showInner(true);
       else if(adjustItem)adjustItem();
       else if(selected?.hardware==="seal")showCore(true);
@@ -457,7 +461,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           linkage={config} highlightFoam={showFoam} onLift={fit.comparing?undefined:onLift} select={pickReview} open={door??inside} setOpen={setDoor} compact automatic/>
         {!fit.active&&!fixed&&!lockSelected&&!showHinge&&(refreshing||!engineering)&&
           <div className="auto-meta">{refreshing?"正在更新…":spec.model+" · "+(cabinet&&!onLock?"CAD 试装":"单台试装")}</div>}
-        {showFoam&&config&&foam&&<div className="auto-caption">发泡条 R{config.radius} · {foam.issue||mm(foam.length)+" mm / 扇"}</div>}
+        {showFoam&&config&&foam&&<div className="auto-caption">发泡条 R{config.radius} · {foamLabel}</div>}
         {showHinge&&<div className={"auto-caption"+(hingeProblem&&inspect==="cabinet"?" hinge-warning":"")}><span>{inspect==="holes"?(offsets?.sides==="none"?"仅定位，不开孔":offsets?.sides==="installed"?"按安装侧 · 2 × Ø5":"围板双侧预留 · 2 × Ø5"):inspect==="axis"?"轴线示意 · 销轴随视图显示":hingeProblem||"静铰链固定 · 铰链管随门"}</span></div>}
         {!fit.active&&selected&&!showHinge&&<div className="auto-caption">
           <span>{selected.material.name}{selected.direction ? (selected.direction===1?" · 上杆":" · 下杆") :
@@ -479,12 +483,12 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
             title={position.active||fit.active?"请先退出调整或试装对比":"逐级拆解整柜，核对配件原位和装配规则"}><Box/>爆炸视图</button>
             {sceneError&&<span role="alert">三维场景未就绪</span>}</>}
           minimized={minimized} toggle={()=>minimize(!minimized)}
-          total={<>{loading?"装配中…":(placed+structure.reduce((n,r)=>n+(r.unit==="组"?0:r.count),0))+" 件"}{foam&&!foam.issue?" · 发泡条 "+(spec.model==="AE-202"?2:1)+" 圈":""}
+          total={<>{loading?"装配中…":(placed+structure.reduce((n,r)=>n+(r.unit==="组"?0:r.count),0))+" 件"}{foam&&!foam.issue?" · 发泡条 "+(foam.pair?"2 圈 + 1 条":spec.model==="AE-202"?"2 圈":"1 圈"):""}
             {!!reviewCount&&<span className="asm-alert-count">待核对 {reviewCount}</span>}</>}
           alignLock={adjust&&lockSelected?()=>adjust(recommended(lockSelected,spec)):undefined}
           links={links} notices={notices} settings={settings} retry={retry}
           panels={()=>showPanels(true)} disabled={!!refreshing||showing}
-          active={showFoam?"foam":selected?.id??key} group={group} hover={preview} select={pickReview}
+          active={showFoam&&onFoam?key:selected?.id??key} group={group} hover={preview} select={pickReview}
           issue={id=>checks.find(c=>c.row.id===id)?.reason||mounts.filter(m=>m.material.id===id)
             .map(m=>{const l=sheet.lockPlan?.find(g=>g.id===m.id);return trouble(m)||l?.issue||(l?.check&&!l.confirmed?"中缝锁扣待核对":undefined);}).find(Boolean)}
           locate={fit.locate} mode={mode} modeTo={setMode} linked={!!sheet.assemblyChanges?.length}
@@ -523,7 +527,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           })}
           {!engineering&&!editingFix&&(!fixed||browse)&&foam&&config&&<div className="auto-row" data-active={showFoam||undefined} data-issue={!!foam.issue||undefined}>
             <button type="button" aria-pressed={showFoam} onClick={()=>{choose("foam");setDoor(undefined);}}>
-              {foam.issue?<AlertCircle/>:<Check/>}<span><b>发泡条 R{config.radius}</b><small>{foam.issue||mm(foam.length)+" mm / 扇"}</small></span>
+              {foam.issue?<AlertCircle/>:<Check/>}<span><b>发泡条 R{config.radius}</b><small>{foamLabel}</small></span>
               <em>×{spec.model==="AE-202"?2:1}</em></button></div>}
           {!roots.length&&!foam&&<p>当前柜体没有装配件</p>}
           {retry}

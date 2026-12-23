@@ -46,8 +46,11 @@ export function lockFit(m:Mount,spec:Spec,foam?:LinkSettings) {
   const radius=big?16.7:13;
   const inset=spec.structure?.config.panels?.brace.inset??31;
   if (Math.abs(edge-inset-(dual?35:0))<=8+radius || Math.abs(width-edge-inset)<=8+radius) return fit("与门内加强件重叠");
-  if ((!foam || foam.foam) && Math.min(edge-(big?9.25:10.6)-c,width-edge-radius,m.y-m.h/2,height-m.y-m.h/2) <
-      (foam?.inset??17)+(foam?.radius??6)) return fit("与发泡密封带重叠");
+  const meeting=dual?foam?.foamRule?.meeting:undefined;
+  const half=Math.max((big?9.25:10.6)+c,meeting&&!big?meeting.plateWidth/2:0);
+  const side=foam?.inset??17,seal=foam?.radius??6;
+  if ((!foam || foam.foam) && (edge-half<(meeting?.rightInset??side)+seal||
+      Math.min(width-edge-radius,m.y-m.h/2,height-m.y-m.h/2)<side+seal)) return fit("与发泡密封带重叠");
   if (!big && !dual && edge<41.5) return fit("锁舌伸出柜框");
   if (!big && overlap<=0) return fit(dual?"锁舌未搭接中缝折边":"锁舌未搭接柜框");
   return fit();
