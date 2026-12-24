@@ -203,21 +203,37 @@ def fit_fasteners(rule, part, local_xy, kit, spec, wrap, manual, notes):
                                   revision=rule["revision"], pending=rule["pending"])
     if floor:
         cage = model["cage"]
-        # The outside of the folded return bears on the cabinet bottom. Preserve this datum.
-        lip = 2
+        # The cabinet bottom stays at Z=0. An installed clip bridges the gap
+        # between that plane and the return. R1 snapshots used a flush return.
+        lip = model.get("flangeGauge", 2)
+        drop = model.get("seatDrop", 0)
+        gap = mm(drop - cage["gauge"])
+        installed = cage.get("installedHeight")
+        if installed is not None:
+            part["baseDrop"] = drop
+            fit["seatGap"] = gap
+            if gap < 0:
+                problems.append(f"底座 M8 卡舌与柜底重叠 {-gap:g} mm")
+            elif gap > 0:
+                problems.append(f"底座 M8 卡舌距柜底 {gap:g} mm，未贴合")
+            if installed < cage["nutHeight"] + 2*cage["gauge"] or installed + 2*lip >= part["height"]:
+                problems.append("底座 M8 卡笼安装高度不足或碰到底边")
         edge = (part["depth"]-part["pitchY"])/2
         inset = (part["width"]-part["pitchX"])/2
         pair = part.get("members")
         flange = min(mount_base_rule.member_on(pair, side)["flange"] for side in ("front", "back")) if pair else 50
         free = min(edge-lip, flange-edge)-cage["envelope"]/2
-        fit.update(neckGap=mm((cage["square"]-cage["neck"])/2), tabOverlap=mm(min(gauge, cage["gauge"])),
-                   threadOut=mm(protrusion-lip-cage["gauge"]-cage["nutHeight"]),
+        fit.update(neckGap=mm((cage["square"]-cage["neck"])/2), tabOverlap=mm(max(0, min(gauge, -gap))),
+                   threadOut=mm(protrusion-drop-lip-cage["gauge"]-cage["nutHeight"]),
                    edgeGap=mm(min(free, (inset-edge-(cage["width"]+cage["envelope"])/2)/2**.5)))
         if not cage["min"] <= lip <= cage["max"] or fit["neckGap"] < 0 or fit["edgeGap"] < 0:
             problems.append("底座卡扣螺母超出方孔或碰到翻边")
-        if fit["threadOut"] < 0 or protrusion >= part["height"]-lip:
+        if fit["threadOut"] < 0 or protrusion >= drop+part["height"]-lip:
             problems.append("底座螺栓未穿透螺母或碰到底边")
-        notes.append(f"底座 M8 · 卡舌与柜底名义重叠 {fit['tabOverlap']:g} mm，需核对让位、螺栓长度和锁紧方式")
+        if installed is not None:
+            notes.append("底座 M8 · 螺栓长度、锁紧方式和卡舌实际压缩量待核")
+        else:
+            notes.append(f"底座 M8 · 卡舌与柜底名义重叠 {fit['tabOverlap']:g} mm，需核对让位、螺栓长度和锁紧方式")
     else:
         if part["kind"] == "weld":
             slope = (part["height"]-part.get("low", 25))/part["depth"]
@@ -534,6 +550,13 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
             parent["issue"] = parent["issue"] or issue
             if issue not in issues:
                 issues.append(issue)
+        if "baseDrop" in parent:
+            # The spacer changes the assembly envelope, never the cut sheet
+            # dimensions, the window's local coordinates, or the bore approval.
+            frame_height += parent["baseDrop"]
+            for cover, seat in seats:
+                if seat["host"] == parent["item"]:
+                    cover["baseDrop"] = parent["baseDrop"]
     approved = bool(pending) and not issues and setup.get("approved") == token
     cuts = []
     if approved:

@@ -320,7 +320,8 @@ def register_wall(db, company, actor, now):
 
 
 def outfit_fastener_registered(db, company):
-    return _structure_rule(db, company, AE_PROFILE["outfitFastenerRule"], "防雨顶与底座紧固组件")
+    return _structure_rule(db, company, AE_PROFILE["outfitFastenerRule"], "防雨顶与底座紧固组件",
+                           previous={(1, "552c1758f1d8636009ac76aa09fa44ee411caec7abd3b2301f4c529370421e46")})
 
 
 def register_outfit_fastener(db, company, actor, now):
@@ -333,7 +334,9 @@ def register_outfit_fastener(db, company, actor, now):
          and roof["bore"] == ae_outfit.DEFAULT["weld"]["diameter"] == ae_outfit.DEFAULT["slope"]["diameter"]
          and base["bore"] == ae_outfit.DEFAULT["base"]["diameter"]
          and roof["seal"]["inner"] < roof["bore"] < roof["seal"]["contact"]
-         and cage["square"] == mount_base_rule.PRINT["square"] and cage["min"] <= 2 <= cage["max"]
+         and cage["square"] == mount_base_rule.PRINT["square"] and cage["min"] <= base["flangeGauge"] == 2 <= cage["max"]
+         and base["seatDrop"] == cage["gauge"] == 0.6
+         and cage["nutHeight"] + 2*cage["gauge"] <= cage["installedHeight"] == 10.4
          and cage["neck"] < cage["square"] < cage["nutWidth"], "请核对防雨顶、底座和紧固件的配合尺寸。", 409)
     return _register_structure(db, company, actor, now, rule, outfit_fastener_registered)
 

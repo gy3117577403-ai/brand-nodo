@@ -341,7 +341,9 @@ def build_bill(request, mesh, scene):
                         raise ValueError(name+"与三维紧固点数量不符，请核对主件。")
                     top = host["face"] == "top"
                     row = add(join,"配套",name,"",kit["specification"],"",n,unit,"联动","柜顶" if top else "柜底",
-                              "螺栓长度与锁紧方式待核" if top else "螺栓长度、卡舌让位与锁紧方式待核")
+                              "螺栓长度与锁紧方式待核" if top else
+                              "螺栓长度、锁紧方式和卡舌实际压缩量待核" if "baseDrop" in host else
+                              "螺栓长度、卡舌让位与锁紧方式待核")
                     for pos in sorted(mounted, key=lambda a: a["index"]):
                         anchor = host["points"][pos["index"]]
                         expected = (anchor["x"], anchor["y"], spec["height"] if top else 0)
