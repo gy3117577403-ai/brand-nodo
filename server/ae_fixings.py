@@ -263,7 +263,7 @@ def plan(sheet, manual=(), override=None, stock=None):
     if any(groups[key] for key in ae_outfit.CODES):
         outfit, cuts, faults = ae_outfit.arrange(
             groups, spec, config, stock, t, manual, stations, available, installed=sheet["rows"],
-            window_rule=sheet.get("baseWindowRule"),
+            window_rule=sheet.get("baseWindowRule"), fastener_rule=sheet.get("outfitFastenerRule"),
             wall_offset=bracket["gap"] if bracket else 40 if any(r["code"] == WALL[1] for r in groups["wall"]) else 15)
         if bracket:
             for roof in outfit["parts"]:
@@ -355,6 +355,10 @@ def _apply(payload, sheet, override, initial):
         params.update(openingGeometry=openings.MATERIAL_INTERSECTION,
                       fixingHoleIds=[*params.get("fixingHoleIds",()),*(h["id"] for h in cuts)], holes=openings.normalize([*params["holes"], *cuts]))
     payload.update(fixingPlan=layout, fixingSettings=layout["settings"])
+    if any(part.get("hardware") for part in layout.get("outfit", {}).get("parts", ())):
+        # The technical BOM is frozen after this pass. Keep the final manual
+        # and approved holes, not the earlier catalogue-only preview.
+        sheet["fixingPlan"] = layout
     if "materialBom" in payload:
         payload["materialBom"] = dict(payload["materialBom"], fixingPlan=layout)
 

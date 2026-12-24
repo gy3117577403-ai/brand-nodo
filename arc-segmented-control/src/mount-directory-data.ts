@@ -27,6 +27,7 @@ export type Directory = Record<Type, Entry[]> & {
   doorBraceRule?:import("./door-brace").DoorBraceRule;
   outerDoorRule?:import("./structure-layout").OuterDoorRule;
   wallRule?:import("./fixing-layout").WallRule;
+  outfitFastenerRule?:typeof import("./ae-linkage.json").outfitFastenerRule;
   baseWindowRule?:typeof import("./ae-linkage.json").baseWindowRule;
   liftingRule?:import("./fixing-layout").LiftingRule;
   flatEntryRule?:import("./entry-layout").EntryRule;

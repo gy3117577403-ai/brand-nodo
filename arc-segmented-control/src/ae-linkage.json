@@ -253,6 +253,23 @@
     "slope": {"across":0, "along":0, "diameter":7, "drill":true}
   },
   "baseMount": {"pitchXDeduction":122,"pitchYDeduction":90},
+  "outfitFastenerRule":{
+    "family":"ae/outfit/fasteners","revision":1,"name":"防雨顶与底座紧固组件",
+    "scopes":["AE-101:left","AE-101:right","AE-202"],"count":4,"pending":true,
+    "source":"按 NBK SNHS、SWS-E 和 Bossard BN 38358 尺寸重建。螺栓长度及锁紧方式待核。",
+    "roof":{
+      "name":"M6 不锈钢螺栓及防水密封垫圈","direction":"柜内向上","bore":7,
+      "bolt":{"model":"SNHS-M6-12","diameter":6,"pitch":1,"length":12,"flats":10,"head":4},
+      "seal":{"model":"SWS-6-E","outer":11.5,"inner":6.2,"steel":1,"packing":2.5,"seat":2.9,"contact":9.6}
+    },
+    "base":{
+      "name":"M8 紧固件及卡扣螺母","direction":"柜内向下","bore":9,
+      "bolt":{"model":"SNHS-M8-20","diameter":8,"pitch":1.25,"length":20,"flats":13,"head":5.5},
+      "cage":{"model":"M8-R-140-32","series":"BN 38358","square":14,"min":1.8,"max":3.2,
+        "width":20,"span":19.4,"height":15,"neck":12.6,"gauge":0.6,"envelope":20.5,"throat":10.4,
+        "nutWidth":17,"nutHeight":7.5}
+    }
+  },
   "baseWindowRule":{
     "family":"ae/base/windows","revision":2,"name":"底座开口与盖板","modelVersion":1,
     "scopes":["AE-101:left","AE-101:right","AE-202"],"sides":["front","back","left","right"],

@@ -12,7 +12,14 @@ export const outfitKind=(code:string)=>(Object.keys(outfitCodes) as OutfitKind[]
 export const isRoof=(code:string)=>roofKinds.some(k=>outfitCodes[k]===code);
 export const outfitNames={base:"焊接底座",cover:"底座盖板",weld:"焊接式",slope:"FJD1"};
 export const sides:Record<string,string>={front:"前",back:"后",left:"左",right:"右"};
+type Components=typeof profile.outfitFastenerRule;
+export type OutfitHardware={
+  model:Components["roof"]|Components["base"];local:[number,number][];revision:number;pending:boolean;
+  clearance:number;tip:number;neckGap?:number;threadOut?:number;edgeGap?:number;tabOverlap?:number;skinGap?:number;
+};
+export const outfitHardwareId=(p:OutfitPart,role:"bolt"|"seal"|"cage")=>"structure/outfit-"+p.kind+"/"+role;
 export type OutfitPart={
+  hardware?:OutfitHardware;
   windowRevision?:number;
   windows?:(BaseCut & {pitch?:[number,number]})[];
   roofRevision?:number;
@@ -28,7 +35,7 @@ export type OutfitPart={
   issue:string;warning:string;invalid?:boolean;blocked?:string[];
 };
 export type OutfitPlan={
-  parts:OutfitPart[];kits:{name:string;perUnit:number}[];notes:string[];
+  parts:OutfitPart[];kits:{name:string;perUnit:number;specification?:string;pending?:boolean;owner?:string}[];notes:string[];
   token:string;approved:boolean;pending:boolean;totalHeight:number;fixedHeight?:boolean;
 };
 import {seatName} from "./window-attachment";

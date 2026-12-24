@@ -319,6 +319,25 @@ def register_wall(db, company, actor, now):
     return _register_structure(db, company, actor, now, rule, wall_registered)
 
 
+def outfit_fastener_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["outfitFastenerRule"], "防雨顶与底座紧固组件")
+
+
+def register_outfit_fastener(db, company, actor, now):
+    import ae_outfit, mount_base_rule
+    rule = AE_PROFILE["outfitFastenerRule"]
+    roof, base = rule["roof"], rule["base"]
+    cage = base["cage"]
+    need(rule["scopes"] == AE_PROFILE["outerDoorRule"]["scopes"] and rule["pending"] and rule["count"] == 4
+         and (roof["bolt"]["diameter"], base["bolt"]["diameter"]) == (6, 8)
+         and roof["bore"] == ae_outfit.DEFAULT["weld"]["diameter"] == ae_outfit.DEFAULT["slope"]["diameter"]
+         and base["bore"] == ae_outfit.DEFAULT["base"]["diameter"]
+         and roof["seal"]["inner"] < roof["bore"] < roof["seal"]["contact"]
+         and cage["square"] == mount_base_rule.PRINT["square"] and cage["min"] <= 2 <= cage["max"]
+         and cage["neck"] < cage["square"] < cage["nutWidth"], "请核对防雨顶、底座和紧固件的配合尺寸。", 409)
+    return _register_structure(db, company, actor, now, rule, outfit_fastener_registered)
+
+
 def base_window_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["baseWindowRule"], "底座开口与盖板",
                            previous={(1, "a9e914496e8522054f83edfb9ed08ae25d2a958561e53dc5d7a97be47bece307")})

@@ -332,7 +332,24 @@ def build_bill(request, mesh, scene):
                 same["total"]=number(same["per"]*qty)
             else:
                 stay=sheet.get("stayRule")
-                if stay and name==stay["name"]:
+                if key == "outfit" and kit.get("owner"):
+                    owner = kit["owner"]
+                    host = next((p for p in group["parts"] if p["item"] == owner), None)
+                    mounted = [a for p in scene["placements"] if p["item"] == owner for a in p.get("hardware", ())]
+                    if (not host or len(host["points"]) != n or len(mounted) != n
+                            or sorted(a["index"] for a in mounted) != list(range(int(n)))):
+                        raise ValueError(name+"与三维紧固点数量不符，请核对主件。")
+                    top = host["face"] == "top"
+                    row = add(join,"配套",name,"",kit["specification"],"",n,unit,"联动","柜顶" if top else "柜底",
+                              "螺栓长度与锁紧方式待核" if top else "螺栓长度、卡舌让位与锁紧方式待核")
+                    for pos in sorted(mounted, key=lambda a: a["index"]):
+                        anchor = host["points"][pos["index"]]
+                        expected = (anchor["x"], anchor["y"], spec["height"] if top else 0)
+                        if any(abs(a-b) > .001 for a, b in zip(pos["xyz"], expected, strict=True)):
+                            raise ValueError(name+"与安装孔不同心，请核对三维位置。")
+                        place(row, {"id":join+"/"+str(pos["index"])}, pos["xyz"], row["area"],
+                              "试装 · "+anchor.get("holeId","仅定位"))
+                elif stay and name==stay["name"]:
                     add(join,"采购件",name,stay["code"],"90°","",n,unit,"手动","门板","上框固定孔位、锁止配合待核")
                 else:
                     add(join,"配套",name,"","", "",n,unit,"联动","配套","规格及价格待核")

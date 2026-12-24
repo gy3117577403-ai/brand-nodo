@@ -504,7 +504,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         for(const z of [bounds.min.z,bounds.max.z])include(new T.Vector3(x,y,z));
     }else if(!highlight&&closeUp&&box&&!box.isEmpty()&&selection?.ids.some(isStructure)){
       // Fit the projected silhouette, keeping enough context around a single stud.
-      const singleClamp=selection.ids.some(id=>id.startsWith("structure/inner-")&&id.includes("#"));
+      const singleClamp=selection.ids.some(id=>(id.startsWith("structure/inner-")||id.startsWith("structure/outfit-"))&&id.includes("#"));
       const pad=singleClamp?(selection.isolate?5:13):box.getSize(new T.Vector3()).length()<100?48:22;
       const area=box.clone().expandByScalar(pad);
       for(const x of [area.min.x,area.max.x])for(const y of [area.min.y,area.max.y])
@@ -1018,7 +1018,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         const post=props.mounts.find(m=>m.inner&&id.endsWith("/"+m.inner.kind))?.inner;
         if(post)az=post.hand==="left"?1.04:-1.04;
       }
-      pitch=id==="structure/top"?.79:id==="structure/bottom"?-.79:.14;
+      pitch=id.startsWith("structure/outfit-")?(id.startsWith("structure/outfit-base")?-.65:.65):
+        id==="structure/top"?.79:id==="structure/bottom"?-.79:.14;
       closeUp=true;
       if(priorUnit&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
         const start=performance.now(),delta=az-priorAz;
