@@ -55,6 +55,10 @@ export const earthStandard={...profile.structure.earthRule,frontPlane:size.front
   front:coreDefault.earthFront,bottom:coreDefault.earthBase};
 export type EarthRule=typeof earthStandard;
 export type EarthSide="left"|"right";
+export type EarthPoint=[EarthSide,number,number];
+export function groundPoints(p:Pick<Structure,"earth"|"earthPoints">):EarthPoint[]{
+  return p.earthPoints??[["left",...p.earth],["right",...p.earth]];
+}
 export type Pad=Pick<LinkSettings,"sealTop"|"sealBottom"|"sealX"|"sealDepth"|"sealWidth"|"sealHeight"|"sealThickness">;
 export type Core=typeof coreDefault & {mounting?:Mounting;pad?:Pad;fastening?:import("./fastening-layout").Config;entry?:import("./entry-layout").Config;controls?:import("./control-layout").Settings;panels?:import("./panel-layout").PanelSettings};
 export type CoreView="cabinet"|"plate"|"stud"|"slot";
@@ -62,7 +66,7 @@ export type Detail="plate"|"stud"|"earth"|"top"|"bottom";
 export type XY=[number,number];
 type Gauges=Record<"door"|"mount",number>;
 export type Structure={version:number;origin?:XY;config:Core;fastening?:import("./fastening-layout").Plan;entry?:import("./entry-layout").Plan;controls?:import("./control-layout").Plan;panels?:import("./panel-layout").PanelPlan;width:number;height:number;wrap:number;gauge:Gauges;recommended:Gauges;
-  panel:{top:number;bottom:number};locked:(keyof Gauges)[];folded:boolean;studs:XY[];earth:XY;pad:Pad;slots:ReturnType<typeof seats>;issues:string[];
+  panel:{top:number;bottom:number};locked:(keyof Gauges)[];folded:boolean;studs:XY[];earth:XY;earthPoints?:EarthPoint[];pad:Pad;slots:ReturnType<typeof seats>;issues:string[];
   lockBraceRule?:import("./door-brace").LockBraceRule;
   mountPlateRule?:typeof profile.mountPlateRule;
   doorStripRule?:import("./door-strip").StripRule;
@@ -99,7 +103,9 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
   const earth=source.earthRule??earthStandard;
   const y=earth.frontPlane+c.earthFront,z=c.earthBase,wrap=source.wrap;
   const folded=c.fold?c.fold===2:h>(source.mountPlateRule??profile.mountPlateRule).foldAbove;
-  if(y>d-wrap-7||z>h-8)issues.push("接地螺柱超出侧板");
+  const sides:EarthSide[]=earth.single==="hinge"&&s.model==="AE-101"?[reverse?"right":"left"]:["left","right"];
+  const earthPoints:EarthPoint[]=sides.flatMap(side=>(earth.pitch?[y,y+earth.pitch]:[y]).map((depth):EarthPoint=>[side,depth,z]));
+  if(earthPoints.some(([,depth])=>depth>d-wrap-7)||z>h-8)issues.push("接地螺柱超出侧板");
   if(d-25-(folded?c.lip:gauge("mount"))<24)issues.push("安装板与前框间距不足");
   for(const p of wall)if(studs.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<=6+p.diameter/2))issues.push("焊点与壁挂孔重叠");
   for(const hole of manual){
@@ -107,7 +113,7 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
     const near=(a:number,b:number,r:number)=>hole.type==="circle"?Math.hypot(a-u,b-v)<=r+hole.diameter!/2+.001:
       Math.hypot(Math.max(0,Math.abs(a-u)-hole.width!/2),Math.max(0,Math.abs(b-v)-hole.height!/2))<=r+.001;
     if(face==="back"&&studs.some(([a,b])=>near(reverse?w-a:a,b,6)))issues.push("安装板螺柱靠近孔位 "+id);
-    if((face==="left"||face==="right")&&near(d-y,z,earth.clearance))issues.push("接地螺柱靠近孔位 "+id);
+    if(earthPoints.some(([side,depth])=>face===side&&near(d-depth,z,earth.clearance)))issues.push("接地螺柱靠近孔位 "+id);
     if(face==="mount"){
       const rx=(hole.type==="circle"?hole.diameter:hole.width)/2,ry=(hole.type==="circle"?hole.diameter:hole.height)/2;
       const x=reverse?pw-u:u;
@@ -121,8 +127,8 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
   const keep=[[left,back-t,base,left+pw,back,base+ph]];
   if(folded)for(const x of [left,left+pw-1-t])keep.push([x,back-c.lip,base+stop,x+t+1,back,base+ph-stop]);
   const tip=wrap+earth.length;
-  if(keep.some(([a,b,c,x2,y2,z2])=>(a<tip||x2>w-tip)&&
-    Math.hypot(Math.max(0,b-y,y-y2),Math.max(0,c-z,z-z2))<earth.radius))issues.push("接地螺柱与安装板或折边重叠");
+  if(keep.some(([a,b,c,x2,y2,z2])=>earthPoints.some(([side,depth])=>(side==="left"?a<tip:x2>w-tip)&&
+    Math.hypot(Math.max(0,b-depth,depth-y2),Math.max(0,c-z,z-z2))<earth.radius)))issues.push("接地螺柱与安装板或折边重叠");
   if(groups){
     for(const item of [...groups.interior?.parts??[],...groups.innerDoor?.parts??[],...groups.crossbars?.parts??[]]){
       const a=item.bounds, name="name" in item?item.name:item.kind==="leaf"?"内门板":"内门立柱";
@@ -134,12 +140,12 @@ export function structure(s:Spec,c:Core,source:Structure,pad:Pad,manual:CabinetH
   const slots=s.model==="AE-202"&&source.slots.length?seats(s,pad):[];
   for(const slot of slots)if(slot.issue)issues.push(slot.issue);
   return {...source,config:c,origin:[left,base],width:pw,height:ph,recommended,gauge:{door:gauge("door"),mount:gauge("mount")},
-    studs,earth:[y,z],folded,issues,slots,pad,kits:source.kits.map((k,i)=>i?k:{...k,perUnit:studs.length})};
+    studs,earth:[y,z],earthPoints,folded,issues,slots,pad,kits:source.kits.map((k,i)=>i===1?{...k,perUnit:earthPoints.length}:i?k:{...k,perUnit:studs.length})};
 }
 export function dragCore(detail:Detail,s:Spec,p:Structure,dx:number,dz:number){
   const v=(n:number,min:number,max:number)=>mm(Math.max(min,Math.min(n,max)));
   const c=p.config;
-  if(detail==="earth")return {...c,earthFront:v(c.earthFront+dx,8,s.depth-p.wrap-27),earthBase:v(c.earthBase+dz,8,s.height-8)};
+  if(detail==="earth")return {...c,earthFront:v(c.earthFront+dx,8,s.depth-p.wrap-27-(p.earthRule?.pitch??0)),earthBase:v(c.earthBase+dz,8,s.height-8)};
   if(detail==="stud"||detail==="plate")return {...c,edge:v(c.edge+dx,46,27.5+(p.width-(p.studs.length>=6?40:20))/2),
     end:v(c.end+dz,25,Math.min(500,17.5+p.height/2-8))};
   const key=detail==="top"?"sealTop":"sealBottom";

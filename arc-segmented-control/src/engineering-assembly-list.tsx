@@ -231,6 +231,13 @@ export function AssemblyList(p:Props){
     const position=stay&&positions.find(pos=>pos.id===id);
     const label=lifter?.name??guide?.link??stay?.name??({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
     if(label)entries.push({id,target:id,name:position?position.label+" · "+label:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:lifter||stay?"手动":"试装",qty:lifter?"1 件":stay?"1 套":"1",parts:[]});
+    if(lifter?.hardware){
+      const kit=lifter.hardware;
+      for(const k of ["stud","sleeve","nut"] as const){
+        const target="lift-kit/"+index+"/"+k;
+        entries.push({id:target,target,name:kit[k].replace(/^门提升器\s*/,""),source:"联动",qty:kit.count+" 件",parts:[],related:true});
+      }
+    }
     if(guide&&position){
       const key=position.end==="bottom"?"stay-guide/bottom":"stay-guide";
       entries.push({id:key,target:key,name:position.label+" · "+guide.name,source:"联动",qty:"1 件",parts:[],related:true,risk:"试装定位待核"});
@@ -280,7 +287,7 @@ export function AssemblyList(p:Props){
   ];
   function viewActions(e:Entry){
     if(e.id.startsWith("stay-guide"))return tools;
-    return fit.active||e.structure||e.target.startsWith("control/")||e.parts.length||e.vent||e.id==="diagram"||e.id==="foam-lap"||e.id==="foam"&&!e.risk?tools:[];
+    return fit.active||e.structure||e.target.startsWith("lift-kit/")||e.target.startsWith("control/")||e.parts.length||e.vent||e.id==="diagram"||e.id==="foam-lap"||e.id==="foam"&&!e.risk?tools:[];
   }
   function editActions(e:Entry):Action[]{
     const result:Action[]=[];
@@ -504,7 +511,7 @@ export function AssemblyList(p:Props){
         <div className="asm-pair"><span>中心距自由边</span><span>{liftLeaf.liftX} mm</span></div>
         <div className="asm-pair"><span>孔排距门底</span><span>{liftLeaf.rise} mm</span></div>
         <div className="asm-pair"><span>距门内面</span><span>{lift.standOff} mm · 试装</span></div>
-        <div className="asm-pair"><span>固定板孔位</span><span>2 × Ø{lift.bore} · 孔距 {lift.pitch} mm</span></div>
+        <div className="asm-pair"><span>固定板孔位</span><span>{lift.slot?lift.bore+" × "+lift.slot+" 长圆孔":"2 × Ø"+lift.bore} · 孔距 {lift.pitch} mm</span></div>
         <div className="asm-pair"><span>孔排至轮底</span><span>{lift.drop} mm</span></div>
         <div className="asm-pair"><span>{lift.review.join("、")}</span><span>待核</span></div>
       </div>:entry.target.startsWith("control/stop/")&&sheet.stayRule&&sheet.structurePlan?.controls?.config.leaves[+entry.target.split("/")[2]]?.stopR1?<div>

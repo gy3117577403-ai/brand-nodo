@@ -108,6 +108,9 @@ def options(raw):
                 need(type(v) is bool,MESSAGE)
             out[k]=v
         if kind=="leaf" and out.get("liftR1"):
+            # R1 permitted only this fixed pair. Upgrade this preset on edit.
+            if (out["liftX"],out["rise"]) == (118,62.5):
+                out.update(liftX=LIFT["edge"],rise=LIFT["bottom"])
             need(out["lift"] and not out.get("compact") and "roller" not in out and out["gap"] == 0
                  and out["liftX"] == LIFT["edge"] and out["rise"] == LIFT["bottom"],
                  "请重新选择 TS015 门提升器，核对孔排与门边定位。")
@@ -205,6 +208,21 @@ def lift_footprint(q, rule=LIFT):
     return ((q["rise"], rule["width"]/2, half, rule["standOff"]+rule["depth"]),
             (q["rise"]-(rule["drop"]+half)/2, rule["wheel"]/2, (rule["drop"]-half)/2,
              rule["standOff"]+(rule["depth"]+rule["wheel"])/2))
+
+
+def lift_sweep(q, rule=LIFT):
+    """Projected material at the mounting plate, fork, axle and tyre respectively."""
+    z = q["rise"]
+    radius = rule["wheel"]/2
+    axle = z-rule["drop"]+radius
+    back, depth = rule["standOff"], rule["depth"]
+    fork = rule["tread"]/2+1+rule["thickness"]
+    high = z+rule["height"]/2
+    kit = rule["hardware"]
+    return ((rule["width"]/2, z-rule["height"]/2, high, kit["length"]),
+            (fork, axle-7, high, back+depth),
+            (fork+6, axle-5, axle+5, back+depth/2+5),
+            (rule["tread"]/2, axle-radius, axle+radius, back+depth/2+radius))
 
 
 def plan(sheet, core, manual, locks, boxes, attachments=()):
@@ -379,7 +397,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
             r = LIFT
             need(sheet.get("liftRule") == r, "请先登记 TS015 门提升器试装规则。", 409)
             name = title+"提升器"
-            if not lift_available(spec):
+            if not r["specialOrder"] and not lift_available(spec):
                 issue(name+f"需柜宽 ≥ {r['minWidth']} mm 或柜高 ≥ {r['minHeight']} mm")
             for v,a,b,_ in lift_footprint(q):
                 check(name,width+2.5-q["liftX"],v+r["doorEnd"],a,b)
@@ -398,6 +416,9 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 if hypot(y-t,low+radius-r["doorEnd"]-seal["inset"]) < radius+seal["radius"]-1e-5:
                     issue(name+"滚轮与下横发泡条重叠")
             mounts[r["name"]] += r["perLeaf"]
+            kit = r["hardware"]
+            for key in ("stud", "nut", "sleeve"):
+                mounts[kit[key]] += kit["count"] * r["perLeaf"]
         elif q["lift"]:
             check(title+"提升器",width+2.5-q["liftX"],q["rise"],16,18)
             if q["gap"]>=5:
@@ -567,12 +588,14 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
     first = cfg["leaves"][0]
     if not dual and first.get("liftR1"):
         u = width-first["liftX"]
-        bands.extend((u-a,u+a,v-b,v+b,depth,LIFT["name"]) for v,a,b,depth in lift_footprint(first))
+        bands.extend((u-a,u+a,lo,hi,depth,LIFT["name"]) for a,lo,hi,depth in lift_sweep(first))
     mode = panels.get("config", {}).get("lock", {}).get("kind", "stock")
     kinds = [lock["kind"] for lock in locks] if mode == "stock" else ([] if mode == "none" else [mode])
     seq=motion.sequence(inner,spec,t,first,leaves[0]["limit"],joint,
                         bands,(axis,front),datum.get("previewLimit"),kinds)
     if seq and seq["issue"]:
+        if seq["issue"].endswith(LIFT["name"]) and inner["config"]["recess"] < 73:
+            seq["issue"] += "，可尝试将立柱距外门调至 90 mm 后复核"
         issue(seq["issue"])
     if marks and cfg["mark"]:
         mounts["顶板 M6×16 种焊螺钉"]+=len(marks)

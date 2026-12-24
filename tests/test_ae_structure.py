@@ -51,8 +51,8 @@ class StructureTests(unittest.TestCase):
             p=s["structurePlan"]
             self.assertEqual((p["origin"],p["width"],p["height"]),([45,70],width,370))
             self.assertEqual(p["studs"][:2],[[67.5,80],[67.5,430]])
-            self.assertEqual([k["perUnit"] for k in p["kits"]],[expected,2])
-            self.assertEqual(p["earth"],[62,30])
+            self.assertEqual([k["perUnit"] for k in p["kits"]],[expected,4])
+            self.assertEqual(p["earth"],[40,20])
             self.assertEqual(s["total"],self.sheet(units=2)["total"])
             self.assertFalse(p["issues"])
 
@@ -82,7 +82,7 @@ class StructureTests(unittest.TestCase):
             cfg=setup(mounting=dict(width=plate,height=768,anchor=4,dx=0,dz=1,count=0))
             s=self.sheet(spec=dict(fx.SPEC if w<800 else fx.DOUBLE,width=w,height=800))
             p=core.plan(s,cfg)
-            self.assertEqual([k["perUnit"] for k in p["kits"]],[count,2])
+            self.assertEqual([k["perUnit"] for k in p["kits"]],[count,4 if w>=800 else 2])
             self.assertEqual(p["studs"],[[x,z] for x in ([50,w-50]+([w/2] if count==6 else []))
                                          for z in [27.5,772.5]])
             self.assertFalse(p["issues"])
@@ -134,7 +134,7 @@ class StructureTests(unittest.TestCase):
 
     def test_conflicting_holes_block_processing_without_removing_originals(self):
         s = self.sheet()
-        for face,u,v in (("back",500,27.5), ("left",fx.DOUBLE["depth"]-62,30),
+        for face,u,v in (("back",500,27.5), ("left",fx.DOUBLE["depth"]-40,20), ("right",fx.DOUBLE["depth"]-110,20),
                          ("mount",22.5,12), ("mount",3,200)):
             with self.subTest(face=face,u=u):
                 hole = dict(id="H42",type="circle",face=face,u=u,v=v,diameter=6)
@@ -192,7 +192,7 @@ class StructureTests(unittest.TestCase):
         p = self.sheet()["structurePlan"]
         d = fx.DOUBLE["depth"]
         parts = [dict(name="支架",bounds=[28,d-38,50,41,d-35,100]),
-                 dict(name="导轨",bounds=[2,55,23,12,75,40])]
+                 dict(name="导轨",bounds=[2,106,16,12,115,24])]
         args = (dict(crossbars=dict(parts=parts)),1.5)
         self.assertEqual(len(list(core.clearance(fx.DOUBLE,core.DEFAULT,p["gauge"],*args))),2)
         moved = dict(core.DEFAULT,fold=1,earthBase=75)

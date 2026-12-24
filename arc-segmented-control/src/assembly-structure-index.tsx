@@ -16,13 +16,13 @@ export function StructureIndex({data,list,filter,begin,update}:{data:Data;list:S
   const roof=list.find(s=>s.item.id===d.roofSample?.id&&s.ready);
   const rows:[Rule|undefined,string,string,string,string][]=[
     [d.roofSample&&{revision:2,scopes:d.roofSample.scopes},"焊接式防雨顶","顶板外侧","防雨顶","PDF R2 · 孔距与原版分开核对"],
-    [d.liftRule,"门提升器 TS015","门内自由边下部","TS015F3D001","柜宽 ≥ "+d.liftRule?.minWidth+" 或柜高 ≥ "+d.liftRule?.minHeight+" mm · 每扇 1 件 · 距自由边 "+d.liftRule?.edge+"、距门底 "+d.liftRule?.bottom+" mm · "+d.liftRule?.review.join("、")+"待核"],
+    [d.liftRule,"门提升器 TS015","门内自由边下部","TS015F3D001","特殊订单可选 · 推荐柜宽 ≥ "+d.liftRule?.minWidth+" 或柜高 ≥ "+d.liftRule?.minHeight+" mm · 每扇 1 件 · 2 个 7 × 14 长圆孔 · 2 根 M5×12 · 中心距自由边 "+d.liftRule?.edge+"、距门底 "+d.liftRule?.bottom+" mm · "+d.liftRule?.review.join("、")+"待核"],
     [d.stayRule,"门限位器 2519.000","铰链侧上下框","2519.000","每扇默认上下各 1 套 · 可逐套删除与恢复 · 距侧 "+d.stayRule?.side+" mm · "+d.stayRule?.angle+"° · 固定孔位、锁止配合待核"],
     [d.railRule,"AE 箱深度扩展轨","左右侧、顶底","扩展轨","D−23 · R3 折弯 · "+d.railRule?.pending.join("、")+"待核"],
     [d.mountPlateRule,"安装板","柜内背侧","AE03","2.5 mm 镀锌板 · 九宫格定位与 M8 缺口"],
     [d.studRule,"M8 安装板螺柱","背板","M8","按柜宽分档 · 可随板或逐点调整"],
-    [d.earthRule,"M6×14 接地螺柱","围板","接地螺柱","42 / 30 mm"],
-    [d.innerPostRule,"内门立柱与 M6×16 螺钉","围板","M6×16",d.innerPostRule?.revision===2?"同向开启 · 立柱距外门 45 mm 可调":"109 mm 焊点待核"],
+    [d.earthRule,"M6×14 接地螺柱","围板","接地螺柱","单门铰链侧 2 根 · 双门每侧 2 根 · 距前折边 "+d.earthRule?.front+" mm · 间距 "+d.earthRule?.pitch+" mm · 距底 "+d.earthRule?.bottom+" mm"],
+    [d.innerPostRule,"内门立柱与 M6×16 螺钉","围板","M6×16",d.innerPostRule?.followOuter?"同向开启 · 立柱距外门 "+d.innerPostRule.doorFaceGap+" mm 可调":"109 mm 焊点待核"],
     [d.entryRule,"凸台底盖板","底板","凸台","三档规格 · 6.6 mm 待核"],
     [d.flatEntryRule,"普通底盖板","底板","普通底盖板","方向与密封件待核，双开带底座仅验空间"],
     [d.outfitFastenerRule,"防雨顶 M6 紧固组件","柜顶内侧","防雨顶","4 套 · 向上穿入 · 防水垫圈 · 长度与锁紧待核"],

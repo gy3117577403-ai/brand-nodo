@@ -91,11 +91,11 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
         e.state="不适用";e.reason="门提升器需按门扇单独选配。";
       }else if(!r||r.code!==p.code||p.modelCode!==p.code||p.version!==r.modelVersion||!p.meshUrl||!sheet.structurePlan){
         e.state="待配置";e.reason="请核对门提升器的模型与装配规则版本。";
-      }else if(!liftAvailable(getSpec(d),r)){
+      }else if(!r.specialOrder&&!liftAvailable(getSpec(d),r)){
         e.state="尺寸不符";e.reason="柜宽 ≥ "+r.minWidth+" mm 或柜高 ≥ "+r.minHeight+" mm 时可选。";
         e.hint=e.reason;
       }else{
-        e.lifter=r;e.state=old?"已装配":"可试装";e.hint="每扇 "+r.perLeaf+" 件 · 门板内侧";
+        e.lifter=r;e.state=old?"已装配":"可试装";e.hint=(liftAvailable(getSpec(d),r)?"":"特殊订单 · ")+"每扇 "+r.perLeaf+" 件 · 门板内侧";
         e.reason=r.review.join("、")+"待核。";
         if(old){e.installed={perUnit:old.perUnit,unit:old.unit,version:old.version};e.origin="手动选配";}
       }
@@ -193,7 +193,7 @@ export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quan
     const r=sheet.liftRule,fix=d.fixingSettings??trialFixings(),core=fix.structure??sheet.structurePlan?.config;
     const spec=getSpec(d),ids=liftIds(d,liftSide);
     if(!core||!r||entry.lifter?.revision!==r.revision||r.code!==p.code||p.version!==r.modelVersion||p.modelCode!==p.code||
-       !p.meshUrl||replaceId||row||!ids.length||quantity!==ids.length||!liftAvailable(spec,r))
+       !p.meshUrl||replaceId||row||!ids.length||quantity!==ids.length||(!r.specialOrder&&!liftAvailable(spec,r)))
       throw Error("请重新核对 TS015 门提升器的型号、适用尺寸和安装门扇。");
     const cfg=core.controls??defaultSettings(spec);
     return {fixingSettings:{...fix,structure:{...core,controls:{...cfg,approved:undefined,

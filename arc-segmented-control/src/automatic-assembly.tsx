@@ -155,7 +155,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const stays=stayIds(devices?.config.leaves);
   const isStay=(face:string)=>stays.includes(face)||!!devices?.innerGuide&&face.startsWith("stay-guide")&&stays.includes(face.replace("stay-guide","control/stop/0"));
   const stay=isStay(key);
-  const ids=structural||onVent||stay||key.startsWith("control/")?[key]:onDiagram?["diagram"]:showFoam?[onFoam?key:"foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
+  const ids=structural||onVent||stay||key.startsWith("lift-kit/")||key.startsWith("control/")?[key]:onDiagram?["diagram"]:showFoam?[onFoam?key:"foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
   const inspection=engineering?{ids,focus,locate,hover,minimized,through:mode==="through",isolate:mode==="solo"}:undefined;
   const currentHinge=showHinge ? mounts.find(m=>m.hardware==="hinge"&&m.index===selected?.index)
     ?? mounts.find(m=>m.hardware==="hinge") : undefined;
@@ -164,7 +164,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const renderMounts=motion.size?mounts.map(m=>motion.has(m.id)?{...m,collision:true}:m):mounts;
   const lifter=key.startsWith("control/lift/")&&devices?.config.leaves[+key.split("/")[2]]?.liftR1;
   useEffect(()=>setDoor(undefined),[selected?.id,selected?.rule.side,spec.model,showFoam,lifter||stay?key:""]);
-  const inside=!!lifter || stay || showFoam || !!selected?.crossbar || !!selected?.inner || selected?.rule.side==="inside" && !selected.outfit && !selected.fix && selected.hardware!=="ring";
+  const inside=!!lifter || key.startsWith("lift-kit/") || stay || showFoam || !!selected?.crossbar || !!selected?.inner || selected?.rule.side==="inside" && !selected.outfit && !selected.fix && selected.hardware!=="ring";
   const outfit=sheet.fixingPlan?.outfit;
   const external=!!selected?.outfit&&!!outfit&&!editing;
   const pinnedFix=!!selected?.fix?.wallSeat||!!sheet.fixingPlan?.liftingRule&&selected?.fix?.kind==="ring";

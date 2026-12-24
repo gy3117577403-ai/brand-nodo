@@ -1,3 +1,4 @@
+import {groundPoints} from "./structure-layout";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {pointCount,usesRods,lockDatum,upperEnd} from "./door-lock-policy";
 import {hitsRodEnd,mm} from "./ae-linkage";
@@ -148,7 +149,7 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
     }
     if(leaf&&hitsBrace(u,v,a,b))return "与弯角件重叠";
     if(f==="back"&&(core?.studs.some(([x,y])=>near(mirrored(s)?s.width-x:x,y,6))||[20,s.width-20].some(x=>[20,s.height-20].some(y=>near(x,y,9.1)))))return "与原孔或螺柱重叠";
-    if(core&&(f==="left"||f==="right")&&near(s.depth-core.earth[0],core.earth[1],5))return "与接地焊点重叠";
+    if(core&&groundPoints(core).some(([face,y,z])=>face===f&&near(s.depth-y,z,5)))return "与接地焊点重叠";
     if(leaf&&(g.id[0]==="v"||lock.kind in drawings.templates))for(const m of assembly){
       if(m.profile!=="box"||m.hand!==((f==="door_right"||mirrored(s))?"right":"left"))continue;
       if(near(m.hand==="right"?w-m.x:m.x,m.y,m.w/2+.5,m.h/2+.5))return "与"+m.material.name+"重叠";

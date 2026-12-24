@@ -5,13 +5,14 @@
     "stayPinRise":2.3,"staySeatHalf":7.5,"staySeatTopOffset":6,"staySeatHeight":20
   },
   "liftRule": {
-    "family":"ae/door/lift","revision":1,"scopes":["AE-101:left","AE-101:right","AE-202"],
-    "code":"TS015F3D001","name":"门提升器 TS015","modelVersion":1,"perLeaf":1,
-    "minWidth":800,"minHeight":1200,"edge":118,"bottom":62.5,"doorEnd":3,
-    "width":64,"height":20,"pitch":50,"bore":6,"drop":43.5,"depth":20,
+    "family":"ae/door/lift","revision":2,"scopes":["AE-101:left","AE-101:right","AE-202"],
+    "code":"TS015F3D001","name":"门提升器 TS015","modelVersion":2,"perLeaf":1,
+    "minWidth":800,"minHeight":1200,"specialOrder":true,"edge":112.5,"bottom":63.5,"doorEnd":3,
+    "width":70,"height":20,"pitch":50,"bore":7,"slot":14,"drop":44.5,"depth":20,
     "frameTop":22,"frameBand":[12.32843,19.5],"standOff":6,
     "wheel":30,"tread":10,"thickness":2,"trialDimensions":["wheel","tread","thickness","standOff"],
-    "pending":true,"review":["提升斜座","固定方式","实际提升量"]
+    "pending":true,"review":["提升斜座","紧固件规格及锁紧余量","实际提升量"],
+    "hardware":{"stud":"门提升器 M5×12 焊接螺柱","nut":"门提升器 M5 法兰螺母","sleeve":"门提升器隔套","length":12,"diameter":5,"flange":12,"flats":8,"nutHeight":4,"sleeveOD":12,"bore":5.5,"count":2}
   },
   "stayClevis": [
     {"part":"固定座顶面","z":[-7,-3],"outline":[[-15,-11],[15,-11],[5.2,3],[2,6],[-2,6],[-5.2,3]]},
@@ -80,10 +81,10 @@
     "defaults":{"hand":"left","recess":80,"axis":5,"pivot":7},
     "guide":{"name":"AE 低矮导向座","link":"2519.000 长槽臂及门座","width":24,"depth":12,"pinDrop":1.7,"pending":true},
     "edge":30,"fold":15,"gap":2,"postWidth":45,"postDepth":30,"slotDepth":12,
-    "postRule":{"family":"ae/inner-door/side-studs","revision":2,"name":"内门立柱种焊螺钉","code":"M6×16",
+    "postRule":{"family":"ae/inner-door/side-studs","revision":3,"name":"内门立柱种焊螺钉","code":"M6×16",
       "scopes":["AE-101:left","AE-101:right"],"pending":true,"section":"Z","gauge":2,
       "lip":16,"lipEnd":10,"slot":[16,8],"studLength":16,"studDiameter":6,"count":6,
-      "drawing":"2509165","sideDatum":18,"doorFaceGap":45,"followOuter":true,"excludeStay":true,
+      "drawing":"2509165","sideDatum":18,"doorFaceGap":70,"followOuter":true,"excludeStay":true,
       "lockDepth":{"MS813":28,"MS821":37.045}},
     "clampTrial":{"pending":true,"root":7.5,"rootTolerance":0.2,"rootHeight":1.4,
       "nutHeight":6,"flats":10,"flange":14.2,"rim":1.1,"bearing":12.2,
@@ -242,9 +243,9 @@
     "extraStudAt":600,"mountWidth":55,"mountHeight":35,"front":20,"leafTrim":5,"heightTrim":6},
   "structure": {
     "earthRule": {
-      "family":"ae/box-weld/earth", "revision":1, "name":"接地种焊螺柱", "code":"M6×14",
+      "family":"ae/box-weld/earth", "revision":2, "name":"接地种焊螺柱", "code":"M6×14",
       "scopes":["AE-101:left","AE-101:right","AE-202"], "sides":["left","right"],
-      "source":"AE 机箱结构流程图", "length":14, "radius":3, "clearance":5
+      "source":"AE 围板接地定位图", "pitch":70, "single":"hinge", "length":14, "radius":3, "clearance":5
     },
     "studRule": {
       "family":"ae/box-weld/m8", "revision":1, "host":"JN-ATT-002",
@@ -252,7 +253,7 @@
       "source":"AE 机箱结构流程图", "widthBasis":"cabinet", "counts":[4,6],
       "designSpec":{"name":"AE 箱设计规范","widthBasis":"plate","threshold":600}
     },
-    "defaults": {"edge":50,"end":27.5,"earthFront":42,"earthBase":30,"fold":0,"lip":15,"door":0,"mount":0},
+    "defaults": {"edge":50,"end":27.5,"earthFront":20,"earthBase":20,"fold":0,"lip":15,"door":0,"mount":0},
     "ranges": {"edge":[46,5000],"end":[25,500],"earthFront":[8,5000],"earthBase":[8,5000],
                "fold":[0,2],"lip":[10,60],"door":[1,3],"mount":[1,4]},
     "slot": {"width":29,"height":5,"base":11.915,"front":20,"relief":27,"tip":13.885,"step":26.275}

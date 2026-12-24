@@ -98,8 +98,8 @@ class InnerDoorTests(unittest.TestCase):
                 self.assertEqual(inner.clamp_check(part, rule, None), "")
                 x = 58 if part["hand"] == "left" else 540
                 y = part["studs"][1][1]
-                self.assertEqual((rule["doorFaceGap"], part["bounds"][1], y), (45, 45, 57))
-                self.assertTrue(any("接地螺柱" in issue and "70 mm" in issue for issue in plan["issues"]))
+                self.assertEqual((rule["doorFaceGap"], part["bounds"][1], y), (70, 70, 82))
+                self.assertFalse(any("接地螺柱" in issue for issue in plan["issues"]))
                 other = dict(name="支座", bounds=[x, y+7, 399, x+2, y+9, 401])
                 self.assertIn("第2处锁紧套筒", inner.clamp_check(part, rule, dict(parts=[other])))
                 other["bounds"][1] = y+7.5

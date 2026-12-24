@@ -1,3 +1,4 @@
+import {groundPoints} from "./structure-layout";
 import {drawings,transmission,keepers} from "./panel-layout";
 import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import { OBB } from "three/addons/math/OBB.js";
@@ -246,7 +247,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     if(core.folded)for(const x of [left+mount/2,left+pw-mount/2])
       fixed.push(part("安装板折边",x,spec.depth-25-core.config.lip/2,base+ph/2,mount,core.config.lip,ph-(dual?20:25)));
     for(const [x,z] of core.studs)fixed.push(part("安装板螺柱",x,spec.depth-g-16,z,8,32,8));
-    for(const x of [g+7,W-g-7])fixed.push(part("接地螺柱",x,...core.earth,14,6,6));
+    for(const [face,y,z] of groundPoints(core))fixed.push(part("接地螺柱",face==="left"?g+7:W-g-7,y,z,14,6,6));
   }
   const ends:Part[]=[],guidedEnds:Part[]=[];
   for(const s of [0,1]) {
@@ -340,8 +341,20 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
           obstacles.push(move({...part(r.name,x,depth,z,width,span,height),ref}));
         };
         add(back+r.thickness/2,lift.rise,r.width,r.thickness,r.height);
+        const k=r.hardware;
+        for(const sign of [-1,1]){
+          const cx=x+sign*r.pitch/2;
+          for(const [name,start,length,diameter] of [
+            [k.stud,t,k.length,k.diameter],[k.sleeve,t,r.standOff,k.sleeveOD],
+            [k.nut,back+r.thickness,k.nutHeight,k.flange]
+          ] as const)obstacles.push(move({...part(name,cx,start+length/2,lift.rise,diameter,length,diameter),ref}));
+        }
         add(y+r.thickness/2,(top+axle-7)/2,fork,r.depth-r.thickness,top-axle+7);
-        add(y,axle,fork+12,10,10);
+        // Only the Ø6 spindle extends past the washers and hex heads.
+        // A full-width Ø10 box incorrectly catches the lower MS813 tongue.
+        add(y,axle,fork+12,6,6);
+        add(y,axle,fork+2,10,10);
+        add(y,axle,fork+10,5*Math.sqrt(3),10);
         add(y,axle,r.tread,r.wheel,r.wheel);
       }
       if(panels){

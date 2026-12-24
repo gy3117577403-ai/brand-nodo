@@ -39,18 +39,23 @@ class ControlsTests(unittest.TestCase):
 
     def test_ts015_selection_limits_and_linkage(self):
         self.assertFalse(ctl.lift_available(dict(width=799,height=1199)))
-        for spec,count in ((dict(fx.SPEC,width=800,height=800,hinge="left"),1),
+        for spec,count in ((dict(fx.SPEC,width=600,height=800,hinge="left"),1),
+                           (dict(fx.SPEC,width=800,height=800,hinge="left"),1),
                            (dict(fx.SPEC,width=600,height=1200,hinge="right"),1),
                            (dict(fx.DOUBLE,width=1000,height=800),2)):
-            self.assertTrue(ctl.lift_available(spec))
+            self.assertEqual(ctl.lift_available(spec), spec["width"]>=800 or spec["height"]>=1200)
             sheet=self.sample(spec,sensor=False,lift=False,stop=False,light={"enabled":False})
             sheet["liftRule"]=ctl.LIFT
             core=sheet["structurePlan"]
             cfg=core["config"]["controls"]
             for q in cfg["leaves"]:
-                q.update(lift=True,liftR1=True,rise=62.5,liftX=118,gap=0,compact=False)
+                q.update(lift=True,liftR1=True,rise=63.5,liftX=112.5,gap=0,compact=False)
             result=ctl.plan(sheet,core,[],[],[])
             self.assertEqual([k["perUnit"] for k in result["kits"] if k["name"]==ctl.LIFT["name"]],[count])
+            self.assertFalse(any("需柜宽" in x for x in result["issues"]))
+            for k in ("stud","sleeve","nut"):
+                self.assertEqual([v["perUnit"] for v in result["kits"] if v["name"]==ctl.LIFT["hardware"][k]],[2*count])
+            self.assertEqual((ctl.LIFT["pitch"],ctl.LIFT["bore"],ctl.LIFT["slot"]),(50,7,14))
             self.assertTrue(any("TS015" in x and "待核" in x for x in result["notes"]))
             for prop,bad in (("lift",False),("compact",True),("rise",60),("roller",30)):
                 with self.assertRaises(Problem):
@@ -119,7 +124,7 @@ class ControlsTests(unittest.TestCase):
             opts=core["config"]["controls"]
             for q in opts["leaves"]:
                 q.update(stop=True,stopTop=True,stopBottom=True,stopR1=True,pinStop=True,
-                         lift=True,liftR1=True,liftX=118,rise=62.5,gap=0,**ctl.stay_coordinates(ctl.STAY))
+                         lift=True,liftR1=True,liftX=112.5,rise=63.5,gap=0,**ctl.stay_coordinates(ctl.STAY))
             size=len(opts["leaves"])
             for upper,lower in ((True,True),(False,True),(True,False),(False,False),(True,True)):
                 enabled=upper or lower
@@ -154,7 +159,7 @@ class ControlsTests(unittest.TestCase):
         core["panels"]["brace"]["inset"]=ctl.STAY["braceInset"]
         q=core["config"]["controls"]["leaves"][0]
         q.update(stop=True,stopTop=True,stopBottom=True,stopR1=True,pinStop=True,
-                 lift=True,liftR1=True,liftX=118,rise=62.5,gap=0,**ctl.stay_coordinates(ctl.STAY))
+                 lift=True,liftR1=True,liftX=112.5,rise=63.5,gap=0,**ctl.stay_coordinates(ctl.STAY))
         sheet.setdefault("fixingPlan",{})["innerDoor"]=dict(complete=True,fits=True,postRule={"revision":1},
             pivot=[765,87],parts=[dict(kind="leaf",hand="right",bounds=[30,80,30,770,95,770])])
         data=ctl.plan(sheet,core,[],[],[])

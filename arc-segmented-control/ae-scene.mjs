@@ -191,6 +191,9 @@ if(core?.controls){
     const wheel=o.getObjectByName("滚轮");
     if(!wheel||!o.getObjectByName("安装板"))throw Error("TS015 缺少安装板或滚轮");
     capture(o,{item:"@door-lift",type:"door-lift",id:"control/lift/"+spot.index,index:spot.index,
+      hardware:o.children.filter(child=>child.userData.liftKit).map(child=>({
+        kind:child.userData.liftKit,point:child.getWorldPosition(new Vector3()).toArray().map(mm)
+      })),
       side:hand==="left"?"左门":"右门",face:hand,axis:wheel.getWorldPosition(new Vector3()).toArray().map(mm)});
   });
 }

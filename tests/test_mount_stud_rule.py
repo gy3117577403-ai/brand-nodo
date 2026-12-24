@@ -186,33 +186,35 @@ class StudRuleTests(unittest.TestCase):
                     plan=s["structurePlan"]
                     self.assertEqual(plan["earthRule"],rule)
                     self.assertEqual(plan["issues"],[])
-                    self.assertEqual(plan["earth"],[62,30])
-                    self.assertEqual(plan["kits"][1],dict(name="接地种焊螺柱 M6×14",perUnit=2,unit="根"))
+                    self.assertEqual(plan["earth"],[40,20])
+                    sides=["left","right"] if spec["model"]=="AE-202" else [spec["hinge"]]
+                    self.assertEqual(plan["earthPoints"],[[k,y,20] for k in sides for y in [40,110]])
+                    self.assertEqual(plan["kits"][1],dict(name="接地种焊螺柱 M6×14",perUnit=2*len(sides),unit="根"))
                     payload=dict(parameters=dict(width=spec["width"],holes=[]))
                     ae_structure.apply(payload,s,{},False)
-                    self.assertEqual(payload["parameters"]["structureMachining"]["earth"],[62,30])
+                    self.assertEqual(payload["parameters"]["structureMachining"]["earth"],[40,20])
                     self.assertEqual(payload["parameters"]["holes"],[])
 
     def test_custom_ground_is_project_scoped_and_conflicts_are_blocked(self):
         self.earth()
         spec=dict(fixture.DOUBLE,height=800,depth=250)
-        for bottom in (20,35):
+        for bottom in (25,35):
             cfg=dict(ae_fixings.DEFAULT,structure=dict(ae_structure.DEFAULT,earthBase=bottom))
             s=self.lib.sheet(fixture.step(fixing=cfg),spec=spec)
-            self.assertEqual(s["structurePlan"]["earth"],[62,bottom])
-            self.assertEqual(s["structurePlan"]["earthRule"]["bottom"],30)
+            self.assertEqual(s["structurePlan"]["earth"],[40,bottom])
+            self.assertEqual(s["structurePlan"]["earthRule"]["bottom"],20)
             with self.assertRaisesRegex(Problem,"特殊订单"),self.db:
                 self.db.execute("BEGIN IMMEDIATE")
                 ae_linkage.save(self.db,self.company,dict(action="linkage",model="AE-202",revision=0,
                     settings=dict(fixing=cfg)),"test","now")
             for face in ("left","right"):
-                hole=dict(id="H90",type="circle",face=face,u=188,v=bottom,diameter=4)
+                hole=dict(id="H90",type="circle",face=face,u=140,v=bottom,diameter=4)
                 with self.assertRaisesRegex(Problem,"接地螺柱靠近孔位 H90"):
                     ae_structure.apply(dict(parameters=dict(width=1000,holes=[hole])),s,cfg,False)
         s=self.lib.sheet(spec=spec)
-        self.assertEqual(s["structurePlan"]["earth"],[62,30])
+        self.assertEqual(s["structurePlan"]["earth"],[40,20])
         plate=dict(width=980,height=765,anchor=4,dx=0,dz=0,count=0)
-        cfg=dict(structure=dict(ae_structure.DEFAULT,earthFront=204,mounting=plate))
+        cfg=dict(structure=dict(ae_structure.DEFAULT,earthFront=134,mounting=plate))
         self.assertIn("接地螺柱与安装板或折边重叠",ae_structure.plan(s,cfg)["issues"])
         cfg["structure"]["earthFront"]=42
         self.assertEqual(ae_structure.plan(s,cfg)["issues"],[])
@@ -244,7 +246,7 @@ class StudRuleTests(unittest.TestCase):
                 w,h = spec["width"],spec["height"]
                 expected = [[x,z] for x in (50,w-50,w/2) for z in (27.5,h-27.5)]
                 self.assertEqual(plan["studs"],expected)
-                self.assertEqual([k["perUnit"] for k in plan["kits"]],[6,2])
+                self.assertEqual([k["perUnit"] for k in plan["kits"]],[6,4 if spec["model"]=="AE-202" else 2])
                 payload = dict(parameters=dict(holes=[],width=w),materialBom=sheet)
                 ae_structure.apply(payload,sheet,{},False)
                 self.assertEqual(payload["parameters"]["structureMachining"]["studs"],expected)

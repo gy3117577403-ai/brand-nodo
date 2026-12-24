@@ -129,11 +129,16 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
     }
     if(q.lift&&q.liftR1&&(!detail||detail.item==="lift")){
       const spot:Spot={item:"lift",index};
-      const {x,y,row,low,radius}=liftDatum(s,q),front=frontOf(s);
-      const body=lifterModel(),distance=x-axis;
+      // Frozen R1 sheets used the only valid 118 / 62.5 preset and round bores.
+      const legacy=q.liftX===118&&q.rise===62.5;
+      const model=legacy?{...liftRule,width:64,bore:6,slot:0,drop:43.5}:liftRule;
+      const {x,y,row,low,radius}=liftDatum(s,q,model),front=frontOf(s);
+      const body=lifterModel(model,!legacy),distance=x-axis;
       if(detail)datum(moving,[118,t,100],[distance,t/2-front,row-15]);
       body.position.set(distance,t+liftRule.standOff-front,row);
       body.userData.control=spot;
+      for(const child of body.children)if(child.userData.liftKit)
+        child.userData.assembly="lift-kit/"+index+"/"+child.userData.liftKit;
       moving.add(body);
       const roll=body.getObjectByName("滚轮")!;
       // During contact the centre travels along local -Y by distance * angle.

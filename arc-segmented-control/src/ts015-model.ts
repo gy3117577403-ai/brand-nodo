@@ -5,7 +5,7 @@ import profile from "./ae-linkage.json" with {type:"json"};
 // plate. X follows the hole row, +Y faces into the cabinet, +Z points up.
 // The catalogue does not dimension the axle fittings or the tyre section.
 // These represent the assembly silhouette, not separate procurement parts.
-export function lifterModel(r=profile.liftRule){
+export function lifterModel(r=profile.liftRule,fasteners=false){
   const group=new T.Group();
   group.name=r.code;
   const zinc=0x93aabc,steel=0xb3bec5,rubber=0x222932;
@@ -31,15 +31,21 @@ export function lifterModel(r=profile.liftRule){
   function press(shape:T.Shape,depth:number){
     return new T.ExtrudeGeometry(shape,{depth,bevelEnabled:false,curveSegments:24});
   }
-  // Real circular through-holes. Leave the door-side fixing and any inclined
-  // seat out of both this model and the bill until their details are known.
+  // Slot centre-lines follow the cabinet mounting detail. R1 had round holes.
   const plate=new T.Shape(),c=1;
   plate.moveTo(-w+c,-h);
   plate.lineTo(w-c,-h);plate.quadraticCurveTo(w,-h,w,-h+c);
   plate.lineTo(w,h-c);plate.quadraticCurveTo(w,h,w-c,h);
   plate.lineTo(-w+c,h);plate.quadraticCurveTo(-w,h,-w,h-c);
   plate.lineTo(-w,-h+c);plate.quadraticCurveTo(-w,-h,-w+c,-h);
-  for(const sign of [-1,1])bore(plate,sign*r.pitch/2,0,r.bore/2);
+  for(const sign of [-1,1]){
+    const x=sign*r.pitch/2,a=r.bore/2;
+    if(!r.slot){bore(plate,x,0,a);continue}
+    const path=new T.Path(),dz=(r.slot-r.bore)/2;
+    path.absarc(x,dz,a,Math.PI,0,true);
+    path.lineTo(x+a,-dz);path.absarc(x,-dz,a,0,-Math.PI,true);
+    path.closePath();plate.holes.push(path);
+  }
   solid("安装板",press(plate,t).rotateX(Math.PI/2),zinc,0,t,0);
 
   // A cheek is drawn in (-Z,Y), then extruded along the wheel axis X.
@@ -78,5 +84,40 @@ export function lifterModel(r=profile.liftRule){
   }
   solid("轮轴",new T.CylinderGeometry(journal, journal,2*(out+nut+1),48).rotateZ(-Math.PI/2),
     steel,0,axleY,axleZ);
+  // The purchase model excludes the parts welded or fitted at the door.
+  if(fasteners&&r.hardware){
+    const k=r.hardware,rod=k.diameter/2;
+    for(const sign of [-1,1]){
+      const x=sign*r.pitch/2;
+      function fitting(kind:"nut"|"stud"|"sleeve",g:T.BufferGeometry,y:number){
+        const m=solid(k[kind],g,steel,x,y,0);
+        m.userData.liftKit=kind;
+      }
+      function ring(outer:number,inner:number,depth:number){
+        const shape=new T.Shape();
+        shape.absarc(0,0,outer/2,0,2*Math.PI,false);
+        bore(shape,0,0,inner/2);
+        return press(shape,depth).rotateX(-Math.PI/2);
+      }
+      fitting("stud",new T.CylinderGeometry(rod,rod,k.length,48).translate(0,k.length/2,0),-r.standOff);
+      fitting("sleeve",ring(k.sleeveOD,k.bore,r.standOff),-r.standOff);
+      const hex=new T.Shape(),rim=1;
+      for(let i=0;i<6;i++){
+        const a=i*Math.PI/3,radius=k.flats/Math.sqrt(3);
+        hex[i?"lineTo":"moveTo"](radius*Math.cos(a),radius*Math.sin(a));
+      }
+      hex.closePath();bore(hex,0,0,rod);
+      const body=press(hex,k.nutHeight-rim).rotateX(-Math.PI/2).translate(0,rim,0);
+      const flange=ring(k.flange,k.diameter,rim);
+      // Both unindexed extrusions form one selectable nut.
+      const nut=new T.BufferGeometry();
+      for(const attr of ["position","normal","uv"]){
+        const a=body.getAttribute(attr),b=flange.getAttribute(attr);
+        nut.setAttribute(attr,new T.Float32BufferAttribute([...a.array,...b.array],a.itemSize));
+      }
+      body.dispose();flange.dispose();
+      fitting("nut",nut,t);
+    }
+  }
   return group;
 }

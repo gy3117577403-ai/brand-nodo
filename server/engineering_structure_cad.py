@@ -113,12 +113,15 @@ def blank(p):
     return dict(face=face, bends=ends, marks=[])
 
 
+def grounds(p):
+    a = plan(p)
+    return a.get("earthPoints") or [[side,*a["earth"]] for side in ("left","right")]
+
+
 def weld_marks(item,p):
     from flats import WRAP_REFERENCE
     from process_rules import map_point, assumption
     total = WRAP_REFERENCE+p["width"]-380+2*(p["depth"]-210)
-    y, z = plan(p)["earth"]
-    ground = assumption(p,"sideGroundX")+y-62
     def marker(x,v):
         return ("circle",*map_point("wrap",p,x,v),.75)
     # Only replace the template's own six/eight centre marks. Keep press-form circles.
@@ -126,7 +129,9 @@ def weld_marks(item,p):
     if len(item["marks"])-len(marks) != (8 if p["configuration"]["kind"]=="double" else 6):
         raise ValueError("围板原图焊点数量待核对")
     marks.extend(marker((total-p["width"])/2+x,v) for x,v in plan(p)["studs"])
-    marks.extend(marker(x,z) for x in (ground,total-ground))
+    for side,y,z in grounds(p):
+        ground = assumption(p,"sideGroundX")+y-62
+        marks.append(marker(ground if side=="left" else total-ground,z))
     for side,depth,v in plan(p).get("wrapMarks",[]):
         x = assumption(p,"sideGroundX")+depth-62
         marks.append(marker(x if side=="left" else total-x,v))
@@ -195,7 +200,9 @@ def models(module):
         base = ids(p)
         if not plan(p):
             return base
-        members = [i for i in base if not i.startswith("stud_")] + [f"stud_{i}" for i in range(len(plan(p)["studs"]))]
+        members = [i for i in base if not i.startswith(("stud_", "earth_"))]
+        members.extend(f"stud_{i}" for i in range(len(plan(p)["studs"])))
+        members.extend(f"earth_{i}" for i in range(len(grounds(p))))
         return members + [f"strip_{i}" for i,_ in enumerate(plan(p).get("strips",{}).get("points",()))]
 
     def build(p, only=None):
@@ -266,10 +273,11 @@ def models(module):
             key = f"stud_{i}"
             if key in wanted:
                 add(key,"安装板种焊螺柱","M8×32",cylinder(4,32,(x,d-wrap,z),(0,-1,0)))
-        for i,x in enumerate((wrap,w-wrap)):
+        for i,(side,y,z) in enumerate(grounds(p)):
+            x = wrap if side == "left" else w-wrap
             key = f"earth_{i}"
             if key in wanted:
-                add(key,"接地种焊螺柱","M6×14",cylinder(3,14,(x,*plan(p)["earth"]),(-1 if i else 1,0,0)))
+                add(key,"接地种焊螺柱","M6×14",cylinder(3,14,(x,y,z),(1 if side=="left" else -1,0,0)))
         return parts
 
     def prepare(part,p):
@@ -322,10 +330,11 @@ def modular(module):
     original = module.keys
     def keys(p, include_schedule=True):
         strips=(plan(p) or {}).get("strips")
-        if strips:
-            # Legacy dependency tables only enumerate stock sheets.
+        if strips or (plan(p) or {}).get("earthPoints"):
+            # The stock dependency table only knows two earth studs.
             base=dict(plan(p))
-            base.pop("strips")
+            base.pop("strips",None)
+            base.pop("earthPoints",None)
             out=original(dict(p,structureMachining=base),include_schedule)
         else:
             out = original(p,include_schedule)
@@ -376,6 +385,10 @@ def modular(module):
                 ident=f"strip_{i}"
                 parts[ident]=digest([ident,strips,row,p["width"]])
                 out["placements"][ident]=[0,0,0]
+        for i,point in enumerate(grounds(p)):
+            ident=f"earth_{i}"
+            parts[ident]=digest([ident,point,p["width"],parts["wrap"]])
+            out["placements"][ident]=[0,0,0]
         out["projections"]["assembly"] = digest(parts)
         drawings["body_weld"] = digest([drawings["body_weld"],[parts[i] for i in weld_members(p,"body_weld")]])
         drawings["assembly"] = digest([drawings["assembly"],plan(p)])
@@ -406,8 +419,9 @@ def keepouts(module):
             for x,z in plan(p)["studs"]:
                 circle("安装板螺柱预留区",x,z,6)
         elif face["id"] in ("left","right"):
-            y,z = plan(p)["earth"]
-            circle("接地螺柱预留区",p["depth"]-y,z,5)
+            for side,y,z in grounds(p):
+                if side == face["id"]:
+                    circle("接地螺柱预留区",p["depth"]-y,z,5)
         return items
     module.keepouts = adjusted
 

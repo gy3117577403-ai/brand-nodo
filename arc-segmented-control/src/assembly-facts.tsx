@@ -65,6 +65,11 @@ function lifterMeasure(r:NonNullable<Sheet["liftRule"]>,n:number):Reading{
 }
 function selected(entry:Entry,active:string,ctx:Context):Reading{
   const {sheet,assets}=ctx,{row,id}=entry;
+  if(sheet.liftRule?.hardware&&id.startsWith("lift-kit/")){
+    const r=sheet.liftRule,k=r.hardware;
+    return {n:k.count,m:{material:"",size:id.endsWith("/stud")?"M"+k.diameter+" × "+k.length+" mm":
+      id.endsWith("/sleeve")?"Ø"+k.sleeveOD+" × "+r.standOff+" mm":"M"+k.diameter}};
+  }
   if(sheet.liftRule&&id.startsWith("control/lift/")&&sheet.structurePlan?.controls?.config.leaves[+id.split("/")[2]]?.liftR1)
     return lifterMeasure(sheet.liftRule,1);
   const stay=sheet.stayRule;

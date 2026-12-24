@@ -1,3 +1,4 @@
+import {groundPoints} from "./structure-layout";
 import type {Mount} from "./fitting-layout";
 import type {Sheet} from "./bom-data";
 import {braceStandard,doorBraces} from "./door-brace";
@@ -74,8 +75,12 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
     source:"标配",count:p.studs.length,unit:"根",through:true,fields:[["位置","背板内侧 · 固定安装板"]],
     positions:p.studs.map(([x,z])=>"距左 "+x+" · 距底 "+mm(z)),labels:p.studs.map((_,i)=>String(i+1))});
   if(p.earth)rows.push({id:"structure/earth",name:"M6×14 接地螺柱",parent:wrapId,source:"标配",
-    count:2,unit:"根",through:true,positions:["左侧","右侧"],
-    fields:[["位置","围板两侧内壁"],["距柜底",mm(p.earth[1])]]});
+    count:groundPoints(p).length,unit:"根",through:true,
+    labels:groundPoints(p).map(([side,y])=>(side==="left"?"左":"右")+(p.earthPoints?(y===p.earth[0]?"前":"后"):"侧")),
+    positions:groundPoints(p).map(([side,y])=>(side==="left"?"左侧":"右侧")+" · 距前折边 "+mm(y-(p.earthRule?.frontPlane??20))),
+    fields:[["位置",p.earthPoints&&groundPoints(p).length===2?"铰链侧内壁":"围板两侧内壁"],
+      ["距前折边",[...new Set(groundPoints(p).map(([,y])=>y-(p.earthRule?.frontPlane??20)))].join(" / ")+" mm"],
+      ["距柜底",mm(p.earth[1])]]});
   // The welded tube is separate from a catalogued 25 mm tube. Only count
   // the supports built by jointGeometry, never both for the same hinge.
   const joint=sheet.hingePlan?.joint;
@@ -170,7 +175,7 @@ export function cadTarget(id:string,dual:boolean,right:boolean){
   if(post){
     const i=Number(post[2]);
     // Mirrored CAD keeps the identifiers from the left-hand prototype.
-    const mirrored=right&&!dual?(post[1]==="earth"?1-i:i<4?(i+2)%4:i):i;
+    const mirrored=right&&!dual?(post[1]==="earth"?i:i<4?(i+2)%4:i):i;
     return structureSlot("structure/"+post[1],mirrored);
   }
 }
