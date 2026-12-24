@@ -2,7 +2,8 @@ import {ChevronDown,Layers3,MapPin,Ruler} from "lucide-react";
 import {DimensionRows,Facts} from "./cabinet-rule-panel";
 import type {CheckView} from "./cabinet-selection-check";
 import type {RuleField} from "./cabinet-roof-rules";
-import {Switch,Value} from "./fitting-controls";
+import {innerDirection,positionPost,postDistance} from "./inner-door-layout";
+import {Value} from "./fitting-controls";
 import type {Fixing} from "./fixing-layout";
 import {postMeasures} from "./inner-post-rule";
 import {clampFit} from "./inner-post-fit";
@@ -30,10 +31,9 @@ export function InnerPostPanel({test,field,measure,space,update}:{
       <section>
         <div className="cpr-heading"><h4><MapPin/>{space?"参考范围":"安装位置"}</h4><span className="cp-status" data-tone="amber">进深待核</span></div>
         {cfg&&settings&&update&&<div className="inner-options">
-          <Switch label="内门转轴" items={[["left","左轴"],["right","右轴"]]} active={cfg.hand}
-            pick={hand=>{if(cfg.hand!==hand)update({...settings,innerDoor:{...cfg,hand}});}}/>
-          <label>内门进深<Value label="内门试装进深" value={cfg.recess} min={0}
-            change={recess=>update({...settings,innerDoor:{...cfg,recess}})}/>mm</label>
+          <label>随外门<span>{innerDirection(cfg.hand)}</span></label>
+          <label>立柱距外门<Value label="立柱距外门外表面" value={postDistance(cfg,m.rule)} min={24+m.rule.fold+m.rule.gap}
+            change={v=>update({...settings,innerDoor:positionPost(cfg,v,m.rule)})}/>mm</label>
           <label>轴深偏移<Value label="轴深偏移" value={cfg.pivot} min={-15} max={15}
             change={pivot=>update({...settings,innerDoor:{...cfg,pivot}})}/>mm</label>
         </div>}

@@ -419,7 +419,9 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
         bands.push([u-a,u+a,v-b,v+b,depth,r.name]);
       }
     }
-    result.sequence=sequence(inner,s,q,leaves[0].limit,mechanism,bands);
+    const mode=base?.panels?.config.lock.kind??"stock";
+    const kinds=mode==="stock"?sheet?.lockPlan?.map(lock=>lock.kind)??[]:mode==="none"?[]:[mode];
+    result.sequence=sequence(inner,s,q,leaves[0].limit,mechanism,bands,kinds);
     if(result.sequence?.issue)warn(result.sequence.issue);
   }
   result.pending&&=!issues.length;

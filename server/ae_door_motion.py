@@ -133,7 +133,31 @@ def clevis_contact(leaf, pin, parts):
     return False
 
 
-def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None, preview_limit=None):
+def lock_envelope(door, kinds, thickness):
+    # Closed outer skin is zero. The MS821 roller travels into the leaf height on release.
+    table = door.get("postRule", {}).get("lockDepth")
+    if not table or kinds is None:
+        return 44, "外门组件"
+    depth, label = 17, "外门组件"
+    for name in kinds:
+        reach = table.get(name, 44)
+        if name == "MS821":
+            reach += thickness-2
+        if reach > depth:
+            depth, label = reach, (name if name in table else "外门锁具")
+    return depth, label
+
+
+def lock_clearance(door, depth, label):
+    rule = door["postRule"]
+    detail = f"{label} 与内门间隙不足 {GAP:g} mm"
+    if any("接地螺柱" in issue for issue in door.get("issues", ())):
+        return detail
+    target = ceil(depth + GAP + rule["fold"] + rule["gap"])
+    return f"{detail}，建议立柱距外门调至 {target} mm"
+
+
+def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None, preview_limit=None, lock_kinds=None):
     if spec["model"]!="AE-101" or not door.get("fits") or not door.get("complete"):
         return None
     part = next(p for p in door["parts"] if p["kind"]=="leaf")
@@ -149,7 +173,8 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None,
     if preview_limit is not None:
         end = min(end, preview_limit)
     axis,front = pivot or (7.1+thickness,8.5)
-    body = [(2.5,0,width-2.5,17), (width-100,0,width-18,44)]
+    depth, label = lock_envelope(door, lock_kinds, thickness)
+    body = [(2.5,0,width-2.5,17), (width-100,0,width-18,depth)]
     if q["stop"]:
         u = axis+q["pivot"]
         body.append((u-19,thickness,u+27,thickness+(32 if q.get("stopR1") else 31)))
@@ -188,6 +213,8 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None,
                 what = swept[j-start][5] if j >= start else "限位臂" if j==3 else "外门组件"
                 output["blockedAt"] = 0
                 output["issue"] = f"外门开至约 {angle:g}° 时{what}与内门间隙不足"
+                if j == 1 and angle == 0 and label != "外门组件":
+                    output["issue"] = lock_clearance(door, depth, label)
                 return output
     # Lowest safe half-degree stop continuously reachable from the target.
     for i in range(ceil(end*2),-1,-1):
@@ -198,8 +225,7 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None,
             if output["minimum"] is None:
                 j = next(i for i,v in enumerate(parts) if hits(poses[clash],v,i))
                 output["blockedAt"] = clash/2
-                detail = swept[j-start][5] if j>=start else ("限位器门座，请将内门转轴换到对侧" if (part["hand"]=="left")==left
-                          else "限位器门座，请核对内门净空") if j==2 and q.get("stopR1") else ""
+                detail = swept[j-start][5] if j>=start else "限位器门座，请核对内门净空" if j==2 and q.get("stopR1") else ""
                 output["issue"] = f"外门开至 {end:g}°，内门约 {clash/2:g}° 时受阻" + (" · "+detail if detail else "")
             break
         output["minimum"] = angle

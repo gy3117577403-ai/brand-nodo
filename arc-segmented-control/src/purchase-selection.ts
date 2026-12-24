@@ -107,6 +107,7 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
       e.stay=stay;e.state=old?"已装配":"可试装";e.category="门限位器";e.caption+=" 门限位器 2519.000";
       e.hint="每扇上下各 1 套 · "+stay.angle+"°";
       e.reason="上下框距铰链侧 "+stay.side+" mm，固定孔位、锁止配合待核。";
+      if(!old&&sheet.fixingPlan?.innerDoor){e.state="互斥";e.reason="请先移除内门组件，再选配门限位器。";e.hint="与内门互斥";delete e.stay;}
       if(old){e.installed={perUnit:old.perUnit,unit:"套",version:p.version};e.origin="手动选配";}
       continue;
     }

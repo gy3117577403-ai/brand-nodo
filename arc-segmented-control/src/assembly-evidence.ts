@@ -28,7 +28,7 @@ const builtins:Record<string,string>={
   "ae/door/outer":"门缝、板厚和开启顺序",
   "ae/box-weld/m8":"按柜宽分档 · 安装板宽度基准待核",
   "ae/box-weld/earth":"42 / 30 mm 定位",
-  "ae/inner-door/side-studs":"109 mm 焊点待核",
+  "ae/inner-door/side-studs":"立柱随外门方向 · 焊点待核",
   "ae/back/wall":"三款壁挂件 · 小壁挂件待核",
   "ae/top/m12":"吊环加强板 · 锁紧与承载能力待核",
   "ae/outfit/fasteners":"每组四点联动 · 螺栓长度及锁紧方式待核",

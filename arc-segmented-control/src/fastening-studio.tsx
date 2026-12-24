@@ -10,7 +10,7 @@ import {archivedModel,panelSize,positionRule,type Mount,type Rule,type Spec} fro
 import {planAssembly} from "./assembly-layout";
 import {defaultFixing,type Fixing} from "./fixing-layout";
 import {innerTravel} from "./inner-door-geometry";
-import {innerAvailable} from "./inner-door-layout";
+import {innerAvailable,innerDirection,postDistance,positionPost} from "./inner-door-layout";
 import type {Draft,Sheet,Step} from "./bom-data";
 import type {CabinetHole} from "./engineering-api";
 import type {OpenBom} from "./panel-studio";
@@ -197,6 +197,7 @@ function Editor({input,source,resize,sheet,records:catalog,close,current,technic
               const empty={cfg:blank,selected:-1};
               set(r?addBox(empty,value,r):empty);
             }
+            else if(d.inner&&s.hinge!==value.hinge)set({...d,inner:initialInner(value,d.inner)});
             fail("");resize(value);
           }}/>
           <div className="fit-work">
@@ -232,7 +233,7 @@ function Editor({input,source,resize,sheet,records:catalog,close,current,technic
               {[a4,a3].map(code=><button type="button" key={code} aria-label={"添加 "+label(code)+" 资料盒"} disabled={!available.some(r=>r.code===code)}
                 onClick={()=>add(code as Code)}><Plus/>{label(code)} 资料盒</button>)}
               {!dual&&!d.inner&&<button type="button" aria-label="添加内门" disabled={records.filter(innerAvailable).length!==3}
-                onClick={()=>{change({...d,inner:link.settings.fixing?.innerDoor??initialInner(s,!!source.structurePlan?.controls?.config.leaves[0]?.stopR1),selected:-1});go("detail");}}><Plus/>内门</button>}
+                onClick={()=>{if(source.structurePlan?.controls?.config.leaves.some(l=>l.stop)){fail("请先移除门限位器，再选配内门");return;}change({...d,inner:initialInner(s,link.settings.fixing?.innerDoor),selected:-1});go("detail");}}><Plus/>内门</button>}
             </div>}
             <div className="mount-tabs">
               {plan.boxes.map(b=><button type="button" key={b.mount.id} aria-pressed={b.index===i}
@@ -287,10 +288,9 @@ function Editor({input,source,resize,sheet,records:catalog,close,current,technic
                 {canAdd&&<button type="button" title="移除内门组件" aria-label="移除内门组件" onClick={()=>change({...d,
                   selected:cfg.boxes.length?0:-1,inner:undefined,cfg:{...cfg,ground:blank.ground,mark:false}})}><Trash2/></button>}
               </div>
-              <Switch label="内门开向" items={[["left","左轴 · 右锁"],["right","右轴 · 左锁"]]} active={d.inner.hand}
-                pick={hand=>change({...d,inner:{...d.inner!,hand}})}/>
+              <div className="mount-sub">随外门 · {innerDirection(d.inner.hand)}</div>
               <div className="entry-pair">
-                {dim("内门进深",d.inner.recess,recess=>change({...d,inner:{...d.inner!,recess}}))}
+                {dim("立柱距外门外表面",postDistance(d.inner),v=>change({...d,inner:positionPost(d.inner!,v)}),41)}
                 {dim("接地柱试装长度",cfg.ground.length,length=>ground({length}),4,80)}
               </div>
               <div className="mount-sub">M6 不锈钢接地螺柱</div>

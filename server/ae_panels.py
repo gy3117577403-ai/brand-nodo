@@ -578,11 +578,11 @@ def apply(payload, sheet, value, initial):
     value["panels"]=data
     work=controls(sheet,value,manual,payload.get("assembly",()),payload.get("lockPlan",sheet.get("lockPlan",())))
     if work and (work["issues"] or work["pending"]):
-        need(initial," · ".join(work["issues"]) or "请技术岗核对顶板种焊位置，或改为仅定位。")
+        need(initial or (hole_checks.model_only() and not work["issues"])," · ".join(work["issues"]) or "请技术岗核对顶板种焊位置，或改为仅定位。")
     elif work and work["check"] and "structureMachining" in params:
         params["structureMachining"]["topMarks"]=[[p["u"],p["v"]] for p in work["marks"]]
     if data["issues"] or data["pending"]:
-        need(initial," · ".join(data["issues"]) or "请技术岗核对图纸孔组后再生成。")
+        need(initial or (hole_checks.model_only() and not data["issues"])," · ".join(data["issues"]) or "请技术岗核对图纸孔组后再生成。")
         data["holes"]=[]
         return
     if "structureMachining" in params:

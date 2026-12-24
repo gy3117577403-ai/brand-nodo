@@ -745,7 +745,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         sheet = ae_lockcuts.explicit(db, row["company"], payload)
     from mount_surfaces import guard_machining
     guard_machining(sheet)
-    with hole_checks.checking(proposal, draft) as audit:
+    with hole_checks.checking(proposal, draft, model=True) as audit:
         ae_lockcuts.apply(payload, sheet, overrides, managed="lockPlan" in sheet or "lockPlan" in baseline)
         ae_hinges.apply(payload, sheet, draft.get("hingeSettings"))
         ae_fixings.apply(payload, sheet, draft.get("fixingSettings"))

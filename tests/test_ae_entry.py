@@ -126,6 +126,22 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(off["parameters"]["holes"],[other])
         self.assertFalse(work(off)["pending"] or work(off)["marks"])
 
+    def test_pending_cut_can_generate_solid_model_without_approval(self):
+        import engineering_hole_checks as checks
+        import ae_lockcuts
+        c = config()
+        source = self.sample(c)
+        out = job()
+        with checks.checking(source["spec"], {"holes":[]}, model=True):
+            fixing.apply(out,source,c)
+        self.assertTrue(work(out)["pending"])
+        self.assertFalse(out["parameters"]["holes"])
+        self.assertNotIn("approved", work(out)["config"])
+        with self.assertRaises(Problem):
+            ae_lockcuts.ensure_resolved(out)
+        with self.assertRaises(Problem):
+            fixing.apply(job(),source,c)
+
     def test_guards_and_revoked_approval(self):
         c=config()
         s=self.sample(c)

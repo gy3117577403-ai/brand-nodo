@@ -7,7 +7,10 @@ export type Destination="dimensions"|"hinge"|"panels"|"entry"|"points"|"core"|"c
 export type Problem={fit?:import("./fit-check").Clash;title:string;detail:string;level:"阻断"|"冲突"|"待核"|"提醒"|"风险"|"建议";finding?:Finding;required?:boolean;go:Destination;
   target?:string;face?:string;point?:string;contact?:Note["contact"];action?:string};
 export const ignored=(p:Problem)=>!!p.finding?.ignored||!!p.fit?.decision;
-export const blocks=(p:Problem)=>!ignored(p)&&(p.level==="阻断"||p.level==="冲突"||p.level==="风险"||!!p.required);
+// Keep the full report for measurements and existing review decisions. Only
+// red conflicts and hard stops belong in the operator's queue.
+export const redIssue=(p:Problem)=>p.level==="阻断"||p.level==="冲突";
+export const blocks=(p:Problem)=>!ignored(p)&&redIssue(p);
 export const pendingHole=(q:Problem)=>!!q.point&&q.go==="board"&&!ignored(q);
 export const boardNames:Record<string,string>={door:"门板",door_right:"右门板",left:"左侧板",right:"右侧板",top:"顶板",bottom:"底板",mount:"安装板",back:"背板",returns:"围板前折边"};
 export function destination(text:string):Destination{
@@ -31,6 +34,7 @@ export const actions:Record<Destination,string>={dimensions:"修改规格",hinge
 
 export function problems(sheet:Sheet|undefined,notes:Note[],holes:CabinetHole[],failure:string,invalid:string,policy:HoleReview=defaultReview,findings=sheet?.holeFindings,decisions:import("./fit-check").Decisions={}){
   const byId=new Map(holes.map(h=>[h.id,h]));
+  const rejectedCuts=new Set(findings?.filter(f=>f.level==="risk").map(f=>f.key));
   const accepted=new Set(policy.accepted);
   const all:Problem[]=[];
   function add(p:Problem,note?:Note){
@@ -81,7 +85,7 @@ export function problems(sheet:Sheet|undefined,notes:Note[],holes:CabinetHole[],
     const distance=measure(f);
     const name=f.face==="door"&&sheet?.spec.model==="AE-202"?"左门板":
       sheet?.spec.hinge==="right"&&f.face==="right"?"左侧板":sheet?.spec.hinge==="right"&&f.face==="left"?"右侧板":boardNames[f.face]??f.face;
-    all.push({title:(f.title.match(/\bH\d+\b/g)?.includes(f.point)?f.title:f.point+" "+f.title),level:f.level==="risk"?"风险":"建议",
+    all.push({title:(f.title.match(/\bH\d+\b/g)?.includes(f.point)?f.title:f.point+" "+f.title),level:rejectedCuts.has(f.key)?"冲突":f.level==="risk"?"风险":"建议",
       detail:[name,distance].filter(Boolean).join(" · "),
       point:f.point,face:f.face,target:f.target,go:"board",action:"定位 "+f.point,finding:f,required:policy.mode==="release"});
   }
@@ -111,7 +115,9 @@ export function problems(sheet:Sheet|undefined,notes:Note[],holes:CabinetHole[],
     if(n.level==="待核"&&notes.some(v=>v.fit&&v.text!==n.text&&v.text.endsWith(" · "+n.text.split(" · ").at(-1))&&v.text.replaceAll("（图纸版）","").startsWith(n.text.split(" · ")[0].replace("（图纸版）",""))))continue;
     if(n.fit){
       const f=n.fit,decision=f.kind!=="process"?decisions[f.key]:undefined;
-      const level=f.kind==="process"?"冲突":f.kind==="clearance"?"风险":"建议";
+      const level=f.kind==="process"||f.kind==="clearance"&&f.key.startsWith("gap-")?"冲突":f.kind==="clearance"?"风险":"建议";
+      // One shared assembly fault can be reported by the panel and both posts.
+      if(f.kind==="process"&&all.some(p=>!p.fit&&!p.finding&&redIssue(p)&&n.text.endsWith(" · "+p.title)))continue;
       const earlier=all.findIndex(p=>!p.finding&&!p.fit&&(p.title===n.text||p.title.includes("与其他资料盒重叠")&&n.fit?.label.includes("资料盒")&&n.text.endsWith("重叠")&&n.fit.kind==="process"));
       if(earlier>=0)all.splice(earlier,1);
       all.push({title:n.text,level,required:policy.mode==="release",go:"assembly",target:f.a,contact:n.contact,fit:{...f,decision},

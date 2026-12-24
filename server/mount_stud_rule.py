@@ -37,11 +37,12 @@ def inner_standard():
     source = AE_PROFILE["innerDoor"]
     return dict(source["postRule"], **{k:source[k] for k in (
         "codes","edge","fold","gap","postWidth","postDepth","slotDepth","postEnd")},
-        recess=source["defaults"]["recess"])
+        recess=source["postRule"]["doorFaceGap"]-source["fold"]-source["gap"])
 
 
 def inner_registered(db, company):
-    return _structure_rule(db,company,inner_standard(),"内门立柱")
+    return _structure_rule(db,company,inner_standard(),"内门立柱",previous={
+        (1,"e009f6aed001b87bd020a0a0c69d02ca29f56051e66b24b115f95eef506654bf")})
 
 
 def register_inner(db, company, actor, now):

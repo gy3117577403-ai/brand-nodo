@@ -8,7 +8,7 @@ import type {Sheet,Step} from "./bom-data";
 
 export const inner=profile.innerDoor;
 const {codes,edge,fold,gap,postWidth,postDepth,slotDepth,postEnd}=inner;
-export const innerStandard={...inner.postRule,codes,edge,fold,gap,postWidth,postDepth,slotDepth,postEnd,recess:inner.defaults.recess};
+export const innerStandard={...inner.postRule,codes,edge,fold,gap,postWidth,postDepth,slotDepth,postEnd,recess:inner.postRule.doorFaceGap-fold-gap};
 export type InnerPostRule=typeof innerStandard;
 export function postRuleOf(sheet:Sheet){
   return (sheet as Sheet & {innerPostRule?:InnerPostRule}).innerPostRule;
@@ -16,12 +16,17 @@ export function postRuleOf(sheet:Sheet){
 export const innerCodes=Object.values(inner.codes);
 export type InnerKind=keyof typeof inner.codes;
 export type InnerConfig={hand:Hand;recess:number;axis:number;pivot:number};
-export const innerDefault=inner.defaults as InnerConfig;
+export const innerDefault={...inner.defaults,recess:innerStandard.recess} as InnerConfig;
 export const innerLock={half:20.1/2,radius:11.25};
 // All coordinates and hand choices are defined from in front of the cabinet.
 export const innerLockX=(w:number,hand:Hand)=>hand==="left"?w-inner.lockEdge:inner.lockEdge;
-export const initialInner=(spec:Spec,paired?:boolean):InnerConfig=>paired
-  ?{...innerDefault,hand:spec.hinge==="left"?"right":"left"}:innerDefault;
+export const initialInner=(spec:Spec,previous:InnerConfig=innerDefault):InnerConfig=>
+  ({...previous,hand:spec.hinge});
+export const innerDirection=(hand:Hand)=>hand==="left"?"左轴 · 右锁":"右轴 · 左锁";
+// Distances use the closed outer skin as zero. Store the leaf position only.
+export const postDistance=(cfg:InnerConfig,r=innerStandard)=>mm(cfg.recess+r.fold+r.gap);
+export const positionPost=(cfg:InnerConfig,value:number,r=innerStandard):InnerConfig=>
+  ({...cfg,recess:mm(value-r.fold-r.gap)});
 export type Bounds=[number,number,number,number,number,number];
 export type InnerPart={ground?:import("./fastening-layout").Contact;kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string;section?:string;supports?:Bounds[];clamp?:Clamp};
 export type InnerPlan={version:number;config:InnerConfig;complete:boolean;fits:boolean;gauge:number;width:number;height:number;
@@ -47,6 +52,7 @@ export function innerMount(p:InnerPart,m:PriceRecord):Mount{
 export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?:InnerPlan,interior?:InteriorPlan,
   registered:InnerPostRule|undefined=prior?.postRule):InnerPlan{
   const rule=registered??innerStandard;
+  if(rule.followOuter&&s.model==="AE-101")cfg=initialInner(s,cfg);
   const {edge,fold,gap,postWidth,postDepth,postEnd,slotDepth}=rule;
   const wrap=prior?.wrap??s.frameGauge??1.5,gauge=prior?.gauge??s.gauge??inner.doorGauge;
   const width=mm(s.width-2*edge),height=mm(s.height-2*edge);
@@ -72,7 +78,12 @@ export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?
       [mm(hand==="left"?wrap:s.width-wrap),mm(seat+slotDepth),mm(z)] as Size);
     let issue="";
     if(!leaf)for(const v of blocks)if(v.face===hand&&v.u+v.a/2>edge&&v.u-v.a/2<s.height-edge&&v.y+v.b/2>y&&v.y-v.b/2<y+b){
-      issue="立柱与"+v.title+"重叠";break;
+      issue="立柱与"+v.title+"重叠";
+      if(rule.followOuter&&v.title==="接地螺柱"){
+        const target=Math.ceil(v.y+v.b/2+profile.controls.jointFit.clearance);
+        if(target+postDepth<=s.depth-27.5)issue+="，建议立柱距外门调至 "+target+" mm";
+      }
+      break;
     }
     const hit=interior?.parts.find(p=>overlapsBounds(bounds,p.bounds)||registered&&!leaf&&overlapsBounds(lip,p.bounds));
     if(hit)issue=record.name+"与"+hit.name+"重叠";
