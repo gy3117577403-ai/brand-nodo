@@ -116,7 +116,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   // The same rule can yield a different solid on a resized cabinet or parent.
   // Include the resolved segments and local overlay, not only the saved inputs.
   const shape=(m:Mount)=>m.pose?.profile?JSON.stringify([m.material.fitting?.datum,m.pose.profile.stretch,
-    m.pose.profile.u,m.pose.profile.v,m.pose.rect,m.pose.x,m.pose.y]):m.site||m.memberSites||m.carrier?JSON.stringify([m.site?.role,m.material.fitting?.datum,m.outfit,m.size,m.memberSites&&Object.keys(m.memberSites)]):m.pose?JSON.stringify([m.material.fitting?.datum,m.material.fitting?.canopy]):m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?JSON.stringify([m.h,m.guide?.rule]):"";
+    m.pose.profile.u,m.pose.profile.v,m.pose.rect,m.pose.x,m.pose.y]):m.site||m.memberSites||m.carrier?JSON.stringify([m.site?.role,m.material.fitting?.datum,m.outfit,m.size,m.memberSites&&Object.keys(m.memberSites)]):m.pose?JSON.stringify([m.material.fitting?.datum,m.material.fitting?.canopy]):m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground,m.inner.clamp,m.inner.studs]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?JSON.stringify([m.h,m.guide?.rule]):"";
   const canMove=(m?:Mount)=>!!props.change && (!props.parentPick||m?.id===props.selected?.id&&!props.parentPick.point)&& (!props.boardView?.moving||m?.id===props.boardView.moving) && (!props.lockOnly || ((!!kindOf(m)||props.allowBox&&!!m?.fastening)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
   let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;
@@ -504,7 +504,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         for(const z of [bounds.min.z,bounds.max.z])include(new T.Vector3(x,y,z));
     }else if(!highlight&&closeUp&&box&&!box.isEmpty()&&selection?.ids.some(isStructure)){
       // Fit the projected silhouette, keeping enough context around a single stud.
-      const pad=box.getSize(new T.Vector3()).length()<100?48:22;
+      const singleClamp=selection.ids.some(id=>id.startsWith("structure/inner-")&&id.includes("#"));
+      const pad=singleClamp?(selection.isolate?5:13):box.getSize(new T.Vector3()).length()<100?48:22;
       const area=box.clone().expandByScalar(pad);
       for(const x of [area.min.x,area.max.x])for(const y of [area.min.y,area.max.y])
         for(const z of [area.min.z,area.max.z])include(new T.Vector3(x,y,z));
@@ -1013,6 +1014,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       // See the bearing faces, keeping the opposite open leaf clear of the sight line.
       const sideAngle=spec.model==="AE-202"?.91:1.16;
       az=id===stripId&&props.open?(spec.model==="AE-202"&&!row?-.4:right?-sideAngle:sideAngle):spec.model==="AE-101"&&spec.hinge==="right"?-.32:.32;
+      if(id.startsWith("structure/inner-")){
+        const post=props.mounts.find(m=>m.inner&&id.endsWith("/"+m.inner.kind))?.inner;
+        if(post)az=post.hand==="left"?1.04:-1.04;
+      }
       pitch=id==="structure/top"?.79:id==="structure/bottom"?-.79:.14;
       closeUp=true;
       if(priorUnit&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
