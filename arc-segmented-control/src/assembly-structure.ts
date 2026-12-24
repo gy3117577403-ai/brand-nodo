@@ -1,6 +1,7 @@
 import type {Mount} from "./fitting-layout";
 import type {Sheet} from "./bom-data";
 import {braceStandard,doorBraces} from "./door-brace";
+import {outfitHardwareId} from "./outfit-layout";
 import {clampId,clampFit} from "./inner-post-fit";
 import profile from "./ae-linkage.json" with {type:"json"};
 
@@ -16,6 +17,7 @@ export const isStructure=(target:string)=>target.startsWith("structure/");
 export const structureSlot=(id:string,index:number)=>id+"#"+index;
 export type StructureItem={
   id:string;name:string;count:number;unit:string;source:string;parent?:string;owner?:string;
+  component?:{material:string;size:string};
   fields:[string,string][];positions?:string[];labels?:string[];through?:boolean;
 };
 const mm=(v:number)=>Number(v.toFixed(3))+" mm";
@@ -93,6 +95,36 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
     positions:tubes.map(m=>(m.hand==="left"?"左":"右")+"侧 · "+mm(m.y)),
     labels:tubes.map((_,i)=>String(i+1))});
   for(const m of mounts){
+    const host=m.outfit,fit=host?.hardware;
+    if(host&&fit&&!m.site){
+      const a=fit.model,b=a.bolt;
+      const link={owner:m.material.id,count:fit.local.length,source:"联动",through:true,
+        positions:host.points.map(q=>"距左 "+mm(q.x)+" · 距前 "+mm(q.y)),
+        labels:host.points.map((_,i)=>String(i+1))};
+      const fields:[string,string][]=[["安装方向",a.direction],["参考型号","NBK "+b.model],
+        ["螺距",mm(b.pitch)],["对边 / 头高",b.flats+" / "+mm(b.head)],
+        ["通孔单侧间隙",mm(fit.clearance)],["安装孔",host.points.some(q=>q.source==="off")?"未开孔 · 仅定位":
+          host.points.some(q=>q.source==="preview")?"拟开孔":"已定位"]];
+      if(fit.skinGap!=null)fields.push(["最小坡面间隙",mm(fit.skinGap)]);
+      if(fit.threadOut!=null)fields.push(["螺母外露",mm(fit.threadOut)]);
+      fields.push(["长度与锁紧方式","待核"]);
+      rows.push({...link,id:outfitHardwareId(host,"bolt"),name:"M"+b.diameter+" 六角螺栓",unit:"件",
+        component:{material:"不锈钢",size:"M"+b.diameter+" × "+mm(b.length)},fields});
+      if("seal" in a){
+        const g=a.seal;
+        rows.push({...link,id:outfitHardwareId(host,"seal"),name:"防水密封垫圈",unit:"件",
+          component:{material:"不锈钢 / EPDM",size:"Ø"+g.outer+" × Ø"+g.inner+" mm"},
+          fields:[["参考型号","NBK "+g.model],["自由总厚",mm(g.steel+g.packing)],["金属座高",mm(g.seat)],
+            ["安装位置","柜顶内侧 · 螺栓头下"],["密封与锁紧","待核"]]});
+      }else{
+        const g=a.cage;
+        rows.push({...link,id:outfitHardwareId(host,"cage"),name:"M8 卡扣螺母",unit:"件",
+          component:{material:"A2 卡笼 / 镀锌钢螺母",size:"□"+g.square+" · 板厚 "+g.min+"–"+mm(g.max)},
+          fields:[["参考型号",g.series+" · "+g.model],["方螺母",g.nutWidth+" × "+g.nutWidth+" × "+mm(g.nutHeight)],
+            ["方孔单侧间隙",mm(fit.neckGap!)],["翻边最小间隙",mm(fit.edgeGap!)],
+            ["柜底贴合面","名义重叠 "+mm(fit.tabOverlap!)+" · 让位待核"],["锁紧方式","待核"]]});
+      }
+    }
     const post=m.inner,clamp=post?.clamp;
     if(post&&clamp){
       const fit=clampFit(post);

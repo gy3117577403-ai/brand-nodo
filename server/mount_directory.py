@@ -237,8 +237,9 @@ def directory(db, company):
     stay = stay_registered(db, company)
     rail = rail_registered(db, company)
     wall = wall_registered(db, company)
-    from mount_stud_rule import base_window_registered
+    from mount_stud_rule import base_window_registered, outfit_fastener_registered
     windows = base_window_registered(db, company)
+    outfit_fastener = outfit_fastener_registered(db, company)
     lift = lifting_registered(db, company)
     flat_rule = flat_entry_registered(db, company)
     return dict(groups=data["groups"], places=data["places"], links=links,
@@ -246,6 +247,7 @@ def directory(db, company):
                 **({"stayRule": stay} if stay else {}),
                 **({"railRule": rail} if rail else {}),
                 **({"wallRule": wall} if wall else {}),
+                **({"outfitFastenerRule": outfit_fastener} if outfit_fastener else {}),
                 **({"baseWindowRule": windows} if windows else {}),
                 **({"liftingRule": lift} if lift else {}),
                 **({"flatEntryRule": flat_rule} if flat_rule else {}),

@@ -159,7 +159,7 @@ export function Tree({sheet,items,edit}:ViewProps){
     {sheet.fixingPlan?.innerDoor?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.fixingPlan?.outfit?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
-      {kit.name} · 每台 {kit.perUnit} 套 · 合计 {sheet.units*kit.perUnit} 套 · 待核价，未计入金额</div>)}
+      {kit.name}{kit.specification&&" · "+kit.specification} · 每台 {kit.perUnit} 套 · 合计 {sheet.units*kit.perUnit} 套{kit.pending&&" · 长度及锁紧待核"} · 待核价，未计入金额</div>)}
     {sheet.hingePlan?.joint&&<div className="bom-line link-length">
       动铰链管 {sheet.hingePlan.joint.length} mm ＋ 插销 · 每台各 {sheet.hingePlan.count} 根 · 合计各 {sheet.units*sheet.hingePlan.count} 根 · 试装待核，未另计价</div>}
     {sheet.linkage?.foam&&<div className="bom-line link-length">

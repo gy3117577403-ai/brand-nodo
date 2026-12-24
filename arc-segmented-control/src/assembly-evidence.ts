@@ -30,6 +30,7 @@ const builtins:Record<string,string>={
   "ae/inner-door/side-studs":"109 mm 焊点待核",
   "ae/back/wall":"三款壁挂件 · 小壁挂件待核",
   "ae/top/m12":"吊环加强板 · 锁紧与承载能力待核",
+  "ae/outfit/fasteners":"每组四点联动 · 螺栓长度及锁紧方式待核",
   "ae/base/windows":"侧面开孔与盖板联动 · 柜底安装孔距待核",
   "ae/door/hinge-joint":"铰链管与插销 · 零间隙、凸焊与供货待核"
 };

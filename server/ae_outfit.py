@@ -169,7 +169,76 @@ def installation_check(sheet, key):
     return list(dict.fromkeys(warnings))
 
 
-def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, wall_offset, installed=(), window_rule=None):
+def fit_fasteners(rule, part, local_xy, kit, spec, wrap, manual, notes):
+    """Attach to the existing four bores, after freezing the independent drill approval."""
+    floor = part["kind"] == "base"
+    model = rule["base" if floor else "roof"]
+    bolt, points = model["bolt"], part["points"]
+    name = LABEL[part["kind"]]
+    names = {model["name"]} if floor else {model["name"], "M6 不锈钢螺栓及防水垫圈"}
+    if (len(points) != rule["count"] or kit["perUnit"] != len(points) or kit["name"] not in names
+            or any(p.get("detached") for p in points)):
+        notes.append(name+"自定义安装点或紧固件未匹配标准四点组件")
+        return []
+    # The host is transformed once in Three.js. Keep a separate copy of its sketch anchors.
+    problems = []
+    gauge = part["gauge"]
+    seat = 0 if floor else model["seal"]["seat"]
+    protrusion = mm(bolt["length"]-gauge-seat)
+    contact = bolt["flats"] if floor else model["seal"]["contact"]
+    clearance = min(mm((p["diameter"]-bolt["diameter"])/2) for p in points)
+    if clearance <= 0 or any(p["diameter"] >= contact for p in points):
+        problems.append(name+"螺栓通孔或承压面尺寸不符")
+    radius = max(bolt["flats"]/3**.5, model.get("seal", {}).get("outer", 0)/2)
+    for i, pt in enumerate(points, 1):
+        u, v = pt["u"], pt["v"]
+        if near_fold(spec["width"], spec["depth"], wrap, u, v, radius*2):
+            problems.append(f"{name}第{i}处螺栓头靠近柜体折边")
+        if any(q["face"] == part["face"] and q["id"] != pt.get("holeId") and
+               footprint(q, u, v) < radius for q in manual):
+            problems.append(f"{name}第{i}处紧固件与相邻孔重叠")
+    if min(part["pitchX"], part["pitchY"]) < 2*radius:
+        problems.append(name+"螺栓头相互重叠")
+    fit = part["hardware"] = dict(model=model, local=local_xy, clearance=clearance, tip=protrusion,
+                                  revision=rule["revision"], pending=rule["pending"])
+    if floor:
+        cage = model["cage"]
+        # The outside of the folded return bears on the cabinet bottom. Preserve this datum.
+        lip = 2
+        edge = (part["depth"]-part["pitchY"])/2
+        inset = (part["width"]-part["pitchX"])/2
+        pair = part.get("members")
+        flange = min(mount_base_rule.member_on(pair, side)["flange"] for side in ("front", "back")) if pair else 50
+        free = min(edge-lip, flange-edge)-cage["envelope"]/2
+        fit.update(neckGap=mm((cage["square"]-cage["neck"])/2), tabOverlap=mm(min(gauge, cage["gauge"])),
+                   threadOut=mm(protrusion-lip-cage["gauge"]-cage["nutHeight"]),
+                   edgeGap=mm(min(free, (inset-edge-(cage["width"]+cage["envelope"])/2)/2**.5)))
+        if not cage["min"] <= lip <= cage["max"] or fit["neckGap"] < 0 or fit["edgeGap"] < 0:
+            problems.append("底座卡扣螺母超出方孔或碰到翻边")
+        if fit["threadOut"] < 0 or protrusion >= part["height"]-lip:
+            problems.append("底座螺栓未穿透螺母或碰到底边")
+        notes.append(f"底座 M8 · 卡舌与柜底名义重叠 {fit['tabOverlap']:g} mm，需核对让位、螺栓长度和锁紧方式")
+    else:
+        if part["kind"] == "weld":
+            slope = (part["height"]-part.get("low", 25))/part["depth"]
+            skin = part.get("structure", {}).get("skin", part.get("skin", 1.5))
+            underside = part.get("low", 25)-part.get("roofSeat", {}).get("drop", 0)-skin*hypot(1, slope)
+            # Check the entire bolt radius against the low side of the inclined sheet.
+            fit["skinGap"] = mm(min(underside+(y-part["front"]-bolt["diameter"]/2)*slope-protrusion
+                                    for x, y in local_xy))
+            if fit["skinGap"] < 0:
+                problems.append(f"防雨顶 M6 杆端与坡面重叠 {-fit['skinGap']:g} mm")
+        if protrusion <= part.get("supportGauge", 1.5):
+            problems.append(name+"螺栓未穿过固定板")
+        notes.append(name+" M6 · 长度、固定板锁紧和防水密封待核")
+    if any(p["source"] == "off" for p in points):
+        notes.append(name+"安装孔未开，紧固件仅作定位")
+    kit.update(specification=f"M{bolt['diameter']}×{bolt['length']} · 试装",
+               pending=rule["pending"], owner=part["item"], unit="套")
+    return problems
+
+
+def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, wall_offset, installed=(), window_rule=None, fastener_rule=None):
     w, h, d = (spec[k] for k in ("width", "height", "depth"))
     mirrored = spec["hinge"] == "right"
     setup = config.setdefault("outfit", options(DEFAULT))
@@ -178,6 +247,7 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
     if 85 <= specified <= 2000:
         setup["height"] = mm(specified)
     count = sum(r["perUnit"] for r in groups["cover"])
+    fasteners = []
     parts, pending, issues, notes, kits = [], [], [], [], []
     windows = setup.get("windows")
     linked = windows is not None and (window_rule or {}).get("revision", 0) >= 2
@@ -356,6 +426,8 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
         # Coordinates in the unturned roof sketch. Apply the parent pose exactly once.
         xs = [left+x for x in structure["xs"]] if drawing else (cx-px/2, cx+px/2)
         ys = [front+y for y in structure["ys"]] if drawing else (cy-py/2, cy+py/2)
+        if fastener_rule:
+            fasteners.append((p, [[mm(x), mm(y)] for y in ys for x in xs], kits[-1]))
         for vy in ys:
             for vx in xs:
                 x, y = vx, vy
@@ -457,6 +529,11 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
         if "frame" not in cover:
             cover["frame"] = dict(width=parent["width"], depth=parent["depth"],
                                   left=(w-parent["width"])/2, front=parent["front"])
+    for parent, anchors, kit in fasteners:
+        for issue in fit_fasteners(fastener_rule, parent, anchors, kit, spec, wrap, manual, notes):
+            parent["issue"] = parent["issue"] or issue
+            if issue not in issues:
+                issues.append(issue)
     approved = bool(pending) and not issues and setup.get("approved") == token
     cuts = []
     if approved:

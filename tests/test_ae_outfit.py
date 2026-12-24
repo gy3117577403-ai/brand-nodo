@@ -49,7 +49,7 @@ class OutfitTests(unittest.TestCase):
 
     def test_independent_lines_and_sizes(self):
         for key, w, d, dims, pitch in [
-            ("base",500,250,(499,230,100),(378,156.6)),
+            ("base",500,250,(499,230,100),(378,160)),
             ("weld",400,250,(410,270,50),(359,120)),
             ("slope",600,300,(660,330.1,60),(570,210)),
         ]:
@@ -68,6 +68,47 @@ class OutfitTests(unittest.TestCase):
         self.assertIsNone(data["total"])
         self.assertNotIn("price",quote_bom.for_technical(data)["rows"][0])
         self.assertEqual(self.sheet(add("base"),spec=dict(SPEC,baseHeight=140))["fixingPlan"]["outfit"]["totalHeight"],940)
+
+    def test_hardware_follows_host_and_preserves_approval(self):
+        template = kit.AE_PROFILE["outfitFastenerRule"]
+        for key in ("weld", "slope"):
+            sheet = self.sheet(add("base"), add(key), spec=SPEC)
+            old = geometry(sheet)
+            settings = confirm(sheet)
+            self.assertTrue(all("hardware" not in p for p in old["parts"]))
+            sheet["outfitFastenerRule"] = template
+            approved = fix.plan(sheet, override=settings)["outfit"]
+            self.assertTrue(approved["approved"])
+            self.assertEqual(approved["token"], old["token"])
+            self.assertEqual([k["perUnit"] for k in approved["kits"]], [4, 4])
+            self.assertEqual(len({k["owner"] for k in approved["kits"]}), 2)
+            for part in approved["parts"]:
+                fit = part["hardware"]
+                self.assertTrue(fit["pending"])
+                self.assertEqual(fit["clearance"], .5)
+                self.assertEqual(len(fit["local"]), 4)
+                if part["kind"] == "base":
+                    self.assertEqual(fit["neckGap"], .7)
+                    self.assertEqual(fit["tabOverlap"], .6)
+                else:
+                    self.assertEqual(fit["model"]["seal"]["seat"], 2.9)
+            self.assertTrue(any("让位" in msg for msg in approved["notes"]))
+            payload = dict(parameters=dict(holes=[]))
+            fix.apply(payload, sheet, settings)
+            self.assertEqual(geometry(sheet), payload["fixingPlan"]["outfit"])
+            self.assertEqual(len(payload["parameters"]["holes"]), 8)
+
+    def test_fastener_collision_and_pending_bores(self):
+        sheet = self.sheet(add("weld"), spec=SPEC)
+        rule = sheet["outfitFastenerRule"] = deepcopy(kit.AE_PROFILE["outfitFastenerRule"])
+        cfg = config()
+        cfg["outfit"]["weld"]["drill"] = False
+        first = fix.plan(sheet, override=cfg)
+        self.assertEqual(first["holes"], [])
+        self.assertTrue(any("安装孔未开" in n for n in first["outfit"]["notes"]))
+        self.assertEqual(len(first["outfit"]["kits"]), 1)
+        rule["roof"]["bolt"]["length"] = 50
+        self.assertTrue(any("坡面" in n for n in fix.plan(sheet, override=cfg)["issues"]))
 
     def test_review_invalidation_and_position(self):
         sheet = self.sheet(add("base"),add("weld"),spec=SPEC)

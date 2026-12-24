@@ -4,6 +4,7 @@ import type {CabinetHole} from "./engineering-api";
 import {windowPattern as pattern} from "./outfit-layout";
 import {memberAt,faces} from "./window-attachment";
 import {originalPair} from "./base-rule-data";
+import {appendOutfitHardware} from "./outfit-fasteners";
 import {piercedPanel} from "./fitting-panel";
 
 type XY=[number,number];
@@ -168,6 +169,7 @@ export function outfitMesh(m:Mount,spec:Spec){
     sheet(root,rect(w-107,53.5),[],t,[x0+53.5,y0,z],flat);
     sheet(root,rect(w-107,10-t),[],t,[x0+53.5,y0+53.5,z+t],[half,0,0]);
   }
+  appendOutfitHardware(root,p,spec.height);
   return root;
 }
 

@@ -212,6 +212,19 @@ for(const m of mounts){
   if(m.hardware==="tube")continue; // already present in the archived hinge machining
   const row=records.find(r=>r.id===m.material.id);
   if(row)data.measure=installedMeasure(row,m,asset);
+  if(m.outfit?.hardware){
+    // Count only complete, actually visible pairs. Their host already owns the solids.
+    piece.updateWorldMatrix(true,true);
+    const points=[],seats=new Set(),mate=m.outfit.kind==="base"?"square-nut":"epdm";
+    piece.traverseVisible(o=>{
+      if(o.userData.fastener===mate||o.userData.fastener==="shaft"){
+        const index=Number(o.userData.assembly.split("#")[1]);
+        if(o.userData.fastener===mate)seats.add(index);
+        else points.push({index,xyz:o.getWorldPosition(new Vector3()).toArray().map(mm)});
+      }
+    });
+    data.hardware=points.filter(p=>seats.has(p.index));
+  }
   capture(piece,data);
   // These meshes are authored in cabinet coordinates. The group's origin
   // is not the BOM datum. Use the centre of the base or the cover contact face.
