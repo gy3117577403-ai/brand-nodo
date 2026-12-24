@@ -6,6 +6,7 @@ import json
 import ae_linkage
 import mount_editions
 import engineering_openings
+import engineering_hole_checks as hole_checks
 from workspace_common import need
 
 HINGE = "30209000001"
@@ -137,7 +138,7 @@ def apply(payload, sheet, override=None, *, initial=False):
     if layout.get("confirmed"):
         payload["hingeSettings"]["confirmed"] = layout["check"]
     if layout["issue"] or layout.get("check") and not layout["confirmed"]:
-        need(initial, layout["issue"] or "请技术岗在三维装配中确认 25 mm 铰链管焊接贴合，门板不开槽。")
+        need(initial or (hole_checks.model_only() and not layout["issue"]), layout["issue"] or "请技术岗在三维装配中确认 25 mm 铰链管焊接贴合，门板不开槽。")
         return
     params = payload["parameters"]
     params.update(openingGeometry=engineering_openings.MATERIAL_INTERSECTION,

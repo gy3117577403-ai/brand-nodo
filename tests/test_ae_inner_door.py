@@ -68,7 +68,8 @@ class InnerDoorTests(unittest.TestCase):
                         self.assertTrue(plan["complete"] and plan["fits"])
                         self.assertEqual([k["perUnit"] for k in plan["kits"]], [6, 6])
                         for post in plan["parts"][1:]:
-                            self.assertEqual(post["hand"] == hand, post["kind"] == "post03")
+                            self.assertEqual(plan["config"]["hand"], side)
+                            self.assertEqual(post["hand"] == side, post["kind"] == "post03")
                             self.assertEqual(post["section"], "Z")
                             self.assertEqual(post["size"], [45,h-60,30])
                             self.assertEqual(post["supports"][0][1::3], [recess+3, recess+17])
@@ -96,9 +97,12 @@ class InnerDoorTests(unittest.TestCase):
                 self.assertEqual(part["clamp"]["slot"], [16, 8])
                 self.assertEqual(inner.clamp_check(part, rule, None), "")
                 x = 58 if part["hand"] == "left" else 540
-                other = dict(name="支座", bounds=[x, 116, 399, x+2, 118, 401])
+                y = part["studs"][1][1]
+                self.assertEqual((rule["doorFaceGap"], part["bounds"][1], y), (45, 45, 57))
+                self.assertTrue(any("接地螺柱" in issue and "70 mm" in issue for issue in plan["issues"]))
+                other = dict(name="支座", bounds=[x, y+7, 399, x+2, y+9, 401])
                 self.assertIn("第2处锁紧套筒", inner.clamp_check(part, rule, dict(parts=[other])))
-                other["bounds"][1] = 116.5
+                other["bounds"][1] = y+7.5
                 self.assertEqual(inner.clamp_check(part, rule, dict(parts=[other])), "")
                 self.assertIn("根部", inner.clamp_check(part, dict(rule, slot=[15,8], sideDatum=14), None))
                 self.assertIn("螺纹", inner.clamp_check(part, dict(rule, studLength=7), None))

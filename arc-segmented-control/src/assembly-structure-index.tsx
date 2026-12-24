@@ -22,7 +22,7 @@ export function StructureIndex({data,list,filter,begin,update}:{data:Data;list:S
     [d.mountPlateRule,"安装板","柜内背侧","AE03","2.5 mm 镀锌板 · 九宫格定位与 M8 缺口"],
     [d.studRule,"M8 安装板螺柱","背板","M8","按柜宽分档 · 可随板或逐点调整"],
     [d.earthRule,"M6×14 接地螺柱","围板","接地螺柱","42 / 30 mm"],
-    [d.innerPostRule,"内门立柱与 M6×16 螺钉","围板","M6×16","109 mm 焊点待核"],
+    [d.innerPostRule,"内门立柱与 M6×16 螺钉","围板","M6×16",d.innerPostRule?.revision===2?"同向开启 · 立柱距外门 45 mm 可调":"109 mm 焊点待核"],
     [d.entryRule,"凸台底盖板","底板","凸台","三档规格 · 6.6 mm 待核"],
     [d.flatEntryRule,"普通底盖板","底板","普通底盖板","方向与密封件待核，双开带底座仅验空间"],
     [d.outfitFastenerRule,"防雨顶 M6 紧固组件","柜顶内侧","防雨顶","4 套 · 向上穿入 · 防水垫圈 · 长度与锁紧待核"],

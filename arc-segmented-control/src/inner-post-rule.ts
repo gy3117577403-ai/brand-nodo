@@ -101,7 +101,9 @@ export function postMeasures(sheet:Sheet){
     add("postWidth","两柱间净宽","柜内宽 − "+2*rule.postWidth,w-2*edge,[edge,back,h/2],[w-edge,back,h/2]);
     add("postClearance","距安装板","板前面 − "+back,plate-back,[edge,back,h/2],[edge,plate,h/2]);
   }else{
-    add("postRecess","内门进深","距柜前",recess,[x,0,h/2],[x,recess,h/2]);
+    const face=side?.bounds[1]??recess+rule.fold+rule.gap;
+    const mid=x+(plan?.config.hand==="right"?-1:1)*rule.postWidth/2;
+    add("postRecess","立柱距外门","外门外表面至立柱宽面",face,[mid,0,h/2],[mid,face,h/2]);
     add("postDepth","焊点进深","内门 + "+offsetOf(rule),depth,[x,0,h/2],[x,depth,h/2]);
     add("postPitch","上下焊点距","柜高 − "+2*end,h-2*end,[x,depth,end],[x,depth,h-end]);
   }

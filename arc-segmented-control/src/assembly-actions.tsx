@@ -105,7 +105,8 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
   },[key]);
   const result=preview?.key===key?preview:undefined;
   const after=result?.sheet,delta=after?difference(sheet,after):[];
-  const problem=result?.error||after?.warnings.find(w=>!deleting||!sheet.warnings.includes(w))||
+  const stayConflict=action.type==="stay"&&action.restore&&sheet.fixingPlan?.innerDoor?"请先移除内门组件，再恢复门限位器。":"";
+  const problem=stayConflict||result?.error||after?.warnings.find(w=>!deleting||!sheet.warnings.includes(w))||
     (!deleting||after?.hingePlan?.issue!==sheet.hingePlan?.issue?after?.hingePlan?.issue:undefined);
   const risk=(deleting&&(after?.warnings[0]||after?.hingePlan?.issue))||after?.lockPlan?.find(l=>l.issue)?.issue||
     (after?.lockPlan?.some(l=>l.check&&!l.confirmed)?"双门小方锁须由技术岗逐把核对锁舌搭接。":"")||

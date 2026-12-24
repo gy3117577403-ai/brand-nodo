@@ -568,8 +568,10 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
     if not dual and first.get("liftR1"):
         u = width-first["liftX"]
         bands.extend((u-a,u+a,v-b,v+b,depth,LIFT["name"]) for v,a,b,depth in lift_footprint(first))
+    mode = panels.get("config", {}).get("lock", {}).get("kind", "stock")
+    kinds = [lock["kind"] for lock in locks] if mode == "stock" else ([] if mode == "none" else [mode])
     seq=motion.sequence(inner,spec,t,first,leaves[0]["limit"],joint,
-                        bands,(axis,front),datum.get("previewLimit"))
+                        bands,(axis,front),datum.get("previewLimit"),kinds)
     if seq and seq["issue"]:
         issue(seq["issue"])
     if marks and cfg["mark"]:

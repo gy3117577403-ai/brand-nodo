@@ -14,7 +14,7 @@ import {innerTravel} from "./inner-door-geometry";
 import {plan as controlPlan} from "./control-layout";
 import {offsetOf,postMeshIssue} from "./inner-post-rule";
 import {clampFit} from "./inner-post-fit";
-import {postRuleOf,type InnerPostRule,inner,innerAvailable,initialInner,innerMount,partName,previewInner,type InnerConfig,type InnerView} from "./inner-door-layout";
+import {postRuleOf,type InnerPostRule,inner,innerAvailable,initialInner,innerDirection,positionPost,postDistance,innerMount,partName,previewInner,type InnerConfig,type InnerView} from "./inner-door-layout";
 import type {Sheet} from "./bom-data";
 import "./inner-door.css";
 
@@ -60,8 +60,8 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   const link=source.linkage!;
   const previous=sheet?.fixingPlan?.innerDoor;
   const fixing:Fixing=source.fixingPlan?.settings??link.settings.fixing??defaultFixing;
-  const paired=source.structurePlan?.controls?.config.leaves[0]?.stopR1;
-  const [base,reset]=useState<InnerConfig>(previous?.config??fixing.innerDoor??initialInner(spec,!!paired));
+  const [base,reset]=useState<InnerConfig>(()=>sheet&&!apply&&previous?previous.config:
+    initialInner(spec,previous?.config??fixing.innerDoor));
   const [cfg,update]=useState(base);
   const [version,setVersion]=useState(link.revision);
   const opener=useRef(document.activeElement);
@@ -110,7 +110,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   const post=plan.parts.find(p=>p.clamp),fit=post&&clampFit(post);
   const check=embedded&&(!postRuleOf(source)||r?.revision!==embedded.revision)?"请重新读取内门立柱规则。":"";
   const modelIssue=useMemo(()=>!loading&&!missing&&plan.fits?postMeshIssue(plan,assets):"",[loading,missing,plan,assets]);
-  const issue=check||plan.issues[0]||modelIssue||(missing?"请核对内门组件的模型版次":parts.find(m=>m.issue)?.issue);
+  const issue=check||(editable&&r?.excludeStay&&source.structurePlan?.controls?.config.leaves.some(l=>l.stop)?"请先移除门限位器，再选配内门":"")||plan.issues[0]||modelIssue||(missing?"请核对内门组件的模型版次":parts.find(m=>m.issue)?.issue);
   const blocked=!!issue||!!refreshError||!!loadError||loading||busy;
   const allowTurn=mode!=="studs"&&!blocked&&(mode==="inner"||open&&ready)&&travel.limit>0;
   const frame=useRef(0);
@@ -138,7 +138,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   async function save(remove=false){
     if(embedded||busy||!editable||(!remove&&(blocked||!!travel.warning||!dirty&&!add)))return;
     if(remove&&!window.confirm("移除本清单的内门板、两款立柱及配套件？"))return;
-    if(!sheet&&!window.confirm("保存 AE-101 内门的开合方向、进深和轴位？不会更改标配、板厚或价格。"))return;
+    if(!sheet&&!window.confirm("保存 AE-101 内门的立柱距离和轴位？不会更改标配、板厚或价格。"))return;
     if(!remove&&add&&previous&&!window.confirm("按每台一块内门板、两款立柱各一根补齐并统一用量？"))return;
     pending(true);fail("");
     try{
@@ -154,7 +154,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   const depthMax=Math.max(24,Math.floor(spec.depth-inner.fold-inner.gap-inner.postDepth-27.5));
   const body=<div className="fit-layout inner-layout">
         <section className="fit-main" inert={busy}>
-          <CabinetBar spec={spec} single update={sheet?undefined:s=>{scrub(0);setSpec(s);}}/>
+          <CabinetBar spec={spec} single update={sheet?undefined:s=>{edit({hand:s.hinge});setSpec(s);}}/>
           <div className="fit-work">
             <FittingStage spec={trialSpec} mounts={mounts} assets={assets} selected={selected} compact automatic
               open={open} setOpen={outer} onOuterReady={setReady}
@@ -204,11 +204,13 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
             </div>}
             <fieldset disabled={busy||!editable}>
               <legend>内门转轴</legend>
-              <Switch items={[["left","左轴 · 右锁"],["right","右轴 · 左锁"]]} label="内门开合方向"
-                active={cfg.hand} pick={hand=>edit({hand})}/>
-              <label>距柜前<Value label="内门进深" value={cfg.recess} min={0} change={recess=>edit({recess})}/>mm</label>
-              <input type="range" aria-label="滑动调整内门进深" min={24} max={depthMax} value={cfg.recess} step={1}
-                onChange={e=>edit({recess:+e.target.value})}/>
+              <label>随外门<b>{innerDirection(cfg.hand)}</b></label>
+              <label>立柱距外门<Value label="立柱距外门外表面" value={postDistance(cfg,r)}
+                min={postDistance({...cfg,recess:24},r)} max={postDistance({...cfg,recess:depthMax},r)}
+                change={v=>edit(positionPost(cfg,v,r))}/>mm</label>
+              <input type="range" aria-label="滑动调整立柱距外门外表面" min={postDistance({...cfg,recess:24},r)}
+                max={postDistance({...cfg,recess:depthMax},r)} value={postDistance(cfg,r)} step={1}
+                onChange={e=>edit(positionPost(cfg,+e.target.value,r))}/>
               <details><summary>微调轴位</summary>
                 <label>轴距门侧边<Value label="轴距门侧边" min={0} max={30} value={cfg.axis} change={axis=>edit({axis})}/>mm</label>
                 <label>轴深偏移<Value label="轴深偏移" min={-15} max={15} value={cfg.pivot} change={pivot=>edit({pivot})}/>mm</label>

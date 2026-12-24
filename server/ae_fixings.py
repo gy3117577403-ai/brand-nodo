@@ -13,6 +13,7 @@ import ae_fastening
 import ae_interior
 import ae_rails
 import ae_inner_door
+import ae_door_motion as door_motion
 import ae_crossbars
 import engineering_openings as openings
 import material_fittings
@@ -282,13 +283,26 @@ def plan(sheet, manual=(), override=None, stock=None):
         issues.extend(faults)
     if groups["innerDoor"]:
         blocks = extra["interior"]["blocks"] if "interior" in extra else ae_interior.obstacles(spec, manual, t, stations, extra.get("outfit"), core)
+        rule = sheet.get("innerPostRule")
         default = ae_inner_door.DEFAULT
-        # The moving clevis sweeps across the inner return on the same hand.
-        # Only choose the opposite hinge for a new, unpositioned assembly.
-        if spec["model"] == "AE-101" and any(q.get("stopR1") for q in core.get("controls", {}).get("leaves", ())):
+        if rule:
+            default = dict(default, recess=rule["recess"])
+        if not (rule and rule.get("followOuter")) and spec["model"] == "AE-101" and any(
+                q.get("stopR1") for q in core.get("controls", {}).get("leaves", ())):
             default = dict(default, hand="right" if spec.get("hinge") == "left" else "left")
         inner = ae_inner_door.arrange(groups["innerDoor"], spec, config.get("innerDoor", default),
-                                      stock, t, blocks, extra.get("interior"), sheet.get("innerPostRule"))
+                                      stock, t, blocks, extra.get("interior"), rule)
+        if rule and rule.get("excludeStay") and any(q.get("stop") for q in core.get("controls", {}).get("leaves", ())):
+            inner["issues"].append("内门与门限位器不能同时选配，请先移除其中一项")
+        if rule and rule.get("lockDepth") and inner["complete"] and spec["model"] == "AE-101":
+            # With no optional door controls, the motion sequence is absent.
+            mode = core.get("panels", {}).get("lock", {}).get("kind", "stock")
+            kinds = [lock["kind"] for lock in sheet.get("lockPlan", ())] if mode == "stock" else ([] if mode == "none" else [mode])
+            depth, label = door_motion.lock_envelope(inner, kinds, inner["gauge"])
+            if inner["config"]["recess"] < depth + door_motion.GAP and label != "外门组件":
+                inner["issues"].append(door_motion.lock_clearance(inner, depth, label))
+        if "innerDoor" in config:
+            config["innerDoor"] = inner["config"]
         extra["innerDoor"] = inner
         issues.extend(inner["issues"])
     if groups["crossbars"]:
@@ -349,7 +363,7 @@ def _apply(payload, sheet, override, initial):
     if layout["issues"]:
         need(initial, " · ".join(layout["issues"]))
         layout["holes"] = []
-    need(initial or not layout.get("outfit", {}).get("pending"), "请先核对底座与防雨顶孔位，或关闭新增孔。")
+    need(initial or hole_checks.model_only() or not layout.get("outfit", {}).get("pending"), "请先核对底座与防雨顶孔位，或关闭新增孔。")
     cuts = layout["holes"]
     if cuts:
         params.update(openingGeometry=openings.MATERIAL_INTERSECTION,

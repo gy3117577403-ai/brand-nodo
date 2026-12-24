@@ -106,7 +106,6 @@ export function ReviewStudio(props:Props){
   const [issue,viewIssue]=useState<Note>();
   function clear(){highlight(undefined);viewIssue(undefined);}
   useEffect(()=>{clear();},[source,data,tab]);
-  const [category,choose]=useState("全部");
   const [sample,change]=useState(0),[alt,swap]=useState(false),[closeup,zoom]=useState(true);
   const [shift,move]=useState<Size>(zero),[turn,rotate]=useState(0);
   const current=useRef<HTMLButtonElement>(null);
@@ -146,12 +145,12 @@ export function ReviewStudio(props:Props){
   const findings=flow?.issues.filter(p=>p.finding)??[];
   const accepted=findings.filter(q=>q.finding?.ignored);
   const pending=findings.filter(q=>!q.finding?.ignored);
-  const notes:Note[]=[...warnings,...(report?.notes??[]).filter(n=>!((n.seal||n.edge==="partial"||/重叠|相交/.test(n.text))&&
-    findings.some(q=>q.title===n.text||n.text.match(/\bH\d+\b/g)?.includes(q.point!))))];
+  const notes:Note[]=(report?.notes??[]).filter(n=>n.level==="干涉"&&(!flow||flow.issues.some(p=>
+    !p.fit?.decision&&!p.finding?.ignored&&(n.fit?p.fit?.key===n.fit.key:p.title===n.text))));
   const conflicts=flow?.issues.filter(p=>p.fit)??[];
   const handled=conflicts.filter(p=>p.fit?.decision);
   const resolved=(n:Note)=>!!n.fit&&handled.some(p=>p.fit?.key===n.fit?.key);
-  const items=category==="全部"?notes:notes.filter(q=>q.level===category);
+  const items=notes;
   const selectedMount=mounts.find(m=>m.id===active);
   const loading=mounts.some(m=>!assets[m.material.id]&&!errors[m.material.id]);
   const hit=notes.filter(q=>q.level==="干涉"&&!resolved(q)).length;
@@ -160,7 +159,7 @@ export function ReviewStudio(props:Props){
     select(q);
     requestAnimationFrame(()=>current.current?.scrollIntoView({block:"nearest"}));
   }
-  const unresolved=!!pending.length||notes.some(n=>n.level==="缺项"||n.level==="待核"&&!/待核价|参考价或缺价/.test(n.text));
+  const unresolved=!!pending.length||!!warnings.length;
   const targetOf=(n:Note)=>n.target??(
     /行程开关|开关触点/.test(n.text)?"sensor":/限位|门销/.test(n.text)?"stop":/提升/.test(n.text)?"lift":
     /照明|灯架|短灯|灯支架/.test(n.text)?"light":/进线|底盖|凸台/.test(n.text)?"entry":/通风|滤网|风机/.test(n.text)?"vent":
@@ -224,7 +223,7 @@ export function ReviewStudio(props:Props){
             {tab==="check"&&report&&<>
               <div className="audit-status" data-warn={!!hit||unresolved} data-risk={!!hit} role="status">
                 {hit||unresolved?<AlertTriangle/>:<CheckCircle2/>}<div>
-                  <strong>{loading?"正在检查…":hit?"存在干涉 · "+hit+" 项":unresolved?"技术待核":handled.length?"已复核 · 有忽略项":"装配通过"}</strong>
+                  <strong>{loading?"正在检查…":hit?"存在干涉 · "+hit+" 项":warnings.length?"模型加载失败":pending.length?"孔位冲突":"未发现阻断问题"}</strong>
                   <small>{spec.model} · {mounts.length} 件库内物料 · {all.filter(q=>q.kind==="开孔").length} 孔 · {all.filter(q=>q.kind==="种焊").length} 焊点</small>
                 </div>
               </div>
@@ -256,13 +255,11 @@ export function ReviewStudio(props:Props){
                 <small>模拟至 {fullSwing}°，仅供参考，不影响装配和出图。</small>
                 {report.travel.map(q=><div key={q.text}><span>{q.text}</span><span>约 {q.angle.toFixed(1)}° 起干涉</span></div>)}
               </details>}
-              <div className="audit-tags">{["全部","干涉","缺项","待核"].map(k=>
-                <button type="button" key={k} aria-pressed={category===k} onClick={()=>choose(k)}>{k} {k==="全部"?notes.length:notes.filter(q=>q.level===k).length}</button>)}</div>
               <div className="audit-list">
                 {items.map((q,i)=><button key={i} type="button" data-level={resolved(q)?"待核":q.level}
                   aria-pressed={!!issue&&issue.text===q.text} disabled={!q.face&&!targetOf(q)} onClick={()=>chooseIssue(q)}>
                   <i/>{resolved(q)?"已忽略 · ":""}{q.text}{(q.face||targetOf(q))&&<ChevronRight/>}</button>)}
-                {!items.length&&<small>本组暂无记录</small>}
+                {!items.length&&<small>暂无干涉</small>}
                 {!!warnings.length&&<button type="button" onClick={reload}>重新加载模型</button>}
               </div>
               {!!(report.prices.length+report.kits.length)&&<details><summary>核对物料与配套</summary>

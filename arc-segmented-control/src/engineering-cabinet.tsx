@@ -16,7 +16,7 @@ import {liftingParts,trialFixings,wallCodes} from "./fixing-layout";
 import {activeHoles,defaultReview} from "./hole-policy";
 import {useHoleFlow} from "./hole-flow";
 import {WorkContext,IssueList,IssueButton,type Origin,type ViewMemory} from "./ae-workflow";
-import {problems,blocks,type Problem} from "./ae-issues";
+import {problems,blocks,redIssue,type Problem} from "./ae-issues";
 import type {Note} from "./cabinet-review";
 import { ArrowLeft, ArrowUpRight, Box, CircleAlert, CircleCheck, Clock3, FileText, History, Plus, Redo2, Save, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -823,7 +823,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const plinthDraft=local&&visibleDraft&&
     (visibleDraft.fixingSettings?.outfit?.windows||revision?.fixingSettings?.outfit?.windows);
   const problemRows=problems(reviewSheet,notes,machining,fault||locks?.error||"",invalid,policy,
-    visibleDraft?reviewSheet?.holeFindings:selected?.holeFindings??reviewSheet?.holeFindings,(visibleDraft??selected)?.fitReview);
+    visibleDraft?reviewSheet?.holeFindings:selected?.holeFindings??reviewSheet?.holeFindings,(visibleDraft??selected)?.fitReview).filter(redIssue);
   const quantity=machining.length+owned.length;
   if(quantity>300)problemRows.unshift({title:"本次加工 "+quantity+" 孔，超过 300 孔",detail:"可分批停用，原孔保留",go:"board",level:"阻断",face:machining[0]?.face,action:"选择孔位"});
   if(visibleDraft){
@@ -1037,8 +1037,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     if(repairing?.go==="board"&&view!=="holes")flow.exit();
     if((view==="holes"||view==="drawings")&&visibleDraft&&incomplete){beginProblems(view);return;}
     if(view==="cabinet" && holeMode && baseFace) plate.reset();
-    if(view==="holes"&&editing&&!incomplete&&needsPlateReview&&!verifiedPlate&&
-      (mainPreview?.state==="ready"||problemRows.some(blocks)||mainPreview?.state==="failed")){
+    // Fresh drafts use the same bare-sheet preview as a resized cabinet.
+    if(view==="holes"&&editing&&!incomplete&&needsPlateReview&&!verifiedPlate){
       setModelMode("holes");
       if(!inProgress(plateReview??undefined)&&!pendingManual)void previewNewPlates();
       return;
@@ -1173,7 +1173,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             disabled={!!busy||pendingManual||!!draft&&!locks?.sheet} onClick={()=>{if(!draft)startChange();setCutting(true);}}>配件开孔</Button>:null}
           lastBatchSize={visibleDraft?.lastHoleGroup?.filter(id => !linkedHoles.has(id)).length ?? 0}
           message={baseFace?locks?.error:selected?.message || workerHint || viewerHint || locks?.error || locks?.issue ||
-            lockPlan?.find(g=>g.issue)?.issue || (lockPlan?.some(g=>g.check&&!g.confirmed)?"双门小方锁待确认锁扣，请在三维装配中核对。":"") || (!matchingGeometry ? "规格已改变，请先预览新规格板面。" : "")}
+            lockPlan?.find(g=>g.issue)?.issue || (!matchingGeometry&&!!mainPreview&&!submitting&&!inProgress(plateReview??undefined) ? "规格已改变，请先预览新规格板面。" : "")}
           onImport={opener => {
             if (!selected?.meshUrl || !plate.face) return;
             if (!draft) { setShowDraftModel(false); startChange(); }
@@ -1312,7 +1312,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           onRemove={removePlateHoles} undo={deletionUndo} onUndo={undoPlateRemoval}
           manual={manualForms[formKey]} onManual={updateManualForm} onSaveManual={saveManualHole}
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
-          : <div className="eng-plate-empty" role="status">{modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
+          : <div className="eng-plate-empty" role="status">{inProgress(plateReview??undefined)||submitting&&needsPlateReview ? "正在准备板面…" : modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
         : available && automatic ? <EngineeringAssembly stock={trialSource?.sheetStock??selected?.sheetStock??spec?.sheetStock} project={taskId} live={locks} retryLive={recheck}
             onApply={patch=>{setError("");setSaveNotice("");edit(patch);}}
             replace={(id,restore)=>replaceRef.current?.(id,restore)}

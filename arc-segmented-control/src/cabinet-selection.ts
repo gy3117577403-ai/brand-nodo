@@ -144,6 +144,8 @@ export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:Ca
       p.version===lift.modelVersion&&!!p.meshUrl&&!!p.fitting&&info.cabinetIndex[d.model]?.active;
     const status=installed ? issue("已装配",roofMode==="compare"?"现装沿用原图孔距。点「试装新版规则」查看本柜尺寸和孔距变化。":local?"这里展示库内原模型。点「定位」查看随本柜尺寸变化的防雨顶。":
       installed.version!==p.version?"本柜沿用已装版本。点「定位」查看实际装配，零件预览显示库内最新模型。":"当前整柜已选用此型号。")
+      : d.model==="AE-101"&&innerModel(p)&&(d.fixingSettings?.structure?.controls??sheet?.structurePlan?.controls?.config)?.leaves.some(l=>l.stop)
+        ?issue("互斥","请先移除门限位器，再选配内门。")
       : isRoof(p.code)&&d.parts.some(i=>i.code===eyeCode)?issue("互斥","请先移除吊环和随装加强板。")
       : roofMount&&(roofs.length!==1||!roofModel(p))?issue("待配置","请核对焊接式防雨顶的物料、模型版本和装配规则。")
       : plinth?candidate({...p,applicable:true,targets:[d.model]},d,info,spec,replacing,undefined,true)

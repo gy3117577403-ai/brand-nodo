@@ -525,7 +525,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
             {sceneError&&<span role="alert">三维场景未就绪</span>}</>}
           minimized={minimized} toggle={()=>minimize(!minimized)}
           total={<>{loading?"装配中…":(placed+structure.reduce((n,r)=>n+(r.unit==="组"?0:r.count),0))+" 件"}{foam&&!foam.issue?" · 发泡条 "+(foam.pair?.leftOpen?"3 条":foam.pair?.rightOpen?"1 圈 + 2 条":foam.pair?"2 圈 + 1 条":spec.model==="AE-202"?"2 圈":"1 圈"):""}
-            {!!reviewCount&&<span className="asm-alert-count">待核对 {reviewCount}</span>}</>}
+            {!workflow&&!!reviewCount&&<span className="asm-alert-count">待核对 {reviewCount}</span>}</>}
           alignLock={adjust&&lockSelected?()=>adjust(recommended(lockSelected,spec)):undefined}
           links={links} notices={notices} settings={settings} retry={retry}
           panels={()=>showPanels(true)} disabled={!!refreshing||showing}
@@ -538,7 +538,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
         <div className="auto-total" role="status">
           {fixed&&!browse&&!editingFix&&!engineering?<button className="fix-back" type="button" onClick={()=>setBrowse(true)}>
             <ChevronLeft/>装配清单</button>:<strong>{status?"装配清单":loading?"装配中…":"已装配 "+placed+" 件"}</strong>}
-          {!status&&!!reviewCount&&<span>待核对 {reviewCount} 项</span>}
+          {!workflow&&!status&&!!reviewCount&&<span>待核对 {reviewCount} 项</span>}
           {fixed&&browse&&<button type="button" onClick={()=>setBrowse(false)}><Move/>调整位置</button>}
           {!canCore&&!canCross&&!canInner&&canInspect&&<button className="inside-launch" type="button" disabled={refreshing} onClick={()=>showInterior(true)}>柜内安装</button>}
           {change&&(!fixed||browse)&&!editingFix&&<button type="button" onClick={()=>change({type:"add"})}><Plus/>加件</button>}

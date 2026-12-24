@@ -97,7 +97,7 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
       {editable && lastBatchSize > 0 && <Button className="eng-hole-undo" size="sm" variant="ghost" disabled={busy} onClick={onUndo}>
         <RotateCcw size={14} aria-hidden="true" />撤销上次导入（{lastBatchSize} 孔）
       </Button>}
-    </> : <p className="eng-hole-help">生成三维后可选择实际加工板面。</p>}
+    </> : null}
     {message && <p className="eng-hole-error" role="status">{message}</p>}
   </section>;
 }

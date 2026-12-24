@@ -89,7 +89,7 @@ function clevisContact([x,y,w,h,c,s]:Rect,[X,Y,,,C,S]:Rect,parts:typeof profile.
 // Mirror into outer-hinge coordinates. Sample the closing path in reverse too:
 // every accepted start angle must be reachable without passing another collision.
 export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
-    joint:(s:Spec,l:Leaf,angle:number)=>{u:number;v:number;yaw:number},bands:Band[]=[]):Sequence|undefined{
+    joint:(s:Spec,l:Leaf,angle:number)=>{u:number;v:number;yaw:number},bands:Band[]=[],lockKinds?:string[]):Sequence|undefined{
   const part=door.parts.find(p=>p.kind==="leaf");
   if(s.model!=="AE-101"||!door.fits||!door.complete||!part)return;
   const w=s.width,t=s.gauge??2,left=s.hinge==="left";
@@ -102,8 +102,14 @@ export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
   const arm=stayEnds(q).some(end=>end==="top"?s.height-drop(q)-1.7<Z+gap:drop(q)+1.7>part.bounds[2]-gap);
   const start=q.stop?(arm?4:3):2;
   const title=(i:number)=>i>=start?swept[i-start][5]:i===3?"限位臂":"外门组件";
+  const table:Record<string,number>|undefined=door.postRule?.lockDepth;
+  let depth=table&&lockKinds?17:44,label="外门组件";
+  if(table&&lockKinds)for(const kind of lockKinds){
+    const reach=(table[kind]??44)+(kind==="MS821"?t-2:0);
+    if(reach>depth){depth=reach;label=table[kind]?kind:"外门锁具";}
+  }
   function moving(angle:number){
-    const parts=[box(2.5,0,w-2.5,17,axis,front,-angle),box(w-100,0,w-18,44,axis,front,-angle)];
+    const parts=[box(2.5,0,w-2.5,17,axis,front,-angle),box(w-100,0,w-18,depth,axis,front,-angle)];
     if(q.stop){
       const x=axis+q.pivot;
       parts.push(box(x-19,t,x+27,t+(q.stopR1?32:31),axis,front,-angle));
@@ -128,6 +134,11 @@ export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
     if(j>=0){
       output.blockedAt=0;
       output.issue="外门开至约 "+d+"° 时"+title(j)+"与内门间隙不足";
+      if(j===1&&d===0&&label!=="外门组件"&&door.postRule){
+        const target=Math.ceil(depth+gap+door.postRule.fold+door.postRule.gap);
+        output.issue=label+" 与内门间隙不足 "+gap+" mm";
+        if(!door.issues.some(v=>v.includes("接地螺柱")))output.issue+="，建议立柱距外门调至 "+target+" mm";
+      }
       return output;
     }
   }
@@ -139,7 +150,7 @@ export function sequence(door:InnerPlan,s:Spec,q:Leaf,limit:number,
         const obstacle=solids.findIndex((q,j)=>hits(poses[hit],q,j));
         output.blockedAt=hit/2;
         const detail=obstacle>=start?title(obstacle):obstacle===2&&q.stopR1?
-          part.hand===s.hinge?"限位器门座，请将内门转轴换到对侧":"限位器门座，请核对内门净空":"";
+          "限位器门座，请核对内门净空":"";
         output.issue="外门开至 "+end+"°，内门约 "+hit/2+"° 时受阻"+(detail?" · "+detail:"");
       }
       break;

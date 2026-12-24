@@ -323,7 +323,7 @@ def apply(payload,sheet,initial):
     if initial and data["check"]:
         data["pending"] = True
     if initial or data["issues"] or data["pending"]:
-        need(initial, " · ".join(data["issues"]) or "请技术岗核对固定点后再出图。")
+        need(initial or (hole_checks.model_only() and not data["issues"]), " · ".join(data["issues"]) or "请技术岗核对固定点后再出图。")
         return
     machining = params["structureMachining"]
     if cfg["mark"] and data["ground"]:

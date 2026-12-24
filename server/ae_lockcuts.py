@@ -80,6 +80,10 @@ def explicit(db, company, payload):
 
 
 def ensure_resolved(payload):
+    # The editable model can precede sign-off. The release check still applies.
+    if (payload.get("holeReview") or {}).get("mode") == "release":
+        need(not any(not f.get("ignored") for f in payload.get("holeFindings", ())),
+             "请先完成板面开孔复核。", 409)
     need(not payload.get("structurePlan", {}).get("issues"), "请核对基础结构与槽口位置。", 409)
     points=payload.get("structurePlan",{}).get("fastening",{})
     need(not points.get("issues") and not points.get("pending"),"请核对内门与资料盒固定点。",409)
@@ -342,7 +346,7 @@ def apply(payload, sheet, overrides=None, *, managed=False, initial=False):
         error = g["issue"] or (f"请由技术岗核对双门小方锁的{target}并确认。" if pending else "")
         if error:
             # A sales handoff needs a base model before a technician can edit/confirm it.
-            need(initial, g["kind"]+" · "+error)
+            need(initial or (hole_checks.model_only() and not g["issue"]), g["kind"]+" · "+error)
             g["holes"] = []
             continue
         cuts.extend(g["holes"])

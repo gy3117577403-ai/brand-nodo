@@ -2,7 +2,7 @@
 Weld points are reference features only and never enter the cabinet hole list.
 """
 from decimal import Decimal, ROUND_HALF_UP
-from math import hypot
+from math import ceil, hypot
 
 from material_fittings import AE_PROFILE
 from mount_editions import move
@@ -71,8 +71,10 @@ def clamp_check(post, rule, interior):
 def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None):
     cfg = options(config)
     post = rule or P
+    if post.get("followOuter") and spec["model"] == "AE-101":
+        cfg["hand"] = spec["hinge"]
     shifts = {move(r)[1] for r in rows if move(r)[1]}
-    if shifts and cfg["recess"] == DEFAULT["recess"]:
+    if shifts and cfg["recess"] == post.get("recess", DEFAULT["recess"]):
         cfg = dict(cfg, recess=mm(cfg["recess"]+next(iter(shifts))))
     width, height, depth = (spec[k] for k in ("width", "height", "depth"))
     edge = post["edge"]
@@ -130,6 +132,10 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None):
                         and block["u"]-block["a"]/2 < height-edge
                         and block["y"]+block["b"]/2 > y and block["y"]-block["b"]/2 < y+reach):
                     issue = "立柱与"+block["title"]+"重叠"
+                    if post.get("followOuter") and block["title"] == "接地螺柱":
+                        target = ceil(block["y"]+block["b"]/2+AE_PROFILE["controls"]["jointFit"]["clearance"])
+                        if target+post["postDepth"] <= depth-27.5:
+                            issue += f"，建议立柱距外门调至 {target} mm"
                     break
         for part in (interior or {}).get("parts", []):
             if any(intersects(b,part["bounds"]) for b in [bounds,*extra.get("supports",())]):

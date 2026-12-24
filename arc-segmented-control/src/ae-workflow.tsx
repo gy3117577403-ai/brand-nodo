@@ -29,12 +29,13 @@ export function IssueList({rows,open,showIgnored,dismiss,resolve,again,proceed,l
   const scroller=useRef<HTMLDivElement>(null),pos=useRef(0);
   const pending=rows.filter(p=>!ignored(p)),archived=rows.filter(ignored);
   const errors=pending.filter(blocks).length;
-  const list=tab==="ignored"?archived:tab==="all"?pending:pending.filter(p=>(tab==="error")===blocks(p));
+  const list=tab==="ignored"?archived:pending;
   const available=pending.filter(p=>p.finding||p.fit&&p.fit.kind!=="process");
   const active=Math.min(cursor,Math.max(0,list.length-1));
   function switchTab(v:string){choose(v);select(0);pos.current=0;if(scroller.current)scroller.current.scrollTop=0;}
   useEffect(()=>{
-    if(open&&showIgnored)switchTab("ignored");
+    if(open&&showIgnored&&archived.length)switchTab("ignored");
+    else if(open&&tab==="ignored")switchTab("all");
     else if(open&&scroller.current)scroller.current.scrollTop=pos.current;
     else confirm([]);
   },[open]);
@@ -62,8 +63,8 @@ export function IssueList({rows,open,showIgnored,dismiss,resolve,again,proceed,l
     <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog ae-issue-dialog hole-review-dialog"
       title={busy?"正在核对本柜":rows.length?"问题清单":"已完成检查"} closeLabel="关闭问题清单"
       description={busy?"正在检查装配和板面孔位":errors?errors+" 项需处理 · 可继续编辑草稿":pending.length?"可继续操作 · 点击问题查看位置":"当前没有待处理项"}>
-      {rows.length>0&&<SegmentedControl label="筛选问题" fullWidth value={tab} onValueChange={switchTab}
-        options={[{value:"all",label:"全部待办 "+pending.length},{value:"error",label:"生成前 "+errors},{value:"check",label:"提示 "+(pending.length-errors)},{value:"ignored",label:"已忽略 "+archived.length}]}/>}
+      {archived.length>0&&<SegmentedControl label="筛选问题" fullWidth value={tab} onValueChange={switchTab}
+        options={[{value:"all",label:"待处理 "+pending.length},{value:"ignored",label:"已忽略 "+archived.length}]}/>}
       <div className="ae-issues" ref={scroller} onScroll={e=>pos.current=e.currentTarget.scrollTop}>
         {list.map((q,i)=>{
           const similar=q.finding?available.filter(p=>p.finding?.code===q.finding!.code):
@@ -103,8 +104,8 @@ export function IssueList({rows,open,showIgnored,dismiss,resolve,again,proceed,l
 export function IssueButton(){
   const work=useWork();
   if(!work)return null;
-  const count=work.issues.filter(p=>!ignored(p)&&p.level!=="提醒").length;
+  const count=work.issues.filter(blocks).length;
   return work.fixing?<Button size="sm" variant="secondary" onClick={work.back} title={work.fixing.title}>复查并返回</Button>:
-    (count||work.issues.some(ignored))?<button type="button" className="ae-issue-button" data-risk={work.issues.some(blocks)||undefined}
-      onClick={work.show} aria-haspopup="dialog"><CircleAlert size={15}/>{count?"问题 "+count:"已忽略 "+work.issues.filter(ignored).length}</button>:null;
+    count?<button type="button" className="ae-issue-button" data-risk
+      onClick={work.show} aria-haspopup="dialog"><CircleAlert size={15}/>问题 {count}</button>:null;
 }

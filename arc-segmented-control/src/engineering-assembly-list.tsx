@@ -13,7 +13,8 @@ import {AssemblyActions,type Operation} from "./assembly-actions";
 import {lockOptions} from "./assembly-locks";
 import {MountReviewLibrary} from "./mount-review-library";
 import {MountUpdates} from "./mount-updates";
-import {InspectorSplit,LockChoice,PositionChooser} from "./assembly-inspector";
+import {postDistance,positionPost,innerDirection} from "./inner-door-layout";
+import {InspectorSplit,LockChoice,PositionChooser,Millimetres} from "./assembly-inspector";
 import {trialCode} from "./door-lock-policy";
 import {isLock,lockLabel,lockMode,removals,rootsOf,rowEdit,type CabinetEditor} from "./assembly-choices";
 import type {BomRow,Sheet} from "./bom-data";
@@ -251,6 +252,10 @@ export function AssemblyList(p:Props){
   const detail=entry?.structure;
   const current=entry?.parts.find(m=>m.id===active);
   const row=entry?.row;
+  const innerPlan=sheet.fixingPlan?.innerDoor;
+  const innerPart=innerPlan?.parts.find(v=>v.item===row?.id);
+  const postRule=innerPlan?.postRule;
+  const innerRisk=innerPlan?.issues[0]||sheet.structurePlan?.controls?.sequence?.issue;
   const rule=row&&!entry?.custom&&row.standard&&row.rule?.groups?.length?describeRule(row.rule,records):"";
 
   // Scroll only the list, never the page or the property form. A click on an already visible row stays put.
@@ -455,6 +460,17 @@ export function AssemblyList(p:Props){
       {detail?.positions?.map((title,i)=>active===structureSlot(detail.id,i)&&
         <div className="asm-pair" key={i}><span>当前选中</span><span>{title}</span></div>)}
       {!wallGroup&&facts}
+      {innerPart&&innerPlan&&postRule&&<>
+        <div className="asm-pair"><span>内门开向</span><span>{innerDirection(innerPlan.config.hand)}</span></div>
+        <Millimetres label="立柱距外门外表面" value={postDistance(innerPlan.config,postRule)}
+          min={24+postRule.fold+postRule.gap} max={sheet.spec.depth-postRule.postDepth-27.5}
+          change={mayEdit&&!disabled&&!p.positioning&&postRule.followOuter&&sheet.fixingPlan?v=>{
+            const settings=d?.fixingSettings??sheet.fixingPlan!.settings;
+            editor.apply({fixingSettings:{...settings,innerDoor:positionPost(innerPlan.config,v,postRule)}});
+          }:undefined}/>
+        {innerPart.kind!=="leaf"&&<div className="asm-pair"><span>焊点距柜前</span><span>{innerPart.studs[0]?.[1]} mm</span></div>}
+        {innerRisk&&innerRisk!==entry.risk&&<div className="asm-risk" role="status">{innerRisk}</div>}
+      </>}
       {detail?.fields.filter(([key])=>!["板厚","单扇尺寸","尺寸"].includes(key)).map(([name,value])=><div className="asm-pair" key={name}><span>{name}</span><span>{value}</span></div>)}
       {entry.id==="entry"&&bottom?.standard&&bottom.rule&&<>
         <div className="asm-pair"><span>盖板</span><span>{bottom.standard.code}</span></div>

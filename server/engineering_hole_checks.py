@@ -75,6 +75,7 @@ class Session:
         self.manual = {r["id"]: r for r in manual}
         self.accepted = set(policy.get("accepted", ()))
         self.preview = preview
+        self.model_only = False
         self.rows = {}
         self.fit = {}
         self.gaps = {}
@@ -139,7 +140,7 @@ class Session:
         if "holeReview" not in draft and not self.rows:
             return
         config = dict(draft.get("holeReview", dict(mode="smart", accepted=[], disabled=[])))
-        if config["mode"] == "release":
+        if config["mode"] == "release" and not self.model_only:
             pending = next((r for r in self.rows.values() if not r["ignored"]), None)
             if pending:
                 need(False, pending["point"]+" "+pending["title"]+"，请先处理或确认忽略。")
@@ -152,9 +153,16 @@ class Session:
         payload["holeFindings"] = list(self.rows.values())
 
 
+def model_only():
+    """Only the 3D revision path can defer unapproved cuts. Never a client flag."""
+    session = _current.get()
+    return session is not None and session.model_only
+
+
 @contextmanager
-def checking(spec, draft, *, preview=False):
+def checking(spec, draft, *, preview=False, model=False):
     audit = Session(spec, active(draft), draft.get("holeReview", {}), preview)
+    audit.model_only = model
     audit.fit = draft.get("fitReview", {})
     marker = _current.set(audit)
     try:

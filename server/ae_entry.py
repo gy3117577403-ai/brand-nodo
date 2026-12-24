@@ -184,7 +184,7 @@ def apply(payload, sheet, initial):
     manual = [h for h in params["holes"] if h["id"] not in generated]
     data = core["entry"] = plan(sheet,core,manual,payload.get("fixingPlan"))
     if initial or data["issues"] or data["pending"]:
-        need(initial, " · ".join(data["issues"]) or "请技术岗核对底板开口、固定孔和种焊位置。")
+        need(initial or (hole_checks.model_only() and not data["issues"]), " · ".join(data["issues"]) or "请技术岗核对底板开口、固定孔和种焊位置。")
         if initial and data["check"]:
             data["pending"] = True
         return
