@@ -36,6 +36,77 @@ import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from ".
 import Button from "./arc/button/button";
 
 type Catalog={registry?:Directory;foamRule?:Directory["foamRule"];doorBraceRule?:Directory["doorBraceRule"];wallRule?:Directory["wallRule"];flatEntryRule?:Directory["flatEntryRule"];entryRule?:Directory["entryRule"];records:PriceRecord[];info:MaterialCatalog;model:string;kind:ModelKind;sheet?:Sheet};
+function scopedRecords(all:PriceRecord[],scoped:PriceRecord[]){
+  const byId=new Map(scoped.map(r=>[r.id,r]));
+  return all.map(r=>{
+    const current=byId.get(r.id);
+    if(current&&(current.version!==r.version||current.managementVersion!==r.managementVersion))
+      throw Error("目录正在更新，请重新读取物料。");
+    return current?{...r,...current,standard:r.standard}:{...r,applicable:false};
+  });
+}
+
+function choicesFor(current:Catalog,d:CabinetDraft,kind:ModelKind,roofMount:PickProject["roofMount"],replaceId?:string){
+    const bottom=kind==="accessory"?[...bottomChoices(current.flatEntryRule,d,replaceId),...bottomChoices(current.entryRule,d,replaceId)]:[];
+    if(isBottomId(replaceId))return bottom;
+    const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount,current.wallRule);
+    const index=list.findIndex(e=>e.category===bottom[0]?.category);
+    list.splice(index<0?list.length:index,0,...bottom);
+    const foam=kind==="accessory"&&foamChoice(current.foamRule,d,replaceId);
+    if(replaceId===tubeId)return list.filter(e=>!!e.joint);
+    if(replaceId===foamId)return foam?[foam]:[];
+    if(foam)list.splice(Math.max(0,list.findIndex(e=>e.category===foam.category)),0,foam);
+    const plate=kind==="accessory"&&plateChoice(d,current.sheet?.structurePlan,replaceId);
+    if(replaceId===plateId)return plate?[plate]:[];
+    if(plate){
+      const old=list.findIndex(e=>e.p.code==="JN-ATT-002"&&!e.installed);
+      if(old>=0)list.splice(old,1);
+      list.unshift(plate);
+    }
+    const strip=kind==="accessory"&&stripChoice(current.registry?.doorStripRule,current.records,d,replaceId,current.sheet);
+    if(replaceId===stripId)return strip?[strip]:[];
+    if(strip)list.splice(Math.max(0,list.findIndex(e=>e.category===strip.category)),0,strip);
+    const brace=kind==="accessory"&&braceChoice(current.doorBraceRule,d,replaceId,current.sheet);
+    if(replaceId===braceId)return brace?[brace]:[];
+    if(brace)list.splice(Math.max(0,list.findIndex(e=>e.category===brace.category)),0,brace);
+    return list;
+}
+
+// The sidebar reads both material sources, but reuses the active draft's BOM.
+// Changes to dimensions, door hand and selections need no new catalog request.
+export function useStructureChoices(source?:PickProject,sheet?:Sheet){
+  const [catalog,setCatalog]=useState<Catalog>();
+  const [error,fail]=useState("");
+  const [attempt,setAttempt]=useState(0);
+  const draft=source?.draft,model=draft?.model,roofMount=source?.roofMount;
+  const retry=()=>setAttempt(n=>n+1);
+  useEffect(()=>{
+    if(!model)return;
+    const ac=new AbortController(),signal=ac.signal;
+    window.addEventListener(materialsChanged,retry);
+    fail("");
+    const load=async(kind:ModelKind)=>{
+      const [all,scoped]=await Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,{model},signal)]);
+      return {info:all.materialCatalog,records:scopedRecords(all.items,scoped.items)};
+    };
+    Promise.all([load("accessory"),load("auxiliary"),materialRequest<Directory>("mount-directory",undefined,signal)])
+      .then(([made,bought,registry])=>{
+        if(signal.aborted)return;
+        if(!made.info)throw Error("柜型目录未加载");
+        setCatalog({model,kind:"accessory",registry,info:made.info,foamRule:registry.foamRule,doorBraceRule:registry.doorBraceRule,
+          records:[...made.records,...bought.records]});
+      }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
+    return ()=>{ac.abort();window.removeEventListener(materialsChanged,retry);};
+  },[model,attempt]);
+  const entries=useMemo(()=>{
+    if(!draft||!catalog||catalog.model!==draft.model||!sheet||sheet.spec.model!==draft.model)return [];
+    const rules=roofMount?catalog.registry:undefined;
+    const current={...catalog,sheet,wallRule:rules?.wallRule,entryRule:rules?.entryRule,flatEntryRule:rules?.flatEntryRule};
+    return [...choicesFor(current,draft,"accessory",roofMount),...choicesFor(current,draft,"auxiliary",roofMount)];
+  },[catalog,sheet,draft,roofMount]);
+  return {entries,error,retry,loading:!!model&&!error&&(catalog?.model!==model||!sheet)};
+}
+
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
   const purchase=kind==="auxiliary"?d:undefined;
   const preview=purchase??(d.model==="AE-101"||d.model==="AE-202"?d:undefined);
@@ -63,13 +134,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
       .then(([all,scoped,related,sheet,registry])=>{
         if(signal.aborted)return;
         if(!all.materialCatalog)throw Error("未读取到柜型目录，请重新读取。");
-        const byId=new Map(scoped.items.map(r=>[r.id,r]));
-        const material=all.items.map(r=>{
-          const current=byId.get(r.id);
-          if(current&&(current.version!==r.version||current.managementVersion!==r.managementVersion))
-            throw Error("目录正在更新，请重新读取物料。");
-          return current?{...r,...current,standard:r.standard}:{...r,applicable:false};
-        });
+        const material=scopedRecords(all.items,scoped.items);
         const next={registry,foamRule:registry?.foamRule,doorBraceRule:registry?.doorBraceRule,wallRule:roofMount?registry?.wallRule:undefined,flatEntryRule:roofMount?registry?.flatEntryRule:undefined,entryRule:roofMount?registry?.entryRule:undefined,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
         setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
@@ -78,29 +143,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
   const current=catalog?.model===d.model&&catalog.kind===kind?catalog:undefined;
   const entries=useMemo(()=>{
     if(!current)return [];
-    const bottom=[...bottomChoices(current.flatEntryRule,d,replaceId),...bottomChoices(current.entryRule,d,replaceId)];
-    if(isBottomId(replaceId))return bottom;
-    const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount,current.wallRule);
-    const index=list.findIndex(e=>e.category===bottom[0]?.category);
-    list.splice(index<0?list.length:index,0,...bottom);
-    const foam=kind==="accessory"&&foamChoice(current.foamRule,d,replaceId);
-    if(replaceId===tubeId)return list.filter(e=>!!e.joint);
-    if(replaceId===foamId)return foam?[foam]:[];
-    if(foam)list.splice(Math.max(0,list.findIndex(e=>e.category===foam.category)),0,foam);
-    const plate=kind==="accessory"&&plateChoice(d,current.sheet?.structurePlan,replaceId);
-    if(replaceId===plateId)return plate?[plate]:[];
-    if(plate){
-      const old=list.findIndex(e=>e.p.code==="JN-ATT-002"&&!e.installed);
-      if(old>=0)list.splice(old,1);
-      list.unshift(plate);
-    }
-    const strip=kind==="accessory"&&stripChoice(current.registry?.doorStripRule,current.records,d,replaceId,current.sheet);
-    if(replaceId===stripId)return strip?[strip]:[];
-    if(strip)list.splice(Math.max(0,list.findIndex(e=>e.category===strip.category)),0,strip);
-    const brace=kind==="accessory"&&braceChoice(current.doorBraceRule,d,replaceId,current.sheet);
-    if(replaceId===braceId)return brace?[brace]:[];
-    if(brace)list.splice(Math.max(0,list.findIndex(e=>e.category===brace.category)),0,brace);
-    return list;
+    return choicesFor(current,d,kind,roofMount,replaceId);
   },[current,d,replaceId,kind,roofMount]);
   const {book,failed,reload}=useRegister(current?.records,current?.info,visible,current?.registry);
   const annotated=useMemo(()=>{

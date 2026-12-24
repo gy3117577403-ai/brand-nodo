@@ -17,6 +17,7 @@ type Props={
   onApply:CabinetEditor["apply"];replace:CabinetEditor["replace"];startEdit?:()=>void;undo?:()=>void;
   readOnly:boolean; reviewOpen:boolean; onReviewClose:(adjust?:boolean)=>void;
   onFixing:(settings:import("./fixing-layout").Fixing,reselect?:boolean,position?:boolean)=>void;
+  locateRequest?:number;onSnapshot?:(value:{project:string;revision:number;sheet:Sheet})=>void;
   project:string; onHinge:(settings:import("./hinge-layout").HingeSettings)=>void; onLock:(rules:LockRules)=>void; revision?:number; frozen?:Sheet; savedHoles?:CabinetDraft['holes']; draft?:CabinetDraft; items:TrialItem[];
   cabinet?:MeshData; fallback:ReactNode; selectedId:string; onPick:(v:string)=>void; onAdjust:(id:string)=>void;
 };
@@ -41,7 +42,7 @@ export function usePlateLocks(project:string,draft?:CabinetDraft,attempt=0) {
   return result?.key===key?result:undefined;
 }
 
-export function EngineeringAssembly({stock,live,retryLive,project,onApply,replace,startEdit,undo,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
+export function EngineeringAssembly({stock,locateRequest,onSnapshot,live,retryLive,project,onApply,replace,startEdit,undo,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
   const [result,update]=useState<{key:string;project:string;sheet?:Sheet;error?:string}>();
   const [attempt,retry]=useState(0);
   // Keep the last matching scene while server-side hole and keeper checks settle.
@@ -65,6 +66,9 @@ export function EngineeringAssembly({stock,live,retryLive,project,onApply,replac
   },[key,frozen,attempt,live]);
   const current=result?.key===key?result:undefined;
   const sheet=(!draft && frozen) || current?.sheet;
+  useEffect(()=>{
+    if(!draft&&!frozen&&sheet&&revision)onSnapshot?.({project,revision,sheet});
+  },[project,revision,sheet,draft,frozen,onSnapshot]);
   // Draft model is already known. Fetch its eligible materials while resolving the
   // project BOM. Archived jobs still use the model on their own frozen revision.
   const model=sheet?.spec.model??draft?.model;
@@ -110,5 +114,5 @@ export function EngineeringAssembly({stock,live,retryLive,project,onApply,replac
     fixingSettings={draft?.fixingSettings} onFixing={editable?onFixing:undefined}
     hingeSettings={draft?.hingeSettings} onHinge={editable?onHinge:undefined}
     manualHoles={draft?activeHoles(draft):undefined} savedHoles={draft?undefined:savedHoles} lockRules={draft?.lockRules} onLock={editable?onLock:undefined}
-    selectedId={selectedId} onPick={onPick} onAdjust={editable?onAdjust:undefined}/>;
+    locateRequest={locateRequest} selectedId={selectedId} onPick={onPick} onAdjust={editable?onAdjust:undefined}/>;
 }

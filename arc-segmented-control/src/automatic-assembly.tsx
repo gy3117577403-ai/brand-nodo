@@ -13,7 +13,7 @@ import {AssemblyList,type Editor} from "./engineering-assembly-list";
 import {AssemblyExplosion} from "./assembly-explosion";
 import type {AssemblySource} from "./explosion-scene";
 import type {CheckInput} from "./explosion-check";
-import { AlertCircle, ArrowDownUp, SlidersHorizontal, Box, Check, ChevronLeft, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowDownUp, SlidersHorizontal, PanelRightClose, PanelRightOpen, Box, Check, ChevronLeft, ChevronDown, ChevronUp, Move, Plus, RotateCcw, Trash2 } from "lucide-react";
 import {defaultFixing as emptyFixing} from "./fixing-layout";
 import {ReviewStudio} from "./cabinet-review-studio";
 import {StructureStudio,type ApplyStructure} from "./structure-studio";
@@ -56,7 +56,7 @@ type Props = {
   onOutfit?:(next:Fixing)=>void;fixingSettings?:Fixing;onFixing?:(next:Fixing,reselect?:boolean,position?:boolean)=>void;
   hingeSettings?:HingeSettings;onHinge?:(next:HingeSettings)=>void;
   lockRules?:LockRules; manualHoles?:CabinetHole[]; savedHoles?:CabinetHole[]; onLock?:(rules:LockRules)=>void;
-  avoid?:()=>void;focusItem?:{id:string;index?:number}; tune?:Tuner; selectedId?:string; onPick?:(id:string)=>void; onAdjust?:(id:string)=>void;
+  avoid?:()=>void;focusItem?:{id:string;index?:number}; tune?:Tuner; locateRequest?:number;selectedId?:string; onPick?:(id:string)=>void; onAdjust?:(id:string)=>void;
 };
 
 export function AutomaticAssembly({context,...props}:Props & {context?:ModelContext}) {
@@ -64,7 +64,7 @@ export function AutomaticAssembly({context,...props}:Props & {context?:ModelCont
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 
-export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,refreshing,records,projectCatalog=records,status,items,cabinet,gauge,change,tune,focusItem,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
+export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,refreshing,records,projectCatalog=records,status,items,cabinet,gauge,change,tune,focusItem,locateRequest,selectedId,onPick,onAdjust,lockRules,manualHoles,savedHoles,onLock,hingeSettings,onHinge,fixingSettings,onFixing,onOutfit,onInterior,onInner,onCross,onStructure,onPanels,onPoints}:
   Props & {records:PriceRecord[];projectCatalog?:PriceRecord[];status?:string}) {
   const [audit,showAudit]=useState(false);
   const [id,choose]=useState("");
@@ -98,7 +98,14 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const [inner,showInner]=useState(false);
   const [interior,showInterior]=useState(false);
   const [door,setDoor]=useState<boolean>();
-  const [collapsed,collapse]=useState(false);
+  const dockKey="nodo:engineering:assembly-list";
+  const [collapsed,collapse]=useState(()=>{
+    try{return !!engineering&&localStorage.getItem(dockKey)==="closed";}catch{return false;}
+  });
+  function toggleDock(){
+    collapse(!collapsed);
+    if(engineering)try{localStorage.setItem(dockKey,collapsed?"open":"closed");}catch{/* View still works without storage. */}
+  }
   const [browse,setBrowse]=useState(false);
   const [fixView,setFixView]=useState<FixView>("whole");
   const [fixTune,focusFix]=useState(false);
@@ -138,7 +145,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const foamLabel=foam&&(foam.issue||(foam.pair?key==="foam-lap"?"纵条 "+mm(foam.pair.strip)+" mm":
     key==="foam-left"?(foam.pair.leftOpen?"左三边 ":"左圈 ")+mm(foam.length)+" mm":key==="foam-right"?(foam.pair.rightOpen?"右三边 ":"右圈 ")+mm(foam.pair.right)+" mm":
     (foam.pair.leftOpen?"左右三边 + 纵条 ":foam.pair.rightOpen?"左圈 + 右三边 + 纵条 ":"两圈 + 纵条 ")+mm(foam.pair.total)+" mm":mm(foam.length)+" mm / 扇"));
-  useEffect(()=>{if(selectedId){choose(selectedId);setBrowse(false);}},[selectedId]);
+  useEffect(()=>{if(selectedId){choose(selectedId);setBrowse(false);collapse(false);}},[selectedId,locateRequest]);
   useEffect(()=>{
     if(focusItem){
       choose(trialId(focusItem.id,focusItem.index??0));
@@ -514,7 +521,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           {canMove&&<button type="button" onClick={()=>onAdjust(selected.id)}><Move/>调整位置</button>}
         </div>}
         <button type="button" className="auto-fold" aria-label={(collapsed?"展开":"收起")+(editing?"联动尺寸":"装配清单")}
-          onClick={()=>collapse(!collapsed)}>{collapsed?<ChevronUp/>:<ChevronDown/>}{collapsed?(editing?"尺寸":"清单"):""}</button>
+          aria-expanded={!collapsed} title={(collapsed?"展开":"收起")+(editing?"联动尺寸":"装配清单")}
+          onClick={toggleDock}>{engineering?(collapsed?<PanelRightOpen/>:<PanelRightClose/>):collapsed?<ChevronUp/>:<ChevronDown/>}{collapsed?(editing?"尺寸":"清单"):""}</button>
       </div>
       {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
       {!collapsed&&!editing&&engineering&&!status?<div className="auto-list asm-dock">

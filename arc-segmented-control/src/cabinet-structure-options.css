@@ -1,0 +1,84 @@
+/* The structure picker stays in the normal cabinet sidebar. */
+.eng-cabinet-side[data-structure] {
+  --pick-ink: #156c70;
+  --pick-soft: #e9f5f4;
+  --pick-line: var(--line,#e6eaf1);
+  gap: 8px;
+}
+.eng-cabinet-side[data-structure] > .eng-cabinet-spec { padding: 12px 14px; }
+.eng-spec-head { display:flex; gap:10px; align-items:center; }
+.eng-spec-head > [role="group"] { flex:1; min-width:0; }
+.eng-spec-head [data-value] { min-height:26px; padding:3px 8px; font-size:12px; }
+.eng-spec-head .eng-spec-bom { border:0; padding:0; margin:0; }
+.eng-spec-head .eng-spec-bom > button { font-size:12px; padding-inline:6px; gap:5px; color:var(--pick-ink); }
+.eng-spec-head .eng-spec-bom > button svg:last-child { display:none; }
+.eng-spec-head:has([role="alert"]) { flex-wrap:wrap; }
+.eng-spec-head .eng-spec-bom:has([role="alert"]) { flex-basis:100%; }
+.eng-cabinet-side[data-structure] .eng-config-basics { gap:8px; margin-block-start:10px; }
+.eng-config-basics[data-split] { grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); }
+.eng-config-basics[data-split] .eng-cabinet-fields { grid-column:1/-1; }
+.eng-cabinet-side[data-structure] .eng-config-basics :is([role="combobox"],input) {
+  gap:4px; height:33px; min-height:33px; font-size:13px; padding:0 9px; border-radius:9px;
+}
+.eng-cabinet-side[data-structure] .eng-cabinet-fields > div { gap:4px; }
+.eng-cabinet-side[data-structure] .eng-cabinet-fields label { font-size:12px; color:var(--muted); }
+.eng-cabinet-side[data-structure] .eng-config-dimensions > div { padding:6px 10px; }
+.eng-cabinet-side[data-structure] .eng-config-dimensions dd { font-size:14px; }
+.eng-cabinet-side > .ae-options { min-width:0; padding:0; color:var(--text); }
+.ae-options .ae-options-head {
+  display:flex; gap:5px; align-items:center; padding:8px 10px 8px 15px;
+  min-height:46px; border-bottom:1px solid var(--pick-line);
+}
+.ae-options-head h2 { flex:1; font-size:14px; line-height:1.4; margin:0; font-weight:650; }
+.ae-options-head input { flex:1; min-width:0; border:none; background:transparent; font:inherit; font-size:13px; padding:4px; color:inherit; outline:none; }
+.ae-options-head:has(input:focus) { box-shadow:inset 0 -2px var(--pick-ink); }
+.ae-options-head button { display:grid; place-items:center; width:30px; height:30px; border-radius:8px; background:none; color:var(--muted); border:0; cursor:pointer; }
+.ae-options-head svg { width:16px; height:16px; }
+.ae-options-scroll { padding:5px 8px 8px; scrollbar-width:thin; scrollbar-color:var(--scroll-thumb) transparent; }
+.ae-options-scroll > p { margin:10px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+.ae-options-scroll > p[role="alert"] { color:var(--overdue); }
+.ae-options .ae-options-tree,.ae-options-tree > div[data-state] { border:0; }
+.ae-options-tree > div[data-state]+div { margin-top:2px; }
+.ae-options .ae-options-scroll h3 { margin:0; }
+.ae-options .ae-options-scroll h3 button,.ae-options-scroll > section > h3 {
+  border-radius:9px; min-height:36px; padding:7px 10px; gap:10px; color:var(--text); font-size:13px; font-weight:600;
+}
+.ae-options-scroll h3 button > span:first-child { flex:1; }
+.ae-options .ae-options-tree h3 button[aria-expanded="true"] { background:var(--pick-soft); color:var(--pick-ink); }
+.ae-options .ae-options-tree h3 button[aria-expanded="true"] svg { color:var(--pick-ink); }
+.ae-area { display:flex; gap:9px; align-items:center; text-align:left; }
+.ae-area small { margin-inline-start:auto; font-size:11px; font-weight:500; color:var(--muted); font-variant-numeric:tabular-nums; }
+.ae-options .ae-options-tree [role="region"] > div { padding:0; }
+.ae-options-body { padding:3px 0 6px; }
+.ae-options-body .ae-choice,.ae-options-body summary {
+  display:flex; align-items:center; cursor:pointer; width:100%; gap:8px; min-height:32px; text-align:left;
+  padding:5px 10px 5px 18px; background:transparent; border:0; border-radius:8px; color:inherit;
+  font:inherit; font-size:13px; line-height:1.45; transition:background-color 130ms ease,color 130ms ease;
+}
+.ae-choice > span:first-child { display:grid; place-items:center; flex:none; width:15px; height:15px; border-radius:5px; color:var(--muted); }
+.ae-choice > span:first-child svg { width:14px; height:14px; }
+.ae-choice[data-on] > span:first-child { color:white; background:var(--pick-ink); }
+.ae-choice[data-on] > span:first-child svg { width:11px; height:11px; stroke-width:3; }
+.ae-choice > span:nth-child(2) { flex:1; min-width:0; overflow-wrap:anywhere; }
+.ae-choice > svg,.ae-options-body summary > svg { color:var(--muted); flex:none; }
+.ae-choice small,.ae-options-body summary small { margin-inline-start:auto; white-space:nowrap; color:var(--muted); font-size:11px; }
+.ae-choice b { font-size:12px; font-weight:500; color:var(--text); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ae-options-body summary::-webkit-details-marker { display:none; }
+.ae-options-body details[open] summary > svg:last-child { transform:rotate(90deg); }
+.ae-options-body details .ae-choice { padding-inline-start:30px; }
+.ae-options-body .ae-choice[aria-current] { background:var(--pick-soft); color:var(--pick-ink); }
+.ae-options :is(button,summary):hover:not(:disabled) { background-color:var(--hover,#f4f6fa); color:var(--pick-ink); }
+.ae-options :is(button,summary):focus-visible { outline:2px solid var(--pick-ink); outline-offset:-2px; }
+.auto-shell[data-engineering] .auto-canvas button.auto-fold {
+  right:8px; top:50%; bottom:auto; transform:translateY(-50%); padding:8px; border-radius:9px; z-index:3;
+}
+@container engineering-cabinet (width >= 720px) {
+  .engineering-model-layout.eng-cabinet-columns:has(> [data-structure]) { grid-template-columns:clamp(288px,22cqi,320px) minmax(0,1fr); }
+  .eng-cabinet-side[data-structure] { display:flex; flex-direction:column; }
+  .eng-cabinet-side[data-structure] > * { flex:none; }
+  .eng-cabinet-side[data-structure] > .ae-options { flex:1 0 174px; display:flex; flex-direction:column; min-height:0; }
+  .ae-options-scroll { flex:1; overflow:auto; overscroll-behavior:contain; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .ae-options .ae-choice,.ae-options-body summary { transition:none; }
+}

@@ -37,10 +37,10 @@ import {useUpdateGuard, type PickerResume} from "./workspace-update";
 
 type Props={
   resume?:PickerResume;
-  source:PickProject; kind:ModelKind; replaceId?:string; restoreBrace?:boolean; visible:boolean; disabled:boolean;
+  source:PickProject; kind:ModelKind; startId?:string; closeDirect?:()=>void; replaceId?:string; restoreBrace?:boolean; visible:boolean; disabled:boolean;
   apply:(change:Change,id:string)=>void; locate:(id:string)=>void; afterClose:()=>void;
 };
-export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visible,disabled,apply,locate,afterClose}:Props){
+export function CabinetSelection({resume,source,kind,startId,closeDirect,replaceId,restoreBrace,visible,disabled,apply,locate,afterClose}:Props){
   const {draft,project}=source;
   const [replace,changeTarget]=useState(replaceId);
   const saved=resume?.id===project&&resume.kind===kind?resume:undefined;
@@ -132,6 +132,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
     measure(undefined);setWallEdit(undefined);setPostDraft(undefined);adjustBrace(undefined);setStripRows(undefined);setPlateEdit(undefined);setRestoreFoam(false);pick("");hold(false);edit("1");tryOn(false);
   }
   function leave(){
+    if(startId&&closeDirect){closeDirect();return;}
     measure(undefined);view("");
     if(!chosen)clear();
   }
@@ -151,6 +152,12 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   }
   const reopened=useRef(false);
   useEffect(()=>{
+    if(startId&&!reopened.current&&entries.length){
+      reopened.current=true;
+      const entry=entries.find(e=>e.p.id===startId);
+      if(entry)inspect(entry,back.current??document.activeElement as HTMLElement,entry.state==="可试装");
+      return;
+    }
     if(replaceId&&!reopened.current){
       const rail=entries.find(e=>e.p.id===replaceId&&rails[e.p.code]&&e.installed);
       if(rail){reopened.current=true;start(rail);return;}
@@ -176,7 +183,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
       reopened.current=true;start(item);
       if(restoreBrace)adjustBrace({position:item.brace.standard??asDefault(item.brace.rule),restore:true});
     }
-  },[entries,replaceId,restoreBrace]);
+  },[entries,replaceId,restoreBrace,startId]);
   function inspect(e:CabinetEntry,trigger:HTMLElement,trial:boolean){
     origin.current=trigger;
     const innerLeaf=e.p.code===inner.codes.leaf&&draft.model==="AE-101"&&
@@ -212,9 +219,10 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
   const caption=blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":selected?.lifter?sameLifter?"已选用":selected.installed?"应用调整":"添加到手动选配":selected?.stay?sameStay?"已选用":selected.installed?"应用调整":"添加到手动选配":selected?.plate?!plateEdit?.mounting?.edition?"应用标配":selected.plate.manual?"应用调整":"添加到手动选配":selected?.strip?!qty?"移除安装条":selected.installed?"应用调整":"添加到手动选配":selected?.joint?jointTube==="auto"?"应用标配":selected.joint.manual?"应用调整":"添加到手动选配":selected?.foam?restoreFoam?"应用标配":sameFoam?"已选用":"添加到手动选配":selected?.brace?braceEdit?.restore?"应用标配":selected.brace.manual?"应用调整":"添加到手动选配":railEdit?selected?.installed?"应用调整":"添加到手动选配":directionChanged?"应用调整":compare?"应用新版到本柜":"应用到变更";
   const trialIssue=blocked?"装配受阻":test.error?"检查失败":quantityIssue?"用量有误":!input?"需重新选择":"";
   const context=[draft.model,cabinetLabel(draft),dimensionLabel(draft)].join("　·　");
-  return <DrawerContent className="arc-workbench-theme eng-theme cp-drawer" title={purchase?"选择采购件":"选择自制件"} description={context}
-    closeLabel={purchase?"关闭采购件选料":"关闭自制件选料"} onCloseAutoFocus={e=>{e.preventDefault();afterClose();}}
+  return <DrawerContent className="arc-workbench-theme eng-theme cp-drawer" title={startId?"结构选配":purchase?"选择采购件":"选择自制件"} description={context}
+    closeLabel={startId?"关闭零件详情":purchase?"关闭采购件选料":"关闭自制件选料"} onCloseAutoFocus={e=>{e.preventDefault();afterClose();}}
     onEscapeKeyDown={event=>{
+      if(startId)return;
       if(detail){event.preventDefault();leave();}
       else if(query){event.preventDefault();search("");}
     }}>
@@ -224,11 +232,12 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
       {error?<div role="alert" className="cp-empty">{error}
         <Button variant="secondary" size="sm" onClick={retry}><RotateCcw/>重新读取</Button></div>:
         !records?<div className="cp-empty" role="status">正在核对本柜物料…</div>:
+        startId?(current?null:<div className="cp-empty" role="status">{entries.some(e=>e.p.id===startId)?"正在读取零件…":"当前配置已变化，请关闭后重新选择零件。"}</div>):
         <CabinetBrowser purchase={purchase} entries={annotated} retry={failed?reload:undefined} query={query} search={search} page={page} setPage={setPage}
           group={group} category={category} active={!current} selected={selection} passed={pass?selection:undefined} pending={pending}
           inspect={inspect} locate={locateInstalled}/>}
       {current&&<section className="cp-detail" key={current.p.id} aria-label="物料详情">
-        <div className="cp-back"><Button ref={back} size="sm" variant="ghost" onClick={leave}><ArrowLeft size={16}/>返回列表</Button>
+        <div className="cp-back"><Button ref={back} size="sm" variant="ghost" onClick={leave}><ArrowLeft size={16}/>{startId?"返回结构选配":"返回列表"}</Button>
           <span>{fitted?"本柜装配":compare?"对比装配规则":trying?"整柜试装":"零件详情"}</span></div>
         {current.plate&&plateEdit&&trying?<PlatePanel choice={current.plate} draft={draft} values={plateEdit} update={setPlateEdit} test={test}/>:
         <div className="cp-preview" data-rules={showRules||undefined}>
@@ -316,7 +325,7 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
             <Button size="sm" variant="secondary" onClick={()=>{changeTarget(undefined);start(current);}}>修改用量</Button>}
           {canReplace&&<Button size="sm" variant={current.roofMode==="compare"?"secondary":"primary"} onClick={()=>{changeTarget(current.p.id);resetScope("candidate",purchase&&isLock(current.p.code)?current.category:"");}}>更换型号</Button>}
         </>:candidate?<Button size="sm" onClick={()=>start(current)}><Box size={16}/>{current.swap?"预览换装":"整柜试装"}</Button>:
-          <Button size="sm" variant="secondary" onClick={leave}>返回选料目录</Button>:
+          <Button size="sm" variant="secondary" onClick={leave}>{startId?"返回结构选配":"返回选料目录"}</Button>:
           <>
             {compare&&<Button size="sm" variant="secondary" onClick={leave}>保留原版</Button>}
             {trying&&!selected?.lifter&&!selected?.stay&&!selected?.joint&&!selected?.foam&&!selected?.plate&&!selected?.strip&&!selected?.brace&&!directionChanged&&!compare&&pass&&!unitError&&<Button size="sm" variant="secondary" onClick={choose}>选用此型号</Button>}

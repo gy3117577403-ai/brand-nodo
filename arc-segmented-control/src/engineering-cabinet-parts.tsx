@@ -9,6 +9,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Drawer, useDrawerItem } from "./arc/drawer/drawer";
+import {StructureOptions,type StructureView} from "./cabinet-structure-options";
 import { CabinetSelection } from "./cabinet-selection-view";
 import type { PickProject } from "./cabinet-selection";
 import { Input } from "./arc/input/input";
@@ -32,10 +33,11 @@ const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
 const controlPart=(id:string)=>id.startsWith("control/stop/")||id.startsWith("control/lift/");
 
-export function CabinetParts({ lifter, stay, joint, foam, brace, strip, plate, wall, lifting, bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+export function CabinetParts({ structure,lifter, stay, joint, foam, brace, strip, plate, wall, lifting, bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
   wall?:import("./fixing-layout").FixingPlan["wallRule"];
   lifting?:import("./fixing-layout").LiftingRule;
+  structure?:StructureView;
   lifter?:CabinetPart;
   stay?:CabinetPart;
   joint?:CabinetPart;
@@ -65,7 +67,7 @@ export function CabinetParts({ lifter, stay, joint, foam, brace, strip, plate, w
   const isPinned=(p:CabinetPart|null)=>!!p && (plinth(p)||p.id===tubeId||p.id===foamId||p.id===plateId||p.id===stripId||p.id===braceId||wall?.code===p.code&&p.version===1 || !!lifting&&p.code===lifting.code&&p.version===lifting.modelVersion);
   const compatibility = useCompatibility({ model }, items.filter(p=>!isPinned(p)&&p.cabinetMount?.model!==model), editing);
   const [selection, setSelection] = useState<Selected | null>(null);
-  const [picking, setPicking] = useState<MaterialPicking & { replaceId?: string;restoreBrace?:boolean }>();
+  const [picking, setPicking] = useState<MaterialPicking & { startId?:string;replaceId?: string;restoreBrace?:boolean }>();
   const [resume]=useState(()=>window.nodoUpdate?.take("picker"));
   const activePicker=useDrawerItem(picking);
   const sequence = useRef(0);
@@ -152,13 +154,22 @@ export function CabinetParts({ lifter, stay, joint, foam, brace, strip, plate, w
   const detail = part ?? selectedStandard;
   const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
 
-  if (!lifter && !stay && !joint && !foam && !brace && !plate && !bottom && !editing && !items.length && !standard.length && !compatibility.error) return null;
+  if (!structure && !lifter && !stay && !joint && !foam && !brace && !plate && !bottom && !editing && !items.length && !standard.length && !compatibility.error) return null;
 
-  return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
+  return <section className={structure?"engineering-card ae-options":"engineering-card eng-assembly"} aria-label={structure?"结构选配":undefined} aria-labelledby={structure?undefined:"eng-assembly-title"}>
+    {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
+    {structure?<StructureOptions {...structure} key={structure.project} source={pickerProject}
+      items={items} standard={standard} extras={[lifter,stay,plate,strip,foam,brace,bottom]} disabled={disabled}
+      onLocate={onLocateFix} onInspect={(p,button)=>{opener.current=button;setSelection("partId" in p?{part:p}:{standard:p});}}
+      onAdd={(kind,startId,button)=>{
+        opener.current=button;
+        setPicking({kind,startId,sequence:++sequence.current,forCabinet:true});
+      }}
+      tools={editing&&!!items.length&&<button type="button" aria-label="整柜试装" title="整柜试装" disabled={disabled} onClick={()=>onTrial()}><Box/></button>}/>:
+    <>
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">{isAE(model)?"手动选配":"装配"}</h2>
       {isAE(model) && editing && !!items.length && <Button type="button" size="sm" variant="secondary"
         disabled={disabled} onClick={()=>onTrial()}><Box size={15}/>试装</Button>}</header>
-    {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {modelKinds.map(kind => {
       const rows = items.filter(item => item.kind === kind);
       if(bottom&&kind==="accessory")rows.unshift(bottom);
@@ -185,6 +196,7 @@ export function CabinetParts({ lifter, stay, joint, foam, brace, strip, plate, w
       <ul className="eng-config-rows">{standard.map((item, index) =>
         <li key={(item.code || item.name) + index}>{row(item, { standard: item })}</li>)}</ul>
     </details>}
+    </>}
     {detail && <Dialog open onOpenChange={open => { if (!open) setSelection(null); }}>
       <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog"
         title={wall&&detail.code===wall.code?wall.name:detail.name} description={detail.code || undefined}
@@ -211,7 +223,7 @@ export function CabinetParts({ lifter, stay, joint, foam, brace, strip, plate, w
     </Dialog>}
     <Drawer open={Boolean(picking)} onOpenChange={open => { if (!open) setPicking(undefined); }}>
       {activePicker && pickerProject ?
-        <CabinetSelection restoreBrace={activePicker.restoreBrace} resume={activePicker.sequence===1?resume:undefined} key={activePicker.sequence} source={pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
+        <CabinetSelection startId={activePicker.startId} closeDirect={()=>setPicking(undefined)} restoreBrace={activePicker.restoreBrace} resume={activePicker.sequence===1?resume:undefined} key={activePicker.sequence} source={pickerProject} kind={activePicker.kind} replaceId={activePicker.replaceId}
           visible={!!picking} disabled={disabled} afterClose={()=>opener.current?.focus({preventScroll:true})}
           apply={(patch,id)=>{
             pickerProject.apply(patch);

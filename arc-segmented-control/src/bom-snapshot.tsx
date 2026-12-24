@@ -13,8 +13,8 @@ import "./bound-bom.css";
 type Props={sheet:Sheet; label?:string; history?:(version:number)=>Promise<Sheet>; preview?:never; modelRevision?:never}
   | {sheet?:never; label:string; history?:never; preview:()=>Promise<Sheet>; modelRevision:number};
 
-export function BomSnapshot({sheet,label,history,preview,modelRevision,context,assembly=false,hideModels=false}:Props & {
-  context?:{quote:string;line:string}; assembly?:boolean; hideModels?:boolean
+export function BomSnapshot({sheet,compact,label,history,preview,modelRevision,context,assembly=false,hideModels=false}:Props & {
+  context?:{quote:string;line:string}; assembly?:boolean; hideModels?:boolean; compact?:boolean
 }){
   const [open,setOpen]=useState(false);
   const [selected,setSelected]=useState<Sheet>();
@@ -44,7 +44,7 @@ export function BomSnapshot({sheet,label,history,preview,modelRevision,context,a
   }
   return <>
     <Button ref={source} size="sm" variant="secondary" type="button" disabled={!open&&busy} onClick={()=>void show()}>
-      {assembly?<Box size={15}/>:<ListTree size={15}/>}{label||"物料 BOM · V"+sheet?.revision}<ChevronRight size={14}/>
+      {assembly?<Box size={15}/>:<ListTree size={15}/>}{compact?"BOM":label||"物料 BOM · V"+sheet?.revision}<ChevronRight size={14}/>
     </Button>
     {!open&&error&&<small role="alert">{error}</small>}
     {open&&row&&s&&<Dialog open onOpenChange={setOpen}>

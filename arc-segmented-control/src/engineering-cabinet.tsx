@@ -239,6 +239,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [trial,setTrial] = useState<string>();
   const [automatic,setAutomatic] = useState(true);
   const [trialSelection,selectTrial] = useState("");
+  const [locateRequest,requestLocate]=useState(0);
   const [paperPosition,rememberPaper]=useState<{ref:string;no:string;key:string}>();
   useEffect(()=>{
     selectTrial(restoredView?.id===taskId?restoredView.part:"");
@@ -820,6 +821,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const field=dimensionFields.find(([key])=>visibleDraft&&!(Number(visibleDraft.dimensions[key])>=1&&Number(visibleDraft.dimensions[key])<=10000));
   const invalid=field?field[1]+"度应在 1–10000 mm 之间":incomplete?"请选择开门方向":"";
   const reviewSheet=visibleDraft?locks?.sheet:frozenBom;
+  const [snapshot,rememberSheet]=useState<{project:string;revision:number;sheet:Sheet}>();
+  const sideSheet=reviewSheet??(!visibleDraft&&snapshot?.project===taskId&&snapshot?.revision===revision?.revision?snapshot?.sheet:undefined);
+  const structureMode=!holeMode&&isAE((visibleDraft??spec)?.model??"");
   const plinthDraft=local&&visibleDraft&&
     (visibleDraft.fixingSettings?.outfit?.windows||revision?.fixingSettings?.outfit?.windows);
   const problemRows=problems(reviewSheet,notes,machining,fault||locks?.error||"",invalid,policy,
@@ -1161,7 +1165,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     {!configuration || !project || !spec ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
       <span>{error || "正在读取工程配置…"}</span>{error && retry}
     </section> : <div className="engineering-model-layout eng-cabinet-columns">
-      {drawingMode ? null : <div className="eng-cabinet-side" inert={moving}>
+      {drawingMode ? null : <div className="eng-cabinet-side" data-structure={structureMode||undefined} inert={moving}>
         {holeMode ? <CabinetHolePanel plate={plate} faces={visibleFaces} project={taskId} model={selected?.model}
           quickMount={canManagePlate?()=>{
             const key=manualFormKey(selected?.meshUrl,"mount");
@@ -1182,15 +1186,24 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           onUndo={undoHoleGroup} />
         : <>
           <section className="engineering-card eng-cabinet-spec" aria-label="基础规格和用料">
-            <SegmentedControl label="核对资料" options={specTabs} value={specTab} onValueChange={onSpecTab} fullWidth />
+            <div className="eng-spec-head">
+              <SegmentedControl label="核对资料" options={specTabs} value={specTab} onValueChange={onSpecTab} fullWidth />
+            {plinthDraft?<div className="eng-spec-bom">
+              {reviewSheet?<BomSnapshot sheet={reviewSheet} label="草稿物料 BOM" compact/>:
+                <Button size="sm" variant="secondary" type="button" disabled>BOM</Button>}
+            </div>:local && revision && <div className="eng-spec-bom">
+              <BomSnapshot key={taskId+"-"+revision.revision} label="预览物料 BOM" compact modelRevision={revision.revision}
+                preview={()=>previewLocalBom(taskId,revision.revision)}/>
+            </div>}
+            </div>
             {historical && <small className="eng-config-note">历史只读</small>}
-            {specTab === "spec" ? <div className="eng-config-basics">
+            {specTab === "spec" ? <div className="eng-config-basics" data-split={editing&&draft?.model==="AE-101"||undefined}>
               {editing && draft ? <>
-                <Select label="柜型" value={draft.model} options={cabinetModels} popupClassName={engineeringSelectPopup} onValueChange={value => edit({
+                <Select label="柜型" hideLabel={structureMode} value={draft.model} options={cabinetModels} popupClassName={engineeringSelectPopup} onValueChange={value => edit({
                   model: value as CabinetModel, lockRules:undefined, fitReview:{}, positionPins:[], hingeSettings:{sides:"installed",hingeTop:57.5,hingeBottom:57.5}, fixingSettings:trialFixings(), doorHinge: value === "AE-101" ? draft.doorHinge : "",
                 })} />
-                {draft.model === "AE-101" && <Select label="单开门方向" value={draft.doorHinge}
-                  placeholder="选择铰链位置" options={hinges} popupClassName={engineeringSelectPopup}
+                {draft.model === "AE-101" && <Select label="单开门方向" hideLabel={structureMode} value={draft.doorHinge}
+                  placeholder="开门方向" options={structureMode?hinges.map(h=>({...h,label:h.label.split("（")[0]})):hinges} popupClassName={engineeringSelectPopup}
                   onValueChange={value => edit({ doorHinge: value as DoorHinge })} />}
               </> : <strong className="eng-config-model">
                 {(visibleDraft ?? spec).model} · {(visibleDraft ?? spec).model === "AE-202" ? "双开门" : hingeName((visibleDraft ?? spec).doorHinge).split("（")[0]}
@@ -1214,24 +1227,20 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               }}>调整箱体用料</Button>}
               <CabinetBoardList boards={boardRows} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
             </div>}
-            {plinthDraft?<div className="eng-spec-bom">
-              {reviewSheet?<BomSnapshot sheet={reviewSheet} label="草稿物料 BOM"/>:
-                <Button size="sm" variant="secondary" type="button" disabled>草稿物料 BOM</Button>}
-            </div>:local && revision && <div className="eng-spec-bom">
-              <BomSnapshot key={taskId+"-"+revision.revision} label="预览物料 BOM" modelRevision={revision.revision}
-                preview={()=>previewLocalBom(taskId,revision.revision)}/>
-            </div>}
+
           </section>
           {!local && (selected?.materialBom || !historicalRevision&&task?.materialBom) && <div className="bound-bom-summary">
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
-          <CabinetParts lifter={pickedLifter(reviewSheet)} stay={pickedStay(reviewSheet)} plate={pickedPlate(reviewSheet?.structurePlan,reviewSheet?.spec)} strip={pickedStrip(reviewSheet?.structurePlan)} joint={pickedJoint(reviewSheet?.hingePlan)} foam={pickedFoam((visibleDraft??spec).model,(visibleDraft??revision)?.assemblyOptions?.foamRevision,
+          <CabinetParts structure={structureMode?{sheet:sideSheet,active:trialSelection,project:taskId,
+            issue:visibleDraft?(!enough?"请补全柜型和尺寸":locks?.error):undefined}:undefined}
+            lifter={pickedLifter(sideSheet)} stay={pickedStay(sideSheet)} plate={pickedPlate(reviewSheet?.structurePlan,reviewSheet?.spec)} strip={pickedStrip(reviewSheet?.structurePlan)} joint={pickedJoint(reviewSheet?.hingePlan)} foam={pickedFoam((visibleDraft??spec).model,(visibleDraft??revision)?.assemblyOptions?.foamRevision,
             reviewSheet?.linkage?.settings.foamRule)} brace={pickedBrace((visibleDraft??spec).model,+(visibleDraft??spec).dimensions.height,
             (visibleDraft??revision)?.fixingSettings?.structure?.panels,reviewSheet?.structurePlan?.doorBraceRule)} wall={reviewSheet?.fixingPlan?.wallRule} lifting={reviewSheet?.fixingPlan?.liftingRule} bottom={bottomPart((visibleDraft??revision)?.fixingSettings?.structure?.entry,
             (visibleDraft??spec).model,+(visibleDraft??spec).dimensions.width)} pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft,roofMount,apply:edit}:undefined}
             replaceRef={replaceRef} onTrial={openTrial} onLocateFix={id=>{
-            setShowDraftModel(true);setModelMode("cabinet");setAutomatic(true);selectTrial(id);
+            setShowDraftModel(true);setModelMode("cabinet");setAutomatic(true);selectTrial(id);requestLocate(n=>n+1);
           }} model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}
             standardLabel={local ? "柜型标配" : undefined}
             canRequest={canRequest && !draft} disabled={submitting} meshParts={meshParts} selectedPart={selectedPart}
@@ -1333,7 +1342,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             }} onLock={lockRules=>{
               setError(""); setSaveNotice(""); edit({lockRules});
             }} revision={revision?.revision}
-            draft={trialSource} items={trialSource?.parts??selected?.parts??items} frozen={frozenBom} savedHoles={selected?.holes}
+            locateRequest={locateRequest} onSnapshot={rememberSheet} draft={trialSource} items={trialSource?.parts??selected?.parts??items} frozen={frozenBom} savedHoles={selected?.holes}
             selectedId={trialSelection} onPick={selectTrial} onAdjust={openTrial}
             cabinet={!trialSource||matchingGeometry?modelMesh.mesh:undefined}
             fallback={editing&&trialSource&&items.length?<LiveTrial items={items} source={trialSource} id={trialSelection}
