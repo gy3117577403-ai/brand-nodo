@@ -14,7 +14,7 @@ import {innerTravel} from "./inner-door-geometry";
 import {plan as controlPlan} from "./control-layout";
 import {offsetOf,postMeshIssue} from "./inner-post-rule";
 import {clampFit} from "./inner-post-fit";
-import {postRuleOf,type InnerPostRule,inner,innerAvailable,innerDefault,innerMount,partName,previewInner,type InnerConfig,type InnerView} from "./inner-door-layout";
+import {postRuleOf,type InnerPostRule,inner,innerAvailable,initialInner,innerMount,partName,previewInner,type InnerConfig,type InnerView} from "./inner-door-layout";
 import type {Sheet} from "./bom-data";
 import "./inner-door.css";
 
@@ -61,8 +61,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   const previous=sheet?.fixingPlan?.innerDoor;
   const fixing:Fixing=source.fixingPlan?.settings??link.settings.fixing??defaultFixing;
   const paired=source.structurePlan?.controls?.config.leaves[0]?.stopR1;
-  const [base,reset]=useState<InnerConfig>(previous?.config??fixing.innerDoor??(paired
-    ?{...innerDefault,hand:spec.hinge==="left"?"right":"left"}:innerDefault));
+  const [base,reset]=useState<InnerConfig>(previous?.config??fixing.innerDoor??initialInner(spec,!!paired));
   const [cfg,update]=useState(base);
   const [version,setVersion]=useState(link.revision);
   const opener=useRef(document.activeElement);
@@ -205,7 +204,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
             </div>}
             <fieldset disabled={busy||!editable}>
               <legend>内门转轴</legend>
-              <Switch items={[["left","左侧开合"],["right","右侧开合"]]} label="内门开合方向"
+              <Switch items={[["left","左轴 · 右锁"],["right","右轴 · 左锁"]]} label="内门开合方向"
                 active={cfg.hand} pick={hand=>edit({hand})}/>
               <label>距柜前<Value label="内门进深" value={cfg.recess} min={0} change={recess=>edit({recess})}/>mm</label>
               <input type="range" aria-label="滑动调整内门进深" min={24} max={depthMax} value={cfg.recess} step={1}

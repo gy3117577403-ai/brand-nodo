@@ -10,6 +10,13 @@ FIT = RULE["jointFit"]
 GAP = FIT["clearance"]
 
 
+def stay_ends(q):
+    if not q.get("stop"):
+        return ()
+    return tuple(end for end, active in (("top", q.get("stopTop", True)),
+                                         ("bottom", q.get("stopBottom"))) if active)
+
+
 def drop(q):
     return q.get("guideDrop", FIT["guideDrop"]) if q.get("low") else q["down"]
 
@@ -86,6 +93,46 @@ def bands(spec, panels, boxes):
         yield x-r, x+r, z-r, z+r, d, "门板通风件"
 
 
+def clevis_parts(q, height, z, Z):
+    # The V2 moving clevis uses local pin datum (142, 25, 39). Its top face
+    # tapers to 4 mm at the nose. A rectangle fills the two empty corners.
+    for part in AE_PROFILE["stayClevis"]:
+        lo, hi = part["z"]
+        for end in stay_ends(q):
+            level = height-drop(q) if end=="top" else drop(q)
+            low, high = (level+lo, level+hi) if end=="top" else (level-hi, level-lo)
+            if low < Z+GAP and high > z-GAP:
+                yield part
+                break
+
+
+def clevis_contact(leaf, pin, parts):
+    # Test each convex V2 outline in the moving pin's local XY coordinates.
+    x,y,w,h,c,s = leaf
+    X,Y,_,_,C,S = pin
+    u,v = C*(x-X)+S*(y-Y), C*(y-Y)-S*(x-X)
+    a,b = c*C+s*S, s*C-c*S
+    for part in parts:
+        if "radius" in part:
+            if hypot(max(0,abs(a*u+b*v)-w),max(0,abs(a*v-b*u)-h)) < part["radius"]+GAP-1e-7:
+                return True
+            continue
+        points = part["outline"]
+        axes = [(a,b),(-b,a)]
+        for i,(px,py) in enumerate(points):
+            dx,dy = px-points[i-1][0], py-points[i-1][1]
+            length = hypot(dx,dy)
+            axes.append((dy/length,-dx/length))
+        for dx,dy in axes:
+            reach = w*abs(a*dx+b*dy)+h*abs(a*dy-b*dx)+GAP-1e-7
+            signed = [dx*(px-u)+dy*(py-v) for px,py in points]
+            if min(signed)>=reach or max(signed)<=-reach:
+                break
+        else:
+            return True
+    return False
+
+
 def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None, preview_limit=None):
     if spec["model"]!="AE-101" or not door.get("fits") or not door.get("complete"):
         return None
@@ -107,11 +154,13 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None,
         u = axis+q["pivot"]
         body.append((u-19,thickness,u+27,thickness+(32 if q.get("stopR1") else 31)))
     swept = [p for p in attachments if p[2]+3 < Z+GAP and p[3]+3 > z-GAP]
-    start = len(body) + int(q["stop"] and spec["height"]-drop(q)-1.7 < Z+GAP)
+    arm = any(spec["height"]-drop(q)-1.7 < Z+GAP if end=="top" else drop(q)+1.7 > z-GAP
+              for end in stay_ends(q))
+    start = len(body) + int(arm)
 
     def moving(angle):
         items = [box(*p,axis,front,-angle) for p in body]
-        if q["stop"] and spec["height"]-drop(q)-1.7 < Z+GAP:
+        if arm:
             u,v = joint(q,thickness,angle,front) if pivot else joint(q,thickness,angle)
             dx,dy = q["seat"]-u,q["back"]-v
             span = max(.00001,hypot(dx,dy))
@@ -121,11 +170,21 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None,
             items.append(box(lo+2.5, thickness, hi+2.5, thickness+depth, axis, front, -angle))
         return items
 
+    details = tuple(clevis_parts(q,spec["height"],z,Z)) if q.get("stopR1") else ()
+    def hits(pose, item, index):
+        if not overlaps(pose,item):
+            return False
+        if index!=2 or not q.get("stopR1"):
+            return True
+        # The broad-phase box is centred at (+4,-10) relative to the pin.
+        x,y,_,_,c,s = item
+        return clevis_contact(pose,(x-4*c-10*s,y-4*s+10*c,0,0,c,s),details)
+
     output = dict(outer=end, minimum=None, inner=90, gap=GAP, issue="")
     for i in range(ceil(end*2)+1):
         angle = min(end,i/2)
         for j, v in enumerate(moving(angle)):
-            if overlaps(poses[0],v):
+            if hits(poses[0],v,j):
                 what = swept[j-start][5] if j >= start else "限位臂" if j==3 else "外门组件"
                 output["blockedAt"] = 0
                 output["issue"] = f"外门开至约 {angle:g}° 时{what}与内门间隙不足"
@@ -134,12 +193,13 @@ def sequence(door, spec, thickness, q, limit, joint, attachments=(), pivot=None,
     for i in range(ceil(end*2),-1,-1):
         angle = min(end,i/2)
         parts = moving(angle)
-        clash = next((n for n,p in enumerate(poses) if any(overlaps(p,u) for u in parts)),None)
+        clash = next((n for n,p in enumerate(poses) if any(hits(p,u,k) for k,u in enumerate(parts))),None)
         if clash is not None:
             if output["minimum"] is None:
-                j = next(i for i,v in enumerate(parts) if overlaps(poses[clash],v))
+                j = next(i for i,v in enumerate(parts) if hits(poses[clash],v,i))
                 output["blockedAt"] = clash/2
-                detail = swept[j-start][5] if j>=start else "限位器门座，请将内门转轴换到对侧" if j==2 and q.get("stopR1") else ""
+                detail = swept[j-start][5] if j>=start else ("限位器门座，请将内门转轴换到对侧" if (part["hand"]=="left")==left
+                          else "限位器门座，请核对内门净空") if j==2 and q.get("stopR1") else ""
                 output["issue"] = f"外门开至 {end:g}°，内门约 {clash/2:g}° 时受阻" + (" · "+detail if detail else "")
             break
         output["minimum"] = angle

@@ -21,6 +21,7 @@ export function partLabel(id:string,mounts:Mount[],fallback="结构件"){
     const side=m.hand==="left"?"左":"右";
     return m.material.name.replace("（图纸版）","")+(same.length>1?" · "+side+" "+(m.index+1):"");
   }
+  if(id.startsWith("control/stop/"))return id.endsWith("/bottom")?"门限位器 · 下":"门限位器 · 上";
   if(id.startsWith("control/"))return controlName[id.split("/")[1]]??fallback;
   if(id.startsWith("panel/v"))return "通风件 "+(+id.slice(7)+1);
   return ({diagram:"图纸锁",keeper:"中缝锁扣",foam:"发泡条",seam:"中缝搭边"} as Record<string,string>)[id]??fallback;

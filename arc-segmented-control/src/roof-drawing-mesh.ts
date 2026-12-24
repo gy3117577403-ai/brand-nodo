@@ -1,5 +1,6 @@
 import * as T from "three";
 import {postDrawing} from "./inner-post-rule";
+import {innerFace} from "./inner-door-geometry";
 import type {CabinetMesh} from "./engineering-board-geometry";
 import type {Mount,Spec} from "./fitting-layout";
 import type {OutfitPart} from "./outfit-layout";
@@ -16,7 +17,21 @@ const originals=new Map([
 type XYZ=[number,number,number];
 
 export function drawingPreview(source:CabinetMesh):CabinetMesh{
-  const name=originals.get((source as CabinetMesh & {key?:string}).key??"");
+  const key=(source as CabinetMesh & {key?:string}).key??"";
+  // AE04.600.800.02 (2509165). Keep the catalogue's original gauge and
+  // four return solids. The formed view has the lock on the right.
+  if(key==="c73083b864efe74c1700695536e7e35d20bc1a79d4ee2ce48a7c0d98e2f344c6"&&
+      source.parts.length===5&&source.parts.every((p,i)=>p.id==="inner-"+(i+1))){
+    const face=innerFace(540,740,1.5,"left"),position=face.getAttribute("position");
+    const vertices:XYZ[]=[],triangles:XYZ[]=[];
+    for(let i=0;i<position.count;i++){
+      vertices.push([position.getX(i),position.getY(i),position.getZ(i)]);
+      if(i%3===2)triangles.push([i-2,i-1,i]);
+    }
+    face.dispose();
+    return {...source,parts:[{...source.parts[0],vertices,triangles},...source.parts.slice(1)]};
+  }
+  const name=originals.get(key);
   if(!name)return postDrawing(source);
   if(source.parts.some((p,i)=>p.id!==name+"-"+(i+1)))return source;
   const single=name==="roof-plate",count=single?2:name==="roof-400"?9:5;

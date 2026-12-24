@@ -98,8 +98,81 @@ class ControlsTests(unittest.TestCase):
                              [(ctl.INNER_GUIDE["link"], 1), (ctl.INNER_GUIDE["name"], 1)])
             blocked = trial(hand)["sequence"]
             self.assertIn("限位器门座", blocked["issue"])
-            self.assertEqual(blocked["blockedAt"], 84)
+            # Real tapered V2 clevis still blocks a same-hand leaf.
+            self.assertEqual(blocked["blockedAt"], 85)
             self.assertEqual(original, core["config"]["controls"])
+            core["config"]["controls"]["leaves"][0].update(stopTop=True,stopBottom=True)
+            both = trial("right" if hand == "left" else "left")
+            self.assertEqual(both["issues"], [])
+            self.assertEqual([k["perUnit"] for k in both["kits"]], [2,2])
+            self.assertEqual([p["bounds"][2] for p in both["seats"]], [773.2,1.5])
+
+    def test_2519_independent_endpoints_and_lifter(self):
+        for spec in (dict(fx.SPEC, width=800, height=800, hinge="left"),
+                     dict(fx.SPEC, width=600, height=1200, hinge="right"),
+                     dict(fx.DOUBLE, width=1000, height=800)):
+            sheet=self.sample(spec,sensor=False,lift=False,stop=False,light={"enabled":False})
+            sheet.update(stayRule=ctl.STAY,liftRule=ctl.LIFT,
+                         hingePlan={"axis":{"edge":9.05,"front":7.9,"previewLimit":90}})
+            core=sheet["structurePlan"]
+            core["panels"]["brace"]["inset"]=ctl.STAY["braceInset"]
+            opts=core["config"]["controls"]
+            for q in opts["leaves"]:
+                q.update(stop=True,stopTop=True,stopBottom=True,stopR1=True,pinStop=True,
+                         lift=True,liftR1=True,liftX=118,rise=62.5,gap=0,**ctl.stay_coordinates(ctl.STAY))
+            size=len(opts["leaves"])
+            for upper,lower in ((True,True),(False,True),(True,False),(False,False),(True,True)):
+                enabled=upper or lower
+                coords=ctl.stay_coordinates(ctl.STAY)
+                if not enabled:
+                    coords={k:ctl.PROFILE["leaf"][k] for k in coords}
+                opts["leaves"][0].update(stopTop=upper,stopBottom=lower,stop=enabled,
+                                         stopR1=enabled,pinStop=enabled,**coords)
+                self.assertEqual(ctl.options(opts),opts)
+                data=ctl.plan(sheet,core,[],[],[])
+                self.assertEqual(data["issues"],[])
+                n=2*(size-1)+upper+lower
+                self.assertEqual(len(data["seats"]),n)
+                self.assertEqual(sum(k["perUnit"] for k in data["kits"] if k["name"]==ctl.STAY["name"]),n)
+                self.assertEqual(sum(k["perUnit"] for k in data["kits"] if k["name"]==ctl.LIFT["name"]),size)
+                self.assertEqual(sum(p["bounds"][2]<50 for p in data["seats"]),size-1+lower)
+                self.assertEqual([v["limit"] for v in data["leaves"]][1:],[90]*(size-1))
+            sheet["stayRule"]=ctl.LEGACY_STAY
+            with self.assertRaises(Problem):
+                ctl.plan(sheet,core,[],[],[])
+            for q in opts["leaves"]:
+                del q["stopTop"],q["stopBottom"]
+            self.assertEqual(len(ctl.plan(sheet,core,[],[],[])["seats"]),size)
+
+    def test_2519_tapered_seat_clears_wide_opposite_inner_leaf(self):
+        # The old bounding box reported contact at 7 degrees on the 800 mm cabinet.
+        spec=dict(fx.SPEC,width=800,height=800,depth=250,hinge="left")
+        sheet=self.sample(spec,sensor=False,lift=False,stop=False,light={"enabled":False})
+        sheet.update(stayRule=ctl.STAY,liftRule=ctl.LIFT,
+                     hingePlan={"axis":{"edge":9.05,"front":7.9,"previewLimit":90}})
+        core=sheet["structurePlan"]
+        core["panels"]["brace"]["inset"]=ctl.STAY["braceInset"]
+        q=core["config"]["controls"]["leaves"][0]
+        q.update(stop=True,stopTop=True,stopBottom=True,stopR1=True,pinStop=True,
+                 lift=True,liftR1=True,liftX=118,rise=62.5,gap=0,**ctl.stay_coordinates(ctl.STAY))
+        sheet.setdefault("fixingPlan",{})["innerDoor"]=dict(complete=True,fits=True,postRule={"revision":1},
+            pivot=[765,87],parts=[dict(kind="leaf",hand="right",bounds=[30,80,30,770,95,770])])
+        data=ctl.plan(sheet,core,[],[],[])
+        self.assertEqual(data["issues"],[])
+        self.assertEqual(data["sequence"],dict(outer=90,minimum=89.5,inner=90,gap=3,issue=""))
+
+    def test_2519_lower_fold_is_checked_only_when_mounted(self):
+        leaf=dict(stop=True,stopR1=True,stopTop=False,stopBottom=True,**ctl.stay_coordinates(ctl.STAY))
+        request=dict(structurePlan=dict(controls=dict(config=dict(leaves=[leaf])),panel=dict(top=1.5,bottom=1.5)))
+        bottom=dict(id="bottom",vertices=[22,11,22,578,21.5,20])
+        model=dict(parts=[bottom],dimensions=dict(height=800))
+        ctl.verify_stay_header(model,request)
+        bottom["vertices"].extend([22,11,24])
+        with self.assertRaisesRegex(ctl.StayInterference,"下框折边"):
+            ctl.verify_stay_header(model,request)
+        leaf.update(stopTop=True,stopBottom=False)
+        model["parts"].append(dict(id="top",vertices=[[22,11,778],[578,21.5,780]]))
+        ctl.verify_stay_header(model,request)
 
     def test_2519_generated_header_checks_real_fold_and_seat(self):
         leaf = dict(stop=True, stopR1=True, **ctl.stay_coordinates(ctl.STAY))

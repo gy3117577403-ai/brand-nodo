@@ -93,7 +93,7 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None):
     windows = [[mm((w-ww)/2), mm(h-P["windowTop"]-wh-i*P["pitch"]), ww, wh] for i in range(4)]
     # Retain the original four windows and the centre lock opening. Never crop a cutout.
     fits = (w >= P["minLeaf"][0] and h >= P["minLeaf"][1] and
-            all(x >= P["lockEdge"]+10.01 or y > h/2+10.01 or y+wh < h/2-10.01
+            all(x >= P["lockEdge"]+10.05 or y > h/2+10.05 or y+wh < h/2-10.05
                 for x, y, _, _ in windows))
     if not fits:
         issues.append("内门空间不足，请核对四窗、锁孔和折边")

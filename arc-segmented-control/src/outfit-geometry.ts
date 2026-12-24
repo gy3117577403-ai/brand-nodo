@@ -1,4 +1,5 @@
 import * as T from "three";
+import {sheetMetal} from "./sheet-finish";
 import type {Mount,Spec} from "./fitting-layout";
 import type {CabinetHole} from "./engineering-api";
 import {windowPattern as pattern} from "./outfit-layout";
@@ -24,13 +25,13 @@ function surface(root:T.Group,geometry:T.BufferGeometry,color:string){
 }
 
 // Each sheet has its own true gauge and local sketch. Pitch changes never scale drill diameters.
-function sheet(root:T.Group,outline:XY[],holes:T.Path[],thickness:number,pos:XYZ,rotation:XYZ,color=tint){
+function sheet(root:T.Group,outline:XY[],holes:T.Path[],thickness:number,pos:XYZ,rotation:XYZ,color=tint,bend=false){
   const sketch=new T.Shape(outline.map(([x,y])=>new T.Vector2(x,y)));
   sketch.holes=holes;
   const mesh=surface(root,new T.ExtrudeGeometry(sketch,{depth:thickness,bevelEnabled:false,curveSegments:12}),color);
   mesh.position.set(...pos);
   mesh.rotation.set(...rotation,"ZXY");
-  return mesh;
+  return sheetMetal(mesh,"z",undefined,bend);
 }
 const half=Math.PI/2,flat:XYZ=[0,0,0];
 // The high-side relief and the lip radius are drawn in the same sketch frame
@@ -94,7 +95,7 @@ export function outfitMesh(m:Mount,spec:Spec){
       for(const z of [0,h-2]){
         const squares=n%2||p.issue&&!(px>=100&&px<=w-100&&d-py>=20&&d-py<=80)?[]:
           sign.map(i=>polygon(rect(14,14,(span+i*px)/2-7,(d-py)/2-7)));
-        sheet(side,rim,squares,2,[0,0,z],flat);
+        sheet(side,rim,squares,2,[0,0,z],flat,tint,true);
       }
     }
   }else if(p.kind==="cover"){
@@ -114,7 +115,7 @@ export function outfitMesh(m:Mount,spec:Spec){
     const pitch=p.seat?.pitch??stockPitch;
     if(w>pitch[0]+pattern.coverBore&&h>pitch[1]+pattern.coverBore)
       shape.holes=bores(w/2,h/2,pattern.coverBore/2,pitch);
-    const cap=surface(side,new T.ExtrudeGeometry(shape,{depth:d,bevelEnabled:false,curveSegments:12}),"#b7c7d4");
+    const cap=sheetMetal(surface(side,new T.ExtrudeGeometry(shape,{depth:d,bevelEnabled:false,curveSegments:12}),"#b7c7d4"),"z");
     const dx=p.seat?p.seat.centre[0]-p.seat.span/2:0,dz=p.seat?p.seat.centre[1]-m.baseHeight!/2:0;
     cap.position.set(dx-w/2,-(n%2?frame?.width??spec.width-1:frame?.depth??spec.depth-20)/2,dz-h/2);
     cap.rotation.x=half;cap.userData.feature="cover/"+p.side;
@@ -125,13 +126,13 @@ export function outfitMesh(m:Mount,spec:Spec){
     // to the roof. Rotating a flat rectangle around its underside overhangs the datum.
     const drawn=p.structure?.schema===2;
     const wall=drawn?t/Math.cos(angle):t;
-    if(drawn)sheet(root,[[0,low-wall],[d,h-wall],[d,h],[0,low]],[],w,[x0,y0,z],[half,0,half]);
+    if(drawn)sheetMetal(sheet(root,[[0,low-wall],[d,h-wall],[d,h],[0,low]],[],w,[x0,y0,z],[half,0,half]),"y",wall,false,rise/d);
     else sheet(root,rect(w,Math.hypot(d,rise)),[],t,[x0,y0,z+low-t],[angle,0,0]);
     const side:XY[]=drawn?sideProfile(d,notch,rise,h,low,wall,p.structure!.notchRadius!,p.structure!.notchCenter!):
       [[0,0],[d-notch,0],[d-notch+8,18],[d,rise],[d,h-t],[0,low-t]];
-    for(const x of [x0,x0+w-t])sheet(root,side,[],t,[x,y0,z],[half,0,half]);
+    for(const x of [x0,x0+w-t])sheet(root,side,[],t,[x,y0,z],[half,0,half],tint,true);
     for(const back of [false,true])
-      sheet(root,rect(w-2*t,low-wall),[],t,[x0+t,y0+(back?d:t),z+(back?rise:0)],[half,0,0]);
+      sheet(root,rect(w-2*t,low-wall),[],t,[x0+t,y0+(back?d:t),z+(back?rise:0)],[half,0,0],tint,true);
     if(p.structure)for(const q of p.structure.plates){
       if(q.length<=0||q.width<=q.gauge||q.height<=q.gauge)continue;
       const x=x0+q.left,y=y0+q.front,sw=q.slotWidth,sl=q.slotLength;
@@ -141,13 +142,13 @@ export function outfitMesh(m:Mount,spec:Spec){
       const upper=q.bearing==="top";
       const base=sheet(root,rect(q.width,q.length),holes,q.gauge,[x,y,z+(upper?q.height-q.gauge:0)],flat,"#526d82");
       const lip=sheet(root,lipProfile(q.length,q.height-q.gauge,q.radius??0,upper),[],q.gauge,
-        [x+(q.lip>0?q.width-q.gauge:0),y,z+(upper?0:q.gauge)],[half,0,half],"#526d82");
+        [x+(q.lip>0?q.width-q.gauge:0),y,z+(upper?0:q.gauge)],[half,0,half],"#526d82",true);
       base.userData.support=lip.userData.support=q.role;
     }else for(const i of sign){
       const x=x0+w/2+i*px/2,length=p.supportLength??d-48,sy=y0+(d-length)/2,g=p.supportGauge??t;
       const holes=py>=30&&py<=length-27?sign.map(j=>polygon(rect(10.5,12.5,12.75,(length+j*py)/2-6.25))):[];
       const support=sheet(root,rect(36,length),holes,g,[x-18,sy,z],flat,"#526d82");
-      const lip=sheet(root,rect(length,17-g),[],g,[x+(i>0?18-g:-18),sy,z+g],[half,0,half],"#526d82");
+      const lip=sheet(root,rect(length,17-g),[],g,[x+(i>0?18-g:-18),sy,z+g],[half,0,half],"#526d82",true);
       support.userData.support=lip.userData.support=(m.editionPose?.[5]===2?-i:i)<0?"left":"right";
     }
   }else{
@@ -217,6 +218,7 @@ export function outfitPlate(spec:Spec,selected:Mount,mounts:Mount[],manual:Cabin
   const mesh=surface(group,piercedPanel(Math.max(1,spec.width-2*wrap),Math.max(1,spec.depth-22.6-wrap),
     gauge,spec.hinge==="right",cuts),"#c9d8e4");
   mesh.rotation.x=half;
+  sheetMetal(mesh,top?"y":"-y");
   mesh.position.set(wrap,spec.depth-wrap-.1,top?spec.height-gauge:0);
   return group;
 }

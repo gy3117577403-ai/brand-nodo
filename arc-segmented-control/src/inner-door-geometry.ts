@@ -3,7 +3,8 @@ import {sideReturn} from "./fitting-layout";
 import {OBB} from "three/addons/math/OBB.js";
 import type {MeshData,Spec} from "./fitting-layout";
 import type {InteriorPlan} from "./interior-layout";
-import {inner,partName,type InnerPart,type InnerPlan,type InnerView,type Bounds} from "./inner-door-layout";
+import {inner,innerLock,innerLockX,partName,type InnerPart,type InnerPlan,type InnerView,type Bounds} from "./inner-door-layout";
+import {sheetMetal} from "./sheet-finish";
 import {postOffset} from "./inner-post-rule";
 import {clampId,type Clamp} from "./inner-post-fit";
 import {structureSlot} from "./assembly-structure";
@@ -19,10 +20,9 @@ function metal(group:T.Group,shape:T.BufferGeometry,color:string,detail=false){
   group.add(mesh);return mesh;
 }
 function box(group:T.Group,x:number,y:number,z:number,w:number,h:number,d:number){
-  metal(group,new T.BoxGeometry(w,h,d),"#b7cad7").position.set(x,y,z);
+  sheetMetal(metal(group,new T.BoxGeometry(w,h,d),"#b7cad7"),w<h?"x":"y",undefined,true).position.set(x,y,z);
 }
-function panel(local:T.Group,p:InnerPart,mesh:MeshData){
-  const [w,h,fold]=p.size,t=p.gauge;
+export function innerFace(w:number,h:number,t:number,hand:InnerPart["hand"]){
   const shape=new T.Shape();
   shape.moveTo(0,0);shape.lineTo(w,0);shape.lineTo(w,h);shape.lineTo(0,h);shape.closePath();
   const [ww,wh]=inner.window;
@@ -32,18 +32,20 @@ function panel(local:T.Group,p:InnerPart,mesh:MeshData){
     hole.moveTo(x,y);hole.lineTo(x,y+wh);hole.lineTo(x+ww,y+wh);hole.lineTo(x+ww,y);hole.closePath();
     shape.holes.push(hole);
   }
-  // Reuse the clipped circular lock outline from the verified 540 x 740 source.
-  const contour=new Map<string,T.Vector2>();
-  for(const [x,y] of mesh.parts[0]?.vertices??[]){
-    if(Math.abs(x-inner.lockEdge)>11||Math.abs(y-370)>11)continue;
-    contour.set(x+"/"+y,new T.Vector2(x,y-370+h/2));
+  // The forming and flat views show four flats, with common-centre arcs
+  // between them. A round hole from an older thumbnail is not the cut profile.
+  const lock=new T.Path(),cx=innerLockX(w,hand);
+  const {radius,half}=innerLock,a=Math.acos(half/radius);
+  for(let i=0;i<4;i++){
+    const theta=-i*Math.PI/2;
+    lock.absarc(cx,h/2,radius,theta-a,theta-Math.PI/2+a,true);
   }
-  const phase=(pt:T.Vector2)=>Math.atan2(pt.y-h/2,pt.x-inner.lockEdge);
-  if(contour.size>=8){
-    const lock=new T.Path([...contour.values()].sort((a,b)=>phase(b)-phase(a)));
-    lock.closePath();shape.holes.push(lock);
-  }
-  metal(local,new T.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false}),"#d2e1ec").userData.innerSheet=true;
+  lock.closePath();shape.holes.push(lock);
+  return new T.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false});
+}
+function panel(local:T.Group,p:InnerPart){
+  const [w,h,fold]=p.size,t=p.gauge;
+  sheetMetal(metal(local,innerFace(w,h,t,p.hand),"#d2e1ec"),"-z").userData.innerSheet=true;
   for(const x of [t/2,w-t/2])box(local,x,h/2,(t+fold)/2,t,h,fold-t);
   for(const y of [t/2,h-t/2])box(local,w/2,y,(t+fold)/2,w-2*t-.4,t,fold-t);
 }
@@ -56,7 +58,9 @@ function pillar(local:T.Group,p:InnerPart,mesh:MeshData){
     const points=part.vertices.flatMap(([x,y,z])=>[x,y+(y<100?0:y>640?delta:delta/2),z+offset]);
     const g=new T.BufferGeometry();
     g.setAttribute("position",new T.Float32BufferAttribute(points,3));g.setIndex(part.triangles.flat());g.computeVertexNormals();
-    metal(local,g,p.kind==="post03"?"#829db2":"#99adbe");
+    const m=metal(local,g,p.kind==="post03"?"#829db2":"#99adbe");
+    if(part.id?.endsWith("-2"))sheetMetal(m,"-z");
+    else sheetMetal(m,"x",undefined,true);
   }
 }
 // Closed sections about +X, measured from the cabinet side wall. The nut
@@ -90,13 +94,12 @@ export function innerMesh(mesh:MeshData,p:InnerPart,id:string){
   root.add(local,marks);root.userData.item=id;
   local.rotation.x=Math.PI/2;
   if(p.kind==="leaf"){
-    panel(local,p,mesh);
+    panel(local,p);
     if(p.ground){
       const {x,y,length,issue}=p.ground;
-      const u=p.hand==="left"?p.size[0]-x:x;
       for(const [r,len,offset] of [[3,length,length/2],[5.5,1.2,.6]]){
         const pin=metal(local,new T.CylinderGeometry(r,r,len,28),issue?"#c24730":"#c98a39",true);
-        pin.rotation.x=Math.PI/2;pin.position.set(u,y,p.gauge+offset);
+        pin.rotation.x=Math.PI/2;pin.position.set(x,y,p.gauge+offset);
         pin.userData.earth=true;
       }
     }
@@ -140,8 +143,10 @@ export function placeInner(root:T.Group,p:InnerPart,view?:InnerView){
     const [a,b]=view?.pivot??[left?x:X,y];
     root.position.set(a,b,z);
     root.rotation.z=(left?-1:1)*(view?.angle??0)*rad;
-    local.position.set((left?X:x)-a,y-b,0);
-    local.scale.set(left?-1:1,1,-1);
+    // Local x grows to the right, y upwards and depth into the cabinet.
+    // Changing the hinge never flips the panel through its thickness.
+    local.position.set(x-a,y-b,0);
+    local.scale.set(1,1,-1);
     marks.visible=view?.mode==="inner";
   }else{
     root.position.set(left?x:X,y,z);

@@ -3,6 +3,7 @@ import {cutBody} from "./body-cuts";
 import {adjustPose,reviewBase} from "./review-pose";
 import {covers,floorSkin} from "./entry-geometry";
 import {innerMesh,placeInner} from "./inner-door-geometry";
+import {sheetMetal,sheetBend} from "./sheet-finish";
 import {positionInside} from "./interior-geometry";
 import * as T from "three";
 import {seatCrossbar} from "./crossbar-geometry";
@@ -97,39 +98,42 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
   const t=spec.structure?.wrap??spec.frameGauge??2, dual=spec.model==="AE-202"&&spec.structure;
   const vent=spec.structure?.panels?.config.vents.length;
   if(vent||spec.bodyCuts?.some(h=>h.face==="back"))wrapPanel(root,spec,"back",t,shell);
-  else plate(root, [w/2,d-t/2,h/2], [w,t,h], shell).userData.surface="back";
+  else sheetMetal(plate(root, [w/2,d-t/2,h/2], [w,t,h], shell),"y").userData.surface="back";
   for (const s of [0,1]) {
-    const singleTop=!!s&&spec.model==="AE-101";
-    const gauge=spec.frameGauge??1.5,cap=spec.structure?.panel[s?"top":"bottom"]??(singleTop?gauge:2);
+    const singleCap=spec.model==="AE-101";
+    const gauge=spec.frameGauge??1.5,cap=spec.structure?.panel[s?"top":"bottom"]??(singleCap?gauge:2);
     const x = s ? w-t/2 : t/2, z = s ? h-cap/2 : cap/2;
     if(vent)wrapPanel(root,spec,s?"right":"left",t,shell);
-    else plate(root, [x, d/2+10, h/2], [t,d-20,h], shell).userData.surface=s?"right":"left";
+    else sheetMetal(plate(root, [x, d/2+10, h/2], [t,d-20,h], shell),s?"x":"-x").userData.surface=s?"right":"left";
     const face=s?"top":"bottom";
     const cuts=[...spec.bodyCuts??[],...spec.structure?.entry?.holes??[]].filter(q=>q.face===face);
     if(!s&&spec.structure?.entry?.standard)floorSkin(root,spec,spec.structure.entry);
-    else if(cuts.length||singleTop){
+    else if(cuts.length||singleCap&&(s||!spec.structure?.entry)){
       const shape=piercedPanel(w-2*t,d-t-.1-headerTangent,cap,spec.model==="AE-101"&&spec.hinge==="right",cuts);
       shape.rotateX(Math.PI/2);
-      const mesh=body(root,shape,cover,.24);
+      const mesh=sheetMetal(body(root,shape,cover,.24),s?"z":"-z");
       mesh.position.set(t,d-t-.1,s?h-cap:0);
       mesh.userData.surface=face;
     }else if(!s&&spec.structure?.entry)floorSkin(root,spec,spec.structure.entry);
-    else plate(root, [w/2,d/2+10,z],[w-2*t,d-20,cap], cover).userData.surface=s?"top":"bottom";
+    else sheetMetal(plate(root, [w/2,d/2+10,z],[w-2*t,d-20,cap], cover),s?"z":"-z").userData.surface=s?"top":"bottom";
     const edgeStart=root.children.length;
     if(!linked)plate(root, [s ? w-11 : 11,20+gauge/2,h/2],[22,gauge,h-4], fold);
     const capStart=root.children.length;
-    if(singleTop)body(root,singleHeader(w,h,t,cap),fold,.34);
+    // The lower AE-101 return mirrors the formed upper profile. Leave
+    // bottom cut-outs on the independent floor skin in cabinet coordinates.
+    if(singleCap)body(root,singleHeader(w,s?h:0,t,cap),fold,.34).scale.z=s?1:-1;
     else if(dual)socket(root,spec,dual,!!s);
     else plate(root, [w/2,21,s ? h-12 : 12],[w-44,2,24], fold);
     for(const f of sideReturn(w,gauge,!!s)){
       plate(root,[f.x,f.y,h/2],[f.w,f.d,h-(f.angle?43:39)],f.angle?shell:cover).rotation.z=f.angle;
     }
-    if(!dual&&!singleTop){
+    if(!dual&&!singleCap){
       plate(root, [w/2,16,s ? h-22 : 22],[w-42,11,2], cover);
       plate(root, [w/2,11,s ? h-26 : 26],[w-42,2,9], shell);
     }
     for(let i=edgeStart;i<root.children.length;i++){
       const obj=root.children[i];
+      if(obj instanceof T.Mesh)sheetBend(obj);
       const horizontal=i>=capStart&&Math.abs(obj.position.z-h/2)>1;
       obj.userData.frame="frame/"+(horizontal?(s?"上框":"下框"):(s?"右框":"左框"));
     }
@@ -146,7 +150,7 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
       else if(frame)part.userData.assembly=frame==="frame/上框"?"structure/top":frame==="frame/下框"?"structure/bottom":wrapId;
     }
   }else{
-    plate(root, [w/2,d-26.25,h/2],[w-55,2.5,h-35], "#b8c7d5", .38).userData.surface="mount";
+    sheetMetal(plate(root, [w/2,d-26.25,h/2],[w-55,2.5,h-35], "#b8c7d5", .38),"-y").userData.surface="mount";
     for (const x of [47, w-47]) for (const z of [45, h-45]) {
       pin(root, x,d-26,z,9,3,dark);
       pin(root, x,d-30,z,6,6,cover);
@@ -157,15 +161,15 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
 function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean, customSeal:boolean) {
   const { width: w, height: h } = panelSize(spec);
   const t = spec.gauge ?? 2;
-  group.userData.sheet=plate(group, [w/2,t/2,h/2], [w,t,h], cover, .38);
+  group.userData.sheet=sheetMetal(plate(group, [w/2,t/2,h/2], [w,t,h], cover, .38),"-y");
   if (spec.model==="AE-202" && hand==="left" && h>53) {
-    plate(group,[w+7.5,19.5+t/2,h/2],[15,t,h-52.55],fold).userData.feature="lip";
-    plate(group,[w-t/2,17,h/2],[t,5,h-52.55],fold);
+    sheetBend(plate(group,[w+7.5,19.5+t/2,h/2],[15,t,h-52.55],fold)).userData.feature="lip";
+    sheetBend(plate(group,[w-t/2,17,h/2],[t,5,h-52.55],fold));
   }
   for (const s of [0,1]) {
     const x = s ? w-1 : 1, z = s ? h-1 : 1;
-    plate(group, [x,8,h/2], [2,14,h-2], shell);
-    plate(group, [w/2,8,z], [w,14,2], shell);
+    sheetBend(plate(group, [x,8,h/2], [2,14,h-2], shell));
+    sheetBend(plate(group, [w/2,8,z], [w,14,2], shell));
     if (!customSeal) {
       plate(group, [s ? w-17 : 17, t+3, h/2], [8,6,h-28], dark, .14);
       plate(group, [w/2, t+3, s ? h-17 : 17], [w-32,6,8], dark, .14);
@@ -237,6 +241,10 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     if(updated)base.userData.returnProfile=updated.profile;
     const model=updated?.wrap??part;
     const object = body(door || base, geometry(linked&&editHinges?cutBody(model,spec):model), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
+    if(panel)sheetMetal(object,"-y",spec.gauge??2);
+    else if(part.id==="wrap")sheetMetal(object,"wrap",spec.structure?.wrap??spec.frameGauge??1.5);
+    else if(part.id==="top"||part.id==="bottom")sheetMetal(object,part.id==="top"?"z":"-z",spec.structure?.panel[part.id]??spec.frameGauge??1.5);
+    else if(part.id==="mount")sheetMetal(object,"-y",spec.structure?.gauge.mount??2.5);
     if(part.id)object.userData.assembly=cadTarget(part.id,spec.model==="AE-202",spec.hinge==="right");
     if(!door)object.userData.surface=part.id==="wrap"?"back":part.id;
     if (door) {
@@ -272,7 +280,7 @@ export function lockDoors(base:T.Group, doors:Doors, spec:Spec, mounts:Mount[], 
     const key=dynamic?JSON.stringify(holes):"";
     if (door.userData.sketchKey!==key) {
       if (door.userData.sketch) disposeTree(door.userData.sketch);
-      door.userData.sketch=dynamic ? body(door,piercedPanel(width,height,spec.gauge??2,hand==="right",holes),cover,.5) : undefined;
+      door.userData.sketch=dynamic ? sheetMetal(body(door,piercedPanel(width,height,spec.gauge??2,hand==="right",holes),cover,.5),"-y") : undefined;
       if(door.userData.sketch)door.userData.sketch.userData.assembly=sheet.userData.assembly;
       door.userData.sketchKey=key;
     }
@@ -440,6 +448,12 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     const color=trialLock && part.color?.length===3 ? "#"+new T.Color().fromArray(part.color).getHexString() :
       lock ? (core?"#172933":tongue?"#be8842":/^R_(锁面壳|面板)/.test(name)?"#556d7c":"#adbbc5") : "#849aaa";
     const object = body(local, geometry(part,m), color, m.direction ? 0 : lock ? .24 : .45);
+    // Only the formed sheets. Purchased assemblies also contain nuts, pins,
+    // rollers and rubber cushions, which retain their catalogue finish.
+    if(m.hardware==="plate"||name==="双排孔轨面")sheetMetal(object,"z");
+    else if(m.profile==="box"&&name==="前挡板")sheetMetal(object,"-z");
+    else if(m.hardware==="wall"&&/挂耳$/.test(name))sheetMetal(object,"z");
+    else if(/^(中间桥板|侧边补板|导轨翻边|斜接片|夹片竖边|夹脚|压紧折边|[左右]侧壁|[左右]安装耳|折底|后挡边)$/.test(name))sheetBend(object);
     // Only the roller/slider assembly protrudes beyond the shank. Turn about its bore,
     // leaving the two drive tabs and the handed bend at the lock untouched.
     if(m.guide&&part.vertices.some(v=>v[2]<-rodGuide.strapWidth)){

@@ -227,7 +227,7 @@ export function checkDoorClearance(mounts:Mount[],spec:Spec) {
 
 export function controlRef(spec:Spec,name:string){
   const item=/开关|触片|传动片|侧装横座/.test(name)?"sensor":/限位|导向座/.test(name)?"stop":/提升/.test(name)?"lift":/灯/.test(name)?"light":"";
-  return item?"control/"+item+"/"+Number(spec.model==="AE-202"&&name.startsWith("左门")):undefined;
+  return item?"control/"+item+"/"+Number(spec.model==="AE-202"&&name.startsWith("左门"))+(item==="stop"&&/下限位|下导向座|限位器下座|下框/.test(name)?"/bottom":""):undefined;
 }
 
 export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,

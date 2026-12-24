@@ -18,7 +18,7 @@ import type {LinkSettings} from "./ae-linkage";
 import type {CabinetHole} from "./engineering-api";
 import type {Angles} from "./hinge-layout";
 import type {CameraMode} from "./control-rig";
-import {defaultSettings,presetStay,presetLift,liftAvailable,stay,plan,enabled,moved,lit,contact,rule,label,mechanism,liftStroke,reach,
+import {defaultSettings,presetStay,stayEnds,setStayEnd,presetLift,liftAvailable,stay,plan,enabled,moved,lit,contact,rule,label,mechanism,liftStroke,reach,
   type Spot,type Item,type Settings,type Leaf,type Light} from "./control-layout";
 import "./control.css";
 
@@ -31,9 +31,9 @@ const options:[CameraMode,string][]=[["whole","整柜"],["detail","看局部"],[
 const empty:CabinetHole[]=[];
 const closed={left:0,right:0};
 const fmt=(x:number)=>Math.round(x*10)/10;
-const asDevice=(id:string)=>{
-  const [kind,item,index]=id.split("/");
-  return kind==="control"&&devices.includes(item as Item)?{item:item as Item,index:+index}:undefined;
+const asDevice=(id:string):Spot|undefined=>{
+  const [kind,item,index,end]=id.split("/");
+  return kind==="control"&&devices.includes(item as Item)?{item:item as Item,index:+index,end:end==="bottom"?"bottom":undefined}:undefined;
 };
 export function ControlEditor({device,spec:input,source,records,assembly,sheet,resize,close,requestError,apply,toBom,technical,manual=empty}:Props){
   const core=source.structurePlan!,link=source.linkage!,dual=input.model==="AE-202";
@@ -188,7 +188,8 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const title=item?info[item][0]:"门控与照明";
   const toggle=(item:Item,i:number,v:boolean,both=false)=>item==="light"?patchLight({enabled:v}):
     item==="lift"?change({...cfg,leaves:leaves.map((q,j)=>both||j===i||v&&q.lift&&!q.liftR1?presetLift(q,v,lift):q)}):
-    item==="stop"&&source.stayRule?change({...cfg,leaves:leaves.map((q,j)=>v||q.stopR1||i===j?presetStay(q,v,source.stayRule):q)}):patch(i,{[item]:v});
+    item==="stop"&&source.stayRule?change({...cfg,leaves:leaves.map((q,j)=>
+      i===j||v&&!leaves.some(l=>l.stopR1)&&!leaves.some(l=>l.stopTop!==undefined)?presetStay(q,v,source.stayRule):q)}):patch(i,{[item]:v});
   const reason=scene.issues[0];
   const linkLight=leaves.some(v=>v.sensor);
   const trialBack=rule.limits.back[0];
@@ -314,7 +315,14 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                   item==="sensor"?[refs.sensor?"开关原模型":"开关示意",leaf.fit&&leaf.fit!=="jp"?bracketName(leaf):refs.bracket?"JP 图纸支架":"支架示意"].join(" · "):
                   item==="lift"?leaf.liftR1&&lift?"TS015 · "+lift.review.join("、")+"待核":"提升座与滚轮试装 · 不开孔":light.original&&refs.lamp?"原长灯模型 · 灯夹试装":"灯具示意 · 灯夹试装"}</small>}
                 {applied&&item==="stop"&&leaf.stopR1&&<>
-                  <label>上框距铰链侧<span>{stay.side} mm</span></label>
+                  {source.stayRule&&source.stayRule.revision>=2&&(["top","bottom"] as const).map(end=>
+                    <label key={end} className="panels-toggle"><input type="checkbox" checked={stayEnds(leaf).includes(end)}
+                      onChange={e=>{
+                        const next=setStayEnd(leaf,end,e.target.checked,source.stayRule);
+                        change({...cfg,leaves:leaves.map((q,j)=>j===index?next:q)});
+                        select({item:"stop",index,end:e.target.checked?end:stayEnds(next)[0]});
+                      }}/>{end==="top"?"上框":"下框"}</label>)}
+                  <label>距铰链侧<span>{stay.side} mm</span></label>
                   <label>开门限位<span>{leaf.angle}°</span></label>
                   <label>滑销距门销<span>{mechanism(spec,leaf,actual[hand]).span.toFixed(2)} mm</span></label>
                 </>}

@@ -1,4 +1,5 @@
 import * as T from "three";
+import {sheetMetal} from "./sheet-finish";
 import {socket} from "./structure-geometry";
 import type {Spec} from "./fitting-layout";
 import {rule,type Layout,type Plan} from "./entry-layout";
@@ -82,6 +83,7 @@ export function floorSkin(root:T.Group,s:Spec,plan:Parts,inspect=false){
       const top=formedLayer(root,rim(1+bottom),[rounded(x,y,a.clearWidth,a.clearDepth,t.opening[2]),
         ...points.map(pt=>circle(pt.x,pt.y,r.pilot/2))],r.formedHeight-bottom,bottom,"#bdcfda");
       side.userData.surface=top.userData.surface="bottom";
+      sheetMetal(side,"z",undefined,true);sheetMetal(top,"-z");
     }
   }
   if(plan.config.cut)plan.plates.forEach(({x,y,clearWidth:a,clearDepth:b,points,issue},i)=>{
@@ -92,7 +94,7 @@ export function floorSkin(root:T.Group,s:Spec,plan:Parts,inspect=false){
   });
   const front=22.5,end=d-wrap-.1;
   const skin=sheet(root,w/2,(end+front)/2,w-2*wrap,end-front,0,bottom,"#c9d7e1",holes,"");
-  skin.userData.surface="bottom";
+  sheetMetal(skin,"-z").userData.surface="bottom";
   if(inspect&&r&&"frameGap" in r)for(const a of plan.plates){
     if(a.issue)continue;
     perimeter(root,a.x,a.y,a.width,a.depth,-.2,teal);
@@ -138,7 +140,7 @@ export function covers(root:T.Group,s:Spec,plan:Parts,active=-1){
     const holes=valid?a.points.map(pt=>circle(pt.x,pt.y,p.bore/2)):[];
     if(r&&"frameGap" in r){
       if(valid){
-        sheet(cover,x,y,w,d,-g,g,color,holes,edge);
+        sheetMetal(sheet(cover,x,y,w,d,-g,g,color,holes,edge),"-z");
         // The five welds stay on the cabinet during removal. No assumed gasket.
         for(const pt of a.points)pin(fix,pt.x,pt.y,r.studDiameter/2,-r.studLength,r.studLength,"#566f83");
       }
@@ -149,7 +151,7 @@ export function covers(root:T.Group,s:Spec,plan:Parts,active=-1){
       if(!valid)continue;
       const strip=(offset:number)=>rounded(x,y,c+2*offset,l+2*offset,t.opening[2]+offset);
       formedLayer(seal,strip(4.5),[strip(1)],g,r.seal,"#344852");
-      formedLayer(cover,rounded(x,y,w,d,t.radius),holes,0,g,color);
+      sheetMetal(formedLayer(cover,rounded(x,y,w,d,t.radius),holes,0,g,color),"-z");
       for(const point of a.points){
         // Schematic thread root inside the tapped hole. The M4 head is outside.
         pin(fix,point.x,point.y,r.pilot/2,0,r.formedHeight+3,"#637f93");
@@ -164,10 +166,10 @@ export function covers(root:T.Group,s:Spec,plan:Parts,active=-1){
     }
     if(step){
       holes.push(rect(x,y,c-2*g,l-2*g));
-      sheet(cover,x,y,c,l,-gasket-k,k-g,active===i?"#318b8e":"#839aaa",[rect(x,y,c-2*g,l-2*g)],edge);
-      sheet(cover,x,y,c,l,-gasket-k-g,g,color,[],edge);
+      sheetMetal(sheet(cover,x,y,c,l,-gasket-k,k-g,active===i?"#318b8e":"#839aaa",[rect(x,y,c-2*g,l-2*g)],edge),"-z",undefined,true);
+      sheetMetal(sheet(cover,x,y,c,l,-gasket-k-g,g,color,[],edge),"-z");
     }
-    sheet(cover,x,y,w,d,-gasket-g,g,color,holes,edge);
+    sheetMetal(sheet(cover,x,y,w,d,-gasket-g,g,color,holes,edge),"-z");
     if(!valid)continue;
     if(active>=0)for(const pt of a.points){
       const guide=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(),new T.Vector3(0,0,-spread*spreadFactor)]),

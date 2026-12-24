@@ -12,10 +12,11 @@ import {difference,editRow,isLock,lockLabel,lockMode,lockPatch,restoreRow,
   type Removal,type CabinetEditor} from "./assembly-choices";
 import type {PriceRecord} from "./price-library-api";
 
-import {presetLift,presetStay} from "./control-layout";
+import {presetLift,controlId,stayEnds,setStayEnd,type StayEnd} from "./control-layout";
 
 export type Operation=
-  |{type:"stay"}
+  |{type:"detach";name:string;patch:Partial<CabinetDraft>;impact:string}
+  |{type:"stay";index:number;end:StayEnd;name:string;restore?:boolean}
   |{type:"lifter";index:number;name:string}
   |{type:"vent";index:number;name:string}
   |{type:"lock";variant?:string}
@@ -23,7 +24,7 @@ export type Operation=
   |{type:"remove"|"quantity"|"replace";row:BomRow;alternatives?:PriceRecord[]}
   |{type:"restore";entry:Removal};
 import {trialFixings} from "./fixing-layout";
-const titles={lifter:"删除门提升器",stay:"删除门限位器",lock:"选择门锁",vent:"删除通风件",noLock:"删除图纸锁",remove:"删除装配件",quantity:"调整数量",replace:"更换装配件",
+const titles={detach:"删除自选件",lifter:"删除门提升器",stay:"删除门限位器",lock:"选择门锁",vent:"删除通风件",noLock:"删除图纸锁",remove:"删除装配件",quantity:"调整数量",replace:"更换装配件",
   restore:"恢复此项",reset:"恢复整柜标配",foam:"发泡条",stock:"恢复标配门锁"};
 
 export function AssemblyActions({editor,action,sheet,records,variants,select,close,onDeleted,restoreLockFocus}:{
@@ -39,11 +40,12 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
   const type=action.type;
   const variant=type==="lock"?variants.find(v=>v.value===choice):undefined;
   const foam=!!sheet.linkage?.settings.foam;
-  const deleting=type==="lifter"||type==="stay"||type==="remove"||type==="noLock"||type==="vent"||type==="foam"&&foam;
+  const deleting=type==="detach"||type==="lifter"||action.type==="stay"&&!action.restore||type==="remove"||type==="noLock"||type==="vent"||type==="foam"&&foam;
   const removal=type==="remove"&&!!row&&isLock(row.code);
   const alt=type==="replace"?action.alternatives:undefined;
   function plan():Partial<CabinetDraft>|undefined{
     switch(action.type){
+      case "detach":return action.patch;
       case "reset":return {parts:[],positionPins:[],lockRules:{},fixingSettings:trialFixings(),hingeSettings:{hingeTop:57.5,hingeBottom:57.5,sides:"installed"},assemblyOptions:{reset:true}};
       case "noLock":return lockPatch(sheet,d,"none");
       case "lifter":{
@@ -53,9 +55,15 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
         return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),structure:{...core.config,controls}}};
       }
       case "stay":{
-        const core=sheet.structurePlan!,cfg=core.controls!.config;
-        const controls={...cfg,approved:undefined,leaves:cfg.leaves.map(l=>l.stopR1?presetStay(l,false):l)};
-        return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),structure:{...core.config,controls}}};
+        const core=sheet.structurePlan!,cfg=core.controls?.config??d.fixingSettings?.structure?.controls??core.config.controls;
+        const {index,end,restore}=action;
+        if(!cfg||!cfg.leaves[index]||stayEnds(cfg.leaves[index]).includes(end)===!!restore)return;
+        const controls={...cfg,approved:undefined,leaves:cfg.leaves.map((l,i)=>i===index?setStayEnd(l,end,!!restore,sheet.stayRule):l)};
+        // Removing the last stay must not flip an already placed inner door.
+        const hand=sheet.fixingPlan?.innerDoor?.config;
+        const keepInner=hand&&!restore&&!controls.leaves.some(l=>l.stopR1)&&!d.fixingSettings?.innerDoor;
+        return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),
+          ...(keepInner?{innerDoor:hand}:{}),structure:{...core.config,controls}}};
       }
       case "vent":{
         const core=sheet.structurePlan!;
@@ -97,13 +105,14 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
   },[key]);
   const result=preview?.key===key?preview:undefined;
   const after=result?.sheet,delta=after?difference(sheet,after):[];
-  const problem=result?.error||after?.warnings[0]||after?.hingePlan?.issue;
-  const risk=after?.lockPlan?.find(l=>l.issue)?.issue||
+  const problem=result?.error||after?.warnings.find(w=>!deleting||!sheet.warnings.includes(w))||
+    (!deleting||after?.hingePlan?.issue!==sheet.hingePlan?.issue?after?.hingePlan?.issue:undefined);
+  const risk=(deleting&&(after?.warnings[0]||after?.hingePlan?.issue))||after?.lockPlan?.find(l=>l.issue)?.issue||
     (after?.lockPlan?.some(l=>l.check&&!l.confirmed)?"双门小方锁须由技术岗逐把核对锁舌搭接。":"")||
     after?.structurePlan?.panels?.issues[0]||
     after?.fixingPlan?.issues[0]||(after?.structurePlan?.panels?.pending.length?"图纸孔组需技术核对":"");
-  const target=action.type==="lifter"?action.name:type==="stay"?(sheet.spec.model==="AE-202"?"左右门限位器 2519.000":"门限位器 2519.000"):action.type==="vent"?action.name:type==="foam"?"发泡条":type==="noLock"?lockLabel(sheet):row?.name??"配件";
-  const title=deleting?"删除 "+target+"？":type==="foam"?"恢复发泡条":titles[type];
+  const target=action.type==="detach"?action.name:action.type==="lifter"?action.name:action.type==="stay"?action.name:action.type==="vent"?action.name:type==="foam"?"发泡条":type==="noLock"?lockLabel(sheet):row?.name??"配件";
+  const title=deleting?"删除 "+target+"？":type==="stay"?"恢复 "+target+"？":type==="foam"?"恢复发泡条":titles[type];
   const summary=deleting?"只从本柜删除，原物料和价格保留。":row?.name??(type==="lock"?lockSummary(sheet):
     action.type==="restore"?action.entry.label:sheet.spec.model+" · "+sheet.spec.width+" × "+sheet.spec.height+" × "+sheet.spec.depth+" mm");
   const changed=type!=="quantity"||+qty*qtyStep!==row?.perUnit;
@@ -144,9 +153,11 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
           {problem?<p className="mat-warning">{problem}</p>:!patch?type==="quantity"?"请输入大于零的用量":type==="lock"?"选择锁型可预览装配与开孔变化，应用后才会修改本柜。":"选择后预览本柜变化":
             !after?<WorkProgress label="正在核对装配与开孔…" delayed />:<>
             <strong>本柜变化</strong>
+            {action.type==="detach"&&<span>{action.impact}</span>}
             {type==="vent"&&<span>移除 {target} × 1 组</span>}
+            {type==="stay"&&!delta.length&&<span>{deleting?"移除":"恢复"} {target} × 1 套</span>}
             {type==="lifter"&&!delta.length&&<span>移除 {target} × 1 件</span>}
-            {delta.length?delta.map((v,i)=><span key={i}>{v}</span>):type!=="lifter"&&type!=="vent"&&<span>{type==="lock"?"锁型不变，更新选型方式并重置锁具定位":"更新本柜装配设置"}</span>}
+            {delta.length?delta.map((v,i)=><span key={i}>{v}</span>):type!=="detach"&&type!=="stay"&&type!=="lifter"&&type!=="vent"&&<span>{type==="lock"?"锁型不变，更新选型方式并重置锁具定位":"更新本柜装配设置"}</span>}
             {risk&&<p className="mat-warning">{risk}</p>}
             {d.holes.length>0&&<small>保留 {d.holes.length} 个手动孔</small>}
           </>}
@@ -159,14 +170,15 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
           if(deleting){
             onDeleted(target);
             select("");
-          }else if(type==="reset")select("");
+          }else if(action.type==="stay")select(controlId({item:"stop",index:action.index,end:action.end}));
+          else if(type==="reset")select("");
           else if(type==="lock"||type==="stock"){
             const kind=lockMode(after);
             select(isDrawingLock(kind)?"diagram":after.lockPlan?.[0]?.id??"");
           }
           editor.apply(patch);close();
         }}>
-          {deleting?"确认删除":type==="reset"||type==="restore"||type==="stock"?"确认恢复":"应用到本柜"}
+          {deleting?"确认删除":type==="reset"||type==="restore"||type==="stock"||type==="stay"?"确认恢复":"应用到本柜"}
         </Button></footer>
     </DialogContent>
   </Dialog>;

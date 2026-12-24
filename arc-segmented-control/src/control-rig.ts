@@ -4,7 +4,7 @@ import type {Spec,MeshData} from "./fitting-layout";
 import {panelSize} from "./fitting-layout";
 import {axisOf,frontOf,type Angles} from "./hinge-layout";
 import {fit,drop,switchZ} from "./door-motion";
-import {contact,mechanism,outer,refs,rule,stay,spin,lit,liftStroke,followerZ,guidedLeaf,type Plan,type Spot} from "./control-layout";
+import {contact,mechanism,outer,refs,rule,stay,spin,lit,liftStroke,followerZ,guidedLeaf,stayEnds,type Plan,type Spot} from "./control-layout";
 import {liftDatum,liftRule} from "./control-layout";
 import {lifterModel} from "./ts015-model";
 
@@ -63,15 +63,21 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
     moving.name=hand+"-door";
     animate.push(a=>moving.rotation.z=-T.MathUtils.degToRad(a[hand]));
     if(detail&&(detail.index!==index||detail.item==="light"))continue;
-    if(q.stop&&(!detail||detail.item==="stop")){
-      const spot:Spot={item:"stop",index};
-      const z=h-drop(q),chosen=flag(spot);
-      if(chosen)datum(moving,[118,t,152],[q.pivot,t/2-frontOf(s),z-12]);
+    const ends=stayEnds(q);
+    if(q.stop&&(!detail||detail.item==="stop"))for(const end of ends){
+      const bottom=end==="bottom",spot:Spot={item:"stop",index,end};
+      if(detail&&end!==(detail.end&&ends.includes(detail.end)?detail.end:ends[0]))continue;
+      const z=bottom?drop(q):h-drop(q),chosen=flag(spot);
+      if(chosen)datum(moving,[118,t,152],[q.pivot,t/2-frontOf(s),z+(bottom?12:-12)]);
       const support=mount(side,[axis+q.seat,q.back,z],spot);
       const joint=mount(moving,[q.pivot,t+(q.stopR1?stay.pivotY:rule.pinY)-frontOf(s),z],spot);
       const arm=mount(side,[0,0,z],spot);
-      arm.name=hand+"-arm";support.name=hand+"-slider";
-      if(plan.innerGuide)support.userData.item="stay-guide";
+      // Mirror the complete linkage about the door's mid-height, keeping its
+      // moving clevis on the leaf and the guide fixed to the lower frame.
+      if(bottom)joint.scale.z=support.scale.z=arm.scale.z=-1;
+      arm.name=hand+"-arm"+(bottom?"-bottom":"");
+      support.name=hand+"-slider"+(bottom?"-bottom":"");
+      if(plan.innerGuide)support.userData.item=bottom?"stay-guide/bottom":"stay-guide";
       const fixed=mount(joint,[-142,-25,-39]),head=mount(support,[-22,-25,-39]),beam=mount(arm,[-142,-25,-39]);
       // The 2519 drawing separates the slotted link, moving clevis and captured pin.
       const model=q.stopR1?assets.stop:assets.originalStop??assets.stop;
@@ -94,24 +100,25 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
         }
       }
       if(!q.stopR1||plan.innerGuide){
-        // Short return from the top attachment to the guide; no assumed holes.
+        const span=drop(q)-(s.structure?.panel[end]??1.5);
+        // Short return from the frame to the guide; no assumed holes.
         const width=plan.innerGuide?.width??q.saddle??24;
         if(q.low){
           // The reference cap/slider does not fit the header. The drawn slot,
           // moving pin and clevis keep their actual dimensions and pivot.
-          box(support,[width,plan.innerGuide?.depth??18,2],[0,0,top-z-1],teal);
-          box(support,[width-5,12,top-z-6],[0,0,(top-z+2)/2],steel);
+          box(support,[width,plan.innerGuide?.depth??18,2],[0,0,span-1],teal);
+          box(support,[width-5,12,span-6],[0,0,(span+2)/2],steel);
           pin(support,6,2,[0,0,3],ink);
           const reach=plan.innerGuide?.pinDrop??1.6;
           pin(support,3.5,2+reach,[0,0,(2-reach)/2],brass);
         }else{
           for(const side of [-1,1]){
             const x=side*(width/2-3);
-            box(support,[2,10,Math.min(15,top-z-26)],[x,7,top-z-8],ink);
+            box(support,[2,10,Math.min(15,span-26)],[x,7,span-8],ink);
           }
-          box(support,[width-5,3,top-z-26],[0,13,(top-z+26)/2],steel);
+          box(support,[width-5,3,span-26],[0,13,(span+26)/2],steel);
           box(support,[width-5,24,3],[0,4,25],steel);
-          box(support,[width,18,2],[0,9,top-z-1],ink);
+          box(support,[width,18,2],[0,9,span-1],ink);
         }
         if(!q.stopR1)for(const x of [-13,21])pin(joint,2.2,3,[x,-22,-21],brass,"y");
       }
@@ -357,8 +364,10 @@ export function focusPoint(s:Spec,plan:Plan,target:Spot,angles:Angles){
     return {point:new T.Vector3(outer(s,side,q.sense),y/2,h-32),size:Math.max(82,y*.72)};
   }
   if(item==="stop"){
-    const p=mechanism(s,q,angles[side]);
-    return {point:new T.Vector3(outer(s,side,(p.u+axisOf(s)+q.seat)/2),(q.back+p.v)/2,h-drop(q)),size:136};
+    const p=mechanism(s,q,angles[side]),ends=stayEnds(q);
+    const bottom=(target.end&&ends.includes(target.end)?target.end:ends[0])==="bottom";
+    const offset=drop(guidedLeaf(q,plan.innerGuide));
+    return {point:new T.Vector3(outer(s,side,(p.u+axisOf(s)+q.seat)/2),(q.back+p.v)/2,bottom?offset:h-offset),size:136};
   }
   const a=angles[side]*Math.PI/180,x=w+2.5-q.liftX,d=x-axisOf(s);
   if(q.liftR1){

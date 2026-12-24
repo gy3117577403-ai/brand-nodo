@@ -289,7 +289,8 @@ def register_door_lift(db, company, actor, now):
 
 
 def stay_registered(db, company):
-    return _structure_rule(db, company, AE_PROFILE["stayRule"], "门限位器 2519.000")
+    return _structure_rule(db, company, AE_PROFILE["stayRule"], "门限位器 2519.000",
+                           previous={(1, "c465dc01c0169ad0755e28bb6302214b8fe516068e54ab0245d754b100e13b66")})
 
 
 def register_stay(db, company, actor, now):
@@ -298,6 +299,7 @@ def register_stay(db, company, actor, now):
     match = [m for raw, in rows if (m := json.loads(raw)).get("code")==rule["code"]]
     need(len(match)==1 and match[0].get("modelCode")==rule["code"] and match[0].get("mesh")
          and match[0].get("version")==rule["modelVersion"] and match[0].get("asset")=="ae-dwg-stop-2519-v2"
+         and rule["revision"]==2 and rule["perLeaf"]==2 and rule["ends"]==["top","bottom"]
          and rule["slot"]==[24,134] and rule["scopes"]==AE_PROFILE["outerDoorRule"]["scopes"],
          "请先核对 2519.000 门限位器模型与试装规则。",409)
     return _register_structure(db, company, actor, now, rule, stay_registered)

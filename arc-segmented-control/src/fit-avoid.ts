@@ -88,7 +88,7 @@ function* moves(id:string,q:Problem,d:CabinetDraft,s:Sheet,plan:Plan,records:Pri
     if(move&&move.next.light.original===cfg.light.original&&move.next.light.mount===cfg.light.mount){
       const pinned=cfg.leaves.some((l,i)=>{
         const a=move.next.leaves[i];
-        return !a||((l.pinStop||pins.includes("control/stop/"+i))&&(l.pivot!==a.pivot||l.seat!==a.seat||l.back!==a.back||l.low!==a.low))||
+        return !a||((l.pinStop||pins.includes("control/stop/"+i)||pins.includes("control/stop/"+i+"/bottom"))&&(l.pivot!==a.pivot||l.seat!==a.seat||l.back!==a.back||l.low!==a.low))||
           ((l.pinSwitch||pins.includes("control/sensor/"+i))&&(l.sense!==a.sense||l.offsetY!==a.offsetY||l.fit!==a.fit));
       });
       if(!pinned)yield {label:move.label,patch:patch({controls:move.next})};

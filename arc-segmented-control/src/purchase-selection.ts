@@ -1,4 +1,4 @@
-import {defaultSettings,hands,liftAvailable,liftRule,presetLift,presetStay} from "./control-layout";
+import {defaultSettings,hands,liftAvailable,liftRule,presetLift,controlId,stayEnds,setStayEnd,type Leaf,type StayEnd} from "./control-layout";
 import {getSpec} from "./fitting-layout";
 import {trialFixings} from "./fixing-layout";
 import {tubeId} from "./assembly-structure";
@@ -28,11 +28,21 @@ export function pickedLifter(sheet?:Sheet):CabinetPart|undefined{
     code:r.code,perUnit:ids.length,unit:"件",specification:r.width+" × "+r.height+" mm",version:r.modelVersion,partId:null,note:""};
 }
 export const stayId="control/stop/0";
+const ends:StayEnd[]=["top","bottom"];
+export function stayPositions(dual:boolean){
+  return Array.from({length:dual?2:1},(_,index)=>ends.map(end=>({
+    index,end,id:controlId({item:"stop",index,end}),
+    label:(dual?(index?"左门":"右门"):"")+(end==="top"?"上":"下")
+  }))).flat();
+}
+export function stayIds(leaves:readonly Leaf[]=[]){
+  return leaves.flatMap((l,index)=>l.stopR1?stayEnds(l).map(end=>controlId({item:"stop",index,end})):[]);
+}
 export function pickedStay(sheet?:Sheet):CabinetPart|undefined{
   const r=sheet?.stayRule,leaves=sheet?.structurePlan?.controls?.config.leaves;
-  const count=leaves?.filter(l=>l.stopR1).length;
+  const ids=stayIds(leaves),count=ids.length;
   if(!r||!count)return;
-  return {id:leaves?.[0].stopR1?stayId:"control/stop/1",name:"门限位器",kind:"auxiliary",origin:"engineering",state:"placeable",
+  return {id:ids[0],name:"门限位器",kind:"auxiliary",origin:"engineering",state:"placeable",
     code:r.code,perUnit:count,unit:"套",specification:r.angle+"°",version:r.modelVersion,partId:null,note:""};
 }
 export function pickedJoint(hp?:HingePlan):CabinetPart|undefined{
@@ -95,8 +105,8 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
     if(stay&&p.code===stay.code&&p.modelCode===p.code&&p.version===stay.modelVersion&&p.meshUrl&&!replacing&&sheet.structurePlan){
       const old=pickedStay(sheet);
       e.stay=stay;e.state=old?"已装配":"可试装";e.category="门限位器";e.caption+=" 门限位器 2519.000";
-      e.hint="每扇 1 套 · "+stay.angle+"°";
-      e.reason="上框距铰链侧 "+stay.side+" mm，固定孔位、锁止配合待核。";
+      e.hint="每扇上下各 1 套 · "+stay.angle+"°";
+      e.reason="上下框距铰链侧 "+stay.side+" mm，固定孔位、锁止配合待核。";
       if(old){e.installed={perUnit:old.perUnit,unit:"套",version:p.version};e.origin="手动选配";}
       continue;
     }
@@ -175,7 +185,7 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
   return entries;
 }
 
-export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string,length:TubeLength|"auto"=25,liftSide:LiftSide="both"):Partial<CabinetDraft>{
+export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string,length:TubeLength|"auto"=25,liftSide:LiftSide="both",stayPoints?:string[]):Partial<CabinetDraft>{
   const {p,row}=entry;
   const {min,max,step}=purchaseLimits(p,sheet);
   if(p.code===liftRule.code){
@@ -190,11 +200,15 @@ export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quan
   }
   if(entry.stay){
     const r=sheet.stayRule,fix=d.fixingSettings??trialFixings(),core=fix.structure??sheet.structurePlan?.config;
-    if(!core||!r||p.code!==r.code||r.modelVersion!==p.version||replaceId||quantity!==min||row)
-      throw Error("请重新选择 2519.000 门限位器。");
+    const positions=stayPositions(d.model==="AE-202");
+    const points=positions.filter(pos=>!stayPoints||stayPoints.includes(pos.id));
+    if(!core||!r||entry.stay.revision!==r.revision||p.code!==r.code||r.modelVersion!==p.version||replaceId||row||
+       !quantity||quantity!==points.length||stayPoints&&quantity!==stayPoints.length)
+      throw Error("请重新选择 2519.000 门限位器及安装位置。");
     const cfg=core.controls??defaultSettings(getSpec(d));
-    return {fixingSettings:{...fix,structure:{...core,controls:{...cfg,approved:undefined,
-      leaves:cfg.leaves.map(l=>presetStay(l,true,r))}}}};
+    const leaves=cfg.leaves.map((l,i)=>ends.reduce((leaf,end)=>
+      setStayEnd(leaf,end,points.some(pos=>pos.index===i&&pos.end===end),r),l));
+    return {fixingSettings:{...fix,structure:{...core,controls:{...cfg,approved:undefined,leaves}}}};
   }
   if(p.kind!=="auxiliary"||(!row&&entry.state!=="可试装")||!Number.isInteger(quantity)||
     quantity<min||quantity>max||quantity%step!==0)throw Error("请核对采购件型号、适用范围和每台用量。");

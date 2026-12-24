@@ -12,7 +12,7 @@ import {transmission,keepers} from "./panel-layout";
 import {innerTravel,transverseParts} from "./inner-door-geometry";
 import {clampFit} from "./inner-post-fit";
 import {drop,switchZ} from "./door-motion";
-import {guidedLeaf,liftDatum,liftRule,limitAngles,outer} from "./control-layout";
+import {controlId,stayEnds,guidedLeaf,liftDatum,liftRule,limitAngles,outer} from "./control-layout";
 import {advance,closed,defaultMotion,goalPose} from "./lock-motion";
 import {hingeTravel} from "./hinge-travel";
 import {classifyContacts} from "./fit-check";
@@ -97,7 +97,10 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
   for(const q of l?.marks??[])add(l!.config.mark&&!l!.issues.length?"种焊":"定位","top",q.owner,q.u,q.v,"M6×16",l!.pending);
   for(const [i,q] of (l?.config.leaves??[]).entries()){
     const face=dual&&i===0?"door_right":"door",width=sizing(s).leaf[0];
-    if(q.stop)add("定位",face,"限位门销",q.pivot+axisOf(s)-2.5,mm(h-drop(guidedLeaf(q,l?.innerGuide))-3),"门销中心");
+    for(const end of stayEnds(q)){
+      const offset=drop(guidedLeaf(q,l?.innerGuide));
+      add("定位",face,end==="bottom"?"下限位门销":"上限位门销",q.pivot+axisOf(s)-2.5,mm((end==="bottom"?offset:h-offset)-3),"门销中心");
+    }
     if(q.lift&&q.liftR1){
       const r=sheet.liftRule??liftRule;
       for(const side of [-1,1])add("定位",face,r.name,width-q.liftX+side*r.pitch/2,q.rise,"安装孔中心 · 固定方式待核");
@@ -106,8 +109,10 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
   }
   for(const seat of l?.seats??[]){
     const [x,y,z,X,Y,Z]=seat.bounds;
-    if(/限位支座|提升座/.test(seat.name))
-      add("定位","projection",seat.name,(x+X)/2,(z+Z)/2,"包络中心 · 距柜前 "+mm((y+Y)/2)+" mm");
+    if(/限位支座|提升座/.test(seat.name)){
+      const label=seat.name.replace(/(?<![上下])限位支座/,"上限位支座");
+      add("定位","projection",label,(x+X)/2,(z+Z)/2,"包络中心 · 距柜前 "+mm((y+Y)/2)+" mm");
+    }
   }
   for(const row of f?.holes??[]){
     const station=f!.stations.find(v=>v.holeId===row.id);
@@ -211,8 +216,10 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
       else if(low<z-1e-4)report("干涉",title+"提升器滚轮与下框重叠","control/lift/"+i);
     }
     if(!q.stop||!q.stopR1)return;
-    const issue=stayHeaderIssue(dual,c?.panel.top??1.5,drop(guidedLeaf(q,l.innerGuide)),q.back,s.height,cabinet,l.innerGuide);
-    if(issue)report("干涉",title+issue,"control/stop/"+i);
+    for(const end of stayEnds(q)){
+      const issue=stayHeaderIssue(dual,c?.panel[end]??1.5,drop(guidedLeaf(q,l.innerGuide)),q.back,s.height,cabinet,l.innerGuide,end);
+      if(issue)report("干涉",title+issue,controlId({item:"stop",index:i,end}));
+    }
   });
   for(const m of mounts)if(m.issue)report("干涉",m.material.name+" · "+m.issue,m.id);
   for(const {row,reason} of checks)report(reason==="沿用原工程定位"||reason==="按长度计量"?"待核":"缺项",row.name+" · "+reason);
