@@ -4,7 +4,7 @@ import {isBox} from "./fastening-layout";
 import {defaultFixing} from "./fixing-layout";
 import {layout,pct,span,type PanelSettings} from "./panel-layout";
 import {moveBox,preview,replaceBox,startState,type DraftPoints} from "./fastening-layout";
-import {hands,plan as lighting,reach,type Leaf,type Settings} from "./control-layout";
+import {hands,liftFootprint,plan as lighting,reach,type Leaf,type Settings} from "./control-layout";
 import {innerTravel} from "./inner-door-geometry";
 import {overlapsBounds,type InnerPlan} from "./inner-door-layout";
 import {checkDoorClearance,createClearance} from "./lock-clearance";
@@ -63,6 +63,8 @@ export function avoidBox(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],
   const liftHit=(b:Mount)=>{
     const l=sheet.structurePlan?.controls?.config.leaves[hands(s).indexOf(b.hand)];
     const u=b.hand==="right"?width-b.x:b.x;
+    if(l?.lift&&l.liftR1)return liftFootprint(l).some(([v,a,h])=>
+      Math.abs(width-l.liftX-u)<a+b.w/2&&Math.abs(b.y-v)<h+b.h/2);
     return !!l?.lift&&Math.abs(width-l.liftX-u)<16+b.w/2&&Math.abs(b.y+3-l.rise)<18+b.h/2;
   };
   const lift=liftHit(m);

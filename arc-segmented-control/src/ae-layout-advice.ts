@@ -241,7 +241,7 @@ export function controlAdvice(c:Context):Advice[]{
   const span=cfg.light.enabled&&!fixedLight&&cfg.light.mount==="weld"?
     ordered([start,...[.6,.65,.7,.75,.55,.8].map(r=>Math.round(s.depth*r)),s.depth-50]):[start];
   const liftLock=pinned("lift"),variants=[src];
-  if(src.lift&&!liftLock){
+  if(src.lift&&!src.liftR1&&!liftLock){
     for(const liftX of [78,98,138,158,188])if(liftX!==src.liftX&&liftX<s.width/2)variants.push({...src,liftX});
     if(!src.compact)variants.push({...src,compact:true,rise:Math.min(64,Math.max(38,src.rise))});
   }

@@ -15,6 +15,7 @@ from workspace_common import encoded, need
 
 PROFILE = AE_PROFILE["controls"]
 STAY = AE_PROFILE["stayRule"]
+LIFT = AE_PROFILE["liftRule"]
 HEADER = AE_PROFILE["headerFit"]
 INNER_GUIDE = AE_PROFILE["innerDoor"]["guide"]
 FRONT = AE_PROFILE["structure"]["slot"]["front"]
@@ -101,6 +102,10 @@ def options(raw):
             else:
                 need(type(v) is bool,MESSAGE)
             out[k]=v
+        if kind=="leaf" and out.get("liftR1"):
+            need(out["lift"] and not out.get("compact") and "roller" not in out and out["gap"] == 0
+                 and out["liftX"] == LIFT["edge"] and out["rise"] == LIFT["bottom"],
+                 "请重新选择 TS015 门提升器，核对孔排与门边定位。")
         if kind=="leaf" and out.get("stopR1"):
             need(out.get("stop") and not out.get("low") and out.get("pinStop")
                  and all(out[k]==v for k,v in stay_coordinates(STAY).items()),"请重新选择 2519.000 门限位器。")
@@ -179,6 +184,19 @@ def reach(leaf, gauge, front=PROFILE["axisY"]):
 
 def inner_sweep(door, seats):
     return motion.swing(door, seats)
+
+def lift_available(spec, rule=LIFT):
+    return spec["width"] >= rule["minWidth"] or spec["height"] >= rule["minHeight"]
+
+
+def lift_footprint(q, rule=LIFT):
+    # Distinguish the wide fixing flange from the narrower fork below it.
+    # All ordinates are relative to the door bottom, not the frame.
+    half = rule["height"]/2
+    return ((q["rise"], rule["width"]/2, half, rule["standOff"]+rule["depth"]),
+            (q["rise"]-(rule["drop"]+half)/2, rule["wheel"]/2, (rule["drop"]-half)/2,
+             rule["standOff"]+(rule["depth"]+rule["wheel"])/2))
+
 
 def plan(sheet, core, manual, locks, boxes, attachments=()):
     spec=sheet["spec"]
@@ -339,7 +357,30 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 mounts[f"限位上支座 {span:g} mm（试装）"]+=1
             if not trial:
                 mounts["2519.000 原长槽臂与门座（参考）" if q.get("low") else "门限位器 2519.000（参考）"]+=1
-        if q["lift"]:
+        if q.get("liftR1"):
+            r = LIFT
+            need(sheet.get("liftRule") == r, "请先登记 TS015 门提升器试装规则。", 409)
+            name = title+"提升器"
+            if not lift_available(spec):
+                issue(name+f"需柜宽 ≥ {r['minWidth']} mm 或柜高 ≥ {r['minHeight']} mm")
+            for v,a,b,_ in lift_footprint(q):
+                check(name,width+2.5-q["liftX"],v+r["doorEnd"],a,b)
+            radius = r["wheel"]/2
+            y = t+r["standOff"]+r["depth"]/2
+            low = r["doorEnd"]+q["rise"]-r["drop"]
+            if y-radius < t-1e-5:
+                issue(name+"滚轮与门板重叠")
+            if low < r["frameTop"]-1e-5:
+                issue(name+"滚轮与下框重叠")
+            elif low > r["frameTop"]+1e-5 or not r["frameBand"][0] <= y <= r["frameBand"][1]:
+                notes.append(name+"滚轮与下框接触位置待核")
+            foam = (sheet.get("linkage") or {}).get("settings", {})
+            if foam.get("foam"):
+                seal = foam.get("foamRule") or foam
+                if hypot(y-t,low+radius-r["doorEnd"]-seal["inset"]) < radius+seal["radius"]-1e-5:
+                    issue(name+"滚轮与下横发泡条重叠")
+            mounts[r["name"]] += r["perLeaf"]
+        elif q["lift"]:
             check(title+"提升器",width+2.5-q["liftX"],q["rise"],16,18)
             if q["gap"]>=5:
                 issue(title+"提升器未搭接")
@@ -498,14 +539,21 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
         issue(conflict)
     elif motion.swing(inner,seats,motion.GAP):
         issue("内门与门控运动间隙不足 3 mm")
-    seq=motion.sequence(inner,spec,t,cfg["leaves"][0],leaves[0]["limit"],joint,
-                        motion.bands(spec,panels,attachments),(axis,front),datum.get("previewLimit"))
+    bands = list(motion.bands(spec,panels,attachments))
+    first = cfg["leaves"][0]
+    if not dual and first.get("liftR1"):
+        u = width-first["liftX"]
+        bands.extend((u-a,u+a,v-b,v+b,depth,LIFT["name"]) for v,a,b,depth in lift_footprint(first))
+    seq=motion.sequence(inner,spec,t,first,leaves[0]["limit"],joint,
+                        bands,(axis,front),datum.get("previewLimit"))
     if seq and seq["issue"]:
         issue(seq["issue"])
     if marks and cfg["mark"]:
         mounts["顶板 M6×16 种焊螺钉"]+=len(marks)
         mounts["顶板配套紧固件（待核）"]+=len(marks)
-    if any(q["stop"] and not q.get("stopR1") or q["lift"] for q in cfg["leaves"]):
+    if any(q.get("liftR1") for q in cfg["leaves"]):
+        notes.append("TS015 · "+"、".join(LIFT["review"])+"待核")
+    if any(q["stop"] and not q.get("stopR1") or q["lift"] and not q.get("liftR1") for q in cfg["leaves"]):
         notes.append("限位及提升器只定位，不在门板和柜框开孔")
     token=""
     if cfg["mark"] and marks and not issues:
@@ -529,7 +577,9 @@ def describe(data):
         elif leaf["stop"]:
             actions.append(("低矮导向座 " if leaf.get("low") else "")+
                            "限位 {angle:g}° 轴距 {pivot:g} 支座 {seat:g}/{back:g} 距顶 {down:g}".format(**dict(leaf,down=motion.drop(leaf))))
-        if leaf["lift"]:
+        if leaf.get("liftR1"):
+            actions.append("TS015 · 距自由边 {liftX:g} mm · 孔排距门底 {rise:g} mm · 试装".format(**leaf))
+        elif leaf["lift"]:
             actions.append(("低矮提升座试装 · " if leaf.get("compact") else "")+"提升器 {liftX:g}/{rise:g} 间隙 {gap:g}".format(**leaf))
         if leaf["sensor"]:
             if leaf.get("fit","jp")!="jp":

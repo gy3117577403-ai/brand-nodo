@@ -180,7 +180,19 @@ if(core?.controls){
   const stay=core.controls.config.leaves.some(l=>l.stopR1);
   const stop=stay&&job.assets["@stay"]?read(job.assets["@stay"]):undefined;
   if(stay&&!stop?.parts?.some(p=>p.name==="滑块上座"))throw Error("缺少 2519.000 V2 试装模型");
-  base.add(buildRig(spec,core.controls,{stop}).root);
+  const rig=buildRig(spec,core.controls,{stop}).root;
+  base.add(rig);
+  // Capture the physical group once, not a second copy of each axle component.
+  const lift=sheet.liftRule;
+  if(lift)rig.traverseVisible(o=>{
+    const spot=o.userData.control;
+    if(o.name!==lift.code||spot?.item!=="lift")return;
+    const hand=core.controls.leaves[spot.index].hand;
+    const wheel=o.getObjectByName("滚轮");
+    if(!wheel||!o.getObjectByName("安装板"))throw Error("TS015 缺少安装板或滚轮");
+    capture(o,{item:"@door-lift",type:"door-lift",id:"control/lift/"+spot.index,index:spot.index,
+      side:hand==="left"?"左门":"右门",face:hand,axis:wheel.getWorldPosition(new Vector3()).toArray().map(mm)});
+  });
 }
 base.updateMatrixWorld(true);
 base.traverseVisible(o=>{
@@ -189,6 +201,7 @@ base.traverseVisible(o=>{
   while(n){
     const data=n.userData;
     if(data.pick!=null)tag=data.pick;
+    if(data.control?.item==="lift"&&n.name===sheet.liftRule?.code)return;
     if(data.control)tag=data.control.item+"/"+data.control.index;
     if(data.entry!=null)tag="entry/"+data.entry;
     n=n.parent;

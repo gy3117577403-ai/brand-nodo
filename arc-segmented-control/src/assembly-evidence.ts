@@ -19,6 +19,7 @@ const builtins:Record<string,string>={
   "ae/bottom/flat-entry":"螺柱方向与密封件待核，双开带底座仅核空间",
   "ae/door/foam":"R6 与转角，双开中缝仍待核",
   "ae/door/foam-seam":"中缝侧 15 mm 与左门搭边纵条待核",
+  "ae/door/lift":"每扇 1 件 · 提升斜座、固定方式和实际提升量待核",
   "ae/door/stay":"每扇 1 套 · 上框 150.6 mm · 90° · 固定孔位、锁止配合待核",
   "ae/inside/depth-rail":"D−23 · 四面定位，夹紧端、后端微量重合、灯夹和开关支架固定方式待核",
   "ae/back/mount-plate":"安装板 · 15 mm 折边待核",
@@ -74,6 +75,9 @@ export function statusFor(s:Subject,d:Directory):Proof{
   if(lift?.revision===2&&p.selectable&&p.version===lift.modelVersion&&p.targets?.includes("AE-101")&&
      ((p.code===lift.code&&p.modelCode==="AE-PUR-"+p.code)||(p.code===lift.plate&&p.modelCode===p.code)))
     return structureProof(lift,s.scope);
+  const lifter=d.liftRule;
+  if(lifter&&p.code===lifter.code&&p.modelCode===p.code&&p.version===lifter.modelVersion&&p.meshUrl)
+    return structureProof(lifter,s.scope);
   const stay=d.stayRule;
   if(stay&&p.code===stay.code&&p.modelCode===p.code&&p.version===stay.modelVersion&&p.meshUrl)
     return structureProof(stay,s.scope);
@@ -108,7 +112,7 @@ export function summarize(rows:Proof[],detail:string):Proof{
   return proof(worst,detail);
 }
 export function chosenProof(e:CabinetEntry,scope:string,saved:Proof|undefined,roof?:Directory["roofSample"]):Proof{
-  const rule=e.stay??e.plinth??e.plate?.rule??e.strip?.rule??e.brace?.rule??e.foam?.rule??e.bottom?.rule??(e.lift?.revision===2?e.lift:undefined);
+  const rule=e.lifter??e.stay??e.plinth??e.plate?.rule??e.strip?.rule??e.brace?.rule??e.foam?.rule??e.bottom?.rule??(e.lift?.revision===2?e.lift:undefined);
   if(e.installed&&e.installed.version!==e.p.version)return proof("pending","已装版本与库内版本不同");
   if(e.foam&&scope==="AE-202"&&(!e.foam.rule.meeting||structureProof(e.foam.rule.meeting,scope).grade!=="trial"))
     return proof("pending","双开中缝规则需核对");

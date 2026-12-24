@@ -351,6 +351,25 @@ def build_bill(request, mesh, scene):
                             raise ValueError(name+"与安装孔不同心，请核对三维位置。")
                         place(row, {"id":join+"/"+str(pos["index"])}, pos["xyz"], row["area"],
                               "试装 · "+anchor.get("holeId","仅定位"))
+                elif key == "controls" and (lift := sheet.get("liftRule")) and name == lift["name"]:
+                    mounted = sorted(placements.pop("@door-lift", []), key=lambda p: p["index"])
+                    active = [i for i,q in enumerate(group["config"]["leaves"]) if q.get("liftR1") and q["lift"]]
+                    if [p["index"] for p in mounted] != active or len(active) != n:
+                        raise ValueError("TS015 门提升器数量与所选门扇不符")
+                    row = add(join,"采购件",name,lift["code"],f'孔距 {lift["pitch"]:g} mm · 2×Ø{lift["bore"]:g}',
+                              "碳钢",n,unit,"手动","门内","试装 · "+"、".join(lift["review"])+"待核")
+                    width = spec["width"]
+                    x = width/(2 if spec["doors"]==2 else 1)-2.5-lift["edge"]
+                    z = lift["doorEnd"]+lift["bottom"]
+                    y = core["gauge"]["door"]+lift["standOff"]
+                    for p in mounted:
+                        hand = group["leaves"][p["index"]]["hand"]
+                        left = x if hand == "left" else width-x
+                        axis = (left, y+lift["depth"]/2, z-lift["drop"]+lift["wheel"]/2)
+                        if p["face"] != hand or any(abs(v-w) > .001 for v,w in
+                                zip(p["point"]+p["axis"],(left,y,z,*axis),strict=True)):
+                            raise ValueError("TS015 孔排或轮轴与试装基准不符")
+                        place(row,p,p["point"],p["side"],"安装板孔排中点 · 试装")
                 elif stay and name==stay["name"]:
                     add(join,"采购件",name,stay["code"],"90°","",n,unit,"手动","门板","上框固定孔位、锁止配合待核")
                 else:

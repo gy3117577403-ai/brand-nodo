@@ -215,10 +215,11 @@ export function AssemblyList(p:Props){
   if(control?.light.enabled)controls.add("control/light/0");
   for(const id of controls){
     const [,device,index]=id.split("/");
+    const lifter=device==="lift"&&control?.leaves[+index]?.liftR1?sheet.liftRule:undefined;
     const stay=device==="stop"&&control?.leaves[+index]?.stopR1?sheet.stayRule:undefined;
     const guide=stay&&sheet.structurePlan?.controls?.innerGuide;
-    const label=guide?.link??stay?.name??({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
-    if(label)entries.push({id,target:id,name:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:stay?"手动":"试装",qty:stay?"1 套":"1",parts:[]});
+    const label=lifter?.name??guide?.link??stay?.name??({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
+    if(label)entries.push({id,target:id,name:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:lifter||stay?"手动":"试装",qty:lifter?"1 件":stay?"1 套":"1",parts:[]});
     if(guide)entries.push({id:"stay-guide",target:"stay-guide",name:guide.name,source:"联动",qty:"1 件",parts:[],related:true,risk:"试装定位待核"});
   }
   for(const structure of p.structure){
@@ -232,6 +233,8 @@ export function AssemblyList(p:Props){
   }
   const {ordered,parents}=assemblyTree(entries,sheet.fixingPlan);
   const entry=entries.find(e=>e.target===active||e.id==="foam"&&(active==="foam-left"||active==="foam-right")||e.structure?.id===structureGroup(active)||e.parts.some(m=>m.id===active));
+  const liftLeaf=entry?.target.startsWith("control/lift/")?control?.leaves[+entry.target.split("/")[2]]:undefined;
+  const lift=liftLeaf?.liftR1?sheet.liftRule:undefined;
   const detail=entry?.structure;
   const current=entry?.parts.find(m=>m.id===active);
   const row=entry?.row;
@@ -273,7 +276,10 @@ export function AssemblyList(p:Props){
       add("调整参数",()=>editor.replace(e.id));
       if(e.source==="自选")add("恢复标配",()=>editor.replace(e.id,true));
     }
-    if(e.target.startsWith("control/stop/")&&control?.leaves[+e.target.split("/")[2]]?.stopR1){
+    if(e.target.startsWith("control/lift/")&&control?.leaves[+e.target.split("/")[2]]?.liftR1){
+      if(mayEdit&&control.leaves.length===2)add("调整门扇",()=>fit.edit(e.target));
+      if(mayEdit)add("删除",()=>ask({type:"lifter",index:+e.target.split("/")[2],name:e.name}),true);
+    }else if(e.target.startsWith("control/stop/")&&control?.leaves[+e.target.split("/")[2]]?.stopR1){
       if(mayEdit)add("删除",()=>ask({type:"stay"}),true);
     }else if(e.target.startsWith("control/"))add(mayEdit?"调整位置":"查看设置",()=>fit.edit(e.target));
     if(e.lock&&mayEdit)add("更换锁型",()=>ask({type:"lock"}));
@@ -456,7 +462,15 @@ export function AssemblyList(p:Props){
         <div className="asm-pair"><span>座宽 × 深</span><span>{sheet.structurePlan.controls.innerGuide.width} × {sheet.structurePlan.controls.innerGuide.depth} mm</span></div>
         <div className="asm-pair"><span>固定与锁止</span><span>试装待核</span></div>
       </div>}
-      {entry.target.startsWith("control/stop/")&&sheet.stayRule&&sheet.structurePlan?.controls?.config.leaves[+entry.target.split("/")[2]]?.stopR1?<div>
+      {lift&&liftLeaf?<div>
+        <div className="asm-pair"><span>物料号</span><span>{lift.code}</span></div>
+        <div className="asm-pair"><span>中心距自由边</span><span>{liftLeaf.liftX} mm</span></div>
+        <div className="asm-pair"><span>孔排距门底</span><span>{liftLeaf.rise} mm</span></div>
+        <div className="asm-pair"><span>距门内面</span><span>{lift.standOff} mm · 试装</span></div>
+        <div className="asm-pair"><span>固定板孔位</span><span>2 × Ø{lift.bore} · 孔距 {lift.pitch} mm</span></div>
+        <div className="asm-pair"><span>孔排至轮底</span><span>{lift.drop} mm</span></div>
+        <div className="asm-pair"><span>{lift.review.join("、")}</span><span>待核</span></div>
+      </div>:entry.target.startsWith("control/stop/")&&sheet.stayRule&&sheet.structurePlan?.controls?.config.leaves[+entry.target.split("/")[2]]?.stopR1?<div>
         <div className="asm-pair"><span>上框距铰链侧</span><span>{sheet.stayRule.side} mm</span></div>
         <div className="asm-pair"><span>开门限位</span><span>{sheet.stayRule.angle}°</span></div>
         <div className="asm-pair"><span>长槽 / 止位孔</span><span>{sheet.stayRule.slotWidth} / Ø{sheet.stayRule.detent} mm</span></div>

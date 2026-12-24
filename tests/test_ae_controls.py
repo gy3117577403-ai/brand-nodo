@@ -37,6 +37,28 @@ class ControlsTests(unittest.TestCase):
         c=config(single=spec["model"]=="AE-101",**kwargs)
         return self.sheet(dict(fx.step(fixing=c),id=spec["model"]),spec=spec)
 
+    def test_ts015_selection_limits_and_linkage(self):
+        self.assertFalse(ctl.lift_available(dict(width=799,height=1199)))
+        for spec,count in ((dict(fx.SPEC,width=800,height=800,hinge="left"),1),
+                           (dict(fx.SPEC,width=600,height=1200,hinge="right"),1),
+                           (dict(fx.DOUBLE,width=1000,height=800),2)):
+            self.assertTrue(ctl.lift_available(spec))
+            sheet=self.sample(spec,sensor=False,lift=False,stop=False,light={"enabled":False})
+            sheet["liftRule"]=ctl.LIFT
+            core=sheet["structurePlan"]
+            cfg=core["config"]["controls"]
+            for q in cfg["leaves"]:
+                q.update(lift=True,liftR1=True,rise=62.5,liftX=118,gap=0,compact=False)
+            result=ctl.plan(sheet,core,[],[],[])
+            self.assertEqual([k["perUnit"] for k in result["kits"] if k["name"]==ctl.LIFT["name"]],[count])
+            self.assertTrue(any("TS015" in x and "待核" in x for x in result["notes"]))
+            for prop,bad in (("lift",False),("compact",True),("rise",60),("roller",30)):
+                with self.assertRaises(Problem):
+                    ctl.options(dict(cfg,leaves=[dict(q,**{prop:bad}) for q in cfg["leaves"]]))
+            del sheet["liftRule"]
+            with self.assertRaises(Problem):
+                ctl.plan(sheet,core,[],[],[])
+
     def test_2519_reference_slot_and_side_offset(self):
         cfg=config(single=True,stopR1=True,pinStop=True,low=False,**ctl.stay_coordinates(ctl.STAY))
         raw=cfg["structure"]["controls"]

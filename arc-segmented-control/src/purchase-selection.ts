@@ -1,4 +1,4 @@
-import {defaultSettings,presetStay} from "./control-layout";
+import {defaultSettings,hands,liftAvailable,liftRule,presetLift,presetStay} from "./control-layout";
 import {getSpec} from "./fitting-layout";
 import {trialFixings} from "./fixing-layout";
 import {tubeId} from "./assembly-structure";
@@ -16,6 +16,17 @@ import {isRoof} from "./outfit-layout";
 
 const hinge="30209000001", tube="30209000002", seal="30215000004";
 const small="30102000002", large="30104000002";
+export type LiftSide="both"|"left"|"right";
+export function liftIds(draft:CabinetDraft,side:LiftSide){
+  return hands(getSpec(draft)).flatMap((hand,index)=>side==="both"||hand===side?["control/lift/"+index]:[]);
+}
+export function pickedLifter(sheet?:Sheet):CabinetPart|undefined{
+  const r=sheet?.liftRule,leaves=sheet?.structurePlan?.controls?.config.leaves;
+  const ids=leaves?.flatMap((v,i)=>v.lift&&v.liftR1?["control/lift/"+i]:[]);
+  if(!r||!ids?.length)return;
+  return {id:ids[0],name:r.name,kind:"auxiliary",origin:"engineering",state:"placeable",
+    code:r.code,perUnit:ids.length,unit:"件",specification:r.width+" × "+r.height+" mm",version:r.modelVersion,partId:null,note:""};
+}
 export const stayId="control/stop/0";
 export function pickedStay(sheet?:Sheet):CabinetPart|undefined{
   const r=sheet?.stayRule,leaves=sheet?.structurePlan?.controls?.config.leaves;
@@ -33,6 +44,10 @@ export function pickedJoint(hp?:HingePlan):CabinetPart|undefined{
 }
 export function purchaseLimits(p:PriceRecord, sheet:Sheet) {
   const dual=sheet.spec.model==="AE-202";
+  if(sheet.liftRule?.code===p.code){
+    const n=sheet.liftRule.perLeaf*(dual?2:1);
+    return {min:n,max:n,step:1};
+  }
   if(sheet.stayRule?.code===p.code){
     const n=sheet.stayRule.perLeaf*(dual?2:1);
     return {min:n,max:n,step:1};
@@ -58,6 +73,24 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
   const explicitLock=!["none","stock"].includes(lockMode(sheet));
   for(const e of entries){
     const {p}=e, row=byId.get(p.id), kind=hardware(p);
+    if(p.code===liftRule.code){
+      const r=sheet.liftRule,old=pickedLifter(sheet);
+      e.category="门提升器";
+      e.caption+=" 门提升器 TS015 "+p.code;
+      if(replacing){
+        e.state="不适用";e.reason="门提升器需按门扇单独选配。";
+      }else if(!r||r.code!==p.code||p.modelCode!==p.code||p.version!==r.modelVersion||!p.meshUrl||!sheet.structurePlan){
+        e.state="待配置";e.reason="请核对门提升器的模型与装配规则版本。";
+      }else if(!liftAvailable(getSpec(d),r)){
+        e.state="尺寸不符";e.reason="柜宽 ≥ "+r.minWidth+" mm 或柜高 ≥ "+r.minHeight+" mm 时可选。";
+        e.hint=e.reason;
+      }else{
+        e.lifter=r;e.state=old?"已装配":"可试装";e.hint="每扇 "+r.perLeaf+" 件 · 门板内侧";
+        e.reason=r.review.join("、")+"待核。";
+        if(old){e.installed={perUnit:old.perUnit,unit:old.unit,version:old.version};e.origin="手动选配";}
+      }
+      continue;
+    }
     const stay=sheet.stayRule;
     if(stay&&p.code===stay.code&&p.modelCode===p.code&&p.version===stay.modelVersion&&p.meshUrl&&!replacing&&sheet.structurePlan){
       const old=pickedStay(sheet);
@@ -142,9 +175,19 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
   return entries;
 }
 
-export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string,length:TubeLength|"auto"=25):Partial<CabinetDraft>{
+export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string,length:TubeLength|"auto"=25,liftSide:LiftSide="both"):Partial<CabinetDraft>{
   const {p,row}=entry;
   const {min,max,step}=purchaseLimits(p,sheet);
+  if(p.code===liftRule.code){
+    const r=sheet.liftRule,fix=d.fixingSettings??trialFixings(),core=fix.structure??sheet.structurePlan?.config;
+    const spec=getSpec(d),ids=liftIds(d,liftSide);
+    if(!core||!r||entry.lifter?.revision!==r.revision||r.code!==p.code||p.version!==r.modelVersion||p.modelCode!==p.code||
+       !p.meshUrl||replaceId||row||!ids.length||quantity!==ids.length||!liftAvailable(spec,r))
+      throw Error("请重新核对 TS015 门提升器的型号、适用尺寸和安装门扇。");
+    const cfg=core.controls??defaultSettings(spec);
+    return {fixingSettings:{...fix,structure:{...core,controls:{...cfg,approved:undefined,
+      leaves:cfg.leaves.map((l,i)=>presetLift(l,ids.includes("control/lift/"+i),r))}}}};
+  }
   if(entry.stay){
     const r=sheet.stayRule,fix=d.fixingSettings??trialFixings(),core=fix.structure??sheet.structurePlan?.config;
     if(!core||!r||p.code!==r.code||r.modelVersion!==p.version||replaceId||quantity!==min||row)

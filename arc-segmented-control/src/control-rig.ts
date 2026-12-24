@@ -5,6 +5,8 @@ import {panelSize} from "./fitting-layout";
 import {axisOf,frontOf,type Angles} from "./hinge-layout";
 import {fit,drop,switchZ} from "./door-motion";
 import {contact,mechanism,outer,refs,rule,stay,spin,lit,liftStroke,followerZ,guidedLeaf,type Plan,type Spot} from "./control-layout";
+import {liftDatum,liftRule} from "./control-layout";
+import {lifterModel} from "./ts015-model";
 
 export type Library=Partial<Record<keyof typeof refs | "originalStop" | `rail${number}`,MeshData>>;
 export type CameraMode="whole"|"detail"|"marks";
@@ -118,7 +120,29 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
         arm.position.set(u,v,z);arm.rotation.z=yaw;
       });
     }
-    if(q.lift&&(!detail||detail.item==="lift")){
+    if(q.lift&&q.liftR1&&(!detail||detail.item==="lift")){
+      const spot:Spot={item:"lift",index};
+      const {x,y,row,low,radius}=liftDatum(s,q),front=frontOf(s);
+      const body=lifterModel(),distance=x-axis;
+      if(detail)datum(moving,[118,t,100],[distance,t/2-front,row-15]);
+      body.position.set(distance,t+liftRule.standOff-front,row);
+      body.userData.control=spot;
+      moving.add(body);
+      const roll=body.getObjectByName("滚轮")!;
+      // During contact the centre travels along local -Y by distance * angle.
+      // Roll only over the flat segment. The axle and body are rigidly attached
+      // to the leaf, even after the tyre loses contact with the bottom return.
+      if(distance>0&&Math.abs(low-liftRule.frameTop)<1e-5){
+        const length=Math.hypot(distance,y-front);
+        const crossing=(edge:number)=>Math.atan2(y-front,distance)-
+          Math.asin(T.MathUtils.clamp((edge-front)/length,-1,1));
+        const enter=Math.max(0,crossing(liftRule.frameBand[1])),leave=crossing(liftRule.frameBand[0]);
+        animate.push(a=>{
+          const span=Math.max(0,Math.min(T.MathUtils.degToRad(a[hand]),leave)-enter);
+          roll.rotation.x=span*distance/radius;
+        });
+      }
+    }else if(q.lift&&(!detail||detail.item==="lift")){
       const spot:Spot={item:"lift",index};
       const x=leaf+2.5-q.liftX;
       if(detail)datum(moving,[102,t,102],[x-axis,t/2-frontOf(s),q.rise+8]);
@@ -337,5 +361,10 @@ export function focusPoint(s:Spec,plan:Plan,target:Spot,angles:Angles){
     return {point:new T.Vector3(outer(s,side,(p.u+axisOf(s)+q.seat)/2),(q.back+p.v)/2,h-drop(q)),size:136};
   }
   const a=angles[side]*Math.PI/180,x=w+2.5-q.liftX,d=x-axisOf(s);
+  if(q.liftR1){
+    const {y,axis,row}=liftDatum(s,q),front=frontOf(s);
+    return {point:new T.Vector3(outer(s,side,axisOf(s)+d*Math.cos(a)+(y-front)*Math.sin(a)),
+      front+(y-front)*Math.cos(a)-d*Math.sin(a),(axis+row)/2),size:98};
+  }
   return {point:new T.Vector3(outer(s,side,axisOf(s)+d*Math.cos(a)+(t+3)*Math.sin(a)),10-d*Math.sin(a),q.rise),size:75};
 }

@@ -194,7 +194,10 @@ def attach_assembly(db, company, sheet, items):
         sheet["earthRule"] = earth
     model = sheet["spec"]["model"]
     if model in ("AE-101", "AE-202"):
-        from mount_stud_rule import rail_registered, stay_registered
+        from mount_stud_rule import rail_registered, stay_registered, door_lift_registered
+        lifter = door_lift_registered(db, company)
+        if lifter:
+            sheet["liftRule"] = lifter
         stay = stay_registered(db, company)
         if stay:
             sheet['stayRule'] = stay

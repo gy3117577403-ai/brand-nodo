@@ -60,8 +60,13 @@ function structureMeasure(item:StructureItem,active:string,ctx:Context):Reading{
     item.name.includes("种焊")?"M6 × 16 mm":undefined;
   return {n,m:{material:"",size:text}};
 }
+function lifterMeasure(r:NonNullable<Sheet["liftRule"]>,n:number):Reading{
+  return {n,m:{material:"碳钢",size:spanText([r.width,r.height])},sizeLabel:"固定板尺寸"};
+}
 function selected(entry:Entry,active:string,ctx:Context):Reading{
   const {sheet,assets}=ctx,{row,id}=entry;
+  if(sheet.liftRule&&id.startsWith("control/lift/")&&sheet.structurePlan?.controls?.config.leaves[+id.split("/")[2]]?.liftR1)
+    return lifterMeasure(sheet.liftRule,1);
   const stay=sheet.stayRule;
   if(stay&&id.startsWith("control/stop/")&&sheet.structurePlan?.controls?.config.leaves[+id.split("/")[2]]?.stopR1){
     return {n:1,m:{material:"",size:stay.arm+" × "+stay.width+" mm",gauge:stay.gauge+" mm"},sizeLabel:"限位臂尺寸"};
@@ -114,13 +119,14 @@ export function SelectionFacts({input,test}:{input:TestInput;test:CheckView}){
   const reading=useMemo(()=>{
     if(!result)return;
     const {sheet,plan}=result;
+    if(input.entry.lifter)return lifterMeasure(input.entry.lifter,input.qty);
     if(input.entry.bottom){
       const entry=sheet.structurePlan?.entry,m=entryMeasure(entry);
       if(m&&entry)return {m,n:entry.plates.length};
     }
     const row=sheet.rows.find(r=>r.id===id&&!r.depth);
     if(row)return selected({id,row,parts:plan.mounts.filter(p=>p.material.id===id)},"",{sheet,assets,spec:plan.spec});
-  },[result,id,input.entry.bottom,assets[id]]);
+  },[result,id,input.entry.bottom,input.entry.lifter,input.qty,assets[id]]);
   return reading?<Facts reading={reading}/>:null;
 }
 export function AssemblyFacts({entry,active,...ctx}:Context&{active:string;entry:Entry}){

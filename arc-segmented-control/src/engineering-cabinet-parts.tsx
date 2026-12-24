@@ -30,10 +30,13 @@ type StandardPart = EngineeringTask["parts"]["standard"][number];
 type Selected = { part: CabinetPart } | { standard: StandardPart };
 const partVersion = (version: number) => "V" + String(version).padStart(2, "0");
 
-export function CabinetParts({ stay, joint, foam, brace, strip, plate, wall, lifting, bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
+const controlPart=(id:string)=>id.startsWith("control/stop/")||id.startsWith("control/lift/");
+
+export function CabinetParts({ lifter, stay, joint, foam, brace, strip, plate, wall, lifting, bottom, pickerProject, onTrial, onLocateFix, model, items, standard, standardLabel = "原单标配", editing, canRequest, disabled, meshParts,
   selectedPart, onSelect, onRequest, onChange, replaceRef }: {
   wall?:import("./fixing-layout").FixingPlan["wallRule"];
   lifting?:import("./fixing-layout").LiftingRule;
+  lifter?:CabinetPart;
   stay?:CabinetPart;
   joint?:CabinetPart;
   foam?:CabinetPart;
@@ -132,7 +135,7 @@ export function CabinetParts({ stay, joint, foam, brace, strip, plate, wall, lif
     return <button type="button" className="eng-config-row" data-current={selected || undefined}
       onClick={event => {
         opener.current=event.currentTarget;
-        if("part" in value&&value.part.id.startsWith("control/stop/"))onLocateFix(value.part.id);
+        if("part" in value&&controlPart(value.part.id))onLocateFix(value.part.id);
         else if("part" in value&&value.part.id===tubeId&&editing&&pickerProject&&!disabled)openPicker("auxiliary",value.part);
         else if("part" in value&&(rails[value.part.code]||value.part.id===plateId||value.part.id===stripId||value.part.id===braceId||value.part.id===foamId)&&editing&&pickerProject&&!disabled)openPicker("accessory",value.part);
         else setSelection(value);
@@ -149,7 +152,7 @@ export function CabinetParts({ stay, joint, foam, brace, strip, plate, wall, lif
   const detail = part ?? selectedStandard;
   const canLocate = Boolean(part?.partId && meshParts.includes(part.partId));
 
-  if (!stay && !joint && !foam && !brace && !plate && !bottom && !editing && !items.length && !standard.length && !compatibility.error) return null;
+  if (!lifter && !stay && !joint && !foam && !brace && !plate && !bottom && !editing && !items.length && !standard.length && !compatibility.error) return null;
 
   return <section className="engineering-card eng-assembly" aria-labelledby="eng-assembly-title">
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">{isAE(model)?"手动选配":"装配"}</h2>
@@ -160,6 +163,7 @@ export function CabinetParts({ stay, joint, foam, brace, strip, plate, wall, lif
       const rows = items.filter(item => item.kind === kind);
       if(bottom&&kind==="accessory")rows.unshift(bottom);
       if(stay&&kind==="auxiliary")rows.unshift(stay);
+      if(lifter&&kind==="auxiliary")rows.unshift(lifter);
       if(joint&&kind==="auxiliary")rows.unshift(joint);
       if(foam&&kind==="accessory")rows.unshift(foam);
       if(plate&&kind==="accessory")rows.unshift(plate);
@@ -212,9 +216,9 @@ export function CabinetParts({ stay, joint, foam, brace, strip, plate, wall, lif
           apply={(patch,id)=>{
             pickerProject.apply(patch);
             setPicking(undefined);
-            onLocateFix(id.startsWith("control/stop/")||id===tubeId||id===plateId||id===stripId||id===braceId||id===foamId?id:isBottomId(id)?"entry":trialId(id,0));
+            onLocateFix(controlPart(id)||id===tubeId||id===plateId||id===stripId||id===braceId||id===foamId?id:isBottomId(id)?"entry":trialId(id,0));
           }}
-          locate={id=>{setPicking(undefined);onLocateFix(id.startsWith("control/stop/")?id:trialId(id,0));}}/> :
+          locate={id=>{setPicking(undefined);onLocateFix(controlPart(id)?id:trialId(id,0));}}/> :
         <MaterialDrawer context={{ model }} picking={picking} productUnit="台" addLabel="应用到变更"
           onAdd={applyChoice} afterClose={() => opener.current?.focus({ preventScroll: true })} />}
     </Drawer>
