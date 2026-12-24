@@ -118,11 +118,16 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
             ["安装位置","柜顶内侧 · 螺栓头下"],["密封与锁紧","待核"]]});
       }else{
         const g=a.cage;
+        const seat:[string,string][]=fit.seatGap==null?
+          [["柜底贴合面","名义重叠 "+mm(fit.tabOverlap!)+" · 让位待核"],["锁紧方式","待核"]]:
+          [["底座下移",mm(host.baseDrop!)],["翻边下方高度",mm(g.installedHeight)],
+            ["卡舌与柜底",fit.seatGap===0?"贴合 · 0 mm":fit.seatGap<0?"重叠 "+mm(-fit.seatGap):"间隙 "+mm(fit.seatGap)],
+            ["锁紧方式 / 实际压缩量","待核"]];
         rows.push({...link,id:outfitHardwareId(host,"cage"),name:"M8 卡扣螺母",unit:"件",
           component:{material:"A2 卡笼 / 镀锌钢螺母",size:"□"+g.square+" · 板厚 "+g.min+"–"+mm(g.max)},
           fields:[["参考型号",g.series+" · "+g.model],["方螺母",g.nutWidth+" × "+g.nutWidth+" × "+mm(g.nutHeight)],
             ["方孔单侧间隙",mm(fit.neckGap!)],["翻边最小间隙",mm(fit.edgeGap!)],
-            ["柜底贴合面","名义重叠 "+mm(fit.tabOverlap!)+" · 让位待核"],["锁紧方式","待核"]]});
+            ...seat]});
       }
     }
     const post=m.inner,clamp=post?.clamp;

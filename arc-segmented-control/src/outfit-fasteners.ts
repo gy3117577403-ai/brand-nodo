@@ -54,20 +54,27 @@ export function appendOutfitHardware(root:T.Group,p:OutfitPart,height:number){
         [outer,top],[outer,z],[inner,z],[inner,start]]),steel,0);
       add("seal","epdm",round([[inner,z],[outer,z],[outer,top-.15],[outer-.15,top],[inner,top],[inner,z]]),epdm,0);
     }else{
-      // M8-R-140-32. Positive local Z points down into the plinth. Preserve the
-      // projected spring lips at the mating plane so their allowance stays visible.
+      // KVT KLIPKO: G is the installed projection below the return, not
+      // the keeper bore. C describes the free cage. Keep the R1 snapshot pose.
       const a=model.cage,t=a.gauge,n=a.nutWidth/2,w=a.width/2,y=a.span/2;
-      const neck=a.neck/2,tip=a.envelope/2,base=a.height-t,flange=2;
-      add("cage","square-nut",plate([[-n,-n],[n,-n],[n,n],[-n,n]],a.nutHeight,b.diameter),nut,flange+t);
-      add("cage","keeper",plate([[-w,-y],[w,-y],[w,y],[-w,y]],t,a.throat),spring,base-t);
-      const springSection:XY[]=[[tip,-t],[tip,0],[neck,0],[neck,flange],[y,flange],[y,base-t],
+      const drop=p.baseDrop??0,flange=model.flangeGauge??2,installed=a.installedHeight!=null;
+      const neck=a.neck/2,tip=a.envelope/2,base=installed?flange+a.installedHeight:a.height-t;
+      const bore=installed?model.bore:(a as {throat?:number}).throat;
+      add("cage","square-nut",plate([[-n,-n],[n,-n],[n,n],[-n,n]],a.nutHeight,b.diameter),nut,drop+flange+t);
+      add("cage","keeper",plate([[-w,-y],[w,-y],[w,y],[-w,y]],t,bore),spring,drop+base-t);
+      // The two lips bear between the plates. The spring walls taper from
+      // the widest section F back to the cage floor. Positive Z points down.
+      const springSection:XY[]=installed?
+        [[y,-t],[y,0],[neck,0],[neck,flange],[tip-t/2,flange],[tip,flange+t/2],
+          [y,base-t],[y-t,base-t],[tip-t,flange+t],[neck-t,flange+t],[neck-t,-t]]:
+        [[tip,-t],[tip,0],[neck,0],[neck,flange],[y,flange],[y,base-t],
         [y-t,base-t],[y-t,flange+t],[neck-t,flange+t],[neck-t,-t]];
       for(const k of [-1,1]){
         const ear=plate(springSection,a.neck).rotateX(Math.PI/2).rotateZ(Math.PI/2);
-        add("cage","clip",ear.translate(-a.neck/2,0,0),spring,0).rotation.z=k>0?0:Math.PI;
+        add("cage","clip",ear.translate(-a.neck/2,0,0),spring,drop).rotation.z=k>0?0:Math.PI;
         const wing=plate([[n,base-t],[w,base-t],[w,flange+t],[w-t,flange+t],
           [w-t,base-2*t],[n,base-2*t]],a.neck).rotateX(Math.PI/2);
-        add("cage","wing",wing.translate(0,a.neck/2,0),spring,0).rotation.z=k>0?0:Math.PI;
+        add("cage","wing",wing.translate(0,a.neck/2,0),spring,drop).rotation.z=k>0?0:Math.PI;
       }
     }
   }

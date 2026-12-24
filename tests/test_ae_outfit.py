@@ -89,14 +89,35 @@ class OutfitTests(unittest.TestCase):
                 self.assertEqual(len(fit["local"]), 4)
                 if part["kind"] == "base":
                     self.assertEqual(fit["neckGap"], .7)
-                    self.assertEqual(fit["tabOverlap"], .6)
+                    self.assertEqual(part["baseDrop"], .6)
+                    self.assertEqual((fit["tabOverlap"], fit["seatGap"]), (0, 0))
+                    self.assertEqual(fit["threadOut"], 7.8)
+                    self.assertEqual(fit["model"]["cage"]["installedHeight"], 10.4)
                 else:
                     self.assertEqual(fit["model"]["seal"]["seat"], 2.9)
-            self.assertTrue(any("让位" in msg for msg in approved["notes"]))
+            self.assertTrue(any("实际压缩量待核" in msg for msg in approved["notes"]))
             payload = dict(parameters=dict(holes=[]))
             fix.apply(payload, sheet, settings)
             self.assertEqual(geometry(sheet), payload["fixingPlan"]["outfit"])
             self.assertEqual(len(payload["parameters"]["holes"]), 8)
+
+    def test_base_seat_tracks_covers_and_detects_both_fit_errors(self):
+        sheet = self.sheet(add("base"), add("cover", 4), spec=SPEC)
+        old = geometry(sheet)
+        rule = sheet["outfitFastenerRule"] = deepcopy(kit.AE_PROFILE["outfitFastenerRule"])
+        result = fix.plan(sheet)
+        self.assertFalse(result["issues"])
+        outfit = result["outfit"]
+        self.assertEqual(outfit["totalHeight"], 900.6)
+        self.assertEqual(outfit["token"], old["token"])
+        self.assertEqual([p["baseDrop"] for p in outfit["parts"]], [.6]*5)
+        self.assertEqual(outfit["parts"][0]["height"], 100)
+        self.assertEqual(outfit["parts"][0]["points"], old["parts"][0]["points"])
+        for drop, message, overlap in [(0, "重叠 0.6", .6), (.4, "重叠 0.2", .2), (.8, "未贴合", 0)]:
+            rule["base"]["seatDrop"] = drop
+            check = fix.plan(sheet)
+            self.assertTrue(any(message in msg for msg in check["issues"]))
+            self.assertEqual(check["outfit"]["parts"][0]["hardware"]["tabOverlap"], overlap)
 
     def test_fastener_collision_and_pending_bores(self):
         sheet = self.sheet(add("weld"), spec=SPEC)

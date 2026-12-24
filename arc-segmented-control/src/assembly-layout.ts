@@ -172,7 +172,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       if(invalid){fail(invalid.issue||"外装件尺寸不适用");continue;}
       for(const p of mounted){
         const base=parts.find(b=>b.kind==="base");
-        const z=p.face==="top"?s.height+p.height/2-(p.roofSeat?.drop??0):-(base?.height??0)/2;
+        const z=p.face==="top"?s.height+p.height/2-(p.roofSeat?.drop??0):-(base?.height??0)/2-(p.baseDrop??0);
         const center=p.left===undefined?s.width/2:p.left+p.width/2;
         const m=fixture(material,p.index,kind,spec.hinge,center,z,[p.width,p.height,p.depth],p.issue);
         m.outfit=p;m.baseHeight=base?.height;m.wrap=fix?.wrap;

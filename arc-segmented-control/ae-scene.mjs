@@ -1,5 +1,5 @@
 import {readFileSync,writeFileSync} from "node:fs";
-import {Mesh,Vector3,Group} from "three";
+import {Mesh,Vector3,Group,Box3} from "three";
 import {entryMeasure,installedMeasure} from "./src/assembly-physical";
 import {covers} from "./src/entry-geometry";
 import {jointGeometry} from "./src/hinge-geometry";
@@ -224,6 +224,28 @@ for(const m of mounts){
       }
     });
     data.hardware=points.filter(p=>seats.has(p.index));
+    if(m.outfit.kind==="base"&&m.outfit.baseDrop!=null){
+      // Verify the installed geometry independently of the nominal fit. The
+      // screw head stays in the cabinet; only the cage rides on the return.
+      const {baseDrop,hardware:{model}}=m.outfit;
+      const frame=new Box3(),clips=[],keepers=[];
+      piece.traverseVisible(o=>{
+        if(!(o instanceof Mesh))return;
+        const type=o.userData.fastener;
+        if(!type)frame.expandByObject(o,true);
+        if(type==="clip"||type==="keeper"){
+          const bounds=new Box3().setFromObject(o,true);
+          (type==="clip"?clips:keepers).push(type==="clip"?bounds.max.z:bounds.min.z);
+        }
+      });
+      const expected=frame.max.z-model.flangeGauge-model.cage.installedHeight;
+      const reason=frame.isEmpty()||Math.abs(frame.max.z+baseDrop)>.001?"底座贴合基准不符":
+        clips.length!==2*points.length||keepers.length!==points.length?"底座 M8 卡扣不完整":
+        clips.some(z=>z>.001)?"底座 M8 卡舌与柜底重叠":
+        clips.some(z=>z<-.001)?"底座 M8 卡舌未贴合柜底":
+        keepers.some(z=>Math.abs(z-expected)>.001)?"底座 M8 卡笼安装高度不符":"";
+      if(reason)issues.push({item:m.material.id,reason});
+    }
   }
   capture(piece,data);
   // These meshes are authored in cabinet coordinates. The group's origin

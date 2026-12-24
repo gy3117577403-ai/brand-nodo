@@ -126,7 +126,9 @@ export function CheckFields({trial,pin,pick,dims,toggleSize,dimensions}:Props){
         <button type="button" className="br-link" onClick={dimensions}>调整尺寸<ChevronRight/></button>
       </div>}
       <h4>装配关系</h4>
-      <Line name="底板外侧"><b>规则贴合 · 0 mm</b></Line>
+      <Line name="底板外侧"><b>{p.baseDrop!=null?"底座下移 "+mm(p.baseDrop)+" · 试装":"规则贴合 · 0 mm"}</b></Line>
+      {p.hardware?.seatGap!=null&&<Line name="卡舌与柜底"><b>{p.hardware.seatGap===0?"贴合 · 0 mm":
+        (p.hardware.seatGap<0?"重叠 ":"间隙 ")+mm(Math.abs(p.hardware.seatGap))}</b></Line>}
       <Line name="方孔 / 底板孔"><b>{source.drawing?"□ "+source.drawing.square:"—"} / Ø {p.points[0]?.diameter??"—"} mm</b></Line>
       <Line name="折边与孔位"><b>{source.issues.length?"存在冲突":plate&&p.points.length===4?"未发现冲突":"缺少依据"}</b></Line>
       {source.issues.map(msg=><div className="br-alert" key={msg}><TriangleAlert/>{msg}</div>)}

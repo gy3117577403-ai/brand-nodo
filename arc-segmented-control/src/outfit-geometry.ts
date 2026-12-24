@@ -74,7 +74,8 @@ export function outfitMesh(m:Mount,spec:Spec){
     for(let n=0;n<4;n++){
       const span=n%2?d:w, start:XYZ=[[x0,y0,-h],[x0+w,y0,-h],[x0+w,y0+d,-h],[x0,y0+d,-h]][n] as XYZ;
       const side=new T.Group();
-      side.position.set(...start);side.rotation.z=n*half;root.add(side);
+      side.position.set(...start);side.position.z-=p.baseDrop??0;
+      side.rotation.z=n*half;root.add(side);
       const key=memberAt(p,faces[n]);
       side.userData.weldment=key;
       const {flange:f,windowWidth:a,windowHeight:b}=pair[key];
@@ -102,6 +103,7 @@ export function outfitMesh(m:Mount,spec:Spec){
     const {frame}=p;
     if(frame)side.position.set(frame.left+frame.width/2,frame.front+frame.depth/2,-m.baseHeight!/2);
     else side.position.set(spec.width/2,(spec.depth+20)/2,-m.baseHeight!/2);
+    side.position.z-=p.baseDrop??0;
     if(p.parent)root.userData.reviewPivot=side.position.clone();
     side.rotation.z=n*half;
     // Follow the frozen seat pitch, retaining the R3 corners and Ø6 bores.

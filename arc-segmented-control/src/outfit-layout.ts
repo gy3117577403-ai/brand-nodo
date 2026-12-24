@@ -15,11 +15,12 @@ export const sides:Record<string,string>={front:"前",back:"后",left:"左",righ
 type Components=typeof profile.outfitFastenerRule;
 export type OutfitHardware={
   model:Components["roof"]|Components["base"];local:[number,number][];revision:number;pending:boolean;
-  clearance:number;tip:number;neckGap?:number;threadOut?:number;edgeGap?:number;tabOverlap?:number;skinGap?:number;
+  clearance:number;tip:number;neckGap?:number;threadOut?:number;edgeGap?:number;tabOverlap?:number;seatGap?:number;skinGap?:number;
 };
 export const outfitHardwareId=(p:OutfitPart,role:"bolt"|"seal"|"cage")=>"structure/outfit-"+p.kind+"/"+role;
 export type OutfitPart={
   hardware?:OutfitHardware;
+  baseDrop?:number;
   windowRevision?:number;
   windows?:(BaseCut & {pitch?:[number,number]})[];
   roofRevision?:number;
