@@ -1,5 +1,6 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import {mm} from "./ae-linkage";
+import {clampFit,trialClamp,type Clamp} from "./inner-post-fit";
 import {initialRule,trialId,type Hand,type Mount,type Size,type Spec} from "./fitting-layout";
 import type {PriceRecord} from "./price-library-api";
 import type {Block,InteriorPlan} from "./interior-layout";
@@ -17,7 +18,7 @@ export type InnerKind=keyof typeof inner.codes;
 export type InnerConfig={hand:Hand;recess:number;axis:number;pivot:number};
 export const innerDefault=inner.defaults as InnerConfig;
 export type Bounds=[number,number,number,number,number,number];
-export type InnerPart={ground?:import("./fastening-layout").Contact;kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string;section?:string;supports?:Bounds[]};
+export type InnerPart={ground?:import("./fastening-layout").Contact;kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string;section?:string;supports?:Bounds[];clamp?:Clamp};
 export type InnerPlan={version:number;config:InnerConfig;complete:boolean;fits:boolean;gauge:number;width:number;height:number;
   wrap:number;pivot:[number,number];windows:number[][];blocks:Block[];parts:InnerPart[];
   kits:typeof inner.kits;issues:string[];postRule?:InnerPostRule};
@@ -71,8 +72,11 @@ export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?
     const hit=interior?.parts.find(p=>overlapsBounds(bounds,p.bounds)||registered&&!leaf&&overlapsBounds(lip,p.bounds));
     if(hit)issue=record.name+"与"+hit.name+"重叠";
     if(issue)issues.push(issue);
-    parts.push({item:record.id,code,kind,hand,bounds,size:[a,height,b],studs,gauge:leaf?gauge:rule.gauge,issue,
-      ...(registered&&!leaf?{section:rule.section,supports:[lip]}:{})});
+    const part:InnerPart={item:record.id,code,kind,hand,bounds,size:[a,height,b],studs,gauge:leaf?gauge:rule.gauge,issue,
+      ...(registered&&!leaf?{section:rule.section,supports:[lip],clamp:trialClamp(rule)}:{})};
+    const conflict=clampFit(part,interior?.parts)?.issue;
+    if(conflict){issues.push(conflict);part.issue||=conflict;}
+    parts.push(part);
   }
   const complete=parts.length===3;
   if(!complete)issues.unshift("内门需配内门板、03 和 03.01 立柱各一件");

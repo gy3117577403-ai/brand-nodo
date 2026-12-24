@@ -19,6 +19,10 @@ function structureMeasure(item:StructureItem,active:string,ctx:Context):Reading{
   const {sheet,cabinet,stock}=ctx,plan=sheet.structurePlan!,n=item.count;
   const id=item.id,key=id.slice("structure/".length);
   const joint=sheet.hingePlan?.joint;
+  if(key.startsWith("inner-nut/")){
+    const f=sheet.fixingPlan?.innerDoor?.parts.find(p=>p.item===item.owner)?.clamp;
+    return {n,m:{material:"",size:f?"M6 × "+f.pitch+" · 对边 "+f.flats+" × 高 "+f.nutHeight+" mm":undefined},sizeLabel:"试装尺寸"};
+  }
   if(joint&&id===tubeId)return {n,m:{material:"",size:spanText([joint.length]),gauge:gauges([1.5])},sizeLabel:"管长"};
   if(joint&&id===pinId)return {n,m:{material:"",size:"Ø"+joint.rule.pinDiameter+" × "+joint.rule.pinLength+" mm"},sizeLabel:"试装尺寸"};
   const b=plan.panels?.brace;

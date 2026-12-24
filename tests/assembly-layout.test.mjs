@@ -2503,6 +2503,7 @@ test("AE-101 keeps the original door set, guides both hinges and rejects insuffi
 
 test("Registered Z returns and M6×16 travel for either pivot on both single-door hands",async()=>{
   const {validatePosts,postDrawing}=await import("../arc-segmented-control/src/inner-post-rule.ts");
+  const {clampFit,clampId}=await import("../arc-segmented-control/src/inner-post-fit.ts");
   for(const [hinge,cases] of [["left",[[600,800,250],[550,700,180],[800,1100,350]]],
       ["right",[[600,800,250],[520,720,200],[750,1000,350]]]]){
     for(const [width,height,depth] of cases)for(const hand of ["left","right"])for(const recess of [80,90]){
@@ -2510,7 +2511,8 @@ test("Registered Z returns and M6×16 travel for either pivot on both single-doo
       const plan=doors.previewInner(s,{...doors.innerDefault,hand,recess},innerRecords,undefined,undefined,doors.innerStandard),source={spec:{...s,model:"AE-101"},innerPostRule:plan.postRule};
       assert.equal(validatePosts(source,plan),"");
       assert.match(validatePosts({...source,innerPostRule:undefined},plan),/未登记/);
-      const travel=innerTravel(s,plan);
+      assert.deepEqual(innerTravel(s,plan),{limit:90,warning:""});
+      const travel=innerTravel(s,{...plan,pivot:[plan.pivot[0],recess]});
       assert.equal(travel.limit,49);
       assert.match(travel.warning,hand==="left"?/50°.*左立柱 03/:/50°.*右立柱 03/);
       assert.equal(innerTravel(s,doorPlan(s,{hand,recess})).limit,90); // frozen pre-Z plan
@@ -2520,6 +2522,13 @@ test("Registered Z returns and M6×16 travel for either pivot on both single-doo
         const id=sgn===1?"post-03":"post-0301";
         const mesh={parts:[{id:id+"-3",vertices:[[sgn*43,10,0],[sgn*45,10,16],[sgn*43,730,0]],triangles:[[0,1,2]]}]};
         const obj=accessory(mesh,m,s),lip=obj.children[0].children[0];
+        assert.deepEqual(clampFit(p),{root:.25,flange:2.9,socket:2.75,projection:8,issue:""});
+        const x=left?58:width-60;
+        assert.match(clampFit(p,[{name:"支座",bounds:[x,recess+36,height/2-1,x+2,recess+38,height/2+1]}]).issue,/第2处锁紧套筒/);
+        assert.match(clampFit({...p,clamp:{...p.clamp,slot:[15,8],sideDatum:14}}).issue,/焊钉根部/);
+        assert.match(clampFit({...p,clamp:{...p.clamp,studLength:7}}).issue,/螺纹/);
+        const ids=obj.children.filter(o=>o.userData.assembly).map(o=>o.userData.assembly);
+        assert.deepEqual(ids,[0,1,2].flatMap(i=>["stud","nut"].map(role=>clampId(p,role)+"#"+i)));
         placeInner(obj,p,{mode:"studs",angle:0,pivot:plan.pivot});
         const points=[0,1,2].map(i=>lip.localToWorld(obj.position.clone().fromBufferAttribute(lip.geometry.attributes.position,i)).toArray().map(v=>Math.round(v*100)/100));
         assert.deepEqual(points.map(pt=>pt[1]),[recess+3,recess+19,recess+3]);

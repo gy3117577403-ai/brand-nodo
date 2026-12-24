@@ -10,6 +10,7 @@ import {sizing,slot} from "./structure-layout";
 import {previewLimit,returnBores} from "./hinge-layout";
 import {transmission,keepers} from "./panel-layout";
 import {innerTravel,transverseParts} from "./inner-door-geometry";
+import {clampFit} from "./inner-post-fit";
 import {drop,switchZ} from "./door-motion";
 import {guidedLeaf,limitAngles} from "./control-layout";
 import {advance,closed,defaultMotion,goalPose} from "./lock-motion";
@@ -215,6 +216,14 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
   if(dual&&c&&c.slots.length!==2)report("缺项","双门上下密封胶未配齐");
   if(inner&&!inner.complete)report("缺项","内门板与左右立柱未配齐");
   if(inner?.complete&&inner.postRule)report("待核","内门转轴为试装定位，铰链型号及轴位待核",inner.parts.find(p=>p.kind==="leaf")?.item);
+  if(inner?.parts.some(p=>p.clamp)){
+    const fixed=[...f?.interior?.parts??[],...transverseParts(sheet),...c?.controls?.seats??[]];
+    for(const post of inner.parts){
+      const fit=clampFit(post,fixed);
+      if(fit?.issue)report("干涉",fit.issue,post.item);
+    }
+    report("待核","内门立柱 · M6 焊钉根部、法兰螺母及焊后螺纹啮合待核",inner.parts.find(p=>p.clamp)?.item);
+  }
   if(f?.wallRule)report("待核",f.wallRule.name+" · "+f.wallRule.pending.join("、"));
   if(f?.liftingRule)report("待核","M12 吊环 · "+f.liftingRule.pending.join("、"));
   if(f?.stations.some(q=>q.kind==="ring")&&!mounts.some(m=>m.hardware==="plate"))report("待核","吊环加强板配套");

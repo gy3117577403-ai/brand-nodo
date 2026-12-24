@@ -5,6 +5,8 @@ import type {MeshData,Spec} from "./fitting-layout";
 import type {InteriorPlan} from "./interior-layout";
 import {inner,partName,type InnerPart,type InnerPlan,type InnerView,type Bounds} from "./inner-door-layout";
 import {postOffset} from "./inner-post-rule";
+import {clampId,type Clamp} from "./inner-post-fit";
+import {structureSlot} from "./assembly-structure";
 
 const rad=Math.PI/180;
 const edgeColor=0x345069;
@@ -57,6 +59,32 @@ function pillar(local:T.Group,p:InnerPart,mesh:MeshData){
     metal(local,g,p.kind==="post03"?"#829db2":"#99adbe");
   }
 }
+// Closed sections about +X, measured from the cabinet side wall. The nut
+// has a real through bore. It shares the nominal thread surface with the stud.
+function clampShape(f:Clamp,t:number,role:"stud"|"nut"){
+  const r=f.studDiameter/2,h=t+f.nutHeight,l=f.studLength;
+  const rings:[number,number,boolean?][]=role==="stud"?
+    [[0,0],[0,f.root/2],[f.rootHeight,f.root/2],[f.rootHeight,r],[l-f.pitch/2,r],[l,r-f.pitch/2],[l,0]]:
+    [[t,r],[t,f.flange/2],[t+f.rim,f.flange/2],[t+2*f.rim,f.flats/2,true],
+      [h-f.pitch/2,f.flats/2,true],[h,f.flats/2],[h,r],[t,r]];
+  const points:number[]=[],triangles:number[]=[],n=48;
+  for(const [i,[x,a,hex]] of rings.entries()){
+    for(let j=0;j<n;j++){
+      const angle=2*Math.PI*j/n,radius=hex?a/Math.cos((j%8-4)*Math.PI/24):a;
+      points.push(x,radius*Math.cos(angle),radius*Math.sin(angle));
+      if(!i)continue;
+      const v=(i-1)*n+j,w=(i-1)*n+(j+1)%n;
+      if(rings[i-1][1])triangles.push(v,w,w+n);
+      if(a)triangles.push(v,w+n,v+n);
+    }
+  }
+  const shape=new T.BufferGeometry();
+  shape.setAttribute("position",new T.Float32BufferAttribute(points,3));
+  shape.setIndex(triangles);
+  const solid=shape.toNonIndexed();
+  solid.computeVertexNormals();
+  return solid;
+}
 export function innerMesh(mesh:MeshData,p:InnerPart,id:string){
   const root=new T.Group(),local=new T.Group(),marks=new T.Group();
   root.add(local,marks);root.userData.item=id;
@@ -83,11 +111,21 @@ export function innerMesh(mesh:MeshData,p:InnerPart,id:string){
   }else{
     pillar(local,p,mesh);
     const sign=p.hand==="left"?1:-1;
-    for(const [,y,z] of p.studs){
-      const shaft=metal(root,new T.CylinderGeometry(3,3,16,20),"#ab8552",true);
-      shaft.rotation.z=Math.PI/2;shaft.position.set(sign*8,y-p.bounds[1],z-p.bounds[2]);
-      const nut=metal(root,new T.CylinderGeometry(5.8,5.8,6,6),"#a68e6c",true);
-      nut.rotation.z=Math.PI/2;nut.position.set(sign*5,y-p.bounds[1],z-p.bounds[2]);
+    for(const [i,[,y,z]] of p.studs.entries()){
+      if(p.clamp){
+        for(const role of ["stud","nut"] as const){
+          const part=metal(root,clampShape(p.clamp,p.gauge,role),role==="stud"?"#ab8552":"#a68e6c",true);
+          part.rotation.z=sign<0?Math.PI:0;
+          part.position.set(0,y-p.bounds[1],z-p.bounds[2]);
+          part.userData.assembly=structureSlot(clampId(p,role),i);
+        }
+      }else{
+        // Keep historical plans that predate the trial envelope unchanged.
+        const shaft=metal(root,new T.CylinderGeometry(3,3,16,20),"#ab8552",true);
+        shaft.rotation.z=Math.PI/2;shaft.position.set(sign*8,y-p.bounds[1],z-p.bounds[2]);
+        const nut=metal(root,new T.CylinderGeometry(5.8,5.8,6,6),"#a68e6c",true);
+        nut.rotation.z=Math.PI/2;nut.position.set(sign*5,y-p.bounds[1],z-p.bounds[2]);
+      }
       const spot=new T.Mesh(new T.SphereGeometry(p.section==="Z"?13:7,18,12),new T.MeshBasicMaterial({color:0xffab35,depthTest:false}));
       spot.position.set(sign*16,y-p.bounds[1],z-p.bounds[2]);spot.renderOrder=42;marks.add(spot);
     }
@@ -144,6 +182,20 @@ export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:im
     .flatMap(p=>postSections(p).map(section=>({
       name:partName(p)+(p.supports?.includes(section)?" 短折边":""),box:solid(section),bounds:p.bounds
     })));
+  for(const p of plan.parts){
+    const f=p.clamp;
+    if(!f)continue;
+    const sign=p.hand==="left"?1:-1;
+    for(const [x,y,z] of p.studs){
+      const section=(label:string,start:number,end:number,d:number)=>{
+        const a=x+sign*start,b=x+sign*end,r=d/2;
+        fixed.push({name:partName(p)+" "+label,bounds:p.bounds,box:solid([Math.min(a,b),y-r,z-r,Math.max(a,b),y+r,z+r])});
+      };
+      section("焊钉根部",0,f.rootHeight,f.root);
+      section("M6×16",f.rootHeight,f.studLength,f.studDiameter);
+      section("法兰螺母",p.gauge,p.gauge+f.nutHeight,f.flange);
+    }
+  }
   for(const p of other?.parts??[])fixed.push({name:p.name,box:solid(p.bounds),bounds:p.bounds});
   if(sheet){
     for(const obj of transverseParts(sheet))fixed.push({name:obj.name,box:solid(obj.bounds),bounds:obj.bounds});

@@ -1,6 +1,7 @@
 import type {Mount} from "./fitting-layout";
 import type {Sheet} from "./bom-data";
 import {braceStandard,doorBraces} from "./door-brace";
+import {clampId,clampFit} from "./inner-post-fit";
 import profile from "./ae-linkage.json" with {type:"json"};
 
 // Structure belongs to the cabinet itself. These rows reference the existing
@@ -92,6 +93,21 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
     positions:tubes.map(m=>(m.hand==="left"?"左":"右")+"侧 · "+mm(m.y)),
     labels:tubes.map((_,i)=>String(i+1))});
   for(const m of mounts){
+    const post=m.inner,clamp=post?.clamp;
+    if(post&&clamp){
+      const fit=clampFit(post);
+      if(!fit)continue;
+      const link={owner:m.material.id,count:post.studs.length,source:"联动",through:true,
+        labels:["下","中","上"],positions:post.studs.map(([,y,z])=>
+          (post.hand==="left"?"左":"右")+"侧 · 距柜前 "+y+" · 距底 "+mm(z))};
+      rows.push({...link,id:clampId(post,"stud"),name:"M6×16 种焊螺钉",unit:"件",fields:[
+        ["长圆孔",clamp.slot.join(" × ")+" mm"],["焊钉根部","Ø"+clamp.root+" mm · 待核"],
+        ["根部单侧间隙",mm(fit.root)],["固定方式","围板内侧种焊"]]});
+      rows.push({...link,id:clampId(post,"nut"),name:"M6 法兰螺母",unit:"套",fields:[
+        ["法兰外径","Ø"+clamp.flange+" mm · 待核"],["距立柱折边",mm(fit.flange)],
+        ["套筒外径 / 侧隙","Ø"+clamp.socket+" / "+mm(fit.socket)],["名义外露",mm(fit.projection)],
+        ["安装顺序","先紧固立柱，再装铰链"],["螺纹啮合","待实物核对"]]});
+    }
     const fix=m.fastening;
     if(!fix||fix.mode==="locate"||m.issue||m.pose)continue;
     const weld=fix.mode==="weld";

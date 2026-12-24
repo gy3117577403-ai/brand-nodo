@@ -5,6 +5,7 @@ import type {RuleField} from "./cabinet-roof-rules";
 import {Switch,Value} from "./fitting-controls";
 import type {Fixing} from "./fixing-layout";
 import {postMeasures} from "./inner-post-rule";
+import {clampFit} from "./inner-post-fit";
 
 export function InnerPostPanel({test,field,measure,space,update}:{
   update?:(settings:Fixing)=>void;test:CheckView;field?:RuleField;measure:(key?:RuleField)=>void;space:boolean
@@ -17,6 +18,7 @@ export function InnerPostPanel({test,field,measure,space,update}:{
   const blocked=!!issues.length;
   const settings=result?.sheet.fixingPlan?.settings;
   const cfg=m?.plan?.config;
+  const post=m?.plan?.parts.find(p=>p.clamp),fit=post&&clampFit(post);
   const status=test.adjusting?"核对中":error?"检查失败":!ready?"核对中":space?"仅核空间":blocked?"装配受阻":"试装待核";
   return <div className="cpr-panel">
     <header><div><h3>{space?"内门安装空间":"内门板与立柱"}</h3>
@@ -58,6 +60,17 @@ export function InnerPostPanel({test,field,measure,space,update}:{
             ["内门试开",!swing?"未验证":swing.warning?"预览限至 "+swing.limit+"°":blocked?"受阻":"0–90°"]
           ]}/>
         </section>}
+      {post?.clamp&&fit&&<details><summary>M6 锁紧空间 · 试装待核<ChevronDown/></summary>
+        <Facts lines={[
+          ["长圆孔",post.clamp.slot.join(" × ")+" mm"],
+          ["根部外径 / 单侧间隙","Ø"+post.clamp.root+" / "+fit.root+" mm"],
+          ["法兰外径 / 侧隙","Ø"+post.clamp.flange+" / "+fit.flange+" mm"],
+          ["套筒外径 / 侧隙","Ø"+post.clamp.socket+" / "+fit.socket+" mm"],
+          ["名义螺纹外露",fit.projection+" mm"],
+          ["装配顺序","先紧固立柱，再装铰链"],
+          ["规格与焊后啮合","待实物核对"]
+        ]}/>
+      </details>}
       <details><summary>技术资料<ChevronDown/></summary>
         <Facts lines={[
           ["图号",m.rule.drawing+" · 03 / 03.01"],

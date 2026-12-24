@@ -65,6 +65,9 @@
       "scopes":["AE-101:left","AE-101:right"],"pending":true,"section":"Z","gauge":2,
       "lip":16,"lipEnd":10,"slot":[16,8],"studLength":16,"studDiameter":6,"count":6,
       "drawing":"2509165","sideDatum":18},
+    "clampTrial":{"pending":true,"root":7.5,"rootTolerance":0.2,"rootHeight":1.4,
+      "nutHeight":6,"flats":10,"flange":14.2,"rim":1.1,"bearing":12.2,
+      "socket":14.5,"socketLength":50,"pitch":1},
     "postEnd":50,"jointEnd":54.5,"window":[362,48],"windowTop":46,"pitch":150,
     "lockEdge":50,"minLeaf":[455,620],"doorGauge":2,
     "kits":[{"name":"M6×16 种焊螺钉","perUnit":6,"unit":"件"},{"name":"紧固螺钉组件（含 M6 法兰螺母）","perUnit":6,"unit":"套"}]

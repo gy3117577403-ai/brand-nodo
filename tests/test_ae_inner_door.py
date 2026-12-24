@@ -81,6 +81,28 @@ class InnerDoorTests(unittest.TestCase):
         self.assertNotIn("innerPostRule", double)
         self.assertNotIn("innerDoor", double.get("fixingPlan", {}))
 
+    def test_post_root_and_socket_withdrawal(self):
+        import mount_stud_rule as rules
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            rule = rules.register_inner(self.db, lib.COMPANY, "a", "t")
+        for side in ("left", "right"):
+            plan = door(self.sheet(add(LEAF), spec=dict(SPEC, hinge=side)))
+            for part in plan["parts"]:
+                if not part["studs"]:
+                    self.assertNotIn("clamp", part)
+                    continue
+                self.assertTrue(part["clamp"]["pending"])
+                self.assertEqual(part["clamp"]["slot"], [16, 8])
+                self.assertEqual(inner.clamp_check(part, rule, None), "")
+                x = 58 if part["hand"] == "left" else 540
+                other = dict(name="支座", bounds=[x, 116, 399, x+2, 118, 401])
+                self.assertIn("第2处锁紧套筒", inner.clamp_check(part, rule, dict(parts=[other])))
+                other["bounds"][1] = 116.5
+                self.assertEqual(inner.clamp_check(part, rule, dict(parts=[other])), "")
+                self.assertIn("根部", inner.clamp_check(part, dict(rule, slot=[15,8], sideDatum=14), None))
+                self.assertIn("螺纹", inner.clamp_check(part, dict(rule, studLength=7), None))
+
     def test_priced_rows_once_unbound_studs_and_nuts(self):
         for steps in [(add(LEAF),), (add(LEFT), add(LEAF)), (add(LEAF), add(LEFT), add(RIGHT))]:
             result = self.sheet(*steps, spec=SPEC, units=3)

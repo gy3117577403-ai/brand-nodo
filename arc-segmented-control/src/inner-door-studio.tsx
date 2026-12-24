@@ -13,6 +13,7 @@ import {blank,contact} from "./fastening-layout";
 import {innerTravel} from "./inner-door-geometry";
 import {plan as controlPlan} from "./control-layout";
 import {offsetOf,postMeshIssue} from "./inner-post-rule";
+import {clampFit} from "./inner-post-fit";
 import {postRuleOf,type InnerPostRule,inner,innerAvailable,innerDefault,innerMount,partName,previewInner,type InnerConfig,type InnerView} from "./inner-door-layout";
 import type {Sheet} from "./bom-data";
 import "./inner-door.css";
@@ -107,6 +108,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   const visible=parts.filter(m=>mode!=="studs"||m.inner?.kind!=="leaf");
   const selected=visible.find(m=>m.material.code===target)??visible[0];
   const r=plan.postRule;
+  const post=plan.parts.find(p=>p.clamp),fit=post&&clampFit(post);
   const check=embedded&&(!postRuleOf(source)||r?.revision!==embedded.revision)?"请重新读取内门立柱规则。":"";
   const modelIssue=useMemo(()=>!loading&&!missing&&plan.fits?postMeshIssue(plan,assets):"",[loading,missing,plan,assets]);
   const issue=check||plan.issues[0]||modelIssue||(missing?"请核对内门组件的模型版次":parts.find(m=>m.issue)?.issue);
@@ -190,6 +192,13 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
               <small>模拟轴距柜前 {plan.pivot[1]} mm · 铰链及轴位待核</small>
               <small>内门 {cfg.recess} + 折边 {r.fold} + 间隙 {r.gap} + 孔位 {r.slotDepth}</small>
               <small>距柜底 {r.edge+r.postEnd} / {spec.height/2} / {spec.height-r.edge-r.postEnd} mm</small>
+              {post?.clamp&&fit&&<details><summary>M6 锁紧空间 · 试装待核</summary>
+                <small>焊钉根部 Ø{post.clamp.root} · 单侧余 {fit.root} mm</small>
+                <small>法兰 Ø{post.clamp.flange} · 侧隙 {fit.flange} mm</small>
+                <small>套筒 Ø{post.clamp.socket} · 侧隙 {fit.socket} mm</small>
+                <small>名义外露 {fit.projection} mm · 焊后啮合待核</small>
+                <small>先紧固立柱，再装铰链</small>
+              </details>}
               <details><summary>Z 形立柱 · {r.postDepth} × {r.postWidth} × {r.lip}</summary>
                 <small>图号 {r.drawing} · 规则 V{r.revision}。短折边朝门，长折边朝柜内。按展开图长圆孔 {r.slot.join(" × ")} mm 试装，成形图孔心相差 4 mm。</small>
               </details>

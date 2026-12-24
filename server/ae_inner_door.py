@@ -2,6 +2,7 @@
 Weld points are reference features only and never enter the cabinet hole list.
 """
 from decimal import Decimal, ROUND_HALF_UP
+from math import hypot
 
 from material_fittings import AE_PROFILE
 from mount_editions import move
@@ -36,6 +37,35 @@ def catalog_part(item):
 
 def intersects(a, b):
     return all(min(a[i+3], b[i+3]) > max(a[i], b[i])+.001 for i in range(3))
+
+
+def clamp_check(post, rule, interior):
+    """Check before hanging the leaf. Tool reach is swept up to withdrawal past the tip."""
+    # V1 registration fixes the slot and stud. Freeze the trial hardware separately
+    # so older engineering snapshots keep their original model and trial identity.
+    f = post["clamp"] = dict(P["clampTrial"], **{k: rule[k] for k in (
+        "studLength", "studDiameter", "slot", "sideDatum", "postEnd")})
+    left, t = post["hand"] == "left", post["gauge"]
+    _, y0, z0, _, y1, z1 = post["bounds"]
+    span, width = f["slot"]
+    for i, (x, y, z) in enumerate(post["studs"]):
+        label = ("左" if left else "右")+f"立柱第{i+1}处"
+        dz = abs(z - (z0+f["postEnd"], (z0+z1)/2, z1-f["postEnd"])[i])
+        dy = abs(y - (y1-f["sideDatum"]))
+        # Distance to the centre segment of the obround, including both round ends.
+        radius = width/2-hypot(max(0, dy-(span-width)/2), dz)
+        if radius <= max(f["studDiameter"], f["root"]+f["rootTolerance"])/2 or t <= f["rootHeight"]:
+            return label+"焊钉根部与长圆孔配合不足"
+        if (f["bearing"]-width)/2 <= dz or f["studLength"] < t+f["nutHeight"]:
+            return label+"法兰承压面或螺纹伸出不足"
+        if min(y-y0-t, y1-y, z-z0, z1-z) <= max(f["flange"], f["socket"])/2:
+            return label+"法兰或套筒与立柱边缘间隙不足"
+        start, end = sorted(x + (1 if left else -1)*d for d in (t, f["studLength"]+f["socketLength"]))
+        for obj in (interior or {}).get("parts", []):
+            a, b, c, A, B, C = obj["bounds"]
+            if start < A and end > a and hypot(max(b-y, y-B, 0), max(c-z, z-C, 0)) <= f["socket"]/2:
+                return label+"锁紧套筒受"+obj["name"]+"阻挡"
+    return ""
 
 
 def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None):
@@ -105,10 +135,17 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None):
             if any(intersects(b,part["bounds"]) for b in [bounds,*extra.get("supports",())]):
                 issue = row.get("name", row["code"])+"与"+part["name"]+"重叠"
                 break
+        part = dict(item=row["id"], code=row["code"], kind=kind, hand=hand, bounds=bounds, studs=studs,
+                    size=[span,h,reach], gauge=gauge if leaf else post.get("gauge",2), **extra)
+        clamp_issue = ""
+        if rule and not leaf:
+            clamp_issue = clamp_check(part, rule, interior)
+            if clamp_issue:
+                issues.append(clamp_issue)
         if issue:
             issues.append(issue)
-        parts.append(dict(item=row["id"], code=row["code"], kind=kind, hand=hand, bounds=bounds, studs=studs,
-                          size=[span,h,reach], gauge=gauge if leaf else post.get("gauge",2), issue=issue, **extra))
+        part["issue"] = issue or clamp_issue
+        parts.append(part)
     return dict(version=1, config=cfg, width=w, height=h, gauge=gauge, wrap=wrap, pivot=pivot, windows=windows,
                 complete=complete, fits=fits and 0 < gauge < P["fold"], parts=parts,
                 blocks=[b for b in blocks if b["face"] in ("left", "right")],
