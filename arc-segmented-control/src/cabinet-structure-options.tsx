@@ -5,7 +5,7 @@ import {Select} from "./arc/select/select";
 import {useDirectChoice,type DirectSource} from "./cabinet-direct-choice";
 import {Accordion} from "./arc/accordion/accordion";
 import {lockSet,rootsOf} from "./assembly-choices";
-import {structureItems,tubeId,pinId,braceId,stripId,doorId} from "./assembly-structure";
+import {structureItems,tubeId,pinId,braceId,stripId} from "./assembly-structure";
 import {foamId} from "./cabinet-foam";
 import {plateId} from "./cabinet-plate";
 import {useStructureChoices} from "./cabinet-selection-check";
@@ -41,18 +41,18 @@ function areaOf(id:string,code:string,name:string):Area{
   if(code===kit.strip)return "底板";
   if(code===kit.lamp)return "顶板";
   if(innerCodes.includes(code)||/内门/.test(name))return "内门组件";
-  if(id==="entry"||isBottomId(id)||id==="structure/bottom"||/底板|底盖板|进线板/.test(name))return "底板";
+  if(id==="entry"||isBottomId(id)||/底板|底盖板|进线板/.test(name))return "底板";
   if(code===outfitCodes.base||code===outfitCodes.cover||/底座/.test(name))return "底座";
-  if(id==="structure/top"||isRoof(code)||code===eyeCode||code===plateCode||/吊环|防雨顶|顶板/.test(name))return "顶板";
+  if(isRoof(code)||code===eyeCode||code===plateCode||/吊环|防雨顶|顶板/.test(name))return "顶板";
   if(wallCodes.includes(code)||/背板|壁挂|挂壁/.test(name))return "背板";
   if(id===plateId||/安装板/.test(name))return "安装板";
-  if([doorId,braceId,stripId,foamId,tubeId,pinId].includes(id)||lockSet(code)||/门|铰链|密封|锁|弯角|安装条|资料盒/.test(name))return "外门板";
+  if([braceId,stripId,foamId,tubeId,pinId].includes(id)||lockSet(code)||/门|铰链|密封|锁|弯角|安装条|资料盒/.test(name))return "外门板";
   return "围板";
 }
 const family=(o:Option)=>lockSet(o.code)?"门锁":/资料盒/.test(o.name)?"资料盒":
   o.entry?.bottom?"底盖板":rails[o.code]?"扩展轨":wallCodes.includes(o.code)?"壁挂件":isRoof(o.code)?"防雨顶":"";
 function priority(o:Option){
-  if([doorId,"structure/wrap","structure/top","structure/bottom",plateId].includes(o.id))return 0;
+  if(o.id===plateId)return 0;
   if(o.code==="30209000001"||o.code===outfitCodes.weld||o.code===outfitCodes.base)return 1;
   if(lockSet(o.code)||isRoof(o.code))return 2;
   if(o.id===braceId||o.code===eyeCode)return 3;
@@ -81,7 +81,8 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
   const extrasById=extras.filter((p):p is CabinetPart=>!!p);
   if(sheet){
     for(const r of structureItems(sheet)){
-      if((r.parent&&r.parent!==doorId)||r.id===pinId||r.id===tubeId)continue;
+      // Fixed panels belong to the assembly list. Only adjustable structure belongs in the picker.
+      if(r.id!==plateId&&r.id!==braceId&&r.id!==stripId)continue;
       put({id:r.id,code:"",name:r.name,stock:r.source==="标配",target:r.id,count:r.count,unit:r.unit});
     }
     const foam=sheet.linkage?.settings.foamRule;
