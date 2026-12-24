@@ -49,6 +49,7 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
   const scopes=pages.map(([value,label])=>({value,label,accessory:<span className="cp-total">{matches.filter(r=>inPickPage(r,value)).length}</span>}));
   const all=[["",available.length] as const,...counts];
   const scope=(key:string)=>{setPage(key as PickPage);category("");};
+  const sizeNotice=page==="candidate"&&(query||group)?matches.find(e=>e.category==="门提升器"&&e.state==="尺寸不符"&&(!group||e.category===group))?.reason:undefined;
   const alreadyInstalled=page==="candidate"&&matches.some(e=>e.installed&&(group?e.category===group:!!query));
   useEffect(()=>{if(list.current)list.current.scrollTop=0;},[page,query,group,grid]);
   useEffect(()=>{
@@ -159,7 +160,7 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
       <div className="cp-results" ref={list} aria-label="物料列表">
         <span className="cp-sr" role="status">{headline} · {group||"全部分类"} · {rows.length} 项</span>
         {!rows.length?<div className="cp-empty"><Search/>
-          <strong>{alreadyInstalled?"已装配，无需重复添加":query?"未找到匹配的物料":group?"「"+group+"」"+(page==="installed"?"暂无已装配件":"暂无本柜候选"):
+          <strong>{alreadyInstalled?"已装配，无需重复添加":sizeNotice?sizeNotice:query?"未找到匹配的物料":group?"「"+group+"」"+(page==="installed"?"暂无已装配件":"暂无本柜候选"):
             page==="confirmed"?"本柜暂无已人工确认的候选或已装件":page==="trial"?"本柜暂无试装通过的候选或已装件":page==="installed"?"本柜尚未添加"+(purchase?"采购件":"自制件"):"没有符合当前条件的物料"}</strong>
           {alreadyInstalled&&
             <button type="button" onClick={()=>setPage("installed")}>{group?"查看本类已装配件":"查看已装配件"} <ArrowRight size={15}/></button>}

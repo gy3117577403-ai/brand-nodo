@@ -24,7 +24,29 @@ export type Plan={innerGuide?:typeof profile.innerDoor.guide;sequence?:Sequence|
   pending:boolean;check:string;issues:string[];notes:string[];kits:{name:string;perUnit:number;unit:string}[]};
 export const hands=(s:Spec):Hand[]=>s.model==="AE-202"?["right","left"]:[s.hinge];
 export const singles=(s:Spec)=>s.model==="AE-101";
-export const recommends=(s:Spec)=>s.width>600||s.height>800;
+export const liftRule=profile.liftRule;
+export const liftAvailable=(s:Pick<Spec,"width"|"height">,r=liftRule)=>s.width>=r.minWidth||s.height>=r.minHeight;
+export const recommends=(s:Spec)=>liftAvailable(s);
+export function presetLift(q:Leaf,on:boolean,r=liftRule):Leaf{
+  const {liftX,rise,gap}=rule.leaf;
+  const clean={...q,compact:false,lift:on,liftR1:on};
+  // The old cam's roller parameter has a different range and meaning.
+  delete clean.roller;
+  return on?{...clean,liftX:r.edge,rise:r.bottom,gap:0}:{...clean,liftX,rise,gap};
+}
+// In the TS015 trial rise measures the fixing-hole row from the door bottom.
+// In historical configurations it denotes the old follower's absolute height.
+export function liftDatum(s:Spec,q:Leaf,r=liftRule){
+  const x=panelSize(s).width+2.5-q.liftX,row=r.doorEnd+q.rise;
+  const y=(s.gauge??2)+r.standOff+r.depth/2,low=row-r.drop,radius=r.wheel/2;
+  return {x,row,y,low,radius,axis:low+radius};
+}
+// Separate footprints keep a box beside the narrow roller clear of the wider
+// mounting plate. The second region includes the protruding axle fasteners.
+export function liftFootprint(q:Leaf,r=liftRule){
+  const h=r.height/2;
+  return [[q.rise,r.width/2,h],[q.rise-(r.drop+h)/2,r.wheel/2,(r.drop-h)/2]];
+}
 export const fixed=(n:number)=>Math.round(n*1e4)/1e4;
 export const stay=profile.stayRule;
 export const guidedLeaf=(q:Leaf,guide?:Plan["innerGuide"])=>guide&&q.stopR1?{...q,low:true,guideDrop:fit.guideDrop}:q;
@@ -99,8 +121,10 @@ export function lit(s:Spec,c:Settings,angles:Angles){
   }));
 }
 // The low shoe has its own follower. Keep the door mounting datum and the original cam travel.
-export const followerZ=(l:Leaf)=>l.compact?rule.compactLift.axis:l.rise;
+export const followerZ=(l:Leaf)=>l.liftR1?liftRule.doorEnd+l.rise-liftRule.drop+liftRule.wheel/2:
+  l.compact?rule.compactLift.axis:l.rise;
 export function liftStroke(s:Spec,l:Leaf,a:number){
+  if(l.liftR1)return 0; // No confirmed inclined seat or vertical travel.
   const distance=(panelSize(s).width+2.5-l.liftX-axisOf(s))*Math.sin(a*Math.PI/180);
   return Math.max(0,5-l.gap-Math.max(0,distance)/3);
 }
@@ -118,7 +142,7 @@ export function moved(cfg:Settings,s:Spec,spot:Spot,dx:number,dy:number):Setting
     const [lo,hi]=rule.limits[key];return Math.min(hi,Math.max(lo,Math.round(v*10)/10));
   };
   if(item==="light")return {...cfg,light:{...light,offset:bound("offset",light.offset+dx),at:fixed(Math.min(100,Math.max(0,light.at+dy*100/s.depth)))}};
-  if(item==="stop"&&cfg.leaves[index]?.stopR1)return cfg;
+  if(item==="stop"&&cfg.leaves[index]?.stopR1||item==="lift"&&cfg.leaves[index]?.liftR1)return cfg;
   const side=hands(s)[index],x=dx*spin(side);
   return {...cfg,leaves:cfg.leaves.map((q,i)=>i!==index?q:item==="stop"?
     {...q,pinStop:true,pivot:bound("pivot",q.pivot+x),
@@ -237,7 +261,22 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
         seat(title+"限位支座",X(axis+l.seat),l.back+4,h-top,l.saddle??24,24,l.down-top);
       }
     }
-    if(l.lift){
+    if(l.lift&&l.liftR1){
+      const r=liftRule,{x,y,low,radius,axis:wheel}=liftDatum(s,l,r);
+      const name=title+"提升器";
+      if(!liftAvailable(s,r))warn(name+"需柜宽 ≥ "+r.minWidth+" mm 或柜高 ≥ "+r.minHeight+" mm");
+      for(const [v,a,b] of liftFootprint(l,r))check(name,x,v+r.doorEnd,a,b);
+      if(y-radius<t-1e-5)warn(name+"滚轮与门板重叠");
+      // The hinge axis is vertical. Z is constant throughout the sweep. A wheel
+      // tangent to the highest return at closure moves off its front on opening.
+      if(low<r.frameTop-1e-5)warn(name+"滚轮与下框重叠");
+      else if(low>r.frameTop+1e-5||y<r.frameBand[0]||y>r.frameBand[1])notes.push(name+"滚轮与下框接触位置待核");
+      const foam=sheet?.linkage?.settings;
+      if(foam?.foam){
+        const {inset,radius:section}=foam.foamRule??foam;
+        if(Math.hypot(y-t,wheel-r.doorEnd-inset)<radius+section-1e-5)warn(name+"滚轮与下横发泡条重叠");
+      }
+    }else if(l.lift){
       check(title+"提升器",leaf+2.5-l.liftX,l.rise,16,18);
       if(l.gap>=5)warn(title+"提升器未搭接");
       const bottom=base?.panel.bottom??1.5;
@@ -333,6 +372,11 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
   });
   const result:Plan={config:requested,innerGuide,leaves,seats,pilots,issues,marks,notes,support,kits:[],pending:cfg.mark&&!!marks.length,check:""};
   if(innerGuide)result.kits=[{name:innerGuide.link,perUnit:1,unit:"套"},{name:innerGuide.name,perUnit:1,unit:"件"}];
+  const count=cfg.leaves.filter(q=>q.lift&&q.liftR1).length;
+  if(count){
+    result.kits.push({name:liftRule.name,perUnit:count*liftRule.perLeaf,unit:"件"});
+    notes.push("TS015 · "+liftRule.review.join("、")+"待核");
+  }
   if(search&&issues.length)return result;
   if(inner&&base&&seats.length){
     const travel=innerTravel(s,inner,sheet.fixingPlan?.interior,base.fastening?.ground??undefined,
@@ -346,7 +390,15 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     }
   }
   if(inner&&(!search||!issues.length)){
-    result.sequence=sequence(inner,s,cfg.leaves[0],leaves[0].limit,mechanism,movingBands({...s,structure:base},mounts));
+    const bands=movingBands({...s,structure:base},mounts),q=cfg.leaves[0];
+    if(q?.lift&&q.liftR1){
+      const r=liftRule,u=leaf-q.liftX;
+      for(const [v,a,b] of liftFootprint(q)){
+        const depth=r.standOff+(v===q.rise?r.depth:r.depth/2+r.wheel/2);
+        bands.push([u-a,u+a,v-b,v+b,depth,r.name]);
+      }
+    }
+    result.sequence=sequence(inner,s,q,leaves[0].limit,mechanism,bands);
     if(result.sequence?.issue)warn(result.sequence.issue);
   }
   result.pending&&=!issues.length;

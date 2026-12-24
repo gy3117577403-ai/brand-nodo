@@ -8,6 +8,7 @@ import { kindOf } from "./lock-pattern";
 import { lockRails } from "./door-brace";
 import { slot } from "./structure-layout";
 import { defaultMotion, rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
+import profile from "./ae-linkage.json" with {type:"json"};
 
 type Part={ref?:string;box:OBB;name:string;item?:Mount;panel?:Hand};
 export type Contact={inner?:number;id:string;other?:string;label:string;pose:Pose;spot?:[number,number,number];
@@ -270,6 +271,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
   const rails=core?.panels?.brace??core?.config.panels?.brace??
     lockRails(dual,kindOf(locks.find(m=>kindOf(m)))??"",core?.lockBraceRule,core?.doorBraceRule);
   const drive=panels&&transmission(panels.lock,h);
+  const liftLeaves=core?.controls?.config.leaves;
   for(const q of core?.controls?.seats??[]){
     const [x,y,z,X,Y,Z]=q.bounds;
     fixed.push({...part(q.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z),ref:controlRef(spec,q.name)});
@@ -325,6 +327,22 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
         for(const q of core?cabinet:inside)if(moving.box.intersectsOBB(q.box))
           {const hit=record(m.id,moving,q);if(hit)return hit;}
         obstacles.push(moving);
+      }
+      const index=Number(dual&&hand==="left"),lift=liftLeaves?.[index];
+      if(lift?.lift&&lift.liftR1){
+        // Keep the mounting plate separate from the deeper fork. During MS813
+        // release the tongue can pass behind the plate without hitting it.
+        const r=profile.liftRule,ref="control/lift/"+index;
+        const x=hand==="right"?lift.liftX:w-lift.liftX,back=t+r.standOff;
+        const axle=lift.rise-r.drop+r.wheel/2,y=back+r.depth/2;
+        const fork=r.tread+2*(1+r.thickness),top=lift.rise+r.height/2;
+        const add=(depth:number,z:number,width:number,span:number,height:number)=>{
+          obstacles.push(move({...part(r.name,x,depth,z,width,span,height),ref}));
+        };
+        add(back+r.thickness/2,lift.rise,r.width,r.thickness,r.height);
+        add(y+r.thickness/2,(top+axle-7)/2,fork,r.depth-r.thickness,top-axle+7);
+        add(y,axle,fork+12,10,10);
+        add(y,axle,r.tread,r.wheel,r.wheel);
       }
       if(panels){
         const moving:Part[]=[];

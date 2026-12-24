@@ -12,17 +12,18 @@ import {difference,editRow,isLock,lockLabel,lockMode,lockPatch,restoreRow,
   type Removal,type CabinetEditor} from "./assembly-choices";
 import type {PriceRecord} from "./price-library-api";
 
-import {presetStay} from "./control-layout";
+import {presetLift,presetStay} from "./control-layout";
 
 export type Operation=
   |{type:"stay"}
+  |{type:"lifter";index:number;name:string}
   |{type:"vent";index:number;name:string}
   |{type:"lock";variant?:string}
   |{type:"reset"|"foam"|"stock"|"noLock"}
   |{type:"remove"|"quantity"|"replace";row:BomRow;alternatives?:PriceRecord[]}
   |{type:"restore";entry:Removal};
 import {trialFixings} from "./fixing-layout";
-const titles={stay:"删除门限位器",lock:"选择门锁",vent:"删除通风件",noLock:"删除图纸锁",remove:"删除装配件",quantity:"调整数量",replace:"更换装配件",
+const titles={lifter:"删除门提升器",stay:"删除门限位器",lock:"选择门锁",vent:"删除通风件",noLock:"删除图纸锁",remove:"删除装配件",quantity:"调整数量",replace:"更换装配件",
   restore:"恢复此项",reset:"恢复整柜标配",foam:"发泡条",stock:"恢复标配门锁"};
 
 export function AssemblyActions({editor,action,sheet,records,variants,select,close,onDeleted,restoreLockFocus}:{
@@ -38,13 +39,19 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
   const type=action.type;
   const variant=type==="lock"?variants.find(v=>v.value===choice):undefined;
   const foam=!!sheet.linkage?.settings.foam;
-  const deleting=type==="stay"||type==="remove"||type==="noLock"||type==="vent"||type==="foam"&&foam;
+  const deleting=type==="lifter"||type==="stay"||type==="remove"||type==="noLock"||type==="vent"||type==="foam"&&foam;
   const removal=type==="remove"&&!!row&&isLock(row.code);
   const alt=type==="replace"?action.alternatives:undefined;
   function plan():Partial<CabinetDraft>|undefined{
     switch(action.type){
       case "reset":return {parts:[],positionPins:[],lockRules:{},fixingSettings:trialFixings(),hingeSettings:{hingeTop:57.5,hingeBottom:57.5,sides:"installed"},assemblyOptions:{reset:true}};
       case "noLock":return lockPatch(sheet,d,"none");
+      case "lifter":{
+        const core=sheet.structurePlan!,cfg=core.controls!.config;
+        if(!cfg.leaves[action.index]?.liftR1)return;
+        const controls={...cfg,approved:undefined,leaves:cfg.leaves.map((leaf,i)=>i===action.index?presetLift(leaf,false):leaf)};
+        return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),structure:{...core.config,controls}}};
+      }
       case "stay":{
         const core=sheet.structurePlan!,cfg=core.controls!.config;
         const controls={...cfg,approved:undefined,leaves:cfg.leaves.map(l=>l.stopR1?presetStay(l,false):l)};
@@ -95,7 +102,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
     (after?.lockPlan?.some(l=>l.check&&!l.confirmed)?"双门小方锁须由技术岗逐把核对锁舌搭接。":"")||
     after?.structurePlan?.panels?.issues[0]||
     after?.fixingPlan?.issues[0]||(after?.structurePlan?.panels?.pending.length?"图纸孔组需技术核对":"");
-  const target=type==="stay"?(sheet.spec.model==="AE-202"?"左右门限位器 2519.000":"门限位器 2519.000"):action.type==="vent"?action.name:type==="foam"?"发泡条":type==="noLock"?lockLabel(sheet):row?.name??"配件";
+  const target=action.type==="lifter"?action.name:type==="stay"?(sheet.spec.model==="AE-202"?"左右门限位器 2519.000":"门限位器 2519.000"):action.type==="vent"?action.name:type==="foam"?"发泡条":type==="noLock"?lockLabel(sheet):row?.name??"配件";
   const title=deleting?"删除 "+target+"？":type==="foam"?"恢复发泡条":titles[type];
   const summary=deleting?"只从本柜删除，原物料和价格保留。":row?.name??(type==="lock"?lockSummary(sheet):
     action.type==="restore"?action.entry.label:sheet.spec.model+" · "+sheet.spec.width+" × "+sheet.spec.height+" × "+sheet.spec.depth+" mm");
@@ -138,7 +145,8 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
             !after?<WorkProgress label="正在核对装配与开孔…" delayed />:<>
             <strong>本柜变化</strong>
             {type==="vent"&&<span>移除 {target} × 1 组</span>}
-            {delta.length?delta.map((v,i)=><span key={i}>{v}</span>):type!=="vent"&&<span>{type==="lock"?"锁型不变，更新选型方式并重置锁具定位":"更新本柜装配设置"}</span>}
+            {type==="lifter"&&!delta.length&&<span>移除 {target} × 1 件</span>}
+            {delta.length?delta.map((v,i)=><span key={i}>{v}</span>):type!=="lifter"&&type!=="vent"&&<span>{type==="lock"?"锁型不变，更新选型方式并重置锁具定位":"更新本柜装配设置"}</span>}
             {risk&&<p className="mat-warning">{risk}</p>}
             {d.holes.length>0&&<small>保留 {d.holes.length} 个手动孔</small>}
           </>}

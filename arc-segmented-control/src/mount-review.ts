@@ -93,6 +93,7 @@ const places:Partial<Record<NonNullable<Mount["hardware"]>,[string,string]>>={
 const subparts:Record<string,string>={
   "FJ.FYD.400.250.01":"防雨顶板 · 随焊接总成定位","FJ.FYD.400.250.02":"顶盖固定板 · 随焊接总成定位",
   "FJ.AE.DZ.500.100.250.01":"底座焊件 · 随底座总成定位","FJ.AE.DZ.500.100.250.02":"底座焊件 · 随底座总成定位",
+  "TS015F3D001":"门提升器 · 门内自由边下部",
   "2519.000":"门限位器 · 长槽臂与滑座配合","FJ.JP.XCZJ.30":"开关支架 · 随行程开关定位",
   "JN-ATT-009-LIGHT":"原长灯 · 需核对柜内净宽","JN-ATT-009-LIMIT":"行程开关 · 门控联动"
 };

@@ -18,7 +18,7 @@ import type {LinkSettings} from "./ae-linkage";
 import type {CabinetHole} from "./engineering-api";
 import type {Angles} from "./hinge-layout";
 import type {CameraMode} from "./control-rig";
-import {defaultSettings,presetStay,stay,plan,enabled,moved,lit,contact,recommends,rule,label,mechanism,liftStroke,reach,
+import {defaultSettings,presetStay,presetLift,liftAvailable,stay,plan,enabled,moved,lit,contact,rule,label,mechanism,liftStroke,reach,
   type Spot,type Item,type Settings,type Leaf,type Light} from "./control-layout";
 import "./control.css";
 
@@ -39,6 +39,9 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const core=source.structurePlan!,link=source.linkage!,dual=input.model==="AE-202";
   const spec=useMemo(()=>({...input,structure:core,gauge:core.gauge.door,hingeAxis:source.hingePlan?.axis}),[input,core,source.hingePlan?.axis]);
   const trialMax=previewLimit(spec,swing);
+  const lift=source.liftRule;
+  const canLift=!!lift&&liftAvailable(spec,lift);
+  const liftReason=!lift?"未匹配门提升器规则":canLift?"TS015 · 每扇 1 件":"柜宽 ≥ "+lift.minWidth+" 或柜高 ≥ "+lift.minHeight+" mm";
   const original=core.config.controls??defaultSettings(spec);
   const [cfg,set]=useState<Settings>(original),state=useRef(cfg);
   const history=useRef<Settings[]>([]),opener=useRef(document.activeElement);
@@ -140,9 +143,11 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const setup=()=>{
     const next=defaultSettings(spec,true);
     if(source.stayRule)next.leaves=next.leaves.map(l=>presetStay(l,true,source.stayRule));
+    next.leaves=next.leaves.map(l=>presetLift(l,canLift,lift));
     change(next);choose();pose({left:trialMax,right:trialMax});
   };
   const pan=(spot:Spot,dx:number,dy:number,first:boolean)=>{
+    if(spot.item==="lift"&&leaves[spot.index]?.liftR1)return;
     if(spot.item==="light"&&scene.support?.reuse||spot.item!=="light"&&!leaves[spot.index]?.[spot.item])return;
     if(mode==="detail")select(spot);
     change(moved(state.current,spec,spot,dx,dy),first);
@@ -181,7 +186,8 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   };
   const item=active?.item,applied=item&&(item==="light"?light.enabled:leaf[item]);
   const title=item?info[item][0]:"门控与照明";
-  const toggle=(item:Item,i:number,v:boolean)=>item==="light"?patchLight({enabled:v}):
+  const toggle=(item:Item,i:number,v:boolean,both=false)=>item==="light"?patchLight({enabled:v}):
+    item==="lift"?change({...cfg,leaves:leaves.map((q,j)=>both||j===i||v&&q.lift&&!q.liftR1?presetLift(q,v,lift):q)}):
     item==="stop"&&source.stayRule?change({...cfg,leaves:leaves.map((q,j)=>v||q.stopR1||i===j?presetStay(q,v,source.stayRule):q)}):patch(i,{[item]:v});
   const reason=scene.issues[0];
   const linkLight=leaves.some(v=>v.sensor);
@@ -191,7 +197,8 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const hint=(k:Item)=>{
     if(k==="light")return light.enabled?(light.original?"原长 987 mm":"短灯 "+light.length+" mm"):"短灯 / 原长灯";
     const names=leaves.flatMap((l,i)=>l[k]?[label(spec,scene.leaves[i].hand)]:[]);
-    if(!names.length)return k==="lift"&&recommends(spec)?"按柜体尺寸推荐":k==="stop"?"2519.000":k==="sensor"?"含开关支架":"选配";
+    if(!names.length)return k==="lift"?liftReason:k==="stop"?"2519.000":k==="sensor"?"含开关支架":"选配";
+    if(k==="lift"&&leaves.some(l=>l.lift&&l.liftR1))return (names.length===2?"双门":names[0])+" · TS015";
     if(k==="stop")return (names.length===2?"双门":names[0])+" · "+[...new Set(leaves.filter(l=>l.stop).map(q=>q.angle+"°"))].join(" / ");
     const states=leaves.flatMap((l,i)=>{
       const side=scene.leaves[i].hand;
@@ -206,7 +213,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const back=()=>choose();
   const showItem=(k:Item,add=false)=>{
     const i=k==="light"?0:Math.max(0,leaves.findIndex(l=>l[k]));
-    if(add&&editable){toggle(k,i,true);if(k!=="light")pose(closed);}
+    if(add&&editable){toggle(k,i,true,k==="lift");if(k!=="light")pose(closed);}
     choose({item:k,index:i});
   };
   const tryMove=()=>{
@@ -241,7 +248,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
               controls={{loaded,plan:scene,previous:preview?scene0:undefined,
                 swing:paired&&inner?{mode:"cabinet",angle:innerAngle,pivot:inner.pivot}:undefined,
                 mode:mode==="detail"&&!applied||mode==="marks"&&!scene.marks.length&&!pilots.length?"whole":mode,
-                active,drag:editable&&!proposal&&!(item==="stop"&&leaf.stopR1)?pan:undefined,motion:observe,forceLight:manualLight}}/>
+                active,drag:editable&&!proposal&&!(item==="stop"&&leaf.stopR1||item==="lift"&&leaf.liftR1)?pan:undefined,motion:observe,forceLight:manualLight}}/>
             {!proposal&&<Switch label="门控视图" items={options} active={mode} pick={go}/>}
             {lights}
           </div>
@@ -287,7 +294,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                 {devices.map(k=>{
                   const [name,Icon]=info[k];
                   const used=k==="light"?light.enabled:leaves.some(l=>l[k]);
-                  return <button type="button" key={k} disabled={!!proposal} aria-label={(used?"调整":editable?"添加":"查看")+name}
+                  return <button type="button" key={k} disabled={!!proposal||k==="lift"&&!used&&!canLift} aria-label={(used?"调整":editable?"添加":"查看")+name}
                     data-used={used} onClick={()=>showItem(k,!used)}>
                     <Icon/><span>{name}<small>{hint(k)}</small></span>{used||!editable?<ChevronRight/>:<Plus/>}</button>;
                 })}
@@ -300,11 +307,12 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
               {dual&&item!=="light"&&<Switch label="安装门扇" items={[["1","左门"],["0","右门"]]} active={String(index)}
                 pick={i=>choose({item,index:Number(i)})}/>}
               <fieldset disabled={!editable} key={item+index}>
-                <label className="panels-toggle"><input type="checkbox" checked={!!applied}
+                <label className="panels-toggle"><input type="checkbox" checked={!!applied} disabled={item==="lift"&&!applied&&!canLift}
                   onChange={e=>toggle(item,index,e.target.checked)}/>安装{title}</label>
+                {item==="lift"&&!applied&&!canLift&&<small className="panels-note">{liftReason}</small>}
                 {applied&&<small className="panels-note">{item==="stop"?leaf.stopR1?"2519.000 · 固定孔位、锁止配合待核":refs.stop?"2519.000 图纸模型 · 上座试装":"限位器示意":
                   item==="sensor"?[refs.sensor?"开关原模型":"开关示意",leaf.fit&&leaf.fit!=="jp"?bracketName(leaf):refs.bracket?"JP 图纸支架":"支架示意"].join(" · "):
-                  item==="lift"?"提升座与滚轮试装 · 不开孔":light.original&&refs.lamp?"原长灯模型 · 灯夹试装":"灯具示意 · 灯夹试装"}</small>}
+                  item==="lift"?leaf.liftR1&&lift?"TS015 · "+lift.review.join("、")+"待核":"提升座与滚轮试装 · 不开孔":light.original&&refs.lamp?"原长灯模型 · 灯夹试装":"灯具示意 · 灯夹试装"}</small>}
                 {applied&&item==="stop"&&leaf.stopR1&&<>
                   <label>上框距铰链侧<span>{stay.side} mm</span></label>
                   <label>开门限位<span>{leaf.angle}°</span></label>
@@ -326,7 +334,14 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                   {field("门销距轴","pivot")}{field("支座距轴","seat")}{field("支座进深","back")}{field("距柜顶",leaf.low?"guideDrop":"down")}
                   {field("上支座宽","saddle")}
                 </>}
-                {applied&&item==="lift"&&<>
+                {applied&&item==="lift"&&leaf.liftR1&&lift&&<>
+                  <label>中心距自由边<span>{leaf.liftX} mm</span></label>
+                  <label>孔排距门底<span>{leaf.rise} mm</span></label>
+                  <label>距门内面<span>{lift.standOff} mm · 试装</span></label>
+                  <label>安装孔<span>2 × Ø{lift.bore} · 孔距 {lift.pitch} mm</span></label>
+                  <label>孔排至轮底<span>{lift.drop} mm</span></label>
+                </>}
+                {applied&&item==="lift"&&!leaf.liftR1&&<>
                   {!dual&&<Switch label="提升座" items={[["standard","原斜座"],["compact","低矮座 · 试装"]]}
                     active={leaf.compact?"compact":"standard"} pick={v=>patch(index,{compact:v==="compact"})}/>}
                   {leaf.compact&&<small>下置滚轮轴高 {rule.compactLift.axis} mm · 待核价 · 不开孔</small>}
@@ -361,9 +376,9 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                   <div className="device-state">{linkLight?"任一开关释放即亮灯":"常亮 · 添加行程开关可联动"}
                     <small>{light.original?"原长仅核对空间":"短灯为可调示意"} · 单列待核价</small></div>
                 </>}
-                {dual&&item!=="light"&&!(item==="stop"&&source.stayRule)&&editable&&<button type="button" className="core-go" onClick={()=>{
+                {dual&&item!=="light"&&item!=="lift"&&!(item==="stop"&&source.stayRule)&&editable&&<button type="button" className="core-go" onClick={()=>{
                   const keys=item==="stop"?["stop","stopR1","low","pinStop","pivot","back","down","seat","angle"] as const:
-                    item==="lift"?["lift","liftX","gap","rise"] as const:["sensor","sense","press","trip","travel"] as const;
+                    ["sensor","sense","press","trip","travel"] as const;
                   patch(1-index,Object.fromEntries(keys.map(k=>[k,leaf[k]])));
                 }}>同步到{index===1?"右门":"左门"}</button>}
               </fieldset>

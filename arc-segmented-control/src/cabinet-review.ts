@@ -12,7 +12,7 @@ import {transmission,keepers} from "./panel-layout";
 import {innerTravel,transverseParts} from "./inner-door-geometry";
 import {clampFit} from "./inner-post-fit";
 import {drop,switchZ} from "./door-motion";
-import {guidedLeaf,limitAngles} from "./control-layout";
+import {guidedLeaf,liftDatum,liftRule,limitAngles,outer} from "./control-layout";
 import {advance,closed,defaultMotion,goalPose} from "./lock-motion";
 import {hingeTravel} from "./hinge-travel";
 import {classifyContacts} from "./fit-check";
@@ -98,7 +98,10 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
   for(const [i,q] of (l?.config.leaves??[]).entries()){
     const face=dual&&i===0?"door_right":"door",width=sizing(s).leaf[0];
     if(q.stop)add("定位",face,"限位门销",q.pivot+axisOf(s)-2.5,mm(h-drop(guidedLeaf(q,l?.innerGuide))-3),"门销中心");
-    if(q.lift)add("定位",face,"提升器",width-q.liftX,q.rise-3,"滚轮基准");
+    if(q.lift&&q.liftR1){
+      const r=sheet.liftRule??liftRule;
+      for(const side of [-1,1])add("定位",face,r.name,width-q.liftX+side*r.pitch/2,q.rise,"安装孔中心 · 固定方式待核");
+    }else if(q.lift)add("定位",face,"提升器",width-q.liftX,q.rise-3,"滚轮基准");
     if(q.sensor)add("定位",face,"行程开关触点",q.sense-2.5,mm(switchZ(h,c?.panel.top??1.5,q)-3),"关门触点");
   }
   for(const seat of l?.seats??[]){
@@ -169,6 +172,23 @@ function overlap(a:Operation,b:Operation){
   return round?Math.hypot(Math.max(0,x),Math.max(0,y))<=round+1e-6:x<=1e-6&&y<=1e-6;
 }
 
+// Intersect a vertical ray with the actual CAD surface at the closed wheel's
+// contact point. A bounding box alone would also count a gap or a seam relief.
+function bottomHeight(model:MeshData,x:number,y:number){
+  const bottom=model.parts.find(part=>part.id==="bottom");
+  if(!bottom?.vertices||!bottom.triangles)return;
+  let highest=-Infinity;
+  for(const [i,j,k] of bottom.triangles){
+    const a=bottom.vertices[i],b=bottom.vertices[j],c=bottom.vertices[k];
+    const u=b[0]-a[0],v=b[1]-a[1],U=c[0]-a[0],V=c[1]-a[1],det=u*V-v*U;
+    if(Math.abs(det)<1e-10)continue;
+    const s=((x-a[0])*V-(y-a[1])*U)/det,t=((y-a[1])*u-(x-a[0])*v)/det;
+    if(Math.min(s,t,1-s-t)<-1e-8)continue;
+    highest=Math.max(highest,a[2]+s*(b[2]-a[2])+t*(c[2]-a[2]));
+  }
+  if(Number.isFinite(highest))return highest;
+}
+
 export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cabinet?:MeshData){
   const {spec:s,mounts,checks}=plan,{structurePlan:c,fixingPlan:f,hingePlan:hp}=sheet;
   const p=c?.panels,l=c?.controls,e=c?.entry,a=c?.fastening,inner=f?.innerDoor,dual=s.model==="AE-202";
@@ -183,8 +203,14 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
   }
   for(const q of [c,p,l,a,e,f,inner,f?.crossbars])for(const msg of q?.issues??[])report("干涉",msg);
   l?.config.leaves.forEach((q,i)=>{
-    if(!q.stop||!q.stopR1)return;
     const title=dual?(l.leaves[i].hand==="left"?"左门":"右门"):"门板";
+    if(q.lift&&q.liftR1&&cabinet){
+      const {x,y,low}=liftDatum(s,q,sheet.liftRule??liftRule);
+      const z=bottomHeight(cabinet,outer(s,l.leaves[i].hand,x),y);
+      if(z==null||low>z+1e-4)report("待核",title+"提升器滚轮与下框接触位置待核","control/lift/"+i);
+      else if(low<z-1e-4)report("干涉",title+"提升器滚轮与下框重叠","control/lift/"+i);
+    }
+    if(!q.stop||!q.stopR1)return;
     const issue=stayHeaderIssue(dual,c?.panel.top??1.5,drop(guidedLeaf(q,l.innerGuide)),q.back,s.height,cabinet,l.innerGuide);
     if(issue)report("干涉",title+issue,"control/stop/"+i);
   });

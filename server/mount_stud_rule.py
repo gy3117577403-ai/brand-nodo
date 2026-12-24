@@ -270,6 +270,24 @@ def register_outer_door(db, company, actor, now):
     return _register_structure(db, company, actor, now, rule, outer_door_registered)
 
 
+def door_lift_registered(db, company):
+    return _structure_rule(db, company, AE_PROFILE["liftRule"], "门提升器 TS015")
+
+
+def register_door_lift(db, company, actor, now):
+    rule = AE_PROFILE["liftRule"]
+    rows = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND archived=0 AND kind='auxiliary'", (company,))
+    match = [m for raw, in rows if (m := json.loads(raw)).get("code") == rule["code"]]
+    need(len(match) == 1 and match[0].get("modelCode") == rule["code"] and match[0].get("mesh")
+         and match[0].get("version") == rule["modelVersion"] and match[0].get("asset") == "ae-ts015-v1"
+         and rule["scopes"] == AE_PROFILE["outerDoorRule"]["scopes"]
+         and rule["perLeaf"] == 1 and rule["pending"] and rule["pitch"] + rule["bore"] < rule["width"]
+         and rule["bottom"] + rule["doorEnd"] - rule["drop"] == rule["frameTop"]
+         and rule["depth"] / 2 + rule["standOff"] > rule["wheel"] / 2,
+         "请核对 TS015 门提升器的规格、滚轮位置与装配规则。", 409)
+    return _register_structure(db, company, actor, now, rule, door_lift_registered)
+
+
 def stay_registered(db, company):
     return _structure_rule(db, company, AE_PROFILE["stayRule"], "门限位器 2519.000")
 
