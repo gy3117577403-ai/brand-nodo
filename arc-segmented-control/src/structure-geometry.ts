@@ -1,4 +1,5 @@
 import * as T from "three";
+import {sheetMetal,sheetBend} from "./sheet-finish";
 import {doubleHeaderDrop} from "./header-section";
 import {RoundedBoxGeometry} from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type {Spec,Size} from "./fitting-layout";
@@ -70,7 +71,7 @@ export function mounting(root:T.Group,s:Spec,p:Structure,pull=0){
     }
   }
   if(cross.length)root.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(cross),new T.LineBasicMaterial({color:"#8245cb"})));
-  const mesh=solid(root,press(profile,t),[left,back,base],steel,"mount",.54);
+  const mesh=sheetMetal(solid(root,press(profile,t),[left,back,base],steel,"mount",.54),"z");
   mesh.rotation.x=Math.PI/2;
   if(!folded)return;
   const edge=new T.Shape();
@@ -79,7 +80,7 @@ export function mounting(root:T.Group,s:Spec,p:Structure,pull=0){
   edge.absarc(r,-r,1,Math.PI,Math.PI/2,true);edge.closePath();
   for(const side of [0,1]){
     const geo=press(edge,h-2*c);
-    const lip=solid(root,geo,[left+side*w,back,base+c],"#7e9cae","mount",.55);
+    const lip=sheetBend(solid(root,geo,[left+side*w,back,base+c],"#7e9cae","mount",.55));
     if(side)lip.scale.x=-1;
   }
 }

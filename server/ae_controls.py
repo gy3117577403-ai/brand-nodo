@@ -15,6 +15,8 @@ from workspace_common import encoded, need
 
 PROFILE = AE_PROFILE["controls"]
 STAY = AE_PROFILE["stayRule"]
+LEGACY_STAY = dict(STAY, revision=1, perLeaf=1)
+LEGACY_STAY.pop("ends")
 LIFT = AE_PROFILE["liftRule"]
 HEADER = AE_PROFILE["headerFit"]
 INNER_GUIDE = AE_PROFILE["innerDoor"]["guide"]
@@ -25,7 +27,9 @@ class StayInterference(ValueError):
     """A generated top must clear the moving pin as well as the slotted arm."""
 
 
-def header_issue(dual, thickness, leaf, points=None, height=0, guide=None):
+def header_issue(dual, thickness, leaf, points=None, height=0, guide=None, end="top"):
+    upper = end == "top"
+    frame, seat_issue = ("上框", "限位器上座与顶板折弯干涉") if upper else ("下框", "限位器下座与底板折弯干涉")
     pin = (motion.FIT["guideDrop"] if guide else leaf["down"]) - HEADER["stayPinRise"]
     seat = leaf["back"] - (guide["depth"]/2 if guide else HEADER["staySeatHalf"])
     ceiling = thickness if guide else STAY["top"] - HEADER["staySeatTopOffset"]
@@ -33,18 +37,18 @@ def header_issue(dual, thickness, leaf, points=None, height=0, guide=None):
     if points is not None:
         # Same coordinates as the browser. Only the front return is relevant.
         limit = FRONT + HEADER["crownRadius"]
-        edge = [(y, height-z) for _, y, z in points if y <= limit + eps]
+        edge = [(y, height-z if upper else z) for _, y, z in points if y <= limit + eps]
         if not edge:
-            return "缺少上框截面，无法核对门限位器"
+            return "缺少"+frame+"截面，无法核对门限位器"
         drop = max(z for _, z in edge)
         if any(y > seat+eps and ceiling+eps < z < ceiling+HEADER["staySeatHeight"]-eps for y, z in edge):
-            return "限位器上座与顶板折弯干涉"
+            return seat_issue
     else:
         drop = HEADER["doubleDrop"] if dual else HEADER["bendCenter"] + HEADER["returnRadius"] + thickness
     if drop > pin + eps:
-        return "门限位器开合与上框折边干涉"
+        return "门限位器开合与"+frame+"折边干涉"
     if thickness > 2 or FRONT + thickness > seat + eps or thickness > ceiling + eps:
-        return "限位器上座与顶板折弯干涉"
+        return seat_issue
     return ""
 
 
@@ -55,18 +59,19 @@ def verify_stay_header(model, request):
     for i, leaf in enumerate(leaves):
         if not (leaf.get("stop") and leaf.get("stopR1")):
             continue
-        top = next((p for p in model["parts"] if p.get("id") == "top"), None)
-        if not top or not top.get("vertices"):
-            raise StayInterference("缺少顶板模型，无法核对门限位器。")
-        vertices = top["vertices"]
-        if not isinstance(vertices[0], (list, tuple)):
-            vertices = zip(*[iter(vertices)] * 3)
         dual = len(leaves) == 2
-        error = header_issue(dual, top.get("thickness") or core["panel"]["top"], leaf,
-                             vertices, model["dimensions"]["height"], controls.get("innerGuide"))
-        if error:
-            title = ("右门" if i == 0 else "左门") if dual else "门板"
-            raise StayInterference(title + error + "，请复核上框与限位器。")
+        for end in motion.stay_ends(leaf):
+            cap = next((p for p in model["parts"] if p.get("id") == end), None)
+            if not cap or not cap.get("vertices"):
+                raise StayInterference("缺少"+("顶板" if end=="top" else "底板")+"模型，无法核对门限位器。")
+            vertices = cap["vertices"]
+            if not isinstance(vertices[0], (list, tuple)):
+                vertices = zip(*[iter(vertices)] * 3)
+            error = header_issue(dual, cap.get("thickness") or core["panel"][end], leaf,
+                                 vertices, model["dimensions"]["height"], controls.get("innerGuide"), end)
+            if error:
+                title = ("右门" if i == 0 else "左门") if dual else "门板"
+                raise StayInterference(title + error + "，请复核柜框与限位器。")
 
 
 def stay_coordinates(rule):
@@ -106,6 +111,10 @@ def options(raw):
             need(out["lift"] and not out.get("compact") and "roller" not in out and out["gap"] == 0
                  and out["liftX"] == LIFT["edge"] and out["rise"] == LIFT["bottom"],
                  "请重新选择 TS015 门提升器，核对孔排与门边定位。")
+        if kind=="leaf" and ("stopTop" in out or "stopBottom" in out):
+            need({"stopTop","stopBottom"} <= out.keys()
+                 and (out["stopTop"] or out["stopBottom"]) == bool(out.get("stopR1")) == out["stop"],
+                 "请核对门限位器上下安装位置。")
         if kind=="leaf" and out.get("stopR1"):
             need(out.get("stop") and not out.get("low") and out.get("pinStop")
                  and all(out[k]==v for k,v in stay_coordinates(STAY).items()),"请重新选择 2519.000 门限位器。")
@@ -238,14 +247,15 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 issue(owner+"种焊点与顶板孔 "+hole["id"]+" 重叠")
         marks.append(dict(owner=owner,x=round(x,4),y=round(y,4),u=u,v=v))
 
-    # All top obstacles and welds share the physical (outside left, front) frame.
+    # Both panel faces and welds share the physical (outside left, front) frame.
     blocks=ae_interior.obstacles(spec,manual,wrap,fixture.get("stations",()),fixture.get("outfit"))
-    def reserve(name,x,y,a,b,height,ignore=()):
-        bounds=[x-a/2,y-b/2,h-top-height,x+a/2,y+b/2,h-top]
+    def reserve(name,x,y,a,b,height,ignore=(),end="top"):
+        z = h-top-height if end=="top" else core["panel"]["bottom"]
+        bounds=[x-a/2,y-b/2,z,x+a/2,y+b/2,z+height]
         if bounds[0]<wrap or bounds[3]>w-wrap or bounds[1]<20 or bounds[4]>d-(ae_rails.RULE["rear"] if name=="灯用扩展轨" else 26):
-            issue(name+"超出顶部净空")
+            issue(name+("超出顶部净空" if end=="top" else "超出底部净空"))
         for k in blocks:
-            if k["face"]=="top" and abs(k["u"]-x)<(a+k["a"])/2 and abs(k["y"]-y)<(b+k["b"])/2:
+            if k["face"]==end and abs(k["u"]-x)<(a+k["a"])/2 and abs(k["y"]-y)<(b+k["b"])/2:
                 issue(name+"与"+k["title"]+"重叠")
         for key in ("interior","innerDoor","crossbars"):
             for p in fixture.get(key,{}).get("parts",[]):
@@ -304,16 +314,21 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 issue(title+f"限位槽行程不足，最多 {limit:g}°")
             trial=q.get("stopR1")
             if trial:
-                need(sheet.get("stayRule")==STAY,"请先登记 2519.000 试装规则。",409)
+                rule = sheet.get("stayRule")
+                need(rule==STAY or rule==LEGACY_STAY and not q.get("stopBottom"),
+                     "请先登记 2519.000 试装规则。",409)
                 limit=min(limit,STAY["angle"])
-                check(title+"限位座",axis+q["pivot"]+4,h-down-20,23,17,True)
+                for end in motion.stay_ends(q):
+                    upper=end=="top"
+                    check(title+("限位座" if upper else "下限位座"),axis+q["pivot"]+4,
+                          h-down-20 if upper else down+20,23,17,True)
+                    error=header_issue(dual,core["panel"][end],q,guide=guide,end=end)
+                    if error:
+                        issue(title+error)
                 if abs(brace["inset"]-STAY["braceInset"])>.01:
                     issue(title+"限位座与铰链侧弯角件孔位不符")
                 if abs(axis-STAY["axis"])>.001 or abs(arm(q,t,q["angle"],front)-STAY["slot"][1])>.5:
                     issue(title+"限位臂无法对准 90° 止位孔")
-                error=header_issue(dual,top,q,guide=guide)
-                if error:
-                    issue(title+error)
             elif q.get("low"):
                 need(not dual, "低矮导向座仅用于单门。")
                 check(title+"限位座",axis+q["pivot"]+4,h-down-20,23,17)
@@ -326,20 +341,23 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 issue(title+"限位支座超出柜内")
             if not trial and q["pivot"]<52 and any(abs(h-down-z)<41 for z in sheet.get("hingePlan",{}).get("levels",())):
                 issue(title+"限位座靠近铰链")
-            if trial and guide:
+            if trial:
                 sx,sy=X(STAY["side"]),q["back"]
-                depth=down+guide["pinDrop"]-top
-                reserve(title+"限位支座",sx,sy,guide["width"],guide["depth"],depth)
-                seat(title+"限位支座",sx,sy,h-top,guide["width"],guide["depth"],depth)
-                mounts[guide["link"]]+=1
-                mounts[guide["name"]]+=1
-                notes.append("2519.000 · 低矮导向座、固定孔位及锁止配合待核")
-            elif trial:
-                sx,sy=X(STAY["side"]),q["back"]
-                reserve(title+"限位支座",sx,sy,15,15,down+8.5-top)
-                seat(title+"限位支座",sx,sy,h-(STAY["top"]-6),15,15,down+8.5-(STAY["top"]-6))
-                mounts[STAY["name"]]+=STAY["perLeaf"]
-                note="2519.000 · 固定孔位、锁止配合待核"
+                a,b=(guide["width"],guide["depth"]) if guide else (15,15)
+                reach_z=down+(guide["pinDrop"] if guide else 8.5)
+                for end in motion.stay_ends(q):
+                    upper=end=="top"
+                    name=title+("限位支座" if upper else "下限位支座")
+                    gauge=core["panel"][end]
+                    offset=gauge if guide else STAY["top"]-HEADER["staySeatTopOffset"]
+                    reserve(name,sx,sy,a,b,reach_z-gauge,end=end)
+                    seat(name,sx,sy,h-offset if upper else reach_z,a,b,reach_z-offset)
+                    if guide:
+                        mounts[guide["link"]]+=1
+                        mounts[guide["name"]]+=1
+                    else:
+                        mounts[STAY["name"]]+=1
+                note="2519.000 · "+("低矮导向座、固定孔位及" if guide else "固定孔位、")+"锁止配合待核"
                 if note not in notes:
                     notes.append(note)
             elif q.get("low"):
@@ -512,23 +530,29 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
             continue
         right=side["hand"]=="right"
         title=("右门" if right else "左门") if dual else "门板"
-        z=h-motion.drop(q)
-        swept=[]
-        for name,(x0,y0,z0,x1,y1,z1) in clearances:
-            if z0-2<=z<=z1+2 and name!=title+"限位支座":
-                g=motion.GAP if q.get("low") else 0
-                swept.append((name,(w-x1 if right else x0)-g,y0-g,(w-x0 if right else x1)+g,y1+g))
-        for part in interior:
-            if not part.get("bounds"):
-                continue
-            x0,y0,z0,x1,y1,z1=part["bounds"]
-            if z0-2<=z<=z1+2:
-                swept.append((part["name"],w-x1 if right else x0,y0,w-x0 if right else x1,y1))
-        if any(abs(z-level)<26 for level in sheet.get("hingePlan",{}).get("levels",())):
-            swept.append(("铰链",0,-3,23,34))
-        fault=sweep(q,t,side["limit"],width,d,wrap,swept,(axis,front))
-        if fault:
-            issue(title+fault)
+        for end in motion.stay_ends(q):
+            if end=="bottom":
+                name_prefix=title+"下"
+                z=motion.drop(q)
+            else:
+                name_prefix=title
+                z=h-motion.drop(q)
+            swept=[]
+            for name,(x0,y0,z0,x1,y1,z1) in clearances:
+                if z0-2<=z<=z1+2 and name!=name_prefix+"限位支座":
+                    g=motion.GAP if q.get("low") else 0
+                    swept.append((name,(w-x1 if right else x0)-g,y0-g,(w-x0 if right else x1)+g,y1+g))
+            for part in interior:
+                if not part.get("bounds"):
+                    continue
+                x0,y0,z0,x1,y1,z1=part["bounds"]
+                if z0-2<=z<=z1+2:
+                    swept.append((part["name"],w-x1 if right else x0,y0,w-x0 if right else x1,y1))
+            if any(abs(z-level)<26 for level in sheet.get("hingePlan",{}).get("levels",())):
+                swept.append(("铰链",0,-3,23,34))
+            fault=sweep(q,t,side["limit"],width,d,wrap,swept,(axis,front))
+            if fault:
+                issue(name_prefix+fault)
     for part in fixture.get("crossbars",{}).get("parts",[]):
         for bounds in part.get("supports",()):
             for seat_part in seats:
@@ -573,7 +597,8 @@ def describe(data):
     for leaf,geometry in zip(cfg["leaves"],data["leaves"]):
         actions=[]
         if leaf.get("stopR1"):
-            actions.append(f"2519.000 · 上框距铰链侧 {STAY['side']} mm · {leaf['angle']:g}° · 固定孔位、锁止配合待核")
+            position="".join("上" if e=="top" else "下" for e in motion.stay_ends(leaf))
+            actions.append(f"2519.000 · {position}框距铰链侧 {STAY['side']} mm · {leaf['angle']:g}° · 固定孔位、锁止配合待核")
         elif leaf["stop"]:
             actions.append(("低矮导向座 " if leaf.get("low") else "")+
                            "限位 {angle:g}° 轴距 {pivot:g} 支座 {seat:g}/{back:g} 距顶 {down:g}".format(**dict(leaf,down=motion.drop(leaf))))

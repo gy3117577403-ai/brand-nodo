@@ -1,4 +1,5 @@
 import * as T from "three";
+import {sheetMetal,sheetBend} from "./sheet-finish";
 import {RoundedBoxGeometry} from "three/addons/geometries/RoundedBoxGeometry.js";
 import {piercedPanel} from "./fitting-panel";
 import {innerBend,cornerRadius} from "./assembly-mass";
@@ -36,7 +37,7 @@ export function frame(s:Spec,face:Face){
 export function wrapPanel(parent:T.Group,s:Spec,f:Face,t:number,color:string){
   const rows=[...s.structure?.panels?.holes??[],...s.bodyCuts??[]].filter(h=>h.face===f);
   const surf=frame(s,f),{width,height}=span(s,f);
-  const m=solid(surf,piercedPanel(width,height,t,false,rows),color,0,0,0,true);
+  const m=sheetMetal(solid(surf,piercedPanel(width,height,t,false,rows),color,0,0,0,true),"-y");
   surf.userData.surface=m.userData.surface=physical(s,f);
   parent.add(surf);
 }
@@ -67,8 +68,8 @@ export function doorStrips(parent:T.Object3D,s:Spec,face:Face){
     for(let j=0;j<plan.count;j++)
       q.holes.push(new T.Path().absarc(plan.first+j*r.pitch,0,r.bore/2,0,Math.PI*2,true));
     const geo=new T.ExtrudeGeometry(q,{depth:t,bevelEnabled:false,curveSegments:16});
-    solid(row,geo.rotateX(Math.PI/2),"#819eaa",0,0,0,true);
-    for(const k of [-1,1])block(row,L-2*r.relief,r.depth-t,t,"#708b99",L/2,-(r.depth+t)/2,k*(w-t)/2);
+    sheetMetal(solid(row,geo.rotateX(Math.PI/2),"#819eaa",0,0,0,true),"y");
+    for(const k of [-1,1])sheetBend(block(row,L-2*r.relief,r.depth-t,t,"#708b99",L/2,-(r.depth+t)/2,k*(w-t)/2));
     parent.add(row);
   }
 }
@@ -101,7 +102,7 @@ export function braces(parent:T.Object3D,s:Spec,cfg:PanelSettings,active="",inva
         q.holes.push(new T.Path().absarc(half+r.holeOffset,hole.v,(hole.type==="circle"?hole.diameter:r.bore)/2,0,Math.PI*2,true));
       const geo=new T.ExtrudeGeometry(q,{depth:g,bevelEnabled:false,curveSegments:20});
       geo.rotateX(Math.PI/2);
-      solid(root,geo,front?paint:active[0]==="b"?"#254959":"#627583",0,front?r.depth:g,0,true);
+      sheetMetal(solid(root,geo,front?paint:active[0]==="b"?"#254959":"#627583",0,front?r.depth:g,0,true),front?"y":"-y");
     };
     leaf(false);
     const web=new T.Shape();
@@ -112,7 +113,7 @@ export function braces(parent:T.Object3D,s:Spec,cfg:PanelSettings,active="",inva
     web.absarc(outer,r.depth-outer,innerBend,Math.PI/2,Math.PI,false);
     web.lineTo(g,outer);web.absarc(outer,outer,innerBend,Math.PI,Math.PI*1.5,false);
     web.closePath();
-    solid(root,new T.ExtrudeGeometry(web,{depth:length,bevelEnabled:false,curveSegments:14}),paint,0,0,0);
+    sheetBend(solid(root,new T.ExtrudeGeometry(web,{depth:length,bevelEnabled:false,curveSegments:14}),paint,0,0,0));
     leaf(true);
     parent.add(root);
   }

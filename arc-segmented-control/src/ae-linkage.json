@@ -13,9 +13,19 @@
     "wheel":30,"tread":10,"thickness":2,"trialDimensions":["wheel","tread","thickness","standOff"],
     "pending":true,"review":["提升斜座","固定方式","实际提升量"]
   },
+  "stayClevis": [
+    {"part":"固定座顶面","z":[-7,-3],"outline":[[-15,-11],[15,-11],[5.2,3],[2,6],[-2,6],[-5.2,3]]},
+    {"part":"固定座下折面","z":[-39,-35],"outline":[[-15,-11],[15,-11],[4,-1],[-4,-1]]},
+    {"part":"固定座","z":[-39,-3],"outline":[[-17,-11],[17,-11],[17,-9],[-17,-9]]},
+    {"part":"折弯连接边","z":[-35,-7],"outline":[[-19,-25],[-17,-25],[-17,-10],[-19,-10]]},
+    {"part":"折弯连接边","z":[-35,-7],"outline":[[17,-23],[19,-23],[19,-10],[17,-10]]},
+    {"part":"挂耳","z":[-35,-7],"outline":[[19,-25],[27,-25],[27,-23],[19,-23]]},
+    {"part":"支点销","z":[-7.7,2.3],"radius":3},
+    {"part":"垫片","z":[-3,-1.7],"radius":5.5}
+  ],
   "stayRule": {
-    "family":"ae/door/stay","revision":1,"scopes":["AE-101:left","AE-101:right","AE-202"],
-    "code":"2519.000","name":"门限位器 2519.000","modelVersion":2,"perLeaf":1,
+    "family":"ae/door/stay","revision":2,"scopes":["AE-101:left","AE-101:right","AE-202"],
+    "code":"2519.000","name":"门限位器 2519.000","modelVersion":2,"perLeaf":2,"ends":["top","bottom"],
     "side":150.6,"top":8.6,"hole":6.5,"angle":90,"blockY":29,"drop":25.7,
     "pivotX":44.5,"pivotY":26,"axis":9.05,"arm":150,"width":18,"gauge":3,
     "slot":[24,134],"slotWidth":8,"detent":12,"pin":7,"braceInset":31,
@@ -142,7 +152,7 @@
     "jointFit":{"clearance":3,"transferDrop":26,"blade":1.5,"guideDrop":25.1,"sideReach":210},
     "slot":[24,120],"axisY":8.5,"pinY":25,"switchHoles":50,"lightSize":[987,116,50],
     "compactLift":{"axis":22,"seatHead":5},
-    "fittings":{"leaf":{"saddle":24,"roller":7,"pad":0,"offsetY":0,"fixedStroke":0,"fit":"jp","pinSwitch":false,"pinStop":false,"stopR1":false,"liftR1":false,"low":false,"guideDrop":25.1,"compact":false},"light":{"clip":0,"drop":4}},
+    "fittings":{"leaf":{"saddle":24,"roller":7,"pad":0,"offsetY":0,"fixedStroke":0,"fit":"jp","pinSwitch":false,"pinStop":false,"stopR1":false,"stopTop":false,"stopBottom":false,"liftR1":false,"low":false,"guideDrop":25.1,"compact":false},"light":{"clip":0,"drop":4}},
     "limits":{"fixedStroke":[0,2500],"guideDrop":[24.5,28],"offsetY":[0,120],"saddle":[20,60],"roller":[5,9],"pad":[0,6],"clip":[0,1800],"drop":[2,40],"angle":[45,147.6],"pivot":[35,240],"seat":[24,220],"back":[32,250],"down":[52,1800],
       "liftX":[35,1800],"rise":[26,800],"gap":[0,8],"sense":[42,2500],"press":[-5,10],"trip":[0.1,8],"travel":[0.5,10],
       "length":[100,2000],"offset":[-2500,2500],"at":[0,100]}

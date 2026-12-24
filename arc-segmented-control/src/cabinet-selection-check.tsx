@@ -26,7 +26,7 @@ import type {Directory} from "./mount-directory-data";
 import {measureRoof} from "./cabinet-measure";
 import {difference,isLock} from "./assembly-choices";
 import {tubeId,pinId} from "./assembly-structure";
-import {liftIds,purchasePatch,type LiftSide} from "./purchase-selection";
+import {liftIds,purchasePatch,stayIds,stayPositions,type LiftSide} from "./purchase-selection";
 import {useRegister,forItem} from "./assembly-register";
 import {chosenProof,proof} from "./assembly-evidence";
 import {materialsChanged} from "./material-management";
@@ -116,7 +116,7 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
 }
 
 export type Change = Partial<CabinetDraft>;
-export type TestInput={liftSide?:LiftSide;plateEdit?:import("./structure-layout").Core;stripRows?:number[][];wallDirection?:WallDirection;jointTube?:25|21.2|"auto";restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
+export type TestInput={liftSide?:LiftSide;stayPoints?:string[];plateEdit?:import("./structure-layout").Core;stripRows?:number[][];wallDirection?:WallDirection;jointTube?:25|21.2|"auto";restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
 type Result={swing?:{limit:number;warning:string};change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[];roof?:RoofRules};
 export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
   const {entry:{p},qty,records}=input;
@@ -209,12 +209,14 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   }else if(input.entry.stay){
     const r=input.entry.stay,core=sheet.structurePlan,c=core?.controls;
     const parts=c?.kits.filter(k=>k.name===(c.innerGuide?.link??r.name));
-    if(c?.innerGuide&&(!sheet.fixingPlan?.innerDoor?.complete||qty!==1||
-       c.kits.filter(k=>k.name===c.innerGuide?.name&&k.perUnit===1).length!==1||c.kits.some(k=>k.name===r.name)))
+    const ids=stayIds(c?.config.leaves),expected=input.stayPoints??stayPositions(after.model==="AE-202").map(p=>p.id);
+    if(c?.innerGuide&&(!sheet.fixingPlan?.innerDoor?.complete||
+       c.kits.filter(k=>k.name===c.innerGuide?.name&&k.perUnit===qty).length!==1||c.kits.some(k=>k.name===r.name)))
       problems.add("请核对内门与低矮导向座的联动用量。");
     if(!c||sheet.stayRule?.revision!==r.revision||selected||installed.length||
-       c.config.leaves.length!==qty||c.config.leaves.some(v=>!v.stopR1||!v.stop||v.angle!==r.angle)||
-       c.leaves.some(v=>v.limit!==r.angle)||parts?.length!==1||parts[0].perUnit!==qty)
+       ids.length!==qty||expected.length!==qty||ids.some(id=>!expected.includes(id))||
+       c.config.leaves.some((v,i)=>v.stopR1&&(!v.stop||v.angle!==r.angle||c.leaves[i]?.limit!==r.angle))||
+       parts?.length!==1||parts[0].perUnit!==qty)
       problems.add("门限位器版次、限位角度或套数与门扇不符。");
     for(const reason of [...core?.issues??[],...c?.issues??[],...sheet.fixingPlan?.issues??[]])problems.add(reason);
     advice.add(r.pending.join("、")+"待核，不自动开孔。");
@@ -346,7 +348,7 @@ async function check(input:TestInput,signal:AbortSignal) {
     change={};
   }else if(entry.p.kind==="auxiliary"){
     if(!input.baseline)throw Error("尚未取得本柜采购件清单。");
-    change=entry.lift&&entry.installed?{}:purchasePatch(draft,input.baseline,entry,qty,replaceId,input.jointTube,input.liftSide);
+    change=entry.lift&&entry.installed?{}:purchasePatch(draft,input.baseline,entry,qty,replaceId,input.jointTube,input.liftSide,input.stayPoints);
   }else if(entry.foam){
     change=foamPatch(draft,entry.foam,input.restoreFoam);
   }else if(entry.plate){
@@ -397,7 +399,7 @@ export function useCabinetCheck(input?:TestInput){
   },[input,attempt]);
   const current=job?.input===input?job:undefined;
   const adjusting=!!input&&job?.input.entry===input.entry&&job.input.source.draft===input.source.draft&&
-    (!!input.entry.lifter&&job.input.liftSide!==input.liftSide||!!input.entry.plate&&job.input.plateEdit!==input.plateEdit||!!input.entry.strip&&job.input.stripRows!==input.stripRows||!!input.entry.wall&&job.input.wallDirection!==input.wallDirection||!!input.entry.joint&&job.input.jointTube!==input.jointTube||!!input.postDraft&&job.input.postDraft!==input.postDraft||!!input.entry.brace&&job.input.braceEdit!==input.braceEdit);
+    (!!input.entry.lifter&&job.input.liftSide!==input.liftSide||!!input.entry.stay&&job.input.stayPoints!==input.stayPoints||!!input.entry.plate&&job.input.plateEdit!==input.plateEdit||!!input.entry.strip&&job.input.stripRows!==input.stripRows||!!input.entry.wall&&job.input.wallDirection!==input.wallDirection||!!input.entry.joint&&job.input.jointTube!==input.jointTube||!!input.postDraft&&job.input.postDraft!==input.postDraft||!!input.entry.brace&&job.input.braceEdit!==input.braceEdit);
   const display=adjusting?job:current;
   const mesh=useAssemblyMeshes(display?.result?.plan.mounts??[]);
   const missing=current?.result?.plan.mounts.find(m=>mesh.errors[m.material.id]);
@@ -466,7 +468,7 @@ export function CabinetTest({test,input,field,measure,railChange,railIndex}:{rai
   const points=input.entry.strip?sheet.structurePlan?.panels?.strips?.points:undefined;
   const pair=input.entry.strip&&sheet.spec.model==="AE-202";
   const side=pair&&points?.some(p=>p.face===leaf)?leaf:undefined;
-  const ids=input.entry.lifter?liftIds(input.source.draft,input.liftSide??"both"):input.entry.stay?Array.from({length:input.qty},(_,i)=>"control/stop/"+i):input.entry.strip?(side?points!.flatMap((item,i)=>item.face===side?[stripId+"#"+i]:[]):[stripId]):input.entry.joint&&!picked?[tubeId,pinId,...target.map(m=>m.id)]:input.entry.foam?["foam"]:ruler?target.map(m=>m.id):picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
+  const ids=input.entry.lifter?liftIds(input.source.draft,input.liftSide??"both"):input.entry.stay?stayIds(sheet.structurePlan?.controls?.config.leaves):input.entry.strip?(side?points!.flatMap((item,i)=>item.face===side?[stripId+"#"+i]:[]):[stripId]):input.entry.joint&&!picked?[tubeId,pinId,...target.map(m=>m.id)]:input.entry.foam?["foam"]:ruler?target.map(m=>m.id):picked?[picked.id]:conflicts.length?conflicts:target.map(m=>m.id);
   const selected=plan.mounts.find(m=>m.id===ids[0]);
   const inside=!!selected && (selected.inner||selected.crossbar || selected.rule.side==="inside"&&!selected.outfit&&!selected.fix);
   const locate=()=>{
@@ -508,7 +510,7 @@ export function CabinetTest({test,input,field,measure,railChange,railIndex}:{rai
       {pair&&(["door","door_right"] as const).map(face=><button key={face} type="button" aria-pressed={side===face}
         disabled={!points?.some(p=>p.face===face)} onClick={()=>{seeLeaf(face);setDoor(true);locate();}}>{face==="door"?"左门":"右门"}</button>)}
       {pair&&<button type="button" aria-pressed={!side} onClick={()=>{seeLeaf(undefined);setDoor(true);locate();}}>整柜</button>}
-      {!pair&&!input.entry.brace&&!input.spaceOnly&&<button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={input.entry.strip?!sheet.structurePlan?.panels?.strips:!input.entry.lifter&&!input.entry.foam&&!input.entry.bottom&&!conflicts.length&&!target.length}>
+      {!pair&&!input.entry.brace&&!input.spaceOnly&&<button type="button" onClick={()=>{pick("");setDoor(undefined);locate();}} disabled={input.entry.strip?!sheet.structurePlan?.panels?.strips:!input.entry.lifter&&!input.entry.stay&&!input.entry.foam&&!input.entry.bottom&&!conflicts.length&&!target.length}>
         <Focus/>{conflicts.length?"定位冲突":field?"定位":"定位选件"}</button>}
       <button type="button" onClick={()=>xray(!transparent)} aria-pressed={transparent}><Eye/>透视</button>
       {field&&<button type="button" onClick={()=>{pick("");measure?.();}}>整柜</button>}

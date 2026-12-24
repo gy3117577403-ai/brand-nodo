@@ -17,6 +17,11 @@ export const innerCodes=Object.values(inner.codes);
 export type InnerKind=keyof typeof inner.codes;
 export type InnerConfig={hand:Hand;recess:number;axis:number;pivot:number};
 export const innerDefault=inner.defaults as InnerConfig;
+export const innerLock={half:20.1/2,radius:11.25};
+// All coordinates and hand choices are defined from in front of the cabinet.
+export const innerLockX=(w:number,hand:Hand)=>hand==="left"?w-inner.lockEdge:inner.lockEdge;
+export const initialInner=(spec:Spec,paired?:boolean):InnerConfig=>paired
+  ?{...innerDefault,hand:spec.hinge==="left"?"right":"left"}:innerDefault;
 export type Bounds=[number,number,number,number,number,number];
 export type InnerPart={ground?:import("./fastening-layout").Contact;kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string;section?:string;supports?:Bounds[];clamp?:Clamp};
 export type InnerPlan={version:number;config:InnerConfig;complete:boolean;fits:boolean;gauge:number;width:number;height:number;
@@ -49,7 +54,7 @@ export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?
   const [ww,wh]=inner.window;
   const windows=Array.from({length:4},(_,i)=>[mm((width-ww)/2),mm(height-inner.windowTop-wh-i*inner.pitch),ww,wh]);
   const fits=width>=inner.minLeaf[0]&&height>=inner.minLeaf[1]&&gauge>0&&gauge<fold&&
-    windows.every(([x,y])=>x>=inner.lockEdge+10.01||y>height/2+10.01||y+wh<height/2-10.01);
+    windows.every(([x,y])=>x>=inner.lockEdge+innerLock.half||y>height/2+innerLock.half||y+wh<height/2-innerLock.half);
   const issues:string[]=[],parts:InnerPart[]=[],blocks=prior?.blocks??[];
   if(!fits)issues.push("内门空间不足，请核对四窗、锁孔和折边");
   if(front<24||seat+postDepth>s.depth-27.5)issues.push("内门超出前框与安装板之间的可用深度");

@@ -202,7 +202,7 @@ base.traverseVisible(o=>{
     const data=n.userData;
     if(data.pick!=null)tag=data.pick;
     if(data.control?.item==="lift"&&n.name===sheet.liftRule?.code)return;
-    if(data.control)tag=data.control.item+"/"+data.control.index;
+    if(data.control)tag=data.control.item+"/"+data.control.index+(data.control.end==="bottom"?"/bottom":"");
     if(data.entry!=null)tag="entry/"+data.entry;
     n=n.parent;
   }

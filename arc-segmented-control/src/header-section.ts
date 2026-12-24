@@ -34,24 +34,29 @@ export function headerSection(t:number){
 // The whole moving linkage passes under the front return. Its pivot pin
 // is higher than the arm. The fixed block bears on the rear of the web.
 export function stayHeaderIssue(dual:boolean,t:number,down:number,back:number,
-                                height:number,cabinet?:MeshData,guide?:typeof profile.innerDoor.guide){
+                                height:number,cabinet?:MeshData,guide?:typeof profile.innerDoor.guide,
+                                end:"top"|"bottom"="top"){
+  const upper=end==="top";
+  const cap=cabinet?.parts.find(p=>p.id===end);
+  t=cap?.thickness??t;
+  const seatIssue=upper?"限位器上座与顶板折弯干涉":"限位器下座与底板折弯干涉";
+  const armIssue=upper?"门限位器开合与上框折边干涉":"门限位器开合与下框折边干涉";
   const front=back-(guide?guide.depth/2:fit.staySeatHalf),seatTop=guide?t:profile.stayRule.top-fit.staySeatTopOffset;
   const pinTop=down-fit.stayPinRise;
   const eps=1e-4;
   if(cabinet){
-    const cap=cabinet.parts.find(p=>p.id==="top");
     const points=cap?.vertices?.filter(([,y])=>y<=headerTangent+eps);
-    if(!points?.length)return "缺少顶板模型，无法核对门限位器";
-    t=cap?.thickness??t;
+    if(!points?.length)return upper?"缺少顶板模型，无法核对门限位器":"缺少底板模型，无法核对门限位器";
+    const distance=(z:number)=>upper?height-z:z;
     // Read the archived solid itself, not the nominal flange dimension.
-    if(points.some(([,y,z])=>y>front+eps&&height-z>seatTop+eps&&height-z<seatTop+fit.staySeatHeight-eps))
-      return "限位器上座与顶板折弯干涉";
-    if(points.some(([,,z])=>height-z>pinTop+eps))
-      return "门限位器开合与上框折边干涉";
+    if(points.some(([,y,z])=>y>front+eps&&distance(z)>seatTop+eps&&distance(z)<seatTop+fit.staySeatHeight-eps))
+      return seatIssue;
+    if(points.some(([,,z])=>distance(z)>pinTop+eps))
+      return armIssue;
   }else{
     const drop=dual?doubleHeaderDrop:Math.max(...headerSection(t).flatMap(p=>[p.outer[1],p.inner[1]]));
-    if(drop>pinTop+eps)return "门限位器开合与上框折边干涉";
+    if(drop>pinTop+eps)return armIssue;
   }
-  if(t>2||headerFront+t>front+eps||t>seatTop+eps)return "限位器上座与顶板折弯干涉";
+  if(t>2||headerFront+t>front+eps||t>seatTop+eps)return seatIssue;
   return "";
 }

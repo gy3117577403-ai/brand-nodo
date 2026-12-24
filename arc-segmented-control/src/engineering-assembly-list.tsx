@@ -1,5 +1,7 @@
+import {detach} from "./assembly-removal";
 import {plateId} from "./cabinet-plate";
 import {hostTitle} from "./mount-parents";
+import {stayPositions,stayIds} from "./purchase-selection";
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {ContextMenu} from "@base-ui/react/context-menu";
 import * as Menu from "@radix-ui/react-dropdown-menu";
@@ -209,8 +211,15 @@ export function AssemblyList(p:Props){
   const fit=p.fit;
   const control=sheet.structurePlan?.controls?.config;
   const controls=new Set<string>();
+  const positions=stayPositions(loops===2);
+  const selectedStays=stayIds(control?.leaves);
+  const stayLeaves=control?.leaves??d?.fixingSettings?.structure?.controls?.leaves??sheet.structurePlan?.config.controls?.leaves;
+  const removedStays=stayLeaves?.some(l=>l.stopTop!=null||l.stopBottom!=null)?
+    positions.filter(pos=>!selectedStays.includes(pos.id)):[];
   control?.leaves.forEach((leaf,i)=>{
-    for(const kind of ["stop","sensor","lift"] as const)if(leaf[kind])controls.add("control/"+kind+"/"+i);
+    if(leaf.stopR1)for(const pos of positions)if(pos.index===i&&selectedStays.includes(pos.id))controls.add(pos.id);
+    if(leaf.stop&&!leaf.stopR1)controls.add("control/stop/"+i);
+    for(const kind of ["sensor","lift"] as const)if(leaf[kind])controls.add("control/"+kind+"/"+i);
   });
   if(control?.light.enabled)controls.add("control/light/0");
   for(const id of controls){
@@ -218,9 +227,13 @@ export function AssemblyList(p:Props){
     const lifter=device==="lift"&&control?.leaves[+index]?.liftR1?sheet.liftRule:undefined;
     const stay=device==="stop"&&control?.leaves[+index]?.stopR1?sheet.stayRule:undefined;
     const guide=stay&&sheet.structurePlan?.controls?.innerGuide;
+    const position=stay&&positions.find(pos=>pos.id===id);
     const label=lifter?.name??guide?.link??stay?.name??({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
-    if(label)entries.push({id,target:id,name:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:lifter||stay?"手动":"试装",qty:lifter?"1 件":stay?"1 套":"1",parts:[]});
-    if(guide)entries.push({id:"stay-guide",target:"stay-guide",name:guide.name,source:"联动",qty:"1 件",parts:[],related:true,risk:"试装定位待核"});
+    if(label)entries.push({id,target:id,name:position?position.label+" · "+label:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:lifter||stay?"手动":"试装",qty:lifter?"1 件":stay?"1 套":"1",parts:[]});
+    if(guide&&position){
+      const key=position.end==="bottom"?"stay-guide/bottom":"stay-guide";
+      entries.push({id:key,target:key,name:position.label+" · "+guide.name,source:"联动",qty:"1 件",parts:[],related:true,risk:"试装定位待核"});
+    }
   }
   for(const structure of p.structure){
     const {id,name,source,count,unit}=structure;
@@ -261,12 +274,14 @@ export function AssemblyList(p:Props){
     {label:mode==="solo"?"还原":"隔离",run:()=>modeTo(mode==="solo"?"normal":"solo")}
   ];
   function viewActions(e:Entry){
-    if(e.id==="stay-guide")return tools;
+    if(e.id.startsWith("stay-guide"))return tools;
     return fit.active||e.structure||e.target.startsWith("control/")||e.parts.length||e.vent||e.id==="diagram"||e.id==="foam-lap"||e.id==="foam"&&!e.risk?tools:[];
   }
   function editActions(e:Entry):Action[]{
     const result:Action[]=[];
     const add=(label:string,run:()=>void,danger?:boolean)=>result.push({label,run,danger});
+    const removal=mayEdit&&d?detach(sheet,d,e.id,e.source,e.row):undefined;
+    if(removal)add("删除",()=>ask({type:"detach",name:e.name,...removal}),true);
     if(e.id===tubeId&&sheet.hingePlan?.joint&&mayEdit){
       add("调整管长",()=>editor.replace(tubeId));
       if(sheet.hingePlan.joint.manual)add("恢复标配",()=>editor.replace(tubeId,true));
@@ -280,7 +295,8 @@ export function AssemblyList(p:Props){
       if(mayEdit&&control.leaves.length===2)add("调整门扇",()=>fit.edit(e.target));
       if(mayEdit)add("删除",()=>ask({type:"lifter",index:+e.target.split("/")[2],name:e.name}),true);
     }else if(e.target.startsWith("control/stop/")&&control?.leaves[+e.target.split("/")[2]]?.stopR1){
-      if(mayEdit)add("删除",()=>ask({type:"stay"}),true);
+      const pos=positions.find(p=>p.id===e.id);
+      if(mayEdit&&pos)add("删除",()=>ask({type:"stay",index:pos.index,end:pos.end,name:e.name}),true);
     }else if(e.target.startsWith("control/"))add(mayEdit?"调整位置":"查看设置",()=>fit.edit(e.target));
     if(e.lock&&mayEdit)add("更换锁型",()=>ask({type:"lock"}));
     if(e.ventIndex!=null){
@@ -316,7 +332,7 @@ export function AssemblyList(p:Props){
     if(e.related&&rowLock&&e.parts[0]?.direction&&mayEdit)add("随大锁更换",()=>ask({type:"lock"}));
     if(mayEdit&&e.lock&&e.custom)add("恢复标配",()=>ask({type:"stock"}));
     if(mayEdit&&!e.lock&&!e.related&&edited)add("恢复标配",()=>ask({type:"restore",entry:edited}));
-    if(!e.related&&(mayEdit||explicit))add("删除",()=>ask({type:"remove",row:r}),true);
+    if(!removal&&!e.related&&(mayEdit||explicit))add("删除",()=>ask({type:"remove",row:r}),true);
     return result;
   }
 
@@ -395,8 +411,13 @@ export function AssemblyList(p:Props){
       })}
       {!entries.length&&<p>当前柜体没有装配件</p>}
       {p.retry}
-      {mayEdit&&(removed.length>0||!foam||missingLock)&&<details className="asm-removed">
+      {mayEdit&&(removed.length>0||removedStays.length>0||!foam||missingLock)&&<details className="asm-removed">
         <summary>已删除或停用</summary>
+        {removedStays.map(({id,index,end,label})=>{
+          const name=label+" · 门限位器 2519.000";
+          return <div key={id}><span>{name}</span><button type="button" aria-label={"恢复"+name}
+            onClick={()=>ask({type:"stay",index,end,name,restore:true})}>恢复</button></div>;
+        })}
         {removed.map(a=><div key={a.id}><span>{records.find(r=>r.id===a.id)?.name??a.label}</span>
           <button type="button" onClick={()=>ask({type:"restore",entry:a})}>恢复</button></div>)}
         {!foam&&<div><span>发泡条</span><button type="button" onClick={()=>ask({type:"foam"})}>恢复</button></div>}
@@ -457,7 +478,7 @@ export function AssemblyList(p:Props){
       </>}
       {entry.risk&&<div className="asm-risk" role="status">{entry.risk}</div>}
       {row&&localRoof(row)&&<div className="asm-pair"><span>装配范围</span><span>仅本柜试装</span></div>}
-      {entry.id==="stay-guide"&&sheet.stayRule&&sheet.structurePlan?.controls?.innerGuide&&<div>
+      {entry.id.startsWith("stay-guide")&&sheet.stayRule&&sheet.structurePlan?.controls?.innerGuide&&<div>
         <div className="asm-pair"><span>距铰链侧</span><span>{sheet.stayRule.side} mm</span></div>
         <div className="asm-pair"><span>座宽 × 深</span><span>{sheet.structurePlan.controls.innerGuide.width} × {sheet.structurePlan.controls.innerGuide.depth} mm</span></div>
         <div className="asm-pair"><span>固定与锁止</span><span>试装待核</span></div>
@@ -471,7 +492,7 @@ export function AssemblyList(p:Props){
         <div className="asm-pair"><span>孔排至轮底</span><span>{lift.drop} mm</span></div>
         <div className="asm-pair"><span>{lift.review.join("、")}</span><span>待核</span></div>
       </div>:entry.target.startsWith("control/stop/")&&sheet.stayRule&&sheet.structurePlan?.controls?.config.leaves[+entry.target.split("/")[2]]?.stopR1?<div>
-        <div className="asm-pair"><span>上框距铰链侧</span><span>{sheet.stayRule.side} mm</span></div>
+        <div className="asm-pair"><span>{entry.target.endsWith("/bottom")?"下框":"上框"}距铰链侧</span><span>{sheet.stayRule.side} mm</span></div>
         <div className="asm-pair"><span>开门限位</span><span>{sheet.stayRule.angle}°</span></div>
         <div className="asm-pair"><span>长槽 / 止位孔</span><span>{sheet.stayRule.slotWidth} / Ø{sheet.stayRule.detent} mm</span></div>
         <div className="asm-pair"><span>固定孔位、锁止配合</span><span>待核</span></div>

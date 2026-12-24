@@ -1,4 +1,5 @@
 import {useFitReview} from "./fit-review";
+import {stayIds} from "./purchase-selection";
 import {usePlacement,PositionTools,boxRule} from "./ae-position";
 import {positionRule} from "./fitting-layout";
 import {useWork} from "./ae-workflow";
@@ -151,7 +152,10 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     (editing ? page==="hinges"?mounts.find(m=>m.hardware==="hinge"):page==="seal"?mounts.find(m=>m.hardware==="seal"):lock : undefined) ??
     mounts.find(m=>m.profile==="box" && !m.issue) ?? mounts.find(m=>m.profile==="lock") ?? mounts[0];
   const showHinge=!!hp&&(editing?page==="hinges":isJoint(selected)&&(!group||!!engineering));
-  const ids=structural||onVent||key.startsWith("control/")?[key]:onDiagram?["diagram"]:showFoam?[onFoam?key:"foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
+  const stays=stayIds(devices?.config.leaves);
+  const isStay=(face:string)=>stays.includes(face)||!!devices?.innerGuide&&face.startsWith("stay-guide")&&stays.includes(face.replace("stay-guide","control/stop/0"));
+  const stay=isStay(key);
+  const ids=structural||onVent||stay||key.startsWith("control/")?[key]:onDiagram?["diagram"]:showFoam?[onFoam?key:"foam"]:!selected?[]:group?mounts.filter(m=>m.material.id===selected.material.id).map(m=>m.id):[selected.id];
   const inspection=engineering?{ids,focus,locate,hover,minimized,through:mode==="through",isolate:mode==="solo"}:undefined;
   const currentHinge=showHinge ? mounts.find(m=>m.hardware==="hinge"&&m.index===selected?.index)
     ?? mounts.find(m=>m.hardware==="hinge") : undefined;
@@ -159,8 +163,8 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const hingeProblem=motion.values().next().value;
   const renderMounts=motion.size?mounts.map(m=>motion.has(m.id)?{...m,collision:true}:m):mounts;
   const lifter=key.startsWith("control/lift/")&&devices?.config.leaves[+key.split("/")[2]]?.liftR1;
-  useEffect(()=>setDoor(undefined),[selected?.id,selected?.rule.side,spec.model,showFoam,lifter?key:""]);
-  const inside=!!lifter || showFoam || !!selected?.crossbar || !!selected?.inner || selected?.rule.side==="inside" && !selected.outfit && !selected.fix && selected.hardware!=="ring";
+  useEffect(()=>setDoor(undefined),[selected?.id,selected?.rule.side,spec.model,showFoam,lifter||stay?key:""]);
+  const inside=!!lifter || stay || showFoam || !!selected?.crossbar || !!selected?.inner || selected?.rule.side==="inside" && !selected.outfit && !selected.fix && selected.hardware!=="ring";
   const outfit=sheet.fixingPlan?.outfit;
   const external=!!selected?.outfit&&!!outfit&&!editing;
   const pinnedFix=!!selected?.fix?.wallSeat||!!sheet.fixingPlan?.liftingRule&&selected?.fix?.kind==="ring";
@@ -202,7 +206,6 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   });
   useEffect(()=>{
     if(!engineering||refreshing||status)return;
-    const stay=key.startsWith("control/stop/")&&devices?.config.leaves[+key.split("/")[2]]?.stopR1;
     if(key&&!stay&&!lifter&&!structural&&!(key==="entry"&&entry?.standard)&&!workflow?.fixing?.fit&&!onDiagram&&!onVent&&!onFoam&&!key.startsWith("row/")&&!mounts.some(m=>m.id===key)){
       pick("");
     }else if(onFoam&&!foam||key.startsWith("row/")&&!sheet.rows.some(r=>"row/"+r.id===key))pick("");
@@ -237,7 +240,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const roots=sheet.rows.filter(r=>!r.depth);
   const trouble=(m:Mount)=>errors[m.material.id]||m.issue||m.outfit?.warning||motion.get(m.id)||rodNote(m.rod);
   const formedCount=entry?.standard&&!entry.issues.length?entry.plates.length:0;
-  const stayCount=devices?.config.leaves.filter(l=>l.stopR1).length??0;
+  const stayCount=stays.length*(devices?.innerGuide?2:1);
   const lifterCount=devices?.config.leaves.filter(l=>l.lift&&l.liftR1).length??0;
   const placed=mounts.filter(m=>!m.issue&&assets[m.material.id]).length+formedCount+stayCount+lifterCount;
   const reviewCount=mounts.filter(trouble).length+checks.length+Number(!!foam?.issue);
@@ -488,7 +491,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           onFace={face=>{
             if(fit.active)return;
             if(face.startsWith("entry/")&&canCore&&!refreshing){showFloor(+face.split("/")[1]);return;}
-            if(engineering&&face.startsWith("control/lift/")&&devices?.config.leaves[+face.split("/")[2]]?.liftR1){pick(face);return;}
+            if(engineering&&(isStay(face)||face.startsWith("control/lift/")&&devices?.config.leaves[+face.split("/")[2]]?.liftR1)){pick(face);return;}
             if(face.startsWith("control/")&&canCore&&!refreshing){showControls(face);return;}
             if(face.startsWith("panel/")&&canCore&&!refreshing){showPanels(true);return;}
             const m=mounts.find(m=>m.fix?.face===face);if(m&&!editing)pick(m.id);

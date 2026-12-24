@@ -7,13 +7,14 @@ import {projectHandles} from "./review-handles";
 import {isStructure,structureGroup,braceId,stripId} from "./assembly-structure";
 import { selectionPass, type Inspection } from "./assembly-highlight";
 import {buildRig,focusPoint,type Library,type ControlScene} from "./control-rig";
-import {enabled,limitAngles,spin,type Spot} from "./control-layout";
+import {enabled,limitAngles,spin,controlId,type Spot} from "./control-layout";
 import {trialObject,type TrialOverlay} from "./reference-trial";
 import {useControlAssets} from "./control-assets";
 import {crossFrame,crossMarkers} from "./crossbar-geometry";
 import type {CrossMode} from "./crossbar-layout";
 import type {InnerView} from "./inner-door-layout";
 import {placeInner} from "./inner-door-geometry";
+import {hasSheetFinish,sheetFinish} from "./sheet-finish";
 import {insideMarkers,insidePlane,insideShell,type InsideView} from "./interior-geometry";
 import {side,atFace} from "./interior-layout";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -115,7 +116,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const originals=new Map<string,()=>void>();
   // The same rule can yield a different solid on a resized cabinet or parent.
   // Include the resolved segments and local overlay, not only the saved inputs.
-  const shape=(m:Mount)=>m.pose?.profile?JSON.stringify([m.material.fitting?.datum,m.pose.profile.stretch,
+  const shape=(m:Mount)=>m.siteInner?JSON.stringify([m.siteInner,m.material.fitting?.datum]):m.pose?.profile?JSON.stringify([m.material.fitting?.datum,m.pose.profile.stretch,
     m.pose.profile.u,m.pose.profile.v,m.pose.rect,m.pose.x,m.pose.y]):m.site||m.memberSites||m.carrier?JSON.stringify([m.site?.role,m.material.fitting?.datum,m.outfit,m.size,m.memberSites&&Object.keys(m.memberSites)]):m.pose?JSON.stringify([m.material.fitting?.datum,m.material.fitting?.canopy]):m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground,m.inner.clamp,m.inner.studs]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?JSON.stringify([m.h,m.guide?.rule]):"";
   const canMove=(m?:Mount)=>!!props.change && (!props.parentPick||m?.id===props.selected?.id&&!props.parentPick.point)&& (!props.boardView?.moving||m?.id===props.boardView.moving) && (!props.lockOnly || ((!!kindOf(m)||props.allowBox&&!!m?.fastening)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
@@ -337,6 +338,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   const amber=new T.MeshStandardMaterial({color:0xffb121,roughness:.62,side:T.DoubleSide});
   const secondaryInk=new T.MeshStandardMaterial({color:0xffb121,roughness:.62,side:T.DoubleSide,transparent:true,opacity:.67,depthWrite:false});
   const violet=new T.MeshStandardMaterial({color:0x753ae8,emissive:0x4214a0,polygonOffset:true,polygonOffsetUnits:-3,polygonOffsetFactor:-1,roughness:.55,side:T.DoubleSide});
+  const violetSheet=sheetFinish(violet.clone());
   const passed=new T.MeshStandardMaterial({color:0x13966e,roughness:.62,side:T.DoubleSide});
   // Archived CAD combines several folds in one mesh. Tint only the front return
   // near the recorded frame contact, leaving the original CAD geometry untouched.
@@ -357,7 +359,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const match=(o:T.Object3D,key:string)=>{
       const data=o.userData;
       return (key==="foam"&&o.name==="foam")||data.frame===key||data.item===key||pieces.get(key)?.object===o||data.pick===key||
-        (data.control&&"control/"+data.control.item+"/"+data.control.index===key)||
+        (data.control&&controlId(data.control)===key)||
         (key==="diagram"&&data.pick==="l0")||(data.pick&&key==="panel/"+data.pick)||
         (key==="panels"&&/^[lv]/.test(data.pick??""))||(key==="entry"&&data.entry!=null)||
         (key==="vent"&&/^v/.test(data.pick??""))||data.control?.item===key;
@@ -679,7 +681,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
           restore.set(o,o.material);
           if(highlight.primary.has(o)){
             if(props.spotlight?.review!=="entry"&&(!o.userData.lockInsert||!props.spotlight?.review||props.spotlight.contact))
-              o.material=props.spotlight?.clear?passed:props.spotlight?.review?violet:red;
+              o.material=props.spotlight?.clear?passed:props.spotlight?.review?(hasSheetFinish(o)?violetSheet:violet):red;
           }else if(highlight.secondary.has(o))o.material=props.inspection?.through?secondaryInk:amber;
           else if(props.inspection?.isolate){lines.push(o);o.visible=false;}
           else if(!props.spotlight?.review||props.inspection?.through)o.material=mist;
@@ -747,7 +749,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       const last=new Set(old.hiddenTrial);
       base.traverse(o=>{
         const x=o.userData;
-        if(o.name==="foam"&&last.has("foam")||last.has(x.item)||x.control&&last.has("control/"+x.control.item+"/"+x.control.index)||
+        if(o.name==="foam"&&last.has("foam")||last.has(x.item)||x.control&&last.has(controlId(x.control))||
           x.pick&&last.has(x.pick==="l0"?"diagram":"panel/"+x.pick))o.visible=true;
       });
       for(const id of last){const piece=pieces.get(id);if(piece)piece.object.visible=true;}
@@ -918,7 +920,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     for(const [id,item] of pieces)if(paused.has(id))item.object.visible=false;
     if(paused.size)base.traverse(o=>{
       const x=o.userData;
-      if(o.name==="foam"&&paused.has("foam")||(x.control&&paused.has("control/"+x.control.item+"/"+x.control.index))||
+      if(o.name==="foam"&&paused.has("foam")||(x.control&&paused.has(controlId(x.control)))||
         x.pick&&paused.has(x.pick==="l0"?"diagram":"panel/"+x.pick))o.visible=false;
     });
     const previous=props.spotlight?.ghost;
@@ -945,7 +947,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       home();
       if(props.spotlight){
         const {key,contact}=props.spotlight;
-        const up=/^(control\/)?(stop|light|sensor)(\/|$)/.test(key);
+        const up=/^(control\/)?(stop|light|sensor)(\/|$)/.test(key)&&!key.endsWith("/bottom");
         if(props.spotlight.wide){
           az=spec.hinge==="right"?-.42:.42;
           pitch=.22;
@@ -1200,7 +1202,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if (node.userData.item&&!(props.inspection&&hit?.startsWith("guide/"))) hit = node.userData.item;
       if (node.userData.control) {
         device=node.userData.control;
-        surface="control/"+device!.item+"/"+device!.index;
+        surface=controlId(device!);
       }
       if (node.userData.entry!=null) surface="entry/"+node.userData.entry;
       if (node.userData.pick) surface="panel/"+node.userData.pick;
@@ -1467,7 +1469,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       canvas.removeEventListener("wheel",wheel);
       canvas.removeEventListener("keydown",key);
       if(oldModel)disposeTree(oldModel);
-      mist.dispose();red.dispose();amber.dispose();secondaryInk.dispose();violet.dispose();passed.dispose();frameInk.dispose();ghostInk.dispose();before?.removeFromParent();target.remove();
+      mist.dispose();red.dispose();amber.dispose();secondaryInk.dispose();violet.dispose();violetSheet.dispose();passed.dispose();frameInk.dispose();ghostInk.dispose();before?.removeFromParent();target.remove();
       disposeTree(scene);
       light.shadow.dispose();
       renderer.dispose();

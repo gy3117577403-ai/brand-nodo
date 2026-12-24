@@ -1,5 +1,7 @@
 import * as T from "three";
 import {opening} from "./fitting-panel";
+import {controlId} from "./control-layout";
+import {hasSheetFinish,sheetFinish} from "./sheet-finish";
 import {panelSize, type Mount, type Spec} from "./fitting-layout";
 import {kindOf,lockPattern} from "./lock-pattern";
 import {isStructure,structureGroup} from "./assembly-structure";
@@ -18,6 +20,7 @@ export function selectionPass(){
     metalness:.08,roughness:.63,side:T.DoubleSide});
   const parentInk=tint(0x36a7a3);
   const violet=tint(0x7338ef), lilac=tint(0xad81fc), hover=tint(0x9859ff);
+  const selectedSheet=sheetFinish(tint(0x8855f4));
   const veil=new T.MeshBasicMaterial({color:0xa5b4c5,opacity:.105,transparent:true,depthWrite:false,side:T.DoubleSide});
   const glow=new T.MeshBasicMaterial({color:0x8b48ff,transparent:true,opacity:.22,depthWrite:false,depthFunc:T.GreaterDepth});
   const line=new T.LineBasicMaterial({color:0x492191,transparent:true,opacity:.76,depthWrite:false});
@@ -54,7 +57,8 @@ export function selectionPass(){
       const active=state.ids.includes("foam")||state.ids.includes(key);
       if(active||!state.isolate&&(state.hover==="foam"||state.hover===key))add(o,active?violet:hover,active);
     }
-    const panel=state.ids.find(id=>id==="diagram"||id.startsWith("panel/v")||id.startsWith("control/"));
+    const guide=(id:string)=>id==="stay-guide"||id==="stay-guide/bottom";
+    const panel=state.ids.find(id=>id==="diagram"||id.startsWith("panel/v")||id.startsWith("control/")||guide(id));
     const structure=state.ids.find(isStructure);
     if(structure||panel||!state.isolate&&state.hover)base.traverseVisible(o=>{
       const target=o.userData.assembly;
@@ -64,10 +68,15 @@ export function selectionPass(){
         if(main||!state.isolate&&state.hover===group)add(o,main?violet:hover,main);
         return;
       }
+      const item=o.userData.item;
+      if(guide(item)&&(state.ids.includes(item)||!state.isolate&&state.hover===item)){
+        const picked=state.ids.includes(item);
+        add(o,picked?violet:hover,picked);return;
+      }
       const c=o.userData.control;
       if(c){
-        const id="control/"+c.item+"/"+c.index;
-        if(id===panel||!state.isolate&&state.hover===id)add(o,id===panel?violet:hover,id===panel);
+        const id=controlId(c),picked=state.ids.includes(id);
+        if(picked||!state.isolate&&state.hover===id)add(o,picked?violet:hover,picked);
         return;
       }
       const key=o.userData.pick;
@@ -95,7 +104,7 @@ export function selectionPass(){
       if(!selected||!(o instanceof T.Mesh))return;
       // Keep the original slot and chrome ring legible inside a highlighted lock.
       if(o.userData.lockInsert&&selected!==line)return;
-      if(selected!==line){restore.set(o,o.material);o.material=selected;}
+      if(selected!==line){restore.set(o,o.material);o.material=selected===violet&&hasSheetFinish(o)?selectedSheet:selected;}
       // Keep a silhouette for parts behind opaque doors, and the risk colour for contacts.
       if(!isolate&&!through)overlay(new T.Mesh(o.geometry,glow),o,10);
       if(selected===line||selected===violet){
@@ -129,6 +138,6 @@ export function selectionPass(){
     }
   }
   return {collect,draw,dispose(){parentInk.dispose();
-    for(const m of [violet,lilac,hover,veil,line,alertLine,glow,cut,...outlines.values(),...loops.values()])m.dispose();
+    for(const m of [violet,selectedSheet,lilac,hover,veil,line,alertLine,glow,cut,...outlines.values(),...loops.values()])m.dispose();
   }};
 }

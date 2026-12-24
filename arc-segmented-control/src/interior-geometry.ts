@@ -1,4 +1,5 @@
 import * as T from "three";
+import {sheetMetal} from "./sheet-finish";
 import {atFace,faceNames,kit,rails,side,type Face,type InsidePart,type InteriorPlan} from "./interior-layout";
 import type {Spec,Size} from "./fitting-layout";
 
@@ -84,8 +85,10 @@ export function insideShell(spec:Spec,view:InsideView){
   }
   if(!view.flat){
     const back=new T.Mesh(new T.BoxGeometry(w,d>20?1:.1,h),new T.MeshStandardMaterial({color:0xc6d1dc}));
+    sheetMetal(back,"y");
     back.position.set(w/2,d,h/2);back.receiveShadow=true;drawEdge(back,.36);base.add(back);
     const plate=new T.Mesh(new T.BoxGeometry(Math.max(1,w-55),2.5,Math.max(1,h-35)),new T.MeshStandardMaterial({color:0xdde5ec}));
+    sheetMetal(plate,"-y");
     plate.position.set(w/2,d-26.25,h/2);plate.receiveShadow=true;drawEdge(plate,.42);base.add(plate);
     for(const x of [50,w-50])for(const z of [27.5,h-27.5]){
       const bolt=new T.Mesh(new T.CylinderGeometry(6,6,6,6),new T.MeshStandardMaterial({color:0x8599a9}));
