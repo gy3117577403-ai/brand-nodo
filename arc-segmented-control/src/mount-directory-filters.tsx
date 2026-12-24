@@ -1,14 +1,14 @@
 import {useId,useMemo,useState,type ReactNode} from "react";
 import * as Popover from "@radix-ui/react-popover";
-import {BookOpenCheck,Box,Boxes,Check,ChevronDown,Columns2,DoorOpen,Fan,Folder,FolderCog,FolderOpen,
+import {Box,Boxes,ChevronDown,Columns2,DoorOpen,Fan,Folder,FolderCog,
   GripHorizontal,Layers,Lightbulb,PanelBottom,PanelLeft,PanelTop,Plus,Settings2,SlidersHorizontal,
   Unplug,Wrench,ArrowDownToLine,LayoutPanelTop,SquareDashed,RotateCcw} from "lucide-react";
 import Button from "./arc/button/button";
 import {Checkbox} from "./arc/checkbox/checkbox";
 import {SearchField} from "./arc/search-field/search-field";
 import Segments from "./arc/segmented-control/segmented-control";
-import {states,isMain,type Data,type Subject,type State} from "./mount-review";
-import {basicStates,moreStates,criteria,clearFilter,modelCode,tidy,unique,
+import {isMain,type Data,type Subject} from "./mount-review";
+import {adaptationTabs,stage,criteria,clearFilter,modelCode,tidy,unique,
   type View,type Type,type Filter,type Facet} from "./mount-directory-data";
 import {Models} from "./mount-registry-browser";
 import {BoardTiles,type Tile} from "./mount-board-picker";
@@ -81,7 +81,7 @@ function Scopes({list,data,f,update}:Props){
       </details>)}
       <Choose label="通用物料" keys={["*"]} values={f.scopes} change={choose}>通用物料</Choose>
       <Choose label="未绑定柜型" keys={["unbound"]} values={f.scopes}
-        change={scopes=>update({scopes:scopes.includes("unbound")?["unbound"]:[],group:scopes.includes("unbound")?"related":"",status:""})}>未绑定柜型 · 关联参考</Choose>
+        change={scopes=>update({scopes:scopes.includes("unbound")?["unbound"]:[],group:"",status:"todo"})}>未绑定柜型</Choose>
     </div>
     <PickFooter reset={()=>choose([])}/>
   </>;
@@ -226,7 +226,7 @@ const icons:Record<string,typeof Box>={roof:PanelTop,base:PanelBottom,lock:Wrenc
 export function Sidebar({view,f,data,update,manage}:Props){
   const button=(id:string,title:string,Icon:typeof Box,inactive=false)=><button type="button" key={id}
     title={title+(inactive?" · 已停用":"")} aria-pressed={f.group===id} onClick={()=>{
-      update(id==="structure"||f.group==="structure"?{...clearFilter,group:id}:{group:id,...(id==="related"||view.related?{scopes:[],status:""}:{status:""})});
+      update(id==="structure"||f.group==="structure"?{...clearFilter,group:id,status:"done"}:{group:id});
     }}><Icon/><span>{title}{inactive?" · 已停用":""}</span><small>{view.counts[id]}</small></button>;
   return <nav className="md-nav" aria-label="装配分类">
     {button("","全部物料",Boxes)}
@@ -234,24 +234,18 @@ export function Sidebar({view,f,data,update,manage}:Props){
     <div className="md-nav-label">物料分类<Button size="sm" variant="ghost" title="新增分类" aria-label="新增分类" onClick={()=>manage("groups","add")}><Plus/></Button></div>
     {data.directory.groups.map(g=>view.counts[g.id]||f.group===g.id?button(g.id,g.name,icons[g.id]||Folder,!g.active):null)}
     <hr/>
-    {button("reference","参考模型",FolderOpen)}
-    {button("related","关联参考",BookOpenCheck)}
     <span className="mr-spacer"/>
     <Button size="sm" variant="ghost" onClick={()=>manage("groups")}><FolderCog/>分类管理</Button>
   </nav>;
 }
 export function StateBar({view,update,f}:Props){
-  const more=moreStates.some(k=>k===f.status);
-  const filtered=!!(f.query||f.group||f.status||f.scopes.length||f.kind||f.places.length||Object.keys(f.advanced).length);
+  const filtered=!!(f.query||f.group||f.scopes.length||f.kind||f.places.length||Object.keys(f.advanced).length);
   return <div className="md-states">
-    <Segments label="核对状态" variant="workbench" value={f.status} onValueChange={status=>update({status})}
-      options={basicStates.map(key=>({value:key,label:key==="confirmed"?"人工确认":key==="trial"?"试装通过":key==="pending"?"待复核":key==="issue"?"有问题":states[key as State]??"全部",accessory:<small>{view.totals[key]}</small>}))}/>
-    <Menu title="更多状态" align="end" active={more} trigger={<span>{more?states[f.status as State]+" "+view.totals[f.status]:"更多"}</span>}>
-      {moreStates.map(key=><Popover.Close key={key} asChild><Button variant="ghost" onClick={()=>update({status:key})}>
-        {f.status===key&&<Check/>}{states[key]}　{view.totals[key]}</Button></Popover.Close>)}
-    </Menu>
+    <Segments label="适配状态" variant="workbench" value={stage(f)}
+      onValueChange={status=>update({status,...(status==="done"&&f.scopes.includes("unbound")?{scopes:[]}:{})})}
+      options={adaptationTabs.map(t=>({...t,accessory:<small>{view.totals[t.value]}</small>}))}/>
     <span className="mr-spacer"/>
-    {filtered&&!!view.rows.length&&<Button size="sm" variant="ghost" className="md-clear" onClick={()=>update(clearFilter)}>清空筛选</Button>}
-    <span className="md-total">{view.rows.length} 条物料</span>
+    {filtered&&<Button size="sm" variant="ghost" className="md-clear" onClick={()=>update({...clearFilter,status:f.status})}>清空筛选</Button>}
+    <span className="md-total">{view.totals[stage(f)]} 条物料</span>
   </div>;
 }

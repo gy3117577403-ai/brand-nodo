@@ -186,6 +186,13 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
   return entries;
 }
 
+export function trialLockPatch(d:CabinetDraft,sheet:Sheet,p:PriceRecord){
+  const patch=lockPatch(sheet,d,"stock");
+  const item:CabinetPart={id:p.id,kind:"auxiliary",code:p.code,name:p.name,version:p.version,unit:p.unit,
+    specification:p.specification,perUnit:1,origin:"engineering",state:"draft",partId:null,note:""};
+  return {...patch,parts:[...patch.parts!,item]};
+}
+
 export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string,length:TubeLength|"auto"=25,liftSide:LiftSide="both",stayPoints?:string[]):Partial<CabinetDraft>{
   const {p,row}=entry;
   const {min,max,step}=purchaseLimits(p,sheet);
@@ -227,12 +234,9 @@ export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quan
     return lockPatch(sheet,d,p.code===small?"MS813":"MS821",quantity,undefined,p);
   }
   if(row)return editRow(d,row,{type:"quantity",id:row.id,qty:quantity});
+  if(p.fitting?.trialLock)return trialLockPatch(d,sheet,p);
   const item:CabinetPart={id:p.id,kind:p.kind,code:p.code,name:p.name,version:p.version,unit:p.unit,
     specification:p.specification,perUnit:quantity,origin:"engineering",state:"draft",partId:null,note:""};
-  if(p.fitting?.trialLock){
-    const patch=lockPatch(sheet,d,"stock");
-    return {...patch,parts:[...patch.parts!,item]};
-  }
   if(replaceId&&!d.parts.some(i=>i.id===replaceId&&i.kind==="auxiliary"))
     throw Error("原采购件已变化，请重新打开选料。");
   const parts=d.parts.filter(i=>!(p.code===eyeCode&&entry.swap&&isRoof(i.code)));

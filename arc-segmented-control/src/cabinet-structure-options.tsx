@@ -35,7 +35,7 @@ const groups=[
 ] as const;
 type Area=typeof groups[number][0];
 type Option={id:string;name:string;code:string;area:Area;search?:string;target?:string;count?:number;unit?:string;
-  reason?:string;stock?:boolean;entry?:CabinetEntry;part?:CabinetPart|Stock};
+  reason?:string;stock?:boolean;replaced?:boolean;entry?:CabinetEntry;part?:CabinetPart|Stock};
 function areaOf(id:string,code:string,name:string):Area{
   if(id===stripId||/资料盒/.test(name))return "外门板";
   if(code===kit.strip)return "底板";
@@ -94,7 +94,7 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
     for(const r of rootsOf(sheet)){
       if(r.lockFollower||r.innerFollower||r.mountLink||r.rod||r.code===plateCode||
         innerCodes.includes(r.code)&&r.code!==inner.codes.leaf&&items.some(p=>p.code===inner.codes.leaf))continue;
-      put({id:r.id,code:r.code,name:r.name,stock:r.standard,target:r.fitting?trialId(r.id,0):"row/"+r.id,count:r.perUnit,unit:r.unit});
+      put({id:r.id,code:r.code,name:r.name,stock:r.standard&&r.source!=="替换",replaced:r.source==="替换",target:r.fitting?trialId(r.id,0):"row/"+r.id,count:r.perUnit,unit:r.unit});
     }
   }
   for(const p of [...items,...extrasById]){
@@ -127,7 +127,7 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
     const target=existing?.id??(e.bottom?"entry":e.foam?foamId:e.plate||e.strip||e.brace?p.id:trialId(p.id,0));
     const name=e.category==="门限位器"?"门限位器 2519.000":e.wall?.part.name??existing?.name??p.name;
     put({id,reason,name,code:p.code,search:e.category+" "+p.specification+" "+e.caption,
-      target:a?target:undefined,count:a?.perUnit,unit:prev?.unit??a?.unit,entry:e,stock:e.state==="已标配"||e.origin==="柜型标配"||(!e.origin&&prev?.stock)});
+      target:a?target:undefined,count:a?.perUnit,unit:prev?.unit??a?.unit,entry:e,replaced:prev?.replaced,stock:e.state==="已标配"||e.origin==="柜型标配"||(!e.origin&&prev?.stock)});
   }
   return [...rows.values()].sort((a,b)=>priority(a)-priority(b)||(order.get(a.id)??0)-(order.get(b.id)??0));
 }
@@ -203,7 +203,7 @@ export function StructureOptions(props:Props){
           }}/>}
         {manual&&<button type="button" className="ae-reset" disabled={locked}
           onClick={()=>toggle(o.id,true,e)}>恢复标配</button>}
-        {o.stock&&!options&&!manual&&<small>标配</small>}
+        {!options&&!manual&&(o.stock||o.replaced)&&<small>{o.replaced?"已更换":"标配"}</small>}
         {added&&<b>{o.count} {o.unit||"件"}</b>}
         {!added&&!options&&!o.reason&&<ChevronRight size={13} aria-hidden="true"/>}
       </div>

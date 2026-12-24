@@ -61,6 +61,10 @@ export async function loadLibrary(signal:AbortSignal){
   const info=lists[0].materialCatalog;
   if(!info||!lists.every(l=>l.canManage))throw new Error("请使用技术或管理员身份打开。");
   const items=lists.flatMap(l=>l.items);
+  if(!directory.adaptations||items.some(p=>{
+    const value=directory.adaptations?.[p.id];
+    return !value||value.version!==(p.version??null)||value.managementVersion!==(p.managementVersion??0);
+  }))throw Error("物料适配记录已更新，请重新读取。");
   const registry=directory.registry;
   if(registry&&registry.schema!==1)throw new Error("安装位置数据已更新，请刷新页面。");
   for(const p of items){

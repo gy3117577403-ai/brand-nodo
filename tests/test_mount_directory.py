@@ -2,6 +2,7 @@
 import unittest
 
 import test_ae_outfit as kit
+import mount_adaptations as adaptations
 import mount_directory as directory
 import mount_reviews as reviews
 from workspace_common import Problem
@@ -41,6 +42,30 @@ class DirectoryTests(unittest.TestCase):
             directory.features(self.db, COMPANY, dict(cases=[dict(row, stamp="old")]))
         self.assertEqual(changes, self.db.total_changes)
         self.assertIsNone(self.db.execute("SELECT 1 FROM sqlite_master WHERE name='mount_review_directory'").fetchone())
+
+    def test_adaptation_is_scoped_and_does_not_sign_a_review(self):
+        code = "JN-ATT-010-SS"
+        article = dict(code=code, modelCode=code, asset="body", mesh="mesh", version=1, selectable=True)
+        rule = dict(template="box", revision=1, size=[310, 280, 30],
+                    rules={"AE-101": dict(enabled=True)})
+        stamp = adaptations.SAMPLES[code]["stamps"][LEFT]
+        case = dict(version=1, rule=1, stamp=stamp, history=[])
+        self.assertTrue(adaptations.ready(article, rule, LEFT, case, {}))
+        self.assertFalse(adaptations.ready(article, rule, RIGHT, case, {}))
+        self.assertEqual(case["history"], [])
+        for change in (dict(rule=2), dict(version=2), dict(blocked=True), dict(stamp="old"),
+                       dict(history=[dict(matches=True, state="issue")])):
+            self.assertFalse(adaptations.ready(article, rule, LEFT, dict(case, **change), {}))
+
+    def test_reference_does_not_become_a_choice_by_label_or_model(self):
+        item = dict(code="OTHER", name="门提升器", modelCode="OTHER", version=1,
+                    category="柜门及配件", asset="body", mesh="mesh", selectable=True)
+        self.assertEqual(directory.unassigned_group(item), "door")
+        case = dict(version=1, rule=0, history=[], newPanel=True)
+        self.assertFalse(adaptations.ready(item, {}, LEFT, case, {}))
+        case["active"] = dict(placement=dict(kind="panel"))
+        self.assertTrue(adaptations.ready(item, {}, LEFT, case, {}))
+        self.assertFalse(adaptations.ready(dict(item, mesh=None), {}, LEFT, case, {}))
 
     def test_management_preserves_prices_review_stamps_and_assignments(self):
         prices = self.db.execute("SELECT * FROM price_catalog ORDER BY id").fetchall()

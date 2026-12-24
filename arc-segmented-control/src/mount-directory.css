@@ -297,3 +297,13 @@ body>[data-state]:has(+.mr-sub){z-index:220}
 @media(prefers-reduced-motion:reduce){
   .md-editor nav button,.md-colors button,.md-fly *{transition-duration:0s}
 }
+
+.md-library .md-adaptation{
+  display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:28px;
+  border:0;border-radius:var(--radius-control,8px);padding:4px 8px;
+  color:var(--md-dim);background:transparent;cursor:pointer;font-size:13px
+}
+.md-library .md-adaptation[data-ready]{color:var(--focus)}
+.md-library .md-adaptation:hover,.md-library .md-adaptation:focus-visible{background:var(--md-selected);color:var(--focus)}
+.md-library .md-adaptation:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.md-library .ae-log button:has(>svg):not(.md-range-edit){display:inline-flex;align-items:center;gap:6px}

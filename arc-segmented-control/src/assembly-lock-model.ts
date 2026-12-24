@@ -58,7 +58,7 @@ export function lockAssembly({spec, mounts}: Plan, assets: Record<string, MeshDa
     const part = accessory(mesh, m, spec);
     doors[m.hand]!.add(part);
     locate(part, m, spec, false);
-    if (m.profile === "lock") register(part, m.hand);
+    if (m.profile === "lock" || m.material.fitting?.trialLock) register(part, m.hand);
   }
   const cfg = spec.structure?.panels?.config ?? spec.structure?.config.panels;
   if (cfg && (drawing || cfg.lock.keeper)) {

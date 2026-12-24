@@ -110,7 +110,7 @@ export function PositionChooser({parts,current,group,select}:{parts:Mount[];curr
 export function LockChoice({value,variants,choose}:{value:string;variants:LockOption[];choose:(value:string)=>void}) {
   // Choosing a value requests the usual BOM and machining preview; only its Apply button edits the draft.
   const options=variants.map(({kind,count,label,caption,value})=>({
-    value,label:kind==="stock"?"恢复随规格选锁":kind==="MS813"?(count===2?"MS813 双锁":"MS813 小方锁"):
+    value,label:kind==="trial"?label:kind==="stock"?"恢复随规格选锁":kind==="MS813"?(count===2?"MS813 双锁":"MS813 小方锁"):
       kind==="MS821"?"MS821 大锁":kind==="none"?label:kind+" · "+caption
   }));
   return <div className="asm-pair"><span>锁具型号</span>

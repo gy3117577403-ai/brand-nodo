@@ -26,7 +26,7 @@ import {ScopeEditor,type ScopeTarget,type OpenScope} from "./mount-scope";
 import {RuleDetail} from "./mount-review-detail";
 import {partTitle} from "./part-review-data";
 import type {PriceRecord} from "./price-library-api";
-import {clearFilter,cleanFilter,criteria,makeDirectory,queueFor,useEvidence,canReview,
+import {adapted,clearFilter,cleanFilter,criteria,makeDirectory,queueFor,useEvidence,canReview,
   type Filter,type Facet,type Directory} from "./mount-directory-data";
 import {StateBar,Sidebar,Toolbar,type Manage} from "./mount-directory-filters";
 import {DirectoryEditor,type EditTarget} from "./mount-directory-editor";
@@ -37,9 +37,9 @@ import "./part-review.css";
 import "./mount-directory.css";
 
 type Preferences={filter:Filter;folded:boolean;last:string;top:number;side:number;sort?:SortState};
-const resume="nodo.mountReview.list.v3.";
+const resume="nodo.mountReview.list.v4.";
 function read(d:Directory):Preferences{
-  const blank={filter:{...clearFilter,status:"confirmed"},folded:false,last:"",top:0,side:0};
+  const blank={filter:{...clearFilter,status:"done"},folded:false,last:"",top:0,side:0};
   try{
     const v=JSON.parse(localStorage.getItem(resume+d.preferenceKey)??"null");
     if(!v||!Array.isArray(v.filter?.scopes)||!Array.isArray(v.filter?.places)||typeof v.filter.query!=="string")return blank;
@@ -115,7 +115,8 @@ export function MountReviewLibrary({open,close,start}:Props){
           order(relevant.map(q=>q.key));focus(match.key);
         }else say(target.scope?"该柜型和门向没有可用规则，已打开全库。":"此物料尚未关联 AE，已打开全库。");
         memory.current={last:match?.key??"",top:0,side:0};
-        filterBy({...clearFilter,group:target.pdf&&value.directory.roofSample?.id===target.id?"structure":match&&!isMain(match)?"related":""});
+        filterBy({...clearFilter,group:target.pdf&&value.directory.roofSample?.id===target.id?"structure":"",
+          status:match&&adapted(value.directory,match.item,match.scope)?"done":"todo"});
         initial.current=undefined;
       }
     };
@@ -142,7 +143,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   const entry=list.find(q=>q.key===active);
   const auditDims=audit&&!inside&&entry&&auditTarget?.key===entry.key?auditTarget.dims:undefined;
   const evidence=useEvidence(list,open?filter.advanced:clearFilter.advanced,reload);
-  const view=useMemo(()=>data?makeDirectory(list,data.directory,data.info,filter,evidence,sort):undefined,
+  const view=useMemo(()=>data?makeDirectory(list,data.directory,data.info,filter,evidence,sort,data.items):undefined,
     [data,list,filter,evidence,sort]);
   const expanded=useCallback((id:string)=>(tree?.query===filter.query?tree.value[id]:undefined)??!!view?.matchesChild.has(id),[tree,filter.query,view]);
   const branch=(id:string,open:boolean)=>expandTree(old=>({query:filter.query,value:{...(old?.query===filter.query?old.value:{}),[id]:open}}));
@@ -250,15 +251,7 @@ export function MountReviewLibrary({open,close,start}:Props){
     }
   },[open,active,!!data,waiting,audit]);
   function update(patch:Partial<Filter>){
-    filterBy(old=>{
-      const next={...old,...patch};
-
-      if(next.group!=="related"&&next.scopes.includes("unbound")){
-        if(patch.scopes)next.group="related";
-        else next.scopes=[];
-      }
-      return next;
-    });
+    filterBy(old=>({...old,...patch}));
     const node=table.current?.querySelector<HTMLElement>("div:has(> table)");
     if(node)node.scrollTop=0;
     memory.current.top=0;memory.current.last="";
@@ -279,6 +272,7 @@ export function MountReviewLibrary({open,close,start}:Props){
     if(update.baseUpdate)append(entry.item.id,update.baseUpdate);
     const updated={...data,index};
     set(updated);rememberSnapshot("mount-directory",updated);change(false);
+    notifyMaterialsChanged();
   }
   function saved(log:RecordEntry,next:boolean){
     if(!data||!entry)return;
@@ -294,6 +288,7 @@ export function MountReviewLibrary({open,close,start}:Props){
     set(updated);
     if(log.confirmedRelease||log.edition||log.kitChange||log.baseChange||entry.item.code===outfitCodes.base)rememberSnapshot("mount-directory",updated);
     change(false);
+    notifyMaterialsChanged();
     if(next)go(following);
     if(log.kitChange||entry.item.code===outfitCodes.base)return;
     say(partTitle(entry.item)+" · "+(log.edition?"V"+log.edition.number+" 已生效":states[log.state])+(next&&!following?"，本轮已结束":""));
@@ -383,7 +378,7 @@ export function MountReviewLibrary({open,close,start}:Props){
             <Sidebar {...props}/>
             <div className="md-results">
               {filter.group==="structure"?<StructureIndex data={data} list={list} filter={filter} begin={begin} update={update}/>:<>
-              {structureOnly?<div className="md-states"><Button variant="ghost" size="sm" onClick={()=>update({...clearFilter,group:"structure"})}>返回结构与联动</Button></div>:<StateBar {...props}/>}
+              <StateBar {...props}/>
               {(!!fields.length||small&&filter.group)&&<div className="md-applied">
                 {small&&filter.group&&<Button variant="secondary" size="sm" onClick={()=>update({group:""})}>
                   {data.directory.groups.find(g=>g.id===filter.group)?.name??(view.related?"关联参考":"参考模型")}<X/></Button>}
@@ -423,11 +418,12 @@ export function MountReviewLibrary({open,close,start}:Props){
                 if(!hit.closest("button")){
                   const id=hit.closest("tr")?.querySelector<HTMLElement>("[data-item]")?.dataset.item;
                   const row=treeRows.find(x=>x.id===id);
-                  if(row?.child)openKit(row.first,row.child);else if(row)begin(row.first);
+                  if(row?.child)openKit(row.first,row.child);
+                  else hit.closest("tr")?.querySelector<HTMLButtonElement>("button.md-name")?.click();
                 }
               }}>
                 {waiting?<div className="mr-message" role="status">{!evidence.problem&&<><span className="mr-spin"/>正在核对装配资料…</>}</div>:
-                !view.rows.length?<div className="mr-message"><SearchX/>没有匹配的物料{filter.status&&view.totals[""]>0?<Button variant="secondary" size="sm" onClick={()=>update({status:""})}>查看其他状态</Button>:<Button variant="secondary" size="sm" onClick={()=>update(clearFilter)}>清空筛选</Button>}</div>:
+                !view.rows.length?<div className="mr-message"><SearchX/>没有匹配的物料<Button variant="secondary" size="sm" onClick={()=>update({...clearFilter,status:filter.status})}>清空筛选</Button></div>:
                 <DirectoryTable rows={treeRows} caption="装配规则清单" defaultSort={sort} onSortChange={sortBy}
                   top={memory.current.top} minWidth={871} locate={row=>row.cases.some(c=>c.key===memory.current.last)}
                   columns={columns(view,filter,memory.current.last,s=>begin(s),preview,update,r=>begin(r.first),editScope,
@@ -440,10 +436,10 @@ export function MountReviewLibrary({open,close,start}:Props){
             {filter.group==="structure"?<><small>结构与联动按规则计数，试装记录独立于物料人工确认。</small><span className="mr-spacer"/><Button variant="secondary" onClick={()=>update(clearFilter)}>返回物料清单</Button></>:structureOnly?<><small>{view.outerDoorRule||view.doorStripRule||view.doorBraceRule||view.foamRule?"门板附件 · 基础结构":view.flatEntryRule||view.entryRule?"底部进线":"箱体焊接 · 基础结构"}</small><span className="mr-spacer"/>
               <Button variant="secondary" disabled={waiting||busy} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
             </>:view.related?<small>关联参考仅供比对，不计入核对进度</small>:<>
-              <div className="md-progress"><ShieldCheck/><span id="mr-progress-description">人工确认组合</span>
+              {!!view.progress.length&&<><div className="md-progress"><ShieldCheck/><span id="mr-progress-description">人工确认组合</span>
                 <b>{view.done} / {view.progress.length}</b>
                 <Progress value={view.done} max={Math.max(1,view.progress.length)} aria-labelledby="mr-progress-description"/></div>
-              <small>试装通过 {view.trialCount} 组　·　可核对 {view.independent} 件</small>
+              <small>试装通过 {view.trialCount} 组　·　可核对 {view.independent} 件</small></>}
               <span className="mr-spacer"/>
               <Button variant="secondary" disabled={waiting||busy} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
               {(!!view.pending.length||waiting)&&<Button disabled={!view.pending.length||waiting} onClick={()=>begin(view.pending[0],true)}

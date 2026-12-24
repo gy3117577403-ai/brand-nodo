@@ -44,7 +44,7 @@ function LockPreview({preview, records, choice, error}: Pick<Props, "preview" | 
     return planAssembly({...preview, rows}, records);
   }, [preview, records]);
   const mounts = plan?.mounts ?? [];
-  const item = mounts.find(m => m.profile === "lock")?.material;
+  const item = mounts.find(m => m.profile === "lock" || m.material.fitting?.trialLock)?.material;
   const {assets, errors, reload} = useAssemblyMeshes(mounts);
   const canvas = useRef<HTMLCanvasElement>(null);
   const overview = useRef<HTMLDivElement>(null);
@@ -95,6 +95,7 @@ function LockPreview({preview, records, choice, error}: Pick<Props, "preview" | 
   const name = installed?.row?.name ?? (none ? "本柜不装锁" : drawing ?? choice?.label ?? "门锁");
   const finish = item?.modelCode.endsWith("-STAINLESS") ? "不锈钢" : kind === "MS813" ? "锌合金" : "塑料";
   const detail = drawing ? "图纸试装 · 外形示意" : none ? "不安装门锁和锁杆" : !item ? "" :
+    kind==="trial"?[item.specification,"仅定位"].filter(Boolean).join(" · "):
     kind==="MS821"?(item.specification||finish)+" · 大锁总成":finish+" · "+(sites.length>1?"上下双锁":"单锁");
   const group=preview?.linkage?.followers;
   const rods=kind==="MS821"&&group?(group.issue||group.slots.map(v=>{
@@ -151,7 +152,8 @@ function LockPreview({preview, records, choice, error}: Pick<Props, "preview" | 
 
 export function LockPicker({sheet, variants, choice, choose, ...props}: Props) {
   const current = installedLock(sheet);
-  const active = variants.find(v => current.kind === v.kind && current.count === v.count);
+  const active = variants.find(v => current.kind === v.kind && current.count === v.count &&
+    (current.kind!=="trial"||v.article?.id===current.row.id));
   return <div className="asm-lock-picker">
     <LockDirectory variants={variants} choice={choice} choose={choose} current={active?.value}/>
     <LockPreview {...props} choice={choice}/>

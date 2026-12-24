@@ -188,7 +188,7 @@ export function ScopeEditor({target,data,list,close,refresh,saved,tryOn,exitTria
             </>}
             {fresh&&mode==="models"&&<small className="msr-note">{mixed?"试装只添加双开门，原柜型请单独变更。":"试装不更改物料范围。保存柜型规则时再同步。"}</small>}
             {blocked?<div className="msr-limit"><LockKeyhole size={14}/>此物料在 AE 箱中仅适用于{limited}。{!allowed&&next.length>0?"已有范围超出装配限制，请收窄后再保存。":""}</div>:
-              mode!=="models"&&<div className="msr-hint">{mode==="all"?"适用于全部系列及后续新增柜型，安装条件仍需单独核对。":"清空柜型关联，物料将退出对应的装配核对清单。未严格筛选的系列仍可选料。"}</div>}
+              mode!=="models"&&<div className="msr-hint">{mode==="all"?"适用于全部系列及后续新增柜型，安装条件仍需单独核对。":"清空关联后，物料回到待适配，不再进入 AE 新选配。"}</div>}
             {checked.length>0&&mode==="models"&&families.length>1&&<small>已选　{rangeText(checked,info)}</small>}
           </div>:<div className="msr-section" key="preview">
             <div className="msr-diff">

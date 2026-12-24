@@ -98,6 +98,8 @@ def subjects(db, company, offer=None):
     double_small = lock_brace_review_basis(lock_brace, double=True)
     wall = wall_registered(db, company)
     lift = lifting_registered(db, company)
+    from mount_stud_rule import base_window_registered
+    windows = base_window_registered(db, company)
     states = catalog.assignments(db, company)
     rules = fit.latest(db, company)
     usage = standards.latest(db, company)
@@ -122,6 +124,11 @@ def subjects(db, company, offer=None):
         lifting = ae_lifting.eligible(item, lift) and "AE-101" in item.get("targets", [])
         if lifting and info["cabinetIndex"].get("AE-202", {}).get("active"):
             targets = list(dict.fromkeys([*targets, "AE-202"]))
+        if (windows and item["code"] in (ae_outfit.CODES["base"], ae_outfit.CODES["cover"])
+                and "AE-202" in item["targets"] and "AE-101" in item["targets"]
+                and item.get("modelCode") == item["code"] and item.get("version") == windows["modelVersion"]
+                and info["cabinetIndex"].get("AE-202", {}).get("active")):
+            targets.append("AE-202")
         if offer and offer[0] == key:
             scope = offer[1]
             model = SCOPES[scope][0]

@@ -1,11 +1,12 @@
 import type { Sheet } from "./bom-data";
 import type { PriceRecord } from "./price-library-api";
+import {trialCode} from "./door-lock-policy";
 import { baseRule, eligible, getSpec, isAE } from "./fitting-layout";
 import { drawings, type LockKind } from "./panel-layout";
 import { isLock, lockMode, rootsOf } from "./assembly-choices";
 
 export type LockOption = {
-  kind: LockKind;
+  kind: LockKind | "trial";
   count: number;
   label: string;
   caption: string;
@@ -13,7 +14,7 @@ export type LockOption = {
   article?: PriceRecord;
 };
 
-export const isDrawingLock = (kind: LockKind): kind is keyof typeof drawings.templates =>
+export const isDrawingLock = (kind: LockOption["kind"]): kind is keyof typeof drawings.templates =>
   Object.hasOwn(drawings.templates, kind);
 
 const option = (kind: LockKind, label: string, caption: string, count = 1): LockOption =>
@@ -21,7 +22,7 @@ const option = (kind: LockKind, label: string, caption: string, count = 1): Lock
 
 // Match the same article + model pairs as ae_lockcuts.MODELS. Height determines
 // the standard BOM, not whether a manual replacement is allowed.
-export function lockOptions(sheet: Sheet, records: PriceRecord[]) {
+export function lockOptions(sheet: Sheet, records: PriceRecord[], adaptedOnly=false) {
   const {model, material, hinge} = sheet.spec;
   if (!isAE(model)) return [];
   const spec = getSpec({model, dimensions: sheet.spec, doorHinge: hinge});
@@ -50,7 +51,14 @@ export function lockOptions(sheet: Sheet, records: PriceRecord[]) {
   }
   const large = matches("30104000002", "MS821", "PLASTIC");
   if (large) choices.push({...option("MS821", "MS821", "大锁与上下杆"), article:large});
-  for (const kind of Object.keys(drawings.templates) as (keyof typeof drawings.templates)[]) {
+  if(adaptedOnly){
+    for(const article of records){
+      const label=article.fitting?.trialLock;
+      if(!label||!trialCode(article.code)||!article.meshUrl||article.applicable===false||
+          article.code.endsWith("-STAINLESS")!==(material==="stainless"))continue;
+      choices.push({kind:"trial",label,caption:"仅定位",value:article.id,count:1,article});
+    }
+  }else for (const kind of Object.keys(drawings.templates) as (keyof typeof drawings.templates)[]) {
     choices.push(option(kind, kind, "图纸试装"));
   }
   choices.push(option("stock", "随规格", "按本柜规则选锁"), option("none", "本柜不装锁", "改尺寸也不装"));
@@ -78,6 +86,8 @@ export function lockDirectory(variants: LockOption[], query: string, filter: Loc
 
 export function installedLock(sheet: Sheet) {
   const row = rootsOf(sheet).find(r => isLock(r.code));
+  const trial=rootsOf(sheet).find(r=>trialCode(r.code));
+  if(trial)return {kind:"trial",count:trial.perUnit,row:trial} as const;
   const mode = lockMode(sheet);
   if (row) return {kind: row.code === "30102000002" ? "MS813" : "MS821", count: row.perUnit, row} as const;
   return {kind: isDrawingLock(mode) ? mode : "none", count: 1, row: undefined} as const;

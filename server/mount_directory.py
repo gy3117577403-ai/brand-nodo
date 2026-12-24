@@ -36,10 +36,27 @@ PREVIOUS = {"roof": ["top"], "topOut": ["top"], "base": ["bottom"], "outside": [
 FALLBACK = {"groups": "other", "places": "unset"}
 
 
+def unassigned_group(meta):
+    """A navigation hint only. Never used to qualify an installation."""
+    name = meta.get("name") or ""
+    for keyword, group in (("防雨顶", "roof"), ("铰链", "hinge"), ("内门", "inner"),
+                           ("安装板", "mount"), ("门限位", "door"), ("照明灯", "light"),
+                           ("行程开关", "light"), ("吊环", "lift"), ("壁挂", "lift"),
+                           ("福马轮", "base")):
+        if keyword in name:
+            return group
+    return {"柜内安装": "inside", "门与隔板": "door", "柜门及配件": "door",
+            "电气与布线": "inside", "接地": "inside", "底座与支撑": "base",
+            "通风与防护": "fan", "铰链与连接": "hinge", "锁具与门控": "lock",
+            "挂装与移动": "lift"}.get(meta.get("category"), "other")
+
+
 def suggested_labels(meta, rule, scope):
     code = meta["code"]
+    if code in (reviews.fit.AE_PROFILE["stayRule"]["code"], reviews.fit.AE_PROFILE["liftRule"]["code"]):
+        return "door", "door"
     if scope == "reference":
-        return "other", "unset"
+        return unassigned_group(meta), "unset"
     if code in reviews.LOCKS | reviews.RODS:
         group = "lock"
     elif code in (reviews.hinges.HINGE, reviews.hinges.TUBE):
@@ -78,7 +95,7 @@ def suggested_labels(meta, rule, scope):
         group = {"lock": "lock", "box": "door"}.get(rule.get("template"), "other")
     if code in reviews.RODS:
         return group, "door"
-    return group, rule_place(rule, scope) or "unset"
+    return (unassigned_group(meta) if group == "other" else group), rule_place(rule, scope) or "unset"
 
 
 def rule_place(rule, scope):
@@ -178,14 +195,14 @@ def original_label(meta, rule, scope, place):
     return "roof" if place == "roofKit" else place
 
 
-def snapshot(db, company, models=None):
+def snapshot(db, company, models=None, *, cases=None, records=None):
     from mount_stud_rule import lock_brace_registered
     lock_brace = lock_brace_registered(db, company)
     row = None
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mount_review_directory'").fetchone():
         row = db.execute("SELECT data FROM mount_review_directory WHERE company=?", (company,)).fetchone()
     data = panel_directory(json.loads(row[0])) if row else defaults()
-    index = reviews.subjects(db, company)
+    index = cases if cases is not None else reviews.subjects(db, company)
     saved = reviews.fit.latest(db, company)
     links = dict(groups={}, places={}, boards={})
     places = {p["id"]: p for p in data["places"]}
@@ -193,9 +210,14 @@ def snapshot(db, company, models=None):
                                 "AND kind IN ('accessory','auxiliary')", (company,)):
         meta = json.loads(raw)
         rule = saved.get((item, meta.get("version"))) or reviews.fit.defaults(meta, lock_brace) or {}
+        if records is not None:
+            records[item] = (meta, rule)
         if models is not None and (meta.get("version") or meta.get("modelCode") or item in index):
             models[item] = registry.describe(meta, rule, index.get(item, {}))
         if item not in index:
+            group, _ = suggested_labels(meta, rule, "reference")
+            group = data["overrides"]["groups"].get(item, group)
+            links["groups"][item] = data["aliases"]["groups"].get(group, group)
             continue
         for scope in index[item]:
             group, place = suggested_labels(meta, rule, scope)
@@ -217,8 +239,10 @@ def snapshot(db, company, models=None):
 
 def directory(db, company):
     from mount_stud_rule import registered, earth_registered, inner_registered, entry_registered, flat_entry_registered
-    models = {}
-    data, links = snapshot(db, company, models)
+    import mount_adaptations
+    models, records = {}, {}
+    cases = reviews.index(db, company)
+    data, links = snapshot(db, company, models, cases=cases, records=records)
     stud_rule = registered(db, company)
     earth_rule = earth_registered(db, company)
     inner_rule = inner_registered(db, company)
@@ -243,7 +267,7 @@ def directory(db, company):
     outfit_fastener = outfit_fastener_registered(db, company)
     lift = lifting_registered(db, company)
     flat_rule = flat_entry_registered(db, company)
-    return dict(groups=data["groups"], places=data["places"], links=links,
+    result = dict(groups=data["groups"], places=data["places"], links=links,
                 **({"entryRule": entry_rule} if entry_rule else {}),
                 **({"liftRule": lifter} if lifter else {}),
                 **({"stayRule": stay} if stay else {}),
@@ -265,6 +289,8 @@ def directory(db, company):
                 **({"innerPostRule": inner_rule} if inner_rule else {}),
                 registry=registry.library(reviews.catalog.catalog(db, company), models),
                 formerPlaces=PREVIOUS, revision=reviews.digest([data, links]))
+    result["adaptations"] = mount_adaptations.catalog(db, company, result, cases, records)
+    return result
 
 
 def applicable(entry, key):

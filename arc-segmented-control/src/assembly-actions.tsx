@@ -5,6 +5,8 @@ import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {Button} from "./arc/button/button";
 import {previewAssembly,type CabinetDraft} from "./engineering-api";
 import {defaultFixing} from "./fixing-layout";
+import {trialLockPatch} from "./purchase-selection";
+import {trialId} from "./fitting-layout";
 import {isDrawingLock,type LockOption} from "./assembly-locks";
 import {LockPicker,lockSummary} from "./assembly-lock-picker";
 import type {BomRow,Sheet} from "./bom-data";
@@ -79,6 +81,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
         return {assemblyOptions};
       }
       case "lock":{
+        if(variant?.kind==="trial")return variant.article&&trialLockPatch(d,sheet,variant.article);
         if(variant)return lockPatch(sheet,d,variant.kind,variant.count,undefined,variant.article);
         return;
       }
@@ -175,7 +178,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
           else if(type==="reset")select("");
           else if(type==="lock"||type==="stock"){
             const kind=lockMode(after);
-            select(isDrawingLock(kind)?"diagram":after.lockPlan?.[0]?.id??"");
+            select(variant?.kind==="trial"&&variant.article?trialId(variant.article.id,0):isDrawingLock(kind)?"diagram":after.lockPlan?.[0]?.id??"");
           }
           editor.apply(patch);close();
         }}>

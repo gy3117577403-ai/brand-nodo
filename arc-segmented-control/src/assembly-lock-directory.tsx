@@ -80,12 +80,12 @@ export function LockDirectory({variants, current, choice, choose}: {
         reset("", filter); searchBox.current?.focus();
       }}><X/></button>}
     </div>
-    <div className="asm-lock-tabs" role="group" aria-label="筛选锁型">
+    {variants.some(v=>isDrawingLock(v.kind))&&<div className="asm-lock-tabs" role="group" aria-label="筛选锁型">
       {(Object.keys(scopes) as LockFilter[]).map(key =>
         <button key={key} type="button" aria-pressed={filter === key} onClick={() => reset(query, key)}>
           {scopes[key]}<span>{counts[key]}</span>
         </button>)}
-    </div>
+    </div>}
     <div className="asm-lock-results" ref={area} role="group" aria-label={"锁型方案，共 " + rows.length + " 项"}
       onScroll={e => resize({top:e.currentTarget.scrollTop, height:e.currentTarget.clientHeight})}>
       {rows.length ? <div style={{height:rows.length * rowHeight, position:"relative"}}>

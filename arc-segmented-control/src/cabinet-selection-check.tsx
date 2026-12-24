@@ -22,7 +22,7 @@ import {plateChoice,plateId,changePlate} from "./cabinet-plate";
 import {stripId,stripChoice,changeStrip} from "./door-strip";
 import {braceId,braceChoice,changeBrace,type BraceEdit} from "./cabinet-brace";
 import {bottomChoices,changeBottom,isBottomId,measureBottom} from "./cabinet-entry-standard";
-import type {Directory} from "./mount-directory-data";
+import {adapted,loadAdaptations,type Directory} from "./mount-directory-data";
 import {measureRoof} from "./cabinet-measure";
 import {difference,isLock} from "./assembly-choices";
 import {tubeId,pinId} from "./assembly-structure";
@@ -49,7 +49,14 @@ function scopedRecords(all:PriceRecord[],scoped:PriceRecord[]){
 function choicesFor(current:Catalog,d:CabinetDraft,kind:ModelKind,roofMount:PickProject["roofMount"],replaceId?:string){
     const bottom=kind==="accessory"?[...bottomChoices(current.flatEntryRule,d,replaceId),...bottomChoices(current.entryRule,d,replaceId)]:[];
     if(isBottomId(replaceId))return bottom;
-    const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount,current.wallRule);
+    const scope=d.model==="AE-101"?d.model+":"+d.doorHinge:d.model;
+    const ae=d.model==="AE-101"||d.model==="AE-202";
+    const book=current.registry;
+    if(ae&&!book?.adaptations)return [];
+    // Keep the full model inventory for dependent geometry. Only the offered
+    // candidates are gated, including replacements in the detail panel.
+    const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount,current.wallRule)
+      .filter(e=>!ae||!!e.installed||adapted(book!,e.p,scope)&&!book!.adaptations![e.p.id].linked);
     const index=list.findIndex(e=>e.category===bottom[0]?.category);
     list.splice(index<0?list.length:index,0,...bottom);
     const foam=kind==="accessory"&&foamChoice(current.foamRule,d,replaceId);
@@ -89,10 +96,11 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
       const [all,scoped]=await Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,{model},signal)]);
       return {info:all.materialCatalog,records:scopedRecords(all.items,scoped.items)};
     };
-    Promise.all([load("accessory"),load("auxiliary"),materialRequest<Directory>("mount-directory",undefined,signal)])
+    Promise.all([load("accessory"),load("auxiliary"),loadAdaptations(signal)])
       .then(([made,bought,registry])=>{
         if(signal.aborted)return;
         if(!made.info)throw Error("柜型目录未加载");
+        if((model==="AE-101"||model==="AE-202")&&!registry.adaptations)throw Error("未取得适配记录，请重新读取。");
         setCatalog({model,kind:"accessory",registry,info:made.info,foamRule:registry.foamRule,doorBraceRule:registry.doorBraceRule,
           records:[...made.records,...bought.records]});
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
@@ -130,10 +138,11 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     const other=kind==="auxiliary"?"accessory":"auxiliary";
     Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),loadPrices(other,purchase&&d.model==="AE-202"?undefined:scope,signal),
       preview?previewAssembly(project,preview,signal):undefined,
-      !purchase&&(roofMount||d.model==="AE-101"||d.model==="AE-202")?materialRequest<Directory>("mount-directory",undefined,signal):undefined])
+      (roofMount||d.model==="AE-101"||d.model==="AE-202")?loadAdaptations(signal):undefined])
       .then(([all,scoped,related,sheet,registry])=>{
         if(signal.aborted)return;
         if(!all.materialCatalog)throw Error("未读取到柜型目录，请重新读取。");
+        if((d.model==="AE-101"||d.model==="AE-202")&&!registry?.adaptations)throw Error("未取得适配记录，请重新读取。");
         const material=scopedRecords(all.items,scoped.items);
         const next={registry,foamRule:registry?.foamRule,doorBraceRule:registry?.doorBraceRule,wallRule:roofMount?registry?.wallRule:undefined,flatEntryRule:roofMount?registry?.flatEntryRule:undefined,entryRule:roofMount?registry?.entryRule:undefined,model:d.model,kind,sheet,info:all.materialCatalog,records:[...material,...related.items]};
         setCatalog(old=>old && JSON.stringify(next)===JSON.stringify(old)?old:next);

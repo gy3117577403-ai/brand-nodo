@@ -45,6 +45,7 @@
 .asm-lock-picker svg {width:16px;height:16px;flex:none}
 .asm-lock-picker b {font-weight:600}
 .asm-lock-list {display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:10px;min-height:0}
+.asm-lock-list:not(:has(.asm-lock-tabs)) {grid-template-rows:auto minmax(0,1fr) auto}
 .asm-lock-search {
   display:flex;
   align-items:center;

@@ -1,7 +1,9 @@
+import {refreshSnapshot} from "./workspace-snapshot";
+import {materialsChanged} from "./material-events";
 import {confirmed,proofLabels,statusFor} from "./assembly-evidence";
 import {assemblyIndex,type Child} from "./welded-assemblies";
 import {useEffect, useMemo, useState} from "react";
-import {materialRequest, type MaterialCatalog} from "./price-library-api";
+import {materialRequest, type MaterialCatalog, type PriceRecord} from "./price-library-api";
 import {cabinetShortName} from "./material-zone";
 import {example, identity, isMain, labels, states, type Subject, type State} from "./mount-review";
 import {isLeaf as leafId,knownSupport,leafNames,type Design,type MountRegistry} from "./mount-registry";
@@ -16,6 +18,7 @@ import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sorta
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
 export type Directory = Record<Type, Entry[]> & {
+  adaptations?:Record<string,{version:number|null;managementVersion:number;scopes:string[];linked?:boolean}>;
   roofSample?:{id:string;scopes:string[]};
   hingeJointRule?:import("./hinge-layout").HingeJoint["rule"];
   foamRule?:import("./ae-linkage").FoamRule;
@@ -95,10 +98,58 @@ export type Filter = {
 };
 export const clearFilter:Filter={scopes:[],places:[],kind:"",group:"",status:"",query:"",advanced:{}};
 export const stateOrder:State[]=["issue","missing","draft","pending","undefined","disabled","reference","confirmed"];
-export const basicStates = ["confirmed","trial","pending","issue",""];
-export const moreStates = ["draft","missing","undefined","disabled","reference"] as const;
+export const adaptationTabs=[{value:"todo",label:"待适配"},{value:"done",label:"已完成"}] as const;
+export const stage=(f:Filter)=>f.status==="todo"?"todo":"done";
+
+export function adapted(d:Directory,p:PriceRecord,scope:string){
+  const r=d.adaptations?.[p.id];
+  return !!r&&r.version===(p.version??null)&&r.managementVersion===(p.managementVersion??0)&&r.scopes.includes(scope);
+}
+
+export const loadAdaptations=(signal:AbortSignal)=>refreshSnapshot("engineering-adaptations",
+  request=>materialRequest<Directory>("mount-directory",undefined,request),signal);
+
+// Keep archived geometry available to the viewer while limiting new replacements.
+export function useReplacementChoices(records:PriceRecord[],scope:string){
+  const [book,set]=useState<Directory>();
+  useEffect(()=>{
+    if(!scope)return;
+    let ac:AbortController|undefined;
+    const read=()=>{
+      ac?.abort();
+      ac=new AbortController();
+      const {signal}=ac;
+      set(undefined);
+      loadAdaptations(signal).then(d=>{if(!signal.aborted)set(d);}).catch(()=>{});
+    };
+    read();
+    window.addEventListener(materialsChanged,read);
+    return ()=>{ac?.abort();window.removeEventListener(materialsChanged,read);};
+  },[!!scope]);
+  return useMemo(()=>!scope?records:!book?[]:records.filter(p=>
+    adapted(book,p,scope)&&!book.adaptations![p.id].linked),[scope,records,book]);
+}
+
+function directoryTitle(item:PriceRecord){
+  if(item.code==="FJ.A4")return "A4 资料盒（图纸版）";
+  if(/^JN-ATT-01[01](-SS)?$/.test(item.code))
+    return partTitle(item)+(item.code.endsWith("-SS")?"（304）":"（碳钢）");
+  return partTitle(item);
+}
+
+// Unassigned catalogue records are visible to the directory only. They
+// never become a trial, a review or an installable model by being listed.
+function directorySubjects(list:Subject[],items:PriceRecord[]):Subject[]{
+  const known=new Set(list.map(s=>s.item.id));
+  return list.concat(items.filter(p=>!known.has(p.id)).map((item):Subject=>({
+    item,scope:"reference",key:item.id+"@reference",state:"reference",ready:false,
+    entry:{stamp:"",version:item.version??null,revision:0,history:[],rule:0,link:0},
+    area:item.category||"其他物料",place:"",type:"",usage:[],
+    reason:!item.meshUrl?"缺少三维模型":item.targets?.length?"未建立装配规则":"未关联柜型"
+  })));
+}
 export function cleanFilter(f:Filter,d:Directory) {
-  return {...f,group:["","related","reference","structure",...d.groups.map(v=>v.id)].includes(f.group)?f.group:"",
+  return {...f,group:["","structure",...d.groups.map(v=>v.id)].includes(f.group)?f.group:"",
     places:unique(f.places.flatMap(id=>d.formerPlaces?.[id]??[id])).filter(id=>
       id.startsWith("parent:")||d.places.some(r=>r.id===(leafId(id)?"door":id)))};
 }
@@ -158,17 +209,18 @@ export function useEvidence(list:Subject[], advanced:Filter["advanced"], version
     failures:needFacts?Object.values(facts??{}).filter(r=>r.error).length:0};
 }
 
-export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:Filter,
-  evidence:ReturnType<typeof useEvidence>,sort?:SortState){
+export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalog,f:Filter,
+  evidence:ReturnType<typeof useEvidence>,sort?:SortState,items:PriceRecord[]=[]){
+  const list=directorySubjects(subjects,items);
   const all=groupItems(list),catalog=info.cabinetIndex;
-  const group=(s:Subject)=>d.groups.find(r=>r.id===d.links.groups[s.item.id]);
+  const group=(s:Subject)=>d.groups.find(r=>r.id===(d.links.groups[s.item.id]??"other"));
   const byKey=new Map(list.map(s=>[s.key,boardEntries(d,s)]));
   const positions=(s:Subject)=>byKey.get(s.key)!;
   const name=(c:string)=>catalog[c]?cabinetShortName(catalog[c]):c;
   const related=f.group==="related";
   const query=tidy(f.query);
   // Fixed structures are not orderable parts and have no review queue or price.
-  const structural=(rule:Directory["mountPlateRule"]|Directory["entryRule"]|Directory["outerDoorRule"]|Directory["doorStripRule"]|Directory["doorBraceRule"]|Directory["foamRule"]|StudRule|EarthRule|InnerPostRule|undefined,places:string[],words:string)=>rule&&(!f.kind||(rule===d.mountPlateRule||rule===d.entryRule||rule===d.flatEntryRule||rule===d.doorStripRule||rule===d.doorBraceRule||rule===d.foamRule)&&f.kind==="accessory")&&!f.status&&
+  const structural=(rule:Directory["mountPlateRule"]|Directory["entryRule"]|Directory["outerDoorRule"]|Directory["doorStripRule"]|Directory["doorBraceRule"]|Directory["foamRule"]|StudRule|EarthRule|InnerPostRule|undefined,places:string[],words:string)=>rule&&(!f.kind||(rule===d.mountPlateRule||rule===d.entryRule||rule===d.flatEntryRule||rule===d.doorStripRule||rule===d.doorBraceRule||rule===d.foamRule)&&f.kind==="accessory")&&stage(f)==="done"&&
     (!f.places.length||f.places.some(k=>places.includes(k)))&&
     (!f.scopes.length||f.scopes.some(k=>rule.scopes.includes(k)))&&
     Object.entries(f.advanced).every(([k,v])=>v===(k==="model"))&&
@@ -190,7 +242,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
     if(children.some(c=>tidy([c.name,c.alias,c.item?.name,c.item?.code,c.item?.modelCode].join(" ")).includes(query)))matchesChild.add(key);
   }
   const eligible=list.filter(s=>{
-    if(hidden.has(s.item.id))return false;
+
     const item=s.item, cases=all.get(item.id)!;
     if(f.kind&&item.kind!==f.kind)return false;
     const facts=evidence.facts?.[s.key];
@@ -200,7 +252,7 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
       holes:s.ready?facts?.holes:false,kit:s.ready?facts?.kit:false
     };
     if(Object.entries(f.advanced).some(([key,value])=>value!==available[key as Facet]))return false;
-    return !query||matchesChild.has(item.id)||tidy([partTitle(item),item.code,item.name,item.specification,item.modelCode,item.category,
+    return !query||matchesChild.has(item.id)||tidy([directoryTitle(item),item.code,item.name,item.specification,item.modelCode,item.category,
       item.purpose,group(s)?.name,...positions(s).map(r=>r.name),s.area,s.place,s.current?.note,modelCode(s),name(modelCode(s)),labels[s.scope]].join(" ")).includes(query);
   });
   const fitsScope=(s:Subject)=>!f.scopes.length||f.scopes.includes(s.scope)||
@@ -210,9 +262,9 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   const matches=candidates.filter(fitsScope);
   const proofs=new Map(list.map(s=>[s.key,statusFor(s,d)]));
   const grade=(s:Subject)=>proofs.get(s.key)!.grade;
-  const withState=(s:Subject)=>!f.status||f.status===grade(s);
-  const inGroup=(s:Subject)=>related?!isMain(s):isMain(s)&&(!f.group||
-    (f.group==="reference"?s.item.selectable===false:group(s)?.id===f.group));
+  const complete=(s:Subject)=>adapted(d,s.item,s.scope);
+  const withState=(s:Subject)=>complete(s)===(stage(f)==="done");
+  const inGroup=(s:Subject)=>!f.group||group(s)?.id===f.group;
   const count=(rows:Subject[])=>unique(rows.map(r=>r.item.id)).length;
   // A filter count is the number of distinct materials, never seats or door variants.
   // Leave the position selection itself out so other options do not disappear mid-pick.
@@ -242,11 +294,9 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
       [r,...leaves.map(l=>({...l,color:r.color,active:r.active}))]:[r])
     .map(r=>({...r,count:atBoard.get(r.id)?.size??0}));
   const counts:Record<string,number>={};
-  const counted=related?candidates.filter(isMain):matches;
-  for(const g of d.groups)counts[g.id]=count(counted.filter(s=>isMain(s)&&group(s)?.id===g.id));
-  counts[""]=count(counted.filter(isMain));
-  counts.reference=count(counted.filter(s=>isMain(s)&&s.item.selectable===false));
-  counts.related=count(candidates.filter(s=>!isMain(s)));
+  const counted=matches.filter(withState);
+  for(const g of d.groups)counts[g.id]=count(counted.filter(s=>group(s)?.id===g.id));
+  counts[""]=count(counted);
   counts.structure=[d.liftRule,d.stayRule,d.railRule,d.mountPlateRule,d.entryRule,d.flatEntryRule,d.studRule,d.earthRule,d.innerPostRule,d.outerDoorRule,d.doorStripRule,d.doorBraceRule,d.lockBraceRule,d.foamRule,d.foamRule?.meeting,d.roofSample,d.hingeJointRule,d.wallRule,d.liftingRule].filter(Boolean).length;
   const flatEntryRule=flat&&(f.group==="base"||!f.group&&!!query)?d.flatEntryRule:undefined;
 
@@ -262,10 +312,12 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
   const mountPlateRule=board&&(f.group==="mount"||!f.group&&!!query)?d.mountPlateRule:undefined;
   const studRule=weld&&(f.group==="mount"||!f.group&&!!query)?d.studRule:undefined;
   const earthRule=ground&&(f.group==="inside"||!f.group&&!!query)?d.earthRule:undefined;
-  const pool=matches.filter(inGroup);
-  const totals=Object.fromEntries(["","trial",...stateOrder].map(k=>[k,count(pool.filter(s=>!k||grade(s)===k))]));
+  const candidatesInGroup=matches.filter(inGroup);
+  const totals={done:count(candidatesInGroup.filter(complete)),todo:count(candidatesInGroup.filter(s=>!complete(s)))};
+  const pool=candidatesInGroup.filter(withState);
   const progress=pool.filter(s=>s.ready);
-  const rows=[...groupItems(pool.filter(withState))].map(([id,visible])=>{
+  const nested=new Set(pool.flatMap(s=>(byParent.get(s.item.id)??[]).map(c=>c.item?.id)));
+  const rows=[...groupItems(pool.filter(s=>!hidden.has(s.item.id)||!nested.has(s.item.id)))].map(([id,visible])=>{
     const cases=all.get(id)!;
     const first=[...visible].sort((a,b)=>stateOrder.indexOf(a.state)-stateOrder.indexOf(b.state))[0];
     const p=first.item;
@@ -286,12 +338,12 @@ export function makeDirectory(list:Subject[],d:Directory,info:MaterialCatalog,f:
     }
     return {id,first,p,cases,visible,confirmed:accepted,locations,badges,problems,
       kit:first.ready?byParent.get(p.id):undefined,child:undefined as Child|undefined,
-      title:partTitle(p),place:locations.map(x=>x.name).join(" / "),
+      title:directoryTitle(p),place:locations.map(x=>x.name).join(" / "),
       cabinet:models.map(name).join(" / "),status:proofLabels[grade(first)]};
   });
   const ordered=queueFor(sortDataTableRows(rows,sort??null).flatMap(r=>r.visible));
-  const pending=ordered.filter(s=>canReview(s)||(s.ready&&s.state===f.status&&["issue","missing"].includes(f.status)));
-  return {rows,mountPlateRule,roofSample:d.roofSample,foamRule,doorStripRule,doorBraceRule,outerDoorRule,entryRule,flatEntryRule,innerPostRule,studRule,earthRule,matchesChild,ordered,pending,pool,progress,proofs,done:progress.filter(confirmed).length,trialCount:progress.filter(s=>grade(s)==="trial").length,
+  const pending=ordered.filter(canReview);
+  return {rows,complete,mountPlateRule,roofSample:d.roofSample,foamRule,doorStripRule,doorBraceRule,outerDoorRule,entryRule,flatEntryRule,innerPostRule,studRule,earthRule,matchesChild,ordered,pending,pool,progress,proofs,done:progress.filter(confirmed).length,trialCount:progress.filter(s=>grade(s)==="trial").length,
     counts,totals,name,related,options,design:model?.[1],sample,independent:count(progress),reference:count(pool.filter(r=>r.item.selectable===false))};
 }
 export type View=ReturnType<typeof makeDirectory>;

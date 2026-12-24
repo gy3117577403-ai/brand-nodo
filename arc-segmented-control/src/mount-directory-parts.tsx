@@ -1,13 +1,13 @@
 import {childItem,childLocation,type Child} from "./welded-assemblies";
 import {useEffect,useRef,useState,type CSSProperties} from "react";
-import {Box,BoxSelect,ChevronRight,Info,Pencil} from "lucide-react";
+import {Box,BoxSelect,Check,ChevronRight,Info,Pencil} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
 import {Badge} from "./arc/badge/badge";
 import Tooltip from "./arc/tooltip/tooltip";
 import {ModelViewer} from "./price-model-viewer";
 import {hands,handName} from "./assembly-evidence";
-import {EvidenceTag} from "./assembly-badge";
+
 import {assetUrl,type PriceRecord} from "./price-library-api";
 import {readCabinetMesh} from "./engineering-cabinet-mesh";
 import {onSnapshotClear} from "./workspace-snapshot";
@@ -188,18 +188,19 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
         </button>;
       }
       const p=r.p;
-      const spec=p.specification?.includes("钢")?p.specification.replace(/配置$/,""):"";
+      const spec=!r.title.includes("资料盒")&&p.specification?.includes("钢")?p.specification.replace(/配置$/,""):"";
       return <div className="md-item" data-item={p.id} data-selected={r.cases.some(c=>c.key===selected)||undefined}>
         {r.kit&&<button type="button" aria-label={(kit.expanded(r.id)?"收起":"展开")+r.title+"总成"+(spec?" · "+spec:"")} aria-expanded={kit.expanded(r.id)}
           className="rk-toggle" onClick={()=>kit.toggle(r.id)}><ChevronRight/></button>}
         <Thumbnail key={posterKey(p)} item={p} preview={()=>preview(p)}/>
-        <button type="button" className="md-name" onClick={()=>open(resume(r))}
+        <button type="button" className="md-name" onClick={e=>r.first.scope==="reference"?
+          editScope(p,e.currentTarget):open(resume(r))}
           title={[p.name,p.code,p.specification].filter(Boolean).join(" · ")}>
           <strong>{r.title}{r.kit&&<span className="rk-tag">总成</span>}{view.roofSample?.id===p.id&&<span className="ae-pdf-label" title="结构与联动中查看 R2 试装">R2 试装</span>}</strong>
           <small>{[p.kind==="accessory"?"自制件":"采购件",spec||p.code].filter(Boolean).join(" · ")}</small>
         </button>
         {!!r.problems.length&&<Tooltip content={<span className="md-tip">{r.problems.join(" · ")}</span>}>
-          <button type="button" className="md-alert" aria-label={r.problems.join(" · ")} onClick={()=>open(r.first)}><Info/></button>
+          <button type="button" className="md-alert" aria-label={r.problems.join(" · ")} onClick={e=>r.first.scope==="reference"?editScope(p,e.currentTarget):open(r.first)}><Info/></button>
         </Tooltip>}
       </div>;
     }},
@@ -217,20 +218,28 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
       const s=r.cases.find(c=>c.scope===scope);
       if(r.child||!s)return <span className="ae-empty" aria-label="无独立核对记录">—</span>;
       const value=view.proofs.get(s.key)!;
-      return <EvidenceTag value={value} label={r.title+" · "+handName[i]} onClick={()=>open(s)}/>;
+      const ready=view.complete(s),label=ready?"已完成":"待适配";
+      return <button type="button" className="md-adaptation" data-ready={ready||undefined}
+        aria-label={[r.title,handName[i],label].join(" · ")}
+        title={[handName[i],label,value.label,value.detail||s.reason].filter(Boolean).join(" · ")}
+        onClick={()=>open(s)}>{ready?<Check size={16} strokeWidth={2.5}/>:label}</button>;
     }})),
-    {key:"status",label:"核对记录",width:"18%",render:(_,r)=>{
+    {key:"status",label:"适配依据",width:"18%",render:(_,r)=>{
       if(r.child)return <button className="md-verdict rk-link" onClick={()=>kit.select(resume(r),r.child!)} aria-label={"查看装配 · "+r.kit!.find(c=>c.role===r.child)!.name}>查看装配<ChevronRight/></button>;
+      if(r.first.scope==="reference")return <div className="ae-log"><button type="button"
+        onClick={e=>editScope(r.p,e.currentTarget)} title={r.first.reason}>关联柜型<Pencil size={13}/></button></div>;
       const logs=r.cases.filter(c=>c.current?.created&&view.proofs.get(c.key)?.grade==="confirmed")
         .sort((a,b)=>b.current!.created.localeCompare(a.current!.created));
       const target=logs.find(c=>r.visible.includes(c))??r.first;
       const latest=logs.includes(target)?target.current:undefined;
       const extra=r.cases.filter(s=>!hands.some(h=>h===s.scope));
-      const text=latest?[latest.actor,new Date(latest.created).toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai"})].join(" · "):
-        extra.length?label(extra[0].scope):r.cases.some(c=>c.entry.history.length)?"历史记录":"查看规则";
+      const text=latest?"人工确认 "+logs.length+"/"+r.cases.length:
+        extra.length?label(extra[0].scope):!view.complete(target)?"查看规则":
+        view.proofs.get(target.key)?.grade==="trial"?"试装通过":target.item.fitting?.trialLock?"仅定位":"装配规则";
       return <div className="ae-log">
         <button type="button" onClick={()=>extra.length?showScopes(r):open(target)}
-          title={r.cases.map(c=>[label(c.scope),view.proofs.get(c.key)?.label,view.proofs.get(c.key)?.detail].filter(Boolean).join(" · ")).join("\n")}>{text}</button>
+          title={r.cases.map(c=>[label(c.scope),view.proofs.get(c.key)?.label,view.proofs.get(c.key)?.detail,
+            logs.includes(c)?[c.current!.actor,new Date(c.current!.created).toLocaleDateString("zh-CN",{timeZone:"Asia/Shanghai"})].join(" · "):""].filter(Boolean).join(" · ")).join("\n")}>{text}</button>
         <button type="button" className="md-range-edit" title="编辑适用柜型"
           aria-label={"编辑适用柜型 · "+[r.title,r.p.specification].filter(Boolean).join(" · ")}
           onClick={e=>editScope(r.p,e.currentTarget)}><Pencil/></button></div>;

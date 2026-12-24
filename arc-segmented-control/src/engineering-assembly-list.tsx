@@ -1,3 +1,4 @@
+import {useReplacementChoices} from "./mount-directory-data";
 import {detach} from "./assembly-removal";
 import {plateId} from "./cabinet-plate";
 import {hostTitle} from "./mount-parents";
@@ -180,6 +181,8 @@ export function AssemblyList(p:Props){
   const loops=sheet.spec.model==="AE-202"?2:1;
   const rowLock=roots.find(r=>isLock(r.code)||trialCode(r.code)),chosenLock=lockMode(sheet);
   const mayEdit=!!d&&!!sheet.structurePlan;
+  const scope=d?.model==="AE-101"?d.model+":"+d.doorHinge:d?.model==="AE-202"?d.model:"";
+  const options=useReplacementChoices(records,scope);
   const showLock=!!sheet.structurePlan&&!rowLock;
   const diagram=showLock&&chosenLock!=="none"&&chosenLock!=="stock";
   const summary=editor.notice;
@@ -333,7 +336,7 @@ export function AssemblyList(p:Props){
       add(locked?"解除规格锁定":"锁定规格",()=>editor.apply({positionPins:locked?pins.filter(p=>p!==key):[...pins,key]}));
     }
     const edited=rowEdit(sheet,r);
-    const available=r.group&&!e.lock&&!e.related&&!explicit?records.filter(m=>m.id!==r.id&&m.standard?.rules.some(rule=>
+    const available=r.group&&!e.lock&&!e.related&&!explicit?options.filter(m=>m.id!==r.id&&m.standard?.rules.some(rule=>
       rule.group===r.group&&(rule.target===sheet.spec.model||rule.target==="AE")&&(!rule.variant||rule.variant===sheet.spec.material))&&
       !roots.some(a=>a.id===m.id)):[];
     if(!e.lock&&!e.related){
@@ -349,7 +352,7 @@ export function AssemblyList(p:Props){
   }
 
   const edits=entry?editActions(entry).filter(a=>a.label!=="更换锁型"):[];
-  const variants=mayEdit&&(entry?.lock||action?.type==="lock")?lockOptions(sheet,records):[];
+  const variants=mayEdit&&(entry?.lock||action?.type==="lock")?lockOptions(sheet,options,!!scope):[];
   const parent=entry&&parents.get(entry);
   const remove=!p.positioning&&edits.find(e=>e.danger);
   useEffect(()=>{

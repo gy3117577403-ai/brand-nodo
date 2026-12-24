@@ -604,6 +604,16 @@ def draft_inputs(db, row, task, active, draft):
     if task is None and draft["model"] in ("AE-101", "AE-202"):
         parts = ae_fixings.ae_lifting.sync_parts(db, row["company"], parts, dims["depth"])
     selected = assembly.selections(db, row, source_parts, previous, parts, saved_draft=True)
+    if task is None and draft["model"] in ("AE-101", "AE-202"):
+        import mount_adaptations
+        same = orig.get("model") == specs["model"] and orig.get("doorHinge") == specs["doorHinge"]
+        replacements = {a.get("target") for a in (draft.get("assemblyOptions") or {}).get("actions", ())
+                        if a.get("type") == "replace" and a.get("target")}
+        retained = (previous or []) if same else []
+        if same and replacements:
+            replacements.difference_update(r["id"] for r in (baseline.get("materialBom") or {}).get("rows", ())
+                                           if not r.get("depth"))
+        mount_adaptations.check_new(db, row["company"], specs, selected, retained, replacements)
     for part in selected:
         if ae_fixings.ae_outfit.cabinet_install(part, draft["model"]):
             need(task is None, "本柜试装仅用于独立工程，不能直接写入报价交接。")
@@ -622,7 +632,7 @@ def preview_assembly(db, company, member, reference, data):
     """Resolve unsaved edits against the same project and stock as generation, without a CAD job."""
     row, task = find(db, company, member, reference)
     need(isinstance(data, dict), "请先选择工程规格。")
-    draft = clean_draft({k: data.get(k) for k in ("model", "dimensions", "doorHinge", "sheetStock", "parts")})
+    draft = clean_draft({k: data.get(k) for k in ("model", "dimensions", "doorHinge", "sheetStock", "parts", "assemblyOptions")})
     overrides = ae_lockcuts.options(data.get("lockRules"))
     draft["holes"] = openings.normalize(data.get("holes", []), limit=hole_checks.DRAFT_LIMIT)
     draft.update(hole_checks.settings(data.get("holeReview"), draft["holes"]))
