@@ -101,13 +101,24 @@ def overlap(a, b):
     return all(min(a[i+3], b[i+3]) > max(a[i], b[i]) + .001 for i in range(3))
 
 
+def earth_points(spec, core, rule=None):
+    """Physical side, depth from the closed exterior and height from the cabinet bottom."""
+    rule = rule or AE_PROFILE["structure"]["earthRule"]
+    y = AE_PROFILE["sizing"]["front"] + core["earthFront"]
+    sides = rule["sides"]
+    if rule.get("single") == "hinge" and spec["model"] == "AE-101":
+        sides = [spec.get("hinge") or "left"]
+    offsets = (0,rule["pitch"]) if rule.get("pitch") else (0,)
+    return [[side,round(y+offset,4),core["earthBase"]] for side in sides for offset in offsets]
+
+
 def obstacles(spec, manual, wrap, stations, outside, core=None):
     result = []
     w, d = spec["width"], spec["depth"]
     reverse = spec["model"] == "AE-101" and spec["hinge"] == "right"
     if core:
-        for face in ("left", "right"):
-            result.append(dict(face=face, u=core["earthBase"], y=20+core["earthFront"],
+        for face,y,z in earth_points(spec, core):
+            result.append(dict(face=face, u=z, y=y,
                                a=10, b=10, title="接地螺柱", bore=0))
     for hole in manual:
         face = hole["face"]

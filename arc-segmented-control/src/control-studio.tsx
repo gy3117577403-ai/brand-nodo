@@ -40,8 +40,8 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const spec=useMemo(()=>({...input,structure:core,gauge:core.gauge.door,hingeAxis:source.hingePlan?.axis}),[input,core,source.hingePlan?.axis]);
   const trialMax=previewLimit(spec,swing);
   const lift=source.liftRule;
-  const canLift=!!lift&&liftAvailable(spec,lift);
-  const liftReason=!lift?"未匹配门提升器规则":canLift?"TS015 · 每扇 1 件":"柜宽 ≥ "+lift.minWidth+" 或柜高 ≥ "+lift.minHeight+" mm";
+  const recommended=!!lift&&liftAvailable(spec,lift),canLift=recommended||!!lift?.specialOrder;
+  const liftReason=!lift?"未匹配门提升器规则":recommended?"TS015 · 每扇 1 件":canLift?"特殊订单可选":"柜宽 ≥ "+lift.minWidth+" 或柜高 ≥ "+lift.minHeight+" mm";
   const original=core.config.controls??defaultSettings(spec);
   const [cfg,set]=useState<Settings>(original),state=useRef(cfg);
   const history=useRef<Settings[]>([]),opener=useRef(document.activeElement);
@@ -143,7 +143,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
   const setup=()=>{
     const next=defaultSettings(spec,true);
     if(source.stayRule)next.leaves=next.leaves.map(l=>presetStay(l,true,source.stayRule));
-    next.leaves=next.leaves.map(l=>presetLift(l,canLift,lift));
+    next.leaves=next.leaves.map(l=>presetLift(l,recommended,lift));
     change(next);choose();pose({left:trialMax,right:trialMax});
   };
   const pan=(spot:Spot,dx:number,dy:number,first:boolean)=>{
@@ -346,7 +346,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                   <label>中心距自由边<span>{leaf.liftX} mm</span></label>
                   <label>孔排距门底<span>{leaf.rise} mm</span></label>
                   <label>距门内面<span>{lift.standOff} mm · 试装</span></label>
-                  <label>安装孔<span>2 × Ø{lift.bore} · 孔距 {lift.pitch} mm</span></label>
+                  <label>安装孔<span>{lift.slot?lift.bore+" × "+lift.slot+" 长圆孔":"2 × Ø"+lift.bore} · 孔距 {lift.pitch} mm</span></label>
                   <label>孔排至轮底<span>{lift.drop} mm</span></label>
                 </>}
                 {applied&&item==="lift"&&!leaf.liftR1&&<>

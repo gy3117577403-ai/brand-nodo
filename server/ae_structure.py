@@ -127,7 +127,7 @@ def plate_bounds(spec, config, gauge):
 def clearance(spec, config, gauge, groups, wrap, positions=()):
     w = spec["width"]
     keep = plate_bounds(spec, config, gauge)
-    y, z = SIZE["front"]+config["earthFront"], config["earthBase"]
+    grounds = ae_interior.earth_points(spec, config)
     for key in ("interior","innerDoor","crossbars"):
         for item in groups.get(key,{}).get("parts",[]):
             for a in [item["bounds"],*item.get("supports",())]:
@@ -141,8 +141,9 @@ def clearance(spec, config, gauge, groups, wrap, positions=()):
                         yield prefix+"与安装板 M8 螺柱重叠"
                 elif any(all(min(a[k+3], b[k+3])-max(a[k], b[k])>.005 for k in range(3)) for b in keep):
                     yield name+"与安装板或折边重叠"
-                if ((a[0]<wrap+14 or a[3]>w-wrap-14) and a[1]<y+5 and a[4]>y-5 and a[2]<z+5 and a[5]>z-5
-                        and "接地螺柱" not in item.get("issue","")):
+                if "接地螺柱" not in item.get("issue","") and any(
+                        (a[0]<wrap+14 if side=="left" else a[3]>w-wrap-14) and
+                        a[1]<y+5 and a[4]>y-5 and a[2]<z+5 and a[5]>z-5 for side,y,z in grounds):
                     yield name+"与接地螺柱重叠"
 
 
@@ -164,13 +165,16 @@ def plan(sheet, config, manual=(), stock=None):
     faults = list(ae_mount.issues(w,h,rect,positions,cfg,rule))
     if cfg.get("mounting", {}).get("edition") and not plate_rule:
         faults.append("请先登记安装板装配规则")
-    if y > d-wrap-7 or z > h-8:
+    grounds = ae_interior.earth_points(spec, cfg, earth)
+    if any(depth > d-wrap-7 or level > h-8 for _,depth,level in grounds):
         faults.append("接地螺柱超出侧板")
     # The stud reaches in from either side wall. A narrow or off-centre custom
     # mounting plate can reach its end even when the standard plate clears it.
     tip = wrap+earth["length"]
     for a,b,c,x2,y2,z2 in plate_bounds(spec,cfg,gauge):
-        if (a < tip or x2 > w-tip) and math.hypot(max(0,b-y,y-y2),max(0,c-z,z-z2)) < earth["radius"]:
+        if any((a < tip if face == "left" else x2 > w-tip)
+               and math.hypot(max(0,b-depth,depth-y2),max(0,c-level,level-z2)) < earth["radius"]
+               for face,depth,level in grounds):
             faults.append("接地螺柱与安装板或折边重叠")
             break
     if d-25-(cfg["lip"] if folded else gauge["mount"]) < 24:
@@ -185,7 +189,7 @@ def plan(sheet, config, manual=(), stock=None):
                 hole, code, name, [r,wrap], at=(u,v), gap=gap, limit=r, target="core")
         if face == "back" and any(near(w-a if reverse else a,b,6,"stud","靠近安装板螺柱") for a,b in positions):
             faults.append("安装板螺柱靠近孔位 "+hole["id"])
-        if face in ("left", "right") and near(d-y,z,earth["clearance"],"earth","靠近接地螺柱"):
+        if any(face==side and near(d-depth,level,earth["clearance"],"earth","靠近接地螺柱") for side,depth,level in grounds):
             faults.append("接地螺柱靠近孔位 "+hole["id"])
         if face == "mount":
             u = pw-hole["u"] if reverse else hole["u"]
@@ -225,12 +229,12 @@ def plan(sheet, config, manual=(), stock=None):
                 **({"mountPlateRule":plate_rule} if plate_rule else {}),
                 **({"doorStripRule":sheet["doorStripRule"]} if sheet.get("doorStripRule") else {}),
                 **({"lockBraceRule":sheet["lockBraceRule"]} if sheet.get("lockBraceRule") else {}),
-                locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z],
+                locked=[k for k in gauge if k in stock], folded=folded, studs=positions, earth=[y,z], earthPoints=grounds,
                 pad=pad, slots=slots, issues=list(dict.fromkeys(faults)),
                 panel=panel, **({"studRule":rule} if "studRule" in sheet else {}),
                 **({"earthRule":earth} if "earthRule" in sheet else {}),
                 kits=[dict(name=rule["name"]+" "+rule["code"], perUnit=len(positions), unit="根"),
-                      dict(name=earth["name"]+" "+earth["code"], perUnit=len(earth["sides"]), unit="根")])
+                      dict(name=earth["name"]+" "+earth["code"], perUnit=len(grounds), unit="根")])
 
 
 def attach(sheet, config, manual=(), stock=None):
@@ -263,6 +267,10 @@ def apply(payload, sheet, config, initial):
     params["openingGeometry"] = openings.MATERIAL_INTERSECTION
     params["structureMachining"] = dict(version=1, studs=value["studs"], earth=value["earth"],
                                         lip=value["config"]["lip"] if value["folded"] else 0)
+    # The CAD worker mirrors the single-door prototype after building the welds.
+    mirror = sheet["spec"]["model"] == "AE-101" and sheet["spec"]["hinge"] == "right"
+    params["structureMachining"]["earthPoints"] = [
+        [ae_interior.OPPOSITE[side] if mirror else side, y,z] for side,y,z in value["earthPoints"]]
     if "origin" in value:
         # The single-door CAD worker mirrors its entire input at export. The editor
         # and BOM keep front-view coordinates, including asymmetric stud positions.
@@ -328,7 +336,8 @@ def verify_mesh(model, params):
         from ae_formed_entry import verify_floor
         verify_floor(parts["bottom"],plan["formedEntry"])
     ids = {k for k in parts if k.startswith(("stud_", "earth_"))}
-    wanted = {f"stud_{i}" for i in range(len(plan["studs"]))} | {"earth_0", "earth_1"}
+    grounds = plan.get("earthPoints") or [[side,*plan["earth"]] for side in ("left","right")]
+    wanted = {f"stud_{i}" for i in range(len(plan["studs"]))} | {f"earth_{i}" for i in range(len(grounds))}
     if ids != wanted or "mount" not in parts:
         raise ValueError("安装板或焊点数量不符。")
     def bounds(key):
@@ -359,22 +368,17 @@ def verify_mesh(model, params):
         check(sum(a)/2,x)
         check(sum(c)/2,z)
         check(b[1]-b[0],32)
-    earth_x = []
-    for key in ("earth_0","earth_1"):
-        a,b,c = bounds(key)
-        earth_x.append(a[0])
+    for i,(face,y,z) in enumerate(grounds):
+        a,b,c = bounds(f"earth_{i}")
         check(a[1]-a[0],14)
         check(b[1]-b[0],6)
         check(c[1]-c[0],6)
-        check(sum(b)/2,plan["earth"][0])
-        check(sum(c)/2,plan["earth"][1])
-    if "width" in params and "wrap" in parts:
-        # The right-hand worker mirrors the two IDs. Check the wall contact in
-        # physical coordinates instead of assigning a hand to a particular ID.
-        gauge = parts["wrap"].get("thickness")
-        if gauge:
-            check(min(earth_x),gauge)
-            check(max(earth_x),params["width"]-gauge-14)
+        check(sum(b)/2,y)
+        check(sum(c)/2,z)
+        gauge = parts.get("wrap",{}).get("thickness")
+        if gauge and "width" in params:
+            right = face == "right"
+            check(a[0],params["width"]-gauge-14 if right else gauge)
     if plan.get("brace"):
         dual=params["configuration"]["kind"]=="double"
         b=plan["brace"]

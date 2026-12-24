@@ -156,7 +156,9 @@ function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
   }};
 }
 
-export function StructureStage(props:Scene){
+export function StructureStage(input:Scene){
+  const points=input.p.earthPoints;
+  const props=points?.length&&!points.some(([face])=>face===input.earthSide)?{...input,earthSide:points[0][0]}:input;
   const canvas=useRef<HTMLCanvasElement>(null),labels=useRef<HTMLDivElement>(null);
   const live=useRef<ReturnType<typeof renderer>|null>(null),grab=useRef<Grab|null>(null);
   const [error,fail]=useState(false),[zoom,close]=useState(false);

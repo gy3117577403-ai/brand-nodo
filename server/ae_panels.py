@@ -329,7 +329,8 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     tags=(f"H{i}" for i in range(7001,8000) if f"H{i}" not in used)
     mirror = not dual and spec.get("hinge")=="right"
     pads=[("back",spec["width"]-x if mirror else x,z,6) for x,z in core["studs"]]
-    pads.extend((f,spec["depth"]-core["earth"][0],core["earth"][1],5) for f in ("left","right"))
+    pads.extend((f,spec["depth"]-y,z,5) for f,y,z in core.get("earthPoints") or
+                [[face,*core["earth"]] for face in ("left","right")])
     pads.extend(("back",x,z,9.1) for x in (20,spec["width"]-20) for z in (20,spec["height"]-20))
     boxes=list(occupied_boxes(sheet,parts)) if cfg["vents"] or lock["kind"] in TEMPLATES else []
     foam=sheet["linkage"]["settings"]

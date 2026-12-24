@@ -1,3 +1,4 @@
+import {groundPoints} from "./structure-layout";
 import type {Sheet} from "./bom-data";
 import type {Plan} from "./assembly-layout";
 import type {Spec,MeshData} from "./fitting-layout";
@@ -103,7 +104,7 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
     }
     if(q.lift&&q.liftR1){
       const r=sheet.liftRule??liftRule;
-      for(const side of [-1,1])add("定位",face,r.name,width-q.liftX+side*r.pitch/2,q.rise,"安装孔中心 · 固定方式待核");
+      for(const side of [-1,1])add(r.hardware?"种焊":"定位",face,r.name,width-q.liftX+side*r.pitch/2,q.rise,r.hardware?"M5×12 · 长圆孔中心":"安装孔中心 · 固定方式待核");
     }else if(q.lift)add("定位",face,"提升器",width-q.liftX,q.rise-3,"滚轮基准");
     if(q.sensor)add("定位",face,"行程开关触点",q.sense-2.5,mm(switchZ(h,c?.panel.top??1.5,q)-3),"关门触点");
   }
@@ -137,7 +138,7 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
     const u=x-(c?.origin?.[0]??27.5);
     add("原图","mount","螺柱缺口",mirror?(c?.width??w-55)-u:u,z-(c?.origin?.[1]??17.5),"开口槽 · 螺柱轴线");
   }
-  if(c)for(const face of ["left","right"])add("种焊",face,"接地",d-c.earth[0],c.earth[1],"M6×14");
+  if(c)for(const [face,y,z] of groundPoints(c))add("种焊",face,"接地",d-y,z,"M6×14");
   const side=(face:string)=>mirror?(face==="left"?"right":"left"):face;
   for(const q of l?.pilots??[]){
     const cap=q.face==="top";

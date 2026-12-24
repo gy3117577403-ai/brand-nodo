@@ -253,8 +253,9 @@ export function CabinetSelection({resume,source,kind,replaceId,restoreBrace,visi
               <dt>分类</dt><dd>{current.category}</dd><dt>{current.local||current.roofMount||current.plinth?"原规格":"规格"}</dt><dd>{parameter(current.p.specification)}</dd>
               <dt>{current.local?"原模型":"模型"}</dt><dd>{current.p.version?"V"+current.p.version:"暂无模型"}</dd>
               {current.lifter&&<>
-                <dt>选用条件</dt><dd>柜宽 ≥ {current.lifter.minWidth} 或柜高 ≥ {current.lifter.minHeight} mm</dd>
-                <dt>安装孔</dt><dd>2 × Ø{current.lifter.bore} · 孔距 {current.lifter.pitch} mm</dd>
+                <dt>推荐尺寸</dt><dd>柜宽 ≥ {current.lifter.minWidth} 或柜高 ≥ {current.lifter.minHeight} mm</dd>
+                {current.lifter.specialOrder&&<><dt>特殊订单</dt><dd>可手动选配</dd></>}
+                <dt>安装孔</dt><dd>{current.lifter.slot?current.lifter.bore+" × "+current.lifter.slot+" 长圆孔":"2 × Ø"+current.lifter.bore} · 孔距 {current.lifter.pitch} mm</dd>
                 <dt>中心距自由边</dt><dd>{current.lifter.edge} mm</dd>
                 <dt>孔排距门底</dt><dd>{current.lifter.bottom} mm</dd>
                 <dt>距门内面</dt><dd>{current.lifter.standOff} mm · 试装</dd>

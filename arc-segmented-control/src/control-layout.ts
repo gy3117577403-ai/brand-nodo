@@ -279,7 +279,7 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     if(l.lift&&l.liftR1){
       const r=liftRule,{x,y,low,radius,axis:wheel}=liftDatum(s,l,r);
       const name=title+"提升器";
-      if(!liftAvailable(s,r))warn(name+"需柜宽 ≥ "+r.minWidth+" mm 或柜高 ≥ "+r.minHeight+" mm");
+      if(!r.specialOrder&&!liftAvailable(s,r))warn(name+"需柜宽 ≥ "+r.minWidth+" mm 或柜高 ≥ "+r.minHeight+" mm");
       for(const [v,a,b] of liftFootprint(l,r))check(name,x,v+r.doorEnd,a,b);
       if(y-radius<t-1e-5)warn(name+"滚轮与门板重叠");
       // The hinge axis is vertical. Z is constant throughout the sweep. A wheel
@@ -396,6 +396,8 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
   const count=cfg.leaves.filter(q=>q.lift&&q.liftR1).length;
   if(count){
     result.kits.push({name:liftRule.name,perUnit:count*liftRule.perLeaf,unit:"件"});
+    const kit=liftRule.hardware;
+    for(const k of ["stud","nut","sleeve"] as const)result.kits.push({name:kit[k],perUnit:count*liftRule.perLeaf*kit.count,unit:"件"});
     notes.push("TS015 · "+liftRule.review.join("、")+"待核");
   }
   if(search&&issues.length)return result;
@@ -414,15 +416,24 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     const bands=movingBands({...s,structure:base},mounts),q=cfg.leaves[0];
     if(q?.lift&&q.liftR1){
       const r=liftRule,u=leaf-q.liftX;
-      for(const [v,a,b] of liftFootprint(q)){
-        const depth=r.standOff+(v===q.rise?r.depth:r.depth/2+r.wheel/2);
-        bands.push([u-a,u+a,v-b,v+b,depth,r.name]);
-      }
+      // Match ae_controls.lift_sweep. The mounting plate is much shallower than the tyre.
+      const radius=r.wheel/2,axle=q.rise-r.drop+radius,high=q.rise+r.height/2;
+      const fork=r.tread/2+1+r.thickness,back=r.standOff;
+      for(const [a,lo,hi,depth] of [
+        [r.width/2,q.rise-r.height/2,high,r.hardware.length],
+        [fork,axle-7,high,back+r.depth],
+        [fork+6,axle-5,axle+5,back+r.depth/2+5],
+        [r.tread/2,axle-radius,axle+radius,back+r.depth/2+radius]
+      ])bands.push([u-a,u+a,lo,hi,depth,r.name]);
     }
     const mode=base?.panels?.config.lock.kind??"stock";
     const kinds=mode==="stock"?sheet?.lockPlan?.map(lock=>lock.kind)??[]:mode==="none"?[]:[mode];
     result.sequence=sequence(inner,s,q,leaves[0].limit,mechanism,bands,kinds);
-    if(result.sequence?.issue)warn(result.sequence.issue);
+    if(result.sequence?.issue){
+      if(result.sequence.issue.endsWith(liftRule.name)&&inner.config.recess<73)
+        result.sequence.issue+="，可尝试将立柱距外门调至 90 mm 后复核";
+      warn(result.sequence.issue);
+    }
   }
   result.pending&&=!issues.length;
   return result;

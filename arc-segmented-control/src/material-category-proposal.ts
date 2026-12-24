@@ -131,7 +131,7 @@ const proposal: Group[] = [
     ["accessory", "JN-ATT-022-4582.000", "4582.000", "并柜件", "并柜件 4582.000"],
   ] },
   { name: "门提升器", members: [
-    ["auxiliary", "TS015F3D001", "固定板 64 × 20 mm · 孔距 50 mm", "门提升器 TS015"],
+    ["auxiliary", "TS015F3D001", "固定板 70 × 20 mm · 7 × 14 mm 长圆孔 · 孔距 50 mm", "门提升器 TS015"],
   ] },
   { name: "门限位器", members: [
     ["accessory", "JN-ATT-033", "标准规格", "门限位器"],

@@ -356,7 +356,9 @@ def build_bill(request, mesh, scene):
                     active = [i for i,q in enumerate(group["config"]["leaves"]) if q.get("liftR1") and q["lift"]]
                     if [p["index"] for p in mounted] != active or len(active) != n:
                         raise ValueError("TS015 门提升器数量与所选门扇不符")
-                    row = add(join,"采购件",name,lift["code"],f'孔距 {lift["pitch"]:g} mm · 2×Ø{lift["bore"]:g}',
+                    hole = (f'2 个 {lift["bore"]:g} × {lift["slot"]:g} mm 长圆孔' if lift.get("slot")
+                            else f'2×Ø{lift["bore"]:g}')
+                    row = add(join,"采购件",name,lift["code"],f'孔距 {lift["pitch"]:g} mm · {hole}',
                               "碳钢",n,unit,"手动","门内","试装 · "+"、".join(lift["review"])+"待核")
                     width = spec["width"]
                     x = width/(2 if spec["doors"]==2 else 1)-2.5-lift["edge"]
@@ -370,6 +372,23 @@ def build_bill(request, mesh, scene):
                                 zip(p["point"]+p["axis"],(left,y,z,*axis),strict=True)):
                             raise ValueError("TS015 孔排或轮轴与试装基准不符")
                         place(row,p,p["point"],p["side"],"安装板孔排中点 · 试装")
+                elif key == "controls" and lift and (kit := lift.get("hardware")) and name in (kit["stud"],kit["sleeve"],kit["nut"]):
+                    kind = next(k for k in ("stud","sleeve","nut") if kit[k] == name)
+                    desc = {"stud":"M5×12","sleeve":f'Ø{kit["sleeveOD"]:g} × {lift["standOff"]:g} mm',"nut":"M5"}
+                    row = add(join,"紧固件",name,"",desc[kind],"",n,unit,"联动","门内","随 TS015 试装")
+                    for p in scene["placements"]:
+                        if p["item"] != "@door-lift":
+                            continue
+                        points = sorted(a["point"] for a in p.get("hardware",()) if a["kind"]==kind)
+                        x,y,z = p["point"]
+                        y += lift["thickness"] if kind=="nut" else -lift["standOff"]
+                        for i,(point,sign) in enumerate(zip(points,(-1,1),strict=True)):
+                            expected = (x+sign*lift["pitch"]/2,y,z)
+                            if any(abs(v-w)>.001 for v,w in zip(point,expected,strict=True)):
+                                raise ValueError(name+"与门提升器长圆孔不同心")
+                            place(row,{"id":f'lift-kit/{p["index"]}/{kind}/{i}'},point,p["side"],"长圆孔中心")
+                    if len(row["points"]) != n:
+                        raise ValueError(name+"与门提升器数量不符")
                 elif stay and name==stay["name"]:
                     add(join,"采购件",name,stay["code"],"90°","",n,unit,"手动","门板","上框固定孔位、锁止配合待核")
                 else:

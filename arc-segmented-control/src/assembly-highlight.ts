@@ -58,7 +58,7 @@ export function selectionPass(){
       if(active||!state.isolate&&(state.hover==="foam"||state.hover===key))add(o,active?violet:hover,active);
     }
     const guide=(id:string)=>id==="stay-guide"||id==="stay-guide/bottom";
-    const panel=state.ids.find(id=>id==="diagram"||id.startsWith("panel/v")||id.startsWith("control/")||guide(id));
+    const panel=state.ids.find(id=>id==="diagram"||id.startsWith("panel/v")||id.startsWith("control/")||id.startsWith("lift-kit/")||guide(id));
     const structure=state.ids.find(isStructure);
     if(structure||panel||!state.isolate&&state.hover)base.traverseVisible(o=>{
       const target=o.userData.assembly;

@@ -5,7 +5,7 @@ import {RoundedBoxGeometry} from "three/examples/jsm/geometries/RoundedBoxGeomet
 import type {Spec,Size} from "./fitting-layout";
 import {opening} from "./fitting-panel";
 import {isPunch} from "./engineering-hole-placement";
-import {slot,type Structure,type Detail,type EarthSide} from "./structure-layout";
+import {groundPoints,slot,type Structure,type Detail,type EarthSide} from "./structure-layout";
 
 const steel="#b8c9d6",base="#d8e2e9",brass="#bc8135",ink="#2e4959",accent="#137e80";
 function solid(root:T.Group,geo:T.BufferGeometry,position:Size,color:string,surface:string,edge=.36){
@@ -87,7 +87,10 @@ export function mounting(root:T.Group,s:Spec,p:Structure,pull=0){
 export function posts(root:T.Group,s:Spec,p:Structure,detail=false){
   const {depth:d,width:w}=s;
   for(const [x,z] of p.studs)shaft(root,[x,d-p.wrap-16,z],0,detail);
-  for(const side of [1,-1])shaft(root,[(side===1?0:w)+side*(p.wrap+7),...p.earth],side,detail);
+  for(const [face,y,z] of groundPoints(p)){
+    const side=face==="left"?1:-1;
+    shaft(root,[(side===1?0:w)+side*(p.wrap+7),y,z],side,detail);
+  }
 }
 
 // The front return has a rectangular opening. Its upper lip has a separate open relief.
@@ -136,13 +139,15 @@ export function detailModel(s:Spec,p:Structure,mode:Detail,pull:number,earthSide
     return root;
   }
   if(mode==="earth"){
-    const [y,z]=p.earth,sign=earthSide==="left"?1:-1;
+    const points=groundPoints(p);
+    if(!points.some(([face])=>face===earthSide))earthSide=points[0][0];
+    const sign=earthSide==="left"?1:-1;
     const x=(offset:number)=>sign===1?offset:w-offset;
     const floor=p.panel.bottom;
     box(root,[x(t/2),d/2+10,h/2],[t,d-20,h],base,earthSide);
     box(root,[x(t+12),20+t/2,h/2],[24,t,h],steel,earthSide);
     box(root,[x(t+26),d/2+10,floor/2],[52,d-20,floor],steel,"bottom");
-    shaft(root,[x(t+7),y,z],sign,true);
+    for(const [face,y,z] of points)if(face===earthSide)shaft(root,[x(t+7),y,z],sign,true);
     return root;
   }
   if(mode==="stud"){

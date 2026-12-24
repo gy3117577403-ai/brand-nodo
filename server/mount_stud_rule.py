@@ -42,7 +42,8 @@ def inner_standard():
 
 def inner_registered(db, company):
     return _structure_rule(db,company,inner_standard(),"内门立柱",previous={
-        (1,"e009f6aed001b87bd020a0a0c69d02ca29f56051e66b24b115f95eef506654bf")})
+        (1,"e009f6aed001b87bd020a0a0c69d02ca29f56051e66b24b115f95eef506654bf"),
+        (2,"761916114b654e81364a61e78f1546150b5be6ef25f2201524f8024d990eabca")})
 
 
 def register_inner(db, company, actor, now):
@@ -59,7 +60,8 @@ def register_inner(db, company, actor, now):
 
 
 def earth_registered(db, company):
-    return _structure_rule(db,company,earth_standard(),"接地螺柱")
+    return _structure_rule(db,company,earth_standard(),"接地螺柱",previous={
+        (1,"60a2b2dae8ce48eccbc6cb939bb0936fa9f5da14b299de440ecc57d7b65df492")})
 
 
 def _structure_rule(db, company, expected, title, *, previous=None):
@@ -272,7 +274,8 @@ def register_outer_door(db, company, actor, now):
 
 
 def door_lift_registered(db, company):
-    return _structure_rule(db, company, AE_PROFILE["liftRule"], "门提升器 TS015")
+    return _structure_rule(db, company, AE_PROFILE["liftRule"], "门提升器 TS015",previous={
+        (1,"7975d773ff6567f978a689e8f61d9519812f3a5c4e6d33f17d02a5a89cd2cc44")})
 
 
 def register_door_lift(db, company, actor, now):
@@ -280,7 +283,9 @@ def register_door_lift(db, company, actor, now):
     rows = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND archived=0 AND kind='auxiliary'", (company,))
     match = [m for raw, in rows if (m := json.loads(raw)).get("code") == rule["code"]]
     need(len(match) == 1 and match[0].get("modelCode") == rule["code"] and match[0].get("mesh")
-         and match[0].get("version") == rule["modelVersion"] and match[0].get("asset") == "ae-ts015-v1"
+         and match[0].get("version") == rule["modelVersion"] and match[0].get("asset") == "ae-ts015-v2"
+         and rule["height"] > rule["slot"] > rule["bore"] > rule["hardware"]["diameter"]
+         and rule["hardware"]["count"] == 2 and rule["hardware"]["length"] >= rule["standOff"] + rule["thickness"] + rule["hardware"]["nutHeight"]
          and rule["scopes"] == AE_PROFILE["outerDoorRule"]["scopes"]
          and rule["perLeaf"] == 1 and rule["pending"] and rule["pitch"] + rule["bore"] < rule["width"]
          and rule["bottom"] + rule["doorEnd"] - rule["drop"] == rule["frameTop"]
