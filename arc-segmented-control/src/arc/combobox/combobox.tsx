@@ -69,6 +69,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
     id,
     className,
     disabled,
+    autoComplete = "off",
     onFocus,
     ...inputProps
   },
@@ -216,6 +217,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           ref={inputRef}
           id={controlId}
           type="text"
+          autoComplete={autoComplete}
           role="combobox"
           value={inputValue}
           // While searching, the chosen label stays in place as muted placeholder copy instead of vanishing.

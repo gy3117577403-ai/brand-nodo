@@ -31,6 +31,7 @@ import "./engineering-workspace.css";
 const todoCategories = [
   { value: "drawing", label: "待出图" },
   { value: "complaint", label: "客诉处理" },
+  { value: "collaboration", label: "协同跟进" },
   { value: "assignment", label: "待分配" },
 ] as const;
 
@@ -51,6 +52,10 @@ function taskFilter(state: EngineeringState | OrderTaskStatus): TaskFilter {
 }
 
 const resultMessages = { claim: "已接单", return: "已退回，请销售补齐资料", complete: "已完成核对，销售可继续提交核算" };
+
+function orderFilter(row: OrderDrawingRow): TaskFilter {
+  return row.costing && row.status !== "done" ? "collaboration" : taskFilter(row.status);
+}
 type Filing = { task: EngineeringTask; file: string; point?: Point };
 type ReviewDialog = { task: EngineeringTask; action: "return" | "complete" };
 type TaskAction = keyof typeof resultMessages;
@@ -92,9 +97,9 @@ function EngineeringDrawing({ opened, onClose, onRestoreFocus }: {
   </Dialog>;
 }
 
-function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort, complaint }: {
+function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort, drawingDeadline }: {
   rows: TaskRow[]; currentId: string | undefined; onSort: (value: SortState) => void;
-  emptyMessage: string; busy: boolean; onSelect: (value: string) => void; complaint: boolean;
+  emptyMessage: string; busy: boolean; onSelect: (value: string) => void; drawingDeadline: boolean;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -141,7 +146,7 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort, comp
       render: (_, entry) => <span className="home-todo-owner">
         {("order" in entry ? entry.order.assignee : entry.task.assignee) || "—"}
       </span> },
-    { key: "due", label: complaint ? "处理截止时间" : "画图截止时间", width: "22%", sortable: true, numeric: true,
+    { key: "due", label: drawingDeadline ? "画图截止时间" : "处理截止时间", width: "22%", sortable: true, numeric: true,
       render: (_, entry) => {
         const row = "order" in entry ? entry.order : entry.task;
         const complete = taskFilter("order" in entry ? entry.order.status : entry.task.state) === "done";
@@ -194,12 +199,11 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort, comp
 }
 
 function EngineeringTasks({ active, openCabinet, openCosting }: {
-  active: boolean; openCabinet: (task: string) => void; openCosting: (task: string) => void;
+  active: boolean; openCabinet: (task: string) => void; openCosting: (task: string, status: TaskFilter) => void;
 }) {
   const [status, setStatus] = useState<TaskFilter>(() => {
     const requested = new URLSearchParams(location.search).get("reviewStatus");
-    if (requested === "done" || requested === "complaint" || requested === "assignment") return requested;
-    return "drawing";
+    return requested === "done" ? "done" : todoCategories.find(item => item.value === requested)?.value ?? "drawing";
   });
   const [query, setQuery] = useState("");
   const [mineOnly, setMineOnly] = useState(false);
@@ -260,9 +264,9 @@ function EngineeringTasks({ active, openCabinet, openCosting }: {
       if (run === request.current) setLoadError(explain(error));
     }
   }, []);
+  useEffect(() => { if (active) void refreshing(); }, [active, refreshing]);
   useEffect(() => {
     mounted.current = true;
-    void refreshing();
     const screen = matchMedia(compactQuery);
     const onResize = () => setCompact(screen.matches);
     const onFocus = () => { if (!processing.current) void refreshing(); };
@@ -279,11 +283,11 @@ function EngineeringTasks({ active, openCabinet, openCosting }: {
   const supervisor = orderQueue.supervisor || Boolean(data?.costingRequests?.some(task => task.canAssign));
   const tasks = useMemo(() => (data?.tasks ?? []).filter(task=>orderQueue.supervisor || !task.restricted),
     [data, orderQueue.supervisor]);
-  const costingRows = useMemo<OrderDrawingRow[]>(() => (data?.costingRequests ?? []).map(task => ({
+  const costingRows = useMemo<OrderDrawingRow[]>(() => (data?.costingRequests ?? []).filter(task => task.state !== "superseded").map(task => ({
     id: task.id, reference: task.code, customer: task.customer, name: "报价技术核算", costing: true,
     status: task.state === "done" ? "done" : task.state === "pending" ? "assignment" : "working",
     phase: costingStatus[task.state], due: "", assignedToMe: task.assignedToMe || task.canAssign,
-    assignee: task.assignee || (task.canAssign ? "技术主管" : ""), open: () => openCosting(task.id),
+    assignee: task.assignee || (task.canAssign ? "技术主管" : ""), open: () => openCosting(task.id, task.state === "done" ? "done" : "collaboration"),
   })), [data, openCosting]);
   const recent = useMemo(() => recentReviews(tasks), [tasks]);
   const historyOpen = status === "done";
@@ -295,9 +299,9 @@ function EngineeringTasks({ active, openCabinet, openCosting }: {
   const scopedOrders = useMemo(() => [...orderQueue.rows, ...costingRows].filter(order =>
     (supervisor || order.status !== "assignment" && order.status !== "review") && (!onlyMine || order.assignedToMe)),
     [orderQueue.rows, costingRows, supervisor, onlyMine]);
-  const counts: Record<ActiveFilter, number> = { drawing: 0, complaint: 0, assignment: 0 };
+  const counts: Record<ActiveFilter, number> = { drawing: 0, complaint: 0, collaboration: 0, assignment: 0 };
   for (const entry of [...scopedTasks, ...scopedOrders]) {
-    const category = taskFilter("status" in entry ? entry.status : entry.state);
+    const category = "status" in entry ? orderFilter(entry) : taskFilter(entry.state);
     if (category !== "done") counts[category]++;
   }
   const options = todoCategories.filter(item => item.value !== "assignment" || supervisor);
@@ -309,7 +313,7 @@ function EngineeringTasks({ active, openCabinet, openCosting }: {
       .filter(task => visible(taskFilter(task.state), [engineeringTaskReference(task), task.name, task.customer]))
       .map(task => ({ id: task.id, due: task.due, task }));
     const orders = scopedOrders
-      .filter(order => visible(taskFilter(order.status), [order.reference, order.name, order.customer, order.searchText || "", order.relatedOrder || ""]))
+      .filter(order => visible(orderFilter(order), [order.reference, order.name, order.customer, order.searchText || "", order.relatedOrder || ""]))
       .map(order => ({ id: order.id, due: order.due, order }));
     return [...orders, ...quotes].sort((a, b) =>
       Number(!a.due) - Number(!b.due) || a.due.localeCompare(b.due));
@@ -347,7 +351,7 @@ function EngineeringTasks({ active, openCabinet, openCosting }: {
     const orderId = params.get("workItem");
     const row = orderQueue.rows.find(item=>item.id===taskId && item.reference===orderId);
     if (!row) return;
-    selectStatus(taskFilter(row.status));
+    selectStatus(orderFilter(row));
     focusedOrderLink.current = location.href;
     const frame = requestAnimationFrame(() => {
       const target = layoutRef.current?.querySelector<HTMLButtonElement>(`[data-task-key="${CSS.escape(row.id)}"]`);
@@ -516,7 +520,7 @@ function EngineeringTasks({ active, openCabinet, openCosting }: {
             </Button>
           </div>
         </header>
-        <TaskTable rows={rows} currentId={task?.id} busy={busy} complaint={selectedCategory === "complaint"}
+        <TaskTable rows={rows} currentId={task?.id} busy={busy} drawingDeadline={selectedCategory === "drawing" || selectedCategory === "assignment"}
           emptyMessage={emptyMessage}
           onSelect={id=>{
             const order = scopedOrders.find(item=>item.id===id);
@@ -623,17 +627,26 @@ function EngineeringWorkspace({ view, catalogHref, taskId, host, taskScroll, nav
   const drawingOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => { if (active) setVisitedTasks(true); }, [active]);
   useLayoutEffect(() => { host.scrollTop = active ? taskScroll : 0; }, [active, host, taskId, taskScroll]);
-  const openCosting = useCallback((id: string) => {
+  const openCosting = useCallback((id: string, status: TaskFilter) => {
+    const current = new URL(location.href);
     const url = new URL(location.pathname, location.origin);
+    const workspace = current.searchParams.get("workspace");
+    if (workspace) url.searchParams.set("workspace", workspace);
     url.searchParams.set("view", "dashboard");
+    url.searchParams.set("reviewStatus", status);
     url.searchParams.set("technicalCosting", id);
     navigate(url.href);
   }, [navigate]);
+  const back = new URL(location.href);
+  back.searchParams.delete("technicalCosting");
+  back.searchParams.set("view", "dashboard");
+  if (back.searchParams.get("reviewStatus") !== "done") back.searchParams.set("reviewStatus", "collaboration");
+  back.hash = "engineering-tasks";
   return <>
     {(active || visitedTasks) && <div hidden={!active}>
       <EngineeringTasks active={active} openCabinet={task => { navigate(cabinetHref(task)); }} openCosting={openCosting} />
     </div>}
-    {view === "costing" && taskId && <EngineeringQuoteCosting key={taskId} taskId={taskId} back="?view=dashboard#engineering-tasks" />}
+    {view === "costing" && taskId && <EngineeringQuoteCosting key={taskId} taskId={taskId} back={back.href} />}
     {view === "models" && (taskId ? <CabinetWorkspace key={taskId} taskId={taskId} navigate={navigate}
       specTab={specTab} onSpecTab={setSpecTab} onDrawing={(task, opener) => {
       drawingOpener.current = opener;
