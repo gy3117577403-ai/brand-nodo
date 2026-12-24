@@ -104,7 +104,7 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
     const current={...catalog,sheet,wallRule:rules?.wallRule,entryRule:rules?.entryRule,flatEntryRule:rules?.flatEntryRule};
     return [...choicesFor(current,draft,"accessory",roofMount),...choicesFor(current,draft,"auxiliary",roofMount)];
   },[catalog,sheet,draft,roofMount]);
-  return {entries,error,retry,loading:!!model&&!error&&(catalog?.model!==model||!sheet)};
+  return {entries,records:catalog?.model===model?catalog?.records:undefined,error,retry,loading:!!model&&!error&&(catalog?.model!==model||!sheet)};
 }
 
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
@@ -426,7 +426,7 @@ async function check(input:TestInput,signal:AbortSignal) {
   return {...inspectSelection(sheet,after,change,input),roof};
 }
 
-export function useCabinetCheck(input?:TestInput){
+export function useCabinetCheck(input?:TestInput,delay=130){
   const [job,setJob]=useState<{input:TestInput;result?:Result;error?:string}>();
   const [attempt,run]=useState(0);
   useEffect(()=>{
@@ -437,9 +437,9 @@ export function useCabinetCheck(input?:TestInput){
         if(!ac.signal.aborted)setJob({input,result});
       }).catch(e=>{if(!ac.signal.aborted)setJob({input,error:input.entry.roofMount&&e instanceof TypeError
           ?"未取得完整的整柜试装数据，请重新检查。":errorText(e)});});
-    },130);
+    },delay);
     return ()=>{window.clearTimeout(timer);ac.abort();};
-  },[input,attempt]);
+  },[input,attempt,delay]);
   const current=job?.input===input?job:undefined;
   const adjusting=!!input&&job?.input.entry===input.entry&&job.input.source.draft===input.source.draft&&
     (!!input.entry.lifter&&job.input.liftSide!==input.liftSide||!!input.entry.stay&&job.input.stayPoints!==input.stayPoints||!!input.entry.plate&&job.input.plateEdit!==input.plateEdit||!!input.entry.strip&&job.input.stripRows!==input.stripRows||!!input.entry.wall&&job.input.wallDirection!==input.wallDirection||!!input.entry.joint&&job.input.jointTube!==input.jointTube||!!input.postDraft&&job.input.postDraft!==input.postDraft||!!input.entry.brace&&job.input.braceEdit!==input.braceEdit);

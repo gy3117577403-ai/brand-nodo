@@ -22,20 +22,28 @@ type Props={
   cabinet?:MeshData; fallback:ReactNode; selectedId:string; onPick:(v:string)=>void; onAdjust:(id:string)=>void;
 };
 
-export function usePlateLocks(project:string,draft?:CabinetDraft,attempt=0) {
+export const assemblyKey=(project:string,draft:CabinetDraft|undefined,attempt:number)=>
+  JSON.stringify([project,attempt,draft?.model,draft?.doorHinge,draft?.dimensions,draft?.sheetStock,draft?.parts,draft?.holes,draft?.holeReview,draft?.lockRules,draft?.fixingSettings,draft?.assemblyOptions,draft?.hingeSettings,draft?.mountUpdates]);
+
+export function usePlateLocks(project:string,draft?:CabinetDraft,attempt=0,checked?:{current?:{key:string;sheet:Sheet}}) {
   const previousProject=useRef("");
   const [result,update]=useState<{key:string;sheet?:Sheet;groups:LockPlan[];structure?:Sheet["structurePlan"];fixings?:CabinetDraft["holes"];issue?:string;error?:string}>();
-  const key=JSON.stringify([project,attempt,draft?.model,draft?.doorHinge,draft?.dimensions,draft?.sheetStock,draft?.parts,draft?.holes,draft?.holeReview,draft?.lockRules,draft?.fixingSettings,draft?.assemblyOptions,draft?.hingeSettings,draft?.mountUpdates]);
+  const key=assemblyKey(project,draft,attempt);
   useEffect(()=>{
+    // Consume a direct choice's preflight once. If editing also moved a
+    // hole or a follower, ask the server about the actual final draft.
+    const accepted=checked?.current;
+    if(checked)checked.current=undefined;
     if (!draft) return;
     const ac=new AbortController();
     const delay=previousProject.current===project?180:0;
     previousProject.current=project;
-    const timer=window.setTimeout(()=>previewAssembly(project,draft,ac.signal)
-      .then(s=>{if(!ac.signal.aborted)update({key,sheet:s,groups:s.lockPlan??[],structure:s.structurePlan,fixings:[...s.fixingPlan?.holes??[],...s.structurePlan?.panels?.holes??[],...s.structurePlan?.entry?.holes??[],...s.structurePlan?.fastening?.holes??[]],
+    const apply=(s:Sheet)=>{if(!ac.signal.aborted)update({key,sheet:s,groups:s.lockPlan??[],structure:s.structurePlan,fixings:[...s.fixingPlan?.holes??[],...s.structurePlan?.panels?.holes??[],...s.structurePlan?.entry?.holes??[],...s.structurePlan?.fastening?.holes??[]],
         issue:s.structurePlan?.fastening?.issues[0]||s.structurePlan?.entry?.issues[0]||
           s.structurePlan?.controls?.issues[0]||s.structurePlan?.panels?.issues[0]||
-          s.structurePlan?.issues[0]||s.fixingPlan?.issues[0]});})
+          s.structurePlan?.issues[0]||s.fixingPlan?.issues[0]});};
+    if(accepted?.key===key){apply(accepted.sheet);return;}
+    const timer=window.setTimeout(()=>previewAssembly(project,draft,ac.signal).then(apply)
       .catch(err=>{if(!ac.signal.aborted)update({key,groups:[],error:err.message||"联动孔预览不可用，请在三维装配核对。"});}),delay);
     return ()=>{ac.abort();window.clearTimeout(timer);};
   },[key,attempt]);

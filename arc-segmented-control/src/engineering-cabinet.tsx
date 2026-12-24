@@ -37,7 +37,7 @@ import { CabinetHolePanel, cabinetFaceName, useCabinetPlate } from "./engineerin
 import { linkedCabinetHoles } from "./engineering-board-geometry";
 import { useCabinetMesh } from "./engineering-cabinet-mesh";
 import { FitStudio, LiveTrial } from "./fitting-studio";
-import { EngineeringAssembly, usePlateLocks } from "./engineering-assembly";
+import { EngineeringAssembly, assemblyKey, usePlateLocks } from "./engineering-assembly";
 import { recent } from "./workspace-snapshot";
 import { isAE } from "./fitting-layout";
 import { BomSnapshot } from "./bom-snapshot";
@@ -335,7 +335,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [checking,check]=useState(0);
   const enough=visibleDraft&&dimensionFields.every(([key])=>+visibleDraft.dimensions[key]>=1&&+visibleDraft.dimensions[key]<=10000)&&
     (visibleDraft.model!=="AE-101"||visibleDraft.doorHinge);
-  const locks=usePlateLocks(taskId,enough?visibleDraft:undefined,checking);
+  const checkedChoice=useRef<{key:string;sheet:Sheet}|undefined>(undefined);
+  const [choosing,setChoosing]=useState(false);
+  const locks=usePlateLocks(taskId,enough?visibleDraft:undefined,checking,checkedChoice);
   const lockPlan=visibleDraft ? locks?.groups : selected?.lockPlan;
   const savedFixings=useMemo(()=>[...selected?.fixingPlan?.holes??[],...selected?.structurePlan?.panels?.holes??[],
     ...selected?.structurePlan?.entry?.holes??[],...selected?.structurePlan?.fastening?.holes??[]],[selected]);
@@ -688,7 +690,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
 
   async function generate(confirmed?: RevisionReview, target = confirmed?.target) {
     const startLocal = target && local && !draft && canRequest && !switching;
-    if (submitting || (!confirmed && !editing && !startLocal)) return;
+    if (choosing || submitting || (!confirmed && !editing && !startLocal)) return;
     if(!confirmed&&visibleDraft&&(!incomplete&&!locks||currentAssemblyBlocked()||problemRows.some(p=>!p.fit&&blocks(p)&&p.title!==fault))){
       setGenerateFor(undefined);beginProblems(target??"save");return;
     }
@@ -824,8 +826,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [snapshot,rememberSheet]=useState<{project:string;revision:number;sheet:Sheet}>();
   const sideSheet=reviewSheet??(!visibleDraft&&snapshot?.project===taskId&&snapshot?.revision===revision?.revision?snapshot?.sheet:undefined);
   const structureMode=!holeMode&&isAE((visibleDraft??spec)?.model??"");
-  const plinthDraft=local&&visibleDraft&&
-    (visibleDraft.fixingSettings?.outfit?.windows||revision?.fixingSettings?.outfit?.windows);
+  const liveBom=visibleDraft&&(structureMode||local&&
+    (visibleDraft.fixingSettings?.outfit?.windows||revision?.fixingSettings?.outfit?.windows));
   const problemRows=problems(reviewSheet,notes,machining,fault||locks?.error||"",invalid,policy,
     visibleDraft?reviewSheet?.holeFindings:selected?.holeFindings??reviewSheet?.holeFindings,(visibleDraft??selected)?.fitReview).filter(redIssue);
   const quantity=machining.length+owned.length;
@@ -1113,16 +1115,16 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       {!historical && <div className="eng-config-actions" data-local={local || undefined}>
         <Button variant="secondary" size="sm" onClick={discard} disabled={busy || switching}>放弃草稿</Button>
         {!local && !stale && <Button variant="secondary" size="sm" onClick={() => void generate()}
-          disabled={!editing || incomplete || Boolean(workerHint) || inProgress(working)}>
+          disabled={!editing || choosing || incomplete || Boolean(workerHint) || inProgress(working)}>
           {inProgress(working) ? "草稿生成中" : "生成草稿三维"}
         </Button>}
         {local ? <Button ref={saveButton} variant="primary" size="sm" className="eng-primary-action" onClick={() => void generate()}
           loading={submitting && !revisionReview}
-          disabled={!editing || Boolean(!current && workerHint)}>
+          disabled={!editing || choosing || Boolean(!current && workerHint)}>
           {inProgress(working) ? "正在生成三维" : <><Save size={15} aria-hidden="true"/>保存修订</>}
         </Button>
           : !stale && <Button variant="primary" size="sm" className="eng-primary-action" onClick={requestReview}
-            disabled={!editing}>保存并送审</Button>}
+            disabled={!editing||choosing}>保存并送审</Button>}
       </div>}
     </> : !historical && <>
       {showGenerate && <Button variant="secondary" size="sm" onClick={() => void initialize()}
@@ -1188,7 +1190,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           <section className="engineering-card eng-cabinet-spec" aria-label="基础规格和用料">
             <div className="eng-spec-head">
               <SegmentedControl label="核对资料" options={specTabs} value={specTab} onValueChange={onSpecTab} fullWidth />
-            {plinthDraft?<div className="eng-spec-bom">
+            {liveBom?<div className="eng-spec-bom">
               {reviewSheet?<BomSnapshot sheet={reviewSheet} label="草稿物料 BOM" compact/>:
                 <Button size="sm" variant="secondary" type="button" disabled>BOM</Button>}
             </div>:local && revision && <div className="eng-spec-bom">
@@ -1233,12 +1235,16 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
-          <CabinetParts structure={structureMode?{sheet:sideSheet,active:trialSelection,project:taskId,
+          <CabinetParts structure={structureMode?{sheet:sideSheet,active:trialSelection,project:taskId,onChecking:setChoosing,
             issue:visibleDraft?(!enough?"请补全柜型和尺寸":locks?.error):undefined}:undefined}
             lifter={pickedLifter(sideSheet)} stay={pickedStay(sideSheet)} plate={pickedPlate(reviewSheet?.structurePlan,reviewSheet?.spec)} strip={pickedStrip(reviewSheet?.structurePlan)} joint={pickedJoint(reviewSheet?.hingePlan)} foam={pickedFoam((visibleDraft??spec).model,(visibleDraft??revision)?.assemblyOptions?.foamRevision,
             reviewSheet?.linkage?.settings.foamRule)} brace={pickedBrace((visibleDraft??spec).model,+(visibleDraft??spec).dimensions.height,
             (visibleDraft??revision)?.fixingSettings?.structure?.panels,reviewSheet?.structurePlan?.doorBraceRule)} wall={reviewSheet?.fixingPlan?.wallRule} lifting={reviewSheet?.fixingPlan?.liftingRule} bottom={bottomPart((visibleDraft??revision)?.fixingSettings?.structure?.entry,
-            (visibleDraft??spec).model,+(visibleDraft??spec).dimensions.width)} pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft,roofMount,apply:edit}:undefined}
+            (visibleDraft??spec).model,+(visibleDraft??spec).dimensions.width)} pickerProject={editing&&visibleDraft?{project:taskId,draft:visibleDraft,roofMount,apply:(patch,sheet)=>{
+              if(sheet)checkedChoice.current={key:assemblyKey(taskId,{...visibleDraft,...patch},checking),sheet};
+              if(structureMode){setShowDraftModel(true);setAutomatic(true);setModelMode("cabinet");}
+              edit(patch);
+            }}:undefined}
             replaceRef={replaceRef} onTrial={openTrial} onLocateFix={id=>{
             setShowDraftModel(true);setModelMode("cabinet");setAutomatic(true);selectTrial(id);requestLocate(n=>n+1);
           }} model={(visibleDraft ?? spec).model} items={items} standard={selected?.standardParts ?? task?.parts.standard ?? []} editing={editing}

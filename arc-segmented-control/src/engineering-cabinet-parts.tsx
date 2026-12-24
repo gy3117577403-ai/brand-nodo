@@ -11,9 +11,9 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Drawer, useDrawerItem } from "./arc/drawer/drawer";
 import {StructureOptions,type StructureView} from "./cabinet-structure-options";
 import { CabinetSelection } from "./cabinet-selection-view";
-import type { PickProject } from "./cabinet-selection";
+import type { DirectSource } from "./cabinet-direct-choice";
 import { Input } from "./arc/input/input";
-import type { CabinetDraft, CabinetPart, EngineeringTask } from "./engineering-api";
+import type { CabinetPart, EngineeringTask } from "./engineering-api";
 import { modelKinds, type ModelKind, type PricePart, type PriceRecord } from "./price-library-api";
 import { MaterialDrawer, type MaterialPicking } from "./quote-materials";
 import { useCompatibility } from "./material-compatibility";
@@ -46,7 +46,7 @@ export function CabinetParts({ structure,lifter, stay, joint, foam, brace, strip
   plate?:CabinetPart;
   strip?:CabinetPart;
   bottom?:CabinetPart;
-  pickerProject?:PickProject & {apply:(patch:Partial<CabinetDraft>)=>void};
+  pickerProject?:DirectSource;
   replaceRef?:Ref<(id:string,restore?:boolean)=>void>;
   onTrial:(id?:string)=>void;onLocateFix:(id:string)=>void;
   model: string;
@@ -161,11 +161,10 @@ export function CabinetParts({ structure,lifter, stay, joint, foam, brace, strip
     {structure?<StructureOptions {...structure} key={structure.project} source={pickerProject}
       items={items} standard={standard} extras={[lifter,stay,plate,strip,foam,brace,bottom]} disabled={disabled}
       onLocate={onLocateFix} onInspect={(p,button)=>{opener.current=button;setSelection("partId" in p?{part:p}:{standard:p});}}
-      onAdd={(kind,startId,button)=>{
+      onPreview={(kind,startId,button)=>{
         opener.current=button;
         setPicking({kind,startId,sequence:++sequence.current,forCabinet:true});
-      }}
-      tools={editing&&!!items.length&&<button type="button" aria-label="整柜试装" title="整柜试装" disabled={disabled} onClick={()=>onTrial()}><Box/></button>}/>:
+      }}/>:
     <>
     <header className="eng-assembly-header"><h2 id="eng-assembly-title">{isAE(model)?"手动选配":"装配"}</h2>
       {isAE(model) && editing && !!items.length && <Button type="button" size="sm" variant="secondary"
@@ -230,7 +229,7 @@ export function CabinetParts({ structure,lifter, stay, joint, foam, brace, strip
             setPicking(undefined);
             onLocateFix(controlPart(id)||id===tubeId||id===plateId||id===stripId||id===braceId||id===foamId?id:isBottomId(id)?"entry":trialId(id,0));
           }}
-          locate={id=>{setPicking(undefined);onLocateFix(controlPart(id)?id:trialId(id,0));}}/> :
+          locate={id=>{setPicking(undefined);onLocateFix(controlPart(id)||id===tubeId||id===plateId||id===stripId||id===braceId||id===foamId?id:isBottomId(id)?"entry":trialId(id,0));}}/> :
         <MaterialDrawer context={{ model }} picking={picking} productUnit="台" addLabel="应用到变更"
           onAdd={applyChoice} afterClose={() => opener.current?.focus({ preventScroll: true })} />}
     </Drawer>

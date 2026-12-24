@@ -50,25 +50,50 @@
 .ae-area small { margin-inline-start:auto; font-size:11px; font-weight:500; color:var(--muted); font-variant-numeric:tabular-nums; }
 .ae-options .ae-options-tree [role="region"] > div { padding:0; }
 .ae-options-body { padding:3px 0 6px; }
-.ae-options-body .ae-choice,.ae-options-body summary {
-  display:flex; align-items:center; cursor:pointer; width:100%; gap:8px; min-height:32px; text-align:left;
-  padding:5px 10px 5px 18px; background:transparent; border:0; border-radius:8px; color:inherit;
-  font:inherit; font-size:13px; line-height:1.45; transition:background-color 130ms ease,color 130ms ease;
+.ae-choice { border-radius:8px; padding:2px 8px 2px 9px; transition:background-color 130ms ease; }
+.ae-choice:hover { background:var(--hover,#f4f6fa); }
+.ae-choice-line { display:flex; align-items:center; gap:6px; min-height:32px; font-size:13px; }
+.ae-check,.ae-fixed { display:grid; place-items:center; flex:0 0 24px; height:28px; position:relative; }
+.ae-options .ae-check input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.ae-check input:disabled { cursor:default; }
+.ae-check > span,.ae-fixed svg { display:grid; place-items:center; width:16px; height:16px; border-radius:5px; }
+.ae-check > span { border:1px solid #afbac9; color:transparent; background:var(--surface,#fff); pointer-events:none; }
+.ae-check svg { width:12px; height:12px; stroke-width:3; }
+.ae-check input:checked + span { color:white; border-color:var(--pick-ink); background:var(--pick-ink); }
+.ae-check input:focus-visible + span { outline:2px solid var(--pick-ink); outline-offset:2px; }
+.ae-fixed svg { color:var(--pick-ink); background:var(--pick-soft); padding:2px; stroke-width:3; }
+.ae-choice[data-blocked] .ae-check > span { background:var(--hover,#f4f6fa); border-color:var(--pick-line); }
+.ae-choice[aria-busy="true"] .ae-check > span { background:transparent; color:transparent; border:2px solid var(--pick-soft);
+  border-top-color:var(--pick-ink); border-radius:50%; animation:ae-choosing 700ms linear infinite; }
+@keyframes ae-choosing { to { transform:rotate(1turn); } }
+.ae-choice-line .ae-choice-name,.ae-choice-line .ae-reset,.ae-choice-error button {
+  border:0; padding:0; color:inherit; font:inherit; text-align:left; background:none; cursor:pointer;
 }
-.ae-choice > span:first-child { display:grid; place-items:center; flex:none; width:15px; height:15px; border-radius:5px; color:var(--muted); }
-.ae-choice > span:first-child svg { width:14px; height:14px; }
-.ae-choice[data-on] > span:first-child { color:white; background:var(--pick-ink); }
-.ae-choice[data-on] > span:first-child svg { width:11px; height:11px; stroke-width:3; }
-.ae-choice > span:nth-child(2) { flex:1; min-width:0; overflow-wrap:anywhere; }
-.ae-choice > svg,.ae-options-body summary > svg { color:var(--muted); flex:none; }
-.ae-choice small,.ae-options-body summary small { margin-inline-start:auto; white-space:nowrap; color:var(--muted); font-size:11px; }
-.ae-choice b { font-size:12px; font-weight:500; color:var(--text); white-space:nowrap; font-variant-numeric:tabular-nums; }
-.ae-options-body summary::-webkit-details-marker { display:none; }
-.ae-options-body details[open] summary > svg:last-child { transform:rotate(90deg); }
-.ae-options-body details .ae-choice { padding-inline-start:30px; }
+.ae-choice-line .ae-choice-name { flex:1; min-width:0; padding-block:5px; line-height:1.4; overflow-wrap:anywhere; }
+.ae-choice-line .ae-choice-name:disabled { cursor:default; opacity:1; }
+.ae-choice-line .ae-reset { color:var(--pick-ink); font-size:11px; }
+.ae-choice-line .ae-choice-name:enabled:hover,.ae-choice-line .ae-reset:hover { color:var(--pick-ink); text-decoration:underline; text-underline-offset:3px; }
+.ae-choice-line > div:has(.ae-model) { flex:0 1 49%; min-width:0; }
+.ae-options .ae-choice-line .ae-model { min-height:27px; height:27px; font-size:12px; border-radius:7px; gap:3px; padding:0 6px 0 8px; }
+.ae-models [role="option"] { font-size:13px; }
+.ae-choice .ae-owned {
+  display:flex; align-items:center; gap:6px; margin-left:20px; width:calc(100% - 20px); border:0; border-left:1px solid var(--pick-line);
+  padding:6px 0 6px 10px; text-align:left; background:none; color:inherit; cursor:pointer; font:inherit; font-size:12px;
+}
+.ae-choice .ae-owned small { margin-left:auto; color:var(--muted); font-size:11px; }
+.ae-choice .ae-owned:hover { color:var(--pick-ink); background:var(--pick-soft); }
+.ae-choice-line > svg,.ae-choice-line small,.ae-empty,.ae-choice[data-blocked] { color:var(--muted); }
+.ae-choice-line small { font-size:11px; white-space:nowrap; }
+.ae-choice b { font-size:12px; font-weight:500; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ae-empty,.ae-reason { display:block; margin:0 4px 6px 30px; font-size:12px; line-height:1.5; }
+.ae-reason { color:var(--muted); }
+.ae-empty { margin:6px 0 6px 20px; }
+.ae-choice-error { display:flex; align-items:flex-start; gap:6px; margin:5px 10px; padding:7px 10px; border-radius:8px;
+  color:var(--overdue,#a93835); background:#fff2ef; font-size:12px; line-height:1.5; overflow:auto; max-height:6em; overflow-wrap:anywhere; }
+.ae-choice-error button { margin-left:auto; flex:none; display:grid; place-items:center; width:18px; height:18px; }
 .ae-options-body .ae-choice[aria-current] { background:var(--pick-soft); color:var(--pick-ink); }
-.ae-options :is(button,summary):hover:not(:disabled) { background-color:var(--hover,#f4f6fa); color:var(--pick-ink); }
-.ae-options :is(button,summary):focus-visible { outline:2px solid var(--pick-ink); outline-offset:-2px; }
+.ae-options-head button:hover:not(:disabled) { background-color:var(--hover,#f4f6fa); color:var(--pick-ink); }
+.ae-options button:focus-visible { outline:2px solid var(--pick-ink); outline-offset:-2px; }
 .auto-shell[data-engineering] .auto-canvas button.auto-fold {
   right:8px; top:50%; bottom:auto; transform:translateY(-50%); padding:8px; border-radius:9px; z-index:3;
 }
@@ -80,5 +105,6 @@
   .ae-options-scroll { flex:1; overflow:auto; overscroll-behavior:contain; }
 }
 @media (prefers-reduced-motion:reduce) {
-  .ae-options .ae-choice,.ae-options-body summary { transition:none; }
+  .ae-options .ae-choice { transition:none; }
+  .ae-options .ae-choice[aria-busy="true"] .ae-check > span { animation:none; }
 }

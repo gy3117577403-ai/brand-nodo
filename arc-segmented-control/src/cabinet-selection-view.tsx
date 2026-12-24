@@ -17,14 +17,14 @@ import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import {DrawerContent} from "./arc/drawer/drawer";
 import {ModelViewer} from "./price-model-viewer";
-import {cabinetLabel,countLimit,dimensionLabel,initialUnits,pickerCode, type CabinetEntry, type PickPage, type PickProject} from "./cabinet-selection";
+import {cabinetLabel,selectionLimits,dimensionLabel,initialUnits,pickerCode, type CabinetEntry, type PickPage, type PickProject} from "./cabinet-selection";
 import {unitPrice} from "./assembly-evidence";
 import {EvidenceTag} from "./assembly-badge";
 import {CabinetBrowser,PickStatus} from "./cabinet-selection-list";
 import {CabinetTest,CheckFacts,useCabinetCheck,useCabinetDirectory, type Change} from "./cabinet-selection-check";
 import type {ModelKind} from "./price-library-api";
 import {isLock} from "./assembly-choices";
-import {liftIds,pickedLifter,purchaseLimits,stayIds,stayPositions,stayId,type LiftSide} from "./purchase-selection";
+import {liftIds,pickedLifter,stayIds,stayPositions,stayId,type LiftSide} from "./purchase-selection";
 import {rails} from "./interior-layout";
 import "./cabinet-selection.css";
 import {InnerPostPanel} from "./inner-post-panel";
@@ -75,7 +75,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
   const old=replace===tubeId||replace===plateId||replace===stripId||replace===braceId||replace===foamId?undefined:isBottomId(replace)?bottomPart(draft.fixingSettings?.structure?.entry,draft.model,+draft.dimensions.width):draft.parts.find(i=>i.id===replace)??sheet?.rows.find(r=>!r.depth&&r.id===replace);
   const staged=selected && (!!selected.lifter || !!selected.stay || !!selected.plate || !!selected.strip || !!selected.brace || !!selected.foam || selected.state==="可试装" || !!selected.roofMode || selected.installed && !selected.local &&
     selected.p.version===selected.installed.version && selected.p.selectable);
-  const limits=(entry:CabinetEntry)=>entry.plate?{min:1,max:1,step:1}:entry.plinth?{min:1,max:countLimit(entry.p),step:1}:entry.foam?{min:entry.foam.count,max:entry.foam.count,step:1}:entry.brace?{min:entry.brace.count,max:entry.brace.count,step:1}:entry.wall?{min:entry.wall.rule.quantity,max:entry.wall.rule.quantity,step:1}:entry.bottom?{min:entry.bottom.count,max:entry.bottom.count,step:1}:sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
+  const limits=(entry:CabinetEntry)=>selectionLimits(entry,sheet);
   const {min,max,step}=selected?limits(selected):{min:1,max:1,step:1};
   const activeRows=selected?.strip?(stripRows??selected.strip.rows):undefined;
   const liftPoints=selected?.lifter?liftIds(draft,liftSide):undefined;
@@ -155,7 +155,10 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
     if(startId&&!reopened.current&&entries.length){
       reopened.current=true;
       const entry=entries.find(e=>e.p.id===startId);
-      if(entry)inspect(entry,back.current??document.activeElement as HTMLElement,entry.state==="可试装");
+      if(entry){
+        const installed=entry.installed&&!entry.local&&entry.installed.version===entry.p.version&&entry.p.selectable&&!entry.roofMode;
+        inspect(entry,back.current??document.activeElement as HTMLElement,entry.state==="可试装"||!!installed);
+      }
       return;
     }
     if(replaceId&&!reopened.current){
@@ -193,7 +196,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
     else view(e.p.id);
   }
   function locateInstalled(e:CabinetEntry){
-    if(e.bottom)measure("spanX");else if(e.installed)locate(e.lifter&&existingLift?existingLift.id:e.stay?installedStays[0]??stayId:e.p.id);
+    if(e.bottom&&!startId)measure("spanX");else if(e.installed)locate(e.lifter&&existingLift?existingLift.id:e.stay?installedStays[0]??stayId:e.p.id);
   }
   function confirm(){
     if(fitted||!pass||!test.result||!input||!selected||sameStay||sameLifter||sameFoam||sameStrip||sameBrace||sameQuantity||submitted||disabled)return;
@@ -214,9 +217,9 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
     && (isLock(current.p.code)||(!e.swap&&draft.parts.some(v=>v.id===current.p.id)))));
   const alternatives=current&&entries.filter(e=>e.category===current.category&&e.state==="可试装");
   const showUnits=!selected?.plate&&!selected?.strip&&!!selected && (trying || (!current && chosen));
-  const unitError=quantityIssue || (sameQuantity&&!fitted&&!railEdit?"用量未变化。":"");
+  const unitError=quantityIssue || (!startId&&sameQuantity&&!fitted&&!railEdit?"用量未变化。":"");
   const blocked=trying && (!!braceError||!test.adjusting&&!!test.result?.problems.length);
-  const caption=blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":selected?.lifter?sameLifter?"已选用":selected.installed?"应用调整":"添加到手动选配":selected?.stay?sameStay?"已选用":selected.installed?"应用调整":"添加到手动选配":selected?.plate?!plateEdit?.mounting?.edition?"应用标配":selected.plate.manual?"应用调整":"添加到手动选配":selected?.strip?!qty?"移除安装条":selected.installed?"应用调整":"添加到手动选配":selected?.joint?jointTube==="auto"?"应用标配":selected.joint.manual?"应用调整":"添加到手动选配":selected?.foam?restoreFoam?"应用标配":sameFoam?"已选用":"添加到手动选配":selected?.brace?braceEdit?.restore?"应用标配":selected.brace.manual?"应用调整":"添加到手动选配":railEdit?selected?.installed?"应用调整":"添加到手动选配":directionChanged?"应用调整":compare?"应用新版到本柜":"应用到变更";
+  const caption=startId&&sameQuantity?"已装配":blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":selected?.lifter?sameLifter?"已选用":selected.installed?"应用调整":"添加到手动选配":selected?.stay?sameStay?"已选用":selected.installed?"应用调整":"添加到手动选配":selected?.plate?!plateEdit?.mounting?.edition?"应用标配":selected.plate.manual?"应用调整":"添加到手动选配":selected?.strip?!qty?"移除安装条":selected.installed?"应用调整":"添加到手动选配":selected?.joint?jointTube==="auto"?"应用标配":selected.joint.manual?"应用调整":"添加到手动选配":selected?.foam?restoreFoam?"应用标配":sameFoam?"已选用":"添加到手动选配":selected?.brace?braceEdit?.restore?"应用标配":selected.brace.manual?"应用调整":"添加到手动选配":railEdit?selected?.installed?"应用调整":"添加到手动选配":directionChanged?"应用调整":compare?"应用新版到本柜":"应用到变更";
   const trialIssue=blocked?"装配受阻":test.error?"检查失败":quantityIssue?"用量有误":!input?"需重新选择":"";
   const context=[draft.model,cabinetLabel(draft),dimensionLabel(draft)].join("　·　");
   return <DrawerContent className="arc-workbench-theme eng-theme cp-drawer" title={startId?"结构选配":purchase?"选择采购件":"选择自制件"} description={context}
@@ -306,7 +309,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
       </section>}
       <footer className="cp-footer">
         <div className="cp-current">
-          <small>{current?fitted?"已装配":compare?"新版试装":trying?current.swap?"正在换装":"正在试装":"当前查看":chosen&&selected?.swap?selected.hint:"已选型号"}</small>
+          <small>{current?fitted||startId&&current.installed?"已装配":compare?"新版试装":trying?current.swap?"正在换装":"正在试装":"当前查看":chosen&&selected?.swap?selected.hint:"已选型号"}</small>
           <strong>{current?.joint&&trying?"动铰链管 · "+(jointTube==="auto"?current.joint.rule.defaultLength:jointTube)+" mm":current?.p.name||selected?.p.name||"尚未选择"}</strong>
           {!current&&selected&&<button aria-label="清除已选型号" type="button" onClick={clear}><X size={15}/></button>}
         </div>
@@ -323,14 +326,14 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
           {current.roofMode==="compare"&&<Button size="sm" onClick={()=>start(current)}>试装新版规则</Button>}
           {!current.local && current.p.selectable && current.installed.version===current.p.version && limits(current).max>limits(current).min &&
             <Button size="sm" variant="secondary" onClick={()=>{changeTarget(undefined);start(current);}}>修改用量</Button>}
-          {canReplace&&<Button size="sm" variant={current.roofMode==="compare"?"secondary":"primary"} onClick={()=>{changeTarget(current.p.id);resetScope("candidate",purchase&&isLock(current.p.code)?current.category:"");}}>更换型号</Button>}
+          {!startId&&canReplace&&<Button size="sm" variant={current.roofMode==="compare"?"secondary":"primary"} onClick={()=>{changeTarget(current.p.id);resetScope("candidate",purchase&&isLock(current.p.code)?current.category:"");}}>更换型号</Button>}
         </>:candidate?<Button size="sm" onClick={()=>start(current)}><Box size={16}/>{current.swap?"预览换装":"整柜试装"}</Button>:
           <Button size="sm" variant="secondary" onClick={leave}>{startId?"返回结构选配":"返回选料目录"}</Button>:
           <>
             {compare&&<Button size="sm" variant="secondary" onClick={leave}>保留原版</Button>}
-            {trying&&!selected?.lifter&&!selected?.stay&&!selected?.joint&&!selected?.foam&&!selected?.plate&&!selected?.strip&&!selected?.brace&&!directionChanged&&!compare&&pass&&!unitError&&<Button size="sm" variant="secondary" onClick={choose}>选用此型号</Button>}
-            {trying&&(selected?.lifter||selected?.stay)&&selected.installed&&<Button size="sm" variant="secondary" onClick={()=>locateInstalled(selected)}><Focus size={15}/>定位</Button>}
-            <Button size="sm" disabled={!pass||sameStay||sameLifter||sameFoam||sameStrip||sameBrace||!!unitError||disabled||submitted} onClick={confirm}>
+            {!startId&&trying&&!selected?.lifter&&!selected?.stay&&!selected?.joint&&!selected?.foam&&!selected?.plate&&!selected?.strip&&!selected?.brace&&!directionChanged&&!compare&&pass&&!unitError&&<Button size="sm" variant="secondary" onClick={choose}>选用此型号</Button>}
+            {trying&&selected?.installed&&(startId||selected.lifter||selected.stay)&&<Button size="sm" variant="secondary" onClick={()=>locateInstalled(selected)}><Focus size={15}/>{startId?"定位到整柜":"定位"}</Button>}
+            <Button size="sm" disabled={!pass||sameStay||sameLifter||sameFoam||sameStrip||sameBrace||sameQuantity||!!unitError||disabled||submitted} onClick={confirm}>
               {pass&&<Check size={16}/>}{caption}</Button>
           </>}
       </footer>
