@@ -75,7 +75,12 @@
 .ae-choice-line .ae-choice-name:enabled:hover,.ae-choice-line .ae-reset:hover { color:var(--pick-ink); text-decoration:underline; text-underline-offset:3px; }
 .ae-choice-line > div:has(.ae-model) { flex:0 1 49%; min-width:0; }
 .ae-options .ae-choice-line .ae-model { min-height:27px; height:27px; font-size:12px; border-radius:7px; gap:3px; padding:0 6px 0 8px; }
-.ae-models [role="option"] { font-size:13px; }
+.eng-select-popup.ae-models {
+  width:max-content;
+  min-width:min(max(168px,var(--radix-select-trigger-width)),calc(100vw - 24px));
+  max-width:min(22rem,calc(100vw - 24px));
+}
+.ae-models [role="option"] { font-size:13px; line-height:1.5; padding-block:6px; overflow-wrap:anywhere; }
 .ae-choice .ae-owned {
   display:flex; align-items:center; gap:6px; margin-left:20px; width:calc(100% - 20px); border:0; border-left:1px solid var(--pick-line);
   padding:6px 0 6px 10px; text-align:left; background:none; color:inherit; cursor:pointer; font:inherit; font-size:12px;

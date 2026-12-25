@@ -2,6 +2,7 @@ import {useEffect, useState} from "react";
 import {Check,ChevronRight,Search,X} from "lucide-react";
 import {groups,areaOf,optionName,type Area} from "./cabinet-areas";
 import {Select} from "./arc/select/select";
+import {engineeringSelectPopup} from "./engineering-project-picker";
 import {useDirectChoice,type DirectSource} from "./cabinet-direct-choice";
 import {Accordion} from "./arc/accordion/accordion";
 import {lockSet,rootsOf} from "./assembly-choices";
@@ -22,6 +23,8 @@ import type {CabinetPart,EngineeringTask} from "./engineering-api";
 import type {ModelKind} from "./price-library-api";
 import type {Sheet} from "./bom-data";
 import "./cabinet-structure-options.css";
+
+const modelPopup=engineeringSelectPopup+" ae-models";
 
 type Stock=EngineeringTask["parts"]["standard"][number];
 export type StructureView={sheet?:Sheet;active:string;project:string;issue?:string;onChecking:(waiting:boolean)=>void};
@@ -183,7 +186,7 @@ export function StructureOptions(props:Props){
           onChange={()=>set(k==="lock"?{lock:checked?"none":"auto"}:{[k]:!checked})}/><span><Check aria-hidden="true"/></span></label>
         <button type="button" className="ae-choice-name" disabled={locked} onClick={()=>line?onLocate(innerKitId(kind)):
           onLocate(trialId(plan.parts.find(p=>p.kind==="leaf")!.item,0))}>{title}</button>
-        {k==="lock"&&<Select label="内门锁型号" hideLabel align="end" className="ae-model" popupClassName="ae-models"
+        {k==="lock"&&<Select label="内门锁型号" hideLabel align="end" className="ae-model" popupClassName={modelPopup}
           disabled={locked} value={value.lock??"none"} options={[{value:"none",label:"不装锁"},{value:"auto",label:"按门高"},
             {value:"MS813",label:"MS813"},{value:"MS821",label:"MS821"}]}
           onValueChange={id=>set({lock:id as InnerEquipment["lock"]})}/>}
@@ -231,7 +234,7 @@ export function StructureOptions(props:Props){
             else if(o.part)onInspect(o.part,event.currentTarget);
           }}>{name}</button>
         {options&&<Select label={familyName+"型号"} hideLabel align="end" value={o.id} disabled={locked||options.every(v=>!!v.reason)}
-          className="ae-model" popupClassName="ae-models"
+          className="ae-model" popupClassName={modelPopup}
           options={options.map(v=>({value:v.id,label:modelLabel(v)+(v.reason&&v.id!==o.id?" · "+(v.entry?.state==="尺寸不符"?"尺寸不符":v.reason):""),disabled:!!v.reason}))}
           onValueChange={id=>{
             const next=options.find(v=>v.id===id);
