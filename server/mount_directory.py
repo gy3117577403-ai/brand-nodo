@@ -313,6 +313,9 @@ def update(db, company, body, actor, now):
     need(db.in_transaction, "请在事务中维护装配目录。")
     data, links = snapshot(db, company)
     need(body.get("revision") == reviews.digest([data, links]), "装配目录已更新，请刷新后重试。", 409)
+    if body.get("kind") == "default":
+        from mount_choices import save
+        return save(db, company, body, actor, now)
     if body.get("kind") == "material":
         from mount_adaptations import set_match
         return set_match(db, company, body, actor, now)

@@ -82,6 +82,53 @@ class DirectoryTests(unittest.TestCase):
                 reviews.trial(self.db, COMPANY, {**req, **change})
         self.assertEqual(self.db.total_changes, changes)
 
+    def test_face_default_is_independent_scoped_and_optimistic(self):
+        import mount_stud_rule
+        with self.db:
+            self.db.execute("UPDATE material_assignments SET targets=? WHERE company=? AND item IN ('base','cover')",
+                            ('["AE-101","AE-202"]', COMPANY))
+            mount_stud_rule.register_base_window(self.db, COMPANY, "test", "2026-01-01")
+        original = self.current()
+        record = original["adaptations"]["cover"]
+        case = reviews.index(self.db, COMPANY)["cover"][LEFT]
+        req = dict(id="cover", scope=LEFT, stamp=case["stamp"], dims=dict(width=600, height=800, depth=300))
+        q = record["quick"][LEFT]
+        self.assertEqual(q["value"], "front")
+        preview = dict(req, operation="matchPreview", revision=case["revision"])
+        changes = self.db.total_changes
+        for face in ("back", "left", "right"):
+            plan = reviews.trial(self.db, COMPANY, dict(preview, choice=face))
+            windows = plan["fixingPlan"]["settings"]["outfit"]["windows"]
+            self.assertEqual(len(windows), 1)
+            self.assertEqual((windows[0]["side"], windows[0]["u"]), (face, 299.5 if face == "back" else 140))
+        self.assertEqual(changes, self.db.total_changes)
+        self.assertEqual(self.current()["adaptations"]["cover"], record)
+        body = dict(req, kind="default", task="set", choice="right", token=q["token"],
+                    ruleRevision=case["revision"], revision=original["revision"])
+
+        def submit(**edits):
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                directory.update(self.db, COMPANY, dict(body, **edits), "test", "2026-01-01")
+
+        for invalid in (dict(choice="top"), dict(scope=RIGHT), dict(task="unmatch"), dict(id="base")):
+            with self.assertRaises(Problem):
+                submit(**invalid)
+        submit()
+        after = self.current()["adaptations"]["cover"]
+        self.assertEqual(after["matchToken"], record["matchToken"])
+        self.assertEqual(after["scopes"], [])
+        self.assertEqual([after["quick"][s]["value"] for s in (LEFT, RIGHT, "AE-202")],
+                         ["right", "front", "front"])
+        self.assertEqual(reviews.trial(self.db, COMPANY, preview)["fixingPlan"]["settings"]
+                         ["outfit"]["windows"][0]["side"], "right")
+        with self.assertRaises(Problem):
+            submit(choice="back")
+        self.edit("match", "cover", "material", matchToken=record["matchToken"])
+        self.assertEqual(self.current()["adaptations"]["cover"]["quick"], after["quick"])
+        submit(token=after["quick"][LEFT]["token"], choice="front")
+        self.assertEqual(self.current()["adaptations"]["cover"]["scopes"], record["available"])
+
     def test_match_is_one_material_and_separate_from_technical_history(self):
         import mount_stud_rule
         with self.db:

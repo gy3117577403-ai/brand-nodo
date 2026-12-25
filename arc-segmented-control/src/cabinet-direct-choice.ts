@@ -5,6 +5,8 @@ import {detach} from "./assembly-removal";
 import {presetLift,setStayEnd} from "./control-layout";
 import {defaultFixing,type Fixing} from "./fixing-layout";
 import {rails} from "./interior-layout";
+import {preferredFace,seedChoice} from "./cabinet-choice-default";
+import {liftIds} from "./purchase-selection";
 import {railSettings} from "./cabinet-rail-panel";
 import {plateId} from "./cabinet-plate";
 import {foamId} from "./cabinet-foam";
@@ -51,10 +53,12 @@ function assemble(source:PickProject,sheet:Sheet,entry:CabinetEntry,records:Pric
   const baseline=p.kind==="auxiliary"?sheet:undefined;
   const {min,max}=selectionLimits(entry,baseline);
   const previous=draft.parts.find(q=>q.id===replaceId);
-  const qty=entry.strip?.rows.flat().length??Math.min(max,Math.max(min,previous?.perUnit??initialUnits(p,draft)));
-  return {entry,source,records,baseline,qty,replaceId,
-    postDraft:rails[p.code]?railSettings(p.code,qty,draft,sheet):undefined,
-    wallDirection:entry.wall?draft.fixingSettings?.wallDirection??"vertical":undefined};
+  const seed=seedChoice(entry,draft,sheet);
+  const qty=entry.lifter?liftIds(draft,seed.liftSide).length:seed.stayPoints?.length??entry.strip?.rows.flat().length??
+    Math.min(max,Math.max(min,previous?.perUnit??initialUnits(p,draft)));
+  const postDraft=rails[p.code]||entry.preference?.kind==="face"?
+    preferredFace(railSettings(p.code,qty,draft,sheet),entry,draft):seed.postDraft;
+  return {entry,source,records,baseline,qty,replaceId,...seed,postDraft};
 }
 
 // A choice is committed once against the exact draft it was checked on. The

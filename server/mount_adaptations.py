@@ -166,6 +166,8 @@ def catalog(db, company, directory, cases, records, editing=None):
                       matchToken=reviews.digest([signature, record["managementVersion"], revision]))
         if key == editing:
             record["_signature"] = signature
+    from mount_choices import attach
+    attach(db, company, directory, records, cases, result, editing)
     return result
 
 

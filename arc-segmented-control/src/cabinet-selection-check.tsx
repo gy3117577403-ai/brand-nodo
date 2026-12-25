@@ -12,6 +12,7 @@ import {locateOnly} from "./fastening-layout";
 import {loadPrices, materialRequest, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
 import {requireRoofRule,roofScope} from "./cabinet-roof-choice";
 import {fittedRoofChange,readRoofRules,type RoofBook,type RoofRules,type RuleField} from "./cabinet-roof-rules";
+import {withPreference} from "./cabinet-choice-default";
 import {changeRail} from "./cabinet-rail-panel";
 import {rails,railRule,snapPosition} from "./interior-layout";
 import {innerCodes} from "./inner-door-layout";
@@ -59,7 +60,8 @@ function choicesFor(current:Catalog,d:CabinetDraft,kind:ModelKind,roofMount:Pick
     // candidates are gated, including replacements in the detail panel.
     const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount,current.wallRule)
       .filter(e=>!ae||!!e.installed||adapted(book!,e.p,scope)&&!book!.adaptations![e.p.id].linked);
-    if(ae)controlChoices(list,d,current.sheet,book!,scope,replaceId);
+    const seed=(e:CabinetEntry)=>withPreference(e,book,scope,current.records);
+    if(ae){controlChoices(list,d,current.sheet,book!,scope,current.records,replaceId);list.forEach(seed);}
     const index=list.findIndex(e=>e.category===bottom[0]?.category);
     list.splice(index<0?list.length:index,0,...bottom);
     const foam=kind==="accessory"&&foamChoice(current.foamRule,d,replaceId);
@@ -67,6 +69,7 @@ function choicesFor(current:Catalog,d:CabinetDraft,kind:ModelKind,roofMount:Pick
     if(replaceId===foamId)return foam?[foam]:[];
     if(foam)list.splice(Math.max(0,list.findIndex(e=>e.category===foam.category)),0,foam);
     const plate=kind==="accessory"&&plateChoice(d,current.sheet?.structurePlan,replaceId);
+    if(plate)seed(plate);
     if(replaceId===plateId)return plate?[plate]:[];
     if(plate){
       const old=list.findIndex(e=>e.p.code==="JN-ATT-002"&&!e.installed);
@@ -74,6 +77,7 @@ function choicesFor(current:Catalog,d:CabinetDraft,kind:ModelKind,roofMount:Pick
       list.unshift(plate);
     }
     const strip=kind==="accessory"&&stripChoice(current.registry?.doorStripRule,current.records,d,replaceId,current.sheet);
+    if(strip)seed(strip);
     if(replaceId===stripId)return strip?[strip]:[];
     if(strip)list.splice(Math.max(0,list.findIndex(e=>e.category===strip.category)),0,strip);
     const brace=kind==="accessory"&&braceChoice(current.doorBraceRule,d,replaceId,current.sheet);
@@ -434,15 +438,22 @@ async function check(input:TestInput,signal:AbortSignal) {
     const {parts,releases}=proposedParts(draft,entry.p,qty,records,replaceId,entry.roofMount);
     change=releases?{parts,mountUpdates:{...releases,...draft.mountUpdates}}:{parts};
   }
+  const pref=entry.preference;
+  if(pref?.kind==="box"&&draft.model==="AE-202"&&!entry.installed){
+    const face=pref.value==="left"?"left":"right",base=entry.p.fitting?.rules["AE-202"];
+    if(!base)throw Error("资料盒的双门定位规则已变化。");
+    change.parts=change.parts?.map(p=>p.id!==entry.p.id||p.fitOverrides?p:{...p,
+      fitOverrides:{"AE-202":Array.from({length:p.perUnit},(_,i)=>({...base,face:i%2?(face==="left"?"right":"left"):face}))}});
+  }
   if(entry.wall&&entry.wall.rule.revision>=2){
     const direction=input.wallDirection??"vertical";
     const settings={...draft.fixingSettings??trialFixings(),wallDirection:direction};
     // Changing only the direction keeps the installed row, version and any manual dimensions.
     change=entry.installed?{fixingSettings:settings}:{...change,fixingSettings:settings};
   }
-  if(input.postDraft&&!input.spaceOnly&&(rails[entry.p.code]||innerCodes.includes(entry.p.code)&&!entry.installed))
+  if(input.postDraft&&!input.spaceOnly&&(rails[entry.p.code]||pref?.kind==="face"||innerCodes.includes(entry.p.code)&&!entry.installed))
     change={...change,fixingSettings:input.postDraft};
-  if(entry.plinth||draft.fixingSettings?.outfit?.windows)change=syncPlinth(draft,change);
+  if(entry.plinth||draft.fixingSettings?.outfit?.windows)change=syncPlinth(draft,change,pref?.kind==="cover"?String(pref.value):undefined);
   const after={...draft,...change};
   const [sheet,prior]=await Promise.all([previewAssembly(project,after,signal),
     entry.roofMode==="compare"?previewAssembly(project,draft,signal):undefined]);

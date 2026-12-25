@@ -18,7 +18,8 @@ import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sorta
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
 export type Directory = Record<Type, Entry[]> & {
-  adaptations?:Record<string,{version:number|null;managementVersion:number;admitted:string[];available:string[];scopes:string[];matchToken:string;linked?:boolean;
+  adaptations?:Record<string,{version:number|null;managementVersion:number;admitted:string[];available:string[];scopes:string[];matchToken:string;
+    quick?:Record<string,import("./mount-quick").Choice>;linked?:boolean;
     control?:"lamp"|"sensor"|"bracket";support?:"holder";structural?:"AE03"}>;
   roofSample?:{id:string;scopes:string[]};
   hingeJointRule?:import("./hinge-layout").HingeJoint["rule"];

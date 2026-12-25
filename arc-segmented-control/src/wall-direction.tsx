@@ -8,9 +8,9 @@ const choices = [
   {value:"horizontal", label:"左右安装", title:"左列向左，右列向右"},
 ];
 
-type Props = {value:WallDirection; change?:(next:WallDirection)=>void};
+type Props = {value:WallDirection; change?:(next:WallDirection)=>void; actions?:React.ReactNode};
 
-export function WallDirectionSwitch({value, change}:Props) {
+export function WallDirectionSwitch({value, change, actions}:Props) {
   const root=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     if(!change)return;
@@ -33,7 +33,7 @@ export function WallDirectionSwitch({value, change}:Props) {
   },[value,change]);
   return <div ref={root} className="wall-direction" aria-keyshortcuts={change?"R":undefined}>
     <div className="wall-direction-label">安装方向{change?<kbd title="按 R 切换四件安装方向">R</kbd>:
-      <span>{value==="horizontal"?"左右安装":"上下安装"}</span>}</div>
+      <span>{value==="horizontal"?"左右安装":"上下安装"}</span>}{actions}</div>
     {change&&<SegmentedControl fullWidth label="壁挂件安装方向" options={choices} value={value}
       onValueChange={next=>{if(next!==value && (next==="horizontal"||next==="vertical"))change(next);}}/>}
   </div>;

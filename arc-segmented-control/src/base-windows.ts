@@ -20,7 +20,7 @@ export function baseBoards(d?:CabinetDraft|null,host?:OutfitPart):CabinetFace[]{
 
 // The number of plates is derived from the selected faces. Direct picking also
 // reserves a real window on each requested face, keeping existing offsets.
-export function syncPlinth(d:CabinetDraft,patch:Partial<CabinetDraft>):Partial<CabinetDraft>{
+export function syncPlinth(d:CabinetDraft,patch:Partial<CabinetDraft>,preferred?:string):Partial<CabinetDraft>{
   if(!patch.parts)return patch;
   const parts=patch.parts,had=d.parts.some(p=>p.code===base),has=parts.some(p=>p.code===base);
   const fixing:Fixing=patch.fixingSettings??d.fixingSettings??defaultFixing;
@@ -38,7 +38,9 @@ export function syncPlinth(d:CabinetDraft,patch:Partial<CabinetDraft>):Partial<C
   if(prev&&source===prev&&qty===prev.length)return patch;
   const windows=source.slice(0,qty);
   const dims=patch.dimensions??d.dimensions;
-  for(const side of rule.sides){
+  const order=preferred&&!windows.length&&rule.sides.includes(preferred)?
+    [preferred,...rule.sides.filter(s=>s!==preferred)]:rule.sides;
+  for(const side of order){
     if(windows.length>=qty)break;
     if(windows.some(q=>q.side===side))continue;
     const span=side==="front"||side==="back"?Number(dims.width)-1:Number(dims.depth)-20;

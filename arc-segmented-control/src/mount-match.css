@@ -43,6 +43,29 @@
 .ae-match-reason,.ae-match-rules{padding:8px 0}
 .ae-match-scroll p{margin:0 0 12px;line-height:1.75;overflow-wrap:anywhere}
 @media(max-width:760px){.ae-match{padding:6px 12px 12px}}
+.ae-quick{display:grid;min-width:0;gap:7px;flex-shrink:0;margin-bottom:5px}
+.ae-quick .wall-direction-label,.ae-quick-label{display:flex;align-items:center;justify-content:flex-start;gap:7px;font-weight:550;font-size:14px;color:var(--mr-ink);min-height:28px}
+.ae-quick .wall-direction-label kbd{color:var(--mr-sub);border-color:var(--mr-line);background:var(--mr-pale)}
+.ae-quick-actions,.ae-quick-actions button,.ae-quick-step button,.ae-quick-step label,.ae-quick-dims label{display:inline-flex;justify-content:center;align-items:center;gap:5px}
+.ae-quick-actions{margin-left:auto;gap:4px}
+.ae-quick-actions .ae-quick-scope{font-size:12px;font-weight:400;color:var(--mr-sub)}
+.ae-quick{container:ae-quick / inline-size}
+@container ae-quick (max-width:305px){.ae-quick-actions button{padding-inline:4px}.ae-quick-actions{gap:1px}.ae-quick-label,.ae-quick .wall-direction-label{font-size:13px}}
+.ae-quick-actions button,.ae-quick-step button{border:0;border-radius:8px;cursor:pointer;background:transparent;color:var(--mr-sub);font:inherit;font-size:13px;padding:5px 7px;min-height:28px}
+.ae-quick-actions button:hover:enabled,.ae-quick-step button:hover:enabled{color:var(--mr-ink);background:var(--mr-pale)}
+.ae-quick-actions .ae-quick-save:enabled{color:var(--mr-main);background:var(--mr-mark)}
+.ae-quick-actions .ae-quick-save:hover:enabled{color:var(--mr-main);background:color-mix(in srgb,var(--mr-main) 15%,transparent)}
+.ae-quick button:disabled{opacity:.65;cursor:default}
+.ae-match-info .ae-quick [data-full-width] [data-value]{justify-content:center;padding-inline:7px;min-height:34px;font-weight:500}
+.ae-quick-step,.ae-quick-dims{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px;border-radius:12px;background:var(--mr-pale);border:1px solid var(--mr-line);font-size:14px}
+.ae-quick-leaf{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;font-size:13px;color:var(--mr-sub)}
+.ae-quick-leaf+.ae-quick-leaf{margin-top:4px}
+.ae-quick-step button{background:var(--mr-base);min-width:40px;min-height:32px;border:1px solid var(--mr-line)}
+.ae-quick-step svg{width:14px;height:14px}
+.ae-quick-step input,.ae-quick-dims input,.ae-quick select{border:1px solid var(--mr-line);background:var(--mr-base);font:inherit;color:var(--mr-ink);padding:5px 8px;border-radius:7px;min-width:0}
+.ae-quick input{width:80px;text-align:center}
+.ae-quick-dims label{flex:1}
+.ae-update{position:absolute;top:12px;left:12px;padding:6px 10px;border-radius:8px;background:var(--mr-base);font-size:13px;color:var(--mr-sub);pointer-events:none}
 @container ae-match (max-width:830px){
   .ae-match-info [data-value]{padding-inline:6px}
   .ae-match-body{grid-template-columns:minmax(0,1fr) 318px;gap:12px}

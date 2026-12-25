@@ -6,7 +6,8 @@ import {JointPanel,type TubeChoice} from "./cabinet-hinge-panel";
 import {FoamPanel,foamId} from "./cabinet-foam";
 import {StripPanel} from "./cabinet-strip-panel";
 import {PlatePanel} from "./cabinet-plate-panel";
-import {editPlate,plateId} from "./cabinet-plate";
+import {seedChoice,preferredPlate,preferredFace} from "./cabinet-choice-default";
+import {plateId} from "./cabinet-plate";
 import {stripId} from "./door-strip";
 import {BraceScene,BracePanel,positionError} from "./cabinet-brace-panel";
 import {asDefault,braceId,type BraceEdit} from "./cabinet-brace";
@@ -142,10 +143,15 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
   function start(e:CabinetEntry){
     const {p}=e;
     measure(e.bottom?"spanX":undefined);
-    if(p.id!==selection){pickRail(0);setWallEdit(undefined);chooseTube(e.joint?.length??25);setRestoreFoam(false);setPostDraft(undefined);adjustBrace(undefined);setStripRows(undefined);}
-    if(e.lifter&&p.id!==selection)setLiftSide(installedSide);
-    if(e.stay&&p.id!==selection)setStayEdit(undefined);
-    if(e.plate&&p.id!==selection)setPlateEdit(editPlate(e.plate,replaceId===plateId&&!!restoreBrace));
+    if(p.id!==selection){
+      const seed=seedChoice(e,draft,sheet);
+      pickRail(0);setWallEdit(e.installed?undefined:seed.wallDirection);chooseTube(seed.jointTube??25);
+      setRestoreFoam(false);adjustBrace(undefined);setStripRows(undefined);
+      setPostDraft(e.preference?.kind==="face"?preferredFace(railSettings(p.code,1,draft,sheet),e,draft):seed.postDraft);
+      if(e.lifter)setLiftSide(existingLift?installedSide:seed.liftSide);
+      if(e.stay)setStayEdit(installedStays.length?undefined:seed.stayPoints);
+      if(e.plate)setPlateEdit(preferredPlate(e,replaceId===plateId&&!!restoreBrace));
+    }
     if(e.roofMode)changeTarget(undefined);
     if(p.id!==selection)edit(String(e.control||e.stay||e.joint?limits(e).min:e.installed?.perUnit??Math.max(limits(e).min,initialUnits(p,draft))));
     pick(p.id);view(p.id);tryOn(true);hold(false);

@@ -195,6 +195,16 @@ function bottomHeight(model:MeshData,x:number,y:number){
   if(Number.isFinite(highest))return highest;
 }
 
+export function doorContacts(sheet:Sheet,{spec:s,mounts}:Plan){
+  const l=sheet.structurePlan?.controls;
+  // Use the same release, leading-leaf and relocking sequence as the live player.
+  const final=goalPose(s,true,false),end=l?limitAngles(s,l,final):final;
+  const goal={...end,release:1};
+  const scan=createClearance(s,mounts,defaultMotion);
+  const trip=[closed,...advance(closed,goal,Infinity),...advance(goal,closed,Infinity)];
+  return {trip,goal,end,contacts:scan.path(trip)};
+}
+
 export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cabinet?:MeshData){
   const {spec:s,mounts,checks}=plan,{structurePlan:c,fixingPlan:f,hingePlan:hp}=sheet;
   const p=c?.panels,l=c?.controls,e=c?.entry,a=c?.fastening,inner=f?.innerDoor,dual=s.model==="AE-202";
@@ -324,12 +334,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
     seen.push(r);
     known.set(r.face,seen);
   }
-  // Use the same release, leading-leaf and relocking sequence as the live player.
-  const final=goalPose(s,true,false),end=l?limitAngles(s,l,final):final;
-  const goal={...end,release:1};
-  const scan=createClearance(s,mounts,defaultMotion);
-  const trip=[closed,...advance(closed,goal,Infinity),...advance(goal,closed,Infinity)];
-  const contacts=scan.path(trip),hit=contacts[0];
+  const {trip,goal,end,contacts}=doorContacts(sheet,plan),hit=contacts[0];
   for(const contact of contacts)notes.push({level:"干涉",text:contactText(contact),target:contact.id,contact});
   for(let i=1;i<trip.length;i++){
     const a=trip[i-1],b=trip[i];

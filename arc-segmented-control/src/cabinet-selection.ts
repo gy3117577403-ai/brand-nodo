@@ -20,6 +20,7 @@ export type PickProject = { project: string; draft: CabinetDraft; roofMount?:Pro
 export type PickPage = "candidate" | "confirmed" | "trial" | "installed" | "all";
 export type PickState = "已标配" | "可试装" | "已装配" | "待配置" | "缺少配套" | "尺寸不符" | "不适用" | "仅供参考" | "随件配套" | "互斥";
 export type CabinetEntry = {
+  preference?:import("./mount-quick").Choice;
   proof?:import("./assembly-evidence").Proof;custom?:boolean;
   p: PriceRecord; category: string; state: PickState; reason: string;
   installed?: Pick<CabinetPart,"perUnit"|"version"|"unit">; row?:BomRow; origin?:string; swap?:boolean; hint?:string;

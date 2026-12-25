@@ -359,7 +359,7 @@ def has_rule(row, scope, spec):
     return True
 
 
-def build(db, company, key, scope, dims, correction=None, *, proposed=False, sample_parent=None, covers=None, surface_parent=None, matched=False):
+def build(db, company, key, scope, dims, correction=None, *, proposed=False, sample_parent=None, covers=None, surface_parent=None, matched=False, quick=None):
     """Resolve the selected SKU and its real parent/mating parts through the normal calculation."""
     need(scope in SCOPES, "候选模型尚未绑定 AE 装配规则。")
     model, hand = SCOPES[scope]
@@ -417,7 +417,13 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
         if parent_item["code"] in (ae_outfit.CODES["weld"], ae_outfit.CODES["slope"]):
             steps.extend(dict(type="remove", id=k) for k, r in rows.items() if r["code"] == fix.RING)
         add(parent, link["count"])
-    if code in LOCKS | RODS:
+    mode, choice = quick or (None, None)
+    if mode == "tube":
+        # The shared joint supplies the tube. Adding a second purchased tube
+        # here would disable the joint and force the 25 mm procurement model.
+        key = next((k for k, row in rows.items() if row["code"] == hinges.HINGE), None)
+        need(key, "该柜型缺少铰链主件。")
+    elif code in LOCKS | RODS:
         wanted = find(standards.AE_LARGE_LOCK) if code in RODS else key
         old = next((k for k, r in rows.items() if r["code"] in LOCKS), None)
         if old and old != wanted:
@@ -449,24 +455,56 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
         correction = dict(correction, _trialWindows=dict(seats=covers["seats"], rule=covers["rule"]))
     policy.pop(editions.key_of(scope, key), None)
     fixing = None
+    kwargs = {}
+    if mode in ("wall", "face", "tube", "inner", "cover"):
+        # Overriding one setting must preserve the catalogue's other datums
+        # and installed hinge seats, as in the normal sales_trial path.
+        defaults = ae_linkage.defaults(fit.latest(db, company), model)["settings"]
+        fixing = fix.trial_settings(defaults.get("fixing"))
+        kwargs["hinge_settings"] = {**{k: defaults[k] for k in hinges.ENDS}, "sides": "installed"}
     if matched and code in (ae_outfit.CODES["base"], ae_outfit.CODES["cover"]):
         # Mirror syncPlinth: [] denotes a solid base. Missing windows is a
         # legacy four-cut model; a selected cover reserves a single real cut.
         rule = base_window_registered(db, company)
         cuts = []
         if code == ae_outfit.CODES["cover"]:
-            width = ae_outfit.shape("base", spec["width"], spec["depth"], rule["baseHeight"])[0]
-            cuts.append(dict(side=rule["sides"][0], u=width/2, v=rule["baseHeight"]/2,
+            side = choice if mode == "cover" else rule["sides"][0]
+            width = ae_outfit.shape("base", spec["width"], spec["depth"], rule["baseHeight"])[int(side in ("left","right"))]
+            cuts.append(dict(side=side, u=width/2, v=rule["baseHeight"]/2,
                              width=rule["width"], height=rule["height"]))
-        fixing = fix.trial_settings()
+        if fixing is None:
+            fixing = fix.trial_settings()
         fixing["outfit"].update(windows=cuts, height=rule["baseHeight"])
+    if mode == "box":
+        definition = fit.latest(db, company).get((key, item["version"])) or fit.defaults(item)
+        rule = dict(definition["rules"][scope], face=choice)
+        kwargs["project_parts"] = [dict(id=key, code=code, version=item["version"], perUnit=1,
+                                        fitOverrides={scope: [rule]})]
+    elif mode == "wall":
+        fixing["wallDirection"] = choice
+    elif mode == "face":
+        zone = fix.ae_interior.limits(spec, {}, spec["thickness"])["left"]
+        position = fix.ae_interior.default_position(code, 0, zone["clear"])
+        fixing["interior"] = {**fixing.get("interior", {}), code: [dict(position, face=choice)]}
+    elif mode == "inner":
+        from mount_stud_rule import inner_registered
+        post = inner_registered(db, company)
+        fixing["innerDoor"] = dict(fixing.get("innerDoor") or inner.DEFAULT, hand=hand,
+                                   recess=choice - post["doorFaceGap"] + post["recess"])
+    elif mode == "tube":
+        kwargs["hinge_settings"]["tubeLength"] = float(choice)
     sheet = bom.compose(db, company, "", "mount-review", 0, dict(units=1, spec=spec, steps=steps),
-                        None, False, sales_trial=fixing is None, fixing_settings=fixing, mount_policy=policy,
+                        None, False, sales_trial=fixing is None, fixing_settings=fixing, mount_policy=policy, **kwargs,
                         mount_trial=(key, correction) if correction else None,
                         trial_item=key if proposed else None, ensure_trial_parts=True, lifting_trial=bool(matched or lift or wall))
     actual = next((r for r in sheet["rows"] if r["id"] == key and not r["depth"]), None)
     need(actual, "当前规格未带入该物料，请核对配套件和选用条件。")
     need(has_rule(actual, scope, spec), "当前柜型及尺寸下没有启用的安装位置，请核对适用范围。")
+    if mode == "box":
+        # Some document boxes have no fastening adapter. Pass the same per-door
+        # setting on the preview row without changing the price definition.
+        definition = actual["fitting"]
+        actual["fitting"] = dict(definition, rules={**definition["rules"], scope: rule})
     # No price fields or temporary edit history belong to a technical review.
     kept = {k: sheet[k] for k in ("spec", "rows", "linkage", "fixingPlan", "hingePlan", "structurePlan",
                                   "lockPlan", "lockBraceRule", "warnings", "units") if k in sheet}

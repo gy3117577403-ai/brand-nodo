@@ -1,5 +1,5 @@
 import {assemblySide,planAssembly,type Plan} from "./assembly-layout";
-import {braceId,doorId,pinId,stripId,structureItems,wrapId} from "./assembly-structure";
+import {braceId,doorId,pinId,tubeId,stripId,structureItems,wrapId} from "./assembly-structure";
 import {stayIds} from "./purchase-selection";
 import type {Sheet} from "./bom-data";
 import {facts,identity,type Subject,type Data,type Dims} from "./mount-review";
@@ -28,12 +28,13 @@ export function parameters(detail:Detail,id:string,asset?:MeshData){
 
 export function sampleSize(s:Subject,data:Data):Dims{
   const d=data.directory,code=s.item.code;
-  return {width:s.scope==="AE-202"?1000:code===d.liftRule?.code?d.liftRule.minWidth:600,
+  const lamp=d.adaptations?.[s.item.id]?.control==="lamp";
+  return {width:s.scope==="AE-202"||lamp?1000:code===d.liftRule?.code?d.liftRule.minWidth:600,
     height:800,depth:code.startsWith("FJ.AE.KZG.")?Number(code.split(".").pop())+23:code.startsWith("FJ.FYD.")?250:300};
 }
 
-export async function loadMatch(s:Subject,data:Data,signal:AbortSignal){
-  const sheet=await materialRequest<Sheet>("mount-trial",{...identity(s),operation:"matchPreview",dims:sampleSize(s,data)},signal);
+export async function loadMatch(s:Subject,data:Data,signal:AbortSignal,choice?:string|number){
+  const sheet=await materialRequest<Sheet>("mount-trial",{...identity(s),operation:"matchPreview",choice,dims:sampleSize(s,data)},signal);
   return describeAssembly(s,data,sheet,planAssembly(sheet,data.items));
 }
 
@@ -69,7 +70,14 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
   };
   const controls=(type:string,flag:(l:typeof leaves[number])=>boolean)=>leaves.flatMap((l,i)=>flag(l)?["control/"+type+"/"+i]:[]);
   let main:Spot|undefined,place="",open=false;
-  if(b?.structural||code===d.doorStripRule?.code){
+  if(code===d.hingeJointRule?.tubeCode&&sheet.hingePlan?.joint){
+    const joint=sheet.hingePlan.joint,part=panel(tubeId);
+    if(part)main={ids:[tubeId],name:p.name,qty:part.count+" 根",through:true};
+    open=true;place="外门铰链侧 · 随转轴";
+    params.push(["动铰链管长",mm(joint.length)],["上下端间隙","各 "+mm(joint.endGap)]);
+    rules.push("动铰链管与静铰链、插销同轴。调整管长时保持转轴和围板开孔不动。");
+    material(v=>v.hardware==="hinge");panel(pinId);panel(doorId);
+  }else if(b?.structural||code===d.doorStripRule?.code){
     const strip=!b?.structural;
     const v=panel(strip?stripId:"structure/mount");
     if(v){
@@ -90,15 +98,18 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
   }else if(d.stayRule?.code===code){
     const r=d.stayRule,ids=stayIds(leaves);
     main={name:p.name,ids,qty:ids.length+" 套"};
-    place="外门铰链侧 · 上下框";open=true;
+    const top=leaves.some(l=>l.stopTop),bottom=leaves.some(l=>l.stopBottom);
+    const seats=leaves.map(l=>!l.stopR1||!l.stop?"不装":l.stopTop&&l.stopBottom?"上下框":l.stopTop?"上框":"下框");
+    place=seats.length===2&&seats[0]!==seats[1]?"左门"+seats[1]+" · 右门"+seats[0]:
+      "外门铰链侧 · "+seats[0];open=true;
     positions.push(["距铰链侧",mm(r.side)],["开门限位",r.angle+"°"]);
     params.push(["限位臂",[r.arm,r.width,r.gauge].join(" × ")+" mm"],["长槽宽度",mm(r.slotWidth)],["止位孔","Ø"+mm(r.detent)]);
     rules.push("每扇门上、下各一套，可单独移除或恢复。左右开门以铰链侧为基准镜像安装。","限位臂沿槽移动，开门角度以 "+r.angle+"° 为限。固定孔位和锁止配合仍需核对。");
-    panel(doorId);panel("structure/top");panel("structure/bottom");
+    panel(doorId);if(top)panel("structure/top");if(bottom)panel("structure/bottom");
   }else if(d.liftRule?.code===code){
     const r=d.liftRule,ids=controls("lift",l=>!!l.liftR1&&l.lift);
     main={name:p.name,ids,qty:ids.length+" 件"};
-    open=true;place="外门内侧 · 锁边下部";
+    open=true;place=(leaves.length===2&&ids.length===1?(leaves[0].lift?"右门":"左门"):"外门")+"内侧 · 锁边下部";
     positions.push(["距锁边",mm(r.edge)],["距门底",mm(r.bottom)]);
     params.push(["孔中心距",mm(r.pitch)],["长圆孔",r.slot+" × "+mm(r.bore)],["支架宽度",mm(r.width)]);
     rules.push("柜宽达到 "+mm(r.minWidth)+" 或柜高达到 "+mm(r.minHeight)+" 即可选配。每扇门一件。"+(r.specialOrder?"特殊订单可手动选用。":""),"随外门转动，固定件与提升器联动。提升斜座和实际提升量仍需核对。");
@@ -109,13 +120,19 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
     open=true;place="顶板内侧";
     if(b.control==="lamp"){
       main={ids:["control/light/0"],name:p.name,qty:"1 件"};
-      rules.push("按灯具实际长度检查柜内净宽，复用已选支承或联动灯支架。");
+      const mode=sheet.structurePlan?.controls?.config.light.mount;
+      if(mode){
+        positions.push(["固定方式",{weld:"灯支架",strip:"安装条",rail:"扩展轨"}[mode]]);
+        if(mode==="rail")material(v=>!!v.interior?.linked);
+      }
+      rules.push("按原长灯尺寸检查柜内净宽。优先复用已安装的顶部支承，扩展轨需成对安装。");
     }else{
       const ids=controls("sensor",l=>l.sensor),brackets=controls("bracket",l=>l.sensor&&l.fit==="jp");
+      if(leaves.length===2)place=ids.length===2?"左右门 · 顶板内侧":(leaves[0].sensor?"右门":"左门")+" · 顶板内侧";
       const sensor={ids,name:"行程开关",qty:ids.length+" 件"},bracket={ids:brackets,name:"行程开关支架",qty:brackets.length+" 件"};
       main={...(b.control==="sensor"?sensor:bracket),name:p.name};
       add(b.control==="sensor"?bracket:sensor);
-      rules.push("每扇门对应一只行程开关，支架随开关联动。开关随门扇分侧布置，关门时由门板压下触头。");
+      rules.push("每扇选中的门对应一只行程开关，支架随开关联动。开关随门扇分侧布置，关门时由门板压下触头。");
       panel(doorId);
     }
     params.push(...facts({...s,ready:false}).filter(([key])=>["开关孔距","预压 / 行程","原灯外形"].includes(key)));
@@ -193,11 +210,12 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
       if(code.startsWith("FJ.AE.KZG.")){
         params.push(["轨长",mm(spec.depth-23)]);
         rules.push("轨长按柜深减 23 mm 匹配。可选上下左右四面，前端夹紧，后端斜接片靠背板。","调整位置时检查安装板与灯具的安装空间。");
-        panel("structure/mount");panel(wrapId);
+        panel("structure/mount");
       }else{
         rules.push("支架按安装面定位，灯具和固定点随支架位置调整。");
-        panel("structure/top");
       }
+      const face=m.interior.position.face;
+      panel(face==="left"||face==="right"?wrapId:"structure/"+face);
     }else if(k==="hinge"||k==="tube"){
       if(m.tubeLength)params.push(["铰链管长",mm(m.tubeLength)]);
       if(k==="tube")panel(pinId);
@@ -235,7 +253,7 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
   if(!main?.ids.length)throw Error("未找到对应的装配实例，请核对该型号的联动关系。");
   if(place)positions.unshift(["安装位置",place]);
   positions.unshift(["本柜用量",main.qty]);
-  if(p.specification&&!o&&code!==d.doorStripRule?.code&&!m?.inner&&!m?.direction&&!b?.structural)params.unshift(["物料规格",p.specification]);
+  if(p.specification&&!o&&code!==d.hingeJointRule?.tubeCode&&code!==d.doorStripRule?.code&&!m?.inner&&!m?.direction&&!b?.structural)params.unshift(["物料规格",p.specification]);
   if(!m&&p.material)params.push(["材质",p.material]);
   if(code===d.doorStripRule?.code&&sheet.structurePlan?.panels?.strips){
     params.unshift(["安装条长度",mm(sheet.structurePlan.panels.strips.length)],["材质",d.doorStripRule.material],["板厚",mm(d.doorStripRule.thickness)]);
