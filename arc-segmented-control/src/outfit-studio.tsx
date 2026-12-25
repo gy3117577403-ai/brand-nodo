@@ -157,7 +157,7 @@ export function OutfitStudio({initial,start,records,close}:{
               <div className="outfit-title"><strong>{selected.outfit?.face==="bottom"?"底座":outfitNames[selected.outfit!.kind]}尺寸</strong>
                 <button type="button" aria-label={view==="split"?"合起当前部件":"拆开当前部件"} onClick={()=>setView(view==="split"?"whole":"split")}><Move3D/>{view==="split"?"合起":"拆开看"}</button>
               </div>
-              <OutfitDetails studio selected={selected} mounts={mounts} pick={pick} settings={current} plan={details}
+              <OutfitDetails studio selected={selected} mounts={mounts} pick={pick} settings={current} plan={details} cabinetDepth={spec.depth}
                 edit={edit} problems={sheet?.fixingPlan?.issues??[]}/>
             </div>}
           </div>

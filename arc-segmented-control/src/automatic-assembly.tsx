@@ -333,6 +333,12 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   useEffect(()=>{
     const q=workflow?.next;
     if(!q||q.fit||refreshing||status||q.go==="board"||q.go==="audit")return;
+    const plinth=outfit?.parts.find(p=>p.kind==="base"&&p.invalid&&p.issue===q.title);
+    if(engineering&&plinth&&sheet.fixingPlan?.settings.outfit?.baseDepth){
+      pick("row/"+plinth.item);
+      workflow?.ready();
+      return;
+    }
     const match=mounts.find(m=>m.id===q.target)??mounts.find(m=>q.go==="hinge"?isJoint(m):
       /吊环|壁挂|外装件|底座|防雨/.test(q.title)?!!(m.fix||m.outfit):
       /锁/.test(q.title)?m.profile==="lock":m.issue&&q.title.includes(m.issue));
@@ -435,7 +441,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
       <Millimetres label="距门底" value={mm(selected.y)} max={panel.height}
         change={y=>moveBox(positionRule(spec,selected,selected.x,y))}/>
     </div>}
-    {fixed&&!browse&&selected&&external&&outfit&&<OutfitDetails selected={selected} settings={sheet.fixingPlan!.settings}
+    {fixed&&!browse&&selected&&external&&outfit&&<OutfitDetails selected={selected} settings={sheet.fixingPlan!.settings} cabinetDepth={spec.depth}
       plan={outfit} edit={onFixing??onOutfit} review={!!onFixing} busy={refreshing}
       problems={sheet.fixingPlan!.issues} mounts={mounts} pick={pick}/>}
     {fixed&&!external&&!browse&&selected?.fix?.wallSeat&&sheet.fixingPlan?.wallRule&&

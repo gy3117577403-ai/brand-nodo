@@ -359,7 +359,8 @@ def has_rule(row, scope, spec):
     return True
 
 
-def build(db, company, key, scope, dims, correction=None, *, proposed=False, sample_parent=None, covers=None, surface_parent=None, matched=False, quick=None):
+def build(db, company, key, scope, dims, correction=None, *, proposed=False, sample_parent=None, covers=None,
+          surface_parent=None, matched=False, quick=None, parent_defaults=None):
     """Resolve the selected SKU and its real parent/mating parts through the normal calculation."""
     need(scope in SCOPES, "候选模型尚未绑定 AE 装配规则。")
     model, hand = SCOPES[scope]
@@ -456,7 +457,7 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
     policy.pop(editions.key_of(scope, key), None)
     fixing = None
     kwargs = {}
-    if mode in ("wall", "face", "tube", "inner", "cover"):
+    if mode in ("wall", "face", "tube", "inner", "cover", "plinth"):
         # Overriding one setting must preserve the catalogue's other datums
         # and installed hinge seats, as in the normal sales_trial path.
         defaults = ae_linkage.defaults(fit.latest(db, company), model)["settings"]
@@ -467,14 +468,27 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
         # legacy four-cut model; a selected cover reserves a single real cut.
         rule = base_window_registered(db, company)
         cuts = []
-        if code == ae_outfit.CODES["cover"]:
-            side = choice if mode == "cover" else rule["sides"][0]
-            width = ae_outfit.shape("base", spec["width"], spec["depth"], rule["baseHeight"])[int(side in ("left","right"))]
-            cuts.append(dict(side=side, u=width/2, v=rule["baseHeight"]/2,
-                             width=rule["width"], height=rule["height"]))
         if fixing is None:
             fixing = fix.trial_settings()
-        fixing["outfit"].update(windows=cuts, height=rule["baseHeight"])
+        outfit = fixing["outfit"]
+        depth = choice if mode == "plinth" else "standard"
+        if code == ae_outfit.CODES["cover"]:
+            parent = find(ae_outfit.CODES["base"])
+            preference = (parent_defaults or {}).get(parent, {}).get("quick", {}).get(scope)
+            if preference and preference["kind"] == "plinth":
+                depth = preference["value"]
+        outfit.pop("baseDepth", None)
+        if depth != "standard":
+            anchor, length = depth.split(":")
+            outfit["baseDepth"] = ae_outfit.depth_setting(dict(anchor=anchor, depth=float(length)))
+        if code == ae_outfit.CODES["cover"]:
+            side = choice if mode == "cover" else rule["sides"][0]
+            width, length, *_ = ae_outfit.shape("base", spec["width"], spec["depth"], rule["baseHeight"])
+            if side in ("left", "right"):
+                width = outfit.get("baseDepth", {}).get("depth", length)
+            cuts.append(dict(side=side, u=width/2, v=rule["baseHeight"]/2,
+                             width=rule["width"], height=rule["height"]))
+        outfit.update(windows=cuts, height=rule["baseHeight"], base=dict(ae_outfit.DEFAULT["base"]))
     if mode == "box":
         definition = fit.latest(db, company).get((key, item["version"])) or fit.defaults(item)
         rule = dict(definition["rules"][scope], face=choice)

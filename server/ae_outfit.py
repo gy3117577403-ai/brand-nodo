@@ -12,6 +12,7 @@ import engineering_hole_checks as hole_checks
 from workspace_common import need
 
 DEFAULT = AE_PROFILE["outfit"]
+DEPTH = AE_PROFILE["baseDepthRule"]
 CODES = AE_PROFILE["outfitCodes"]
 KINDS = {code: key for key, code in CODES.items()}
 LABEL = dict(base="底座", cover="底座盖板", weld="焊接防雨顶", slope="FJD1 防雨顶")
@@ -76,14 +77,24 @@ def mm(value):
     return float(Decimal(str(value)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
 
 
+def depth_setting(value):
+    need(type(value) is dict and set(value) == {"anchor", "depth"} and
+         value["anchor"] in ("back", "center", "front") and type(value["depth"]) in (int, float)
+         and 0 < value["depth"] <= 5000 and mm(value["depth"]) > DEPTH["minimumExclusive"],
+         f'请选择定位基准，底座进深须大于 {DEPTH["minimumExclusive"]} mm。')
+    return dict(anchor=value["anchor"], depth=mm(value["depth"]))
+
+
 def options(raw):
-    need(isinstance(raw, dict) and raw.keys()-{"approved", "heightOverride", "windowOrder", "windows"} == DEFAULT.keys(), "请核对底座与防雨顶设置。")
+    need(isinstance(raw, dict) and raw.keys()-{"approved", "heightOverride", "windowOrder", "windows", "baseDepth"} == DEFAULT.keys(), "请核对底座与防雨顶设置。")
     def dim(v, lo, hi):
         need(type(v) in (float, int) and lo <= v <= hi, "底座或防雨顶尺寸超出范围。")
         return mm(v)
     sides = raw["sides"]
     need(isinstance(sides, list) and len(sides) == 4 and all(k in sides for k in SIDE), "请核对盖板安装面。")
     result = dict(sides=sides[:], height=dim(raw["height"], 85, 2000))
+    if "baseDepth" in raw:
+        result["baseDepth"] = depth_setting(raw["baseDepth"])
     if "windows" in raw:
         windows = raw["windows"]
         need(type(windows) is list and len(windows) <= 4, "底座每面最多一个开口。")
@@ -123,7 +134,8 @@ def shape(key, w, d, height):
     # Width, depth, height and centre-to-centre pitches. Keep the folds and overhangs constant.
     if key == "base":
         mount = AE_PROFILE["baseMount"]
-        return w-1, d-20, height, w-mount["pitchXDeduction"], d-mount["pitchYDeduction"], 0
+        depth = d-DEPTH["deduction"]
+        return w-1, depth, height, w-mount["pitchXDeduction"], depth-2*DEPTH["endInset"], 0
     if key == "weld":
         return w+10, d+20, 25+(d+20)*25/270, w-41, d-130, 0
     return w+60, d+30.1, 60, w-30, d-90, 20.05
@@ -309,6 +321,17 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
         rear = 0 if floor else DEFAULT["weldRear"] if roof_revision else setup[key+"Rear"]
         left = (w-bw)/2
         plinth = row.get("mountEdition", {}).get("plinth") if floor else None
+        custom = setup.get("baseDepth") if floor else None
+        if custom:
+            # Reuse the weldment solver so a project override preserves member
+            # geometry, width and the pinned mounting edition. Never scale holes.
+            plinth = dict(plinth or mount_base_rule.defaults(), y=custom["anchor"], sample=False,
+                          depth=dict(mode="fixed", value=custom["depth"]),
+                          pitchY=dict(mode="inset", value=DEPTH["endInset"]))
+            settings["along"] = 0
+            if custom["depth"] > d:
+                faults.append(f'底座进深 {custom["depth"]:g} mm 超过柜深 {d:g} mm，请缩短底座或恢复随柜深')
+                invalid = True
         if plinth:
             bw,bd,bh,px,py,left,start = mount_base_rule.resolve(
                 plinth,w,d,(bw,bd,bh,px,py,offset),mm,

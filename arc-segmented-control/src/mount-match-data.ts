@@ -176,7 +176,13 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
               "横向孔距为柜宽减 "+mm(spec.width-o.pitchX)+"，纵向孔距为柜深减 "+mm(spec.depth-o.pitchY)+"。");
             positions.push(["左右各伸出",mm((o.width-spec.width)/2)],["总成下移",mm(o.roofSeat.drop)]);
           }
-        }else rules.push("左右焊件组成完整底座，默认四面不开口。每个自定义开口联动四个固定孔和一块盖板。","与柜底连接的纵向孔距随柜深变化，卡扣螺母与方孔同心。");
+        }else{
+          positions.push(["前沿缩进",mm(o.front)],["后沿缩进",mm(spec.depth-o.depth-o.front)]);
+          params.push([linked?"本件宽高深":"单件焊件宽高深",[o.width,o.height,Number((o.depth-2).toFixed(2))].join(" × ")+" mm"]);
+          rules.push("底座默认后沿齐平，进深为柜深减 20 mm。自定义进深时，两件焊件同步伸缩，底座高度保持 100 mm。",
+            "前后方孔中心各距底座端边 35 mm，纵向孔距为底座进深减 70 mm。四组 M8 紧固件与柜底孔同心。",
+            "默认四面不开口。每个开口联动四个固定孔和一块盖板。");
+        }
       }else if(o.kind==="cover"){
         material(v=>v.outfit?.kind==="base");
         const rule=d.baseWindowRule;
@@ -185,8 +191,9 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
       }else rules.push("安装在顶板外侧，开口朝后，与吊环及焊接式防雨顶互斥。");
       panel(o.face==="top"?"structure/top":"structure/bottom");
       if(linked){
-        const i=params.findIndex(([label])=>label==="宽 × 深 × 高");
-        if(i>=0)params[i][0]="总成宽深高";
+        const base=o.kind==="base";
+        const i=params.findIndex(([label])=>label===(base?"宽 × 高 × 深":"宽 × 深 × 高"));
+        if(i>=0)params[i][0]=base?"总成宽高深":"总成宽深高";
       }
     }else if(k==="wall"){
       const wall=d.wallRule;

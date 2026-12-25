@@ -51,6 +51,7 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
   const door=sheet.fixingPlan?.innerDoor;
   const inner=!r.depth?door?.parts.find(p=>p.item===r.id):undefined;
   const fitted=bars?.length?(bars.length>1?"柜内横装 · 每台 "+bars.length+" 排":crossLabel(bars[0])):inner?mountLabel(inner)+" · 厚 "+inner.gauge+" mm":inside?.length?"安装面 · "+inside.map(i=>faceNames[i.position.face]).join("、"):p?.side?(p.seat?[p.width,p.height,p.depth].join(" × ")+" mm · ":"安装面 · ")+parts!.map(a=>a.seat?seatName(a.seat.side,turn(a.seat.host)):sides[a.side!]).join("、"):
+    p?.kind==="base"&&!p.invalid?"本柜宽 × 高 × 深 · "+[p.width,p.height,p.depth].join(" × ")+" mm":
     p&&!p.invalid?"本柜宽 × 深 × 高 · "+[p.width,p.depth,p.height].join(" × ")+" mm":"";
   const paired=r.companions?.map(v=>(sheet.rows.find(p=>!p.depth&&p.id===v.id)?.name??v.id)+" × "+v.count);
   const components=r.mountEdition?.profile?.links;
@@ -66,9 +67,11 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
     ...readings,
     ...sites,
     ...(p?.kind==="base"&&!p.invalid?[["总成内含","底座焊件 1 × 1 · 底座焊件 2 × 1"],
+      ["前后孔距",p.pitchY+" mm"],["前沿缩进",p.front+" mm"],
       ...(["one","two"] as const).map((role,i)=>{
         const pair=p.members??originalPair,v=pair[role];
         return ["焊件 "+(i+1),(r.mountEdition?.sites?.[role]?"自定义":memberLocation(pair.front===role,turn(r.id)))+
+          " · "+[p.width,p.height,Number((p.depth-2).toFixed(2))].join(" × ")+" mm"+
           (p.windows?"":" · 窗口 "+v.windowWidth+" × "+v.windowHeight+" mm")+" · 翻边 "+v.flange+" mm"];
       }),...(p.windows??[]).map(c=>[isFace(c.side)?seatName(c.side,turn(r.id)):c.side,c.width+" × "+c.height+" mm"+
         (c.pitch?" · 孔距 "+c.pitch.join(" × ")+" mm":"")])]:[]),

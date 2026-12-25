@@ -208,7 +208,8 @@ export function facts(s:Subject,m?:Mount,sheet?:Sheet){
   const p=m.outfit,fix=m.fix,h=sheet.hingePlan,config=sheet.linkage?.settings;
   add("安装",p&&!p.side?(p.face==="bottom"?"底板外侧":"顶板外侧"):assemblySide(m));
   if(p){
-    add("宽 × 深 × 高",[p.width,p.depth,p.height].join(" × ")+" mm");
+    if(p.kind==="base")add("宽 × 高 × 深",[p.width,p.height,p.depth].join(" × ")+" mm");
+    else add("宽 × 深 × 高",[p.width,p.depth,p.height].join(" × ")+" mm");
     if(p.kind==="weld"||p.kind==="slope"){
       add("尺寸随动","柜宽 "+signed(p.width-sheet.spec.width)+" · 柜深 "+signed(p.depth-sheet.spec.depth));
       add("后伸",mm(p.front+p.depth-sheet.spec.depth));

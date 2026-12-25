@@ -3,19 +3,21 @@ import Segments from "./arc/segmented-control/segmented-control";
 import {WallDirectionSwitch} from "./wall-direction";
 import type {Detail} from "./mount-match-data";
 import {labels} from "./mount-review";
+import {BaseDepthFields} from "./base-depth";
+import {depthChoice} from "./outfit-layout";
 
 export type Choice={
-  kind:"wall"|"face"|"stay"|"lift"|"box"|"strip"|"tube"|"cover"|"inner"|"plate"|"lamp"|"sensor";
+  kind:"wall"|"face"|"stay"|"lift"|"box"|"strip"|"tube"|"cover"|"inner"|"plate"|"lamp"|"sensor"|"plinth";
   label:string; base:string|number; value:string|number; token:string;
   options?:{value:string;label:string;disabled?:boolean;title?:string}[];
   step?:number;perLeaf?:boolean;
 };
 export type Selection=Choice["value"];
 
-type Props={rule:Choice;scope:string;value:Selection;change:(v:Selection)=>void;
+type Props={rule:Choice;scope:string;cabinetDepth:number;value:Selection;change:(v:Selection)=>void;
   save:()=>void;saving:boolean;disabled:boolean;detail?:Detail;saved:boolean;risk?:string};
 
-export function QuickSwitch({rule,scope,value,change,save,saving,disabled,detail,saved,risk}:Props){
+export function QuickSwitch({rule,scope,cabinetDepth,value,change,save,saving,disabled,detail,saved,risk}:Props){
   const dirty=rule.value!==value;
   const target=labels[scope]??scope;
   const actions=<div className="ae-quick-actions">
@@ -38,7 +40,8 @@ export function QuickSwitch({rule,scope,value,change,save,saving,disabled,detail
     {rule.kind==="wall"?<WallDirectionSwitch value={value==="horizontal"?"horizontal":"vertical"}
       change={change} actions={actions}/>:<>
       <div className="ae-quick-label">{rule.label}{actions}</div>
-      {rule.perLeaf?["左门","右门"].map((side,i)=>{
+      {rule.kind==="plinth"?<BaseDepthFields cabinet={cabinetDepth} custom={depthChoice(value)}
+        change={v=>change(v?v.anchor+":"+v.depth:"standard")}/>:rule.perLeaf?["左门","右门"].map((side,i)=>{
         // The controls plan stores the active (right) leaf first.
         const j=1-i;
         return <div key={side} className="ae-quick-leaf"><span>{side}</span>

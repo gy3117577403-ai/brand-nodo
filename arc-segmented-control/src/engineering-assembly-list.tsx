@@ -1,5 +1,9 @@
 import {useReplacementChoices} from "./mount-directory-data";
 import {detach} from "./assembly-removal";
+import {BaseDepthFields} from "./base-depth";
+import {withDepth} from "./base-windows";
+import {outfitCodes} from "./outfit-layout";
+import {trialId} from "./fitting-layout";
 import {automaticChild} from "./assembly-relations";
 import {plateId} from "./cabinet-plate";
 import {hostTitle} from "./mount-parents";
@@ -476,6 +480,13 @@ export function AssemblyList(p:Props){
       {detail?.positions?.map((title,i)=>active===structureSlot(detail.id,i)&&
         <div className="asm-pair" key={i}><span>当前选中</span><span>{title}</span></div>)}
       {!wallGroup&&facts}
+      {/* An oversized base has no valid mount. Keep its editor available after a cabinet resize. */}
+      {!current&&row?.code===outfitCodes.base&&d&&mayEdit&&!p.positioning&&d.fixingSettings?.outfit?.baseDepth&&
+        <BaseDepthFields cabinet={sheet.spec.depth} custom={d.fixingSettings.outfit.baseDepth}
+          change={v=>{
+            editor.apply({fixingSettings:withDepth(d.fixingSettings!,v)});
+            select(trialId(row.id,0));
+          }}/>}
       {innerPart&&innerPlan&&postRule&&<>
         <div className="asm-pair"><span>内门开向</span><span>{innerDirection(innerPlan.config.hand)}</span></div>
         <Millimetres label="立柱距外门外表面" value={postDistance(innerPlan.config,postRule)}

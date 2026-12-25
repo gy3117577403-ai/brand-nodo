@@ -95,6 +95,9 @@ def preview(db, company, data, *, book=None):
                   scope in book["adaptations"].get(k, {}).get("available", ())]
         need(len(owners) == 1, "请核对总成与当前焊件的关联。")
         key, code = owners[0], parent
+        if code == reviews.ae_outfit.CODES["base"]:
+            quick = book["adaptations"][key].get("quick", {}).get(scope)
+            value = quick and quick["value"]
     active = index[key][scope].get("active")
     r2 = code == reviews.ae_outfit.CODES["weld"] and any(
         row["revision"] == 2 and scope in row["scopes"] and row["values"]["seat"] == "plate"
@@ -102,9 +105,10 @@ def preview(db, company, data, *, book=None):
     if r2:
         active = roof.project_edition(db, company, key, scope, 2)
     setting = (quick["kind"], value) if quick else None
+    defaults = book["adaptations"] if code == reviews.ae_outfit.CODES["cover"] else None
     sheet = reviews.build(db, company, key, scope, dims, active, proposed=bool(r2), matched=True,
-                          quick=setting)
-    if quick and quick["kind"] in ("inner", "face", "cover"):
+                          quick=setting, parent_defaults=defaults)
+    if quick and quick["kind"] in ("inner", "face", "cover", "plinth"):
         issues = sheet.get("fixingPlan", {}).get("issues", [])
         need(not issues, "、".join(issues))
     return sheet

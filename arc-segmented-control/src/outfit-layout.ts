@@ -5,7 +5,15 @@ export const outfitCodes=profile.outfitCodes;
 export const defaultOutfit=profile.outfit;
 export const windowPattern=profile.baseWindowRule;
 export type BaseCut={automatic?:boolean;side:string;u:number;v:number;width:number;height:number};
-export type OutfitSettings=typeof defaultOutfit & {windows?:BaseCut[];approved?:string;heightOverride?:boolean;windowOrder?:boolean};
+export const depthRule=profile.baseDepthRule;
+export type BaseDepth={anchor:"back"|"center"|"front";depth:number};
+export type OutfitSettings=typeof defaultOutfit & {baseDepth?:BaseDepth;windows?:BaseCut[];approved?:string;heightOverride?:boolean;windowOrder?:boolean};
+export function depthChoice(value:string|number):BaseDepth|undefined{
+  const [anchor,n]=String(value).split(":");
+  if((anchor==="back"||anchor==="center"||anchor==="front")&&Number(n)>depthRule.minimumExclusive)
+    return {anchor,depth:Number(n)};
+}
+export const baseLength=(cabinet:number,custom?:BaseDepth)=>custom?.depth??cabinet-depthRule.deduction;
 export type OutfitKind=keyof typeof outfitCodes;
 export const roofKinds=["weld","slope"] as const;
 export const outfitKind=(code:string)=>(Object.keys(outfitCodes) as OutfitKind[]).find(k=>outfitCodes[k]===code);

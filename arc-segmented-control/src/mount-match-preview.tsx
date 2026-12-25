@@ -36,11 +36,11 @@ export function MatchPreview(props:Props){
   const size=s&&sampleSize(s,data);
   const rule=ready?data.directory.adaptations?.[item.id]?.quick?.[s.scope]:undefined;
   // Carry the comparison between compatible cabinets, without changing either default.
-  const [preview,compare]=useState<{kind:Choice["kind"];value:Selection}>();
-  const value=rule&&preview?.kind===rule.kind&&(!rule.options||rule.perLeaf||
+  const [preview,compare]=useState<{kind:Choice["kind"];value:Selection;scope:string}>();
+  const value=rule&&preview?.kind===rule.kind&&(rule.kind!=="plinth"||preview.scope===s.scope)&&(!rule.options||rule.perLeaf||
       rule.options.some(o=>o.value===preview.value&&!o.disabled))
     ?preview.value:rule?.value;
-  function change(value:Selection){if(rule&&!props.busy)compare({kind:rule.kind,value});}
+  function change(value:Selection){if(rule&&!props.busy)compare({kind:rule.kind,value,scope:s.scope});}
   if(props.workspace)return <div className="ae-match">
     <MatchBody key={(s?.key??item.id)+"@"+s?.entry.stamp+"@"+s?.entry.revision} {...props}
       s={s} ready={ready} rule={rule} value={value} change={change} tab={tab} select={select}/>
@@ -139,7 +139,7 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,works
     if(cached){apply(cached);return;}
     const run=()=>loadMatch(s,data,ctl.signal,value).then(apply)
       .catch(e=>{if(!ctl.signal.aborted)fail(errorText(e));});
-    const timer=rule?.kind==="inner"||rule?.kind==="plate"?window.setTimeout(run,160):undefined;
+    const timer=rule?.kind==="inner"||rule?.kind==="plate"||rule?.kind==="plinth"?window.setTimeout(run,160):undefined;
     if(timer===undefined)void run();
     return ()=>{ctl.abort();window.clearTimeout(timer);};
   },[data,s?.key,ready,cache,request.role,rule?.kind,value]);
@@ -190,7 +190,7 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,works
       <div className="ae-match-id"><span>{item.code}</span>
         <Button variant="ghost" size="sm" disabled={busy} onClick={e=>editScope(item,e.currentTarget)}>适用柜型<Settings2/></Button>
       </div>}
-      {rule&&s&&value!==undefined&&<QuickSwitch rule={rule} value={value} change={change} scope={s.scope}
+      {rule&&s&&value!==undefined&&<QuickSwitch rule={rule} value={value} change={change} scope={s.scope} cabinetDepth={sampleSize(s,data).depth}
         detail={result} save={saveDefault} saving={saving} saved={saved===value&&saved===rule.value} disabled={blocked||!!risk} risk={risk}/>}
       {!workspace&&<Segments fullWidth label="装配详情" variant="workbench" options={tabs} value={tab} onValueChange={select}/>}
       <div className="ae-match-scroll" key={tab}>

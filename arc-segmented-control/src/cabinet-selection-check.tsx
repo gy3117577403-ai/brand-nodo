@@ -36,7 +36,8 @@ import {useRegister,forItem} from "./assembly-register";
 import {chosenProof,proof} from "./assembly-evidence";
 import {materialsChanged} from "./material-management";
 import {errorText} from "./standard-config";
-import {syncPlinth} from "./base-windows";
+import {syncPlinth,withDepth} from "./base-windows";
+import {depthChoice,outfitCodes} from "./outfit-layout";
 import {cabinetEntries,proposedParts,type PickProject,type CabinetEntry} from "./cabinet-selection";
 import Button from "./arc/button/button";
 
@@ -486,6 +487,11 @@ async function check(input:TestInput,signal:AbortSignal) {
   }
   if(input.postDraft&&!input.spaceOnly&&(rails[entry.p.code]||pref?.kind==="face"||innerCodes.includes(entry.p.code)&&!entry.installed))
     change={...change,fixingSettings:input.postDraft};
+  if(entry.plinth&&entry.p.code===outfitCodes.base){
+    if(input.postDraft)change.fixingSettings=input.postDraft;
+    else if(pref?.kind==="plinth"&&!entry.installed)
+      change.fixingSettings=withDepth(draft.fixingSettings??trialFixings(),depthChoice(pref.value));
+  }
   if(entry.plinth||draft.fixingSettings?.outfit?.windows)change=syncPlinth(draft,change,pref?.kind==="cover"?String(pref.value):undefined);
   const after={...draft,...change};
   const [sheet,prior]=await Promise.all([previewAssembly(project,after,signal),

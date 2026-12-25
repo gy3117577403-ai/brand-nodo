@@ -1,9 +1,13 @@
 import type {CabinetDraft,CabinetFace} from "./engineering-api";
 import type {PriceRecord} from "./price-library-api";
 import {defaultFixing,type Fixing} from "./fixing-layout";
-import {defaultOutfit,outfitCodes,windowPattern as rule,sides,type BaseCut,type OutfitPart} from "./outfit-layout";
+import {baseLength,defaultOutfit,outfitCodes,windowPattern as rule,sides,type BaseCut,type BaseDepth,type OutfitPart,type OutfitSettings} from "./outfit-layout";
 
 const {base,cover}=outfitCodes;
+export function withDepth(settings:Fixing,baseDepth?:BaseDepth):Fixing{
+  const setup=settings.outfit??defaultOutfit;
+  return {...settings,outfit:{...setup,baseDepth,base:{...setup.base,along:0},approved:undefined}};
+}
 export function plinthModel(p:PriceRecord){
   return p.kind==="accessory"&&[base,cover].includes(p.code)&&p.modelCode===p.code&&p.version===rule.modelVersion&&
     !!p.selectable&&!!p.meshUrl&&!!p.fitting&&!!p.targets?.includes("AE-101");
@@ -12,7 +16,7 @@ export function baseBoards(d?:CabinetDraft|null,host?:OutfitPart):CabinetFace[]{
   const cfg=d?.fixingSettings?.outfit;
   if(d?(!cfg?.windows||!d.parts.some(p=>p.code===base)):!host?.windows)return [];
   const height=d?rule.baseHeight:host?.height??rule.baseHeight;
-  const w=host?.width??Number(d?.dimensions.width)-1,depth=host?.depth??Number(d?.dimensions.depth)-20;
+  const w=host?.width??Number(d?.dimensions.width)-1,depth=host?.depth??baseLength(Number(d?.dimensions.depth),cfg?.baseDepth);
   if(!(w>0&&depth>0&&height>0))return [];
   return rule.sides.map(s=>({id:"base-"+s,part:"base",name:"底座"+sides[s]+"面",axes:"外侧视图 · 向右、向上",
     width:s==="front"||s==="back"?w:depth,height,margin:2}));
@@ -24,12 +28,12 @@ export function syncPlinth(d:CabinetDraft,patch:Partial<CabinetDraft>,preferred?
   if(!patch.parts)return patch;
   const parts=patch.parts,had=d.parts.some(p=>p.code===base),has=parts.some(p=>p.code===base);
   const fixing:Fixing=patch.fixingSettings??d.fixingSettings??defaultFixing;
-  const setup=fixing.outfit??defaultOutfit;
+  const setup:OutfitSettings=fixing.outfit??defaultOutfit;
   const prev=d.fixingSettings?.outfit?.windows;
   if(!has){
     if(!had)return patch;
     const clean={...patch,parts:parts.filter(p=>p.code!==cover)};
-    return prev?{...clean,fixingSettings:{...fixing,outfit:{...setup,windows:undefined,approved:undefined}}}:clean;
+    return prev||setup.baseDepth?{...clean,fixingSettings:{...fixing,outfit:{...setup,windows:undefined,baseDepth:undefined,approved:undefined}}}:clean;
   }
   // An archived base without custom windows retains its original four cutouts.
   if(had&&!prev&&!patch.fixingSettings?.outfit?.windows)return patch;
@@ -43,7 +47,7 @@ export function syncPlinth(d:CabinetDraft,patch:Partial<CabinetDraft>,preferred?
   for(const side of order){
     if(windows.length>=qty)break;
     if(windows.some(q=>q.side===side))continue;
-    const span=side==="front"||side==="back"?Number(dims.width)-1:Number(dims.depth)-20;
+    const span=side==="front"||side==="back"?Number(dims.width)-1:baseLength(Number(dims.depth),setup.baseDepth);
     windows.push({side,u:span/2,v:rule.baseHeight/2,width:rule.width,height:rule.height});
   }
   // Preview the four mounting holes on first selection. Technical approval

@@ -277,6 +277,7 @@
     "slope": {"across":0, "along":0, "diameter":7, "drill":true}
   },
   "baseMount": {"pitchXDeduction":122,"pitchYDeduction":90},
+  "baseDepthRule": {"deduction":20,"endInset":35,"minimumExclusive":180,"anchor":"back"},
   "outfitFastenerRule":{
     "family":"ae/outfit/fasteners","revision":2,"name":"防雨顶与底座紧固组件",
     "scopes":["AE-101:left","AE-101:right","AE-202"],"count":4,"pending":true,

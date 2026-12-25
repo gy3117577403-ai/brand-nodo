@@ -13,14 +13,55 @@ def dimensions(values, width=500, depth=250, height=100, local=False):
 
 
 class BaseRuleTests(unittest.TestCase):
-    def test_drawing_never_becomes_a_size_formula(self):
+    def test_standard_pitch_tracks_end_insets_and_preserves_explicit_sample(self):
         r = rule.defaults()
-        self.assertEqual(dimensions(r), (499, 230, 100, 378, 156.6, .5, 20))
+        self.assertEqual(dimensions(r), (499, 230, 100, 378, 160, .5, 20))
+        r["pitchY"] = dict(mode="fixed", value=156.6)
         r["sample"] = True
         self.assertEqual(dimensions(r)[3:5], (378, 160))
-        self.assertEqual(dimensions(r, 600, 300)[3:5], (478, 206.6))
+        self.assertEqual(dimensions(r, 600, 300)[3:5], (478, 156.6))
+        self.assertEqual(dimensions(rule.defaults(), 600, 300)[3:5], (478, 210))
         self.assertEqual(dimensions(r, height=110)[4], 156.6)
         self.assertIsNone(rule.compare({}, dict(width=600, depth=300)))
+
+    def test_project_depth_drives_both_weldments_bottom_and_fasteners(self):
+        groups = {k: [] for k in ae_outfit.CODES}
+        groups["base"] = [dict(id="frame", perUnit=1, mountEdition=dict(plinth=dict(rule.defaults(), members=rule.members())))]
+        groups["cover"] = [dict(id="cap", perUnit=1)]
+        spec = dict(height=800, depth=300, thickness=1.5)
+        def preview(length, anchor="back", previous=None):
+            options = ae_outfit.options(dict(ae_outfit.DEFAULT, approved=previous or "",
+                baseDepth=dict(depth=length, anchor=anchor),
+                windows=[dict(side="left", width=150, height=50, u=120, v=50)]))
+            return ae_outfit.arrange(groups, spec, dict(outfit=options), {}, 1.5, [], [], iter("abcd"),
+                wall_offset=0, window_rule=ae_outfit.AE_PROFILE["baseWindowRule"],
+                fastener_rule=ae_outfit.AE_PROFILE["outfitFastenerRule"])
+        for model, hand, w in [("AE-101","left",600), ("AE-101","right",600), ("AE-202","",1000)]:
+            spec.update(model=model, hinge=hand, width=w)
+            for length, anchor, front in [(240,"back",60), (290,"back",10), (240,"center",30), (240,"front",0)]:
+                with self.subTest(hand=hand, anchor=anchor, length=length):
+                    plan, cuts, issues = preview(length, anchor)
+                    self.assertEqual((cuts, issues), ([], []))
+                    base, cap = plan["parts"]
+                    self.assertEqual((base["depth"], base["front"], base["pitchY"]), (length, front, length-70))
+                    self.assertEqual((cap["frame"]["depth"], cap["frame"]["front"]), (length, front))
+                    self.assertEqual(cap["seat"]["pitch"], [160,60])
+                    centres = [[x,y] for y in (front+35,front+length-35) for x in (61,w-61)]
+                    self.assertEqual(base["hardware"]["local"], centres)
+                    self.assertEqual(base["hardware"]["seatGap"], 0)
+                    self.assertEqual(plan["kits"][0]["perUnit"], 4)
+                    _, cuts, _ = preview(length, anchor, plan["token"])
+                    self.assertEqual([[c["u"],c["v"]] for c in cuts],
+                                     [[(w-x if hand=="right" else x)-1.5,round(298.4-y,2)] for x,y in centres])
+                    self.assertTrue(all(c["diameter"]==9 for c in cuts))
+                    self.assertEqual(preview(length-5, anchor, plan["token"])[1], [])
+            self.assertIn("超出焊件板面", " ".join(preview(190)[2]))
+            invalid, cuts, issues = preview(301)
+            self.assertIn("超过柜深", " ".join(issues))
+            self.assertFalse(cuts or invalid["parts"][0]["points"])
+        for bad in (dict(depth=180, anchor="back"), dict(depth=True, anchor="back"), dict(depth=240, anchor="other")):
+            with self.assertRaises(Problem):
+                ae_outfit.options(dict(ae_outfit.DEFAULT, baseDepth=bad))
 
     def test_insets_depend_on_resolved_frame_and_height_respects_bom(self):
         r = dict(rule.defaults(), x="right", y="center", width=dict(mode="deduct", value=20),

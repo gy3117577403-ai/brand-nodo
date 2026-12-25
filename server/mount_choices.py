@@ -54,6 +54,8 @@ def descriptor(code, fit, scope, book, case):
         r = book["hingeJointRule"]
         return select("tube", "动铰链管长", str(r["defaultLength"]),
                       [(str(v), f"{v:g} mm") for v in (r["defaultLength"], r["alternateLength"])])
+    if code == ae_outfit.CODES["base"] and rule("baseWindowRule"):
+        return dict(kind="plinth", label="底座尺寸", base="standard", rule=ae_outfit.DEPTH)
     if code == ae_outfit.CODES["cover"] and rule("baseWindowRule"):
         sides = book["baseWindowRule"]["sides"]
         return select("cover", "底座开孔面", sides[0], [(v, FACES[v]) for v in sides])
@@ -82,6 +84,13 @@ def validate(spec, value):
         need(type(value) is int and -400 <= value <= 400, "请按排孔间距调整安装条。")
     elif kind == "inner":
         need(type(value) in (int, float) and 0 < value <= 10000, "请输入有效的立柱距离。")
+    elif kind == "plinth":
+        if value != "standard":
+            need(isinstance(value, str) and re.fullmatch(r"(back|center|front):[0-9]{1,4}(?:\.[0-9]{1,2})?", value),
+                 "请选择底座定位基准并填写进深。")
+            anchor, depth = value.split(":")
+            setting = ae_outfit.depth_setting(dict(anchor=anchor, depth=float(depth)))
+            return f'{anchor}:{setting["depth"]:g}'
     elif kind == "plate":
         need(isinstance(value, str) and (value == "standard" or
              re.fullmatch(r"[1-9][0-9]{0,3}x[1-9][0-9]{0,3}", value)), "请填写安装板宽、高。")

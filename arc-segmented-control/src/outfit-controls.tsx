@@ -6,6 +6,8 @@ import type {Fixing} from "./fixing-layout";
 import type {Mount} from "./fitting-layout";
 import {defaultOutfit,orderSides,outfitNames,type OutfitPlan,type OutfitSettings} from "./outfit-layout";
 import "./outfit.css";
+import {BaseDepthFields} from "./base-depth";
+import {withDepth} from "./base-windows";
 
 export function moveCover(settings:Fixing,mounts:Mount[],selected:Mount,side:string):Fixing{
   if(settings.outfit?.windows)return settings;
@@ -18,7 +20,8 @@ export function moveCover(settings:Fixing,mounts:Mount[],selected:Mount,side:str
   return {...settings,outfit:{...setup,approved:undefined,windowOrder:true,sides:orderSides(order,current,side)}};
 }
 
-export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,pick,mounts,studio}:{
+export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,pick,mounts,studio,cabinetDepth}:{
+  cabinetDepth:number;
   selected:Mount;settings:Fixing;plan:OutfitPlan;edit?:(next:Fixing)=>void;
   review?:boolean;busy?:boolean;problems:string[];pick:(id:string)=>void;mounts:Mount[];studio?:boolean;
 }){
@@ -38,7 +41,10 @@ export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,
   return <div className="outfit-detail" aria-busy={busy}>
     {!studio&&<div className="outfit-title">
       <strong>{outfitNames[key]}{pinned&&" · R"+p.roofRevision}</strong><span>总高 {plan.totalHeight} mm</span></div>}
-    <div className="outfit-size"><span>宽 × 深 × 高</span><b>{p.width} × {p.depth} × {p.height}</b> mm</div>
+    {floor?<><div className="outfit-size"><span>宽 × 高 × 深</span><b>{p.width} × {p.height} × {p.depth}</b> mm</div>
+      {edit&&panel.kind==="base"&&<BaseDepthFields cabinet={cabinetDepth} custom={setup.baseDepth} change={v=>edit(withDepth(settings,v))}/>}
+      <div className="outfit-size"><span>前后孔距</span><b>{p.pitchY}</b> mm</div></>:
+      <div className="outfit-size"><span>宽 × 深 × 高</span><b>{p.width} × {p.depth} × {p.height}</b> mm</div>}
     {pinned&&!p.invalid&&p.roofSeat&&<>
       <div className="outfit-size"><span>固定板孔距</span><b>{p.pitchX} × {p.pitchY}</b> mm</div>
       <div className="outfit-size"><span>总成下移</span><b>{p.roofSeat.drop}</b> mm</div>
@@ -80,8 +86,9 @@ export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,
           {!!(field.across||field.along)&&<button type="button" onClick={()=>update({across:0,along:0})}>恢复槽心定位</button>}
         </div>:<><label className="outfit-number">横向孔距<Value label="横向孔距" min={10} max={p.width}
           value={p.pitchX} change={v=>update({across:mm(field.across+v-p.pitchX)})}/>mm</label>
-        <label className="outfit-number">前后孔距<Value label="前后孔距" min={10} max={p.depth}
-          value={p.pitchY} change={v=>update({along:mm(field.along+v-p.pitchY)})}/>mm</label></>}
+        {floor&&setup.baseDepth?<small>前后孔距随底座进深联动，两端各留 35 mm</small>:
+          <label className="outfit-number">前后孔距<Value label="前后孔距" min={10} max={p.depth}
+          value={p.pitchY} change={v=>update({along:mm(field.along+v-p.pitchY)})}/>mm</label>}</>}
         <label className="outfit-number">柜板孔径<Value label="柜板孔径" min={floor?8:6} max={floor?12:9}
           value={field.diameter} change={diameter=>update({diameter})}/>mm</label>
         {edit&&<button type="button" onClick={()=>update(defaultOutfit[key])}><RotateCcw/>恢复图纸孔距</button>}

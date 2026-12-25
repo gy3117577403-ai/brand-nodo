@@ -20,6 +20,10 @@ import {DrawerContent} from "./arc/drawer/drawer";
 import {ModelViewer} from "./price-model-viewer";
 import {cabinetLabel,selectionLimits,dimensionLabel,initialUnits,pickerCode, type CabinetEntry, type PickPage, type PickProject} from "./cabinet-selection";
 import {unitPrice} from "./assembly-evidence";
+import {BaseDepthFields} from "./base-depth";
+import {withDepth} from "./base-windows";
+import {depthChoice,outfitCodes} from "./outfit-layout";
+import {trialFixings} from "./fixing-layout";
 import {EvidenceTag} from "./assembly-badge";
 import {CabinetBrowser,PickStatus} from "./cabinet-selection-list";
 import {CabinetTest,CheckFacts,useCabinetCheck,useCabinetDirectory, type Change} from "./cabinet-selection-check";
@@ -117,7 +121,8 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
   const sameFoam=!!selected?.foam?.manual&&!restoreFoam;
   const sameStay=!!stayPoints&&stayPoints.length===installedStays.length&&stayPoints.every(id=>installedStays.includes(id));
   const sameLifter=!!selected?.lifter&&!!existingLift&&installedSide===liftSide;
-  const sameQuantity=!selected?.stay&&!selected?.lifter&&!(railEdit&&postDraft)&&!selected?.plate&&!selected?.strip&&!directionChanged&&!selected?.foam&&!selected?.brace && !compare && !!selected?.installed && qty===selected.installed.perUnit;
+  const plinth=!!selected?.plinth&&selected.p.code===outfitCodes.base;
+  const sameQuantity=!selected?.stay&&!selected?.lifter&&!((railEdit||plinth)&&postDraft)&&!selected?.plate&&!selected?.strip&&!directionChanged&&!selected?.foam&&!selected?.brace && !compare && !!selected?.installed && qty===selected.installed.perUnit;
   const origin=useRef<HTMLElement>(null);
   const back=useRef<HTMLButtonElement>(null);
   const previous=useRef("");
@@ -222,7 +227,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
   const canReplace=current&&!current.control&&!current.lifter&&!current.stay&&(!purchase||entries.some(e=>e.state==="可试装"&&isLock(e.p.code)===isLock(current.p.code)
     && (isLock(current.p.code)||(!e.swap&&draft.parts.some(v=>v.id===current.p.id)))));
   const alternatives=current&&entries.filter(e=>e.category===current.category&&e.state==="可试装");
-  const showUnits=!selected?.plate&&!selected?.strip&&!!selected && (trying || (!current && chosen));
+  const showUnits=!plinth&&!selected?.plate&&!selected?.strip&&!!selected && (trying || (!current && chosen));
   const unitError=quantityIssue || (!startId&&sameQuantity&&!fitted&&!railEdit?"用量未变化。":"");
   const blocked=trying && (!!braceError||!test.adjusting&&!!test.result?.problems.length);
   const caption=startId&&sameQuantity?"已装配":blocked?"存在装配问题":trying&&input&&!pass&&!test.error?"正在核对…":selected?.lifter?sameLifter?"已选用":selected.installed?"应用调整":"添加到手动选配":selected?.stay?sameStay?"已选用":selected.installed?"应用调整":"添加到手动选配":selected?.plate?!plateEdit?.mounting?.edition?"应用标配":selected.plate.manual?"应用调整":"添加到手动选配":selected?.strip?!qty?"移除安装条":selected.installed?"应用调整":"添加到手动选配":selected?.joint?jointTube==="auto"?"应用标配":selected.joint.manual?"应用调整":"添加到手动选配":selected?.foam?restoreFoam?"应用标配":sameFoam?"已选用":"添加到手动选配":selected?.brace?braceEdit?.restore?"应用标配":selected.brace.manual?"应用调整":"添加到手动选配":railEdit?selected?.installed?"应用调整":"添加到手动选配":directionChanged?"应用调整":compare?"应用新版到本柜":"应用到变更";
@@ -262,6 +267,10 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
               <PickStatus entry={current} passed={trying&&pass} pending={trying&&pending}/>}
               {(current.origin||current.local)&&<span>　{current.origin||current.local}</span>}</div>
             <h3>{current.p.name}</h3><div className="cp-code">{pickerCode(current.p)}</div>
+            {plinth&&trying&&<BaseDepthFields cabinet={Number(draft.dimensions.depth)}
+              custom={postDraft?postDraft.outfit?.baseDepth:!current.installed&&current.preference?.kind==="plinth"?
+                depthChoice(current.preference.value):draft.fixingSettings?.outfit?.baseDepth}
+              change={v=>setPostDraft(withDepth(draft.fixingSettings??trialFixings(),v))}/>}
             {current.lifter&&trying&&draft.model==="AE-202"&&
               <SegmentedControl fullWidth label="门提升器安装门扇" value={liftSide} options={[
                 {value:"both",label:"双门"},{value:"left",label:"仅左门"},{value:"right",label:"仅右门"}

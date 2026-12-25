@@ -43,7 +43,7 @@ export function structureProof(rule:{family?:string;revision:number;scopes:strin
   if(rule.family==="ae/top/m12"&&rule.revision===2&&rule.scopes.includes(scope))
     return proof("trial","结构规则 R2 · 柜深分档 · 顶板孔位、锁紧与承载能力待核");
   if(rule.family==="ae/base/windows"&&rule.revision===2&&rule.scopes.includes(scope))
-    return proof("trial","结构规则 R2 · 柜底孔距 (W−122) × (D−90) · 四面开孔与盖板联动");
+    return proof("trial","结构规则 R2 · 默认进深 D−20 · 前后孔距为底座进深减 70 mm · 四面开孔与盖板联动");
   if(rule.family==="ae/door/foam-seam"&&rule.revision===3&&scope==="AE-202"&&rule.scopes.includes(scope))
     return proof("trial","结构规则 R3 · 左右门三边发泡，保留搭边纵条，端部衔接待核");
   if(rule.family==="ae/door/foam-seam"&&rule.revision===2&&scope==="AE-202"&&rule.scopes.includes(scope))
