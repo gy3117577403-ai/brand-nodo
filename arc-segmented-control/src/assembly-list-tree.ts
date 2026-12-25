@@ -122,5 +122,29 @@ export function assemblyTree<T extends Item>(entries:readonly T[],fix?:Sheet["fi
     return rank<0?postCodes.length:rank;
   }
   for(const root of roots)visit(root,[]);
-  return {ordered,parents};
+  return {ordered,parents,children};
+}
+
+// Collapse only the inspector's presentation. Keep the original rows available
+// for mesh selection, property editing, BOM quantities and conflict resolution.
+export function branchView<T extends {id:string},Issue>(
+  ordered:{entry:T;branches:boolean[]}[],parents:Map<T,T>,open:ReadonlySet<string>,
+  selected:T|undefined,conflicts:Map<T,Issue>
+){
+  const path:string[]=[];
+  for(let p=selected&&parents.get(selected);p;p=parents.get(p))path.push(p.id);
+  const visible:typeof ordered=[];
+  const hiddenIssues=new Map<T,Issue>();
+  let folded:T|undefined,depth=0;
+  for(const row of ordered){
+    if(folded&&row.branches.length>depth){
+      const issue=conflicts.get(row.entry);
+      if(issue&&!hiddenIssues.has(folded))hiddenIssues.set(folded,issue);
+      continue;
+    }
+    visible.push(row);
+    folded=open.has(row.entry.id)?undefined:row.entry;
+    depth=row.branches.length;
+  }
+  return {visible,path,hiddenIssues};
 }

@@ -43,9 +43,14 @@
 }
 .asm-title strong { flex:none; font-size:14px; font-weight:650; color:var(--asm-ink); }
 .asm-count,.asm-name { min-width:0; color:var(--asm-quiet); font-size:12px; }
-.asm-count { display:flex; align-items:center; flex-wrap:wrap; column-gap:7px; line-height:16px; }
+.asm-count,.asm-totals { display:flex; align-items:center; flex-wrap:wrap; column-gap:7px; line-height:16px; }
 .asm-count span { white-space:nowrap; }
 .asm-count .asm-alert-count { color:var(--asm-alert); }
+.asm-branch-actions { margin-inline-start:auto; display:flex; align-items:center; gap:2px; }
+.auto-shell .asm-title .asm-branch-actions button {
+  font-weight:500; min-height:24px; padding:2px 4px; background:transparent;
+}
+.auto-shell .asm-title .asm-branch-actions button:disabled { color:var(--asm-quiet); opacity:.6; cursor:default; }
 .asm-scroll { display:flex; flex-direction:column; }
 .asm-scroll>* { flex:none; }
 .asm-properties[data-minimized] .asm-name,.asm-columns span {
@@ -65,6 +70,23 @@
   transform:translateY(-1px) rotate(45deg); margin:0 2px;
 }
 .asm-row { position:relative; }
+.auto-shell .asm-list .asm-row button.asm-disclosure {
+  position:absolute; z-index:1; top:50%; transform:translateY(-50%); display:grid; place-items:center;
+  width:22px; height:24px; min-height:0; padding:0; border:0; border-radius:6px;
+  color:var(--asm-quiet); background:transparent; cursor:pointer;
+}
+.auto-shell .asm-list .asm-disclosure svg { width:16px; height:16px; stroke-width:2; }
+.auto-shell .asm-list .asm-disclosure[aria-expanded=true] svg { transform:rotate(90deg); }
+.auto-shell .asm-list .asm-row button.asm-disclosure[data-contains][aria-expanded=false] {
+  background:var(--asm-tint); color:var(--asm-violet);
+}
+.auto-shell .asm-list .asm-row button.asm-disclosure:is(:hover,:focus-visible),
+.auto-shell .asm-title .asm-branch-actions button:is(:hover,:focus-visible):enabled {
+  color:var(--asm-accent); background:color-mix(in srgb,var(--asm-accent) 10%,var(--asm-paper));
+}
+@media (prefers-reduced-motion:no-preference) {
+  .asm-disclosure svg { transition:transform .15s ease-out; }
+}
 .asm-columns,.auto-shell .asm-list .asm-row button.asm-pick {
   display:grid; grid-template-columns:minmax(0,1fr) 43px 36px var(--asm-tools); gap:3px; align-items:center;
   padding:0 var(--asm-gap); text-align:left; border:0; border-radius:0; width:100%;
@@ -115,7 +137,7 @@
   position:relative; align-self:stretch; align-content:center;
 }
 .asm-branches {
-  display:flex; position:absolute; inset-block:-6px; left:0; pointer-events:none;
+  display:flex; position:absolute; inset-block:-6px; left:5px; pointer-events:none;
 }
 .asm-branches i { position:relative; width:14px; }
 .asm-branches i[data-more]::before,.asm-branches i:last-child::after {
@@ -125,6 +147,7 @@
 .asm-branches i:last-child::after {
   height:50%; width:7px; border-bottom:1px solid var(--asm-edge); border-bottom-left-radius:3px;
 }
+.asm-row:not(:has(.asm-disclosure)) .asm-branches i:last-child::after { width:17px; }
 .auto-shell .asm-list .asm-row button.asm-pick:hover:not(:disabled) { background:var(--asm-faint); color:var(--asm-violet); }
 .auto-shell .asm-list .asm-row[data-selected] button.asm-pick,
 .auto-shell .asm-list .asm-row[data-selected] button.asm-pick:hover:not(:disabled) {
@@ -132,6 +155,7 @@
 }
 .asm-row[data-selected] .asm-pick span:nth-child(2) { color:inherit; }
 .asm-list .asm-pick small,.asm-list .asm-risk { color:var(--asm-alert); }
+.asm-list .asm-pick small.asm-conflict { color:var(--asm-danger); font-weight:600; }
 .asm-risk { padding:5px var(--asm-gap); font-size:12px; overflow-wrap:anywhere; }
 .asm-content .asm-risk { padding-inline:0; }
 .asm-divider {

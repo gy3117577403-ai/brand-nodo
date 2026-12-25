@@ -100,14 +100,11 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const [inner,showInner]=useState(false);
   const [interior,showInterior]=useState(false);
   const [door,setDoor]=useState<boolean>();
-  const dockKey="nodo:engineering:assembly-list";
-  const [collapsed,collapse]=useState(()=>{
-    try{return !!engineering&&localStorage.getItem(dockKey)==="closed";}catch{return false;}
-  });
-  function toggleDock(){
-    collapse(!collapsed);
-    if(engineering)try{localStorage.setItem(dockKey,collapsed?"open":"closed");}catch{/* View still works without storage. */}
-  }
+  const [collapsed,collapse]=useState(!!engineering);
+  // Keep the tree local to this cabinet, including while its inspector is hidden.
+  const [openBranches,setOpenBranches]=useState<ReadonlySet<string>>(()=>new Set());
+  const [pickRequest,bumpPick]=useState(0);
+  const lastReveal=useRef("");
   const [browse,setBrowse]=useState(false);
   const [fixView,setFixView]=useState<FixView>("whole");
   const [fixTune,focusFix]=useState(false);
@@ -204,7 +201,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
       minimize(false);asGroup(multiple);
       if(!key||structural&&!isStructure(key)){setMode("normal");preview(undefined);}
       if(isStructure(key))locate();
-      if(key)collapse(false);
+      if(key){collapse(false);bumpPick(n=>n+1);}
       if(m?.hardware==="hinge")view("cabinet");
     }
     setBrowse(false);
@@ -545,11 +542,12 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
         </div>}
         <button type="button" className="auto-fold" aria-label={(collapsed?"展开":"收起")+(editing?"联动尺寸":"装配清单")}
           aria-expanded={!collapsed} title={(collapsed?"展开":"收起")+(editing?"联动尺寸":"装配清单")}
-          onClick={toggleDock}>{engineering?(collapsed?<PanelRightOpen/>:<PanelRightClose/>):collapsed?<ChevronUp/>:<ChevronDown/>}{collapsed?(editing?"尺寸":"清单"):""}</button>
+          onClick={()=>collapse(v=>!v)}>{engineering?(collapsed?<PanelRightOpen/>:<PanelRightClose/>):collapsed?<ChevronUp/>:<ChevronDown/>}{collapsed?(editing?"尺寸":"清单"):""}</button>
       </div>
       {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
       {!collapsed&&!editing&&engineering&&!status?<div className="auto-list asm-dock">
         <AssemblyList assets={assets} cabinet={cabinet} spec={spec} structure={structure} fit={fit} positioning={position.active} editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
+          branches={{openBranches,setOpenBranches,lastReveal,pickRequest,locateRequest}}
           explosion={<><button type="button" className="ex-launch" onClick={explode}
             disabled={loading||!!refreshing||!!display||position.active||fit.comparing||fit.active}
             title={position.active||fit.active?"请先退出调整或试装对比":"逐级拆解整柜，核对配件原位和装配规则"}><Box/>爆炸视图</button>

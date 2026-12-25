@@ -13,7 +13,9 @@ import {ContextMenu} from "@base-ui/react/context-menu";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {AssemblyFacts} from "./assembly-facts";
 import {stripId,braceId,tubeId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
-import {assemblyTree} from "./assembly-list-tree";
+import {assemblyTree,branchView} from "./assembly-list-tree";
+import {blocks} from "./ae-issues";
+import {ChevronRight} from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import {AssemblyActions,type Operation} from "./assembly-actions";
 import {lockOptions} from "./assembly-locks";
@@ -42,6 +44,8 @@ type Props={
   structure:StructureItem[];panels:()=>void;disabled:boolean;minimized:boolean;toggle:()=>void;
   editor:Editor;sheet:Sheet;records:PriceRecord[];mounts:Mount[];
   active:string;group:boolean;select:(id:string,group?:boolean)=>void;hover:(id?:string)=>void;
+  branches:{openBranches:ReadonlySet<string>;setOpenBranches:(value:ReadonlySet<string>)=>void;
+    lastReveal:{current:string};pickRequest:number;locateRequest?:number};
   mode:"normal"|"through"|"solo";modeTo:(m:Props["mode"])=>void;locate:()=>void;
   issue:(id:string)=>string|undefined;foam?:{issue?:string;length:number};
   positioning?:boolean;adjust?:(m:Mount)=>void;linked:boolean;total:ReactNode;links:ReactNode;notices:ReactNode;
@@ -70,8 +74,9 @@ function ConfigMenu({children}:{children:ReactNode}){
   </Popover.Root>;
 }
 
-function Line({entry,branches,selected,choose,hover,actions,parent,review,paused,secondary}:{
+function Line({entry,branches,selected,choose,hover,actions,parent,review,paused,secondary,branch,conflict}:{
   review?:()=>void;paused?:boolean;secondary?:boolean;
+  branch?:{open:boolean;containsSelection:boolean;toggle:()=>void};conflict?:boolean;
   entry:Entry;branches:boolean[];selected:boolean;choose:()=>void;hover:Props["hover"];actions:Action[];parent?:Action;
 }){
   const {name,source,qty,risk,row}=entry;
@@ -82,9 +87,16 @@ function Line({entry,branches,selected,choose,hover,actions,parent,review,paused
   return <ContextMenu.Root onOpenChange={open}>
     <ContextMenu.Trigger className="asm-row" data-selected={selected||undefined} data-risk={!!risk||undefined}
       data-peer={secondary||undefined} data-paused={paused||undefined} data-child={!!parent||undefined} onMouseEnter={()=>hover(entry.id)} onMouseLeave={()=>hover()}>
+      {branch&&<button type="button" className="asm-disclosure" aria-expanded={branch.open}
+        aria-label={(branch.open?"收起":"展开")+name+"的配件"} title={branch.open?"收起配件":"展开配件"}
+        style={{insetInlineStart:`calc(var(--asm-gap) + ${branches.length*14}px - 3px)`}}
+        data-contains={branch.containsSelection||undefined} onClick={branch.toggle}>
+        <ChevronRight aria-hidden="true"/>
+      </button>}
       <button type="button" className="asm-pick" aria-pressed={selected}
         aria-keyshortcuts={del?"Delete Shift+F10":"Shift+F10"}
-        title={[name,row?.specification,parent?.label,row&&localRoof(row)?"仅本柜试装":"",risk].filter(Boolean).join(" · ")} onClick={choose}
+        title={[name,row?.specification,parent?.label,row&&localRoof(row)?"仅本柜试装":"",risk].filter(Boolean).join(" · ")}
+        onClick={()=>{if(branch&&!branch.open)branch.toggle();choose();}}
         onDoubleClick={actions.find(a=>a.label==="定位")?.run}
         onKeyDown={e=>{
           if(e.key!=="ContextMenu"&&!(e.key==="F10"&&e.shiftKey))return;
@@ -93,11 +105,11 @@ function Line({entry,branches,selected,choose,hover,actions,parent,review,paused
           e.currentTarget.dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,button:2,
             clientX:rect.left+rect.width/2,clientY:rect.bottom}));
         }}>
-        <span style={branches.length?{paddingInlineStart:branches.length*14}:undefined}>
+        <span style={{paddingInlineStart:branches.length*14+20}}>
           {branches.length>0&&<i className="asm-branches" aria-hidden="true">
             {branches.map((more,i)=><i key={i} data-more={more||undefined}/>)}
           </i>}
-          <b>{name}</b>{paused?<small>已停用</small>:review?<small onClick={e=>{e.stopPropagation();review();}} title="定位干涉">干涉</small>:risk&&<small onClick={e=>{if(flow){e.stopPropagation();choose();flow.show();}}} title={risk}>待核对</small>}</span><span>{source}</span><span>{qty}</span>
+          <b>{name}</b>{review?<small className={conflict?"asm-conflict":undefined} onClick={e=>{e.stopPropagation();review();}} title="定位干涉">干涉</small>:paused?<small>已停用</small>:risk&&<small onClick={e=>{if(flow){e.stopPropagation();choose();flow.show();}}} title={risk}>待核对</small>}</span><span>{source}</span><span>{qty}</span>
       </button>
       <div className="asm-row-tools">
         {del?<button type="button" className="asm-delete" aria-label={"删除"+name} title={"从本柜删除"+name}
@@ -265,8 +277,36 @@ export function AssemblyList(p:Props){
     entries.push({id:guide.id,target:guide.id,guide,name:(m.direction===1?"上":"下")+"锁杆导向块",
       source:"联动",qty:"1 件",parts:[],related:true});
   }
-  const {ordered,parents}=assemblyTree(entries,sheet.fixingPlan);
+  const {ordered,parents,children}=assemblyTree(entries,sheet.fixingPlan);
   const entry=entries.find(e=>e.target===active||e.id==="foam"&&(active==="foam-left"||active==="foam-right")||e.structure?.id===structureGroup(active)||e.parts.some(m=>m.id===active));
+  const {openBranches,setOpenBranches,lastReveal,pickRequest,locateRequest}=p.branches;
+  const hits=new Map<Entry,typeof fit.pending[number]>();
+  const conflicts=new Map<Entry,typeof fit.pending[number]>();
+  for(const e of entries){
+    const ids=e.parts.length?e.parts.map(m=>m.id):[e.target];
+    for(const q of fit.pending){
+      if(!ids.some(id=>q.fit.a===id||q.fit.b===id))continue;
+      if(!hits.has(e))hits.set(e,q);
+      if(blocks(q)){conflicts.set(e,q);break;}
+    }
+  }
+  const {visible,path,hiddenIssues}=branchView(ordered,parents,openBranches,entry,conflicts);
+  const branchIds=Array.from(children.keys(),e=>e.id);
+  const canExpand=branchIds.some(id=>!openBranches.has(id));
+  const canFold=branchIds.some(id=>openBranches.has(id));
+  function toggleBranch(id:string){
+    const next=new Set(openBranches);
+    if(next.has(id))next.delete(id);else next.add(id);
+    setOpenBranches(next);
+  }
+  // Reveal on an explicit pick, including another pick of the same mesh. A
+  // manual collapse or a camera change must not immediately undo itself.
+  const revealKey=JSON.stringify([active,entry?.id,pickRequest,locateRequest,path]);
+  useLayoutEffect(()=>{
+    if(lastReveal.current===revealKey)return;
+    lastReveal.current=revealKey;
+    if(path.some(id=>!openBranches.has(id)))setOpenBranches(new Set([...openBranches,...path]));
+  },[revealKey,lastReveal]);
   const liftLeaf=entry?.target.startsWith("control/lift/")?control?.leaves[+entry.target.split("/")[2]]:undefined;
   const lift=liftLeaf?.liftR1?sheet.liftRule:undefined;
   const detail=entry?.structure;
@@ -278,6 +318,7 @@ export function AssemblyList(p:Props){
   const innerRisk=innerPlan?.issues[0]||sheet.structurePlan?.controls?.sequence?.issue;
   const rule=row&&!entry?.custom&&row.standard&&row.rule?.groups?.length?describeRule(row.rule,records):"";
 
+  const selectionVisible=!!entry&&visible.some(row=>row.entry===entry);
   // Scroll only the list, never the page or the property form. A click on an already visible row stays put.
   useLayoutEffect(()=>{
     const parent=table.current,el=parent?.querySelector<HTMLElement>(".asm-row[data-selected]");
@@ -291,7 +332,7 @@ export function AssemblyList(p:Props){
     const observer=new ResizeObserver(reveal);
     observer.observe(parent);
     return ()=>observer.disconnect();
-  },[entry?.id]);
+  },[entry?.id,active,pickRequest,locateRequest,selectionVisible]);
 
   const tools:Action[]=[
     {label:"定位",run:locate},
@@ -366,12 +407,12 @@ export function AssemblyList(p:Props){
   const parent=entry&&parents.get(entry);
   const remove=!p.positioning&&edits.find(e=>e.danger);
   useEffect(()=>{
-    if(!remove||disabled||action||!entry||fit.active)return;
+    if(!remove||disabled||action||!selectionVisible||fit.active)return;
     const keydown=(e:KeyboardEvent)=>{
       if(e.key!=="Delete"||e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||
         document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]'))return;
       const target=e.target;
-      if(!(target instanceof Element)||target.closest('input,textarea,select,[role="spinbutton"],[role="combobox"],[contenteditable]'))return;
+      if(!(target instanceof Element)||target.closest('input,textarea,select,[role="spinbutton"],[role="combobox"],[contenteditable],.asm-disclosure,.asm-branch-actions'))return;
       if(target!==document.body&&!table.current?.closest(".auto-shell")?.contains(target))return;
       const line=target.closest(".asm-row");
       if(line&&!line.hasAttribute("data-selected"))return;
@@ -379,7 +420,7 @@ export function AssemblyList(p:Props){
     };
     window.addEventListener("keydown",keydown);
     return ()=>window.removeEventListener("keydown",keydown);
-  },[remove,disabled,action,entry]);
+  },[remove,disabled,action,selectionVisible,fit.active]);
   if(adjust&&current&&d&&!current.interior?.linked)edits.unshift({label:"调整位置",run:()=>adjust(current)});
   const showRule=rule||row?.standard||entry?.lock&&entry.custom||linked&&entry?.custom;
   const rodsForLock=entry?.lock?rods.filter(r=>parents.get(r)===entry&&r.parts[0]?.rod):[];
@@ -393,7 +434,12 @@ export function AssemblyList(p:Props){
       dims:{width:sheet.spec.width,height:sheet.spec.height,depth:sheet.spec.depth}}}
       close={()=>{openRule("");editor.refreshMounts?.();}}/>}
     <div className="asm-title"><strong>装配清单</strong>
-      <div className="asm-count" role="status">{p.total}{vents.length>0&&<span>通风 {vents.length} 组</span>}</div>
+      <div className="asm-count"><div className="asm-totals" role="status">{p.total}{vents.length>0&&<span>通风 {vents.length} 组</span>}</div>
+        {branchIds.length>0&&<div className="asm-branch-actions">
+          <button type="button" disabled={!canExpand||disabled} onClick={()=>setOpenBranches(new Set(branchIds))}>全部展开</button>
+          <button type="button" disabled={!canFold||disabled} onClick={()=>setOpenBranches(new Set())}>全部收起</button>
+        </div>}
+      </div>
       {p.explosion}
       {p.links&&<ConfigMenu>{d&&fit.mode&&<div className="fr-switch"><span>装配与开孔检查</span>
         <SegmentedControl label="装配检查模式" fullWidth value={fit.mode} onValueChange={v=>fit.changeMode?.(v as NonNullable<typeof fit.mode>)}
@@ -413,7 +459,7 @@ export function AssemblyList(p:Props){
       {p.notices}
       {showLock&&!diagram&&<div className="asm-no-lock"><span>本柜未装锁</span>
         {mayEdit&&<button type="button" onClick={()=>ask({type:"lock"})}>选择门锁</button>}</div>}
-      {ordered.map(({entry:e,branches})=>{
+      {visible.map(({entry:e,branches})=>{
         const selected=e===entry;
         const actions=[...viewActions(e),...editActions(e)];
         const material=e.row?.id??e.parts[0]?.material.id;
@@ -426,12 +472,14 @@ export function AssemblyList(p:Props){
         if(parent)actions.push(parent);
         if(!actions.length)actions.push({label:"查看属性",run:()=>select(e.target,e.parts.length>1)});
         const ids=e.parts.length?e.parts.map(m=>m.id):[e.target];
-        const hit=fit.pending.find(q=>ids.some(id=>q.fit.a===id||q.fit.b===id));
+        const hit=conflicts.get(e)??hiddenIssues.get(e)??hits.get(e);
         const asleep=ids.find(id=>fit.paused.includes(id));
         if(hit)actions.unshift({label:"定位干涉",run:()=>fit.show(hit)});
         if(e.parts.length||e.vent||e.id==="diagram"||e.target.startsWith("control/"))
           actions.push({label:asleep?"恢复试装":"仅试装停用",run:()=>fit.toggle(asleep??(selected&&current?current.id:e.target))});
         return <Line key={e.id} branches={branches} review={hit?()=>fit.show(hit):undefined} paused={!!asleep} secondary={fit.active&&!selected&&ids.some(fit.related)} entry={e} selected={selected} hover={hover} actions={actions} parent={parent}
+          branch={children.has(e)?{open:openBranches.has(e.id),containsSelection:path.includes(e.id),toggle:()=>toggleBranch(e.id)}:undefined}
+          conflict={!!hit&&blocks(hit)}
           choose={()=>select(e.target,e.parts.length>1)}/>;
       })}
       {!entries.length&&<p>当前柜体没有装配件</p>}

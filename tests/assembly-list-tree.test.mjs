@@ -1,11 +1,30 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {assemblyTree} from "../arc-segmented-control/src/assembly-list-tree.ts";
+import {assemblyTree,branchView} from "../arc-segmented-control/src/assembly-list-tree.ts";
 import profile from "../arc-segmented-control/src/ae-linkage.json" with {type:"json"};
 
 const codes=profile.innerDoor.codes;
 const part=(id,code=id,extra={})=>({id,parts:[],row:{id,code,...extra}});
 const panel=host=>({mountEdition:{placement:{kind:"panel",host:{id:host}}}});
+test("folded rows preserve linked parts, expose the selected path and surface only hidden branch conflicts",()=>{
+  const roof=part("roof"),bolt=part("M6","bolt",panel("roof")),seal=part("seal","seal",panel("roof"));
+  const door=part("door"),post=part("post","post",panel("door")),nut=part("nut","nut",panel("post"));
+  const items=[roof,bolt,seal,door,post,nut],before=structuredClone(items);
+  const {ordered,parents,children}=assemblyTree(items);
+  const issue={kind:"collision"};
+  const view=(...open)=>branchView(ordered,parents,new Set(open),nut,new Map([[nut,issue]]));
+  const shown=(...open)=>view(...open).visible.map(r=>r.entry.id);
+  assert.deepEqual(shown(),["roof","door"]);
+  assert.deepEqual(shown("roof"),["roof","M6","seal","door"]);
+  assert.deepEqual(shown("post"),shown());
+  assert.deepEqual(view().path,["post","door"]);
+  assert.deepEqual(shown(...view().path),["roof","door","post","nut"]);
+  assert.deepEqual([...view().hiddenIssues],[[door,issue]]);
+  assert.deepEqual([...view("door").hiddenIssues],[[post,issue]]);
+  assert.equal(view("door","post").hiddenIssues.size,0);
+  assert.deepEqual(shown(...Array.from(children.keys(),e=>e.id)),items.map(i=>i.id));
+  assert.deepEqual(items,before);
+});
 function check(input,expected,fix){
   const before=structuredClone(input),copy=structuredClone(fix);
   const {ordered,parents}=assemblyTree(input,fix);

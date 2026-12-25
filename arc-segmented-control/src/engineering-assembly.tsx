@@ -122,7 +122,7 @@ export function EngineeringAssembly({stock,locateRequest,onSnapshot,live,retryLi
   if(!preview) return <div className="eng-plate-empty" role="status">正在匹配柜型与装配件…</div>;
   const spec=getSpec({model:preview.spec.model,dimensions:preview.spec,doorHinge:preview.spec.hinge});
   const editable=draft&&!readOnly;
-  return <AssemblyScene sheet={preview} refreshing={!sheet} items={items} records={records} projectCatalog={catalog} status={status}
+  return <AssemblyScene key={project} sheet={preview} refreshing={!sheet} items={items} records={records} projectCatalog={catalog} status={status}
     engineering={{stock,project,draft:editable?draft:undefined,apply:onApply,replace,startEdit,undo,refreshMounts:editable?retryLive:undefined,
       revision:draft?undefined:revision,frozen:!!frozen&&!draft,notice,dismiss:()=>notify(undefined)}}
     reviewOpen={reviewOpen} onReviewClose={onReviewClose}
