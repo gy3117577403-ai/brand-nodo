@@ -1974,6 +1974,51 @@ test("AE-101 inner V5 clears both hands, retains V4 conflicts and reserves space
   assert.equal(room.studs.length,0);
   assert.equal(blank.rows.length,0);
 });
+test("Nested doors interlock on both hands, reverse mid-swing and respect a blocked path",()=>{
+  for(const hand of ["left","right"]){
+    const s={...spec,hinge:hand};
+    const plan=doors.previewInner(s,{...doors.innerDefault,hand},innerRecords,undefined,undefined,doors.innerStandard);
+    const {mounts}=lockScene(s);
+    const assembly={spec:s,mounts:[...mounts,...doorAssembly(s,plan).mounts],released:false,trial:defaultMotion};
+    const drive={key:hand,hand,pivot:plan.pivot,locked:true,...innerTravel(s,plan)};
+    const axis={x:9.05,y:7.9},opened={...closed,[hand]:90,release:1};
+    let ui;
+    const player=playback(r=>ui=r);
+    const aim=(open,innerOpen,innerDrive=drive)=>player.update({...assembly,open,innerOpen,innerDrive},axis);
+    aim(true,true);
+    let frame;
+    for(let i=0;i<120;i++){
+      frame=player.tick(16);
+      assert.equal(frame.hit,undefined);
+      if(frame.innerPose.release)assert.deepEqual(frame.pose,opened);
+      if(frame.innerPose[hand]>20)break;
+    }
+    assert.equal(frame.innerPose.release,1);
+    assert.ok(frame.innerPose[hand]>20&&frame.innerPose[hand]<90);
+    aim(false,false);
+    for(let i=0;i<120&&frame.playing;i++){
+      frame=player.tick(16);
+      if(frame.pose[hand]<90)assert.deepEqual(frame.innerPose,closed);
+    }
+    assert.deepEqual(frame.pose,closed);
+    aim(true,true);
+    assert.deepEqual(player.tick(Infinity).innerPose,opened);
+    aim(true,false);
+    frame=player.tick(Infinity);
+    assert.deepEqual(frame.innerPose,closed);
+    assert.deepEqual(frame.pose,opened);
+    for(const limit of [42,0]){
+      aim(true,true,{...drive,key:hand+limit,limit,warning:"内门行程受限"});
+      frame=player.tick(Infinity);
+      assert.equal(frame.innerPose[hand],limit);
+      assert.equal(ui.warning,"内门行程受限");
+      assert.equal(frame.playing,false);
+    }
+    aim(false,false);
+    assert.deepEqual(player.tick(Infinity).pose,closed);
+    assert.equal(ui.warning,undefined);
+  }
+});
 test("Blank inner sheet follows either outer hinge, keeps front origin, optional templates and pivot",async()=>{
   const {innerPatterns,appendInner,innerBoard,mirrorInner,rebaseInner}=await import("../arc-segmented-control/src/inner-openings.ts");
   for(const hand of ["left","right"]){

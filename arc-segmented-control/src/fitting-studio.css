@@ -77,6 +77,28 @@ body > [data-state]:has(+ .fit-dialog) { z-index:108; }
 .fit-stage .fit-view-tools button { padding:7px; width:34px; }
 .fit-view-tools button[aria-pressed=true] { color:#086966; background:#e4f4f2; }
 .fit-stage .fit-door-btn { right:16px; top:15px; padding:8px 14px; font-weight:580; }
+.fit-stage .fit-door-btn.fit-door-pair {
+  padding:3px; gap:3px; background:var(--surface,#fff); color:var(--text,inherit);
+  border-color:var(--line,#d9e3e9); isolation:isolate;
+}
+.fit-stage .fit-door-pair button {
+  min-height:32px; padding:5px 10px; border:0; border-radius:9px; font-weight:580;
+  color:inherit; background:transparent; white-space:nowrap;
+  transition:background-color .15s,color .15s;
+}
+.fit-stage .fit-door-pair button[aria-pressed=true] {
+  background:var(--selected,#e4f4f2); color:var(--accent,var(--fit-teal));
+}
+.fit-stage .fit-door-pair button:focus-visible { outline:2px solid var(--focus,var(--fit-teal)); outline-offset:-2px; }
+.fit-stage .fit-door-pair button:hover:enabled { background:#e4f4f2; color:var(--fit-teal); }
+@container lockstage (max-width:830px) {
+  .fit-stage .lock-views ~ .fit-door-btn.fit-door-pair { top:63px; }
+}
+@media (prefers-reduced-motion:reduce) { .fit-stage .fit-door-pair button { transition:none; } }
+@container lockstage (max-width:440px) {
+  .fit-stage .fit-door-pair button { font-size:12px; padding:4px 8px; }
+  .fit-stage .fit-door-pair button svg { display:none; }
+}
 .fit-hint { left:16px; bottom:13px; gap:6px; color:#516574; font-size:12px; padding:5px 9px; pointer-events:none; border:0; }
 .fit-live button.fit-hint { pointer-events:auto; color:#126d70; cursor:pointer; padding:8px 12px; }
 .fit-live button.fit-hint:hover { background:#e9f8f4; }

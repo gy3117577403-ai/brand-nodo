@@ -5,7 +5,7 @@ import {positionRule} from "./fitting-layout";
 import {useWork} from "./ae-workflow";
 import {inspectCabinet} from "./cabinet-review";
 import {Millimetres} from "./assembly-inspector";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {Button} from "./arc/button/button";
 import {structureGroup,structureItems,isStructure} from "./assembly-structure";
@@ -22,7 +22,9 @@ import {crossAvailable} from "./crossbar-layout";
 import {FasteningStudio,type ApplyPoints} from "./fastening-studio";
 import {isBox} from "./fastening-layout";
 import {InnerDoorStudio,type ApplyInner} from "./inner-door-studio";
-import {innerAvailable} from "./inner-door-layout";
+import {innerAvailable,innerJointConflicts} from "./inner-door-layout";
+import {innerTravel} from "./inner-door-geometry";
+import type {InnerDrive} from "./lock-playback";
 import {InteriorStudio,type ApplyInside} from "./interior-studio";
 import {availableInside} from "./interior-layout";
 import {OutfitDetails,moveCover} from "./outfit-controls";
@@ -125,6 +127,20 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const plan=planAssembly(sheet,projectCatalog,items,reverse,thickness,config,lockRules,manualHoles,!!cabinet&&!onLock,offsets);
   const {spec,mounts,checks,hasRods}=plan;
   spec.braceGauge=engineering?.stock?.brace?.thickness;
+  const innerLeaf=mounts.find(m=>m.inner?.kind==="leaf")?.inner;
+  const innerDrive=useMemo<InnerDrive|undefined>(()=>{
+    const installed=sheet.fixingPlan?.innerDoor;
+    if(!engineering||spec.model!=="AE-101"||!installed||!innerLeaf)return;
+    const hand=spec.hinge;
+    const invalid=innerLeaf.hand!==hand?"内外门开启方向不一致，请核对内门装配":
+      !installed.complete||!installed.fits?installed.issues[0]||"内门组件未装齐，请核对立柱和门板":
+      innerJointConflicts(installed)[0];
+    const {limit,warning}=invalid?{limit:0,warning:invalid}:innerTravel(spec,installed,
+      sheet.fixingPlan?.interior,sheet.structurePlan?.fastening?.ground??undefined,sheet);
+    const lock=innerLeaf.equipment?.find(k=>k.kind==="lock");
+    const key=JSON.stringify([engineering.project,hand,installed.pivot,innerLeaf.item,innerLeaf.size,lock?.code,limit]);
+    return {hand,pivot:installed.pivot,limit,warning,key,locked:!!lock};
+  },[engineering?.project,sheet,spec.hinge,spec.model,innerLeaf?.item,innerLeaf?.hand]);
   const locks=mounts.filter(m=>m.profile==="lock"&&m.material.modelCode.startsWith("JN-MS821-"));
   const lock=locks.length===1?locks[0]:undefined;
   const [activePage,setPage]=useState<LinkPage|undefined>(tune?.start);
@@ -492,6 +508,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     <div className="auto-split" data-placing={position.active||undefined} inert={!!refreshing&&!adjust&&!shift&&!(fixed&&onFixing)} data-folded={collapsed||undefined} data-tuning={editing||fixed||undefined}>
       <div className="fit-live auto-canvas">
         <FittingStage assemblySource={engineering?source:undefined} inspection={inspection} spotlight={fit.spotlight??(key==="entry"&&entry?.standard?{key,review:"entry",showMark:false}:undefined)} hiddenTrial={fit.paused} innerView={fit.inner}
+          innerDrive={fit.active||(fixed&&fixView!=="whole")||showHinge||position.active?undefined:innerDrive}
           hideDoorButton={fit.active} spec={display?.spec??spec} cabinet={display||onFixing&&(sheet.structurePlan?.config.panels||entry)?undefined:cabinet} assets={display?{...assets,...fit.extra}:assets} mounts={fit.paused.length?trialMounts.filter(m=>!fit.paused.includes(m.id)):trialMounts} selected={trialSelection}
           windowPick={windowHost&&selected&&fixView==="whole"&&!fit.active?{
             parent:windowHost.id,turn:windowHost.editionPose?.[5]??0,apertureOnly:true,pick:side=>{

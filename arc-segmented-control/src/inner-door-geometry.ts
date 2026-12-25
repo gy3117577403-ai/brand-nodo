@@ -159,13 +159,13 @@ export function innerMesh(mesh:MeshData,p:InnerPart,id:string){
   return root;
 }
 
-export function placeInner(root:T.Group,p:InnerPart,view?:InnerView){
+export function placeInner(root:T.Group,p:InnerPart,view?:InnerView,release?:number){
   const [local,marks]=root.children,[x,y,z,X]=p.bounds;
   const left=p.hand==="left";
   if(p.kind==="leaf"){
     const [a,b]=view?.pivot??[left?x:X,y];
     root.position.set(a,b,z);
-    releaseInner(root,(view?.angle??0)>0?1:0);
+    releaseInner(root,release??((view?.angle??0)>0?1:0));
     root.rotation.z=(left?-1:1)*(view?.angle??0)*rad;
     // Local x grows to the right, y upwards and depth into the cabinet.
     // Changing the hinge never flips the panel through its thickness.

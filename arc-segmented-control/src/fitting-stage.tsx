@@ -29,7 +29,7 @@ import { fixedToBody } from "./assembly-layout";
 import type { CabinetHole } from "./engineering-api";
 import { defaultMotion, rodPosition, swing, type TrialMotion } from "./lock-motion";
 import { drive, flagContact } from "./lock-rig";
-import { playback, type Reading } from "./lock-playback";
+import { playback, type InnerDrive, type Reading } from "./lock-playback";
 import { paintSection } from "./lock-section";
 import { LockTools, Risk, type LockView } from "./lock-motion-controls";
 import { kindOf } from "./lock-pattern";
@@ -65,6 +65,7 @@ export type SceneProps = {
   controls?:ControlScene;sample?:TrialOverlay;hideDoorButton?:boolean;
   crossView?:CrossMode;onCross?:(m:Mount,lift:number,offset:number,snap:boolean)=>void;
   innerView?:InnerView;onOuterReady?:(ready:boolean)=>void;
+  innerDrive?:InnerDrive;
   insideView?:InsideView;onFlat?:(flat:boolean)=>void;onInside?:(m:Mount,across:number,along:number,snap:boolean)=>void;
   linkage?:LinkSettings; highlightFoam?:boolean; onLift?:(y:number)=>void;
   automatic?: boolean; focusField?: (key: "x" | "y") => void; compact?: boolean;
@@ -72,7 +73,7 @@ export type SceneProps = {
 type Pointer = { parentHit?:FaceHit;windowSide?:string;board?:BoardFace; x: number; y: number; yaw: number; pitch: number; center: T.Vector3; hand?: Hand; hit?: string;
   device?:Spot;surface?:string; item?: Mount; local?: T.Vector3; moved: boolean; mode: "pan" | "rotate" | "move" };
 
-type StageInput=SceneProps & {references:Library;trial:TrialMotion;lockView:LockView;released:boolean};
+type StageInput=SceneProps & {references:Library;trial:TrialMotion;lockView:LockView;released:boolean;innerOpen:boolean};
 function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:HTMLCanvasElement,
                      first: StageInput,report:(r:Reading)=>void,marks:HTMLDivElement) {
   const player=playback(report);
@@ -392,7 +393,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       az=turn.az+turn.dx*eased;pitch=turn.pitch+turn.dy*eased;
       if(t<1)draw();else turn=undefined;
     }
-    const {pose:currentPose,hit,changed,playing}=player.tick(instant?Infinity:Math.max(0,Math.min(55,time-last)));
+    const {pose:currentPose,innerPose,hit,changed,playing}=player.tick(instant?Infinity:Math.max(0,Math.min(55,time-last)));
     const requested=props.spotlight?.previewPose??props.spotlight?.contact?.pose??currentPose;
     const pose={...requested,left:previewLimit(spec,requested.left),right:previewLimit(spec,requested.right)};
     if(changed||props.spotlight?.previewPose)renderer.shadowMap.needsUpdate=true;
@@ -413,6 +414,10 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         if(t<1)draw(true);else wallTurns.delete(m.id);
       }
       if(props.reviewPose)originals.get(m.id)?.();
+      if(props.innerDrive&&m.inner?.kind==="leaf"){
+        const {pivot,hand}=props.innerDrive;
+        placeInner(object,m.inner,{mode:"cabinet",pivot,angle:innerPose[hand]},innerPose.release);
+      }
       drive(object,m,spec,pose.release,props.trial);
       const correction=props.reviewPose?.moves[m.id];
       if(correction)adjustPose(object,correction);
@@ -805,7 +810,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
         old.selected?.outfit?.kind!==selected?.outfit?.kind || old.selected?.fix?.kind!==selected?.fix?.kind || (props.fixView && !drag && old.selected?.id!==selected?.id))home();
     else if(reframe || old.hingeView!==props.hingeView || props.hingeView && old.selected?.id!==selected?.id) {
       home();
-    } else if(!props.hingeView && props.lockView==="whole" && (old.selected?.hand !== selected?.hand || old.open !== props.open || (focus && old.selected?.id !== selected?.id))) home();
+    } else if(!props.hingeView && props.lockView==="whole" && (old.selected?.hand !== selected?.hand || (!props.innerDrive&&old.open !== props.open) || (focus && old.selected?.id !== selected?.id))) home();
     if (focus && selected && !drag && (props.automatic || kindOf(selected)) &&
         (old.selected?.x!==selected.x||old.selected?.y!==selected.y)) focus={x:selected.x,y:selected.y};
     for (const [id, entry] of pieces) {
@@ -1498,6 +1503,13 @@ export function FittingStage(props: SceneProps) {
   const [trial,setTrial]=useState(defaultMotion);
   const [freeId,release]=useState<string>();
   const [reading,setReading]=useState<Reading>({phase:"已锁闭"});
+  const [innerTarget,setInnerTarget]=useState<string>();
+  const innerDrive=view==="whole"&&!props.innerView?props.innerDrive:undefined;
+  const innerOpen=!!innerDrive&&props.open&&innerTarget===innerDrive.key;
+  const innerBlocked=innerOpen&&!!reading.warning&&reading.innerPhase==="已锁闭";
+  useLayoutEffect(()=>{
+    if(!props.open||innerTarget!==innerDrive?.key)setInnerTarget(undefined);
+  },[props.open,innerDrive?.key,innerTarget]);
   const {onOuterReady}=props;
   useLayoutEffect(()=>{
     const source=props.assemblySource;
@@ -1510,7 +1522,7 @@ export function FittingStage(props: SceneProps) {
   const references=useControlAssets(!!controlPlan,controlPlan?.support?.rails?.map(v=>v.length).join(","),controlPlan?.config.leaves.some(l=>l.stop&&!l.stopR1));
   const reportRefs=props.controls?.loaded;
   useLayoutEffect(()=>{reportRefs?.(references);},[references,reportRefs]);
-  const input:StageInput={...props,references,bare:view==="holes",trial,lockView:view,
+  const input:StageInput={...props,innerDrive,innerOpen,references,bare:view==="holes",trial,lockView:view,
     released:!!(lock||inspectDrive)&&!!freeId&&props.selected?.id===freeId};
   const [error,setError] = useState(false);
   useLayoutEffect(() => {
@@ -1600,7 +1612,23 @@ export function FittingStage(props: SceneProps) {
     {view!=="holes"&&!props.spotlight?.review&&<Risk reading={reading}/>}
     {view==="holes"&&<span className="lock-legend">{props.selected?.rule.cut===false?"自动开孔已关闭":
       lock==="MS821"?"MS821 · 双异形孔 + 中心孔":"MS813 · 方孔"}{props.selected?.rule.cut!==false && (props.change||props.onLift)?" · 拖孔移位":""}</span>}
-    {!props.hideDoorButton&&!props.crossView&&!props.innerView&&!props.insideView&&!props.fixView&&!props.hingeView&&!lock&&
+    {innerDrive&&!props.hideDoorButton&&<div className="fit-door-btn fit-door-pair" role="group" aria-label="内外门联动">
+      <button type="button" aria-pressed={props.open} onClick={()=>{
+        release(undefined);setInnerTarget(undefined);props.setOpen(!props.open);
+      }} title={props.open&&innerOpen?"先关内门，再关外门":undefined}>
+        {props.open?<DoorClosed/>:<DoorOpen/>}{props.open?"关外门":"开外门"}
+      </button>
+      <button type="button" aria-pressed={innerOpen&&!innerBlocked} disabled={innerBlocked} onClick={()=>{
+        setInnerTarget(innerOpen?undefined:innerDrive.key);
+        if(!props.open)props.setOpen(true);
+      }} title={innerBlocked?reading.warning:innerOpen?"仅关闭内门":props.open?"打开内门":"先开外门，再开内门"}>
+        {innerOpen&&!innerBlocked?<DoorClosed/>:<DoorOpen/>}{innerOpen&&!innerBlocked?"关内门":"开内门"}
+      </button>
+      <span className="sr-only" role="status" aria-live="polite">
+        外门{reading.phase}，内门{reading.innerPhase}{reading.innerPhase==="已开门"?" "+innerDrive.limit+"°":""}
+      </span>
+    </div>}
+    {!innerDrive&&!props.hideDoorButton&&!props.crossView&&!props.innerView&&!props.insideView&&!props.fixView&&!props.hingeView&&!lock&&
       (inspectDrive?<div className="fit-door-btn ms821-actions" role="group" aria-label="门锁联动">
         {props.open?<span title="关门后自动锁闭"><LockKeyholeOpen/>{reading.phase==="解锁中"?"解锁中":"已解锁"}</span>:
           <button type="button" title={input.released?"锁闭":"保持关门，单独解锁"}

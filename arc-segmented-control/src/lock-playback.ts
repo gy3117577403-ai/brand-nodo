@@ -1,14 +1,19 @@
-import type { Mount, Spec } from "./fitting-layout";
-import type { Angles } from "./hinge-layout";
+import type { Hand, Mount, Spec } from "./fitting-layout";
+import { doorLimit, type Angles } from "./hinge-layout";
 import { kindOf, recommended } from "./lock-pattern";
 import { advance, closed, goalPose, motionLabel, samePose, type Pose, type TrialMotion } from "./lock-motion";
 import { createClearance, contactText, type Contact } from "./lock-clearance";
 
-type Inputs={sequence?:boolean;spec:Spec;mounts:Mount[];angles?:Angles;open:boolean;released:boolean;trial:TrialMotion};
-export type Reading={phase:string;warning?:string;tip?:string};
+export type InnerDrive={
+  key:string; hand:Hand; pivot:[number,number]; locked:boolean; limit:number; warning:string;
+};
+type Inputs={sequence?:boolean;spec:Spec;mounts:Mount[];angles?:Angles;open:boolean;released:boolean;trial:TrialMotion;
+  innerDrive?:InnerDrive; innerOpen?:boolean};
+export type Reading={phase:string;warning?:string;tip?:string;innerPhase?:string};
 
 export function playback(report:(r:Reading)=>void) {
   let pose=closed,goal=closed,independent=false,hasLocks=false;
+  let nested:InnerDrive|undefined,innerPose=closed,wantInner=false;
   let hit:Contact|undefined, probe:ReturnType<typeof createClearance>|undefined;
   let shape="",last="",tip="";
   function check(steps:Pose[]) {
@@ -17,7 +22,10 @@ export function playback(report:(r:Reading)=>void) {
       pose=stop;
     }
   }
-  function update({spec,mounts,angles,open,released,trial,sequence}:Inputs,axis:{x:number;y:number}) {
+  function update({spec,mounts,angles,open,released,trial,sequence,innerDrive,innerOpen}:Inputs,axis:{x:number;y:number}) {
+    if(nested?.key!==innerDrive?.key)innerPose=closed;
+    nested=innerDrive;
+    wantInner=!!(nested&&open&&innerOpen);
     const next=goalPose(spec,open,released,angles);
     independent=!!angles&&!sequence;
     hasLocks=!!spec.structure?.panels?.config.lock.drive||mounts.some(m=>kindOf(m));
@@ -49,17 +57,39 @@ export function playback(report:(r:Reading)=>void) {
         tip="可将锁边距调至 "+recommended(lock,spec).x+" mm 再试装";
     }
     goal=next;
-    if(!hasLocks)pose={...pose,release:next.release};
+    if(!hasLocks&&samePose(innerPose,closed))pose={...pose,release:next.release};
   }
   function tick(ms:number) {
-    const stops=advance(pose,goal,ms,independent||!hasLocks);
+    const before=innerPose;
+    // Both doors use the same clock. Hold the outside door until the inside
+    // leaf is seated and latched, even if the operator reverses mid-stroke.
+    function moveInner(end:Pose){
+      if(!nested?.locked)innerPose={...innerPose,release:end.release};
+      for(const step of advance(innerPose,end,ms,true))innerPose=step;
+    }
+    if(!wantInner&&!samePose(innerPose,closed))moveInner(closed);
+    const hold=!wantInner&&!samePose(innerPose,closed);
+    const stops=hold?[]:advance(pose,goal,ms,independent||!hasLocks);
     check(stops);
-    const phase=motionLabel(pose,goal);
-    const warning=hit?contactText(hit):undefined;
+    const phase=motionLabel(pose,hold?pose:goal);
+    let innerGoal=closed,obstruction="";
+    if(nested&&wantInner&&samePose(pose,goal)){
+      if(pose[nested.hand]<doorLimit)obstruction="外门未开至 "+doorLimit+"°，内门保持关闭";
+      else if(!hit){
+        const limit=Math.min(nested.limit,doorLimit);
+        if(limit>0)innerGoal={...closed,[nested.hand]:limit,release:1};
+        moveInner(innerGoal);
+        if(nested.warning&&samePose(innerPose,innerGoal))obstruction=nested.warning;
+      }
+    }
+    const innerPhase=nested?motionLabel(innerPose,innerGoal):undefined;
+    const warning=hit?contactText(hit):obstruction||undefined;
     const advice=hit&&/锁杆(?:端头)?与中缝/.test(hit.label)?tip:undefined;
-    const key=phase+warning+advice;
-    if(last!==key) {last=key;report({phase,warning,tip:advice});}
-    return {pose,hit,changed:!!stops.length,playing:!samePose(pose,goal)};
+    const key=phase+warning+advice+innerPhase;
+    if(last!==key) {last=key;report({phase,warning,tip:advice,innerPhase});}
+    return {pose,hit,innerPose,changed:!!stops.length||!samePose(before,innerPose),
+      playing:!samePose(pose,goal)||hold||!!nested&&wantInner&&!hit&&samePose(pose,goal)&&
+        pose[nested.hand]>=doorLimit&&!samePose(innerPose,innerGoal)};
   }
   return {update,tick};
 }
