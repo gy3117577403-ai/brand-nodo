@@ -9,8 +9,15 @@
 .am-filter label{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
 .am-filter input{font-size:14px;min-width:0}
 .am-filter [role=group]{min-width:0}
-.am-filter [data-value]{min-height:34px;flex:1;justify-content:center;font-size:14px;gap:6px;padding-inline:6px}
-.am-filter small,.am-group small{font-size:12px;font-weight:500;color:var(--mr-sub)}
+.am-filter [data-value]{
+  min-height:34px;flex:1;justify-content:center;font-size:14px;gap:6px;padding-inline:6px;
+  --surface:var(--match-tint);--border:color-mix(in srgb,var(--match-ink) 38%,var(--match-tint));
+  --text-muted:var(--match-ink);--foreground:var(--match-ink);color:var(--match-ink);
+}
+.am-filter [data-value][aria-pressed=true]{font-weight:650}
+.am-filter small{font-size:12px;font-weight:600;line-height:19px;min-width:19px;padding:0 5px;text-align:center;border-radius:10px;color:inherit;background:var(--match-tint);font-variant-numeric:tabular-nums}
+.am-filter [aria-pressed=true] small{background:var(--match-ink);color:light-dark(white,#12212a)}
+.am-group small{font-size:12px;font-weight:500;color:var(--mr-sub)}
 .am-tree{padding:4px 12px 14px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;flex:1}
 .am-tree>div{border:0}
 .am-tree>div>div{border-color:var(--mr-line)}
@@ -61,8 +68,9 @@
 .am-main .ae-match-scroll summary{cursor:pointer;padding:4px 0;font-size:13px;color:var(--mr-sub)}
 .am-main .ae-match-scroll p{font-size:14px;line-height:1.65;margin:4px 0;color:var(--mr-ink)}
 .am-main .ae-match-foot{padding-top:10px;gap:7px}
-.am-scopes{display:flex;gap:12px;align-items:center;flex-basis:100%;color:var(--mr-sub);font-size:13px}
-.am-scopes span[data-confirmed]{color:light-dark(#007361,#74d6c4);font-weight:500}
+.am-scopes{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex-basis:100%;font-size:13px}
+.am-scopes span{color:var(--match-ink);font-weight:550;display:inline-flex;align-items:center;gap:5px}
+.am-scopes span:not([data-confirmed])::before{content:"";width:7px;height:7px;border:1.5px solid currentColor;border-radius:50%}
 .am-auto{display:flex;flex-basis:100%;align-items:center;margin:-4px 0 -4px -7px}
 .am-auto label{font-size:13px}
 .am-main .ae-match-foot>button{min-height:36px;font-size:13px;padding-inline:11px;flex:1;white-space:nowrap}
