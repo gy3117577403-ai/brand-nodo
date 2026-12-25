@@ -10,6 +10,15 @@ import {braces,doorStrips} from "./panel-geometry";
 import {defaults} from "./panel-layout";
 import {lockRails} from "./door-brace";
 import {lifterModel} from "./ts015-model";
+import {drive} from "./lock-rig";
+import {defaultMotion} from "./lock-motion";
+
+// Only the inner leaf's own hardware unlocks before its swing. An outer-door
+// motion must not drive an inner spindle or carry its fixed guides along.
+const releases=new WeakMap<T.Group,((fraction:number)=>void)[]>();
+export function releaseInner(root:T.Group,fraction:number){
+  for(const apply of releases.get(root)??[])apply(fraction);
+}
 
 // Hardware is expressed in the same X (right), Y (depth), Z (up) frame as the outer leaf.
 // Knuckles stay on post 03. Only the tube and door-carried bodies follow the rotating leaf.
@@ -19,6 +28,8 @@ export function innerHardware(root:T.Group,m:Mount,p:InnerPart,spec:Spec,assets:
   const s:Spec={...spec,model:"AE-101",hinge:p.hand,width:w+profile.sizing.leafTrim,
     height:h+profile.sizing.heightTrim,gauge:t,hingeAxis:spec.hingeAxis??profile.hingeAxis};
   const layer=new T.Group(),kits=p.equipment??[];
+  const actuators:((fraction:number)=>void)[]=[];
+  if(leaf&&p.joint)releases.set(root,actuators);
   layer.name=leaf?"inner-leaf-hardware":"inner-fixed-hardware";
   root.add(layer);
   const tag=(g:T.Object3D,k:string,i:number)=>{
@@ -42,15 +53,24 @@ export function innerHardware(root:T.Group,m:Mount,p:InnerPart,spec:Spec,assets:
     const material=m.innerAssets?.find(r=>r.code===kit.code),mesh=material&&assets[material.id];
     for(const [i,[u,z]] of kit.points.entries()){
       const x=leaf?u:(left?1:-1)*(inner.edge+axis-(left?p.bounds[0]:spec.width-p.bounds[3]));
-      const y=leaf?pivot:pivot-inner.fold-inner.gap;
+      const y=leaf?pivot:p.joint?.depth??(pivot-inner.fold-inner.gap);
       let obj:T.Object3D;
       if(k==="pin"){
         const r=profile.hingeJointRule.pinDiameter/2;
         obj=stock(new T.CylinderGeometry(r,r,kit.length,32),"#c9893d");
         obj.rotation.x=Math.PI/2;obj.position.set(x,y,z);
       }else if(k==="tube"){
-        obj=stock(roller(Math.max(0,axis-t),kit.length),"#bf915c");
-        if(!left)obj.rotation.z=Math.PI;
+        const raw=p.joint&&kit.length===25&&mesh?.parts[0];
+        if(raw&&raw.vertices&&raw.triangles){
+          const g=new T.BufferGeometry();
+          g.setAttribute("position",new T.Float32BufferAttribute(raw.vertices.flat(),3));
+          g.setIndex(raw.triangles.flat());g.computeVertexNormals();g.translate(0,0,kit.length!/2);
+          obj=stock(g,"#bf915c");
+          if(left)obj.rotation.z=Math.PI;
+        }else{
+          obj=stock(roller(p.joint?.tubeToe??Math.max(0,axis-t),kit.length),"#bf915c");
+          if(!left)obj.rotation.z=Math.PI;
+        }
         obj.position.set(x,y,z);
       }else if(k==="foam"){
         const rule=profile.foamRule;
@@ -72,6 +92,10 @@ export function innerHardware(root:T.Group,m:Mount,p:InnerPart,spec:Spec,assets:
         const f=fixture(material,i,"hinge",p.hand,x,z,material.fitting?.size??[15,60,40.125]);
         if(k==="lock"){
           f.hardware=undefined;f.profile="lock";f.rule=initialRule("lock","AE-101",material.modelCode);
+          if(p.joint&&kit.code==="30102000002"){
+            f.rotation=left?2:0;
+            f.innerTongueDepth=kit.tongueDepth;
+          }
         }else if(k==="upper"||k==="lower"){
           const guide=profile.lockBraceRule.guide,dir=k==="upper"?1:-1;
           const code=dir===1?"30199000155":"30199000156",end=guide.end+guide.length/2;
@@ -81,7 +105,15 @@ export function innerHardware(root:T.Group,m:Mount,p:InnerPart,spec:Spec,assets:
         }
         const body=accessory(mesh,f,s);
         locate(body,f,s,false);
-        if(k==="hinge")body.position.set(x,y,z);
+        if(leaf&&p.joint&&(k==="lock"||f.direction))
+          actuators.push(fraction=>drive(body,f,s,fraction,defaultMotion));
+        if(k==="hinge"){
+          body.position.set(x,y,z);
+          // Both handed mounts map the supplier's -Z to cabinet +Y.
+          if(p.joint)body.traverse(o=>{
+            if(o.userData.hingeBack)o.position.z-=p.joint!.backShift;
+          });
+        }
         obj=body;
       }else continue;
       tag(obj,k,i);

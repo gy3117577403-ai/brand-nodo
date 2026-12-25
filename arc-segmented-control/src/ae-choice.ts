@@ -1,7 +1,7 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import type {Sheet,Step} from "./bom-data";
 import {rails,zone} from "./interior-layout";
-import {inner,innerCodes} from "./inner-door-layout";
+import {inner,innerCodes,innerStandard} from "./inner-door-layout";
 import {eyeCode,plateCode} from "./fixing-layout";
 import type {Spec} from "./fitting-layout";
 
@@ -30,9 +30,9 @@ export function choice(sheet:Sheet,code:string,replacing?:string):Choice|undefin
   }
   if(innerCodes.includes(code)){
     if(model!=="AE-101")return no("本套内门适用于 AE 单门");
-    if(width<=2*(inner.postWidth+inner.edge)||height<=2*(inner.edge+inner.postEnd+inner.postRule.slot[1]))
+    if(width<=inner.postWidth+innerStandard.joint.postWidth+2*inner.edge||height<=2*(inner.edge+inner.postEnd+inner.postRule.slot[1]))
       return no("内门空间不足，请核对立柱、固定点和折边");
-    if(depth<24+inner.fold+inner.gap+inner.postDepth+27.5)return no("前框与安装板之间放不下内门");
+    if(depth<24+inner.fold+innerStandard.gap+inner.postDepth+27.5)return no("前框与安装板之间放不下内门");
     if(code!==inner.codes.leaf&&!has(inner.codes.leaf))return tune("建议先选内门板，配齐两侧立柱",inner.codes.leaf);
     if(has("JN-ATT-010")||has("FJ.A4")||sheet.structurePlan?.controls?.config.leaves.some(l=>l.sensor))
       return tune("装入后核对内门进深");

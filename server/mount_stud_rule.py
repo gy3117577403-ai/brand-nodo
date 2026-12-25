@@ -35,13 +35,16 @@ def fingerprint(rule):
 
 def inner_standard():
     source = AE_PROFILE["innerDoor"]
+    joint = source["postRule"]["joint"]
+    gap = round(joint["pivot"]+joint["seat"]-source["fold"], 2)
     return dict(source["postRule"], **{k:source[k] for k in (
-        "codes","edge","fold","gap","postWidth","postDepth","slotDepth","postEnd")},
-        recess=source["postRule"]["doorFaceGap"]-source["fold"]-source["gap"])
+        "codes","edge","fold","postWidth","postDepth","slotDepth","postEnd")},
+        gap=gap, recess=round(source["postRule"]["doorFaceGap"]-source["fold"]-gap, 2))
 
 
 def inner_registered(db, company):
     return _structure_rule(db,company,inner_standard(),"内门立柱",previous={
+        (4,"ef3b58a621f8e6406dffaccd34bc5b3bc536e50a52485ca8d8f9ddbb0623f9e7"),
         (3,"a6fce4e3c2739918d92f74abe143630802402cbfb42cd231acceb87f8fe0b11d"),
         (1,"e009f6aed001b87bd020a0a0c69d02ca29f56051e66b24b115f95eef506654bf"),
         (2,"761916114b654e81364a61e78f1546150b5be6ef25f2201524f8024d990eabca")})

@@ -5,11 +5,13 @@ import type {MeshData,Spec} from "./fitting-layout";
 import type {InteriorPlan} from "./interior-layout";
 import {outlinePoints} from "./engineering-manual-opening";
 import {innerPatterns} from "./inner-openings";
-import {inner,partName,type InnerPart,type InnerPlan,type InnerView,type Bounds} from "./inner-door-layout";
+import {inner,partName,postSections,type InnerPart,type InnerPlan,type InnerView,type Bounds} from "./inner-door-layout";
+export {postSections};
 import {sheetMetal} from "./sheet-finish";
 import {postOffset} from "./inner-post-rule";
 import {clampId,type Clamp} from "./inner-post-fit";
 import {structureSlot} from "./assembly-structure";
+import {releaseInner} from "./inner-hardware";
 
 const rad=Math.PI/180;
 const edgeColor=0x345069;
@@ -49,13 +51,34 @@ function panel(local:T.Group,p:InnerPart){
   for(const x of [t/2,w-t/2])box(local,x,h/2,(t+fold)/2,t,h,fold-t);
   for(const y of [t/2,h-t/2])box(local,w/2,y,(t+fold)/2,w-2*t-.4,t,fold-t);
 }
+// R5 keeps the wrap-side flange of 03. Only its web, hinge bores and return
+// change. Rebuild the actual obrounds rather than scaling the V1 cut edges.
+function hingeWeb(p:InnerPart,j:NonNullable<InnerPart["joint"]>){
+  const [w,h]=p.size,t=p.gauge,shape=new T.Shape();
+  shape.moveTo(t,0);shape.lineTo(w-t,0);shape.lineTo(w-t,h);shape.lineTo(t,h);shape.closePath();
+  const [a,b]=j.slot,r=b/2,dx=(a-b)/2,x=j.holeX;
+  for(const z of j.levels)for(const y of [z-j.pitch/2,z+j.pitch/2]){
+    if(x-a/2<=t||x+a/2>=w-t||y<=r||y>=h-r)continue;
+    const hole=new T.Path();
+    hole.moveTo(x-dx,y+r);hole.lineTo(x+dx,y+r);
+    hole.absarc(x+dx,y,r,Math.PI/2,-Math.PI/2,true);
+    hole.lineTo(x-dx,y-r);hole.absarc(x-dx,y,r,-Math.PI/2,Math.PI/2,true);
+    hole.closePath();shape.holes.push(hole);
+  }
+  return new T.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false,curveSegments:20});
+}
 function pillar(local:T.Group,p:InnerPart,mesh:MeshData){
   const delta=p.size[1]-740;
   for(const part of mesh.parts){
     if(!part.vertices||!part.triangles)continue;
+    if(p.joint&&part.id==="post-03-2"){
+      sheetMetal(metal(local,hingeWeb(p,p.joint),"#829db2"),"-z");
+      continue;
+    }
     // Both end patterns retain their own references. Only the straight webs change length.
     const offset=p.section==="Z"?postOffset(part.id,p.gauge):0;
-    const points=part.vertices.flatMap(([x,y,z])=>[x,y+(y<100?0:y>640?delta:delta/2),z+offset]);
+    const dx=p.joint&&part.id==="post-03-3"?p.size[0]-p.joint.stockWidth:0;
+    const points=part.vertices.flatMap(([x,y,z])=>[x+dx,y+(y<100?0:y>640?delta:delta/2),z+offset]);
     const g=new T.BufferGeometry();
     g.setAttribute("position",new T.Float32BufferAttribute(points,3));g.setIndex(part.triangles.flat());g.computeVertexNormals();
     const m=metal(local,g,p.kind==="post03"?"#829db2":"#99adbe");
@@ -142,6 +165,7 @@ export function placeInner(root:T.Group,p:InnerPart,view?:InnerView){
   if(p.kind==="leaf"){
     const [a,b]=view?.pivot??[left?x:X,y];
     root.position.set(a,b,z);
+    releaseInner(root,(view?.angle??0)>0?1:0);
     root.rotation.z=(left?-1:1)*(view?.angle??0)*rad;
     // Local x grows to the right, y upwards and depth into the cabinet.
     // Changing the hinge never flips the panel through its thickness.
@@ -171,11 +195,6 @@ export function leafSections(leaf:InnerPart):Bounds[]{
   const [x,y,z,X,Y,Z]=leaf.bounds,t=leaf.gauge;
   return [[x,y,z,X,y+t,Z],[x,y+t,z,x+t,Y,Z],[X-t,y+t,z,X,Y,Z],
     [x+t+.2,y+t,z,X-t-.2,Y,z+t],[x+t+.2,y+t,Z-t,X-t-.2,Y,Z]];
-}
-export function postSections(p:InnerPart):Bounds[]{
-  if(p.section!=="Z"||!p.supports?.length)return [p.bounds];
-  const [x,y,z,X,Y,Z]=p.bounds,t=p.gauge,u=p.hand==="left"?x:X-t;
-  return [[u,y,z,u+t,Y,Z],[x,y,z,X,y+t,Z],...p.supports];
 }
 
 // Rectangular swept envelopes are conservative. They are not production clearances.
@@ -219,7 +238,7 @@ export function innerTravel(s:Spec,plan:InnerPlan,other?:InteriorPlan,ground?:im
   }
   fixed.push({name:"左围板",box:solid([0,20,0,plan.wrap,s.depth,s.height])},
     {name:"右围板",box:solid([s.width-plan.wrap,20,0,s.width,s.depth,s.height])});
-  const moving=(plan.postRule?leafSections(leaf):[leaf.bounds]).map(section=>({name:"内门",box:solid(section)}));
+  const moving=(plan.postRule||leaf.joint?leafSections(leaf):[leaf.bounds]).map(section=>({name:"内门",box:solid(section)}));
   if(ground){
     const x=leaf.bounds[0]+ground.x,y=leaf.bounds[1]+plan.gauge,z=leaf.bounds[2]+ground.y;
     moving.push({name:"接地螺柱",box:solid([x-5,y,z-5,x+5,y+ground.length,z+5])});

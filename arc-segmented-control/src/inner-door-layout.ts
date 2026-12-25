@@ -7,31 +7,41 @@ import type {Block,InteriorPlan} from "./interior-layout";
 import type {Sheet,Step} from "./bom-data";
 
 export const inner=profile.innerDoor;
-const {codes,edge,fold,gap,postWidth,postDepth,slotDepth,postEnd}=inner;
-export const innerStandard={...inner.postRule,codes,edge,fold,gap,postWidth,postDepth,slotDepth,postEnd,recess:inner.postRule.doorFaceGap-fold-gap};
+const {codes,edge,fold,postWidth,postDepth,slotDepth,postEnd}=inner;
+const {joint}=inner.postRule;
+const gap=mm(joint.pivot+joint.seat-fold);
+export const innerStandard={...inner.postRule,codes,edge,fold,gap,postWidth,postDepth,slotDepth,postEnd,recess:mm(inner.postRule.doorFaceGap-fold-gap)};
 export type InnerPostRule=typeof innerStandard;
+export type InnerJoint=typeof joint & {stockWidth:number;levels:number[];holeX:number;depth:number;backShift:number};
 export function postRuleOf(sheet:Sheet){
   return (sheet as Sheet & {innerPostRule?:InnerPostRule}).innerPostRule;
 }
 export const innerCodes=Object.values(inner.codes);
 export type InnerKind=keyof typeof inner.codes;
 export type InnerEquipment={hinges?:boolean;lock?:"auto"|"none"|"MS813"|"MS821";brace?:boolean;strip?:boolean;foam?:boolean;lift?:boolean};
-export type InnerKit={modelCode?:string;kind:string;name:string;points:[number,number][];code:string;length?:number;first?:number;count?:number;unit:string;perUnit:number};
+export type InnerKit={modelCode?:string;kind:string;name:string;points:[number,number][];code:string;length?:number;first?:number;count?:number;unit:string;perUnit:number;
+  tongueDepth?:number;tongueClearance?:number;latchPending?:boolean};
 export const innerKitId=(kind:string)=>"structure/inner-panel/"+kind;
-export type InnerConfig={equipment?:InnerEquipment;hand:Hand;recess:number;axis:number;pivot:number};
-export const innerDefault={...inner.defaults,recess:innerStandard.recess} as InnerConfig;
+export type InnerConfig={equipment?:InnerEquipment;hand:Hand;recess:number;axis:number;pivot:number;jointRevision?:number};
+export const innerDefault={hand:"left",axis:joint.axis,pivot:joint.pivot,recess:innerStandard.recess,jointRevision:5} as InnerConfig;
 export const innerLock={half:20.1/2,radius:11.25};
 // All coordinates and hand choices are defined from in front of the cabinet.
 export const innerLockX=(w:number,hand:Hand)=>hand==="left"?w-inner.lockEdge:inner.lockEdge;
-export const initialInner=(spec:Spec,previous:InnerConfig=innerDefault):InnerConfig=>
-  ({...previous,hand:spec.hinge});
+export function initialInner(spec:Spec,previous:InnerConfig=innerDefault,r=innerStandard):InnerConfig{
+  const cfg={...previous,hand:spec.hinge};
+  if(!r.joint||cfg.jointRevision)return cfg;
+  if(cfg.axis===inner.defaults.axis&&cfg.pivot===inner.defaults.pivot){
+    cfg.axis=r.joint.axis;cfg.pivot=r.joint.pivot;
+  }
+  return {...cfg,jointRevision:5,recess:mm(cfg.recess+inner.gap-r.gap)};
+}
 export const innerDirection=(hand:Hand)=>hand==="left"?"左轴 · 右锁":"右轴 · 左锁";
 // Distances use the closed outer skin as zero. Store the leaf position only.
 export const postDistance=(cfg:InnerConfig,r=innerStandard)=>mm(cfg.recess+r.fold+r.gap);
 export const positionPost=(cfg:InnerConfig,value:number,r=innerStandard):InnerConfig=>
   ({...cfg,recess:mm(value-r.fold-r.gap)});
 export type Bounds=[number,number,number,number,number,number];
-export type InnerPart={equipment?:InnerKit[];axis?:number;pivot?:number;cuts?:import("./engineering-api").CabinetHole[];ground?:import("./fastening-layout").Contact;kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string;section?:string;supports?:Bounds[];clamp?:Clamp};
+export type InnerPart={joint?:InnerJoint;equipment?:InnerKit[];axis?:number;pivot?:number;cuts?:import("./engineering-api").CabinetHole[];ground?:import("./fastening-layout").Contact;kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string;section?:string;supports?:Bounds[];clamp?:Clamp};
 export type InnerPlan={version:number;config:InnerConfig;complete:boolean;fits:boolean;gauge:number;width:number;height:number;
   wrap:number;pivot:[number,number];windows:number[][];blocks:Block[];parts:InnerPart[];
   lockCuts?:import("./engineering-api").CabinetHole[];kits:((typeof inner.kits)[number]&Partial<InnerKit>)[];issues:string[];postRule?:InnerPostRule};
@@ -44,19 +54,39 @@ export const partName=(p:InnerPart)=>p.kind==="leaf"?"内门板":(p.hand==="left
 export const mountLabel=(p:InnerPart)=>p.kind==="leaf"?(p.hand==="left"?"左轴":"右轴")+" · "+p.size[0]+" × "+p.size[1]:
   (p.hand==="left"?"左侧":"右侧")+" · 长 "+p.size[1]+" mm";
 export const overlapsBounds=(a:Bounds,b:Bounds)=>[0,1,2].every(i=>Math.min(a[i+3],b[i+3])>Math.max(a[i],b[i])+.001);
-// A 30209000001 V1 ear reaches 4.55 mm toward the return. Its seat is 12.1 mm
-// behind the pin, with a 10.45 mm projection toward the post lip. The actual
-// 03 web still has its original slots, not a matching pair of AE return bores.
+// The extra 5 mm is on the web and front return, not a solid block
+// extending back to the wrap studs.
+export function postSections(p:InnerPart):Bounds[]{
+  if(p.section!=="Z"||!p.supports?.length)return [p.bounds];
+  const [x,y,z,X,Y,Z]=p.bounds,t=p.gauge,u=p.hand==="left"?x:X-t;
+  return [[u,y,z,u+t,Y,Z],[x,y,z,X,y+t,Z],...p.supports];
+}
+// Check the stationary ear and the arm behind it separately. The rear tip of
+// the return reaches its deepest point part way through the 90 degree sweep.
 export function innerJointConflicts(plan:InnerPlan){
   const leaf=plan.parts.find(p=>p.kind==="leaf"),post=plan.parts.find(p=>p.kind==="post03");
   const joint=leaf?.equipment?.find(k=>k.kind==="hinge"&&k.code===profile.hingeJointRule.fixedCode);
   if(!leaf||!joint?.perUnit||!post||!plan.complete)return [];
   const {axis,pivot}=plan.config,notes:string[]=[];
-  const overlap=mm(4.55+leaf.gauge-axis);
+  const j=post.joint;
+  const overlap=mm((j?.ear??4.55)+leaf.gauge-axis);
   if(overlap>0&&pivot<leaf.size[2]+4.55&&pivot+4.55>leaf.gauge)
     notes.push("内门静铰链轴耳与门板折边横向重叠 "+overlap+" mm");
   const seat=post.bounds[1]-leaf.bounds[1]-pivot;
   const lip=post.supports?.[0],reach=post.hand==="left"?post.bounds[3]-leaf.bounds[0]:leaf.bounds[3]-post.bounds[0];
+  if(j){
+    if(Math.abs(seat-j.seat)>.001||Math.abs(j.backShift+j.clampGap-post.gauge)>.001)
+      notes.push("内门静铰链夹持面与 03 立柱不贴合");
+    if(lip&&reach-post.gauge<axis+j.reach-.001)notes.push("内门静铰链与 03 立柱短折边干涉");
+    if(j.holeX-j.slot[0]/2<post.gauge||j.holeX+j.slot[0]/2>post.size[0]-post.gauge||
+       j.levels.length!==joint.points.length||joint.points.some(([u,z],i)=>
+         Math.abs(z-j.levels[i])>.001||Math.abs((post.hand==="left"?u:leaf.size[0]-u)+inner.edge+j.screwOffset-plan.wrap-j.holeX)>.001))
+      notes.push("内门静铰链固定孔越界或与螺钉不同心");
+    if(Math.hypot(axis,leaf.size[2]-pivot)>j.armFront+.001)notes.push("内门折边转动时与静铰链固定臂干涉");
+    if(pivot-j.tubeRadius<leaf.gauge-.001||pivot+j.tubeRadius>leaf.size[2]+.001||axis-leaf.gauge<j.tubeToe-.001)
+      notes.push("内门动铰链管与门板折边配合不足");
+    return notes;
+  }
   if((seat<12.1&&seat+post.gauge>10.1&&reach>axis-2.05)||
      (lip&&reach-post.gauge<axis+10.45&&lip[1]<leaf.bounds[1]+pivot+12.1&&seat>0))
     notes.push("内门静铰链与 03 立柱重叠，安装面及孔位需调整");
@@ -77,7 +107,7 @@ function previewJoints(cfg:InnerConfig,rule:InnerPostRule,w:number,h:number):Inn
 export function innerMount(p:InnerPart,m:PriceRecord,records:PriceRecord[]=[],finish?:string):Mount{
   const [x,,z,X,,Z]=p.bounds;
   const innerAssets=p.equipment?.flatMap(k=>{
-    if(p.kind==="post03"?k.kind!=="hinge":!["lock","upper","lower"].includes(k.kind))return [];
+    if(p.kind==="post03"?k.kind!=="hinge":!["lock","upper","lower"].includes(k.kind)&&!(p.joint&&k.kind==="tube"))return [];
     const candidates=records.filter(r=>r.code===k.code&&(!k.modelCode||k.modelCode===r.modelCode)&&r.meshUrl&&r.version===1&&r.modelStatus!=="restricted");
     const asset=candidates.find(r=>r.modelCode?.endsWith("-STAINLESS")===(finish==="stainless"))??candidates[0];
     return asset?[asset]:[];
@@ -91,14 +121,15 @@ export function innerMount(p:InnerPart,m:PriceRecord,records:PriceRecord[]=[],fi
 export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?:InnerPlan,interior?:InteriorPlan,
   registered:InnerPostRule|undefined=prior?.postRule):InnerPlan{
   const rule=registered??innerStandard;
-  if((!registered||rule.followOuter)&&s.model==="AE-101")cfg=initialInner(s,cfg);
+  if((!registered||rule.followOuter)&&s.model==="AE-101")cfg=initialInner(s,cfg,rule);
   const {edge,fold,gap,postWidth,postDepth,postEnd,slotDepth}=rule;
   const wrap=prior?.wrap??s.frameGauge??1.5,gauge=prior?.gauge??s.gauge??inner.doorGauge;
   const width=mm(s.width-2*edge),height=mm(s.height-2*edge);
   const front=cfg.recess,seat=mm(front+fold+gap);
   const cuts=prior?.parts.find(p=>p.kind==="leaf")?.cuts??[];
   const windows=cuts.flatMap(c=>c.type==="rectangle"?[[c.u-c.width/2,c.v-c.height/2,c.width,c.height]]:[]);
-  const fits=width>2*postWidth&&height>2*postEnd+2*rule.slot[1]&&gauge>0&&gauge<fold;
+  const hingeWidth=rule.joint?.postWidth??postWidth;
+  const fits=width>hingeWidth+postWidth&&height>2*postEnd+2*rule.slot[1]&&gauge>0&&gauge<fold;
   const issues:string[]=[],parts:InnerPart[]=[],blocks=prior?.blocks??[];
   if(!fits)issues.push("内门空间不足，请核对立柱、固定点和折边");
   if(front<24||seat+postDepth>s.depth-27.5)issues.push("内门超出前框与安装板之间的可用深度");
@@ -108,8 +139,9 @@ export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?
     const code=inner.codes[kind],record=records.find(r=>r.code===code);
     if(!record)continue;
     const leaf=kind==="leaf",hand=kind!=="post0301"?cfg.hand:cfg.hand==="left"?"right":"left";
-    const x=leaf?edge:hand==="left"?wrap:s.width-wrap-postWidth;
-    const y=leaf?front:seat,a=leaf?width:postWidth,b=leaf?fold:postDepth;
+    const a=leaf?width:kind==="post03"?hingeWidth:postWidth;
+    const x=leaf?edge:hand==="left"?wrap:s.width-wrap-a;
+    const y=leaf?front:seat,b=leaf?fold:postDepth;
     const bounds=[x,y,edge,x+a,y+b,s.height-edge].map(mm) as Bounds;
     const u=hand==="left"?x+a-rule.gauge:x;
     const lip=[u,seat+rule.gauge-rule.lip,edge+rule.lipEnd,u+rule.gauge,seat,s.height-edge-rule.lipEnd].map(mm) as Bounds;
@@ -124,14 +156,18 @@ export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?
       }
       break;
     }
-    const hit=interior?.parts.find(p=>overlapsBounds(bounds,p.bounds)||registered&&!leaf&&overlapsBounds(lip,p.bounds));
-    if(hit)issue=record.name+"与"+hit.name+"重叠";
-    if(issue)issues.push(issue);
     const saved=prior?.parts.find(p=>p.kind===kind)?.equipment;
     const gear=kind==="post0301"||!joints.length&&!saved?undefined:
       [...joints,...(saved??[]).filter(k=>!["hinge","tube","pin"].includes(k.kind))];
     const part:InnerPart={...(gear?{equipment:gear,axis:cfg.axis,pivot:cfg.pivot}:{}),...(leaf?{cuts}:{}),item:record.id,code,kind,hand,bounds,size:[a,height,b],studs,gauge:leaf?gauge:rule.gauge,issue,
-      ...(registered&&!leaf?{section:rule.section,supports:[lip],clamp:trialClamp(rule)}:{})};
+      ...(!leaf&&(registered||rule.joint)?{section:rule.section,supports:[lip],clamp:trialClamp(rule)}:{})};
+    const j=rule.joint;
+    if(j&&kind!=="post0301")part.joint={...j,stockWidth:postWidth,
+      levels:joints.find(k=>k.kind==="hinge")?.points.map(pt=>pt[1])??[],
+      holeX:mm(edge+cfg.axis+j.screwOffset-wrap),depth:mm(cfg.pivot-fold-gap),backShift:mm(rule.gauge-j.clampGap)};
+    const hit=interior?.parts.find(p=>postSections(part).some(b=>overlapsBounds(b,p.bounds)));
+    if(hit)part.issue=record.name+"与"+hit.name+"重叠";
+    if(part.issue)issues.push(part.issue);
     const conflict=clampFit(part,interior?.parts)?.issue;
     if(conflict){issues.push(conflict);part.issue||=conflict;}
     parts.push(part);

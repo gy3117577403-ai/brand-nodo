@@ -43,6 +43,7 @@ export function validatePosts(sheet:Sheet,plan=sheet.fixingPlan?.innerDoor){
   for(const side of ["left","right"]){
     const part=plan.parts.find(p=>p.kind!=="leaf"&&p.hand===side);
     if(!part||part.kind!==(side===plan.config.hand?"post03":"post0301")||part.section!=="Z"||
+      !near(part.size[0],part.kind==="post03"&&r.joint?r.joint.postWidth:r.postWidth)||
       !part.supports?.length||part.studs.length!==3||!near(part.gauge,r.gauge)||
       !near(part.supports[0][1],part.bounds[1]+r.gauge-r.lip)||!near(part.supports[0][2],r.edge+r.lipEnd)||
       !near(part.supports[0][4],part.bounds[1])||!near(part.supports[0][5],height-r.edge-r.lipEnd)||
@@ -97,12 +98,13 @@ export function postMeasures(sheet:Sheet){
     rows.push({key,name,formula,value:Math.round(value*100)/100,a,b});
   }
   if(dual){
-    const edge=frame.wrap+rule.postWidth,plate=d-25-frame.gauge.mount;
-    add("postWidth","两柱间净宽","柜内宽 − "+2*rule.postWidth,w-2*edge,[edge,back,h/2],[w-edge,back,h/2]);
+    const hinge=rule.joint?.postWidth??rule.postWidth;
+    const edge=frame.wrap+hinge,other=frame.wrap+rule.postWidth,plate=d-25-frame.gauge.mount;
+    add("postWidth","两柱间净宽","柜内宽 − "+(hinge+rule.postWidth),w-edge-other,[edge,back,h/2],[w-other,back,h/2]);
     add("postClearance","距安装板","板前面 − "+back,plate-back,[edge,back,h/2],[edge,plate,h/2]);
   }else{
     const face=side?.bounds[1]??recess+rule.fold+rule.gap;
-    const mid=x+(plan?.config.hand==="right"?-1:1)*rule.postWidth/2;
+    const mid=x+(plan?.config.hand==="right"?-1:1)*(side?.size[0]??rule.postWidth)/2;
     add("postRecess","立柱距外门","外门外表面至立柱宽面",face,[mid,0,h/2],[mid,face,h/2]);
     add("postDepth","焊点进深","内门 + "+offsetOf(rule),depth,[x,0,h/2],[x,depth,h/2]);
     add("postPitch","上下焊点距","柜高 − "+2*end,h-2*end,[x,depth,end],[x,depth,h-end]);

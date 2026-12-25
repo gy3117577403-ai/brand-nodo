@@ -1,4 +1,5 @@
 import {groundPoints} from "./structure-layout";
+import {postSections} from "./inner-door-layout";
 import {drawings,transmission,keepers} from "./panel-layout";
 import { Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import { OBB } from "three/addons/math/OBB.js";
@@ -161,10 +162,10 @@ function formedEnd(spec:Spec,upper:boolean,gauge:number){
 function cabinetParts(mounts:Mount[]){
   const fixed:Part[]=[];
   for(const m of mounts)if(m.interior||m.inner||m.crossbar){
-    const [x,y,z,X,Y,Z]=(m.interior??m.inner??m.crossbar!).bounds;
     for(const [a,b,c,A,B,C] of m.crossbar?.supports??[])
       fixed.push(part("横装侧支承",(a+A)/2,(b+B)/2,(c+C)/2,A-a,B-b,C-c,m));
-    fixed.push(part(m.material.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z,m));
+    for(const [x,y,z,X,Y,Z] of m.inner?postSections(m.inner):[(m.interior??m.crossbar!).bounds])
+      fixed.push(part(m.material.name,(x+X)/2,(y+Y)/2,(z+Z)/2,X-x,Y-y,Z-z,m));
   }
   return fixed;
 }

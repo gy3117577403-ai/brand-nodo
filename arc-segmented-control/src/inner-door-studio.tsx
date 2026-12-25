@@ -62,7 +62,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   const previous=sheet?.fixingPlan?.innerDoor;
   const fixing:Fixing=source.fixingPlan?.settings??link.settings.fixing??defaultFixing;
   const [base,reset]=useState<InnerConfig>(()=>sheet&&!apply&&previous?previous.config:
-    initialInner(spec,previous?.config??fixing.innerDoor));
+    initialInner(spec,previous?.config??fixing.innerDoor,postRuleOf(source)));
   const [cfg,update]=useState(base);
   const [version,setVersion]=useState(link.revision);
   const opener=useRef(document.activeElement);
@@ -152,7 +152,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   }
   const warning=error||refreshError||loadError||issue||travel.warning||innerJointConflicts(plan).join("，");
   const actual=allowTurn?Math.min(angle,travel.limit):0;
-  const depthMax=Math.max(24,Math.floor(spec.depth-inner.fold-inner.gap-inner.postDepth-27.5));
+  const depthMax=Math.max(24,Math.floor(spec.depth-inner.postDepth-27.5)-inner.fold-(r?.gap??inner.gap));
   const body=<div className="fit-layout inner-layout">
         <section className="fit-main" inert={busy}>
           <CabinetBar spec={spec} single update={sheet?undefined:s=>{edit({hand:s.hinge});setSpec(s);}}/>
@@ -188,8 +188,9 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
               </button>)}
             </div>
             {r&&<div className="inner-rule" role="status">
-              <div><strong>焊点距柜前 {cfg.recess+offsetOf(r)} mm</strong><span>进深待核</span></div>
-              <small>模拟轴距柜前 {plan.pivot[1]} mm · 铰链及轴位待核</small>
+              <div><strong>焊点距柜前 {Number((cfg.recess+offsetOf(r)).toFixed(2))} mm</strong><span>试装待核</span></div>
+              <small>转轴距柜前 {plan.pivot[1]} mm · 距门侧边 {cfg.axis} mm</small>
+              {r.joint&&<small>{r.joint.pending.join("、")}待核</small>}
               <small>内门 {cfg.recess} + 折边 {r.fold} + 间隙 {r.gap} + 孔位 {r.slotDepth}</small>
               <small>距柜底 {r.edge+r.postEnd} / {spec.height/2} / {spec.height-r.edge-r.postEnd} mm</small>
               {post?.clamp&&fit&&<details><summary>M6 锁紧空间 · 试装待核</summary>
@@ -199,7 +200,8 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
                 <small>名义外露 {fit.projection} mm · 焊后啮合待核</small>
                 <small>先紧固立柱，再装铰链</small>
               </details>}
-              <details><summary>Z 形立柱 · {r.postDepth} × {r.postWidth} × {r.lip}</summary>
+              <details><summary>立柱宽度 · 03 为 {r.joint?.postWidth??r.postWidth} mm，03.01 为 {r.postWidth} mm</summary>
+                {r.joint&&<small>铰链孔 {r.joint.slot.join(" × ")} mm，孔距 {r.joint.pitch} mm</small>}
                 <small>图号 {r.drawing} · 规则 V{r.revision}。短折边朝门，长折边朝柜内。按展开图长圆孔 {r.slot.join(" × ")} mm 试装，成形图孔心相差 4 mm。</small>
               </details>
             </div>}
@@ -210,7 +212,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
                 min={postDistance({...cfg,recess:24},r)} max={postDistance({...cfg,recess:depthMax},r)}
                 change={v=>edit(positionPost(cfg,v,r))}/>mm</label>
               <input type="range" aria-label="滑动调整立柱距外门外表面" min={postDistance({...cfg,recess:24},r)}
-                max={postDistance({...cfg,recess:depthMax},r)} value={postDistance(cfg,r)} step={1}
+                max={postDistance({...cfg,recess:depthMax},r)} value={postDistance(cfg,r)} step={0.1}
                 onChange={e=>edit(positionPost(cfg,+e.target.value,r))}/>
               <details><summary>微调轴位</summary>
                 <label>轴距门侧边<Value label="轴距门侧边" min={0} max={30} value={cfg.axis} change={axis=>edit({axis})}/>mm</label>

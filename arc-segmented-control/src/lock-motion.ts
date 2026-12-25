@@ -55,7 +55,8 @@ export function advance(p:Pose, goal:Pose, ms:number, independent=false):Pose[] 
   return stops;
 }
 
-export const tongueDepth=(s:Spec,m?:Mount)=>(s.model==="AE-202"&&!m?.lockFrame?19.5+(s.gauge??2):20+(s.frameGauge??1.5))+.5;
+export const tongueDepth=(s:Spec,m?:Mount)=>m?.innerTongueDepth??
+  ((s.model==="AE-202"&&!m?.lockFrame?19.5+(s.gauge??2):20+(s.frameGauge??1.5))+.5);
 export function turnRadians(m:Mount, release:number, cfg:TrialMotion) {
   // The MS821 tool slot has two equivalent ends. A quarter turn either way
   // gives the same perpendicular slot. Never infer a signed arc from the hinge.

@@ -89,7 +89,8 @@ export function contact(plan:InnerPlan,g:Ground,s:Spec):Contact{
   const issue=config.recess+plan.gauge+g.length>s.depth-27.5?"接地螺柱靠近安装板":
     Math.min(x,y,w-x,h-y)<10?"接地螺柱靠近内门折边":
     cuts.some(c=>outlineDistance(c,{x:c.u,y:c.v},{x,y})<=7)?"接地螺柱与内门开孔重叠":
-    plan.gauge+g.length>inner.fold+inner.gap&&Math.min(x,w-x)+inner.edge<plan.wrap+inner.postWidth+5?"接地螺柱与立柱重叠":"";
+    plan.parts.some(p=>p.kind!=="leaf"&&config.recess+plan.gauge+g.length>p.bounds[1]&&
+      x+inner.edge+5>p.bounds[0]&&x+inner.edge-5<p.bounds[3])?"接地螺柱与立柱重叠":"";
   return {x,y,length:g.length,issue};
 }
 export function pattern(s:Spec,m:Mount,o:Option):Point[]{

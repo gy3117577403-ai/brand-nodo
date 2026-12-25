@@ -22,9 +22,12 @@ def mm(value):
 
 
 def options(raw):
-    need(isinstance(raw, dict) and raw.keys()-{"equipment"} == DEFAULT.keys() and raw["hand"] in ("left", "right"),
+    need(isinstance(raw, dict) and raw.keys()-{"equipment","jointRevision"} == DEFAULT.keys() and raw["hand"] in ("left", "right"),
          "请核对内门方向与轴位。")
     result = {"hand": raw["hand"]}
+    if "jointRevision" in raw:
+        need(raw["jointRevision"] == 5, "请核对内门铰链规则版本。")
+        result["jointRevision"] = 5
     if "equipment" in raw:
         result["equipment"] = hardware.equipment(raw["equipment"])
     for key, lo, hi in (("recess", 0, 10000), ("axis", 0, 30), ("pivot", -15, 15)):
@@ -34,6 +37,26 @@ def options(raw):
     return result
 
 
+def joint_config(cfg, rule):
+    """Upgrade editable V4 settings around the post datum. Frozen parts bypass arrange()."""
+    if not rule or not rule.get("joint") or cfg.get("jointRevision"):
+        return cfg
+    joint = rule["joint"]
+    if (cfg["axis"], cfg["pivot"]) == (DEFAULT["axis"], DEFAULT["pivot"]):
+        cfg = dict(cfg, axis=joint["axis"], pivot=joint["pivot"])
+    return dict(cfg, jointRevision=5, recess=mm(cfg["recess"]+P["gap"]-rule["gap"]))
+
+
+def post_joint(rule, cfg, wrap, gear):
+    joint = rule["joint"]
+    levels = next(([z for _,z in k["points"]] for k in gear if k.get("kind")=="hinge"), [])
+    # Coordinates on 03 are measured from the side against the wrap, never from the return.
+    return dict(joint, stockWidth=rule["postWidth"], levels=levels,
+                holeX=mm(rule["edge"]+cfg["axis"]+joint["screwOffset"]-wrap),
+                depth=mm(cfg["pivot"]-rule["fold"]-rule["gap"]),
+                backShift=mm(rule["gauge"]-joint["clampGap"]))
+
+
 def catalog_part(item):
     return (item.get("code") in KINDS and item.get("modelCode") == item["code"]
             and item.get("version") == 1 and item.get("measure") == "piece" and bool(item.get("asset")))
@@ -41,6 +64,15 @@ def catalog_part(item):
 
 def intersects(a, b):
     return all(min(a[i+3], b[i+3]) > max(a[i], b[i])+.001 for i in range(3))
+
+
+def post_sections(p):
+    if p.get("section") != "Z" or not p.get("supports"):
+        return [p["bounds"]]
+    x,y,z,X,Y,Z = p["bounds"]
+    t = p["gauge"]
+    u = x if p["hand"] == "left" else X-t
+    return [[u,y,z,u+t,Y,Z], [x,y,z,X,y+t,Z], *p["supports"]]
 
 
 def clamp_check(post, rule, interior):
@@ -73,7 +105,7 @@ def clamp_check(post, rule, interior):
 
 
 def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None, holes=()):
-    cfg = options(config)
+    cfg = joint_config(options(config),rule)
     post = rule or P
     if spec["model"] == "AE-101" and (not rule or post.get("followOuter")):
         cfg["hand"] = spec["hinge"]
@@ -96,12 +128,18 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None, holes=
     if spec["model"] != "AE-101":
         issues.append("内门组件仅适用于 AE-101")
     # Window and lock patterns are opt-in. Only the returns and actual post stations constrain a blank.
-    fits = w > 2*post["postWidth"] and h > 2*post["postEnd"] + 2*post.get("slot",[16,8])[1]
+    hinge_width = post.get("joint",{}).get("postWidth",post["postWidth"])
+    fits = w > hinge_width+post["postWidth"] and h > 2*post["postEnd"] + 2*post.get("slot",[16,8])[1]
     if not fits:
         issues.append("内门空间不足，请核对立柱、固定点和折边")
     gear, lock_cuts = [], []
     if "leaf" in selected and spec["model"]=="AE-101" and post.get("panel") and fits:
         gear, lock_cuts = hardware.gear(cfg,spec,w,h,gauge,post["panel"],issues)
+        for kit in gear:
+            if kit["kind"]=="lock" and kit["code"]=="30102000002" and post.get("joint"):
+                clearance = post["joint"]["tongueClearance"]
+                kit.update(tongueDepth=mm(seat+post["gauge"]+clearance-front),
+                           tongueClearance=clearance, latchPending=post["joint"]["latchPending"])
     cuts = openings.resolve(w, h, gauge, [*lock_cuts,*holes], issues)
     windows = [[c["u"]-c["width"]/2, c["v"]-c["height"]/2, c["width"], c["height"]]
                for c in cuts if c["type"] == "rectangle" and c not in lock_cuts]
@@ -117,9 +155,9 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None, holes=
     for kind, row in selected.items():
         leaf = kind == "leaf"
         hand = cfg["hand"] if kind != "post0301" else ("right" if left else "left")
-        x = edge if leaf else wrap if hand == "left" else width-wrap-post["postWidth"]
+        span = w if leaf else hinge_width if kind == "post03" else post["postWidth"]
+        x = edge if leaf else wrap if hand == "left" else width-wrap-span
         y = front if leaf else seat
-        span = w if leaf else post["postWidth"]
         reach = post["fold"] if leaf else post["postDepth"]
         bounds = [mm(v) for v in (x,y,edge,x+span,y+reach,height-edge)]
         studs = [] if leaf else [[mm(wrap if hand == "left" else width-wrap), mm(seat+post["slotDepth"]), mm(z)]
@@ -143,12 +181,12 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None, holes=
                         if target+post["postDepth"] <= depth-27.5:
                             issue += f"，建议立柱距外门调至 {target} mm"
                     break
-        for part in (interior or {}).get("parts", []):
-            if any(intersects(b,part["bounds"]) for b in [bounds,*extra.get("supports",())]):
-                issue = row.get("name", row["code"])+"与"+part["name"]+"重叠"
-                break
         part = dict(item=row["id"], code=row["code"], kind=kind, hand=hand, bounds=bounds, studs=studs,
                     size=[span,h,reach], gauge=gauge if leaf else post.get("gauge",2), **extra)
+        for other in (interior or {}).get("parts", []):
+            if any(intersects(b,other["bounds"]) for b in post_sections(part)):
+                issue = row.get("name", row["code"])+"与"+other["name"]+"重叠"
+                break
         clamp_issue = ""
         if rule and not leaf:
             clamp_issue = clamp_check(part, rule, interior)
@@ -161,6 +199,8 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None, holes=
             part["cuts"] = cuts
         if kind in ("post03","leaf") and gear:
             part.update(equipment=gear,axis=cfg["axis"],pivot=cfg["pivot"])
+        if kind in ("post03","leaf") and post.get("joint"):
+            part["joint"] = post_joint(post,cfg,wrap,gear)
         parts.append(part)
     return dict(version=2, config=cfg, width=w, height=h, gauge=gauge, wrap=wrap, pivot=pivot, windows=windows,
                 complete=complete, fits=fits and 0 < gauge < P["fold"], parts=parts,

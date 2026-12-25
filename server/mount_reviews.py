@@ -502,7 +502,7 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
     elif mode == "inner":
         from mount_stud_rule import inner_registered
         post = inner_registered(db, company)
-        fixing["innerDoor"] = dict(fixing.get("innerDoor") or inner.DEFAULT, hand=hand,
+        fixing["innerDoor"] = dict(inner.joint_config(fixing.get("innerDoor") or inner.DEFAULT, post), hand=hand,
                                    recess=choice - post["doorFaceGap"] + post["recess"])
     elif mode == "tube":
         kwargs["hinge_settings"]["tubeLength"] = float(choice)

@@ -71,7 +71,7 @@ class InnerDoorTests(unittest.TestCase):
                             self.assertEqual(plan["config"]["hand"], side)
                             self.assertEqual(post["hand"] == side, post["kind"] == "post03")
                             self.assertEqual(post["section"], "Z")
-                            self.assertEqual(post["size"], [45,h-60,30])
+                            self.assertEqual(post["size"], [50 if post["kind"]=="post03" else 45,h-60,30])
                             self.assertEqual(post["supports"][0][1::3], [recess+3, recess+17])
                             x = 1.5 if post["hand"] == "left" else w-1.5
                             self.assertEqual(post["studs"], [[x,recess+29,z] for z in (80,h/2,h-80)])
@@ -81,6 +81,33 @@ class InnerDoorTests(unittest.TestCase):
         self.assertEqual(quote_bom.for_technical(double)["innerSpaceRule"], rule)
         self.assertNotIn("innerPostRule", double)
         self.assertNotIn("innerDoor", double.get("fixingPlan", {}))
+
+    def test_trial_hinge_follows_centered_leaf_and_post_datum(self):
+        import mount_stud_rule as rules
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            rules.register_inner(self.db, lib.COMPANY, "a", "t")
+        for side in ("left","right"):
+            spec = dict(SPEC,hinge=side)
+            for height, n in [(600,2),(800,3),(1300,4)]:
+                sheet = self.sheet(add(LEAF),spec=dict(spec,height=height))
+                plan = door(sheet)
+                p = {r["kind"]:r for r in plan["parts"]}
+                self.assertEqual(plan["pivot"],[38.05 if side=="left" else 561.95,57.9])
+                self.assertEqual(p["leaf"]["bounds"],[30,48.1,30,570,63.1,height-30])
+                self.assertEqual(lib.by_code(sheet,LEFT)["specification"],f"50 × {height-60} × 30 mm")
+                self.assertEqual(lib.by_code(sheet,RIGHT)["specification"],f"45 × {height-60} × 30 mm")
+                j = p["post03"]["joint"]
+                self.assertEqual((j["holeX"],j["depth"],j["backShift"]),(38,-12.1,.5))
+                self.assertEqual((j["pitch"],j["slot"]),(17.5,[9.8,4.8]))
+                self.assertEqual(len(j["levels"]),n)
+                self.assertEqual(j["levels"],[z for _,z in plan["kits"][2]["points"]])
+                self.assertNotIn("joint",p["post0301"])
+            saved = dict(hand=side,axis=5,pivot=7,recess=63)
+            cfg = inner.joint_config(saved,plan["postRule"])
+            self.assertEqual(cfg["recess"],58.1)
+            self.assertEqual(inner.joint_config(cfg,plan["postRule"]),cfg)
+            self.assertEqual(saved["recess"],63)
 
     def test_own_height_default_and_switchable_hardware(self):
         import mount_stud_rule as rules
@@ -104,6 +131,8 @@ class InnerDoorTests(unittest.TestCase):
             self.assertEqual(build(659,lock="auto")[1]["lock"]["perUnit"],1)
             self.assertEqual(build(660,lock="auto")[1]["lock"]["perUnit"],2)
             leaf,kits = build(lock="auto")
+            self.assertEqual((kits["lock"]["tongueDepth"],kits["lock"]["tongueClearance"]),(24.4,.5))
+            self.assertTrue(kits["lock"]["latchPending"])
             x = 485 if side=="left" else 55
             self.assertEqual(kits["lock"]["points"],[[x,640],[x,100]])
             self.assertTrue(leaf["cuts"] and all(h["face"]=="inner" for h in leaf["cuts"]))

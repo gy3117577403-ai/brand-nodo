@@ -3,7 +3,7 @@ import {mm} from "./ae-linkage";
 import {initialRule,trialId,type Spec,type Size,type Mount} from "./fitting-layout";
 import type {FixingPlan} from "./fixing-layout";
 import type {Sheet,Step} from "./bom-data";
-import {overlapsBounds,type Bounds} from "./inner-door-layout";
+import {overlapsBounds,postSections,type Bounds} from "./inner-door-layout";
 import type {PriceRecord} from "./price-library-api";
 
 export const cross=profile.crossbars;
@@ -40,7 +40,7 @@ function conflict(box:Bounds,env:CrossLimits,other?:FixingPlan){
   if(y<env.front||b>env.rear)return "进深超出前框与安装板之间的空间";
   for(const p of other?.interior?.parts??[])if(overlapsBounds(box,p.bounds))return "与"+p.name+"重叠";
   for(const p of other?.innerDoor?.parts??[]){
-    if(overlapsBounds(box,p.bounds))return p.kind==="leaf"?"与内门板重叠":"与内门立柱重叠";
+    if(postSections(p).some(b=>overlapsBounds(box,b)))return p.kind==="leaf"?"与内门板重叠":"与内门立柱重叠";
     if(p.kind==="leaf"&&b<=p.bounds[1]&&t>p.bounds[2]&&z<p.bounds[5])return "挡住内门开合，请向柜内移动";
   }
   return "";

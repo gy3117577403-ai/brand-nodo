@@ -454,6 +454,7 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec,assets:Record<str
     const color=trialLock && part.color?.length===3 ? "#"+new T.Color().fromArray(part.color).getHexString() :
       lock ? (core?"#172933":tongue?"#be8842":/^R_(锁面壳|面板)/.test(name)?"#556d7c":"#adbbc5") : "#849aaa";
     const object = body(local, geometry(part,m), color, m.direction ? 0 : lock ? .24 : .45);
+    if(m.hardware==="hinge"&&part.id==="hinge-3")object.userData.hingeBack=true;
     // Only the formed sheets. Purchased assemblies also contain nuts, pins,
     // rollers and rubber cushions, which retain their catalogue finish.
     if(m.hardware==="plate"||name==="双排孔轨面")sheetMetal(object,"z");

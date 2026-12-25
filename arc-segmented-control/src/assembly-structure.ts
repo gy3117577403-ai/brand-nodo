@@ -141,6 +141,9 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
       rows.push({owner:m.material.id,source:"随内门",through:true,id:innerKitId(kit.kind),name:kit.name,unit:kit.unit,count:kit.perUnit,
         labels:kit.points.map((_,i)=>String(i+1)),positions:kit.points.map(([x,z])=>"内门左下基准 · "+mm(x)+" / "+mm(z)),
         fields:[["安装位置",kit.kind==="hinge"?"内门立柱 03":"内门板"],["物料编码",kit.code],
+          ...(kit.tongueClearance!=null?[["锁舌距立柱背面",mm(kit.tongueClearance)],["实际锁紧方式","待核"]] as [string,string][]:[]),
+          ...(post.joint&&kit.kind==="hinge"?[["轴距门边",mm(post.axis??post.joint.axis)],["铰链孔距",mm(post.joint.pitch)],
+            ["试装待核",post.joint.pending.join("、")]] as [string,string][]:[]),
           ...(kit.length?[["长度",mm(kit.length)] as [string,string]]:[])]});
     }
     if(post&&clamp){

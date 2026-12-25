@@ -40,10 +40,11 @@ export function InnerPostPanel({test,field,measure,space,update}:{
         {space?<Facts lines={[
           ["内门参考面","距柜前 "+m.recess+" mm"],
           ["立柱后沿","距柜前 "+m.back+" mm"],
-          ["参考截面",m.rule.postDepth+" × "+m.rule.postWidth+" × "+m.rule.lip+" mm"]
+          ["03 / 03.01 宽度",(m.rule.joint?.postWidth??m.rule.postWidth)+" / "+m.rule.postWidth+" mm"]
         ]}/>:<Facts lines={[
           ["转轴侧 03",m.plan?.config.hand==="right"?"右侧":"左侧"],
-          ["模拟轴距柜前",m.plan?.pivot[1]+" mm · 铰链待核"],
+          ["转轴距柜前",m.plan?.pivot[1]+" mm"],
+          ["03 / 03.01 宽度",(m.rule.joint?.postWidth??m.rule.postWidth)+" / "+m.rule.postWidth+" mm"],
           ["锁侧 03.01",m.plan?.config.hand==="right"?"左侧":"右侧"],
           ["焊点距柜底",m.studs.slice(0,3).map(p=>p[2]).join(" / ")+" mm"]
         ]}/>}

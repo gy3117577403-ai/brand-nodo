@@ -1,6 +1,7 @@
 """AE 1U panel and offset bracket. Dimensions and slot centres are in mm."""
 from material_fittings import AE_PROFILE
 from ae_interior import mm, overlap
+from ae_inner_door import post_sections
 from mount_editions import move
 from workspace_common import need
 
@@ -52,7 +53,7 @@ def conflict(box, env, extra):
             return "与"+p["name"]+"重叠"
     for p in extra.get("innerDoor", {}).get("parts", []):
         door = p["bounds"]
-        if overlap(box, door):
+        if any(overlap(box, section) for section in post_sections(p)):
             return "与内门板重叠" if p["kind"] == "leaf" else "与内门立柱重叠"
         if p["kind"] == "leaf" and back <= door[1] and top > door[2] and z < door[5]:
             return "挡住内门开合，请向柜内移动"

@@ -1937,7 +1937,7 @@ test("AE-101 inner set follows the panel once, repairs one post, and never inven
   assert.equal(doorAssembly(spec,doorPlan()).mounts.length,3);
   assert.equal(doorAssembly(double,doorPlan()).mounts.length,0);
 });
-test("AE-101 inner V4 joint contacts are visible, double leaves reserve space without a bill",async()=>{
+test("AE-101 inner V5 clears both hands, retains V4 conflicts and reserves space without a double-door bill",async()=>{
   const {postMeasures}=await import("../arc-segmented-control/src/inner-post-rule.ts");
   for(const hinge of ["left","right"]){
     const s={...spec,model:"AE-101",width:600,height:800,depth:250,gauge:2,hinge};
@@ -1945,13 +1945,23 @@ test("AE-101 inner V4 joint contacts are visible, double leaves reserve space wi
     const p=build(cfg);
     assert.equal(p.parts.find(r=>r.kind==="leaf").equipment.length,3);
     assert.deepEqual(p.kits.slice(2).map(t=>t.perUnit),[3,3,3]);
-    const hits=doors.innerJointConflicts(p);
+    assert.deepEqual(doors.innerJointConflicts(p),[]);
+    assert.deepEqual(p.pivot,[hinge==="left"?38.05:561.95,57.9]);
+    const post=p.parts.find(q=>q.kind==="post03");
+    assert.deepEqual(post.size,[50,740,30]);
+    assert.equal(post.joint.holeX,38);
+    assert.deepEqual(post.joint.levels,[54.5,370,685.5]);
+    assert.deepEqual(build({...cfg,equipment:{hinges:false}}).parts.find(q=>q.kind==="post03").joint.levels,[]);
+    assert.match(doors.innerJointConflicts(build({...cfg,pivot:7.9})).join(),/夹持面.*固定臂/);
+    const oldRule={...doors.innerStandard,revision:4,gap:2,recess:53,joint:undefined};
+    const legacy=doors.previewInner(s,{hand:hinge,recess:53,axis:5,pivot:7},innerRecords,undefined,undefined,oldRule);
+    const hits=doors.innerJointConflicts(legacy);
     assert.equal(hits.length,2);
     assert.match(hits[0],/1\.55 mm/);
     assert.match(hits[1],/03 立柱/);
-    const assembly=doorAssembly(s,p),target=assembly.mounts.find(m=>m.inner.kind==="leaf").id;
+    const assembly=doorAssembly(s,legacy),target=assembly.mounts.find(m=>m.inner.kind==="leaf").id;
     const notes=hits.map(text=>({level:"干涉",text,target}));
-    classifyContacts(notes,assembly,{fixingPlan:{innerDoor:p}});
+    classifyContacts(notes,assembly,{fixingPlan:{innerDoor:legacy}});
     assert.deepEqual(notes.map(n=>n.fit.kind),["process","process"]);
     assert.deepEqual(doors.innerJointConflicts(build({...cfg,equipment:{hinges:false}})),[]);
     assert.equal(innerTravel(s,p).limit,90);
@@ -1960,7 +1970,7 @@ test("AE-101 inner V4 joint contacts are visible, double leaves reserve space wi
   const blank={...sheet([],q),innerSpaceRule:doors.innerStandard,structurePlan:{wrap:1.5,gauge:{mount:2.5}}};
   const room=postMeasures(blank);
   assert.equal(room.dual,true);
-  assert.deepEqual(room.rows.map(r=>r.value),[907,172.5,740]);
+  assert.deepEqual(room.rows.map(r=>r.value),[902,172.5,740]);
   assert.equal(room.studs.length,0);
   assert.equal(blank.rows.length,0);
 });
@@ -2182,7 +2192,7 @@ test("independent A3 trial pattern reports inner leaf and brace collisions",()=>
 test("inner earth stud follows opening leaf, fixed posts keep their datums",()=>{
   for(const hand of ["left","right"]){
     const d={...points.startState(),inner:{...doors.innerDefault,hand}};
-    const p=tryPoints(spec,d),x=hand==="left"?45:495;
+    const p=tryPoints({...spec,hinge:hand},d),x=hand==="left"?45:495;
     assert.deepEqual([p.ground.x,p.ground.y],[x,35]);
     assert.equal(p.inner.parts.flatMap(t=>t.studs).length,6);
     const m=p.mounts.find(m=>m.inner.kind==="leaf");
@@ -2193,10 +2203,13 @@ test("inner earth stud follows opening leaf, fixed posts keep their datums",()=>
       const pin=leaf.children[0].children.find(v=>v.userData.earth);
       return pin.getWorldPosition(pin.position.clone()).toArray().map(v=>Math.round(v));
     };
-    assert.deepEqual(pos(0),[x+30,89,65]);
+    assert.deepEqual(pos(0),[x+30,57,65]);
     assert.notDeepEqual(pos(65),pos(0));
     assert.equal(pos(65)[2],65);
-    assert.match(points.contact(p.inner,{side:"left",edge:200,bottom:655,length:14},spec).issue,/窗口/);
+    const spot={side:"left",edge:200,bottom:655,length:14};
+    assert.equal(points.contact(p.inner,spot,spec).issue,"");
+    p.inner.parts.find(q=>q.kind==="leaf").cuts=[{type:"circle",u:200,v:655,diameter:12}];
+    assert.match(points.contact(p.inner,spot,spec).issue,/开孔/);
   }
 });
 test("automatic assembly uses the reviewed box rule and the matching version only",()=>{
@@ -2335,7 +2348,7 @@ test("Archived and imported cuts keep their origin and localise offset overlaps 
 });
 
 test("The inner-door preview and assembly review stop at the same fixed switch or crossbar return",()=>{
-  const s={...spec,height:801,depth:300},innerDoor=doorPlan(s,{hand:"left",recess:110});
+  const s={...spec,height:801,depth:300,hinge:"left"},innerDoor=doorPlan(s,{hand:"left",recess:110});
   const seat={name:"门板行程开关",bounds:[413.5,39.8,735.5,474.5,93.8,799.5]};
   const controls=devices.plan(s,devices.defaultSettings(s));
   const source={...sheet([],s),structurePlan:{...structureOf(s),controls:{...controls,seats:[seat]}},fixingPlan:{innerDoor,stations:[]}};
@@ -2525,8 +2538,8 @@ test("Registered Z returns and M6×16 travel for either pivot on both single-doo
       assert.match(validatePosts({...source,innerPostRule:undefined},plan),/未登记/);
       assert.deepEqual(innerTravel(s,plan),{limit:90,warning:""});
       const travel=innerTravel(s,{...plan,pivot:[plan.pivot[0],recess]});
-      assert.equal(travel.limit,49);
-      assert.match(travel.warning,hinge==="left"?/50°.*左立柱 03/:/50°.*右立柱 03/);
+      assert.equal(travel.limit,67);
+      assert.match(travel.warning,hinge==="left"?/左立柱 03/:/右立柱 03/);
       assert.equal(innerTravel(s,doorPlan(s,{hand,recess})).limit,90); // frozen pre-Z plan
       assert.equal(plan.postRule.pending,true);
       for(const m of doorAssembly(s,plan).mounts.filter(m=>m.inner.kind!=="leaf")){
@@ -2543,9 +2556,9 @@ test("Registered Z returns and M6×16 travel for either pivot on both single-doo
         assert.deepEqual(ids,[0,1,2].flatMap(i=>["stud","nut"].map(role=>clampId(p,role)+"#"+i)));
         placeInner(obj,p,{mode:"studs",angle:0,pivot:plan.pivot});
         const points=[0,1,2].map(i=>lip.localToWorld(obj.position.clone().fromBufferAttribute(lip.geometry.attributes.position,i)).toArray().map(v=>Math.round(v*100)/100));
-        assert.deepEqual(points.map(pt=>pt[1]),[recess+3,recess+19,recess+3]);
+        assert.deepEqual(points.map(pt=>pt[1]),[recess+7.9,recess+23.9,recess+7.9]);
         assert.deepEqual(points.map(pt=>pt[2]),[40,40,height-40]);
-        assert.deepEqual(p.studs,[80,height/2,height-80].map(z=>[left?1.5:width-1.5,recess+29,z]));
+        assert.deepEqual(p.studs,[80,height/2,height-80].map(z=>[left?1.5:width-1.5,recess+33.9,z]));
         assert.equal(postDrawing(mesh),mesh);
         disposeTree(obj);
       }

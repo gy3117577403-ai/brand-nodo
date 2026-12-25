@@ -287,6 +287,8 @@ def plan(sheet, manual=(), override=None, stock=None):
         default = ae_inner_door.DEFAULT
         if rule:
             default = dict(default, recess=rule["recess"])
+            if rule.get("joint"):
+                default.update(jointRevision=5,axis=rule["joint"]["axis"],pivot=rule["joint"]["pivot"])
         if not (rule and rule.get("followOuter")) and spec["model"] == "AE-101" and any(
                 q.get("stopR1") for q in core.get("controls", {}).get("leaves", ())):
             default = dict(default, hand="right" if spec.get("hinge") == "left" else "left")
@@ -322,6 +324,14 @@ def attach(sheet, override=None, manual=(), *, structure=True, stock=None):
     layout = plan(sheet, manual, override, stock)
     if layout:
         sheet["fixingPlan"] = layout
+        group = layout.get("innerDoor", {})
+        if group.get("postRule", {}).get("joint"):
+            # Catalog sizes remain source-model dimensions. Only the BOM for
+            # this cabinet represents the formed leaf and the two cut posts.
+            sizes = {p["item"]: " × ".join(f"{v:g}" for v in p["size"])+" mm"
+                     for p in group["parts"]}
+            sheet["rows"] = [dict(row, specification=sizes[row["id"]])
+                             if not row.get("depth") and row["id"] in sizes else row for row in sheet["rows"]]
     else:
         sheet.pop("fixingPlan", None)
     ae_entry.attach(sheet, manual)

@@ -98,7 +98,7 @@ def gear(cfg, spec, w, h, t, panel, issues):
         if k=="lock":
             code=("JN-MS813-"+("STAINLESS" if stainless else "ZINC") if lock=="MS813"
                   else "JN-MS821-"+("STAINLESS" if stainless else "PLASTIC"))
-        elif k in ("hinge","upper","lower"):
+        elif k in ("hinge","tube","upper","lower"):
             code="AE-PUR-"+item["code"]
         else:
             continue
