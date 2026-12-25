@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from "react";
-import {ArrowLeft,LocateFixed,Scan,Settings2} from "lucide-react";
+import {ArrowLeft,ChevronRight,Link2,ListChecks,LocateFixed,MapPin,Ruler,Scan,Settings2} from "lucide-react";
 import Segments from "./arc/segmented-control/segmented-control";
 import Button from "./arc/button/button";
 import {Checkbox} from "./arc/checkbox/checkbox";
@@ -59,8 +59,22 @@ export function MatchPreview(props:Props){
   </div>;
 }
 
-function Fields({list}:{list:[string,string][]}){
-  return <dl>{list.map(([name,value],i)=><div key={name+i}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
+function Fields({list,className}:{list:[string,string][];className?:string}){
+  return <dl className={className}>{list.map(([name,value],i)=><div key={name+i}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
+}
+
+function Placement({positions}:Pick<Detail,"positions">){
+  const quantity=positions.find(([key])=>key==="本柜用量");
+  const location=positions.find(([key])=>key==="安装位置");
+  const offsets=positions.filter(row=>row!==quantity&&row!==location);
+  return <section>
+    <div className="am-sheet-head">
+      <h3><MapPin aria-hidden/>默认装配位置</h3>
+      {quantity&&<span>{quantity[0]} <b>{quantity[1]}</b></span>}
+    </div>
+    {location&&<div className="am-location">{location[1]}</div>}
+    {offsets.length>0&&<Fields className="am-distances" list={offsets}/>}
+  </section>;
 }
 
 function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,workspace,edit,editScope,busy,wait,syncMatch}:Props&{s?:Subject;ready:boolean;rule?:Choice;value?:Selection;change:(v:Selection)=>void;tab:string;select:(t:string)=>void}){
@@ -151,7 +165,7 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,works
     <LocateFixed/><span>{v.name}</span><small>{v.qty}</small>
   </button>;
   const related=result&&<section className="ae-match-related">
-    <h3>关联物料</h3>{position(result.main,true)}{result.related.map(v=>position(v))}
+    <h3>{workspace&&<Link2 aria-hidden/>}关联物料</h3>{position(result.main,true)}{result.related.map(v=>position(v))}
   </section>;
   return <div className="ae-match-body" ref={body}>
     <div className="ae-match-model" aria-busy={pending}>
@@ -183,14 +197,19 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,works
         {!ready?<div className="ae-match-reason">{tab==="parameters"?
           <Fields list={[["规格",item.specification??""],["材质",item.material??""],["型号",item.modelCode??""]]}/>:
           <><h3>未匹配原因</h3><p>{reason}</p></>}</div>:result&&workspace?
-        <>
-          <section><h3>默认装配位置</h3><Fields list={result.positions}/></section>
-          {fields.length>0&&<section><h3>装配参数</h3><Fields list={mainFields}/>
-            {!!extra.length&&<details><summary>物料信息</summary><Fields list={extra}/></details>}
+        <div className="am-sheet">
+          <Placement positions={result.positions}/>
+          {fields.length>0&&<section>
+            <h3><Ruler aria-hidden/>装配参数</h3>
+            {!!mainFields.length&&<Fields list={mainFields}/>}
+            {!!extra.length&&<details><summary><ChevronRight aria-hidden/>物料信息</summary><Fields list={extra}/></details>}
           </section>}
-          {!!instructions.length&&<section><h3>装配规则</h3>{instructions.map(line=><p key={line}>{line}</p>)}</section>}
+          {!!instructions.length&&<section>
+            <h3><ListChecks aria-hidden/>装配规则</h3>
+            <ul>{instructions.map(line=><li key={line}>{line}</li>)}</ul>
+          </section>}
           {related}
-        </>:result?
+        </div>:result?
         <>{tab==="place"?<Fields list={result.positions}/>:tab==="parameters"?<Fields list={fields}/>:
           <div className="ae-match-rules">
             <h3>{item.name} · {s&&labels[s.scope]}</h3>
