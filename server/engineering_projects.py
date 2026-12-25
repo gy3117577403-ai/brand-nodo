@@ -315,6 +315,7 @@ def draft_state(row, current):
     value = json.loads(row["draft"]) if row["draft"] else None
     if value is not None:
         value.pop("_mountRules",None)
+        value.pop("_aeLimits", None)
     return {"version": row["draft_version"], "value": value,
             "base": base, "stale": bool(row["draft"] and base != current), "savedAt": row["saved_at"]}
 
@@ -350,7 +351,11 @@ def save_draft(db, row, task, data):
             cabinet.check_linked_removals(db, active, hole_checks.active(value), workspace=task is None)
         # Never trust a revision supplied by the client. A prior draft or approved assembly takes priority.
         previous = json.loads(active["payload"]).get("assembly", []) if active else []
-        prior = json.loads(row["draft"]).get("_mountRules", []) if row["draft"] else []
+        saved = json.loads(row["draft"]) if row["draft"] else {}
+        if task is None and value["model"] in ("AE-101", "AE-202"):
+            import mount_adaptations
+            mount_adaptations.pin_draft(db, row["company"], saved, value)
+        prior = saved.get("_mountRules", [])
         pins = material_catalog.fittings.pin_rules(db,row["company"],value["parts"],previous,prior)
         if pins:
             value["_mountRules"] = pins
@@ -595,7 +600,7 @@ def apply_hole_batch(db, row, task, data):
     return save_draft(db, row, task, {"version": data["draftVersion"], "base": json.loads(row["draft_base"]), "value": value})
 
 
-def draft_inputs(db, row, task, active, draft, *, preview=False):
+def draft_inputs(db, row, task, active, draft):
     baseline = json.loads(active["payload"]) if active else {}
     orig = cabinet.cabinet_specs(task) if task is not None else cabinet.cabinet_specs(None, json.loads(row["initial"]))
     if task is None and active:
@@ -615,30 +620,10 @@ def draft_inputs(db, row, task, active, draft, *, preview=False):
     if task is None and draft["model"] in ("AE-101", "AE-202"):
         import mount_adaptations
         same = orig.get("model") == specs["model"] and orig.get("doorHinge") == specs["doorHinge"]
-        replacements = {a.get("target") for a in (draft.get("assemblyOptions") or {}).get("actions", ())
-                        if a.get("type") == "replace" and a.get("target")}
-        retained = (previous or []) if same else []
-        if same and replacements:
-            replacements.difference_update(r["id"] for r in (baseline.get("materialBom") or {}).get("rows", ())
-                                           if not r.get("depth"))
-        from ae_controls import catalog_uses
-        def uses(payload):
-            structure = (payload.get("fixingSettings") or {}).get("structure") or {}
-            return catalog_uses(structure.get("controls"))
-        added = uses(draft) - (uses(baseline) if same else set())
-        # A saved draft may predate price-library opt-in. Allow viewing and
-        # removing its existing instances, never a new part, hand or quantity.
-        # Generation still requires admission for anything not yet archived.
-        if preview and row["draft"]:
-            saved = json.loads(row["draft"])
-            if (saved.get("model"),saved.get("doorHinge")) == (specs["model"],specs["doorHinge"]):
-                counts = {(p["id"],p.get("version")):p["perUnit"] for p in saved.get("parts", ())}
-                retained = [*retained, *(p for p in selected if p["perUnit"] <= counts.get((p["id"],p.get("version")),0))]
-                added.difference_update(uses(saved))
-                replacements.difference_update(a.get("target") for a in (saved.get("assemblyOptions") or {}).get("actions", ())
-                                               if a.get("type") == "replace")
-        mount_adaptations.check_new(db, row["company"], specs, selected, retained, replacements,
-                                    {role for role, _ in added})
+        saved = json.loads(row["draft"]) if row["draft"] else {}
+        limits = mount_adaptations.saved_limits(saved, specs)
+        mount_adaptations.check_draft(db, row["company"], specs, selected, draft, limits,
+                                      (previous or []) if same else (), baseline if same else None)
     for part in selected:
         if ae_fixings.ae_outfit.cabinet_install(part, draft["model"]):
             need(task is None, "本柜试装仅用于独立工程，不能直接写入报价交接。")
@@ -664,7 +649,7 @@ def preview_assembly(db, company, member, reference, data):
     draft.update(hole_checks.assembly_review(data.get("fitReview")))
     manual = hole_checks.active(draft)
     active = active_model(db, row, task)
-    _, _, _, proposal, parts = draft_inputs(db, row if row is not None else task, task, active, draft, preview=True)
+    _, _, _, proposal, parts = draft_inputs(db, row if row is not None else task, task, active, draft)
     material_catalog.validate_parts(db, company, proposal, [p for p in parts if not p.get("cabinetMount")],
                                     independent=task is None)
     original = {}

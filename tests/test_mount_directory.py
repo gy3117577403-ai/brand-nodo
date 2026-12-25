@@ -1,10 +1,13 @@
 """Assembly directory labels must be independent of price records and review validity."""
+import json
 import unittest
+import uuid
 
 import test_ae_outfit as kit
 import mount_adaptations as adaptations
 import mount_directory as directory
 import mount_reviews as reviews
+import engineering_projects as projects
 from workspace_common import Problem
 
 COMPANY = kit.lib.COMPANY
@@ -150,6 +153,67 @@ class DirectoryTests(unittest.TestCase):
         self.edit("unmatch", "base", "material", matchToken=after["base"]["matchToken"])
         self.assertEqual(self.current()["adaptations"]["base"]["scopes"], [])
         self.assertEqual(reviews.index(self.db, COMPANY), before)
+
+    def test_legacy_roof_is_retained_but_autosave_cannot_create_a_match(self):
+        key = "accessory-model-902"
+        self.db.execute("PRAGMA defer_foreign_keys=ON")
+        self.db.execute("UPDATE price_catalog SET id=? WHERE id='weld'", (key,))
+        self.db.execute("UPDATE material_assignments SET item=? WHERE item='weld'", (key,))
+        ref = str(uuid.uuid4())
+        projects.create(self.db, COMPANY, "test", dict(id=ref, name="旧工程", model="AE-101", doorHinge="right",
+                        dimensions=dict(width=600, height=800, depth=250), material="SPCC", thickness=1.5))
+
+        def row():
+            return self.db.execute("SELECT * FROM engineering_model_projects WHERE id=?", (ref,)).fetchone()
+
+        current = row()
+        draft = json.loads(current["draft"])
+        roof = dict(id=key, code=reviews.ae_outfit.CODES["weld"], kind="accessory", name="防雨顶焊接总成",
+                    specification="test", unit="件", version=1, perUnit=1)
+        draft["parts"] = [roof]
+        self.db.execute("UPDATE engineering_model_projects SET draft=? WHERE id=?", (json.dumps(draft), ref))
+        self.assertFalse(self.current()["adaptations"][key]["scopes"])
+
+        def save(**changes):
+            r = row()
+            result = projects.save_draft(self.db, r, None, dict(version=r["draft_version"],
+                                         base=json.loads(r["draft_base"]), value=dict(draft, **changes)))
+            self.assertNotIn("_aeLimits", result["value"])
+            return result["value"]
+
+        def inputs(value):
+            return projects.draft_inputs(self.db, row(), None, None, value)[-1]
+
+        self.assertEqual(inputs(draft)[0]["id"], key)
+        edited = save(reason="调整尺寸", dimensions=dict(draft["dimensions"], height="850"))
+        self.assertEqual(inputs(edited)[0]["perUnit"], 1)
+        for change in (dict(doorHinge="left"), dict(parts=[dict(roof, perUnit=2)])):
+            with self.subTest(change=change), self.assertRaises(Problem):
+                inputs(dict(edited, **change))
+        save(parts=[])
+        readded = save(_aeLimits=[[["part", key, 1], 1]])
+        for value in (readded, json.loads(row()["draft"]), save(reason="继续编辑")):
+            with self.assertRaises(Problem) as error:
+                inputs(value)
+            self.assertEqual(error.exception.status, 409)
+        self.assertFalse(self.current()["adaptations"][key]["scopes"])
+
+    def test_old_replacement_and_controls_are_scoped_to_the_original_slot(self):
+        def draft(source="a", qty=1, seat=0):
+            leaves = [dict(sensor=i == seat) for i in range(2)]
+            controls = dict(light=dict(enabled=False), leaves=leaves)
+            return dict(model="AE-202", doorHinge="", parts=[],
+                        assemblyOptions=dict(actions=[dict(type="replace", id=source, target="weld", qty=qty)]),
+                        fixingSettings=dict(structure=dict(controls=controls)))
+
+        original = draft()
+        for changed in (draft(source="b"), draft(qty=2), draft(seat=1)):
+            with self.subTest(changed=changed):
+                adaptations.pin_draft(self.db, COMPANY, original, changed)
+                limits = adaptations.saved_limits(changed, changed)
+                with self.assertRaises(Problem):
+                    adaptations.check_draft(self.db, COMPANY, changed, [], changed, limits)
+        adaptations.check_draft(self.db, COMPANY, original, [], original, adaptations.saved_limits(original, original))
 
     def test_reference_does_not_become_a_choice_by_label_or_model(self):
         item = dict(code="OTHER", name="门提升器", modelCode="OTHER", version=1,

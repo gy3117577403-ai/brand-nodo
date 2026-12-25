@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import mount_reviews as reviews
-from workspace_common import need
+from workspace_common import need, Problem
 from material_fittings import AE_PROFILE
 
 # Like the review directory, create the separate choice store only on first edit.
@@ -207,11 +207,66 @@ def set_match(db, company, body, actor, now):
     return dict(id=key, matched=bool(binding), scopes=list(selected))
 
 
+def draft_items(draft):
+    """Only the selected version, replacement slot and occupied control seats can be retained."""
+    from ae_controls import catalog_uses
+    items = {("part", p["id"], p.get("version")): p["perUnit"] for p in draft.get("parts", ())
+             if type(p.get("version")) is int or p.get("version") is None}
+    for action in (draft.get("assemblyOptions") or {}).get("actions", ()):
+        if action["type"] == "replace":
+            items["replace", action["id"], action["target"]] = action["qty"]
+    structure = (draft.get("fixingSettings") or {}).get("structure") or {}
+    for role, seat in catalog_uses(structure.get("controls")):
+        items["control", role, seat] = 1
+    return items
+
+
+def saved_limits(saved, spec):
+    if not saved or any(saved.get(k) != spec.get(k) for k in ("model", "doorHinge")):
+        return {}
+    # Drafts predating matching have no private limits. Never take these from the request.
+    if "_aeLimits" in saved:
+        return {tuple(key): n for key, n in saved["_aeLimits"]}
+    return draft_items(saved)
+
+
+def check_draft(db, company, spec, selected, draft, limits, previous=(), baseline=None):
+    current = draft_items(draft)
+    permitted = dict(limits)
+    if baseline:
+        for key, count in draft_items(baseline).items():
+            permitted[key] = max(count, permitted.get(key, 0))
+    changes = [key for key, n in current.items() if n > permitted.get(key, 0)]
+    retained = [p for p in selected if p["perUnit"] <= permitted.get(("part", p["id"], p.get("version")), 0)]
+    check_new(db, company, spec, selected, [*previous, *retained],
+              {target for kind, _, target in changes if kind == "replace"},
+              {role for kind, role, _ in changes if kind == "control"})
+
+
+def pin_draft(db, company, saved, draft):
+    """Autosave even an incomplete edit, without letting it authorize a new selection."""
+    limits = saved_limits(saved, draft)
+    current = draft_items(draft)
+    if all(n <= limits.get(key, 0) for key, n in current.items()):
+        return
+    # Do not use a client-supplied part code to qualify for the linked-post exception.
+    parts = [dict(id=p["id"], version=p.get("version"), perUnit=p["perUnit"], name=p["name"])
+             for p in draft["parts"] if type(p.get("version")) is int or p.get("version") is None]
+    try:
+        check_draft(db, company, draft, parts, draft, limits)
+    except Problem:
+        # Preview and generation both recheck the outstanding changes against the live rules.
+        draft["_aeLimits"] = [(key, min(n, limits[key])) for key, n in current.items() if key in limits]
+
+
 def check_new(db, company, spec, selected, previous, replacements=(), controls=()):
     """Recheck changes on preview and generation. Preserve pinned historical rows."""
     from mount_directory import directory
-    retained = {(p["id"], p.get("version")) for p in previous}
-    added = [p for p in selected if (p["id"], p.get("version")) not in retained]
+    retained = {}
+    for p in previous:
+        key = (p["id"], p.get("version"))
+        retained[key] = max(retained.get(key, 0), p.get("perUnit", 1))
+    added = [p for p in selected if p.get("perUnit", 1) > retained.get((p["id"], p.get("version")), 0)]
     if not added and not replacements and not controls:
         return
     scope = spec["model"] + (":" + spec["doorHinge"] if spec["model"] == "AE-101" else "")
