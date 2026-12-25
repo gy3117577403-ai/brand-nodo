@@ -55,7 +55,7 @@ export function lockFit(m:Mount,spec:Spec,foam?:LinkSettings) {
   const auto=!b?lockRails(dual,big?"MS821":"MS813",spec.structure?.lockBraceRule,spec.structure?.doorBraceRule):undefined;
   const inset=b?.inset??auto?.inset??31;
   const latch=b?.seam??auto?.seam??inset+(dual?35:0);
-  if (Math.abs(edge-latch)<=8+radius || Math.abs(width-edge-inset)<=8+radius) return fit("与门内加强件重叠");
+  if (!spec.structure?.panels?.config.braceDisabled && (Math.abs(edge-latch)<=8+radius || Math.abs(width-edge-inset)<=8+radius)) return fit("与门内加强件重叠");
   const meeting=dual?foam?.foamRule?.meeting:undefined;
   const half=Math.max((big?9.25:10.6)+c,meeting&&!big?meeting.plateWidth/2:0);
   const side=foam?.inset??17,seal=foam?.radius??6;

@@ -18,7 +18,8 @@ export function stripChoice(rule:StripRule|undefined,records:PriceRecord[],d:Cab
   if(!rule||replace&&replace!==stripId||!rule.scopes.includes(d.model==="AE-101"?d.model+":"+d.doorHinge:d.model))return;
   const source=records.find(p=>p.kind==="accessory"&&p.code===rule.code&&p.selectable&&p.version===1);
   if(!source)return;
-  const current=d.fixingSettings?.structure?.panels?.strips;
+  const panels=d.fixingSettings?.structure?.panels??sheet?.structurePlan?.panels?.config;
+  const current=panels?.strips;
   const rows=Array.from({length:d.model==="AE-202"?2:1},(_,i)=>current?.rows[i]??rule.defaultRows);
   const core=sheet?.structurePlan,b=core?.panels?.brace,base=core?.doorBraceRule;
   const width=sheet&&sizing(sheet.spec,core?.outerDoorRule).leaf[0];
@@ -27,8 +28,8 @@ export function stripChoice(rule:StripRule|undefined,records:PriceRecord[],d:Cab
   const specification=(length?Number(length.toFixed(3))+" × ":"")+rule.width+" × "+rule.depth+" mm";
   const p={...source,id:stripId,name:rule.name,specification,price:null,unit:"根",version:rule.revision};
   return {p,category:"安装条",sort:0,caption:"横装 门安装条 弯角件 "+rule.code,strip:{rule,rows},
-    installed:current?{perUnit:current.rows.flat().length,unit:p.unit,version:current.revision}:undefined,
-    state:current?"已装配":"可试装",reason:""};
+    installed:current&&!panels?.braceDisabled?{perUnit:current.rows.flat().length,unit:p.unit,version:current.revision}:undefined,
+    state:current&&!panels?.braceDisabled?"已装配":"可试装",reason:""};
 }
 
 export function pickedStrip(core?:Structure):CabinetPart|undefined{
@@ -43,7 +44,10 @@ export function changeStrip(d:CabinetDraft,rule:StripRule,rows:number[][]){
   const fixing=d.fixingSettings??defaultFixing;
   const structure:import("./structure-layout").Core=d.fixingSettings?.structure??coreDefault;
   const panels={...(structure.panels??defaults)};
-  if(rows.some(list=>list.length))panels.strips={revision:rule.revision,rows};
+  if(rows.some(list=>list.length)){
+    delete panels.braceDisabled;
+    panels.strips={revision:rule.revision,rows};
+  }
   else delete panels.strips;
   return {fixingSettings:{...fixing,structure:{...structure,panels}}};
 }

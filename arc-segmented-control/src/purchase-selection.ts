@@ -1,3 +1,4 @@
+import {setBraces} from "./assembly-relations";
 import {defaultSettings,hands,liftAvailable,liftRule,presetLift,controlId,stayEnds,setStayEnd,type Leaf,type StayEnd} from "./control-layout";
 import {getSpec} from "./fitting-layout";
 import {trialFixings} from "./fixing-layout";
@@ -207,7 +208,9 @@ export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quan
       leaves:cfg.leaves.map((l,i)=>presetLift(l,ids.includes("control/lift/"+i),r))}}}};
   }
   if(entry.stay){
-    const r=sheet.stayRule,fix=d.fixingSettings??trialFixings(),core=fix.structure??sheet.structurePlan?.config;
+    const r=sheet.stayRule;
+    const fix=sheet.structurePlan?.panels?.config.braceDisabled?setBraces(d,sheet,true).fixingSettings:d.fixingSettings??trialFixings();
+    const core=fix.structure??sheet.structurePlan?.config;
     const positions=stayPositions(d.model==="AE-202");
     const points=positions.filter(pos=>!stayPoints||stayPoints.includes(pos.id));
     if(!core||!r||entry.stay.revision!==r.revision||p.code!==r.code||r.modelVersion!==p.version||replaceId||row||

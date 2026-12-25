@@ -1,5 +1,6 @@
 import {useReplacementChoices} from "./mount-directory-data";
 import {detach} from "./assembly-removal";
+import {automaticChild} from "./assembly-relations";
 import {plateId} from "./cabinet-plate";
 import {hostTitle} from "./mount-parents";
 import {stayPositions,stayIds} from "./purchase-selection";
@@ -149,7 +150,7 @@ function describeEntry(row:BomRow,p:Props):Entry {
   const lock=isLock(row.code),rod=parts[0]?.direction;
   const windows=parts[0]?.outfit?.kind==="cover"?sheet.fixingPlan?.settings.outfit?.windows:undefined;
   const linked=windows?.filter(q=>q.automatic).length??parts.filter(m=>m.interior?.linked).length;
-  const related=!!(linked&&linked===row.perUnit||row.lockFollower||row.innerFollower||rod);
+  const related=!!(linked&&linked===row.perUnit||automaticChild(row)||rod);
   const custom=!!(explicit||rowEdit(sheet,row)||lock&&lockMode(sheet)!=="stock");
   const source=localRoof(row)?"仅本柜":related?"联动":linked?"混合":explicit?"选配":custom?(row.source==="改量"&&!lock?"改量":row.source==="替换"?"已更换":"手动"):
     row.standard?"标配":row.source;
@@ -187,6 +188,7 @@ export function AssemblyList(p:Props){
   const diagram=showLock&&chosenLock!=="none"&&chosenLock!=="stock";
   const summary=editor.notice;
   const firstIssue=sheet.warnings?.[0]||sheet.hingePlan?.issue;
+  const missingBrace=sheet.structurePlan?.panels?.config.braceDisabled;
   const missingLock=!rowLock&&(chosenLock!=="stock"||sheet.assemblyChanges?.some(e=>e.slot==="group:门锁"));
 
   const entries=roots.map(r=>describeEntry(r,p));
@@ -429,7 +431,7 @@ export function AssemblyList(p:Props){
       })}
       {!entries.length&&<p>当前柜体没有装配件</p>}
       {p.retry}
-      {mayEdit&&(removed.length>0||removedStays.length>0||!foam||missingLock)&&<details className="asm-removed">
+      {mayEdit&&(removed.length>0||removedStays.length>0||!foam||missingLock||missingBrace)&&<details className="asm-removed">
         <summary>已删除或停用</summary>
         {removedStays.map(({id,index,end,label})=>{
           const name=label+" · 门限位器 2519.000";
@@ -438,6 +440,7 @@ export function AssemblyList(p:Props){
         })}
         {removed.map(a=><div key={a.id}><span>{records.find(r=>r.id===a.id)?.name??a.label}</span>
           <button type="button" onClick={()=>ask({type:"restore",entry:a})}>恢复</button></div>)}
+        {missingBrace&&<div><span>弯角件</span><button type="button" onClick={()=>ask({type:"brace"})}>恢复</button></div>}
         {!foam&&<div><span>发泡条</span><button type="button" onClick={()=>ask({type:"foam"})}>恢复</button></div>}
         {missingLock&&<div><span>标配门锁</span><button type="button" onClick={()=>ask({type:"stock"})}>恢复</button></div>}
       </details>}

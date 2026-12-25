@@ -138,6 +138,9 @@ class ControlsTests(unittest.TestCase):
                 self.assertEqual(data["issues"],[])
                 n=2*(size-1)+upper+lower
                 self.assertEqual(len(data["seats"]),n)
+                without_brace = dict(core, panels=dict(core["panels"], brace=dict(core["panels"]["brace"], perUnit=0)))
+                uncovered = ctl.plan(sheet, without_brace, [], [], [])
+                self.assertEqual(any("门限位器需要弯角件" in msg for msg in uncovered["issues"]), bool(n))
                 self.assertEqual(sum(k["perUnit"] for k in data["kits"] if k["name"]==ctl.STAY["name"]),n)
                 self.assertEqual(sum(k["perUnit"] for k in data["kits"] if k["name"]==ctl.LIFT["name"]),size)
                 self.assertEqual(sum(p["bounds"][2]<50 for p in data["seats"]),size-1+lower)

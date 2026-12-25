@@ -71,7 +71,7 @@ export function lockPatch(s:Sheet,d:CabinetDraft,kind:LockKind,count=1,omit?:str
     rootsOf(s).some(r=>isLock(r.code)&&(r.id===e.id||r.id===e.target)));
   const restore=new Set(opts?.restore);
   for(const e of prior)if(!d.fixingSettings?.structure?.panels&&!opts?.actions?.some(a=>a.id===e.id))restore.add(e.slot);
-  return {parts:d.parts.filter(p=>!lockSet(p.code)),lockRules:{},...(pins?{mountUpdates:pins}:{}),
+  return {parts:d.parts.filter(p=>!lockSet(p.code)),lockRules:kind==="none"||kind==="stock"&&lockMode(s)==="none"?d.lockRules:{},...(pins?{mountUpdates:pins}:{}),
     assemblyOptions:actions.length||restore.size||opts?{...opts,actions,restore:[...restore]}:undefined,
     fixingSettings:{...(d.fixingSettings??s.fixingPlan?.settings??defaultFixing),structure:{...core,panels}}};
 }
@@ -110,7 +110,12 @@ export function difference(a:Sheet,b:Sheet){
     else if(r.rod?.length!==next.rod?.length)changes.push(r.name+" "+next.rod?.length+" mm");
   }
   for(const r of after)if(!before.some(q=>q.id===r.id))changes.push("加入 "+r.name+" × "+r.perUnit);
-  if(switchesLock(fittedLock(a),fittedLock(b)))changes.push("弯角件边距随新锁型调整");
+  const panels=(s:Sheet)=>s.structurePlan?.panels;
+  if(!!panels(a)?.config.braceDisabled!==!!panels(b)?.config.braceDisabled)
+    changes.push(panels(b)?.config.braceDisabled?"停用弯角件":"恢复弯角件");
+  const strips=(s:Sheet)=>panels(s)?.strips?.perUnit??0;
+  if(strips(a)!==strips(b))changes.push("门安装条 "+strips(a)+" → "+strips(b)+" 根");
+  if(!panels(b)?.config.braceDisabled&&switchesLock(fittedLock(a),fittedLock(b)))changes.push("弯角件边距随新锁型调整");
   if(a.linkage?.settings.foam!==b.linkage?.settings.foam)changes.push(b.linkage?.settings.foam?"恢复发泡条":"移除发泡条");
   else if(!!a.linkage?.foam?.manual!==!!b.linkage?.foam?.manual)
     changes.push(b.linkage?.foam?.manual?"自选 PU 发泡密封条":"密封条恢复标配");

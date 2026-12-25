@@ -148,7 +148,7 @@ export function preview(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],m
     const issue=m.issue||(invalid?"仅支持原图四点定位，请恢复试装位置和点距":
       !eligible(o.rule,s)?"安装规则不适用":
       Math.min(a,b,height-e)<margin||width-c<lockMargin?"靠近折边或密封带":
-      [inset,width-(panels?.brace.seam??inset+(s.model==="AE-202"?35:0))].some(t=>a<t+7&&c>t-7)&&b<height-(panels?.brace.end??30)&&e>(panels?.brace.end??30)?"与门内弯角件重叠":
+      !panels?.config.braceDisabled&&[inset,width-(panels?.brace.seam??inset+(s.model==="AE-202"?35:0))].some(t=>a<t+7&&c>t-7)&&b<height-(panels?.brace.end??30)&&e>(panels?.brace.end??30)?"与门内弯角件重叠":
       o.dx+bore>m.size[0]||o.dy+bore>m.size[1]||Math.min(o.dx,o.dy)<=bore?"固定点超出盒体或间距不足":
       g?"与"+g.name+"重叠":hole?"与已有孔 "+hole.id+" 重叠":
       sheet.lockPlan?.some(k=>k.hand===m.hand&&(hitsRodEnd(sheet,k,a,b,c,e)||hit(k.u,k.y,38,k.kind==="MS821"?124:38)||k.kind==="MS821"&&a<k.u+12&&c>k.u-12))?"与门锁或锁杆重叠":

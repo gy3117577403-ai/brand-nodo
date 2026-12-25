@@ -30,6 +30,7 @@ export function assemblyTree<T extends Item>(entries:readonly T[],fix?:Sheet["fi
     if(e.guide)return byId.get(e.guide.owner);
     if(e.parts.length&&e.parts.every(m=>m.interior?.linked))return entries.find(owner=>owner.id==="control/light/0");
     if(e.structure?.owner)return byId.get(e.structure.owner);
+    if(e.id?.startsWith("support/control/"))return entries.find(owner=>owner.id===e.id!.slice(8));
     if(e.id==="foam-lap")return entries.find(owner=>owner.id==="foam");
     if(e.id?.startsWith("lift-kit/"))return entries.find(owner=>owner.id==="control/lift/"+e.id?.split("/")[1]);
     if(e.id?.startsWith("stay-guide")){

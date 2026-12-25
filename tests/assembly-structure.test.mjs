@@ -11,7 +11,23 @@ const {braceStandard,doorBraces}=await import("../arc-segmented-control/src/door
 const {enclosure,disposeTree,accessory}=await import("../arc-segmented-control/src/fitting-geometry.ts");
 const {jointGeometry}=await import("../arc-segmented-control/src/hinge-geometry.ts");
 const {selectionPass}=await import("../arc-segmented-control/src/assembly-highlight.ts");
+const {automaticChild,restoreStock,stockRecovery}=await import("../arc-segmented-control/src/assembly-relations.ts");
 hook.deregister();
+
+test("a withdrawn stock slot can only restore its own current model, never an unmatched alternative",()=>{
+  const hinge={id:"a",code:"30209000001",version:1,selectable:true};
+  const s={rows:[],stockChoices:[{...hinge,modelVersion:1,perUnit:3}]};
+  const d={parts:[],assemblyOptions:{actions:[{type:"remove",id:"a"},{type:"remove",id:"b"}]}};
+  assert.equal(stockRecovery(s,d,hinge).quantity,3);
+  assert.deepEqual(restoreStock(s,d,hinge).assemblyOptions.actions,[{type:"remove",id:"b"}]);
+  for(const other of [{id:"b"},{code:"other"},{version:2},{selectable:false}])
+    assert.equal(stockRecovery(s,d,{...hinge,...other}),undefined);
+  assert.equal(stockRecovery({...s,rows:[hinge]},d,hinge),undefined);
+  assert.equal(stockRecovery(s,{parts:[]},hinge),undefined);
+  assert.equal(automaticChild({source:"关联"}),true);
+  assert.equal(automaticChild({source:"选配",mountLink:{instances:[]}}),false);
+  assert.equal(automaticChild({source:"选配",lockFollower:true}),true);
+});
 
 function sample(model,hinge,manual=false){
   const dual=model==="AE-202",width=dual?1000:600;
@@ -28,6 +44,18 @@ function bounds(base,id){
   finally{pass.dispose();}
 }
 for(const [model,hand] of [["AE-101","left"],["AE-101","right"],["AE-202","left"]]){
+  test(model+" "+hand+" disabling braces removes geometry and selection targets together",()=>{
+    const s=sample(model,hand,true);
+    const p=s.structurePlan.panels;
+    p.config.braceDisabled=true;
+    p.brace={...p.brace,perUnit:0,count:0,first:null};
+    assert.equal(structureItems(s).some(r=>r.id===braceId),false);
+    const {base}=enclosure({...s.spec,structure:s.structurePlan},undefined,true,true,true);
+    base.updateMatrixWorld(true);
+    assert.ok(bounds(base,braceId).isEmpty());
+    assert.ok(!bounds(base,doorId).isEmpty());
+    disposeTree(base);
+  });
   test(model+" "+hand+" every listed structure has a visible target; taking over a pair adds no parts",()=>{
     const dual=model==="AE-202";
     for(const manual of [false,true,false]){
@@ -66,7 +94,11 @@ test("archived mirrored parts retain their physical positions",()=>{
     [0,1,2,3].map(i=>structureSlot(braceId,i)));
   assert.equal(cadTarget("brace_left",false,true),structureSlot(braceId,0));
   assert.equal(cadTarget("stud_0",false,true),"structure/stud#2");
-  assert.equal(cadTarget("earth_0",false,true),"structure/earth#1");
+  // A hand change mirrors the mounting wall but preserves front/rear order.
+  for(const right of [false,true]){
+    assert.equal(cadTarget("earth_0",false,right),"structure/earth#0");
+    assert.equal(cadTarget("earth_1",false,right),"structure/earth#1");
+  }
 });
 test("welded tubes and box fixing groups are selectable once, below their actual owners",()=>{
   const s=sample("AE-101","left");

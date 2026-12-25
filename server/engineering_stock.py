@@ -123,9 +123,13 @@ def verify_mesh(mesh, parameters):
     required = {key: value for key, value in expected.items() if key != "brace"}
     if double:
         required["door_right"] = expected["door"]
-    for key in ("brace_left", "brace_right"):
-        required[key] = expected["brace"]
-        if double:
-            required[key + "_right"] = expected["brace"]
+    if parameters.get("structureMachining", {}).get("braceDisabled"):
+        if any(key and key.startswith("brace_") for key in pieces):
+            raise ValueError("弯角件已停用，模型仍有加强件")
+    else:
+        for key in ("brace_left", "brace_right"):
+            required[key] = expected["brace"]
+            if double:
+                required[key + "_right"] = expected["brace"]
     if any(pieces.get(key) != value for key, value in required.items()):
         raise ValueError("模型板厚与工程配置不一致")

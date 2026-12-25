@@ -4,7 +4,7 @@ import type { PriceRecord } from "./price-library-api";
 export type Hand = "left" | "right";
 export type Model = "AE-101" | "AE-202";
 export type Dim = "width" | "height" | "depth";
-export type Spec = Record<Dim, number> & { previewRails?:{inset:number;seam?:number;end:number}; hingeAxis?:import("./hinge-layout").HingeAxis; hingeSides?:import("./hinge-layout").HoleSide; bodyCuts?:import("./engineering-api").CabinetHole[]; model: Model; hinge: Hand; gauge?: number; frameGauge?:number; braceGauge?:number; structure?:import("./structure-layout").Structure };
+export type Spec = Record<Dim, number> & { previewRails?:{disabled?:boolean;inset:number;seam?:number;end:number}; hingeAxis?:import("./hinge-layout").HingeAxis; hingeSides?:import("./hinge-layout").HoleSide; bodyCuts?:import("./engineering-api").CabinetHole[]; model: Model; hinge: Hand; gauge?: number; frameGauge?:number; braceGauge?:number; structure?:import("./structure-layout").Structure };
 
 // AE side return in the cabinet XY section. The 45° leg folds back towards
 // the side wall. Its outer tangent is y = x - 10.5, terminating at x = 22.

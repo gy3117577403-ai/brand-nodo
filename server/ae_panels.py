@@ -28,7 +28,7 @@ def number(x, lo, hi):
 
 
 def options(raw):
-    need(isinstance(raw,dict) and raw.keys()-{"approved","braceRevision","strips"} == DEFAULT.keys(), MESSAGE)
+    need(isinstance(raw,dict) and raw.keys()-{"approved","braceRevision","strips","braceDisabled"} == DEFAULT.keys(), MESSAGE)
     b, lock, vents = (raw[k] for k in ("brace","lock","vents"))
     need(isinstance(b,dict) and b.keys()-{"seam"}==RULE["brace"].keys(), MESSAGE)
     need(isinstance(lock,dict) and lock.keys()-{"drive","keeper","followAssembly"}==RULE["lock"].keys(), MESSAGE)
@@ -65,6 +65,10 @@ def options(raw):
         need(not (v["model"]==5 and v["kit"]=="filter" and v["cut"]), "国产 9802 单独滤网不加工。")
         out["vents"].append(dict(v,x=number(v["x"],0,100),z=number(v["z"],0,100),bore=bore))
     # Hand selection owns the existing pair, never a second assembly or priced item.
+    if "braceDisabled" in raw:
+        need(type(raw["braceDisabled"]) is bool, MESSAGE)
+        if raw["braceDisabled"]:
+            out["braceDisabled"] = True
     if "strips" in raw:
         strips = raw["strips"]
         need(isinstance(strips,dict) and set(strips)=={"revision","rows"}
@@ -267,7 +271,8 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     cfg=core["config"].get("panels",DEFAULT)
     rule=core.get("doorBraceRule") or sheet.get("doorBraceRule")
     standard=rule or material_fittings.AE_PROFILE["doorBraceRule"]
-    if "braceRevision" in cfg:
+    enabled = not cfg.get("braceDisabled")
+    if enabled and "braceRevision" in cfg:
         scope = spec["model"] + (":" + spec.get("hinge", "") if spec["model"]=="AE-101" else "")
         need(rule and cfg["braceRevision"]==rule["revision"] and scope in rule["scopes"],
              "本柜未匹配弯角件装配规则，请重新核对柜型和版本。")
@@ -283,6 +288,10 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         brace.update(perUnit=rule["perLeaf"]*(2 if dual else 1),
                      first=(length-(count-1)*rule["pitch"])/2 if count else None,
                      revision=rule["revision"],endPending=rule["pending"])
+    # Preserve the setup and strip hole rows, never emit hardware for a
+    # suspended pair. Reactivating rechecks the current leaf and lock.
+    if not enabled:
+        brace.update(perUnit=0, count=0, first=None)
     inset=b["inset"]
     if "seam" in b:
         brace["seam"] = b["seam"]
@@ -295,7 +304,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         elif round(44+lock["keeper"]-5-lock["edge"],2)<=0:
             issues.append("锁舌未搭接试装锁扣")
         kits[f'MS813 中缝锁扣 {lock["keeper"]:g} mm（试装待核）']+=lock["count"]
-    if count<1 or right-inset<30:
+    if enabled and (count<1 or right-inset<30):
         issues.append("弯角件长度或左右间距不足")
     if lock["count"]==2 and not lock.get("followAssembly") and lock["top"]<=lock["bottom"]:
         issues.append("上锁应高于下锁")
@@ -313,7 +322,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
                                           and not r.get("depth") for r in sheet["rows"]):
         issues.append("请核对原锁杆用量，不自动套用新锁")
     existing=list(manual)
-    if b!=DEFAULT["brace"] or "braceRevision" in cfg:
+    if enabled and (b!=DEFAULT["brace"] or "braceRevision" in cfg):
         for hole in manual:
             if not hole["face"].startswith("door"):
                 continue
@@ -335,7 +344,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
     boxes=list(occupied_boxes(sheet,parts)) if cfg["vents"] or lock["kind"] in TEMPLATES else []
     foam=sheet["linkage"]["settings"]
     margin=max(18,foam.get("inset",17)+foam.get("radius",6) if foam.get("foam",True) else 0)
-    if "braceRevision" in cfg:
+    if enabled and "braceRevision" in cfg:
         # Check the outer foot against the inner edge of the existing rounded seal.
         # A tangent nominal envelope remains a trial, not clearance certification.
         side=min(inset,width-right)-standard["width"]/2
@@ -379,7 +388,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
                     _,y0,z0,_,y1,z1=post["bounds"]
                     if overlap(r,(spec["depth"]-y1,z0,spec["depth"]-y0,z1),.5):
                         return "与内门立柱重叠"
-        if leaf and any(x<cx+7 and X>cx-7 and z<h-b["end"]+3 and Z>b["end"]-3 for cx in (inset,right)):
+        if enabled and leaf and any(x<cx+7 and X>cx-7 and z<h-b["end"]+3 and Z>b["end"]-3 for cx in (inset,right)):
             return "与门内弯角件重叠"
         for side,a,c,t in pads:
             if face==side and overlap(r,(a-t,c-t,a+t,c+t)):
@@ -480,7 +489,7 @@ def plan(sheet, core, manual=(), locks=(), fixture=None, parts=()):
         if drive and face==door and overlap(rect,(u-r,v-r,u+r,v+r),.5):
             issues.append("通风件 "+str(n+1)+" 与 MS830 传动重叠")
         append(face,t["name"]+" · "+str(n+1),[u,v],[u-r,v-r,u+r,v+r],vent_cuts,idx in (2,5),True,enabled=row["cut"] and not (idx==5 and kit=="filter"))
-    strips = strip_layout(sheet,core,cfg["strips"],brace,manual,locks,groups,parts,drive,issues) if cfg.get("strips") else None
+    strips = strip_layout(sheet,core,cfg["strips"],brace,manual,locks,groups,parts,drive,issues) if enabled and cfg.get("strips") else None
     if issues:
         # Keep the drawing datums for editing but withhold the entire conflicting cut set.
         holes=[]
@@ -511,7 +520,7 @@ def describe(plan):
     pending=" 试装待核" if b.get("endPending") else ""
     location = (f'铰链侧 / 锁侧中线 {b["inset"]:g} / {b["seam"]:g}' if "seam" in b
                 else f'中线距门边 {b["inset"]:g}')
-    data=[f'弯角件 长 {b["length"]:g} · {location} · 端孔 Ø{b["endBore"]:g}{pending}']
+    data=["弯角件已停用"] if p.get("braceDisabled") else [f'弯角件 长 {b["length"]:g} · {location} · 端孔 Ø{b["endBore"]:g}{pending}']
     if plan.get("strips"):
         rail=plan["strips"]
         data.append(f'门安装条 {rail["length"]:g} mm · {rail["perUnit"]} 根 · 孔排 '+
@@ -582,6 +591,8 @@ def apply(payload, sheet, value, initial):
         need(initial or (hole_checks.model_only() and not work["issues"])," · ".join(work["issues"]) or "请技术岗核对顶板种焊位置，或改为仅定位。")
     elif work and work["check"] and "structureMachining" in params:
         params["structureMachining"]["topMarks"]=[[p["u"],p["v"]] for p in work["marks"]]
+    if "structureMachining" in params and data["config"].get("braceDisabled"):
+        params["structureMachining"]["braceDisabled"] = True
     if data["issues"] or data["pending"]:
         need(initial or (hole_checks.model_only() and not data["issues"])," · ".join(data["issues"]) or "请技术岗核对图纸孔组后再生成。")
         data["holes"]=[]
@@ -589,7 +600,8 @@ def apply(payload, sheet, value, initial):
     if "structureMachining" in params:
         if data.get("strips"):
             params["structureMachining"]["strips"]=dict(data["strips"],rule=value["doorStripRule"])
-        params["structureMachining"]["brace"]={k:data["brace"][k] for k in ("inset","end","seam") if k in data["brace"]}
+        if not data["config"].get("braceDisabled"):
+            params["structureMachining"]["brace"]={k:data["brace"][k] for k in ("inset","end","seam") if k in data["brace"]}
     if data["holes"] and not value["issues"]:
         params["fixingHoleIds"]=[h["id"] for h in data["holes"]]
         params["holes"]=openings.normalize([*params["holes"],*data["holes"]])

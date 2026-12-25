@@ -39,7 +39,7 @@ export const doorLayer = 1;
 export function lockAssembly({spec, mounts}: Plan, assets: Record<string, MeshData>, drawing?: Drawing) {
   // Use the same folded AE shell, hinges and leaf origins as the assembly
   // viewer, omitting unrelated project parts, cutouts and fabrication details.
-  const previewRails=spec.structure?.panels?.brace??lockRails(spec.model==="AE-202",
+  const previewRails=spec.structure?.panels?{...spec.structure.panels.brace,disabled:spec.structure.panels.config.braceDisabled}:lockRails(spec.model==="AE-202",
     kindOf(mounts.find(m=>kindOf(m)))??"",spec.structure?.lockBraceRule,spec.structure?.doorBraceRule);
   const {base, doors} = enclosure({...spec, previewRails, structure:undefined, bodyCuts:undefined});
   const {width} = panelSize(spec);

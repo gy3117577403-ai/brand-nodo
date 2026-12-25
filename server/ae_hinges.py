@@ -100,7 +100,9 @@ def plan(sheet, override=None, joint_rule=None):
             length = config.get("tubeLength", rule["defaultLength"])
             layout["joint"] = dict(rule=rule, length=length, manual="tubeLength" in config,
                                    perLeaf=int(n), endGap=round((rule["inside"]-length)/2, 2))
-    need("tubeLength" not in config or "joint" in layout,
+    # A stopped hinge has no joint. Keep its chosen tube length dormant in
+    # the draft so a later stock restore can use it again.
+    need(not (count or purchased) or "tubeLength" not in config or "joint" in layout,
          problem or "请核对铰链联动规则，已单独采购或独立定位的铰链管不能重复联动。")
     return layout
 
@@ -133,6 +135,8 @@ def apply(payload, sheet, override=None, *, initial=False):
         payload["materialBom"] = dict(payload["materialBom"], hingePlan=layout)
     payload["hingeSettings"] = dict(hingeTop=layout["top"], hingeBottom=layout["bottom"])
     payload["hingeSettings"].update({k:layout[k] for k in ("sides","middle") if k in layout})
+    if not layout["count"] and override and "tubeLength" in override:
+        payload["hingeSettings"]["tubeLength"] = override["tubeLength"]
     if layout.get("joint", {}).get("manual"):
         payload["hingeSettings"]["tubeLength"] = layout["joint"]["length"]
     if layout.get("confirmed"):

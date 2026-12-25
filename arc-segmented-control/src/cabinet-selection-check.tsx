@@ -2,6 +2,7 @@ import {trialFixings,type WallDirection} from "./fixing-layout";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {Focus, RotateCcw, Eye, AlertTriangle} from "lucide-react";
 import {planAssembly, assemblySide, type Plan} from "./assembly-layout";
+import {assemblyDelta} from "./assembly-guard";
 import {inspectCabinet} from "./cabinet-review";
 import {useAssemblyMeshes} from "./fitting-data";
 import {FittingStage} from "./fitting-stage";
@@ -27,6 +28,7 @@ import {braceId,braceChoice,changeBrace,type BraceEdit} from "./cabinet-brace";
 import {bottomChoices,changeBottom,isBottomId,measureBottom} from "./cabinet-entry-standard";
 import {adapted,loadAdaptations,type Directory} from "./mount-directory-data";
 import {measureRoof} from "./cabinet-measure";
+import {stockRecovery,restoreStock} from "./assembly-relations";
 import {difference,isLock} from "./assembly-choices";
 import {tubeId,pinId} from "./assembly-structure";
 import {liftIds,purchasePatch,stayIds,stayPositions,type LiftSide} from "./purchase-selection";
@@ -59,7 +61,18 @@ function choicesFor(current:Catalog,d:CabinetDraft,kind:ModelKind,roofMount:Pick
     // Keep the full model inventory for dependent geometry. Only the offered
     // candidates are gated, including replacements in the detail panel.
     const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount,current.wallRule)
-      .filter(e=>!ae||!!e.installed||adapted(book!,e.p,scope)&&!book!.adaptations![e.p.id].linked);
+      .filter(e=>{
+        if(!ae||e.installed)return true;
+        const recovery=!replaceId&&current.sheet&&stockRecovery(current.sheet,d,e.p);
+        if(recovery){
+          e.recovery=recovery;
+          e.state="可试装";
+          e.reason="";
+          e.hint="恢复本柜标配";
+          return true;
+        }
+        return adapted(book!,e.p,scope)&&!book!.adaptations![e.p.id].linked;
+      });
     const seed=(e:CabinetEntry)=>withPreference(e,book,scope,current.records);
     if(ae){controlChoices(list,d,current.sheet,book!,scope,current.records,replaceId);list.forEach(seed);}
     const index=list.findIndex(e=>e.category===bottom[0]?.category);
@@ -171,11 +184,11 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
       return {...e,proof:!book&&!failed&&!e.plate&&!e.strip&&!e.brace&&!e.foam&&!e.bottom?proof("unknown","","…"):value};
     });
   },[entries,book,failed,d.model,d.doorHinge]);
-  return {entries,annotated,failed,reload,records:current?.records,sheet:purchase?current?.sheet:undefined,error,retry};
+  return {entries,annotated,failed,reload,records:current?.records,previous:current?.sheet,sheet:purchase?current?.sheet:undefined,error,retry};
 }
 
 export type Change = Partial<CabinetDraft>;
-export type TestInput={liftSide?:LiftSide;stayPoints?:string[];plateEdit?:import("./structure-layout").Core;stripRows?:number[][];wallDirection?:WallDirection;jointTube?:25|21.2|"auto";restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;baseline?:Sheet};
+export type TestInput={liftSide?:LiftSide;stayPoints?:string[];plateEdit?:import("./structure-layout").Core;stripRows?:number[][];wallDirection?:WallDirection;jointTube?:25|21.2|"auto";restoreFoam?:boolean;braceEdit?:BraceEdit;spaceOnly?:boolean;postDraft?:CabinetDraft["fixingSettings"];entry:CabinetEntry;qty:number;replaceId?:string;records:PriceRecord[];source:PickProject;previous?:Sheet;baseline?:Sheet};
 type Result={swing?:{limit:number;warning:string};change:Change;sheet:Sheet;plan:Plan;problems:string[];advice:string[];conflicts:string[];roof?:RoofRules};
 export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:CabinetDraft,change:Change,input:TestInput):Result {
   const {entry:{p},qty,records}=input;
@@ -189,6 +202,8 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   const installed=plan.mounts.filter(m=>input.entry.joint?m.hardware==="hinge":m.material.id===p.id);
   if(input.spaceOnly)return {sheet,plan,change:{},problems:[],conflicts:[],advice:[]};
   const {notes,swing}=inspectCabinet(sheet,plan,manual);
+  const previous=input.previous??input.baseline;
+  const delta=assemblyDelta(previous,input.source.draft,sheet,after,records,notes);
   const problems=new Set<string>(sheet.trialIssues);
   const hinges=sheet.hingePlan;
   const tubeOver=input.baseline && hinges && hinges.tubeCount>hinges.count;
@@ -359,7 +374,11 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   }
   for(const n of notes){
     if(n.fit&&after.fitReview?.[n.fit.key])continue;
+    // Missing hardware on another assembly is not a prerequisite for this
+    // part. Its own model, quantity, rule and mounts are validated above.
+    if(n.level==="缺项"&&!n.target&&!n.text.startsWith(p.name+" · "))continue;
     if(n.level==="干涉"||n.level==="缺项"){
+      if(delta.existing.has(n.text))continue;
       if(innerCodes.includes(p.code)&&n.contact?.inner!=null&&n.text.includes("短折边")){
         problems.add("内门开至约 "+n.contact.inner+"° 时与"+n.contact.label.replace(/^内门与/,"")+"干涉");
       }else if(!tubeOver||!/(铰链管|采购管).*超过铰链数量/.test(n.text))problems.add(n.text);
@@ -386,9 +405,13 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       for(const text of problems)if(text.endsWith(" · "+message))problems.delete(text);
     }
   }
+  if(previous){
+    for(const issue of delta.existing)problems.delete(issue);
+    for(const issue of delta.added)problems.add(issue.text);
+  }
   if(input.entry.brace){
     const lockIssues=(sheet.lockPlan??[]).filter(lock=>lock.issue?.includes("与门内加强件重叠"));
-    if(lockIssues.length){
+    if(lockIssues.length&&lockIssues.some(l=>!delta.existing.has(l.issue!))){
       for(const text of problems)if(text==="与门内加强件重叠"||lockIssues.some(lock=>
         text===lock.kind+" · 与弯角件重叠"||text.startsWith(lock.kind+" ")&&text.endsWith(" · 与门内加强件重叠")))problems.delete(text);
       for(const lock of lockIssues)problems.add(lock.kind+" 与弯角件重叠，请调整弯角件边距。");
@@ -416,6 +439,9 @@ async function check(input:TestInput,signal:AbortSignal) {
   if(input.spaceOnly){
     if(draft.model!=="AE-202"||!innerCodes.includes(entry.p.code))throw Error("请重新核对柜型。");
     change={};
+  }else if(entry.recovery){
+    if(!input.previous||entry.recovery.quantity!==qty)throw Error("请重新核对标配用量。");
+    change=restoreStock(input.previous,draft,entry.p);
   }else if(entry.control){
     change=changeControl(draft,entry.control,true);
   }else if(entry.p.kind==="auxiliary"){

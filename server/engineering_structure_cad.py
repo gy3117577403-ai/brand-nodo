@@ -201,6 +201,8 @@ def models(module):
         if not plan(p):
             return base
         members = [i for i in base if not i.startswith(("stud_", "earth_"))]
+        if plan(p).get("braceDisabled"):
+            members = [i for i in members if not i.startswith("brace_")]
         members.extend(f"stud_{i}" for i in range(len(plan(p)["studs"])))
         members.extend(f"earth_{i}" for i in range(len(grounds(p))))
         return members + [f"strip_{i}" for i,_ in enumerate(plan(p).get("strips",{}).get("points",()))]
@@ -214,6 +216,8 @@ def models(module):
         ts = thicknesses(p)
         wrap = ts["wrap"]
         wanted = set(part_ids(p) if only is None else only)
+        if plan(p).get("braceDisabled"):
+            wanted = {i for i in wanted if not i.startswith(("brace_", "strip_"))}
         basic = {i for i in wanted if i != "mount" and not i.startswith(("stud_", "earth_", "strip_"))}
         b = brace_spec(p)
         braces = sorted(i for i in basic if b and i.startswith("brace_"))
@@ -330,11 +334,12 @@ def modular(module):
     original = module.keys
     def keys(p, include_schedule=True):
         strips=(plan(p) or {}).get("strips")
-        if strips or (plan(p) or {}).get("earthPoints"):
+        if strips or (plan(p) or {}).get("earthPoints") or (plan(p) or {}).get("braceDisabled"):
             # The stock dependency table only knows two earth studs.
             base=dict(plan(p))
             base.pop("strips",None)
             base.pop("earthPoints",None)
+            base.pop("braceDisabled",None)
             out=original(dict(p,structureMachining=base),include_schedule)
         else:
             out = original(p,include_schedule)
@@ -368,7 +373,19 @@ def modular(module):
         if plan(p).get("bottomMarks"):
             for target in (out["cuts"],drawings):
                 target["bottom"]=digest([target["bottom"],"entry-weld",plan(p)["bottomMarks"]])
-        if brace_spec(p):
+        if plan(p).get("braceDisabled"):
+            for key in list(parts):
+                if key.startswith("brace_"):
+                    parts.pop(key)
+                    out["placements"].pop(key, None)
+            out["projections"].pop("brace", None)
+            out["cuts"].pop("brace", None)
+            for name in ("brace", "formed_brace"):
+                drawings.pop(name, None)
+            for name in ("door_weld", "door_right_weld"):
+                if name in drawings:
+                    drawings[name]=digest([drawings[name],"no-braces"])
+        elif brace_spec(p):
             for key in parts:
                 if key.startswith("brace_"):
                     parts[key] = digest([parts[key],"end-hole-6",brace_spec(p)])

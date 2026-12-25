@@ -50,6 +50,7 @@ export type Sheet = Omit<Draft, "steps"> & {
   mountPrevious?:MountOffer[];
   fitFindings?:import("./fit-check").Gap[];
   holeFindings?:import("./hole-policy").Finding[];
+  stockChoices?:Pick<BomRow,"id"|"name"|"code"|"perUnit"|"unit"|"modelVersion">[];
   assemblyChanges?:(import("./engineering-api").AssemblyAction & {slot:string;label:string})[];
   lockBraceRule?:import("./door-brace").LockBraceRule;
   structurePlan?:import("./structure-layout").Structure;

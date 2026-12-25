@@ -174,7 +174,7 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
       plate(group, [s ? w-17 : 17, t+3, h/2], [8,6,h-28], dark, .14);
       plate(group, [w/2, t+3, s ? h-17 : 17], [w-32,6,8], dark, .14);
     }
-    if(spec.structure?.panels)continue;
+    if(spec.structure?.panels||spec.previewRails?.disabled)continue;
     const rails=spec.previewRails;
     const inset=Boolean(s)===(hand==="left") ? rails?.seam??(spec.model==="AE-202"?66:31) : rails?.inset??31;
     const rx = s ? w-inset : inset;
@@ -233,6 +233,7 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     // A saved cabinet can be the background of a changed draft. Render the
     // current plan once on its door pivot, never both it and the archived strip.
     if(spec.structure?.panels&&part.id?.startsWith("strip_"))continue;
+    if(spec.structure?.panels?.config.braceDisabled&&part.id?.startsWith("brace_"))continue;
     if (!part.vertices || !part.triangles || part.accessoryId || part.trialFit) continue;
     const hand = part.group === "door_right" ? "right" : part.group === "door" ? (spec.model === "AE-101" ? spec.hinge : "left") : undefined;
     const door = hand && doors[hand];

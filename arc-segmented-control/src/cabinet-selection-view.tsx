@@ -69,7 +69,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
     ? {hold:"新版就绪，完成选配后更新"}
     : {view:{id:project,kind,page,query,group,replace}});
   const purchase=kind==="auxiliary";
-  const {entries,annotated,failed,reload,records,sheet,error,retry}=useCabinetDirectory(source,kind,visible,replace);
+  const {entries,annotated,failed,reload,records,sheet,previous:priorSheet,error,retry}=useCabinetDirectory(source,kind,visible,replace);
   const current=entries.find(e=>e.p.id===detail);
   const review=annotated.find(e=>e.p.id===detail)?.proof;
   const selected=entries.find(e=>e.p.id===selection);
@@ -98,8 +98,8 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
   const railEdit=useMemo(()=>selected&&rails[selected.p.code]&&!quantityIssue?
     railSettings(selected.p.code,qty,draft,sheet,postDraft):undefined,[selected,qty,quantityIssue,draft,sheet,postDraft]);
   const input=useMemo(()=>visible && staged && testing && selected && !quantityIssue && records
-    ?{entry:selected,liftSide,stayPoints,plateEdit,stripRows:activeRows,wallDirection,qty,replaceId:replace,records,source:{project,draft},baseline:sheet,postDraft:railEdit??postDraft,jointTube,restoreFoam,braceEdit:validBrace}:undefined,
-    [visible,staged,testing,selected,liftSide,stayPoints,plateEdit,activeRows,wallDirection,quantityIssue,qty,replace,records,project,draft,sheet,postDraft,railEdit,validBrace,jointTube,restoreFoam]);
+    ?{entry:selected,liftSide,stayPoints,plateEdit,stripRows:activeRows,wallDirection,qty,replaceId:replace,records,source:{project,draft},previous:priorSheet,baseline:sheet,postDraft:railEdit??postDraft,jointTube,restoreFoam,braceEdit:validBrace}:undefined,
+    [visible,staged,testing,selected,liftSide,stayPoints,plateEdit,activeRows,wallDirection,quantityIssue,qty,replace,records,project,draft,sheet,priorSheet,postDraft,railEdit,validBrace,jointTube,restoreFoam]);
   const space=useMemo(()=>visible&&draft.model==="AE-202"&&current?.p.code===inner.codes.leaf&&records?
     {entry:current,qty:0,spaceOnly:true,records,source:{draft,project}}:undefined,[visible,current,records,draft,project]);
   const test=useCabinetCheck(space??input);

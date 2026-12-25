@@ -33,7 +33,7 @@ export function transmission(lock:Lock,height:number){
   }
   return {upper:rod(1,height-d.upper),lower:rod(-1,d.lower),stroke:d.stroke};
 }
-export type PanelSettings={strips?:import("./door-strip").StripConfig;braceRevision?:number;brace:typeof drawings.brace & {seam?:number};lock:Lock;vents:Vent[];approved?:string};
+export type PanelSettings={braceDisabled?:boolean;strips?:import("./door-strip").StripConfig;braceRevision?:number;brace:typeof drawings.brace & {seam?:number};lock:Lock;vents:Vent[];approved?:string};
 export type PanelPlan={strips?:import("./door-strip").StripPlan;config:PanelSettings;brace:{seam?:number;length:number;count:number;inset:number;end:number;endBore:number;perUnit?:number;first?:number|null;endPending?:boolean;revision?:number};
   groups:{face:Face;name:string;at:number[];bounds:number[];ids:string[];issue:string}[];holes:CabinetHole[];
   kits:{name:string;perUnit:number;unit:string}[];issues:string[];check:string;pending:string[]};
@@ -116,10 +116,10 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
   const edge=cfg?.foam?Math.max(18,cfg.inset+cfg.radius):18;
   if(lock.keeper&&s.model!=="AE-202")faults.push("中缝锁扣仅适用于双门");
   if(keepers(s,lock).some(p=>p.engagement<=0))faults.push("锁舌未搭接试装锁扣");
-  if(inside-inset<30||!brace.count)faults.push("请减小弯角件边距");
+  if(!p.braceDisabled&&(inside-inset<30||!brace.count))faults.push("请减小弯角件边距");
   if(lock.count===2&&lock.top<=lock.bottom)faults.push("上锁应高于下锁");
   const existing=[...manual,...sheet.fixingPlan?.holes??[]];
-  const hitsBrace=(x:number,y:number,a:number,b:number)=>y+b>end-3&&y-b<h-end+3&&[inset,inside].some(t=>Math.abs(x-t)<a+7);
+  const hitsBrace=(x:number,y:number,a:number,b:number)=>!p.braceDisabled&&y+b>end-3&&y-b<h-end+3&&[inset,inside].some(t=>Math.abs(x-t)<a+7);
   function check(g:Group){
     const {u,v,a,b,face:f}=g,leaf=f.startsWith("door"),{width,height}=span(s,f);
     const near=(x:number,y:number,l:number,t=l)=>Math.abs(u-x)<a+l+.5&&Math.abs(v-y)<b+t+.5;
@@ -189,7 +189,7 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
     const big=k==="MS821",small=k==="MS813";
     const frame=small&&s.model==="AE-202"&&(stockRow?!!stockRow.frame:lock.count===2&&!lock.keeper);
     const endGap=i?v:h-v;
-    const issue=(big||small)&&Math.abs(u-inside)<=(big?24.7:21)?"与弯角件重叠":
+    const issue=!p.braceDisabled&&(big||small)&&Math.abs(u-inside)<=(big?24.7:21)?"与弯角件重叠":
       small&&(frame?(endGap<41||endGap>=63):s.model==="AE-101"?(lock.edge<41.5||lock.edge>=63.5):lock.edge>=54)?"请核对锁舌搭接":"";
     add({id,face,u,v:v-(k==="MS830"?32:k==="MS713-C"?27.5:0),a,b:small?17.5:big?58.5:k==="MS830"?92:k==="MS713-C"?42.5:10.05,
       name:lock.count===2?(i?"下锁":"上锁"):k,holes:lock.cut?cuts:[],issue,review:lock.cut&&(special||small&&s.model==="AE-202")});

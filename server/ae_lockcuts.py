@@ -192,7 +192,7 @@ def locate(sheet, key, kind, size, rule, frame=None):
     brace = ae_panels.brace_position(sheet, ae_panels.selected(sheet))
     inset = brace["inset"]
     latch = brace.get("seam", inset+(35 if dual else 0))
-    if abs(edge-latch) <= 8+radius or abs(width-edge-inset) <= 8+radius:
+    if not ae_panels.selected(sheet).get("braceDisabled") and (abs(edge-latch) <= 8+radius or abs(width-edge-inset) <= 8+radius):
         checks.append("与门内加强件重叠")
     meeting = (cfg.get("foamRule") or {}).get("meeting") if dual and right else None
     half = (9.25 if big else 10.6) + allowance

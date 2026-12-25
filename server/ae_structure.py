@@ -379,6 +379,8 @@ def verify_mesh(model, params):
         if gauge and "width" in params:
             right = face == "right"
             check(a[0],params["width"]-gauge-14 if right else gauge)
+    if plan.get("braceDisabled") and any(k.startswith(("strip_", "brace_")) for k in parts):
+        raise ValueError("停用弯角件后仍有弯角件或门安装条。")
     if plan.get("brace"):
         dual=params["configuration"]["kind"]=="double"
         b=plan["brace"]

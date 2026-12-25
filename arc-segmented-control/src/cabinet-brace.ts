@@ -20,7 +20,7 @@ const part=(model:string,h:number,pos:BracePosition,r:DoorBraceRule)=>{
 };
 
 export function pickedBrace(model:string,h:number,panels?:PanelSettings,r=braceStandard):CabinetPart|undefined{
-  if(!panels?.braceRevision)return;
+  if(!panels?.braceRevision||panels.braceDisabled)return;
   return {...part(model,h,panels.brace,r),kind:"accessory",origin:"engineering",state:"placeable",
     partId:null,note:"随外门板焊接",version:panels.braceRevision};
 }
@@ -29,7 +29,7 @@ export function braceChoice(rule:DoorBraceRule|undefined,d:CabinetDraft,replace?
   if(!rule||replace&&replace!==braceId)return;
   const scope=d.model==="AE-101"?d.model+":"+d.doorHinge:d.model;
   if(!rule.scopes.includes(scope))return;
-  const panels=d.fixingSettings?.structure?.panels;
+  const panels=d.fixingSettings?.structure?.panels??sheet?.structurePlan?.panels?.config;
   const dual=d.model==="AE-202",lock=sheet?.lockPlan?.[0]?.kind;
   const linked=sheet?.structurePlan?.lockBraceRule??sheet?.lockBraceRule;
   const standard=lock&&linked?lockRails(dual,lock,linked,rule):undefined;
@@ -40,8 +40,8 @@ export function braceChoice(rule:DoorBraceRule|undefined,d:CabinetDraft,replace?
   const p={...item,kind:"accessory" as const,modelCode:rule.code,category,measure:"",price:null,basis:"参考价" as const,
     note:"",revision:rule.revision,effectiveFrom:"",modelStatus:"",meshUrl:null,imageUrl:null,image2x:null,selectable:true,editable:false};
   return {p,category,brace:{rule,position,manual,count,...standard?{standard}:{}},caption:"门板加强件 外门板焊接 弯角件",sort:0,
-    installed:{perUnit:count,unit:p.unit,version:panels?.braceRevision??rule.revision},
-    state:manual?"已装配":"已标配",reason:""};
+    installed:panels?.braceDisabled?undefined:{perUnit:count,unit:p.unit,version:panels?.braceRevision??rule.revision},
+    state:panels?.braceDisabled?"可试装":manual?"已装配":"已标配",reason:""};
 }
 
 export function changeBrace(d:CabinetDraft,item:BraceChoice,edit?:BraceEdit){
@@ -53,6 +53,7 @@ export function changeBrace(d:CabinetDraft,item:BraceChoice,edit?:BraceEdit){
   const auto=item.standard&&pos.inset===item.standard.inset&&pos.seam===item.standard.seam;
   const brace=auto?{inset:item.rule.inset,end:pos.end}:{...pos};
   const panels:PanelSettings={...previous,brace};
+  delete panels.braceDisabled;
   if(brace.inset!==previous.brace.inset||brace.seam!==previous.brace.seam||brace.end!==previous.brace.end)delete panels.approved;
   if(edit?.restore)delete panels.braceRevision;
   else panels.braceRevision=item.rule.revision;

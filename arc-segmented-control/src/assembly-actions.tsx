@@ -5,6 +5,8 @@ import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {Button} from "./arc/button/button";
 import {previewAssembly,type CabinetDraft} from "./engineering-api";
 import {defaultFixing} from "./fixing-layout";
+import {editConflict} from "./assembly-guard";
+import {setBraces,toggleFoam} from "./assembly-relations";
 import {trialLockPatch} from "./purchase-selection";
 import {trialId} from "./fitting-layout";
 import {isDrawingLock,type LockOption} from "./assembly-locks";
@@ -22,12 +24,12 @@ export type Operation=
   |{type:"lifter";index:number;name:string}
   |{type:"vent";index:number;name:string}
   |{type:"lock";variant?:string}
-  |{type:"reset"|"foam"|"stock"|"noLock"}
+  |{type:"reset"|"foam"|"brace"|"stock"|"noLock"}
   |{type:"remove"|"quantity"|"replace";row:BomRow;alternatives?:PriceRecord[]}
   |{type:"restore";entry:Removal};
 import {trialFixings} from "./fixing-layout";
 const titles={detach:"删除自选件",lifter:"删除门提升器",stay:"删除门限位器",lock:"选择门锁",vent:"删除通风件",noLock:"删除图纸锁",remove:"删除装配件",quantity:"调整数量",replace:"更换装配件",
-  restore:"恢复此项",reset:"恢复整柜标配",foam:"发泡条",stock:"恢复标配门锁"};
+  restore:"恢复此项",reset:"恢复整柜标配",brace:"恢复弯角件",foam:"发泡条",stock:"恢复标配门锁"};
 
 export function AssemblyActions({editor,action,sheet,records,variants,select,close,onDeleted,restoreLockFocus}:{
   editor:CabinetEditor;action:Operation;sheet:Sheet;records:PriceRecord[];variants:LockOption[];
@@ -58,6 +60,8 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
       }
       case "stay":{
         const core=sheet.structurePlan!,cfg=core.controls?.config??d.fixingSettings?.structure?.controls??core.config.controls;
+        const structure=action.restore&&core.panels?.config.braceDisabled?
+          setBraces(d,sheet,true).fixingSettings.structure:core.config;
         const {index,end,restore}=action;
         if(!cfg||!cfg.leaves[index]||stayEnds(cfg.leaves[index]).includes(end)===!!restore)return;
         const controls={...cfg,approved:undefined,leaves:cfg.leaves.map((l,i)=>i===index?setStayEnd(l,end,!!restore,sheet.stayRule):l)};
@@ -65,7 +69,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
         const hand=sheet.fixingPlan?.innerDoor?.config;
         const keepInner=hand&&!restore&&!controls.leaves.some(l=>l.stopR1)&&!d.fixingSettings?.innerDoor;
         return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),
-          ...(keepInner?{innerDoor:hand}:{}),structure:{...core.config,controls}}};
+          ...(keepInner?{innerDoor:hand}:{}),structure:{...structure,controls}}};
       }
       case "vent":{
         const core=sheet.structurePlan!;
@@ -75,11 +79,8 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
           structure:{...core.config,panels}}};
       }
       case "stock":return lockPatch(sheet,d,"stock");
-      case "foam":{
-        const assemblyOptions={...d.assemblyOptions,foam:!foam};
-        delete assemblyOptions.foamRevision;
-        return {assemblyOptions};
-      }
+      case "foam":return toggleFoam(d,!foam);
+      case "brace":return setBraces(d,sheet,true);
       case "lock":{
         if(variant?.kind==="trial")return variant.article&&trialLockPatch(d,sheet,variant.article);
         if(variant)return lockPatch(sheet,d,variant.kind,variant.count,undefined,variant.article);
@@ -95,22 +96,23 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
     }
   }
   const patch=plan();
-  const [preview,setPreview]=useState<{key:string;sheet?:Sheet;error?:string}>();
+  const [preview,setPreview]=useState<{key:string;sheet?:Sheet;error?:string;conflict?:string}>();
   const [attempt,retry]=useState(0);
   const key=JSON.stringify([editor.project,d,patch,attempt]);
   useEffect(()=>{
     if(!patch)return;
     const controller=new AbortController(),{signal}=controller;
     const timer=setTimeout(()=>previewAssembly(editor.project,{...d,...patch},signal)
-      .then(sheet=>{if(!signal.aborted)setPreview({key,sheet});})
+      .then(after=>{
+        if(!signal.aborted)setPreview({key,sheet:after,conflict:editConflict(sheet,d,after,{...d,...patch},records)});
+      })
       .catch(err=>{if(!signal.aborted)setPreview({key,error:err.message||"暂时无法核对，请重试"});}),140);
     return ()=>{clearTimeout(timer);controller.abort();};
   },[key]);
   const result=preview?.key===key?preview:undefined;
   const after=result?.sheet,delta=after?difference(sheet,after):[];
   const stayConflict=action.type==="stay"&&action.restore&&sheet.fixingPlan?.innerDoor?"请先移除内门组件，再恢复门限位器。":"";
-  const problem=stayConflict||result?.error||after?.warnings.find(w=>!deleting||!sheet.warnings.includes(w))||
-    (!deleting||after?.hingePlan?.issue!==sheet.hingePlan?.issue?after?.hingePlan?.issue:undefined);
+  const problem=stayConflict||result?.error||result?.conflict;
   const risk=(deleting&&(after?.warnings[0]||after?.hingePlan?.issue))||after?.lockPlan?.find(l=>l.issue)?.issue||
     (after?.lockPlan?.some(l=>l.check&&!l.confirmed)?"双门小方锁须由技术岗逐把核对锁舌搭接。":"")||
     after?.structurePlan?.panels?.issues[0]||
@@ -182,7 +184,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
           }
           editor.apply(patch);close();
         }}>
-          {deleting?"确认删除":type==="reset"||type==="restore"||type==="stock"||type==="stay"?"确认恢复":"应用到本柜"}
+          {deleting?"确认删除":type==="reset"||type==="brace"||type==="restore"||type==="stock"||type==="stay"?"确认恢复":"应用到本柜"}
         </Button></footer>
     </DialogContent>
   </Dialog>;

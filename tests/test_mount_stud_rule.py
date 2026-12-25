@@ -26,6 +26,40 @@ class StudRuleTests(unittest.TestCase):
             self.db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,'0','','',1,0)",
                             (self.company,"plate","accessory",json.dumps(plate)))
 
+    def test_suspending_braces_keeps_strip_rows_but_emits_no_metal(self):
+        import ae_panels
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            rules.register_door_brace(self.db, self.company, "test", "2026-12-23")
+            rule = rules.register_door_strip(self.db, self.company, "test", "2026-12-23")
+        for hand in ("left", "right", "both"):
+            dual = hand == "both"
+            spec = dict(fixture.SPEC, model="AE-202" if dual else "AE-101", hinge=hand,
+                        width=1000 if dual else 600, height=800, door="double" if dual else "single")
+            sheet = self.lib.sheet(spec=spec, price=False)
+            core = sheet["structurePlan"]
+            rows = [[-3, 5], [6]] if dual else [[-3, 5]]
+            saved = dict(ae_panels.DEFAULT, braceDisabled=True,
+                         strips=dict(revision=rule["revision"], rows=rows))
+            core["config"]["panels"] = ae_panels.options(saved)
+            original = ae_panels.plan(sheet, core)
+            self.assertNotIn("strips", original)
+            self.assertEqual(original["brace"]["perUnit"], 0)
+            self.assertEqual(original["config"]["strips"]["rows"], rows)
+            payload = dict(parameters=dict(holes=[], structureMachining={}))
+            ae_panels.apply(payload, sheet, core, True)
+            machining = payload["parameters"]["structureMachining"]
+            self.assertTrue(machining["braceDisabled"])
+            self.assertNotIn("strips", machining)
+            self.assertNotIn("brace", machining)
+            core["config"]["panels"].pop("braceDisabled")
+            restored = ae_panels.plan(sheet, core)
+            self.assertEqual(restored["brace"]["perUnit"], 4 if dual else 2)
+            self.assertEqual([p["step"] for p in restored["strips"]["points"]], sum(rows, []))
+            self.assertEqual([p["row"] for p in restored["strips"]["points"]], [14+i for i in sum(rows, [])])
+            with self.assertRaises(Problem):
+                ae_panels.options(dict(saved, braceDisabled=1))
+
     def test_horizontal_strip_uses_real_brace_columns_and_one_row_per_leaf(self):
         import ae_panels
         with self.db:

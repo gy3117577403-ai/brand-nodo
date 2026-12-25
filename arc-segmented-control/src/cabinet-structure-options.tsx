@@ -6,6 +6,7 @@ import {useDirectChoice,type DirectSource} from "./cabinet-direct-choice";
 import {Accordion} from "./arc/accordion/accordion";
 import {lockSet,rootsOf} from "./assembly-choices";
 import {structureItems,tubeId,pinId,braceId,stripId} from "./assembly-structure";
+import {automaticChild} from "./assembly-relations";
 import {foamId} from "./cabinet-foam";
 import {plateId} from "./cabinet-plate";
 import {useStructureChoices} from "./cabinet-selection-check";
@@ -109,13 +110,13 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
         count:n,unit:n===2&&foam.meeting?.rightOpen?(foam.meeting.leftOpen?"条":"道"):"圈"});
     }
     for(const r of rootsOf(sheet)){
-      if(r.lockFollower||r.innerFollower||r.mountLink||r.rod||r.code===plateCode||
+      if(automaticChild(r)||r.code===plateCode||
         innerCodes.includes(r.code)&&r.code!==inner.codes.leaf&&items.some(p=>p.code===inner.codes.leaf))continue;
       put({id:r.id,code:r.code,name:r.name,stock:r.standard&&r.source!=="替换",replaced:r.source==="替换",target:r.fitting?trialId(r.id,0):"row/"+r.id,count:r.perUnit,unit:r.unit});
     }
   }
   for(const p of [...items,...extrasById]){
-    if(p.id===tubeId||p.code===plateCode||innerCodes.includes(p.code)&&p.code!==inner.codes.leaf||rows.has(p.id)||sheet?.rows.some(r=>r.id===p.id&&r.depth))continue;
+    if(p.id===tubeId||p.code===plateCode||innerCodes.includes(p.code)&&p.code!==inner.codes.leaf||rows.has(p.id)||sheet?.rows.some(r=>r.id===p.id&&automaticChild(r)))continue;
     if(p.id===foamId&&source?.draft.assemblyOptions?.foam===false)continue;
     const target=p.id.startsWith("control/")||p.id===foamId?p.id:isBottomId(p.id)?"entry":undefined;
     put({id:p.id,code:p.code,name:p.name,count:p.perUnit,unit:p.unit,target,part:p});
@@ -127,8 +128,8 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
     const p=e.p,a=e.installed;
     const controls=sheet?.structurePlan?.controls;
     if(!a&&p.code===kit.lamp&&controls?.config.light.enabled&&controls.config.light.mount==="weld"&&!controls.support?.reuse)continue;
-    if((p.kind!=="accessory"&&p.kind!=="auxiliary")||e.joint||e.row?.lockFollower||e.row?.innerFollower||
-       e.row?.mountLink||e.row?.rod||p.code===plateCode||innerCodes.includes(p.code)&&p.code!==inner.codes.leaf)continue;
+    if((p.kind!=="accessory"&&p.kind!=="auxiliary")||e.joint||(e.row&&automaticChild(e.row))||
+       p.code===plateCode||innerCodes.includes(p.code)&&p.code!==inner.codes.leaf)continue;
     const spaceOnly=p.code===inner.codes.leaf&&dual;
     if(!a&&!spaceOnly&&!["可试装","互斥","缺少配套","尺寸不符"].includes(e.state))continue;
     const reason=a?undefined:spaceOnly?"双开门仅可核对内门安装空间":
@@ -146,7 +147,7 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
     const target=e.control?.ids[0]??existing?.id??(e.bottom?"entry":e.foam?foamId:e.plate||e.strip||e.brace?p.id:trialId(p.id,0));
     const name=e.control?(e.control.item==="light"?"照明灯":"行程开关"):e.category==="门限位器"?"门限位器 2519.000":e.wall?.part.name??existing?.name??p.name;
     put({id,reason,name,code:p.code,search:e.category+" "+p.specification+" "+e.caption,
-      target:a?target:undefined,count:a?.perUnit,unit:prev?.unit??a?.unit,entry:e,replaced:prev?.replaced,stock:e.state==="已标配"||e.origin==="柜型标配"||(!e.origin&&prev?.stock)});
+      target:a?target:undefined,count:a?.perUnit,unit:prev?.unit??a?.unit,entry:e,replaced:prev?.replaced,stock:!!e.recovery||!!e.foam&&!e.foam.manual||!!e.brace&&!e.brace.manual||e.state==="已标配"||e.origin==="柜型标配"||(!e.origin&&prev?.stock)});
   }
   return [...rows.values()].sort((a,b)=>priority(a)-priority(b)||(order.get(a.id)??0)-(order.get(b.id)??0));
 }
@@ -186,8 +187,9 @@ export function StructureOptions(props:Props){
     const current=!!o.target&&(active===o.target||active.startsWith(o.target+"#")||
       o.target===trialId(o.id,0)&&active.startsWith(o.id+"/"));
     const e=o.entry;
-    const structural=!!(e?.plate||e?.brace||!e&&o.id.startsWith("structure/")&&o.id!==stripId);
-    const manual=e?.plate?.manual||e?.brace?.manual;
+    const structural=!!(e?.plate||!e&&o.id.startsWith("structure/")&&o.id!==stripId);
+    const manual=added&&(e?.plate?.manual||e?.brace?.manual);
+    const needsBraces=(e?.strip||e?.stay)&&visibleSheet?.structurePlan?.panels?.config.braceDisabled;
     const key=options?familyName:o.id;
     const choosing=!!busy&&(busy===o.id||options?.some(v=>v.id===busy));
     const preview=e&&source&&(!o.reason||o.code===inner.codes.leaf&&source.draft.model==="AE-202");
@@ -221,10 +223,12 @@ export function StructureOptions(props:Props){
             if(added)toggle(next.id,false,next.entry,familyName==="资料盒"?o.id:undefined);
           }}/>}
         {manual&&<button type="button" className="ae-reset" disabled={locked}
-          onClick={()=>toggle(o.id,true,e)}>恢复标配</button>}
+          onClick={()=>toggle(o.id,true,e,undefined,true)}>恢复标配</button>}
         {!options&&!manual&&(o.stock||o.replaced||o.linked)&&<small>{o.linked?"随灯联动":o.replaced?"已更换":"标配"}</small>}
         {added&&<b>{o.count} {o.unit||"件"}</b>}
-        {!added&&!options&&!o.reason&&<ChevronRight size={13} aria-hidden="true"/>}
+        {needsBraces&&<small>同时恢复弯角件</small>}
+        {e?.recovery&&<b>{e.recovery.quantity} {e.p.unit||"件"}</b>}
+        {!added&&!options&&!o.reason&&!e?.recovery&&!needsBraces&&!o.stock&&<ChevronRight size={13} aria-hidden="true"/>}
       </div>
       {o.reason&&<small className="ae-reason">{o.reason}</small>}
       {added&&o.code===inner.codes.leaf&&visibleSheet?.rows.filter(r=>innerCodes.includes(r.code)&&r.code!==inner.codes.leaf).map(r=>
@@ -245,6 +249,7 @@ export function StructureOptions(props:Props){
       if(installed.length>1)return matches(o)?row(o):null;
       if(choices[0]!==o||!choices.some(matches))return null;
       const selected=installed[0]??choices.find(v=>matches(v)&&v.id===preferred[label]&&!v.reason)??
+        choices.find(v=>matches(v)&&v.entry?.recovery&&!v.reason)??
         choices.find(v=>matches(v)&&!v.reason)??choices.find(matches)!;
       return row(selected,choices);
     })}

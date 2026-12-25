@@ -37,7 +37,7 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
   door.fields.push(["单扇尺寸",(s.width/n-profile.sizing.leafTrim)+" × "+mm(s.height-profile.sizing.heightTrim)]);
   const rows=[door];
   const panel=p.panels;
-  if(panel?.brace){
+  if(panel?.brace&&!panel.config.braceDisabled){
     const b=panel.brace,r=p.doorBraceRule??braceStandard;
     const calc=doorBraces(s.height,dual,r,b),count=b.perUnit??calc.perUnit;
     const custom=!!panel.config.braceRevision||panel.config.brace.seam!=null||panel.config.brace.inset!==r.inset||b.end!==r.end;
@@ -57,7 +57,7 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
   const strip=panel?.strips,rule=p.doorStripRule;
   if(strip&&rule){
     const {span,points,count}=strip;
-    rows.push({id:stripId,parent:doorId,name:rule.name,source:"自选",unit:"根",count:points.length,through:true,
+    rows.push({id:stripId,parent:braceId,name:rule.name,source:"自选",unit:"根",count:points.length,through:true,
       fields:[["两端槽距",mm(span)],["中间排孔",count+" × Ø"+rule.bore+" · "+mm(rule.pitch)],
         ["固定槽",rule.slot+" × "+mm(rule.slotWidth)]],
       positions:points.map(row=>(dual?row.face==="door"?"左门 · ":"右门 · ":"")+"第 "+row.row+" 排 · 距门底 "+mm(row.z)),

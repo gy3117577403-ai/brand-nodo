@@ -74,6 +74,7 @@ export function doorStrips(parent:T.Object3D,s:Spec,face:Face){
   }
 }
 export function braces(parent:T.Object3D,s:Spec,cfg:PanelSettings,active="",invalid=false){
+  if(cfg.braceDisabled)return;
   const r=s.structure?.doorBraceRule??braceStandard;
   const {inset,length,count,first,seam}=doorBraces(s.height,s.model==="AE-202",r,cfg.brace);
   const half=r.width/2,g=s.braceGauge??r.thickness,outer=innerBend+g;

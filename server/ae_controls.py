@@ -342,7 +342,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                     if not hole_checks.allow(hole,"control","与"+name+"重叠",[a,b],at=(u,z-3),target="controls"):
                         issue(name+"与已有孔 "+hole["id"]+" 重叠")
             latch = brace.get("seam", brace["inset"]+(35 if dual else 0))
-            if not bracket and min(abs(u-brace["inset"]),abs(width-u-latch))<a+7:
+            if brace.get("perUnit") != 0 and not bracket and min(abs(u-brace["inset"]),abs(width-u-latch))<a+7:
                 issue(name+"与门内弯角件重叠")
         limit=147.6
         if q["stop"]:
@@ -363,7 +363,9 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                     error=header_issue(dual,core["panel"][end],q,guide=guide,end=end)
                     if error:
                         issue(title+error)
-                if abs(brace["inset"]-STAY["braceInset"])>.01:
+                if brace.get("perUnit") == 0:
+                    issue(title+"门限位器需要弯角件，请先取消限位器或恢复弯角件")
+                elif abs(brace["inset"]-STAY["braceInset"])>.01:
                     issue(title+"限位座与铰链侧弯角件孔位不符")
                 if abs(axis-STAY["axis"])>.001 or abs(arm(q,t,q["angle"],front)-STAY["slot"][1])>.5:
                     issue(title+"限位臂无法对准 90° 止位孔")

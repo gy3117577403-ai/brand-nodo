@@ -241,7 +241,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
   }
   for(const msg of sheet.warnings??[])if(!notes.some(n=>n.text===msg))report("待核",msg);
   if(!c)report("缺项","历史版本未记录板件参数，不能完整复核");
-  if(!hp?.levels.length)report("缺项",hp?.issue||"未匹配铰链安装位");
+  if(!hp?.levels.length)report("缺项",hp?.issue||(hp?.count===0?"外门铰链已停用":"未匹配铰链安装位"));
   if(hp?.axis?.pending){
     report("待核","转轴"+axisLabel(hp.axis));
     if(Math.abs(hp.axis.edge-2.5-(s.gauge??2)-4.55)<1e-5)

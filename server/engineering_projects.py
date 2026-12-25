@@ -689,6 +689,15 @@ def preview_assembly(db, company, member, reference, data):
         from fitting_models import review
         review(sheet,parts,audit=audit)
     answer = quote_bom.for_technical(sheet)
+    if (task is None or original) and draft["model"] in ("AE-101", "AE-202"):
+        # Only root slots actually supplied by this cabinet's stock calculation.
+        # Keep commercial data and the catalogue admission decision separate.
+        answer["stockChoices"] = [
+            {k: r[k] for k in ("id", "code", "name", "unit", "perUnit", "modelVersion") if k in r}
+            for r in sheet.get("baseline", ())
+            if not r["depth"] and r.get("standard") and r["source"] != "关联"
+            and not any(r.get(k) for k in ("lockFollower", "innerFollower", "companions", "rod"))
+        ]
     if task is None or original:
         offers = editions.offers(db, company, sheet)
         if offers:

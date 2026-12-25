@@ -5,8 +5,7 @@ import {braceId,stripId,tubeId} from "./assembly-structure";
 import {plateId,changePlate,editPlate} from "./cabinet-plate";
 import {changeBottom} from "./cabinet-entry-standard";
 import {changeStrip} from "./door-strip";
-import {braceStandard} from "./door-brace";
-import {changeBrace,asDefault} from "./cabinet-brace";
+import {setBraces} from "./assembly-relations";
 import {outfitCodes} from "./outfit-layout";
 import {syncPlinth} from "./base-windows";
 import {editRow} from "./assembly-choices";
@@ -35,10 +34,9 @@ export function detach(sheet:Sheet,d:CabinetDraft,id:string,source:string,row?:B
     return {patch:changeStrip(active,base.doorStripRule,[]),impact:"移除本组安装条，保留弯角件。"};
   if(id===plateId&&source==="自选"&&base.mountPlateRule)
     return {patch:changePlate(active,editPlate({base,rule:base.mountPlateRule,manual:true},true)),impact};
-  if(id===braceId&&source==="自选"){
-    const rule=base.doorBraceRule??braceStandard,position=asDefault(rule);
-    return {patch:changeBrace(active,{rule,position,manual:true,count:sheet.spec.model==="AE-202"?4:2},{position,restore:true}),impact};
-  }
+  if(id===braceId&&base.panels)
+    return {patch:setBraces(active,sheet,false),impact:base.panels.strips?
+      "门安装条同时停用，保留孔排和位置。":"保留弯角件参数，随时可恢复。"};
   const hp=sheet.hingePlan;
   if(id===tubeId&&hp?.joint?.manual){
     const hingeSettings={hingeTop:hp.top,hingeBottom:hp.bottom,sides:hp.sides,middle:hp.middle,...d.hingeSettings};

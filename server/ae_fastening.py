@@ -203,7 +203,7 @@ def plan(sheet,core,manual,layout,parts,locks):
             return "靠近折边或密封带"
         inset = brace["inset"]
         latch = brace.get("seam", inset+(35 if spec["model"]=="AE-202" else 0))
-        if y<height-brace["end"] and Y>brace["end"] and any(
+        if brace.get("perUnit") != 0 and y<height-brace["end"] and Y>brace["end"] and any(
                 x<t+7 and X>t-7 for t in (inset,width-latch)):
             return "与门内弯角件重叠"
         clearance = opt["bore"]/2 if opt["mode"]=="screw" else 3

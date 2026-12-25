@@ -1,4 +1,6 @@
 import {useEffect,useState} from "react";
+import {editConflict} from "./assembly-guard";
+import {resetBrace,setBraces,toggleFoam} from "./assembly-relations";
 import {editRow,lockPatch,lockSet,removals,restoreRow,rootsOf} from "./assembly-choices";
 import {braceId,stripId} from "./assembly-structure";
 import {detach} from "./assembly-removal";
@@ -25,11 +27,7 @@ type Operation={source:DirectSource;sheet:Sheet;id:string;input?:TestInput;patch
 function remove(sheet:Sheet,{draft:d}:PickProject,id:string,e?:CabinetEntry):Change|undefined{
   if(e?.control)return changeControl(d,e.control,false);
   if(id.startsWith("control/")&&!e)return detach(sheet,d,id,"自选")?.patch;
-  if(id===foamId){
-    const assemblyOptions={...d.assemblyOptions,foam:false};
-    delete assemblyOptions.foamRevision;
-    return {assemblyOptions};
-  }
+  if(id===foamId)return toggleFoam(d,false);
   const core=sheet.structurePlan,config=core?.controls?.config;
   if((e?.stay||e?.lifter)&&core&&config){
     const leaves=config.leaves.map(l=>e.stay?
@@ -58,7 +56,7 @@ function assemble(source:PickProject,sheet:Sheet,entry:CabinetEntry,records:Pric
     Math.min(max,Math.max(min,previous?.perUnit??initialUnits(p,draft)));
   const postDraft=rails[p.code]||entry.preference?.kind==="face"?
     preferredFace(railSettings(p.code,qty,draft,sheet),entry,draft):seed.postDraft;
-  return {entry,source,records,baseline,qty,replaceId,...seed,postDraft};
+  return {entry,source,records,baseline,previous:sheet,qty,replaceId,...seed,postDraft};
 }
 
 // A choice is committed once against the exact draft it was checked on. The
@@ -81,23 +79,23 @@ export function useDirectChoice(source:DirectSource|undefined,sheet:Sheet|undefi
       const controller=new AbortController();
       previewAssembly(source.project,{...source.draft,...patch},controller.signal).then(after=>{
         if(controller.signal.aborted)return;
-        const issue=after.hingePlan?.issue;
-        done(patch,after.warnings?.find(w=>!sheet.warnings?.includes(w))||
-          (issue!==sheet.hingePlan?.issue?issue:undefined),after);
+        done(patch,editConflict(sheet,source.draft,after,{...source.draft,...patch},records??[]),after);
       }).catch(err=>{if(!controller.signal.aborted)done(undefined,errorText(err));});
       return ()=>controller.abort();
     }
     const problem=error||result?.problems[0];
     if(problem||ready)done(result?.change,problem,result?.sheet);
-  },[current,operation,ready,error,result]);
+  },[current,operation,ready,error,result,records]);
 
-  function toggle(id:string,added:boolean,entry?:CabinetEntry,replaceId?:string){
+  function toggle(id:string,added:boolean,entry?:CabinetEntry,replaceId?:string,reset=false){
     if(!source||!sheet||!records||operation||disabled)return;
     report(undefined);
     const {draft}=source;
     try{
       const restore=!added&&entry?.p.kind==="auxiliary"&&!lockSet(entry.p.code)&&removals(sheet,draft).find(r=>r.id===id);
-      const patch=added?remove(sheet,source,id,entry):restore?restoreRow(draft,restore):undefined;
+      const patch=reset&&id===braceId?resetBrace(draft,sheet):
+        added?remove(sheet,source,id,entry):id===braceId?setBraces(draft,sheet,true):
+        id===foamId?toggleFoam(draft,true):restore&&!entry?.recovery?restoreRow(draft,restore):undefined;
       if(patch)run({id,sheet,source,patch});
       else if(!added&&entry?.state==="可试装")run({id,sheet,source,input:assemble(source,sheet,entry,records,replaceId)});
       else report({draft,message:entry?.reason||"装配信息已变化，请重新选择。"});

@@ -308,8 +308,8 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
         const hinge=rails?.inset??31,latch=rails?.seam??hinge+(dual?35:0);
         const d=Boolean(s)===(hand==="left")?latch:hinge;
         obstacles.push(move(part("门折边",s?w-1:1,8,h/2,2,14,h)),
-          move(part("门折边",w/2,8,s?h-1:1,w,14,2)),
-          move(part("加强件",s?w-d:d,t+8,h/2,12,16,h+6-2*(rails?.end??30))));
+          move(part("门折边",w/2,8,s?h-1:1,w,14,2)));
+        if(!core?.panels?.config.braceDisabled)obstacles.push(move(part("加强件",s?w-d:d,t+8,h/2,12,16,h+6-2*(rails?.end??30))));
       }
       if(dual && hand==="left"){
         const seam=move(part("中缝搭边",w+7.5,19.5+t/2,h/2,15,t,spec.height-52.55));
