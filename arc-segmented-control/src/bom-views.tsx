@@ -149,7 +149,7 @@ export function Tree({sheet,items,edit}:ViewProps){
     {sheet.structurePlan?.entry?.kits.map(kit=><div className="bom-line link-length" key={"entry-"+kit.name}>
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.structurePlan?.controls?.kits.map(kit=><div className="bom-line link-length" key={"control-"+kit.name}>
-      {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
+      {kit.name}{kit.code&&!kit.name.includes(kit.code)?" · "+kit.code:""} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.structurePlan?.panels?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.structurePlan?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>

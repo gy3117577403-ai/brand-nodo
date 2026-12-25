@@ -118,10 +118,11 @@ export const viewRevision=(s:Subject)=>!s.tryScope&&s.current?.revision===s.entr
 export const identity=(r:Subject)=>({id:r.item.id,scope:r.scope,stamp:r.entry.stamp,revision:r.entry.revision,
   ...(r.tryScope?{tryScope:true,managementVersion:r.item.managementVersion??0}:{})});
 export const isMain=(s:Subject)=>s.scope!=="reference";
-export function subjects(data:Data){
+export function subjects(data:Data,onlyAdmitted=false){
   const out:Subject[]=[];
   for(const item of data.items){
     for(const [scope,entry] of Object.entries(data.index[item.id]??{})){
+      if(onlyAdmitted&&!data.directory.adaptations?.[item.id]?.admitted?.includes(scope))continue;
       const spec:Spec=scope==="AE-202"?presets["AE-202"]:{...presets["AE-101"],hinge:scope.endsWith("left")?"left":"right"};
       const fit=entry.active?.placement?.kind==="panel"?entry.active.baseRule??item.fitting:item.fitting;
       const rule=fit&&baseRule(spec,fit.rules,0),d=fit?.datum,k=hardware(item);
@@ -136,6 +137,10 @@ export function subjects(data:Data){
       const [area,place]=reference?["参考模型",subparts[item.code]?.split(" · ")[0]||"候选比对"]:
         k&&places[k]?places[k]!: [fit?.template==="lock"?"锁具与传动":fit?.template==="box"?"门板附件":"其他物料",
         rule?(d?surfaces[d.surface]:"门板")+(rule.side==="inside"?"内侧":"外侧"):"待定义"];
+      const bind=data.directory.adaptations?.[item.id];
+      const linked=bind?.scopes.includes(scope)?bind.structural?"关联 AE03 安装板与 M8 固定点，不重复装板":
+        bind.control==="bracket"?"随行程开关联动，每个开关 1 件":bind.control==="sensor"?"顶板 · 每扇门 1 件，联动开关支架":
+        bind.control==="lamp"?"顶板 · 原长 987 mm，复用已有支承或联动灯支架":"":"";
       const head=entry.history.find(log=>!log.kitChange);
       const current=head?.matches&&!head.parents?.some(ref=>{
         const part=data.index[ref.id]?.[scope];
@@ -148,7 +153,7 @@ export function subjects(data:Data){
         !mapped?"undefined":!ready?"disabled":"pending";
       const usage=reference?[]:rulesIn(item,data.info,spec.model).map(r=>modes[r.mode]+" · "+describeRule(r,data.items));
       const target=entry.active?.sites?.["0"]?.placement??entry.active?.placement;
-      out.push({item,scope,entry,area,place:target?locationName(target):place,type,state,current,rule,ready,reason,usage,key:item.id+"@"+scope});
+      out.push({item,scope,entry,area,place:target?locationName(target):place,type,state,current,rule,ready,reason:linked||reason,usage,key:item.id+"@"+scope});
     }
   }
   const order=(s:Subject)=>groups.indexOf(s.area)*10+(hardware(s.item)==="weld"?-1:0);

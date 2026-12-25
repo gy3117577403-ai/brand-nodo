@@ -8,6 +8,9 @@ from pathlib import Path
 
 import mount_reviews as reviews
 from workspace_common import need
+from material_fittings import AE_PROFILE
+
+CONTROLS = AE_PROFILE["controlMaterials"]
 
 SAMPLES = json.loads((Path(__file__).resolve().parents[1] /
                       "arc-segmented-control/src/assembly-samples.json").read_text("utf-8"))["items"]
@@ -33,6 +36,13 @@ def ready(item, fit, scope, case, directory):
     for key in ("stayRule", "liftRule"):
         if directory.get(key, {}).get("code") == code and item.get("modelCode") == code:
             return registered(key)
+    if code in CONTROLS.values():
+        return (version == 1 and item.get("modelCode") == code and not fit.get("revision")
+                and (item.get("selectable") or code == CONTROLS["bracket"]))
+    if code == (directory.get("studRule") or {}).get("host"):
+        # This is the M8 trial's price reference, never a second physical plate.
+        return (version == 1 and item.get("modelCode") == code
+                and registered("studRule") and registered("mountPlateRule"))
     if not item.get("selectable"):
         return False
 
@@ -84,10 +94,12 @@ def catalog(db, company, directory, cases, records):
     for key, (item, fit) in records.items():
         assignment = assignments.get(key, {})
         targets = assignment.get("targets", [])
+        models = reviews.catalog.ae_models(info, targets) if assignment.get("aeRule") else set()
+        admitted = [scope for scope, (model, _) in reviews.SCOPES.items() if model in models]
         complete = []
         result[key] = dict(version=item.get("version"), managementVersion=assignment.get("version", 0),
-                           scopes=complete)
-        if not targets:
+                           admitted=admitted, scopes=complete)
+        if not admitted:
             continue
         rules = directory
         if item["code"] == reviews.ae_outfit.CODES["weld"]:
@@ -98,14 +110,28 @@ def catalog(db, company, directory, cases, records):
                 if detail.get("values", {}).get("seat") == "plate":
                     rules = dict(directory, roofScopes=detail["scopes"])
         for scope, case in cases.get(key, {}).items():
-            if scope not in reviews.SCOPES:
-                continue
-            model = reviews.SCOPES[scope][0]
-            entry = info["cabinetIndex"].get(model, {})
-            if not entry.get("active") or not set(targets).intersection(("*", model, entry.get("parent"))):
+            if scope not in admitted:
                 continue
             if ready(item, fit, scope, case, rules):
                 complete.append(scope)
+    # A JP bracket follows its switch. Never treat a reference model as a
+    # second, independently orderable assembly, or silently substitute a SKU.
+    for key, (p, _) in records.items():
+        code = p["code"]
+        if code in CONTROLS.values():
+            result[key]["control"] = next(k for k,v in CONTROLS.items() if v == code)
+            if code == CONTROLS["bracket"]:
+                result[key]["linked"] = True
+        if code == AE_PROFILE["interior"]["lamp"]:
+            result[key]["support"] = "holder"
+        if code == (directory.get("studRule") or {}).get("host"):
+            result[key].update(linked=True, structural="AE03")
+    for scope in reviews.SCOPES:
+        for name in CONTROLS:
+            matches = [v for v in result.values() if v.get("control") == name and scope in v["scopes"]]
+            if len(matches) > 1:
+                for v in matches:
+                    v["scopes"].remove(scope)
     # Welded members inherit the assembly, never an independent pick.
     for role in ("base", "weld"):
         code = reviews.ae_outfit.CODES[role]
@@ -115,25 +141,33 @@ def catalog(db, company, directory, cases, records):
         for key, (p, _) in records.items():
             if (p["code"] in (code+".01", code+".02") and p.get("version") == 1 and p.get("mesh")
                     and p.get("modelCode") == p["code"] and not p.get("selectable")):
-                result[key].update(scopes=parents[0]["scopes"], linked=True)
+                result[key].update(scopes=[s for s in parents[0]["scopes"] if s in result[key]["admitted"]], linked=True)
     return result
 
 
-def check_new(db, company, spec, selected, previous, replacements=()):
+def check_new(db, company, spec, selected, previous, replacements=(), controls=()):
     """Recheck changes on preview and generation. Preserve pinned historical rows."""
     from mount_directory import directory
     retained = {(p["id"], p.get("version")) for p in previous}
     added = [p for p in selected if (p["id"], p.get("version")) not in retained]
-    if not added and not replacements:
+    if not added and not replacements and not controls:
         return
     scope = spec["model"] + (":" + spec["doorHinge"] if spec["model"] == "AE-101" else "")
     register = directory(db, company)["adaptations"]
+    for control in controls:
+        code = AE_PROFILE["interior"]["lamp"] if control == "holder" else CONTROLS[control]
+        need(sum((r.get("control") == control or r.get("support") == control) and scope in r["scopes"]
+                 and r["version"] == 1 for r in register.values()) == 1,
+             f"请先在价格库为 {code} 选择当前 AE 柜型并确认装配规则，核对模型版本。", 409)
     for key in replacements:
         record = register.get(key, {})
-        need(not record.get("linked") and scope in record.get("scopes", ()),
+        need(scope in record.get("admitted", ()), "替换物料尚未纳入当前柜型，请先在价格库确认装配规则。", 409)
+        need(not record.get("linked") and not record.get("control") and scope in record.get("scopes", ()),
              "替换物料尚未完成当前柜型和开向的适配，请重新选择。", 409)
     for p in added:
         record = register.get(p["id"], {})
-        need(not record.get("linked") and scope in record.get("scopes", ())
+        need(scope in record.get("admitted", ()),
+             f"「{p['name']}」尚未纳入当前柜型，请先在价格库选择适用柜型并确认装配规则。", 409)
+        need(not record.get("linked") and not record.get("control") and scope in record.get("scopes", ())
              and record["version"] == p.get("version"),
              f"「{p['name']}」尚未完成当前柜型和开向的适配，请重新选配。", 409)

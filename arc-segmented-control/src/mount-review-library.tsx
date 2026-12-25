@@ -101,7 +101,7 @@ export function MountReviewLibrary({open,close,start}:Props){
       set(value);
       const target=initial.current;
       if(target?.id){
-        const list=subjects(value);
+        const list=subjects(value,true);
         // Price filters identify a family or a model. Project links identify an exact door.
         const match=list.find(q=>{
           if(q.item.id!==target.id)return false;
@@ -113,7 +113,7 @@ export function MountReviewLibrary({open,close,start}:Props){
         if(match){
           const relevant=queueFor(list.filter(q=>isMain(q)===isMain(match)));
           order(relevant.map(q=>q.key));focus(match.key);
-        }else say(target.scope?"该柜型和门向没有可用规则，已打开全库。":"此物料尚未关联 AE，已打开全库。");
+        }else say("请在价格库选择适用的 AE 柜型，并勾选「确认装配规则」。");
         memory.current={last:match?.key??"",top:0,side:0};
         filterBy({...clearFilter,group:target.pdf&&value.directory.roofSample?.id===target.id?"structure":"",
           status:match&&adapted(value.directory,match.item,match.scope)?"done":"todo"});
@@ -139,7 +139,7 @@ export function MountReviewLibrary({open,close,start}:Props){
     if(!notice)return;
     const t=setTimeout(()=>say(""),3400);return ()=>clearTimeout(t);
   },[notice]);
-  const list=useMemo(()=>data?subjects(data):[],[data]);
+  const list=useMemo(()=>data?subjects(data,true):[],[data]);
   const entry=list.find(q=>q.key===active);
   const auditDims=audit&&!inside&&entry&&auditTarget?.key===entry.key?auditTarget.dims:undefined;
   const evidence=useEvidence(list,open?filter.advanced:clearFilter.advanced,reload);
@@ -179,7 +179,7 @@ export function MountReviewLibrary({open,close,start}:Props){
     const controller=new AbortController(),ticket=epoch.current;
     refreshSnapshot("mount-directory",loadLibrary,controller.signal).then(latest=>{
       if(controller.signal.aborted||ticket!==epoch.current)return;
-      const rows=subjects(latest),keys=new Set(rows.map(r=>r.key));
+      const rows=subjects(latest,true),keys=new Set(rows.map(r=>r.key));
       const removed=!!active&&!keys.has(active);
       set(latest);filterBy(f=>cleanFilter(f,latest.directory));
       const returning=!!resumeTrial.current&&keys.has(resumeTrial.current);
@@ -423,6 +423,8 @@ export function MountReviewLibrary({open,close,start}:Props){
                 }
               }}>
                 {waiting?<div className="mr-message" role="status">{!evidence.problem&&<><span className="mr-spin"/>正在核对装配资料…</>}</div>:
+                !view.rows.length&&!Object.values(data.directory.adaptations??{}).some(r=>r.admitted?.length)?
+                  <div className="mr-message"><SearchX/>请在价格库的「适用柜型」中选择 AE 柜型并勾选「确认装配规则」</div>:
                 !view.rows.length?<div className="mr-message"><SearchX/>没有匹配的物料<Button variant="secondary" size="sm" onClick={()=>update({...clearFilter,status:filter.status})}>清空筛选</Button></div>:
                 <DirectoryTable rows={treeRows} caption="装配规则清单" defaultSort={sort} onSortChange={sortBy}
                   top={memory.current.top} minWidth={871} locate={row=>row.cases.some(c=>c.key===memory.current.last)}
@@ -434,14 +436,14 @@ export function MountReviewLibrary({open,close,start}:Props){
           </div>
           <footer className="md-footer">
             {filter.group==="structure"?<><small>结构与联动按规则计数，试装记录独立于物料人工确认。</small><span className="mr-spacer"/><Button variant="secondary" onClick={()=>update(clearFilter)}>返回物料清单</Button></>:structureOnly?<><small>{view.outerDoorRule||view.doorStripRule||view.doorBraceRule||view.foamRule?"门板附件 · 基础结构":view.flatEntryRule||view.entryRule?"底部进线":"箱体焊接 · 基础结构"}</small><span className="mr-spacer"/>
-              <Button variant="secondary" disabled={waiting||busy} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
+              <Button variant="secondary" disabled={waiting||busy||!list.length} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
             </>:view.related?<small>关联参考仅供比对，不计入核对进度</small>:<>
               {!!view.progress.length&&<><div className="md-progress"><ShieldCheck/><span id="mr-progress-description">人工确认组合</span>
                 <b>{view.done} / {view.progress.length}</b>
                 <Progress value={view.done} max={Math.max(1,view.progress.length)} aria-labelledby="mr-progress-description"/></div>
               <small>试装通过 {view.trialCount} 组　·　可核对 {view.independent} 件</small></>}
               <span className="mr-spacer"/>
-              <Button variant="secondary" disabled={waiting||busy} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
+              <Button variant="secondary" disabled={waiting||busy||!list.length} onClick={()=>reviewAll(true)}><ShieldCheck/>全库复核</Button>
               {(!!view.pending.length||waiting)&&<Button disabled={!view.pending.length||waiting} onClick={()=>begin(view.pending[0],true)}
                 title={"按当前筛选和排序核对 "+view.pending.length+" 个场景"}>
                 {waiting?"读取中":!view.pending.length?"当前无待核对项":view.done?"继续核对":"开始连续核对"}{!!view.pending.length&&<ArrowRight/>}</Button>}</>}

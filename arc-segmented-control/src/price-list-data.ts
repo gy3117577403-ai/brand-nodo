@@ -59,7 +59,7 @@ export function preferences(key:string,scope:string,privatePrices:boolean) {
 
 // These scopes affect the engineering price view only. Never extend the product's targets.
 export function extraTrialModels(p:PriceRecord,info:MaterialCatalog,d?:Directory){
-  if(!d||!p.selectable||!p.meshUrl)return [];
+  if(!d||!p.aeRule||!p.selectable||!p.meshUrl)return [];
   return ["AE-101","AE-202"].filter(model=>{
     if(!info.cabinetIndex[model]?.active||inZone(p,info,model))return false;
     const scopes=model==="AE-101"?["AE-101:left","AE-101:right"]:[model];

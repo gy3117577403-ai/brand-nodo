@@ -63,6 +63,7 @@ export type PriceRecord = {
   priceHidden?: boolean;
   targets?: string[];
   managementVersion?: number;
+  aeRule?: boolean;
   applicable?: boolean;
   thicknessMm?: string;
   supplyCondition?: string;

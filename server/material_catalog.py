@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS material_assignments(
  company TEXT NOT NULL, item TEXT NOT NULL, category TEXT, targets TEXT NOT NULL, version INTEGER NOT NULL,
  PRIMARY KEY(company,item), FOREIGN KEY(company,item) REFERENCES price_catalog(company,id)
 );
+CREATE TABLE IF NOT EXISTS material_ae_admissions(
+ company TEXT NOT NULL, item TEXT NOT NULL,
+ PRIMARY KEY(company,item), FOREIGN KEY(company,item) REFERENCES price_catalog(company,id)
+);
 CREATE TABLE IF NOT EXISTS material_cabinets(
  company TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, parent TEXT NOT NULL,
  PRIMARY KEY(company,code)
@@ -67,8 +71,19 @@ def configure(db, company, data, actor="admin"):
 
 
 def assignments(db, company):
-    return {row["item"]: dict(category=row["category"], targets=json.loads(row["targets"]), version=row["version"])
-            for row in db.execute("SELECT * FROM material_assignments WHERE company=?", (company,))}
+    # Absence is intentional for all pre-existing assignments, including reviewed parts.
+    return {row["item"]: dict(category=row["category"], targets=json.loads(row["targets"]), version=row["version"],
+                              **({"aeRule": True} if row["admitted"] else {}))
+            for row in db.execute("""SELECT a.*, b.item IS NOT NULL AS admitted FROM material_assignments a
+                                     LEFT JOIN material_ae_admissions b USING(company,item)
+                                     WHERE a.company=?""", (company,))}
+
+
+def ae_models(info, targets):
+    """The general quotation fallback '*' is not an explicit AE classification."""
+    return {code for code in ("AE-101", "AE-202")
+            if (entry := info["cabinetIndex"].get(code)) and entry.get("active")
+            and (code in targets or entry["parent"] == "AE" and "AE" in targets)}
 
 
 def context(info, model="", series=""):
@@ -86,7 +101,8 @@ def matches(targets, ctx):
 
 def describe(record, states, ctx=None):
     state = states.get(record["id"], {})
-    record.update(targets=state.get("targets", []), managementVersion=state.get("version", 0))
+    record.update(targets=state.get("targets", []), managementVersion=state.get("version", 0),
+                  aeRule=bool(state.get("aeRule")))
     if state.get("category") is not None:
         record["category"] = state["category"]
     record["purpose"] = directory.purpose(record["category"])
@@ -282,7 +298,17 @@ def plan(db, company, data, show_prices):
                 new["category"] = entry["name"]
         elif action == "scope":
             mode = data.get("mode")
-            new["targets"] = ["*"] if mode == "all" else change_targets(info, old["targets"], mode, data.get("targets"))
+            if mode == "keep":
+                need("aeRule" in data, "请选择装配规则设置。")
+            else:
+                new["targets"] = ["*"] if mode == "all" else change_targets(info, old["targets"], mode, data.get("targets"))
+            if "aeRule" in data:
+                need(type(data["aeRule"]) is bool, "确认装配规则的值无效。")
+                if data["aeRule"]:
+                    need(ae_models(info, new["targets"]), f"「{meta['name']}」请先选择 AE 系列、单开门或双开门。")
+                    new["aeRule"] = True
+                else:
+                    new.pop("aeRule", None)
         else:
             need(old == undo[key]["after"], f"「{meta['name']}」有后续变更，不能直接覆盖。请先核对最新记录。", 409)
             new = undo[key]["before"].copy()
@@ -295,6 +321,8 @@ def plan(db, company, data, show_prices):
                 need(not name or (category and category["status"] != "deleted"), "原分类已变更，请先恢复目录。", 409)
             patches[key] = dict(category=items[key]["original"] if new["category"] is None else new["category"],
                                 targets=new["targets"], kind=new["kind"])
+        if new["targets"] != old["targets"] and not set(new["targets"]).intersection(("AE", "AE-101", "AE-202")):
+            new.pop("aeRule", None)
         if action == "category" and new["category"] == items[key]["category"]:
             continue
         if new == old:
@@ -332,6 +360,11 @@ def apply(db, company, data, show_prices, actor, now):
                       ON CONFLICT(company,item) DO UPDATE SET category=excluded.category,
                       targets=excluded.targets, version=excluded.version""",
                    (company, item["id"], state["category"], encoded(state["targets"]), state["version"]))
+        if bool(item["before"].get("aeRule")) != bool(state.get("aeRule")):
+            if state.get("aeRule"):
+                db.execute("INSERT INTO material_ae_admissions(company,item) VALUES(?,?)", (company, item["id"]))
+            else:
+                db.execute("DELETE FROM material_ae_admissions WHERE company=? AND item=?", (company, item["id"]))
     batch = db.execute("""INSERT INTO material_batches(company,actor,created,action,changes,restored_from)
                           VALUES(?,?,?,?,?,?)""",
                        (company, actor, now, result["action"], encoded(result["changes"]),

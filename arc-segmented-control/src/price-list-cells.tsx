@@ -85,7 +85,7 @@ export function Actions({row,manager:m,manage,open,preview,info}:RowProps&Detail
       <Command onClick={details}><FileText/>物料详情</Command>
       {p.meshUrl&&<Command onClick={()=>preview(p)}><Box/>预览模型</Command>}
       {manage&&!disabled&&<>
-        <Command onClick={()=>m.review(p.id)}><BookOpenCheck/>装配规则库</Command>
+        {p.aeRule&&<Command onClick={()=>m.review(p.id)}><BookOpenCheck/>装配规则库</Command>}
         <Command onClick={()=>m.edit("scope",p)}><Settings2/>适用柜型</Command>
         {p.selectable!==false&&<Command onClick={()=>m.edit("standards",p)}><Settings2/>配置规则</Command>}
         <Command onClick={()=>m.edit("category",p)}><Folder/>修改分类</Command>

@@ -53,6 +53,10 @@ def unassigned_group(meta):
 
 def suggested_labels(meta, rule, scope):
     code = meta["code"]
+    if code in reviews.fit.AE_PROFILE["controlMaterials"].values():
+        return "light", "top"
+    if code == "JN-ATT-002":
+        return "mount", "back"
     if code in (reviews.fit.AE_PROFILE["stayRule"]["code"], reviews.fit.AE_PROFILE["liftRule"]["code"]):
         return "door", "door"
     if scope == "reference":

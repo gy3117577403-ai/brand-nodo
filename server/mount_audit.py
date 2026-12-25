@@ -111,12 +111,20 @@ def report(db,company,data,roots):
                    "AND kind IN ('accessory','auxiliary') ORDER BY kind,id",(company,)).fetchall()
     items={r["id"]:dict(json.loads(r["metadata"]),kind=r["kind"]) for r in raw}
     idx=reviews.index(db,company)
+    # Preserve the historical catalog-wide technical report for maintenance.
+    # The AE workbench audits only the same scopes as its visible register.
+    scope_filter=None
+    if data.get("admittedOnly"):
+        from mount_directory import directory
+        scope_filter={k:set(v["admitted"]) for k,v in directory(db,company)["adaptations"].items() if v["admitted"]}
+        items={k:v for k,v in items.items() if k in scope_filter}
     active=editions.current(db,company)
     records,batch=[],[]
     stale={}
     for key,scope,rev,detail in db.execute("SELECT item,scope,revision,detail FROM material_mount_reviews "
                                          "WHERE company=? ORDER BY revision DESC",(company,)):
-        if key in items and scope in reviews.SCOPES and scope not in idx.get(key,{}):
+        if key in items and scope in reviews.SCOPES and scope not in idx.get(key,{}) and (
+                scope_filter is None or scope in scope_filter[key]):
             stale.setdefault((key,scope),(rev,json.loads(detail)))
     parents={ae_outfit.CODES[k]+suffix:ae_outfit.CODES[k] for k in ("base","weld") for suffix in (".01",".02")}
     for key,item in items.items():
@@ -128,6 +136,8 @@ def report(db,company,data,roots):
         if code==plinth.CODE and mesh:
             basis["drawing"],basis["originalMesh"]=plinth.evidence(db,company,key,roots)
         scopes=idx.get(key,{})
+        if scope_filter is not None:
+            scopes={k:v for k,v in scopes.items() if k in scope_filter[key]}
         parent=parents.get(code) if not item.get("selectable") else None
         owner=[k for k,v in items.items() if v["code"]==parent and v.get("version")==item.get("version")==1 and v.get("selectable")]
         for scope,case in list(scopes.items() or [("",{})])+[(s,dict(archived=True)) for k,s in stale if k==key]:

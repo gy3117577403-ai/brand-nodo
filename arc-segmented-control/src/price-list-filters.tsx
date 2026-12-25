@@ -140,7 +140,7 @@ export function Filters(props:Props){
       <CabinetMenu {...props}/>
       <Single title="配置属性" value={q.config} values={["标配","条件标配","选配","仅参考","待设置"]} change={config=>update({config})}/>
       {!hidden&&<Single title="价格状态" value={q.rate} values={["业务价","参考价","待定价","已定价"]} change={rate=>update({rate})}/>}
-      {manage&&<Single title="装配核对" value={q.assembly??""} values={filterLabels} change={assembly=>update({assembly})}/>}
+      {manage&&<Single title="装配核对" value={q.assembly??""} values={["已纳入","未纳入",...filterLabels]} change={assembly=>update({assembly})}/>}
       <MoreFilters {...props}/>
       <small role="status">{m.adding?"可添加 ":""}{rows.length} 项</small>
       {!!filtered&&<Button size="sm" className="md-icon" variant="ghost" title="清空筛选" aria-label="清空筛选" onClick={reset}><RotateCcw size={15}/></Button>}

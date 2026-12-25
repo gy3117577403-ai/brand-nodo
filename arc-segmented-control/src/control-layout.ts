@@ -10,8 +10,7 @@ import type {Sheet} from "./bom-data";
 import {stayHeaderIssue} from "./header-section";
 
 export const rule=profile.controls;
-export const refs={stop:"2519.000",sensor:"JN-ATT-009-LIMIT",bracket:"FJ.JP.XCZJ.30",
-  lamp:"JN-ATT-009-LIGHT",holder:profile.interior.lamp,strip:profile.interior.strip};
+export const refs={stop:"2519.000",...profile.controlMaterials,holder:profile.interior.lamp,strip:profile.interior.strip};
 export type Leaf=typeof rule.leaf & Partial<typeof rule.fittings.leaf>;
 export type Light=Omit<typeof rule.light,"mount">&Partial<typeof rule.fittings.light>&{mount:"weld"|"strip"|"rail"};
 export type Settings={leaves:Leaf[];light:Light;mark:boolean;approved?:string};
@@ -23,7 +22,7 @@ export type Mark={owner:string;x:number;y:number;u:number;v:number};
 export type Support={x:number;y:number;reuse:boolean;rails?:{x:number;y:number;length:number}[]};
 export type Pilot={owner:string;face:"top"|Hand;x:number;y:number;z:number};
 export type Plan={innerGuide?:typeof profile.innerDoor.guide;sequence?:Sequence|null;pilots?:Pilot[];seats?:{name:string;bounds:import("./inner-door-layout").Bounds}[];config:Settings;marks:Mark[];leaves:{hand:Hand;limit:number}[];support:Support|null;
-  pending:boolean;check:string;issues:string[];notes:string[];kits:{name:string;perUnit:number;unit:string}[]};
+  pending:boolean;check:string;issues:string[];notes:string[];kits:{name:string;perUnit:number;unit:string;code?:string;modelVersion?:number}[]};
 export const hands=(s:Spec):Hand[]=>s.model==="AE-202"?["right","left"]:[s.hinge];
 export const singles=(s:Spec)=>s.model==="AE-101";
 export const liftRule=profile.liftRule;

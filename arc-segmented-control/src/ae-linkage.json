@@ -146,6 +146,9 @@
       "gauge":[0.8,5],"boss":[0,120],"seal":[2,30],"edge":[4,60],"bore":[3,18],"pitch":[60,600]},
     "pairAt":1000,"minGap":16,"bend":10,"frame":50,"sealLand":2,"sealThickness":2,"minClear":24
   },
+  "controlMaterials": {
+    "lamp":"JN-ATT-009-LIGHT","sensor":"JN-ATT-009-LIMIT","bracket":"FJ.JP.XCZJ.30"
+  },
   "controls": {
     "leaf":{"stop":false,"angle":110,"pivot":54,"seat":78,"back":38,"down":86,
       "lift":false,"liftX":118,"rise":48,"gap":1,

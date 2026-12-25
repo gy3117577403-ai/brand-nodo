@@ -10,6 +10,7 @@ import {plateId} from "./cabinet-plate";
 import {foamId} from "./cabinet-foam";
 import {isBottomId} from "./cabinet-entry-standard";
 import {initialUnits,selectionLimits,type CabinetEntry,type PickProject} from "./cabinet-selection";
+import {changeControl} from "./cabinet-controls";
 import {useCabinetCheck,type Change,type TestInput} from "./cabinet-selection-check";
 import {previewAssembly} from "./engineering-api";
 import {errorText} from "./standard-config";
@@ -20,6 +21,8 @@ export type DirectSource=PickProject & {apply:(patch:Change,checked?:Sheet)=>voi
 type Operation={source:DirectSource;sheet:Sheet;id:string;input?:TestInput;patch?:Change};
 
 function remove(sheet:Sheet,{draft:d}:PickProject,id:string,e?:CabinetEntry):Change|undefined{
+  if(e?.control)return changeControl(d,e.control,false);
+  if(id.startsWith("control/")&&!e)return detach(sheet,d,id,"自选")?.patch;
   if(id===foamId){
     const assemblyOptions={...d.assemblyOptions,foam:false};
     delete assemblyOptions.foamRevision;

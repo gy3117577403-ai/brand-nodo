@@ -18,7 +18,8 @@ import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sorta
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
 export type Directory = Record<Type, Entry[]> & {
-  adaptations?:Record<string,{version:number|null;managementVersion:number;scopes:string[];linked?:boolean}>;
+  adaptations?:Record<string,{version:number|null;managementVersion:number;admitted:string[];scopes:string[];linked?:boolean;
+    control?:"lamp"|"sensor"|"bracket";support?:"holder";structural?:"AE03"}>;
   roofSample?:{id:string;scopes:string[]};
   hingeJointRule?:import("./hinge-layout").HingeJoint["rule"];
   foamRule?:import("./ae-linkage").FoamRule;
@@ -103,7 +104,7 @@ export const stage=(f:Filter)=>f.status==="todo"?"todo":"done";
 
 export function adapted(d:Directory,p:PriceRecord,scope:string){
   const r=d.adaptations?.[p.id];
-  return !!r&&r.version===(p.version??null)&&r.managementVersion===(p.managementVersion??0)&&r.scopes.includes(scope);
+  return !!r?.admitted?.includes(scope)&&r.version===(p.version??null)&&r.managementVersion===(p.managementVersion??0)&&r.scopes.includes(scope);
 }
 
 export const loadAdaptations=(signal:AbortSignal)=>refreshSnapshot("engineering-adaptations",
@@ -137,8 +138,7 @@ function directoryTitle(item:PriceRecord){
   return partTitle(item);
 }
 
-// Unassigned catalogue records are visible to the directory only. They
-// never become a trial, a review or an installable model by being listed.
+// Only admitted records without a technical case need a placeholder.
 function directorySubjects(list:Subject[],items:PriceRecord[]):Subject[]{
   const known=new Set(list.map(s=>s.item.id));
   return list.concat(items.filter(p=>!known.has(p.id)).map((item):Subject=>({
@@ -211,7 +211,7 @@ export function useEvidence(list:Subject[], advanced:Filter["advanced"], version
 
 export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalog,f:Filter,
   evidence:ReturnType<typeof useEvidence>,sort?:SortState,items:PriceRecord[]=[]){
-  const list=directorySubjects(subjects,items);
+  const list=directorySubjects(subjects.filter(s=>d.adaptations?.[s.item.id]?.admitted.includes(s.scope)),items.filter(p=>d.adaptations?.[p.id]?.admitted?.length));
   const all=groupItems(list),catalog=info.cabinetIndex;
   const group=(s:Subject)=>d.groups.find(r=>r.id===(d.links.groups[s.item.id]??"other"));
   const byKey=new Map(list.map(s=>[s.key,boardEntries(d,s)]));
@@ -331,12 +331,12 @@ export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalo
     if(!p.meshUrl)problems.push("缺少三维模型");
     if(isMain(first)&&p.selectable!==false){
       if(evidence.drawings&&!evidence.drawings.includes(id)&&p.kind==="accessory")problems.push("尚未匹配原始图纸");
-      if(first.state==="undefined"||first.state==="disabled")problems.push(first.reason);
+      if(!complete(first)&&(first.state==="undefined"||first.state==="disabled"))problems.push(first.reason);
       if(first.state==="issue"||first.state==="missing")problems.push(first.current?.note||states[first.state]);
       if(!first.current&&first.entry.history.length)problems.push("模型或规则已更新，需重新核对");
       if(evidence.facts?.[first.key]?.error)problems.push(evidence.facts[first.key].error!);
     }
-    return {id,first,p,cases,visible,confirmed:accepted,locations,badges,problems,
+    return {id,first,p,cases,visible,adapter:d.adaptations?.[p.id],confirmed:accepted,locations,badges,problems,
       kit:first.ready?byParent.get(p.id):undefined,child:undefined as Child|undefined,
       title:directoryTitle(p),place:locations.map(x=>x.name).join(" / "),
       cabinet:models.map(name).join(" / "),status:proofLabels[grade(first)]};

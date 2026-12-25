@@ -277,6 +277,24 @@ class ControlsTests(unittest.TestCase):
         with self.assertRaises(Problem):
             self.sample(low=True)
 
+    def test_price_control_seats_and_dependent_kits(self):
+        for spec,n in ((dict(fx.SPEC,hinge="left"),1),(dict(fx.SPEC,hinge="right"),1),(dict(fx.DOUBLE,width=1000,depth=300),2)):
+            result=work(self.sample(spec,stop=False,lift=False,light=dict(enabled=n==2,original=True)))
+            self.assertEqual(result["issues"],[])
+            counts={r["code"]:r["perUnit"] for r in result["kits"] if "code" in r}
+            expected={ctl.CATALOG["sensor"]:n,ctl.CATALOG["bracket"]:n}
+            seats={(role,i) for role in ("sensor","bracket") for i in range(n)}
+            if n==2:
+                expected.update({ctl.CATALOG["lamp"]:1,ctl.LAMP:1})
+                seats.update({("lamp",0),("holder",0)})
+            self.assertEqual(counts,expected)
+            self.assertEqual(ctl.catalog_uses(result["config"]),seats)
+        shallow=dict(fx.DOUBLE,width=1000,depth=250)
+        def trial(at):
+            return work(self.sample(shallow,stop=False,lift=False,light=dict(original=True,at=at)))
+        self.assertTrue(any("行程开关重叠" in msg for msg in trial(60)["issues"]))
+        self.assertEqual(trial(65)["issues"],[])
+
     def test_kits_do_not_borrow_prices_or_mutate_the_catalog(self):
         before=self.sheet(units=3)
         cmd=fx.step(fixing=config())
@@ -286,7 +304,12 @@ class ControlsTests(unittest.TestCase):
                          [(x["code"],x["price"],x["total"]) for x in before["rows"]])
         self.assertIsNone(s["total"])
         kits=work(s)["kits"]
-        self.assertTrue(all(set(x)=={"name","perUnit","unit"} for x in kits))
+        for item in kits:
+            fields = {"name", "perUnit", "unit"}
+            if item["name"] in ctl.CONTROL_KITS:
+                self.assertEqual((item["code"], item["modelVersion"]), (ctl.CONTROL_KITS[item["name"]], 1))
+                fields.update(("code", "modelVersion"))
+            self.assertEqual(set(item), fields)
         self.assertEqual(next(v["perUnit"] for v in kits if "种焊" in v["name"]),6)
         self.assertEqual(next(v["perUnit"] for v in kits if "短灯" in v["name"]),1)
         self.assertEqual(next(v["perUnit"] for v in kits if "2519" in v["name"]),2)

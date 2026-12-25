@@ -91,7 +91,7 @@ export function LibraryAudit({subjects,back,visit,hidden}:{subjects:Subject[];ba
     if(hidden||loaded.current===stamp&&snapshot)return;
     const request=new AbortController();
     wait(true);fail("");
-    materialRequest<Report>("mount-trial",{operation:"libraryAudit"},request.signal)
+    materialRequest<Report>("mount-trial",{operation:"libraryAudit",admittedOnly:true},request.signal)
       .then(r=>{if(!request.signal.aborted){loaded.current=stamp;set(r);}})
       .catch(e=>{if(!request.signal.aborted)fail(errorText(e));})
       .finally(()=>{if(!request.signal.aborted)wait(false);});

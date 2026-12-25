@@ -29,6 +29,7 @@ export type CabinetEntry = {
   lift?:import("./fixing-layout").LiftingRule;
   stay?:NonNullable<Sheet["stayRule"]>;
   lifter?:NonNullable<Sheet["liftRule"]>;
+  control?:import("./cabinet-controls").ControlChoice;
   joint?:import("./hinge-layout").HingeJoint;
   foam?:import("./cabinet-foam").FoamChoice;
   plate?:import("./cabinet-plate").PlateChoice;
@@ -48,7 +49,7 @@ export const dimensionLabel = (d: CabinetDraft) =>
 export const pickerCode=(p:PriceRecord)=>locateOnly(p.code,p.version??0)?p.code+" · 图纸版":p.code||p.modelCode;
 export const initialUnits = (p: PriceRecord, d: CabinetDraft) => d.parts.find(x=>x.id===p.id)?.perUnit ?? (p.code==="30102000002"?pointCount({model:d.model,height:Number(d.dimensions.height)}):initialCount(p.code,d.model));
 
-export const selectionLimits=(entry:CabinetEntry,sheet?:Sheet)=>entry.plate?{min:1,max:1,step:1}:entry.plinth?{min:1,max:countLimit(entry.p),step:1}:entry.foam?{min:entry.foam.count,max:entry.foam.count,step:1}:entry.brace?{min:entry.brace.count,max:entry.brace.count,step:1}:entry.wall?{min:entry.wall.rule.quantity,max:entry.wall.rule.quantity,step:1}:entry.bottom?{min:entry.bottom.count,max:entry.bottom.count,step:1}:sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
+export const selectionLimits=(entry:CabinetEntry,sheet?:Sheet)=>entry.control?{min:entry.control.count,max:entry.control.count,step:1}:entry.plate?{min:1,max:1,step:1}:entry.plinth?{min:1,max:countLimit(entry.p),step:1}:entry.foam?{min:entry.foam.count,max:entry.foam.count,step:1}:entry.brace?{min:entry.brace.count,max:entry.brace.count,step:1}:entry.wall?{min:entry.wall.rule.quantity,max:entry.wall.rule.quantity,step:1}:entry.bottom?{min:entry.bottom.count,max:entry.bottom.count,step:1}:sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
 
 export function cabinetSpec(d: CabinetDraft): Spec {
   return {...getSpec(d), gauge:d.sheetStock.door?.thickness, frameGauge:d.sheetStock.wrap?.thickness ?? d.sheetStock.body?.thickness};

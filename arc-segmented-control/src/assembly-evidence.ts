@@ -67,6 +67,11 @@ export function statusFor(s:Subject,d:Directory):Proof{
       s.item.code==="FJ.FYD.400.250"?"原版已确认":"已确认");
   }
   const grade=s.state==="confirmed"?"pending":s.state;
+  const binding=d.adaptations?.[s.item.id];
+  if((binding?.control||binding?.structural)&&binding.scopes.includes(s.scope)&&
+     binding.version===s.item.version&&binding.managementVersion===(s.item.managementVersion??0)&&
+     (grade==="undefined"||grade==="reference"))
+    return proof("pending",s.reason,binding.linked?"联动待核":"待复核");
   if(grade!=="pending"||!s.ready||s.entry.blocked||s.entry.revision||s.entry.history.length||
     s.entry.parameterDraft||s.entry.active?.number&&s.entry.active.number!==1||
     s.entry.version!==s.item.version||s.entry.rule!==(s.item.fitting?.revision??0))

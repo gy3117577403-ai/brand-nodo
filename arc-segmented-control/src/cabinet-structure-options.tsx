@@ -35,11 +35,11 @@ const groups=[
 ] as const;
 type Area=typeof groups[number][0];
 type Option={id:string;name:string;code:string;area:Area;search?:string;target?:string;count?:number;unit?:string;
-  reason?:string;stock?:boolean;replaced?:boolean;entry?:CabinetEntry;part?:CabinetPart|Stock};
+  reason?:string;stock?:boolean;linked?:boolean;replaced?:boolean;entry?:CabinetEntry;part?:CabinetPart|Stock};
 function areaOf(id:string,code:string,name:string):Area{
   if(id===stripId||/资料盒/.test(name))return "外门板";
   if(code===kit.strip)return "底板";
-  if(code===kit.lamp)return "顶板";
+  if(code===kit.lamp||code===profile.controlMaterials.lamp||code===profile.controlMaterials.sensor)return "顶板";
   if(innerCodes.includes(code)||/内门/.test(name))return "内门组件";
   if(id==="entry"||isBottomId(id)||/底板|底盖板|进线板/.test(name))return "底板";
   if(code===outfitCodes.base||code===outfitCodes.cover||/底座/.test(name))return "底座";
@@ -80,6 +80,23 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
   };
   const extrasById=extras.filter((p):p is CabinetPart=>!!p);
   if(sheet){
+    // Archived projects have no editable price picker. Their installed
+    // assemblies are always read from the frozen plan, even after withdrawal.
+    const controls=sheet.structurePlan?.controls;
+    if(controls){
+      const {light,leaves}=controls.config;
+      if(!entries.some(e=>e.control?.item==="sensor"))leaves.forEach((q,index)=>{
+        if(!q.sensor)return;
+        const id="control/sensor/"+index;
+        put({id,target:id,code:profile.controlMaterials.sensor,count:1,
+          name:"行程开关"+(leaves.length===1?"":index?" · 左":" · 右")});
+      });
+      if(light.enabled&&!entries.some(e=>e.control?.item==="light"))
+        put({id:"control/light/0",target:"control/light/0",code:profile.controlMaterials.lamp,
+          name:light.original?"照明灯":"短灯（示意）",count:1});
+      if(light.enabled&&light.mount==="weld"&&!controls.support?.reuse)
+        put({id:"support/control/light/0",name:"灯支架",code:kit.lamp,target:"control/light/0",linked:true,count:1});
+    }
     for(const r of structureItems(sheet)){
       // Fixed panels belong to the assembly list. Only adjustable structure belongs in the picker.
       if(r.id!==plateId&&r.id!==braceId&&r.id!==stripId)continue;
@@ -108,6 +125,8 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
   });
   for(const e of entries){
     const p=e.p,a=e.installed;
+    const controls=sheet?.structurePlan?.controls;
+    if(!a&&p.code===kit.lamp&&controls?.config.light.enabled&&controls.config.light.mount==="weld"&&!controls.support?.reuse)continue;
     if((p.kind!=="accessory"&&p.kind!=="auxiliary")||e.joint||e.row?.lockFollower||e.row?.innerFollower||
        e.row?.mountLink||e.row?.rod||p.code===plateCode||innerCodes.includes(p.code)&&p.code!==inner.codes.leaf)continue;
     const spaceOnly=p.code===inner.codes.leaf&&dual;
@@ -124,8 +143,8 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
     const existing=(e.stay||e.lifter)&&a?extrasById.find(x=>x.id.startsWith(e.stay?"control/stop/":"control/lift/")):undefined;
     const id=existing?.id??p.id;
     const prev=rows.get(id);
-    const target=existing?.id??(e.bottom?"entry":e.foam?foamId:e.plate||e.strip||e.brace?p.id:trialId(p.id,0));
-    const name=e.category==="门限位器"?"门限位器 2519.000":e.wall?.part.name??existing?.name??p.name;
+    const target=e.control?.ids[0]??existing?.id??(e.bottom?"entry":e.foam?foamId:e.plate||e.strip||e.brace?p.id:trialId(p.id,0));
+    const name=e.control?(e.control.item==="light"?"照明灯":"行程开关"):e.category==="门限位器"?"门限位器 2519.000":e.wall?.part.name??existing?.name??p.name;
     put({id,reason,name,code:p.code,search:e.category+" "+p.specification+" "+e.caption,
       target:a?target:undefined,count:a?.perUnit,unit:prev?.unit??a?.unit,entry:e,replaced:prev?.replaced,stock:e.state==="已标配"||e.origin==="柜型标配"||(!e.origin&&prev?.stock)});
   }
@@ -173,7 +192,7 @@ export function StructureOptions(props:Props){
     const choosing=!!busy&&(busy===o.id||options?.some(v=>v.id===busy));
     const preview=e&&source&&(!o.reason||o.code===inner.codes.leaf&&source.draft.model==="AE-202");
     const name=options?familyName:o.name;
-    const canChange=source&&!structural&&(!!e||added&&!!visibleSheet?.rows.some(r=>r.id===o.id&&!r.depth));
+    const canChange=source&&!structural&&(!!e||added&&(o.id.startsWith("control/")||!!visibleSheet?.rows.some(r=>r.id===o.id&&!r.depth)));
     return <div key={key} className="ae-choice" data-on={added||undefined} aria-current={current||undefined}
       aria-busy={choosing||undefined} data-blocked={!!o.reason||undefined}>
       <div className="ae-choice-line">
@@ -203,7 +222,7 @@ export function StructureOptions(props:Props){
           }}/>}
         {manual&&<button type="button" className="ae-reset" disabled={locked}
           onClick={()=>toggle(o.id,true,e)}>恢复标配</button>}
-        {!options&&!manual&&(o.stock||o.replaced)&&<small>{o.replaced?"已更换":"标配"}</small>}
+        {!options&&!manual&&(o.stock||o.replaced||o.linked)&&<small>{o.linked?"随灯联动":o.replaced?"已更换":"标配"}</small>}
         {added&&<b>{o.count} {o.unit||"件"}</b>}
         {!added&&!options&&!o.reason&&<ChevronRight size={13} aria-hidden="true"/>}
       </div>

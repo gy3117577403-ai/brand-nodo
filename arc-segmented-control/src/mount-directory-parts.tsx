@@ -235,6 +235,7 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
       const extra=r.cases.filter(s=>!hands.some(h=>h===s.scope));
       const text=latest?"人工确认 "+logs.length+"/"+r.cases.length:
         extra.length?label(extra[0].scope):!view.complete(target)?"查看规则":
+        r.adapter?.structural?"AE03 · M8 定位":r.adapter?.control==="bracket"?"随行程开关联动":r.adapter?.control?"门控与照明":
         view.proofs.get(target.key)?.grade==="trial"?"试装通过":target.item.fitting?.trialLock?"仅定位":"装配规则";
       return <div className="ae-log">
         <button type="button" onClick={()=>extra.length?showScopes(r):open(target)}

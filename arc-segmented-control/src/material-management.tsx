@@ -10,6 +10,7 @@ import { CabinetStrip, MaterialProgress, progressField, statusFilter, useCabinet
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { motionTokens } from "./arc/motion-tokens";
+import { Checkbox } from "./arc/checkbox/checkbox";
 import { Select } from "./arc/select/select";
 import { amount, materialRequest, priceLabels, type CabinetTarget, type MaterialCatalog,
   type ModelKind, type PriceKind, type PriceList, type PriceRecord } from "./price-library-api";
@@ -27,7 +28,7 @@ import { DirectoryPanel, DirectoryChanges, editTitle, quickEdit, type CabinetRem
 type Data = Pick<PriceList, "items" | "canManage" | "canInspect" | "materialCatalog" | "picking"> & { canMaintain?: boolean };
 type Action = "scope" | "category" | "move" | "history" | "configure" | "standards";
 type Job = { scope?: string; action: Action; rows: PriceRecord[]; launch?: Launch; origin?: ReturnType<typeof directoryOrigin>; preset?: { mode: "append" | "remove"; target: string } };
-type Assignment = { version?: number; kind: ModelKind; targets: string[]; category: string | null };
+type Assignment = { version?: number; kind: ModelKind; targets: string[]; category: string | null; aeRule?: boolean };
 type Change = Pick<PriceRecord, "id" | "name" | "code" | "specification"> & {
   before: Assignment; after: Assignment; beforeNames?: string[]; afterNames?: string[]; originalCategory: string; targetCategory: string;
   refs: { quotes: number; receipts: number; drafts: number; projects: number }; price?: string | null; unit?: string;
@@ -262,7 +263,7 @@ export function MaterialDetail({ data, item: original, done }: { data: Data; ite
     {item.modelNote && <span className="mat-category">{item.modelNote}</span>}
     {data.canManage && data.materialCatalog && <>
       {!data.picking&&<Button type="button" variant="secondary" size="sm" onClick={()=>define(true)}>装配定义</Button>}
-      {!data.picking&&inZone(item,data.materialCatalog,"AE")&&<>
+      {!data.picking&&item.aeRule&&inZone(item,data.materialCatalog,"AE")&&<>
         <Button type="button" variant="secondary" size="sm" onClick={()=>showReview(true)}>核对装配规则</Button>
         {review&&<MountReviewLibrary open start={{id:item.id}} close={()=>showReview(false)}/>}
       </>}
@@ -345,12 +346,14 @@ function ChangeList({ changes, info }: { changes: Change[]; info: MaterialCatalo
   function caption(state: Assignment, category: string, names?: string[]) {
     const fallback = ["自制件", "采购件", "附件", "辅料", "外购件"].includes(category) ? "" : category;
     const use = (state.category ?? fallback) || "用途未分类";
-    return [priceLabels[state.kind], use, (names ?? labels(state.targets, info)).join("、")].filter(Boolean).join(" · ");
+    return [priceLabels[state.kind], use, (names ?? labels(state.targets, info)).join("、"),
+      state.aeRule?"已纳入 AE 装配规则库":""].filter(Boolean).join(" · ");
   }
   if (!changes.length) return null;
   return <ul className="mat-changes">{changes.map(c => <li key={c.id}>
     <strong>{[c.name, c.code, c.specification].filter(Boolean).join(" · ")}</strong>
     <span>{caption(c.before, c.originalCategory, c.beforeNames)} → <b>{caption(c.after, c.targetCategory, c.afterNames)}</b></span>
+    {c.before.aeRule&&!c.after.aeRule&&<span>移出 AE 装配规则库，保留历史工程和核对记录</span>}
     <small>{c.price !== undefined && (amount(c.price) + (c.price ? "/" + c.unit : "") + " · ")}
       报价明细 {c.refs.quotes} · 核算快照 {c.refs.receipts} · 工程草稿 {c.refs.drafts} · 工程预览 {c.refs.projects}</small>
   </li>)}</ul>;
@@ -497,6 +500,14 @@ function CabinetRemovalDialog({ job, info, close, commit }: {
   </Dialog>;
 }
 
+function explicitAE(info:MaterialCatalog,old:string[],mode:string,chosen:string[]){
+  if(mode==="all"||mode==="pending"||mode==="append"&&old.includes("*"))return false;
+  const has=(v:string[],m:string)=>v.includes(m)||v.includes("AE");
+  return ["AE-101","AE-202"].some(m=>info.cabinetIndex[m]?.active&&(
+    mode==="keep"?has(old,m):mode==="remove"?has(old,m)&&!has(chosen,m):
+    has(chosen,m)||mode==="append"&&has(old,m)));
+}
+
 function ManageDialog({ info, job, items, close, done }: {
   info: MaterialCatalog; job: Job; items: PriceRecord[]; close: () => void; done: (text: string) => void;
 }) {
@@ -504,8 +515,12 @@ function ManageDialog({ info, job, items, close, done }: {
   const [studio,setStudio] = useState(false);
   const one = rows.length === 1 ? items.find(i => i.id === rows[0].id) ?? rows[0] : undefined;
   const [action, setAction] = useState(job.action);
-  const [mode, setMode] = useState(job.preset?.mode ?? (one ? one.targets?.includes("*") ? "all" : "replace" : "append"));
+  const [mode, setMode] = useState(job.preset?.mode ?? (one ? one.targets?.includes("*") ? "all" : "replace" :
+    rows.every(p=>explicitAE(info,p.targets??[],"keep",[]))?"keep":"append"));
+  const [admission,confirmRule]=useState<boolean>();
   const [targets, setTargets] = useState(job.preset ? [job.preset.target] : one?.targets?.filter(k => k !== "*") ?? []);
+  const eligible=rows.every(p=>explicitAE(info,p.targets??[],mode,targets));
+  const original=rows.every(p=>p.aeRule)?true:rows.some(p=>p.aeRule)?"indeterminate":false;
   const [category, setCategory] = useState<string | undefined>(one?.purpose || undefined);
   const [launch, setLaunch] = useState<Launch | undefined>(job.action === "configure" ? job.launch ?? { tab: "family" } : undefined);
   const [dirEdit, setDirEdit] = useState<DirectoryEdit | undefined>(() => quickEdit(launch));
@@ -559,11 +574,12 @@ function ManageDialog({ info, job, items, close, done }: {
     } else close();
   }
   const log = action === "history";
-  const canPreview = action === "scope" ? mode === "all" || mode === "pending" || !!targets.length
+  const canPreview = action === "scope" ? mode==="keep"?eligible&&admission!==undefined&&admission!==original:mode === "all" || mode === "pending" || !!targets.length
     : action !== "category" || category === "" || info.categories.some(c =>
       c.name === category && (c.scope === "both" || c.scope === scope));
   const input = { action, ids: rows.map(item => item.id), ...(action === "move" ? { kind: destination }
-    : action === "category" ? { category, clear: category === "", existingOnly: true } : { mode: mode === "pending" ? "replace" : mode, targets: mode === "pending" ? [] : targets }) };
+    : action === "category" ? { category, clear: category === "", existingOnly: true } : { mode: mode === "pending" ? "replace" : mode, targets: mode === "pending" ? [] : targets,
+      ...(eligible&&admission!==undefined?{aeRule:admission}:{}) }) };
   async function run(request: () => Promise<void>) {
     if (busy) return;
     setError(""); setBusy(true);
@@ -685,14 +701,21 @@ function ManageDialog({ info, job, items, close, done }: {
               setMode(e.target.value); setTargets(e.target.value === "replace" ? one?.targets?.filter(k => k !== "*") ?? [] : []);
               setError("");
             }}>
+              {!one&&<option value="keep">保留各自柜型，仅设置装配规则</option>}
               <option value="append">追加适用柜型</option><option value="remove">移除适用柜型</option>
               <option value="replace">覆盖适用柜型</option><option value="all">设为通用</option><option value="pending">设为柜型待分类</option>
             </select></label>
-            <div className="mat-actions">
+            <div className="mat-admission" data-active={eligible||undefined}>
+              <Checkbox label="确认装配规则" checked={eligible?(admission??original):false}
+                disabled={busy||!eligible} onCheckedChange={v=>confirmRule(v===true)}
+                description={!eligible?(one?"请先选择 AE 系列、单开门或双开门":"每项物料都需选择 AE 系列、单开门或双开门"):
+                  original&&admission===false?"移出规则库，保留历史记录":"纳入 AE 装配规则库，完成适配后可选配"}/>
+            </div>
+            {mode!=="keep"&&<div className="mat-actions">
               <Button type="button" size="sm" variant="secondary" onClick={() => directory({ tab: "family", quick: "model" })}>新增柜型</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => directory({ tab: "family" })}>管理目录</Button>
-            </div>
-            {mode === "pending" ? <p>清空适用范围。已开启严格筛选的系列将隐藏该物料。</p>
+            </div>}
+            {mode==="keep"?null:mode === "pending" ? <p>清空适用范围。已开启严格筛选的系列将隐藏该物料。</p>
               : mode === "all" ? <p>适用于全部系列及以后新增的柜型。</p>
               : <>
                 <p>{mode === "remove" ? "移除系列将同时移除其下的柜型。移除最后一项后回到待分类。"

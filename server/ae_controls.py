@@ -81,6 +81,26 @@ def stay_coordinates(rule):
 
 LAMP = AE_PROFILE["interior"]["lamp"]
 STRIP = AE_PROFILE["interior"]["strip"]
+CATALOG = AE_PROFILE["controlMaterials"]
+CONTROL_KITS = {"行程开关": CATALOG["sensor"], "行程开关支架": CATALOG["bracket"],
+                "照明灯 987 mm": CATALOG["lamp"], "灯支架 "+LAMP: LAMP}
+
+
+def catalog_uses(controls):
+    """Compare actual seats. Short trial lamps and AE transfer arms have no vendor SKU."""
+    items = set()
+    if not controls:
+        return items
+    if controls["light"]["enabled"] and controls["light"]["original"]:
+        items.add(("lamp", 0))
+        if controls["light"]["mount"] == "weld":
+            items.add(("holder", 0))
+    for index, leaf in enumerate(controls["leaves"]):
+        if leaf["sensor"]:
+            items.add(("sensor", index))
+            if leaf.get("fit", "jp") == "jp":
+                items.add(("bracket", index))
+    return items
 MESSAGE = "请核对门控与照明设置。"
 
 
@@ -455,7 +475,7 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
             if q["trip"]>q["travel"]:
                 issue(title+"触发行程超过允许行程")
             x,y=X(q["sense"]),t+85.8-q["press"]
-            mounts["行程开关（参考）"]+=1
+            mounts["行程开关"]+=1
             if extended:
                 need(not dual, "AE 专用支架仅用于单门。")
                 y,length=motion.bridge(inner,q,t)
@@ -492,7 +512,8 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 seat(title+"行程开关",x,y-19,h-top,61,54,64)
                 for sign in (-1,1):
                     weld(title+"开关",x+sign*PROFILE["switchHoles"]/2,y)
-                mounts["开关支架 FJ.JP.XCZJ.30（AE 待核）"]+=1
+                mounts["行程开关支架"]+=1
+                notes.append("行程开关支架固定方式待核")
         leaves.append(dict(hand=hand,limit=limit))
     support=None
     if lamp["enabled"]:
@@ -545,7 +566,9 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
             issue("灯夹间距超出灯具或支承")
         seat("照明灯",x,y,h-top,length,depth,height+25+lamp.get("drop",4))
         mounts["灯具连接夹（试装）"]+=2
-        mounts["照明灯（原长参考）" if lamp["original"] else f"短灯 {length:g} mm（示意）"]+=1
+        mounts["照明灯 987 mm" if lamp["original"] else f"短灯 {length:g} mm（示意）"]+=1
+        if lamp["original"]:
+            notes.append("灯夹固定方式待核")
     for q,side in zip(cfg["leaves"],leaves):
         if not q["stop"]:
             continue
@@ -611,7 +634,9 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
     return dict(leaves=leaves,seats=seats,pilots=pilots,sequence=seq,support=support,marks=marks,notes=notes,issues=issues,check=token,
                 pending=bool(token and token!=requested.get("approved")),config=requested,
                 **({"innerGuide":guide} if guide else {}),
-                kits=[dict(name=k,perUnit=n,unit="套" if "紧固件" in k or k in (STAY["name"], INNER_GUIDE["link"]) else "件") for k,n in mounts.items()])
+                kits=[dict(name=k,perUnit=n,unit="套" if "紧固件" in k or k in (STAY["name"], INNER_GUIDE["link"]) else "件",
+                           **(dict(code=CONTROL_KITS[k],modelVersion=1) if k in CONTROL_KITS else {}))
+                      for k,n in mounts.items()])
 
 
 def describe(data):

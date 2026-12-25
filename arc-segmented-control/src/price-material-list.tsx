@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { SearchX } from "lucide-react";
+import { CircleCheck, SearchX } from "lucide-react";
 import Button from "./arc/button/button";
 import { sortDataTableRows, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { useCabinetScope } from "./material-zone-controls";
@@ -60,7 +60,8 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   const {book,failed,reload}=useRegister(data.items,info,manage);
   const verdicts=useMemo(()=>new Map(data.items.map(p=>[p.id,forItem(book,p,scope)])),[data.items,book,scope]);
   const extra=useMemo(()=>new Map(data.items.map(p=>[p.id,extraTrialModels(p,info,book?.directory)])),[data.items,info,book]);
-  const candidates=catalog.filter(r=>matches({...r,text:r.text+" "+trialLabel(extra.get(r.id)??[])},query,words)&&(!manage||matchProof(verdicts.get(r.id)!,query.assembly))).map(r=>r.p);
+  const candidates=catalog.filter(r=>matches({...r,text:r.text+" "+trialLabel(extra.get(r.id)??[])},query,words)&&(!manage||
+    (query.assembly==="已纳入"||query.assembly==="未纳入"?!!r.p.aeRule===(query.assembly==="已纳入"):matchProof(verdicts.get(r.id)!,query.assembly)))).map(r=>r.p);
   const filters=query.progress.map(value=>({id:"progress/"+value,label:"完善状态",value}));
   const manager=useMaterials(data,kind,JSON.stringify(query),filters,candidates,true,(p,f)=>coversTrial(extra.get(p.id)??[],info,f));
   const trialText=(p:PriceRecord)=>manager.batch?"":trialLabel(extra.get(p.id)??[]);
@@ -131,11 +132,20 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     if(!manage||layout.hidden.includes("assembly"))return null;
     if(failed)return <button className="ae-retry" type="button" onClick={reload}>重新读取</button>;
     if(!book)return <span className="ae-empty" aria-label="正在读取装配记录">…</span>;
-    const linked=book.rows.has(p.id);
+    if(!p.aeRule&&(!query.assembly||query.assembly==="未纳入")){
+      const named=p.targets?.some(k=>["AE","AE-101","AE-202"].includes(k));
+      const caption=named?"确认装配规则":"设置适用柜型";
+      return clickable&&!manager.batch?<Button size="sm" variant="ghost" aria-label={caption+" · "+p.name}
+        onClick={()=>manager.edit("scope",p)}>{caption}</Button>:<small>未纳入</small>;
+    }
+    const linked=p.aeRule&&book.rows.has(p.id);
     const pdf="pdf" in value&&value.pdf;
     const jump=clickable&&linked&&!manager.batch;
     const trial=pdf&&(query.assembly==="试装通过"||scope==="AE-202");
-    return <span className="ae-price-proof"><EvidenceTag value={trial?proof("trial","PDF 试装规则 · 单门与双开","R2 试装通过"):value} label={p.name}
+    return <span className="ae-price-proof">
+      {p.aeRule&&clickable&&!manager.batch&&<button type="button" className="mat-admitted" title="已纳入 AE 装配规则库 · 修改适用柜型"
+        aria-label={"已纳入 · "+p.name} onClick={()=>manager.edit("scope",p)}><CircleCheck size={15}/></button>}
+      <EvidenceTag value={trial?proof("trial","PDF 试装规则 · 单门与双开","R2 试装通过"):value} label={p.name}
       onClick={jump?()=>manager.review(p.id,!!trial):undefined}/>
       {pdf&&!trial&&!query.assembly&&(jump?<button type="button" aria-label="查看防雨顶 R2 试装规则"
         onClick={e=>{e.stopPropagation();manager.review(p.id,true);}}>R2 试装</button>:<small>R2 试装</small>)}</span>;

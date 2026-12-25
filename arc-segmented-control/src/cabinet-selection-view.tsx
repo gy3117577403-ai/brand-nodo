@@ -147,7 +147,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
     if(e.stay&&p.id!==selection)setStayEdit(undefined);
     if(e.plate&&p.id!==selection)setPlateEdit(editPlate(e.plate,replaceId===plateId&&!!restoreBrace));
     if(e.roofMode)changeTarget(undefined);
-    if(p.id!==selection)edit(String(e.stay||e.joint?limits(e).min:e.installed?.perUnit??Math.max(limits(e).min,initialUnits(p,draft))));
+    if(p.id!==selection)edit(String(e.control||e.stay||e.joint?limits(e).min:e.installed?.perUnit??Math.max(limits(e).min,initialUnits(p,draft))));
     pick(p.id);view(p.id);tryOn(true);hold(false);
   }
   const reopened=useRef(false);
@@ -192,16 +192,16 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
     const innerLeaf=e.p.code===inner.codes.leaf&&draft.model==="AE-101"&&
       (e.state==="可试装"||e.installed&&!e.local&&e.p.version===e.installed.version);
     const roof=e.roofMount&&(e.roofMode==="fitted"||e.state==="可试装");
-    if(e.lifter||e.stay||e.joint||e.foam||e.plate||e.strip||e.brace||trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||(!!rails[e.p.code]||!!e.lift||!!e.wall||!!e.bottom)&&(!!e.installed||e.state==="可试装")))start(e);
+    if(e.control&&(!e.reason||e.installed)||e.lifter||e.stay||e.joint||e.foam||e.plate||e.strip||e.brace||trial||(!chosen||selection===e.p.id)&&(innerLeaf||roof||(!!rails[e.p.code]||!!e.lift||!!e.wall||!!e.bottom)&&(!!e.installed||e.state==="可试装")))start(e);
     else view(e.p.id);
   }
   function locateInstalled(e:CabinetEntry){
-    if(e.bottom&&!startId)measure("spanX");else if(e.installed)locate(e.lifter&&existingLift?existingLift.id:e.stay?installedStays[0]??stayId:e.p.id);
+    if(e.bottom&&!startId)measure("spanX");else if(e.installed)locate(e.control?e.control.ids[0]:e.lifter&&existingLift?existingLift.id:e.stay?installedStays[0]??stayId:e.p.id);
   }
   function confirm(){
     if(fitted||!pass||!test.result||!input||!selected||sameStay||sameLifter||sameFoam||sameStrip||sameBrace||sameQuantity||submitted||disabled)return;
     setSubmitted(true);
-    apply(test.result.change,liftPoints?.length?liftPoints[0]:selected.stay?stayPoints?.find(id=>!installedStays.includes(id))??stayPoints?.[0]??stayId:selected.joint?tubeId:selected.p.id);
+    apply(test.result.change,selected.control?selected.control.ids[0]:liftPoints?.length?liftPoints[0]:selected.stay?stayPoints?.find(id=>!installedStays.includes(id))??stayPoints?.[0]??stayId:selected.joint?tubeId:selected.p.id);
   }
   function choose(){
     if(!pass)return;
@@ -213,7 +213,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
     if(chosen&&selected)start(selected);
   }
   const related=current?.required && entries.find(e=>e.p.code===current.required&&(e.installed||e.state==="可试装"));
-  const canReplace=current&&!current.lifter&&!current.stay&&(!purchase||entries.some(e=>e.state==="可试装"&&isLock(e.p.code)===isLock(current.p.code)
+  const canReplace=current&&!current.control&&!current.lifter&&!current.stay&&(!purchase||entries.some(e=>e.state==="可试装"&&isLock(e.p.code)===isLock(current.p.code)
     && (isLock(current.p.code)||(!e.swap&&draft.parts.some(v=>v.id===current.p.id)))));
   const alternatives=current&&entries.filter(e=>e.category===current.category&&e.state==="可试装");
   const showUnits=!selected?.plate&&!selected?.strip&&!!selected && (trying || (!current && chosen));
@@ -264,6 +264,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
               {unitPrice(current)&&<><dt>{current.p.basis}</dt><dd>{unitPrice(current)}</dd></>}
               <dt>分类</dt><dd>{current.category}</dd><dt>{current.local||current.roofMount||current.plinth?"原规格":"规格"}</dt><dd>{parameter(current.p.specification)}</dd>
               <dt>{current.local?"原模型":"模型"}</dt><dd>{current.p.version?"V"+current.p.version:"暂无模型"}</dd>
+              {current.control&&<><dt>安装规则</dt><dd>{current.hint}</dd></>}
               {current.lifter&&<>
                 <dt>推荐尺寸</dt><dd>柜宽 ≥ {current.lifter.minWidth} 或柜高 ≥ {current.lifter.minHeight} mm</dd>
                 {current.lifter.specialOrder&&<><dt>特殊订单</dt><dd>可手动选配</dd></>}
