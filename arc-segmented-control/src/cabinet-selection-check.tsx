@@ -58,11 +58,16 @@ function choicesFor(current:Catalog,d:CabinetDraft,kind:ModelKind,roofMount:Pick
     const ae=d.model==="AE-101"||d.model==="AE-202";
     const book=current.registry;
     if(ae&&!book?.adaptations)return [];
+    // AZT.477 also has a legacy fixed-length floor placement. Keep existing
+    // placements intact, but offer the matched door rule only once for new picks.
+    const stripRule=book?.doorStripRule;
+    const stripMaterial=ae&&stripRule&&current.records.find(r=>r.code===stripRule.code&&r.selectable&&r.version===1&&r.kind==="accessory");
     // Keep the full model inventory for dependent geometry. Only the offered
     // candidates are gated, including replacements in the detail panel.
     const list=cabinetEntries(current.records,current.info,d,replaceId,kind,current.sheet,roofMount,current.wallRule)
       .filter(e=>{
         if(!ae||e.installed)return true;
+        if(stripMaterial&&e.p.id===stripMaterial.id)return false;
         const recovery=!replaceId&&current.sheet&&stockRecovery(current.sheet,d,e.p);
         if(recovery){
           e.recovery=recovery;
@@ -89,7 +94,9 @@ function choicesFor(current:Catalog,d:CabinetDraft,kind:ModelKind,roofMount:Pick
       if(old>=0)list.splice(old,1);
       list.unshift(plate);
     }
-    const strip=kind==="accessory"&&stripChoice(current.registry?.doorStripRule,current.records,d,replaceId,current.sheet);
+    const hasStrips=d.fixingSettings?.structure?.panels?.strips??current.sheet?.structurePlan?.panels?.config.strips;
+    const offerStrip=!ae||!!hasStrips||stripMaterial&&adapted(book!,stripMaterial,scope);
+    const strip=kind==="accessory"&&offerStrip&&stripChoice(stripRule,current.records,d,replaceId,current.sheet);
     if(strip)seed(strip);
     if(replaceId===stripId)return strip?[strip]:[];
     if(strip)list.splice(Math.max(0,list.findIndex(e=>e.category===strip.category)),0,strip);

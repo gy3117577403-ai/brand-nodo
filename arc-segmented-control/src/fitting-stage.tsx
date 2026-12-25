@@ -44,6 +44,7 @@ import { guide, panelSize, positionRule, type Hand, type MeshData, type Mount, t
 export type Spotlight={review?:string; ghost?:Mount; clear?:boolean; showMark?:boolean; key:string;other?:string;
   contact?:import("./lock-clearance").Contact;previewPose?:import("./lock-motion").Pose;wide?:boolean};
 export type SceneProps = {
+  releaseOnUnmount?:boolean;
   assemblySource?:AssemblySource;
   boardView?:BoardView;
   panelTray?:Tray;
@@ -1473,6 +1474,9 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       disposeTree(scene);
       light.shadow.dispose();
       renderer.dispose();
+      // The matching queue opens many short-lived views in a single session.
+      // Release only detached canvases, never a remounted React view.
+      if(first.releaseOnUnmount)queueMicrotask(()=>{if(!canvas.isConnected)renderer.forceContextLoss();});
     },
   };
 }

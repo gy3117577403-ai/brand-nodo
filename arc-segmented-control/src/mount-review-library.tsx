@@ -24,6 +24,7 @@ import {ScopeTrial} from "./scope-trial";
 import type {TrialRequest,ProjectTrial} from "./mount-review";
 import {ScopeEditor,type ScopeTarget,type OpenScope} from "./mount-scope";
 import {MatchPreview,type MatchRequest} from "./mount-match-preview";
+import {MatchDialog} from "./mount-match-dialog";
 import {RuleDetail} from "./mount-review-detail";
 import {partTitle} from "./part-review-data";
 import type {PriceRecord} from "./price-library-api";
@@ -54,6 +55,11 @@ function read(d:Directory):Preferences{
 export type ReviewLaunch={pdf?:boolean;id?:string;scope?:string;dims?:Dims;project?:ProjectTrial};
 type Props={open:boolean;close:()=>void;start?:ReviewLaunch};
 export function MountReviewLibrary({open,close,start}:Props){
+  // Project-specific trials and drawing references still need the technical editors.
+  if(start?.pdf||start?.dims||start?.project)return <TechnicalReview open={open} close={close} start={start}/>;
+  return <MatchDialog open={open} close={close} start={start}/>;
+}
+function TechnicalReview({open,close,start}:Props){
   const [data,set]=useState<Data>();
   const [error,fail]=useState("");
   const [reload,revive]=useState(0);

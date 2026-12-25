@@ -159,13 +159,23 @@ def catalog(db, company, directory, cases, records, editing=None):
     for key, record in result.items():
         candidates = record["scopes"]
         stored, revision = saved.get(key, ("", 0))
-        signature = reviews.digest([company, key, record["version"], [
-            (scope, cases[key][scope]["stamp"], (cases[key][scope].get("active") or {}).get("number"))
-            for scope in candidates]])
-        record.update(available=candidates, scopes=candidates if stored == signature else [],
+        identities = [(scope, cases[key][scope]["stamp"], (cases[key][scope].get("active") or {}).get("number"))
+                      for scope in candidates]
+        signature = reviews.digest([company, key, record["version"], identities])
+        # Old, item-wide confirmations remain valid only for their exact original set.
+        # New confirmations pin each door separately. Reading never migrates user data.
+        bindings = {v[0]: reviews.digest([company, key, record["version"], v]) for v in identities}
+        confirmed = list(candidates) if stored == signature else []
+        if stored.startswith("{"):
+            try:
+                per_door = json.loads(stored)
+            except ValueError:
+                per_door = {}
+            confirmed = [k for k, stamp in bindings.items() if per_door.get(k) == stamp]
+        record.update(available=candidates, scopes=confirmed,
                       matchToken=reviews.digest([signature, record["managementVersion"], revision]))
         if key == editing:
-            record["_signature"] = signature
+            record["_bindings"] = bindings
     from mount_choices import attach
     attach(db, company, directory, records, cases, result, editing)
     return result
@@ -176,19 +186,25 @@ def set_match(db, company, body, actor, now):
     from mount_directory import directory
     need(db.in_transaction, "请在事务中保存匹配。")
     key, task = body.get("id"), body.get("task")
-    need(set(body) == {"kind", "task", "id", "matchToken", "revision"} and isinstance(key, str)
+    need(set(body) - {"scope"} == {"kind", "task", "id", "matchToken", "revision"} and isinstance(key, str)
          and task in ("match", "unmatch"), "请选择一个物料进行匹配。")
     record = directory(db, company, editing=key)["adaptations"].get(key)
     need(record and record["matchToken"] == body["matchToken"], "物料或匹配状态已更新，请重新打开后操作。", 409)
     need(record["admitted"] and record["available"], "当前物料没有可用的 AE 装配规则。", 409)
-    need(bool(record["scopes"]) == (task == "unmatch"), "匹配状态已变化，请重新打开。", 409)
-    binding = record["_signature"] if task == "match" else ""
+    scope = body.get("scope", "all")
+    need(scope == "all" or scope in record["available"], "当前柜型没有可用的装配规则。", 409)
+    targets = set(record["available"] if scope == "all" else [scope])
+    current = set(record["scopes"])
+    changed = current | targets if task == "match" else current - targets
+    need(changed != current, "匹配状态已变化，请重新打开。", 409)
+    selected = {s: v for s, v in record["_bindings"].items() if s in changed}
+    binding = json.dumps(selected, separators=(",", ":")) if selected else ""
     db.execute(MATCH_SCHEMA)
     db.execute("""INSERT INTO material_ae_matches(company,item,binding,revision,actor,updated)
                   VALUES(?,?,?,1,?,?) ON CONFLICT(company,item) DO UPDATE SET binding=excluded.binding,
                   revision=revision+1,actor=excluded.actor,updated=excluded.updated""",
                (company, key, binding, actor, now))
-    return dict(id=key, matched=bool(binding))
+    return dict(id=key, matched=bool(binding), scopes=list(selected))
 
 
 def check_new(db, company, spec, selected, previous, replacements=(), controls=()):

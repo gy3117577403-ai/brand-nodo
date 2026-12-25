@@ -1,11 +1,11 @@
 import {useEffect, useState} from "react";
-import {Check, ChevronRight, DoorOpen, Frame, Layers, PanelBottom, PanelTop,
-  PanelLeft, PanelRight, Search, Square, X} from "lucide-react";
+import {Check,ChevronRight,Search,X} from "lucide-react";
+import {groups,areaOf,optionName,type Area} from "./cabinet-areas";
 import {Select} from "./arc/select/select";
 import {useDirectChoice,type DirectSource} from "./cabinet-direct-choice";
 import {Accordion} from "./arc/accordion/accordion";
 import {lockSet,rootsOf} from "./assembly-choices";
-import {structureItems,tubeId,pinId,braceId,stripId} from "./assembly-structure";
+import {structureItems,tubeId,braceId,stripId} from "./assembly-structure";
 import {automaticChild} from "./assembly-relations";
 import {foamId} from "./cabinet-foam";
 import {plateId} from "./cabinet-plate";
@@ -30,26 +30,8 @@ type Props=StructureView & {
   onLocate:(id:string)=>void;onPreview:(kind:ModelKind,id:string,button:HTMLElement)=>void;
   onInspect:(p:CabinetPart|Stock,button:HTMLElement)=>void;
 };
-const groups=[
-  ["外门板",DoorOpen],["顶板",PanelTop],["底板",PanelBottom],["围板",Frame],
-  ["背板",PanelLeft],["安装板",Square],["内门组件",PanelRight],["底座",Layers]
-] as const;
-type Area=typeof groups[number][0];
 type Option={id:string;name:string;code:string;area:Area;search?:string;target?:string;count?:number;unit?:string;
   reason?:string;stock?:boolean;linked?:boolean;replaced?:boolean;entry?:CabinetEntry;part?:CabinetPart|Stock};
-function areaOf(id:string,code:string,name:string):Area{
-  if(id===stripId||/资料盒/.test(name))return "外门板";
-  if(code===kit.strip)return "底板";
-  if(code===kit.lamp||code===profile.controlMaterials.lamp||code===profile.controlMaterials.sensor)return "顶板";
-  if(innerCodes.includes(code)||/内门/.test(name))return "内门组件";
-  if(id==="entry"||isBottomId(id)||/底板|底盖板|进线板/.test(name))return "底板";
-  if(code===outfitCodes.base||code===outfitCodes.cover||/底座/.test(name))return "底座";
-  if(isRoof(code)||code===eyeCode||code===plateCode||/吊环|防雨顶|顶板/.test(name))return "顶板";
-  if(wallCodes.includes(code)||/背板|壁挂|挂壁/.test(name))return "背板";
-  if(id===plateId||/安装板/.test(name))return "安装板";
-  if([braceId,stripId,foamId,tubeId,pinId].includes(id)||lockSet(code)||/门|铰链|密封|锁|弯角|安装条|资料盒/.test(name))return "外门板";
-  return "围板";
-}
 const family=(o:Option)=>lockSet(o.code)?"门锁":/资料盒/.test(o.name)?"资料盒":
   o.entry?.bottom?"底盖板":rails[o.code]?"扩展轨":wallCodes.includes(o.code)?"壁挂件":isRoof(o.code)?"防雨顶":"";
 function priority(o:Option){
@@ -74,9 +56,7 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
   const order=new Map(entries.map((e,i)=>[e.p.id,i]));
   const put=(o:Omit<Option,"area">)=>{
     const area=areaOf(o.id,o.code,o.name);
-    const name=o.id!==stripId&&o.code===kit.strip?"安装条 477 mm":
-      o.code==="FJ.A4"?"A4 资料盒（图纸版）":/^JN-ATT-01[01](-SS)?$/.test(o.code)?
-      o.name+(o.code.endsWith("-SS")?"（304 不锈钢）":"（碳钢）"):o.name;
+    const name=optionName(o);
     rows.set(o.id,{...o,name,area});
   };
   const extrasById=extras.filter((p):p is CabinetPart=>!!p);

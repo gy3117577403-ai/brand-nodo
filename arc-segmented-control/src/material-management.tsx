@@ -192,7 +192,12 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
       {browsing && bom && <BomStudio info={info} scope={filter} close={()=>setBom(false)}/>}
       {browsing && simulation && <StandardPreview info={info} scope={filter} close={()=>setSimulation(false)}/>}
       {manage && definition && <DefinitionStudio kind={kind as ModelKind} close={()=>define(false)} saved={s=>{define(false);setNotice(s);}}/>}
-      {manage && !picking && review && <MountReviewLibrary open start={review} close={()=>{showReview(undefined);window.dispatchEvent(new Event("nodo:review-closed"));}}/>}
+      {manage && !picking && review && <MountReviewLibrary open start={review} close={()=>{
+        showReview(undefined);
+        // Normal match writes already emit materialsChanged. A second reload on
+        // close would replace the price button as the dialog returns focus.
+        if(review.pdf)window.dispatchEvent(new Event("nodo:review-closed"));
+      }}/>}
       {manage && trial && <FitStudio toBom={(draft,close)=><BomStudio info={info} scope={draft.spec.model} trial={draft} close={close}/>} preferLock={kind==="auxiliary"} close={()=>setTrial(false)}/>}
       {batch && manage && <div className="mat-batch" role="group" aria-label="批量管理">
         {adding && <strong>加入{targetLabel}</strong>}

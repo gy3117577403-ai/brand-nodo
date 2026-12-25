@@ -42,7 +42,7 @@ async page => {
             const modal = document.querySelector('[role=dialog][data-state=open]');
             const panel = document.querySelector('#price-library [role=tabpanel][data-state=active]');
             const tab = document.getElementById(panel?.getAttribute("aria-labelledby"));
-            ready = visible = key === "mount-rules" ? !!modal?.querySelector("tbody tr")?.offsetHeight :
+            ready = visible = key === "mount-rules" ? !!modal?.querySelector('.am-desk[aria-busy="false"] .am-main :is(.am-identity, .am-empty)')?.offsetHeight :
               !modal && tab?.textContent.trim() === label && !!panel?.querySelector("tbody tr")?.offsetHeight;
           }
           if (!ready && performance.now() - clicked > 7000) {

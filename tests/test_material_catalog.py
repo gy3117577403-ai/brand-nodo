@@ -52,12 +52,50 @@ class MaterialTests(unittest.TestCase):
             plan = mat.plan(self.db, self.company, payload, True)
             return mat.apply(self.db, self.company, dict(payload, check=plan["check"]), True, "admin", wb.now())
 
-    def match(self, key, token, task="match"):
+    def match(self, key, token, task="match", **fields):
         import mount_directory
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             return mount_directory.update(self.db, self.company, dict(
-                id=key, revision=mount_directory.directory(self.db, self.company)["revision"], matchToken=token, kind="material", task=task), "test", wb.now())
+                id=key, revision=mount_directory.directory(self.db, self.company)["revision"], matchToken=token, kind="material", task=task, **fields), "test", wb.now())
+
+    @patch("mount_adaptations.ready", return_value=True)
+    def test_ae_matching_independent_scopes(self, _ready):
+        import mount_directory
+        import mount_adaptations
+        def state():
+            return mount_directory.directory(self.db, self.company)["adaptations"][A]
+        def save(scope, task="match"):
+            self.match(A, state()["matchToken"], task, scope=scope)
+        self.apply(action="scope", ids=[A], mode="replace", targets=["AE"])
+        left, right, double = "AE-101:left", "AE-101:right", "AE-202"
+        initial = state()["matchToken"]
+        save(left)
+        self.assertEqual(state()["scopes"], [left])
+        with self.assertRaises(Problem):
+            self.match(A, initial, scope=right)
+        with self.assertRaises(Problem):
+            save("AE-101")
+        for hand in ("left", "right"):
+            with self.subTest(hand=hand):
+                def add():
+                    mount_adaptations.check_new(self.db, self.company, dict(model="AE-101", doorHinge=hand),
+                                                [dict(id=A, name=A, version=1)], [])
+                if hand == "left":
+                    add()
+                else:
+                    with self.assertRaises(Problem):
+                        add()
+        save("all")
+        self.assertEqual(state()["scopes"], [left, right, double])
+        save(right, "unmatch")
+        self.assertEqual(state()["scopes"], [left, double])
+        self.apply(action="scope", ids=[A], mode="replace", targets=["AE-101"])
+        self.assertEqual(state()["scopes"], [left])
+        with self.assertRaises(Problem):
+            save(double)
+        save(left, "unmatch")
+        self.assertEqual(state()["scopes"], [])
 
     def test_ae_matching_requires_explicit_choice_after_cabinet_assignment(self):
         import mount_directory

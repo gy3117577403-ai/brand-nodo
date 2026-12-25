@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import {ArrowLeft,LocateFixed,Scan,Settings2} from "lucide-react";
 import Segments from "./arc/segmented-control/segmented-control";
 import Button from "./arc/button/button";
+import {Checkbox} from "./arc/checkbox/checkbox";
 import {FittingStage} from "./fitting-stage";
 import {doorContacts} from "./cabinet-review";
 import {contactText} from "./lock-clearance";
@@ -18,15 +19,18 @@ import {QuickSwitch,type Choice,type Selection} from "./mount-quick";
 import "./mount-match.css";
 
 export type MatchRequest={id:string;scope?:string;role?:Child};
+type Workspace={title:string;auto:boolean;advance:(on:boolean)=>void;hasNext:boolean;
+  afterMatch:(yes:boolean,all:boolean)=>void};
 type Props={data:Data;item:PriceRecord;entries:Subject[];request:MatchRequest;
-  busy:boolean;wait:(v:boolean)=>void;syncMatch:()=>void;
-  fromPrice:boolean;back:()=>void;editScope:OpenScope;edit:(s:Subject)=>void};
+  busy:boolean;wait:(v:boolean)=>void;syncMatch:()=>void}&(
+  {workspace:Workspace;editScope?:never;edit?:never}|
+  {workspace?:never;fromPrice:boolean;back:()=>void;editScope:OpenScope;edit:(s:Subject)=>void});
 const tabs=[{value:"place",label:"默认装配位置"},{value:"parameters",label:"参数"},{value:"rules",label:"规则"}];
 
 export function MatchPreview(props:Props){
   const {data,item,entries,request}=props;
   const [scope,choose]=useState(request.scope),[tab,select]=useState("place");
-  const s=entries.find(q=>q.scope===scope)??entries.find(q=>canPreviewRule(data.directory,item,q.scope))??entries[0];
+  const s=props.workspace?entries[0]:entries.find(q=>q.scope===scope)??entries.find(q=>canPreviewRule(data.directory,item,q.scope))??entries[0];
   const ready=!!s&&canPreviewRule(data.directory,item,s.scope);
   const matched=!!s&&adapted(data.directory,item,s.scope);
   const size=s&&sampleSize(s,data);
@@ -37,6 +41,10 @@ export function MatchPreview(props:Props){
       rule.options.some(o=>o.value===preview.value&&!o.disabled))
     ?preview.value:rule?.value;
   function change(value:Selection){if(rule&&!props.busy)compare({kind:rule.kind,value});}
+  if(props.workspace)return <div className="ae-match">
+    <MatchBody key={(s?.key??item.id)+"@"+s?.entry.stamp+"@"+s?.entry.revision} {...props}
+      s={s} ready={ready} rule={rule} value={value} change={change} tab={tab} select={select}/>
+  </div>;
   return <div className="ae-match">
     <div className="ae-match-head">
       <Button size="sm" variant="ghost" disabled={props.busy} onClick={props.back}><ArrowLeft/>{props.fromPrice?"返回价格库":"返回列表"}</Button>
@@ -55,7 +63,7 @@ function Fields({list}:{list:[string,string][]}){
   return <dl>{list.map(([name,value],i)=><div key={name+i}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
-function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,entries,edit,editScope,busy,wait,syncMatch}:Props&{s?:Subject;ready:boolean;rule?:Choice;value?:Selection;change:(v:Selection)=>void;tab:string;select:(t:string)=>void}){
+function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,workspace,edit,editScope,busy,wait,syncMatch}:Props&{s?:Subject;ready:boolean;rule?:Choice;value?:Selection;change:(v:Selection)=>void;tab:string;select:(t:string)=>void}){
   const [loaded,set]=useState<{result:Detail;value?:Selection}>(),[error,fail]=useState(""),[attempt,retry]=useState(0);
   const [target,point]=useState<Spot>(),[focus,zoom]=useState(0),[through,see]=useState<boolean>(),[isolate,solo]=useState(false);
   const [door,setDoor]=useState<boolean>();
@@ -66,8 +74,9 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,entri
   const cache=useMemo(()=>new Map<Selection|undefined,Detail>(),[data,attempt]);
   const writing=useRef(false);
   const record=data.directory.adaptations?.[item.id];
-  const matched=!!record?.scopes.length;
-  const scopeNames=entries.filter(e=>record?.available.includes(e.scope)).map(e=>labels[e.scope]).join("、");
+  const matched=!!s&&!!record?.scopes.includes(s.scope);
+  const remaining=record?.available.filter(k=>!record.scopes.includes(k))??[];
+  const [action,run]=useState<"all"|"current">();
   // A closed view must not hide a collision with the selected part during unlock.
   const risk=useMemo(()=>{
     if(!result||!rule||value===rule.value||loaded?.value!==value)return;
@@ -88,15 +97,16 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,entri
     }catch(e){report(errorText(e));}
     finally{writing.current=false;savingDefault(false);wait(false);}
   }
-  async function changeMatch(){
-    if(!record||busy||writing.current)return;
-    writing.current=true;wait(true);report("");
+  async function changeMatch(all=false){
+    if(!record||!s||busy||writing.current||((all||!matched)&&blocked))return;
+    const yes=all||!matched;
+    writing.current=true;wait(true);report("");run(all?"all":"current");
     try{
-      await materialRequest("mount-directory",{kind:"material",id:item.id,task:matched?"unmatch":"match",
+      await materialRequest("mount-directory",{kind:"material",id:item.id,task:yes?"match":"unmatch",scope:all?"all":s.scope,
         matchToken:record.matchToken,revision:data.directory.revision});
-      syncMatch();
+      if(workspace)workspace.afterMatch(yes,all);else syncMatch();
     }catch(e){report(errorText(e));}
-    finally{writing.current=false;wait(false);}
+    finally{writing.current=false;wait(false);run(undefined);}
   }
   const body=useRef<HTMLDivElement>(null);
   const {assets,errors,reload}=useAssemblyMeshes(result?.plan.mounts??[]);
@@ -127,19 +137,26 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,entri
     if(body.current?.scrollTop)body.current.scrollTop=0;
   }
   const meshError=Object.values(errors).find(Boolean);
-  const reason=!s?"尚未关联 AE 单开门或双开门。":!item.meshUrl?"缺少可用于装配的三维模型。":
+  const reason=!item.meshUrl?"缺少可用于装配的三维模型。":!s?"该柜型尚未建立装配规则。":
     item.code==="CL253-1"?"此型号只有参考模型，铰链轴线与叶片孔距还没有对应的装配规则。":
     s.reason||"当前型号与该柜型的装配规则不一致。";
   const toggle=through??current?.through??false;
-  const blocked=busy||pending||!!error||!!meshError||!result;
+  const blocked=busy||pending||!!error||!!meshError||!result||result.plan.mounts.some(m=>m.material.meshUrl&&!assets[m.material.id]);
+  const fields=result?parameters(result,item.id,assets[item.id]):[];
+  const secondary=([key]:[string,string])=>/材质|重量|单重|规格/.test(key);
+  const mainFields=fields.filter(r=>!secondary(r)),extra=fields.filter(secondary);
+  const instructions=[...new Set([...(result?.rules??[]),...(s?.usage??[])])];
   const position=(v:Spot,main=false)=><button type="button" className="ae-match-link" key={v.ids.join()}
     onClick={()=>locate(main?undefined:v)} aria-pressed={current===v} aria-label={"定位 "+v.name}>
     <LocateFixed/><span>{v.name}</span><small>{v.qty}</small>
   </button>;
+  const related=result&&<section className="ae-match-related">
+    <h3>关联物料</h3>{position(result.main,true)}{result.related.map(v=>position(v))}
+  </section>;
   return <div className="ae-match-body" ref={body}>
     <div className="ae-match-model" aria-busy={pending}>
       {!ready?<ModelViewer item={item}/>:result?<div className="cp-scene auto-canvas" aria-label="三维装配预览">
-        <FittingStage spec={result.plan.spec} mounts={result.plan.mounts} assets={assets} selected={selected}
+        <FittingStage spec={result.plan.spec} mounts={result.plan.mounts} assets={assets} selected={selected} releaseOnUnmount={!!workspace}
           select={id=>{const v=[result.main,...result.related].find(row=>row.ids.includes(id));if(v){point(v);see(undefined);}}}
           open={door??result.open} setOpen={setDoor} linkage={result.sheet.linkage?.settings} linked={!!result.sheet.hingePlan}
           inspection={{ids,through:toggle,isolate,focus,locate:()=>zoom(x=>x+1)}} automatic compact/>
@@ -155,35 +172,52 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,entri
       </div>}
     </div>
     <aside className="ae-match-info">
+      {workspace?<div className="am-identity"><h3>{workspace.title}</h3><span>{item.code}</span></div>:
       <div className="ae-match-id"><span>{item.code}</span>
         <Button variant="ghost" size="sm" disabled={busy} onClick={e=>editScope(item,e.currentTarget)}>适用柜型<Settings2/></Button>
-      </div>
+      </div>}
       {rule&&s&&value!==undefined&&<QuickSwitch rule={rule} value={value} change={change} scope={s.scope}
         detail={result} save={saveDefault} saving={saving} saved={saved===value&&saved===rule.value} disabled={blocked||!!risk} risk={risk}/>}
-      <Segments fullWidth label="装配详情" variant="workbench" options={tabs} value={tab} onValueChange={select}/>
+      {!workspace&&<Segments fullWidth label="装配详情" variant="workbench" options={tabs} value={tab} onValueChange={select}/>}
       <div className="ae-match-scroll" key={tab}>
         {!ready?<div className="ae-match-reason">{tab==="parameters"?
           <Fields list={[["规格",item.specification??""],["材质",item.material??""],["型号",item.modelCode??""]]}/>:
-          <><h3>未匹配原因</h3><p>{reason}</p></>}</div>:result?
-        <>{tab==="place"?<Fields list={result.positions}/>:tab==="parameters"?<Fields list={parameters(result,item.id,assets[item.id])}/>:
+          <><h3>未匹配原因</h3><p>{reason}</p></>}</div>:result&&workspace?
+        <>
+          <section><h3>默认装配位置</h3><Fields list={result.positions}/></section>
+          {fields.length>0&&<section><h3>装配参数</h3><Fields list={mainFields}/>
+            {!!extra.length&&<details><summary>物料信息</summary><Fields list={extra}/></details>}
+          </section>}
+          {!!instructions.length&&<section><h3>装配规则</h3>{instructions.map(line=><p key={line}>{line}</p>)}</section>}
+          {related}
+        </>:result?
+        <>{tab==="place"?<Fields list={result.positions}/>:tab==="parameters"?<Fields list={fields}/>:
           <div className="ae-match-rules">
             <h3>{item.name} · {s&&labels[s.scope]}</h3>
             {result.rules.map((rule,i)=><p key={i}>{rule}</p>)}
             {s?.usage.map((line,i)=><p key={"use"+i}>{line}</p>)}
             {s?.current?.actor&&<small>最近核对 · {s.current.actor}</small>}
           </div>}
-          <section className="ae-match-related">
-            <h3>相关物料</h3>{position(result.main,true)}{result.related.map(v=>position(v))}
-          </section>
+          {related}
         </>:null}
       </div>
       {s&&<div className="ae-match-foot">
-        {ready&&<small>匹配范围　{scopeNames}</small>}
+        {workspace&&ready&&record&&<div className="am-scopes" role="group" aria-label="匹配范围">
+          {record.admitted.map(k=><span key={k} data-confirmed={record.scopes.includes(k)||undefined}
+            aria-label={labels[k]+(record.scopes.includes(k)?"已匹配":"未匹配")}>
+            {labels[k]}{record.scopes.includes(k)?" ✓":""}</span>)}
+        </div>}
         {saveError&&<small role="alert">{saveError}</small>}
-        {(!ready||s.ready)&&<Button variant="ghost" size="sm" disabled={busy} onClick={()=>edit(s)}>{ready?"核对装配规则":"查看装配定义"}</Button>}
-        {ready&&<Button size="sm" variant={matched?"secondary":"primary"} loading={busy&&!saving}
-          disabled={busy||(!matched&&blocked)} onClick={changeMatch}>
-          {matched?"取消匹配":"确认匹配"}
+        {!workspace&&(!ready||s.ready)&&<Button variant="ghost" size="sm" disabled={busy} onClick={()=>edit(s)}>{ready?"核对装配规则":"查看装配定义"}</Button>}
+        {workspace&&ready&&!matched&&workspace.hasNext&&<div className="am-auto">
+          <Checkbox label="确认后下一件" checked={workspace.auto} disabled={busy} onCheckedChange={v=>workspace.advance(v===true)}/>
+        </div>}
+        {workspace&&ready&&record&&record.available.length===record.admitted.length&&remaining.some(k=>k!==s.scope)&&
+          <Button size="sm" variant="secondary" loading={action==="all"} disabled={blocked}
+            onClick={()=>changeMatch(true)} title={remaining.map(k=>labels[k]).join("、")}>匹配全部柜型</Button>}
+        {ready&&<Button size="sm" variant={matched?"secondary":"primary"} loading={action==="current"}
+          disabled={busy||(!matched&&blocked)} onClick={()=>changeMatch()}>
+          {matched?"取消匹配":"确认匹配"} · {labels[s.scope]}
         </Button>}
       </div>}
     </aside>
