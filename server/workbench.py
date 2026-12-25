@@ -96,6 +96,7 @@ CREATE TABLE IF NOT EXISTS quote_review_rounds(
 """
 STATIC = {
     workspace_update.SCRIPT,
+    workspace_update.STYLE,
     "/arc-segmented-control/dist/release-center.js", "/arc-segmented-control/dist/release-center.css",
     "/order-work.js", "/order-work.css", "/order-fulfillment.js", "/order-fulfillment.css",
     "/staff-directory.js", "/staff-directory.css", "/staff-management.js", "/staff-management.css",
@@ -1956,7 +1957,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if not extra or "Cache-Control" not in extra:
+            self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         origin = self.headers.get("Origin")
         if self.office_origin:
@@ -3177,11 +3179,30 @@ class Handler(BaseHTTPRequestHandler):
                     "Access-Control-Allow-Headers": "Content-Type,X-NODO-Request",
                 },
             )
-        if path == workspace_update.PATH:
+        if path in (workspace_update.PATH, workspace_update.PACKAGE):
             need(self.principal and not self.principal.temporary, "请登录工作台。", 401)
             need(self.command == "GET", "请求方式无效。", 405)
-            result = {"build": workspace_update.build(ROOT, STATIC, OFFICE_SALES_ASSETS, OFFICE_SALES_PAGE),
-                      "actor": self.owner, "role": self.role}
+            current = workspace_update.build(ROOT, STATIC, OFFICE_SALES_ASSETS, OFFICE_SALES_PAGE)
+            result = {"build": current, "actor": self.owner, "role": self.role}
+            if path == workspace_update.PACKAGE:
+                params = parse_qs(route.query)
+                need(params.get("build") == [current], "版本已变更，请重新下载。", 409)
+                sales = params.get("workspace") == ["sales"]
+                need(self.role == "admin" or self.role == ("sales" if sales else "engineering"),
+                     "请切换到对应工作台。", 403)
+                result["files"] = workspace_update.package(
+                    ROOT, current, OFFICE_SALES_PAGE if sales else WORKBENCH_PAGE,
+                    frozenset(STATIC | OFFICE_SALES_ASSETS if sales else STATIC))
+            elif self.headers.get("X-NODO-Update") == "manual":
+                result.update(workspace_update.release(ROOT, self.server.db_path))
+                installed = parse_qs(route.query).get("from", [""])[0]
+                if installed != current:
+                    result["installed"] = workspace_update.label(installed)
+            else:
+                # An already-open automatic client would otherwise reload once after migration.
+                legacy = os.getenv("NODO_UI_AUTOMATIC_BASE", "")
+                if workspace_update.previous(legacy):
+                    result["build"] = legacy
             return self.reply(200, encoded(result).encode())
         if path == price_library.BASE or path.startswith(price_library.BASE + "/"):
             return self.serve_price_library(route, origin)
@@ -3394,8 +3415,26 @@ class Handler(BaseHTTPRequestHandler):
             admin_engineering = self.role == "admin" and technical_page
             need(path in STATIC or office_sales and path in OFFICE_SALES_ASSETS, "页面不存在。", 404)
             sales_page = office_sales and path == WORKBENCH_PAGE and not admin_engineering
-            file = ROOT / (OFFICE_SALES_PAGE[1:] if sales_page else path[1:])
+            static_root = ROOT
+            extra = {}
+            if path == WORKBENCH_PAGE and self.principal and not self.principal.temporary:
+                current = workspace_update.build(ROOT, STATIC, OFFICE_SALES_ASSETS, OFFICE_SALES_PAGE)
+                preference = workspace_update.preference(self.owner, self.role)
+                pinned = workspace_update.preferred(self.headers.get("Cookie"), preference)
+                older = workspace_update.previous(pinned, page=True) if pinned != current else None
+                version, static_root = (pinned, older) if older else (current, ROOT)
+                if pinned != version:
+                    extra["Set-Cookie"] = f"{preference}={version}; Path=/; SameSite=Lax; Max-Age=2592000"
+            elif path.endswith((".js", ".css")) and "nodo" in query:
+                stamp = query["nodo"][0]
+                if stamp != workspace_update.build(ROOT, STATIC, OFFICE_SALES_ASSETS, OFFICE_SALES_PAGE):
+                    static_root = workspace_update.previous(stamp)
+                    need(static_root, "该版本已下线，请保存后更新。", 409)
+                extra = {"Cache-Control": "private, max-age=31536000, immutable", "X-Nodo-Build": stamp}
+            file = static_root / (OFFICE_SALES_PAGE[1:] if sales_page else path[1:])
             body = file.read_bytes()
+            if path.endswith("workbench-sales.js") and "nodo" in query:
+                body = workspace_update.asset(body, stamp)
             if path == WORKBENCH_PAGE:
                 page_role = "engineering" if admin_engineering else self.role
                 role_meta = f'<meta name="nodo-workspace-role" content="{page_role}">'.encode("ascii")
@@ -3426,13 +3465,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.principal.temporary:
                     tag += '<link rel="stylesheet" href="/arc-segmented-control/dist/release-center.css"><script defer src="/arc-segmented-control/dist/release-center.js"></script>'
                 if path == WORKBENCH_PAGE and not self.principal.temporary:
-                    version = workspace_update.build(ROOT, STATIC, OFFICE_SALES_ASSETS, OFFICE_SALES_PAGE)
-                    tag += f'<script data-build="{version}" src="{workspace_update.SCRIPT}"></script>'
+                    tag += workspace_update.tags(version, "sales" if sales_page else "engineering", preference)
                     body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
                     body = workspace_update.stamp_html(body, version)
                 else:
                     body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
-            return self.reply(200, body, MIMES[file.suffix])
+            return self.reply(200, body, MIMES[file.suffix], extra=extra)
         db = self.connect_workspace()
         try:
             if customer_api:

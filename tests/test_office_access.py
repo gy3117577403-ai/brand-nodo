@@ -1,4 +1,7 @@
+import base64
+import hashlib
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -31,8 +34,8 @@ class Client:
         self.cookies = CookieJar()
         self.opener = build_opener(HTTPCookieProcessor(self.cookies), NoRedirect())
 
-    def request(self, path, *, form=None, data=None, route=None, method=None, origin=None):
-        headers = {}
+    def request(self, path, *, form=None, data=None, route=None, method=None, origin=None, headers=None):
+        headers = dict(headers or {})
         payload = None
         if form is not None:
             payload = urlencode(form).encode()
@@ -483,6 +486,70 @@ class OfficeAccessTests(unittest.TestCase):
             self.assertEqual(client.request("/workbench-update.js?nodo=" + stamp["build"])[0], 200)
         self.assertEqual(len(versions), 1)
         self.assertEqual(len(actors), 2)
+
+    def test_manual_package(self):
+        update = wb.workspace_update
+        self.assertEqual(Client(self.origin).request(update.PACKAGE)[0], 401)
+        for name, role, other in (("sales-a", "sales", "engineering"), ("eng-a", "engineering", "sales")):
+            client = self.login(name)
+            stamp = self.json(client, update.PATH)["build"]
+            prefix = f"{update.PACKAGE}?build={stamp}&workspace="
+            self.assertEqual(client.request(prefix + other)[0], 403)
+            self.assertEqual(client.request(prefix.replace(stamp, "wrong") + role)[0], 409)
+            package = self.json(client, prefix + role)
+            page = "/project-workbench.html?view=" + ("models" if role == "engineering" else "dashboard")
+            _, headers, html = client.request(page)
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertIn(b'data-preference=', html)
+            self.assertEqual(package["build"], stamp)
+            urls = {f["url"] for f in package["files"]}
+            self.assertEqual(len(urls), len(package["files"]))
+            for module in ("project-scope.js", "quote-excel.js"):
+                self.assertTrue(any(module in u for u in urls))
+            for f in package["files"]:
+                url = f["url"]
+                self.assertTrue(url.split("?")[0].endswith((".js", ".css")))
+                self.assertNotIn("/api/", url)
+                if role == "engineering":
+                    self.assertFalse(url.startswith("/sales-workbench/"))
+                status, headers, body = client.request(url)
+                self.assertEqual(status, 200, url)
+                self.assertIn("immutable", headers["Cache-Control"])
+                self.assertEqual(headers["X-Nodo-Build"], stamp)
+                self.assertEqual(len(body), f["size"])
+                digest = base64.b64encode(hashlib.sha256(body).digest()).decode()
+                self.assertEqual(f["integrity"], "sha256-" + digest)
+            self.assertEqual(client.request("/workbench-update.js?nodo=unknown")[0], 409)
+
+    def test_manual_history(self):
+        update = wb.workspace_update
+        client = self.login("eng-a")
+        info = self.json(client, update.PATH)
+        current = info["build"]
+        pinned, auto = "1" * 24, "2" * 24
+        archive = self.path.parent / "ui"
+        files = wb.STATIC | wb.OFFICE_SALES_ASSETS | {wb.OFFICE_SALES_PAGE}
+        with patch.dict(os.environ, {"NODO_UI_ARCHIVE": str(archive), "NODO_UI_AUTOMATIC_BASE": auto}):
+            update.snapshot(wb.ROOT, archive, pinned, files, True, "V2026.12.26.01")
+            update.snapshot(wb.ROOT, archive, auto, files, False)
+            self.assertFalse((archive / auto / "project-workbench.html").exists())
+            self.assertFalse((archive / pinned / "server").exists())
+            self.assertEqual(self.json(client, update.PATH)["build"], auto)
+            data = self.json(client, update.PATH + "?from=" + pinned, headers={"X-NODO-Update":"manual"})
+            self.assertEqual(data["build"], current)
+            self.assertEqual(data["installed"], "V2026.12.26.01")
+            previous = archive / pinned / "workbench-update.js"
+            previous.write_bytes(b"// earlier edition")
+            self.assertEqual(client.request(f"/workbench-update.js?nodo={pinned}")[2], previous.read_bytes())
+            page = "/project-workbench.html?view=models"
+            client.request(page)
+            pref = update.preference(info["actor"], info["role"])
+            cookie = next(c for c in client.cookies if c.name == pref)
+            cookie.value = pinned
+            self.assertIn(f'data-build="{pinned}"'.encode(), client.request(page)[2])
+            self.assertIn(f'data-build="{current}"'.encode(), self.login("eng-b").request(page)[2])
+            cookie.value = auto
+            self.assertIn(f'data-build="{current}"'.encode(), client.request(page)[2])
 
     def test_office_sales_and_engineering_use_separate_workbench_assets(self):
         sales, engineering = self.login("sales-a"), self.login("eng-a")
