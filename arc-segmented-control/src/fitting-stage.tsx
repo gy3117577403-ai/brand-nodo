@@ -118,7 +118,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
   // The same rule can yield a different solid on a resized cabinet or parent.
   // Include the resolved segments and local overlay, not only the saved inputs.
   const shape=(m:Mount)=>m.siteInner?JSON.stringify([m.siteInner,m.material.fitting?.datum]):m.pose?.profile?JSON.stringify([m.material.fitting?.datum,m.pose.profile.stretch,
-    m.pose.profile.u,m.pose.profile.v,m.pose.rect,m.pose.x,m.pose.y]):m.site||m.memberSites||m.carrier?JSON.stringify([m.site?.role,m.material.fitting?.datum,m.outfit,m.size,m.memberSites&&Object.keys(m.memberSites)]):m.pose?JSON.stringify([m.material.fitting?.datum,m.material.fitting?.canopy]):m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner.size,m.inner.gauge,m.inner.hand,m.inner.ground,m.inner.clamp,m.inner.studs]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?JSON.stringify([m.h,m.guide?.rule]):"";
+    m.pose.profile.u,m.pose.profile.v,m.pose.rect,m.pose.x,m.pose.y]):m.site||m.memberSites||m.carrier?JSON.stringify([m.site?.role,m.material.fitting?.datum,m.outfit,m.size,m.memberSites&&Object.keys(m.memberSites)]):m.pose?JSON.stringify([m.material.fitting?.datum,m.material.fitting?.canopy]):m.crossbar?JSON.stringify([m.crossbar.position.support,props.spec.width,props.spec.frameGauge]):m.fastening?JSON.stringify([m.fastening,props.spec.gauge]):m.inner?JSON.stringify([m.inner,m.innerAssets?.map(a=>[a.id,!!props.assets[a.id]])]):m.outfit?JSON.stringify([m.outfit,m.baseHeight]):m.hardware==="seal"?m.size.join("/"):m.direction?JSON.stringify([m.h,m.guide?.rule]):"";
   const canMove=(m?:Mount)=>!!props.change && (!props.parentPick||m?.id===props.selected?.id&&!props.parentPick.point)&& (!props.boardView?.moving||m?.id===props.boardView.moving) && (!props.lockOnly || ((!!kindOf(m)||props.allowBox&&!!m?.fastening)&&m?.id===props.selected?.id));
   const canLift=(m?:Mount)=>!!props.onLift && !!m?.material.modelCode?.startsWith("JN-MS821-");
   let w = 1, h = 1, magnification = 1, az = 0, pitch = .18, door = first.open ? 1 : 0, guides = !first.automatic;
@@ -820,7 +820,7 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if (!mesh || !door) continue;
       let piece = pieces.get(m.id);
       if (!piece) {
-        piece = { object: accessory(mesh, m, spec), mesh, shape:shape(m) };
+        piece = { object: accessory(mesh, m, spec,props.assets), mesh, shape:shape(m) };
         pieces.set(m.id,piece);
       }
       if (piece.object.parent !== door) door.add(piece.object);

@@ -3,7 +3,9 @@ import {sideReturn} from "./fitting-layout";
 import {OBB} from "three/addons/math/OBB.js";
 import type {MeshData,Spec} from "./fitting-layout";
 import type {InteriorPlan} from "./interior-layout";
-import {inner,innerLock,innerLockX,partName,type InnerPart,type InnerPlan,type InnerView,type Bounds} from "./inner-door-layout";
+import {outlinePoints} from "./engineering-manual-opening";
+import {innerPatterns} from "./inner-openings";
+import {inner,partName,type InnerPart,type InnerPlan,type InnerView,type Bounds} from "./inner-door-layout";
 import {sheetMetal} from "./sheet-finish";
 import {postOffset} from "./inner-post-rule";
 import {clampId,type Clamp} from "./inner-post-fit";
@@ -22,30 +24,28 @@ function metal(group:T.Group,shape:T.BufferGeometry,color:string,detail=false){
 function box(group:T.Group,x:number,y:number,z:number,w:number,h:number,d:number){
   sheetMetal(metal(group,new T.BoxGeometry(w,h,d),"#b7cad7"),w<h?"x":"y",undefined,true).position.set(x,y,z);
 }
-export function innerFace(w:number,h:number,t:number,hand:InnerPart["hand"]){
+export function innerFace(w:number,h:number,t:number,hand:InnerPart["hand"],cuts:InnerPart["cuts"]=[]){
   const shape=new T.Shape();
   shape.moveTo(0,0);shape.lineTo(w,0);shape.lineTo(w,h);shape.lineTo(0,h);shape.closePath();
-  const [ww,wh]=inner.window;
-  for(let i=0;i<4;i++){
-    const x=(w-ww)/2,y=h-inner.windowTop-wh-inner.pitch*i;
-    const hole=new T.Path();
-    hole.moveTo(x,y);hole.lineTo(x,y+wh);hole.lineTo(x+ww,y+wh);hole.lineTo(x+ww,y);hole.closePath();
-    shape.holes.push(hole);
+  for(const cut of cuts){
+    const pts=outlinePoints(cut).filter((p,i,a)=>!i||Math.hypot(p.x-a[i-1].x,p.y-a[i-1].y)>1e-8);
+    if(pts.length<3)continue;
+    const last=pts[pts.length-1];
+    if(Math.hypot(last.x-pts[0].x,last.y-pts[0].y)<1e-8)pts.pop();
+    const path=new T.Path(pts.map(p=>new T.Vector2(p.x,p.y)));
+    path.closePath();
+    shape.holes.push(path);
   }
-  // The forming and flat views show four flats, with common-centre arcs
-  // between them. A round hole from an older thumbnail is not the cut profile.
-  const lock=new T.Path(),cx=innerLockX(w,hand);
-  const {radius,half}=innerLock,a=Math.acos(half/radius);
-  for(let i=0;i<4;i++){
-    const theta=-i*Math.PI/2;
-    lock.absarc(cx,h/2,radius,theta-a,theta-Math.PI/2+a,true);
-  }
-  lock.closePath();shape.holes.push(lock);
   return new T.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false});
+}
+// Only pre-blank immutable snapshots lack the explicit cuts array.
+function legacyPattern(w:number,h:number,hand:InnerPart["hand"]){
+  const {windows,lock}=innerPatterns(w,h,hand);
+  return [...windows,lock];
 }
 function panel(local:T.Group,p:InnerPart){
   const [w,h,fold]=p.size,t=p.gauge;
-  sheetMetal(metal(local,innerFace(w,h,t,p.hand),"#d2e1ec"),"-z").userData.innerSheet=true;
+  sheetMetal(metal(local,innerFace(w,h,t,p.hand,p.cuts??legacyPattern(w,h,p.hand)),"#d2e1ec"),"-z").userData.innerSheet=true;
   for(const x of [t/2,w-t/2])box(local,x,h/2,(t+fold)/2,t,h,fold-t);
   for(const y of [t/2,h-t/2])box(local,w/2,y,(t+fold)/2,w-2*t-.4,t,fold-t);
 }
@@ -107,7 +107,7 @@ export function innerMesh(mesh:MeshData,p:InnerPart,id:string){
     const path=new T.BufferGeometry().setFromPoints([new T.Vector3(0,0,-12),new T.Vector3(0,0,h+12)]);
     const axis=new T.LineSegments(path,new T.LineDashedMaterial({color:0xb67323,dashSize:7,gapSize:4,depthTest:false}));
     axis.computeLineDistances();axis.renderOrder=40;marks.add(axis);
-    for(const z of [inner.jointEnd,h/2,h-inner.jointEnd]){
+    for(const z of p.equipment?.find(k=>k.kind==="tube")?.points.map(pt=>pt[1])??(p.equipment?[]:[inner.jointEnd,h/2,h-inner.jointEnd])){
       const ball=new T.Mesh(new T.SphereGeometry(5,18,12),new T.MeshBasicMaterial({color:0xf5a939,depthTest:false}));
       ball.position.z=z;ball.renderOrder=41;marks.add(ball);
     }
@@ -147,6 +147,7 @@ export function placeInner(root:T.Group,p:InnerPart,view?:InnerView){
     // Changing the hinge never flips the panel through its thickness.
     local.position.set(x-a,y-b,0);
     local.scale.set(1,1,-1);
+    root.getObjectByName("inner-leaf-hardware")?.position.copy(local.position);
     marks.visible=view?.mode==="inner";
   }else{
     root.position.set(left?x:X,y,z);

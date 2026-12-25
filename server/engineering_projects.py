@@ -22,6 +22,7 @@ import engineering_handoff as engineering
 import engineering_hole_import as hole_import
 import engineering_hole_roles as hole_roles
 import engineering_openings as openings
+from ae_inner_openings import add_face as with_inner_face
 import engineering_hole_checks as hole_checks
 import engineering_stock as stock
 import engineering_takeoff as takeoff
@@ -453,9 +454,14 @@ def start_plate_review(db, row, task, version, exchange):
 
 
 def validate_manual_plates(db, row, task, draft, active):
-    holes = [hole for hole in draft["holes"] if "manualPlacement" in hole]
+    holes = [hole for hole in draft["holes"] if "manualPlacement" in hole and hole["face"] != "inner"]
+    inner = [h for h in draft["holes"] if h.get("manualPlacement") and h["face"] == "inner"]
+    if inner:
+        face = next(iter(with_inner_face({}, draft).get("faces", [])), None)
+        need(face and all(h["manualPlacement"]["board"] == openings.manual_board(face, draft["model"],draft["doorHinge"])
+                          for h in inner), "请核对内门板的手动孔位。", 409)
     temporary = not matching_plate_specs(active, draft)
-    if not holes and not (temporary and any(h.get("sourceId") for h in draft["holes"])):
+    if not holes and not (temporary and any(h.get("sourceId") and h["face"] != "inner" for h in draft["holes"])):
         return None, None
     shown = active
     if temporary:
@@ -505,7 +511,7 @@ def hole_import_geometry(db, row, task, data):
     need(matching_plate_specs(shown, draft),
          "柜体规格已变更，请先生成与当前规格一致的模型。", 409)
     mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace, plate_review=data.get("plateReview") is True))
-    return draft, mesh
+    return draft, with_inner_face(mesh, draft)
 
 
 def hole_datum(db, row, task, data):
@@ -518,6 +524,7 @@ def hole_datum(db, row, task, data):
         return hole_import.datum_status(None, drawing, None)
     _, shown, workspace = hole_geometry_revision(db, row, task, data)
     mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace, plate_review=data.get("plateReview") is True))
+    mesh = with_inner_face(mesh, json.loads(row["draft"] or "{}"))
     face = next((face for face in mesh.get("faces", []) if face["id"] == face_id), None)
     need(face, "当前模型没有该加工面。", 409)
     return hole_import.update_datum(db, project, face_id, drawing, hole_import.surface_key(mesh, face), data, previous)
@@ -536,6 +543,7 @@ def start_hole_import(db, row, task, data, exchange):
 def hole_import_roles(db, row, task, data):
     _, shown, workspace = hole_geometry_revision(db, row, task, data)
     mesh = json.loads(cabinet.mesh_bytes(db, shown["task_id"], shown["revision"], workspace=workspace, plate_review=data.get("plateReview") is True))
+    mesh = with_inner_face(mesh, json.loads(row["draft"] or "{}"))
     return hole_roles.classify(hole_import.ready_geometry(db, row["id"], data.get("sourceId")), mesh.get("faces", []))
 
 
@@ -686,6 +694,8 @@ def preview_assembly(db, company, member, reference, data):
                                                           ae_hinges.options(data.get("hingeSettings")), sheet.get("structurePlan")))
         sheet = dict(sheet,lockPlan=ae_lockcuts.plan(sheet,parts,overrides,manual))
         ae_panels.attach(sheet,manual,parts)
+        if sheet.get("fixingPlan",{}).get("innerDoor"):
+            ae_fastening.attach(sheet, manual, parts)
         from fitting_models import review
         review(sheet,parts,audit=audit)
     answer = quote_bom.for_technical(sheet)
@@ -738,7 +748,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     holes = hole_checks.active(draft)
     need(len(holes) <= hole_checks.CAD_LIMIT, "本次加工超过 300 孔，请停用部分孔位后继续。")
     cabinet.check_linked_removals(db, active, holes, workspace=task is None)
-    if any("manualPlacement" not in hole for hole in holes):
+    if any("manualPlacement" not in hole and hole["face"] != "inner" for hole in holes):
         need((orig["model"], orig["doorHinge"]) == (proposal["model"], proposal["doorHinge"]),
              "变更柜型或门向时，请先核对并清除旧板面孔位。")
     base_mesh, _ = validate_manual_plates(db, row, task, dict(draft, holes=holes), active)

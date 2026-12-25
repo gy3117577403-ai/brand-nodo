@@ -3,7 +3,8 @@ import {hitsRodEnd} from "./ae-linkage";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {mm} from "./ae-linkage";
 import {baseRule,eligible,initialRule,panelSize,pose,positionRule,type Hand,type Mount,type Rule,type Size,type Spec} from "./fitting-layout";
-import {inner,innerAvailable,innerLockX,innerMount,innerSteps,previewInner,postRuleOf,type InnerConfig,type InnerPlan} from "./inner-door-layout";
+import {outlineDistance} from "./engineering-hole-placement";
+import {inner,innerAvailable,innerMount,innerSteps,previewInner,postRuleOf,type InnerConfig,type InnerPlan} from "./inner-door-layout";
 import type {PriceRecord} from "./price-library-api";
 import type {CabinetHole} from "./engineering-api";
 import type {Sheet,Step} from "./bom-data";
@@ -84,11 +85,10 @@ export function contact(plan:InnerPlan,g:Ground,s:Spec):Contact{
   const {width:w,height:h,config}=plan;
   const left=(g.side==="auto"?config.hand:g.side)==="left";
   const x=mm(left?g.edge:w-g.edge),y=g.bottom;
-  const lock=innerLockX(w,config.hand);
+  const cuts=plan.parts.find(p=>p.kind==="leaf")?.cuts??[];
   const issue=config.recess+plan.gauge+g.length>s.depth-27.5?"接地螺柱靠近安装板":
     Math.min(x,y,w-x,h-y)<10?"接地螺柱靠近内门折边":
-    Math.abs(x-lock)<18&&Math.abs(y-h/2)<18?"接地螺柱与内门锁孔重叠":
-    plan.windows.some(([a,b,c,d])=>x>a-7&&x<a+c+7&&y>b-7&&y<b+d+7)?"接地螺柱与内门窗口重叠":
+    cuts.some(c=>outlineDistance(c,{x:c.u,y:c.v},{x,y})<=7)?"接地螺柱与内门开孔重叠":
     plan.gauge+g.length>inner.fold+inner.gap&&Math.min(x,w-x)+inner.edge<plan.wrap+inner.postWidth+5?"接地螺柱与立柱重叠":"";
   return {x,y,length:g.length,issue};
 }

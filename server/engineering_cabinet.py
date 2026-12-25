@@ -365,7 +365,8 @@ def queue_model(db, project_id, payload, exchange, items, *, workspace=False, pl
     need(not problem, problem, 503)
     need(worker_state(exchange) == "online", "CAD 计算进程未连接，请在连接后重试。", 503)
     params = payload["parameters"]
-    holes = openings.with_sources(payload)
+    # The inner leaf is part of the accessory assembly, not the enclosure CAD blank.
+    holes = [h for h in openings.with_sources(payload) if h["face"] != "inner"]
     if holes:
         if base_mesh is None:
             base = next((item for item in items if item["state"] == "ready"

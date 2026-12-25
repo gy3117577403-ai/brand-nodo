@@ -54,9 +54,15 @@ def settings(value, rows):
     return dict(holeReview=dict(mode=mode, disabled=sorted(ids.intersection(disabled)), accepted=sorted(set(accepted))))
 
 
+def has_inner(draft):
+    from ae_inner_door import CODES
+    return draft.get("model") == "AE-101" and any(p.get("code") == CODES["leaf"] for p in draft.get("parts", ()))
+
+
 def active(draft):
     disabled = set(draft.get("holeReview", {}).get("disabled", []))
-    return [h for h in draft["holes"] if h["id"] not in disabled]
+    return [h for h in draft["holes"] if h["id"] not in disabled and
+            (h["face"] != "inner" or has_inner(draft))]
 
 
 def shape(hole):
@@ -132,7 +138,7 @@ class Session:
             seen.append((h,x,y))
 
     def archive(self, payload, draft):
-        need(len(payload["parameters"]["holes"]) <= CAD_LIMIT,
+        need(len(payload["parameters"]["holes"]) + len(payload.get("innerOpenings", ())) <= CAD_LIMIT,
              "本次加工超过 300 孔。请先停用部分孔位，草稿中的孔将保留。")
         if self.fit or self.gaps:
             payload["fitReview"] = {k: v for k,v in self.fit.items() if k in self.gaps or k.startswith("fit-")}

@@ -152,7 +152,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       if(spec.model!=="AE-101"||!view||!p){fail("此版本没有内门定位");continue;}
       if(!view.fits||count!==1){fail(view.issues[0]||"请核对内门用量");continue;}
       const ground=core?.fastening?.ground;
-      const mount=innerMount(p.kind==="leaf"&&ground?{...p,ground}:p,material);
+      const mount=innerMount(p.kind==="leaf"&&ground?{...p,ground}:p,material,records,s.material);
       mount.issue||=view.issues[0]||"";
       mounts.push(mount);continue;
     }

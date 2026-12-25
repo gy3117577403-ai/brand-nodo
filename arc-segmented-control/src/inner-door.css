@@ -95,3 +95,7 @@
 .inner-options .fit-switch button[aria-pressed=true] {background:var(--surface);color:var(--fit-teal);box-shadow:0 1px 3px #1f304b1c}
 .inner-options input {width:68px;border:1px solid var(--fit-line,#dce4ec);border-radius:9px;text-align:center;padding:6px 2px;background:var(--surface);font:inherit;font-weight:600;color:inherit}
 .inner-options :is(input,button):focus-visible {outline:2px solid var(--fit-teal);outline-offset:1px}
+
+.eng-inner-patterns{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-block:6px}
+.eng-inner-patterns strong{font-size:13px;margin-inline-end:4px}
+.eng-inner-patterns button{flex:1 0 auto}

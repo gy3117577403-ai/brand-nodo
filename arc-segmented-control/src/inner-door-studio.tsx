@@ -10,6 +10,7 @@ import {defaultFixing,type Fixing} from "./fixing-layout";
 import {planAssembly} from "./assembly-layout";
 import {checkDoorClearance} from "./lock-clearance";
 import {blank,contact} from "./fastening-layout";
+import {innerJointConflicts} from "./inner-door-layout";
 import {innerTravel} from "./inner-door-geometry";
 import {plan as controlPlan} from "./control-layout";
 import {offsetOf,postMeshIssue} from "./inner-post-rule";
@@ -85,7 +86,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
       ?contact(plan,source.structurePlan?.fastening?.config.ground??blank.ground,spec):undefined;
     const parts=plan.fits?plan.parts.flatMap(p=>{
       const m=catalog.find(m=>m.id===p.item);
-      return m?[innerMount(p.kind==="leaf"&&ground?{...p,ground}:p,m)]:[];
+      return m?[innerMount(p.kind==="leaf"&&ground?{...p,ground}:p,m,records,source.spec.material)]:[];
     }):[];
     const mounts=[...outside.filter(m=>!m.inner).map(m=>({...m})),...parts];
     checkDoorClearance(mounts,spec);
@@ -149,7 +150,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
       window.dispatchEvent(new Event("nodo-materials-changed"));
     }catch(e){fail(message(e));}finally{pending(false);}
   }
-  const warning=error||refreshError||loadError||issue||travel.warning;
+  const warning=error||refreshError||loadError||issue||travel.warning||innerJointConflicts(plan).join("，");
   const actual=allowTurn?Math.min(angle,travel.limit):0;
   const depthMax=Math.max(24,Math.floor(spec.depth-inner.fold-inner.gap-inner.postDepth-27.5));
   const body=<div className="fit-layout inner-layout">
@@ -219,7 +220,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
               <div className="inner-info">
                 <label>随外门板厚{sheet?<b>{plan.gauge}</b>:<Value label="外门板厚" value={plan.gauge} min={1} max={3}
                   change={gauge=>setSpec({...spec,gauge})}/>}mm</label>
-                <small>四窗 362 × 48 · 立柱厚 2 mm</small>
+                <small>{plan.parts.find(p=>p.kind==="leaf")?.cuts?.length? "按板面开孔":"默认无孔板"} · 立柱厚 2 mm</small>
               </div>
             </fieldset>
             {apply&&!positionOnly&&previous&&<button type="button" className="inner-drop" disabled={busy} onClick={()=>save(true)}><Trash2/>移除整套</button>}

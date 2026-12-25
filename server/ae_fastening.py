@@ -132,12 +132,10 @@ def inner_points(spec, layout, cfg, issues, kits):
     fault = ""
     if min(x,y,w-x,h-y)<10:
         fault = "接地螺柱靠近内门折边"
-    lock = inner.P["lockEdge"]
-    if abs(x-(w-lock if hand=="left" else lock))<18 and abs(y-h/2)<18:
-        fault = "接地螺柱与内门锁孔重叠"
-    if any(a-7<x<a+dx+7 and b-7<y<b+dy+7 for a,b,dx,dy in door["windows"]):
-        fault = "接地螺柱与内门窗口重叠"
     leaf = next(p for p in door["parts"] if p["kind"]=="leaf")
+    spot = dict(type="circle", diameter=14, u=x, v=y)
+    if any(inner.openings.overlaps(spot, c) for c in leaf.get("cuts", ())):
+        fault = "接地螺柱与内门开孔重叠"
     a,b,z = leaf["bounds"][:3]
     d = b+door["gauge"]
     stud = [a+x-5,d,z+y-5,a+x+5,d+g["length"],z+y+5]

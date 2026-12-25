@@ -5,6 +5,8 @@ from decimal import Decimal, ROUND_HALF_UP
 from math import ceil, hypot
 
 from material_fittings import AE_PROFILE
+import ae_inner_openings as openings
+import ae_inner_hardware as hardware
 from mount_editions import move
 from workspace_common import need
 
@@ -20,9 +22,11 @@ def mm(value):
 
 
 def options(raw):
-    need(isinstance(raw, dict) and raw.keys() == DEFAULT.keys() and raw["hand"] in ("left", "right"),
+    need(isinstance(raw, dict) and raw.keys()-{"equipment"} == DEFAULT.keys() and raw["hand"] in ("left", "right"),
          "请核对内门方向与轴位。")
     result = {"hand": raw["hand"]}
+    if "equipment" in raw:
+        result["equipment"] = hardware.equipment(raw["equipment"])
     for key, lo, hi in (("recess", 0, 10000), ("axis", 0, 30), ("pivot", -15, 15)):
         value = raw[key]
         need(type(value) in (int, float) and lo <= value <= hi, "请核对内门进深和轴心位置。")
@@ -68,10 +72,10 @@ def clamp_check(post, rule, interior):
     return ""
 
 
-def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None):
+def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None, holes=()):
     cfg = options(config)
     post = rule or P
-    if post.get("followOuter") and spec["model"] == "AE-101":
+    if spec["model"] == "AE-101" and (not rule or post.get("followOuter")):
         cfg["hand"] = spec["hinge"]
     shifts = {move(r)[1] for r in rows if move(r)[1]}
     if shifts and cfg["recess"] == post.get("recess", DEFAULT["recess"]):
@@ -91,14 +95,16 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None):
         issues.append("内门需配内门板、03 和 03.01 立柱各一件")
     if spec["model"] != "AE-101":
         issues.append("内门组件仅适用于 AE-101")
-    ww, wh = P["window"]
-    windows = [[mm((w-ww)/2), mm(h-P["windowTop"]-wh-i*P["pitch"]), ww, wh] for i in range(4)]
-    # Retain the original four windows and the centre lock opening. Never crop a cutout.
-    fits = (w >= P["minLeaf"][0] and h >= P["minLeaf"][1] and
-            all(x >= P["lockEdge"]+10.05 or y > h/2+10.05 or y+wh < h/2-10.05
-                for x, y, _, _ in windows))
+    # Window and lock patterns are opt-in. Only the returns and actual post stations constrain a blank.
+    fits = w > 2*post["postWidth"] and h > 2*post["postEnd"] + 2*post.get("slot",[16,8])[1]
     if not fits:
-        issues.append("内门空间不足，请核对四窗、锁孔和折边")
+        issues.append("内门空间不足，请核对立柱、固定点和折边")
+    gear, lock_cuts = [], []
+    if "leaf" in selected and spec["model"]=="AE-101" and post.get("panel") and fits:
+        gear, lock_cuts = hardware.gear(cfg,spec,w,h,gauge,post["panel"],issues)
+    cuts = openings.resolve(w, h, gauge, [*lock_cuts,*holes], issues)
+    windows = [[c["u"]-c["width"]/2, c["v"]-c["height"]/2, c["width"], c["height"]]
+               for c in cuts if c["type"] == "rectangle" and c not in lock_cuts]
     if not 0 < gauge < P["fold"]:
         issues.append("请核对外门板厚")
     if front < 24 or seat+post["postDepth"] > depth-27.5:
@@ -151,11 +157,15 @@ def arrange(rows, spec, config, stock, wrap, blocks, interior, rule=None):
         if issue:
             issues.append(issue)
         part["issue"] = issue or clamp_issue
+        if leaf:
+            part["cuts"] = cuts
+        if kind in ("post03","leaf") and gear:
+            part.update(equipment=gear,axis=cfg["axis"],pivot=cfg["pivot"])
         parts.append(part)
-    return dict(version=1, config=cfg, width=w, height=h, gauge=gauge, wrap=wrap, pivot=pivot, windows=windows,
+    return dict(version=2, config=cfg, width=w, height=h, gauge=gauge, wrap=wrap, pivot=pivot, windows=windows,
                 complete=complete, fits=fits and 0 < gauge < P["fold"], parts=parts,
                 blocks=[b for b in blocks if b["face"] in ("left", "right")],
-                kits=P["kits"] if "leaf" in selected else [], issues=list(dict.fromkeys(issues)),
+                lockCuts=lock_cuts, kits=[*P["kits"],*gear] if "leaf" in selected else [], issues=list(dict.fromkeys(issues)),
                 **({"postRule":rule} if rule else {}))
 
 

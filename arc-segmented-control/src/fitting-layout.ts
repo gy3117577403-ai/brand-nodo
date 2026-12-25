@@ -44,6 +44,7 @@ export type Mount = {
   pose?: import("./datum-layout").MountPose;
   end?:import("./hinge-layout").HingeEnd; rank?:number; tubeLength?:number; joint?:import("./hinge-layout").HingeJoint;
   crossbar?:import("./crossbar-layout").CrossPart;
+  innerAssets?:PriceRecord[];
   inner?:import("./inner-door-layout").InnerPart;
   fastening?:import("./fastening-layout").Option;
   interior?:import("./interior-layout").InsidePart;

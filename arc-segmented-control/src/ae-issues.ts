@@ -12,7 +12,7 @@ export const ignored=(p:Problem)=>!!p.finding?.ignored||!!p.fit?.decision;
 export const redIssue=(p:Problem)=>p.level==="阻断"||p.level==="冲突";
 export const blocks=(p:Problem)=>!ignored(p)&&redIssue(p);
 export const pendingHole=(q:Problem)=>!!q.point&&q.go==="board"&&!ignored(q);
-export const boardNames:Record<string,string>={door:"门板",door_right:"右门板",left:"左侧板",right:"右侧板",top:"顶板",bottom:"底板",mount:"安装板",back:"背板",returns:"围板前折边"};
+export const boardNames:Record<string,string>={door:"门板",door_right:"右门板",left:"左侧板",right:"右侧板",top:"顶板",bottom:"底板",mount:"安装板",inner:"内门板",back:"背板",returns:"围板前折边"};
 export function destination(text:string):Destination{
   if(/离线|网络|连接|未配置|超时|读取|暂存|服务器|重新载入|CAD 计算/.test(text))return "retry";
   if(/柜高不足|柜宽不足|柜深不足|超出支持范围|允许的尺寸|柜体尺寸|高度范围|宽度范围/.test(text))return "dimensions";

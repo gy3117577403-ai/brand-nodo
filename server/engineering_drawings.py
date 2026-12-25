@@ -226,6 +226,12 @@ def prepare_delivery(payload, roots, revision, versions):
         path = price_library.asset_path(roots, "ae-dwg-stop-2519-v2", "mesh")
         need(path, "缺少 2519.000 门限位器 V2 模型，请核对资料库。", 409)
         payload["assets"]["@stay"] = str(path)
+    inner = (bill.get("fixingPlan") or {}).get("innerDoor") or {}
+    for kit in inner.get("kits", ()):
+        if kit.get("modelAsset"):
+            path = price_library.asset_path(roots, kit["modelAsset"], "mesh")
+            need(path, "缺少"+kit["name"]+"模型，请核对资料库。", 409)
+            payload["assets"]["@inner/"+kit["kind"]] = str(path)
     for row in bill["rows"]:
         path = price_library.asset_path(roots, row.get("modelAsset"), "mesh")
         if path:

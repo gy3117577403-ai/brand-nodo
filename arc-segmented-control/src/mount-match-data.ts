@@ -212,7 +212,7 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
       rules.push("每个吊环配一块加强板，安装孔同心。两款防雨顶均与吊环互斥。");
       material(v=>v.hardware==="plate"||v.hardware==="ring");panel("structure/top");
     }else if(m.inner){
-      rules.push("内门与外门同向开启，锁孔在同一侧。两根立柱、内门板和焊点随进深同步移动。","安装时按立柱长圆孔对准种焊螺钉，法兰螺母随立柱联动。");
+      rules.push("默认完整无孔板，宽 W−60、高 H−60，折边 15 mm。内门与两根立柱跟随外门方向，焊点随进深移动。选配后在板面开孔中手动开孔、导入图纸或套用四窗和锁孔模板。","默认随板配 AE 铰链，静铰链随 03 立柱，动铰链随门转动。当前静铰链与门折边及 03 立柱有干涉，安装面和孔位待核。门锁独立选配，按各自门高计算，MS813 双锁距各自上下边 100 mm，MS821 居中。立柱随板配齐，两侧各 3 组焊钉和法兰螺母。");
       material(v=>!!v.inner);panel(wrapId);
     }else if(m.interior){
       if(code.startsWith("FJ.AE.KZG.")){

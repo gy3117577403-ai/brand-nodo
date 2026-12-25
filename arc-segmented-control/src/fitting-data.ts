@@ -62,10 +62,10 @@ function keepMesh(key:string,mesh:MeshData,size:number){
   }
 }
 
-export function useAssemblyMeshes(mounts:Pick<Mount,"material">[]) {
+export function useAssemblyMeshes(mounts:Pick<Mount,"material"|"innerAssets">[]) {
   const [files,setFiles]=useState<Record<string,Loaded>>({});
   const [attempt,retry]=useState(0);
-  const inputs=Array.from(new Map(mounts.map(({material:m})=>
+  const inputs=Array.from(new Map(mounts.flatMap(m=>[m.material,...m.innerAssets??[]]).map(m=>
     [m.id,[m.id,m.meshUrl,m.version,m.fitting?.digest] as const])).values());
   const key=JSON.stringify(inputs);
   useEffect(()=>{

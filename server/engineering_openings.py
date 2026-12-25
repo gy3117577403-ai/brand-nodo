@@ -6,7 +6,7 @@ import re
 from workspace_common import need
 
 
-FACES = ("door", "door_right", "top", "bottom", "back", "left", "right", "mount")
+FACES = ("door", "door_right", "top", "bottom", "back", "left", "right", "mount", "inner")
 SIZES = {"circle": ("diameter",), "rectangle": ("width", "height"),
          "slot": ("width", "height"), "profile": ("width", "height")}
 HOLE_ID = re.compile(r"H[1-9][0-9]{0,3}")
@@ -204,6 +204,11 @@ def normalize(raw, *, keep_source=False, limit=300):
         # The legacy engine owns accessory and template openings.
         holes.append({"id": ident, "face": face, "type": kind, "u": row["u"], "v": row["v"],
                       "anchor": "left", "anchorV": "bottom", **{key: row[key] for key in SIZES[kind]}})
+        if face == "inner" and "innerTemplate" in row:
+            token = row["innerTemplate"]
+            need(token in ("lock","window0","window1","window2","window3")
+                 and "sourceId" not in row and "manualPlacement" not in row, "内门快捷孔的来源无效。")
+            holes[-1]["innerTemplate"] = token
         if kind == "profile":
             holes[-1]["contour"] = profile_contour(row, ident)
         if keep_source and "manualPlacement" in row:
@@ -235,7 +240,7 @@ def with_sources(payload):
          **({"sourceContourId": contours[hole["id"]]} if hole["id"] in contours else {}),
          **({"sourceDatum": datums[hole["id"]]} if hole["id"] in datums else {}),
          **({"manualPlacement": manual[hole["id"]]} if hole["id"] in manual else {})}
-        for hole in payload.get("parameters", {}).get("holes", [])
+        for hole in [*payload.get("parameters", {}).get("holes", []), *payload.get("innerOpenings", ())]
         if hole["id"] not in payload["parameters"].get("lockHoleIds", ())
         and hole["id"] not in payload["parameters"].get("fixingHoleIds", ())
     ]

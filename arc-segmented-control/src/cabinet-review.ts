@@ -10,6 +10,7 @@ import {isPunch} from "./engineering-hole-placement";
 import {sizing,slot} from "./structure-layout";
 import {previewLimit,returnBores} from "./hinge-layout";
 import {transmission,keepers} from "./panel-layout";
+import {innerJointConflicts} from "./inner-door-layout";
 import {innerTravel,transverseParts} from "./inner-door-geometry";
 import {clampFit} from "./inner-post-fit";
 import {drop,switchZ} from "./door-motion";
@@ -74,6 +75,9 @@ export function operations(s:Spec,sheet:Sheet,manual:CabinetHole[]=[]){
     add("开孔",k.face,name,k.u,k.v,detail,review,k.id,x,y,k.type);
     if(k.type==="profile")rows[rows.length-1].contour=k.contour;
   }
+  const activeInner=f?.innerDoor;
+  if(activeInner?.complete)for(const cut of activeInner.parts.find(part=>part.kind==="leaf")?.cuts??[])
+    hole(cut,activeInner.lockCuts?.some(k=>k.id===cut.id)?"内门锁":"内门板");
   for(const k of sheet.lockPlan??[])for(const row of k.holes??[])hole(row,k.kind,!!k.check&&!k.confirmed);
   for(const row of p?.holes??[]){
     const group=p!.groups.find(g=>g.ids.includes(row.id));
@@ -259,7 +263,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
   if(hp?.tubeCount&&!hp.confirmed)report("待核","25 mm 铰链管焊后贴合");
   if(dual&&c&&c.slots.length!==2)report("缺项","双门上下密封胶未配齐");
   if(inner&&!inner.complete)report("缺项","内门板与左右立柱未配齐");
-  if(inner?.complete&&inner.postRule)report("待核","内门转轴为试装定位，铰链型号及轴位待核",inner.parts.find(p=>p.kind==="leaf")?.item);
+  if(inner?.complete&&inner.postRule)report("待核","内门转轴为试装定位，安装孔及轴位待核",inner.parts.find(p=>p.kind==="leaf")?.item);
   if(inner?.parts.some(p=>p.clamp)){
     const fixed=[...f?.interior?.parts??[],...transverseParts(sheet),...c?.controls?.seats??[]];
     for(const post of inner.parts){
@@ -350,6 +354,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
       report("干涉",q.name+" 与 "+seat.name+" 空间重叠");
   }
   const leaf=mounts.find(m=>m.inner?.kind==="leaf");
+  if(inner)for(const conflict of innerJointConflicts(inner))report("干涉",conflict,leaf?.id);
   const swing=inner&&innerTravel(s,inner,f?.interior,a?.ground??undefined,sheet,(name,angle,moving,obstacle,bounds)=>{
     const other=controlRef(s,name)??(bounds&&mounts.find(m=>[m.inner?.bounds,m.interior?.bounds,m.crossbar?.bounds,...m.crossbar?.supports??[]]
       .some(b=>b?.every((v,i)=>v===bounds[i])))?.id);

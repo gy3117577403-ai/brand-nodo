@@ -30,8 +30,8 @@ export function choice(sheet:Sheet,code:string,replacing?:string):Choice|undefin
   }
   if(innerCodes.includes(code)){
     if(model!=="AE-101")return no("本套内门适用于 AE 单门");
-    if(width<inner.minLeaf[0]+2*inner.edge||height<inner.minLeaf[1]+2*inner.edge)
-      return no("保留四窗需柜宽 ≥ "+(inner.minLeaf[0]+2*inner.edge)+"、高 ≥ "+(inner.minLeaf[1]+2*inner.edge)+" mm");
+    if(width<=2*(inner.postWidth+inner.edge)||height<=2*(inner.edge+inner.postEnd+inner.postRule.slot[1]))
+      return no("内门空间不足，请核对立柱、固定点和折边");
     if(depth<24+inner.fold+inner.gap+inner.postDepth+27.5)return no("前框与安装板之间放不下内门");
     if(code!==inner.codes.leaf&&!has(inner.codes.leaf))return tune("建议先选内门板，配齐两侧立柱",inner.codes.leaf);
     if(has("JN-ATT-010")||has("FJ.A4")||sheet.structurePlan?.controls?.config.leaves.some(l=>l.sensor))

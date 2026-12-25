@@ -291,7 +291,7 @@ def plan(sheet, manual=(), override=None, stock=None):
                 q.get("stopR1") for q in core.get("controls", {}).get("leaves", ())):
             default = dict(default, hand="right" if spec.get("hinge") == "left" else "left")
         inner = ae_inner_door.arrange(groups["innerDoor"], spec, config.get("innerDoor", default),
-                                      stock, t, blocks, extra.get("interior"), rule)
+                                      stock, t, blocks, extra.get("interior"), rule, manual)
         if rule and rule.get("excludeStay") and any(q.get("stop") for q in core.get("controls", {}).get("leaves", ())):
             inner["issues"].append("内门与门限位器不能同时选配，请先移除其中一项")
         if rule and rule.get("lockDepth") and inner["complete"] and spec["model"] == "AE-101":
@@ -335,6 +335,15 @@ def apply(payload, sheet, override=None, *, initial=False):
     _apply(payload, sheet, override, initial)
     ae_entry.apply(payload, sheet, initial)
     ae_fastening.apply(payload, sheet, initial)
+    # Keep inner cut IDs reserved while all native accessory cuts are assigned.
+    # Only the separate moving leaf consumes them. The CAD blank has no such face.
+    params = payload["parameters"]
+    inner_cuts = [h for h in params["holes"] if h["face"] == "inner"]
+    if inner_cuts:
+        door = payload.get("fixingPlan", {}).get("innerDoor", {})
+        need(door.get("complete") and sheet["spec"]["model"] == "AE-101", "内门开孔需要配齐内门板和两根立柱。")
+        payload["innerOpenings"] = inner_cuts
+        params["holes"] = [h for h in params["holes"] if h["face"] != "inner"]
     mount_editions.sync_instances(payload, sheet)
 
 
@@ -369,7 +378,7 @@ def _apply(payload, sheet, override, initial):
         params.update(openingGeometry=openings.MATERIAL_INTERSECTION,
                       fixingHoleIds=[*params.get("fixingHoleIds",()),*(h["id"] for h in cuts)], holes=openings.normalize([*params["holes"], *cuts]))
     payload.update(fixingPlan=layout, fixingSettings=layout["settings"])
-    if any(part.get("hardware") for part in layout.get("outfit", {}).get("parts", ())):
+    if layout.get("innerDoor") or any(part.get("hardware") for part in layout.get("outfit", {}).get("parts", ())):
         # The technical BOM is frozen after this pass. Keep the final manual
         # and approved holes, not the earlier catalogue-only preview.
         sheet["fixingPlan"] = layout

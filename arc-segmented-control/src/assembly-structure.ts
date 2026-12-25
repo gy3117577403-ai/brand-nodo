@@ -3,6 +3,7 @@ import type {Mount} from "./fitting-layout";
 import type {Sheet} from "./bom-data";
 import {braceStandard,doorBraces} from "./door-brace";
 import {outfitHardwareId} from "./outfit-layout";
+import {innerKitId} from "./inner-door-layout";
 import {clampId,clampFit} from "./inner-post-fit";
 import profile from "./ae-linkage.json" with {type:"json"};
 
@@ -136,6 +137,12 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
       }
     }
     const post=m.inner,clamp=post?.clamp;
+    if(post?.kind==="leaf")for(const kit of post.equipment??[]){
+      rows.push({owner:m.material.id,source:"随内门",through:true,id:innerKitId(kit.kind),name:kit.name,unit:kit.unit,count:kit.perUnit,
+        labels:kit.points.map((_,i)=>String(i+1)),positions:kit.points.map(([x,z])=>"内门左下基准 · "+mm(x)+" / "+mm(z)),
+        fields:[["安装位置",kit.kind==="hinge"?"内门立柱 03":"内门板"],["物料编码",kit.code],
+          ...(kit.length?[["长度",mm(kit.length)] as [string,string]]:[])]});
+    }
     if(post&&clamp){
       const fit=clampFit(post);
       if(!fit)continue;

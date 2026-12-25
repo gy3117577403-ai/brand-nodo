@@ -189,7 +189,7 @@ def describe_hole(hole, spec, *, measurement=number_text):
         return "未设置"
     kind = {"circle": "圆孔", "rectangle": "矩形孔", "slot": "长圆孔", "profile": "异形开口"}[hole["type"]]
     faces = {"door": "左门板", "door_right": "右门板", "top": "顶板", "bottom": "底板",
-             "back": "围板背面", "left": "围板左侧", "right": "围板右侧", "mount": "安装板"}
+             "back": "围板背面", "left": "围板左侧", "right": "围板右侧", "mount": "安装板", "inner": "内门板"}
     face = faces[hole["face"]]
     if spec["doorHinge"] == "right":
         face = face.translate(str.maketrans("左右", "右左"))
@@ -287,8 +287,8 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
     next_locks = {g["id"]: g for g in proposal.get("lockPlan", ())}
     for key in dict.fromkeys([*prior_locks, *next_locks]):
         append("门锁定位", lock_text(prior_locks.get(key)), lock_text(next_locks.get(key)))
-    old_holes = {hole["id"]: hole for hole in previous["parameters"].get("holes", [])}
-    new_holes = {hole["id"]: hole for hole in proposal["parameters"]["holes"]}
+    old_holes = {hole["id"]: hole for hole in [*previous["parameters"].get("holes", []), *previous.get("innerOpenings", ())]}
+    new_holes = {hole["id"]: hole for hole in [*proposal["parameters"]["holes"], *proposal.get("innerOpenings", ())]}
     for key in dict.fromkeys([*old_holes, *new_holes]):
         old, new = old_holes.get(key), new_holes.get(key)
         old_text, new_text = describe_hole(old, before), describe_hole(new, after)
@@ -368,7 +368,7 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     prior = json.loads(current["payload"]) if current else {
         "assembly": assembly.source_parts(db, task), "parameters": {"holes": []},
     }
-    review_draft = dict(holes=openings.normalize(data.get("holes", openings.with_sources(prior)),
+    review_draft = dict(model=after["model"], parts=data.get("parts") or prior.get("assembly", []), holes=openings.normalize(data.get("holes", openings.with_sources(prior)),
                                                   keep_source=from_draft, limit=review.DRAFT_LIMIT))
     review_draft.update(review.assembly_review(data.get("fitReview")))
     review_draft.update(review.settings(data.get("holeReview"), review_draft["holes"]))
@@ -378,7 +378,7 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     if describe_spec(before) != describe_spec(after):
         holes = candidate["parameters"]["holes"]
         reviewed = candidate.get("manualHolePlacements", {}) if plate_review else {}
-        need(all(hole["id"] in reviewed for hole in holes), "改变柜型或门向前，请先核对已有板面孔位。")
+        need(all(hole["face"] == "inner" or hole["id"] in reviewed for hole in holes), "改变柜型或门向前，请先核对已有板面孔位。")
     overrides = ae_lockcuts.options(data.get("lockRules", prior.get("lockRules")))
     diff = []
     options = choices.options(data.get("assemblyOptions"))

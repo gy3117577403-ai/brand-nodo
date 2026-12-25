@@ -255,7 +255,7 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
   const annotationSpace = Math.max(face.width, face.height) * .03;
   const bounds = holes.reduce((area, hole) => includeOpening(area, hole, real(centerOf(hole))),
     { left: -annotationSpace, right: face.width + annotationSpace, bottom: -annotationSpace, top: face.height + annotationSpace });
-  const axisText = (board.doorHinge === "right" ? mirrorDirections(face.axes) : face.axes).replace(/；/g, " · ");
+  const axisText = (board.doorHinge === "right" && face.id!=="inner" ? mirrorDirections(face.axes) : face.axes).replace(/；/g, " · ");
   const corners = datumCorners({ left: 0, right: face.width, bottom: 0, top: face.height });
 
   function nearCorner(point: Point, radius: number) {

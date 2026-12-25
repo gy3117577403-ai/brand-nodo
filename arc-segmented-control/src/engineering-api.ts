@@ -193,7 +193,7 @@ export type ManualHoleDatum = { reference: ManualDatumReference; horizontal: num
 export type ManualHolePlacement = { board: ManualHoleBoard; edges?: ManualHoleEdges; datum?: ManualHoleDatum; copiedFrom?: string };
 
 export type CabinetHole = CabinetPoint & {
-  id: string; anchor: "left"; anchorV: "bottom"; sourceId?: string; sourceContourId?: number;
+  id: string; anchor: "left"; anchorV: "bottom"; innerTemplate?: string; sourceId?: string; sourceContourId?: number;
   sourceDatum?: HoleImportDatum;
   manualPlacement?: ManualHolePlacement;
 } & (

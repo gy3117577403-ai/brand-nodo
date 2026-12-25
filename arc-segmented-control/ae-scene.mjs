@@ -151,6 +151,11 @@ const job=read(process.argv[2]),sheet=job.materialBom;
 const records=sheet.rows.filter(row=>!row.depth).map(row=>({
   ...row, version:row.modelVersion, meshUrl:job.assets[row.id]||""
 }));
+for(const kit of sheet.fixingPlan?.innerDoor?.kits??[]){
+  const id="@inner/"+kit.kind;
+  if(job.assets[id]&&!records.some(r=>r.modelAsset===kit.modelAsset&&r.meshUrl))
+    records.push({...kit,id,version:kit.modelVersion,meshUrl:job.assets[id]});
+}
 const link=sheet.linkage?.settings;
 const config=link&&{...link,fixing:sheet.fixingPlan?.settings??link.fixing};
 const {mounts,spec,checks}=planAssembly(sheet,records,job.assembly,false,undefined,config,
@@ -215,7 +220,8 @@ for(const m of mounts){
   const parent=fixedToBody(m)?base:doors[m.hand];
   if(!parent)continue;
   const asset=read(job.assets[m.material.id]);
-  const piece=accessory(asset,m,spec);
+  const kitAssets=Object.fromEntries((m.innerAssets??[]).map(r=>[r.id,read(job.assets[r.id])]));
+  const piece=accessory(asset,m,spec,kitAssets);
   parent.add(piece);
   locate(piece,m,spec,false);
   drive(piece,m,spec,0,defaultMotion);

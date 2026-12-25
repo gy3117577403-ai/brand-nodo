@@ -3,7 +3,7 @@ import type {Note} from "./cabinet-review";
 import type {Sheet} from "./bom-data";
 import {overlaps,panelSize,type Mount} from "./fitting-layout";
 import {accessDefault,topSpace} from "./ae-layout-advice";
-import {overlapsBounds} from "./inner-door-layout";
+import {innerJointConflicts,overlapsBounds} from "./inner-door-layout";
 import {rails} from "./interior-layout";
 import {controlRef} from "./lock-clearance";
 
@@ -42,7 +42,7 @@ export function classifyContacts(notes:Note[],plan:Plan,sheet:Sheet){
   const leaf=mounts.find(m=>m.inner?.kind==="leaf")?.id;
   const locks=sheet.lockPlan??[], p=c?.panels;
   const hard=[...[c,p,c?.controls,c?.fastening,c?.entry,f,f?.innerDoor,f?.crossbars].flatMap(v=>v?.issues??[]),
-    ...locks.map(v=>v.issue),sheet.hingePlan?.issue].filter(Boolean);
+    ...(f?.innerDoor?innerJointConflicts(f.innerDoor):[]),...locks.map(v=>v.issue),sheet.hingePlan?.issue].filter(Boolean);
   const geometry=(id:string|undefined)=>{
     if(!id)return;
     const m=byId.get(id);

@@ -42,6 +42,7 @@ def inner_standard():
 
 def inner_registered(db, company):
     return _structure_rule(db,company,inner_standard(),"内门立柱",previous={
+        (3,"a6fce4e3c2739918d92f74abe143630802402cbfb42cd231acceb87f8fe0b11d"),
         (1,"e009f6aed001b87bd020a0a0c69d02ca29f56051e66b24b115f95eef506654bf"),
         (2,"761916114b654e81364a61e78f1546150b5be6ef25f2201524f8024d990eabca")})
 

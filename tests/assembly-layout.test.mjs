@@ -1937,45 +1937,79 @@ test("AE-101 inner set follows the panel once, repairs one post, and never inven
   assert.equal(doorAssembly(spec,doorPlan()).mounts.length,3);
   assert.equal(doorAssembly(double,doorPlan()).mounts.length,0);
 });
-test("Four centred windows and one leaf pivot remain fixed to their datums in either hand",()=>{
-  const s={...spec,width:700,height:950,gauge:2.5};
+test("AE-101 inner V4 joint contacts are visible, double leaves reserve space without a bill",async()=>{
+  const {postMeasures}=await import("../arc-segmented-control/src/inner-post-rule.ts");
+  for(const hinge of ["left","right"]){
+    const s={...spec,model:"AE-101",width:600,height:800,depth:250,gauge:2,hinge};
+    const cfg={...doors.innerDefault,hand:hinge},build=c=>doors.previewInner(s,c,innerRecords,undefined,undefined,doors.innerStandard);
+    const p=build(cfg);
+    assert.equal(p.parts.find(r=>r.kind==="leaf").equipment.length,3);
+    assert.deepEqual(p.kits.slice(2).map(t=>t.perUnit),[3,3,3]);
+    const hits=doors.innerJointConflicts(p);
+    assert.equal(hits.length,2);
+    assert.match(hits[0],/1\.55 mm/);
+    assert.match(hits[1],/03 立柱/);
+    const assembly=doorAssembly(s,p),target=assembly.mounts.find(m=>m.inner.kind==="leaf").id;
+    const notes=hits.map(text=>({level:"干涉",text,target}));
+    classifyContacts(notes,assembly,{fixingPlan:{innerDoor:p}});
+    assert.deepEqual(notes.map(n=>n.fit.kind),["process","process"]);
+    assert.deepEqual(doors.innerJointConflicts(build({...cfg,equipment:{hinges:false}})),[]);
+    assert.equal(innerTravel(s,p).limit,90);
+  }
+  const q={...double,model:"AE-202",width:1000,height:800,depth:300};
+  const blank={...sheet([],q),innerSpaceRule:doors.innerStandard,structurePlan:{wrap:1.5,gauge:{mount:2.5}}};
+  const room=postMeasures(blank);
+  assert.equal(room.dual,true);
+  assert.deepEqual(room.rows.map(r=>r.value),[907,172.5,740]);
+  assert.equal(room.studs.length,0);
+  assert.equal(blank.rows.length,0);
+});
+test("Blank inner sheet follows either outer hinge, keeps front origin, optional templates and pivot",async()=>{
+  const {innerPatterns,appendInner,innerBoard,mirrorInner,rebaseInner}=await import("../arc-segmented-control/src/inner-openings.ts");
   for(const hand of ["left","right"]){
-    const plan=doorPlan(s,{hand,axis:5,recess:92,pivot:2});
+    const s={...spec,width:700,height:950,gauge:2.5,hinge:hand},left=hand==="left";
+    const plan=doorPlan(s,{hand:left?"right":"left",axis:5,recess:92,pivot:2});
     assert.deepEqual(plan.issues,[]);
-    assert.deepEqual(plan.windows, [796,646,496,346].map(y=>[139,y,362,48]));
-    const left=hand==="left",a=left?35:665;
+    assert.deepEqual(plan.windows,[]);
+    const a=left?35:665;
     assert.deepEqual(plan.pivot,[a,94]);
-    const {mounts}=doorAssembly(s,plan);
-    const leaf=mounts.find(m=>m.inner.kind==="leaf");
+    const leaf=doorAssembly(s,plan).mounts.find(m=>m.inner.kind==="leaf");
     const obj=accessory({parts:[]},leaf,s);
     const at=(x,y,z)=>obj.children[0].localToWorld(obj.position.clone().set(x,y,z)).toArray().map(v=>Math.round(v*100)/100);
     const panel=obj.children[0].children[0].geometry;
-    assert.equal(panel.parameters.shapes.holes.length,4);
+    assert.equal(panel.parameters.shapes.holes.length,0);
     assert.equal(panel.parameters.options.depth,2.5);
     for(const angle of [0,40,90,0,90,0]){
       placeInner(obj,leaf.inner,{mode:"inner",angle,pivot:plan.pivot});
-      assert.deepEqual(at(635,0,2),[a,94,30]);
-      if(!angle)assert.deepEqual(at(0,890,0),[left?670:30,92,920]);
-      if(angle===90)assert.deepEqual(at(0,890,2),[a,-541,920]);
-      assert.ok(obj.children[1].visible);
+      assert.deepEqual(at(left?5:635,0,2),[a,94,30]);
+      if(!angle)assert.deepEqual(at(0,890,0),[30,92,920]);
+      if(angle===90)assert.deepEqual(at(left?640:0,890,2),[a,-541,920]);
     }
-    locate(obj,leaf,s,true);
-    assert.equal(obj.children[1].visible,false);
-    assert.deepEqual(at(0,890,0),[left?670:30,92,920]);
-    disposeTree(obj);
+    const {windows,lock}=innerPatterns(640,890,hand);
+    assert.deepEqual(windows.map(p=>p.v),[820,670,520,370]);
+    assert.equal(lock.u,left?590:50);
+    const cuts=appendInner([], [...windows,lock],innerBoard(640,890,2.5)).holes;
+    const cut=accessory({parts:[]},{...leaf,inner:{...leaf.inner,cuts}},s);
+    assert.equal(cut.children[0].children[0].geometry.parameters.shapes.holes.length,5);
+    const draft={holes:[...cuts,{face:"inner",type:"circle",id:"H9",u:92,v:50,diameter:12}],dimensions:s,doorHinge:left?"right":"left"};
+    rebaseInner(draft);
+    assert.equal(draft.holes[4].u,left?50:590);
+    assert.equal(draft.holes[5].u,92);
+    assert.equal(mirrorInner(draft.holes,640)[5].u,548);
+    disposeTree(obj);disposeTree(cut);
   }
 });
 test("Both handed uprights retain slot end distances, mirror with the pivot and stay still during swing",()=>{
   const s={...spec,height:950,frameGauge:1.5};
   const mesh={parts:[{vertices:[[0,50,12],[0,370,12],[0,690,12],[0,740,16]],triangles:[[0,1,3],[1,2,3]]}]};
   for(const hand of ["left","right"]){
-    const plan=doorPlan(s,{hand});
+    const plan=doorPlan({...s,hinge:hand},{hand});
     const pillars=doorAssembly(s,plan).mounts.filter(m=>m.inner.kind!=="leaf");
     assert.equal(pillars.length,2);
     for(const m of pillars){
       const p=m.inner,obj=accessory(mesh,m,s),x=p.hand==="left"?1.5:598.5;
       assert.equal(p.hand===hand,p.kind==="post03");
-      assert.deepEqual(p.studs,[80,475,870].map(z=>[x,109,z]));
+      assert.deepEqual(p.studs,[80,475,870].map(z=>[x,82,z]));
       const body=obj.children[0].children[0];
       for(const angle of [0,90]){
         placeInner(obj,p,{mode:"studs",angle,pivot:plan.pivot});
@@ -1994,9 +2028,9 @@ test("Inner swing and exterior sweep report actual obstructions while leaving ro
     const obstacle={parts:[{bounds:[570,24,100,590,78,300],name:"扩展轨"}]};
     if(hand==="left")assert.match(innerTravel(spec,doorPlan(spec,{hand}),obstacle).warning,/扩展轨/);
   }
-  assert.equal(doorPlan({...spec,width:510}).fits,false);
-  assert.equal(doorPlan({...spec,height:580}).fits,false);
-  assert.ok(doorPlan({...spec,depth:130}).issues.length);
+  assert.equal(doorPlan({...spec,width:510}).fits,true);
+  assert.equal(doorPlan({...spec,height:580}).fits,true);
+  assert.ok(doorPlan({...spec,depth:125}).issues.length);
   const s=spec,bin={...lockScene(s).mounts[0],id:"bin",profile:"box",material:a4,rule:initialRule("box"),
     x:300,y:397,w:270,h:230,size:[270,230,30]};
   for(const recess of [26,80]){
@@ -2492,7 +2526,7 @@ test("Registered Z returns and M6×16 travel for either pivot on both single-doo
       assert.deepEqual(innerTravel(s,plan),{limit:90,warning:""});
       const travel=innerTravel(s,{...plan,pivot:[plan.pivot[0],recess]});
       assert.equal(travel.limit,49);
-      assert.match(travel.warning,hand==="left"?/50°.*左立柱 03/:/50°.*右立柱 03/);
+      assert.match(travel.warning,hinge==="left"?/50°.*左立柱 03/:/50°.*右立柱 03/);
       assert.equal(innerTravel(s,doorPlan(s,{hand,recess})).limit,90); // frozen pre-Z plan
       assert.equal(plan.postRule.pending,true);
       for(const m of doorAssembly(s,plan).mounts.filter(m=>m.inner.kind!=="leaf")){

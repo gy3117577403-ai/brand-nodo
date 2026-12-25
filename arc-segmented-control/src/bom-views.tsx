@@ -87,7 +87,7 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
     ...(!custom&&bars?.length?[["柜内横装",bars.map(b=>crossLabel(b)+(b.issue?" · "+b.issue:"")).join("、")],
       ["安装点","每件 4 处 · 476 × 25 mm · 固定支承待核，柜板不开孔"]]:[]),
     ...(!custom&&inner&&door?[["装配尺寸",inner.size.join(" × ")+" mm"],["内门进深",door.config.recess+" mm"],
-      inner.kind==="leaf"?["四窗","362 × 48 mm · 距顶 46 mm"]:["种焊定位",inner.studs.map(v=>v[2]).join(" / ")+" mm（距底）"]]:[]),
+      inner.kind==="leaf"?["板面开孔",inner.cuts===undefined?"原图四窗及锁孔":inner.cuts.length?inner.cuts.length+" 孔":"完整无孔板"]:["种焊定位",inner.studs.map(v=>v[2]).join(" / ")+" mm（距底）"]]:[]),
     ...(!custom&&inside?.length?[["柜内定位",inside.map(i=>faceNames[i.position.face]+" "+i.u+" × "+i.y+" mm"+(i.position.pair?" 对称":"")+(i.issue?" · "+i.issue:"")).join("、")],
       ...(r.code===kit.lamp?[["固定点","每件两处 · 间距 367 mm · 焊钉待核"]]:[])]:[]),
     ...(r.priceVersion?[["价格",money(r.price)+" / "+r.unit+" · "+r.basis+" · V"+r.priceVersion]]:[]),
@@ -160,7 +160,7 @@ export function Tree({sheet,items,edit}:ViewProps){
     {sheet.fixingPlan?.crossbars?.kits?.map(kit=><div className="bom-line link-length" key={"cross-"+kit.name}>
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.fixingPlan?.innerDoor?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
-      {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
+      {kit.name}{kit.code&&" · "+kit.code}{kit.length!=null&&" · "+kit.length+" mm"} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.fixingPlan?.outfit?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
       {kit.name}{kit.specification&&" · "+kit.specification} · 每台 {kit.perUnit} 套 · 合计 {sheet.units*kit.perUnit} 套{kit.pending&&" · 长度及锁紧待核"} · 待核价，未计入金额</div>)}
     {sheet.hingePlan?.joint&&<div className="bom-line link-length">

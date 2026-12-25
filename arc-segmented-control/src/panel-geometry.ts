@@ -42,8 +42,7 @@ export function wrapPanel(parent:T.Group,s:Spec,f:Face,t:number,color:string){
   parent.add(surf);
 }
 // Same bearing plane, rounded ends, through slots, hole row and returns as the CAD solid.
-export function doorStrips(parent:T.Object3D,s:Spec,face:Face){
-  const plan=s.structure?.panels?.strips,r=s.structure?.doorStripRule;
+export function doorStrips(parent:T.Object3D,s:Spec,face:Face,plan=s.structure?.panels?.strips,r=s.structure?.doorStripRule){
   if(!plan||!r||plan.length<=2*r.relief||!plan.count)return;
   const {length:L,start,seat}=plan,t=r.thickness,w=r.width,h=w/2,a=r.radius;
   for(const [index,point] of plan.points.entries()){

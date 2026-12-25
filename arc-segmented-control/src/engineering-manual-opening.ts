@@ -83,7 +83,7 @@ export function holeEdgesFromPoint(board: ManualHoleBoard, shape: Outline, point
 
 export const holeCenter = (hole: Pick<CabinetHole, "u" | "v">): Point => ({ x: hole.u, y: hole.v });
 
-function outlinePoints(shape: CabinetHole): Point[] {
+export function outlinePoints(shape: CabinetHole): Point[] {
   const [width, height] = dimensionsOf(shape);
   if (shape.type === "profile") return profilePoints(shape.contour).map(point => ({ x: point.x + shape.u, y: point.y + shape.v }));
   const radius = shape.type === "rectangle" ? 0 : Math.min(width, height) / 2;

@@ -226,10 +226,22 @@ def check_new(db, company, spec, selected, previous, replacements=(), controls=(
         need(scope in record.get("admitted", ()), "替换物料未关联当前 AE 柜型，请核对价格库的适用柜型。", 409)
         need(not record.get("linked") and not record.get("control") and scope in record.get("scopes", ()),
              "替换物料未匹配当前柜型和开向，请先在装配规则库确认匹配。", 409)
+    # The matched leaf owns exactly one pair of the two original posts. This
+    # does not admit either post as a standalone choice or create price matches.
+    codes = AE_PROFILE["innerDoor"]["codes"]
+    pair = [p for p in selected if p.get("code") in codes.values()]
+    posts = {codes["post03"],codes["post0301"]}
+    complete = (spec["model"]=="AE-101" and len(pair)==len(codes)
+                and {p["code"] for p in pair}==set(codes.values())
+                and all(p.get("perUnit")==1 and p.get("version")==1 for p in pair)
+                and any(p["code"]==codes["leaf"] and scope in register.get(p["id"],{}).get("scopes",())
+                        for p in pair))
     for p in added:
         record = register.get(p["id"], {})
         need(scope in record.get("admitted", ()),
              f"「{p['name']}」未关联当前 AE 柜型，请先在价格库选择适用柜型。", 409)
+        if complete and p.get("code") in posts and record.get("version")==1:
+            continue
         need(not record.get("linked") and not record.get("control") and scope in record.get("scopes", ())
              and record["version"] == p.get("version"),
              f"「{p['name']}」未匹配当前柜型和开向，请先在装配规则库确认匹配。", 409)

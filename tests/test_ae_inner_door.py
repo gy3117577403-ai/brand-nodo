@@ -66,7 +66,7 @@ class InnerDoorTests(unittest.TestCase):
                         self.assertEqual(quote_bom.for_technical(result)["innerPostRule"], rule)
                         self.assertFalse(plan["issues"])
                         self.assertTrue(plan["complete"] and plan["fits"])
-                        self.assertEqual([k["perUnit"] for k in plan["kits"]], [6, 6])
+                        self.assertEqual([k["perUnit"] for k in plan["kits"][:2]], [6, 6])
                         for post in plan["parts"][1:]:
                             self.assertEqual(plan["config"]["hand"], side)
                             self.assertEqual(post["hand"] == side, post["kind"] == "post03")
@@ -81,6 +81,41 @@ class InnerDoorTests(unittest.TestCase):
         self.assertEqual(quote_bom.for_technical(double)["innerSpaceRule"], rule)
         self.assertNotIn("innerPostRule", double)
         self.assertNotIn("innerDoor", double.get("fixingPlan", {}))
+
+    def test_own_height_default_and_switchable_hardware(self):
+        import mount_stud_rule as rules
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            rules.register_inner(self.db,lib.COMPANY,"a","t")
+        for side in ("left","right"):
+            def build(height=800, **equipment):
+                cfg = change(equipment=equipment)
+                plan = door(self.sheet(add(LEAF),cfg,spec=dict(SPEC,hinge=side,height=height)))
+                parts = {p["kind"]:p for p in plan["parts"]}
+                kits = {k["kind"]:k for k in plan["kits"] if k.get("kind")}
+                self.assertEqual(parts["leaf"].get("equipment",[]),list(kits.values()))
+                self.assertEqual(parts["post03"]["hand"],side)
+                return parts["leaf"],kits
+            blank,kits = build()
+            self.assertEqual(blank["cuts"],[])
+            self.assertEqual({k:v["perUnit"] for k,v in kits.items()},dict(hinge=3,tube=3,pin=3))
+            self.assertEqual(kits["hinge"]["modelAsset"],"ae-pur-30209000001-v1")
+            self.assertEqual(build(hinges=False)[1],{})
+            self.assertEqual(build(659,lock="auto")[1]["lock"]["perUnit"],1)
+            self.assertEqual(build(660,lock="auto")[1]["lock"]["perUnit"],2)
+            leaf,kits = build(lock="auto")
+            x = 485 if side=="left" else 55
+            self.assertEqual(kits["lock"]["points"],[[x,640],[x,100]])
+            self.assertTrue(leaf["cuts"] and all(h["face"]=="inner" for h in leaf["cuts"]))
+            self.assertEqual(build(860,lock="auto")[1]["lock"]["code"],"30102000002")
+            for height,lock in ((800,"MS821"),(861,"auto")):
+                leaf,kits = build(height,lock=lock,strip=True,lift=True,foam=True)
+                self.assertEqual(kits["lock"]["points"][0][1],(height-60)/2)
+                self.assertEqual(kits["lock"]["code"],"30104000002")
+                for kind,n in dict(guide=2,upper=1,lower=1,brace=2,strip=1,foam=1,lift=1,nut=2,stud=2,sleeve=2).items():
+                    self.assertEqual(kits[kind]["perUnit"],n)
+                self.assertTrue(leaf["cuts"])
+            self.assertEqual(build()[0]["cuts"],[])
 
     def test_post_root_and_socket_withdrawal(self):
         import mount_stud_rule as rules
@@ -140,19 +175,19 @@ class InnerDoorTests(unittest.TestCase):
 
     def test_pivot_mirror_size_and_gauge(self):
         standard = door(self.sheet(add(LEAF), spec=SPEC))
-        self.assertEqual(standard["pivot"], [35, 87])
-        self.assertEqual(door(self.sheet(add(LEAF), change(pivot=0), spec=SPEC))["pivot"], [35, 80])
-        self.assertEqual(standard["windows"], [[89, y, 362, 48] for y in [646, 496, 346, 196]])
-        self.assertEqual({p["code"]: p["hand"] for p in standard["parts"]}, {LEAF:"left", LEFT:"left", RIGHT:"right"})
+        self.assertEqual(standard["pivot"], [565, 87])
+        self.assertEqual(door(self.sheet(add(LEAF), change(pivot=0), spec=SPEC))["pivot"], [565, 80])
+        self.assertEqual(standard["windows"], [])
+        self.assertEqual({p["code"]: p["hand"] for p in standard["parts"]}, {LEAF:"right", LEFT:"right", RIGHT:"left"})
         result = self.sheet(add(LEAF), change(hand="right", axis=7, recess=90, pivot=2),
-                            spec=dict(SPEC, width=700, height=950, hinge="left"))
+                            spec=dict(SPEC, width=700, height=950, hinge="right"))
         self.assertFalse(result["warnings"])
         for thickness in (1.5, 2.5):
             layout = fixing.plan(result, stock={"door":{"thickness":thickness}, "wrap":{"thickness":2}})
             self.assertFalse(layout["holes"])
             plan = layout["innerDoor"]
             self.assertEqual(plan["pivot"], [663, 92])
-            self.assertEqual(plan["windows"], [[139, y, 362, 48] for y in [796, 646, 496, 346]])
+            self.assertEqual(plan["windows"], [])
             parts = {p["code"]: p for p in plan["parts"]}
             self.assertEqual(parts[LEAF]["size"], [640, 890, 15])
             self.assertEqual(parts[LEAF]["gauge"], thickness)
@@ -168,7 +203,9 @@ class InnerDoorTests(unittest.TestCase):
         original = deepcopy(payload)
         fixing.apply(payload, s)
         self.assertEqual(payload["parameters"], original["parameters"])
-        for dims in [dict(height=500), dict(width=490), dict(depth=130), dict(width=530)]:
+        for dims in [dict(height=500), dict(width=490), dict(width=530)]:
+            self.assertTrue(door(self.sheet(add(LEAF), spec=dict(SPEC, **dims)))["fits"])
+        for dims in [dict(depth=130)]:
             narrow = self.sheet(add(LEAF), spec=dict(SPEC, **dims))
             self.assertTrue(narrow["warnings"])
             with self.assertRaises(Problem):
@@ -198,7 +235,7 @@ class InnerDoorTests(unittest.TestCase):
                 ae_linkage.save(self.db, lib.COMPANY, request, "test", "t")
         fresh = self.sheet(add(LEAF), spec=SPEC)
         self.assertEqual(door(fresh)["config"], cfg)
-        self.assertEqual(door(old)["config"], inner.DEFAULT)
+        self.assertEqual(door(old)["config"], dict(inner.DEFAULT,hand=SPEC["hinge"]))
         self.assertNotIn("innerDoor", self.sheet(spec=SPEC).get("fixingPlan", {}))
         self.assertEqual(lib.by_code(fresh, LEAF)["total"], lib.by_code(old, LEAF)["total"])
 

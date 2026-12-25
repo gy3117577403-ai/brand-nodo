@@ -19,7 +19,7 @@ type XYZ=[number,number,number];
 export function drawingPreview(source:CabinetMesh):CabinetMesh{
   const key=(source as CabinetMesh & {key?:string}).key??"";
   // AE04.600.800.02 (2509165). Keep the catalogue's original gauge and
-  // four return solids. The formed view has the lock on the right.
+  // four returns. The configuration preview starts with an uncut face.
   if(key==="c73083b864efe74c1700695536e7e35d20bc1a79d4ee2ce48a7c0d98e2f344c6"&&
       source.parts.length===5&&source.parts.every((p,i)=>p.id==="inner-"+(i+1))){
     const face=innerFace(540,740,1.5,"left"),position=face.getAttribute("position");

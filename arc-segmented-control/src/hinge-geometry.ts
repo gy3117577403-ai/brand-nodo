@@ -51,7 +51,7 @@ function face(spec:Spec,levels:number[],profile?:ReturnProfile) {
 }
 
 // Seated trial envelope at the door return. Keep the raw purchase asset untouched.
-function roller(leg:number,length=21.2) {
+export function roller(leg:number,length=21.2) {
   const s=new T.Shape(),outer=length===25?4.75:4.8,inner=outer-1.5;
   s.moveTo(-leg,-outer);s.lineTo(0,-outer);s.absarc(0,0,outer,-Math.PI/2,Math.PI/2,false);
   s.lineTo(-leg,outer);s.lineTo(-leg,inner);s.lineTo(0,inner);

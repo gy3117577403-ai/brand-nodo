@@ -2,6 +2,7 @@ import {doorId,wrapId,braceId,structureSlot,cadTarget,fixingId} from "./assembly
 import {cutBody} from "./body-cuts";
 import {adjustPose,reviewBase} from "./review-pose";
 import {covers,floorSkin} from "./entry-geometry";
+import {innerHardware} from "./inner-hardware";
 import {innerMesh,placeInner} from "./inner-door-geometry";
 import {sheetMetal,sheetBend} from "./sheet-finish";
 import {positionInside} from "./interior-geometry";
@@ -401,7 +402,7 @@ function fixedGuide(root:T.Group,guide:NonNullable<Mount["guide"]>){
   }
 }
 
-export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
+export function accessory(mesh: MeshData, m: Mount, spec?:Spec,assets:Record<string,MeshData>={}):T.Group {
   if(m.siteInner){
     const root=innerMesh(mesh,m.siteInner,m.id),[local,marks]=root.children;
     local.rotation.set(0,0,0);
@@ -409,7 +410,11 @@ export function accessory(mesh: MeshData, m: Mount, spec?:Spec) {
     marks.visible=false;
     return root;
   }
-  if(m.inner)return innerMesh(mesh,m.inner,m.id);
+  if(m.inner){
+    const root=innerMesh(mesh,m.inner,m.id);
+    if(spec&&m.inner.equipment?.length)innerHardware(root,m,m.inner,spec,assets);
+    return root;
+  }
   if(m.outfit&&spec){
     const group=outfitMesh(m,spec);
     if(m.site?.role&&!m.site.role.startsWith("window/"))for(const node of group.children)node.visible=roleOf(node)===m.site.role;

@@ -16,7 +16,7 @@ import profile from "./ae-linkage.json" with {type:"json"};
 import {wallCodes,eyeCode,plateCode} from "./fixing-layout";
 import {isRoof,outfitCodes} from "./outfit-layout";
 import {kit,rails} from "./interior-layout";
-import {inner,innerCodes} from "./inner-door-layout";
+import {inner,innerCodes,innerKitId,type InnerEquipment} from "./inner-door-layout";
 import {isBottomId} from "./cabinet-entry-standard";
 import type {CabinetPart,EngineeringTask} from "./engineering-api";
 import type {ModelKind} from "./price-library-api";
@@ -162,6 +162,44 @@ export function StructureOptions(props:Props){
   const all=optionsFor({...props,sheet:visibleSheet},entries);
   const locked=!!(disabled||pending||issue||busy||loading||error||!source);
   const matches=(o:Option)=>!q||[o.code,o.name,o.area,o.search,family(o)].join(" ").toLowerCase().includes(q);
+  function innerOptions(){
+    const fix=visibleSheet?.fixingPlan,plan=fix?.innerDoor;
+    if(!source||!plan?.complete||!plan.postRule?.panel||!fix||source.draft.model!=="AE-101")return null;
+    const value=plan.config.equipment??{},gear=plan.parts.find(p=>p.kind==="leaf")?.equipment??[];
+    const set=(patch:InnerEquipment)=>{
+      if(locked)return;
+      clear();
+      const equipment={...value,...patch};
+      if(patch.strip)equipment.brace=true;
+      if(patch.brace===false)equipment.strip=false;
+      const innerDoor={...plan.config,equipment};
+      source.apply({fixingSettings:{...(source.draft.fixingSettings??fix.settings),innerDoor}});
+    };
+    const choice=(k:keyof InnerEquipment,title:string,kind:string=k)=>{
+      const line=gear.find(g=>g.kind===kind);
+      const checked=k==="hinges"?value.hinges!==false:k==="lock"?!!value.lock&&value.lock!=="none":!!value[k];
+      return <div className="ae-choice-line" key={k}>
+        <label className="ae-check"><input type="checkbox" aria-label={"内门选配 "+title} checked={checked} disabled={locked}
+          onChange={()=>set(k==="lock"?{lock:checked?"none":"auto"}:{[k]:!checked})}/><span><Check aria-hidden="true"/></span></label>
+        <button type="button" className="ae-choice-name" disabled={locked} onClick={()=>line?onLocate(innerKitId(kind)):
+          onLocate(trialId(plan.parts.find(p=>p.kind==="leaf")!.item,0))}>{title}</button>
+        {k==="lock"&&<Select label="内门锁型号" hideLabel align="end" className="ae-model" popupClassName="ae-models"
+          disabled={locked} value={value.lock??"none"} options={[{value:"none",label:"不装锁"},{value:"auto",label:"按门高"},
+            {value:"MS813",label:"MS813"},{value:"MS821",label:"MS821"}]}
+          onValueChange={id=>set({lock:id as InnerEquipment["lock"]})}/>}
+        {line&&<b>{line.perUnit} {line.unit}</b>}
+      </div>;
+    };
+    return <div className="ae-inner-addons">
+      <small>内门附件 · 门高 {plan.height} mm</small>
+      {choice("hinges","AE 铰链","hinge")}
+      {choice("lock","门锁")}
+      {choice("brace","弯角件")}
+      {choice("strip","门安装条")}
+      {choice("foam","PU 发泡密封条")}
+      {choice("lift","门提升器 TS015")}
+    </div>;
+  }
   function row(o:Option,options?:Option[]){
     const added=o.count!=null, familyName=family(o);
     const current=!!o.target&&(active===o.target||active.startsWith(o.target+"#")||
@@ -211,6 +249,7 @@ export function StructureOptions(props:Props){
         {!added&&!options&&!o.reason&&!e?.recovery&&!needsBraces&&!o.stock&&<ChevronRight size={13} aria-hidden="true"/>}
       </div>
       {o.reason&&<small className="ae-reason">{o.reason}</small>}
+      {added&&o.code===inner.codes.leaf&&innerOptions()}
       {added&&o.code===inner.codes.leaf&&visibleSheet?.rows.filter(r=>innerCodes.includes(r.code)&&r.code!==inner.codes.leaf).map(r=>
         <button key={r.id} type="button" className="ae-owned" disabled={!!busy||pending}
           onClick={()=>onLocate(trialId(r.id,0))}>{r.name}<small>随内门</small><b>{r.perUnit} {r.unit}</b></button>)}

@@ -13,6 +13,8 @@ import {loadModelCatalog} from "./fitting-data";
 import type {Sheet} from "./bom-data";
 import {CutDialog} from "./ae-cut-dialog";
 import {liftingParts,trialFixings,wallCodes} from "./fixing-layout";
+import {appendInner,hasInnerPanel,innerBlankMesh,innerBoard,innerPatterns,mirrorInner,rebaseInner} from "./inner-openings";
+import {inner as innerProfile} from "./inner-door-layout";
 import {activeHoles,defaultReview} from "./hole-policy";
 import {useHoleFlow} from "./hole-flow";
 import {WorkContext,IssueList,IssueButton,type Origin,type ViewMemory} from "./ae-workflow";
@@ -315,7 +317,17 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const archiveMesh = useCabinetMesh(mainPreview?.meshUrl);
   const reviewMesh = useCabinetMesh(verifiedPlate?.meshUrl);
   const modelMesh = usingPlateReview ? reviewMesh : archiveMesh;
-  const panelFaces = modelMesh.mesh?.faces ?? noFaces;
+  const enclosureFaces = modelMesh.mesh?.faces ?? noFaces;
+  const innerLeaf=selected?.fixingPlan?.innerDoor;
+  const hasInner=visibleDraft?hasInnerPanel(visibleDraft):!!innerLeaf?.complete;
+  const innerPlate=useMemo(()=>{
+    if(!hasInner)return;
+    const width=visibleDraft?+visibleDraft.dimensions.width-2*innerProfile.edge:innerLeaf!.width;
+    const height=visibleDraft?+visibleDraft.dimensions.height-2*innerProfile.edge:innerLeaf!.height;
+    if(width>0&&height>0)return innerBoard(width,height,visibleDraft?.sheetStock.door?.thickness??innerLeaf?.gauge??innerProfile.doorGauge);
+  },[hasInner,visibleDraft?.dimensions.width,visibleDraft?.dimensions.height,visibleDraft?.sheetStock.door?.thickness,innerLeaf]);
+  const innerMesh=useMemo(()=>innerPlate&&innerBlankMesh(innerPlate),[innerPlate]);
+  const panelFaces = innerPlate&&enclosureFaces.length?[...enclosureFaces,innerPlate]:enclosureFaces;
   const [pendingWindow,markWindow]=useState(false);
   const [moving,isMoving]=useState(false);
   const camera=useRef<ViewMemory>({startup:restoredView?.camera}).current;
@@ -342,15 +354,23 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const savedFixings=useMemo(()=>[...selected?.fixingPlan?.holes??[],...selected?.structurePlan?.panels?.holes??[],
     ...selected?.structurePlan?.entry?.holes??[],...selected?.structurePlan?.fastening?.holes??[]],[selected]);
   const fixingHoles=visibleDraft?locks?.fixings:savedFixings;
-  const owned = useMemo(()=>[...(lockPlan?.flatMap(g=>g.holes)??[]),...(fixingHoles??[])],[lockPlan,fixingHoles]);
+  const innerLocks=(visibleDraft?locks?.sheet?.fixingPlan?.innerDoor:innerLeaf)?.lockCuts;
+  const owned = useMemo(()=>[...(lockPlan?.flatMap(g=>g.holes)??[]),...(fixingHoles??[]),...innerLocks??[]],[lockPlan,fixingHoles,innerLocks]);
   const oldLockHoles=useMemo(()=>[...(selected?.lockPlan?.flatMap(g=>g.holes)??
-    (visibleDraft&&lockPlan?.length?selected?.templateHoles??[]:[])),...savedFixings],
+    (visibleDraft&&lockPlan?.length?selected?.templateHoles??[]:[])),...savedFixings,...selected?.fixingPlan?.innerDoor?.lockCuts??[]],
     [selected,savedFixings,!!visibleDraft,lockPlan?.length]);
   const archivedHoles=useMemo(()=>[...(selected?.holes??[]),...oldLockHoles],[selected,oldLockHoles]);
   const linkedHoles = useMemo(() => new Set([...linkedCabinetHoles(archiveMesh.mesh),...owned.map(h=>h.id)]), [archiveMesh.mesh,owned]);
-  const holes = visibleDraft?.holes ?? [...selected?.holes??[],...selected?.suspendedHoles??[]];
+  const legacyInner=innerLeaf&&innerLeaf.version<2&&innerLeaf.complete?innerPatterns(innerLeaf.width,innerLeaf.height,innerLeaf.config.hand):null;
+  const archiveIds=new Set([...selected?.holes??[],...selected?.suspendedHoles??[],...owned].map(h=>h.id));
+  let legacyId=8501;
+  const archivedCuts=legacyInner?[...legacyInner.windows,legacyInner.lock].map(c=>{
+    while(archiveIds.has("H"+legacyId))legacyId++;
+    return {...c,id:"H"+legacyId++};
+  }):[];
+  const holes = visibleDraft?.holes ?? [...selected?.holes??[],...selected?.suspendedHoles??[],...archivedCuts];
   const policy=(visibleDraft??selected)?.holeReview??defaultReview;
-  const machining=activeHoles({holes,holeReview:policy});
+  const machining=activeHoles({holes,holeReview:policy}).filter(h=>h.face!=="inner"||hasInner);
   const items = visibleDraft?.parts ?? revision?.parts ?? configuration?.sourceParts ?? [];
   const canEditHoles = editing && selected?.state === "ready";
   const baseHost=(visibleDraft?locks?.sheet:selected)?.fixingPlan?.outfit?.parts.find(p=>p.kind==="base");
@@ -396,7 +416,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const reviewGeometry = verifiedPlate ? reviewMesh : archiveMesh;
   // While replacing the preview mesh, an empty face list isn't evidence of a changed board.
   const awaitingFaces = reviewGeometry.loading || (!verifiedPlate && inProgress(mainPreview));
-  const reviewFaces = reviewGeometry.mesh?.faces ?? noFaces;
+  const reviewFaces = [...reviewGeometry.mesh?.faces??noFaces,...innerPlate?[innerPlate]:[]];
   const pendingReviews = visibleDraft && !awaitingFaces ? machining.filter(hole => {
     if (!hole.manualPlacement) return false;
     const face = reviewFaces.find(item => item.id === hole.face);
@@ -465,6 +485,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         if([a.width,a.height,b.width,b.height].every(n=>Number.isFinite(n)&&n>0))
           next.holes=pinHoles(previous.holes,a,b,next.model==="AE-101"&&next.doorHinge==="right");
       }
+      if(next.model==="AE-101"&&(patch.doorHinge||patch.dimensions||patch.parts))rebaseInner(next);
       if(next.holeReview&&next.holes!==previous.holes){
         const kept=new Set(next.holes.map(h=>h.id));
         const moved=new Set(previous.holes.filter(h=>!next.holes.some(v=>v===h)).map(h=>h.id));
@@ -487,7 +508,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     if (!configuration || !source || !canRequest || draft) return;
     const returned = configuration.returnedDraft;
     const initial = returned ?? {
-      ...source, parts: current?.parts ?? configuration.sourceParts, holes: [...current?.holes??[],...current?.suspendedHoles??[]], reason: "",
+      ...source, parts: current?.parts ?? configuration.sourceParts, holes: [...current?.holes??[],...current?.suspendedHoles??[],...archivedCuts], reason: "",
     };
     setDraft({
       model: initial.model, doorHinge: initial.doorHinge, sheetStock: { ...initial.sheetStock },
@@ -584,6 +605,19 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     setManualUndo({ before, after, base: currentBase.revision });
     setSaveNotice(before ? "孔位已更新到草稿。" : "已加入草稿 · " + after.id);
     return after.id;
+  }
+
+  function changeInnerOpenings(action:"windows"|"lock"|"mirror"){
+    if(!canManagePlate||!innerPlate||plate.face?.id!=="inner"||!selected||pendingManual)return;
+    const {width,height}=innerPlate;
+    const {windows,lock}=innerPatterns(width,height,visibleDraft?.doorHinge??selected.doorHinge);
+    const result=action==="mirror"?{holes:mirrorInner(holes,width)}:
+      appendInner(holes,action==="windows"?windows:[lock],innerPlate,[...lastRemoved?.holes??[],...owned]);
+    if(!result.holes){setSaveNotice(result.error??"请检查内门板尺寸");return;}
+    if(!draft){setShowDraftModel(false);startChange();}
+    edit({holes:result.holes,lastHoleRemoval:undefined});
+    setManualUndo(undefined);
+    setSaveNotice(action==="mirror"?"已左右镜像自定义孔位":"已加入内门板 · "+(result.holes.length-holes.length)+" 孔");
   }
 
   function undoManualHole() {
@@ -1175,7 +1209,16 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             setManualForms(prev=>({...prev,[key]:prev[key]??newManualOpening()}));
           }:undefined}
           rightHand={rightHand} editable={!baseFace&&canEditHoles} canImport={canImport} busy={Boolean(busy)}
-          pendingFaces={pendingFaces} accessory={canManagePlate?<Button type="button" size="sm" variant="secondary"
+          pendingFaces={pendingFaces} accessory={canManagePlate&&plate.face?.id==="inner"?
+            <div className="eng-inner-patterns" role="group" aria-label="内门板快速开孔">
+              <strong>快速开孔</strong>
+              <Button type="button" variant="secondary" size="sm" disabled={!!busy||pendingManual}
+                title="362 × 48 mm · 排距 150 mm · 距顶 46 mm" onClick={()=>changeInnerOpenings("windows")}>四排窗口</Button>
+              <Button type="button" variant="secondary" size="sm" disabled={!!busy||pendingManual}
+                title="原图四平边孔 · 对边 20.1 mm · 距自由边 50 mm" onClick={()=>changeInnerOpenings("lock")}>原图锁孔</Button>
+              {plate.faceHoles.some(h=>!h.innerTemplate)&&<Button type="button" variant="ghost" size="sm"
+                disabled={!!busy||pendingManual} onClick={()=>changeInnerOpenings("mirror")}>镜像自定义孔</Button>}
+            </div>:canManagePlate?<Button type="button" size="sm" variant="secondary"
             disabled={!!busy||pendingManual||!!draft&&!locks?.sheet} onClick={()=>{if(!draft)startChange();setCutting(true);}}>配件开孔</Button>:null}
           lastBatchSize={visibleDraft?.lastHoleGroup?.filter(id => !linkedHoles.has(id)).length ?? 0}
           message={baseFace?locks?.error:selected?.message || workerHint || viewerHint || locks?.error || locks?.issue ||
@@ -1321,7 +1364,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           face={baseFace} cut={baseCut} legacy={!visibleDraft&&!baseHost?.windowRevision} draft={editing&&visibleDraft?visibleDraft:undefined} apply={edit} dirty={markWindow}
           start={!draft&&canRequest?startChange:undefined}/>
         : holeMode && !modelMesh.error ? modelMesh.mesh && plate.face && currentBoard && selected ? <CabinetPlateView key={formKey}
-          project={taskId} mesh={modelMesh.mesh} face={plate.face} name={plateName} board={currentBoard}
+          project={taskId} mesh={plate.face.id==="inner"&&innerMesh?innerMesh:modelMesh.mesh} face={plate.face} name={plateName} board={currentBoard}
           revision={usingPlateReview ? "新规格预览" : showingDraft ? "草稿三维" : revisionLabel(selected.revision)}
           holes={plate.faceHoles} archivedHoles={archivedHoles} archivedLocks={oldLockHoles} linked={linkedHoles} editable={canManagePlate}
           onRemove={removePlateHoles} undo={deletionUndo} onUndo={undoPlateRemoval}

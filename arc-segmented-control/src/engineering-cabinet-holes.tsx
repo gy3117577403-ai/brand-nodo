@@ -54,7 +54,7 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
     {face ? <>
       <div className="eng-hole-faces" role="group" aria-label="目标板面">
         {[...faces].sort((a,b)=>{
-          const priority=(id:string)=>id.startsWith("door")?0:id==="mount"?1:2;
+          const priority=(id:string)=>id.startsWith("door")?0:id==="inner"?1:id==="mount"?2:3;
           return priority(a.id)-priority(b.id);
         }).map(item => {
           const label = cabinetFaceName(item, model, rightHand);
@@ -73,7 +73,7 @@ export function CabinetHolePanel({ plate, faces, project, model, rightHand, edit
         })}
       </div>
       <div className="eng-hole-datum">
-        <strong title={rightHand ? mirrorDirections(face.axes) : face.axes}>{millimetres(face.width)} × {millimetres(face.height)} mm</strong>
+        <strong title={rightHand && face.id!=="inner" ? mirrorDirections(face.axes) : face.axes}>{millimetres(face.width)} × {millimetres(face.height)} mm</strong>
         {sources.length === 1 && <a className="eng-hole-sources-link" href={holeImportFileUrl(project, sources[0], "original")} download>
           <ArrowDownToLine size={13} aria-hidden="true" />导入原图
         </a>}

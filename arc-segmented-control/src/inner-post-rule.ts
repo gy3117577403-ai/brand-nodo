@@ -38,7 +38,7 @@ export function validatePosts(sheet:Sheet,plan=sheet.fixingPlan?.innerDoor){
     return "内门立柱试装规则未登记或版本不一致，请重新读取规则库。";
   const {width,height}=sheet.spec;
   if(!plan.complete||plan.parts.length!==3||!innerCodes.every(c=>plan.parts.some(p=>p.code===c))||
-     !plan.kits.every(k=>k.perUnit===r.count)||plan.kits.length!==2)return "请核对内门板、两款立柱和六套紧固件。";
+     !plan.kits.slice(0,2).every(k=>k.perUnit===r.count)||plan.kits.length<2)return "请核对内门板、两款立柱和六套紧固件。";
   const expected=[r.edge+r.postEnd,height/2,height-r.edge-r.postEnd];
   for(const side of ["left","right"]){
     const part=plan.parts.find(p=>p.kind!=="leaf"&&p.hand===side);

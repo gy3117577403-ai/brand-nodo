@@ -108,3 +108,8 @@
   .ae-options .ae-choice { transition:none; }
   .ae-options .ae-choice[aria-busy="true"] .ae-check > span { animation:none; }
 }
+
+.ae-inner-addons{margin:2px 6px 6px 17px;border-inline-start:1px solid var(--line,#dce3ea);padding-inline-start:6px}
+.ae-inner-addons>small{display:block;margin:6px 9px;color:var(--muted,#627184);font-size:12px}
+.ae-inner-addons .ae-choice-line{min-height:32px;font-size:13px}
+.ae-inner-addons .ae-model{max-width:94px}
