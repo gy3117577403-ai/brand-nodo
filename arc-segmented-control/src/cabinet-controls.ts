@@ -40,7 +40,7 @@ export function controlChoices(list:CabinetEntry[],d:CabinetDraft,sheet:Sheet|un
     }else if(lamp&&Number(d.dimensions.width)-2*core.wrap<rule.lightSize[0]){
       e.state="尺寸不符";e.reason="原长灯需要柜内净宽至少 "+rule.lightSize[0]+" mm";
     }else if(lamp?mount==="weld"&&!ready("holder"):!ready("bracket")){
-      e.state="缺少配套";e.reason="请先在价格库为本柜型确认"+(lamp?"灯支架":"行程开关支架")+"的装配规则";
+      e.state="缺少配套";e.reason="请先在价格库为本柜型匹配"+(lamp?"灯支架":"行程开关支架")+"的装配规则";
     }
   }
 }

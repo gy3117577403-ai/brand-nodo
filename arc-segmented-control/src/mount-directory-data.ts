@@ -99,12 +99,20 @@ export type Filter = {
 };
 export const clearFilter:Filter={scopes:[],places:[],kind:"",group:"",status:"",query:"",advanced:{}};
 export const stateOrder:State[]=["issue","missing","draft","pending","undefined","disabled","reference","confirmed"];
-export const adaptationTabs=[{value:"todo",label:"待适配"},{value:"done",label:"已完成"}] as const;
+export const adaptationTabs=[{value:"done",label:"已匹配"},{value:"todo",label:"未匹配"}] as const;
 export const stage=(f:Filter)=>f.status==="todo"?"todo":"done";
 
 export function adapted(d:Directory,p:PriceRecord,scope:string){
   const r=d.adaptations?.[p.id];
   return !!r?.admitted?.includes(scope)&&r.version===(p.version??null)&&r.managementVersion===(p.managementVersion??0)&&r.scopes.includes(scope);
+}
+
+// In a family view a material can be fitted on a subset of doors. Selection
+// and rendering still require the exact cabinet and hand below.
+export function matchedScopes(d:Directory|undefined,p:PriceRecord,model=""){
+  if(!d)return [];
+  return (d.adaptations?.[p.id]?.admitted??[]).filter(s=>
+    (!["AE-101","AE-202"].includes(model)||s.split(":")[0]===model)&&adapted(d,p,s));
 }
 
 export const loadAdaptations=(signal:AbortSignal)=>refreshSnapshot("engineering-adaptations",
@@ -263,7 +271,10 @@ export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalo
   const proofs=new Map(list.map(s=>[s.key,statusFor(s,d)]));
   const grade=(s:Subject)=>proofs.get(s.key)!.grade;
   const complete=(s:Subject)=>adapted(d,s.item,s.scope);
-  const withState=(s:Subject)=>complete(s)===(stage(f)==="done");
+  // One SKU has one state in the filtered scope. Each door cell still reports
+  // its own result, including gaps in a partly matched family.
+  const fitted=new Set(eligible.filter(fitsScope).filter(complete).map(s=>s.item.id));
+  const withState=(s:Subject)=>fitted.has(s.item.id)===(stage(f)==="done");
   const inGroup=(s:Subject)=>!f.group||group(s)?.id===f.group;
   const count=(rows:Subject[])=>unique(rows.map(r=>r.item.id)).length;
   // A filter count is the number of distinct materials, never seats or door variants.
@@ -313,13 +324,13 @@ export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalo
   const studRule=weld&&(f.group==="mount"||!f.group&&!!query)?d.studRule:undefined;
   const earthRule=ground&&(f.group==="inside"||!f.group&&!!query)?d.earthRule:undefined;
   const candidatesInGroup=matches.filter(inGroup);
-  const totals={done:count(candidatesInGroup.filter(complete)),todo:count(candidatesInGroup.filter(s=>!complete(s)))};
+  const totals={done:count(candidatesInGroup.filter(s=>fitted.has(s.item.id))),todo:count(candidatesInGroup.filter(s=>!fitted.has(s.item.id)))};
   const pool=candidatesInGroup.filter(withState);
   const progress=pool.filter(s=>s.ready);
   const nested=new Set(pool.flatMap(s=>(byParent.get(s.item.id)??[]).map(c=>c.item?.id)));
   const rows=[...groupItems(pool.filter(s=>!hidden.has(s.item.id)||!nested.has(s.item.id)))].map(([id,visible])=>{
     const cases=all.get(id)!;
-    const first=[...visible].sort((a,b)=>stateOrder.indexOf(a.state)-stateOrder.indexOf(b.state))[0];
+    const first=[...visible].sort((a,b)=>Number(complete(b))-Number(complete(a))||stateOrder.indexOf(a.state)-stateOrder.indexOf(b.state))[0];
     const p=first.item;
     const boards=new Map(visible.flatMap(positions).map(e=>[e.id,e]));
     const locations=displayBoards([...boards.values()],visible.every(s=>divided(d,s.scope)));

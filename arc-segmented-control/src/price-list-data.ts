@@ -21,7 +21,7 @@ export function targetName(info:MaterialCatalog,code:string,full=false) {
 
 export type Query = {assembly?:string;text:string;category:string;config:string;rate:string;mesh:string;progress:string[]};
 export const emptyQuery:Query = {assembly:"",text:"",category:"",config:"",rate:"",mesh:"",progress:[]};
-export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",price:"单价",cabinet:"适用柜型",config:"配置属性",assembly:"装配核对"};
+export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",price:"单价",cabinet:"适用柜型",config:"配置属性",assembly:"装配状态"};
 export const minimum:Record<string,number> = {name:178,spec:112,price:105,cabinet:128,config:105,assembly:140};
 export type Layout = {collapsed:boolean;hidden:string[];widths:Record<string,number>};
 export const defaults:Layout={collapsed:false,hidden:[],widths:{}};
@@ -43,6 +43,7 @@ export function preferences(key:string,scope:string,privatePrices:boolean) {
     const view=JSON.parse(sessionStorage.getItem(key)||"null");
     if (view?.scope===scope && Array.isArray(view.query?.progress) && typeof view.query.text==="string"){
       resume.query={...emptyQuery,...view.query};
+      if(!["已匹配","未匹配"].includes(resume.query.assembly??""))resume.query.assembly="";
       resume.top=Number(view.top)||0;
       resume.last=view.last;
       resume.byCode=privatePrices||!!view.byCode;
@@ -59,7 +60,7 @@ export function preferences(key:string,scope:string,privatePrices:boolean) {
 
 // These scopes affect the engineering price view only. Never extend the product's targets.
 export function extraTrialModels(p:PriceRecord,info:MaterialCatalog,d?:Directory){
-  if(!d||!p.aeRule||!p.selectable||!p.meshUrl)return [];
+  if(!d?.adaptations?.[p.id]?.admitted.length||!p.selectable||!p.meshUrl)return [];
   return ["AE-101","AE-202"].filter(model=>{
     if(!info.cabinetIndex[model]?.active||inZone(p,info,model))return false;
     const scopes=model==="AE-101"?["AE-101:left","AE-101:right"]:[model];

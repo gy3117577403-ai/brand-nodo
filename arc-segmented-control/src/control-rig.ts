@@ -193,6 +193,8 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
       if(q.pad)box(moving,[18,q.pad,extended?2:16],[q.sense-axis,t+q.pad/2-frontOf(s),z],brass);
       const group=mount(side,[q.sense,y,top],spot);
       const bracket=mount(group,[-30.5,-61,-30]);
+      const tag="control/bracket/"+index;
+      if(!extended)bracket.userData.matchPart=tag;
       if(blade){
         group.name="AE-"+q.fit;
         blade.name="guided-transfer";
@@ -213,9 +215,9 @@ export function buildRig(s:Spec,plan:Plan,assets:Library,mode:CameraMode="whole"
         }
       }else if(assets.bracket)for(const p of assets.bracket.parts)solid(bracket,p,flag(spot)?teal:steel);
       else{
-        box(group,[61,11,2],[0,0,-1],steel);
-        box(group,[61,2,30],[0,-7,-15],steel);
-        box(group,[36,53,2],[0,-34,-29],steel);
+        box(group,[61,11,2],[0,0,-1],steel).userData.matchPart=tag;
+        box(group,[61,2,30],[0,-7,-15],steel).userData.matchPart=tag;
+        box(group,[36,53,2],[0,-34,-29],steel).userData.matchPart=tag;
       }
       const body=mount(group,[0,-43,level]);body.rotation.z=-Math.PI/2;body.scale.z=-1;
       const button=mount(body);button.name=hand+"-plunger";

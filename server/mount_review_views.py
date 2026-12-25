@@ -297,5 +297,8 @@ def describe(sheet, row):
         return hinges(sheet,code == hinge.TUBE,w,h,dual)
     if code == linkage.SEAL and sheet.get("structurePlan", {}).get("slots"):
         return seals(sheet["structurePlan"],w,h)
-    return (doors(sheet,row,w,h,dual) or horizontal(sheet,row,w,h,d) or
+    door = doors(sheet,row,w,h,dual)
+    if door or not sheet.get("fixingPlan"):
+        return door
+    return (horizontal(sheet,row,w,h,d) or
             inner_door(sheet,key,h,d) or inside(sheet["fixingPlan"],key,w,h,d))

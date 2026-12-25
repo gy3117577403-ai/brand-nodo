@@ -23,6 +23,7 @@ import {materialsChanged,notifyMaterialsChanged} from "./material-events";
 import {ScopeTrial} from "./scope-trial";
 import type {TrialRequest,ProjectTrial} from "./mount-review";
 import {ScopeEditor,type ScopeTarget,type OpenScope} from "./mount-scope";
+import {MatchPreview,type MatchRequest} from "./mount-match-preview";
 import {RuleDetail} from "./mount-review-detail";
 import {partTitle} from "./part-review-data";
 import type {PriceRecord} from "./price-library-api";
@@ -56,6 +57,8 @@ export function MountReviewLibrary({open,close,start}:Props){
   const [filter,filterBy]=useState<Filter>(clearFilter);
   const [sort,sortBy]=useState<SortState>();
   const [edit,manage]=useState<EditTarget>(),[item,preview]=useState<PriceRecord>();
+  const [matchRequest,inspect]=useState<MatchRequest>();
+  const [reviewRoof,preferRoof]=useState("");
   const [batch,continuous]=useState(false);
   const [wide,max]=useState(false),[small,fold]=useState(false);
   const [audit,reviewAll]=useState(false);
@@ -81,7 +84,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   const editing=useRef(false);
   const paused=!!(edit||item||busy||dirty||scopeTarget||discard||trial&&!resumeTrial.current);
   const syncing=!!pendingSync&&!paused;
-  editing.current=!!active||paused;
+  editing.current=!!active||!!matchRequest||paused;
   const editScope:OpenScope=(item,trigger,review)=>{
     if(trial&&!trial.project&&!busy&&!discard&&!scopeTarget){
       setScopeTarget({item,trigger,review,trialScope:trial.scope,dirty});return;
@@ -93,7 +96,7 @@ export function MountReviewLibrary({open,close,start}:Props){
     const controller=new AbortController();
     const started=epoch.current;
     const warm=!initial.current?.project&&!initial.current?.id&&!reload?recent<Data>("mount-directory"):undefined;
-    reviewAll(false);fail("");say("");ask(undefined);change(false);focus("");showInside(undefined);continuous(false);
+    reviewAll(false);inspect(undefined);fail("");say("");ask(undefined);change(false);focus("");showInside(undefined);continuous(false);
     const initialise=(value:Data)=>{
       const prefs=read(value.directory);
       memory.current={last:prefs.last,top:prefs.top,side:prefs.side};
@@ -110,10 +113,17 @@ export function MountReviewLibrary({open,close,start}:Props){
           return !target.scope||q.scope===target.scope||model===target.scope||
             value.info.cabinetIndex[model]?.parent===target.scope;
         });
+        if(!target.pdf&&!target.project&&!target.dims&&value.items.some(p=>p.id===target.id)){
+          const best=list.find(q=>q.item.id===target.id&&adapted(value.directory,q.item,q.scope)&&
+            (!target.scope||target.scope==="AE"||q.scope===target.scope||q.scope.split(":")[0]===target.scope));
+          inspect({id:target.id,scope:best?.scope??match?.scope});
+          initial.current=undefined;
+          return;
+        }
         if(match){
           const relevant=queueFor(list.filter(q=>isMain(q)===isMain(match)));
           order(relevant.map(q=>q.key));focus(match.key);
-        }else say("请在价格库选择适用的 AE 柜型，并勾选「确认装配规则」。");
+        }else say("请在价格库选择适用的 AE 柜型。");
         memory.current={last:match?.key??"",top:0,side:0};
         filterBy({...clearFilter,group:target.pdf&&value.directory.roofSample?.id===target.id?"structure":"",
           status:match&&adapted(value.directory,match.item,match.scope)?"done":"todo"});
@@ -140,6 +150,12 @@ export function MountReviewLibrary({open,close,start}:Props){
     const t=setTimeout(()=>say(""),3400);return ()=>clearTimeout(t);
   },[notice]);
   const list=useMemo(()=>data?subjects(data,true):[],[data]);
+  const matchItem=matchRequest&&data?.items.find(p=>p.id===matchRequest.id);
+  const leaveMatch=()=>{if(start?.id)close();else inspect(undefined);};
+  const see=(s:Subject,role?:Child)=>{
+    memory.current.last=s.key;
+    inspect({id:s.item.id,scope:s.scope,role});
+  };
   const entry=list.find(q=>q.key===active);
   const auditDims=audit&&!inside&&entry&&auditTarget?.key===entry.key?auditTarget.dims:undefined;
   const evidence=useEvidence(list,open?filter.advanced:clearFilter.advanced,reload);
@@ -221,6 +237,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   });
   const begin=(s:Subject,run=false)=>{
     if(!view)return;
+    preferRoof("");
     const cases=run?view.pending:view.ordered.includes(s)?view.ordered:list.filter(r=>r.item.id===s.item.id);
     continuous(run);order(cases.map(q=>q.key));go(s.key);say("");
   };
@@ -238,7 +255,7 @@ export function MountReviewLibrary({open,close,start}:Props){
   },[active,trial,remember]);
   const waiting=evidence.loading;
   useLayoutEffect(()=>{
-    if(!open||active||!data||waiting||!table.current)return;
+    if(!open||matchRequest||active||!data||waiting||!table.current)return;
     const scroll=table.current.querySelector<HTMLElement>("div:has(> table)");
     const nav=table.current.closest(".md-main")?.querySelector<HTMLElement>("nav");
     if(nav)nav.scrollTop=memory.current.side;
@@ -249,7 +266,7 @@ export function MountReviewLibrary({open,close,start}:Props){
       const box=scroll.getBoundingClientRect(),item=last.getBoundingClientRect();
       if(item.top<box.top+36||item.bottom>box.bottom)scroll.scrollTop+=item.top-box.top-box.height/2;
     }
-  },[open,active,!!data,waiting,audit]);
+  },[open,active,matchRequest,!!data,waiting,audit]);
   function update(patch:Partial<Filter>){
     filterBy(old=>({...old,...patch}));
     const node=table.current?.querySelector<HTMLElement>("div:has(> table)");
@@ -316,12 +333,13 @@ export function MountReviewLibrary({open,close,start}:Props){
   const fields=Object.keys(filter.advanced) as Facet[];
   const structureOnly=!!(view?.mountPlateRule||view?.foamRule||view?.doorStripRule||view?.doorBraceRule||view?.outerDoorRule||view?.flatEntryRule||view?.entryRule||view?.studRule||view?.earthRule||view?.innerPostRule)&&!view.rows.length;
   return <Dialog open={open} onOpenChange={v=>{if(!v){if(discard)ask(undefined);else guard();}}}>
-    <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={trial?"焊接式防雨顶 · 试装":seat?partTitle(seat.item):entry?partTitle(entry.item)+(driveOf(entry)?"总成 · "+(entry.item.specification??"").replace(/配置$/,""):""):"装配规则库"}
+    <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={matchItem?matchItem.name:trial?"焊接式防雨顶 · 试装":seat?partTitle(seat.item):entry?partTitle(entry.item)+(driveOf(entry)?"总成 · "+(entry.item.specification??"").replace(/配置$/,""):""):"装配规则库"}
       data-wide={wide||undefined} closeLabel="关闭装配规则库" onPointerDownOutside={e=>e.preventDefault()}
       onEscapeKeyDown={e=>{
         if(!discard&&e.target instanceof Element&&e.target.closest(".par-callout input,.par-studio [role=spinbutton]")){
           e.preventDefault();return;
         }
+        if(matchItem&&!discard){e.preventDefault();leaveMatch();return;}
         if(audit&&!entry&&!discard&&!trial){e.preventDefault();reviewAll(false);return;}
         if(discard||busy||trial||entry){e.preventDefault();if(discard)ask(undefined);else if(trial)guard(leaveTrial);else if(seat)guard(leaveSeat);else if(profile)guard(()=>{openProfile(undefined);change(false);});else if(entry)visit();}}}>
       <button className="mr-max" type="button" aria-label={wide?"还原窗口":"最大化"} onClick={()=>max(!wide)}>{wide?<Minimize2/>:<Maximize2/>}</button>
@@ -333,6 +351,12 @@ export function MountReviewLibrary({open,close,start}:Props){
       <div className="mr-body" inert={!!discard||syncing} aria-busy={syncing}>
         {audit&&data&&<LibraryAudit hidden={!!entry} subjects={list} back={()=>reviewAll(false)} visit={(key,dims)=>{visit(key);showSample({key,dims});}}/>}
         {!data||!view||!props?<div className="mr-message" role="status">{error?<>{error}<Button onClick={again}>重新读取</Button></>:<><span className="mr-spin"/>正在读取装配规则…</>}</div>:
+        matchItem&&matchRequest?<MatchPreview key={matchItem.id} item={matchItem} request={matchRequest} data={data}
+          entries={list.filter(s=>s.item.id===matchItem.id)} back={leaveMatch} fromPrice={!!start?.id}
+          editScope={editScope} edit={s=>{
+            inspect(undefined);begin(s);
+            if(data.directory.roofSample?.id===s.item.id)preferRoof(s.key);
+          }}/>:
         trial?<ScopeTrial key={trial.id??"project"} editScope={editScope} selectScope={switchTrial} drafted={trialDrafted} data={data} list={list} request={trial} leave={leaveTrial} guard={guard} busy={busy}
           wait={wait} change={change} refresh={again} done={publishTrial}/>:
         entry&&profile?<ProfileEditor key={entry.key+entry.entry.revision} s={entry} start={profile} data={data}
@@ -361,7 +385,7 @@ export function MountReviewLibrary({open,close,start}:Props){
             before={queue[selected-1]} after={queue[selected+1]} visit={visit} editScope={editScope}
             projectSize={entry.scope===start?.scope?start?.dims:undefined}
             busy={busy} wait={wait} onDirty={change} saved={log=>saved(log,false)}/>:
-        entry?<RuleDetail pdfScope={start?.pdf&&start.id===entry.item.id?start.scope:undefined} preferPdf={filter.group==="structure"} auditDims={auditDims} openProfile={openProfile} follower={isFollower(inside)?inside:undefined} chooseFollower={role=>{showInside(role);if(role)branch(entry.item.id,true);}} resume={resume?.key===entry.key?resume:undefined} openKit={()=>openKit(entry,"lid")} key={entry.key+":"+entry.entry.stamp+":"+viewRevision(entry)} editScope={editScope} subject={entry} data={data} siblings={siblings}
+        entry?<RuleDetail pdfScope={start?.pdf&&start.id===entry.item.id?start.scope:undefined} preferPdf={filter.group==="structure"||reviewRoof===entry.key} auditDims={auditDims} openProfile={openProfile} follower={isFollower(inside)?inside:undefined} chooseFollower={role=>{showInside(role);if(role)branch(entry.item.id,true);}} resume={resume?.key===entry.key?resume:undefined} openKit={()=>openKit(entry,"lid")} key={entry.key+":"+entry.entry.stamp+":"+viewRevision(entry)} editScope={editScope} subject={entry} data={data} siblings={siblings}
           projectSize={entry.scope===start?.scope?start?.dims:undefined}
           progress={batch?(selected+1)+" / "+queue.length:undefined}
           before={queue[selected-1]} after={queue[selected+1]} advance={!!following} visit={visit} save={saved} guard={guard}
@@ -424,12 +448,12 @@ export function MountReviewLibrary({open,close,start}:Props){
               }}>
                 {waiting?<div className="mr-message" role="status">{!evidence.problem&&<><span className="mr-spin"/>正在核对装配资料…</>}</div>:
                 !view.rows.length&&!Object.values(data.directory.adaptations??{}).some(r=>r.admitted?.length)?
-                  <div className="mr-message"><SearchX/>请在价格库的「适用柜型」中选择 AE 柜型并勾选「确认装配规则」</div>:
+                  <div className="mr-message"><SearchX/>请在价格库的「适用柜型」中选择 AE 箱、单开门或双开门</div>:
                 !view.rows.length?<div className="mr-message"><SearchX/>没有匹配的物料<Button variant="secondary" size="sm" onClick={()=>update({...clearFilter,status:filter.status})}>清空筛选</Button></div>:
                 <DirectoryTable rows={treeRows} caption="装配规则清单" defaultSort={sort} onSortChange={sortBy}
                   top={memory.current.top} minWidth={871} locate={row=>row.cases.some(c=>c.key===memory.current.last)}
-                  columns={columns(view,filter,memory.current.last,s=>begin(s),preview,update,r=>begin(r.first),editScope,
-                    {expanded,toggle:id=>branch(id,!expanded(id)),select:openKit})}/>}
+                  columns={columns(view,filter,memory.current.last,see,preview,update,r=>see(r.first),editScope,
+                    {expanded,toggle:id=>branch(id,!expanded(id)),select:see})}/>}
               </div>}
               </>}
             </div>

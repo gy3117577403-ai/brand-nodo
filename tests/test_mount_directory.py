@@ -57,6 +57,31 @@ class DirectoryTests(unittest.TestCase):
                        dict(history=[dict(matches=True, state="issue")])):
             self.assertFalse(adaptations.ready(article, rule, LEFT, dict(case, **change), {}))
 
+    def test_matching_preview_uses_registered_plinth_without_writes(self):
+        import mount_stud_rule
+        with self.db:
+            self.db.execute("UPDATE material_assignments SET targets=? WHERE company=? AND item IN ('base','cover')",
+                            ('["AE-101","AE-202"]', COMPANY))
+            mount_stud_rule.register_base_window(self.db, COMPANY, "test", "2026-01-01")
+        changes = self.db.total_changes
+        cases = reviews.index(self.db, COMPANY)
+        for scope in (LEFT, RIGHT, "AE-202"):
+            for key, openings in (("base", 0), ("cover", 1)):
+                case = cases[key][scope]
+                req = dict(id=key, scope=scope, operation="matchPreview", stamp=case["stamp"],
+                           revision=case["revision"], dims=dict(width=1000 if scope=="AE-202" else 600,
+                                                                height=800, depth=300))
+                snapshot = reviews.trial(self.db, COMPANY, req)
+                frame = kit.geometry(snapshot)["parts"][0]
+                self.assertEqual((frame["height"], frame["pitchY"], len(frame["windows"])), (100, 210, openings))
+                self.assertTrue(any(row["id"] == key and row["perUnit"] == 1 for row in snapshot["rows"]))
+                self.assertFalse(any("price" in row for row in snapshot["rows"]))
+                self.assertFalse(frame["issue"])
+        for change in (dict(revision=-1), dict(tryScope=True), dict(stamp="stale")):
+            with self.assertRaises(Problem):
+                reviews.trial(self.db, COMPANY, {**req, **change})
+        self.assertEqual(self.db.total_changes, changes)
+
     def test_reference_does_not_become_a_choice_by_label_or_model(self):
         item = dict(code="OTHER", name="门提升器", modelCode="OTHER", version=1,
                     category="柜门及配件", asset="body", mesh="mesh", selectable=True)

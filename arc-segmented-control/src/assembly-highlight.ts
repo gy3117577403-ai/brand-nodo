@@ -43,6 +43,14 @@ export function selectionPass(){
       const root=pieces.get(m.id)?.object;
       if(!root)continue;
       if(state.parent===m.id||state.parents?.includes(m.id)){add(root,parentInk,true);continue;}
+      if(m.outfit&&(m.outfit.kind==="weld"||m.outfit.kind==="base")){
+        const prefix="member/"+m.id+"/";
+        if(state.ids.some(id=>id.startsWith(prefix)))root.traverse(o=>{
+          const role=o.userData.weldment??o.userData.support;
+          if(role&&state.ids.includes(prefix+role))add(o,violet,true);
+          if(o.userData.roofLid&&state.ids.includes(prefix+"lid"))add(o,violet,true);
+        });
+      }
       const main=state.ids.includes(m.id);
       const linked=m.direction&&!state.isolate&&locks.some(l=>l.hand===m.hand);
       if(main||linked||!state.isolate&&m.material.id===state.hover) {
@@ -61,6 +69,7 @@ export function selectionPass(){
     const panel=state.ids.find(id=>id==="diagram"||id.startsWith("panel/v")||id.startsWith("control/")||id.startsWith("lift-kit/")||guide(id));
     const structure=state.ids.find(isStructure);
     if(structure||panel||!state.isolate&&state.hover)base.traverseVisible(o=>{
+      if(o.userData.matchPart&&state.ids.includes(o.userData.matchPart))add(o,violet,true);
       const target=o.userData.assembly;
       if(target){
         const group=structureGroup(target);

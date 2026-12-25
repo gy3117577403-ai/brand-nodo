@@ -303,7 +303,7 @@ body>[data-state]:has(+.mr-sub){z-index:220}
   border:0;border-radius:var(--radius-control,8px);padding:4px 8px;
   color:var(--md-dim);background:transparent;cursor:pointer;font-size:13px
 }
-.md-library .md-adaptation[data-ready]{color:var(--focus)}
+.md-library .md-adaptation[data-ready]{color:light-dark(#067563,#71d5bf);background:color-mix(in srgb,currentColor 9%,transparent)}
 .md-library .md-adaptation:hover,.md-library .md-adaptation:focus-visible{background:var(--md-selected);color:var(--focus)}
 .md-library .md-adaptation:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .md-library .ae-log button:has(>svg):not(.md-range-edit){display:inline-flex;align-items:center;gap:6px}

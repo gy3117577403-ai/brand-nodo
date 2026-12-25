@@ -52,38 +52,35 @@ class MaterialTests(unittest.TestCase):
             plan = mat.plan(self.db, self.company, payload, True)
             return mat.apply(self.db, self.company, dict(payload, check=plan["check"]), True, "admin", wb.now())
 
-    def test_ae_admission_is_opt_in_scoped_and_reversible(self):
+    def test_ae_matching_follows_cabinet_not_legacy_admission(self):
         import mount_directory
-        def seats():
-            return mount_directory.directory(self.db, self.company)["adaptations"][A]["admitted"]
-        def assign(targets, **props):
-            return self.apply(action="scope", ids=[A], mode="replace", targets=targets, **props)
-        assign(["AE-101"])
-        self.assertEqual(seats(), [])
-        self.apply(action="scope", ids=[A], mode="keep", aeRule=True)
-        self.assertEqual(seats(), ["AE-101:left", "AE-101:right"])
-        assign(["AE-202"])
-        self.assertEqual(seats(), ["AE-202"])
         import mount_audit
+        def state():
+            return mount_directory.directory(self.db, self.company)["adaptations"][A]
+        def assign(targets):
+            return self.apply(action="scope", ids=[A], mode="replace", targets=targets)
+        assign(["AE-101"])
+        self.assertEqual(state()["admitted"], ["AE-101:left", "AE-101:right"])
+        self.assertEqual(state()["scopes"], [])  # price-only fixture has no valid mesh
+        with patch("mount_adaptations.ready", side_effect=lambda item, fit, scope, *args: scope.endswith(":right")):
+            self.assertEqual(state()["scopes"], ["AE-101:right"])
+        assign(["AE-202"])
+        self.assertEqual(state()["admitted"], ["AE-202"])
         def audit():
             return mount_audit.report(self.db, self.company, dict(admittedOnly=True), None)
         self.assertEqual([(r["id"],r["scope"]) for r in audit()["rows"]], [(A, "AE-202")])
-        removed = self.apply(action="scope", ids=[A], mode="keep", aeRule=False)
-        self.assertEqual(seats(), [])
+        removed = assign([])
+        self.assertEqual(state()["admitted"], [])
         self.assertEqual(audit()["materials"], 0)
         self.apply(action="restore", batch=removed["id"])
-        self.assertEqual(seats(), ["AE-202"])
+        self.assertEqual(state()["admitted"], ["AE-202"])
         self.apply(action="scope", ids=[A], mode="all")
-        self.assertEqual(seats(), [])
+        self.assertEqual(state()["admitted"], [])
         with self.assertRaises(wb.Problem):
             self.apply(action="scope", ids=[A], mode="keep", aeRule=True)
         assign(["AE"])
-        self.assertEqual(seats(), [])
-        assign(["AE"], aeRule=True)
-        self.assertEqual(len(seats()), 3)
-        with self.assertRaises(wb.Problem):
-            self.apply(action="scope", ids=[A, B], mode="keep", aeRule=True)
-        self.assertEqual(len(seats()), 3)
+        self.assertEqual(len(state()["admitted"]), 3)
+        self.assertNotIn("aeRule", mat.assignments(self.db, self.company)[A])
 
     def test_move_across_libraries_with_frozen_selection_and_price_edits(self):
         db, company = self.db, self.company
@@ -203,9 +200,8 @@ class MaterialTests(unittest.TestCase):
             with self.assertRaises(Problem):
                 project.generate(db, row, None, row["draft_version"], None, wb.standard_parts)
             queue.assert_not_called()
-            self.apply(action="scope", ids=[C], mode="keep", aeRule=True)
             # The price-only fixture has no geometry. Supply only the missing
-            # technical adapter, retaining the real scope and opt-in checks.
+            # technical adapter, retaining the real scope and matching checks.
             with patch("mount_adaptations.ready", return_value=True):
                 project.generate(db, row, None, row["draft_version"], None, wb.standard_parts)
             queue.assert_called_once()

@@ -90,8 +90,6 @@ body:has(:is(.mat-dialog, .price-modal-model, .fit-dialog)[data-state="open"]) #
 .arc-workbench-theme.mat-dialog { width: min(650px, calc(100vw - 28px)); z-index: 65; }
 .mat-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; overflow-y: auto; max-height: min(62dvh, calc(100dvh - 245px)); min-height: 120px; overscroll-behavior: contain; }
 .mat-body > * { min-width: 0; }
-.mat-admission { border-radius: 12px; padding: 12px 14px; background: var(--surface-muted); }
-.mat-admission[data-active] { background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .mat-body p { margin: 0; color: var(--text-secondary); }
 .mat-body strong { color: var(--foreground); }
 .mat-field { display: grid; gap: 6px; font-weight: 550; }
@@ -128,5 +126,3 @@ body:has(:is(.mat-dialog, .price-modal-model, .fit-dialog)[data-state="open"]) #
   .mat-count { flex-basis: 100%; }
   .mat-tools select { max-width: 165px; }
 }
-.ae-price-proof .mat-admitted{display:inline-grid;place-items:center;flex:none;padding:3px;background:transparent;color:light-dark(#087566,#65dace);border:0;border-radius:6px;cursor:pointer}
-.ae-price-proof .mat-admitted:hover{background:color-mix(in srgb,currentColor 10%,transparent)}

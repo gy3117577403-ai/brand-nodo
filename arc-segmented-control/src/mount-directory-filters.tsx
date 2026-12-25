@@ -241,7 +241,7 @@ export function Sidebar({view,f,data,update,manage}:Props){
 export function StateBar({view,update,f}:Props){
   const filtered=!!(f.query||f.group||f.scopes.length||f.kind||f.places.length||Object.keys(f.advanced).length);
   return <div className="md-states">
-    <Segments label="适配状态" variant="workbench" value={stage(f)}
+    <Segments label="装配状态" variant="workbench" value={stage(f)}
       onValueChange={status=>update({status,...(status==="done"&&f.scopes.includes("unbound")?{scopes:[]}:{})})}
       options={adaptationTabs.map(t=>({...t,accessory:<small>{view.totals[t.value]}</small>}))}/>
     <span className="mr-spacer"/>

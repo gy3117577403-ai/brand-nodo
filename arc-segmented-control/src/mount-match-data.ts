@@ -1,0 +1,244 @@
+import {assemblySide,planAssembly,type Plan} from "./assembly-layout";
+import {braceId,doorId,pinId,stripId,structureItems,wrapId} from "./assembly-structure";
+import {stayIds} from "./purchase-selection";
+import type {Sheet} from "./bom-data";
+import {facts,identity,type Subject,type Data,type Dims} from "./mount-review";
+import {materialRequest} from "./price-library-api";
+import type {Child} from "./welded-assemblies";
+import {panelSize,type Mount,type MeshData} from "./fitting-layout";
+import {installedMeasure} from "./assembly-physical";
+import {parameter,weights} from "./assembly-mass";
+
+export type Spot={ids:string[];name:string;qty:string;role?:Child;through?:boolean};
+export type Detail={
+  sheet:Sheet;plan:Plan;main:Spot;related:Spot[];open:boolean;
+  positions:[string,string][];params:[string,string][];rules:string[];
+};
+
+export function parameters(detail:Detail,id:string,asset?:MeshData){
+  const {plan,sheet,params}=detail;
+  const row=sheet.rows.find(r=>!r.depth&&r.id===id),mount=plan.mounts.find(m=>m.material.id===id);
+  if(!row||!mount)return params;
+  const m=installedMeasure(row,mount,asset);
+  const all:[string,string][]=[];
+  if(!mount.outfit&&m.size&&!mount.interior)all.push([mount.direction?"锁杆长度":"装配尺寸",parameter(m.size)]);
+  all.push(...params,["材质",parameter(m.material)],["板厚",parameter(m.gauge)],...weights(m,row.perUnit));
+  return all;
+}
+
+export function sampleSize(s:Subject,data:Data):Dims{
+  const d=data.directory,code=s.item.code;
+  return {width:s.scope==="AE-202"?1000:code===d.liftRule?.code?d.liftRule.minWidth:600,
+    height:800,depth:code.startsWith("FJ.AE.KZG.")?Number(code.split(".").pop())+23:code.startsWith("FJ.FYD.")?250:300};
+}
+
+export async function loadMatch(s:Subject,data:Data,signal:AbortSignal){
+  const sheet=await materialRequest<Sheet>("mount-trial",{...identity(s),operation:"matchPreview",dims:sampleSize(s,data)},signal);
+  return describeAssembly(s,data,sheet,planAssembly(sheet,data.items));
+}
+
+const mm=(v:number)=>Number(v.toFixed(3))+" mm";
+const names=(v:string[])=>Array.from(new Set(v)).join("、");
+const group=(ms:Mount[],sheet:Sheet):Spot=>{
+  const p=ms[0].material;
+  return {ids:ms.map(m=>m.id),name:p.name,qty:ms.length+" "+(sheet.rows.find(r=>r.id===p.id)?.unit??p.unit??"件")};
+};
+
+// Only point at instances already emitted by the cabinet calculation. These
+// targets never add inventory, even when two positions use the same SKU.
+export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Detail{
+  const {item:p}=s,d=data.directory,b=d.adaptations?.[p.id],code=p.code;
+  const {mounts,spec}=plan;
+  const panels=structureItems(sheet,mounts),leaves=sheet.structurePlan?.controls?.config.leaves??[];
+  const linked=b?.linked&&!b.control;
+  const own=mounts.filter(m=>linked?m.material.code===code.slice(0,-3):m.material.id===p.id);
+  const m=own.at(0),o=m?.outfit,k=m?.hardware;
+  const related:Spot[]=[],positions:[string,string][]=[],params:[string,string][]=[],rules:string[]=[];
+  const add=(v:Spot)=>{if(v.ids.length&&!related.some(a=>a.ids.join()===v.ids.join()))related.push(v);};
+  const panel=(id:string)=>{
+    const part=panels.find(e=>e.id===id);
+    if(part)add({ids:[id],name:part.name,qty:part.count+" "+part.unit,through:part.through});
+    return part;
+  };
+  const material=(include:(v:Mount)=>boolean)=>{
+    for(const id of new Set(mounts.filter(include).map(v=>v.material.id))){
+      const ms=mounts.filter(v=>v.material.id===id);
+      const direction=ms[0].direction;
+      add({...group(ms,sheet),role:direction===1?"top":direction===-1?"bottom":undefined});
+    }
+  };
+  const controls=(type:string,flag:(l:typeof leaves[number])=>boolean)=>leaves.flatMap((l,i)=>flag(l)?["control/"+type+"/"+i]:[]);
+  let main:Spot|undefined,place="",open=false;
+  if(b?.structural||code===d.doorStripRule?.code){
+    const strip=!b?.structural;
+    const v=panel(strip?stripId:"structure/mount");
+    if(v){
+      main={ids:[v.id],name:p.name,qty:v.count+" "+v.unit};
+      positions.push(...(v.positions??[]).map((line,i):[string,string]=>["位置 "+(i+1),line]));
+      params.push(...v.fields.filter(([key])=>key!=="位置"));
+    }
+    open=true;
+    if(strip){
+      place="外门板内侧 · 两根弯角件之间";
+      rules.push("每扇门默认居中横装一根。沿弯角件排孔按 "+mm(d.doorStripRule!.pitch)+" 调整，可增装多根。","安装条长度随两根弯角件的排孔中心距变化，换锁后同步重算。");
+      panel(braceId);panel(doorId);
+    }else{
+      place="柜内背侧";
+      rules.push("沿用柜体安装板和固定缺口，按 M8 螺柱定位，同一柜体只计一块安装板。");
+      panel("structure/stud");panel(wrapId);
+    }
+  }else if(d.stayRule?.code===code){
+    const r=d.stayRule,ids=stayIds(leaves);
+    main={name:p.name,ids,qty:ids.length+" 套"};
+    place="外门铰链侧 · 上下框";open=true;
+    positions.push(["距铰链侧",mm(r.side)],["开门限位",r.angle+"°"]);
+    params.push(["限位臂",[r.arm,r.width,r.gauge].join(" × ")+" mm"],["长槽宽度",mm(r.slotWidth)],["止位孔","Ø"+mm(r.detent)]);
+    rules.push("每扇门上、下各一套，可单独移除或恢复。左右开门以铰链侧为基准镜像安装。","限位臂沿槽移动，开门角度以 "+r.angle+"° 为限。固定孔位和锁止配合仍需核对。");
+    panel(doorId);panel("structure/top");panel("structure/bottom");
+  }else if(d.liftRule?.code===code){
+    const r=d.liftRule,ids=controls("lift",l=>!!l.liftR1&&l.lift);
+    main={name:p.name,ids,qty:ids.length+" 件"};
+    open=true;place="外门内侧 · 锁边下部";
+    positions.push(["距锁边",mm(r.edge)],["距门底",mm(r.bottom)]);
+    params.push(["孔中心距",mm(r.pitch)],["长圆孔",r.slot+" × "+mm(r.bore)],["支架宽度",mm(r.width)]);
+    rules.push("柜宽达到 "+mm(r.minWidth)+" 或柜高达到 "+mm(r.minHeight)+" 即可选配。每扇门一件。"+(r.specialOrder?"特殊订单可手动选用。":""),"随外门转动，固定件与提升器联动。提升斜座和实际提升量仍需核对。");
+    if(r.hardware)for(const kind of ["stud","sleeve","nut"] as const)
+      add({ids:ids.map(id=>id.replace("control/lift/","lift-kit/")+"/"+kind),name:r.hardware[kind],qty:ids.length*2+" 件",through:true});
+    panel(doorId);
+  }else if(b?.control){
+    open=true;place="顶板内侧";
+    if(b.control==="lamp"){
+      main={ids:["control/light/0"],name:p.name,qty:"1 件"};
+      rules.push("按灯具实际长度检查柜内净宽，复用已选支承或联动灯支架。");
+    }else{
+      const ids=controls("sensor",l=>l.sensor),brackets=controls("bracket",l=>l.sensor&&l.fit==="jp");
+      const sensor={ids,name:"行程开关",qty:ids.length+" 件"},bracket={ids:brackets,name:"行程开关支架",qty:brackets.length+" 件"};
+      main={...(b.control==="sensor"?sensor:bracket),name:p.name};
+      add(b.control==="sensor"?bracket:sensor);
+      rules.push("每扇门对应一只行程开关，支架随开关联动。开关随门扇分侧布置，关门时由门板压下触头。");
+      panel(doorId);
+    }
+    params.push(...facts({...s,ready:false}).filter(([key])=>["开关孔距","预压 / 行程","原灯外形"].includes(key)));
+    panel("structure/top");
+  }else if(m){
+    main=group(own,sheet);
+    place=names(own.map(assemblySide));
+    open=!!(m.inner||m.interior||m.crossbar||k==="hinge"||k==="tube"||m.direction||!o&&!m.fix&&m.rule.side==="inside");
+    const lockPair=m.profile==="lock"&&own.length===2;
+    const fields=facts({...s,ready:true,rule:!k?m.rule:undefined},m,sheet);
+    for(const field of fields){
+      if(m.profile==="lock"&&(["垂直","中缝锁扣"].includes(field[0])||field[0].startsWith("锁舌")||
+        lockPair&&["中心距顶","中心距底"].includes(field[0])))continue;
+      if(field[0]==="固定点"&&m.fix&&own.length>1)continue;
+      if(field[0]==="中心距底"&&k==="seal")continue;
+      if(["安装","位置","原始坡向","原始朝向","原始开口","铰链管","数量规则","本柜标配","连杆锁","换型","适用状态"].includes(field[0]))continue;
+      if(["水平","垂直","朝向","固定点","进深","中心距底","中心距顶","距顶 / 底","安装中心","安装面坐标","后伸"].includes(field[0]))positions.push(field);
+      else params.push(field);
+    }
+    if(o){
+      if(o.kind==="base"||o.kind==="weld"){
+        const weld=o.kind==="weld";
+        const pieces:Child[]=weld?["lid","left","right"]:["one","two"];
+        const members=pieces.map(role=>({name:({lid:"防雨顶板",left:"左固定板",right:"右固定板",one:"底座焊件 1",two:"底座焊件 2"} as Record<string,string>)[role],
+          ids:["member/"+m.id+"/"+role],qty:"1 件",role,through:true}));
+        if(linked){
+          add(main);
+          const child=members.filter((v,i)=>code.endsWith(".01")?i===0:i>0);
+          main={name:p.name,ids:child.flatMap(v=>v.ids),qty:child.length+" 件",through:true};
+          place=names(child.map(v=>v.name))+" · 随"+m.material.name;
+        }
+        members.forEach(add);
+        if(weld){
+          if(o.roofRevision===2||o.roofSeat)rules.push("门侧齐平，后侧向外排水。顶盖、固定板和顶板孔位随柜宽、柜深同步调整。");
+          else rules.push("防雨顶板和两块固定板随总成定位，孔中心对准柜顶安装孔。");
+          rules.push("与吊环及另一款防雨顶互斥，固定件随总成联动。");
+          if(o.roofSeat){
+            const plate=o.structure?.plates[0];
+            if(plate)params.push(["固定板长度",mm(plate.length)],["固定板槽孔",plate.slotWidth+" × "+mm(plate.slotLength)]);
+            rules.push("顶盖宽度为柜宽加 "+mm(o.width-spec.width)+"，深度为柜深加 "+mm(o.depth-spec.depth)+"。"+
+              "横向孔距为柜宽减 "+mm(spec.width-o.pitchX)+"，纵向孔距为柜深减 "+mm(spec.depth-o.pitchY)+"。");
+            positions.push(["左右各伸出",mm((o.width-spec.width)/2)],["总成下移",mm(o.roofSeat.drop)]);
+          }
+        }else rules.push("左右焊件组成完整底座，默认四面不开口。每个自定义开口联动四个固定孔和一块盖板。","与柜底连接的纵向孔距随柜深变化，卡扣螺母与方孔同心。");
+      }else if(o.kind==="cover"){
+        material(v=>v.outfit?.kind==="base");
+        const rule=d.baseWindowRule;
+        if(rule)params.push(["开口尺寸",rule.width+" × "+mm(rule.height)],["孔心向外偏移",mm(rule.cornerOffset)],["盖板四周搭接",mm(rule.coverMargin)]);
+        rules.push("每个底座开口对应一块盖板。盖板和四个固定孔随开口尺寸、位置同步变化。");
+      }else rules.push("安装在顶板外侧，开口朝后，与吊环及焊接式防雨顶互斥。");
+      panel(o.face==="top"?"structure/top":"structure/bottom");
+      if(linked){
+        const i=params.findIndex(([label])=>label==="宽 × 深 × 高");
+        if(i>=0)params[i][0]="总成宽深高";
+      }
+    }else if(k==="wall"){
+      const wall=d.wallRule;
+      if(wall)positions.push(["距侧边",mm(wall.edge)]);
+      if(m.fix?.wallSeat)positions.push(["离墙",mm(m.fix.wallSeat.gap)]);
+      rules.push("背面四角各装一件。可在上下安装与左右安装之间切换，背板固定孔中心保持不变。");
+      panel(wrapId);
+    }else if(k==="plate"||k==="ring"){
+      const lift=d.liftingRule;
+      if(lift){
+        if(own.length===2)positions.push(["前后位置","可用顶面居中"]);
+        positions.push(["距侧边",mm(lift.side)]);
+        rules.push("柜深小于 "+mm(lift.fourFromDepth)+" 时左右各一件，达到该深度时在四角各装一件。柜高不限。");
+      }
+      rules.push("每个吊环配一块加强板，安装孔同心。两款防雨顶均与吊环互斥。");
+      material(v=>v.hardware==="plate"||v.hardware==="ring");panel("structure/top");
+    }else if(m.inner){
+      rules.push("内门与外门同向开启，锁孔在同一侧。两根立柱、内门板和焊点随进深同步移动。","安装时按立柱长圆孔对准种焊螺钉，法兰螺母随立柱联动。");
+      material(v=>!!v.inner);panel(wrapId);
+    }else if(m.interior){
+      if(code.startsWith("FJ.AE.KZG.")){
+        params.push(["轨长",mm(spec.depth-23)]);
+        rules.push("轨长按柜深减 23 mm 匹配。可选上下左右四面，前端夹紧，后端斜接片靠背板。","调整位置时检查安装板与灯具的安装空间。");
+        panel("structure/mount");panel(wrapId);
+      }else{
+        rules.push("支架按安装面定位，灯具和固定点随支架位置调整。");
+        panel("structure/top");
+      }
+    }else if(k==="hinge"||k==="tube"){
+      if(m.tubeLength)params.push(["铰链管长",mm(m.tubeLength)]);
+      if(k==="tube")panel(pinId);
+      rules.push("每个铰链位置联动动铰链管、静铰链、插销和围板孔组。以铰链侧为基准，开门方向改变时转轴和孔位同步镜像。");
+      const tiers=d.hingeJointRule?.tiers;
+      if(tiers)rules.push(tiers.map(t=>"柜高"+(t.below?"低于 "+mm(t.below):t.above?"超过 "+mm(t.above):t.minHeight+" 至 "+mm(t.maxHeight!))+
+        " 时每扇门使用 "+t.single+" 套").join("，")+"。");
+      material(v=>v.hardware==="hinge"||v.hardware==="tube");panel(doorId);panel(wrapId);
+    }else if(m.direction||m.profile==="lock"){
+      if(lockPair){
+        const [lower,upper]=own.slice().sort((a,b)=>a.y-b.y);
+        positions.push(["上锁距门顶",mm(panelSize(spec).height-upper.y)],["下锁距门底",mm(lower.y)]);
+      }
+      if(m.direction||mounts.some(v=>v.direction)){
+        rules.push("MS821 带动上下两根锁杆。换锁时锁杆和导向块整组联动，锁杆长度随门高变化。");
+      }else if(code==="30102000002"){
+        rules.push(s.scope==="AE-202"?"右主动门上下各一把。上锁舌向上扣顶框，下锁舌向下扣底框。":"锁舌横向锁紧。单锁沿高度居中，双锁按上下门边分别定位。");
+      }
+      rules.push("同一扇门只使用一种锁型，切换后同时更新弯角件的位置。");
+      material(v=>!!v.direction||v.profile==="lock");panel(doorId);panel(braceId);
+    }else if(k==="seal"){
+      if(own.length===2)positions.push(["中心距柜底",own.map(v=>mm(v.y)).join(" / ")]);
+      rules.push("仅用于双开门，上下两处分别布置在中缝端部，随门板定位。");panel(doorId);
+    }else if(m.profile==="box"){
+      const horizontal=positions.find(([label])=>label==="水平")?.[1],vertical=positions.find(([label])=>label==="垂直")?.[1];
+      if(horizontal&&vertical)rules.push("安装在"+place+"侧，"+(horizontal==="居中偏移 0 mm"?"水平居中":horizontal)+"，"+vertical+"。");
+      rules.push("资料盒随门板一起开合。更换规格时应检查弯角件、锁具与资料盒的净空。");
+      panel(doorId);panel(braceId);
+    }else{
+      rules.push(m.crossbar?"在柜内横向安装，两端按固定点定位。调整高度或进深时两端同步移动。":"按安装面的定位基准、方向和固定点布置。切换柜型后重新计算装配位置。");
+      if(m.crossbar)panel(wrapId);else panel(doorId);
+    }
+    for(const v of panels)if(v.owner===m.material.id)panel(v.id);
+  }
+  if(!main?.ids.length)throw Error("未找到对应的装配实例，请核对该型号的联动关系。");
+  if(place)positions.unshift(["安装位置",place]);
+  positions.unshift(["本柜用量",main.qty]);
+  if(p.specification&&!o&&code!==d.doorStripRule?.code&&!m?.inner&&!m?.direction&&!b?.structural)params.unshift(["物料规格",p.specification]);
+  if(!m&&p.material)params.push(["材质",p.material]);
+  if(code===d.doorStripRule?.code&&sheet.structurePlan?.panels?.strips){
+    params.unshift(["安装条长度",mm(sheet.structurePlan.panels.strips.length)],["材质",d.doorStripRule.material],["板厚",mm(d.doorStripRule.thickness)]);
+  }
+  return {sheet,plan,main,open,positions,params,rules,related:related.filter(v=>v.ids.join()!==main.ids.join())};
+}

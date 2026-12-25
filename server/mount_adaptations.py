@@ -94,7 +94,7 @@ def catalog(db, company, directory, cases, records):
     for key, (item, fit) in records.items():
         assignment = assignments.get(key, {})
         targets = assignment.get("targets", [])
-        models = reviews.catalog.ae_models(info, targets) if assignment.get("aeRule") else set()
+        models = reviews.catalog.ae_models(info, targets)
         admitted = [scope for scope, (model, _) in reviews.SCOPES.items() if model in models]
         complete = []
         result[key] = dict(version=item.get("version"), managementVersion=assignment.get("version", 0),
@@ -158,16 +158,16 @@ def check_new(db, company, spec, selected, previous, replacements=(), controls=(
         code = AE_PROFILE["interior"]["lamp"] if control == "holder" else CONTROLS[control]
         need(sum((r.get("control") == control or r.get("support") == control) and scope in r["scopes"]
                  and r["version"] == 1 for r in register.values()) == 1,
-             f"请先在价格库为 {code} 选择当前 AE 柜型并确认装配规则，核对模型版本。", 409)
+             f"{code} 未匹配当前柜型，请核对适用柜型、配套件和模型版本。", 409)
     for key in replacements:
         record = register.get(key, {})
-        need(scope in record.get("admitted", ()), "替换物料尚未纳入当前柜型，请先在价格库确认装配规则。", 409)
+        need(scope in record.get("admitted", ()), "替换物料未关联当前 AE 柜型，请核对价格库的适用柜型。", 409)
         need(not record.get("linked") and not record.get("control") and scope in record.get("scopes", ()),
              "替换物料尚未完成当前柜型和开向的适配，请重新选择。", 409)
     for p in added:
         record = register.get(p["id"], {})
         need(scope in record.get("admitted", ()),
-             f"「{p['name']}」尚未纳入当前柜型，请先在价格库选择适用柜型并确认装配规则。", 409)
+             f"「{p['name']}」未关联当前 AE 柜型，请先在价格库选择适用柜型。", 409)
         need(not record.get("linked") and not record.get("control") and scope in record.get("scopes", ())
              and record["version"] == p.get("version"),
              f"「{p['name']}」尚未完成当前柜型和开向的适配，请重新选配。", 409)

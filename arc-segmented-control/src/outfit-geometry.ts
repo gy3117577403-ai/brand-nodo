@@ -133,6 +133,7 @@ export function outfitMesh(m:Mount,spec:Spec){
     for(const x of [x0,x0+w-t])sheet(root,side,[],t,[x,y0,z],[half,0,half],tint,true);
     for(const back of [false,true])
       sheet(root,rect(w-2*t,low-wall),[],t,[x0+t,y0+(back?d:t),z+(back?rise:0)],[half,0,0],tint,true);
+    for(const part of root.children)part.userData.roofLid=true;
     if(p.structure)for(const q of p.structure.plates){
       if(q.length<=0||q.width<=q.gauge||q.height<=q.gauge)continue;
       const x=x0+q.left,y=y0+q.front,sw=q.slotWidth,sl=q.slotLength;

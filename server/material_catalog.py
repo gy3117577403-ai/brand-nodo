@@ -298,17 +298,8 @@ def plan(db, company, data, show_prices):
                 new["category"] = entry["name"]
         elif action == "scope":
             mode = data.get("mode")
-            if mode == "keep":
-                need("aeRule" in data, "请选择装配规则设置。")
-            else:
-                new["targets"] = ["*"] if mode == "all" else change_targets(info, old["targets"], mode, data.get("targets"))
-            if "aeRule" in data:
-                need(type(data["aeRule"]) is bool, "确认装配规则的值无效。")
-                if data["aeRule"]:
-                    need(ae_models(info, new["targets"]), f"「{meta['name']}」请先选择 AE 系列、单开门或双开门。")
-                    new["aeRule"] = True
-                else:
-                    new.pop("aeRule", None)
+            need(mode != "keep" and "aeRule" not in data, "装配匹配已改为自动识别，请刷新价格库。", 409)
+            new["targets"] = ["*"] if mode == "all" else change_targets(info, old["targets"], mode, data.get("targets"))
         else:
             need(old == undo[key]["after"], f"「{meta['name']}」有后续变更，不能直接覆盖。请先核对最新记录。", 409)
             new = undo[key]["before"].copy()

@@ -1,6 +1,6 @@
 import {childItem,childLocation,type Child} from "./welded-assemblies";
 import {useEffect,useRef,useState,type CSSProperties} from "react";
-import {Box,BoxSelect,Check,ChevronRight,Info,Pencil} from "lucide-react";
+import {Box,BoxSelect,ChevronRight,Info,Pencil} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
 import {Badge} from "./arc/badge/badge";
@@ -218,25 +218,21 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
       const s=r.cases.find(c=>c.scope===scope);
       if(r.child||!s)return <span className="ae-empty" aria-label="无独立核对记录">—</span>;
       const value=view.proofs.get(s.key)!;
-      const ready=view.complete(s),label=ready?"已完成":"待适配";
+      const ready=view.complete(s),label=ready?"已匹配":"未匹配";
       return <button type="button" className="md-adaptation" data-ready={ready||undefined}
         aria-label={[r.title,handName[i],label].join(" · ")}
-        title={[handName[i],label,value.label,value.detail||s.reason].filter(Boolean).join(" · ")}
-        onClick={()=>open(s)}>{ready?<Check size={16} strokeWidth={2.5}/>:label}</button>;
+        title={[handName[i],label,ready?"查看装配":s.reason||value.detail].filter(Boolean).join(" · ")}
+        onClick={()=>open(s)}>{label}</button>;
     }})),
-    {key:"status",label:"适配依据",width:"18%",render:(_,r)=>{
+    {key:"status",label:"装配详情",width:"18%",render:(_,r)=>{
       if(r.child)return <button className="md-verdict rk-link" onClick={()=>kit.select(resume(r),r.child!)} aria-label={"查看装配 · "+r.kit!.find(c=>c.role===r.child)!.name}>查看装配<ChevronRight/></button>;
       if(r.first.scope==="reference")return <div className="ae-log"><button type="button"
         onClick={e=>editScope(r.p,e.currentTarget)} title={r.first.reason}>关联柜型<Pencil size={13}/></button></div>;
       const logs=r.cases.filter(c=>c.current?.created&&view.proofs.get(c.key)?.grade==="confirmed")
         .sort((a,b)=>b.current!.created.localeCompare(a.current!.created));
-      const target=logs.find(c=>r.visible.includes(c))??r.first;
-      const latest=logs.includes(target)?target.current:undefined;
+      const target=resume(r);
       const extra=r.cases.filter(s=>!hands.some(h=>h===s.scope));
-      const text=latest?"人工确认 "+logs.length+"/"+r.cases.length:
-        extra.length?label(extra[0].scope):!view.complete(target)?"查看规则":
-        r.adapter?.structural?"AE03 · M8 定位":r.adapter?.control==="bracket"?"随行程开关联动":r.adapter?.control?"门控与照明":
-        view.proofs.get(target.key)?.grade==="trial"?"试装通过":target.item.fitting?.trialLock?"仅定位":"装配规则";
+      const text=view.complete(target)?"查看装配":"查看原因";
       return <div className="ae-log">
         <button type="button" onClick={()=>extra.length?showScopes(r):open(target)}
           title={r.cases.map(c=>[label(c.scope),view.proofs.get(c.key)?.label,view.proofs.get(c.key)?.detail,

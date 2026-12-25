@@ -359,11 +359,14 @@ def has_rule(row, scope, spec):
     return True
 
 
-def build(db, company, key, scope, dims, correction=None, *, proposed=False, sample_parent=None, covers=None, surface_parent=None):
+def build(db, company, key, scope, dims, correction=None, *, proposed=False, sample_parent=None, covers=None, surface_parent=None, matched=False):
     """Resolve the selected SKU and its real parent/mating parts through the normal calculation."""
     need(scope in SCOPES, "候选模型尚未绑定 AE 装配规则。")
     model, hand = SCOPES[scope]
     info, items = catalog.catalog(db, company), standards.inventory(db, company)
+    if matched:
+        from mount_stud_rule import base_window_registered
+        ae_outfit.prepare_plinth(items, model, base_window_registered(db, company))
     if proposed:
         ae_outfit.prepare_trial(items, info, key, model)
     item = items.get(key)
@@ -445,9 +448,22 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
         add(covers["id"], len(covers["seats"]))
         correction = dict(correction, _trialWindows=dict(seats=covers["seats"], rule=covers["rule"]))
     policy.pop(editions.key_of(scope, key), None)
+    fixing = None
+    if matched and code in (ae_outfit.CODES["base"], ae_outfit.CODES["cover"]):
+        # Mirror syncPlinth: [] denotes a solid base. Missing windows is a
+        # legacy four-cut model; a selected cover reserves a single real cut.
+        rule = base_window_registered(db, company)
+        cuts = []
+        if code == ae_outfit.CODES["cover"]:
+            width = ae_outfit.shape("base", spec["width"], spec["depth"], rule["baseHeight"])[0]
+            cuts.append(dict(side=rule["sides"][0], u=width/2, v=rule["baseHeight"]/2,
+                             width=rule["width"], height=rule["height"]))
+        fixing = fix.trial_settings()
+        fixing["outfit"].update(windows=cuts, height=rule["baseHeight"])
     sheet = bom.compose(db, company, "", "mount-review", 0, dict(units=1, spec=spec, steps=steps),
-                        None, False, sales_trial=True, mount_policy=policy, mount_trial=(key, correction) if correction else None,
-                        trial_item=key if proposed else None, ensure_trial_parts=True, lifting_trial=bool(lift or wall))
+                        None, False, sales_trial=fixing is None, fixing_settings=fixing, mount_policy=policy,
+                        mount_trial=(key, correction) if correction else None,
+                        trial_item=key if proposed else None, ensure_trial_parts=True, lifting_trial=bool(matched or lift or wall))
     actual = next((r for r in sheet["rows"] if r["id"] == key and not r["depth"]), None)
     need(actual, "当前规格未带入该物料，请核对配套件和选用条件。")
     need(has_rule(actual, scope, spec), "当前柜型及尺寸下没有启用的安装位置，请核对适用范围。")
@@ -654,6 +670,9 @@ def trial(db, company, data, roots=None):
         return mount_roof_standard.review(db, company, data, roots)
     if data.get("operation") == "profile":
         return mount_profiles.review(db, company, data)
+    if data.get("operation") == "matchPreview":
+        import mount_match
+        return mount_match.preview(db, company, data)
     if data.get("operation") == "libraryAudit":
         import mount_audit
         return mount_audit.report(db, company, data, roots)

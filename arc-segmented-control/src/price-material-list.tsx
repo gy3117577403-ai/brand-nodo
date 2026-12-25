@@ -15,9 +15,9 @@ import { Rate } from "./price-list-rate";
 import { categoryOf, describe, editable, emptyQuery, inGroup, matches, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
-import {useRegister,forItem,matchProof} from "./assembly-register";
-import {proof} from "./assembly-evidence";
-import {EvidenceTag} from "./assembly-badge";
+import {useRegister} from "./assembly-register";
+import {matchedScopes} from "./mount-directory-data";
+import {labels} from "./mount-review";
 
 type Props=CatalogProps&{kind:ModelKind};
 export function MaterialCatalogView(props:Props) {
@@ -58,10 +58,13 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   },[data.items,info,kind]);
   const words=normalize(query.text).split(/\s+/).filter(Boolean);
   const {book,failed,reload}=useRegister(data.items,info,manage);
-  const verdicts=useMemo(()=>new Map(data.items.map(p=>[p.id,forItem(book,p,scope)])),[data.items,book,scope]);
+  const verdicts=useMemo(()=>new Map(data.items.map(p=>{
+    const scopes=matchedScopes(book?.directory,p,scope);
+    return [p.id,{label:scopes.length?"已匹配":"未匹配",scopes}];
+  })),[data.items,book,scope]);
   const extra=useMemo(()=>new Map(data.items.map(p=>[p.id,extraTrialModels(p,info,book?.directory)])),[data.items,info,book]);
   const candidates=catalog.filter(r=>matches({...r,text:r.text+" "+trialLabel(extra.get(r.id)??[])},query,words)&&(!manage||
-    (query.assembly==="已纳入"||query.assembly==="未纳入"?!!r.p.aeRule===(query.assembly==="已纳入"):matchProof(verdicts.get(r.id)!,query.assembly)))).map(r=>r.p);
+    (!query.assembly||!book||verdicts.get(r.id)!.label===query.assembly))).map(r=>r.p);
   const filters=query.progress.map(value=>({id:"progress/"+value,label:"完善状态",value}));
   const manager=useMaterials(data,kind,JSON.stringify(query),filters,candidates,true,(p,f)=>coversTrial(extra.get(p.id)??[],info,f));
   const trialText=(p:PriceRecord)=>manager.batch?"":trialLabel(extra.get(p.id)??[]);
@@ -132,25 +135,15 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     if(!manage||layout.hidden.includes("assembly"))return null;
     if(failed)return <button className="ae-retry" type="button" onClick={reload}>重新读取</button>;
     if(!book)return <span className="ae-empty" aria-label="正在读取装配记录">…</span>;
-    if(!p.aeRule&&(!query.assembly||query.assembly==="未纳入")){
-      const named=p.targets?.some(k=>["AE","AE-101","AE-202"].includes(k));
-      const caption=named?"确认装配规则":"设置适用柜型";
-      return clickable&&!manager.batch?<Button size="sm" variant="ghost" aria-label={caption+" · "+p.name}
-        onClick={()=>manager.edit("scope",p)}>{caption}</Button>:<small>未纳入</small>;
-    }
-    const linked=p.aeRule&&book.rows.has(p.id);
-    const pdf="pdf" in value&&value.pdf;
-    const jump=clickable&&linked&&!manager.batch;
-    const trial=pdf&&(query.assembly==="试装通过"||scope==="AE-202");
-    return <span className="ae-price-proof">
-      {p.aeRule&&clickable&&!manager.batch&&<button type="button" className="mat-admitted" title="已纳入 AE 装配规则库 · 修改适用柜型"
-        aria-label={"已纳入 · "+p.name} onClick={()=>manager.edit("scope",p)}><CircleCheck size={15}/></button>}
-      <EvidenceTag value={trial?proof("trial","PDF 试装规则 · 单门与双开","R2 试装通过"):value} label={p.name}
-      onClick={jump?()=>manager.review(p.id,!!trial):undefined}/>
-      {pdf&&!trial&&!query.assembly&&(jump?<button type="button" aria-label="查看防雨顶 R2 试装规则"
-        onClick={e=>{e.stopPropagation();manager.review(p.id,true);}}>R2 试装</button>:<small>R2 试装</small>)}</span>;
+    const matched=value.scopes.length>0;
+    const content=<>{matched?<CircleCheck size={14}/>:<i/>}{value.label}</>;
+    const hint=matched?value.scopes.map(v=>labels[v]).join("、"):"查看未匹配原因";
+    return clickable&&!manager.batch?<button type="button" className="pc-fit-state" data-match={matched}
+      aria-label={value.label+" · "+p.name} title={hint}
+      onClick={e=>{e.stopPropagation();mark(p.id);manager.review(p.id);}}>{content}</button>:
+      <span className="pc-fit-state" data-match={matched}>{content}</span>;
   }
-  if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:"装配核对",render:(_,r)=>badge(r.p,true)});
+  if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:"装配状态",render:(_,r)=>badge(r.p,true)});
   columns.push(
     {key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)} trial={trialText(r.p)}/>},
     {key:"config",label:"配置属性",render:(_,r)=><Rule {...common(r)}/>},
@@ -175,7 +168,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
               if(p)manager.batch?manager.toggle(id):open(p,trigger);
             }}/>:
           <div className="pc-scroll" ref={grid}><div className="price-grid" aria-label={priceLabels[kind]}>
-            {ordered.map(r=><GridCard key={r.id} {...common(r)} trial={trialText(r.p)} evidence={badge(r.p,false)} rate={hidden?null:rate(r.p)}/>)}
+            {ordered.map(r=><GridCard key={r.id} {...common(r)} trial={trialText(r.p)} evidence={badge(r.p,true)} rate={hidden?null:rate(r.p)}/>)}
           </div></div>}
       </div>
     </div>
