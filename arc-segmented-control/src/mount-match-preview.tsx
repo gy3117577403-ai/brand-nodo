@@ -6,33 +6,35 @@ import {FittingStage} from "./fitting-stage";
 import {useAssemblyMeshes} from "./fitting-data";
 import {ModelViewer} from "./price-model-viewer";
 import {errorText} from "./standard-config";
-import {adapted} from "./mount-directory-data";
+import {adapted,canPreviewRule} from "./mount-directory-data";
 import {labels,type Subject,type Data} from "./mount-review";
 import {loadMatch,sampleSize,parameters,type Detail,type Spot} from "./mount-match-data";
 import type {Child} from "./welded-assemblies";
 import type {OpenScope} from "./mount-scope";
-import type {PriceRecord} from "./price-library-api";
+import {materialRequest,type PriceRecord} from "./price-library-api";
 import "./mount-match.css";
 
 export type MatchRequest={id:string;scope?:string;role?:Child};
 type Props={data:Data;item:PriceRecord;entries:Subject[];request:MatchRequest;
+  busy:boolean;wait:(v:boolean)=>void;syncMatch:()=>void;
   fromPrice:boolean;back:()=>void;editScope:OpenScope;edit:(s:Subject)=>void};
 const tabs=[{value:"place",label:"默认装配位置"},{value:"parameters",label:"参数"},{value:"rules",label:"规则"}];
 
 export function MatchPreview(props:Props){
   const {data,item,entries,request}=props;
   const [scope,choose]=useState(request.scope),[tab,select]=useState("place");
-  const s=entries.find(q=>q.scope===scope)??entries.find(q=>adapted(data.directory,item,q.scope))??entries[0];
-  const ready=!!s&&adapted(data.directory,item,s.scope);
+  const s=entries.find(q=>q.scope===scope)??entries.find(q=>canPreviewRule(data.directory,item,q.scope))??entries[0];
+  const ready=!!s&&canPreviewRule(data.directory,item,s.scope);
+  const matched=!!s&&adapted(data.directory,item,s.scope);
   const size=s&&sampleSize(s,data);
   return <div className="ae-match">
     <div className="ae-match-head">
-      <Button size="sm" variant="ghost" onClick={props.back}><ArrowLeft/>{props.fromPrice?"返回价格库":"返回列表"}</Button>
+      <Button size="sm" variant="ghost" disabled={props.busy} onClick={props.back}><ArrowLeft/>{props.fromPrice?"返回价格库":"返回列表"}</Button>
       {entries.length>1?<Segments label="预览柜型" variant="workbench" value={s.scope} onValueChange={choose}
         options={entries.map(v=>({value:v.scope,label:labels[v.scope]}))}/>:s&&<b>{labels[s.scope]}</b>}
       {ready&&size&&<span aria-label="样柜尺寸">{size.width} × {size.height} × {size.depth} mm</span>}
       <div className="mr-spacer"/>
-      <span className="ae-match-state" data-ok={ready||undefined}>{ready?"已匹配":"未匹配"}</span>
+      <span className="ae-match-state" role="status" data-ok={matched||undefined}>{matched?"已匹配":"未匹配"}</span>
     </div>
     <MatchBody key={(s?.key??item.id)+"@"+s?.entry.stamp+"@"+s?.entry.revision} {...props}
       s={s} ready={ready} tab={tab} select={select}/>
@@ -43,10 +45,25 @@ function Fields({list}:{list:[string,string][]}){
   return <dl>{list.map(([name,value],i)=><div key={name+i}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
-function MatchBody({s,ready,tab,select,data,request,item,edit,editScope}:Props&{s?:Subject;ready:boolean;tab:string;select:(t:string)=>void}){
+function MatchBody({s,ready,tab,select,data,request,item,entries,edit,editScope,busy,wait,syncMatch}:Props&{s?:Subject;ready:boolean;tab:string;select:(t:string)=>void}){
   const [result,set]=useState<Detail>(),[error,fail]=useState(""),[attempt,retry]=useState(0);
   const [target,point]=useState<Spot>(),[focus,zoom]=useState(0),[through,see]=useState<boolean>(),[isolate,solo]=useState(false);
   const [door,setDoor]=useState<boolean>();
+  const [saveError,report]=useState("");
+  const writing=useRef(false);
+  const record=data.directory.adaptations?.[item.id];
+  const matched=!!record?.scopes.length;
+  const scopeNames=entries.filter(e=>record?.available.includes(e.scope)).map(e=>labels[e.scope]).join("、");
+  async function changeMatch(){
+    if(!record||busy||writing.current)return;
+    writing.current=true;wait(true);report("");
+    try{
+      await materialRequest("mount-directory",{kind:"material",id:item.id,task:matched?"unmatch":"match",
+        matchToken:record.matchToken,revision:data.directory.revision});
+      syncMatch();
+    }catch(e){report(errorText(e));}
+    finally{writing.current=false;wait(false);}
+  }
   const body=useRef<HTMLDivElement>(null);
   const {assets,errors,reload}=useAssemblyMeshes(result?.plan.mounts??[]);
   useEffect(()=>{
@@ -113,8 +130,14 @@ function MatchBody({s,ready,tab,select,data,request,item,edit,editScope}:Props&{
           </section>
         </>:null}
       </div>
-      {s&&(!ready||s.ready)&&<div className="ae-match-foot">
-        <Button variant="secondary" size="sm" onClick={()=>edit(s)}>{ready?"核对装配规则":"查看装配定义"}</Button>
+      {s&&<div className="ae-match-foot">
+        {ready&&<small>匹配范围　{scopeNames}</small>}
+        {saveError&&<small role="alert">{saveError}</small>}
+        {(!ready||s.ready)&&<Button variant="ghost" size="sm" disabled={busy} onClick={()=>edit(s)}>{ready?"核对装配规则":"查看装配定义"}</Button>}
+        {ready&&<Button size="sm" variant={matched?"secondary":"primary"} loading={busy}
+          disabled={busy||(!matched&&(!result||!!meshError))} onClick={changeMatch}>
+          {matched?"取消匹配":"确认匹配"}
+        </Button>}
       </div>}
     </aside>
   </div>;

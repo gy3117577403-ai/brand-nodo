@@ -226,7 +226,7 @@ const icons:Record<string,typeof Box>={roof:PanelTop,base:PanelBottom,lock:Wrenc
 export function Sidebar({view,f,data,update,manage}:Props){
   const button=(id:string,title:string,Icon:typeof Box,inactive=false)=><button type="button" key={id}
     title={title+(inactive?" · 已停用":"")} aria-pressed={f.group===id} onClick={()=>{
-      update(id==="structure"||f.group==="structure"?{...clearFilter,group:id,status:"done"}:{group:id});
+      update(id==="structure"||f.group==="structure"?{...clearFilter,group:id,status:id==="structure"?"done":Object.values(data.directory.adaptations??{}).some(r=>r.scopes.length)?"done":"todo"}:{group:id});
     }}><Icon/><span>{title}{inactive?" · 已停用":""}</span><small>{view.counts[id]}</small></button>;
   return <nav className="md-nav" aria-label="装配分类">
     {button("","全部物料",Boxes)}

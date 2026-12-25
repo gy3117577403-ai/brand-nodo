@@ -1,7 +1,7 @@
 import {refreshSnapshot} from "./workspace-snapshot";
 import {materialsChanged} from "./material-events";
 import {confirmed,proofLabels,statusFor} from "./assembly-evidence";
-import {assemblyIndex,type Child} from "./welded-assemblies";
+import {assemblyIndex,childItem,type Child} from "./welded-assemblies";
 import {useEffect, useMemo, useState} from "react";
 import {materialRequest, type MaterialCatalog, type PriceRecord} from "./price-library-api";
 import {cabinetShortName} from "./material-zone";
@@ -18,7 +18,7 @@ import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sorta
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
 export type Directory = Record<Type, Entry[]> & {
-  adaptations?:Record<string,{version:number|null;managementVersion:number;admitted:string[];scopes:string[];linked?:boolean;
+  adaptations?:Record<string,{version:number|null;managementVersion:number;admitted:string[];available:string[];scopes:string[];matchToken:string;linked?:boolean;
     control?:"lamp"|"sensor"|"bracket";support?:"holder";structural?:"AE03"}>;
   roofSample?:{id:string;scopes:string[]};
   hingeJointRule?:import("./hinge-layout").HingeJoint["rule"];
@@ -102,9 +102,13 @@ export const stateOrder:State[]=["issue","missing","draft","pending","undefined"
 export const adaptationTabs=[{value:"done",label:"已匹配"},{value:"todo",label:"未匹配"}] as const;
 export const stage=(f:Filter)=>f.status==="todo"?"todo":"done";
 
-export function adapted(d:Directory,p:PriceRecord,scope:string){
+export function canPreviewRule(d:Directory,p:PriceRecord,scope:string){
   const r=d.adaptations?.[p.id];
-  return !!r?.admitted?.includes(scope)&&r.version===(p.version??null)&&r.managementVersion===(p.managementVersion??0)&&r.scopes.includes(scope);
+  return !!r?.admitted?.includes(scope)&&r.version===(p.version??null)&&r.managementVersion===(p.managementVersion??0)&&!!r.available?.includes(scope);
+}
+
+export function adapted(d:Directory,p:PriceRecord,scope:string){
+  return canPreviewRule(d,p,scope)&&!!d.adaptations?.[p.id]?.scopes.includes(scope);
 }
 
 // In a family view a material can be fitted on a subset of doors. Selection
@@ -327,11 +331,21 @@ export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalo
   const totals={done:count(candidatesInGroup.filter(s=>fitted.has(s.item.id))),todo:count(candidatesInGroup.filter(s=>!fitted.has(s.item.id)))};
   const pool=candidatesInGroup.filter(withState);
   const progress=pool.filter(s=>s.ready);
-  const nested=new Set(pool.flatMap(s=>(byParent.get(s.item.id)??[]).map(c=>c.item?.id)));
+  // In the manual queue, every price item has its own row and its own decision.
+  const pendingMatch=stage(f)==="todo";
+  const inPool=new Set(pool.map(s=>s.item.id));
+  const nested=new Set(pendingMatch?[]:pool.flatMap(s=>(byParent.get(s.item.id)??[]).map(c=>c.item?.id)));
   const rows=[...groupItems(pool.filter(s=>!hidden.has(s.item.id)||!nested.has(s.item.id)))].map(([id,visible])=>{
     const cases=all.get(id)!;
-    const first=[...visible].sort((a,b)=>Number(complete(b))-Number(complete(a))||stateOrder.indexOf(a.state)-stateOrder.indexOf(b.state))[0];
+    const first=[...visible].sort((a,b)=>Number(complete(b))-Number(complete(a))||
+      Number(canPreviewRule(d,b.item,b.scope))-Number(canPreviewRule(d,a.item,a.scope))||stateOrder.indexOf(a.state)-stateOrder.indexOf(b.state))[0];
     const p=first.item;
+    const kit=first.ready&&!pendingMatch?byParent.get(p.id):undefined;
+    // Keep the full kit for resolving reversed rods, but list only chosen members.
+    const members=kit?.flatMap(c=>{
+      const id=childItem(c,first,kit)?.id;
+      return id&&inPool.has(id)?[{role:c.role,cases:all.get(id)??[]}]:[];
+    })??[];
     const boards=new Map(visible.flatMap(positions).map(e=>[e.id,e]));
     const locations=displayBoards([...boards.values()],visible.every(s=>divided(d,s.scope)));
     // Always obtain the complete applicable range, independently of the active queue.
@@ -348,7 +362,7 @@ export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalo
       if(evidence.facts?.[first.key]?.error)problems.push(evidence.facts[first.key].error!);
     }
     return {id,first,p,cases,visible,adapter:d.adaptations?.[p.id],confirmed:accepted,locations,badges,problems,
-      kit:first.ready?byParent.get(p.id):undefined,child:undefined as Child|undefined,
+      kit:members.length?kit:undefined,members,child:undefined as Child|undefined,childCases:undefined as Subject[]|undefined,
       title:directoryTitle(p),place:locations.map(x=>x.name).join(" / "),
       cabinet:models.map(name).join(" / "),status:proofLabels[grade(first)]};
   });

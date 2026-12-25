@@ -138,7 +138,7 @@ export function subjects(data:Data,onlyAdmitted=false){
         k&&places[k]?places[k]!: [fit?.template==="lock"?"锁具与传动":fit?.template==="box"?"门板附件":"其他物料",
         rule?(d?surfaces[d.surface]:"门板")+(rule.side==="inside"?"内侧":"外侧"):"待定义"];
       const bind=data.directory.adaptations?.[item.id];
-      const linked=bind?.scopes.includes(scope)?bind.structural?"关联 AE03 安装板与 M8 固定点，不重复装板":
+      const linked=bind?.available?.includes(scope)?bind.structural?"关联 AE03 安装板与 M8 固定点，不重复装板":
         bind.control==="bracket"?"随行程开关联动，每个开关 1 件":bind.control==="sensor"?"顶板 · 每扇门 1 件，联动开关支架":
         bind.control==="lamp"?"顶板 · 原长 987 mm，复用已有支承或联动灯支架":"":"";
       const head=entry.history.find(log=>!log.kitChange);

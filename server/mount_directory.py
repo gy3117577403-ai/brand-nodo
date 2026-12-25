@@ -241,7 +241,7 @@ def snapshot(db, company, models=None, *, cases=None, records=None):
     return data, links
 
 
-def directory(db, company):
+def directory(db, company, *, editing=None):
     from mount_stud_rule import registered, earth_registered, inner_registered, entry_registered, flat_entry_registered
     import mount_adaptations
     models, records = {}, {}
@@ -293,7 +293,7 @@ def directory(db, company):
                 **({"innerPostRule": inner_rule} if inner_rule else {}),
                 registry=registry.library(reviews.catalog.catalog(db, company), models),
                 formerPlaces=PREVIOUS, revision=reviews.digest([data, links]))
-    result["adaptations"] = mount_adaptations.catalog(db, company, result, cases, records)
+    result["adaptations"] = mount_adaptations.catalog(db, company, result, cases, records, editing)
     return result
 
 
@@ -313,6 +313,9 @@ def update(db, company, body, actor, now):
     need(db.in_transaction, "请在事务中维护装配目录。")
     data, links = snapshot(db, company)
     need(body.get("revision") == reviews.digest([data, links]), "装配目录已更新，请刷新后重试。", 409)
+    if body.get("kind") == "material":
+        from mount_adaptations import set_match
+        return set_match(db, company, body, actor, now)
     kind, key, task = body.get("kind"), body.get("id"), body.get("task")
     need(kind in ("groups", "places"), "请选择分类或安装位置。")
     rows = data[kind]

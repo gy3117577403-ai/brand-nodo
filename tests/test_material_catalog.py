@@ -52,7 +52,14 @@ class MaterialTests(unittest.TestCase):
             plan = mat.plan(self.db, self.company, payload, True)
             return mat.apply(self.db, self.company, dict(payload, check=plan["check"]), True, "admin", wb.now())
 
-    def test_ae_matching_follows_cabinet_not_legacy_admission(self):
+    def match(self, key, token, task="match"):
+        import mount_directory
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            return mount_directory.update(self.db, self.company, dict(
+                id=key, revision=mount_directory.directory(self.db, self.company)["revision"], matchToken=token, kind="material", task=task), "test", wb.now())
+
+    def test_ae_matching_requires_explicit_choice_after_cabinet_assignment(self):
         import mount_directory
         import mount_audit
         def state():
@@ -62,9 +69,23 @@ class MaterialTests(unittest.TestCase):
         assign(["AE-101"])
         self.assertEqual(state()["admitted"], ["AE-101:left", "AE-101:right"])
         self.assertEqual(state()["scopes"], [])  # price-only fixture has no valid mesh
+        with self.assertRaises(Problem):
+            self.match(A, state()["matchToken"])
         with patch("mount_adaptations.ready", side_effect=lambda item, fit, scope, *args: scope.endswith(":right")):
+            original = mat.assignments(self.db, self.company)
+            self.assertEqual(state()["available"], ["AE-101:right"])
+            self.assertEqual(state()["scopes"], [])
+            token = state()["matchToken"]
+            self.match(A, token)
             self.assertEqual(state()["scopes"], ["AE-101:right"])
-        assign(["AE-202"])
+            self.assertEqual(mat.assignments(self.db, self.company), original)
+            self.match(A, state()["matchToken"], "unmatch")
+            self.assertEqual(state()["scopes"], [])
+            with self.assertRaises(Problem):
+                self.match(A, token)
+            self.match(A, state()["matchToken"])
+            assign(["AE-202"])
+            self.assertEqual(state()["scopes"], [])
         self.assertEqual(state()["admitted"], ["AE-202"])
         def audit():
             return mount_audit.report(self.db, self.company, dict(admittedOnly=True), None)
@@ -203,6 +224,11 @@ class MaterialTests(unittest.TestCase):
             # The price-only fixture has no geometry. Supply only the missing
             # technical adapter, retaining the real scope and matching checks.
             with patch("mount_adaptations.ready", return_value=True):
+                import mount_directory
+                with self.assertRaises(Problem):
+                    project.generate(db, row, None, row["draft_version"], None, wb.standard_parts)
+                queue.assert_not_called()
+                self.match(C, mount_directory.directory(db, company)["adaptations"][C]["matchToken"])
                 project.generate(db, row, None, row["draft_version"], None, wb.standard_parts)
             queue.assert_called_once()
             part = queue.call_args.args[2]["assembly"][0]

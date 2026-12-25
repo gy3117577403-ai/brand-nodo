@@ -215,13 +215,13 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
       })}
     </div>},
     ...hands.map((scope,i):DataColumn<Row>=>({key:"hand"+i,label:handName[i],width:"11%",sortable:false,render:(_,r)=>{
-      const s=r.cases.find(c=>c.scope===scope);
-      if(r.child||!s)return <span className="ae-empty" aria-label="无独立核对记录">—</span>;
+      const s=(r.childCases??r.cases).find(c=>c.scope===scope);
+      if(!s)return <span className="ae-empty" aria-label="无独立核对记录">—</span>;
       const value=view.proofs.get(s.key)!;
       const ready=view.complete(s),label=ready?"已匹配":"未匹配";
       return <button type="button" className="md-adaptation" data-ready={ready||undefined}
-        aria-label={[r.title,handName[i],label].join(" · ")}
-        title={[handName[i],label,ready?"查看装配":s.reason||value.detail].filter(Boolean).join(" · ")}
+        aria-label={[r.child?s.item.name:r.title,handName[i],label].join(" · ")}
+        title={[handName[i],label,ready?"查看装配":r.adapter?.available?.includes(s.scope)?"预览并匹配":s.reason||value.detail].filter(Boolean).join(" · ")}
         onClick={()=>open(s)}>{label}</button>;
     }})),
     {key:"status",label:"装配详情",width:"18%",render:(_,r)=>{
@@ -232,7 +232,7 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
         .sort((a,b)=>b.current!.created.localeCompare(a.current!.created));
       const target=resume(r);
       const extra=r.cases.filter(s=>!hands.some(h=>h===s.scope));
-      const text=view.complete(target)?"查看装配":"查看原因";
+      const text=view.complete(target)?"查看装配":r.adapter?.available?.includes(target.scope)?"预览并匹配":"查看原因";
       return <div className="ae-log">
         <button type="button" onClick={()=>extra.length?showScopes(r):open(target)}
           title={r.cases.map(c=>[label(c.scope),view.proofs.get(c.key)?.label,view.proofs.get(c.key)?.detail,

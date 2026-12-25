@@ -7,7 +7,7 @@ import {outfitCodes} from "./outfit-layout";
 import {RoofKitEditor} from "./mount-roof-kit";
 import {InnerPostLibrary} from "./inner-post-library";
 import {OuterDoorLibrary,StudLibrary} from "./mount-stud-rule";
-import {assemblyOption,isMember,isFollower,driveOf,type Child} from "./welded-assemblies";
+import {assemblyOption,childItem,isMember,isFollower,driveOf,type Child} from "./welded-assemblies";
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {ArrowRight,Check,Flag,Maximize2,Minimize2,SearchX,ShieldCheck,X} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
@@ -27,7 +27,7 @@ import {MatchPreview,type MatchRequest} from "./mount-match-preview";
 import {RuleDetail} from "./mount-review-detail";
 import {partTitle} from "./part-review-data";
 import type {PriceRecord} from "./price-library-api";
-import {adapted,clearFilter,cleanFilter,criteria,makeDirectory,queueFor,useEvidence,canReview,
+import {adapted,canPreviewRule,clearFilter,cleanFilter,criteria,makeDirectory,queueFor,useEvidence,canReview,
   type Filter,type Facet,type Directory} from "./mount-directory-data";
 import {StateBar,Sidebar,Toolbar,type Manage} from "./mount-directory-filters";
 import {DirectoryEditor,type EditTarget} from "./mount-directory-editor";
@@ -40,11 +40,14 @@ import "./mount-directory.css";
 type Preferences={filter:Filter;folded:boolean;last:string;top:number;side:number;sort?:SortState};
 const resume="nodo.mountReview.list.v4.";
 function read(d:Directory):Preferences{
-  const blank={filter:{...clearFilter,status:"done"},folded:false,last:"",top:0,side:0};
+  const hasMatches=Object.values(d.adaptations??{}).some(r=>r.scopes.length);
+  const blank={filter:{...clearFilter,status:hasMatches?"done":"todo"},folded:false,last:"",top:0,side:0};
   try{
     const v=JSON.parse(localStorage.getItem(resume+d.preferenceKey)??"null");
     if(!v||!Array.isArray(v.filter?.scopes)||!Array.isArray(v.filter?.places)||typeof v.filter.query!=="string")return blank;
-    return {...blank,...v,filter:cleanFilter({...clearFilter,...v.filter},d)};
+    const filter=cleanFilter({...clearFilter,...v.filter},d);
+    if(!hasMatches&&filter.group!=="structure")filter.status="todo";
+    return {...blank,...v,filter};
   }catch{return blank;}
 }
 
@@ -114,7 +117,7 @@ export function MountReviewLibrary({open,close,start}:Props){
             value.info.cabinetIndex[model]?.parent===target.scope;
         });
         if(!target.pdf&&!target.project&&!target.dims&&value.items.some(p=>p.id===target.id)){
-          const best=list.find(q=>q.item.id===target.id&&adapted(value.directory,q.item,q.scope)&&
+          const best=list.find(q=>q.item.id===target.id&&canPreviewRule(value.directory,q.item,q.scope)&&
             (!target.scope||target.scope==="AE"||q.scope===target.scope||q.scope.split(":")[0]===target.scope));
           inspect({id:target.id,scope:best?.scope??match?.scope});
           initial.current=undefined;
@@ -151,20 +154,27 @@ export function MountReviewLibrary({open,close,start}:Props){
   },[notice]);
   const list=useMemo(()=>data?subjects(data,true):[],[data]);
   const matchItem=matchRequest&&data?.items.find(p=>p.id===matchRequest.id);
-  const leaveMatch=()=>{if(start?.id)close();else inspect(undefined);};
-  const see=(s:Subject,role?:Child)=>{
-    memory.current.last=s.key;
-    inspect({id:s.item.id,scope:s.scope,role});
-  };
+  const leaveMatch=()=>{if(busy||syncing)return;if(start?.id)close();else inspect(undefined);};
   const entry=list.find(q=>q.key===active);
   const auditDims=audit&&!inside&&entry&&auditTarget?.key===entry.key?auditTarget.dims:undefined;
   const evidence=useEvidence(list,open?filter.advanced:clearFilter.advanced,reload);
   const view=useMemo(()=>data?makeDirectory(list,data.directory,data.info,filter,evidence,sort,data.items):undefined,
     [data,list,filter,evidence,sort]);
+  const see=(s:Subject,role?:Child)=>{
+    say("");
+    // A catalog child has its own match. Never toggle the parent in its place.
+    const kit=role&&view?.rows.find(r=>r.id===s.item.id)?.kit;
+    const member=kit?.find(c=>c.role===role);
+    const id=member&&kit&&childItem(member,s,kit)?.id;
+    const part=id&&(list.find(v=>v.item.id===id&&v.scope===s.scope)??list.find(v=>v.item.id===id));
+    const target=part||s;
+    memory.current.last=target.key;
+    inspect({id:target.item.id,scope:target.scope,role:part?undefined:role});
+  };
   const expanded=useCallback((id:string)=>(tree?.query===filter.query?tree.value[id]:undefined)??!!view?.matchesChild.has(id),[tree,filter.query,view]);
   const branch=(id:string,open:boolean)=>expandTree(old=>({query:filter.query,value:{...(old?.query===filter.query?old.value:{}),[id]:open}}));
   const treeRows=useMemo(()=>view?.rows.flatMap(row=>row.kit&&expanded(row.id)?
-    [row,...row.kit.map(c=>({...row,id:row.id+"/"+c.role,child:c.role}))]:[row])??[],[view,expanded]);
+    [row,...row.members.map(c=>({...row,id:row.id+"/"+c.role,child:c.role,childCases:c.cases}))]:[row])??[],[view,expanded]);
   const selected=queue.indexOf(active);
   const following=selected<0?undefined:queue.slice(selected+1).find(key=>{
     const candidate=list.find(q=>q.key===key);
@@ -208,7 +218,7 @@ export function MountReviewLibrary({open,close,start}:Props){
       }else if(removed){go();continuous(false);order([]);}
       else order(q=>q.filter(k=>keys.has(k)));
       if(!keys.has(memory.current.last))memory.current.last="";
-      say(returning?"":pendingSync.message+(removed?"，当前规则已移出清单，历史记录已保留":""));
+      say(returning||matchRequest?"":pendingSync.message+(removed?"，当前规则已移出清单，历史记录已保留":""));
       sync(undefined);
     }).catch(e=>{
       if(!controller.signal.aborted&&ticket===epoch.current)reportSync(errorText(e));
@@ -353,6 +363,7 @@ export function MountReviewLibrary({open,close,start}:Props){
         {!data||!view||!props?<div className="mr-message" role="status">{error?<>{error}<Button onClick={again}>重新读取</Button></>:<><span className="mr-spin"/>正在读取装配规则…</>}</div>:
         matchItem&&matchRequest?<MatchPreview key={matchItem.id} item={matchItem} request={matchRequest} data={data}
           entries={list.filter(s=>s.item.id===matchItem.id)} back={leaveMatch} fromPrice={!!start?.id}
+          busy={busy||syncing} wait={wait} syncMatch={notifyMaterialsChanged}
           editScope={editScope} edit={s=>{
             inspect(undefined);begin(s);
             if(data.directory.roofSample?.id===s.item.id)preferRoof(s.key);
@@ -442,14 +453,16 @@ export function MountReviewLibrary({open,close,start}:Props){
                 if(!hit.closest("button")){
                   const id=hit.closest("tr")?.querySelector<HTMLElement>("[data-item]")?.dataset.item;
                   const row=treeRows.find(x=>x.id===id);
-                  if(row?.child)openKit(row.first,row.child);
+                  if(row?.child)see(row.first,row.child);
                   else hit.closest("tr")?.querySelector<HTMLButtonElement>("button.md-name")?.click();
                 }
               }}>
                 {waiting?<div className="mr-message" role="status">{!evidence.problem&&<><span className="mr-spin"/>正在核对装配资料…</>}</div>:
                 !view.rows.length&&!Object.values(data.directory.adaptations??{}).some(r=>r.admitted?.length)?
                   <div className="mr-message"><SearchX/>请在价格库的「适用柜型」中选择 AE 箱、单开门或双开门</div>:
-                !view.rows.length?<div className="mr-message"><SearchX/>没有匹配的物料<Button variant="secondary" size="sm" onClick={()=>update({...clearFilter,status:filter.status})}>清空筛选</Button></div>:
+                !view.rows.length&&filter.status==="done"&&!view.totals.done&&!!view.totals.todo?
+                  <div className="mr-message"><SearchX/>暂无已匹配物料<Button variant="secondary" size="sm" onClick={()=>update({status:"todo"})}>查看未匹配</Button></div>:
+                !view.rows.length?<div className="mr-message"><SearchX/>此筛选下暂无物料<Button variant="secondary" size="sm" onClick={()=>update({...clearFilter,status:filter.status})}>清空筛选</Button></div>:
                 <DirectoryTable rows={treeRows} caption="装配规则清单" defaultSort={sort} onSortChange={sortBy}
                   top={memory.current.top} minWidth={871} locate={row=>row.cases.some(c=>c.key===memory.current.last)}
                   columns={columns(view,filter,memory.current.last,see,preview,update,r=>see(r.first),editScope,
@@ -488,8 +501,8 @@ export function MountReviewLibrary({open,close,start}:Props){
         <Button autoFocus variant="secondary" onClick={()=>ask(undefined)}>继续编辑</Button>
         <Button variant="danger" onClick={()=>{ask(undefined);change(false);discard.run();}}>放弃修改</Button>
       </div></div>}
-      <div role="status" className="mr-toast">
-        {pendingSync&&!syncError&&!resumeTrial.current?<span>{paused?"物料有更新，结束当前操作后刷新":"正在同步适用柜型…"}</span>:
+      <div role="status" className="mr-toast" hidden={!!matchRequest}>
+        {matchRequest?null:pendingSync&&!syncError&&!resumeTrial.current?<span>{paused?"物料有更新，结束当前操作后刷新":"正在同步物料…"}</span>:
           notice&&<span><Check/>{notice}</span>}
       </div>
     </DialogContent>

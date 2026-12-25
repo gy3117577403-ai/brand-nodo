@@ -82,6 +82,28 @@ class DirectoryTests(unittest.TestCase):
                 reviews.trial(self.db, COMPANY, {**req, **change})
         self.assertEqual(self.db.total_changes, changes)
 
+    def test_match_is_one_material_and_separate_from_technical_history(self):
+        import mount_stud_rule
+        with self.db:
+            self.db.execute("UPDATE material_assignments SET targets=? WHERE company=? AND item IN ('base','cover')",
+                            ('["AE-101","AE-202"]', COMPANY))
+            mount_stud_rule.register_base_window(self.db, COMPANY, "test", "2026-01-01")
+        before = reviews.index(self.db, COMPANY)
+        first = self.current()["adaptations"]
+        self.assertTrue(all(not a["scopes"] for a in first.values()))
+        self.assertEqual(set(first["base"]["available"]), {LEFT, RIGHT, "AE-202"})
+        token = first["base"]["matchToken"]
+        with self.assertRaises(Problem):
+            self.edit("match", "cover", "material", matchToken=token)
+        self.edit("match", "base", "material", matchToken=token)
+        after = self.current()["adaptations"]
+        self.assertEqual(after["base"]["scopes"], first["base"]["available"])
+        self.assertEqual(after["cover"]["scopes"], [])
+        self.assertEqual(after["cover"]["matchToken"], first["cover"]["matchToken"])
+        self.edit("unmatch", "base", "material", matchToken=after["base"]["matchToken"])
+        self.assertEqual(self.current()["adaptations"]["base"]["scopes"], [])
+        self.assertEqual(reviews.index(self.db, COMPANY), before)
+
     def test_reference_does_not_become_a_choice_by_label_or_model(self):
         item = dict(code="OTHER", name="门提升器", modelCode="OTHER", version=1,
                     category="柜门及配件", asset="body", mesh="mesh", selectable=True)

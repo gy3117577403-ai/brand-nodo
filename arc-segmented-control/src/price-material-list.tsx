@@ -137,7 +137,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     if(!book)return <span className="ae-empty" aria-label="正在读取装配记录">…</span>;
     const matched=value.scopes.length>0;
     const content=<>{matched?<CircleCheck size={14}/>:<i/>}{value.label}</>;
-    const hint=matched?value.scopes.map(v=>labels[v]).join("、"):"查看未匹配原因";
+    const hint=matched?value.scopes.map(v=>labels[v]).join("、"):book.directory.adaptations?.[p.id]?.available?.length?"预览并匹配":"查看未匹配原因";
     return clickable&&!manager.batch?<button type="button" className="pc-fit-state" data-match={matched}
       aria-label={value.label+" · "+p.name} title={hint}
       onClick={e=>{e.stopPropagation();mark(p.id);manager.review(p.id);}}>{content}</button>:

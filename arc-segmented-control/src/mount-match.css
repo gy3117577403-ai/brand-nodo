@@ -35,7 +35,10 @@
 .ae-match-link small{font-size:13px}
 .ae-match-link[aria-pressed=true] small{color:inherit}
 .ae-match-link:not([aria-pressed=true]) svg{color:var(--mr-sub)}
-.ae-match-foot{border-top:1px solid var(--mr-line);padding-top:12px;display:flex;justify-content:flex-end}
+.ae-match-foot{border-top:1px solid var(--mr-line);padding-top:10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+.ae-match-foot small{flex-basis:100%;color:var(--mr-sub);font-size:13px;overflow-wrap:anywhere}
+.ae-match-foot small[role=alert]{color:light-dark(#a53030,#ffaca4)}
+.ae-match-foot button+button{margin-left:auto}
 .ae-match-error{position:absolute;top:8px;left:10px;display:flex;gap:8px;align-items:center;z-index:3;background:var(--mr-base)}
 .ae-match-reason,.ae-match-rules{padding:8px 0}
 .ae-match-scroll p{margin:0 0 12px;line-height:1.75;overflow-wrap:anywhere}

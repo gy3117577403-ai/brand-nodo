@@ -52,7 +52,7 @@ def preview(db, company, data):
     dims = reviews.dimensions(data)
     book = mount_directory.directory(db, company)
     match = book["adaptations"].get(key, {})
-    need(scope in match.get("scopes", ()), "当前柜型未匹配有效装配规则，请核对适用柜型和模型版本。", 409)
+    need(scope in match.get("available", ()), "当前柜型缺少有效装配规则，请核对适用柜型和模型版本。", 409)
     # Inventory deliberately excludes price references. Resolve the exact item, never a name match.
     row = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=? AND archived=0",
                      (company, key)).fetchone()
@@ -65,7 +65,7 @@ def preview(db, company, data):
         parent = code.rsplit(".", 1)[0]
         records = reviews.standards.inventory(db, company)
         owners = [k for k, item in records.items() if item["code"] == parent and
-                  scope in book["adaptations"].get(k, {}).get("scopes", ())]
+                  scope in book["adaptations"].get(k, {}).get("available", ())]
         need(len(owners) == 1, "请核对总成与当前焊件的关联。")
         key, code = owners[0], parent
     active = index[key][scope].get("active")

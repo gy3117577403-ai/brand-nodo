@@ -298,7 +298,7 @@ def plan(db, company, data, show_prices):
                 new["category"] = entry["name"]
         elif action == "scope":
             mode = data.get("mode")
-            need(mode != "keep" and "aeRule" not in data, "装配匹配已改为自动识别，请刷新价格库。", 409)
+            need(mode != "keep" and "aeRule" not in data, "请在物料装配预览中确认匹配。", 409)
             new["targets"] = ["*"] if mode == "all" else change_targets(info, old["targets"], mode, data.get("targets"))
         else:
             need(old == undo[key]["after"], f"「{meta['name']}」有后续变更，不能直接覆盖。请先核对最新记录。", 409)
