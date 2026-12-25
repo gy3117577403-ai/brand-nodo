@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useIntakeBackup } from "./draft-recovery";
 import { Check, Pencil, Plus } from "lucide-react";
 import Button from "./arc/button/button";
 import { Combobox } from "./arc/combobox/combobox";
@@ -154,6 +155,14 @@ export function QuickQuoteIntake({open, session, options, close}: {
   const completed=useRef(false);
   const reserved=useRef(false);
   const [fresh]=useState(()=>newCustomer());
+  const backup=useIntakeBackup("quick:"+ (session.customer?.id??"new"),open,
+    {name,picked,contact,staged,explicitNew},data=>{
+      if(locked.current||editing||completed.current)return false;
+      setName(data.name);setPicked(data.picked);setContact(data.contact);
+      setStaged(data.staged?{...data.staged,confirmed:false}:undefined);
+      setConfirmRestore(false);setExplicitNew(data.explicitNew);
+      return true;
+    });
   const directory=useCustomers(open);
   useSearchHighlight(name);
   useEffect(()=>{
@@ -197,6 +206,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
   }
   function cancel() {
     if (locked.current) return;
+    backup.clear();
     if (reserved.current&&!completed.current) void forgetQuoteDraft(options,session.id,true).catch(()=>{});
     close();
   }
@@ -227,6 +237,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
       reserved.current=true;
       const sync=await syncParty(options,session.id,asSalesDraft(draft).id,c,chosen,!!staged,!!staged?.confirmed,true);
       completed.current=true;
+      backup.clear();
       close();
       options.onCreated(asSalesDraft(sync.draft!));
     } catch(err) {
@@ -258,6 +269,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
             window.addEventListener("pointerup",release);
             window.addEventListener("pointercancel",release);
           }}>
+          {backup.notice}
           <div className="quote-customer-search" ref={spacer}>
             <Combobox ref={input} id="quote-customer" label="客户名称" placeholder="搜索名称、简称、编号或联系人，也可输入新客户" value={name}
               autoComplete="off" maxLength={500} required disabled={saving} allowCustomValue

@@ -1,4 +1,5 @@
 import { upload } from "./work-progress";
+import { draftScope, DraftFailure } from "./draft-journal";
 import { refreshSnapshot, clearWorkspaceSnapshots } from "./workspace-snapshot";
 import { workspaceApiOrigin, type Original, type Point, type SelectionDoc, type SelectionLine, type SpecKey } from "./selection-api";
 import type { ModelKind, PriceRecord } from "./price-library-api";
@@ -422,12 +423,14 @@ export const engineeringFileUrl = (task: string, file: string) =>
 
 async function request<T>(path: string, body?: object | FormData, signal?: AbortSignal): Promise<T> {
   let result: Response;
+  const guard = body && path.endsWith("/draft") ? draftScope("cabinet",path) : null;
   try {
     result = body instanceof FormData ? await upload(base + path, body, { "X-NODO-Request": "engineering" }, signal)
       : await fetch(base + path, body ? {
       method: "POST", cache: "no-store",
-      headers: { "X-NODO-Request": "engineering", "Content-Type": "application/json" },
-      body: JSON.stringify(body), signal,
+      headers: { "X-NODO-Request": "engineering", "Content-Type": "application/json",
+        ...(guard ? {"X-NODO-Draft-Actor":guard.actor} : {}) },
+      body: JSON.stringify(body), signal:signal??(guard?AbortSignal.timeout(8000):undefined),
     } : { cache: "no-store", signal });
   } catch {
     throw new TypeError("暂时无法连接技术交接服务，请重试。");
@@ -435,6 +438,8 @@ async function request<T>(path: string, body?: object | FormData, signal?: Abort
   const data = await result.json().catch(() => ({}));
   if(result.status===401||result.status===403||result.ok&&body&&
     (path==="/model-projects"||path.endsWith("/delete")))clearWorkspaceSnapshots();
+  if (guard && !result.ok) throw new DraftFailure(result.status, data.error || "暂存服务不可用。");
+  if (guard && !Number.isSafeInteger(data.version)) throw new TypeError("暂未收到草稿版本。");
   if (!result.ok) throw new Error(data.error || "技术交接暂时不可用。");
   return data;
 }

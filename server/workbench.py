@@ -2983,6 +2983,8 @@ class Handler(BaseHTTPRequestHandler):
                         account["portraits"] = photos
                 if self.preview_account_switch:
                     account["number"] = self.principal.username
+                    if getattr(self, "local_preview", lambda: False)():
+                        account["previewDraftSpace"] = self.server.db_path.parent.name
                 if sales_page and staff_directory.available(self):
                     token = accounts.read_token(self.headers.get("Cookie"))
                     account["staffDirectory"] = accounts.is_password_session(token)

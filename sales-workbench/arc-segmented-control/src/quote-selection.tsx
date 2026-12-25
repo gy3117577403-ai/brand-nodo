@@ -1,4 +1,5 @@
 import { registerAccountSwitchDraft } from "./preview-account-drafts";
+import { useSelectionBackup, useQuoteReadRetry } from "./draft-recovery";
 import { workspaceLogin } from "./preview-account-switch";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -269,6 +270,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const reviewReason = review?.reason?.trim();
   const revising = !readOnly && review?.status === "revision";
   const awaitingReview = review?.status === "approval";
+  const recovery=useSelectionBackup<Editor>(id,readOnly||approved?null:doc,busy,edits,setEdits);
+  const retryReadOnly=useRef(false);
+  useQuoteReadRetry(id,!!quote,loadError,()=>{retryReadOnly.current=true;retry(n=>n+1);});
   const reviewBlockReason = !revising ? "当前报价不能再次提交审核。"
     : busy ? "请等待当前操作完成。"
       : Object.keys(edits).length ? "请先保存修改。"
@@ -301,7 +305,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     if (!quote) return;
     let current = true;
     setLoadError("");
-    openSelection(quote)
+    const request=retryReadOnly.current?getSelection(id):openSelection(quote);
+    retryReadOnly.current=false;
+    request
       .then((value) => {
         if (current) {
           setDoc(value);
@@ -1314,6 +1320,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     <section className="sel-page arc-workbench-theme" aria-label="报价选型">
       <h1 className="sr-only">报价选型 · {doc.code}</h1>
       <div>
+        {recovery.notice}
         {review && reviewReason && (
           <section className="sales-review-return" aria-labelledby="sales-review-return-title">
             <TriangleAlert size={18} aria-hidden="true" />

@@ -1,0 +1,15 @@
+.nodo-recovery {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  flex: 0 0 auto; padding: 6px 10px; margin-block: 4px;
+  font-size: 13px; line-height: 1.5; border-radius: 9px;
+  background: #ecf7f4; color: #116256; overflow-wrap: anywhere;
+}
+.nodo-recovery:is([data-state="offline"],[data-state="conflict"],[data-state="blocked"]) {
+  background:#fff6e7; color:#874906;
+}
+.nodo-recovery[data-state="volatile"] {background:#fff0ee; color:#aa3223}
+.nodo-recovery :is(button,summary) {cursor:pointer; color:inherit; font:inherit; font-weight:600}
+.nodo-recovery button {border:none; padding:2px 4px; background:transparent; text-decoration:underline; text-underline-offset:3px}
+.nodo-recovery details {min-width:0; max-height:120px; overflow:auto}
+.nodo-recovery details div {display:flex; gap:4px; flex-wrap:wrap; align-items:center}
+.nodo-recovery details time {font-variant-numeric:tabular-nums}

@@ -3,6 +3,7 @@ import { difference, type CabinetEditor } from "./assembly-choices";
 import { localRoof } from "./assembly-layout";
 import {activeHoles} from "./hole-policy";
 import { previewAssembly, previewLocalBom, type CabinetDraft } from "./engineering-api";
+import { draftScope, recoverable } from "./draft-journal";
 import { matchesCabinet } from "./fitting-geometry";
 import { getSpec } from "./fitting-layout";
 import type { LockPlan, LockRules } from "./lock-pattern";
@@ -43,8 +44,15 @@ export function usePlateLocks(project:string,draft?:CabinetDraft,attempt=0,check
           s.structurePlan?.controls?.issues[0]||s.structurePlan?.panels?.issues[0]||
           s.structurePlan?.issues[0]||s.fixingPlan?.issues[0]});};
     if(accepted?.key===key){apply(accepted.sheet);return;}
-    const timer=window.setTimeout(()=>previewAssembly(project,draft,ac.signal).then(apply)
-      .catch(err=>{if(!ac.signal.aborted)update({key,groups:[],error:err.message||"联动孔预览不可用，请在三维装配核对。"});}),delay);
+    const preview=()=>previewAssembly(project,draft,ac.signal).then(apply).catch(err=>{
+      if(ac.signal.aborted)return;
+      if(recoverable(err)&&draftScope("cabinet",project)){
+        timer=window.setTimeout(preview,3000);
+        return;
+      }
+      update({key,groups:[],error:err.message||"联动孔预览不可用，请在三维装配核对。"});
+    });
+    let timer=window.setTimeout(preview,delay);
     return ()=>{ac.abort();window.clearTimeout(timer);};
   },[key,attempt]);
   return result?.key===key?result:undefined;

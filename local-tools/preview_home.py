@@ -7,6 +7,7 @@ from secrets import token_urlsafe
 from string import Template
 
 import dev_samples
+import preview_drafts
 import workbench as wb
 
 
@@ -127,7 +128,15 @@ class PreviewHomeHandler(wb.Handler):
         if path in ("/ae-trial.html", "/ae-combo.html", "/ae-doors.html", "/ae-fit.html", "/ae-matrix.html", "/ae-layout.html", "/ae-delivery.html", "/ae-speed.html"):
             return self.show_ae_trial(path[4:-5])
         if path != PICK:
-            return super().serve_office(path)
+            if super().serve_office(path):
+                return True
+            if path == preview_drafts.PATH or self.headers.get("X-NODO-Draft-Actor") is not None:
+                wb.need(self.local_preview() and self.preview_account_switch, "页面不存在。", 404)
+                wb.need(self.headers.get("X-NODO-Draft-Actor") == str(self.owner),
+                        "登录身份已变化，已保留本机草稿。", 403)
+                if path == preview_drafts.PATH:
+                    return preview_drafts.serve(self, wb)
+            return False
         # Handler.run has already checked the request Host and exact same-origin POST.
         wb.need(self.local_preview(), "页面不存在。", 404)
         wb.need(self.command == "POST", "请选择本机预览身份。", 405)

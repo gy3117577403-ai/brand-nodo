@@ -7,6 +7,8 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-tools"))
 import dev_server as dev
@@ -53,6 +55,43 @@ class PreviewHomeTest(unittest.TestCase):
         thread.start()
         cls.addClassCleanup(thread.join)
         cls.addClassCleanup(server.shutdown)
+
+    def test_recovery_scopes_writers_accounts_and_late_retries(self):
+        client = Client(self.origin)
+        client.request(home.PICK, form={"identity": "sales"})
+        actor = str(wb.accounts.find(self.db, "dev-sales")["id"])
+
+        def send(edit=None, identity=actor, document="quote:example", space="test"):
+            payload = dict(role="sales", kind="selection", document=document, space=space, edit=edit)
+            request = Request(self.origin + home.preview_drafts.PATH, data=json.dumps(payload).encode(),
+                              headers={"Origin": self.origin, "Content-Type": "application/json",
+                                       "X-NODO-Draft-Actor": identity})
+            try:
+                with client.opener.open(request, timeout=5) as result:
+                    return json.loads(result.read())
+            except HTTPError as error:
+                error.close()
+                return error.code
+
+        a = dict(writer="12345678-1234-4234-8234-123456789abc", seq=1, value={"width": 600})
+        b = dict(a, writer="22345678-1234-4234-8234-123456789abc", value={"width": 700})
+        self.assertEqual(send(a, "unrelated"), 403)
+        self.assertEqual(send(a, space="another"), 403)
+        self.assertEqual(send(dict(a, seq=0)), 400)
+        self.assertEqual(send(a), {"seq": 1})
+        self.assertEqual(send(a), {"seq": 1})
+        self.assertEqual(send(dict(a, value={})), 409)
+        self.assertEqual(send(b), {"seq": 1})
+        self.assertEqual({s["value"]["width"] for s in send()["copies"]}, {600, 700})
+        self.assertFalse(send(document="quote:other")["copies"])
+        self.assertEqual(send(dict(a, seq=2, value=None)), {"seq": 2})
+        self.assertEqual(send(a), 409)
+        self.assertEqual([s["value"] for s in send()["copies"] if s["value"]], [b["value"]])
+        client.request("/logout", form={})
+        client.request(home.PICK, form={"identity": "other"})
+        self.assertEqual(send(), 403)
+        peer = str(wb.accounts.find(self.db, "dev-other")["id"])
+        self.assertFalse(send(identity=peer)["copies"])
 
     def test_only_local_administrator_can_read_the_fixed_ae_report(self):
         client = Client(self.origin)

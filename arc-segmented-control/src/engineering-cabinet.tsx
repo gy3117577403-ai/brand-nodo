@@ -55,6 +55,7 @@ import { newManualOpening, hasManualPoint, type ManualOpeningForm } from "./engi
 import { CabinetPlateView } from "./engineering-plate-view";
 import { restoreCabinet, useUpdateGuard } from "./workspace-update";
 import { useCabinetDraft } from "./engineering-project-draft";
+import { draftScope, recoverable } from "./draft-journal";
 import {dropLockChoices} from "./assembly-choices";
 import { engineeringSelectPopup, LocalProjectDialog, ProjectPicker } from "./engineering-project-picker";
 import { MeshViewport } from "./price-model-viewer";
@@ -99,19 +100,24 @@ export function CabinetEntry({ catalogHref, navigate }: {
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
     const request = new AbortController();
+    let reconnect:number|undefined;
     async function read() {
       try {
         const projects = await getModelProjects(request.signal);
         if (request.signal.aborted) return;
+        setError("");
         const only = [...projects.sales, ...projects.local];
         if (only.length === 1 && navigate(cabinetHref(only[0].id, only[0].source), true)) return;
         setEntries(projects);
       } catch (cause) {
-        if (!request.signal.aborted) setError(explain(cause));
+        if (!request.signal.aborted) {
+          setError(explain(cause));
+          if(recoverable(cause)&&draftScope("cabinet","projects"))reconnect=window.setTimeout(read,3200);
+        }
       }
     }
     void read();
-    return () => request.abort();
+    return () => {request.abort();clearTimeout(reconnect);};
   }, [attempt, navigate]);
 
   return <section className="engineering-card eng-cabinet-start" aria-labelledby="engineering-entry-title">
@@ -171,7 +177,7 @@ function manualFormKey(meshUrl: string | null | undefined, face: string) {
   return meshUrl + "|" + face;
 }
 
-type DraftHistory = Pick<ReturnType<typeof useCabinetDraft>,"status"|"canUndo"|"canRedo">;
+type DraftHistory = Pick<ReturnType<typeof useCabinetDraft>,"status"|"canUndo"|"canRedo"|"connection">;
 
 function DraftToolbar({sync,retained,replay}:{
   sync:DraftHistory; retained:boolean; replay?: (redo:boolean)=>void;
@@ -184,9 +190,9 @@ function DraftToolbar({sync,retained,replay}:{
       from.parentElement?.querySelector<HTMLButtonElement>("button:enabled")?.focus({preventScroll:true});
   });
   const pending=sync.status==="dirty"||sync.status==="saving";
-  const state=sync.status==="failed"?"failed":retained?"retained":pending?"saving":sync.status;
+  const state=sync.connection==="offline"?"offline":sync.status==="failed"?"failed":retained?"retained":pending?"saving":sync.status;
   const Icon=state==="failed"?CircleAlert:state==="retained"?History:state==="saving"?Clock3:CircleCheck;
-  const text=state==="failed"?"暂存失败":state==="retained"?"已保留原版草稿":
+  const text=state==="offline"?"离线暂存":state==="failed"?"暂存失败":state==="retained"?"已保留原版草稿":
     state==="saving"?"正在暂存…":state==="saved"?"草稿已暂存":"";
   return <div className="eng-draft-toolbar">
     <span role="status" aria-atomic="true" data-state={state}>
@@ -887,7 +893,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     },550);
     return ()=>clearTimeout(timer);
   },[editing,moving,locks,sign,revealed,repairing,pendingManual,submitting,stale,holeImport,revisionReview]);
-  const sourceError=error||generationError||draftSync.error||locks?.error||modelMesh.error||
+  const saveConflict=draftSync.connection==="conflict"&&draftSync.pending();
+  const sourceError=error||generationError||(!saveConflict&&draftSync.error)||locks?.error||modelMesh.error||
     (working?.state==="failed"&&!working.cancelled&&working.draftVersion===draftSync.version?working.message:"")||
     (holeMode&&needsPlateReview&&plateReview?.state==="failed"&&!plateReview.cancelled?plateReview.message:"")||"";
   const [showIgnored,setShowIgnored]=useState(false);
@@ -1127,7 +1134,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     </div>}
     {error && <div className="eng-cabinet-message" role="alert"><span>{error}</span>{retry}</div>}
     {saveNotice && <p className="eng-draft-status" role="status">{saveNotice}</p>}
-    {draftSync.error && <div className="eng-cabinet-message" role="alert"><span>{draftSync.error}</span>
+    {draftSync.error && !saveConflict && <div className="eng-cabinet-message" role="alert"><span>{draftSync.error}</span>
       <Button size="sm" variant="secondary" onClick={() => void draftSync.flush()}>重试暂存</Button>
     </div>}
     {holeMode && needsPlateReview && editing && !verifiedPlate && <div className="eng-manual-board-review">
@@ -1143,6 +1150,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         {linkedHoles.has(hole.id) ? <span>请先核对装配</span> : <Button size="sm" variant="ghost"
           onClick={() => removeMissingHole(hole)}>移除此孔</Button>}</div>)}
     </div>}
+    {draftSync.recovery}
     {visibleDraft ? <>
       <DraftToolbar sync={draftSync} retained={!!(stale || historical)} replay={canReplay ? replay : undefined}/>
       {working?.state === "failed" && <p className="eng-config-error" role="alert">{working.message}</p>}

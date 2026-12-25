@@ -9,7 +9,7 @@ import type { TargetAndTransition, Variants } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./accordion.module.css";
 
-export interface AccordionItem { title: string; content: ReactNode; }
+export interface AccordionItem { title: ReactNode; content: ReactNode; }
 export interface AccordionProps {
   items: AccordionItem[];
   defaultOpen?: number;

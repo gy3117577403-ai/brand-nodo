@@ -1,4 +1,5 @@
 import { newRecordId } from "./record-id";
+import { useIntakeBackup } from "./draft-recovery";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronDown, FileStack, Plus, Trash2 } from "lucide-react";
@@ -98,6 +99,18 @@ function QuoteIntake({ open, session, options, close }: {
   const isInquiry = session.kind === "inquiry";
   const fileCount = drawings.length + lines.reduce((count, item) => count + item.files.length, 0);
   const draftId = session.draft?.intake.requestId;
+  const [missingFiles,markMissing]=useState(false);
+  const backup=useIntakeBackup(session.kind+":"+(draftId??session.customer?.id??"new"),open,
+    {customerId,contactId,query,legacyName,source,due,project,originId,lines,activeKey,drawingTargets},data=>{
+      if(locked.current||didSave.current||!data.lines?.length||!data.lines.some(l=>l.key===data.activeKey))return false;
+      setCustomerId(data.customerId);setContactId(data.contactId);setQuery(data.query);setLegacyName(data.legacyName);
+      setSource(data.source);setDue(data.due);setProject(data.project);setOriginId(data.originId);
+      setDrawingTargets(data.drawingTargets);setActiveKey(data.activeKey);
+      nextNumber.current=Math.max(...data.lines.map(l=>l.number))+1;
+      markMissing(data.lines.some(l=>l.files.some(f=>!(f instanceof File))));
+      setLines(data.lines.map(l=>({...l,files:l.files.filter(f=>f instanceof File)})));
+      return true;
+    });
   useEffect(() => {
     if (!open || !draftId) return;
     let current = true;
@@ -239,11 +252,12 @@ function QuoteIntake({ open, session, options, close }: {
       setSaving(false);
     }
     didSave.current = true;
+    backup.clear();
     close();
     options.onCreated(draft, selection);
   }
 
-  return <Dialog open={open} onOpenChange={value => { if (!value && !locked.current && !savingCustomer) close(); }}>
+  return <Dialog open={open} onOpenChange={value => { if (!value && !locked.current && !savingCustomer) {backup.clear();close();} }}>
     <DialogContent id="sales-create-dialog" className="arc-workbench-theme intake-dialog"
       title={isInquiry ? "新建询价" : "补录报价资料"} description={options.company + "  /  销售负责人 " + options.owner}
       onOpenAutoFocus={event => {
@@ -262,6 +276,8 @@ function QuoteIntake({ open, session, options, close }: {
       }}>
       <form id="sales-create-form" className="intake-form" ref={form} onSubmit={submit} noValidate>
         <fieldset className="intake-scroll" disabled={saving} aria-label="草稿资料">
+          {backup.notice}
+          {missingFiles&&<p role="status" className="intake-error">已恢复表单，请重新选择未上传的附件。</p>}
           <div className="intake-main">
             <section className="intake-section" aria-labelledby="intake-customer-title">
               <div className="intake-section-head"><h3 id="intake-customer-title">客户与交期</h3>
@@ -371,7 +387,7 @@ function QuoteIntake({ open, session, options, close }: {
         <footer className="intake-footer">
           <div className="intake-totals"><strong>{lines.length} 项明细</strong><span aria-hidden="true">·</span>{fileCount} 份原图<span className="intake-local">保存至此浏览器</span></div>
           <div className="intake-submit">{errors.save && <span className="intake-error" role="alert">{errors.save}</span>}
-            <Button type="button" variant="secondary" size="sm" disabled={saving || savingCustomer} onClick={close}>取消</Button>
+            <Button type="button" variant="secondary" size="sm" disabled={saving || savingCustomer} onClick={()=>{backup.clear();close();}}>取消</Button>
             <Button type="submit" size="sm" className="intake-primary" loading={saving} disabled={Boolean(pendingImport || creating)}>{session.draft ? "保存报价资料" : "创建草稿"}</Button>
           </div>
         </footer>
