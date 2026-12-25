@@ -1,7 +1,7 @@
 import {useReplacementChoices} from "./mount-directory-data";
 import {detach} from "./assembly-removal";
-import {BaseDepthFields} from "./base-depth";
-import {withDepth} from "./base-windows";
+import {BaseSizeFields} from "./base-depth";
+import {withBaseSize} from "./base-windows";
 import {outfitCodes} from "./outfit-layout";
 import {trialId} from "./fitting-layout";
 import {automaticChild} from "./assembly-relations";
@@ -462,7 +462,7 @@ export function AssemblyList(p:Props){
   const views=(entry||fit.active)&&<div className="asm-views">{(entry?viewActions(entry):tools).map((a,i)=>
     <button key={i} type="button" aria-pressed={i?a.label==="还原":undefined} onClick={a.run}>{a.label}</button>
   )}</div>;
-  const wallGroup=!!entry?.parts.some(m=>m.fix?.wallSeat);
+  const factsLast=!!entry?.parts.some(m=>m.fix?.wallSeat)||(mayEdit&&row?.code===outfitCodes.base);
   const facts=entry&&<AssemblyFacts entry={entry} active={active} sheet={sheet} stock={editor.stock} cabinet={p.cabinet} assets={p.assets} spec={p.spec}/>;
   const fields=entry&&<div key={String(p.positioning)+"-"+entry.id} className="ae-selection-fields">
       {meeting&&entry.id==="foam"&&<SegmentedControl className="asm-members" label="选择密封条位置" fullWidth
@@ -479,12 +479,12 @@ export function AssemblyList(p:Props){
         value={active} onValueChange={id=>select(id)}/>}
       {detail?.positions?.map((title,i)=>active===structureSlot(detail.id,i)&&
         <div className="asm-pair" key={i}><span>当前选中</span><span>{title}</span></div>)}
-      {!wallGroup&&facts}
-      {/* An oversized base has no valid mount. Keep its editor available after a cabinet resize. */}
-      {!current&&row?.code===outfitCodes.base&&d&&mayEdit&&!p.positioning&&d.fixingSettings?.outfit?.baseDepth&&
-        <BaseDepthFields cabinet={sheet.spec.depth} custom={d.fixingSettings.outfit.baseDepth}
+      {!factsLast&&facts}
+      {/* Keep the size editable even when the current dimensions have no valid mount. */}
+      {!current&&row?.code===outfitCodes.base&&d&&mayEdit&&!p.positioning&&d.fixingSettings?.outfit&&
+        <BaseSizeFields cabinet={sheet.spec.depth} size={d.fixingSettings.outfit}
           change={v=>{
-            editor.apply({fixingSettings:withDepth(d.fixingSettings!,v)});
+            editor.apply({fixingSettings:withBaseSize(d.fixingSettings!,v)});
             select(trialId(row.id,0));
           }}/>}
       {innerPart&&innerPlan&&postRule&&<>
@@ -586,7 +586,7 @@ export function AssemblyList(p:Props){
           <span>{r.parts[0].rod!.length==null?"待核对":r.parts[0].rod!.length+" mm"}</span>
         </div>)}
       </details>}
-      {wallGroup&&facts}
+      {factsLast&&facts}
       {row&&!multi&&!entry.lock&&!current?.rod&&<div className="asm-pair"><span>本柜用量</span><span>{row.perUnit} {row.unit}</span></div>}
       {row&&<details className="asm-basis"><summary>{showRule?"物料与标配依据":"物料信息"}</summary>
         <div>{row.name} · {row.code}</div>

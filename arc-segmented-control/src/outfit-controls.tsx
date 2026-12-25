@@ -6,8 +6,8 @@ import type {Fixing} from "./fixing-layout";
 import type {Mount} from "./fitting-layout";
 import {defaultOutfit,orderSides,outfitNames,type OutfitPlan,type OutfitSettings} from "./outfit-layout";
 import "./outfit.css";
-import {BaseDepthFields} from "./base-depth";
-import {withDepth} from "./base-windows";
+import {BaseSizeFields} from "./base-depth";
+import {withBaseSize} from "./base-windows";
 
 export function moveCover(settings:Fixing,mounts:Mount[],selected:Mount,side:string):Fixing{
   if(settings.outfit?.windows)return settings;
@@ -42,7 +42,8 @@ export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,
     {!studio&&<div className="outfit-title">
       <strong>{outfitNames[key]}{pinned&&" · R"+p.roofRevision}</strong><span>总高 {plan.totalHeight} mm</span></div>}
     {floor?<><div className="outfit-size"><span>宽 × 高 × 深</span><b>{p.width} × {p.height} × {p.depth}</b> mm</div>
-      {edit&&panel.kind==="base"&&<BaseDepthFields cabinet={cabinetDepth} custom={setup.baseDepth} change={v=>edit(withDepth(settings,v))}/>}
+      {edit&&panel.kind==="base"&&<BaseSizeFields cabinet={cabinetDepth}
+        size={{...setup,height:setup.heightOverride?setup.height:p.height}} change={v=>edit(withBaseSize(settings,v))}/>}
       <div className="outfit-size"><span>前后孔距</span><b>{p.pitchY}</b> mm</div></>:
       <div className="outfit-size"><span>宽 × 深 × 高</span><b>{p.width} × {p.depth} × {p.height}</b> mm</div>}
     {pinned&&!p.invalid&&p.roofSeat&&<>
@@ -51,9 +52,6 @@ export function OutfitDetails({selected,settings,plan,edit,review,busy,problems,
       <div className="outfit-size"><span>固定板长度</span><b>{p.supportLength}</b> mm</div>
       <small>柜顶拟开 {p.points.length} × Ø{p.points[0]?.diameter} mm · 仅定位，未下发加工</small>
     </>}
-    {floor&&plan.fixedHeight&&!p.windowRevision&&<small>底座高度沿用清单规格</small>}
-    {floor&&edit&&!plan.fixedHeight&&<label className="outfit-number">底座高度
-      <Value value={p.height} label="底座高度" min={85} max={2000} change={height=>change({height,...(p.left!=null?{heightOverride:true}:{})})}/>mm</label>}
     {!floor&&edit&&!pinned&&<label className="outfit-number">后伸量
       <Value label="防雨顶后伸量" min={0} max={key==="weld"?20:30.1}
         value={key==="weld"?setup.weldRear:setup.slopeRear} change={v=>change(key==="weld"?{weldRear:v}:{slopeRear:v})}/>mm</label>}

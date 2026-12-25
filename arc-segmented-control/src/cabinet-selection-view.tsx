@@ -20,9 +20,9 @@ import {DrawerContent} from "./arc/drawer/drawer";
 import {ModelViewer} from "./price-model-viewer";
 import {cabinetLabel,selectionLimits,dimensionLabel,initialUnits,pickerCode, type CabinetEntry, type PickPage, type PickProject} from "./cabinet-selection";
 import {unitPrice} from "./assembly-evidence";
-import {BaseDepthFields} from "./base-depth";
-import {withDepth} from "./base-windows";
-import {depthChoice,outfitCodes} from "./outfit-layout";
+import {BaseSizeFields} from "./base-depth";
+import {withBaseSize} from "./base-windows";
+import {baseChoice,defaultOutfit,outfitCodes} from "./outfit-layout";
 import {trialFixings} from "./fixing-layout";
 import {EvidenceTag} from "./assembly-badge";
 import {CabinetBrowser,PickStatus} from "./cabinet-selection-list";
@@ -267,10 +267,10 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
               <PickStatus entry={current} passed={trying&&pass} pending={trying&&pending}/>}
               {(current.origin||current.local)&&<span>　{current.origin||current.local}</span>}</div>
             <h3>{current.p.name}</h3><div className="cp-code">{pickerCode(current.p)}</div>
-            {plinth&&trying&&<BaseDepthFields cabinet={Number(draft.dimensions.depth)}
-              custom={postDraft?postDraft.outfit?.baseDepth:!current.installed&&current.preference?.kind==="plinth"?
-                depthChoice(current.preference.value):draft.fixingSettings?.outfit?.baseDepth}
-              change={v=>setPostDraft(withDepth(draft.fixingSettings??trialFixings(),v))}/>}
+            {plinth&&trying&&<BaseSizeFields cabinet={Number(draft.dimensions.depth)}
+              size={postDraft?.outfit??(!current.installed&&current.preference?.kind==="plinth"?
+                baseChoice(current.preference.value):draft.fixingSettings?.outfit??defaultOutfit)}
+              change={v=>setPostDraft(withBaseSize(postDraft??draft.fixingSettings??trialFixings(),v))}/>}
             {current.lifter&&trying&&draft.model==="AE-202"&&
               <SegmentedControl fullWidth label="门提升器安装门扇" value={liftSide} options={[
                 {value:"both",label:"双门"},{value:"left",label:"仅左门"},{value:"right",label:"仅右门"}

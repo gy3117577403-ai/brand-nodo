@@ -85,12 +85,11 @@ def validate(spec, value):
     elif kind == "inner":
         need(type(value) in (int, float) and 0 < value <= 10000, "请输入有效的立柱距离。")
     elif kind == "plinth":
-        if value != "standard":
-            need(isinstance(value, str) and re.fullmatch(r"(back|center|front):[0-9]{1,4}(?:\.[0-9]{1,2})?", value),
-                 "请选择底座定位基准并填写进深。")
-            anchor, depth = value.split(":")
-            setting = ae_outfit.depth_setting(dict(anchor=anchor, depth=float(depth)))
-            return f'{anchor}:{setting["depth"]:g}'
+        size = ae_outfit.base_size_choice(value)
+        depth = size.get("baseDepth")
+        value = f'{depth["anchor"]}:{depth["depth"]:g}' if depth else "standard"
+        if size["height"] != ae_outfit.DEFAULT["height"]:
+            value += f'@{size["height"]:.2f}'.rstrip("0").rstrip(".")
     elif kind == "plate":
         need(isinstance(value, str) and (value == "standard" or
              re.fullmatch(r"[1-9][0-9]{0,3}x[1-9][0-9]{0,3}", value)), "请填写安装板宽、高。")

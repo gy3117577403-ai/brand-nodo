@@ -4,8 +4,9 @@ import mount_editions
 import mount_base_rule
 import mount_parameters
 import json
-from decimal import Decimal, ROUND_HALF_UP
-from math import hypot
+import re
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from math import hypot, isfinite
 
 from material_fittings import AE_PROFILE
 import engineering_hole_checks as hole_checks
@@ -77,12 +78,37 @@ def mm(value):
     return float(Decimal(str(value)).quantize(Decimal(".01"), rounding=ROUND_HALF_UP))
 
 
+def height_setting(value):
+    try:
+        result = mm(value) if type(value) in (int, float) and value > 0 and isfinite(value) else 0
+    except (OverflowError, InvalidOperation):
+        result = 0
+    need(result > 0, "请输入有效的底座高度。")
+    return result
+
+
 def depth_setting(value):
     need(type(value) is dict and set(value) == {"anchor", "depth"} and
          value["anchor"] in ("back", "center", "front") and type(value["depth"]) in (int, float)
          and 0 < value["depth"] <= 5000 and mm(value["depth"]) > DEPTH["minimumExclusive"],
          f'请选择定位基准，底座进深须大于 {DEPTH["minimumExclusive"]} mm。')
     return dict(anchor=value["anchor"], depth=mm(value["depth"]))
+
+
+def base_size_choice(value):
+    # Older preferences contain only "standard" or "back:230". Keep those
+    # values, with an optional independent @height for a non-standard frame.
+    match = isinstance(value, str) and re.fullmatch(
+        r"(standard|(?:back|center|front):[0-9]{1,4}(?:\.[0-9]{1,2})?)(?:@([0-9]+(?:\.[0-9]{1,2})?))?", value)
+    need(match, "请核对底座高度和进深。")
+    size = dict(height=DEFAULT["height"])
+    depth, height = match.groups()
+    if height:
+        size["height"] = height_setting(float(height))
+    if depth != "standard":
+        anchor, length = depth.split(":")
+        size["baseDepth"] = depth_setting(dict(anchor=anchor, depth=float(length)))
+    return size
 
 
 def options(raw):
@@ -92,7 +118,7 @@ def options(raw):
         return mm(v)
     sides = raw["sides"]
     need(isinstance(sides, list) and len(sides) == 4 and all(k in sides for k in SIDE), "请核对盖板安装面。")
-    result = dict(sides=sides[:], height=dim(raw["height"], 85, 2000))
+    result = dict(sides=sides[:], height=height_setting(raw["height"]))
     if "baseDepth" in raw:
         result["baseDepth"] = depth_setting(raw["baseDepth"])
     if "windows" in raw:
@@ -272,16 +298,13 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
     setup = config.setdefault("outfit", options(DEFAULT))
     base = bool(groups["base"])
     specified = spec.get("baseHeight", 0) if base else 0
-    if 85 <= specified <= 2000:
-        setup["height"] = mm(specified)
+    if specified and not setup.get("heightOverride"):
+        setup["height"] = height_setting(specified)
     count = sum(r["perUnit"] for r in groups["cover"])
     fasteners = []
     parts, pending, issues, notes, kits = [], [], [], [], []
     windows = setup.get("windows")
     linked = windows is not None and (window_rule or {}).get("revision", 0) >= 2
-    if linked:
-        setup["height"] = window_rule["baseHeight"]
-        setup.pop("heightOverride", None)
     if windows is not None and (count != len(windows) or not base):
         issues.append("底座开口与配套盖板数量不一致，请重新选配")
     if spec["model"] != "AE-101":
@@ -290,8 +313,6 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
                 continue
             if groups[kind] and spec["model"] not in TRIAL_MODELS.get(code, ()):
                 issues.append(LABEL[kind]+"仅用于 AE-101")
-    if specified and not 85 <= specified <= 2000:
-        issues.append("请核对清单底座高度，试装支持 85–2000 mm")
     if groups["weld"] and groups["slope"]:
         issues.append("两款防雨顶只能选一种")
     if count and not base:
@@ -342,7 +363,8 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
             problem=mount_base_rule.envelope(bw,bd,bh,mm(px+settings["across"]),mm(py+settings["along"]))
             if "members" in plinth:
                 extra["members"]=plinth["members"]
-                problem=problem or mount_base_rule.member_clearance(plinth["members"],bw,bd,bh,mm(py+settings["along"]))
+                problem=problem or mount_base_rule.member_clearance(plinth["members"],bw,bd,bh,mm(py+settings["along"]),
+                                                                    stock_windows=windows is None)
             if problem:
                 faults.append(problem)
                 invalid=True
@@ -587,7 +609,7 @@ def arrange(groups, spec, config, stock, wrap, manual, stations, available, *, w
             a.update(source="new", holeId=next(available))
             cuts.append(dict(id=a["holeId"], type="circle", face=face, u=a["u"], v=a["v"], diameter=a["diameter"]))
     return dict(parts=parts, kits=kits, notes=notes, token=token, approved=approved, pending=bool(pending) and not approved,
-                totalHeight=mm(h+frame_height+roof_height), fixedHeight=bool(linked or specified)), cuts, issues
+                totalHeight=mm(h+frame_height+roof_height), fixedHeight=False), cuts, issues
 
 
 def describe(outfit):

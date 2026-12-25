@@ -85,7 +85,7 @@ function MetricRow({field,input,edit,trial,dims}:Props&{field:Metric}){
     <Line name={<b>{value!==undefined?mm(value):"—"}</b>}>
       {override||v.mode==="inherit"?null:
         <Value label={name+(v.mode==="inset"?"单边距":v.mode==="deduct"?"扣减量":"固定值")} n={v.value}
-          min={height?85:v.mode==="fixed"?.01:0} max={height?2000:5000} set={value=>set({...v,value})}/>}
+          min={v.mode==="fixed"?.01:0} max={height?Number.MAX_SAFE_INTEGER:5000} set={value=>set({...v,value})}/>}
     </Line>
   </div>;
 }

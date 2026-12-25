@@ -1,12 +1,18 @@
 import type {CabinetDraft,CabinetFace} from "./engineering-api";
 import type {PriceRecord} from "./price-library-api";
 import {defaultFixing,type Fixing} from "./fixing-layout";
-import {baseLength,defaultOutfit,outfitCodes,windowPattern as rule,sides,type BaseCut,type BaseDepth,type OutfitPart,type OutfitSettings} from "./outfit-layout";
+import {baseLength,defaultOutfit,outfitCodes,windowPattern as rule,sides,type BaseCut,type BaseSize,type OutfitPart,type OutfitSettings} from "./outfit-layout";
 
 const {base,cover}=outfitCodes;
-export function withDepth(settings:Fixing,baseDepth?:BaseDepth):Fixing{
-  const setup=settings.outfit??defaultOutfit;
-  return {...settings,outfit:{...setup,baseDepth,base:{...setup.base,along:0},approved:undefined}};
+export function withBaseSize(settings:Fixing,{height,baseDepth,heightOverride}:BaseSize):Fixing{
+  const setup:OutfitSettings=settings.outfit??defaultOutfit;
+  const resized=height!==setup.height;
+  // Keep centred cuts on the midline. User-positioned cuts keep their bottom datum.
+  const windows=resized?setup.windows?.map(q=>Math.abs(q.v-setup.height/2)<.006?
+    {...q,v:Math.round(height*50)/100}:q):setup.windows;
+  const depthChanged=baseDepth?.depth!==setup.baseDepth?.depth||baseDepth?.anchor!==setup.baseDepth?.anchor;
+  return {...settings,outfit:{...setup,windows,height,heightOverride,baseDepth,
+    base:depthChanged?{...setup.base,along:0}:setup.base,approved:undefined}};
 }
 export function plinthModel(p:PriceRecord){
   return p.kind==="accessory"&&[base,cover].includes(p.code)&&p.modelCode===p.code&&p.version===rule.modelVersion&&
@@ -15,7 +21,7 @@ export function plinthModel(p:PriceRecord){
 export function baseBoards(d?:CabinetDraft|null,host?:OutfitPart):CabinetFace[]{
   const cfg=d?.fixingSettings?.outfit;
   if(d?(!cfg?.windows||!d.parts.some(p=>p.code===base)):!host?.windows)return [];
-  const height=d?rule.baseHeight:host?.height??rule.baseHeight;
+  const height=cfg?.height??host?.height??rule.baseHeight;
   const w=host?.width??Number(d?.dimensions.width)-1,depth=host?.depth??baseLength(Number(d?.dimensions.depth),cfg?.baseDepth);
   if(!(w>0&&depth>0&&height>0))return [];
   return rule.sides.map(s=>({id:"base-"+s,part:"base",name:"底座"+sides[s]+"面",axes:"外侧视图 · 向右、向上",
@@ -33,7 +39,8 @@ export function syncPlinth(d:CabinetDraft,patch:Partial<CabinetDraft>,preferred?
   if(!has){
     if(!had)return patch;
     const clean={...patch,parts:parts.filter(p=>p.code!==cover)};
-    return prev||setup.baseDepth?{...clean,fixingSettings:{...fixing,outfit:{...setup,windows:undefined,baseDepth:undefined,approved:undefined}}}:clean;
+    return prev||setup.baseDepth||setup.heightOverride?{...clean,fixingSettings:{...fixing,outfit:{...setup,
+      height:rule.baseHeight,heightOverride:undefined,windows:undefined,baseDepth:undefined,approved:undefined}}}:clean;
   }
   // An archived base without custom windows retains its original four cutouts.
   if(had&&!prev&&!patch.fixingSettings?.outfit?.windows)return patch;
@@ -48,12 +55,12 @@ export function syncPlinth(d:CabinetDraft,patch:Partial<CabinetDraft>,preferred?
     if(windows.length>=qty)break;
     if(windows.some(q=>q.side===side))continue;
     const span=side==="front"||side==="back"?Number(dims.width)-1:baseLength(Number(dims.depth),setup.baseDepth);
-    windows.push({side,u:span/2,v:rule.baseHeight/2,width:rule.width,height:rule.height});
+    windows.push({side,u:span/2,v:setup.height/2,width:rule.width,height:rule.height});
   }
   // Preview the four mounting holes on first selection. Technical approval
   // remains tied to the current points, independent of the four face cuts.
   const mounting=had?setup.base:{...setup.base,drill:defaultOutfit.base.drill};
-  return {...patch,fixingSettings:{...fixing,outfit:{...setup,base:mounting,height:rule.baseHeight,heightOverride:undefined,approved:undefined,windows}}};
+  return {...patch,fixingSettings:{...fixing,outfit:{...setup,base:mounting,approved:undefined,windows}}};
 }
 
 export function windowChange(d:CabinetDraft,side:string,cut?:BaseCut,record?:PriceRecord):Partial<CabinetDraft>{
@@ -73,5 +80,5 @@ export function windowChange(d:CabinetDraft,side:string,cut?:BaseCut,record?:Pri
       parts.push({id,name,code,version,specification,unit,perUnit,kind:"accessory",state:"draft",origin:"engineering",note:"",partId:null});
     }
   }
-  return {parts,fixingSettings:{...fixing,outfit:{...setup,height:rule.baseHeight,heightOverride:undefined,windows,approved:undefined}}};
+  return {parts,fixingSettings:{...fixing,outfit:{...setup,windows,approved:undefined}}};
 }

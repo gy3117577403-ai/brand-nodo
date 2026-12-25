@@ -334,7 +334,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
     const q=workflow?.next;
     if(!q||q.fit||refreshing||status||q.go==="board"||q.go==="audit")return;
     const plinth=outfit?.parts.find(p=>p.kind==="base"&&p.invalid&&p.issue===q.title);
-    if(engineering&&plinth&&sheet.fixingPlan?.settings.outfit?.baseDepth){
+    if(engineering&&plinth&&sheet.fixingPlan?.settings.outfit){
       pick("row/"+plinth.item);
       workflow?.ready();
       return;

@@ -1,4 +1,10 @@
 .plinth-depth{display:grid;min-width:0;gap:9px;container-type:inline-size;--number-field-width:100%}
+.plinth-height{position:relative;margin-bottom:2px}
+.plinth-height>div{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px}
+.plinth-height label{margin:0;font-size:14px;white-space:nowrap}
+.plinth-depth .plinth-height input{width:100%;min-width:0;min-height:36px;padding:6px 46px 6px 10px;text-align:right;font-size:15px;font-variant-numeric:tabular-nums;appearance:textfield}
+.plinth-height input::-webkit-inner-spin-button,.plinth-height input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.plinth-height>span{position:absolute;top:50%;right:11px;transform:translateY(-50%);font-size:13px;color:var(--mr-sub,var(--muted-foreground));pointer-events:none}
 .plinth-dims{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .plinth-depth small{font-size:12px;color:var(--mr-sub,var(--muted-foreground));line-height:1.5}
 .plinth-depth [role=alert]{font-size:13px;color:var(--mr-danger,#b42318)}

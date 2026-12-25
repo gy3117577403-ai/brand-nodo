@@ -8,10 +8,17 @@ export type BaseCut={automatic?:boolean;side:string;u:number;v:number;width:numb
 export const depthRule=profile.baseDepthRule;
 export type BaseDepth={anchor:"back"|"center"|"front";depth:number};
 export type OutfitSettings=typeof defaultOutfit & {baseDepth?:BaseDepth;windows?:BaseCut[];approved?:string;heightOverride?:boolean;windowOrder?:boolean};
-export function depthChoice(value:string|number):BaseDepth|undefined{
-  const [anchor,n]=String(value).split(":");
+export type BaseSize=Pick<OutfitSettings,"height"|"heightOverride"|"baseDepth">;
+export function baseChoice(value:string|number):BaseSize{
+  const [depth,h]=String(value).split("@");
+  const [anchor,n]=depth.split(":");
+  const size:BaseSize={height:Number(h)||defaultOutfit.height};
   if((anchor==="back"||anchor==="center"||anchor==="front")&&Number(n)>depthRule.minimumExclusive)
-    return {anchor,depth:Number(n)};
+    size.baseDepth={anchor,depth:Number(n)};
+  return size;
+}
+export function encodeBaseChoice({height,baseDepth:d}:BaseSize){
+  return (d?d.anchor+":"+d.depth:"standard")+(height===defaultOutfit.height?"":"@"+height);
 }
 export const baseLength=(cabinet:number,custom?:BaseDepth)=>custom?.depth??cabinet-depthRule.deduction;
 export type OutfitKind=keyof typeof outfitCodes;

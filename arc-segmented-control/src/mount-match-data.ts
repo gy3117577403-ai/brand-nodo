@@ -179,7 +179,8 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
         }else{
           positions.push(["前沿缩进",mm(o.front)],["后沿缩进",mm(spec.depth-o.depth-o.front)]);
           params.push([linked?"本件宽高深":"单件焊件宽高深",[o.width,o.height,Number((o.depth-2).toFixed(2))].join(" × ")+" mm"]);
-          rules.push("底座默认后沿齐平，进深为柜深减 20 mm。自定义进深时，两件焊件同步伸缩，底座高度保持 100 mm。",
+          rules.push("底座高度默认 100 mm，可直接修改。两件焊件从柜底向下随高度变化，柜底固定孔位置不变。",
+            "底座默认后沿齐平，进深为柜深减 20 mm。高度和进深可独立调整。",
             "前后方孔中心各距底座端边 35 mm，纵向孔距为底座进深减 70 mm。四组 M8 紧固件与柜底孔同心。",
             "默认四面不开口。每个开口联动四个固定孔和一块盖板。");
         }

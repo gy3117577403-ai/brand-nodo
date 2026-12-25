@@ -33,9 +33,7 @@ def validate(r):
             continue
         n=v.get("value")
         need(set(v)=={"mode","value"} and type(n) in (int,float) and math.isfinite(n)
-             and 0<=n<=5000 and (n>0 or v["mode"]!="fixed"), "底座尺寸无效。")
-        if k=="height":
-            need(85<=n<=2000, "底座高度需在 85–2000 mm 之间。")
+             and n>=0 and (k=="height" or n<=5000) and (n>0 or v["mode"]!="fixed"), "底座尺寸无效。")
     if "members" in r:
         validate_members(r["members"])
     return r
@@ -100,7 +98,7 @@ def member_on(pair, side):
     return pair[front if side in ("front","right") else ("one" if front=="two" else "two")]
 
 
-def member_clearance(pair,w,d,h,py):
+def member_clearance(pair,w,d,h,py,*,stock_windows=True):
     # Existing square 14, 2 mm sheet and four Ø4.2 bores. A cover is optional.
     # Check actual feature boundaries only. No additional tolerance is assumed.
     for i,k in enumerate(MEMBER_FILES, 1):
@@ -108,6 +106,10 @@ def member_clearance(pair,w,d,h,py):
         a,b,f=v["windowWidth"],v["windowHeight"],v["flange"]
         if 2*f>=min(w,d-.3) or f<(d-py)/2+7:
             return f"焊件 {i} 翻边无法容纳方孔或斜接边"
+        # A solid or user-cut side has no fixed 150 × 50 cutout. Its real
+        # cut and cover, when present, are checked by mount_window_cover.
+        if not stock_windows:
+            continue
         if a>=min(w,d)-4 or b>=h-4:
             return f"焊件 {i} 窗口超出板面"
         if math.hypot(max(0,80-a/2),max(0,30-b/2))<=2.1:
@@ -174,8 +176,10 @@ def resolve(r, w, d, legacy, mm, *, local_height=False):
 
 
 def envelope(width,depth,height,px,py):
-    if min(width,depth)<=180 or not 85<=height<=2000:
-        return "底座尺寸不足以布置检修窗口或高度超限"
+    if min(width,depth)<=180:
+        return "底座尺寸不足以布置检修窗口"
+    if height<=4:
+        return "底座上下两道 2 mm 翻边相碰"
     # 14 mm squares must fit wholly in the 50 mm mitred flange, including
     # the diagonal at each corner. Preserve the earlier limits too.
     x,y=(width-px)/2,(depth-py)/2

@@ -3,6 +3,7 @@ import unittest
 
 import ae_outfit
 import mount_base_rule as rule
+import mount_choices
 import mount_window_cover as cover
 from workspace_common import Problem
 
@@ -62,6 +63,45 @@ class BaseRuleTests(unittest.TestCase):
         for bad in (dict(depth=180, anchor="back"), dict(depth=True, anchor="back"), dict(depth=240, anchor="other")):
             with self.assertRaises(Problem):
                 ae_outfit.options(dict(ae_outfit.DEFAULT, baseDepth=bad))
+
+    def test_direct_height_keeps_holes_depth_and_mounting_plane(self):
+        groups = {k: [] for k in ae_outfit.CODES}
+        groups["base"] = [dict(id="frame", perUnit=1, mountEdition=dict(plinth=dict(rule.defaults(), members=rule.members())))]
+        spec = dict(height=800, width=500, depth=250, thickness=1.5, model="AE-101", hinge="left")
+        def fit(height, **changes):
+            cfg = ae_outfit.options(dict(ae_outfit.DEFAULT, height=height, windows=[]) | changes)
+            return ae_outfit.arrange(groups, spec, dict(outfit=cfg), {}, 1.5, [], [], iter("abcd"),
+                wall_offset=0, window_rule=ae_outfit.AE_PROFILE["baseWindowRule"],
+                fastener_rule=ae_outfit.AE_PROFILE["outfitFastenerRule"])
+        points = fit(100)[0]["parts"][0]["points"]
+        for height in (50, 75, 100, 140.5, 180, 2100):
+            with self.subTest(height=height):
+                plan, _, issues = fit(height, heightOverride=True)
+                self.assertFalse(issues)
+                frame, = plan["parts"]
+                self.assertEqual((frame["width"], frame["height"], frame["depth"]), (499, height, 230))
+                self.assertEqual((frame["points"], frame["baseDrop"]), (points, .6))
+                self.assertEqual((plan["totalHeight"], plan["kits"][0]["perUnit"]), (800.6+height, 4))
+        self.assertIn("碰到底边", " ".join(fit(10)[2]))
+        spec["baseHeight"] = 160
+        self.assertEqual(fit(100)[0]["parts"][0]["height"], 160)
+        self.assertEqual(fit(100, heightOverride=True)[0]["parts"][0]["height"], 100)
+        groups["cover"] = [dict(id="cap", perUnit=1)]
+        plan, _, issues = fit(160, heightOverride=True, baseDepth=dict(anchor="back", depth=210),
+            windows=[dict(side="left", u=105, v=80, width=150, height=50)])
+        self.assertFalse(issues)
+        frame, cap = plan["parts"]
+        self.assertEqual((frame["height"], frame["depth"], cap["seat"]["centre"]), (160, 210, [105,80]))
+
+    def test_height_preference_is_independent_of_existing_depth_defaults(self):
+        for key in ("standard", "back:240", "standard@75", "center:240@155.5"):
+            self.assertEqual(mount_choices.validate(dict(kind="plinth"),key), key)
+        self.assertEqual(ae_outfit.base_size_choice("standard"), dict(height=100))
+        self.assertEqual(ae_outfit.base_size_choice("back:240@150"),
+                         dict(height=150,baseDepth=dict(anchor="back",depth=240)))
+        for key in ("standard@0", "front:250@-1", "standard@NaN"):
+            with self.assertRaises(Problem):
+                mount_choices.validate(dict(kind="plinth"),key)
 
     def test_insets_depend_on_resolved_frame_and_height_respects_bom(self):
         r = dict(rule.defaults(), x="right", y="center", width=dict(mode="deduct", value=20),

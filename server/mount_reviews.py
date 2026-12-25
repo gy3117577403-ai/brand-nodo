@@ -471,24 +471,23 @@ def build(db, company, key, scope, dims, correction=None, *, proposed=False, sam
         if fixing is None:
             fixing = fix.trial_settings()
         outfit = fixing["outfit"]
-        depth = choice if mode == "plinth" else "standard"
+        size = choice if mode == "plinth" else "standard"
         if code == ae_outfit.CODES["cover"]:
             parent = find(ae_outfit.CODES["base"])
             preference = (parent_defaults or {}).get(parent, {}).get("quick", {}).get(scope)
             if preference and preference["kind"] == "plinth":
-                depth = preference["value"]
+                size = preference["value"]
         outfit.pop("baseDepth", None)
-        if depth != "standard":
-            anchor, length = depth.split(":")
-            outfit["baseDepth"] = ae_outfit.depth_setting(dict(anchor=anchor, depth=float(length)))
+        outfit.update(ae_outfit.base_size_choice(size))
+        height = outfit["height"]
         if code == ae_outfit.CODES["cover"]:
             side = choice if mode == "cover" else rule["sides"][0]
-            width, length, *_ = ae_outfit.shape("base", spec["width"], spec["depth"], rule["baseHeight"])
+            width, length, *_ = ae_outfit.shape("base", spec["width"], spec["depth"], height)
             if side in ("left", "right"):
                 width = outfit.get("baseDepth", {}).get("depth", length)
-            cuts.append(dict(side=side, u=width/2, v=rule["baseHeight"]/2,
+            cuts.append(dict(side=side, u=width/2, v=height/2,
                              width=rule["width"], height=rule["height"]))
-        outfit.update(windows=cuts, height=rule["baseHeight"], base=dict(ae_outfit.DEFAULT["base"]))
+        outfit.update(windows=cuts, base=dict(ae_outfit.DEFAULT["base"]))
     if mode == "box":
         definition = fit.latest(db, company).get((key, item["version"])) or fit.defaults(item)
         rule = dict(definition["rules"][scope], face=choice)
