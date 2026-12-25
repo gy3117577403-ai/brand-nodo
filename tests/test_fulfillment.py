@@ -53,20 +53,25 @@ class FulfillmentTest(unittest.TestCase):
         return dict(due=self.shift(2), address="一号库", contact="库管", qty0="2", qty1="4")
 
     def factory(self):
-        self.act(self.reviewer, "delegate", **self.roles())
-        self.act(self.engineer, "receiveProduction")
+        self.act(self.reviewer, "delegate", materialReadyOn=self.today, **self.roles())
+        self.deny(self.engineer, "receiveProduction")
+        self.act(self.engineer, "receiveProduction", materialVerified="yes")
         for step in flow.STEPS:
+            if step == "喷涂":
+                self.act(self.engineer, "recordCoatingDispatch")
             self.act(self.engineer, "step", step=step)
 
     def ready(self, partial=True):
         self.technical(partial)
         self.factory()
         self.act(self.reviewer, "inspect", result="通过", note="合格")
+        self.act(self.reviewer, "stock", stockedOn=self.today)
         self.act(self.seller, "plan", **self.batch())
 
     def dispatch(self, **fields):
         self.act(self.seller, "ship", **dict(dict(ref="PC-01", sent=self.today,
-                 boxes="1", carrier="专车", qty0="2", qty1="4"), **fields))
+                 boxes="1", carrier="专车", waybill="TEST-"+str(len(self.case().data.get("shipments", []))+1),
+                 qty0="2", qty1="4"), **fields))
         return self.case().data["shipments"][-1]["id"]
 
     def test_department_queues_follow_completion_without_upstream_assignment(self):

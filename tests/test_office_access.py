@@ -423,6 +423,43 @@ class OfficeAccessTests(unittest.TestCase):
             db.execute("DELETE FROM office_quote_reviewers WHERE account_id=?", (reviewers["sales-b"].id,))
         self.assertEqual(reviewer.request(queue)[0], 403)
 
+    def test_office_draft_recovery_is_separate_per_account_tab_and_revision(self):
+        import re
+        first, second, eng = (self.login(name) for name in ("sales-a", "sales-b", "eng-a"))
+
+        def identity(client):
+            status, _, page = client.request("/project-workbench.html")
+            self.assertEqual(status, 200)
+            return json.loads(re.search(rb'id="nodo-account">([^<]+)', page)[1])
+
+        def send(client, account, edit=None, actor=None, kind="selection"):
+            data = dict(role=account["role"], actor=account["id"], kind=kind,
+                        space=account["draftSpace"], document="q:1", edit=edit)
+            request = Request(self.origin + wb.workspace_drafts.PATH, data=json.dumps(data).encode(),
+                              headers={"Origin": self.origin, "Content-Type": "application/json",
+                                       "X-NODO-Draft-Actor": actor or str(account["id"])})
+            try:
+                response = client.opener.open(request, timeout=5)
+            except HTTPError as exc:
+                response = exc
+            with response:
+                return response.code, json.loads(response.read())
+
+        a, b, engineer = map(identity, (first, second, eng))
+        self.assertTrue(a["draftSpace"].startswith("office-"))
+        x = dict(writer=str(uuid.uuid4()), seq=2, value={"n": 1})
+        y = dict(writer=str(uuid.uuid4()), seq=1, value={"n": 2})
+        self.assertEqual(send(first, a, x)[0], 200)
+        self.assertEqual(send(first, a, y)[0], 200)
+        self.assertEqual(send(first, a, dict(x, seq=1))[0], 409)
+        self.assertEqual(send(second, a)[0], 403)
+        self.assertEqual(send(second, b)[1]["copies"], [])
+        self.assertEqual(send(eng, engineer, x)[0], 403)
+        self.assertEqual(send(first, a, dict(x, seq=3, value=None))[0], 200)
+        self.assertEqual(send(first, a, x)[0], 409)
+        self.assertEqual([v["value"] for v in send(first, a)[1]["copies"] if v["value"]], [y["value"]])
+        self.assertFalse(self.path.with_name("preview-drafts.sqlite3").exists())
+
     def test_workspace_build_is_authenticated_and_matches_both_pages(self):
         endpoint = "/api/workspace/build"
         self.assertEqual(Client(self.origin).request(endpoint)[0], 401)

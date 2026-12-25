@@ -370,7 +370,7 @@ class QuoteFlowTest(unittest.TestCase):
             self.assertEqual(flow.convert_to_sales_order(self.db, *self.scope, self.v1["id"], before), {"id":before["id"]})
             self.assertEqual(flow.sales_orders(self.db, *self.scope), old)
 
-    def test_contract_and_conversion_can_run_in_either_order(self):
+    def test_contract_first_protects_signing_and_order_first_preserves_the_quote(self):
         for version, contract_first in ((self.v1, True), (self.v2, False)):
             version_id = version["id"]
             reference = "SO-TEST-" + version["version"]
@@ -389,13 +389,17 @@ class QuoteFlowTest(unittest.TestCase):
                 self.assert_problem(422, flow.convert_to_sales_order, self.db, *self.scope, version_id,
                                     {**confirmed, "quantities": {line_id: 100}})
                 self.assert_problem(404, flow.convert_to_sales_order, self.db, wb.COMPANY, "another-sales", version_id, confirmed)
-                contract = flow.generate_contract(self.db, *self.scope, version_id, {}) if contract_first else None
+                if contract_first:
+                    contract = flow.generate_contract(self.db, *self.scope, version_id, {})
+                    self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, version_id, confirmed)
+                    self.assertFalse(wb.contracts.review_allows_signing(self.db, wb.COMPANY, contract["contractId"]))
+                    self.assertIsNone(self.db.execute("SELECT 1 FROM quote_sales_orders WHERE version_id=?", (version_id,)).fetchone())
+                    continue
                 for _ in range(2):
                     self.assertEqual(flow.convert_to_sales_order(self.db, *self.scope, version_id, confirmed), {"id": reference})
                 self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, version_id,
                                     {**confirmed, "id": reference + "-duplicate"})
-                if contract is None:
-                    contract = flow.generate_contract(self.db, *self.scope, version_id, {})
+                contract = flow.generate_contract(self.db, *self.scope, version_id, {})
 
             order = next(item for item in flow.sales_orders(self.db, wb.COMPANY, wb.OWNER) if item["id"] == reference)
             self.assertFalse(order.get("contractNumber"))

@@ -1,4 +1,4 @@
-/** Local preview only. Identity and workspace are supplied by the authenticated preview shell. */
+/** Authenticated office and local preview use disjoint actor and workspace scopes. */
 export type DraftScope = { actor:string; role:string; space:string; kind:"cabinet"|"selection"|"intake"; document:string };
 export type Copy<T> = { writer:string; seq:number; time:number; value:T|null; confirmed?:boolean };
 export type RecoveryState = "idle"|"pending"|"cached"|"offline"|"restored"|"saved"|"blocked"|"conflict"|"volatile";
@@ -7,8 +7,8 @@ export function draftScope(kind:DraftScope["kind"], id:string):DraftScope|null {
   if(typeof document==="undefined"||!id)return null;
   const tag=document.getElementById("nodo-account");
   const user=JSON.parse(tag?.textContent||"null");
-  return user?.previewDraftSpace&&user.previewAccountSwitch&&user.id
-    ? {actor:String(user.id),role:user.role,space:user.previewDraftSpace,kind,document:id}:null;
+  const space=user?.previewAccountSwitch?user.previewDraftSpace:user?.draftSpace;
+  return space&&user.id?{actor:String(user.id),role:user.role,space,kind,document:id}:null;
 }
 
 export class DraftFailure extends Error {
@@ -48,7 +48,8 @@ async function local<T>(scope:string,edit?:Copy<T>):Promise<Copy<T>[]>{
 }
 
 async function remote<T>(scope:DraftScope,edit?:Copy<T>):Promise<Copy<T>[]>{
-  const request=await fetch("/api/preview/draft-recovery",{
+  const endpoint=scope.space.startsWith("office-")?"/api/workspace/draft-recovery":"/api/preview/draft-recovery";
+  const request=await fetch(endpoint,{
     method:"POST",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(8000),
     headers:{"Content-Type":"application/json","X-NODO-Draft-Actor":scope.actor},
     body:JSON.stringify({...scope,edit}),
@@ -75,7 +76,26 @@ export function newest<T>(rows:Copy<T>[]){
 // The lock is held only while editing this document. Duplicate tabs can inherit sessionStorage,
 // so a sessionStorage id by itself does not confer permission to update another writer's copy.
 function claim(name:string):Promise<(()=>void)|null>{
-  if(!navigator.locks)return Promise.resolve(null);
+  // HTTP office pages have no Web Locks. A live tab retains its writer and
+  // simultaneous claims elect one owner without publishing any draft content.
+  if(!navigator.locks){
+    if(typeof BroadcastChannel==="undefined")return Promise.resolve(null);
+    return new Promise(resolve=>{
+      const channel=new BroadcastChannel(name);
+      const id=crypto.randomUUID();
+      let held=false;
+      const timer=window.setTimeout(()=>{held=true;resolve(()=>channel.close());},125);
+      channel.onmessage=({data})=>{
+        if(data?.request){
+          if(held||id<data.request)channel.postMessage({busy:data.request});
+          else channel.postMessage({request:id});
+        }else if(data?.busy===id&&!held){
+          clearTimeout(timer);channel.close();resolve(null);
+        }
+      };
+      channel.postMessage({request:id});
+    });
+  }
   return new Promise((resolve,reject)=>{
     navigator.locks.request(name,{ifAvailable:true},lock=>{
       if(!lock){resolve(null);return;}
@@ -171,9 +191,12 @@ export class DraftJournal<T extends object>{
     try{
       // Web Locks coordinate tabs within one profile only. A different browser
       // must branch a server-only copy instead of taking over the original.
-      const localWriter=this.localWriters.has(copy.writer);
+      const coordinated=!!navigator.locks||typeof BroadcastChannel!=="undefined";
+      const localWriter=coordinated&&this.localWriters.has(copy.writer);
       const writer=localWriter?copy.writer:crypto.randomUUID();
-      if(!await this.lock(writer))return false;
+      if(coordinated){
+        if(!await this.lock(writer))return false;
+      }else this.writer=writer;
       if(!this.active||this.last?.value)return false;
       this.seq=localWriter?copy.seq:1;
       if(!this.restore(copy.value)){

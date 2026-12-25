@@ -1,5 +1,8 @@
 """Direct contracts use isolated office sessions and an empty, temporary workspace."""
+import base64
 import json
+from types import SimpleNamespace
+from unittest.mock import patch
 import unittest
 from contextlib import closing
 from io import BytesIO
@@ -114,7 +117,11 @@ class DirectContracts(unittest.TestCase):
         self.assertEqual(direct["status"], "待审核")
         self.assertEqual(direct["signedOn"], "")
         self.assertEqual(direct["amount"], 650)
-        self.assertEqual(self.visible(seller)[direct["id"]], {**direct, "canReview": False, "canSubmit": False})
+        visible = self.visible(seller)[direct["id"]]
+        preorder = visible.pop("preorderView")
+        self.assertEqual(preorder["node"], "待审核")
+        self.assertFalse(preorder["canGenerate"])
+        self.assertEqual(visible, {**direct, "canReview": False, "canEditTerms": False, "canSubmit": False})
 
 
 class ContractOrderLifecycle(unittest.TestCase):
@@ -124,25 +131,50 @@ class ContractOrderLifecycle(unittest.TestCase):
     create = DirectContracts.create
     visible = DirectContracts.visible
 
-    def test_direct_contract_approval_creates_one_order_and_can_be_completed(self):
+    def test_signature_and_funding_gate_one_order_and_contract_completion(self):
         seller = self.login("sales-a")
         with closing(office.wb.connect(self.path)) as db, db:
             db.execute("INSERT OR IGNORE INTO office_quote_reviewers SELECT id FROM office_accounts WHERE username='sales-b'")
         lead = self.login("sales-b")
-        contract = "HT-AUTO-SALES-ORDER"
-        data = dict(id=contract, customer="直签客户", project="柜体配套", amountCents=95000,
+        data = dict(customer="直签客户", project="柜体配套", amountCents=95000,
                     orderDue="2027-02-15", lines=[dict(name="柜体", unit="台", quantity=2, unitPriceCents=47500)])
         item = self.create(seller, data)["contract"]
         self.assertNotIn("sourceOrderId", item)
-        self.assertEqual(self.create(seller, {**data, "id": "HT-MISSING-LINES", "lines": []}, 422)["error"],
-                         "自动生成销售订单需要至少一项合同明细。")
+        contract = item["id"]
+        self.assertTrue(contract.startswith("HT-"))
+        self.assertEqual(self.create(seller, {**data, "id": "HT-MANUAL"}, 422)["error"], "直签合同编号由系统生成。")
+        self.assertEqual(self.create(seller, {**data, "lines": []}, 422)["error"],
+                         "填写交货日期时，请至少填写一项合同明细。")
         def action(client, step, revision, expected):
             status, _, body = client.request("/api/contracts/review", route="sales-workspace",
                 data=dict(id=contract, action=step, revision=revision))
             self.assertEqual(status, expected, body.decode())
             return json.loads(body)
-        approved = action(lead,"approve",1,200)["contract"]
-        order = approved["sourceOrderId"]
+        def stage(client, step, revision, expected=200, **details):
+            code, _, body = client.request("/api/contracts/preorder", route="sales-workspace",
+                data=dict(id=contract, action=step, revision=revision, **details))
+            self.assertEqual(code, expected, body.decode())
+            return json.loads(body)
+
+        approved = action(lead, "approve", 1, 200)["contract"]
+        self.assertNotIn("sourceOrderId", approved)
+        stage(seller, "generateOrder", 0, 409)
+        stage(seller, "attachSignature", 0, signedOn="2025-02-15",
+              file={"name":"fixture.pdf", "content":base64.b64encode(b"%PDF-1.7 fixture").decode()})
+        stage(seller, "checkSignature", 1, 403)
+        stage(lead, "checkSignature", 1)
+        stage(seller, "generateOrder", 2, 409)
+        credit = dict(amountCents=95000, validUntil="2099-02-15")
+        stage(seller, "requestCredit", 2, note="合同授信测试", **credit)
+        stage(lead, "approveCredit", 3, 403, **credit)
+        # The fixture has no personnel directory. Grant this isolated reviewer only the credit action.
+        def finance(handler, db):
+            db.staff_policy = SimpleNamespace(units={}, grants=lambda area, op, resource:
+                handler.principal.name == "sales-b" and area == "回款与开票" and op == "审批授信")
+        with patch.object(office.wb.Handler, "set_contract_staff_policy", finance):
+            stage(lead, "approveCredit", 3, **credit)
+        order = stage(seller, "generateOrder", 4)["orderId"]
+        self.assertEqual(stage(seller, "generateOrder", 4), dict(id=contract, orderId=order, reused=True))
         self.assertRegex(order, r"^PO-\d{5}$")
         action(lead,"approve",1,409)
         code, _, body = seller.request("/api/quote-flow/orders")

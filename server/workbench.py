@@ -2,6 +2,7 @@
 
 import argparse
 import workspace_update
+import workspace_drafts
 import hashlib
 import json
 import math
@@ -189,7 +190,8 @@ def connect(path, *, owner=OWNER, team_read=False, principal=None):
     return db
 
 
-def init(path, *, route_orders=True):
+def init(path, *, route_orders=False):
+    """Schema setup only. Rerouting old orders requires an explicit maintenance request."""
     path.parent.mkdir(parents=True, exist_ok=True)
     db = connect(path)
     try:
@@ -3160,6 +3162,12 @@ class Handler(BaseHTTPRequestHandler):
             need(self.command in {"GET", "HEAD"} or origin == self.office_origin, "请求来源无效。", 403)
             if self.serve_office(path):
                 return
+            actor = self.headers.get("X-NODO-Draft-Actor")
+            if actor is not None:
+                need(actor == str(self.owner), "登录身份已变化，原草稿已保留。", 403)
+            if path == workspace_drafts.PATH:
+                need(not self.preview_account_switch, "当前入口不支持该请求。", 404)
+                return workspace_drafts.serve(self)
         if self.command == "OPTIONS":
             need(not self.office_origin, "当前入口只接受同源请求。", 405)
             return self.reply(
@@ -3401,6 +3409,9 @@ class Handler(BaseHTTPRequestHandler):
                     photos = account_profile.thumbnails(profile_db, self.principal)
                     if photos:
                         account["portraits"] = photos
+                if (not self.preview_account_switch and not self.principal.temporary
+                        and self.role in {"sales", "engineering", "admin"}):
+                    account["draftSpace"] = workspace_drafts.space(self)
                 if self.preview_account_switch:
                     account["number"] = self.principal.username
                     if getattr(self, "local_preview", lambda: False)():

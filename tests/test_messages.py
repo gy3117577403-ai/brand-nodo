@@ -48,7 +48,8 @@ class Chat(unittest.TestCase):
 
     def test_roster_and_private_channels(self):
         box = self.box()
-        self.assertEqual(len(box.people),4)
+        self.assertEqual(set(box.people), {self.seller.id, self.reviewer.id, self.engineer.id,
+                                           self.admin.id, self.tech_lead.id})
         self.assertNotIn(self.outside.id,box.people)
         self.restrict(box.start,dict(kind="direct",members=[self.outside.id]))
         self.restrict(box.start,dict(kind="group",title="一组",members=[self.outside.id]))

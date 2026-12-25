@@ -216,13 +216,17 @@ class OrderWorkTest(unittest.TestCase):
         self.act(self.engineer, "take", ref=task)
         self.act(self.engineer, "finish", ref=task, note="图纸核对完毕")
 
-    def test_startup_recovers_previously_approved_order_once(self):
+    def test_only_explicit_maintenance_routes_previously_approved_order_once(self):
         self.approve()
         case = self.case()
         case.data.update(phase="approved", tasks=[])
         with self.db:
             work.save_case(case)
+        original = self.case().data
         wb.init(self.path)
+        wb.init(self.path)
+        self.assertEqual(self.case().data, original)
+        wb.init(self.path, route_orders=True)
         case = self.case()
         task, = case.data["tasks"]
         self.assertTrue(task["automatic"])
