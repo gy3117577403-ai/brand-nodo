@@ -134,6 +134,8 @@ def attach_measurements(rows, scene, mesh, qty):
 
 def bill_instances(rows, placements):
     for row in rows:
+        if row.get("assemblyRole"):
+            continue  # Counted by the door-strip CAD primitive or the linked controls kit.
         pieces = [] if row["depth"] else placements.pop(row["id"], [])
         variants = row.get("coverSizes")
         if not variants:
@@ -319,6 +321,7 @@ def build_bill(request, mesh, scene):
             warn(None,"待技术确认固定点或板面加工","holes")
         for kit in group.get("kits",[]):
             name,n = kit["name"],kit["perUnit"]
+            kit_code = kit.get("code", "") if key == "controls" else ""
             if key=="structurePlan" and name.startswith(("安装板种焊螺柱","接地种焊螺柱")):
                 owner = next((r for r in rows if r.get("part")=="stud" and name.startswith(r["name"])),None)
                 if not owner or owner["per"]!=n:
@@ -392,7 +395,7 @@ def build_bill(request, mesh, scene):
                 elif stay and name==stay["name"]:
                     add(join,"采购件",name,stay["code"],"90°","",n,unit,"手动","门板","上框固定孔位、锁止配合待核")
                 else:
-                    add(join,"配套",name,"","", "",n,unit,"联动","配套","规格及价格待核")
+                    add(join,"配套",name,kit_code,"", "",n,unit,"联动","配套","规格及价格待核")
     if joint:
         pins = placements.pop("@hinge-pin", [])
         rule = joint["rule"]

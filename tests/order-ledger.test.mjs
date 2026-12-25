@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  activeOwner, arrange, deadline, deliveryInfo, emptyFilters, matches, overview, sortOrders, statusKnown
+  activeOwner, arrange, deadline, deliveryInfo, emptyFilters, matches, orderProducts, overview, sortOrders, statusKnown
 } from "../arc-segmented-control/src/order-ledger/data.ts";
 
 const stages = { sales: { label: "已转单" }, technical: { label: "技术处理中" }, closed: { label: "已完成" } };
@@ -10,6 +10,17 @@ const order = { id: "PO-98", customer: "榕影机柜", name: "东区增容", sta
   currentNode: "校图", due: "2026-12-13", sourceQuote: { code: "S00048", version: "V2" },
   lines: [{ name: "双门柜", specification: "AE-202", quantity: 5, unit: "台" }], handoff: { technicalOwner: "zhou" } };
 const hit = (row, query, extra = {}) => matches(row, { query, filters: { ...emptyFilters, ...extra } }, stages, person);
+
+test("业务概览按产品明细显示和排序", () => {
+  const cabinet = { ...order, id: "PO-BA", name: "Z", lines: [{ name: "B 柜" }, { name: " B 柜 " }, { code: "AE-2" }] };
+  const enclosure = { ...order, id: "PO-AA", name: "A", lines: [{ name: "A 箱" }] };
+  const missing = { ...order, lines: [] };
+  assert.equal(orderProducts(cabinet), "B 柜、AE-2");
+  assert.equal(orderProducts(missing), "");
+  const sort = { key: "name", direction: -1 };
+  assert.deepEqual(sortOrders([missing, enclosure, cabinet], sort, stages, person, "overview"),
+    [cabinet, enclosure, missing]);
+});
 
 test("nodo · 多词跨客户、报价版次、产品型号、当前节点和人员，全部命中才返回", () => {
   assert.ok(hit(order, "  榕影  ae-202　s00048 V2 校图 周临 林予安 "));

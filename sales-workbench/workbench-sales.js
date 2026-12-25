@@ -19,6 +19,10 @@ function getSalesQuoteFlow(stage) {
   return { steps: salesQuoteSteps, current: Math.min(completed, salesQuoteSteps.length - 1), completed };
 }
 
+function legacyAEQuote(quote) {
+  return Boolean(quote?.versionId ? quote.approved?.legacyAEQuote : quote?.selection?.legacyAEQuote);
+}
+
 function salesRecordUrl(quote, lineKey, followup = false, historical = false) {
   const url = new URL("?role=sales", location.href);
   url.searchParams.set("quote", quote.id);
@@ -32,7 +36,7 @@ function salesRecordUrl(quote, lineKey, followup = false, historical = false) {
     if (line) url.searchParams.set("line", line);
   }
   url.searchParams.set("task", "current");
-  if (historical) url.searchParams.set("quoteHistory", "1");
+  if (historical || legacyAEQuote(quote)) url.searchParams.set("quoteHistory", "1");
   return url;
 }
 
@@ -266,7 +270,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   const trackedQuote = { ...approvedQuoteExample, isTask: true };
   const quotes = canUseSales && !intakeOptions.office ? [
     {
-      id: "S00041", customer: "栖岚集成", subject: "AE-202 园区配电柜询价", stage: "selection",
+      id: "S00041", customer: "栖岚集成", subject: "AE-202 园区配电柜", stage: "selection",
       product: "AE-202 双门柜", version: null, quantity: 4, unitPrice: null, specification: "1000 × 300 × 801 mm，待核对",
       drawing: { file: "AE-202-A0.pdf", revision: "A0" }, updated: "2026-12-03T09:18:00"
     },
@@ -342,6 +346,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   previewBackLink.title = "报价详情";
   const outputBar = recordPage.querySelector("#sales-output-bar");
   const outputGenerate = recordPage.querySelector("#sales-output-generate");
+  const outputTechnicalCosting = recordPage.querySelector("#sales-output-technical-costing");
+  const outputPreviousReview = recordPage.querySelector("#sales-output-previous-review");
   const outputCheckFreight = recordPage.querySelector("#sales-output-check-freight");
   const outputPrintQuote = recordPage.querySelector("#sales-output-print-quote");
   const outputReview = recordPage.querySelector("#sales-output-review");
@@ -362,6 +368,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   const outputNavigation = [...recordPage.querySelectorAll("[data-output-nav]")];
   const outputRelated = document.getElementById("sales-output-related-dialog");
   const outputDelete = document.getElementById("sales-output-delete");
+  const toolbarDelete = recordPage.querySelector("#sales-toolbar-delete");
   const deleteDialog = recordPage.querySelector("#sales-output-delete-dialog");
   const deleteCancel = deleteDialog.querySelector("#sales-output-delete-cancel");
   const deleteConfirm = deleteDialog.querySelector("#sales-output-delete-confirm");
@@ -412,7 +419,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   let outputNatureAction;
   let savingOutput = false;
   let exportingOutput = false;
-
   // Selection drafts belong to this tab. The update coordinator must never
   // invoke a quote's save, confirm, review or submit action.
   const draftFields = new Set();
@@ -537,7 +543,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const context = document.createElement("p");
     const customerContact = record.customerSnapshot?.contact;
     context.textContent = [customerContact && "本单联系人 " + [customerContact.name, customerContact.phone].filter(Boolean).join(" · "),
-      record.originInquiryId && "来源询价 " + record.originInquiryId, record.project && "关联项目 " + record.project.id + " · " + record.project.name,
+      record.project && "关联项目 " + record.project.id + " · " + record.project.name,
       record.source && "来源 " + record.source, record.due && "期望交期 " + record.due].filter(Boolean).join("　/　");
     if (context.textContent) panel.append(context);
   }
@@ -614,10 +620,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         if (quote.intake) value.textContent = "";
       }
       const isInquiry = quote.intake?.kind === "inquiry";
-      element.querySelector('[data-field="id"]').previousElementSibling.textContent = isInquiry ? "询价单号" : "报价单号";
+      element.querySelector('[data-field="id"]').previousElementSibling.textContent = "报价编号";
       element.querySelector('[data-field="version"]').parentElement.hidden = isInquiry;
       element.querySelector('[data-field="subject"]').previousElementSibling.textContent = quote.intake ? "需求主题" : "商机";
-      element.querySelector("[data-sales-record-title]").textContent = isInquiry ? "询价选型" : stage.taskTitle;
+      element.querySelector("[data-sales-record-title]").textContent = isInquiry ? "报价选型" : stage.taskTitle;
       message.textContent = ["approved", "sent"].includes(quote.stage) ? "此报价尚无可核验的服务端批准版本。" : stage.next;
     }
 
@@ -1001,7 +1007,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   const intake = canUseSales ? window.WorkbenchArcScope.mountQuoteIntake(document.getElementById("quote-intake-root"), {
     company: intakeOptions.company, companyId: intakeOptions.companyId,
     owner: salesperson, ownerId: intakeOptions.ownerId,
-    getInquiries: () => quotes.filter(item => item.intake?.kind === "inquiry"),
     getProjects: intakeOptions.getProjects,
     onCreated(draft, selection) {
       rememberDraft(draft);
@@ -1072,7 +1077,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     published = published.map(quote => quote.versionId === changed.versionId ? changed :
       quote.requestId === changed.requestId ? { ...quote, customerOutcome: changed.customerOutcome,
         approved: { ...quote.approved, customerOutcome: changed.customerOutcome,
-          customerOutcomeNote: changed.approved.customerOutcomeNote, firstFeedbackAt: changed.approved.firstFeedbackAt } } : quote);
+          customerOutcomeNote: changed.approved.customerOutcomeNote, customerOutcomeAt: changed.approved.customerOutcomeAt,
+          customerHold: changed.approved.customerHold, customerRecovery: changed.approved.customerRecovery,
+          firstFeedbackAt: changed.approved.firstFeedbackAt } } : quote);
 
     if (activeRecordKey === changed.versionId) {
       setRecordPath(changed.id, changed.version + " · " + listStage(changed).label);
@@ -1186,8 +1193,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     } else {
       recordCode.textContent = code;
     }
-    const current = preview ? ["报价单", outputSheet?.version, outputSheet?.status === "approval" ? "待主管审核" : ""]
-      .filter(Boolean).join(" · ") : label;
+    const current = preview ? ["报价单", sheetVersionLabel(outputSheet)].filter(Boolean).join(" · ") : label;
     recordLine.textContent = current;
     if (current || !code) recordCode.removeAttribute("aria-current");
     else recordCode.setAttribute("aria-current", "page");
@@ -1208,9 +1214,89 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     document.title = [current, code, "销售报价", "NODO"].filter(Boolean).join(" · ");
   }
 
+  function sheetVersionLabel(sheet) {
+    const round = sheet?.round && (sheet.status === "revision-preview" || sheet.status === "review-history");
+    const state = { approval: "待主管审核", "revision-preview": "待审核", "review-history": "已送审记录" }[sheet?.status];
+    return [sheet?.version, round ? "第 " + sheet.round + " 轮" : "", state].filter(Boolean).join(" · ");
+  }
+
   function linkedSalesOrder(quote) {
     if (!quote?.versionId) return;
-    return workbenchData.salesOrders?.find(order => order.sourceQuote?.versionId === quote.versionId);
+    return workbenchData.salesOrders?.find(order => !order.cancelled && order.sourceQuote?.versionId === quote.versionId);
+  }
+
+  let newOrderRequest = 0;
+  function openNewOrder() {
+    const dialog = document.getElementById("new-sales-order-dialog");
+    if (!officeSales || !dialog || dialog.open) return;
+    const choice = dialog.querySelector("#new-sales-order-choice");
+    const quotes = dialog.querySelector("#new-sales-order-quote");
+    choice.hidden = false;
+    quotes.hidden = true;
+    const direct = choice.querySelector("#new-sales-order-direct");
+    direct.onclick = () => {
+      dialog.close();
+      window.WorkbenchArcScope.openDirectOrderEntry(document.getElementById("direct-sales-order-root"),
+        id => location.assign(workspaceDestination({ project: id }, location.pathname)));
+    };
+    choice.querySelector("#new-sales-order-from-quote").onclick = () => {
+      choice.hidden = true;
+      quotes.hidden = false;
+      void loadNewOrderQuotes(dialog);
+    };
+    dialog.showModal();
+    direct.focus();
+  }
+  async function loadNewOrderQuotes(dialog) {
+    const request = ++newOrderRequest;
+    const search = dialog.querySelector("input");
+    const list = dialog.querySelector("ul");
+    const status = dialog.querySelector('[role="status"]');
+    search.value = "";
+    search.oninput = null;
+    search.onkeydown = event => { if (event.key === "Enter") event.preventDefault(); };
+    list.replaceChildren();
+    status.textContent = "正在读取可转单报价…";
+    status.hidden = false;
+    search.focus();
+    await readPublished();
+    if (!dialog.open || request !== newOrderRequest) return;
+    if (quoteServiceUnavailable) {
+      status.textContent = "暂时无法读取报价，请关闭后重试。";
+      return;
+    }
+    const records = published.filter(quote => ownsQuote(quote) && !legacyAEQuote(quote) &&
+      !quote.approved.salesOrderId && !linkedSalesOrder(quote) &&
+      window.WorkbenchArcScope.quoteConfirmedForOrder(quote.approved));
+    const items = records.map(quote => {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      const destination = salesRecordUrl(quote);
+      destination.searchParams.set("action", "convert");
+      link.href = destination.href;
+      link.className = "document-picker-entry";
+      const code = document.createElement("strong");
+      const subject = document.createElement("span");
+      const customer = document.createElement("small");
+      code.textContent = quote.id + " · " + quote.version;
+      subject.textContent = quote.subject;
+      customer.textContent = quote.customer;
+      link.append(code, subject, customer);
+      link.addEventListener("click", event => {
+        if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) dialog.close();
+      });
+      item.append(link);
+      return item;
+    });
+    list.replaceChildren(...items);
+    const filter = () => {
+      const terms = search.value.trim().toLowerCase().split(/\s+/);
+      for (const item of items) item.hidden = !terms.every(term => item.textContent.toLowerCase().includes(term));
+      status.hidden = items.some(item => !item.hidden);
+      status.textContent = items.length ? "没有匹配的报价" : "暂无已确认且未转单的报价";
+    };
+    search.oninput = filter;
+    filter();
   }
 
   function quoteRecordState(quote) {
@@ -1249,14 +1335,18 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const draft = !outputQuote?.versionId && outputQuote?.intake?.kind === "quote" &&
       !outputQuote.selection?.review && !outputQuote.selection?.hasOfficialVersion
       ? selectionControls?.draftOutput : undefined;
-    const readable = approved || Boolean(draft?.generate);
+    const revising = outputQuote?.stage === "revision";
+    const revision = revising ? reviewControls : undefined;
+    const readable = approved || Boolean(draft?.generate || revision?.generate);
     const generateReason = readable || !outputQuote ? "" : outputQuote.previewRecord ? "本地演示报价，发出与反馈均为模拟操作。" : draft?.reason
+      || revision?.generateReason
       || (outputQuote.stage === "approval" ? "本版正在审核，批准后可生成正式报价单。"
         : outputQuote.stage === "revision" ? "本版已退回，请修改并重新提交审核。"
         : outputQuote.intake?.kind === "quote" && !outputQuote.intake.lines.length ? "请先添加产品，再提交报价核算。"
         : "当前还没有可生成报价单的整单核算结果或批准版本。");
     const busy = Boolean(outputPrecheck);
-    const writable = ownsQuote(outputQuote) && recordPage.dataset.quoteHistory !== "true";
+    const historical = recordPage.dataset.quoteHistory === "true";
+    const writable = ownsQuote(outputQuote) && !historical;
     const canApprove = supervisor && !writable && outputQuote?.selection?.review?.status === "approval";
     if (approveQuote) approveQuote.hidden = returnQuote.hidden = !canApprove;
     if (reviewDetailsButton) {
@@ -1269,29 +1359,37 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     outputBar.hidden = !outputQuote;
     outputStage.hidden = outputBar.hidden;
     const deleteReason = draftDeletionReason(outputQuote);
-    outputDelete.disabled = Boolean(deleteReason) || deletingDraft;
+    toolbarDelete.disabled = outputDelete.disabled = historical || Boolean(deleteReason) || deletingDraft;
+    toolbarDelete.title = deleteReason || "删除报价草稿";
     const clearReason = draftClearReason(outputQuote);
-    outputClear.disabled = Boolean(clearReason) || clearingDraft;
+    outputClear.disabled = historical || Boolean(clearReason) || clearingDraft;
     outputClear.title = clearReason || "清空报价内容";
     outputGenerate.disabled = !readable || busy || !outputDocument.hidden;
+    if (outputPreviousReview) {
+      const requestId = outputQuote?.requestId ?? outputQuote?.intake?.requestId;
+      const selection = outputQuote?.selection ?? (requestId && findDraft(outputQuote.id, requestId)?.selection);
+      outputPreviousReview.hidden = !(writable && selection?.previousReviewRound);
+      outputPreviousReview.disabled = busy || !outputDocument.hidden;
+    }
     if (outputCheckFreight) {
       outputCheckFreight.hidden = !draft?.checkFreight || !writable || !outputDocument.hidden;
       outputCheckFreight.title = generateReason;
     }
-    outputGenerate.title = generateReason || (approved ? "生成已批准的报价单" : "生成未审核的报价单草稿");
+    outputGenerate.title = generateReason || (revising ? "按已保存的修改重新生成待审核报价单"
+      : approved ? "生成已批准的报价单" : "生成未审核的报价单草稿");
     outputPrintQuote.title = generateReason ? "打印报价单 · " + generateReason : "打印报价单";
     outputPrintQuote.disabled = outputGenerate.disabled;
-    const revising = outputQuote?.stage === "revision";
-    outputSaveReview.hidden = !revising || !writable;
+    outputSaveReview.hidden = !revising || !writable || !outputDocument.hidden;
     outputSaveReview.disabled = !reviewControls?.save;
     outputReview.hidden = Boolean(supervisor && !writable);
-    outputReviewButton.disabled = busy || !writable || (revising ? !reviewControls?.open : !draft?.submit);
+    const viewingPriorReview = outputSheet?.status === "review-history";
+    outputReviewButton.disabled = busy || !writable || viewingPriorReview || (revising ? !reviewControls?.open : !draft?.submit);
     outputReview.title = revising ? reviewControls?.reason ?? "正在读取退回报价。"
       : outputQuote?.stage === "approval" ? "本版已提交，等待销售主管审核。"
         : !outputQuote?.versionId
           ? draft?.submitReason || (draft ? "提交审核" : "正在读取报价。")
           : "当前版本已批准。";
-    outputGenerate.textContent = outputPrecheck ? "生成中…" : "生成报价单";
+    outputGenerate.textContent = busy ? "生成中…" : revising ? "重新生成报价单" : "生成报价单";
     const { step, reviewLabel } = quoteRecordState(outputQuote);
     for (const item of outputProgress.children) {
       if (item.dataset.quoteStep === "review") item.textContent = reviewLabel ?? "审核中";
@@ -1299,7 +1397,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       else item.removeAttribute("aria-current");
     }
     const editCustomer = recordPage.querySelector("#sales-output-customer-edit");
-    editCustomer.hidden = !(writable && outputQuote?.intake?.customerId && outputQuote.stage === "selection" &&
+    const customerCreatedForQuote = outputQuote?.selection?.customerCreatedForQuote ?? outputQuote?.intake?.customerCreatedForQuote;
+    editCustomer.hidden = !(writable && customerCreatedForQuote && outputQuote?.intake?.customerId && outputQuote.stage === "selection" &&
       !outputQuote.versionId && !outputQuote.selection?.review && !outputQuote.selection?.hasOfficialVersion &&
       !outputQuote.selection?.lines.some(line => line.status === "submitted" || line.receipt));
     editCustomer.disabled = busy;
@@ -1308,10 +1407,17 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const version = outputQuote?.approved;
     outputHistory.hidden = !quoteDetails || !outputQuote || outputQuote.isExample || !ledgerQuoteId(outputQuote);
     const locked = !writable || busy || !version || Boolean(order || version.contractId);
+    const followupLabel = outputQuote?.customerOutcome === "lost" || version?.customerHold ? "恢复跟进" : "报价跟进";
+    outputFollowup.textContent = followupLabel;
     outputFollowup.disabled = locked || !quoteFlowControls?.followup;
+    outputTechnicalCosting.hidden = Boolean(version || outputQuote?.selection?.review?.status === "approval");
+    outputTechnicalCosting.disabled = !writable || !selectionControls?.technicalCosting || busy;
+    outputTechnicalCosting.title = selectionControls?.technicalCostingReason
+      || (outputTechnicalCosting.disabled ? "请先添加并保存报价产品。" : "按当前报价提交需要技术核算的信息");
     outputFollowup.parentElement.title = !version ? "报价审核通过后可跟进"
       : !writable ? "仅报价负责人可跟进" : order ? "本版已转为销售订单" : version.contractId ? "本版已有合同"
-      : version.dispatch ? "登记客户确认、其他反馈或报价失败" : "登记报价发出与客户反馈";
+      : followupLabel === "恢复跟进" ? "恢复本报价的跟进"
+        : version.dispatch ? "登记客户反馈、输单或搁置" : "登记报价发出与客户反馈";
     if (outputSend) {
       outputSend.disabled = locked || !quoteFlowControls?.dispatch || !outputSheet?.id || Boolean(version?.dispatch);
       outputSend.title = version?.dispatch ? "本版报价已发出" : outputSend.disabled
@@ -1321,11 +1427,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     outputContract.disabled = !quoteFlowControls?.contract || busy;
     outputContract.textContent = version?.contractId ? "查看合同" : "生成合同";
     outputContract.parentElement.title = version?.contractId ? "查看合同和审核状态"
-      : !writable ? "仅报价负责人可生成合同"
+      : !ownsQuote(outputQuote) ? "仅报价负责人可生成合同"
       : demonstration ? "演示报价不能生成合同"
       : "客户确认本版报价后可生成合同";
     outputOrder.disabled = !order && (!quoteFlowControls?.order || busy);
-    outputOrder.textContent = order ? "查看销售订单" : "转为销售订单";
+    outputOrder.parentElement.hidden = Boolean(version?.contractId && !order);
+    outputOrder.textContent = order ? "查看销售订单" : "生成销售订单";
     outputOrder.parentElement.title = order ? "查看已关联的销售订单"
       : !writable ? "仅报价负责人可转单"
       : demonstration ? "演示报价不能转为销售订单"
@@ -1335,7 +1442,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     for (const item of selectionItems) {
       const key = item.dataset.selectionAction;
       const action = selectionControls?.actions[key];
-      item.hidden = !selectionControls || (key === "reload" ? !action : inReview && (!revising || !writable || key === "save"));
+      item.hidden = !selectionControls || (key === "reload" ? !action : inReview && (!revising || !writable));
       item.disabled = !action;
       if (key === "confirm" && selectionControls?.confirmLabel) {
         item.setAttribute("aria-label", selectionControls.confirmLabel);
@@ -1349,8 +1456,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   }
 
   function activeQuotes() {
-    return currentQuotes().filter(quote => !quote.approved?.salesOrderId && !linkedSalesOrder(quote)
-      && quote.customerOutcome !== "lost");
+    return currentQuotes().filter(quote => !legacyAEQuote(quote) && !quote.approved?.salesOrderId
+      && !linkedSalesOrder(quote) && quote.customerOutcome !== "lost" && !quote.approved?.customerHold);
   }
 
   function renderOutputNavigation(busy) {
@@ -1404,6 +1511,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     void quoteDetails.showHistory(ledgerQuoteId(outputQuote));
   });
   outputFollowup.addEventListener("click", () => quoteFlowControls?.followup?.());
+  outputTechnicalCosting.addEventListener("click", () => selectionControls?.technicalCosting?.());
   outputContract.addEventListener("click", () => quoteFlowControls?.contract?.());
   outputOrder.addEventListener("click", () => {
     const order = linkedSalesOrder(outputQuote);
@@ -1567,11 +1675,13 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     if (deleteDialog.open) deleteDialog.close();
   }
 
-  outputDelete.addEventListener("click", async () => {
+  async function openDeleteDialog(event) {
     const quote = outputQuote;
     if (draftDeletionReason(quote) || deletingDraft || deleteDialog.open) return;
-    documentPicker.hidePopover();
-    recordPage.querySelector("#quote-record-picker").focus({ preventScroll: true });
+    if (event.currentTarget === outputDelete) {
+      documentPicker.hidePopover();
+      recordPage.querySelector("#quote-record-picker").focus({ preventScroll: true });
+    }
     const target = { id: draftDeletionId(quote), code: quote.id };
     deleteTarget = target;
     deleteConfirm.disabled = true;
@@ -1601,7 +1711,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     } catch (error) {
       if (deleteTarget === target) reportDeletion(error.message, true);
     }
-  });
+  }
+
+  outputDelete.addEventListener("click", openDeleteDialog);
+  toolbarDelete.addEventListener("click", openDeleteDialog);
 
   deleteCancel.addEventListener("click", dismissDeleteDialog);
   deleteDialog.addEventListener("cancel", event => {
@@ -1655,8 +1768,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const header = table.tHead.rows[0];
     const body = table.tBodies[0];
     outputAudit.querySelector("#sales-output-audit-status").hidden = !incomplete;
-    outputAudit.querySelector("#sales-output-audit-edit-hint").hidden =
-      !outputEditors.some(({ line }) => sheet.priceAudit?.[line.key]);
+    const hint = outputAudit.querySelector("#sales-output-audit-edit-hint");
+    const audits = outputEditors.map(({ line }) => sheet.priceAudit?.[line.key]).filter(Boolean);
+    hint.hidden = !audits.length;
+    hint.textContent = audits.some(audit => audit.standalone)
+      ? "按单件金额修改核价分项，系统会重新计算折后单价。"
+      : "柜体和自制件按每台金额填写。修改后会重新计算折后单价。";
     table.style.setProperty("--audit-products", headings.length);
     while (header.cells.length > 1) header.deleteCell(-1);
     for (const name of headings) {
@@ -1702,19 +1819,22 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
 
   function showGeneratedQuote(version, draft, reveal = true) {
     version = { ...version, lines: version.lines.map(line => ({
-      ...line, specification: line.specification?.replace(/(?<=\d)\s*mm\s*$/i, ""),
+      ...line, specification: line.productKind === "accessory" ? line.specification
+        : line.specification?.replace(/(?<=\d)\s*mm\s*$/i, ""),
     })) };
     outputSheet = version;
     outputEditors = [];
+    const reviewCopy = version.status === "revision-preview" || version.status === "review-history";
     if (outputBack) outputBack.hidden = version.status === "approval";
-    if (outputSave) outputSave.hidden = !ownsQuote(outputQuote) || recordPage.dataset.quoteHistory === "true";
+    if (outputSave) outputSave.hidden = reviewCopy || !ownsQuote(outputQuote) || recordPage.dataset.quoteHistory === "true";
+    if (outputExport) outputExport.hidden = reviewCopy;
     if (outputSaveStatus) outputSaveStatus.textContent = "";
-    outputTitle.textContent = "报价单详情 · " + version.version;
+    outputTitle.textContent = ["报价单详情", reviewCopy ? sheetVersionLabel(version) : version.version].filter(Boolean).join(" · ");
     recordPage.querySelector("#sales-output-code").textContent = version.code;
     recordPage.querySelector("#sales-output-customer").textContent = version.customer;
     const dateField = recordPage.querySelector("#sales-output-date");
     if (dateField) {
-      const stamp = draft ? (outputQuote.selection?.createdAt ?? outputQuote.intake?.createdAt) : version.approvedAt;
+      const stamp = reviewCopy ? version.date : draft ? (outputQuote.selection?.createdAt ?? outputQuote.intake?.createdAt) : version.approvedAt;
       const date = new Date(stamp ?? "");
       dateField.textContent = Number.isFinite(date.getTime()) ? salesDayFormat.format(date) : "—";
     } else {
@@ -1783,9 +1903,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   }
 
   async function generateOutput(action) {
-    if (outputGenerate.disabled || !outputQuote) return;
+    const previousReview = action === "previous-review";
+    if (!outputQuote || (previousReview ? !outputPreviousReview || outputPreviousReview.disabled || outputPreviousReview.hidden
+      : outputGenerate.disabled)) return;
     const quote = outputQuote;
-    const draft = !quote.versionId;
+    const revision = !previousReview && quote.stage === "revision";
+    const draft = !previousReview && !revision && !quote.versionId;
     const draftControls = selectionControls?.draftOutput;
     const precheck = new AbortController();
     outputPrecheck = precheck;
@@ -1793,10 +1916,15 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     recordContent.inert = true;
     renderOutputAvailability();
     try {
-      const version = draft ? await draftControls.generate()
+      const requestId = quote.requestId ?? quote.intake?.requestId;
+      const version = previousReview ? await quoteWorkspaceJson(
+        "/api/selection/quotes/" + encodeURIComponent(requestId) + "/previous-review-sheet", { signal: precheck.signal },
+      ) : revision ? await reviewControls.generate()
+        : draft ? await draftControls.generate()
         : quote.previewRecord ?? await window.WorkbenchArcScope.readQuoteVersion(quote.versionId, precheck.signal);
       if (outputPrecheck !== precheck) return;
-      if ((!draft && version.id !== quote.versionId) || version.quoteId !== (quote.requestId ?? quote.intake?.requestId) || !version.lines?.length) {
+      if ((!previousReview && !revision && !draft && version.id !== quote.versionId) ||
+        version.quoteId !== requestId || !version.lines?.length) {
         throw new Error("未读取到本报价版本的完整明细。");
       }
       const invalid = version.lines.find(line => !line.name || !line.unit || !Number.isFinite(line.quantity) || line.quantity <= 0
@@ -1822,7 +1950,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         outputPrecheck = undefined;
         recordContent.inert = false;
         renderOutputAvailability();
-        if (outputError) outputGenerate.focus();
+        if (outputError) (previousReview ? outputPreviousReview : outputGenerate).focus();
       }
     }
   }
@@ -1836,6 +1964,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     recordBody.scrollTop = 0;
   });
   outputGenerate.addEventListener("click", () => void generateOutput());
+  outputPreviousReview?.addEventListener("click", () => void generateOutput("previous-review"));
   outputCheckFreight?.addEventListener("click", () => selectionControls?.draftOutput?.checkFreight?.());
   outputPrintQuote.addEventListener("click", () => void generateOutput("print"));
   for (const item of selectionItems) {
@@ -1866,7 +1995,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       [["客户", outputQuote.customer, customerHref], ["项目", outputQuote.subject],
         ["负责人", outputQuote.owner ?? salesperson], ["需求来源", intake?.source],
         ["期望交期", intake?.due], ["本单联系人", contact && [contact.name, contact.phone].filter(Boolean).join(" · ")],
-        ["来源询价", intake?.originInquiryId], ["关联项目", intake?.project?.name]]
+        ["报价类型", intake?.inquiryType || "常规"], ["关联项目", intake?.project?.name]]
     );
   });
   outputRefresh.addEventListener("click", async () => {
@@ -1876,6 +2005,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   });
 
   function returnToQuoteDetails() {
+    const viewingPriorReview = outputSheet?.status === "review-history";
     outputDocument.hidden = true;
     outputSheet = undefined;
     outputEditors = [];
@@ -1883,7 +2013,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     renderRecordPath();
     renderOutputAvailability();
     recordBody.scrollTop = outputScrollTop;
-    outputGenerate.focus({ preventScroll: true });
+    (viewingPriorReview ? outputPreviousReview : outputGenerate)?.focus({ preventScroll: true });
   }
   previewBackLink.addEventListener("click", event => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -2002,7 +2132,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   function printQuoteOutput() {
     if (!outputSheet || savingOutput) return;
     try {
-      if (!outputNatureDialog || outputQuote?.previewRecord || recordPage.dataset.quoteHistory === "true") {
+      if (!outputNatureDialog || outputQuote?.previewRecord || recordPage.dataset.quoteHistory === "true" ||
+          outputSheet.status === "revision-preview" || outputSheet.status === "review-history") {
         printQuoteSheet();
         return;
       }
@@ -2118,7 +2249,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const date = recordPage.querySelector("#sales-output-date")?.textContent;
     const snapshot = { ...sheet, date };
     try {
-      const { buildQuoteExcel, quoteExcelFilename } = await import("./arc-segmented-control/dist/quote-excel.js?v=quote-contract-20261216");
+      const { buildQuoteExcel, quoteExcelFilename } = await import("./arc-segmented-control/dist/quote-excel.js?v=sales-field-rules");
       if (outputSheet !== sheet) return;
       task?.update(0, "整理报价与成本明细");
       const data = await buildQuoteExcel(snapshot);
@@ -2189,7 +2320,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   }
 
   function closeRecord() {
-    draftFields.clear();
     activeRecordKey = null;
     disposeRecord?.();
     disposeRecord = undefined;
@@ -2252,18 +2382,16 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       return;
     }
 
+    const hasOrder = quote.approved?.salesOrderId || linkedSalesOrder(quote);
+    const historical = route.get("quoteHistory") === "1" || legacyAEQuote(quote) || Boolean(hasOrder);
     if (quote.versionId) {
-      const historical = route.get("quoteHistory") === "1";
-      const salesOrderId = quote.approved.salesOrderId || linkedSalesOrder(quote)?.id;
-      if (!historical && (salesOrderId || quote.customerOutcome === "lost")) {
-        location.replace(workspaceDestination(salesOrderId ? { project: salesOrderId }
-          : { view: "order-sales", analysis: "quotes", quoteStatus: "lost" }, location.pathname));
-        return;
-      }
       if (activeRecordKey === quote.versionId && recordPage.dataset.quoteHistory === String(historical)) return;
       closeRecord();
       activeRecordKey = quote.versionId;
       recordPage.dataset.quoteHistory = String(historical);
+      if (historical && !route.has("quoteHistory")) {
+        history.replaceState(history.state, "", salesRecordUrl(quote, undefined, location.hash === "#customer-followup", true));
+      }
       setRecordPath(quote.id, historical ? quote.version + " · 历史报价" : quote.version);
       recordBody.scrollTop = 0;
       showOutputActions(quote);
@@ -2278,6 +2406,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           })),
         focusFollowup, formatAmount, allowSimulation: Boolean(intakeOptions.allowQuoteSimulation),
         readOnly: historical || !ownsQuote(quote),
+        allowLinkedOrderContract: ownsQuote(quote) && !legacyAEQuote(quote) && Boolean(linkedSalesOrder(quote)),
         onSimulateDispatch() {
           if (activeRecordKey !== quote.versionId || outputFollowup.disabled || !quoteFlowControls?.dispatch) return;
           if (outputDocument.hidden) void generateOutput("send");
@@ -2322,18 +2451,19 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       return;
     }
 
-    recordPage.dataset.quoteHistory = "false";
-    const keyFor = lineKey => (quote.intake?.requestId ?? quote.id) + "." + (lineKey ?? "");
+    const keyFor = lineKey => (quote.intake?.requestId ?? quote.id) + "." + (lineKey ?? "") + (historical ? ".history" : "");
     function syncAddress(currentLine) {
-      const address = salesRecordUrl(quote, currentLine?.key);
+      const address = salesRecordUrl(quote, currentLine?.key, false, historical);
       if (address.href !== location.href) history.replaceState(history.state, "", address);
-      setRecordPath(quote.id, quote.selection?.review ? listStage(quote).label : currentLine?.name ?? stages[quote.stage].label);
+      const label = quote.selection?.review ? listStage(quote).label : currentLine?.name ?? stages[quote.stage].label;
+      setRecordPath(quote.id, historical ? "历史报价" : label);
     }
     const openAccessoryInitially = route.get("picker") === "accessory";
     syncAddress(line);
     const reviewStatus = quote.selection?.review?.status;
     if (activeRecordKey === keyFor(line?.key) && activeReviewStatus === reviewStatus) return;
     closeRecord();
+    recordPage.dataset.quoteHistory = String(historical);
     activeRecordKey = keyFor(line?.key);
     activeReviewStatus = reviewStatus;
     showOutputActions(quote);
@@ -2349,7 +2479,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     }
     disposeRecord = window.WorkbenchArcScope.mountQuoteSelection(recordContent, {
       quote, initialLine: line.key, openAccessoryInitially, formatAmount, discountScope: quote.discountScope ?? quote.intake.requestId,
-      readOnly: !ownsQuote(quote), direct: !intakeOptions.office && supervisor && ownsQuote(quote),
+      openTechnicalCostingInitially: route.get("technicalCosting") === "1",
+      readOnly: historical || !ownsQuote(quote), direct: !intakeOptions.office && supervisor && ownsQuote(quote),
       initialStagedDrawing: stagedPreviewByQuote.get(quote.intake.requestId),
       onStagedDrawing: id => stagedPreviewByQuote.set(quote.intake.requestId, id),
       versions: published.filter(item => item.requestId === quote.intake.requestId)
@@ -2364,7 +2495,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         renderOutputAvailability();
       },
       onChanged(doc, notifyOtherTabs) {
-        if (notifyOtherTabs) draftFields.clear();
         const updated = acceptSelection(doc);
         activeReviewStatus = doc.review?.status;
         const currentLine = doc.lines.find(item => keyFor(item.key) === activeRecordKey);
@@ -2385,7 +2515,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         if (doc.hasOfficialVersion) void restoreDrafts();
       },
       onLine(key) {
-        draftFields.clear();
         const nextLine = selectionLines(quote)?.find(item => item.key === key);
         if (!nextLine) return;
         activeRecordKey = keyFor(key);
@@ -2398,6 +2527,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const key = "approval:" + id;
     if (activeRecordKey === key) return;
     closeRecord();
+    recordPage.dataset.quoteHistory = "false";
     activeRecordKey = key;
     setRecordPath(code, "待主管审核");
     const message = document.createElement("p");
@@ -2428,19 +2558,23 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       recordContent.append(detail);
       const savedAccessories = new Map((review.accessories ?? []).map(item => [item.id, item]));
       const accessories = review.lines.flatMap(({ key, fields }) => [
-        ...(fields.catalogParts?.accessory ?? []).map(part => ({ ...part, id: key + ":" + part.id })),
-        ...(fields.extras ?? []).flatMap((part, index) => part.name?.trim() ? [{ id: key + ":extra:" + index, name: part.name }] : []),
-      ].map(part => ({
-        id: part.id, lineId: key, name: part.name, specification: part.specification,
-        ...savedAccessories.get(part.id),
-      })));
+        ...(fields.extras ?? []).flatMap((part, index) => part.name?.trim()
+          ? [{ id: key + ":" + index, name: part.name, type: "自制件" }] : []),
+        ...["accessory", "auxiliary"].flatMap(kind => (fields.catalogParts?.[kind] ?? []).map(part => ({
+          id: key + ":" + part.id, name: part.name, specification: part.specification,
+          price: part.price == null || part.price === "" ? undefined : Number(part.price),
+          type: kind === "accessory" ? "自制件" : "采购件",
+        }))),
+      ].map(part => ({ ...part, ...savedAccessories.get(part.id), lineId: key })));
       const { dispose } = window.WorkbenchArcScope.mountQuoteDetailTabs(table, {
         formatAmount, total: review.amountCents / 100,
         lines: lines.map((line, index) => {
           const fields = review.lines[index].fields;
           return {
             id: line.key, name: line.name, specification: line.specification,
-            material: fields.material, quantity: line.quantity, unit: line.unit, type: fields.series,
+            material: fields.material, quantity: line.quantity, unit: line.unit,
+            type: window.WorkbenchArcScope.productDiscountType({ ...fields, model: fields.model ?? "" }, line.name)?.label
+              ?? fields.series,
             discountFactor: review.productDiscountFactors?.[line.key] ?? review.discountFactor ?? 1,
             unitPrice: line.unitPriceCents / 100, amount: line.amountCents / 100,
           };
@@ -2474,8 +2608,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     }
   }
 
-  function openCreate({ inquiry = false, customer, customerName } = {}) {
-    intake?.open(inquiry ? "inquiry" : "quote", customer, customerName);
+  function openCreate({ customer, customerName, opportunity } = {}) {
+    intake?.open(customer, customerName, opportunity);
   }
   window.addEventListener("storage", event => {
     if (event.key === draftSignal || event.key === selectionSignal) void restoreDrafts();
@@ -2504,7 +2638,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   void restoreDrafts();
 
   return {
-    openCreate, openRecord, closeRecord, syncDetails: id => quoteDetails?.sync(id),
+    openCreate, openNewOrder, openRecord, closeRecord, syncDetails: id => quoteDetails?.sync(id),
     refresh: restoreDrafts, refreshOrders, refreshTeamReviews, refreshOwnQuoteReviews,
     get orderSourceState() { return orderSourceState; },
     get recordsLoaded() { return recordsLoaded; },
@@ -2534,7 +2668,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       return [...records].map(([key, quote]) => {
         const source = sources.get(key);
         const fields = source?.lines[0]?.fields;
-        return { ...quote, reportProductKind: fields?.kind, reportProductSeries: fields?.series,
+        return { ...quote, reportProductKind: fields?.kind, reportProductSeries: fields?.series, reportProductModel: fields?.model,
           reportCustomerId: source?.customerId, reportCustomerIndustry: source?.customerIndustry,
           reportApprovedVersions: versions.get(key) };
       });
@@ -2549,6 +2683,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           (quote.requestId && findDraft(quote.id, quote.requestId)?.intake?.customerId)
       }));
     },
-    get sentQuotes() { return currentSentQuotes(); }
+    get sentQuotes() { return currentSentQuotes().filter(quote => !legacyAEQuote(quote)); },
+    get sentQuoteHistory() { return currentSentQuotes(); }
   };
 }

@@ -9,12 +9,16 @@ from order_work_fixture import NUMBER, prepare_production, seed, wb, work
 import messages
 
 
-def prepare(db, empty=False):
-    seed(db)
+def name_people(db):
     for handle, name in [("001","沈砚秋"),("002","卢南禾"),("000","姜知衡"),
                          ("grid-supervisor","林映川"),("grid-external","乔嘉言")]:
         db.execute("UPDATE office_accounts SET name=? WHERE username=?", (name,handle))
-    people = {p.username:p for p in work.roster(db).values()}
+    return {p.username:p for p in work.roster(db).values()}
+
+
+def prepare(db, empty=False):
+    seed(db)
+    people = name_people(db)
     prepare_production(db,people)
     seller, tech, lead, admin = (people[k] for k in ("001","002","grid-supervisor","000"))
     case = work.load(db,wb.COMPANY,lead,NUMBER)

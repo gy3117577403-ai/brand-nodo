@@ -612,6 +612,28 @@ test("M6 ground datums stay fixed on both sides, holes and plate returns can int
   assert.ok(structureOf(s,{mounting,earthFront:204}).issues.includes("接地螺柱与安装板或折边重叠"));
 });
 
+test("draft enclosure has only rule-based studs and no extra pins on the outer doors",()=>{
+  for(const s of [{...spec,hinge:"left"},spec,{...double,height:800,depth:300},{...spec,width:500}]){
+    const p=structureOf(s,{panels:panels.defaults});
+    const structure={...p,panels:{config:panels.defaults,holes:[]}};
+    const {base,doors}=enclosure({...s,structure},undefined,true,true,true);
+    for(const door of Object.values(doors)){
+      assert.equal(door.children.filter(m=>m.geometry?.type==="CylinderGeometry").length,0,s.model+" "+door.userData.hand);
+    }
+    const pins=base.children.filter(m=>m.geometry?.type==="CylinderGeometry");
+    const studs=pins.filter(m=>m.userData.surface==="stud");
+    const earth=pins.filter(m=>m.userData.surface==="earth");
+    assert.equal(pins.length,p.studs.length+2,s.model+" "+s.hinge);
+    assert.deepEqual(studs.map(m=>m.position.toArray()),p.studs.map(([x,z])=>[x,s.depth-p.wrap-16,z]));
+    assert.deepEqual(earth.map(m=>m.position.toArray()),[p.wrap+7,s.width-p.wrap-7].map(x=>[x,...p.earth]));
+    for(const m of pins){
+      const {radiusTop,radiusBottom,height}=m.geometry.parameters;
+      assert.deepEqual([radiusTop,radiusBottom,height],m.userData.surface==="stud"?[4,4,32]:[3,3,14]);
+    }
+    disposeTree(base);
+  }
+});
+
 test("M8 automatic welds use cabinet W and H even with a resized or offset mounting plate",()=>{
   for(const [w,pw,n] of [[599,560,4],[600,544,6],[600,545,6],[1000,945,6]]){
     const s={...(w===1000?double:spec),width:w,height:800};

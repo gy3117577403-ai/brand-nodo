@@ -110,7 +110,7 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
   const advice=picker&&chosen?selection(sheet,chosen.code,row?.id):undefined;
   const alternate=advice?.alternative?pool.find(p=>p.code===advice.alternative):undefined;
   function pick(p:PriceRecord){
-    setTarget(p.id); setCustom(false); setQty(row&&row.unit===p.unit?row.perUnit:initialCount(p.code,sheet.spec.model));
+    setTarget(p.id); setCustom(false); setQty(p.assemblyCount??(row&&row.unit===p.unit?row.perUnit:initialCount(p.code,sheet.spec.model)));
   }
   function apply(){
     if(conflict||advice?.state==="blocked")return;
@@ -159,9 +159,10 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
           {alternate&&<Button size="sm" variant="secondary" type="button" onClick={()=>{setSearch(alternate.code);pick(alternate);}}>选用{alternate.name}</Button>}
         </div>}
       </>}
-      {automatic&&<label className="bom-auto"><input type="checkbox" checked={!custom}
+      {chosen?.assemblyCount&&<div className="bom-line">按装配规则 · 每台 {chosen.assemblyCount} {chosen.unit}</div>}
+      {automatic&&!chosen?.assemblyCount&&<label className="bom-auto"><input type="checkbox" checked={!custom}
         onChange={e=>setCustom(!e.target.checked)}/>按选配规则计算用量</label>}
-      {(type==="quantity"||(picker&&(!automatic||custom)))&&<div className="bom-line">
+      {!chosen?.assemblyCount&&(type==="quantity"||(picker&&(!automatic||custom)))&&<div className="bom-line">
         <span>{chosen?chosen.name+" · ":""}每台用量</span>
         <Counter label="每台用量" value={qty} update={setQty} unit={part?.unit} metre={part?.measure==="metre"}/>
       </div>}

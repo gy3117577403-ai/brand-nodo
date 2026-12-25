@@ -106,7 +106,7 @@ function addQuoteHeader(sheet: Worksheet, quote: QuoteExcel, cost: boolean, isPu
     sheet.getRow(row).height = Math.max(16.5, ...[1, 3].map(index =>
       wrapHeight(values[index], columnWidths.slice(index === 1 ? 1 : 5, index === 1 ? 4 : 8).reduce((a, b) => a + b, 0))));
   });
-  ["序号", "名称", "规格型号（W×D×H）", "数量", "单位", cost ? "单价" : "折后单价", cost ? "总价" : "折后总价", "备注"]
+  ["序号", "名称", "规格型号（W×D×H）", "报价数量", "单位", cost ? "单价" : "折后单价", cost ? "总价" : "折后总价", "备注"]
     .forEach((label, index) => write(sheet, 10, index + 1, label, header));
 }
 
@@ -268,6 +268,10 @@ function addPublicQuote(sheet: Worksheet, quote: QuoteExcel, lines: QuoteExcelLi
   for (let col = 1; col <= 8; col++) write(sheet, row, col,
     col === 2 ? publicLink("B" + rows.subtotal, "合计")
       : col === 7 ? publicLink("G" + rows.subtotal, quote.amountCents / 100) : null, { ...total, numFmt: col === 7 ? money : undefined });
+  paginateQuote(sheet, row);
+}
+
+function paginateQuote(sheet: Worksheet, row: number) {
   const scale = Math.min(1, (595.28 - 36) / publicWidths.reduce((sum, width) => sum + (width * 7 + 5) * .75, 0));
   const available = (841.89 - 36) / scale - 6;
   let used = Array.from({ length: 10 }, (_, index) => sheet.getRow(index + 1).height ?? 15).reduce((a, b) => a + b, 0);
@@ -300,10 +304,34 @@ function addCostDetails(sheet: Worksheet, quote: QuoteExcel) {
   }
   write(sheet, 3, 1, "成本未核算", { font: font("8A5A00"), fill: fill("FFF7E6"), alignment: { ...center, horizontal: "left" } });
   sheet.getRow(3).height = 34;
-  ["柜号", "名称", "规格型号", "成本类别", "明细项目", "规格/说明", "计算公式/计价依据", "最终用量", "单位", "单价（元）",
+  ["柜号", "名称", "规格型号", "成本类别", "明细项目", "规格/说明", "计算公式/计价依据", "物料用量", "单位", "单价（元）",
     "本项金额（元）", "柜体数量/倍率", "行金额（元）", "数据来源", "备注"].forEach((value, index) =>
     write(sheet, 5, index + 1, value, { ...auditHeader, font: font("FFFFFF", 10, true), fill: fill("2F7DC5") }));
   sheet.getRow(5).height = 30;
+}
+
+export async function buildQuoteTemplate() {
+  const workbook = new ExcelJS.Workbook();
+  workbook.calcProperties.fullCalcOnLoad = true;
+  const sheet = workbook.addWorksheet("报价单", { views: [{ showGridLines: false }] });
+  addQuoteHeader(sheet, { code: "", customer: "", amountCents: 0, lines: [] }, false, true);
+  for (let row = 11; row <= 16; row++) {
+    sheet.getRow(row).height = 27;
+    for (let col = 1; col <= 8; col++) {
+      const value = col === 1 ? row - 10 : col === 7 ? {
+        formula: `IF(COUNT(D${row},F${row})=2,ROUND(D${row}*F${row},2),"")`, result: ""
+      } : null;
+      write(sheet, row, col, value, quoteRowStyle(col, true));
+    }
+  }
+  sheet.getRow(17).height = 32;
+  for (let col = 1; col <= 8; col++) {
+    write(sheet, 17, col, col === 2 ? "合计" : col === 7 ? {
+      formula: 'IF(COUNT(G11:G16)>0,SUM(G11:G16),"")', result: ""
+    } : null, { ...total, numFmt: col === 7 ? money : undefined });
+  }
+  paginateQuote(sheet, 17);
+  return workbook.xlsx.writeBuffer();
 }
 
 export async function buildQuoteExcel(quote: QuoteExcel) {

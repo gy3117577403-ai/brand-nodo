@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
 import { QuickPrice } from "./material-pricing";
 import { MaterialCatalogView } from "./price-material-list";
@@ -82,6 +82,8 @@ export type CatalogProps = {
   onOpen: (item: PriceRecord, order: string[], element: HTMLElement) => void;
   onCreate?: (element: HTMLElement) => void;
   toolbarHost?: HTMLDivElement | null;
+  toolbarAction?: ReactNode;
+  renderItemControl?: (item: PriceRecord) => ReactNode;
 };
 
 const priceFilter = (item: PriceRecord) => item.price === null ? "待补价" : "已定价";
@@ -101,13 +103,14 @@ export function UnitPrice({ item }: { item: { price: string | null; unit: string
 }
 
 export function PriceCatalog(props: CatalogProps) {
-  if (isModelKind(props.kind) && !props.data.picking && props.toolbarHost !== undefined) {
+  if (isModelKind(props.kind) && !props.data.picking && props.toolbarHost !== undefined &&
+      !props.toolbarAction && !props.renderItemControl) {
     return <MaterialCatalogView {...props} kind={props.kind} />;
   }
   return <OriginalCatalog {...props} />;
 }
 
-function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogProps) {
+function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAction, renderItemControl }: CatalogProps) {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<FilterChip[]>([]);
   const [mode, setMode] = useState<"grid" | "list">("grid");
@@ -172,6 +175,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogP
           <List size={17} aria-hidden="true" />
         </button>
       </div>}
+      {toolbarAction}
       {canCreate && data.items.length > 0 && <Button size="sm" onClick={create}><Plus size={15} aria-hidden="true" />新建价格</Button>}
     </div>;
 
@@ -203,11 +207,12 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogP
                 aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}
                 onClick={(event) => open(item, event.currentTarget)} />
               {manager.action(item)}
+              {renderItemControl?.(item)}
             </Card>)}
           </div>
             : <div className="price-table-wrap"><table className="price-table">
               <thead><tr><th>名称 / 型号</th><th>规格</th><th>单价</th><th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th>
-                {models && <th>适用柜型</th>}{data.canManage && <th>{manager.batch ? "选择" : "管理"}</th>}</tr></thead>
+                {models && <th>适用柜型</th>}{renderItemControl && <th>报价方式</th>}{data.canManage && <th>{manager.batch ? "选择" : "管理"}</th>}</tr></thead>
               <tbody>{rows.map((item) => <tr key={item.id} className="price-table-row" onClick={(event) => {
                 const trigger = event.currentTarget.querySelector("button");
                 if (trigger) open(item, trigger);
@@ -222,6 +227,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost }: CatalogP
                   : (kind === "sheet" ? item.category : item.effectiveFrom) || "—"}</td>
                 {models && <td><MaterialTags item={item} info={data.materialCatalog} />{manager.badge(item)}
                   {!data.picking && <MaterialProgress item={item} info={data.materialCatalog} full />}</td>}
+                {renderItemControl && <td>{renderItemControl(item)}</td>}
                 {data.canManage && <td>{manager.action(item)}</td>}
               </tr>)}</tbody>
             </table></div>}

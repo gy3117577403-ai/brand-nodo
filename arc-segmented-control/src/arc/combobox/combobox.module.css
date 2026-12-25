@@ -19,5 +19,21 @@
 .hint { color: var(--text-muted); font-size: var(--text-xs); }
 .popover { position: absolute; z-index: 80; top: calc(100% + var(--option-list-gap)); right: 0; left: 0; overflow: hidden; transform-origin: top center; will-change: transform, opacity; }
 .autoHeight { overflow: hidden; }
+.optionRow { display: flex; align-items: center; }
+.optionRow > [role="option"] { flex: 1; min-width: 0; }
+.removeOption {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: var(--control-height-sm);
+  min-height: var(--control-height-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.removeOption:is(:hover, :focus-visible) { color: var(--rose-ink); background: var(--rose-surface); }
 .empty { padding: var(--space-3); color: var(--text-muted); font-size: var(--text-sm); }
 @media (prefers-reduced-motion: reduce) { .control, .chevron, .clear { transition: none; } }

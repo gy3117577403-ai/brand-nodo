@@ -211,6 +211,8 @@ def apply(edits, cmd, current, spec, info, items, prices):
                  "该物料已在清单中，请直接修改用量。")
             need(not any(e.get("target") == target for e in edits.values()), "该物料已有调整，请先恢复。")
         to = items[target]
+        if action in ("add", "replace"):
+            need(to.get("aePick", True), "此物料未匹配当前柜型或应由主件联动，请在装配规则库核对。")
         if action == "replace":
             need(target != origin, "改回原件请使用恢复操作。")
             label += " → " + to["name"]
@@ -481,7 +483,7 @@ def compose(db, company, actor, key, revision, data, prior, prices, **options):
 
 
 def _compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
-             sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False, lifting_trial=False, lamp_strip=False):
+             sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False, lifting_trial=False, lamp_strip=False, sales_assembly=False):
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
     info = material_catalog.catalog(db, company)
@@ -495,16 +497,15 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
             items[key]["mountRevision"] = part["mountRevision"]
     spec = standards.parameters(info, data.get("spec"))
     wall = lift = windows = outfit_fastener = None
-    if lifting_trial and spec["model"] in ("AE-101", "AE-202"):
-        import ae_lifting, ae_wall
-        from mount_stud_rule import lifting_registered, wall_registered, base_window_registered, outfit_fastener_registered
-        windows = base_window_registered(db, company)
-        outfit_fastener = outfit_fastener_registered(db, company)
-        ae_fixings.ae_outfit.prepare_plinth(items, spec["model"], windows)
-        wall = wall_registered(db, company)
-        ae_wall.prepare(items, spec["model"], wall)
-        lift = ae_lifting.resolve(lifting_registered(db, company), spec["depth"])
-        ae_lifting.prepare(items, spec["model"], lift)
+    book = None
+    if (lifting_trial or sales_assembly) and spec["model"] in ("AE-101", "AE-202"):
+        import ae_sales
+        if sales_assembly:
+            book = ae_sales.catalogue(db, company)
+        if lifting_trial or book:
+            wall, lift, windows, outfit_fastener = ae_sales.prepare_hardware(db, company, items, spec)
+        if book:
+            ae_sales.selection(items, db, company, spec, book, lift)
     for part in project_parts:
         local = ae_fixings.ae_outfit.cabinet_install(part, spec["model"])
         if local:
@@ -568,6 +569,9 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
     if not latest or last_spec != spec or last_units != units:
         base = calculate(info, items, spec, units, {})
         latest = calculate(info, items, spec, units, edits, base) if edits else base
+    if book and sales_trial:
+        prior_fixing = (edits.get(ae_linkage.slot(spec["model"])) or {}).get("settings", {}).get("fixing")
+        fixing_settings = ae_sales.settings(latest["rows"], items, spec, ae_fixings.trial_settings(prior_fixing), windows)
     if spec["model"] in ("AE-101", "AE-202"):
         config = fixing_settings or (edits.get(ae_linkage.slot(spec["model"])) or {}).get("settings",{}).get("fixing") or {}
         light = config.get("structure",{}).get("controls",{}).get("light",{})
@@ -609,7 +613,7 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
         settings = result["linkage"]["settings"]
         if sales_trial and modeled:
             hinge_settings = dict(hingeTop=settings["hingeTop"], hingeBottom=settings["hingeBottom"], sides="installed")
-            fixing_settings = ae_fixings.trial_settings(settings.get("fixing"))
+            fixing_settings = fixing_settings or ae_fixings.trial_settings(settings.get("fixing"))
             # No fixing plan is emitted until a wall mount or lifting kit is selected.
             # Carry the drilling preference with this sheet for later additions.
             settings["fixing"] = fixing_settings
@@ -618,6 +622,8 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
             from mount_stud_rule import hinge_joint_registered
             result["hingePlan"] = ae_hinges.plan(result, hinge_settings, hinge_joint_registered(db, company))
         layout = ae_fixings.attach(result, fixing_settings, structure=modeled or "structure" in configured, stock=sheet_stock)
+        if book:
+            ae_sales.bind(result, items)
         if "structurePlan" in result:
             result["warnings"].extend(x for x in result["structurePlan"]["issues"] if x not in result["warnings"])
         if layout and (layout.get("outfit") or layout.get("interior") or layout.get("innerDoor") or layout.get("crossbars")):

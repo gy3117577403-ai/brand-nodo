@@ -52,6 +52,8 @@ def roots(sheet):
 
 def manual_roots(sheet):
     for row in roots(sheet):
+        if row.get("assemblyRole"):
+            continue  # Positioned once by the frozen structural plan.
         qty = row["perUnit"] - len(row.get("railLinked", ()))
         if qty:
             yield dict(row, perUnit=qty) if row.get("railLinked") else row
@@ -78,10 +80,22 @@ def project(fields, sheet):
     fields.update(materialBom=sheet, catalogParts=picks(sheet), bomEnabled=True)
 
 
+# Only geometry policies from this exact quote revision may accompany the assembly.
+# Older packets kept the first seven solely inside structurePlan.
+CAD_RULES = ("outerDoorRule", "doorBraceRule", "mountPlateRule", "doorStripRule",
+             "lockBraceRule", "studRule", "earthRule", "entryRule", "flatEntryRule")
+
+
+def with_frozen_rules(sheet):
+    plan = sheet.get("structurePlan", {})
+    return {**{k: plan[k] for k in CAD_RULES if k in plan}, **sheet}
+
+
 def for_technical(sheet):
+    sheet = with_frozen_rules(sheet)
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     safe = bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
-                                              "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy", "lampStrip",
+                                              "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy", "lampStrip", *CAD_RULES,
                                               "innerPostRule", "innerSpaceRule", "baseWindowRule", "outfitFastenerRule", "liftingRule", "wallRule", "railRule", "stayRule", "liftRule", "foamRule") if k in sheet}, False)
     # The catalogue keeps the source drawing size. The engineering bill uses
     # the actual folded envelope and the faces of the current revision.
@@ -180,7 +194,7 @@ def compute(db, company, qid, line, fields, plan):
     data = dict(spec=spec, units=units, title=line["name"][:80])
     def build(steps):
         return bom.compose(db, company, actor, line["key"], revision, dict(data, steps=steps), base, prices_visible(db),
-                           sales_trial=not prior or prior.get("hingePlan", {}).get("version") == 2)
+                           sales_trial=not prior or prior.get("hingePlan", {}).get("version") == 2, sales_assembly=True)
     commands = plan.get("steps", [])
     need(isinstance(commands, list), "请核对物料调整。")
     if not base and selected(fields):
@@ -236,10 +250,23 @@ def preview(db, company, qid, line, fields, data):
     if data.get("options"):
         info = material_catalog.catalog(db, company)
         options = []
-        for item in rules.inventory(db, company).values():
+        import ae_sales
+        inventory = rules.inventory(db, company)
+        book = ae_sales.catalogue(db, company)
+        if book:
+            spec = result["sheet"]["spec"]
+            _, lift, _, _ = ae_sales.prepare_hardware(db, company, inventory, spec)
+            ae_sales.selection(inventory, db, company, spec, book, lift)
+        chosen = {r["id"] for r in result["sheet"]["rows"]}
+        for item in inventory.values():
+            if item.get("aePick") is False and item["id"] not in chosen:
+                continue
             if rules.available(item, fields["model"], info):
                 record = {k: item[k] for k in ("id", "name", "code", "kind", "unit", "measure", "specification",
                                                "targets", "selectable", "standard")}
+                if book:
+                    record.update(modelCode=item.get("modelCode"), version=item.get("version"),
+                                  aePick=item["aePick"], assemblyCount=item.get("assemblyCount"))
                 if show:
                     record["price"] = item["price"]
                 options.append(record)
@@ -373,7 +400,7 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
     data = dict(spec=spec, units=units, title=prior["title"] if prior else spec["model"] + " 工程物料")
     def evaluate(steps):
         return bom.compose(db, company, actor, key, revision, dict(data, steps=steps), prior, False,
-                           project_parts=parts, lock_rules=lock_rules, hinge_settings=hinge_settings, lifting_trial=not original,
+                           project_parts=parts, lock_rules=lock_rules, hinge_settings=hinge_settings, lifting_trial=not original, sales_assembly=bool(original),
                            fixing_settings=fixing_settings, sheet_stock=fields.get("sheetStock"),
                            mount_policy=(original.get("materialBom") or {}).get("mountPolicy", {}) if mount_policy is None else mount_policy)
     sheet = evaluate([])

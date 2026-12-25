@@ -458,7 +458,7 @@ def resolve(info, items, data, show_price, *, changes=None):
             if model == "AE-101" and item["code"] == fix.RING and not rule and not item["standard"]["revision"]:
                 qty = dict(type="fixed", value=2)
             required = sum(n for _,n in paired) if auto else quantity(qty, spec, amounts) * (parent_count or 1)
-            count = overrides.get(key, required)
+            count = item.get("assemblyCount", overrides.get(key, required))
             metre = item["measure"] == "metre"
             if not 0 < count <= 10000 or not metre and (int(count) != count or qty["type"] == "length"):
                 warnings.append(name + " 的用量或计量单位不匹配。")

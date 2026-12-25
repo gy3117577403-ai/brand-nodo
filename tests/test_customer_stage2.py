@@ -301,6 +301,11 @@ class CustomerDeskTests(unittest.TestCase):
         result=wb.quote_customers.sync(self.agent,payload)
         c=result["customer"]
         self.assertEqual((c["ownerId"],c["priority"]),(self.agent.me,False))
+        self.assertTrue(result["party"]["customerCreatedForQuote"])
+        self.assertTrue(wb.quote_customers.created_for_quote(self.db, wb.COMPANY, payload["requestId"], "S00049"))
+        existing = wb.quote_customers.sync(self.agent, dict(requestId=new_key(), customerId=c["id"],
+                                                           revision=c["revision"], code="S00048"))
+        self.assertFalse(existing["party"]["customerCreatedForQuote"])
         self.assertEqual(wb.quote_customers.sync(self.agent,payload),result)
         self.assertEqual(wb.quote_customers.suggestions(self.agent)["recent"],[c["id"]])
         self.denied(403,wb.quote_customers.sync,self.other,payload)

@@ -98,15 +98,38 @@ def order_resource(case, menu, author="", *, units=None, subject=""):
 # Every linked write touches a specific, server-resolved assignment. Unsupported
 # actions and endpoints stay closed until their own reviewed projection exists.
 WRITES = {
-    "receiveProduction": ("生产管理", "生产"), "step": ("生产管理", "生产"),
+    "acceptTechnical": ("技术交接", "分配"), "assignTechnical": ("技术交接", "分配"),
+    "approveDrawings": ("技术交接", "审核"), "returnDrawings": ("技术交接", "审核"),
+    "scheduleProduction": ("生产管理", "排产"), "recordMaterials": ("生产管理", "排产"),
+    "receiveProduction": ("生产管理", "生产"), "recordCoatingDispatch": ("生产管理", "生产"), "step": ("生产管理", "生产"),
     "receiveQuality": ("质量管理", "检验"), "inspect": ("质量管理", "检验"), "ship": ("发货管理", "发货"),
+    "stock": ("质量管理", "检验"), "recordArrival": ("发货管理", "发货"),
+    "plan": ("发货管理", "备货"),
     "take": ("技术交接", "设计"), "finish": ("技术交接", "设计"), "return": ("技术交接", "设计"),
     "upload": ("技术交接", "设计"), "payment": ("回款与开票", "登记回款"), "invoice": ("回款与开票", "登记开票"),
     "reverse": ("回款与开票", "冲正"), "approve": ("订单管理", "审批"), "reject": ("订单管理", "审批"),
     "assign": ("订单管理", "指派"), "delegate": ("订单管理", "指派"),
     "edit": ("订单管理", "编辑"), "submit": ("订单管理", "编辑"),
+    "confirmProductionOrder": ("订单管理", "编辑"), "recordProductionBlocker": ("订单管理", "编辑"),
     "signContract": ("合同管理", "确认签订"),
 }
+
+
+def department_task_resource(case, menu):
+    policy = getattr(case.db, "staff_policy", None)
+    if not policy or case.actor.team != case.team or case.actor.id not in policy.units:
+        return None
+    department, crew = policy.units[case.actor.id]
+    return replace(order_resource(case, menu), assigned=(case.actor.id,), department=department, crew=crew)
+
+
+def technical_assignment(case, task):
+    if not task or case.actor.role != "engineering" or case.actor.team != case.team:
+        return None
+    target = order_resource(case, "技术交接")
+    if task.get("person") == case.actor.id:
+        return replace(target, assigned=(case.actor.id,))
+    return None
 
 
 def check_write(case, action, data):
@@ -115,12 +138,21 @@ def check_write(case, action, data):
         return
     need(action in WRITES, "该业务操作未向员工账号开放。", 403)
     menu, op = WRITES[action]
+    if action in ("acceptTechnical", "assignTechnical"):
+        # Dispatch validates both the live supervisor and the exact work item.
+        return
+    if action in ("approveDrawings", "returnDrawings", "scheduleProduction", "recordMaterials", "receiveProduction",
+                  "recordCoatingDispatch", "step", "receiveQuality", "inspect", "stock", "plan", "ship", "recordArrival"):
+        from fulfillment import actions
+        need(action in actions(case), "当前岗位或履约阶段不允许此操作。", 403)
+        return
     target = order_resource(case, menu, case.data.get("submittedBy"))
     if menu == "技术交接":
         task = next((x for x in case.data.get("tasks", []) if x["id"] == data.get("ref")), None)
-        need(case.actor.role == "engineering" and task and task.get("person") == case.actor.id,
+        need(task and (action == "take" or task.get("person") == case.actor.id),
              "不能处理未指派的技术任务。", 403)
-        target = replace(target, assigned=(task["person"],))
+        target = technical_assignment(case, task)
+        need(target, "不能处理未指派的技术任务。", 403)
     policy.authorize(menu, op, target)
 
 

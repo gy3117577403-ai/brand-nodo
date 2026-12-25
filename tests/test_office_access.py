@@ -127,7 +127,7 @@ class OfficeAccessTests(unittest.TestCase):
     def test_password_entry_uses_user_selected_lengths(self):
         username = "eng-password"
         short_password = "271"
-        long_password = "office-test-" * 11
+        long_password = "测试密语+ &%=office-" * 320
         with closing(wb.connect(self.path)) as db, db:
             wb.accounts.create(db, username, username, "engineering", "office", False, short_password, "test")
 

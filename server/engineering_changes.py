@@ -95,8 +95,8 @@ def initialize(db, task, exchange):
     packet = engineering.configuration_packet(task)
     payload["standardParts"] = packet["parts"]["standard"]
     if packet.get("materialBom"):
-        payload["materialBom"] = packet["materialBom"]
-        sheet = packet["materialBom"]
+        sheet = quote_bom.with_frozen_rules(packet["materialBom"])
+        payload["materialBom"] = sheet
         ae_lockcuts.apply(payload, sheet, managed="lockPlan" in sheet, initial=True)
         ae_hinges.apply(payload, sheet, initial=True)
         ae_fixings.apply(payload, sheet, initial=True)

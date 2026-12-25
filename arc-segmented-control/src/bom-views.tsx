@@ -122,7 +122,7 @@ export function Actual({sheet,items,edit}:ViewProps){
       <div className="bom-name"><Details row={r} items={items} sheet={sheet}/>
         <small>{r.kind==="accessory"?"自制":"采购"} · {r.source}{r.mode!=="leaf"?" · 总成":""}</small>
       </div>
-      {edit?<button className="bom-qty" type="button" aria-label={"修改用量 "+r.name} onClick={()=>edit({type:"quantity",row:r})}>
+      {edit&&!r.assemblyCount?<button className="bom-qty" type="button" aria-label={"修改用量 "+r.name} onClick={()=>edit({type:"quantity",row:r})}>
         × {r.perUnit} {r.unit} <Pencil size={12}/></button>:<span>× {r.perUnit} {r.unit}</span>}
       {sheet.total!==undefined&&<b>{money(r.subtotal)}</b>}
       {edit&&<div className="bom-line bom-row-tools">
@@ -144,14 +144,14 @@ export function Tree({sheet,items,edit}:ViewProps){
     <div className="bom-line bom-title"><Layers3 size={17}/><strong>{sheet.spec.model} 柜体总成</strong>
       <small>柜体本体 × {sheet.units} 台{price?" · 本体费用另计":""}</small></div>
     {sheet.structurePlan&&<div className="bom-line link-length">安装板 · {sheet.structurePlan.width} × {sheet.structurePlan.height} × {sheet.structurePlan.gauge.mount} mm · {sheet.structurePlan.folded?"双侧折边 "+sheet.structurePlan.config.lip+" mm":"平板"} · 每台 1 块 · 合计 {sheet.units} 块</div>}
-    {sheet.structurePlan?.panels?.strips&&sheet.structurePlan.doorStripRule&&
+    {sheet.structurePlan?.panels?.strips&&sheet.structurePlan.doorStripRule&&!sheet.rows.some(r=>r.assemblyRole==="strip")&&
       <div className="bom-line link-length">门安装条 · {sheet.structurePlan.panels.strips.length} × {sheet.structurePlan.doorStripRule.width} × {sheet.structurePlan.doorStripRule.depth} mm · {sheet.structurePlan.doorStripRule.material} {sheet.structurePlan.doorStripRule.thickness} mm · 每台 {sheet.structurePlan.panels.strips.perUnit} 根 · 合计 {sheet.structurePlan.panels.strips.perUnit*sheet.units} 根</div>}
     {sheet.structurePlan?.panels&&!sheet.structurePlan.panels.config.braceDisabled&&<div className="bom-line link-length">弯角件 · FJ.WJJ.{sheet.structurePlan.panels.brace.length} · 每台 {sheet.structurePlan.panels.brace.perUnit??(sheet.spec.model==="AE-202"?4:2)} 根 · 端孔 Ø{sheet.structurePlan.panels.brace.endBore}{sheet.structurePlan.panels.brace.endPending&&" 试装待核"} · 随门板列示</div>}
     {sheet.structurePlan?.fastening?.kits.map(kit=><div className="bom-line link-length" key={"fastening-"+kit.name}>
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.structurePlan?.entry?.kits.map(kit=><div className="bom-line link-length" key={"entry-"+kit.name}>
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
-    {sheet.structurePlan?.controls?.kits.map(kit=><div className="bom-line link-length" key={"control-"+kit.name}>
+    {sheet.structurePlan?.controls?.kits.filter(k=>!sheet.rows.some(r=>r.assemblyKit===k.name)).map(kit=><div className="bom-line link-length" key={"control-"+kit.name}>
       {kit.name}{kit.code&&!kit.name.includes(kit.code)?" · "+kit.code:""} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.structurePlan?.panels?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}

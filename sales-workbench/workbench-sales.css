@@ -736,7 +736,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   .quote-detail-table tfoot td[data-numeric], .quote-formula-value strong,
   [aria-label="报价明细表格"] tbody td[data-numeric]:not(:nth-child(5)),
   [aria-label="报价明细表格"] tbody td[data-center] > .tabular,
-  :is([aria-label="成本明细表格"], [aria-label="自制件清单表格"]) tbody td[data-numeric]) {
+  :is([aria-label="成本明细表格"], [aria-label="附件清单表格"]) tbody td[data-numeric]) {
   color: var(--focus);
   font: var(--sales-amount-type);
   font-variant-numeric: tabular-nums;
@@ -1091,7 +1091,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 #sales-record .quote-discount-control input::-webkit-inner-spin-button,
 #sales-record .quote-discount-control input::-webkit-outer-spin-button { appearance: none; }
-#sales-record .quote-pricing-actions .quote-pricing-run:enabled { background: var(--action-bottom); color: var(--action-ink); }
+#sales-record .quote-primary-action:enabled { background: var(--action-bottom); color: var(--action-ink); }
 #sales-record .quote-pricing-actions [role="status"] { color: var(--amber-ink); font: var(--sales-note-type); }
 #sales-record .quote-pricing-message { margin-top: 6px; font: var(--sales-note-type); }
 #sales-record .sales-quote-side-panel :is(h2, h3, label, dt) {
@@ -1216,7 +1216,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   gap: 5px;
 }
 .contract-sheet-tools .icon-button { display: inline-grid; place-items: center; flex: none; }
-.contract-sheet-status { margin-inline-end: 7px; font-size: var(--workspace-caption-size); color: var(--secondary); }
 .contract-paper {
   width: min(100%, 910px);
   justify-self: center;
@@ -1437,14 +1436,14 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #finance-voucher-tab[aria-pressed="true"] { color: var(--operation-ink); background: var(--operation-surface); }
 .opportunity-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .opportunity-tools > span { margin-inline-start: auto; }
-.opportunity-tools :is(input, select), .opportunity-form :is(input, select, textarea) {
+.opportunity-tools :is(input, select), .opportunity-form :is(input:not([role="combobox"]), textarea) {
   padding: 7px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; color: inherit; font: inherit;
 }
 .opportunity-table { overflow: auto; }
 .opportunity-table table { min-width: 620px; width: 100%; border-collapse: collapse; }
 .opportunity-table :is(th, td) { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: start; }
-.opportunity-table :is(small, [data-late]) { display: block; }
-.opportunity-table [data-late="true"], .opportunity-error { color: var(--rose-ink); }
+.opportunity-table small { display: block; }
+.opportunity-error { color: var(--rose-ink); }
 .opportunity-dialog[role="dialog"] { width: min(670px, calc(100vw - 32px)); }
 .opportunity-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; }
 .opportunity-form label { display: grid; gap: 4px; }

@@ -79,6 +79,27 @@
 .fo-table table tbody tr:last-child :is(td,th) {border:0}
 .fo-table table tbody tr:hover {background:var(--hover)}
 .fo-table a.ow-link {padding:0;min-height:0;}
+.ow-dialog[open]:has(.ow-due-table) {width:min(1040px,calc(100vw - 32px));}
+.ow-due-table {max-height:min(45dvh,430px);border:1px solid var(--line);}
+.ow-due-table table {min-width:760px;font-variant-numeric:tabular-nums;}
+.ow-due-table table thead th {position:sticky;top:0;z-index:1;}
+.ow-due-table table :is(th,td):first-child {min-width:0;width:56px;text-align:center;}
+.ow-due-table table :is(th,td):nth-child(n+2):nth-child(-n+4) {text-align:left;}
+.ow-due-table table tbody :is(th,td):nth-child(n+2):nth-child(-n+4) {white-space:normal;overflow-wrap:anywhere;}
+.ow-due-table table tbody th:nth-child(2) {min-width:155px;}
+.ow-due-table table tbody td:nth-child(3) {min-width:125px;}
+.ow-due-table table tbody td:nth-child(4) {min-width:160px;}
+.ow-due-table :is(th,td) > small,.ow-due-reasons > small {display:block;}
+.ow-due-table [data-due-conflict][hidden] {display:none;}
+.ow-due-table tr:has([name="dueOrder"]:checked) {background:var(--selected);}
+.ow-due-table [name="dueOrder"] {accent-color:var(--operation-ink);}
+.fo-invoice-summary,.fo-invoice-journal {border:1px solid var(--line);}
+.fo-invoice-summary table {table-layout:fixed;}
+.fo-invoice-summary table td:first-child {text-align:left;}
+.fo-invoice-journal {margin-top:12px;}
+.fo-invoice-journal table :is(th,td):not(.fo-invoice-amount) {text-align:left;}
+.fo-invoice-journal table td:nth-child(5) {white-space:normal;}
+.fo-invoice-journal table td.fo-invoice-empty {text-align:center;color:var(--secondary);}
 .fo-board {display:grid;grid-template-columns:repeat(5,minmax(178px,1fr));overflow:auto;gap:12px;padding-bottom:12px}
 .fo-board section {padding:11px;background:color-mix(in srgb,var(--line) 26%,transparent);border-radius:12px;min-height:180px}
 .fo-board header {margin:2px 4px 13px;font-weight:600}
@@ -107,6 +128,32 @@
 .fo-print header b {font-size:22px;letter-spacing:1.5px}
 .fo-print table {min-width:0}
 .fo-print footer {margin-top:42px}
+.fo-shipment-document header {padding-block-end:10px;border-block-end:2px solid var(--text)}
+.fo-shipment-document h2 {margin:0}
+.fo-shipment-facts {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;margin:0;padding:12px 0;
+  border-block-end:1px solid var(--line);
+}
+.fo-shipment-facts dt {color:var(--secondary);font-weight:500}
+.fo-shipment-facts dd {margin:2px 0 0;white-space:pre-wrap}
+.fo-shipment-content,.fo-shipment-parties .fo-shipment-facts,.fo-shipment-details {
+  grid-template-columns:minmax(0,1fr);
+}
+.fo-shipment-parties {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
+.fo-shipment-document caption {text-align:start;font-weight:650;padding-block:12px 6px}
+.fo-shipment-document table {table-layout:fixed}
+.fo-shipment-document :is(th,td) {white-space:normal;overflow-wrap:anywhere;text-align:start;padding-inline:6px}
+.fo-shipment-document :is(th,td):first-child {min-width:0;width:9%}
+.fo-shipment-document :is(th,td):nth-child(3) {width:27%}
+.fo-shipment-document :is(th,td):is(:nth-child(4),:nth-child(5)) {text-align:end;width:17%}
+.fo-shipment-document :is(th,td):last-child {min-width:0;width:9%}
+.fo-shipment-blank {
+  display:block;max-inline-size:20ch;min-block-size:1.25em;border-block-end:1px solid var(--line);
+}
+.fo-shipment-document :is(.fo-shipment-content,.fo-shipment-parties,.fo-shipment-details) .fo-shipment-blank {max-inline-size:none}
+@media screen and (max-width: 540px) {
+  .fo-shipment-parties {grid-template-columns:minmax(0,1fr)}
+}
 :is(.fo-card,#order-hub,.fo-report,.fo-assignment,.quote-report-header .fo-toolbar) :focus-visible,[data-focus]:focus {outline:2px solid var(--focus);outline-offset:2px}
 [data-focus] {scroll-margin-block:22px}
 @container (max-width:560px){
@@ -145,6 +192,6 @@
   #fo-print-sheet {max-width:178mm; margin:6mm auto; font-size:11pt; color-scheme:light}
   #fo-print-sheet header {padding-bottom:10px;border-bottom:2px solid #222}
   #fo-print-sheet h2 {margin:0;letter-spacing:4px;font-size:19pt}
-  #fo-print-sheet footer,#fo-print-sheet .fo-row {break-inside:avoid}
+  #fo-print-sheet footer,#fo-print-sheet :is(.fo-row,.fo-shipment-facts > div) {break-inside:avoid}
   #fo-print-sheet :is(table,small){font-size:10pt}
 }

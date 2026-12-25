@@ -113,7 +113,8 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
   const overrides=new Map(local.map(item=>[item.id,item]));
   for (const row of sheet.rows) {
     // A purchased assembly has one placement. Its BOM subrows are already inside the model.
-    if (row.depth || seen.has(row.id)) continue;
+    // Controls and door strips have one structural model, including their hardware.
+    if (row.depth || row.assemblyRole || seen.has(row.id)) continue;
     seen.add(row.id);
     const fail = (reason:string) => checks.push({row,reason});
     const latest=catalog.get(row.id), custom=overrides.get(row.id);

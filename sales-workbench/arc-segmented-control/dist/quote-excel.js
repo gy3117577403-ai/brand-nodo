@@ -31792,6 +31792,7 @@ function m(e, t) {
 	});
 	return {
 		cabinetCents: n,
+		cabinetDiscountedCents: r,
 		attachments: i,
 		originalUnitCents: i.reduce((e, t) => e + t.amountCents, n),
 		finalUnitCents: i.reduce((e, t) => e + t.discountedCents, r)
@@ -31823,12 +31824,18 @@ function h({ lines: e, priceAudit: t, productFreightCents: n, productDiscountFac
 			kind: "sale-unit",
 			values: e.map((e, t) => f(e.unitPriceCents, e.quantity ?? 1, e.amountCents ?? e.unitPriceCents, n?.[a[t]]))
 		},
-		{
+		...o.some((e) => e && !e.standalone) ? [{
 			label: "柜体",
 			kind: "amount",
 			component: "cabinet",
-			values: s.map((e) => e?.cabinetCents)
-		},
+			values: s.map((e, t) => o[t]?.standalone ? void 0 : e?.cabinetCents)
+		}] : [],
+		...o.some((e) => e?.standalone) ? [{
+			label: "附件面价",
+			kind: "amount",
+			component: "cabinet",
+			values: s.map((e, t) => o[t]?.standalone ? e?.cabinetCents : void 0)
+		}] : [],
 		...h.map(({ label: e, key: t, id: n }) => ({
 			label: e,
 			kind: "amount",
@@ -32069,7 +32076,7 @@ function R(e, t, n, r) {
 		"序号",
 		"名称",
 		"规格型号（W×D×H）",
-		"数量",
+		"报价数量",
 		"单位",
 		n ? "单价" : "折后单价",
 		n ? "总价" : "折后总价",
@@ -32263,10 +32270,13 @@ function ae(e, t, n, r, i) {
 		...P,
 		numFmt: n === 7 ? w : void 0
 	});
-	let o = 805.89 / Math.min(1, 559.28 / x.reduce((e, t) => e + (t * 7 + 5) * .75, 0)) - 6, s = Array.from({ length: 10 }, (t, n) => e.getRow(n + 1).height ?? 15).reduce((e, t) => e + t, 0);
-	for (let t = 11; t <= a; t++) {
-		let n = e.getRow(t).height ?? 15;
-		s + n > o && (e.getRow(t - 1).addPageBreak(), s = 33), s += n;
+	W(e, a);
+}
+function W(e, t) {
+	let n = 805.89 / Math.min(1, 559.28 / x.reduce((e, t) => e + (t * 7 + 5) * .75, 0)) - 6, r = Array.from({ length: 10 }, (t, n) => e.getRow(n + 1).height ?? 15).reduce((e, t) => e + t, 0);
+	for (let i = 11; i <= t; i++) {
+		let t = e.getRow(i).height ?? 15;
+		r + t > n && (e.getRow(i - 1).addPageBreak(), r = 33), r += t;
 	}
 	e.pageSetup = {
 		paperSize: 9,
@@ -32286,11 +32296,11 @@ function ae(e, t, n, r, i) {
 			header: .1,
 			footer: .1
 		},
-		printArea: `A1:H${a}`,
+		printArea: `A1:H${t}`,
 		printTitlesRow: "10:10"
 	};
 }
-function W(e, t) {
+function G(e, t) {
 	I(e, [
 		7,
 		22,
@@ -32338,7 +32348,7 @@ function W(e, t) {
 		"明细项目",
 		"规格/说明",
 		"计算公式/计价依据",
-		"最终用量",
+		"物料用量",
 		"单位",
 		"单价（元）",
 		"本项金额（元）",
@@ -32352,7 +32362,37 @@ function W(e, t) {
 		fill: E("2F7DC5")
 	})), e.getRow(5).height = 30;
 }
-async function G(e) {
+async function oe() {
+	let e = new u.default.Workbook();
+	e.calcProperties.fullCalcOnLoad = !0;
+	let t = e.addWorksheet("报价单", { views: [{ showGridLines: !1 }] });
+	R(t, {
+		code: "",
+		customer: "",
+		amountCents: 0,
+		lines: []
+	}, !1, !0);
+	for (let e = 11; e <= 16; e++) {
+		t.getRow(e).height = 27;
+		for (let n = 1; n <= 8; n++) {
+			let r = n === 1 ? e - 10 : n === 7 ? {
+				formula: `IF(COUNT(D${e},F${e})=2,ROUND(D${e}*F${e},2),"")`,
+				result: ""
+			} : null;
+			F(t, e, n, r, B(n, !0));
+		}
+	}
+	t.getRow(17).height = 32;
+	for (let e = 1; e <= 8; e++) F(t, 17, e, e === 2 ? "合计" : e === 7 ? {
+		formula: "IF(COUNT(G11:G16)>0,SUM(G11:G16),\"\")",
+		result: ""
+	} : null, {
+		...P,
+		numFmt: e === 7 ? w : void 0
+	});
+	return W(t, 17), e.xlsx.writeBuffer();
+}
+async function K(e) {
 	let t = new u.default.Workbook();
 	t.calcProperties.fullCalcOnLoad = !0;
 	let n = { views: [{ showGridLines: !1 }] }, r = (e.freightCents ?? 0) - e.lines.reduce((t, n) => t + z(e, n), 0), i = r > 0 ? [...e.lines, {
@@ -32364,10 +32404,10 @@ async function G(e) {
 	}] : e.lines;
 	ie(t.addWorksheet("成本", n), e, i, !0);
 	let a = t.addWorksheet("报价", n), o = ie(a, e, i, !1);
-	return ae(t.addWorksheet("报价2", n), e, i, a, o), W(t.addWorksheet("成本明细", n), e), t.xlsx.writeBuffer();
+	return ae(t.addWorksheet("报价2", n), e, i, a, o), G(t.addWorksheet("成本明细", n), e), t.xlsx.writeBuffer();
 }
-function oe(e) {
+function q(e) {
 	let t = (e) => e.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_").trim().replace(/[. ]+$/g, "");
 	return `${t(e.code)}_${t(e.customer).slice(0, 90) || "客户"}_双报价单.xlsx`;
 }
-export { G as buildQuoteExcel, oe as quoteExcelFilename, v as readQuoteGridWorkbook, y as writeQuoteGridWorkbook };
+export { K as buildQuoteExcel, oe as buildQuoteTemplate, q as quoteExcelFilename, v as readQuoteGridWorkbook, y as writeQuoteGridWorkbook };

@@ -92,6 +92,29 @@ class ProfileTests(unittest.TestCase):
         self.assertNotIn("confirmedMounts",item)
         self.assertTrue(reviews.index(self.db,COMPANY)["box"][LEFT]["blocked"])
 
+    def test_library_audit_keeps_box_placements_without_a_fastening_pattern(self):
+        # A3 304 and both standard A4 boxes have a position but no drilling pattern.
+        codes = ("JN-ATT-010-SS", "JN-ATT-011", "JN-ATT-011-SS")
+        with self.db:
+            for code in codes:
+                item = dict(code=code, modelCode=code, name=code, category="test", specification="test",
+                            unit="件", measure="piece", selectable=True, mesh=True, version=1, asset="box-v1")
+                self.db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,?,?,?,?,?)",
+                                (COMPANY, code, "accessory", json.dumps(item), "8", "参考价", "", 1, 0))
+                self.db.execute("INSERT INTO material_assignments VALUES (?,?,NULL,?,1)", (COMPANY, code, '["AE"]'))
+        before = self.db.total_changes
+        report = self.fx.trial(dict(operation="libraryAudit"))
+        for code in codes:
+            for scope in (LEFT, RIGHT):
+                row = next(r for r in report["rows"] if r["id"] == code and r["scope"] == scope)
+                self.assertEqual(row["status"], "规则一致")
+                self.assertEqual(len(row["samples"]), 2)
+                self.assertTrue(all(len(s["instances"]) == s["qty"] == 1 for s in row["samples"]))
+                sheet = self.fx.trial(self.fx.source.request(code, scope))
+                self.assertFalse(sheet.get("reviewView"))
+                self.assertNotIn("fixingPlan", sheet)
+        self.assertEqual(self.db.total_changes, before)
+
     def test_read_only_report_and_unmodeled(self):
         before=self.db.total_changes
         report=self.fx.trial(dict(operation="libraryAudit"))

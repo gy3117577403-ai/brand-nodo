@@ -1,16 +1,32 @@
 """Order fulfillment ledger. All mutations share order_work's transaction, nonce and version."""
-from datetime import date
+from dataclasses import replace
+from datetime import date, datetime
 from decimal import Decimal
+import json
 import re
 import uuid
 
 from quote_flow import required_text
-from contracts import review_allows_signing
+from contracts import review_allows_signing, review_document
 from staff_access import Policy, Resource
 import staff_business
 from workspace_common import need, string
 
-STEPS = ("下料", "折弯", "焊接", "装配")
+STEPS = ("下料折弯", "焊接", "喷涂", "装配")
+LEGACY_STEPS = ("下料", "折弯", "焊接", "装配")
+ARRIVAL_STATES = ("未到货", "已到货", "到货异常")
+
+
+def process_steps(production):
+    if production.get("processVersion") == 2 or production.get("state") in (None, "planning", "waiting"):
+        return STEPS
+    return LEGACY_STEPS
+
+
+def stock_ready(c):
+    production = c.data.get("production", {})
+    return production.get("state") == "qualified" and (
+        production.get("processVersion") != 2 or bool(production.get("stockedOn")))
 ROLES = {"factory": "生产", "inspector": "质检", "dispatcher": "发货"}
 SCALE = 1_000_000
 
@@ -86,6 +102,10 @@ def totals(c):
     return lines, allocations
 
 
+def has_shipped(c):
+    return bool(c.data.get("shipments") or c.data.get("delivered"))
+
+
 def shipping_complete(c, lines=None):
     if c.data.get("delivered"):
         return True
@@ -117,8 +137,8 @@ def quantities(c, data, limits):
     return result
 
 
-def event(c, stage, title, note="", changes=None):
-    c.event(title, note, changes=changes)
+def event(c, stage, title, note="", changes=None, *, system=False):
+    c.event(title, note, changes=changes, system=system)
     c.data["events"][0]["stage"] = stage
 
 
@@ -138,9 +158,9 @@ def plan(c, data):
     limits = [line["ordered"] - line["planned"] + (old["parts"].get(str(i), 0) if old else 0)
               for i, line in enumerate(lines)]
     parts = quantities(c, data, limits)
-    new = dict(due=day(data.get("due"), "计划交期", c.values.get("due")),
+    new = dict(due=day(data.get("due"), "计划发货日期", c.values.get("due")),
                address=required_text(data.get("address"), 300, "收货地址"),
-               contact=required_text(data.get("contact"), 150, "收货人及电话"),
+               contact=required_text(data.get("contact"), 150, "收货人及联系方式"),
                parts=parts, updated=c.now, by=c.actor.name)
     if old:
         reason = required_text(data.get("note"), 1500, "调整原因")
@@ -150,7 +170,7 @@ def plan(c, data):
         need(not any(s["plan"] == ref and set(s["parts"]) - set(parts)
                      for s in w.get("shipments", [])), "已有发货履历的产品不能移出本批。")
         changes = [[label, old[k], new[k]] for k, label in (
-            ("due", "计划交期"), ("contact", "收货人"), ("address", "收货地址")) if new[k] != old[k]]
+            ("due", "计划发货日期"), ("contact", "收货人及联系方式"), ("address", "收货地址")) if new[k] != old[k]]
         changes.extend([f"第 {i+1} 项", quantity(old["parts"].get(str(i), 0)), quantity(parts.get(str(i), 0))]
                        for i in range(len(lines)) if old["parts"].get(str(i)) != parts.get(str(i)))
         need(changes, "计划没有调整。")
@@ -173,9 +193,23 @@ def ship(c, data, today):
     boxes = string(data.get("boxes"), 8)
     need(re.fullmatch("[1-9][0-9]{0,7}", boxes), "请填写有效的包装件数。")
     sent = day(data.get("sent"), "发货日期", today)
-    need(sent >= c.data["production"]["qualifiedOn"], "发货日期不能早于质检通过日期。")
+    loading_at = string(data.get("loadingAt"), 16)
+    if loading_at:
+        try:
+            valid_time = datetime.fromisoformat(loading_at).isoformat(timespec="minutes") == loading_at
+        except ValueError:
+            valid_time = False
+        need(valid_time, "请填写有效的装车日期和时间。")
+    slip.update(supplier=string(data.get("supplier"), 160), shippingContent=string(data.get("shippingContent"), 200),
+                dispatchAddress=string(data.get("dispatchAddress"), 240), dispatchContact=string(data.get("dispatchContact"), 160),
+                shippingRequirements=string(data.get("shippingRequirements"), 1500), loadingAt=loading_at)
+    production = c.data["production"]
+    need(stock_ready(c), "请先登记成品实际入库。")
+    need(sent >= (production.get("stockedOn") or production["qualifiedOn"]), "发货日期不能早于入库日期。")
+    if production.get("processVersion") == 2:
+        need(slip["waybill"], "请填写物流单号。")
     slip.update(id=key("FH"), plan=batch["id"], parts=parts, boxes=int(boxes), sent=sent,
-                address=batch["address"], contact=batch["contact"], by=c.actor.name,
+                address=batch["address"], contact=batch["contact"], by=c.actor.name, arrivalStatus=ARRIVAL_STATES[0],
                 at=c.now, file=attachment(c, data, "交付资料"), receipts=[], note=string(data.get("note"), 1500))
     w.setdefault("shipments", []).append(slip)
     event(c, "交付", "登记发货 · " + slip["id"], batch["id"] + " · " + sent + " · " + slip["waybill"])
@@ -185,6 +219,41 @@ def ship(c, data, today):
 
 OPERATOR_RIGHTS = {"factory": ("生产管理", "生产"), "inspector": ("质量管理", "检验"),
                    "dispatcher": ("发货管理", "发货")}
+
+
+QUEUE_RIGHTS = {"technicalDispatcher": ("技术交接", "分配"), "technicalReviewer": ("技术交接", "审核"), "planner": ("生产管理", "排产"), **OPERATOR_RIGHTS}
+QUEUE_STAGE = {"planner": "planning", "factory": "waiting", "inspector": "quality", "dispatcher": "qualified"}
+
+
+def role_resource(c, key):
+    menu, _ = QUEUE_RIGHTS[key]
+    if c.data.get("operators", {}).get(key) == c.actor.id:
+        return staff_business.order_resource(c, menu)
+    return staff_business.department_task_resource(c, menu)
+
+
+def department_grants(c, key):
+    policy = getattr(c.db, "staff_policy", None)
+    if policy:
+        target = role_resource(c, key)
+        if not target:
+            return False
+        if key == "technicalReviewer":
+            authors = {t["person"] for t in c.data.get("tasks", []) if t["type"] == "handoff"}
+            target = replace(target, author=min(authors - {""}, default=c.owner))
+        roles = policy.grants(*QUEUE_RIGHTS[key], target)
+        return bool(roles) and (key != "planner" or bool(policy.grants("生产管理", "生产", target)))
+    return c.actor.username in getattr(c.db, "preview_fulfillment", {}).get(key, ())
+
+
+def route_to_production(c):
+    w = c.data
+    if (not c.local or not c.team or w.get("phase") != "done" or w.get("production") or shipping_complete(c)
+            or w.get("technicalApproval", {}).get("state") != "approved"):
+        return False
+    w.update(production={"state": "planning", "steps": [], "processVersion": 2}, automaticFulfillment=True)
+    event(c, "生产", "自动转入生产排期", system=True)
+    return True
 
 
 def operator_grants(c):
@@ -200,54 +269,131 @@ def operator_grants(c):
     policy = Policy(actor.id, c.company, "", actor.team, roles)
     record = Resource(c.owner, "", c.team, tuple(operators.values()), "", c.company)
     bound = getattr(c.db, "staff_policy", None)
-    return {key: actor.id for key in roles if policy.grants(*OPERATOR_RIGHTS[key], record)
-            and (not bound or bound.grants(*OPERATOR_RIGHTS[key],
-                                           staff_business.order_resource(c, OPERATOR_RIGHTS[key][0])))}
+    grants = {key: actor.id for key in roles if policy.grants(*OPERATOR_RIGHTS[key], record)
+              and (not bound or bound.grants(*OPERATOR_RIGHTS[key],
+                                             staff_business.order_resource(c, OPERATOR_RIGHTS[key][0])))}
+    if c.local and c.phase == "technicalReview" and any(
+            task["type"] == "handoff" and task.get("person") == actor.id for task in c.data.get("tasks", [])):
+        return grants
+    if c.local and c.phase == "technicalReview" and department_grants(c, "technicalReviewer"):
+        grants["technicalReviewer"] = actor.id
+    if c.data.get("automaticFulfillment") and not shipping_complete(c):
+        state = c.data.get("production", {}).get("state")
+        for key, available in QUEUE_STAGE.items():
+            if state == available and not operators.get(key) and department_grants(c, key):
+                grants[key] = actor.id
+    return grants
 
 
 def member(c):
     return bool(operator_grants(c))
 
 
+def derived_latest_start(due, start, end):
+    if due and start and end:
+        duration = (date.fromisoformat(end) - date.fromisoformat(start)).days
+        return plus(due, -duration)
+    return ""
+
+
+def production_plan_fields(c, p, data, start, end):
+    priority = string(data.get("priority") or p.get("priority") or "正常", 10)
+    need(priority in ("加急", "正常"), "请选择有效的排产优先级。")
+    ready = day(data.get("materialReadyOn") or p.get("materialReadyOn"), "预计齐套日期")
+    due = c.values.get("due")
+    saved_manual = p.get("latestStart") if p.get("latestStartManual") is not False else ""
+    manual_latest = data.get("latestStart", saved_manual)
+    missing = string(data.get("missingMaterials"), 1500) if "missingMaterials" in data else "\n".join(p.get("missingMaterials", []))
+    if priority == "加急":
+        required_text(data.get("note"), 1500, "加急或插单原因")
+        revised = day(data.get("promisedDue") or due, "确认后的交货日期")
+        need(end <= revised, "计划完成不能晚于确认后的交货日期。")
+        if revised != due:
+            need(not any(not batch["complete"] and batch["due"] > revised for batch in progress(c)["batches"]),
+                 "存在晚于新交货日期的未发齐批次，请先调整发货安排。")
+            c.data.setdefault("fields", {})["due"] = revised
+            c.values["due"] = revised
+            event(c, "生产", "加急排产同步交货日期", string(data.get("note"), 1500), [["交货日期", due or "", revised]])
+    if p.get("start") and p["start"] != start:
+        p.pop("materialVerifiedAt", None)
+    due = c.values.get("due")
+    latest = day(manual_latest, "最晚开工日期", due) if manual_latest else derived_latest_start(due, start, end)
+    p.update(priority=priority, materialReadyOn=ready, latestStart=latest, latestStartManual=bool(manual_latest),
+             missingMaterials=list(dict.fromkeys(line.strip() for line in missing.splitlines() if line.strip())))
+
+
 def production(c, action, data, today):
     w, who = c.data, c.actor
     p = w.setdefault("production", {})
-    if action == "delegate":
+    if action == "scheduleProduction":
+        start, end = day(data.get("start"), "计划开工日期"), day(data.get("end"), "计划完成")
+        need(start <= end, "计划完成不能早于开始。")
+        production_plan_fields(c, p, data, start, end)
+        p.update(start=start, end=end, state="waiting", processVersion=2)
+        w.setdefault("operators", {})["planner"] = who.id
+        event(c, "生产", "保存生产排期", string(data.get("note"), 1500),
+              [["计划开工日期", "", start], ["计划完成", "", end]])
+    elif action == "recordMaterials":
+        ready = day(data.get("materialReadyOn"), "预计齐套日期")
+        missing = string(data.get("missingMaterials"), 1500)
+        p.update(materialReadyOn=ready, missingMaterials=list(dict.fromkeys(
+            line.strip() for line in missing.splitlines() if line.strip())))
+        p.pop("materialVerifiedAt", None)
+        event(c, "生产", "更新齐套评估", ready + (" · " + missing if missing else ""))
+    elif action == "delegate":
         roles = {role: required_text(data.get(role), 100, label + "经办人") for role, label in ROLES.items()}
         need(all(pid in c.people and c.people[pid].team == c.team and
                  c.people[pid].role in ("sales", "engineering", "admin") for pid in roles.values()),
              "请选择本组在岗人员。", 403)
-        start, end = day(data.get("start"), "计划开始"), day(data.get("end"), "计划完成")
+        start, end = day(data.get("start"), "计划开工日期"), day(data.get("end"), "计划完成")
         need(start <= end, "计划完成不能早于开始。")
         changes = [[ROLES[k], c.name(w.get("operators", {}).get(k, "")), c.name(v)]
                    for k, v in roles.items() if w.get("operators", {}).get(k) != v]
-        changes += [[label, p.get(k, ""), v] for k, v, label in (("start", start, "计划开始"), ("end", end, "计划完成"))
+        changes += [[label, p.get(k, ""), v] for k, v, label in (("start", start, "计划开工日期"), ("end", end, "计划完成"))
                     if p.get(k) != v]
         need(changes, "没有变更。")
         note = string(data.get("note"), 1500)
         need(not w.get("operators") or note, "请填写调整原因。")
-        w["operators"] = roles
+        if p.get("state") in (None, "planning", "waiting"):
+            production_plan_fields(c, p, data, start, end)
+            p["processVersion"] = 2
+        w.setdefault("operators", {}).update(roles)
         p.update(start=start, end=end)
-        p.setdefault("state", "waiting")
+        if p.get("state") in (None, "planning"):
+            p["state"] = "waiting"
         p.setdefault("steps", [])
-        event(c, "生产", "指派履约经办人", note, changes)
+        event(c, "生产", "调整履约分工与计划", note, changes)
     elif action == "receiveProduction":
+        need(data.get("materialVerified") == "yes", "请先复核实物物料已到位。")
+        p.update(processVersion=2, materialVerifiedAt=c.now, materialVerifiedBy=who.name, missingMaterials=[])
+        w.setdefault("operators", {}).setdefault("factory", who.id)
         p.update(state="working", started=c.now, receiver=who.name, stepStart=c.now)
         event(c, "生产", "接收生产任务", string(data.get("note"), 1500))
+    elif action == "recordCoatingDispatch":
+        p["coatingDispatchedAt"] = c.now
+        event(c, "生产", "登记喷涂送出", string(data.get("note"), 1500))
     elif action == "step":
         note = string(data.get("note"), 1500)
         need(p["end"] >= today or note, "请说明延期原因。")
-        step = STEPS[len(p["steps"])]
+        sequence = process_steps(p)
+        step = sequence[len(p["steps"])]
         need(data.get("step") == step, "当前工序已变化，请刷新。", 409)
         p["steps"].append(dict(label=step, started=p["stepStart"], at=c.now, name=who.name, note=note))
         p["stepStart"] = c.now
-        if len(p["steps"]) == len(STEPS):
+        if len(p["steps"]) == len(sequence):
             p.update(state="quality", finished=c.now)
         event(c, "生产", "完成" + step, note)
     elif action == "receiveQuality":
+        w.setdefault("operators", {}).setdefault("inspector", who.id)
         p.update(qualityStarted=c.now, qualityReceiver=who.name)
         event(c, "质量", "接收质检任务", string(data.get("note"), 1500))
+    elif action == "stock":
+        when = day(data.get("stockedOn"), "实际入库日期", today)
+        need(when >= p["qualifiedOn"], "实际入库日期不能早于质检通过日期。")
+        p.update(stockedOn=when, stockedAt=c.now, stockedBy=who.name)
+        event(c, "入库", "登记成品入库", when)
     else:
+        w.setdefault("operators", {}).setdefault("inspector", who.id)
         note = required_text(data.get("note"), 1500, "检验结论")
         evidence = attachment(c, data, "交付资料")
         p.setdefault("inspections", []).append(dict(by=who.name, at=c.now, file=evidence,
@@ -258,13 +404,16 @@ def production(c, action, data, today):
             p.pop("reworkNote", None)
             p.update(state="qualified", qualifiedOn=today, qualified=c.now, inspector=who.name)
         else:
-            need(data.get("result") == "退回返工" and data.get("step") in STEPS, "请选择返工工序。")
-            pos = STEPS.index(data["step"])
+            sequence = process_steps(p)
+            need(data.get("result") == "退回返工" and data.get("step") in sequence, "请选择返工工序。")
+            pos = sequence.index(data["step"])
+            if "喷涂" in sequence and pos <= sequence.index("喷涂"):
+                p.pop("coatingDispatchedAt", None)
             p.update(state="working", steps=p["steps"][:pos], stepStart=c.now)
             p.pop("finished", None)
             p.pop("qualityStarted", None)
             p.pop("qualityReceiver", None)
-            note = "从" + STEPS[pos] + "返工 · " + note
+            note = "从" + sequence[pos] + "返工 · " + note
             p["reworkNote"] = note
         event(c, "质量", "检验" + data["result"], note)
 
@@ -277,64 +426,103 @@ def stage(c):
     if shipping_complete(c):
         return "closed", "全部发货", ""
     if not state:
-        return "technical", "技术处理完成", ""
+        label = "待技术主管审核图纸" if c.phase == "technicalReview" else "技术处理完成"
+        return "technical", label, ""
+    if state == "planning":
+        return "production", "待安排生产计划", ""
     if state == "waiting":
-        return "production", "待生产接收", ops["factory"]
+        return "production", "待生产接收", ops.get("factory", "")
     if state == "working":
-        return "production", STEPS[len(p["steps"])] + "中", ops["factory"]
+        return "production", process_steps(p)[len(p["steps"])] + "中", ops["factory"]
     if state == "quality":
-        return "quality", "质检中" if p.get("qualityStarted") else "待接收质检", ops["inspector"]
-    _, allocations = totals(c)
-    ready = any(x["sent"] < x["planned"] for x in allocations.values())
-    return "delivery", "待发货", ops.get("dispatcher", c.assignee) if ready else c.assignee
+        return "quality", "质检中" if p.get("qualityStarted") else "待接收质检", ops.get("inspector", "")
+    if state == "qualified" and not stock_ready(c):
+        return "quality", "待入库", ops.get("inspector", "")
+    return "delivery", "待发货", ops.get("dispatcher", "") if w.get("automaticFulfillment") else ops.get("dispatcher", c.assignee)
 
 
-PRODUCTION = {"delegate", "receiveProduction", "step", "receiveQuality", "inspect"}
-DELIVERY = {"plan", "ship"}
+DRAWING_REVIEW = {"approveDrawings", "returnDrawings"}
+PRODUCTION = {"delegate", "scheduleProduction", "recordMaterials", "receiveProduction", "recordCoatingDispatch",
+              "step", "receiveQuality", "inspect", "stock", *DRAWING_REVIEW}
+DELIVERY = {"plan", "ship", "recordArrival"}
 COMMERCIAL = {"signContract", "installment", "payment", "invoice", "reverse", "complaint", "caseStep", "caseEvidence"}
 
 
 def actions(c):
     w, who = c.data, c.actor.id
     result = []
+    if (not c.source.get("cancelled") and w.get("shipments") and (
+            operator_grants(c).get("dispatcher") == who or
+            (c.editor and c.actor.role == "sales" and c.permits("发货管理", "发货")))):
+        result.append("recordArrival")
     if not c.active:
         if c.source.get("stage") == "closed" and not c.source["cancelled"] and c.editor and c.actor.role == "sales":
-            return commercial_actions(c)
+            return [*result, *commercial_actions(c)]
         return result
     if c.editor and c.actor.role == "sales":
         result.extend(commercial_actions(c))
     if not c.local or shipping_complete(c) or w.get("change") or w.get("externalChanges"):
         return result
-    if c.phase in ("approved", "working", "done") and c.editor and c.actor.role == "sales" and item_limits(c):
+    if c.phase in ("approved", "working", "technicalReview", "done") and c.editor and c.actor.role == "sales" and item_limits(c) and c.permits("订单管理", "编辑"):
         result.append("plan")
+    if c.phase == "technicalReview" and operator_grants(c).get("technicalReviewer") == who:
+        result.extend(("approveDrawings", "returnDrawings"))
     if c.phase != "done":
         return result
     if c.actor.role == "sales" and c.permits("订单管理", "指派"):
         result.append("delegate")
     roles = operator_grants(c)
     state = w.get("production", {}).get("state")
+    if roles.get("planner") == who and state in ("planning", "waiting"):
+        result.extend(("scheduleProduction", "recordMaterials"))
     if roles.get("factory") == who and state in ("waiting", "working"):
         result.append("receiveProduction" if state == "waiting" else "step")
+        if state == "working":
+            production = w["production"]
+            current = len(production["steps"])
+            if process_steps(production)[current:current + 1] == ("喷涂",) and not production.get("coatingDispatchedAt"):
+                result.append("recordCoatingDispatch")
     if roles.get("inspector") == who and state == "quality":
         if not w["production"].get("qualityStarted"):
             result.append("receiveQuality")
         result.append("inspect")
-    if state == "qualified":
+    if state == "qualified" and not w["production"].get("stockedOn") and (
+            roles.get("inspector") == who or roles.get("dispatcher") == who):
+        result.append("stock")
+    if stock_ready(c):
         _, allocations = totals(c)
-        if roles.get("dispatcher") == who and any(a["sent"] < a["planned"] for a in allocations.values()):
-            result.append("ship")
+        if roles.get("dispatcher") == who:
+            if "plan" not in result and item_limits(c) and not (getattr(c.db, "staff_policy", None)
+                    and not c.db.staff_policy.grants("发货管理", "备货", role_resource(c, "dispatcher"))):
+                result.append("plan")
+            if any(a["sent"] < a["planned"] for a in allocations.values()):
+                result.append("ship")
     return result
 
 
 def act(c, action, data):
     from order_work import today
     need(action in actions(c), "当前账号或履约进度不允许此操作，请刷新核对。", 403)
-    if action in PRODUCTION:
+    if action in DRAWING_REVIEW:
+        from order_work import review_technical_drawings
+        review_technical_drawings(c, data, action == "approveDrawings")
+    elif action in PRODUCTION:
         production(c, action, data, today())
     elif action == "plan":
         plan(c, data)
     elif action == "ship":
+        c.data.setdefault("operators", {}).setdefault("dispatcher", c.actor.id)
         ship(c, data, today())
+    elif action == "recordArrival":
+        slip = find(c.data.get("shipments", []), data.get("ref"), "发货单")
+        status = string(data.get("arrivalStatus"), 20)
+        need(status in ARRIVAL_STATES, "请选择有效的到货状态。")
+        note = string(data.get("note"), 1500)
+        need(status != "到货异常" or note, "请填写到货异常说明。")
+        arrived = day(data.get("arrivedOn"), "实际到货日", today()) if status == "已到货" else None
+        need(not arrived or arrived >= slip["sent"], "到货日期不能早于发货日期。")
+        slip.update(arrivalStatus=status, arrivedOn=arrived, arrivalNote=note, arrivalUpdatedAt=c.now)
+        event(c, "交付", "更新到货状态 · " + slip["id"], status + (" · " + note if note else ""))
     else:
         commercial(c, action, data, today())
 
@@ -349,8 +537,9 @@ def progress(c):
     shipments = w.get("shipments", [])
     filters = []
     complete = shipping_complete(c, lines)
-    delivery = dict(batches=batches, shipments=shipments, items=lines, scale=SCALE, filters=filters, complete=complete)
-    if lines and (batches or c.phase in ("approved", "working", "done")):
+    delivery = dict(batches=batches, shipments=shipments, items=lines, scale=SCALE, filters=filters,
+                    complete=complete, hasShipped=has_shipped(c))
+    if lines and (batches or c.phase in ("approved", "working", "technicalReview", "done")):
         if len({line["unit"] for line in c.lines}) == 1:
             delivery.update(shipped=quantity(sum(x["sent"] for x in lines)),
                             received=quantity(sum(x["accepted"] for x in lines)))
@@ -363,7 +552,7 @@ def progress(c):
         if not complete:
             if any(x["planned"] < x["ordered"] for x in lines):
                 filters.append("plan")
-            if w.get("production", {}).get("state") == "qualified":
+            if stock_ready(c):
                 filters.append("ship")
             if shipments and any(x["sent"] < x["ordered"] for x in lines):
                 filters.append("partial")
@@ -371,6 +560,21 @@ def progress(c):
         filters.clear()
         delivery["status"] = "变更处理中"
     return delivery
+
+
+def production_files(c, grants=None):
+    if not c.active:
+        return []
+    state = c.data.get("production", {}).get("state")
+    accepted = {"planning": "planner", "waiting": "factory", "working": "factory", "quality": "inspector"}
+    roles = operator_grants(c) if grants is None else grants
+    key = "technicalReviewer" if c.phase == "technicalReview" else accepted.get(state)
+    if key not in roles:
+        return []
+    ids = {file for task in c.data.get("tasks", []) if task["type"] == "handoff" and task["state"] == "done"
+           for file in task["files"]}
+    return [{"id": file["id"], "name": file["name"]} for file in c.data.get("files", [])
+            if file["id"] in ids and file["current"] and file["category"] == "技术资料"]
 
 
 def assigned(db, company, actor):
@@ -390,21 +594,37 @@ def assigned(db, company, actor):
         d = progress(c) if shipping else {}
         if shipping:
             d["shipments"] = [{k: s[k] for k in ("id", "parts", "plan", "sent", "carrier",
-                               "plate", "driver", "waybill", "boxes", "address", "contact", "by", "note")
-                               if not getattr(db, "staff_policy", None) or k not in ("contact", "address", "note")}
+                               "plate", "driver", "waybill", "boxes", "address", "contact", "by", "note",
+                               "arrivalStatus", "arrivedOn", "arrivalNote", "supplier", "shippingContent",
+                               "dispatchAddress", "dispatchContact", "shippingRequirements", "loadingAt") if k in s
+                               if not getattr(db, "staff_policy", None) or k not in
+                               ("contact", "address", "note", "dispatchContact", "shippingRequirements")}
                               for s in d["shipments"]]
-        p = w["production"]
+        p = w.get("production", {})
+        drawing_deadlines = [task.get("drawingDeadline") or task["deadline"] for task in w.get("tasks", [])
+                             if task["type"] == "handoff" and task.get("deadline")]
+        stage_code, label, owner = stage(c)
+        stage_ops = {"technical": DRAWING_REVIEW, "production": {"scheduleProduction", "recordMaterials", "receiveProduction", "recordCoatingDispatch", "step"},
+                     "quality": {"receiveQuality", "inspect", "stock"}, "delivery": {"plan", "ship", "recordArrival"},
+                     "closed": {"recordArrival"}}
+        ops = stage_ops.get(stage_code, set()) if stage_code not in ("delivery", "closed") or shipping else set()
         results.append(dict(id=c.id, name=c.values["name"], due=c.values.get("due"),
-                       currentNode=stage(c)[1], delivery=d, batchesAllowed=c.values.get("batchesAllowed"),
+                       stage=stage_code, currentNode=label, currentOwner=owner,
+                       updated=(w.get("events") or [{}])[0].get("at"),
+                       delivery=d, batchesAllowed=c.values.get("batchesAllowed"),
                        customer=c.values["customer"] if shipping else "",
                        lines=[{k: line.get(k) for k in ("name", "specification", "unit", "quantity", "drawingVersion")}
                               for line in c.lines],
-                       work=dict(actor=actor.id, version=c.version, production={k: p[k] for k in
-                                 ("start", "end", "state", "steps", "started", "receiver", "stepStart", "finished",
+                       work=dict(actor=actor.id, version=c.version, technicalFiles=production_files(c, grants),
+                                 technicalApproval=w.get("technicalApproval"), drawingDeadline=min(drawing_deadlines, default=""),
+                                 production={**{k: p[k] for k in
+                                 ("start", "end", "state", "steps", "started", "receiver", "stepStart", "finished", "coatingDispatchedAt",
                                   "qualifiedOn", "qualified", "inspector", "reworkNote", "qualityStarted",
-                                  "qualityReceiver") if k in p},
-                                 roles=[label for k, label in ROLES.items() if k in grants],
-                                 ops=[a for a in actions(c) if a in ("receiveProduction", "step", "receiveQuality", "inspect", "ship")])))
+                                  "qualityReceiver", "processVersion", "priority", "latestStart", "latestStartManual", "materialReadyOn",
+                                  "missingMaterials", "materialVerifiedAt", "stockedOn", "stockedAt", "stockedBy") if k in p},
+                                  "stepNames": process_steps(p)},
+                                 roles=[label for k, label in {"technicalReviewer": "图纸审核", "planner": "生产排期", **ROLES}.items() if k in grants],
+                                 ops=[a for a in actions(c) if a in ops])))
     return {"orders": results}
 
 
@@ -420,7 +640,13 @@ def cents(data):
     return int(Decimal(raw) * 100)
 
 
+def collection_status(received, expected):
+    return "已收齐" if received >= expected else "部分收款" if received else "未收款"
+
+
 def financial(c):
+    from order_work import today
+
     limit = amount_limit(c)
     if limit is None or limit <= 0:
         return None
@@ -429,29 +655,48 @@ def financial(c):
     payments = sorted((x for x in live if x["kind"] == "payment"), key=lambda x: x["date"])
     paid = sum(x["cents"] for x in payments)
     billed = sum(x["cents"] for x in live if x["kind"] == "invoice")
+    receipts = []
+    received_cents = 0
+    for payment in payments:
+        end = received_cents + payment["cents"]
+        receipts.append((received_cents, end, payment))
+        received_cents = end
     periods = []
     consumed = 0
+    as_of = date.fromisoformat(today())
     for row in sorted(w.get("periods", []), key=lambda x: x["due"]):
         n = row["cents"]
-        applied = min(max(paid-consumed, 0), n)
+        started = consumed
         consumed += n
-        paid_on = ""
-        if applied == n:
-            balance = 0
-            for entry in payments:
-                balance += entry["cents"]
-                if balance >= consumed:
-                    paid_on = entry["date"]
-                    break
-        periods.append({**row, "status": "已回款" if applied == n else "部分回款" if applied else "未回款",
-                        "amount": n/100, "received": applied/100, "paidOn": paid_on,
+        applied = min(max(paid-started, 0), n)
+        allocated = [entry for first, end, entry in receipts if first < consumed and end > started]
+        latest = allocated[-1]["date"] if allocated else ""
+        overdue_days = max(0, (as_of - date.fromisoformat(row["due"])).days) if applied < n and row.get("due") else 0
+        reconciliation = row.get("reconciliation")
+        receipt_ids = [entry["id"] for entry in allocated]
+        verified = reconciliation and reconciliation.get("received") == applied/100 and reconciliation.get("receiptIds") == receipt_ids
+        reconciliation_status = ("已核对" if verified else "待复核") if reconciliation else row.get("reconciliationStatus", "未核对")
+        periods.append({**row, "reconciliationStatus": reconciliation_status, "status": "已回款" if applied == n else "部分回款" if applied else "未回款",
+                        "amount": n/100, "received": applied/100, "paidOn": latest if applied == n else "",
+                        "receiptIds": receipt_ids, "latestReceiptOn": latest,
+                        "receiptNumbers": list(dict.fromkeys(entry["number"] for entry in allocated if entry.get("number"))),
+                        "collectionStatus": collection_status(applied, n),
+                        "overdueStatus": "已逾期" if overdue_days else "未逾期" if row.get("due") or applied >= n else None,
+                        "overdueDays": overdue_days,
                         "ratio": f"{100*n/limit:.1f}%", "unpaid": n-applied})
+    unallocated = [{"id": entry["id"], "number": entry["number"], "date": entry["date"],
+                    "cents": end-max(consumed, first)}
+                   for first, end, entry in receipts if end > consumed]
     due = next((x["due"] for x in periods if x["unpaid"]), "")
+    overdue = any(row["overdueDays"] for row in periods)
     return dict(id=c.id, orderId=c.id, owner=c.owner, ownerName=c.name(c.owner),
-                project=c.values["name"], customer=c.values["customer"], customerId=c.customer_id, payments=periods,
+                project=c.values["name"], customer=c.values["customer"], customerId=c.customer_id, payments=periods, unallocatedReceipts=unallocated,
                 plannedAmount=limit/100, receivedAmount=paid/100, invoicedAmount=billed/100,
                 available=limit-consumed, due=due, paid=paid, billed=billed, total=limit,
-                invoiceStatus="已开票" if limit == billed else "部分开票" if billed else "待开票",
+                invoiceStatus="已开票" if billed >= limit else "待开票",
+                paymentStatus="已回款" if paid >= limit else "部分回款" if paid else "未回款",
+                collectionStatus=collection_status(paid, limit),
+                overdueStatus="已逾期" if overdue else "未逾期" if due or paid >= limit else None,
                 paymentTerms=c.values.get("contract", {}).get("payment", ""))
 
 
@@ -474,7 +719,13 @@ def commercial_actions(c):
             result.append("installment")
         if c.active and f["paid"] < f["total"] and c.permits("回款与开票", "登记回款"):
             result.append("payment")
-        if f["billed"] < f["total"] and c.permits("回款与开票", "登记开票"):
+        from order_work import current_invoice_approval
+        approval = current_invoice_approval(c, f)
+        invoice_ready = c.source.get("stage") == "closed" or (
+            has_shipped(c) if approval else shipping_complete(c)
+        )
+        if (invoice_ready and f["billed"] < f["total"] and (not approval or approval["state"] == "approved")
+                and c.permits("回款与开票", "登记开票")):
             result.append("invoice")
         if c.permits("回款与开票", "冲正") and any(
                 not r.get("reversal") and (c.active or r["kind"] == "invoice") for r in c.data.get("entries", [])):
@@ -491,7 +742,75 @@ def verification_people(c):
            for role, department in ROLES.items()
            if (person := operators.get(role)) in c.people and c.people[person].team == c.team},
     }
+    finance_people = {entry.get("actor") for entry in c.data.get("entries", [])
+                      if entry.get("kind") in ("invoice", "payment")}
+    departments["财务"] = [{"id": p.id, "name": p.name} for p in c.people.values()
+                          if p.id in finance_people and p.team == c.team]
     return {department: people for department, people in departments.items() if people}
+
+
+COPY_DEPARTMENTS = ("销售", "技术", "生产", "质检", "发货", "财务")
+DEPARTMENT_ALIASES = {"工厂": "生产", "质量": "质检", "交付": "发货"}
+ORDER_STAGE_DEPARTMENTS = {"sales": "销售", "technical": "技术", "production": "生产",
+                           "quality": "质检", "delivery": "发货"}
+
+
+def complaint_department(value):
+    return DEPARTMENT_ALIASES.get(value, value)
+
+
+def close_copy(c, department, registrar):
+    departments = {}
+    def include(name, person):
+        name = complaint_department(name)
+        if name not in COPY_DEPARTMENTS:
+            return
+        people = departments.setdefault(name, set())
+        if person in c.people and (c.people[person].team == c.team or person == c.owner):
+            people.add(person)
+
+    include("销售", c.owner)
+    include("销售", registrar)
+    include(department, c.actor.id)
+    for entry in c.data.get("events", []):
+        include(entry.get("stage"), entry.get("actor"))
+    for task in c.data.get("tasks", []):
+        if task.get("state") != "waiting":
+            include("生产" if task.get("department") == "工厂" else "技术", task.get("person"))
+    include(ORDER_STAGE_DEPARTMENTS.get(c.source.get("stage")), c.source.get("currentOwner"))
+    production = c.data.get("production") or {}
+    for role, people_worked in (
+        ("factory", production.get("started") or production.get("steps")),
+        ("inspector", production.get("qualityStarted") or production.get("inspections")),
+        ("dispatcher", c.data.get("shipments")),
+    ):
+        if people_worked:
+            include(ROLES[role], c.data.get("operators", {}).get(role))
+
+    for entry in c.data.get("entries", []):
+        if entry.get("kind") in ("invoice", "payment"):
+            include("财务", entry.get("actor"))
+
+    return {"departments": [name for name in COPY_DEPARTMENTS if name in departments],
+            "recipients": sorted(set().union(*departments.values()))}
+
+
+def case_notices(db, company, actor):
+    rows = db.execute("""
+        SELECT json_extract(item.value,'$.id') AS id, w.number AS number,
+               json_extract(item.value,'$.verificationResult.at') AS closed_at,
+               json_extract(item.value,'$.verification.department') AS department,
+               json_extract(item.value,'$.closeCopy.departments') AS departments
+        FROM order_work w, json_each(w.document,'$.cases') AS item
+        WHERE w.company=? AND json_extract(item.value,'$.status')='已关闭'
+          AND EXISTS (SELECT 1 FROM json_each(item.value,'$.closeCopy.recipients') WHERE value=?)
+        ORDER BY closed_at DESC, id DESC LIMIT 50
+    """, (company, actor.id))
+    return [dict(id=f"complaint-closed:{row['id']}", title="客诉已结案 · " + row["id"],
+                 description=row["number"] + " · " + row["department"] + "已记录客户确认",
+                 detail="抄送部门　" + "、".join(json.loads(row["departments"] or "[]")),
+                 time=row["closed_at"][:10], updated=row["closed_at"], tone="success")
+            for row in rows]
 
 
 def is_verifier(c, record):
@@ -525,10 +844,16 @@ def verification_inbox(db, company, actor):
                     **{k: record.get(k) for k in ("id", "orderId", "issue", "description", "severity", "due", "openedOn",
                                                   "updated", "status", "verification", "channel", "rootCause",
                                                   "responsibleDepartment", "responsibility", "measures")},
+                    "openedAt": record.get("openedAt") or next(
+                        (item.get("at") for item in c.data.get("events", [])
+                         if item.get("title") == "登记客诉 · " + record["id"]), None),
                     "version": c.version,
                     "materials": files,
                 })
-    return {"tasks": tasks, "managedVersion": digest(managed)}
+    from customer_complaints import inbox
+    customer_cases, customer_tasks = inbox(db, company, actor, people)
+    return {"tasks": tasks + customer_tasks, "customerCases": customer_cases,
+            "managedVersion": digest(managed), "notices": case_notices(db, company, actor)}
 
 
 def verify_case(c, record, data, today):
@@ -538,8 +863,19 @@ def verify_case(c, record, data, today):
     note = required_text(data.get("note"), 1500, "验证说明")
     department = record["verification"]["department"]
     if result == "pass":
-        record.update(status="已关闭", verificationResult=dict(by=c.actor.id, at=c.now, note=note))
-        label = "验证通过，客诉完成"
+        responsible = complaint_department(record.get("responsibleDepartment") or department)
+        need(department == responsible, "请先把结案责任人调整为责任部门人员。", 409)
+        customer_contact = required_text(data.get("confirmedBy"), 100, "客户确认人")
+        confirmation_date = day(data.get("confirmedOn"), "客户确认日期", today)
+        need(confirmation_date >= (record.get("openedOn") or confirmation_date), "客户确认日期不能早于客诉登记日期。")
+        channel = required_text(data.get("confirmedVia"), 50, "客户确认方式")
+        need(channel in ("电话", "邮件", "微信", "书面签收", "其他"), "请选择有效的客户确认方式。")
+        record.update(status="已关闭", owner=c.actor.id, ownerName=c.actor.name, responsibleDepartment=responsible,
+                      verificationResult=dict(by=c.actor.id, at=c.now, note=note,
+                                              customer=dict(contact=customer_contact, date=confirmation_date, channel=channel)),
+                      closeCopy=close_copy(c, department, record.get("registeredBy") or record.get("owner")))
+        label = "客户确认，客诉结案"
+        note = f"客户确认 · {customer_contact} · {confirmation_date} · {channel} · {note}"
     else:
         record["status"] = "处理中"
         record.pop("verification", None)
@@ -554,8 +890,14 @@ def commercial(c, action, data, today):
     if action == "signContract":
         when = day(data.get("date"), "签订日期", today)
         need(note or data.get("content"), "请填写签订依据或上传合同。")
-        w["signature"] = dict(**stamp, date=when, number=c.values["contractNumber"],
-                              file=attachment(c, data, "客户资料"))
+        number = c.values["contractNumber"]
+        file = attachment(c, data, "客户资料")
+        row = c.db.execute("SELECT snapshot FROM contract_documents WHERE company=? AND id=?", (c.company, number)).fetchone()
+        if row:
+            document = json.loads(row["snapshot"])
+            review_document(c.db, c.company, c.actor, {"id": number, "action": "sign", "signedOn": when,
+                "revision": document.get("review", {}).get("revision", 0), "note": note or "已上传双方签章件"})
+        w["signature"] = dict(**stamp, date=when, number=number, file=file)
         event(c, "销售", "确认合同签订 · " + w["signature"]["number"], when + " " + note)
     elif action == "installment":
         value = cents(data)
@@ -567,7 +909,10 @@ def commercial(c, action, data, today):
     elif action in ("payment", "invoice"):
         value = cents(data)
         f = financial(c)
-        need(value <= f["total"] - f["paid" if action == "payment" else "billed"], "登记金额超过本单剩余额度。")
+        if action == "invoice":
+            need(value == f["total"] - f["billed"], "开票金额须等于本单全部未开票金额。")
+        else:
+            need(value <= f["total"] - f["paid"], "登记金额超过本单剩余额度。")
         number = required_text(data.get("number"), 100, "凭证号")
         when = day(data.get("date"), "登记日期", today)
         entries = w.setdefault("entries", [])
@@ -593,8 +938,18 @@ def commercial(c, action, data, today):
         due = day(data.get("due"), "处理期限")
         need(due >= today, "新客诉的处理期限不能早于今天。")
         channel = string(data.get("channel"), 80) or "客户反馈"
-        record = dict(id=key("KS"), orderId=c.id, issue=issue, description=note, severity=severity, due=due, channel=channel,
-                      openedOn=today, customer=c.values["customer"], status="待受理", owner=c.actor.id,
+        customer_id = getattr(c, "customer_id", None)
+        if data.get("customerId") and hasattr(c, "editor"):
+            from customer_complaints import customer_for
+            from customers import normalized
+            customer = customer_for(c.db, c.company, c.actor, data["customerId"])
+            need(customer["id"] == customer_id if customer_id else
+                 normalized(customer["name"]) == normalized(c.values["customer"]),
+                 "关联订单与所选客户不一致。", 409)
+            customer_id = customer["id"]
+        record = dict(id=c.id if not hasattr(c, "editor") else key("KS"), orderId=c.id, customerId=customer_id, issue=issue, description=note, severity=severity, due=due, channel=channel,
+                      openedOn=today, openedAt=c.now, customer=c.values["customer"], status="待受理",
+                      owner=c.actor.id, registeredBy=c.actor.id,
                       ownerName=c.actor.name, file=attachment(c, data, "整改资料"), timeline=[])
         w.setdefault("cases", []).append(record)
         case_history(c, record, "登记客诉", note, today)
@@ -626,12 +981,16 @@ def commercial(c, action, data, today):
                 note = "已提交根因、责任部门与纠正措施。"
         need(note, "请填写处理依据。")
         if move in ("提交验证", "调整验证责任"):
-            department = string(data.get("verifyDepartment"), 100)
+            department = complaint_department(string(data.get("verifyDepartment") or data.get("responsibleDepartment"), 100))
+            responsible = complaint_department(string(data.get("responsibleDepartment"), 100)
+                                                or record.get("responsibleDepartment") or department)
+            need(department == responsible, "请选择责任部门的结案经办人。")
             person = string(data.get("verifyPerson"), 100)
             candidate = next((p for p in verification_people(c).get(department, []) if p["id"] == person), None)
-            need(candidate, "请选择有效的验证责任部门和责任人。")
+            need(candidate, "请选择有效的责任部门和结案经办人。")
+            record["responsibleDepartment"] = responsible
             record["verification"] = dict(department=department, person=person, personName=candidate["name"])
-            note += " · 验证责任：" + department + " / " + candidate["name"]
+            note += " · 结案责任：" + department + " / " + candidate["name"]
         if move != "调整验证责任":
             record.update(owner=c.actor.id, ownerName=c.actor.name)
         record["status"] = choices[record["status"]][move]
@@ -652,18 +1011,18 @@ def risks(c, d, f, today):
                            uid=kind + "." + ref))
 
     for task in w.get("tasks", []):
-        if task["state"] != "done" and task["deadline"] < today:
+        if task["state"] != "done" and task["deadline"] and task["deadline"] < today:
             add("技术延期" if task["type"] == "handoff" else "整改延期", "execution", task["id"],
                 task["deadline"], task["title"])
     p = w.get("production", {})
-    if p and p["state"] in ("waiting", "working") and p["end"] < today:
+    if p.get("state") in ("waiting", "working") and p.get("end") and p["end"] < today:
         add("生产延期", "execution", "production", p["end"], stage(c)[1])
     if not d["complete"] and c.active:
         dates = [(b["id"], b["due"]) for b in d["batches"] if not b["complete"]]
         if c.values.get("due") and (not d["batches"] or any(i["planned"] < i["ordered"] for i in d["items"])):
             dates.append(("promise", c.values["due"]))
         for ref, due in dates:
-            label = ref if ref != "promise" else "订单承诺交期"
+            label = ref if ref != "promise" else "订单交货日期"
             if due < today:
                 add("交付逾期", "execution", ref, due, label)
             elif due <= plus(today, 3):
@@ -685,7 +1044,12 @@ def describe(c, order, work):
     work.update(ops=actions(c), risks=risks(c, d, f, today()), operators=w.get("operators", {}),
                 roster=[{"id": p.id, "name": p.name} for p in c.people.values()
                         if c.reviewer and p.team == c.team and p.role in ("sales", "engineering", "admin")])
+    work["ops"].extend(action for action in ("confirmProductionOrder", "recordProductionBlocker")
+                       if action in work["actions"])
     work["operatorNames"] = {k: c.name(v) for k, v in work["operators"].items()}
+    if production := w.get("production"):
+        work["production"] = {**production, "stepNames": process_steps(production)}
+    work["technicalFiles"] = production_files(c)
     if "caseStep" in work["ops"]:
         work["verificationPeople"] = verification_people(c)
     order["delivery"] = d
@@ -713,7 +1077,7 @@ def describe(c, order, work):
                                  note=row["text"], deadline=row["due"]))
     if c.phase == "done" and c.local and not d["complete"] and not w.get("change") and not w.get("externalChanges"):
         code, label, person = stage(c)
-        if person == c.actor.id or not person and c.reviewer:
+        if person == c.actor.id or not person and c.reviewer and not w.get("automaticFulfillment"):
             target = "execution.promise" if code == "delivery" else "execution.production"
             work["todos"].append(dict(key=target, at=updated, label=label if w.get("operators") else "待指派生产与交付",
                                 person=c.actor.id, personName=c.actor.name, note=order["name"],

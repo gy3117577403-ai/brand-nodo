@@ -176,7 +176,8 @@ export function QuickQuoteIntake({open, session, options, close}: {
   const ready=directory.loaded && !!suggest && !loadError;
   const found=useMemo(()=>searchCustomers(directory.items,suggest?.recent??[],name),[directory.items,suggest,name]);
   const key=compact(name);
-  const exact=found.filter(c=>compact(c.name)===key);
+  const exactCode=key ? found.filter(c=>c.sourceCode && compact(c.sourceCode)===key) : [];
+  const exact=exactCode.length ? exactCode : found.filter(c=>compact(c.name)===key);
   const removed=key && !exact.length ? suggest?.removed.find(c=>compact(c.name)===key) : undefined;
   const match=staged?.record ?? (picked ? directory.items.find(c=>c.id===picked) : exact.length===1 ? exact[0] : undefined);
   const chosen=match ? contact ?? firstContact(match)?.id ?? "" : "";
@@ -190,7 +191,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
     const main=firstContact(c);
     const detail=c.paused ? "已停用" : c.poolTeam ? "公海" : c.pendingOwner ? "待分配" : c.ownerName;
     const person=key&&c.contacts.find(p=>!p.paused&&[p.name,p.phone,p.mobile].some(v=>v&&compact(v).includes(key)));
-    return {value:"customer-"+c.id, label:[c.name,c.code,person?person.name:main?.name,detail].filter(Boolean).join(" · "),
+    return {value:"customer-"+c.id, label:[c.name,c.sourceCode,person?person.name:main?.name,detail].filter(Boolean).join(" · "),
       keywords:[name], disabled:!quotable(c)};
   });
   if (creating && !staged) entries.push({value:"new-"+fresh.id,label:"＋ 新建客户「"+draftName+"」",keywords:[name],disabled:false});
@@ -271,7 +272,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
           }}>
           {backup.notice}
           <div className="quote-customer-search" ref={spacer}>
-            <Combobox ref={input} id="quote-customer" label="客户名称" placeholder="搜索名称、简称、编号或联系人，也可输入新客户" value={name}
+            <Combobox ref={input} id="quote-customer" label="客户名称" placeholder="搜索名称、简称、客户编码或联系人，也可输入新客户" value={name}
               autoComplete="off" maxLength={500} required disabled={saving} allowCustomValue
               onKeyDownCapture={e=>{if(e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)e.stopPropagation();}}
               aria-invalid={!!error} options={entries} onValueChange={change}
@@ -288,9 +289,10 @@ export function QuickQuoteIntake({open, session, options, close}: {
             <div className="quote-link-summary">
               {ambiguous?<button type="button" className="customer-text-button quote-use-name" title={draftName} onClick={()=>setExplicitNew(true)}>
                 <Plus size={15}/><span>使用「{draftName}」新建</span></button>:<div><strong>{creating?<Plus size={15}/>:<Check size={15}/>}
-                {creating?"创建草稿时同步新客户":staged?"已补充资料，创建草稿时同步":"已关联 "+match?.code}</strong>
+                {creating?"创建草稿时同步新客户":match?.sourceCode?"客户编码 "+match.sourceCode:"已选客户"}</strong>
                 {match?.pendingOwner?<small>待分配 · 提交前请先分配负责人</small>:
-                  match?.ownerName?<small>负责人 {match.ownerName}</small>:null}</div>}
+                  match?.ownerName?<small>客户负责人 {match.ownerName}</small>:null}
+                {staged && !creating && <small>已补充资料，创建草稿时同步</small>}</div>}
               <button type="button" className="customer-text-button" disabled={saving}
                 onClick={()=>setEditing(match??{...fresh,name:draftName})}><Pencil size={13}/>补充资料</button>
             </div>

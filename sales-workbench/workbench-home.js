@@ -71,10 +71,10 @@ const approvalStages = ["待提交审核", "待主管审核"];
 const revisionStages = ["审核退回", "待修改", "重新提交审核"];
 const feedbackStages = ["报价核算", "主管审核", "发出报价", "客户反馈"];
 const drawingStages = ["分配中", "待接收", "出图中"];
-const productionStages = ["待接收", "下料", "折弯", "焊接", "装配"];
+const standardProductionStages = ["下料折弯", "焊接", "喷涂", "装配"];
 const qualityStages = ["待接收", "质检中", "质检完成"];
 const shipmentStages = ["质检完成", "待发货", "已发货"];
-const complaintStages = ["待受理", "处理中", "待验证", "完成"];
+const complaintStages = ["待受理", "处理中", "待客户确认", "已结案"];
 
 function todoFlow(steps, stage) {
   const current = steps.indexOf(stage);
@@ -85,23 +85,33 @@ function getQuoteTask(quote, currentOwner) {
   const flow = getSalesQuoteFlow(quote.stage);
   const review = quote.stage === "approval" && quote.teamRead && quote.ownerId !== currentOwner && quote.reviewHref;
   const sent = quote.stage === "sent";
-  const documentType = quote.intake?.kind === "inquiry" ? "询价" : "报价";
+  const documentType = "报价";
   const quoteAction = (sent ? "已" : "待") + flow.steps[flow.current];
   const directlyFinalized = quote.approved?.approvalRequired === false;
+  const quoteUrl = salesRecordUrl(quote);
+  const revising = quote.stage === "revision";
+  const reviewState = quote.selection?.review;
+  const waitingSince = quote.stage === "approval" ? reviewState?.submittedAt ?? quote.updated
+    : revising ? reviewState?.returnedAt ?? quote.updated
+    : quote.stage === "approved" || sent ? quote.approved?.approvedAt ?? quote.lastPendingUpdate ?? (sent ? undefined : quote.updated)
+    : quote.selection?.createdAt ?? quote.intake?.createdAt;
+  const returnReason = revising ? quote.selection?.review?.reason : undefined;
   const quoteLabel = quote.stage === "approval" ? "待主管审核"
+    : quote.stage === "revision" ? "报价退回（需修改）"
     : quote.stage === "approved" ? (directlyFinalized ? "已定稿待发出" : "已批准待发出") : quoteAction;
   const notes = {
     selection: quote.intake ? "核对需求明细、数量和原图，确认选型。" : "核对柜体规格和原图，确认选型。",
     costing: "在「报价」页签提交核算，计算报价。",
     approval: review ? "核对本版报价，批准或退回修改。" : "等待销售主管审核报价。",
-    revision: quote.selection?.review?.reason ?? "核对退回意见，修改后重新提交审核。",
+    revision: returnReason || "核对退回意见，修改后重新提交审核。",
     approved: "核对 " + quote.version + " 报价和" + (quote.drawing?.revision ? " " + quote.drawing.revision + " " : "") + "原图。发送后在原报价登记发出。",
     sent: "跟进客户对本版报价的反馈。"
   };
   return {
     id: quote.id, version: quote.version, title: quote.subject + " · " + documentType + quoteAction, context: quote.customer + " · " + quote.subject,
-    notificationTitle: quote.subject + " · " + documentType + (quote.stage === "approved" ? quoteLabel : quoteAction),
-    customer: quote.customer, category: quote.stage === "approval" ? "审批" : documentType, activity: sent ? "approved" : quote.stage,
+    requestId: quoteUrl.searchParams.get("rid"),
+    notificationTitle: quote.subject + " · " + (quote.stage === "revision" ? quoteLabel : documentType + quoteLabel),
+    customer: quote.customer, category: documentType, activity: sent ? "approved" : quote.stage,
     flow: quote.stage === "approval" ? todoFlow(feedbackStages, "主管审核")
       : quote.stage === "revision" ? todoFlow(revisionStages, "待修改") : flow,
     approvalStep: quote.stage === "approval" ? "review" : undefined,
@@ -109,12 +119,67 @@ function getQuoteTask(quote, currentOwner) {
     tone: quote.stage === "costing" ? "blue" : sent ? "green" : "amber",
     assignee: quote.stage === "approval" ? (review ? currentOwner : "approval")
       : quote.ownerId ?? quote.intake?.ownerId ?? currentOwner,
-    updated: quote.updated, next: notes[quote.stage],
+    updated: quote.updated, next: notes[quote.stage], waitingSince,
+    handledAt: sent ? quote.issuedAt ?? quote.updated : undefined,
     lastPendingUpdate: sent ? quote.lastPendingUpdate : undefined,
     handoff: quote.stage === "approved" || sent ? (directlyFinalized ? "已定稿对客报价 " : "已批准对客报价 ") + quote.version : quoteLabel,
     from: quote.stage === "approved" || sent ? (directlyFinalized ? "销售主管" : "批准岗") : "销售",
     source: quote.version ? quote.id + " / " + quote.version : quote.id, sourceContext: quote.drawing?.file,
-    href: review || salesRecordUrl(quote).href, action: "打开原" + documentType
+    href: review || quoteUrl.href, action: "打开原" + documentType, returnReason,
+    revisionHref: revising && !quoteUrl.searchParams.has("quoteHistory") ? quoteUrl.href : undefined
+  };
+}
+
+function mergeTechnicalCostingTodos(tasks, requests, currentOwner, accountName) {
+  const byQuote = new Map(requests.map(request => [request.quoteId, request]));
+  const labels = {
+    pending: "技术协同 · 待分配",
+    working: "技术协同 · 核算中",
+    done: "技术协同 · 核算完成"
+  };
+  const covered = new Set();
+  const quoteTasks = new Map();
+  for (const task of tasks) {
+    if (!task.salesRecord || !byQuote.has(task.requestId)) continue;
+    if (!quoteTasks.has(task.requestId)) quoteTasks.set(task.requestId, []);
+    quoteTasks.get(task.requestId).push(task);
+  }
+  const entries = tasks.flatMap(task => {
+    const request = task.salesRecord && byQuote.get(task.requestId);
+    if (!request || !labels[request.state]) return [task];
+    const laterTask = quoteTasks.get(task.requestId).find(item =>
+      item.approvalStep === "review" || item.activity === "revision" || item.activity === "approved");
+    if (laterTask) {
+      return task === laterTask && task.activity !== "approved"
+        ? [{ ...task, technicalCostingLabel: labels[request.state] }] : [task];
+    }
+    if (covered.has(request.quoteId)) return [];
+    covered.add(request.quoteId);
+    return [technicalCostingTodo(request, labels[request.state], currentOwner, accountName, task)];
+  });
+  for (const [quoteId, request] of byQuote) {
+    if (!quoteTasks.has(quoteId) && labels[request.state]) {
+      entries.push(technicalCostingTodo(request, labels[request.state], currentOwner, accountName));
+    }
+  }
+  return entries;
+}
+
+function technicalCostingTodo(request, label, currentOwner, accountName, task) {
+  const href = workspaceDestination({ role: "sales", quote: request.code, rid: request.quoteId,
+    task: "current", technicalCosting: "1" }, location.pathname);
+  const finished = request.state === "done";
+  const updated = (Date.parse(task?.updated) || 0) > (Date.parse(request.updated) || 0) ? task.updated : request.updated;
+  return {
+    id: task?.id ?? "technical-costing:" + request.id, docCode: request.code, customer: request.customer, requestId: request.quoteId,
+    category: "报价", activity: "technical-costing", salesRecord: true, title: label, label,
+    context: task?.context || "申请技术核算", tone: finished ? "blue" : "amber", alert: task?.alert,
+    assignee: finished ? currentOwner : "technical", owner: finished ? accountName : request.assignee || "技术主管",
+    updated, updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—",
+    waitingSince: request.createdAt ?? (finished ? undefined : request.updated),
+    handledAt: finished ? request.completedAt ?? request.updated : undefined,
+    next: finished ? "查看柜体和附件的核算结果。" : "等待技术人员填写本次申请的核算信息。",
+    href, stageHref: href
   };
 }
 
@@ -122,7 +187,9 @@ function quoteLineTasks(quote, currentOwner) {
   if (!["selection","costing"].includes(quote.stage)) return [getQuoteTask(quote,currentOwner)];
   const selected = quote.selection?.lines ?? [];
   if (quote.selection?.draftQuoteGenerated || (selected.length > 0 && selected.every(line => line.status === "confirmed"))) {
-    return [{ ...getQuoteTask(quote, currentOwner), activity: "approval", approvalStep: "submit",
+    const lastConfirmation = selected.map(line => line.updated).filter(Boolean).sort().at(-1);
+    return [{ ...getQuoteTask(quote, currentOwner), category: "报价", activity: "approval", approvalStep: "submit",
+      waitingSince: quote.selection?.draftQuoteGenerated?.at ?? lastConfirmation,
       label: "待提交审核", flow: todoFlow(approvalStages, "待提交审核"), next: "核对报价单后提交销售主管审核。" }];
   }
   if (quote.intake?.kind !== "quote") return [getQuoteTask(quote,currentOwner)];
@@ -137,6 +204,7 @@ function quoteLineTasks(quote, currentOwner) {
     const label = {missing:"待补件",confirmed:"已确认待提交",submitted:"待核算"}[line.status] || "待选型";
     return { ...task, id:quote.intake.requestId + "." + line.key, docCode:quote.id, quoteId:quote.id,
       requestId:quote.intake.requestId, lineKey:line.key, title:line.name, lineName:line.name, label,
+      waitingSince: line.status === "submitted" ? line.updated : line.createdAt ?? task.waitingSince,
       next:line.status==="missing" ? line.reason : task.next, href:salesRecordUrl(quote, line.key).href };
   });
 }
@@ -148,17 +216,140 @@ function todoDeadline(value) {
   return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + "T23:59:59.999+08:00" : value ?? "");
 }
 
-function todoAlert(deadlineAt, now, exception = "") {
+function todoDayStart(day) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day ?? "") ? day + "T00:00:00+08:00" : day;
+}
+
+function deliveryReminderStart(due) {
+  const start = Date.parse(todoDayStart(due));
+  return Number.isFinite(start) ? start - 3 * workbenchDayMs : undefined;
+}
+
+function stageEventAfter(start, candidates) {
+  const since = Date.parse(start ?? "");
+  if (!Number.isFinite(since)) return undefined;
+  let first;
+  let firstAt = Infinity;
+  for (const time of candidates) {
+    const at = Date.parse(time ?? "");
+    if (at >= since && at < firstAt) {
+      first = time;
+      firstAt = at;
+    }
+  }
+  return first;
+}
+
+const technicalHandoffEvents = ["技术主管接收任务", "分配技术任务", "接收任务", "完成技术处理"];
+
+function orderHandoffAfterApproval(work, approvedAt) {
+  const handoffs = (work.tasks ?? []).filter(task => task.type === "handoff");
+  const handoffIds = new Set(handoffs.map(task => task.id));
+  // Automatic routing creates a queue item. The first human receipt or handling moves it forward.
+  const events = (work.events ?? []).filter(event => event.actor && handoffIds.has(event.task) &&
+    technicalHandoffEvents.some(title => event.title === title + " · " + event.task));
+  const production = work.production ?? {};
+  return stageEventAfter(approvedAt, [
+    ...handoffs.flatMap(task => [task.receivedBySupervisor, task.assignedAt, task.started, task.completed]),
+    ...events.map(event => event.at),
+    production.started, production.steps?.[0]?.started, production.finished, production.qualityStarted, production.qualified,
+  ]);
+}
+
+function technicalTaskStart(work, task) {
+  const transition = (...titles) => (work.events ?? []).find(event => event.task === task.id &&
+    titles.some(title => event.title === title + " · " + task.id))?.at;
+  switch (task.state) {
+    case "awaitingAssignment":
+      return task.receivedBySupervisor ?? transition("技术主管接收任务") ?? task.created;
+    case "waiting":
+      return task.assignedAt ?? transition("分配技术任务") ?? task.created;
+    case "active": {
+      const returned = work.technicalApproval?.state === "returned" ? work.technicalApproval.at : undefined;
+      const entered = [task.started, returned, transition("补充资料并重提", "接收任务")].filter(Boolean);
+      return entered.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? task.created;
+    }
+    case "returned":
+      return transition("退回补资料") ?? task.created;
+    default:
+      return task.created;
+  }
+}
+
+function orderTaskStart(order, key) {
+  const work = order.work ?? {};
+  if (key === "review") return work.change?.at ?? work.submittedAt ?? work.nodeStarted;
+  if (key === "order") return work.phase === "returned" ? work.reviewed?.at ?? work.nodeStarted
+    : work.nodeStarted ?? todoDayStart(order.confirmedOn);
+  if (key === "assign") return todoDayStart(order.confirmedOn);
+  if (key === "comments") return (work.comments ?? []).filter(item => work.unread?.includes(item.id)).at(-1)?.at;
+  const task = work.tasks?.find(item => item.id === key);
+  if (task) return task.type === "handoff" ? technicalTaskStart(work, task) : task.created;
+  return order.activity?.find(event => event.label === order.currentNode && !event.completedAt && event.startedAt)?.startedAt;
+}
+
+function todoAlert(deadlineAt, now, exception = "", rule) {
+  const lead = rule ? globalThis.WorkbenchArcScope?.salesWarningThreshold?.(rule)?.yellow ?? 3 : 3;
   const days = Math.floor((deadlineAt + 8 * 3600000) / workbenchDayMs) - Math.floor((now + 8 * 3600000) / workbenchDayMs);
   const overdue = deadlineAt < now;
-  const bucket = overdue ? "overdue" : days <= 3 ? "near" : null;
+  const bucket = overdue || (rule === "production" && days === 0) ? "overdue" : days <= lead ? "near" : null;
   if (!exception && !bucket) return undefined;
   const time = overdue ? (days < 0 ? "已逾期 " + -days + " 天" : "已逾期")
     : bucket ? (days === 0 ? "今日到期" : "还有 " + days + " 天") : "";
   return { bucket, label: [exception, time].filter(Boolean).join(" · "),
-    priority: overdue || exception ? 0 : days === 0 ? 1 : 2 };
+    priority: overdue || exception || (rule === "production" && days === 0) ? 0 : days === 0 ? 1 : 2 };
 }
 
+function salesAgeAlert(key, start, now) {
+  const threshold = globalThis.WorkbenchArcScope?.salesWarningThreshold?.(key);
+  const days = (now - Date.parse(todoDayStart(start) ?? "")) / workbenchDayMs;
+  if (!threshold || !Number.isFinite(days) || days <= threshold.yellow) return undefined;
+  if (key === "hold") return { bucket: "near", priority: 2, label: "搁置待复查" };
+  const overdue = days > threshold.red;
+  return { bucket: overdue ? "overdue" : "near", priority: overdue ? 0 : 2,
+    label: (overdue ? "已逾期 · " : "") + "已停留 " + Math.floor(days) + " 天" };
+}
+
+function highestTodoAlert(existing, candidate) {
+  return candidate && (!existing || candidate.priority < existing.priority) ? candidate : existing;
+}
+
+function salesSlaWarning(key, startedAt, now, recordedDeadline) {
+  const rule = globalThis.WorkbenchArcScope?.salesWarningSla?.(key);
+  const start = typeof startedAt === "number" ? startedAt : Date.parse(todoDayStart(startedAt) ?? "");
+  const manual = todoDeadline(recordedDeadline);
+  const deadlineAt = Math.min(Number.isFinite(manual) ? manual : Infinity,
+    rule && Number.isFinite(start) ? start + rule.durationMs : Infinity);
+  if (!Number.isFinite(deadlineAt)) return {};
+  if (!rule) return { deadlineAt, alert: todoAlert(deadlineAt, now, "", key) };
+  const overdue = now >= deadlineAt;
+  if (!overdue && deadlineAt - now > rule.leadMs) return { deadlineAt };
+  const label = key === "approval" ? "审批" : "客诉处理";
+  return { deadlineAt, alert: { bucket: overdue ? "overdue" : "near", priority: overdue ? 0 : 2,
+    label: key === "complaint" && overdue ? "逾期待结案" : label + (overdue ? "逾期" : "临期") } };
+}
+
+function withApprovalSla(task, now) {
+  if (task.approvalStep !== "review" || task.handledAt) return task;
+  const { deadlineAt, alert } = salesSlaWarning("approval", task.waitingSince, now);
+  return deadlineAt === undefined ? task : {
+    ...task, deadlineAt, alert: highestTodoAlert(alert, task.alert)
+  };
+}
+
+function complaintWarning(record, now) {
+  return salesSlaWarning("complaint", record.openedAt ?? record.waitingSince ?? record.openedOn, now, record.due);
+}
+
+function bidDeadlineAlert(bid, now) {
+  if (!bid?.deadline || bid.submitted || bid.result) return undefined;
+  const deadline = Date.parse(bid.deadline + ":00+08:00");
+  const lead = globalThis.WorkbenchArcScope?.salesWarningThreshold?.("bid")?.yellow ?? 1;
+  if (!Number.isFinite(deadline) || deadline - now > lead * workbenchDayMs) return undefined;
+  const overdue = now >= deadline;
+  return { bucket: overdue ? "overdue" : "near", priority: overdue ? 0 : 2,
+    label: overdue ? "已截标 · 未提交" : "投标截标临期" };
+}
 // Compare the exact approved version, including quantities across split orders.
 // A linked order alone cannot prove that all lines have been converted.
 function fullyOrdered(lines, orders) {
@@ -187,6 +378,198 @@ function fullyOrdered(lines, orders) {
   });
 }
 
+function planningAlert(work, now) {
+  const production = work.production;
+  if (!production || !["planning", "waiting"].includes(production.state)) return undefined;
+  const today = Math.floor((now + 8 * 3600000) / workbenchDayMs);
+  const day = value => Math.floor((Date.parse(todoDayStart(value) ?? "") + 8 * 3600000) / workbenchDayMs);
+  if (production.state === "planning") {
+    if (day(production.latestStart) <= today) return { bucket: "overdue", priority: 0, label: "已到最晚开工日期 · 未排产" };
+    const age = today - day(work.technicalApproval?.at);
+    const threshold = globalThis.WorkbenchArcScope?.salesWarningThreshold?.("schedule")?.yellow ?? 2;
+    if (age > threshold) return { bucket: "near", priority: 2, label: "设计完成后 " + age + " 天未排产" };
+    return undefined;
+  }
+  if (production.materialVerifiedAt) return undefined;
+  const start = day(production.start);
+  const lag = day(production.materialReadyOn) - start;
+  if (lag > 0 || (start <= today && production.missingMaterials?.length)) {
+    return { bucket: "overdue", priority: 0, label: "齐套阻工" };
+  }
+  const threshold = globalThis.WorkbenchArcScope?.salesWarningThreshold?.("materials")?.yellow ?? 2;
+  if (Number.isFinite(lag) && lag >= -threshold) return { bucket: "near", priority: 2, label: "齐套临期" };
+  return undefined;
+}
+function signedSalesContracts(contracts, orders) {
+  const signed = new Map();
+  const knownContracts = new Set(contracts.map(contract => contract.id));
+  const wonQuotes = new Map();
+  const orderedQuotes = new Set();
+  const addLinks = (quotes, source) => {
+    if (source?.quoteId) quotes.add(source.quoteId);
+    if (source?.versionId) quotes.add(source.versionId);
+  };
+  const noteWin = (source, signedOn) => {
+    for (const key of [source?.quoteId, source?.versionId]) {
+      if (!key) continue;
+      const previous = wonQuotes.get(key);
+      if (!previous || Date.parse(signedOn) < Date.parse(previous)) wonQuotes.set(key, signedOn);
+    }
+  };
+  for (const contract of contracts) {
+    const directSignedPending = contract.origin === "direct" && contract.signing && contract.review?.state === "pending";
+    if (!contract.signedOn || contract.cancelled) continue;
+    if (!directSignedPending && ["草稿", "待审核", "待提交审核", "审核中", "退回修改", "审核退回", "已退回", "作废", "已作废", "已撤销", "已取消"].includes(contract.status)) continue;
+    signed.set(contract.id, { ...contract, updated: contract.signedOn });
+    noteWin(contract.sourceQuote, contract.signedOn);
+    for (const group of contract.orderGroups ?? []) noteWin(group.sourceQuote, contract.signedOn);
+  }
+  for (const order of orders) {
+    if (!order.contractNumber || order.cancelled) continue;
+    const signature = order.work?.signature;
+    if (!knownContracts.has(order.contractNumber) && signature?.date &&
+        (!signed.has(order.contractNumber) || Date.parse(signature.date) < Date.parse(signed.get(order.contractNumber).updated))) {
+      signed.set(order.contractNumber, {
+        id: order.contractNumber, customer: order.customer, project: order.name, owner: order.owner,
+        updated: signature.date, orderId: order.id
+      });
+    }
+  }
+  for (const order of orders) {
+    if (order.cancelled) continue;
+    addLinks(orderedQuotes, order.sourceQuote);
+    const contract = signed.get(order.contractNumber);
+    if (contract) noteWin(order.sourceQuote, contract.updated);
+  }
+  return { signed, wonQuotes, orderedQuotes };
+}
+
+const salesQuoteStageLabels = { quote: "待报价", followup: "已报价", won: "赢单", ordered: "已转销售订单", lost: "输单", hold: "搁置" };
+
+function salesQuoteStage(quote, { wonQuotes, orderedQuotes }) {
+  const requestId = quote.requestId ?? quote.intake?.requestId;
+  if (quote.approved?.salesOrderId || orderedQuotes.has(requestId) || orderedQuotes.has(quote.versionId)) return "ordered";
+  if (quote.approved?.contractId || wonQuotes.has(requestId) || wonQuotes.has(quote.versionId)) return "won";
+  if (quote.customerOutcome === "lost") return "lost";
+  if (quote.approved?.customerHold) return "hold";
+  return quote.approved?.dispatch || quote.stage === "sent" ? "followup" : "quote";
+}
+
+function firstSentQuotesByRequest(quotes) {
+  const first = new Map();
+  for (const quote of quotes) {
+    const issuedAt = Date.parse(quote.issuedAt);
+    if (!Number.isFinite(issuedAt)) continue;
+    const key = quote.requestId ?? quote.intake?.requestId ?? quote.id;
+    const previous = first.get(key);
+    if (!previous || issuedAt < Date.parse(previous.issuedAt)) first.set(key, quote);
+  }
+  return first;
+}
+
+function latestSentQuotesByRequest(quotes) {
+  const latest = new Map();
+  for (const quote of quotes) {
+    const key = quote.requestId ?? quote.intake?.requestId ?? quote.id;
+    const previous = latest.get(key);
+    if (!previous || Date.parse(quote.issuedAt || quote.updated) > Date.parse(previous.issuedAt || previous.updated)) {
+      latest.set(key, quote);
+    }
+  }
+  return latest;
+}
+
+function salesOrderInboxStatuses(tasks) {
+  const statuses = new Map();
+  const labels = { invoice: "待开票", shipment: "待发货", approval: "审批", revision: "审批" };
+  const weight = { invoice: 3, shipment: 2, revision: 1, approval: 1 };
+  for (const task of tasks) {
+    const label = labels[task.activity];
+    if (task.category !== "订单" || !task.docCode || !label) continue;
+    const previous = statuses.get(task.docCode);
+    if (!previous || weight[task.activity] > weight[previous.activity]) {
+      statuses.set(task.docCode, { activity: task.activity, label, detail: task.label });
+    }
+  }
+  return statuses;
+}
+
+function sentQuoteStatus(quote) {
+  if ((quote.approved?.versionOutcome ?? quote.customerOutcome) === "won") return "signing";
+  const outcome = quote.nextFollowup?.outcome;
+  if (outcome === "drawing_change") return "drawing_change";
+  if (outcome === "negotiating" || outcome === "price_change") return "negotiating";
+  return "waiting";
+}
+
+function salesQuoteStages({ sentQuotes, contracts, orders, currentOwner, people, now = Date.now() }) {
+  const relationships = signedSalesContracts(contracts, orders);
+  function row(activity, data, href) {
+    const { id, code, category, customer, subject, updated, assignee = currentOwner, next } = data;
+    const label = data.label ?? salesQuoteStageLabels[activity];
+    return {
+      id: activity + ":" + id, activity, label, title: label, category, docCode: code, context: subject,
+      wonStatus: data.wonStatus, followupStatus: data.followupStatus,
+      version: data.version, customer, assignee, owner: people[assignee]?.name, next: next || "",
+      quoteFollowupLocked: data.quoteFollowupLocked,
+      updated, updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—",
+      waitingSince: data.waitingSince, handledAt: data.handledAt, alert: data.alert,
+      href, stageHref: href, tone: activity === "won" ? "green" : activity === "lost" ? "red" : "blue"
+    };
+  }
+  const entered = new Map(relationships.signed);
+  for (const contract of contracts) {
+    if (contract.preorderView && !contract.preorderFinanceOnly && !contract.cancelled && contract.preorderView.node !== "已作废") {
+      entered.set(contract.id, { ...contract, updated: contract.generatedOn || contract.signedOn || contract.review?.submittedAt || "" });
+    }
+  }
+  const orderedContracts = new Set(orders.filter(order => !order.cancelled).map(order => order.contractNumber));
+  const records = [];
+  for (const contract of entered.values()) {
+    const work = contract.preorderView;
+    if (contract.orderId || contract.orderIds?.some(Boolean) || orderedContracts.has(contract.id) ||
+        work?.node === "已生成销售订单") continue;
+    const wonStatus = work?.hold ? "下单搁置" : "待下单";
+    const next = work?.hold ? work.hold.note + " · 跟进 " + work.hold.nextOn
+      : work?.node || "待生成销售订单";
+    records.push(row("won", {
+      id: contract.id, code: contract.id, category: "合同", customer: contract.customer, subject: contract.project,
+      label: work?.node || wonStatus, wonStatus,
+      updated: contract.updated, assignee: contract.owner, next, waitingSince: contract.updated,
+      alert: work?.hold ? salesAgeAlert("hold", work.hold.nextOn, now) : salesAgeAlert("won", contract.updated, now)
+    }, workspaceDestination({ view: "order-contracts", contract: contract.id }, location.pathname)));
+  }
+
+  const pending = [];
+  const seen = new Set();
+  for (const quote of sentQuotes) {
+    if (!quote.versionId || quote.isExample) continue;
+    const stage = salesQuoteStage(quote, relationships);
+    if (stage === "won" || stage === "ordered" || stage === "quote") continue;
+    const key = quote.requestId || quote.versionId;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const { customerHold, customerOutcomeAt, customerOutcomeNote } = quote.approved ?? {};
+    if (stage === "followup") pending.push(quote);
+    records.push(row(stage, {
+      id: stage === "followup" ? quote.versionId : key, code: quote.id, category: "报价",
+      version: quote.version, customer: quote.customer, subject: quote.subject, assignee: quote.ownerId,
+      updated: (stage === "lost" ? customerOutcomeAt : customerHold?.recordedAt) || quote.updated,
+      waitingSince: (stage === "followup" ? quote.nextFollowup?.recordedAt ?? customerOutcomeAt : undefined)
+        ?? quote.approved?.dispatch?.occurredAt ?? quote.issuedAt,
+      handledAt: stage === "lost" ? customerOutcomeAt ?? quote.updated : customerHold?.recordedAt,
+      alert: stage === "followup" ? salesAgeAlert("sent", quote.approved?.dispatch?.occurredAt ?? quote.issuedAt, now)
+        : stage === "hold" ? salesAgeAlert("hold", customerHold?.recordedAt, now) : undefined,
+      followupStatus: stage === "followup" ? sentQuoteStatus(quote) : undefined,
+      label: quote.nextFollowup?.outcome === "negotiating" ? "议价中"
+        : quote.customerOutcome === "won" || quote.approved?.contractId ? "待签约" : "已发出报价",
+      quoteFollowupLocked: Boolean(quote.approved?.contractId),
+      next: stage === "lost" ? customerOutcomeNote : customerHold?.note
+    }, salesRecordUrl(quote, undefined, true).href));
+  }
+  return { pending, records, relationships };
+}
+
 function salesFollowups(sentQuotes, orders, currentOwner, now, versionLines) {
   const linked = new Map();
   for (const order of orders) {
@@ -213,15 +596,18 @@ function salesFollowups(sentQuotes, orders, currentOwner, now, versionLines) {
     const follow = Number.isFinite(nextAt);
     const deadlineAt = follow && (!showExpiry || nextAt <= expiry) ? nextAt : showExpiry ? expiry : undefined;
     const label = follow ? "客户跟进" : showExpiry ? "报价到期" : "等待客户反馈";
-    const alert = todoAlert(deadlineAt, now);
+    const alert = highestTodoAlert(todoAlert(deadlineAt, now),
+      salesAgeAlert("sent", approved?.dispatch?.occurredAt ?? quote.issuedAt, now));
     return [{
-      id: "followup:" + versionId, docCode: quote.id, version: quote.version,
+      id: "followup:" + versionId, docCode: quote.id, version: quote.version, requestId: quote.requestId,
       title: quote.subject + " · " + label, context: quote.customer + " · " + quote.subject, customer: quote.customer,
       category: "报价", activity: "followup", module: "销售报价", salesRecord: true,
+      quoteFollowupLocked: Boolean(approved?.contractId), followupStatus: sentQuoteStatus(quote),
       isExample: quote.isExample, previewOnly: Boolean(quote.previewRecord),
       label: follow && showExpiry ? "客户跟进 · 报价到期" : label, tone: "blue", deadlineAt, alert,
       flow: todoFlow(feedbackStages, "客户反馈"),
       assignee: quote.ownerId ?? currentOwner, updated: plan?.recordedAt ?? quote.updated,
+      waitingSince: plan?.recordedAt ?? quote.issuedAt ?? approved?.dispatch?.occurredAt,
       next: [plan?.note, follow && "约定跟进 " + formatQueueDate(plan.nextAt),
         showExpiry && "报价到期 " + formatQueueDate(quote.validUntil)].filter(Boolean).join(" · "),
       href: salesRecordUrl(quote, undefined, follow || awaitingFeedback).href
@@ -234,7 +620,9 @@ function salesInvoiceOrder(order) {
   const work = order.work;
   if (!work) return order;
   const hidden = new Set((work.risks ?? []).filter(r => r.kind === "回款逾期" && r.uid).map(r => r.uid));
-  return { ...order, work: { ...work,
+  const customerPayments = (work.entries ?? []).filter(item => item.kind === "payment" && !item.reversal)
+    .map(({ id, number, date, cents }) => ({ id, number, date, cents }));
+  return { ...order, customerPayments, work: { ...work,
     ops: work.ops?.filter(op => op !== "payment" && op !== "installment"),
     entries: work.entries?.filter(item => item.kind === "invoice"),
     risks: (work.risks ?? []).filter(r => r.kind !== "回款逾期"),
@@ -244,7 +632,7 @@ function salesInvoiceOrder(order) {
 
 function shipmentTaskHref(order, target) {
   const route = order.shipmentAssignment ? {
-    view: "order-delivery", workQueue: "shipment", workItem: order.id, orderTask: target
+    project: order.id, workQueue: "shipment", orderTask: target
   } : { project: order.id, orderTask: target };
   return "?" + new URLSearchParams(route);
 }
@@ -262,16 +650,20 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
     const prefix = "order:" + order.id + ":";
     const active = !order.cancelled && order.stage !== "closed" && work.active !== false;
     const risks = (work.risks ?? []).filter(risk => risk.kind !== "签收超期");
-    const drawings = new Map((work.tasks ?? []).filter(task =>
-      task.type === "handoff" && ["waiting", "active"].includes(task.state)).map(task => [
-        task.id, task.state === "active" ? "出图中" : task.person ? "待接收" : "分配中"
+    const drawings = new Map((work.tasks ?? []).filter(task => task.type === "handoff" &&
+      ["awaitingSupervisor", "awaitingAssignment", "waiting", "active"].includes(task.state)).map(task => [
+        task.id, { awaitingSupervisor: "待技术主管接收", awaitingAssignment: "待技术主管分配", active: "出图中" }[task.state]
+          ?? ((task.automatic || task.person) ? "待接收" : "分配中")
       ]));
     const productionState = work.production?.state;
-    const productionPending = !work.delivered && (["waiting", "working"].includes(productionState) ||
+    const productionStages = ["待接收", ...(work.production?.stepNames ?? standardProductionStages)];
+    const productionPending = !work.delivered && (["planning", "waiting", "working"].includes(productionState) ||
       (!productionState && (order.stage === "technical" && work.phase === "done" && work.local ||
         order.stage === "production")));
-    const waitingQuality = (productionState === "quality" || (!productionState && order.stage === "quality"))
+    const waitingQuality = (productionState === "quality" || (productionState === "qualified" && work.production.processVersion === 2 &&
+      !work.production.stockedOn) || (!productionState && order.stage === "quality"))
       && !work.change && !work.externalChanges?.length;
+    const complaintTasks = new Set((work.tasks ?? []).filter(task => task.complaintId).map(task => task.id));
     const generated = new Set(risks.map(risk => risk.uid));
     const existing = new Map();
     for (const task of tasks.get(order.id) ?? []) {
@@ -288,17 +680,26 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
       const approvalStep = key === "review" ? "review"
         : key === "order" && work.phase === "draft" && work.actions?.includes("submit") ? "submit" : undefined;
       const returned = key === "order" && work.phase === "returned";
+      const revisionUrl = returned && work.actions?.includes("edit") ? new URL(task.href, location.href) : undefined;
+      revisionUrl?.searchParams.set("orderTask", "edit-returned");
       const label = approvalStep === "review" ? "待主管审核" : approvalStep === "submit" ? "待提交审核"
         : returned ? "待修改" : drawings.get(key) ?? task.label.replace(/^超期 · /, "");
       rows.set(task.id, { ...task, deadlineAt, label, approvalStep,
+        waitingSince: orderTaskStart(order, key),
+        complaintRelated: complaintTasks.has(key),
+        returnReason: returned ? work.reason || work.reviewed?.note : undefined,
+        revisionHref: revisionUrl?.href,
         activity: approvalStep ? "approval" : returned ? "revision" : drawings.has(key) ? "drawing" : task.activity,
         flow: approvalStep ? todoFlow(approvalStages, label) : returned ? todoFlow(revisionStages, label)
           : todoFlow(drawingStages, drawings.get(key)) ?? task.flow,
         tone: returned ? "amber" : task.tone,
-        alert: todoAlert(deadlineAt, now) });
+        alert: approvalStep === "review" ? undefined : todoAlert(deadlineAt, now, "", drawings.has(key) ? "drawing" : undefined) });
     }
     for (const item of work.cases ?? []) {
-      if (!cases.has(item.id)) cases.set(item.id, item);
+      const opened = work.events?.find(event => event.title === "登记客诉 · " + item.id);
+      const saved = cases.get(item.id);
+      cases.set(item.id, { ...item, ...saved,
+        openedAt: item.openedAt ?? saved?.openedAt ?? opened?.at });
     }
     const invoice = order.finance;
     const fullyShipped = order.stage === "closed" || order.delivery?.complete || work.delivered;
@@ -306,15 +707,31 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
       const id = prefix + "invoice";
       const href = "?" + new URLSearchParams({ view: "order-finance", order: order.id });
       const updated = order.updated ?? order.confirmedOn;
+      const deliveredAt = (order.delivery?.shipments ?? []).map(item => item.sent || item.at).filter(Boolean).sort().at(-1)
+        ?? (typeof work.delivered === "string" ? work.delivered : undefined);
       const assignee = work.active === false ? order.owner : work.assignee ?? order.owner;
       rows.set(id, {
         id, docCode: order.id, context: order.name, customer: order.customer, module: "开票管理",
         category: "订单", activity: "invoice", tone: "blue", assignee,
         updated, date: updated ? formatQueueDate(updated) : "—",
+        waitingSince: deliveredAt, alert: salesAgeAlert("invoice", deliveredAt, now),
         title: "待开票", label: "待开票", next: "办理剩余开票金额", href, stageHref: href
       });
     }
     if (!active) continue;
+    if (work.technicalApproval?.state === "pending" && !work.change && !work.externalChanges?.length) {
+      const id = prefix + "execution.drawings";
+      const assigned = work.ops?.includes("approveDrawings");
+      const href = "?" + new URLSearchParams(order.fulfillmentAssignment
+        ? { project: order.id, workQueue: "production", orderTask: "execution.drawings" }
+        : { project: order.id, orderTask: "execution.drawings" });
+      const updated = work.technicalApproval.submittedAt ?? order.updated;
+      rows.set(id, { id, docCode: order.id, context: order.name, customer: order.customer, module: "技术交接",
+        category: "订单", tone: "blue", activity: "drawing", title: "待技术主管审核图纸", label: "待技术主管审核图纸",
+        assignee: assigned ? work.actor ?? order.owner : "技术主管", updated, href, stageHref: href,
+        waitingSince: work.technicalApproval.submittedAt,
+        updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—" });
+    }
 
     // A delivery date and several batches still lead to one delivery action on this order.
     // Keep unrelated steps (approval, production, receipt) independent.
@@ -351,16 +768,17 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
     if (productionPending) {
       const step = productionState === "working" ? productionStages[(work.production.steps?.length ?? 0) + 1]
         : productionStages.find(name => name !== "待接收" && order.currentNode?.startsWith(name));
-      const label = step ?? "待接收";
-      add("execution.production", { due: work.production?.end }, "execution.production", label);
+      const label = productionState === "planning" ? "待安排生产计划" : step ?? "待接收";
+      add("execution.production", { due: work.production?.processVersion === 2 ? order.due : work.production?.end }, "execution.production", label);
       const production = reminders.get("execution.production");
       production.label = label;
       production.activity = "production";
     }
     if (waitingQuality) {
       const key = "execution.production";
-      const label = work.production?.qualityStarted || order.currentNode === "质检中" ? "质检中" : "待接收";
-      add(key, {}, key, label);
+      const label = productionState === "qualified" ? "待入库" :
+        work.production?.qualityStarted || order.currentNode === "质检中" ? "质检中" : "待接收";
+      add(key, { due: work.production?.processVersion === 2 ? order.due : undefined }, key, label);
       const inspection = reminders.get(key);
       inspection.label = label;
       inspection.activity = "quality";
@@ -385,7 +803,8 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
       }
     }
     const waitingShipment = !work.delivered && !order.delivery?.complete && !work.change && !work.externalChanges?.length &&
-      (productionState === "qualified" || work.ops?.includes("ship"));
+      (productionState === "qualified" && (work.production?.processVersion !== 2 || work.production?.stockedOn)
+        || work.ops?.includes("ship"));
     const pendingBatches = waitingShipment ? (order.delivery?.batches ?? [])
       .filter(batch => !batch.complete && Object.values(batch.items ?? {}).some(part => part.sent < part.planned))
       .sort((left, right) => (left.due || "9999").localeCompare(right.due || "9999")) : [];
@@ -409,23 +828,37 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
       const original = task ?? existing.get(risk.uid);
       const drawing = drawings.get(key);
       const label = drawing ?? reminderLabel;
-      const activity = category ?? (drawing ? "drawing" : original?.activity ?? "order");
+      const progressActivity = { 技术延期: "drawing", 生产延期: "production", 质检延期: "quality" }[risk.kind];
+      const activity = category ?? (drawing ? "drawing" : progressActivity ?? original?.activity ?? "order");
       const steps = { drawing: drawingStages, production: productionStages, quality: qualityStages, shipment: shipmentStages }[activity];
-      const handler = activity === "shipment" ? (readyBatch ? work.operators?.dispatcher : order.currentOwner || work.assignee || order.owner)
-        : activity === "production" ? work.operators?.factory || (order.stage === "production" ? order.currentOwner : undefined)
+      const dept = { shipment: "发货组", production: "生产组", quality: "质量组" }[activity];
+      const assigneeFromQueue = work.automaticFulfillment && !order.currentOwner ? dept : undefined;
+      const handler = order.fulfillmentAssignment ? order.owner : activity === "shipment"
+        ? ((readyBatch || work.automaticFulfillment) ? work.operators?.dispatcher : undefined)
+          || order.currentOwner || assigneeFromQueue || work.assignee || order.owner
+        : activity === "production" ? work.operators?.factory || order.currentOwner || assigneeFromQueue
         : activity === "quality" ? work.operators?.inspector || order.currentOwner || "质量组"
         : undefined;
       const assignee = handler ?? original?.assignee ?? work.assignee ?? order.owner;
       const href = activity === "shipment" ? shipmentTaskHref(order, target) :
-        "?" + new URLSearchParams({ project: order.id, orderTask: target });
+        "?" + new URLSearchParams(order.fulfillmentAssignment
+          ? { project: order.id, workQueue: "production", orderTask: target }
+          : { project: order.id, orderTask: target });
       const updated = original?.updated ?? order.updated ?? order.confirmedOn;
-      const deadline = activity === "quality" ? undefined : deadlineAt ?? task?.deadlineAt;
+      const production = work.production ?? {};
+      const waitingSince = activity === "shipment" ? todoDayStart(production.stockedOn) ?? production.stockedAt ?? production.qualified ?? todoDayStart(production.qualifiedOn)
+        : activity === "production" ? production.stepStart ?? work.events?.filter(event => event.stage === "生产" && event.flow).at(-1)?.at
+        : activity === "quality" ? production.qualityStarted ?? production.finished
+        : key === "execution.promise" ? deliveryReminderStart(risk.due) : undefined;
+      const deadline = activity === "quality" && progressActivity !== "quality" && production.processVersion !== 2
+        ? undefined : deadlineAt ?? task?.deadlineAt;
       const context = task?.context ?? order.name;
       rows.set(id, {
         docCode: order.id, context: order.name, customer: order.customer, module: "订单管理",
         category: "订单", tone: "blue",
         updated, updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—",
         ...task, title: label, label, activity, assignee, id, href, stageHref: href, deadlineAt: deadline,
+        waitingSince: waitingSince ?? original?.waitingSince ?? orderTaskStart(order, key),
         context: activity === "shipment" ? shipmentContext
           : key === "execution.promise" && overdueBatchText ? context + " · " + overdueBatchText : context,
         flow: steps ? todoFlow(steps, label) : task?.flow,
@@ -434,7 +867,11 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
           : activity === "quality" ? work.operatorNames?.inspector || (original?.assignee === assignee ? original?.owner : undefined)
           : original?.owner) ?? (assignee === order.owner ? order.ownerName : undefined),
         next: [activity === "shipment" && !readyBatch ? "填写计划发货日期、收货信息和本批发货数量" : task?.next,
-          risk.text || label].filter(Boolean).join(" · "), alert: todoAlert(deadline, now, exception)
+          risk.text || label].filter(Boolean).join(" · "),
+        alert: highestTodoAlert(todoAlert(deadline, now, exception, activity === "drawing" ? "drawing"
+          : activity === "production" || (activity === "quality" && production.processVersion === 2) ? "production" : undefined),
+          activity === "shipment" ? salesAgeAlert("shipment", production.stockedOn, now)
+            : activity === "production" ? planningAlert(work, now) : undefined)
       });
     }
   }
@@ -442,23 +879,29 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
   const assignedCases = new Set();
   for (const item of complaintVerifications) {
     assignedCases.add(item.id);
-    cases.set(item.id, { ...cases.get(item.id), ...item });
+    const saved = cases.get(item.id);
+    cases.set(item.id, { ...saved, ...item, openedAt: item.openedAt ?? saved?.openedAt });
   }
   for (const item of cases.values()) {
     if (!item.id || !item.status || closed.has(item.status)) continue;
     const id = "complaint:" + item.id;
-    const deadlineAt = todoDeadline(item.due);
+    const warning = complaintWarning(item, now);
+    const priority = item.severity === "高" ? "高优先客诉" : "";
     rows.set(id, {
       id, docCode: item.id, title: item.issue || "客诉处理", context: item.issue || item.orderId || "客诉处理",
-      customer: item.customer || item.orderId, category: "客诉", activity: "complaint", module: "订单管理", label: item.status, tone: "amber",
-      flow: todoFlow(complaintStages, item.status),
+      customer: item.customer || item.orderId, category: "客诉", activity: "complaint", module: "订单管理",
+      label: item.status === "待验证" ? "待客户确认" : item.status, tone: "amber",
+      flow: todoFlow(complaintStages, item.status === "待验证" ? "待客户确认" : item.status),
       verificationAction: assignedCases.has(item.id),
       isExample: item.isExample, assignee: item.verification?.person && item.status === "待验证" ? item.verification.person : item.owner,
       owner: item.status === "待验证" && item.verification ? item.verification.personName : item.ownerName,
       responsibility: item.status === "待验证" ? item.verification?.department : undefined,
       updated: item.updated ?? item.openedOn,
-      deadlineAt: Number.isFinite(deadlineAt) ? deadlineAt : undefined,
-      alert: todoAlert(deadlineAt, now, item.severity === "高" ? "高优先客诉" : ""),
+      waitingSince: item.openedAt ?? item.waitingSince ?? todoDayStart(item.openedOn),
+      deadlineAt: warning.deadlineAt,
+      alert: warning.alert ? {
+        ...warning.alert, label: [priority, warning.alert.label].filter(Boolean).join(" · ")
+      } : todoAlert(undefined, now, priority),
       next: item.issue, href: "?" + new URLSearchParams({ view: "order-complaints", complaint: item.id })
     });
   }
@@ -467,10 +910,17 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
 
 function getHomeWorkbenchTasks({
   projects, people, currentOwner, quotes, sentQuotes = [], framePreview, projectTasks = workbenchData.projectTasks,
-  complaints, orders, orderTasks = [], deliveryRisks, complaintVerifications = [], versionLines, now = Date.now()
+  complaints, orders, orderTasks = [], deliveryRisks, complaintVerifications = [], versionLines,
+  sentRequests = new Set(), now = Date.now()
 }) {
   const items = [
-    ...quotes.flatMap(quote => quoteLineTasks(quote, currentOwner)),
+    ...quotes.flatMap(quote => {
+      const previouslySent = quote.stage === "sent" || sentRequests.has(quote.requestId ?? quote.intake?.requestId ?? quote.id);
+      const alert = highestTodoAlert(previouslySent ? undefined
+        : salesAgeAlert("quote", quote.intake?.createdAt ?? quote.selection?.createdAt, now),
+        bidDeadlineAlert(quote.selection?.bid ?? quote.intake?.bid, now));
+      return quoteLineTasks(quote, currentOwner).map(task => alert ? { ...task, alert } : task);
+    }),
     ...salesFollowups(sentQuotes, orders ?? [], currentOwner, now, versionLines),
     ...salesOrderTodos({ orders: orders ?? [], orderTasks, complaints: complaints ?? [], deliveryRisks: deliveryRisks ?? [], complaintVerifications, now }),
     ...projectTasks.flatMap(task => {
@@ -481,7 +931,7 @@ function getHomeWorkbenchTasks({
     })
   ];
 
-  return [...new Map(items.map(item => [item.id, item])).values()].map(item => {
+  return [...new Map(items.map(item => [item.id, withApprovalSla(item, now)])).values()].map(item => {
     const target = new URL(item.href, location.href);
     if (framePreview) target.searchParams.set("layout", "frame");
     const stageTarget = new URL(target);
@@ -506,10 +956,49 @@ function formatNotificationTime(updated, absoluteTime, now) {
   return Math.floor(minutes / 60) + " 小时前";
 }
 
-function getWorkspaceNotifications(tasks) {
-  const now = Date.now();
+function tenderNotifications(data, currentOwner, now) {
+  const day = workbenchDay.format(now);
+  const notices = [];
+  function appendTender(source, dates, href) {
+    const description = [source.code ?? source.id, source.customer, source.subject ?? source.project].filter(Boolean).join(" · ");
+    const alert = bidDeadlineAlert({ deadline: dates.deadline }, now);
+    if (alert) {
+      const time = dates.deadline.replace("T", " ");
+      notices.push({
+        id: "tender:deadline:" + source.id + ":" + dates.deadline + ":" + alert.bucket,
+        title: alert.label, description, time, updated: dates.deadline + ":00+08:00", tone: "warning",
+        detail: "截标时间（北京时间） " + time + "。请核对投标提交状态。", href
+      });
+    }
+    if (dates.opening?.startsWith(day + "T")) {
+      const time = dates.opening.replace("T", " ");
+      notices.push({
+        id: "tender:opening:" + source.id + ":" + dates.opening,
+        title: "开标提醒", description, time, updated: dates.opening + ":00+08:00", tone: "info",
+        detail: "开标时间（北京时间） " + time + "。", href
+      });
+    }
+  }
+  for (const opportunity of data?.records ?? []) {
+    if (opportunity.owner !== currentOwner || ["won", "lost"].includes(opportunity.stage) ||
+        opportunity.quotes.some(quote => quote.inquiryType === "投标")) continue;
+    const tender = opportunity.publicTender ?? opportunity.bid;
+    if (!tender || tender.result) continue;
+    appendTender(opportunity, { deadline: tender.submitted ? null : tender.deadline, opening: tender.opening },
+      workspaceDestination({ view: "dashboard", opportunity: opportunity.id }, location.pathname));
+  }
+  // The quote list from the opportunities API is scoped to the signed-in owner.
+  for (const quote of data?.quotes ?? []) {
+    if (quote.inquiryType !== "投标") continue;
+    appendTender(quote, { deadline: quote.pendingBidDeadline, opening: quote.pendingBidOpening },
+      workspaceDestination({ role: "sales", quote: quote.code, rid: quote.id, task: "current" }, location.pathname));
+  }
+  return notices.sort((left, right) => left.updated.localeCompare(right.updated));
+}
+
+function getWorkspaceNotifications(tasks, opportunities, currentOwner, now = Date.now()) {
   const tones = { green: "success", blue: "info", amber: "warning" };
-  return tasks.map(task => ({
+  return [...tenderNotifications(opportunities, currentOwner, now), ...tasks.map(task => ({
     id: task.id + ":" + task.updated,
     title: task.notificationTitle ?? task.title,
     description: task.context,
@@ -518,7 +1007,7 @@ function getWorkspaceNotifications(tasks) {
     tone: tones[task.tone],
     detail: task.next,
     href: task.href
-  }));
+  }))];
 }
 
 const workbenchDay = new Intl.DateTimeFormat("en-CA", {
@@ -556,7 +1045,7 @@ function getTechnicalOrderTodos(orders, people, orderHref) {
       activity: "technical-order", isExample: order.isDemo,
       updated: order.confirmedOn, updatedAt: Number.isFinite(confirmedAt) ? confirmedAt : 0,
       date: Number.isFinite(confirmedAt) ? formatQueueDate(order.confirmedOn) : "—",
-      next: order.due ? "承诺交货日期 " + order.due : "打开订单查看订货要求",
+      next: order.due ? "交货日期 " + order.due : "打开订单查看订货要求",
       href, stageHref: href
     };
   });
@@ -577,6 +1066,171 @@ function getTechnicalProjectTodos(projects, people, owners, stages, projectHref)
       next: project.summary, href, stageHref: href
     };
   });
+}
+
+function salesApprovalResults({ quotes, contracts, orders, currentOwner }) {
+  const results = [];
+  function add(category, code, { id, customer, context, decidedAt, waitingSince = decidedAt, handledAt, reviewer, href, version, note }) {
+    const updatedAt = Date.parse(decidedAt);
+    if (!Number.isFinite(updatedAt)) return;
+    results.push({
+      id: "approval-passed:" + category + ":" + id, docCode: code, category, version, customer, context,
+      activity: "approval-passed", title: "审批通过", label: "审批通过", tone: "green",
+      assignee: currentOwner, owner: reviewer, updated: decidedAt, updatedAt, date: formatQueueDate(decidedAt),
+      waitingSince, handledAt,
+      next: note || "查看已通过的原单。", stageHref: href
+    });
+  }
+  for (const quote of quotes) {
+    const approval = quote.approved;
+    if (!approval || approval.approvalRequired === false || !approval.approvedBy ||
+        approval.legacyAEQuote || quote.ownerId !== currentOwner) continue;
+    add("报价", quote.id, {
+      id: quote.versionId, customer: quote.customer, context: quote.subject, version: quote.version,
+      decidedAt: approval.approvedAt, reviewer: approval.approvedBy,
+      handledAt: stageEventAfter(approval.approvedAt, [approval.dispatch?.occurredAt ?? quote.issuedAt ?? approval.dispatch?.recordedAt]),
+      href: salesRecordUrl(quote, undefined, false, true).href
+    });
+  }
+  for (const contract of contracts) {
+    const review = contract.review;
+    if (contract.owner !== currentOwner || review?.state !== "approved") continue;
+    add("合同", contract.id, {
+      id: contract.id, customer: contract.customer, context: contract.project,
+      decidedAt: review.decidedAt, waitingSince: review.submittedAt, handledAt: review.decidedAt,
+      reviewer: review.reviewer, note: review.reason ?? review.note,
+      href: workspaceDestination({ view: "order-contracts", contract: contract.id }, location.pathname)
+    });
+  }
+  for (const order of orders) {
+    const work = order.work;
+    const review = work?.reviewed;
+    if (!review?.approved || ["returned", "review"].includes(work.phase) ||
+        ![order.owner, work.assignee, work.submittedBy].includes(currentOwner)) continue;
+    add("订单", order.id, {
+      id: order.id, customer: order.customer, context: order.name, decidedAt: review.at,
+      handledAt: orderHandoffAfterApproval(work, review.at),
+      reviewer: review.name, note: review.note,
+      href: workspaceDestination({ project: order.id, orderTask: "approval-result" }, location.pathname)
+    });
+  }
+  return results;
+}
+
+function shipmentTodoFields(order) {
+  if (!order) return {};
+  const production = order.work?.production;
+  const delivery = order.delivery;
+  const lines = order.lines ?? [];
+  const quantities = (valueFor) => {
+    if (!lines.length) return undefined;
+    const grouped = new Map();
+    for (const [index, line] of lines.entries()) {
+      const quantity = valueFor(line, delivery?.items?.[index]);
+      if (!Number.isFinite(quantity) || !line.unit) return undefined;
+      grouped.set(line.unit, (grouped.get(line.unit) ?? 0) + quantity);
+    }
+    return [...grouped].map(([unit, quantity]) => quantity.toLocaleString("zh-CN", { maximumFractionDigits: 4 }) + " " + unit).join(" / ");
+  };
+  const ordered = (line, item) => item && delivery.scale > 0 ? item.ordered / delivery.scale : line.quantity;
+  const shipped = (line, item) => item && delivery.scale > 0 ? item.sent / delivery.scale : undefined;
+  const qualityCompletedAt = production?.qualified || production?.qualifiedOn;
+  return {
+    productOrderRegisteredAt: order.confirmedOn,
+    productionOrderedQuantity: quantities(ordered),
+    qualityInspectedQuantity: qualityCompletedAt ? quantities(ordered) : undefined,
+    unshippedQuantity: quantities((line, item) => Math.max(0, ordered(line, item) - shipped(line, item))),
+    shippedQuantity: quantities(shipped),
+    qualityCompletedAt,
+  };
+}
+
+function salesTodoFields({ orders, contracts, quotes, sentQuotes }) {
+  const orderByCode = new Map(orders.map(order => [order.id, order]));
+  const contractByCode = new Map(contracts.map(contract => [contract.id, contract]));
+  const quoteByRequest = new Map(quotes.filter(quote => quote.requestId).map(quote => [quote.requestId, quote]));
+  const quoteByCode = new Map(quotes.map(quote => [quote.id, quote]));
+  const quoteByVersionId = new Map();
+  const quoteByVersion = new Map();
+  for (const quote of [...sentQuotes, ...quotes]) {
+    if (quote.versionId) quoteByVersionId.set(quote.versionId, quote);
+    if (quote.version) {
+      quoteByVersion.set(quote.id + ":" + quote.version, quote);
+      if (quote.requestId) quoteByVersion.set(quote.requestId + ":" + quote.version, quote);
+    }
+  }
+
+  const contractsForOrder = new Map();
+  const contractsForVersion = new Map();
+  const ordersForContract = new Map();
+  function index(map, key, value) {
+    if (key && value) {
+      if (!map.has(key)) map.set(key, new Set());
+      map.get(key).add(value);
+    }
+  }
+  const unique = values => values?.size === 1 ? values.values().next().value : undefined;
+  for (const contract of contracts) {
+    for (const order of contract.relatedOrders ?? [contract.relatedOrder]) {
+      if (!order?.id) continue;
+      index(contractsForOrder, order.id, contract.id);
+      index(ordersForContract, contract.id, order.id);
+    }
+    for (const source of contract.orderGroups?.map(group => group.sourceQuote) ?? [contract.sourceQuote]) {
+      index(contractsForVersion, source?.versionId, contract.id);
+    }
+  }
+  for (const order of orders) index(ordersForContract, order.contractNumber, order.id);
+
+  return task => {
+    const code = task.docCode ?? task.id;
+    const isContract = task.category === "合同";
+    const isQuote = task.category === "报价" || task.category === "询价" || task.salesRecord;
+    const quote = isQuote ? (task.version
+      ? quoteByVersion.get(task.requestId + ":" + task.version) ?? quoteByVersion.get(code + ":" + task.version)
+      : quoteByRequest.get(task.requestId) ?? quoteByCode.get(code)) : undefined;
+    const directOrderId = task.category === "订单" ? task.docCode ?? orderByCode.get(code)?.id : quote?.approved?.salesOrderId;
+    const directOrder = orderByCode.get(directOrderId);
+    // Reuse the specific document linkage. A common customer or project can have several contracts.
+    const contractNumber = isContract ? task.docCode ?? contractByCode.get(code)?.id
+      : quote?.approved?.contractId || directOrder?.contractNumber
+        || unique(contractsForOrder.get(directOrderId)) || unique(contractsForVersion.get(quote?.versionId));
+    const contract = contractByCode.get(contractNumber);
+    const linkedOrderIds = directOrderId ? [directOrderId] : [...(ordersForContract.get(contractNumber) ?? [])]
+      .filter(id => !isQuote || (quote?.versionId && orderByCode.get(id)?.sourceQuote?.versionId === quote.versionId));
+    const order = linkedOrderIds.length === 1 ? orderByCode.get(linkedOrderIds[0]) : undefined;
+    const sources = quote ? [{ code: quote.id, versionId: quote.versionId }]
+      : directOrder ? [directOrder.sourceQuote]
+      : contract?.orderGroups?.map(group => group.sourceQuote) ?? [contract?.sourceQuote ?? order?.sourceQuote];
+    const quoteCodes = [...new Set(sources.map(source => source?.code).filter(Boolean))];
+    const versionIds = new Set(sources.map(source => source?.versionId).filter(Boolean));
+    const linkedQuote = quote ?? quoteByVersionId.get(unique(versionIds));
+    const quoteAmount = linkedQuote ? salesQuoteAmount(linkedQuote) ?? undefined : undefined;
+    const contractDetails = order?.contract;
+    const original = task.category === "订单" ? directOrder : isContract ? contract : undefined;
+    const names = task.lineName ? [task.lineName]
+      : directOrder?.lines ? directOrder.lines.map(line => line.name) : [quote?.lineName ?? quote?.product];
+    const productNames = [...new Set(names.map(name => name?.trim()).filter(Boolean))];
+    return {
+      ...task, project: original?.project ?? original?.name ?? quote?.subject ?? task.project,
+      amount: original?.amount ?? (isQuote ? quoteAmount : task.amount),
+      lineName: productNames.join("、"), productNames,
+      relatedFields: {
+        ...(task.activity === "shipment" ? shipmentTodoFields(directOrder) : {}),
+        contractNumber,
+        customerContractNumber: contract?.customerReference || contractDetails?.customerReference,
+        contractAmount: contract?.amount ?? (contractDetails?.amountCents == null ? undefined : contractDetails.amountCents / 100),
+        signedOn: contract?.signedOn || order?.work?.signature?.date || contractDetails?.signedOn,
+        orderNumber: linkedOrderIds.join("、"),
+        orderAmount: order?.amount,
+        deliveryDue: order?.due,
+        orderedOn: order?.confirmedOn?.slice(0, 10),
+        quoteNumber: quoteCodes.join("、"),
+        quoteAmount,
+        quoteValidUntil: linkedQuote?.validUntil,
+      },
+    };
+  };
 }
 
 // Cards and category counts use the very same unfinished rows, including the current owner scope.

@@ -3,18 +3,24 @@
 import json
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
+from customer_retention import SCHEMA as RETENTION_SCHEMA
 from workspace_common import encoded, need, string, uid
 
 
-SCHEMA = """
+SCHEMA = RETENTION_SCHEMA + """
 CREATE TABLE IF NOT EXISTS customers(
     id TEXT PRIMARY KEY, company TEXT NOT NULL, serial INTEGER NOT NULL,
     owner TEXT NOT NULL, name_key TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL,
     UNIQUE(company,serial)
 );
 CREATE INDEX IF NOT EXISTS customers_name ON customers(company,name_key);
+CREATE TABLE IF NOT EXISTS customer_activity(
+    company TEXT NOT NULL, customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    id TEXT NOT NULL, payload TEXT NOT NULL, actor TEXT NOT NULL, created TEXT NOT NULL,
+    PRIMARY KEY(company,customer_id,id)
+);
 CREATE TABLE IF NOT EXISTS customer_changes(
     company TEXT NOT NULL, customer_id TEXT NOT NULL, revision INTEGER NOT NULL,
     recorded_at TEXT NOT NULL, fields TEXT NOT NULL,
@@ -27,7 +33,7 @@ CREATE TABLE IF NOT EXISTS customer_unfiled_trash(
 CREATE TABLE IF NOT EXISTS quote_customer_links(
     company TEXT NOT NULL, request_id TEXT NOT NULL, actor TEXT NOT NULL,
     customer_id TEXT NOT NULL REFERENCES customers(id), changed_at TEXT NOT NULL,
-    fingerprint TEXT NOT NULL, customer_revision INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL, customer_revision INTEGER NOT NULL, created_customer INTEGER,
     PRIMARY KEY(company, request_id)
 );
 CREATE INDEX IF NOT EXISTS quote_customer_recent ON quote_customer_links(company, actor, changed_at);
@@ -38,8 +44,16 @@ CREATE TABLE IF NOT EXISTS customer_import_sources(
 );
 """
 
+def ensure_schema(db):
+    columns = {column["name"] for column in db.execute("PRAGMA table_info(quote_customer_links)")}
+    if "created_customer" not in columns:
+        db.execute("ALTER TABLE quote_customer_links ADD COLUMN created_customer INTEGER")
+
+
 CHANGE_LABELS = {
     "name": "客户名称", "alias": "客户简称", "region": "地区", "taxId": "税号", "notes": "商务备注",
+    "legalRepresentative": "法人代表", "groupName": "集团名称", "customerGrade": "客户等级", "profile": "所属行业",
+    "nextFollowupOn": "下次跟进",
     "contacts": "联系人", "addresses": "地址", "status": "客户状态", "priority": "重点客户标记",
     "sourceCode": "原客户编码", "category": "客户类别", "sourceDepartment": "原所属部门",
     "assistants": "协办人", "coordinator": "销售内勤", "business": "商务与开票",
@@ -124,7 +138,7 @@ def child_rows(data, field, *, incomplete=()):
         key = uid(raw.get("id"))
         need(key not in keys, "同一联系人或地址重复。")
         keys.add(key)
-        fields = (("name", "role", "phone", "email", "sourceId", "department", "mobile", "fax", "notes")
+        fields = (("name", "role", "decisionRole", "phone", "email", "sourceId", "department", "mobile", "fax", "notes")
                   if field == "contacts" else ("kind", "label", "address", "postalCode"))
         item = {k: string(raw.get(k), 4000 if k == "notes" else 500) for k in fields}
         if field == "contacts":
@@ -169,8 +183,20 @@ def save(db, company, owner, raw, *, updating=False, own_only=False, private=Fal
     need(not previous.get("paused"), "客户已停用，请恢复使用后再编辑。", 409)
     need(not previous.get("poolTeam"), "未分配的客户不能直接编辑。", 409)
     data = dict(previous)
-    for k in ("name", "alias", "region", "taxId", "notes", "sourceCode", "category", "sourceDepartment"):
+    for k in ("name", "alias", "region", "taxId", "notes", "sourceCode", "category", "sourceDepartment",
+              "legalRepresentative", "groupName", "customerGrade"):
         data[k] = string(raw.get(k, previous.get(k)), 4000 if k == "notes" else 500)
+    if "nextFollowupOn" in raw:
+        next_followup = string(raw["nextFollowupOn"], 32)
+        if next_followup:
+            try:
+                need(date.fromisoformat(next_followup).isoformat() == next_followup, "请核对下次跟进日期。")
+            except ValueError:
+                need(False, "请核对下次跟进日期。")
+        data["nextFollowupOn"] = next_followup
+    profile = raw.get("profile")
+    if isinstance(profile, dict) and "industry" in profile:
+        data["profile"] = {**(previous.get("profile") or {}), "industry": string(profile["industry"], 500)}
     if previous.get("imported"):
         need(data["sourceCode"] == previous.get("sourceCode"), "已导入的原客户编码不可更改。", 409)
     if data["sourceCode"] and data["sourceCode"] != previous.get("sourceCode"):
@@ -216,7 +242,7 @@ def save(db, company, owner, raw, *, updating=False, own_only=False, private=Fal
     need((data["status"] in ("跟进中", "合作中") or (previous.get("imported") and data["status"] == ""))
          and isinstance(data["priority"], bool), "客户标记无效。")
     if updating:
-        fields = [label for key, label in CHANGE_LABELS.items() if previous.get(key) != data[key]
+        fields = [label for key, label in CHANGE_LABELS.items() if previous.get(key) != data.get(key)
                   and (key in previous or data[key] and (key != "business" or any(data[key].values())))]
         revision = old["revision"] + 1
         db.execute("UPDATE customers SET data=?, name_key=?, revision=revision+1 WHERE company=? AND id=?",

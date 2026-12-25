@@ -650,7 +650,7 @@
   </style>
   <link rel="stylesheet" href="./workbench-queue.css">
   <link rel="stylesheet" href="./workbench-sales.css?v=159">
-  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=material-list-20261219">
+  <link rel="stylesheet" href="./arc-segmented-control/dist/project-scope.css?v=sales-order-entry-coating">
   <link rel="stylesheet" href="/workbench-toolbar.css?v=order-workflow-20261216">
   <script defer src="/workbench-toolbar.js?v=toolbar-states-20261216"></script>
 </head>
@@ -668,6 +668,7 @@
           <li><a class="workspace-nav-item" href="project-workbench.html" data-workspace-view="all">项目列表</a></li>
           <li><a class="workspace-nav-item" href="?role=sales" data-workspace-view="sales">销售报价</a></li>
           <li hidden><a class="workspace-nav-item" href="?view=orders&amp;scope=all" data-workspace-view="orders">订单管理</a></li>
+          <li hidden><a class="workspace-nav-item" href="?view=reports" data-workspace-view="reports">数据看板</a></li>
           <li hidden><a class="workspace-nav-item" href="?view=models" data-workspace-view="models">3D 模型配置</a></li>
           <li><a class="workspace-nav-item" href="?view=prices" data-workspace-view="prices">价格库</a></li>
         </ul>
@@ -708,7 +709,7 @@
           <div class="sales-tools sales-list-tools">
             <label class="search sales-search">
               <span class="icon icon-search" aria-hidden="true"></span>
-              <span class="sr-only">搜索客户、项目或报价单号</span>
+              <span class="sr-only">搜索客户、项目或报价编号</span>
               <input id="sales-search" type="search" placeholder="搜索报价编号、客户或项目" autocomplete="off">
             </label>
             <select id="sales-owner" aria-label="按负责人筛选"><option value="">全部负责人</option></select>
@@ -900,7 +901,7 @@
         <div class="sales-quote-document">
           <h1 data-sales-record-title tabindex="-1"></h1>
           <dl class="form-body form-grid sales-quote-sheet">
-            <div><dt>报价单号</dt><dd class="tabular" data-field="id"></dd></div>
+            <div><dt>报价编号</dt><dd class="tabular" data-field="id"></dd></div>
             <div><dt>当前环节</dt><dd data-field="stageLabel"></dd></div>
             <div><dt>客户</dt><dd data-field="customer"></dd></div>
             <div><dt>商机</dt><dd data-field="subject"></dd></div>
@@ -924,7 +925,7 @@
     <main id="sales-record" aria-label="销售报价原单" hidden>
       <div class="sales-record-top">
         <nav class="sales-record-path" aria-label="报价位置">
-          <button type="button" id="sales-record-back"><span aria-hidden="true">←</span> <span id="sales-record-return-label"></span></button>
+          <button type="button" id="sales-record-back"><span id="sales-record-return-label"></span></button>
           <a id="sales-record-list" href="?role=sales">销售报价</a>
           <span aria-hidden="true">›</span><span id="sales-record-code" class="tabular"></span>
           <span aria-hidden="true" data-record-line hidden>›</span><strong id="sales-record-line" aria-current="page" hidden></strong>
@@ -1101,11 +1102,11 @@
     <main class="customer-page" id="customer-directory" aria-label="客户管理" hidden></main>
     <main class="price-page" id="price-library" aria-label="价格库" hidden></main>
     <main class="engineering-page arc-workbench-theme" id="engineering-workspace" aria-label="技术工作台" hidden></main>
+    <main class="engineering-page arc-workbench-theme" id="engineering-report" aria-label="技术数据报表" hidden></main>
     <main class="queue-page" id="home-workbench" aria-label="工作台" hidden>
       <div id="home-workbench-scroll" class="home-workbench-scroll">
         <div class="home-overview">
           <section id="home-workbench-kpis" aria-label="业务指标"></section>
-          <div id="home-create-inquiry"></div>
         </div>
         <div class="home-task-layout">
           <div class="home-workbench-primary">
@@ -1272,14 +1273,14 @@
     </form>
   </dialog>
   <link rel="stylesheet" href="/order-work.css">
-  <link rel="stylesheet" href="/order-fulfillment.css">
-  <script src="/order-fulfillment.js?v=finance-status-20261217"></script>
-  <script src="/order-work.js?v=finance-status-20261217"></script>
-  <script src="./arc-segmented-control/dist/project-scope.js?v=material-list-20261219"></script>
+  <link rel="stylesheet" href="/order-fulfillment.css?v=reschedule-table">
+  <script src="/order-fulfillment.js?v=invoice-after-first-shipment"></script>
+  <script src="/order-work.js?v=reschedule-table"></script>
+  <script src="./arc-segmented-control/dist/project-scope.js?v=sales-order-entry-coating"></script>
   <script src="./workbench-queue.js?v=159"></script>
-  <script src="./workbench-sales.js?v=progress-20261218"></script>
-  <script src="./workbench-sales-orders.js?v=159"></script>
-  <script src="./workbench-home.js?v=159"></script>
+  <script src="./workbench-sales.js?v=progress-quote-entry"></script>
+  <script src="./workbench-sales-orders.js?v=sales-field-rules"></script>
+  <script src="./workbench-home.js?v=customer-profile-parity"></script>
   <script>
     "use strict";
 
@@ -1361,12 +1362,13 @@
     const customerView = { page: byId("customer-directory") };
     const priceView = { page: byId("price-library") };
     const engineeringView = { page: byId("engineering-workspace") };
+    const engineeringReportView = { page: byId("engineering-report") };
     const ordersView = { page: byId("sales-orders") };
     const reportView = { page: byId("sales-report") };
     const supervisorView = { page: byId("sales-supervisor") };
     const orderPages = { orders: "订单台账", "order-contracts": "合同管理", "order-sales": "销售报表" };
     const workspacePages = [listView, homeView, salesView, salesRecordView, customerView, ordersView, reportView,
-      supervisorView, priceView, engineeringView];
+      supervisorView, priceView, engineeringView, engineeringReportView];
     let engineeringSection = "tasks";
     let renderEngineering;
     let renderCustomers;
@@ -1791,6 +1793,7 @@
     function syncWorkspaceNavigation() {
       let current = "all";
       if (activeView === homeView) current = "dashboard";
+      if (activeView === engineeringReportView) current = "reports";
       if (activeView === engineeringView) current = engineeringSection === "models" ? "models" : "dashboard";
       if ([salesView, salesRecordView, customerView, supervisorView].includes(activeView)) current = "sales";
       if ([ordersView, reportView].includes(activeView)) current = "orders";
@@ -1871,9 +1874,6 @@
         onRestored: () => applyWorkspaceLocation()
       });
       homeTasks = tasksForQuotes();
-      window.WorkbenchArcScope?.mountHomeInquiryButton?.(byId("home-create-inquiry"), () => {
-        salesWorkbench.openCreate({ inquiry: true });
-      });
       renderHomeKpis = window.WorkbenchArcScope?.mountHomeKpis?.(
         byId("home-workbench-kpis"),
         () => getHomeWorkbenchMetrics({
@@ -2015,9 +2015,7 @@
     const todoAnchor = "#home-workbench-todos";
     const engineeringTasksAnchor = "#engineering-tasks";
     const navigationViews = {
-      dashboard: engineeringWorkspace
-        ? [viewLink("技术待办", "inbox", { view: "dashboard" }, engineeringTasksAnchor)]
-        : [viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor)],
+      dashboard: engineeringWorkspace ? [] : [viewLink("我的待办", "inbox", { view: "dashboard" }, todoAnchor)],
       models: [viewLink("3D 模型配置", "overview", { view: "models" })],
       all: [
         viewLink("全部项目", "projects", { scope: "all" }),
@@ -2051,8 +2049,7 @@
 
     function currentChildHref() {
       const route = new URLSearchParams(location.search);
-      if ((activeView === homeView && location.hash === todoAnchor) ||
-          (activeView === engineeringView && engineeringSection === "tasks" && location.hash === engineeringTasksAnchor)) {
+      if (activeView === homeView && location.hash === todoAnchor) {
         return navigationViews.dashboard[0].href;
       }
       if (activeView === customerView) return workspaceDestination({ role: "sales", view: "customers" });
@@ -2060,7 +2057,8 @@
       if ([ordersView, reportView].includes(activeView)) return workspaceDestination({ view: route.get("view") });
       if (activeView === priceView) {
         const library = route.get("library");
-        return library ? workspaceDestination({ view: "prices", library }) : null;
+        return engineeringWorkspace ? workspaceDestination({ view: "prices" })
+          : library ? workspaceDestination({ view: "prices", library }) : null;
       }
       if (activeView === salesView && (route.has("queue") || (route.has("sentFrom") && route.has("sentTo")))) {
         return workspaceDestination({ role: "sales", queue: salesWorkbench.currentFilter });
@@ -2071,8 +2069,20 @@
       return null;
     }
 
+    if (engineeringWorkspace) {
+      const library = workspaceSidebar.querySelector('[data-workspace-view="prices"]');
+      const label = library?.querySelector(".workspace-nav-label");
+      if (label) label.textContent = "知识库";
+      else if (library) library.textContent = "知识库";
+      navigationViews.prices = [viewLink("价格库", "projects", { view: "prices" })];
+      if (workspaceAccount?.role === "admin") {
+        const url = new URL("project-workbench.html?view=document-templates", location.href);
+        navigationViews.prices.push({ label: "单据模板", icon: "quote", href: url.href });
+      }
+    }
+
     const workspaceTabs = engineeringWorkspace
-      ? ["dashboard", "models", "prices"]
+      ? ["dashboard", "reports", "models", "prices"]
       : ["dashboard", "all", ...(canUseSales ? ["sales", "orders"] : []),
         ...(workspaceRole !== "sales" || workspaceAccount?.role === "sales" ? ["prices"] : [])];
     for (const link of workspaceSidebar.querySelectorAll("[data-workspace-view]")) {
@@ -2081,6 +2091,10 @@
       else cell.remove();
     }
     const renderWorkspaceNav = window.WorkbenchArcScope?.mountWorkspaceNav?.(workspaceSidebar, navigationViews, currentChildHref, workspaceTools);
+    if (workspaceAccount && workspaceTools) window.NodoOrders?.observeVerifications((_tasks, _managed, notices) => {
+      workspaceTools.notifications = [...notices, ...getWorkspaceNotifications(homeTasks)];
+      syncWorkspaceNavigation();
+    });
 
     function openLinkedProject(id, role) {
       const project = projects.find(item => item.id === id);
@@ -2232,24 +2246,32 @@
     function applyEngineeringLocation(route) {
       const section = route.get("view");
       const onPrices = section === "prices";
-      engineeringSection = section === "models" ? "models" : "tasks";
+      const onReport = section === "reports";
+      const costingTask = route.get("technicalCosting");
+      engineeringSection = section === "models" ? "models" : costingTask ? "costing" : "tasks";
       document.documentElement.toggleAttribute("data-engineering-home", !onPrices);
-      const nextView = onPrices ? priceView : engineeringView;
+      const nextView = onPrices ? priceView : onReport ? engineeringReportView : engineeringView;
       const focusNav = activeView !== nextView && activeView?.page.contains(document.activeElement);
-      if (section !== "prices" && section !== "models" &&
+      if (!onPrices && !onReport && section !== "models" &&
           ((section && section !== "dashboard") || route.has("role"))) {
         history.replaceState(null, "", workspaceDestination({ view: "dashboard" }));
       }
       showWorkspacePage(nextView);
-      if (!onPrices) {
-        document.title = engineeringSection === "models" ? "3D 模型配置 · NODO" : "技术工作台 · NODO";
-        engineeringView.page.setAttribute("aria-label", engineeringSection === "models" ? "3D 模型配置" : "技术工作台");
+      if (onReport) {
+        renderEngineering?.(null);
+        document.title = "技术数据报表 · NODO";
+        window.NodoOrders.engineeringReport(engineeringReportView.page);
+      } else if (!onPrices) {
+        const title = engineeringSection === "models" ? "3D 模型配置" : engineeringSection === "costing" ? "技术核算"
+          : workspaceAccount?.technicalSupervisor ? "技术主管工作台" : "技术工作台";
+        document.title = title + " · NODO";
+        engineeringView.page.setAttribute("aria-label", title);
         renderEngineering ??= window.WorkbenchArcScope?.mountEngineeringWorkspace?.(
           engineeringView.page, workspaceDestination({ view: "prices", library: "accessory" }),
           (href, replace) => openWorkspaceDestination(new URL(href), null, replace)
         );
         renderEngineering?.(engineeringSection, engineeringSection === "models"
-          ? route.get("cabinetProject") ?? route.get("cabinetTask") : null);
+          ? route.get("cabinetProject") ?? route.get("cabinetTask") : costingTask);
       } else {
         renderEngineering?.(null);
         document.title = "价格库 · NODO";
@@ -2257,10 +2279,11 @@
       showPriceLibrary(onPrices, route);
       motion?.workspace(activeView.page, route);
       syncWorkspaceNavigation();
-      if (!onPrices && engineeringSection === "tasks" && location.hash === engineeringTasksAnchor) {
+      if (!onPrices && !onReport && engineeringSection === "tasks" &&
+          [engineeringTasksAnchor, "#order-technical-tasks"].includes(location.hash)) {
         requestAnimationFrame(() => {
           if (activeView !== engineeringView || engineeringSection !== "tasks") return;
-          const title = byId("engineering-tasks-title");
+          const title = byId(engineeringTasksAnchor.slice(1) + "-title");
           if (title && motion) motion.locate(title);
           title?.focus({ preventScroll: Boolean(motion) });
         });
@@ -2356,7 +2379,6 @@
         document.title = "客户管理 · 销售报价 · NODO";
         renderCustomers ??= window.WorkbenchArcScope.mountCustomerDirectory(customerView.page, {
           ownerId: homeOwnerId, ownerName: homeOwnerName,
-          openInquiry: customer => salesWorkbench.openCreate({ inquiry: true, customer }),
           openQuote: (customer, customerName) => salesWorkbench.openCreate({ customer, customerName }),
           directoryHref: workspaceDestination({ role: "sales", view: "customers" }), canUseDirectory: canUseSales,
           select: (customer, scope) => openWorkspaceDestination(new URL(workspaceDestination({
@@ -2403,8 +2425,17 @@
         const quotes = salesWorkbench.pipelineQuotes.map(q => ({
           key: q.requestId ?? q.intake?.requestId ?? q.id, customerId: q.customerId, customerName: q.customer,
           ownerId: q.ownerId ?? q.intake?.ownerId, code: q.id, subject: q.subject,
-          kind: q.intake?.kind === "inquiry" ? "询价" : "报价", href: salesRecordUrl(q).href,
-          date: q.issuedAt ?? q.updated, status: q.statusLabel, amount: salesQuoteAmount(q), sent: q.stage === "sent",
+          productName: (q.selection?.lines ?? []).map(line => line.name?.trim()).filter(Boolean).join("、") || q.product,
+          projectName: q.intake?.project?.name ?? q.subject,
+          kind: "报价", href: salesRecordUrl(q).href,
+          date: q.issuedAt ?? q.updated, amount: salesQuoteAmount(q), sent: Boolean(q.approved?.dispatch || q.stage === "sent"),
+          status: q.approved?.salesOrderId ? "已转订单" : q.customerOutcome === "lost" ? "输单"
+            : q.approved?.customerHold ? "搁置" : q.statusLabel,
+          firstSentAt: q.issuedAt ?? q.approved?.dispatch?.occurredAt,
+          validUntil: q.approved?.validUntil ?? q.validUntil,
+          bidOutcome: q.intake?.bid?.result ?? q.selection?.bid?.result ?? q.approved?.bidResult,
+          lossReason: q.customerOutcome === "lost" ? q.approved?.customerOutcomeNote : undefined,
+          holdReason: q.approved?.customerHold?.note, recoveryReason: q.approved?.customerRecovery?.note,
         }));
         const customerByQuote = new Map(quotes.map(quote => [quote.key, quote.customerId]));
         const orders = workbenchData.salesOrders?.map(order => ({

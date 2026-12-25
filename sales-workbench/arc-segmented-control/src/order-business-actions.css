@@ -1,5 +1,3 @@
-#order-business-action { display: contents; }
-.business-action-dialog { width: min(560px, calc(100vw - 32px)); }
 .business-action-dialog[data-kind="order-contracts"] { width: min(760px, calc(100vw - 32px)); }
 .business-action-dialog[data-kind="order-contracts"][data-mode="choice"] { width: min(680px, calc(100vw - 32px)); }
 .contract-create-choices {
@@ -65,16 +63,6 @@
 .contract-items-heading { display: flex; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--line); }
 .contract-item { grid-template-columns: 1.4fr 1.3fr .7fr .55fr 1.05fr auto; gap: 8px; align-items: end; }
 .business-action-dialog p { color: var(--secondary); font-size: 13px; line-height: 1.6; }
-.invoice-choices { padding: 0; margin: 0; list-style: none; max-height: 48dvh; overflow: auto; }
-.invoice-choices li + li { border-top: 1px solid var(--line); }
-.invoice-choices button {
-  display: flex; width: 100%; align-items: center; gap: 8px; padding: 12px 8px;
-  border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left; cursor: pointer;
-}
-.invoice-choices button:is(:hover,:focus-visible) { background: var(--selected); }
-.invoice-choices span { flex: 1; overflow-wrap: anywhere; }
-.invoice-choices small { display: block; margin-top: 4px; color: var(--secondary); }
-.invoice-choices b { color: var(--green-ink); font-variant-numeric: tabular-nums; }
 @media (max-width: 700px) {
   .contract-item { grid-template-columns: repeat(3, minmax(0,1fr)); padding: 10px; background: var(--well); border-radius: 10px; }
   .contract-item label:first-child { grid-column: span 2; }
@@ -82,6 +70,4 @@
 }
 @media (max-width: 480px) {
   .contract-fields { grid-template-columns: 1fr; }
-  .invoice-choices button { flex-wrap: wrap; }
-  .invoice-choices span { flex-basis: 100%; }
 }

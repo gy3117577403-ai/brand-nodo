@@ -52,7 +52,8 @@ def initialize(folder):
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
             if db.execute("SELECT workspace_key FROM nodo_dev_workspace").fetchall() != [(folder.name,)]:
                 raise ValueError("开发库与当前目录不匹配，已停止启动。")
-        wb.init(database)
+        # A preview restart upgrades the schema, never reassigns existing orders.
+        wb.init(database, route_orders=False)
     if not wb.staff_directory.store_path(database).exists():
         dev_samples.seed_staff(database)
     return database, note, fresh

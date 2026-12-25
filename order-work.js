@@ -14,10 +14,14 @@
     hour:"2-digit", minute:"2-digit", hour12:false
   }) : "—";
   const today = () => new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"}).format(new Date());
+  const drawingDate = value => String(value || "—").replace("T", " ");
+  const drawingLate = value => Boolean(value) && (value.includes("T")
+    ? Date.parse(value + "+08:00") < Date.now() : value < today());
   const labels = {
     edit:"编辑订单", submit:"提交审核", review:"审批订单", approve:"审批通过",
     reject:"退回修改", change:"申请变更", decide:"审批变更", acceptChange:"同意变更", denyChange:"退回变更",
-    handoff:"发起技术交接", assign:"调整经办人", issue:"下发整改单", supplement:"补充资料",
+    assign:"调整经办人", issue:"下发整改单", supplement:"补充资料",
+    acceptTechnical:"接收技术任务", assignTechnical:"分配技术任务",
     take:"接收任务", return:"退回补资料", finish:"完成技术处理", verify:"验收整改", rework:"退回整改",
     comment:"添加评论", upload:"上传附件", records:"查看办理记录", files:"动态与附件",
     mark:"标为已读", details:"查看任务"
@@ -50,7 +54,7 @@
 
   let refreshFactoryQueue;
   const fulfillment = window.NodoFulfillment({discuss,esc,today,date,openForm,field,note,select,notify,account,
-    factoryQueue:host=>mountFactoryQueue(host),
+    factoryQueue:mountFactoryQueue,
     tab:key=>api.tab(key),pickFile:required=>pickFile(required),orders:()=>api?.orders?.()||[]});
   function notify(text) {
     toast.textContent = text;
@@ -75,27 +79,27 @@
   async function save(order, action, data, nonce = crypto.randomUUID()) {
     const {actor, version} = order.work;
     if (!account || actor !== account.id) throw Error("账号已切换，请刷新页面。");
-    const body = {...data, id:order.id, actor, version, action, nonce};
+    const body = {...data, id:order.id, actor, version, action, nonce, ...(order.customerOnly ? {customerOnly:true} : {})};
     if (data.content) await sendAttachment(body);
     else await request(body);
     if (action === "verifyComplaint") {
       const updated = await refreshVerifications();
-      notify(updated ? (data.result === "pass" ? "验证通过，客诉已完成。" : "已退回处理。")
-        : "验证已保存，待办暂未更新，请刷新。");
+      notify(updated ? (data.result === "pass" ? "客诉已结案，已抄送相关部门。" : "已退回处理。")
+        : "结果已保存，待办暂未更新，请刷新。");
       return;
     }
     const refreshed = await api?.refresh?.().catch(() => false);
-    if (action === "caseStep") void refreshVerifications();
-    if (order.work.roles) await fulfillment.refresh();
+    if (order.customerOnly || action === "caseStep") await refreshVerifications();
+    if (order.work.roles && !action.endsWith("Drawings")) await fulfillment.refresh();
     if (order.task?.department === "工厂" || action === "issue") await refreshFactoryQueue?.();
     notify(refreshed === false ? "已保存，列表更新失败，请刷新查看。" :
-      ({comment:"评论已发送",upload:"附件已保存",invoiceBatch:"已完成批量开票登记。",
-        rescheduleDue:action === "rescheduleDue" ? "已更新 "+data.orders.length+" 张订单的承诺交期。" : "",submit:"已提交销售主管审核。",handoff:"已交给技术岗",issue:"整改单已下发到工厂",
+      ({complaint:"已登记客诉",caseStep:"客诉处理记录已保存",comment:"评论已发送",upload:"附件已保存",invoice:"已完成开票登记。",invoiceBatch:"已完成开票登记。",
+        rescheduleDue:action === "rescheduleDue" ? "已更新 "+data.orders.length+" 张订单的交货日期。" : "",submit:"已提交销售主管审核。",handoff:"已交给技术岗",issue:"整改单已下发到工厂",
         reject:"已退回修改",approve:"评审通过",change:"已提交变更申请",finish:"处理结果已提交",
         verify:"整改已验收",rework:"已退回整改",take:"任务已接收",return:"已退回补资料",mark:"已标为已读"})[action] || "订单已更新");
   }
 
-  let verifications = [], managedVersion, verificationRequest, stopVerificationPoll;
+  let verifications = [], customerCases = [], closureNotices = [], managedVersion, verificationRequest, stopVerificationPoll;
   const verificationListeners = new Set();
   function refreshVerifications() {
     if (!account) return Promise.resolve(false);
@@ -103,10 +107,16 @@
       const changed = managedVersion !== undefined && managedVersion !== result.managedVersion;
       const next = result.tasks;
       const changedTasks = JSON.stringify(next) !== JSON.stringify(verifications);
+      const notices = result.notices ?? [];
+      const nextCases = result.customerCases ?? [];
+      const changedCases = JSON.stringify(nextCases) !== JSON.stringify(customerCases);
+      customerCases = nextCases;
+      const changedNotices = JSON.stringify(notices) !== JSON.stringify(closureNotices);
       verifications = next;
+      closureNotices = notices;
       managedVersion ??= result.managedVersion;
-      if (!changed && !changedTasks) return true;
-      const refreshed = await Promise.all([...verificationListeners].map(update => update(next, changed)));
+      if (!changed && !changedTasks && !changedNotices && !changedCases) return true;
+      const refreshed = await Promise.all([...verificationListeners].map(update => update(next, changed, notices, customerCases)));
       const synced = refreshed.every(value => value !== false);
       if (synced) managedVersion = result.managedVersion;
       return synced;
@@ -117,7 +127,7 @@
   function observeVerifications(update) {
     if (!account) return () => {};
     verificationListeners.add(update);
-    update(verifications, false);
+    update(verifications, false, closureNotices, customerCases);
     const poll = () => { if (!document.hidden && !pending && !formState) void refreshVerifications(); };
     if (!stopVerificationPoll) {
       const interval = setInterval(poll, 5000);
@@ -140,47 +150,54 @@
     const item = verifications.find(record => record.id === ref);
     if (!item) return notify("这条客诉已办理或已改派，请查看最新待办。");
     const responsibility = item.verification;
+    const cutoff = typeof complaintWarning === "function" ? complaintWarning(item, Date.now()).deadlineAt : undefined;
+    const deadline = Number.isFinite(cutoff)
+      ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short" }).format(cutoff)
+      : item.due || "—";
     const handling = [["根因分析",item.rootCause],["责任部门",item.responsibleDepartment],["纠正 / 预防措施",item.measures]]
       .filter(([,value])=>value).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join("");
     const evidence = (item.materials || []).map(file =>
       `<li><a download href="/api/workspace/order-work?file=${encodeURIComponent(file.id)}">${esc(file.name)}</a></li>`).join("");
-    openForm({id:item.orderId, name:item.id, work:{actor:account.id, version:item.version}}, "verifyComplaint",
+    const form = openForm({id:item.orderId || item.id, name:item.id, customerOnly:item.customerOnly, work:{actor:account.id, version:item.version}}, "verifyComplaint",
       `<div class="fo-hint ow-wide"><strong>${esc(item.issue)}</strong>
         <p>${esc(item.description || item.issue)}</p>
-        <small>${esc(responsibility.department)} / ${esc(responsibility.personName)}　截止 ${esc(item.due || "—")}</small></div>` +
+        <small>${esc(responsibility.department)} / ${esc(responsibility.personName)}　处理截止时间 ${esc(deadline)}</small></div>` +
       (handling ? '<dl class="complaint-facts ow-wide">' + handling + '</dl>' : "") +
       (evidence ? '<div class="ow-wide"><strong>客诉证据</strong><ul>' + evidence + '</ul></div>' : "") +
-      select("result","验证结果",[{id:"pass",name:"验证通过并完成"},{id:"return",name:"验证未通过，退回处理"}],"请选择",true) +
-      note("验证说明"), {ref,title:"验证客诉",submit:"提交验证结果"});
+      select("result","客户确认结果",[{id:"pass",name:"客户已确认，同意结案"},{id:"return",name:"退回继续处理"}],"请选择",true) +
+      field("confirmedBy","客户确认人","","text",'maxlength="100"') +
+      field("confirmedOn","客户确认日期",today(),"date",'max="'+today()+'" min="'+esc(item.openedOn || "")+'"') +
+      select("confirmedVia","客户确认方式",["电话","邮件","微信","书面签收","其他"],"请选择") +
+      note("客户确认依据或退回原因"), {ref,title:"确认结案",submit:"提交结果"});
+    if (!form) return;
+    const {result, confirmedBy, confirmedOn, confirmedVia} = form.elements;
+    function syncConfirmation() {
+      const close = result.value === "pass";
+      for (const input of [confirmedBy, confirmedOn, confirmedVia]) {
+        input.disabled = input.parentElement.hidden = !close;
+        input.required = close;
+      }
+      form.querySelector('[type="submit"]').textContent = close ? "确认结案" : "提交结果";
+    }
+    result.addEventListener("change", syncConfirmation);
+    syncConfirmation();
+  }
+
+  async function openComplaintVerification(ref) {
+    if (await refreshVerifications()) verificationForm(ref);
+    else notify("暂时无法读取客诉待办，请重试。");
   }
 
   document.addEventListener("click", async event => {
     const button = event.target.closest("[data-complaint-verify]");
     if (!button || button.disabled) return;
     button.disabled = true;
-    const loaded = await refreshVerifications();
-    button.disabled = false;
-    if (loaded) verificationForm(button.dataset.complaintVerify);
-    else notify("暂时无法读取客诉待办，请重试。");
+    try {
+      await openComplaintVerification(button.dataset.complaintVerify);
+    } finally {
+      button.disabled = false;
+    }
   });
-
-  function engineeringVerifications(host) {
-    const panel = document.createElement("section");
-    panel.className = "ow-box ow-stack";
-    panel.innerHTML = '<div class="ow-row"><h2>我的待办</h2><span role="status" data-verification-count>客诉待验证 0 项</span></div><div data-verification-rows></div>';
-    host.prepend(panel);
-    return observeVerifications(tasks => {
-      const active = document.activeElement?.dataset?.complaintVerify;
-      const rows = panel.querySelector("[data-verification-rows]");
-      panel.querySelector("[data-verification-count]").textContent = `客诉待验证 ${tasks.length} 项`;
-      rows.innerHTML = tasks.map(item => `<div class="ow-row"><div><b>${esc(item.id)} · ${esc(item.issue)}</b>
-        <small>${esc(item.orderId)} · ${esc(item.verification.department)} / ${esc(item.verification.personName)} · 待验证</small></div>
-        <button class="ow-btn ow-primary" type="button" data-complaint-verify="${esc(item.id)}">去验证</button></div>`).join("")
-        || "<small>暂无客诉验证待办</small>";
-      if (active) [...rows.querySelectorAll("[data-complaint-verify]")]
-        .find(button => button.dataset.complaintVerify === active)?.focus({preventScroll:true});
-    });
-  }
 
   function closeForm(force = false) {
     if (!formState) { dialog.close(); return true; }
@@ -269,8 +286,8 @@
         if (!values.fields.due) delete values.fields.due;
       }
       if (data.has("file")) await prepareUpload(values, form);
-      const target = orderChoices ? orderChoices.find(item => item.id === values.complaintOrder) : order;
-      if (!target) throw Error("请选择关联订单。");
+      const target = orderChoices && values.complaintOrder ? orderChoices.find(item => item.id === values.complaintOrder) : order;
+      if (!target) throw Error("请重新选择关联订单。");
       if (orderChoices) delete values.complaintOrder;
       await save(target, alternative || action, values, nonce);
       closeForm(true);
@@ -320,7 +337,7 @@
 
   function primary(order) {
     const actions = order.work.actions;
-    const action = ["decide","review","supplement","verify","due","submit","handoff","tasks","edit"]
+    const action = ["decide","review","supplement","verify","due","submit","tasks","edit"]
       .find(a => actions.includes(a));
     return action === "tasks" ? null : action || "records";
   }
@@ -349,7 +366,7 @@
       <div class="ow-tools" role="group" aria-label="订单工具">${other.map(key => tool(key)).join("")}</div>`;
     if (tab === "overview") {
       const facts = host.querySelector(".order-facts");
-      facts?.insertAdjacentHTML("beforeend",`<div><dt>当前处理人</dt><dd>${esc(w.delivered ? "全部发货" : w.phase==="done" && !w.production && !w.change ? "待指派" : (w.operatorNames?.[Object.keys(w.operators||{}).find(k=>w.operators[k]===order.currentOwner)] || member(w,order.currentOwner)))}</dd></div>
+      facts?.insertAdjacentHTML("beforeend",`<div><dt>当前处理人</dt><dd>${esc(w.delivered ? "全部发货" : (w.operatorNames?.[Object.keys(w.operators||{}).find(k=>w.operators[k]===order.currentOwner)] || member(w,order.currentOwner)))}</dd></div>
         <div><dt>办理期限</dt><dd>${esc(order.deadline || "—")}</dd></div>
         <div><dt>交货方式</dt><dd>${esc(order.shipping || "—")}</dd></div>`);
       const hint = (w.change ? "变更尚未生效，请核对前后差异。" : w.phase==="returned" ? w.reason : "") ||
@@ -405,7 +422,7 @@
   }
 
   const fields = {name:"项目名称",type:"订单类型",contact:"联系人",phone:"联系电话",address:"交货地址",
-    shipping:"交货方式",batchesAllowed:"分批交付",deadline:"办理期限",due:"承诺交期",
+    shipping:"交货方式",batchesAllowed:"分批交付",deadline:"办理期限",due:"交货日期",
     packaging:"包装及运输",technicalNotes:"技术要求",notes:"内部备注"};
   const protectedKeys = ["name","type","address","shipping","batchesAllowed","packaging","technicalNotes"];
   const changeFields = {...Object.fromEntries([...protectedKeys, "due"].map(k => [k,fields[k]])),
@@ -423,18 +440,21 @@
       });
       const amounts = [...remaining].map(([unit, amount]) =>
         quantity.format(amount/order.delivery.scale) + (unit ? " " + unit : "")).join(" · ");
+      const reasons = (order.work.dueOverdueReasons ?? []).map(reason =>
+        "<small>" + esc([reason.kind, reason.kind === "发货批次逾期" ? reason.ref : "", reason.due].filter(Boolean).join(" · ")) + "</small>").join("");
       return `<tr><td><input type="checkbox" name="dueOrder" value="${index}" aria-label="选择订单 ${esc(order.id)}"
         ${order.id === currentId ? "checked" : ""}></td>
-        <th scope="row"><strong>${esc(order.id)}</strong><small>${esc(order.name)}</small><small>${esc(order.customer)}</small></th>
-        <td>${esc(amounts)}</td><td>${esc(order.due)}</td>
+        <th scope="row"><strong>${esc(order.id)}</strong><small>${esc(order.name)}</small></th>
+        <td>${esc(order.customer || "—")}</td>
+        <td><div class="ow-due-reasons">${reasons}</div></td><td>${esc(amounts || "—")}</td><td>${esc(order.due || "—")}</td>
         <td><span data-due-preview>—</span><small data-due-conflict hidden></small></td></tr>`;
     }).join("");
     const form = openForm(orders[0],"rescheduleDue",
-      field("due","新的承诺交期","","date",`required min="${minimum}"`)+note("改期原因")+
-      `<div class="fo-table ow-wide" tabindex="0" role="region" aria-label="可改期的逾期订单"><table>
-        <thead><tr><th scope="col">选择</th><th scope="col">订单 / 客户</th><th scope="col">待发货</th>
-          <th scope="col">原交期</th><th scope="col">新交期</th></tr></thead><tbody>${rows}</tbody></table></div>`,
-      {title:"修改交期",submit:"确认修改",subtitle:"确认后立即更新所选订单的承诺交期。",
+      field("due","新的交货日期","","date",`required min="${minimum}"`)+note("改期原因")+
+      `<div class="fo-table ow-wide ow-due-table" tabindex="0" role="region" aria-label="可改期的逾期订单"><table>
+        <thead><tr><th scope="col">选择</th><th scope="col">订单编号</th><th scope="col">客户</th><th scope="col">逾期环节</th><th scope="col">待发货</th>
+          <th scope="col">原交货日期</th><th scope="col">新交货日期</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+      {title:"修改交货日期",submit:"确认修改",subtitle:"确认后立即更新所选订单的交货日期。",
         collect: values => ({
           due:values.get("due"), note:values.get("note"),
           orders:values.getAll("dueOrder").map(index => ({id:orders[index].id, version:orders[index].work.version}))
@@ -480,8 +500,8 @@
         return field(key,label,order[key],["deadline","due"].includes(key) ? "date" : "text",
           key === "name" ? "required maxlength=200" : "maxlength=200");
       }).join("");
-    const help = order.work.canRescheduleDue ? "请通过操作栏的「修改交期」调整承诺交期。"
-      : "已登记的交期和生效条款请通过「申请变更」修改。";
+    const help = order.work.canRescheduleDue ? "请通过操作栏的「修改交货日期」调整交货日期。"
+      : "已登记的交货日期和生效条款请通过「申请变更」修改。";
     openForm(order,"edit", `<small class="ow-wide">${help}按 Ctrl + S 保存。</small>`+inputs,
       {inline:true,submit:"保存订单"});
   }
@@ -545,14 +565,14 @@
     const w = order.work;
     if (key === "submit") {
       openForm(order, "submit",
-        '<p class="ow-wide">此订单将进入销售主管的「待审批」。主管确认后，订单可进入技术交接。</p>' +
+        '<p class="ow-wide">此订单将进入销售主管的「待审批」。审核通过后自动进入技术主管待办。</p>' +
         note("交接说明（选填）", "note", "", false),
         { title: labels.submit, submit: "确认提交" });
       return;
     }
     if (key === "review") {
       openForm(order, "approve",
-        '<p class="ow-wide">审批通过后，订单将进入待技术交接。</p>' +
+        '<p class="ow-wide">审核通过后，订单自动进入技术主管待办。</p>' +
         select("line", "关联明细", lineOptions(order), "整张订单") +
         note("审批意见（退回时必填）", "note", "", false),
         { title: labels.review, submit: "审批通过", extra: btn("reject") });
@@ -562,7 +582,7 @@
     const contract = order.contract || {};
     const context = `<div class="ow-wide ow-stack ow-box">
       <strong>${esc(order.customer)} · ${esc(order.sourceQuote.code)} ${esc(order.sourceQuote.version)}</strong>
-      <p>${esc(order.contractNumber || "未关联合同")}　交期 ${esc(order.due || "未填写")}</p>
+      <p>${esc(order.contractNumber || "未关联合同")}　交货日期 ${esc(order.due || "未填写")}</p>
       ${Object.entries({付款方式:contract.payment,税价口径:contract.taxBasis,交货地址:order.address,
         交货方式:order.shipping,技术要求:order.technicalNotes,包装及运输:order.packaging}).filter(([,v])=>v)
         .map(([k,v])=>`<p>${k}　${esc(v)}</p>`).join("")}
@@ -579,13 +599,11 @@
       { title: labels[key], submit: "同意变更", extra: btn("denyChange") });
   }
 
-  function pickLines(order, handoff) {
-    const used = handoff ? (order.work.tasks || []).filter(t=>t.type==="handoff").flatMap(t=>t.lines) : [];
-    return `<fieldset class="ow-wide ow-checks"><legend>${handoff?"本次交接明细":"关联产品明细"}</legend>
-      ${(order.lines || []).map((l,i) => used.includes(i) ? "" : `<label><input type="checkbox" name="lines"
-      value="${i}" ${handoff?"checked":""}><span>${esc(lineName(l,i))}　${esc(l.drawingVersion)}　${esc(handoff ? order.work.drawings?.[i] : "")}</span></label>`).join("")}
-      ${handoff && Object.keys(order.work.drawings || {}).length ? `<label>
-      <input type="checkbox" name="originals" checked><span>附上勾选明细能核实的批准版原图</span></label>` : ""}
+
+  function pickLines(order) {
+    return `<fieldset class="ow-wide ow-checks"><legend>关联产品明细</legend>
+      ${(order.lines || []).map((l,i) => `<label><input type="checkbox" name="lines" value="${i}">
+      <span>${esc(lineName(l,i))}　${esc(l.drawingVersion)}</span></label>`).join("")}
       </fieldset>`;
   }
   function pickFiles(order) {
@@ -595,25 +613,16 @@
       <span>${esc(f.name)} · V${f.version}</span></label>`).join("") ||
         "<small>暂无可交接附件，可先在「动态与附件」上传技术或整改资料。</small>"}</fieldset>`;
   }
-  function issue(order, key, complaint) {
-    if (!order.work?.actions.includes(key)) return notify("当前订单不能下发整改单。");
-    const handoff = key === "handoff";
-    const form = openForm(order,key,
-      `<div class="ow-wide ow-box">${esc(order.customer)}　承诺交期 ${esc(order.due || "待确认")}　
-        ${handoff?esc(order.technicalNotes || ""):"接收部门 · 工厂"}</div>`+
-      (handoff ? "" : select("source","整改来源",["客户新要求","部门工作差错"],"请选择来源",true)+
-        field("issue","整改事项",complaint?.issue || "","text","required maxlength=200"))+
-      pickLines(order,handoff)+(handoff
-        ? select("person","技术负责人",order.work.engineering,"技术待接收队列")
-        : select("person","工厂接收人",order.work.factoryPeople || [],"工厂待接收队列",false,order.work.operators?.factory))+
-      field("deadline","办理期限",order.deadline || order.due || "","date","required")+
-      note(handoff?"交接说明及技术注意事项":"整改要求")+pickFiles(order),
-      {submit:handoff?"确认交接":"下发工厂",fields:complaint?{complaintId:complaint.id}:{}});
-    if (form && handoff && !order.work.engineering.length) {
-      form.querySelector(".ow-error").hidden = false;
-      form.querySelector(".ow-error").textContent = "本组暂无可接收的技术人员。";
-      form.querySelector("[type=submit]").disabled = true;
-    }
+
+  function issue(order, complaint) {
+    if (!order.work?.actions.includes("issue")) return notify("当前订单不能下发整改单。");
+    openForm(order,"issue",
+      `<div class="ow-wide ow-box">${esc(order.customer)}　交货日期 ${esc(order.due || "待确认")}　接收部门 · 工厂</div>`+
+      select("source","整改来源",["客户新要求","部门工作差错"],"请选择来源",true)+
+      field("issue","整改事项",complaint?.issue || "","text","required maxlength=200")+
+      pickLines(order)+select("person","工厂接收人",order.work.factoryPeople || [],"工厂待接收队列",false,order.work.operators?.factory)+
+      field("deadline","办理期限",order.deadline || order.due || "","date","required")+note("整改要求")+pickFiles(order),
+      {submit:"下发工厂",fields:complaint?{complaintId:complaint.id}:{}});
   }
 
   function taskBody(order, task) {
@@ -623,10 +632,10 @@
     return `<div class="ow-wide ow-stack">
       <div class="ow-box ow-stack"><b>${esc(task.title)} · ${esc(task.stateLabel)}</b>
       <small>${esc(task.id)}　${esc(task.issuerName)} 发起　${esc(task.source || "")}</small>
-      <p>${esc(order.customer)}　承诺交期 ${esc(order.due || "未记录")}</p>
-      <p>${portrait(task.person,task.personName)}${esc(task.personName)}　办理期限 ${esc(task.deadline)}</p>${lines}</div>
+      <p>${esc(order.customer)}　交货日期 ${esc(order.due || "未记录")}</p>
+      <p>${portrait(task.person || task.supervisor,task.personName)}${esc(task.personName)}　${task.type==="handoff"?"画图截止时间":"办理期限"} ${esc(drawingDate(task.drawingDeadline || task.deadline))}</p>${lines}</div>
       ${[["技术要求",task.requirements],["办理说明",task.instructions],["退回原因",task.reason],["补充说明",task.supplement],
-         ["处理结果",task.result],["验收意见",task.acceptance]].filter(([,value])=>value)
+         ["分配说明",task.assignmentNote],["处理结果",task.result],["验收意见",task.acceptance]].filter(([,value])=>value)
         .map(([title,value])=>`<p><small>${title}</small>　${esc(value)}</p>`).join("")}
       ${fileLinks(files)}
       <details class="ow-box"><summary>办理记录</summary>${order.work.events.filter(e=>e.task===task.id).map(eventRow).join("")}</details></div>`;
@@ -649,6 +658,15 @@
     if (!task) return;
     const ctx = taskBody(order,task);
     const options = {ref:task.id};
+    if (order.task && task.state === "awaitingSupervisor") return openForm(order,"acceptTechnical",ctx,options);
+    if (order.task && task.state === "awaitingAssignment") {
+      const people = order.work.designers || [];
+      if (!people.length) return openForm(order,"details",ctx+'<p class="ow-wide">本组暂无可分配的技术人员。</p>',
+        {...options,readOnly:true});
+      return openForm(order,"assignTechnical",ctx+select("person","技术人员",people,"选择技术人员",true)+
+        field("drawingDeadline","画图截止时间",task.drawingDeadline || (task.deadline ? task.deadline+"T23:59" : ""),
+          "datetime-local","required")+note("分配说明","note","",false),options);
+    }
     if (key === "supplement") return openForm(order,key, ctx+note("补件说明")+pickFiles(order),{...options,submit:"重新提交"});
     if (key === "verify") return openForm(order,key,ctx+note("验收意见"),{...options,submit:"验收通过",extra:btn("rework")});
     if (order.task && task.state === "waiting") return openForm(order,"take",ctx,{...options,submit:"接收任务"});
@@ -660,23 +678,23 @@
     openForm(order,"details",ctx,{...options,readOnly:true});
   }
 
-  function mountFactoryQueue(host) {
-    if (!host || !account) return;
+  function mountFactoryQueue(host, taskId) {
+    if (!host || !account || !taskId) return;
     let items = [];
-    let pendingTask = new URLSearchParams(location.search).get("factoryTask");
+    let pendingTask = taskId;
     host.hidden = true;
     async function refresh() {
       try {
         const result = await request(null,"?factory=1");
         if (!host.isConnected) return;
-        items = result.items.filter(order=>order.task.state!=="done");
-        host.hidden = !items.length;
-        host.innerHTML = items.length ? `<section class="ow-box ow-stack"><div class="ow-row"><h2>工厂整改待办</h2>
+        items = result.items.filter(order=>order.task.id===taskId && order.task.state!=="done");
+        host.hidden = false;
+        host.innerHTML = items.length ? `<section class="ow-box ow-stack"><div class="ow-row"><h2>整改处理</h2>
           <button type="button" class="ow-btn" data-factory-refresh>刷新</button></div>
           ${items.map((order,index)=>`<div class="ow-row"><div><b>${esc(order.task.title)}</b>
           <small>${esc(order.id)} · ${esc(order.task.stateLabel)} · 期限 ${esc(order.task.deadline)}</small></div>
           ${order.task.state==="active"?`<button type="button" class="ow-btn" data-factory-file="${index}">上传资料</button>`:""}
-          <button type="button" class="ow-btn" data-factory-item="${index}">${order.task.state==="waiting"?"查看并接收":order.task.state==="active"?"办理":"查看"}</button></div>`).join("")}</section>` : "";
+          <button type="button" class="ow-btn" data-factory-item="${index}">${order.task.state==="waiting"?"查看并接收":order.task.state==="active"?"办理":"查看"}</button></div>`).join("")}</section>` : '<p role="status">该整改单已移出当前办理队列。</p>';
         const index = pendingTask ? items.findIndex(item=>item.task.id===pendingTask) : -1;
         if (index>=0) {
           pendingTask=null;
@@ -705,85 +723,125 @@
     return refresh();
   }
 
-  function engineering(host) {
+
+  function openDrawingApproval(order) {
+    const materials = (order.work.technicalFiles || []).map(file=>
+      `<a class="ow-link" href="${endpoint}?file=${encodeURIComponent(file.id)}" download>${esc(file.name)}</a>`).join(" ");
+    const lines = (order.lines || []).map(line=>
+      `<p>${[line.name,line.specification,line.drawingVersion].filter(Boolean).map(esc).join(" · ")}</p>`).join("");
+    openForm(order,"approveDrawings",`<div class="ow-box ow-wide">${lines}${materials || "<p>暂无技术附件</p>"}</div>`+
+      '<label class="ow-field ow-wide"><span>客户已确认图纸与 BOM</span><input type="checkbox" name="customerConfirmed" value="yes"></label>'+
+      note("审核意见或退回原因","note","",false),
+      {title:"审核图纸",submit:"审核通过",extra:btn("returnDrawings","退回修改")});
+  }
+
+  function engineering(host, publish) {
     if (account?.role !== "engineering") return;
-    let items = [], filter = "open", query = "", seq = 0;
-    host.hidden = false;
-    host.innerHTML = `<section class="ow-box ow-stack"><div class="ow-row"><h2>订单技术任务</h2>
-      <input type="search" placeholder="订单、客户、型号" aria-label="搜索订单任务">
-      <select aria-label="订单任务状态"><option value="open">在办任务</option><option value="waiting">待接收</option>
-      <option value="active">处理中</option><option value="returned">待补资料</option>
-      <option value="verify">待验收</option><option value="done">已完成</option></select>
-      ${btn("reload","刷新")}</div><div class="ow-eng-list" aria-live="polite">正在读取订单任务…</div></section>`;
-    const assigned=document.createElement("section");
-    assigned.hidden=true;
-    host.prepend(assigned);
-    fulfillment.connectQueue(assigned);
-    const factory = document.createElement("section");
-    host.prepend(factory);
-    mountFactoryQueue(factory);
-    const stopVerifications = engineeringVerifications(host);
-    const target = host.querySelector(".ow-eng-list");
-    const entry = new URLSearchParams(location.search);
-    let jump = entry.get("workTask");
-    function draw() {
-      const rows = items.map(({task:t,id,customer,lines},i)=>{
-        const text = [id,customer,t.title,...lines.flatMap(l=>[l.name,l.specification])].join(" ").toLowerCase();
-        if ((filter==="open" ? t.state==="done" : t.state!==filter) ||
-            !query.toLowerCase().split(/\s+/).every(word=>text.includes(word))) return "";
-        return `<div class="ow-row" data-work-index="${i}"><div><b>${esc(t.title)}</b>　${esc(id)}
-          <small>${esc(customer)}　${esc(lines.map(l=>l.specification||l.name).join("、"))}</small></div>
-          <span>${esc(t.stateLabel)}</span><time data-late="${t.deadline<today() && t.state!=="done"}">${t.deadline}</time>
-          ${t.person===account.id?discuss("handoff",id,t.id,"讨论"):""}
-          ${t.state==="active"?btn("taskFile","上传资料",false,i):""}
-          ${btn("engTask",t.state==="waiting"?"查看并接收":t.state==="active"?"办理":"查看",false,i)}</div>`;
-      }).join("");
-      target.innerHTML = rows || "<small>当前范围暂无订单技术任务</small>";
+    let tasks = [], reviews = [], productionTasks = [], complaints = [], supervisor = account.technicalSupervisor, failure = "", run = 0;
+    const categories = {waiting:"pending", awaitingSupervisor:"assignment", awaitingAssignment:"assignment",
+      active:"working", returned:"supplement", done:"done"};
+    const reviewOps = order => order.work.ops.includes("approveDrawings");
+    function update() {
+      publish({supervisor, failure, rows:[...tasks, ...reviews, ...productionTasks, ...complaints]});
     }
+    const stopVerifications = observeVerifications(records => {
+      complaints = records.map(item => ({
+        id: "complaint:" + item.id, reference: item.id, name: item.issue, customer: "", relatedOrder: item.orderId,
+        status: "complaint", phase: "待客户确认", due: item.due || "",
+        assignee: item.verification.personName, assignedToMe: true,
+        open: () => void openComplaintVerification(item.id)
+      }));
+      update();
+    });
     async function refresh() {
-      const run = ++seq;
+      const current = ++run;
+      const [orders, assigned, complaintResult] = await Promise.allSettled([
+        request(), fulfillment.assignedOrders(), refreshVerifications()
+      ]);
+      if (current !== run || !host.isConnected) return false;
+      failure = orders.status==="rejected" || assigned.status==="rejected"
+        || complaintResult.status==="rejected" || complaintResult.value===false
+        ? "部分技术待办读取失败，请刷新重试。" : "";
+      if (assigned.status === "fulfilled") {
+        reviews = assigned.value.filter(reviewOps).map(order=>({
+          id:"drawings:"+order.id, name:order.name, customer:order.customer, reference:order.id,
+          status:"review", phase:"待审核图纸", due:order.work.drawingDeadline || "", assignedToMe:true,
+          open:()=>openDrawingApproval(order)
+        }));
+        productionTasks = assigned.value.flatMap(order => {
+          const action = ["scheduleProduction","receiveProduction","step","receiveQuality","inspect","stock","recordMaterials"]
+            .find(key => order.work.ops.includes(key));
+          if (!action) return [];
+          return [{id:"production:"+order.id, name:order.name, customer:order.customer, reference:order.id,
+            status:"working", phase:order.currentNode, due:order.work.production?.end || order.due || "",
+            assignedToMe:true, open:()=>fulfillment.handle(order,action)}];
+        });
+      }
+      if (orders.status === "fulfilled") {
+        const result = orders.value;
+        supervisor = Boolean(result.supervisor || account.technicalSupervisor);
+        tasks = result.items.filter(item=>categories[item.task.state]).map(item=>{
+          const task = item.task;
+          const order = {...item,work:{...item.work,designers:result.designers || []}};
+          return {id:task.id, name:item.name, customer:item.customer, reference:item.id,
+            searchText:item.lines.flatMap(line=>[line.name,line.specification,line.drawingVersion]).join(" "),
+            status:categories[task.state], phase:task.stateLabel, due:task.drawingDeadline || task.deadline || "",
+            assignedToMe:!task.person || task.person===account.id, assignee:task.personName,
+            open:()=>{
+              processTask(order,"details",task.id);
+              if (task.state==="active") formState?.form.querySelector("footer")?.insertAdjacentHTML("afterbegin",
+                btn("engUpload","上传技术资料"));
+              formState?.form.querySelector("[data-ow=engUpload]")?.addEventListener("click",()=>uploadForm(order,task.id));
+            }};
+        });
+      }
+      update();
+      return !failure;
+    }
+    const controller = {refresh, dispose:()=>{
+      ++run;
+      if (api === controller) api = undefined;
+      stopVerifications();
+      window.removeEventListener("focus",poll);
+      clearInterval(interval);
+    }};
+    api = controller;
+    const poll = () => { if (!formState && !document.hidden && !host.closest("[hidden]")) void refresh(); };
+    window.addEventListener("focus",poll);
+    const interval = setInterval(poll,60000);
+    void refresh();
+    return controller;
+  }
+
+  function engineeringReport(host) {
+    host.innerHTML = `<section class="fo-card" aria-labelledby="technical-report-title">
+      <header><h3 id="technical-report-title">订单出图报表</h3><button type="button" class="ow-btn">更新</button></header>
+      <div aria-live="polite" data-technical-report>正在读取出图数据…</div>
+    </section>`;
+    const result = host.querySelector("[data-technical-report]");
+    const reload = host.querySelector("button");
+    async function loadReport() {
+      reload.disabled = true;
       try {
-        const result = await request();
-        if (!host.isConnected || run !== seq) return false;
-        items = result.items;
-        const index = jump ? items.findIndex(row=>row.id===entry.get("workItem") && row.task.id===jump) : -1;
-        if (index>=0) host.querySelector("select").value=filter=items[index].task.state;
-        draw();
-        if(index>=0){
-          jump=null;
-          const row=target.querySelector(`[data-work-index="${index}"]`);
-          row?.querySelector("[data-ow=engTask]")?.focus();
-          row?.scrollIntoView({block:"center"});
-        }
-        return true;
+        const {items,supervisor} = await request(null,"?technicalReport=1");
+        const open = items.filter(item=>!item.finished);
+        const overdue = open.filter(item=>drawingLate(item.deadline));
+        const rows = items.map(item=>`<tr><th scope="row">${esc(item.order)}<small>${esc(item.name)}</small></th>
+          <td>${esc(item.person)}</td><td>${esc(item.state)}</td>
+          <td>${esc(drawingDate(item.deadline))}${!item.finished && drawingLate(item.deadline)?" · 逾期":""}</td>
+          <td>${esc(date(item.finished))}</td></tr>`).join("");
+        result.innerHTML = `<p>${supervisor?"本办理组":"我负责的"} · 在办 ${open.length} · 出图完成 ${items.length-open.length} · 逾期 ${overdue.length}</p>
+          <div class="fo-table"><table><thead><tr><th>订单 / 项目</th><th>经办人</th><th>状态</th>
+          <th>画图截止时间</th><th>完成时间</th></tr></thead><tbody>
+          ${rows || '<tr><td colspan="5">暂无出图记录</td></tr>'}</tbody></table></div>`;
       } catch (error) {
-        target.textContent = error.message;
-        return false;
+        result.textContent = error.message;
+      } finally {
+        reload.disabled = false;
       }
     }
-    host.querySelector("select").onchange = e => {filter=e.target.value; draw();};
-    host.querySelector("input").oninput = e => {query=e.target.value.trim(); draw();};
-    host.onclick = event => {
-      const trigger = event.target.closest("button[data-ow]");
-      if (!trigger) return;
-      event.stopPropagation();
-      if (trigger.dataset.ow === "reload") { fulfillment.refresh(); return refresh(); }
-      const order = items[Number(trigger.dataset.ref)];
-      if (!order) return;
-      if (trigger.dataset.ow === "taskFile") uploadForm(order,order.task.id);
-      else processTask(order, "details",order.task.id);
-    };
-    api = {refresh};
-    const update = () => {
-      if (formState || document.hidden) return;
-      refresh();
-      if (!assigned.contains(document.activeElement)) fulfillment.refresh();
-      if (!factory.contains(document.activeElement)) refreshFactoryQueue?.();
-    };
-    window.addEventListener("focus",update);
-    const interval = setInterval(update,60000);
-    refresh();
-    return () => { stopVerifications(); window.removeEventListener("focus",update); clearInterval(interval); };
+    reload.onclick = loadReport;
+    void loadReport();
   }
 
   function eventRow(event) {
@@ -919,7 +977,7 @@
     if (!key || trigger.closest(".ow-engineering")) return;
     e.stopPropagation();
     if (key==="close") return closeForm();
-    if (["denyChange","reject","return","rework"].includes(key)) return sendForm(key);
+    if (["denyChange","reject","return","rework","returnDrawings"].includes(key)) return sendForm(key);
     const order = current;
     if (!order || api?.selected?.() !== order.id) return;
     if (key==="stage" || key==="records") return records(order,ref);
@@ -927,7 +985,7 @@
     if (key==="comment") return comment(order,ref);
     if (key==="upload") return uploadForm(order);
     if (key==="mark") return save(order,"mark",{}).catch(err=>notify(err.message));
-    if (["handoff","issue"].includes(key)) return issue(order,key);
+    if (key==="issue") return issue(order);
     if (["details","verify","supplement"].includes(key)) return processTask(order,key,ref);
     if (["submit","review","decide"].includes(key)) return reviewForm(order,key);
     editing(order,key);
@@ -969,6 +1027,10 @@
         api.side("comments");
         const comment = document.querySelector("[data-unread=true]");
         comment?.scrollIntoView({block:"nearest"});
+      } else if (key === "edit-returned" && order.work.phase === "returned" && order.work.actions.includes("edit")) {
+        edit(order);
+      } else if (key === "approval-result" && order.work.reviewed?.approved) {
+        api.tab("review");
       } else if (key === "review") {
         api.tab(order.work.change ? "review" : "overview");
         byId("order-review-actions")?.querySelector("button")?.focus({ preventScroll: true });
@@ -1009,6 +1071,6 @@
       if (formState?.form.contains(e.target)) { lastURL = location.href; lastState = history.state; }
     });
   }
-  window.NodoOrders = {notify,fulfillment,connect,approvals,save,detail,engineering,todos,locate,observeVerifications,factoryTasks:()=>request(null,"?factory=1"),
-    rectify:(order,complaint)=>issue(order,"issue",complaint),rescheduleDue,reset:()=>{lastLocation="";}};
+  window.NodoOrders = {notify,fulfillment,connect,approvals,save,detail,engineering,engineeringReport,todos,locate,observeVerifications,factoryTasks:()=>request(null,"?factory=1"),
+    rectify:issue,rescheduleDue,reset:()=>{lastLocation="";}};
 })();

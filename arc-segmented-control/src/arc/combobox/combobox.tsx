@@ -1,9 +1,10 @@
 "use client";
 
 import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Check, ChevronDown, Search, X } from "lucide-react";
+import { Check, ChevronDown, Search, Trash2, X } from "lucide-react";
 import {
   forwardRef,
+  Fragment,
   useEffect,
   useId,
   useImperativeHandle,
@@ -34,6 +35,8 @@ export interface ComboboxProps
   emptyMessage?: string;
   className?: string;
   allowCustomValue?: boolean;
+  onCommitCustomValue?: () => void;
+  onRemoveOption?: (option: ComboboxOption) => void;
 }
 
 /** Follows the listbox height with a critically damped spring, so filtering never snaps the menu. */
@@ -61,9 +64,12 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
     placeholder = "Search or select…",
     emptyMessage = "No matches found",
     allowCustomValue = false,
+    onCommitCustomValue,
+    onRemoveOption,
     id,
     className,
     disabled,
+    autoComplete = "off",
     onFocus,
     ...inputProps
   },
@@ -118,7 +124,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
     if (!open) return;
     const activeOption = activeIndex >= 0 ? filteredOptions[activeIndex] : undefined;
     const option = activeOption ? optionRefs.current[activeOption.value] : null;
-    const listbox = option?.parentElement;
+    const listbox = option?.closest<HTMLElement>('[role="listbox"]');
     if (option && listbox) {
       const top = option.offsetTop;
       const bottom = top + option.offsetHeight;
@@ -181,10 +187,11 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
       return;
     }
     if (event.key === "Enter" && open && (activeIndex >= 0 || allowCustomValue)) {
+      if (event.nativeEvent.isComposing) return;
       event.preventDefault();
       const option = filteredOptions[activeIndex];
       if (option) choose(option);
-      else { setOpen(false); setQuery(""); }
+      else { onCommitCustomValue?.(); setOpen(false); setQuery(""); }
       return;
     }
     if (event.key === "Escape" && open) {
@@ -210,6 +217,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           ref={inputRef}
           id={controlId}
           type="text"
+          autoComplete={autoComplete}
           role="combobox"
           value={inputValue}
           // While searching, the chosen label stays in place as muted placeholder copy instead of vanishing.
@@ -274,9 +282,9 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           >
             <AutoHeight reduceMotion={reduceMotion}>
             <div id={listboxId} className="nodo-option-scroll" role="listbox" aria-label={`${label} options`}>
-              {filteredOptions.length ? filteredOptions.map((option, index) => (
+              {filteredOptions.length ? filteredOptions.map((option, index) => {
+                const item = (
                 <div
-                  key={option.value}
                   ref={(element) => { optionRefs.current[option.value] = element; }}
                   id={`${controlId}-option-${option.value}`}
                   className="nodo-option-item"
@@ -292,7 +300,17 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                   <span>{option.label}</span>
                   {option.value === selectedValue && <Check className="nodo-option-check" size={16} strokeWidth={1.75} aria-hidden="true" />}
                 </div>
-              )) : <motion.div className={styles.empty} role="status" initial={reduceMotion ? false : { opacity: 0, y: 4, filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}>{emptyMessage}</motion.div>}
+                );
+                return onRemoveOption && !option.disabled ? <div key={option.value} role="presentation" className={styles.optionRow}>
+                  {item}
+                  <button type="button" className={styles.removeOption} aria-label={"删除" + label + " " + option.label}
+                    title={"删除" + label} onMouseDown={event => event.preventDefault()} onClick={() => {
+                      onRemoveOption(option);
+                      inputRef.current?.focus();
+                      setActiveIndex(-1);
+                    }}><Trash2 size={15} aria-hidden="true" /></button>
+                </div> : <Fragment key={option.value}>{item}</Fragment>;
+              }) : <motion.div className={styles.empty} role="status" initial={reduceMotion ? false : { opacity: 0, y: 4, filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}>{emptyMessage}</motion.div>}
             </div>
             </AutoHeight>
           </motion.div>

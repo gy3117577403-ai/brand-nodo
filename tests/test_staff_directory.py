@@ -248,6 +248,49 @@ class DirectoryTests(unittest.TestCase):
         forward(sales)
         self.assertEqual(self.request(sales)[0], 403)
 
+    def test_designated_admin_can_change_initial_password_across_office(self):
+        self.install()
+        server, origin = self.start_server()
+        host = "10.1.2.4:8000"
+        address = "http://" + host
+        server.origins = {address}
+        server.office_origin = address
+        server.office_network = staff.OfficeNetwork(address, "10.1.2.0/24", "10.1.2.3")
+        with self.db:
+            self.db.execute("UPDATE office_accounts SET temporary=1 WHERE username IN ('000','001')")
+            selected = preview.accounts.find(self.db, "000")["id"]
+            other = preview.accounts.find(self.db, "001")["id"]
+            preview.accounts.grant_administrator(self.db, other, "test")
+
+        def source(client, ip):
+            client.opener.addheaders = [("X-Forwarded-For", ip), ("X-Forwarded-Host", host),
+                                        ("X-Forwarded-Proto", "http")]
+
+        def login(client, username="000", password="local-check"):
+            return client.request("/login", form=dict(username=username, password=password), origin=address)
+
+        with patch.dict(os.environ, NODO_LAN_SETUP_ACCOUNT_ID=selected):
+            first = Client(origin)
+            source(first, "10.1.3.22")
+            self.assertEqual(login(first)[0], 401)
+            source(first, "10.1.2.22")
+            self.assertEqual(login(first, "001")[0], 401)
+            self.assertEqual(login(first, password="wrong")[0], 401)
+            self.assertEqual(login(first)[1]["Location"], "/account/password")
+            self.assertEqual(first.request("/account/password")[0], 200)
+            self.assertEqual(self.request(first)[0], 403)
+            form = dict(password="local-check", new_password="new-office", confirmation="new-office")
+            source(first, "10.1.3.22")
+            self.assertEqual(first.request("/account/password", form=form, origin=address)[0], 403)
+            source(first, "10.1.2.22")
+            self.assertEqual(first.request("/account/password", form=form, origin=address)[0], 303)
+            second = Client(origin)
+            source(second, "10.1.2.89")
+            self.assertEqual(login(second, password="new-office")[1]["Location"], "/")
+            self.assertEqual(self.request(second)[0], 200)
+            source(second, "10.1.3.22")
+            self.assertEqual(self.request(second)[0], 403)
+
     def test_existing_sessions_require_verified_admin_login(self):
         self.install()
         server, origin = self.start_server()

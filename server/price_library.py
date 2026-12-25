@@ -3,7 +3,7 @@
 import json
 import re
 import uuid
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
@@ -25,7 +25,7 @@ LEGACY_PART_LABELS = {
 RATE_KINDS = ("sheet", "coating", "packaging")
 KINDS = (*MODEL_KINDS, *RATE_KINDS)
 BASIS = ("参考价", "业务价", "试算参考价")
-SHEET_CATEGORIES = ("冷轧板", "不锈钢板", "镀锌板")
+SHEET_CATEGORIES = ("冷轧板", "不锈钢板", "镀锌板", "碳钢")
 COATING_FINISHES = ("平光", "橘纹")
 LIBRARY_ROLES = {"admin", "engineering", "costing"}
 VIEWER_ROLES = {"admin", "engineering"}
@@ -38,7 +38,6 @@ QUANTITY = re.compile(r"(?:0|[1-9][0-9]{0,4})(?:\.[0-9]{1,3})?")
 SHEET_SIZE = re.compile(r"(?:0|[1-9][0-9]{0,4})(?:\.[0-9]{1,3})?")
 SHEET_SPEC = re.compile(r"(?:(.*) · )?(\d+(?:\.\d+)?) mm")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-COLOR_CODE = re.compile(r"[A-Z0-9][A-Z0-9 ./_\-]{0,39}")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS price_catalog(
  company TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, metadata TEXT NOT NULL,
@@ -196,6 +195,8 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     history = meta.pop("modelArchive", [])
     if view and history:
         meta["modelHistory"] = [dict(version=x["version"],format=x["format"],revision=x["revision"]) for x in history]
+    if row["kind"] == "coating":
+        meta.update(name=meta.get("specification", ""), code="")
     asset = meta.pop("asset")
     if not view:
         meta.pop("modelNote", None)
@@ -306,14 +307,28 @@ def material_options(db, company):
         if row["archived"]:
             continue
         entry = json.loads(row["metadata"])
-        code = entry.get("code")
+        code = string(entry.get("code"), 120)
+        category = string(entry.get("category"), 40)
+        value = code or category
         effective = entry.get("effectiveFrom")
-        if not code or (effective and effective > today) or code in options:
+        if not value or (effective and effective > today) or value.casefold() in options:
             continue
         name = entry.get("name")
-        label = name if name and name != code else entry.get("category")
-        options[code] = {"value": code, "label": f"{label} · {code}" if label else code}
+        label = (name if name and name != code else category) if code else ""
+        options[value.casefold()] = {"value": value, "label": f"{label} · {value}" if label and label != value else value}
     return {"configured": bool(rows), "items": list(options.values())}
+
+
+def coating_specifications(db, company):
+    today = date.today().isoformat()
+    options = {}
+    for row in db.execute("""SELECT metadata FROM price_catalog
+                             WHERE company=? AND kind='coating' AND archived=0 ORDER BY id""", (company,)):
+        entry = json.loads(row["metadata"])
+        spec = string(entry.get("specification"), 160)
+        if spec and (entry.get("effectiveFrom") or "") <= today:
+            options.setdefault(spec.casefold(), spec)
+    return {"items": [{"value": spec, "label": spec} for spec in options.values()]}
 
 
 def check_revision(row, data):
@@ -324,6 +339,8 @@ def check_revision(row, data):
 def price_terms(kind, data):
     amount = normalized_price(data.get("price"), kind in MODEL_KINDS)
     basis = data.get("basis")
+    if kind == "coating" and basis is None:
+        return amount, BASIS[0], "在喷涂价格库维护纹理原料单价"
     allowed = BASIS if kind != "coating" else BASIS[:2]
     need(basis in allowed, "请选择价格性质。")
     note = string(data.get("note"), 240)
@@ -348,20 +365,21 @@ def rate_details(kind, details):
         code = string(details.get("code"), 120)
         condition = string(details.get("supplyCondition"), 120)
         thickness = string(details.get("thicknessMm"), 12)
-        need(SHEET_SIZE.fullmatch(thickness) and Decimal(thickness) > 0, "板厚必须大于零，最多三位小数。")
-        thickness = format(Decimal(thickness).normalize(), "f")
-        specification = " · ".join(filter(None, (condition, thickness + " mm")))
+        if thickness:
+            need(SHEET_SIZE.fullmatch(thickness) and Decimal(thickness) > 0, "板厚必须大于零，最多三位小数。")
+            thickness = format(Decimal(thickness).normalize(), "f")
+        else:
+            need(code, "按材质录入参考价时请填写材质编码。")
+        specification = " · ".join(filter(None, (condition, thickness + " mm" if thickness else "按材质参考价")))
         return dict(category=category, code=code, name=code or category, supplyCondition=condition,
-                    thicknessMm=thickness, specification=specification, unit="kg")
-    effective_from = effective_date(details.get("effectiveFrom"))
+                    thicknessMm=thickness, specification=specification, unit="kg",
+                    effectiveFrom=effective_date(details["effectiveFrom"]) if not thickness and details.get("effectiveFrom") else "")
     if kind == "coating":
-        code = re.sub(r"^RAL\s+(?=\d)", "RAL", string(details.get("code"), 40).upper())
-        need(COLOR_CODE.fullmatch(code), "请填写有效色号，例如 RAL7035。")
-        name = string(details.get("name"), 60)
         finish = string(details.get("specification"), 40)
-        need(name, "请填写颜色名称。")
         need(finish in COATING_FINISHES, "请选择喷涂纹理。")
-        return dict(category="自喷原料", code=code, name=name, specification=finish, unit="㎡", effectiveFrom=effective_from)
+        today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+        return dict(category="自喷原料", code="", name=finish, specification=finish, unit="㎡", effectiveFrom=today)
+    effective_from = effective_date(details.get("effectiveFrom"))
     name = string(details.get("name"), 80)
     unit = string(details.get("unit"), 16)
     need(name and unit, "请填写包装名称和计价单位。")
@@ -372,10 +390,12 @@ def rate_details(kind, details):
 def rate_identity(kind, meta):
     if kind == "sheet":
         thickness = meta["thicknessMm"]
+        if not thickness and meta.get("code"):
+            return ("按材质", meta["code"].casefold())
         if not SHEET_SIZE.fullmatch(thickness):
             return None
         return (meta["category"], meta["code"].casefold(), meta["supplyCondition"].casefold(), Decimal(thickness))
-    return (meta["code"].upper(), meta["specification"], meta["effectiveFrom"])
+    return (meta["specification"],)
 
 
 def check_rate_duplicate(db, company, kind, key, meta):
@@ -387,7 +407,8 @@ def check_rate_duplicate(db, company, kind, key, meta):
         (company, kind, key),
     )
     need(all(rate_identity(kind, metadata_for(row)) != identity for row in existing),
-         "已有相同规格和适用条件的价格，请编辑原档案。", 409)
+         "该纹理已有价格，请编辑原档案。" if kind == "coating"
+         else "已有相同规格和适用条件的价格，请编辑原档案。", 409)
 
 
 def create_price(db, company, data, *, allowed_kinds=KINDS):
@@ -400,6 +421,8 @@ def create_price(db, company, data, *, allowed_kinds=KINDS):
     meta.update(rate_details(kind, data.get("details")))
     check_rate_duplicate(db, company, kind, key, meta)
     amount, basis, note = price_terms(kind, data)
+    if kind == "sheet" and not meta["thicknessMm"]:
+        need(basis == "参考价", "按材质录入的板料价格请选择参考价。")
     db.execute(
         "INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) VALUES(?,?,?,?,?,?,?,1)",
         (company, key, kind, encoded(meta), amount, basis, note),
@@ -433,6 +456,8 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
         else:
             meta.update(rate_details(kind, details))
             check_rate_duplicate(db, company, kind, key, meta)
+    if kind == "sheet" and not meta["thicknessMm"]:
+        need(basis == "参考价", "按材质录入的板料价格请选择参考价。")
     db.execute(
         "UPDATE price_catalog SET metadata=?,price=?,basis=?,note=?,revision=revision+1 WHERE company=? AND id=?",
         (encoded(meta), amount, basis, note, company, key),

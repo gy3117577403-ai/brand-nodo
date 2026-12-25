@@ -88,7 +88,12 @@ class EngineeringHandoffTests(unittest.TestCase):
         self.assertEqual(self.line()["revisionLabel"], "B1")
         self.act("claim")
         self.act("complete", note=CONCLUSION)
-        delivered = self.costing()
+        with self.db:
+            self.assertTrue(wb.route_reviewed_line_to_costing(self.db, self.row()))
+            self.assertFalse(wb.route_reviewed_line_to_costing(self.db, self.row()))
+        delivered = wb.documents(self.db, QUOTE)
+        self.assertEqual(delivered["lines"][0]["status"], "submitted")
+        self.assertIsNotNone(delivered["lines"][0]["receipt"])
         self.assertEqual(delivered["lines"][1]["status"], "draft")
         self.assertIsNone(delivered["lines"][1]["receipt"])
         receipt = json.loads(self.db.execute("SELECT snapshot FROM costing").fetchone()[0])

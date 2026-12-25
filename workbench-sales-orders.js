@@ -166,7 +166,7 @@ function mountSalesOrders(page, { formatAmount, textValue, people, href, refresh
               : "<p>暂无核对备注</p>") +
               recordSection("关联订单", related.length ? '<ul class="sales-order-related">' + related.map(order =>
                 "<li>" + link(orderHref(order.id), order.id) + " · " + show(salesOrderStages[order.stage]) +
-                (order.due ? " · 交期 " + show(order.due) : "") + "</li>").join("") + "</ul>" :
+                (order.due ? " · 交货日期 " + show(order.due) : "") + "</li>").join("") + "</ul>" :
                 "<p>暂无关联订单</p>")
             : '<p role="status">' + show(Array.isArray(contracts) ? "未找到该合同" : contractStatus) + "</p>");
         return;
@@ -188,14 +188,14 @@ function mountSalesOrders(page, { formatAmount, textValue, people, href, refresh
           ["客户", show(selected.customer)], ["业务阶段", show(salesOrderStages[selected.stage])],
           ["当前节点", show(selected.currentNode)], ["合同编号", show(selected.contractNumber)],
           ["来源报价", source(selected.sourceQuote)], ["负责人", show(person(selected.owner))],
-          ["确认日期", show(dateText(selected.confirmedOn))], ["承诺交货日期", show(selected.due)],
+          ["确认日期", show(dateText(selected.confirmedOn))], ["交货日期", show(selected.due)],
           ["订单金额", show(money(selected.amount))],
           ["办理状态", show(selected.flowState)], ["当前办理人", show(person(selected.currentOwner))],
           ["登记时间", show(timeText(selected.createdAt))]
         ].map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>').join("") + '</dl>' +
         (selected.lines?.length ? '<h2>订货明细</h2><div class="queue-table-scroll"><table aria-label="订货明细">' +
-          '<thead><tr><th scope="col">编号</th><th scope="col">名称</th><th scope="col">规格</th><th scope="col">材质</th>' +
-          '<th scope="col">数量</th><th scope="col">图版</th></tr></thead><tbody>' +
+          '<thead><tr><th scope="col">编号</th><th scope="col">名称</th><th scope="col">规格型号</th><th scope="col">材质</th>' +
+          '<th scope="col">订单数量</th><th scope="col">图版</th></tr></thead><tbody>' +
           selected.lines.map(line => '<tr>' + [line.code, line.name, line.specification, line.material,
             [line.quantity, line.unit].filter(value => value !== undefined).join(" "), line.drawingVersion]
             .map(value => '<td>' + show(value) + '</td>').join("") + '</tr>').join("") + '</tbody></table></div>' : "") +
@@ -295,7 +295,13 @@ function salesReportRows(salesWorkbench, currentName) {
       projectType: kind === "cabinet" || kind === "sheet" ? "钣金" : "",
       createdAt: quote.intake?.createdAt ?? quote.approved?.createdAt ?? quote.approved?.approvedAt ?? quote.updated,
       sentAt: firstSent.get(key)?.issuedAt, sentAmountCents: firstSent.get(key)?.amountCents,
-      stage: status[quote.stage], amountCents: value === null ? null : Math.round(value * 100),
+      stage: quote.approved?.salesOrderId ? "已转订单" : quote.customerOutcome === "lost" ? "输单"
+        : quote.approved?.customerHold ? "搁置" : status[quote.stage],
+      validUntil: quote.approved?.validUntil ?? quote.validUntil,
+      bidOutcome: quote.intake?.bid?.result ?? quote.selection?.bid?.result ?? quote.approved?.bidResult,
+      lossReason: quote.customerOutcome === "lost" ? quote.approved?.customerOutcomeNote : undefined,
+      holdReason: quote.approved?.customerHold?.note, recoveryReason: quote.approved?.customerRecovery?.note,
+      amountCents: value === null ? null : Math.round(value * 100),
       outcome: quote.customerOutcome ?? undefined, outcomeNote: quote.approved?.customerOutcomeNote,
       firstFeedbackAt: quote.approved?.firstFeedbackAt, approvedVersions: quote.reportApprovedVersions,
       href: salesRecordUrl(quote).href

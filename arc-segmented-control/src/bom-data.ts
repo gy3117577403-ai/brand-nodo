@@ -8,6 +8,7 @@ export type Cabinet = {
 };
 export type Price = string | null;
 export type BomRow = {
+  assemblyRole?:string; assemblyKit?:string; assemblyCount?:number;
   coverFaces?:string[];
   coverSizes?:{specification:string;sides:string[];perUnit:number;quantity:number}[];
   modelAsset?:string;
@@ -103,7 +104,8 @@ export function sections(rows: BomRow[]) {
 }
 import {outfitKind} from "./outfit-layout";
 export function candidate(item: PriceRecord, spec: Cabinet, info: MaterialCatalog) {
-  if(spec.model==="AE-202"){
+  if(item.aePick===false)return false;
+  if(item.aePick===undefined&&spec.model==="AE-202"){
     const kind=outfitKind(item.code);
     if(item.code==="30315000020"||item.code==="FJ.AE.DHJQB.50")return false;
     if(kind&&(kind!=="weld"||item.modelCode!==item.code||item.version!==1||!item.targets?.includes(spec.model)))return false;

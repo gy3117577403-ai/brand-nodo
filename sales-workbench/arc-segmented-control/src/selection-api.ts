@@ -38,6 +38,8 @@ export type SpecKey =
 export type Specs = Record<SpecKey, string> & {
   series?: string;
   variantCode?: string;
+  accessoryFacePrice?: string;
+  accessoryCatalogPriced?: boolean;
   quoteRemark?: string;
   quoteRemarkManual?: boolean;
   extras: { name: string; perUnit: number }[];
@@ -100,6 +102,7 @@ export interface QuoteReview {
   totalCents: number | null;
   changed: boolean;
   ready: boolean;
+  generationId?: string;
 }
 export type QuoteOutputEdit = { unitPriceCents?: number; note?: string; componentPrices?: Record<string, number> };
 export type QuoteOutputSettings = {
@@ -120,6 +123,7 @@ export type QuoteOutputUpdate = {
 };
 export interface SelectionDoc {
   hasOfficialVersion?: boolean;
+  previousReviewRound?: number;
   draftQuoteOutput?: QuoteOutputSettings;
   draftQuoteGenerated?: { at: string; signature: string; outputRevision?: number; lines: Pick<SelectionLine, "key" | "revision">[] };
   id: string;
@@ -151,7 +155,7 @@ export const statusNames: Record<LineStatus, string> = {
   missing: "待补件",
   submitted: "已确认",
 };
-export const kindNames: Record<string, string> = { cabinet: "成套柜体", sheet: "钣金件", other: "其他产品" };
+export const kindNames: Record<string, string> = { cabinet: "成套柜体", sheet: "钣金件", other: "其他产品", accessory: "独立附件" };
 export const workspaceApiOrigin = location.origin === "http://127.0.0.1:53251" ? "http://127.0.0.1:53252" : location.origin;
 const origin = workspaceApiOrigin;
 const base = origin + "/api/selection";
@@ -224,6 +228,24 @@ export const checkQuoteDraftDeletion = (id: string) =>
 export const deleteQuoteDraft = (id: string, token: string) =>
   request<{ id: string }>("/quotes/" + id + "/deletion", "POST", { token });
 export const getSelection = (id: string) => request<SelectionDoc>("/quotes/" + id);
+export type RevisionQuoteSheet = {
+  quoteId: string;
+  code: string;
+  customer: string;
+  round: number;
+  version: string;
+  status: "revision-preview";
+  date: string;
+  freightCents: number;
+  productFreightCents: Record<string, number>;
+  amountCents: number;
+  lines: { key: string; name: string; quantity: number; unit: string; specification: string;
+    unitPriceCents: number; amountCents: number; note: string }[];
+};
+export const generateRevisionQuoteSheet = (id: string, round: number, lines: SelectionLine[], outputRevision: number) =>
+  request<{ sheet: RevisionQuoteSheet; generationId: string }>("/quotes/" + id + "/revision-quote-sheet", "POST", {
+    round, lines: lines.map(({ key, revision }) => ({ key, revision })), outputRevision,
+  });
 export type QuotePricingSettings = {
   revision: number;
   productFreightCents?: Record<string, number>;
@@ -262,7 +284,10 @@ export async function replaceDraftDrawing(id: string, replaced: Original, file: 
   return sendDraftDrawing(id, file, { id: replaced.id, revisionLabel });
 }
 export const costingReceipts = () => request<Receipt[]>("/inbox");
-export interface NewQuoteProduct { key: string; name: string; quantity: string; unit: string }
+export interface NewQuoteProduct {
+  key: string; name: string; quantity: string; unit: string; selectionFields?: Specs;
+  cabinetSource?: { key: string; revision: number; fields?: Specs };
+}
 export type ProductAction = { key: string } & (
   | { action: "copy"; fields: Specs }
   | { action: "delete" }
@@ -335,9 +360,10 @@ export function sendToCosting(id: string, lines: SelectionLine[]) {
     lines: lines.map(({ key, revision }) => ({ key, revision })),
   });
 }
-export function resubmitQuoteReview(id: string, round: number, lines: SelectionLine[]) {
+export function resubmitQuoteReview(id: string, round: number, lines: SelectionLine[], generationId?: string) {
   return request<SelectionDoc>("/quotes/" + id + "/resubmit-review", "POST", {
     round,
+    generationId,
     lines: lines.map(({ key, revision }) => ({ key, revision })),
   });
 }
@@ -367,6 +393,11 @@ export type SalesPriceLine = {
   factor: number;
   fields: Pick<Specs, "series" | "quantity" | "width" | "height" | "depth" | "material" | "extras"> & {
     model?: string;
+    kind?: string;
+    unit?: string;
+    accessoryFacePrice?: string;
+    catalogParts?: Partial<Record<keyof QuoteParts,
+      Pick<NonNullable<QuoteParts["accessory"]>[number], "id" | "revision" | "perUnit">[]>>;
     accessories?: Pick<NonNullable<QuoteParts["accessory"]>[number], "id" | "revision" | "perUnit">[];
     purchased?: Pick<NonNullable<QuoteParts["auxiliary"]>[number], "id" | "revision" | "perUnit">[];
   };

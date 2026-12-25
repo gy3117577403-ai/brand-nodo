@@ -8,23 +8,32 @@ import re
 import uuid
 from decimal import Decimal, ROUND_HALF_UP
 import zipfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from customers import check_business, get as get_customer, normalized
-from workspace_common import Problem, encoded, need, string
+from workspace_common import Problem, encoded, need, string, uid
 
 BASE = "/api/contracts"
 REVIEW = BASE + "/review"
+DIRECT_NUMBER = BASE + "/direct-number"
 FROM_ORDER = BASE + "/from-order"
 EXPORT = BASE + "/export"
+COMPANY_TEMPLATE = BASE + "/company-template"
 DISPATCH = BASE + "/dispatch"
 CUSTOMER_TEMPLATE = BASE + "/customer-template"
+PREORDER = BASE + "/preorder"
+SIGNATURE_FILE = BASE + "/signature-file"
 MAX_TEMPLATE_BYTES = 10 * 1024 * 1024
 MAX_TEMPLATE_REQUEST = 14 * 1024 * 1024
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS contract_documents(
     company TEXT NOT NULL, id TEXT NOT NULL, owner TEXT, source_sha256 TEXT NOT NULL,
     snapshot TEXT NOT NULL, PRIMARY KEY(company,id)
+);
+CREATE TABLE IF NOT EXISTS direct_contract_numbers(
+    company TEXT NOT NULL, owner TEXT NOT NULL, request_id TEXT NOT NULL,
+    number TEXT NOT NULL, saved_digest TEXT,
+    PRIMARY KEY(company,owner,request_id), UNIQUE(company,number)
 );
 CREATE TABLE IF NOT EXISTS contract_order_links(
     company TEXT NOT NULL, order_id TEXT NOT NULL, contract_id TEXT NOT NULL,
@@ -35,6 +44,16 @@ CREATE INDEX IF NOT EXISTS contract_order_links_by_contract ON contract_order_li
 CREATE TABLE IF NOT EXISTS contract_template_files(
     company TEXT NOT NULL, contract_id TEXT NOT NULL, name TEXT NOT NULL,
     mime TEXT NOT NULL, content BLOB NOT NULL, PRIMARY KEY(company,contract_id),
+    FOREIGN KEY(company,contract_id) REFERENCES contract_documents(company,id)
+);
+CREATE TABLE IF NOT EXISTS contract_signature_files(
+    company TEXT NOT NULL, contract_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+    content BLOB NOT NULL, PRIMARY KEY(company,contract_id,id),
+    FOREIGN KEY(company,contract_id) REFERENCES contract_documents(company,id)
+);
+CREATE TABLE IF NOT EXISTS contract_bank_references(
+    company TEXT NOT NULL, reference TEXT NOT NULL, contract_id TEXT NOT NULL,
+    PRIMARY KEY(company,reference),
     FOREIGN KEY(company,contract_id) REFERENCES contract_documents(company,id)
 );
 """
@@ -48,6 +67,10 @@ def template_input(data):
     if mode == "company":
         need(upload is None, "使用公司模板时无需上传客户文件。")
         return mode, None
+    return mode, customer_template_upload(upload)
+
+
+def customer_template_upload(upload):
     need(isinstance(upload, dict) and set(upload) == {"name", "content"}, "请上传客户合同模板。")
     name = string(upload["name"], 150)
     need(name and name.isprintable() and not any(ch in name for ch in "/\\:"), "客户模板文件名无效。")
@@ -73,7 +96,7 @@ def template_input(data):
         except (zipfile.BadZipFile, ValueError):
             need(False, "客户模板文件内容无效。")
         need({"[Content_Types].xml", document_entry} <= entries, "文件内容与扩展名不符。")
-    return mode, (name, mime, content)
+    return name, mime, content
 
 
 def download_customer_template(db, company, contract_id, owner=None, *, team=None):
@@ -104,6 +127,102 @@ def pending_review():
 def contract_reviewer(actor, owner, team):
     return bool(actor and owner and actor.id != owner and actor.can_review_quotes
                 and actor.team and actor.team == team)
+
+
+def test_administrator(db, actor):
+    return bool(actor and getattr(actor, "role", None) == "admin" and not actor.temporary
+                and getattr(db, "preview_full_admin", None) == actor.id)
+
+
+def may_review(db, actor, owner, team):
+    return test_administrator(db, actor) or contract_reviewer(actor, owner, team)
+
+
+def preorder_money_permission(db, company, actor, row, contract_id, operation):
+    if test_administrator(db, actor):
+        return True
+    policy = getattr(db, "staff_policy", None)
+    if not actor or not policy or actor.id == row["owner"]:
+        return False
+    from staff_access import Resource
+    department, crew = policy.units.get(row["owner"], ("", ""))
+    return policy.grants("回款与开票", operation,
+                         Resource(row["owner"], department, row["team"], (), row["owner"],
+                                  company, crew=crew, project=contract_id))
+
+
+def finance_access(db, company, actor, row, contract_id):
+    return any(preorder_money_permission(db, company, actor, row, contract_id, operation)
+               for operation in ("确认预付款", "审批授信"))
+
+
+def preorder_contract(document):
+    return bool(document.get("sourceQuote", {}).get("versionId") or document.get("origin") == "direct")
+
+
+def contract_amount(document):
+    value = document.get("amountCents")
+    return value if type(value) is int else cents(document.get("amount") or 0)
+
+
+def preorder_fingerprint(document):
+    values = [document.get(key) for key in ("customer", "project", "lines", "terms", "orderDue",
+                                            "freightCents", "template", "customerTemplate")]
+    if document.get("clauseTerms"):
+        values.append(document["clauseTerms"])
+    return hashlib.sha256(encoded([values, contract_amount(document),
+                                   document.get("preorder", {}).get("requiredCents")]).encode()).hexdigest()
+
+
+def preorder_view(db, company, actor, row, document, order_ids):
+    from order_work import today
+    if not preorder_contract(document):
+        return None
+    saved = document.get("preorder", {})
+    state = approval_state(document)
+    active = not (document.get("completedAt") or order_ids or state == "cancelled" or document.get("cancelled"))
+    manages = active and actor and (actor.id == row["owner"] or test_administrator(db, actor))
+    signature = saved.get("signature")
+    credit = saved.get("credit")
+    payments = saved.get("payments", [])
+    fingerprint = preorder_fingerprint(document)
+    version_credit = credit and credit.get("fingerprint") == fingerprint
+    credited = bool(version_credit and credit["state"] == "approved" and credit["validUntil"] >= today())
+    authorized = bool(state == "approved" and signature and signature.get("checkedAt")
+                      and signature.get("fingerprint") == fingerprint)
+    received = sum(item["confirmedCents"] for item in payments if item["state"] == "confirmed")
+    required = saved.get("requiredCents")
+    funded = bool((required and received >= required) or (credited and credit["approvedCents"] >= max(0, contract_amount(document) - received)))
+    holding = saved.get("hold") if active and not (authorized and funded) else None
+    amount_valid = bool(document.get("lines") and contract_amount(document) > 0)
+    if order_ids:
+        node = "已生成销售订单"
+    elif state == "cancelled" or document.get("cancelled"):
+        node = "已作废"
+    elif holding:
+        node = "暂缓下单"
+    elif state != "approved":
+        node = {"pending": "待审核", "returned": "退回修改"}.get(state, "待提交审核")
+    elif not authorized:
+        node = "待核验签章" if signature and signature.get("fingerprint") == fingerprint else "待签章"
+    elif not funded:
+        node = "待财务确认"
+    else:
+        node = "待下单"
+    return {
+        "node": node, "active": active, "revision": saved.get("revision", 0),
+        "authorized": authorized, "funded": funded, "amountValid": amount_valid,
+        "receivedCents": received, "requiredCents": required, "contractCents": contract_amount(document),
+        "signature": signature, "credit": credit, "creditCurrent": bool(version_credit),
+        "creditUsable": credited, "payments": payments, "hold": holding,
+        "canManage": bool(manages), "canCheckSignature": bool(active and state == "approved" and signature
+            and signature.get("fingerprint") == fingerprint and not signature.get("checkedAt")
+            and may_review(db, actor, row["owner"], row["team"])),
+        "canConfirmPayments": bool(active and preorder_money_permission(db, company, actor, row, document["id"], "确认预付款")),
+        "canReviewCredit": bool(active and preorder_money_permission(db, company, actor, row, document["id"], "审批授信")),
+        "canHold": bool(manages and not holding and not (authorized and funded)),
+        "canGenerate": bool(manages and authorized and funded and amount_valid),
+    }
 
 
 def order_rows(db, company, *, owner=None, order_id=None):
@@ -385,10 +504,198 @@ def get_document(db, company, contract_id, actor):
     row = db.execute("""SELECT d.id,d.owner,d.snapshot,a.team FROM contract_documents d
                      LEFT JOIN office_accounts a ON a.id=d.owner WHERE d.company=? AND d.id=?""",
                      (company, contract_id)).fetchone()
-    need(row and (row["owner"] == actor.id or
+    need(row and (row["owner"] == actor.id or test_administrator(db, actor) or
          (actor.can_review_quotes and actor.team and row["team"] == actor.team)),
          "找不到可访问的合同。", 404)
     return row
+
+
+PREORDER_ACTIONS = {
+    "enterOrderLines": "录入合同订货明细",
+    "setPrepayment": "登记合同约定预付款", "attachSignature": "上传合同签章件", "checkSignature": "核验合同签章件",
+    "requestPayment": "提交合同到账核对", "confirmPayment": "确认合同预付款",
+    "returnPayment": "退回合同到账核对", "requestCredit": "提交合同授信申请", "approveCredit": "批准合同授信",
+    "returnCredit": "退回合同授信", "holdOrder": "暂缓下单", "resumeOrder": "恢复下单", "generateOrder": "从合同生成销售订单",
+}
+
+
+def signed_file(db, company, actor, contract_id):
+    row = get_document(db, company, contract_id, actor)
+    document = json.loads(row["snapshot"])
+    signature = document.get("preorder", {}).get("signature") or {}
+    file = db.execute("""SELECT name,content FROM contract_signature_files WHERE company=? AND contract_id=? AND id=?""",
+                      (company, contract_id, signature.get("id"))).fetchone()
+    need(file, "找不到该合同的签章件。", 404)
+    return tuple(file)
+
+
+def money_cents(value, ceiling, label, *, allow_zero=False):
+    need(type(value) is int and int(not allow_zero) <= value <= ceiling, f"请核对{label}。")
+    return value
+
+
+def direct_lines(items, total):
+    need(isinstance(items, list) and len(items) <= 100, "合同明细最多可填 100 项。")
+    lines = []
+    for item in items:
+        need(isinstance(item, dict), "请核对合同明细。")
+        product, unit = string(item.get("name"), 200), string(item.get("unit"), 20)
+        qty, price = item.get("quantity"), item.get("unitPriceCents")
+        need(product and unit and type(qty) is int and 0 < qty <= 1_000_000
+             and type(price) is int and 0 <= price <= total, "请核对产品名称、数量、单位和单价。")
+        lines.append({"name": product, "specification": string(item.get("specification"), 300),
+                      "quantity": qty, "unit": unit, "unitPriceCents": price, "amountCents": qty * price,
+                      **({"note": string(item["note"], 1000)} if item.get("note") else {})})
+    need(not lines or sum(item["amountCents"] for item in lines) == total, "明细合计与合同金额不一致。")
+    return lines
+
+
+def change_preorder(db, company, actor, data):
+    from order_work import checked_date, today
+    contract_id = string(data.get("id"), 100)
+    action = data.get("action")
+    need(isinstance(action, str) and action in PREORDER_ACTIONS, "请选择下单办理事项。")
+    row = db.execute("""SELECT d.id,d.owner,d.snapshot,a.team FROM contract_documents d LEFT JOIN office_accounts a
+                      ON d.owner=a.id WHERE d.company=? AND d.id=?""", (company, contract_id)).fetchone()
+    need(row, "找不到可访问的合同。", 404)
+    owner = row["owner"]
+    manager = actor.id == owner or test_administrator(db, actor)
+    document = json.loads(row["snapshot"])
+    ids = contract_order_ids(db, company, contract_id, document)
+    if action == "generateOrder" and manager and ids:
+        return {"id": contract_id, "orderId": ids[0], "reused": True}
+    view = preorder_view(db, company, actor, row, {**document, "id": contract_id}, ids)
+    need(view and view["active"], "当前合同无法办理下单条件。", 409)
+    permission = {
+        "checkSignature": view["canCheckSignature"], "confirmPayment": view["canConfirmPayments"],
+        "returnPayment": view["canConfirmPayments"], "approveCredit": view["canReviewCredit"],
+        "returnCredit": view["canReviewCredit"],
+    }.get(action, manager)
+    need(permission, "当前账号无权办理这项合同操作。", 403)
+    need(type(data.get("revision")) is int and data["revision"] == view["revision"], "合同已更新，请刷新后再办理。", 409)
+    saved = document.setdefault("preorder", {})
+    total = view["contractCents"]
+    at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    event = {"action": action, "by": actor.name, "at": at}
+    note = string(data.get("note"), 1000)
+    result = {"id": contract_id}
+    if note:
+        event["note"] = note
+    if action == "enterOrderLines":
+        need(document.get("origin") == "direct" and not document.get("lines"), "仅可补录尚无明细的直签合同。", 409)
+        lines = direct_lines(data.get("lines"), total)
+        need(lines, "请至少填写一项订货明细。")
+        document["lines"] = lines
+        reopen_contract(document)
+    elif action == "setPrepayment":
+        required = money_cents(data.get("amountCents"), total, "约定预付款", allow_zero=True)
+        if required != view["requiredCents"]:
+            saved["requiredCents"] = required
+            if approval_state(document) in ("approved", "pending"):
+                reopen_contract(document)
+    elif action == "attachSignature":
+        signed = checked_date(data.get("signedOn"), "实际签订日期")
+        need(signed <= today(), "签订日期不能晚于今天。")
+        need(isinstance(data.get("file"), dict), "请选择双方签章的 PDF。")
+        name, mime, raw = customer_template_upload(data["file"])
+        need(mime == "application/pdf", "签章件请上传 PDF。")
+        file_id = str(uuid.uuid4())
+        db.execute("INSERT INTO contract_signature_files VALUES(?,?,?,?,?)", (company, contract_id, file_id, name, raw))
+        saved["signature"] = {"id": file_id, "name": name, "signedOn": signed, "by": actor.name, "at": at,
+                              "fingerprint": preorder_fingerprint(document)}
+        document["signedOn"] = ""
+    elif action == "checkSignature":
+        saved["signature"].update(checkedBy=actor.name, checkedAt=at)
+        document["signedOn"] = saved["signature"]["signedOn"]
+    elif action == "requestPayment":
+        payments = saved.setdefault("payments", [])
+        need(len(payments) < 120, "本合同已达到预付款核对记录上限。")
+        amount = money_cents(data.get("amountCents"), total, "客户付款金额")
+        paid_on = checked_date(data.get("receivedOn"), "客户付款日期")
+        need(paid_on <= today(), "客户付款日期不能晚于今天。")
+        payments.append({"id": str(uuid.uuid4()), "state": "pending", "amountCents": amount,
+                         "receivedOn": paid_on, "note": note, "by": actor.name, "at": at})
+    elif action in ("confirmPayment", "returnPayment"):
+        payment = next((item for item in view["payments"] if item["id"] == data.get("paymentId")), None)
+        need(payment and payment["state"] == "pending", "该笔到款已经处理，请刷新。", 409)
+        if action == "confirmPayment":
+            amount = money_cents(data.get("amountCents"), total - view["receivedCents"], "实际到账金额")
+            paid_on = checked_date(data.get("receivedOn"), "实际到账日期")
+            need(paid_on <= today(), "到账日期不能晚于今天。")
+            reference = string(data.get("reference"), 120)
+            need(reference, "请输入银行流水号。")
+            canonical = "".join(reference.split()).casefold()
+            inserted = db.execute("INSERT OR IGNORE INTO contract_bank_references VALUES(?,?,?)",
+                                  (company, canonical, contract_id))
+            need(inserted.rowcount == 1, "此银行流水已用于确认合同预付款。", 409)
+            payment.update(state="confirmed", confirmedCents=amount, bankReference=reference, confirmedOn=paid_on)
+        else:
+            need(note, "请填写退回原因。")
+            payment["state"] = "returned"
+        payment.update(reviewedBy=actor.name, reviewedAt=at, reviewNote=note)
+    elif action == "requestCredit":
+        credit = view["credit"]
+        need(not (view["creditCurrent"] and credit["state"] == "pending"), "本合同已有待审核的授信申请。", 409)
+        amount = money_cents(data.get("amountCents"), total, "申请授信额度")
+        valid = checked_date(data.get("validUntil"), "申请有效期")
+        need(valid >= today() and note, "请填写尚未到期的有效期及授信理由。")
+        saved["credit"] = {"state": "pending", "amountCents": amount, "requestedUntil": valid, "note": note,
+                           "by": actor.name, "at": at, "fingerprint": preorder_fingerprint(document)}
+    elif action in ("approveCredit", "returnCredit"):
+        credit = view["credit"]
+        need(view["creditCurrent"] and credit["state"] == "pending", "该授信已处理或合同版本变更，请刷新。", 409)
+        if action == "approveCredit":
+            amount = money_cents(data.get("amountCents"), credit["amountCents"], "批准授信额度")
+            valid = checked_date(data.get("validUntil"), "授信有效期")
+            need(today() <= valid <= credit["requestedUntil"], "有效期须在今天和申请截止日期之间。")
+            credit.update(state="approved", approvedCents=amount, validUntil=valid)
+        else:
+            need(note, "请填写退回原因。")
+            credit["state"] = "returned"
+        credit.update(reviewedAt=at, reviewedBy=actor.name, reviewNote=note)
+    elif action == "holdOrder":
+        need(view["canHold"], "签章和资金条件均通过后，暂缓下单自动失效。", 409)
+        next_on = checked_date(data.get("nextOn"), "下次跟进日期")
+        need(note and next_on >= today(), "请填写暂缓原因和下次跟进日期。")
+        saved["hold"] = {"note": note, "nextOn": next_on, "by": actor.name, "at": at}
+        event["nextOn"] = next_on
+    elif action == "resumeOrder":
+        need(view["hold"], "当前合同未登记暂缓。", 409)
+        saved.pop("hold")
+    elif action == "generateOrder":
+        need(view["canGenerate"], "须核验合同签章和资金条件，且合同处于待下单状态。", 409)
+        due = checked_date(document.get("orderDue") or data.get("due"), "交货日期")
+        source = document.get("sourceQuote", {})
+        if version := source.get("versionId"):
+            from quote_flow import convert_to_sales_order, current_time, get_version
+            quote = get_version(db, company, owner, version)
+            quantities = {line["lineId"]: line["quantity"] for line in quote["lines"]}
+            created = convert_to_sales_order(db, company, owner, version,
+                                             {"due": due, "quantities": quantities, "confirmedOn": current_time()},
+                                             contract_id=contract_id)
+            order_id = created["id"]
+        else:
+            order_id = create_contract_order(db, company, contract_id, {**document, "orderDue": due}, owner, row["team"])
+        document["sourceOrderId"] = result["orderId"] = order_id
+        event["orderId"] = order_id
+    events = [*saved.get("events", [])[-48:], event]
+    if saved.get("hold"):
+        current = preorder_view(db, company, actor, row, {**document, "id": contract_id}, ())
+        if current["authorized"] and current["funded"]:
+            saved.pop("hold")
+            events.append({"action": "releaseHold", "by": "系统", "at": at, "note": "签章和资金条件均已通过"})
+    saved["revision"] = view["revision"] + 1
+    saved["events"] = events
+    db.execute("UPDATE contract_documents SET snapshot=? WHERE company=? AND id=?",
+               (encoded(document), company, contract_id))
+    return result
+
+
+def reopen_contract(document):
+    review = document.get("review", {})
+    document.update(status="待提交审核", signedOn="",
+                    review={"state": "draft", "revision": review.get("revision", 0) + 1})
+    document.pop("dispatch", None)
 
 
 def record_dispatch(db, company, actor, data):
@@ -446,6 +753,7 @@ def create_contract_order(db, company, contract_id, document, owner, team):
     number = next_sales_order_id(db, company)
     snapshot = {
         "origin": "direct-contract", "customer": document["customer"], "contractNumber": contract_id,
+        "trackingVersion": 2,
         "name": document["project"], "due": document["orderDue"], "amount": document["amount"],
         "stage": "sales", "cancelled": False, "currentNode": "",
         "lines": [sales_order_line(line) for line in document["lines"]],
@@ -460,30 +768,52 @@ def create_contract_order(db, company, contract_id, document, owner, team):
     return number
 
 
+def can_record_signature(document):
+    return (not preorder_contract(document) and not document.get("signedOn") and not document.get("completedAt")
+            and approval_state(document) == "approved")
+
+
+def update_terms(document, terms):
+    if preorder_contract(document) and terms != document.get("terms", ""):
+        document.pop("signing", None)
+        document["signedOn"] = ""
+    document["terms"] = terms
+
+
 def list_documents(db, company, owner=None, *, team=None, actor=None):
     sql = ("SELECT d.id,d.owner,d.snapshot,a.team FROM contract_documents d "
            "LEFT JOIN office_accounts a ON a.id=d.owner WHERE d.company=?")
-    params = (company,)
-    if owner is not None:
-        sql += " AND d.owner=?"
-        params += (owner,)
-    if team is not None:
-        sql += " AND a.team=?"
-        params += (team,)
     rows = []
-    for row in db.execute(sql + " ORDER BY d.id DESC", params):
+    for row in db.execute(sql + " ORDER BY d.id DESC", (company,)):
+        normal_access = (owner is None or row["owner"] == owner) and (team is None or row["team"] == team)
+        if not normal_access and not finance_access(db, company, actor, row, row["id"]):
+            continue
         document = document_view(db, company, row)
         state = approval_state(document)
-        allowed = actor is not None and row["owner"] == actor.id
+        allowed = actor is not None and (row["owner"] == actor.id or test_administrator(db, actor))
         ids = contract_order_ids(db, company, row["id"], document)
+        preorder = preorder_view(db, company, actor, row, document, ids)
+        if preorder:
+            document["preorderView"] = preorder
+        if not normal_access:
+            if not preorder or not preorder["active"]:
+                continue
+            document["preorderFinanceOnly"] = True
+            document.pop("preorder", None)
+            document.pop("lines", None)
+            document.pop("terms", None)
+            document.pop("sourceQuote", None)
         if ids:
             document["orderIds"] = ids
         if document.get("completedAt"):
             document["status"] = "已完成"
         elif allowed and (state == "approved" or document.get("status") == "已核对") and orders_complete(db, company, ids, actor):
             document["canComplete"] = True
+        if allowed and can_record_signature(document):
+            document["canSign"] = True
         rows.append({**document,
-                     "canReview": state == "pending" and contract_reviewer(actor, row["owner"], row["team"]),
+                     "canReview": normal_access and state == "pending" and may_review(db, actor, row["owner"], row["team"]),
+                     "canEditTerms": bool(allowed and preorder and preorder["active"] and state == "approved"),
                      "canSubmit": allowed and not document.get("completedAt") and state in ("draft", "returned")})
     return rows
 
@@ -498,6 +828,25 @@ def review_document(db, company, actor, data):
     state = approval_state(document)
     review = document.get("review", {})
     action = data.get("action")
+    manages = row["owner"] == actor.id or test_administrator(db, actor)
+    if action == "sign":
+        need(row["owner"] == actor.id, "只能确认本人负责的合同签订。", 403)
+        need(can_record_signature(document), "当前合同状态无法登记签订。", 409)
+        revision = review.get("revision", 0)
+        need(type(data.get("revision")) is int and data["revision"] == revision, "合同已更新，请重新打开。", 409)
+        from order_work import checked_date, today
+        signed = checked_date(data.get("signedOn"), "实际签订日期")
+        need(signed <= today(), "签订日期不能晚于今天。")
+        note = string(data.get("note"), 1500)
+        need(note, "请填写双方签章的确认依据。")
+        at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        document.update(signedOn=signed, signing={"at": at, "by": actor.name, "actor": actor.id, "note": note},
+                        review={**review, "revision": revision + 1})
+        db.execute("UPDATE contract_documents SET snapshot=? WHERE company=? AND id=?",
+                   (encoded(document), company, contract_id))
+        if state == "approved":
+            attach_order(db, company, contract_id, document)
+        return {**document, "id": contract_id, "owner": row["owner"]}
     if action == "complete":
         need(row["owner"] == actor.id, "只能办结本人负责的合同。", 403)
         need(not document.get("completedAt"), "合同已完成。", 409)
@@ -513,24 +862,31 @@ def review_document(db, company, actor, data):
         return {**document, "id": contract_id, "owner": row["owner"], "orderIds": ids, "status":"已完成"}
     need(not document.get("completedAt"), "合同已完成。", 409)
     if action == "editTerms":
-        need(row["owner"] == actor.id, "只能编辑本人负责的合同。", 403)
-        need(state in ("draft", "returned"), "仅待提交或已退回的合同可编辑条款。", 409)
+        need(manages, "只能编辑本人负责的合同。", 403)
+        reopen = state == "approved" and preorder_contract(document) and not contract_order_ids(db, company, contract_id, document)
+        need(state in ("draft", "returned") or reopen, "当前合同状态无法编辑条款。", 409)
         revision = review.get("revision", 0)
         need(type(data.get("revision")) is int and data["revision"] == revision, "合同已更新，请重新打开。", 409)
-        document.update(terms=string(data.get("terms"), 4000), review={**review, "state": state, "revision": revision + 1})
+        terms = string(data.get("terms"), 4000)
+        if terms != document.get("terms", ""):
+            update_terms(document, terms)
+            if reopen:
+                reopen_contract(document)
+            else:
+                document["review"] = {**review, "state": state, "revision": revision + 1}
         db.execute("UPDATE contract_documents SET snapshot=? WHERE company=? AND id=?",
                    (encoded(document), company, contract_id))
         return {**document, "id": contract_id, "owner": row["owner"]}
     if action == "submit":
-        need(row["owner"] == actor.id, "只能提交本人负责的合同。", 403)
+        need(manages, "只能提交本人负责的合同。", 403)
         need(state in ("draft", "returned"), "合同不在可提交状态。", 409)
         new_state, label = "pending", "待审核"
     else:
         need(action in ("approve", "return"), "请选择合同审核操作。")
-        need(contract_reviewer(actor, row["owner"], row["team"]), "仅同组销售主管可审核他人提交的合同。", 403)
+        need(may_review(db, actor, row["owner"], row["team"]), "仅有权限的主管可审核合同。", 403)
         need(state == "pending", "合同已处理，请刷新审核状态。", 409)
         new_state, label = ("approved", "已审核") if action == "approve" else ("returned", "退回修改")
-        if action == "approve" and not document.get("orderGroups"):
+        if action == "approve" and not (document.get("orderGroups") or document.get("sourceQuote", {}).get("versionId")):
             order = related_order(db, company, document)
             if document.get("sourceOrderId"):
                 need(order and order[1].get("contractNumber") in (None, "", contract_id),
@@ -549,12 +905,10 @@ def review_document(db, company, actor, data):
     if action == "submit":
         updated = {"submittedAt": at, "note": note}
         if "terms" in data:
-            document["terms"] = string(data["terms"], 4000)
+            update_terms(document, string(data["terms"], 4000))
     else:
         updated = {**review, "decidedAt": at, "reviewer": actor.name, "reason": note}
     document.update(status=label, review={**updated, "state": new_state, "revision": revision + 1})
-    if new_state == "approved" and document.get("origin") == "direct" and document.get("orderDue"):
-        document["sourceOrderId"] = create_contract_order(db, company, contract_id, document, row["owner"], row["team"])
     db.execute("UPDATE contract_documents SET snapshot=? WHERE company=? AND id=?",
                (encoded(document), company, contract_id))
     if new_state == "approved":
@@ -569,18 +923,62 @@ def review_document(db, company, actor, data):
 
 def review_allows_signing(db, company, contract_id):
     row = db.execute("SELECT snapshot FROM contract_documents WHERE company=? AND id=?", (company, contract_id)).fetchone()
-    return not row or approval_state(json.loads(row["snapshot"])) == "approved"
+    if not row:
+        return True
+    document = json.loads(row["snapshot"])
+    return approval_state(document) == "approved" and not document.get("signedOn") and not document.get("completedAt")
+
+
+def contract_number_taken(db, company, number):
+    return db.execute(
+        """SELECT 1 FROM contract_documents WHERE company=? AND id=? COLLATE NOCASE
+           UNION ALL SELECT 1 FROM quote_sales_orders WHERE company=?
+           AND json_extract(snapshot,'$.contractNumber')=? COLLATE NOCASE LIMIT 1""",
+        (company, number, company, number),
+    ).fetchone()
+
+
+def new_direct_number(db, company, now):
+    while True:
+        number = f"HT-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"
+        reserved = db.execute("SELECT 1 FROM direct_contract_numbers WHERE company=? AND number=?",
+                              (company, number)).fetchone()
+        if not reserved and not contract_number_taken(db, company, number):
+            return number
+
+
+def reserve_direct_number(db, company, owner, data):
+    need(set(data) == {"requestId"}, "请选择有效的直签合同草稿。")
+    key = (company, owner, uid(data["requestId"]))
+    row = db.execute("SELECT number FROM direct_contract_numbers WHERE company=? AND owner=? AND request_id=?", key).fetchone()
+    if row:
+        return row["number"]
+    number = new_direct_number(db, company, datetime.now(timezone(timedelta(hours=8))))
+    db.execute("INSERT INTO direct_contract_numbers(company,owner,request_id,number) VALUES(?,?,?,?)", (*key, number))
+    return number
 
 
 def create_direct(db, company, owner, name, data):
     """Record a direct contract; a new contract with an order due date creates its order on approval."""
-    need(not set(data) - {"id", "customer", "customerId", "project", "signedOn", "terms", "amountCents", "lines", "orderDue"},
+    need("id" not in data, "直签合同编号由系统生成。")
+    need(not set(data) - {"requestId", "customer", "customerId", "project", "terms", "amountCents", "lines", "orderDue", "clauseTerms"},
          "直签合同包含不支持的字段。")
     now = datetime.now(timezone(timedelta(hours=8)))
-    contract_id = string(data.get("id"), 100) or f"HT-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"
-    need(contract_id.isprintable(), "合同编号中不能包含控制字符。")
+    reservation = None
+    if "requestId" in data:
+        key = (company, owner, uid(data["requestId"]))
+        reservation = db.execute("""SELECT number,saved_digest FROM direct_contract_numbers
+                                    WHERE company=? AND owner=? AND request_id=?""", key).fetchone()
+        need(reservation, "合同编号尚未分配，请重新获取。", 409)
+        digest = hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        if reservation["saved_digest"]:
+            need(reservation["saved_digest"] == digest, "该编号已提交，请从合同列表查看。", 409)
+            row = db.execute("SELECT snapshot FROM contract_documents WHERE company=? AND id=? AND owner=?",
+                             (company, reservation["number"], owner)).fetchone()
+            need(row, "找不到已提交的合同。", 404)
+            return {**json.loads(row["snapshot"]), "id": reservation["number"], "owner": owner}, False
     customer, project = string(data.get("customer"), 200), string(data.get("project"), 300)
-    need(customer and project, "请填写客户和合同项目。")
+    need(customer, "请填写需方名称。")
     customer_id = string(data.get("customerId"), 100)
     if customer_id:
         allowed_owner = None if getattr(getattr(db, "principal", None), "can_review_quotes", False) else owner
@@ -590,49 +988,35 @@ def create_direct(db, company, owner, name, data):
     order_due = None
     if "orderDue" in data:
         from order_work import checked_date
-        order_due = checked_date(data["orderDue"], "承诺交期")
+        order_due = checked_date(data["orderDue"], "交货日期")
         check_business(db, company, {"customer": customer, "customerId": customer_id})
-    signed = string(data.get("signedOn"), 10)
-    if signed:
-        try:
-            day = date.fromisoformat(signed)
-        except ValueError:
-            need(False, "签订日期无效。")
-        need(day.isoformat() == signed and day <= now.date(), "请填写有效的实际签订日期。")
     cents = data.get("amountCents")
     need(type(cents) is int and 0 < cents <= 99_999_999_999_999, "合同金额无效。")
-    items = data.get("lines", [])
-    need(isinstance(items, list) and len(items) <= 100, "合同明细最多可填 100 项。")
-    lines = []
-    for item in items:
-        need(isinstance(item, dict), "请核对合同明细。")
-        product, unit = string(item.get("name"), 200), string(item.get("unit"), 20)
-        qty, price = item.get("quantity"), item.get("unitPriceCents")
-        need(product and unit and type(qty) is int and 0 < qty <= 1_000_000
-             and type(price) is int and 0 <= price <= cents, "请核对产品名称、数量、单位和单价。")
-        lines.append({"name": product, "specification": string(item.get("specification"), 300),
-                      "quantity": qty, "unit": unit, "unitPriceCents": price, "amountCents": qty * price})
-    need(not order_due or lines, "自动生成销售订单需要至少一项合同明细。")
-    need(not lines or sum(item["amountCents"] for item in lines) == cents, "明细合计与合同金额不一致。")
-    exists = db.execute(
-        """SELECT 1 FROM contract_documents WHERE company=? AND id=? COLLATE NOCASE
-           UNION ALL SELECT 1 FROM quote_sales_orders WHERE company=?
-           AND json_extract(snapshot,'$.contractNumber')=? COLLATE NOCASE LIMIT 1""",
-        (company, contract_id, company, contract_id),
-    ).fetchone()
-    need(not exists, "合同编号已存在，请核对编号。", 409)
+    lines = direct_lines(data.get("lines", []), cents)
+    need(not order_due or lines, "填写交货日期时，请至少填写一项合同明细。")
+    project = project or "、".join(dict.fromkeys(line["name"] for line in lines))[:300]
+    need(project, "请至少填写一项合同明细。")
+    clauses = data.get("clauseTerms", {})
+    need(isinstance(clauses, dict) and not set(clauses) - {"quality", "delivery", "acceptance", "payment"}, "请核对合同条款。")
+    clause_terms = {key: value for key, raw in clauses.items() if (value := string(raw, 500))}
+    contract_id = reservation["number"] if reservation else new_direct_number(db, company, now)
+    need(not contract_number_taken(db, company, contract_id), "合同编号已存在，请核对编号。", 409)
     snapshot = {
         "origin": "direct", "customer": customer, "project": project, "status": "待审核", "review": pending_review(),
-        "ownerName": name, "amount": cents / 100, "amountCents": cents, "signedOn": signed,
+        "ownerName": name, "amount": cents / 100, "amountCents": cents, "signedOn": "",
         "generatedOn": now.isoformat(timespec="seconds"), "terms": string(data.get("terms"), 4000),
         "lines": lines, "reviewIssues": [],
+        **({"clauseTerms": clause_terms} if clause_terms else {}),
         **({"orderDue": order_due} if order_due else {}),
         **({"customerId": customer_id} if customer_id else {}),
     }
     content = encoded(snapshot)
     db.execute("INSERT INTO contract_documents(company,id,owner,source_sha256,snapshot) VALUES(?,?,?,?,?)",
                (company, contract_id, owner, hashlib.sha256(content.encode()).hexdigest(), content))
-    return {**snapshot, "id": contract_id, "owner": owner}
+    if reservation:
+        db.execute("""UPDATE direct_contract_numbers SET saved_digest=?
+                      WHERE company=? AND owner=? AND request_id=?""", (digest, *key))
+    return {**snapshot, "id": contract_id, "owner": owner}, True
 
 
 def import_documents(db, company, manifest):

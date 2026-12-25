@@ -4,6 +4,8 @@ import json
 
 import accounts
 import customers
+import customer_activity
+import customer_retention
 from workspace_common import encoded, need, string, uid
 
 
@@ -77,6 +79,11 @@ class Desk:
             return info
         if detail:
             c = customers.get(self.db, self.company, c["id"])
+            if self.actor and not c.get("pendingOwner") and (self.admin or row["owner"] == self.me):
+                c["activity"] = customer_activity.read(self, row["id"])
+                from quote_flow import sales_orders
+                scope = {"team": self.team} if self.admin or self.supervisor else {"owner": self.me}
+                c["cancelledOrders"] = sales_orders(self.db, self.company, cancelled_customer=c["id"], **scope) or []
             if (self.admin or c.get("pendingOwner")) and c.get("imported"):
                 source = self.db.execute("""SELECT original FROM customer_import_sources
                     WHERE company=? AND customer_id=?""", (self.company, c["id"])).fetchone()
@@ -90,13 +97,22 @@ class Desk:
         c["ownerName"] = self.people.get(c["ownerId"], {}).get("name", "")
         if self.actor and self.me == c["ownerId"]:
             c["ownerName"] = self.actor.name
+        if detail:
+            retention = customer_retention.collect(self, [c]).get(c["id"])
+            if retention:
+                c["retention"] = retention
         return c
 
     def directory(self):
         rows = self.db.execute("""SELECT * FROM customers WHERE company=? AND json_extract(data,'$.trashed') IS NULL AND
             (? OR owner=? OR (owner='' AND (json_extract(data,'$.poolTeam')=? OR json_extract(data,'$.pendingOwner')=1)))
             ORDER BY serial DESC""", (self.company, self.admin or not self.actor, self.me, self.team))
-        return [self.view(r) for r in rows if self.visible(r)]
+        entries = [self.view(r) for r in rows if self.visible(r)]
+        retention = customer_retention.collect(self, entries)
+        for item in entries:
+            if item["id"] in retention:
+                item["retention"] = retention[item["id"]]
+        return entries
 
     def save(self, key, raw, *, source=""):
         old = self.row(key) if key else None
@@ -126,6 +142,10 @@ class Desk:
         c = json.loads(row["data"])
         owner, pool = row["owner"], c.get("poolTeam")
         action = raw.get("action")
+        if action == "confirmLoss":
+            return customer_retention.confirm(self, self.view(row), raw)
+        if action in ("tags", "communication", "chatImport"):
+            return customer_activity.save(self, row, raw)
         claim = c.get("claim")
         now = datetime.now(timezone.utc).isoformat()
         if action in ("request", "withdraw", "approve", "reject"):

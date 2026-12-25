@@ -1,22 +1,18 @@
-import { useRef, useState, type FormEvent, type Ref } from "react";
+import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { createRoot } from "react-dom/client";
-import { ArrowUpRight, ChevronRight, FilePlus2, Files, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, FilePlus2, Files, Plus, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { useCustomers } from "./customers-api";
-import { WorkspaceCreateButton } from "./workspace-create-button";
 import "./order-business-actions.css";
 
-type InvoiceOrder = { id: string; name: string; customer: string; balance: string };
 type DirectContract = { id: string; customer: string; project: string; origin: "direct" };
-type Options =
-  | { section: "order-contracts"; today: string; created: (record: DirectContract) => void; merge: () => void }
-  | { section: "order-finance"; choices: InvoiceOrder[]; loading: boolean; unavailable: boolean; open: (id: string) => void };
+type Options = { today: string; opener: HTMLElement | null; created: (record: DirectContract) => void; merge: () => void };
 
 const blankLine = (key: number) => ({ key, name: "", specification: "", quantity: "1", unit: "台", price: "" });
 const cents = (value: string) => Math.round(Number(value) * 100);
 
-function DirectContractForm({ today, created, close, busy, setBusy, customerInput }: Extract<Options, {section: "order-contracts"}> & {
+function DirectContractForm({ today, created, close, busy, setBusy, customerInput }: Options & {
   close: () => void; busy: boolean; setBusy: (busy: boolean) => void; customerInput: Ref<HTMLInputElement>;
 }) {
   const { items } = useCustomers(true);
@@ -116,13 +112,22 @@ function DirectContractForm({ today, created, close, busy, setBusy, customerInpu
   </form>;
 }
 
-function ContractAction({ options }: { options: Extract<Options, { section: "order-contracts" }> }) {
-  const trigger = useRef<HTMLButtonElement>(null);
+function ContractAction({ options, openRequest }: {
+  options: Options;
+  openRequest?: number;
+}) {
   const customerInput = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [direct, setDirect] = useState(false);
   const [busy, setBusy] = useState(false);
   const openMerge = useRef(false);
+  const handledRequest = useRef(0);
+  useEffect(() => {
+    if (openRequest === undefined || handledRequest.current === openRequest || busy) return;
+    handledRequest.current = openRequest;
+    setDirect(false);
+    setOpen(true);
+  }, [busy, openRequest]);
   const openDialog = (value: boolean) => {
     if (busy) return;
     if (value) setDirect(false);
@@ -130,13 +135,12 @@ function ContractAction({ options }: { options: Extract<Options, { section: "ord
   };
   const dialogId = "contract-create-dialog";
   return <Dialog open={open} onOpenChange={openDialog}>
-    <WorkspaceCreateButton buttonRef={trigger} label="新建合同" dialogId={dialogId} onOpen={() => openDialog(true)} />
     <DialogContent id={dialogId} data-kind="order-contracts" data-mode={direct ? "direct" : "choice"}
       className="arc-workbench-theme business-action-dialog"
       title={direct ? "直签并生成销售订单" : "新建合同"} closeLabel="关闭新建合同" aria-describedby={undefined}
       onCloseAutoFocus={event => {
         event.preventDefault();
-        trigger.current?.focus({ preventScroll: true });
+        options.opener?.focus({ preventScroll: true });
         if (openMerge.current) {
           openMerge.current = false;
           options.merge();
@@ -173,36 +177,27 @@ function ContractAction({ options }: { options: Extract<Options, { section: "ord
   </Dialog>;
 }
 
-function InvoiceAction({ options }: { options: Extract<Options, { section: "order-finance" }> }) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const dialogId = "invoice-apply-dialog";
-  const title = "开票申请";
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <WorkspaceCreateButton buttonRef={trigger} label={title} dialogId={dialogId} onOpen={() => setOpen(true)} />
-    <DialogContent id={dialogId} data-kind={options.section} className="arc-workbench-theme business-action-dialog"
-      title={title} closeLabel="关闭开票申请" aria-describedby={undefined}
-      onCloseAutoFocus={event => {
-        event.preventDefault();
-        trigger.current?.focus({ preventScroll: true });
-      }}>
-      <div className="form-body">
-        {options.choices.length ? <>
-          <p>选择订单，核对待开票金额。已开具的发票可在订单开票详情中登记。</p>
-          <ul className="invoice-choices">{options.choices.map(order => <li key={order.id}>
-            <button type="button" onClick={() => {setOpen(false); options.open(order.id);}}>
-              <span><strong>{order.id} · {order.name}</strong><small>{order.customer}</small></span>
-              <b>待开票 {order.balance}</b><ArrowUpRight size={15} />
-            </button>
-          </li>)}</ul></> :
-          <p role="status">{options.loading ? "正在读取订单…" : options.unavailable ? "订单读取失败，请更新后重试。" : "暂无可办理开票的订单"}</p>}
-      </div>
-    </DialogContent>
-  </Dialog>;
-}
-
 export function mountBusinessAction(host: HTMLElement) {
   const root = createRoot(host);
-  return (options: Options | null) => root.render(!options ? null : options.section === "order-contracts"
-    ? <ContractAction options={options} /> : <InvoiceAction options={options} />);
+  let options: Options | null = null;
+  let serial = 0;
+  let openRequest: number | undefined;
+
+  function update() {
+    root.render(options ? <ContractAction options={options} openRequest={openRequest} /> : null);
+  }
+
+  function render(next: Options | null) {
+    options = next;
+    if (!next) openRequest = undefined;
+    update();
+  }
+
+  return Object.assign(render, {
+    openContract() {
+      if (!options) return;
+      openRequest = ++serial;
+      update();
+    },
+  });
 }

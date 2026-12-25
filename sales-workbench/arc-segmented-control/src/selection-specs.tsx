@@ -7,6 +7,7 @@ import { Select } from "./arc/select/select";
 import { Textarea } from "./arc/textarea/textarea";
 import { kindNames, selectionMaterialOptions, type Specs, type SpecKey } from "./selection-api";
 import { catalogModel, usesCombinedDoorField, loadSeries, selectedSeries, seriesLabel, snapshotSeries } from "./product-series";
+import { QuoteColorField } from "./quote-color-field";
 
 export const labels: Record<SpecKey, string> = {
   kind: "产品系列",
@@ -86,7 +87,7 @@ const localMaterials = [
 ];
 const frontDoors = [{ value: "SINGLE", label: "单门" }, { value: "DOUBLE", label: "双门" }];
 const rearDoors = [{ value: "PANEL", label: "后背板" }, ...frontDoors];
-const jaJeDoors = [
+const aeDoors = [
   { value: "LEFT_SINGLE", label: "左单门" },
   { value: "RIGHT_SINGLE", label: "右单门" },
   { value: "DOUBLE", label: "双开门" },
@@ -100,7 +101,7 @@ export function doorValue(fields: Specs) {
 }
 export function doorOptionLabel(value: string, combined = false) {
   if (combined && value === "SINGLE") return "单门（方向未记录）";
-  return (combined ? jaJeDoors : rearDoors).find(option => option.value === value)?.label ?? value;
+  return (combined ? aeDoors : rearDoors).find(option => option.value === value)?.label ?? value;
 }
 const finishes = [
   { value: "无", label: "无喷塑", keywords: ["不喷塑", "不喷涂"] },
@@ -113,10 +114,6 @@ export function surfaceFinishLabel(value: string) {
 export function withCabinetUnit(fields: Specs): Specs {
   return fields.kind === "cabinet" && fields.unit !== "台" ? { ...fields, unit: "台" } : fields;
 }
-const colors = [
-  ["RAL7035", "浅灰"], ["RAL7032", "灰"], ["RAL9005", "黑"], ["RAL9016", "白"], ["RAL5015", "蓝"],
-];
-const colorOptions = colors.map(([code, name]) => ({ value: code, label: code + " · " + name }));
 export function findIssue(f: Specs): [SpecKey, string] | null {
   if (!kindNames[f.kind]) return ["kind", "请选择产品系列。"];
   if (f.series && !f.model) {
@@ -124,7 +121,10 @@ export function findIssue(f: Specs): [SpecKey, string] | null {
     return ["frontDoor", f.frontDoor ? "产品目录中还没有该系列与前门的对应型号。" : "请选择前门，以确定产品编码。"];
   }
   if (!(Number(f.quantity) > 0) || !f.unit) return ["quantity", "请核对需求数量和单位。"];
-  if (f.kind === "cabinet") {
+  if (f.kind === "accessory") {
+    if (!f.model.trim()) return ["model", "请填写独立附件的规格型号。"];
+    if (!/^[1-9]\d{0,7}$/.test(f.quantity.trim())) return ["quantity", "附件数量须为正整数。"];
+  } else if (f.kind === "cabinet") {
     if (f.model==="AE-101" && !["left","right"].includes(f.doorHinge)) return ["doorHinge", "请选择单开门的铰链方向。"];
     const incomplete = dimensionKeys.find(key => !isPositiveDimension(f[key]));
     if (incomplete) return [incomplete, "请按宽 × 深 × 高填写三个大于 0 的尺寸（mm）。"];
@@ -172,7 +172,7 @@ export function SpecForm({
   const currentDoor = combinedDoor ? doorValue(f) : f.frontDoor;
   const set = (k: SpecKey, value: string) => onChange({
     ...f, [k]: value,
-    ...(k === "frontDoor" && product ? { model: catalogModel(product, value) } : {}),
+    ...(k === "frontDoor" && product ? { model: catalogModel(product, value, f.model) } : {}),
     ...(k === "frontDoor" && combinedDoor ? { rearDoor: "" } : {}),
   });
   useEffect(() => {
@@ -253,13 +253,7 @@ export function SpecForm({
         onValueChange={value => set("material", value)} />
     </div>
   );
-  const cabinets=[{value:"AE-101",label:"AE-101 单开门"},{value:"AE-202",label:"AE-202 双开门"}];
   function chooseSeries(value: string) {
-    if(cabinets.some(v=>v.value===value)){
-      onChange({...f,kind:"cabinet",series:"",variantCode:"",model:value,unit:"台",
-        frontDoor:value==="AE-101"?"SINGLE":"DOUBLE",doorHinge:value==="AE-101"?f.doorHinge:""});
-      return;
-    }
     if (!value && (product || ae)) {
       onChange({ ...f, kind: "", model: "", series: "", variantCode: "" });
       return;
@@ -270,22 +264,22 @@ export function SpecForm({
     const nextCombined = usesCombinedDoorField(option.value);
     const previousDoor = currentDoor === "LEFT_SINGLE" || currentDoor === "RIGHT_SINGLE" ? "SINGLE" : currentDoor;
     const frontDoor = nextCombined
-      ? (jaJeDoors.some(door => door.value === currentDoor) ? currentDoor : "")
+      ? (aeDoors.some(door => door.value === currentDoor) ? currentDoor : "")
       : (onlyCode.match(/_(SINGLE|DOUBLE)$/)?.[1] ?? previousDoor);
     onChange({ ...f, kind: "cabinet", series: option.value, variantCode: option.variant,
       model: nextCombined && !frontDoor ? "" : catalogModel(option, frontDoor),
       frontDoor, rearDoor: nextCombined ? "" : f.rearDoor, unit: "台" });
   }
   const unchangedKind = historical || (f.kind ? kindNames[f.kind] : "");
-  const oldOption = !ae && !product && unchangedKind ? [{ value: "historical", label: unchangedKind, disabled: true }] : [];
+  const oldOption = !product && unchangedKind ? [{ value: "historical", label: unchangedKind, disabled: true }] : [];
   return (
     <div className="sel-specs">
       <div className="sel-grid">
         <div data-spec="kind">
           <Combobox
             label="产品系列"
-            value={ae?f.model:product?.value ?? (oldOption.length ? "historical" : "")}
-            options={[...oldOption, ...cabinets, ...series.filter(v=>!cabinets.some(c=>c.value===v.value))]}
+            value={product?.value ?? (oldOption.length ? "historical" : "")}
+            options={[...oldOption, ...series]}
             emptyMessage="没有匹配的产品系列"
             placeholder="选择产品系列"
             disabled={readOnly}
@@ -329,9 +323,8 @@ export function SpecForm({
         </div>
         <div data-spec="color" className="sel-field" data-changed={changed("color") || undefined}>
           {bind("color", changed("color"))}
-          <Combobox label="色号" value={f.color ?? ""} options={colorOptions} allowCustomValue
-            placeholder="选择或输入色号" emptyMessage="可保留输入的色号"
-            disabled={readOnly} aria-invalid={problem === "color"} onValueChange={value => set("color", value)} />
+          <QuoteColorField value={f.color ?? ""} disabled={readOnly} invalid={problem === "color"}
+            onChange={value => set("color", value)} />
         </div>
       </section>}
       {cabinet && <section className="sel-surface-fields" role="group" aria-labelledby={doorTitleId}>
@@ -339,7 +332,7 @@ export function SpecForm({
         {combinedDoor ? <div data-spec="frontDoor" className="sel-field">
           {bind("frontDoor")}
           <Select label="门型" hideLabel
-            value={currentDoor === "SINGLE" ? "" : currentDoor} options={jaJeDoors}
+            value={currentDoor === "SINGLE" ? "" : currentDoor} options={aeDoors}
             placeholder={currentDoor === "SINGLE" ? doorOptionLabel(currentDoor, true) : "选择门型"}
             disabled={readOnly} aria-invalid={problem === "frontDoor"} onValueChange={value => set("frontDoor", value)} />
         </div> : <div className="sel-door-fields">

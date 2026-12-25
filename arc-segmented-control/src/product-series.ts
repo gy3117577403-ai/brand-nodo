@@ -22,7 +22,7 @@ export function seriesOptions(products: CatalogProduct[]) {
       groups.set("JC:LUXURY", { value: "JC:LUXURY", label: "JC 豪华型", products: [product], variant: "LUXURY" });
       continue;
     }
-    const key = code.replace(/_(?:SINGLE|DOUBLE|EXP)$/, "");
+    const key = mergedSeries(code.replace(/_(?:SINGLE|DOUBLE|EXP)$/, ""));
     const isGroup = seriesOrder.includes(key);
     const value = isGroup ? key : code;
     const group = groups.get(value) ?? { value, label: names.get(key) ?? (isGroup ? key : name), products: [], variant: "" };
@@ -45,17 +45,22 @@ export function loadSeries() {
   return pending;
 }
 
-export function usesCombinedDoorField(series?: string) {
-  return series === "JA" || series === "JE";
+export function mergedSeries(series: string) {
+  return series === "JA" || series === "JE" ? "AE" : series;
+}
+
+export function usesCombinedDoorField(series = "") {
+  return mergedSeries(series) === "AE";
 }
 
 export function selectedSeries(fields: Pick<Specs, "series" | "model">, options = currentSeries) {
-  const explicit = fields.series;
-  if (explicit) return options.find(item => item.value === explicit && (!fields.model ||
-    (explicit === "JA" && fields.model === "JA_DOUBLE") ||
-    item.products.some(product => product.product_code === fields.model)));
+  const explicit = mergedSeries(fields.series ?? "");
   const code = fields.model.trim().toUpperCase();
-  if (code === "JA_DOUBLE") return options.find(option => option.value === "JA");
+  if ((!explicit || explicit === "AE") && /^(AE|JA|JE)_(SINGLE|DOUBLE)$/.test(code)) {
+    return options.find(option => option.value === "AE");
+  }
+  if (explicit) return options.find(item => item.value === explicit && (!code ||
+    item.products.some(product => product.product_code === code)));
   return code && options.find(option => option.products.some(product => {
     if (product.product_code === "JC_EXP") {
       const variant = /-2$/.test(code) ? "STANDARD" : /-1$/.test(code) ? "LUXURY" : "";
@@ -72,10 +77,13 @@ export function seriesLabel(fields: Specs, options = currentSeries) {
         (!fields.model || /^AE(?:-|$)/i.test(fields.model) ? legacyAe : fields.model + "（历史产品）") : "");
 }
 
-export function catalogModel(option: SeriesOption, frontDoor: string) {
+export function catalogModel(option: SeriesOption, frontDoor: string, existingModel = "") {
   if (usesCombinedDoorField(option.value)) {
-    if (frontDoor === "DOUBLE") return option.value + "_DOUBLE";
-    if (["SINGLE", "LEFT_SINGLE", "RIGHT_SINGLE"].includes(frontDoor)) return option.value + "_SINGLE";
+    const legacy = /^(JA|JE)_(?:SINGLE|DOUBLE)$/.exec(existingModel)?.[1];
+    const series = legacy ?? option.value;
+    if (frontDoor === "DOUBLE") return series + "_DOUBLE";
+    if (["SINGLE", "LEFT_SINGLE", "RIGHT_SINGLE"].includes(frontDoor)) return series + "_SINGLE";
+    return "";
   }
   const match = frontDoor && option.products.find(product => product.product_code.endsWith("_" + frontDoor));
   if (match) return match.product_code;

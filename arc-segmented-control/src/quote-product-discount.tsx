@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Button from "./arc/button/button";
 import catalog from "./quote-product-catalog.json";
-import { selectedSeries } from "./product-series";
+import { selectedSeries, usesCombinedDoorField } from "./product-series";
 import type { CatalogProduct, Specs } from "./selection-api";
 
 type ProductType = { key: string; label: string };
@@ -31,6 +31,7 @@ function catalogGroup(code: string, name: string, model: string): ProductType | 
     return null;
   }
   const family = code.replace(/_(SINGLE|DOUBLE)$/, "");
+  if (usesCombinedDoorField(family)) return { key: "AE", label: "AE 系列" };
   return families.get(code) ?? {
     key: family,
     label: /^[A-Z]+$/.test(family) ? family + " 系列" : name,
@@ -39,7 +40,7 @@ function catalogGroup(code: string, name: string, model: string): ProductType | 
 
 export function productDiscountType(fields: DiscountLine["fields"], name = ""): ProductType | null {
   const { kind, model, series, variantCode } = fields;
-  if (series === "JA" || series === "JE") return { key: series, label: series + " 系列" };
+  if (usesCombinedDoorField(series)) return { key: "AE", label: "AE 系列" };
   const choice = series && model && selectedSeries(fields);
   if (choice) {
     if (variantCode === "LUXURY") return { key: "JC_EXP:LUXURY", label: choice.label };
@@ -101,8 +102,13 @@ function savedLineFactor(quoteKey: string, saved: SavedDiscounts, groupKey: stri
   const current = saved.lines?.[line.key];
   const previous = legacyKey(line);
   const base = storageBase(quoteKey);
+  const oldSeries = /^(JA|JE)(?:_|$)/.exec(line.fields.series === "AE"
+    ? line.fields.model : line.fields.series || line.fields.model)?.[1];
   return (current?.group === groupKey ? factorValue(current.factor) : undefined)
     ?? factorValue(saved.groups?.[groupKey])
+    ?? (oldSeries && groupKey === "AE"
+      ? (current?.group === oldSeries ? factorValue(current.factor) : undefined) ?? factorValue(saved.groups?.[oldSeries])
+      : undefined)
     ?? (previous ? factorValue(localStorage.getItem(base + "." + previous)) : undefined)
     ?? (previous && previous === inheritedKey ? factorValue(localStorage.getItem(base)) : undefined);
 }
