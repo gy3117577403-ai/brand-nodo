@@ -5,6 +5,7 @@ import unittest
 
 import ae_controls as ctl
 import ae_fixings as fixing
+import ae_rails
 import ae_structure as structure
 import quote_bom
 import test_ae_linkage as fx
@@ -292,11 +293,35 @@ class ControlsTests(unittest.TestCase):
                 seats.update({("lamp",0),("holder",0)})
             self.assertEqual(counts,expected)
             self.assertEqual(ctl.catalog_uses(result["config"]),seats)
-        shallow=dict(fx.DOUBLE,width=1000,depth=250)
-        def trial(at):
-            return work(self.sample(shallow,stop=False,lift=False,light=dict(original=True,at=at)))
-        self.assertTrue(any("行程开关重叠" in msg for msg in trial(60)["issues"]))
-        self.assertEqual(trial(65)["issues"],[])
+
+    def test_lamp_with_switch_keeps_the_original_setting(self):
+        for depth,sensor,at in ((250,True,65),(250,False,60),(300,True,60)):
+            sheet=self.sample(dict(fx.DOUBLE,width=1000,depth=depth),stop=False,lift=False,
+                              sensor=sensor,light=dict(original=True,at=60))
+            self.assertEqual(sheet["structurePlan"]["config"]["controls"]["light"]["at"],60)
+            self.assertEqual(work(sheet)["config"]["light"]["at"],at)
+            self.assertEqual(work(sheet)["support"]["y"],depth*at/100)
+            self.assertEqual(work(sheet)["issues"],[])
+        paired=self.sample(dict(fx.DOUBLE,width=1000,depth=250),stop=False,lift=False,
+                           light=dict(original=True,mount="rail"))
+        self.assertEqual(work(paired)["support"]["y"],162.5)
+        self.assertEqual(work(paired)["issues"],[])
+
+    def test_only_an_actual_ms813_sweep_into_a_top_rail_switches_the_lamp(self):
+        light=dict(enabled=True,mount="rail")
+        lock=dict(kind="MS813",hand="right",frame="top",x=55,y=739,rule=dict(turn=0))
+        rail=dict(code="FJ.AE.KZG.277",position=dict(face="top"),
+                  bounds=[572.5,21.5,767.86,607.5,298.5,798.5])
+        sheet=dict(spec=dict(model="AE-202",width=1000),lockPlan=[lock],
+                   structurePlan=dict(wrap=1.5,config=dict(controls=dict(light=light))),
+                   fixingPlan=dict(interior=dict(parts=[rail])))
+        self.assertTrue(ae_rails.lamp_tongue_contact(sheet))
+        for item,key,value in ((light,"enabled",False),(light,"mount","weld"),(lock,"kind","MS821"),
+                               (lock,"y",660),(lock,"x",160),(rail["position"],"face","left")):
+            original=item[key]
+            item[key]=value
+            self.assertFalse(ae_rails.lamp_tongue_contact(sheet),key)
+            item[key]=original
 
     def test_kits_do_not_borrow_prices_or_mutate_the_catalog(self):
         before=self.sheet(units=3)

@@ -279,7 +279,7 @@ def plan(sheet, manual=(), override=None, stock=None):
     if groups["interior"]:
         extra["interior"], faults = ae_interior.arrange(
             groups["interior"], spec, config.get("interior", {}), stock, t, manual, stations, extra.get("outfit"), core,
-            sheet.get("hingePlan", {}).get("levels", ()))
+            sheet.get("hingePlan", {}).get("levels", ()), lamp_strip=bool(sheet.get("lampStrip")))
         issues.extend(faults)
     if groups["innerDoor"]:
         blocks = extra["interior"]["blocks"] if "interior" in extra else ae_interior.obstacles(spec, manual, t, stations, extra.get("outfit"), core)
@@ -292,7 +292,16 @@ def plan(sheet, manual=(), override=None, stock=None):
         if not (rule and rule.get("followOuter")) and spec["model"] == "AE-101" and any(
                 q.get("stopR1") for q in core.get("controls", {}).get("leaves", ())):
             default = dict(default, hand="right" if spec.get("hinge") == "left" else "left")
-        inner = ae_inner_door.arrange(groups["innerDoor"], spec, config.get("innerDoor", default),
+        selected = config.get("innerDoor", default)
+        with_lift = (spec["model"] == "AE-101" and rule and rule.get("followOuter")
+                     and any(q["lift"] and q.get("liftR1") for q in core.get("controls", {}).get("leaves", ())))
+        if with_lift:
+            # Measure to the post face, not to the front of the inset leaf.
+            # Preserve the requested recess in settings for removal of TS015.
+            distance = material_fittings.AE_PROFILE["controlCombinations"]["liftPostDistance"]
+            selected = dict(ae_inner_door.joint_config(selected, rule),
+                            recess=mm(distance - rule["fold"] - rule["gap"]))
+        inner = ae_inner_door.arrange(groups["innerDoor"], spec, selected,
                                       stock, t, blocks, extra.get("interior"), rule, manual)
         if rule and rule.get("excludeStay") and any(q.get("stop") for q in core.get("controls", {}).get("leaves", ())):
             inner["issues"].append("内门与门限位器不能同时选配，请先移除其中一项")
@@ -303,7 +312,7 @@ def plan(sheet, manual=(), override=None, stock=None):
             depth, label = door_motion.lock_envelope(inner, kinds, inner["gauge"])
             if inner["config"]["recess"] < depth + door_motion.GAP and label != "外门组件":
                 inner["issues"].append(door_motion.lock_clearance(inner, depth, label))
-        if "innerDoor" in config:
+        if "innerDoor" in config and not with_lift:
             config["innerDoor"] = inner["config"]
         extra["innerDoor"] = inner
         issues.extend(inner["issues"])

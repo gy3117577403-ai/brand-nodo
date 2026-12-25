@@ -10,7 +10,7 @@ import {defaultFixing,type Fixing} from "./fixing-layout";
 import {planAssembly} from "./assembly-layout";
 import {checkDoorClearance} from "./lock-clearance";
 import {blank,contact} from "./fastening-layout";
-import {innerJointConflicts} from "./inner-door-layout";
+import {innerJointConflicts,pairedLift,linkedPost} from "./inner-door-layout";
 import {innerTravel} from "./inner-door-geometry";
 import {plan as controlPlan} from "./control-layout";
 import {offsetOf,postMeshIssue} from "./inner-post-rule";
@@ -61,8 +61,9 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   const link=source.linkage!;
   const previous=sheet?.fixingPlan?.innerDoor;
   const fixing:Fixing=source.fixingPlan?.settings??link.settings.fixing??defaultFixing;
+  const linked=pairedLift(source);
   const [base,reset]=useState<InnerConfig>(()=>sheet&&!apply&&previous?previous.config:
-    initialInner(spec,previous?.config??fixing.innerDoor,postRuleOf(source)));
+    initialInner(spec,linked?fixing.innerDoor:previous?.config??fixing.innerDoor,postRuleOf(source)));
   const [cfg,update]=useState(base);
   const [version,setVersion]=useState(link.revision);
   const opener=useRef(document.activeElement);
@@ -81,7 +82,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
   const {mounts,parts,plan,travel,trialSpec}=useMemo(()=>{
     const catalog=records.filter(innerAvailable);
     const plan=previous&&(!editable||positionOnly&&!previous.complete)?previous:
-      previewInner(spec,cfg,catalog,previous,interior,postRuleOf(source));
+      previewInner(spec,linkedPost(cfg,source),catalog,previous,interior,postRuleOf(source));
     const ground=(!sheet||source.structurePlan?.fastening)&&plan.complete
       ?contact(plan,source.structurePlan?.fastening?.config.ground??blank.ground,spec):undefined;
     const parts=plan.fits?plan.parts.flatMap(p=>{
@@ -188,10 +189,10 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
               </button>)}
             </div>
             {r&&<div className="inner-rule" role="status">
-              <div><strong>焊点距柜前 {Number((cfg.recess+offsetOf(r)).toFixed(2))} mm</strong><span>试装待核</span></div>
+              <div><strong>焊点距柜前 {Number((plan.config.recess+offsetOf(r)).toFixed(2))} mm</strong><span>试装待核</span></div>
               <small>转轴距柜前 {plan.pivot[1]} mm · 距门侧边 {cfg.axis} mm</small>
               {r.joint&&<small>{r.joint.pending.join("、")}待核</small>}
-              <small>内门 {cfg.recess} + 折边 {r.fold} + 间隙 {r.gap} + 孔位 {r.slotDepth}</small>
+              <small>内门 {plan.config.recess} + 折边 {r.fold} + 间隙 {r.gap} + 孔位 {r.slotDepth}</small>
               <small>距柜底 {r.edge+r.postEnd} / {spec.height/2} / {spec.height-r.edge-r.postEnd} mm</small>
               {post?.clamp&&fit&&<details><summary>M6 锁紧空间 · 试装待核</summary>
                 <small>焊钉根部 Ø{post.clamp.root} · 单侧余 {fit.root} mm</small>
@@ -208,12 +209,13 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
             <fieldset disabled={busy||!editable}>
               <legend>内门转轴</legend>
               <label>随外门<b>{innerDirection(cfg.hand)}</b></label>
+              {linked?<label>立柱距外门<b>随 TS015 · {postDistance(plan.config,r)} mm</b></label>:<>
               <label>立柱距外门<Value label="立柱距外门外表面" value={postDistance(cfg,r)}
                 min={postDistance({...cfg,recess:24},r)} max={postDistance({...cfg,recess:depthMax},r)}
                 change={v=>edit(positionPost(cfg,v,r))}/>mm</label>
               <input type="range" aria-label="滑动调整立柱距外门外表面" min={postDistance({...cfg,recess:24},r)}
                 max={postDistance({...cfg,recess:depthMax},r)} value={postDistance(cfg,r)} step={0.1}
-                onChange={e=>edit(positionPost(cfg,+e.target.value,r))}/>
+                onChange={e=>edit(positionPost(cfg,+e.target.value,r))}/></>}
               <details><summary>微调轴位</summary>
                 <label>轴距门侧边<Value label="轴距门侧边" min={0} max={30} value={cfg.axis} change={axis=>edit({axis})}/>mm</label>
                 <label>轴深偏移<Value label="轴深偏移" min={-15} max={15} value={cfg.pivot} change={pivot=>edit({pivot})}/>mm</label>

@@ -4,7 +4,7 @@ import profile from "./ae-linkage.json" with {type:"json"};
 import {mm} from "./ae-linkage";
 import {baseRule,eligible,initialRule,panelSize,pose,positionRule,type Hand,type Mount,type Rule,type Size,type Spec} from "./fitting-layout";
 import {outlineDistance} from "./engineering-hole-placement";
-import {inner,innerAvailable,innerMount,innerSteps,previewInner,postRuleOf,type InnerConfig,type InnerPlan} from "./inner-door-layout";
+import {inner,innerAvailable,innerMount,innerSteps,previewInner,postRuleOf,initialInner,linkedPost,pairedLift,type InnerConfig,type InnerPlan} from "./inner-door-layout";
 import type {PriceRecord} from "./price-library-api";
 import type {CabinetHole} from "./engineering-api";
 import type {Sheet,Step} from "./bom-data";
@@ -43,7 +43,9 @@ export function startState(sheet?:Sheet,current?:Mount):DraftPoints{
   const saved=sheet?.structurePlan?.fastening;
   const boxes=saved?.boxes.map(b=>b.option)??[];
   const selected=current?.inner?-1:Math.max(0,boxes.findIndex(o=>o.id===current?.material.id&&o.index===current?.index));
-  return {cfg:{...(saved?.config??blank),boxes},inner:sheet?.fixingPlan?.innerDoor?.config,selected:boxes.length?selected:-1};
+  const door=sheet?.fixingPlan?.innerDoor?.config;
+  const inner=sheet&&door&&pairedLift(sheet)?initialInner({hinge:door.hand},sheet.fixingPlan?.settings?.innerDoor,postRuleOf(sheet)):door;
+  return {cfg:{...(saved?.config??blank),boxes},inner,selected:boxes.length?selected:-1};
 }
 export function replaceBox(state:DraftPoints,i:number,update:Partial<Option>):DraftPoints{
   const boxes=state.cfg.boxes.map((b,j)=>j===i?{...b,...update}:b);
@@ -109,7 +111,7 @@ export function moveBox(s:Spec,m:Mount,x:number,y:number,snap=true){
 }
 export function preview(s:Spec,d:DraftPoints,sheet:Sheet,records:PriceRecord[],manual:CabinetHole[]):Preview{
   const mounts:Mount[]=[],boxes:Mounted[]=[],holes:CabinetHole[]=[],issues:string[]=[];
-  const door=d.inner&&s.model==="AE-101"?previewInner(s,d.inner,records.filter(innerAvailable),
+  const door=d.inner&&s.model==="AE-101"?previewInner(s,linkedPost(d.inner,sheet),records.filter(innerAvailable),
     sheet.fixingPlan?.innerDoor,sheet.fixingPlan?.interior,postRuleOf(sheet)):undefined;
   const ground=door&&contact(door,d.cfg.ground,s);
   if(door){

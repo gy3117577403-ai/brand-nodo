@@ -27,7 +27,7 @@ export const innerDefault={hand:"left",axis:joint.axis,pivot:joint.pivot,recess:
 export const innerLock={half:20.1/2,radius:11.25};
 // All coordinates and hand choices are defined from in front of the cabinet.
 export const innerLockX=(w:number,hand:Hand)=>hand==="left"?w-inner.lockEdge:inner.lockEdge;
-export function initialInner(spec:Spec,previous:InnerConfig=innerDefault,r=innerStandard):InnerConfig{
+export function initialInner(spec:Pick<Spec,"hinge">,previous:InnerConfig=innerDefault,r=innerStandard):InnerConfig{
   const cfg={...previous,hand:spec.hinge};
   if(!r.joint||cfg.jointRevision)return cfg;
   if(cfg.axis===inner.defaults.axis&&cfg.pivot===inner.defaults.pivot){
@@ -40,6 +40,10 @@ export const innerDirection=(hand:Hand)=>hand==="left"?"左轴 · 右锁":"右�
 export const postDistance=(cfg:InnerConfig,r=innerStandard)=>mm(cfg.recess+r.fold+r.gap);
 export const positionPost=(cfg:InnerConfig,value:number,r=innerStandard):InnerConfig=>
   ({...cfg,recess:mm(value-r.fold-r.gap)});
+export const liftSeat=profile.controlCombinations.liftPostDistance;
+export const pairedLift=(sheet:Sheet)=>sheet.spec.model==="AE-101"&&postRuleOf(sheet)?.followOuter&&
+  sheet.structurePlan?.controls?.config.leaves.some(l=>l.lift&&l.liftR1);
+export const linkedPost=(cfg:InnerConfig,sheet:Sheet)=>pairedLift(sheet)?positionPost(cfg,liftSeat,postRuleOf(sheet)):cfg;
 export type Bounds=[number,number,number,number,number,number];
 export type InnerPart={joint?:InnerJoint;equipment?:InnerKit[];axis?:number;pivot?:number;cuts?:import("./engineering-api").CabinetHole[];ground?:import("./fastening-layout").Contact;kind:InnerKind;code:string;item:string;hand:Hand;size:Size;bounds:Bounds;gauge:number;studs:Size[];issue:string;section?:string;supports?:Bounds[];clamp?:Clamp};
 export type InnerPlan={version:number;config:InnerConfig;complete:boolean;fits:boolean;gauge:number;width:number;height:number;

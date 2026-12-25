@@ -10,6 +10,7 @@ import type {Sheet} from "./bom-data";
 import {stayHeaderIssue} from "./header-section";
 
 export const rule=profile.controls;
+export const combinations=profile.controlCombinations;
 export const refs={stop:"2519.000",...profile.controlMaterials,holder:profile.interior.lamp,strip:profile.interior.strip};
 export type Leaf=typeof rule.leaf & Partial<typeof rule.fittings.leaf>;
 export type Light=Omit<typeof rule.light,"mount">&Partial<typeof rule.fittings.light>&{mount:"weld"|"strip"|"rail"};
@@ -163,6 +164,12 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
   const base=sheet?.structurePlan,wrap=base?.wrap??1.5,t=s.gauge??2,top=base?.panel.top??1.5;
   const issues:string[]=[],marks:Mark[]=[],notes:string[]=[],pilots:Pilot[]=[];
   const inner=sheet?.fixingPlan?.innerDoor;
+  const {depth:sharedDepth,at}=combinations.lightWithSwitch;
+  const shared=cfg.light.enabled&&d===sharedDepth&&cfg.leaves.some(q=>q.sensor);
+  if(cfg.light.enabled){
+    const strip=cfg.light.mount==="rail"&&sheet?.lampStrip;
+    if(shared||strip)cfg={...cfg,light:{...cfg.light,at:shared?at:cfg.light.at,mount:strip?"strip":cfg.light.mount}};
+  }
   const requested=cfg;
   const innerGuide=singles(s)&&inner?.complete&&inner.postRule&&cfg.leaves[0]?.stopR1?profile.innerDoor.guide:undefined;
   if(innerGuide)cfg={...cfg,leaves:cfg.leaves.map(q=>guidedLeaf(q,innerGuide))};
@@ -342,7 +349,8 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     const mode=lights.mount;
     const found=list.filter(p=>p.position.face==="top"&&(mode==="rail"?p.code in profile.interior.rails:p.code===(mode==="strip"?refs.strip:refs.holder))).slice(0,mode==="rail"?2:1);
     const average=(k:"u"|"y")=>found.reduce((sum,t)=>sum+t[k],0)/found.length;
-    const x=found.length?average("u"):w/2+lights.offset,y=mode==="rail"?lampRow(d,lights.at*d/100):found.length?average("y"):lights.at*d/100;
+    const x=found.length?average("u"):w/2+lights.offset,target=lights.at*d/100;
+    const y=shared?target:mode==="rail"?lampRow(d,target):found.length?average("y"):target;
     support={x:fixed(x),y:fixed(y),reuse:!!found.length};
     if(mode==="rail"&&found.length===1)warn("顶部扩展轨需成对支承");
     if(mode==="weld")for(const j of [-1,1])mark("灯支架",x+j*profile.interior.lampPitch/2,y+13.75);

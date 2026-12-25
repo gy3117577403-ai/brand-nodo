@@ -19,7 +19,7 @@ import type {CabinetHole} from "./engineering-api";
 import type {Angles} from "./hinge-layout";
 import type {CameraMode} from "./control-rig";
 import {defaultSettings,presetStay,stayEnds,setStayEnd,presetLift,liftAvailable,stay,plan,enabled,moved,lit,contact,rule,label,mechanism,liftStroke,reach,
-  type Spot,type Item,type Settings,type Leaf,type Light} from "./control-layout";
+  combinations as ruleSet,type Spot,type Item,type Settings,type Leaf,type Light} from "./control-layout";
 import "./control.css";
 
 type Props={device?:string;spec:Spec;source:Sheet;records:PriceRecord[];assembly?:Mount[];sheet?:Sheet;resize:(s:Spec)=>void;
@@ -139,7 +139,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
       Object.keys(v).some(k=>["seat","back","down","guideDrop","pivot"].includes(k))?{pinStop:true}:{};
     change({...cfg,leaves:leaves.map((l,k)=>i===k?{...l,...(!dual?lock:{}),...v}:l)});
   };
-  const patchLight=(v:Partial<Light>)=>change({...cfg,light:{...light,...v}});
+  const patchLight=(v:Partial<Light>)=>change({...cfg,light:{...cfg.light,...v}});
   const setup=()=>{
     const next=defaultSettings(spec,true);
     if(source.stayRule)next.leaves=next.leaves.map(l=>presetStay(l,true,source.stayRule));
@@ -376,9 +376,12 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                     active={light.mount} pick={mount=>patchLight({mount})}/>
                   {light.mount!=="rail"&&field("灯夹间距","clip","mm · 0 自动")}
                   {field("灯夹下伸","drop")}
-                  {scene.support?.reuse?<>{light.mount==="rail"?field("距前占比","at","% · 就近孔位"):<small className="panels-note">跟随柜内安装的已有支承</small>}</>:<>
-                    {field("左右偏移","offset")}{field("距前占比","at","%")}
-                  </>}
+                  {source.lampStrip&&cfg.light.mount==="rail"&&<small className="panels-note">避让 MS813 锁舌，照明灯改用安装条</small>}
+                  {!scene.support?.reuse&&field("左右偏移","offset")}
+                  {light.enabled&&spec.depth===ruleSet.lightWithSwitch.depth&&leaves.some(l=>l.sensor)?
+                    <small className="panels-note">随行程开关联动，灯位距前 {light.at}%</small>:
+                    scene.support?.reuse&&light.mount!=="rail"?<small className="panels-note">跟随柜内安装的已有支承</small>:
+                    field("距前占比","at",light.mount==="rail"?"% · 就近孔位":"%")}
                   {light.mount==="rail"&&scene.support?.rails?.length&&!scene.support.reuse?
                     <small className="panels-note">试用 L{scene.support.rails[0].length} 双轨 · 灯夹待核</small>:null}
                   <div className="device-state">{linkLight?"任一开关释放即亮灯":"常亮 · 添加行程开关可联动"}

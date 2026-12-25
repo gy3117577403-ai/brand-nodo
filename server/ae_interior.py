@@ -147,9 +147,13 @@ def obstacles(spec, manual, wrap, stations, outside, core=None):
     return result
 
 
-def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=None, levels=()):
+def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=None, levels=(), *, lamp_strip=False):
     zones = limits(spec, stock, wrap)
     blocks = obstacles(spec, manual, wrap, stations, outside, core)
+    controls = (core or {}).get("controls") or {}
+    light_at = ae_rails.switched_light_at(spec["depth"], controls)
+    mode = "strip" if lamp_strip else controls.get("light", {}).get("mount")
+    support = {"strip": STRIP, "weld": LAMP}.get(mode)
     # The AE hinge mesh reaches 44.1 mm from the front. Use the same levels as the door.
     hands = ("left", "right") if spec["model"]=="AE-202" else (spec["hinge"],)
     for hand in hands:
@@ -187,6 +191,11 @@ def arrange(rows, spec, settings, stock, wrap, manual, stations, outside, core=N
                 size[2] = 24.62
             a, b, _ = size
             u = mm((z["high"]+z["low"])/2+pos["across"])
+            # Only the first top holder is reused by the light. Leave the
+            # saved position untouched so removing the switch restores it.
+            if light_at is not None and code == support and face == "top":
+                pos["along"] = mm(spec["depth"]*light_at/100 - (z["first"]+z["last"])/2)
+                support = None
             y = mm(ae_rails.RULE["front"]+b/2 if rail else (z["first"]+z["last"])/2+pos["along"])
             bounds = envelope(spec, face, z, size, u, y)
             points = datums(code, u, y)

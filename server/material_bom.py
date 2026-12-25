@@ -11,6 +11,7 @@ import ae_fastening
 import ae_fixings
 import ae_hinges
 import ae_lockcuts
+import ae_rails
 import material_catalog
 import material_standards as standards
 import mount_editions
@@ -468,9 +469,19 @@ def select_door_lock(edits, lock, base, spec, info, items, prices):
         edit.update(fixedLock=True,group=fitted[0]["group"],target=key)
 
 
-def compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
-            sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False, lifting_trial=False):
+def compose(db, company, actor, key, revision, data, prior, prices, **options):
     """Build a new version without committing it. A quote supplies its own verified prior."""
+    args = db, company, actor, key, revision, data, prior, prices
+    sheet = _compose(*args, **options)
+    if ae_rails.lamp_tongue_contact(sheet):
+        # Start again from the original selections, never delete user-owned
+        # rails or leave the cost, clips and children of a discarded support.
+        return _compose(*args, lamp_strip=True, **options)
+    return sheet
+
+
+def _compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
+             sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False, lifting_trial=False, lamp_strip=False):
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
     info = material_catalog.catalog(db, company)
@@ -560,7 +571,7 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
     if spec["model"] in ("AE-101", "AE-202"):
         config = fixing_settings or (edits.get(ae_linkage.slot(spec["model"])) or {}).get("settings",{}).get("fixing") or {}
         light = config.get("structure",{}).get("controls",{}).get("light",{})
-        if light.get("enabled") and light.get("mount")=="rail":
+        if not lamp_strip and light.get("enabled") and light.get("mount")=="rail":
             from mount_stud_rule import rail_registered
             if rail_registered(db,company):
                 latest = calculate(info,items,spec,units,edits,base,rail_light=ae_fixings.options(config))
@@ -573,6 +584,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, *, project_p
                   changes=changes(base, latest), comparison=comparison, document=key, title=title,
                   revision=revision, units=units, spec=spec, actor=actor, baseline=base["rows"],
                   cabinet=cabinet)
+    if lamp_strip:
+        result["lampStrip"] = True
     if wall:
         result["wallRule"] = wall
     if lift:

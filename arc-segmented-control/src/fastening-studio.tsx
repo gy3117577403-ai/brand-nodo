@@ -10,7 +10,7 @@ import {archivedModel,panelSize,positionRule,type Mount,type Rule,type Spec} fro
 import {planAssembly} from "./assembly-layout";
 import {defaultFixing,type Fixing} from "./fixing-layout";
 import {innerTravel} from "./inner-door-geometry";
-import {innerAvailable,innerDirection,postDistance,positionPost} from "./inner-door-layout";
+import {innerAvailable,innerDirection,postDistance,positionPost,pairedLift,liftSeat} from "./inner-door-layout";
 import type {Draft,Sheet,Step} from "./bom-data";
 import type {CabinetHole} from "./engineering-api";
 import type {OpenBom} from "./panel-studio";
@@ -290,7 +290,8 @@ function Editor({input,source,resize,sheet,records:catalog,close,current,technic
               </div>
               <div className="mount-sub">随外门 · {innerDirection(d.inner.hand)}</div>
               <div className="entry-pair">
-                {dim("立柱距外门外表面",postDistance(d.inner),v=>change({...d,inner:positionPost(d.inner!,v)}),41)}
+                {pairedLift(source)?<span>立柱随 TS015 · {liftSeat} mm</span>:
+                  dim("立柱距外门外表面",postDistance(d.inner),v=>change({...d,inner:positionPost(d.inner!,v)}),41)}
                 {dim("接地柱试装长度",cfg.ground.length,length=>ground({length}),4,80)}
               </div>
               <div className="mount-sub">M6 不锈钢接地螺柱</div>

@@ -258,6 +258,16 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
     fixture=sheet.get("fixingPlan") or {}
     interior=fixture.get("interior",{}).get("parts",[])
     lamp=cfg["light"]
+    # Keep the requested light in core.config. Only the resolved assembly,
+    # its linked kits and machining checks use these conditional settings.
+    shared_at = ae_rails.switched_light_at(d, cfg)
+    if lamp["enabled"]:
+        combo = AE_PROFILE["controlCombinations"]
+        if shared_at is not None:
+            lamp = dict(lamp, at=shared_at)
+        if lamp["mount"] == "rail" and sheet.get("lampStrip"):
+            lamp = dict(lamp, mount=combo["railConflict"]["mount"])
+        cfg = dict(cfg, light=lamp)
     panels=core.get("panels",{})
     brace=panels.get("brace",{"inset":31})
     mounts=Counter()
@@ -533,7 +543,8 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
         elif mode!="rail":
             mounts["灯支架 "+LAMP if mode=="weld" else "安装条 "+STRIP]+=1
         if mode=="rail":
-            y=ae_rails.lamp_row(d, d*lamp["at"]/100)
+            # Snapping back to the nearest rail hole would undo switch clearance.
+            y=d*shared_at/100 if shared_at is not None else ae_rails.lamp_row(d, d*lamp["at"]/100)
             notes.extend(t+"待核" for t in ae_rails.RULE["pending"])
         support=dict(x=round(x,4),y=round(y,4),reuse=bool(reuse))
         if mode=="weld":

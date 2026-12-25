@@ -28,14 +28,14 @@ function remove(sheet:Sheet,{draft:d}:PickProject,id:string,e?:CabinetEntry):Cha
   if(e?.control)return changeControl(d,e.control,false);
   if(id.startsWith("control/")&&!e)return detach(sheet,d,id,"自选")?.patch;
   if(id===foamId)return toggleFoam(d,false);
-  const core=sheet.structurePlan,config=core?.controls?.config;
+  const core=sheet.structurePlan,config=core?.config.controls??core?.controls?.config;
   if((e?.stay||e?.lifter)&&core&&config){
     const leaves=config.leaves.map(l=>e.stay?
       l.stopR1?setStayEnd(setStayEnd(l,"top",false,e.stay),"bottom",false,e.stay):l:
       l.liftR1?presetLift(l,false):l);
     const controls={...config,approved:undefined,leaves};
     const fix:Fixing=d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing;
-    const innerDoor=fix.innerDoor??sheet.fixingPlan?.innerDoor?.config;
+    const innerDoor=fix.innerDoor??(e.stay?sheet.fixingPlan?.innerDoor?.config:undefined);
     return {fixingSettings:{...fix,innerDoor,structure:{...core.config,controls}}};
   }
   if(isBottomId(id)||[stripId,braceId,plateId].includes(id))

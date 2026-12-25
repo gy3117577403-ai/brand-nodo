@@ -29,7 +29,8 @@ export function controlChoices(list:CabinetEntry[],d:CabinetDraft,sheet:Sheet|un
     const e=list[i],p=e.p,role=records[p.id]?.control;
     if(!role||e.installed)continue;
     if(!core||replaceId||role==="bracket"){list.splice(i,1);continue;}
-    const settings=core.controls?.config??core.config.controls??defaultSettings(getSpec(d));
+    // Edit the request, not a lamp position or support derived for this combination.
+    const settings=core.config.controls??core.controls?.config??defaultSettings(getSpec(d));
     const lamp=role==="lamp",item=lamp?"light":"sensor";
     const on=lamp?settings.light.enabled&&settings.light.original:settings.leaves.some(q=>q.sensor);
     const pref=records[p.id].quick?.[scope]?.value;

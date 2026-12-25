@@ -158,6 +158,10 @@
   "controlMaterials": {
     "lamp":"JN-ATT-009-LIGHT","sensor":"JN-ATT-009-LIMIT","bracket":"FJ.JP.XCZJ.30"
   },
+  "controlCombinations": {
+    "liftPostDistance":90, "lightWithSwitch":{"depth":250,"at":65},
+    "railConflict":{"lock":"MS813","mount":"strip"}
+  },
   "controls": {
     "leaf":{"stop":false,"angle":110,"pivot":54,"seat":78,"back":38,"down":86,
       "lift":false,"liftX":118,"rise":48,"gap":1,

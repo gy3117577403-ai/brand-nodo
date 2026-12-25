@@ -58,6 +58,7 @@ export type Sheet = Omit<Draft, "steps"> & {
   liftRule?:typeof import("./ae-linkage.json").liftRule;
   stayRule?:typeof import("./ae-linkage.json").stayRule;
   railRule?:typeof import("./ae-linkage.json").railRule;
+  lampStrip?:boolean;
   liftingRule?:import("./fixing-layout").LiftingRule;
   fixingPlan?:import("./fixing-layout").FixingPlan;
   hingePlan?:import("./hinge-layout").HingePlan;

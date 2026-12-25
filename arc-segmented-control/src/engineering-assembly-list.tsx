@@ -241,8 +241,9 @@ export function AssemblyList(p:Props){
     const label=lifter?.name??guide?.link??stay?.name??({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
     if(label)entries.push({id,target:id,name:position?position.label+" · "+label:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:lifter||stay?"手动":"试装",qty:lifter?"1 件":stay?"1 套":"1",parts:[]});
     const bracket=device==="sensor"&&(control?.leaves[+index]?.fit??"jp")==="jp";
-    const holder=device==="light"&&control?.light.mount==="weld"&&!sheet.structurePlan?.controls?.support?.reuse;
-    if(bracket||holder)entries.push({id:"support/"+id,target:id,name:bracket?"行程开关支架":"灯支架",source:"联动",qty:"1 件",parts:[],related:true});
+    const holder=device==="light"&&!sheet.structurePlan?.controls?.support?.reuse?control?.light.mount:undefined;
+    const support=bracket?"行程开关支架":holder==="strip"?"灯具安装条":holder==="weld"?"灯支架":"";
+    if(support)entries.push({id:"support/"+id,target:id,name:support,source:"联动",qty:"1 件",parts:[],related:true});
     if(lifter?.hardware){
       const kit=lifter.hardware;
       for(const k of ["stud","sleeve","nut"] as const){

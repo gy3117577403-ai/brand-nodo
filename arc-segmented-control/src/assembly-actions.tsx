@@ -53,13 +53,13 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
       case "reset":return {parts:[],positionPins:[],lockRules:{},fixingSettings:trialFixings(),hingeSettings:{hingeTop:57.5,hingeBottom:57.5,sides:"installed"},assemblyOptions:{reset:true}};
       case "noLock":return lockPatch(sheet,d,"none");
       case "lifter":{
-        const core=sheet.structurePlan!,cfg=core.controls!.config;
+        const core=sheet.structurePlan!,cfg=core.config.controls??core.controls!.config;
         if(!cfg.leaves[action.index]?.liftR1)return;
         const controls={...cfg,approved:undefined,leaves:cfg.leaves.map((leaf,i)=>i===action.index?presetLift(leaf,false):leaf)};
         return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),structure:{...core.config,controls}}};
       }
       case "stay":{
-        const core=sheet.structurePlan!,cfg=core.controls?.config??d.fixingSettings?.structure?.controls??core.config.controls;
+        const core=sheet.structurePlan!,cfg=core.config.controls??d.fixingSettings?.structure?.controls??core.controls?.config;
         const structure=action.restore&&core.panels?.config.braceDisabled?
           setBraces(d,sheet,true).fixingSettings.structure:core.config;
         const {index,end,restore}=action;

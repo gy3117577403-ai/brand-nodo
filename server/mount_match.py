@@ -56,7 +56,7 @@ def structural_sheet(db, company, scope, dims, code, book, choice=None):
                                 None, False, fixing_settings=dict(reviews.fix.DEFAULT, structure=core),
                                 lifting_trial=True)
     kept = {k:sheet[k] for k in ("spec", "rows", "linkage", "fixingPlan", "hingePlan", "structurePlan",
-                                "lockPlan", "lockBraceRule", "warnings", "units") if k in sheet}
+                                "lockPlan", "lockBraceRule", "lampStrip", "warnings", "units") if k in sheet}
     return reviews.bom.visible(kept, False)
 
 

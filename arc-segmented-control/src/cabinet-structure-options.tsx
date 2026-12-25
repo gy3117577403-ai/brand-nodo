@@ -80,6 +80,8 @@ function optionsFor({sheet,items,standard,extras,source}:Props,entries:CabinetEn
           name:light.original?"照明灯":"短灯（示意）",count:1});
       if(light.enabled&&light.mount==="weld"&&!controls.support?.reuse)
         put({id:"support/control/light/0",name:"灯支架",code:kit.lamp,target:"control/light/0",linked:true,count:1});
+      if(light.enabled&&light.mount==="strip"&&!controls.support?.reuse)
+        put({id:"support/control/light/0",name:"灯具安装条",code:kit.strip,target:"control/light/0",linked:true,count:1});
     }
     for(const r of structureItems(sheet)){
       // Fixed panels belong to the assembly list. Only adjustable structure belongs in the picker.

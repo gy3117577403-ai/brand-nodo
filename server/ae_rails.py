@@ -14,6 +14,14 @@ def length(depth):
     return span if span in RULE["lengths"] else 0
 
 
+def switched_light_at(depth, controls):
+    rule = AE_PROFILE["controlCombinations"]["lightWithSwitch"]
+    if (depth == rule["depth"] and controls.get("light", {}).get("enabled")
+            and any(leaf.get("sensor") for leaf in controls.get("leaves", ()))):
+        return rule["at"]
+    return None
+
+
 def lamp_row(depth, target):
     n = KIT["railColumns"].get(str(int(length(depth))), 0)
     if not n:
@@ -72,6 +80,46 @@ def supplement(items, roots, spec, settings):
     added = lamp_positions(spec, settings, top)
     need(qty+len(added)<=12, "顶部照明还需扩展轨，本柜同规格已达上限。")
     roots[key] = dict(root, perUnit=qty+len(added), railLinked=added)
+
+
+def lamp_tongue_contact(sheet):
+    """Test the actual top supports against the MS813 release arc in cabinet coordinates."""
+    from ae_door_motion import box, overlaps
+    core = sheet.get("structurePlan", {})
+    lamp = core.get("config", {}).get("controls", {}).get("light", {})
+    if not lamp.get("enabled") or lamp.get("mount") != "rail":
+        return False
+    parts = sheet.get("fixingPlan", {}).get("interior", {}).get("parts", ())
+    rails = [p["bounds"] for p in parts if p["code"] in LENGTHS and p["position"]["face"] == "top"]
+    if not rails:
+        return False
+    spec = sheet["spec"]
+    dual = spec["model"] == "AE-202"
+    # Match the moving solid in lock-clearance.ts. Both boxes exclude 0.005 mm
+    # at each face, so a tangency alone must not change the assembly.
+    eps = .005
+    model = AE_PROFILE["controlCombinations"]["railConflict"]["lock"]
+    for lock in sheet.get("lockPlan", ()):
+        if lock["kind"] != model or "x" not in lock:
+            continue
+        right = lock["hand"] == "right"
+        frame = lock.get("frame")
+        x = lock["x"] + (spec["width"]/2 if dual and right else 0) + 2.5
+        z = lock["y"] + 3
+        y = (19.5 + core["gauge"]["door"] if dual and not frame else 20 + core["wrap"]) + .5
+        start = (lock["rule"]["turn"] + (0 if right else 2)) * 90
+        clockwise = frame == "top" if frame else right
+        sign = -1 if clockwise else 1
+        for a, b, c, A, B, C in rails:
+            if y + 4.5 <= b + 2*eps or y >= B - 2*eps or z + 46 < c or z - 46 > C:
+                continue
+            rail = box(a+eps, c+eps, A-eps, C-eps)
+            for step in range(91):
+                angle = start + sign * (step + (90 if frame else 0))
+                tongue = box(x-44+eps, z-10+eps, x+9-eps, z+10-eps, x, z, angle)
+                if overlaps(tongue, rail, gap=0):
+                    return True
+    return False
 
 
 def rear_reach(t, dist):

@@ -81,7 +81,7 @@ def project(fields, sheet):
 def for_technical(sheet):
     # Do not forward commercial terms, notes, personal template ids or audit metadata to CAD.
     safe = bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
-                                              "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy",
+                                              "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy", "lampStrip",
                                               "innerPostRule", "innerSpaceRule", "baseWindowRule", "outfitFastenerRule", "liftingRule", "wallRule", "railRule", "stayRule", "liftRule", "foamRule") if k in sheet}, False)
     # The catalogue keeps the source drawing size. The engineering bill uses
     # the actual folded envelope and the faces of the current revision.
@@ -298,7 +298,8 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
     local_mount = any(p.get("cabinetMount") for p in parts) or any(
         (r.get("mountEdition") or {}).get("local") for r in (prior or {}).get("rows", []))
     rail_light = ((fixing_settings or {}).get("structure") or {}).get("controls",{}).get("light",{})
-    if rail_light.get("enabled") and rail_light.get("mount")=="rail" or any(r.get("railLinked") for r in (prior or {}).get("rows",())):
+    if (rail_light.get("enabled") and rail_light.get("mount")=="rail" or (prior or {}).get("lampStrip")
+            or any(r.get("railLinked") for r in (prior or {}).get("rows",()))):
         local_mount=True  # Recompute paired supports even when only a rail position changed.
     if prior and not local_mount and not options and not reselect and all(prior["spec"].get(k) == v for k, v in spec.items()) and units == prior["units"] and actual == previous:
         # A moved MS821 can change rod lengths without changing the sales selection or its prices.

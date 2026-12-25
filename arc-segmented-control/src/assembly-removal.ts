@@ -44,7 +44,7 @@ export function detach(sheet:Sheet,d:CabinetDraft,id:string,source:string,row?:B
     delete hingeSettings.tubeLength;
     return {patch:{hingeSettings},impact};
   }
-  const cfg=base.controls?.config;
+  const cfg=base.config.controls??base.controls?.config;
   if(!cfg||!id.startsWith("control/"))return;
   const [,kind,key]=id.split("/"),index=Number(key),leaf=cfg.leaves[index];
   // Per-end stays and the TS015 use their own position-aware operations.

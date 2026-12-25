@@ -7,6 +7,7 @@ import {materialRequest} from "./price-library-api";
 import type {Child} from "./welded-assemblies";
 import {panelSize,type Mount,type MeshData} from "./fitting-layout";
 import {installedMeasure} from "./assembly-physical";
+import {combinations} from "./control-layout";
 import {parameter,weights} from "./assembly-mass";
 
 export type Spot={ids:string[];name:string;qty:string;role?:Child;through?:boolean};
@@ -113,6 +114,7 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
     positions.push(["距锁边",mm(r.edge)],["距门底",mm(r.bottom)]);
     params.push(["孔中心距",mm(r.pitch)],["长圆孔",r.slot+" × "+mm(r.bore)],["支架宽度",mm(r.width)]);
     rules.push("柜宽达到 "+mm(r.minWidth)+" 或柜高达到 "+mm(r.minHeight)+" 即可选配。每扇门一件。"+(r.specialOrder?"特殊订单可手动选用。":""),"随外门转动，固定件与提升器联动。提升斜座和实际提升量仍需核对。");
+    if(sheet.spec.model==="AE-101")rules.push("与内门同装时，立柱距外门外表面自动调整为 "+mm(combinations.liftPostDistance)+"。");
     if(r.hardware)for(const kind of ["stud","sleeve","nut"] as const)
       add({ids:ids.map(id=>id.replace("control/lift/","lift-kit/")+"/"+kind),name:r.hardware[kind],qty:ids.length*2+" 件",through:true});
     panel(doorId);
@@ -126,6 +128,7 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
         if(mode==="rail")material(v=>!!v.interior?.linked);
       }
       rules.push("按原长灯尺寸检查柜内净宽。优先复用已安装的顶部支承，扩展轨需成对安装。");
+      rules.push("MS813 锁舌与顶部扩展轨干涉时改用安装条。仅撤回灯具自动带出的轨。");
     }else{
       const ids=controls("sensor",l=>l.sensor),brackets=controls("bracket",l=>l.sensor&&l.fit==="jp");
       if(leaves.length===2)place=ids.length===2?"左右门 · 顶板内侧":(leaves[0].sensor?"右门":"左门")+" · 顶板内侧";
@@ -135,6 +138,8 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
       rules.push("每扇选中的门对应一只行程开关，支架随开关联动。开关随门扇分侧布置，关门时由门板压下触头。");
       panel(doorId);
     }
+    const shared=combinations.lightWithSwitch;
+    rules.push("柜深 "+mm(shared.depth)+" 时，照明灯和行程开关同装，灯位按柜深的 "+shared.at+"% 定位。");
     params.push(...facts({...s,ready:false}).filter(([key])=>["开关孔距","预压 / 行程","原灯外形"].includes(key)));
     panel("structure/top");
   }else if(m){
@@ -218,6 +223,7 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
         positions.push(["立柱距外门外表面",mm(seat?.bounds[1]??post.doorFaceGap)],["转轴距门侧边",mm(seat?.axis??j.axis)],["转轴距内门正面",mm(seat?.pivot??j.pivot)]);
         params.push(["03 / 03.01 宽度",j.postWidth+" / "+mm(post.postWidth)],["铰链固定孔",j.slot.join(" × ")+" mm"],["每组孔距",mm(j.pitch)]);
         rules.push("内门居中，内外门同向并采用同款 AE 铰链。静铰链装在 03 立柱，铰链管随内门转动。立柱距外门默认 "+mm(post.doorFaceGap)+"，可整组调节。"+j.pending.join("、")+"待核。");
+        rules.push("选配外门提升器 TS015 时立柱距外门 "+mm(combinations.liftPostDistance)+"，取消后恢复原值。");
         rules.push("内门 MS813 锁舌朝向 03.01 立柱，锁闭时距立柱背面 "+mm(j.tongueClearance)+"，开门前先解锁。实际锁紧方式待核。");
       }
       rules.push("内门默认无孔，宽 W−60、高 H−60，折边 15 mm。可在板面开孔中手动开孔、导入图纸或套用模板。","两侧各 3 组焊钉和法兰螺母。门锁按各自门高独立选配，MS813 双锁距上下边各 100 mm，MS821 居中。");
