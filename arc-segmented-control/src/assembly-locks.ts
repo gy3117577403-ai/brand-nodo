@@ -66,6 +66,13 @@ export function lockOptions(sheet: Sheet, records: PriceRecord[], adaptedOnly=fa
 }
 
 export type LockFilter = "all" | "catalog" | "drawing";
+
+export function lockSelectOptions(variants:LockOption[]){
+  return variants.map(({kind,count,label,caption,value})=>({
+    value,label:kind==="trial"?label:kind==="stock"?"恢复随规格选锁":kind==="MS813"?(count===2?"MS813 双锁":"MS813 小方锁"):
+      kind==="MS821"?"MS821 大锁":kind==="none"?label:kind+" · "+caption
+  }));
+}
 const normalize = (s:string) => s.normalize("NFKC").toLowerCase().replace(/[-\s]/g, "");
 
 // Browse the already eligible options only. A search must never add an
@@ -91,4 +98,11 @@ export function installedLock(sheet: Sheet) {
   const mode = lockMode(sheet);
   if (row) return {kind: row.code === "30102000002" ? "MS813" : "MS821", count: row.perUnit, row} as const;
   return {kind: isDrawingLock(mode) ? mode : "none", count: 1, row: undefined} as const;
+}
+
+// One door-lock row even when the fitted assembly includes rods and guides.
+// MS813 single and paired share an article, trial locks share a kind.
+export function matchingLock(current:ReturnType<typeof installedLock>,variants:LockOption[]){
+  return variants.find(v=>current.kind===v.kind&&current.count===v.count&&
+    (current.kind!=="trial"||v.article?.id===current.row.id));
 }

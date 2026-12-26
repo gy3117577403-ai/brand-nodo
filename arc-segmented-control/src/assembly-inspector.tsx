@@ -3,7 +3,7 @@ import {ChevronDown,ChevronUp,X} from "lucide-react";
 import {NumberField} from "./arc/number-field/number-field";
 import {Select} from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import type {LockOption} from "./assembly-locks";
+import {lockSelectOptions,type LockOption} from "./assembly-locks";
 import {assemblySide} from "./assembly-layout";
 import {positionName} from "./hinge-layout";
 import type {Mount} from "./fitting-layout";
@@ -109,14 +109,10 @@ export function PositionChooser({parts,current,group,select}:{parts:Mount[];curr
 
 export function LockChoice({value,variants,choose}:{value:string;variants:LockOption[];choose:(value:string)=>void}) {
   // Choosing a value requests the usual BOM and machining preview; only its Apply button edits the draft.
-  const options=variants.map(({kind,count,label,caption,value})=>({
-    value,label:kind==="trial"?label:kind==="stock"?"恢复随规格选锁":kind==="MS813"?(count===2?"MS813 双锁":"MS813 小方锁"):
-      kind==="MS821"?"MS821 大锁":kind==="none"?label:kind+" · "+caption
-  }));
   return <div className="asm-pair"><span>锁具型号</span>
     <Select className="asm-select" label="更换锁型" hideLabel align="end"
       popupClassName="arc-workbench-theme eng-theme eng-select-popup asm-select-menu"
-      value="" placeholder={value} options={options} onValueChange={choose}/>
+      value="" placeholder={value} options={lockSelectOptions(variants)} onValueChange={choose}/>
   </div>;
 }
 

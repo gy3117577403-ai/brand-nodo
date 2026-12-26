@@ -7,7 +7,7 @@ import {previewAssembly,type CabinetDraft} from "./engineering-api";
 import {defaultFixing} from "./fixing-layout";
 import {editConflict} from "./assembly-guard";
 import {setBraces,toggleFoam} from "./assembly-relations";
-import {trialLockPatch} from "./purchase-selection";
+import {lockVariantPatch} from "./purchase-selection";
 import {trialId} from "./fitting-layout";
 import {isDrawingLock,type LockOption} from "./assembly-locks";
 import {LockPicker,lockSummary} from "./assembly-lock-picker";
@@ -81,11 +81,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
       case "stock":return lockPatch(sheet,d,"stock");
       case "foam":return toggleFoam(d,!foam);
       case "brace":return setBraces(d,sheet,true);
-      case "lock":{
-        if(variant?.kind==="trial")return variant.article&&trialLockPatch(d,sheet,variant.article);
-        if(variant)return lockPatch(sheet,d,variant.kind,variant.count,undefined,variant.article);
-        return;
-      }
+      case "lock":return variant&&lockVariantPatch(d,sheet,variant);
       case "restore":return restoreRow(d,action.entry);
       case "remove":return removal?lockPatch(sheet,d,all?"none":"stock",1,all?undefined:action.row.id):
           editRow(d,action.row,{type:"remove",id:action.row.id});

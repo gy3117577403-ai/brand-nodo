@@ -123,7 +123,12 @@ export function matchedScopes(d:Directory|undefined,p:PriceRecord,model=""){
 export const loadAdaptations=(signal:AbortSignal)=>refreshSnapshot("engineering-adaptations",
   request=>materialRequest<Directory>("mount-directory",undefined,request),signal);
 
-// Keep archived geometry available to the viewer while limiting new replacements.
+// Both the structure panel and the assembly list offer only independent,
+// adapted replacements. Keep the full catalogue for geometry and fit checks.
+export function replacementChoices(records:PriceRecord[],scope:string,book?:Directory){
+  return !scope?records:!book?[]:records.filter(p=>adapted(book,p,scope)&&!book.adaptations![p.id].linked);
+}
+
 export function useReplacementChoices(records:PriceRecord[],scope:string){
   const [book,set]=useState<Directory>();
   useEffect(()=>{
@@ -140,8 +145,7 @@ export function useReplacementChoices(records:PriceRecord[],scope:string){
     window.addEventListener(materialsChanged,read);
     return ()=>{ac?.abort();window.removeEventListener(materialsChanged,read);};
   },[!!scope]);
-  return useMemo(()=>!scope?records:!book?[]:records.filter(p=>
-    adapted(book,p,scope)&&!book.adaptations![p.id].linked),[scope,records,book]);
+  return useMemo(()=>replacementChoices(records,scope,book),[scope,records,book]);
 }
 
 function directoryTitle(item:PriceRecord){

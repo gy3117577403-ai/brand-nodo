@@ -6,7 +6,8 @@ const hooks=registerHooks({resolve(name,ctx,next){
   return next(ctx.parentURL?.includes("/arc-segmented-control/src/")&&/^\.\/[\w-]+$/.test(name)?name+".ts":name,ctx);
 }});
 const {cabinetEntries,inPickPage,initialUnits}=await import("../arc-segmented-control/src/cabinet-selection.ts");
-const {purchasePatch,purchaseLimits}=await import("../arc-segmented-control/src/purchase-selection.ts");
+const {purchasePatch,purchaseLimits,lockVariantPatch}=await import("../arc-segmented-control/src/purchase-selection.ts");
+const {installedLock,lockOptions,matchingLock,lockSelectOptions}=await import("../arc-segmented-control/src/assembly-locks.ts");
 hooks.deregister();
 
 const models=["AE-101","AE-202"];
@@ -40,6 +41,35 @@ const example=(dual=false)=>{
   const items=(list,replace)=>cabinetEntries(list,info,d,replace,"auxiliary",sheet);
   return {d,sheet,items};
 };
+
+test("外门锁按实际数量及试装件回显，换型、取消和恢复只改门锁组",()=>{
+  const {sheet,d}=example();
+  const trials=["MS705-1","MS830"].map(trialLock=>make("JN-"+trialLock+"-STEEL",{
+    fitting:{...small.fitting,trialLock}
+  }));
+  const choices=lockOptions(sheet,[small,large,...trials],true);
+  const select=value=>choices.find(v=>v.value===value);
+  const active=()=>matchingLock(installedLock(sheet),choices);
+  assert.equal(active().value,"MS813");
+  assert.deepEqual(lockSelectOptions(choices).slice(0,3).map(o=>o.label),["MS813 小方锁","MS813 双锁","MS821 大锁"]);
+  sheet.rows=[base(small,2)];
+  assert.equal(active().value,"MS813-pair");
+  const patch=choice=>lockVariantPatch(d,sheet,choice);
+  assert.equal(patch(active()).fixingSettings.structure.panels.lock.count,2);
+  assert.equal(patch(select("MS813")).fixingSettings.structure.panels.lock.count,1);
+  assert.equal(patch(select("MS821")).fixingSettings.structure.panels.lock.kind,"MS821");
+  Object.assign(d,patch(select(trials[1].id)));
+  sheet.rows=[base(trials[1])];
+  assert.equal(active().article.id,trials[1].id);
+  Object.assign(d,patch(select("none")));
+  assert.equal(d.fixingSettings.structure.panels.lock.kind,"none");
+  assert.deepEqual(d.parts,[roof]);
+  sheet.rows=[];
+  assert.equal(active().kind,"none");
+  assert.equal(patch(select("stock")).fixingSettings.structure.panels.lock.kind,"stock");
+  const dual=lockOptions(example(true).sheet,[small,large],true);
+  assert.deepEqual(dual.filter(v=>v.kind==="MS813").map(v=>v.count),[2]);
+});
 
 test("按静铰链数量手选动铰链管，恢复标配不增加采购行",()=>{
   for(const hand of ["left","right","both"]){

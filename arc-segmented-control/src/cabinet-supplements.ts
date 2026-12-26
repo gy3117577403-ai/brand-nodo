@@ -66,8 +66,8 @@ export function supplementsFor({sheet,items,extras,model}:Input,entries:CabinetE
     if(excluded.has(id)||id==="foam"||isStructure(id)&&id!==stripId||lockSet(code)||
        code===plateCode||code===profile.controlMaterials.bracket||
        innerCodes.includes(code)&&code!==inner.codes.leaf)return;
-    // Old cabinets may still take a loose 25 mm tube. A joint's tube length
-    // and the lock model are adjustments to stock, made from the assembly list.
+      // Old cabinets may still take a loose 25 mm tube. A joint's tube length
+      // is adjusted in the assembly list. Outer locks have a dedicated row.
     if(code===profile.hingeJointRule.tubeCode&&sheet?.hingePlan?.joint)return;
     // The direct cover toggle clears the complete group. Never use it to
     // discard covers owned by a manual opening, including a mixed group.

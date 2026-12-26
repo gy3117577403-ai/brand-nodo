@@ -6,7 +6,7 @@ import { options } from "./standard-config";
 import { lockMode, lockLabel, lockSet } from "./assembly-choices";
 import { planAssembly } from "./assembly-layout";
 import { useAssemblyMeshes } from "./fitting-data";
-import { installedLock, isDrawingLock, type LockOption } from "./assembly-locks";
+import { installedLock, isDrawingLock, matchingLock, type LockOption } from "./assembly-locks";
 import { LockDirectory } from "./assembly-lock-directory";
 import { lockAssembly, type LockPosition } from "./assembly-lock-model";
 import { lockViewer, type LockView } from "./assembly-lock-viewer";
@@ -152,8 +152,7 @@ function LockPreview({preview, records, choice, error}: Pick<Props, "preview" | 
 
 export function LockPicker({sheet, variants, choice, choose, ...props}: Props) {
   const current = installedLock(sheet);
-  const active = variants.find(v => current.kind === v.kind && current.count === v.count &&
-    (current.kind!=="trial"||v.article?.id===current.row.id));
+  const active = matchingLock(current,variants);
   return <div className="asm-lock-picker">
     <LockDirectory variants={variants} choice={choice} choose={choose} current={active?.value}/>
     <LockPreview {...props} choice={choice}/>

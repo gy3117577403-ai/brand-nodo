@@ -26,7 +26,8 @@ import {refs} from "./control-layout";
 import {stripId,stripChoice,changeStrip} from "./door-strip";
 import {braceId,braceChoice,changeBrace,type BraceEdit} from "./cabinet-brace";
 import {bottomChoices,changeBottom,isBottomId,measureBottom} from "./cabinet-entry-standard";
-import {adapted,loadAdaptations,type Directory} from "./mount-directory-data";
+import {adapted,loadAdaptations,replacementChoices,type Directory} from "./mount-directory-data";
+import {lockOptions} from "./assembly-locks";
 import {measureRoof} from "./cabinet-measure";
 import {stockRecovery,restoreStock} from "./assembly-relations";
 import {difference,isLock} from "./assembly-choices";
@@ -140,7 +141,12 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
     const current={...catalog,sheet,wallRule:rules?.wallRule,entryRule:rules?.entryRule,flatEntryRule:rules?.flatEntryRule};
     return [...choicesFor(current,draft,"accessory",roofMount),...choicesFor(current,draft,"auxiliary",roofMount)];
   },[catalog,sheet,draft,roofMount]);
-  return {entries,records:catalog?.model===model?catalog?.records:undefined,error,retry,loading:!!model&&!error&&(catalog?.model!==model||!sheet)};
+  const lockVariants=useMemo(()=>{
+    if(!model||!sheet?.structurePlan||sheet.spec.model!==model||catalog?.model!==model||!catalog.registry)return [];
+    const scope=model==="AE-101"?model+":"+draft?.doorHinge:model;
+    return lockOptions(sheet,replacementChoices(catalog.records,scope,catalog.registry),true);
+  },[catalog,sheet,model,draft?.doorHinge]);
+  return {entries,lockVariants,records:catalog?.model===model?catalog?.records:undefined,error,retry,loading:!!model&&!error&&(catalog?.model!==model||!sheet)};
 }
 
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
