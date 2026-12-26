@@ -1,0 +1,34 @@
+{
+  "base": "00ce226940442acbdd2817c4e0d113e7df3bad73",
+  "source": "e7fc2619ba94fa62a6c6e0272e4f01697cfc10d1",
+  "files": {
+    "server/workbench.py": [
+      "685fcfae2e1340f8f4ac9c0bec0b79022eb37cdb5e6d58fefe1042c9653a1d66",
+      "b299c80894da0f5d35c326d965fd4e074c6408e8ddced20517ac134358c3fd01"
+    ],
+    "sales-workbench/project-workbench.html": [
+      "99461ee9aecf542748652a0d0a53bd1919c0aff5af951c5d0ad7046b02ed79a1",
+      "338eb3e4e148eb8b92ba66fd3df029fbc8fdc3abe647b9cfbc76b3148da6b5b0"
+    ],
+    "server/price_library.py": [
+      "7db8df11085c0eb7698cc527e812527f50ccdbda02f68ccae51e3d5d31b2b9aa",
+      "942fc934991b211ede7070d91f779d1d95f4f4504df756a4f5663e2505c28a16"
+    ],
+    "server/price_changes.py": [
+      "fe607c0ae711d9c60ded7b2a0195bd62c74bb5a4d4fc24303a9408e63935e7b6",
+      "9453d408293b0530ce0686a218d72d13a96c2f7d17012c3993619272deeeb228"
+    ],
+    "arc-segmented-control/src/price-experience-data.json": [
+      "b2ef210e12457aa98e1cf36099f11d6de8d89e92d3faf8cbee060e4581f61d29",
+      "9e03622ac76cc5a36e0aa16d05057146d323ca4f36a60e1f4406214bea7dc72c"
+    ],
+    "sales-workbench/arc-segmented-control/dist/knowledge.css": [
+      null,
+      "211f74318a617222441e436f544be6e32d68cde7edc98dfaf877033991d54791"
+    ],
+    "sales-workbench/arc-segmented-control/dist/knowledge.js": [
+      null,
+      "ecdb0216704925f82d7a75565ccaf820324fa4a3f4e67580a12d61b9908d7e7c"
+    ]
+  }
+}
