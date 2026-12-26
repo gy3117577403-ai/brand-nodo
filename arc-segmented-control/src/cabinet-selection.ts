@@ -60,6 +60,11 @@ export function cabinetSpec(d: CabinetDraft): Spec {
 // Same material families as quote_bom.dimensions. The project BOM rechecks every
 // selection against the live catalog, configured rules and exact project revision.
 function stockFamily(d: CabinetDraft) {
+  if (d.mountMaterial) {
+    // Only AE orders with an explicit sales mounting plate use its hardware family.
+    const plate = d.sheetStock.mount?.category ?? d.mountMaterial;
+    return plate === "stainless" ? "stainless" : "steel";
+  }
   const body=d.sheetStock.body;
   if(!body?.thickness)return "";
   const grade=(body.grade || ({cold_rolled:"冷轧板",stainless:"不锈钢板",galvanized:"镀锌板"} as const)[body.category]).trim().toUpperCase();

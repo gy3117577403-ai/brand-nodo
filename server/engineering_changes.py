@@ -14,6 +14,8 @@ import engineering_hole_checks as review
 import engineering_stock as stock
 import price_library
 import quote_bom
+import quote_remarks
+import sales_assembly
 import ae_lockcuts
 import ae_hinges
 import ae_fixings
@@ -47,7 +49,7 @@ def baseline(db, task, rows, source=None):
         return next((row for row in rows if row["revision"] == saved_revision), None)
     if task["state"] == "superseded":
         return next((row for row in rows if row["state"] == "ready"), None)
-    expected_materials, expected_gauges = stock.cad_parameters(source["sheetStock"])
+    expected_materials, expected_gauges = stock.model_parameters(source)
     expected_parts = parts_key(assembly.source_parts(db, task))
     matching = []
     for row in rows:
@@ -316,7 +318,8 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
     return entries
 
 
-def quotation_parts(db, company, parts, existing):
+def quotation_parts(db, company, parts, previous, fields):
+    existing = previous.get("catalogParts", {})
     selections = {kind: [] for kind in price_library.MODEL_KINDS}
     saved = {part["id"]: part for group in existing.values() for part in group}
     for part in parts:
@@ -326,6 +329,12 @@ def quotation_parts(db, company, parts, existing):
         else:
             revision = price_library.find(db, company, part["id"])["revision"]
         selections[part["kind"]].append({"id": part["id"], "revision": revision, "perUnit": part["perUnit"]})
+    if fields.get("mountMaterial") and fields["model"] in ("AE_SINGLE", "AE_DOUBLE"):
+        # Keep the approved stock/option split. A different plate can change
+        # the hardware family even if all manually positioned parts are unchanged.
+        fields.pop("salesAssembly", None)
+        return sales_assembly.quote_picks(db, company, fields, selections, previous, confirm=True,
+                                          freeze_at=engineering.timestamp())
     return price_library.quote_picks(db, company, selections, existing)
 
 
@@ -351,20 +360,23 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
         fields["frontDoor"] = "SINGLE" if model == "AE-101" else "DOUBLE"
     fields["doorHinge"] = data.get("doorHinge", before["doorHinge"]) if model == "AE-101" else ""
     need(isinstance(fields["doorHinge"], str), "单开门方向格式无效。")
+    if before.get("mountMaterial") and previous_fields["model"] in ("AE_SINGLE", "AE_DOUBLE"):
+        # The sales form stores single-door handedness on frontDoor, whereas
+        # approved technical packets carry the CAD model and doorHinge.
+        side = fields["doorHinge"]
+        need(model != "AE-101" or side in ("left", "right"), "请先确认单开门的铰链方向。")
+        fields.update(model="AE_SINGLE" if model == "AE-101" else "AE_DOUBLE",
+                      frontDoor={"left": "LEFT_SINGLE", "right": "RIGHT_SINGLE", "": "DOUBLE"}[side],
+                      doorHinge="")
     requested = cabinet.dimensions(data.get("dimensions", before["dimensions"]))
     fields.update({key: format(value, "g") for key, value in requested.items()})
     submitted_stock = stock.requested(db, task["company"], data.get("sheetStock"), before["sheetStock"])
-    if "body" not in submitted_stock:
-        submitted_stock["body"] = before["sheetStock"]["body"]
-    fields["sheetStock"] = submitted_stock
-    body = submitted_stock["body"]
-    fields["material"] = body.get("grade") or stock.CATEGORIES[body["category"]]
-    fields["thickness"] = format(body["thickness"], "g")
+    fields.update(stock.proposal(submitted_stock, before))
     fields["evidence"] = {
         key: mark for key, mark in fields.get("evidence", {}).items()
         if fields.get(key) == previous_fields.get(key)
     }
-    after = cabinet.cabinet_specs(task, fields)
+    after = cabinet.cabinet_specs(task, engineering.specs(fields))
     prior = json.loads(current["payload"]) if current else {
         "assembly": assembly.source_parts(db, task), "parameters": {"holes": []},
     }
@@ -414,7 +426,9 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
             sheet = ae_lockcuts.explicit(db, task["company"], candidate)
             ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior)
             ae_fixings.apply(candidate, sheet, ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings"))))
-            fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
+            fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], previous_fields, fields)
+            if fields.get("mountMaterial"):
+                quote_remarks.set_remark(fields, {}, previous_fields)
         audit.archive(candidate, review_draft)
     candidate["positionPins"] = cabinet.position_pins(data.get("positionPins", prior.get("positionPins", [])))
     diff = differences(before, after, prior, candidate) + diff

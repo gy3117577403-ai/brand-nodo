@@ -180,7 +180,8 @@ async function run() {
     await option("kind", "AE", /^AE$/);
     await page.locator('[data-spec="frontDoor"] [role="combobox"]').click();
     await page.getByRole("option", { name: "双开门", exact: true }).click();
-    await option("material", "SPCC", /SPCC/);
+    await page.locator('[data-spec="mountMaterial"] [role="combobox"]').click();
+    await page.getByRole("option", { name: "冷轧板", exact: true }).click();
     await option("finish", "平光", /平光/);
     for (const [spec, value] of Object.entries(dimensions)) await input(spec).fill(value);
     // Switch before the debounced draft write, then make a distinct edit on the next product.
@@ -194,7 +195,7 @@ async function run() {
     assert.equal(await input("kind").inputValue(), "AE");
     assert.match(await page.locator('[data-spec="frontDoor"] [role="combobox"]').innerText(), /双开门/);
     for (const [spec, value] of Object.entries(dimensions)) assert.equal(await input(spec).inputValue(), value);
-    assert.match(await input("material").inputValue(), /SPCC/);
+    assert.match(await page.locator('[data-spec="mountMaterial"] [role="combobox"]').innerText(), /冷轧板/);
     assert.equal(await input("finish").inputValue(), "平光");
     await choose(1);
     assert.equal(await input("thickness").inputValue(), "2.4");
@@ -321,23 +322,30 @@ async function run() {
     const response = page.waitForResponse(r => r.url() === endpoint && r.request().method() === "PUT");
     await button(page.locator(".sel-page"), "保存选型").click();
     assert((await response).ok());
-    const [draft] = await read();
+    const [draft, ...others] = await read();
     assert.equal(draft.status, "draft");
+    assert.equal(draft.fields.mountMaterial, "cold_rolled");
+    assert.equal(draft.fields.material, "");
     await state(0, "editing", "配置中");
     for (const [key, value] of Object.entries(dimensions)) assert.equal(draft.fields[key], value);
     await progress(0);
     await saved();
-    // The UI above saves a draft. Seed one genuinely confirmed record through the isolated service.
-    const confirmed = await page.request.put(endpoint, { headers: { Origin: origin, "X-NODO-Request": "selection" },
-      data: { revision: draft.revision, fields: draft.fields, status: "confirmed" } });
-    assert(confirmed.ok(), "Fixture confirmation returned " + confirmed.status());
+    const [confirmed] = await Promise.all([
+      page.waitForResponse(r => r.url() === endpoint && r.request().method() === "PUT"),
+      button(page.locator(".sel-page"), "确认选型").click(),
+    ]);
+    assert(confirmed.ok(), "Selection confirmation returned " + confirmed.status());
+    await page.getByRole("tab", { name: "版本记录", exact: true, selected: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("line"), line.key);
+    await page.locator('[data-product-key="' + line.key + '"][aria-pressed="true"]').waitFor();
+    assert.deepEqual((await read()).slice(1), others);
     await page.reload();
     await progress(1);
     await state(0, "confirmed", "已确认");
     await state(1, "editing", "配置中");
     await state(9, "idle", "待配置");
     await shot("mixed");
-    console.log("PASS UI draft save; API-seeded confirmed product, mixed progress and count 1/10");
+    console.log("PASS UI draft save and confirmation, active product preserved, mixed progress and count 1/10");
   }
   try {
     await login();

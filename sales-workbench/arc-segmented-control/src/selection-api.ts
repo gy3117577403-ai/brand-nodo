@@ -35,9 +35,12 @@ export type SpecKey =
   | "baseHeight"
   | "doorHinge"
   | "structure";
+export type MountMaterial = "cold_rolled" | "galvanized" | "stainless";
 export type Specs = Record<SpecKey, string> & {
   series?: string;
   variantCode?: string;
+  mountMaterial?: MountMaterial | "";
+  sheetStock?: Record<string, unknown>;
   accessoryFacePrice?: string;
   accessoryCatalogPriced?: boolean;
   quoteRemark?: string;
@@ -196,6 +199,7 @@ export const previewLineBom = <T>(quote:string,line:string,data:unknown)=>
   request<T>("/quotes/"+quote+"/lines/"+line+"/bom-preview","POST",data);
 export type AssemblyRow = Pick<PricePart, "id" | "code" | "name" | "unit" | "perUnit"> & {
   total: number; kind: ModelKind; linked: boolean;
+  specification?: string;
   modelVersion?: number; ruleVersion?: number; priceVersion?: number;
 };
 export type AssemblyItem = Omit<PricePart, "note"> & { kind: ModelKind; fixed: boolean };
@@ -425,6 +429,7 @@ export type SalesPriceLine = {
   fields: Pick<Specs, "series" | "quantity" | "width" | "height" | "depth" | "material" | "extras"> & {
     model?: string;
     kind?: string;
+    mountMaterial?: Specs["mountMaterial"];
     unit?: string;
     frontDoor?: string;
     doorHinge?: string;

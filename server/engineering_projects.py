@@ -169,6 +169,7 @@ def initial_draft(spec):
         "model": spec["model"], "doorHinge": spec["doorHinge"],
         "dimensions": {key: format(value, "g") for key, value in spec["dimensions"].items()},
         "sheetStock": spec["sheetStock"], "parts": [], "holes": [], "reason": "",
+        **({"mountMaterial": spec["mountMaterial"]} if spec.get("mountMaterial") else {}),
         "hingeSettings": {"hingeTop":57.5, "hingeBottom":57.5, "sides":"installed"},
         "fixingSettings": ae_fixings.trial_settings(),
     }
@@ -337,6 +338,10 @@ def save_draft(db, row, task, data):
     value = clean_draft(data["value"])
     if task is None:
         sync_draft_lifting(db, row, value)
+    elif value is not None:
+        source = engineering.configuration_packet(task)["specs"]
+        if source.get("mountMaterial"):
+            value["mountMaterial"] = value["sheetStock"].get("mount", {}).get("category", source["mountMaterial"])
     draft_base = check_base(data.get("base")) if value is not None else None
     active = active_model(db, row, task)
     current = basis(task, active)
@@ -430,9 +435,8 @@ def start_plate_review(db, row, task, version, exchange):
         return
     original = cabinet.cabinet_specs(task) if task is not None else (cabinet.preview_summary(active) if active else cabinet.cabinet_specs(None,json.loads(row["initial"])))
     sheet = stock.requested(db, row["company"], draft["sheetStock"], original["sheetStock"])
-    sheet.setdefault("body", original["sheetStock"]["body"])
     dims = cabinet.dimensions(draft["dimensions"])
-    specs = {"kind": "cabinet", "model": draft["model"], "sheetStock": sheet,
+    specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, original),
              "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), **dims}
     proposal = cabinet.cabinet_specs(None, specs)
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, [], [],
@@ -606,10 +610,9 @@ def draft_inputs(db, row, task, active, draft):
     if task is None and active:
         orig = cabinet.preview_summary(active)
     sheet = stock.requested(db, row["company"], draft["sheetStock"], orig["sheetStock"])
-    sheet.setdefault("body", orig["sheetStock"]["body"])
     dims = cabinet.dimensions(draft["dimensions"])
-    specs = {"kind": "cabinet", "model": draft["model"],
-             "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), "sheetStock": sheet, **dims}
+    specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, orig),
+             "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), **dims}
     proposal = cabinet.cabinet_specs(None, specs)
     source_parts = assembly.source_parts(db, task) if task is not None else []
     previous = baseline.get("assembly")

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import price_library
 import sales_assembly
+import sales_mount
 from workspace_common import Problem, need, string
 
 
@@ -28,6 +29,18 @@ def positive_field(fields, key, label):
     value = string(fields.get(key), 32)
     need(DECIMAL.fullmatch(value) and Decimal(value) > 0, f"请填写有效的{label}。")
     return Decimal(value)
+
+
+def cabinet_material(fields):
+    """Only an established enclosure material can select a sales face-price tier."""
+    material = string(fields.get("material"), 100).upper()
+    if "mountMaterial" in fields:
+        need(sales_mount.model(fields), "请先选择 AE 门型。")
+        need(sales_mount.family(fields), "请选择安装板材质。")
+        need(material, "箱体材质待定，暂不能计算柜体面价。安装板暂不单独计价。")
+    else:
+        need(material, "请选择材质。")
+    return material
 
 
 def reference_price(records, material, actual):
@@ -141,8 +154,7 @@ def calculate_sales(db, company, checked_rows):
             quantity = positive_field(fields, "quantity", "数量")
             need(quantity == int(quantity), "柜体数量须按台填写正整数。")
             actual = tuple(positive_field(fields, key, label) for key, label in DIMENSIONS)
-            material = string(fields.get("material"), 100).upper()
-            need(material, "请选择材质。")
+            material = cabinet_material(fields)
             base, reference = reference_price(records, material, actual)
             factor = Decimal(str(item["factor"]))
             cabinet_after_discount = money(base * factor)

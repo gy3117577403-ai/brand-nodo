@@ -17,10 +17,10 @@ BOX = "accessory-rate-9101"
 UNMATCHED = "accessory-rate-9102"
 
 
-def seed_assembly(db, company):
+def seed_assembly(db, company, *, stainless=False):
     """Add fictional parts, a scoped technical verdict and its actual match binding."""
-    def add(key, name, code, targets, price="2.00", **extra):
-        metadata = dict(name=name, code=code, specification="普钢配置", unit="件", measure="piece",
+    def add(key, name, code, targets, price="2.00", specification="普钢配置", **extra):
+        metadata = dict(name=name, code=code, specification=specification, unit="件", measure="piece",
                         category="柜内安装", selectable=True, version=1, **extra)
         db.execute("INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) "
                    "VALUES(?,?,?,?,?,'业务价','',1)",
@@ -29,7 +29,11 @@ def seed_assembly(db, company):
                    (company, key, json.dumps(targets)))
 
     for i, part in enumerate(wb.AE_POLICY["parts"], 9200):
-        add(f"auxiliary-rate-{i}", part["name"], part["code"], ["AE"])
+        variant = part["code"] in wb.material_standards.GROUPS
+        add(f"auxiliary-rate-{i}", part["name"], part["code"], ["AE"],
+            specification="普钢配置" if variant or not stainless else "通用")
+        if stainless and variant:
+            add(f"auxiliary-rate-{i+100}", part["name"], part["code"], ["AE"], specification="不锈钢配置")
     add(BOX, "试装资料盒", "JN-ATT-011", ["AE-202"], "12.50",
         modelCode="JN-ATT-011", asset="fixture-a4", mesh=True)
     add(UNMATCHED, "未匹配附件", "FIXTURE-UNMATCHED", ["AE"])
@@ -47,7 +51,9 @@ def match_box(db, company, revision):
                            "test", wb.now())
 
 
-class SalesAssemblyTests(unittest.TestCase):
+class SalesSelectionFixture(unittest.TestCase):
+    stainless = False
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -56,7 +62,7 @@ class SalesAssemblyTests(unittest.TestCase):
         self.db = wb.connect(path)
         self.addCleanup(self.db.close)
         with self.db:
-            seed_assembly(self.db, wb.COMPANY)
+            seed_assembly(self.db, wb.COMPANY, stainless=self.stainless)
             header, files = fixture()
             header["lines"] = header["lines"][:1]
             wb.register(self.db, header, {"p": files["p"]})
@@ -94,6 +100,8 @@ class SalesAssemblyTests(unittest.TestCase):
             wb.material_standards.save(self.db, wb.COMPANY, dict(
                 id=key, revision=0, managementVersion=1, priceVersion=1, rules=[rule]), "test", wb.now())
 
+
+class SalesAssemblyTests(SalesSelectionFixture):
     def test_read_only_preview_scoped_standards_and_sales_permissions(self):
         before = self.db.total_changes
         self.db.principal = SimpleNamespace(role="sales", id=self.db.owner)
@@ -389,6 +397,140 @@ class SalesAssemblyTests(unittest.TestCase):
             wb.copy_product(self.db, QUOTE, self.line(), {})
         removed = self.save(dict(legacy, catalogParts=dict(accessory=[])))
         self.assertFalse(removed["fields"]["catalogParts"]["accessory"])
+
+
+class SalesMountMaterialTests(SalesSelectionFixture):
+    stainless = True
+    choices = {"cold_rolled": ("冷轧板", 9200), "galvanized": ("镀锌板", 9200), "stainless": ("不锈钢板", 9300)}
+    pending = "箱体材质待定，暂不能计算柜体面价。安装板暂不单独计价。"
+
+    def test_all_plate_materials_keep_body_unknown_and_match_the_correct_parts(self):
+        for category, (name, first) in self.choices.items():
+            with self.subTest(category=category):
+                request = dict(self.configured, mountMaterial=category, material="")
+                preview = self.preview(request)
+                self.assertTrue(preview["ready"])
+                self.assertFalse(preview["invalid"])
+                self.assertEqual([p["id"] for p in preview["options"]], [BOX])
+                standard = {r["id"]: (r["perUnit"], r["total"]) for r in preview["standard"]}
+                self.assertEqual(standard, {f"auxiliary-rate-{first}": (6, 12), "auxiliary-rate-9201": (2, 4),
+                                            f"auxiliary-rate-{first+2}": (2, 4)})
+                saved = self.save(request)["fields"]
+                self.assertEqual(saved["mountMaterial"], category)
+                self.assertEqual(saved["sheetStock"], {"mount": {"category": category, "thickness": 2.5}})
+                self.assertEqual((saved["material"], saved["thickness"]), ("", "1.5"))
+                self.assertEqual(saved["salesAssembly"]["standard"], preview["standard"])
+                self.assertEqual([p["id"] for p in saved["catalogParts"]["accessory"]], [BOX])
+                self.assertIn("安装板材质为" + name, saved["quoteRemark"])
+                self.assertNotIn("materialBom", saved)
+
+    def test_missing_body_prevents_only_pricing_even_with_forged_price_basis(self):
+        fields = dict(self.configured, material="SUS316", mountMaterial="galvanized",
+                      sheetStock={"body": {"grade": "SUS316", "category": "stainless", "thickness": 2}})
+        saved = self.save(fields)
+        self.assertEqual(saved["fields"]["material"], "")
+        self.assertNotIn("body", saved["fields"]["sheetStock"])
+        for action in (self.price, self.confirm):
+            with self.assertRaises(Problem) as error:
+                action(fields)
+            self.assertIn(self.pending, error.exception.message)
+        # Omitting the new field cannot downgrade this line to the old pricing contract.
+        for model in ("AE_DOUBLE", " AE_DOUBLE ", "ae_double"):
+            with self.assertRaises(Problem):
+                self.price(dict(self.configured, model=model, series=" AE "))
+        revisions = [dict(key=KEYS[0], revision=saved["revision"])]
+        with self.assertRaises(Problem):
+            wb.mark_quote_generated(self.db, QUOTE, dict(lines=revisions, signature="fake", outputRevision=0))
+        with patch.object(wb.quote_calculation, "calculate") as external, self.assertRaises(Problem):
+            wb.calculate_quote(self.db, QUOTE, dict(lines=[self.payload(fields, factor=1)], coefficients={}))
+        external.assert_not_called()
+        wb.submit(self.db, QUOTE, dict(lines=revisions))
+        packet = json.loads(self.db.execute("SELECT snapshot FROM costing WHERE quote_id=?", (QUOTE,)).fetchone()[0])
+        self.assertEqual(packet["line"]["fields"]["mountMaterial"], "galvanized")
+        self.assertEqual(packet["standardParts"], saved["fields"]["salesAssembly"]["standard"])
+
+    def test_confirmed_body_price_does_not_change_and_only_additions_are_charged(self):
+        original = self.save(self.fields)["fields"]
+        self.assertNotIn("mountMaterial", original)
+        base = self.price(original)["total"]
+        for category in self.choices:
+            with self.subTest(category=category):
+                request = dict(self.configured, material="SUS316", mountMaterial=category)
+                estimate = self.price(request)
+                confirmed = self.confirm(request)
+                self.assertEqual(confirmed["result"], estimate)
+                self.assertAlmostEqual(estimate["total"] - base, 25)
+                self.assertEqual(len(estimate["accessories"]), 1)
+                fields = self.line()["fields"]
+                self.assertEqual(fields["material"], "SECC")
+                self.assertEqual(fields["mountMaterial"], category)
+                duplicate = dict(self.pick, id=fields["salesAssembly"]["standard"][0]["id"])
+                with self.assertRaises(Problem):
+                    self.price(dict(request, catalogParts={"auxiliary": [duplicate]}))
+
+    def test_only_unpriced_legacy_drafts_convert_on_the_first_explicit_plate_save(self):
+        aliases = {"冷轧板": "cold_rolled", "SPCC": "cold_rolled", "SECC": "cold_rolled",
+                   "镀锌板": "galvanized", "SGCC": "galvanized", "不锈钢板": "stainless",
+                   "SUS304": "stainless", "SUS316": "stainless"}
+        for old, category in aliases.items():
+            legacy = dict(self.fields, material=old)
+            previous = dict(self.line(), fields=legacy, status="draft")
+            request = dict(legacy, material="", mountMaterial=category)
+            fields = wb.selection_fields(self.db, QUOTE, previous, request)
+            self.assertEqual((fields["material"], fields["mountMaterial"]), ("", category))
+            priced = wb.selection_fields(self.db, QUOTE, dict(previous, unitPriceCents=12000), request)
+            self.assertEqual(priced["material"], old)
+        prior = self.save(self.fields, "draft")["fields"]
+        self.assertNotIn("mountMaterial", prior)
+        saved = self.save(dict(prior, mountMaterial="cold_rolled", material=""))["fields"]
+        self.assertEqual(saved["material"], "")
+        with self.assertRaises(Problem):
+            self.price(saved)
+
+    def test_plate_merge_preserves_engineering_stock_and_review_lock(self):
+        stock = {"body": dict(grade="SUS304", category="stainless", thickness=1.8),
+                 "door": dict(category="cold_rolled", thickness=2),
+                 "mount": dict(grade="SGCC", category="galvanized", thickness=3)}
+        original = self.save(dict(self.fields, sheetStock=stock))["fields"]
+        request = dict(self.fields, material="", mountMaterial="cold_rolled", sheetStock={})
+        updated = self.save(request)["fields"]
+        self.assertEqual(updated["sheetStock"], dict(stock, mount=dict(category="cold_rolled", thickness=3)))
+        self.assertEqual((updated["material"], updated["thickness"]), ("SUS304", "1.8"))
+        with self.assertRaises(Problem):
+            wb.require_reviewed_configuration(original, updated)
+        with self.assertRaises(Problem):
+            wb.require_reviewed_configuration(updated, dict(updated, mountMaterial="galvanized"))
+        wb.require_reviewed_configuration(updated, updated)
+
+    def test_draft_plate_before_door_and_invalid_choices(self):
+        empty = dict(self.fields, model="", frontDoor="", material="", mountMaterial="")
+        self.assertEqual(self.save(empty, "draft")["fields"]["mountMaterial"], "")
+        mount = self.save(dict(empty, mountMaterial="galvanized"), "draft")["fields"]
+        self.assertEqual(mount["sheetStock"]["mount"]["category"], "galvanized")
+        with self.assertRaises(Problem):
+            self.save(mount)
+        for bad in (None, "steel", "SGCC", [], ""):
+            with self.assertRaises(Problem):
+                self.save(dict(self.fields, material="", mountMaterial=bad))
+        custom = self.save(dict(self.fields, mountMaterial="stainless", quoteRemarkManual=True, quoteRemark="手工备注"))
+        self.assertEqual(custom["fields"]["quoteRemark"], "手工备注")
+
+    def test_incomplete_plate_assembly_is_a_draft_only(self):
+        self.db.execute("UPDATE price_catalog SET archived=1 WHERE id='auxiliary-rate-9300'")
+        legacy = dict(self.fields, material="SUS304")
+        self.assertFalse(self.preview(legacy)["ready"])
+        self.assertFalse(self.confirm(legacy)["result"]["accessories"])
+        self.assertNotIn("salesAssembly", self.line()["fields"])
+        requested = dict(self.fields, material="", mountMaterial="stainless")
+        preview = self.preview(requested)
+        self.assertFalse(preview["ready"])
+        self.assertIn("请先点「保存选型」保留草稿，再联系技术核对。", preview["message"])
+        draft = self.save(requested, "draft")
+        self.assertEqual(draft["status"], "draft")
+        with self.assertRaises(Problem) as error:
+            self.save(requested)
+        self.assertEqual(error.exception.message, preview["message"])
+        self.assertNotIn("salesAssembly", self.line()["fields"])
 
 
 if __name__ == "__main__":

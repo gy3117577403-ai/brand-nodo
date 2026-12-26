@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { partLabels, partTypeLabel } from "./part-labels";
+import { sheetCategories, type SheetCategory } from "./engineering-api";
 import "./quote-detail-tabs.css";
 
 export interface QuoteDetailLine {
@@ -12,6 +13,7 @@ export interface QuoteDetailLine {
   materialName?: string;
   specification?: string;
   material?: string;
+  mountMaterial?: SheetCategory | "";
   unit?: string;
   quantity?: string | number;
   type?: string;
@@ -148,6 +150,11 @@ function quoteSpecification(line: QuoteDetailLine) {
   const material = line.material?.trim();
   // Earlier sales calculations saved cabinet dimensions and the material code together.
   const legacy = specification?.match(/^(\d+(?:\.\d+)? × \d+(?:\.\d+)? × \d+(?:\.\d+)? mm) · (SECC|SUS304|SUS316)$/i);
+  if (line.mountMaterial && sheetCategories[line.mountMaterial]) {
+    const enclosure = material || legacy?.[2];
+    const plate = "安装板 " + sheetCategories[line.mountMaterial];
+    return { specification: legacy?.[1] ?? specification, material: enclosure ? "箱体 " + enclosure + " · " + plate : plate };
+  }
   if (legacy) return { specification: legacy[1], material: material || legacy[2] };
   return { specification, material };
 }

@@ -4,7 +4,7 @@ import { ArrowUpRight, ChevronRight, CircleCheck, FileText } from "lucide-react"
 import { ActionButton } from "./arc/action-button/action-button";
 import { Button } from "./arc/button/button";
 import { Timeline, type TimelineEvent } from "./arc/timeline/timeline";
-import type { EngineeringSummary, EngineeringTask } from "./engineering-api";
+import { sheetCategories, type EngineeringSummary, type EngineeringTask } from "./engineering-api";
 import type { Original } from "./selection-api";
 import { partLabels } from "./part-labels";
 
@@ -86,8 +86,9 @@ export function EngineeringTaskDetail({
   const productUnit = spec.unit || "台";
   const facts = [
     ["柜体尺寸", dimensions],
-    ["材质", spec.material],
-    ["板厚", spec.thickness && spec.thickness + " mm"],
+    [spec.mountMaterial ? "箱体材质" : "材质", spec.material || (spec.mountMaterial ? "待定" : "")],
+    [spec.mountMaterial ? "箱体料厚" : "板厚", spec.thickness && spec.thickness + " mm"],
+    ["安装板材质", spec.mountMaterial && sheetCategories[spec.mountMaterial]],
     ["数量", [spec.quantity, spec.unit].filter(Boolean).join(" ")],
   ].filter(([, value]) => Boolean(value));
   const finish = [spec.finish, spec.color].filter(Boolean).join(" · ");

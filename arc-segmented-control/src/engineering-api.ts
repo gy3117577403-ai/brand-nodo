@@ -54,7 +54,7 @@ export interface EngineeringTask extends EngineeringSummary {
   drawings: Original[];
   supplements: Original[];
   assignedToMe: boolean;
-  specs: Record<SpecKey, string>;
+  specs: Record<SpecKey, string> & { mountMaterial?: SheetCategory };
   materialBom?: import("./bom-data").Sheet;
   parts: Record<"accessory" | "auxiliary" | "standard",
     { code?: string; name: string; specification?: string; version?: string; unit?: string; perUnit: number }[]>;
@@ -98,6 +98,7 @@ export interface CabinetBoard extends SheetChoice {
 }
 
 export interface CabinetSpec {
+  mountMaterial?: SheetCategory;
   dimensions: CabinetDimensions;
   model: CabinetModel;
   doorHinge: DoorHinge;
@@ -251,6 +252,7 @@ export type AssemblyAction = {id:string;type:"remove"|"group"|"quantity"|"replac
 export type AssemblyOptions = {actions?:AssemblyAction[];foam?:boolean;foamRevision?:number;reset?:boolean;restore?:string[]};
 
 export interface CabinetDraft {
+  mountMaterial?: SheetCategory;
   mountUpdates?:Record<string,number>;
   assemblyOptions?:AssemblyOptions;
   model: CabinetModel;

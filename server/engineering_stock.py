@@ -75,6 +75,23 @@ def material(entry):
     return {key: entry[key] for key in ("category", *DETAILS) if key in entry}
 
 
+def proposal(sheets, source):
+    """Project technical board edits without promoting a template to a sales choice."""
+    sheets = dict(sheets)
+    original = source["sheetStock"]
+    body = sheets.setdefault("body", original["body"])
+    result = {"sheetStock": sheets, "material": body.get("grade") or CATEGORIES[body["category"]],
+              "thickness": format(body["thickness"], "g")}
+    if source.get("mountMaterial"):
+        result["mountMaterial"] = sheets.setdefault("mount", original["mount"])["category"]
+        if (source.get("material") == "" and not body.get("id")
+                and material(body) == material(original["body"])):
+            # A gauge-only change does not select an enclosure grade.
+            result["material"] = ""
+            del sheets["body"]
+    return result
+
+
 def cad_parameters(stock):
     materials = {key: material(entry) for key, entry in stock.items() if key in GROUPS}
     gauges = {key: entry["thickness"] for key, entry in stock.items() if key in GROUPS}
@@ -82,6 +99,15 @@ def cad_parameters(stock):
     if parts:
         materials["parts"] = {key: material(entry) for key, entry in parts.items()}
         gauges["parts"] = {key: entry["thickness"] for key, entry in parts.items()}
+    return materials, gauges
+
+
+def model_parameters(spec):
+    materials, gauges = cad_parameters(spec["sheetStock"])
+    if spec.get("mountMaterial") and spec.get("material") == "":
+        # An explicit CAD material would also override the template finish.
+        # Only the enclosure gauge was specified on this sales line.
+        materials.pop("body", None)
     return materials, gauges
 
 

@@ -8,11 +8,12 @@ import mount_editions
 import mount_reviews
 import price_library
 import quote_bom
+import sales_mount
 from workspace_common import Problem, need, string
 
 
 CONFIGURATION = ("kind", "series", "model", "frontDoor", "doorHinge", "width", "height", "depth",
-                 "baseHeight", "material", "thickness", "quantity", "unit")
+                 "baseHeight", "material", "mountMaterial", "thickness", "quantity", "unit")
 NO_MATCH = "该附件未适配当前柜型、开向或规格，或应随主件联动。"
 NOT_SUPPORTED = "该系列暂无已确认的随柜附件适配。"
 
@@ -20,14 +21,16 @@ NOT_SUPPORTED = "该系列暂无已确认的随柜附件适配。"
 def dimensions(fields):
     """Only the private technical query uses engineering model names."""
     model, door = fields.get("model"), fields.get("frontDoor")
-    need(fields.get("kind") == "cabinet" and (fields.get("series") or "AE") == "AE" and
-         model in ("AE_SINGLE", "AE_DOUBLE"), NOT_SUPPORTED)
+    target = sales_mount.model(fields)
+    need(target and model in ("AE_SINGLE", "AE_DOUBLE"), NOT_SUPPORTED)
+    if "mountMaterial" in fields:
+        need(sales_mount.family(fields), "请选择安装板材质，再匹配标配和选配。")
     if model == "AE_SINGLE":
-        need(door in ("LEFT_SINGLE", "RIGHT_SINGLE"), "请确认单门开向。")
-        target, hinge = "AE-101", "left" if door == "LEFT_SINGLE" else "right"
+        hinge = sales_mount.hinge(fields)
+        need(hinge, "请确认单门开向。")
     else:
         need(door == "DOUBLE", "请确认双开门型。")
-        target, hinge = "AE-202", "both"
+        hinge = "both"
     need(not fields.get("doorHinge") or fields["doorHinge"] == hinge, "请核对柜体开向。")
     dims, units = quote_bom.dimensions(dict(fields, model=target, doorHinge=hinge,
                                            material=string(fields.get("material"), 100)))
@@ -60,6 +63,8 @@ class Assembly:
         info = material_catalog.catalog(db, company)
         self.spec = material_standards.parameters(info, dims)
         self.scope = mount_editions.scope_of(self.spec)
+        self.plate = sales_mount.label(fields)
+        self.sheet_stock = fields.get("sheetStock") if "mountMaterial" in fields else None
         self.book = ae_sales.catalogue(db, company)
         self.base = self.compose([])
         self.standard = {r["id"]: r for r in self.base["rows"]}
@@ -71,6 +76,8 @@ class Assembly:
         _, lift, _, _ = ae_sales.prepare_hardware(db, company, items, self.spec)
         ae_sales.selection(items, db, company, self.spec, self.book, lift)
         included = {r["code"] for r in self.standard.values()}
+        if "mountMaterial" in fields:
+            included.add(material_fittings.AE_PROFILE["mountPlateRule"]["code"])
         # An installed engineering approval policy can veto even a geometrically matched model.
         unapproved_lock = getattr(material_standards, "unapproved_lock", None)
         for key, item in items.items():
@@ -91,7 +98,8 @@ class Assembly:
     def compose(self, steps):
         data = dict(spec=self.spec, units=self.units, steps=steps)
         return material_bom.compose(self.db, self.company, "sales", "preview", 0, data, None, False,
-                                    sales_trial=True, sales_assembly=True, assembly_book=self.book)
+                                    sales_trial=True, sales_assembly=True, assembly_book=self.book,
+                                    sheet_stock=self.sheet_stock)
 
     def approved(self, key, version):
         item = self.options.get(key)
@@ -107,6 +115,10 @@ class Assembly:
 
     def check(self, selected):
         """Test the entire installation, including implicit companions and exclusive groups."""
+        if self.plate and (not self.base["rows"] or self.base["warnings"]):
+            details = " ".join(self.base["warnings"][:2])
+            raise Problem(422, f"安装板选用{self.plate}，暂未匹配到完整标配。{details}"
+                               "请先点「保存选型」保留草稿，再联系技术核对。")
         need(not self.base["warnings"], " ".join(self.base["warnings"][:3]))
         if not selected:
             return self.base
@@ -199,12 +211,13 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
     if not copying and all((fields.get(k, prior.get(k)) or "") == (prior.get(k) or "") for k in CONFIGURATION):
         original = {p["id"]: p for p in parts(saved)}
         matches = all(p == original.get(p["id"]) for p in selected)
-        if matches and len(selected) == len(original) and (confirmed or prior.get("salesAssembly")):
+        if matches and len(selected) == len(original) and (
+                prior.get("salesAssembly") or confirmed and "mountMaterial" not in fields):
             # No backfilling of historical confirmations and no change to a frozen calculation.
             if prior.get("salesAssembly") and freeze_at:
                 fields["salesAssembly"] = prior["salesAssembly"]
             return picks
-        if selected and matches and not any(p.get("assemblyScope") for p in selected):
+        if selected and matches and "mountMaterial" not in fields and not any(p.get("assemblyScope") for p in selected):
             # Existing, pre-matching drafts can still be edited or have old picks removed.
             return picks
     if not selected and (not freeze_at or fields.get("model") not in ("AE_SINGLE", "AE_DOUBLE")):
@@ -213,7 +226,7 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
         assembly = assembly or Assembly(db, company, fields)
         sheet = assembly.check(selected)
     except Problem:
-        if selected:
+        if selected or "mountMaterial" in fields:
             raise
         # A price-only cabinet can still be quoted, but incomplete rules never certify a standard.
         return picks
@@ -262,5 +275,5 @@ def preview(db, company, fields, raw, prior):
             except Problem as error:
                 invalid.append(dict(id=pick["id"], reason=error.message))
     options = list(assembly.choices(valid))
-    return dict(ready=True, message="" if options else "当前规格暂无可添加的已适配附件。",
+    return dict(ready=True, message="" if options else "当前规格没有可增配的附件，已列出的标配无需另加。",
                 standard=rows_for_display(sheet, {p["id"] for p in valid}), options=options, invalid=invalid)

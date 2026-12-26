@@ -519,6 +519,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     };
     setDraft({
       model: initial.model, doorHinge: initial.doorHinge, sheetStock: { ...initial.sheetStock },
+      mountMaterial: source.mountMaterial,
       dimensions: { width: String(initial.dimensions.width), height: String(initial.dimensions.height),
         depth: String(initial.dimensions.depth) },
       fitReview:(returned??current)?.fitReview,
@@ -845,6 +846,12 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) >= 1 && Number(value) <= 10000)));
   const incomplete = badDimensions || (draft?.model === "AE-101" && !draft.doorHinge);
 
+  const bodyStock = (visibleDraft ?? spec)?.sheetStock.body;
+  const templateBody = task?.specs?.mountMaterial && !task.specs.material && !bodyStock?.id && !bodyStock?.grade &&
+    bodyStock?.category === source?.sheetStock.body?.category;
+  const displayBoards = templateBody ? boardRows.map(board => board.group === "body" && !board.override
+    ? { ...board, name: board.name + "（预览）", materialSource: "原图模板，箱体材质待定" }
+    : board) : boardRows;
   const originalBom=selected?.materialBom ?? (!historicalRevision ? task?.materialBom : undefined);
   const frozenBom=useMemo(()=>originalBom&&selected?.fitFindings?{...originalBom,fitFindings:selected.fitFindings}:originalBom,[originalBom,selected?.fitFindings]);
   const library=useRef<PriceRecord[]>([]);
@@ -1276,10 +1283,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             </div> : <div className="eng-config-stock">
               {editing && draft && <Button variant="secondary" size="sm" onClick={event => {
                 const body = draft.sheetStock.body;
-                const wrap = boardRows.find(board => board.key === "wrap");
+                const wrap = displayBoards.find(board => board.key === "wrap");
                 if (wrap) setStockDetail({ board: { ...wrap, ...body, name: "箱体分组" }, key: "body", opener: event.currentTarget });
               }}>调整箱体用料</Button>}
-              <CabinetBoardList boards={boardRows} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
+              <CabinetBoardList boards={displayBoards} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
             </div>}
 
           </section>
@@ -1451,7 +1458,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       onCloseFocus={event => { event.preventDefault(); stockDetail.opener.focus({ preventScroll: true }); }}
       restore={draft?.sheetStock[stockDetail.key] && stockDetail.key !== "body" ? () => {
         const sheetStock = { ...draft.sheetStock };
-        delete sheetStock[stockDetail.key];
+        if (stockDetail.key === "mount" && source?.mountMaterial && source.sheetStock.mount) {
+          sheetStock.mount = source.sheetStock.mount;
+        } else {
+          delete sheetStock[stockDetail.key];
+        }
         edit({ sheetStock });
         setStockDetail(null);
       } : undefined}

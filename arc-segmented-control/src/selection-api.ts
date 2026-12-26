@@ -1,7 +1,7 @@
 import { upload } from "./work-progress";
 import type { SalesDraft } from "./quote-intake-store";
 import type { QuoteParts } from "./price-library-api";
-import type { CabinetStock, EngineeringSummary } from "./engineering-api";
+import type { CabinetStock, EngineeringSummary, SheetCategory } from "./engineering-api";
 
 export interface Original {
   id: string;
@@ -38,6 +38,7 @@ export type SpecKey =
   | "structure";
 export type Specs = Record<SpecKey, string> & {
   series?: string;
+  mountMaterial?: SheetCategory | "";
   variantCode?: string;
   quoteRemark?: string;
   quoteRemarkManual?: boolean;

@@ -2,6 +2,7 @@
 
 import re
 
+import sales_mount
 from remark_rules.quote_configuration_remark import build_configuration_remark
 from workspace_common import need, string
 
@@ -32,6 +33,10 @@ def configuration_remark(fields):
     }
     thickness = fields.get("thickness", "").strip()
     config["body_thickness_mm"] = re.sub(r"\s*mm$", "", thickness, flags=re.I)
+    plate = sales_mount.label(fields)
+    if plate:
+        config["installation_plate_material"] = plate
+        config["installation_plate_thickness_mm"] = (fields.get("sheetStock") or {}).get("mount", {}).get("thickness")
     chosen = fields.get("catalogParts", {})
     parts = [*fields.get("extras", []), *chosen.get("accessory", []), *chosen.get("auxiliary", [])]
     # Only pass saved technical clauses to the formatter, never pricing, internal
@@ -41,7 +46,7 @@ def configuration_remark(fields):
         for clause in re.split(r"[。，,；;\n]", fields.get(field, ""))
         if clause.strip() and not re.search(r"付款|税率|含税|未税|运费|金额|报价|成本|单价|折扣", clause)
     )
-    return build_configuration_remark({
+    remark = build_configuration_remark({
         "product_family": "AE",
         "material_code": material, "scheme2_selected_material": MATERIALS.get(material, material),
         "scheme2_selected_surface": "不喷塑" if fields.get("finish") == "无" else fields.get("finish"),
@@ -53,6 +58,10 @@ def configuration_remark(fields):
             for part in parts if part.get("name")
         ],
     })
+    # A structural plate carries no extra billable quantity. Preserve explicit accessory rows.
+    if plate and not any(part.get("name") == "安装板" for part in parts):
+        remark += f"安装板材质为{plate}。"
+    return remark
 
 
 def set_remark(fields, incoming, previous):

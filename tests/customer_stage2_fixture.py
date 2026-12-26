@@ -126,7 +126,10 @@ def folder_fixture(db, temp):
 def seed_costing_inbox(db, actors, password, folder):
     """Exercise the real team inbox without submitting the sales drafts opened by the browser."""
     from selection_fixture import drawing, fixture
+    from test_sales_assembly import seed_assembly
 
+    seed_assembly(db, wb.COMPANY, stainless=True)
+    plates = ("cold_rolled", "galvanized", "stainless")
     team = actors["crm-lead"].team
     db.execute("""INSERT INTO office_accounts(id,username,name,role,team,temporary,salt,password_hash)
                   VALUES(?,?,?,'costing',?,0,?,?)""",
@@ -144,9 +147,14 @@ def seed_costing_inbox(db, actors, password, folder):
             header["lines"].append(dict(template, key=str(uuid.uuid4()), number=i, name=f"核算试件-{i:02d}",
                                         files=[dict(name=name, part=part)]))
         quote = wb.register(db, header, parts)
-        for line in quote["lines"]:
+        for index, line in enumerate(quote["lines"]):
+            fields = dict(line["fields"], kind="sheet")
+            if index < len(plates):
+                fields = dict(kind="cabinet", series="AE", model="AE_DOUBLE", frontDoor="DOUBLE",
+                              width="1000", height="800", depth="300", thickness="1.5", finish="平光",
+                              quantity="1", unit="台", material="", mountMaterial=plates[index])
             wb.save_line(db, quote["id"], line["key"], dict(status="confirmed", revision=line["revision"],
-                                                            fields=dict(line["fields"], kind="sheet")))
+                         fields=fields))
         wb.submit(db, quote["id"], dict(lines=[dict(key=line["key"], revision=line["revision"] + 1)
                                                for line in quote["lines"]]))
 
@@ -171,7 +179,11 @@ def run():
                 seed_costing_inbox(db, actors, password, env["NODO_DRAWING_FOLDER"])
             if "--assembly" in sys.argv:
                 from quote_assembly_fixture import seed_sales_assembly
-                seed_sales_assembly(db, Path(temp))
+                seed_sales_assembly(db, Path(temp), with_rules="--missing-rules" not in sys.argv)
+            elif "--folder" in sys.argv:
+                # This flow confirms a saved AE configuration after testing drawing recovery.
+                from test_sales_assembly import seed_assembly
+                seed_assembly(db, wb.COMPANY, stainless=True)
             if "--recycle" in sys.argv or "--link" in sys.argv or "--picker" in sys.argv:
                 seed_batch(db, link="--link" in sys.argv)
             if "--link" in sys.argv:

@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from pathlib import PurePath
 
 import quote_bom
+import sales_mount
 from price_library import LEGACY_PART_LABELS
 from workspace_common import drawing_point, encoded, need, string, uid
 
@@ -215,7 +216,14 @@ def touch_line(db, qid, lid, at):
 def specs(fields):
     keys = ("kind", "model", "quantity", "unit", "width", "depth", "height", "baseHeight",
             "structure", "material", "thickness", "finish", "color", "requirements", "drawingNo", "doorHinge")
-    return {**{key: fields.get(key, "") for key in keys}, "sheetStock": fields.get("sheetStock", {})}
+    result = {**{key: fields.get(key, "") for key in keys}, "sheetStock": fields.get("sheetStock", {})}
+    if sales_mount.family(fields):
+        # Translate only in the engineering packet. Sales keeps its series,
+        # single-door direction and pricing identity on the original line.
+        result.update(model=sales_mount.model(fields), doorHinge=sales_mount.hinge(fields),
+                      mountMaterial=fields["mountMaterial"])
+        sales_mount.apply(result)
+    return result
 
 
 def parts(fields, standard):
@@ -243,8 +251,9 @@ def send(db, company, doc, line, data, standard):
     need(line["status"] == "confirmed", "请先确认本明细的选型。", 409)
     fields = line["fields"]
     quote_bom.require_handoff(fields)
-    if fields.get("model", "").strip().upper() == "AE-101":
-        need(fields.get("doorHinge") in ("left", "right"), "请销售确认单开门的铰链方向后再交接。", 409)
+    configuration = specs(fields)
+    if configuration["model"].strip().upper() == "AE-101":
+        need(configuration["doorHinge"] in ("left", "right"), "请销售确认单开门的铰链方向后再交接。", 409)
     previous = latest(db, doc["id"], line["key"])
     if previous and previous["state"] != "superseded":
         need(previous["input_revision"] == version, "当前资料已经交接，请刷新查看。", 409)
@@ -267,7 +276,7 @@ def send(db, company, doc, line, data, standard):
     packet = {
         "quoteCode": doc["code"], "lineNumber": line["number"], "name": line["name"], "customer": doc["customer"],
         "salesperson": doc["owner"], "due": due, "request": note,
-        "specs": specs(line["fields"]), "parts": parts(line["fields"], standard),
+        "specs": configuration, "parts": parts(line["fields"], standard),
         "original": original, "drawings": originals,
     }
     if fields.get("materialBom"):

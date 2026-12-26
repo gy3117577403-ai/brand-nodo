@@ -14,6 +14,7 @@ import {
   type SpecKey,
 } from "./selection-api";
 import { labels } from "./selection-specs";
+import { sheetCategories } from "./engineering-api";
 import { BomSnapshot } from "./bom-snapshot";
 import { QuotePartsList } from "./quote-materials";
 import { modelKinds } from "./price-library-api";
@@ -83,11 +84,15 @@ function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
               <p>原需求 {r.line.quantity} {r.line.unit}，选型数量 {r.line.fields.quantity} {r.line.fields.unit}</p>
             )}
             <dl>
+              {r.line.fields.mountMaterial && <div>
+                <dt>安装板材质</dt>
+                <dd>{sheetCategories[r.line.fields.mountMaterial]}</dd>
+              </div>}
               {(Object.keys(labels) as SpecKey[])
                 .filter((k) => r.line.fields[k])
                 .map((k) => (
                   <div key={k}>
-                    <dt>{labels[k]}</dt>
+                    <dt>{k === "material" && r.line.fields.mountMaterial ? "箱体材质" : labels[k]}</dt>
                     <dd>{k === "kind" ? kindNames[r.line.fields.kind] : r.line.fields[k]}</dd>
                   </div>
                 ))}

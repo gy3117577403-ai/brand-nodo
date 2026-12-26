@@ -2,7 +2,7 @@ import { registerAccountSwitchDraft } from "./preview-account-drafts";
 import { useSelectionBackup, useQuoteReadRetry } from "./draft-recovery";
 import { QuoteFeedback, showQuoteToast } from "./quote-toast";
 import { workspaceLogin } from "./preview-account-switch";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
@@ -25,6 +25,7 @@ import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizabl
 import { DrawingViewer } from "./selection-drawing";
 import { SpecForm, DimensionOrigins, labels, findIssue, cabinetDoorFields, doorOptionLabel, doorValue,
   hasCombinedDoorField, withCabinetUnit, dimensionKeys, isDimensionField, formatSelectionDimensions } from "./selection-specs";
+import { draftMountFields, isSalesAE, mountLabel } from "./selection-mount-material";
 import { FitStudio } from "./fitting-studio";
 import { isAE, type TrialItem } from "./fitting-layout";
 import { modelKinds } from "./price-library-api";
@@ -155,6 +156,14 @@ function quotePricingGroup(fields: Specs) {
   return fields.kind === "accessory" ? "ACCESSORY" : mergedSeries(quoteProductSeries(fields));
 }
 
+function detailMaterial(fields: Specs, fallback = fields.material) {
+  return {
+    materialName: fields.kind === "cabinet" ? "柜体" : undefined,
+    material: fields.mountMaterial === undefined ? fallback : fields.material,
+    mountMaterial: fields.mountMaterial,
+  };
+}
+
 function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
   if (fields.kind === "accessory") {
     const catalogParts = Object.fromEntries((["accessory", "auxiliary"] as const).flatMap(kind => {
@@ -176,7 +185,8 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
     material: fields.material,
     extras: fields.extras,
     model: fields.model,
-    ...(fields.kind === "cabinet" && modelKinds.some(kind => fields.catalogParts?.[kind]?.length) ? {
+    ...(isSalesAE(fields) && fields.mountMaterial !== undefined ? { mountMaterial: fields.mountMaterial } : {}),
+    ...(fields.kind === "cabinet" && (fields.mountMaterial !== undefined || modelKinds.some(kind => fields.catalogParts?.[kind]?.length)) ? {
       kind: fields.kind, frontDoor: fields.frontDoor, doorHinge: fields.doorHinge,
       baseHeight: fields.baseHeight, thickness: fields.thickness, unit: fields.unit,
     } : {}),
@@ -194,7 +204,7 @@ function matchesLegacyAttachmentSignature(signature: string, lines: SalesPriceLi
   // Only unchanged pre-assembly sheets omitted these six cabinet fields. Never send
   // this shorter shape to pricing or use it to validate a live calculation.
   if (!lines.some(line => line.fields.kind === "cabinet") || saved.some(({ fields }) =>
-    fields.salesAssembly || fields.materialBom || isBound(fields) ||
+    fields.mountMaterial !== undefined || fields.salesAssembly || fields.materialBom || isBound(fields) ||
     modelKinds.some(kind => fields.catalogParts?.[kind]?.some(part => "assemblyScope" in part)))) return false;
   return signature === quoteSalesSignature(lines.map(line => {
     if (line.fields.kind !== "cabinet") return line;
@@ -479,6 +489,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   }, [approved, calculation, discountScope, doc, id]);
 
   const selectedLine = doc?.lines.find((item) => item.key === key);
+  const migrated = useMemo(() => doc && !readOnly ? draftMountFields(doc, edits) : new Map<string, Specs>(),
+    [doc, edits, readOnly]);
   const [technicalCostingOpen, setTechnicalCostingOpen] = useState(Boolean(openTechnicalCostingInitially));
   useEffect(() => {
     if (!selectedLine) {
@@ -552,15 +564,17 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const line = selectedLine;
   const locked = readOnly || awaitingReview || (line.status === "submitted" && !revising);
   const buffer = locked ? undefined : edits[line.key];
-  const savedFields = buffer?.fields || line.fields;
+  const savedFields = migrated.get(line.key) ?? buffer?.fields ?? line.fields;
   function selectionFields(item: SelectionLine) {
     if (readOnly || awaitingReview || (item.status === "submitted" && !revising)) return item.fields;
     const pending = edits[item.key]?.fields;
-    if (pending) return withCabinetUnit(pending);
-    const fields = withCabinetUnit(item.fields);
+    const fields = withCabinetUnit(migrated.get(item.key) ?? pending ?? item.fields);
+    if (pending) return fields;
     return fields.kind === "accessory" || fields.thickness?.trim() ? fields : { ...fields, thickness: "1.5" };
   }
   const f = selectionFields(line);
+  const mountSelection = isSalesAE(f) && f.mountMaterial !== undefined;
+  const pendingEnclosure = mountSelection && !f.material.trim();
   const unitPrice = buffer?.unitPrice ?? (line.unitPriceCents === undefined ? "" : (line.unitPriceCents / 100).toFixed(2));
   const unitPriceCents = priceInCents(unitPrice);
   const drawingLine = doc.lines.find(item => item.key === drawingTarget && (revising || item.status !== "submitted"));
@@ -684,8 +698,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     const finalLine = approved?.lines.find(row => row.lineId === item.key);
     if (finalLine) return {
       id: item.key, number: item.number, name: finalLine.name, specification: finalLine.specification,
-      materialName: item.fields.kind === "cabinet" ? "柜体" : undefined,
-      material: item.fields.material, unit: finalLine.unit, quantity: finalLine.quantity,
+      ...detailMaterial(item.fields), unit: finalLine.unit, quantity: finalLine.quantity,
       type: item.fields.kind === "accessory" ? "独立附件" : undefined,
       unitPrice: finalLine.unitPriceCents / 100, amount: finalLine.amountCents / 100, discountFactor,
     };
@@ -698,15 +711,15 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       specification: cabinetSize && priced.specification === sizes.map(Number).join(" × ") + " mm"
         ? cabinetSize : priced.specification,
       discountFactor: item.fields.kind === "accessory" && priced.discount === false ? 1 : discountFactor,
-      materialName: item.fields.kind === "cabinet" ? "柜体" : undefined };
+      ...detailMaterial(fields, priced.material) };
     const quantity = Number(item.fields.quantity);
     const pendingPrice = revising ? edits[item.key]?.unitPrice : undefined;
     const price = aeOnly ? undefined : pendingPrice === undefined
       ? outputEdits?.[item.key]?.unitPriceCents ?? item.unitPriceCents : priceInCents(pendingPrice);
     return {
-      id: item.key, number: item.number, name: item.name, materialName: fields.kind === "cabinet" ? "柜体" : undefined,
+      id: item.key, number: item.number, name: item.name, ...detailMaterial(fields, fields.material || item.material),
       specification: fields.kind === "accessory" ? fields.model : cabinetSize ?? (sizes.every(Boolean) ? sizes.join(" × ") + " mm" : undefined),
-      material: fields.material || item.material, unit: fields.unit || item.unit,
+      unit: fields.unit || item.unit,
       quantity: fields.quantity || item.quantity, type: fields.kind === "accessory" ? "独立附件"
         : productDiscountType(fields, item.name)?.label, discountFactor,
       unitPrice: price === undefined ? undefined : price / 100,
@@ -815,8 +828,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     setProblem(field);
     setWorkspaceTab("configuration");
     if (compact) setSide("spec");
+    const control = field === "material" && isSalesAE(selectionFields(item)) ? "mountMaterial" : field;
     requestAnimationFrame(() => section.current?.querySelector<HTMLElement>(
-      '[data-spec~="' + field + '"] :is(input, textarea, button[role="combobox"])',
+      '[data-spec~="' + control + '"] :is(input, textarea, button[role="combobox"])',
     )?.focus());
   }
 
@@ -1260,6 +1274,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           revising ? "修改已保存。"
             : status === "draft"
             ? draftSavedMessage
+            : pendingEnclosure ? "选型已确认，可交技术核对。"
             : isAE(f.model) ? "明细已确认，可交核算岗。" : "明细已确认，可在「报价」页签提交核算。",
         );
         afterSave?.();
@@ -1445,8 +1460,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     const value = key === "kind" ? seriesLabel(f) || kindNames[f.kind]
       : key === "frontDoor" || key === "rearDoor" ? doorOptionLabel(combinedDoor ? doorValue(f) : f[key], combinedDoor) : f[key];
     return <div key={key} data-spec={key}>
-      <dt>{label}</dt>
-      <dd>{value || "—"}{" "}
+      <dt>{key === "material" && mountSelection ? "箱体材质" : label}</dt>
+      <dd>{value || (key === "material" && pendingEnclosure ? "待定" : "—")}{" "}
         {f.evidence[key] && <button aria-label={"查看" + label + "依据"} onClick={() => highlight(key)}>
           <MapPin size={13} />
         </button>}
@@ -1502,7 +1517,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
                 .map(savedSelectionRow)}
             </dl>
             {f.kind === "cabinet" && <section className="sel-surface-fields" aria-label="材质 / 表面处理 / 颜色">
-              <dl>{cabinetSurfaceFields.map(savedSelectionRow)}</dl>
+              <dl>{mountSelection && <div data-spec="mountMaterial"><dt>安装板材质</dt>
+                <dd>{mountLabel(f.mountMaterial) || "待选"}</dd></div>}
+                {cabinetSurfaceFields.map(savedSelectionRow)}</dl>
             </section>}
             {f.kind === "cabinet" && <section className="sel-surface-fields" aria-label="门型">
               {!combinedDoor && <h3>门型</h3>}
@@ -1513,7 +1530,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           <fieldset disabled={busy}>
             <SpecForm
               fields={f}
-              savedFields={line.fields}
+              savedFields={!buffer ? savedFields : line.fields}
               productKey={line.key}
               onChange={v=>edit(onCabinetChanged(f,v))}
               readOnly={false}
@@ -1538,8 +1555,12 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           onAddStandalone={canAddStandaloneAccessory ? addStandaloneAccessory : undefined}
           onChange={locked || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
         {!locked && !revising && !approved && <div className="sel-save-actions">
-          <Button className="quote-primary-action" type="button" size="sm" variant="primary"
-            disabled={!buffer || busy} onClick={() => store("draft", () => openWorkspaceTab("coefficients"))}>保存选型</Button>
+          <Button className={pendingEnclosure ? undefined : "quote-primary-action"} type="button" size="sm"
+            variant={pendingEnclosure ? "secondary" : "primary"} disabled={!buffer || busy}
+            onClick={() => store("draft", pendingEnclosure ? undefined : () => openWorkspaceTab("coefficients"))}>保存选型</Button>
+          {pendingEnclosure && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
+            disabled={busy || (!buffer && line.status === "confirmed")}
+            onClick={() => store("confirmed", () => openWorkspaceTab("versions"))}>确认选型</Button>}
         </div>}
           </TabsContent>
           <TabsContent value="coefficients" className="sales-quote-side-panel" forceMount hidden={workspaceTab !== "coefficients"}>

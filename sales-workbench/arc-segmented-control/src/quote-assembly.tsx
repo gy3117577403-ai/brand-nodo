@@ -8,6 +8,7 @@ import { Input } from "./arc/input/input";
 import { materialsChanged } from "./material-management";
 import { amount, modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
 import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type Specs } from "./selection-api";
+import { mountLabel } from "./selection-mount-material";
 import { showQuoteToast } from "./quote-toast";
 import "./quote-assembly.css";
 
@@ -24,18 +25,22 @@ type Props = {
 
 function missingConfiguration(fields: Specs) {
   const { series, model, frontDoor, width, height, depth, material, thickness, quantity } = fields;
-  if (!fields.kind || (!series && !model)) return "选择产品系列后可核对随柜附件。";
+  if (!fields.kind || (!series && !model)) return "请先选择产品系列。";
   if ((series && series !== "AE") || (model && !["AE_SINGLE", "AE_DOUBLE"].includes(model))) {
     return "该系列暂未提供已适配的随柜附件。";
   }
   const need = [];
-  if (![width, height, depth].every(value => Number(value) > 0)) need.push("宽、高、深");
+  if (!(Number(width) > 0)) need.push("宽");
+  if (!(Number(height) > 0)) need.push("高");
+  if (!(Number(depth) > 0)) need.push("深");
   if (frontDoor === "SINGLE" || (!frontDoor && model === "AE_SINGLE")) need.push("单门开向");
   else if (!model || !frontDoor) need.push("门型");
-  if (!material) need.push("材质");
-  if (!(Number(thickness) > 0)) need.push("料厚");
+  if (!material || fields.mountMaterial !== undefined) {
+    if (!mountLabel(fields.mountMaterial)) need.push("安装板材质");
+  }
+  if (!(Number(thickness) > 0)) need.push("箱体料厚");
   if (!(Number(quantity) > 0)) need.push("选型数量");
-  return need.length ? "补充" + need.join("、") + "后自动匹配标配和选配。" : "";
+  return need.length ? "请补充" + need.join("、") + "，系统将自动匹配附件。" : "";
 }
 
 function useAssembly({ context, fields, revision, onChange }: Props) {
@@ -48,7 +53,7 @@ function useAssembly({ context, fields, revision, onChange }: Props) {
   const keyFor = (parts?: QuoteParts) => !hint && onChange && quote && line ? JSON.stringify([
     quote, line, revision, fields.kind, fields.series, fields.model, fields.frontDoor, fields.rearDoor,
     fields.doorHinge, fields.width, fields.height, fields.depth, fields.baseHeight, fields.thickness,
-    fields.quantity, fields.unit, fields.material, parts, attempt,
+    fields.quantity, fields.unit, fields.material, fields.mountMaterial, parts, attempt,
   ]) : "";
   const key = keyFor(fields.catalogParts);
   useEffect(() => {
@@ -234,25 +239,25 @@ export function QuoteAssembly(props: Props) {
         onClick={() => { returnTo.current = entry.current; setChoice({}); }}><Plus size={14} aria-hidden />添加附件</Button>}
     </div>
     {!onChange && !snapshot && <p className="assembly-hint">历史选型未记录标配明细。</p>}
-    {message && <p className="assembly-hint" role="status">{message}</p>}
+    {message && !data?.ready && <p className="assembly-hint" role="status">{message}</p>}
     {selected.length > 0 && onChange && !loading && !data?.ready &&
       <p className="assembly-hint">原选配已保留，适配情况待核对。</p>}
     {error && <div className="assembly-retry">
       <p role="alert">{error}</p><Button type="button" size="sm" variant="ghost" onClick={retry}>重试匹配</Button>
     </div>}
     {(snapshot || data?.ready) && <div className="assembly-standard"><Accordion defaultOpen={standards.length > 4 ? -1 : 0} items={[{
-      title: <span>标配 {standards.length} 项 <small>{snapshot ? "确认时的标配" : "已含在柜体内"}</small></span>,
+      title: <span>标配 {standards.length} 项 <small>{snapshot ? "确认时的标配" : "已含，不重复计价"}</small></span>,
       content: standards.length ? <>
         <div className="assembly-row-labels">每台　/　整单</div>
         <ul aria-label="标配清单">{standards.map(item => <li key={item.id}>
-          <span title={item.code}>{item.name}{item.linked && <small>联动</small>}</span>
+          <span title={[item.code, item.specification].filter(Boolean).join(" · ")}>{item.name}{item.linked && <small>联动</small>}</span>
           <Amounts part={item} total={item.total} />
         </li>)}</ul>
       </> : <p>当前配置暂无标配。</p>,
     }]} /></div>}
     {(selected.length > 0 || data?.ready) && <div className="assembly-selected">
       <div className="assembly-heading">
-        <strong>选配 {selected.length} 项</strong><small>按增配用量另计</small>
+        <strong>选配 {selected.length} 项</strong><small>只按选配用量另计</small>
       </div>
       {selected.length ? <>
         <div className="assembly-row-labels">每台　/　整单</div>
@@ -260,7 +265,9 @@ export function QuoteAssembly(props: Props) {
           const reason = invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : "");
           const quantities = <Amounts part={part} total={usage(part.perUnit, fields.quantity)} />;
           return <li key={part.id} data-invalid={reason ? true : undefined}>
-            <span title={part.code}>{part.name}</span>
+            <span title={part.code}>{part.name}
+              {part.price != null && part.basis === "业务价" && <small>{amount(part.price)} / {part.unit}</small>}
+            </span>
             {canPick && !reason ? <button className="assembly-adjust" type="button" aria-label={"调整" + part.name}
               onClick={event => { returnTo.current = event.currentTarget; setChoice({ initial: part }); }}>{quantities}</button> : quantities}
             {onChange && <button type="button" disabled={disabled} className="price-remove" aria-label={"移除" + part.name}
@@ -268,7 +275,7 @@ export function QuoteAssembly(props: Props) {
             {reason && <small role="alert">待处理 · {reason}</small>}
           </li>;
         })}</ul>
-      </> : <p className="assembly-hint">{options.length ? "尚未添加选配。" : "当前配置暂无已适配的选配件。"}</p>}
+      </> : <p className="assembly-hint">{options.length ? "尚未添加选配。" : message || "当前配置暂无已适配的选配件。"}</p>}
     </div>}
     {onStandalone && <div className="assembly-independent">
       <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onStandalone}>
@@ -278,7 +285,7 @@ export function QuoteAssembly(props: Props) {
     </div>}
     <Dialog open={Boolean(choice)} onOpenChange={open => { if (!open) cancel(); }}>
       <DialogContent title={choice?.initial ? "调整附件" : "添加附件"} className="arc-workbench-theme assembly-picker-dialog"
-        description="仅显示技术已确认适配当前柜体的选配件。" closeLabel="关闭附件选择"
+        description="仅显示技术已确认的适配件。标配已含，选配按用量另计。" closeLabel="关闭附件选择"
         onCloseAutoFocus={event => {
           event.preventDefault();
           const button = returnTo.current;
