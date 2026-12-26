@@ -1,0 +1,9 @@
+--- a/server/workbench.py
++++ b/server/workbench.py
+@@ -136,4 +136,6 @@
+     "/sales-workbench/arc-segmented-control/dist/project-scope.css",
+     "/sales-workbench/arc-segmented-control/dist/quote-excel.js",
++    "/sales-workbench/arc-segmented-control/dist/knowledge.js",
++    "/sales-workbench/arc-segmented-control/dist/knowledge.css",
+     "/sales-workbench/templates/company-quote.xlsx",
+     "/sales-workbench/templates/company-quote.pdf",

@@ -1,0 +1,36 @@
+--- a/sales-workbench/project-workbench.html
++++ b/sales-workbench/project-workbench.html
+@@ -2304,4 +2304,6 @@
+   <script src="/order-fulfillment.js?v=invoice-after-first-shipment"></script>
+   <script src="/order-work.js?v=reschedule-table"></script>
++  <link id="knowledge-styles" rel="stylesheet" media="not all" href="/sales-workbench/arc-segmented-control/dist/knowledge.css?v=prices204">
++  <script src="/sales-workbench/arc-segmented-control/dist/knowledge.js?v=prices204"></script>
+   <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=invoice-after-first-shipment"></script>
+   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
+@@ -7320,4 +7322,5 @@
+         viewLink("自制件库", "projects", { view: "prices", library: "accessory" }),
+         viewLink("采购件库", "projects", { view: "prices", library: "auxiliary" }),
++        viewLink("辅材库", "projects", { view: "prices", library: "supplies" }),
+         viewLink("板料价格", "quote", { view: "prices", library: "sheet" }),
+         viewLink("喷涂价格", "quote", { view: "prices", library: "coating" }),
+@@ -7856,12 +7859,6 @@
+       } else if (onPrices) {
+         document.title = "价格库 · NODO";
+-        renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, library =>
+-          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library }))), salesWorkbench ? () => ({
+-            quotes: salesWorkbench.sentQuoteHistory,
+-            pending: !salesWorkbench.recordsLoaded,
+-            unavailable: salesWorkbench.quoteServiceUnavailable,
+-            quoteHref: quote => salesRecordUrl(quote).href,
+-            formatAmount
+-          }) : undefined);
++        renderPrices ??= window.NodoKnowledge.mountPriceLibrary(priceView.page, library =>
++          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library }))), Boolean(salesWorkbench));
+       } else if (onCustomers) {
+         document.title = "客户档案 · NODO";
+@@ -8025,4 +8022,5 @@
+       if (openNewOrder) void salesWorkbench.openNewOrder();
+       if (openNewContract) renderContractAction.openContract();
++      byId("knowledge-styles").media = onPrices ? "all" : "not all";
+       renderPrices?.(onPrices, route.get("library"));
+       renderTemplates?.(onTemplates, route.get("template"), route.get("preview") === "1", invoiceLibrary);
