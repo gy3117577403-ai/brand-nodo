@@ -44,7 +44,7 @@ export function solidVolume(root:Object3D){
 // Drawing-defined stock for the catalogued versions. An explicit material or
 // later revision wins. A lock option labelled "steel" describes compatibility.
 function drawingMetal(code:string,version?:number|null){
-  if(version!==1&&!(version===2&&(code==="FJ.A4"||code==="FJ.AE.1UMB")))return "";
+  if(version!==1&&!(version===2&&["FJ.A4","FJ.AE.1UMB","FJ.AE.ATZJ1"].includes(code)))return "";
   if(/^JN-ATT-01[01]$/.test(code))return "碳钢";
   if(/^JN-ATT-01[01]-SS$/.test(code))return "不锈钢板 · SUS304";
   if(code==="FJ.AE.DHJQB.50")return "不锈钢板";
@@ -58,7 +58,7 @@ export function catalogMeasure(row:CatalogItem,parts:Part[]):Measure{
   const material=values.length>1?"":stockName(row.code,row.modelVersion,
     row.material||values[0]||drawingMetal(row.code,row.modelVersion));
   const box=/^JN-ATT-01[01](-SS)?$/.test(row.code)&&row.modelVersion===1;
-  const gauge=gauges(parts.map(x=>x.thickness))??(box?"0.8 mm":
+  const gauge=gauges(parts.map(x=>x.thickness))??(box?"0.8 mm":row.code==="FJ.AE.ATZJ1"&&row.modelVersion===2?"1.5 mm":
     row.code==="JN-ATT-026"&&row.modelVersion===1||row.code==="FJ.AE.1UMB"&&row.modelVersion===2?"2 mm":undefined);
   // Only these four known STEP revisions have confirmed solid volumes and
   // stock. A valid preview mesh alone is not evidence of the part's mass.

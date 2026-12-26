@@ -1,6 +1,6 @@
 import type { AssemblyAction,AssemblyOptions,CabinetDraft } from "./engineering-api";
 import type {BomRow,Sheet} from "./bom-data";
-import {defaultFixing,syncPanelRemoval} from "./fixing-layout";
+import {defaultFixing,syncCrossRemoval} from "./fixing-layout";
 import {defaults,stock,switchesLock,withLock} from "./panel-layout";
 import {getSpec} from "./fitting-layout";
 import {followerFamilies} from "./ae-linkage";
@@ -87,7 +87,7 @@ export function editRow(d:CabinetDraft,row:BomRow,op:AssemblyAction):Partial<Cab
       d.parts.filter(p=>p!==explicit&&!(row.code===inner.codes.leaf&&innerCodes.includes(p.code)));
     // Direct toggles and list edits both preview this patch before it reaches
     // the draft. An empty window list still belongs to an installed base.
-    return row.code===outfitCodes.base||row.code===outfitCodes.cover?syncPlinth(d,{parts}):syncPanelRemoval(d,{parts});
+    return row.code===outfitCodes.base||row.code===outfitCodes.cover?syncPlinth(d,{parts}):syncCrossRemoval(d,{parts});
   }
   const opts=d.assemblyOptions,existing=opts?.actions?.find(a=>a.id===row.id||a.target===row.id);
   const action=existing?.type==="replace"&&op.type==="quantity"?{...existing,qty:op.qty}:

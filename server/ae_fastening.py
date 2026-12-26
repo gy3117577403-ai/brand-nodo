@@ -49,16 +49,12 @@ def options(raw):
 
 def retained(fixing, rows):
     """Remove stale locations and approvals after the source component is removed."""
-    panel = ae_crossbars.PANEL
     saved = fixing.get("crossbars", {})
-    if panel in saved:
-        qty = int(next((r["perUnit"] for r in rows if not r.get("depth") and r.get("code") == panel), 0))
-        if not qty or qty < len(saved[panel]):
-            positions = dict(saved)
-            if qty:
-                positions[panel] = saved[panel][:qty]
-            else:
-                positions.pop(panel)
+    if saved:
+        counts = {r["code"]: int(r["perUnit"]) for r in rows
+                  if not r.get("depth") and r.get("code") in ae_crossbars.CODES}
+        positions = {code: locations[:counts[code]] for code, locations in saved.items() if code in counts}
+        if positions != saved:
             fixing = dict(fixing, crossbars=positions)
     core = fixing.get("structure", {})
     cfg = core.get("fastening")

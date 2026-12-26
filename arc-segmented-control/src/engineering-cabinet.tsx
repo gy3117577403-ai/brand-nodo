@@ -14,7 +14,7 @@ import {loadModelCatalog} from "./fitting-data";
 import {installedTrialIds} from "./door-lock-policy";
 import type {Sheet} from "./bom-data";
 import {CutDialog} from "./ae-cut-dialog";
-import {liftingParts,panelCount,resizePanels,syncPanelRemoval,trialFixings,wallCodes} from "./fixing-layout";
+import {liftingParts,panelCount,resizePanels,syncCrossRemoval,trialFixings,wallCodes} from "./fixing-layout";
 import {appendInner,hasInnerPanel,innerBlankMesh,innerBoard,innerPatterns,mirrorInner,rebaseInner} from "./inner-openings";
 import {inner as innerProfile} from "./inner-door-layout";
 import {activeHoles,defaultReview} from "./hole-policy";
@@ -491,7 +491,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   function edit(patch: Partial<CabinetDraft>) {
     setDraft(previous=>{
       if(!previous)return previous;
-      const next={...previous,...syncPanelRemoval(previous,local?syncPlinth(previous,patch):patch)};
+      const next={...previous,...syncCrossRemoval(previous,local?syncPlinth(previous,patch):patch)};
       if(local&&(patch.parts||patch.dimensions)&&isAE(next.model))
         next.parts=liftingParts(next.parts,next.dimensions.depth);
       if(local&&patch.parts&&next.fixingSettings?.wallDirection&&!next.parts.some(p=>wallCodes.includes(p.code))){

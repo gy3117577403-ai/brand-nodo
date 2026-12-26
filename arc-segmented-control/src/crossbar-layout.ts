@@ -9,8 +9,10 @@ import type {PriceRecord} from "./price-library-api";
 export const cross=profile.crossbars;
 export const crossCodes=[cross.panel,cross.bracket];
 export const crossName=(code:string)=>code===cross.panel?"1U 面板":"凹凸支架 1";
-export const crossShape=(code:string)=>code===cross.panel?cross.panelShape:cross.bracketShape;
-const crossVersion=(code:string,version?:number|null)=>version===1||code===cross.panel&&version===cross.panelLayout.version;
+const rearBracket=(code:string,version?:number|null)=>code===cross.bracket&&version===cross.bracketLayout.version;
+export const crossShape=(code:string,version?:number|null)=>code===cross.panel?cross.panelShape:
+  rearBracket(code,version)?cross.bracketLayout.shape:cross.bracketShape;
+const crossVersion=(code:string,version?:number|null)=>version===1||code===cross.panel&&version===cross.panelLayout.version||rearBracket(code,version);
 export const crossModel=(m:PriceRecord)=>crossCodes.includes(m.code)&&m.modelCode===m.code&&crossVersion(m.code,m.version)&&!m.fitting?.revision;
 export const crossAvailable=(m:PriceRecord,s:Spec)=>crossModel(m)&&m.selectable!==false&&!!m.meshUrl&&m.applicable!==false&&
   !!m.targets?.some(t=>[s.model,"AE","*"].includes(t));
@@ -22,8 +24,8 @@ export function crossPoints(x:number,y:number,z:number):Size[]{
 
 export type CrossPosition={lift:number;offset:number;support?:number};
 export type CrossSettings=Record<string,CrossPosition[]>;
-export type CrossEntry={id:string;code:string;position:CrossPosition;automatic?:boolean};
-export type CrossPart={item:string;code:string;index:number;name:string;position:CrossPosition;centre:Size;
+export type CrossEntry={id:string;code:string;modelVersion?:number;position:CrossPosition;automatic?:boolean};
+export type CrossPart={item:string;code:string;modelVersion?:number;index:number;name:string;position:CrossPosition;centre:Size;
   size:Size;bounds:Bounds;supports?:Bounds[];points:Size[];gauge:number;issue:string};
 export type CrossLimits={left:number;right:number;front:number;rear:number;bottom:number;top:number};
 export type CrossPlan={version:number;limits:CrossLimits;parts:CrossPart[];kits?:{name:string;perUnit:number;unit:string}[];issues:string[]};
@@ -39,11 +41,15 @@ export function panelRows(s:Spec,qty=panelCount(s.model,s.height)??1,saved:Cross
     position:saved[i]??panelPosition(s,i),automatic:!saved[i]}));
 }
 
-// Reserve the panel rows before fitting any free bracket, just as in the BOM.
-// Stored positions and rows moved by the user are never displaced.
+// Reserve the first drawn bracket and all panel or manually positioned rows
+// before finding a free height for any additional bracket, as in the BOM.
 export function seatBrackets(s:Spec,entries:CrossEntry[]):CrossEntry[]{
-  const free=(e:CrossEntry)=>e.code===cross.bracket&&e.automatic;
-  const used=entries.filter(e=>!free(e)).map(e=>e.position.lift);
+  const layout=cross.bracketLayout;
+  const first=entries.find(e=>e.code===cross.bracket);
+  const scheduled=layout.heights.includes(s.height)&&first?.modelVersion===layout.version;
+  const offset=scheduled?mm(s.depth-layout.rear-(cross.front+mm(s.depth-cross.rear))/2):0;
+  const automatic=(e:CrossEntry)=>e.code===cross.bracket&&e.automatic;
+  const used=entries.filter(e=>!automatic(e)).map(e=>e.position.lift);
   const room=s.height/2-(s.frameGauge??1.5)-cross.height/2;
   function lift(){
     for(const step of [cross.spacing,cross.height])for(let n=0;n<=2*cross.limit;n++){
@@ -52,16 +58,17 @@ export function seatBrackets(s:Spec,entries:CrossEntry[]):CrossEntry[]{
     return 0;
   }
   return entries.map(e=>{
-    if(!free(e))return e;
-    const z=lift();
+    if(!automatic(e))return e;
+    const z=scheduled&&e===first?mm(layout.bottom-s.height/2):lift();
     used.push(z);
-    return {...e,position:{...e.position,lift:z}};
+    return {...e,position:{...e.position,lift:z,offset:rearBracket(e.code,e.modelVersion)?offset:e.position.offset}};
   });
 }
 
-export function resizePanelRows(entries:CrossEntry[],old:Spec,s:Spec){
+export function resizeCrossRows(entries:CrossEntry[],old:Spec,s:Spec){
   const panels=entries.filter(e=>e.code===cross.panel);
-  if(!panels.length||!panels.every(e=>e.automatic))return entries;
+  if(!panels.length||!panels.every(e=>e.automatic))
+    return entries.some(e=>e.automatic&&rearBracket(e.code,e.modelVersion))?seatBrackets(s,entries):entries;
   const qty=panels.length===panelCount(old.model,old.height)?panelCount(s.model,s.height)??panels.length:panels.length;
   return seatBrackets(s,[...panelRows(s,qty,[],panels),...entries.filter(e=>e.code!==cross.panel)]);
 }
@@ -88,8 +95,8 @@ export function planCrossbars(s:Spec,entries:CrossEntry[],other?:FixingPlan):Cro
     top:mm(s.height-(other?.top??s.frameGauge??1.5)),front:cross.front,rear:mm(s.depth-cross.rear)};
   const counts:Record<string,number>={},parts:CrossPart[]=[];
   const a=cross.width/2,b=cross.height/2;
-  for(const {id,code,position} of entries){
-    const form=crossShape(code),i=counts[code]??0;
+  for(const {id,code,position,modelVersion} of entries){
+    const form=crossShape(code,modelVersion),i=counts[code]??0;
     counts[code]=i+1;
     const x=mm(s.width/2),y=mm(depthCentre(limits)+position.offset),z=mm(s.height/2+position.lift);
     const bounds=[x-a,y+form.min-form.ear,z-b,x+a,y+form.max-form.ear,z+b].map(mm) as Bounds;
@@ -106,14 +113,14 @@ export function planCrossbars(s:Spec,entries:CrossEntry[],other?:FixingPlan):Cro
       q.issue||="同排只能安装一件，请拉开排距";
       issue||="同排只能安装一件，请拉开排距";
     }
-    parts.push({item:id,code,index:i,name:crossName(code),position,centre:[x,y,z],points:crossPoints(x,y,z),
+    parts.push({item:id,code,...(rearBracket(code,modelVersion)?{modelVersion}:{}),index:i,name:crossName(code),position,centre:[x,y,z],points:crossPoints(x,y,z),
       bounds,...(supports?{supports}:{}),size:[cross.width,cross.height,mm(form.max-form.min)],gauge:form.gauge,issue});
   }
   return {version:1,parts,limits,issues:parts.filter(p=>p.issue).map(p=>p.name+" · "+p.issue)};
 }
 
 export function moveCrossbar(p:CrossPart,plan:CrossPlan,s:Spec,up:number,along:number,snap:boolean,version?:number|null){
-  const form=crossShape(p.code),env=plan.limits;
+  const form=crossShape(p.code,p.modelVersion??version),env=plan.limits;
   const clamp=(v:number,lo:number,hi:number)=>mm(lo>hi?0:Math.min(hi,Math.max(lo,v)));
   const h=s.height/2-cross.height/2;
   const mid=depthCentre(env);
@@ -170,7 +177,7 @@ export function crossSteps(sheet:Sheet,records:PriceRecord[],entries:CrossEntry[
 }
 
 // Only a newly added row can search for a free height. A copy retains the seating depth.
-export function newCrossPosition(s:Spec,plan:CrossPlan,code:string,seed:CrossPosition,copy=false){
+export function newCrossPosition(s:Spec,plan:CrossPlan,code:string,seed:CrossPosition,copy=false,version?:number|null){
   const {bottom,top}=plan.limits,mid=s.height/2;
   const lifts=[seed.lift];
   for(let i=1;i<=plan.parts.length+1;i++){
@@ -184,7 +191,7 @@ export function newCrossPosition(s:Spec,plan:CrossPlan,code:string,seed:CrossPos
   if(lift===undefined)return;
   const pos={...seed,lift:mm(lift),offset:seed.offset};
   if(copy)return pos;
-  const form=crossShape(code),d=depthCentre(plan.limits),{front,rear}=plan.limits;
+  const form=crossShape(code,version),d=depthCentre(plan.limits),{front,rear}=plan.limits;
   const lo=front-d+form.ear-form.min,hi=rear-d+form.ear-form.max;
   return {...pos,offset:lo>hi?0:mm(Math.max(lo,Math.min(hi,pos.offset)))};
 }

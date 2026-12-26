@@ -1,4 +1,4 @@
-import {syncPanelRemoval,trialFixings,type WallDirection} from "./fixing-layout";
+import {syncCrossRemoval,trialFixings,type WallDirection} from "./fixing-layout";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {Focus, RotateCcw, Eye, AlertTriangle} from "lucide-react";
 import {planAssembly, assemblySide, type Plan} from "./assembly-layout";
@@ -501,7 +501,7 @@ async function check(input:TestInput,signal:AbortSignal) {
       change.fixingSettings=withBaseSize(draft.fixingSettings??trialFixings(),baseChoice(pref.value));
   }
   if(entry.plinth||draft.fixingSettings?.outfit?.windows)change=syncPlinth(draft,change,pref?.kind==="cover"?String(pref.value):undefined);
-  change=syncPanelRemoval(draft,change);
+  change=syncCrossRemoval(draft,change);
   const after={...draft,...change};
   const [sheet,prior]=await Promise.all([previewAssembly(project,after,signal),
     entry.roofMode==="compare"?previewAssembly(project,draft,signal):undefined]);
@@ -658,7 +658,8 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
   const positions=mounted.map(m=>m.hardware==="ring"&&mounted.length===1&&Math.abs(m.x-plan.spec.width/2)<0.01
     ?"柜顶居中":assemblySide(m));
   const panels=mounted.flatMap(m=>m.crossbar?.code===cross.panel&&m.material.version===cross.panelLayout.version?[m.crossbar]:[]);
-  const rear=panels.map(m=>mm(plan.spec.depth-m.centre[1]));
+  const brackets=mounted.flatMap(m=>m.crossbar?.code===cross.bracket&&m.material.version===cross.bracketLayout.version?[m.crossbar]:[]);
+  const rear=[...panels,...brackets].map(m=>mm(plan.spec.depth-m.centre[1]));
   return <>
     {!!changes.length&&<div className="cp-delta"><strong>{problems.length?"拟变更":isLock(p.code)?"应用后变更 · 门板选配":"应用后变更"}</strong>
       {changes.map((t,i)=><div key={i} className={t.startsWith("移除")?"cp-warn":""}>{t}</div>)}</div>}
@@ -670,8 +671,9 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
         <p>锁芯距门底　{mounted.map(m=>Number(m.y.toFixed(2))).join(" / ")} mm</p>}
       <p>距锁边　{Number((mounted[0].hand==="right"?mounted[0].x:plan.spec.width-5-mounted[0].x).toFixed(2))} mm</p>
     </>}
-    {panels.length>0?<>
-      <p>各排中心距柜顶　{panels.map(m=>mm(plan.spec.height-m.centre[2])).join("、")} mm</p>
+    {rear.length>0?<>
+      {brackets.length>0?<p>向柜后内凹 · 中心距柜底　{brackets.map(m=>mm(m.centre[2])).join("、")} mm</p>:
+        <p>各排中心距柜顶　{panels.map(m=>mm(plan.spec.height-m.centre[2])).join("、")} mm</p>}
       <p>安装面距背板　{rear.every(n=>n===rear[0])?rear[0]:rear.join("、")} mm</p>
       {panels.some(m=>m.position.support)&&<p>支承回边　{panels.map(m=>m.position.support||"—").join("、")} mm</p>}
     </>:!!mounted.length&&<p>安装位置　{[...new Set(positions)].join("、")}</p>}
