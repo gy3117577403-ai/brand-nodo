@@ -28,12 +28,13 @@ export type MaterialCatalog = {
 };
 export type PriceBasis = "参考价" | "业务价" | "试算参考价";
 
-export type CostBinding = { rule: number; material?: string };
+export type CostBinding = { rule: number; material?: string; cabinet?: Record<string, number> };
 export type CostStep = { label: string; expression: string; unit: string; tokens: (number | string)[] };
 export type CostLibrary = {
   materials: { code: string; density: number; price: number; spray: number }[];
   rules: {
     id: number; name: string; group: string; series: string; unit: string;
+    references?: { model: string; dims: Record<string, number>; sale: string; unit: string; row: number }[];
     dimensions: string[]; defaults: Record<string, number>; steps: CostStep[];
   }[];
 };

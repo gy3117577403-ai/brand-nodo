@@ -132,9 +132,9 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
     const binding = item.costRule;
     if (library && binding) {
       const rule = library.rules.find(r => r.id === binding.rule);
-      const sample = Object.entries(rule?.defaults ?? {}).map(([key, n]) => key + " " + n + " mm").join(" · ");
+      const sample = Object.entries(binding.cabinet ?? rule?.defaults ?? {}).map(([key, n]) => key + " " + n + " mm").join(" · ");
       return <div className="cost-actions">
-        {sample && <small>示例{sample}</small>}
+        {sample && <small>{binding.cabinet ? "柜体" : "示例"}{sample}</small>}
         <button type="button" className="price-table-link cost-link"
           onClick={e => { e.stopPropagation(); setTrial(binding); }}>
           {item.price == null ? "按尺寸试算" : "查看公式"}
