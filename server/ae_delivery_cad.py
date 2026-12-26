@@ -28,16 +28,32 @@ def scene_for(work, request):
     result = work/"placements.json"
     run([node,script,work.parent/"request.json",result],work)
     scene = read(result)
+    panels = (request["materialBom"].get("structurePlan") or {}).get("panels") or {}
+    scene["placements"].extend(reference_placements(scene["extras"], panels))
+    return scene
+
+
+def reference_placements(objects, panels):
     # Keep schematic control groups separate. They never create a second priced SKU.
+    filters = {}
+    for i, vent in enumerate(panels.get("config", {}).get("vents", ())):
+        row = vent.get("filterRow")
+        if (row in ("top", "bottom") and vent.get("face") in ("left", "right")
+                and vent.get("model") == 2 and vent.get("kit") == "pair"):
+            side = "左" if (vent["face"] == "left") != bool(panels.get("mirror")) else "右"
+            filters[f"v{i}"] = side + ("上" if row == "top" else "下") + " 9803+1238（示意）"
     extras={}
-    for obj in scene["extras"]:
+    for obj in objects:
         extras.setdefault(str(obj["tag"]),[]).append(obj["solid"])
     for tag, solids in extras.items():
         low=[min(p[i] for s in solids for p in s["vertices"]) for i in range(3)]
         high=[max(p[i] for s in solids for p in s["vertices"]) for i in range(3)]
-        scene["placements"].append(dict(item="@reference",id="aux/"+tag,type="aux",solids=solids,
-            point=[(x+y)/2 for x,y in zip(low,high)],side=tag))
-    return scene
+        placement = dict(item="@reference",id="aux/"+tag,type="aux",solids=solids,
+            point=[(x+y)/2 for x,y in zip(low,high)],side=tag)
+        if tag in filters:
+            # The open-door projection rotates unassigned fittings with the leaf.
+            placement.update(face="body", side=filters[tag])
+        yield placement
 
 
 def source_drawings(request,row):

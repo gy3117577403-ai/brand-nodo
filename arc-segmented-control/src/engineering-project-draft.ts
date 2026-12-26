@@ -54,7 +54,13 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
     if(!before||!next||nextBase)history.current=emptyHistory();
     else if(!replay){
       const keys=(Object.keys(next) as (keyof CabinetDraft)[]).filter(k=>before[k]!==next[k]);
-      const field=keys.length===1&&["dimensions","lockRules","hingeSettings","reason","fixingSettings"].includes(keys[0])
+      // A filter swap, committed offset or removal is already one complete
+      // action. Never merge it with the next click as if it were typing.
+      const oldVents=before.fixingSettings?.structure?.panels?.vents;
+      const vents=next.fixingSettings?.structure?.panels?.vents;
+      const filterEdit=oldVents!==vents&&(oldVents?.some((v,i)=>v.filterRow&&vents?.[i]!==v)||
+        vents?.some((v,i)=>v.filterRow&&oldVents?.[i]!==v));
+      const field=!filterEdit&&keys.length===1&&["dimensions","lockRules","hingeSettings","reason","fixingSettings"].includes(keys[0])
         ?keys[0]+(keys[0]==="dimensions"?Object.keys(next.dimensions).filter(k=>before.dimensions[k as keyof CabinetDraft["dimensions"]]!==next.dimensions[k as keyof CabinetDraft["dimensions"]]).join():""):"";
       const now=performance.now();
       if(!field||field!==h.field||now-h.time>460){

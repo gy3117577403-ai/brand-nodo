@@ -5,6 +5,7 @@ import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {Button} from "./arc/button/button";
 import {previewAssembly,type CabinetDraft} from "./engineering-api";
 import {defaultFixing} from "./fixing-layout";
+import {changeFilter} from "./cabinet-filters";
 import {editConflict} from "./assembly-guard";
 import {setBraces,toggleFoam} from "./assembly-relations";
 import {lockVariantPatch} from "./purchase-selection";
@@ -46,6 +47,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
   const deleting=type==="detach"||type==="lifter"||action.type==="stay"&&!action.restore||type==="remove"||type==="noLock"||type==="vent"||type==="foam"&&foam;
   const removal=type==="remove"&&!!row&&isLock(row.code);
   const alt=type==="replace"?action.alternatives:undefined;
+  const ventRemoval=action.type==="vent"?changeFilter(d,{type:"delete",index:action.index},sheet):undefined;
   function plan():Partial<CabinetDraft>|undefined{
     switch(action.type){
       case "detach":return action.patch;
@@ -70,13 +72,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
         return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),
           ...(keepInner?{innerDoor:hand}:{}),structure:{...structure,controls}}};
       }
-      case "vent":{
-        const core=sheet.structurePlan!;
-        const settings=core.panels!.config;
-        const panels={...settings,vents:settings.vents.filter((_,i)=>i!==action.index),approved:undefined};
-        return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),
-          structure:{...core.config,panels}}};
-      }
+      case "vent":return ventRemoval?.error?undefined:ventRemoval?.patch;
       case "stock":return lockPatch(sheet,d,"stock");
       case "foam":return toggleFoam(d,!foam);
       case "brace":return setBraces(d,sheet,true);
@@ -107,7 +103,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
   const result=preview?.key===key?preview:undefined;
   const after=result?.sheet,delta=after?difference(sheet,after):[];
   const stayConflict=action.type==="stay"&&action.restore&&sheet.fixingPlan?.innerDoor?"请先移除内门组件，再恢复门限位器。":"";
-  const problem=stayConflict||result?.error||result?.conflict;
+  const problem=stayConflict||ventRemoval?.error||result?.error||result?.conflict;
   const risk=(deleting&&(after?.warnings[0]||after?.hingePlan?.issue))||after?.lockPlan?.find(l=>l.issue)?.issue||
     (after?.lockPlan?.some(l=>l.check&&!l.confirmed)?"双门小方锁须由技术岗逐把核对锁舌搭接。":"")||
     after?.structurePlan?.panels?.issues[0]||

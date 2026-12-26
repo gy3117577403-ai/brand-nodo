@@ -16,6 +16,7 @@ import {foamId} from "./cabinet-foam";
 import {isBottomId} from "./cabinet-entry-standard";
 import {initialUnits,selectionLimits,type CabinetEntry,type PickProject} from "./cabinet-selection";
 import {changeControl} from "./cabinet-controls";
+import {changeFilter,type FilterAction} from "./cabinet-filters";
 import {useCabinetCheck,type Change,type TestInput} from "./cabinet-selection-check";
 import {previewAssembly} from "./engineering-api";
 import {errorText} from "./standard-config";
@@ -111,5 +112,16 @@ export function useDirectChoice(source:DirectSource|undefined,sheet:Sheet|undefi
       else report({draft:source.draft,message:"锁型已变化，请重新选择。"});
     }catch(err){report({draft:source.draft,message:errorText(err)});}
   }
-  return {toggle,changeLock,busy:current?.id,message:issue&&issue.draft===source?.draft?issue.message:"",clear:()=>report(undefined)};
+  function setFilter(action:FilterAction){
+    if(!source||operation||disabled)return;
+    const {draft}=source;
+    report(undefined);
+    const {patch,error}=changeFilter(draft,action,sheet);
+    if(error){report({draft,message:error});return;}
+    if(!patch.fixingSettings)return;
+    // A removal must still work after a resize has made the current fit invalid.
+    if(action.type==="disable"||action.type==="remove")source.apply(patch);
+    else if(sheet)run({id:"filter-9803",sheet,source,patch});
+  }
+  return {toggle,changeLock,setFilter,busy:current?.id,message:issue&&issue.draft===source?.draft?issue.message:"",clear:()=>report(undefined)};
 }

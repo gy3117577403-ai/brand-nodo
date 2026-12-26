@@ -684,6 +684,48 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual(out["structurePlan"]["panels"]["drive"],work["drive"])
         self.assertEqual(self.project(key)["activeRevision"],1)
 
+    def test_side_filter_draft_repositions_removes_and_submits_only_reviewed_cuts(self):
+        from test_quote_bom import library
+        from test_ae_lockcuts import enable_models
+        from test_ae_panels import config,side_filters,work
+        key,view,draft=self.local_archive()
+        library(self.server.db_path)
+        with self.db:
+            enable_models(self.db)
+        draft["fixingSettings"]=config(vents=side_filters(height=700))
+        saved=self.project(key,"/draft",{**view["workingDraft"],"value":draft})
+        loaded=self.project(key)["workingDraft"]["value"]
+        p=loaded["fixingSettings"]["structure"]["panels"]
+        self.assertEqual([v["filterRow"] for v in p["vents"]],["top","bottom"])
+        initial=work(self.project(key,"/assembly",loaded))
+        self.assertEqual(len(initial["holes"]),10)
+        self.assertEqual(len(initial["pending"]),2)
+        p["approved"]=initial["check"]
+        top,bottom=p["vents"]
+        p["vents"]=[dict(top,face="right",x=50,z=75)]
+        moved=work(self.project(key,"/assembly",loaded))
+        self.assertEqual(moved["pending"],["9803 · 1"])
+        self.assertEqual((moved["groups"][0]["face"],moved["groups"][0]["at"]),("right",[140,525]))
+        self.assertEqual(len(moved["holes"]),5)
+        p["vents"]=[]
+        removed=work(self.project(key,"/assembly",loaded))
+        self.assertEqual((removed["groups"],removed["holes"],removed["pending"]),([],[],[]))
+        p["vents"]=[top,bottom]
+        restored=work(self.project(key,"/assembly",loaded))
+        self.assertEqual(restored["holes"],initial["holes"])
+        self.assertFalse(restored["pending"])
+        saved=self.project(key,"/draft",{**saved,"value":loaded})
+        review=self.project(key,"/generate",{"version":saved["version"]})["saveDecision"]
+        with patch("engineering_opening_jobs.launch") as launch:
+            result=self.project(key,"/generate",{"version":saved["version"],"confirmation":review["confirmation"]})
+        out=result["workingPreview"]
+        self.assertEqual(out["holes"],[])
+        row=next(r for r in wb.engineering_cabinet.previews(self.db,key,workspace=True) if r["revision"]==out["revision"])
+        self.assertEqual(launch.call_args.args[-1],row["payload"])
+        params=json.loads(row["payload"])["parameters"]
+        self.assertEqual([h for h in params["holes"] if h["id"] in params["fixingHoleIds"]],initial["holes"])
+        self.assertEqual(self.project(key)["activeRevision"],1)
+
     def test_live_assembly_uses_unsaved_dimensions_without_writing_or_submitting(self):
         from test_quote_bom import library
         library(self.server.db_path)
