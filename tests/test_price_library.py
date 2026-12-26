@@ -66,6 +66,26 @@ class PriceCatalogTest(unittest.TestCase):
             prices.update_price(self.db, "nodo", key, change)
             self.assertIsNone(read().get("salesPrice"))
 
+    def test_cost_rule_requires_exact_identity_and_visible_costs(self):
+        def catalog(kind="accessory", role="admin", **kwargs):
+            return prices.directory(self.db, "nodo", kind, role, self.root, None, office=True, **kwargs)
+
+        item = catalog()["items"][0]
+        identity = [item.get(k) for k in ("code", "name", "specification", "unit", "material")]
+        binding = dict(identity=identity, selection=dict(rule=1))
+        payload = dict(bindings={item["id"]: binding}, rules=[dict(id=1)])
+        self.db.execute("INSERT INTO material_cost_library VALUES(?,?)", ("nodo", json.dumps(payload)))
+        result = catalog()
+        self.assertEqual(result["items"][0]["costRule"], binding["selection"])
+        self.assertNotIn("bindings", result["costLibrary"])
+        for restricted in (catalog("auxiliary"), catalog(role="engineering"),
+                           catalog(picking={"series": "AE"}), catalog(quote="Q", line="L")):
+            self.assertNotIn("costLibrary", restricted)
+            self.assertFalse(any("costRule" in row for row in restricted["items"]))
+        identity[2] = "不同规格"
+        self.db.execute("UPDATE material_cost_library SET payload=?", (json.dumps(payload),))
+        self.assertNotIn("costRule", catalog()["items"][0])
+
     def test_first_category_is_scoped_and_preserves_price(self):
         for kind in ("accessory", "auxiliary"):
             key = kind + "-rate-1"

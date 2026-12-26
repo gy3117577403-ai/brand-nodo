@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS price_catalog(
  PRIMARY KEY(company,id)
 );
 CREATE INDEX IF NOT EXISTS price_catalog_kind ON price_catalog(company,kind);
+CREATE TABLE IF NOT EXISTS material_cost_library(
+ company TEXT PRIMARY KEY, payload TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS material_first_categories(
  company TEXT NOT NULL, item TEXT NOT NULL, identity TEXT NOT NULL, category TEXT NOT NULL,
  PRIMARY KEY(company,item), FOREIGN KEY(company,item) REFERENCES price_catalog(company,id) ON DELETE CASCADE
@@ -338,6 +341,18 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
                 item.pop("salesPrice", None)
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
                           canManage=manager and not ctx)
+        if kind == "accessory" and not ctx and not scoped and not (office and role == "engineering"):
+            saved = db.execute("SELECT payload FROM material_cost_library WHERE company=?", (company,)).fetchone()
+            if saved:
+                library = json.loads(saved[0])
+                bindings = library.pop("bindings")
+                for item in rows:
+                    binding = bindings.get(item["id"])
+                    if binding and binding["identity"] == [
+                        item.get(k) for k in ("code", "name", "specification", "unit", "material")
+                    ]:
+                        item["costRule"] = binding["selection"]
+                management["costLibrary"] = library
     if office and kind in MODEL_KINDS and (role == "engineering" or (role == "sales" and scoped)):
         for item in rows:
             hide_prices(item)

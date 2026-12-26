@@ -28,7 +28,18 @@ export type MaterialCatalog = {
 };
 export type PriceBasis = "参考价" | "业务价" | "试算参考价";
 
+export type CostBinding = { rule: number; material?: string };
+export type CostStep = { label: string; expression: string; unit: string; tokens: (number | string)[] };
+export type CostLibrary = {
+  materials: { code: string; density: number; price: number; spray: number }[];
+  rules: {
+    id: number; name: string; group: string; series: string; unit: string;
+    dimensions: string[]; defaults: Record<string, number>; steps: CostStep[];
+  }[];
+};
+
 export type PriceRecord = {
+  costRule?: CostBinding;
   firstCategory?: string | null;
   aePick?:boolean; assemblyCount?:number|null;
   id: string;
@@ -73,6 +84,7 @@ export type PriceRecord = {
 };
 
 export type PriceList = {
+  costLibrary?: CostLibrary;
   items: PriceRecord[];
   configured: boolean;
   canMaintain: boolean;

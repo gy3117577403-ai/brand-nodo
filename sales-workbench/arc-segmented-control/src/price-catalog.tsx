@@ -1,3 +1,4 @@
+import { MaterialCostTrial } from "./material-cost-trial";
 import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
@@ -12,7 +13,7 @@ import { Card } from "./arc/card/card";
 import { FilterToolbar, type FilterChip } from "./arc/filter-toolbar/filter-toolbar";
 import {
   amount, assetUrl, isModelKind, loadPrices, modelStatus, priceLabels,
-  type ModelContext, type PriceKind, type PriceList, type PriceRecord,
+  type CostBinding, type ModelContext, type PriceKind, type PriceList, type PriceRecord,
 } from "./price-library-api";
 
 export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
@@ -61,6 +62,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
     canManage: current?.canManage,
     canInspect: current?.canInspect,
     materialCatalog: current?.materialCatalog,
+    costLibrary: current?.costLibrary,
     picking: current?.picking,
     canReadHistory: current?.canReadHistory,
     error: current?.error,
@@ -92,6 +94,7 @@ const priceFilter = (item: PriceRecord) => item.price === null ? "待补价" : "
 const assetFilter = (item: PriceRecord) => item.meshUrl ? "有三维" : "暂无三维";
 const categoryLabel = (item: PriceRecord) => item.purpose === undefined ? item.category : item.purpose || "用途未分类";
 const matches = (item: PriceRecord, chip: FilterChip) => chip.value === ({
+  formula: item.costRule ? "已匹配" : "待匹配",
   firstCategory: firstCategory(item), category: categoryLabel(item), price: priceFilter(item), mesh: assetFilter(item),
 } as Record<string, string>)[chip.id];
 const normalized = (value: string) => value.normalize("NFKC").toLowerCase();
@@ -122,8 +125,25 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
   const partPrices = showCategory && !data.items.some(item => item.priceHidden);
   const costTitle = kind === "accessory" ? "成本公式" : "进价";
   const sales = (item: PriceRecord) => <UnitPrice item={{ price: item.salesPrice ?? null, unit: item.unit, priceHidden: item.priceHidden }}/>;
-  const factor = (item: PriceRecord) => partPrices && kind === "accessory" && item.price != null
-    ? <small>{item.measure === "metre" ? " × 长度（米）" : " × 数量"}</small> : null;
+  const [trial, setTrial] = useState<CostBinding>();
+  const library = partPrices && kind === "accessory" && data.costLibrary?.rules.length && data.costLibrary.materials.length
+    ? data.costLibrary : undefined;
+  const factor = (item: PriceRecord) => {
+    const binding = item.costRule;
+    if (library && binding) {
+      const rule = library.rules.find(r => r.id === binding.rule);
+      const sample = Object.entries(rule?.defaults ?? {}).map(([key, n]) => key + " " + n + " mm").join(" · ");
+      return <div className="cost-actions">
+        {sample && <small>示例{sample}</small>}
+        <button type="button" className="price-table-link cost-link"
+          onClick={e => { e.stopPropagation(); setTrial(binding); }}>
+          {item.price == null ? "按尺寸试算" : "查看公式"}
+        </button>
+      </div>;
+    }
+    if (!partPrices || kind !== "accessory" || item.price == null) return null;
+    return <small>{item.measure === "metre" ? " × 长度（米）" : " × 数量"}</small>;
+  };
   useEffect(() => {
     if (!models || data.busy || data.error) return;
     setFilters(previous => previous.some(f => f.id === "category" && !data.items.some(i => categoryLabel(i) === f.value))
@@ -145,6 +165,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
     ? <QuickPrice item={item} done={manager.notice}><UnitPrice item={item}/></QuickPrice> : <UnitPrice item={item}/>;
   const hidden = data.items.some(item => item.priceHidden);
   const fields = [
+    ...(library ? [{ id: "formula", label: "成本公式", options: ["已匹配", "待匹配"] }] : []),
     ...(showCategory ? [{ id: "firstCategory", label: "分类",
       options: [...new Set(data.items.map(firstCategory))].sort(byCode.compare) }] : []),
     ...(manager.status ? [{ id: "config", label: "配置属性", options: ["标配", "条件标配", "选配", "待设置", "仅参考"] }, manager.status] : []),
@@ -171,6 +192,10 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
           onAdd: (chip) => setFilters((old) => addFilter(old, chip)),
         } : undefined}
       />}
+      {library && <Button size="sm" variant="secondary"
+        onClick={() => setTrial(rows.find(i => i.costRule && i.price != null)?.costRule ?? { rule: library.rules[0].id })}>
+        成本试算
+      </Button>}
       {!hidden && <label className="price-sort">
         <span className="price-sr">目录排序</span>
         <select aria-label="目录排序" value={sort} onChange={(event) => setSort(event.target.value)}>
@@ -190,6 +215,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
     </div>;
 
   return <div className="price-catalog">
+    {library && trial && <MaterialCostTrial library={library} initial={trial} close={() => setTrial(undefined)} />}
     {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbarHost === undefined && toolbar}
     {models && manager.tools(rows)}
     {data.busy ? <div className="price-empty" role="status">正在读取{priceLabels[kind]}…</div>
