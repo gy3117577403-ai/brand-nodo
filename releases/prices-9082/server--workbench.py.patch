@@ -2,9 +2,9 @@
 +++ b/server/workbench.py
 @@ -54,0 +55 @@
 +import material_face_prices
-@@ -122,0 +124 @@
+@@ -126,0 +128 @@
 +    "/arc-segmented-control/dist/knowledge.js", "/arc-segmented-control/dist/knowledge.css",
-@@ -3278,0 +3281,30 @@
+@@ -3282,0 +3285,30 @@
 +        if path == base + "/cabinet-faces":
 +            need(read and not route.query, "柜体面价仅供查阅。", 405)
 +            need(role in {"sales", "admin"}, "当前岗位无权查阅柜体面价。", 403)
