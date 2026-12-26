@@ -1471,12 +1471,26 @@
       </template>
 
       <div class="sales-record-top">
-        <nav class="sales-record-path" aria-label="报价位置">
-          <button type="button" id="sales-record-back" hidden><span id="sales-record-return-label"></span></button>
-          <span class="sales-record-kind">销售报价</span>
-          <span aria-hidden="true">›</span><span id="sales-record-code" class="tabular"></span>
-          <span aria-hidden="true" data-record-line hidden>›</span><strong id="sales-record-line" aria-current="page" hidden></strong>
-        </nav>
+        <div class="sales-record-heading">
+          <button type="button" class="button ghost icon-button" id="sales-record-back" aria-label="返回">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+          </button>
+          <nav class="sales-record-path" aria-label="报价位置">
+            <span class="sales-record-kind">销售报价</span>
+            <span aria-hidden="true" data-record-customer-separator hidden>›</span>
+            <strong id="sales-record-customer" aria-current="page"></strong>
+          </nav>
+          <div class="sales-record-meta">
+            <button type="button" id="sales-record-copy" title="复制报价单号" aria-label="复制报价单号" hidden>
+              <span id="sales-record-code" class="tabular"></span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <span id="sales-record-copy-status" role="status"></span>
+            <span id="sales-record-type" hidden></span>
+            <span id="sales-record-stage" hidden></span>
+            <strong id="sales-record-line" hidden></strong>
+          </div>
+        </div>
         <div class="sales-output-stage" hidden>
           <ol class="sales-output-progress" id="sales-output-progress" aria-label="报价状态">
             <li data-quote-step="draft">草稿</li><li data-quote-step="quotation">报价单</li>
@@ -1499,6 +1513,7 @@
           </div>
           <button type="button" class="button" id="sales-output-customer-edit" hidden>编辑客户资料</button>
           <button type="button" class="button" id="sales-output-related" aria-haspopup="dialog" aria-controls="sales-output-related-dialog">关联查询</button>
+          <button type="button" class="button" id="sales-output-discuss" hidden>发起讨论</button>
           <button type="button" class="button" id="sales-review-details" aria-controls="sales-record-content" aria-expanded="false" hidden>报价详情</button>
           <button type="button" class="button" id="sales-output-generate">生成报价单</button>
           <button type="button" class="button" id="sales-output-technical-costing" aria-haspopup="dialog" disabled>技术协同</button>
@@ -7868,10 +7883,11 @@
       } else if (onRecord) {
         const origin = history.state?.salesOrigin;
         const fromTodos = origin === "todo" || history.state?.fromTodoList;
-        const returnLabel = fromTodos ? "" : origin === "order" ? "订单详情"
-          : origin === "customer" ? "客户档案" : origin === "report" ? "数据看板" : "工作台";
-        byId("sales-record-back").hidden = !returnLabel;
-        byId("sales-record-return-label").textContent = returnLabel;
+        const returnLabel = fromTodos ? "返回我的待办" : origin === "order" ? "返回订单详情"
+          : origin === "customer" ? "返回客户档案" : origin === "report" ? "返回数据看板" : "返回首页";
+        const back = byId("sales-record-back");
+        back.title = returnLabel;
+        back.setAttribute("aria-label", returnLabel);
         salesWorkbench.openRecord(route);
       } else if (onHub) {
         closeDetail({restoreFocus:false});

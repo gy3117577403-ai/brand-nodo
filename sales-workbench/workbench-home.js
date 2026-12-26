@@ -82,7 +82,7 @@ function todoFlow(steps, stage) {
 }
 
 function getQuoteTask(quote, currentOwner) {
-  const flow = getSalesQuoteFlow(quote.stage);
+  const flow = getSalesQuoteFlow(quote.stage, quote);
   const review = quote.stage === "approval" && quote.teamRead && quote.ownerId !== currentOwner && quote.reviewHref;
   const sent = quote.stage === "sent";
   const documentType = "报价";
@@ -108,9 +108,12 @@ function getQuoteTask(quote, currentOwner) {
     sent: "跟进客户对本版报价的反馈。"
   };
   return {
-    id: quote.id, version: quote.version, title: quote.subject + " · " + documentType + quoteAction, context: quote.customer + " · " + quote.subject,
+    id: quote.id, version: quote.version,
+    title: [quote.subject || quote.customer, documentType + quoteAction].filter(Boolean).join(" · "),
+    context: [quote.customer, quote.subject].filter(Boolean).join(" · "),
     requestId: quoteUrl.searchParams.get("rid"),
-    notificationTitle: quote.subject + " · " + (quote.stage === "revision" ? quoteLabel : documentType + quoteLabel),
+    notificationTitle: [quote.subject || quote.customer, quote.stage === "revision" ? quoteLabel : documentType + quoteLabel]
+      .filter(Boolean).join(" · "),
     customer: quote.customer, category: documentType, activity: sent ? "approved" : quote.stage,
     flow: quote.stage === "approval" ? todoFlow(feedbackStages, "主管审核")
       : quote.stage === "revision" ? todoFlow(revisionStages, "待修改") : flow,
@@ -183,10 +186,19 @@ function technicalCostingTodo(request, label, currentOwner, accountName, task) {
   };
 }
 
+function salesLineStageLabel(line) {
+  return { missing: "待补件", confirmed: "已确认待提交", submitted: "待核算" }[line.status] || "待选型";
+}
+
+function salesQuoteReadyToReview(quote) {
+  const selected = quote.selection?.lines ?? [];
+  return quote.selection?.draftQuoteGenerated || (selected.length > 0 && selected.every(line => line.status === "confirmed"));
+}
+
 function quoteLineTasks(quote, currentOwner) {
   if (!["selection","costing"].includes(quote.stage)) return [getQuoteTask(quote,currentOwner)];
-  const selected = quote.selection?.lines ?? [];
-  if (quote.selection?.draftQuoteGenerated || (selected.length > 0 && selected.every(line => line.status === "confirmed"))) {
+  if (salesQuoteReadyToReview(quote)) {
+    const selected = quote.selection?.lines ?? [];
     const lastConfirmation = selected.map(line => line.updated).filter(Boolean).sort().at(-1);
     return [{ ...getQuoteTask(quote, currentOwner), category: "报价", activity: "approval", approvalStep: "submit",
       waitingSince: quote.selection?.draftQuoteGenerated?.at ?? lastConfirmation,
@@ -196,12 +208,12 @@ function quoteLineTasks(quote, currentOwner) {
   const lines = quote.selection?.lines ?? quote.intake.lines;
   if (!lines.length) return [{
     ...getQuoteTask(quote, currentOwner), id: quote.intake.requestId, docCode: quote.id, quoteId: quote.id,
-    requestId: quote.intake.requestId, label: "待补资料", next: "打开报价补录产品和原图。", href: salesRecordUrl(quote).href
+    requestId: quote.intake.requestId, next: "在产品栏点击「＋」添加产品。", href: salesRecordUrl(quote).href
   }];
   return lines.map(line => {
     const stage = line.status === "submitted" ? "costing" : "selection";
     const task = getQuoteTask({ ...quote, stage, subject:line.name, updated:line.updated ?? quote.updated },currentOwner);
-    const label = {missing:"待补件",confirmed:"已确认待提交",submitted:"待核算"}[line.status] || "待选型";
+    const label = salesLineStageLabel(line);
     return { ...task, id:quote.intake.requestId + "." + line.key, docCode:quote.id, quoteId:quote.id,
       requestId:quote.intake.requestId, lineKey:line.key, title:line.name, lineName:line.name, label,
       waitingSince: line.status === "submitted" ? line.updated : line.createdAt ?? task.waitingSince,
@@ -510,7 +522,7 @@ function salesQuoteStages({ sentQuotes, contracts, orders, currentOwner, people,
     return {
       id: activity + ":" + id, activity, label, title: label, category, docCode: code, context: subject,
       wonStatus: data.wonStatus, followupStatus: data.followupStatus,
-      version: data.version, customer, assignee, owner: people[assignee]?.name, next: next || "",
+      requestId: data.requestId, version: data.version, customer, assignee, owner: people[assignee]?.name, next: next || "",
       quoteFollowupLocked: data.quoteFollowupLocked,
       updated, updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—",
       waitingSince: data.waitingSince, handledAt: data.handledAt, alert: data.alert,
@@ -553,7 +565,7 @@ function salesQuoteStages({ sentQuotes, contracts, orders, currentOwner, people,
     if (stage === "followup") pending.push(quote);
     records.push(row(stage, {
       id: stage === "followup" ? quote.versionId : key, code: quote.id, category: "报价",
-      version: quote.version, customer: quote.customer, subject: quote.subject, assignee: quote.ownerId,
+      requestId: quote.requestId, version: quote.version, customer: quote.customer, subject: quote.subject, assignee: quote.ownerId,
       updated: (stage === "lost" ? customerOutcomeAt : customerHold?.recordedAt) || quote.updated,
       waitingSince: (stage === "followup" ? quote.nextFollowup?.recordedAt ?? customerOutcomeAt : undefined)
         ?? quote.approved?.dispatch?.occurredAt ?? quote.issuedAt,
@@ -1081,11 +1093,11 @@ function getTechnicalProjectTodos(projects, people, owners, stages, projectHref)
 
 function salesApprovalResults({ quotes, contracts, orders, currentOwner }) {
   const results = [];
-  function add(category, code, { id, customer, context, decidedAt, waitingSince = decidedAt, handledAt, reviewer, href, version, note }) {
+  function add(category, code, { id, requestId, customer, context, decidedAt, waitingSince = decidedAt, handledAt, reviewer, href, version, note }) {
     const updatedAt = Date.parse(decidedAt);
     if (!Number.isFinite(updatedAt)) return;
     results.push({
-      id: "approval-passed:" + category + ":" + id, docCode: code, category, version, customer, context,
+      id: "approval-passed:" + category + ":" + id, docCode: code, category, requestId, version, customer, context,
       activity: "approval-passed", title: "审批通过", label: "审批通过", tone: "green",
       assignee: currentOwner, owner: reviewer, updated: decidedAt, updatedAt, date: formatQueueDate(decidedAt),
       waitingSince, handledAt,
@@ -1097,7 +1109,7 @@ function salesApprovalResults({ quotes, contracts, orders, currentOwner }) {
     if (!approval || approval.approvalRequired === false || !approval.approvedBy ||
         approval.legacyAEQuote || quote.ownerId !== currentOwner) continue;
     add("报价", quote.id, {
-      id: quote.versionId, customer: quote.customer, context: quote.subject, version: quote.version,
+      id: quote.versionId, requestId: quote.requestId, customer: quote.customer, context: quote.subject, version: quote.version,
       decidedAt: approval.approvedAt, reviewer: approval.approvedBy,
       handledAt: stageEventAfter(approval.approvedAt, [approval.dispatch?.occurredAt ?? quote.issuedAt ?? approval.dispatch?.recordedAt]),
       href: salesRecordUrl(quote, undefined, false, true).href
@@ -1159,15 +1171,26 @@ function shipmentTodoFields(order) {
 function salesTodoFields({ orders, contracts, quotes, sentQuotes }) {
   const orderByCode = new Map(orders.map(order => [order.id, order]));
   const contractByCode = new Map(contracts.map(contract => [contract.id, contract]));
-  const quoteByRequest = new Map(quotes.filter(quote => quote.requestId).map(quote => [quote.requestId, quote]));
-  const quoteByCode = new Map(quotes.map(quote => [quote.id, quote]));
+  const requestOf = quote => quote.requestId ?? quote.intake?.requestId ?? quote.selection?.id;
+  const quoteByRequest = new Map(quotes.map(quote => [requestOf(quote), quote]));
+  const quoteByCode = new Map();
   const quoteByVersionId = new Map();
   const quoteByVersion = new Map();
+  const versionByCode = new Map();
+  // Older tasks without a request ID may use a display code only when it is unambiguous.
+  function indexCode(map, key, quote) {
+    const previous = map.get(key);
+    if (!map.has(key) || previous === quote || (previous && requestOf(quote) && requestOf(previous) === requestOf(quote))) {
+      map.set(key, quote);
+    } else map.set(key, null);
+  }
+  for (const quote of quotes) indexCode(quoteByCode, quote.id, quote);
   for (const quote of [...sentQuotes, ...quotes]) {
     if (quote.versionId) quoteByVersionId.set(quote.versionId, quote);
     if (quote.version) {
-      quoteByVersion.set(quote.id + ":" + quote.version, quote);
-      if (quote.requestId) quoteByVersion.set(quote.requestId + ":" + quote.version, quote);
+      indexCode(versionByCode, quote.id + ":" + quote.version, quote);
+      const requestId = requestOf(quote);
+      if (requestId) quoteByVersion.set(requestId + ":" + quote.version, quote);
     }
   }
 
@@ -1198,8 +1221,8 @@ function salesTodoFields({ orders, contracts, quotes, sentQuotes }) {
     const isContract = task.category === "合同";
     const isQuote = task.category === "报价" || task.category === "询价" || task.salesRecord;
     const quote = isQuote ? (task.version
-      ? quoteByVersion.get(task.requestId + ":" + task.version) ?? quoteByVersion.get(code + ":" + task.version)
-      : quoteByRequest.get(task.requestId) ?? quoteByCode.get(code)) : undefined;
+      ? (task.requestId ? quoteByVersion : versionByCode).get((task.requestId || code) + ":" + task.version)
+      : task.requestId ? quoteByRequest.get(task.requestId) : quoteByCode.get(code)) : undefined;
     const directOrderId = task.category === "订单" ? task.docCode ?? orderByCode.get(code)?.id : quote?.approved?.salesOrderId;
     const directOrder = orderByCode.get(directOrderId);
     // Reuse the specific document linkage. A common customer or project can have several contracts.

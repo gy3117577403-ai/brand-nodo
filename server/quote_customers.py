@@ -38,10 +38,15 @@ def suggestions(desk):
 
 def draft_receipt(desk, request_id):
     """Resolve a lost response without retrying a claim or exposing another user's draft."""
-    row = desk.db.execute("""SELECT customer_id FROM quote_customer_links
-        WHERE company=? AND actor=? AND request_id=?""",
+    row = desk.db.execute("""SELECT l.customer_id,q.code FROM quote_customer_links l
+        LEFT JOIN quotes q ON q.company=l.company AND q.id=l.request_id AND q.owner=l.actor
+        WHERE l.company=? AND l.actor=? AND l.request_id=?
+        AND NOT EXISTS(SELECT 1 FROM quote_ledger_states s WHERE s.quote_id=l.request_id AND s.state='trash')
+        AND NOT EXISTS(SELECT 1 FROM deleted_quote_drafts d WHERE d.company=l.company AND d.id=l.request_id)""",
         (desk.company, desk.me, uid(request_id))).fetchone()
-    return dict(customerId=row[0] if row else None)
+    if not row or not row["code"]:
+        return dict(customerId=row[0] if row else None)
+    return dict(customerId=row["customer_id"], code=row["code"])
 
 
 def quote_reference(row):
@@ -217,4 +222,4 @@ def sync(desk, payload):
     customer = quote_reference(row) if delegated else desk.view(row)
     if desk.actor and (not link or raw is not None):
         accounts.audit(db, me, source + " · 同步客户资料", key)
-    return dict(party=party, customer=customer)
+    return dict(party=party, customer=customer, code=code)

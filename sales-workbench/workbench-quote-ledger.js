@@ -12,17 +12,17 @@ const ledgerDate = new Intl.DateTimeFormat("sv-SE", {
 });
 const ledgerMoney = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 
-async function quoteWorkspaceJson(path, { query, signal, selectionWrite } = {}) {
+async function quoteWorkspaceJson(path, { query, signal, selectionWrite, customerWrite } = {}) {
   const url = new URL(path, location.origin);
   for (const [name, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(name, value);
   }
   const response = await fetch(url, {
     cache: "no-store", signal,
-    ...(selectionWrite ? {
+    ...(selectionWrite || customerWrite ? {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-NODO-Request": "selection" },
-      body: JSON.stringify(selectionWrite),
+      headers: { "Content-Type": "application/json", "X-NODO-Request": customerWrite ? "customers" : "selection" },
+      body: JSON.stringify(customerWrite ?? selectionWrite),
     } : {}),
   });
   const result = await response.json().catch(() => null);
@@ -163,13 +163,15 @@ function mountQuoteDetails(options) {
 
   function drawerStatus(record) {
     const state = record.state ?? "active";
-    const [label, step] = ledgerStages[record.stage];
+    const emptyDraft = record.stage === "selection" && (record.lineCount ?? record.lines?.length) === 0;
+    const [label, step] = emptyDraft ? ["待添加产品", 0] : ledgerStages[record.stage];
     const outcomes = { lost: "已失标", won: "客户已确认" };
     const activeStatus = record.salesOrder ? "已转单" : outcomes[record.approved?.versionOutcome] ?? label;
     drawerNode("stage").textContent = state === "active" ? activeStatus : ledgerStates[state];
     drawerNode("stage").dataset.stage = record.stage;
     drawerNode("owner").textContent = record.owner ? "经办人 " + record.owner : "";
     drawer.querySelectorAll(".quote-ledger-steps li").forEach((item, index) => {
+      if (index === 0) item.textContent = emptyDraft ? "添加产品" : "选型";
       item.toggleAttribute("data-done", index < step);
       if (index === Math.min(step, 3)) item.setAttribute("aria-current", "step");
       else item.removeAttribute("aria-current");

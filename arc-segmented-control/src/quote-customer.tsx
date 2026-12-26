@@ -6,7 +6,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { CustomerEditor } from "./customer-editor";
 import { newCustomer, normalizedName, notifyChanges, quotable, readCustomer,
   request, searchTerms, useCustomers, type Customer, type CustomerRef } from "./customers-api";
-import { asSalesDraft, forgetQuoteDraft, saveIntake, updateIntakeParty, type InquiryType, type LinkedParty } from "./quote-intake-store";
+import { asSalesDraft, updateIntakeParty, type InquiryType, type LinkedParty } from "./quote-intake-store";
 import type { IntakeOptions, Session } from "./quote-intake";
 import "./quote-customer.css";
 
@@ -190,16 +190,18 @@ export function QuickQuoteIntake({open, session, options, close}: {
   const input=useRef<HTMLInputElement>(null);
   const locked=useRef(false);
   const completed=useRef(false);
-  const reserved=useRef(false);
-  const [fresh]=useState(()=>newCustomer());
+  const [requestId,setRequestId]=useState(session.id);
+  const [fresh,setFresh]=useState(()=>newCustomer());
   const backup=useIntakeBackup("quick:"+ (session.customer?.id??"new"),open,
-    {name,picked,explicitNew,kind:inquiryType,deadline:bidDeadline,opening:bidOpening},data=>{
+    {name,picked,explicitNew,kind:inquiryType,deadline:bidDeadline,opening:bidOpening,requestId,newId:fresh.id},data=>{
       if(locked.current||completed.current)return false;
       setInquiryType(origin?.tender || data.kind==="投标" ? "投标" : "常规");
       setBidDeadline(data.deadline ?? origin?.tender?.deadline ?? "");
       setBidOpening(data.opening ?? origin?.tender?.opening ?? "");
       setName(data.name);setPicked(data.picked);
       setExplicitNew(!!data.explicitNew);
+      if(data.requestId) setRequestId(data.requestId);
+      if(data.newId) setFresh(current=>({...current,id:data.newId}));
       return true;
     });
   const directory=useCustomers(open);
@@ -275,7 +277,6 @@ export function QuickQuoteIntake({open, session, options, close}: {
   function cancel() {
     if (locked.current) return;
     backup.clear();
-    if (reserved.current&&!completed.current) void forgetQuoteDraft(options,session.id,true).catch(()=>{});
     close();
   }
   async function submit(e:FormEvent<HTMLFormElement>) {
@@ -288,42 +289,35 @@ export function QuickQuoteIntake({open, session, options, close}: {
     locked.current=true;setSaving(true);setError("");
     try {
       const c=match ?? {...fresh,name:draftName};
-      const draft=await saveIntake({
-        requestId:session.id,kind:"quote",ownerId:options.ownerId,companyId:options.companyId,
-        owner:options.owner,company:options.company,customer:c.name,pendingLink:true,
+      const draft={
         inquiryType, bid: inquiryType === "投标" ? { deadline: bidDeadline, opening: bidOpening } : undefined,
         originOpportunityId: origin?.id,
         project: origin ? { id: origin.id, name: origin.project, customer: c.name } : null,
-        source: origin?.tender?.url ? "招投标网站" : origin ? "商机线索" : "", due:"",lines:[]
-      });
-      reserved.current=true;
-      let saved;
-      if (c.pendingOwner) {
-        // Make the local draft durable before the server can assign an unowned customer.
-        const party: LinkedParty={customer:c.name,customerId:c.id,contactId:null,customerCreatedForQuote:false,
-          customerSnapshot:{code:c.code,name:c.name,contact:null,addresses:c.addresses.filter(a=>a.isDefault)}};
-        saved=await updateIntakeParty(options,session.id,party);
-        if (!saved) throw new Error("未能保存草稿，请重试。");
-        try {
-          await request<SyncResult>("/quote","POST",{requestId:session.id,code:asSalesDraft(saved).id,
-            customerId:c.id,revision:c.revision,create:false,contactId:null,confirmed:false});
-        } catch (err) {
-          // A disconnected response does not imply that the server rolled back the claim.
-          const receipt=await request<{customerId:string|null}>("/quote/"+session.id).catch(()=>null);
-          if (receipt?.customerId!==c.id) {
-            await forgetQuoteDraft(options,session.id);
-            throw err;
-          }
-        }
-        notifyChanges();
-      } else {
-        const sync=await syncParty(options,session.id,asSalesDraft(draft).id,c,"",false,false,true);
-        saved=sync.draft!;
+        source: origin?.tender?.url ? "招投标网站" : origin ? "商机线索" : "", due:""
+      };
+      type Receipt = { customerId:string; code:string; createdAt:string; party:LinkedParty;
+        selection?:Parameters<IntakeOptions["onCreated"]>[1] };
+      let receipt: Receipt;
+      try {
+        receipt=await request<Receipt>("/quote","POST",{
+          requestId,customerId:c.id,revision:c.revision,create:!c.revision,
+          fields:!c.revision?{name:c.name}:undefined,contactId:null,confirmed:false,draft
+        });
+      } catch(err) {
+        // A lost response may follow a successful commit. Never generate a second request id here.
+        const found=await request<Receipt>("/quote/"+requestId).catch(()=>null);
+        if(!found?.code || found.customerId!==c.id) throw err;
+        receipt=found;
       }
+      if(!receipt.code || receipt.customerId!==c.id) throw new Error("未能确认报价编号，请刷新后核对草稿。");
+      const saved=asSalesDraft({...draft,...receipt.party,requestId,kind:"quote",key:0,lines:[],
+        ownerId:options.ownerId,companyId:options.companyId,owner:options.owner,company:options.company,
+        createdAt:receipt.createdAt,officialCode:receipt.code});
       completed.current=true;
       backup.clear();
       close();
-      options.onCreated(asSalesDraft(saved));
+      notifyChanges();
+      options.onCreated(saved,receipt.selection);
     } catch(err) {
       setError(message(err));
       setSuggest(undefined);void directory.reload();retry(v=>v+1);

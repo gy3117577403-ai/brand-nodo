@@ -13,12 +13,13 @@ const customers = origin + "/api/customers";
 const createUrl = origin + "/project-workbench.html?role=sales&view=dashboard&newQuote=1";
 
 async function run() {
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.NODO_BROWSER || undefined });
+  const launch = () => chromium.launch({ headless: true, executablePath: process.env.NODO_BROWSER || undefined });
+  const browser = await launch();
   const errors = [];
   try {
     if (shots) await fs.mkdir(shots, { recursive: true });
-    async function login(member) {
-      const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN", reducedMotion: "reduce" });
+    async function login(member, host = browser) {
+      const context = await host.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN", reducedMotion: "reduce" });
       const result = await context.request.post(origin + "/login", { headers: { Origin: origin },
         form: { username: "crm-" + member, password }, maxRedirects: 0 });
       assert.equal(result.status(), 303);
@@ -77,10 +78,12 @@ async function run() {
         await submit.click();
         const response = await result;
         assert(response.ok(), "Save quote customer returned " + response.status());
-        const { party } = await response.json();
+        const { party, code } = await response.json();
         const payload = response.request().postDataJSON();
         assert.equal(party.customerId, payload.customerId);
+        assert.match(code, /^S\d+$/);
         await page.waitForURL(url => url.searchParams.get("rid") === payload.requestId);
+        assert.equal(new URL(page.url()).searchParams.get("quote"), code);
         await page.locator("#sales-record:visible").waitFor();
         return party;
       }
@@ -222,6 +225,58 @@ async function run() {
     assert(mineNew.customerCreatedForQuote);
     assert.equal((await customer(mineNew.customerId)).ownerId, me);
     assert.equal((await api(page, "/quote")).recent[0], mineNew.customerId);
+
+    const blank = new URL(page.url());
+    const code = blank.searchParams.get("quote");
+    const rid = blank.searchParams.get("rid");
+    async function checkQuote(tab, line = "待添加产品") {
+      const nav = tab.locator("#sales-record .sales-record-path");
+      await tab.locator("#sales-record-line").filter({ hasText: line }).waitFor();
+      assert.equal(await tab.locator("#sales-record-line").innerText(), line);
+      assert.doesNotMatch(await nav.innerText(), /工作台/);
+      assert.deepEqual(await nav.locator(".sales-record-kind, #sales-record-customer").allTextContents(), ["销售报价", ownName]);
+      assert(await tab.locator("#sales-record-back").isVisible());
+      assert.equal(await tab.locator("#sales-record-code").innerText(), code);
+      const url = new URL(tab.url());
+      assert.equal(url.searchParams.get("quote"), code);
+      assert.equal(url.searchParams.get("rid"), rid);
+    }
+    await checkQuote(page);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+    await page.bringToFront();
+    await page.locator("#sales-record-copy").click();
+    await page.locator("#sales-record-copy-status").filter({ hasText: "已复制" }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), code);
+    await page.reload();
+    await checkQuote(page);
+    if (shots) await page.screenshot({ path: path.join(shots, "quote-number.png"), animations: "disabled" });
+
+    const independent = await launch();
+    try {
+      const other = await login("agent", independent);
+      await other.setViewportSize({ width: 390, height: 768 });
+      await other.goto(blank.href);
+      await checkQuote(other);
+      for (const id of ["sales-record-customer", "sales-record-code", "sales-record-copy"]) {
+        const box = await other.locator("#" + id).boundingBox();
+        assert(box && box.width > 0 && box.x >= 0 && box.x + box.width <= 391, id + " must fit at 390px");
+      }
+      if (shots) await other.screenshot({ path: path.join(shots, "quote-number-narrow.png"), animations: "disabled" });
+      await other.setViewportSize({ width: 1440, height: 900 });
+      await other.locator("#sales-record [data-workspace-add-product]").click();
+      const entry = other.getByRole("form", { name: "新增产品" });
+      const product = "青峦测试箱体";
+      await entry.getByRole("textbox").fill(product);
+      await entry.getByRole("button", { name: "添加", exact: true }).click();
+      await other.waitForURL(url => Boolean(url.searchParams.get("line")));
+      await checkQuote(other, product);
+      await other.reload();
+      await checkQuote(other, product);
+    } finally {
+      await independent.close();
+    }
+    console.log("PASS quote header, clipboard, reload, 390px long customer, independent login and first product keep server number");
+
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setViewportSize({ width: 1280, height: 720 });
     await open();

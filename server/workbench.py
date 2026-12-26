@@ -82,6 +82,12 @@ MAX_BODY = 128 * 1024 * 1024
 AUTH_FORM_BYTES = 1024 * 1024
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY, company TEXT NOT NULL, owner TEXT NOT NULL, code TEXT NOT NULL, header TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS quotes_company_code ON quotes(company,code);
+CREATE TABLE IF NOT EXISTS quote_sequences(company TEXT PRIMARY KEY, last_number INTEGER NOT NULL, legacy_max INTEGER NOT NULL);
+CREATE TRIGGER IF NOT EXISTS quotes_immutable_code BEFORE UPDATE OF code,company,header ON quotes
+WHEN NEW.code<>OLD.code OR NEW.company<>OLD.company OR
+     COALESCE(json_extract(NEW.header,'$.code'),OLD.code)<>COALESCE(json_extract(OLD.header,'$.code'),OLD.code)
+BEGIN SELECT RAISE(ABORT,'报价编号不能变更'); END;
 CREATE TABLE IF NOT EXISTS lines(quote_id TEXT NOT NULL REFERENCES quotes(id), id TEXT NOT NULL, ordinal INTEGER NOT NULL, seed TEXT NOT NULL, fields TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL, reason TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(quote_id,id));
 CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, line_id TEXT NOT NULL, meta TEXT NOT NULL, content BLOB NOT NULL, FOREIGN KEY(quote_id,line_id) REFERENCES lines(quote_id,id));
 CREATE TABLE IF NOT EXISTS costing(id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, line_id TEXT NOT NULL, revision INTEGER NOT NULL, snapshot TEXT NOT NULL, received TEXT NOT NULL, UNIQUE(quote_id,line_id), FOREIGN KEY(quote_id,line_id) REFERENCES lines(quote_id,id));
@@ -352,7 +358,91 @@ def save_bid_tracking(db, quote_id, data):
     return documents(db, quote_id)
 
 
-def register(db, header, parts):
+def issue_quote_code(db, *, legacy="", imported=""):
+    """Allocate inside the same write transaction as the quote, including archived numbers."""
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+    # Existing quotes predate the sequence. Never reset it when a draft is deleted.
+    sequence = db.execute("SELECT last_number,legacy_max FROM quote_sequences WHERE company=?", (COMPANY,)).fetchone()
+    if sequence:
+        high, legacy_max = sequence
+    else:
+        high = legacy_max = db.execute("""SELECT MAX(CAST(substr(code,2) AS INTEGER)) FROM quotes
+            WHERE company=? AND code GLOB 'S[0-9]*' AND substr(code,2) NOT GLOB '*[^0-9]*'""",
+            (COMPANY,)).fetchone()[0] or 0
+    # Only a verified, pre-existing customer link can supply an old browser number.
+    keep = (re.fullmatch(r"S[0-9]{5,15}", legacy) and 0 < int(legacy[1:]) <= legacy_max
+            and legacy == f"S{int(legacy[1:]):05d}"
+            and not db.execute("SELECT 1 FROM quotes WHERE company=? AND code=?", (COMPANY, legacy)).fetchone())
+    # The validated Excel importer reserves any explicit historical numbers within its batch.
+    # An ordinary create request cannot select this path by supplying a code or a source label.
+    if imported:
+        need(re.fullmatch(r"S[0-9]{1,15}", imported) and not db.execute(
+            "SELECT 1 FROM quotes WHERE company=? AND code=?", (COMPANY, imported)).fetchone(),
+            "导入编号已占用，请重新预览。", 409)
+        number = int(imported[1:])
+    else:
+        number = int(legacy[1:]) if keep else high + 1
+    need(number < 10**15, "报价编号已达上限，请联系管理员。", 409)
+    db.execute("""INSERT INTO quote_sequences VALUES(?,?,?) ON CONFLICT(company)
+                  DO UPDATE SET last_number=excluded.last_number""", (COMPANY, max(high, number), legacy_max))
+    return imported or f"S{number:05d}"
+
+
+def customer_quote_receipt(desk, qid, doc=None):
+    """A lost POST response must reopen the same registered selection in all sales views."""
+    result = quote_customers.draft_receipt(desk, qid)
+    if result.get("code"):
+        doc = doc or documents(desk.db, qid)
+        party = {k: doc.get(k) for k in ("customer", "customerId", "contactId", "customerSnapshot",
+                                         "customerCreatedForQuote")}
+        result.update(createdAt=doc["createdAt"], party=party, selection=sales_response(doc))
+    return result
+
+
+def save_customer_quote(desk, data):
+    """Commit the header, customer link, number and any first-owner change together."""
+    db = desk.db
+    need(db.in_transaction and desk.company == COMPANY and db.owner == desk.me, "请在当前销售工作区创建报价。", 403)
+    qid, key = uid(data.get("requestId")), uid(data.get("customerId"))
+    need(not deleted_draft_token(db, qid), "此报价草稿已删除。", 410)
+    row = quote_customers.draft_only(db, COMPANY, qid, db.owner)
+    draft = data.get("draft")
+    recovering = data.get("recover") is True
+    if row and draft is None and not recovering:
+        return quote_customers.sync(desk, dict(data, code=row["code"]))
+    need(isinstance(draft, dict), "请先更新销售页面，再创建报价草稿。", 409)
+    link = db.execute("""SELECT actor,customer_id,changed_at FROM quote_customer_links
+                         WHERE company=? AND request_id=?""", (COMPANY, qid)).fetchone()
+    if link:
+        need(link["actor"] == db.owner and link["customer_id"] == key, "这份草稿已关联其他客户或账号。", 409)
+    if row:
+        # The response can be lost after commit. A retry must not overwrite later edits.
+        need(link and json.loads(row["header"]).get("customerId") == key, "请重新打开原草稿。", 409)
+        desk.quote_row(key)
+        return customer_quote_receipt(desk, qid)
+    need(bool(link) == recovering, "请核对原客户关联后重新同步。", 409)
+    if recovering:
+        # Import only the owner's old empty draft. Never reassign or edit its customer.
+        desk.quote_row(key)
+    # The old IndexedDB key was offset by 43. Only interpret it for a verified link without a quote.
+    old_key = data.get("legacyKey") if recovering else None
+    legacy = f"S{old_key + 43:05d}" if type(old_key) is int and 0 < old_key < 10**15 else ""
+    code = issue_quote_code(db, legacy=legacy)
+    result = {} if recovering else quote_customers.sync(desk, dict(data, code=code))
+    header = {k: draft.get(k) for k in ("inquiryType", "bid", "project", "due", "source",
+                                         "originInquiryId", "originOpportunityId")}
+    project = header.get("project")
+    header.update(id=qid, companyId=COMPANY, ownerId=db.owner, kind="quote", lines=[],
+                  customerId=key, contactId=data.get("contactId") if recovering else None,
+                  createdAt=link["changed_at"] if recovering else now(),
+                  subject=project.get("name") if isinstance(project, dict) else "")
+    doc = register(db, header, {}, draft_code=code)
+    result.update(customer_quote_receipt(desk, qid, doc))
+    return result
+
+
+def register(db, header, parts, *, draft_code=None, importing=False):
     qid = uid(header.get("id"))
     principal = db.principal
     need(
@@ -363,10 +453,12 @@ def register(db, header, parts):
         403,
     )
     need(not deleted_draft_token(db, qid), "此报价草稿已删除。", 410)
-    if db.execute("SELECT 1 FROM quotes WHERE id=?", (qid,)).fetchone():
+    existing = db.execute("SELECT owner,company FROM quotes WHERE id=?", (qid,)).fetchone()
+    if existing:
+        need(existing["company"] == COMPANY and existing["owner"] == db.owner, "只能办理本人的报价。", 403)
         return documents(db, qid)
     rows = header.get("lines")
-    need(isinstance(rows, list) and 0 < len(rows) <= 1000, "报价需要有效的需求明细。")
+    need(isinstance(rows, list) and (not rows if draft_code else 0 < len(rows) <= 1000), "报价需要有效的需求明细。")
     keys, numbers = set(), set()
     revisions = {}
     for row in rows:
@@ -383,7 +475,7 @@ def register(db, header, parts):
                  for row in rows), "请从柜体选型的「添加附件」中新增单独报价的附件。")
     info = {
         k: string(header.get(k), 500)
-        for k in ("code", "customer", "subject", "due", "source", "owner", "company", "createdAt")
+        for k in ("customer", "subject", "due", "source", "owner", "company", "createdAt")
     }
     import tracking_fields
     info.update(tracking_fields.inquiry(header))
@@ -407,7 +499,7 @@ def register(db, header, parts):
         customers.check_business(db, COMPANY, info)
     if principal:
         info.update({"owner": principal.name, "company": "NODO"})
-    need(re.fullmatch(r"S[0-9]{1,15}", info["code"]) and info["customer"] not in ("", "客户待补录"), "需要有效的报价单号与客户。")
+    need(info["customer"] not in ("", "客户待补录"), "需要有效的报价客户。")
     info["originInquiryId"] = string(header.get("originInquiryId"), 100)
     project = header.get("project")
     info["project"] = (
@@ -415,12 +507,7 @@ def register(db, header, parts):
         if isinstance(project, dict)
         else None
     )
-    given_code = info["code"]
-    if db.execute("SELECT 1 FROM quotes WHERE company=? AND code=?", (COMPANY, given_code)).fetchone():
-        highest = db.execute(
-            "SELECT MAX(CAST(substr(code,2) AS INTEGER)) FROM quotes WHERE company=?", (COMPANY,)
-        ).fetchone()[0]
-        info["code"] = "S" + str(max(int(given_code[1:]), highest or 0) + 1).zfill(5)
+    info["code"] = draft_code or issue_quote_code(db, imported=header["code"] if importing else "")
     if db.owner == SUPERVISOR_OWNER:
         info["owner"] = SUPERVISOR
     info.update({"id": qid, "companyId": COMPANY, "ownerId": db.owner})
@@ -1450,6 +1537,15 @@ def append_product(db, qid, data):
     ).fetchone()
     need(count < 1000, "本报价最多支持 1000 项产品。")
     seed = line_seed(data, last + 1)
+    if not count:
+        header = json.loads(quote["header"])
+        if header.get("customerId"):
+            desk = customer_desk.Desk(db, COMPANY, db.principal, db.owner, db.principal.role if db.principal else "sales")
+            customer, _ = desk.quote_row(header["customerId"])
+            customers.require_available(json.loads(customer["data"]), assigning=True)
+        if not header.get("subject"):
+            header["subject"] = seed["name"]
+            db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     if append_accessory(data):
         source = data.get("cabinetSource")
         need(isinstance(source, dict), "请从柜体选型的「添加附件」中新增单独报价的附件。")
@@ -2331,7 +2427,8 @@ class Handler(BaseHTTPRequestHandler):
                     need(not team_access or self.can_review_quotes, "当前岗位无权处理团队报价。", 403)
                     result = quote_ledger.changes(db, COMPANY, team_access, data, draft_deletion, delete_draft)
                 else:
-                    result = quote_ledger.import_rows(db, COMPANY, data, register)
+                    result = quote_ledger.import_rows(
+                        db, COMPANY, data, lambda conn, header, parts: register(conn, header, parts, importing=True))
         return self.reply(200, encoded(result).encode())
 
     def serve_order_work(self, route, origin):
@@ -3490,7 +3587,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.serve_customer_templates(desk, parts, origin)
                 if self.command == "GET":
                     result = (customer_recycle.listing(desk) if key == "recycle" else
-                              quote_customers.draft_receipt(desk, parts[1]) if len(parts) == 2 and parts[0] == "quote" else
+                              customer_quote_receipt(desk, parts[1]) if len(parts) == 2 and parts[0] == "quote" else
                               quote_customers.suggestions(desk) if key == "quote" else
                               desk.options() if key == "options" else desk.view(desk.row(key), True)
                               if key else desk.directory())
@@ -3519,8 +3616,7 @@ class Handler(BaseHTTPRequestHandler):
                     need(isinstance(data, dict) and (not updating or key == data.get("id")), "客户标识无效。", 400)
                     db.execute("BEGIN IMMEDIATE")
                     if syncing:
-                        need(not deleted_draft_token(db, uid(data.get("requestId"))), "此报价草稿已删除。", 410)
-                        result = quote_customers.sync(desk, data)
+                        result = save_customer_quote(desk, data)
                     elif recycling:
                         result = customer_recycle.apply(desk, data)
                     else:

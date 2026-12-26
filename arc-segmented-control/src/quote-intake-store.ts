@@ -129,7 +129,6 @@ export async function loadIntake(workspace: Workspace): Promise<DraftRecord[]> {
 export type LinkedParty = Required<Pick<DraftInput, "customer" | "customerId" | "contactId" | "customerSnapshot">>
   & Pick<DraftInput, "customerCreatedForQuote">;
 
-// Publish the reserved number only after the server has committed the customer and its link.
 // Read the latest record in the same write transaction to preserve files and lines edited in another tab.
 export async function updateIntakeParty(workspace: Workspace, requestId: string, party: LinkedParty) {
   const db = await openDatabase(workspace);
@@ -174,7 +173,6 @@ export async function forgetQuoteDraft(workspace: Workspace, requestId: string, 
 
 export async function rememberQuoteCode(record: DraftRecord, code: string) {
   if (record.kind !== "quote" || record.officialCode === code || !record.key) return;
-  if (!record.officialCode && asSalesDraft(record).id === code) return;
   const db = await openDatabase(record);
   try {
     await new Promise<void>((resolve, reject) => {
@@ -199,7 +197,7 @@ export function asSalesDraft(record: DraftRecord) {
   const sameUnit = first && record.lines.every(line => line.unit === first.unit);
   const quantity = sameUnit ? record.lines.reduce((sum, line) => sum + Number(line.quantity), 0) : null;
   return {
-    id: record.officialCode ?? ((record.kind === "quote" ? "S" : "XJ-") + String(record.key + (record.kind === "quote" ? 43 : 0)).padStart(5, "0")),
+    id: record.officialCode ?? (record.kind === "quote" ? "待同步" : "XJ-" + String(record.key).padStart(5, "0")),
     isTask: true, stage: "selection", version: null, unitPrice: null,
     inquiryReceivedAt: record.kind === "inquiry" ? record.createdAt : null,
     customer: record.customer || "客户待补录",

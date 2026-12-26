@@ -50,6 +50,63 @@
   grid-row: 1;
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
   padding-block: 9px 0;
+  min-width: 0;
+}
+.sales-record-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  flex: 1 1 340px;
+  min-width: 0;
+}
+#sales-record-back { width: 32px; min-height: 32px; padding: 0; align-self: start; }
+#sales-record .sales-record-heading .sales-record-path {
+  display: block;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  max-block-size: 5lh;
+  overflow-y: auto;
+}
+.sales-record-kind { white-space: nowrap; }
+[data-record-customer-separator] { margin-inline: 3px; }
+#sales-record-line { min-width: 0; overflow-wrap: anywhere; }
+.sales-record-meta {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 2px 12px;
+  color: var(--secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.sales-record-meta strong { color: var(--text); font-weight: 550; }
+#sales-record-copy {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  min-width: 0;
+  gap: 5px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+#sales-record-copy svg { flex: none; }
+#sales-record-copy:disabled svg { display: none; }
+#sales-record-code { user-select: text; overflow-wrap: anywhere; }
+#sales-record-copy:hover #sales-record-code { text-decoration: underline; text-underline-offset: 3px; }
+#sales-record-copy-status:empty { display: none; }
+#sales-record-copy-status { order: 1; color: var(--text); }
+@media (max-width: 560px) {
+  .sales-record-meta { grid-column: 1 / -1; column-gap: 9px; }
+  .sales-record-top .sales-output-stage { margin-inline-start: 0; }
+  .sales-record-top .sales-output-progress { justify-content: flex-start; gap: 2px; }
+  .sales-record-top .sales-output-progress li { padding-inline: 5px; }
 }
 .sales-record-context {
   grid-row: 4;
@@ -159,6 +216,8 @@
 .sales-output-trash::before { content: ""; position: absolute; top: -2px; left: -3px; width: 13px; border-top: 1px solid; }
 .sales-output-stage {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
