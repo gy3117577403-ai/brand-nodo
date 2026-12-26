@@ -34,7 +34,21 @@ async page => {
   await details.waitFor({ state: "hidden" });
   await button("搜索零件", side).click();
   const search = side.getByRole("searchbox");
-  for (const term of ["MS813", "弯角件", "发泡密封条"]) {
+  const fittedLock = side.getByRole("checkbox", { name: "选配 门锁", exact: true });
+  const lockType = side.getByRole("combobox", { name: "门锁型号", exact: true });
+  for (const term of ["MS813", "30102000002", "门锁"]) {
+    await search.fill(term);
+    await lockType.waitFor();
+    assert(await fittedLock.isChecked() && /MS813 双锁/.test(await lockType.innerText()),
+      "外门板保留一行已装门锁，区分同物料的单双锁");
+  }
+  await lockType.press("Enter");
+  await page.getByRole("option", { name: "MS821 大锁", exact: true }).waitFor();
+  assert(await page.getByRole("option", { name: "MS813 小方锁", exact: true }).count() === Number(caption.includes("AE-101")),
+    "双开柜不提供单锁");
+  await page.keyboard.press("Escape");
+  assert(await fittedLock.isChecked() && /MS813 双锁/.test(await lockType.innerText()), "退出下拉保留原锁");
+  for (const term of ["30199000155", "30199000156", "弯角件", "发泡密封条"]) {
     await search.fill(term);
     await side.getByText("没有匹配的零件").waitFor();
   }

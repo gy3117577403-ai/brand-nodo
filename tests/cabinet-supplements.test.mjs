@@ -35,7 +35,7 @@ test("Stock, adjusted stock, replacements and restored slots never reappear thro
   assert.deepEqual({s,choices,extra},before);
 });
 
-test("Outer lock variants, rods and integrated hinge tubes stay in properties, loose legacy tubes remain selectable",()=>{
+test("The separate outer lock selector never duplicates locks or rods as accessories, loose legacy tubes remain selectable",()=>{
   const tube=part(profile.hingeJointRule.tubeCode);
   const choices=["30102000002","30104000002","30199000155","30199000156","JN-MS705-1-STEEL"].map(c=>entry(part(c)));
   const roots=[row("30104000002",{standard:false}),row("rod",{lockFollower:true})];

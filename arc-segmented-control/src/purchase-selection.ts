@@ -9,7 +9,7 @@ import type {Sheet} from "./bom-data";
 import type {PriceRecord} from "./price-library-api";
 import type {CabinetEntry} from "./cabinet-selection";
 import {editRow, isLock, lockMode, lockPatch, lockSet, rootsOf} from "./assembly-choices";
-import {lockOptions} from "./assembly-locks";
+import {lockOptions,type LockOption} from "./assembly-locks";
 import {hardware} from "./assembly-layout";
 import {eyeCode} from "./fixing-layout";
 import {trialCode} from "./door-lock-policy";
@@ -192,6 +192,11 @@ export function trialLockPatch(d:CabinetDraft,sheet:Sheet,p:PriceRecord){
   const item:CabinetPart={id:p.id,kind:"auxiliary",code:p.code,name:p.name,version:p.version,unit:p.unit,
     specification:p.specification,perUnit:1,origin:"engineering",state:"draft",partId:null,note:""};
   return {...patch,parts:[...patch.parts!,item]};
+}
+
+export function lockVariantPatch(d:CabinetDraft,sheet:Sheet,variant:LockOption){
+  if(variant.kind==="trial")return variant.article&&trialLockPatch(d,sheet,variant.article);
+  return lockPatch(sheet,d,variant.kind,variant.count,undefined,variant.article);
 }
 
 export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string,length:TubeLength|"auto"=25,liftSide:LiftSide="both",stayPoints?:string[]):Partial<CabinetDraft>{

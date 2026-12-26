@@ -6,6 +6,8 @@ import {engineeringSelectPopup} from "./engineering-project-picker";
 import {useDirectChoice,type DirectSource} from "./cabinet-direct-choice";
 import {Accordion} from "./arc/accordion/accordion";
 import {family,supplementsFor,type Supplement} from "./cabinet-supplements";
+import {lockLabel,lockMode} from "./assembly-choices";
+import {installedLock,lockSelectOptions,matchingLock,type LockOption} from "./assembly-locks";
 import {useStructureChoices} from "./cabinet-selection-check";
 import {trialId} from "./fitting-layout";
 import {rails} from "./interior-layout";
@@ -42,8 +44,8 @@ export function StructureOptions(props:Props){
   useEffect(()=>{if(sheet||!source)setLast(sheet);},[sheet,!!source]);
   const pending=!!source&&!sheet&&!issue;
   const visibleSheet=sheet??(pending&&last?.spec.model===source?.draft.model?last:undefined);
-  const {entries,records,loading,error,retry}=useStructureChoices(source,visibleSheet);
-  const {toggle,busy,message,clear}=useDirectChoice(source,sheet,records,disabled);
+  const {entries,lockVariants,records,loading,error,retry}=useStructureChoices(source,visibleSheet);
+  const {toggle,changeLock,busy,message,clear}=useDirectChoice(source,sheet,records,disabled);
   useEffect(()=>{
     if(!busy)return;
     onChecking(true);
@@ -56,6 +58,52 @@ export function StructureOptions(props:Props){
     .map(o=>({...o,area:areaOf(o.id,o.code,o.name),name:optionName(o)}));
   const locked=!!(disabled||pending||issue||busy||loading||error||!source);
   const matches=(o:Option)=>!q||[o.code,o.name,o.area,o.search,family(o)].join(" ").toLowerCase().includes(q);
+
+  // The outer lock is a configurable stock slot, not a second catalogue part.
+  // Only the resolved assembly determines its checked state and quantity.
+  const lock=visibleSheet&&installedLock(visibleSheet);
+  const fitted=lock&&lock.kind!=="none";
+  const [pendingLock,setPendingLock]=useState<{draft:DirectSource["draft"];value:string}>();
+  const chosen=lock&&matchingLock(lock,lockVariants);
+  const preset=!fitted&&pendingLock&&pendingLock.draft===source?.draft&&lockVariants.find(v=>v.value===pendingLock.value);
+  const showLock=lock&&(visibleSheet?.structurePlan||lock.row)&&(!q||[
+    "外门板","外门锁","门锁",lock.row?.name,lock.row?.code,
+    ...lockVariants.flatMap(v=>[v.label,v.article?.name,v.article?.code,v.article?.modelCode])
+  ].join(" ").toLowerCase().includes(q));
+  const manualLock=visibleSheet&&fitted&&(lock.kind==="trial"||lockMode(visibleSheet)!=="stock");
+  function outerLock(){
+    if(!visibleSheet||!lock)return null;
+    const target=lock.row?trialId(lock.row.id,0):fitted?"diagram":"";
+    const current=lock.row?active.startsWith(lock.row.id+"/"):!!target&&active===target;
+    const apply=(variant?:LockOption)=>{
+      if(locked||!variant)return;
+      setPendingLock(undefined);
+      changeLock(variant);
+    };
+    const label=lockLabel(visibleSheet);
+    return <div className="ae-choice" data-on={fitted||undefined} aria-current={current||undefined}
+      aria-busy={busy==="outer-lock"||undefined}>
+      <div className="ae-choice-line">
+        {source?<label className="ae-check" title={fitted?"移除外门锁及配套锁杆":"装配外门锁"}>
+          <input type="checkbox" aria-label="选配 门锁" checked={fitted} disabled={locked||!lockVariants.length}
+            onChange={()=>apply(preset||lockVariants.find(v=>v.kind===(fitted?"none":"stock")))}/>
+          <span><Check aria-hidden="true"/></span>
+        </label>:<span className="ae-fixed">{fitted&&<Check/>}</span>}
+        <button type="button" className="ae-choice-name" aria-label="查看装配 门锁"
+          title={target?"定位外门锁 · "+label:label} disabled={!target||!!busy||pending} onClick={()=>onLocate(target)}>门锁</button>
+        {source?<Select label="门锁型号" hideLabel align="end" className="ae-model" popupClassName={modelPopup}
+          disabled={locked||!lockVariants.length} options={lockSelectOptions(lockVariants)}
+          value={(preset||chosen)?.value??""} placeholder={label} onValueChange={value=>{
+            const next=lockVariants.find(v=>v.value===value);
+            if(locked||!next)return;
+            if(fitted||next.kind==="stock")apply(next);
+            else {clear();setPendingLock(next.kind==="none"?undefined:{draft:source.draft,value:next.value});}
+          }}/>:<span>{label}</span>}
+        {fitted&&<b>{lock.count} {lock.row?.unit||"件"}</b>}
+      </div>
+    </div>;
+  }
+
   function innerOptions(){
     const fix=visibleSheet?.fixingPlan,plan=fix?.innerDoor;
     if(!source||!plan?.complete||!plan.postRule?.panel||!fix||source.draft.model!=="AE-101")return null;
@@ -140,13 +188,13 @@ export function StructureOptions(props:Props){
       {added&&o.code===inner.codes.leaf&&innerOptions()}
     </div>;
   }
-  function content(list:Option[]){
+  function content(list:Option[],withLock:boolean){
     const variants=new Map<string,Option[]>();
     for(const o of list){
       const group=family(o);
       if(group&&o.entry)variants.set(group,[...variants.get(group)??[],o]);
     }
-    return <div className="ae-options-body">{list.map(o=>{
+    return <div className="ae-options-body">{withLock&&outerLock()}{list.map(o=>{
       const label=family(o),choices=variants.get(label);
       if(!choices||!o.entry||choices.length<2)return matches(o)?row(o):null;
       const installed=choices.filter(v=>v.count!=null);
@@ -156,14 +204,15 @@ export function StructureOptions(props:Props){
         choices.find(v=>matches(v)&&!v.reason)??choices.find(matches)!;
       return row(selected,choices);
     })}
-    {!list.length&&!pending&&!loading&&<small className="ae-empty">{source?"当前规格暂无可补选配件":"暂无已选配件"}</small>}
+    {!withLock&&!list.length&&!pending&&!loading&&<small className="ae-empty">{source?"当前规格暂无可补选配件":"暂无已选配件"}</small>}
     </div>;
   }
   const sections=groups.flatMap(([area,Icon])=>{
     const list=all.filter(r=>r.area===area);
-    if(q&&!list.some(matches))return [];
-    const count=list.filter(o=>o.count!=null&&matches(o)).length;
-    return [{id:area,title:<span className="ae-area"><Icon size={16}/>{area}{count>0&&<small aria-label={"已选 "+count+" 项"}>{count}</small>}</span>,content:content(list)}];
+    const withLock=area==="外门板"&&!!showLock;
+    if(q&&!withLock&&!list.some(matches))return [];
+    const count=list.filter(o=>o.count!=null&&matches(o)).length+(withLock&&manualLock?1:0);
+    return [{id:area,title:<span className="ae-area"><Icon size={16}/>{area}{count>0&&<small aria-label={"已选 "+count+" 项"}>{count}</small>}</span>,content:content(list,withLock)}];
   });
   return <>
     <header className="ae-options-head">{search===null?<><h2 id="eng-assembly-title">补充选配</h2>

@@ -8,7 +8,8 @@ import {presetLift,setStayEnd} from "./control-layout";
 import {defaultFixing,type Fixing} from "./fixing-layout";
 import {rails} from "./interior-layout";
 import {preferredFace,seedChoice} from "./cabinet-choice-default";
-import {liftIds} from "./purchase-selection";
+import {liftIds,lockVariantPatch} from "./purchase-selection";
+import type {LockOption} from "./assembly-locks";
 import {railSettings} from "./cabinet-rail-panel";
 import {plateId} from "./cabinet-plate";
 import {foamId} from "./cabinet-foam";
@@ -101,5 +102,14 @@ export function useDirectChoice(source:DirectSource|undefined,sheet:Sheet|undefi
       else report({draft,message:entry?.reason||"装配信息已变化，请重新选择。"});
     }catch(err){report({draft,message:errorText(err)});}
   }
-  return {toggle,busy:current?.id,message:issue&&issue.draft===source?.draft?issue.message:"",clear:()=>report(undefined)};
+  function changeLock(variant:LockOption){
+    if(!source||!sheet?.structurePlan||!records||operation||disabled)return;
+    report(undefined);
+    try{
+      const patch=lockVariantPatch(source.draft,sheet,variant);
+      if(patch)run({id:"outer-lock",sheet,source,patch});
+      else report({draft:source.draft,message:"锁型已变化，请重新选择。"});
+    }catch(err){report({draft:source.draft,message:errorText(err)});}
+  }
+  return {toggle,changeLock,busy:current?.id,message:issue&&issue.draft===source?.draft?issue.message:"",clear:()=>report(undefined)};
 }
