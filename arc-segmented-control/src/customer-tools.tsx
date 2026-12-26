@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, FileSpreadsheet, LockKeyhole, UserRoundPlus } from "lucide-react";
 import Button from "./arc/button/button";
 import { Combobox } from "./arc/combobox/combobox";
-import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { Dialog, DialogContent, DialogTrigger } from "./arc/dialog/dialog";
 import FileDropzone from "./arc/file-dropzone/file-dropzone";
 import { accountLabel, act, preflight, type Customer, type DirectoryOptions, type Member, type Preflight } from "./customers-api";
 
@@ -14,6 +14,85 @@ export function DiscardDialog({open, cancel, confirm}:{open:boolean;cancel:()=>v
     <DialogContent title="放弃未保存的修改？" description="离开后，本次填写的内容将不会保留。" className="arc-workbench-theme crm-dialog" closeLabel="继续编辑">
       <div className="crm-actions"><Button variant="secondary" size="sm" onClick={cancel}>继续编辑</Button>
         <Button size="sm" className="crm-danger" onClick={confirm}>放弃修改</Button></div>
+    </DialogContent>
+  </Dialog>;
+}
+
+function QuoteGrants({ customer, desk, refresh }: {
+  customer: Customer; desk: DirectoryOptions; refresh: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState("");
+  const [saving, setSaving] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const sending = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  const people = new Map(desk.people.filter(p => p.sales && p.id && p.id !== customer.ownerId).map(p => [p.id, p]));
+  const granted = new Map((customer.quoteGrants ?? []).map(p => [p.id, p]));
+  const options = [...people.values()].filter(p => !granted.has(p.id)).map(optionFor);
+  const selected = options.find(option => option.value === target);
+
+  function choose(value: string) {
+    setTarget(value);
+    setMessage("");
+    setError("");
+  }
+  async function change(action: "grantQuote" | "revokeQuote", id: string) {
+    if (sending.current || !id) return;
+    sending.current = true;
+    setSaving(id);
+    setError("");
+    setMessage("");
+    try {
+      // act refreshes the directory in place. Keep this customer's profile and dialog open.
+      setMessage(await act(customer, action, id));
+      setTarget("");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "未能更新报价权限，请重试。");
+      refresh();
+    } finally {
+      sending.current = false;
+      setSaving("");
+    }
+  }
+  return <Dialog open={open} onOpenChange={next => {
+    if (sending.current) return;
+    if (next) choose("");
+    setOpen(next);
+  }}>
+    <DialogTrigger asChild>
+      <Button type="button" size="sm" variant="secondary">报价授权</Button>
+    </DialogTrigger>
+    <DialogContent className="arc-workbench-theme crm-dialog crm-quote-grants"
+      title="报价授权" description={customer.name + " · " + customer.code} closeLabel="关闭报价授权"
+      onEscapeKeyDown={event => {
+        if (input.current?.getAttribute("aria-expanded") === "true") event.preventDefault();
+      }}>
+      <p>授权后，所选销售可为这家客户报价。客户负责人保持不变。</p>
+      <div className="crm-quote-grant-picker">
+        <Combobox ref={input} label="销售人员" value={selected?.value ?? ""} options={options}
+          placeholder={options.length ? "搜索姓名、工号或账号" : "暂无可授权的销售人员"}
+          emptyMessage="未找到匹配的销售人员" disabled={!!saving || !options.length}
+          onInput={() => choose("")} onValueChange={choose}/>
+        <Button type="button" size="sm" className="customer-primary" disabled={!selected || !!saving}
+          loading={!!saving && saving === target} onClick={() => void change("grantQuote", target)}>确认授权</Button>
+      </div>
+      {error && <p role="alert" className="customer-error">{error}</p>}
+      {message && <p role="status" className="crm-success"><Check size={15} aria-hidden="true"/>{message}</p>}
+      <h3>已授权销售 <span>{granted.size}</span></h3>
+      {granted.size ? <ul aria-label="已授权销售">
+        {[...granted.values()].map(person => {
+          const member = people.get(person.id);
+          const label = member ? accountLabel(member) : person.name;
+          return <li key={person.id}>
+            <span>{label}</span>
+            <Button type="button" variant="secondary" size="sm" disabled={!!saving}
+              loading={saving === person.id} aria-label={"撤销" + label + "的报价权限"}
+              onClick={() => void change("revokeQuote", person.id)}>撤销</Button>
+          </li>;
+        })}
+      </ul> : <p>尚未授权其他销售。</p>}
     </DialogContent>
   </Dialog>;
 }
@@ -58,6 +137,7 @@ export function CustomerActions({customer:c, desk, complete, refresh}:{
     className={primary?"customer-primary":""} onClick={()=>open(action)}>{action==="request"&&<UserRoundPlus size={15}/>}
     {action==="approve"&&<Check size={14}/>}{actions[action][0]}</Button>;
   return <>
+    {c.canGrantQuote && !c.poolTeam && <QuoteGrants customer={c} desk={desk} refresh={refresh}/>}
     {c.poolTeam?<section className="crm-pool">
       <div className="crm-lock"><LockKeyhole size={20} /></div>
       <div><h3>{c.paused?"客户已停用":c.mine?"申请已提交":c.requested?"认领待审批":"等待认领"}</h3>

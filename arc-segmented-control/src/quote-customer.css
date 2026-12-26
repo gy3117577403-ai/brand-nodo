@@ -1,18 +1,26 @@
-/* Keep the search field stationary as the results and contact controls change height. */
+/* Keep the search field stationary while filtering and changing quote type. */
 .quick-quote-intake#sales-create-dialog {
   --quote-top:clamp(12px,50dvh - 273px,22dvh);
   margin-block:var(--quote-top) auto;
   max-height:calc(100dvh - var(--quote-top) - 12px);
 }
 .quick-quote-form { grid-template-columns:minmax(0,1fr); }
-.quote-customer-search { min-width:0; --option-list-max-height:clamp(132px,36dvh,300px); }
+.quick-quote-form > .intake-error { max-width:none; margin:0; line-height:1.55; }
+.quote-customer-search { min-width:0; --option-list-max-height:clamp(144px,36dvh,288px); }
+@supports (height:round(down, 100px, 36px)) {
+  .quote-customer-search { --option-list-max-height:round(down, clamp(144px,36dvh,288px), var(--option-row-height)); }
+}
 .quote-customer-search:has(.nodo-option-panel) { padding-bottom:calc(var(--quote-menu-height,54px) + var(--option-list-gap)); }
 @media (prefers-reduced-motion:no-preference) {
   .quote-customer-search:not(:has(.nodo-option-panel)) { transition:padding-bottom var(--duration-standard) var(--ease-standard); }
 }
 .quote-customer-search .nodo-option-item { min-height:36px; padding-block:6px; font-size:13px; line-height:1.55; }
 .quote-customer-search .nodo-option-item > span:first-child { white-space:pre-line; overflow-wrap:anywhere; }
-.quote-customer-search [id*="-option-group-"] { color:var(--secondary); min-height:28px; padding-block:4px; font-size:12px; opacity:1; cursor:default; }
+.quote-customer-search [id*="-option-group-"] { color:var(--secondary); font-size:12px; font-weight:550; opacity:1; cursor:default; }
+.quote-customer-search [id$="-more"] { position:relative; }
+.quote-customer-search [id$="-more"]::before {
+  content:""; position:absolute; inset:0 var(--option-row-inset) auto; height:1px; background:var(--edge); pointer-events:none;
+}
 .quote-customer-search [id*="-option-new-"] { color:var(--green-ink); }
 .quick-quote-form .quick-quote-actions { flex-wrap:wrap; align-items:center; }
 .quick-quote-actions .nodo-recovery { flex-basis:100%; margin:0; }
@@ -23,11 +31,7 @@
 ::highlight(quote-match) { color:var(--accent,#655298); background-color:color-mix(in srgb,var(--accent,#655298) 13%,transparent); }
 .quote-link-summary,.quote-discard { display:flex; align-items:center; gap:12px; justify-content:space-between; font-size:13px; }
 .quote-link-summary { padding:2px 0; line-height:1.55; }
-.quote-link-summary strong,.quote-link-summary button { display:inline-flex; align-items:center; gap:5px; font-size:13px; font-weight:550; }
-.quote-link-summary button { flex:none; }
-.quote-link-summary > div { min-width:0; overflow-wrap:anywhere; }
-.quote-link-summary strong { color:var(--green-ink); }
-.quote-link-summary small { display:block; font-size:12px; color:var(--secondary); }
+.quote-link-summary strong { min-width:0; overflow-wrap:anywhere; font-weight:550; color:var(--green-ink); }
 .quote-party-dialog .crm-editor > footer { bottom:0; padding-bottom:12px; }
 .quote-discard { position:sticky; top:0; z-index:8; background:var(--raised); padding:10px 20px; border-bottom:1px solid var(--edge); }
 .quote-discard span { flex:1; }

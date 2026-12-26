@@ -95,8 +95,10 @@ def check_business(db, company, header):
 
 
 def public(row):
+    data = json.loads(row["data"])
+    data.pop("quoteGrants", None)  # Only the owner and administrators manage this list.
     return {
-        **json.loads(row["data"]), "id": row["id"], "code": "KH-" + str(row["serial"]).zfill(5),
+        **data, "id": row["id"], "code": "KH-" + str(row["serial"]).zfill(5),
         "ownerId": row["owner"], "revision": row["revision"],
     }
 
@@ -166,7 +168,8 @@ def child_rows(data, field, *, incomplete=()):
     return result
 
 
-def save(db, company, owner, raw, *, updating=False, own_only=False, private=False, members=None, attribution=""):
+def save(db, company, owner, raw, *, updating=False, own_only=False, private=False, members=None, attribution="",
+         pending=False):
     key = uid(raw.get("id"))
     old = db.execute("SELECT * FROM customers WHERE id=? AND company=?", (key, company)).fetchone()
     need(not old or not json.loads(old["data"]).get("trashed"), "找不到此公司的客户档案。", 404)
@@ -249,6 +252,9 @@ def save(db, company, owner, raw, *, updating=False, own_only=False, private=Fal
                    (encoded(data), name_key, company, key))
     else:
         fields, revision = ["建立档案"], 1
+        if pending:
+            owner = ""
+            data["pendingOwner"] = True
         number = db.execute("SELECT COALESCE(MAX(serial),0)+1 FROM customers WHERE company=?", (company,)).fetchone()[0]
         db.execute("INSERT INTO customers(id,company,serial,owner,name_key,revision,data) VALUES(?,?,?,?,?,1,?)",
                    (key, company, number, owner, name_key, encoded(data)))

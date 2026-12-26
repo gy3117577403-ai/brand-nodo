@@ -27,191 +27,211 @@ async function run() {
       page.on("pageerror", error => errors.push(error.message));
       return page;
     }
-    const page = await login("admin");
-    async function api(suffix = "", data) {
+    async function api(page, suffix = "", data) {
       const response = await page.request.fetch(customers + suffix, {
         method: data ? "POST" : "GET", data, headers: { Origin: origin, "X-NODO-Request": "customers" },
       });
       assert(response.ok(), "Fixture customer API " + suffix + " returned " + response.status());
       return response.json();
     }
-    const me = (await api("/options")).me;
-    const seed = await api();
-    const other = seed.find(c => c.name === "北岫装配一组");
-    const namesake = seed.find(c => c.name === "云砚成套协作组");
-    assert(other && namesake && other.ownerId !== me && namesake.ownerId !== me);
-    const mine = await api("", { id: randomUUID(), name: namesake.name, allowSameName: true });
-    const recent = await api("", { id: randomUUID(), name: "溪桥设备组", contacts: [
-      { id: randomUUID(), name: "季桐", mobile: "10000005101", isDefault: false },
-      { id: randomUUID(), name: "吴沐", mobile: "10000005102", isDefault: true },
-    ] });
-    assert.equal(mine.ownerId, me);
-    assert.equal(recent.ownerId, me);
-    await api("/quote", { requestId: randomUUID(), code: "S00671", customerId: recent.id,
-      contactId: recent.contacts[1].id, revision: recent.revision, create: false });
-    const removed = await api("", { id: randomUUID(), name: "临溪回收示例组" });
-    await api("/recycle", { action: "trash", items: [{ id: removed.id, revision: removed.revision }] });
-    const before = await api();
-    const writes = [];
-    page.on("request", request => {
-      if (request.url().startsWith(customers) && request.method() !== "GET") writes.push(request.url());
-    });
-
-    const dialog = page.getByRole("dialog", { name: "新建报价", exact: true });
-    const input = dialog.locator("#quote-customer");
-    const list = dialog.getByRole("listbox");
-    const options = list.getByRole("option");
-    const customerOptions = list.locator('[role="option"][id*="-option-customer-"]');
-    const option = text => options.filter({ hasText: text });
-    const add = option(/新建/);
-    const submit = dialog.getByRole("button", { name: "创建草稿", exact: true });
-    async function open() {
-      await page.goto(createUrl);
-      await input.waitFor();
-      await list.getByText(/最近使用/).first().waitFor();
-      await list.getByText(/我的客户/).first().waitFor();
-      assert.equal(await input.getAttribute("aria-expanded"), "true");
-    }
-    async function shot(name) {
-      await page.waitForFunction(() => {
-        const host = document.querySelector(".quote-customer-search");
-        const menu = host.querySelector(".nodo-option-panel");
-        return !menu || menu.getBoundingClientRect().bottom <= host.getBoundingClientRect().bottom + 1;
-      }, undefined, { timeout: 2000 });
-      assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "No horizontal overflow");
-      if (shots) await dialog.screenshot({ path: path.join(shots, "quote-picker-" + name + ".png"), animations: "disabled" });
-    }
-    async function save() {
-      const result = page.waitForResponse(r => r.url() === customers + "/quote" && r.request().method() === "POST");
-      await submit.click();
-      const response = await result;
-      assert(response.ok(), "Save quote customer returned " + response.status());
-      const { party } = await response.json();
-      const payload = response.request().postDataJSON();
-      assert.equal(party.customerId, payload.customerId);
-      await page.waitForURL(url => url.searchParams.get("rid") === payload.requestId);
-      await page.locator("#sales-record:visible").waitFor();
-      return party;
+    function picker(page) {
+      const dialog = page.getByRole("dialog", { name: "新建报价", exact: true });
+      const input = dialog.locator("#quote-customer");
+      const list = dialog.getByRole("listbox");
+      const rows = list.locator('[role="option"][id*="-option-customer-"]');
+      const option = name => list.getByRole("option", { name, exact: true });
+      const add = list.getByRole("option").filter({ hasText: /新建客户/ });
+      const submit = dialog.getByRole("button", { name: "创建草稿", exact: true });
+      const writes = [];
+      page.on("request", request => {
+        if (request.url().startsWith(customers) && request.method() !== "GET") writes.push(request.url());
+      });
+      async function open() {
+        await page.goto(createUrl);
+        await rows.first().waitFor();
+        assert.equal(await input.getAttribute("aria-expanded"), "true");
+        assert(await submit.isDisabled());
+      }
+      async function shot(name) {
+        await page.waitForFunction(() => {
+          const host = document.querySelector(".quote-customer-search");
+          const menu = host.querySelector(".nodo-option-panel");
+          return !menu || menu.getBoundingClientRect().bottom <= host.getBoundingClientRect().bottom + 1;
+        }, undefined, { timeout: 2000 });
+        assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "No horizontal overflow");
+        if (shots) await dialog.screenshot({ path: path.join(shots, "quote-picker-" + name + ".png"), animations: "disabled" });
+      }
+      async function selected(name) {
+        await list.waitFor({ state: "hidden" });
+        assert.equal(await input.inputValue(), name);
+        assert(await submit.isEnabled());
+        assert.doesNotMatch(await dialog.innerText(), /KH-\d+|客户 ID|待分配|客户负责人|本单联系人|补充资料|已选客户|同步新客户/);
+        assert.equal(await dialog.locator("select").count(), 1, "Only quote type remains");
+      }
+      async function cancel() {
+        await dialog.getByRole("button", { name: "取消", exact: true }).click();
+        await dialog.waitFor({ state: "hidden" });
+      }
+      async function save() {
+        const result = page.waitForResponse(r => r.url() === customers + "/quote" && r.request().method() === "POST");
+        await submit.click();
+        const response = await result;
+        assert(response.ok(), "Save quote customer returned " + response.status());
+        const { party } = await response.json();
+        const payload = response.request().postDataJSON();
+        assert.equal(party.customerId, payload.customerId);
+        await page.waitForURL(url => url.searchParams.get("rid") === payload.requestId);
+        await page.locator("#sales-record:visible").waitFor();
+        return party;
+      }
+      return { dialog, input, list, rows, option, add, submit, writes, open, shot, selected, cancel, save };
     }
 
-    await open();
-    assert.equal(await option(recent.name).count(), 1, "A recent private account must appear only once");
-    assert.equal(await option(mine.name).count(), 1);
-    assert.equal(await customerOptions.count(), 2, "Only the two active accounts belonging to this user are shown by default");
-    assert((await customerOptions.first().innerText()).includes(recent.name));
-    await shot("default");
-    for (const term of [other.name.slice(0, 2), other.code, other.code.replace("-", ""), other.sourceCode, other.contacts[0].name,
-      other.contacts[0].phone.replaceAll("-", ""), other.contacts[0].mobile]) {
-      await input.fill(term);
-      await option(other.name).first().waitFor();
+    const adminPage = await login("admin");
+    const admin = picker(adminPage);
+    const seed = await api(adminPage);
+    const contact = seed.find(c => c.name === "北岫装配一组");
+    const repeated = seed.find(c => c.name === "辰岚装配组");
+    const pending = seed.find(c => c.name === "云岫资料组0800");
+    assert(contact && repeated && pending?.pendingOwner);
+    await api(adminPage, "", { id: randomUUID(), name: repeated.name, allowSameName: true });
+    const removed = await api(adminPage, "", { id: randomUUID(), name: "临溪回收示例组" });
+    await api(adminPage, "/recycle", { action: "trash", items: [{ id: removed.id, revision: removed.revision }] });
+    const before = await api(adminPage);
+    const customer = id => api(adminPage, "/" + id);
+    const adminNew = "岚川盘柜协作组";
+
+    await admin.open();
+    const person = contact.contacts[0];
+    for (const term of [contact.name.slice(0, 2), contact.code, contact.code.replace("-", ""), contact.sourceCode,
+      person.name, person.phone.replaceAll("-", ""), contact.alias + " " + person.name, person.mobile]) {
+      await admin.input.fill(term);
+      await admin.option(contact.name).waitFor();
+      assert.equal(await admin.option(contact.name).innerText(), contact.name, "Search metadata must stay out of labels");
     }
-    await shot("phone");
-    assert.equal(await add.count(), 0, "A matched phone number should not be offered as a new company");
-    await input.fill(other.code.replace("-", ""));
-    await input.press("Enter");
-    assert.equal(await input.inputValue(), other.name);
-    await input.fill(other.alias + " " + other.contacts[0].name);
-    await option(other.code).waitFor();
-    await input.fill(namesake.name);
-    await option(namesake.name).nth(1).waitFor();
-    assert.equal(await option(namesake.name).count(), 2);
-    assert.equal(await add.count(), 0);
-    assert(await submit.isDisabled(), "Same-name records require an explicit choice");
-    await shot("namesakes");
-    await option(mine.code).click();
-    await dialog.getByText("客户 ID " + mine.code).waitFor();
-    assert(await submit.isEnabled());
-    await input.fill(removed.name);
-    await dialog.getByRole("button", { name: "恢复并选用" }).waitFor();
-    assert(await submit.isDisabled());
-    await input.fill(removed.code);
-    await dialog.getByRole("button", { name: "恢复并选用" }).waitFor();
-    assert.equal(await add.count(), 0);
-    const newName = "岚川盘柜协作组";
-    await input.fill("云岫资料组0800");
-    await option("云岫资料组0800").click();
-    await dialog.getByText(/待分配.*提交前/).waitFor();
-    assert(await submit.isEnabled(), "An unassigned archive can still be selected for a draft");
-    await input.fill(newName);
-    await add.waitFor();
-    assert(await submit.isDisabled(), "Typing alone must not create a customer");
-    await input.dispatchEvent("keydown", { key: "Enter", code: "Enter", keyCode: 229, isComposing: true });
-    assert(await submit.isDisabled(), "Confirming an IME composition must not commit a new customer");
-    await shot("no-result");
-    await add.click();
-    await dialog.getByText("创建草稿时同步新客户", { exact: true }).waitFor();
-    await dialog.getByRole("button", { name: "取消", exact: true }).click();
-    await dialog.waitFor({ state: "hidden" });
-    assert.deepEqual(writes, []);
-    assert.deepEqual(await api(), before);
-    console.log("PASS recent/private defaults, permitted search, duplicate and recycle checks, cancellation");
+    await admin.shot("phone");
+    assert.equal(await admin.add.count(), 0);
+    await admin.input.fill(contact.code.replace("-", ""));
+    await admin.input.press("Enter");
+    await admin.selected(contact.name);
+    await admin.shot("contact");
+    await admin.input.fill(repeated.name);
+    await admin.dialog.getByText(/同名/).first().waitFor();
+    assert(await admin.submit.isDisabled(), "An ambiguous name must never silently pick a customer");
+    assert.equal(await admin.add.count(), 0);
+    await admin.shot("namesakes");
+    await admin.input.fill(repeated.code);
+    await admin.option(repeated.name).click();
+    await admin.selected(repeated.name);
+    for (const term of [removed.name, removed.code]) {
+      await admin.input.fill(term);
+      await admin.dialog.getByText(/回收站/).first().waitFor();
+      assert(await admin.submit.isDisabled());
+      assert.equal(await admin.add.count(), 0);
+    }
+    await admin.input.fill(adminNew);
+    await admin.add.waitFor();
+    assert(await admin.submit.isDisabled(), "Typing alone must not create a customer");
+    await admin.input.dispatchEvent("keydown", { key: "Enter", code: "Enter", keyCode: 229, isComposing: true });
+    assert(await admin.submit.isDisabled(), "Confirming an IME composition must not commit a new customer");
+    await admin.shot("no-result");
+    await admin.add.click();
+    await admin.selected(adminNew);
+    await admin.cancel();
+    assert.deepEqual(admin.writes, []);
+    assert.deepEqual(await api(adminPage), before);
+    console.log("PASS name-only search, duplicate and recycle checks, cancellation");
 
     for (const endpoint of [customers, customers + "/quote"]) {
-      await page.route(endpoint, route => route.fulfill({ status: 503, json: { error: "模拟断线" } }));
-      await page.goto(createUrl);
-      await dialog.getByRole("button", { name: "重新读取" }).waitFor();
-      await input.fill(newName);
-      assert.equal(await add.count(), 0);
-      assert(await submit.isDisabled());
-      await page.unroute(endpoint);
-      await dialog.getByRole("button", { name: "重新读取" }).click();
-      await add.waitFor();
-      assert.equal(await input.inputValue(), newName);
-      await input.fill("");
-      if (endpoint === customers) await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      await adminPage.route(endpoint, route => route.fulfill({ status: 503, json: { error: "模拟断线" } }));
+      await adminPage.goto(createUrl);
+      const retry = admin.dialog.getByRole("button", { name: "重新读取" });
+      await retry.waitFor();
+      await admin.input.fill(adminNew);
+      assert.equal(await admin.add.count(), 0);
+      assert(await admin.submit.isDisabled());
+      await adminPage.unroute(endpoint);
+      await retry.click();
+      await admin.add.waitFor();
+      assert.equal(await admin.input.inputValue(), adminNew);
+      if (endpoint === customers) await admin.cancel();
     }
-    await option(recent.name).click();
-    const contact = dialog.getByLabel("本单联系人");
-    assert.equal(await contact.inputValue(), recent.contacts[1].id);
-    await contact.selectOption(recent.contacts[0].id);
-    if (shots) await dialog.locator('.nodo-recovery[data-state="saved"]').waitFor();
-    await shot("contact");
-    const existing = await save();
-    assert.equal(existing.customerId, recent.id);
-    assert.equal(existing.contactId, recent.contacts[0].id);
-    assert.equal(existing.customerCreatedForQuote, false);
-    assert.deepEqual(await api(), before, "Choosing another contact must not change the directory");
+    await admin.add.click();
+    const created = await admin.save();
+    assert(created.customerCreatedForQuote && created.customer === adminNew);
+    const unassigned = await customer(created.customerId);
+    assert(unassigned.pendingOwner && !unassigned.ownerId, "Admin-created customer must be unassigned");
+    await admin.open();
+    await admin.input.fill(pending.name);
+    await admin.option(pending.name).click();
+    await admin.selected(pending.name);
+    assert.equal((await admin.save()).customerId, pending.id);
+    const unchanged = await customer(pending.id);
+    assert(unchanged.pendingOwner && !unchanged.ownerId && unchanged.revision === pending.revision);
+    console.log("PASS retry and administrator creation and selection without taking ownership");
+
+    const firstPage = await login("other");
+    const first = picker(firstPage);
+    const firstId = (await api(firstPage, "/options")).me;
+    await first.open();
+    assert.equal(await first.option("最近使用").count(), 0);
+    assert.equal(await first.option("我的客户").count(), 0);
+    const available = new Set((await api(firstPage)).map(c => c.name));
+    assert((await first.rows.allInnerTexts()).every(label => available.has(label)));
+    await first.shot("pending");
+    async function selectUnassigned() {
+      await first.input.fill(adminNew);
+      await first.option(adminNew).waitFor();
+      await first.input.press("ArrowDown");
+      await first.input.press("Enter");
+      await first.selected(adminNew);
+      assert.deepEqual(await customer(unassigned.id), unassigned, "Selecting must not assign the customer");
+    }
+    await selectUnassigned();
+    await first.cancel();
+    assert.deepEqual(first.writes, []);
+    assert.deepEqual(await customer(unassigned.id), unassigned);
+    await first.open();
+    await selectUnassigned();
+    assert.equal((await first.save()).customerId, unassigned.id);
+    const assigned = await customer(unassigned.id);
+    assert.equal(assigned.ownerId, firstId);
+    assert(!assigned.pendingOwner);
+    await first.open();
+    await first.option("最近使用").waitFor();
+    assert.equal(await first.option(adminNew).count(), 1);
+    await first.cancel();
+    console.log("PASS unassigned fallback, keyboard, cancelled and completed first claim, recent history");
+
+    const page = await login("agent");
+    const { dialog, input, list, rows, option, add, submit, writes, open, shot, selected, cancel, save } = picker(page);
+    const me = (await api(page, "/options")).me;
+    const mine = (await api(page)).filter(c => c.ownerId === me && !c.paused);
     await open();
-    await input.fill(newName);
+    await option("我的客户").waitFor();
+    assert.equal(await option("最近使用").count(), 0);
+    await input.fill(adminNew);
+    assert.equal(await rows.count(), 0, "Unapproved sales cannot select another owner's customer");
+    assert(await submit.isDisabled());
+    const ownName = "青峦多项目联合钣金箱体与光伏高低压成套配电设备制造协作长名称组";
+    await input.fill(ownName);
     await add.click();
-    const created = await save();
-    const after = await api();
-    assert.equal(after.length, before.length + 1);
-    assert.equal(created.customerCreatedForQuote, true);
-    assert.equal(created.customer, newName);
-    assert.equal(after.find(c => c.name === newName).id, created.customerId);
-    assert.equal((await api("/quote")).recent[0], created.customerId);
-    assert.equal(writes.length, 2);
-    console.log("PASS retry, default and alternate contact, saved identity, new record and recent history");
-
-    // Verify a login without assigned accounts, including a recently used pending customer.
-    const empty = await login("other");
-    await empty.goto(createUrl);
-    const emptyField = empty.locator("#quote-customer");
-    await empty.getByRole("option").filter({ hasText: "暂无分配" }).waitFor();
-    await emptyField.fill("云岫资料组0800");
-    await emptyField.press("ArrowDown");
-    await emptyField.press("Enter");
-    await empty.getByText(/待分配.*提交前/).waitFor();
-    await empty.getByRole("button", { name: "创建草稿", exact: true }).click();
-    await empty.locator("#sales-record:visible").waitFor();
-    await empty.goto(createUrl);
-    await empty.getByRole("option").filter({ hasText: "云岫资料组0800" }).waitFor();
-    await empty.getByRole("option").filter({ hasText: "暂无分配" }).waitFor();
-    if (shots) await empty.locator("#sales-create-dialog").screenshot({ path: path.join(shots, "quote-picker-pending.png") });
-    console.log("PASS no assignments, pending customer selected by keyboard, saved draft and reopened recent");
-
-    const sales = await login("agent");
-    await sales.goto(createUrl);
-    const field = sales.locator("#quote-customer");
-    await field.fill(namesake.name);
-    await sales.getByRole("option").filter({ hasText: namesake.name }).first().waitFor();
-    await field.fill(other.name);
-    await sales.getByRole("option").filter({ hasText: /新建/ }).waitFor();
-    assert(!(await sales.getByRole("listbox").innerText()).includes(other.code), "Sales must not see another owner's record");
+    await selected(ownName);
+    assert.equal((await customer(unassigned.id)).ownerId, firstId);
+    const mineNew = await save();
+    assert(mineNew.customerCreatedForQuote);
+    assert.equal((await customer(mineNew.customerId)).ownerId, me);
+    assert.equal((await api(page, "/quote")).recent[0], mineNew.customerId);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setViewportSize({ width: 1280, height: 720 });
     await open();
+    await option("最近使用").waitFor();
+    await option("我的客户").waitFor();
+    assert.equal(await rows.first().innerText(), ownName);
+    assert.deepEqual((await rows.allInnerTexts()).sort(), [ownName, ...mine.map(c => c.name)].sort());
+    await shot("default");
+    console.log("PASS sales ownership, visibility and recent/private deduplication");
+
     await input.press("ArrowDown");
     assert((await input.getAttribute("aria-activedescendant")).includes("option-customer-"));
     await input.press("Escape");
@@ -222,36 +242,79 @@ async function run() {
     await input.press("Escape");
     await input.press("ArrowDown");
     await input.fill("云岫资料组");
-    await option("云岫资料组0800").waitFor();
-    assert.equal(await list.locator('[id*="-option-customer-"]').count(), 801);
+    await option(pending.name).waitFor();
+    assert.equal(await rows.count(), 801);
     await input.fill("云岫资料组000");
     await option("云岫资料组0001").waitFor();
     await shot("medium");
     await page.setViewportSize({ width: 390, height: 768 });
-    await input.fill("云砚多项目");
-    await option("云砚多项目联合").waitFor();
+    await input.fill("青峦多项目");
+    await option(ownName).waitFor();
     await shot("narrow");
     await dialog.getByRole("button", { name: "清除选择" }).click();
-    await list.getByText(/最近使用/).first().waitFor();
+    await option("最近使用").waitFor();
     await shot("narrow-default");
-    await input.fill("岚川装配工坊新客户");
+    const newBid = "岚川装配工坊新客户";
+    await input.fill(newBid);
     await add.waitFor();
     await input.press("Enter");
-    await dialog.getByText("创建草稿时同步新客户", { exact: true }).waitFor();
+    await selected(newBid);
     await dialog.getByLabel("报价类型").selectOption("投标");
     const dates = dialog.locator('input[type="datetime-local"]');
     await dates.nth(0).fill("2031-01-01T09:00");
     await dates.nth(1).fill("2031-01-01T10:00");
     await dialog.locator('.nodo-recovery[data-state="saved"]').waitFor();
     await page.goto(createUrl);
-    await dialog.locator(".quote-link-summary").getByText("创建草稿时同步新客户", { exact: true }).waitFor();
+    await dates.nth(0).waitFor();
+    await dialog.locator('button[type="submit"]:enabled').waitFor();
+    assert.equal(await input.inputValue(), newBid);
     assert.equal(await dates.nth(0).inputValue(), "2031-01-01T09:00");
     assert.equal(await dates.nth(1).inputValue(), "2031-01-01T10:00");
-    await dialog.getByRole("button", { name: "取消", exact: true }).click();
-    assert.equal(writes.length, 2);
+    assert(await submit.isEnabled());
+    await cancel();
+    assert.equal(writes.length, 1);
     console.log("PASS keyboard, filtering 801 pending records, clear, 390px, interrupted transitions and bid recovery");
+
+    async function grants(profilePage) {
+      await profilePage.goto(origin + "/project-workbench.html?role=sales&view=customers&customer=" + mineNew.customerId);
+      await profilePage.getByRole("button", { name: "报价授权", exact: true }).click();
+      const panel = profilePage.getByRole("dialog", { name: "报价授权", exact: true });
+      await panel.getByText(ownName, { exact: false }).first().waitFor();
+      return panel;
+    }
+    await page.setViewportSize({ width: 1375, height: 810 });
+    const ownerPanel = await grants(page);
+    const staff = ownerPanel.getByRole("combobox", { name: "销售人员" });
+    await staff.fill("许澄");
+    await ownerPanel.getByRole("option").filter({ hasText: "许澄" }).waitFor();
+    await staff.press("ArrowDown");
+    await staff.press("Enter");
+    await ownerPanel.getByRole("button", { name: "确认授权" }).click();
+    await ownerPanel.getByRole("list", { name: "已授权销售" }).getByText(/许澄/).waitFor();
+    const leadPage = await login("lead");
+    const delegated = picker(leadPage);
+    assert.equal((await leadPage.request.get(customers + "/" + mineNew.customerId)).status(), 404);
+    await delegated.open();
+    await delegated.input.fill(ownName);
+    await delegated.option(ownName).click();
+    const grantedParty = await delegated.save();
+    assert.equal(grantedParty.customerId, mineNew.customerId);
+    assert.equal(grantedParty.customerSnapshot.contact, null);
+    assert.deepEqual(grantedParty.customerSnapshot.addresses, []);
+    await delegated.open();
+    await delegated.option(ownName).click();
+    await adminPage.setViewportSize({ width: 390, height: 780 });
+    const adminPanel = await grants(adminPage);
+    await adminPanel.getByRole("button", { name: /撤销.*许澄.*的报价权限/ }).click();
+    await adminPanel.getByText("尚未授权其他销售。").waitFor();
+    const denied = leadPage.waitForResponse(r => r.url() === customers + "/quote" && r.request().method() === "POST");
+    await delegated.submit.click();
+    assert.equal((await denied).status(), 404);
+    await delegated.dialog.getByRole("alert").filter({ hasText: /授权/ }).first().waitFor();
+    assert.equal((await customer(mineNew.customerId)).ownerId, me);
+    assert.equal((await api(leadPage, "/quote")).recent.includes(mineNew.customerId), false);
     assert.deepEqual(errors, []);
-    console.log("PASS ordinary sales visibility and no page exceptions");
+    console.log("PASS regular owner grants quote-only access, administrator revokes, stale selection is rejected");
   } finally {
     await browser.close();
   }

@@ -89,7 +89,7 @@ export function CustomerEditor({ initial, quote, compact = false, customers, quo
   const assistants=draft.assistants??[];
   const ownerName=initial.revision
     ? initial.ownerName || people.find(p=>p.id===initial.ownerId)?.name
-    : people.find(p=>p.id===desk?.me)?.name;
+    : desk?.admin ? "待分配" : people.find(p=>p.id===desk?.me)?.name;
   const selectPart=(value:string)=>{
     setPart(value);
     if(form.current?.parentElement)form.current.parentElement.scrollTop=0;

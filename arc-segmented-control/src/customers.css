@@ -425,6 +425,36 @@ body > [data-state]:has(+ .crm-customer-dialog) {
 .crm-dialog .crm-actions { margin-top:20px; }
 .crm-dialog .crm-danger { color:white; background:#aa4541; border-color:#aa4541; }
 .crm-dialog .crm-danger:enabled:hover { background:#933834; border-color:#933834; }
+.crm-dialog.crm-quote-grants {
+  width:min(500px,calc(100vw - 24px)); max-height:calc(100dvh - 24px);
+  border-radius:16px; --option-list-max-height:min(178px,30dvh);
+}
+.crm-quote-grants > div { padding:18px 22px; }
+.crm-quote-grants h2 { font-size:17px; font-weight:650; }
+.crm-quote-grants p { margin:0; font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+.crm-quote-grants p:not(.customer-error,.crm-success) { color:var(--secondary); }
+.crm-quote-grant-picker { display:flex; align-items:flex-end; gap:10px; margin:16px 0; }
+.crm-quote-grant-picker > div { flex:1; min-width:0; }
+.crm-quote-grant-picker input[role=combobox]:focus-visible { outline:none; box-shadow:none; }
+.crm-quote-grant-picker > button { min-height:var(--control-height-md); flex:none; }
+.crm-quote-grants .nodo-option-item > span:first-child {
+  white-space:normal; overflow-wrap:anywhere; line-height:1.5; padding-block:6px;
+}
+.crm-quote-grants h3 {
+  margin:18px 0 6px; padding-top:16px; border-top:1px solid var(--line); font-size:14px; font-weight:600;
+}
+.crm-quote-grants h3 span { color:var(--secondary); font-variant-numeric:tabular-nums; }
+.crm-quote-grants ul { margin:0; padding:0; max-height:min(240px,32dvh); overflow:auto; overscroll-behavior:contain; }
+.crm-quote-grants li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 3px; }
+.crm-quote-grants li + li { border-top:1px solid var(--line); }
+.crm-quote-grants li > span { min-width:0; overflow-wrap:anywhere; font-size:13px; }
+.crm-quote-grants li > button { flex:none; }
+@media (max-width:480px), (max-height:540px) {
+  .crm-dialog.crm-quote-grants:has([role=combobox]) { overflow:auto; overscroll-behavior:contain; }
+  .crm-quote-grants > div { padding:14px 16px; }
+  .crm-quote-grant-picker { display:grid; grid-template-columns:minmax(0,1fr); }
+  .crm-quote-grant-picker .nodo-option-panel { position:relative; inset:auto; box-shadow:none; }
+}
 .crm-check-heading { justify-content:space-between; margin-bottom:14px; }
 .crm-check-heading select { max-width:100%; padding:6px 9px; font:inherit; color:var(--text); background:var(--raised); border:1px solid var(--edge); border-radius:7px; }
 .crm-preflight,.crm-compare { display:grid; gap:16px; padding-top:22px; }

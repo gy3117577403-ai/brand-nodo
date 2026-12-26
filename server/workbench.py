@@ -389,18 +389,21 @@ def register(db, header, parts):
     info.update(tracking_fields.inquiry(header))
     link = db.execute("SELECT actor,customer_id FROM quote_customer_links WHERE company=? AND request_id=?",
                       (COMPANY, qid)).fetchone()
+    delegated = False
     if link:
         need(link["actor"] == db.owner and link["customer_id"] == header.get("customerId"),
              "当前客户和已保存的草稿不一致，请刷新后重试。", 409)
-        customer_desk.Desk(db, COMPANY, principal, db.owner, principal.role if principal else "sales").row(header["customerId"])
+        desk = customer_desk.Desk(db, COMPANY, principal, db.owner, principal.role if principal else "sales")
+        _, delegated = desk.quote_row(header["customerId"])
     if "customerId" in header:
         need(header["customerId"], "请从客户档案选择报价客户。")
-        info.update(customers.quotation_party(
+        info.update(quote_customers.draft_party(
             db, COMPANY, header["customerId"], header.get("contactId"),
             owner=None if link or db.owner == SUPERVISOR_OWNER or (principal and principal.role == "admin") else db.owner,
-            private=bool(principal), draft=bool(link),
+            private=bool(principal), draft=bool(link), delegated=delegated,
         ))
     else:
+        quote_customers.guard_unlinked(db, COMPANY, info)
         customers.check_business(db, COMPANY, info)
     if principal:
         info.update({"owner": principal.name, "company": "NODO"})
@@ -1169,6 +1172,7 @@ def save_confirmed_configurations(db, doc, checked, at):
 
 def confirm_sales_calculation(db, qid, data):
     doc = documents(db, qid)
+    quote_customers.guard_submission(db, COMPANY, doc)
     need(doc["ownerId"] == db.owner, "只能确认本人负责的报价。", 403)
     need(not doc.get("review") and not doc["hasOfficialVersion"], "当前报价已进入审核。", 409)
     checked = list(prepared_sales_lines(db, doc, data.get("lines"), confirm=True))
@@ -1193,6 +1197,7 @@ def confirm_sales_calculation(db, qid, data):
 def mark_quote_generated(db, qid, data):
     quote = record(db, qid)
     doc = documents(db, qid)
+    quote_customers.guard_submission(db, COMPANY, doc)
     need(not doc.get("review") and not doc["hasOfficialVersion"], "当前报价已进入审核。", 409)
     for line in doc["lines"]:
         quote_bom.guard_price(line["fields"])
@@ -3485,6 +3490,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.serve_customer_templates(desk, parts, origin)
                 if self.command == "GET":
                     result = (customer_recycle.listing(desk) if key == "recycle" else
+                              quote_customers.draft_receipt(desk, parts[1]) if len(parts) == 2 and parts[0] == "quote" else
                               quote_customers.suggestions(desk) if key == "quote" else
                               desk.options() if key == "options" else desk.view(desk.row(key), True)
                               if key else desk.directory())

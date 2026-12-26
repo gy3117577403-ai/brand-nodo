@@ -358,7 +358,7 @@ class CustomerDeskTests(unittest.TestCase):
         finally:
             self.db.owner=operator
 
-    def test_pending_quote_edit_confirm_assignment_and_freeze(self):
+    def test_pending_quote_edit_claim_and_freeze(self):
         customer_import.write(*self.sample())
         c=next(c for c in self.agent.directory() if c.get("pendingOwner") and not c.get("paused"))
         payload=dict(requestId=new_key(),code="S00198",customerId=c["id"],revision=c["revision"],
@@ -366,16 +366,17 @@ class CustomerDeskTests(unittest.TestCase):
         sync=wb.quote_customers.sync
         self.denied(409,sync,self.agent,payload)
         result=sync(self.agent,dict(payload,confirmed=True))
-        self.assertEqual(result["customer"]["ownerId"],"")
+        self.assertEqual(result["customer"]["ownerId"],self.agent.me)
+        self.assertNotIn("pendingOwner",result["customer"])
+        self.assertEqual(result["customer"]["revision"],3)
         self.assertEqual(result["party"]["customerSnapshot"]["contact"]["id"],payload["contactId"])
         self.assertNotIn("taxId",result["party"]["customerSnapshot"])
         self.assertEqual(sync(self.agent,dict(payload,confirmed=True)),result)
         self.denied(409,sync,self.agent,dict(payload,fields=dict(alias="过期编辑"),confirmed=True))
-        self.denied(409,wb.quote_customers.guard_submission,self.db,wb.COMPANY,result["party"])
         detail=self.agent.view(self.agent.row(c["id"]),True)
         self.assertIn("S00198",str(detail["changes"]))
+        self.assertIn("自动归属",str(detail["changes"]))
         self.assertEqual((detail["alias"],detail["taxId"]),("岚桥","0009"))
-        self.admin.change(c["id"],dict(action="assign",target=self.agent.me,revision=2))
         wb.quote_customers.guard_submission(self.db,wb.COMPANY,result["party"])
         qid=payload["requestId"]
         self.db.execute("INSERT INTO quotes VALUES(?,?,?,?,?)",(qid,wb.COMPANY,self.agent.me,"S00198",
@@ -387,6 +388,77 @@ class CustomerDeskTests(unittest.TestCase):
         self.db.execute("INSERT INTO quote_versions VALUES(?,?,?,?,?,?,?,?)",
                         (new_key(),wb.COMPANY,qid,1,json.dumps(current),"time","user","ref"))
         self.denied(409,sync,self.agent,dict(payload,confirmed=True,revision=4))
+
+    def test_admin_draft_stays_unassigned_failed_claim_and_first_sales_draft(self):
+        sync = wb.quote_customers.sync
+        key = new_key()
+        created = sync(self.admin, dict(requestId=new_key(), customerId=key, code="S00210",
+                                        create=True, fields=dict(name="西岭待分配组")))
+        self.assertTrue(created["customer"]["pendingOwner"])
+        self.assertEqual(created["customer"]["ownerId"], "")
+        request = dict(requestId=new_key(), customerId=key, revision=1, code="S00211")
+        self.db.execute("SAVEPOINT failed_claim")
+        with patch.object(wb.accounts, "audit", side_effect=RuntimeError("audit failed")):
+            with self.assertRaises(RuntimeError):
+                sync(self.agent, request)
+        self.db.execute("ROLLBACK TO failed_claim")
+        self.assertEqual(self.admin.row(key)["owner"], "")
+        self.assertEqual(wb.quote_customers.suggestions(self.agent)["recent"], [])
+        claimed = sync(self.agent, request)
+        self.assertEqual(sync(self.agent, request), claimed)
+        self.assertEqual(wb.quote_customers.draft_receipt(self.agent, request["requestId"])["customerId"], key)
+        self.assertIsNone(wb.quote_customers.draft_receipt(self.other, request["requestId"])["customerId"])
+        self.assertEqual(claimed["customer"]["revision"], 2)
+        self.denied(404, sync, self.other, dict(request, requestId=new_key()))
+        self.assertEqual(self.admin.row(key)["owner"], self.agent.me)
+
+    def test_quote_grants_are_revocable_and_do_not_open_the_crm(self):
+        q = wb.quote_customers
+        request = dict(requestId=new_key(), customerId=self.key, revision=2, code="S00221")
+        grant = dict(action="grantQuote", target=self.agent.me, revision=1)
+        self.denied(404, self.other.change, self.key, grant)
+        self.denied(404, q.sync, self.agent, request)
+        self.denied(422, self.lead.change, self.key, dict(grant, target=self.lead.me))
+        self.lead.change(self.key, grant)
+        self.denied(404, self.agent.row, self.key)
+        self.denied(404, self.agent.change, self.key, dict(grant, revision=2, target=self.other.me))
+        ref, = q.suggestions(self.agent)["granted"]
+        self.assertEqual(set(ref), {"id", "name", "revision", "code"})
+        self.denied(403, q.sync, self.agent, dict(request, fields={"alias":"越权编辑"}))
+        self.denied(403, q.sync, self.agent, dict(request, contactId=self.first["contacts"][0]["id"]))
+        linked = q.sync(self.agent, request)
+        self.assertEqual(linked["customer"], ref)
+        self.assertIsNone(linked["party"]["customerSnapshot"]["contact"])
+        self.assertEqual(linked["party"]["customerSnapshot"]["addresses"], [])
+        self.assertEqual(q.suggestions(self.agent)["recent"], [self.key])
+        self.assertEqual(self.lead.row(self.key)["owner"], self.lead.me)
+        self.addCleanup(setattr, self.db, "owner", self.db.owner)
+        self.addCleanup(setattr, self.db, "principal", self.db.principal)
+        self.db.owner, self.db.principal = self.agent.me, self.agent.actor
+        q.guard_submission(self.db, wb.COMPANY, linked["party"])
+        from selection_fixture import fixture
+        header, files = fixture()
+        header.update(linked["party"], id=request["requestId"], ownerId=self.agent.me, code=request["code"])
+        doc = wb.register(self.db, header, files)
+        self.assertEqual(doc["customerId"], self.key)
+        self.assertEqual(doc["customerSnapshot"], linked["party"]["customerSnapshot"])
+        q.guard_submission(self.db, wb.COMPANY, doc, check_owner=True)
+        self.admin.change(self.key, dict(grant, action="revokeQuote", revision=2))
+        self.denied(403, wb.mark_quote_generated, self.db, doc["id"], {})
+        self.denied(403, wb.confirm_sales_calculation, self.db, doc["id"], {})
+        self.denied(403, wb.submit, self.db, doc["id"], {})
+        self.denied(403, q.guard_submission, self.db, wb.COMPANY, linked["party"])
+        self.denied(403, q.guard_submission, self.db, wb.COMPANY, dict(customer=ref["name"]))
+        self.denied(404, q.sync, self.agent, request)
+        self.assertEqual(q.suggestions(self.agent), dict(recent=[], removed=[]))
+        self.assertEqual(self.lead.row(self.key)["owner"], self.lead.me)
+
+    def test_admin_cross_team_grant_expires_on_transfer(self):
+        self.admin.change(self.key, dict(action="grantQuote", target=self.other.me, revision=1))
+        self.assertTrue(self.other.quote_row(self.key)[1])
+        self.admin.change(self.key, dict(action="assign", target=self.agent.me, revision=2))
+        self.denied(404, self.other.quote_row, self.key)
+        self.assertEqual(self.agent.view(self.agent.row(self.key))["quoteGrants"], [])
 
     def test_open_claim_and_archived_customer(self):
         self.release()

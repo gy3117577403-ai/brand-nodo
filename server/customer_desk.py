@@ -60,6 +60,19 @@ class Desk:
         need(row and self.visible(row), "找不到此公司的客户档案。", 404)
         return row
 
+    def quote_row(self, key):
+        """An individual quotation grant does not open the customer's CRM record."""
+        row = self.db.execute("SELECT * FROM customers WHERE company=? AND id=?", (self.company, uid(key))).fetchone()
+        need(row, "找不到此公司的客户档案。", 404)
+        if self.visible(row):
+            return row, False
+        data = json.loads(row["data"])
+        granted = (self.actor and self.actor.role == "sales" and self.actor.id == self.me
+                   and row["owner"] and self.me in data.get("quoteGrants", {}))
+        need(granted and not data.get("trashed"), "找不到可用于报价的客户，请核对授权。", 404)
+        customers.require_available(data)
+        return row, True
+
     def view(self, row, detail=False):
         c = customers.public(row)
         pool = c.get("poolTeam")
@@ -93,6 +106,11 @@ class Desk:
                         assistants=list(dict.fromkeys(original["业务员"+str(i)] for i in range(2, 7)
                                                        if original.get("业务员"+str(i)))))
         c["canManage"] = bool(self.actor) and (self.admin or (self.supervisor and c["ownerId"] == self.me))
+        if self.actor and c["ownerId"] and not c.get("poolTeam") and (self.admin or c["ownerId"] == self.me):
+            grants = json.loads(row["data"]).get("quoteGrants", {})
+            c["canGrantQuote"] = not c.get("paused") or bool(grants)
+            c["quoteGrants"] = [{"id": who, "name": self.people.get(who, {}).get("name") or name}
+                                for who, name in grants.items()]
         c["canEdit"] = not c.get("paused") and (self.admin or not self.actor or c["ownerId"] == self.me or bool(c.get("pendingOwner")))
         c["ownerName"] = self.people.get(c["ownerId"], {}).get("name", "")
         if self.actor and self.me == c["ownerId"]:
@@ -121,7 +139,9 @@ class Desk:
         else:
             existing = self.db.execute("SELECT * FROM customers WHERE id=?", (uid(raw.get("id")),)).fetchone()
             if existing:
-                need(existing["company"] == self.company and existing["owner"] == self.me and self.visible(existing),
+                need(existing["company"] == self.company and self.visible(existing)
+                     and (existing["owner"] == self.me or (self.admin and not existing["owner"]
+                          and json.loads(existing["data"]).get("pendingOwner"))),
                      "找不到本人可办理的客户档案。", 404)
                 return self.view(existing, True)
         owner = old["owner"] if old else self.me
@@ -131,7 +151,8 @@ class Desk:
         own_only = bool(self.actor and not self.admin and not pending)
         attribution = (self.actor.name if self.actor else self.me) + ((" · " + source) if source else "")
         out = customers.save(self.db, self.company, self.me, raw, updating=bool(key),
-                             private=own_only, own_only=own_only, members=allowed, attribution=attribution)
+                             private=own_only, own_only=own_only, members=allowed, attribution=attribution,
+                             pending=bool(self.actor and self.admin and not old))
         return self.view(self.row(out["id"]), True)
 
     def change(self, key, raw):
@@ -148,7 +169,24 @@ class Desk:
             return customer_activity.save(self, row, raw)
         claim = c.get("claim")
         now = datetime.now(timezone.utc).isoformat()
-        if action in ("request", "withdraw", "approve", "reject"):
+        if action in ("grantQuote", "revokeQuote"):
+            need(owner and not pool and (self.admin or owner == self.me),
+                 "只有管理员或该客户负责人可以管理报价授权。", 403)
+            who = string(raw.get("target"), 100)
+            grants = c.setdefault("quoteGrants", {})
+            if action == "grantQuote":
+                customers.require_available(c)
+                person = self.people.get(who)
+                need(person and person["sales"] and who != owner, "请选择其他有效销售人员。")
+                need(who not in grants, "该销售已获报价授权。", 409)
+                grants[who] = person["name"]
+                label = "授予报价权限 · " + person["name"]
+            else:
+                need(who in grants, "该报价授权已撤销，请刷新。", 409)
+                label = "撤销报价权限 · " + grants.pop(who)
+                if not grants:
+                    c.pop("quoteGrants")
+        elif action in ("request", "withdraw", "approve", "reject"):
             need(self.actor.role == "sales" and pool and self.team == pool and not c.get("paused"),
                  "该客户不在本组可认领的公海中。", 403)
             if action == "request":
@@ -199,6 +237,7 @@ class Desk:
                     c["coordinator"] = ""
         if action in ("assign", "release", "approve"):
             c.pop("pendingOwner", None)
+            c.pop("quoteGrants", None)
         rev = row["revision"] + 1
         self.db.execute("UPDATE customers SET data=?,owner=?,revision=? WHERE company=? AND id=?",
                         (encoded(c), owner, rev, self.company, key))
@@ -209,5 +248,6 @@ class Desk:
         messages = {"request": "已提交认领申请，等待同组主管审批", "withdraw": "已撤回认领申请",
                     "approve": "已通过认领申请，客户已分配给申请人", "reject": "已退回认领申请",
                     "release": "客户已转入公海", "assign": "已变更负责人", "pause": "已停用客户",
-                    "resume": "客户已恢复使用"}
+                    "resume": "客户已恢复使用", "grantQuote": "已授权该销售为此客户报价",
+                    "revokeQuote": "已撤销该销售的报价权限"}
         return {"revision": rev, "message": messages[action]}

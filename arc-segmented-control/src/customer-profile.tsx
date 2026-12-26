@@ -130,7 +130,7 @@ export function CustomerProfile({ tagHost, boardOwner, entry, customers, documen
         </div>
       </div>
       {!c.poolTeam&&(c.pendingOwner||c.paused)&&<div className="customer-profile-actions">
-        {c.pendingOwner&&!c.paused&&<span className="customer-muted">可建报价草稿，提交前请先分配负责人</span>}
+        {c.pendingOwner&&!c.paused&&<span className="customer-muted">销售人员为此客户创建报价草稿后，将自动成为负责人</span>}
         {c.paused && <span className="customer-muted">已停用，仅保留历史业务</span>}
       </div>}
     </header>

@@ -30,6 +30,7 @@ export type Customer = {
   assistants?:string[]; coordinator?:string; ownerName?:string; business?:Partial<Record<BusinessKey,string>>;
   requested?:boolean; mine?:boolean; canReview?:boolean; claimant?:string; requestedAt?:string;
   canManage?:boolean; canEdit?:boolean;
+  canGrantQuote?: boolean; quoteGrants?: { id: string; name: string }[];
   changes?: { revision: number; at: string; fields: string[] }[];
   profile?: { since?: string; industry?: string; scale?: string; purchasing?: string };
   credit?: { grade?: string; limit?: number; receivable?: number; overdue?: number; terms?: string;

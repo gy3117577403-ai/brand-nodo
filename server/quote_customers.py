@@ -1,4 +1,4 @@
-"""Attach a customer to one draft without rewriting issued documents or transferring ownership."""
+"""Link quotation drafts and claim unassigned customers after the first successful sales draft."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -14,14 +14,47 @@ def suggestions(desk):
         FROM quote_customer_links l JOIN customers c ON l.company=c.company AND c.id=l.customer_id
         WHERE l.company=? AND l.actor=? AND json_extract(c.data,'$.trashed') IS NULL
         AND NOT COALESCE(json_extract(c.data,'$.paused'),0) AND json_extract(c.data,'$.poolTeam') IS NULL
-        AND (? OR c.owner=? OR (c.owner='' AND json_extract(c.data,'$.pendingOwner')=1))
+        AND (? OR c.owner=? OR (c.owner='' AND json_extract(c.data,'$.pendingOwner')=1)
+             OR EXISTS(SELECT 1 FROM json_each(c.data,'$.quoteGrants') g WHERE g.key=l.actor))
         GROUP BY l.customer_id ORDER BY stamp DESC LIMIT 5""", (desk.company, desk.me, desk.admin, desk.me))
     removed = []
     if desk.admin and desk.actor:
         removed = [dict(id=r[0], name=r[1], revision=r[2], code=f"KH-{r[3]:05d}") for r in desk.db.execute("""
             SELECT id,json_extract(data,'$.name'),revision,serial FROM customers
             WHERE company=? AND json_extract(data,'$.trashed') IS NOT NULL""", (desk.company,))]
-    return dict(recent=[r[0] for r in recent], removed=removed)
+    result = dict(recent=[r[0] for r in recent], removed=removed)
+    if desk.actor and desk.actor.role == "sales" and not desk.admin:
+        # Keep delegated names out of the CRM directory, activity and contact endpoints.
+        grants = [quote_reference(r) for r in desk.db.execute("""
+            SELECT * FROM customers c WHERE company=? AND owner NOT IN ('', ?)
+            AND json_extract(data,'$.trashed') IS NULL AND json_extract(data,'$.poolTeam') IS NULL
+            AND NOT COALESCE(json_extract(data,'$.paused'),0)
+            AND EXISTS(SELECT 1 FROM json_each(c.data,'$.quoteGrants') g WHERE g.key=?)
+            ORDER BY serial DESC""", (desk.company, desk.me, desk.me))]
+        if grants:
+            result["granted"] = grants
+    return result
+
+
+def draft_receipt(desk, request_id):
+    """Resolve a lost response without retrying a claim or exposing another user's draft."""
+    row = desk.db.execute("""SELECT customer_id FROM quote_customer_links
+        WHERE company=? AND actor=? AND request_id=?""",
+        (desk.company, desk.me, uid(request_id))).fetchone()
+    return dict(customerId=row[0] if row else None)
+
+
+def quote_reference(row):
+    return dict(id=row["id"], name=json.loads(row["data"])["name"],
+                revision=row["revision"], code=f"KH-{row['serial']:05d}")
+
+
+def draft_party(db, company, key, contact, *, delegated=False, draft=True, owner=None, private=False):
+    need(not (delegated and contact), "报价授权不包含客户联系人。", 403)
+    party = customers.quotation_party(db, company, key, contact, draft=draft, owner=owner, private=private)
+    if delegated:
+        party["customerSnapshot"]["addresses"] = []
+    return party
 
 
 def draft_only(db, company, qid, actor):
@@ -39,11 +72,42 @@ def draft_only(db, company, qid, actor):
 def guard_submission(db, company, doc, *, check_owner=False):
     key = doc.get("customerId")
     if not key:
+        guard_unlinked(db, company, doc)
         return
     customers.check_business(db, company, doc)
     if check_owner or db.principal and db.principal.role == "sales":
-        current = db.execute("SELECT owner FROM customers WHERE company=? AND id=?", (company, key)).fetchone()
-        need(current and current[0] == db.owner, "客户归属已变化，请与负责人核对。", 403)
+        current = db.execute("SELECT owner,data FROM customers WHERE company=? AND id=?", (company, key)).fetchone()
+        need(current and (current["owner"] == db.owner or db.owner in json.loads(current["data"]).get("quoteGrants", {})),
+             "客户归属或报价授权已变化，请与负责人核对。", 403)
+
+
+def guard_unlinked(db, company, doc):
+    # A name-only legacy quote must not bypass an existing customer's access policy.
+    if db.principal and db.principal.role == "sales" and doc.get("customer"):
+        name = customers.compact_name(doc["customer"])
+        exists = db.execute("""SELECT 1 FROM customers WHERE company=? AND replace(name_key,' ','')=?
+            AND json_extract(data,'$.trashed') IS NULL LIMIT 1""", (company, name)).fetchone()
+        need(not exists, "请先从客户档案选择有权报价的客户。", 403)
+
+
+def claim_after_link(desk, row, code, now):
+    """The link, ownership and audit history share the caller's write transaction."""
+    data = json.loads(row["data"])
+    need(not row["owner"] and data.pop("pendingOwner", False), "客户归属已变化，请重新选择。", 409)
+    customers.require_available(data)
+    data.pop("quoteGrants", None)
+    allowed = {p["id"] for p in desk.people.values() if p["team"] == desk.team and p["id"] != desk.me}
+    data["assistants"] = [p for p in data.get("assistants", []) if p in allowed]
+    if data.get("coordinator") not in allowed:
+        data["coordinator"] = ""
+    changed = desk.db.execute("""UPDATE customers SET owner=?,data=?,revision=revision+1
+        WHERE company=? AND id=? AND owner='' AND revision=? AND json_extract(data,'$.pendingOwner')=1""",
+        (desk.me, encoded(data), desk.company, row["id"], row["revision"]))
+    need(changed.rowcount == 1, "客户已有负责人，请取得报价授权后再试。", 409)
+    label = "创建报价草稿 " + code + " · 自动归属 · " + desk.actor.name
+    desk.db.execute("INSERT INTO customer_changes VALUES(?,?,?,?,?)",
+                    (desk.company, row["id"], row["revision"] + 1, now, encoded([label])))
+    accounts.audit(desk.db, desk.me, label, row["id"])
 
 
 def verify_changes(before, data, confirmed):
@@ -102,7 +166,8 @@ def sync(desk, payload):
     elif creating:
         need(not previous and isinstance(raw, dict), "请核对新客户资料。")
         need(not db.execute("SELECT 1 FROM customers WHERE id=?", (key,)).fetchone(), "客户已存在，请重新搜索。", 409)
-    old = None if creating and not link else desk.row(key)
+    old, delegated = (None, False) if creating and not link else desk.quote_row(key)
+    need(not delegated or (raw is None and not creating), "仅获报价授权，不能修改客户资料。", 403)
     before = json.loads(old["data"]) if old else {}
     customers.require_available(before, assigning=True)
     source = "报价 " + code
@@ -116,7 +181,8 @@ def sync(desk, payload):
             name = customers.compact_name(string(fields.get("name"), 500))
             need(not db.execute("""SELECT 1 FROM customers WHERE company=? AND id<>?
                  AND replace(name_key,' ','')=?""", (company, key, name)).fetchone(),
-                 "已存在同名客户，请选择已有档案或联系管理员核对回收站。", 409)
+                 "已存在同名客户，请选择已有档案或联系管理员核对回收站。" if desk.admin else
+                 "已存在同名客户，请选择已有档案。若无法选择，请联系客户负责人或管理员开通报价权限。", 409)
         if old:
             need(old["revision"] == fields["revision"], "档案已被更新，请重新载入后再编辑。", 409)
         if not old or any(value != before.get(k) for k,value in fields.items() if k not in ("id", "revision")):
@@ -127,7 +193,7 @@ def sync(desk, payload):
         expected = link["customer_revision"] if replay else payload.get("revision")
         need(old and old["revision"] == expected, "客户资料已更新，请重新选择。", 409)
     contact = payload.get("contactId")
-    party = customers.quotation_party(db, company, key, contact, draft=True)
+    party = draft_party(db, company, key, contact, delegated=delegated)
     created_customer = old is None or created_for_quote(db, company, qid, code)
     party["customerCreatedForQuote"] = created_customer
     if quote and any(header.get(k) != v for k,v in party.items()):
@@ -135,13 +201,20 @@ def sync(desk, payload):
         header.pop("draftQuoteGenerated", None)
         db.execute("UPDATE quotes SET header=? WHERE company=? AND id=?", (encoded(header), company, qid))
     now = datetime.now(timezone.utc).isoformat()
-    customer = desk.view(desk.row(key))
+    row = old if delegated else desk.row(key)
+    claim = bool(desk.actor and desk.actor.role == "sales" and desk.actor.id == me and not desk.admin
+                 and not desk.actor.temporary and not (quote or link or delegated or row["owner"])
+                 and before.get("pendingOwner"))
     db.execute("""INSERT INTO quote_customer_links
                   (company,request_id,actor,customer_id,changed_at,fingerprint,customer_revision,created_customer)
                   VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(company,request_id) DO UPDATE SET
                   changed_at=excluded.changed_at, fingerprint=excluded.fingerprint,
                   customer_revision=excluded.customer_revision, created_customer=excluded.created_customer""",
-               (company, qid, me, key, now, fingerprint, customer["revision"], created_customer))
+               (company, qid, me, key, now, fingerprint, row["revision"] + int(claim), created_customer))
+    if claim:
+        claim_after_link(desk, row, code, now)
+        row = desk.row(key)
+    customer = quote_reference(row) if delegated else desk.view(row)
     if desk.actor and (not link or raw is not None):
         accounts.audit(db, me, source + " · 同步客户资料", key)
     return dict(party=party, customer=customer)

@@ -127,6 +127,7 @@ def apply(desk, payload):
         else:
             if data.pop("claim", None):
                 label += "（已关闭认领申请）"
+            data.pop("quoteGrants", None)
             data["trashed"] = dict(at=now, by=desk.actor.name)
         record(desk.db, row, data, desk.actor, label, now)
     return dict(count=len(selected) + len(legacy))
