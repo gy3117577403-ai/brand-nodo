@@ -6,6 +6,7 @@ from copy import deepcopy
 import ae_crossbars as bars
 import ae_fixings as fixing
 import ae_linkage
+import material_bom
 import quote_bom
 import test_ae_linkage as lib
 from workspace_common import Problem
@@ -46,6 +47,76 @@ class CrossbarTests(unittest.TestCase):
                                 (lib.COMPANY, code, "accessory", json.dumps(item), price, "业务价", "", 1, 0))
                 self.db.execute("INSERT INTO material_assignments VALUES (?,?,NULL,?,1)",
                                 (lib.COMPANY, code, '["AE-101","AE-202"]'))
+
+    def upgrade_panel(self):
+        meta = json.loads(self.db.execute("SELECT metadata FROM price_catalog WHERE id=?", (A,)).fetchone()[0])
+        meta.update(version=2, asset="panel-11", modelArchive=[dict(version=1, asset=A, format="step")])
+        with self.db:
+            self.db.execute("UPDATE price_catalog SET metadata=? WHERE id=?", (json.dumps(meta), A))
+
+    def test_panel_schedule_and_support_plane_follow_cabinet(self):
+        self.upgrade_panel()
+        for spec, levels in [(SPEC, [700, 550, 400, 250]),
+                             (dict(SPEC, height=1000, depth=200, hinge="left"), [900, 750, 600, 450, 300]),
+                             (dict(lib.DOUBLE, height=1000), [900, 750, 600, 450, 300]),
+                             (dict(SPEC, height=900), [800])]:
+            before = self.sheet(spec=spec).get("fixingPlan", {})
+            self.assertNotIn("crossbars", before)
+            result = self.sheet(add(B), add(A, None), spec=spec, units=2)
+            row = lib.by_code(result, A)
+            self.assertEqual((row["modelVersion"], row["modelAsset"]), (2, "panel-11"))
+            self.assertEqual((row["perUnit"], row["quantity"]), (len(levels), 2*len(levels)))
+            plan = layout(result)
+            self.assertFalse(plan["issues"])
+            self.assertNotIn("kits", plan)
+            self.assertEqual(result["fixingPlan"]["holes"], before.get("holes", []))
+            parts = [p for p in plan["parts"] if p["code"] == A]
+            x, y = spec["width"]/2, spec["depth"]-75
+            self.assertEqual([p["centre"] for p in parts], [[x,y,z] for z in levels])
+            for p, z in zip(parts, levels):
+                self.assertEqual(p["points"], [[x+a,y,z+b] for a in (-238,238) for b in (-12.5,12.5)])
+                self.assertEqual(p["bounds"][1::3], [y-2,y+8])
+            self.assertEqual(lib.by_code(result, B)["perUnit"], 1)
+            self.assertEqual(layout(quote_bom.for_technical(result)), plan)
+
+    def test_panel_resize_preserves_custom_counts_and_positions(self):
+        self.upgrade_panel()
+        tall = dict(SPEC, height=1000)
+        picked = dict(add(A, 4), spec=SPEC)
+        self.assertEqual(lib.by_code(self.sheet(picked, spec=tall), A)["perUnit"], 5)
+        self.assertEqual(lib.by_code(self.sheet(dict(picked, qty=3), spec=tall), A)["perUnit"], 3)
+        old = self.sheet(add(A, None), spec=SPEC)
+        new = material_bom.compose(self.db, lib.COMPANY, "a", self.key, 1, dict(spec=tall, units=1), old, True)
+        self.assertEqual(lib.by_code(new, A)["perUnit"], 5)
+        self.assertEqual(lib.by_code(old, A)["perUnit"], 4)
+        custom = {A:[position(230, 12)], B:[position(-300)]}
+        steps = [picked, add(B), dict(set_rows(custom), spec=SPEC)]
+        steps[1].update(spec=SPEC)
+        changed = self.sheet(*steps, spec=tall)
+        self.assertEqual(lib.by_code(changed, A)["perUnit"], 4)
+        self.assertEqual(next(p for p in layout(changed)["parts"] if p["code"] == A)["position"], custom[A][0])
+        removed = self.sheet(*steps, dict(type="remove", id=A), spec=SPEC)
+        self.assertEqual(removed["fixingPlan"]["settings"]["crossbars"], {B: custom[B]})
+        restored = self.sheet(*steps, dict(type="remove", id=A), add(A, None), spec=SPEC)
+        self.assertEqual([p["centre"][2] for p in layout(restored)["parts"] if p["code"] == A],
+                         [700, 550, 400, 250])
+
+    def test_archive_and_engineering_reselection_with_same_sku_and_quantity(self):
+        old = self.sheet(add(A), spec=SPEC)
+        self.upgrade_panel()
+        reopened = material_bom.compose(self.db, lib.COMPANY, "a", self.key, 1, dict(spec=SPEC, units=1), old, True)
+        self.assertEqual(layout(reopened), layout(old))
+        self.assertEqual(lib.by_code(reopened, A)["modelAsset"], A)
+        fields = dict(SPEC, material="SPCC", quantity="1", unit="台", kind="cabinet", doorHinge="right")
+        orig = dict(materialBom=old, catalogParts=quote_bom.picks(old))
+        parts = quote_bom.selected(orig)
+        pinned = list(fixing.explicit_rows(self.db, lib.COMPANY, [dict(parts[0], asset=A)]))
+        self.assertEqual(pinned[0]["modelVersion"], 1)
+        chosen = [dict(p, version=2) if p["id"] == A else p for p in parts]
+        new = quote_bom.engineering_revision(self.db, lib.COMPANY, self.key, fields, orig, chosen, "a", None)
+        self.assertEqual(lib.by_code(new, A)["modelVersion"], 2)
+        self.assertEqual(layout(new)["parts"][0]["centre"], [300, 175, 700])
+        self.assertEqual(layout(old)["parts"][0]["centre"], [300, 122.5, 400])
 
     def test_optional_two_skus_per_unit_and_prices(self):
         for spec in (SPEC, lib.DOUBLE):
@@ -150,5 +221,7 @@ class CrossbarTests(unittest.TestCase):
                 bars.options(config)
         row = dict(code=A, modelVersion=1, modelCode=A)
         self.assertEqual(fixing.kind(row), "crossbars")
-        for patch in [dict(modelVersion=2), dict(modelCode=B), dict(fitting=dict(revision=1))]:
+        self.assertEqual(fixing.kind(dict(row, modelVersion=2)), "crossbars")
+        for patch in [dict(modelVersion=3), dict(modelCode=B), dict(fitting=dict(revision=1)),
+                      dict(code=B, modelCode=B, modelVersion=2)]:
             self.assertIsNone(fixing.kind(dict(row, **patch)))

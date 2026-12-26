@@ -92,7 +92,8 @@ def options(raw):
 
 
 def supported_version(code, version):
-    return version == 1 or (code in ae_interior.RAILS and version == ae_rails.RULE["modelVersion"])
+    return (version == 1 or ae_crossbars.panel_edition(code, version)
+            or code in ae_interior.RAILS and version == ae_rails.RULE["modelVersion"])
 
 
 def kind(row):
@@ -120,7 +121,7 @@ def explicit_rows(db, company, parts):
         record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?",
                             (company, part["id"])).fetchone()
         meta = json.loads(record[0]) if record else {}
-        if part["code"] in ae_rails.LENGTHS:
+        if part["code"] in ae_rails.LENGTHS or part["code"] == ae_crossbars.PANEL:
             meta = material_fittings.at_version(meta, part["version"])
         if (not meta.get("asset") or part.get("asset") != meta["asset"] or meta.get("version") != part["version"]
                 or meta["code"] != part["code"] or meta["measure"] != "piece"):

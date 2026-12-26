@@ -54,7 +54,7 @@ function assemble(source:PickProject,sheet:Sheet,entry:CabinetEntry,records:Pric
   const previous=draft.parts.find(q=>q.id===replaceId);
   const seed=seedChoice(entry,draft,sheet);
   const qty=entry.lifter?liftIds(draft,seed.liftSide).length:seed.stayPoints?.length??entry.strip?.rows.flat().length??
-    Math.min(max,Math.max(min,previous?.perUnit??initialUnits(p,draft)));
+    Math.min(max,Math.max(min,initialUnits(p,draft,previous?.perUnit)));
   const postDraft=rails[p.code]||entry.preference?.kind==="face"?
     preferredFace(railSettings(p.code,qty,draft,sheet),entry,draft):seed.postDraft;
   return {entry,source,records,baseline,previous:sheet,qty,replaceId,...seed,postDraft};

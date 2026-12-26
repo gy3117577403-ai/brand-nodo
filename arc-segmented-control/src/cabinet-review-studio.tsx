@@ -12,9 +12,9 @@ import {presets,type Spec,type MeshData,type Size} from "./fitting-layout";
 import type {Draft,Sheet,Step} from "./bom-data";
 import type {CabinetHole} from "./engineering-api";
 import {defaultLink,mm} from "./ae-linkage";
-import {defaultFixing} from "./fixing-layout";
+import {defaultFixing,initialCount} from "./fixing-layout";
 import {coreDefault} from "./structure-layout";
-import {cross} from "./crossbar-layout";
+import {cross,crossModel} from "./crossbar-layout";
 import {defaultSettings} from "./control-layout";
 import {defaults,stock} from "./panel-layout";
 import {swing as fullSwing} from "./lock-motion";
@@ -37,12 +37,13 @@ function trial(s:Spec,records:PriceRecord[],demo:boolean):Draft{
   const spec={model,width,height,depth,hinge:dual?"both":hinge,door:dual?"double":"single",material:"steel",thickness:1.5,baseHeight:0};
   const steps:Step[]=[];
   if(demo){
-    const panel=records.find(m=>m.code===cross.panel&&m.version===1&&m.modelCode===cross.panel);
+    const panel=records.find(m=>m.code===cross.panel&&crossModel(m));
     if(!panel)throw new Error("未匹配 1U 图纸模型，可切换到标配。");
     const lock={...stock(s,"MS821"),followAssembly:true};
-    const fixing={...defaultFixing,crossbars:{[cross.panel]:[{lift:0,offset:0,support:32}]},
+    const qty=initialCount(panel.code,model,height,panel.version);
+    const fixing={...defaultFixing,...(panel.version===1?{crossbars:{[cross.panel]:[{lift:0,offset:0,support:32}]}}:{}),
       structure:{...coreDefault,controls:defaultSettings(s,true),panels:{...defaults,lock}}};
-    steps.push({type:"add",id:panel.id,qty:1,spec,units:1,reason:"试装 1U 面板"},
+    steps.push({type:"add",id:panel.id,qty,spec,units:1,reason:"试装 1U 面板"},
       {type:"linkage",id:model,spec,units:1,settings:{...defaultLink,fixing},panelLock:true,reason:"试装门控与 MS821 锁杆"});
   }
   return {document:crypto.randomUUID(),revision:0,title:demo?trialTitle:"",spec,units:1,steps};

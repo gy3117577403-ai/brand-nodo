@@ -8,6 +8,26 @@ from workspace_common import need
 P = AE_PROFILE["crossbars"]
 PANEL, BRACKET = P["panel"], P["bracket"]
 CODES = (PANEL, BRACKET)
+PANEL_LAYOUT = P["panelLayout"]
+PANEL_COUNTS = {int(height): qty for height, qty in PANEL_LAYOUT["counts"].items()}
+
+
+def panel_edition(code, version):
+    return code == PANEL and version == PANEL_LAYOUT["version"]
+
+
+def panel_count(item, spec):
+    """Only the drawing-matched 11-hole panel uses the height schedule."""
+    if (spec["model"] in ("AE-101", "AE-202") and item.get("modelCode") == PANEL
+            and panel_edition(item.get("code"), item.get("version"))):
+        return PANEL_COUNTS.get(spec["height"])
+
+
+def panel_position(spec, env, index, row):
+    # The seating plane is the ear's rear face, not the centre of the 10 mm fold.
+    _, dy, dz = move(row, index)[:3]
+    return dict(lift=mm(spec["height"]/2-PANEL_LAYOUT["top"]-index*PANEL_LAYOUT["pitch"]+dz),
+                offset=mm(spec["depth"]-PANEL_LAYOUT["rear"]-(env["front"]+env["rear"])/2+dy))
 
 
 def shape(code):
@@ -85,6 +105,9 @@ def arrange(rows, spec, settings, stock, wrap, extra, manual=()):
         saved = settings.get(code, [])
         for index in range(int(qty)):
             pos = saved[index] if index < len(saved) else None
+            # Reserve the specified rows before any free bracket, in either BOM order.
+            if not pos and panel_edition(code, row.get("modelVersion")):
+                pos = panel_position(spec, env, index, row)
             if pos:
                 used.append(pos["lift"])
             instances.append((row, name, index, pos))

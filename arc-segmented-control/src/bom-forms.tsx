@@ -110,7 +110,8 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
   const advice=picker&&chosen?selection(sheet,chosen.code,row?.id):undefined;
   const alternate=advice?.alternative?pool.find(p=>p.code===advice.alternative):undefined;
   function pick(p:PriceRecord){
-    setTarget(p.id); setCustom(false); setQty(p.assemblyCount??(row&&row.unit===p.unit?row.perUnit:initialCount(p.code,sheet.spec.model)));
+    setTarget(p.id); setCustom(false);
+    setQty(p.assemblyCount??initialCount(p.code,sheet.spec.model,sheet.spec.height,p.version,row?.unit===p.unit?row.perUnit:undefined));
   }
   function apply(){
     if(conflict||advice?.state==="blocked")return;

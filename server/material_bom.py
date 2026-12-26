@@ -6,6 +6,7 @@ import json
 import re
 
 import ae_linkage
+import ae_crossbars
 import ae_panels
 import ae_fastening
 import ae_fixings
@@ -231,6 +232,8 @@ def apply(edits, cmd, current, spec, info, items, prices):
                 change["label"] = items.get(origin, item)["name"] + " → " + to["name"]
         if action != "add" or cmd.get("qty") is not None:
             change.update(qty=count(cmd.get("qty"), to), unit=to["unit"])
+        elif panels := ae_crossbars.panel_count(to, spec):
+            change.update(qty=panels, unit=to["unit"])
     slot = slot or "part:" + change["id"]
     need(slot not in edits, "该物料或配置组已有调整，请先恢复。", 409)
     edits[slot] = change
@@ -472,6 +475,23 @@ def select_door_lock(edits, lock, base, spec, info, items, prices):
         edit.update(fixedLock=True,group=fitted[0]["group"],target=key)
 
 
+def resize_panels(edits, items, previous, spec):
+    """Replay a height change without overriding custom counts or hand-placed rows."""
+    if not previous or previous["model"] != spec["model"] or spec["model"] not in standards.AE["doors"]:
+        return
+    old = ae_crossbars.PANEL_COUNTS.get(previous["height"])
+    if not old or previous["height"] == spec["height"]:
+        return
+    link = edits.get(ae_linkage.slot(spec["model"]), {}).get("settings", {})
+    if link.get("fixing", {}).get("crossbars", {}).get(ae_crossbars.PANEL):
+        return
+    for slot, edit in edits.items():
+        if edit.get("qty") == old and edit["type"] in ("add", "replace", "quantity"):
+            item = items.get(edit.get("target", edit["id"]), {})
+            if panels := ae_crossbars.panel_count(item, spec):
+                edits[slot] = dict(edit, qty=panels)
+
+
 def compose(db, company, actor, key, revision, data, prior, prices, **options):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     args = db, company, actor, key, revision, data, prior, prices
@@ -489,6 +509,19 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
     info = material_catalog.catalog(db, company)
     items = standards.inventory(db, company)
+    commands = data.get("steps", [])
+    need(isinstance(commands, list) and len(commands) <= 100, "单次最多调整 100 次，请分版本保存。")
+    # Opening a saved bill is not a request to replace the 9-hole model.
+    # Explicit engineering choices already pin their own versions below.
+    if prior and not project_parts:
+        for row in prior["rows"]:
+            if row["depth"] or row["code"] != ae_crossbars.PANEL or row.get("modelVersion") != 1:
+                continue
+            item = row["id"]
+            if item in items and not any(isinstance(c, dict) and (
+                    c.get("type") == "add" and c.get("id") == item or
+                    c.get("type") == "replace" and c.get("target") == item) for c in commands):
+                items[item] = material_catalog.fittings.at_version(items[item], 1)
     # Resolve a revision before applying edits, pricing and the final quantity/version guard.
     for part in project_parts:
         key = part["id"]
@@ -529,17 +562,18 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
         import mount_profiles
         mount_profiles.install(db, company, items, mount_policy, mount_trial, spec)
     title = string(data.get("title"), 80) or (spec["model"] + " 物料清单")
-    commands = data.get("steps", [])
-    need(isinstance(commands, list) and len(commands) <= 100, "单次最多调整 100 次，请分版本保存。")
     edits = dict(prior["edits"]) if prior else {}
     events = []
-    latest = last_spec = last_units = None
+    latest = last_units = None
+    last_spec = prior["spec"] if prior else None
     for cmd in commands:
         need(isinstance(cmd, dict), "请核对物料调整。")
         at = standards.parameters(info, cmd["spec"]) if "spec" in cmd else spec
         at_units = cmd.get("units", units)
         need(type(at_units) is int and 1 <= at_units <= 10000, "请核对操作时的台数。")
         if not latest or at != last_spec or at_units != last_units:
+            if not project_parts:
+                resize_panels(edits, items, last_spec, at)
             base = calculate(info, items, at, at_units, {})
             latest = calculate(info, items, at, at_units, edits, base) if edits else base
         before = latest
@@ -568,6 +602,8 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
         events.append(dict(type=cmd["type"], label=label, reason=reason, spec=at, units=at_units, performed=performed,
                            difference=delta(before["cost"], latest["cost"]), changes=changes(before, latest)))
     if not latest or last_spec != spec or last_units != units:
+        if not project_parts:
+            resize_panels(edits, items, last_spec, spec)
         base = calculate(info, items, spec, units, {})
         latest = calculate(info, items, spec, units, edits, base) if edits else base
     if book and sales_trial:

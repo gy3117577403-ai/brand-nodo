@@ -483,6 +483,8 @@ def resolve(info, items, data, show_price, *, changes=None):
             qty = rule["qty"] if rule else dict(type="fixed", value=1)
             if model == "AE-101" and item["code"] == fix.RING and not rule and not item["standard"]["revision"]:
                 qty = dict(type="fixed", value=2)
+            if key in selected and (panels := fix.ae_crossbars.panel_count(item, spec)):
+                qty = dict(type="fixed", value=panels)
             required = sum(n for _,n in paired) if auto else quantity(qty, spec, amounts) * (parent_count or 1)
             count = item.get("assemblyCount", overrides.get(key, required))
             metre = item["measure"] == "metre"

@@ -14,7 +14,7 @@ import {loadModelCatalog} from "./fitting-data";
 import {installedTrialIds} from "./door-lock-policy";
 import type {Sheet} from "./bom-data";
 import {CutDialog} from "./ae-cut-dialog";
-import {liftingParts,trialFixings,wallCodes} from "./fixing-layout";
+import {liftingParts,panelCount,resizePanels,syncPanelRemoval,trialFixings,wallCodes} from "./fixing-layout";
 import {appendInner,hasInnerPanel,innerBlankMesh,innerBoard,innerPatterns,mirrorInner,rebaseInner} from "./inner-openings";
 import {inner as innerProfile} from "./inner-door-layout";
 import {activeHoles,defaultReview} from "./hole-policy";
@@ -479,10 +479,19 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     return () => { request.abort(); window.clearTimeout(timer); };
   }, [taskId, refresh]);
 
+  // Number inputs pass through blank and partial heights while typing 800 → 1000.
+  const heightSource=useRef("");
+  function dimension(key:typeof dimensionFields[number][0],value:string){
+    if(!draft)return;
+    const parts=key==="height"?resizePanels(draft.parts,draft.model,heightSource.current||draft.dimensions.height,
+      value,draft.fixingSettings):draft.parts;
+    if(key==="height"&&panelCount(draft.model,value))heightSource.current=value;
+    edit({dimensions:{...draft.dimensions,[key]:value},...(parts!==draft.parts?{parts}:{})});
+  }
   function edit(patch: Partial<CabinetDraft>) {
     setDraft(previous=>{
       if(!previous)return previous;
-      const next={...previous,...(local?syncPlinth(previous,patch):patch)};
+      const next={...previous,...syncPanelRemoval(previous,local?syncPlinth(previous,patch):patch)};
       if(local&&(patch.parts||patch.dimensions)&&isAE(next.model))
         next.parts=liftingParts(next.parts,next.dimensions.depth);
       if(local&&patch.parts&&next.fixingSettings?.wallDirection&&!next.parts.some(p=>wallCodes.includes(p.code))){
@@ -1300,7 +1309,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
                 <small className="eng-dimension-unit" aria-hidden="true">mm</small>
                 {dimensionFields.map(([key, label]) => <Input key={key} label={label} type="number" step="any"
                   min={1} max={10000} value={draft.dimensions[key]}
-                  onChange={event => edit({ dimensions: { ...draft.dimensions, [key]: event.target.value } })} />)}
+                  onFocus={()=>{heightSource.current=draft.dimensions.height;}}
+                  onChange={event=>dimension(key,event.target.value)} />)}
               </div> : <dl className="eng-config-dimensions" aria-label="尺寸（毫米）">
                 {dimensionFields.map(([key, label]) => <div key={key}>
                   <dt>{label}{key === "depth" && <small className="eng-dimension-unit" aria-hidden="true">mm</small>}</dt>
