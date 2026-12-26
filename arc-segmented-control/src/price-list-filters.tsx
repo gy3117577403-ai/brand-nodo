@@ -7,6 +7,7 @@ import { Checkbox } from "./arc/checkbox/checkbox";
 import { SearchField } from "./arc/search-field/search-field";
 import Segments from "./arc/segmented-control/segmented-control";
 import { Menu } from "./mount-directory-filters";
+import { ModelAudit } from "./model-audit";
 import type { useMaterials } from "./material-management";
 import { progressOptions } from "./material-zone";
 import { type MaterialCatalog, type ModelKind, type PriceRecord } from "./price-library-api";
@@ -139,18 +140,22 @@ function Columns({layout,arrange,hidden,manage,kind}:Props){
   </Menu>;
 }
 function Operations({manager:m,canMaintain,manage,rows,kind}:Props){
-  return <Menu title="更多操作" trigger="更多操作" align="end">
+  const [audit, showAudit] = useState(false);
+  return <><Menu title="更多操作" trigger="更多操作" align="end">
     {canMaintain&&<Command disabled={!rows.some(p=>p.editable&&p.selectable!==false)} onClick={m.rates}><Tag/>批量录价</Command>}
     {manage&&<Command onClick={()=>m.batchMode(!m.batch)}><ListChecks/>{m.batch?"退出批量":"批量管理"}</Command>}
     <Command onClick={m.standard}><Boxes/>标配预览</Command>
     <Command onClick={m.bom}><Table2/>非标与 BOM</Command>
     {manage&&<>
       <Command onClick={m.test}><Box/>装配试装</Command>
+      <Command onClick={()=>showAudit(true)}><FolderSearch/>模型查重</Command>
       <Command onClick={()=>m.edit("history")}><History/>变更记录</Command>
       <Command onClick={e=>m.openDirectory(e.currentTarget,{tab:"category",scope:kind})}><FolderCog/>分类管理</Command>
       <Command onClick={e=>m.openDirectory(e.currentTarget)}><Settings2/>目录管理</Command>
     </>}
-  </Menu>;
+  </Menu>
+    {manage&&audit&&<ModelAudit close={()=>showAudit(false)}/>}
+  </>;
 }
 export function Filters(props:Props){
   const {manager:m,manage,hidden,query:q,update,arrange,layout,rows,list,reset}=props;

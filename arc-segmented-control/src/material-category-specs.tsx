@@ -8,8 +8,8 @@ import { recent } from "./workspace-snapshot";
 import { readCabinetMesh } from "./engineering-cabinet-mesh";
 import type { CabinetMesh } from "./engineering-board-geometry";
 import { MeshViewport } from "./price-model-viewer";
-import { blankInnerPanel, catalogModelNote, innerPanelCover } from "./inner-panel-preview";
-import { drawingPreview } from "./roof-drawing-mesh";
+import { catalogModelNote } from "./inner-panel-preview";
+import { catalogCover, inspectionMesh, missingPreview } from "./catalog-preview";
 import { trialLockModel } from "./lock-catalog-view";
 import type { Entry, Item } from "./material-directory";
 import "./material-category-specs.css";
@@ -96,7 +96,7 @@ export function MaterialSpecs({item, entries, onEdit, destination, compact}: Pro
           throw new Error("stale");
         }
         const raw = record.meshUrl ? await readCabinetMesh(record.meshUrl,signal) : undefined;
-        const mesh = raw && blankInnerPanel(record) ? drawingPreview(raw) : raw;
+        const mesh = raw && inspectionMesh(raw, record);
         if (!signal.aborted) setLoaded({record,mesh});
       } catch {
         if (!signal.aborted) setLoaded({failed:true});
@@ -110,8 +110,8 @@ export function MaterialSpecs({item, entries, onEdit, destination, compact}: Pro
     {!compact && <div className="ms-model">
       {record?.meshUrl && record.modelNote?.startsWith("图纸预览") && <span className="ms-source">图纸简模</span>}
       {record ? <MeshViewport key={record.id} name={record.name} meshUrl={record.meshUrl} mesh={mesh}
-        emptyLabel={modelStatus[record.modelStatus] || "暂无三维模型"}
-        poster={innerPanelCover(record) ?? (!record.meshUrl && record.imageUrl ? assetUrl(record.imageUrl) : undefined)}/>
+        emptyLabel={missingPreview(record) || modelStatus[record.modelStatus] || "暂无三维模型"}
+        poster={catalogCover(record) ?? (!record.meshUrl && record.imageUrl ? assetUrl(record.imageUrl) : undefined)}/>
         : <div className="ms-state" role={loaded?.failed ? "alert" : "status"}>
           <Box size={22} aria-hidden="true"/>{loaded?.failed ? "三维资料暂不可用" : "正在读取模型…"}
           {loaded?.failed && <Button type="button" size="sm" variant="secondary" onClick={() => { setLoaded(undefined); retry(n => n+1); }}>

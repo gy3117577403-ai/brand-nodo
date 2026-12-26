@@ -3005,6 +3005,9 @@ class Handler(BaseHTTPRequestHandler):
             elif self.command == "GET" and action == "mount-drawings":
                 db.execute("BEGIN")
                 result = mount_directory.drawings(db, COMPANY, self.catalog_assets)
+            elif self.command == "GET" and action == "model-conflicts":
+                import model_conflicts
+                result = model_conflicts.inventory(db, COMPANY, self.catalog_assets)
             elif self.command == "GET" and action in ("roof-sheets", "review-sheets"):
                 db.execute("BEGIN")
                 result = mount_reviews.review_sheets(db, COMPANY, query, self.catalog_assets, action == "roof-sheets")
@@ -3037,7 +3040,8 @@ class Handler(BaseHTTPRequestHandler):
                 actor = self.principal.name if self.principal else self.role
                 if action == "model-convert":
                     import fitting_models
-                    return self.reply(200, encoded(fitting_models.convert(data)).encode())
+                    result = fitting_models.convert(data, db=db, company=COMPANY, roots=self.catalog_assets)
+                    return self.reply(200, encoded(result).encode())
                 with db:
                     writing = action in ("model-mount", "apply", "configure", "fitting", "rates", "standards", "bom-save",
                                          "linkage", "mount-reviews", "mount-directory")
@@ -3203,12 +3207,13 @@ class Handler(BaseHTTPRequestHandler):
                     meta["asset"]=prior["asset"]
                 need(meta[resource], "此版本暂无预览文件。", 404)
                 selected_root = covers if resource == "thumbnail" and query.get("scale") == ["2"] else root
-                file = price_library.asset_path(selected_root, meta["asset"], resource)
+                asset = meta["asset"] if historical else price_library.catalog_corrections.resolve(key, meta, root)
+                file = price_library.asset_path(selected_root, asset, resource)
                 need(file, "预览文件暂不可用。", 404)
                 data = file.read_bytes()
                 if resource == "mesh" and not historical:
                     import mount_base_rule
-                    data = mount_base_rule.current_mesh(meta["asset"], data)
+                    data = mount_base_rule.current_mesh(asset, data)
                 return self.reply_mesh(data) if resource == "mesh" else self.reply(200, data, "image/png")
             else:
                 match = re.fullmatch(re.escape(base) + r"/([^/]+)", path)

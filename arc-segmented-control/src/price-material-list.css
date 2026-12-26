@@ -81,6 +81,12 @@ body:has(#costing .price-library[data-materials]){height:100dvh;grid-template-ro
   background:color-mix(in srgb,var(--md-amber) 11%,var(--surface))}
 .pc-library .price-cover .pc-review{position:absolute;left:10px;bottom:8px}
 .pc-pair-label{font-size:12px;color:var(--md-dim)}
+.price-modal.pc-audit{width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto}
+.pc-audit-list{display:grid;gap:8px;min-width:0;max-height:42dvh;overflow:auto;scrollbar-width:thin}
+.pc-audit-list span,.pc-audit-list summary{display:block;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.pc-audit-list>div{border-radius:10px;padding:10px 12px;background:var(--surface-raised);border:1px solid var(--border)}
+.pc-audit-list summary{display:list-item;cursor:pointer;color:var(--text-secondary)}
+.pc-audit-actions{display:flex;justify-content:flex-end;gap:8px}
 .pc-record-nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .pc-record-nav .price-detail-nav{margin-left:auto}
 .pc-review-note,.pc-pair-note{margin:0 0 10px;font-size:13px;line-height:1.55;color:var(--text-secondary)}

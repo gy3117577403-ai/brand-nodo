@@ -226,7 +226,7 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
       <motion.div className="price-model-spec" layout={position}>
         <motion.div key={editing ? "edit-spec" : "spec"} {...enter}>
           {editing ? field("specification", "规格", 240) : <>
-            <span className="price-spec-label">规格</span><div className="price-spec-value">{item.specification || "—"}</div>
+            <span className="price-spec-label">{item.previewKind==="post03"||item.previewKind==="post0301"?"档案规格":"规格"}</span><div className="price-spec-value">{item.specification || "—"}</div>
           </>}
         </motion.div>
         <div><span className="price-spec-label">模型版次</span>

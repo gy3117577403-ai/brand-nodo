@@ -8,6 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
 
+import catalog_corrections
 import material_catalog
 import material_face_prices
 import material_standards as standards
@@ -208,7 +209,17 @@ def public_record(row, *, root, covers, view, editable, scope=""):
         meta["modelHistory"] = [dict(version=x["version"],format=x["format"],revision=x["revision"]) for x in history]
     if row["kind"] == "coating":
         meta.update(name=meta.get("specification", ""), code="")
-    asset = meta.pop("asset")
+    # Corrections are presentation only. Neither the original drawing metadata
+    # nor the price, fitting revision or stock selection is rewritten here.
+    meta.pop("modelSource", None)
+    meta.pop("previewKind", None)
+    label = catalog_corrections.preview_kind(row["id"], meta)
+    asset = catalog_corrections.resolve(row["id"], meta, root)
+    meta.pop("asset")
+    if label:
+        meta["previewKind"] = label
+    if label == "gd60":
+        scope = "&".join(filter(None, (scope, "preview=" + catalog_corrections.GD60)))
     if not view:
         meta.pop("modelNote", None)
     has_mesh = meta.pop("mesh") and view and asset_path(root, asset, "mesh")

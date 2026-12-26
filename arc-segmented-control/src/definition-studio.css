@@ -65,6 +65,11 @@ body>[data-state]:has(+.df-dialog){z-index:162}
 .df-info,.df-anchor{display:grid;gap:8px}
 .df-info{padding:12px;background:#f3f7f9;border-radius:10px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .df-info strong{color:var(--ink);font-size:14px}
+.df-pane .df-conflict{background:color-mix(in srgb,var(--warning) 10%,var(--surface));border:1px solid color-mix(in srgb,var(--warning) 34%,var(--line))}
+.df-conflict>div{max-height:120px;overflow:auto;scrollbar-width:thin}
+.df-conflict small{display:block;line-height:1.6}
+.df-pane .df-conflict label{display:flex;align-items:center;gap:7px;color:var(--ink);cursor:pointer}
+.df-layout .df-conflict input[type=checkbox]{width:16px;height:16px;min-height:0;padding:0;accent-color:var(--main);cursor:pointer}
 .df-four{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .df-pane .df-four button{min-height:42px}
 .df-num div,.df-copy{position:relative}

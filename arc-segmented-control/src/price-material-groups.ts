@@ -48,13 +48,13 @@ export function groupName(p:PriceRecord,group?:PriceGroup){
 
 // Drawing reviews are visible to both roles and never change pricing eligibility.
 export function drawingReview(p:PriceRecord){
-  if(p.version!==1||p.code!==p.modelCode||p.kind!=="accessory"||p.supplySource)return "";
+  if(p.version!==1||p.code!==p.modelCode||p.kind!=="accessory"||p.supplySource||p.customModel)return "";
   switch(p.code){
-    case post03:return "尺寸待核 · 铰链侧图纸宽 45 mm，当前按 50 mm 试装。";
-    case "JN-ATT-002":
-    case "JN-ATT-024":return "模型待核 · 安装板与 JK 安装板的预览几何相同，请核对原图。";
+    case post03:return "加工待核 · 铰链侧按 50 mm 试装，原图标注 45 mm。锁侧按 45 mm 试装。";
+    case "JN-ATT-024":return "图纸待核 · JK 安装板缺少专用图纸，已撤下误用的预览。";
     case "JN-ATT-037-GD-60-F-PUS":
-    case "JN-ATT-037-GD-100-F-PUS":return "模型待核 · GD-60-F-PUS 与 GD-100-F-PUS 共用相同模型，请核对型号。";
+      return p.previewKind==="gd60"&&!p.imageUrl&&!p.meshUrl?"模型待核 · GD-60 重建文件暂不可用。":"";
+    case "JN-ATT-037-GD-100-F-PUS":return "轮径待核 · 原厂模型实测约 73 mm，厂家二维图标注 75 mm。";
     default:return "";
   }
 }

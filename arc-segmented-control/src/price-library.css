@@ -374,6 +374,24 @@
 @media (prefers-reduced-motion: reduce) {
   .price-model-poster, .price-modal-model .price-viewport-host { transition-duration: 0s; }
 }
+.pc-plate, .pc-model-caption {
+  display: grid; min-width: 0; gap: 6px; margin-bottom: 10px;
+  color: var(--text-secondary); font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.pc-plate-inputs, .pc-plate-inputs label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pc-plate-inputs { gap: 8px 12px; }
+.pc-plate-inputs strong { color: var(--text); font-size: 14px; }
+.pc-plate-inputs input {
+  width: 70px; height: 32px; background: var(--surface); border: 1px solid var(--border);
+  color: var(--text); border-radius: 8px; padding: 4px 9px; font: inherit; font-size: 14px;
+}
+.pc-plate-inputs input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 580px) {
+  .pc-plate-inputs, .pc-plate-inputs label { gap: 5px; }
+  .pc-plate-inputs input { width: 55px; padding-inline: 5px; }
+}
+.price-modal .price-model-block:has(.pc-plate) .price-viewport { height: max(240px, calc(var(--price-model-height) - 68px)); }
+.price-modal .price-model-block:has(.pc-model-caption) .price-viewport { height: calc(var(--price-model-height) - 30px); }
 .price-viewport-actions {
   display: flex;
   align-items: center;

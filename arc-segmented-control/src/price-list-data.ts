@@ -116,7 +116,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   if(p.modelStatus==="retired")warnings.push("原模型已停用");
   // "pending" is also used for the original linked stock. Keep it in the progress
   // filter and the detail menu, and reserve the row warning for actionable exceptions.
-  if(!p.meshUrl&&p.modelStatus==="no_mesh")warnings.push("暂无三维，请核对模型资料");
+  if(!review&&!p.meshUrl&&p.modelStatus==="no_mesh")warnings.push("暂无三维，请核对模型资料");
   const name=groupName(p,group);
   const paired=!!group?.paired;
   const spec=paired?"铰链侧、锁侧各 1 根":p.specification.replace(/(钢)配置$/,"$1");
@@ -137,7 +137,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   return {p,id:p.id,name,spec,group,review,price,face,faceCount,faceStatus,formula,reason,faceIssue,firstCategory,
     cabinet,config:configs.join("、"),configs,details,warnings,
     text:normalize([name,p.name,p.code,p.modelCode,p.specification,p.material,firstCategory,categoryOf(p),cabinet,...targets,...configs,
-      ...aliases,paired?spec:"",review.split(" · ")[0]].join(" "))};
+      ...aliases,paired?spec:"",review?"模型待核":"",review.split(" · ")[0],p.previewKind==="plate"?"AE03":""].join(" "))};
 }
 type PartEntry=ReturnType<typeof describe>;
 export type Entry=PartEntry&{partFilters?:PartEntry[]};

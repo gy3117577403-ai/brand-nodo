@@ -34,5 +34,7 @@ export function innerPanelCover(item: PriceRecord) {
 }
 
 export function catalogModelNote(item: PriceRecord) {
+  if (item.previewKind === "post03") return "铰链侧试装 · Z 型截面 50 × 30 × 16 mm，原图加工尺寸待核。";
+  if (item.previewKind === "post0301") return "锁侧试装 · Z 型截面 45 × 30 × 16 mm。";
   return blankInnerPanel(item) ? item.modelNote?.replace("原四处面板窗口", "默认完整无孔") : item.modelNote;
 }

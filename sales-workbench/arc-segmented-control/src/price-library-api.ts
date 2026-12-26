@@ -62,6 +62,7 @@ export type PriceRecord = {
   version: number | null;
   effectiveFrom: string;
   modelCode: string;
+  previewKind?: "post03" | "post0301" | "plate" | "jk" | "gd60" | "gd100";
   modelNote?: string;
   material?: string;
   customModel?:boolean;

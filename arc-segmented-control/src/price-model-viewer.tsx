@@ -1,6 +1,8 @@
-import {drawingPreview} from "./roof-drawing-mesh";
+import { catalogCover, catalogMesh, missingPreview, previewCaption } from "./catalog-preview";
+import { trialDefault, trialKind, type TrialSize } from "./trial-part-preview";
+import { PricePlateControls } from "./price-plate-controls";
 import { lockOrientation } from "./lock-catalog-view";
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref, type ReactNode } from "react";
 import { Box, PanelsTopLeft, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
 import { modelStatus, viewerUrl, type PriceRecord } from "./price-library-api";
@@ -26,7 +28,7 @@ type ActiveViewer = {
   }): void;
   dispose(): void;
 };
-type LiveModel = { viewer: ActiveViewer; mesh: CabinetMesh; reset: number };
+type LiveModel = { viewer: ActiveViewer; mesh: CabinetMesh; original?: CabinetMesh; reset: number };
 type CabinetControls = {
   doorsOpen: boolean;
   inspectDoor?: number;
@@ -55,7 +57,8 @@ function updateViewer(model: LiveModel, { doorsOpen, inspectDoor, selectedPart, 
   } : undefined;
   model.viewer.update(model.mesh, doorsOpen, false, model.reset, {
     catalogPreview: true,
-    orientation: restore ? { restore } : lockOrientation(model.mesh),
+    orientation: restore ? { restore } :
+      "trialView" in model.mesh && model.mesh.trialView === "top" ? { view: "top" } : lockOrientation(model.mesh),
     parts: selectedPart || onPartPick ? {
       selected: selectedPart ? [selectedPart] : [],
       pick: id => onPartPick?.(id),
@@ -90,19 +93,26 @@ function loadViewer(): Promise<AEViewer> {
   return engine;
 }
 
-export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
+export function ModelViewer({ item, viewportRef, poster, traveling = false, inspect = false }: {
   item: PriceRecord;
   viewportRef?: Ref<HTMLDivElement>;
   poster?: string;
   traveling?: boolean;
+  inspect?: boolean;
 }) {
-  return <MeshViewport name={item.name} meshUrl={item.meshUrl}
-    emptyLabel={modelStatus[item.modelStatus] || "暂无三维"}
-    viewportRef={viewportRef} poster={poster} traveling={traveling} />;
+  const [size, setSize] = useState<TrialSize>(trialDefault);
+  const plate = inspect && item.meshUrl && trialKind(item) === "plate";
+  const caption = inspect && item.meshUrl && previewCaption(item);
+  return <MeshViewport name={item.name} meshUrl={item.meshUrl} record={item} trialSize={plate ? size : undefined}
+    emptyLabel={missingPreview(item) || modelStatus[item.modelStatus] || "暂无三维"}
+    viewportRef={viewportRef} poster={catalogCover(item, plate ? size : undefined) ?? poster} traveling={traveling}>
+    {plate ? <PricePlateControls size={size} apply={setSize}/> : caption && <span className="pc-model-caption">{caption}</span>}
+  </MeshViewport>;
 }
 
 export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, poster, traveling = false,
-  doorsOpen = false, onToggleDoors, inspectDoor, selectedPart, onPartPick, mesh: suppliedMesh }: {
+  doorsOpen = false, onToggleDoors, inspectDoor, selectedPart, onPartPick, mesh: suppliedMesh,
+  record, trialSize, children }: {
   name: string;
   meshUrl: string | null;
   emptyLabel: string;
@@ -115,9 +125,13 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
   selectedPart?: string | null;
   onPartPick?: (id: string | null) => void;
   mesh?: CabinetMesh;
+  record?: PriceRecord;
+  trialSize?: TrialSize;
+  children?: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<LiveModel | null>(null);
+  const preview = useRef({record, trialSize});
   const controls = useRef<CabinetControls>({ doorsOpen, inspectDoor, selectedPart, onPartPick });
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: Boolean(url) });
@@ -128,6 +142,19 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
     if (live.current) updateViewer(live.current, controls.current);
   }, [doorsOpen, inspectDoor, selectedPart, onPartPick]);
 
+  // Keep the loaded original and WebGL context when trying another cabinet.
+  // No second CAD download, persistent selection or quotation mutation.
+  useEffect(() => {
+    const previous = preview.current;
+    preview.current = {record, trialSize};
+    const model = live.current;
+    if (model?.original && record && record.id === previous.record?.id && trialSize && trialSize !== previous.trialSize) {
+      model.mesh = catalogMesh(model.original, record, trialSize);
+      model.reset++;
+      updateViewer(model, controls.current);
+    }
+  }, [record, trialSize]);
+
   useEffect(() => {
     if (!url || !host.current) return;
     const meshUrl = url;
@@ -136,13 +163,14 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
     setState({ busy: true });
     async function mount() {
       try {
-        const [runtime, mesh] = await Promise.all([
+        const [runtime, original] = await Promise.all([
           loadViewer(),
-          suppliedMesh ?? readCabinetMesh(meshUrl, request.signal).then(drawingPreview),
+          suppliedMesh ?? readCabinetMesh(meshUrl, request.signal),
         ]);
         if (request.signal.aborted) return;
+        const mesh = suppliedMesh ?? catalogMesh(original, preview.current.record, preview.current.trialSize);
         const viewer = runtime.mount(element);
-        live.current = { viewer, mesh, reset: 0 };
+        live.current = { viewer, mesh, reset: 0, original: preview.current.trialSize ? original : undefined };
         updateViewer(live.current, controls.current);
         setState({ busy: false });
       } catch (error) {
@@ -160,6 +188,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
   }, [url, retry, suppliedMesh]);
 
   return <div className="price-model-block">
+    {children}
     <div className="price-viewport" ref={viewportRef} aria-label={name + " 三维视口"}>
       {poster && <img className="price-model-poster" src={poster} alt=""
         data-visible={covering || undefined} data-flying={traveling || undefined} aria-hidden="true" />}

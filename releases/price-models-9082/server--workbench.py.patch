@@ -1,0 +1,17 @@
+--- a/server/workbench.py
++++ b/server/workbench.py
+@@ -3213,0 +3214,3 @@
++            elif self.command == "GET" and action == "model-conflicts":
++                import model_conflicts
++                result = model_conflicts.inventory(db, COMPANY, self.catalog_assets)
+@@ -3246 +3249,2 @@
+-                    return self.reply(200, encoded(fitting_models.convert(data)).encode())
++                    result = fitting_models.convert(data, db=db, company=COMPANY, roots=self.catalog_assets)
++                    return self.reply(200, encoded(result).encode())
+@@ -3398 +3402,2 @@
+-                file = price_library.asset_path(selected_root, meta["asset"], resource)
++                asset = meta["asset"] if historical else price_library.catalog_corrections.resolve(key, meta, root)
++                file = price_library.asset_path(selected_root, asset, resource)
+@@ -3403 +3408 @@
+-                    data = mount_base_rule.current_mesh(meta["asset"], data)
++                    data = mount_base_rule.current_mesh(asset, data)

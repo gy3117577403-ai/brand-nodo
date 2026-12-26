@@ -87,9 +87,10 @@ test("missing, ambiguous, independent or unrelated drawings stay visible",()=>{
 });
 
 test("drawing concerns stay separate from the price review, including price-hidden accounts",()=>{
-  for(const code of ["JN-ATT-002","JN-ATT-024","JN-ATT-037-GD-60-F-PUS","JN-ATT-037-GD-100-F-PUS"]){
-    const original=drawing(code,"待复查模型",{modelStatus:"active",salesPrice:"23"});
+  for(const [code,previewKind,label] of [["JN-ATT-024","jk","图纸待核"],["JN-ATT-037-GD-100-F-PUS","gd100","轮径待核"]]){
+    const original=drawing(code,"待复查模型",{modelStatus:"active",salesPrice:"23",previewKind});
     const result=describe(original,info,"AE");
+    assert.ok(result.review.startsWith(label));
     assert.ok(matches(result,{...emptyQuery,mesh:"待核"},["模型待核"]));
     assert.equal(result.price,12.5);
     assert.equal(result.face,23);
@@ -99,6 +100,15 @@ test("drawing concerns stay separate from the price review, including price-hidd
     assert.ok(matches(hidden,{...emptyQuery,mesh:"待核"},[]));
     assert.deepEqual([hidden.price,hidden.face,hidden.faceIssue],[null,null,""]);
     assert.ok(!matches(describe({...original,version:2},info,"AE"),{...emptyQuery,mesh:"待核"},[]));
+    assert.equal(describe({...original,customModel:true},info,"AE").review,"");
+  }
+  for(const [code,previewKind] of [["JN-ATT-002","plate"],["JN-ATT-037-GD-60-F-PUS","gd60"]]){
+    const original=drawing(code,"已纠正",{modelStatus:"active",salesPrice:"23",previewKind});
+    const result=describe(original,info,"AE");
+    assert.equal(result.review,"");
+    assert.deepEqual([result.price,result.face],[12.5,23]);
+    if(previewKind==="plate")assert.ok(matches(result,emptyQuery,["ae03"]));
+    if(previewKind==="gd60")assert.match(describe({...original,meshUrl:null,imageUrl:null},info,"AE").review,/暂不可用/);
   }
 });
 

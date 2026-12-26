@@ -3,7 +3,6 @@ import { Dialog, DialogContent, type DialogContentProps } from "./arc/dialog/dia
 import { UnitPrice } from "./price-catalog";
 import { assetUrl, modelStatus, type PriceRecord } from "./price-library-api";
 import { ModelViewer } from "./price-model-viewer";
-import { innerPanelCover } from "./inner-panel-preview";
 import "./price-library.css";
 
 export function PriceDetailDialog({ open, onOpenChange, model, className, description, ...content }:
@@ -23,9 +22,9 @@ export function PriceModelDetail({ item, cover, viewportRef, traveling, children
   children: ReactNode;
 }) {
   const thumbnail = item.image2x || item.imageUrl;
-  const poster = innerPanelCover(item) || cover || (thumbnail ? assetUrl(thumbnail) : undefined);
+  const poster = cover || (thumbnail ? assetUrl(thumbnail) : undefined);
   return <div className="price-detail-columns">
-    <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={viewportRef} poster={poster} traveling={traveling} />
+    <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={viewportRef} poster={poster} traveling={traveling} inspect />
     <section className="price-detail-info" aria-label="型号与报价">{children}</section>
   </div>;
 }
