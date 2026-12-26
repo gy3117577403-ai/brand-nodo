@@ -2,6 +2,7 @@ node_modules/
 output/playwright/.playwright-cli/
 __pycache__/
 *.sqlite3
+*.face-prices.json
 *.sqlite3-wal
 *.sqlite3-shm
 /.venv/

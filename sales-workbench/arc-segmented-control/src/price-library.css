@@ -128,6 +128,13 @@
   color: var(--text-secondary);
 }
 .price-experience-amount { white-space: nowrap; }
+.price-catalog-basis { cursor: help; white-space: nowrap; }
+.price-catalog-basis[data-review="true"] { color: var(--warning, #995600); font-weight: 600; }
+@media (min-width: 621px) {
+  .price-catalog-table table { min-width: 1020px; }
+  .price-catalog-table :is(th, td):nth-child(2) { width: 21%; }
+  .price-catalog-table :is(th, td):nth-child(4) { width: 20%; }
+}
 
 @media (max-width: 620px) {
   .price-experience-toolbar { display: flex; inline-size: 100%; margin-inline-start: 0; }

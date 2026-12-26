@@ -3051,6 +3051,20 @@ class Handler(BaseHTTPRequestHandler):
         maintain = office and self.principal.maintain_prices
         view_models = price_library.can_preview_models(role, office=office)
         read = self.command in {"GET", "HEAD"}
+        if path == base + "/face-catalog":
+            need(read, "目录面价仅供查阅。", 405)
+            need(office and role in {"sales", "admin"} and not route.query,
+                 "请从销售工作台的面价库查阅目录面价。", 403)
+            # Keep reference prices outside the published bundle and the automatic quote pool.
+            catalog = Path(self.server.db_path).with_suffix(".face-prices.json")
+            try:
+                rows = json.loads(catalog.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                rows = []
+            except (OSError, ValueError):
+                raise Problem(500, "目录面价文件读取失败。") from None
+            need(isinstance(rows, list), "目录面价文件格式不正确。", 500)
+            return self.reply(200, encoded(rows).encode())
         if read and path == base + "/viewer.js":
             need(view_models or role == "sales", "当前岗位无权预览三维。", 403)
             bundle = self.server.price_viewer
