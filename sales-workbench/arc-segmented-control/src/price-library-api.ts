@@ -29,6 +29,10 @@ export type MaterialCatalog = {
 export type PriceBasis = "参考价" | "业务价" | "试算参考价";
 
 export type PriceRecord = {
+  firstCategory?: string | null;
+  facePrice?: string | null;
+  faceSource?: string | null;
+  faceVariants?: { spec: string; price: string; unit: string; source: string }[];
   aePick?:boolean; assemblyCount?:number|null;
   id: string;
   kind: PriceKind;

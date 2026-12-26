@@ -5,7 +5,7 @@ import { useIsPresent, useReducedMotion } from "motion/react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
-import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
+import { FacePrice, ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { MaterialDetail } from "./material-management";
 import {MountReviewLibrary} from "./mount-review-library";
@@ -154,10 +154,11 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
     else end(intent);
   }
   function saved(row: PriceRecord) {
-    catalog.store(row);
+    if (model) catalog.refresh();
+    else catalog.store(row);
     if (model) catalog.refresh();
     setNotice("已保存 " + row.name + "。");
-    if (model) setItem(row);
+    if (model) setItem(previous => previous && previous.id === row.id ? { ...previous, ...row } : row);
     end(model ? "edit" : "close");
   }
   function archived(id: string) {
@@ -202,6 +203,13 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
         <div className="price-detail-columns">
           <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={setStage} poster={poster} traveling={traveling} />
           <section className="price-detail-info" aria-label="型号与报价">
+            {!editing && !item.priceHidden && <section className="price-face-detail" aria-label="附件面价">
+              <div className="price-face-line">单价（面价）<FacePrice item={item}/></div>
+              {item.facePrice && item.faceSource && <small>{item.faceSource}</small>}
+              {!!item.faceVariants?.length && <ul>{item.faceVariants.map(entry =>
+                <li key={entry.spec} title={entry.source}><span>{entry.spec}</span>
+                  <strong>{amount(entry.price)} / {entry.unit}</strong></li>)}</ul>}
+            </section>}
             <PriceEditor key={session + ":" + item.id} {...editorProps}
               modelView={{ editing, onEdit: () => setEditing(true),
                 recent: <>

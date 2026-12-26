@@ -46,6 +46,11 @@ CREATE TABLE IF NOT EXISTS price_catalog(
  PRIMARY KEY(company,id)
 );
 CREATE INDEX IF NOT EXISTS price_catalog_kind ON price_catalog(company,kind);
+CREATE TABLE IF NOT EXISTS material_face_catalog(
+ company TEXT NOT NULL, item TEXT NOT NULL, identity TEXT NOT NULL, category TEXT,
+ face_price TEXT, source TEXT, variants TEXT NOT NULL DEFAULT '[]',
+ PRIMARY KEY(company,item), FOREIGN KEY(company,item) REFERENCES price_catalog(company,id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS price_recent_views(
  company TEXT NOT NULL, member TEXT NOT NULL, item_id TEXT NOT NULL,
  model_version INTEGER, opened_at TEXT NOT NULL,
@@ -215,7 +220,25 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     )
 
 
+def attach_face_catalog(db, company, rows, *, show_prices):
+    # Keep face prices separate from cost review, quote snapshots and purchasing prices.
+    catalog = {r["item"]: r for r in db.execute(
+        "SELECT * FROM material_face_catalog WHERE company=?", (company,))}
+    for item in rows:
+        record = catalog.get(item["id"])
+        if not record or json.loads(record["identity"]) != [
+            item.get(k) for k in ("code", "name", "specification", "unit", "material")
+        ]:
+            continue
+        item["firstCategory"] = record["category"]
+        if show_prices:
+            item.update(facePrice=record["face_price"], faceSource=record["source"],
+                        faceVariants=json.loads(record["variants"]))
+
+
 def hide_prices(item):
+    for key in ("facePrice", "faceSource", "faceVariants"):
+        item.pop(key, None)
     item.update(price=None, basis="", note="")
     return item
 
@@ -314,6 +337,8 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
             mount_reviews.confirmed_picks(db, company, ctx["model"], [
                 r for r in rows if r["applicable"] and r["code"] in (mount_reviews.ae_outfit.CODES["weld"], standards.AE_LARGE_LOCK)
             ])
+        if not ctx and not scoped:
+            attach_face_catalog(db, company, rows, show_prices=not (office and role == "engineering"))
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
                           canManage=manager and not ctx)
     if office and kind in MODEL_KINDS and (role == "engineering" or (role == "sales" and scoped)):

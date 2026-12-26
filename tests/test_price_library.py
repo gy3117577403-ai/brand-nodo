@@ -42,6 +42,31 @@ class PriceCatalogTest(unittest.TestCase):
     def selected(self, revision=1, qty=2):
         return {"accessory": [dict(id="accessory-rate-1", revision=revision, perUnit=qty, price="0.01")]}
 
+    def test_face_catalog_is_separate_and_scoped(self):
+        for kind in ("accessory", "auxiliary"):
+            key = kind + "-rate-1"
+            original = dict(prices.find(self.db, "nodo", key))
+            meta = json.loads(original["metadata"])
+            identity = [meta.get(field) for field in ("code", "name", "specification", "unit", "material")]
+            self.db.execute("INSERT INTO material_face_catalog VALUES(?,?,?,?,?,?,?)",
+                            ("nodo", key, json.dumps(identity), "测试分类", "31.20", "测试价目表", "[]"))
+
+            def get(role, **options):
+                result = prices.directory(self.db, "nodo", kind, role, self.root, None, office=True, **options)
+                return next(item for item in result["items"] if item["id"] == key)
+
+            item = get("admin")
+            self.assertEqual(item["firstCategory"], "测试分类")
+            self.assertEqual(item["facePrice"], "31.20")
+            self.assertEqual(item["price"], original["price"])
+            self.assertEqual(item["basis"], original["basis"])
+            self.assertEqual(dict(prices.find(self.db, "nodo", key)), original)
+            for restricted in [get("engineering"), get("admin", picking={"series": "AE"})]:
+                for field in ("facePrice", "faceSource", "faceVariants"):
+                    self.assertNotIn(field, restricted)
+            self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.unit','新单位') WHERE id=?", (key,))
+            self.assertNotIn("facePrice", get("admin"))
+
     def test_model_category_labels_do_not_rewrite_price_records(self):
         for kind, old, current in (("accessory", "附件", "自制件"), ("accessory", "其他附件", "其他自制件"),
                                    ("auxiliary", "辅料", "采购件"), ("auxiliary", "外购件", "采购件"),
