@@ -8,8 +8,8 @@ import { experienceSeries } from "./price-experience-series";
 
 const experienceRows = experience.rows.map((row) => ({
   ...row,
+  // JA 和 JE 的原始序号有重叠，行标识仍使用来源系列。
   id: `${row.series}:${row.serial}`,
-  sourceSeries: row.series,
   series: experienceSeries(row.series),
   model: row.model ?? "",
 }));
@@ -28,8 +28,7 @@ const rawPriceFormat = new Intl.NumberFormat("zh-CN", {
   maximumFractionDigits: 8,
 });
 const columns: DataColumn<ExperienceRow>[] = [
-  { key: "series", label: "产品系列", render: (_, row) =>
-    row.series === row.sourceSeries ? row.series : `${row.series} · ${row.sourceSeries}` },
+  { key: "series", label: "产品系列" },
   { key: "serial", label: "序号", numeric: true },
   { key: "model", label: "型号", render: (_, row) => row.model || "—" },
   { key: "width", label: "宽度（mm）", numeric: true },
@@ -51,9 +50,9 @@ export function QuotePriceLibrary({ history }: { history: QuoteHistoryProps }) {
   const [series, setSeries] = useState("");
   const [material, setMaterial] = useState("");
   const [search, setSearch] = useState("");
-  const terms = search.normalize("NFKC").toUpperCase().split(/[\s×X*\/]+/).filter(Boolean);
+  const terms = search.normalize("NFKC").split(/[\s×x*\/]+/i).filter(Boolean).map(experienceSeries);
   const rows = experienceRows.filter((row) => {
-    const searchable = [row.series, row.sourceSeries, row.model, row.material, row.width, row.height, row.depth].join(" ");
+    const searchable = [row.series, row.model, row.material, row.width, row.height, row.depth].join(" ");
     return (!series || row.series === series)
       && (!material || row.material.split("/").includes(material))
       && terms.every((term) => searchable.includes(term));
