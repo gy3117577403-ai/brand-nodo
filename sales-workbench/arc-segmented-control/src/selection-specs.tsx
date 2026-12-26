@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Crosshair, MapPin } from "lucide-react";
+import { MapPin, ScanLine } from "lucide-react";
+import Button from "./arc/button/button";
 import { Combobox } from "./arc/combobox/combobox";
 import { Input } from "./arc/input/input";
 import { NumberField } from "./arc/number-field/number-field";
@@ -63,21 +64,27 @@ function DimensionsInput({ fields, onChange, readOnly, problem, tools }: {
   problem: SpecKey | null;
   tools: ReactNode;
 }) {
+  function manual(values: Partial<Pick<Specs,typeof dimensionKeys[number]>>) {
+    const evidence = { ...fields.evidence };
+    for (const key of dimensionKeys) {
+      if (values[key] !== undefined && values[key] !== fields[key]) delete evidence[key];
+    }
+    onChange({ ...fields, ...values, evidence });
+  }
   return <div className="sel-field sel-dimensions" role="group" aria-label="尺寸（mm）">
-    <span className="sel-dimensions-unit" aria-hidden="true">mm</span>
-    {tools}
+    <div className="dimension-heading"><strong>尺寸（mm）</strong>{tools}</div>
     <div className="sel-dimensions-row">
       {dimensionKeys.map((key, index) => (
         <div key={key} data-spec={key}>
           <Input label={labels[key]} inputMode="decimal" enterKeyHint="next"
             autoComplete="off" required disabled={readOnly}
             value={fields[key]} aria-invalid={problem === key}
-            onChange={event => onChange({ ...fields, [key]: event.currentTarget.value.normalize("NFKC").trim() })}
+            onChange={event => manual({ [key]: event.currentTarget.value.normalize("NFKC").trim() })}
             onPaste={event => {
               const values = pastedDimensions(event.clipboardData.getData("text"));
               if (!values) return;
               event.preventDefault();
-              onChange({ ...fields, ...values });
+              manual(values);
             }}
             onKeyDown={event => {
               if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -143,15 +150,32 @@ export function findIssue(f: Specs): [SpecKey, string] | null {
   } else if (!f.model.trim() && !f.requirements.trim()) return ["requirements", "请填写需求说明。"];
   return null;
 }
+export function DimensionOrigins({ fields, preview }: { fields: Specs; preview: (key: SpecKey) => void }) {
+  const labelsByPoint = new Map<string, (typeof dimensionKeys[number])[]>();
+  for (const key of dimensionKeys) {
+    const p = fields.evidence[key];
+    if (p) {
+      const id = JSON.stringify([p.file,p.page,p.x,p.y]);
+      labelsByPoint.set(id, [...(labelsByPoint.get(id) ?? []),key]);
+    }
+  }
+  return <>{[...labelsByPoint].map(([id,keys]) => {
+    const label = "查看" + (keys.length === 3 ? "尺寸" : keys.map(k=>labels[k]).join("、")) + "依据";
+    return <button type="button" className="dimension-origin" key={id} aria-label={label} title={label}
+      onClick={() => preview(keys[0])}><MapPin size={14} /></button>;
+  })}</>;
+}
+
 export function SpecForm({
   fields: f,
   savedFields,
   productKey,
   onChange,
   readOnly,
-  mark,
   preview,
-  canMark,
+  hasDrawing,
+  captureSize,
+  capturing,
   problem,
 }: {
   fields: Specs;
@@ -159,9 +183,10 @@ export function SpecForm({
   productKey?: string;
   onChange: (v: Specs) => void;
   readOnly: boolean;
-  mark: (key: SpecKey) => void;
   preview: (key: SpecKey) => void;
-  canMark: boolean;
+  hasDrawing: boolean;
+  captureSize?: () => void;
+  capturing?: boolean;
   problem: SpecKey | null;
 }) {
   const cabinet = f.kind === "cabinet";
@@ -217,6 +242,7 @@ export function SpecForm({
     : finishes;
   const bind = (k: SpecKey, modified = false) => {
     const has = Boolean(f.evidence[k]);
+    if (!has && !modified) return null;
     const label = k === "frontDoor" && combinedDoor ? "门型" : labels[k];
     return (
       <span className="sel-field-tools" key={k}>
@@ -229,16 +255,6 @@ export function SpecForm({
             onClick={() => preview(k)}
           >
             <MapPin size={13} />
-          </button>
-        )}
-        {canMark && !readOnly && (
-          <button
-            type="button"
-            title={"在原图标记" + label}
-            aria-label={"标记" + label + "依据"}
-            onClick={() => mark(k)}
-          >
-            <Crosshair size={13} />
           </button>
         )}
       </span>
@@ -319,7 +335,14 @@ export function SpecForm({
           />
         </div>
         {cabinet && <DimensionsInput key={productKey} fields={f} onChange={onChange} readOnly={readOnly} problem={problem}
-          tools={<span className="sel-field-tools sel-dimension-tools">{dimensionKeys.map(key => bind(key))}</span>} />}
+          tools={<>
+            <DimensionOrigins fields={f} preview={preview}/>
+            {captureSize && <Button type="button" variant="ghost" size="sm" className="dimension-scan"
+              title={hasDrawing ? "框住一组宽 × 高 × 深，阅图时可按 D" : "请先上传当前产品的图纸"}
+              aria-keyshortcuts="D" aria-pressed={capturing} disabled={readOnly || !hasDrawing} onClick={captureSize}>
+              <ScanLine size={15} aria-hidden/>{capturing ? "取消框选" : "框选识别"}<kbd aria-hidden>D</kbd>
+            </Button>}
+          </>} />}
         {!cabinet && (sheet || !f.kind ? chooseMaterial : input("material"))}
         {ae&&f.model==="AE-101"&&<div className="sel-field" data-spec="doorHinge">
           {bind("doorHinge")}

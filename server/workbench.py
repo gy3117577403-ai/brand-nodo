@@ -59,6 +59,7 @@ import ae_linkage
 import quote_bom
 import material_standards
 import quick_quote
+import sales_assembly
 import quote_calculation
 import quote_flow
 import quote_ledger
@@ -644,7 +645,8 @@ def save_line(db, qid, lid, data):
     status = data.get("status")
     need(status in MODES, "选型状态无效。")
     quick_review = bool(review and review["quick"])
-    fields = selection_fields(db, qid, line, data.get("fields"), status == "confirmed" and not quick_review)
+    fields = selection_fields(db, qid, line, data.get("fields"), status == "confirmed" and not quick_review,
+                              freeze=status == "confirmed")
     if fields["kind"] != "cabinet":
         guard_last_cabinet(doc["lines"], line)
     if status == "confirmed" and quick_review:
@@ -673,6 +675,8 @@ AE_POLICY = json.loads((ROOT / "arc-segmented-control/src/ae-standard.json").rea
 def standard_parts(fields):
     if fields.get("materialBom"):
         return quote_bom.standard(fields["materialBom"])
+    if fields.get("salesAssembly"):
+        return fields["salesAssembly"]["standard"]
     door = AE_POLICY["doors"].get(fields.get("model"))
     if fields.get("kind") != "cabinet" or not door or not positive(fields.get("height")):
         return []
@@ -841,7 +845,8 @@ def submit(db, qid, data, *, automatic=False):
                 "receiver": "核算岗",
                 "standardParts": standard_parts(line["fields"]),
                 "ruleVersion": ("BOM V" + str(line["fields"]["materialBom"]["revision"])
-                                if line["fields"].get("materialBom") else AE_POLICY["version"]),
+                                if line["fields"].get("materialBom") else
+                                line["fields"].get("salesAssembly", {}).get("source", AE_POLICY["version"])),
             }
         )
         if review:
@@ -1173,7 +1178,8 @@ def prepared_sales_lines(db, doc, submitted, *, confirm=False):
         configuration = line["fields"] if line["status"] == "submitted" else item.get("configuration")
         need(isinstance(configuration, dict), "报价配置无效。请刷新后重试。", 409)
         quote_bom.guard_price(line["fields"])
-        fields = selection_fields(db, doc["id"], line, configuration, confirm and line["status"] != "submitted")
+        fields = selection_fields(db, doc["id"], line, configuration, confirm and line["status"] != "submitted",
+                                  freeze=True)
         quote_remarks.set_remark(fields, configuration, line["fields"])
         if fields["kind"] != "accessory":
             fields["unit"] = "台"
@@ -1416,8 +1422,8 @@ def insert_draft_line(db, qid, key, seed, configuration=None):
         need(positive(fields["quantity"]) and float(fields["quantity"]).is_integer() and fields["unit"],
              "请填写有效的附件数量和单位。")
         fields = standalone_accessory_selection(db, {"fields": {}}, fields, configuration)
-    elif configuration and "catalogParts" in configuration:
-        fields["catalogParts"] = price_library.quote_picks(db, COMPANY, configuration["catalogParts"], {}, cabinet=fields)
+    elif configuration and ("catalogParts" in configuration or fields["extras"]):
+        fields["catalogParts"] = sales_assembly.quote_picks(db, COMPANY, fields, configuration.get("catalogParts"), {})
     quote_remarks.set_remark(fields, configuration or {}, {})
     db.execute(
         "INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
@@ -1444,7 +1450,7 @@ def copy_product(db, qid, line, data):
     key = str(uuid.uuid4())
     seed = line_seed({**line, "originLineKey": None}, line["number"] + 1)
     source = data.get("fields", line["fields"])
-    fields = selection_fields(db, qid, line, source)
+    fields = selection_fields(db, qid, line, source, copying=True)
     # Fork the server-validated snapshot. A copied line owns its own revision history.
     if sheet := fields.get("materialBom"):
         fields["materialBom"] = dict(sheet, document=key, revision=1, actor=quote_bom.actor_name(db), created=now())
@@ -1675,18 +1681,10 @@ def standalone_accessory_selection(db, line, fields, data):
     return fields
 
 
-def selection_fields(db, qid, line, data, confirm=False, *, bind=True):
+def configuration_fields(db, line, data, confirm=False):
     fields = checked_fields(data, {file["id"] for file in line["files"]}, confirm)
     need((fields["kind"] == "accessory") == (line["fields"].get("kind") == "accessory"),
          "请从柜体选型的「添加附件」中新增单独报价的附件。")
-    if fields["kind"] == "accessory":
-        return standalone_accessory_selection(db, line, fields, data)
-    if line["fields"].get("materialBom") and quote_bom.ae(fields):
-        fields["catalogParts"] = line["fields"].get("catalogParts", {})
-    else:
-        fields["catalogParts"] = price_library.quote_picks(
-            db, COMPANY, data.get("catalogParts"), line["fields"].get("catalogParts", {}), cabinet=fields, confirm=confirm
-        )
     if fields["kind"] == "cabinet":
         fields["sheetStock"] = engineering_stock.requested(
             db, COMPANY, data.get("sheetStock"), line["fields"].get("sheetStock"),
@@ -1695,9 +1693,37 @@ def selection_fields(db, qid, line, data, confirm=False, *, bind=True):
         if body:
             fields["material"] = body.get("grade") or engineering_stock.CATEGORIES[body["category"]]
             fields["thickness"] = format(body["thickness"], "g")
+    return fields
+
+
+def selection_fields(db, qid, line, data, confirm=False, *, bind=True, copying=False, freeze=False):
+    fields = configuration_fields(db, line, data, confirm)
+    if fields["kind"] == "accessory":
+        return standalone_accessory_selection(db, line, fields, data)
+    if line["fields"].get("materialBom") and quote_bom.ae(fields):
+        fields["catalogParts"] = line["fields"].get("catalogParts", {})
+    else:
+        fields["catalogParts"] = sales_assembly.quote_picks(
+            db, COMPANY, fields, data.get("catalogParts"), line["fields"], confirm=confirm, copying=copying,
+            freeze_at=now() if freeze else None, confirmed=line.get("status") in ("confirmed", "submitted")
+        )
     if bind:
         quote_bom.bind(db, COMPANY, qid, line, fields, data, now(), confirm=confirm)
     return fields
+
+
+def preview_assembly(db, qid, lid, data):
+    doc = documents(db, qid)
+    require_review_editable(doc.get("review"))
+    line = next((item for item in doc["lines"] if item["key"] == lid), None)
+    need(line, "未找到报价明细。", 404)
+    need(type(data.get("revision")) is int and line["revision"] == data["revision"],
+         "明细已更新，请重新载入后核对随柜附件。", 409)
+    need(not doc["hasOfficialVersion"] and line["status"] != "submitted", "已交接或已批准的清单只读。", 409)
+    supplied = data.get("fields")
+    fields = configuration_fields(db, line, supplied)
+    need(fields["kind"] == "cabinet", "请选择柜体产品。")
+    return sales_assembly.preview(db, COMPANY, fields, supplied.get("catalogParts"), line["fields"])
 
 
 def preview_bom(db, qid, lid, data):
@@ -1912,9 +1938,9 @@ def calculate_quote(db, qid, data):
                  for value in coefficients.values()), "报价系数无效。")
     checked = []
     for line, item in calculation_rows(doc, data.get("lines")):
-        fields = checked_fields(item.get("fields"), {file["id"] for file in line["files"]}, True)
-        fields["catalogParts"] = price_library.quote_picks(
-            db, COMPANY, item["fields"].get("catalogParts"), line["fields"].get("catalogParts", {}), cabinet=fields, confirm=True
+        fields = configuration_fields(db, line, item.get("fields"), True)
+        fields["catalogParts"] = sales_assembly.quote_picks(
+            db, COMPANY, fields, item["fields"].get("catalogParts"), line["fields"], confirm=True
         )
         quote_bom.guard_price(line["fields"])
         quote_bom.guard_price(fields)
@@ -3818,7 +3844,8 @@ class Handler(BaseHTTPRequestHandler):
                         sales_pricing = len(rest) == 2 and rest[1] == "calculate-sales" and self.command == "POST"
                         remark_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "remark-preview" and self.command == "POST"
                         bom_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "bom-preview" and self.command == "POST"
-                        if sales_pricing or remark_preview or bom_preview:
+                        assembly_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "assembly-preview" and self.command == "POST"
+                        if sales_pricing or remark_preview or bom_preview or assembly_preview:
                             db.execute("BEGIN")
                         elif not calculating:
                             db.execute("BEGIN IMMEDIATE")
@@ -3829,6 +3856,8 @@ class Handler(BaseHTTPRequestHandler):
                             return self.reply(200, encoded(calculate_sales_price(db, uid(rest[0]), data)).encode())
                         elif bom_preview:
                             return self.reply(200, encoded(preview_bom(db, uid(rest[0]), uid(rest[2]), data)).encode())
+                        elif assembly_preview:
+                            return self.reply(200, encoded(preview_assembly(db, uid(rest[0]), uid(rest[2]), data)).encode())
                         elif len(rest) == 2 and rest[1] == "confirm-calculation" and self.command == "POST":
                             result = confirm_sales_calculation(db, uid(rest[0]), data)
                             if self.principal and self.role == "sales":

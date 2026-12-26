@@ -23,6 +23,8 @@ import { explain, selectionFileUrl, type Original, type Point, type SelectionLin
 import { FloatingDock, useFocusView } from "./drawing-tools";
 import { PdfDrawingPreview, turn, type PdfViewState } from "./draft-drawing-preview";
 import { QuoteFolderImport, type FolderImportProps } from "./quote-folder-import";
+import { DimensionBox, type DimensionAction } from "./selection-dimension-box";
+import { showQuoteToast } from "./quote-toast";
 
 type Props = {
   line: SelectionLine;
@@ -32,9 +34,7 @@ type Props = {
   onStagedDrawing: (id: string) => void;
   onAssociate: (file: Original, trigger: HTMLButtonElement) => void;
   locate: { point: Point; label: string; seq: number } | null;
-  marking: string;
-  onMark: (p: Point) => void;
-  onCancel: () => void;
+  dimensions?: DimensionAction;
   replaceDisabled: boolean;
   onReplace: (file: Original, trigger: HTMLButtonElement) => void;
   onUpload: () => void;
@@ -43,14 +43,13 @@ type Props = {
   drawingViews: Map<string, PdfViewState>;
 };
 export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, replacedStagedDrawing, onStagedDrawing, onAssociate,
-  locate, marking: evidenceField, onMark, onCancel, onReplace, replaceDisabled, onUpload, folderImport, activeFiles, drawingViews }: Props) {
+  locate, dimensions, onReplace, replaceDisabled, onUpload, folderImport, activeFiles, drawingViews }: Props) {
   const pdfFocus = useRef<(() => void) | null>(null);
   const drawings = [...line.files, ...stagedDrawings];
   const defaultFile = line.files.at(-1) ?? stagedDrawings.find(file => file.id === initialStagedDrawing) ?? stagedDrawings.at(-1);
   const [fid, setFid] = useState(() => activeFiles.get(line.key) ?? defaultFile?.id ?? "");
   const file = drawings.find(drawing => drawing.id === fid) ?? defaultFile;
   const unassigned = stagedDrawings.some(drawing => drawing.id === file?.id);
-  const marking = unassigned ? "" : evidenceField;
   const revision = unassigned ? "" : file?.revisionLabel ?? line.revisionLabel;
   const ext = file?.name.split(".").pop()?.toLowerCase();
   const isPdf = ext === "pdf";
@@ -61,7 +60,6 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
     [rotation, setRotation] = useState(0);
   const [error, setError] = useState(""),
     [ready, setReady] = useState(false);
-  const [cursor, setCursor] = useState({ x: 0.5, y: 0.5 });
   const sheet = useRef<HTMLDivElement>(null);
 
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -75,6 +73,28 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
   const newest = line.files.at(-1)?.id;
   const previousNewest = useRef(newest);
   const imageFocus = useFocusView(frame);
+  const container = useRef<HTMLElement>(null);
+  const picking = dimensions?.active && !unassigned && (isPdf || preview) ? dimensions : undefined;
+  useEffect(() => {
+    if (!dimensions) return;
+    if (dimensions.active && !picking) {
+      showQuoteToast({message: unassigned ? "请先把图纸关联到当前产品" : "请选择 PDF 或图片后框选",tone:"info"});
+      dimensions.cancel();
+      return;
+    }
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.repeat || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+          event.defaultPrevented || event.key.toLowerCase() !== "d") return;
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest("input,textarea,select,[contenteditable=true],[role=textbox],[role=combobox]") ||
+          document.querySelector('dialog[open], [role="dialog"][data-state="open"], [role="menu"]')) return;
+      if (!container.current?.contains(target) && !container.current?.matches(":hover")) return;
+      event.preventDefault();
+      if (picking) dimensions.cancel(); else dimensions.start();
+    };
+    document.addEventListener("keydown",shortcut);
+    return () => document.removeEventListener("keydown",shortcut);
+  }, [dimensions, picking, unassigned]);
   useEffect(() => {
     if (file) activeFiles.set(line.key, file.id);
   }, [activeFiles, line.key, file?.id]);
@@ -164,41 +184,26 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
     if (ready && shown && spot.current) spot.current.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [locate?.seq, ready]);
   const changeFile = (id: string) => {
+    picking?.cancel();
     if (stagedDrawings.some(drawing => drawing.id === id)) onStagedDrawing(id);
     setFid(id);
     setPage(1);
     setRotation(0);
     setZoom(1);
   };
-  const mark = (x: number, y: number) => {
-    if (!file || !marking || !ready) return;
-    const [nx, ny] = turn(x, y, (4 - rotation) % 4);
-    onMark({ file: file.id, page, x: nx, y: ny });
-  };
-  useEffect(() => {
-    if (!evidenceField) return;
-    setCursor({ x: 0.5, y: 0.5 });
-    if (unassigned || !preview && !isPdf) {
-      const f = line.files.find((f) => /\.(pdf|png|jpe?g|webp|bmp|gif|avif)$/i.test(f.name));
-      if (f) changeFile(f.id);
-    }
-  }, [evidenceField]);
-  useEffect(() => {
-    if (marking && ready) sheet.current?.focus({ preventScroll: true });
-  }, [marking, ready]);
   useEffect(() => {
     if (frame.current) resetDrawingPosition(frame.current);
   }, [file?.id]);
   useEffect(() => {
-    if (!frame.current || !ready || !source || error) return;
+    if (!frame.current || !ready || !source || error || picking) return;
     return attachDrawingNavigation(frame.current, {
       sheet: () => sheet.current,
       zoomBy: factor => flushSync(() => setZoom(value => Math.max(0.5, Math.min(4, value * factor)))),
-      allowPan: !marking,
+      allowPan: true,
     });
-  }, [ready, source, error, marking]);
+  }, [ready, source, error, picking]);
   return (
-    <section className="sel-viewer" aria-label="原图核对" data-pdf={isPdf} data-has-drawing={Boolean(file) || undefined}>
+    <section ref={container} className="sel-viewer" aria-label="原图核对" data-pdf={isPdf} data-has-drawing={Boolean(file) || undefined}>
       <div className="sel-filebar">
         <div className="sel-filename">
           <FileText size={16} aria-hidden />
@@ -243,11 +248,13 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
       </div>
       {isPdf && file ? <PdfDrawingPreview key={file.id} file={file} views={drawingViews} focusTrigger={pdfFocus}
         onReplace={replaceDisabled ? undefined : trigger => onReplace(file, trigger)}
-        evidence={{ locate, marking, onMark, onCancel }} /> :
-        <div className="sel-canvas-frame" ref={frame} tabIndex={-1} data-marking={Boolean(marking)}
-          onKeyDown={e=>{ if(e.key==="Escape" && imageFocus.focused && !marking) imageFocus.toggle(); }}>
+        evidence={{ locate,
+          region: picking ? (pdf,n,angle,host) => <DimensionBox key={file.id+":"+n+":"+angle} picker={picking}
+            file={file.id} page={n} angle={angle} source={{pdf}} host={host}/> : undefined }} /> :
+        <div className="sel-canvas-frame" ref={frame} tabIndex={-1}
+          onKeyDown={e=>{ if(e.key==="Escape" && imageFocus.focused && !picking) imageFocus.toggle(); }}>
           {imageFocus.focused && <button type="button" className="drawing-exit drawing-glass" aria-label="退出全屏" onClick={imageFocus.toggle}><Minimize2 size={16}/></button>}
-          {file && ready && preview && <FloatingDock host={frame} pinned={!!marking}>
+          {file && ready && preview && !picking && <FloatingDock host={frame} pinned={false}>
             <ButtonGroup label="原图工具" size="sm" items={[
               {id:"left",label:"向左旋转",icon:<RotateCcw/>,iconOnly:true,onSelect:()=>setRotation(v=>(v+3)%4)},
               {id:"rotate",label:"旋转原图",icon:<RotateCw/>,iconOnly:true,onSelect:()=>setRotation(v=>(v+1)%4)},
@@ -256,58 +263,17 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
               {id:"in",label:"放大",icon:<Plus/>,iconOnly:true,disabled:zoom>=4,onSelect:()=>setZoom(v=>Math.min(4,v+.25))},
             ]}/>
           </FloatingDock>}
-        {marking && (
-          <div className="sel-mark-hint" role="status">
-            <MapPin size={14} />
-            点图标记「{marking}」<button onClick={onCancel}>取消</button>
-          </div>
-        )}
         <div className="sel-canvas-center">
           <div
             className="sel-paper"
             ref={sheet}
             hidden={!file || !preview || !ready || Boolean(error)}
             style={{ width: cssW, height: cssH }}
-            role={marking ? "button" : undefined}
-            tabIndex={marking ? 0 : undefined}
-            aria-label={marking ? "在原图标记" + marking : "原图页面"}
-            onClick={(e) => {
-              const r = e.currentTarget.getBoundingClientRect();
-              mark((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
-            }}
-            onKeyDown={(e) => {
-              if (!marking) return;
-              const step = e.shiftKey ? 0.1 : 0.01;
-              if (e.key === "Enter") {
-                e.preventDefault();
-                mark(cursor.x, cursor.y);
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                onCancel();
-              } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
-                e.preventDefault();
-                setCursor((p) => ({
-                  x: Math.min(
-                    1,
-                    Math.max(0, p.x + (e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0)),
-                  ),
-                  y: Math.min(
-                    1,
-                    Math.max(0, p.y + (e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0)),
-                  ),
-                }));
-              }
-            }}
+            aria-label="原图页面"
           >
-            <span
-              className="sel-keypoint"
-              hidden={!marking}
-              aria-hidden="true"
-              style={{ left: cursor.x * 100 + "%", top: cursor.y * 100 + "%" }}
-            >
-              ＋
-            </span>
             <canvas ref={canvas} aria-label={file?.name + " 第 " + page + " 页"} />
+              {picking && file && source && ready && frame.current && <DimensionBox key={file.id}
+                picker={picking} file={file.id} page={page} angle={rotation*90} source={{bitmap:source}} host={frame.current} />}
             {shown && (
               <span
                 ref={spot}

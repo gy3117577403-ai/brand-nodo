@@ -64,7 +64,7 @@ async function run() {
     await viewer().locator(".pdfViewer canvas:visible").first().waitFor();
   }
   const button = (host, name) => host.getByRole("button", { name, exact: true });
-  const saved = () => page.locator('.sel-page .nodo-recovery[data-state="saved"]').waitFor();
+  const saved = () => page.locator('.sel-page[data-backup="saved"]').waitFor();
   async function read() {
     const response = await page.request.get(quote);
     assert(response.ok(), "Selection read returned " + response.status());
@@ -255,10 +255,20 @@ async function run() {
     await choose(2);
     await page.route(endpoint, offline);
     await input("thickness").fill("3.2");
-    const reconnect = button(page.locator(".sel-page"), "重新连接");
+    const reconnect = button(page.locator(".quote-feedback"), "重新连接");
     await reconnect.waitFor();
     await state(2, "error");
     await shot("offline");
+    const copies = button(page.locator(".sel-product-progress"), "其他草稿");
+    if (await copies.isVisible()) {
+      await copies.click();
+      const review = page.getByRole("dialog", { name: "核对选型草稿" });
+      await review.getByText(/保留的其他草稿/).waitFor();
+      await page.keyboard.press("Escape");
+      await review.waitFor({ state: "hidden" });
+      await reconnect.waitFor();
+      console.log("PASS other draft copies stay accessible without masking reconnect");
+    }
     await page.unroute(endpoint, offline);
     await reconnect.click();
     await saved();

@@ -6,6 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 import price_library
+import sales_assembly
 from workspace_common import Problem, need, string
 
 
@@ -51,11 +52,10 @@ def attachment_groups(db, company, line, fields, factor):
     extras = fields.get("extras", [])
     need(isinstance(extras, list) and all(isinstance(part, dict) for part in extras), "自制件清单无效。")
     need(not any(string(part.get("name"), 200) for part in extras), "手工自制件缺少报价，请从自制件库选用有业务价的自制件。")
-    saved = line["fields"].get("catalogParts", {})
     # Only explicitly selected lines enter the sales price. Cabinet defaults are separate.
     raw = {kind: fields[key] for kind, key in (("accessory", "accessories"), ("auxiliary", "purchased"))
            if fields.get(key) is not None}
-    picks = price_library.quote_picks(db, company, raw or None, saved, cabinet=fields, confirm=True)
+    picks = sales_assembly.quote_picks(db, company, fields, raw or fields.get("catalogParts"), line["fields"], confirm=True)
     for kind, original in ((k, p) for k in price_library.MODEL_KINDS for p in picks.get(k, [])):
         part = {**original, "type": price_library.MODEL_LABELS[kind]}
         name = part["name"]
@@ -153,7 +153,8 @@ def calculate_sales(db, company, checked_rows):
             unit = base
             mixed_discount = False
             components = []
-            for part, price, per_unit, eligible, amount in attachment_groups(db, company, line, fields, factor):
+            cabinet = dict(fields, kind="cabinet")
+            for part, price, per_unit, eligible, amount in attachment_groups(db, company, line, cabinet, factor):
                 attachment_total = amount * quantity
                 usage = f"每台 {format(per_unit.normalize(), 'f')} {part['unit']}"
                 (discounted if eligible else fixed).append(dict(

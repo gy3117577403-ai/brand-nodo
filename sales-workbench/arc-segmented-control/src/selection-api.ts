@@ -1,6 +1,6 @@
 import { upload } from "./work-progress";
 import type { SalesDraft } from "./quote-intake-store";
-import type { QuoteParts } from "./price-library-api";
+import type { ModelKind, PricePart, QuoteParts } from "./price-library-api";
 
 export interface Original {
   id: string;
@@ -45,6 +45,7 @@ export type Specs = Record<SpecKey, string> & {
   extras: { name: string; perUnit: number }[];
   evidence: Partial<Record<SpecKey, Point>>;
   catalogParts?: QuoteParts;
+  salesAssembly?: { scope: string; standard: AssemblyRow[]; source: string; confirmedAt: string };
   materialBom?: import("./bom-data").Sheet;
   bomPlan?: import("./bom-data").Plan;
   bomEnabled?: boolean;
@@ -193,7 +194,21 @@ class ApiError extends Error {
 }
 export const previewLineBom = <T>(quote:string,line:string,data:unknown)=>
   request<T>("/quotes/"+quote+"/lines/"+line+"/bom-preview","POST",data);
-async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+export type AssemblyRow = Pick<PricePart, "id" | "code" | "name" | "unit" | "perUnit"> & {
+  total: number; kind: ModelKind; linked: boolean;
+  modelVersion?: number; ruleVersion?: number; priceVersion?: number;
+};
+export type AssemblyItem = Omit<PricePart, "note"> & { kind: ModelKind; fixed: boolean };
+export type AssemblyPreview = {
+  ready: boolean;
+  message: string;
+  standard: AssemblyRow[];
+  options: AssemblyItem[];
+  invalid: { id: string; reason: string }[];
+};
+export const previewQuoteAssembly = (quote: string, line: string, revision: number, fields: Specs, signal: AbortSignal) =>
+  request<AssemblyPreview>("/quotes/" + quote + "/lines/" + line + "/assembly-preview", "POST", { revision, fields }, signal);
+async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   let res: Response;
   const headers: Record<string, string> = {};
   let payload: BodyInit | undefined;
@@ -207,7 +222,7 @@ async function request<T>(path: string, method = "GET", body?: unknown): Promise
   }
   try {
     res = payload instanceof FormData && method === "POST" ? await upload(base + path, payload, headers)
-      : await fetch(base + path, { method, headers, body: payload, cache: "no-store" });
+      : await fetch(base + path, { method, headers, body: payload, cache: "no-store", signal });
   } catch {
     throw new Error("未连接到选型服务。请恢复连接后重试。");
   }
@@ -411,6 +426,10 @@ export type SalesPriceLine = {
     model?: string;
     kind?: string;
     unit?: string;
+    frontDoor?: string;
+    doorHinge?: string;
+    baseHeight?: string;
+    thickness?: string;
     accessoryFacePrice?: string;
     catalogParts?: Partial<Record<keyof QuoteParts,
       Pick<NonNullable<QuoteParts["accessory"]>[number], "id" | "revision" | "perUnit">[]>>;

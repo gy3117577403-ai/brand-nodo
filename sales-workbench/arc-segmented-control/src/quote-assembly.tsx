@@ -1,0 +1,293 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Check, Plus, Trash2 } from "lucide-react";
+import { Accordion } from "./arc/accordion/accordion";
+import Button from "./arc/button/button";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { SearchField } from "./arc/search-field/search-field";
+import { Input } from "./arc/input/input";
+import { materialsChanged } from "./material-management";
+import { amount, modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
+import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type Specs } from "./selection-api";
+import { showQuoteToast } from "./quote-toast";
+import "./quote-assembly.css";
+
+type Props = {
+  context: ModelContext;
+  fields: Specs;
+  revision: number;
+  selected: PricePart[];
+  disabled: boolean;
+  onChange?: (parts: QuoteParts) => void;
+  onStandalone?: () => void;
+  openInitially?: boolean;
+};
+
+function missingConfiguration(fields: Specs) {
+  const { series, model, frontDoor, width, height, depth, material, thickness, quantity } = fields;
+  if (!fields.kind || (!series && !model)) return "选择产品系列后可核对随柜附件。";
+  if ((series && series !== "AE") || (model && !["AE_SINGLE", "AE_DOUBLE"].includes(model))) {
+    return "该系列暂未提供已适配的随柜附件。";
+  }
+  const need = [];
+  if (![width, height, depth].every(value => Number(value) > 0)) need.push("宽、高、深");
+  if (frontDoor === "SINGLE" || (!frontDoor && model === "AE_SINGLE")) need.push("单门开向");
+  else if (!model || !frontDoor) need.push("门型");
+  if (!material) need.push("材质");
+  if (!(Number(thickness) > 0)) need.push("料厚");
+  if (!(Number(quantity) > 0)) need.push("选型数量");
+  return need.length ? "补充" + need.join("、") + "后自动匹配标配和选配。" : "";
+}
+
+function useAssembly({ context, fields, revision, onChange }: Props) {
+  const { quote, line } = context;
+  const hint = onChange ? missingConfiguration(fields) : "";
+  const [attempt, setAttempt] = useState(0);
+  const [response, setResponse] = useState<{ key: string; data?: AssemblyPreview; error?: string }>();
+  // Full configuration goes to the preview service, but edits to unrelated remarks
+  // or drawing annotations need not regenerate the same assembly.
+  const keyFor = (parts?: QuoteParts) => !hint && onChange && quote && line ? JSON.stringify([
+    quote, line, revision, fields.kind, fields.series, fields.model, fields.frontDoor, fields.rearDoor,
+    fields.doorHinge, fields.width, fields.height, fields.depth, fields.baseHeight, fields.thickness,
+    fields.quantity, fields.unit, fields.material, parts, attempt,
+  ]) : "";
+  const key = keyFor(fields.catalogParts);
+  useEffect(() => {
+    if (!key || !quote || !line) return;
+    const request = new AbortController();
+    const timer = response?.key === key ? undefined : window.setTimeout(() => {
+      void previewQuoteAssembly(quote, line, revision, fields, request.signal).then(
+        data => { if (!request.signal.aborted) setResponse({ key, data }); },
+        error => { if (!request.signal.aborted) setResponse({ key, error: explain(error) }); },
+      );
+    }, 240);
+    const refresh = () => setAttempt(n => n + 1);
+    window.addEventListener(materialsChanged, refresh);
+    return () => {
+      window.clearTimeout(timer);
+      request.abort();
+      window.removeEventListener(materialsChanged, refresh);
+    };
+  }, [key]);
+  const current = response?.key === key ? response : undefined;
+  const loading = Boolean(key && !current);
+  return { loading, data: current?.data, retry: () => setAttempt(n => n + 1), error: current?.error,
+    accept: (parts: QuoteParts, data: AssemblyPreview) => setResponse({ key: keyFor(parts), data }),
+    message: hint || current?.data?.message || (loading ? "正在匹配当前柜体…" : "") };
+}
+
+const usage = (perUnit: number, quantity: string) => {
+  const count = Number(quantity);
+  return Number.isInteger(count) && count > 0 ? Math.round(perUnit * count * 1000) / 1000 : "—";
+};
+
+function Amounts({ part, total }: { part: Pick<PricePart, "perUnit" | "unit">; total: number | string }) {
+  return <span className="assembly-amounts">
+    <span aria-label="每台用量">{part.perUnit} {part.unit}</span>
+    <span aria-label="整单用量">{total} {part.unit}</span>
+  </span>;
+}
+
+function AccessoryPicker({ options, selected, initial, quantity, disabled, save, cancel }: {
+  options: AssemblyItem[];
+  selected: PricePart[];
+  initial?: PricePart;
+  quantity: string;
+  disabled: boolean;
+  save: (item: AssemblyItem, perUnit: number) => Promise<void>;
+  cancel: () => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const [id, setId] = useState(initial?.id);
+  const [count, setCount] = useState(initial ? String(initial.perUnit) : "");
+  const [error, setError] = useState("");
+  const current = options.find(item => item.id === id);
+  const picked = new Set(selected.map(item => item.id));
+  const existing = (item: AssemblyItem) => item.id !== initial?.id && picked.has(item.id);
+  const term = filter.trim().toLowerCase();
+  const visible = options.filter(item => [item.code, item.name, item.specification]
+    .join(" ").toLowerCase().includes(term));
+  function choose(item: AssemblyItem) {
+    setError("");
+    setId(item.id);
+    setCount(String(item.id === initial?.id ? initial.perUnit : item.perUnit));
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!current || existing(current) || disabled) return;
+    const byMetre = current.measure === "metre";
+    const pattern = byMetre ? /^\d+(?:\.\d{1,3})?$/ : /^\d+$/;
+    const perUnit = current.fixed ? current.perUnit : Number(count);
+    if (!pattern.test(count) || !(perUnit > 0 && perUnit <= 10000)) {
+      setError(byMetre ? "请输入大于 0、不超过 10000 的用量，最多三位小数。" : "请输入 1–10000 的整数。");
+      return;
+    }
+    setError("");
+    try { await save(current, perUnit); }
+    catch (cause) { setError(explain(cause)); }
+  }
+  return <form onSubmit={submit} className="assembly-picker" noValidate>
+    <SearchField label="查找附件" value={filter} onValueChange={setFilter} placeholder="名称、编码或规格"
+      clearLabel="清空搜索" onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
+    <ul aria-label="已适配的附件" className="assembly-options">
+      {visible.map(item => <li key={item.id}>
+        <button type="button" disabled={disabled || existing(item)} aria-pressed={item.id === id}
+          onClick={() => choose(item)}>
+          <span><strong>{item.name}</strong><small>{[item.code, item.specification].filter(Boolean).join(" · ")}</small></span>
+          {existing(item) ? <small>已添加</small> : <span className="assembly-price">
+            {item.price != null && item.basis === "业务价" ? amount(item.price) + " / " + item.unit : item.unit}
+            {item.id === id && <Check size={15} aria-hidden />}
+          </span>}
+        </button>
+      </li>)}
+      {!visible.length && <li role="status">没有匹配的附件。</li>}
+    </ul>
+    {current && <div className="assembly-pick-quantity">
+      <Input label={"每台用量（" + current.unit + "）"} inputMode={current.measure === "metre" ? "decimal" : "numeric"}
+        value={current.fixed ? String(current.perUnit) : count} disabled={disabled || current.fixed}
+        description={current.fixed ? "技术确认用量" : undefined}
+        onChange={event => { setCount(event.target.value); setError(""); }} />
+      <span>{current.name} · 整单 {Number(count) > 0 ? usage(Number(count), quantity) : "—"} {current.unit}</span>
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    <div className="assembly-pick-actions">
+      <Button type="button" variant="secondary" size="sm" onClick={cancel}>取消</Button>
+      <Button type="submit" size="sm" disabled={disabled || !current || existing(current)}>{initial ? "保存调整" : "加入选配"}</Button>
+    </div>
+  </form>;
+}
+
+export function QuoteAssembly(props: Props) {
+  const { fields, selected, disabled, onChange, onStandalone } = props;
+  const { data, loading, message, retry, error, accept } = useAssembly(props);
+  const snapshot = !onChange ? fields.salesAssembly : undefined;
+  const standards = snapshot?.standard ?? (data?.ready ? data.standard : []);
+  const included = new Set(standards.map(row => row.id));
+  // Never copy standard rows into the billable selection, even if a catalogue
+  // changes while the user is editing an old draft.
+  const options = data?.ready ? data.options.filter(item => !included.has(item.id)) : [];
+  const invalid = new Map(data?.invalid.map(item => [item.id, item.reason]));
+  const [choice, setChoice] = useState<{ initial?: PricePart }>();
+  const [checking, setChecking] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), [props.context.quote, props.context.line, props.revision]);
+  const entry = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<HTMLButtonElement>(null);
+  const automatic = useRef(props.openInitially);
+  const canPick = Boolean(onChange && !disabled && data?.ready && options.length);
+  useEffect(() => {
+    if (!automatic.current || !canPick) return;
+    automatic.current = false;
+    setChoice({});
+  }, [canPick]);
+
+  function cancel() {
+    pending.current?.abort();
+    pending.current = null;
+    setChecking(false);
+    setChoice(undefined);
+  }
+  async function change(previous?: PricePart, next?: AssemblyItem, perUnit?: number) {
+    if (!onChange || disabled || pending.current) return;
+    if (next && (!canPick || !perUnit || included.has(next.id) ||
+      selected.some(item => item.id !== previous?.id && item.id === next.id))) return;
+    const parts: QuoteParts = { ...fields.catalogParts };
+    if (previous) {
+      for (const kind of modelKinds) {
+        if (parts[kind]) parts[kind] = parts[kind].filter(item => item.id !== previous.id);
+      }
+    }
+    if (next && perUnit) {
+      const { quote, line } = props.context;
+      if (!quote || !line) return;
+      const { kind, fixed, ...part } = next;
+      parts[kind] = [...(parts[kind] ?? []), { ...part, perUnit, note: "" }];
+      const controller = new AbortController();
+      pending.current = controller;
+      setChecking(true);
+      try {
+        // A part can fit by itself but collide with other picks or exceed its fitted quantity.
+        const result = await previewQuoteAssembly(quote, line, props.revision, { ...fields, catalogParts: parts }, controller.signal);
+        if (controller.signal.aborted) return;
+        const issue = result.invalid.find(row => row.id === next.id || !invalid.has(row.id));
+        if (issue) throw new Error(issue.reason);
+        if (!result.ready || !result.options.some(item => item.id === next.id && item.revision === next.revision)) {
+          throw new Error(result.message || "附件适配信息已更新，请重新匹配。");
+        }
+        accept(parts, result);
+      } finally {
+        if (pending.current === controller) {
+          pending.current = null;
+          setChecking(false);
+        }
+      }
+    }
+    onChange(parts);
+    setChoice(undefined);
+    showQuoteToast({ tone: "success", message: next ? (previous ? "已调整选配" : "已添加选配") + "「" + next.name + "」" :
+      "已移除「" + previous?.name + "」" });
+  }
+
+  return <section aria-label="附件" className="quote-assembly" aria-busy={loading || undefined}>
+    <div className="price-material-heading">
+      <h3>附件</h3>
+      {onChange && <Button ref={entry} size="sm" variant="ghost" type="button" disabled={!canPick}
+        onClick={() => { returnTo.current = entry.current; setChoice({}); }}><Plus size={14} aria-hidden />添加附件</Button>}
+    </div>
+    {!onChange && !snapshot && <p className="assembly-hint">历史选型未记录标配明细。</p>}
+    {message && <p className="assembly-hint" role="status">{message}</p>}
+    {selected.length > 0 && onChange && !loading && !data?.ready &&
+      <p className="assembly-hint">原选配已保留，适配情况待核对。</p>}
+    {error && <div className="assembly-retry">
+      <p role="alert">{error}</p><Button type="button" size="sm" variant="ghost" onClick={retry}>重试匹配</Button>
+    </div>}
+    {(snapshot || data?.ready) && <div className="assembly-standard"><Accordion defaultOpen={standards.length > 4 ? -1 : 0} items={[{
+      title: <span>标配 {standards.length} 项 <small>{snapshot ? "确认时的标配" : "已含在柜体内"}</small></span>,
+      content: standards.length ? <>
+        <div className="assembly-row-labels">每台　/　整单</div>
+        <ul aria-label="标配清单">{standards.map(item => <li key={item.id}>
+          <span title={item.code}>{item.name}{item.linked && <small>联动</small>}</span>
+          <Amounts part={item} total={item.total} />
+        </li>)}</ul>
+      </> : <p>当前配置暂无标配。</p>,
+    }]} /></div>}
+    {(selected.length > 0 || data?.ready) && <div className="assembly-selected">
+      <div className="assembly-heading">
+        <strong>选配 {selected.length} 项</strong><small>按增配用量另计</small>
+      </div>
+      {selected.length ? <>
+        <div className="assembly-row-labels">每台　/　整单</div>
+        <ul aria-label="选配清单">{selected.map(part => {
+          const reason = invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : "");
+          const quantities = <Amounts part={part} total={usage(part.perUnit, fields.quantity)} />;
+          return <li key={part.id} data-invalid={reason ? true : undefined}>
+            <span title={part.code}>{part.name}</span>
+            {canPick && !reason ? <button className="assembly-adjust" type="button" aria-label={"调整" + part.name}
+              onClick={event => { returnTo.current = event.currentTarget; setChoice({ initial: part }); }}>{quantities}</button> : quantities}
+            {onChange && <button type="button" disabled={disabled} className="price-remove" aria-label={"移除" + part.name}
+              onClick={() => change(part)}><Trash2 size={14} aria-hidden /></button>}
+            {reason && <small role="alert">待处理 · {reason}</small>}
+          </li>;
+        })}</ul>
+      </> : <p className="assembly-hint">{options.length ? "尚未添加选配。" : "当前配置暂无已适配的选配件。"}</p>}
+    </div>}
+    {onStandalone && <div className="assembly-independent">
+      <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onStandalone}>
+        <Plus size={14} aria-hidden />添加独立附件
+      </Button>
+      <small>单独报价</small>
+    </div>}
+    <Dialog open={Boolean(choice)} onOpenChange={open => { if (!open) cancel(); }}>
+      <DialogContent title={choice?.initial ? "调整附件" : "添加附件"} className="arc-workbench-theme assembly-picker-dialog"
+        description="仅显示技术已确认适配当前柜体的选配件。" closeLabel="关闭附件选择"
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          const button = returnTo.current;
+          (button?.isConnected ? button : entry.current)?.focus({ preventScroll: true });
+        }}>
+        {choice && <AccessoryPicker options={options} selected={selected} initial={choice.initial}
+          quantity={fields.quantity} disabled={!canPick || checking} cancel={cancel}
+          save={(item, count) => change(choice.initial, item, count)} />}
+      </DialogContent>
+    </Dialog>
+  </section>;
+}

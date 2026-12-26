@@ -59,7 +59,7 @@ export function useDraftRecovery<T extends object>(
       </div>)}
     </details>}
   </div>;
-  return {ref,notice,state,report};
+  return {ref,notice,state,report,hasAlternatives:choices.length>0};
 }
 
 // Observe form fields without writing the initial blank form over a recovery copy.

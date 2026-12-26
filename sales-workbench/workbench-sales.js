@@ -423,6 +423,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   let activeReviewStatus;
   let reviewControls;
   let selectionControls;
+  let importReceipt;
   let quoteFlowControls;
   let disposeRecord;
   let outputQuote = null;
@@ -801,13 +802,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           if (doc.id !== drawingKey || !doc.lines.some(line => line.key === counts.firstKey)) {
             throw new Error("产品已发生变化，请重新读取报价。");
           }
+          importReceipt = { id: doc.id, message: counts.detail, time: Date.now() };
           openSavedQuote(doc, counts.firstKey);
-          const result = document.createElement("div");
-          result.className = "quote-party-ack quote-import-ack";
-          result.setAttribute("role", "status");
-          result.textContent = counts.detail;
-          document.body.append(result);
-          setTimeout(() => result.remove(), 3500);
         }
       });
       productObserver = new MutationObserver(updateDrawingControls);
@@ -1466,12 +1462,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       renderOutputAvailability();
       onQuoteChanged();
       try { localStorage.setItem(draftSignal, quote.intake.requestId); } catch { /* Same-tab view is current. */ }
-      const notice = document.createElement("div");
-      notice.className = "quote-party-ack";
-      notice.setAttribute("role","status");
-      notice.textContent = "已同步到客户管理和本单";
-      document.body.append(notice);
-      setTimeout(() => notice.remove(), 2600);
+      const message = "已同步到客户管理和本单";
+      if (selectionControls?.notify) selectionControls.notify({ message });
+      else window.NodoOrders.notify(message);
     });
   }
 
@@ -1597,7 +1590,11 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     }
     const feedback = inReview ? reviewControls?.feedback : selectionControls?.feedback;
     const message = outputError || feedback?.text || "";
-    if (message && message !== lastOutputFeedback && outputQuote) window.NodoOrders.notify(message);
+    if (message && message !== lastOutputFeedback && outputQuote) {
+      if (selectionControls?.notify)
+        selectionControls.notify({ message, tone: outputError || feedback?.error ? "error" : "success" });
+      else window.NodoOrders.notify(message);
+    }
     lastOutputFeedback = message;
   }
 
@@ -2642,6 +2639,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       },
       onSelectionControls(controls) {
         selectionControls = controls;
+        if (controls && importReceipt?.id === quote.intake.requestId) {
+          if (Date.now() - importReceipt.time < 15000) controls.notify({ message: importReceipt.message });
+          importReceipt = undefined;
+        }
         renderOutputAvailability();
       },
       onChanged(doc, notifyOtherTabs) {

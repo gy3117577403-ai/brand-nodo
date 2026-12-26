@@ -66,10 +66,11 @@ export function PdfToolbarActions({ actions }: { actions?: PdfActions }) {
 
 export type DrawingEvidence = {
   locate: { point: Point; label: string; seq: number } | null;
-  marking: string;
-  onMark: (point: Point) => void;
-  onCancel: () => void;
-};
+  region?: (pdf: PDFDocumentProxy, page: number, rotation: number, host: HTMLDivElement) => React.ReactNode;
+} & (
+  | { marking: string; onMark: (point: Point) => void; onCancel: () => void }
+  | { marking?: never; onMark?: never; onCancel?: never }
+);
 
 type PdfPreviewProps = {
   file?: Original; emptyMessage?: string; evidence?: DrawingEvidence;
@@ -112,6 +113,7 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
   const marker = useRef<HTMLSpanElement>(null);
   const markLayer = useRef<HTMLDivElement>(null);
   const activeView = pageView;
+  const takingRegion = !!evidence?.region;
   useLayoutEffect(() => () => ready?.views.remember(), [ready]);
   useEffect(() => {
     if (!notice) return;
@@ -187,7 +189,7 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
     };
   }, [file?.id, views, scope]);
   useEffect(() => {
-    if (!ready || !frame.current) return;
+    if (!ready || !frame.current || takingRegion) return;
     const node = frame.current;
     const allowPan = !notes.tool && !evidence?.marking;
     const detach = attachDrawingNavigation(node, {
@@ -197,7 +199,7 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
     });
     if (allowPan) node.addEventListener("dblclick", ready.views.doubleClick);
     return () => { detach(); node.removeEventListener("dblclick", ready.views.doubleClick); };
-  }, [ready, notes.tool, evidence?.marking]);
+  }, [ready, notes.tool, evidence?.marking, takingRegion]);
   function dismissPanel(focus = true) {
     setOpenPanel(null);
     if (focus) trigger.current?.focus({ preventScroll: true });
@@ -225,11 +227,12 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
     }
   }, [ready, evidence?.locate?.seq, file?.id]);
   useEffect(() => {
-    if (!evidence?.marking) return;
+    if (!evidence?.marking && !takingRegion) return;
     notes.select("");
+    setOpenPanel(null);
     setCursor({ x: 0.5, y: 0.5 });
     frame.current?.focus({ preventScroll: true });
-  }, [evidence?.marking, ready]);
+  }, [evidence?.marking, ready, takingRegion]);
   useLayoutEffect(() => {
     const layer = markLayer.current, container = frame.current;
     if (!activeView || !layer || !container) return;
@@ -303,7 +306,7 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
     <div ref={host} tabIndex={-1} className="sales-workspace-drawing-view draft-pdf-frame"
       data-placed={!!ready && placed===page} role={focus.focused ? "dialog" : undefined}
       aria-modal={focus.focused || undefined} aria-label={focus.focused ? "全屏阅图" : undefined}>
-      {ready && file && !error && <DrawingTools host={host} file={file} page={page} count={ready.pdf.numPages}
+      {ready && file && !error && !takingRegion && <DrawingTools host={host} file={file} page={page} count={ready.pdf.numPages}
         percent={percent} views={ready.views} notes={notes} focus={focus} busy={saving} marking={!!evidence?.marking}
         panelOpen={!!openPanel} panel={togglePanel} onSave={downloadCopy} onPrint={print} onReplace={onReplace} />}
       {(evidence?.marking || notice || notes.failure) && <div className="draft-pdf-notices-overlay">{drawingNotices}</div>}
@@ -363,7 +366,8 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
             const bounds = event.currentTarget.getBoundingClientRect();
             mark((event.clientX - bounds.x) / bounds.width, (event.clientY - bounds.y) / bounds.height);
           }}>
-          <DrawingLayer key={page} angle={rotation} notes={notes} onZoom={ready.views.zoomArea} blocking={!!evidence?.marking} />
+          <DrawingLayer key={page} angle={rotation} notes={notes} onZoom={ready.views.zoomArea} blocking={!!evidence?.marking || takingRegion} />
+          {host.current && placed === page && evidence?.region?.(ready.pdf, page, rotation, host.current)}
           {(evidence?.marking || locationMatches) && <span aria-hidden className={evidence?.marking ? "sel-keypoint" : "sel-pin"} ref={marker}
             style={{ left: mx * 100 + "%", top: my * 100 + "%" }}>
             {locationMatches ? <><MapPin size={19} /><b>{location.label}</b></> : "＋"}

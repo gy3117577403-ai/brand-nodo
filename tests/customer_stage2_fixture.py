@@ -165,10 +165,13 @@ def run():
         env = dict(os.environ, NODO_FIXTURE_PASSWORD=password)
         with closing(wb.connect(database)) as db, db:
             _, actors = seed(db, password)
-            if any(flag in sys.argv for flag in ("--folder", "--roles", "--products", "--viewer")):
+            if any(flag in sys.argv for flag in ("--folder", "--roles", "--products", "--viewer", "--dimensions")):
                 env.update(folder_fixture(db, temp))
             if "--roles" in sys.argv:
                 seed_costing_inbox(db, actors, password, env["NODO_DRAWING_FOLDER"])
+            if "--assembly" in sys.argv:
+                from quote_assembly_fixture import seed_sales_assembly
+                seed_sales_assembly(db, Path(temp))
             if "--recycle" in sys.argv or "--link" in sys.argv or "--picker" in sys.argv:
                 seed_batch(db, link="--link" in sys.argv)
             if "--link" in sys.argv:
@@ -198,6 +201,10 @@ def run():
                 script = "quote-product-menu.browser.cjs"
             if "--viewer" in sys.argv:
                 script = "drawing-viewer.browser.cjs"
+            if "--assembly" in sys.argv:
+                script = "quote-assembly.browser.cjs"
+            if "--dimensions" in sys.argv:
+                script = "quote-dimensions.browser.cjs"
             subprocess.run(["node", str(Path(__file__).with_name(script)), *sys.argv[1:]],
                            check=True, env=dict(env, NODO_FIXTURE_URL=service.office_origin))
         finally:

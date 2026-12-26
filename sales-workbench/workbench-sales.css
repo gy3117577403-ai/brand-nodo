@@ -531,7 +531,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .sales-workspace-drawing-actions { display: flex; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .sales-workspace-drawing-actions [data-workspace-folder-import] { min-width: 0; margin: 0; padding: 0; border: 0; }
 .sales-workspace-drawing-actions [data-workspace-folder-import]:disabled { opacity: .55; }
-.quote-party-ack.quote-import-ack { width: max-content; max-width: calc(100vw - 32px); overflow-wrap: anywhere; }
 .sales-workspace-drawing-actions a { text-decoration: none; }
 .sales-workspace-drawing p { margin-top: 3px; color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
 .sales-workspace-drawing-select { max-inline-size: 100%; margin-top: 8px; }
@@ -848,28 +847,12 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   color: var(--text);
   font: var(--sales-subheading-type);
 }
-#sales-record .sel-dimensions-row,
-#sales-record .sel-dimensions .sel-dimension-tools {
+#sales-record .sel-dimensions-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 #sales-record .sel-dimensions-row > div { min-width: 0; }
-#sales-record .sel-dimensions .sel-dimension-tools {
-  inset-inline: 0;
-  justify-items: end;
-  pointer-events: none;
-}
-#sales-record .sel-dimension-tools > .sel-field-tools { display: flex; }
-#sales-record .sel-dimension-tools > .sel-field-tools:last-child { margin-inline-end: 28px; }
-#sales-record .sel-dimension-tools button { pointer-events: auto; }
-#sales-record .sel-dimensions-unit {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 2px;
-  color: var(--secondary);
-  font: var(--sales-label-type);
-}
 #sales-record .sel-specs .sel-dimensions-row [data-spec] label {
   margin-block-end: 4px;
   color: var(--secondary);

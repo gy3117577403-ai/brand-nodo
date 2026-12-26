@@ -4,7 +4,9 @@ import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import { Input } from "./arc/input/input";
-import { explain } from "./selection-api";
+import { explain, type Specs } from "./selection-api";
+import { isAE } from "./fitting-layout";
+import { QuoteAssembly } from "./quote-assembly";
 import { useDrawerItem } from "./arc/drawer/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
@@ -55,7 +57,8 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
     initial ? { item: initial, standalone: false } : undefined,
   );
   const choice = selection?.item;
-  const standalone = Boolean(onAddStandalone && (manual || selection?.standalone));
+  const separateOnly = Boolean(onAddStandalone && !allowAttached);
+  const standalone = separateOnly || Boolean(onAddStandalone && (manual || selection?.standalone));
   const [quantity, setQuantity] = useState(initial ? String(initial.perUnit) : "1");
   const [error, setError] = useState("");
   const focus = useRef<HTMLElement>(null);
@@ -94,7 +97,7 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
     setError("");
     if (scroller.current) scroller.current.scrollTop = 0;
   }
-  function select(record: PriceRecord, separate = false) {
+  function select(record: PriceRecord, separate = separateOnly) {
     if (choice?.id !== record.id || standalone !== separate) setQuantity("1");
     setSelection({ item: record, standalone: separate });
     setError("");
@@ -108,6 +111,12 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
   }
 
   function quoteMode(record: PriceRecord) {
+    if (separateOnly) return <div className="quote-attachment-item-control" onClick={event => event.stopPropagation()}>
+      <Button type="button" size="sm" variant="secondary" disabled={saving || record.applicable === false}
+        aria-pressed={record.id === choice?.id} onClick={() => select(record)}>
+        {record.id === choice?.id ? "已选" : "选用"}
+      </Button>
+    </div>;
     return <div className="quote-attachment-item-control" onClick={event => event.stopPropagation()}>
       <Checkbox label="单独报价" aria-label={record.name + "，单独报价"}
         checked={choice?.id === record.id && standalone}
@@ -157,13 +166,14 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
     }
   }
 
-  const description = item ? [item.code, item.specification].filter(Boolean).join(" · ") : undefined;
+  const description = item ? [item.code, item.specification].filter(Boolean).join(" · ") :
+    separateOnly ? "独立附件单列为报价产品，按整单填写数量。" : undefined;
   const resultList = <PriceCatalog key={kind} kind={kind} data={catalog} onOpen={open}
     renderItemControl={!initial ? quoteMode : undefined}
     toolbarAction={onAddStandalone && !initial && <Button type="button" size="sm" variant="secondary" disabled={saving}
       onClick={() => changeManual(true)}>手工录入独立附件</Button>} />;
   return <DialogContent className="arc-workbench-theme price-drawer-picker" closeLabel="关闭选材"
-    title={item?.name ?? (initial ? "选择" + partLabels[kind] : "添加附件")}
+    title={item?.name ?? (initial ? "选择" + partLabels[kind] : separateOnly ? "添加独立附件" : "添加附件")}
     description={description}
     {...(!description && { "aria-describedby": undefined })}
     onEscapeKeyDown={(event) => {
@@ -189,7 +199,7 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
         <section className="price-detail-info" aria-label="当前预览型号">
           <PriceFacts item={item} />
           <MaterialTags item={item} info={catalog.materialCatalog} full />
-          {!initial && quoteMode(item)}
+          {!initial && !separateOnly && quoteMode(item)}
           <Button size="sm" variant="secondary"
             disabled={item.applicable === false || (choice?.id === item.id && choice.revision === item.revision)} onClick={() => select(item)}>
             {item.applicable === false ? "不适用当前柜型" : choice?.id === item.id && choice.revision === item.revision ? "已选此型号" : "选用此型号"}
@@ -249,21 +259,25 @@ export function QuotePartsList({ items, base, change, remove, invalid, empty = "
   </>;
 }
 
-export function QuoteMaterials({ onPreview, parts, context, base, disabled, onChange, onAddStandalone, openAccessoryInitially }: {
+export function QuoteMaterials({ fields, revision, onPreview, parts, context, base, disabled, onChange, onAddStandalone, openAccessoryInitially }: {
+  fields: Specs; revision: number;
   onPreview?:()=>void; parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
   onChange?: (parts: QuoteParts) => void;
   onAddStandalone?: (item: StandaloneAccessory) => Promise<void>;
   openAccessoryInitially?: boolean;
 }) {
-  const canPick = Boolean(onChange || onAddStandalone);
-  const [picking, setPicking] = useState<Picking | undefined>(() => openAccessoryInitially && canPick
+  // AE-101/202 use the existing technical BOM. New sales cabinets use assembly-approved parts only.
+  const assembly = !fields.kind || (fields.kind === "cabinet" && !isAE(fields.model));
+  const allowAttached = !assembly && Boolean(onChange);
+  const canPick = Boolean(allowAttached || onAddStandalone);
+  const [picking, setPicking] = useState<Picking | undefined>(() => !assembly && openAccessoryInitially && canPick
     ? { kind: "accessory", sequence: 1 } : undefined);
   const sequence = useRef(1);
   const trigger = useRef<HTMLElement>(null);
   const addTrigger = useRef<HTMLButtonElement>(null);
   const data = parts ?? {};
   const selected = modelKinds.flatMap(kind => data[kind] ?? []);
-  const compatibility = useCompatibility(context, selected, !!onChange);
+  const compatibility = useCompatibility(context, selected, allowAttached);
   const kindOf = (part: PricePart) => modelKinds.find(kind => data[kind]?.includes(part));
   function open(kind: ModelKind, initial?: PricePart) {
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -273,7 +287,9 @@ export function QuoteMaterials({ onPreview, parts, context, base, disabled, onCh
     {onPreview && selected.length > 0 &&
       <Button type="button" size="sm" variant="secondary" onClick={onPreview}><Box size={15}/>装配预览</Button>}
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
-    <section aria-label="附件">
+    {assembly ? <QuoteAssembly fields={fields} revision={revision} context={context} selected={selected}
+      disabled={disabled} onChange={onChange} openInitially={openAccessoryInitially}
+      onStandalone={onAddStandalone && (() => open("accessory"))} /> : <section aria-label="附件">
       <div className="price-material-heading">
         <h3>附件</h3>
         {canPick && <Button ref={addTrigger} size="sm" variant="ghost" disabled={disabled} onClick={() => open("accessory")}>
@@ -289,15 +305,16 @@ export function QuoteMaterials({ onPreview, parts, context, base, disabled, onCh
           const kind = kindOf(part);
           if (kind) onChange({ ...data, [kind]: data[kind]?.filter(entry => entry.id !== part.id) });
         } : undefined} />}
-    </section>
+    </section>}
     {canPick && <Dialog open={Boolean(picking)} onOpenChange={(next) => { if (!next && !disabled) setPicking(undefined); }}>
-      <MaterialDialog picking={picking} context={context} productUnit={base} allowAttached={Boolean(onChange)}
+      <MaterialDialog picking={picking} context={context} productUnit={base} allowAttached={allowAttached}
         onAddStandalone={onAddStandalone && (async item => {
           await onAddStandalone(item);
           setPicking(undefined);
         })}
         afterClose={() => (trigger.current ?? addTrigger.current)?.focus({ preventScroll: true })}
         onAdd={(kind, part) => {
+          if (!allowAttached) return;
           const opposite = kind === "accessory" ? "auxiliary" : "accessory";
           const replaced = picking?.initial?.id;
           const items = (data[kind] ?? []).filter(entry => entry.id !== replaced || entry.id === part.id);

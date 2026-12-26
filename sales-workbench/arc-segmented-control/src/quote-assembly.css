@@ -1,0 +1,105 @@
+.quote-assembly {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--workspace-control-size, 13px);
+}
+.quote-assembly .price-material-heading, .assembly-heading, .assembly-independent,
+.assembly-retry, .assembly-pick-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.quote-assembly :is(small, .assembly-hint, .assembly-row-labels), .assembly-picker small {
+  display: block;
+  font-size: var(--workspace-caption-size, 12px);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.quote-assembly p, .assembly-picker p { margin: 0; }
+.quote-assembly .assembly-hint { margin-block: 4px; }
+.quote-assembly :is(ul, li), .assembly-options { list-style: none; padding: 0; margin: 0; }
+.assembly-standard { --control-height-lg: 34px; --space-8: 0; --space-5: 6px; }
+.assembly-standard [aria-expanded] small, .assembly-standard li small { display: inline; margin-inline-start: 5px; }
+.assembly-heading { margin-block-start: 8px; }
+.assembly-heading strong { font-weight: 550; }
+.quote-assembly .assembly-row-labels { text-align: right; }
+.quote-assembly .assembly-selected:has(.price-remove) .assembly-row-labels { padding-inline-end: 30px; }
+.quote-assembly li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 3px 6px;
+  padding-block: 5px;
+  font-size: var(--workspace-control-size, 13px);
+}
+.quote-assembly li + li { border-top: 1px solid var(--line); }
+.quote-assembly .assembly-standard li { grid-template-columns: minmax(0, 1fr) auto; }
+.quote-assembly [role="alert"], .assembly-picker [role="alert"] {
+  grid-column: 1 / -1;
+  font-size: var(--workspace-caption-size, 12px);
+  color: var(--rose-ink);
+}
+.assembly-amounts {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.assembly-amounts > span + span::before { content: "/"; color: var(--text-secondary); margin: 0 6px; }
+.assembly-adjust { padding: 2px 0; border: 0; background: transparent; color: var(--operation-ink); }
+.assembly-adjust:hover { text-decoration: underline; text-underline-offset: 3px; }
+.assembly-independent { padding-block-start: 5px; margin-block-start: 7px; border-block-start: 1px solid var(--line); }
+.assembly-independent > button { margin-inline-start: -8px; }
+@container (max-width: 240px) {
+  .quote-assembly li > span:first-child { grid-column: 1 / -1; }
+  .quote-assembly .assembly-row-labels { text-align: left; }
+  .quote-assembly .assembly-adjust { justify-self: start; }
+}
+.assembly-picker-dialog.arc-workbench-theme {
+  width: min(510px, calc(100vw - 26px));
+  --font-body: var(--workspace-font-body);
+  overflow-wrap: anywhere;
+}
+.assembly-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.assembly-options {
+  max-height: min(36dvh, 300px);
+  display: grid;
+  gap: 4px;
+  padding: 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.assembly-options button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  font: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  color: var(--foreground);
+  width: 100%;
+  padding: 9px 10px;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+.assembly-options button:enabled:hover { background: var(--surface-muted); }
+.assembly-options button[aria-pressed="true"] { background: var(--selected); border-color: var(--selected-outline); }
+.assembly-options button:disabled { opacity: .65; cursor: default; }
+.assembly-options button > :last-child { flex: none; }
+.assembly-price { display: inline-flex; align-items: center; gap: 5px; color: var(--operation-ink); }
+.assembly-pick-quantity { display: grid; grid-template-columns: minmax(110px, 38%) minmax(0, 1fr); gap: 10px; align-items: end; }
+.assembly-pick-quantity > span { padding: 6px 0; color: var(--text-secondary); font-size: var(--workspace-control-size); }
+.assembly-pick-actions { justify-content: flex-end; }
+@media (max-width: 520px) {
+  .assembly-picker-dialog.arc-workbench-theme { --space-6: 14px; }
+  .assembly-options button { flex-wrap: wrap; gap: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assembly-options button { transition: none; }
+}

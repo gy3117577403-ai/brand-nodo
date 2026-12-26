@@ -512,18 +512,23 @@ def quote_history(db, company, owner, key, role, *, team=None):
     return {"items": result}
 
 
-def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False):
+def quote_groups(raw, saved):
+    need(isinstance(raw, dict) and set(raw) <= set(MODEL_KINDS), "选料分组无效。")
+    groups = {kind: raw.get(kind, saved.get(kind, [])) for kind in MODEL_KINDS}
+    need(all(isinstance(rows, list) and len(rows) <= 300 for rows in groups.values()), "选料明细过多或格式无效。")
+    return groups
+
+
+def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False, assembly_option=None):
     if raw is None:
         if confirm and cabinet:
             material_catalog.validate_parts(db, company, cabinet, [p for group in saved.values() for p in group])
         return saved
-    need(isinstance(raw, dict) and set(raw) <= set(MODEL_KINDS), "选料分组无效。")
+    groups = quote_groups(raw, saved)
     result = {}
     seen = set()
     checking = []
-    for kind in MODEL_KINDS:
-        candidates = raw.get(kind, saved.get(kind, []))
-        need(isinstance(candidates, list) and len(candidates) <= 300, "选料明细过多或格式无效。")
+    for kind, candidates in groups.items():
         previous = {entry["id"]: entry for entry in saved.get(kind, [])}
         group = []
         for candidate in candidates:
@@ -539,7 +544,10 @@ def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False):
             else:
                 row = find(db, company, key)
                 meta = json.loads(row["metadata"])
-                need(row["kind"] == kind and meta["selectable"], "此档案不可在该选料清单中使用。", 403)
+                # A placement-only model needs a matching, server-resolved technical selection.
+                need(row["kind"] == kind and (meta["selectable"] or
+                     assembly_option and assembly_option(key, meta.get("version"))),
+                     "此档案不可在该选料清单中使用。", 403)
                 need(row["revision"] == revision, "目录单价已更新，请重新选用该型号后保存。", 409)
                 selected = {
                     **{field: meta[field] for field in ("code", "name", "unit", "measure", "specification", "version")},

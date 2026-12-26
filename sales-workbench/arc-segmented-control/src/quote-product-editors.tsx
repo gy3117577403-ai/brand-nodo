@@ -132,7 +132,7 @@ function InlineSelection({ initial, onSave, onAddAccessory, accessoryHref, openA
   return <form className="quote-inline-selection arc-workbench-theme" aria-label="选型配置" onSubmit={event => { event.preventDefault(); void apply(onSave); }} noValidate>
     <fieldset disabled={busy}>
       <SpecForm fields={fields} savedFields={initial} onChange={setFields} readOnly={busy}
-        mark={() => {}} preview={() => {}} canMark={false} problem={null} />
+        preview={() => {}} hasDrawing={false} problem={null} />
     </fieldset>
     {accessoryHref
       ? <a className="button quote-inline-accessory-link" href={accessoryHref} target="_blank" rel="noopener">添加自制件</a>

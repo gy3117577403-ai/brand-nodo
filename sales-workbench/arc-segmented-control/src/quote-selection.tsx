@@ -1,5 +1,6 @@
 import { registerAccountSwitchDraft } from "./preview-account-drafts";
 import { useSelectionBackup, useQuoteReadRetry } from "./draft-recovery";
+import { QuoteFeedback, showQuoteToast } from "./quote-toast";
 import { workspaceLogin } from "./preview-account-switch";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -22,7 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { FileDropzone } from "./arc/file-dropzone/file-dropzone";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
 import { DrawingViewer } from "./selection-drawing";
-import { SpecForm, labels, findIssue, cabinetDoorFields, doorOptionLabel, doorValue,
+import { SpecForm, DimensionOrigins, labels, findIssue, cabinetDoorFields, doorOptionLabel, doorValue,
   hasCombinedDoorField, withCabinetUnit, dimensionKeys, isDimensionField, formatSelectionDimensions } from "./selection-specs";
 import { FitStudio } from "./fitting-studio";
 import { isAE, type TrialItem } from "./fitting-layout";
@@ -39,6 +40,7 @@ import { QuoteProductList, progressText, type ProductProgress } from "./quote-pr
 import { ProductDeleteDialog, type ProductActions } from "./quote-product-menu";
 import type { FolderImportProps } from "./quote-folder-import";
 import type { PdfViewState } from "./draft-drawing-preview";
+import type { Size } from "./selection-dimension-crop";
 import { QuoteProductEntry } from "./quote-product-editors";
 import { QuoteAccessorySpecs } from "./quote-accessory-specs";
 import { legacyQuoteLineFactors, productDiscountType, QuoteDiscountCard } from "./quote-product-discount";
@@ -131,6 +133,7 @@ type Props = {
       saved: (result: QuoteOutputSettings) => void;
     };
     actions: SelectionActions; confirmLabel: string; feedback?: { text: string; error: boolean };
+    notify: typeof showQuoteToast;
     technicalCosting?: () => void;
     technicalCostingReason?: string;
   }) => void;
@@ -173,6 +176,10 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
     material: fields.material,
     extras: fields.extras,
     model: fields.model,
+    ...(fields.kind === "cabinet" && modelKinds.some(kind => fields.catalogParts?.[kind]?.length) ? {
+      kind: fields.kind, frontDoor: fields.frontDoor, doorHinge: fields.doorHinge,
+      baseHeight: fields.baseHeight, thickness: fields.thickness, unit: fields.unit,
+    } : {}),
     purchased: (fields.catalogParts?.auxiliary ?? []).map(({ id, revision, perUnit }) => ({ id, revision, perUnit })),
     accessories: (fields.catalogParts?.accessory ?? []).map(({ id, revision, perUnit }) => ({ id, revision, perUnit })),
   };
@@ -181,6 +188,19 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
 function quoteSalesSignature(lines: SalesPriceLine[], audit?: SalesPriceResult["priceAudit"]) {
   return JSON.stringify(lines.map(({ key, fields, factor }) =>
     ({ key, fields, factor: fields.kind === "accessory" ? factor : audit?.[key]?.factor ?? factor })));
+}
+
+function matchesLegacyAttachmentSignature(signature: string, lines: SalesPriceLine[], saved: SelectionLine[]) {
+  // Only unchanged pre-assembly sheets omitted these six cabinet fields. Never send
+  // this shorter shape to pricing or use it to validate a live calculation.
+  if (!lines.some(line => line.fields.kind === "cabinet") || saved.some(({ fields }) =>
+    fields.salesAssembly || fields.materialBom || isBound(fields) ||
+    modelKinds.some(kind => fields.catalogParts?.[kind]?.some(part => "assemblyScope" in part)))) return false;
+  return signature === quoteSalesSignature(lines.map(line => {
+    if (line.fields.kind !== "cabinet") return line;
+    const { kind, frontDoor, doorHinge, baseHeight, thickness, unit, ...fields } = line.fields;
+    return { ...line, fields };
+  }));
 }
 
 function priceInCents(value: string) {
@@ -311,8 +331,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const [replacement, setReplacement] = useState<Original | null>(null);
   const [replacedStagedDrawing, setReplacedStagedDrawing] = useState<string>();
   const [stagedDrawingIds, setStagedDrawingIds] = useState<string[]>([]);
-  const [markKey, setMark] = useState<SpecKey | null>(null),
-    [locate, setLocate] = useState<{ point: Point; label: string; seq: number } | null>(null);
+  const [captureKey, setCaptureKey] = useState("");
+  const [locate, setLocate] = useState<{ point: Point; label: string; seq: number } | null>(null);
   const [compact, setCompact] = useState(() => matchMedia("(max-width: 1000px)").matches),
     [side, setSide] = useState<"spec" | "drawing">("spec");
   const trigger = useRef<HTMLElement | null>(null),
@@ -470,6 +490,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     const confirmPricing = !pricingReadOnly && !busy && !calculating && Boolean(pricingIssue);
     const confirmReviewEdits = revising && !busy && !calculating && Object.keys(edits).length > 0;
     onSelectionControls?.({
+      notify: showQuoteToast,
       technicalCosting: !readOnly && !approved && !awaitingReview && !busy && !Object.keys(edits).length
         ? () => setTechnicalCostingOpen(true) : undefined,
       technicalCostingReason: Object.keys(edits).length ? "请先保存当前明细。" : undefined,
@@ -510,8 +531,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             ? () => revising ? store("confirmed") : void submitCalculation(true) : undefined,
         reload: !busy && error && !modal && !reviewDialog ? reloadSelection : undefined,
       },
-      feedback: !review && !modal && (workspaceTab !== "configuration" || notice !== draftSavedMessage)
-        ? { text: (problem ? "" : error) || notice, error: Boolean(error) } : undefined,
+      feedback: !review && !modal && !deleting
+        ? { text: error || notice, error: Boolean(error) } : undefined,
     });
   });
   if (!doc)
@@ -732,9 +753,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const calculationAmount = (value?: number) => typeof value === "number" ? formatAmount(value) : "—";
 
   const generated = doc.draftQuoteGenerated;
-  const matchesGeneratedSheet = Object.keys(edits).length === 0 && generated?.signature === salesSignature &&
+  const matchesGeneratedSheet = Object.keys(edits).length === 0 && !!generated &&
     generated.lines.length === salesLines.length &&
-    generated.lines.every((line, index) => line.key === salesLines[index].key && line.revision === salesLines[index].revision);
+    generated.lines.every((line, index) => line.key === salesLines[index].key && line.revision === salesLines[index].revision) &&
+    (generated.signature === salesSignature || matchesLegacyAttachmentSignature(generated.signature, salesLines, doc.lines));
   const hasCurrentSheet = matchesGeneratedSheet && (generated?.outputRevision ?? 0) === (settings?.revision ?? 0) &&
     !legacyFreight && !pricingIssue;
   const draftOutputReason = aeOnly ? aeReason : busy || calculating ? "请等待当前操作完成。"
@@ -970,9 +992,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       setAddProductOpen(false);
     }
     setKey(k);
+    setCaptureKey("");
     setOpenAccessory(false);
     onLine(k);
-    setMark(null);
     setLocate(null);
     setReplacedStagedDrawing(undefined);
     setError("");
@@ -1197,6 +1219,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     }, () => setNotice("修改已保存。"));
   }
   function openWorkspaceTab(value: string) {
+    setCaptureKey("");
     setOpenAccessory(false);
     setWorkspaceTab(value);
     section.current?.scrollTo(0, 0);
@@ -1233,7 +1256,6 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       () => {
         forget(line.key);
         setModal(null);
-        setMark(null);
         setNotice(
           revising ? "修改已保存。"
             : status === "draft"
@@ -1244,15 +1266,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       },
     );
   }
-  function mark(k: SpecKey) {
-    setMark(k);
-    setLocate(null);
-    if (compact) setSide("drawing");
-  }
   function highlight(k: SpecKey) {
+    setCaptureKey("");
     const p = f.evidence[k];
     if (p) {
-      setMark(null);
       setLocate({ point: p, label: labels[k], seq: performance.now() });
       if (compact) setSide("drawing");
     }
@@ -1356,6 +1373,47 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     onChanged(next, true);
     setNotice(counts.detail || "图纸已导入。");
   };
+  const capturing = captureKey === line.key;
+  function cancelSize() {
+    setCaptureKey("");
+    if (compact) setSide("spec");
+  }
+  function startSize() {
+    if (productBusy || locked || f.kind !== "cabinet") return;
+    setLocate(null);
+    setCaptureKey(line.key);
+    if (compact) setSide("drawing");
+  }
+  function applySize({width,height,depth}: Size, point: Point) {
+    if (locked || productBusy || !capturing || !line.files.some(file => file.id === point.file)) return;
+    const values = {width,height,depth};
+    const evidence = {...f.evidence, width:point, height:point, depth:point};
+    const applied = onCabinetChanged(f,{ ...f, ...values, evidence });
+    edit(applied);
+    cancelSize();
+    showQuoteToast({message:"已填入 " + formatSelectionDimensions(values) + " mm",action:{
+      label:"撤销", onClick:() => setEdits(current => {
+        const active = current[line.key];
+        if (!active || active.revision !== line.revision || active.fields.kind !== "cabinet") return current;
+        const next = { ...current };
+        if (active.fields === applied) {
+          if (buffer) next[line.key] = buffer;
+          else delete next[line.key];
+        } else {
+          // Preserve unrelated edits and never overwrite a later manual correction.
+          const fields = { ...active.fields, evidence:{ ...active.fields.evidence } };
+          for (const k of dimensionKeys) {
+            if (fields[k] !== values[k] || fields.evidence[k] !== point) continue;
+            fields[k] = f[k];
+            if (f.evidence[k]) fields.evidence[k] = f.evidence[k];
+            else delete fields.evidence[k];
+          }
+          next[line.key] = {...active,fields};
+        }
+        return next;
+      }),
+    }});
+  }
   const viewer = (
     <DrawingViewer
       key={line.key}
@@ -1372,18 +1430,11 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       }}
       onAssociate={associateDrawing}
       locate={locate}
-      marking={markKey ? labels[markKey] : ""}
-      onCancel={() => setMark(null)}
+      dimensions={f.kind === "cabinet" && workspaceTab === "configuration" && !locked && !productBusy
+        ? { active:capturing, values:f, start:startSize, cancel:cancelSize, apply:applySize } : undefined}
       replaceDisabled={locked || busy}
       onReplace={openReplacement}
       onUpload={() => resetDialog("files")}
-      onMark={(p) => {
-        if (!markKey) return;
-        edit({ ...f, evidence: { ...f.evidence, [markKey]: p } });
-        setLocate({ point: p, label: labels[markKey], seq: performance.now() });
-        setMark(null);
-        if (compact) setSide("spec");
-      }}
     />
   );
   const cabinetSurfaceFields = ["material", "finish", "color"] as const;
@@ -1428,7 +1479,6 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           </span>
         </div>
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
-        {problem && error && <p className="quote-pricing-message" role="alert">{error}</p>}
         {f.kind === "accessory" && !locked ? (
           <fieldset disabled={busy}><QuoteAccessorySpecs key={line.key} quoteId={id} lineId={line.key}
             fields={f} onChange={edit} /></fieldset>
@@ -1438,10 +1488,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             <dl>
               {f.kind === "cabinet" && dimensionKeys.some(key => f[key]) && <div>
                 <dt>尺寸（mm）</dt>
-                <dd>{formatSelectionDimensions(f)} {dimensionKeys.filter(key => f.evidence[key]).map(key =>
-                  <button key={key} aria-label={"查看" + labels[key] + "依据"} onClick={() => highlight(key)}>
-                    <MapPin size={13} />
-                  </button>)}</dd>
+                <dd>{formatSelectionDimensions(f)} <DimensionOrigins fields={f} preview={highlight}/></dd>
               </div>}
               {f.kind === "accessory" && <>
                 <div><dt>规格型号</dt><dd>{f.model || "—"}</dd></div>
@@ -1470,9 +1517,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
               productKey={line.key}
               onChange={v=>edit(onCabinetChanged(f,v))}
               readOnly={false}
-              mark={mark}
               preview={highlight}
-              canMark={line.files.some((v) => /\.(pdf|png|jpe?g|webp|gif|bmp|avif)$/i.test(v.name))}
+              capturing={capturing}
+              captureSize={capturing ? cancelSize : startSize}
+              hasDrawing={line.files.some((v) => /\.(pdf|png|jpe?g|webp|gif|bmp|avif)$/i.test(v.name))}
               problem={problem}
             />
           </fieldset>
@@ -1482,6 +1530,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           unsaved={!!buffer} confirm={()=>store("confirmed")} fit={items=>setPreviewLine({key:line.key,items})}
           send={readOnly||review?undefined:()=>void change(()=>sendToCosting(id,[line]),()=>setNotice("核算岗已收到物料清单。"))}/>}
         {(hasCabinetAttachmentPicker || canAddStandaloneAccessory) && <QuoteMaterials key={"materials-"+line.key}
+          fields={f} revision={line.revision}
           onPreview={hasCabinetAttachmentPicker && isAE(f.model) ? ()=>setPreviewLine({key:line.key}) : undefined}
           parts={hasCabinetAttachmentPicker ? f.catalogParts : undefined}
           context={{ quote: id, line: line.key, model: f.model, series: f.series }}
@@ -1489,7 +1538,6 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           onAddStandalone={canAddStandaloneAccessory ? addStandaloneAccessory : undefined}
           onChange={locked || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
         {!locked && !revising && !approved && <div className="sel-save-actions">
-          <p className="sel-save-status" role="status">{notice === draftSavedMessage ? notice : ""}</p>
           <Button className="quote-primary-action" type="button" size="sm" variant="primary"
             disabled={!buffer || busy} onClick={() => store("draft", () => openWorkspaceTab("coefficients"))}>保存选型</Button>
         </div>}
@@ -1625,7 +1673,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             aria-expanded={addProductOpen} disabled={productBusy} onClick={() => { setRenaming(null); setAddProductOpen(true); }}><Plus size={15} /></button>
         </div>}
       </header>
-      <div className="sel-muted sel-product-progress">已完成 {doc.lines.filter(item => productProgress(item) === "confirmed").length}/{doc.lines.length}</div>
+      <div className="sel-muted sel-product-progress">
+        已完成 {doc.lines.filter(item => productProgress(item) === "confirmed").length}/{doc.lines.length}
+        <QuoteFeedback recovery={recovery} product={line.key} reconnect={() => recovery.ref.current?.wake()} />
+      </div>
       <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy}
         actions={productActions} editor={item => nameEditor(item, "list")}
         progress={productProgress} drafts={readOnly || awaitingReview ? {} : edits}
@@ -1654,10 +1705,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       source={{model:f.model,doorHinge:"doorHinge" in f ? String(f.doorHinge) : undefined,
         dimensions:{width:f.width,height:f.height,depth:f.depth}}}
       items={previewLine.items??modelKinds.flatMap(kind=>f.catalogParts?.[kind]??[])}/>}
-    <section className="sel-page arc-workbench-theme" aria-label="报价选型">
+    <section className="sel-page arc-workbench-theme" aria-label="报价选型" data-backup={recovery.state}>
       <h1 className="sr-only">报价选型 · {doc.code}</h1>
       <div>
-        {recovery.notice}
         {doc.bid && <details className="sel-card">
           <summary>投标资料 · 截标 {doc.bid.deadline.replace("T", " ")}
             {bidWarning && " · " + bidWarning}
@@ -1696,7 +1746,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             <button aria-pressed={side === "drawing"} onClick={() => setSide("drawing")}>
               核对原图
             </button>
-            <button aria-pressed={side === "spec"} onClick={() => setSide("spec")}>
+            <button aria-pressed={side === "spec"} onClick={cancelSize}>
               逐项选型
             </button>
           </div>

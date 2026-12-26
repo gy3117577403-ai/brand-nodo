@@ -483,7 +483,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, **options):
 
 
 def _compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
-             sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False, lifting_trial=False, lamp_strip=False, sales_assembly=False):
+             sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False,
+             lifting_trial=False, lamp_strip=False, sales_assembly=False, assembly_book=None):
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
     info = material_catalog.catalog(db, company)
@@ -501,7 +502,8 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
     if (lifting_trial or sales_assembly) and spec["model"] in ("AE-101", "AE-202"):
         import ae_sales
         if sales_assembly:
-            book = ae_sales.catalogue(db, company)
+            # A sales preview can trial multiple combinations against one server-side read transaction.
+            book = ae_sales.catalogue(db, company) if assembly_book is None else assembly_book
         if lifting_trial or book:
             wall, lift, windows, outfit_fastener = ae_sales.prepare_hardware(db, company, items, spec)
         if book:
