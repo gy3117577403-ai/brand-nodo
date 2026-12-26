@@ -76,6 +76,8 @@ export type PriceRecord = {
   editable: boolean;
   selectable?: boolean;
   priceHidden?: boolean;
+  hasSalesPrice?: boolean;
+  supplySource?: string;
   targets?: string[];
   managementVersion?: number;
   applicable?: boolean;

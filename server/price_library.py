@@ -234,6 +234,13 @@ def attach_first_categories(db, company, rows):
         item["firstCategory"] = record["category"]
 
 
+def sales_price(meta):
+    value = str(meta.get("salesPrice") or "")
+    if MONEY.fullmatch(value) and Decimal(value) > 0:
+        return Decimal(value)
+    return None
+
+
 def hide_prices(item):
     item.pop("salesPrice", None)
     item.update(price=None, basis="", note="")
@@ -338,6 +345,8 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
             attach_first_categories(db, company, rows)
         else:
             for item in rows:
+                if scoped and role in ("sales", "admin"):
+                    item["hasSalesPrice"] = sales_price(item) is not None
                 item.pop("salesPrice", None)
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
                           canManage=manager and not ctx)

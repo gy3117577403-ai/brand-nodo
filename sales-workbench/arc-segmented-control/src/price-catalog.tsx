@@ -100,7 +100,9 @@ const matches = (item: PriceRecord, chip: FilterChip) => chip.value === ({
 const normalized = (value: string) => value.normalize("NFKC").toLowerCase();
 const byCode = new Intl.Collator("zh-CN", { numeric: true });
 
-export function UnitPrice({ item }: { item: { price: string | null; unit: string; priceHidden?: boolean } }) {
+export function UnitPrice({ item }: { item: { price: string | null; unit: string; priceHidden?: boolean; hasSalesPrice?: boolean } }) {
+  if (item.hasSalesPrice !== undefined) return <span className="price-value" data-missing={!item.hasSalesPrice || undefined}>
+    <strong>{item.hasSalesPrice ? "自动取销售价" : "待补销售价"}</strong></span>;
   if (item.priceHidden) return <span className="price-value" data-missing><strong>单价不可见</strong></span>;
   return <span className="price-value" data-missing={item.price === null || undefined}>
     <strong>{amount(item.price)}</strong>{item.price !== null && <small> / {item.unit}</small>}

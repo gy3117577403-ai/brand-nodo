@@ -301,7 +301,7 @@ class QuoteBomTests(unittest.TestCase):
             self.preview(revision=0)
         self.save([])
         with self.assertRaises(Problem):
-            wb.check_sales_review_fields(dict(self.fields, series="JA"))
+            wb.check_sales_review_fields(self.db, dict(self.fields, series="JA"))
         data = dict(coefficients={}, lines=[dict(key=l["key"], revision=l["revision"], factor=1,
                                                   fields=l["fields"]) for l in wb.documents(self.db, QUOTE)["lines"]])
         with patch.object(wb.quote_calculation, "calculate") as external:

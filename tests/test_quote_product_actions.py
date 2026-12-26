@@ -154,6 +154,49 @@ class QuoteProductTests(unittest.TestCase):
                         self.assertEqual(result["lines"][0]["type"], "AE")
                         self.assertEqual(result["total"], float(2 * wb.quick_quote.money(unit / 2)))
 
+    def test_ae_steel_names_and_mounting_plate(self):
+        line = self.doc["lines"][0]
+        fields = dict(series="AE", width="600", height="800", depth="300", quantity="1")
+        def price(material):
+            return wb.quick_quote.calculate_sales(self.db, wb.COMPANY, [
+                (line, {"fields": dict(fields, material=material), "factor": 1})])["lines"][0]
+        for material in ("冷轧板", "冷轧钢板", "SPCC", "普钢"):
+            self.assertEqual(price(material)["unitPrice"], price("SECC")["unitPrice"])
+            self.assertEqual(price(material)["material"], material)
+        for material in ("镀锌板", "SGCC"):
+            with self.assertRaisesRegex(wb.Problem, "安装板"):
+                price(material)
+
+    def test_sales_attachment_uses_catalog_sale_only(self):
+        picks = {}
+        for kind in ("accessory", "auxiliary"):
+            key = kind + "-7878"
+            meta = dict(name="样件", code=key, specification="样件一", unit="件", category="其他附件",
+                        version=1, measure="piece", selectable=True, salesPrice="12.3400")
+            self.db.execute("INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision,archived) "
+                            "VALUES (?,?,?,?,?,?,?,1,0)", (wb.COMPANY, key, kind, json.dumps(meta), "3", "参考价", ""))
+            picks[kind] = [dict(id=key, revision=1, perUnit=2, salesPrice="1")]
+        line = self.doc["lines"][0]
+        fields = dict(series="AE", material="SECC", width="600", height="800", depth="300", quantity="2")
+        def calc(**extra):
+            return wb.quick_quote.calculate_sales(self.db, wb.COMPANY, [
+                (line, {"fields": dict(fields, **extra), "factor": 1})])
+        amount = calc()["total"]
+        result = calc(accessories=picks["accessory"], purchased=picks["auxiliary"])
+        self.assertAlmostEqual(result["total"], amount + 8 * 12.34)
+        self.assertEqual([p["price"] for p in result["accessories"]], [12.34, 12.34])
+        saved = wb.price_library.quote_picks(self.db, wb.COMPANY, picks, {})
+        for kind, group in saved.items():
+            group[0]["perUnit"] = 1
+            args = dict(kind="accessory", model="样件一", unit="件", catalogParts={kind: group}, accessoryFacePrice="2")
+            self.assertEqual(calc(**args)["total"], 24.68)
+            self.db.execute("UPDATE price_catalog SET basis='业务价',metadata=json_remove(metadata,'$.salesPrice') "
+                            "WHERE company=? AND id=?", (wb.COMPANY, group[0]["id"]))
+            with self.assertRaisesRegex(wb.Problem, "销售价"):
+                calc(**args)
+            with self.assertRaisesRegex(wb.Problem, "销售价"):
+                calc(accessories=picks["accessory"], purchased=picks["auxiliary"])
+
     def test_ae_pool_matches_nearest_size_across_original_series(self):
         for series, width, height, depth, reference, expected in (
             ("JA", "600", "801", "210", "600 × 800 × 210", 76714),

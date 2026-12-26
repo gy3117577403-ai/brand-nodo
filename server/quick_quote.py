@@ -30,8 +30,10 @@ def positive_field(fields, key, label):
 
 
 def reference_price(records, material, actual):
-    # The AE face-price library displays SECC as 冷轧板. Keep the sales selection unchanged.
-    price_code = "SECC" if material == "冷轧板" else material
+    # Price by AE grade without changing the material on the customer's document.
+    need(material not in ("镀锌板", "SGCC"), "暂无 镀锌板 材质的柜体面价。镀锌板用于安装板，请重新选择柜体材质。")
+    price_code = {"冷轧板": "SECC", "冷轧钢板": "SECC", "SPCC": "SECC", "普钢": "SECC",
+                  "碳钢板": "SECC", "碳钢": "SECC", "不锈钢304": "SUS304", "不锈钢316": "SUS316"}.get(material, material)
     candidates = [row for row in records
                   if row["series"] in AE_FACE_SERIES and price_code in row["material"].split("/")]
     need(candidates, f"AE 系列暂无 {material} 材质的柜体面价。")
@@ -47,10 +49,28 @@ def reference_price(records, material, actual):
     return money(face), " × ".join(map(str, reference))
 
 
+def catalog_sale(db, company, kind, part):
+    record = price_library.find(db, company, part["id"])
+    meta = json.loads(record["metadata"])
+    need(record["kind"] == kind and meta.get("selectable") and
+         all(meta.get(k) == part.get(k) for k in ("code", "name", "specification", "unit")),
+         "附件档案已变更，请重新选用对应规格。", 409)
+    price = price_library.sales_price(meta)
+    label = "辅材" if meta.get("supplySource") else price_library.MODEL_LABELS[kind]
+    need(price is not None, f"「{part['name']}」缺少销售价。请联系管理员在{label}库补价，或移除此附件后重新计算。")
+    return price, meta.get("category", "")
+
+
+def check_catalog_sales(db, company, fields):
+    for kind, parts in fields.get("catalogParts", {}).items():
+        for part in parts:
+            catalog_sale(db, company, kind, part)
+
+
 def attachment_groups(db, company, line, fields, factor):
     extras = fields.get("extras", [])
     need(isinstance(extras, list) and all(isinstance(part, dict) for part in extras), "自制件清单无效。")
-    need(not any(string(part.get("name"), 200) for part in extras), "手工自制件缺少报价，请从自制件库选用有业务价的自制件。")
+    need(not any(string(part.get("name"), 200) for part in extras), "手工自制件缺少报价，请从自制件库选用有销售价的自制件。")
     saved = line["fields"].get("catalogParts", {})
     # Only explicitly selected lines enter the sales price. Cabinet defaults are separate.
     raw = {kind: fields[key] for kind, key in (("accessory", "accessories"), ("auxiliary", "purchased"))
@@ -59,34 +79,30 @@ def attachment_groups(db, company, line, fields, factor):
     for kind, original in ((k, p) for k in price_library.MODEL_KINDS for p in picks.get(k, [])):
         part = {**original, "type": price_library.MODEL_LABELS[kind]}
         name = part["name"]
-        need(part.get("price") is not None and part.get("basis") == "业务价",
-             f"{part['type']}「{name}」暂无可用于报价的业务价。")
-        record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, part["id"])).fetchone()
-        category = json.loads(record["metadata"]).get("category", "") if record else ""
+        sale, category = catalog_sale(db, company, kind, part)
         description = " ".join((category, name, part["code"]))
         eligible = (category != "其他附件" and "填充安装板" not in description and "安装板单发" not in description
                     and any(token in description for token in DISCOUNTED_ACCESSORIES))
-        unit = money(Decimal(part["price"]))
+        unit = money(sale)
         per_unit = Decimal(str(part["perUnit"]))
         yield part, unit, per_unit, eligible, money(money(unit * factor) * per_unit) if eligible else money(unit * per_unit)
 
 
-def standalone_accessory_price(fields):
-    parts = [part for items in fields.get("catalogParts", {}).values() for part in items]
+def standalone_accessory_price(db, company, fields):
+    parts = [(kind, part) for kind, items in fields.get("catalogParts", {}).items() for part in items]
     if parts:
         need(len(parts) == 1, "独立附件每行只能选择一个目录规格。")
-        if parts[0]["basis"] == "业务价" and parts[0]["price"] is not None:
-            return money(Decimal(parts[0]["price"]))
+        return money(catalog_sale(db, company, *parts[0])[0])
     raw = fields.get("accessoryFacePrice", "")
     need(ACCESSORY_FACE_PRICE.fullmatch(raw), "请填写独立附件的销售面价单价，最多保留两位小数。")
     return money(Decimal(raw))
 
 
-def standalone_quote_row(line, fields, factor):
+def standalone_quote_row(db, company, line, fields, factor):
     quantity = positive_field(fields, "quantity", "数量")
     need(quantity == int(quantity), "独立附件数量须为正整数。")
     need(fields["model"] and fields["unit"], "请填写独立附件的规格型号和单位。")
-    face = standalone_accessory_price(fields)
+    face = standalone_accessory_price(db, company, fields)
     discountable = fields.get("accessoryDiscountable", False)
     subtotal = money(face * Decimal(str(factor))) * quantity if discountable else face * quantity
     need(subtotal * 100 <= 9_007_199_254_740_991, "附件金额超出可保存范围。")
@@ -122,7 +138,7 @@ def calculate_sales(db, company, checked_rows):
             fields = item.get("fields")
             need(isinstance(fields, dict), "报价字段无效。")
             if fields.get("kind") == "accessory":
-                subtotal, row = standalone_quote_row(line, fields, item["factor"])
+                subtotal, row = standalone_quote_row(db, company, line, fields, item["factor"])
                 details.append(row)
                 price_audit[line["key"]] = dict(
                     standalone=True, cabinetCents=round(row["unitPrice"] * 100),

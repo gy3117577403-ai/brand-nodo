@@ -202,7 +202,8 @@ export function SpecForm({
     return () => { active = false; };
   }, []);
   const ae = cabinet && (f.model === "AE-101" || f.model === "AE-202");
-  const grades = materials ?? [];
+  const grades = (materials ?? []).filter(option =>
+    !cabinet || !/^(?:镀锌板|SGCC)$/i.test(option.value.trim()));
   const materialOptions = f.material && !grades.some(item => item.value === f.material)
     ? [...grades, { value: f.material, label: f.material + "（原记录）", disabled: true }]
     : grades;

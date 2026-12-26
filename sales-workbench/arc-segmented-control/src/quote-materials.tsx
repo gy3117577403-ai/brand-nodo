@@ -65,6 +65,7 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
   const item = catalog.items.find((record) => record.id === previewId);
   const index = order.indexOf(previewId);
   const selected = catalog.items.find(record => record.id === choice?.id);
+  const missingPrice = selected?.hasSalesPrice === false;
   const valid = selected && selected.applicable !== false && selected.revision === choice?.revision;
 
   useLayoutEffect(() => {
@@ -111,12 +112,12 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
     return <div className="quote-attachment-item-control" onClick={event => event.stopPropagation()}>
       <Checkbox label="单独报价" aria-label={record.name + "，单独报价"}
         checked={choice?.id === record.id && standalone}
-        disabled={!onAddStandalone || saving || record.applicable === false}
+        disabled={!onAddStandalone || saving || record.applicable === false || record.hasSalesPrice === false}
         onCheckedChange={checked => select(record, checked === true)} />
     </div>;
   }
   async function add() {
-    if (pending.current || (!standalone && !allowAttached) || (!manual && (!choice || !valid))) return;
+    if (pending.current || (!standalone && !allowAttached) || (!manual && (!choice || !valid || missingPrice))) return;
     const count = Number(quantity);
     const byMetre = !standalone && choice?.measure === "metre";
     const format = byMetre ? /^\d+(\.\d{1,3})?$/ : /^\d+$/;
@@ -191,8 +192,8 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
           <MaterialTags item={item} info={catalog.materialCatalog} full />
           {!initial && quoteMode(item)}
           <Button size="sm" variant="secondary"
-            disabled={item.applicable === false || (choice?.id === item.id && choice.revision === item.revision)} onClick={() => select(item)}>
-            {item.applicable === false ? "不适用当前柜型" : choice?.id === item.id && choice.revision === item.revision ? "已选此型号" : "选用此型号"}
+            disabled={item.hasSalesPrice === false || item.applicable === false || (choice?.id === item.id && choice.revision === item.revision)} onClick={() => select(item)}>
+            {item.hasSalesPrice === false ? "请联系管理员补充销售价" : item.applicable === false ? "不适用当前柜型" : choice?.id === item.id && choice.revision === item.revision ? "已选此型号" : "选用此型号"}
           </Button>
         </section>
       </div>
@@ -216,10 +217,11 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
           disabled={saving || !manual && !choice} onChange={(event) => { setQuantity(event.target.value); setError(""); }} />
         <span>{manual ? manualUnit : choice?.unit}</span>
       </label>
-      <Button type="button" size="sm" loading={saving} disabled={saving || (!valid && !manual) || (!allowAttached && !standalone)}
+      <Button type="button" size="sm" loading={saving} disabled={saving || ((!valid || missingPrice) && !manual) || (!allowAttached && !standalone)}
         onClick={() => void add()}>{standalone ? "加入报价" : "加入清单"}</Button>
       {!allowAttached && !standalone && <p className="price-pick-note">随柜附件可在物料 BOM 中选配。</p>}
       {!initial && !onAddStandalone && <p className="price-pick-note">选择柜体系列后可单独报价。</p>}
+      {!manual && missingPrice && valid && <p className="price-error" role="alert">请更换附件或联系管理员补充销售价。</p>}
       {choice && !manual && !catalog.busy && !valid && <p className="price-error" role="alert">已选型号已更新、已迁移或不适用，请重新选择。</p>}
       {error && <p className="price-error" role="alert">{error}</p>}
     </div>
