@@ -88,12 +88,11 @@ export type CatalogProps = {
 };
 
 const firstCategory = (item: PriceRecord) => item.firstCategory || "待分类";
-const faceStatus = (item: PriceRecord) => item.facePrice ? "已有面价" : item.faceVariants?.length ? "分规格面价" : "待补面价";
 const priceFilter = (item: PriceRecord) => item.price === null ? "待补价" : "已定价";
 const assetFilter = (item: PriceRecord) => item.meshUrl ? "有三维" : "暂无三维";
 const categoryLabel = (item: PriceRecord) => item.purpose === undefined ? item.category : item.purpose || "用途未分类";
 const matches = (item: PriceRecord, chip: FilterChip) => chip.value === ({
-  firstCategory: firstCategory(item), face: faceStatus(item), category: categoryLabel(item), price: priceFilter(item), mesh: assetFilter(item),
+  firstCategory: firstCategory(item), category: categoryLabel(item), price: priceFilter(item), mesh: assetFilter(item),
 } as Record<string, string>)[chip.id];
 const normalized = (value: string) => value.normalize("NFKC").toLowerCase();
 const byCode = new Intl.Collator("zh-CN", { numeric: true });
@@ -103,15 +102,6 @@ export function UnitPrice({ item }: { item: { price: string | null; unit: string
   return <span className="price-value" data-missing={item.price === null || undefined}>
     <strong>{amount(item.price)}</strong>{item.price !== null && <small> / {item.unit}</small>}
   </span>;
-}
-
-export function FacePrice({ item }: { item: PriceRecord }) {
-  if (item.priceHidden) return null;
-  if (item.facePrice) return <span className="price-value" title={item.faceSource || undefined}>
-    <strong>{amount(item.facePrice)}</strong><small> / {item.unit}</small>
-  </span>;
-  if (item.faceVariants?.length) return <span className="price-face-options">按规格查看 · {item.faceVariants.length}</span>;
-  return <span className="price-face-empty">待补面价</span>;
 }
 
 export function PriceCatalog(props: CatalogProps) {
@@ -129,7 +119,6 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
   const [sort, setSort] = useState("priced");
   const models = isModelKind(kind);
   const showCategory = models && !data.picking;
-  const showFace = showCategory && !data.items.some(item => item.priceHidden);
   useEffect(() => {
     if (!models || data.busy || data.error) return;
     setFilters(previous => previous.some(f => f.id === "category" && !data.items.some(i => categoryLabel(i) === f.value))
@@ -153,7 +142,6 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
   const fields = [
     ...(showCategory ? [{ id: "firstCategory", label: "一级分类",
       options: [...new Set(data.items.map(firstCategory))].sort(byCode.compare) }] : []),
-    ...(showFace ? [{ id: "face", label: "面价状态", options: [...new Set(data.items.map(faceStatus))] }] : []),
     ...(manager.status ? [{ id: "config", label: "配置属性", options: ["标配", "条件标配", "选配", "待设置", "仅参考"] }, manager.status] : []),
     { id: "category", label: showCategory ? "用途分类" : "分类", options: categories },
     { id: "price", label: "价格状态", options: hidden ? [] : ["已定价", "待补价"] },
@@ -215,7 +203,6 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
                   srcSet={item.image2x ? assetUrl(item.image2x) + " 2x" : undefined} /> : <Box size={30} aria-hidden="true" />}
                 {item.meshUrl && <span className="price-3d-mark" title="可预览三维"><Box size={13} aria-hidden="true" />3D</span>}
               </div>}>
-              {showFace && <div className="price-face-line">面价 <FacePrice item={item}/></div>}
               {data.picking ? <UnitPrice item={item} /> :
                 <div className="zone-card-row">{price(item)}
                   <MaterialProgress item={item} info={data.materialCatalog} /></div>}
@@ -230,8 +217,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
           </div>
             : <div className="price-table-wrap"><WorkbenchTable className="price-table">
               <thead><tr>{showCategory && <th className="price-level-one">一级分类</th>}<th>{kind === "coating" ? "纹理" : "名称 / 型号"}</th>{kind !== "coating" && <th>规格</th>}
-                {showFace && <th>单价（面价）</th>}
-                <th>{kind === "coating" ? "喷涂参考单价（元/㎡）" : showFace ? "核算单价" : "单价"}</th>
+                <th>{kind === "coating" ? "喷涂参考单价（元/㎡）" : "单价"}</th>
                 {kind !== "coating" && <th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th>}
                 {models && <th>适用柜型</th>}{renderItemControl && <th>报价方式</th>}{data.canManage && <th>{manager.batch ? "选择" : "管理"}</th>}</tr></thead>
               <tbody>{rows.map((item) => <tr key={item.id} className="price-table-row" onClick={(event) => {
@@ -244,7 +230,6 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
                   aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}>{item.name}</button>
                   {item.code && item.code !== item.name && <small>{item.code}</small>}</td>
                 {kind !== "coating" && <td>{item.specification || "—"}</td>}
-                {showFace && <td className="price-face-cell"><FacePrice item={item}/></td>}
                 <td>{price(item)}</td>
                 {kind !== "coating" && <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
                   : (kind === "sheet" ? item.category : item.effectiveFrom) || "—"}</td>}

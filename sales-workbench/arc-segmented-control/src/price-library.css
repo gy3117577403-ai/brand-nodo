@@ -225,14 +225,7 @@
 .price-table td > small { display: block; color: var(--text-secondary); margin-top: 2px; }
 .price-table td .price-value strong { font-size: 15px; }
 .price-table-row { cursor: pointer; }
-.price-table .price-level-one, .price-face-cell { white-space: nowrap; }
-.price-face-empty, .price-face-detail small { color: var(--text-secondary); font-size: 13px; }
-.price-face-options { color: var(--workspace-link-ink); }
-.price-face-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 13px; }
-.price-face-detail { padding: 12px 0; border-bottom: 1px solid var(--border); }
-.price-face-detail ul { margin: 8px 0 0; padding: 0; max-height: 220px; overflow: auto; }
-.price-face-detail li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; font-size: 13px; }
-.price-face-detail li strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.price-table .price-level-one { white-space: nowrap; }
 .price-table-row:is(:hover, :focus-within) { background: var(--hover); }
 .price-table-link, .price-quantity-link, .price-remove { margin: 0; padding: 2px 0; color: var(--workspace-link-ink); border: 0; background: transparent; }
 .price-remove { color: var(--rose-ink); }
