@@ -52,6 +52,7 @@ import engineering_stock
 import engineering_takeoff
 import engineering_drawings
 import price_library
+import material_face_prices
 import material_catalog
 import material_bom
 import mount_reviews
@@ -128,6 +129,8 @@ OFFICE_SALES_ASSETS = {
     "/sales-workbench/workbench-queue.css",
     "/sales-workbench/arc-segmented-control/dist/project-scope.js",
     "/sales-workbench/arc-segmented-control/dist/project-scope.css",
+    "/sales-workbench/arc-segmented-control/dist/knowledge.js",
+    "/sales-workbench/arc-segmented-control/dist/knowledge.css",
     "/sales-workbench/arc-segmented-control/dist/quote-excel.js",
     "/sales-workbench/templates/company-quote.xlsx",
     "/sales-workbench/templates/company-quote.pdf",
@@ -3099,6 +3102,36 @@ class Handler(BaseHTTPRequestHandler):
         maintain = office and self.principal.maintain_prices
         view_models = price_library.can_preview_models(role, office=office)
         read = self.command in {"GET", "HEAD"}
+        if path == base + "/cabinet-faces":
+            need(read and not route.query, "柜体面价仅供查阅。", 405)
+            need(role in {"sales", "admin"}, "当前岗位无权查阅柜体面价。", 403)
+            source = ROOT / "arc-segmented-control/src/price-experience-data.json"
+            rows = json.loads(source.read_text(encoding="utf-8-sig"))["rows"]
+            return self.reply(200, encoded({"rows": rows}).encode())
+        if path == base + "/face-prices":
+            need(self.command in {"GET", "POST"}, "不支持此操作。", 405)
+            if read:
+                query = parse_qs(route.query, keep_blank_values=True)
+                need(set(query) == {"id"} and len(query["id"]) == 1 and query["id"][0],
+                     "请从物料档案查看面价记录。", 403)
+                with closing(self.connect_workspace()) as db:
+                    rows = material_face_prices.history(db, COMPANY, query["id"][0],
+                                                        material_face_prices.can_read(role, office))
+                return self.reply(200, encoded({"rows": rows}).encode())
+            writable = material_face_prices.can_write(role, office, maintain)
+            need(writable and not route.query, "当前入口无权维护规格面价。", 403)
+            need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
+                 "请求来源无效。", 403)
+            length = int(self.headers.get("Content-Length", 0))
+            need(0 < length <= 512 * 1024, "规格面价数据过大或为空。", 413)
+            data = json.loads(self.rfile.read(length))
+            with closing(self.connect_workspace()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                result = material_face_prices.apply(db, COMPANY, data,
+                                                    self.principal.name if office else role, writable)
+                if office:
+                    accounts.audit(db, self.owner, "维护规格面价", str(result["count"]) + " 条")
+            return self.reply(200, encoded(result).encode())
         if path == base + "/face-catalog":
             need(read, "目录面价仅供查阅。", 405)
             need(office and role in {"sales", "admin"} and not route.query,

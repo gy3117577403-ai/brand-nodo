@@ -170,7 +170,7 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
   const rateUnit = kind === "sheet" ? "kg" : kind === "coating" ? "㎡" : draft.unit.trim();
   const switching = model && (draft.pricing === "metre") !== (item?.measure === "metre");
   const unit = model ? (draft.pricing === "metre" ? "米" : item?.pieceUnit || (item?.measure === "metre" ? "件" : item?.unit)) : rateUnit;
-  const unitLabel = kind === "auxiliary" ? "进价" : kind === "accessory" ? "单位成本" : "单价";
+  const unitLabel = kind === "auxiliary" ? "进价" : kind === "accessory" ? "档案成本价" : "单价";
   const priceLabel = (kind === "coating" ? "喷涂参考单价" : unitLabel) + (unit ? "（元/" + unit + "）" : "（元）");
   const priceField = field("price", priceLabel, 15, true);
   const date = draft.effectiveFrom ? new Date(draft.effectiveFrom + "T00:00:00") : undefined;
@@ -216,9 +216,10 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
           <Pencil size={14} aria-hidden="true" />编辑
         </Button>}
       </div>
+      {!item.priceHidden && item.facePriceIssue && <p role="status" className="price-review-note">价格待核 · {item.facePriceIssue}</p>}
       {!item.priceHidden && <div className="price-amount-slot">
-        {editing ? field("salesPrice", "销售价（元/" + unit + "）", 15, true) : <>
-          <span className="price-facts-label">销售价</span>
+        {editing ? field("salesPrice", "档案面价（元/" + unit + "）", 15, true) : <>
+          <span className="price-facts-label">档案面价</span>
           <UnitPrice item={{ price: item.salesPrice ?? null, unit: item.unit }} />
         </>}
       </div>}

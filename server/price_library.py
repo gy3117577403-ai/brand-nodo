@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 import material_catalog
+import material_face_prices
 import material_standards as standards
 import price_changes
 from workspace_common import encoded, need, string
@@ -60,7 +61,7 @@ CREATE TABLE IF NOT EXISTS price_recent_views(
  FOREIGN KEY(company,item_id) REFERENCES price_catalog(company,id)
 );
 CREATE INDEX IF NOT EXISTS price_recent_views_order ON price_recent_views(company,member,opened_at DESC);
-""" + material_catalog.SCHEMA + standards.SCHEMA + price_changes.SCHEMA
+""" + material_catalog.SCHEMA + standards.SCHEMA + price_changes.SCHEMA + material_face_prices.SCHEMA
 
 
 def ensure_schema(db):
@@ -195,6 +196,9 @@ def preview_url(key, kind, scope="", scale=None):
 
 def public_record(row, *, root, covers, view, editable, scope=""):
     meta = metadata_for(row)
+    # Computed commercial fields must come only from the authorized management read.
+    for field in material_face_prices.MANAGEMENT_FIELDS:
+        meta.pop(field, None)
     # Only translate the public model category. Pricing and edits use the stored metadata.
     if row["kind"] in MODEL_KINDS:
         meta["category"] = material_catalog.display_category(row["kind"], meta.get("category", ""))
@@ -242,7 +246,8 @@ def sales_price(meta):
 
 
 def hide_prices(item):
-    item.pop("salesPrice", None)
+    for field in ("salesPrice", *material_face_prices.MANAGEMENT_FIELDS):
+        item.pop(field, None)
     item.update(price=None, basis="", note="")
     return item
 
@@ -350,18 +355,11 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
                 item.pop("salesPrice", None)
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
                           canManage=manager and not ctx)
-        if kind == "accessory" and not ctx and not scoped and not (office and role == "engineering"):
-            saved = db.execute("SELECT payload FROM material_cost_library WHERE company=?", (company,)).fetchone()
-            if saved:
-                library = json.loads(saved[0])
-                bindings = library.pop("bindings")
-                for item in rows:
-                    binding = bindings.get(item["id"])
-                    if binding and binding["identity"] == [
-                        item.get(k) for k in ("code", "name", "specification", "unit", "material")
-                    ]:
-                        item["costRule"] = binding["selection"]
-                management["costLibrary"] = library
+        if (kind == "accessory" and picking is None and not scoped and not assembly
+                and not (office and role == "engineering")):
+            management.update(material_face_prices.attach(
+                db, company, rows, material_face_prices.can_read(role, office),
+                material_face_prices.can_write(role, office, maintain)))
     if office and kind in MODEL_KINDS and (role == "engineering" or (role == "sales" and scoped)):
         for item in rows:
             hide_prices(item)
@@ -513,6 +511,9 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
     kind = row["kind"]
     need(kind in allowed_kinds, "当前岗位无权维护此类价格档案。", 403)
     check_revision(row, data)
+    price_supplied = "price" in data
+    if kind in MODEL_KINDS and not price_supplied:
+        data = dict(data, price=row["price"])
     amount, basis, note = price_terms(kind, data)
     meta = metadata_for(row)
     need(kind not in MODEL_KINDS or meta.get("selectable"), "参考模型不能录价。")
@@ -520,7 +521,7 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
         details = data["details"]
         need(isinstance(details, dict), "价格档案详情无效。")
         if kind in MODEL_KINDS:
-            specification = string(details.get("specification"), 240)
+            specification = string(details.get("specification", meta["specification"]), 240)
             standards.keep_variant(meta, specification)
             old_spec = meta["specification"]
             meta["specification"] = specification
@@ -535,7 +536,7 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
             elif previous != meta.get("measure") or old_spec != specification:
                 meta.pop("salesPrice", None)
             if previous != meta.get("measure"):
-                need(amount is not None or restoring, "切换单位请重新录价。")
+                need((price_supplied and amount is not None) or restoring, "切换单位请重新录价。")
                 if previous == "metre":
                     rules = standards.latest(db, company).get(key, (0, []))[1]
                     need(all(r["qty"]["type"] != "length" and r["qty"]["value"] % 1 == 0 for r in rules),

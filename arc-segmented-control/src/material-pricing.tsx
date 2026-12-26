@@ -97,7 +97,7 @@ export function PriceTrail({ item, done }: { item: PriceRecord; done: (text: str
     <summary><History size={14}/> 调价记录 · {rateModes[pricing(item)]}</summary>
     {error ? <p className="mat-warning" role="alert">{error}</p> : !history ? "正在读取…" : !history.length ? "暂无调价记录" :
       history.map(r => <section key={r.revision}>
-        {r.before.salesPrice !== r.after.salesPrice && <div>销售价 {amount(r.before.salesPrice ?? null)} → {amount(r.after.salesPrice ?? null)}</div>}
+        {r.before.salesPrice !== r.after.salesPrice && <div>档案面价 {amount(r.before.salesPrice ?? null)} → {amount(r.after.salesPrice ?? null)}</div>}
         <strong>{amount(r.before.price)} / {r.before.unit} → {amount(r.after.price)} / {r.after.unit}</strong>
         <div>{new Date(r.created).toLocaleString("zh-CN")} · {r.actor}</div>
         <div>{r.after.basis}　{r.after.note}</div>

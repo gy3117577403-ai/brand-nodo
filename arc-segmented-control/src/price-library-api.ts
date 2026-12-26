@@ -28,7 +28,31 @@ export type MaterialCatalog = {
 };
 export type PriceBasis = "参考价" | "业务价" | "试算参考价";
 
+export type CostBinding = { rule: number; material?: string; cabinet?: Record<string, number> };
+export type CostStep = { label: string; expression: string; unit: string; tokens: (number | string)[] };
+export type CostRule = {
+  id: number; name: string; group: string; series: string; unit: string;
+  references?: { model: string; dims: Record<string, number>; sale: string; unit: string; row: number }[];
+  dimensions: string[]; defaults: Record<string, number>; steps: CostStep[];
+};
+export type CostLibrary = {
+  referenceMaterial?: string;
+  materials: { code: string; density: number; price: number; spray: number }[];
+  rules: CostRule[];
+};
+export type FacePrice = {
+  rule: number; ruleVersion: string; material: string; dims: Record<string, number>;
+  unit: string; sale: string; revision: number; actor: string; created: string;
+};
+export type FacePriceEntry = Omit<FacePrice, "actor" | "created"> & { id: string; faceRevision: number };
+
 export type PriceRecord = {
+  costRule?: CostBinding;
+  firstCategory?: string | null;
+  supplySource?: string;
+  costRuleVersion?: string;
+  facePriceIssue?: string;
+  facePrices?: FacePrice[];
   aePick?:boolean; assemblyCount?:number|null;
   id: string;
   kind: PriceKind;
@@ -73,6 +97,8 @@ export type PriceRecord = {
 };
 
 export type PriceList = {
+  costLibrary?: CostLibrary;
+  canMaintainFaces?: boolean;
   items: PriceRecord[];
   configured: boolean;
   canMaintain: boolean;
@@ -90,7 +116,7 @@ export type PriceChange = {
   basis: PriceBasis;
   note: string;
   details: Partial<Pick<PriceRecord,
-    "specification" | "name" | "code" | "category" | "unit" | "effectiveFrom" | "thicknessMm" | "supplyCondition">>;
+    "specification" | "name" | "code" | "category" | "unit" | "effectiveFrom" | "thicknessMm" | "supplyCondition" | "salesPrice">>;
 };
 
 export type QuoteUse = {
@@ -196,6 +222,23 @@ export function archivePrice(record: PriceRecord) {
 
 export function loadPriceHistory(id: string, signal: AbortSignal) {
   return read<{ items: QuoteUse[] }>(recordUrl(id) + "/history", { signal });
+}
+
+export function loadFaceHistory(id: string, signal: AbortSignal) {
+  return read<{ rows: FacePrice[] }>(base + "/face-prices?" + new URLSearchParams({ id }), { signal });
+}
+
+export function saveFacePrices(rows: FacePriceEntry[]) {
+  return write<{ count: number }>(base + "/face-prices", "POST", { rows });
+}
+
+export type CabinetFacePrice = {
+  series: string; serial: string | number; model?: string; material: string;
+  width: number; height: number; depth: number; unitPrice: number;
+};
+
+export function loadCabinetFaces(signal: AbortSignal) {
+  return read<{ rows: CabinetFacePrice[] }>(base + "/cabinet-faces", { signal });
 }
 
 const currency = new Intl.NumberFormat("zh-CN", {

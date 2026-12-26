@@ -1,0 +1,37 @@
+--- a/server/workbench.py
++++ b/server/workbench.py
+@@ -54,0 +55 @@
++import material_face_prices
+@@ -122,0 +124 @@
++    "/arc-segmented-control/dist/knowledge.js", "/arc-segmented-control/dist/knowledge.css",
+@@ -3278,0 +3281,30 @@
++        if path == base + "/cabinet-faces":
++            need(read and not route.query, "柜体面价仅供查阅。", 405)
++            need(role in {"sales", "admin"}, "当前岗位无权查阅柜体面价。", 403)
++            source = ROOT / "arc-segmented-control/src/price-experience-data.json"
++            rows = json.loads(source.read_text(encoding="utf-8-sig"))["rows"]
++            return self.reply(200, encoded({"rows": rows}).encode())
++        if path == base + "/face-prices":
++            need(self.command in {"GET", "POST"}, "不支持此操作。", 405)
++            if read:
++                query = parse_qs(route.query, keep_blank_values=True)
++                need(set(query) == {"id"} and len(query["id"]) == 1 and query["id"][0],
++                     "请从物料档案查看面价记录。", 403)
++                with closing(self.connect_workspace()) as db:
++                    rows = material_face_prices.history(db, COMPANY, query["id"][0],
++                                                        material_face_prices.can_read(role, office))
++                return self.reply(200, encoded({"rows": rows}).encode())
++            writable = material_face_prices.can_write(role, office, maintain)
++            need(writable and not route.query, "当前入口无权维护规格面价。", 403)
++            need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
++                 "请求来源无效。", 403)
++            length = int(self.headers.get("Content-Length", 0))
++            need(0 < length <= 512 * 1024, "规格面价数据过大或为空。", 413)
++            data = json.loads(self.rfile.read(length))
++            with closing(self.connect_workspace()) as db, db:
++                db.execute("BEGIN IMMEDIATE")
++                result = material_face_prices.apply(db, COMPANY, data,
++                                                    self.principal.name if office else role, writable)
++                if office:
++                    accounts.audit(db, self.owner, "维护规格面价", str(result["count"]) + " 条")
++            return self.reply(200, encoded(result).encode())

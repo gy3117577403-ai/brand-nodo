@@ -506,6 +506,15 @@ class OfficeAccessTests(unittest.TestCase):
             self.assertEqual(len(urls), len(package["files"]))
             for module in ("project-scope.js", "quote-excel.js"):
                 self.assertTrue(any(module in u for u in urls))
+            for module in ("knowledge.js", "knowledge.css"):
+                assets = [u.split("?")[0] for u in urls if u.split("?")[0].endswith("/" + module)]
+                shared = "/arc-segmented-control/dist/" + module
+                if role == "sales" or b'id="price-program"' in html:
+                    self.assertEqual(len(assets), 1)
+                    self.assertIn(assets[0], [shared, "/sales-workbench" + shared] if role == "sales" else [shared])
+                    self.assertIn(assets[0].encode(), html)
+                else:
+                    self.assertFalse(assets)
             for f in package["files"]:
                 url = f["url"]
                 self.assertTrue(url.split("?")[0].endswith((".js", ".css")))

@@ -1,0 +1,68 @@
+--- a/project-workbench.html
++++ b/project-workbench.html
+@@ -1279,0 +1280,4 @@
++  <template id="price-program">
++    <link rel="stylesheet" href="/arc-segmented-control/dist/knowledge.css?v=price-list-1">
++    <script src="/arc-segmented-control/dist/knowledge.js?v=price-list-1"></script>
++  </template>
+@@ -2040,0 +2045 @@
++        viewLink("辅材库", "projects", { view: "prices", library: "supplies" }),
+@@ -2046 +2051,3 @@
+-        viewLink("包装价格", "quote", { view: "prices", library: "packaging" })
++        viewLink("包装价格", "quote", { view: "prices", library: "packaging" }),
++        ...(["admin", "sales"].includes(workspaceAccount?.role || workspaceRole)
++          ? [viewLink("柜体面价", "quote", { view: "prices", library: "quotes" })] : [])
+@@ -2238,6 +2245,47 @@
+-    function showPriceLibrary(active, route) {
+-      if (active) {
+-        renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, selected =>
+-          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library: selected }))));
+-      }
+-      renderPrices?.(active, route);
++    // Keep the installed workbench and quotation picker intact. Load the
++    // shared catalogue only on first use, with the installed version's URLs.
++    let priceRoute, priceStyles, priceProgram;
++    function loadPriceAsset(element) {
++      return new Promise((resolve, reject) => {
++        element.onload = resolve;
++        element.onerror = () => { element.remove(); reject(new Error("价格库资源加载失败")); };
++        document.head.append(element);
++      });
++    }
++    async function showPriceLibrary(active, route) {
++      priceRoute = active ? route : null;
++      if (priceStyles) priceStyles.media = active ? "all" : "not all";
++      if (!active) {
++        renderPrices?.(false, route);
++        return;
++      }
++      if (!renderPrices) {
++        if (!priceProgram) {
++          const template = byId("price-program").content;
++          priceStyles = document.createElement("link");
++          priceStyles.rel = "stylesheet";
++          priceStyles.href = template.querySelector("link").getAttribute("href");
++          const module = document.createElement("script");
++          module.src = template.querySelector("script").getAttribute("src");
++          priceView.page.textContent = "正在读取价格库…";
++          priceProgram = Promise.allSettled([loadPriceAsset(priceStyles),
++            window.NodoKnowledge?.mountPriceLibrary ? Promise.resolve() : loadPriceAsset(module)]);
++        }
++        const results = await priceProgram;
++        if (priceRoute !== route) return;
++        if (!window.NodoKnowledge?.mountPriceLibrary || results.some(result => result.status === "rejected")) {
++          priceProgram = null;
++          priceStyles.remove();
++          const retry = document.createElement("button");
++          retry.type = "button";
++          retry.textContent = "重新读取";
++          retry.onclick = () => showPriceLibrary(true, route);
++          priceView.page.replaceChildren("价格库暂时无法读取。", retry);
++          return;
++        }
++        renderPrices ??= window.NodoKnowledge.mountPriceLibrary(priceView.page, selected =>
++          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library: selected }))),
++          ["admin", "sales"].includes(workspaceAccount?.role || workspaceRole),
++          ["admin", "engineering"].includes(workspaceAccount?.role || workspaceRole));
++      }
++      renderPrices(true, route);

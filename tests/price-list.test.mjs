@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
@@ -6,8 +7,10 @@ const hook = registerHooks({resolve(name,context,next) {
   const local = context.parentURL?.includes("/arc-segmented-control/src/") && /^\.\/[\w-]+$/.test(name);
   return next(local ? name+".ts" : name,context);
 }});
-const { describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, preferences, targetName } =
+const { describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, listProgress, preferences, targetName } =
   await import("../arc-segmented-control/src/price-list-data.ts");
+const { catalogProductSeries, experienceSeries } =
+  await import("../arc-segmented-control/src/price-experience-series.ts");
 hook.deregister();
 
 const cabinet = (code,name,parent="AE") => ({code,displayCode:code,name,parent,active:true});
@@ -45,6 +48,29 @@ test("scope-specific links and material variants never collapse into one price t
   assert.ok(!matches(describe({...p,id:"second",specification:"普钢配置"},info,"AE"),query,terms));
   assert.ok(!matches(row,{...query,rate:"业务价"},terms));
   assert.equal(p.price,"12.5000");
+});
+
+test("the reporting series match the authorised cabinet catalogue without bundling its prices",()=>{
+  const {rows}=JSON.parse(readFileSync(new URL("../arc-segmented-control/src/price-experience-data.json",import.meta.url),"utf8"));
+  for(const {series} of rows)assert.equal(catalogProductSeries(series),experienceSeries(series));
+  assert.equal(catalogProductSeries("", "JE-999"),"AE");
+  assert.equal(catalogProductSeries("unknown"),"");
+});
+
+test("the completion filter uses the same formula and review state as the price columns",()=>{
+  const rule={id:1,unit:"件",dimensions:["宽度"],references:[{dims:{宽度:600}},{dims:{宽度:800}}],
+    steps:[{label:"人工",expression:"宽度 × 0.1",unit:"元",tokens:["宽度",0.1,"*"]}]};
+  const item={...p,modelStatus:"",price:null,unit:"件",kind:"accessory",costRule:{rule:1,cabinet:{宽度:600}}};
+  const row=describe(item,info,"",{rules:[rule],materials:[]});
+  assert.equal(row.price,60);
+  assert.equal(row.faceCount,2);
+  assert.equal(row.face,null);
+  assert.ok(!listProgress(row,info,"").includes("待定价"));
+  assert.equal(item.price,null);
+  const pending=describe({...item,costRule:undefined,facePriceIssue:"未绑定",price:"12.00",salesPrice:"38.00"},info,"");
+  assert.deepEqual([pending.price,pending.face,pending.faceStatus],[null,null,"待核对"]);
+  assert.ok(listProgress(pending,info,"").includes("待核对"));
+  assert.equal(pending.p.salesPrice,"38.00");
 });
 
 test("price visibility, reference models and uncategorised uses have distinct filters",()=>{

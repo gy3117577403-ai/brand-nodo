@@ -5,21 +5,25 @@ import Button from "./arc/button/button";
 import { sortDataTableRows, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { useCabinetScope } from "./material-zone-controls";
 import { useMaterials } from "./material-management";
-import { priceLabels, type ModelKind, type MaterialCatalog, type PriceRecord } from "./price-library-api";
+import { priceLabels, type ModelKind, type MaterialCatalog, type PriceRecord, type FacePrice } from "./price-library-api";
 import type { CatalogProps } from "./price-catalog";
 import { Preview } from "./mount-directory-parts";
 import { Actions, GridCard, Identity, ScopeTags, Rule } from "./price-list-cells";
 import { Categories, CatalogTools, Filters } from "./price-list-filters";
 import { PriceTable } from "./price-list-table";
-import { Rate } from "./price-list-rate";
-import { categoryOf, describe, editable, emptyQuery, inGroup, matches, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
+import { Rate, TrialAmount } from "./price-list-rate";
+import { MaterialCostTrial } from "./material-cost-trial";
+import { FacePriceManager } from "./face-price-manager";
+import { categoryOf, costLabel, describe, editable, emptyQuery, inGroup, listProgress, matches, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
 import {matchedScopes} from "./mount-directory-data";
 import {labels} from "./mount-review";
 
-type Props=CatalogProps&{kind:ModelKind};
+type Props=CatalogProps&{kind:ModelKind;supplies?:boolean};
+type Trial={id?:string;mode:"cost"|"faces";origin:HTMLButtonElement};
+type FaceEdit={price?:FacePrice;seed?:{material:string;dims:Record<string,number>}};
 export function MaterialCatalogView(props:Props) {
   const {data,kind}=props;
   if(data.busy)return <div className="price-empty" role="status">正在读取{priceLabels[kind]}…</div>;
@@ -27,8 +31,9 @@ export function MaterialCatalogView(props:Props) {
     {data.error||"暂时无法读取物料目录"}<Button size="sm" variant="secondary" onClick={data.reload}>重新读取</Button>
   </div>;
   const info=data.materialCatalog;
-  const storage=info.preferenceKey?"nodo.price.list.1."+info.preferenceKey+"."+kind:"";
-  return <Catalog key={storage||kind} {...props} info={info} storage={storage}/>;
+  const section=kind+(props.supplies?".supplies":"");
+  const storage=info.preferenceKey?"nodo.price.list.1."+info.preferenceKey+"."+section:"";
+  return <Catalog key={storage||section} {...props} info={info} storage={storage}/>;
 }
 
 const orderByCode=new Intl.Collator("zh-CN",{numeric:true});
@@ -36,6 +41,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   const [scope]=useCabinetScope(false);
   const manage=!!data.canManage;
   const hidden=!data.items.length||data.items.some(p=>p.priceHidden);
+  const library=!hidden&&kind==="accessory"?data.costLibrary:undefined;
   const [{layout:initial,resume}]=useState(()=>preferences(storage,scope,hidden));
   const [layout,saveLayout]=useState(initial);
   const [query,setQuery]=useState(resume.query);
@@ -46,12 +52,17 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   const [list,showList]=useState(true);
   const [price,edit]=useState("");
   const [preview,show]=useState<PriceRecord>();
+  const [trial,setTrial]=useState<Trial>();
+  const [manageFace,setManageFace]=useState<FaceEdit>();
+  const current=trial?.id?data.items.find(p=>p.id===trial.id):undefined;
+  const allowFaces=!!(library&&data.canMaintainFaces&&current?.costRule&&current.costRuleVersion&&!current.facePriceIssue);
   const memory=useRef(resume);
   const grid=useRef<HTMLDivElement>(null);
-  const catalog=useMemo(()=>data.items.map(p=>describe(p,info,scope)).sort((a,b)=>
-    (hidden||byCode?0:Number(b.p.price!==null)-Number(a.p.price!==null)) ||
+  const catalog=useMemo(()=>data.items.map(p=>describe(p,info,scope,library)).sort((a,b)=>
+    (hidden||byCode?0:Number(b.price!==null)-Number(a.price!==null)) ||
     orderByCode.compare(a.p.code||a.name,b.p.code||b.name)||orderByCode.compare(a.spec,b.spec)),
-    [data.items,info,scope,hidden,byCode]);
+    [data.items,info,scope,hidden,byCode,library]);
+  const firstCategories=useMemo(()=>[...new Set(catalog.map(row=>row.firstCategory))].sort(orderByCode.compare),[catalog]);
   const categories=useMemo(()=>{
     const actual=data.items.map(categoryOf).filter(Boolean);
     return [...new Set([...info.categories.filter(c=>c.scope==="both"||c.scope===kind).map(c=>c.name),...actual])];
@@ -63,17 +74,21 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     return [p.id,{label:scopes.length?"已匹配":"未匹配",scopes}];
   })),[data.items,book,scope]);
   const extra=useMemo(()=>new Map(data.items.map(p=>[p.id,extraTrialModels(p,info,book?.directory)])),[data.items,info,book]);
-  const candidates=catalog.filter(r=>matches({...r,text:r.text+" "+trialLabel(extra.get(r.id)??[])},query,words)&&(!manage||
-    (!query.assembly||!book||verdicts.get(r.id)!.label===query.assembly))).map(r=>r.p);
-  const filters=query.progress.map(value=>({id:"progress/"+value,label:"完善状态",value}));
-  const manager=useMaterials(data,kind,JSON.stringify(query),filters,candidates,true,(p,f)=>coversTrial(extra.get(p.id)??[],info,f));
+  const candidates=catalog.filter(r=>{
+    if(!matches({...r,text:r.text+" "+trialLabel(extra.get(r.id)??[])},query,words))return false;
+    if(manage&&query.assembly&&book&&verdicts.get(r.id)!.label!==query.assembly)return false;
+    if(!query.progress.length)return true;
+    const states=listProgress(r,info,scope);
+    return query.progress.every(value=>states.some(s=>s===value));
+  }).map(r=>r.p);
+  const manager=useMaterials(data,kind,JSON.stringify(query),[],candidates,true,(p,f)=>coversTrial(extra.get(p.id)??[],info,f));
   const trialText=(p:PriceRecord)=>manager.batch?"":trialLabel(extra.get(p.id)??[]);
   const visible=new Set(manager.rows.filter(p=>inGroup(p,query.category)).map(p=>p.id));
   const entries=catalog.filter(row=>visible.has(row.id)).map(row=>({...row,assembly:verdicts.get(row.id)!.label}));
   const ordered=sortDataTableRows(entries,sort??null);
   const rows=ordered.map(r=>r.p);
   const ids=rows.map(r=>r.id);
-  const editableRows=rows.filter(editable);
+  const editableRows=ordered.filter(r=>!r.formula&&!r.reason&&editable(r.p)).map(r=>r.p);
   const picked=manager.selected.filter(k=>visible.has(k));
 
   function resetTop(){
@@ -97,7 +112,20 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   function common(row:Entry){
     return {row,info,manager,manage,open,preview:(p:PriceRecord)=>{show(p);mark(p.id);}};
   }
-  function rate(item:PriceRecord){
+  function inspect(item:PriceRecord,mode:Trial["mode"],origin:HTMLButtonElement){
+    if(hidden||manager.batch)return;
+    if(!item.costRule||!library){open(item,origin);return;}
+    mark(item.id);
+    setTrial({id:item.id,mode,origin});
+  }
+  function closeTrial(){
+    setManageFace(undefined);
+    setTrial(undefined);
+  }
+  function rate(row:Entry,mode:Trial["mode"]){
+    if(hidden)return null;
+    const item=row.p;
+    if(mode==="faces"||row.formula||row.reason)return <TrialAmount row={row} mode={mode} readOnly={manager.batch} show={inspect}/>;
     const index=editableRows.indexOf(item);
     return <Rate item={item} open={price===item.id} select={id=>{edit(id);if(id)mark(id);}} readOnly={manager.batch}
       next={index>=0?editableRows[index+1]:undefined} done={manager.notice}/>;
@@ -106,7 +134,11 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     if(scope!==memory.current.scope){resetTop();edit("");}
     const group=query.category;
     if(group&&group!==":pending"&&group!==":reference"&&!categories.includes(group))update({category:""});
-  },[categories,scope,query.category]);
+    if(query.firstCategory&&!firstCategories.includes(query.firstCategory))update({firstCategory:""});
+  },[categories,firstCategories,scope,query.category,query.firstCategory]);
+  useEffect(()=>{
+    if(trial&&(!library||(trial.id&&!current)))closeTrial();
+  },[current,library,trial]);
   useEffect(()=>{
     if(storage)try{localStorage.setItem(storage,JSON.stringify(layout));}catch{/* no persistent storage */}
   },[layout,storage]);
@@ -121,15 +153,21 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     if(price&&!priceVisible)edit("");
   },[price,priceVisible]);
 
-  const controls={manager,info,manage,hidden,kind,rows,query,update,layout,arrange,reset,categories,
+  const controls={manager,info,manage,hidden,kind,rows,query,update,layout,arrange,reset,categories,firstCategories,
+    tryCost:library?.rules.length&&library.materials.length?(origin:HTMLButtonElement)=>setTrial({mode:"cost",origin}):undefined,
     order:sort?"":byCode?"code":"priced",orderBy:(code:boolean)=>{resetTop();sortBy(undefined);setByCode(code);resetSort(n=>n+1);},
     canMaintain:!!data.canMaintain&&!hidden,list,showList:(on:boolean)=>{resetTop();edit("");showList(on);}};
   const columns:DataColumn<Entry>[]=[{key:"name",label:"物料名称 / 型号",render:(_,row)=>
     <Identity {...common(row)} code={!layout.hidden.includes("code")}
       selected={manager.batch?picked.includes(row.id):last===row.id}/>}];
   if(!layout.hidden.includes("spec"))columns.push({key:"spec",label:"规格 / 材质",render:(_,r)=>
-    <span className="pc-spec" title={r.p.specification}>{r.spec||"—"}</span>});
-  if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:"单价",numeric:true,render:(_,r)=>rate(r.p)});
+    <span className="pc-spec" title={[r.p.specification,r.p.material,r.p.firstCategory].filter(Boolean).join(" · ")}>
+      {r.spec||r.p.material||"—"}{r.p.firstCategory&&<small>{r.firstCategory}</small>}
+    </span>});
+  if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:costLabel(kind),numeric:true,render:(_,r)=>
+    <><small className="pc-money-caption">{costLabel(kind)}</small>{rate(r,"cost")}</>});
+  if(!hidden&&!layout.hidden.includes("face"))columns.push({key:"face",label:"面价",numeric:true,render:(_,r)=>
+    <><small className="pc-money-caption">面价</small>{rate(r,"faces")}</>});
   function badge(p:PriceRecord,clickable:boolean){
     const value=verdicts.get(p.id)!;
     if(!manage||layout.hidden.includes("assembly"))return null;
@@ -160,7 +198,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
           <SearchX/><strong>{data.items.length?"没有符合条件的物料":"暂无物料档案"}</strong>
           {!!data.items.length&&<Button size="sm" variant="secondary" onClick={reset}>清空筛选</Button>}
         </div>:list?
-          <PriceTable key={columns.map(c=>c.key).join()+sortReset} rows={entries} columns={columns} layout={layout} arrange={arrange} pin={price}
+          <PriceTable key={columns.map(c=>c.key).join()+sortReset} rows={entries} columns={columns} layout={layout} arrange={arrange} pin={trial?.id||price}
             caption={priceLabels[kind]+"物料清单"} sort={sort} onSort={value=>{resetTop();sortBy(value);}}
             top={memory.current.scope===scope?memory.current.top:0} onScroll={top=>{memory.current.top=top;}}
             onOpen={(id,trigger)=>{
@@ -168,10 +206,17 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
               if(p)manager.batch?manager.toggle(id):open(p,trigger);
             }}/>:
           <div className="pc-scroll" ref={grid}><div className="price-grid" aria-label={priceLabels[kind]}>
-            {ordered.map(r=><GridCard key={r.id} {...common(r)} trial={trialText(r.p)} evidence={badge(r.p,true)} rate={hidden?null:rate(r.p)}/>)}
+            {ordered.map(r=><GridCard key={r.id} {...common(r)} trial={trialText(r.p)} evidence={badge(r.p,true)}
+              rate={rate(r,"cost")} face={rate(r,"faces")}/>)}
           </div></div>}
       </div>
     </div>
     <Preview item={preview} close={()=>show(undefined)}/>
+    {library&&trial&&(!trial.id||current)&&<MaterialCostTrial library={library} item={current} initial={current?.costRule}
+      mode={trial.mode} origin={trial.origin} close={closeTrial}
+      onManage={allowFaces?(price,seed)=>setManageFace({price,seed}):undefined}/>}
+    {allowFaces&&current&&library&&manageFace&&<FacePriceManager item={current} library={library}
+      initial={manageFace.price} seed={manageFace.seed} close={()=>setManageFace(undefined)}
+      saved={()=>{setManageFace(undefined);data.refresh();}}/>}
   </section>;
 }

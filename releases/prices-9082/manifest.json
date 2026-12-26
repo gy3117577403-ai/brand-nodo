@@ -1,0 +1,37 @@
+{
+  "base": "3194b1319f7f59fc34f9281a850db0415c23ce10",
+  "files": {
+    "arc-segmented-control/dist/KNOWLEDGE-LICENSES.md": [
+      null,
+      "8ef74e0b1b1c738f861e9ac4142df034570735fd55dcc25e5941c21fb1042913"
+    ],
+    "arc-segmented-control/dist/knowledge.css": [
+      null,
+      "f139822f90f9197ae990d4c64495f0e4a2777486c209959e66e513c55594e3fd"
+    ],
+    "arc-segmented-control/dist/knowledge.js": [
+      null,
+      "06ecd35e7a4ccce0a584e66614fd0946cfae03f6096bf800ae7d513712d06576"
+    ],
+    "project-workbench.html": [
+      "0a664dacbb7851a7bf44c163dcc394693b2622712bfa70d67eb6c7a733f4e917",
+      "f41967d208550217a3d4faa1abcbcca7fa8399bc0aad8a7c0e6122c1b257ea31"
+    ],
+    "sales-workbench/project-workbench.html": [
+      "ea7276c4977b66036c20f86d5f596737fb37f67b072328e14783420d3b4611de",
+      "d53cc1a781c7dac78f3e2eef08c56cfa5b773290e2dd8d74ed900c0355d728cb"
+    ],
+    "server/material_face_prices.py": [
+      null,
+      "21f2264da699d61f86f65d0e095227694882d6885271f6bf20aeea9f3e0b2acb"
+    ],
+    "server/price_library.py": [
+      "942fc934991b211ede7070d91f779d1d95f4f4504df756a4f5663e2505c28a16",
+      "556c726bbc37ab17ee13c717b79a87c8b7927427ebc25cdfa347a47aaf97824a"
+    ],
+    "server/workbench.py": [
+      "52cfe69ad2fb3561ff12bc6b3a8b6f0c09308119002d568f6d556651e2a4a27d",
+      "20152ac66f9f152339e9a356d71d009079df7e738667e0e11a5015e94ed84595"
+    ]
+  }
+}

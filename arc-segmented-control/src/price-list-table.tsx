@@ -8,7 +8,7 @@ type Props = {
   caption:string;sort?:SortState;onSort:(state:SortState)=>void;top:number;pin:string;
   onScroll:(top:number)=>void;onOpen:(id:string,target:HTMLElement)=>void;
 };
-const portions:Record<string,number>={name:42,spec:22,price:9,cabinet:18,config:9,assembly:11};
+const portions:Record<string,number>={name:36,spec:21,price:10,face:10,cabinet:16,config:8,assembly:8};
 const clamp=(id:string,w:number)=>Math.min(520,Math.max(minimum[id],Math.round(w)));
 
 export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,pin,onScroll,onOpen}:Props) {
@@ -66,9 +66,9 @@ export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,
     <DirectoryTable rows={rows} columns={resolved} caption={caption}
       defaultSort={sort} onSortChange={onSort} top={top} pin={pin} onRestore={onScroll} />
     <div className="pc-rails">
-      {resolved.filter(c=>c.key!=="actions").map(({key:id,width})=>
+      {resolved.filter(c=>c.key!=="actions").map(({key:id,width,label})=>
         <span role="separator" aria-orientation="vertical" tabIndex={0} key={id} style={{left:edges[id]}}
-          aria-label={"调整"+columnNames[id]+"列宽"} title="拖动调整列宽，双击复位"
+          aria-label={"调整"+(id==="price"?label:columnNames[id])+"列宽"} title="拖动调整列宽，双击复位"
           aria-valuenow={Math.round(width)} aria-valuemin={minimum[id]} aria-valuemax={520}
           onPointerDown={e=>{
             if(e.button!==0)return;

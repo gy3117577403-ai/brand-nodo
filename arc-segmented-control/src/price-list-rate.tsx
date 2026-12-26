@@ -5,7 +5,40 @@ import Button from "./arc/button/button";
 import { amount, PriceRequestError, type PriceRecord } from "./price-library-api";
 import { notifyLibrary, persist, PriceTrail } from "./material-pricing";
 import { errorText, pricing, rateModes, titleOf, validPrice } from "./standard-config";
-import { editable } from "./price-list-data";
+import { costLabel, editable, type Entry } from "./price-list-data";
+import { validSale } from "./material-cost";
+
+type AmountProps={
+  row:Entry; mode:"cost"|"faces"; readOnly:boolean;
+  show:(p:PriceRecord,mode:"cost"|"faces",origin:HTMLButtonElement)=>void;
+};
+
+export function TrialAmount({row,mode,readOnly,show}:AmountProps){
+  const {p,formula,faceStatus}=row;
+  if(p.priceHidden)return null;
+  const cost=mode==="cost";
+  const value=cost?row.price:row.face;
+  const label=cost?costLabel(p.kind):"面价";
+  const hint=cost?row.reason:row.faceIssue;
+  const archive=cost?p.price:p.salesPrice;
+  const text=hint?(validSale(archive)?"原价 "+amount(archive):"待核对"):value===null?(cost?"待试算":faceStatus):amount(value);
+  const link=cost?(!formula?"查看档案":value===null?"按尺寸试算":"查看公式"):
+    formula||value!==null?"查看面价":hint?"查看档案":editable(p)?"维护面价":"查看档案";
+  const caption=!cost&&row.faceCount>1?"查看 "+row.faceCount+" 档":link;
+  const detail=hint?["待核",hint,text+" / "+p.unit].join(" · "):[label,text,p.unit].join(" · ");
+  if(p.selectable===false&&value===null&&!formula&&!hint)return <span className="pc-money">—</span>;
+  const content=<span className="pc-money">
+    {hint?<span className="pc-pending">{text}</span>:value===null?<span className="pc-missing">{text}</span>:
+      <span>{text}<small> / {p.unit}</small></span>}
+    {!readOnly&&<small className="pc-price-link">{hint&&validSale(archive)?"待核 · ":""}{caption}</small>}
+  </span>;
+  if(readOnly)return content;
+  return <button type="button" className="pc-rate pc-inspect-price" title={detail}
+    aria-label={[link,titleOf(p),label,detail].join(" · ")}
+    onClick={e=>{e.stopPropagation();show(p,mode,e.currentTarget);}}>
+    {content}
+  </button>;
+}
 
 type Props={item:PriceRecord;open:boolean;readOnly:boolean;select:(id:string)=>void;next?:PriceRecord;done:(message:string)=>void};
 export function Rate({item:p,open,readOnly,select,next,done}:Props) {
@@ -21,13 +54,13 @@ export function Rate({item:p,open,readOnly,select,next,done}:Props) {
   if(!canEdit)return content;
   return <Popover.Root open={open} onOpenChange={v=>{if(!busy)select(v?p.id:"");}}>
     <Popover.Trigger asChild>
-      <button ref={anchor} type="button" className="pc-rate" title="编辑单价" aria-label={"录入单价 "+titleOf(p)+" "+(p.price===null?"待定价":amount(p.price))}>
+      <button ref={anchor} type="button" className="pc-rate" title={"编辑"+costLabel(p.kind)} aria-label={"录入"+costLabel(p.kind)+" "+titleOf(p)+" "+(p.price===null?"待定价":amount(p.price))}>
         <Pencil size={12}/>{content}
       </button>
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content className="arc-workbench-theme md-fly pc-rate-panel" sideOffset={6} collisionPadding={12}
-        aria-label={"编辑单价 "+titleOf(p)} onCloseAutoFocus={e=>e.preventDefault()}
+        aria-label={"编辑"+costLabel(p.kind)+" "+titleOf(p)} onCloseAutoFocus={e=>e.preventDefault()}
         onOpenAutoFocus={e=>{
           e.preventDefault();
           anchor.current?.scrollIntoView({block:"nearest",inline:"nearest"});
@@ -81,7 +114,7 @@ function EditRate({item,busy,setBusy,next,finish}:{
       if(e.target===priceInput.current&&!note.trim()&&validPrice(value))noteInput.current?.focus();
       else void save(!!next);
     }}>
-      <label>单价（元/{original.unit}）
+      <label>{costLabel(original.kind)}（元/{original.unit}）
         <input ref={priceInput} value={value} maxLength={15} inputMode="decimal" placeholder="请输入单价" disabled={busy}
           onChange={e=>{setValue(e.target.value);warn("");}}/>
       </label>

@@ -6,7 +6,7 @@ import Tooltip from "./arc/tooltip/tooltip";
 import { Card } from "./arc/card/card";
 import { Thumbnail, GridPoster, posterKey, tint } from "./mount-directory-parts";
 import { Menu } from "./mount-directory-filters";
-import { targetName, type Entry } from "./price-list-data";
+import { costLabel, listProgress, targetName, type Entry } from "./price-list-data";
 import { Command, type Manager } from "./price-list-filters";
 import type { MaterialCatalog, PriceRecord } from "./price-library-api";
 import { titleOf } from "./standard-config";
@@ -92,19 +92,24 @@ export function Actions({row,manager:m,manage,open,preview,info}:RowProps&Detail
         <Command onClick={()=>m.edit("move",p)}><MoveRight/>{p.kind==="accessory"?"移至采购件库":"移至自制件库"}</Command>
         <Command onClick={()=>m.edit("history",p)}><History/>变更记录</Command>
       </>}
-      <MaterialProgress item={p} info={info} full/>
+      <MaterialProgress item={p} info={info} status={listProgress(row,info,m.filter)} full/>
     </Menu>
   </div>;
 }
 
-export function GridCard({row,manager:m,open,info,rate,evidence,trial}:RowProps&Detail&{rate:ReactNode;evidence?:ReactNode;trial?:string}){
+export function GridCard({row,manager:m,open,info,rate,face,evidence,trial}:RowProps&Detail&{rate:ReactNode;face:ReactNode;evidence?:ReactNode;trial?:string}){
   const {p}=row;
   return <Card className="price-card" title={p.name} description={[p.code,p.specification].filter(Boolean).join(" · ")}
     media={<div className="price-cover">
       <GridPoster key={posterKey(p)} item={p}/>
       {p.meshUrl&&<span className="price-3d-mark"><Box size={13}/>3D</span>}
     </div>}>
-    <div className="zone-card-row">{rate}{evidence}<MaterialProgress item={p} info={info}/></div>
+    {p.firstCategory&&<small className="pc-level">{p.firstCategory}</small>}
+    {(rate||face)&&<div className="pc-card-prices">
+      <div><small>{costLabel(p.kind)}</small>{rate}</div>
+      <div><small>面价</small>{face}</div>
+    </div>}
+    <div className="zone-card-row">{evidence}<MaterialProgress item={p} info={info} status={listProgress(row,info,m.filter)}/></div>
     <MaterialTags item={p} info={info}/>{trial&&<small className="ae-trial-scope">{trial}</small>}{m.badge(p)}
     <button type="button" className="price-card-target" aria-label={(m.batch?"选择 ":"查看 ")+[p.name,p.code,p.specification].join(" ")}
       aria-pressed={m.batch?m.selected.includes(p.id):undefined}

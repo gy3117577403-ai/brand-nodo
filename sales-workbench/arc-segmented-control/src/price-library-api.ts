@@ -54,6 +54,7 @@ export type PriceRecord = {
   unit: string;
   measure: string;
   salesPrice?: string | null;
+  facePriceIssue?: string;
   price: string | null;
   basis: PriceBasis;
   note: string;

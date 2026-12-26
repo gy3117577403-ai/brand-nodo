@@ -1,0 +1,122 @@
+/* The editor opens over the specification viewer. Keep the underlying inputs visible but inactive. */
+body>div[data-state]:has(+ .fp-manager[role=dialog]) {
+  z-index: 260;
+  backdrop-filter: blur(3px);
+  background: color-mix(in srgb, black 26%, transparent);
+}
+.price-modal.fp-manager {
+  z-index: 261;
+  --control-height-md: 38px;
+  --control-height-sm: 32px;
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --surface-muted: var(--controls);
+  --text-sm: 14px;
+  --space-6: 17px;
+  --text-lg: 18px;
+  width: min(700px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 96px 68px;
+}
+.fp-manager>div:first-child {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--raised);
+  padding-block: 13px;
+}
+.fp-manager>div:last-child { padding-block: 13px 0; }
+.fp-manager :is(button, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.fp-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fp-body * { box-sizing: border-box; }
+.fp-body>p { margin: 0; color: var(--secondary); font-size: 13px; line-height: 1.55; }
+.fp-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%,142px), 1fr));
+  gap: 12px 10px;
+}
+.fp-fields>div { min-width: 0; }
+.fp-fields input[readonly] { background-color: var(--controls); color: var(--secondary); }
+.fp-sheet { display: grid; gap: 7px; font-weight: 530; }
+.fp-sheet textarea {
+  width: 100%;
+  min-height: 76px;
+  max-height: 32dvh;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong, var(--edge));
+  background: var(--surface);
+  border-radius: 9px;
+  color: var(--text);
+  font: 400 14px/1.55 ui-monospace, Consolas, monospace;
+  tab-size: 10;
+  white-space: pre;
+  overflow: auto;
+  resize: vertical;
+}
+.fp-summary,.fp-footer,.fp-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.fp-summary { justify-content: space-between; font-size: 13px; }
+.fp-summary>span:last-child { color: var(--secondary); }
+.fp-scroll {
+  max-height: clamp(148px, 33dvh, 380px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.fp-scroll table {
+  width: 100%;
+  border-spacing: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: start;
+}
+.fp-scroll :is(th,td) { text-align: left; padding: 8px 10px; vertical-align: middle; }
+.fp-scroll th { position: sticky; top: 0; background: var(--controls); font-weight: 550; z-index: 1; }
+.fp-scroll td { border-top: 1px solid var(--edge); }
+.fp-scroll tr:first-child td { border-top: 0; }
+.fp-scroll :is(td,th):nth-last-child(2),
+.fp-scroll :is(td,th):nth-last-child(3):nth-child(3) { text-align: right; }
+.fp-scroll :is(td,th):last-child { width: 21%; }
+.fp-scroll small { display: block; font-size: 12px; color: var(--secondary); }
+.fp-scroll tr[data-error] td:last-child { color: var(--danger); }
+.fp-body>p.fp-warn,.fp-alert {
+  border-radius: 8px;
+  padding: 9px 11px;
+  color: var(--danger);
+  background: color-mix(in srgb,var(--danger) 7%,var(--raised));
+  font-size: 13px;
+}
+.fp-alert>span { flex: 1 1 180px; min-width: 0; }
+.fp-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  justify-content: flex-end;
+  padding-block: 12px;
+  border-top: 1px solid var(--edge);
+  background: var(--raised);
+}
+.fp-footer>strong { margin-inline-end: auto; font-weight: 550; }
+@media (max-width: 580px) {
+  .price-modal.fp-manager { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); --space-6: 12px; }
+  .fp-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fp-fields>div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .fp-fields input,.fp-sheet textarea { font-size: 16px; }
+  .fp-scroll table { font-size: 12px; }
+  .fp-scroll :is(th,td) { padding: 7px 4px; }
+  .fp-scroll th { font-size: 12px; }
+  .fp-footer>strong { width: 100%; }
+  .fp-footer>button { min-height: 40px; }
+}
+@media (max-height: 500px) {
+  .fp-manager>div:first-child { position: static; }
+  .price-modal.fp-manager { scroll-padding-block-start: 12px; }
+}

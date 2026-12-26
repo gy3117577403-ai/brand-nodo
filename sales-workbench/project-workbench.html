@@ -2263,6 +2263,8 @@
   <script src="/order-fulfillment.js?v=production-quantities"></script>
   <script src="/order-work.js?v=delivery-commitments"></script>
   <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-three-1"></script>
+  <link id="knowledge-styles" rel="stylesheet" media="not all" href="/sales-workbench/arc-segmented-control/dist/knowledge.css?v=price-list-1">
+  <script src="/sales-workbench/arc-segmented-control/dist/knowledge.js?v=price-list-1"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
   <script src="/sales-workbench/workbench-sales.js?v=quote-three-1"></script>
@@ -7287,7 +7289,7 @@
         viewLink("板料价格", "quote", { view: "prices", library: "sheet" }),
         viewLink("喷涂价格", "quote", { view: "prices", library: "coating" }),
         viewLink("包装价格", "quote", { view: "prices", library: "packaging" }),
-        viewLink("面价库", "quote", { view: "prices", library: "quotes" })
+        viewLink("柜体面价", "quote", { view: "prices", library: "quotes" })
       ],
       eng: [
         viewLink("全部任务", "overview", { role: "eng", scope: "all" }),
@@ -7820,8 +7822,9 @@
           { render: fulfillment.shipmentTemplate, print: fulfillment.printShipment });
       } else if (onPrices) {
         document.title = "价格库 · NODO";
-        renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, library =>
-          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library }))), Boolean(salesWorkbench));
+        renderPrices ??= window.NodoKnowledge.mountPriceLibrary(priceView.page, library =>
+          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library }))),
+          Boolean(salesWorkbench), workspaceAccount?.role === "admin");
       } else if (onCustomers) {
         document.title = "客户档案 · NODO";
         renderCustomers ??= window.WorkbenchArcScope.mountCustomerDirectory(customerView.page, {
@@ -7982,7 +7985,8 @@
       if (openNewQuote) salesWorkbench.openCreate();
       if (openNewOrder) void salesWorkbench.openNewOrder();
       if (openNewContract) renderContractAction.openContract();
-      renderPrices?.(onPrices, route.get("library"));
+      byId("knowledge-styles").media = onPrices ? "all" : "not all";
+      renderPrices?.(onPrices, route);
       renderTemplates?.(onTemplates, route.get("template"), route.get("preview") === "1", invoiceLibrary);
       showDestination(route);
       syncWorkspaceNavigation();

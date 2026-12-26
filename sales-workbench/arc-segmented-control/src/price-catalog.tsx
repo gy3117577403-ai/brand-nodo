@@ -3,7 +3,6 @@ import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
 import { QuickPrice } from "./material-pricing";
-import { MaterialCatalogView } from "./price-material-list";
 import { recent } from "./workspace-snapshot";
 import { addFilter, MaterialProgress, statusFilter } from "./material-zone-controls";
 import { createPortal } from "react-dom";
@@ -109,15 +108,8 @@ export function UnitPrice({ item }: { item: { price: string | null; unit: string
   </span>;
 }
 
-export function PriceCatalog(props: CatalogProps) {
-  if (isModelKind(props.kind) && !props.data.picking && props.toolbarHost !== undefined &&
-      !props.toolbarAction && !props.renderItemControl) {
-    return <MaterialCatalogView {...props} kind={props.kind} />;
-  }
-  return <OriginalCatalog {...props} />;
-}
-
-function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAction, renderItemControl }: CatalogProps) {
+// 报价选料沿用原目录。工作台价格列表由独立的 NodoKnowledge 入口加载。
+export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAction, renderItemControl }: CatalogProps) {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<FilterChip[]>([]);
   const [mode, setMode] = useState<"grid" | "list">("grid");
