@@ -1,11 +1,11 @@
 import type { CabinetDraft, CabinetPart } from "./engineering-api";
 import type { PriceRecord, MaterialCatalog, ModelKind } from "./price-library-api";
 import type { BomRow, Sheet } from "./bom-data";
-import {pointCount} from "./door-lock-policy";
+import {permitsLockSelection,pointCount} from "./door-lock-policy";
 import { purchaseEntries, purchaseLimits } from "./purchase-selection";
 import { compareProposal } from "./material-category-proposal";
 import { hardware } from "./assembly-layout";
-import { eligible, getSpec, ruleKey, type Spec } from "./fitting-layout";
+import { eligible, getSpec, isAE, ruleKey, type Spec } from "./fitting-layout";
 import { rails, zone, insideModel } from "./interior-layout";
 import { innerAvailable, inner, innerCodes, innerModel } from "./inner-door-layout";
 import {plinthModel} from "./base-windows";
@@ -120,7 +120,7 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
 export function cabinetEntries(records:PriceRecord[], info:MaterialCatalog, d:CabinetDraft, replacing?:string,
   kind:ModelKind="accessory",sheet?:Sheet, mount?:ProjectMount, wallRule?:import("./fixing-layout").WallRule) {
   const spec=cabinetSpec(d);
-  const source=records.filter(p=>p.kind===kind);
+  const source=records.filter(p=>p.kind===kind&&(!isAE(d.model)||permitsLockSelection(p)));
   const rule=kind==="accessory"?projectRoof(d,mount):undefined;
   const roofs=source.filter(p=>p.code===weld);
   // Match the diagram by its full signature, never by an ambiguous name or code.

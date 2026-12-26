@@ -1343,6 +1343,7 @@ def copy_product(db, qid, line, data):
     seed = line_seed({**line, "originLineKey": None}, line["number"] + 1)
     source = data.get("fields", line["fields"])
     fields = selection_fields(db, qid, line, source)
+    quote_bom.check_new_use(fields)
     # Fork the server-validated snapshot. A copied line owns its own revision history.
     if sheet := fields.get("materialBom"):
         fields["materialBom"] = dict(sheet, document=key, revision=1, actor=quote_bom.actor_name(db), created=now())
@@ -3077,9 +3078,11 @@ class Handler(BaseHTTPRequestHandler):
             root, covers = self.catalog_assets, self.server.price_covers
             history = re.fullmatch(re.escape(base) + r"/([^/]+)/history", path)
             if read and path == base:
+                need(not (query.get("assemblyItem") and "picking" in query), "请单独查询历史物料。")
                 result = price_library.directory(
                     db, COMPANY, query.get("kind", ["accessory"])[0], role, root, covers, qid, lid,
-                    office=office, maintain=maintain, picking=picking,
+                    office=office, maintain=maintain, picking=picking, assembly=query.get("assembly") == ["1"],
+                    assembly_items=query.get("assemblyItem", ()),
                 )
                 if "materialCatalog" in result and not result.get("picking") and not scoped:
                     result["materialCatalog"]["preferenceKey"] = mount_reviews.digest([COMPANY, self.owner, role])[:24]

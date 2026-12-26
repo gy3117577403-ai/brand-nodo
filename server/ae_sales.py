@@ -10,6 +10,7 @@ import ae_structure
 import ae_wall
 import ae_rails
 import ae_inner_door
+import material_standards as standards
 import mount_editions
 from workspace_common import need
 
@@ -67,7 +68,8 @@ def selection(items, db, company, spec, book, lift):
     for key, item in items.items():
         match = active.get(key)
         code = item["code"]
-        item["aePick"] = bool(match and not match.get("linked") and match["version"] == item.get("version"))
+        item["aePick"] = bool(match and not match.get("linked") and match["version"] == item.get("version")
+                              and not standards.unapproved_lock(item))
         if not item["aePick"]:
             continue
         value = match.get("quick", {}).get(scope, {}).get("value")
@@ -112,6 +114,33 @@ def selection(items, db, company, spec, book, lift):
             n = sum(0 if end == "none" else 1 if end in ("top", "bottom") else 2
                     for end in (value.split(":") if value and ":" in value else [value] * count))
         item["assemblyCount"] = n
+
+
+def check_locks(sheet, previous):
+    """Compare the resolved quote to its own frozen line, including template and kit imports."""
+    if (not previous or previous["units"] != sheet["units"]
+            or any(previous["spec"].get(k) != sheet["spec"].get(k) for k in ("model", "hinge", "material"))):
+        previous = {}
+
+    def identity(r):
+        return r["path"], r["code"], r.get("modelCode"), r.get("modelVersion")
+
+    retained = {identity(r): r["perUnit"] for r in previous.get("rows", ()) if standards.unapproved_lock(r)}
+    for row in sheet["rows"]:
+        if standards.unapproved_lock(row):
+            need(row["perUnit"] == retained.get(identity(row)), standards.LOCK_SELECTION_ERROR, 409)
+
+    # A drawing lock can be selected through a panel setting without any price row.
+    def panel_lock(edit):
+        core = edit.get("settings", {}).get("fixing", {}).get("structure", {})
+        return core.get("panels", {}).get("lock", {})
+
+    for slot, edit in sheet.get("edits", {}).items():
+        if edit["type"] == "linkage":
+            lock = panel_lock(edit)
+            need(standards.approved_lock_mode(lock.get("kind"))
+                 or lock == panel_lock(previous.get("edits", {}).get(slot, {})),
+                 standards.LOCK_SELECTION_ERROR, 409)
 
 
 def bind(sheet, items):

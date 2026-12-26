@@ -103,7 +103,9 @@ export function sections(rows: BomRow[]) {
   return new Map([...groups].sort(([a],[b])=>order.indexOf(a)-order.indexOf(b)));
 }
 import {outfitKind} from "./outfit-layout";
+import {permitsLockSelection} from "./door-lock-policy";
 export function candidate(item: PriceRecord, spec: Cabinet, info: MaterialCatalog) {
+  if((spec.model==="AE-101"||spec.model==="AE-202")&&!permitsLockSelection(item))return false;
   if(item.aePick===false)return false;
   if(item.aePick===undefined&&spec.model==="AE-202"){
     const kind=outfitKind(item.code);

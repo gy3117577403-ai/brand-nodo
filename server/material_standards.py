@@ -52,6 +52,32 @@ LOCK_POLICY = AE["doorLocks"]
 STOCK_LOCKS = frozenset(code for code, group in GROUPS.items() if group == "门锁")
 DOOR_LOCKS = STOCK_LOCKS | catalog.fittings.TRIAL_LOCKS.keys()
 
+# Business approval is independent of preview geometry, matching and machining.
+# Only the two approved families and their existing material variants are selectable.
+APPROVED_LOCKS = {"30102000002": ("JN-MS813-ZINC", "JN-MS813-STAINLESS"),
+                  "30104000002": ("JN-MS821-PLASTIC", "JN-MS821-STAINLESS")}
+LOCK_SELECTION_ERROR = "该门锁尚未确认选用，请选择 MS813 或 MS821，或移除门锁。"
+
+
+def approved_lock_mode(kind):
+    return kind in (None, "stock", "none", "MS813", "MS821")
+
+
+def unapproved_lock(item):
+    """Check catalogue identities, not the name or a client-supplied match flag."""
+    code, model = item.get("code", ""), item.get("modelCode", "")
+    fitting = item.get("fitting") or {}
+    standard = item.get("standard")
+    rules = standard.get("rules", ()) if isinstance(standard, dict) else ()
+    if fitting.get("trialLock"):
+        return True
+    if code in APPROVED_LOCKS:
+        # A price-only record can have the approved article code but no mesh.
+        return bool(model and model not in APPROVED_LOCKS[code])
+    return (code in DOOR_LOCKS or fitting.get("template") == "lock" or item.get("group") == "门锁"
+            or any((value or "").upper().startswith("JN-MS") for value in (code, model))
+            or any(rule.get("group") == "门锁" for rule in rules))
+
 
 def policy_rows():
     # The rule editor and sales BOM evaluate cabinet height. Translate the

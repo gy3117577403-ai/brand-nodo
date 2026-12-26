@@ -1,11 +1,11 @@
 import type { AssemblyAction,AssemblyOptions,CabinetDraft } from "./engineering-api";
 import type {BomRow,Sheet} from "./bom-data";
 import {defaultFixing} from "./fixing-layout";
-import {defaults,stock,switchesLock,withLock,type LockKind} from "./panel-layout";
+import {defaults,stock,switchesLock,withLock} from "./panel-layout";
 import {getSpec} from "./fitting-layout";
 import {followerFamilies} from "./ae-linkage";
 import {inner,innerCodes} from "./inner-door-layout";
-import {trialCode} from "./door-lock-policy";
+import {confirmedLockKind,confirmedLocks,permitsLockSelection,trialCode,type LockChoiceKind} from "./door-lock-policy";
 import {outfitCodes} from "./outfit-layout";
 import {syncPlinth} from "./base-windows";
 
@@ -14,7 +14,7 @@ export type CabinetEditor={
   project:string; draft?:CabinetDraft; apply:(patch:Partial<CabinetDraft>)=>void;
   replace:(id:string,restore?:boolean)=>void; startEdit?:()=>void; undo?:()=>void;
 };
-export const isLock=(code:string)=>["30102000002","30104000002"].includes(code);
+export const isLock=(code:string)=>code===confirmedLocks.MS813.code||code===confirmedLocks.MS821.code;
 const lockFollowers=new Set(followerFamilies.filter(f=>isLock(f.code)).flatMap(f=>f.slots.map(s=>s.code)));
 export const lockSet=(code:string)=>isLock(code)||trialCode(code)||lockFollowers.has(code);
 export const rootsOf=(s:Sheet)=>s.rows.filter(r=>!r.depth);
@@ -49,7 +49,10 @@ const fittedLock=(s:Sheet)=>{
   const code=rootsOf(s).find(r=>isLock(r.code))?.code;
   return code==="30102000002"?"MS813":code==="30104000002"?"MS821":s.lockPlan?.[0]?.kind;
 };
-export function lockPatch(s:Sheet,d:CabinetDraft,kind:LockKind,count=1,omit?:string,article?:import("./price-library-api").PriceRecord):Partial<CabinetDraft>{
+export function lockPatch(s:Sheet,d:CabinetDraft,kind:LockChoiceKind,count=1,omit?:string,article?:import("./price-library-api").PriceRecord):Partial<CabinetDraft>{
+  if(kind!=="stock"&&kind!=="none"&&(!confirmedLockKind(kind)||article&&
+    (confirmedLocks[kind].code!==article.code||!permitsLockSelection(article))))
+    throw Error("该门锁尚未确认，请重新选择。");
   const spec=getSpec({model:s.spec.model,dimensions:s.spec,doorHinge:s.spec.hinge,structure:s.structurePlan});
   const core=s.structurePlan!.config;
   const panels=withLock(spec,core.panels??defaults,omit?undefined:fittedLock(s),kind==="stock"?defaults.lock:stock(spec,kind,count));

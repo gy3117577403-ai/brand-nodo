@@ -84,6 +84,108 @@ class QuoteBomTests(unittest.TestCase):
         key = next(r["id"] for r in self.preview()["rows"] if r["group"] == "门锁")
         return dict(type="group", id=key, reason="不配门锁")
 
+    def trial_lock(self):
+        from test_ae_lockcuts import enable_models
+        with self.db:
+            enable_models(self.db)
+            item = prices.find(self.db, COMPANY, D)
+            code = "JN-MS705-1-STEEL"
+            meta = dict(json.loads(item["metadata"]), code=code, modelCode=code, version=1, mesh=True,
+                        asset="test-lock", name="MS705-1")
+            self.db.execute("UPDATE price_catalog SET metadata=? WHERE id=?", (json.dumps(meta), D))
+        return dict(id=D, revision=item["revision"], perUnit=1)
+
+    def test_only_original_line_can_read_its_trial_lock_outside_picker(self):
+        self.trial_lock()
+
+        def read(role="engineering", scoped=False, **options):
+            page = prices.directory(self.db, COMPANY, "auxiliary", role, None, None,
+                                    QUOTE if scoped else None, LID if scoped else None, **options)
+            return {item["id"]: item for item in page["items"]}
+
+        managed = read()
+        self.assertIn(D, managed)
+        self.assertEqual(set(read(assembly=True)), set(managed) - {D})
+        self.assertNotIn(D, read(picking={"model": "AE-101"}))
+        self.assertEqual(set(read(assembly_items=[D])), {D})
+        with self.assertRaises(Problem):
+            read("sales", assembly_items=[D])
+        with self.assertRaises(Problem):
+            read(assembly=True, assembly_items=[D])
+        with self.assertRaisesRegex(Problem, "本条报价"):
+            read("sales", scoped=True, assembly_items=[D])
+        for saved in (dict(catalogParts={"auxiliary": [dict(id=D, code="JN-MS705-1-STEEL")]}),
+                      dict(materialBom={"rows": [dict(id=D, code="JN-MS705-1-STEEL")]})):
+            with self.db:
+                self.db.execute("UPDATE lines SET fields=? WHERE quote_id=? AND id=?",
+                                (json.dumps(dict(self.fields, **saved)), QUOTE, LID))
+            self.assertEqual(set(read("sales", scoped=True, assembly_items=[D])), {D})
+            hidden = read("sales", scoped=True, office=True, assembly_items=[D])[D]
+            self.assertTrue(hidden["priceHidden"])
+            self.assertIsNone(hidden["price"])
+            self.assertNotIn(D, read("sales", scoped=True, picking={"model": "AE-101"}))
+            with self.assertRaisesRegex(Problem, "本条报价"):
+                read("sales", scoped=True, assembly_items=[D, "auxiliary-rate-12"])
+
+    def test_only_approved_locks_in_quote_options_and_new_edits(self):
+        from test_ae_panels import choose
+        pick = self.trial_lock()
+        response = wb.preview_bom(self.db, QUOTE, LID, dict(revision=self.rev, fields=self.fields, options=True))
+        locks = {p["code"]: p["id"] for p in response["items"] if p["code"] in prices.standards.DOOR_LOCKS}
+        self.assertEqual(set(locks), {"30102000002", "30104000002"})
+        for steps in ([dict(type="add", id=D, qty=1)],
+                      [dict(type="replace", id=locks["30102000002"], target=D, qty=1)],
+                      [dict(type="add", id=A, qty=1), dict(type="assembly", id=A, mode="children",
+                                                          parts=[dict(id=D, qty=1)], fee="0")],
+                      [choose("MS713-C")]):
+            with self.subTest(steps=steps), self.assertRaisesRegex(Problem, "门锁尚未确认"):
+                self.preview(steps)
+        for cabinet in (self.fields, {}, {"series": "AE"}, {"model": "AE_SINGLE"}):
+            with self.subTest(cabinet=cabinet), self.assertRaisesRegex(Problem, "门锁尚未确认"):
+                prices.quote_picks(self.db, COMPANY, dict(auxiliary=[pick]), {}, cabinet=cabinet)
+        original = dict(auxiliary=[dict(pick, code="JN-MS705-1-STEEL", version=1, name="MS705-1", measure="piece")])
+        self.assertEqual(prices.quote_picks(self.db, COMPANY, dict(auxiliary=[pick]), original,
+                                            cabinet=self.fields)["auxiliary"], original["auxiliary"])
+        with self.assertRaisesRegex(Problem, "门锁尚未确认"):
+            prices.quote_picks(self.db, COMPANY, dict(auxiliary=[dict(pick, perUnit=2)]), original, cabinet=self.fields)
+        line = self.line()
+        line["fields"] = dict(self.fields, bomEnabled=False, catalogParts=original)
+        with self.assertRaisesRegex(Problem, "门锁尚未确认"):
+            wb.selection_fields(self.db, QUOTE, line, dict(line["fields"], quantity="11"))
+        sheet = self.save([dict(type="add", id=locks["30104000002"], qty=1)])
+        self.assertTrue({"30104000002", "30199000155", "30199000156"} <= {r["code"] for r in sheet["rows"]})
+
+    def test_trial_lock_can_stay_on_its_frozen_line_but_not_transfer_from_template(self):
+        self.trial_lock()
+        spec, units = wb.quote_bom.dimensions(self.fields)
+        cmd = dict(document=str(uuid.uuid4()), revision=0, units=units,
+                   spec=spec, steps=[dict(type="add", id=D, qty=1)])
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            cmd["check"] = wb.material_bom.configure(self.db, COMPANY, self.db.owner, "销售", cmd, True, "t")["check"]
+            old = wb.material_bom.configure(self.db, COMPANY, self.db.owner, "销售", cmd, True, "t", True)
+        with self.assertRaisesRegex(Problem, "门锁尚未确认"):
+            self.preview(plan=dict(template=dict(document=cmd["document"], revision=1)))
+        line = self.line()
+        line["fields"] = dict(self.fields)
+        wb.quote_bom.project(line["fields"], old)
+        with self.assertRaisesRegex(Problem, "门锁尚未确认"):
+            wb.copy_product(self.db, QUOTE, line, {})
+        with self.assertRaisesRegex(Problem, "门锁尚未确认"):
+            wb.quote_bom.require_handoff(line["fields"])
+        result = wb.quote_bom.preview(self.db, COMPANY, QUOTE, line, self.fields, dict(options=True))
+        self.assertTrue(any(r["id"] == D for r in result["sheet"]["rows"]))
+        self.assertFalse(any(r["id"] == D for r in result["items"]))
+        increase = dict(steps=[dict(type="quantity", id=D, qty=2)])
+        with self.assertRaisesRegex(Problem, "门锁尚未确认"):
+            wb.quote_bom.compute(self.db, COMPANY, QUOTE, line, self.fields, increase)
+        with self.assertRaisesRegex(Problem, "门锁尚未确认"):
+            wb.quote_bom.compute(self.db, COMPANY, QUOTE, line, dict(self.fields, quantity="11"), {})
+        restored = wb.quote_bom.compute(self.db, COMPANY, QUOTE, line, self.fields, dict(steps=[dict(type="reset")]))
+        self.assertFalse(any(r["id"] == D for r in restored["rows"]))
+        wb.quote_bom.project(line["fields"], restored)
+        wb.quote_bom.require_handoff(line["fields"])
+
     def test_missing_and_reference_allowed_only_on_bom(self):
         sheet = self.save([self.cancel(), dict(type="add", id=D, qty=2)])
         self.assertEqual(sheet["missing"], 1)

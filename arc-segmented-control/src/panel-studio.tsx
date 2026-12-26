@@ -1,4 +1,5 @@
 import {braceStandard} from "./door-brace";
+import {confirmedLocks,permitsLockSelection,type LockChoiceKind} from "./door-lock-policy";
 import {avoidVent} from "./ae-smart";
 import {useRef,useState} from "react";
 import {AlertTriangle,Check,ChevronRight,Copy,Fan,FlipHorizontal2,KeyRound,PanelLeft,Plus,ScanLine,Trash2,Undo2} from "lucide-react";
@@ -15,7 +16,7 @@ import type {Draft,Sheet} from "./bom-data";
 import type {CabinetHole} from "./engineering-api";
 import {PanelStage} from "./panel-stage";
 import {defaults,drawings,duplicate,faceName,layout,mainFace,makeVent,pct,span,stock,switchesLock,withLock,ventPatch,
-  type PanelSettings,type LockKind,type Vent,type Face,type PanelPlan} from "./panel-layout";
+  type PanelSettings,type Vent,type Face,type PanelPlan} from "./panel-layout";
 import "./panel.css";
 
 export type ApplyPanels=(settings:LinkSettings,reselect:boolean)=>Promise<void>;
@@ -24,8 +25,7 @@ type Props={initialVent?:number;toBom?:OpenBom;spec:Spec;records:PriceRecord[];c
   resize:(s:Spec)=>void;onPanels?:ApplyPanels;technical?:(f:Fixing,reselect?:boolean,position?:boolean)=>void;manual?:CabinetHole[]};
 type Mode="whole"|"door"|"vent"|"holes";
 const modes:[Mode,string][]=[["whole","整柜"],["door","门板"],["vent","通风"],["holes","看孔"]];
-const types:[LockKind,string][]=[["stock","随清单"],["MS813","MS813 小方锁"],["MS821","MS821 大锁"],
-  ["MS705","MS705 · 图纸"],["MS713-C","MS713-C · 图纸"],["MS830","MS830 · 图纸"],["none","不装锁"]];
+const types:[LockChoiceKind,string][]=[["stock","随清单"],["MS813","MS813 小方锁"],["MS821","MS821 大锁"],["none","不装锁"]];
 const kits:[Vent["kit"],string][]=[["pair","组合"],["filter","滤网"],["fan","风机"]];
 
 const mmField=(title:string,n:number,set:(n:number)=>void,min=0,max=5000)=>
@@ -37,7 +37,9 @@ function previewLocks(s:Spec,c:PanelSettings,source:Sheet,records:PriceRecord[],
     return assembly.filter(m=>m.profile==="lock"||m.direction);
   const k=plan.lock.kind;
   if(k!=="MS813"&&k!=="MS821")return [];
-  const rec=records.find(r=>r.modelCode?.startsWith("JN-"+k+"-")&&r.modelCode.endsWith("-STAINLESS")===(source.spec.material==="stainless"));
+  const approved=confirmedLocks[k];
+  const model=source.spec.material==="stainless"?approved.stainless:approved.steel;
+  const rec=records.find(r=>r.code===approved.code&&r.modelCode===model&&permitsLockSelection(r));
   if(!rec?.fitting?.size)return [];
   const parts=plan.groups.filter(g=>g.id[0]==="l").map((g,i)=>{
     const rule={...initialRule("lock",s.model,rec.modelCode),cut:plan.lock.cut,x:plan.lock.edge,vertical:"ratio" as const,
@@ -220,10 +222,12 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
               </fieldset>:<fieldset disabled={!editable}>
                 <legend>{dual?"右侧主动门":"门板锁边"}</legend>
                 <select aria-label="锁具系列" value={cfg.lock.kind} onChange={e=>{
-                  const kind=e.target.value as LockKind;
+                  const kind=types.find(([k])=>k===e.target.value)?.[0];
+                  if(!kind)return;
                   const next=kind==="stock"?defaults.lock:stock(spec,kind);
                   edit(withLock(spec,cfg,lock.kind,kind==="MS813"||kind==="MS821"?{...next,followAssembly:true}:next));pick("l0");
-                }}>{types.map(([k,n])=><option key={k} value={k}>{k==="stock"?"随清单"+(cfg.lock.kind==="stock"?" · "+summary:""):n}</option>)}</select>
+                }}>{cfg.lock.kind in drawings.templates&&<option disabled value={cfg.lock.kind}>{cfg.lock.kind} · 历史图纸</option>}
+                  {types.map(([k,n])=><option key={k} value={k}>{k==="stock"?"随清单"+(cfg.lock.kind==="stock"?" · "+summary:""):n}</option>)}</select>
                 {changedSeries&&switchesLock(source.lockPlan?.[0]?.kind,lock.kind)&&
                   <small>弯角件边距随新锁型调整</small>}
                 {lock.kind!=="none"&&<>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { loadPrices, assetUrl, modelKinds, type ModelContext, type PriceRecord } from "./price-library-api";
+import { loadAssemblyPrices, loadPrices, assetUrl, modelKinds, type ModelContext, type PriceRecord } from "./price-library-api";
+import { installedTrialIds } from "./door-lock-policy";
 import { kindOf, lockFit } from "./lock-pattern";
-import { archivedModel, baseRule, eligible, overlaps, pose, ruleKey, type Spec, type Mount, type TrialItem, type Rules, type MeshData } from "./fitting-layout";
+import { archivedModel, baseRule, eligible, isAE, overlaps, pose, ruleKey, type Spec, type Mount, type TrialItem, type Rules, type MeshData } from "./fitting-layout";
 import { sizeOf } from "./fitting-geometry";
 import { onSnapshotClear } from "./workspace-snapshot";
 
@@ -15,22 +16,24 @@ export const fittingCandidate=(m:PriceRecord)=>m.fitting && m.meshUrl && (m.appl
 
 // Keep the server's model metadata for diagnostics and for already installed
 // project parts. The candidate list is still filtered for normal selection.
-export async function loadModelCatalog(context:ModelContext|undefined,signal:AbortSignal) {
-  const lists=await Promise.all(modelKinds.map(kind=>loadPrices(kind,context,signal)));
+export async function loadModelCatalog(context:ModelContext|undefined,signal:AbortSignal,installed:string[]=[]) {
+  const lists=await Promise.all(modelKinds.map(kind=>isAE(context?.model)
+    ?loadAssemblyPrices(kind,signal,installed,context):loadPrices(kind,context,signal)));
   return lists.flatMap(list=>list.items);
 }
 
-export function useFittingData(context?:ModelContext,enabled=true,scope:"picker"|"project"="picker") {
+export function useFittingData(context?:ModelContext,enabled=true,scope:"picker"|"project"="picker",items?:readonly {id:string;code?:string}[]) {
   const [records,setRecords] = useState<PriceRecord[]>([]);
   const [status,setStatus] = useState("正在加载物料…");
-  const key = JSON.stringify(context);
+  const key = JSON.stringify({context,installed:installedTrialIds(items)});
   const [loadedKey,loaded]=useState<string>();
   useEffect(() => {
     if(!enabled)return;
     const controller = new AbortController();
     loaded(undefined);
     setStatus("正在加载物料…");
-    loadModelCatalog(key && JSON.parse(key),controller.signal)
+    const input=JSON.parse(key);
+    loadModelCatalog(input.context,controller.signal,input.installed)
       .then(catalog => {
         if (controller.signal.aborted) return;
         const next = scope==="project" ? catalog : catalog.filter(fittingCandidate);

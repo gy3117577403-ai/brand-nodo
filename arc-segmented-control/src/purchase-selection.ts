@@ -1,6 +1,6 @@
 import {setBraces} from "./assembly-relations";
 import {defaultSettings,hands,liftAvailable,liftRule,presetLift,controlId,stayEnds,setStayEnd,type Leaf,type StayEnd} from "./control-layout";
-import {getSpec} from "./fitting-layout";
+import {getSpec,isAE} from "./fitting-layout";
 import {trialFixings} from "./fixing-layout";
 import {tubeId} from "./assembly-structure";
 import type {TubeLength,HingePlan,HingeSettings} from "./hinge-layout";
@@ -12,7 +12,7 @@ import {editRow, isLock, lockMode, lockPatch, lockSet, rootsOf} from "./assembly
 import {lockOptions,type LockOption} from "./assembly-locks";
 import {hardware} from "./assembly-layout";
 import {eyeCode} from "./fixing-layout";
-import {trialCode} from "./door-lock-policy";
+import {permitsLockSelection,trialCode} from "./door-lock-policy";
 import {isRoof} from "./outfit-layout";
 
 const hinge="30209000001", tube="30209000002", seal="30215000004";
@@ -151,10 +151,6 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
       e.state="随件配套";
       e.required=large;
       e.reason="由 MS821 大锁带入上、下锁杆，不能单独添加。";
-    }else if(p.fitting?.trialLock){
-      e.swap=!!lock||explicitLock;
-      e.hint=lock?"替换 "+lock.name:"门锁定位";
-      e.reason="仅试装定位，移出原锁及配套锁杆，不生成门板孔。";
     }else if(isLock(p.code)){
       if(!sheet.structurePlan || !variants.some(v=>v.article?.id===p.id)){
         e.state="待配置";
@@ -187,20 +183,13 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
   return entries;
 }
 
-export function trialLockPatch(d:CabinetDraft,sheet:Sheet,p:PriceRecord){
-  const patch=lockPatch(sheet,d,"stock");
-  const item:CabinetPart={id:p.id,kind:"auxiliary",code:p.code,name:p.name,version:p.version,unit:p.unit,
-    specification:p.specification,perUnit:1,origin:"engineering",state:"draft",partId:null,note:""};
-  return {...patch,parts:[...patch.parts!,item]};
-}
-
 export function lockVariantPatch(d:CabinetDraft,sheet:Sheet,variant:LockOption){
-  if(variant.kind==="trial")return variant.article&&trialLockPatch(d,sheet,variant.article);
   return lockPatch(sheet,d,variant.kind,variant.count,undefined,variant.article);
 }
 
 export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quantity:number,replaceId?:string,length:TubeLength|"auto"=25,liftSide:LiftSide="both",stayPoints?:string[]):Partial<CabinetDraft>{
   const {p,row}=entry;
+  if(isAE(d.model)&&!permitsLockSelection(p))throw Error("该门锁尚未确认，请重新选择。");
   const {min,max,step}=purchaseLimits(p,sheet);
   if(p.code===liftRule.code){
     const r=sheet.liftRule,fix=d.fixingSettings??trialFixings(),core=fix.structure??sheet.structurePlan?.config;
@@ -242,7 +231,6 @@ export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quan
     return lockPatch(sheet,d,p.code===small?"MS813":"MS821",quantity,undefined,p);
   }
   if(row)return editRow(d,row,{type:"quantity",id:row.id,qty:quantity});
-  if(p.fitting?.trialLock)return trialLockPatch(d,sheet,p);
   const item:CabinetPart={id:p.id,kind:p.kind,code:p.code,name:p.name,version:p.version,unit:p.unit,
     specification:p.specification,perUnit:quantity,origin:"engineering",state:"draft",partId:null,note:""};
   if(replaceId&&!d.parts.some(i=>i.id===replaceId&&i.kind==="auxiliary"))

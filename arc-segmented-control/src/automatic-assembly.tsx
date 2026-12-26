@@ -62,7 +62,7 @@ type Props = {
 };
 
 export function AutomaticAssembly({context,...props}:Props & {context?:ModelContext}) {
-  const {records,status}=useFittingData({...context,model:props.sheet.spec.model});
+  const {records,status}=useFittingData({...context,model:props.sheet.spec.model},true,"picker",props.sheet.rows);
   return <AssemblyScene {...props} records={records} status={status}/>;
 }
 

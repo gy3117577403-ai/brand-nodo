@@ -405,7 +405,7 @@ export function AssemblyList(p:Props){
   }
 
   const edits=entry?editActions(entry).filter(a=>a.label!=="更换锁型"):[];
-  const variants=mayEdit&&(entry?.lock||action?.type==="lock")?lockOptions(sheet,options,!!scope):[];
+  const variants=mayEdit&&(entry?.lock||action?.type==="lock")?lockOptions(sheet,options):[];
   const parent=entry&&parents.get(entry);
   const remove=!p.positioning&&edits.find(e=>e.danger);
   useEffect(()=>{

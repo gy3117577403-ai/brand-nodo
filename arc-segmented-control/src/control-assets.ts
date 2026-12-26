@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {assetUrl,loadPrices,modelKinds} from "./price-library-api";
+import {assetUrl,loadAssemblyPrices,modelKinds} from "./price-library-api";
 import type {MeshData} from "./fitting-layout";
 import type {Library} from "./control-rig";
 import {rails} from "./interior-layout";
@@ -13,7 +13,7 @@ export function useControlAssets(active:boolean,railLengths="",legacy=false){
   useEffect(()=>{
     if(!active){loaded.current=empty;ready(empty);return;}
     const ctrl=new AbortController(),signal=ctrl.signal;
-    const catalog=Promise.all(modelKinds.map(kind=>loadPrices(kind,undefined,signal).catch(()=>null)));
+    const catalog=Promise.all(modelKinds.map(kind=>loadAssemblyPrices(kind,signal).catch(()=>null)));
     catalog.then(async data=>{
       if(signal.aborted)return;
       const choices=data.flatMap(d=>d?.items??[]);

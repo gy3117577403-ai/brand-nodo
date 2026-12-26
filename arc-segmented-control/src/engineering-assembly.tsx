@@ -88,7 +88,7 @@ export function EngineeringAssembly({stock,locateRequest,onSnapshot,live,retryLi
   // Draft model is already known. Fetch its eligible materials while resolving the
   // project BOM. Archived jobs still use the model on their own frozen revision.
   const model=sheet?.spec.model??draft?.model;
-  const {records:catalog,status}=useFittingData(model?{model}:undefined,!!model,"project");
+  const {records:catalog,status}=useFittingData(model?{model}:undefined,!!model,"project",sheet?.rows??draft?.parts);
   const preview=sheet || (draft && result?.project===project && result.sheet?.spec.model===draft.model ? result.sheet : undefined);
   const records=useMemo(()=>{
     // Secondary views can recalculate placements from these records. Include

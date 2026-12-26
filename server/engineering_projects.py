@@ -331,6 +331,16 @@ def sync_draft_lifting(db, row, value):
             value["parts"] = ae_fixings.ae_lifting.sync_parts(db, row["company"], value["parts"], depth)
 
 
+def lock_baseline(db, row, task, active):
+    if "draft" in row.keys() and row["draft"]:
+        return json.loads(row["draft"])
+    if active:
+        return json.loads(active["payload"])
+    if task is not None:
+        return dict(cabinet.cabinet_specs(task), parts=assembly.source_parts(db, task))
+    return {}
+
+
 def save_draft(db, row, task, data):
     expected = data.get("version")
     need(type(expected) is int and expected >= 0 and "value" in data, "草稿保存请求无效。")
@@ -345,6 +355,7 @@ def save_draft(db, row, task, data):
         return stored
     need(expected == stored["version"], "草稿已在别处更新，请重新载入后继续。", 409)
     if value is not None:
+        assembly.check_lock_selection(db, row["company"], value, lock_baseline(db, row, task, active))
         hole_import.check_sources(db, row["id"], value["holes"])
         hole_import.check_sources(db, row["id"], value.get("lastHoleRemoval", {}).get("holes", []))
         if draft_base == current:
@@ -617,6 +628,8 @@ def draft_inputs(db, row, task, active, draft):
     if task is None and draft["model"] in ("AE-101", "AE-202"):
         parts = ae_fixings.ae_lifting.sync_parts(db, row["company"], parts, dims["depth"])
     selected = assembly.selections(db, row, source_parts, previous, parts, saved_draft=True)
+    assembly.check_lock_selection(db, row["company"], dict(draft, parts=selected),
+                                  lock_baseline(db, row, task, active))
     if task is None and draft["model"] in ("AE-101", "AE-202"):
         import mount_adaptations
         same = orig.get("model") == specs["model"] and orig.get("doorHinge") == specs["doorHinge"]

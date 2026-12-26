@@ -599,6 +599,47 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual(len(out["structurePlan"]["controls"]["marks"]),6)
         self.assertEqual(self.project(key)["activeRevision"],1)
 
+    def test_lock_approval_uses_material_id_for_local_and_sales_drafts(self):
+        from test_quote_bom import library, prices, D
+        from test_ae_lockcuts import enable_models
+        from test_ae_panels import config
+        import engineering_assembly as assembly
+        from workspace_common import Problem
+
+        library(self.server.db_path)
+        code = "JN-MS705-1-STEEL"
+        with self.db:
+            enable_models(self.db)
+            item = prices.find(self.db, wb.COMPANY, D)
+            meta = dict(json.loads(item["metadata"]), code=code, modelCode=code, version=1,
+                        mesh=True, asset="trial", name="MS705-1")
+            self.db.execute("UPDATE price_catalog SET metadata=? WHERE id=?", (json.dumps(meta), D))
+        # Simulate a cached client sending an approved name with the trial item's ID.
+        part = dict(id=D, kind=item["kind"], code="30102000002", name="MS813", specification="普钢配置",
+                    version=1, perUnit=1, unit="件")
+        created = self.request("/model-projects", self.local_project())
+        for key, request in ((created["project"]["id"], created["workingDraft"]), (self.task, self.draft())):
+            draft = request["value"]
+            before = self.project(key)["workingDraft"]
+            for edit in (dict(parts=[part]),
+                         dict(assemblyOptions=dict(actions=[dict(type="replace", id="auxiliary-rate-12",
+                                                                target=D, qty=1)])),
+                         dict(fixingSettings=config("MS713-C", []))):
+                changed = dict(draft, **edit)
+                self.denied(409, lambda: self.project(key, "/draft", dict(request, value=changed)))
+                self.denied(409, lambda: self.project(key, "/assembly", changed))
+            self.assertEqual(self.project(key)["workingDraft"], before)
+        old = dict(created["workingDraft"]["value"], parts=[part])
+        check = lambda current, saved: assembly.check_lock_selection(self.db, wb.COMPANY, current, saved)
+        check(dict(old, reason="核对旧柜"), old)
+        check(dict(old, parts=[]), old)
+        for change in (dict(parts=[dict(part, perUnit=2)]), dict(parts=[dict(part, version=2)]),
+                       dict(model="AE-101", doorHinge="right"), dict(parts=[part, part])):
+            with self.assertRaises(Problem):
+                check(dict(old, **change), old)
+        with self.assertRaises(Problem):
+            check(old, dict(old, parts=[]))
+
     def test_panel_drawings_require_technical_review_and_preserve_unedited_revision(self):
         from test_quote_bom import library
         from test_ae_lockcuts import enable_models
@@ -609,6 +650,12 @@ class ModelProjectTest(unittest.TestCase):
             enable_models(self.db)
         from ae_panels import RULE
         draft["fixingSettings"]=config("MS830",[vent(2,"left")],edge=38,drive=RULE["transmission"])
+        self.denied(409,lambda:self.project(key,"/assembly",draft))
+        self.denied(409,lambda:self.project(key,"/draft",{**view["workingDraft"],"value":draft}))
+        # Only a pre-existing server-side draft may keep this drawing lock.
+        with self.db:
+            self.db.execute("UPDATE engineering_model_projects SET draft=?,draft_base=? WHERE id=?",
+                            (json.dumps(dict(draft, reason="历史图纸锁")),json.dumps(view["workingDraft"]["base"]),key))
         work=self.project(key,"/assembly",draft)["structurePlan"]["panels"]
         self.assertEqual(work["pending"],["MS830","9803 · 1"])
         self.assertEqual(work["drive"]["stroke"],12)
@@ -617,7 +664,13 @@ class ModelProjectTest(unittest.TestCase):
         old=self.project(key,"/bom",{"revision":1})
         self.assertFalse(old.get("structurePlan",{}).get("panels"))
         saved=self.project(key,"/draft",{**view["workingDraft"],"value":draft})
-        self.denied(422,lambda:self.project(key,"/generate",{"version":saved["version"]}))
+        # A model-only revision can defer pending holes. The review still must
+        # be outstanding, with no change to the existing approved revision.
+        pending=self.project(key,"/generate",{"version":saved["version"]})["saveDecision"]
+        self.assertEqual(pending["state"],"confirm")
+        self.assertEqual(self.project(key)["activeRevision"],1)
+        self.assertEqual(self.project(key,"/assembly",saved["value"])["structurePlan"]["panels"]["pending"],
+                         ["MS830","9803 · 1"])
         draft["fixingSettings"]["structure"]["panels"]["approved"]=work["check"]
         saved=self.project(key,"/draft",{**saved,"value":draft})
         checked=self.project(key,"/assembly",saved["value"])["structurePlan"]["panels"]

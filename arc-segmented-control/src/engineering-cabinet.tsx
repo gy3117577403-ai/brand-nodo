@@ -11,6 +11,7 @@ import {missingRecord,planAssembly} from "./assembly-layout";
 import {inspectCabinet} from "./cabinet-review";
 import type {PriceRecord} from "./price-library-api";
 import {loadModelCatalog} from "./fitting-data";
+import {installedTrialIds} from "./door-lock-policy";
 import type {Sheet} from "./bom-data";
 import {CutDialog} from "./ae-cut-dialog";
 import {liftingParts,trialFixings,wallCodes} from "./fixing-layout";
@@ -937,7 +938,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   useEffect(()=>{
     if(!holeMode||!visibleDraft||library.current.length)return;
     const ctl=new AbortController();
-    loadModelCatalog({model:visibleDraft.model},ctl.signal).then(catalog=>{
+    loadModelCatalog({model:visibleDraft.model},ctl.signal,installedTrialIds(visibleDraft.parts)).then(catalog=>{
       if(ctl.signal.aborted)return;
       library.current=catalog;
       check(n=>n+1);
