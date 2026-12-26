@@ -1,0 +1,74 @@
+--- a/server/price_library.py
++++ b/server/price_library.py
+@@ -47,4 +47,11 @@
+ );
+ CREATE INDEX IF NOT EXISTS price_catalog_kind ON price_catalog(company,kind);
++CREATE TABLE IF NOT EXISTS material_cost_library(
++ company TEXT PRIMARY KEY, payload TEXT NOT NULL
++);
++CREATE TABLE IF NOT EXISTS material_first_categories(
++ company TEXT NOT NULL, item TEXT NOT NULL, identity TEXT NOT NULL, category TEXT NOT NULL,
++ PRIMARY KEY(company,item), FOREIGN KEY(company,item) REFERENCES price_catalog(company,id) ON DELETE CASCADE
++);
+ CREATE TABLE IF NOT EXISTS price_recent_views(
+  company TEXT NOT NULL, member TEXT NOT NULL, item_id TEXT NOT NULL,
+@@ -216,5 +223,18 @@
+ 
+ 
++def attach_first_categories(db, company, rows):
++    catalog = {r["item"]: r for r in db.execute(
++        "SELECT * FROM material_first_categories WHERE company=?", (company,))}
++    for item in rows:
++        record = catalog.get(item["id"])
++        if not record or json.loads(record["identity"]) != [
++            item.get(k) for k in ("code", "name", "specification", "unit", "material")
++        ]:
++            continue
++        item["firstCategory"] = record["category"]
++
++
+ def hide_prices(item):
++    item.pop("salesPrice", None)
+     item.update(price=None, basis="", note="")
+     return item
+@@ -315,6 +335,23 @@
+                 r for r in rows if r["applicable"] and r["code"] in (mount_reviews.ae_outfit.CODES["weld"], standards.AE_LARGE_LOCK)
+             ])
++        if not ctx and not scoped:
++            attach_first_categories(db, company, rows)
++        else:
++            for item in rows:
++                item.pop("salesPrice", None)
+         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
+                           canManage=manager and not ctx)
++        if kind == "accessory" and not ctx and not scoped and not (office and role == "engineering"):
++            saved = db.execute("SELECT payload FROM material_cost_library WHERE company=?", (company,)).fetchone()
++            if saved:
++                library = json.loads(saved[0])
++                bindings = library.pop("bindings")
++                for item in rows:
++                    binding = bindings.get(item["id"])
++                    if binding and binding["identity"] == [
++                        item.get(k) for k in ("code", "name", "specification", "unit", "material")
++                    ]:
++                        item["costRule"] = binding["selection"]
++                management["costLibrary"] = library
+     if office and kind in MODEL_KINDS and (role == "engineering" or (role == "sales" and scoped)):
+         for item in rows:
+@@ -477,7 +514,16 @@
+             specification = string(details.get("specification"), 240)
+             standards.keep_variant(meta, specification)
++            old_spec = meta["specification"]
+             meta["specification"] = specification
+             previous = meta.get("measure")
+             price_changes.set_method(meta, details)
++            if "salesPrice" in details:
++                sale = normalized_price(details["salesPrice"], True)
++                if sale:
++                    meta["salesPrice"] = sale
++                else:
++                    meta.pop("salesPrice", None)
++            elif previous != meta.get("measure") or old_spec != specification:
++                meta.pop("salesPrice", None)
+             if previous != meta.get("measure"):
+                 need(amount is not None or restoring, "切换单位请重新录价。")

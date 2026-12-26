@@ -1,0 +1,41 @@
+diff --git a/sales-workbench/arc-segmented-control/src/price-catalog.tsx b/sales-workbench/arc-segmented-control/src/price-catalog.tsx
+index e5079de6..c0932b1d 100644
+--- a/sales-workbench/arc-segmented-control/src/price-catalog.tsx
++++ b/sales-workbench/arc-segmented-control/src/price-catalog.tsx
+@@ -3,7 +3,6 @@ import { WorkbenchTable } from "./workbench-table";
+ import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+ import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
+ import { QuickPrice } from "./material-pricing";
+-import { MaterialCatalogView } from "./price-material-list";
+ import { recent } from "./workspace-snapshot";
+ import { addFilter, MaterialProgress, statusFilter } from "./material-zone-controls";
+ import { createPortal } from "react-dom";
+@@ -109,15 +108,7 @@ export function UnitPrice({ item }: { item: { price: string | null; unit: string
+   </span>;
+ }
+ 
+-export function PriceCatalog(props: CatalogProps) {
+-  if (isModelKind(props.kind) && !props.data.picking && props.toolbarHost !== undefined &&
+-      !props.toolbarAction && !props.renderItemControl) {
+-    return <MaterialCatalogView {...props} kind={props.kind} />;
+-  }
+-  return <OriginalCatalog {...props} />;
+-}
+-
+-function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAction, renderItemControl }: CatalogProps) {
++export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAction, renderItemControl }: CatalogProps) {
+   const [query, setQuery] = useState("");
+   const [filters, setFilters] = useState<FilterChip[]>([]);
+   const [mode, setMode] = useState<"grid" | "list">("grid");
+diff --git a/sales-workbench/arc-segmented-control/src/price-library.tsx b/sales-workbench/arc-segmented-control/src/price-library.tsx
+index 3e5d1d6f..d04d4238 100644
+--- a/sales-workbench/arc-segmented-control/src/price-library.tsx
++++ b/sales-workbench/arc-segmented-control/src/price-library.tsx
+@@ -158,7 +158,6 @@ function LibraryTab({ kind, toolbarHost, supplies = false }: { kind: PriceKind;
+   function saved(row: PriceRecord) {
+     if (model) catalog.refresh();
+     else catalog.store(row);
+-    if (model) catalog.refresh();
+     setNotice("已保存 " + row.name + "。");
+     if (model) setItem(previous => previous && previous.id === row.id ? { ...previous, ...row } : row);
+     end(model ? "edit" : "close");

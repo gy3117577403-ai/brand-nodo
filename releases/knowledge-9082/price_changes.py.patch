@@ -1,0 +1,16 @@
+--- a/server/price_changes.py
++++ b/server/price_changes.py
+@@ -35,5 +35,5 @@
+ def snapshot(row):
+     meta = json.loads(row["metadata"])
+-    return dict(price=row["price"], basis=row["basis"], note=row["note"], unit=meta["unit"],
++    return dict(salesPrice=meta.get("salesPrice"), price=row["price"], basis=row["basis"], note=row["note"], unit=meta["unit"],
+                 pricing=method(meta), specification=meta.get("specification", ""))
+ 
+@@ -80,5 +80,5 @@
+                 old["note"] = f"恢复至版本 V{revision} 变更前的档案"
+             change = dict(old, revision=row["revision"], details=dict(
+-                specification=old["specification"], pricing=old["pricing"], confirmUnit=True))
++                specification=old["specification"], pricing=old["pricing"], confirmUnit=True, **({"salesPrice": old["salesPrice"]} if "salesPrice" in old else {})))
+         else:
+             need(isinstance(entry.get("price"), str) and entry["price"].strip(), "批量录价不能清空原价。")
