@@ -428,13 +428,19 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   }
 }
 .quote-detail-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
-.quote-product-controls { display: grid; justify-items: end; margin-inline-start: auto; max-width: 100%; min-width: 0; }
-.quote-product-tools span { margin-inline-end: 6px; font-size: 12px; color: var(--secondary); }
-.quote-product-controls .quote-product-entry { width: min(100%, 320px); }
-#sales-record .quote-product-tools .button.quote-product-add {
-  display: inline-flex; align-items: center; gap: 4px; width: auto; height: 32px; padding-inline: 10px;
-  font-size: 13px; font-weight: 600; background: var(--operation-surface);
+#sales-record .quote-overview { min-width: 720px; }
+#sales-record .quote-overview tbody td { text-align: center; }
+#sales-record .quote-overview tbody[data-selected="true"] td { background: var(--selected); }
+#sales-record .quote-overview .quote-product-tools { justify-content: center; }
+#sales-record .quote-overview tfoot td { background: var(--surface); text-align: start; }
+#sales-record .quote-new-line {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border: 0; border-radius: 6px;
+  color: var(--operation-ink); background: transparent; font: var(--sales-action-type);
 }
+#sales-record .quote-new-line:hover { background: var(--operation-surface); }
+#sales-record .quote-new-line-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#sales-record .quote-new-line-form input { width: 180px; padding: 5px 8px; border: 1px solid var(--edge); border-radius: 6px; }
+#sales-record .quote-new-line-form [role="alert"] { color: var(--rose-ink); }
 .quote-product-tools:not([hidden]) { display: flex; gap: 3px; align-items: center; }
 #sales-record .quote-product-tools .button {
   display: grid; place-items: center; flex: none; width: 26px; height: 26px; min-width: 0; min-height: 0;
@@ -448,11 +454,11 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .quote-detail-table tbody[data-selected="false"] .quote-detail-product th {
   border-inline-start-color: transparent; background: var(--well);
 }
-#sales-record .quote-detail-table .quote-detail-product button {
+#sales-record .quote-detail-table button[data-product-key] {
   background: transparent; padding: 0; border: 0; font: inherit; color: var(--operation-ink); text-align: start;
 }
-#sales-record .quote-detail-table .quote-detail-product button[draggable="true"] { cursor: grab; }
-#sales-record .quote-detail-table .quote-detail-product button[aria-pressed="true"] { color: var(--focus); font-weight: 650; }
+#sales-record .quote-detail-table button[data-product-key][draggable="true"] { cursor: grab; }
+#sales-record .quote-detail-table button[data-product-key][aria-pressed="true"] { color: var(--focus); font-weight: 650; }
 #sales-record .quote-detail-table tbody[data-selectable]:hover td { background: var(--well); }
 #sales-record .quote-next-step {
   display: grid; gap: 10px; padding: 12px; margin-block-end: 12px; border-radius: 10px; background: var(--operation-surface);
@@ -853,7 +859,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   letter-spacing: normal;
 }
 #sales-record :is(.sales-workspace-summary input, .quote-flow-field input, .quote-flow-field textarea,
-  .sel-specs input:not([role]), .quote-coefficient-fields input, .quote-product-discount input, .quote-product-entry input),
+  .sel-specs input:not([role]), .quote-coefficient-fields input, .quote-product-discount input),
 #sales-record .sel-specs .sel-surface-fields :has(> input[role="combobox"]) {
   min-height: 35px;
   padding: 6px 8px;
@@ -881,7 +887,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   border-color: var(--edge);
 }
 #sales-record :is(.sel-page, .sel-dialog, .quote-flow, .quote-inline-selection, .quote-product-dialog)
-  button:not([role="tab"], [role="combobox"], .quote-product-add,
+  button:not([role="tab"], [role="combobox"],
     .quote-flow-actions button, .quote-coefficient-actions button:last-child,
     .quote-product-actions button[type="submit"]) { font: var(--sales-action-type); }
 #sales-record :is(.sel-page, .sel-dialog, .quote-inline-selection, .quote-product-dialog, .quote-flow) button[role="combobox"] {
@@ -1004,14 +1010,14 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   background: var(--selected);
   color: var(--focus);
 }
-#sales-record :is(.quote-inline-selection, .quote-product-entry-actions) > button[type="submit"]:enabled,
+#sales-record :is(.quote-inline-selection, .quote-new-line-form) > button[type="submit"]:enabled,
 .sel-dialog .sel-dialog-actions > button:last-child:enabled,
 .price-drawer-picker .price-pick-footer > button:enabled {
   border-color: var(--action-bottom);
   background: var(--action-bottom);
   color: var(--action-ink);
 }
-#sales-record :is(.quote-inline-selection, .quote-product-entry-actions) > button[type="submit"]:hover:enabled,
+#sales-record :is(.quote-inline-selection, .quote-new-line-form) > button[type="submit"]:hover:enabled,
 .sel-dialog .sel-dialog-actions > button:last-child:hover:enabled,
 .price-drawer-picker .price-pick-footer > button:hover:enabled {
   background: var(--action-hover);

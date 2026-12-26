@@ -13,8 +13,13 @@ module.exports = async function startQuoteFromSelection(page) {
   const series = configuration.locator('[data-spec="kind"] [role="combobox"]');
   await series.waitFor();
   assert.doesNotMatch(await configuration.innerText(), /添加产品/);
-  const add = page.getByRole("button", { name: "添加产品", exact: true });
-  await add.waitFor();
+  const details = page.getByRole("tablist", { name: "底部明细页签" });
+  await details.waitFor();
+  assert.deepEqual(await details.getByRole("tab").allTextContents(), ["明细表", "报价明细", "成本明细", "附件清单"]);
+  const table = page.locator(".quote-overview:visible");
+  await table.waitFor();
+  assert.deepEqual((await table.getByRole("columnheader").allTextContents()).slice(0, 3), ["序号", "产品名称", "物料名称"]);
+  assert.equal(await page.getByRole("button", { name: "添加产品", exact: true }).count(), 0);
   const rows = page.locator(".quote-detail-table:visible [data-product-key]");
   assert.equal(await rows.count(), 0);
   await series.click();
@@ -27,6 +32,12 @@ module.exports = async function startQuoteFromSelection(page) {
   assert.equal(await rows.count(), 1);
   assert.match(await rows.first().innerText(), /AE/);
   await checkTabs();
+  await table.getByRole("button", { name: "新增明细" }).waitFor();
+  assert.equal(await table.locator("tbody tr").count(), 1);
+  assert.equal(await table.locator("tbody td").nth(2).innerText(), "柜体");
+  await details.getByRole("tab", { name: "报价明细" }).click();
+  await page.getByRole("columnheader", { name: "折扣总价" }).waitFor();
+  await details.getByRole("tab", { name: "明细表" }).click();
   await page.getByRole("button", { name: "添加附件", exact: true }).waitFor();
   await page.locator(".sel-save-actions").getByRole("button", { name: "计算报价", exact: true }).waitFor();
 };

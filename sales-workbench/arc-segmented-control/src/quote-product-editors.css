@@ -1,13 +1,10 @@
-.quote-product-entry.arc-workbench-theme,
 .quote-inline-selection.arc-workbench-theme {
   --font-body: var(--workspace-font-body);
   --text-sm: var(--workspace-caption-size);
   --text-field: var(--workspace-body-size);
 }
-.quote-product-entry, .quote-inline-selection { display: grid; gap: 8px; }
-.quote-product-entry { min-width: 0; max-width: 24rem; padding-block: 8px; }
-.quote-product-entry-actions { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
-.quote-product-entry [role="alert"], .quote-inline-selection [role="alert"] { color: var(--rose-ink); overflow-wrap: anywhere; }
+.quote-inline-selection { display: grid; gap: 8px; }
+.quote-inline-selection [role="alert"] { color: var(--rose-ink); overflow-wrap: anywhere; }
 .quote-inline-selection fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .quote-inline-selection .sel-specs { gap: 9px; }
 .quote-inline-selection .sel-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
