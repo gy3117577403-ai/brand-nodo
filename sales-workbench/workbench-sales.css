@@ -409,10 +409,43 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+#sales-record { --sales-product-width: clamp(176px, 13vw, 224px); }
+#sales-record .sel-workspace-with-products { grid-template-columns: var(--sales-product-width) minmax(0, 1fr); }
+#sales-record .sel-product-rail { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+#sales-record .sel-product-rail header { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+#sales-record .sel-product-rail h2 { font-size: var(--workspace-section-size); font-weight: 700; }
+#sales-record .sel-product-rail header span { margin-inline-start: auto; }
+#sales-record .sel-product-rail span { font-size: var(--workspace-caption-size); color: var(--secondary); }
+#sales-record .sel-product-rail .quote-product-tools:has(form) { flex-basis: 100%; }
+#sales-record .sel-product-rail .quote-product-tools:has(form) > button { display: none; }
+#sales-record .sel-product-rail .quote-new-line-form button { width: auto; padding-inline: 8px; font-size: var(--workspace-body-size); }
+#sales-record .sel-product-rail .quote-new-line-form input { width: 100%; min-width: 0; }
+#sales-record .sel-product-list {
+  display: flex; flex-direction: column; gap: 6px; overflow: auto; flex: 1 1 0; min-height: 0;
+}
+#sales-record [data-workspace-products] .sel-product-list { flex-basis: auto; }
+#sales-record .sel-product-list button {
+  display: grid; gap: 3px; padding: 7px 9px; text-align: start; overflow-wrap: anywhere;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text);
+}
+#sales-record .sel-product-list button:enabled:hover { border-color: var(--edge); }
+#sales-record .sel-product-list button[aria-pressed="true"] {
+  background: var(--selected); color: var(--primary-ink); border-color: var(--edge);
+}
+@media (max-width: 1050px) {
+  #sales-record .sel-workspace-with-products { grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+  #sales-record .sales-workspace-grid { grid-template-columns: minmax(0,1fr) var(--sales-workspace-side); }
+  #sales-record [data-workspace-products] { grid-column: 1 / -1; }
+  #sales-record .sel-product-list { flex-flow: row nowrap; flex-basis: auto; }
+  #sales-record .sel-product-list button { flex: 0 0 auto; max-width: 210px; }
+}
+@media (max-width: 820px) {
+  #sales-record .sales-workspace-grid { grid-template-columns: minmax(0,1fr); }
+}
 .sales-workspace-grid {
   --sales-workspace-side: clamp(248px, 21vw, 304px);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--sales-workspace-side);
+  grid-template-columns: var(--sales-product-width) minmax(0, 1fr) var(--sales-workspace-side);
   align-items: start;
   gap: 14px;
 }

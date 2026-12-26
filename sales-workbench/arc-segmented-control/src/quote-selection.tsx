@@ -31,7 +31,7 @@ import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
 import { costCategories } from "./quote-detail-tabs";
-import { QuoteProductDetails } from "./quote-product-list";
+import { QuoteProductDetails, QuoteProductRail, type ProductControls } from "./quote-product-list";
 import { QuoteAccessorySpecs } from "./quote-accessory-specs";
 import { legacyQuoteLineFactors, productDiscountType, QuoteDiscountCard } from "./quote-product-discount";
 import { mergedSeries, selectedSeries, seriesLabel } from "./product-series";
@@ -1221,6 +1221,24 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
       },
     );
   }
+  const productControls: ProductControls = {
+    lines: detailLines, busy: productBusy,
+    products: {
+      selected: line.key, disabled: productBusy,
+      onSelect: key => {
+        choose(key);
+        openWorkspaceTab("configuration");
+        if (compact) setSide("spec");
+        revealConfiguration();
+      },
+      onMove: editableProducts ? (key, index) => void updateProduct({ action: "move", key, index }) : undefined,
+    },
+    onAdd: editableProducts ? addProduct : undefined,
+    onCopy: editableProducts ? () => void updateProduct({ action: "copy", key: line.key, fields: f }) : undefined,
+    onDelete: editableProducts ? () => void updateProduct({ action: "delete", key: line.key }) : undefined,
+    deleteReason: line.engineering ? "已有技术交接记录，不能删除" : deletingLastCabinet
+      ? "报价中还有单独报价的附件，请先移除这些附件。" : undefined,
+  };
   const viewer = (
     <DrawingViewer
       key={line.key}
@@ -1521,6 +1539,7 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
         )}
       </div>
       <div ref={workspace} className="sel-workspace sel-workspace-with-products">
+        <QuoteProductRail {...productControls} statuses={Object.fromEntries(doc.lines.map(item => [item.key, statusNames[item.status]]))}/>
         {compact ? (side === "drawing" ? viewer : right) : (
           <div className="sel-product-workspace" data-fixed-drawing={line.files.length > 0 || stagedDrawings.length > 0 || undefined}>
             <ResizablePanels label="调整图纸与选型栏宽度">
@@ -1657,24 +1676,9 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
         </DialogContent>
       </Dialog>
     </section>
-    <QuoteProductDetails sectionRef={detailsRef} busy={productBusy}
-      products={{
-        selected: line.key, disabled: productBusy,
-        onSelect: key => {
-          choose(key);
-          openWorkspaceTab("configuration");
-          if (compact) setSide("spec");
-          revealConfiguration();
-        },
-        onMove: editableProducts ? (key, index) => void updateProduct({ action: "move", key, index }) : undefined,
-      }}
-      onAdd={editableProducts ? addProduct : undefined}
-      onCopy={editableProducts ? () => void updateProduct({ action: "copy", key: line.key, fields: f }) : undefined}
-      onDelete={editableProducts ? () => void updateProduct({ action: "delete", key: line.key }) : undefined}
-      deleteReason={line.engineering ? "已有技术交接记录，不能删除" : deletingLastCabinet
-        ? "报价中还有单独报价的附件，请先移除这些附件。" : undefined}
+    <QuoteProductDetails sectionRef={detailsRef} {...productControls}
       className="quote-selection-detail-section" formatAmount={formatAmount}
-      lines={detailLines} costs={costResult?.costs} freight={legacyFreight / 100} productFreightCents={savedProductFreight}
+      costs={costResult?.costs} freight={legacyFreight / 100} productFreightCents={savedProductFreight}
       total={approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal}
       accessories={detailAccessories} />
   </>;

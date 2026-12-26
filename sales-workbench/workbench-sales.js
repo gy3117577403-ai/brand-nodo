@@ -921,6 +921,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
 
     const productType = api.productDiscountType(initialSelection);
     const details = api.mountQuoteProductDetails(element.querySelector("[data-workspace-line-details]"), {
+      railHost: element.querySelector("[data-workspace-products]"),
       onAdd: canAdd ? product => createProduct(product) : undefined,
       lines: emptyDraft ? [] : [{
         id: quote.id, name: quote.product || quote.subject, specification: quote.specification,

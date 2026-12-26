@@ -1,4 +1,5 @@
 import { useRef, useState, type ComponentProps } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
 import { QuoteDetailTabs } from "./quote-detail-tabs";
@@ -12,21 +13,22 @@ type Props = ComponentProps<typeof QuoteDetailTabs> & {
   deleteReason?: string;
 };
 
-function NewDetail({ disabled, onAdd }: { disabled?: boolean; onAdd: NonNullable<Props["onAdd"]> }) {
+function NewDetail({ disabled, onAdd, rail }: { disabled?: boolean; rail?: boolean; onAdd: NonNullable<Props["onAdd"]> }) {
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState("");
   const key = useRef("");
   const saving = useRef(false);
-  if (name === null) return <button type="button" className="quote-new-line" disabled={disabled}
+  if (name === null) return <button type="button" className={rail ? "button quote-product-add" : "quote-new-line"} disabled={disabled}
+    aria-label={rail ? "添加产品" : undefined} title={rail ? "添加产品" : undefined}
     onClick={() => { key.current = crypto.randomUUID(); setName(""); }}>
-    <Plus size={15} aria-hidden="true"/>新增明细
+    <Plus size={15} aria-hidden="true"/>{!rail && "新增明细"}
   </button>;
   function cancel() {
     if (saving.current) return;
     setName(null);
     setError("");
   }
-  return <form className="quote-new-line-form" aria-label="新增明细" onSubmit={async event => {
+  return <form className="quote-new-line-form" aria-label={rail ? "添加产品" : "新增明细"} onSubmit={async event => {
     event.preventDefault();
     if (!name.trim() || disabled || saving.current) return;
     saving.current = true;
@@ -47,6 +49,34 @@ function NewDetail({ disabled, onAdd }: { disabled?: boolean; onAdd: NonNullable
     <button className="button" type="button" disabled={disabled} onClick={cancel}>取消</button>
     {error && <span role="alert">{error}</span>}
   </form>;
+}
+
+export type ProductControls = Pick<Props, "busy" | "lines" | "products" | "onAdd" | "onCopy" | "onDelete" | "deleteReason">;
+
+export function QuoteProductRail({ lines, products, busy, onAdd, onCopy, onDelete, deleteReason, statuses }:
+  ProductControls & { statuses?: Record<string, string> }) {
+  const current = products?.selected ?? lines[0]?.id;
+  return <aside className="sel-product-rail" aria-label="产品">
+    <header>
+      <h2>产品</h2>
+      <span>{lines.length} 项</span>
+      {onAdd && <div className="quote-product-tools">
+        <NewDetail rail disabled={busy} onAdd={onAdd}/>
+        <button type="button" className="button" aria-label="复制产品" title="复制产品" disabled={busy || !onCopy} onClick={onCopy}>
+          <Copy size={15}/>
+        </button>
+        <button type="button" className="button quote-product-delete" aria-label="删除产品" title={deleteReason || "删除产品"}
+          disabled={busy || !onDelete || !!deleteReason} onClick={onDelete}><Trash2 size={15}/></button>
+      </div>}
+    </header>
+    <div className="sel-product-list">
+      {lines.map(item => <button key={item.id} type="button" aria-pressed={current === item.id}
+        disabled={busy || !products} onClick={() => products?.onSelect(item.id)}>
+        <strong>{item.name}</strong>
+        <span>{item.quantity} {item.unit}{statuses?.[item.id] && " · " + statuses[item.id]}</span>
+      </button>)}
+    </div>
+  </aside>;
 }
 
 export function QuoteProductDetails({ busy, onAdd, onCopy, onDelete, deleteReason, ...details }: Props) {
@@ -71,9 +101,12 @@ export function QuoteProductDetails({ busy, onAdd, onCopy, onDelete, deleteReaso
   return <QuoteDetailTabs {...details} overview={{ actions: tools, footer }}/>;
 }
 
-export function mountQuoteProductDetails(host: HTMLElement, props: Props) {
+export function mountQuoteProductDetails(host: HTMLElement, { railHost, ...props }: Props & { railHost?: HTMLElement }) {
   const root = createRoot(host);
-  const setBusy = (busy: boolean) => root.render(<QuoteProductDetails {...props} busy={busy}/>);
+  const setBusy = (busy: boolean) => root.render(<>
+    {railHost && createPortal(<QuoteProductRail {...props} busy={busy}/>, railHost)}
+    <QuoteProductDetails {...props} busy={busy}/>
+  </>);
   setBusy(false);
   return { setBusy, dispose: () => root.unmount() };
 }

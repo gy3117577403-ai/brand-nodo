@@ -19,7 +19,15 @@ module.exports = async function startQuoteFromSelection(page) {
   const table = page.locator(".quote-overview:visible");
   await table.waitFor();
   assert.deepEqual((await table.getByRole("columnheader").allTextContents()).slice(0, 3), ["序号", "产品名称", "物料名称"]);
-  assert.equal(await page.getByRole("button", { name: "添加产品", exact: true }).count(), 0);
+  const rail = page.locator(".sel-product-rail:visible");
+  const checkLayout = async drawing => {
+    if (page.viewportSize()?.width <= 1050) return;
+    const [products, viewer, panel] = await Promise.all([rail, drawing, page.locator(".sel-workspace-tabs:visible, .sales-workspace-details:visible")].map(el => el.boundingBox()));
+    assert(products.x + products.width <= viewer.x && viewer.x + viewer.width <= panel.x);
+  };
+  await rail.getByRole("button", { name: "添加产品", exact: true }).click();
+  await rail.getByRole("textbox", { name: "产品名称" }).press("Escape");
+  await checkLayout(page.locator(".sales-workspace-drawing:visible"));
   const rows = page.locator(".quote-detail-table:visible [data-product-key]");
   assert.equal(await rows.count(), 0);
   await series.click();
@@ -29,6 +37,8 @@ module.exports = async function startQuoteFromSelection(page) {
   await page.getByRole("option", { name: "AE", exact: true }).click();
   await page.locator(".sel-workspace-tabs").waitFor();
   await rows.first().waitFor();
+  await checkLayout(page.locator(".sel-viewer:visible"));
+  assert.equal(await rail.locator('.sel-product-list button[aria-pressed="true"]').count(), 1);
   assert.equal(await rows.count(), 1);
   assert.match(await rows.first().innerText(), /AE/);
   await checkTabs();
