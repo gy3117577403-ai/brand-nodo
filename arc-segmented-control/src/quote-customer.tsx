@@ -91,20 +91,59 @@ export function EditQuoteCustomer({options, target, code, done, close}: {
 }
 
 // Rank normalized business fields before passing the result to the stock Arc listbox.
-function searchCustomers(items: Customer[], recent: string[], name: string) {
+function searchCustomers(items: Customer[], recent: string[], owner: string, name: string) {
   const query=compact(name);
-  const terms=normalizedName(name).split(" ").filter(Boolean);
   if (!query) {
-    const last=recent.flatMap(id=>items.filter(c=>c.id===id&&quotable(c)));
-    return last.length ? last : items.filter(quotable).slice(0,5);
+    const available=new Map(items.filter(quotable).map(c=>[c.id,c]));
+    const last: Customer[]=[];
+    for (const id of recent) {
+      const c=available.get(id);
+      if (!c) continue;
+      last.push(c);
+      available.delete(id);
+      if (last.length===5) break;
+    }
+    const mine=owner ? [...available.values()].filter(c=>c.ownerId===owner&&!c.pendingOwner) : [];
+    return {found:[...last,...mine], recentCount:last.length};
   }
-  return items.flatMap(c=>{
-    const values=searchTerms(c).filter(Boolean).map(compact);
+  const needle=searchKey(query);
+  const terms=normalizedName(name).split(" ").filter(Boolean).map(searchKey);
+  const found=items.flatMap(c=>{
+    const values=searchTerms(c).filter(Boolean).map(searchKey);
     const full=compact(c.name);
-    if (!values.some(s=>s.includes(query))&&!terms.every(t=>values.some(s=>s.includes(t)))) return [];
-    const rank=full===query ? 0 : full.startsWith(query) ? 1 : full.includes(query) ? 2 : 3;
+    if (!values.some(s=>s.includes(needle))&&!terms.every(t=>values.some(s=>s.includes(t)))) return [];
+    const rank=full===query || searchKey(c.code)===needle ? 0 : full.startsWith(query) ? 1 : full.includes(query) ? 2 : 3;
     return [{c,rank}];
-  }).sort((a,b)=>a.rank-b.rank||Number(!!b.c.ownerId)-Number(!!a.c.ownerId)).map(v=>v.c);
+  }).sort((a,b)=>a.rank-b.rank||Number(b.c.ownerId===owner)-Number(a.c.ownerId===owner)).map(v=>v.c);
+  return {found,recentCount:0};
+}
+
+function searchKey(value:string) {
+  const text=compact(value);
+  if (/^kh-\d*$/.test(text)) return text.replace("-","");
+  return /^[+()\d-]+$/.test(text) && /\d/.test(text) ? text.replace(/\D/g,"") : text;
+}
+
+// Reserve the actual height of Arc's animated popover, including wrapped names.
+function useMenuSpace(host: HTMLDivElement|null) {
+  useEffect(()=>{
+    if (!host) return;
+    const size=new ResizeObserver(([entry])=>{
+      if (entry) host.style.setProperty("--quote-menu-height",entry.borderBoxSize[0].blockSize+"px");
+    });
+    let panel:Element|null=null;
+    const track=()=>{
+      const next=host.querySelector(".nodo-option-panel");
+      if (panel===next) return;
+      if (panel) size.unobserve(panel);
+      panel=next;
+      if (panel) size.observe(panel);
+    };
+    const changes=new MutationObserver(track);
+    changes.observe(host,{childList:true,subtree:true});
+    track();
+    return ()=>{changes.disconnect();size.disconnect();};
+  },[host]);
 }
 
 function useSearchHighlight(name: string) {
@@ -152,7 +191,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
   const [error,setError]=useState("");
   const [saving,setSaving]=useState(false);
   const [explicitNew,setExplicitNew]=useState(false);
-  const spacer=useRef<HTMLDivElement>(null);
+  const [spacer,setSpacer]=useState<HTMLDivElement|null>(null);
   const [confirmRestore,setConfirmRestore]=useState(false);
   const input=useRef<HTMLInputElement>(null);
   const locked=useRef(false);
@@ -160,14 +199,18 @@ export function QuickQuoteIntake({open, session, options, close}: {
   const reserved=useRef(false);
   const [fresh]=useState(()=>newCustomer());
   const backup=useIntakeBackup("quick:"+ (session.customer?.id??"new"),open,
-    {name,picked,contact,staged,explicitNew},data=>{
+    {name,picked,contact,staged,explicitNew,kind:inquiryType,deadline:bidDeadline,opening:bidOpening},data=>{
       if(locked.current||editing||completed.current)return false;
+      setInquiryType(origin?.tender || data.kind==="投标" ? "投标" : "常规");
+      setBidDeadline(data.deadline ?? origin?.tender?.deadline ?? "");
+      setBidOpening(data.opening ?? origin?.tender?.opening ?? "");
       setName(data.name);setPicked(data.picked);setContact(data.contact);
       setStaged(data.staged?{...data.staged,confirmed:false}:undefined);
       setConfirmRestore(false);setExplicitNew(data.explicitNew);
       return true;
     });
   const directory=useCustomers(open);
+  useMenuSpace(spacer);
   useSearchHighlight(name);
   useEffect(()=>{
     if(!open)return;
@@ -177,13 +220,16 @@ export function QuickQuoteIntake({open, session, options, close}: {
       .catch(e=>{if(active)setLoadError(message(e));});
     return ()=>{active=false;};
   },[open,attempt]);
-  const ready=directory.loaded && !!suggest && !loadError;
-  const found=useMemo(()=>searchCustomers(directory.items,suggest?.recent??[],name),[directory.items,suggest,name]);
+  const notice=directory.error||loadError;
+  const ready=directory.loaded && !!suggest && !notice;
+  const {found,recentCount}=useMemo(()=>searchCustomers(ready?directory.items:[],suggest?.recent??[],options.ownerId,name),
+    [ready,directory.items,suggest,options.ownerId,name]);
   const key=compact(name);
-  const exactId=key ? found.find(c=>compact(c.code)===key) : undefined;
+  const needle=searchKey(key);
+  const exactId=key ? found.find(c=>searchKey(c.code)===needle) : undefined;
   const legacyMatches=key && !exactId ? found.filter(c=>c.sourceCode && compact(c.sourceCode)===key) : [];
   const exact=exactId ? [exactId] : legacyMatches.length ? legacyMatches : found.filter(c=>compact(c.name)===key);
-  const removed=key && !exact.length ? suggest?.removed.find(c=>compact(c.code)===key || compact(c.name)===key) : undefined;
+  const removed=key && !exact.length ? suggest?.removed.find(c=>searchKey(c.code??"")===needle || compact(c.name)===key) : undefined;
   const match=staged?.record ?? (picked ? directory.items.find(c=>c.id===picked) : exact.length===1 ? exact[0] : undefined);
   const chosen=match ? contact ?? firstContact(match)?.id ?? "" : "";
   const contacts=match?.contacts.filter(p=>!p.paused) ?? [];
@@ -191,25 +237,45 @@ export function QuickQuoteIntake({open, session, options, close}: {
   const blocked=wrongLeadCustomer || !!(match && !quotable(match)) || !!(picked&&!match) || !!(!match&&exact.length>1) || !!removed;
   const draftName=name.trim();
   const creating=!!draftName&&ready&&!blocked&&!match?.revision;
-  const ambiguous=creating && found.length>0 && !staged && !explicitNew;
+  const needsChoice=creating && !staged && !explicitNew;
   const activeContact=contacts.find(p=>p.id===chosen);
   const entries=found.map(c=>{
     const main=firstContact(c);
-    const detail=c.paused ? "已停用" : c.poolTeam ? "公海" : c.pendingOwner ? "待分配" : c.ownerName;
-    const person=key&&c.contacts.find(p=>!p.paused&&[p.name,p.phone,p.mobile].some(v=>v&&compact(v).includes(key)));
-    return {value:"customer-"+c.id, label:[c.name,c.code,person?person.name:main?.name,detail].filter(Boolean).join(" · "),
+    const detail=c.paused ? "已停用" : c.poolTeam ? "公海" : c.pendingOwner ? "待分配" :
+      c.ownerId!==options.ownerId ? c.ownerName : "";
+    const person=key&&c.contacts.find(p=>!p.paused&&[p.name,p.phone,p.mobile].some(v=>v&&searchKey(v).includes(needle)));
+    const alias=key && c.alias && compact(c.alias).includes(key) ? c.alias : "";
+    const title=[c.name,alias].filter(Boolean).join(" · ");
+    const info=[c.code,person?person.name:main?.name,detail].filter(Boolean).join(" · ");
+    return {value:"customer-"+c.id, label:title+(title.length>=18?"\n":" · ")+info,
       keywords:[name], disabled:!quotable(c)};
   });
-  if (creating && !staged) entries.push({value:"new-"+fresh.id,label:"＋ 新建客户「"+draftName+"」",keywords:[name],disabled:false});
-  const notice=directory.error||loadError;
+  if (ready && !key) {
+    const mine=found.length>recentCount;
+    const onlyRecent=!mine && found.some(c=>!!options.ownerId&&c.ownerId===options.ownerId&&!c.pendingOwner);
+    const pending=!mine && directory.items.some(c=>c.pendingOwner&&quotable(c));
+    const label=mine ? "我的客户" : pending ? "我的客户 · 暂无分配，可搜索待分配客户" : "我的客户 · 暂无可报价客户，输入名称搜索或新建";
+    if (!onlyRecent) entries.splice(recentCount,0,{value:"group-mine",label,keywords:[],disabled:true});
+    if (recentCount) entries.unshift({value:"group-recent",label:"最近使用",keywords:[],disabled:true});
+  }
+  const lookupHit=needsChoice && found.length>0 && (/^\d{4,}$/.test(needle)||/^kh\d+$/.test(needle) ||
+    found.some(c=>compact(c.alias||"")===key || c.contacts.some(p=>compact(p.name||"")===key)));
+  if (needsChoice&&!lookupHit) entries.push({value:"new-"+fresh.id,label:"＋ 新建客户「"+draftName+"」",keywords:[name],disabled:false});
   function change(value:string) {
     setError(""); setContact(undefined); setConfirmRestore(false);
     const selected=found.find(c=>value==="customer-"+c.id);
-    setExplicitNew(value==="new-"+fresh.id);
-    if(value==="new-"+fresh.id) return;
+    const create=needsChoice && value==="new-"+fresh.id;
+    setExplicitNew(create);
     setStaged(undefined);
     setPicked(selected?.id ?? "");
-    setName(selected?.name ?? value);
+    setName(create ? draftName : selected?.name ?? value);
+  }
+  function commitSearch() {
+    if (!key || !ready || blocked || picked || staged || explicitNew) return;
+    if (match) change("customer-"+match.id);
+    else if (found.length===1 && quotable(found[0])) change("customer-"+found[0].id);
+    else if (!found.length && needsChoice) change("new-"+fresh.id);
+    else if (key) setError("请选择对应的客户档案。");
   }
   function cancel() {
     if (locked.current) return;
@@ -230,7 +296,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
   }
   async function submit(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if(locked.current || blocked || ambiguous || !ready || editing)return;
+    if(locked.current || blocked || needsChoice || !ready || editing)return;
     if(!draftName){setError("请输入客户名称。");input.current?.focus();return;}
     if (chosen && !activeContact) {setError("联系人已变更，请重新选择。");return;}
     if (inquiryType === "投标" && (!bidDeadline || !bidOpening || bidOpening < bidDeadline)) {
@@ -272,7 +338,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
         <form id="sales-create-form" className="quick-quote-form" onSubmit={submit} noValidate
           onPointerDownCapture={event=>{
             // Arc closes on outside pointerdown. Keep the pressed target stationary until click.
-            const slot=spacer.current;
+            const slot=spacer;
             if(!slot||slot.contains(event.target as Node)||input.current?.getAttribute("aria-expanded")!=="true")return;
             slot.style.paddingBottom=getComputedStyle(slot).paddingBottom;
             const release=()=>{
@@ -283,29 +349,29 @@ export function QuickQuoteIntake({open, session, options, close}: {
             window.addEventListener("pointerup",release);
             window.addEventListener("pointercancel",release);
           }}>
-          {backup.notice}
-          <div className="quote-customer-search" ref={spacer}>
-            <Combobox ref={input} id="quote-customer" label="客户名称" placeholder="搜索名称、简称、客户 ID 或联系人，也可输入新客户" value={name}
+          <div className="quote-customer-search" ref={setSpacer}>
+            <Combobox ref={input} id="quote-customer" label="客户名称" placeholder="搜名称、编号、联系人或电话" value={name}
               autoComplete="off" maxLength={500} required disabled={saving} allowCustomValue
               onKeyDownCapture={e=>{if(e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)e.stopPropagation();}}
-              aria-invalid={!!error} options={entries} onValueChange={change}
-              emptyMessage={notice?"暂时无法读取客户":!ready?"正在读取客户…":removed?"回收站有同名档案":"输入名称即可新建客户"}/>
+              aria-invalid={!!error} options={entries} onValueChange={change} onCommitCustomValue={commitSearch}
+              emptyMessage={notice?"暂时无法读取客户":!ready?"正在读取客户…":removed?"回收站有匹配的客户":
+                creating?"输入其他名称可重新搜索":key?"没有匹配的客户":"暂无常用客户，输入名称搜索或新建"}/>
           </div>
           {notice && <p role="alert" className="intake-error">{notice} <button type="button" className="customer-text-button"
-            onClick={()=>{void directory.reload();retry(v=>v+1);}}>重新读取</button></p>}
+            onClick={()=>{setSuggest(undefined);void directory.reload();retry(v=>v+1);input.current?.focus();}}>重新读取</button></p>}
           {ready && removed && <div className="quote-link-summary"><span>回收站有匹配的客户</span>
             <button type="button" className="customer-text-button" onClick={()=>void restore(removed)} disabled={saving}>
               {confirmRestore?"确认恢复原档案":"恢复并选用"}</button></div>}
           {ready && blocked && !removed && <p className="intake-error" role="alert">{wrongLeadCustomer ? "请选择与商机名称相同的客户。" : match?.paused?"客户已停用，无法新建报价。":
             match?.poolTeam?"请先完成公海认领。":picked?"档案已变化，请重新选择。":"有多家同名客户，请选择对应的档案。"}</p>}
-          {ready && !blocked && draftName && <>
+          {ready && !blocked && !needsChoice && draftName && <>
             <div className="quote-link-summary">
-              {ambiguous?<button type="button" className="customer-text-button quote-use-name" title={draftName} onClick={()=>setExplicitNew(true)}>
-                <Plus size={15}/><span>使用「{draftName}」新建</span></button>:<div><strong>{creating?<Plus size={15}/>:<Check size={15}/>}
+              <div><strong>{creating?<Plus size={15}/>:<Check size={15}/>}
                 {creating?"创建草稿时同步新客户":match?.code?"客户 ID "+match.code:"已选客户"}</strong>
+                {match && compact(match.name)!==key && <small>{match.name}</small>}
                 {match?.pendingOwner?<small>待分配 · 提交前请先分配负责人</small>:
                   match?.ownerName?<small>客户负责人 {match.ownerName}</small>:null}
-                {staged && !creating && <small>已补充资料，创建草稿时同步</small>}</div>}
+                {staged && !creating && <small>已补充资料，创建草稿时同步</small>}</div>
               <button type="button" className="customer-text-button" disabled={saving}
                 onClick={()=>setEditing(match??{...fresh,name:draftName})}><Pencil size={13}/>补充资料</button>
             </div>
@@ -334,8 +400,9 @@ export function QuickQuoteIntake({open, session, options, close}: {
           </div>}
           {error&&<p className="intake-error" role="alert">{error}</p>}
           <div className="quick-quote-actions">
+            {backup.notice}
             <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={cancel}>取消</Button>
-            <Button type="submit" variant="primary" size="sm" disabled={blocked||ambiguous||!ready} loading={saving}>创建草稿</Button>
+            <Button type="submit" variant="primary" size="sm" disabled={!draftName||blocked||needsChoice||!ready} loading={saving}>创建草稿</Button>
           </div>
         </form>
       </DialogContent>

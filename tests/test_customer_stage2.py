@@ -336,7 +336,8 @@ class CustomerDeskTests(unittest.TestCase):
                     fields={"name":"上海 岚桥组ａ"}))
         recycle.apply(self.admin,dict(action="trash",items=[c]))
         self.assertEqual(wb.quote_customers.suggestions(self.agent),dict(recent=[],removed=[]))
-        self.assertEqual(wb.quote_customers.suggestions(self.admin)["removed"][0]["id"],c["id"])
+        removed, = wb.quote_customers.suggestions(self.admin)["removed"]
+        self.assertEqual(removed, {k: c[k] for k in ("id", "name", "code")} | {"revision": c["revision"]+1})
         self.denied(404,wb.quote_customers.sync,self.agent,payload)
         self.denied(403,wb.customer_desk.Desk,self.db,wb.COMPANY,None,self.agent.me,"technical")
 

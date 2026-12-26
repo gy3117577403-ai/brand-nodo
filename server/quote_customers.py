@@ -18,8 +18,8 @@ def suggestions(desk):
         GROUP BY l.customer_id ORDER BY stamp DESC LIMIT 5""", (desk.company, desk.me, desk.admin, desk.me))
     removed = []
     if desk.admin and desk.actor:
-        removed = [dict(id=r[0], name=r[1], revision=r[2]) for r in desk.db.execute("""
-            SELECT id,json_extract(data,'$.name'),revision FROM customers
+        removed = [dict(id=r[0], name=r[1], revision=r[2], code=f"KH-{r[3]:05d}") for r in desk.db.execute("""
+            SELECT id,json_extract(data,'$.name'),revision,serial FROM customers
             WHERE company=? AND json_extract(data,'$.trashed') IS NOT NULL""", (desk.company,))]
     return dict(recent=[r[0] for r in recent], removed=removed)
 

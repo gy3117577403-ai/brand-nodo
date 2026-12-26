@@ -108,7 +108,7 @@ def run():
         password = secrets.token_urlsafe(24)
         with closing(wb.connect(database)) as db, db:
             _, actors = seed(db, password)
-            if "--recycle" in sys.argv or "--link" in sys.argv:
+            if "--recycle" in sys.argv or "--link" in sys.argv or "--picker" in sys.argv:
                 seed_batch(db, link="--link" in sys.argv)
             if "--link" in sys.argv:
                 from selection_fixture import fixture
@@ -128,7 +128,8 @@ def run():
         thread = threading.Thread(target=service.serve_forever, daemon=True)
         thread.start()
         try:
-            subprocess.run(["node", str(Path(__file__).with_name("customer_stage2.browser.cjs")), *sys.argv[1:]],
+            script = "quote-customer-picker.browser.cjs" if "--picker" in sys.argv else "customer_stage2.browser.cjs"
+            subprocess.run(["node", str(Path(__file__).with_name(script)), *sys.argv[1:]],
                            check=True, env=dict(os.environ, NODO_FIXTURE_URL=service.office_origin,
                                                NODO_FIXTURE_PASSWORD=password))
         finally:
