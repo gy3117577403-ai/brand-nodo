@@ -14,6 +14,7 @@ import {installedTrialIds} from "./door-lock-policy";
 import type {Sheet} from "./bom-data";
 import {CutDialog} from "./ae-cut-dialog";
 import {liftingParts,panelCount,resizePanels,syncCrossRemoval,trialFixings,wallCodes} from "./fixing-layout";
+import {resizeFilters} from "./cabinet-filters";
 import {appendInner,hasInnerPanel,innerBlankMesh,innerBoard,innerPatterns,mirrorInner,rebaseInner} from "./inner-openings";
 import {inner as innerProfile} from "./inner-door-layout";
 import {activeHoles,defaultReview} from "./hole-policy";
@@ -480,12 +481,25 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
 
   // Number inputs pass through blank and partial heights while typing 800 → 1000.
   const heightSource=useRef("");
+  // Keep incomplete/invalid dimensions out of the draft. A resized cabinet
+  // and its vent anchors must share one undo step and one saved revision.
+  const [incompleteSize,holdSize]=useState<{draft:CabinetDraft;key:string;value:string;error:string}>();
   function dimension(key:typeof dimensionFields[number][0],value:string){
     if(!draft)return;
+    const dimensions={...draft.dimensions,[key]:value};
+    const result=resizeFilters(draft,{...draft,dimensions},locks?.sheet);
+    if(result.error){holdSize({draft,key,value,error:result.error});return;}
+    holdSize(undefined);
     const parts=key==="height"?resizePanels(draft.parts,draft.model,heightSource.current||draft.dimensions.height,
       value,draft.fixingSettings):draft.parts;
     if(key==="height"&&panelCount(draft.model,value))heightSource.current=value;
-    edit({dimensions:{...draft.dimensions,[key]:value},...(parts!==draft.parts?{parts}:{})});
+    edit({dimensions,...result.patch,...(parts!==draft.parts?{parts}:{})});
+  }
+  function changeHinge(doorHinge:DoorHinge){
+    if(!draft)return;
+    const result=resizeFilters(draft,{...draft,doorHinge},locks?.sheet);
+    if(result.error){setSaveNotice(result.error);return;}
+    edit({doorHinge,...result.patch});
   }
   function edit(patch: Partial<CabinetDraft>) {
     setDraft(previous=>{
@@ -1300,15 +1314,21 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
                 })} />
                 {draft.model === "AE-101" && <Select label="单开门方向" hideLabel={structureMode} value={draft.doorHinge}
                   placeholder="开门方向" options={structureMode?hinges.map(h=>({...h,label:h.label.split("（")[0]})):hinges} popupClassName={engineeringSelectPopup}
-                  onValueChange={value => edit({ doorHinge: value as DoorHinge })} />}
+                  onValueChange={value => changeHinge(value as DoorHinge)} />}
               </> : <strong className="eng-config-model">
                 {(visibleDraft ?? spec).model} · {(visibleDraft ?? spec).model === "AE-202" ? "双开门" : hingeName((visibleDraft ?? spec).doorHinge).split("（")[0]}
               </strong>}
               {editing && draft ? <div className="eng-cabinet-fields" role="group" aria-label="尺寸（毫米）">
                 <small className="eng-dimension-unit" aria-hidden="true">mm</small>
                 {dimensionFields.map(([key, label]) => <Input key={key} label={label} type="number" step="any"
-                  min={1} max={10000} value={draft.dimensions[key]}
+                  min={1} max={10000} value={incompleteSize?.draft===draft&&incompleteSize.key===key?incompleteSize.value:draft.dimensions[key]}
                   onFocus={()=>{heightSource.current=draft.dimensions.height;}}
+                  onBlur={()=>{
+                    if(incompleteSize?.draft===draft&&incompleteSize.key===key){
+                      setSaveNotice(incompleteSize.error+" 已保留原尺寸。");
+                      holdSize(undefined);
+                    }
+                  }}
                   onChange={event=>dimension(key,event.target.value)} />)}
               </div> : <dl className="eng-config-dimensions" aria-label="尺寸（毫米）">
                 {dimensionFields.map(([key, label]) => <div key={key}>

@@ -7,6 +7,7 @@ import ae_fixings as fixing
 import ae_lockcuts as locks
 import ae_panels as panels
 import ae_structure as structure
+import engineering_hole_checks as checks
 import engineering_openings as openings
 import quote_bom
 import test_ae_linkage as fx
@@ -18,6 +19,11 @@ def vent(i=0,face="door",**changes):
     t=panels.RULE["vents"][i]
     return {**dict(model=i,face=face,kit="pair" if t["fan"] else "filter",
                    x=50,z=50,cut=True,bore=t["bore"]),**changes}
+
+
+def side_filters(face="left",height=800):
+    return [vent(2,face,filterRow=row,x=185.475*100/280,z=v*100/height)
+            for row,v in (("top",height-141),("bottom",141))]
 
 
 def config(kind="stock",vents=(),brace=None,**lock):
@@ -173,6 +179,87 @@ class PanelTests(unittest.TestCase):
         off=work(self.sheet(choose(vents=[vent(5,kit="filter",cut=False)])))
         self.assertEqual((off["holes"],off["pending"]),([],[]))
         self.assertEqual(off["kits"][0]["perUnit"],1)
+
+    def test_side_filter_rows_do_not_claim_manual_or_historical_vents(self):
+        top,bottom=side_filters()
+        old=vent(2,"left")
+        for rows in ([old],[top,old,bottom],[old,dict(bottom,bore=6,cut=False)]):
+            saved=panels.options(dict(panels.DEFAULT,vents=rows))["vents"]
+            self.assertEqual(saved,[dict(r,x=round(r["x"],6),z=round(r["z"],6)) for r in rows])
+        for change in (dict(face="back"),dict(kit="fan"),dict(kit="filter"),dict(model=3),
+                       dict(filterRow="middle"),dict(filterRow=None),dict(filterRow=[]),dict(row="top")):
+            with self.subTest(change=change),self.assertRaises(Problem):
+                fixing.options(config(vents=[dict(top,**change)]))
+        for row in (top,bottom):
+            with self.assertRaises(Problem):
+                fixing.options(config(vents=[top,bottom,dict(row,face="right")]))
+        # The choice of datum is itself a draft change, even for identical cuts.
+        variants=[work(self.sheet(choose(vents=[r]))) for r in
+                  (old,dict(old,filterRow="top"),dict(old,filterRow="bottom"))]
+        self.assertTrue(all(v["holes"]==variants[0]["holes"] for v in variants))
+        self.assertEqual(len({panels.describe(v) for v in variants}),3)
+
+    def test_side_filters_follow_the_physical_wall_and_keep_drawing_review(self):
+        for spec,face in ((fx.SPEC,"left"),(dict(fx.SPEC,hinge="right"),"right"),(fx.DOUBLE,"left")):
+            rows=side_filters(face,spec["height"])
+            s=self.sheet(choose(vents=rows),spec=dict(spec,depth=300))
+            p=work(s)
+            self.assertEqual(p["issues"],[])
+            self.assertEqual(p["pending"],["9803 · 1","9803 · 2"])
+            self.assertEqual({k["name"]:k["perUnit"] for k in p["kits"]},{"9803 过滤网":2,"1238 风机":2})
+            self.assertEqual(panels.describe(p).count("左侧板"),2)
+            self.assertEqual(len(p["holes"]),10)
+            self.assertEqual({r["face"] for r in p["holes"]},{face})
+            for i,z in enumerate((spec["height"]-141,141)):
+                square,*bores=p["holes"][5*i:5*i+5]
+                self.assertAlmostEqual(square["u"],185.475,places=5)
+                self.assertAlmostEqual(square["v"],z,places=5)
+                self.assertEqual((square["width"],square["height"]),(122,122))
+                self.assertEqual({(round(r["u"]-square["u"],5),round(r["v"]-square["v"],5),r["diameter"])
+                                  for r in bores},{(x,y,5) for x in (-65.5,65.5) for y in (-65.5,65.5)})
+            with self.assertRaises(Problem):
+                fixing.apply(job(),s,config(vents=rows))
+
+    def test_side_filters_reuse_cuts_without_owning_imports_or_unrelated_holes(self):
+        rows=side_filters()
+        spec=dict(fx.DOUBLE,depth=300,height=800)
+        s=self.sheet(choose(vents=rows),spec=spec)
+        old=vent(0,"door")
+        restored=self.sheet(choose(vents=rows+[old]),choose(vents=[old]),spec=spec)
+        separate,=openings.normalize([dict(id="H30",face="back",type="circle",u=200,v=200,diameter=8)])
+        for n in (1,5,10):
+            imported=work(s)["holes"][:n]
+            manual=[*imported,separate]
+            checked=panels.plan(s,s["structurePlan"],manual)
+            self.assertEqual(checked["issues"],[])
+            self.assertEqual([k for g in checked["groups"] for k in g.get("reused",[])],[h["id"] for h in imported])
+            cfg=config(vents=rows)
+            cfg["structure"]["panels"]["approved"]=checked["check"]
+            out=job(*manual)
+            out["holeSources"]={h["id"]:"import-A" for h in imported}
+            fixing.apply(out,s,cfg)
+            self.assertEqual(len(out["parameters"]["holes"]),11)
+            self.assertEqual(len(out["parameters"].get("fixingHoleIds",[])),10-n)
+            kept=openings.with_sources(out)
+            self.assertEqual(kept,[dict(h,sourceId="import-A") for h in imported]+[separate])
+            after=job(*openings.normalize(kept))
+            after["holeSources"]=out["holeSources"]
+            fixing.apply(after,restored,config(vents=[old]))
+            self.assertEqual(openings.with_sources(after),kept)
+            remaining=after["parameters"]["holes"][len(kept):]
+            self.assertEqual(len(remaining),5)
+            self.assertTrue(all(openings.same_cut(a,b) for a,b in zip(remaining,work(restored)["holes"])))
+        changed=dict(work(s)["holes"][1],diameter=6)
+        conflict=panels.plan(s,s["structurePlan"],[changed])
+        self.assertTrue(any(changed["id"] in issue for issue in conflict["issues"]))
+        self.assertEqual(conflict["holes"],[])
+        with checks.checking(spec,dict(holes=[changed]),preview=True) as audit:
+            preview=panels.plan(s,s["structurePlan"],[changed])
+            finding,=audit.rows.values()
+            self.assertEqual((finding["point"],finding["code"],finding["ignored"]),(changed["id"],"vent",False))
+        cfg["structure"]["panels"]["approved"]=preview["check"]
+        with checks.checking(spec,dict(holes=[changed]),model=True),self.assertRaises(Problem):
+            fixing.apply(job(changed),s,cfg)
 
     def test_approval_recomputed_for_hole_position_gauge_and_manual_id(self):
         cfg=config("MS830",[vent(2,face="left")],edge=38)

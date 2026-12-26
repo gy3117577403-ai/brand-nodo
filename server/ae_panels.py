@@ -54,10 +54,17 @@ def options(raw):
     if lock["sync"] and lock["count"]==2:
         out["lock"]["bottom"]=round(100-out["lock"]["top"],6)
     need(isinstance(vents,list) and len(vents)<=24,"每柜最多 24 组通风件。")
+    filter_rows = set()
     for v in vents:
-        need(isinstance(v,dict) and set(v)=={"face","model","kit","x","z","cut","bore"} and
+        need(isinstance(v,dict) and v.keys()-{"filterRow"}=={"face","model","kit","x","z","cut","bore"} and
              v["face"] in FACES and type(v["model"]) is int and 0<=v["model"]<len(RULE["vents"]) and
              v["kit"] in ("filter","fan","pair") and type(v["cut"]) is bool, MESSAGE)
+        if "filterRow" in v:
+            row = v["filterRow"]
+            need(row in ("top","bottom") and row not in filter_rows and v["model"]==2 and
+                 v["kit"]=="pair" and v["face"] in ("left","right"),
+                 "左右侧 9803 过滤网与 1238 风机组合的上、下排各限一组。")
+            filter_rows.add(row)
         template = RULE["vents"][v["model"]]
         need(v["kit"]=="filter" or template["fan"], "该图未指定配套风机。")
         bore = number(v["bore"],2,10)
@@ -535,6 +542,8 @@ def describe(plan):
         detail=g["name"]
         if i>=start:
             vent=p["vents"][i-start]
+            if "filterRow" in vent:
+                detail+=" 上排" if vent["filterRow"]=="top" else " 下排"
             detail+=" "+kinds[vent["kit"]]+(f' Ø{vent["bore"]:g}' if vent["cut"] else "")
         data.append(f'{detail} {faces[g["face"]]} {g["at"][0]:g} × {g["at"][1]:g} · {len(g["ids"])} 孔')
     if plan.get("drive"):

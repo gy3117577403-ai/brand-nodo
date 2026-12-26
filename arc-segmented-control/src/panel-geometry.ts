@@ -4,7 +4,7 @@ import {RoundedBoxGeometry} from "three/addons/geometries/RoundedBoxGeometry.js"
 import {piercedPanel} from "./fitting-panel";
 import {innerBend,cornerRadius} from "./assembly-mass";
 import {braceStandard,doorBraces} from "./door-brace";
-import {keepers,transmission,drawings,mainFace,mirrored,physical,span,type Face,type PanelSettings,type Vent} from "./panel-layout";
+import {keepers,transmission,drawings,isCabinetFilter,mainFace,mirrored,physical,span,type Face,type PanelSettings,type Vent} from "./panel-layout";
 import type {CabinetHole} from "./engineering-api";
 import type {Spec} from "./fitting-layout";
 
@@ -137,19 +137,27 @@ function fan(root:T.Group,r:number,y:number){
 export function ventilation(v:Vent,id:string,t:number,spread=0,active=false){
   const root=new T.Group(),drawing=drawings.vents[v.model],a=drawing.pitch+10,r=drawing.size/2;
   root.userData.pick=id;
+  // One pick target for both illustrative parts. Local -Y is outside on every physical face.
+  const marked=isCabinetFilter(v),filter=marked?new T.Group():root;
+  if(marked){
+    root.name=drawing.name+" + "+drawing.fan+"（示意）";
+    filter.name="外侧 "+drawing.name+" 过滤网（示意）";
+    root.add(filter);
+  }
   const trim=active?"#117e80":"#435767";
   if(v.kit!=="fan"){
     const y=-spread-4;
     for(const d of [-1,1]){
-      block(root,8,8,a,trim,d*(a-8)/2,y,0,1.4);
-      block(root,a-16,8,8,trim,0,y,d*(a-8)/2,1.4);
+      block(filter,8,8,a,trim,d*(a-8)/2,y,0,1.4);
+      block(filter,a-16,8,8,trim,0,y,d*(a-8)/2,1.4);
     }
-    block(root,a-14,2,a-14,"#273945",0,y+2,0);
+    block(filter,a-14,2,a-14,"#273945",0,y+2,0);
     const n=Math.max(7,Math.floor((a-20)/8));
-    for(let i=0;i<n;i++)block(root,a-14,6,(a-18)/n*.65,"#dce7ed",0,y-2,(i-(n-1)/2)*(a-18)/n,.65).rotation.x=.32;
+    for(let i=0;i<n;i++)block(filter,a-14,6,(a-18)/n*.65,"#dce7ed",0,y-2,(i-(n-1)/2)*(a-18)/n,.65).rotation.x=.32;
   }
   if(v.kit!=="filter"){
     const m=new T.Group();root.add(m);
+    if(marked)m.name="内侧 "+drawing.fan+" 风机（示意）";
     fan(m,r,t+spread);
     if(v.kit==="pair"&&v.model===5){
       const inner=ventilation({...v,kit:"filter",cut:false},id,t);
@@ -159,7 +167,7 @@ export function ventilation(v:Vent,id:string,t:number,spread=0,active=false){
     }
   }
   if(v.cut&&v.kit!=="fan")for(const x of [-1,1])for(const z of [-1,1])
-    cylinder(root,v.bore/2,1.5,"#92abbc",x*drawing.pitch/2,-8-spread,z*drawing.pitch/2);
+    cylinder(filter,v.bore/2,1.5,"#92abbc",x*drawing.pitch/2,-8-spread,z*drawing.pitch/2);
   return root;
 }
 export function outlineLock(kind:string){

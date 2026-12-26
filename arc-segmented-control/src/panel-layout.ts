@@ -11,7 +11,10 @@ import {braceStandard,lockRails,doorBraces} from "./door-brace";
 
 export const drawings=profile.panels;
 export type Face="door"|"door_right"|"left"|"right"|"back";
-export type Vent={model:number;face:Face;x:number;z:number;cut:boolean;bore:number;kit:"filter"|"fan"|"pair"};
+export type Vent={model:number;face:Face;x:number;z:number;cut:boolean;bore:number;kit:"filter"|"fan"|"pair";filterRow?:"top"|"bottom"};
+export function isCabinetFilter(v:Vent):v is Vent & {filterRow:"top"|"bottom";face:"left"|"right"}{
+  return (v.filterRow==="top"||v.filterRow==="bottom")&&v.model===2&&v.kit==="pair"&&(v.face==="left"||v.face==="right");
+}
 export type LockKind="stock"|"none"|"MS813"|"MS821"|keyof typeof drawings.templates;
 export type Lock=typeof drawings.lock & {kind:LockKind;followAssembly?:boolean;keeper?:number;drive?:typeof drawings.transmission};
 // Trial contact footprint on the passive 15 mm return, never a cutting template.
@@ -35,7 +38,7 @@ export function transmission(lock:Lock,height:number){
 }
 export type PanelSettings={braceDisabled?:boolean;strips?:import("./door-strip").StripConfig;braceRevision?:number;brace:typeof drawings.brace & {seam?:number};lock:Lock;vents:Vent[];approved?:string};
 export type PanelPlan={strips?:import("./door-strip").StripPlan;config:PanelSettings;brace:{seam?:number;length:number;count:number;inset:number;end:number;endBore:number;perUnit?:number;first?:number|null;endPending?:boolean;revision?:number};
-  groups:{face:Face;name:string;at:number[];bounds:number[];ids:string[];issue:string}[];holes:CabinetHole[];
+  groups:{face:Face;name:string;at:number[];bounds:number[];ids:string[];reused?:string[];issue:string}[];holes:CabinetHole[];
   kits:{name:string;perUnit:number;unit:string}[];issues:string[];check:string;pending:string[]};
 export const defaults:PanelSettings={brace:drawings.brace,lock:{...drawings.lock,kind:"stock"},vents:[]};
 export const switchesLock=(from?:string,to?:string)=>
@@ -78,9 +81,10 @@ export function ventPatch(v:Vent,patch:Partial<Vent>):Vent{
   if(!t.fan)next.kit="filter";
   if(next.model!==v.model)next.bore=t.bore;
   if(next.model===5&&next.kit==="filter")next.cut=false;
+  if(!isCabinetFilter(next))delete next.filterRow;
   return next;
 }
-export function duplicate(s:Spec,v:Vent,mirror:boolean):Vent{
+export function duplicate(s:Spec,{filterRow:_,...v}:Vent,mirror:boolean):Vent{
   if(mirror){
     if(v.face==="back"||v.face==="door"&&s.model==="AE-101")
       return {...v,x:Math.abs(50-v.x)<.001?v.x:100-v.x,z:Math.abs(50-v.x)<.001?100-v.z:v.z};

@@ -1,5 +1,6 @@
-import {useEffect, useState} from "react";
-import {Check,ChevronRight,Search,X} from "lucide-react";
+import {useEffect, useRef, useState} from "react";
+import {ArrowLeftRight,Check,ChevronRight,Plus,Search,Trash2,X} from "lucide-react";
+import {filterRows,type FilterAction,type FilterRow} from "./cabinet-filters";
 import {groups,areaOf,optionName,type Area} from "./cabinet-areas";
 import {Select} from "./arc/select/select";
 import {engineeringSelectPopup} from "./engineering-project-picker";
@@ -9,7 +10,7 @@ import {family,supplementsFor,type Supplement} from "./cabinet-supplements";
 import {lockLabel,lockMode} from "./assembly-choices";
 import {installedLock,lockSelectOptions,matchingLock,type LockOption} from "./assembly-locks";
 import {useStructureChoices} from "./cabinet-selection-check";
-import {trialId} from "./fitting-layout";
+import {isAE,trialId} from "./fitting-layout";
 import {rails} from "./interior-layout";
 import {inner,innerKitId,type InnerEquipment} from "./inner-door-layout";
 import type {CabinetPart,EngineeringTask} from "./engineering-api";
@@ -37,6 +38,71 @@ function modelLabel(o:Option){
   return o.name.replace("蝴蝶型壁挂件","蝴蝶型");
 }
 
+function Filters({rows,locked,canRemove,busy,change,locate}:{
+  rows:ReturnType<typeof filterRows>;locked:boolean;canRemove:boolean;busy:boolean;
+  change:(action:FilterAction)=>void;locate:(id:string)=>void;
+}){
+  const count=Object.keys(rows).length;
+  const panel=useRef<HTMLDivElement>(null);
+  const show=useRef(false);
+  useEffect(()=>{
+    if(!busy&&show.current){
+      show.current=false;
+      if(count)panel.current?.scrollIntoView({block:"nearest"});
+    }
+  },[busy,count]);
+  function toggle(){
+    show.current=!count;
+    change({type:count?"disable":"enable"});
+  }
+  function position(row:FilterRow){
+    const entry=rows[row],name=row==="top"?"上组":"下组",label=row==="top"?"距顶":"距底";
+    if(!entry)return <button type="button" className="ae-filter-add" disabled={locked} onClick={()=>change({type:"add",row})}>
+      <Plus size={14}/>添加{name}过滤网</button>;
+    return <div className="ae-filter-row" role="group" aria-label={name+"过滤网"}>
+      <button type="button" className="ae-filter-locate" title={"定位"+name+"过滤网"} disabled={locked}
+        onClick={()=>locate("panel/v"+entry.index)}>{name}</button>
+      <div className="ae-filter-side">{(["left","right"] as const).map(side=>
+        <button type="button" key={side} disabled={locked} aria-pressed={entry.side===side}
+          onClick={()=>change({type:"move",row,side})}>{side==="left"?"左":"右"}</button>)}</div>
+      <label>{label}<input type="number" step="any" inputMode="decimal" aria-label={name+"中心"+label+"（毫米）"}
+        key={entry.offset} disabled={locked} defaultValue={entry.offset} onFocus={e=>e.currentTarget.select()}
+        onKeyDown={e=>{
+          if(e.key!=="Enter"&&e.key!=="Escape")return;
+          e.preventDefault();e.stopPropagation();
+          if(e.key==="Escape")e.currentTarget.value=String(entry.offset);
+          e.currentTarget.blur();
+        }} onBlur={e=>{
+          const offset=e.currentTarget.valueAsNumber;
+          e.currentTarget.value=String(entry.offset);
+          if(offset!==entry.offset)change({type:"move",row,offset});
+        }}/></label>
+      <button type="button" aria-label={"移除"+name+"过滤网"} title={"移除"+name+"过滤网及关联孔"}
+        disabled={!canRemove} onClick={()=>change({type:"remove",row})}><Trash2 size={14}/></button>
+    </div>;
+  }
+  return <div ref={panel} className="ae-choice ae-filters" aria-busy={busy||undefined} data-on={!!count||undefined}>
+    <div className="ae-choice-line">
+      <label className="ae-check" title={count?"移除全部过滤网、风机及关联孔":"添加左上、右下两组"}>
+        <input type="checkbox" aria-label="选配 9803 过滤网" checked={!!count} disabled={count?!canRemove:locked} onChange={toggle}/>
+        <span><Check aria-hidden="true"/></span>
+      </label>
+      <button type="button" className="ae-choice-name" disabled={locked} onClick={()=>{
+        const first=rows.top??rows.bottom;
+        if(first)locate("panel/v"+first.index);else toggle();
+      }}>9803 过滤网</button>
+      {count?<b>{count} 组</b>:<small>配 1238 风机</small>}
+    </div>
+    {!!count&&<div className="ae-filter-setup">
+      <div className="ae-filter-meta">配 1238 风机
+        {rows.top&&rows.bottom&&<button type="button" disabled={locked||rows.top.side===rows.bottom.side}
+          onClick={()=>change({type:"swap"})}><ArrowLeftRight size={13}/>左右对调</button>}</div>
+      {position("top")}{position("bottom")}
+      <small>中心距（mm） · 孔径见装配清单</small>
+    </div>}
+  </div>;
+}
+
 export function StructureOptions(props:Props){
   const {source,sheet,active,disabled,onPreview,onLocate,onInspect,issue,onChecking}=props;
   // Keep groups and the last resolved quantities in place while editing.
@@ -45,7 +111,7 @@ export function StructureOptions(props:Props){
   const pending=!!source&&!sheet&&!issue;
   const visibleSheet=sheet??(pending&&last?.spec.model===source?.draft.model?last:undefined);
   const {entries,lockVariants,records,loading,error,retry}=useStructureChoices(source,visibleSheet);
-  const {toggle,changeLock,busy,message,clear}=useDirectChoice(source,sheet,records,disabled);
+  const {toggle,changeLock,setFilter,busy,message,clear}=useDirectChoice(source,sheet,records,disabled);
   useEffect(()=>{
     if(!busy)return;
     onChecking(true);
@@ -188,13 +254,17 @@ export function StructureOptions(props:Props){
       {added&&o.code===inner.codes.leaf&&innerOptions()}
     </div>;
   }
-  function content(list:Option[],withLock:boolean){
+  const filters=source&&isAE(source.draft.model)?filterRows(source.draft,visibleSheet):undefined;
+  function content(list:Option[],withLock:boolean,withFilters:boolean){
     const variants=new Map<string,Option[]>();
     for(const o of list){
       const group=family(o);
       if(group&&o.entry)variants.set(group,[...variants.get(group)??[],o]);
     }
-    return <div className="ae-options-body">{withLock&&outerLock()}{list.map(o=>{
+    return <div className="ae-options-body">{withLock&&outerLock()}
+    {withFilters&&filters&&<Filters rows={filters} locked={locked} canRemove={!disabled&&!busy&&!pending}
+      busy={busy==="filter-9803"} change={setFilter} locate={onLocate}/>}
+    {list.map(o=>{
       const label=family(o),choices=variants.get(label);
       if(!choices||!o.entry||choices.length<2)return matches(o)?row(o):null;
       const installed=choices.filter(v=>v.count!=null);
@@ -204,15 +274,16 @@ export function StructureOptions(props:Props){
         choices.find(v=>matches(v)&&!v.reason)??choices.find(matches)!;
       return row(selected,choices);
     })}
-    {!withLock&&!list.length&&!pending&&!loading&&<small className="ae-empty">{source?"当前规格暂无可补选配件":"暂无已选配件"}</small>}
+    {!withLock&&!withFilters&&!list.length&&!pending&&!loading&&<small className="ae-empty">{source?"当前规格暂无可补选配件":"暂无已选配件"}</small>}
     </div>;
   }
   const sections=groups.flatMap(([area,Icon])=>{
     const list=all.filter(r=>r.area===area);
     const withLock=area==="外门板"&&!!showLock;
-    if(q&&!withLock&&!list.some(matches))return [];
-    const count=list.filter(o=>o.count!=null&&matches(o)).length+(withLock&&manualLock?1:0);
-    return [{id:area,title:<span className="ae-area"><Icon size={16}/>{area}{count>0&&<small aria-label={"已选 "+count+" 项"}>{count}</small>}</span>,content:content(list,withLock)}];
+    const withFilters=area==="围板"&&!!filters&&(!q||"围板 9803 过滤网 1238 风机 通风".includes(q));
+    if(q&&!withLock&&!withFilters&&!list.some(matches))return [];
+    const count=list.filter(o=>o.count!=null&&matches(o)).length+(withLock&&manualLock?1:0)+(withFilters&&(filters?.top||filters?.bottom)?1:0);
+    return [{id:area,title:<span className="ae-area"><Icon size={16}/>{area}{count>0&&<small aria-label={"已选 "+count+" 项"}>{count}</small>}</span>,content:content(list,withLock,withFilters)}];
   });
   return <>
     <header className="ae-options-head">{search===null?<><h2 id="eng-assembly-title">补充选配</h2>

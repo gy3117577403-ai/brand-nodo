@@ -29,7 +29,7 @@ import type {BomRow,Sheet} from "./bom-data";
 import {getSpec,type Mount} from "./fitting-layout";
 import {specPin} from "./ae-layout-advice";
 import {rails} from "./interior-layout";
-import {drawings,faceName,mirrored,span,type Vent} from "./panel-layout";
+import {drawings,faceName,isCabinetFilter,mirrored,physical,span,type Vent} from "./panel-layout";
 import type {PriceRecord} from "./price-library-api";
 import {assemblySide,localRoof} from "./assembly-layout";
 import {mm} from "./ae-linkage";
@@ -138,24 +138,38 @@ function Line({entry,branches,selected,choose,hover,actions,parent,review,paused
   </ContextMenu.Root>;
 }
 
-function ventGroup(sheet:Sheet,index:number){
+function ventStatus(sheet:Sheet,index:number,v:Vent){
   const plan=sheet.structurePlan?.panels;
   // The panel planner appends one group per vent after the drawing-lock groups.
-  return plan?.groups[plan.groups.length-plan.config.vents.length+index];
+  const group=plan?.groups[plan.groups.length-plan.config.vents.length+index];
+  const fresh=group?.ids.length??0,reused=group?.reused?.length??0;
+  const pending=group&&plan?.pending.includes(group.name);
+  const paused=v.cut&&(!fresh&&!reused||!!plan?.issues.length);
+  const risk=group?.issue||(pending?"通风孔组待技术核对":paused?"孔组暂缓，请核对门板与通风设置":undefined);
+  const holes=!v.cut?"已关":paused?"暂缓开孔":fresh?"自动 "+fresh+" 孔":"";
+  const counts=[holes,v.cut&&reused?"复用 "+reused+" 孔":""].filter(Boolean).join(" · ");
+  const review=!v.cut?"仅试装":paused||group?.issue?"暂缓开孔":
+    pending?"待技术核对":plan?.check&&plan.check===plan.config.approved?"已核对":"未核对";
+  return {group,risk,counts,review};
 }
 function VentFields({v,index,sheet}:{v:Vent;index:number;sheet:Sheet}){
   const spec=getSpec({model:sheet.spec.model,dimensions:sheet.spec,doorHinge:sheet.spec.hinge});
   const shape=span(spec,v.face),model=drawings.vents[v.model];
-  const group=ventGroup(sheet,index);
+  const {group,counts,review}=ventStatus(sheet,index,v),marked=isCabinetFilter(v);
   const across=v.face.startsWith("door")?"距铰链边":v.face==="back"?(mirrored(spec)?"距右边":"距左边"):"距背板";
+  const top=marked&&v.filterRow==="top",z=group?.at[1]??shape.height*v.z/100;
+  const position=(n:number)=>marked?Math.round(n*1000)/1000:mm(n);
   return <>
-    <div className="asm-pair"><span>安装面</span><span>{faceName(spec,v.face)}</span></div>
-    {v.kit!=="fan"&&<div className="asm-pair"><span>滤网型号</span><span>{model.name}</span></div>}
-    {v.kit!=="filter"&&<div className="asm-pair"><span>风机型号</span><span>{model.fan}</span></div>}
-    <div className="asm-pair"><span>{across}</span><span>{mm(group?.at[0]??shape.width*v.x/100)} mm</span></div>
-    <div className="asm-pair"><span>中心距底</span><span>{mm(group?.at[1]??shape.height*v.z/100)} mm</span></div>
-    <div className="asm-pair"><span>自动开孔</span>
-      <span>{!v.cut?"已关":group?.ids.length?"已开 · "+group.ids.length+" 孔":"暂缓开孔"}</span></div>
+    <div className="asm-pair"><span>安装面</span><span>{faceName(spec,v.face)}{marked&&(v.filterRow==="top"?" · 上排":" · 下排")}</span></div>
+    {v.kit!=="fan"&&<div className="asm-pair"><span>滤网型号</span><span>{model.name}{marked&&" · 外侧示意"}</span></div>}
+    {v.kit!=="filter"&&<div className="asm-pair"><span>风机型号</span><span>{model.fan}{marked&&" · 内侧示意"}</span></div>}
+    <div className="asm-pair"><span>{across}</span><span>{position(group?.at[0]??shape.width*v.x/100)} mm</span></div>
+    <div className="asm-pair"><span>{top?"中心距顶":"中心距底"}</span><span>{position(top?shape.height-z:z)} mm</span></div>
+    <div className="asm-pair"><span>开孔情况</span><span>{counts}</span></div>
+    {marked&&v.cut&&<div className="asm-pair"><span>方孔</span><span>{model.size} × {model.size} mm</span></div>}
+    {marked&&v.cut&&<div className="asm-pair"><span>固定孔距</span><span>{model.pitch} × {model.pitch} mm</span></div>}
+    {marked&&v.cut&&<div className="asm-pair"><span>孔组核对</span><span>Ø{v.bore} mm · {review}</span></div>}
+    {marked&&<div className="asm-pair"><span>调整位置</span><span>左侧「围板」</span></div>}
   </>;
 }
 
@@ -216,11 +230,13 @@ export function AssemblyList(p:Props){
   const vents=sheet.structurePlan?.panels?.config.vents??[];
   vents.forEach((vent,i)=>{
     const id="panel/v"+i,model=drawings.vents[vent.model];
-    const label=vent.kit==="fan"?model.fan+" 风机":model.name+(vent.kit==="pair"?" 风机滤网":" 滤网");
-    const group=ventGroup(sheet,i);
-    const risk=group?.issue||(group&&sheet.structurePlan?.panels?.pending.includes(group.name)?"通风孔组待技术核对":
-      vent.cut&&!group?.ids.length?"孔组暂缓，请核对门板与通风设置":undefined);
-    entries.push({id,target:id,name:label+(vents.length>1?" · "+(i+1):""),source:"试装",qty:"1 组",risk,
+    const marked=isCabinetFilter(vent);
+    const label=marked?model.name+" 滤网 + "+model.fan+" 风机":
+      vent.kit==="fan"?model.fan+" 风机":model.name+(vent.kit==="pair"?" 风机滤网":" 滤网");
+    const suffix=marked?" · "+(physical(p.spec,vent.face)==="left"?"左":"右")+(vent.filterRow==="top"?"上":"下"):
+      vents.length>1?" · "+(i+1):"";
+    const {risk}=ventStatus(sheet,i,vent);
+    entries.push({id,target:id,name:label+suffix,source:marked?"示意":"试装",qty:"1 组",risk,
       parts:[],vent,ventIndex:i});
   });
   const bottom=sheet.structurePlan?.entry;
@@ -368,7 +384,7 @@ export function AssemblyList(p:Props){
     }else if(e.target.startsWith("control/"))add(mayEdit?"调整位置":"查看设置",()=>fit.edit(e.target));
     if(e.lock&&mayEdit)add("更换锁型",()=>ask({type:"lock"}));
     if(e.ventIndex!=null){
-      add(mayEdit?"更换与定位":"查看通风件",panels);
+      if(!e.vent||!isCabinetFilter(e.vent))add(mayEdit?"更换与定位":"查看通风件",panels);
       if(mayEdit)add("删除",()=>ask({type:"vent",index:e.ventIndex!,name:e.name}),true);
     }
     if(e.id==="foam"&&mayEdit){
@@ -514,7 +530,7 @@ export function AssemblyList(p:Props){
     <button key={i} type="button" aria-pressed={i?a.label==="还原":undefined} onClick={a.run}>{a.label}</button>
   )}</div>;
   const factsLast=!!entry?.parts.some(m=>m.fix?.wallSeat)||(mayEdit&&row?.code===outfitCodes.base);
-  const facts=entry&&<AssemblyFacts entry={entry} active={active} sheet={sheet} stock={editor.stock} cabinet={p.cabinet} assets={p.assets} spec={p.spec}/>;
+  const facts=entry&&!(entry.vent&&isCabinetFilter(entry.vent))&&<AssemblyFacts entry={entry} active={active} sheet={sheet} stock={editor.stock} cabinet={p.cabinet} assets={p.assets} spec={p.spec}/>;
   const fields=entry&&<div key={String(p.positioning)+"-"+entry.id} className="ae-selection-fields">
       {meeting&&entry.id==="foam"&&<SegmentedControl className="asm-members" label="选择密封条位置" fullWidth
         options={[{label:"全部",value:"foam"},{label:meeting.leftOpen?"左三边":"左圈",value:"foam-left"},{label:meeting.rightOpen?"右三边":"右圈",value:"foam-right"}]}
