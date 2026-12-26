@@ -22,14 +22,14 @@ export const labels: Record<SpecKey, string> = {
   frontDoor: "前门",
   rearDoor: "后门",
   width: "宽",
+  height: "高",
   depth: "深",
-  height: "柜体高",
   baseHeight: "底座高",
   structure: "结构要求",
   requirements: "工艺与客户要求",
   drawingNo: "图号",
 };
-export const dimensionKeys = ["width", "depth", "height"] as const;
+export const dimensionKeys = ["width", "height", "depth"] as const;
 export function isDimensionField(key: SpecKey) {
   return dimensionKeys.some(dimension => dimension === key);
 }
@@ -40,16 +40,19 @@ function isPositiveDimension(value: string) {
 }
 
 export function formatSelectionDimensions(fields: Pick<Specs, typeof dimensionKeys[number]>) {
-  if (fields.height) return dimensionKeys.map(key => fields[key]).join(" × ");
-  return fields.depth ? [fields.width, fields.depth].join(" × ") : fields.width;
+  return dimensionKeys.map(key => fields[key] || "—").join(" × ");
 }
 
-function parseDimensions(input: string) {
+function validDimension(value: string) {
+  return /^\d{1,8}(?:\.\d{1,8})?$/.test(value) && isPositiveDimension(value);
+}
+
+function pastedDimensions(input: string) {
   const text = input.normalize("NFKC").trim();
-  const parts = /^\d+\.\d+\.\d+$/.test(text) ? text.split(".") : text.split(/[*×。]|(?<![eE])\+/);
-  const values = parts.length <= 3 ? parts.map(part => part.trim()).map(part =>
-    /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(part) && isPositiveDimension(part) ? part : "") : [];
-  const [width = "", depth = "", height = ""] = values;
+  const parts = /^\d+\.\d+\.\d+$/.test(text) ? text.split(".") : text.split(/[×✖xX*+。\t]/);
+  const values = parts.map(part => part.trim());
+  if (values.length !== 3 || !values.every(validDimension)) return null;
+  const [width, height, depth] = values;
   return { width, depth, height };
 }
 
@@ -60,23 +63,36 @@ function DimensionsInput({ fields, onChange, readOnly, problem, tools }: {
   problem: SpecKey | null;
   tools: ReactNode;
 }) {
-  const formatted = formatSelectionDimensions(fields);
-  const [typing, setTyping] = useState<{ text: string; formatted: string }>();
-  return <div className="sel-field" data-spec={dimensionKeys.join(" ")}>
+  return <div className="sel-field sel-dimensions" role="group" aria-label="尺寸（mm）">
+    <span className="sel-dimensions-unit" aria-hidden="true">mm</span>
     {tools}
-    <Input label="尺寸（mm）" placeholder="200×500×600" description="宽 × 深 × 高"
-      autoComplete="off" required disabled={readOnly}
-      value={typing?.formatted === formatted ? typing.text : formatted}
-      aria-invalid={problem !== null && isDimensionField(problem)}
-      onChange={event => {
-        const text = event.currentTarget.value;
-        const values = parseDimensions(text);
-        setTyping({ text, formatted: formatSelectionDimensions(values) });
-        onChange({ ...fields, ...values });
-      }}
-      onBlur={() => {
-        if (dimensionKeys.every(key => isPositiveDimension(fields[key]))) setTyping(undefined);
-      }} />
+    <div className="sel-dimensions-row">
+      {dimensionKeys.map((key, index) => (
+        <div key={key} data-spec={key}>
+          <Input label={labels[key]} inputMode="decimal" enterKeyHint="next"
+            autoComplete="off" required disabled={readOnly}
+            value={fields[key]} aria-invalid={problem === key}
+            onChange={event => onChange({ ...fields, [key]: event.currentTarget.value.normalize("NFKC").trim() })}
+            onPaste={event => {
+              const values = pastedDimensions(event.clipboardData.getData("text"));
+              if (!values) return;
+              event.preventDefault();
+              onChange({ ...fields, ...values });
+            }}
+            onKeyDown={event => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
+              event.preventDefault();
+              if (event.repeat) return;
+              const next = event.shiftKey ? dimensionKeys[index - 1] ?? "quantity" : dimensionKeys[index + 1] ?? "thickness";
+              const input = event.currentTarget.closest(".sel-grid")?.querySelector<HTMLInputElement>(
+                '[data-spec="' + next + '"] input:not(:disabled)',
+              );
+              input?.focus();
+              input?.select();
+            }} />
+        </div>
+      ))}
+    </div>
   </div>;
 }
 const localMaterials = [
@@ -126,8 +142,8 @@ export function findIssue(f: Specs): [SpecKey, string] | null {
     if (!/^[1-9]\d{0,7}$/.test(f.quantity.trim())) return ["quantity", "附件数量须为正整数。"];
   } else if (f.kind === "cabinet") {
     if (f.model==="AE-101" && !["left","right"].includes(f.doorHinge)) return ["doorHinge", "请选择单开门的铰链方向。"];
-    const incomplete = dimensionKeys.find(key => !isPositiveDimension(f[key]));
-    if (incomplete) return [incomplete, "请按宽 × 深 × 高填写三个大于 0 的尺寸（mm）。"];
+    const incomplete = dimensionKeys.find(key => !validDimension(f[key]));
+    if (incomplete) return [incomplete, `请填写有效的${labels[incomplete]}度（大于 0 mm）。`];
     if (!isPositiveDimension(f.thickness)) return ["thickness", "请填写有效的板厚（mm）。"];
     if (!f.material.trim()) return ["material", "请填写柜体材质。"];
     if (!f.finish.trim()) return ["finish", "请填写表面处理。"];
@@ -233,15 +249,16 @@ export function SpecForm({
       {bind(k)}
       <Input
         label={label}
-        type={numeric ? "number" : "text"}
-        step={numeric ? "any" : undefined}
-        min={numeric ? 0 : undefined}
+        type={numeric && !cabinet ? "number" : "text"}
+        inputMode={numeric ? "decimal" : undefined}
+        step={numeric && !cabinet ? "any" : undefined}
+        min={numeric && !cabinet ? 0 : undefined}
         placeholder={placeholder}
         required={(cabinet || sheet) && k === "thickness"}
         value={f[k] ?? ""}
         disabled={readOnly}
         aria-invalid={problem === k}
-        onChange={(e) => set(k, e.target.value)}
+        onChange={(e) => set(k, numeric ? e.target.value.normalize("NFKC").trim() : e.target.value)}
       />
     </div>
   );

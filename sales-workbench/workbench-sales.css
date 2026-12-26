@@ -481,11 +481,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 .sales-workspace-drawing-empty { display: grid; justify-items: center; gap: 8px; padding-inline: 10px; text-align: center; }
 .sales-workspace-drawing-view > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.sales-workspace-config-empty:not([hidden]) {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-}
 .sales-workspace-tabs { display: flex; overflow-x: auto; margin-bottom: 7px; border-bottom: 1px solid var(--edge); scrollbar-width: thin; }
 .sales-workspace-tabs button {
   flex: 0 0 auto; min-height: 35px; padding: 4px 6px; border: 1px solid var(--line);
@@ -789,6 +784,39 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
     [data-spec="thickness"], [data-spec="material"], [data-spec="finish"], [data-spec="color"]) :is(label, dt) {
   color: var(--text);
   font: var(--sales-subheading-type);
+}
+#sales-record .sel-dimensions-row,
+#sales-record .sel-dimensions .sel-dimension-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+#sales-record .sel-dimensions-row > div { min-width: 0; }
+#sales-record .sel-dimensions .sel-dimension-tools {
+  inset-inline: 0;
+  justify-items: end;
+  pointer-events: none;
+}
+#sales-record .sel-dimension-tools > .sel-field-tools { display: flex; }
+#sales-record .sel-dimension-tools > .sel-field-tools:last-child { margin-inline-end: 28px; }
+#sales-record .sel-dimension-tools button { pointer-events: auto; }
+#sales-record .sel-dimensions-unit {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 2px;
+  color: var(--secondary);
+  font: var(--sales-label-type);
+}
+#sales-record .sel-specs .sel-dimensions-row [data-spec] label {
+  margin-block-end: 4px;
+  color: var(--secondary);
+  font: var(--sales-label-type);
+}
+#sales-record .sel-dimensions-row input { min-width: 0; font-variant-numeric: tabular-nums; }
+/* Let the quote body scroll once the form has no more room. Keep drawing zoom local. */
+#sales-record .sel-form-scroll,
+#sales-record .sel-viewer:not([data-has-drawing]) .sel-canvas-frame {
+  overscroll-behavior-y: auto;
 }
 #sales-record :is(.sel-surface-fields, .sales-workspace-config-surface)[aria-label="材质 / 表面处理 / 颜色"] {
   gap: 8px;

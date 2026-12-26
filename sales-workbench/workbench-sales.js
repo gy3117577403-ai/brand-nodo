@@ -635,7 +635,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     // Example quotes have no intake UUID. Give them a stable identity distinct from saved drafts.
     const drawingKey = quote.intake?.requestId ?? exampleRequestId(quote.id);
     const choose = element.querySelector("[data-workspace-drawing-choose]");
-    const addFromPanel = element.querySelector("[data-workspace-config-add]");
     const input = element.querySelector("[data-workspace-drawing-input]");
     const download = element.querySelector("[data-workspace-drawing-download]");
     const replace = element.querySelector("[data-workspace-drawing-replace]");
@@ -766,7 +765,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (!file || choose.disabled) return;
       choose.disabled = addProduct.disabled = true;
       if (replace) replace.disabled = true;
-      if (addFromPanel) addFromPanel.disabled = true;
       report(previous ? "正在替换图纸…" : "正在上传图纸…");
       try {
         const result = await (previous ? api.replaceDraftDrawing(drawingKey, previous, file) : api.uploadDraftQuoteDrawing(drawingKey, file));
@@ -782,7 +780,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         if (!disposed) {
           choose.disabled = addProduct.disabled = false;
           if (replace) replace.disabled = false;
-          if (addFromPanel) addFromPanel.disabled = false;
         }
       }
     });
@@ -824,13 +821,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       finish: quote.process?.split("、").find(step => /^(喷粉|喷塑|喷漆)$/.test(step)) ?? "—",
       quoteTotal: amount === null ? "—" : formatAmount(amount) };
     fillQueueFields(element, fields);
-    element.querySelector("[data-workspace-config-empty]").hidden = !emptyDraft;
-    if (emptyDraft) element.querySelector("[data-workspace-config-readout]").hidden = true;
+    const emptyConfig = emptyDraft && element.querySelector("#sales-workspace-config");
+    if (emptyConfig) emptyConfig.hidden = true;
     element.querySelector("[data-workspace-product]").hidden = emptyDraft;
     const addProduct = element.querySelector("[data-workspace-add-product]");
     const canAdd = ownsQuote(quote) && (emptyDraft || editableExample) && quote.stage !== "approval";
     addProduct.parentElement.hidden = !canAdd;
-    const addFromPanel = element.querySelector("[data-workspace-config-add]");
     const productRail = element.querySelector(".sales-workspace-products");
     let productEntry;
     let disposeConfig;
@@ -843,7 +839,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       try { localStorage.setItem(selectionSignal, crypto.randomUUID()); }
       catch { /* Other tabs can refresh from the service. */ }
     };
-    if (addFromPanel) addFromPanel.hidden = !canAdd;
     if (canAdd) {
       const host = productRail.querySelector("[data-workspace-product-entry]") ?? productRail.appendChild(document.createElement("div"));
       productEntry = api.mountQuoteProductEntry(host, async product => {
@@ -898,7 +893,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       });
     }
     addProduct.addEventListener("click", () => productEntry?.open(addProduct));
-    addFromPanel?.addEventListener("click", () => productEntry?.open(addFromPanel));
 
     const quoteKey = quote.discountScope ?? quote.intake?.requestId ?? "example-" + quote.id;
     const productType = api.productDiscountType(initialSelection);
@@ -928,7 +922,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         const selected = tab === active;
         tab.setAttribute("aria-selected", selected);
         tab.tabIndex = selected ? 0 : -1;
-        panels[index].hidden = !selected;
+        panels[index].hidden = !selected || panels[index] === emptyConfig;
       });
     };
     tabs.forEach(tab => {
