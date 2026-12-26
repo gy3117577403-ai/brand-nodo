@@ -30,8 +30,10 @@ def positive_field(fields, key, label):
 
 
 def reference_price(records, material, actual):
+    # The AE face-price library displays SECC as 冷轧板. Keep the sales selection unchanged.
+    price_code = "SECC" if material == "冷轧板" else material
     candidates = [row for row in records
-                  if row["series"] in AE_FACE_SERIES and material in row["material"].split("/")]
+                  if row["series"] in AE_FACE_SERIES and price_code in row["material"].split("/")]
     need(candidates, f"AE 系列暂无 {material} 材质的柜体面价。")
 
     def rank(row):

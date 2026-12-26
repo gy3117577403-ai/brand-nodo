@@ -137,7 +137,10 @@ class QuoteProductTests(unittest.TestCase):
         records = json.loads(wb.quick_quote.FACE_PRICES.read_text("utf8"), parse_float=Decimal)["rows"]
         self.assertTrue(records)
         for row in records:
-            for material in row["material"].split("/"):
+            materials = row["material"].split("/")
+            if "SECC" in materials:
+                materials.append("冷轧板")
+            for material in materials:
                 for series in ("AE", "JA", "JE"):
                     with self.subTest(series=series, source=row["series"], serial=row["serial"], material=material):
                         fields = {key: str(row[key]) for key in ("width", "depth", "height")}
@@ -146,6 +149,7 @@ class QuoteProductTests(unittest.TestCase):
                             (self.doc["lines"][0], {"fields": fields, "factor": 0.5})])
                         unit = wb.quick_quote.money(Decimal(row["unitPrice"]))
                         self.assertEqual(result["lines"][0]["unitPrice"], float(unit))
+                        self.assertEqual(result["lines"][0]["material"], material)
                         self.assertEqual(result["lines"][0]["type"], "AE")
                         self.assertEqual(result["total"], float(2 * wb.quick_quote.money(unit / 2)))
 
@@ -234,6 +238,29 @@ class QuoteProductTests(unittest.TestCase):
                                    "width": "300", "depth": "300", "height": "300", "thickness": "1.5",
                                    "material": "SUS304" if code == "JE" else "SECC", "finish": "橘纹"}}
                 for line, code in zip(self.doc["lines"], series or ["JA"] * len(self.doc["lines"]), strict=True)]
+
+    def test_cold_rolled_sales_confirmation_preserves_material_and_discount(self):
+        lines = self.confirmation_inputs(["AE", "AE", "AE"])
+        for item, material in zip(lines, ("冷轧板", "SECC", "镀锌板")):
+            item["configuration"].update(material=material, width="600", height="800", depth="250")
+        payload = {"lines": lines, "pricing": {"revision": 0, "seriesDiscountFactors": {"AE": 0.8}}}
+        with self.assertRaises(wb.Problem) as error, self.db:
+            wb.confirm_sales_calculation(self.db, QUOTE, payload)
+        self.assertEqual(error.exception.status, 422)
+        self.assertIn("暂无 镀锌板 材质的柜体面价", error.exception.message)
+        self.assertEqual(versions(wb.documents(self.db, QUOTE)), versions(self.doc))
+
+        lines[2]["configuration"].update(material="冷轧板", height="801")
+        with self.db:
+            result = wb.confirm_sales_calculation(self.db, QUOTE, payload)["result"]
+        saved = wb.documents(self.db, QUOTE)["lines"]
+        self.assertEqual([row["fields"]["material"] for row in saved], ["冷轧板", "SECC", "冷轧板"])
+        self.assertTrue(all(row["status"] == "confirmed" for row in saved))
+        self.assertEqual(result["priceAudit"][KEYS[0]], result["priceAudit"][KEYS[1]])
+        self.assertEqual(result["priceAudit"][KEYS[0]]["cabinetCents"], 74699)
+        self.assertEqual(result["lines"][0]["amount"], 597.59)
+        self.assertIn("冷轧板", result["discounted"][0]["specification"])
+        self.assertIn("600 × 800 × 250", result["discounted"][2]["specification"])
 
     def test_toolbar_confirmation_saves_series_and_freight_in_the_calculation_transaction(self):
         lines = self.confirmation_inputs(["JA", "JE", "JA"])
