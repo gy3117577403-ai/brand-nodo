@@ -9,11 +9,16 @@ P = AE_PROFILE["crossbars"]
 PANEL, BRACKET = P["panel"], P["bracket"]
 CODES = (PANEL, BRACKET)
 PANEL_LAYOUT = P["panelLayout"]
+BRACKET_LAYOUT = P["bracketLayout"]
 PANEL_COUNTS = {int(height): qty for height, qty in PANEL_LAYOUT["counts"].items()}
 
 
 def panel_edition(code, version):
     return code == PANEL and version == PANEL_LAYOUT["version"]
+
+
+def bracket_edition(code, version):
+    return code == BRACKET and version == BRACKET_LAYOUT["version"]
 
 
 def panel_count(item, spec):
@@ -23,14 +28,17 @@ def panel_count(item, spec):
         return PANEL_COUNTS.get(spec["height"])
 
 
-def panel_position(spec, env, index, row):
-    # The seating plane is the ear's rear face, not the centre of the 10 mm fold.
-    _, dy, dz = move(row, index)[:3]
-    return dict(lift=mm(spec["height"]/2-PANEL_LAYOUT["top"]-index*PANEL_LAYOUT["pitch"]+dz),
-                offset=mm(spec["depth"]-PANEL_LAYOUT["rear"]-(env["front"]+env["rear"])/2+dy))
+def scheduled_layout(row, height):
+    code, version = row["code"], row.get("modelVersion")
+    if panel_edition(code, version):
+        return PANEL_LAYOUT
+    if bracket_edition(code, version) and height in BRACKET_LAYOUT["heights"]:
+        return BRACKET_LAYOUT
 
 
-def shape(code):
+def shape(code, version=1):
+    if bracket_edition(code, version):
+        return BRACKET_LAYOUT["shape"]
     return P["panelShape"] if code == PANEL else P["bracketShape"]
 
 
@@ -96,6 +104,7 @@ def arrange(rows, spec, settings, stock, wrap, extra, manual=()):
                bottom=stock.get("bottom", {}).get("thickness", spec["thickness"]),
                top=mm(h-stock.get("top", {}).get("thickness", spec["thickness"])))
     parts, issues, instances, used = [], [], [], []
+    mid = (env["front"]+env["rear"])/2
     for row in rows:
         code, qty = row["code"], row["perUnit"]
         name = row.get("name") or ("1U 面板" if code == PANEL else "凹凸支架 1")
@@ -103,29 +112,36 @@ def arrange(rows, spec, settings, stock, wrap, extra, manual=()):
             issues.append(name+" 每台限 1–12 件")
             continue
         saved = settings.get(code, [])
+        layout = scheduled_layout(row, h)
         for index in range(int(qty)):
             pos = saved[index] if index < len(saved) else None
-            # Reserve the specified rows before any free bracket, in either BOM order.
-            if not pos and panel_edition(code, row.get("modelVersion")):
-                pos = panel_position(spec, env, index, row)
+            dx, dy, dz = move(row, index)[:3]
+            # Reserve both datums before looking for free rows, in either BOM order.
+            # The ear's rear face is the common seat, independent of the folded depth.
+            if not pos and layout:
+                dy = mm(d-layout["rear"]-mid+dy)
+                if code == PANEL:
+                    pos = dict(lift=mm(h/2-layout["top"]-index*layout["pitch"]+dz), offset=dy)
+                elif index == 0:
+                    pos = dict(lift=mm(layout["bottom"]-h/2+dz), offset=dy)
             if pos:
                 used.append(pos["lift"])
-            instances.append((row, name, index, pos))
-    for row, name, index, pos in instances:
-        code = row["code"]
-        profile = shape(code)
-        dx, dy, dz = move(row, index)[:3]
+            instances.append((row, name, index, pos, dx, dy, dz))
+    for row, name, index, pos, dx, dy, dz in instances:
+        code, version = row["code"], row.get("modelVersion")
+        profile = shape(code, version)
         if not pos:
             lift = free_lift(used, min(h-2*env["bottom"], 2*env["top"]-h))
             pos = dict(lift=lift+dz, offset=dy)
             used.append(lift+dz)
-        # Slot centres remain on the same support plane when changing to the opposite fold.
-        x, y, z = mm(w/2+dx), mm((env["front"]+env["rear"])/2+pos["offset"]), mm(h/2+pos["lift"])
+        x, y, z = mm(w/2+dx), mm(mid+pos["offset"]), mm(h/2+pos["lift"])
         box = bounds(x, y, z, profile)
         issue = conflict(box, env, extra)
         part = dict(item=row["id"], code=code, name=name, index=index, position=pos, centre=[x, y, z],
                     bounds=box, points=points(x, y, z), gauge=profile["gauge"], issue=issue,
                     size=[P["width"], P["height"], mm(profile["max"]-profile["min"])])
+        if bracket_edition(code, version):
+            part["modelVersion"] = version
         depth = pos.get("support",0)
         if depth:
             # The drawn ear sits on the front flange, return terminates on the wrap.

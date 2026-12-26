@@ -74,6 +74,8 @@
     "width":498, "height":69, "pitchX":476, "pitchZ":25,
     "front":22.5, "rear":27.5, "spacing":100, "limit":12,
     "panelLayout":{"version":2, "counts":{"800":4, "1000":5}, "top":100, "pitch":150, "rear":75},
+    "bracketLayout":{"version":2, "heights":[800,1000], "bottom":125, "rear":75,
+      "shape":{"gauge":1.5, "min":0, "max":46.5, "ear":1.5}},
     "panelShape":{"gauge":2, "min":0, "max":10, "ear":2},
     "bracketShape":{"gauge":1.5, "min":-10.5, "max":36, "ear":36}
   },

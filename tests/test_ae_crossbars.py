@@ -48,14 +48,68 @@ class CrossbarTests(unittest.TestCase):
                 self.db.execute("INSERT INTO material_assignments VALUES (?,?,NULL,?,1)",
                                 (lib.COMPANY, code, '["AE-101","AE-202"]'))
 
-    def upgrade_panel(self):
-        meta = json.loads(self.db.execute("SELECT metadata FROM price_catalog WHERE id=?", (A,)).fetchone()[0])
-        meta.update(version=2, asset="panel-11", modelArchive=[dict(version=1, asset=A, format="step")])
+    def upgrade(self, code):
+        meta = json.loads(self.db.execute("SELECT metadata FROM price_catalog WHERE id=?", (code,)).fetchone()[0])
+        meta.update(version=2, asset="panel-11" if code == A else "bracket-recess",
+                    modelArchive=[dict(version=1, asset=code, format="step")])
         with self.db:
-            self.db.execute("UPDATE price_catalog SET metadata=? WHERE id=?", (json.dumps(meta), A))
+            self.db.execute("UPDATE price_catalog SET metadata=? WHERE id=?", (json.dumps(meta), code))
+
+    def test_recessed_bracket_seats_ear_and_recesses_towards_back(self):
+        self.upgrade(A)
+        self.upgrade(B)
+        for spec in (SPEC, dict(SPEC, hinge="left", height=1000, depth=200),
+                     dict(lib.DOUBLE, height=800), dict(lib.DOUBLE, height=1000)):
+            x, d = spec["width"]/2, spec["depth"]
+            panel_only = self.sheet(add(A, None), spec=spec)
+            self.assertTrue(all(p["code"] == A for p in layout(panel_only)["parts"]))
+            alone = self.sheet(add(B, None), spec=spec, units=2)
+            self.assertEqual(lib.by_code(alone, B)["quantity"], 2)
+            bracket, = layout(alone)["parts"]
+            self.assertEqual(bracket["modelVersion"], 2)
+            self.assertEqual(bracket["centre"], [x,d-75,125])
+            self.assertEqual(bracket["bounds"], [x-249,d-76.5,90.5,x+249,d-30,159.5])
+            self.assertEqual(bracket["points"], [[x+a,d-75,b] for a in (-238,238) for b in (112.5,137.5)])
+            self.assertEqual(bracket["gauge"], 1.5)
+            mixed = self.sheet(add(B, None), add(A, None), spec=spec)
+            self.assertFalse(layout(mixed)["issues"])
+            self.assertEqual([p for p in layout(mixed)["parts"] if p["code"] == B], [bracket])
+            self.assertEqual([p for p in layout(mixed)["parts"] if p["code"] == A], layout(panel_only)["parts"])
+            self.assertEqual(mixed["fixingPlan"]["holes"], panel_only["fixingPlan"]["holes"])
+            self.assertNotIn("kits", layout(mixed))
+            self.assertEqual(layout(quote_bom.for_technical(mixed)), layout(mixed))
+
+    def test_recessed_extra_rows_height_changes_and_manual_positions(self):
+        self.upgrade(A)
+        self.upgrade(B)
+        for h in (800, 1000):
+            sheet = self.sheet(add(A, None), add(B, 2), spec=dict(SPEC, height=h))
+            self.assertFalse(layout(sheet)["issues"])
+            rows = [p for p in layout(sheet)["parts"] if p["code"] == B]
+            self.assertEqual(rows[0]["centre"], [300,175,125])
+            self.assertEqual(rows[1]["centre"][:2], [300,175])
+            self.assertGreaterEqual(abs(rows[1]["centre"][2]-125), 69)
+        old = self.sheet(add(B), spec=SPEC)
+        for h, centre in [(900,[300,122.5,450]), (1000,[300,175,125])]:
+            spec = dict(SPEC, height=h)
+            old = material_bom.compose(self.db, lib.COMPANY, "a", self.key, 1, dict(spec=spec, units=1), old, True)
+            part, = layout(old)["parts"]
+            self.assertEqual(part["centre"], centre)
+            self.assertEqual(part["bounds"][1::3], [centre[1]-1.5, centre[1]+45])
+        custom = {A:[position(180)], B:[position(-95, 12)]}
+        steps = [add(A), add(B), set_rows(custom)]
+        moved = self.sheet(*steps, spec=SPEC)
+        self.assertEqual(next(p for p in layout(moved)["parts"] if p["code"] == B)["centre"], [300,134.5,305])
+        steps.append(dict(type="remove", id=B))
+        removed = self.sheet(*steps, spec=SPEC)
+        self.assertEqual(removed["fixingPlan"]["settings"]["crossbars"], {A:custom[A]})
+        restored = self.sheet(*steps, add(B), spec=SPEC)
+        self.assertEqual(next(p for p in layout(restored)["parts"] if p["code"] == B)["centre"], [300,175,125])
+        invalid = self.sheet(add(B), set_rows({B:[position(0, 60)]}), spec=SPEC)
+        self.assertIn("进深", layout(invalid)["issues"][0])
 
     def test_panel_schedule_and_support_plane_follow_cabinet(self):
-        self.upgrade_panel()
+        self.upgrade(A)
         for spec, levels in [(SPEC, [700, 550, 400, 250]),
                              (dict(SPEC, height=1000, depth=200, hinge="left"), [900, 750, 600, 450, 300]),
                              (dict(lib.DOUBLE, height=1000), [900, 750, 600, 450, 300]),
@@ -80,7 +134,7 @@ class CrossbarTests(unittest.TestCase):
             self.assertEqual(layout(quote_bom.for_technical(result)), plan)
 
     def test_panel_resize_preserves_custom_counts_and_positions(self):
-        self.upgrade_panel()
+        self.upgrade(A)
         tall = dict(SPEC, height=1000)
         picked = dict(add(A, 4), spec=SPEC)
         self.assertEqual(lib.by_code(self.sheet(picked, spec=tall), A)["perUnit"], 5)
@@ -102,21 +156,29 @@ class CrossbarTests(unittest.TestCase):
                          [700, 550, 400, 250])
 
     def test_archive_and_engineering_reselection_with_same_sku_and_quantity(self):
-        old = self.sheet(add(A), spec=SPEC)
-        self.upgrade_panel()
+        old = self.sheet(add(A), add(B), spec=SPEC)
+        self.upgrade(A)
+        self.upgrade(B)
         reopened = material_bom.compose(self.db, lib.COMPANY, "a", self.key, 1, dict(spec=SPEC, units=1), old, True)
         self.assertEqual(layout(reopened), layout(old))
-        self.assertEqual(lib.by_code(reopened, A)["modelAsset"], A)
+        for code in (A, B):
+            self.assertEqual(lib.by_code(reopened, code)["modelAsset"], code)
         fields = dict(SPEC, material="SPCC", quantity="1", unit="台", kind="cabinet", doorHinge="right")
         orig = dict(materialBom=old, catalogParts=quote_bom.picks(old))
         parts = quote_bom.selected(orig)
-        pinned = list(fixing.explicit_rows(self.db, lib.COMPANY, [dict(parts[0], asset=A)]))
-        self.assertEqual(pinned[0]["modelVersion"], 1)
-        chosen = [dict(p, version=2) if p["id"] == A else p for p in parts]
+        pinned = list(fixing.explicit_rows(self.db, lib.COMPANY, [dict(p, asset=p["id"]) for p in parts]))
+        self.assertEqual({p["code"]:p["modelVersion"] for p in pinned}, {A:1,B:1})
+        chosen = [dict(p, version=2) if p["id"] in (A,B) else p for p in parts]
         new = quote_bom.engineering_revision(self.db, lib.COMPANY, self.key, fields, orig, chosen, "a", None)
-        self.assertEqual(lib.by_code(new, A)["modelVersion"], 2)
-        self.assertEqual(layout(new)["parts"][0]["centre"], [300, 175, 700])
-        self.assertEqual(layout(old)["parts"][0]["centre"], [300, 122.5, 400])
+        for code in (A, B):
+            self.assertEqual(lib.by_code(new, code)["modelVersion"], 2)
+        updated = {p["code"]:p for p in layout(new)["parts"]}
+        self.assertEqual(updated[A]["centre"], [300, 175, 700])
+        self.assertEqual(updated[B]["centre"], [300, 175, 125])
+        self.assertNotIn("modelVersion", updated[A])
+        prior = next(p for p in layout(old)["parts"] if p["code"] == B)
+        self.assertEqual(prior["bounds"][1::3], [76, 122.5])
+        self.assertNotIn("modelVersion", prior)
 
     def test_optional_two_skus_per_unit_and_prices(self):
         for spec in (SPEC, lib.DOUBLE):
@@ -222,6 +284,7 @@ class CrossbarTests(unittest.TestCase):
         row = dict(code=A, modelVersion=1, modelCode=A)
         self.assertEqual(fixing.kind(row), "crossbars")
         self.assertEqual(fixing.kind(dict(row, modelVersion=2)), "crossbars")
+        self.assertEqual(fixing.kind(dict(code=B, modelCode=B, modelVersion=2)), "crossbars")
         for patch in [dict(modelVersion=3), dict(modelCode=B), dict(fitting=dict(revision=1)),
-                      dict(code=B, modelCode=B, modelVersion=2)]:
+                      dict(code=B, modelCode=B, modelVersion=3)]:
             self.assertIsNone(fixing.kind(dict(row, **patch)))

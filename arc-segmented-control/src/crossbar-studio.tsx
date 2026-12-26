@@ -11,7 +11,7 @@ import {defaultFixing,type Fixing} from "./fixing-layout";
 import {planAssembly} from "./assembly-layout";
 import {checkDoorClearance} from "./lock-clearance";
 import {cross,crossAvailable,crossCodes,crossMount,crossName,crossSettings,crossShape,depthCentre,
-  moveCrossbar,newCrossPosition,panelPosition,panelRows,planCrossbars,resizePanelRows,seatBrackets,
+  moveCrossbar,newCrossPosition,panelPosition,panelRows,planCrossbars,resizeCrossRows,seatBrackets,
   type CrossEntry,type CrossMode,type CrossPosition} from "./crossbar-layout";
 import type {Sheet} from "./bom-data";
 import "./inner-door.css";
@@ -70,11 +70,13 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   }),[records,spec,sheet]);
   const material=(code:string)=>catalog.find(m=>m.code===code);
   const drawing=material(cross.panel)?.version===cross.panelLayout.version;
+  const bracketDrawing=material(cross.bracket)?.version===cross.bracketLayout.version;
+  const edition=(code:string)=>code===cross.bracket&&bracketDrawing?cross.bracketLayout.version:undefined;
   const [state,update]=useState<State>(()=>{
     let entries:CrossEntry[]=[];
     if(sheet){
       for(const p of previous?.parts??[])entries.push({id:trialId(p.item,p.index),code:p.code,position:p.position,
-        automatic:drawing&&!base.crossbars?.[p.code]?.length});
+        modelVersion:p.modelVersion??edition(p.code),automatic:(drawing||!!edition(p.code))&&!base.crossbars?.[p.code]?.length});
     }else{
       const codes=(start?[start.code]:crossCodes).filter(material);
       for(const [i,code] of codes.entries()){
@@ -85,9 +87,10 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
         }
         const lift=codes.length===1?0:(.5-i)*cross.spacing;
         const slots=saved?.length?saved:[{lift,offset:0}];
-        for(const position of slots)entries.push({id:crypto.randomUUID(),code,position,automatic:drawing&&!saved?.length});
+        for(const position of slots)entries.push({id:crypto.randomUUID(),code,modelVersion:edition(code),position,
+          automatic:(drawing||!!edition(code))&&!saved?.length});
       }
-      if(drawing)entries=seatBrackets(spec,entries);
+      if(drawing||bracketDrawing)entries=seatBrackets(spec,entries);
     }
     return {entries,active:entries.find(e=>e.id===current?.id)?.id??entries[0]?.id??""};
   });
@@ -127,7 +130,7 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   const loadError=Object.values(errors)[0];
   const selected=parts.find(m=>m.id===active);
   const part=plan.parts.find(p=>p.item===active);
-  const shape=part&&crossShape(part.code);
+  const shape=part&&crossShape(part.code,part.modelVersion);
   const other=part?.code===cross.panel?cross.bracket:cross.panel;
   const {top,bottom,front,rear}=plan.limits,mid=depthCentre(plan.limits);
   const problem=selected?.issue?selected:parts.find(m=>m.issue);
@@ -166,16 +169,21 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   function add(code:string,copy=false){
     if(!choose||!material(code))return;
     if(count(code)>=cross.limit){fail("同款每台最多 12 件");return;}
-    if(drawing&&code===cross.panel&&!copy&&!count(code)){
+    const modelVersion=edition(code);
+    if(modelVersion&&!copy){
+      const id=crypto.randomUUID(),saved=settings[code]?.[count(code)];
+      const row={id,code,modelVersion,position:saved??{lift:0,offset:0},automatic:!saved};
+      commit(seatBrackets(spec,[...entries,row]),id);
+    }else if(drawing&&code===cross.panel&&!copy&&!count(code)){
       const rows=panelRows(spec,undefined,base.crossbars?.[code]);
       commit(seatBrackets(spec,[...entries,...rows]),rows[0].id);
     }else{
       const origin=(copy?part?.position:base.crossbars?.[code]?.[count(code)])??
         (drawing&&code===cross.panel?panelPosition(spec,count(code)):{lift:0,offset:0});
-      const position=newCrossPosition(spec,plan,code,origin,copy);
+      const position=newCrossPosition(spec,plan,code,origin,copy,modelVersion);
       if(!position){fail("没有空排，请调整已有排高或加大柜高");return;}
       const id=crypto.randomUUID();
-      commit([...entries,{id,code,position}],id);
+      commit([...entries,{id,code,modelVersion,position}],id);
     }
     outer(true);
     if(mode==="points")view("front");
@@ -184,7 +192,8 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
     if(!choose||!part||!material(other))return;
     if(count(other)>=cross.limit){fail("同款每台最多 12 件");return;}
     if(!window.confirm("将这一排换为"+crossName(other)+"？四个安装点保持原位。"+(sheet?"清单将按新物料核价。":"")))return;
-    commit(entries.map(e=>e.code===part.code?{...e,code:e.id===active?other:e.code,automatic:false}:e),active,"已换型 · 安装点保持原位");
+    commit(entries.map(e=>e.id===active?{...e,code:other,modelVersion:edition(other),automatic:false}:
+      e.code===part.code?{...e,automatic:false}:e),active,"已换型 · 安装点保持原位");
   }
   function remove(){
     const next=entries.filter(e=>e.id!==active).map(e=>e.code===part?.code?{...e,automatic:false}:e);
@@ -216,12 +225,12 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
         <section className="fit-main" inert={busy}>
           <CabinetBar spec={spec} update={sheet?undefined:s=>{
             if(s.model!==spec.model&&!leave())return;
-            if(drawing&&s.model===spec.model&&(s.height!==spec.height||s.depth!==spec.depth)){
+            if((drawing||bracketDrawing)&&s.model===spec.model&&(s.height!==spec.height||s.depth!==spec.depth)){
               const resize=(state:State):State=>{
-                const rows=resizePanelRows(state.entries,spec,s);
+                const rows=resizeCrossRows(state.entries,spec,s);
                 return {entries:rows,active:rows.some(e=>e.id===state.active)?state.active:rows[0]?.id??""};
               };
-              update(resize(state));reset(resizePanelRows(baseline,spec,s));
+              update(resize(state));reset(resizeCrossRows(baseline,spec,s));
               history.current=history.current.map(resize);
             }
             setSpec(s);say("");fail("");

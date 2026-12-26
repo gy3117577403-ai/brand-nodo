@@ -9,7 +9,7 @@ const {editRow}=await import("../arc-segmented-control/src/assembly-choices.ts")
 const {detach}=await import("../arc-segmented-control/src/assembly-removal.ts");
 const {syncPlinth}=await import("../arc-segmented-control/src/base-windows.ts");
 const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts");
-const {trialFixings,syncPanelRemoval}=await import("../arc-segmented-control/src/fixing-layout.ts");
+const {trialFixings,syncCrossRemoval}=await import("../arc-segmented-control/src/fixing-layout.ts");
 const {cross}=await import("../arc-segmented-control/src/crossbar-layout.ts");
 hook.deregister();
 
@@ -34,10 +34,10 @@ test("1U V2 · 左侧取消、清单删除及更换只清面板手调排位，�
   d.parts.push(panel);
   d.fixingSettings.crossbars[cross.panel]=[{lift:240,offset:18,support:32}];
   const before=structuredClone(d);
-  const patches=[remove(d,panel),editRow(d,panel,{type:"remove",id:panel.id}),syncPanelRemoval(d,{parts:original.parts})];
+  const patches=[remove(d,panel),editRow(d,panel,{type:"remove",id:panel.id}),syncCrossRemoval(d,{parts:original.parts})];
   for(const patch of patches){
     assert.deepEqual(preview(d,patch),original);
-    assert.deepEqual(preview(d,syncPanelRemoval(d,patch)),original);
+    assert.deepEqual(preview(d,syncCrossRemoval(d,patch)),original);
     assert.deepEqual(d,before);
   }
   assert.deepEqual(preview(d,editRow(d,panel,{type:"quantity",id:panel.id,qty:3})).fixingSettings,d.fixingSettings);
@@ -45,6 +45,19 @@ test("1U V2 · 左侧取消、清单删除及更换只清面板手调排位，�
   assert.deepEqual(preview(old,remove(old,panel)).fixingSettings,d.fixingSettings);
   delete d.fixingSettings.crossbars[cross.bracket];
   assert.equal(preview(d,remove(d,panel)).fixingSettings.crossbars,undefined);
+});
+
+test("凹凸支架 V2 · 删除及撤销不改 1U 手调排位，重选清旧位置，V1 沿用原设置",()=>{
+  const d=draft(),panel={...part(cross.panel,4),version:2},bracket={...part(cross.bracket),version:2};
+  d.parts.push(panel,bracket);
+  d.fixingSettings.crossbars={[panel.code]:[{lift:250,offset:24}],[bracket.code]:[{lift:-200,offset:15}]};
+  const before=structuredClone(d),clean=preview(d,remove(d,bracket));
+  assert.deepEqual(clean.fixingSettings.crossbars,{[panel.code]:before.fixingSettings.crossbars[panel.code]});
+  assert.deepEqual(clean.parts,d.parts.slice(0,-1));
+  assert.deepEqual(d,before);
+  assert.deepEqual(preview(clean,syncCrossRemoval(clean,{parts:d.parts})).fixingSettings,clean.fixingSettings);
+  const saved={...d,parts:[panel,{...bracket,version:1}]};
+  assert.deepEqual(preview(saved,remove(saved,bracket)).fixingSettings,d.fixingSettings);
 });
 
 test("Unchecking a closed plinth clears even an empty window list before either canopy is previewed",()=>{

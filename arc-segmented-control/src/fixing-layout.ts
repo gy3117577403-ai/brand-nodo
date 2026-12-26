@@ -52,7 +52,7 @@ export function trialFixings():Fixing{
   return out;
 }
 
-const {panel,panelLayout}=profile.crossbars;
+const {panel,panelLayout,bracket,bracketLayout}=profile.crossbars;
 const panelCounts:Readonly<Record<number,number>>=panelLayout.counts;
 type Height=string|number;
 type PanelItem={code:string;version:number|null;perUnit:number};
@@ -70,13 +70,20 @@ export function resizePanels<T extends PanelItem>(parts:T[],model:string,from:He
 }
 
 // Preview and commit the same immutable patch. A failed check or an undo
-// still has the prior cabinet's positions, including its independent bracket.
-export function syncPanelRemoval(d:CabinetDraft,patch:Partial<CabinetDraft>):Partial<CabinetDraft>{
+// still has the prior cabinet's positions. Each SKU owns its own settings.
+export function syncCrossRemoval(d:CabinetDraft,patch:Partial<CabinetDraft>):Partial<CabinetDraft>{
   const fixing=patch.fixingSettings??d.fixingSettings;
-  if(!patch.parts||!fixing?.crossbars?.[panel]||patch.parts.some(p=>p.code===panel)||
-    !d.parts.some(p=>p.code===panel&&p.version===panelLayout.version))return patch;
+  const parts=patch.parts;
+  if(!parts||!fixing?.crossbars)return patch;
   const crossbars={...fixing.crossbars};
-  delete crossbars[panel];
+  let changed=false;
+  for(const [code,version] of [[panel,panelLayout.version],[bracket,bracketLayout.version]] as const){
+    if(crossbars[code]&&!parts.some(p=>p.code===code)&&d.parts.some(p=>p.code===code&&p.version===version)){
+      delete crossbars[code];
+      changed=true;
+    }
+  }
+  if(!changed)return patch;
   const next:Fixing={...fixing,crossbars};
   if(!Object.keys(crossbars).length)delete next.crossbars;
   return {...patch,fixingSettings:next};
@@ -84,6 +91,7 @@ export function syncPanelRemoval(d:CabinetDraft,patch:Partial<CabinetDraft>):Par
 
 export function initialCount(code:string,model?:string,height?:Height,version?:number|null,previous?:number) {
   if(code===panel&&version===panelLayout.version)return panelCount(model,height)??previous??1;
+  if(code===bracket&&version===bracketLayout.version&&(model==="AE-101"||model==="AE-202"))return 1;
   if(previous!==undefined)return previous;
   if(model==="AE-101"&&code===eyeCode)return 2;
   return (model==="AE-101"||model==="AE-202")&&wallCodes.includes(code)?4:1;

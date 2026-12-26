@@ -511,11 +511,11 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
     items = standards.inventory(db, company)
     commands = data.get("steps", [])
     need(isinstance(commands, list) and len(commands) <= 100, "单次最多调整 100 次，请分版本保存。")
-    # Opening a saved bill is not a request to replace the 9-hole model.
+    # Preserve the original panel and bracket editions until explicitly reselected.
     # Explicit engineering choices already pin their own versions below.
     if prior and not project_parts:
         for row in prior["rows"]:
-            if row["depth"] or row["code"] != ae_crossbars.PANEL or row.get("modelVersion") != 1:
+            if row["depth"] or row["code"] not in ae_crossbars.CODES or row.get("modelVersion") != 1:
                 continue
             item = row["id"]
             if item in items and not any(isinstance(c, dict) and (
