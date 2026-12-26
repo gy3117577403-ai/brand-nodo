@@ -159,11 +159,13 @@ function VentFields({v,index,sheet}:{v:Vent;index:number;sheet:Sheet}){
   </>;
 }
 
+const doorLock = (row: BomRow) => isLock(row.code) || trialCode(row.code);
+
 function describeEntry(row:BomRow,p:Props):Entry {
   const {mounts,editor,sheet}=p;
   const parts=mounts.filter(m=>m.material.id===row.id);
   const explicit=editor.draft?.parts.some(m=>m.id===row.id);
-  const lock=isLock(row.code),rod=parts[0]?.direction;
+  const lock=doorLock(row),rod=parts[0]?.direction;
   const windows=parts[0]?.outfit?.kind==="cover"?sheet.fixingPlan?.settings.outfit?.windows:undefined;
   const linked=windows?.filter(q=>q.automatic).length??parts.filter(m=>m.interior?.linked).length;
   const related=!!(linked&&linked===row.perUnit||automaticChild(row)||rod);
@@ -196,7 +198,7 @@ export function AssemblyList(p:Props){
   const d=editor.draft,roots=rootsOf(sheet);
   const removed=d?removals(sheet,d):[];
   const loops=sheet.spec.model==="AE-202"?2:1;
-  const rowLock=roots.find(r=>isLock(r.code)||trialCode(r.code)),chosenLock=lockMode(sheet);
+  const rowLock=roots.find(doorLock),chosenLock=lockMode(sheet);
   const mayEdit=!!d&&!!sheet.structurePlan;
   const scope=d?.model==="AE-101"?d.model+":"+d.doorHinge:d?.model==="AE-202"?d.model:"";
   const options=useReplacementChoices(records,scope);

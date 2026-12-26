@@ -156,9 +156,9 @@ test("吊环互斥时仅预演换装，保留原工程防雨顶，未登记时�
   assert.equal(example(true).items([eye])[0].state,"不适用");
 });
 
-test("已登记的双门工程按柜高试装配对吊环，禁止单只及错误材质",()=>{
+test("已登记的双门工程按 R1 柜高规则试装配对吊环，禁止单只及错误材质",()=>{
   const {d,sheet,items}=example(true);
-  sheet.liftingRule={code:eye.code,modelVersion:1,minHeight:1000,maxHeight:1200,quantity:2};
+  sheet.liftingRule={revision:1,code:eye.code,modelVersion:1,minHeight:1000,maxHeight:1200,quantity:2};
   const part={...eye,applicable:false};
   assert.equal(items([part])[0].state,"尺寸不符");
   d.dimensions.height="1000";
