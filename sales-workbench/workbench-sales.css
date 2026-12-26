@@ -418,8 +418,23 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 .sales-workspace-grid > * { min-width: 0; }
 .sales-workspace-grid h2 { font-size: var(--workspace-section-size); line-height: var(--workspace-section-leading); font-weight: 700; }
-.sales-workspace-products-heading h2 { margin: 0; }
-.sales-workspace-products-heading small { margin-inline-start: auto; color: var(--secondary); font-size: 12px; white-space: nowrap; }
+@media (min-width: 821px) {
+  #sales-record .sales-workspace-first .draft-pdf-frame {
+    aspect-ratio: auto;
+    block-size: clamp(275px, calc(61dvh - 115px), 680px);
+  }
+  #sales-record .sel-product-workspace:not([data-fixed-drawing]) {
+    block-size: clamp(410px, 61dvh, 800px);
+  }
+}
+.quote-detail-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.quote-product-controls { display: grid; justify-items: end; margin-inline-start: auto; max-width: 100%; min-width: 0; }
+.quote-product-tools span { margin-inline-end: 6px; font-size: 12px; color: var(--secondary); }
+.quote-product-controls .quote-product-entry { width: min(100%, 320px); }
+#sales-record .quote-product-tools .button.quote-product-add {
+  display: inline-flex; align-items: center; gap: 4px; width: auto; height: 32px; padding-inline: 10px;
+  font-size: 13px; font-weight: 600; background: var(--operation-surface);
+}
 .quote-product-tools:not([hidden]) { display: flex; gap: 3px; align-items: center; }
 #sales-record .quote-product-tools .button {
   display: grid; place-items: center; flex: none; width: 26px; height: 26px; min-width: 0; min-height: 0;
@@ -429,50 +444,27 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .quote-product-tools .quote-product-delete:enabled:hover {
   background: #fff2f3; color: #ad2b3a; border-color: #edbcc3;
 }
-#sales-record :is(.sales-workspace-products-heading, .sel-product-rail header) {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-height: 32px; margin-bottom: 7px;
+#sales-record .quote-detail-table tbody[data-selectable] { cursor: pointer; }
+#sales-record .quote-detail-table tbody[data-selected="false"] .quote-detail-product th {
+  border-inline-start-color: transparent; background: var(--well);
 }
-#sales-record :is(.sales-workspace-products-heading, .sel-product-rail header) h2 { white-space: nowrap; }
-#sales-record .sel-product-list { position: relative; }
-#sales-record .sel-product-list button { user-select: none; }
-#sales-record .sel-product-list[data-sorting] button { cursor: grabbing; }
-#sales-record .sel-product-list button[data-moving] {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  opacity: 0;
-  pointer-events: none;
+#sales-record .quote-detail-table .quote-detail-product button {
+  background: transparent; padding: 0; border: 0; font: inherit; color: var(--operation-ink); text-align: start;
 }
-.quote-product-slot {
-  flex: none;
-  box-sizing: border-box;
-  border: 1px dashed var(--operation-ink);
-  border-radius: 8px;
-  background: var(--operation-surface);
+#sales-record .quote-detail-table .quote-detail-product button[draggable="true"] { cursor: grab; }
+#sales-record .quote-detail-table .quote-detail-product button[aria-pressed="true"] { color: var(--focus); font-weight: 650; }
+#sales-record .quote-detail-table tbody[data-selectable]:hover td { background: var(--well); }
+#sales-record .quote-next-step {
+  display: grid; gap: 10px; padding: 12px; margin-block-end: 12px; border-radius: 10px; background: var(--operation-surface);
 }
-.quote-product-float {
-  position: fixed;
-  z-index: 500;
-  pointer-events: none;
-  box-sizing: border-box;
-  display: grid;
-  gap: 2px;
-  padding: 6px 8px;
-  border: 1px solid var(--selected-outline);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--workbench-floating-shadow);
-  font: 400 var(--workspace-body-size)/var(--workspace-body-leading) var(--workspace-font-body);
-  overflow-wrap: anywhere;
-  transform: scale(1.08);
-  animation: quote-product-lift 130ms ease-out;
+#sales-record .quote-next-step > div { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+#sales-record .quote-next-step strong { color: var(--operation-ink); font-size: 18px; font-variant-numeric: tabular-nums; }
+#sales-record .sel-form-scroll { scroll-padding-bottom: 72px; }
+#sales-record .sel-save-status:empty { display: none; }
+#sales-record .sel-save-actions {
+  position: sticky; bottom: -20px; z-index: 1; padding-block: 10px; background: var(--surface);
+  border-block-start: 1px solid var(--line); flex-wrap: wrap;
 }
-.quote-product-float span { color: var(--secondary); font-size: var(--workspace-caption-size); }
-@keyframes quote-product-lift { from { transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) { .quote-product-float { animation: none; } }
-.sales-workspace-product { display: grid; gap: 2px; padding: 9px; border: 1px solid var(--edge); border-radius: 8px; background: var(--selected); overflow-wrap: anywhere; }
-.sales-workspace-product span { color: var(--secondary); font-size: 12px; }
 .sales-workspace-drawing { position: sticky; top: 0; z-index: 1; padding: 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); }
 .sales-workspace-drawing-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 7px; }
 .sales-workspace-drawing-heading .button { flex: none; min-height: 30px; padding-inline: 7px; font-size: 12px; }
@@ -489,11 +481,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 .sales-workspace-drawing-empty { display: grid; justify-items: center; gap: 8px; padding-inline: 10px; text-align: center; }
 .sales-workspace-drawing-view > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.sales-workspace-config-empty:not([hidden]) {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-}
 .sales-workspace-tabs { display: flex; overflow-x: auto; margin-bottom: 7px; border-bottom: 1px solid var(--edge); scrollbar-width: thin; }
 .sales-workspace-tabs button {
   flex: 0 0 auto; min-height: 35px; padding: 4px 6px; border: 1px solid var(--line);
@@ -722,10 +709,10 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 
 #sales-record :is(.sales-record-context, .sales-record-notice, .sales-workspace-notice,
-  .sales-workspace-drawing p, .sales-workspace-drawing-empty, .sales-workspace-products-heading small,
-  .sales-workspace-product span, .quote-coefficient-status,
+  .sales-workspace-drawing p, .sales-workspace-drawing-empty,
+  .quote-coefficient-status,
   .sel-muted, .sel-reason,
-  .sel-filename strong, .sel-product-list button span, .sel-read dt, .sel-version-list, .sel-load p,
+  .sel-filename strong, .sel-read dt, .sel-version-list, .sel-load p,
   .quote-flow-heading p, .quote-flow-drawing, .quote-flow-facts dt, .quote-flow-lines p, .quote-flow-total span,
   .quote-flow-log-heading time, .quote-flow-line-ref, .quote-flow-message, .quote-flow-empty, .quote-flow-saved,
   .quote-detail-group-empty td) {
@@ -757,8 +744,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   letter-spacing: normal;
 }
 
-#sales-record :is(.sales-workspace-product,
-  .sales-workspace-drawing, .sales-workspace-panel, .quote-flow-card, .quote-detail-scroll) {
+#sales-record :is(.sales-workspace-drawing, .sales-workspace-panel, .quote-flow-card, .quote-detail-scroll) {
   border-radius: var(--sales-card-radius);
 }
 #sales-record :is(.sales-workspace-drawing, .sales-workspace-panel, .quote-flow-card, .quote-detail-scroll) {
@@ -773,7 +759,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record :is(.sales-workspace-drawing-status[data-error], [role="alert"].quote-coefficient-status) { color: var(--rose-ink); }
 
 #sales-record :is([data-sales-record-title], .quote-flow-heading h1) { font: var(--sales-section-type); letter-spacing: normal; }
-#sales-record :is(.sales-workspace-grid h2, .sel-pane-heading h2, .sel-dialog h2, .sel-product-rail h2,
+#sales-record :is(.sales-workspace-grid h2, .sel-pane-heading h2, .sel-dialog h2,
   .sel-form-title h3, .quote-flow-card h2, .form-heading h2) {
   font: var(--sales-card-type);
   letter-spacing: normal;
@@ -1001,7 +987,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 :where(.sel-dialog, .quote-product-dialog, .price-drawer-picker) :is(a[href], button:where(:not([role="tab"], [role="combobox"])), summary):focus-visible {
   outline-color: var(--operation-ink);
 }
-#sales-record :where(.sales-workspace-drawing-actions, .sales-output-document, #sales-output-related-dialog, .sales-workspace-products, .sel-product-rail, .quote-inline-selection)
+#sales-record :where(.sales-workspace-drawing-actions, .sales-output-document, #sales-output-related-dialog, .quote-product-tools, .quote-inline-selection)
   .button:enabled:not(.primary) {
   border-color: var(--sales-operation-border);
 }
@@ -1017,16 +1003,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   border-color: var(--selected-outline);
   background: var(--selected);
   color: var(--focus);
-}
-#sales-record .sel-product-list button { color: var(--text); }
-#sales-record :is(.sel-product-list button[aria-pressed="true"], .sales-workspace-product) {
-  border-color: var(--selected-outline);
-  background: var(--selected);
-  color: var(--focus);
-}
-#sales-record .sel-product-list button:focus-visible {
-  outline-color: var(--focus);
-  outline-offset: -2px;
 }
 #sales-record :is(.quote-inline-selection, .quote-product-entry-actions) > button[type="submit"]:enabled,
 .sel-dialog .sel-dialog-actions > button:last-child:enabled,

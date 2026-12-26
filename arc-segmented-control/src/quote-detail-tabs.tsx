@@ -1,5 +1,5 @@
 import { WorkbenchTable } from "./workbench-table";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, type Ref } from "react";
 import { createRoot } from "react-dom/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { partLabels, partTypeLabel } from "./part-labels";
@@ -66,6 +66,14 @@ interface Props {
   freight?: number;
   productFreightCents?: Record<string, number>;
   className?: string;
+  sectionRef?: Ref<HTMLElement>;
+  productTools?: ReactNode;
+  products?: {
+    selected: string;
+    disabled: boolean;
+    onSelect: (key: string) => void;
+    onMove?: (key: string, index: number) => void;
+  };
 }
 
 const quoteColumns = ["序号", "物料名称", "规格型号", "材质", "报价数量", "类型", "成本单价", "成本总价", "单价", "折扣总价", "折扣"];
@@ -93,7 +101,8 @@ interface ProductGroup {
   sections: { category?: string; rows: DetailRow[] }[];
 }
 
-function DetailTable({ label, columns, groups, empty, total, freight }: {
+function DetailTable({ label, columns, groups, empty, total, freight, products }: {
+  products?: Props["products"];
   label: string;
   columns: string[];
   groups: ProductGroup[];
@@ -101,12 +110,43 @@ function DetailTable({ label, columns, groups, empty, total, freight }: {
   total?: string;
   freight?: string;
 }) {
+  const movable = products?.onMove && !products.disabled && groups.length > 1;
   const emptyRow = <tr><td colSpan={columns.length} className="quote-detail-empty">{empty}</td></tr>;
   return <div className="quote-detail-scroll" role="region" aria-label={label + "表格"} tabIndex={0}>
     <WorkbenchTable className="quote-detail-table">
       <thead><tr>{columns.map(column => <th scope="col" key={column} {...columnProps(column)}>{column}</th>)}</tr></thead>
-      {groups.map(group => <tbody key={group.id} aria-label={group.title}>
-        <tr className="quote-detail-product"><th scope="rowgroup" colSpan={columns.length}>{group.title}</th></tr>
+      {groups.map((group, index) => <tbody key={group.id} aria-label={group.title}
+        data-selectable={products && !products.disabled || undefined}
+        data-selected={products && group.id === products.selected}
+        onClick={products && !products.disabled ? event => {
+          if (!window.getSelection()?.toString() && !(event.target as Element).closest("button, a, input")) products.onSelect(group.id);
+        } : undefined}
+        onDragOver={movable ? event => {
+          if (event.dataTransfer.types.includes("application/x-quote-product")) event.preventDefault();
+        } : undefined}
+        onDrop={movable ? event => {
+          const key = event.dataTransfer.getData("application/x-quote-product");
+          if (key && key !== group.id && groups.some(row => row.id === key)) {
+            event.preventDefault();
+            products?.onMove?.(key, index);
+          }
+        } : undefined}>
+        <tr className="quote-detail-product"><th scope="rowgroup" colSpan={columns.length}>
+          {products ? <button type="button" data-product-key={group.id} aria-pressed={group.id === products.selected}
+            disabled={products.disabled} onClick={() => products.onSelect(group.id)}
+            draggable={Boolean(movable)} onDragStart={event => {
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("application/x-quote-product", group.id);
+            }}
+            title={movable ? "点击选型，拖动或按 Alt + ↑ / ↓ 排序" : "查看选型配置"}
+            aria-keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+            onKeyDown={event => {
+              if (!movable || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+              event.preventDefault();
+              const next = index + (event.key === "ArrowUp" ? -1 : 1);
+              if (next >= 0 && next < groups.length) products.onMove?.(group.id, next);
+            }}>{group.title}</button> : group.title}
+        </th></tr>
         {group.sections.length ? group.sections.map(section => <Fragment key={section.category ?? group.id}>
           {section.category && <tr className="quote-detail-category"><th colSpan={columns.length}>{section.category}</th></tr>}
           {section.category && !section.rows.length && <tr className="quote-detail-group-empty">
@@ -162,7 +202,7 @@ function groupByProduct<T extends { id: string; lineId?: string }>(lines: QuoteD
   return { groups, unassigned };
 }
 
-export function QuoteDetailTabs({ lines, accessories = [], costs = [], costEmptyMessage, formatAmount, total, freight = 0, productFreightCents = {}, className = "" }: Props) {
+export function QuoteDetailTabs({ sectionRef, productTools, products: selection, lines, accessories = [], costs = [], costEmptyMessage, formatAmount, total, freight = 0, productFreightCents = {}, className = "" }: Props) {
   const money = (amount?: number) => amount === undefined ? null : formatAmount(amount);
   const products = lines.map((line, index) => ({
     id: line.id, title: `产品 ${String(line.number ?? index + 1).padStart(2, "0")} · ${line.name}`,
@@ -215,15 +255,18 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], costEmpty
     if (unassigned.length) result.push({ id: "unassigned", title: "归属待核对", sections: sections(unassigned) });
     return result;
   }
-  return <section className={"quote-detail-section arc-workbench-theme " + className} aria-label="底部明细">
+  return <section ref={sectionRef} className={"quote-detail-section arc-workbench-theme " + className} aria-label="底部明细">
     <Tabs defaultValue="quote">
-      <TabsList aria-label="底部明细页签">
-        <TabsTrigger value="quote">报价明细</TabsTrigger>
-        <TabsTrigger value="cost">成本明细</TabsTrigger>
-        <TabsTrigger value="files">{accessoryLabel}</TabsTrigger>
-      </TabsList>
+      <div className="quote-detail-heading">
+        <TabsList aria-label="底部明细页签">
+          <TabsTrigger value="quote">报价明细</TabsTrigger>
+          <TabsTrigger value="cost">成本明细</TabsTrigger>
+          <TabsTrigger value="files">{accessoryLabel}</TabsTrigger>
+        </TabsList>
+        {productTools}
+      </div>
       <TabsContent value="quote">
-        <DetailTable label="报价明细" columns={quoteColumns} groups={priceGroups} empty="暂无报价明细"
+        <DetailTable products={selection} label="报价明细" columns={quoteColumns} groups={priceGroups} empty="暂无报价明细"
           freight={freight > 0 ? formatAmount(freight) : undefined}
           total={total === undefined ? undefined : formatAmount(total)} />
       </TabsContent>

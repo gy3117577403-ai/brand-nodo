@@ -1215,7 +1215,7 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=sales-orders-20261215b">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-workspace-products-v3">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-config-first-v1">
 <style id="cabinet-contract-style">
     .cabinet-contract { max-width: 910px; color: #111; background: #fff; font: 13px/1.4 "SimSun","Songti SC",serif; }
     .cabinet-contract h2 { margin: 0 0 4px; font-size: 22px; font-weight: 500; text-align: center; }
@@ -1250,7 +1250,7 @@
       .cabinet-grid tfoot { display: table-row-group; }
     }
   </style>
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=quote-workspace-products-v3">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=quote-config-first-v1">
   <link rel="stylesheet" href="/workbench-toolbar.css?v=order-workflow-20261216">
   <script defer src="/workbench-toolbar.js?v=toolbar-states-20261216"></script>
 </head>
@@ -1343,14 +1343,9 @@
                 <button type="button" id="sales-workspace-config-tab" role="tab" aria-selected="true" aria-controls="sales-workspace-config">选型配置</button>
                 <button type="button" id="sales-workspace-pricing-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-pricing" tabindex="-1">报价</button>
                 <button type="button" id="sales-workspace-cost-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-cost" tabindex="-1">成本</button>
-                <button type="button" id="sales-workspace-products-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-products" tabindex="-1">产品</button>
                 <button type="button" id="sales-workspace-versions-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-versions" tabindex="-1">版本记录</button>
               </div>
               <section class="sales-workspace-panel" id="sales-workspace-config" role="tabpanel" aria-labelledby="sales-workspace-config-tab" tabindex="0">
-                <div class="sales-workspace-config-empty" data-workspace-config-empty hidden>
-                  <p class="sales-workspace-notice">先添加产品，再填写这条产品明细的选型配置。</p>
-                  <button type="button" class="button primary" data-workspace-config-add>添加产品</button>
-                </div>
                 <div data-workspace-config-editor></div>
                 <div data-workspace-config-readout>
                   <dl class="sales-workspace-facts sales-workspace-config-fields">
@@ -1388,7 +1383,7 @@
                   <details class="quote-pricing-details"><summary>折扣面价 <span aria-hidden="true">⌄</span></summary><p>暂无明细</p></details>
                 </div>
                 <div class="quote-pricing-actions" data-legacy-calculation hidden>
-                  <button type="button" class="button primary quote-primary-action" disabled title="请先保存选型或添加产品明细">提交核算</button>
+                  <button type="button" class="button primary quote-primary-action" disabled title="请先选择产品系列和规格">计算报价</button>
                 </div>
               </section>
               <section class="sales-workspace-panel sales-quote-side-panel" id="sales-workspace-cost" role="tabpanel" aria-labelledby="sales-workspace-cost-tab" tabindex="0" hidden>
@@ -1410,28 +1405,6 @@
                   <div><dt>毛利率</dt><dd class="tabular">—</dd></div>
                   <div><dt>净利率</dt><dd class="tabular">—</dd></div>
                 </dl>
-              </section>
-              <section class="sales-workspace-panel sales-workspace-products" id="sales-workspace-products" role="tabpanel" aria-labelledby="sales-workspace-products-tab" tabindex="0" hidden>
-                <header class="sales-workspace-products-heading">
-                  <h2>产品</h2>
-                  <small data-field="lineCount">1 项</small>
-                  <div class="quote-product-tools" hidden>
-                    <button type="button" class="button quote-product-add" data-workspace-add-product aria-label="添加产品" title="添加产品">
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
-                    </button>
-                    <button type="button" class="button quote-product-add" aria-label="复制产品" title="复制产品" disabled>
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                    </button>
-                    <button type="button" class="button quote-product-add" aria-label="删除产品" title="删除产品" disabled>
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
-                    </button>
-                  </div>
-                </header>
-                <div class="sales-workspace-product" data-workspace-product>
-                  <strong data-field="product"></strong>
-                  <span class="tabular" data-field="quantity"></span>
-                </div>
-                <div data-workspace-product-entry></div>
               </section>
               <section class="sales-workspace-panel sales-quote-side-panel" id="sales-workspace-versions" role="tabpanel" aria-labelledby="sales-workspace-versions-tab" tabindex="0" hidden>
                 <h2>当前版本</h2>
@@ -2288,10 +2261,10 @@
   <link rel="stylesheet" href="/order-fulfillment.css?v=reschedule-table">
   <script src="/order-fulfillment.js?v=production-quantities"></script>
   <script src="/order-work.js?v=delivery-commitments"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-workspace-products-v3"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-config-first-v1"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=quote-workspace-products-v3"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=quote-config-first-v1"></script>
   <script src="/sales-workbench/workbench-home.js?v=first-shipment-invoice-queue"></script>
   <script>
     "use strict";
@@ -2847,7 +2820,7 @@
     async function downloadGridWorkbook(name, headers, rows) {
       const task = window.WorkbenchArcScope?.beginTask?.("导出 Excel", "生成工作簿");
       try {
-      const { writeQuoteGridWorkbook } = await import("/sales-workbench/arc-segmented-control/dist/quote-excel.js?v=quote-workspace-products-v3");
+      const { writeQuoteGridWorkbook } = await import("/sales-workbench/arc-segmented-control/dist/quote-excel.js?v=quote-config-first-v1");
       const workbook = await writeQuoteGridWorkbook(name, headers, rows);
       const href = URL.createObjectURL(workbook);
       const link = document.createElement("a");

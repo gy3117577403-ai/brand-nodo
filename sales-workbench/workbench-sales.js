@@ -1,9 +1,9 @@
 "use strict";
 
 const approvedQuoteExample = {
-  id: "S00043", customer: "青汀成套", subject: "AE-202 光伏配电柜增补", stage: "approved",
-  product: "AE-202 双门柜", version: "V2", quantity: 8, unitPrice: 5360, specification: "1200 × 350 × 900 mm",
-  drawing: { file: "AE-202-B1.pdf", revision: "B1" }, updated: "2026-12-03T10:42:00"
+  id: "S00043", customer: "青汀成套", subject: "AE 光伏配电柜增补", stage: "approved",
+  product: "AE 双门柜", version: "V2", quantity: 8, unitPrice: 5360, specification: "1200 × 350 × 900 mm",
+  drawing: { file: "AE-B1.pdf", revision: "B1" }, updated: "2026-12-03T10:42:00"
 };
 
 const salesQuoteSteps = ["选型", "核算", "批准", "发出"];
@@ -270,14 +270,14 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   const trackedQuote = { ...approvedQuoteExample, isTask: true };
   const quotes = canUseSales && !intakeOptions.office ? [
     {
-      id: "S00041", customer: "栖岚集成", subject: "AE-202 园区配电柜", stage: "selection",
-      product: "AE-202 双门柜", version: null, quantity: 4, unitPrice: null, specification: "1000 × 300 × 801 mm，待核对",
-      drawing: { file: "AE-202-A0.pdf", revision: "A0" }, updated: "2026-12-03T09:18:00"
+      id: "S00041", customer: "栖岚集成", subject: "AE 园区配电柜", stage: "selection",
+      product: "AE 双门柜", version: null, quantity: 4, unitPrice: null, specification: "1000 × 300 × 801 mm，待核对",
+      drawing: { file: "AE-A0.pdf", revision: "A0" }, updated: "2026-12-03T09:18:00"
     },
     {
-      id: "S00042", customer: "砚屿机电", subject: "AE-202 设备控制柜配套", stage: "approval",
-      product: "AE-202 双门柜", version: "V1", quantity: 6, unitPrice: 4780, specification: "1000 × 350 × 850 mm",
-      drawing: { file: "AE-202-A0.pdf", revision: "A0" }, updated: "2026-12-03T10:16:00"
+      id: "S00042", customer: "砚屿机电", subject: "AE 设备控制柜配套", stage: "approval",
+      product: "AE 双门柜", version: "V1", quantity: 6, unitPrice: 4780, specification: "1000 × 350 × 850 mm",
+      drawing: { file: "AE-A0.pdf", revision: "A0" }, updated: "2026-12-03T10:16:00"
     },
     trackedQuote,
     {
@@ -630,12 +630,11 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     return { element, render };
   }
 
-  function mountWorkspaceDrawings(element, quote, addProduct) {
+  function mountWorkspaceDrawings(element, quote, setUploading) {
     const api = window.WorkbenchArcScope;
     // Example quotes have no intake UUID. Give them a stable identity distinct from saved drafts.
     const drawingKey = quote.intake?.requestId ?? exampleRequestId(quote.id);
     const choose = element.querySelector("[data-workspace-drawing-choose]");
-    const addFromPanel = element.querySelector("[data-workspace-config-add]");
     const input = element.querySelector("[data-workspace-drawing-input]");
     const download = element.querySelector("[data-workspace-drawing-download]");
     const replace = element.querySelector("[data-workspace-drawing-replace]");
@@ -764,9 +763,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       replacement = undefined;
       input.value = "";
       if (!file || choose.disabled) return;
-      choose.disabled = addProduct.disabled = true;
+      choose.disabled = true;
+      setUploading(true);
       if (replace) replace.disabled = true;
-      if (addFromPanel) addFromPanel.disabled = true;
       report(previous ? "正在替换图纸…" : "正在上传图纸…");
       try {
         const result = await (previous ? api.replaceDraftDrawing(drawingKey, previous, file) : api.uploadDraftQuoteDrawing(drawingKey, file));
@@ -774,15 +773,15 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           setDrawings(result.files, result.uploaded);
           if (result.previousDrawings) showHistory(result.previousDrawings);
           report(previous ? "已替换图纸，旧版可从版本记录下载。" :
-            quote.intake ? "图纸已保存。添加产品后可在图纸窗口关联。" : "图纸已保存到当前报价。");
+            quote.intake ? "图纸已保存，可在选型时关联。" : "图纸已保存到当前报价。");
         }
       } catch (error) {
         if (!disposed) report(error.message || "图纸上传失败，请重试。", true);
       } finally {
         if (!disposed) {
-          choose.disabled = addProduct.disabled = false;
+          choose.disabled = false;
+          setUploading(false);
           if (replace) replace.disabled = false;
-          if (addFromPanel) addFromPanel.disabled = false;
         }
       }
     });
@@ -800,23 +799,25 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const base = quoteFields(quote);
     const emptyDraft = quote.intake?.kind === "quote" && quote.intake.lines.length === 0;
     const dimensions = quote.specification?.match(/(\d+(?:\.\d+)?)\s*×\s*(\d+(?:\.\d+)?)\s*×\s*(\d+(?:\.\d+)?)\s*mm/i);
-    const model = quote.product?.match(/\bAE-(101|202)\b/)?.[1];
-    const editableExample = quote.isExample && quote.stage === "selection" && Boolean(model);
+    const ae = /^AE\b/i.test(quote.product ?? "");
+    const doubleDoor = ae && /双门|双开门/.test(quote.product);
+    const editableExample = quote.isExample && quote.stage === "selection" && ae;
     const calculation = element.querySelector("[data-legacy-calculation]");
     if (calculation) calculation.hidden = !emptyDraft && !editableExample;
+    if (emptyDraft) element.querySelector("#sales-workspace-pricing-tab").disabled = true;
     const initialSelection = {
-      kind: model ? "cabinet" : "", model: model ? "AE-" + model : "",
+      kind: ae ? "cabinet" : "", series: ae ? "AE" : "", model: doubleDoor ? "AE_DOUBLE" : "",
       width: dimensions?.[1] ?? "", depth: dimensions?.[2] ?? "", height: dimensions?.[3] ?? "",
       quantity: String(quote.quantity ?? 1), unit: quote.unit ?? "台",
-      material: quote.material ?? "", thickness: quote.thickness || "1.5", finish: "", color: "", frontDoor: "", rearDoor: "",
+      material: quote.material ?? "", thickness: quote.thickness || "1.5", finish: "", color: "", frontDoor: doubleDoor ? "DOUBLE" : "", rearDoor: "",
       drawingNo: "", baseHeight: "", structure: "", requirements: "", evidence: {}, extras: [],
     };
     const amount = salesQuoteAmount(quote);
-    const fields = { ...base, lineCount: emptyDraft ? "0 项" : "1 项", owner: quote.owner ?? salesperson, stageLabel: stages[quote.stage].label,
+    const fields = { ...base, owner: quote.owner ?? salesperson, stageLabel: stages[quote.stage].label,
       quantity: quote.quantityLabel ?? (quote.quantity === null ? "—" : quote.quantity + " " + (quote.unit ?? "台")),
       drawing: base.drawing + (quote.drawing?.revision ? " · 图版 " + quote.drawing.revision : ""),
       drawingNotice: quote.drawing?.file ? "当前记录只有图纸名称，文件待接入。" : "暂无图纸",
-      series: model ? "AE（历史产品）" : "—", configQuantity: quote.quantity ?? "—",
+      series: ae ? "AE" : "—", configQuantity: quote.quantity ?? "—",
       width: dimensions?.[1] ?? "—", depth: dimensions?.[2] ?? "—", height: dimensions?.[3] ?? "—",
       configMaterial: quote.material || "—",
       thickness: quote.specification?.match(/·\s*(\d+(?:\.\d+)?)\s*mm/i)?.[1] ?? "—",
@@ -824,16 +825,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       finish: quote.process?.split("、").find(step => /^(喷粉|喷塑|喷漆)$/.test(step)) ?? "—",
       quoteTotal: amount === null ? "—" : formatAmount(amount) };
     fillQueueFields(element, fields);
-    element.querySelector("[data-workspace-config-empty]").hidden = !emptyDraft;
-    if (emptyDraft) element.querySelector("[data-workspace-config-readout]").hidden = true;
-    element.querySelector("[data-workspace-product]").hidden = emptyDraft;
-    const addProduct = element.querySelector("[data-workspace-add-product]");
-    const canAdd = ownsQuote(quote) && (emptyDraft || editableExample) && quote.stage !== "approval";
-    addProduct.parentElement.hidden = !canAdd;
-    const addFromPanel = element.querySelector("[data-workspace-config-add]");
-    if (addFromPanel) addFromPanel.hidden = !canAdd;
-    const productRail = element.querySelector(".sales-workspace-products");
-    let productEntry;
+    const canAdd = ownsQuote(quote) && (emptyDraft || editableExample) && quote.stage !== "approval"
+      && recordPage.dataset.quoteHistory !== "true";
+    let uploading = false;
+    let creating = false;
     let disposeConfig;
     const originalKey = "ab81ab67-1462-451f-a81d-" + quote.id.slice(1).padStart(12, "0");
     const openSavedQuote = (doc, lineKey, picker) => {
@@ -844,18 +839,44 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       try { localStorage.setItem(selectionSignal, crypto.randomUUID()); }
       catch { /* Other tabs can refresh from the service. */ }
     };
-    if (canAdd) {
-      const host = productRail.querySelector("[data-workspace-product-entry]") ?? productRail.appendChild(document.createElement("div"));
-      productEntry = api.mountQuoteProductEntry(host, async product => {
-        if (addProduct.disabled) throw new Error("请等待当前图纸上传完成。");
+    async function createProduct(product, configuration) {
+      if (!canAdd || creating || uploading) throw new Error("请等待当前操作完成。");
+      creating = true;
+      details.setBusy(true);
+      try {
         const doc = await (emptyDraft ? api.openSelection({
           id: quote.id, customer: quote.customer, subject: quote.intake.project?.name || product.name,
           intake: { ...quote.intake, drawingAssignments: [],
-            lines: [{ ...product, number: 1, revision: "", files: [] }],
+            lines: [{ ...product, number: 1, revision: "", files: [], selectionFields: configuration }],
           },
         }) : prepareExample(initialSelection));
-        const saved = doc.lines.some(item => item.key === product.key) ? doc : await api.appendQuoteProduct(doc.id, product);
-        openSavedQuote(saved, product.key);
+        let saved = doc;
+        if (!doc.lines.some(item => item.key === product.key)) {
+          if (emptyDraft && doc.lines.length) throw new Error("该报价已有明细，请刷新后继续。");
+          saved = await api.appendQuoteProduct(doc.id, product);
+          if (configuration) {
+            const added = saved.lines.find(item => item.key === product.key);
+            saved = await api.saveSelection(doc.id, added, configuration, "draft");
+          }
+        }
+        if (element.isConnected) openSavedQuote(saved, product.key);
+      } finally {
+        creating = false;
+        if (element.isConnected) details.setBusy(uploading);
+      }
+    }
+    if (emptyDraft && canAdd) {
+      element.classList.add("sales-workspace-first");
+      element.querySelector("[data-workspace-config-readout]").hidden = true;
+      const firstKey = crypto.randomUUID();
+      const start = configuration => {
+        if (!configuration.series) throw new Error("请选择产品系列。");
+        return createProduct({
+          key: firstKey, name: configuration.series + " 柜体", quantity: configuration.quantity, unit: configuration.unit,
+        }, configuration);
+      };
+      disposeConfig = api.mountInlineQuoteSelection(element.querySelector("[data-workspace-config-editor]"), initialSelection, {
+        startOnSeries: true, onSave: start, onAddAccessory: start,
       });
     }
     function prepareExample(configuration) {
@@ -874,7 +895,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         },
       });
     }
-    if (editableExample) {
+    if (editableExample && canAdd) {
       element.querySelector("[data-workspace-config-readout]").hidden = true;
       async function saveConfiguration(configuration, picker) {
         const doc = await prepareExample(configuration);
@@ -897,10 +918,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         openAccessoryInitially: openAccessoryInitially && !accessoryHref,
       });
     }
-    addProduct.addEventListener("click", () => productEntry?.open(addProduct));
 
     const productType = api.productDiscountType(initialSelection);
-    const details = window.WorkbenchArcScope.mountQuoteDetailTabs(element.querySelector("[data-workspace-line-details]"), {
+    const details = api.mountQuoteProductDetails(element.querySelector("[data-workspace-line-details]"), {
+      onAdd: canAdd ? product => createProduct(product) : undefined,
       lines: emptyDraft ? [] : [{
         id: quote.id, name: quote.product || quote.subject, specification: quote.specification,
         material: initialSelection.material || quote.material,
@@ -911,11 +932,13 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       total: amount ?? undefined, formatAmount,
     });
     disposeRecord = () => {
-      productEntry?.dispose();
       disposeConfig?.();
       details.dispose();
     };
-    disposeDrawing = mountWorkspaceDrawings(element, quote, addProduct);
+    disposeDrawing = mountWorkspaceDrawings(element, quote, active => {
+      uploading = active;
+      details.setBusy(uploading || creating);
+    });
 
     const selectWorkspaceTab = active => {
       tabs.forEach((tab, index) => {
@@ -927,10 +950,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     };
     tabs.forEach(tab => {
       tab.addEventListener("click", () => selectWorkspaceTab(tab));
-    });
-    addFromPanel?.addEventListener("click", () => {
-      selectWorkspaceTab(element.querySelector("#sales-workspace-products-tab"));
-      productEntry?.open(addProduct);
     });
     bindWorkspaceTabKeys(tabs[0].parentElement);
     recordContent.append(element);
@@ -1340,7 +1359,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       || revision?.generateReason
       || (outputQuote.stage === "approval" ? "本版正在审核，批准后可生成正式报价单。"
         : outputQuote.stage === "revision" ? "本版已退回，请修改并重新提交审核。"
-        : outputQuote.intake?.kind === "quote" && !outputQuote.intake.lines.length ? "请先添加产品，再提交报价核算。"
+        : outputQuote.intake?.kind === "quote" && !outputQuote.intake.lines.length ? "请先选择规格和附件，再计算报价。"
         : "当前还没有可生成报价单的整单核算结果或批准版本。");
     const busy = Boolean(outputPrecheck);
     const historical = recordPage.dataset.quoteHistory === "true";
@@ -2434,7 +2453,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (!sheet.id && outputEditors.length) {
         snapshot.productDiscountFactors = { ...sheet.productDiscountFactors, ...currentDraftFactors(sheet) };
       }
-      const { buildQuoteExcel, quoteExcelFilename } = await import("./arc-segmented-control/dist/quote-excel.js?v=quote-workspace-products-v3");
+      const { buildQuoteExcel, quoteExcelFilename } = await import("./arc-segmented-control/dist/quote-excel.js?v=quote-config-first-v1");
       if (outputSheet !== sheet) return;
       task?.update(0, "整理报价与成本明细");
       const data = await buildQuoteExcel(snapshot);
@@ -2666,6 +2685,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       return;
     }
     disposeRecord = window.WorkbenchArcScope.mountQuoteSelection(recordContent, {
+      onGenerate: () => void generateOutput(),
       quote, initialLine: line.key, openAccessoryInitially, formatAmount, discountScope: quote.discountScope ?? quote.intake.requestId,
       openTechnicalCostingInitially: route.get("technicalCosting") === "1",
       readOnly: historical || !ownsQuote(quote), direct: !intakeOptions.office && supervisor && ownsQuote(quote),

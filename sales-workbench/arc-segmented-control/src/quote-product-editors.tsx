@@ -66,52 +66,26 @@ export function QuoteProductEntry({ open, disabled, onClose, onSave }: {
   </form>;
 }
 
-export function mountQuoteProductEntry(host: HTMLElement, onSave: (product: NewQuoteProduct) => Promise<void>) {
-  const root = createRoot(host);
-  let trigger: HTMLElement | null = null;
-  let disposed = false;
-  function render(open: boolean) {
-    if (disposed) return;
-    root.render(<QuoteProductEntry open={open} onSave={onSave} onClose={() => {
-      render(false);
-      if (trigger?.isConnected) {
-        trigger.setAttribute("aria-expanded", "false");
-        trigger.focus({ preventScroll: true });
-      }
-    }} />);
-  }
-  render(false);
-  return {
-    open(button: HTMLElement) {
-      const input = host.querySelector("input");
-      if (input) { input.focus(); return; }
-      trigger = button;
-      trigger.setAttribute("aria-expanded", "true");
-      render(true);
-    },
-    dispose() { disposed = true; root.unmount(); },
-  };
-}
-
 type InlineSelectionActions = {
+  startOnSeries?: boolean;
   onSave: (fields: Specs) => Promise<void>;
   onAddAccessory: (fields: Specs) => Promise<void>;
   accessoryHref?: string;
   openAccessoryInitially?: boolean;
 };
 
-function InlineSelection({ initial, onSave, onAddAccessory, accessoryHref, openAccessoryInitially }:
+function InlineSelection({ initial, startOnSeries, onSave, onAddAccessory, accessoryHref, openAccessoryInitially }:
   InlineSelectionActions & { initial: Specs }) {
   const [fields, setFields] = useState(() => withCabinetUnit(initial));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const initialAccessory = useRef(openAccessoryInitially);
-  async function apply(action: (fields: Specs) => Promise<void>) {
+  async function apply(action: (fields: Specs) => Promise<void>, next = fields) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await action(fields);
+      await action(next);
     } catch (cause) {
       setError(explain(cause));
     } finally {
@@ -125,14 +99,17 @@ function InlineSelection({ initial, onSave, onAddAccessory, accessoryHref, openA
   }, [onAddAccessory]);
   return <form className="quote-inline-selection arc-workbench-theme" aria-label="选型配置" onSubmit={event => { event.preventDefault(); void apply(onSave); }} noValidate>
     <fieldset disabled={busy}>
-      <SpecForm fields={fields} savedFields={initial} onChange={setFields} readOnly={busy}
+      <SpecForm fields={fields} savedFields={initial} onChange={next => {
+        setFields(next);
+        if (startOnSeries && next.series && next.series !== fields.series) void apply(onSave, next);
+      }} readOnly={busy}
         mark={() => {}} preview={() => {}} canMark={false} problem={null} />
     </fieldset>
-    {accessoryHref
+    {!startOnSeries && (accessoryHref
       ? <a className="button quote-inline-accessory-link" href={accessoryHref} target="_blank" rel="noopener">添加自制件</a>
-      : <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void apply(onAddAccessory)}>添加自制件</Button>}
+      : <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void apply(onAddAccessory)}>添加自制件</Button>)}
     {error && <p role="alert">{error}</p>}
-    <Button type="submit" size="sm" loading={busy}>保存选型</Button>
+    {(!startOnSeries || error) && <Button type="submit" size="sm" loading={busy}>{startOnSeries ? "重试" : "保存选型"}</Button>}
   </form>;
 }
 
