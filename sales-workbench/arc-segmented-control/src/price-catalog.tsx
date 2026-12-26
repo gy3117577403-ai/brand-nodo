@@ -140,7 +140,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
     ? <QuickPrice item={item} done={manager.notice}><UnitPrice item={item}/></QuickPrice> : <UnitPrice item={item}/>;
   const hidden = data.items.some(item => item.priceHidden);
   const fields = [
-    ...(showCategory ? [{ id: "firstCategory", label: "一级分类",
+    ...(showCategory ? [{ id: "firstCategory", label: "分类",
       options: [...new Set(data.items.map(firstCategory))].sort(byCode.compare) }] : []),
     ...(manager.status ? [{ id: "config", label: "配置属性", options: ["标配", "条件标配", "选配", "待设置", "仅参考"] }, manager.status] : []),
     { id: "category", label: showCategory ? "用途分类" : "分类", options: categories },
@@ -216,7 +216,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
             </Card>)}
           </div>
             : <div className="price-table-wrap"><WorkbenchTable className="price-table">
-              <thead><tr>{showCategory && <th className="price-level-one">一级分类</th>}<th>{kind === "coating" ? "纹理" : "名称 / 型号"}</th>{kind !== "coating" && <th>规格</th>}
+              <thead><tr>{showCategory && <th className="price-level-one">分类</th>}<th>{kind === "coating" ? "纹理" : "名称 / 型号"}</th>{kind !== "coating" && <th>规格</th>}
                 <th>{kind === "coating" ? "喷涂参考单价（元/㎡）" : "单价"}</th>
                 {kind !== "coating" && <th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th>}
                 {models && <th>适用柜型</th>}{renderItemControl && <th>报价方式</th>}{data.canManage && <th>{manager.batch ? "选择" : "管理"}</th>}</tr></thead>
