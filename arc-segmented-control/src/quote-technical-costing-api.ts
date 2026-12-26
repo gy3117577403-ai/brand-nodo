@@ -10,9 +10,10 @@ export type CostingEntry = { id: string; name: string; kind: "柜体" | "附件"
 export type CostingProduct = { id: string; name: string; quantity: string; unit: string; revisionLabel: string;
   files: Original[]; entries: CostingEntry[] };
 export type CostingResults = Record<string, Record<number, string>>;
+type Designer = { id: string; name: string };
 export type CostingRequest = CostingRequestSummary & { products: CostingProduct[]; fields: string[]; results: CostingResults;
-  revision: number; designers: { id: string; name: string }[] };
-type SalesCosting = { request: CostingRequest | null; products: CostingProduct[] };
+  revision: number; assigneeId?: string | null; designers: Designer[] };
+type SalesCosting = { request: CostingRequest | null; products: CostingProduct[]; designers: Designer[] };
 
 const base = "/api/quote-technical-costing";
 export const costingStatus = { pending: "待技术分配", working: "技术核算中", done: "技术核算完成", superseded: "已换版" };
@@ -42,7 +43,8 @@ async function request<T>(suffix: string, body?: object): Promise<T> {
 
 export const quoteCostingRequest = (quoteId: string) =>
   request<SalesCosting>("?quote=" + encodeURIComponent(quoteId));
-export const requestQuoteCosting = (quoteId: string, fields: string[]) => request<SalesCosting>("", { quoteId, fields });
+export const requestQuoteCosting = (quoteId: string, fields: string[], person: string) =>
+  request<SalesCosting>("", { quoteId, fields, person });
 export const getCostingTask = (id: string) => request<CostingRequest>("/" + encodeURIComponent(id));
 export const updateCostingTask = (task: CostingRequest, values: {
   action: "assign" | "save" | "complete"; person?: string; results?: CostingResults

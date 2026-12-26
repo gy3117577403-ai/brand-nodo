@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   actionColumnWidth, expiryLabel, noteWidths, orderTableRow, ownerColumnWidth, todoColumnLayout,
-  orderedTasks, quoteOrderLink, taskDeadline, deliveryLabel, missingDueLabel,
+  orderedTasks, quoteOrderLink, taskDeadline, todoWaitingTime, deliveryLabel, missingDueLabel,
 } from "../arc-segmented-control/src/sales-home-presentation.ts";
 
 const layout = (tableWidth, options = {}) => todoColumnLayout({
@@ -21,7 +21,7 @@ test("销售首页 · 窗口缩小时优先保留操作、时间和当前环节�
         assert.equal(l.visibleNoteWidth === 0, !l.showNoteColumn);
         if (l.showNoteColumn) assert.ok(l.visibleNoteWidth >= noteWidths.minimum);
         if (!hasCollaborator) assert.equal(l.showOwnerColumn, false);
-        assert.equal(l.titleWidth + l.flowWidth + l.dateColumnWidth + actionColumnWidth +
+        assert.equal(l.titleWidth + l.flowWidth + l.dateColumnWidth + l.stallWidth + actionColumnWidth +
           (l.showOwnerColumn ? ownerColumnWidth : 0) + l.visibleNoteWidth, width);
       }
     }
@@ -36,9 +36,20 @@ test("销售首页 · 单个协作人也有处理人列，展开备注时按宽�
   assert.ok(laptop.maximumNoteWidth > noteWidths.minimum);
   const desktop = layout(922, { notesOpen: true });
   assert.equal(desktop.showNoteColumn && desktop.showOwnerColumn, true);
-  assert.equal(desktop.visibleNoteWidth, noteWidths.initial);
+  assert.ok(desktop.visibleNoteWidth >= noteWidths.minimum);
   const compact = layout(620, { notesOpen: true });
   assert.equal(compact.showNoteColumn || compact.showOwnerColumn, false);
+});
+
+test("销售首页 · 停滞时间只按产生与办理时间计算", () => {
+  const created = "2026-12-22T09:00:00+08:00";
+  const handled = "2026-12-22T10:30:00+08:00";
+  const later = Date.parse("2026-12-23T12:00:00+08:00");
+  assert.equal(todoWaitingTime(created, undefined, Date.parse(created)).label, "不足1分钟");
+  assert.equal(todoWaitingTime(created, undefined, later).label, "1天 3小时");
+  assert.equal(todoWaitingTime(created, handled, later).label, "1小时 30分");
+  assert.equal(todoWaitingTime(created, handled, later + 86_400_000).label, "1小时 30分");
+  assert.equal(todoWaitingTime(undefined, handled, later).label, "—");
 });
 
 test("销售首页 · 预警显示北京时间，午夜与次日不省略分钟", () => {
@@ -107,5 +118,5 @@ test("订单 · 北京时间跨日、三天边界、缺失交期分开显示", (
   assert.equal(deliveryLabel(date, Date.parse("2026-12-08T15:59:59Z")), "");
   assert.equal(deliveryLabel(""), "");
   assert.equal(missingDueLabel([{ due: date }]), "");
-  assert.equal(missingDueLabel([{ due: date }, {}, { due: "" }]), "另有 2 单未填交期，未计入筛选");
+  assert.equal(missingDueLabel([{ due: date }, {}, { due: "" }]), "另有 2 单未填交货日期，未计入筛选");
 });

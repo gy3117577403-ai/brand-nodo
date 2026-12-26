@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, Plus, Trash2, X } from "lucide-react";
 import { newRecordId } from "./record-id";
 import Button from "./arc/button/button";
@@ -6,11 +6,13 @@ import { Input } from "./arc/input/input";
 import { Combobox } from "./arc/combobox/combobox";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { optionFor } from "./customer-tools";
-import { addressTypes, available, businessFields, customerLabel, memberLabel, newContact, normalizedName, saveCustomer,
+import { addressTypes, available, businessFields, customerLabel, customerNextFollowup, memberLabel, newContact, normalizedName,
+  readCustomer, saveCustomer,
   type Address, type BusinessKey, type Contact, type Customer, type DirectoryOptions } from "./customers-api";
 
 type Props = {
   initial: Customer; customers: Customer[]; compact?: boolean; desk?: DirectoryOptions;
+  quoteFollowupDates?: (string | null | undefined)[];
   onSaved: (c: Customer) => void; onCancel: () => void; onDirty?: (dirty:boolean)=>void;
   quote?: {
     submit: (c: Customer, confirmed: boolean, contact: string) => Promise<Customer>;
@@ -19,8 +21,19 @@ type Props = {
   onConflict: () => void; onBusy?: (busy: boolean) => void;
 };
 
-const contactFilled = (p:Contact) => Boolean([p.name,p.phone,p.email,p.role,p.department,p.mobile,p.sourceId,p.fax,p.notes].some(v=>v?.trim()));
+const contactFilled = (p:Contact) => Boolean([p.name,p.phone,p.email,p.role,p.decisionRole,p.department,p.mobile,p.sourceId,p.fax,p.notes].some(v=>v?.trim()));
 const sections=[{value:"base",label:"基本与归属"},{value:"people",label:"联系人"},{value:"places",label:"地址"},{value:"payment",label:"商务与开票"}];
+const contactMethods = ["mobile", "phone", "email"] as const;
+const primaryMethod = (person: Contact) => contactMethods.find(key => person[key]?.trim());
+
+function applyContactMethod(person: Contact, method: string | undefined): Contact {
+  if (method === undefined) return person;
+  const previous = primaryMethod(person);
+  const value = method.trim();
+  if (value && previous && person[previous] === value) return person;
+  const field = value.includes("@") ? "email" : /^(?:\+?86[ -]?)?1[3-9]\d{9}$/.test(value) ? "mobile" : "phone";
+  return { ...person, ...(previous ? { [previous]: "" } : {}), ...(value ? { [field]: value } : {}) };
+}
 
 function changesToConfirm(before: Customer, next: Customer) {
   const fields = new Set<string>();
@@ -39,7 +52,8 @@ function changesToConfirm(before: Customer, next: Customer) {
   return [...fields].join("、");
 }
 
-export function CustomerEditor({ initial, quote, compact = false, customers, onSaved, onCancel, onConflict, onBusy, onDirty, desk }: Props) {
+export function CustomerEditor({ initial, quote, compact = false, customers, quoteFollowupDates, onSaved, onCancel, onConflict, onBusy, onDirty, desk }: Props) {
+  const directoryEditor = !quote && !compact;
   const [draft, setDraft] = useState<Customer>(() => ({
     ...initial, contacts: initial.contacts.length ? initial.contacts : [{ ...newContact(), isDefault: true }]
   }));
@@ -51,10 +65,22 @@ export function CustomerEditor({ initial, quote, compact = false, customers, onS
   const [error, setError] = useState("");
   const [sameName, setSameName] = useState(false);
   const [serverDuplicate, setServerDuplicate] = useState(false);
+  const [contactDetails, setContactDetails] = useState<Record<string, string>>({});
+  const [activity, setActivity] = useState(initial.activity);
   const form = useRef<HTMLElement>(null);
+  const categoryList = useId();
+  const categories = [...new Set(customers.map(customer => customer.category?.trim()).filter(Boolean))].sort();
   useLayoutEffect(()=>{
     if (!compact && form.current?.parentElement) form.current.parentElement.scrollTop=0;
   },[compact,initial.id]);
+  useEffect(() => {
+    if (!directoryEditor || !initial.revision || initial.nextFollowupOn !== undefined) return;
+    let active = true;
+    void readCustomer(initial.id).then(customer => {
+      if (active) setActivity(customer.activity);
+    }).catch(() => { /* The form can still use the quote follow-up dates. */ });
+    return () => { active = false; };
+  }, [directoryEditor, initial.id, initial.revision, initial.nextFollowupOn]);
   const duplicates = customers.filter(c => c.id !== draft.id && normalizedName(c.name) === normalizedName(draft.name));
   const showDuplicates = serverDuplicate || duplicates.length > 0 && (!initial.revision || normalizedName(initial.name) !== normalizedName(draft.name));
   const update = (fields: Partial<Customer>) => { setDraft(v => ({ ...v, ...fields })); setConfirm(""); setError(""); onDirty?.(true); };
@@ -78,7 +104,7 @@ export function CustomerEditor({ initial, quote, compact = false, customers, onS
     selectPart(tab);setError(message);if(field)focus(field);
   }
   function contact(id: string, change: Partial<Contact>) {
-    update({ contacts: draft.contacts.map(p => p.id === id ? { ...p, ...change } : change.isDefault ? { ...p, isDefault: false } : p) });
+    update({ contacts: draft.contacts.map(p => p.id === id ? { ...p, ...change } : p) });
   }
   function removeContact(id:string) {
     update({contacts:draft.contacts.filter(p=>p.id!==id),addresses:draft.addresses.map(a=>({...a,contactIds:a.contactIds?.filter(k=>k!==id)}))});
@@ -90,13 +116,13 @@ export function CustomerEditor({ initial, quote, compact = false, customers, onS
   }
   async function save() {
     if (savingRef.current) return;
-    if (!draft.name.trim()) return invalid("base","请填写客户全称。","customerFullName");
+    if (!draft.name.trim()) return invalid("base","请填写客户名称。","customerFullName");
     if (quote && showDuplicates) return invalid("base","已有同名档案，请返回报价选择已有客户。");
     if (showDuplicates && !sameName) return invalid("base","请核对同名档案，或确认是另一家客户。");
-    const contacts = draft.contacts.filter(contactFilled);
+    const contacts = draft.contacts.map(person => applyContactMethod(person, contactDetails[person.id])).filter(contactFilled);
     for(const p of contacts){
       if(!/[\p{L}\p{N}]/u.test(p.name)&&!(p.needsName&&p.paused&&!p.name.trim()))return invalid("people","请为已填联系方式补上有效的联系人姓名或部门。","name-"+p.id);
-      if(p.email.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim()))return invalid("people","请核对联系人邮箱。","email-"+p.id);
+      if(p.email.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim()))return invalid("people","请核对联系人邮箱。",(directoryEditor?"method-":"email-")+p.id);
     }
     const addressMissing=draft.addresses.find(a=>!a.address.trim());
     if(addressMissing)return invalid("places","请补全地址，或移除空白地址。","address-"+addressMissing.id);
@@ -122,8 +148,18 @@ export function CustomerEditor({ initial, quote, compact = false, customers, onS
       if (message.includes("同名") || message.includes("已被更新")) onConflict();
     } finally { savingRef.current = false; setSaving(false); onBusy?.(false); }
   }
-  const input=(key:"alias"|"sourceCode"|"sourceDepartment"|"category"|"region"|"taxId", label:string,placeholder="")=>
-    <Input label={label} readOnly={key==="sourceCode"&&draft.imported} maxLength={500} value={draft[key]??""} placeholder={placeholder} onChange={e=>update({[key]:e.target.value})}/>;
+  const input=(key:"region"|"taxId"|"legalRepresentative"|"groupName"|"customerGrade"|"alias", label:string,placeholder="")=>
+    <Input label={label} maxLength={500} value={draft[key]??""} placeholder={placeholder} onChange={e=>update({[key]:e.target.value})}/>;
+  const nameField = <Input name="customerFullName" label="客户名称" required autoFocus autoComplete="organization" maxLength={500} value={draft.name}
+    onChange={e=>{update({name:e.target.value});setSameName(false);setServerDuplicate(false);}}/>;
+  const categoryField = <Input label={directoryEditor?"客户类型":"客户类别"} name="customerCategory" list={categories.length ? categoryList : undefined}
+    placeholder={directoryEditor?undefined:"如设备集成、钣金加工、电气成套"} maxLength={500}
+    value={draft.category ?? ""} onChange={event => update({ category: event.target.value })} />;
+  const statusField = <label><span>客户状态</span><select value={draft.status} onChange={e=>update({status:e.target.value})}>
+    {draft.imported&&!initial.status&&<option value="">未填写</option>}<option>跟进中</option><option>合作中</option>
+  </select></label>;
+  const priorityField = <label className="customer-check"><input type="checkbox" checked={draft.priority}
+    onChange={e=>update({priority:e.target.checked})}/>重点客户</label>;
   const memberOptions=people.filter(p=>p.id!==(initial.ownerId||desk?.me)&&!assistants.includes(p.id));
   return <section className={"customer-editor"+(compact?" customer-editor-compact":" crm-editor")} ref={form}
     aria-label={initial.revision?"编辑客户资料":"建立客户档案"}
@@ -137,15 +173,29 @@ export function CustomerEditor({ initial, quote, compact = false, customers, onS
     </div>}
     <fieldset disabled={saving} className="customer-form-body" key={part}>
       {(part==="base"||compact)&&<>
-        <div className="customer-fields">
-          <Input name="customerFullName" label="客户全称" required autoFocus autoComplete="organization" maxLength={500} value={draft.name}
-            onChange={e=>{update({name:e.target.value});setSameName(false);setServerDuplicate(false);}}/>
-          {compact?input("region","地区","省 / 市"):<>{input("alias","客户简称")}{input("sourceCode","原客户编码")}{input("category","客户类别")}
-            {input("region","地区","省 / 市")}{input("sourceDepartment","原所属部门")}
-            {!quote && <><label>跟进状态<select value={draft.status} onChange={e=>update({status:e.target.value})}>{draft.imported&&!initial.status&&<option value="">未填写</option>}<option>跟进中</option><option>合作中</option></select></label>
-            <label className="customer-check"><input type="checkbox" checked={draft.priority} onChange={e=>update({priority:e.target.checked})}/>重点客户</label></>}
-          </>}
-        </div>
+        {directoryEditor ? <section className="customer-basic-editor">
+          <header className="customer-basic-heading"><h4>基本信息</h4><p>客户主体与归属</p></header>
+          <div className="customer-basic-fields">
+            {nameField}
+            {input("alias","客户简称")}
+            {categoryField}
+            {input("groupName","集团名称")}
+            <Input label="所属行业" value={draft.profile?.industry ?? ""} maxLength={500}
+              onChange={event => update({profile:{...draft.profile,industry:event.target.value}})} />
+            {input("region","所在地区")}
+            {input("customerGrade","客户等级")}
+            {statusField}
+            <div className="customer-basic-owner"><span>负责人</span><strong>{ownerName || "—"}</strong></div>
+            <Input type="date" label="下次跟进" value={customerNextFollowup({...draft,activity}, quoteFollowupDates)}
+              onChange={event=>update({nextFollowupOn:event.target.value})}/>
+          </div>
+        </section> : <div className="customer-fields">
+          {nameField}
+          {!compact && categoryField}
+          {input("region","地区","省 / 市")}
+        </div>}
+        {!compact && categories.length > 0 && <datalist id={categoryList}>{categories.map(category =>
+          <option key={category} value={category} />)}</datalist>}
         {!quote&&showDuplicates&&<div className="customer-duplicates">
           <strong>已有同名档案</strong>
           {duplicates.map(c=>available(c)?<button type="button" key={c.id} onClick={()=>onSaved(c)}>选用 {customerLabel(c)}</button>:
@@ -153,17 +203,23 @@ export function CustomerEditor({ initial, quote, compact = false, customers, onS
           <label className="customer-check"><input type="checkbox" checked={sameName} onChange={e=>setSameName(e.target.checked)}/>确认是另一家同名客户</label>
         </div>}
         {!compact&&<>
-          {!quote&&<><div className="customer-editor-label"><h4>归属与协作</h4>{ownerName&&<small>负责人　{ownerName}</small>}</div>
-          {people.length>0?<div className="customer-fields">
+          {!quote&&<details className="customer-editor-extra">
+          <summary>其他资料与协作</summary>
+          <div className="customer-fields">
+            {input("legalRepresentative","法人代表")}
+            {priorityField}
+          </div>
+          {people.length>0 && <div className="customer-fields">
             <Combobox key={assistants.join(",")} label="协办人" placeholder="按姓名或工号添加" options={memberOptions.map(optionFor)}
               emptyMessage="没有可添加的同组人员" value="" onValueChange={id=>id&&update({assistants:[...assistants,id]})}/>
             <Combobox label="销售内勤" placeholder="搜索同组人员" emptyMessage="没有匹配的人员"
               options={people.map(optionFor)} value={draft.coordinator||""} onValueChange={coordinator=>update({coordinator})}/>
-          </div>:<p className="customer-muted">暂无可选的同组账号</p>}
+          </div>}
           {assistants.length>0&&<div className="crm-tags">{assistants.map(id=><button key={id} type="button"
             onClick={()=>update({assistants:assistants.filter(k=>k!==id)})}>{memberLabel(desk,id)}<X size={12}/></button>)}</div>}
-          <p className="customer-muted">协作信息仅供跟进参考，不授予客户访问权限。</p></>}
           <label>商务备注<textarea rows={3} maxLength={4000} value={draft.notes} onChange={e=>update({notes:e.target.value})}/></label>
+          </details>}
+          {quote && <label>商务备注<textarea rows={3} maxLength={4000} value={draft.notes} onChange={e=>update({notes:e.target.value})}/></label>}
         </>}
       </>}
       {(part==="people"||compact)&&<>
@@ -178,23 +234,39 @@ export function CustomerEditor({ initial, quote, compact = false, customers, onS
                 <option key={p.id} value={p.id}>{[p.name,p.mobile||p.phone].filter(Boolean).join(" · ")}</option>)}
             </select>
           </label>}
-        {draft.contacts.map((p,i)=><div className="customer-fields customer-child" key={p.id}>
-          <Input name={"name-"+p.id} label={compact?"联系人":"联系人姓名或部门"} value={p.name} onChange={e=>contact(p.id,{name:e.target.value})}/>
+        {draft.contacts.map((p,i)=>directoryEditor ? <div className="customer-fields customer-child" key={p.id}>
+          <Input name={"name-"+p.id} label="姓名" value={p.name} onChange={e=>contact(p.id,{name:e.target.value})}/>
+          <Input label="职位" value={p.role} onChange={e=>contact(p.id,{role:e.target.value})}/>
+          <Input label="决策角色" value={p.decisionRole ?? ""} maxLength={500}
+            onChange={e=>contact(p.id,{decisionRole:e.target.value})}/>
+          <Input label="联系方式" name={"method-"+p.id} placeholder="手机号、电话或邮箱" maxLength={500}
+            value={contactDetails[p.id] ?? (p.mobile || p.phone || p.email)}
+            onChange={e=>{
+              const value=e.target.value;
+              setContactDetails(previous=>({...previous,[p.id]:value}));
+              setConfirm("");setError("");onDirty?.(true);
+            }}/>
+          <div className="crm-buttons customer-full">
+            <button className="customer-remove" type="button" aria-label={"移除联系人 " + (p.name || i + 1)}
+              onClick={() => removeContact(p.id)}><Trash2 size={14}/>移除</button>
+          </div>
+        </div> : <div className="customer-fields customer-child" key={p.id}>
+          <Input name={"name-"+p.id} label={compact?"联系人":"联系人姓名"} value={p.name} onChange={e=>contact(p.id,{name:e.target.value})}/>
           {!compact&&<Input label="部门" value={p.department||""} onChange={e=>contact(p.id,{department:e.target.value})}/>}
-          <Input type="tel" label="手机" value={p.mobile||""} onChange={e=>contact(p.id,{mobile:e.target.value})}/>
+          <Input type="tel" label="手机号" value={p.mobile||""} onChange={e=>contact(p.id,{mobile:e.target.value})}/>
           <Input type="tel" label="电话" value={p.phone} onChange={e=>contact(p.id,{phone:e.target.value})}/>
           <Input type="email" label="邮箱" name={"email-"+p.id} value={p.email} onChange={e=>contact(p.id,{email:e.target.value})}/>
           {!compact&&<>
-            <Input label="职务" placeholder="如采购、技术" value={p.role} onChange={e=>contact(p.id,{role:e.target.value})}/>
+            <Input label="职位" placeholder="如采购总监、技术经理" value={p.role} onChange={e=>contact(p.id,{role:e.target.value})}/>
+            <Input label="决策角色" placeholder="如决策人、技术、财务" value={p.decisionRole ?? ""} maxLength={500}
+              onChange={event=>contact(p.id,{decisionRole:event.target.value})}/>
             <Input label="传真" value={p.fax||""} onChange={e=>contact(p.id,{fax:e.target.value})}/>
-            <Input label="原联系人 ID" value={p.sourceId||""} onChange={e=>contact(p.id,{sourceId:e.target.value})}/>
             <label className="customer-full">联系人备注<textarea rows={2} maxLength={4000} value={p.notes||""} onChange={e=>contact(p.id,{notes:e.target.value})}/></label>
-            <div className="crm-buttons customer-full">
-              <label className="customer-check"><input type="checkbox" disabled={p.paused} checked={p.isDefault} onChange={e=>contact(p.id,{isDefault:e.target.checked})}/>主联系人</label>
-              <label className="customer-check"><input type="checkbox" checked={Boolean(p.paused)} disabled={p.needsName&&!p.name.trim()}
-                onChange={e=>contact(p.id,{paused:e.target.checked,isDefault:e.target.checked?false:p.isDefault})}/>{p.needsName&&!p.name.trim()?"补全姓名后可启用":"停用联系人"}</label>
-              {(!quote||!initial.contacts.some(c=>c.id===p.id))&&<button className="customer-remove" type="button" aria-label={"移除联系人 "+(p.name||i+1)} onClick={()=>removeContact(p.id)}><Trash2 size={14}/>移除</button>}
-            </div>
+            {(!quote || !initial.contacts.some(c => c.id === p.id)) &&
+              <div className="crm-buttons customer-full">
+                <button className="customer-remove" type="button" aria-label={"移除联系人 " + (p.name || i + 1)}
+                  onClick={() => removeContact(p.id)}><Trash2 size={14}/>移除</button>
+              </div>}
           </>}
         </div>)}
         {!draft.contacts.length&&<p className="customer-muted">尚未填写联系人，可先保存基本资料。</p>}
@@ -225,7 +297,7 @@ export function CustomerEditor({ initial, quote, compact = false, customers, onS
         </div>)}
       </>}
       {!compact&&part==="payment"&&<>
-        <div className="customer-editor-label"><h4>开票资料与商务约定</h4></div>
+        <div className="customer-editor-label"><h4>开票信息与结算条款</h4></div>
         <div className="customer-fields">{input("taxId","税号")}
           {(Object.keys(businessFields) as BusinessKey[]).map(key=><Input key={key} name={key} label={businessFields[key]}
             maxLength={500} placeholder={key==="taxRate"?"例如 13":key==="creditTerm"?"例如 30 天":undefined}

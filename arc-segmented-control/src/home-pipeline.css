@@ -338,7 +338,7 @@
   .pipeline-content-production .pipeline-table tbody tr:has(.pipeline-order-identity)::after { content: none; }
   .pipeline-content-production td[data-primary] { grid-area: identity; }
   .pipeline-content-production td[data-label="工序"] { grid-area: steps; }
-  .pipeline-content-production td[data-label="计划交期"] { grid-area: due; }
+  .pipeline-content-production td[data-label="交货日期"] { grid-area: due; }
   .pipeline-content-production td[data-label="订单金额"] { grid-area: amount; }
   .pipeline-content-production td[data-label="完成进度"] { grid-area: progress; }
   .pipeline-content-production td[data-label="订单金额"] { padding-inline-start: 0; }

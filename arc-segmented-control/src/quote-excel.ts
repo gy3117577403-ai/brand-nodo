@@ -268,10 +268,10 @@ function addPublicQuote(sheet: Worksheet, quote: QuoteExcel, lines: QuoteExcelLi
   for (let col = 1; col <= 8; col++) write(sheet, row, col,
     col === 2 ? publicLink("B" + rows.subtotal, "合计")
       : col === 7 ? publicLink("G" + rows.subtotal, quote.amountCents / 100) : null, { ...total, numFmt: col === 7 ? money : undefined });
-  paginateQuote(sheet, row);
+  setPublicPrintLayout(sheet, row);
 }
 
-function paginateQuote(sheet: Worksheet, row: number) {
+function setPublicPrintLayout(sheet: Worksheet, row: number) {
   const scale = Math.min(1, (595.28 - 36) / publicWidths.reduce((sum, width) => sum + (width * 7 + 5) * .75, 0));
   const available = (841.89 - 36) / scale - 6;
   let used = Array.from({ length: 10 }, (_, index) => sheet.getRow(index + 1).height ?? 15).reduce((a, b) => a + b, 0);
@@ -315,22 +315,27 @@ export async function buildQuoteTemplate() {
   workbook.calcProperties.fullCalcOnLoad = true;
   const sheet = workbook.addWorksheet("报价单", { views: [{ showGridLines: false }] });
   addQuoteHeader(sheet, { code: "", customer: "", amountCents: 0, lines: [] }, false, true);
-  for (let row = 11; row <= 16; row++) {
+
+  const first = 11;
+  const last = 16;
+  for (let row = first; row <= last; row++) {
     sheet.getRow(row).height = 27;
     for (let col = 1; col <= 8; col++) {
-      const value = col === 1 ? row - 10 : col === 7 ? {
-        formula: `IF(COUNT(D${row},F${row})=2,ROUND(D${row}*F${row},2),"")`, result: ""
-      } : null;
+      const value = col === 1 ? row - first + 1
+        : col === 7 ? { formula: `IF(COUNT(D${row},F${row})=2,ROUND(D${row}*F${row},2),"")`, result: "" }
+        : null;
       write(sheet, row, col, value, quoteRowStyle(col, true));
     }
   }
-  sheet.getRow(17).height = 32;
+  const totalRow = last + 1;
+  sheet.getRow(totalRow).height = 32;
   for (let col = 1; col <= 8; col++) {
-    write(sheet, 17, col, col === 2 ? "合计" : col === 7 ? {
-      formula: 'IF(COUNT(G11:G16)>0,SUM(G11:G16),"")', result: ""
-    } : null, { ...total, numFmt: col === 7 ? money : undefined });
+    const value = col === 2 ? "合计"
+      : col === 7 ? { formula: `IF(COUNT(G${first}:G${last})>0,SUM(G${first}:G${last}),"")`, result: "" }
+      : null;
+    write(sheet, totalRow, col, value, { ...total, numFmt: col === 7 ? money : undefined });
   }
-  paginateQuote(sheet, 17);
+  setPublicPrintLayout(sheet, totalRow);
   return workbook.xlsx.writeBuffer();
 }
 

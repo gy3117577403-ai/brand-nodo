@@ -1,14 +1,22 @@
 import { beijingQuoteDayKey, quoteDayMs } from "./recent-quote-data";
 import { confirmedOrderDay, type WorkbenchOrder } from "./home-order-data";
+import { catalogProductSeries } from "./price-experience-series";
+import { quoteRecordStatus, type QuoteRecordFields } from "./quote-record-fields";
 
-export type ReportQuote = {
+export type ReportQuote = QuoteRecordFields & {
   key: string; code: string; customer: string; subject: string; owner: string; ownerId: string; projectType: string;
-  customerId?: string | null; customerIndustry?: string; productSeries?: string; productKind?: string;
+  customerId?: string | null; customerIndustry?: string; productSeries?: string; productModel?: string;
   createdAt: string; sentAt?: string; sentAmountCents?: number; stage: string; amountCents: number | null; href?: string;
+  dispositionAt?: string | null;
+  signedAt?: string | null;
   outcome?: "won" | "lost"; outcomeNote?: string | null; firstFeedbackAt?: string | null; approvedVersions?: number;
 };
+
+export function reportQuoteStatus(row: ReportQuote, now: number) {
+  return quoteRecordStatus(row.stage, Boolean(row.sentAt), row.validUntil, now);
+}
 export type ReportTable = {
-  title: string; columns: string[]; rows: { key: string; cells: (string | number)[] }[]; note?: string;
+  title: string; columns: string[]; rows: { key: string; cells: (string | number)[]; href?: string }[]; note?: string;
 };
 export type ReportChart = {
   title: string; rows: { key: string; label: string; value: number | null }[];
@@ -49,13 +57,6 @@ function group<T>(rows: readonly T[], key: (row: T) => string) {
 export function monthKeys(today: string, length: number) {
   const [year, month] = today.split("-").map(Number);
   return Array.from({ length }, (_, index) => new Date(Date.UTC(year, month - length + index, 1)).toISOString().slice(0, 7));
-}
-
-function productLine(row: ReportQuote) {
-  if (row.productSeries) return row.productSeries.replace(/^JC:STANDARD$/, "JC 标配型").replace(/^JC:LUXURY$/, "JC 豪华型");
-  if (row.productKind === "cabinet") return "柜体（待登记系列）";
-  if (row.productKind === "sheet") return "钣金件";
-  return "未分类";
 }
 
 function customerKey(row: ReportQuote) {
@@ -119,28 +120,28 @@ export function reportSections(eligible: ReportQuote[], scoped: ReportQuote[], o
   const current = monthly.at(-1)!;
   const previous = monthly.at(-2)!;
   const operating: ReportSection = {
-    metrics: [["已发出报价", stats.sent], ["已确认订单", show(confirmed?.length ?? null)], ["成交金额", amount(orderCents(confirmed))],
-      ["转订单率", stats.conversion], ["中标率", stats.winRate]],
+    metrics: [["已发出报价", stats.sent], ["已确认订单", show(confirmed?.length ?? null)], ["订单金额", amount(orderCents(confirmed))],
+      ["报价转订单率", stats.conversion], ["中标率", stats.winRate]],
     lead: {
-      title: "近 6 个月经营明细", columns: ["月份", "订单数", "成交金额", "平均订单金额", "成交额环比"],
+      title: "近 6 个月经营明细", columns: ["月份", "订单数", "订单金额", "平均订单金额", "订单金额环比"],
       rows: monthly.slice(1).map(({ month, count, value }, index) => ({ key: month,
         cells: [month, show(count), amount(value), amount(average(value, count ?? 0)), monthChange(value, monthly[index].value)] })),
-      note: hasOrders ? "按实际订单确认日期统计。月份比较采用自然月，本月累计至今天。" : "实际销售订单尚未接入，成交金额及相关指标显示「—」。",
+      note: hasOrders ? "按实际订单确认日期统计。月份比较采用自然月，本月累计至今天。" : "实际销售订单尚未接入，订单金额及相关指标显示「—」。",
     },
-    charts: [{ title: "近 6 个月成交金额", rows: monthly.slice(1).map(({ month, value }) => ({ key: month, label: month, value })),
+    charts: [{ title: "近 6 个月订单金额", rows: monthly.slice(1).map(({ month, value }) => ({ key: month, label: month, value })),
       format: amount, monthly: true }],
     tables: [{
       title: "本月环比", columns: ["指标", "本月", "上月", "环比"],
       rows: [
         { key: "orders", cells: ["订单数", show(current.count), show(previous.count), monthChange(current.count, previous.count)] },
-        { key: "amount", cells: ["成交金额", amount(current.value), amount(previous.value), monthChange(current.value, previous.value)] },
+        { key: "amount", cells: ["订单金额", amount(current.value), amount(previous.value), monthChange(current.value, previous.value)] },
         { key: "average", cells: ["平均订单金额", amount(average(current.value, current.count ?? 0)), amount(average(previous.value, previous.count ?? 0)),
           monthChange(average(current.value, current.count ?? 0), average(previous.value, previous.count ?? 0))] },
       ],
     }, {
-      title: "报价转化", columns: ["已发出报价", "已转订单报价", "中标", "失标", "转订单率", "中标率"],
+      title: "报价转化", columns: ["已发出报价", "已转订单报价", "中标", "失标", "报价转订单率", "中标率"],
       rows: [{ key: "funnel", cells: [stats.sent, show(stats.orderCount), stats.won, stats.lost, stats.conversion, stats.winRate] }],
-      note: "转订单率按已发出报价计算，中标率按已登记中标或失标的报价计算。",
+      note: "报价转订单率按已发出报价计算，中标率按已登记中标或失标的报价计算。",
     }],
   };
 
@@ -160,7 +161,7 @@ export function reportSections(eligible: ReportQuote[], scoped: ReportQuote[], o
   const people: ReportSection = {
     lead: {
       title: team ? "团队业绩明细" : "我的业绩明细",
-      columns: ["业务员", "已发出报价", "已转订单报价", "转订单率", "中标", "失标", "中标率", "成交金额"],
+      columns: ["报价负责人", "已发出报价", "已转订单报价", "报价转订单率", "中标", "失标", "中标率", "订单金额"],
       rows: personnel.map(({ key, stats, value }) => ({ key, cells: [ownerNames.get(key) ?? key, stats.sent, show(stats.orderCount),
         stats.conversion, stats.won, stats.lost, stats.winRate, amount(value)] })),
     },
@@ -172,7 +173,7 @@ export function reportSections(eligible: ReportQuote[], scoped: ReportQuote[], o
     }],
     tables: [{
       title: "人员执行效率与目标达成",
-      columns: ["业务员", "平均建单到首次发送", "平均首轮反馈时长", "平均批准版修订次数", "成交金额目标", "达成率"],
+      columns: ["报价负责人", "平均建单到首次发送", "平均首轮反馈时长", "平均批准版修订次数", "订单金额目标", "达成率"],
       rows: personnel.map(({ key, quotes }) => {
         const approved = quotes.flatMap(row => row.approvedVersions ? [row.approvedVersions - 1] : []);
         return { key, cells: [ownerNames.get(key) ?? key, averageDays(quotes, "createdAt", "sentAt"),
@@ -183,19 +184,25 @@ export function reportSections(eligible: ReportQuote[], scoped: ReportQuote[], o
     }],
   };
 
-  const products = groupBy(productLine);
-  const turnover = orderCents(confirmed);
+  const productGroups = groupBy(row => catalogProductSeries(row.productSeries, row.productModel));
+  const products = productGroups.filter(group => group.key);
+  const unmatched = productGroups.find(group => !group.key);
+  const unmatchedOrders = unmatched?.transactions?.length ?? 0;
+  const turnover = orderCents(hasOrders ? products.flatMap(({ transactions }) => transactions ?? []) : null);
   const product: ReportSection = {
     lead: {
       title: "产品线分析",
-      columns: ["产品线", "已发出报价", "已转订单报价", "转订单率", "中标", "中标率", "成交金额", "平均订单金额", "金额占比"],
+      columns: ["产品系列", "已发出报价", "已转订单报价", "报价转订单率", "中标", "中标率", "订单金额", "平均订单金额", "金额占比"],
       rows: products.map(({ key, stats, transactions, value }) => ({ key, cells: [key, stats.sent, show(stats.orderCount),
         stats.conversion, stats.won, stats.winRate, amount(value), amount(average(value, transactions?.length ?? 0)),
         value !== null && turnover !== null ? rate(value, turnover) : "—"] })),
-      note: "多产品报价按首条产品所属系列归类。成交金额按实际订单确认日期统计。",
+      note: unmatchedOrders
+        ? "另有 " + unmatchedOrders + " 张订单未匹配面价库，订单金额 " + amount(unmatched?.value ?? null)
+          + "。图表占比按已匹配的系列计算。"
+        : undefined,
     },
     charts: [{
-      title: "产品线成交金额占比", rows: products.map(({ key, value }) => ({ key, label: key,
+      title: "产品线订单金额占比", rows: products.map(({ key, value }) => ({ key, label: key,
         value: value !== null && turnover ? value / turnover * 100 : null })), format: value => value.toFixed(1) + "%", scale: 100,
     }],
   };
@@ -216,7 +223,7 @@ export function reportSections(eligible: ReportQuote[], scoped: ReportQuote[], o
     ({ key, label: key, value: quotes.length })).sort((a, b) => b.value - a.value);
   const customer: ReportSection = {
     lead: {
-      title: "客户维度分析", columns: ["客户", "类型", "已发出报价", "中标", "中标率", "成交金额", "最近报价"],
+      title: "客户维度分析", columns: ["客户", "类型", "已发出报价", "中标", "中标率", "订单金额", "最近报价"],
       rows: clients.map(({ key, stats, quotes, value }) => ({ key, cells: [clientNames.get(key) || "客户待补录",
         clientTypes.get(key) ?? "—", stats.sent, stats.won, stats.winRate, amount(value),
         quotes.map(quoteDay).sort().at(-1) || "—"] })),

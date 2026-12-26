@@ -637,6 +637,11 @@ function shipmentTaskHref(order, target) {
   return "?" + new URLSearchParams(route);
 }
 
+function orderHasShipment(order) {
+  const delivery = order?.delivery;
+  return delivery?.hasShipped ?? Boolean(delivery?.shipments?.length || delivery?.complete || order?.work?.delivered);
+}
+
 function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, complaintVerifications, now }) {
   const rows = new Map();
   const cases = new Map(complaints.map(item => [item.id, item]));
@@ -703,11 +708,16 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
     }
     const invoice = order.finance;
     const fullyShipped = order.stage === "closed" || order.delivery?.complete || work.delivered;
-    if (!order.cancelled && fullyShipped && work.ops?.includes("invoice") && invoice?.total > invoice.billed) {
+    const submitInvoice = work.settlementActions?.includes("submitInvoiceApproval");
+    const reviewInvoice = work.settlementActions?.includes("approveInvoice");
+    const registerInvoice = work.invoiceApproval?.state === "approved" && work.ops?.includes("invoice");
+    if (!order.cancelled && invoice && invoice.total > invoice.billed && orderHasShipment(order) &&
+        (submitInvoice || reviewInvoice || registerInvoice)) {
       const id = prefix + "invoice";
-      const href = "?" + new URLSearchParams({ view: "order-finance", order: order.id });
+      const href = "?" + new URLSearchParams(registerInvoice ? { view: "order-finance", order: order.id }
+        : { view: "dashboard", settlement: "invoice" });
       const updated = order.updated ?? order.confirmedOn;
-      const deliveredAt = (order.delivery?.shipments ?? []).map(item => item.sent || item.at).filter(Boolean).sort().at(-1)
+      const deliveredAt = (order.delivery?.shipments ?? []).map(item => item.sent || item.at).filter(Boolean).sort()[0]
         ?? (typeof work.delivered === "string" ? work.delivered : undefined);
       const assignee = work.active === false ? order.owner : work.assignee ?? order.owner;
       rows.set(id, {
@@ -715,7 +725,8 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
         category: "订单", activity: "invoice", tone: "blue", assignee,
         updated, date: updated ? formatQueueDate(updated) : "—",
         waitingSince: deliveredAt, alert: salesAgeAlert("invoice", deliveredAt, now),
-        title: "待开票", label: "待开票", next: "办理剩余开票金额", href, stageHref: href
+        title: "待开票", label: "待开票", next: registerInvoice ? "办理剩余开票金额" : submitInvoice ? "提交开票审批" : "处理开票审批",
+        href, stageHref: href
       });
     }
     if (!active) continue;

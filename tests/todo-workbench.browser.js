@@ -37,7 +37,7 @@ async page => {
     assert(await board.locator("tbody tr").count() === 3, "初始待办条数");
     assert((await stages("S00043")).join("/") === "批准/待发出", "末步相邻节点");
     assert(await row("S00043").getByText("75%").isVisible(), "待发出进度");
-    assert(await row("S00043").getByRole("link", { name: /去办理/ }).isVisible() &&
+    assert(await row("S00043").getByRole("link", { name: /发出报价/ }).isVisible() &&
       await row("PRJ-0025").getByRole("link", { name: /看进度/ }).isVisible(), "我的任务和协作任务显示各自的入口");
     assert(await row("PRJ-0025").getByText("客户待补录").isVisible(), "待补录的客户");
     assert(await row("PRJ-0025").getByText("周临", { exact: true }).isVisible(), "桌面待办展示实际处理人");
@@ -231,7 +231,7 @@ async page => {
 
     await row("S00043").getByRole("link").press("Enter");
     await salesRecord.getByRole("heading", { name: "登记发出", exact: true }).waitFor();
-    assert(new URL(tab.url()).searchParams.get("version") === "V2", "待办去办理定位服务端批准版本");
+    assert(new URL(tab.url()).searchParams.get("version") === "V2", "待办发出报价定位服务端批准版本");
     await salesBack.click();
     await salesRecord.waitFor({ state: "hidden" });
     const other = await context.newPage();

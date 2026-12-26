@@ -172,8 +172,8 @@
   & .recent-quotes-details { padding-block: 4px; border-radius: 4px; font-size: 13px; }
 
   /* Short lists should end at the last row. Keep the sticky header for long lists. */
-  & .home-pipeline[data-view="production"]:has([data-order-view="table"]),
-  & .home-pipeline .pipeline-tabs:has([data-order-view="table"]) { block-size: auto; }
+  & .home-pipeline[data-view="production"]:not([data-workbench-tabs]):has([data-order-view="table"]),
+  & .home-pipeline:not([data-workbench-tabs]) .pipeline-tabs:has([data-order-view="table"]) { block-size: auto; }
   & .pipeline-content-production .pipeline-table > div > div:has(> table) {
     max-block-size: min(400px, 50dvh);
     scrollbar-gutter: auto;
@@ -333,7 +333,8 @@
   & .sales-omitted-orders:not(:empty) { display: block; color: var(--muted); font-size: 12px; line-height: 18px; }
   & .pipeline-due small { display: block; font-size: 12px; color: var(--amber-ink); line-height: 18px; }
   & .pipeline-due small[data-overdue="true"] { color: var(--overdue); }
-  & .home-pipeline[data-view="production"], & .home-pipeline[data-view="production"] .pipeline-tabs { block-size: auto; }
+  & .home-pipeline[data-view="production"]:not([data-workbench-tabs]),
+  & .home-pipeline[data-view="production"]:not([data-workbench-tabs]) .pipeline-tabs { block-size: auto; }
   & .order-flow-viewport { max-block-size: clamp(300px, 50dvh, 480px); }
   & .order-flow-board { min-block-size: 210px; }
   & .order-flow-department:has(.order-flow-card) .order-flow-department-heading {

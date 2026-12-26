@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import { WorkProgress } from "./task-center";
 import { Calculator, Maximize2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -36,7 +37,7 @@ function Measurements({ result, label }: { result: CabinetTakeoffResult; label: 
     </div>
     {tab === "sheet" ? <div className="eng-takeoff-sheet">
       <div className="eng-takeoff-table-wrap">
-        <table className="eng-takeoff-table" aria-label="板料展开明细">
+        <WorkbenchTable className="eng-takeoff-table" aria-label="板料展开明细">
           <thead><tr><th scope="col">板件</th><th scope="col" className="number">每台用量</th>
             <th scope="col" className="number">用料 m²</th><th scope="col">取量依据</th></tr></thead>
           <tbody>{sheet.rows.map(row => <tr key={row.key} data-current={row.key === selected.key || undefined}
@@ -47,7 +48,7 @@ function Measurements({ result, label }: { result: CabinetTakeoffResult; label: 
             <td className="number">{row.quantity} 件</td><td className="number">{areaText(row.area * row.quantity)}</td>
             <td><span className="eng-takeoff-basis" data-review={row.needsReview || undefined}>{basisLabels[row.areaSource]}</span></td>
           </tr>)}</tbody>
-        </table>
+        </WorkbenchTable>
         <p className="eng-takeoff-note">
           {sheet.mirrored && "展开图随该版右开门镜向生成。"}板料按展开外轮廓计量，理论重量随板厚计算。
         </p>
@@ -74,7 +75,7 @@ function Measurements({ result, label }: { result: CabinetTakeoffResult; label: 
         </Dialog>
       </section>
     </div> : <div className="eng-takeoff-table-wrap">
-      <table className="eng-takeoff-table eng-takeoff-coating" aria-label="喷涂几何面积明细">
+      <WorkbenchTable className="eng-takeoff-table eng-takeoff-coating" aria-label="喷涂几何面积明细">
         <thead><tr><th scope="col">板件</th><th scope="col" className="number">外主面 m²</th>
           <th scope="col" className="number">内主面 m²</th><th scope="col" className="number">其他面 m²</th>
           <th scope="col" className="number">几何面积 m²</th></tr></thead>
@@ -84,7 +85,7 @@ function Measurements({ result, label }: { result: CabinetTakeoffResult; label: 
           <td className="number">{areaText(row.outer)}</td><td className="number">{areaText(row.inner)}</td>
           <td className="number">{areaText(row.other)}</td><td className="number total">{areaText(row.area)}</td>
         </tr>)}</tbody>
-      </table>
+      </WorkbenchTable>
       <p className="eng-takeoff-note">外、内主面沿用 CAD 的板面分类，孔壁和折弯等归入其他面。</p>
     </div>}
   </>;

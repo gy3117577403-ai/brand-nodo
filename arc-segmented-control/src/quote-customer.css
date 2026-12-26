@@ -21,7 +21,8 @@
 .quote-discard { position:sticky; top:0; z-index:8; background:var(--raised); padding:10px 20px; border-bottom:1px solid var(--edge); }
 .quote-discard span { flex:1; }
 .quote-pick-contact { display:grid; gap:6px; font-weight:500; font-size:13px; }
-.quote-pick-contact select { min-width:0; max-width:100%; padding:8px 10px; border:1px solid var(--edge); border-radius:8px; background:var(--raised); color:var(--text); font:inherit; font-weight:400; }
+.quote-pick-contact select,.quick-quote-bid-dates input { min-width:0; max-width:100%; padding:8px 10px; border:1px solid var(--edge); border-radius:8px; background:var(--raised); color:var(--text); font:inherit; font-weight:400; }
+.quick-quote-bid-dates { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); }
 .crm-editor .quote-pick-contact { margin-bottom:12px; }
 .crm-editor footer .customer-muted { flex:1 1 175px; font-size:12px; margin:0; }
 .sales-output-record-meta .quote-party-edit { display:inline-flex; align-items:center; gap:4px; border:0; background:transparent; color:var(--action-top); font:inherit; font-weight:550; margin-inline-start:8px; padding:3px 5px; border-radius:5px; cursor:pointer; }

@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import {useHoleAdjustment} from "./hole-adjustment";
 import {FindHole,HoleEditor,HoleQueue} from "./hole-tools";
 import {ignored} from "./ae-issues";
@@ -123,14 +124,14 @@ function PlateCoordinateComparison({ project, hole, boardHoles, point }: {
       <div className="eng-plate-comparison-caption">
         {reference?.recovered ? "按孔组换算 · 板面原点" : "原图" + (datum.sourceCorner ?? "选定点") + " → 板面" + (datum.targetCorner ?? "选定点")}
       </div>
-      <table aria-label="同基准坐标对照">
+      <WorkbenchTable aria-label="同基准坐标对照">
         <thead><tr><th scope="col">毫米</th><th scope="col">U</th><th scope="col">V</th></tr></thead>
         <tbody>{([
           ["原图换算", comparison.expected], ["实际落孔", comparison.actual], ["偏差", comparison.difference],
         ] as const).map(([label, value]) => <tr key={label}>
           <th scope="row">{label}</th><td>{coordinateText(value.x)}</td><td>{coordinateText(value.y)}</td>
         </tr>)}</tbody>
-      </table>
+      </WorkbenchTable>
     </> : <>
       <dl className="eng-plate-center-values">
         <div><dt>中心 U</dt><dd>{coordinateText(point.x)} <small>mm</small></dd></div>

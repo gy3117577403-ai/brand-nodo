@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import { BomSnapshot } from "./bom-snapshot";
 import { ArrowUpRight, ChevronRight, CircleCheck, FileText } from "lucide-react";
 import { ActionButton } from "./arc/action-button/action-button";
@@ -149,7 +150,7 @@ export function EngineeringTaskDetail({
         {partGroups.map(group => {
           const firstUnit = group.items[0].unit || "件";
           const sharedUnit = group.items.every(item => (item.unit || "件") === firstUnit);
-          return <table className="eng-parts-group" aria-label={group.title} key={group.title}>
+          return <WorkbenchTable className="eng-parts-group" aria-label={group.title} key={group.title}>
             <thead><tr>
               <th scope="col">{group.title}</th>
               <th scope="col">{sharedUnit ? "数量（" + firstUnit + "/" + productUnit + "）" : "数量"}</th>
@@ -158,7 +159,7 @@ export function EngineeringTaskDetail({
               <th scope="row">{item.name}{item.specification && <small>{item.specification}</small>}</th>
               <td>{item.perUnit}{!sharedUnit && <small>{(item.unit || "件") + "/" + productUnit}</small>}</td>
             </tr>)}</tbody>
-          </table>;
+          </WorkbenchTable>;
         })}
       </details>}
       <details className="eng-detail-section eng-review-disclosure eng-history">

@@ -83,6 +83,19 @@ class CustomerTests(unittest.TestCase):
         with self.assertRaises(wb.Problem):
             wb.register(self.db, dict(header, id=key(), customer="客户待补录"), {})
 
+    def test_customer_followup_date_round_trip_and_legacy_records(self):
+        self.assertNotIn("nextFollowupOn", self.customer)
+        saved = self.write(dict(self.customer, nextFollowupOn="2028-02-29"), updating=True)
+        for value in ("2026-02-29", "20280229", "2028-02-29T09:00"):
+            with self.subTest(value=value), self.assertRaises(wb.Problem):
+                self.write(dict(saved, nextFollowupOn=value), updating=True)
+        saved_without_date = {k: v for k, v in saved.items() if k != "nextFollowupOn"}
+        edited = self.write(dict(saved_without_date, alias="岫棠"), updating=True)
+        self.assertEqual(edited["nextFollowupOn"], "2028-02-29")
+        cleared = self.write(dict(edited, nextFollowupOn=""), updating=True)
+        self.assertEqual(cleared["nextFollowupOn"], "")
+        self.assertEqual(cleared["contacts"], self.customer["contacts"])
+
     def test_simultaneous_retry_and_conflicting_name(self):
         def write(data):
             db = wb.connect(self.path)

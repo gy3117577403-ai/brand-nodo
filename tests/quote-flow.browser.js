@@ -81,7 +81,7 @@ async page => {
     await category.click();
     const scroller = tab.locator("#home-workbench-scroll");
     const todoTop = await scroller.evaluate(element => { element.scrollTop = 125; return element.scrollTop; });
-    await pending.and(tab.getByRole("link", { name: /去办理/ })).click();
+    await pending.and(tab.getByRole("link", { name: /发出报价/ })).click();
     await versionOnPage("V2").waitFor();
     await record.getByRole("button", { name: "返回我的待办" }).click();
     await pending.and(tab.locator(":focus")).waitFor();
@@ -93,7 +93,7 @@ async page => {
     await fillDispatch("客户平台", "客户采购联系人");
     await saveDispatch.click();
     await receipt.getByText("客户采购联系人", { exact: true }).waitFor();
-    await addFeedback("客户已收到", note2, date + "T23:59");
+    await addFeedback("等待客户反馈", note2, date + "T23:59");
     await v1.click();
     await history.getByText(note1, { exact: true }).waitFor();
     assert(!await history.getByText(note2, { exact: true }).isVisible(), "回查 V1 时只出现本版沟通");

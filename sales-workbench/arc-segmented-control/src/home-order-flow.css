@@ -238,6 +238,70 @@
   font-size: 11px;
 }
 
+.production-tracking-board {
+  --production-lane-width: 152px;
+  --production-steps-width: 570px;
+  --production-lane-gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(var(--production-lane-width), 1fr))
+    minmax(var(--production-steps-width), 3.75fr) minmax(var(--production-lane-width), 1fr);
+  align-items: start;
+  gap: var(--production-lane-gap);
+  min-inline-size: calc(4 * var(--production-lane-width) + var(--production-steps-width) + 4 * var(--production-lane-gap));
+  min-block-size: 298px;
+}
+.production-tracking-lane {
+  align-self: stretch;
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--well);
+}
+.production-tracking-heading {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 11px 11px 0 0;
+  background: var(--selected);
+  color: var(--accent);
+}
+.production-tracking-heading h3 { margin: 0; font-size: 15px; line-height: 21px; }
+.production-tracking-lane[data-stage="production"] {
+  --flow-department-wash: var(--operation-surface);
+  --flow-department-ink: var(--operation-ink);
+}
+.production-tracking-steps, .production-tracking-other .order-flow-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.production-tracking-step + .production-tracking-step { border-inline-start: 1px solid var(--line); }
+.production-tracking-step .order-flow-step-heading {
+  position: sticky;
+  inset-block-start: 41px;
+  z-index: 1;
+}
+.production-tracking-step .order-flow-card {
+  scroll-margin-block-start: 76px;
+}
+.production-tracking-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--line);
+  font-size: 11px;
+}
+.production-tracking-facts > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px; }
+.production-tracking-facts dt { color: var(--secondary); }
+.production-tracking-facts dd { margin: 0; overflow-wrap: anywhere; }
+.production-tracking-alert { font-size: 11px; font-weight: 650; }
+.production-tracking-alert[data-tone="late"] { color: var(--rose-ink); }
+.production-tracking-alert[data-tone="soon"] { color: var(--amber-ink); }
+
 
 @media (max-width: 620px) { .order-flow-board { --flow-lane-width: 174px; } }
 @media (prefers-reduced-motion: no-preference) { .order-flow-viewport { scroll-behavior: smooth; } }

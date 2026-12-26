@@ -118,7 +118,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   const trackedQuote = { ...approvedQuoteExample, isTask: true };
   const quotes = canUseSales ? [
     {
-      id: "S00041", customer: "栖岚集成", subject: "AE-202 园区配电柜询价", stage: "selection",
+      id: "S00041", customer: "栖岚集成", subject: "AE-202 园区配电柜", stage: "selection",
       product: "AE-202 双门柜", version: null, quantity: 4, unitPrice: null, specification: "1000 × 300 × 801 mm，待核对",
       drawing: { file: "AE-202-A0.pdf", revision: "A0" }, updated: "2026-12-03T09:18:00"
     },
@@ -426,7 +426,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
     const context = document.createElement("p");
     const customerContact = record.customerSnapshot?.contact;
     context.textContent = [customerContact && "本单联系人 " + [customerContact.name, customerContact.phone].filter(Boolean).join(" · "),
-      record.originInquiryId && "来源询价 " + record.originInquiryId, record.project && "关联项目 " + record.project.id + " · " + record.project.name,
+      record.project && "关联项目 " + record.project.id + " · " + record.project.name,
       record.source && "来源 " + record.source, record.due && "期望交期 " + record.due].filter(Boolean).join("　/　");
     if (context.textContent) panel.append(context);
   }
@@ -576,10 +576,10 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
         if (quote.intake) value.textContent = "";
       }
       const isInquiry = quote.intake?.kind === "inquiry";
-      element.querySelector('[data-field="id"]').previousElementSibling.textContent = isInquiry ? "询价单号" : "报价单号";
+      element.querySelector('[data-field="id"]').previousElementSibling.textContent = "报价单号";
       element.querySelector('[data-field="version"]').parentElement.hidden = isInquiry;
       element.querySelector('[data-field="subject"]').previousElementSibling.textContent = quote.intake ? "需求主题" : "商机";
-      element.querySelector("[data-sales-record-title]").textContent = isInquiry ? "询价选型" : stage.taskTitle;
+      element.querySelector("[data-sales-record-title]").textContent = isInquiry ? "报价选型" : stage.taskTitle;
       message.textContent = ["approved", "sent"].includes(quote.stage) ? "此报价尚无可核验的服务端批准版本。" : stage.next;
     }
 
@@ -968,7 +968,6 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   const intake = canUseSales ? window.WorkbenchArcScope.mountQuoteIntake(page.ownerDocument.getElementById("quote-intake-root"), {
     company: intakeOptions.company, companyId: intakeOptions.companyId,
     owner: salesperson, ownerId: intakeOptions.ownerId,
-    getInquiries: () => quotes.filter(item => item.intake?.kind === "inquiry"),
     getProjects: intakeOptions.getProjects,
     onCreated(draft, selection) {
       rememberDraft(draft);
@@ -1542,7 +1541,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
       ["报价版本", outputQuote.version ?? "草稿"], ["销售订单", "待接入"],
       ["需求来源", intake?.source], ["期望交期", intake?.due],
       ["本单联系人", contact && [contact.name, contact.phone].filter(Boolean).join(" · ")],
-      ["来源询价", intake?.originInquiryId], ["关联项目", intake?.project?.name]]) {
+      ["关联项目", intake?.project?.name]]) {
       if (!value) continue;
       const row = document.createElement("div");
       const label = document.createElement("dt");

@@ -38,6 +38,7 @@ async page => {
     checks.push(s);
   };
   const body=page.locator("body");
+  const openProduction=()=>button("PO-2612-048，查看任务").click();
   if (["all","assign"].includes(part)){
     await go(rec+"execution.production");
     await fo("delegate").click();
@@ -45,25 +46,22 @@ async page => {
     await input("inspector").selectOption(label("销售主管"));
     await input("dispatcher").selectOption(label("销售二"));
     await shot("assign");
-    await save();
+    await save({note:"安排生产"});
     await fo("plan").click();
     await save({qty1:"2"});
     await fo("plan").filter({hasText:"安排发货"}).click();
     await save({address:"东区二号库"});
     await has(body,"PC-02");
     await change("销售主管","工程一");
+    await go(home+"?view=dashboard");
   }
   if (["all","factory"].includes(part)){
-    await page.locator(".ow-engineering [data-queue] summary").click();
-    const tasks=".ow-engineering";
-    await fo("receiveProduction",tasks).click();
-    await save({note:"确认排产"});
-    for (const name of ["下料","折弯","焊接","装配"]) {
-      const summary=page.locator(tasks+" details:not([open]) summary");
-      if(await summary.count())await summary.click();
-      await has(fo("step",tasks),"完成"+name);
-      if(name==="折弯") await shot("production");
-      await fo("step",tasks).click();
+    await openProduction();
+    await save({note:"确认排产",materialVerified:{value:"yes"}});
+    for (const name of ["下料折弯","焊接","喷涂","装配"]) {
+      await openProduction();
+      await has(form,"完成"+name);
+      if(name==="喷涂") await shot("production");
       await save();
     }
     await change("工程一","销售主管");
@@ -73,24 +71,29 @@ async page => {
     await fo("inspect").click();
     await save({result:label("退回返工"),step:label("焊接"),note:"加固柜门铰链"});
     await change("销售主管","工程一");
-    await page.locator(".ow-engineering [data-queue] summary").click();
-    await has(page.locator(".ow-engineering [data-queue]"),"从焊接返工 · 加固柜门铰链");
-    await shot("rework");
-    for (const step of ["焊接","装配"]) {
-      await has(fo("step",".ow-engineering"),"完成"+step);
-      await fo("step",".ow-engineering").click();
+    await go(home+"?view=dashboard");
+    for (const step of ["焊接","喷涂","装配"]) {
+      await openProduction();
+      await has(form,"完成"+step);
+      if(step==="焊接"){
+        await has(form,"从焊接返工 · 加固柜门铰链");
+        await shot("rework");
+      }
       await save();
     }
     await change("工程一","销售主管");
     await go(rec+"execution.production");
     await fo("inspect").click();
     await save({result:label("通过"),note:"尺寸及外观合格"});
+    await fo("stock").click();
+    await save();
     await change("销售主管","销售二");
   }
   if (["all","ship"].includes(part)){
     await go(rec+"execution.PC-01");
     await fo("ship").first().click();
     await input("carrier").fill("厂内专车");
+    await input("waybill").fill("FH-QA-001");
     await input("boxes").fill("2");
     await shot("dispatch");
     await save();
@@ -157,14 +160,8 @@ async page => {
     const shortcuts=page.locator("#home-quote-tools");
     if (/经营分析|开票申请/.test(await shortcuts.innerText())) throw Error("工作台快捷入口重复");
     await shortcuts.getByRole("link",{name:"数据报表",exact:true}).click();
-    await page.getByRole("tab",{name:"履约分析",exact:true}).click();
-    await page.locator(".fo-report .fo-ranks button").first().click();
-    await has(page.locator(".fo-report"),"5,160.00");
-    await has(body,"高优先客诉");
-    await has(body,"交付临期");
-    await shot("insights");
-    await page.locator(".fo-alert:visible").filter({hasText:"交付临期"}).first().click();
-    await page.locator("#order-record .fo-slip").first().waitFor();
+    await page.getByRole("tab",{name:"订单看板",exact:true}).waitFor();
+    if (await page.getByRole("tab",{name:"履约分析",exact:true}).count()) throw Error("数据报表仍显示已移除的履约分析");
     await page.setViewportSize({width:910,height:750});
     await page.evaluate(()=>workbenchAppearance.select("dark"));
     await shot("narrow");
@@ -206,13 +203,9 @@ async page => {
     await input("complaintOrder").selectOption("PO-2612-048");
     await input("title").waitFor();
     await page.keyboard.press("Escape");
-    await go(home+"?view=order-sales&analysis=fulfillment");
-    await page.locator(".fo-ranks button").first().waitFor();
-    await page.locator('[data-filter="from"]').fill("2030-01-01");
-    await has(body,"没有匹配的订单");
-    await button("重置").click();
-    await page.locator('[data-filter="dimension"]').selectOption("订单阶段");
-    await has(page.locator(".fo-ranks"),"交付");
+    await go(home+"?view=order-sales&analysis=fulfillment&focus=risks");
+    await page.waitForURL(url=>url.searchParams.get("analysis")==="operating"&&!url.searchParams.has("focus"));
+    await page.getByRole("tab",{name:"订单看板",exact:true,selected:true}).waitFor();
   }
   if (["all","filters"].includes(part)){
     await go(home+"?scope=mine");
@@ -239,7 +232,7 @@ async page => {
     await go(rec+"execution.PC-02");
     await fo("ship").first().click();
     if(await input("qty1").inputValue()!=="2")throw Error("分批余量错误");
-    await save({carrier:"厂内专车",boxes:"1"});
+    await save({carrier:"厂内专车",waybill:"FH-QA-002",boxes:"1"});
     if(await fo("ship").count() || await fo("receipt").count())throw Error("已完成仍可发货或签收");
     await page.locator("#tab-overview").click();
     await has(page.locator("#detail-body .order-facts"),"全部发货");

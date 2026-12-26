@@ -128,7 +128,7 @@ async page => {
       await screenshot("detail");
       await button("下一张").click();
       await expect("change", 150, "detail-body");
-      await by("#order-record-list").click();
+      await tab.keyboard.press("Escape");
       await row.locator("a:focus").waitFor();
       const back = await expect("return", 180, "project-workbench");
       assert(back.some(a => a.name === "return-row" && a.ms === 600), "订单返回高亮");
@@ -361,7 +361,7 @@ async page => {
       assert(await by("html").getAttribute("data-theme") === "dark", "应用深色主题");
       await shortcut("全部订单");
       await by("#project-rows tr[data-project]").nth(2).locator(".project-trigger").click();
-      await by("#order-record-list").click();
+      await tab.keyboard.press("Escape");
       await by("#project-rows .project-trigger:focus").waitFor();
       assert((await logs()).some(a => a.name === "return-row"), "深色返回高亮");
       await screenshot("dark");

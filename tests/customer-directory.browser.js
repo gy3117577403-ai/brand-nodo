@@ -9,7 +9,7 @@ async page => {
   const assert = (value, msg) => { if (!value) throw new Error(msg); };
   const errors = [], checks = [];
   tab.on("pageerror", error => errors.push(error.message));
-  const directory = tab.getByRole("main", { name:"客户管理" });
+  const directory = tab.locator("#customer-directory");
   const profile = tab.locator(".crm-customer-dialog[data-state=open]");
   const dialog = tab.getByRole("dialog", { name:"新建询价" });
   const firm = "岫芷配套工坊";
@@ -32,7 +32,7 @@ async page => {
     await picker.fill(firm);
     await dialog.getByRole("button",{name:"新建客户",exact:true}).click();
     const inline = dialog.getByRole("region",{name:"建立客户档案"});
-    assert(await inline.getByLabel("客户全称").inputValue() === firm,"建档未带入刚输入的客户名");
+    assert(await inline.getByLabel("客户名称",{exact:true}).inputValue() === firm,"建档未带入刚输入的客户名");
     await inline.getByLabel("地区").fill("云岫");
     await inline.getByLabel("联系人",{exact:true}).fill("沈岚");
     await inline.getByLabel("电话",{exact:true}).fill("0570-00000012");
@@ -70,12 +70,12 @@ async page => {
     await edit.getByLabel("详细地址").fill("云岫装配区三号库");
     await edit.getByRole("button",{name:"保存修改"}).click();
     await profile.getByText("岫配",{exact:true}).waitFor();
-    await profile.getByRole("tab",{name:"联系人与地址"}).click();
-    await profile.getByRole("tabpanel",{name:"联系人与地址"}).getByText("云岫装配区三号库").waitFor();
+    await profile.getByRole("tab",{name:"客户档案",exact:true}).click();
+    await profile.getByRole("group",{name:"联系人与地址"}).getByText("云岫装配区三号库").waitFor();
     await profile.getByRole("button",{name:"关闭客户弹窗"}).click();
     await directory.getByRole("button",{name:"新建客户",exact:true}).click();
     const create = profile.getByRole("region",{name:"建立客户档案"});
-    await create.getByLabel("客户全称").fill(firm);
+    await create.getByLabel("客户名称",{exact:true}).fill(firm);
     await create.getByLabel("地区").fill("澄川");
     await create.getByText("已有同名档案").waitFor();
     await create.getByRole("button",{name:"建立档案"}).click();
@@ -88,7 +88,7 @@ async page => {
     await directory.getByRole("searchbox",{name:"搜索客户"}).fill("岫配");
     await directory.getByRole("button",{name:firm,exact:true}).click();
     await profile.getByText(firstCode,{exact:true}).waitFor();
-    await profile.getByRole("tab",{name:"联系人与地址"}).click();
+    await profile.getByRole("tab",{name:"客户档案",exact:true}).click();
     await profile.getByText("闻砚",{exact:true}).waitFor();
     await profile.getByRole("button",{name:"关闭客户弹窗"}).click();
     await directory.getByRole("searchbox").fill("");
@@ -125,11 +125,11 @@ async page => {
     assert((await freshForm.getByLabel("本单联系人").locator("option:checked").innerText()).includes("沈岚"),"本单选择改写了默认联系人");
     await freshForm.getByRole("button",{name:"新建客户",exact:true}).click();
     const failedName = "云篆部件组";
-    await freshForm.getByLabel("客户全称").fill(failedName);
+    await freshForm.getByLabel("客户名称",{exact:true}).fill(failedName);
     await fresh.route("**/api/customers", route => route.request().method() === "POST" ? route.abort("failed") : route.continue());
     await freshForm.getByRole("button",{name:"建档并选用"}).click();
     await freshForm.getByRole("alert").filter({hasText:"未连接"}).waitFor();
-    assert(await freshForm.getByLabel("客户全称").inputValue() === failedName,"失败丢失输入");
+    assert(await freshForm.getByLabel("客户名称",{exact:true}).inputValue() === failedName,"失败丢失输入");
     await freshForm.getByRole("button",{name:"取消建档"}).click();
     await fresh.unroute("**/api/customers");
     assert((await freshPicker.inputValue()).includes(firstCode),"取消建档丢失已选客户");

@@ -3,6 +3,13 @@ import type { SelectionLine } from "./selection-api";
 import type { WorkbenchOrder } from "./home-order-data";
 
 const base = workspaceApiOrigin + "/api/quote-flow";
+
+export const sentQuoteFilterStatuses = {
+  waiting: "等待客户反馈",
+  drawing_change: "要求改图",
+  negotiating: "议价中",
+} as const;
+
 export const quoteChannelLabels = { email: "邮件", wechat: "微信", wecom: "企业微信", platform: "客户平台", other: "其他" };
 export const quoteOutcomeLabels = {
   received: "客户已收到",
@@ -11,6 +18,9 @@ export const quoteOutcomeLabels = {
   price_change: "要求改价",
   won: "中标",
   lost: "失标",
+  hold: "搁置",
+  resume: "恢复跟进",
+  reopen: "恢复跟进",
   other: "其他反馈",
 };
 
@@ -50,10 +60,12 @@ export interface QuoteVersionSummary {
   code: string;
   version: string;
   customer: string;
+  customerId?: string;
   subject: string;
   owner: string;
   ownerId?: string;
   approvalRequired?: boolean;
+  salesOrderId?: string;
   isExample?: boolean;
   amountCents: number;
   freightCents?: number;
@@ -73,6 +85,9 @@ export interface QuoteVersionSummary {
   contractId?: string | null;
   simulation?: boolean;
   customerOutcomeNote?: string | null;
+  customerHold?: { note: string; recordedAt: string } | null;
+  customerRecovery?: { note: string; recordedAt: string } | null;
+  bidResult?: string | null;
   firstFeedbackAt?: string | null;
   firstLine: ApprovedLine;
   lineCount: number;
@@ -83,6 +98,11 @@ export interface QuoteVersion extends QuoteVersionSummary {
   followups: QuoteFollowup[];
   simulationAttachment?: string;
   selection?: Pick<SelectionLine, "key" | "fields" | "files" | "revisionLabel">[];
+}
+
+export function quoteConfirmedForOrder(version?: QuoteVersionSummary | null) {
+  return Boolean(version?.dispatch && version.versionOutcome === "won" && !version.customerHold &&
+    version.customerOutcome !== "lost" && !version.simulation && !version.isExample);
 }
 
 async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
@@ -117,7 +137,8 @@ export const saveQuoteFollowup = (id: string, body: Omit<QuoteFollowup, "recorde
 }) =>
   request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/followups", body);
 export type ContractTemplateInput = { template: "company" }
-  | { template: "customer"; customerTemplate: { name: string; content: string } };
+  | { template: "customer"; customerTemplate: { name: string; content: string } }
+  | { template: "customer"; customerTemplateId: string };
 export const generateQuoteContract = (id: string, body: ContractTemplateInput) =>
   request<QuoteVersion>("/versions/" + encodeURIComponent(id) + "/contract", body);
 export const convertQuoteToSalesOrder = (id: string, body: {

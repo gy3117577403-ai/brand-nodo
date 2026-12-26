@@ -36,7 +36,7 @@ export function EngineeringQuoteCosting({ taskId, back }: { taskId: string; back
       const result = await updateCostingTask(task, action === "assign" ? { action, person } : { action, results });
       setTask(result);
       setResults(result.results);
-      setNotice(action === "assign" ? "已分配给" + result.assignee : action === "save" ? "核算信息已保存" : "核算完成，销售可查看结果");
+      setNotice(action === "assign" ? "已分配给" + result.assignee : action === "save" ? "核算信息已保存" : "已反馈给销售，销售可在原报价的「技术协同」中查看。");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "保存失败，请重试。");
     } finally {
@@ -46,15 +46,20 @@ export function EngineeringQuoteCosting({ taskId, back }: { taskId: string; back
 
   const product = task?.products.find(item => item.id === selected) ?? task?.products[0];
   const fields = task?.fields ?? [];
-  const outstanding = task?.products.reduce((total, item) =>
-    total + item.entries.reduce((missing, entry) => missing + fields.filter((field, column) => {
+  const missingFields = task?.products.flatMap(item => item.entries.flatMap(entry =>
+    fields.filter((field, column) => {
       const value = results[entry.id]?.[column]?.trim();
       return !value || (costingFieldUnit(field) && !(Number(value) > 0));
-    }).length, 0), 0) ?? 0;
+    }))) ?? [];
+  const missingNames = [...new Set(missingFields)].join("、");
   return <article className="quote-tech-costing arc-workbench-theme">
     <header className="quote-tech-costing-heading">
-      <a href={back}>← 我的待办</a>
-      <h1>{task?.code ? task.code + " · 技术核算" : "技术核算"}</h1>
+      <nav className="sales-record-path" aria-label="技术核算位置">
+        <a href={back}>我的待办</a>
+        {task?.code && <><span aria-hidden="true">›</span><span>{task.code}</span></>}
+        <span aria-hidden="true">›</span>
+        <h1 aria-current="page"><strong>技术核算</strong></h1>
+      </nav>
       {task && <span>{costingStatus[task.state]}{task.assignee && " · " + task.assignee}</span>}
     </header>
     {!task && (error ? <div role="alert">{error} <Button size="sm" onClick={() => retry(attempt + 1)}>重试</Button></div>
@@ -68,37 +73,37 @@ export function EngineeringQuoteCosting({ taskId, back }: { taskId: string; back
         </button>)}
       </aside>
       <div className="quote-tech-costing-drawing" aria-label="图纸">
-        <DrawingViewer key={product.id} line={product} heading="图纸"
+        <DrawingViewer key={product.id} line={product} heading="图纸" toolbarPosition="above"
           fileUrl={fileUrl}
           fileTabs={product.files.length > 1 ? product.files.map(file => ({value: file.id, label: file.name})) : undefined} />
       </div>
       <aside className="quote-tech-costing-list" aria-label="报价清单">
         <h2>报价清单</h2>
-        <div className="quote-tech-costing-table-scroll">
-          <table className="quote-tech-costing-table" aria-label="核算信息">
-            <thead><tr><th scope="col">明细</th>
-              {fields.map(field => <th key={field} scope="col">{field}</th>)}
-            </tr></thead>
-            <tbody>{product.entries.map(entry => <tr key={entry.id}>
-              <th scope="row"><strong>{costingEntryLabel(entry)}</strong>
-                {(entry.specification || entry.material) && <small>{[entry.specification, entry.material].filter(Boolean).join(" · ")}</small>}
-              </th>
+        <div className="quote-tech-costing-entries" aria-label="核算信息">
+          {product.entries.map(entry => <section className="quote-tech-costing-entry" key={entry.id}>
+            <h3>{costingEntryLabel(entry)}</h3>
+            {(entry.specification || entry.material) && <p>{[entry.specification, entry.material].filter(Boolean).join(" · ")}</p>}
+            <div className="quote-tech-costing-fields">
               {fields.map((field, column) => {
                 const unit = costingFieldUnit(field);
                 const value = results[entry.id]?.[column] ?? "";
-                return <td key={field}>{task.canEdit
-                  ? <input aria-label={[costingEntryLabel(entry), field, unit].filter(Boolean).join(" ")}
-                    type={unit ? "number" : "text"} min={unit ? "0.000001" : undefined} step={unit ? "any" : undefined}
-                    inputMode={unit ? "decimal" : undefined} maxLength={unit ? undefined : 500}
-                    placeholder={unit || undefined} value={value} disabled={busy}
-                    onChange={event => {
-                      const next = event.currentTarget.value;
-                      setResults(previous => ({ ...previous, [entry.id]: { ...previous[entry.id], [column]: next } }));
-                    }} />
-                  : value ? [value, unit].filter(Boolean).join(" ") : "—"}</td>;
+                return <label key={field}>
+                  <span>{field}{unit && <small>（{unit}）</small>}</span>
+                  {task.canEdit
+                    ? <input aria-label={[costingEntryLabel(entry), field, unit].filter(Boolean).join(" ")}
+                      type={unit ? "number" : "text"} min={unit ? "0.000001" : undefined} step={unit ? "any" : undefined}
+                      inputMode={unit ? "decimal" : undefined} maxLength={unit ? undefined : 500}
+                      value={value} disabled={busy}
+                      onChange={event => {
+                        const next = event.currentTarget.value;
+                        setNotice("");
+                        setResults(previous => ({ ...previous, [entry.id]: { ...previous[entry.id], [column]: next } }));
+                      }} />
+                    : <strong>{value || "—"}</strong>}
+                </label>;
               })}
-            </tr>)}</tbody>
-          </table>
+            </div>
+          </section>)}
         </div>
         {task.canAssign && <form className="quote-tech-costing-actions" onSubmit={event => { event.preventDefault(); void update("assign"); }}>
           <label>技术人员 <select required value={person} disabled={busy} onChange={event => setPerson(event.target.value)}>
@@ -108,9 +113,10 @@ export function EngineeringQuoteCosting({ taskId, back }: { taskId: string; back
           <Button size="sm" type="submit" variant="primary" disabled={busy || !person}>分配任务</Button>
         </form>}
         {task.canEdit && <div className="quote-tech-costing-actions">
-          {outstanding > 0 && <small>还有 {outstanding} 项核算信息待填</small>}
+          {missingFields.length > 0 && <small id="quote-costing-missing">还有 {missingFields.length} 项待填（{missingNames}）</small>}
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => void update("save")}>保存核算信息</Button>
-          <Button size="sm" variant="primary" disabled={busy || outstanding > 0} onClick={() => void update("complete")}>完成核算</Button>
+          <Button size="sm" variant="primary" disabled={busy || missingFields.length > 0} aria-describedby={missingFields.length ? "quote-costing-missing" : undefined}
+            onClick={() => void update("complete")}>完成核算并反馈</Button>
         </div>}
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}

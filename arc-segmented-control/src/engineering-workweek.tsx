@@ -31,7 +31,7 @@ function DeadlineWeek({ tasks, now, busy, unavailable, onOpen }: {
 
   return <section className="engineering-card eng-week-card" aria-labelledby="eng-week-title">
     <header className="engineering-card-heading eng-workweek-heading">
-      <h2 id="eng-week-title"><CalendarDays size={17} aria-hidden="true" />未来 7 天核对交期</h2>
+      <h2 id="eng-week-title"><CalendarDays size={17} aria-hidden="true" />未来 7 天核对交货日期</h2>
       <span className="eng-workweek-dates"><time dateTime={first}>{dateLabel(first)}</time>–<time dateTime={last}>{dateLabel(last)}</time></span>
     </header>
     <Tabs className="eng-workweek-tabs" value={selected.date} onValueChange={setPickedDate}>

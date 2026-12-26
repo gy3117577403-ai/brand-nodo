@@ -103,6 +103,33 @@ class QuoteFlowTest(unittest.TestCase):
         self.assert_problem(404, wb.contracts.download_customer_template,
                             self.db, wb.COMPANY, contract_id, "other-sales")
 
+    def test_customer_template_from_archive_is_copied_only_from_the_quote_customer(self):
+        actor = SimpleNamespace(id=wb.OWNER, name="销售管理员", role="admin", team="sales")
+        desk = wb.customer_desk.Desk(self.db, wb.COMPANY, actor, wb.OWNER, actor.role)
+        self.record_dispatch()
+        with self.db:
+            customer = desk.save("", {"id": str(uuid.uuid4()), "name": "鸣谷装配"})
+            other = desk.save("", {"id": str(uuid.uuid4()), "name": "岱南电控"})
+            header = json.loads(flow.version_rows(self.db, *self.scope, self.v1["id"])["header"])
+            header["customerId"] = customer["id"]
+            self.db.execute("UPDATE quotes SET header=? WHERE id=?", (json.dumps(header), self.doc["id"]))
+            flow.add_followup(self.db, *self.scope, self.v1["id"],
+                              self.note(lineId=None, outcome="won", note="客户确认本版"))
+            payload = {"name": "采购合同.pdf", "content": base64.b64encode(b"%PDF-1.4 customer").decode()}
+            chosen = wb.customer_templates.save(desk, customer["id"], payload)
+            foreign = wb.customer_templates.save(desk, other["id"], payload)
+
+            with self.assertRaises(wb.Problem) as error:
+                flow.generate_contract(self.db, *self.scope, self.v1["id"],
+                                       {"template": "customer", "customerTemplateId": foreign["id"]}, desk=desk)
+            self.assertEqual(error.exception.status, 404)
+            saved = flow.generate_contract(self.db, *self.scope, self.v1["id"],
+                                           {"template": "customer", "customerTemplateId": chosen["id"]}, desk=desk)
+            wb.customer_templates.save(desk, customer["id"], dict(
+                payload, content=base64.b64encode(b"%PDF-1.4 changed").decode()))
+        self.assertEqual(wb.contracts.download_customer_template(self.db, wb.COMPANY, saved["contractId"], wb.OWNER),
+                         ("采购合同.pdf", "application/pdf", b"%PDF-1.4 customer"))
+
     def test_legacy_ae_versions_use_the_frozen_configuration(self):
         with self.db:
             for version, series in ((self.v1, "JA"), (self.v2, "AE")):
@@ -196,6 +223,48 @@ class QuoteFlowTest(unittest.TestCase):
                 previousId=first["id"], nextAt=None, note="已完成本次联系"))
         self.assertIsNone(newest["nextFollowup"]["nextAt"])
         self.assertEqual(len(newest["followups"]), 2)
+
+    def test_quote_hold_is_shared_across_versions_and_can_be_resumed(self):
+        self.record_dispatch()
+        self.record_dispatch(self.v2)
+        with self.db:
+            confirmed = flow.add_followup(self.db, *self.scope, self.v1["id"],
+                self.note(lineId=None, outcome="won", note="已确认报价"))
+            request = self.note(lineId=None, outcome="hold", reason="无预算", note="项目暂缓",
+                                previousId=confirmed["nextFollowup"]["id"], nextAt=None)
+            held = flow.add_followup(self.db, *self.scope, self.v1["id"], request)
+            self.assertEqual(flow.add_followup(self.db, *self.scope, self.v1["id"], request), held)
+            self.assertEqual(held["customerHold"]["note"], "无预算 · 项目暂缓")
+            self.assertEqual(held["versionOutcome"], "won")
+            self.assertEqual(flow.get_version(self.db, *self.scope, self.v2["id"])["customerHold"], held["customerHold"])
+            self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, self.v1["id"], {})
+            self.assert_problem(409, flow.generate_contract, self.db, *self.scope, self.v1["id"], {})
+            resumed = flow.add_followup(self.db, *self.scope, self.v2["id"],
+                self.note(lineId=None, outcome="resume", note="恢复跟进", nextAt=None))
+            self.assertIsNone(resumed["customerHold"])
+            self.assertEqual(resumed["customerRecovery"]["note"], "恢复跟进")
+            self.assertIsNone(flow.get_version(self.db, *self.scope, self.v1["id"])["customerHold"])
+            self.assertEqual(flow.get_version(self.db, *self.scope, self.v1["id"])["customerRecovery"],
+                             resumed["customerRecovery"])
+
+    def test_lost_quote_can_reopen_and_requires_new_confirmation(self):
+        self.record_dispatch()
+        self.record_dispatch(self.v2)
+        with self.db:
+            lost = flow.add_followup(self.db, *self.scope, self.v1["id"],
+                                     self.note(lineId=None, outcome="lost", reason="无预算"))
+            self.assertEqual(lost["customerOutcome"], "lost")
+            self.assertEqual(flow.get_version(self.db, *self.scope, self.v2["id"])["customerOutcome"], "lost")
+            request = self.note(lineId=None, outcome="reopen", note="客户重新启动项目", nextAt=None)
+            reopened = flow.add_followup(self.db, *self.scope, self.v2["id"], request)
+            self.assertIsNone(reopened["customerOutcome"])
+            self.assertIsNone(reopened["customerOutcomeNote"])
+            self.assertEqual(reopened["customerRecovery"]["note"], "客户重新启动项目")
+            self.assertIsNone(flow.get_version(self.db, *self.scope, self.v1["id"])["versionOutcome"])
+            self.assertEqual(flow.add_followup(self.db, *self.scope, self.v2["id"], request), reopened)
+            self.assert_problem(409, flow.add_followup, self.db, *self.scope, self.v2["id"],
+                                {**request, "id": str(uuid.uuid4())})
+            self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, self.v1["id"], {})
 
     def test_http_checks_role_and_same_origin(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), wb.Handler)
@@ -370,8 +439,8 @@ class QuoteFlowTest(unittest.TestCase):
             self.assertEqual(flow.convert_to_sales_order(self.db, *self.scope, self.v1["id"], before), {"id":before["id"]})
             self.assertEqual(flow.sales_orders(self.db, *self.scope), old)
 
-    def test_contract_first_protects_signing_and_order_first_preserves_the_quote(self):
-        for version, contract_first in ((self.v1, True), (self.v2, False)):
+    def test_existing_order_can_be_linked_to_a_later_contract(self):
+        for version in (self.v1, self.v2):
             version_id = version["id"]
             reference = "SO-TEST-" + version["version"]
             line_id = version["firstLine"]["lineId"]
@@ -389,25 +458,71 @@ class QuoteFlowTest(unittest.TestCase):
                 self.assert_problem(422, flow.convert_to_sales_order, self.db, *self.scope, version_id,
                                     {**confirmed, "quantities": {line_id: 100}})
                 self.assert_problem(404, flow.convert_to_sales_order, self.db, wb.COMPANY, "another-sales", version_id, confirmed)
-                if contract_first:
-                    contract = flow.generate_contract(self.db, *self.scope, version_id, {})
-                    self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, version_id, confirmed)
-                    self.assertFalse(wb.contracts.review_allows_signing(self.db, wb.COMPANY, contract["contractId"]))
-                    self.assertIsNone(self.db.execute("SELECT 1 FROM quote_sales_orders WHERE version_id=?", (version_id,)).fetchone())
-                    continue
                 for _ in range(2):
                     self.assertEqual(flow.convert_to_sales_order(self.db, *self.scope, version_id, confirmed), {"id": reference})
                 self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, version_id,
                                     {**confirmed, "id": reference + "-duplicate"})
                 contract = flow.generate_contract(self.db, *self.scope, version_id, {})
 
+            document = next(item for item in wb.contracts.list_documents(self.db, *self.scope)
+                            if item["id"] == contract["contractId"])
             order = next(item for item in flow.sales_orders(self.db, wb.COMPANY, wb.OWNER) if item["id"] == reference)
+            self.assertEqual(document["amount"], version["amountCents"] / 100)
+            self.assertEqual(document["relatedOrder"]["id"], reference)
             self.assertFalse(order.get("contractNumber"))
             self.assertEqual(order["due"], confirmed["due"])
             self.assertFalse(wb.contracts.review_allows_signing(self.db, wb.COMPANY, contract["contractId"]))
             self.assertEqual(order["sourceQuote"]["versionId"], version_id)
             self.assertEqual(order["lines"][0]["quantity"], 1)
             self.assertEqual(order["amount"], version["firstLine"]["unitPriceCents"] / 100)
+            owner = SimpleNamespace(id=wb.OWNER, name="销售")
+            lead = SimpleNamespace(id="lead", name="销售主管")
+            with self.db:
+                wb.contracts.review_document(self.db, wb.COMPANY, owner,
+                                             {"id": document["id"], "action": "submit", "revision": 0})
+                with patch.object(wb.contracts, "contract_reviewer", return_value=True):
+                    wb.contracts.review_document(self.db, wb.COMPANY, lead,
+                                                 {"id": document["id"], "action": "approve", "revision": 1})
+            linked = next(item for item in flow.sales_orders(self.db, *self.scope) if item["id"] == reference)
+            self.assertEqual(linked["contractNumber"], document["id"])
+            self.assertEqual(linked["lines"], order["lines"])
+
+    def test_quote_contract_requires_signature_and_credit_before_manual_conversion(self):
+        version = self.v1["id"]
+        owner = SimpleNamespace(id=wb.OWNER, name="商务")
+        lead = SimpleNamespace(id="lead", name="主管")
+        company = wb.COMPANY
+        contracts = wb.contracts
+        with self.db:
+            wb.save_quote_output(self.db, self.doc["id"], {
+                "versionId": version, "revision": 0, "orderNature": "INTERNAL", "edits": [],
+            })
+            flow.add_followup(self.db, *self.scope, version, self.note(
+                outcome="won", lineId=None, actualDispatch=self.dispatch,
+            ))
+            contract = flow.generate_contract(self.db, *self.scope, version, {})["contractId"]
+            self.assert_problem(409, flow.convert_to_sales_order, self.db, *self.scope, version, {"due": "2099-01-01"})
+            contracts.review_document(self.db, company, owner, {"id": contract, "action": "submit", "revision": 0})
+            with patch.object(contracts, "contract_reviewer", return_value=True):
+                contracts.review_document(self.db, company, lead, {"id": contract, "action": "approve", "revision": 1})
+                contracts.change_preorder(self.db, company, owner, {"id": contract, "action": "attachSignature", "revision": 0,
+                    "signedOn": "2025-04-18", "file": {"name": "双方签章.pdf", "content": "JVBERi0xLjQK"}})
+                contracts.change_preorder(self.db, company, lead, {"id": contract, "action": "checkSignature", "revision": 1})
+            self.assert_problem(409, contracts.change_preorder, self.db, company, owner,
+                                {"id": contract, "action": "generateOrder", "revision": 2, "due": "2099-01-01"})
+            amount = self.v1["amountCents"]
+            contracts.change_preorder(self.db, company, owner, {"id": contract, "action": "requestCredit", "revision": 2,
+                "amountCents": amount, "validUntil": "2099-01-01", "note": "按合同账期付款"})
+            approval = {"id": contract, "action": "approveCredit", "revision": 3, "amountCents": amount, "validUntil": "2099-01-01"}
+            self.assert_problem(403, contracts.change_preorder, self.db, company, owner, approval)
+            with patch.object(contracts, "preorder_money_permission", return_value=True):
+                contracts.change_preorder(self.db, company, lead, approval)
+            self.assertIsNone(flow.sales_orders(self.db, *self.scope))
+            order = contracts.change_preorder(self.db, company, owner,
+                {"id": contract, "action": "generateOrder", "revision": 4, "due": "2099-01-01"})
+            created, = flow.sales_orders(self.db, *self.scope)
+            self.assertEqual((created["id"], created["contractNumber"]), (order["orderId"], contract))
+            self.assertEqual(created["type"], "内部")
 
     def test_order_first_contract_copies_the_actual_order_and_links_after_approval(self):
         self.record_dispatch()
@@ -483,8 +598,8 @@ class QuoteFlowTest(unittest.TestCase):
                              self.v1["firstLine"]["unitPriceCents"] + 2 * self.v2["firstLine"]["unitPriceCents"] + 1250)
             with ZipFile(io.BytesIO(wb.contract_sheet.render(document))) as export:
                 sheet = export.read("word/document.xml").decode("utf-8")
-            self.assertIn("PO-GROUP-A    承诺交期 2027-01-01", sheet)
-            self.assertIn("PO-GROUP-B    承诺交期 2027-01-02", sheet)
+            self.assertIn("PO-GROUP-A    交货日期 2027-01-01", sheet)
+            self.assertIn("PO-GROUP-B    交货日期 2027-01-02", sheet)
             def review(actor, action, revision, **data):
                 return wb.contracts.review_document(self.db, wb.COMPANY, actor,
                                                     {"id": contract_id, "action": action, "revision": revision, **data})
@@ -529,6 +644,34 @@ class QuoteFlowTest(unittest.TestCase):
         self.assertEqual(first, retry)
         self.assertEqual({first, second}, {"PO-00001", "PO-00002"})
 
+    def test_sales_order_type_uses_the_linked_quote_output_version(self):
+        self.record_dispatch()
+        self.record_dispatch(self.v2)
+        legacy = {"id": "SO-OLD", "versionId": self.v1["id"], "confirmedOn": flow.current_time(), "type": "钣金"}
+        with self.db:
+            flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [legacy]})
+            wb.save_quote_output(self.db, self.doc["id"], {
+                "versionId": self.v1["id"], "revision": 0, "orderNature": "INTERNAL", "edits": [],
+            })
+            wb.save_quote_output(self.db, self.doc["id"], {
+                "versionId": self.v2["id"], "revision": 0, "orderNature": "EXTERNAL", "edits": [],
+            })
+            flow.add_followup(self.db, *self.scope, self.v2["id"],
+                              self.note(lineId=None, outcome="won", note="客户确认 V2"))
+            converted = flow.convert_to_sales_order(self.db, *self.scope, self.v2["id"], {
+                "confirmedOn": flow.current_time(), "due": "2099-01-01",
+                "quantities": {self.doc["lines"][0]["key"]: 1},
+            })
+            flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion": 1, "orders": [{
+                "id": converted["id"], "versionId": self.v2["id"], "confirmedOn": flow.current_time(),
+            }]})
+        orders = {order["id"]: order for order in flow.sales_orders(self.db, *self.scope)}
+        self.assertEqual(orders[legacy["id"]]["type"], "内部")
+        self.assertEqual(orders[converted["id"]]["type"], "外部")
+        stored = self.db.execute("SELECT snapshot FROM quote_sales_orders WHERE company=? AND id=?",
+                                 (wb.COMPANY, converted["id"])).fetchone()[0]
+        self.assertEqual(json.loads(stored)["type"], "外部")
+
     def test_sales_orders_keep_the_approved_version_and_owner(self):
         self.assertIsNone(flow.sales_orders(self.db, *self.scope))
         order = {
@@ -557,7 +700,7 @@ class QuoteFlowTest(unittest.TestCase):
             "procurement": {"stockConfirmed": False},
             "activity": [{"label": "技术交接", "startedAt": confirmed}],
             "changeLog": [{"at": confirmed, "owner": "销售一", "action": "更新交期", "changes": [
-                {"label": "承诺交期", "before": "2026-12-05", "after": "2026-12-08"}
+                {"label": "交货日期", "before": "2026-12-05", "after": "2026-12-08"}
             ]}],
             "comments": [{"at": confirmed, "owner": "销售一", "text": "待确认交付地点"}],
         }

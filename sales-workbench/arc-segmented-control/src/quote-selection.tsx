@@ -23,13 +23,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { FileDropzone } from "./arc/file-dropzone/file-dropzone";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
 import { DrawingViewer } from "./selection-drawing";
-import { SpecForm, labels, findIssue, surfaceFinishLabel, cabinetDoorFields, doorOptionLabel, doorValue,
+import { SpecForm, labels, findIssue, cabinetDoorFields, doorOptionLabel, doorValue,
   hasCombinedDoorField, withCabinetUnit, dimensionKeys, isDimensionField, formatSelectionDimensions } from "./selection-specs";
 import { FitStudio } from "./fitting-studio";
 import { isAE, type TrialItem } from "./fitting-layout";
 import { modelKinds } from "./price-library-api";
 import { QuoteBom, isBound, onCabinetChanged } from "./quote-bom";
-import { sendToCosting } from "./selection-api";
+import { saveBidTracking, sendToCosting } from "./selection-api";
+import { bidDeadlineWarning } from "./sales-warning-rules";
 import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
@@ -81,7 +82,8 @@ import type { QuoteVersion } from "./quote-flow-api";
 import "./selection.css";
 
 type Editor = { fields: Specs; revision: number; unitPrice?: string; calculated?: boolean };
-type SelectionActions = Partial<Record<"save" | "confirm" | "reload", () => void>>;
+type SelectionActions = Partial<Record<"confirm" | "reload", () => void>>;
+const draftSavedMessage = "已保存草稿";
 type DraftQuoteSheet = {
   quoteId: string; code: string; customer: string; version: string; amountCents: number;
   freightCents?: number;
@@ -488,14 +490,14 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         }),
       } : undefined,
       actions: {
-        save: canEdit && !revising && hasEdits ? () => store("draft") : undefined,
         confirm: confirmReviewEdits && confirmPricing ? saveReviewEdits
           : confirmPricing ? () => void submitCalculation(true)
           : canEdit && !calculating && !approved && (!revising || selectedLine.status !== "confirmed" || hasEdits)
             ? () => revising ? store("confirmed") : void submitCalculation(true) : undefined,
         reload: !busy && error && !modal && !reviewDialog ? reloadSelection : undefined,
       },
-      feedback: !review && !modal ? { text: (problem ? "" : error) || notice, error: Boolean(error) } : undefined,
+      feedback: !review && !modal && (workspaceTab !== "configuration" || notice !== draftSavedMessage)
+        ? { text: (problem ? "" : error) || notice, error: Boolean(error) } : undefined,
     });
   });
   if (!doc)
@@ -1105,7 +1107,13 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       return current;
     }, () => setNotice("修改已保存。"));
   }
-  function store(status: "draft" | "confirmed") {
+  function openWorkspaceTab(value: string) {
+    setOpenAccessory(false);
+    setWorkspaceTab(value);
+    section.current?.scrollTo(0, 0);
+  }
+
+  function store(status: "draft" | "confirmed", afterSave?: () => void) {
     if (revising && buffer?.calculated && (!currentCalculation || calculationStale)) {
       setWorkspaceTab("pricing");
       setError("报价数据已修改，请重新提交核算后保存。");
@@ -1140,9 +1148,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         setNotice(
           revising ? "修改已保存。"
             : status === "draft"
-            ? "已保存草稿"
+            ? draftSavedMessage
             : isAE(f.model) ? "明细已确认，可交核算岗。" : "明细已确认，可在「报价」页签提交核算。",
         );
+        afterSave?.();
       },
     );
   }
@@ -1265,7 +1274,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   function savedSelectionRow(key: SpecKey) {
     const label = combinedDoor && key === "frontDoor" ? "门型"
       : key === "thickness" && f.kind === "cabinet" ? "箱体料厚（mm）" : labels[key];
-    const value = key === "kind" ? seriesLabel(f) || kindNames[f.kind] : key === "finish" ? surfaceFinishLabel(f.finish)
+    const value = key === "kind" ? seriesLabel(f) || kindNames[f.kind]
       : key === "frontDoor" || key === "rearDoor" ? doorOptionLabel(combinedDoor ? doorValue(f) : f[key], combinedDoor) : f[key];
     return <div key={key} data-spec={key}>
       <dt>{label}</dt>
@@ -1278,11 +1287,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   }
   const right = (
     <section className="sel-form-pane" aria-label="逐项选型">
-      <Tabs className="sel-workspace-tabs" value={workspaceTab} onValueChange={value => {
-        setOpenAccessory(false);
-        setWorkspaceTab(value);
-        section.current?.scrollTo(0, 0);
-      }}>
+      <Tabs className="sel-workspace-tabs" value={workspaceTab} onValueChange={openWorkspaceTab}>
         <TabsList aria-label="报价单明细">
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
           <TabsTrigger value="coefficients">系数</TabsTrigger>
@@ -1359,9 +1364,15 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           base={f.unit || line.unit || "台"} disabled={productBusy} openAccessoryInitially={openAccessory}
           onAddStandalone={canAddStandaloneAccessory ? addStandaloneAccessory : undefined}
           onChange={locked || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
+        {!locked && !revising && !approved && <div className="sel-save-actions">
+          <p className="sel-save-status" role="status">{notice === draftSavedMessage ? notice : ""}</p>
+          <Button className="quote-primary-action" type="button" size="sm" variant="primary"
+            disabled={!buffer || busy} onClick={() => store("draft", () => openWorkspaceTab("coefficients"))}>保存选型</Button>
+        </div>}
           </TabsContent>
           <TabsContent value="coefficients" className="sales-quote-side-panel" forceMount hidden={workspaceTab !== "coefficients"}>
-            <fieldset disabled={readOnly || awaitingReview || busy}><QuoteCoefficients key={id} ref={coefficientEditor} quoteId={id} finish={f.finish} lineKey={line.key} /></fieldset>
+            <fieldset disabled={readOnly || awaitingReview || busy}><QuoteCoefficients key={id} ref={coefficientEditor} quoteId={id} finish={f.finish} lineKey={line.key}
+              onConfirmed={() => openWorkspaceTab("pricing")} /></fieldset>
           </TabsContent>
           <TabsContent value="pricing" className="sales-quote-side-panel">
             {aeOnly?<section className="bound-bom-card">
@@ -1412,7 +1423,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
               <PriceBreakdown label="折扣面价" rows={productPriceRows(quoteResult?.discounted, true)} formatAmount={formatAmount}/>
             </section>
             <div className="quote-pricing-actions">
-              <Button className="quote-pricing-run" type="button" size="sm" variant="primary" disabled={readOnly || busy || calculating}
+              <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={readOnly || busy || calculating}
                 loading={calculating} onClick={() => void submitCalculation(!revising)}>
                 {calculating ? "核算中…" : revising ? "提交核算" : "保存并核算"}
               </Button>
@@ -1465,6 +1476,33 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       </Tabs>
     </section>
   );
+  const productRail = (
+    <aside className="sel-product-rail" aria-label="产品">
+      <header>
+        <h2 ref={productsHeading} tabIndex={-1}>产品</h2>
+        <span className="sel-muted">{doc.lines.length} 项</span>
+        {editableProducts && <div className="quote-product-tools">
+          <button ref={addButton} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
+            aria-expanded={addProductOpen} disabled={productBusy} onClick={() => setAddProductOpen(true)}><Plus size={15} /></button>
+          <button type="button" className="button quote-product-add" aria-label="复制产品" title={"复制「" + line.name + "」"}
+            disabled={productBusy} onClick={() => void updateProduct({ action: "copy", key: line.key, fields: f })}><Copy size={15} /></button>
+          <button type="button" className="button quote-product-add quote-product-delete" aria-label="删除产品"
+            title={line.engineering ? "已有技术交接记录，不能删除" : deletingLastCabinet
+              ? "报价中还有单独报价的附件，请先移除这些附件。" : "删除「" + line.name + "」"}
+            disabled={productBusy || Boolean(line.engineering) || deletingLastCabinet}
+            onClick={() => void updateProduct({ action: "delete", key: line.key })}><Trash2 size={15} /></button>
+        </div>}
+      </header>
+      <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy} editable={editableProducts}
+        onSelect={choose} onMove={(key, index) => updateProduct({ action: "move", key, index })} />
+      {editableProducts && <QuoteProductEntry open={addProductOpen} disabled={busy}
+        onClose={() => {
+          setAddProductOpen(false);
+          requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
+        }} onSave={addProduct} />}
+    </aside>
+  );
+  const bidWarning = !doc.bid?.submitted && !doc.bid?.result ? bidDeadlineWarning(doc.bid?.deadline) : "";
   return <>
     {technicalCostingOpen && <QuoteTechnicalCostingDialog quoteId={id} code={doc.code} canRequest={!readOnly && !approved && !awaitingReview}
       onClose={() => {
@@ -1485,6 +1523,30 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       <h1 className="sr-only">报价选型 · {doc.code}</h1>
       <div>
         {recovery.notice}
+        {doc.bid && <details className="sel-card">
+          <summary>投标资料 · 截标 {doc.bid.deadline.replace("T", " ")}
+            {bidWarning && " · " + bidWarning}
+          </summary>
+          <form className="sel-fields" key={JSON.stringify(doc.bid)} onSubmit={event => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            const value = (key: string) => String(fields.get(key) ?? "");
+            const bid = { deadline: value("deadline"), opening: value("opening"), submitted: value("submitted"),
+              result: value("result"), lossReason: value("lossReason") };
+            void change(() => saveBidTracking(id, doc.bid, bid), () => setNotice("投标资料已保存。"));
+          }}>
+            <Input label="截标时间（北京时间）" name="deadline" type="datetime-local" defaultValue={doc.bid.deadline} required disabled={readOnly || busy}/>
+            <Input label="开标时间（北京时间）" name="opening" type="datetime-local" defaultValue={doc.bid.opening} required disabled={readOnly || busy}/>
+            <Input label="投标提交时间（北京时间）" name="submitted" type="datetime-local" defaultValue={doc.bid.submitted} disabled={readOnly || busy}/>
+            <label>投标结果<select name="result" defaultValue={doc.bid.result || ""} disabled={readOnly || busy}>
+              <option value="">待记录</option><option>中标</option><option>未中标</option><option>弃标</option>
+            </select></label>
+            <label>未中标原因<select name="lossReason" defaultValue={doc.bid.lossReason || ""} disabled={readOnly || busy}>
+              <option value="">请选择</option><option>价格</option><option>资质</option><option>技术方案</option><option>商务条款</option>
+            </select></label>
+            {!readOnly && <Button type="submit" disabled={busy}>保存投标资料</Button>}
+          </form>
+        </details>}
         {review && reviewReason && (
           <section className="sales-review-return" aria-labelledby="sales-review-return-title">
             <TriangleAlert size={18} aria-hidden="true" />
@@ -1506,44 +1568,21 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         )}
       </div>
       <div className="sel-workspace sel-workspace-with-products">
-        <aside className="sel-product-rail" aria-label="产品">
-          <header>
-            <h2 ref={productsHeading} tabIndex={-1}>产品</h2>
-            <span className="sel-muted">{doc.lines.length} 项</span>
-            {editableProducts && <div className="quote-product-tools">
-              <button ref={addButton} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
-                aria-expanded={addProductOpen} disabled={productBusy} onClick={() => setAddProductOpen(true)}><Plus size={15} /></button>
-              <button type="button" className="button quote-product-add" aria-label="复制产品" title={"复制「" + line.name + "」"}
-                disabled={productBusy} onClick={() => void updateProduct({ action: "copy", key: line.key, fields: f })}><Copy size={15} /></button>
-              <button type="button" className="button quote-product-add quote-product-delete" aria-label="删除产品"
-                title={line.engineering ? "已有技术交接记录，不能删除" : deletingLastCabinet
-                  ? "报价中还有单独报价的附件，请先移除这些附件。" : "删除「" + line.name + "」"}
-                disabled={productBusy || Boolean(line.engineering) || deletingLastCabinet}
-                onClick={() => void updateProduct({ action: "delete", key: line.key })}><Trash2 size={15} /></button>
-            </div>}
-          </header>
-          <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy} editable={editableProducts}
-            onSelect={choose} onMove={(key, index) => updateProduct({ action: "move", key, index })} />
-          {editableProducts && <QuoteProductEntry open={addProductOpen} disabled={busy}
-            onClose={() => {
-              setAddProductOpen(false);
-              requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
-            }} onSave={addProduct} />}
-        </aside>
-        <div className="sel-product-workspace" data-fixed-drawing={!compact && (line.files.length > 0 || stagedDrawings.length > 0) || undefined}>
-        {compact ? (
-          <>{side === "drawing" ? viewer : right}</>
-        ) : (
-          <ResizablePanels label="调整原图与选型栏宽度">
-            <ResizablePanel id="original" label="核对原图" defaultSize={68} minSize={330}>
-              {viewer}
-            </ResizablePanel>
-            <ResizablePanel id="specification" label="逐项选型" defaultSize={32} minSize={350}>
-              {right}
-            </ResizablePanel>
-          </ResizablePanels>
+        {compact ? <>{productRail}{side === "drawing" ? viewer : right}</> : (
+          <div className="sel-product-workspace" data-fixed-drawing={line.files.length > 0 || stagedDrawings.length > 0 || undefined}>
+            <ResizablePanels label="调整图纸、产品与选型栏宽度">
+              <ResizablePanel id="original" label="核对原图" defaultSize={55} minSize={330}>
+                {viewer}
+              </ResizablePanel>
+              <ResizablePanel id="products" label="产品" defaultSize={15} minSize={190} maxSize={320}>
+                {productRail}
+              </ResizablePanel>
+              <ResizablePanel id="specification" label="逐项选型" defaultSize={30} minSize={350}>
+                {right}
+              </ResizablePanel>
+            </ResizablePanels>
+          </div>
         )}
-        </div>
       </div>
       <Dialog
         open={Boolean(modal)}

@@ -129,18 +129,7 @@ def contract_reviewer(actor, owner, team):
                 and actor.team and actor.team == team)
 
 
-def test_administrator(db, actor):
-    return bool(actor and getattr(actor, "role", None) == "admin" and not actor.temporary
-                and getattr(db, "preview_full_admin", None) == actor.id)
-
-
-def may_review(db, actor, owner, team):
-    return test_administrator(db, actor) or contract_reviewer(actor, owner, team)
-
-
 def preorder_money_permission(db, company, actor, row, contract_id, operation):
-    if test_administrator(db, actor):
-        return True
     policy = getattr(db, "staff_policy", None)
     if not actor or not policy or actor.id == row["owner"]:
         return False
@@ -181,7 +170,7 @@ def preorder_view(db, company, actor, row, document, order_ids):
     saved = document.get("preorder", {})
     state = approval_state(document)
     active = not (document.get("completedAt") or order_ids or state == "cancelled" or document.get("cancelled"))
-    manages = active and actor and (actor.id == row["owner"] or test_administrator(db, actor))
+    manages = active and actor and (actor.id == row["owner"])
     signature = saved.get("signature")
     credit = saved.get("credit")
     payments = saved.get("payments", [])
@@ -217,7 +206,7 @@ def preorder_view(db, company, actor, row, document, order_ids):
         "creditUsable": credited, "payments": payments, "hold": holding,
         "canManage": bool(manages), "canCheckSignature": bool(active and state == "approved" and signature
             and signature.get("fingerprint") == fingerprint and not signature.get("checkedAt")
-            and may_review(db, actor, row["owner"], row["team"])),
+            and contract_reviewer(actor, row["owner"], row["team"])),
         "canConfirmPayments": bool(active and preorder_money_permission(db, company, actor, row, document["id"], "确认预付款")),
         "canReviewCredit": bool(active and preorder_money_permission(db, company, actor, row, document["id"], "审批授信")),
         "canHold": bool(manages and not holding and not (authorized and funded)),
@@ -504,7 +493,7 @@ def get_document(db, company, contract_id, actor):
     row = db.execute("""SELECT d.id,d.owner,d.snapshot,a.team FROM contract_documents d
                      LEFT JOIN office_accounts a ON a.id=d.owner WHERE d.company=? AND d.id=?""",
                      (company, contract_id)).fetchone()
-    need(row and (row["owner"] == actor.id or test_administrator(db, actor) or
+    need(row and (row["owner"] == actor.id or
          (actor.can_review_quotes and actor.team and row["team"] == actor.team)),
          "找不到可访问的合同。", 404)
     return row
@@ -559,7 +548,7 @@ def change_preorder(db, company, actor, data):
                       ON d.owner=a.id WHERE d.company=? AND d.id=?""", (company, contract_id)).fetchone()
     need(row, "找不到可访问的合同。", 404)
     owner = row["owner"]
-    manager = actor.id == owner or test_administrator(db, actor)
+    manager = actor.id == owner
     document = json.loads(row["snapshot"])
     ids = contract_order_ids(db, company, contract_id, document)
     if action == "generateOrder" and manager and ids:
@@ -790,7 +779,7 @@ def list_documents(db, company, owner=None, *, team=None, actor=None):
             continue
         document = document_view(db, company, row)
         state = approval_state(document)
-        allowed = actor is not None and (row["owner"] == actor.id or test_administrator(db, actor))
+        allowed = actor is not None and (row["owner"] == actor.id)
         ids = contract_order_ids(db, company, row["id"], document)
         preorder = preorder_view(db, company, actor, row, document, ids)
         if preorder:
@@ -812,7 +801,7 @@ def list_documents(db, company, owner=None, *, team=None, actor=None):
         if allowed and can_record_signature(document):
             document["canSign"] = True
         rows.append({**document,
-                     "canReview": normal_access and state == "pending" and may_review(db, actor, row["owner"], row["team"]),
+                     "canReview": normal_access and state == "pending" and contract_reviewer(actor, row["owner"], row["team"]),
                      "canEditTerms": bool(allowed and preorder and preorder["active"] and state == "approved"),
                      "canSubmit": allowed and not document.get("completedAt") and state in ("draft", "returned")})
     return rows
@@ -828,7 +817,7 @@ def review_document(db, company, actor, data):
     state = approval_state(document)
     review = document.get("review", {})
     action = data.get("action")
-    manages = row["owner"] == actor.id or test_administrator(db, actor)
+    manages = row["owner"] == actor.id
     if action == "sign":
         need(row["owner"] == actor.id, "只能确认本人负责的合同签订。", 403)
         need(can_record_signature(document), "当前合同状态无法登记签订。", 409)
@@ -883,7 +872,7 @@ def review_document(db, company, actor, data):
         new_state, label = "pending", "待审核"
     else:
         need(action in ("approve", "return"), "请选择合同审核操作。")
-        need(may_review(db, actor, row["owner"], row["team"]), "仅有权限的主管可审核合同。", 403)
+        need(contract_reviewer(actor, row["owner"], row["team"]), "仅有权限的主管可审核合同。", 403)
         need(state == "pending", "合同已处理，请刷新审核状态。", 409)
         new_state, label = ("approved", "已审核") if action == "approve" else ("returned", "退回修改")
         if action == "approve" and not (document.get("orderGroups") or document.get("sourceQuote", {}).get("versionId")):

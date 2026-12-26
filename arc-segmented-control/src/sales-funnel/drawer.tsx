@@ -54,7 +54,7 @@ function Summary({ totals, view }: { totals: Totals; view: View }) {
         win && !denominator ? "暂无已登记的中标或失标结果" :
         viewTitles[stage] + " " + numerator + " 份 / " + (win ? "已登记中标或失标" : "已发出") + " " + denominator + " 份"}</p>
       <small>{win ? "待反馈的报价不计入中标率" :
-        stage === "converted" && partial ? "其中 " + partial + " 份可核实为部分转单，转单率按报价份数计算" :
+        stage === "converted" && partial ? "其中 " + partial + " 份可核实为部分转单，报价转订单率按报价份数计算" :
         "按报价去重，同一报价的多个版本只计一份"}</small>
     </div>
   </div>;
@@ -100,7 +100,7 @@ export function FunnelDrawer(props: Props) {
       <time dateTime={row.day} title={row.day}>{crossesYear ? row.day : row.day.slice(5)}</time> },
     { key: "amount", label: "报价金额", width: "20%", numeric: true, sortable: true, render: (_, row) =>
       <span className="sf-money">{row.amount == null ? "—" : formatAmount(row.amount)}</span> },
-    { key: "owner", label: "负责人", width: "13%", sortable: false },
+    { key: "owner", label: "报价负责人", width: "13%", sortable: false },
     { key: "progress", label: "进度 / 订单", width: "24%", sortable: false, render: (_, row) =>
       <div className="sf-progress">
         <span data-tone={row.partial ? "partial" : row.orders.length ? "order" : row.feedback}>
@@ -159,7 +159,7 @@ export function FunnelDrawer(props: Props) {
         <div className="sf-detail-search">
           <label>
             <Search size={15} aria-hidden="true" />
-            <input type="search" aria-label="搜索报价" placeholder="搜索报价编号、客户、负责人或订单号" autoComplete="off"
+            <input type="search" aria-label="搜索报价" placeholder="搜索报价编号、客户、负责人或订单编号" autoComplete="off"
               ref={searchInput} value={search} onChange={event => reset({ search: event.target.value })} />
             {search && <button type="button" aria-label="清空搜索" onClick={clearSearch}><X size={15} aria-hidden="true" /></button>}
           </label>

@@ -34,6 +34,9 @@
   & td { font-size: 13px; line-height: 20px; height: 62px; }
   & th { height: var(--ledger-head-row); padding-block: 0; font-size: 12px; font-weight: 500; color: var(--secondary); z-index: 2; }
   & th.order-ledger-pin { z-index: 3; }
+  &[data-layout="progress"] tr[data-due-tone="late"] > td { background: var(--rose-surface); }
+  &[data-layout="progress"] tr[data-due-tone="soon"] > td { background: var(--amber-surface); }
+  &[data-layout="progress"] tr[data-due-tone="pending"] > td { background: var(--well); }
   & .ol-customer-heading { display: flex; align-items: center; gap: 4px; }
   & th .ol-header-tool { padding: 4px; min-height: 28px; min-width: 26px; justify-content: center; border-radius: 6px; }
   & th .ol-header-tool:is([data-filtered], [aria-expanded=true], :hover, :focus-visible) {
@@ -137,6 +140,7 @@
   & p { margin: 0; color: var(--secondary); font-size: 12px; line-height: 19px; }
   & [role=alert] { color: var(--rose-ink); }
   & .ol-filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 12px; }
+  & .ol-progress-stage { grid-column: 1 / -1; }
   & .ol-filter-grid label { display: grid; gap: 5px; color: var(--secondary); }
   & :is(select, input:not([type=checkbox])) {
     font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--control-outline); padding: 4px 8px;
@@ -270,3 +274,5 @@
   border-radius: 14px;
   overflow: hidden;
 }
+
+.ol-column-header { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; }

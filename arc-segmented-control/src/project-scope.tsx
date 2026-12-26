@@ -7,6 +7,9 @@ import "./arc/foundation.css";
 import "./arc/option-list.css";
 import "./arc/workbench-segments.css";
 import "./project-scope.css";
+import { mountNativeWorkbenchTables } from "./native-workbench-tables";
+
+mountNativeWorkbenchTables();
 
 export { mountHomeWorkbench } from "./home-workbench";
 export { mountEngineeringWorkspace } from "./engineering-workspace";

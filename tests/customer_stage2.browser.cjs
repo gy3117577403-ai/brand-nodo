@@ -43,11 +43,11 @@ async function run(){
      assert.deepEqual(errors,[]);
      return;
    }
-   const directory=page.getByRole("main",{name:"客户管理"});
+   const directory=page.getByRole("main",{name:"客户档案"});
    const table=directory.locator(".customer-table");
    const row=name=>table.locator("tbody tr").filter({hasText:name});
    assert.equal(await directory.getByRole("heading",{name:"客户管理"}).count(),0);
-   assert.deepEqual(await table.locator("thead th").allInnerTexts(),["名称","状态","联系人","负责人"]);
+   assert.deepEqual(await table.locator("thead th").allInnerTexts(),["客户名称","客户状态","联系人","负责人"]);
    assert.deepEqual(await row("北岫装配一组").locator("td").allInnerTexts(),["北岫装配一组","合作中","陆晓棠","许澄"]);
    assert.equal(await row("杉屿钣金工坊").locator('td[data-label="联系人"]').innerText(),"");
    assert.deepEqual((await row("巡屿设备协作组").locator("td").allInnerTexts()).slice(2),["",""]);
@@ -65,7 +65,7 @@ async function run(){
    }));
    await centered();
    await panel().getByText("10000000001",{exact:true}).waitFor();
-   assert.equal(await panel().locator("dl div").filter({has:page.locator("dt",{hasText:"联系邮箱"})}).locator("dd").innerText(),"");
+   assert.equal(await panel().locator(".customer-info-panel").filter({has:page.getByRole("heading",{name:"客户基本资料",exact:true})}).locator("dl div").filter({has:page.locator("dt",{hasText:/^邮箱$/})}).locator("dd").innerText(),"");
    await shot("customer-profile");
    await page.keyboard.press("Escape");
    await panel().waitFor({state:"detached"});
@@ -106,8 +106,9 @@ async function run(){
    await panel().getByText("北岫联络组",{exact:true}).waitFor();
    await page.reload();
    await panel().getByText("北岫联络组",{exact:true}).waitFor();
-   await panel().getByRole("tab",{name:"联系人与地址"}).click();
-   for(const name of ["青岚园区 2 号库","邮编 000002","阮岚","000-3312","10000000992"])await panel().getByText(name,{exact:true}).first().waitFor();
+   await panel().getByRole("tab",{name:"客户档案",selected:true,exact:true}).waitFor();
+   const contactsAndAddresses=panel().getByRole("group",{name:"联系人与地址"});
+   for(const name of ["青岚园区 2 号库","邮编 000002","阮岚","000-3312","10000000992"])await contactsAndAddresses.getByText(name,{exact:true}).first().waitFor();
    await panel().getByRole("tab",{name:"商务与开票"}).click();
    assert(!(await panel().innerText()).includes("0000509384"));
    await click("查看完整号码",panel());
@@ -175,10 +176,10 @@ async function run(){
    console.log("PASS preview only, no inserted records");
    await click("新建客户");
    const editor=panel().getByRole("region",{name:"建立客户档案"});
-   await editor.getByLabel("客户全称").fill("北岫装配一组");
+   await editor.getByLabel("客户名称",{exact:true}).fill("北岫装配一组");
    await click("建立档案",editor);
    await editor.getByText("已有同名档案").waitFor();
-   await editor.getByLabel("客户全称").fill("青栖云桥器件联络组");
+   await editor.getByLabel("客户名称",{exact:true}).fill("青栖云桥器件联络组");
    await editor.getByLabel("原客户编码").fill("000312");
    await click("联系人",editor);
    await editor.getByLabel("联系人姓名或部门").fill("季澜");

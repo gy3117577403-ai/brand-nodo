@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import { Fragment, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
@@ -67,10 +68,10 @@ interface Props {
   className?: string;
 }
 
-const quoteColumns = ["序号", "物料名称", "规格", "材质", "销售数量", "类型", "成本单价", "成本总价", "单价", "折扣总价", "折扣"];
-const costColumns = ["序号", "物料名称", "规格", "计算公式", "单位", "单价", "金额", "备注"];
+const quoteColumns = ["序号", "物料名称", "规格型号", "材质", "报价数量", "类型", "成本单价", "成本总价", "单价", "折扣总价", "折扣"];
+const costColumns = ["序号", "物料名称", "规格型号", "计算公式", "单位", "单价", "金额", "备注"];
 const accessoryLabel = "附件清单";
-const accessoryColumns = ["序号", "附件名称", "规格", "类型", "报价", "成本", ...accessoryComponents];
+const accessoryColumns = ["序号", "附件名称", "规格型号", "类型", "报价", "成本", ...accessoryComponents];
 
 interface DetailRow {
   id: string;
@@ -102,7 +103,7 @@ function DetailTable({ label, columns, groups, empty, total, freight }: {
 }) {
   const emptyRow = <tr><td colSpan={columns.length} className="quote-detail-empty">{empty}</td></tr>;
   return <div className="quote-detail-scroll" role="region" aria-label={label + "表格"} tabIndex={0}>
-    <table className="quote-detail-table">
+    <WorkbenchTable className="quote-detail-table">
       <thead><tr>{columns.map(column => <th scope="col" key={column} {...columnProps(column)}>{column}</th>)}</tr></thead>
       {groups.map(group => <tbody key={group.id} aria-label={group.title}>
         <tr className="quote-detail-product"><th scope="rowgroup" colSpan={columns.length}>{group.title}</th></tr>
@@ -125,7 +126,7 @@ function DetailTable({ label, columns, groups, empty, total, freight }: {
         {total !== undefined && <tr><th scope="row" colSpan={columns.length - 2}>整单报价合计</th>
           <td data-numeric>{total}</td><td /></tr>}
       </tfoot>}
-    </table>
+    </WorkbenchTable>
   </div>;
 }
 

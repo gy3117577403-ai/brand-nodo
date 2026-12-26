@@ -12,7 +12,7 @@ import { CustomerEditor } from "./customer-editor";
 import { available, quotable, customerLabel, defaultContact, newCustomer, searchTerms, useCustomers, type Contact, type Customer } from "./customers-api";
 import { Textarea } from "./arc/textarea/textarea";
 import { draftQuoteDrawings, openSelection, type Original, type SelectionDoc } from "./selection-api";
-import { asSalesDraft, loadIntake, rememberQuoteCode, saveIntake, type IntakeKind, type IntakeLine, type IntakeSource, type SalesDraft } from "./quote-intake-store";
+import { asSalesDraft, loadIntake, rememberQuoteCode, saveIntake, type IntakeKind, type IntakeLine, type IntakeSource, type QuoteOpportunity, type SalesDraft } from "./quote-intake-store";
 import "./quote-intake.css";
 import { QuickQuoteIntake, EditQuoteCustomer } from "./quote-customer";
 import type { LinkedParty } from "./quote-intake-store";
@@ -22,7 +22,6 @@ export interface IntakeOptions {
   ownerId: string;
   company: string;
   companyId: string;
-  getInquiries: () => SalesDraft[];
   getProjects: () => IntakeSource[];
   onCreated: (draft: SalesDraft, selection?: SelectionDoc) => void;
 }
@@ -31,9 +30,9 @@ export interface Session {
   kind: IntakeKind;
   trigger: HTMLElement | null;
   projects: IntakeSource[];
-  inquiries: SalesDraft[];
   customer?: Customer;
   customerName?: string;
+  opportunity?: QuoteOpportunity;
   draft?: SalesDraft;
 }
 const acceptedFiles = ".pdf,.dxf,.dwg,.step,.stp,.png,.jpg,.jpeg,.webp";
@@ -79,11 +78,12 @@ function QuoteIntake({ open, session, options, close }: {
     c.contacts.some(p => p.paused) ? { ...c, contacts:c.contacts.filter(p=>!p.paused) } : c);
   const customer = customers.find(c => c.id === customerId);
   const contact = customer?.contacts.find(p => p.id === contactId);
-  const [source, setSource] = useState("");
-  const [due, setDue] = useState("");
-  const [project, setProject] = useState<IntakeSource | null>(null);
-  const [originId, setOriginId] = useState("");
-  const [pendingImport, setPendingImport] = useState<SalesDraft | null>(null);
+  const [source, setSource] = useState(session.draft?.intake.source ?? "");
+  const [due, setDue] = useState(session.draft?.intake.due ?? "");
+  const [inquiryType, setInquiryType] = useState<"常规" | "投标">(session.draft?.intake.inquiryType ?? "常规");
+  const [bidDeadline, setBidDeadline] = useState(session.draft?.intake.bid?.deadline ?? "");
+  const [bidOpening, setBidOpening] = useState(session.draft?.intake.bid?.opening ?? "");
+  const [project, setProject] = useState<IntakeSource | null>(session.draft?.intake.project ?? null);
   const [lines, setLines] = useState<IntakeLine[]>(() => [makeLine(1)]);
   const [activeKey, setActiveKey] = useState(() => lines[0].key);
   const [drawings, setDrawings] = useState<Original[]>([]);
@@ -101,10 +101,12 @@ function QuoteIntake({ open, session, options, close }: {
   const draftId = session.draft?.intake.requestId;
   const [missingFiles,markMissing]=useState(false);
   const backup=useIntakeBackup(session.kind+":"+(draftId??session.customer?.id??"new"),open,
-    {customerId,contactId,query,legacyName,source,due,project,originId,lines,activeKey,drawingTargets},data=>{
+    {customerId,contactId,query,legacyName,source,due,project,inquiryType,bidDeadline,bidOpening,lines,activeKey,drawingTargets},data=>{
       if(locked.current||didSave.current||!data.lines?.length||!data.lines.some(l=>l.key===data.activeKey))return false;
       setCustomerId(data.customerId);setContactId(data.contactId);setQuery(data.query);setLegacyName(data.legacyName);
-      setSource(data.source);setDue(data.due);setProject(data.project);setOriginId(data.originId);
+      setSource(data.source);setDue(data.due);setProject(data.project);
+      setInquiryType(data.inquiryType === "投标" ? "投标" : "常规");
+      setBidDeadline(data.bidDeadline ?? "");setBidOpening(data.bidOpening ?? "");
       setDrawingTargets(data.drawingTargets);setActiveKey(data.activeKey);
       nextNumber.current=Math.max(...data.lines.map(l=>l.number))+1;
       markMissing(data.lines.some(l=>l.files.some(f=>!(f instanceof File))));
@@ -128,31 +130,6 @@ function QuoteIntake({ open, session, options, close }: {
     setQuery(""); setLegacyName(""); setCreating(null);
     clearError("customer");
   }
-  function importInquiry(draft: SalesDraft) {
-    const receipt = draft.intake;
-    const imported = receipt.lines.map(item => ({ ...item, originLineKey: item.key, key: newRecordId() }));
-    setCustomerId(receipt.customerId ?? ""); setContactId(receipt.contactId ?? "");
-    setLegacyName(receipt.customerId ? "" : receipt.customer || ""); setQuery(""); setCreating(null);
-    setDue(receipt.due);
-    setSource(receipt.source);
-    setProject(receipt.project);
-    setOriginId(draft.id);
-    setLines(imported);
-    setActiveKey(imported[0].key);
-    nextNumber.current = Math.max(...imported.map(item => item.number)) + 1;
-    setErrors({});
-    setPendingImport(null);
-  }
-
-  function chooseInquiry(id: string) {
-    const draft = session.inquiries.find(item => item.id === id);
-    if (!draft) return;
-    const hasInput = customerId || legacyName || query || creating || due || source || project || lines.length > 1 || lines.some(item =>
-      item.name || item.files.length || item.material || item.requirements || item.revision || item.thickness || item.quantity !== "1" || item.unit !== "件");
-    if (hasInput) setPendingImport(draft);
-    else importInquiry(draft);
-  }
-
   function clearError(field: string) {
     setErrors(previous => {
       if (!previous[field]) return previous;
@@ -187,7 +164,7 @@ function QuoteIntake({ open, session, options, close }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (locked.current || pendingImport || creating) return;
+    if (locked.current || creating) return;
     const originalParty = session.draft?.intake;
     if (customerId && visible.some(c=>c.id === customerId && (!(isInquiry ? available(c) : quotable(c)) ||
       c.contacts.some(p=>p.id===contactId && p.paused)))) {
@@ -221,7 +198,8 @@ function QuoteIntake({ open, session, options, close }: {
     try {
       const lineKeys = new Set(lines.map(item => item.key));
       const saved = await saveIntake({
-        requestId: session.id, kind: session.kind, originInquiryId: originId || undefined,
+        requestId: session.id, kind: session.kind, originInquiryId: originalParty?.originInquiryId,
+        inquiryType, bid: inquiryType === "投标" ? { deadline: bidDeadline, opening: bidOpening } : undefined,
         ownerId: options.ownerId, companyId: options.companyId, owner: options.owner, company: options.company,
         customer: customer?.name ?? retainedParty?.customer ?? (session.draft ? legacyName : ""),
         customerId: customer?.id ?? retainedParty?.customerId ?? (session.draft ? undefined : null),
@@ -281,17 +259,7 @@ function QuoteIntake({ open, session, options, close }: {
           <div className="intake-main">
             <section className="intake-section" aria-labelledby="intake-customer-title">
               <div className="intake-section-head"><h3 id="intake-customer-title">客户与交期</h3>
-                {!isInquiry && session.inquiries.length > 0 && <select className="intake-import" aria-label="从已有询价带入" value={originId}
-                  onChange={event => chooseInquiry(event.target.value)}>
-                  <option value="" disabled>从已有询价带入</option>
-                  {session.inquiries.map(item => <option key={item.id} value={item.id}>{item.id} · {item.customer} · {item.subject}</option>)}
-                </select>}
               </div>
-              {pendingImport && <div className="intake-import-confirm" role="group" aria-label="确认带入询价">
-                <span>使用 {pendingImport.id} 的客户、明细和原图替换已填内容？</span>
-                <button type="button" onClick={() => setPendingImport(null)}>保留已填内容</button>
-                <button type="button" onClick={() => importInquiry(pendingImport)}>确认带入</button>
-              </div>}
               {creating ? <CustomerEditor key={creating.id} compact initial={creating} customers={customers}
                 onBusy={setSavingCustomer} onConflict={directory.reload}
                 onCancel={() => { setCreating(null); focusField("intake-add-customer"); }}
@@ -309,7 +277,7 @@ function QuoteIntake({ open, session, options, close }: {
                     onValueChange={id => chooseCustomer(customers.find(c => c.id === id))}/>
                   <Button id="intake-add-customer" type="button" variant="ghost" size="sm" onClick={() => setCreating(newCustomer(query.trim() || legacyName))}>
                     <Plus size={14}/>新建客户</Button>
-                  {legacyName && <p className="customer-muted">{session.draft ? "本单客户「" + legacyName + "」，可选关联客户档案。" : "原询价客户「" + legacyName + "」，请选择对应档案。"}</p>}
+                  {legacyName && <p className="customer-muted">{session.draft ? "本单客户「" + legacyName + "」，可选关联客户档案。" : "原单客户「" + legacyName + "」，请选择对应档案。"}</p>}
                   {errors.customer && <p className="customer-error" role="alert">{errors.customer}</p>}
                   {!customer && query && <button type="button" className="customer-text-button" onClick={() => { setQuery(""); focusField("intake-customer"); }}>清除搜索</button>}
                   {directory.error && <p className="customer-error" role="alert">{directory.error} <button type="button" onClick={() => void directory.reload()}>重试</button></p>}
@@ -323,6 +291,16 @@ function QuoteIntake({ open, session, options, close }: {
                 <Input label="期望交期" type="date" value={due} onChange={event => setDue(event.target.value)}/>
               </div>
               <div className="intake-fields intake-source-fields">
+                <label>报价类型<select value={inquiryType} disabled={Boolean(session.draft?.intake.inquiryType)}
+                  onChange={event => setInquiryType(event.target.value === "投标" ? "投标" : "常规")}>
+                  <option>常规</option><option>投标</option>
+                </select></label>
+                {inquiryType === "投标" && <>
+                  <Input label="截标时间（北京时间）" type="datetime-local" value={bidDeadline} required
+                    onChange={event => setBidDeadline(event.target.value)}/>
+                  <Input label="开标时间（北京时间）" type="datetime-local" value={bidOpening} min={bidDeadline || undefined} required
+                    onChange={event => setBidOpening(event.target.value)}/>
+                </>}
                 <label>需求来源<select aria-label="需求来源" value={source} onChange={event => setSource(event.target.value)}>
                   <option value="">选择来源</option>{["客户来图", "邮件", "电话", "客户采购平台", "业务面谈", "其他"].map(value => <option key={value}>{value}</option>)}
                 </select></label>
@@ -343,7 +321,7 @@ function QuoteIntake({ open, session, options, close }: {
               <Input id="intake-name" label="产品或零件名称" placeholder="填写柜型、零件或服务名称" required value={line.name}
                 error={errors[line.key + "name"]} onChange={event => patchLine({ name: event.target.value })}/>
               <div className="intake-fields intake-quantity">
-                <Input id="intake-quantity" label="需求数量" type="number" min="0" step="any" required value={line.quantity}
+                <Input id="intake-quantity" label="报价数量" type="number" min="0" step="any" required value={line.quantity}
                   error={errors[line.key + "quantity"]} onChange={event => patchLine({ quantity: event.target.value })}/>
                 <label>单位<select aria-label="单位" value={line.unit} onChange={event => patchLine({ unit: event.target.value })}>
                   {["件", "台", "套", "个", "批", "项", "米", "千克"].map(unit => <option key={unit}>{unit}</option>)}
@@ -388,7 +366,7 @@ function QuoteIntake({ open, session, options, close }: {
           <div className="intake-totals"><strong>{lines.length} 项明细</strong><span aria-hidden="true">·</span>{fileCount} 份原图<span className="intake-local">保存至此浏览器</span></div>
           <div className="intake-submit">{errors.save && <span className="intake-error" role="alert">{errors.save}</span>}
             <Button type="button" variant="secondary" size="sm" disabled={saving || savingCustomer} onClick={()=>{backup.clear();close();}}>取消</Button>
-            <Button type="submit" size="sm" className="intake-primary" loading={saving} disabled={Boolean(pendingImport || creating)}>{session.draft ? "保存报价资料" : "创建草稿"}</Button>
+            <Button type="submit" size="sm" className="intake-primary" loading={saving} disabled={Boolean(creating)}>{session.draft ? "保存报价资料" : "创建草稿"}</Button>
           </div>
         </footer>
       </form>
@@ -407,10 +385,10 @@ export function mountQuoteIntake(host: HTMLElement, options: IntakeOptions) {
     if (open) { open = false; render(); }
   }
   return {
-    open(customer?: Customer, customerName?: string) {
+    open(customer?: Customer, customerName?: string, opportunity?: QuoteOpportunity) {
       if (open) return;
-      session = { id: newRecordId(), kind: "quote", customer, customerName, trigger: document.activeElement as HTMLElement,
-        projects: options.getProjects(), inquiries: options.getInquiries() };
+      session = { id: newRecordId(), kind: "quote", customer, customerName, opportunity, trigger: document.activeElement as HTMLElement,
+        projects: options.getProjects() };
       open = true;
       render();
     },
@@ -423,7 +401,7 @@ export function mountQuoteIntake(host: HTMLElement, options: IntakeOptions) {
     complete(draft: SalesDraft) {
       if (open || draft.intake.kind !== "quote" || draft.intake.lines.length) return;
       session = { id: draft.intake.requestId, kind: "quote", draft, trigger: document.activeElement as HTMLElement,
-        projects: options.getProjects(), inquiries: options.getInquiries() };
+        projects: options.getProjects() };
       open = true;
       render();
     },

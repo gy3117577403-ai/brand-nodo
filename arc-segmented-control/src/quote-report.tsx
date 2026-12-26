@@ -1,3 +1,4 @@
+import { WorkbenchTable, WorkbenchTableHeader, useTableView, workbenchTableAriaSort, workbenchTableRows, type TableField } from "./workbench-table";
 import { useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Download, RefreshCw } from "lucide-react";
@@ -6,8 +7,9 @@ import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { beijingQuoteDayKey, quoteDayMs } from "./recent-quote-data";
 import type { WorkbenchOrder } from "./home-order-data";
-import { amount, averageDays, dateKey, monthKeys, quoteCents, quoteDay, rate, reportSections, summarizeQuotes,
+import { amount, averageDays, dateKey, monthKeys, quoteCents, quoteDay, rate, reportQuoteStatus, reportSections, summarizeQuotes,
   type ReportChart, type ReportPeriod, type ReportQuote, type ReportSection, type ReportTable } from "./quote-report-data";
+import { quoteBidResult } from "./quote-record-fields";
 import "./quote-report.css";
 
 export type { ReportQuote } from "./quote-report-data";
@@ -46,11 +48,11 @@ function MetricCards({ metrics }: { metrics: [string, string | number][] }) {
 function AnalysisTable({ data, empty }: { data: ReportTable; empty: string }) {
   return <Card title={data.title}>
     <div className="quote-report-scroll" tabIndex={0} role="region" aria-label={data.title}>
-      <table><thead><tr>{data.columns.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+      <WorkbenchTable><thead><tr>{data.columns.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{data.rows.length ? data.rows.map(({ key, cells }) => <tr key={key}>
           <th scope="row">{cells[0]}</th>{cells.slice(1).map((cell, index) => <td key={data.columns[index + 1]}>{cell}</td>)}
         </tr>) : <tr><td colSpan={data.columns.length}>{empty}</td></tr>}</tbody>
-      </table>
+      </WorkbenchTable>
     </div>
     {data.note && <p className="quote-report-card-note">{data.note}</p>}
   </Card>;
@@ -80,11 +82,12 @@ function AnalysisPanel({ data, empty }: { data: ReportSection; empty: string }) 
   </>;
 }
 
-function quoteExportRows(rows: ReportQuote[]) {
-  const headings = ["报价编号", "客户", "项目", "项目类型", "业务员", "统计日期", "阶段", "结果", "报价金额"];
+function quoteExportRows(rows: ReportQuote[], now: number) {
+  const headings = ["报价编号", "客户", "项目", "项目类型", "报价负责人", "统计日期", "报价状态", "投标结果", "报价金额",
+    "输单原因", "搁置原因", "恢复原因"];
   return [headings, ...rows.map(row => [row.code, row.customer, row.subject, row.projectType || "未分类", row.owner,
-    quoteDay(row), row.stage, row.outcome === "won" ? "中标" : row.outcome === "lost" ? "失标" : "未结案",
-    row.amountCents === null ? "" : (row.amountCents / 100).toFixed(2)])];
+    quoteDay(row), reportQuoteStatus(row, now), quoteBidResult(row.bidOutcome),
+    row.amountCents === null ? "" : (row.amountCents / 100).toFixed(2), row.lossReason || "", row.holdReason || "", row.recoveryReason || ""])];
 }
 
 function downloadReport(analysis: Analysis, rows: (string | number)[][]) {
@@ -122,7 +125,8 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
       setRefreshing(false);
     }
   }
-  const today = beijingQuoteDayKey(Date.now());
+  const now = Date.now();
+  const today = beijingQuoteDayKey(now);
   const since = { week: beijingQuoteDayKey(Date.now() - 6 * quoteDayMs), month: today.slice(0, 7) + "-01",
     year: today.slice(0, 4) + "-01-01", all: "0000-01-01" }[period];
   const filtered = quotes.filter(row => (!type || type === (row.projectType || "未分类")) && (!customer || customer === row.customer)
@@ -161,8 +165,21 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
     ["总报价金额", ready ? quoteCents(rows) : null], ["未结案报价金额", ready ? quoteCents(open) : null],
     ["中标金额", outcomeAmount(won)], ["失标金额", outcomeAmount(lost)],
   ];
-  const visibleRows = { all: rows, won, lost, open }[tab];
-  const exporting = analysis === "quotes" ? quoteExportRows(visibleRows) : (() => {
+  const detailRows = { all: rows, won, lost, open }[tab];
+  const quoteTable = useTableView();
+  const quoteFields: TableField<ReportQuote>[] = [
+    { key: "code", label: "报价编号", mode: "filter", value: row => row.code },
+    { key: "customer", label: "客户 / 项目", mode: "filter", value: row => [row.customer, row.subject] },
+    { key: "type", label: "项目类型", mode: "filter", value: row => row.projectType || "未分类" },
+    { key: "date", label: "统计日期", mode: "time", value: quoteDay },
+    { key: "owner", label: "报价负责人", mode: "filter", value: row => row.owner },
+    { key: "stage", label: "报价状态", mode: "filter", value: row => reportQuoteStatus(row, now) },
+    { key: "bidOutcome", label: "投标结果", mode: "filter", value: row => quoteBidResult(row.bidOutcome) },
+  ];
+  const quoteColumns = [...quoteFields, { key: "amount", label: "报价金额" },
+    { key: "lossReason", label: "输单原因" }, { key: "holdReason", label: "搁置原因" }, { key: "recoveryReason", label: "恢复原因" }];
+  const visibleRows = workbenchTableRows(detailRows, quoteFields, quoteTable);
+  const exporting = analysis === "quotes" ? quoteExportRows(visibleRows, now) : (() => {
     const { lead, tables, metrics } = sections[analysis];
     return [
       ...(metrics ? [["指标", "数值"], ...metrics, []] : []),
@@ -174,7 +191,7 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
   const textOptions = (items: string[]) => items.map(item => [item, item] as const);
   const filters = [
     ["项目类型", type, setType, textOptions(selects.types)], ["客户", customer, setCustomer, textOptions(selects.names)],
-    ...(team ? [["业务员", owner, setOwner, selects.owners] as const] : []),
+    ...(team ? [["报价负责人", owner, setOwner, selects.owners] as const] : []),
   ] as const;
 
   return <div className="quote-report arc-workbench-theme">
@@ -212,7 +229,7 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
     <TabsContent className="quote-report-panel" value="quotes">
     <MetricCards metrics={metrics.map(([label, cents]) => [label, amount(cents)])} />
     <p className="quote-report-help">
-      <span aria-label="转订单率">转订单率 {ready ? stats.conversion : "—"}
+      <span aria-label="报价转订单率">报价转订单率 {ready ? stats.conversion : "—"}
         {ready && orders ? " （" + stats.orderCount + "/" + stats.sent + "）" : " · 转单记录待接入"}</span>
       {"　"}<span aria-label="中标率">中标率 {ready ? stats.winRate : "—"}
         {ready && won.length + lost.length > 0 ? " （" + won.length + "/" + (won.length + lost.length) + "）" : " · 暂无中标或失标反馈"}</span></p>
@@ -224,7 +241,7 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
     </div>
     <Card title="按项目类型的中失标分析">
       <div className="quote-report-scroll" tabIndex={0} role="region" aria-label="按项目类型的中失标分析">
-        <table><thead><tr>{["项目类型", "报价数", "中标数", "失标数", "中标金额", "失标金额"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <WorkbenchTable><thead><tr>{["项目类型", "报价数", "中标数", "失标数", "中标金额", "失标金额"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{rows.length ? [...new Set(rows.map(row => row.projectType || "未分类"))].map(group => {
             const match = (row: ReportQuote) => (row.projectType || "未分类") === group;
             const w = won.filter(match), l = lost.filter(match);
@@ -232,7 +249,7 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
               <td>{outcomeAmount(w) === null ? "—" : w.length}</td><td>{outcomeAmount(l) === null ? "—" : l.length}</td>
               <td>{amount(outcomeAmount(w))}</td><td>{amount(outcomeAmount(l))}</td></tr>;
           }) : <tr><td colSpan={6}>{empty}</td></tr>}</tbody>
-        </table>
+        </WorkbenchTable>
       </div>
     </Card>
     <AnalysisTable empty={empty} data={{
@@ -254,23 +271,30 @@ export function QuoteReport({ quotes, orders, loading, unavailable, listHref, te
       note: "只统计已登记首次发出金额的报价。",
     }} />
     <AnalysisTable empty={ready ? "暂无已发出至少 3 天且未登记客户反馈的报价" : empty} data={{
-      title: "待跟进报价", columns: ["报价编号", "客户", "业务员", "首次发出日期", "报价金额"],
+      title: "待跟进报价", columns: ["报价编号", "客户", "报价负责人", "首次发出日期", "报价金额"],
       rows: awaitingFeedback.map(row => ({ key: row.key, cells: [row.code, row.customer, row.owner, dateKey(row.sentAt), amount(row.amountCents)] })),
     }} />
     {lost.length > 0 && <AnalysisTable empty={empty} data={{
-      title: "失标反馈", columns: ["报价编号", "客户", "业务员", "登记原因"],
+      title: "失标反馈", columns: ["报价编号", "客户", "报价负责人", "登记原因"],
       rows: lost.map(row => ({ key: row.key, cells: [row.code, row.customer, row.owner, row.outcomeNote || "—"] })),
     }} />}
     <Card title="报价明细">
       <div className="quote-report-tabs"><SegmentedControl label="报价明细范围" variant="workbench" options={categories}
         value={tab} onValueChange={value => setTab(value as Tab)} /></div>
       <div className="quote-report-scroll" tabIndex={0} role="region" aria-label="报价明细">
-        <table><thead><tr>{["报价编号", "客户 / 项目", "项目类型", "统计日期", "业务员", "报价阶段", "报价金额"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <table data-workbench-table-managed=""><thead><tr>{quoteColumns.map(column => {
+          const field = quoteFields.find(item => item.key === column.key);
+          return <th key={column.key} scope="col" aria-sort={workbenchTableAriaSort(field, quoteTable.sort)}>
+            {field ? <WorkbenchTableHeader field={field} rows={detailRows} view={quoteTable} /> : column.label}
+          </th>;
+        })}</tr></thead>
           <tbody>{visibleRows.length ? visibleRows.map(row => <tr key={row.key}>
             <th scope="row">{row.href ? <a href={row.href}>{row.code}</a> : row.code}</th>
             <td>{row.customer}<small>{row.subject}</small></td><td>{row.projectType || "未分类"}</td>
-            <td>{quoteDay(row)}</td><td>{row.owner}</td><td>{row.stage}</td><td>{amount(row.amountCents)}</td>
-          </tr>) : <tr><td colSpan={7}>{empty}</td></tr>}</tbody>
+            <td>{quoteDay(row)}</td><td>{row.owner}</td><td>{reportQuoteStatus(row, now)}</td>
+            <td>{quoteBidResult(row.bidOutcome) || "—"}</td><td>{amount(row.amountCents)}</td>
+            <td>{row.lossReason || "—"}</td><td>{row.holdReason || "—"}</td><td>{row.recoveryReason || "—"}</td>
+          </tr>) : <tr><td colSpan={7}>{ready && detailRows.length ? "没有符合筛选条件的报价。" : empty}</td></tr>}</tbody>
         </table>
       </div>
     </Card>

@@ -63,29 +63,29 @@ export function PlannedDeliveryFilter({ range, onChange }: {
   }
 
   return <div className="order-flow-due-filter">
-    <span id={labelId}>计划交期</span>
+    <span id={labelId}>交货日期</span>
     <Popover.Root open={open} onOpenChange={changeOpen}>
       <Popover.Trigger ref={trigger} className="order-flow-due-trigger" aria-labelledby={`${labelId} ${valueId}`}>
         <span id={valueId} className="tabular">{rangeStart && rangeEnd
           ? <><time dateTime={rangeStart}>{rangeStart}</time> 至 <time dateTime={rangeEnd}>{rangeEnd}</time></>
-          : "全部交期"}</span>
+          : "全部交货日期"}</span>
         <ChevronDown size={14} aria-hidden="true" />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="order-flow-due-calendar arc-workbench-theme" aria-label="选择计划交期"
+        <Popover.Content className="order-flow-due-calendar arc-workbench-theme" aria-label="选择交货日期"
           align="end" sideOffset={6} collisionPadding={12}>
           <p className="order-flow-due-hint" role="status">{start
             ? <>开始日期 <time dateTime={plannedDateKey(start)}>{plannedDateKey(start)}</time>，请选择结束日期</>
             : "请选择开始日期"}</p>
           <Calendar value={start ?? range?.start} range={start ? undefined : range} onChange={pickDay} locale="zh-CN" />
           <div className="order-flow-due-calendar-footer">
-            <button type="button" className="button ghost" onClick={() => applyRange()}>全部交期</button>
+            <button type="button" className="button ghost" onClick={() => applyRange()}>全部交货日期</button>
             {start && <button type="button" className="button ghost" onClick={() => applyRange({ start, end: start })}>仅此一天</button>}
           </div>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
-    {range && <button type="button" className="order-flow-due-clear" aria-label="清除计划交期" title="清除计划交期"
+    {range && <button type="button" className="order-flow-due-clear" aria-label="清除交货日期" title="清除交货日期"
       onClick={() => { trigger.current?.focus({ preventScroll: true }); applyRange(); }}>
       <X size={15} aria-hidden="true" />
     </button>}
@@ -141,7 +141,7 @@ function OrderLane({ items, label, orderHref, productionLink, formatAmount }: {
           {order.customer && <span className="order-flow-customer">{order.customer}</span>}
           {order.label && <span className="order-flow-card-status"><Badge className="order-flow-card-activity" tone="info" size="sm">{order.label}</Badge></span>}
           <span className="order-flow-card-facts">
-            <span>计划交期 {order.due ? <time dateTime={order.due}>{order.due}</time> : "—"}</span>
+            <span>交货日期 {order.due ? <time dateTime={order.due}>{order.due}</time> : "—"}</span>
             <span className="pipeline-money">{formatAmount(order.amount)}</span>
           </span>
           {order.production?.steps.length ? <Progress className="pipeline-progress" value={order.production.completed}

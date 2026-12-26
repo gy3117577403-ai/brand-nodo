@@ -19,7 +19,7 @@ async page => {
     await followup.click();
     const list = reminders.getByRole("region", { name: "下次跟进", exact: true });
     const todo = tab.getByRole("region", { name: "我的待办", exact: true });
-    await todo.getByRole("link", { name: /S00048，V1，去办理/ }).waitFor();
+    await todo.getByRole("link", { name: /S00048，V1，登记跟进/ }).waitFor();
     assert(await todo.locator("[data-finished]").count() === 0, "重新打开首页时旧发出回执无需再办");
     const first = list.getByRole("link", { name: /查看原报价 S00048 V1/ });
     const second = list.getByRole("link", { name: /查看原报价 S00048 V2/ });

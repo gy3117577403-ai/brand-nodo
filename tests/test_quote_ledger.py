@@ -123,7 +123,7 @@ class QuoteLedgerTest(unittest.TestCase):
             wb.quote_flow.register_dispatch(db, COMPANY, db.owner, version_id,
                                             {"occurredAt": stamp, "channel": "email", "recipient": "客户经办人"})
             wb.quote_flow.add_followup(db, COMPANY, db.owner, version_id, {
-                "id": str(uuid.uuid4()), "lineId": None, "outcome": "lost", "note": "客户终止比选",
+                "id": str(uuid.uuid4()), "lineId": None, "outcome": "lost", "reason": "无预算", "note": "客户终止比选",
                 "previousId": None, "nextAt": None,
             })
         self.request(sales, BASE + "?scope=all", status=403)

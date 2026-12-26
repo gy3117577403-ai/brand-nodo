@@ -24,7 +24,9 @@ interface QuoteFlowOptions {
 }
 
 const channelOptions = Object.entries(quoteChannelLabels).map(([value, label]) => ({ value, label }));
-const outcomeOptions = Object.entries(quoteOutcomeLabels).map(([value, label]) => ({ value, label }));
+const outcomeOptions = Object.entries(quoteOutcomeLabels)
+  .filter(([value]) => value !== "hold" && value !== "resume")
+  .map(([value, label]) => ({ value, label }));
 
 function Timestamp({ value }: { value: string }) {
   return <time dateTime={value} className="tabular">{formatQuoteTime(value)}</time>;

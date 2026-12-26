@@ -632,7 +632,7 @@
     return `<div class="ow-wide ow-stack">
       <div class="ow-box ow-stack"><b>${esc(task.title)} · ${esc(task.stateLabel)}</b>
       <small>${esc(task.id)}　${esc(task.issuerName)} 发起　${esc(task.source || "")}</small>
-      <p>${esc(order.customer)}　交货日期 ${esc(order.due || "未记录")}</p>
+      <p>${esc(order.customer)}　${task.commitmentDue ? "该产品最近承诺交期 " + esc(task.commitmentDue) : "交货日期 " + esc(order.due || "未记录")}</p>
       <p>${portrait(task.person || task.supervisor,task.personName)}${esc(task.personName)}　${task.type==="handoff"?"画图截止时间":"办理期限"} ${esc(drawingDate(task.drawingDeadline || task.deadline))}</p>${lines}</div>
       ${[["技术要求",task.requirements],["办理说明",task.instructions],["退回原因",task.reason],["补充说明",task.supplement],
          ["分配说明",task.assignmentNote],["处理结果",task.result],["验收意见",task.acceptance]].filter(([,value])=>value)
@@ -665,7 +665,8 @@
         {...options,readOnly:true});
       return openForm(order,"assignTechnical",ctx+select("person","技术人员",people,"选择技术人员",true)+
         field("drawingDeadline","画图截止时间",task.drawingDeadline || (task.deadline ? task.deadline+"T23:59" : ""),
-          "datetime-local","required")+note("分配说明","note","",false),options);
+          "datetime-local",task.commitmentDue ? 'required max="' + esc(task.commitmentDue) + 'T23:59"' : "required")+
+        note("分配说明","note","",false),options);
     }
     if (key === "supplement") return openForm(order,key, ctx+note("补件说明")+pickFiles(order),{...options,submit:"重新提交"});
     if (key === "verify") return openForm(order,key,ctx+note("验收意见"),{...options,submit:"验收通过",extra:btn("rework")});
@@ -783,7 +784,7 @@
         tasks = result.items.filter(item=>categories[item.task.state]).map(item=>{
           const task = item.task;
           const order = {...item,work:{...item.work,designers:result.designers || []}};
-          return {id:task.id, name:item.name, customer:item.customer, reference:item.id,
+          return {id:task.id, name:task.commitmentDue ? task.title : item.name, customer:item.customer, reference:item.id,
             searchText:item.lines.flatMap(line=>[line.name,line.specification,line.drawingVersion]).join(" "),
             status:categories[task.state], phase:task.stateLabel, due:task.drawingDeadline || task.deadline || "",
             assignedToMe:!task.person || task.person===account.id, assignee:task.personName,

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   activeOwner, arrange, deadline, deliveryInfo, emptyFilters, matches, orderProducts, overview, sortOrders, statusKnown
 } from "../arc-segmented-control/src/order-ledger/data.ts";
+import { productionBoardCards } from "../sales-workbench/arc-segmented-control/src/production-board-data.ts";
 
 const stages = { sales: { label: "已转单" }, technical: { label: "技术处理中" }, closed: { label: "已完成" } };
 const person = (key, name) => name || ({ zhou: "周临", lin: "林予安" })[key] || key || "";
@@ -10,6 +11,45 @@ const order = { id: "PO-98", customer: "榕影机柜", name: "东区增容", sta
   currentNode: "校图", due: "2026-12-13", sourceQuote: { code: "S00048", version: "V2" },
   lines: [{ name: "双门柜", specification: "AE-202", quantity: 5, unit: "台" }], handoff: { technicalOwner: "zhou" } };
 const hit = (row, query, extra = {}) => matches(row, { query, filters: { ...emptyFilters, ...extra } }, stages, person);
+
+test("生产看板按订单和合同事实归入五阶段，并区分质检和实际入库", () => {
+  const cards = productionBoardCards([
+    { ...order, id: "未签", stage: "sales" },
+    { ...order, id: "设计", handoff: { drawingDue: "2026-12-22" }, stage: "technical" },
+    { ...order, id: "排产", stage: "production", work: { production: { state: "waiting", start: "2026-12-24" } } },
+    { ...order, id: "生产", due: "2026-12-22", stage: "production", currentNode: "折弯中",
+      work: { production: { state: "working" } } },
+    { ...order, id: "质检", stage: "quality", currentNode: "质检中" },
+    { ...order, id: "历史发货", stage: "closed" },
+    { ...order, id: "已入库", stage: "delivery",
+      work: { production: { state: "qualified", stockedOn: "2026-12-21" } } },
+    { ...order, id: "作废", stage: "technical", cancelled: true },
+  ], [{ id: "已签未下单", signedOn: "2026-12-12", href: "/contract" }], "2026-12-22");
+  const byId = Object.fromEntries(cards.map(card => [card.id, card]));
+  assert.deepEqual(Object.fromEntries(Object.entries(byId).map(([id, card]) => [id, card.stage])), {
+    设计: "design", 排产: "schedule", 生产: "production", 质检: "production",
+    历史发货: "stock", 已入库: "stock", 已签未下单: "order"
+  });
+  assert.equal(byId.生产.label, "下料折弯");
+  assert.equal(byId.生产.step, "下料折弯");
+  assert.equal(byId.质检.step, undefined);
+  assert.equal(byId.生产.alerts[0].tone, "late");
+  assert.equal(byId.设计.alerts[0].tone, "soon");
+  assert.equal(byId.历史发货.label, "入库记录待补");
+  assert.equal(byId.已入库.facts[0].value, "2026-12-21");
+  assert.equal(byId.已签未下单.alerts[0].tone, "late");
+});
+
+test("生产看板按实际工序分列，兼容只保存旧工序名称的订单", () => {
+  const stepNames = ["下料折弯", "焊接", "喷涂", "装配"];
+  const rows = stepNames.map((step, index) => ({
+    ...order, id: step, stage: "production", currentNode: "生产中",
+    work: { production: { state: "working", stepNames, steps: stepNames.slice(0, index).map(label => ({ label })) } },
+  }));
+  rows.push({ ...order, id: "旧单", stage: "production", currentNode: "喷粉中" });
+  const cards = productionBoardCards(rows, [], "2026-12-12");
+  assert.deepEqual(cards.map(card => card.step), [...stepNames, "喷涂"]);
+});
 
 test("业务概览按产品明细显示和排序", () => {
   const cabinet = { ...order, id: "PO-BA", name: "Z", lines: [{ name: "B 柜" }, { name: " B 柜 " }, { code: "AE-2" }] };
@@ -55,7 +95,7 @@ test("nodo · 北京日期今天至第六天，跨月、超期、无交期、已
   assert.equal(when("2027-01-05").tone, "soon");
   assert.equal(when("2027-01-06").tone, "");
   assert.equal(when("2026-12-28").text, "逾期 2 天");
-  assert.equal(when("").text, "交期待确认");
+  assert.equal(when("").text, "交货日期待确认");
   assert.equal(when("2026-12-25", "closed").text, "");
 });
 

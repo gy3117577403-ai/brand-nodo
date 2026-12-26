@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type UIEvent } from "react";
 import {
@@ -73,14 +74,14 @@ function FunnelDetails({ example, view, onClose, formatAmount, quoteHref, unavai
       <p className="home-funnel-formula tabular">{unavailable || `${summary.numerator} / ${summary.denominator} ${summary.basis} · ${funnelPercent(summary.numerator, summary.denominator)}`}</p>
       <div className="home-funnel-detail-controls">
         <label className="field"><span>搜索报价</span><input type="search" value={search}
-          onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="报价编号、客户或订单号" /></label>
+          onChange={event => { setSearch(event.target.value); setPage(1); }} placeholder="报价编号、客户或订单编号" /></label>
         {rate && <label className="field"><span>报价状态</span><select value={filter}
           onChange={event => { setFilter(event.target.value as RecordFilter); setPage(1); }}>
           {detailFilters[rate].map(value => <option key={value} value={value}>{filterLabels[value]}</option>)}
         </select></label>}
       </div>
       {rows.length > 0 ? <div className="home-funnel-detail-table">
-        <table><thead><tr><th scope="col">报价编号 / 客户</th><th scope="col">正式发送</th><th scope="col">当前结果</th><th scope="col">负责人</th></tr></thead>
+        <WorkbenchTable><thead><tr><th scope="col">报价编号 / 客户</th><th scope="col">正式发送</th><th scope="col">当前结果</th><th scope="col">报价负责人</th></tr></thead>
           <tbody>{rows.map(quote => <tr key={quote.id}>
             <td><details><summary>{quote.id}<span>{quote.customer}</span></summary>
               <span>{formatAmount(quote.amount)}</span>
@@ -92,7 +93,7 @@ function FunnelDetails({ example, view, onClose, formatAmount, quoteHref, unavai
             <td>{quote.order ? "已转订单" : quote.signed ? "已签合同待转订单" : quote.feedback === "won" ? "中标待签" : filterLabels[quote.feedback]}</td>
             <td>{quote.owner}</td>
           </tr>)}</tbody>
-        </table>
+        </WorkbenchTable>
       </div> : <p className="home-funnel-detail-period" role="status">没有符合条件的报价。</p>}
       {pageCount > 1 && <nav className="home-funnel-detail-pages" aria-label="报价明细分页">
         <button className="button ghost" type="button" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>上一页</button>

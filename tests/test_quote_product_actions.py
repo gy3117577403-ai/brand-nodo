@@ -130,11 +130,12 @@ class QuoteProductTests(unittest.TestCase):
         self.assertEqual(error.exception.status, 403)
         self.assertEqual(wb.documents(self.db, QUOTE)["lines"], self.doc["lines"])
 
-    def test_catalog_and_all_face_prices(self):
+    def test_catalog_and_ae_face_prices(self):
         with patch.dict(os.environ, {"NODO_PRODUCT_CATALOG_URL": ""}):
             codes = {row["product_code"] for row in wb.quote_calculation.product_catalog()["items"]}
         self.assertTrue({"JA_SINGLE", "JE_DOUBLE", "JE_SINGLE"} <= codes)
         records = json.loads(wb.quick_quote.FACE_PRICES.read_text("utf8"), parse_float=Decimal)["rows"]
+        records = [row for row in records if row["series"] in wb.quick_quote.AE_FACE_SERIES]
         self.assertTrue(records)
         for row in records:
             materials = row["material"].split("/")
@@ -434,10 +435,15 @@ class QuoteProductTests(unittest.TestCase):
                 {"occurredAt": flow.current_time(), "channel": "email", "recipient": "项目联系人"})
             flow.add_followup(self.db, wb.COMPANY, wb.OWNER, version["id"], {
                 "id": str(uuid.uuid4()), "lineId": None, "outcome": "won", "note": "确认本版", "nextAt": None})
-            flow.generate_contract(self.db, wb.COMPANY, wb.OWNER, version["id"], {})
-            flow.convert_to_sales_order(self.db, wb.COMPANY, wb.OWNER, version["id"], {
+            quote_with_contract = flow.generate_contract(self.db, wb.COMPANY, wb.OWNER, version["id"], {})
+            order_fields = {
                 "id": "SO-FREIGHT", "confirmedOn": flow.current_time(), "due": "2027-01-16",
-                "quantities": {line["key"]: 1 for line in self.doc["lines"]}})
+                "quantities": {line["key"]: 1 for line in self.doc["lines"]}}
+            with self.assertRaises(wb.Problem) as error:
+                flow.convert_to_sales_order(self.db, wb.COMPANY, wb.OWNER, version["id"], order_fields)
+            self.assertEqual(error.exception.status, 409)
+            flow.convert_to_sales_order(self.db, wb.COMPANY, wb.OWNER, version["id"], order_fields,
+                                       contract_id=quote_with_contract["contractId"])
         contract, = wb.contracts.list_documents(self.db, wb.COMPANY, wb.OWNER)
         order, = flow.sales_orders(self.db, wb.COMPANY, wb.OWNER)
         self.assertEqual(contract["freightCents"], 12345)

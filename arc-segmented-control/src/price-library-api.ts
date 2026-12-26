@@ -160,7 +160,7 @@ export async function recordPriceView(id: string, version: number | null) {
   window.dispatchEvent(new Event(recentPriceViewsEvent));
 }
 
-export function savePrice(kind: PriceKind, change: PriceChange, record?: PriceRecord) {
+export function savePrice(kind: PriceKind, change: PriceChange | Pick<PriceChange, "price" | "details">, record?: PriceRecord) {
   return record
     ? write<PriceRecord>(recordUrl(record.id), "PUT", { ...change, revision: record.revision })
     : write<PriceRecord>(base, "POST", { ...change, kind });

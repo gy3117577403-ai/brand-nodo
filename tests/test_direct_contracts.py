@@ -4,9 +4,11 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
+from uuid import uuid4
 from contextlib import closing
 from io import BytesIO
 from zipfile import ZipFile
+from unittest.mock import patch
 
 import test_office_access as office
 
@@ -26,79 +28,156 @@ class DirectContracts(unittest.TestCase):
         self.assertEqual(code, 200)
         return {row["id"]: row for row in json.loads(result)["contracts"]}
 
+    def preorder(self, client, contract, action, revision, expected=200, **fields):
+        status, _, result = client.request("/api/contracts/preorder", route="sales-workspace",
+                                           data=dict(id=contract, action=action, revision=revision, **fields))
+        self.assertEqual(status, expected, result.decode())
+        return json.loads(result)
+
+    def test_direct_order_without_documents_and_retry(self):
+        endpoint = "/api/quote-flow/orders/direct"
+        seller = self.login("sales-a")
+        data = dict(requestId=str(uuid4()), customer="直接下单测试客户", type="外部", due="",
+                    notes="交期等客户确认", lines=[dict(name="板件", unit="件", quantity=2, unitPriceCents=8000,
+                                                        specification="300 × 350", note="注明方向")])
+
+        def create(client, payload, expected):
+            status, _, body = client.request(endpoint, route="sales-workspace", data=payload)
+            self.assertEqual(status, expected, body.decode())
+            return json.loads(body)
+
+        create(self.login("eng-a"), data, 403)
+        create(seller, dict(data, type="钣金"), 422)
+        order = create(seller, data, 201)["id"]
+        self.assertEqual(create(seller, data, 200)["id"], order)
+        create(seller, dict(data, notes="请求内容改动"), 409)
+        code, _, body = seller.request("/api/quote-flow/orders")
+        self.assertEqual(code, 200, body.decode())
+        saved, = [row for row in json.loads(body)["orders"] if row["id"] == order]
+        self.assertEqual((saved["origin"], saved["type"], saved["due"], saved["amount"], saved["sourceQuote"]),
+                         ("direct-order", "外部", "", 160, {}))
+        self.assertFalse(saved.get("contractNumber"))
+        self.assertEqual(saved["lines"][0]["note"], "注明方向")
+
+    def test_direct_contract_uses_product_name_and_template_terms(self):
+        seller = self.login("sales-a")
+        data = dict(customer="合同模板测试客户", amountCents=20000, orderDue="2027-01-15",
+                    clauseTerms={"quality": "双方确认的图纸", "payment": "验收完成后结算"},
+                    lines=[dict(name="机柜", unit="台", quantity=1, unitPriceCents=20000, note="带安装板")])
+        contract = self.create(seller, data)["contract"]
+        loaded = self.visible(seller)[contract["id"]]
+        self.assertEqual((loaded["project"], loaded["clauseTerms"], loaded["lines"][0]["note"]),
+                         ("机柜", data["clauseTerms"], "带安装板"))
+        self.assertEqual(loaded["signedOn"], "")
+
+    def test_company_template_downloads_original_for_sales(self):
+        endpoint = "/api/contracts/company-template"
+        self.assertEqual(office.Client(self.origin).request(endpoint)[0], 401)
+        self.assertEqual(self.login("eng-a").request(endpoint)[0], 403)
+        code, headers, body = self.login("sales-a").request(endpoint)
+        self.assertEqual(code, 200)
+        self.assertEqual(headers["Content-Type"], office.wb.contract_sheet.MIME)
+        self.assertTrue(headers["Content-Disposition"].startswith("attachment;"))
+        self.assertEqual(body, office.wb.contract_sheet.TEMPLATE.read_bytes())
+
     def test_direct_without_quote(self):
         seller = self.login("sales-a")
-        data = dict(id="HT-001", customer="客户甲", project="柜体", amountCents=22002,
-                    signedOn="2025-04-18", terms="验收后交付",
+        request = str(uuid4())
+        def reserve(client, expected=200):
+            code, _, result = client.request("/api/contracts/direct-number", route="sales-workspace", data={"requestId":request})
+            self.assertEqual(code, expected, result.decode())
+            return json.loads(result)
+        contract = reserve(seller)["number"]
+        self.assertRegex(contract, r"^HT-\d{8}-[0-9A-F]{8}$")
+        self.assertEqual(reserve(seller)["number"], contract)
+        reserve(self.login("eng-a"), 403)
+        data = dict(requestId=request, customer="客户甲", project="柜体", amountCents=22002,
+                    terms="验收后交付",
                     lines=[dict(name="柜体", unit="台", quantity=2, unitPriceCents=11001)])
+        self.create(self.login("sales-b"), data, 409)
+        self.create(seller, dict(data, id="HT-MANUAL"), 422)
         item = self.create(seller, data)["contract"]
+        self.assertEqual(item["id"], contract)
         self.assertEqual(item["origin"], "direct")
         self.assertEqual(item["ownerName"], "sales-a")
         self.assertNotIn("sourceQuote", item)
         self.assertEqual(item["amount"], 220.02)
         self.assertEqual(item["lines"][0]["amountCents"], 22002)
-        self.create(seller, dict(data, id="ht-001"), 409)
-        self.assertEqual(self.visible(seller)["HT-001"], {**item, "canReview": False, "canSubmit": False})
-        self.assertNotIn("HT-001", self.visible(self.login("sales-b")))
+        self.assertEqual(self.create(seller, data, 200)["contract"]["id"], contract)
+        self.create(seller, dict(data, project="替换项目"), 409)
+        visible = self.visible(seller)[contract]
+        self.assertEqual({key: visible[key] for key in item}, item)
+        self.assertFalse(visible["canReview"] or visible["canSubmit"] or visible["preorderView"]["canGenerate"])
+        self.assertNotIn(contract, self.visible(self.login("sales-b")))
         with closing(office.wb.connect(self.path)) as db, db:
-            self.assertEqual(db.execute("SELECT count(*) FROM quote_sales_orders").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT count(*) FROM quote_sales_orders WHERE direct_contract=?", (contract,)).fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT count(*) FROM quotes").fetchone()[0], 0)
-            self.assertEqual(db.execute("SELECT count(*) FROM office_audit WHERE action='提交直签合同审核' AND subject='HT-001'").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM office_audit WHERE action='提交直签合同审核' AND subject=?", (contract,)).fetchone()[0], 1)
             db.execute("INSERT INTO office_quote_reviewers SELECT id FROM office_accounts WHERE username='sales-b'")
         lead = self.login("sales-b")
         outside = self.login("sales-z")
-        self.assertTrue(self.visible(lead)["HT-001"]["canReview"])
-        self.assertNotIn("HT-001", self.visible(outside))
+        self.assertTrue(self.visible(lead)[contract]["canReview"])
+        self.assertNotIn(contract, self.visible(outside))
 
         def review(client, action, revision, expected=200, **details):
             status, _, body = client.request("/api/contracts/review", route="sales-workspace",
-                data=dict(id="HT-001", action=action, revision=revision, **details))
+                data=dict(id=contract, action=action, revision=revision, **details))
             self.assertEqual(status, expected, body.decode())
+            return json.loads(body)
 
         def dispatch(client, revision, expected=200):
             return client.request("/api/contracts/dispatch", route="sales-workspace",
-                data=dict(id="HT-001", channel="wechat", recipient="客户项目经理", revision=revision))
+                data=dict(id=contract, channel="wechat", recipient="客户项目经理", revision=revision))
 
-        code, _, draft = seller.request("/api/contracts/export?id=HT-001")
+        code, _, draft = seller.request("/api/contracts/export?id=" + contract)
         self.assertEqual(code, 200)
         with ZipFile(BytesIO(draft)) as file:
             xml = file.read("word/document.xml").decode()
-            for value in ("设备销售合同（草稿）", "客户甲", "柜体", "HT-001", "220.02"):
+            for value in ("机柜购销合同（草稿）", "客户甲", "柜体", contract, "220.02", "贰佰贰拾元零贰分"):
                 self.assertIn(value, xml)
-        self.assertEqual(outside.request("/api/contracts/export?id=HT-001")[0], 404)
+        self.assertEqual(outside.request("/api/contracts/export?id=" + contract)[0], 404)
         self.assertEqual(dispatch(seller, 1)[0], 409)
 
         review(seller, "approve", 1, 403)
         review(outside, "approve", 1, 403)
         review(lead, "return", 1, 422)
         review(lead, "return", 1, note="补充条款")
-        self.assertFalse(self.visible(lead)["HT-001"]["canReview"])
-        self.assertTrue(self.visible(seller)["HT-001"]["canSubmit"])
+        self.assertFalse(self.visible(lead)[contract]["canReview"])
+        self.assertTrue(self.visible(seller)[contract]["canSubmit"])
         review(outside, "editTerms", 2, 403, terms="其他销售不能修改")
         review(seller, "editTerms", 2, terms="按约定日期发货")
-        self.assertTrue(self.visible(seller)["HT-001"]["canSubmit"])
-        self.assertFalse(self.visible(lead)["HT-001"]["canReview"])
+        self.assertTrue(self.visible(seller)[contract]["canSubmit"])
+        self.assertFalse(self.visible(lead)[contract]["canReview"])
         review(seller, "submit", 2, 409)
         review(seller, "submit", 3)
-        self.assertTrue(self.visible(lead)["HT-001"]["canReview"])
+        self.assertTrue(self.visible(lead)[contract]["canReview"])
         review(seller, "editTerms", 4, 409, terms="待审核期间锁定")
         review(lead, "approve", 1, 409)
         review(lead, "approve", 4)
-        self.assertFalse(self.visible(lead)["HT-001"]["canReview"])
-        self.assertEqual(self.visible(seller)["HT-001"]["status"], "已审核")
-        self.assertEqual(self.visible(seller)["HT-001"]["terms"], "按约定日期发货")
+        self.assertFalse(self.visible(lead)[contract]["canReview"])
+        self.assertEqual(self.visible(seller)[contract]["status"], "已审核")
+        self.assertEqual(self.visible(seller)[contract]["terms"], "按约定日期发货")
         self.assertEqual(dispatch(lead, 5)[0], 403)
         self.assertEqual(dispatch(seller, 4)[0], 409)
         self.assertEqual(dispatch(seller, 5)[0], 200)
         self.assertEqual(dispatch(seller, 5)[0], 200)
-        self.assertEqual(self.visible(seller)["HT-001"]["dispatch"]["recipient"], "客户项目经理")
+        self.assertEqual(self.visible(seller)[contract]["dispatch"]["recipient"], "客户项目经理")
+        signature = {"name": "双方签章.pdf", "content": base64.b64encode(b"%PDF-1.4\n").decode()}
+        self.preorder(seller, contract, "attachSignature", 0, signedOn="2025-04-18", file=signature)
+        self.preorder(seller, contract, "checkSignature", 1, 403)
+        self.preorder(lead, contract, "checkSignature", 1)
+        self.assertEqual(self.visible(seller)[contract]["signedOn"], "2025-04-18")
+        self.assertEqual(outside.request("/api/contracts/signature-file?id=" + contract)[0], 404)
+        self.assertEqual(seller.request("/api/contracts/signature-file?id=" + contract)[2], b"%PDF-1.4\n")
         with closing(office.wb.connect(self.path)) as db, db:
-            self.assertEqual(db.execute("SELECT count(*) FROM office_audit WHERE action='登记合同发送' AND subject='HT-001'").fetchone()[0], 1)
-        code, _, approved = seller.request("/api/contracts/export?id=HT-001")
+            self.assertEqual(db.execute("SELECT count(*) FROM office_audit WHERE action='登记合同发送' AND subject=?", (contract,)).fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT count(*) FROM office_audit WHERE action='核验合同签章件' AND subject=?", (contract,)).fetchone()[0], 1)
+        code, _, approved = seller.request("/api/contracts/export?id=" + contract)
         self.assertEqual(code, 200)
         with ZipFile(BytesIO(approved)) as file:
             xml = file.read("word/document.xml").decode()
-            self.assertNotIn("设备销售合同（草稿）", xml)
+            self.assertIn("机柜购销合同", xml)
+            self.assertNotIn("（草稿）", xml)
             self.assertIn("按约定日期发货", xml)
 
     def test_validation_and_permissions(self):
@@ -117,11 +196,13 @@ class DirectContracts(unittest.TestCase):
         self.assertEqual(direct["status"], "待审核")
         self.assertEqual(direct["signedOn"], "")
         self.assertEqual(direct["amount"], 650)
-        visible = self.visible(seller)[direct["id"]]
-        preorder = visible.pop("preorderView")
-        self.assertEqual(preorder["node"], "待审核")
-        self.assertFalse(preorder["canGenerate"])
-        self.assertEqual(visible, {**direct, "canReview": False, "canEditTerms": False, "canSubmit": False})
+        work = self.visible(seller)[direct["id"]]["preorderView"]
+        self.assertEqual(work["node"], "待审核")
+        self.assertFalse(work["canGenerate"])
+        lines = [{"name": "柜体", "unit": "台", "quantity": 2, "unitPriceCents": 32500}]
+        self.preorder(seller, direct["id"], "enterOrderLines", 0, 422, lines=[{**lines[0], "quantity": 1}])
+        self.preorder(seller, direct["id"], "enterOrderLines", 0, lines=lines)
+        self.assertEqual(self.visible(seller)[direct["id"]]["preorderView"]["node"], "待提交审核")
 
 
 class ContractOrderLifecycle(unittest.TestCase):
@@ -130,8 +211,9 @@ class ContractOrderLifecycle(unittest.TestCase):
     login = office.OfficeAccessTests.login
     create = DirectContracts.create
     visible = DirectContracts.visible
+    preorder = DirectContracts.preorder
 
-    def test_signature_and_funding_gate_one_order_and_contract_completion(self):
+    def test_signature_and_payment_release_hold_but_require_manual_order(self):
         seller = self.login("sales-a")
         with closing(office.wb.connect(self.path)) as db, db:
             db.execute("INSERT OR IGNORE INTO office_quote_reviewers SELECT id FROM office_accounts WHERE username='sales-b'")
@@ -139,44 +221,47 @@ class ContractOrderLifecycle(unittest.TestCase):
         data = dict(customer="直签客户", project="柜体配套", amountCents=95000,
                     orderDue="2027-02-15", lines=[dict(name="柜体", unit="台", quantity=2, unitPriceCents=47500)])
         item = self.create(seller, data)["contract"]
-        self.assertNotIn("sourceOrderId", item)
         contract = item["id"]
-        self.assertTrue(contract.startswith("HT-"))
-        self.assertEqual(self.create(seller, {**data, "id": "HT-MANUAL"}, 422)["error"], "直签合同编号由系统生成。")
+        self.assertNotIn("sourceOrderId", item)
         self.assertEqual(self.create(seller, {**data, "lines": []}, 422)["error"],
                          "填写交货日期时，请至少填写一项合同明细。")
-        def action(client, step, revision, expected):
+        def action(client, step, revision, expected, **details):
             status, _, body = client.request("/api/contracts/review", route="sales-workspace",
-                data=dict(id=contract, action=step, revision=revision))
+                data=dict(id=contract, action=step, revision=revision, **details))
             self.assertEqual(status, expected, body.decode())
             return json.loads(body)
-        def stage(client, step, revision, expected=200, **details):
-            code, _, body = client.request("/api/contracts/preorder", route="sales-workspace",
-                data=dict(id=contract, action=step, revision=revision, **details))
-            self.assertEqual(code, expected, body.decode())
-            return json.loads(body)
-
-        approved = action(lead, "approve", 1, 200)["contract"]
-        self.assertNotIn("sourceOrderId", approved)
-        stage(seller, "generateOrder", 0, 409)
-        stage(seller, "attachSignature", 0, signedOn="2025-02-15",
-              file={"name":"fixture.pdf", "content":base64.b64encode(b"%PDF-1.7 fixture").decode()})
-        stage(seller, "checkSignature", 1, 403)
-        stage(lead, "checkSignature", 1)
-        stage(seller, "generateOrder", 2, 409)
-        credit = dict(amountCents=95000, validUntil="2099-02-15")
-        stage(seller, "requestCredit", 2, note="合同授信测试", **credit)
-        stage(lead, "approveCredit", 3, 403, **credit)
-        # The fixture has no personnel directory. Grant this isolated reviewer only the credit action.
-        def finance(handler, db):
-            db.staff_policy = SimpleNamespace(units={}, grants=lambda area, op, resource:
-                handler.principal.name == "sales-b" and area == "回款与开票" and op == "审批授信")
-        with patch.object(office.wb.Handler, "set_contract_staff_policy", finance):
-            stage(lead, "approveCredit", 3, **credit)
-        order = stage(seller, "generateOrder", 4)["orderId"]
-        self.assertEqual(stage(seller, "generateOrder", 4), dict(id=contract, orderId=order, reused=True))
+        self.preorder(seller, contract, "generateOrder", 0, 409)
+        file = {"name": "双方签章.pdf", "content": base64.b64encode(b"%PDF-1.4\n").decode()}
+        self.preorder(seller, contract, "attachSignature", 0, signedOn="2025-04-18", file=file)
+        self.preorder(seller, contract, "holdOrder", 1, note="等待客户通知", nextOn="2099-01-01")
+        self.assertEqual(self.visible(seller)[contract]["preorderView"]["node"], "暂缓下单")
+        action(lead, "approve", 1, 200)
+        self.preorder(lead, contract, "checkSignature", 2)
+        self.preorder(seller, contract, "setPrepayment", 3, amountCents=45000)
+        action(seller, "submit", 3, 200)
+        action(lead, "approve", 4, 200)
+        self.assertFalse(self.visible(seller)[contract]["preorderView"]["authorized"])
+        self.preorder(seller, contract, "attachSignature", 4, signedOn="2025-04-18", file=file)
+        self.preorder(lead, contract, "checkSignature", 5)
+        self.preorder(seller, contract, "requestPayment", 6, amountCents=45000, receivedOn="2025-04-18")
+        payment = self.visible(seller)[contract]["preorderView"]["payments"][0]["id"]
+        fields = dict(paymentId=payment, amountCents=45000, receivedOn="2025-04-18", reference="BANK-FIXTURE-01")
+        self.preorder(seller, contract, "confirmPayment", 7, 403, **fields)
+        def can_confirm(db, company, actor, row, contract_id, operation):
+            return getattr(actor, "username", "") == "sales-b" and operation == "确认预付款"
+        with patch.object(office.wb.contracts, "preorder_money_permission", side_effect=can_confirm):
+            self.preorder(lead, contract, "confirmPayment", 7, **fields)
+        ready = self.visible(seller)[contract]["preorderView"]
+        self.assertTrue(ready["canGenerate"])
+        self.assertIsNone(ready["hold"])
+        self.assertFalse(ready["canHold"])
+        with closing(office.wb.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM quote_sales_orders WHERE direct_contract=?", (contract,)).fetchone()[0], 0)
+        self.preorder(seller, contract, "holdOrder", 8, 409, note="等通知", nextOn="2099-01-01")
+        order = self.preorder(seller, contract, "generateOrder", 8)["orderId"]
+        self.assertEqual(self.preorder(seller, contract, "generateOrder", 8)["orderId"], order)
         self.assertRegex(order, r"^PO-\d{5}$")
-        action(lead,"approve",1,409)
+
         code, _, body = seller.request("/api/quote-flow/orders")
         self.assertEqual(code,200)
         document, = [item for item in json.loads(body)["orders"] if item["id"] == order]
@@ -187,13 +272,15 @@ class ContractOrderLifecycle(unittest.TestCase):
         self.assertEqual(document["lines"][0]["quantity"], 2)
         self.assertEqual(document["work"]["phase"], "draft")
         self.assertEqual(self.visible(seller)[contract]["relatedOrder"]["id"], order)
-        action(seller,"complete",2,409)
+        action(seller, "complete", 5, 409)
         with closing(office.wb.connect(self.path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM quote_sales_orders WHERE direct_contract=?", (contract,)).fetchone()[0],1)
             self.assertEqual(db.execute("SELECT count(*) FROM quote_sales_orders WHERE direct_contract=? AND version_id IS NULL", (contract,)).fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT json_extract(snapshot,'$.contractNumber') FROM quote_sales_orders WHERE id=?",
+                                        (order,)).fetchone()[0], contract)
             db.execute("UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.stage','closed') WHERE id=?", (order,))
         self.assertTrue(self.visible(seller)[contract]["canComplete"])
-        action(seller,"complete",2,200)
+        action(seller,"complete",5,200)
         archived = self.visible(seller)[contract]
         self.assertEqual(archived["status"],"已完成")
         self.assertEqual(archived["orderIds"],[order])

@@ -26,11 +26,13 @@ test("报价百分比按四个节点的已完成数计算", () => {
   assert.equal(api.getSalesQuoteFlow("other"), null);
 });
 
-test("批准结果变更待办类型和处理岗位", () => {
+test("审批过程保留报价业务类型并更新处理岗位", () => {
   const { api, quote } = setup();
   quote.stage = "approval";
   const waiting = api.getQuoteTask(quote, "lin");
-  assert.equal(waiting.category, "审批");
+  assert.equal(waiting.category, "报价");
+  assert.equal(waiting.activity, "approval");
+  assert.equal(api.getQuoteTask({ ...quote, intake: { kind: "inquiry" } }, "lin").category, "报价");
   assert.equal(waiting.assignee, "approval");
   quote.stage = "approved";
   const ready = api.getQuoteTask(quote, "lin");
@@ -138,7 +140,7 @@ test("待发货切到下一批，发货排期只列未发的产品和数量", ()
   assert.match(host.innerHTML, /PC-02 · 安装板 2 件/);
 
   order.shipmentAssignment = true;
-  assert.match(todo().href, /view=order-delivery&workQueue=shipment&workItem=PO-VERIFY/);
+  assert.match(todo().href, /project=PO-VERIFY&workQueue=shipment&orderTask=execution\.PC-02/);
 
   order.stage = "closed";
   order.delivery.complete = true;
@@ -181,32 +183,36 @@ test("承诺交期改期后继续提示逾期发货批次，并定位到待发�
   assert.match(row.href, /execution\.PC-04$/);
 });
 
-test("整单发完且还有开票余额时生成待办，开清后移除", () => {
+test("首批发货后等待审批，审批通过后可登记，开票完成后移除待办", () => {
   const api = vm.createContext({ URLSearchParams, formatQueueDate: value => value.slice(0, 10) });
   vm.runInContext(readFileSync(path.join(__dirname, "..", "sales-workbench/workbench-home.js"), "utf8"), api);
   const now = Date.parse("2026-12-17T12:00:00+08:00");
   const partial = {
     id: "PO-INVOICE", name: "分批发货单", owner: "owner", stage: "delivery",
-    work: { active: true, ops: ["ship", "invoice"], assignee: "sales" },
+    work: { active: true, ops: ["ship"], assignee: "sales", settlementActions: ["submitInvoiceApproval"] },
     delivery: { complete: false, shipped: 1, shipments: [{ id: "FH-01" }] },
     finance: { total: 200_000, billed: 50_000 }
   };
   const todo = order => api.salesOrderTodos({
     orders: [order], orderTasks: [], complaints: [], deliveryRisks: [], complaintVerifications: [], now
   }).find(task => task.activity === "invoice");
-  assert.equal(todo(partial), undefined);
+  assert.match(todo(partial).href, /view=dashboard&settlement=invoice$/);
+  assert.equal(todo(partial).next, "提交开票审批");
+  assert.equal(todo({ ...partial, delivery: { complete: false, shipments: [] } }), undefined);
 
-  const shipped = { ...partial, delivery: { ...partial.delivery, complete: true } };
-  assert.match(todo(shipped).href, /view=order-finance&order=PO-INVOICE$/);
-  assert.equal(todo(shipped).assignee, "sales");
-  const invoiced = { ...shipped, finance: { ...shipped.finance, billed: 200_000 } };
+  const approved = { ...partial, work: { ...partial.work, settlementActions: [], ops: ["ship", "invoice"],
+    invoiceApproval: { state: "approved" } } };
+  assert.match(todo(approved).href, /view=order-finance&order=PO-INVOICE$/);
+  assert.equal(todo(approved).assignee, "sales");
+  const invoiced = { ...approved, finance: { ...approved.finance, billed: 200_000 } };
   assert.equal(todo(invoiced), undefined);
-  assert.equal(todo({ ...shipped, work: { ...shipped.work, ops: [] } }), undefined);
-  assert.equal(todo({ ...shipped, cancelled: true }), undefined);
+  assert.equal(todo({ ...approved, work: { ...approved.work, ops: [] } }), undefined);
+  assert.equal(todo({ ...approved, cancelled: true }), undefined);
 
   const archived = {
     ...partial, stage: "closed", delivery: { complete: false, shipments: [] },
-    work: { active: false, ops: ["invoice"], assignee: "historical-sales" }
+    work: { ...approved.work, active: false, assignee: "historical-sales" }
   };
-  assert.equal(todo(archived).assignee, "owner");
+  assert.equal(todo(archived), undefined);
+  assert.equal(todo({ ...archived, work: { ...archived.work, delivered: true } }).assignee, "owner");
 });

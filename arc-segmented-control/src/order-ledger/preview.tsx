@@ -118,7 +118,7 @@ export function Preview({ context, centered, item, close, restore, open, move }:
         </header>
         <div className="ol-highlight">
           <div><span>订单金额</span><strong>{money(order.amount ?? null)}</strong></div>
-          <div data-tone={due.tone}><span>承诺交期</span>
+          <div data-tone={due.tone}><span>交货日期</span>
             <b>{order.due || due.text || "未记录"}</b>{order.due && <small>{due.text}</small>}
           </div>
         </div>

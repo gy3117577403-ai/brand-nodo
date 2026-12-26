@@ -1306,6 +1306,8 @@ def line_seed(row, number):
 
 
 def insert_draft_line(db, qid, key, seed, configuration=None):
+    created = now()
+    seed = {**seed, "createdAt": created}
     fields = initial_fields(seed) if configuration is None else checked_fields(configuration, set(), False)
     if fields["kind"] == "accessory":
         seed["standaloneAccessory"] = True
@@ -1317,7 +1319,7 @@ def insert_draft_line(db, qid, key, seed, configuration=None):
     quote_remarks.set_remark(fields, configuration or {}, {})
     db.execute(
         "INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
-        (qid, key, seed["number"], encoded(seed), encoded(fields), "draft", 0, "", now()),
+        (qid, key, seed["number"], encoded(seed), encoded(fields), "draft", 0, "", created),
     )
 
 
@@ -1350,8 +1352,10 @@ def copy_product(db, qid, line, data):
     file_ids = {file["id"]: str(uuid.uuid4()) for file in line["files"]}
     for point in fields.get("evidence", {}).values():
         point["file"] = file_ids[point["file"]]
+    created = now()
+    seed["createdAt"] = created
     db.execute("INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
-               (qid, key, seed["number"], encoded(seed), encoded(fields), "draft", 0, "", now()))
+               (qid, key, seed["number"], encoded(seed), encoded(fields), "draft", 0, "", created))
     for file in line["files"]:
         fid = file_ids[file["id"]]
         db.execute("INSERT INTO files SELECT ?,quote_id,?,?,content FROM files WHERE quote_id=? AND line_id=? AND id=?",
@@ -2245,7 +2249,7 @@ class Handler(BaseHTTPRequestHandler):
     def set_contract_staff_policy(self, db):
         employee = staff_business.binding(db, self.principal)
         need(employee == getattr(self, "bound_employee", None), "身份已变化，请刷新。", 403)
-        if employee is not None and not getattr(db, "preview_full_admin", None):
+        if employee is not None:
             db.staff_policy = staff_business.read_policy(self.server.db_path, db, self.principal, employee, COMPANY)
 
     def serve_quote_technical_costing(self, route, origin):

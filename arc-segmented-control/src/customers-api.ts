@@ -2,7 +2,7 @@ import { newRecordId } from "./record-id";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { workspaceApiOrigin } from "./selection-api";
 
-export type Contact = { id: string; name: string; role: string; phone: string; email: string; isDefault: boolean;
+export type Contact = { id: string; name: string; role: string; decisionRole?: string; phone: string; email: string; isDefault: boolean;
   needsName?: boolean; mobile?: string; department?: string; fax?: string; sourceId?: string; notes?: string; paused?: boolean };
 export type Address = { id: string; kind: "main" | "delivery" | "invoice"; label: string; address: string; isDefault: boolean;
   postalCode?: string; contactIds?: string[] };
@@ -19,7 +19,11 @@ export const accountLabel = (p:Member) => [p.name, p.number ? "工号 "+p.number
 export const memberLabel = (desk:DirectoryOptions | undefined, id?:string) =>
   id ? desk?.people.find(p=>p.id===id)?.name || "待核对" : "";
 export type Customer = {
+  retention?: import("./customer-retention").Retention;
+  activity?: import("./customer-activity").Activity;
+  cancelledOrders?: import("./customer-profile").WorkOrder[];
   id: string; code: string; ownerId: string; revision: number; name: string; alias: string; region: string;
+  legalRepresentative?: string; groupName?: string; customerGrade?: string; nextFollowupOn?: string;
   taxId: string; notes: string; status: string; priority: boolean; contacts: Contact[]; addresses: Address[];
   imported?:boolean; pendingOwner?:boolean; originalStaff?:{owner:string; assistants:string[]; coordinator:string};
   sourceCode?:string; category?:string; sourceDepartment?:string; paused?:boolean; poolTeam?:string;
@@ -31,8 +35,12 @@ export type Customer = {
   credit?: { grade?: string; limit?: number; receivable?: number; overdue?: number; terms?: string;
     paymentMethod?: string; invoiceTerms?: string; payments?: { date: string; amount: number; reference?: string }[] };
 };
+export function customerNextFollowup(customer: Customer, quoteDates: (string | null | undefined)[] = []) {
+  return customer.nextFollowupOn ?? [...quoteDates, ...(customer.activity?.records ?? []).map(record => record.next)]
+    .map(value => value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0]).filter(Boolean).sort()[0] ?? "";
+}
 export type PartySnapshot = { name: string; code: string; contact: Contact | null; addresses: Address[] };
-export const addressTypes = { main: "主体地址", delivery: "送货地址", invoice: "开票地址" };
+export const addressTypes = { main: "主体地址", delivery: "收货地址", invoice: "开票地址" };
 export const defaultContact = (c: Customer) => c.contacts.find(p => p.isDefault && !p.paused) ?? null;
 export const available = (c:Customer) => !c.paused && !c.poolTeam && !c.pendingOwner;
 export const assignedStatus = (c:Customer) => c.paused ? "已停用" : c.poolTeam ? c.requested ? "认领审批中" : "公海" : c.pendingOwner ? "待分配" : c.status || "已分配";

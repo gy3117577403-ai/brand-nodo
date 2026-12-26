@@ -8,6 +8,9 @@ import type { WorkspaceToolsOptions } from "./workspace-header";
 import "./arc/foundation.css";
 import "./arc/option-list.css";
 import "./project-scope.css";
+import { mountNativeWorkbenchTables } from "./native-workbench-tables";
+
+mountNativeWorkbenchTables();
 
 // Let the browser dismiss the select before the containing dialog or floating panel handles Escape.
 if (CSS.supports("appearance", "base-select") && CSS.supports("selector(select:open)")) {
@@ -17,12 +20,14 @@ if (CSS.supports("appearance", "base-select") && CSS.supports("selector(select:o
 }
 
 export { mountHomeWorkbench } from "./home-workbench";
+export { salesWarningSla, salesWarningThreshold } from "./sales-warning-rules";
 export { mountHomeKpis } from "./home-kpis";
-export { mountBusinessAction } from "./order-business-actions";
+export { mountBusinessAction, openDirectOrderEntry } from "./order-business-actions";
 export { mountHomePipeline } from "./home-pipeline";
 export { parseQuoteSentRange } from "./recent-quote-data";
 export { switchWorkspaceRole, decideQuoteReview } from "./supervisor-workbench";
 export { mountQuoteReport } from "./quote-report";
+export { mountDocumentTemplates } from "./document-templates";
 export { mountQuoteIntake } from "./quote-intake";
 export { mountCustomerDirectory } from "./customer-directory";
 export { mountPriceLibrary } from "./price-library";
@@ -37,7 +42,7 @@ export { appendQuoteProduct, openSelection, saveQuoteOutput } from "./selection-
 export { productDiscountType } from "./quote-product-discount";
 export { quoteComponentPricing, quoteDeliveredUnitCents, quotePriceAuditTable } from "./quote-price-audit";
 export { confirmedOrderDay } from "./home-order-data";
-export { listQuoteVersions, readQuoteVersion, listSalesOrders, importSalesOrders } from "./quote-flow-api";
+export { listQuoteVersions, readQuoteVersion, listSalesOrders, importSalesOrders, quoteConfirmedForOrder } from "./quote-flow-api";
 export { rememberQuoteCode } from "./quote-intake-store";
 export {
   checkQuoteDraftDeletion, deletedQuoteDrafts, deleteQuoteDraft,
@@ -54,9 +59,11 @@ export function mountHomeCreateButton(host: HTMLElement, label: string, onOpen: 
 
 export function mountComplaintTrigger(host: HTMLElement, onOpen: () => void) {
   const root = createRoot(host);
-  return (disabled: boolean) => root.render(
-    <WorkspaceCreateButton label="登记客诉" dialogId="ow-dialog" disabled={disabled} onOpen={onOpen} />
-  );
+  return (disabledReason: string) => {
+    host.title = disabledReason;
+    root.render(<WorkspaceCreateButton label="登记客诉" dialogId="ow-dialog"
+      disabled={Boolean(disabledReason)} disabledReason={disabledReason} onOpen={onOpen} />);
+  };
 }
 
 interface ScopeOption {

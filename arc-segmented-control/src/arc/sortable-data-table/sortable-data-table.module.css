@@ -28,7 +28,7 @@
 .sortHint, .sortArrow { position: absolute; inset: 0; display: grid; place-items: center; }
 .sortHint { color: var(--text-muted); opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
 .sortArrow { color: var(--foreground); }
-.sortButton:focus-visible .sortHint { opacity: .6; }
+.sortButton:focus-visible .sortHint, .sortHint[data-persistent] { opacity: .6; }
 .table th[data-sorted] .sortHint { opacity: 0; }
 
 .selectCell { width: 44px; }

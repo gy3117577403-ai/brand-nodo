@@ -4,9 +4,10 @@ import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Select } from "./arc/select/select";
 import { QuoteSelectionScreen } from "./quote-selection";
+import { customerTemplateAccept, readTemplateFile, useCustomerTemplates } from "./customer-template-api";
 import {
-  convertQuoteToSalesOrder, formatQuoteTime, generateQuoteContract, quoteChannelLabels, quoteInputTime,
-  quoteOutcomeLabels, quoteTimeInput, readQuoteVersion, registerQuoteDispatch, saveQuoteFollowup,
+  convertQuoteToSalesOrder, formatQuoteTime, generateQuoteContract, quoteChannelLabels, quoteConfirmedForOrder, quoteInputTime,
+  quoteOutcomeLabels, quoteTimeInput, readQuoteVersion, registerQuoteDispatch, saveQuoteFollowup, sentQuoteFilterStatuses,
   type QuoteDispatch, type QuoteFollowup, type QuoteVersion, type QuoteVersionSummary,
 } from "./quote-flow-api";
 import "./quote-flow.css";
@@ -20,6 +21,7 @@ interface QuoteFlowOptions {
   version: QuoteVersionSummary;
   previewRecord?: QuoteVersion;
   readOnly?: boolean;
+  allowLinkedOrderContract?: boolean;
   allowSimulation?: boolean;
   versions: { label: string; href: string; current: boolean }[];
   focusFollowup: boolean;
@@ -30,9 +32,15 @@ interface QuoteFlowOptions {
   onDestination: (kind: "contract" | "order", id: string) => void;
 }
 
-const outcomeOptions = Object.entries({ ...quoteOutcomeLabels, won: "客户确认", lost: "报价失败" })
-  .map(([value, label]) => ({ value, label }));
-const unsentOptions = [{ value: "dispatch", label: "登记报价发出" }, ...outcomeOptions];
+const followupLabels = {
+  ...quoteOutcomeLabels,
+  other: sentQuoteFilterStatuses.waiting,
+  won: "客户确认",
+  lost: "输单",
+};
+const feedbackOutcomes = (["other", "drawing_change", "negotiating", "won", "lost", "hold"] as const)
+  .map(value => ({ value, label: followupLabels[value] }));
+const dispatchOption = { value: "dispatch", label: "登记报价发出" };
 const actualChannels = Object.entries(quoteChannelLabels).filter(([value]) => value !== "wecom")
   .map(([value, label]) => ({ value, label }));
 const simulationKey = (id: string) => "nodo.quote.wecom-simulation." + id;
@@ -78,7 +86,7 @@ function QuoteHistory({ detail, preview }: { detail: QuoteVersion; preview: bool
     {detail.followups.length ? <ol aria-label="本版沟通记录" role="list">
       {detail.followups.map(item => <li key={item.id}>
         <div className="quote-flow-log-heading">
-          <strong>{outcomeOptions.find(option => option.value === item.outcome)?.label}</strong>
+          <strong>{followupLabels[item.outcome]}</strong>
           <time dateTime={item.recordedAt}>{formatQuoteTime(item.recordedAt)}</time>
         </div>
         {item.lineId && <p>{detail.lines.find(line => line.lineId === item.lineId)?.name}</p>}
@@ -89,7 +97,8 @@ function QuoteHistory({ detail, preview }: { detail: QuoteVersion; preview: bool
 }
 
 function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmount, onChanged, onActions,
-  onDestination, onSimulateDispatch, allowSimulation = false, readOnly = false }: QuoteFlowOptions) {
+  onDestination, onSimulateDispatch, allowSimulation = false, readOnly = false,
+  allowLinkedOrderContract = false }: QuoteFlowOptions) {
   const [detail, setDetail] = useState<QuoteVersion | null>(null);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -98,6 +107,8 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
   const [orderOpen, setOrderOpen] = useState(false);
   const [contractOpen, setContractOpen] = useState(false);
   const [contractTemplate, setContractTemplate] = useState<"company" | "customer">("company");
+  const [templateSource, setTemplateSource] = useState("local");
+  const archivedTemplates = useCustomerTemplates(contractOpen && contractTemplate === "customer" ? detail?.customerId : undefined);
   const [outcome, setOutcome] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempt, retry] = useState(0);
@@ -108,7 +119,14 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
   const simulateOnly = Boolean(detail && allowSimulation && !detail.dispatch);
   const dispatchOnly = outcome === "dispatch";
   const needsActualDispatch = Boolean(detail && !demonstration && (!detail.dispatch || detail.simulation));
-  const customerConfirmed = Boolean(detail?.dispatch && !detail.simulation && detail.versionOutcome === "won" && !demonstration);
+  const customerConfirmed = !demonstration && quoteConfirmedForOrder(detail);
+  const canUseContract = !readOnly || allowLinkedOrderContract;
+  const restoreOutcome = detail?.customerOutcome === "lost" ? "reopen" : detail?.customerHold ? "resume" : "";
+  const wholeQuote = ["won", "lost", "hold", "resume", "reopen"].includes(outcome);
+  const availableOutcomes = feedbackOutcomes.filter(({ value }) =>
+    value !== "hold" || (!demonstration && !detail?.salesOrderId));
+  const feedbackOptions = restoreOutcome ? [{ value: restoreOutcome, label: followupLabels[restoreOutcome] }]
+    : needsActualDispatch ? [dispatchOption, ...availableOutcomes] : availableOutcomes;
 
   useEffect(() => {
     active.current = true;
@@ -131,31 +149,32 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
   }, [version.id, previewRecord, attempt, allowSimulation, readOnly]);
 
   useEffect(() => {
-    if (!detail || readOnly || busy) {
+    if (!detail || busy) {
       onActions();
       return;
     }
     onActions({
-      dispatch: !detail.dispatch && allowSimulation ? simulateDispatch : undefined,
-      followup: (!demonstration || allowSimulation) && !detail.contractId ? () => {
+      dispatch: !readOnly && !detail.dispatch && allowSimulation ? simulateDispatch : undefined,
+      followup: !readOnly && (!demonstration || allowSimulation) && !detail.contractId ? () => {
         setError("");
-        setOutcome(needsActualDispatch ? "dispatch" : "");
+        setOutcome(restoreOutcome || (needsActualDispatch ? "dispatch" : ""));
         setFollowupOpen(true);
       } : undefined,
-      contract: detail.contractId
+      contract: !canUseContract ? undefined : detail.contractId
         ? () => onDestination("contract", detail.contractId!)
         : customerConfirmed ? () => {
           setContractTemplate("company");
+          setTemplateSource("local");
           setError("");
           setContractOpen(true);
         } : undefined,
-      order: customerConfirmed ? () => {
+      order: !readOnly && customerConfirmed ? () => {
         setError("");
         setOrderOpen(true);
       } : undefined
     });
     return () => onActions();
-  }, [detail, busy, readOnly, allowSimulation, demonstration, needsActualDispatch, customerConfirmed]);
+  }, [detail, busy, readOnly, allowSimulation, demonstration, needsActualDispatch, customerConfirmed, canUseContract, restoreOutcome]);
 
   async function update<T>(action: () => Promise<T>, onSaved: (saved: T) => void) {
     if (pending.current) return;
@@ -220,7 +239,8 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
       return;
     }
     const note = String(fields.get("note") ?? "").trim();
-    if (!note) {
+    const reason = String(fields.get("reason") ?? "");
+    if (!note && !reason) {
       setError("请填写客户反馈。");
       return;
     }
@@ -230,7 +250,7 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
     const payload = {
       id: feedbackId.current, previousId: detail.nextFollowup?.id ?? null,
       outcome: outcome as QuoteFollowup["outcome"],
-      note,
+      note, reason,
       lineId: line === "all" || !line ? null : line,
       nextAt: next ? quoteInputTime(next) : null,
     };
@@ -241,26 +261,19 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
         ...detail, followups: [entry, ...detail.followups], nextFollowup: entry,
         versionOutcome: entry.outcome === "won" || entry.outcome === "lost" ? entry.outcome : detail.versionOutcome
       });
-    }, outcome === "won" ? "客户确认已登记。" : "客户反馈已登记。");
+    }, outcome === "won" ? "客户确认已登记。" : restoreOutcome ? "已恢复跟进。" : "客户反馈已登记。");
   }
 
   function generateContract(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!customerConfirmed || readOnly) return;
+    if (!customerConfirmed || !canUseContract) return;
     const selected = new FormData(event.currentTarget).get("customerTemplate");
     void update(async () => {
       if (contractTemplate === "company") return generateQuoteContract(version.id, { template: "company" });
-      if (!(selected instanceof File) || !/\.(pdf|docx|xlsx)$/i.test(selected.name) || !selected.size) {
-        throw new Error("请选择 Word、Excel 或 PDF 格式的客户合同模板。");
+      if (templateSource !== "local") {
+        return generateQuoteContract(version.id, { template: "customer", customerTemplateId: templateSource });
       }
-      if (selected.size > 10 * 1024 * 1024) throw new Error("客户模板文件须在 10 MB 以内。");
-      const content = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
-        reader.onerror = () => reject(new Error("无法读取客户合同模板，请重新选择。"));
-        reader.readAsDataURL(selected);
-      });
-      return generateQuoteContract(version.id, { template: "customer", customerTemplate: { name: selected.name, content } });
+      return generateQuoteContract(version.id, { template: "customer", customerTemplate: await readTemplateFile(selected) });
     }, saved => {
       setDetail(saved);
       onChanged(saved);
@@ -301,12 +314,12 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
       {error && !followupOpen && !orderOpen && !contractOpen ? error : status}
     </p>
     {detail && <Dialog open={followupOpen} onOpenChange={open => { if (!busy) setFollowupOpen(open); }}>
-      <DialogContent className="arc-workbench-theme sel-dialog" title="报价跟进"
+      <DialogContent className="arc-workbench-theme sel-dialog" title={restoreOutcome ? "恢复跟进" : "报价跟进"}
         description={detail.code + " · " + detail.version + (demonstration ? " · 本地演示" : "")}>
         <form className="quote-flow-form" onSubmit={followup}>
           {simulateOnly ? <p className="quote-flow-empty">通过企业微信模拟发出这版报价单，记录仅保存在当前浏览器会话中。</p> : <>
             <Select label="跟进事项" name="outcome" placeholder="选择客户反馈" value={outcome}
-              options={needsActualDispatch ? unsentOptions : outcomeOptions} disabled={busy}
+              options={feedbackOptions} disabled={busy}
               onValueChange={value => { setOutcome(value); setError(""); }} />
             {needsActualDispatch && <>
               <p className="quote-flow-empty">请补充这版报价的实际发出信息。</p>
@@ -321,14 +334,21 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
               </label>
             </>}
             {!dispatchOnly && <>
-              {outcome === "won" || outcome === "lost" ? <span className="quote-flow-field">关联明细<strong>整版报价</strong></span> :
+              {wholeQuote ? <span className="quote-flow-field">关联明细<strong>整版报价</strong></span> :
                 <Select label="关联明细" name="lineId" defaultValue="all" disabled={busy}
                   options={[{ value: "all", label: "整版报价" }, ...detail.lines.map(line => ({ value: line.lineId, label: line.name }))]} />}
               <label className="quote-flow-field">
-                {outcome === "lost" ? "失败原因" : "沟通记录"}
-                <textarea name="note" required rows={3} maxLength={2000} disabled={busy} />
+                {restoreOutcome ? "恢复原因" : "沟通记录"}
+                <textarea name="note" required={outcome !== "hold" && outcome !== "lost"} rows={3} maxLength={1950} disabled={busy} />
               </label>
-              {outcome !== "won" && outcome !== "lost" && <label className="quote-flow-field">
+              {(outcome === "lost" || outcome === "hold") && <label className="quote-flow-field">
+                {outcome === "lost" ? "输单原因" : "搁置原因"}
+                <select name="reason" required disabled={busy}><option value="">请选择</option>
+                  {(outcome === "lost" ? ["价格偏高", "交期不满足", "技术不符", "竞品低价", "客户预算取消", "无回应", "其他"]
+                    : ["价格", "交期", "技术不符", "竞争对手", "无预算", "联系不上"]).map(value => <option key={value}>{value}</option>)}
+                </select>
+              </label>}
+              {!wholeQuote && <label className="quote-flow-field">
                 下次跟进时间（北京时间）
                 <input type="datetime-local" name="nextAt" defaultValue={detail.nextFollowup?.nextAt ? quoteTimeInput(detail.nextFollowup.nextAt) : ""}
                   disabled={busy} />
@@ -340,7 +360,7 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
             <Button type="button" variant="secondary" disabled={busy} onClick={() => setFollowupOpen(false)}>取消</Button>
             <Button type="submit" variant="primary" disabled={busy || (!simulateOnly && !outcome)}>
               {busy ? "正在保存…" : simulateOnly ? "模拟发出报价" : dispatchOnly ? "登记发出"
-                : outcome === "won" ? "登记客户确认" : "保存反馈"}
+                : outcome === "won" ? "登记客户确认" : restoreOutcome ? "恢复跟进" : "保存反馈"}
             </Button>
           </div>
         </form>
@@ -353,11 +373,21 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
           <Select label="合同模板" value={contractTemplate} disabled={busy}
             options={[{ value: "company", label: "公司模板" }, { value: "customer", label: "客户模板" }]}
             onValueChange={value => { setContractTemplate(value === "customer" ? "customer" : "company"); setError(""); }} />
-          {contractTemplate === "customer" && <label className="quote-flow-field">
-            客户模板原件
-            <input type="file" name="customerTemplate" accept=".docx,.xlsx,.pdf" required disabled={busy} />
-            <span className="quote-flow-empty">支持 DOCX、XLSX 或 PDF，限 10 MB</span>
-          </label>}
+          {contractTemplate === "customer" && <>
+            {archivedTemplates.templates.length > 0 && <Select label="客户模板来源" value={templateSource} disabled={busy}
+              options={[{ value: "local", label: "上传本地模板" },
+                ...archivedTemplates.templates.map(item => ({
+                  value: item.id, label: item.name + " · " + formatQuoteTime(item.uploadedAt),
+                }))]}
+              onValueChange={value => { setTemplateSource(value); setError(""); }} />}
+            {archivedTemplates.loading && <p className="quote-flow-empty" role="status">正在读取客户合同模板…</p>}
+            {archivedTemplates.error && <p role="alert">{archivedTemplates.error}</p>}
+            {templateSource === "local" && <label className="quote-flow-field">
+              客户模板原件
+              <input type="file" name="customerTemplate" accept={customerTemplateAccept} required disabled={busy} />
+              <span className="quote-flow-empty">支持 DOCX、XLSX 或 PDF，限 10 MB</span>
+            </label>}
+          </>}
           {contractTemplate === "company" && <p className="quote-flow-empty">使用京能通用销售合同模板，按本版报价生成合同草稿。</p>}
           {error && <p role="alert">{error}</p>}
           <div className="sel-dialog-actions">
@@ -368,14 +398,14 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
       </DialogContent>
     </Dialog>}
     {detail && <Dialog open={orderOpen} onOpenChange={open => { if (!busy) setOrderOpen(open); }}>
-      <DialogContent className="arc-workbench-theme sel-dialog" title="转为销售订单"
+      <DialogContent className="arc-workbench-theme sel-dialog" title="生成销售订单"
         description={detail.code + " · " + detail.version + "。确认转单后，系统自动生成订单编号。"}>
         <form className="quote-flow-form" onSubmit={convertOrder}>
           <div className="quote-flow-fields">
             <label className="quote-flow-field">订单确认时间（北京时间）
               <input name="confirmedOn" type="datetime-local" step="1" required disabled={busy} />
             </label>
-            <label className="quote-flow-field">承诺交期
+            <label className="quote-flow-field">交货日期
               <input name="due" type="date" required disabled={busy} />
             </label>
           </div>

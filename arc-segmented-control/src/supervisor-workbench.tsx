@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Badge from "./arc/badge/badge";
@@ -197,7 +198,7 @@ function SupervisorWorkbench({ salesOrders, productionOrders, contracts, people,
       </header>
       {notice && <p className="supervisor-message" role="status">{notice}</p>}
       {error && <p className="supervisor-message" role="alert">{error} <Button variant="secondary" onClick={() => void load()}>重试</Button></p>}
-      {visible.length ? <div className="supervisor-table-wrap"><table className="supervisor-table">
+      {visible.length ? <div className="supervisor-table-wrap"><WorkbenchTable className="supervisor-table">
         <thead><tr><th>报价编号</th><th>客户 / 项目</th><th>销售</th><th>{queue === "approval" ? "提交时间" : "退回时间"}</th>
           <th>{queue === "approval" ? "报价金额" : "退回意见"}</th><th>状态</th>{queue === "approval" && <th>操作</th>}</tr></thead>
         <tbody>{visible.map(item => <tr key={item.id}>
@@ -208,7 +209,7 @@ function SupervisorWorkbench({ salesOrders, productionOrders, contracts, people,
           <td><Badge tone={queue === "approval" ? "neutral" : "warning"}>{queue === "approval" ? "待审批" : "待修改"}</Badge></td>
           {queue === "approval" && <td><Button variant="secondary" onClick={() => openPanel({ kind: "review", id: item.id })}>审核</Button></td>}
         </tr>)}</tbody>
-      </table></div> : !error && <p className="supervisor-empty">{team ? (queue === "approval" ? "暂无待审批报价" : "暂无退回待修改报价") : "正在读取审批队列…"}</p>}
+      </WorkbenchTable></div> : !error && <p className="supervisor-empty">{team ? (queue === "approval" ? "暂无待审批报价" : "暂无退回待修改报价") : "正在读取审批队列…"}</p>}
     </section>
     <div className="supervisor-insights">
       <HomeQuoteFunnel key={owner} quotes={published} now={now} unavailable={!team} orders={orders} contracts={contracts}

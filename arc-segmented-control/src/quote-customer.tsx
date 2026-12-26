@@ -7,7 +7,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { CustomerEditor } from "./customer-editor";
 import { defaultContact, moveCustomers, newCustomer, normalizedName, notifyChanges, quotable, readCustomer,
   request, searchTerms, useCustomers, type Customer, type CustomerRef } from "./customers-api";
-import { asSalesDraft, forgetQuoteDraft, saveIntake, updateIntakeParty, type LinkedParty } from "./quote-intake-store";
+import { asSalesDraft, forgetQuoteDraft, saveIntake, updateIntakeParty, type InquiryType, type LinkedParty } from "./quote-intake-store";
 import type { IntakeOptions, Session } from "./quote-intake";
 import "./quote-customer.css";
 
@@ -137,6 +137,10 @@ function useSearchHighlight(name: string) {
 export function QuickQuoteIntake({open, session, options, close}: {
   open:boolean; session:Session; options:IntakeOptions; close:()=>void;
 }) {
+  const origin = session.opportunity;
+  const [inquiryType, setInquiryType] = useState<InquiryType>(origin?.tender ? "投标" : "常规");
+  const [bidDeadline, setBidDeadline] = useState(origin?.tender?.deadline ?? "");
+  const [bidOpening, setBidOpening] = useState(origin?.tender?.opening ?? "");
   const [name,setName]=useState(session.customer?.name ?? session.customerName ?? "");
   const [picked,setPicked]=useState(session.customer?.id ?? "");
   const [staged,setStaged]=useState<Prepared>();
@@ -176,13 +180,15 @@ export function QuickQuoteIntake({open, session, options, close}: {
   const ready=directory.loaded && !!suggest && !loadError;
   const found=useMemo(()=>searchCustomers(directory.items,suggest?.recent??[],name),[directory.items,suggest,name]);
   const key=compact(name);
-  const exactCode=key ? found.filter(c=>c.sourceCode && compact(c.sourceCode)===key) : [];
-  const exact=exactCode.length ? exactCode : found.filter(c=>compact(c.name)===key);
-  const removed=key && !exact.length ? suggest?.removed.find(c=>compact(c.name)===key) : undefined;
+  const exactId=key ? found.find(c=>compact(c.code)===key) : undefined;
+  const legacyMatches=key && !exactId ? found.filter(c=>c.sourceCode && compact(c.sourceCode)===key) : [];
+  const exact=exactId ? [exactId] : legacyMatches.length ? legacyMatches : found.filter(c=>compact(c.name)===key);
+  const removed=key && !exact.length ? suggest?.removed.find(c=>compact(c.code)===key || compact(c.name)===key) : undefined;
   const match=staged?.record ?? (picked ? directory.items.find(c=>c.id===picked) : exact.length===1 ? exact[0] : undefined);
   const chosen=match ? contact ?? firstContact(match)?.id ?? "" : "";
   const contacts=match?.contacts.filter(p=>!p.paused) ?? [];
-  const blocked=!!(match && !quotable(match)) || !!(picked&&!match) || !!(!match&&exact.length>1) || !!removed;
+  const wrongLeadCustomer = Boolean(origin && normalizedName(match?.name ?? name) !== normalizedName(session.customerName ?? ""));
+  const blocked=wrongLeadCustomer || !!(match && !quotable(match)) || !!(picked&&!match) || !!(!match&&exact.length>1) || !!removed;
   const draftName=name.trim();
   const creating=!!draftName&&ready&&!blocked&&!match?.revision;
   const ambiguous=creating && found.length>0 && !staged && !explicitNew;
@@ -191,7 +197,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
     const main=firstContact(c);
     const detail=c.paused ? "已停用" : c.poolTeam ? "公海" : c.pendingOwner ? "待分配" : c.ownerName;
     const person=key&&c.contacts.find(p=>!p.paused&&[p.name,p.phone,p.mobile].some(v=>v&&compact(v).includes(key)));
-    return {value:"customer-"+c.id, label:[c.name,c.sourceCode,person?person.name:main?.name,detail].filter(Boolean).join(" · "),
+    return {value:"customer-"+c.id, label:[c.name,c.code,person?person.name:main?.name,detail].filter(Boolean).join(" · "),
       keywords:[name], disabled:!quotable(c)};
   });
   if (creating && !staged) entries.push({value:"new-"+fresh.id,label:"＋ 新建客户「"+draftName+"」",keywords:[name],disabled:false});
@@ -227,13 +233,20 @@ export function QuickQuoteIntake({open, session, options, close}: {
     if(locked.current || blocked || ambiguous || !ready || editing)return;
     if(!draftName){setError("请输入客户名称。");input.current?.focus();return;}
     if (chosen && !activeContact) {setError("联系人已变更，请重新选择。");return;}
+    if (inquiryType === "投标" && (!bidDeadline || !bidOpening || bidOpening < bidDeadline)) {
+      setError(!bidDeadline || !bidOpening ? "请填写截标时间和开标时间。" : "开标时间不能早于截标时间。");
+      return;
+    }
     locked.current=true;setSaving(true);setError("");
     try {
       const c=match ?? {...fresh,name:draftName};
       const draft=await saveIntake({
         requestId:session.id,kind:"quote",ownerId:options.ownerId,companyId:options.companyId,
         owner:options.owner,company:options.company,customer:c.name,pendingLink:true,
-        project:null,source:"",due:"",lines:[]
+        inquiryType, bid: inquiryType === "投标" ? { deadline: bidDeadline, opening: bidOpening } : undefined,
+        originOpportunityId: origin?.id,
+        project: origin ? { id: origin.id, name: origin.project, customer: c.name } : null,
+        source: origin?.tender?.url ? "招投标网站" : origin ? "商机线索" : "", due:"",lines:[]
       });
       reserved.current=true;
       const sync=await syncParty(options,session.id,asSalesDraft(draft).id,c,chosen,!!staged,!!staged?.confirmed,true);
@@ -272,7 +285,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
           }}>
           {backup.notice}
           <div className="quote-customer-search" ref={spacer}>
-            <Combobox ref={input} id="quote-customer" label="客户名称" placeholder="搜索名称、简称、客户编码或联系人，也可输入新客户" value={name}
+            <Combobox ref={input} id="quote-customer" label="客户名称" placeholder="搜索名称、简称、客户 ID 或联系人，也可输入新客户" value={name}
               autoComplete="off" maxLength={500} required disabled={saving} allowCustomValue
               onKeyDownCapture={e=>{if(e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)e.stopPropagation();}}
               aria-invalid={!!error} options={entries} onValueChange={change}
@@ -280,16 +293,16 @@ export function QuickQuoteIntake({open, session, options, close}: {
           </div>
           {notice && <p role="alert" className="intake-error">{notice} <button type="button" className="customer-text-button"
             onClick={()=>{void directory.reload();retry(v=>v+1);}}>重新读取</button></p>}
-          {ready && removed && <div className="quote-link-summary"><span>回收站有同名客户</span>
+          {ready && removed && <div className="quote-link-summary"><span>回收站有匹配的客户</span>
             <button type="button" className="customer-text-button" onClick={()=>void restore(removed)} disabled={saving}>
               {confirmRestore?"确认恢复原档案":"恢复并选用"}</button></div>}
-          {ready && blocked && !removed && <p className="intake-error" role="alert">{match?.paused?"客户已停用，无法新建报价。":
+          {ready && blocked && !removed && <p className="intake-error" role="alert">{wrongLeadCustomer ? "请选择与商机名称相同的客户。" : match?.paused?"客户已停用，无法新建报价。":
             match?.poolTeam?"请先完成公海认领。":picked?"档案已变化，请重新选择。":"有多家同名客户，请选择对应的档案。"}</p>}
           {ready && !blocked && draftName && <>
             <div className="quote-link-summary">
               {ambiguous?<button type="button" className="customer-text-button quote-use-name" title={draftName} onClick={()=>setExplicitNew(true)}>
                 <Plus size={15}/><span>使用「{draftName}」新建</span></button>:<div><strong>{creating?<Plus size={15}/>:<Check size={15}/>}
-                {creating?"创建草稿时同步新客户":match?.sourceCode?"客户编码 "+match.sourceCode:"已选客户"}</strong>
+                {creating?"创建草稿时同步新客户":match?.code?"客户 ID "+match.code:"已选客户"}</strong>
                 {match?.pendingOwner?<small>待分配 · 提交前请先分配负责人</small>:
                   match?.ownerName?<small>客户负责人 {match.ownerName}</small>:null}
                 {staged && !creating && <small>已补充资料，创建草稿时同步</small>}</div>}
@@ -302,6 +315,23 @@ export function QuickQuoteIntake({open, session, options, close}: {
               </select>
             </label>}
           </>}
+          {origin && <div className="quote-link-summary"><span>来源商机</span><strong>{origin.project}</strong></div>}
+          <label className="quote-pick-contact">报价类型
+            <select value={inquiryType} disabled={saving || Boolean(origin?.tender)}
+              onChange={event => setInquiryType(event.target.value === "投标" ? "投标" : "常规")}>
+              <option>常规</option><option>投标</option>
+            </select>
+          </label>
+          {inquiryType === "投标" && <div className="quick-quote-bid-dates">
+            <label className="quote-pick-contact">截标时间（北京时间）
+              <input type="datetime-local" value={bidDeadline} required disabled={saving}
+                onChange={event => setBidDeadline(event.target.value)} />
+            </label>
+            <label className="quote-pick-contact">开标时间（北京时间）
+              <input type="datetime-local" value={bidOpening} min={bidDeadline} required disabled={saving}
+                onChange={event => setBidOpening(event.target.value)} />
+            </label>
+          </div>}
           {error&&<p className="intake-error" role="alert">{error}</p>}
           <div className="quick-quote-actions">
             <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={cancel}>取消</Button>

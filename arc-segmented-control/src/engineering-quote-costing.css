@@ -9,8 +9,7 @@
   gap: var(--space-3);
   margin-bottom: var(--space-4);
 }
-.quote-tech-costing-heading a { color: var(--operation-ink); }
-.quote-tech-costing h1 { margin: 0; font-size: var(--text-lg); }
+.quote-tech-costing-heading h1 { margin: 0; font: inherit; }
 .quote-tech-costing h2 { margin: 0 0 var(--space-3); font-size: var(--text-sm); }
 .quote-tech-costing small, .quote-tech-costing-heading > span { color: var(--text-muted); }
 .quote-tech-costing-grid {
@@ -41,31 +40,21 @@
 .quote-tech-costing-drawing .sel-viewer {
   height: min(70dvh, 720px);
   min-height: 320px;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
 }
 .quote-tech-costing-list { min-width: 0; padding: var(--space-3); }
-.quote-tech-costing-table-scroll { overflow-x: auto; }
-.quote-tech-costing-table { width: 100%; border-spacing: 0; text-align: start; font-size: var(--text-sm); }
-.quote-tech-costing-table :is(th, td) {
-  min-width: 6.5rem;
-  padding: var(--space-2);
-  border-bottom: 1px solid var(--border);
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-.quote-tech-costing-table th:first-child {
-  position: sticky;
-  inset-inline-start: 0;
-  z-index: 1;
-  background: var(--surface);
-}
-.quote-tech-costing-table thead th { background: var(--surface-muted); }
-.quote-tech-costing-table thead th:first-child { background: var(--surface-muted); }
-.quote-tech-costing-table th small { display: block; font-weight: normal; }
-.quote-tech-costing-table input {
+.quote-tech-costing-entries { display: grid; gap: var(--space-3); }
+.quote-tech-costing-entry { border: 1px solid var(--border); border-radius: var(--radius-control); padding: var(--space-3); }
+.quote-tech-costing-entry h3 { margin: 0; font-size: var(--text-sm); }
+.quote-tech-costing-entry p { margin: var(--space-1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.quote-tech-costing-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); gap: var(--space-3); margin-top: var(--space-3); }
+.quote-tech-costing-fields label { display: grid; align-content: start; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.quote-tech-costing-fields small { font-weight: normal; }
+.quote-tech-costing-fields input {
   box-sizing: border-box;
   width: 100%;
-  padding: var(--space-1) var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);

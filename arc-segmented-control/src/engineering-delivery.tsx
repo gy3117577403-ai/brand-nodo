@@ -1,4 +1,5 @@
 import {parameter} from "./assembly-mass";
+import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, CircleAlert, Download, FileText, LocateFixed, Search, X } from "lucide-react";
 import { Button } from "./arc/button/button";
@@ -126,7 +127,7 @@ export function MaterialTable({actions,downloads,initial}:{actions:DeliveryActio
     {cost&&<p className="ae-bill-hint">仅交接本版用量。核算岗另核业务价，AE 暂不计算整柜金额。</p>}
     {warn&&data.issues.filter(i=>!i.no).map(i=><p className="ae-bill-hint" key={i.text}>{i.text}</p>)}
     <div className="ae-bill-content">
-      <div className="ae-table-scroll"><table><thead><tr><th>序号</th><th>名称 / 编码</th><th>规格 / 材料</th>
+      <div className="ae-table-scroll"><WorkbenchTable><thead><tr><th>序号</th><th>名称 / 编码</th><th>规格 / 材料</th>
         <th>{cost?"核算方式":warn?"核对事项":"来源"}</th><th>单台</th><th>合计</th><th>图纸</th></tr></thead>
       <tbody>{visible.map(r=>{
         const doc=direct(r,sheets),check=data.issues.filter(i=>i.no===r.no);
@@ -139,7 +140,7 @@ export function MaterialTable({actions,downloads,initial}:{actions:DeliveryActio
           <td>{r.per}</td><td>{r.total} {r.unit}</td>
           <td>{doc?<button type="button" title={doc.name} aria-label={"查看"+r.name+"图纸"}
               onClick={e=>{e.stopPropagation();open(doc.key,r.no)}}><FileText size={16}/></button>:"—"}</td>
-        </tr>})}</tbody></table>
+        </tr>})}</tbody></WorkbenchTable>
         {!visible.length&&<p className="ae-bill-hint">{query?"未找到匹配项":warn?"没有待核物料":"本版暂无此类物料"}</p>}
       </div>
       {selected&&<Details key={selected.no} actions={actions} row={selected}/>}
