@@ -14,7 +14,7 @@ import {
 
 import { pricing, rateModes, type Pricing } from "./standard-config";
 
-type Draft = Omit<PriceChange, "details"> & Required<PriceChange["details"]> & { pricing: Pricing; confirmUnit: boolean };
+type Draft = Omit<PriceChange, "details"> & Required<PriceChange["details"]> & { salesPrice: string; pricing: Pricing; confirmUnit: boolean };
 type Outcome = { saved: PriceRecord } | { archived: string };
 type EditIssue = { message: string; field?: "price" | "note" };
 type ModelPriceView = { editing: boolean; onEdit: () => void; recent: ReactNode };
@@ -40,6 +40,7 @@ function initialDraft(kind: PriceKind, item?: PriceRecord): Draft {
     thicknessMm: item?.thicknessMm ?? "",
     unit: item?.unit ?? "",
     effectiveFrom: item?.effectiveFrom ?? dateText(new Date()),
+    salesPrice: item?.salesPrice ?? "",
     price: item?.price ?? "",
     basis: item?.basis ?? (kind === "coating" || kind === "sheet" ? "参考价" : "业务价"),
     note: item?.note ?? "",
@@ -105,6 +106,8 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
     if (key === "pricing" && (value === "metre") !== (draft.pricing === "metre")) {
       next.price = ""; next.confirmUnit = false;
     }
+    if ((key === "specification" && value !== draft.specification) ||
+        (key === "pricing" && (value === "metre") !== (draft.pricing === "metre"))) next.salesPrice = "";
     const dirty = (Object.keys(initial) as (keyof Draft)[]).some((field) => initial[field] !== next[field]);
     setDraft(dirty ? next : initial);
     onDirty(dirty);
@@ -141,7 +144,8 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
 
   function save() {
     return run("save", async () => {
-      const { price, basis, note, ...details } = draft;
+      const { price, basis, note, salesPrice, ...rest } = draft;
+      const details = model ? { ...rest, salesPrice: salesPrice.trim() } : rest;
       if (kind === "coating") {
         return { saved: await savePrice(kind, { price: price.trim(), details: { specification: draft.specification } }, item) };
       }
@@ -166,7 +170,8 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
   const rateUnit = kind === "sheet" ? "kg" : kind === "coating" ? "㎡" : draft.unit.trim();
   const switching = model && (draft.pricing === "metre") !== (item?.measure === "metre");
   const unit = model ? (draft.pricing === "metre" ? "米" : item?.pieceUnit || (item?.measure === "metre" ? "件" : item?.unit)) : rateUnit;
-  const priceLabel = (kind === "coating" ? "喷涂参考单价" : "单价") + (unit ? "（元/" + unit + "）" : "（元）");
+  const unitLabel = kind === "auxiliary" ? "进价" : kind === "accessory" ? "单位成本" : "单价";
+  const priceLabel = (kind === "coating" ? "喷涂参考单价" : unitLabel) + (unit ? "（元/" + unit + "）" : "（元）");
   const priceField = field("price", priceLabel, 15, true);
   const date = draft.effectiveFrom ? new Date(draft.effectiveFrom + "T00:00:00") : undefined;
   const terms = <>
@@ -205,12 +210,18 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
       <div className="price-model-price">
         <motion.div key={editing ? "edit-amount" : "amount-" + item.revision} className="price-amount-slot"
           {...enter}>
-          {editing ? priceField : <><span className="price-facts-label">核算单价</span><UnitPrice item={item} /></>}
+          {editing ? priceField : <><span className="price-facts-label">{unitLabel}</span><UnitPrice item={item} /></>}
         </motion.div>
         {!editing && item.editable && <Button ref={editButton} type="button" size="sm" variant="secondary" onClick={beginEdit}>
           <Pencil size={14} aria-hidden="true" />编辑
         </Button>}
       </div>
+      {!item.priceHidden && <div className="price-amount-slot">
+        {editing ? field("salesPrice", "销售价（元/" + unit + "）", 15, true) : <>
+          <span className="price-facts-label">销售价</span>
+          <UnitPrice item={{ price: item.salesPrice ?? null, unit: item.unit }} />
+        </>}
+      </div>}
       <motion.div className="price-model-spec" layout={position}>
         <motion.div key={editing ? "edit-spec" : "spec"} {...enter}>
           {editing ? field("specification", "规格", 240) : <>

@@ -232,6 +232,7 @@ def attach_first_categories(db, company, rows):
 
 
 def hide_prices(item):
+    item.pop("salesPrice", None)
     item.update(price=None, basis="", note="")
     return item
 
@@ -332,6 +333,9 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
             ])
         if not ctx and not scoped:
             attach_first_categories(db, company, rows)
+        else:
+            for item in rows:
+                item.pop("salesPrice", None)
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
                           canManage=manager and not ctx)
     if office and kind in MODEL_KINDS and (role == "engineering" or (role == "sales" and scoped)):
@@ -494,9 +498,18 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
         if kind in MODEL_KINDS:
             specification = string(details.get("specification"), 240)
             standards.keep_variant(meta, specification)
+            old_spec = meta["specification"]
             meta["specification"] = specification
             previous = meta.get("measure")
             price_changes.set_method(meta, details)
+            if "salesPrice" in details:
+                sale = normalized_price(details["salesPrice"], True)
+                if sale:
+                    meta["salesPrice"] = sale
+                else:
+                    meta.pop("salesPrice", None)
+            elif previous != meta.get("measure") or old_spec != specification:
+                meta.pop("salesPrice", None)
             if previous != meta.get("measure"):
                 need(amount is not None or restoring, "切换单位请重新录价。")
                 if previous == "metre":

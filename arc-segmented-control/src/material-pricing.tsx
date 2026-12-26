@@ -7,7 +7,7 @@ import { amount, materialRequest, type PriceRecord } from "./price-library-api";
 import { adjustedPrice, errorText, pricing, rateModes, splitColumn, titleOf, validPrice, type Pricing } from "./standard-config";
 import "./material-pricing.css";
 
-type Stamp = { price: string | null; pricing: Pricing; note: string; basis: string; specification: string; unit: string };
+type Stamp = { salesPrice?: string | null; price: string | null; pricing: Pricing; note: string; basis: string; specification: string; unit: string };
 type Change = { revision: number; actor: string; created: string; before: Stamp; after: Stamp };
 type Line = { id: string; revision: number; price?: string; note?: string; basis?: PriceRecord["basis"]; restore?: number; pricing?: Pricing; confirmUnit?: boolean };
 
@@ -97,6 +97,7 @@ export function PriceTrail({ item, done }: { item: PriceRecord; done: (text: str
     <summary><History size={14}/> 调价记录 · {rateModes[pricing(item)]}</summary>
     {error ? <p className="mat-warning" role="alert">{error}</p> : !history ? "正在读取…" : !history.length ? "暂无调价记录" :
       history.map(r => <section key={r.revision}>
+        {r.before.salesPrice !== r.after.salesPrice && <div>销售价 {amount(r.before.salesPrice ?? null)} → {amount(r.after.salesPrice ?? null)}</div>}
         <strong>{amount(r.before.price)} / {r.before.unit} → {amount(r.after.price)} / {r.after.unit}</strong>
         <div>{new Date(r.created).toLocaleString("zh-CN")} · {r.actor}</div>
         <div>{r.after.basis}　{r.after.note}</div>

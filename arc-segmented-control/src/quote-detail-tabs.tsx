@@ -111,10 +111,11 @@ function DetailTable({ label, columns, groups, empty, total, freight, products, 
   total?: string;
   freight?: string;
 }) {
+  const Table = overview ? "table" : WorkbenchTable;
   const movable = products?.onMove && !products.disabled && groups.length > 1;
   const emptyRow = <tr><td colSpan={columns.length} className="quote-detail-empty">{empty}</td></tr>;
   return <div className="quote-detail-scroll" role="region" aria-label={overview ? label : label + "表格"} tabIndex={0}>
-    <WorkbenchTable className={overview ? "quote-detail-table quote-overview" : "quote-detail-table"}>
+    <Table data-workbench-table-off={overview ? "" : undefined} className={overview ? "quote-detail-table quote-overview" : "quote-detail-table"}>
       <thead><tr>{columns.map(column => <th scope="col" key={column} {...columnProps(column)}>{column}</th>)}</tr></thead>
       {groups.map((group, index) => {
         const productName = (name: ReactNode) => products ? <button type="button" data-product-key={group.id} aria-pressed={group.id === products.selected}
@@ -173,7 +174,7 @@ function DetailTable({ label, columns, groups, empty, total, freight, products, 
         {total !== undefined && <tr><th scope="row" colSpan={columns.length - 2}>整单报价合计</th>
           <td data-numeric>{total}</td><td /></tr>}
       </tfoot>}
-    </WorkbenchTable>
+    </Table>
   </div>;
 }
 

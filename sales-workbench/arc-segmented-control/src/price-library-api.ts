@@ -41,6 +41,7 @@ export type PriceRecord = {
   fitting?: import("./fitting-layout").Definition;
   unit: string;
   measure: string;
+  salesPrice?: string | null;
   price: string | null;
   basis: PriceBasis;
   note: string;

@@ -119,6 +119,11 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
   const [sort, setSort] = useState("priced");
   const models = isModelKind(kind);
   const showCategory = models && !data.picking;
+  const partPrices = showCategory && !data.items.some(item => item.priceHidden);
+  const costTitle = kind === "accessory" ? "成本公式" : "进价";
+  const sales = (item: PriceRecord) => <UnitPrice item={{ price: item.salesPrice ?? null, unit: item.unit, priceHidden: item.priceHidden }}/>;
+  const factor = (item: PriceRecord) => partPrices && kind === "accessory" && item.price != null
+    ? <small>{item.measure === "metre" ? " × 长度（米）" : " × 数量"}</small> : null;
   useEffect(() => {
     if (!models || data.busy || data.error) return;
     setFilters(previous => previous.some(f => f.id === "category" && !data.items.some(i => categoryLabel(i) === f.value))
@@ -204,8 +209,9 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
                 {item.meshUrl && <span className="price-3d-mark" title="可预览三维"><Box size={13} aria-hidden="true" />3D</span>}
               </div>}>
               {data.picking ? <UnitPrice item={item} /> :
-                <div className="zone-card-row">{price(item)}
+                <div className="zone-card-row">{partPrices && <span>{costTitle}</span>}{price(item)}{factor(item)}
                   <MaterialProgress item={item} info={data.materialCatalog} /></div>}
+              {partPrices && <div className="zone-card-row"><span>销售价</span>{sales(item)}</div>}
               <MaterialTags item={item} info={data.materialCatalog} />
               {manager.badge(item)}
               <button type="button" className="price-card-target" aria-label={(manager.batch ? "选择 " : "查看 ") + [item.name, item.code, item.specification].filter(Boolean).join(" ")}
@@ -217,7 +223,8 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
           </div>
             : <div className="price-table-wrap"><WorkbenchTable className="price-table">
               <thead><tr>{showCategory && <th className="price-level-one">分类</th>}<th>{kind === "coating" ? "纹理" : "名称 / 型号"}</th>{kind !== "coating" && <th>规格</th>}
-                <th>{kind === "coating" ? "喷涂参考单价（元/㎡）" : "单价"}</th>
+                {partPrices && <th>销售价</th>}
+                <th>{partPrices ? costTitle : kind === "coating" ? "喷涂参考单价（元/㎡）" : "单价"}</th>
                 {kind !== "coating" && <th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th>}
                 {models && <th>适用柜型</th>}{renderItemControl && <th>报价方式</th>}{data.canManage && <th>{manager.batch ? "选择" : "管理"}</th>}</tr></thead>
               <tbody>{rows.map((item) => <tr key={item.id} className="price-table-row" onClick={(event) => {
@@ -230,7 +237,8 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAct
                   aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}>{item.name}</button>
                   {item.code && item.code !== item.name && <small>{item.code}</small>}</td>
                 {kind !== "coating" && <td>{item.specification || "—"}</td>}
-                <td>{price(item)}</td>
+                {partPrices && <td>{sales(item)}</td>}
+                <td>{price(item)}{factor(item)}</td>
                 {kind !== "coating" && <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
                   : (kind === "sheet" ? item.category : item.effectiveFrom) || "—"}</td>}
                 {models && <td><MaterialTags item={item} info={data.materialCatalog} />{manager.badge(item)}

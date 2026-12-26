@@ -41,6 +41,7 @@ export type PriceRecord = {
   confirmedMounts?: Record<string,number>;
   unit: string;
   measure: string;
+  salesPrice?: string | null;
   price: string | null;
   basis: PriceBasis;
   note: string;

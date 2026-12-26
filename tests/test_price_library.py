@@ -42,6 +42,30 @@ class PriceCatalogTest(unittest.TestCase):
     def selected(self, revision=1, qty=2):
         return {"accessory": [dict(id="accessory-rate-1", revision=revision, perUnit=qty, price="0.01")]}
 
+    def test_sales_price_is_independent_of_cost_and_hidden_in_picking(self):
+        for kind in ("auxiliary", "accessory"):
+            key = kind + "-rate-1"
+            row = prices.find(self.db, "nodo", key)
+            spec = json.loads(row["metadata"])["specification"]
+            def read(role="admin", **kwargs):
+                data = prices.directory(self.db, "nodo", kind, role, self.root, None, office=True, **kwargs)
+                return next(record for record in data["items"] if record["id"] == key)
+            self.assertIsNone(read().get("salesPrice"))
+            change = dict(price=row["price"], revision=row["revision"], basis=row["basis"], note="测试来源",
+                          details=dict(specification=spec, salesPrice="46.78"))
+            saved = prices.update_price(self.db, "nodo", key, change)
+            self.assertEqual(read()["salesPrice"], "46.7800")
+            self.assertEqual(saved["price"], row["price"])
+            self.assertNotIn("salesPrice", read("engineering"))
+            self.assertNotIn("salesPrice", read(picking={"series": "AE"}))
+            change["revision"] = saved["revision"]
+            change["details"]["salesPrice"] = "-1"
+            with self.assertRaises(Problem):
+                prices.update_price(self.db, "nodo", key, change)
+            change["details"]["salesPrice"] = ""
+            prices.update_price(self.db, "nodo", key, change)
+            self.assertIsNone(read().get("salesPrice"))
+
     def test_first_category_is_scoped_and_preserves_price(self):
         for kind in ("accessory", "auxiliary"):
             key = kind + "-rate-1"

@@ -34,7 +34,7 @@ def set_method(meta, details):
 
 def snapshot(row):
     meta = json.loads(row["metadata"])
-    return dict(price=row["price"], basis=row["basis"], note=row["note"], unit=meta["unit"],
+    return dict(salesPrice=meta.get("salesPrice"), price=row["price"], basis=row["basis"], note=row["note"], unit=meta["unit"],
                 pricing=method(meta), specification=meta.get("specification", ""))
 
 
@@ -79,7 +79,7 @@ def apply(db, company, data, actor, allowed):
             if old["price"] and not old["note"]:
                 old["note"] = f"恢复至版本 V{revision} 变更前的档案"
             change = dict(old, revision=row["revision"], details=dict(
-                specification=old["specification"], pricing=old["pricing"], confirmUnit=True))
+                specification=old["specification"], pricing=old["pricing"], salesPrice=old.get("salesPrice"), confirmUnit=True))
         else:
             need(isinstance(entry.get("price"), str) and entry["price"].strip(), "批量录价不能清空原价。")
             change = dict(revision=row["revision"], price=entry["price"], basis=entry.get("basis", row["basis"]),
