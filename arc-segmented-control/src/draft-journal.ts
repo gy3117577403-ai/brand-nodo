@@ -228,6 +228,7 @@ export class DraftJournal<T extends object>{
   }
   wake=()=>{
     if(!this.active||!this.mirror)return;
+    clearTimeout(this.retry);
     if(this.last)void this.send(this.last);
     else void this.read();
   };

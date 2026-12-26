@@ -1,0 +1,72 @@
+.quote-folder-import {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.quote-folder-import [role="group"] {
+  --control-height-sm: 30px;
+  --bg-pad-x: 8px;
+  --text-sm: 13px;
+  --bg-radius: var(--workspace-control-radius, 7px);
+  color: var(--operation-ink);
+  border-color: var(--sales-operation-border, var(--edge));
+}
+.sel-filebar:has(.quote-folder-import) { flex-wrap: wrap; row-gap: 6px; }
+.sel-filebar:has(.quote-folder-import) .sel-filename { flex: 1 1 110px; }
+.sel-file-actions:has(.quote-folder-import) { flex-wrap: wrap; max-width: 100%; }
+/* Preserve the Arc split control inside the original row of square icon buttons. */
+.sel-file-actions .quote-folder-import button[data-key] {
+  display: inline-flex;
+  width: auto;
+  height: calc(var(--bg-h) - 2px);
+  border-radius: 0;
+  background: transparent;
+}
+.sel-file-actions .quote-folder-import button[data-key="folder-upload"] { padding-inline: var(--bg-pad-x); }
+.sel-file-actions .quote-folder-import button[data-key="button-group-menu"] { width: calc(var(--bg-h) - 6px); }
+.sel-viewer[data-folder-drag], .sales-workspace-drawing[data-folder-drag] {
+  outline: 2px dashed var(--operation-ink);
+  outline-offset: -4px;
+}
+.sel-viewer[data-folder-drag] { position: relative; }
+.sel-viewer[data-folder-drag]::after, .sales-workspace-drawing[data-folder-drag]::after {
+  content: "松开以导入 PDF 图纸";
+  position: absolute;
+  inset: 6px;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 15px;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.quote-folder-dialog { width: min(460px, calc(100vw - 28px)); }
+.quote-folder-body {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.quote-folder-body p, .quote-folder-body ul { margin: 0; }
+.quote-folder-status, .quote-folder-conflict strong { font-weight: 600; }
+.quote-folder-counts, .quote-folder-conflict p { color: var(--secondary); font-size: 13px; }
+.quote-folder-conflict { display: grid; gap: 5px; padding: 12px; background: var(--well); border-radius: 8px; }
+.quote-folder-failures {
+  max-height: min(28dvh, 225px);
+  overflow-y: auto;
+  padding: 0;
+  list-style: none;
+  overscroll-behavior: contain;
+}
+.quote-folder-failures li { display: grid; padding-block: 6px; }
+.quote-folder-failures li + li { border-top: 1px solid var(--line); }
+.quote-folder-failures span, .quote-folder-body [role="alert"] { color: var(--rose-ink); font-size: 13px; }
+.quote-folder-actions { display: flex; justify-content: flex-end; gap: 7px; flex-wrap: wrap; }
+.quote-folder-actions:empty { display: none; }

@@ -648,11 +648,13 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     return { element, render };
   }
 
-  function mountWorkspaceDrawings(element, quote, addProduct) {
+  function mountWorkspaceDrawings(element, quote, addProduct, canAdd, openSavedQuote) {
     const api = window.WorkbenchArcScope;
     // Example quotes have no intake UUID. Give them a stable identity distinct from saved drafts.
     const drawingKey = quote.intake?.requestId ?? exampleRequestId(quote.id);
     const choose = element.querySelector("[data-workspace-drawing-choose]");
+    const importer = element.querySelector("[data-workspace-folder-import]");
+    const emptyDraft = isEmptySalesDraft(quote);
     const input = element.querySelector("[data-workspace-drawing-input]");
     const download = element.querySelector("[data-workspace-drawing-download]");
     const replace = element.querySelector("[data-workspace-drawing-replace]");
@@ -673,6 +675,21 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     let disposePdf;
     let disposeImage;
     let disposed = false;
+    let loading = true;
+    let uploading = false;
+    let importing = false;
+    let disposeImport;
+    let productObserver;
+
+    function updateDrawingControls() {
+      if (disposed) return;
+      const adding = emptyDraft && addProduct.getAttribute("aria-expanded") === "true";
+      const busy = uploading || importing;
+      addProduct.disabled = busy || !canAdd;
+      choose.disabled = busy || loading || adding || (emptyDraft && !canAdd);
+      if (replace) replace.disabled = choose.disabled;
+      importer.disabled = uploading || adding;
+    }
 
     function showHistory(files) {
       if (!history) return;
@@ -761,18 +778,54 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       }
     }
 
-    if (quote.intake && !quote.intake.lines.length) showPdf();
-    choose.disabled = true;
+    const fileTypes = input.accept;
+    if (emptyDraft) {
+      const available = canAdd && Boolean(quote.intake.officialCode);
+      choose.hidden = true;
+      importer.hidden = false;
+      if (available) notice.textContent = "拖入文件夹或多份 PDF，每份图纸生成一个产品。";
+      else if (canAdd) importer.title = "请先同步报价草稿。";
+      disposeImport = api.mountQuoteFolderImport(importer, {
+        id: drawingKey,
+        disabled: !available,
+        onBusy(busy) { importing = busy; updateDrawingControls(); },
+        onImage() {
+          if (choose.disabled) return;
+          replacement = undefined;
+          input.accept = ".png,.jpg,.jpeg,.webp";
+          input.click();
+        },
+        async onComplete(counts) {
+          const doc = await api.getSelection(drawingKey);
+          if (disposed) return;
+          if (doc.id !== drawingKey || !doc.lines.some(line => line.key === counts.firstKey)) {
+            throw new Error("产品已发生变化，请重新读取报价。");
+          }
+          openSavedQuote(doc, counts.firstKey);
+          const result = document.createElement("div");
+          result.className = "quote-party-ack quote-import-ack";
+          result.setAttribute("role", "status");
+          result.textContent = counts.detail;
+          document.body.append(result);
+          setTimeout(() => result.remove(), 3500);
+        }
+      });
+      productObserver = new MutationObserver(updateDrawingControls);
+      productObserver.observe(addProduct, { attributes: true, attributeFilter: ["aria-expanded"] });
+      showPdf();
+    }
+    updateDrawingControls();
     void api.draftQuoteDrawings(drawingKey).then(files => {
       if (!disposed) setDrawings(files);
     }).catch(() => {
       if (!disposed) report("暂时无法读取已上传的图纸。", true);
-    }).finally(() => { if (!disposed) choose.disabled = false; });
+    }).finally(() => { loading = false; updateDrawingControls(); });
     void api.draftDrawingHistory(drawingKey).then(files => { if (!disposed) showHistory(files); }).catch(() => {});
     select.addEventListener("change", () => void showDrawing(drawings.find(file => file.id === select.value)));
-    choose.addEventListener("click", () => { replacement = undefined; input.click(); });
+    choose.addEventListener("click", () => { replacement = undefined; input.accept = fileTypes; input.click(); });
     replace?.addEventListener("click", () => {
       replacement = drawings.find(file => file.id === select.value);
+      input.accept = fileTypes;
       if (replacement) input.click();
     });
     input.addEventListener("change", async () => {
@@ -781,8 +834,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       replacement = undefined;
       input.value = "";
       if (!file || choose.disabled) return;
-      choose.disabled = addProduct.disabled = true;
-      if (replace) replace.disabled = true;
+      if (emptyDraft && !previous && !/\.(png|jpe?g|webp)$/i.test(file.name)) {
+        report("请选择一张图片。导入 PDF 请使用「选择 PDF 文件」。", true);
+        return;
+      }
+      uploading = true;
+      updateDrawingControls();
       report(previous ? "正在替换图纸…" : "正在上传图纸…");
       try {
         const result = await (previous ? api.replaceDraftDrawing(drawingKey, previous, file) : api.uploadDraftQuoteDrawing(drawingKey, file));
@@ -795,14 +852,14 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       } catch (error) {
         if (!disposed) report(error.message || "图纸上传失败，请重试。", true);
       } finally {
-        if (!disposed) {
-          choose.disabled = addProduct.disabled = false;
-          if (replace) replace.disabled = false;
-        }
+        uploading = false;
+        updateDrawingControls();
       }
     });
     return () => {
       disposed = true;
+      productObserver?.disconnect();
+      disposeImport?.();
       clearPreview();
     };
   }
@@ -844,7 +901,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     if (emptyConfig) emptyConfig.hidden = true;
     element.querySelector("[data-workspace-product]").hidden = emptyDraft;
     const addProduct = element.querySelector("[data-workspace-add-product]");
-    const canAdd = ownsQuote(quote) && (emptyDraft || editableExample) && quote.stage !== "approval";
+    const canAdd = ownsQuote(quote) && (emptyDraft || editableExample) && quote.stage !== "approval"
+      && recordPage.dataset.quoteHistory !== "true";
     addProduct.parentElement.hidden = !canAdd;
     const productRail = element.querySelector(".sales-workspace-products");
     let productEntry;
@@ -934,7 +992,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       disposeCoefficients();
       details.dispose();
     };
-    disposeDrawing = mountWorkspaceDrawings(element, quote, addProduct);
+    disposeDrawing = mountWorkspaceDrawings(element, quote, addProduct, canAdd, openSavedQuote);
 
     const selectWorkspaceTab = active => {
       tabs.forEach((tab, index) => {

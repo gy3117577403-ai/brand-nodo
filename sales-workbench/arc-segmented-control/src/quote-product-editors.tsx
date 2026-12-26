@@ -6,8 +6,9 @@ import { SpecForm, withCabinetUnit } from "./selection-specs";
 import { explain, type NewQuoteProduct, type Specs } from "./selection-api";
 import "./quote-product-editors.css";
 
-export function QuoteProductEntry({ open, disabled, onClose, onSave }: {
+export function QuoteProductEntry({ open, initialName, disabled, onClose, onSave }: {
   open: boolean;
+  initialName?: string;
   disabled?: boolean;
   onClose: () => void;
   onSave: (product: NewQuoteProduct) => Promise<void>;
@@ -21,10 +22,10 @@ export function QuoteProductEntry({ open, disabled, onClose, onSave }: {
   useEffect(() => {
     if (!open) return;
     setKey(crypto.randomUUID());
-    setName("");
+    setName(initialName ?? "");
     setError("");
     nameInput.current?.focus();
-  }, [open]);
+  }, [open, initialName]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -49,7 +50,7 @@ export function QuoteProductEntry({ open, disabled, onClose, onSave }: {
   }
 
   if (!open) return null;
-  return <form className="quote-product-entry arc-workbench-theme" aria-label="新增产品" onSubmit={save}
+  return <form className="quote-product-entry arc-workbench-theme" aria-label={initialName === undefined ? "新增产品" : "重命名产品"} onSubmit={save}
     onKeyDown={event => {
       if (event.key === "Escape" && !pending.current) {
         event.preventDefault();
@@ -61,7 +62,7 @@ export function QuoteProductEntry({ open, disabled, onClose, onSave }: {
     {error && <p role="alert">{error}</p>}
     <div className="quote-product-entry-actions">
       <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={onClose}>取消</Button>
-      <Button type="submit" size="sm" loading={busy} disabled={disabled}>添加</Button>
+      <Button type="submit" size="sm" loading={busy} disabled={disabled}>{initialName === undefined ? "添加" : "保存"}</Button>
     </div>
   </form>;
 }

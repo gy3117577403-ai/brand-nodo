@@ -281,6 +281,13 @@ function sendDraftDrawing(id: string, file: File, replaced?: { id: string; revis
   return request<DraftDrawingUpdate>("/quotes/" + id + "/drawings" + (replaced ? "/replace" : ""), "POST", form);
 }
 export const uploadDraftQuoteDrawing = (id: string, file: File) => sendDraftDrawing(id, file);
+export function importQuoteDrawing(id: string, file: File, relativePath: string, replace?: {fileId: string; revision: number}) {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("quote", JSON.stringify({name: file.name, relativePath, replaceId: replace?.fileId, revision: replace?.revision}));
+  return request<{status: "added" | "duplicate" | "conflict" | "replaced"; key: string; fileId: string; revision: number}>(
+    "/quotes/" + id + "/import-drawing", "POST", form);
+}
 export async function replaceDraftDrawing(id: string, replaced: Original, file: File, revisionLabel = "") {
   try { await draftDrawingHistory(id); }
   catch (error) {
@@ -295,6 +302,7 @@ export interface NewQuoteProduct {
   cabinetSource?: { key: string; revision: number; fields?: Specs };
 }
 export type ProductAction = { key: string } & (
+  | { action: "rename"; name: string }
   | { action: "copy"; fields: Specs }
   | { action: "delete" }
   | { action: "move"; index: number }

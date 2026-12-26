@@ -19,7 +19,8 @@ import {
 import { Select } from "./arc/select/select";
 import { ButtonGroup } from "./arc/button-group/button-group";
 import { explain, selectionFileUrl, type Original, type Point, type SelectionLine } from "./selection-api";
-import { PdfDrawingPreview, PdfToolbarActions, turn } from "./draft-drawing-preview";
+import { PdfDrawingPreview, PdfToolbarActions, turn, type PdfViewState } from "./draft-drawing-preview";
+import { QuoteFolderImport, type FolderImportProps } from "./quote-folder-import";
 
 type Props = {
   line: SelectionLine;
@@ -35,12 +36,15 @@ type Props = {
   replaceDisabled: boolean;
   onReplace: (file: Original, trigger: HTMLButtonElement) => void;
   onUpload: () => void;
+  folderImport?: FolderImportProps;
+  activeFiles: Map<string, string>;
+  drawingViews: Map<string, PdfViewState>;
 };
 export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, replacedStagedDrawing, onStagedDrawing, onAssociate,
-  locate, marking: evidenceField, onMark, onCancel, onReplace, replaceDisabled, onUpload }: Props) {
+  locate, marking: evidenceField, onMark, onCancel, onReplace, replaceDisabled, onUpload, folderImport, activeFiles, drawingViews }: Props) {
   const drawings = [...line.files, ...stagedDrawings];
   const defaultFile = line.files.at(-1) ?? stagedDrawings.find(file => file.id === initialStagedDrawing) ?? stagedDrawings.at(-1);
-  const [fid, setFid] = useState(defaultFile?.id ?? "");
+  const [fid, setFid] = useState(() => activeFiles.get(line.key) ?? defaultFile?.id ?? "");
   const file = drawings.find(drawing => drawing.id === fid) ?? defaultFile;
   const unassigned = stagedDrawings.some(drawing => drawing.id === file?.id);
   const marking = unassigned ? "" : evidenceField;
@@ -65,13 +69,18 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
     canvas = useRef<HTMLCanvasElement>(null),
     spot = useRef<HTMLSpanElement>(null);
   const newest = line.files.at(-1)?.id;
+  const previousNewest = useRef(newest);
   useEffect(() => {
-    if (newest) {
+    if (file) activeFiles.set(line.key, file.id);
+  }, [activeFiles, line.key, file?.id]);
+  useEffect(() => {
+    if (newest && previousNewest.current !== newest) {
       setFid(newest);
       setPage(1);
       setRotation(0);
       setZoom(1);
     }
+    previousNewest.current = newest;
   }, [newest]);
   useEffect(() => {
     if (!frame.current) return;
@@ -211,9 +220,10 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
           {unassigned ? <small>待关联</small> : revision && <small>{revision}</small>}
         </div>
         <div className="sel-file-actions">
+          {folderImport ? <QuoteFolderImport {...folderImport} onSupplement={onUpload} /> :
           <button type="button" aria-label="上传图纸" title="上传图纸" disabled={replaceDisabled} onClick={onUpload}>
             <FilePlus2 size={17} aria-hidden="true" />
-          </button>
+          </button>}
           {file ? (
             <a aria-label="下载原图" title="下载原图" href={selectionFileUrl(file.id)} download={file.name}>
               <Download size={17} aria-hidden="true" />
@@ -233,7 +243,7 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
           </button>}
         </div>
       </div>
-      {isPdf && file ? <PdfDrawingPreview key={file.id} file={file} evidence={{ locate, marking, onMark, onCancel }} /> : <>
+      {isPdf && file ? <PdfDrawingPreview key={file.id} file={file} views={drawingViews} evidence={{ locate, marking, onMark, onCancel }} /> : <>
       <div className="sel-viewtools">
         <PdfToolbarActions />
         <div className="sel-pagination">

@@ -1,12 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { statusNames, type SelectionLine } from "./selection-api";
+import { statusNames, type SelectionLine, type Specs } from "./selection-api";
+
+export const progressText = { idle: "待配置", editing: "配置中", confirmed: "已确认", error: "保存异常" };
+export type ProductProgress = keyof typeof progressText;
 
 type Props = {
   lines: SelectionLine[];
   selected: string;
   disabled: boolean;
   editable: boolean;
+  progress: (line: SelectionLine) => ProductProgress;
+  drafts: Record<string, {fields: Specs}>;
   onSelect: (key: string) => void;
   onMove: (key: string, index: number) => Promise<void>;
 };
@@ -15,7 +20,7 @@ type Placement = { key: string; index: number };
 type Drag = Placement & { width: number; height: number };
 const holdTime = 320;
 
-export function QuoteProductList({ lines, selected, disabled, editable, onSelect, onMove }: Props) {
+export function QuoteProductList({ lines, selected, disabled, editable, drafts, progress, onSelect, onMove }: Props) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [pending, setPending] = useState<Placement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -172,11 +177,14 @@ export function QuoteProductList({ lines, selected, disabled, editable, onSelect
 
   const from = drag ? lines.findIndex(line => line.key === drag.key) : -1;
   const lifted = lines[from];
-  const itemStatus = (item: SelectionLine) => [
-    item.fields.quantity || item.quantity,
-    (item.fields.unit || item.unit) + " ·",
-    statusNames[item.status],
-  ].join(" ");
+  const itemStatus = (item: SelectionLine) => {
+    const fields = drafts[item.key]?.fields ?? item.fields;
+    const state = progress(item);
+    return <span className="sel-product-status" data-state={state}>
+      {item.status === "missing" && state === "idle" ? statusNames.missing : progressText[state]}
+      {" · "}{fields.quantity || item.quantity} {fields.unit || item.unit}
+    </span>;
+  };
   const order = [...lines];
   if (pending) {
     const source = order.findIndex(item => item.key === pending.key);
@@ -184,9 +192,9 @@ export function QuoteProductList({ lines, selected, disabled, editable, onSelect
   }
   const buttons = order.map((item, index) => (
         <button key={item.key} type="button" data-product-key={item.key} aria-pressed={item.key === selected} disabled={disabled || Boolean(pending)}
-          title={movable ? "长按左键拖动排序，或按 Alt + ↑ / ↓ 调整顺序" : undefined}
+      title={item.name + (movable ? "\n长按左键拖动排序，或按 Alt + ↑ / ↓ 调整顺序" : "")}
           aria-keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-          data-moving={from === index || undefined}
+      data-moving={from === index || undefined} data-progress={progress(item)}
           onPointerDown={event => start(event, item.key, index)}
           onKeyDown={event => {
             if (!movable || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
@@ -199,7 +207,7 @@ export function QuoteProductList({ lines, selected, disabled, editable, onSelect
             suppressClick.current = false;
           }}>
           <strong>{item.name}</strong>
-          <span>{itemStatus(item)}</span>
+      {itemStatus(item)}
         </button>
   ));
   if (drag && lifted) {
@@ -213,7 +221,7 @@ export function QuoteProductList({ lines, selected, disabled, editable, onSelect
       {lifted && createPortal(
         <div ref={floatingCard} className="quote-product-float" style={{ ...position.current }} aria-hidden="true">
           <strong>{lifted.name}</strong>
-          <span>{itemStatus(lifted)}</span>
+          {itemStatus(lifted)}
         </div>,
         document.body,
       )}

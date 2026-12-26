@@ -274,7 +274,7 @@ def documents(db, qid):
             "receipt": row["receipt"],
             "files": files.get(row["id"], []),
         }
-        if not has_official_version:
+        if not has_official_version and not any(file.get("importPath") for file in line["files"]):
             line["name"] = display_product_name(line["name"])
         if ("quoteRemark" not in fields and row["status"] in ("draft", "missing")
                 and not (review and review["submitted_at"])):
@@ -753,6 +753,8 @@ def add_originals(db, qid, lid, header, parts, *, replace_id=None):
             "revisionLabel": revision,
             "sha256": hashlib.sha256(content).hexdigest(),
         }
+        if replaced and replaced.get("importPath"):
+            meta["importPath"] = replaced["importPath"]
         db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (fid, qid, lid, encoded(meta), content))
         if replaced:
             previous = {**replaced, "supersededBy": fid}
@@ -1324,12 +1326,16 @@ def list_draft_drawings(db, qid, *, historical=False):
 def save_draft_drawing(db, qid, header, parts, *, replace_id=None):
     need(not deleted_draft_token(db, qid), "此报价草稿已删除。", 410)
     registered = db.execute("SELECT 1 FROM quotes WHERE id=?", (qid,)).fetchone()
-    if replace_id is not None and registered:
-        record(db, qid)
+    if registered:
+        quote = record(db, qid)
+        need(quote["owner"] == db.owner, "只能修改本人负责的报价。", 403)
         review = latest_review(db, qid)
         need(not review or not review["submitted_at"], "报价正在审核，送审内容只读。", 409)
-    elif registered:
-        raise Problem(409, "本单已有明细，请刷新后在对应明细里补充原图。")
+        need(not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+             "此报价已有正式版本。", 409)
+        if replace_id is None:
+            need(not db.execute("SELECT 1 FROM lines WHERE quote_id=?", (qid,)).fetchone(),
+                 "本单已有明细，请刷新后在对应明细里补充原图。", 409)
     name = string(header.get("name"), 450)
     content = parts.pop("file", None)
     need(content and not parts, "请选择一份有效的图纸。")
@@ -1488,6 +1494,13 @@ def change_product(db, qid, data):
         if index == target:
             return doc
         keys.insert(target, keys.pop(index))
+    elif action == "rename":
+        name = string(data.get("name"), 450)
+        need(name, "请填写产品名称。")
+        if name == line["name"]:
+            return doc
+        db.execute("""UPDATE lines SET seed=json_set(seed,'$.name',?),revision=revision+1,updated=?
+                      WHERE quote_id=? AND id=?""", (name, now(), qid, key))
     else:
         raise Problem(400, "产品操作无效。")
     for number, lid in enumerate(keys, 1):
@@ -1512,7 +1525,7 @@ def append_accessory(data):
     return True
 
 
-def append_product(db, qid, data):
+def append_product(db, qid, data, *, drawing=None):
     quote = record(db, qid)
     need(quote["owner"] == db.owner, "只能修改本人负责的报价。", 403)
     review = latest_review(db, qid)
@@ -1563,7 +1576,71 @@ def append_product(db, qid, data):
     else:
         insert_draft_line(db, qid, key, seed)
     invalidate_generated_sheet(db, qid)
+    if drawing:
+        meta, content = drawing
+        db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (meta["id"], qid, key, encoded(meta), content))
+        return {"status": "added", "key": key, "fileId": meta["id"], "revision": 0}
     return documents(db, qid)
+
+
+def import_quote_drawing(db, qid, header, parts):
+    """One file, product and original in the caller's single write transaction."""
+    need(db.in_transaction, "请重新上传图纸。", 409)
+    quote = record(db, qid)
+    need(quote["owner"] == db.owner, "只能修改本人负责的报价。", 403)
+    review = latest_review(db, qid)
+    need(not review or not review["submitted_at"], "报价正在审核，送审内容只读。", 409)
+    need(not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+         "此报价已有正式版本，不能导入图纸。", 409)
+    need(not db.execute("""SELECT 1 FROM lines l WHERE l.quote_id=? AND
+             ((l.status='submitted' AND ?=0) OR EXISTS
+             (SELECT 1 FROM costing c WHERE c.quote_id=l.quote_id AND c.line_id=l.id))""",
+             (qid, int(bool(review)))).fetchone(), "已交核算，不能更改产品列表。", 409)
+    customer_id = json.loads(quote["header"]).get("customerId")
+    if customer_id:
+        desk = customer_desk.Desk(db, COMPANY, db.principal, db.owner, db.principal.role if db.principal else "sales")
+        customer, _ = desk.quote_row(customer_id)
+        customers.require_available(json.loads(customer["data"]), assigning=True)
+    name = string(header.get("name"), 450)
+    content = parts.pop("file", None)
+    need(content and not parts and name.lower().endswith(".pdf") and b"%PDF-" in content[:1024],
+         "请选择有效的 PDF 图纸。")
+    need(len(content) <= 50 * 1024 * 1024, "每份图纸最多 50 MB。", 413)
+    title = re.sub(r"\s*\.\s*", ".", name[:-4].strip())
+    path = string(header.get("relativePath"), 1500) or name
+    segments = path.split("/")
+    need(title and "/" not in name and segments[-1] == name and not re.search(r"[:\\\x00-\x1f]", path)
+         and all(part not in ("", ".", "..") for part in segments), "图纸名称或相对路径无效。")
+    checksum = hashlib.sha256(content).hexdigest()
+    # A product can be renamed or reordered. Only identify originals by their source path in this quote.
+    matches = []
+    for row in db.execute("""SELECT f.line_id,f.meta,l.revision FROM files f JOIN lines l
+        ON f.quote_id=l.quote_id AND f.line_id=l.id WHERE f.quote_id=? ORDER BY f.rowid""", (qid,)):
+        meta = json.loads(row["meta"])
+        if meta.get("supersededBy"):
+            continue
+        if (meta.get("importPath") or meta["name"]).casefold() != path.casefold():
+            continue
+        match = dict(key=row["line_id"], fileId=meta["id"], revision=row["revision"])
+        if meta.get("sha256") == checksum:
+            return dict(match, status="duplicate")
+        matches.append(match)
+    if matches:
+        need(len(matches) == 1, "同名原图关联了多个产品，请选择具体产品换图。", 409)
+        match = matches[0]
+        if not header.get("replaceId"):
+            return dict(match, status="conflict")
+        need(uid(header["replaceId"]) == match["fileId"] and type(header.get("revision")) is int
+             and header["revision"] == match["revision"], "原图或产品已变化，请重新核对。", 409)
+        update = {"revision": match["revision"], "files": [{"name": name, "part": "file"}]}
+        doc = add_originals(db, qid, match["key"], update, {"file": content}, replace_id=match["fileId"])
+        line = next(item for item in doc["lines"] if item["key"] == match["key"])
+        invalidate_generated_sheet(db, qid)
+        return dict(status="replaced", key=match["key"], fileId=line["files"][-1]["id"], revision=line["revision"])
+    need(not header.get("replaceId"), "原图已变化，请重新核对。", 409)
+    meta = dict(id=str(uuid.uuid4()), name=name, size=len(content), revisionLabel="", sha256=checksum, importPath=path)
+    product = dict(key=str(uuid.uuid4()), name=title, quantity="1", unit="件")
+    return append_product(db, qid, product, drawing=(meta, content))
 
 
 def standalone_accessory_selection(db, line, fields, data):
@@ -3715,10 +3792,13 @@ class Handler(BaseHTTPRequestHandler):
                     body = self.rfile.read(length)
                     line_files = len(rest) == 4 and rest[1] == "lines" and rest[3] == "files"
                     replace_drawing = len(rest) == 5 and rest[1] == "lines" and rest[3:] == ["files", "replace"]
-                    if self.command == "POST" and (draft_drawings or replace_staged or not rest or line_files or replace_drawing):
+                    importing = len(rest) == 2 and rest[1] == "import-drawing"
+                    if self.command == "POST" and (importing or draft_drawings or replace_staged or not rest or line_files or replace_drawing):
                         header, parts = self.multipart(body)
                         db.execute("BEGIN IMMEDIATE")
-                        if draft_drawings or replace_staged:
+                        if importing:
+                            result = import_quote_drawing(db, uid(rest[0]), header, parts)
+                        elif draft_drawings or replace_staged:
                             replace_id = uid(header.get("replaceId")) if replace_staged else None
                             result = save_draft_drawing(db, uid(rest[0]), header, parts, replace_id=replace_id)
                         elif rest:

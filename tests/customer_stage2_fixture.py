@@ -101,13 +101,38 @@ def seed_customer_order(db, actor):
     assert version["customerId"] == flow.sales_orders(db,wb.COMPANY,actor.id)[0]["customerId"] == customer["id"]
 
 
+def folder_fixture(db, temp):
+    from selection_fixture import drawing
+
+    wb.price_library.create_price(db, wb.COMPANY, dict(
+        kind="sheet", price="5", basis="参考价", note="合成选型目录", details=dict(category="冷轧板", code="SPCC")))
+    wb.price_library.create_price(db, wb.COMPANY, dict(
+        kind="coating", price="5", details=dict(specification="平光")))
+    extras = Path(temp) / "extras"
+    extras.mkdir()
+    for i, name in enumerate(("补充.pdf", "改版.pdf")):
+        (extras / name).write_bytes(drawing(f"R{i}"))
+    supplied = os.getenv("NODO_DRAWING_FOLDER")
+    folder = Path(supplied) if supplied else Path(temp) / "drawings"
+    if not supplied:
+        folder.mkdir()
+        for i in range(1, 11):
+            suffix = " .PDF" if i == 2 else ".pdf"
+            (folder / f"云砚 . 试件-{i:02d}{suffix}").write_bytes(drawing(f"D{i}"))
+    return dict(NODO_DRAWING_FOLDER=str(folder.resolve(strict=True)), NODO_DRAWING_EXTRAS=str(extras),
+                NODO_SYNTHETIC_DRAWINGS="0" if supplied else "1")
+
+
 def run():
     with tempfile.TemporaryDirectory(prefix="nodo-customer-ui-") as temp:
         database = Path(temp) / "workspace.sqlite3"
         wb.init(database)
         password = secrets.token_urlsafe(24)
+        env = dict(os.environ, NODO_FIXTURE_PASSWORD=password)
         with closing(wb.connect(database)) as db, db:
             _, actors = seed(db, password)
+            if "--folder" in sys.argv:
+                env.update(folder_fixture(db, temp))
             if "--recycle" in sys.argv or "--link" in sys.argv or "--picker" in sys.argv:
                 seed_batch(db, link="--link" in sys.argv)
             if "--link" in sys.argv:
@@ -129,9 +154,10 @@ def run():
         thread.start()
         try:
             script = "quote-customer-picker.browser.cjs" if "--picker" in sys.argv else "customer_stage2.browser.cjs"
+            if "--folder" in sys.argv:
+                script = "quote-folder.browser.cjs"
             subprocess.run(["node", str(Path(__file__).with_name(script)), *sys.argv[1:]],
-                           check=True, env=dict(os.environ, NODO_FIXTURE_URL=service.office_origin,
-                                               NODO_FIXTURE_PASSWORD=password))
+                           check=True, env=dict(env, NODO_FIXTURE_URL=service.office_origin))
         finally:
             service.shutdown()
             service.server_close()

@@ -107,8 +107,14 @@ export function turn(x: number, y: number, quarter: number) {
   return [x, y];
 }
 
-export function PdfDrawingPreview({ file, emptyMessage, evidence }: {
+export type PdfViewState = {
+  page: number; rotation: number; scale: number | "page-fit";
+  left: number; top: number; pan: boolean;
+};
+
+export function PdfDrawingPreview({ file, emptyMessage, evidence, views }: {
   file?: Original; emptyMessage?: string; evidence?: DrawingEvidence;
+  views?: Map<string, PdfViewState>;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const pagesElement = useRef<HTMLDivElement>(null);
@@ -136,6 +142,17 @@ export function PdfDrawingPreview({ file, emptyMessage, evidence }: {
   const marker = useRef<HTMLSpanElement>(null);
   const markLayer = useRef<HTMLDivElement>(null);
   const activeView = evidence && (evidence.marking || evidence.locate?.point.page === page) ? pageView : undefined;
+  // Snapshot before React detaches the viewer and its scroll offsets are lost.
+  useLayoutEffect(() => {
+    if (!ready || !file || !views || !frame.current) return;
+    const container = frame.current;
+    const { viewer } = ready;
+    return () => {
+      views.set(file.id, { page: viewer.currentPageNumber, rotation: viewer.pagesRotation,
+        scale: viewer.currentScaleValue === "page-fit" ? "page-fit" : viewer.currentScale,
+        left: container.scrollLeft, top: container.scrollTop, pan: container.hasAttribute("data-pan-room") });
+    };
+  }, [file?.id, ready, views]);
   useEffect(() => {
     if (!file) return;
     const container = frame.current!;
@@ -165,13 +182,30 @@ export function PdfDrawingPreview({ file, emptyMessage, evidence }: {
         annotationEditorMode: engine.AnnotationEditorType.NONE, removePageBorders: true });
       viewer = controller;
       links.setViewer(controller);
+      const previous = views?.get(file.id);
+      let restored = false;
       events.on("pagesinit", () => {
         controller.scrollMode = web.ScrollMode.PAGE;
+        if (previous) {
+          controller.pagesRotation = previous.rotation;
+          controller.currentPageNumber = Math.min(previous.page, pdf.numPages);
+        }
         controller.currentScaleValue = "page-fit";
         setFit(controller.currentScale);
+        if (previous && previous.scale !== "page-fit") controller.currentScale = previous.scale;
       }, { signal });
-      events.on("pagerendered", ({ error: renderError }: { error?: Error }) => {
+      events.on("pagerendered", ({ error: renderError, pageNumber }: { error?: Error; pageNumber: number }) => {
         if (renderError) { setError(true); return; }
+        if (pageNumber !== controller.currentPageNumber) return;
+        if (!restored && previous) {
+          restored = true;
+          if (previous.pan) {
+            container.style.setProperty("--pan-x", Math.ceil(container.clientWidth / 2) + "px");
+            container.style.setProperty("--pan-y", Math.ceil(container.clientHeight / 2) + "px");
+            container.setAttribute("data-pan-room", "");
+          }
+          container.scrollTo(previous.left, previous.top);
+        }
         setReady(current => current ?? { pdf, viewer: controller, links, events, engine });
         setPageView(controller.getPageView(controller.currentPageNumber - 1)?.div);
       }, { signal });
@@ -208,7 +242,7 @@ export function PdfDrawingPreview({ file, emptyMessage, evidence }: {
       viewer?.setDocument(null);
       if (loading) void loading.destroy().catch(() => {});
     };
-  }, [file?.id]);
+  }, [file?.id, views]);
   useEffect(() => {
     if (!ready || !frame.current) return;
     return attachDrawingNavigation(frame.current, {

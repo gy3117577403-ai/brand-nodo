@@ -1,11 +1,12 @@
 import { registerAccountSwitchDraft } from "./preview-account-drafts";
 import { useSelectionBackup, useQuoteReadRetry } from "./draft-recovery";
 import { workspaceLogin } from "./preview-account-switch";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
   Plus,
+  Pencil,
   Copy,
   Trash2,
   ChevronDown,
@@ -36,7 +37,9 @@ import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
 import { costCategories, QuoteDetailTabs } from "./quote-detail-tabs";
 import { QuoteCoefficients, type QuoteCoefficientsHandle } from "./quote-coefficients";
-import { QuoteProductList } from "./quote-product-list";
+import { QuoteProductList, progressText, type ProductProgress } from "./quote-product-list";
+import type { FolderImportProps } from "./quote-folder-import";
+import type { PdfViewState } from "./draft-drawing-preview";
 import { QuoteProductEntry } from "./quote-product-editors";
 import { QuoteAccessorySpecs } from "./quote-accessory-specs";
 import { legacyQuoteLineFactors, productDiscountType, QuoteDiscountCard } from "./quote-product-discount";
@@ -283,6 +286,11 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const [reviewDialog, setReviewDialog] = useState(false);
   const [modal, setModal] = useState<DialogMode>(null);
   const [addProductOpen, setAddProductOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const productViews = useRef(new Map<string, {tab: string; top: number; side: "spec" | "drawing"}>());
+  const drawingViews = useRef(new Map<string, PdfViewState>());
+  const activeFiles = useRef(new Map<string, string>());
   const addButton = useRef<HTMLButtonElement>(null);
   const preferredStagedDrawing = useRef(initialStagedDrawing);
   const [previewLine,setPreviewLine] = useState<{key:string;items?:TrialItem[]}>();
@@ -302,7 +310,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const [stagedDrawingIds, setStagedDrawingIds] = useState<string[]>([]);
   const [markKey, setMark] = useState<SpecKey | null>(null),
     [locate, setLocate] = useState<{ point: Point; label: string; seq: number } | null>(null);
-  const [compact, setCompact] = useState(() => matchMedia("(max-width: 820px)").matches),
+  const [compact, setCompact] = useState(() => matchMedia("(max-width: 1000px)").matches),
     [side, setSide] = useState<"spec" | "drawing">("spec");
   const trigger = useRef<HTMLElement | null>(null),
     section = useRef<HTMLDivElement>(null),
@@ -322,6 +330,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           : "";
 
   const recovery=useSelectionBackup<Editor>(id,readOnly||approved?null:doc,busy,edits,setEdits);
+  useLayoutEffect(() => {
+    if (section.current) section.current.scrollTop = productViews.current.get(key)?.top ?? 0;
+  }, [key]);
   const retryReadOnly=useRef(false);
   useQuoteReadRetry(id,!!quote,loadError,()=>{retryReadOnly.current=true;retry(n=>n+1);});
   const reviewBlockReason = !revising ? "当前报价不能再次提交审核。"
@@ -386,7 +397,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     };
   }, [id, attempt]);
   useEffect(() => {
-    const mq = matchMedia("(max-width: 820px)");
+    const mq = matchMedia("(max-width: 1000px)");
     const update = () => setCompact(mq.matches);
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
@@ -943,6 +954,15 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   }
   function choose(k: string) {
     if (busy) return;
+    if (k !== line.key) {
+      if (recovery.state === "pending" || recovery.state === "offline") recovery.ref.current?.wake();
+      productViews.current.set(line.key, { tab: workspaceTab, top: section.current?.scrollTop ?? 0, side });
+      const view = productViews.current.get(k);
+      setWorkspaceTab(view?.tab ?? "configuration");
+      setSide(view?.side ?? "spec");
+      setRenaming(false);
+      setAddProductOpen(false);
+    }
     setKey(k);
     setOpenAccessory(false);
     onLine(k);
@@ -952,7 +972,22 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     setError("");
     setNotice("");
     setProblem(null);
-    section.current?.scrollTo(0, 0);
+  }
+
+  function productProgress(item: SelectionLine): ProductProgress {
+    const draft = !readOnly && !awaitingReview && edits[item.key];
+    if (draft) return draft.revision !== item.revision || ["offline", "volatile", "blocked", "conflict"].includes(recovery.state)
+      ? "error" : "editing";
+    if (item.status === "confirmed" || item.status === "submitted") return "confirmed";
+    // Renaming or supplementing a drawing also increments the revision.
+    const data = item.fields;
+    const configured = data.kind || data.series || data.model || data.width || data.height || data.depth ||
+      data.finish || data.color || data.frontDoor || data.rearDoor || data.drawingNo || data.structure ||
+      data.baseHeight || data.quoteRemarkManual || data.materialBom || data.extras?.length ||
+      Object.keys(data.evidence ?? {}).length ||
+      (["quantity", "unit", "material", "thickness", "requirements"] as const)
+        .some(field => (data[field] || "") !== (item[field] || ""));
+    return item.status === "draft" && configured ? "editing" : "idle";
   }
 
   const editableProducts = !readOnly && !approved && !awaitingReview && !doc.hasOfficialVersion &&
@@ -988,6 +1023,15 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         forget(action.key);
         setFreightEdits(({ [action.key]: removed, ...remaining }) => remaining);
       }
+      if (action.action === "rename") {
+        const renamed = next.lines[index];
+        setEdits(old => old[action.key]?.revision === line.revision
+          ? { ...old, [action.key]: { ...old[action.key], revision: renamed.revision } } : old);
+        setDoc(next);
+        onChanged(next, true);
+        setNotice("已重命名为「" + renamed.name + "」。");
+        return;
+      }
       const selected = action.action === "copy" ? next.lines[index + 1] :
         action.action === "delete" ? next.lines[Math.min(index, next.lines.length - 1)] : next.lines[action.index];
       setDoc(next);
@@ -1000,6 +1044,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       requestAnimationFrame(() => productsHeading.current?.closest(".sel-product-rail")
         ?.querySelector<HTMLButtonElement>('[data-product-key="' + CSS.escape(selected.key) + '"]')?.focus());
     } catch (err) {
+      if (action.action === "rename") throw err;
       if (alive.current) setError(explain(err));
     } finally {
       if (alive.current) setBusy(false);
@@ -1175,8 +1220,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     if (mode === "files") {
       setFiles([]);
       setStagedDrawingIds([]);
-      setDrawingTarget(doc?.lines.length === 1 ? line.key : "");
-      setVersion(doc?.lines.length === 1 ? line.revisionLabel : "");
+      setDrawingTarget(line.key);
+      setVersion(line.revisionLabel);
     }
   }
   function openReplacement(file: Original, button: HTMLButtonElement) {
@@ -1242,11 +1287,32 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       },
     );
   }
+  const finishDrawingImport: FolderImportProps["onComplete"] = async counts => {
+    const next = await getSelection(id);
+    if (!alive.current) return;
+    if (counts.added || counts.replaced) resetPricing();
+    if (counts.changes?.length) setEdits(previous => {
+      const updated = { ...previous };
+      for (const { key, revision, removed } of counts.changes ?? []) {
+        const draft = updated[key];
+        if (!draft || draft.revision !== revision - 1) continue;
+        const evidence = Object.fromEntries(Object.entries(draft.fields.evidence).filter(([, p]) => p.file !== removed));
+        updated[key] = { ...draft, revision, fields: { ...draft.fields, evidence } };
+      }
+      return updated;
+    });
+    setDoc(next);
+    onChanged(next, true);
+    setNotice(counts.detail || "图纸已导入。");
+  };
   const viewer = (
     <DrawingViewer
       key={line.key}
       line={line}
       stagedDrawings={stagedDrawings}
+      drawingViews={drawingViews.current}
+      activeFiles={activeFiles.current}
+      folderImport={editableProducts ? {id, disabled: productBusy, onBusy: setBusy, onComplete: finishDrawingImport} : undefined}
       initialStagedDrawing={preferredStagedDrawing.current}
       replacedStagedDrawing={replacedStagedDrawing}
       onStagedDrawing={id => {
@@ -1296,13 +1362,22 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           <TabsTrigger value="versions">版本记录</TabsTrigger>
         </TabsList>
         <div className="sel-form-scroll" ref={section}>
-          <TabsContent value="configuration">
+          <TabsContent value="configuration" key={line.key}>
         <div className="sel-form-title">
           <h3>{line.name}</h3>
+          {editableProducts && <button ref={renameButton} type="button" className="button quote-product-add"
+            aria-label="重命名产品" title="重命名产品" disabled={productBusy} aria-expanded={renaming}
+            onClick={() => { setAddProductOpen(false); setRenaming(true); }}><Pencil size={14} /></button>}
           <span className="sel-badge" data-tone={line.status}>
-            {line.status==="submitted"&&line.fields.materialBom?"已交核算":statusNames[line.status]}
+            {line.status === "submitted" && line.fields.materialBom ? "已交核算" :
+              line.status === "missing" ? statusNames.missing : progressText[productProgress(line)]}
           </span>
         </div>
+        {editableProducts && <QuoteProductEntry open={renaming} disabled={busy} initialName={line.name}
+          onClose={() => {
+            setRenaming(false);
+            requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
+          }} onSave={product => updateProduct({action: "rename", key: line.key, name: product.name})} />}
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
         {problem && error && <p className="quote-pricing-message" role="alert">{error}</p>}
         {f.kind === "accessory" && !locked ? (
@@ -1483,7 +1558,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         <span className="sel-muted">{doc.lines.length} 项</span>
         {editableProducts && <div className="quote-product-tools">
           <button ref={addButton} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
-            aria-expanded={addProductOpen} disabled={productBusy} onClick={() => setAddProductOpen(true)}><Plus size={15} /></button>
+            aria-expanded={addProductOpen} disabled={productBusy} onClick={() => { setRenaming(false); setAddProductOpen(true); }}><Plus size={15} /></button>
           <button type="button" className="button quote-product-add" aria-label="复制产品" title={"复制「" + line.name + "」"}
             disabled={productBusy} onClick={() => void updateProduct({ action: "copy", key: line.key, fields: f })}><Copy size={15} /></button>
           <button type="button" className="button quote-product-add quote-product-delete" aria-label="删除产品"
@@ -1493,7 +1568,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             onClick={() => void updateProduct({ action: "delete", key: line.key })}><Trash2 size={15} /></button>
         </div>}
       </header>
+      <div className="sel-muted sel-product-progress">已完成 {doc.lines.filter(item => productProgress(item) === "confirmed").length}/{doc.lines.length}</div>
       <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy} editable={editableProducts}
+        progress={productProgress} drafts={readOnly || awaitingReview ? {} : edits}
         onSelect={choose} onMove={(key, index) => updateProduct({ action: "move", key, index })} />
       {editableProducts && <QuoteProductEntry open={addProductOpen} disabled={busy}
         onClose={() => {
@@ -1570,12 +1647,12 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       <div className="sel-workspace sel-workspace-with-products">
         {compact ? <>{productRail}{side === "drawing" ? viewer : right}</> : (
           <div className="sel-product-workspace" data-fixed-drawing={line.files.length > 0 || stagedDrawings.length > 0 || undefined}>
-            <ResizablePanels label="调整图纸、产品与选型栏宽度">
-              <ResizablePanel id="original" label="核对原图" defaultSize={55} minSize={330}>
-                {viewer}
-              </ResizablePanel>
-              <ResizablePanel id="products" label="产品" defaultSize={15} minSize={190} maxSize={320}>
+            <ResizablePanels label="调整产品、图纸与选型栏宽度">
+              <ResizablePanel id="products" label="产品" defaultSize={16} minSize={200} maxSize={320}>
                 {productRail}
+              </ResizablePanel>
+              <ResizablePanel id="original" label="核对原图" defaultSize={54} minSize={330}>
+                {viewer}
               </ResizablePanel>
               <ResizablePanel id="specification" label="逐项选型" defaultSize={30} minSize={350}>
                 {right}

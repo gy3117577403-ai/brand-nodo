@@ -463,7 +463,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .sales-workspace-grid {
   --sales-workspace-side: clamp(248px, 21vw, 304px);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(204px, 14%, 230px) var(--sales-workspace-side);
+  grid-template-columns: clamp(204px, 14%, 230px) minmax(0, 1fr) var(--sales-workspace-side);
   align-items: start;
   gap: 14px;
 }
@@ -525,9 +525,13 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .sales-workspace-product { display: grid; gap: 2px; padding: 9px; border: 1px solid var(--edge); border-radius: 8px; background: var(--selected); }
 .sales-workspace-product span { color: var(--secondary); font-size: 12px; }
 .sales-workspace-drawing { position: sticky; top: 0; z-index: 1; padding: 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--surface); }
-.sales-workspace-drawing-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 7px; }
+.sales-workspace-drawing-heading { display: flex; align-items: flex-start; flex-wrap: wrap; justify-content: space-between; gap: 7px; }
+.sales-workspace-drawing-heading > div:first-child { min-width: 0; flex: 1 1 72px; }
 .sales-workspace-drawing-heading .button { flex: none; min-height: 30px; padding-inline: 7px; font-size: 12px; }
-.sales-workspace-drawing-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.sales-workspace-drawing-actions { display: flex; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.sales-workspace-drawing-actions [data-workspace-folder-import] { min-width: 0; margin: 0; padding: 0; border: 0; }
+.sales-workspace-drawing-actions [data-workspace-folder-import]:disabled { opacity: .55; }
+.quote-party-ack.quote-import-ack { width: max-content; max-width: calc(100vw - 32px); overflow-wrap: anywhere; }
 .sales-workspace-drawing-actions a { text-decoration: none; }
 .sales-workspace-drawing p { margin-top: 3px; color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
 .sales-workspace-drawing-select { max-inline-size: 100%; margin-top: 8px; }
@@ -601,12 +605,12 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 @media (max-width: 800px) {
   .sales-workspace-grid { grid-template-columns: minmax(0, 1fr) var(--sales-workspace-side); }
-  .sales-workspace-drawing { grid-column: 1 / -1; }
+  .sales-workspace-products { grid-column: 1 / -1; }
   .sales-workspace-product { max-width: 210px; }
 }
 @media (max-width: 560px) {
   .sales-workspace-grid { grid-template-columns: minmax(0,1fr); }
-  .sales-workspace-drawing { position: static; }
+  .sales-workspace-drawing { position: relative; }
 }
 
 /* The interactive page and the standalone print document share this A4 layout. */

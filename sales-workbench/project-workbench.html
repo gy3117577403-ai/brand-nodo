@@ -1315,29 +1315,6 @@
       <template id="sales-workspace-template">
         <article class="sales-workspace">
           <div class="sales-workspace-grid">
-            <section class="sales-workspace-drawing" aria-labelledby="sales-workspace-drawing-title">
-              <header class="sales-workspace-drawing-heading">
-                <div><h2 id="sales-workspace-drawing-title">图纸</h2><p data-workspace-drawing-label data-field="drawing"></p></div>
-                <div class="sales-workspace-drawing-actions">
-                  <a class="button" data-workspace-drawing-download download hidden>下载原图</a>
-                  <button type="button" class="button icon-button" data-workspace-drawing-replace aria-label="替换图纸" title="替换图纸" hidden>
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8l6 6v12a2 2 0 0 1-2 2z"/><path d="M14 2v6h6M12 18v-6m-3 3 3-3 3 3"/></svg>
-                  </button>
-                  <button type="button" class="button" data-workspace-drawing-choose>上传图纸</button>
-                </div>
-                <input type="file" data-workspace-drawing-input aria-label="选择要上传的图纸" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden>
-              </header>
-              <select class="button sales-workspace-drawing-select" data-workspace-drawing-select aria-label="切换图纸" hidden></select>
-              <p class="sales-workspace-drawing-status" data-workspace-drawing-status role="status"></p>
-              <div class="sales-workspace-drawing-view">
-                <div class="sales-workspace-drawing-empty" data-workspace-drawing-empty>
-                  <span class="icon icon-folder" aria-hidden="true"></span>
-                  <span data-field="drawingNotice"></span>
-                </div>
-                <img data-workspace-drawing-image alt="图纸预览" hidden>
-              </div>
-              <div data-workspace-drawing-pdf hidden></div>
-            </section>
             <aside class="sales-workspace-products" aria-label="产品">
               <header class="sales-workspace-products-heading">
                 <h2 tabindex="-1">产品</h2>
@@ -1360,6 +1337,30 @@
               </div>
               <div data-workspace-product-entry></div>
             </aside>
+            <section class="sales-workspace-drawing" aria-labelledby="sales-workspace-drawing-title">
+              <header class="sales-workspace-drawing-heading">
+                <div><h2 id="sales-workspace-drawing-title">图纸</h2><p data-workspace-drawing-label data-field="drawing"></p></div>
+                <div class="sales-workspace-drawing-actions">
+                  <a class="button" data-workspace-drawing-download download hidden>下载原图</a>
+                  <button type="button" class="button icon-button" data-workspace-drawing-replace aria-label="替换图纸" title="替换图纸" hidden>
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8l6 6v12a2 2 0 0 1-2 2z"/><path d="M14 2v6h6M12 18v-6m-3 3 3-3 3 3"/></svg>
+                  </button>
+                  <button type="button" class="button" data-workspace-drawing-choose>上传图纸</button>
+                  <fieldset data-workspace-folder-import hidden aria-label="导入产品图纸"></fieldset>
+                </div>
+                <input type="file" data-workspace-drawing-input aria-label="选择要上传的图纸" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden>
+              </header>
+              <select class="button sales-workspace-drawing-select" data-workspace-drawing-select aria-label="切换图纸" hidden></select>
+              <p class="sales-workspace-drawing-status" data-workspace-drawing-status role="status"></p>
+              <div class="sales-workspace-drawing-view">
+                <div class="sales-workspace-drawing-empty" data-workspace-drawing-empty>
+                  <span class="icon icon-folder" aria-hidden="true"></span>
+                  <span data-field="drawingNotice"></span>
+                </div>
+                <img data-workspace-drawing-image alt="图纸预览" hidden>
+              </div>
+              <div data-workspace-drawing-pdf hidden></div>
+            </section>
             <div class="sales-workspace-details">
               <div class="sales-workspace-tabs" role="tablist" aria-label="报价单明细">
                 <button type="button" id="sales-workspace-config-tab" role="tab" aria-selected="true" aria-controls="sales-workspace-config">选型配置</button>
