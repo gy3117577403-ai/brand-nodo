@@ -59,6 +59,7 @@ export type Mount = {
 };
 export type MeshData = {
   dimensions?: Record<Dim, number>; hinge?: number[]; doorHinge?: string;
+  parameters?: import("./engineering-board-geometry").CabinetMesh["parameters"];
   parts: {id?: string; name?: string; thickness?:number; vertices?: number[][]; triangles?: number[][]; group?: string; accessoryId?: string; trialFit?: boolean; color?: number[]}[];
 };
 export const presets: Record<Model, Spec> = {

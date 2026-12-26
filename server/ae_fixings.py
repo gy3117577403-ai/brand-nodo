@@ -298,9 +298,9 @@ def plan(sheet, manual=(), override=None, stock=None):
         if with_lift:
             # Measure to the post face, not to the front of the inset leaf.
             # Preserve the requested recess in settings for removal of TS015.
-            distance = material_fittings.AE_PROFILE["controlCombinations"]["liftPostDistance"]
+            lift_post_distance = material_fittings.AE_PROFILE["controlCombinations"]["liftPostDistance"]
             selected = dict(ae_inner_door.joint_config(selected, rule),
-                            recess=mm(distance - rule["fold"] - rule["gap"]))
+                            recess=mm(lift_post_distance - rule["fold"] - rule["gap"]))
         inner = ae_inner_door.arrange(groups["innerDoor"], spec, selected,
                                       stock, t, blocks, extra.get("interior"), rule, manual)
         if rule and rule.get("excludeStay") and any(q.get("stop") for q in core.get("controls", {}).get("leaves", ())):

@@ -30,7 +30,7 @@ class FixingTests(unittest.TestCase):
         self.sheet = self.lib.sheet
         db = self.lib.db
         with db:
-            for key, code in zip(("bracket", "tall", "plate"), (*fixing.WALL[:2], fixing.PLATE)):
+            for key, code in zip(("bracket", "tall", "lug", "plate"), (*fixing.WALL, fixing.PLATE)):
                 item = dict(code=code, name=key, category="test", specification="test", modelCode=code,
                             unit="件", measure="piece", selectable=True, mesh=True, version=1, asset=key)
                 db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,?,?,?,?,?)",
@@ -183,6 +183,8 @@ class FixingTests(unittest.TestCase):
 
     def test_engineering_preview_draft_and_cad_queue_share_exact_holes(self):
         import test_engineering_projects as engineering
+        import mount_directory
+        import mount_stud_rule
 
         local = engineering.ModelProjectTest()
         self.addCleanup(local.doCleanups)
@@ -196,6 +198,11 @@ class FixingTests(unittest.TestCase):
                 local.db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,?,?,?,?,?)", item)
                 local.db.execute("INSERT INTO material_assignments VALUES (?,?,NULL,?,1)",
                                  (fx.COMPANY, item[1], '["AE"]'))
+            mount_stud_rule.register_wall(local.db, fx.COMPANY, "test", fx.wb.now())
+            directory = mount_directory.directory(local.db, fx.COMPANY)
+            match = dict(id=key, scope="AE-101:right", kind="material", task="match",
+                         revision=directory["revision"], matchToken=directory["adaptations"][key]["matchToken"])
+            mount_directory.update(local.db, fx.COMPANY, match, "test", fx.wb.now())
         created = local.request("/model-projects", local.local_project(
             model="AE-101", doorHinge="right", dimensions=dict(width="600", height="1000", depth="300")))
         ref = created["project"]["id"]
@@ -203,9 +210,12 @@ class FixingTests(unittest.TestCase):
         value = dict(draft["value"], fixingSettings=offset(),
                      parts=[dict(id=key, kind="accessory", version=1, perUnit=4, name="bracket",
                                  code=fixing.WALL[0], specification="test", unit="件")])
+        local.denied(409, lambda: local.project(ref, "/assembly", dict(value, doorHinge="left")))
         trial = local.project(ref, "/assembly", value)
         self.assertNotIn("price", trial["rows"][0])
-        self.assertEqual(len(trial["fixingPlan"]["holes"]), 3)
+        self.assertEqual([(p["kind"], p["source"]) for p in trial["fixingPlan"]["stations"]],
+                         [("wall", "native")] * 4 + [("ring", "new")] * 2)
+        self.assertEqual(len(trial["fixingPlan"]["holes"]), 2)
         self.assertFalse(fx.wb.engineering_cabinet.previews(local.db, ref, workspace=True))
         saved = local.project(ref, "/draft", dict(value=value, version=draft["version"], base=draft["base"]))
         self.assertEqual(saved["value"]["fixingSettings"], fixing.options(offset()))

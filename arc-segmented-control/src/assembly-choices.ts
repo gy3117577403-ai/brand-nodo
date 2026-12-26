@@ -7,6 +7,7 @@ import {followerFamilies} from "./ae-linkage";
 import {inner,innerCodes} from "./inner-door-layout";
 import {trialCode} from "./door-lock-policy";
 import {outfitCodes} from "./outfit-layout";
+import {syncPlinth} from "./base-windows";
 
 export type CabinetEditor={
   refreshMounts?:()=>void;
@@ -79,9 +80,11 @@ export function lockPatch(s:Sheet,d:CabinetDraft,kind:LockKind,count=1,omit?:str
 export function editRow(d:CabinetDraft,row:BomRow,op:AssemblyAction):Partial<CabinetDraft>{
   const explicit=d.parts.find(p=>p.id===row.id);
   if(explicit){
-    if(op.type==="quantity")return {parts:d.parts.map(p=>p===explicit?{...p,perUnit:op.qty!}:p)};
-    return {parts:d.parts.filter(p=>p!==explicit&&!(row.code===inner.codes.leaf&&innerCodes.includes(p.code))&&
-      !(row.code===outfitCodes.base&&p.code===outfitCodes.cover))};
+    const parts=op.type==="quantity"?d.parts.map(p=>p===explicit?{...p,perUnit:op.qty!}:p):
+      d.parts.filter(p=>p!==explicit&&!(row.code===inner.codes.leaf&&innerCodes.includes(p.code)));
+    // Direct toggles and list edits both preview this patch before it reaches
+    // the draft. An empty window list still belongs to an installed base.
+    return row.code===outfitCodes.base||row.code===outfitCodes.cover?syncPlinth(d,{parts}):{parts};
   }
   const opts=d.assemblyOptions,existing=opts?.actions?.find(a=>a.id===row.id||a.target===row.id);
   const action=existing?.type==="replace"&&op.type==="quantity"?{...existing,qty:op.qty}:

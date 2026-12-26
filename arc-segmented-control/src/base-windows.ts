@@ -39,8 +39,12 @@ export function syncPlinth(d:CabinetDraft,patch:Partial<CabinetDraft>,preferred?
   if(!has){
     if(!had)return patch;
     const clean={...patch,parts:parts.filter(p=>p.code!==cover)};
-    return prev||setup.baseDepth||setup.heightOverride?{...clean,fixingSettings:{...fixing,outfit:{...setup,
-      height:rule.baseHeight,heightOverride:undefined,windows:undefined,baseDepth:undefined,approved:undefined}}}:clean;
+    if(!fixing.outfit)return clean;
+    // Plinth geometry and the combined drilling approval expire together.
+    // The canopy settings and other fitting families are independent.
+    const {base:mounting,sides,height}=defaultOutfit;
+    return {...clean,fixingSettings:{...fixing,outfit:{...setup,base:{...mounting,drill:false},sides,height,
+      heightOverride:undefined,windows:undefined,windowOrder:undefined,baseDepth:undefined,approved:undefined}}};
   }
   // An archived base without custom windows retains its original four cutouts.
   if(had&&!prev&&!patch.fixingSettings?.outfit?.windows)return patch;

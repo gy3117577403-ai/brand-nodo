@@ -1,4 +1,4 @@
-import type { CabinetFace } from "./engineering-api";
+import type { CabinetFace, CabinetHole } from "./engineering-api";
 import type { Point } from "./engineering-hole-placement";
 
 type Vector = [number, number, number];
@@ -11,7 +11,7 @@ export type CabinetMesh = {
   parts: { id?: string; vertices?: Vector[]; triangles?: [number, number, number][]; holes?: MeshOpening[] }[];
   faces?: CabinetFace[];
   dimensions?: { width: number; depth: number; height: number };
-  parameters?: { holes?: MeshOpening[] };
+  parameters?: { holes?: (CabinetHole & MeshOpening)[]; fixingHoleIds?: string[] };
 };
 
 export type PlateSurface = { triangles: Triangle[]; boundary: Segment[]; openings: Point[][] };

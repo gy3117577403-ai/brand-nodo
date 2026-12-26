@@ -7,7 +7,6 @@ import {changeBottom} from "./cabinet-entry-standard";
 import {changeStrip} from "./door-strip";
 import {setBraces} from "./assembly-relations";
 import {outfitCodes} from "./outfit-layout";
-import {syncPlinth} from "./base-windows";
 import {editRow} from "./assembly-choices";
 
 type Removal={patch:Partial<CabinetDraft>;impact:string};
@@ -19,10 +18,10 @@ export function detach(sheet:Sheet,d:CabinetDraft,id:string,source:string,row?:B
   if(!base)return;
   if(row){
     if(!d.parts.some(p=>p.id===row.id))return;
-    if(row.code===outfitCodes.base&&d.fixingSettings?.outfit?.windows?.length)
-      return {patch:syncPlinth(d,editRow(d,row,{type:"remove",id:row.id})),impact:"同时移除底座开口、固定孔和配套盖板。"};
+    if(row.code===outfitCodes.base)
+      return {patch:editRow(d,row,{type:"remove",id:row.id}),impact:"同时移除底座设置、联动孔和配套盖板，保留手工孔。"};
     if(row.code===outfitCodes.cover&&d.fixingSettings?.outfit?.windows?.length)
-      return {patch:syncPlinth(d,editRow(d,row,{type:"remove",id:row.id})),impact:"同时移除本组底座开口和四角固定孔，保留底座。"};
+      return {patch:editRow(d,row,{type:"remove",id:row.id}),impact:"同时移除本组底座开口和四角固定孔，保留底座。"};
     return;
   }
   const fix:Fixing=d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing;

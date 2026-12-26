@@ -95,7 +95,10 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
   if (!isAE(s.model)) throw new Error("请选择 AE 柜型");
   const core=sheet.structurePlan;
   if(core&&config&&core.config.pad)config={...config,...core.config.pad};
-  const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||core?.gauge.door||2,frameGauge:core?.wrap??s.thickness,structure:core,bodyCuts:[...sheet.fixingPlan?.holes??[],...manual.filter(h=>h.face==="mount")]};
+  // Reused mounting holes stay in the manual set even when the fitting leaves.
+  const bodyCuts=[...sheet.fixingPlan?.holes??[],...manual.filter(h=>h.face==="mount"||
+    !archivedPanel&&["top","bottom","back","left","right"].includes(h.face))];
+  const spec:Spec={model:s.model,width:s.width,height:s.height,depth:s.depth,hinge:s.hinge==="left"?"left":"right",gauge:gauge||core?.gauge.door||2,frameGauge:core?.wrap??s.thickness,structure:core,bodyCuts};
   const mounts:Mount[]=[], checks:Check[]=[],lockContacts:NonNullable<Plan["lockContacts"]>=[];
   const hp=sheet.hingePlan;
   spec.hingeAxis=hp?.axis;

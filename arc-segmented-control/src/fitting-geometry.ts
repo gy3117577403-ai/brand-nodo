@@ -98,13 +98,14 @@ function previewBody(root: T.Group, spec: Spec, linked=false) {
   const { width: w, height: h, depth: d } = spec;
   const t=spec.structure?.wrap??spec.frameGauge??2, dual=spec.model==="AE-202"&&spec.structure;
   const vent=spec.structure?.panels?.config.vents.length;
+  const sideCuts=vent||spec.bodyCuts?.some(h=>h.face==="left"||h.face==="right");
   if(vent||spec.bodyCuts?.some(h=>h.face==="back"))wrapPanel(root,spec,"back",t,shell);
   else sheetMetal(plate(root, [w/2,d-t/2,h/2], [w,t,h], shell),"y").userData.surface="back";
   for (const s of [0,1]) {
     const singleCap=spec.model==="AE-101";
     const gauge=spec.frameGauge??1.5,cap=spec.structure?.panel[s?"top":"bottom"]??(singleCap?gauge:2);
     const x = s ? w-t/2 : t/2, z = s ? h-cap/2 : cap/2;
-    if(vent)wrapPanel(root,spec,s?"right":"left",t,shell);
+    if(sideCuts)wrapPanel(root,spec,s?"right":"left",t,shell);
     else sheetMetal(plate(root, [x, d/2+10, h/2], [t,d-20,h], shell),s?"x":"-x").userData.surface=s?"right":"left";
     const face=s?"top":"bottom";
     const cuts=[...spec.bodyCuts??[],...spec.structure?.entry?.holes??[]].filter(q=>q.face===face);
@@ -242,7 +243,7 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     const updated=linked&&editHinges&&part.id==="wrap"?splitReturns(part,spec):undefined;
     if(updated)base.userData.returnProfile=updated.profile;
     const model=updated?.wrap??part;
-    const object = body(door || base, geometry(linked&&editHinges?cutBody(model,spec):model), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
+    const object = body(door || base, geometry(linked&&editHinges?cutBody(model,spec,source.parameters):model), panel ? cover : part.id === "mount" ? rail : hand ? fold : shell, .32);
     if(panel)sheetMetal(object,"-y",spec.gauge??2);
     else if(part.id==="wrap")sheetMetal(object,"wrap",spec.structure?.wrap??spec.frameGauge??1.5);
     else if(part.id==="top"||part.id==="bottom")sheetMetal(object,part.id==="top"?"z":"-z",spec.structure?.panel[part.id]??spec.frameGauge??1.5);

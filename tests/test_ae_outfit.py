@@ -224,6 +224,8 @@ class OutfitTests(unittest.TestCase):
         changed = self.sheet(add("base"),add("slope"),dict(type="remove",id="slope"),spec=SPEC)
         self.assertEqual(len(geometry(changed)["kits"]),1)
         self.assertTrue(all(a["face"]=="bottom" for a in fix.plan(changed,override=confirm(changed))["holes"]))
-        for bad in [dict(height=True),dict(height=84),dict(sides=["left"]*4),dict(base={})]:
+        resized = fix.options(dict(c, outfit=dict(c["outfit"], height=84)))
+        self.assertEqual(resized["outfit"]["height"], 84)
+        for bad in [dict(height=True),dict(height=0),dict(sides=["left"]*4),dict(base={})]:
             with self.assertRaises(Problem):
                 fix.options(dict(c,outfit=dict(c["outfit"],**bad)))
