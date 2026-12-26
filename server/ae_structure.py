@@ -324,6 +324,26 @@ def describe(plan):
             f"{len(plan['studs'])} 点 {c['edge']:g} × {c['end']:g} · 接地 {c['earthFront']:g} × {c['earthBase']:g}"+notes)
 
 
+def verify_brace_holes(part, variant, x, y, z, sign):
+    """Check the outer and contact flanges independently, before door mirroring."""
+    if part.get("code")!=variant["code"] or part.get("thickness")!=variant["thickness"]:
+        raise ValueError("弯角件图号或板厚与试装不符。")
+    length = variant["length"]
+    holes = [(variant["first"]+i*variant["pitch"],variant["bore"]) for i in range(variant["count"])]
+    holes.extend((u,variant["endBore"]) for u in (variant["endInset"],length-variant["endInset"]))
+    n,start = variant["backCount"],variant["backInset"]
+    back = [(start+i*(length-2*start)/(n-1),variant["backBore"]) for i in range(n)]
+    rear_x = x+sign*(variant["backX"]-variant["frontX"])
+    for u,depth,pattern in ((x,y[1],holes),(rear_x,y[0],back)):
+        # Restrict the rings to their own plane. Coincident holes on the
+        # opposite side of the C profile are not evidence of a drilled flange.
+        plane = [(a-u,c-z) for a,b,c in part["vertices"] if abs(b-depth)<.01 and abs(a-u)<4]
+        for v,diameter in pattern:
+            rim = {(a,c) for a,c in plane if abs(c-v)<4 and abs(a*a+(c-v)**2-(diameter/2)**2)<.1}
+            if len(rim)<12:
+                raise ValueError("弯角件排孔或端孔与图号不符。")
+
+
 def verify_mesh(model, params):
     plan = params.get("structureMachining")
     if not plan:
@@ -391,10 +411,24 @@ def verify_mesh(model, params):
             expected.update({k+"_right":width-u for k,u in list(expected.items())})
         if {k for k in parts if k.startswith("brace_")}!=set(expected):
             raise ValueError("弯角件数量不符。")
+        variant=b.get("profile")
+        if b.get("variant") and (not variant or variant["code"]!=b["variant"]):
+            raise ValueError("弯角件缺少对应的试装截面。")
         for key,x in expected.items():
-            a,_,c=bounds(key)
+            a,y,c=bounds(key)
             check(c[0],b["end"])
             check(c[1],params["height"]-b["end"])
+            if variant:
+                sign=-1 if key in ("brace_right","brace_left_right") else 1
+                check(a[1]-a[0],variant["width"])
+                check(a[0] if sign==1 else a[1],x-sign*variant["frontX"])
+                check(y[1]-y[0],variant["depth"])
+                check(y[0],bounds("door")[1][0]+parts["door"]["thickness"])
+                check(c[1]-c[0],variant["length"])
+                if strips:
+                    check(y[1],strips["seat"])
+                verify_brace_holes(parts[key],variant,x,y,c[0],sign)
+                continue
             check(a[1]-a[0],12)
             pts=parts[key]["vertices"]
             for z in (c[0]+6.5,c[1]-6.5):

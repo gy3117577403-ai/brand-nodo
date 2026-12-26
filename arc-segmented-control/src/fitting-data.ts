@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { loadAssemblyPrices, loadPrices, assetUrl, modelKinds, type ModelContext, type PriceRecord } from "./price-library-api";
+import { loadAssemblyPrices, loadPrices, modelKinds, type ModelContext, type PriceRecord } from "./price-library-api";
 import { installedTrialIds } from "./door-lock-policy";
 import { kindOf, lockFit } from "./lock-pattern";
 import { archivedModel, baseRule, eligible, isAE, overlaps, pose, ruleKey, type Spec, type Mount, type TrialItem, type Rules, type MeshData } from "./fitting-layout";
 import { sizeOf } from "./fitting-geometry";
-import { onSnapshotClear } from "./workspace-snapshot";
+import { assetKey, meshMismatch, readAssetMesh } from "./asset-mesh";
 
 export const label = (p:PriceRecord) => p.fitting?.trialLock
   ? p.fitting.trialLock+" "+p.specification.replace(/配置$/, "")
@@ -48,70 +48,46 @@ export function useFittingData(context?:ModelContext,enabled=true,scope:"picker"
 
 type Loaded = { key:string; mesh?: MeshData; error?:string };
 
-// Only reuse a mesh after checking the exact bytes against the signed-in
-// catalogue's digest. The full identity includes material, URL and revision.
-const verified=new Map<string,{mesh:MeshData;size:number}>();
-const budget=8*1024*1024;
-onSnapshotClear(()=>verified.clear());
-function keepMesh(key:string,mesh:MeshData,size:number){
-  if(size>budget)return;
-  verified.delete(key);
-  verified.set(key,{mesh,size});
-  let bytes=Array.from(verified.values()).reduce((sum,v)=>sum+v.size,0);
-  for(const [name,v] of verified){
-    if(bytes<=budget&&verified.size<=20)break;
-    bytes-=v.size;
-    verified.delete(name);
-  }
+export function useAssemblyMeshes(mounts:Pick<Mount,"material"|"innerAssets">[]) {
+  return useMaterialMeshes(mounts.flatMap(m=>[m.material,...m.innerAssets??[]]));
 }
 
-export function useAssemblyMeshes(mounts:Pick<Mount,"material"|"innerAssets">[]) {
+function useMaterialMeshes(records:PriceRecord[]) {
   const [files,setFiles]=useState<Record<string,Loaded>>({});
   const [attempt,retry]=useState(0);
-  const inputs=Array.from(new Map(mounts.flatMap(m=>[m.material,...m.innerAssets??[]]).map(m=>
-    [m.id,[m.id,m.meshUrl,m.version,m.fitting?.digest] as const])).values());
-  const key=JSON.stringify(inputs);
+  const inputs=Array.from(new Map(records.map(m=>[m.id,m])).values());
+  const key=JSON.stringify(inputs.map(assetKey));
   useEffect(()=>{
     const controller=new AbortController();
     const save=(id:string,file:Loaded)=>{
       if (!controller.signal.aborted) setFiles(prev=>({...prev,[id]:file}));
     };
-    for(const input of inputs) {
-      const [id,url,,digest]=input, name=JSON.stringify(input);
-      if (!url || files[id]?.key===name && files[id].mesh) continue;
-      const saved=verified.get(name);
-      if(saved){save(id,{key:name,mesh:saved.mesh});continue;}
-      fetch(assetUrl(url),{signal:controller.signal,cache:"no-cache"}).then(async r=>{
-        if(!r.ok) throw new Error();
-        const bytes=await r.arrayBuffer();
-        if(digest && globalThis.crypto?.subtle) {
-          const hash=await crypto.subtle.digest("SHA-256",bytes);
-          if(Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("")!==digest) {
-            save(id,{key:name,error:"模型与定位版本不符"}); return;
-          }
-        }
-        if(controller.signal.aborted)return;
-        const mesh:MeshData=JSON.parse(new TextDecoder().decode(bytes));
-        if(!mesh.parts?.some(p=>p.vertices?.length && p.triangles?.length)) throw new Error();
-        if(digest&&globalThis.crypto?.subtle)keepMesh(name,mesh,bytes.byteLength);
-        save(id,{key:name,mesh});
-      }).catch(()=>save(id,{key:name,error:"模型读取失败"}));
+    const retained:Record<string,Loaded>={};
+    for(const item of inputs) {
+      const {id}=item, name=assetKey(item);
+      if (!item.meshUrl) continue;
+      if (files[id]?.key===name && files[id].mesh) {
+        retained[id]=files[id];
+        continue;
+      }
+      readAssetMesh(item,controller.signal).then(mesh=>save(id,{key:name,mesh}))
+        .catch(e=>save(id,{key:name,error:e?.message===meshMismatch?meshMismatch:"模型读取失败"}));
     }
+    // Removed components only live in the bounded shared cache, not this hook.
+    setFiles(retained);
     return ()=>controller.abort();
   },[key,attempt]);
   const assets:Record<string,MeshData>={}, errors:Record<string,string>={};
   for(const input of inputs) {
-    const file=files[input[0]];
-    if (file?.key!==JSON.stringify(input)) continue;
-    if (file.mesh) assets[input[0]]=file.mesh;
-    if (file.error) errors[input[0]]=file.error;
+    const file=files[input.id];
+    if (file?.key!==assetKey(input)) continue;
+    if (file.mesh) assets[input.id]=file.mesh;
+    if (file.error) errors[input.id]=file.error;
   }
   return {assets,errors,reload:()=>retry(n=>n+1)};
 }
 
 export function useTrial(spec:Spec, records:PriceRecord[], items:TrialItem[], pending?:Pending) {
-  const [assets,setAssets] = useState<Record<string,MeshData>>({});
-  const [failure,setFailure] = useState("");
   const matches = items.map(p => {
     const current=records.find(m=>m.id===p.id&&!p.placement);
     if(!current)return;
@@ -119,21 +95,9 @@ export function useTrial(spec:Spec, records:PriceRecord[], items:TrialItem[], pe
     if(current.version===p.version)return pinned?{...current,fitting:pinned}:current;
     return archivedModel(current,p.version,pinned);
   });
-  const sources = JSON.stringify(matches.flatMap(m => m ? [[m.id,m.meshUrl]] : []));
-  useEffect(() => {
-    const controller = new AbortController();
-    setFailure("");
-    setAssets({});
-    for (const [id,url] of JSON.parse(sources)) {
-      fetch(assetUrl(url),{ signal: controller.signal }).then(async response => {
-        if (!response.ok) throw new Error();
-        const mesh: MeshData = await response.json();
-        if (!mesh.parts?.some(p => p.vertices?.length && p.triangles?.length)) throw new Error();
-        if (!controller.signal.aborted) setAssets(prev => ({...prev,[id]:mesh}));
-      }).catch(() => { if (!controller.signal.aborted) setFailure("模型读取失败，请重新打开试装"); });
-    }
-    return () => controller.abort();
-  },[sources]);
+  const candidates=matches.flatMap(m=>m?[m]:[]);
+  const {assets,errors}=useMaterialMeshes(candidates);
+  const failure=candidates.some(m=>!m.meshUrl)||Object.keys(errors).length?"模型读取失败，请重新打开试装":"";
   const mounts:Mount[] = [];
   const absent:string[] = [];
   matches.forEach((m,j) => {

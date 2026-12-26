@@ -2,7 +2,8 @@ import {pickedJoint,pickedLifter,pickedStay} from "./purchase-selection";
 import {pickedFoam} from "./cabinet-foam";
 import {pickedPlate} from "./cabinet-plate";
 import {pickedStrip} from "./door-strip";
-import {pickedBrace} from "./cabinet-brace";
+import {pickedBrace,resizeBrace} from "./cabinet-brace";
+import {braceVariant} from "./door-brace";
 import {bottomPart} from "./cabinet-entry-standard";
 import { WorkbenchTable } from "./workbench-table";
 import { followTask } from "./work-progress";
@@ -167,7 +168,9 @@ function matchingPlateSpecs(preview: CabinetPreview | undefined | null, draft: C
   if(mountKey(config?.mounting)!==mountKey(plan?.config.mounting))return false;
   if(config&&plan){
     const a=config.panels?.brace??{inset:31,end:30},b=plan.config.panels?.brace??{inset:31,end:30};
-    if(a.inset!==b.inset||a.end!==b.end)return false;
+    if(a.inset!==b.inset||a.end!==b.end||a.seam!==b.seam||
+      config.panels?.braceVariant!==plan.config.panels?.braceVariant||
+      !!config.panels?.braceDisabled!==!!plan.config.panels?.braceDisabled)return false;
   }
   if(plan&&preview){
     const sheets=Object.keys({...preview.sheetStock,...draft.sheetStock}) as SheetKey[];
@@ -490,11 +493,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     const dimensions={...draft.dimensions,[key]:value};
     const result=resizeFilters(draft,{...draft,dimensions},locks?.sheet);
     if(result.error){holdSize({draft,key,value,error:result.error});return;}
+    const brace=key==="height"?resizeBrace({...draft,dimensions,...result.patch}):undefined;
+    if(brace?.error){holdSize({draft,key,value,error:brace.error});return;}
     holdSize(undefined);
     const parts=key==="height"?resizePanels(draft.parts,draft.model,heightSource.current||draft.dimensions.height,
       value,draft.fixingSettings):draft.parts;
     if(key==="height"&&panelCount(draft.model,value))heightSource.current=value;
-    edit({dimensions,...result.patch,...(parts!==draft.parts?{parts}:{})});
+    edit({dimensions,...result.patch,...brace?.patch,...(parts!==draft.parts?{parts}:{})});
   }
   function changeHinge(doorHinge:DoorHinge){
     if(!draft)return;
@@ -869,7 +874,15 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const workerHint = configuration?.worker === "unconfigured" ? "尚未配置 CAD 计算进程。"
     : configuration?.worker === "offline" ? "CAD 计算进程离线。" : "";
   const viewerHint = configuration && !configuration.viewerAvailable ? "三维查看器未配置。" : "";
-  const boardRows = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202", locks?.structure) : spec?.boards ?? [];
+  const panelStock=(visibleDraft??revision)?.fixingSettings?.structure?.panels;
+  const fixedBrace=!panelStock?.braceDisabled&&braceVariant(panelStock?.braceVariant);
+  const boards = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202", locks?.structure) : spec?.boards ?? [];
+  // Display the drawing stock without overwriting the adjustable part's stock.
+  const boardRows:CabinetBoard[]=fixedBrace?boards.map(board=>board.key==="brace"?{
+    key:board.key,group:board.group,name:board.name,category:"stainless",material:"不锈钢板",
+    grade:fixedBrace.material.match(/^SUS\d+/)?.[0],thickness:fixedBrace.thickness,
+    materialSource:fixedBrace.code,thicknessSource:fixedBrace.code,override:true,note:"按弯角件图纸，试装待核"
+  }:board):boards;
   const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) >= 1 && Number(value) <= 10000)));
   const incomplete = badDimensions || (draft?.model === "AE-101" && !draft.doorHinge);
 
@@ -1522,7 +1535,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         name: cabinetFaceName(face, selected.model, rightHand), count: plate.counts.get(face.id) ?? 0 }))}
       onBoardChange={plate.selectFace}
       opener={holeImport.opener} saveDraft={draftSync.flush} onClose={() => setHoleImport(null)} onApplied={showAppliedHoles} />}
-    {stockDetail && <SheetStockDialog key={stockDetail.key} board={stockDetail.board} editable={editing} catalog
+    {stockDetail && <SheetStockDialog key={stockDetail.key} board={stockDetail.board} editable={editing&&!(stockDetail.key==="brace"&&fixedBrace)} catalog
       choice={draft?.sheetStock[stockDetail.key]} onClose={() => setStockDetail(null)}
       onCloseFocus={event => { event.preventDefault(); stockDetail.opener.focus({ preventScroll: true }); }}
       restore={draft?.sheetStock[stockDetail.key] && stockDetail.key !== "body" ? () => {

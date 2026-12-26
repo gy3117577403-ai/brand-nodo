@@ -13,6 +13,7 @@ import {ContextMenu} from "@base-ui/react/context-menu";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {AssemblyFacts} from "./assembly-facts";
 import {stripId,braceId,tubeId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
+import {braceFitError} from "./door-brace";
 import {assemblyTree,branchView} from "./assembly-list-tree";
 import {blocks} from "./ae-issues";
 import {ChevronRight} from "lucide-react";
@@ -220,7 +221,9 @@ export function AssemblyList(p:Props){
   const diagram=showLock&&chosenLock!=="none"&&chosenLock!=="stock";
   const summary=editor.notice;
   const firstIssue=sheet.warnings?.[0]||sheet.hingePlan?.issue;
-  const missingBrace=sheet.structurePlan?.panels?.config.braceDisabled;
+  const panelConfig=sheet.structurePlan?.panels?.config;
+  const missingBrace=panelConfig?.braceDisabled;
+  const braceWarning=missingBrace&&braceFitError(panelConfig.braceVariant,sheet.spec.height,panelConfig.brace.end);
   const missingLock=!rowLock&&(chosenLock!=="stock"||sheet.assemblyChanges?.some(e=>e.slot==="group:门锁"));
 
   const entries=roots.map(r=>describeEntry(r,p));
@@ -511,7 +514,9 @@ export function AssemblyList(p:Props){
         })}
         {removed.map(a=><div key={a.id}><span>{records.find(r=>r.id===a.id)?.name??a.label}</span>
           <button type="button" onClick={()=>ask({type:"restore",entry:a})}>恢复</button></div>)}
-        {missingBrace&&<div><span>弯角件</span><button type="button" onClick={()=>ask({type:"brace"})}>恢复</button></div>}
+        {missingBrace&&<div><span>弯角件{braceWarning&&" · "+braceWarning}</span>
+          {braceWarning?<button type="button" onClick={()=>editor.replace(braceId,true)}>恢复标配</button>:
+            <button type="button" onClick={()=>ask({type:"brace"})}>恢复</button>}</div>}
         {!foam&&<div><span>发泡条</span><button type="button" onClick={()=>ask({type:"foam"})}>恢复</button></div>}
         {missingLock&&<div><span>标配门锁</span><button type="button" onClick={()=>ask({type:"stock"})}>恢复</button></div>}
       </details>}

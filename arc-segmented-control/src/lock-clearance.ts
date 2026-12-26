@@ -7,7 +7,7 @@ import { axisOf, frontOf } from "./hinge-layout";
 import { rodGuide, rodHalfSpan, rodProfile } from "./ae-linkage";
 import { panelSize, sideReturn, type Hand, type Mount, type Spec } from "./fitting-layout";
 import { kindOf } from "./lock-pattern";
-import { lockRails } from "./door-brace";
+import { braceVariant, lockRails } from "./door-brace";
 import { slot } from "./structure-layout";
 import { defaultMotion, rodPosition, tongueDepth, turnRadians, type Pose, type TrialMotion } from "./lock-motion";
 import profile from "./ae-linkage.json" with {type:"json"};
@@ -270,6 +270,7 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
     if(m.hardware==="hinge")fixed.push(part("铰链",m.x,12,m.y,16,18,58,m));
   }
   const panels=core?.panels?.config;
+  const fixedBrace=braceVariant(panels?.braceVariant);
   const rails=core?.panels?.brace??core?.config.panels?.brace??
     lockRails(dual,kindOf(locks.find(m=>kindOf(m)))??"",core?.lockBraceRule,core?.doorBraceRule);
   const drive=panels&&transmission(panels.lock,h);
@@ -310,7 +311,28 @@ export function createClearance(spec:Spec,mounts:Mount[],cfg:TrialMotion,
         const d=Boolean(s)===(hand==="left")?latch:hinge;
         obstacles.push(move(part("门折边",s?w-1:1,8,h/2,2,14,h)),
           move(part("门折边",w/2,8,s?h-1:1,w,14,2)));
-        if(!core?.panels?.config.braceDisabled)obstacles.push(move(part("加强件",s?w-d:d,t+8,h/2,12,16,h+6-2*(rails?.end??30))));
+        if(!panels?.braceDisabled){
+          if(fixedBrace){
+            // Treat the two flanges and the web separately. A single box would
+            // miss the Z foot or block a tongue in the open part of the section.
+            const {frontX,depth,width,length,frontTrim,thickness:g,profile}=fixedBrace;
+            const edge=d+(core?.doorBraceRule?.holeOffset??1)-frontX;
+            const add=(u:number,y:number,a:number,b:number,trim=0)=>{
+              const x=edge+u;
+              obstacles.push(move(part("加强件",s?w-x:x,t+y,h/2,a,b,length-2*trim)));
+            };
+            if(profile==="Z"){
+              const web=12.5;
+              add(web/2,depth-g/2,web,g);
+              add(web,depth/2,g,depth);
+              add((web+width)/2,g/2,width-web,g);
+            }else{
+              add(width/2,g/2,width,g);
+              add(g/2,depth/2,g,depth,frontTrim);
+              add(width/2,depth-g/2,width,g,frontTrim);
+            }
+          }else obstacles.push(move(part("加强件",s?w-d:d,t+8,h/2,12,16,h+6-2*(rails?.end??30))));
+        }
       }
       if(dual && hand==="left"){
         const seam=move(part("中缝搭边",w+7.5,19.5+t/2,h/2,15,t,spec.height-52.55));

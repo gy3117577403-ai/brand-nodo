@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 import uuid
+from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -489,6 +490,90 @@ class ModelProjectTest(unittest.TestCase):
         value = wb.engineering_projects.initial_draft(view["source"])
         return key, view, value
 
+    def fetch_mesh(self, path, encoding="gzip", check=None, method="GET"):
+        headers = {"Origin": self.origin, "Accept-Encoding": encoding}
+        if check:
+            headers["If-None-Match"] = check
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        try:
+            connection.request(method, path, headers=headers)
+            with connection.getresponse() as response:
+                if response.status in (200, 304) and response.headers.get("ETag"):
+                    self.assertEqual(response.version, 11)
+                return response.status, response.headers, response.read()
+        finally:
+            connection.close()
+
+    def test_mesh_negotiation_uses_final_bytes_and_rechecks_access(self):
+        key, _, _ = self.local_archive()
+        path = f"/api/engineering/model-projects/{key}/previews/1/mesh"
+        original = wb.engineering_cabinet.mesh_bytes(self.db, key, 1, workspace=True)
+        status, headers, data = self.fetch_mesh(path, "br, GZip; Q=0.8")
+        self.assertEqual(status, 200)
+        self.assertEqual(gzip.decompress(data), original)
+        self.assertLess(len(data), len(original))
+        self.assertEqual(int(headers["Content-Length"]), len(data))
+        self.assertEqual(headers["Content-Encoding"], "gzip")
+        self.assertEqual(headers["X-Nodo-Mesh-Sha256"], hashlib.sha256(original).hexdigest())
+        self.assertEqual(headers["Cache-Control"], "private, no-cache")
+        self.assertEqual(set(headers["Vary"].split(", ")), {"Origin", "Accept-Encoding", "Cookie"})
+        tag = headers["ETag"]
+        for match in (tag, '"other", ' + tag.removeprefix("W/"), "*"):
+            status, cached, body = self.fetch_mesh(path, check=match)
+            self.assertEqual((status, body), (304, b""))
+            self.assertNotIn("Content-Length", cached)
+            for header in ("ETag", "Cache-Control", "Vary", "X-Nodo-Mesh-Sha256"):
+                self.assertEqual(cached[header], headers[header])
+        status, head, data = self.fetch_mesh(path, method="HEAD")
+        self.assertEqual((status, data), (200, b""))
+        self.assertEqual(head["Content-Length"], headers["Content-Length"])
+        for coding in ("", "br", "gzip;q=0, *;q=1", "gzip;q=0.2, identity;q=1"):
+            status, plain, body = self.fetch_mesh(path, coding, tag)
+            self.assertEqual((status, body), (200, original))
+            self.assertNotIn("Content-Encoding", plain)
+            self.assertNotEqual(plain["ETag"], tag)
+        self.assertEqual(self.fetch_mesh(path, "gzip;q=0, identity;q=0")[0], 406)
+        self.server.engineering_user = "another"
+        status, denied, _ = self.fetch_mesh(path, check=tag)
+        self.assertEqual(status, 404)
+        self.assertEqual(denied["Cache-Control"], "no-store")
+        self.assertNotIn("ETag", denied)
+
+    def test_mesh_cache_respects_asset_bytes_history_and_role(self):
+        root = self.server.db_path.parent
+        self.server.price_assets, self.server.price_covers = root, None
+        (root / "meshes").mkdir()
+        (root / "thumbnails").mkdir()
+        old, current = b'{"parts":[1]}', b'{"parts":[2]}'
+        (root / "meshes/item-v1.json").write_bytes(old)
+        asset = root / "meshes/item-v2.json"
+        asset.write_bytes(current)
+        (root / "thumbnails/item-v2.png").write_bytes(b"cover")
+        meta = {"mesh": True, "thumbnail": True, "asset": "item-v2", "version": 2,
+                "modelArchive": [{"version": 1, "asset": "item-v1"}]}
+        with self.db:
+            self.db.execute("""INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision)
+                               VALUES(?, 'accessory-model-28', 'accessory', ?, NULL, '', '', 1)""",
+                            (wb.COMPANY, json.dumps(meta)))
+        path = "/api/price-library/asset/accessory-model-28/"
+        status, headers, raw = self.fetch_mesh(path + "mesh", "*")
+        self.assertEqual((status, gzip.decompress(raw)), (200, current))
+        tag = headers["ETag"]
+        self.assertEqual(self.fetch_mesh(path + "mesh", "*", tag)[0], 304)
+        status, _, raw = self.fetch_mesh(path + "mesh?version=1", check=tag)
+        self.assertEqual((status, gzip.decompress(raw)), (200, old))
+        self.assertEqual(self.fetch_mesh(path + "mesh?version=3", check=tag)[0], 404)
+        status, cover, raw = self.fetch_mesh(path + "thumbnail", check=tag)
+        self.assertEqual((status, raw, cover["Cache-Control"]), (200, b"cover", "no-store"))
+        self.assertNotIn("ETag", cover)
+        self.server.role = "costing"
+        self.assertEqual(self.fetch_mesh(path + "mesh", check=tag)[0], 403)
+        self.server.role = "engineering"
+        asset.write_bytes(b'{"parts":[3]}')
+        status, updated, raw = self.fetch_mesh(path + "mesh", check=tag)
+        self.assertEqual((status, gzip.decompress(raw)), (200, asset.read_bytes()))
+        self.assertNotEqual(updated["ETag"], tag)
+
     def test_fastening_drilling_needs_approval_and_preserves_v01(self):
         from test_quote_bom import library
         from test_ae_lockcuts import enable_models
@@ -683,6 +768,42 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual(len(out["structurePlan"]["panels"]["holes"]),9)
         self.assertEqual(out["structurePlan"]["panels"]["drive"],work["drive"])
         self.assertEqual(self.project(key)["activeRevision"],1)
+
+    def test_fixed_brace_uses_same_drawing_and_lock_datum_in_review_and_generation(self):
+        from test_quote_bom import library
+        from test_ae_lockcuts import enable_models
+        from test_ae_panels import config
+        import mount_stud_rule as rules
+        key, view, draft = self.local_archive()
+        library(self.server.db_path)
+        with self.db:
+            enable_models(self.db)
+            rules.register_door_brace(self.db, wb.COMPANY, "test", "2026")
+            rules.register_lock_brace(self.db, wb.COMPANY, "test", "2026")
+        draft["dimensions"]["height"] = "1000"
+        draft["fixingSettings"] = config()
+        panel = draft["fixingSettings"]["structure"]["panels"]
+        panel.update(braceVariant="FJ.WJJ.940(SUS)", braceRevision=1)
+        saved = self.project(key, "/draft", {**view["workingDraft"], "value":draft})
+        version = {"version":saved["version"]}
+        with patch("engineering_opening_jobs.launch") as launch:
+            self.project(key, "/plate-review", version)
+        bare = json.loads(launch.call_args.args[-1])["parameters"]
+        self.assertEqual(bare["holes"], [])
+        self.assertEqual(bare["structureMachining"]["brace"]["seam"], 66)
+        row = wb.engineering_projects.plate_reviews(self.db, {"id":key})[0]
+        self.assertTrue(wb.engineering_projects.matching_plate_specs(row, draft))
+        review = self.project(key, "/generate", version)["saveDecision"]
+        self.assertIn(panel["braceVariant"], json.dumps(review["differences"]))
+        with patch("engineering_opening_jobs.launch") as launch:
+            self.project(key, "/generate", {**version, "confirmation":review["confirmation"]})
+        generated = json.loads(launch.call_args.args[-1])["parameters"]
+        for k in ("thickness","materials"):
+            self.assertEqual(generated[k], bare[k])
+        self.assertEqual(generated["structureMachining"]["brace"], bare["structureMachining"]["brace"])
+        panel["braceVariant"] = "FJ.WJJ.940(SUS304)"
+        self.assertFalse(wb.engineering_projects.matching_plate_specs(row, draft))
+        self.assertEqual(self.project(key)["activeRevision"], 1)
 
     def test_side_filter_draft_repositions_removes_and_submits_only_reviewed_cuts(self):
         from test_quote_bom import library

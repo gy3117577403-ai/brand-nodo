@@ -1,4 +1,5 @@
 import {refreshSnapshot} from "./workspace-snapshot";
+import {braceVariants} from "./door-brace";
 import {materialsChanged} from "./material-events";
 import {permitsLockSelection} from "./door-lock-policy";
 import {confirmed,proofLabels,statusFor} from "./assembly-evidence";
@@ -248,7 +249,8 @@ export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalo
   const doorPlaces=["door",...Object.keys(leafNames).map(k=>"door:"+k)];
   const foam=structural(d.foamRule,doorPlaces,"密封条 PU 现场发泡 发泡条 R6 门板内侧");
   const strip=structural(d.doorStripRule,doorPlaces,"门安装条 横装 安装条 477 弯角件");
-  const brace=structural(d.doorBraceRule,doorPlaces,"门板加强件 门内带孔安装条 外门板焊接 排孔 接地孔 端孔 门锁与弯角件 MS813 MS821 锁型联动");
+  const brace=structural(d.doorBraceRule,doorPlaces,"门板加强件 门内带孔安装条 外门板焊接 排孔 接地孔 端孔 门锁与弯角件 MS813 MS821 锁型联动 "+
+    braceVariants.map(v=>[v.code,v.material,v.profile+" 型",v.thickness+" mm"].join(" ")).join(" "));
   const outer=structural(d.outerDoorRule,doorPlaces,"柜门 门缝 板厚 单门 双门 双开门 开门顺序");
   const board=structural(d.mountPlateRule,["back","mount"],"安装板组件 安装板 板厚 镀锌板 折边 缺口 九宫格 定位 焊点 M8");
   const weld=structural(d.studRule,["back"],(d.studRule?.host??"")+" 安装板组件 背板 M8×32 M8x32 M8*32");

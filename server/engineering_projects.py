@@ -419,7 +419,11 @@ def matching_plate_specs(preview, draft):
         return False
     if (core or {}).get("mounting") != (layout or {}).get("config",{}).get("mounting"):
         return False
-    if core and core.get("panels",ae_panels.DEFAULT)["brace"]!=layout["config"].get("panels",ae_panels.DEFAULT)["brace"]:
+    requested = (core or {}).get("panels", ae_panels.DEFAULT)
+    saved = (layout or {}).get("config", {}).get("panels", ae_panels.DEFAULT)
+    if core and requested["brace"] != saved["brace"]:
+        return False
+    if any(requested.get(k) != saved.get(k) for k in ("braceVariant", "braceDisabled")):
         return False
     if layout and any(spec["sheetStock"].get(k, {}).get("thickness") != draft["sheetStock"].get(k, {}).get("thickness")
                       for k in stock.STOCK_KEYS):
@@ -458,13 +462,28 @@ def start_plate_review(db, row, task, version, exchange):
         if "structure" not in settings and active_layout and original["model"] == draft["model"]:
             settings["structure"] = active_layout["config"]
         core = settings.get("structure", {})
+        bare = {}
         if "panels" in core:
-            bare = dict(ae_panels.DEFAULT,brace=core["panels"]["brace"])
+            panels = core["panels"]
+            bare = dict(ae_panels.DEFAULT, brace=panels["brace"])
+            if "braceVariant" in panels:
+                bare.update(braceVariant=panels["braceVariant"], braceRevision=panels["braceRevision"])
+            if panels.get("braceDisabled"):
+                bare["braceDisabled"] = True
             settings["structure"]=dict(core,panels=bare)
         if any(k in core for k in ("controls","entry","fastening")):
             settings["structure"]={k:v for k,v in settings["structure"].items() if k not in ("controls","entry","fastening")}
         plate = dict(spec=dict(model=draft["model"], hinge=specs["doorHinge"], thickness=proposal["thickness"], **dims),
                      linkage={"settings":{}}, rows=[])
+        if bare.get("braceVariant") and not bare.get("braceDisabled"):
+            # Resolve the same registered pair and automatic lock-side datum as
+            # the assembly. Only carry the lock identity, never its drillings.
+            current = preview_assembly(db, row["company"], row["member"], row["sales_task"] or row["id"], draft)
+            layout = current.get("structurePlan", {})
+            for key in ("doorBraceRule", "lockBraceRule"):
+                if key in layout:
+                    plate[key] = layout[key]
+            plate["rows"] = [r for r in current["rows"] if not r.get("depth") and r.get("code") in ae_panels.KNOWN]
         ae_structure.apply(payload, plate, settings, False)
     cabinet.queue_model(db, row["id"], payload, exchange, reviews, plate_review=True)
 

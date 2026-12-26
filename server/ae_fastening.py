@@ -164,7 +164,7 @@ def inner_points(spec, layout, cfg, issues, kits):
                 hand=hand, windows=door["windows"], marks=marks, issue=fault)
 
 def plan(sheet,core,manual,layout,parts,locks):
-    from ae_panels import box, overlap, dims, hits_rod_end
+    from ae_panels import box, overlap, dims, hits_rod_end, brace_spans
     spec = sheet["spec"]
     width,height = dims(spec,"door")
     cfg = core["config"].get("fastening",DEFAULT)
@@ -207,10 +207,8 @@ def plan(sheet,core,manual,layout,parts,locks):
         if (min(x,y,height-Y) < edge or width-X < lock_edge) and (
                 min(x,y,width-X,height-Y) < 0 or not hole_checks.fit_gap(b, "靠近折边或密封带", [width,height,edge])):
             return "靠近折边或密封带"
-        inset = brace["inset"]
-        latch = brace.get("seam", inset+(35 if spec["model"]=="AE-202" else 0))
         if brace.get("perUnit") != 0 and y<height-brace["end"] and Y>brace["end"] and any(
-                x<t+7 and X>t-7 for t in (inset,width-latch)):
+                x<hi and X>lo for lo,hi in brace_spans(brace,width,spec["model"]=="AE-202",1)):
             return "与门内弯角件重叠"
         clearance = opt["bore"]/2 if opt["mode"]=="screw" else 3
         if (opt["dx"]+2*clearance>w or opt["dy"]+2*clearance>h or

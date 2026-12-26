@@ -12,7 +12,7 @@
 .cpr-panel svg { width: 16px; height: 16px; flex-shrink: 0; stroke-width: 1.75; }
 .cpr-panel h4 svg,.cpr-panel summary svg { color: var(--text-secondary); }
 .cpr-heading > span { color: var(--text-secondary); font-size: 12px; }
-.cpr-panel button { appearance: none; cursor: pointer; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; }
+.cpr-panel button:where(:not(.cp-brace-select)) { appearance: none; cursor: pointer; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; }
 .cpr-panel button.cpr-source { color: var(--cp-action); font-size: 13px; padding: 3px 0; }
 .cpr-panel button.cpr-source:hover { text-decoration: underline; text-underline-offset: 3px; }
 .cpr-panel :is(button,summary):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 7px; }
@@ -98,7 +98,9 @@
   .cp-preview[data-rules] .fit-stage .fit-view-tools svg { height: 15px; }
 }
 
+.cp-brace-model { margin-top:12px; }
 .cp-brace-edit { display:grid; gap:8px; margin:12px 0 4px; }
+.cp-brace-edit input:read-only { background:var(--surface-muted); color:var(--text-secondary); }
 .cp-brace-edit label,.cp-brace-edit label span:last-child { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .cp-brace-edit label span:last-child { color:var(--text-secondary); }
 .cp-brace-edit input { box-sizing:border-box; width:91px; height:34px; padding:0 8px; border:1px solid var(--border); border-radius:9px; font:inherit; text-align:right; background:var(--surface); color:var(--foreground); }

@@ -1,7 +1,7 @@
 import type { CabinetHole, CutContour } from "./engineering-api";
 import type { LinkSettings } from "./ae-linkage";
 import { lockDatum } from "./door-lock-policy";
-import { lockRails } from "./door-brace";
+import { braceLockOverlap, lockRails } from "./door-brace";
 import { lockEdge, panelSize, type Hand, type Mount, type Rule, type Spec } from "./fitting-layout";
 
 export type LockPlan = {
@@ -55,7 +55,9 @@ export function lockFit(m:Mount,spec:Spec,foam?:LinkSettings) {
   const auto=!b?lockRails(dual,big?"MS821":"MS813",spec.structure?.lockBraceRule,spec.structure?.doorBraceRule):undefined;
   const inset=b?.inset??auto?.inset??31;
   const latch=b?.seam??auto?.seam??inset+(dual?35:0);
-  if (!spec.structure?.panels?.config.braceDisabled && (Math.abs(edge-latch)<=8+radius || Math.abs(width-edge-inset)<=8+radius)) return fit("与门内加强件重叠");
+  const cfg=spec.structure?.panels?.config??spec.structure?.config.panels;
+  if (!cfg?.braceDisabled && (braceLockOverlap(cfg?.braceVariant,edge,latch,big)||
+    braceLockOverlap(cfg?.braceVariant,width-edge,inset,big))) return fit("与门内加强件重叠");
   const meeting=dual?foam?.foamRule?.meeting:undefined;
   const half=Math.max((big?9.25:10.6)+c,meeting&&!big?meeting.plateWidth/2:0);
   const side=foam?.inset??17,seal=foam?.radius??6;

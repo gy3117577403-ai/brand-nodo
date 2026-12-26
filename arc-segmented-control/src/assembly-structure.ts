@@ -1,7 +1,7 @@
 import {groundPoints} from "./structure-layout";
 import type {Mount} from "./fitting-layout";
 import type {Sheet} from "./bom-data";
-import {braceStandard,doorBraces} from "./door-brace";
+import {braceSideLabel,braceStandard,isBraceStayNote,braceVariant,doorBraces} from "./door-brace";
 import {outfitHardwareId} from "./outfit-layout";
 import {innerKitId} from "./inner-door-layout";
 import {clampId,clampFit} from "./inner-post-fit";
@@ -40,17 +40,21 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
   const panel=p.panels;
   if(panel?.brace&&!panel.config.braceDisabled){
     const b=panel.brace,r=p.doorBraceRule??braceStandard;
-    const calc=doorBraces(s.height,dual,r,b),count=b.perUnit??calc.perUnit;
+    const v=braceVariant(panel.config.braceVariant);
+    const calc=doorBraces(s.height,dual,r,b,v?.code),count=b.perUnit??calc.perUnit;
     const custom=!!panel.config.braceRevision||panel.config.brace.seam!=null||panel.config.brace.inset!==r.inset||b.end!==r.end;
     const fields:[string,string][]=[
       ["位置","外门板内侧 · 每扇 "+r.perLeaf+" 根"],
-      ["图号",r.code+"."+Number(b.length.toFixed(6))],
-      ["铰链侧边距",mm(b.inset-r.width/2)],
-      [dual?"中缝侧边距":"锁侧边距",mm(calc.seam-r.width/2)],
+      ["图号",v?.code??r.code+"."+Number(b.length.toFixed(6))],
+      [braceSideLabel(v,"铰链侧"),mm(b.inset-r.width/2)],
+      [braceSideLabel(v,dual?"中缝侧":"锁侧"),mm(calc.seam-r.width/2)],
       ["距柜顶 / 底",mm(b.end)],
-      ["每根排孔",b.count+" × Ø"+r.bore+" · 间距 "+mm(r.pitch)],
-      ["端孔","Ø"+b.endBore+((b.endPending??r.pending)?" · 试装待核":"")]
+      ["每根排孔",b.count+" × Ø"+(v??r).bore+" · 间距 "+mm((v??r).pitch)],
+      [v?"排孔面端孔":"端孔","Ø"+b.endBore+((b.endPending??r.pending)?" · 试装待核":"")]
     ];
+    if(v)fields.push(["背面孔",v.backCount+" × Ø"+v.backBore],["试装状态","加工待核"]);
+    const stay=p.controls?.notes?.filter(isBraceStayNote);
+    if(stay?.length)fields.push(["限位器配合",stay.join("。")]);
     rows.push({id:braceId,parent:doorId,name:r.name,source:custom?"自选":"标配",unit:"根",count,through:true,fields,
       positions:dual?["左门铰链侧","左门中缝侧","右门中缝侧","右门铰链侧"]:["铰链侧","锁侧"],
       labels:dual?["左外","左内","右内","右外"]:undefined});

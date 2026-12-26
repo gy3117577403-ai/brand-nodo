@@ -28,6 +28,7 @@ import {changeControl,controlChoices} from "./cabinet-controls";
 import {refs} from "./control-layout";
 import {stripId,stripChoice,changeStrip} from "./door-strip";
 import {braceId,braceChoice,changeBrace,type BraceEdit} from "./cabinet-brace";
+import {isBraceStayNote,braceVariant} from "./door-brace";
 import {bottomChoices,changeBottom,isBottomId,measureBottom} from "./cabinet-entry-standard";
 import {adapted,loadAdaptations,replacementChoices,type Directory} from "./mount-directory-data";
 import {lockOptions} from "./assembly-locks";
@@ -217,7 +218,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   const manual=activeHoles(after);
   const plan=planAssembly(sheet,records,after.parts,false,sheet.structurePlan?.gauge.door,
     sheet.linkage?.settings,after.lockRules,manual,false,after.hingeSettings);
-  plan.spec.braceGauge=after.sheetStock.brace?.thickness;
+  plan.spec.braceGauge=braceVariant(sheet.structurePlan?.panels?.config.braceVariant)?.thickness??after.sheetStock.brace?.thickness;
   const rail=!!rails[p.code];
   const railParts=rail?sheet.fixingPlan?.interior?.parts.filter(k=>k.item===p.id)??[]:[];
   const expectedCount=qty+railParts.filter(k=>k.linked).length;
@@ -235,6 +236,8 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     for(const id of ids)if(id && plan.mounts.some(m=>m.id===id))conflicts.add(id);
   }
   const advice=new Set<string>();
+  if(input.entry.brace||input.entry.stay)for(const note of sheet.structurePlan?.controls?.notes??[])
+    if(isBraceStayNote(note))advice.add(note);
   if(input.baseline){
     for(const warning of sheet.warnings??[]){
       if(!tubeOver || warning!==hinges.issue)problems.add(warning);
@@ -361,10 +364,12 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   }else if(input.entry.brace){
     const core=sheet.structurePlan,panels=core?.panels,b=panels?.brace,rule=input.entry.brace.rule;
     const next=after.fixingSettings?.structure?.panels;
+    const v=braceVariant(next?.braceVariant);
     const expected=input.braceEdit?.position??input.entry.brace.position;
     if(!core?.doorBraceRule||core.doorBraceRule.revision!==rule.revision||!panels||!b||
        b.perUnit!==qty||b.inset!==expected.inset||b.end!==expected.end||expected.seam!=null&&b.seam!==expected.seam||
-       panels.config.braceRevision!==next?.braceRevision||selected||installed.length)
+       panels.config.braceRevision!==next?.braceRevision||panels.config.braceVariant!==next?.braceVariant||
+       v&&(b.length!==v.length||b.count!==v.count||b.first!==v.first||b.endBore!==v.endBore)||selected||installed.length)
       problems.add("弯角件版次、位置或数量与门板不符，请重新试装。");
     for(const reason of [...panels?.issues??[],...core?.fastening?.issues??[],...core?.controls?.issues??[]])problems.add(reason);
     for(const lock of sheet.lockPlan??[])if(lock.issue)problems.add(lock.kind+" · "+lock.issue.replace("门内加强件","弯角件"));
@@ -426,6 +431,11 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     for(const issue of delta.added)problems.add(issue.text);
   }
   if(input.entry.brace){
+    // The same collision can be reported by the lock, the panel and both
+    // hardware instances. Keep the server's actionable edge-distance message.
+    for(const issue of sheet.structurePlan?.panels?.issues??[])if(issue.startsWith("Z 型弯角件与 ")&&problems.has(issue)){
+      for(const text of problems)if(text.endsWith(" · "+issue))problems.delete(text);
+    }
     const lockIssues=(sheet.lockPlan??[]).filter(lock=>lock.issue?.includes("与门内加强件重叠"));
     if(lockIssues.length&&lockIssues.some(l=>!delta.existing.has(l.issue!))){
       for(const text of problems)if(text==="与门内加强件重叠"||lockIssues.some(lock=>

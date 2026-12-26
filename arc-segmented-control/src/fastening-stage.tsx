@@ -6,6 +6,7 @@ import type {CabinetHole} from "./engineering-api";
 import {accessory,disposeTree,locate} from "./fitting-geometry";
 import {placeInner} from "./inner-door-geometry";
 import {piercedPanel} from "./fitting-panel";
+import {braces} from "./panel-geometry";
 import {panelSize,type MeshData,type Spec} from "./fitting-layout";
 import type {Preview,View} from "./fastening-layout";
 
@@ -96,8 +97,13 @@ function geometry(p:Props){
     const holes=[...p.manual,...s.structure?.panels?.holes??[],...plan.holes].filter(v=>v.face===face);
     const board=piece(piercedPanel(w,h,gauge,right,holes),0xd5e3ed,0,0,0);
     board.receiveShadow=true;
-    const brace=s.structure?.panels?.brace,offset=brace?.inset??31,end=brace?.end??30;
-    if(!s.structure?.panels?.config.braceDisabled)for(const u of [offset,w-(brace?.seam??offset+(s.model==="AE-202"?35:0))]){
+    const panels=s.structure?.panels,brace=panels?.brace,offset=brace?.inset??31,end=brace?.end??30;
+    if(panels?.config.braceVariant){
+      const layer=new T.Group();
+      if(right){layer.scale.x=-1;layer.position.x=w;}
+      braces(layer,s,{...panels.config,brace:panels.brace});
+      scene.add(layer);
+    }else if(!panels?.config.braceDisabled)for(const u of [offset,w-(brace?.seam??offset+(s.model==="AE-202"?35:0))]){
       const x=right?w-u:u;
       piece(new T.BoxGeometry(12,10,Math.max(1,h-end*2)),0x93aabd,x,gauge+5,h/2);
       for(let k=32.5;k<=h-end*2-32.5;k+=25){

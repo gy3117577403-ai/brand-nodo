@@ -164,6 +164,9 @@ function BraceReadout({rule,spec,lockRule}:{rule:DoorBraceRule;spec:Spec;lockRul
       <div><dt>每根排孔</dt><dd>{b.count} × Ø{rule.bore} · 孔距 {rule.pitch} mm</dd></div>
       <div><dt>首末孔距端</dt><dd>各 {mm(b.first)} mm</dd></div>
       <div><dt>两端接地孔</dt><dd>Ø{b.endBore} · 距端 {rule.endInset} mm{rule.pending&&" · 试装待核"}</dd></div>
+      {profile.doorBraceVariants.map(v=><div key={v.code}><dt>{v.code}</dt>
+        <dd>{v.profile} 型 · {v.material} {v.thickness} mm · {v.count} × Ø{v.bore}</dd></div>)}
+      <div><dt>固定款试装</dt><dd>长 940 mm，适用柜高 980–1940 mm，沿用门板焊接位置，上下居中。加工待核。</dd></div>
     </dl>
     <details><summary>规则依据 · V{rule.revision}</summary>
       {lockRule&&<p>{lockRule.name} · V{lockRule.revision}　{lockRule.source}</p>}
