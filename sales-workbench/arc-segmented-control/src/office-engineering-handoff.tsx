@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import { upload } from "./work-progress";
 import { useState, type FormEvent } from "react";
 import Button from "./arc/button/button";
@@ -116,11 +117,11 @@ export function OfficeEngineeringHandoff({ quoteId, line, disabled, onChanged }:
             onChange={event => setUploads(Array.from(event.currentTarget.files ?? []))} /></label>}
           {mode === "change" && change && <>
             <p>{change.reason}</p>
-            <table><thead><tr><th>参数</th><th>原值</th><th>新值</th></tr></thead>
+            <WorkbenchTable><thead><tr><th>参数</th><th>原值</th><th>新值</th></tr></thead>
               <tbody>{change.differences.map((row, index) => <tr key={index}>
                 <th scope="row">{row.label}</th><td>{row.before}</td><td>{row.after}</td>
               </tr>)}</tbody>
-            </table>
+            </WorkbenchTable>
             {change.decisionNote && <p>{change.decisionNote}</p>}
           </>}
           {(mode !== "change" || returning) && <Textarea

@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import { useState } from "react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -45,12 +46,12 @@ export function QuoteConfigurationReview({ review, onDecided, readOnly = false }
         description={review.drawingRevision + " · " + change.author}>
         <div className="eng-config-dialog-body">
           <p>{change.reason}</p>
-          <table className="eng-config-diff">
+          <WorkbenchTable className="eng-config-diff">
             <thead><tr><th>项目</th><th>原值</th><th>申请值</th></tr></thead>
             <tbody>{change.differences.map((entry, index) => <tr key={entry.label + "-" + index}>
               <th scope="row">{entry.label}</th><td>{entry.before}</td><td>{entry.after}</td>
             </tr>)}</tbody>
-          </table>
+          </WorkbenchTable>
           {change.decisionNote && <p>{change.decisionNote}</p>}
           {returning && <Textarea label="退回原因" value={note} maxLength={1600}
             onChange={event => setNote(event.target.value)} />}

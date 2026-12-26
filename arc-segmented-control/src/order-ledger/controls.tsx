@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowDown, ArrowUp, Columns3, Filter, SlidersHorizontal, X } from "lucide-react";
-import { activeOwner, arrange, emptyFilters, type Column, type Filters, type Layout, type Order, type Selection } from "./data";
+import { activeOwner, arrange, emptyFilters, orderTechnicalOwners, progressOrderTypes, type Column, type Filters, type Layout, type Order, type Selection } from "./data";
 import { columnsFor, type TableContext } from "./table";
+import { progressStages } from "./progress";
 
 export interface Preferences { layouts: Record<string, Layout> }
 export interface ToolsProps {
@@ -36,13 +37,15 @@ function Panel({ label, icon, children, count, disabled, iconOnly, align = "end"
 
 type PanelProps = ToolsProps & { close: () => void };
 function FilterSelect({ source, id, label, get, name, value, onChange }: {
-  source: Order[]; id: string; label: string; get: (row: Order) => string | undefined; name?: (row: Order) => string;
+  source: Order[]; id: string; label: string; get: (row: Order) => string | string[] | undefined;
+  name?: (row: Order, key: string) => string;
   value: string; onChange: (value: string) => void;
 }) {
   const items = new Map<string, string>();
   for (const row of source) {
-    const key = get(row);
-    if (key) items.set(key, name?.(row) || key);
+    const value = get(row);
+    const keys = typeof value === "string" ? [value] : value ?? [];
+    for (const key of keys) if (key) items.set(key, name?.(row, key) || key);
   }
   if (value && !items.has(value)) items.set(value, "当前范围无匹配项");
   return <label>{label}<select id={id} value={value} onChange={event => onChange(event.target.value)}>
@@ -70,41 +73,81 @@ export function CustomerFilter({ source, value, apply }: {
   </Panel>;
 }
 
-function FilterForm({ context: ctx, source, selection, change, close, statuses }: PanelProps) {
+function FilterForm({ context: ctx, source, selection, change, close, statuses, salesView }: PanelProps) {
+  const progress = selection.fields === "progress";
+  const ownerLabel = progress ? "商务负责人" : "订单负责人";
   const [stage, setStage] = useState(selection.status);
   const [quick, setQuick] = useState(selection.orderStatus);
   const [draft, setDraft] = useState(selection.filters);
-  const options = (key: keyof Filters, label: string, get: (row: Order) => string | undefined, name?: (row: Order) => string) =>
-    <FilterSelect {...{ source, label, get, name }} id={"order-" + key} value={draft[key]}
+  const [seller, setSeller] = useState(salesView?.owner || selection.filters.owner);
+  const options = (key: keyof Filters, label: string, get: (row: Order) => string | string[] | undefined,
+    name?: (row: Order, key: string) => string) =>
+    <FilterSelect {...{ source, label, get, name }} id={"order-" + key} value={draft[key] ?? ""}
       onChange={value => setDraft({ ...draft, [key]: value })}/>;
   const actor = (row: Order) => activeOwner(row, ctx.stages);
   const invalid = !!(draft.from && draft.through && draft.from > draft.through);
   return <form onSubmit={e => {
     e.preventDefault();
     if (invalid) return;
-    change({ ...selection, status: stage, filters: draft, orderStatus: quick });
+    if (salesView && seller !== salesView.owner) salesView.select(seller);
+    const filters = { ...draft, owner: salesView ? "" : draft.owner };
+    if (progress) {
+      filters.actor = "";
+      filters.node = "";
+    }
+    change({ ...selection, status: progress ? "all" : stage, filters, orderStatus: progress ? "" : quick });
     close();
   }}>
     <div className="ol-filter-grid">
       {options("customer", "客户", row => row.customer)}
-      {options("type", "订单类型", row => row.type)}
-      {options("owner", "订单负责人", row => row.owner, row => ctx.person(row.owner, row.ownerName))}
-      {options("actor", "当前负责人", actor, row => ctx.person(actor(row), actor(row) === row.owner ? row.ownerName : undefined))}
-      <label>业务阶段<select value={stage} onChange={e => setStage(e.target.value)}>
-        <option value="all">全部阶段</option>
-        {Object.entries(ctx.stages).map(([k,v]) => <option key={k} value={k}>{v.label}</option>)}
-      </select></label>
-      {options("node", "当前节点", row => row.currentNode)}
-      <label>承诺交期从<input type="date" value={draft.from} onChange={e => setDraft({ ...draft, from: e.target.value })}/></label>
-      <label>承诺交期至<input type="date" value={draft.through} onChange={e => setDraft({ ...draft, through: e.target.value })}/></label>
+      {progress ? <label>订单类型<select id="order-type" value={draft.type}
+        onChange={event => setDraft({ ...draft, type: event.target.value })}>
+        <option value="">全部订单类型</option>
+        {progressOrderTypes.map(type => <option key={type} value={type}>{type}</option>)}
+      </select></label> : options("type", "订单类型", row => row.type)}
+      {salesView ? <label>{progress ? ownerLabel : "销售视图"}<select value={seller} onChange={event => setSeller(event.target.value)}>
+        <option value="">{progress ? "全部" + ownerLabel : "全部销售"}</option>
+        {salesView.options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      </select></label> : options("owner", ownerLabel, row => row.owner, row => ctx.person(row.owner, row.ownerName))}
+      {progress ? options("technicalOwner", "技术负责人", row => orderTechnicalOwners(row).map(owner => owner.id),
+        (row, id) => {
+          const owner = orderTechnicalOwners(row).find(owner => owner.id === id);
+          return ctx.person(id, owner?.name);
+        }) : options("actor", "当前负责人", actor, row => ctx.person(actor(row), actor(row) === row.owner ? row.ownerName : undefined))}
+      {progress ? <label className="ol-progress-stage">工序进度<select value={draft.progressStage ?? ""}
+        onChange={event => setDraft({ ...draft, progressStage: event.target.value })}>
+        <option value="">全部工序</option>
+        {[...progressStages].map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select></label> : <>
+        <label>业务阶段<select value={stage} onChange={e => setStage(e.target.value)}>
+          <option value="all">全部阶段</option>
+          {Object.entries(ctx.stages).map(([k,v]) => <option key={k} value={k}>{v.label}</option>)}
+        </select></label>
+        {options("node", "当前节点", row => row.currentNode)}
+      </>}
+      {progress && <label>交期状态<select value={draft.commitment ?? ""}
+        onChange={event => {
+          const commitment = event.target.value;
+          setDraft({ ...draft, commitment, ...(commitment === "pending" ? { from: "", through: "" } : {}) });
+        }}>
+        <option value="">全部交期状态</option>
+        <option value="confirmed">已定交期</option>
+        <option value="pending">交期待定</option>
+      </select></label>}
+      <label>交货日期从<input type="date" value={draft.from} disabled={progress && draft.commitment === "pending"}
+        onChange={e => setDraft({ ...draft, from: e.target.value })}/></label>
+      <label>交货日期至<input type="date" value={draft.through} disabled={progress && draft.commitment === "pending"}
+        onChange={e => setDraft({ ...draft, through: e.target.value })}/></label>
     </div>
     {invalid && <p role="alert">结束日期不能早于开始日期</p>}
-    <fieldset><legend>订单状态</legend>
-      {statuses.map(({ label, value, count }) => <button type="button" key={value} aria-pressed={quick === value}
-        onClick={() => setQuick(quick === value ? "" : value)}>{label} <span>{count}</span></button>)}
-    </fieldset>
-    <p>状态数量按当前列表条件统计，横杠表示缺少判断依据。</p>
-    <footer><button type="button" className="button ghost" onClick={() => { setStage("all"); setQuick(""); setDraft(emptyFilters); }}>重置</button>
+    {!progress && <>
+      <fieldset><legend>订单状态</legend>
+        {statuses.map(({ label, value, count }) => <button type="button" key={value} aria-pressed={quick === value}
+          onClick={() => setQuick(quick === value ? "" : value)}>{label} <span>{count}</span></button>)}
+      </fieldset>
+      <p>状态数量按当前列表条件统计，横杠表示缺少判断依据。</p>
+    </>}
+    <footer><button type="button" className="button ghost" onClick={() => { setStage("all"); setQuick(""); setDraft(emptyFilters); setSeller(""); }}>重置</button>
       <button className="button primary" disabled={invalid}>应用筛选</button></footer>
   </form>;
 }
@@ -157,14 +200,8 @@ export function ColumnSettings(props: ToolsProps) {
 
 export function Tools(props: ToolsProps) {
   const { filters, status } = props.selection;
-  const salesView = props.salesView;
-  const count = Object.values(filters).filter(Boolean).length + Number(status !== "all");
-  return <>
-    <Panel label="筛选" icon={<SlidersHorizontal size={15}/>} count={count}>{close => <FilterForm {...props} close={close}/>}</Panel>
-    {salesView && <select className="button order-field-picker" aria-label="销售视图" value={salesView.owner}
-      onChange={event => salesView.select(event.target.value)}>
-      <option value="">全部销售</option>
-      {salesView.options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-    </select>}
-  </>;
+  const count = Object.values(filters).filter(Boolean).length + Number(status !== "all") + Number(Boolean(props.salesView?.owner));
+  return <Panel label="筛选" icon={<SlidersHorizontal size={15}/>} count={count}>
+    {close => <FilterForm {...props} close={close}/>}
+  </Panel>;
 }

@@ -75,7 +75,7 @@ function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; for
   return <>
     <dl className="pipeline-order-facts">
       <div><dt>当前工序</dt><dd><Badge className="pipeline-step" tone="info" size="sm">{currentProductionStep(order)}</Badge></dd></div>
-      <div><dt>计划交期</dt><dd className="tabular">{order.due}</dd></div>
+      <div><dt>交货日期</dt><dd className="tabular">{order.due}</dd></div>
       <div><dt>计划数量</dt><dd className="tabular">{order.quantity} 件</dd></div>
       <div><dt>订单金额</dt><dd className="pipeline-money">{formatAmount(order.amount)}</dd></div>
       <div className="pipeline-order-wide"><dt>材料与核心工艺</dt><dd>{order.material} · {order.process}</dd></div>
@@ -169,7 +169,7 @@ function HomePipeline({ projects, quotes, orders: production, salesOrders, order
         <CustomerProject {...row} />
       </div> },
     { key: "step", label: "工序", width: "29%", sortable: false, render: (_, row) => <ProductionStepWindow order={row} /> },
-    { key: "due", label: "计划交期", width: "13%", render: (_, row) =>
+    { key: "due", label: "交货日期", width: "13%", render: (_, row) =>
       <time dateTime={row.due} className="pipeline-due tabular">{row.due}</time> },
     { key: "amount", label: "订单金额", width: "14%", numeric: true, render: (_, row) =>
       <span className="pipeline-money">{formatAmount(row.amount)}</span> },
@@ -230,7 +230,7 @@ function HomePipeline({ projects, quotes, orders: production, salesOrders, order
             productionLink={id => originalLinkProps(id, "production")} formatAmount={formatAmount} />
           : <div className="pipeline-table">
             <SortableDataTable rows={orderRows} rowKey="id" columns={orderColumns}
-              caption="在制订单明细" emptyMessage={production ? dueRange ? "这段交期内暂无在制订单" : "暂无在制订单" : "生产记录待接入"} />
+              caption="在制订单明细" emptyMessage={production ? dueRange ? "这段交货日期内暂无在制订单" : "暂无在制订单" : "生产记录待接入"} />
           </div>}
       </TabsContent>
     </Tabs>

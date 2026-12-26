@@ -73,6 +73,64 @@ class OrderWorkTest(unittest.TestCase):
         self.assertEqual(record["currentOwner"], self.seller.id)
         self.assertNotEqual(record["activity"][0]["startedAt"], self.source["confirmedOn"])
 
+    def test_production_release_requires_signed_contract_and_funding_confirmation(self):
+        with self.db:
+            self.db.execute("""UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.trackingVersion',2,'$.origin','direct-contract')
+                               WHERE company=? AND id=?""", (wb.COMPANY, self.number))
+        self.approve()
+        self.assertFalse(self.case().data.get("tasks"))
+        self.deny(self.seller, "confirmProductionOrder", funding="授信已批准", note="授信审批单")
+        self.act(self.seller, "signContract", date=work.today(), note="双方签章件")
+        self.act(self.seller, "recordProductionBlocker", note="授信待批")
+        self.assertEqual(work.production_order_state(self.case())["blocker"], "授信待批")
+        self.deny(self.seller, "confirmProductionOrder", funding="预付款待付", note="付款未到账")
+        self.act(self.seller, "confirmProductionOrder", funding="授信已批准", note="授信审批单")
+        case = self.case()
+        self.assertEqual(work.production_order_state(case)["contractNumber"], self.source["contractNumber"])
+        self.assertEqual(case.data["tasks"][0]["state"], "awaitingSupervisor")
+        self.assertEqual([entry["stage"] for entry in case.data["stageHistory"]], ["下单", "设计"])
+        self.assertTrue(case.data["stageHistory"][0]["exitedAt"])
+
+    def test_quote_order_runs_through_design_and_scheduling_without_contract(self):
+        with self.db:
+            self.db.execute("""UPDATE quote_sales_orders
+                               SET snapshot=json_remove(json_set(snapshot,'$.trackingVersion',2),'$.contractNumber')
+                               WHERE company=? AND id=?""", (wb.COMPANY, self.number))
+        self.approve()
+        self.act(self.seller, "confirmProductionOrder", funding="授信已批准", note="授信审批单")
+        self.dispatch_technical()
+        task = self.case().data["tasks"][0]["id"]
+        self.act(self.engineer, "take", ref=task)
+        self.act(self.engineer, "finish", ref=task, note="技术资料确认")
+        self.act(self.tech_lead, "approveDrawings", customerConfirmed="yes")
+        self.db.preview_fulfillment["planner"] = {self.engineer.username}
+        self.act(self.engineer, "scheduleProduction", start=work.today(), end=work.today(), materialReadyOn=work.today())
+        case = self.case()
+        self.assertIsNone(case.values.get("contractNumber"))
+        self.assertEqual(case.data["production"]["state"], "waiting")
+
+    def test_current_node_tracks_the_production_order_release(self):
+        with self.db:
+            self.db.execute("""UPDATE quote_sales_orders
+                               SET snapshot=json_set(snapshot,'$.trackingVersion',2)
+                               WHERE company=? AND id=?""", (wb.COMPANY, self.number))
+        self.approve()
+        case = self.case()
+        pending = dict(case.source)
+        case.describe(pending)
+        self.assertEqual((pending["stage"], pending["currentNode"], pending["currentOwner"]),
+                         ("sales", "待确认技术交接", self.seller.id))
+        self.assertEqual(pending["work"]["productionOrder"]["status"], "未下单")
+        self.assertFalse(case.data.get("tasks"))
+
+        self.act(self.seller, "confirmProductionOrder", funding="授信已批准", note="授信审批单")
+        case = self.case()
+        released = dict(case.source)
+        case.describe(released)
+        self.assertEqual((released["stage"], released["currentNode"]), ("technical", "待技术主管接收"))
+        self.assertEqual(released["work"]["productionOrder"]["status"], "已下单")
+        self.assertEqual(len(case.data["tasks"]), 1)
+
     def test_edit_due_and_conflicts(self):
         body = self.payload(self.seller, "edit", fields={"contact":"陈工", "due":""})
         self.send(self.seller, body)

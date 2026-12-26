@@ -11,7 +11,7 @@ import { catalogModel, loadSeries, selectedSeries, seriesLabel, snapshotSeries }
 export const labels: Record<SpecKey, string> = {
   kind: "产品系列",
   model: "产品型号",
-  quantity: "需求数量",
+  quantity: "选型数量",
   unit: "单位",
   material: "材质",
   thickness: "板厚",
@@ -228,7 +228,7 @@ export function SpecForm({
         <div data-spec="quantity">
           <NumberField
             id="selection-quantity"
-            label="数量"
+            label="选型数量"
             locale="zh-CN"
             size="sm"
             min={cabinet ? 1 : 0.001}

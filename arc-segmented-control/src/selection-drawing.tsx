@@ -28,6 +28,7 @@ type Props = {
   initialPage?: number;
   onViewChange?: (view: DrawingPage) => void;
   fileTabs?: Segment[];
+  toolbarPosition?: "above" | "below";
   locate?: { point: Point; label: string; seq: number } | null;
   marking?: string;
   onMark?: (p: Point) => void;
@@ -44,7 +45,7 @@ export function canPreviewDrawing(name: string) {
 }
 
 export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile, heading = "原图核对", headingAction,
-  initialPage = 1, onViewChange, fileTabs, locate, marking, onMark, onCancel }: Props) {
+  initialPage = 1, onViewChange, fileTabs, toolbarPosition = "below", locate, marking, onMark, onCancel }: Props) {
   const newest = preferredFile ?? line.files.at(-1)?.id;
   const [fid, setFid] = useState(newest || "");
   const file = line.files.find((f) => f.id === fid) ?? line.files[0];
@@ -226,6 +227,56 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
   }, [marking, ready]);
   const drag = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
   const showFileTabs = fileTabs && fileTabs.length > 1 && fileTabs.length <= 3;
+  const toolbar = (
+    <div className="sel-viewtools">
+      <div className="sel-pagination">
+        <button aria-label="上一页" disabled={!ready || page <= 1} onClick={() => viewPage(page - 1)}>
+          <ChevronLeft size={15} />
+        </button>
+        <span>{file && preview ? page + " / " + pages : "—"}</span>
+        <button aria-label="下一页" disabled={!ready || page >= pages} onClick={() => viewPage(page + 1)}>
+          <ChevronRight size={15} />
+        </button>
+      </div>
+      <ButtonGroup
+        label="原图工具"
+        size="sm"
+        disabled={!ready}
+        items={[
+          {
+            id: "out",
+            label: "缩小",
+            icon: <Minus />,
+            iconOnly: true,
+            disabled: zoom <= 0.5,
+            onSelect: () => setZoom((v) => Math.max(0.5, v - 0.25)),
+          },
+          {
+            id: "fit",
+            label: "适合窗口",
+            icon: <Focus />,
+            content: Math.round(zoom * 100) + "%",
+            onSelect: () => setZoom(1),
+          },
+          {
+            id: "in",
+            label: "放大",
+            icon: <Plus />,
+            iconOnly: true,
+            disabled: zoom >= 4,
+            onSelect: () => setZoom((v) => Math.min(4, v + 0.25)),
+          },
+          {
+            id: "rotate",
+            label: "旋转原图",
+            icon: <RotateCw />,
+            iconOnly: true,
+            onSelect: () => setRotation((v) => (v + 1) % 4),
+          },
+        ]}
+      />
+    </div>
+  );
   return (
     <section className="sel-viewer" aria-label={heading}>
       <div className="sel-pane-heading">
@@ -263,6 +314,7 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
           </a>
         )}
       </div>
+      {toolbarPosition === "above" && toolbar}
       <div
         className="sel-canvas-frame"
         ref={frame}
@@ -370,54 +422,7 @@ export function DrawingViewer({ line, fileUrl = selectionFileUrl, preferredFile,
           )}
         </div>
       </div>
-      <div className="sel-viewtools">
-        <div className="sel-pagination">
-          <button aria-label="上一页" disabled={!ready || page <= 1} onClick={() => viewPage(page - 1)}>
-            <ChevronLeft size={15} />
-          </button>
-          <span>{file && preview ? page + " / " + pages : "—"}</span>
-          <button aria-label="下一页" disabled={!ready || page >= pages} onClick={() => viewPage(page + 1)}>
-            <ChevronRight size={15} />
-          </button>
-        </div>
-        <ButtonGroup
-          label="原图工具"
-          size="sm"
-          disabled={!ready}
-          items={[
-            {
-              id: "out",
-              label: "缩小",
-              icon: <Minus />,
-              iconOnly: true,
-              disabled: zoom <= 0.5,
-              onSelect: () => setZoom((v) => Math.max(0.5, v - 0.25)),
-            },
-            {
-              id: "fit",
-              label: "适合窗口",
-              icon: <Focus />,
-              content: Math.round(zoom * 100) + "%",
-              onSelect: () => setZoom(1),
-            },
-            {
-              id: "in",
-              label: "放大",
-              icon: <Plus />,
-              iconOnly: true,
-              disabled: zoom >= 4,
-              onSelect: () => setZoom((v) => Math.min(4, v + 0.25)),
-            },
-            {
-              id: "rotate",
-              label: "旋转原图",
-              icon: <RotateCw />,
-              iconOnly: true,
-              onSelect: () => setRotation((v) => (v + 1) % 4),
-            },
-          ]}
-        />
-      </div>
+      {toolbarPosition === "below" && toolbar}
     </section>
   );
 }

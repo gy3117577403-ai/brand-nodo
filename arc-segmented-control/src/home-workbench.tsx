@@ -105,7 +105,7 @@ function TaskProgressDialog({ task, flow, onClose }: {
     aria-describedby="home-todo-progress-context" onClose={onClose}>
     <header className="form-heading home-todo-progress-heading">
       <div>
-        <h2 id="home-todo-progress-title">{task.category === "询价" ? "询价进度" : "报价进度"}</h2>
+        <h2 id="home-todo-progress-title">报价进度</h2>
         <p id="home-todo-progress-context"><span className="tabular">{task.docCode ?? task.id}</span> · {task.context}</p>
       </div>
       <button className="button ghost icon-button" type="button" autoFocus aria-label="关闭进度"
@@ -330,6 +330,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
   const columns: DataColumn<WorkbenchTask>[] = [
     {
       key: "id", label: "单号 / 客户", width: titleWidth,
+      filterValue: task => [task.docCode ?? task.id, task.customer],
       render: (_, task) => (
         <div className="home-todo-item">
           <div className="home-todo-item-heading">
@@ -361,7 +362,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
       )
     },
     {
-      key: "label", label: "当前环节", width: Math.max(minFlowWidth, tableWidth - titleWidth - trailingColumnsWidth - (showNoteColumn ? visibleNoteWidth : 0)), sortable: false,
+      key: "label", label: "当前环节", filterValue: task => task.label, width: Math.max(minFlowWidth, tableWidth - titleWidth - trailingColumnsWidth - (showNoteColumn ? visibleNoteWidth : 0)), sortable: false,
       render: (_, task) => <TaskFlow task={task} />
     },
     {

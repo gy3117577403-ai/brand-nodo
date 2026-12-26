@@ -1,0 +1,42 @@
+.workbench-table-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 27px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-control, 4px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.workbench-table-sort svg { flex: none; }
+.workbench-table-sort:hover { background: var(--selected, #eef1f8); }
+.workbench-table-sort:focus-visible { outline: 2px solid var(--focus, #51478e); }
+.workbench-table-filtered { display: none !important; }
+.workbench-native-table-menu:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-height: min(320px, 48vh);
+  color: var(--text, #182239);
+  background: var(--raised, #fff);
+  border-color: var(--edge, #e1e6ef);
+}
+.workbench-native-table-menu button[role="menuitemradio"] {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.workbench-native-table-menu button[role="menuitemradio"]:is(:hover, :focus-visible) {
+  background: var(--operation-surface, #eef1f8);
+}
+.workbench-native-table-menu button[role="menuitemradio"][aria-checked="true"] {
+  background: var(--selected, #eef1f8);
+  color: var(--accent, #51478e);
+}

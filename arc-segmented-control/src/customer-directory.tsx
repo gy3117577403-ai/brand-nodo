@@ -16,13 +16,12 @@ import { CustomerProfile, ReadField, type CustomerEntry, type WorkDocument, type
 import "./customers.css";
 
 type DirectoryOptions = {
-  shortcutsHref?: string;
   showCreateActions?: boolean;
   openQuote: (c: Customer | undefined, name?: string) => void;
   select: (id?: string, scope?: string) => void; ownerId: string; ownerName: string; directoryHref: string; canUseDirectory?: boolean;
 };
 type DirectoryProps = DirectoryOptions & {
-  active: boolean; createRequest: number; id: string | null; requestedScope: string; documents: WorkDocument[]; orders: WorkOrder[] | null; documentsPending: boolean;
+  active: boolean; createRequest: number; id: string | null; requestedScope: string; documents: WorkDocument[]; orders: WorkOrder[] | null; documentsPending: boolean; contractsReady?: boolean;
 };
 const pageSize=30;
 const defaultSort: SortState = {key:"name",direction:"asc"};
@@ -36,7 +35,7 @@ function groupByCustomer<T extends {customerId?:string}>(records:T[]){
   return index;
 }
 function CustomerDirectory({ active, id, requestedScope, documents, orders, openQuote, select, ownerId, ownerName,
-  documentsPending, canUseDirectory = true, showCreateActions = true, shortcutsHref, directoryHref, createRequest }: DirectoryProps) {
+  documentsPending, contractsReady, canUseDirectory = true, showCreateActions = true, directoryHref, createRequest }: DirectoryProps) {
   const { items, error, loaded, reload } = useCustomers(active && canUseDirectory);
   const [desk,setDesk]=useState<Desk>();
   const [optionsError,setOptionsError]=useState(false);
@@ -46,6 +45,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
   const [filters,setFilters]=useState<FilterChip[]>([]);
   const [page,setPage]=useState(0);
   const [editing,setEditing]=useState<Customer | null>(null);
+  const [tagHost,setTagHost]=useState<HTMLSpanElement|null>(null);
   const [profileTab,setProfileTab]=useState<{id:string; value:string}>();
   const [checking,setChecking]=useState(false);
   const [recycle,setRecycle]=useState(false);
@@ -199,7 +199,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
     return <span className="crm-state" data-tone={c.paused?"muted":c.pendingOwner?"blue":c.requested?"amber":c.poolTeam?"blue":c.status==="合作中"?"green":c.status==="待建档"?"amber":"violet"}>{assignedStatus(c)}</span>;
   }
   const columns: DataColumn<Row>[]=[
-    {key:"name",label:"名称",width:"44%",render:(_,c)=>{
+    {key:"name",label:"客户名称",width:"44%",render:(_,c)=>{
       const href=new URL(directoryHref,location.href);
       href.searchParams.set("customer",c.id);
       if(scope!=="all")href.searchParams.set("customerScope",scope);
@@ -211,7 +211,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
           begin(c);
         }}><strong>{c.name}</strong></a>;
     }},
-    {key:"useLabel",label:"状态",width:"18%",render:(_,c)=>chip(c)},
+    {key:"useLabel",label:"客户状态",width:"18%",render:(_,c)=>chip(c)},
     {key:"contactLabel",label:"联系人",width:"19%",render:(_,c)=>c.contactLabel ?
       <span className="customer-contact-name">{c.contactLabel}</span> : null},
     {key:"ownerLabel",label:"负责人",width:"19%"}
@@ -228,7 +228,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
   useEffect(()=>{
     if (!active || !canView || createRequest === handledCreate.current) return;
     handledCreate.current=createRequest;
-    opener.current=document.querySelector<HTMLElement>('[data-workspace-view="newCustomer"]');
+    opener.current=document.querySelector<HTMLElement>('[data-workspace-view="create"], [data-workspace-view="newCustomer"]');
     setPickerOpen(false);
     setNotice("");
     setEditing(newCustomer());
@@ -245,11 +245,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
   }
   return <div className="customer-frame customer-detail-frame arc-workbench-theme">
     <header className="customer-page-head">
-      <nav className="sales-record-path" aria-label="客户位置">
-        {shortcutsHref && <><a href={shortcutsHref}>工作台</a><span aria-hidden="true">›</span></>}
-        <span>客户档案</span><span aria-hidden="true">›</span>
-        <strong aria-current="page">{selected?.name || "客户详情"}</strong>
-      </nav>
+      <strong className="workspace-title">{selected?.name || "客户档案"}</strong>
       {showCreateActions && <div className="customer-create-actions">
         {quoteCustomer&&<Button type="button" size="sm" className="customer-primary"
           onClick={()=>quoteCustomer.unfiled ? openQuote(undefined,quoteCustomer.name) : openQuote(quoteCustomer)}>
@@ -276,7 +272,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
                 <section className="customer-card customer-list" aria-label="客户目录">
                   <div className="customer-list-tools crm-list-tools">
                     <label className="customer-search"><Search size={16} aria-hidden="true"/>
-                      <input ref={search} type="search" aria-label="搜索客户" placeholder="搜索名称、编号、联系人或负责人" value={term}
+                      <input ref={search} type="search" aria-label="搜索客户" placeholder="搜索客户名称、客户 ID、联系人或负责人" value={term}
                         onChange={e=>{setTerm(e.target.value);resetPage();}} onKeyDown={e=>{if(e.key==="Escape"&&term){setTerm("");resetPage();}}}/>
                       {term&&<button type="button" aria-label="清空搜索" onClick={()=>{setTerm("");resetPage();}}><X size={14}/></button>}
                     </label>
@@ -344,6 +340,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
           {editableCustomer.unfiled ? "建立档案" : "编辑资料"}
         </button>}
         <div className="sales-output-tools">
+          <span ref={setTagHost} className="ci-tag-host"/>
           <DropdownMenu.Root modal={false}>
             <DropdownMenu.Trigger asChild>
               <button type="button" className="button icon-button" aria-label="筛选客户" title="筛选客户"
@@ -373,10 +370,11 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
         </div>
       </div>
     </section>
-    {selected&&canView?<CustomerProfile key={selected.id} entry={selected} customers={directory} owner={owner(selected)}
+    {selected&&canView?<CustomerProfile tagHost={tagHost} boardOwner={ownerId} key={selected.id} entry={selected} customers={directory} owner={owner(selected)}
             remove={desk?.admin?()=>removeTargets([selected]):undefined}
             tab={profileTab?.id===selected.id?profileTab.value:"overview"}
             onTabChange={value=>setProfileTab({id:selected.id,value})}
+            contractsReady={contractsReady}
             documents={recordsFor(selected)} allDocuments={documents} orders={ordersFor(selected)} allOrders={orders}
             desk={desk} complete={complete} refresh={reload}
             select={key=>{
@@ -402,10 +400,11 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
         {checking&&desk?.admin?<PreflightPanel/>:comparing?<section className="crm-compare">
           <p>已选 {picked.length} 家。仅核对现有资料，不合并档案。</p>
           {picked.map(c=><div key={c.id}><strong>{c.name}</strong>{chip(c)}
-            <dl className="customer-facts"><ReadField label="客户编号" value={c.code}/><ReadField label="原客户编码" value={c.sourceCode}/>
+            <dl className="customer-facts"><ReadField label="客户 ID" value={c.code}/>{c.sourceCode && <ReadField label="原客户编码" value={c.sourceCode}/>}
               <ReadField label="客户类别" value={c.category}/><ReadField label="负责人" value={c.ownerLabel}/>
               <ReadField label="主联系人" value={c.poolTeam?"已隐藏":defaultContact(c)?.name}/><ReadField label="地区" value={c.region}/></dl></div>)}
         </section>:editing?<CustomerEditor key={editing.id} initial={editing} customers={items} desk={desk}
+          quoteFollowupDates={recordsFor(editing).filter(record=>record.kind.includes("报价")).map(record=>record.followup?.nextAt)}
           onDirty={setDirty} onBusy={setBusy} onSaved={c=>{
             setDirty(false);setEditing(null);setProfileTab(undefined);select(c.id,inScope(c,scope)?scope:"all");
             setNotice(c.id===editing.id?"客户资料已保存":"已打开现有档案");
@@ -434,9 +433,9 @@ export function mountCustomerDirectory(host: HTMLElement, options: DirectoryOpti
     { id:null, requestedScope:"all", documents:[], orders:null, documentsPending:false };
   let createRequest=0;
   return (active: boolean, id: string | null, documents: WorkDocument[], orders: WorkOrder[] | null = null,
-    documentsPending = false, requestedScope = "all", openCreate = false) => {
+    documentsPending = false, requestedScope = "all", openCreate = false, contractsReady?: boolean) => {
     if (active) {
-      current = { id, requestedScope, documents, orders, documentsPending };
+      current = { id, requestedScope, documents, orders, documentsPending, contractsReady };
       if (openCreate) createRequest++;
     }
     root.render(<CustomerDirectory {...options} active={active} createRequest={createRequest} {...current}/>);

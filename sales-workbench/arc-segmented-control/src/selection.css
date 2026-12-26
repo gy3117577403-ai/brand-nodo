@@ -319,6 +319,19 @@
   padding-block: 15px 20px;
   overscroll-behavior: contain;
 }
+.sel-save-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 14px;
+}
+.sel-save-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.sel-save-actions button { flex: none; }
 .sel-form-title {
   display: flex;
   align-items: center;

@@ -27,10 +27,30 @@
 }
 .quote-report-header > :is(.workspace-title, .sales-record-path) { flex: none; max-inline-size: 100%; }
 .quote-report-header .quote-report-filters { flex: 1 1 24rem; justify-content: flex-end; margin: 0; }
+.quote-report-filter-panel {
+  z-index: 80;
+  display: grid;
+  gap: 12px;
+  width: min(288px, calc(100vw - 24px));
+  padding: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  box-shadow: var(--home-card-shadow), 0 8px 24px #0002;
+  font: 400 var(--workspace-body-size)/var(--workspace-body-leading) var(--workspace-font-body);
+}
+.quote-report-filter-panel [role="combobox"] { inline-size: 100%; }
+.quote-report-filter-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .quote-report-search-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.quote-report[data-report="customer"] { --report-export-ink: var(--focus); }
+.quote-report button:is(.quote-report-refresh, .quote-report-export) {
+  inline-size: var(--control-height-md);
+  padding-inline: 0;
+}
 .quote-report button.quote-report-export {
-  color: var(--operation-ink);
-  border-color: color-mix(in srgb, var(--operation-ink) 28%, var(--edge));
+  color: var(--report-export-ink, var(--operation-ink));
+  border-color: color-mix(in srgb, var(--report-export-ink, var(--operation-ink)) 28%, var(--edge));
 }
 .quote-report-navigation, .quote-report-panel { display: grid; gap: 16px; min-width: 0; }
 .quote-report .quote-report-panel { margin-top: 0; max-inline-size: 100%; }

@@ -4,11 +4,14 @@ import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/so
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { QuoteHistory, type QuoteHistoryProps } from "./home-quote-followup";
 import experience from "./price-experience-data.json";
+import { experienceSeries } from "./price-experience-series";
 
 const experienceRows = experience.rows.map((row) => ({
   ...row,
   id: `${row.series}:${row.serial}`,
-  series: row.series === "JA" || row.series === "JE" ? "AE" : row.series,
+  sourceSeries: row.series,
+  series: experienceSeries(row.series),
+  model: row.model ?? "",
 }));
 type ExperienceRow = (typeof experienceRows)[number];
 const seriesOptions = [...new Set(experienceRows.map((row) => row.series))];
@@ -16,7 +19,8 @@ const materialOptions = [...new Set(experienceRows.flatMap((row) => row.material
 const priceFormat = new Intl.NumberFormat("zh-CN", {
   style: "currency",
   currency: "CNY",
-  maximumFractionDigits: 0,
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
 });
 const rawPriceFormat = new Intl.NumberFormat("zh-CN", {
   style: "currency",
@@ -24,8 +28,10 @@ const rawPriceFormat = new Intl.NumberFormat("zh-CN", {
   maximumFractionDigits: 8,
 });
 const columns: DataColumn<ExperienceRow>[] = [
-  { key: "series", label: "产品系列" },
+  { key: "series", label: "产品系列", render: (_, row) =>
+    row.series === row.sourceSeries ? row.series : `${row.series} · ${row.sourceSeries}` },
   { key: "serial", label: "序号", numeric: true },
+  { key: "model", label: "型号", render: (_, row) => row.model || "—" },
   { key: "width", label: "宽度（mm）", numeric: true },
   { key: "height", label: "高度（mm）", numeric: true },
   { key: "depth", label: "深度（mm）", numeric: true },
@@ -47,7 +53,7 @@ export function QuotePriceLibrary({ history }: { history: QuoteHistoryProps }) {
   const [search, setSearch] = useState("");
   const terms = search.normalize("NFKC").toUpperCase().split(/[\s×X*\/]+/).filter(Boolean);
   const rows = experienceRows.filter((row) => {
-    const searchable = [row.series, row.material, row.width, row.height, row.depth].join(" ");
+    const searchable = [row.series, row.sourceSeries, row.model, row.material, row.width, row.height, row.depth].join(" ");
     return (!series || row.series === series)
       && (!material || row.material.split("/").includes(material))
       && terms.every((term) => searchable.includes(term));
@@ -74,7 +80,7 @@ export function QuotePriceLibrary({ history }: { history: QuoteHistoryProps }) {
         </div>
         <label className="price-search">
           <Search size={17} aria-hidden="true" />
-          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="搜索系列、材质或规格" placeholder="如 600 × 800 × 210" />
+          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="搜索系列、型号、材质或规格" placeholder="如 600 × 800 × 210" />
         </label>
       </div>}
     </div>

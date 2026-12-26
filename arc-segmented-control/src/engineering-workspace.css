@@ -23,7 +23,7 @@
   flex-direction: column;
   gap: 16px;
   width: 100%;
-  max-width: 1160px;
+  max-width: 1400px;
   height: 100%;
   min-height: 0;
   margin-inline: auto;
@@ -181,7 +181,7 @@
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  max-height: 100%;
+  block-size: clamp(360px, calc(100dvh - 116px), 760px);
   min-height: 0;
 }
 .eng-queue-card .home-todo-heading {
@@ -191,76 +191,19 @@
   padding: 10px var(--home-card-inset);
 }
 .eng-queue-card .home-todo-heading h2 { font: 700 var(--workspace-heading-size, 16px)/1.4 var(--workspace-font-body); }
-.eng-queue-card .home-todo-heading-icon { color: var(--eng-accent); background: var(--selected); }
+.eng-queue-card .home-todo-heading h2 {
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  background: var(--selected);
+  color: var(--eng-accent);
+}
+.eng-queue-card .eng-table { flex: 1; min-block-size: 0; overflow: auto; }
 .eng-queue-card .home-todo-category-bar { margin-inline-start: 0; }
 .eng-queue-card .home-todo-controls { margin-inline-start: auto; }
 .eng-queue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .eng-queue-actions button { white-space: nowrap; }
 .eng-icon-button { width: 30px; min-height: 30px; padding-inline: 0; }
 .eng-reminder-trigger:is([aria-expanded="true"], :hover) { background: var(--selected); color: var(--eng-accent); }
-.eng-workbench-metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(146px, 100%), 1fr));
-  gap: 12px;
-}
-.eng-workbench-metric {
-  display: grid;
-  grid-template-columns: min-content 1fr;
-  align-items: baseline;
-  justify-items: start;
-  text-align: start;
-  gap: 3px 6px;
-  padding: 12px 16px;
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-.eng-workbench-metric > span { grid-column: 1 / -1; }
-.eng-workbench-metric > strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.eng-workbench-metric > small { color: var(--secondary); }
-.eng-workbench-metric[aria-pressed="true"] {
-  background: var(--selected);
-  border-color: var(--selected-outline);
-  color: var(--eng-accent);
-}
-.eng-workbench-shortcuts nav {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: var(--home-card-inset, 16px);
-}
-.eng-workbench-shortcuts a {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  padding: 14px 8px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--raised);
-  color: var(--text);
-  font: 500 14px/20px var(--workspace-font-body);
-  text-decoration: none;
-  text-align: center;
-}
-.eng-workbench-shortcuts a:is(:hover, :focus-visible) {
-  border-color: var(--selected-outline);
-  background: color-mix(in srgb, var(--selected) 45%, var(--raised));
-  color: var(--eng-accent);
-}
-.eng-workbench-shortcuts a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.eng-workbench-shortcuts a > span {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: var(--selected);
-  color: var(--eng-accent);
-}
-.eng-workbench-shortcuts svg { width: 19px; height: 19px; stroke-width: 1.7; }
 .eng-order-phase { color:var(--eng-accent); font-weight:600; }
 :root[data-engineering-home] .engineering-task-filter[data-segment-style="workbench"] {
   --control-height-sm: 30px;

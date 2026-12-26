@@ -55,10 +55,10 @@ async page => {
       await tab.locator("#order-actor").selectOption("zhou");
       await tab.locator("#order-owner").selectOption("lin");
       await tab.locator("#order-node").selectOption("图纸复核");
-      await tab.getByLabel("承诺交期从").fill("2026-12-15");
-      await tab.getByLabel("承诺交期至").fill("2026-12-14");
+      await tab.getByLabel("交货日期从").fill("2026-12-15");
+      await tab.getByLabel("交货日期至").fill("2026-12-14");
       assert(await button("应用筛选").isDisabled(), "结束日期早于开始日期");
-      await tab.getByLabel("承诺交期至").fill("2026-12-15");
+      await tab.getByLabel("交货日期至").fill("2026-12-15");
       await click("应用筛选");
       await count(6);
       await click("移除筛选 交期从 2026-12-15");
@@ -94,7 +94,7 @@ async page => {
       await cards.nth(1).waitFor({ state: "detached" });
       assert(await cards.first().getAttribute("data-order-id") === expected[0], "看板搜索");
       await cards.first().click();
-      await tab.locator("#order-record-list").click();
+      await tab.keyboard.press("Escape");
       await section.locator(".order-flow-card:focus").waitFor();
       await view.getByRole("button", { name: "表格" }).click();
       await count(1);
@@ -143,9 +143,9 @@ async page => {
       assert(await tab.locator("#detail-body [data-order-line-fields]").count() === 0, "已去掉订货明细展开按钮");
       await click("下一张");
       assert(await tab.locator("#order-record-code").innerText() === "PO-2612-115", "详情翻页");
-      await tab.locator("#order-record-list").click();
+      await tab.keyboard.press("Escape");
       await rows.nth(2).locator(".ol-preview:focus").waitFor();
-      checks.push("行预览、键盘切单、Esc 回焦、空格、订单详情和专项视图、完整字段及切单、面包屑返回");
+      checks.push("行预览、键盘切单、Esc 回焦、空格、订单详情和专项视图、完整字段及切单、键盘返回");
       await field.selectOption("lines");
       await sort("id").click();
       await count(66);
@@ -172,7 +172,7 @@ async page => {
 
     if (start === "all" || start === "views") {
       await visit("scope=all", 33);
-      const widthHandle = tab.getByRole("separator", { name: "调整承诺交期列宽" });
+      const widthHandle = tab.getByRole("separator", { name: "调整交货日期列宽" });
       const width = () => sort("due").locator("..").evaluate(cell => Math.round(cell.getBoundingClientRect().width));
       const initialWidth = await width();
       await widthHandle.press("ArrowRight");
@@ -180,7 +180,7 @@ async page => {
       await click("列设置");
       assert(!await tab.getByRole("dialog", { name: "列设置" }).locator("input[type=number]").count(), "列设置省去像素输入");
       await tab.getByRole("checkbox", { name: "当前负责人" }).uncheck();
-      await click("上移承诺交期");
+      await click("上移交货日期");
       await click("应用列设置");
       assert(!await sort("actor").count() && (await sort("due").boundingBox()).width > 0, "隐藏与显示");
       await tab.reload();
@@ -276,7 +276,7 @@ async page => {
       await right.click();
       assert(await scroll.evaluate(el => el.scrollLeft) === left, "右侧字段排序不回跳");
       await rows.first().locator("a").click();
-      await tab.locator("#order-record-list").click();
+      await tab.keyboard.press("Escape");
       await rows.first().locator("a:focus").waitFor();
       assert(await scroll.evaluate(el => el.scrollLeft) === left, "返回宽表仍在原位置");
       await field.selectOption("overview");

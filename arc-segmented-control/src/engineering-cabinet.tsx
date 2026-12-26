@@ -4,6 +4,7 @@ import {pickedPlate} from "./cabinet-plate";
 import {pickedStrip} from "./door-strip";
 import {pickedBrace} from "./cabinet-brace";
 import {bottomPart} from "./cabinet-entry-standard";
+import { WorkbenchTable } from "./workbench-table";
 import { followTask } from "./work-progress";
 import { WorkProgress } from "./task-center";
 import {missingRecord,planAssembly} from "./assembly-layout";
@@ -1471,12 +1472,12 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           }
         }}>
         <div className="eng-revision-diff">
-          <table className="eng-config-diff" aria-label="配置变更对比">
+          <WorkbenchTable className="eng-config-diff" aria-label="配置变更对比">
             <thead><tr><th scope="col">参数</th><th scope="col">原值</th><th scope="col">新值</th></tr></thead>
             <tbody>{revisionReview?.differences.map((entry, index) => <tr key={entry.label + "-" + index}>
               <th scope="row">{entry.label}</th><td>{entry.before}</td><td>{entry.after}</td>
             </tr>)}</tbody>
-          </table>
+          </WorkbenchTable>
         </div>
         {actionError && <p role="alert" className="eng-config-error">{actionError}</p>}
         <div className="eng-config-dialog-actions">

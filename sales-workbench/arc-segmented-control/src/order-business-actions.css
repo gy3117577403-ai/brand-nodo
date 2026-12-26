@@ -51,7 +51,7 @@
 .business-action-dialog .form-actions { position: sticky; bottom: 0; align-items: center; background: var(--surface); }
 .business-action-dialog [role="alert"] { margin-right: auto; color: var(--overdue); font-size: 13px; }
 .business-action-dialog .field { display: grid; gap: 6px; min-width: 0; font-size: 13px; }
-.business-action-dialog :is(input,textarea) {
+.business-action-dialog :is(input,select,textarea) {
   width: 100%; min-width: 0; padding: 8px 10px; font: inherit; color: var(--text);
   background: var(--raised); border: 1px solid var(--control-outline); border-radius: 8px;
 }
@@ -61,6 +61,8 @@
 .contract-create-actions { margin-block-start: var(--space-4); }
 .contract-fields, .contract-item { display: grid; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .contract-items-heading { display: flex; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--line); }
+.contract-entry-line { display: grid; gap: 8px; }
+.contract-entry-line-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, 23%); gap: 8px; }
 .contract-item { grid-template-columns: 1.4fr 1.3fr .7fr .55fr 1.05fr auto; gap: 8px; align-items: end; }
 .business-action-dialog p { color: var(--secondary); font-size: 13px; line-height: 1.6; }
 @media (max-width: 700px) {

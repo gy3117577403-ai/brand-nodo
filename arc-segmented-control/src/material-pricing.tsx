@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, History, Pencil, Plus, X } from "lucide-react";
 import Button from "./arc/button/button";
@@ -187,7 +188,7 @@ export function BulkRates({ items, close, done }: {
           <Button variant="secondary" size="sm" type="button" onClick={adjustVisible}>按原价调整 {adjustable.length} 项</Button></div>}
       </div>}
       <div className="rate-scroll" ref={table}>
-        <table><thead><tr><th>物料 / 规格</th><th>计价方式</th><th>原单价</th><th>新单价</th></tr></thead>
+        <WorkbenchTable><thead><tr><th>物料 / 规格</th><th>计价方式</th><th>原单价</th><th>新单价</th></tr></thead>
         <tbody>{visible.map((i,j)=>{
           const r=rows[i];
           return <tr key={r.id} data-dirty={dirty[i]||undefined}>
@@ -217,10 +218,10 @@ export function BulkRates({ items, close, done }: {
                   if(k==null) noteField.current?.focus(); else {fields.current[k]?.focus();fields.current[k]?.select();}
                 }}}/> / {unit(i)}</label>}</td>
           </tr>;
-        })}</tbody></table>
+        })}</tbody></WorkbenchTable>
         {!visible.length && <p className="rate-empty">没有符合条件的物料</p>}
       </div>
-      {!review && <label className="rate-note">取价依据<input ref={noteField} value={note} placeholder="本批共用，如供应商报价单号或调价说明"
+      {!review && <label className="rate-note">取价依据<input ref={noteField} value={note} placeholder="本批共用，如供应商报价编号或调价说明"
         maxLength={240} onChange={e=>{resetAlert();setNote(e.target.value);}}/></label>}
       {review && switching && <label className="rate-note"><input type="checkbox" checked={confirm}
         onChange={e=>setConfirm(e.target.checked)}/>已核对计件与按米的单位变化、新单价及用量</label>}

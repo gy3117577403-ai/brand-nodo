@@ -19,7 +19,7 @@ type Outcome = { saved: PriceRecord } | { archived: string };
 type EditIssue = { message: string; field?: "price" | "note" };
 type ModelPriceView = { editing: boolean; onEdit: () => void; recent: ReactNode };
 
-const categories = ["冷轧板", "不锈钢板", "镀锌板"];
+const categories = ["冷轧板", "不锈钢板", "镀锌板", "碳钢"];
 const finishes = ["平光", "橘纹"];
 const bases = ["参考价", "业务价", "试算参考价"];
 const options = (values: string[]) => values.map((value) => ({ value, label: value }));
@@ -41,7 +41,7 @@ function initialDraft(kind: PriceKind, item?: PriceRecord): Draft {
     unit: item?.unit ?? "",
     effectiveFrom: item?.effectiveFrom ?? dateText(new Date()),
     price: item?.price ?? "",
-    basis: item?.basis ?? (kind === "coating" ? "参考价" : "业务价"),
+    basis: item?.basis ?? (kind === "coating" || kind === "sheet" ? "参考价" : "业务价"),
     note: item?.note ?? "",
   };
 }
@@ -142,7 +142,11 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
   function save() {
     return run("save", async () => {
       const { price, basis, note, ...details } = draft;
+      if (kind === "coating") {
+        return { saved: await savePrice(kind, { price: price.trim(), details: { specification: draft.specification } }, item) };
+      }
       if (model && switching && (!draft.confirmUnit || !price.trim())) throw new Error("切换单位请重新录价并确认。");
+      if (kind === "sheet" && !draft.thicknessMm && basis !== "参考价") throw new Error("按材质录入的板料价格请选择参考价。");
       if ((price.trim() || !model) && !note.trim()) throw new Error("请填写取价依据。");
       return { saved: await savePrice(kind, { price: price.trim(), basis, note, details }, item) };
     });
@@ -153,7 +157,7 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
       disabled={Boolean(pending)} inputMode={decimal ? "decimal" : undefined}
       ref={key === "price" ? priceInput : key === "note" ? sourceInput : undefined}
       error={issue?.field === key ? issue?.message : undefined}
-      placeholder={key === "note" ? "供应商报价单号或调价说明" : undefined}
+      placeholder={key === "note" ? "供应商报价编号或调价说明" : undefined}
       required={key === "note" && Boolean(draft.price.trim() || !model)}
       onChange={(event) => change(key, event.currentTarget.value)} />;
   const choice = (key: "category" | "specification" | "basis", label: string, choices: string[]) =>
@@ -162,7 +166,7 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
   const rateUnit = kind === "sheet" ? "kg" : kind === "coating" ? "㎡" : draft.unit.trim();
   const switching = model && (draft.pricing === "metre") !== (item?.measure === "metre");
   const unit = model ? (draft.pricing === "metre" ? "米" : item?.pieceUnit || (item?.measure === "metre" ? "件" : item?.unit)) : rateUnit;
-  const priceLabel = (kind === "coating" ? "原料单价" : "单价") + (unit ? "（元/" + unit + "）" : "（元）");
+  const priceLabel = (kind === "coating" ? "喷涂参考单价" : "单价") + (unit ? "（元/" + unit + "）" : "（元）");
   const priceField = field("price", priceLabel, 15, true);
   const date = draft.effectiveFrom ? new Date(draft.effectiveFrom + "T00:00:00") : undefined;
   const terms = <>
@@ -174,10 +178,10 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
       {switching && <label><input type="checkbox" checked={draft.confirmUnit} disabled={!!pending}
         onChange={e=>change("confirmUnit",e.target.checked)}/>已核对新单位与用量</label>}
     </div>}
-    <div className="price-editor-basis-fields">
-      {choice("basis", "价格性质", kind === "coating" ? bases.slice(0, 2) : bases)}
+    {kind !== "coating" && <div className="price-editor-basis-fields">
+      {choice("basis", "价格性质", kind === "sheet" && !draft.thicknessMm ? ["参考价"] : bases)}
       {field("note", "取价依据", 240)}
-    </div>
+    </div>}
     {issue && !issue.field && <p className="price-error" role="alert">{issue.message}</p>}
     <div className="price-editor-footer">
       {item && onArchived && <ConfirmMorph className="price-delete" label="删除"
@@ -226,19 +230,16 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
           {field("code", "牌号", 120)}
           {field("supplyCondition", "来料状态或镀层", 120)}
           {field("thicknessMm", "板厚（mm）", 12, true)}
+          {!draft.thicknessMm && <small className="price-field-date">板厚留空时，按材质登记参考价。</small>}
         </>}
-        {kind === "coating" && <>
-          {field("code", "色号", 40)}
-          {field("name", "颜色名称", 60)}
-          {choice("specification", "纹理", finishes)}
-        </>}
+        {kind === "coating" && choice("specification", "纹理", finishes)}
         {kind === "packaging" && <>
           {field("name", "包装名称", 80)}
           {field("specification", "规格或材质", 160)}
           {field("unit", "计价单位", 16)}
         </>}
         {priceField}
-        {(kind === "coating" || kind === "packaging") && <DatePicker className="price-field-date"
+        {kind === "packaging" && <DatePicker className="price-field-date"
           aria-label="生效日期" label="生效日期" locale="zh-CN" placeholder="选择日期"
           value={date && !Number.isNaN(date.getTime()) ? date : undefined} disabled={Boolean(pending)}
           onChange={(value) => change("effectiveFrom", value ? dateText(value) : "")} />}

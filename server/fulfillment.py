@@ -76,6 +76,156 @@ def item_limits(c):
     return result if any(result) else []
 
 
+def commitment_limits(c):
+    limits = item_limits(c)
+    for batch in c.data.get("commitments", {}).get("confirmed", []):
+        for index, amount in batch["parts"].items():
+            limits[int(index)] -= amount
+    return limits
+
+
+def can_confirm_delivery(c):
+    commitments = c.data.get("commitments")
+    return bool(c.local and c.editor and c.permits("订单管理", "编辑") and
+                not c.data.get("change") and not c.data.get("externalChanges") and c.phase != "review" and
+                (commitments or (c.phase in ("draft", "returned", "approved") and not c.data.get("tasks")
+                                 and not c.data.get("plans") and not c.data.get("production"))) and
+                any(commitment_limits(c)))
+
+
+def confirm_delivery(c, data):
+    old = c.data.get("commitments")
+    limits = commitment_limits(c)
+    due = data.get("due")
+    parts = quantities(c, data, limits, confirmation=True)
+    need(bool(due) == bool(parts), "请同时填写承诺交期和本批确认数量。")
+    need(parts or not old, "请填写本批确认数量。")
+    remaining = any(n > parts.get(str(i), 0) for i, n in enumerate(limits))
+    book = old or {"confirmed": [], "nextNumber": 1}
+
+    def issue_number():
+        number = f"{c.id}-{book['nextNumber']:02d}"
+        book["nextNumber"] += 1
+        return number
+
+    if parts:
+        due = day(due, "承诺交期")
+        number = (book.get("pending") if not remaining else None) or issue_number()
+        book["confirmed"].append({"id": number, "due": due, "parts": parts, "at": c.now, "by": c.actor.name})
+        changes = [[c.lines[int(i)]["name"], quantity(limits[int(i)]), quantity(limits[int(i)] - n)]
+                   for i, n in parts.items()]
+        c.event("确认子订单交期 · " + number, due, changes=changes)
+    if remaining:
+        if not book.get("pending"):
+            book["pending"] = issue_number()
+    else:
+        book.pop("pending", None)
+    if not parts:
+        c.event("登记交期待定 · " + book["pending"])
+    c.data["commitments"] = book
+    c.data.setdefault("fields", {})["batchesAllowed"] = "是"
+
+
+def commitment_dates(c):
+    dates = {}
+    for batch in c.data.get("commitments", {}).get("confirmed", []):
+        for index in batch["parts"]:
+            i = int(index)
+            dates[i] = min(batch["due"], dates.get(i, batch["due"]))
+    return dates
+
+
+def production_capacity(c):
+    if book := c.data.get("commitments"):
+        return {batch["id"]: batch["parts"] for batch in book["confirmed"]}
+    parts = {str(i): count for i, count in enumerate(item_limits(c)) if count}
+    return {c.id: parts} if parts else {}
+
+
+def scheduled_quantities(c):
+    production = c.data.get("production", {})
+    if "plannedQuantities" in production:
+        return production["plannedQuantities"]
+    if not c.data.get("commitments") and (production.get("start") or production.get("end")):
+        # A saved legacy plan covered every line of an undivided order.
+        return production_capacity(c)
+    return {}
+
+
+def scheduled_products(c):
+    totals = [0] * len(c.lines)
+    for parts in scheduled_quantities(c).values():
+        for index, count in parts.items():
+            totals[int(index)] += count
+    return [quantity(count) for count in totals]
+
+
+def planning_batches(c):
+    saved = scheduled_quantities(c)
+    dates = {batch["id"]: batch["due"] for batch in c.data.get("commitments", {}).get("confirmed", [])}
+    planned = bool(saved or c.data.get("production", {}).get("start"))
+    return [{"id": key, "due": dates.get(key, ""), "parts": parts, "planned": saved.get(key, {}), "saved": planned}
+            for key, parts in production_capacity(c).items()]
+
+
+def save_production_quantities(c, p, data):
+    before = scheduled_quantities(c)
+    capacity = production_capacity(c)
+    if not capacity:
+        return []
+    keys = {f"productionQty{index}_{line}": (batch, line, maximum)
+            for index, (batch, parts) in enumerate(capacity.items()) for line, maximum in parts.items()}
+    submitted = {key: value for key, value in data.items() if key.startswith("productionQty")}
+    if submitted:
+        need(submitted.keys() <= keys.keys(), "排产产品已变化，请刷新核对。", 409)
+        planned = {}
+        for key, raw in submitted.items():
+            batch, line, maximum = keys[key]
+            count = units(raw) if raw not in (None, "") else 0
+            need(count <= maximum, "排产数量不能超过该批次的订单数量。")
+            if count:
+                planned.setdefault(batch, {})[line] = count
+        need(planned, "请填写至少一项排产数量。")
+    else:
+        planned = before or capacity
+    p["plannedQuantities"] = planned
+
+    changes = []
+    for batch, parts in capacity.items():
+        previous = before.get(batch, {})
+        current = planned.get(batch, {})
+        for index in parts:
+            old, new = previous.get(index, 0), current.get(index, 0)
+            if old != new:
+                changes.append([f"{batch} · {c.lines[int(index)]['name']} 排产数量", quantity(old), quantity(new)])
+    return changes
+
+
+def commitment_view(c):
+    book = c.data.get("commitments")
+    if not book:
+        return None
+    plans = c.data.get("plans", [])
+    shipments = c.data.get("shipments", [])
+    _, allocations = totals(c)
+    planned = scheduled_quantities(c)
+    rows = []
+    for batch in book["confirmed"]:
+        linked = [plan for plan in plans if plan.get("commitment") == batch["id"]]
+        ids = {plan["id"] for plan in linked}
+        counts = {}
+        for index, ordered in batch["parts"].items():
+            parts = [allocations[plan["id"], index] for plan in linked if index in plan["parts"]]
+            counts[index] = {"ordered": ordered,
+                             **{field: sum(part[field] for part in parts) for field in ("planned", "sent", "accepted")}}
+        rows.append({**batch, "items": counts, "productionParts": planned.get(batch["id"], {}),
+                     "shipmentDates": [slip["sent"] for slip in shipments if slip["plan"] in ids]})
+    limits = commitment_limits(c)
+    if book.get("pending") and any(limits):
+        rows.append({"id": book["pending"], "due": "", "parts": {str(i): n for i, n in enumerate(limits) if n}})
+    return {"rows": rows, "remaining": [quantity(n) for n in limits]}
+
+
 def totals(c):
     """Linear pass over plan lines, allocations and signed/returned quantities."""
     plans = c.data.get("plans", [])
@@ -120,7 +270,7 @@ def partial(c):
     return c.values.get("batchesAllowed") == "是"
 
 
-def quantities(c, data, limits):
+def quantities(c, data, limits, *, confirmation=False):
     result = {}
     for i, cap in enumerate(limits):
         raw = data.get(f"qty{i}")
@@ -130,8 +280,8 @@ def quantities(c, data, limits):
         need(amount <= cap, f"第 {i+1} 项超过剩余可用数量。")
         if amount:
             result[str(i)] = amount
-    need(result, "请至少填写一项有效数量。")
-    if not partial(c):
+    need(result or confirmation, "请至少填写一项有效数量。")
+    if not confirmation and not partial(c):
         need(all(result.get(str(i), 0) == cap for i, cap in enumerate(limits)),
              "此单未允许分批，请填写全部剩余数量。")
     return result
@@ -157,11 +307,23 @@ def plan(c, data):
     lines, allocations = totals(c)
     limits = [line["ordered"] - line["planned"] + (old["parts"].get(str(i), 0) if old else 0)
               for i, line in enumerate(lines)]
+    commitment = None
+    if c.data.get("commitments"):
+        commitment = find(c.data["commitments"]["confirmed"], old.get("commitment") if old else data.get("commitment"),
+                          "已确认交期的子订单")
+        left = commitment["parts"].copy()
+        for current in rows:
+            if current is not old and current.get("commitment") == commitment["id"]:
+                for index, amount in current["parts"].items():
+                    left[index] -= amount
+        limits = [min(cap, left.get(str(i), 0)) for i, cap in enumerate(limits)]
     parts = quantities(c, data, limits)
-    new = dict(due=day(data.get("due"), "计划发货日期", c.values.get("due")),
+    new = dict(due=day(data.get("due"), "计划发货日期", commitment["due"] if commitment else c.values.get("due")),
                address=required_text(data.get("address"), 300, "收货地址"),
                contact=required_text(data.get("contact"), 150, "收货人及联系方式"),
                parts=parts, updated=c.now, by=c.actor.name)
+    if commitment:
+        new["commitment"] = commitment["id"]
     if old:
         reason = required_text(data.get("note"), 1500, "调整原因")
         for index in old["parts"]:
@@ -329,10 +491,11 @@ def production(c, action, data, today):
         start, end = day(data.get("start"), "计划开工日期"), day(data.get("end"), "计划完成")
         need(start <= end, "计划完成不能早于开始。")
         production_plan_fields(c, p, data, start, end)
+        changes = save_production_quantities(c, p, data)
         p.update(start=start, end=end, state="waiting", processVersion=2)
         w.setdefault("operators", {})["planner"] = who.id
         event(c, "生产", "保存生产排期", string(data.get("note"), 1500),
-              [["计划开工日期", "", start], ["计划完成", "", end]])
+              [["计划开工日期", "", start], ["计划完成", "", end], *changes])
     elif action == "recordMaterials":
         ready = day(data.get("materialReadyOn"), "预计齐套日期")
         missing = string(data.get("missingMaterials"), 1500)
@@ -351,6 +514,8 @@ def production(c, action, data, today):
                    for k, v in roles.items() if w.get("operators", {}).get(k) != v]
         changes += [[label, p.get(k, ""), v] for k, v, label in (("start", start, "计划开工日期"), ("end", end, "计划完成"))
                     if p.get(k) != v]
+        if p.get("state") in (None, "planning", "waiting"):
+            changes += save_production_quantities(c, p, data)
         need(changes, "没有变更。")
         note = string(data.get("note"), 1500)
         need(not w.get("operators") or note, "请填写调整原因。")
@@ -444,32 +609,35 @@ def stage(c):
 DRAWING_REVIEW = {"approveDrawings", "returnDrawings"}
 PRODUCTION = {"delegate", "scheduleProduction", "recordMaterials", "receiveProduction", "recordCoatingDispatch",
               "step", "receiveQuality", "inspect", "stock", *DRAWING_REVIEW}
-DELIVERY = {"plan", "ship", "recordArrival"}
+DELIVERY = {"plan", "ship", "recordArrival", "confirmDelivery"}
 COMMERCIAL = {"signContract", "installment", "payment", "invoice", "reverse", "complaint", "caseStep", "caseEvidence"}
 
 
 def actions(c):
     w, who = c.data, c.actor.id
     result = []
+    sales_operator = c.actor.role == "sales"
     if (not c.source.get("cancelled") and w.get("shipments") and (
             operator_grants(c).get("dispatcher") == who or
-            (c.editor and c.actor.role == "sales" and c.permits("发货管理", "发货")))):
+            (c.editor and sales_operator and c.permits("发货管理", "发货")))):
         result.append("recordArrival")
     if not c.active:
-        if c.source.get("stage") == "closed" and not c.source["cancelled"] and c.editor and c.actor.role == "sales":
+        if c.source.get("stage") == "closed" and not c.source["cancelled"] and c.editor and sales_operator:
             return [*result, *commercial_actions(c)]
         return result
-    if c.editor and c.actor.role == "sales":
+    if c.editor and sales_operator:
         result.extend(commercial_actions(c))
+        if can_confirm_delivery(c):
+            result.append("confirmDelivery")
     if not c.local or shipping_complete(c) or w.get("change") or w.get("externalChanges"):
         return result
-    if c.phase in ("approved", "working", "technicalReview", "done") and c.editor and c.actor.role == "sales" and item_limits(c) and c.permits("订单管理", "编辑"):
+    if c.phase in ("approved", "working", "technicalReview", "done") and c.editor and sales_operator and item_limits(c) and c.permits("订单管理", "编辑"):
         result.append("plan")
     if c.phase == "technicalReview" and operator_grants(c).get("technicalReviewer") == who:
         result.extend(("approveDrawings", "returnDrawings"))
     if c.phase != "done":
         return result
-    if c.actor.role == "sales" and c.permits("订单管理", "指派"):
+    if sales_operator and c.permits("订单管理", "指派"):
         result.append("delegate")
     roles = operator_grants(c)
     state = w.get("production", {}).get("state")
@@ -508,6 +676,10 @@ def act(c, action, data):
         review_technical_drawings(c, data, action == "approveDrawings")
     elif action in PRODUCTION:
         production(c, action, data, today())
+    elif action == "confirmDelivery":
+        from order_work import update_commitment_tasks
+        confirm_delivery(c, data)
+        update_commitment_tasks(c)
     elif action == "plan":
         plan(c, data)
     elif action == "ship":
@@ -579,10 +751,10 @@ def production_files(c, grants=None):
 
 def assigned(db, company, actor):
     """Operational projection only. Delegation never grants access to the source order or quote."""
-    from order_work import ORDER_TEAM, Order, SOURCE, roster
+    from order_work import Order, roster, technical_cases
     people = roster(db)
     results = []
-    for row in db.execute(SOURCE + f" AND {ORDER_TEAM}=? AND w.number IS NOT NULL", (company, actor.team)):
+    for row in technical_cases(db, company, actor):
         c = Order(db, company, actor, row, people)
         grants = operator_grants(c)
         if not c.active or not grants:
@@ -612,11 +784,14 @@ def assigned(db, company, actor):
                        stage=stage_code, currentNode=label, currentOwner=owner,
                        updated=(w.get("events") or [{}])[0].get("at"),
                        delivery=d, batchesAllowed=c.values.get("batchesAllowed"),
+                       deliveryCommitments=commitment_view(c) if shipping else None,
+                       productionQuantities=scheduled_products(c),
                        customer=c.values["customer"] if shipping else "",
                        lines=[{k: line.get(k) for k in ("name", "specification", "unit", "quantity", "drawingVersion")}
                               for line in c.lines],
                        work=dict(actor=actor.id, version=c.version, technicalFiles=production_files(c, grants),
                                  technicalApproval=w.get("technicalApproval"), drawingDeadline=min(drawing_deadlines, default=""),
+                                 planningBatches=planning_batches(c) if "planner" in grants else [],
                                  production={**{k: p[k] for k in
                                  ("start", "end", "state", "steps", "started", "receiver", "stepStart", "finished", "coatingDispatchedAt",
                                   "qualifiedOn", "qualified", "inspector", "reworkNote", "qualityStarted",
@@ -1047,6 +1222,9 @@ def describe(c, order, work):
     work["ops"].extend(action for action in ("confirmProductionOrder", "recordProductionBlocker")
                        if action in work["actions"])
     work["operatorNames"] = {k: c.name(v) for k, v in work["operators"].items()}
+    if any(action in work["ops"] for action in ("scheduleProduction", "delegate")):
+        work["planningBatches"] = planning_batches(c)
+    order["productionQuantities"] = scheduled_products(c)
     if production := w.get("production"):
         work["production"] = {**production, "stepNames": process_steps(production)}
     work["technicalFiles"] = production_files(c)

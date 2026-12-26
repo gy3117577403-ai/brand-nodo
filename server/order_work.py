@@ -91,10 +91,11 @@ class Order:
         self.editor = self.sales and (actor.id == self.owner or assigned or self.reviewer)
         # Existing account capabilities come from the authenticated order context.
         # Never bind an employee, import a proposal or trust roles in the POST body.
-        self.policy = Policy(actor.id, company, "", actor.team, {
+        roles = {
             **({"sales": OFFICE_ROLES["sales"]} if self.editor else {}),
             **({"supervisor": OFFICE_ROLES["supervisor"]} if self.reviewer else {}),
-        })
+        }
+        self.policy = Policy(actor.id, company, "", actor.team, roles)
         self.active = self.source.get("stage") not in (None, "closed") and not self.source["cancelled"]
         self.local = self.active and self.source["stage"] == "sales"
         self.lines = self.values.get("lines", [])
@@ -164,6 +165,9 @@ class Order:
         work.pop("submitted", None)
         work.pop("previous", None)
         fulfillment.describe(self, order, work)
+        commitments = fulfillment.commitment_view(self)
+        if commitments:
+            order["deliveryCommitments"] = commitments
         if self.sales:
             finance = order.get("finance")
             work["settlementActions"] = settlement_actions(self, finance)
@@ -569,6 +573,8 @@ def edit(c, data):
         before = c.values.get(key) or ""
         if value == before:
             continue
+        need(key != "batchesAllowed" or value == "是" or not c.data.get("commitments"),
+             "已有分批承诺，不能取消分批。", 409)
         need(not (key == "due" and before) and not (key in IMPORTANT and c.phase not in ("draft", "returned")),
              "已登记的交货日期或已评审的订单内容请通过变更申请修改。", 409)
         changes.append([FIELDS[key], before, value])
@@ -619,6 +625,8 @@ def decide_change(c, data, approve):
         plans = c.data.get("plans", [])
         if pending["key"] == "due":
             need(not any(p["due"] > pending["value"] for p in plans), "请先调整晚于新交货日期的交付计划。", 409)
+        if pending["key"] == "batchesAllowed" and pending["value"] != "是":
+            need(not c.data.get("commitments"), "已有分批承诺，不能取消分批。", 409)
         if pending["key"] == "batchesAllowed" and pending["value"] != "是" and plans:
             lines, _ = fulfillment.totals(c)
             need(len(plans) == 1 and all(x["planned"] == x["ordered"] for x in lines)
@@ -650,7 +658,7 @@ def order_quantities_ready(c):
 
 
 def draft_node(c):
-    if not c.values.get("due"):
+    if not c.values.get("due") and not c.data.get("commitments"):
         return "待补交货日期"
     if not order_quantities_ready(c):
         return "待核对订货明细"
@@ -676,7 +684,7 @@ def submitted_order_content(c):
 
 
 def submit(c, data):
-    need(c.values.get("due"), "请在订单资料中补录交货日期。")
+    need(c.values.get("due") or c.data.get("commitments"), "请登记交货日期或分批交期。")
     need(order_quantities_ready(c), "请先核实订货明细和数量。")
     content = review_content(c)
     previous = submitted_order_content(c)
@@ -722,7 +730,7 @@ def guard_import(db, company, number, item, snapshot, old):
                             ("due", "due"), ("currentNode", "currentNode"), ("cancelled", "cancelled")):
         if source_key not in item and key in old:
             snapshot[key] = old[key]
-    if any(w.get(k) for k in ("plans", "production", "signature", "periods", "entries", "cases")):
+    if any(w.get(k) for k in ("commitments", "plans", "production", "signature", "periods", "entries", "cases")):
         need(not w.get("signature") or not snapshot.get("contract", {}).get("signedOn")
              or snapshot["contract"]["signedOn"] == w["signature"]["date"],
              "来源合同签订日期与本单履约记录不符。", 409)
@@ -809,7 +817,8 @@ def sales_actions(c):
     else:
         if c.local and c.permits("订单管理", "编辑"):
             actions.append("edit")
-            if c.phase in ("draft", "returned") and c.values.get("due") and order_quantities_ready(c) and can_send:
+            if (c.phase in ("draft", "returned") and (c.values.get("due") or w.get("commitments"))
+                    and order_quantities_ready(c) and can_send):
                 actions.append("submit")
             if c.phase == "approved" and needs_production_release(c):
                 state = production_order_state(c)
@@ -862,7 +871,8 @@ TASK_STATES = {**DISPATCH_STATES, "waiting": "待接收", "active": "处理中",
 
 def available_lines(c):
     taken = {i for t in c.data.get("tasks", []) if t["type"] == "handoff" for i in t["lines"]}
-    return [i for i in range(len(c.lines)) if i not in taken]
+    lines = fulfillment.commitment_dates(c) if c.data.get("commitments") else range(len(c.lines))
+    return [i for i in lines if i not in taken]
 
 
 def selected_files(c, data):
@@ -911,7 +921,12 @@ def attach_original(c, task, source):
 
 
 def route_to_technical(c):
-    if not c.local or not c.team or c.data.get("change") or c.data.get("phase") not in ("approved", "working"):
+    phase = c.data.get("phase")
+    split = bool(c.data.get("commitments"))
+    if (not c.local or not c.team or c.data.get("change") or
+            phase not in (("approved", "working", "technicalReview", "done") if split else ("approved", "working"))):
+        return False
+    if needs_production_release(c):
         return False
     if needs_production_release(c):
         return False
@@ -919,24 +934,65 @@ def route_to_technical(c):
     if not lines:
         return False
 
-    task = {
-        "id": "TH-" + uuid.uuid4().hex[:12].upper(), "type": "handoff", "automatic": True,
-        "person": "", "issuer": "", "issuerName": "系统", "title": "订单技术交接",
-        "deadline": c.values.get("deadline") or c.values.get("due") or "",
-        "instructions": "核对订单明细及技术资料", "requirements": c.values.get("technicalNotes", ""),
-        "lines": lines, "state": "awaitingSupervisor", "created": c.now,
-        "files": [f["id"] for f in c.data.get("files", []) if f["current"] and f["category"] == "技术资料"
-                  and not f.get("task")],
-    }
-    for index, drawing in source_drawings(c).items():
-        if index in lines:
-            file_id = attach_original(c, task, drawing)
+    original = source_drawings(c)
+    dates = fulfillment.commitment_dates(c) if split else {}
+    groups = {}
+    if split:
+        for index in lines:
+            key = drawing_product(c.lines[index])
+            if key not in groups:
+                groups[key] = [i for i, item in enumerate(c.lines) if drawing_product(item) == key]
+    else:
+        groups[None] = lines
+    for product_lines in groups.values():
+        due = min((dates[i] for i in product_lines if i in dates), default="")
+        name = c.lines[product_lines[0]].get("name", "")
+        title = "出图 · " + name if split and name else "订单技术交接"
+        task = {
+            "id": "TH-" + uuid.uuid4().hex[:12].upper(), "type": "handoff", "automatic": True,
+            "person": "", "issuer": "", "issuerName": "系统", "title": title,
+            "deadline": due or c.values.get("deadline") or c.values.get("due") or "",
+            "instructions": "核对订单明细及技术资料", "requirements": c.values.get("technicalNotes", ""),
+            "lines": product_lines, "state": "awaitingSupervisor", "created": c.now,
+            "files": [f["id"] for f in c.data.get("files", []) if f["current"] and f["category"] == "技术资料"
+                      and not f.get("task")],
+        }
+        if split:
+            task["commitmentDue"] = due
+        for index in product_lines:
+            if index not in original:
+                continue
+            file_id = attach_original(c, task, original[index])
             if file_id:
                 task["files"].append(file_id)
-    c.data.setdefault("tasks", []).append(task)
+        c.data.setdefault("tasks", []).append(task)
+        c.event("自动转入技术主管待办 · " + task["id"], due, task=task, system=True)
     c.data.update(phase="working", nodeStarted=c.now)
-    c.event("自动转入技术主管待办 · " + task["id"], task=task, system=True)
     return True
+
+
+def drawing_product(line):
+    return tuple(line.get(field) or "" for field in
+                 ("code", "name", "specification", "material", "color", "drawingVersion"))
+
+
+def update_commitment_tasks(c):
+    dates = fulfillment.commitment_dates(c)
+    for task in c.data.get("tasks", []):
+        if task["type"] != "handoff" or "commitmentDue" not in task:
+            continue
+        due = min((dates[i] for i in task["lines"] if i in dates), default="")
+        if not due or due == task["commitmentDue"]:
+            continue
+        task["commitmentDue"] = due
+        if task["state"] == "done":
+            continue
+        if not task.get("drawingDeadline"):
+            task["deadline"] = due
+        elif task["drawingDeadline"][:10] > due:
+            task.update(drawingDeadline=due + "T23:59", deadline=due)
+        c.event("更新产品最近承诺交期 · " + task["id"], due, task=task)
+    route_to_technical(c)
 
 
 def route_previously_approved(db, company):
@@ -960,7 +1016,8 @@ def route_previously_approved(db, company):
 
 def route_unreviewed_drawings(c):
     w = c.data
-    if not c.local or not c.team or w.get("production") or w.get("phase") != "done" or w.get("technicalApproval"):
+    if (not c.local or not c.team or (w.get("production") and not w.get("commitments")) or
+            w.get("phase") != "done" or w.get("technicalApproval")):
         return False
     w.update(phase="technicalReview", nodeStarted=c.now, technicalApproval={"state": "pending", "submittedAt": c.now})
     c.event("自动转入图纸审核", system=True)
@@ -981,12 +1038,15 @@ def review_technical_drawings(c, data, approve):
     w["events"][0]["stage"] = "技术"
     w["nodeStarted"] = c.now
     if approve:
+        for task in w.get("tasks", []):
+            if task["type"] == "handoff" and task.get("commitmentDue") and task["state"] == "done":
+                task["drawingApprovedAt"] = c.now
         w["phase"] = "done"
         fulfillment.route_to_production(c)
     else:
         w["phase"] = "working"
         for task in w["tasks"]:
-            if task["type"] == "handoff":
+            if task["type"] == "handoff" and not task.get("drawingApprovedAt"):
                 task.update(state="active", updated=c.now)
                 task.pop("completed", None)
 
@@ -1047,7 +1107,7 @@ def issue(c, data):
 
 def technical_supervisor(c):
     return (c.actor.role == "engineering" and c.actor.team == c.team
-            and c.people.get(c.actor.id) == c.actor and fulfillment.department_grants(c, "technicalDispatcher"))
+                                 and c.people.get(c.actor.id) == c.actor and fulfillment.department_grants(c, "technicalDispatcher"))
 
 
 def manages_technical_task(c, task):
@@ -1099,6 +1159,8 @@ def dispatch_technical(c, action, data):
                 parsed = None
             need(parsed and parsed.tzinfo is None and parsed.isoformat(timespec="minutes") == drawing_deadline,
                  "请填写有效的画图截止时间。")
+            need(not task.get("commitmentDue") or parsed.date().isoformat() <= task["commitmentDue"],
+                 "画图截止日期不能晚于该产品最近承诺交期。")
             task.update(drawingDeadline=drawing_deadline, deadline=parsed.date().isoformat())
         need(task.get("deadline"), "请填写画图截止时间。")
         task.update(state="waiting", person=person, assignedAt=c.now, assignmentNote=note)
@@ -1214,7 +1276,7 @@ def technical_report(db, company, actor):
     people = roster(db)
     orders = []
     supervisor = False
-    for row in db.execute(SOURCE + f" AND {ORDER_TEAM}=? AND w.number IS NOT NULL", (company, actor.team)):
+    for row in technical_cases(db, company, actor):
         c = Order(db, company, actor, row, people)
         if c.source["cancelled"]:
             continue
@@ -1242,7 +1304,7 @@ def inbox(db, company, actor):
     supervisor = (not getattr(db, "staff_policy", None)
                   and actor.username in getattr(db, "preview_fulfillment", {}).get("technicalDispatcher", ()))
     designers = None
-    for row in db.execute(SOURCE + f" AND {ORDER_TEAM}=? AND w.number IS NOT NULL", (company, actor.team)):
+    for row in technical_cases(db, company, actor):
         c = Order(db, company, actor, row, people)
         if not supervisor:
             supervisor = technical_supervisor(c)
@@ -1254,6 +1316,11 @@ def inbox(db, company, actor):
             results.append(task_record(c, task, include_customer=True))
     return {"items": sorted(results, key=lambda row: (row["task"]["deadline"], row["id"])),
             "supervisor": supervisor, "designers": designers}
+
+
+def technical_cases(db, company, actor):
+    source = SOURCE + " AND w.number IS NOT NULL"
+    return db.execute(source + f" AND {ORDER_TEAM}=?", (company, actor.team))
 
 CATEGORIES = ("客户资料", "合同资料", "技术资料", "交付资料", "整改资料", "其他附件")
 TYPES = {".pdf": ("application/pdf", b"%PDF-"), ".jpg": ("image/jpeg", b"\xff\xd8\xff"),

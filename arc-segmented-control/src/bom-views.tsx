@@ -4,6 +4,7 @@ import {seatName,memberLocation,isFace} from "./window-attachment";
 import {originalPair} from "./base-rule-data";
 import {boardNames,faceTitle} from "./mount-faces";
 import {hostTitle} from "./mount-parents";
+import { WorkbenchTable } from "./workbench-table";
 import { rodNote } from "./ae-linkage";
 import { Fragment } from "react";
 import { ArrowLeftRight, ChevronRight, Layers3, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
@@ -169,7 +170,7 @@ export function Tree({sheet,items,edit}:ViewProps){
       {sheet.linkage.settings.foamRule?.name??"发泡条"} R{sheet.linkage.settings.radius} · {sheet.linkage.foam.issue ||
         (sheet.linkage.foam.strip!=null?(sheet.linkage.foam.openRuns===2?"左三边 ":"左圈 ")+sheet.linkage.foam.left+(sheet.linkage.foam.openRuns?" mm · 右三边 ":" mm · 右圈 ")+sheet.linkage.foam.right+" mm · 左搭边纵条 "+sheet.linkage.foam.strip+" mm":"每扇 "+sheet.linkage.foam.perDoor+" mm")+" · 每台 "+sheet.linkage.foam.perUnit+" mm · 合计 "+sheet.linkage.foam.totalLength+" mm · "+(sheet.linkage.settings.foamRule?"试装待核":"仅计长度")}
     </div>}
-    <table>
+    <WorkbenchTable>
       <thead><tr><th>序号 / 物料</th><th>来源</th><th>单台</th><th>总数</th>
         {price&&<><th>物料单价</th><th>金额</th></>}{edit&&<th>总成</th>}</tr></thead>
       <tbody>
@@ -205,7 +206,7 @@ export function Tree({sheet,items,edit}:ViewProps){
           </Fragment>;
         })}
       </tbody>
-    </table>
+    </WorkbenchTable>
     {!sheet.rows.length&&<p className="rate-empty">清单为空，可在实际配置添加物料</p>}
   </div>;
 }

@@ -404,7 +404,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .sales-workspace-grid {
   --sales-workspace-side: clamp(248px, 21vw, 304px);
   display: grid;
-  grid-template-columns: clamp(204px, 14%, 230px) minmax(0, 1fr) var(--sales-workspace-side);
+  grid-template-columns: minmax(0, 1fr) clamp(204px, 14%, 230px) var(--sales-workspace-side);
   align-items: start;
   gap: 14px;
 }
@@ -542,7 +542,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 @media (max-width: 800px) {
   .sales-workspace-grid { grid-template-columns: minmax(0, 1fr) var(--sales-workspace-side); }
-  .sales-workspace-products { grid-column: 1 / -1; }
+  .sales-workspace-drawing { grid-column: 1 / -1; }
   .sales-workspace-product { max-width: 210px; }
 }
 @media (max-width: 560px) {
@@ -966,9 +966,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 
 #sales-record .sales-workspace-grid { --sales-workspace-side: clamp(320px, 23vw, 340px); }
 #sales-record .sel-workspace-with-products { padding-inline: var(--sales-record-inset); }
-@media (min-width: 1001px) {
-  #sales-record .sel-workspace-with-products { grid-template-columns: clamp(204px, 14%, 230px) minmax(0, 1fr); }
-}
 #sales-record .quote-detail-table { table-layout: auto; }
 #sales-record .quote-detail-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
 #sales-record .quote-detail-table thead th { text-align: center; }
@@ -1474,7 +1471,9 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .opportunity-error { color: var(--rose-ink); }
 .opportunity-dialog[role="dialog"] { width: min(670px, calc(100vw - 32px)); }
 .opportunity-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; }
-.opportunity-form label { display: grid; gap: 4px; }
+.opportunity-form > :is(label, div:has(> label)) { display: grid; min-width: 0; gap: 4px; }
+.opportunity-form > label { font-size: var(--text-sm); font-weight: 500; }
+.opportunity-form > label > input { box-sizing: border-box; min-block-size: var(--control-height-md); }
 .opportunity-wide { grid-column: 1 / -1; }
 .opportunity-detail dl { display: flex; flex-wrap: wrap; gap: 10px 18px; }
 .opportunity-detail dd { margin: 0; white-space: pre-wrap; }

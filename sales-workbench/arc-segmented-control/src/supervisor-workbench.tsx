@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Badge from "./arc/badge/badge";
@@ -128,7 +129,9 @@ function SupervisorWorkbench({ salesOrders, productionOrders, contracts, people,
   const displayedProduction = panel?.kind === "production" ? production?.find(item => item.id === panel.id) : undefined;
   const panelPath = (kind: Panel["kind"], id: string) => "#workspace-" + kind + "/" + encodeURIComponent(id);
   const teamOrders = sourceOrders?.filter(order => order.owner && team?.teamOwners.includes(order.owner)) ?? null;
-  const reportQuotes: ReportQuote[] = report ? (team?.quotes ?? []).map(row => {
+  const signedQuoteIds = new Set(contracts?.filter(contract => contract.signedOn).flatMap(contract =>
+    contract.sourceQuote?.quoteId ? [contract.sourceQuote.quoteId] : []));
+  const reportQuotes = report ? (team?.quotes ?? []).map(row => {
     const versions = team?.versions.filter(item => item.quoteId === row.key) ?? [];
     const latest = versions.reduce<(typeof versions)[number] | undefined>((prior, item) => !prior || item.number > prior.number ? item : prior, undefined);
     const first = versions.filter(item => item.dispatch)
@@ -138,7 +141,9 @@ function SupervisorWorkbench({ salesOrders, productionOrders, contracts, people,
       amountCents: latest?.amountCents ?? review?.amountCents ?? null, approvedVersions: versions.length || undefined,
       outcome: latest?.customerOutcome ?? undefined,
       outcomeNote: latest?.customerOutcomeNote, firstFeedbackAt: latest?.firstFeedbackAt,
-      stage: latest ? latest.dispatch ? "已发送报价单" : "已批准待发出" : review?.status === "approval" ? "待审批" : review ? "待修改" : row.stage,
+      nextFollowupAt: latest?.nextFollowup?.nextAt,
+      stage: signedQuoteIds.has(row.key) ? "赢单" : latest?.customerOutcome === "lost" ? "输单"
+        : latest ? latest.dispatch ? "已报价" : "已批准待发出" : review?.status === "approval" ? "待审批" : review ? "待修改" : row.stage,
       href: latest ? panelPath("version", latest.id) : review?.status === "approval" ? panelPath("review", row.key) : undefined };
   }) : [];
 
@@ -176,7 +181,9 @@ function SupervisorWorkbench({ salesOrders, productionOrders, contracts, people,
     event.preventDefault();
     openPanel({ kind: match[1] as Panel["kind"], id: decodeURIComponent(match[2]) });
   }}>
-    {report ? <QuoteReport quotes={reportQuotes} orders={teamOrders} loading={!team && !error} unavailable={Boolean(error)} team /> : <>
+    {report ? <QuoteReport quotes={reportQuotes} orders={teamOrders} loading={!team && !error} unavailable={Boolean(error)} team
+      customerOwners={team?.teamOwners ?? []} customerHref={id => "./project-workbench.html?" + new URLSearchParams({ role: "sales", view: "customers", customer: id })}
+      customerOwnerName={label} contractsReady={contracts !== null} /> : <>
     <header className="supervisor-heading">
       <h1>销售主管工作台</h1>
       <label>按人员查看 <select aria-label="按人员查看" value={owner} onChange={event => setOwner(event.target.value)}>
@@ -204,7 +211,7 @@ function SupervisorWorkbench({ salesOrders, productionOrders, contracts, people,
       </header>
       {notice && <p className="supervisor-message" role="status">{notice}</p>}
       {error && <p className="supervisor-message" role="alert">{error} <Button variant="secondary" onClick={() => void load()}>重试</Button></p>}
-      {visible.length ? <div className="supervisor-table-wrap"><table className="supervisor-table">
+      {visible.length ? <div className="supervisor-table-wrap"><WorkbenchTable className="supervisor-table">
         <thead><tr><th>报价编号</th><th>客户 / 项目</th><th>销售</th><th>{queue === "approval" ? "提交时间" : "退回时间"}</th>
           <th>{queue === "approval" ? "报价金额" : "退回意见"}</th><th>状态</th>{queue === "approval" && <th>操作</th>}</tr></thead>
         <tbody>{visible.map(item => <tr key={item.id}>
@@ -215,7 +222,7 @@ function SupervisorWorkbench({ salesOrders, productionOrders, contracts, people,
           <td><Badge tone={queue === "approval" ? "neutral" : "warning"}>{queue === "approval" ? "待审批" : "待修改"}</Badge></td>
           {queue === "approval" && <td><Button variant="secondary" onClick={() => openPanel({ kind: "review", id: item.id })}>审核</Button></td>}
         </tr>)}</tbody>
-      </table></div> : !error && <p className="supervisor-empty">{team ? (queue === "approval" ? "暂无待审批报价" : "暂无退回待修改报价") : "正在读取审批队列…"}</p>}
+      </WorkbenchTable></div> : !error && <p className="supervisor-empty">{team ? (queue === "approval" ? "暂无待审批报价" : "暂无退回待修改报价") : "正在读取审批队列…"}</p>}
     </section>
     <div className="supervisor-insights">
       <HomeQuoteFunnel key={owner} quotes={published} now={now} unavailable={!team} orders={orders} contracts={contracts}

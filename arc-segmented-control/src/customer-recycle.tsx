@@ -103,7 +103,7 @@ export function RecycleDialog({open,close}:{open:boolean;close:()=>void}){
         if(busy||pending){e.preventDefault();if(!busy)setPending(undefined);}
       }} onInteractOutside={e=>{if(busy)e.preventDefault();}}>
       <label className="customer-search"><Search size={16}/>
-        <input ref={search} aria-label="搜索回收站" type="search" placeholder="搜索名称或客户编号" value={term}
+        <input ref={search} aria-label="搜索回收站" type="search" placeholder="搜索名称或客户 ID" value={term}
           disabled={busy} onChange={e=>{setPage(0);setPending(undefined);setNotice("");setTerm(e.target.value);}}/>
       </label>
       {notice&&<p role="status" className="crm-success">{notice}</p>}

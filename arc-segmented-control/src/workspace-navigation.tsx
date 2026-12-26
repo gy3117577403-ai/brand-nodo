@@ -3,8 +3,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 import type { KeyboardEvent, MouseEvent } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
-  BookUser, BriefcaseBusiness, ChartColumn, Check, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
-  FilePlus2, FolderKanban, Headset, House, Hourglass, Inbox, Layers3, Package, PanelLeft, ReceiptText, Search, Truck, UserPlus, UserRound, Wrench
+  BookOpen, BookUser, BriefcaseBusiness, ChartColumn, Check, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
+  FilePlus2, FolderKanban, Headset, House, Hourglass, Inbox, Layers3, Package, PanelLeft, Plus, ReceiptText, Search, Truck, UserPlus, UserRound, Wrench
 } from "lucide-react";
 import { WorkspaceNavigationSearch } from "./workspace-navigation-search";
 import { WorkspaceTools, type WorkspaceToolsOptions } from "./workspace-header";
@@ -19,8 +19,8 @@ const icons = {
 };
 
 const moduleIcons: Record<string, typeof House> = {
-  dashboard: House, reports: ChartColumn, all: FolderKanban, sales: FileText, orders: ClipboardList,
-  models: DraftingCompass, prices: Package, buy: Truck,
+  create: Plus, dashboard: House, customers: BookUser, reports: ChartColumn, all: FolderKanban, sales: FileText, orders: ClipboardList,
+  models: DraftingCompass, knowledge: BookOpen, prices: Package, buy: Truck,
   newQuote: FilePlus2, newCustomer: UserPlus, newOpportunity: ClipboardList, contracts: FileText, finance: ReceiptText, complaints: Headset,
 };
 
@@ -225,8 +225,8 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
 
   function renderModule(item: NavigationItem) {
     const Icon = moduleIcons[item.value] ?? ClipboardList;
-    const children = (views[item.value] ?? []).filter(link => link.href !== item.href);
-    const hasChildren = children.length > 0;
+    const children = views[item.value] ?? [];
+    const hasChildren = children.some(link => link.href !== item.href);
     const open = !collapsed && expanded.includes(item.value) && hasChildren;
     const active = current === item.value;
     const childActive = active && open && children.some(link => link.href === explicitChild);
@@ -260,7 +260,14 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
               <li key={child.href}>
                 <a className="workspace-rail-child" href={child.href}
                   aria-current={childActive && child.href === explicitChild ? "page" : undefined}
-                  onClick={onRouteClick}>
+                  onClick={event => {
+                    if (item.value === "create" && plainNavigation(event)) {
+                      if (!compactSheet) event.currentTarget.closest("[data-rail-module]")
+                        ?.querySelector<HTMLElement>("[data-workspace-view]")?.focus({ preventScroll: true });
+                      toggleGroup(item.value, false);
+                    }
+                    onRouteClick(event);
+                  }}>
                   {childActive && child.href === explicitChild && <span aria-hidden="true" className="workspace-rail-highlight" />}
                   {child.label}
                 </a>

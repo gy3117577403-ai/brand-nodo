@@ -155,9 +155,6 @@ async page=>{
     await page.locator("#sales-workbench [data-plan-flow]").click();await dialog.waitFor();
     check(await dialog.locator("select[name=flow]").inputValue()==="销售报价","报价预排");
     await btn("取消",dialog).click();
-    await page.goto(o+"/project-workbench.html?view=order-sales&analysis=fulfillment");
-    await page.locator(".quote-report-header .fo-toolbar [data-plan-flow]").click();
-    await has("未结束预排");
   }
   if(run("entries")){
     await page.setViewportSize({width:1280,height:800});

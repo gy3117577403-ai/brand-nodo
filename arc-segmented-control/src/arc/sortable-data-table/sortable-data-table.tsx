@@ -2,10 +2,13 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from "react";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, ArrowUpDown } from "lucide-react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, type Transition, type Variants } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./sortable-data-table.module.css";
+import { TableColumnFilter } from "../../table-column-filter";
+import { tableContentValues, tableFieldValues, useTableView } from "../../workbench-table";
+import { sortTableTime, tableMode, tableOptions } from "../../workbench-table-values";
 
 export type SortDirection = "asc" | "desc";
 export type SortState = { key: string; direction: SortDirection };
@@ -14,7 +17,12 @@ export type DataColumn<T> = {
   key: string;
   label: string;
   sortable?: boolean;
+  filterValue?: (row: T) => unknown;
+  disableNameFilter?: boolean;
+  sortValue?: (row: T) => unknown;
+  showSortDirections?: boolean;
   header?: ReactNode;
+  headerEnd?: ReactNode;
   render?: (value: unknown, row: T) => ReactNode;
   /** Right-aligns the column with tabular numerals. Detected when every value is a number. */
   numeric?: boolean;
@@ -45,11 +53,12 @@ const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" })
 const isEmpty = (value: unknown) => value == null || value === "";
 const comparable = (value: unknown) => value instanceof Date ? value.getTime() : value;
 
-export function sortDataTableRows<T extends Record<string, unknown>>(rows: T[], sort: SortState | null): T[] {
+export function sortDataTableRows<T extends Record<string, unknown>>(rows: T[], sort: SortState | null, getValue?: (row: T) => unknown): T[] {
   if (!sort) return rows;
-  return rows.map((row, index) => ({ row, index })).sort((a, b) => {
-    const left = comparable(a.row[sort.key]);
-    const right = comparable(b.row[sort.key]);
+  const value = getValue ?? ((row: T) => row[sort.key]);
+  return rows.map((row, index) => ({ row, index, value: comparable(value(row)) })).sort((a, b) => {
+    const left = a.value;
+    const right = b.value;
     // Empty values stay at the bottom in both directions.
     if (isEmpty(left) || isEmpty(right)) return isEmpty(left) === isEmpty(right) ? a.index - b.index : isEmpty(left) ? 1 : -1;
     const result = typeof left === "number" && typeof right === "number" ? left - right : collator.compare(String(left), String(right));
@@ -101,7 +110,9 @@ function Swap({ value, direction, reduced, className }: { value: string; directi
 }
 
 /** The arrow fades in where a column becomes sorted and flips on a spring when the direction changes. */
-function SortGlyph({ active, descending, reduced }: { active: boolean; descending: boolean; reduced: boolean }) {
+function SortGlyph({ active, descending, reduced, showDirections }: {
+  active: boolean; descending: boolean; reduced: boolean; showDirections?: boolean;
+}) {
   const rotate = useMotionValue(descending ? 180 : 0);
   const seen = useRef({ active, hiddenAt: -Infinity });
   useLayoutEffect(() => {
@@ -116,7 +127,8 @@ function SortGlyph({ active, descending, reduced }: { active: boolean; descendin
   }, [active, descending, reduced, rotate]);
   const transition: Transition = reduced ? instant : active ? { opacity: enter, filter: enter, scale: motionTokens.spring.snappy } : { duration: motionTokens.duration.instant, ease: [...motionTokens.ease.standard] };
   return <span className={styles.sortIcon} aria-hidden="true">
-    <ArrowUp className={styles.sortHint} size={16} strokeWidth={1.75} />
+    {showDirections ? <ArrowUpDown className={styles.sortHint} data-persistent size={16} strokeWidth={1.75} />
+      : <ArrowUp className={styles.sortHint} size={16} strokeWidth={1.75} />}
     <motion.span className={styles.sortArrow} style={{ rotate }} initial={false} animate={active ? { opacity: 1, scale: 1, filter: blur(0) } : { opacity: 0, scale: .6, filter: blur(motionTokens.blur.subtle) }} transition={transition}><ArrowUp size={16} strokeWidth={1.75} /></motion.span>
   </span>;
 }
@@ -148,7 +160,22 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
   const [internalSelection, setInternalSelection] = useState<string[]>(defaultSelectedKeys ?? []);
   const selection = useMemo(() => new Set(selectedKeys ?? internalSelection), [internalSelection, selectedKeys]);
 
-  const sortedRows = useMemo(() => sortDataTableRows(rows, sort), [rows, sort]);
+  const filterView = useTableView();
+  const getMode = (column: DataColumn<T>) => tableMode(column.label);
+  const canFilter = (column: DataColumn<T>) => !column.disableNameFilter && !column.header && getMode(column) === "filter";
+  const columnValues = (row: T, column: DataColumn<T>) => {
+    if (column.filterValue) return tableFieldValues(column.filterValue(row));
+    const rendered = column.render ? tableContentValues(column.render(row[column.key], row)) : [];
+    return tableFieldValues(rendered.length ? rendered : row[column.key]);
+  };
+  const activeFilters = columns.filter(column => canFilter(column) && filterView.filters[column.key]);
+  const filteredRows = activeFilters.length ? rows.filter(row => activeFilters.every(column =>
+    columnValues(row, column).includes(filterView.filters[column.key]!))) : rows;
+  const sortedColumn = columns.find(column => column.key === sort?.key);
+  const sortedRows = sort && sortedColumn && getMode(sortedColumn) === "time"
+    ? sortTableTime(filteredRows, row => sortedColumn.sortValue ? sortedColumn.sortValue(row) :
+      row[sortedColumn.key] ?? tableContentValues(sortedColumn.render?.(undefined, row)).join(" "), sort.direction)
+    : sortDataTableRows(filteredRows, sort, sortedColumn?.sortValue);
 
   const numeric = useMemo(() => new Set(columns.filter(column => column.numeric ?? (rows.some(row => typeof row[column.key] === "number") && rows.every(row => typeof row[column.key] === "number" || isEmpty(row[column.key])))).map(column => column.key)), [columns, rows]);
   const getRowKey = (row: T) => String(typeof rowKey === "function" ? rowKey(row) : row[rowKey]);
@@ -274,7 +301,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
   return <div className={styles.wrapper} onKeyDown={onKeyDown}>
     <div className={styles.scroller}>
       {band ? <span className={styles.band} style={{ left: band.left, width: band.width }} aria-hidden="true" /> : null}
-      <table ref={tableRef} role="table" className={styles.table} data-fixed={widths ? "" : undefined} data-selectable={selectable || undefined}>
+      <table ref={tableRef} role="table" data-workbench-table-managed="" className={styles.table} data-fixed={widths ? "" : undefined} data-selectable={selectable || undefined}>
         <caption>{caption}</caption>
         <colgroup>
           {selectable ? <col className={styles.selectCol} /> : null}
@@ -284,13 +311,17 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
           {selectable ? <th scope="col" role="columnheader" className={styles.selectCell}><SelectBox inputRef={selectAllRef} checked={allSelected} mixed={selectedCount > 0 && !allSelected} label="Select all rows" nav="head" reduced={reduced} onToggle={() => commit(allSelected ? new Set() : new Set(keys))} /></th> : null}
           {columns.map((column, index) => {
             const active = sort?.key === column.key;
-            const sortable = column.sortable !== false;
+            const nameFilter = canFilter(column);
+            const sortable = !nameFilter && (column.sortable !== false || getMode(column) === "time");
             return <th key={column.key} scope="col" role="columnheader" data-key={column.key} data-primary={index === 0 || undefined} data-sorted={active || undefined} data-numeric={numeric.has(column.key) || undefined} data-sortable={sortable || undefined} aria-sort={!sortable ? undefined : active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}>
-              {sortable ? <button className={styles.sortButton} type="button" data-nav="head" onClick={() => sortBy(column)}
+              {nameFilter ? <TableColumnFilter label={column.label} allLabel={"全部" + column.label}
+                options={tableOptions(rows.flatMap(row => columnValues(row, column)))} value={filterView.filters[column.key] || ""}
+                onChange={value => filterView.filter(column.key, value)} /> : sortable ? <button className={styles.sortButton} type="button" data-nav="head" onClick={() => sortBy(column)}
                 aria-label={getSortLabel?.(column.label, active ? sort.direction : undefined) ??
                   `Sort by ${column.label}${active ? `, currently ${sort.direction === "asc" ? "ascending" : "descending"}` : ""}`}>
-                <span className={styles.sortInner}><span>{column.label}</span><SortGlyph active={active} descending={active && sort.direction === "desc"} reduced={reduced} /></span>
+                <span className={styles.sortInner}><span>{column.label}</span><SortGlyph active={active} descending={active && sort.direction === "desc"} reduced={reduced} showDirections={column.showSortDirections} /></span>
               </button> : column.header ?? column.label}
+              {column.headerEnd}
             </th>;
           })}
         </tr></thead>
@@ -301,7 +332,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
             {selectable ? <td role="cell" className={styles.selectCell}><SelectBox checked={selected} label={`Select ${String(row[columns[0]?.key as string] ?? key)}`} nav="row" reduced={reduced} onToggle={extend => toggleRow(key, extend)} /></td> : null}
             {columns.map((column, columnIndex) => <td key={column.key} role="cell" data-label={column.label} data-primary={columnIndex === 0 || undefined} data-sorted={sort?.key === column.key || undefined} data-numeric={numeric.has(column.key) || undefined}>{column.render ? column.render(row[column.key], row) : String(row[column.key] ?? "–")}</td>)}
           </motion.tr>;
-        }) : <tr role="row"><td role="cell" className={styles.empty} colSpan={columns.length + (selectable ? 1 : 0)}>{emptyMessage}</td></tr>}</tbody>
+        }) : <tr role="row"><td role="cell" className={styles.empty} colSpan={columns.length + (selectable ? 1 : 0)}>{activeFilters.length ? "没有符合筛选条件的记录。" : emptyMessage}</td></tr>}</tbody>
       </table>
     </div>
     {selectable ? <div className={styles.footer}>

@@ -122,6 +122,8 @@ export type QuoteOutputUpdate = {
   edits: (QuoteOutputEdit & { key: string; revision: number })[];
 };
 export interface SelectionDoc {
+  inquiryType?: "常规" | "投标";
+  bid?: { deadline: string; opening: string; submitted?: string; result?: string; lossReason?: string };
   hasOfficialVersion?: boolean;
   previousReviewRound?: number;
   draftQuoteOutput?: QuoteOutputSettings;
@@ -221,6 +223,10 @@ export function selectionMaterialOptions() {
   return request<{ configured: boolean; items: { value: string; label: string }[] }>("/materials");
 }
 
+export function selectionCoatingSpecifications() {
+  return request<{ items: { value: string; label: string }[] }>("/coating-specifications");
+}
+
 export const selectionQuotes = () => request<SelectionDoc[]>("/quotes");
 export const deletedQuoteDrafts = () => request<string[]>("/quotes/deleted-drafts");
 export const checkQuoteDraftDeletion = (id: string) =>
@@ -299,6 +305,8 @@ export const changeQuoteProduct = (doc: SelectionDoc, action: ProductAction) =>
   });
 export const appendQuoteProduct = (id: string, product: NewQuoteProduct) =>
   request<SelectionDoc>("/quotes/" + id + "/lines", "POST", product);
+export const saveBidTracking = (id: string, previous: SelectionDoc["bid"], bid: NonNullable<SelectionDoc["bid"]>) =>
+  request<SelectionDoc>("/quotes/" + id + "/bid-tracking", "PUT", { previous, bid });
 export async function openSelection(
   quote: Pick<SalesDraft, "id" | "intake" | "customer" | "subject"> & { selection?: SelectionDoc },
 ) {

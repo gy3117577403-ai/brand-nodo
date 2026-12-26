@@ -12,9 +12,9 @@ const fields = [
   ["materialDifference", "材料差价价格"],
   ["scrap", "废料系数"],
   ["labor", "人工折扣"],
-  ["surface", "表面处理价格"],
-  ["surfaceOrangePeel", "橘纹价格"],
-  ["surfaceFlat", "平光价格"],
+  ["surface", "喷涂核算单价（元/㎡）"],
+  ["surfaceOrangePeel", "橘纹喷涂核算单价（元/㎡）"],
+  ["surfaceFlat", "平光喷涂核算单价（元/㎡）"],
   ["thickness", "料厚补价系数"],
 ] as const;
 type Values = Partial<Record<(typeof fields)[number][0], string>>;
@@ -65,8 +65,9 @@ export function confirmedQuoteCoefficients(quoteId: string, finish = "", lineKey
 
 export type QuoteCoefficientsHandle = { confirm: () => boolean };
 
-export function QuoteCoefficients({ quoteId, finish = "", lineKey, onPending, ref }: {
-  quoteId: string; finish?: string; lineKey?: string; onPending?: (pending: boolean) => void; ref?: Ref<QuoteCoefficientsHandle>;
+export function QuoteCoefficients({ quoteId, finish = "", lineKey, onPending, onConfirmed, ref }: {
+  quoteId: string; finish?: string; lineKey?: string; onPending?: (pending: boolean) => void;
+  onConfirmed?: () => void; ref?: Ref<QuoteCoefficientsHandle>;
 }) {
   const storageKey = coefficientKey(quoteId);
   const [saved, setSaved] = useState(() => read(storageKey));
@@ -106,7 +107,7 @@ export function QuoteCoefficients({ quoteId, finish = "", lineKey, onPending, re
 
   return <form className="quote-coefficients arc-workbench-theme" aria-label="报价系数" onSubmit={event => {
     event.preventDefault();
-    confirm();
+    if (confirm()) onConfirmed?.();
   }}>
     <div className="quote-coefficient-fields">
       {fields.map(([name, label]) => <Input label={label} key={name} type="number" inputMode="decimal"

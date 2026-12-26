@@ -1,6 +1,7 @@
 /* Layout and labels used by the office sales build. No writes or data selection here. */
 export const noteWidths = { minimum: 150, initial: 192, maximum: 300 };
 export const ownerColumnWidth = 112;
+const waitingColumnWidth = 94;
 // Four characters, an arrow, a gap, button padding and the two table cell insets.
 export const actionColumnWidth = 120;
 
@@ -15,7 +16,8 @@ interface TodoLayout {
 export function todoColumnLayout({ tableWidth, technical, hasCollaborator, notesOpen, noteWidth }: TodoLayout) {
   const dateColumnWidth = technical ? 126 : 118;
   const minFlowWidth = technical ? 238 : 140;
-  const side = dateColumnWidth + (technical ? 0 : actionColumnWidth);
+  const stallWidth = !technical && tableWidth >= 800 ? waitingColumnWidth : 0;
+  const side = dateColumnWidth + stallWidth + (technical ? 0 : actionColumnWidth);
   const available = tableWidth - minFlowWidth - side;
   const preferredTitle = technical ? Math.min(244, Math.max(164, Math.round(tableWidth * .27)))
     : Math.min(264, Math.max(144, Math.round(tableWidth * .34)));
@@ -33,7 +35,33 @@ export function todoColumnLayout({ tableWidth, technical, hasCollaborator, notes
   const showNoteColumn = reservedNotes > 0;
   const visibleNoteWidth = showNoteColumn ? Math.min(noteWidth, maximumNoteWidth) : 0;
   const flowWidth = Math.max(minFlowWidth, tableWidth - side - owner - titleWidth - visibleNoteWidth);
-  return { dateColumnWidth, titleWidth, flowWidth, showOwnerColumn, maximumNoteWidth, showNoteColumn, visibleNoteWidth };
+  return { dateColumnWidth, titleWidth, flowWidth, stallWidth, showOwnerColumn, maximumNoteWidth, showNoteColumn, visibleNoteWidth };
+}
+
+type TodoInstant = string | number | undefined;
+export const parseTodoInstant = (value: TodoInstant) => typeof value === "number" ? value
+  : Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(value ?? "") ? value + "T00:00:00+08:00" : value ?? "");
+const waitingClock = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+});
+
+export function todoWaitingTime(waitingSince: TodoInstant, handledAt: TodoInstant, now: number) {
+  const start = parseTodoInstant(waitingSince);
+  const end = handledAt == null ? now : parseTodoInstant(handledAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+    return { label: "—", title: "暂无可核对的待办时间", durationMs: undefined };
+  }
+  const durationMs = end - start;
+  const minutes = Math.floor(durationMs / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  const remainder = minutes % 60;
+  const label = days ? `${days}天${hours ? ` ${hours}小时` : ""}`
+    : hours ? `${hours}小时${remainder ? ` ${remainder}分` : ""}`
+      : minutes ? `${minutes}分钟` : "不足1分钟";
+  const title = "待办产生 " + waitingClock.format(start) +
+    (handledAt == null ? "" : " · 已办理 " + waitingClock.format(end));
+  return { label, title, durationMs };
 }
 
 const clock = new Intl.DateTimeFormat("zh-CN", {
@@ -130,7 +158,7 @@ export function quoteOrderLink(quote: {
 
 export function missingDueLabel(cards: readonly { due?: string }[]) {
   const missing = cards.filter(card => !card.due).length;
-  return missing ? "另有 " + missing + " 单未填交期，未计入筛选" : "";
+  return missing ? "另有 " + missing + " 单未填交货日期，未计入筛选" : "";
 }
 
 export function deliveryLabel(due: string, now = Date.now()) {

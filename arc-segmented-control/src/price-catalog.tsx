@@ -1,3 +1,4 @@
+import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useState, type MouseEvent } from "react";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
 import { QuickPrice } from "./material-pricing";
@@ -213,8 +214,10 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
           </div>
             : cabinetPicker ? <CabinetPickList rows={rows} data={data} manager={manager}
                 selectedId={cabinetPicker.selectedId} open={open} />
-            : <div className="price-table-wrap"><table className="price-table">
-              <thead><tr><th>名称 / 型号</th><th>规格</th><th>单价</th><th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th>
+            : <div className="price-table-wrap"><WorkbenchTable className="price-table">
+              <thead><tr><th>{kind === "coating" ? "纹理" : "名称 / 型号"}</th>{kind !== "coating" && <th>规格</th>}
+                <th>{kind === "coating" ? "喷涂参考单价（元/㎡）" : "单价"}</th>
+                {kind !== "coating" && <th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th>}
                 {models && <th>适用柜型</th>}{data.canManage && <th>{manager.batch ? "选择" : "管理"}</th>}</tr></thead>
               <tbody>{rows.map((item) => <tr key={item.id} className="price-table-row" onClick={(event) => {
                 const trigger = event.currentTarget.querySelector("button");
@@ -224,15 +227,15 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
                   aria-label={manager.batch ? "选择 " + [item.name, item.code, item.specification].filter(Boolean).join(" ") : undefined}
                   aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}>{item.name}</button>
                   {item.code && item.code !== item.name && <small>{item.code}</small>}</td>
-                <td>{item.specification || "—"}</td>
+                {kind !== "coating" && <td>{item.specification || "—"}</td>}
                 <td>{price(item)}</td>
-                <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
-                  : (kind === "sheet" ? item.category : item.effectiveFrom) || "—"}</td>
+                {kind !== "coating" && <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
+                  : (kind === "sheet" ? item.category : item.effectiveFrom) || "—"}</td>}
                 {models && <td><MaterialTags item={item} info={data.materialCatalog} />{manager.badge(item)}
                   {!data.picking && <MaterialProgress item={item} info={data.materialCatalog} full />}</td>}
                 {data.canManage && <td>{manager.action(item)}</td>}
               </tr>)}</tbody>
-            </table></div>}
+            </WorkbenchTable></div>}
   </div>;
 }
 

@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type AnchorHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type AnchorHTMLAttributes } from "react";
 import { createRoot } from "react-dom/client";
 import Badge from "./arc/badge/badge";
 import Button from "./arc/button/button";
@@ -9,9 +9,12 @@ import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { currentProductionStep, type PipelineSource, type ProductionOrder } from "./home-pipeline-data";
 import { OpportunityBoard, type OpportunityData } from "./opportunity-board";
-import { buildOrderFlowCards, HomeOrderFlow, plannedDateKey, PlannedDeliveryFilter, type PlannedDeliveryRange } from "./home-order-flow";
+import type { QuoteOpportunity } from "./quote-intake-store";
+import { HomeOrderFlow, plannedDateKey, PlannedDeliveryFilter, type PlannedDeliveryRange } from "./home-order-flow";
+import type { BoardOrder } from "./production-board-data";
+import { SettlementWorkspace, settlementSections,
+  type SettlementAction, type SettlementOrder, type SettlementSection } from "./home-settlement";
 import "./home-pipeline.css";
-import type { WorkbenchOrder } from "./home-order-data";
 
 interface PipelineInput {
   dueFrom?: string;
@@ -21,9 +24,13 @@ interface PipelineInput {
   opportunityId?: string;
   opportunityCreateRequest?: number;
   orders: readonly ProductionOrder[] | null;
-  salesOrders?: readonly WorkbenchOrder[] | null;
+  salesOrders?: readonly BoardOrder[] | null;
+  orderQueue?: string;
+  settlementOrders?: SettlementOrder[] | null;
+  prepaymentHref?: string;
   orderId: string | null;
   selectedTab?: string;
+  complaintQueue?: boolean;
   visible?: boolean;
 }
 
@@ -32,6 +39,9 @@ interface PipelineLinks {
   formatAmount: (amount: number | null) => string;
   closeOrder: () => void;
   orderHref?: (id: string) => string;
+  invoiceHref?: (id: string, issued: boolean) => string;
+  settlementAction?: (id: string, action: SettlementAction, note: string, ref?: string) => Promise<void>;
+  registerInvoice?: (id: string) => void;
   technical?: boolean;
   mountLedger?: (host: HTMLDivElement | null) => void;
   mountTodos?: (host: HTMLDivElement | null) => void;
@@ -39,14 +49,13 @@ interface PipelineLinks {
   selectTab?: (tab: string) => void;
   selectDue?: (from: string, through: string) => void;
   refreshOpportunities?: () => Promise<unknown>;
-  createOpportunityQuote?: (customer: string) => void;
+  createOpportunityQuote?: (customer: string, opportunity: QuoteOpportunity) => void;
   closeOpportunity?: () => void;
   focusOpportunityCreateEntry?: () => void;
 }
 
 type OriginalLinkProps = Pick<AnchorHTMLAttributes<HTMLAnchorElement>, "href" | "aria-haspopup" | "onClick">;
 
-const productionViews = [{ value: "table", label: "表格" }, { value: "board", label: "看板" }];
 const emptyProductionOrders: readonly ProductionOrder[] = [];
 
 function OrderProgress({
@@ -59,7 +68,7 @@ function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; for
   return <>
     <dl className="pipeline-order-facts">
       <div><dt>当前工序</dt><dd><Badge className="pipeline-step" tone="info" size="sm">{currentProductionStep(order)}</Badge></dd></div>
-      <div><dt>计划交期</dt><dd className="tabular">{order.due}</dd></div>
+      <div><dt>交货日期</dt><dd className="tabular">{order.due}</dd></div>
       <div><dt>计划数量</dt><dd className="tabular">{order.quantity} 件</dd></div>
       <div><dt>订单金额</dt><dd className="pipeline-money">{formatAmount(order.amount)}</dd></div>
       <div className="pipeline-order-wide"><dt>材料与核心工艺</dt><dd>{order.material} · {order.process}</dd></div>
@@ -81,13 +90,13 @@ function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; for
   </>;
 }
 
-function HomePipeline({ orders: production, salesOrders, orderId, originalHref, orderHref, formatAmount, closeOrder,
-  technical = false, selectedTab, visible = true, mountLedger, mountTodos, mountTodoHeading, selectTab, dueFrom, dueThrough, selectDue,
+function HomePipeline({ orders: production, salesOrders, orderQueue, settlementOrders = null, prepaymentHref, orderId, originalHref, orderHref, invoiceHref, settlementAction, registerInvoice, formatAmount, closeOrder,
+  technical = false, selectedTab, complaintQueue = false, visible = true, mountLedger, mountTodos, mountTodoHeading, selectTab, dueFrom, dueThrough, selectDue,
   opportunities, opportunityError, opportunityId, opportunityCreateRequest, refreshOpportunities, createOpportunityQuote,
   closeOpportunity, focusOpportunityCreateEntry }: PipelineInput & PipelineLinks) {
+  const [settlementSection, setSettlementSection] = useState<SettlementSection>("invoice");
   const orders = production ?? emptyProductionOrders;
   const order = orders.find(item => item.id === orderId);
-  const [productionView, setProductionView] = useState("table");
   const [technicalRange, setTechnicalRange] = useState<PlannedDeliveryRange>();
   const dueRange = dueFrom && dueThrough
     ? { start: new Date(dueFrom + "T00:00:00"), end: new Date(dueThrough + "T00:00:00") } : undefined;
@@ -97,9 +106,9 @@ function HomePipeline({ orders: production, salesOrders, orderId, originalHref, 
   const orderLink = useRef<HTMLAnchorElement | null>(null);
   const scrollBoundary = useRef<HTMLSpanElement>(null);
 
-  const flowCards = useMemo(() => buildOrderFlowCards(salesOrders ?? [], orders, !technical), [salesOrders, orders, technical]);
   const unified = !technical && Boolean(mountTodos);
-  const view = !technical && selectedTab === "pipeline" ? "pipeline"
+  const view = !technical && selectedTab === "opportunities" ? "pipeline"
+    : !technical && invoiceHref && selectedTab === "settlement" ? "settlement"
     : unified && selectedTab !== "production" ? "todo" : "production";
 
   useEffect(() => {
@@ -124,10 +133,7 @@ function HomePipeline({ orders: production, salesOrders, orderId, originalHref, 
     };
   }
 
-  const board = <HomeOrderFlow sales={salesOrders ?? null} production={production} flowCards={flowCards}
-    dueRange={technical ? technicalRange : undefined} onDueChange={technical ? setTechnicalRange : undefined}
-    orderHref={orderHref ?? (id => originalHref("project", id))}
-    productionLink={id => originalLinkProps(id, "production")} formatAmount={formatAmount} technical={technical} />;
+  const getOrderHref = orderHref ?? (id => originalHref("project", id));
 
   return <>
     <section className="home-pipeline arc-workbench-theme" data-view={view} data-workbench-tabs={unified || undefined}
@@ -135,39 +141,53 @@ function HomePipeline({ orders: production, salesOrders, orderId, originalHref, 
       <span ref={scrollBoundary} className="pipeline-scroll-boundary" aria-hidden="true" />
       <Tabs className="pipeline-tabs" value={view} onValueChange={selectTab}>
         <header className="pipeline-heading">
-          <TabsList variant="workbench" aria-label={technical ? "管线视图" : "工作台视图"}>
-            {unified && <TabsTrigger value="todo">我的待办</TabsTrigger>}
-            <TabsTrigger value="production">
+          {!complaintQueue && <TabsList variant="workbench" aria-label={technical ? "管线视图" : "工作台视图"}>
+            {unified && <TabsTrigger value="todo" onClick={() => { if (view === "todo") selectTab?.("todo"); }}>业务</TabsTrigger>}
+            <TabsTrigger value="production" onClick={() => { if (orderQueue) selectTab?.("production"); }}>
               <span className="pipeline-tab-caption">{technical ? "技术订单流转" : "订单进度"}</span>
             </TabsTrigger>
-            {!technical && <TabsTrigger value="pipeline">商机线索</TabsTrigger>}
-          </TabsList>
+            {!technical && invoiceHref && <TabsTrigger value="settlement">结算</TabsTrigger>}
+          </TabsList>}
+          {view === "settlement" && <div className="pipeline-settlement-switcher">
+            {settlementSection === "receipts" && prepaymentHref && <a className="button" href={prepaymentHref}>合同预付款</a>}
+            <SegmentedControl variant="workbench" label="结算分类" value={settlementSection}
+              options={settlementSections.map(([value, label]) => ({ value, label }))}
+              onValueChange={value => {
+                const section = settlementSections.find(([id]) => id === value)?.[0];
+                if (section) setSettlementSection(section);
+              }} />
+          </div>}
           {unified && mountTodoHeading && <div ref={mountTodoHeading} className="pipeline-todo-heading"
             hidden={view !== "todo"} />}
           {!technical && <div className="pipeline-production-tools" hidden={view !== "production"}>
-            <div id="home-order-tools" />
-            <PlannedDeliveryFilter range={dueRange} from={dueFrom} through={dueThrough} onChange={changeDueRange} />
-            <SegmentedControl variant="workbench" label="订单进度视图"
-              options={productionViews} value={productionView} onValueChange={setProductionView} />
+            <div id="home-order-tools" hidden={Boolean(orderQueue)} />
+            {!orderQueue && <PlannedDeliveryFilter hideLabel range={dueRange} from={dueFrom} through={dueThrough} onChange={changeDueRange} />}
           </div>}
         </header>
-        {unified && <TabsContent value="todo" forceMount hidden={view !== "todo"} className="pipeline-todos">
-          <div ref={mountTodos} />
+        {unified && <TabsContent value="todo" forceMount hidden={view !== "todo"} className="pipeline-todos"
+          {...(complaintQueue ? { "aria-labelledby": "home-todo-title", role: "region" } : {})}>
+          <div ref={!orderQueue ? mountTodos : undefined} />
         </TabsContent>}
         {technical ? <TabsContent value="production" className="pipeline-content pipeline-content-production">
-          {board}
+          <HomeOrderFlow sales={salesOrders ?? null} production={production} dueRange={technicalRange}
+            onDueChange={setTechnicalRange} orderHref={getOrderHref}
+            productionLink={id => originalLinkProps(id, "production")} formatAmount={formatAmount} technical />
         </TabsContent> : <TabsContent value="production" forceMount hidden={view !== "production"}
-          className="pipeline-ledger" data-order-view={productionView}>
-          <div id="home-order-slot" ref={mountLedger} />
-          {productionView === "board" && flowCards.length > 0 && <div className="pipeline-content-production">{board}</div>}
+          className="pipeline-ledger" data-order-view={orderQueue ? undefined : "table"}>
+          <div id="home-order-slot" ref={mountLedger} hidden={Boolean(orderQueue)} />
+          {orderQueue && <div className="pipeline-todos" ref={mountTodos} />}
         </TabsContent>}
-        {!technical && <TabsContent value="pipeline" forceMount hidden={view !== "pipeline"}
+        {!technical && invoiceHref && settlementAction && registerInvoice &&
+          <TabsContent value="settlement" className="pipeline-settlement">
+            <SettlementWorkspace orders={settlementOrders} section={settlementSection} {...{ invoiceHref, settlementAction, registerInvoice }} />
+          </TabsContent>}
+        {!technical && <section aria-label="商机线索" hidden={view !== "pipeline"}
           className="pipeline-content pipeline-content-opportunity">
           {refreshOpportunities && createOpportunityQuote && closeOpportunity &&
             <OpportunityBoard data={opportunities} failed={opportunityError} selectedId={opportunityId}
               visible={visible && view === "pipeline"} createRequest={opportunityCreateRequest} focusCreateEntry={focusOpportunityCreateEntry}
               format={formatAmount} reload={refreshOpportunities} createQuote={createOpportunityQuote} clearSelection={closeOpportunity} />}
-        </TabsContent>}
+        </section>}
       </Tabs>
     </section>
     <Dialog open={Boolean(order)} onOpenChange={open => { if (!open) closeOrder(); }}>

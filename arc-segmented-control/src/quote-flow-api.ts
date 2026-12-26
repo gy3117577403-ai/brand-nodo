@@ -10,6 +10,8 @@ export const quoteOutcomeLabels = {
   price_change: "要求改价",
   won: "中标",
   lost: "失标",
+  hold: "搁置",
+  resume: "恢复跟进",
   other: "其他反馈",
 };
 

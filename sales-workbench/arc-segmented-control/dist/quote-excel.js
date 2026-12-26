@@ -32375,7 +32375,7 @@ async function oe() {
 	for (let e = 11; e <= 16; e++) {
 		t.getRow(e).height = 27;
 		for (let n = 1; n <= 8; n++) {
-			let r = n === 1 ? e - 10 : n === 7 ? {
+			let r = n === 1 ? e - 11 + 1 : n === 7 ? {
 				formula: `IF(COUNT(D${e},F${e})=2,ROUND(D${e}*F${e},2),"")`,
 				result: ""
 			} : null;

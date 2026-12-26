@@ -102,7 +102,7 @@ async page => {
     const form = tab.locator("#sales-create-dialog");
     assert(await form.locator('input[value="AE-202"]').count() === 0, "新建表单无示例型号");
     await form.getByRole("button", { name: "新建客户", exact: true }).click();
-    await form.getByLabel("客户全称").fill("澄岫样件核对组");
+    await form.getByLabel("客户名称",{exact:true}).fill("澄岫样件核对组");
     await form.getByRole("button", { name: "建档并选用" }).click();
     await form.getByRole("button", { name: "建档并选用" }).waitFor({state:"detached"});
     await form.getByLabel("产品或零件名称").fill("业务录入核对");

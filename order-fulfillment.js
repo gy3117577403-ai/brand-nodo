@@ -12,7 +12,7 @@ window.NodoFulfillment = function (kit) {
   const labels = {approveDrawings:"图纸审核通过",returnDrawings:"退回修改图纸",delegate:"调整分工与计划",scheduleProduction:"安排生产计划",receiveProduction:"接收生产任务",step:"完成工序",receiveQuality:"接收质检任务",inspect:"登记质检",
     confirmProductionOrder:"确认技术交接",recordProductionBlocker:"登记交接卡点",
     recordMaterials:"登记齐套评估",recordCoatingDispatch:"登记喷涂送出",stock:"登记成品入库",recordArrival:"更新到货状态",
-    plan:"制定交付计划",ship:"创建发货单",print:"查看发货单",
+    plan:"制定交付计划",confirmDelivery:"确认交期",ship:"创建发货单",print:"查看发货单",
     signContract:"确认合同签订",installment:"新增回款计划",payment:"登记回款",invoice:"登记开票",
     reverse:"冲正",complaint:"登记客诉",caseStep:"更新客诉",caseEvidence:"上传证据"};
   const roles = {factory:"生产经办人",inspector:"质检经办人",dispatcher:"发货经办人"};
@@ -74,7 +74,10 @@ window.NodoFulfillment = function (kit) {
     return card("生产跟进",badge(state,p.qualified?"ok":"")+discuss("exception",o.id,"","异常讨论")+controls(o)+assign,`
       ${w.externalChanges?.length?hint("变更已核准，待业务系统执行。履约办理暂停。"):w.change?hint("变更审批中，暂不能继续办理。"):""}
       ${p.reworkNote?hint(e(p.reworkNote)):""}
-      <div class="fo-facts">${attr("计划周期",e(p.start)+" 至 "+e(p.end))}${attr("实际开始",date(p.started))}
+      <div class="fo-facts">${attr("计划周期",p.start && p.end ? e(p.start)+" 至 "+e(p.end) : "待排产")}
+      ${attr("排产数量",o.lines.map((item,i)=>o.productionQuantities?.[i]>0 ?
+        e(item.name)+" "+number(o.productionQuantities[i])+" "+e(item.unit) : "").filter(Boolean).join("、")||"—")}
+      ${attr("实际开始",date(p.started))}
       ${attr("生产完成",date(p.finished))}${attr("工序进度",p.steps.length*25+"%")}
       ${p.processVersion===2?attr("优先级",e(p.priority||"待排产"))+attr("最晚开工日期",e(p.latestStart||"未登记"))+
         attr("预计齐套日期",e(p.materialReadyOn||"未登记"))+attr("缺料项",e(p.missingMaterials?.join("、")||"—"))+
@@ -89,6 +92,20 @@ window.NodoFulfillment = function (kit) {
       <ol class="fo-track">${timeline}</ol>`,"production");
   }
 
+  function commitments(o) {
+    const book = o.deliveryCommitments;
+    if (!book && !access(o,"confirmDelivery")) return "";
+    const rows = (book?.rows || []).map(batch => {
+      const products = Object.entries(batch.parts).map(([i,n]) => line(o,i) + " × " + qtyText(n,o.lines[i])).join("，");
+      const unplanned = Object.values(batch.items || {}).some(item => item.ordered > item.planned);
+      return row(e(batch.id) + "　" + (batch.due ? e(batch.due) : badge("交期待定","warn")), products,
+        batch.due ? (unplanned ? btn(o,"plan",batch.id,"安排发货") : "") :
+          btn(o,"confirmDelivery",batch.id,"确认交期",true), batch.id);
+    }).join("");
+    return card("分批交期",book ? "" : btn(o,"confirmDelivery","","设置分批交期",true),
+      rows || "<p>按产品填写已确认交期，其余数量登记为待客户计划。</p>","delivery-commitments");
+  }
+
   function delivery(o,restricted=false) {
     const d=o.delivery, items=d.items || [];
     if (restricted && !d.batches) return "";
@@ -101,7 +118,7 @@ window.NodoFulfillment = function (kit) {
     const plans=d.batches.map(b=>{
       const send=Object.values(b.items).some(p=>p.sent<p.planned);
       const details=Object.entries(b.items).map(([i,p])=>`${line(o,i)}　计划 ${qtyText(p.planned,o.lines[i])} · 已发 ${qty(p.sent)}`).join("<br>");
-      return row(`${e(b.id)}　${e(b.due)}　${b.complete?badge("已发齐","ok"):upcoming(b.due,false)}`,
+      return row(`${e(b.id)}　${b.commitment ? e(b.commitment) + "　" : ""}${e(b.due)}　${b.complete?badge("已发齐","ok"):upcoming(b.due,false)}`,
         `${e(b.address)} · ${e(b.contact)}<br>${details}`,
         (!b.complete ? btn(o,"plan",b.id,"调整计划") : "")+(send?btn(o,"ship",b.id,"创建发货单",true):""),b.id);
     }).join("");
@@ -115,8 +132,8 @@ window.NodoFulfillment = function (kit) {
       return `<div class="fo-slip">${row(e(s.id)+"　"+e(s.plan),summary+"<br>"+lines,file(s.file)+btn(o,"print",s.id)+btn(o,"recordArrival",s.id),s.id)}
         ${receipts ? `<details class="ow-box"><summary>历史回执</summary>${receipts}</details>` : ""}</div>`;
     }).join("");
-    const planBtn=items.some(x=>x.ordered>x.planned)?btn(o,"plan","","安排发货",o.stage==="delivery"):"";
-    return card("发货安排",badge(o.batchesAllowed==="是"?"允许分批":"整单交付")+planBtn,table+
+    const planBtn=!o.deliveryCommitments&&items.some(x=>x.ordered>x.planned)?btn(o,"plan","","安排发货",o.stage==="delivery"):"";
+    return (restricted ? commitments(o) : "") + card("发货安排",badge(o.batchesAllowed==="是"?"允许分批":"整单交付")+planBtn,table+
       (plans||(o.stage==="delivery" ? "<p>质检已通过，请填写发货日期、数量和收货信息。</p>" : "<p>暂无发货安排，质检通过后方可发货。</p>")),"promise")+
       card("发货记录",`<small>${d.shipments.length} 张发货单</small>`,slips||"<p>暂无发货记录</p>");
   }
@@ -211,13 +228,13 @@ window.NodoFulfillment = function (kit) {
     if (!o.work.ops) return;
     if (o.work.phase==="done" && !o.work.change) {
       const toolbar=document.getElementById("ow-actions");
-      const canArrange=o.stage==="delivery" && !access(o,"ship") && o.delivery?.items?.some(item=>item.planned<item.ordered);
+      const canArrange=!o.deliveryCommitments && o.stage==="delivery" && !access(o,"ship") && o.delivery?.items?.some(item=>item.planned<item.ordered);
       const next=controls(o)||(canArrange?btn(o,"plan","","安排发货",true):"");
       const primary=toolbar?.querySelector(".ow-primary");
       if(next&&primary) primary.outerHTML=next;
     }
     const risks=o.work.risks;
-    const view={execution:()=>production(o)+delivery(o),finance:()=>finance(o),agreement:()=>agreement(o),
+    const view={execution:()=>commitments(o)+production(o)+delivery(o),finance:()=>finance(o),agreement:()=>agreement(o),
       updates:()=>complaints(o),overview:()=>risks.length ? card("需关注",badge(risks.length+" 项","warn"),
         risks.map(r=>row(e(r.kind),e([r.due,r.text].filter(Boolean).join(" · ")),
         `<button class="ow-link" type="button" data-fo-jump="${e(r.area+"."+r.ref)}">查看详情 ›</button>`)).join("")):""};
@@ -242,10 +259,12 @@ window.NodoFulfillment = function (kit) {
     return true;
   }
 
-  function fieldsFor(o,b,shipping) {
+  function fieldsFor(o,b,shipping,commitment) {
     const cols = o.delivery.items.map((x,i)=>{
       const a=b?.items[i];
-      const max=shipping?(a?a.planned-a.sent:0):x.ordered-x.planned+(a?.planned||0);
+      const limit = commitment?.items[i];
+      const max=shipping?(a?a.planned-a.sent:0):commitment ?
+        (limit ? limit.ordered-limit.planned+(a?.planned||0) : 0) : x.ordered-x.planned+(a?.planned||0);
       if (!max) return "";
       const n=shipping?max:(a?.planned??max);
       return `<label class="ow-field ow-wide"><span>${line(o,i)} · ${shipping?"可发":"可计划"} ${qtyText(max,o.lines[i])}</span>
@@ -327,6 +346,17 @@ window.NodoFulfillment = function (kit) {
     const required=(key,label,v="")=>field(key,label,v,"text",'required maxlength="150"');
     const materials=()=>dates("materialReadyOn","预计齐套日期",p?.materialReadyOn||today())+
       note("缺料项（每行一项，可写明预计到料日）","missingMaterials",p?.missingMaterials?.join("\n")||"",false);
+    const productionAmounts = () => (w.planningBatches || []).map((batch,batchIndex) => {
+      const fields = Object.entries(batch.parts).map(([index,maximum]) => {
+        const product = o.lines[Number(index)];
+        const saved = batch.saved ? batch.planned[index] ?? 0 : maximum;
+        return field("productionQty"+batchIndex+"_"+index,
+          product.name+" · 排产数量（"+product.unit+"）", saved/1e6, "number",
+          'min="0" max="'+maximum/1e6+'" step="0.000001"');
+      }).join("");
+      return `<fieldset class="ow-box ow-wide"><legend>${batch.id===o.id ? "排产数量" :
+        e(batch.id)+(batch.due ? " · 承诺交期 "+e(batch.due) : "")}</legend>${fields}</fieldset>`;
+    }).join("");
     const scheduling=()=>!p?.state||["planning","waiting"].includes(p.state)?materials()+
       select("priority","优先级",["正常","加急"],"",true,p?.priority||"正常")+
       field("latestStart","最晚开工日期",p?.latestStartManual === false ? "" : p?.latestStart || "","date")+
@@ -348,6 +378,7 @@ window.NodoFulfillment = function (kit) {
     }
     if (k==="scheduleProduction") {
       return show(dates("start","计划开工日期",p.start||today())+dates("end","计划完成",p.end||o.due||today())+scheduling()+
+        productionAmounts()+
         info("排期说明（加急时必填）"),
         {submit:"保存排期"});
     }
@@ -357,13 +388,15 @@ window.NodoFulfillment = function (kit) {
       const staff=Object.entries(roles).map(([id,name])=>select(id,name,w.roster,"选择同组人员",true,w.operators[id])).join("");
       return show(hint("只授予这张订单的对应操作权限。可兼岗，改派后原经办人立即失去对应权限。")+
         staff+dates("start","计划开工日期",p?.start||today())+dates("end","计划完成",p?.end||o.due||today())+
-        scheduling()+
+        scheduling()+(!p?.state || ["planning","waiting"].includes(p.state) ? productionAmounts() : "")+
         info(p?"调整原因":"安排说明","note",!!p),{submit:"保存分工",title:p?"调整分工与计划":labels[k]});
     }
     if (k==="receiveProduction" || k==="step") {
       const start=k==="receiveProduction", step=steps(p)[p.steps.length], name=start?"接收生产任务":"完成"+step;
-      return show(hint("计划 "+e(p.start)+" 至 "+e(p.end)+"<br>"+o.lines.map((x,i)=>
-        line(o,i)+" · "+e(x.specification)+" × "+number(x.quantity)+e(x.unit)+" · 图纸 "+e(x.drawingVersion||"—")).join("<br>"))+
+      return show(hint("计划 "+e(p.start)+" 至 "+e(p.end)+"<br>"+o.lines.map((x,i)=>{
+        const amount = o.productionQuantities?.[i] ?? x.quantity;
+        return amount > 0 ? line(o,i)+" · "+e(x.specification)+" × "+number(amount)+e(x.unit)+" · 图纸 "+e(x.drawingVersion||"—") : "";
+      }).filter(Boolean).join("<br>"))+
         (p.reworkNote?hint(e(p.reworkNote)):"")+
         (start?confirmed("materialVerified","开工前实物齐套复核"):"")+
         info(p.end<today()&&!start?"延期原因":"办理说明","note",p.end<today()&&!start),
@@ -383,12 +416,27 @@ window.NodoFulfillment = function (kit) {
       form.elements.result.onchange=toggle;toggle();return;
     }
     if (k==="stock") return show(actual("stockedOn","实际入库日期"));
+    if (k==="confirmDelivery") {
+      const book = o.deliveryCommitments;
+      const remaining = book?.remaining ?? o.lines.map(item => item.quantity);
+      const products = o.lines.map((item,i) => remaining[i] > 0 ?
+        field("qty"+i, (item.name || "产品") + " · 待确认 " + remaining[i] + " " + (item.unit || ""),
+          "", "number", 'min="0" step="0.000001" max="' + e(remaining[i]) + '"') : "").join("");
+      return show(hint(book ? "填写本次确认的数量，余量保留在原待定子单。" :
+        "填写已确认数量和交期。客户尚未给出计划时，可留空并保存为交期待定。") +
+        field("due","承诺交期","","date",book ? "required" : "") + products,
+        {title:book ? "确认交期 · " + ref : "设置分批交期",submit:book ? "确认交期" : "保存分批交期"});
+    }
     if (k==="plan") {
       const b=refItem(o.delivery.batches,ref);
-      const max=o.due?'max="'+e(o.due)+'"':"";
-      return show(dates("due","计划发货日期",b?.due||o.due,max)+required("contact","收货人及联系方式",b?.contact||[o.contact,o.phone].filter(Boolean).join(" "))+
-        required("address","收货地址",b?.address||o.address)+fieldsFor(o,b,false)+(b?info("调整原因","note",true):""),
-        {title:b?"调整发货安排 · "+ref:"安排发货",submit:"保存发货安排"});
+      const commitment=refItem(o.deliveryCommitments?.rows,b?.commitment || ref);
+      if(o.deliveryCommitments && !commitment?.due) return notify("请从已确认交期的子订单安排发货。");
+      const due=commitment?.due || o.due;
+      const max=due?'max="'+e(due)+'"':"";
+      return show((commitment ? hint("子单 "+e(commitment.id)+" · 承诺交期 "+e(due)) : "")+
+        dates("due","计划发货日期",b?.due||due,max)+required("contact","收货人及联系方式",b?.contact||[o.contact,o.phone].filter(Boolean).join(" "))+
+        required("address","收货地址",b?.address||o.address)+fieldsFor(o,b,false,commitment)+(b?info("调整原因","note",true):""),
+        {ref:b?.id || "",fields:commitment ? {commitment:commitment.id} : {},title:b?"调整发货安排 · "+ref:"安排发货",submit:"保存发货安排"});
     }
     if (k==="ship") {
       const b=refItem(o.delivery.batches,ref);

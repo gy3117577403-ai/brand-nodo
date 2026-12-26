@@ -1,4 +1,5 @@
 """Customer workflow invariants. All records and workbooks are synthetic."""
+import base64
 import hashlib
 import io
 import json
@@ -12,6 +13,7 @@ from unittest.mock import patch
 from customer_stage2_fixture import seed, wb
 import customer_import
 import customer_recycle as recycle
+import customer_templates
 
 
 def new_key():
@@ -47,6 +49,27 @@ class CustomerDeskTests(unittest.TestCase):
 
     def release(self):
         self.admin.change(self.key, dict(action="release", team="north", revision=1))
+
+    def test_contract_templates_are_versioned_and_follow_archive_access(self):
+        payload = {"name": "客户自用合同.pdf", "content": base64.b64encode(b"%PDF-1.4 first").decode()}
+        original = customer_templates.save(self.lead, self.key, payload)
+        repeated = customer_templates.save(self.lead, self.key, payload)
+        revised = customer_templates.save(self.lead, self.key, dict(
+            payload, content=base64.b64encode(b"%PDF-1.4 revised").decode()))
+        self.assertEqual(original, repeated)
+        self.assertNotEqual(original["id"], revised["id"])
+        self.assertEqual(customer_templates.listing(self.admin, self.key), [revised, original])
+        self.assertEqual(customer_templates.download(self.lead, self.key, original["id"]),
+                         (payload["name"], "application/pdf", b"%PDF-1.4 first"))
+        self.denied(422, customer_templates.save, self.lead, self.key, dict(payload, name="伪装.xlsx"))
+        self.denied(404, customer_templates.download, self.other, self.key, original["id"])
+        self.admin.change(self.key, dict(action="pause", revision=1))
+        self.denied(403, customer_templates.save, self.admin, self.key, payload)
+        self.assertEqual(customer_templates.listing(self.admin, self.key), [revised, original])
+        self.admin.change(self.key, dict(action="resume", revision=2))
+        self.admin.change(self.key, dict(action="release", revision=3, team="north"))
+        self.denied(403, customer_templates.listing, self.admin, self.key)
+        self.denied(403, customer_templates.download, self.agent, self.key, original["id"])
 
     def test_masked_pool_until_other_supervisor_approves(self):
         self.release()

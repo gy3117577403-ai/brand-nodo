@@ -1,13 +1,18 @@
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
+import { tableMode, tableOptions, tableTime, sortTableTime } from "../workbench-table-values";
+import { tableFieldValues } from "../workbench-table";
+import { TableColumnFilter } from "../table-column-filter";
 import { ColumnSettings, CustomerFilter, Tools, type Preferences, type ToolsProps } from "./controls";
 import { Preview } from "./preview";
-import { activeOwner, arrange, clampColumnWidth, deadline, deliveryInfo, emptyFilters, matches, sortOrders, statusKnown,
+import { activeOwner, arrange, clampColumnWidth, deadline, deliveryInfo, emptyFilters, matches, progressOrderTypes, sortOrders, statusKnown,
   type Order, type Selection } from "./data";
-import { columnsFor, exportRows, renderRows, type TableContext } from "./table";
+import { columnsFor, exportRows, ledgerColumns, ledgerValue, renderRows, type TableContext } from "./table";
 import "./ledger.css";
 
 export { activeOwner, deadline, deliveryInfo, emptyFilters, matches, sortOrders, statusKnown };
+export { progressOrders } from "./data";
+export { orderProgressStage, progressStages } from "./progress";
 
 interface Context extends TableContext {
   tools: HTMLElement;
@@ -28,10 +33,13 @@ function load(key: string): Preferences {
 }
 
 export function mount(ctx: Context) {
+  ctx.table.dataset.workbenchTableManaged = "";
   const root = createRoot(ctx.tools);
   const key = "brand-nodo.order-ledger.v1." + ctx.account;
-  let prefs = load(key);
+  let prefs: Preferences = ctx.fixedColumns ? { layouts: {} } : load(key);
   let current: Render;
+  let shownOrders: Order[] = [];
+  const headerFilters = new Map<string, string>();
   let preview = "";
   let selected = "";
   let lastLine = 0;
@@ -70,7 +78,7 @@ export function mount(ctx: Context) {
     return true;
   }
   function move(index: number) {
-    const order = current.orders[index];
+    const order = shownOrders[index];
     if (!order) return;
     if (preview) lastLine = 0;
     preview = order.id;
@@ -83,8 +91,9 @@ export function mount(ctx: Context) {
   }
   function controls() {
     const { selection, statuses, source, orders, today, salesView } = current;
-    const index = orders.findIndex(order => order.id === preview);
-    const item = index >= 0 ? { index, order: orders[index], count: orders.length, today } : null;
+    const columns = ledgerColumns(ctx, selection.fields, prefs.layouts[selection.fields] ?? []);
+    const index = shownOrders.findIndex(order => order.id === preview);
+    const item = index >= 0 ? { index, order: shownOrders[index], count: shownOrders.length, today } : null;
     const animateDismissal = returnFocus && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const props = { preferences: prefs, selection, statuses, source, save, change: ctx.change, context: ctx, salesView };
     const customer = ctx.head.querySelector("[data-ol-customer-filter]");
@@ -97,6 +106,21 @@ export function mount(ctx: Context) {
         requestAnimationFrame(() => ctx.head.querySelector<HTMLButtonElement>(".ol-customer-heading button")?.focus({ preventScroll: true }));
       }}/>, customer)}
       {settings && createPortal(<ColumnSettings {...props}/>, settings)}
+      {[...ctx.head.querySelectorAll<HTMLElement>("[data-ol-field-filter]")].map(host => {
+        const column = columns.find(item => item.key === host.dataset.olFieldFilter);
+        if (!column) return null;
+        const key = selection.fields + ":" + column.key;
+        const values = orders.flatMap(order => tableFieldValues(ledgerValue(ctx, order, column)));
+        if (selection.fields === "progress" && column.key === "type") values.push(...progressOrderTypes);
+        return createPortal(<TableColumnFilter label={column.label} showLabel={false} allLabel={"全部" + column.label}
+          options={tableOptions(values)}
+          value={headerFilters.get(key) || ""} onChange={value => {
+            headerFilters.set(key, value);
+            render(current);
+            requestAnimationFrame(() => ctx.head.querySelector<HTMLElement>(
+              '[data-ol-field-filter="' + CSS.escape(column.key) + '"] button')?.focus({ preventScroll: true }));
+          }} />, host, key);
+      })}
       {/* Release the modal immediately during navigation and when motion is disabled. */}
       {(item || animateDismissal) && <Preview context={ctx} centered={ctx.directDetails} {...{ item, move, close }}
         restore={() => {
@@ -117,9 +141,28 @@ export function mount(ctx: Context) {
     ctx.table.removeAttribute("data-resizing");
     renderedWidth = scroller.clientWidth;
     const { selection, orders, today, empty } = current;
-    if (!orders.some(row => row.id === selected)) selected = preview = "";
     const layout = prefs.layouts[selection.fields] ?? [];
-    renderRows(ctx, orders, selection, layout, today, empty, selected);
+    const columns = ledgerColumns(ctx, selection.fields, layout);
+    const active = columns.filter(column => tableMode(column.label) === "filter" && headerFilters.get(selection.fields + ":" + column.key));
+    shownOrders = active.length ? orders.filter(order => active.every(column =>
+      tableFieldValues(ledgerValue(ctx, order, column)).includes(headerFilters.get(selection.fields + ":" + column.key)!))) : orders;
+    const dateColumn = columns.find(column => column.key === selection.sort?.key && tableMode(column.label) === "time");
+    if (dateColumn && selection.sort) {
+      const direction = selection.sort.direction;
+      shownOrders = sortTableTime(shownOrders, order => {
+        const value = ledgerValue(ctx, order, dateColumn);
+        if (!Array.isArray(value)) return value;
+        const timestamps = value.map(tableTime).filter((time): time is number => time !== undefined);
+        return timestamps.length ? direction === 1 ? Math.min(...timestamps) : Math.max(...timestamps) : undefined;
+      }, direction === 1 ? "asc" : "desc");
+    }
+    if (selection.fields === "progress" && shownOrders.some(order => order.parentOrder)) {
+      if (!selection.sort) shownOrders = sortTableTime(shownOrders, order => order.due, "asc");
+      shownOrders = [...shownOrders].sort((a, b) => Number(!!a.commitmentPending) - Number(!!b.commitmentPending));
+    }
+    if (!shownOrders.some(row => row.id === selected)) selected = preview = "";
+    renderRows(ctx, shownOrders, selection, layout, today,
+      active.length && orders.length ? "没有符合筛选条件的订单。" : empty, selected);
     controls();
   }
   new ResizeObserver(() => {
@@ -202,7 +245,7 @@ export function mount(ctx: Context) {
   function show(row: HTMLTableRowElement) {
     lastLine = Number(row.dataset.lineIndex);
     returnFocus = true;
-    move(current.orders.findIndex(order => order.id === row.dataset.project));
+    move(shownOrders.findIndex(order => order.id === row.dataset.project));
   }
   ctx.head.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-ol-sort]");
@@ -235,8 +278,8 @@ export function mount(ctx: Context) {
   });
   function exportData() {
     if (!current) return null;
-    const { orders, selection } = current;
-    return exportRows(ctx, orders, selection.fields, prefs.layouts[selection.fields] ?? []);
+    const { selection } = current;
+    return exportRows(ctx, shownOrders, selection.fields, prefs.layouts[selection.fields] ?? []);
   }
 
   return { render, focus, exportData, close: () => { returnFocus = false; if (preview) close(); } };

@@ -152,7 +152,7 @@ export function materialRequest<T>(action: string, body?: object, signal?: Abort
 
 const recordUrl = (id: string) => base + "/" + encodeURIComponent(id);
 
-export function savePrice(kind: PriceKind, change: PriceChange, record?: PriceRecord) {
+export function savePrice(kind: PriceKind, change: PriceChange | Pick<PriceChange, "price" | "details">, record?: PriceRecord) {
   return record
     ? write<PriceRecord>(recordUrl(record.id), "PUT", { ...change, revision: record.revision })
     : write<PriceRecord>(base, "POST", { ...change, kind });

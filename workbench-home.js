@@ -18,7 +18,7 @@ function workbenchRecords(records) {
 function getQuoteTask(quote, currentOwner) {
   const flow = getSalesQuoteFlow(quote.stage);
   const sent = quote.stage === "sent";
-  const documentType = quote.intake?.kind === "inquiry" ? "询价" : "报价";
+  const documentType = "报价";
   const quoteAction = (sent ? "已" : "待") + flow.steps[flow.current];
   const quoteLabel = quote.stage === "approved" ? "已批准待发出" : quoteAction;
   const internal = quote.stage === "approval" || quote.stage === "costing";
@@ -33,7 +33,7 @@ function getQuoteTask(quote, currentOwner) {
   return {
     id: quote.id, version: quote.version, title: quote.subject + " · " + documentType + quoteAction, context: quote.customer + " · " + quote.subject,
     notificationTitle: quote.subject + " · " + documentType + (quote.stage === "approved" ? "已批准" : quoteAction),
-    customer: quote.customer, category: quote.stage === "approval" ? "审批" : documentType, activity: sent ? "approved" : quote.stage, flow,
+    customer: quote.customer, category: documentType, activity: sent ? "approved" : quote.stage, flow,
     module: "销售报价", salesRecord: true, label: quoteLabel, tone: internal ? "blue" : "green",
     assignee: internal ? quote.stage : currentOwner, updated: quote.updated, next: notes[quote.stage],
     lastPendingUpdate: sent ? quote.lastPendingUpdate : undefined,
@@ -208,10 +208,10 @@ function getHomeWorkbenchMetrics({ quotes, tasks = [], quotesAvailable = false, 
 
   return [
     {
-      id: "inquiries", title: "待响应询价", value: String(inquiries.length), unit: "笔",
+      id: "inquiries", title: "待报价", value: String(inquiries.length), unit: "笔",
       note: newCount ? "今日新增 " + newCount + " 笔" : "",
       badge: warnings ? { text: warnings + " 笔 SLA 预警", tone: "danger", dot: true } : undefined,
-      detailLabel: "待响应询价记录",
+      detailLabel: "待报价记录",
       rows: inquiries.map(quote => ({
         id: quote.id, title: quote.subject, description: quote.customer + " · " + receivedDay(quote) + " 收到",
         value: quote.slaWarning ? "SLA 预警" : "待响应", tone: quote.slaWarning ? "danger" : "neutral",

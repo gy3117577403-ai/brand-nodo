@@ -109,7 +109,7 @@ WRITES = {
     "upload": ("技术交接", "设计"), "payment": ("回款与开票", "登记回款"), "invoice": ("回款与开票", "登记开票"),
     "reverse": ("回款与开票", "冲正"), "approve": ("订单管理", "审批"), "reject": ("订单管理", "审批"),
     "assign": ("订单管理", "指派"), "delegate": ("订单管理", "指派"),
-    "edit": ("订单管理", "编辑"), "submit": ("订单管理", "编辑"),
+    "edit": ("订单管理", "编辑"), "submit": ("订单管理", "编辑"), "confirmDelivery": ("订单管理", "编辑"),
     "confirmProductionOrder": ("订单管理", "编辑"), "recordProductionBlocker": ("订单管理", "编辑"),
     "signContract": ("合同管理", "确认签订"),
 }

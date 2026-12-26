@@ -2,6 +2,8 @@ import type { PartySnapshot } from "./customers-api";
 import type { Specs } from "./selection-api";
 
 export type IntakeKind = "quote" | "inquiry";
+export type InquiryType = "常规" | "投标";
+export type BidTracking = { deadline: string; opening: string; submitted?: string; result?: string; lossReason?: string };
 export interface IntakeLine {
   key: string;
   number: number;
@@ -17,11 +19,19 @@ export interface IntakeLine {
   selectionFields?: Specs;
 }
 export interface IntakeSource { id: string; name: string; customer?: string }
+export type QuoteOpportunity = {
+  id: string;
+  project: string;
+  tender?: Pick<BidTracking, "deadline" | "opening"> & { url?: string };
+};
 export interface DraftInput {
   requestId: string;
   pendingLink?: boolean;
   kind: IntakeKind;
   originInquiryId?: string;
+  originOpportunityId?: string;
+  inquiryType?: InquiryType;
+  bid?: BidTracking;
   companyId: string;
   ownerId: string;
   company: string;
@@ -88,7 +98,8 @@ export async function saveIntake(input: DraftInput): Promise<DraftRecord> {
         if (existing) {
           saved = existing;
           if (existing.companyId === input.companyId && existing.ownerId === input.ownerId
-              && existing.kind === "quote" && input.kind === "quote" && existing.lines.length === 0 && input.lines.length > 0) {
+              && existing.kind === "quote" && input.kind === "quote" && existing.lines.length === 0
+              && (input.lines.length > 0 || (existing.pendingLink && input.pendingLink))) {
             saved = { ...existing, ...input };
             records.put(saved);
           }
