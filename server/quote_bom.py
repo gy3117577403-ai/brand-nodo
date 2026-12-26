@@ -325,8 +325,9 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
                                or prior.get("linkage", {}).get("settings", {}).get("fixing"))
     spec, units = dimensions(fields)
     old = [] if options.get("reset") else selected(original)
-    previous = {p["id"]: p["perUnit"] for p in old}
-    actual = {p["id"]: p["perUnit"] for p in parts}
+    # A reselected panel can keep its SKU and count but change the physical model.
+    previous = {p["id"]: (p["perUnit"], p.get("version")) for p in old}
+    actual = {p["id"]: (p["perUnit"], p.get("version")) for p in parts}
     panel=(fixing_settings or {}).get("structure",{}).get("panels")
     old_panel=(prior or {}).get("structurePlan",{}).get("config",{}).get("panels",ae_panels.DEFAULT)
     def choice(p):

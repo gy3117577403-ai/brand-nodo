@@ -9,7 +9,8 @@ const {editRow}=await import("../arc-segmented-control/src/assembly-choices.ts")
 const {detach}=await import("../arc-segmented-control/src/assembly-removal.ts");
 const {syncPlinth}=await import("../arc-segmented-control/src/base-windows.ts");
 const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts");
-const {trialFixings}=await import("../arc-segmented-control/src/fixing-layout.ts");
+const {trialFixings,syncPanelRemoval}=await import("../arc-segmented-control/src/fixing-layout.ts");
+const {cross}=await import("../arc-segmented-control/src/crossbar-layout.ts");
 hook.deregister();
 
 const part=(code,perUnit=1)=>({id:code,code,perUnit});
@@ -23,6 +24,28 @@ const draft=(roof=outfitCodes.weld)=>({
 const remove=(d,row)=>detach({structurePlan:{}},d,row.id,"自选",row)?.patch??
   editRow(d,row,{type:"remove",id:row.id});
 const preview=(d,patch)=>JSON.parse(JSON.stringify({...d,...patch}));
+
+test("1U V2 · 左侧取消、清单删除及更换只清面板手调排位，保留撤销、支架和旧版本",()=>{
+  const original=draft();
+  original.parts.push({...part(cross.bracket),version:1});
+  original.fixingSettings.crossbars={[cross.bracket]:[{lift:-300,offset:10}]};
+  const panel={...part(cross.panel,4),version:2};
+  const d=structuredClone(original);
+  d.parts.push(panel);
+  d.fixingSettings.crossbars[cross.panel]=[{lift:240,offset:18,support:32}];
+  const before=structuredClone(d);
+  const patches=[remove(d,panel),editRow(d,panel,{type:"remove",id:panel.id}),syncPanelRemoval(d,{parts:original.parts})];
+  for(const patch of patches){
+    assert.deepEqual(preview(d,patch),original);
+    assert.deepEqual(preview(d,syncPanelRemoval(d,patch)),original);
+    assert.deepEqual(d,before);
+  }
+  assert.deepEqual(preview(d,editRow(d,panel,{type:"quantity",id:panel.id,qty:3})).fixingSettings,d.fixingSettings);
+  const old={...d,parts:[{...panel,version:1}]};
+  assert.deepEqual(preview(old,remove(old,panel)).fixingSettings,d.fixingSettings);
+  delete d.fixingSettings.crossbars[cross.bracket];
+  assert.equal(preview(d,remove(d,panel)).fixingSettings.crossbars,undefined);
+});
 
 test("Unchecking a closed plinth clears even an empty window list before either canopy is previewed",()=>{
   for(const roof of [outfitCodes.weld,outfitCodes.slope]){

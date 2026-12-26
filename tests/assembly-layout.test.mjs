@@ -18,7 +18,9 @@ const {advance,goalPose,closed,defaultMotion}=await import("../arc-segmented-con
 const {createClearance,checkDoorClearance,envelopeDepth}=await import("../arc-segmented-control/src/lock-clearance.ts");
 const {drive}=await import("../arc-segmented-control/src/lock-rig.ts");
 const {playback}=await import("../arc-segmented-control/src/lock-playback.ts");
-const {defaultFixing,adjustPoint,dragFixing,liveStation,wallCodes,plateCode}=await import("../arc-segmented-control/src/fixing-layout.ts");
+const {defaultFixing,adjustPoint,dragFixing,liveStation,wallCodes,plateCode,resizePanels}=await import("../arc-segmented-control/src/fixing-layout.ts");
+const {initialUnits}=await import("../arc-segmented-control/src/cabinet-selection.ts");
+const {catalogMeasure}=await import("../arc-segmented-control/src/assembly-physical.ts");
 const {fixingPlate}=await import("../arc-segmented-control/src/fixing-geometry.ts");
 const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts");
 const {outfitPlate,positionOutfit}=await import("../arc-segmented-control/src/outfit-geometry.ts");
@@ -846,6 +848,56 @@ test("A custom MS821 rod only blocks the matching leaf of an AE-202",()=>{
 });
 
 const bars=bar.crossCodes.map(code=>({...make(code,code),targets:["AE-101","AE-202"]}));
+test("1U V2 · 柜高只联动图纸版的默认数量，手调、旧版本和独立支架不联动",()=>{
+  const [old,bracket]=bars,panel={...old,version:2};
+  const draft={model:spec.model,dimensions:{height:"800"},parts:[]};
+  assert.equal(initialUnits(panel,draft),4);
+  assert.equal(initialUnits(panel,draft,2),4);
+  assert.equal(initialUnits(panel,{...draft,dimensions:{height:"1000"},model:"AE-202"}),5);
+  assert.equal(initialUnits(panel,{...draft,dimensions:{height:"900"}}),1);
+  assert.equal(initialUnits(old,draft),1);
+  assert.equal(initialUnits(bracket,draft),1);
+  const parts=[{...panel,perUnit:4},{...bracket,perUnit:4}];
+  const tall=resizePanels(parts,spec.model,"800","1000");
+  assert.deepEqual(tall.map(p=>p.perUnit),[5,4]);
+  assert.deepEqual(resizePanels(tall,spec.model,1000,800),parts);
+  assert.equal(resizePanels(parts,spec.model,800,900),parts);
+  assert.equal(resizePanels(parts,spec.model,800,1000,{crossbars:{[panel.code]:[{lift:160,offset:0}]}}),parts);
+  for(const item of [{...old,perUnit:4},{...panel,perUnit:3}]){
+    assert.equal(initialUnits(panel,{...draft,parts:[item]}),item.perUnit);
+    assert.equal(resizePanels([item],spec.model,800,1000)[0],item);
+  }
+});
+test("1U V2 · 横装画布、BOM 和模型按同一安装面排布，V1 仍使用归档模型",()=>{
+  const [old,bracket]=bars,panel={...old,version:2,modelHistory:[old]};
+  const tall={...spec,height:1000,depth:200};
+  assert.ok(bar.crossAvailable(panel,spec));
+  assert.ok(!bar.crossModel({...panel,version:3})&&!bar.crossModel({...bracket,version:2}));
+  assert.deepEqual(catalogMeasure({...panel,modelVersion:2},[]),{material:"冷轧板",gauge:"2 mm"});
+  const rows=bar.panelRows(spec);
+  assert.deepEqual(bar.planCrossbars(spec,rows).parts.map(p=>p.centre),[700,550,400,250].map(z=>[300,175,z]));
+  const next=bar.resizePanelRows(rows,spec,tall);
+  const seats=bar.planCrossbars(tall,next);
+  assert.deepEqual(seats.parts.map(p=>p.centre),[900,750,600,450,300].map(z=>[300,125,z]));
+  assert.deepEqual(seats.parts[0].points,[[62,125,887.5],[62,125,912.5],[538,125,887.5],[538,125,912.5]]);
+  assert.deepEqual(bar.crossSettings(next),{});
+  const doc=sheet([[panel,5]],tall);
+  doc.fixingPlan={crossbars:bar.planCrossbars(tall,next.map(e=>({...e,id:panel.id}))),stations:[],settings:defaultFixing};
+  const model=planAssembly(doc,[panel]);
+  assert.equal(model.mounts.length,5);
+  assert.ok(model.mounts.every(m=>m.hardware==="crossbar"&&!m.issue));
+  assert.deepEqual(bar.crossSteps(doc,[panel],rows).map(s=>[s.type,s.qty]),[["quantity",4]]);
+  const legacy=sheet([[old]]);
+  legacy.fixingPlan={crossbars:bar.planCrossbars(spec,[barRow(old)]),stations:[],settings:defaultFixing};
+  assert.equal(planAssembly(legacy,[panel]).mounts[0].material.version,1);
+  const custom=bar.panelRows(spec,4,[{lift:250,offset:15,support:32}]);
+  assert.equal(bar.resizePanelRows(custom,spec,tall),custom);
+  assert.equal(bar.crossSettings(custom)[old.code][0].support,32);
+  const free={...barRow(bracket),automatic:true};
+  const mix=bar.seatBrackets(spec,[free,...rows]);
+  assert.deepEqual(bar.planCrossbars(spec,mix).issues,[]);
+  assert.deepEqual(bar.seatBrackets(spec,[barRow(bracket),...rows])[0].position,{lift:0,offset:0});
+});
 test("Crossbar slot centres match their ear plane and the raw folded parts keep their size",()=>{
   for(const material of bars){
     const panel=material.code===bar.cross.panel;

@@ -49,7 +49,9 @@ export const dimensionLabel = (d: CabinetDraft) =>
   [d.dimensions.width, d.dimensions.height, d.dimensions.depth].map(v=>v || "—").join(" × ")+"\u00a0mm";
 // The drawing identifier is a search/display alias. Keep the original name and BOM code.
 export const pickerCode=(p:PriceRecord)=>locateOnly(p.code,p.version??0)?p.code+" · 图纸版":p.code||p.modelCode;
-export const initialUnits = (p: PriceRecord, d: CabinetDraft) => d.parts.find(x=>x.id===p.id)?.perUnit ?? (p.code==="30102000002"?pointCount({model:d.model,height:Number(d.dimensions.height)}):initialCount(p.code,d.model));
+export const initialUnits = (p: PriceRecord, d: CabinetDraft, previous?:number) => d.parts.find(x=>x.id===p.id)?.perUnit ??
+  (p.code==="30102000002"?previous??pointCount({model:d.model,height:Number(d.dimensions.height)}):
+    initialCount(p.code,d.model,d.dimensions.height,p.version,previous));
 
 export const selectionLimits=(entry:CabinetEntry,sheet?:Sheet)=>entry.recovery?{min:entry.recovery.quantity,max:entry.recovery.quantity,step:1}:entry.control?{min:entry.control.count,max:entry.control.count,step:1}:entry.plate?{min:1,max:1,step:1}:entry.plinth?{min:1,max:countLimit(entry.p),step:1}:entry.foam?{min:entry.foam.count,max:entry.foam.count,step:1}:entry.brace?{min:entry.brace.count,max:entry.brace.count,step:1}:entry.wall?{min:entry.wall.rule.quantity,max:entry.wall.rule.quantity,step:1}:entry.bottom?{min:entry.bottom.count,max:entry.bottom.count,step:1}:sheet?purchaseLimits(entry.p,sheet):{min:1,step:1,max:countLimit(entry.p)};
 
