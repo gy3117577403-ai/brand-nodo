@@ -4,9 +4,11 @@ import { ArrowDown, Check, Pencil, Plus, X } from "lucide-react";
 import Button from "./arc/button/button";
 import { amount, PriceRequestError, type PriceRecord } from "./price-library-api";
 import { notifyLibrary, persist, PriceTrail } from "./material-pricing";
-import { errorText, pricing, rateModes, titleOf, validPrice } from "./standard-config";
+import { errorText, pricing, rateModes, validPrice } from "./standard-config";
 import { costLabel, editable, type Entry } from "./price-list-data";
 import { validSale } from "./material-cost";
+
+const rateTitle=({name,p}:Entry)=>[name,p.specification||p.code].filter(Boolean).join(" · ");
 
 type AmountProps={
   row:Entry; mode:"cost"|"faces"; readOnly:boolean;
@@ -34,14 +36,15 @@ export function TrialAmount({row,mode,readOnly,show}:AmountProps){
   </span>;
   if(readOnly)return content;
   return <button type="button" className="pc-rate pc-inspect-price" title={detail}
-    aria-label={[link,titleOf(p),label,detail].join(" · ")}
+    aria-label={[link,rateTitle(row),label,detail].join(" · ")}
     onClick={e=>{e.stopPropagation();show(p,mode,e.currentTarget);}}>
     {content}
   </button>;
 }
 
-type Props={item:PriceRecord;open:boolean;readOnly:boolean;select:(id:string)=>void;next?:PriceRecord;done:(message:string)=>void};
-export function Rate({item:p,open,readOnly,select,next,done}:Props) {
+type Props={row:Entry;open:boolean;readOnly:boolean;select:(id:string)=>void;next?:Entry;done:(message:string)=>void};
+export function Rate({row,open,readOnly,select,next,done}:Props) {
+  const p=row.p;
   const anchor=useRef<HTMLButtonElement>(null);
   const [busy,setBusy]=useState(false);
   if(p.priceHidden)return null;
@@ -54,13 +57,13 @@ export function Rate({item:p,open,readOnly,select,next,done}:Props) {
   if(!canEdit)return content;
   return <Popover.Root open={open} onOpenChange={v=>{if(!busy)select(v?p.id:"");}}>
     <Popover.Trigger asChild>
-      <button ref={anchor} type="button" className="pc-rate" title={"编辑"+costLabel(p.kind)} aria-label={"录入"+costLabel(p.kind)+" "+titleOf(p)+" "+(p.price===null?"待定价":amount(p.price))}>
+      <button ref={anchor} type="button" className="pc-rate" title={"编辑"+costLabel(p.kind)} aria-label={"录入"+costLabel(p.kind)+" "+rateTitle(row)+" "+(p.price===null?"待定价":amount(p.price))}>
         <Pencil size={12}/>{content}
       </button>
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content className="arc-workbench-theme md-fly pc-rate-panel" sideOffset={6} collisionPadding={12}
-        aria-label={"编辑"+costLabel(p.kind)+" "+titleOf(p)} onCloseAutoFocus={e=>e.preventDefault()}
+        aria-label={"编辑"+costLabel(p.kind)+" "+rateTitle(row)} onCloseAutoFocus={e=>e.preventDefault()}
         onOpenAutoFocus={e=>{
           e.preventDefault();
           anchor.current?.scrollIntoView({block:"nearest",inline:"nearest"});
@@ -68,7 +71,7 @@ export function Rate({item:p,open,readOnly,select,next,done}:Props) {
         }}
         onEscapeKeyDown={e=>{if(busy)e.preventDefault();else anchor.current?.focus({preventScroll:true});}}
         onInteractOutside={e=>{if(busy)e.preventDefault();}}>
-        <EditRate item={p} busy={busy} setBusy={setBusy} next={next} finish={(message,advance)=>{
+        <EditRate row={row} busy={busy} setBusy={setBusy} next={next} finish={(message,advance)=>{
           if(message)done(message);
           select(advance&&next?next.id:"");
           if(!advance||!next)anchor.current?.focus({preventScroll:true});
@@ -78,9 +81,10 @@ export function Rate({item:p,open,readOnly,select,next,done}:Props) {
   </Popover.Root>;
 }
 
-function EditRate({item,busy,setBusy,next,finish}:{
-  item:PriceRecord;busy:boolean;setBusy:(b:boolean)=>void;next?:PriceRecord;finish:(msg?:string,advance?:boolean)=>void;
+function EditRate({row,busy,setBusy,next,finish}:{
+  row:Entry;busy:boolean;setBusy:(b:boolean)=>void;next?:Entry;finish:(msg?:string,advance?:boolean)=>void;
 }) {
+  const item=row.p;
   // Snapshot the revision and unit together. A background reload must never rebase an unsaved price.
   const original=useRef(item).current;
   const [value,setValue]=useState(original.price??"");
@@ -96,7 +100,7 @@ function EditRate({item,busy,setBusy,next,finish}:{
     setBusy(true);
     try{
       await persist([{id:original.id,revision:original.revision,price:value.trim(),basis,note:note.trim()}]);
-      finish(original.name+" 已保存 · "+amount(value)+" / "+original.unit,advance);
+      finish(row.name+" 已保存 · "+amount(value)+" / "+original.unit,advance);
     }catch(e){
       if(e instanceof PriceRequestError && e.status===409)notifyLibrary();
       warn(errorText(e));
@@ -104,7 +108,7 @@ function EditRate({item,busy,setBusy,next,finish}:{
     finally{setBusy(false);}
   }
   return <>
-    <header><strong>{titleOf(original)}</strong>
+    <header><strong>{rateTitle(row)}</strong>
       <Button size="sm" variant="ghost" disabled={busy} aria-label="取消录价" onClick={()=>finish()}><X size={15}/></Button>
     </header>
     <small>{[original.code,rateModes[pricing(original)],"原价 "+amount(original.price)].filter(Boolean).join(" · ")}</small>
@@ -133,7 +137,7 @@ function EditRate({item,busy,setBusy,next,finish}:{
     <footer>
       <Button size="sm" variant="ghost" onClick={()=>finish()} disabled={busy}>取消</Button>
       <Button size="sm" variant={next?"secondary":"primary"} disabled={busy||stale} onClick={()=>void save(false)}><Check size={14}/>保存</Button>
-      {next&&<Button size="sm" title={"回车保存并录入 "+titleOf(next)} disabled={busy||stale}
+      {next&&<Button size="sm" title={"回车保存并录入 "+rateTitle(next)} disabled={busy||stale}
         onClick={()=>void save(true)}>保存并下一项<ArrowDown size={14}/></Button>}
     </footer>
   </>;

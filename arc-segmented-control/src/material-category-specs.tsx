@@ -8,6 +8,8 @@ import { recent } from "./workspace-snapshot";
 import { readCabinetMesh } from "./engineering-cabinet-mesh";
 import type { CabinetMesh } from "./engineering-board-geometry";
 import { MeshViewport } from "./price-model-viewer";
+import { blankInnerPanel, catalogModelNote, innerPanelCover } from "./inner-panel-preview";
+import { drawingPreview } from "./roof-drawing-mesh";
 import { trialLockModel } from "./lock-catalog-view";
 import type { Entry, Item } from "./material-directory";
 import "./material-category-specs.css";
@@ -70,7 +72,7 @@ function Geometry({mesh, record}: {mesh?: CabinetMesh; record?: PriceRecord}) {
     <Field name="单重">{data&&weights(data,1)[0][1]}</Field>
     {parts.length > 0 && <Field name="模型组成">{parts.length} 个部件{record?.version ? " · V" + record.version : ""}</Field>}
     {record?.unit && <Field name="计量单位">{record.unit}</Field>}
-    {record?.modelNote && <Field name="模型说明">{record.modelNote}</Field>}
+    {record?.modelNote && <Field name="模型说明">{catalogModelNote(record)}</Field>}
   </>;
 }
 
@@ -93,7 +95,8 @@ export function MaterialSpecs({item, entries, onEdit, destination, compact}: Pro
         if (!record || record.code !== item.code || record.name !== item.name || record.specification !== item.specification) {
           throw new Error("stale");
         }
-        const mesh = record.meshUrl ? await readCabinetMesh(record.meshUrl,signal) : undefined;
+        const raw = record.meshUrl ? await readCabinetMesh(record.meshUrl,signal) : undefined;
+        const mesh = raw && blankInnerPanel(record) ? drawingPreview(raw) : raw;
         if (!signal.aborted) setLoaded({record,mesh});
       } catch {
         if (!signal.aborted) setLoaded({failed:true});
@@ -108,7 +111,7 @@ export function MaterialSpecs({item, entries, onEdit, destination, compact}: Pro
       {record?.meshUrl && record.modelNote?.startsWith("图纸预览") && <span className="ms-source">图纸简模</span>}
       {record ? <MeshViewport key={record.id} name={record.name} meshUrl={record.meshUrl} mesh={mesh}
         emptyLabel={modelStatus[record.modelStatus] || "暂无三维模型"}
-        poster={!record.meshUrl && record.imageUrl ? assetUrl(record.imageUrl) : undefined}/>
+        poster={innerPanelCover(record) ?? (!record.meshUrl && record.imageUrl ? assetUrl(record.imageUrl) : undefined)}/>
         : <div className="ms-state" role={loaded?.failed ? "alert" : "status"}>
           <Box size={22} aria-hidden="true"/>{loaded?.failed ? "三维资料暂不可用" : "正在读取模型…"}
           {loaded?.failed && <Button type="button" size="sm" variant="secondary" onClick={() => { setLoaded(undefined); retry(n => n+1); }}>

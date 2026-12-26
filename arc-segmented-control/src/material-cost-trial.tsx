@@ -7,6 +7,7 @@ import { SearchField } from "./arc/search-field/search-field";
 import Segments from "./arc/segmented-control/segmented-control";
 import { Select } from "./arc/select/select";
 import { ModelViewer } from "./price-model-viewer";
+import { innerPanelCover } from "./inner-panel-preview";
 import { assetUrl, type CostBinding, type CostLibrary, type CostRule, type FacePrice, type PriceRecord } from "./price-library-api";
 import {
   boundCost, complete, evaluateCost, needsMaterial, readDimension, sameDims, selectedRule, specificationRows, validDimension,
@@ -34,7 +35,7 @@ const nameOf = (r: CostRule) => [r.group, r.name, r.series].filter(Boolean).join
 
 function Preview({ item }: { item: PriceRecord }) {
   const image = item.image2x || item.imageUrl;
-  const poster = image ? assetUrl(image) : undefined;
+  const poster = innerPanelCover(item) ?? (image ? assetUrl(image) : undefined);
   const [view, setView] = useState(poster ? "image" : "mesh");
   return <aside className="pctrial-preview" aria-label="档案预览">
     {poster && item.meshUrl && <Segments label="预览方式" options={[

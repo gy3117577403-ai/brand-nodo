@@ -17,12 +17,14 @@ export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,
   const drag=useRef<{origin:number;width:number} | null>(null);
   const free=columns.filter(c=>c.key!=="actions"&&!layout.widths[c.key]);
   const weight=free.reduce((acc,c)=>acc+portions[c.key],0);
-  const base=columns.reduce((n,c)=>n+(layout.widths[c.key]??minimum[c.key]??48),0);
+  // Reserve room for the thumbnail, checkbox and review tag without changing saved column widths.
+  const initial:Record<string,number>={...minimum,name:columns.some(c=>c.key==="assembly")?218:196,spec:134};
+  const base=columns.reduce((n,c)=>n+(layout.widths[c.key]??initial[c.key]??48),0);
   const extra=Math.max(0,available-base);
   let total=0;
   const edges:Record<string,number>={};
   const resolved=columns.map(c=>{
-    const width=c.key==="actions"?48:layout.widths[c.key]??(minimum[c.key]+extra*portions[c.key]/weight);
+    const width=c.key==="actions"?48:layout.widths[c.key]??(initial[c.key]+extra*portions[c.key]/weight);
     total+=width;
     edges[c.key]=total;
     return {...c,width};

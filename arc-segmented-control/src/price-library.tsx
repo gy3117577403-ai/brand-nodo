@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { ArrowUpRight } from "lucide-react";
 import { useIsPresent, useReducedMotion } from "motion/react";
 import Button from "./arc/button/button";
+import Segments from "./arc/segmented-control/segmented-control";
+import { drawingReview, groupName, priceGroups } from "./price-material-groups";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { comparePriceRecords, ModelNavigation, PriceCatalog, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
@@ -73,6 +75,7 @@ function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
   const items = useMemo(() => !isModelKind(kind) ? loaded.items :
     loaded.items.filter(row => Boolean(row.supplySource) === supplies), [loaded.items, kind, supplies]);
   const catalog = { ...loaded, items };
+  const groups = useMemo(() => priceGroups(items), [items]);
   const present = useIsPresent();
   const [item, setItem] = useState<PriceRecord>();
   const [opened, setOpened] = useState(false);
@@ -92,7 +95,9 @@ function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
   const handledTarget = useRef("");
   const reduced = useReducedMotion();
   const model = isModelKind(kind);
-  const index = item ? order.indexOf(item.id) : -1;
+  const group = item && groups.get(item.id);
+  const review = item && drawingReview(group?.paired ? group.head : item);
+  const index = item ? order.indexOf(group?.head.id ?? item.id) : -1;
 
   useEffect(() => () => flight.current?.cancel(), []);
 
@@ -140,8 +145,9 @@ function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
       setTargetError(record ? "此链接的资料版次已不可用，请在目录中重新选择。" : "此资料已不可用，请在目录中重新选择。");
       return;
     }
-    open(undefined, record, (catalog.items.includes(record) ? [...catalog.items] : [record]).sort(comparePriceRecords).map(row => row.id));
-  }, [catalog.busy, catalog.error, catalog.items, loaded.items, model, open, present, target]);
+    const visible = catalog.items.filter(p => (groups.get(p.id)?.head.id ?? p.id) === p.id);
+    open(undefined, record, (catalog.items.includes(record) ? visible : [record]).sort(comparePriceRecords).map(row => row.id));
+  }, [catalog.busy, catalog.error, catalog.items, loaded.items, groups, model, open, present, target]);
 
   const viewingId = opened && model ? item?.id : undefined;
   const viewingVersion = item?.version ?? null;
@@ -187,7 +193,7 @@ function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
   function saved(row: PriceRecord) {
     catalog.store(row);
     if (model) catalog.refresh();
-    setNotice("已保存 " + row.name + "。");
+    setNotice("已保存 " + groupName(row,groups.get(row.id)) + "。");
     if (model) setItem(row);
     end(model ? "edit" : "close");
   }
@@ -198,7 +204,16 @@ function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
   }
 
   const editorProps = { kind, item, onDirty: setDirty, onBusy: setBusy, onConflict: catalog.refresh, onSaved: saved };
-  const title = item?.name ?? ("新建" + priceLabels[kind]);
+  function showRecord(id: string) {
+    if (editing || busy) return;
+    const record = catalog.items.find(row => row.id === id);
+    if (!record || record.id === item?.id) return;
+    flight.current?.cancel();
+    if (source.current) source.current.waiting = false;
+    setTraveling(false);
+    setItem(record);
+  }
+  const title = item ? groupName(item,group) : "新建" + priceLabels[kind];
   const description = item?.code && item.code !== item.name ? item.code : (item && !model ? priceLabels[kind] : undefined);
   const cover = source.current?.itemId === item?.id ? source.current?.card?.url : undefined;
 
@@ -220,16 +235,15 @@ function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
         element?.focus({ preventScroll: true });
       }}>
       {model && item ? <>
-        <ModelNavigation index={index} length={order.length} disabled={editing} step={(delta) => {
-          const record = catalog.items.find((row) => row.id === order[index + delta]);
-          if (record) {
-            flight.current?.cancel();
-            if (source.current) source.current.waiting = false;
-            setTraveling(false);
-            setItem(record);
-          }
-        }} />
+        <div className="pc-record-nav">
+          {group?.paired && <Segments label="内门立柱分件" value={item.id} onValueChange={showRecord}
+            options={group.parts.map((part,i)=>({value:part.id,label:i===0?"铰链侧":"锁侧",title:part.code,disabled:editing||busy}))}/>}
+          <ModelNavigation index={index} length={order.length} disabled={editing||busy}
+            step={delta=>showRecord(order[index+delta])}/>
+        </div>
         <PriceModelDetail item={item} cover={cover} viewportRef={setStage} traveling={traveling}>
+          {review && <p className="pc-review-note">{review}</p>}
+          {group?.paired && <p className="pc-pair-note">每套含两根立柱，当前为{item.id===group.head.id?"铰链侧":"锁侧"}档案。</p>}
           <PriceEditor key={session + ":" + item.id} {...editorProps}
             modelView={{ editing, onEdit: () => setEditing(true),
               recent: <>

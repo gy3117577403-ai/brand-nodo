@@ -98,7 +98,7 @@ function PriceFilters({query:q,update,kind}:Props){
       <Popover.Close asChild><Button size="sm">完成</Button></Popover.Close></footer>
   </Menu>;
 }
-function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories}:Props) {
+function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:Props) {
   const n=q.progress.length+Number(!!q.mesh)+Number(!!q.firstCategory);
   function check(v:string,on:boolean){
     const keep=q.progress.filter(k=>k!==v&&k!=="已完成"&&v!=="已完成");
@@ -116,7 +116,7 @@ function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories}:Props
     </label>
     <strong>模型状态</strong>
     <Segments label="模型状态" value={q.mesh} onValueChange={mesh=>update({mesh})}
-      options={["","有三维","暂无三维"].map(value=>({value,label:value||"全部"}))}/>
+      options={["","有三维","暂无三维",...(kind==="accessory"?["待核"]:[])].map(value=>({value,label:value||"全部"}))}/>
     <strong>完善状态</strong>
     {progressOptions.filter(v=>!hidden||(v!=="待定价"&&v!=="已完成")).map(v=>
       <Checkbox key={v} label={v} checked={q.progress.includes(v)} onCheckedChange={on=>check(v,!!on)}/>

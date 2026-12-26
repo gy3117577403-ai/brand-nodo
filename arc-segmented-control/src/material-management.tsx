@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { materialsChanged, notifyMaterialsChanged } from "./material-events";
+import { catalogModelNote } from "./inner-panel-preview";
 import { excludedModel, includesModel } from "./mount-scope-data";
 import { Root as DirectoryRoot } from "@radix-ui/react-dialog";
 import { Box, Check, ChevronDown, Ellipsis, History, ListChecks, Minus, Plus, Settings2 } from "lucide-react";
@@ -264,7 +265,7 @@ export function MaterialDetail({ data, item: original, done }: { data: Data; ite
     <MaterialProgress item={item} info={data.materialCatalog} full />
     {data.materialCatalog && item.selectable !== false && <StandardBadge item={item} info={data.materialCatalog} scope="" />}
     <PriceTrail item={item} done={done}/>
-    {item.modelNote && <span className="mat-category">{item.modelNote}</span>}
+    {item.modelNote && <span className="mat-category">{catalogModelNote(item)}</span>}
     {data.canManage && data.materialCatalog && <>
       {!data.picking&&<Button type="button" variant="secondary" size="sm" onClick={()=>define(true)}>装配定义</Button>}
       {!data.picking&&inZone(item,data.materialCatalog,"AE")&&<>

@@ -6,6 +6,8 @@ import Button from "./arc/button/button";
 import {Badge} from "./arc/badge/badge";
 import Tooltip from "./arc/tooltip/tooltip";
 import {ModelViewer} from "./price-model-viewer";
+import {blankInnerPanel,innerPanelCover} from "./inner-panel-preview";
+import {drawingPreview} from "./roof-drawing-mesh";
 import {hands,handName} from "./assembly-evidence";
 
 import {assetUrl,type PriceRecord} from "./price-library-api";
@@ -54,6 +56,8 @@ function readCover(blob:Blob){
   });
 }
 async function poster(item:PriceRecord,signal:AbortSignal,broken:boolean,large:boolean){
+  const cover=innerPanelCover(item);
+  if(!broken&&cover)return cover;
   const source=large&&item.image2x?item.image2x:item.imageUrl;
   if(!broken&&source){
     try{
@@ -65,7 +69,8 @@ async function poster(item:PriceRecord,signal:AbortSignal,broken:boolean,large:b
   return item.meshUrl?project(item,signal):"";
 }
 async function project(p:PriceRecord,signal:AbortSignal){
-  const mesh=await readCabinetMesh(p.meshUrl!,signal);
+  const raw=await readCabinetMesh(p.meshUrl!,signal);
+  const mesh=blankInnerPanel(p)?drawingPreview(raw):raw;
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
   const faces:{points:number[][];z:number;light:number}[]=[];
   for(const part of mesh.parts){

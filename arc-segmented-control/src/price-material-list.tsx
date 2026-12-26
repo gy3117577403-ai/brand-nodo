@@ -14,7 +14,7 @@ import { PriceTable } from "./price-list-table";
 import { Rate, TrialAmount } from "./price-list-rate";
 import { MaterialCostTrial } from "./material-cost-trial";
 import { FacePriceManager } from "./face-price-manager";
-import { categoryOf, costLabel, describe, editable, emptyQuery, inGroup, listProgress, matches, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
+import { categoryOf, costLabel, catalogEntries, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
@@ -58,24 +58,28 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   const allowFaces=!!(library&&data.canMaintainFaces&&current?.costRule&&current.costRuleVersion&&!current.facePriceIssue);
   const memory=useRef(resume);
   const grid=useRef<HTMLDivElement>(null);
-  const catalog=useMemo(()=>data.items.map(p=>describe(p,info,scope,library)).sort((a,b)=>
+  const catalog=useMemo(()=>catalogEntries(data.items,info,scope,library).sort((a,b)=>
     (hidden||byCode?0:Number(b.price!==null)-Number(a.price!==null)) ||
     orderByCode.compare(a.p.code||a.name,b.p.code||b.name)||orderByCode.compare(a.spec,b.spec)),
     [data.items,info,scope,hidden,byCode,library]);
   const firstCategories=useMemo(()=>[...new Set(catalog.map(row=>row.firstCategory))].sort(orderByCode.compare),[catalog]);
   const categories=useMemo(()=>{
-    const actual=data.items.map(categoryOf).filter(Boolean);
+    const actual=catalog.map(row=>categoryOf(row.p)).filter(Boolean);
     return [...new Set([...info.categories.filter(c=>c.scope==="both"||c.scope===kind).map(c=>c.name),...actual])];
-  },[data.items,info,kind]);
+  },[catalog,info,kind]);
   const words=normalize(query.text).split(/\s+/).filter(Boolean);
   const {book,failed,reload}=useRegister(data.items,info,manage);
-  const verdicts=useMemo(()=>new Map(data.items.map(p=>{
+  const verdicts=useMemo(()=>new Map(catalog.map(({p,group})=>{
     const scopes=matchedScopes(book?.directory,p,scope);
-    return [p.id,{label:scopes.length?"已匹配":"未匹配",scopes}];
-  })),[data.items,book,scope]);
+    const shared=group?.paired?scopes.filter(s=>group.parts.every(part=>matchedScopes(book?.directory,part,scope).includes(s))):scopes;
+    return [p.id,{label:shared.length?"已匹配":"未匹配",scopes:shared}];
+  })),[catalog,book,scope]);
   const extra=useMemo(()=>new Map(data.items.map(p=>[p.id,extraTrialModels(p,info,book?.directory)])),[data.items,info,book]);
+  const matchedItems=new Map<string,PriceRecord>();
   const candidates=catalog.filter(r=>{
-    if(!matches({...r,text:r.text+" "+trialLabel(extra.get(r.id)??[])},query,words))return false;
+    const match=matchingPart(r,query,words,trialLabel(extra.get(r.id)??[]));
+    if(!match)return false;
+    if(r.group?.paired)matchedItems.set(r.id,match.p);
     if(manage&&query.assembly&&book&&verdicts.get(r.id)!.label!==query.assembly)return false;
     if(!query.progress.length)return true;
     const states=listProgress(r,info,scope);
@@ -88,7 +92,9 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   const ordered=sortDataTableRows(entries,sort??null);
   const rows=ordered.map(r=>r.p);
   const ids=rows.map(r=>r.id);
-  const editableRows=ordered.filter(r=>!r.formula&&!r.reason&&editable(r.p)).map(r=>r.p);
+  // A pair has no single editable price, assignment or configuration.
+  const actionRows=ordered.filter(r=>!r.group?.paired).map(r=>r.p);
+  const editableRows=ordered.filter(r=>!r.group?.paired&&!r.formula&&!r.reason&&editable(r.p));
   const picked=manager.selected.filter(k=>visible.has(k));
 
   function resetTop(){
@@ -107,10 +113,12 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   }
   function open(p:PriceRecord,trigger:HTMLElement){
     mark(p.id);
-    onOpen(p,ids,trigger);
+    onOpen(matchedItems.get(p.id)??p,ids,trigger);
   }
   function common(row:Entry){
-    return {row,info,manager,manage,open,preview:(p:PriceRecord)=>{show(p);mark(p.id);}};
+    return {row,info,manager,manage,open,preview:(p:PriceRecord)=>{
+      show(row.name===p.name?p:{...p,name:row.name});mark(p.id);
+    }};
   }
   function inspect(item:PriceRecord,mode:Trial["mode"],origin:HTMLButtonElement){
     if(hidden||manager.batch)return;
@@ -125,9 +133,13 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   function rate(row:Entry,mode:Trial["mode"]){
     if(hidden)return null;
     const item=row.p;
+    if(row.group?.paired)return <button type="button" className="pc-rate pc-inspect-price"
+      aria-label={"分件查看 "+row.name+" "+(mode==="cost"?"成本价":"面价")} onClick={e=>open(item,e.currentTarget)}>
+      <span className="pc-money"><small className="pc-price-link">{mode==="cost"?"分件成本":"分件面价"}</small></span>
+    </button>;
     if(mode==="faces"||row.formula||row.reason)return <TrialAmount row={row} mode={mode} readOnly={manager.batch} show={inspect}/>;
-    const index=editableRows.indexOf(item);
-    return <Rate item={item} open={price===item.id} select={id=>{edit(id);if(id)mark(id);}} readOnly={manager.batch}
+    const index=editableRows.findIndex(entry=>entry.id===item.id);
+    return <Rate row={row} open={price===item.id} select={id=>{edit(id);if(id)mark(id);}} readOnly={manager.batch}
       next={index>=0?editableRows[index+1]:undefined} done={manager.notice}/>;
   }
   useEffect(()=>{
@@ -156,19 +168,20 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   const controls={manager,info,manage,hidden,kind,rows,query,update,layout,arrange,reset,categories,firstCategories,
     tryCost:library?.rules.length&&library.materials.length?(origin:HTMLButtonElement)=>setTrial({mode:"cost",origin}):undefined,
     order:sort?"":byCode?"code":"priced",orderBy:(code:boolean)=>{resetTop();sortBy(undefined);setByCode(code);resetSort(n=>n+1);},
-    canMaintain:!!data.canMaintain&&!hidden,list,showList:(on:boolean)=>{resetTop();edit("");showList(on);}};
+    canMaintain:!!data.canMaintain&&!hidden&&actionRows.some(editable),list,showList:(on:boolean)=>{resetTop();edit("");showList(on);}};
   const columns:DataColumn<Entry>[]=[{key:"name",label:"物料名称 / 型号",render:(_,row)=>
     <Identity {...common(row)} code={!layout.hidden.includes("code")}
       selected={manager.batch?picked.includes(row.id):last===row.id}/>}];
   if(!layout.hidden.includes("spec"))columns.push({key:"spec",label:"规格 / 材质",render:(_,r)=>
-    <span className="pc-spec" title={[r.p.specification,r.p.material,r.p.firstCategory].filter(Boolean).join(" · ")}>
-      {r.spec||r.p.material||"—"}{r.p.firstCategory&&<small>{r.firstCategory}</small>}
+    <span className="pc-spec" title={[r.spec,r.p.material,r.p.firstCategory].filter(Boolean).join(" · ")}>
+      {r.spec.replace(/(\d) × (?=\d)/g,"$1×")||r.p.material||"—"}{r.p.firstCategory&&<small>{r.firstCategory}</small>}
     </span>});
   if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:costLabel(kind),numeric:true,render:(_,r)=>
     <><small className="pc-money-caption">{costLabel(kind)}</small>{rate(r,"cost")}</>});
   if(!hidden&&!layout.hidden.includes("face"))columns.push({key:"face",label:"面价",numeric:true,render:(_,r)=>
     <><small className="pc-money-caption">面价</small>{rate(r,"faces")}</>});
-  function badge(p:PriceRecord,clickable:boolean){
+  function badge(row:Entry){
+    const p=row.p;
     const value=verdicts.get(p.id)!;
     if(!manage||layout.hidden.includes("assembly"))return null;
     if(failed)return <button className="ae-retry" type="button" onClick={reload}>重新读取</button>;
@@ -176,12 +189,12 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     const matched=value.scopes.length>0;
     const content=<>{matched?<CircleCheck size={14}/>:<i/>}{value.label}</>;
     const hint=matched?value.scopes.map(v=>labels[v]).join("、"):book.directory.adaptations?.[p.id]?.available?.length?"预览并匹配":"查看未匹配原因";
-    return clickable&&!manager.batch?<button type="button" className="pc-fit-state" data-match={matched} data-match-item={p.id}
-      aria-label={value.label+" · "+p.name} title={hint}
-      onClick={e=>{e.stopPropagation();mark(p.id);manager.review(p.id);}}>{content}</button>:
+    return !manager.batch?<button type="button" className="pc-fit-state" data-match={matched} data-match-item={p.id}
+      aria-label={value.label+" · "+row.name} title={row.group?.paired?"分别查看铰链侧和锁侧的装配状态":hint}
+      onClick={e=>{e.stopPropagation();if(row.group?.paired)open(p,e.currentTarget);else{mark(p.id);manager.review(p.id);}}}>{content}</button>:
       <span className="pc-fit-state" data-match={matched}>{content}</span>;
   }
-  if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:"装配状态",render:(_,r)=>badge(r.p,true)});
+  if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:"装配状态",render:(_,r)=>badge(r)});
   columns.push(
     {key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)} trial={trialText(r.p)}/>},
     {key:"config",label:"配置属性",render:(_,r)=><Rule {...common(r)}/>},
@@ -190,7 +203,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   return <section className="price-catalog pc-library" aria-label={priceLabels[kind]}>
     {toolbarHost&&createPortal(<CatalogTools {...controls}/>,toolbarHost)}
     <Filters {...controls}/>
-    {manager.tools(rows)}
+    {manager.tools(actionRows)}
     <div className="pc-content" data-fold={layout.collapsed||undefined}>
       {!layout.collapsed&&<Categories {...controls}/>}
       <div className="pc-results">
@@ -203,10 +216,10 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
             top={memory.current.scope===scope?memory.current.top:0} onScroll={top=>{memory.current.top=top;}}
             onOpen={(id,trigger)=>{
               const p=rows.find(v=>v.id===id);
-              if(p)manager.batch?manager.toggle(id):open(p,trigger);
+              if(p)manager.batch&&actionRows.includes(p)?manager.toggle(id):open(p,trigger);
             }}/>:
           <div className="pc-scroll" ref={grid}><div className="price-grid" aria-label={priceLabels[kind]}>
-            {ordered.map(r=><GridCard key={r.id} {...common(r)} trial={trialText(r.p)} evidence={badge(r.p,true)}
+            {ordered.map(r=><GridCard key={r.id} {...common(r)} trial={trialText(r.p)} evidence={badge(r)}
               rate={rate(r,"cost")} face={rate(r,"faces")}/>)}
           </div></div>}
       </div>

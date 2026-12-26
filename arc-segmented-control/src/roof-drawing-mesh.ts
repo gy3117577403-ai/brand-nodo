@@ -1,6 +1,7 @@
 import * as T from "three";
 import {postDrawing} from "./inner-post-rule";
 import {innerFace} from "./inner-door-geometry";
+import {innerPanelStock} from "./inner-panel-preview";
 import type {CabinetMesh} from "./engineering-board-geometry";
 import type {Mount,Spec} from "./fitting-layout";
 import type {OutfitPart} from "./outfit-layout";
@@ -22,14 +23,17 @@ export function drawingPreview(source:CabinetMesh):CabinetMesh{
   // four returns. The configuration preview starts with an uncut face.
   if(key==="c73083b864efe74c1700695536e7e35d20bc1a79d4ee2ce48a7c0d98e2f344c6"&&
       source.parts.length===5&&source.parts.every((p,i)=>p.id==="inner-"+(i+1))){
-    const face=innerFace(540,740,1.5,"left"),position=face.getAttribute("position");
+    const {width,height,gauge}=innerPanelStock;
+    const face=innerFace(width,height,gauge,"left"),position=face.getAttribute("position");
     const vertices:XYZ[]=[],triangles:XYZ[]=[];
     for(let i=0;i<position.count;i++){
       vertices.push([position.getX(i),position.getY(i),position.getZ(i)]);
       if(i%3===2)triangles.push([i-2,i-1,i]);
     }
     face.dispose();
-    return {...source,parts:[{...source.parts[0],vertices,triangles},...source.parts.slice(1)]};
+    // The catalogue's geometry inspector must not report the four-window volume.
+    const panel={...source.parts[0],vertices,triangles,volume:width*height*gauge};
+    return {...source,parts:[panel,...source.parts.slice(1)]};
   }
   const name=originals.get(key);
   if(!name)return postDrawing(source);
