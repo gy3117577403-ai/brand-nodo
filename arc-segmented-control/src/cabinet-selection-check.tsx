@@ -10,7 +10,9 @@ import type {Sheet} from "./bom-data";
 import {previewAssembly, type CabinetDraft} from "./engineering-api";
 import {activeHoles} from "./hole-policy";
 import {locateOnly} from "./fastening-layout";
-import {loadPrices, materialRequest, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
+import {loadAssemblyPrices, loadPrices, materialRequest, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
+import {installedTrialIds} from "./door-lock-policy";
+import {isAE} from "./fitting-layout";
 import {requireRoofRule,roofScope} from "./cabinet-roof-choice";
 import {fittedRoofChange,readRoofRules,type RoofBook,type RoofRules,type RuleField} from "./cabinet-roof-rules";
 import {withPreference} from "./cabinet-choice-default";
@@ -115,6 +117,7 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
   const [error,fail]=useState("");
   const [attempt,setAttempt]=useState(0);
   const draft=source?.draft,model=draft?.model,roofMount=source?.roofMount;
+  const installed=JSON.stringify(installedTrialIds(draft?.parts));
   const retry=()=>setAttempt(n=>n+1);
   useEffect(()=>{
     if(!model)return;
@@ -122,7 +125,9 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
     window.addEventListener(materialsChanged,retry);
     fail("");
     const load=async(kind:ModelKind)=>{
-      const [all,scoped]=await Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,{model},signal)]);
+      const [all,scoped]=await Promise.all([
+        isAE(model)?loadAssemblyPrices(kind,signal,JSON.parse(installed)):loadPrices(kind,undefined,signal),
+        loadPrices(kind,{model},signal)]);
       return {info:all.materialCatalog,records:scopedRecords(all.items,scoped.items)};
     };
     Promise.all([load("accessory"),load("auxiliary"),loadAdaptations(signal)])
@@ -134,7 +139,7 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
           records:[...made.records,...bought.records]});
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
     return ()=>{ac.abort();window.removeEventListener(materialsChanged,retry);};
-  },[model,attempt]);
+  },[model,attempt,installed]);
   const entries=useMemo(()=>{
     if(!draft||!catalog||catalog.model!==draft.model||!sheet||sheet.spec.model!==draft.model)return [];
     const rules=roofMount?catalog.registry:undefined;
@@ -144,7 +149,7 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
   const lockVariants=useMemo(()=>{
     if(!model||!sheet?.structurePlan||sheet.spec.model!==model||catalog?.model!==model||!catalog.registry)return [];
     const scope=model==="AE-101"?model+":"+draft?.doorHinge:model;
-    return lockOptions(sheet,replacementChoices(catalog.records,scope,catalog.registry),true);
+    return lockOptions(sheet,replacementChoices(catalog.records,scope,catalog.registry));
   },[catalog,sheet,model,draft?.doorHinge]);
   return {entries,lockVariants,records:catalog?.model===model?catalog?.records:undefined,error,retry,loading:!!model&&!error&&(catalog?.model!==model||!sheet)};
 }
@@ -170,7 +175,9 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     // in the full catalog, but only offer a real candidate returned for this project.
     const scope={model:d.model};
     const other=kind==="auxiliary"?"accessory":"auxiliary";
-    Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),loadPrices(other,purchase&&d.model==="AE-202"?undefined:scope,signal),
+    const ae=isAE(d.model),installed=installedTrialIds(d.parts);
+    Promise.all([ae?loadAssemblyPrices(kind,signal,installed):loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),
+      ae?loadAssemblyPrices(other,signal,installed,purchase&&d.model==="AE-202"?undefined:scope):loadPrices(other,scope,signal),
       preview?previewAssembly(project,preview,signal):undefined,
       (roofMount||d.model==="AE-101"||d.model==="AE-202")?loadAdaptations(signal):undefined])
       .then(([all,scoped,related,sheet,registry])=>{
@@ -232,12 +239,6 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
       if(!tubeOver || warning!==hinges.issue)problems.add(warning);
     }
     if(sheet.hingePlan?.issue&&!tubeOver)problems.add(sheet.hingePlan.issue);
-    if(p.fitting?.trialLock){
-      if(plan.mounts.some(m=>m.material.id!==p.id&&(m.profile==="lock"||m.direction)))
-        problems.add("原锁或配套锁杆仍在柜内，请重新核对换装。");
-      if(after.model==="AE-101"&&after.doorHinge==="left"&&p.fitting.trialLock!=="MS705-1")
-        advice.add("当前锁舌朝左，左开门需核对锁舌换向。");
-    }
     if(isLock(p.code)){
       if(p.code==="30102000002"&&after.model==="AE-202")
         advice.add("右主动门锁舌搭接逐把待核，未确认不开孔。");

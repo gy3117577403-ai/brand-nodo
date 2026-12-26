@@ -5,6 +5,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { materialRequest, type MaterialCatalog, type PriceRecord } from "./price-library-api";
 import { errorText } from "./standard-config";
 import { useParts } from "./standard-rules";
+import { installedTrialIds } from "./door-lock-policy";
 import { freshDraft, type Draft, type Plan, type Page, type Panel, type PreviewStart, type Sheet, type Step, type Version } from "./bom-data";
 import {crossSteps} from "./crossbar-layout";
 import type {ApplyCross} from "./crossbar-studio";
@@ -33,12 +34,12 @@ const tabs = {actual:"实际配置",assembly:"三维装配",bom:"BOM 清单",log
 type Exit = "new"|"close"|Version;
 
 export function BomStudio({info,scope,initial,close,link,trial}:Props) {
-  const {items:library,error:loadError}=useParts(!link);
-  const items=link?.items||library;
   const [draft,setDraft]=useState<Draft>(()=>link ? {document:link.sheet.document,revision:link.sheet.revision,
     title:link.sheet.title,units:link.sheet.units,spec:link.sheet.spec,steps:link.plan.steps,template:link.plan.template}
     :trial??freshDraft(info,scope,initial));
   const [sheet,setSheet]=useState<Sheet|undefined>(link?.sheet);
+  const {items:library,error:loadError}=useParts(!link,isAE(draft.spec.model),installedTrialIds(sheet?.rows));
+  const items=link?.items||library;
   const compute=(v:Draft,signal?:AbortSignal)=>link?link.compute({steps:v.steps,template:v.template},signal)
     :materialRequest<Sheet>("bom",v,signal);
   const [proposal,compare]=useState<{next:Draft;result:Sheet;label:string;original:boolean;swap?:boolean}>();

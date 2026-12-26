@@ -2,7 +2,7 @@ import {useWork} from "./ae-workflow";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {AlertTriangle,ArrowRight,Box,CheckCircle2,ChevronRight,Download,Focus,RotateCcw,ScanLine} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
-import {materialRequest,loadPrices,modelKinds,type PriceRecord} from "./price-library-api";
+import {materialRequest,loadAssemblyPrices,modelKinds,type PriceRecord} from "./price-library-api";
 import {CabinetBar,Switch,Value} from "./fitting-controls";
 import {outline} from "./cut-audit";
 import {FittingStage,type Spotlight} from "./fitting-stage";
@@ -16,7 +16,7 @@ import {defaultFixing} from "./fixing-layout";
 import {coreDefault} from "./structure-layout";
 import {cross} from "./crossbar-layout";
 import {defaultSettings} from "./control-layout";
-import {defaults,stock,drawings} from "./panel-layout";
+import {defaults,stock} from "./panel-layout";
 import {swing as fullSwing} from "./lock-motion";
 import {previewLimit} from "./hinge-layout";
 import {inspectCabinet,kinds,assemblyReviewCSV,reviewCSV,type Operation,type Note,type Board} from "./cabinet-review";
@@ -39,11 +39,11 @@ function trial(s:Spec,records:PriceRecord[],demo:boolean):Draft{
   if(demo){
     const panel=records.find(m=>m.code===cross.panel&&m.version===1&&m.modelCode===cross.panel);
     if(!panel)throw new Error("未匹配 1U 图纸模型，可切换到标配。");
-    const lock={...stock(s,"MS830"),drive:{...drawings.transmission}};
+    const lock={...stock(s,"MS821"),followAssembly:true};
     const fixing={...defaultFixing,crossbars:{[cross.panel]:[{lift:0,offset:0,support:32}]},
       structure:{...coreDefault,controls:defaultSettings(s,true),panels:{...defaults,lock}}};
     steps.push({type:"add",id:panel.id,qty:1,spec,units:1,reason:"试装 1U 面板"},
-      {type:"linkage",id:model,spec,units:1,settings:{...defaultLink,fixing},panelLock:true,reason:"试装门控与 MS830 传动"});
+      {type:"linkage",id:model,spec,units:1,settings:{...defaultLink,fixing},panelLock:true,reason:"试装门控与 MS821 锁杆"});
   }
   return {document:crypto.randomUUID(),revision:0,title:demo?trialTitle:"",spec,units:1,steps};
 }
@@ -80,7 +80,7 @@ function useReferences(active:boolean){
     if(!active)return;
     const controller=new AbortController();
     const keys=new Set<string>(choices.flatMap(q=>[q[0],q[2]]));
-    Promise.all(modelKinds.map(k=>loadPrices(k,undefined,controller.signal))).then(data=>{
+    Promise.all(modelKinds.map(k=>loadAssemblyPrices(k,controller.signal))).then(data=>{
       if(controller.signal.aborted)return;
       const found=new Map<string,PriceRecord>();
       for(const m of data.flatMap(q=>q.items))if(keys.has(m.code)&&m.version===1&&m.meshUrl&&

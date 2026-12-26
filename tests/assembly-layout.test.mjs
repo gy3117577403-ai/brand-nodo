@@ -108,16 +108,16 @@ test("Lock picker matches AE family, door hand, cabinet range and material witho
   const stainless={...small,targets:["AE-101"],id:"inox",modelCode:"JN-MS813-STAINLESS"};
   const catalog=[zinc,plastic,stainless];
   const list=(s,items=catalog)=>lockOptions(sheet([],{material:"steel",...s}),items).map(o=>o.value);
-  const trial=["MS705","MS713-C","MS830","stock","none"];
-  assert.deepEqual(list(spec),["MS813","MS813-pair",...trial]);
-  assert.deepEqual(list(double),["MS813-pair","MS821",...trial]);
-  assert.deepEqual(list({...double,material:"stainless"}),trial);
-  assert.deepEqual(list({...spec,material:"stainless"}),["MS813","MS813-pair",...trial]);
+  const actions=["stock","none"];
+  assert.deepEqual(list(spec),["MS813","MS813-pair",...actions]);
+  assert.deepEqual(list(double),["MS813-pair","MS821",...actions]);
+  assert.deepEqual(list({...double,material:"stainless"}),actions);
+  assert.deepEqual(list({...spec,material:"stainless"}),["MS813","MS813-pair",...actions]);
   assert.deepEqual(list({...spec,model:"other"}),[]);
   const rules={...zinc.fitting.rules,"AE-101:left":{...initialRule("lock"),maxHeight:800}};
   const restricted={...zinc,fitting:{...zinc.fitting,rules}};
   assert.equal(list({...spec,hinge:"left"},[restricted])[0],"MS813");
-  assert.deepEqual(list({...spec,height:801,hinge:"left"},[restricted]),trial);
+  assert.deepEqual(list({...spec,height:801,hinge:"left"},[restricted]),actions);
   assert.equal(list({...spec,height:801},[restricted])[0],"MS813");
 });
 test("Lock picker excludes duplicates, reference models, inactive rules and mismatched article identities",()=>{
@@ -133,18 +133,18 @@ test("Lock picker excludes duplicates, reference models, inactive rules and mism
 });
 test("Lock picker searches only eligible options and keeps a long directory bounded",()=>{
   const choices=lockOptions(sheet([],{material:"steel"}),[{...small,name:"小方锁",targets:["AE"]}]);
-  const find=(q,f="all")=>lockDirectory(choices,q,f).rows.map(v=>v.value);
+  const find=q=>lockDirectory(choices,q).map(v=>v.value);
   assert.deepEqual(find("小方锁 双锁"),["MS813-pair"]);
-  assert.deepEqual(find(small.code,"catalog"),["MS813","MS813-pair"]);
-  assert.deepEqual(find("ms713c","drawing"),["MS713-C"]);
+  assert.deepEqual(find(small.code),["MS813","MS813-pair"]);
+  assert.deepEqual(find("ms713c"),[]);
   assert.deepEqual(find("ms821"),[]);
-  assert.deepEqual(lockDirectory(choices,"","all").counts,{all:5,catalog:2,drawing:3});
+  assert.deepEqual(find(""),["MS813","MS813-pair"]);
   const sample=Array.from({length:1000},(_,i)=>({...choices[0],label:"样例"+i,value:String(i)}));
-  const {rows}=lockDirectory(sample,"样例","catalog");
+  const rows=lockDirectory(sample,"样例");
   const {indices}=lockWindow(rows.length,0,320,true,999);
   assert.ok(indices.length<20);
   assert.equal(rows[indices.at(-1)].value,"999");
-  assert.equal(lockDirectory(sample,"样例999","all").rows.length,1);
+  assert.equal(lockDirectory(sample,"样例999").length,1);
 });
 test("Lock picker reads the effective BOM for stock, double, drawing and no-lock previews",()=>{
   assert.equal(installedLock(sheet([[small,1,1],[big]])).kind,"MS821");

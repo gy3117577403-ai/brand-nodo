@@ -92,7 +92,7 @@ export function FitStudio({ toBom, start, preferLock, close, cabinet, context, s
   const [error,setError] = useState("");
   const [discard,setDiscard] = useState(false);
   const pane = useRef<HTMLDivElement>(null);
-  const {records,status,setRecords} = useFittingData(items ? context ?? { model:spec.model } : undefined);
+  const {records,status,setRecords} = useFittingData(items ? {model:spec.model,...context} : undefined,true,"picker",items);
   useEffect(()=>{
     const m=editing&&records.find(v=>v.id===start);
     if(m&&crossModel(m))setCross({start:m});
@@ -321,7 +321,7 @@ export function LiveTrial({items,source,cabinet,fallback,id,select,edit}:{
   id:string;select:(id:string)=>void;edit:(id:string)=>void;
 }) {
   const spec = getSpec(source);
-  const {records} = useFittingData({model:spec.model});
+  const {records} = useFittingData({model:spec.model},true,"picker",items);
   const {mounts,assets,failure} = useTrial(spec,records,items);
   const [open,setOpen] = useState<boolean>();
   const selected = mounts.find(m=>m.id===id)??mounts[0];

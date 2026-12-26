@@ -7,10 +7,12 @@ import ae_lockcuts
 import ae_hinges
 import ae_fixings
 import ae_panels
+import ae_sales
 import engineering_choices as choices
 import material_bom as bom
 import material_catalog
 import material_standards as rules
+import price_library
 from workspace_common import encoded, need, string, uid
 
 
@@ -201,6 +203,7 @@ def compute(db, company, qid, line, fields, plan):
         moves = reconcile(roots(build([])), [], selected(fields), "从原选型带入")
         commands = moves + commands
     result = build(commands)
+    ae_sales.check_locks(result, prior)
     if source:
         result["template"] = dict(document=base["document"], revision=base["revision"], title=base["title"])
         if prior:
@@ -214,6 +217,8 @@ def bind(db, company, qid, line, fields, data, now, *, confirm):
     """Ignore any posted sheet, money, rule metadata or headers. Keep an unchanged saved version frozen."""
     previous = line["fields"].get("materialBom")
     plan = data.get("bomPlan")
+    if not previous and any(fields.get(k) != line["fields"].get(k) for k in ("model", "series", "quantity")):
+        check_new_use(fields)
     if not ae(fields):
         need(not previous or data.get("detachBom") is True,
              "柜型已变更，请先确认解除原 AE 清单关联。")
@@ -250,7 +255,6 @@ def preview(db, company, qid, line, fields, data):
     if data.get("options"):
         info = material_catalog.catalog(db, company)
         options = []
-        import ae_sales
         inventory = rules.inventory(db, company)
         book = ae_sales.catalogue(db, company)
         if book:
@@ -259,7 +263,7 @@ def preview(db, company, qid, line, fields, data):
             ae_sales.selection(inventory, db, company, spec, book, lift)
         chosen = {r["id"] for r in result["sheet"]["rows"]}
         for item in inventory.values():
-            if item.get("aePick") is False and item["id"] not in chosen:
+            if rules.unapproved_lock(item) or (item.get("aePick") is False and item["id"] not in chosen):
                 continue
             if rules.available(item, fields["model"], info):
                 record = {k: item[k] for k in ("id", "name", "code", "kind", "unit", "measure", "specification",
@@ -277,7 +281,17 @@ def preview(db, company, qid, line, fields, data):
     return result
 
 
+def check_new_use(fields):
+    """Copy and submission create new work even if the source snapshot is unchanged."""
+    if fields.get("kind") != "cabinet" or not price_library.ae_picking(fields):
+        return
+    if sheet := fields.get("materialBom"):
+        ae_sales.check_locks(sheet, None)
+    need(not any(rules.unapproved_lock(part) for part in selected(fields)), rules.LOCK_SELECTION_ERROR, 409)
+
+
 def require_handoff(fields):
+    check_new_use(fields)
     if fields.get("bomEnabled"):
         need(fields.get("materialBom") and not fields["materialBom"]["warnings"],
              "请先在报价选型中应用并确认物料 BOM。", 409)

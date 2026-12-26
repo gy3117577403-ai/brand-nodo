@@ -8,6 +8,9 @@ const hooks=registerHooks({resolve(name,ctx,next){
 const {cabinetEntries,inPickPage,initialUnits}=await import("../arc-segmented-control/src/cabinet-selection.ts");
 const {purchasePatch,purchaseLimits,lockVariantPatch}=await import("../arc-segmented-control/src/purchase-selection.ts");
 const {installedLock,lockOptions,matchingLock,lockSelectOptions}=await import("../arc-segmented-control/src/assembly-locks.ts");
+const {candidate}=await import("../arc-segmented-control/src/bom-data.ts");
+const {stockRecovery}=await import("../arc-segmented-control/src/assembly-relations.ts");
+const {installedTrialIds}=await import("../arc-segmented-control/src/door-lock-policy.ts");
 hooks.deregister();
 
 const models=["AE-101","AE-202"];
@@ -47,27 +50,30 @@ test("外门锁按实际数量及试装件回显，换型、取消和恢复只�
   const trials=["MS705-1","MS830"].map(trialLock=>make("JN-"+trialLock+"-STEEL",{
     fitting:{...small.fitting,trialLock}
   }));
-  const choices=lockOptions(sheet,[small,large,...trials],true);
+  const choices=lockOptions(sheet,[small,large,...trials]);
   const select=value=>choices.find(v=>v.value===value);
   const active=()=>matchingLock(installedLock(sheet),choices);
   assert.equal(active().value,"MS813");
-  assert.deepEqual(lockSelectOptions(choices).slice(0,3).map(o=>o.label),["MS813 小方锁","MS813 双锁","MS821 大锁"]);
+  assert.deepEqual(lockSelectOptions(choices).map(o=>o.label),["MS813 小方锁","MS813 双锁","MS821 大锁","恢复随规格选锁","本柜不装锁"]);
   sheet.rows=[base(small,2)];
   assert.equal(active().value,"MS813-pair");
   const patch=choice=>lockVariantPatch(d,sheet,choice);
   assert.equal(patch(active()).fixingSettings.structure.panels.lock.count,2);
   assert.equal(patch(select("MS813")).fixingSettings.structure.panels.lock.count,1);
   assert.equal(patch(select("MS821")).fixingSettings.structure.panels.lock.kind,"MS821");
-  Object.assign(d,patch(select(trials[1].id)));
+  for(const kind of ["trial","MS705","MS713-C","MS830"])assert.throws(()=>patch({kind,article:trials[1]}),/尚未确认/);
+  assert.throws(()=>patch({...select("MS821"),article:trials[1]}),/尚未确认/);
+  d.parts.push(trials[1]);
   sheet.rows=[base(trials[1])];
-  assert.equal(active().article.id,trials[1].id);
+  assert.equal(installedLock(sheet).kind,"trial");
+  assert.equal(active(),undefined);
   Object.assign(d,patch(select("none")));
   assert.equal(d.fixingSettings.structure.panels.lock.kind,"none");
   assert.deepEqual(d.parts,[roof]);
   sheet.rows=[];
   assert.equal(active().kind,"none");
   assert.equal(patch(select("stock")).fixingSettings.structure.panels.lock.kind,"stock");
-  const dual=lockOptions(example(true).sheet,[small,large],true);
+  const dual=lockOptions(example(true).sheet,[small,large]);
   assert.deepEqual(dual.filter(v=>v.kind==="MS813").map(v=>v.count),[2]);
 });
 
@@ -98,40 +104,51 @@ test("按分类图匹配采购件，排除自制件和未绑定、仅供参考�
   const earth=make("AE-REF-EARTH-200",{targets:[],meshUrl:null,name:"接地编织带 200 mm"});
   const seal=make("30215000004",{modelCode:"JN-AE-DOUBLE-SEAL",targets:["AE-202"],name:"AE 箱双门密封胶"});
   const all=items([earth,unbound,hinge,eye,ref,seal,roof]);
-  assert.deepEqual(all.map(e=>e.category),["吊装件","密封件","接地带","铰链","门限位器","门锁及锁杆"]);
-  assert.deepEqual(all.map(e=>e.state),["可试装","不适用","待配置","已装配","仅供参考","待配置"]);
+  assert.deepEqual(all.map(e=>e.category),["吊装件","密封件","接地带","铰链","门限位器"]);
+  assert.deepEqual(all.map(e=>e.state),["可试装","不适用","待配置","已装配","仅供参考"]);
   assert.match(all[2].reason,/三维模型/);
 });
 
-test("三柜型换用六款试装锁都清掉上一组，选回 MS813 按门板净高恢复两把",()=>{
+test("未知门锁和错误的型号绑定不能通过采购、非标 BOM 或恢复标配带入",()=>{
+  const {sheet,d,items}=example();
+  const legacy=make("JN-MS830-STEEL");
+  const unknown=[legacy,make("JN-MS999-STEEL"),make("other",{fitting:small.fitting}),
+    make("unknown",{standard:{rules:[{target:"AE",group:"门锁"}]}}),
+    {...large,modelCode:"JN-MS813-ZINC"},{...large,fitting:{...large.fitting,trialLock:"MS830"}}];
+  assert.deepEqual(installedTrialIds([small,legacy,large]),[legacy.id]);
+  assert.equal(candidate(large,sheet.spec,info),true);
+  for(const p of unknown){
+    assert.deepEqual(items([p]),[]);
+    assert.equal(candidate(p,sheet.spec,info),false);
+    const entry={id:p.id,code:p.code,type:"remove",slot:"manual",perUnit:1};
+    assert.equal(stockRecovery({...sheet,stockChoices:[entry],assemblyChanges:[entry]},d,p),undefined);
+  }
+});
+
+test("三种门向均不可新增六款试装锁，历史已装锁可换回 MS813 双锁",()=>{
   for(const direction of ["left","right","both"])for(const ss of [false,true]){
     const {sheet,d,items}=example(direction==="both");
-    const point=lock(false,ss),rod=lock(true,ss);
+    const point=lock(false,ss);
     d.doorHinge=direction==="both"?"":direction;
     sheet.spec.hinge=direction;
     if(ss){d.sheetStock.body.grade="SUS304";sheet.spec.material="stainless";}
     sheet.rows=[base(point,2)];
-    let previous;
+    const original=d.parts.slice();
     for(const kind of ["MS705-1","MS713-3A","MS830"]){
       const code="JN-"+kind+(ss?"-STAINLESS":"-STEEL");
       const trial=make(code,{modelCode:code,specification:point.specification,standard:point.standard,
         fitting:{...point.fitting,trialLock:kind}});
-      const [e]=items([trial]);
-      assert.equal(e.swap,true);
-      assert.match(e.reason,/不生成门板孔/);
-      d.parts.push(rod,make("30199000155"),make("30199000156"));
-      const patch=purchasePatch(d,sheet,e,1);
-      assert.deepEqual(patch.parts.filter(r=>r.kind==="auxiliary").map(r=>r.code),[code]);
-      assert.deepEqual(patch.lockRules,{});
-      Object.assign(d,patch);
+      assert.deepEqual(items([trial]),[]);
+      assert.deepEqual(items([trial],point.id),[]);
+      assert.throws(()=>purchasePatch(d,sheet,{p:trial,state:"可试装"},1),/尚未确认/);
+      d.parts=[...original,trial];
       sheet.rows=[base(trial)];
-      previous=trial;
+      const [back]=items([point]);
+      assert.equal(back.swap,true);
+      const restore=purchasePatch(d,sheet,back,initialUnits(point,d));
+      assert.deepEqual(restore.parts,original);
+      assert.equal(restore.fixingSettings.structure.panels.lock.count,2);
     }
-    const [back]=items([point]);
-    assert.equal(back.swap,true);
-    const restore=purchasePatch(d,sheet,back,initialUnits(point,d));
-    assert.equal(restore.parts.some(p=>p.id===previous.id),false);
-    assert.equal(restore.fixingSettings.structure.panels.lock.count,2);
   }
 });
 

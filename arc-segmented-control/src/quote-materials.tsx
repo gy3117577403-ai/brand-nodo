@@ -1,5 +1,7 @@
 import {isRoof,outfitCodes} from "./outfit-layout";
 import {initialCount} from "./fixing-layout";
+import {isAE} from "./fitting-layout";
+import {permitsLockSelection} from "./door-lock-policy";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, Plus, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
@@ -29,7 +31,9 @@ function MaterialChooser({ kind, initial, forCabinet, visible, context, productU
   visible: boolean; context?: ModelContext; productUnit: string; addLabel?: string;
   onAdd: (kind: ModelKind, part: PricePart, fitting:PriceRecord["fitting"], items:PriceRecord[]) => void; afterClose: () => void;
 }) {
-  const catalog = usePriceCatalog(kind, context ?? {});
+  const source = usePriceCatalog(kind, context ?? {});
+  const catalog = isAE(source.picking?.model??context?.model)
+    ? {...source,items:source.items.filter(permitsLockSelection)} : source;
   const [previewId, setPreview] = useState("");
   const [order, setOrder] = useState<string[]>([]);
   const [choice, setChoice] = useState<PriceRecord | PricePart | undefined>(initial);

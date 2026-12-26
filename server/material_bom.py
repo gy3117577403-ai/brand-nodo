@@ -211,8 +211,9 @@ def apply(edits, cmd, current, spec, info, items, prices):
                  "该物料已在清单中，请直接修改用量。")
             need(not any(e.get("target") == target for e in edits.values()), "该物料已有调整，请先恢复。")
         to = items[target]
-        if action in ("add", "replace"):
-            need(to.get("aePick", True), "此物料未匹配当前柜型或应由主件联动，请在装配规则库核对。")
+        if action in ("add", "replace") and "aePick" in to:
+            need(not standards.unapproved_lock(to), standards.LOCK_SELECTION_ERROR, 409)
+            need(to["aePick"], "此物料未匹配当前柜型或应由主件联动，请在装配规则库核对。")
         if action == "replace":
             need(target != origin, "改回原件请使用恢复操作。")
             label += " → " + to["name"]

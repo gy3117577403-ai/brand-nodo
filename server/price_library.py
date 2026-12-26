@@ -236,7 +236,16 @@ def maintenance_kinds(role, *, office, maintain):
     return MODEL_KINDS if role in EDITOR_ROLES and maintain else ()
 
 
-def directory(db, company, kind, role, root, covers, quote=None, line=None, *, office=False, maintain=False, picking=None):
+def ae_picking(fields):
+    if fields is None:
+        return False
+    model, series = (str(fields.get(k) or "").strip().upper() for k in ("model", "series"))
+    return (model in standards.AE["doors"] or model in ("AE_SINGLE", "AE_DOUBLE")
+            or series == "AE" or not (model or series))
+
+
+def directory(db, company, kind, role, root, covers, quote=None, line=None, *, office=False, maintain=False,
+              picking=None, assembly=False, assembly_items=()):
     need(kind in KINDS, "价格库分类无效。")
     scoped = bool(quote and line)
     if scoped:
@@ -244,6 +253,21 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
     else:
         need(can_open_library(role, office=office),
              "请从报价原单的「添加自制件」或「添加采购件」打开选料。", 403)
+    # A historical model can resolve its own pinned assets without requesting
+    # the entire management catalogue. Never mix this read with a picker.
+    if assembly_items:
+        need((scoped or picking is None) and not assembly and kind == "auxiliary"
+             and len(assembly_items) <= 300 and all(ITEM_KEY.fullmatch(key) for key in assembly_items),
+             "请从原有装配清单查询历史物料。")
+        if scoped:
+            # The handler already checked access to this quote. A pinned read
+            # must match its own saved line, never another line or a new pick.
+            saved = db.execute("SELECT fields FROM lines WHERE quote_id=? AND id=?", (quote, line)).fetchone()
+            fields = json.loads(saved["fields"]) if saved else {}
+            parts = (fields.get("catalogParts") or {}).get(kind, [])
+            rows = (fields.get("materialBom") or {}).get("rows", [])
+            pinned = {p["id"] for p in [*parts, *rows] if p.get("code") in material_catalog.fittings.TRIAL_LOCKS}
+            need(set(assembly_items) <= pinned, "只能查看本条报价中原有的门锁。", 403)
     scope = urlencode({"quote": quote, "line": line}) if scoped else ""
     editable = not scoped and kind in maintenance_kinds(role, office=office, maintain=maintain)
     view = scoped or can_preview_models(role, office=office)
@@ -252,7 +276,8 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
     )
     rows = [
         public_record(row, root=root, covers=covers, view=view, editable=editable, scope=scope)
-        for row in records if not scoped or json.loads(row["metadata"])["selectable"]
+        for row in records if (not assembly_items or row["id"] in assembly_items)
+        and (not scoped or json.loads(row["metadata"])["selectable"])
     ]
     management = {}
     if kind in MODEL_KINDS:
@@ -274,6 +299,13 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
             for item in rows:
                 if item["id"] in inventory:
                     item["standard"] = inventory[item["id"]]["standard"]
+        # An assembly may need the full stock rules, but must not download trial locks.
+        # The material library still supports reviewing individual source models.
+        if scoped and assembly_items:
+            rows = [row for row in rows if row["code"] in material_catalog.fittings.TRIAL_LOCKS]
+        elif assembly or ae_picking(ctx):
+            rows = [row for row in rows if not standards.unapproved_lock(row)]
+        if not ctx:
             info["relations"] = {row["id"]: relations[row["id"]] for row in rows if row["id"] in relations}
         if ctx and not manager:
             rows = [row for row in rows if row["applicable"]]
@@ -519,6 +551,7 @@ def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False):
         return saved
     need(isinstance(raw, dict) and set(raw) <= set(MODEL_KINDS), "选料分组无效。")
     result = {}
+    ae = ae_picking(cabinet)
     seen = set()
     checking = []
     for kind in MODEL_KINDS:
@@ -534,8 +567,10 @@ def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False):
                  type(revision) is int and revision > 0, "选料标识无效或重复。")
             seen.add(key)
             existing = previous.get(key)
-            if existing and existing["revision"] == revision:
+            retained = existing and existing["revision"] == revision
+            if retained:
                 selected = existing.copy()
+                meta = existing
             else:
                 row = find(db, company, key)
                 meta = json.loads(row["metadata"])
@@ -550,7 +585,9 @@ def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False):
                  (selected["measure"] == "metre" or Decimal(quantity) % 1 == 0),
                  "每台用量须大于零且不超过 10000，按米最多三位小数，其余单位为整数。")
             selected["perUnit"] = float(quantity) if selected["measure"] == "metre" else int(Decimal(quantity))
-            if confirm or not existing or existing["revision"] != revision:
+            if ae and (not retained or selected["perUnit"] != existing["perUnit"]):
+                need(not standards.unapproved_lock(meta), standards.LOCK_SELECTION_ERROR, 409)
+            if confirm or not retained:
                 checking.append(selected)
             group.append(selected)
         result[kind] = group

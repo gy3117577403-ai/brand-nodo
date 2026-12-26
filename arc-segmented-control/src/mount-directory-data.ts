@@ -1,5 +1,6 @@
 import {refreshSnapshot} from "./workspace-snapshot";
 import {materialsChanged} from "./material-events";
+import {permitsLockSelection} from "./door-lock-policy";
 import {confirmed,proofLabels,statusFor} from "./assembly-evidence";
 import {assemblyIndex,childItem,type Child} from "./welded-assemblies";
 import {useEffect, useMemo, useState} from "react";
@@ -126,7 +127,7 @@ export const loadAdaptations=(signal:AbortSignal)=>refreshSnapshot("engineering-
 // Both the structure panel and the assembly list offer only independent,
 // adapted replacements. Keep the full catalogue for geometry and fit checks.
 export function replacementChoices(records:PriceRecord[],scope:string,book?:Directory){
-  return !scope?records:!book?[]:records.filter(p=>adapted(book,p,scope)&&!book.adaptations![p.id].linked);
+  return !scope?records:!book?[]:records.filter(p=>permitsLockSelection(p)&&adapted(book,p,scope)&&!book.adaptations![p.id].linked);
 }
 
 export function useReplacementChoices(records:PriceRecord[],scope:string){

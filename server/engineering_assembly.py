@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import price_library
 import material_fittings
+import material_standards as standards
 from engineering_handoff import configuration_packet
 from workspace_common import need
 
@@ -14,6 +15,55 @@ A3_MODEL = "jn-att-010-v1"
 A3_INSTANCE = "a1n1"
 A3_DIGEST = "463081a78537e88c74bf93fbe20cd7d462ce1793738217518d081560c7990731"
 PART_FIELDS = ("id", "name", "code", "specification", "version", "unit", "perUnit")
+
+
+def check_lock_selection(db, company, draft, previous):
+    """An existing trial may stay in its original cabinet, never act as a new choice."""
+    def scope(value):
+        model = value.get("model")
+        if not model and value.get("parameters"):
+            model = "AE-101" if value["parameters"]["configuration"]["kind"] == "single" else "AE-202"
+        body = value.get("sheetStock", {}).get("body", {})
+        return model, value.get("doorHinge", ""), body.get("category") == "stainless"
+
+    def panel_lock(value):
+        structure = (value.get("fixingSettings") or {}).get("structure") or {}
+        return structure.get("panels", {}).get("lock", {})
+
+    def occupied(value):
+        seats = {}
+        for p in value.get("parts", value.get("assembly", ())):
+            version = p.get("version")
+            if type(version) is not int and version is not None:
+                version = object()  # Never inherit an incomplete catalogue edition.
+            seat = ("part", p["kind"], version, p["id"])
+            seats[seat] = seats.get(seat, 0) + p["perUnit"]
+        for op in (value.get("assemblyOptions") or {}).get("actions", ()):
+            if op["type"] in ("replace", "quantity"):
+                seats[op["type"], op["id"], op.get("target", op["id"])] = op["qty"]
+        return seats
+
+    if scope(previous) != scope(draft):
+        previous = {}
+    lock = panel_lock(draft)
+    need(standards.approved_lock_mode(lock.get("kind")) or lock == panel_lock(previous),
+         standards.LOCK_SELECTION_ERROR, 409)
+    old = occupied(previous)
+    added = {key[-1] for key, n in occupied(draft).items() if n > old.get(key, 0)}
+    if not added:
+        return
+    # Resolve IDs on the server even for autosave. The submitted name, code and
+    # the fact that a fitting has a match are not proof of lock approval.
+    placeholders = ",".join("?" for _ in added)
+    for raw, rule in db.execute(f"""
+            SELECT p.metadata, (SELECT f.definition FROM material_fitting_rules f
+                WHERE f.company=p.company AND f.item=p.id
+                AND f.version=json_extract(p.metadata,'$.version') ORDER BY revision DESC LIMIT 1)
+            FROM price_catalog p WHERE p.company=? AND p.id IN ({placeholders})""", (company, *added)):
+        item = json.loads(raw)
+        if rule:
+            item["fitting"] = json.loads(rule)
+        need(not standards.unapproved_lock(item), standards.LOCK_SELECTION_ERROR, 409)
 
 
 def source_parts(db, task):

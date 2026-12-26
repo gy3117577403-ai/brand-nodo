@@ -44,11 +44,14 @@ async page => {
   }
   await lockType.press("Enter");
   await page.getByRole("option", { name: "MS821 大锁", exact: true }).waitFor();
+  const offered=await page.getByRole("option").allTextContents();
+  assert(offered.every(name=>["MS813 小方锁","MS813 双锁","MS821 大锁","恢复随规格选锁","本柜不装锁"].includes(name.trim())),
+    "门锁只提供已确认的 MS813、MS821 及恢复和取消操作");
   assert(await page.getByRole("option", { name: "MS813 小方锁", exact: true }).count() === Number(caption.includes("AE-101")),
     "双开柜不提供单锁");
   await page.keyboard.press("Escape");
   assert(await fittedLock.isChecked() && /MS813 双锁/.test(await lockType.innerText()), "退出下拉保留原锁");
-  for (const term of ["30199000155", "30199000156", "弯角件", "发泡密封条"]) {
+  for (const term of ["MS705","MS713","MS830","30199000155", "30199000156", "弯角件", "发泡密封条"]) {
     await search.fill(term);
     await side.getByText("没有匹配的零件").waitFor();
   }

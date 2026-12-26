@@ -8,11 +8,10 @@ import {defaultFixing} from "./fixing-layout";
 import {editConflict} from "./assembly-guard";
 import {setBraces,toggleFoam} from "./assembly-relations";
 import {lockVariantPatch} from "./purchase-selection";
-import {trialId} from "./fitting-layout";
-import {isDrawingLock,type LockOption} from "./assembly-locks";
+import type {LockOption} from "./assembly-locks";
 import {LockPicker,lockSummary} from "./assembly-lock-picker";
 import type {BomRow,Sheet} from "./bom-data";
-import {difference,editRow,isLock,lockLabel,lockMode,lockPatch,restoreRow,
+import {difference,editRow,isLock,lockLabel,lockPatch,restoreRow,
   type Removal,type CabinetEditor} from "./assembly-choices";
 import type {PriceRecord} from "./price-library-api";
 
@@ -149,7 +148,6 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
         {type==="reset"&&<p>按当前规格重算标配，清除手动选配与装配定位，包括自定义门板和进线设置。保留板材和手动孔。</p>}
         {(type==="lock"||removal||type==="stock")&&Object.keys(d.lockRules??{}).length>0&&<p>换型会按新锁重算位置和自动孔。请重新核对原来的手动定位。</p>}
         <div className="asm-impact" role="status">
-          {variant&&isDrawingLock(variant.kind)&&<p>配套件待核价，加工前需核对图纸孔组。</p>}
           {type==="lock"&&after?.spec.model==="AE-202"&&after.lockPlan?.some(l=>l.kind==="MS813")&&!risk&&
             <p>小方锁装在右侧主动门，开孔前需逐把核对锁舌搭接。</p>}
           {problem?<p className="mat-warning">{problem}</p>:!patch?type==="quantity"?"请输入大于零的用量":type==="lock"?"选择锁型可预览装配与开孔变化，应用后才会修改本柜。":"选择后预览本柜变化":
@@ -174,10 +172,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
             select("");
           }else if(action.type==="stay")select(controlId({item:"stop",index:action.index,end:action.end}));
           else if(type==="reset")select("");
-          else if(type==="lock"||type==="stock"){
-            const kind=lockMode(after);
-            select(variant?.kind==="trial"&&variant.article?trialId(variant.article.id,0):isDrawingLock(kind)?"diagram":after.lockPlan?.[0]?.id??"");
-          }
+          else if(type==="lock"||type==="stock")select(after.lockPlan?.[0]?.id??"");
           editor.apply(patch);close();
         }}>
           {deleting?"确认删除":type==="reset"||type==="brace"||type==="restore"||type==="stock"||type==="stay"?"确认恢复":"应用到本柜"}
