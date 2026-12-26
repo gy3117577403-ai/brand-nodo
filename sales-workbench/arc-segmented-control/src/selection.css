@@ -89,15 +89,19 @@
   display: grid;
 }
 .sel-viewer {
-  grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
 }
 .sel-product-workspace[data-fixed-drawing] {
-  /* Match the existing drawing pane with the selection tab open. */
-  block-size: 953px;
+  block-size: clamp(490px, calc(100dvh - 224px), 1100px);
 }
 @media (max-width: 1000px) {
   .sel-viewer[data-has-drawing] {
-    block-size: calc(min(55dvh, 520px) + 160px);
+    block-size: calc(min(55dvh, 520px) + 50px);
+  }
+}
+@media (max-width: 520px) {
+  .sel-viewer[data-has-drawing] {
+    block-size: clamp(300px, 49dvh, 470px);
   }
 }
 .sel-form-pane {
@@ -124,7 +128,7 @@
   margin-left: 2px;
 }
 .sel-filebar {
-  padding: 0 clamp(14px, 1.7vw, 28px) 12px;
+  padding: 9px 12px;
   gap: 10px;
   justify-content: space-between;
 }
@@ -134,6 +138,9 @@
   gap: 9px;
   min-width: 0;
 }
+.sel-filename > svg { flex: none; color: var(--operation-ink); }
+.sel-filename > a { display: flex; min-width: 0; color: inherit; text-decoration: none; }
+.sel-filename > a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .sel-filename strong,
 .sel-filename select {
   overflow: hidden;

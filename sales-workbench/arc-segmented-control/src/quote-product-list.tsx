@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { statusNames, type SelectionLine, type Specs } from "./selection-api";
+import { QuoteProductMenu, type ProductActions } from "./quote-product-menu";
 
 export const progressText = { idle: "待配置", editing: "配置中", confirmed: "已确认", error: "保存异常" };
 export type ProductProgress = keyof typeof progressText;
@@ -9,7 +10,8 @@ type Props = {
   lines: SelectionLine[];
   selected: string;
   disabled: boolean;
-  editable: boolean;
+  actions?: ProductActions;
+  editor: (item: SelectionLine) => ReactNode;
   progress: (line: SelectionLine) => ProductProgress;
   drafts: Record<string, {fields: Specs}>;
   onSelect: (key: string) => void;
@@ -20,7 +22,7 @@ type Placement = { key: string; index: number };
 type Drag = Placement & { width: number; height: number };
 const holdTime = 320;
 
-export function QuoteProductList({ lines, selected, disabled, editable, drafts, progress, onSelect, onMove }: Props) {
+export function QuoteProductList({ lines, selected, disabled, actions, editor, drafts, progress, onSelect, onMove }: Props) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [pending, setPending] = useState<Placement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -30,12 +32,12 @@ export function QuoteProductList({ lines, selected, disabled, editable, drafts, 
   const position = useRef({ left: 0, top: 0, width: 0 });
   const cancel = useRef<(() => void) | null>(null);
   const suppressClick = useRef(false);
-  const movable = editable && !disabled && !pending && lines.length > 1;
+  const movable = Boolean(actions) && !disabled && !pending && lines.length > 1;
   useEffect(() => () => cancel.current?.(), [movable, lines]);
 
   function capturePositions() {
     if (!listRef.current || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    before.current = new Map(Array.from(listRef.current.querySelectorAll<HTMLButtonElement>("[data-product-key]"))
+    before.current = new Map(Array.from(listRef.current.querySelectorAll<HTMLElement>(".quote-product-row"))
       .filter(card => !card.hasAttribute("data-moving"))
       .map(card => [card, card.getBoundingClientRect()]));
   }
@@ -58,11 +60,22 @@ export function QuoteProductList({ lines, selected, disabled, editable, drafts, 
     }
   }, [drag, pending, lines]);
 
+  function moveTo(key: string, index: number) {
+    if (!movable || index < 0 || index >= lines.length || lines[index]?.key === key) return;
+    capturePositions();
+    setPending({ key, index });
+    void onMove(key, index).finally(() => {
+      capturePositions();
+      setPending(null);
+    });
+  }
+
   function start(event: PointerEvent<HTMLButtonElement>, key: string, from: number) {
     suppressClick.current = false;
     if (!movable || event.button !== 0 || event.pointerType !== "mouse" || !event.isPrimary) return;
     const button = event.currentTarget;
-    const list = button.parentElement!;
+    const row = button.parentElement!;
+    const list = listRef.current!;
     const horizontal = getComputedStyle(list).display === "flex";
     const scroller = horizontal ? list : list.parentElement!;
     const { pointerId, clientX, clientY } = event;
@@ -71,7 +84,7 @@ export function QuoteProductList({ lines, selected, disabled, editable, drafts, 
     const offsetY = clientY - origin.top;
     position.current = { left: origin.left, top: origin.top, width: origin.width };
     let x = clientX, y = clientY, target = from, active = false, frame = 0;
-    const cards = Array.from(list.querySelectorAll<HTMLButtonElement>("[data-product-key]"));
+    const cards = Array.from(list.querySelectorAll<HTMLElement>(".quote-product-row"));
     const preview = (index: number) => ({ key, index, width: origin.width, height: origin.height });
     button.setPointerCapture(pointerId);
     const timer = window.setTimeout(() => {
@@ -105,7 +118,7 @@ export function QuoteProductList({ lines, selected, disabled, editable, drafts, 
         : listBounds.top + list.clientTop - list.scrollTop;
       let index = 0;
       for (const card of cards) {
-        if (card === button) continue;
+        if (card === row) continue;
         // Offset measurements ignore the animation while the neighbouring cards move.
         const center = horizontal ? card.offsetLeft + card.offsetWidth / 2 : card.offsetTop + card.offsetHeight / 2;
         if (point < start + center) break;
@@ -153,13 +166,7 @@ export function QuoteProductList({ lines, selected, disabled, editable, drafts, 
       const inside = e.clientX >= bounds.left && e.clientX <= bounds.right &&
         e.clientY >= bounds.top && e.clientY <= bounds.bottom;
       stop();
-      if (active && inside && from !== target) {
-        setPending({ key, index: target });
-        void onMove(key, target).finally(() => {
-          capturePositions();
-          setPending(null);
-        });
-      }
+      if (active && inside && from !== target) moveTo(key, target);
     }
     function escape(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
@@ -190,26 +197,42 @@ export function QuoteProductList({ lines, selected, disabled, editable, drafts, 
     const source = order.findIndex(item => item.key === pending.key);
     if (source >= 0) order.splice(pending.index, 0, ...order.splice(source, 1));
   }
-  const buttons = order.map((item, index) => (
-        <button key={item.key} type="button" data-product-key={item.key} aria-pressed={item.key === selected} disabled={disabled || Boolean(pending)}
-      title={item.name + (movable ? "\n长按左键拖动排序，或按 Alt + ↑ / ↓ 调整顺序" : "")}
-          aria-keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-      data-moving={from === index || undefined} data-progress={progress(item)}
-          onPointerDown={event => start(event, item.key, index)}
-          onKeyDown={event => {
-            if (!movable || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+  const blocked = disabled || Boolean(pending);
+  const buttons = order.map((item, index) => {
+    const inlineEditor = editor(item);
+    return <div key={item.key} className="quote-product-row" data-moving={from === index || undefined}>
+      <button type="button" data-product-key={item.key} data-progress={progress(item)}
+        aria-pressed={item.key === selected} disabled={blocked} hidden={Boolean(inlineEditor)}
+        title={item.name + (actions ? "\n双击名称或按 F2 重命名" : "") +
+          (movable ? "\n长按左键拖动排序，或按 Alt + ↑ / ↓ 调整顺序" : "")}
+        aria-keyshortcuts={actions ? movable ? "F2 Alt+ArrowUp Alt+ArrowDown" : "F2" : undefined}
+        onPointerDown={event => start(event, item.key, index)}
+        onKeyDown={event => {
+          if (actions && event.key === "F2") {
             event.preventDefault();
-            const next = index + (event.key === "ArrowUp" ? -1 : 1);
-            if (next >= 0 && next < lines.length) void onMove(item.key, next);
-          }}
-          onClick={event => {
-            if (event.detail === 0 || !suppressClick.current) onSelect(item.key);
-            suppressClick.current = false;
-          }}>
-          <strong>{item.name}</strong>
-      {itemStatus(item)}
-        </button>
-  ));
+            actions.rename(item);
+          } else if (movable && event.altKey && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+            event.preventDefault();
+            moveTo(item.key, index + (event.key === "ArrowUp" ? -1 : 1));
+          }
+        }}
+        onClick={event => {
+          if (event.detail === 0 || (!suppressClick.current && event.detail === 1)) onSelect(item.key);
+          suppressClick.current = false;
+        }}
+        onDoubleClick={event => {
+          // Pointer capture during drag detection can retarget the click to the button.
+          const rect = event.currentTarget.querySelector("strong")?.getBoundingClientRect();
+          if (rect && event.clientY >= rect.top && event.clientY <= rect.bottom &&
+            event.clientX >= rect.left && event.clientX <= rect.right) actions?.rename(item);
+        }}>
+        <strong>{item.name}</strong>
+        {itemStatus(item)}
+      </button>
+      {inlineEditor || (actions && <QuoteProductMenu item={item} index={index} count={order.length}
+        disabled={blocked || Boolean(drag)} actions={actions} move={to => moveTo(item.key, to)} />)}
+    </div>;
+  });
   if (drag && lifted) {
     const slot = drag.index + Number(drag.index >= from);
     buttons.splice(slot, 0, <div key="drop-position" className="quote-product-slot" aria-hidden="true"

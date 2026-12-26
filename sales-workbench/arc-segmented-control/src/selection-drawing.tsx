@@ -13,13 +13,15 @@ import {
   Minus,
   Plus,
   RotateCw,
-  ChevronLeft,
-  ChevronRight,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
 } from "lucide-react";
 import { Select } from "./arc/select/select";
 import { ButtonGroup } from "./arc/button-group/button-group";
 import { explain, selectionFileUrl, type Original, type Point, type SelectionLine } from "./selection-api";
-import { PdfDrawingPreview, PdfToolbarActions, turn, type PdfViewState } from "./draft-drawing-preview";
+import { FloatingDock, useFocusView } from "./drawing-tools";
+import { PdfDrawingPreview, turn, type PdfViewState } from "./draft-drawing-preview";
 import { QuoteFolderImport, type FolderImportProps } from "./quote-folder-import";
 
 type Props = {
@@ -42,6 +44,7 @@ type Props = {
 };
 export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, replacedStagedDrawing, onStagedDrawing, onAssociate,
   locate, marking: evidenceField, onMark, onCancel, onReplace, replaceDisabled, onUpload, folderImport, activeFiles, drawingViews }: Props) {
+  const pdfFocus = useRef<(() => void) | null>(null);
   const drawings = [...line.files, ...stagedDrawings];
   const defaultFile = line.files.at(-1) ?? stagedDrawings.find(file => file.id === initialStagedDrawing) ?? stagedDrawings.at(-1);
   const [fid, setFid] = useState(() => activeFiles.get(line.key) ?? defaultFile?.id ?? "");
@@ -60,6 +63,7 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
     [ready, setReady] = useState(false);
   const [cursor, setCursor] = useState({ x: 0.5, y: 0.5 });
   const sheet = useRef<HTMLDivElement>(null);
+
   const [size, setSize] = useState({ w: 0, h: 0 });
   const w = (rotation % 2 ? source?.height : source?.width) ?? 1;
   const h = (rotation % 2 ? source?.width : source?.height) ?? 1;
@@ -70,6 +74,7 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
     spot = useRef<HTMLSpanElement>(null);
   const newest = line.files.at(-1)?.id;
   const previousNewest = useRef(newest);
+  const imageFocus = useFocusView(frame);
   useEffect(() => {
     if (file) activeFiles.set(line.key, file.id);
   }, [activeFiles, line.key, file?.id]);
@@ -194,15 +199,9 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
   }, [ready, source, error, marking]);
   return (
     <section className="sel-viewer" aria-label="原图核对" data-pdf={isPdf} data-has-drawing={Boolean(file) || undefined}>
-      <div className="sel-pane-heading">
-        <span className="sel-icon">
-          <FileText size={17} />
-        </span>
-        <h2>原图核对</h2>
-        <span className="sel-muted">{drawings.length} 份</span>
-      </div>
       <div className="sel-filebar">
         <div className="sel-filename">
+          <FileText size={16} aria-hidden />
           {drawings.length > 1 ? (
             <Select
               label="切换原图"
@@ -215,7 +214,9 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
               }))}
             />
           ) : (
-            <strong>{file?.name || "尚未附图"}</strong>
+            file ? <a aria-label="下载原图" title={file.name + " · 下载原图"} href={selectionFileUrl(file.id)} download={file.name}>
+              <strong>{file.name}</strong>
+            </a> : <strong>尚未附图</strong>
           )}
           {unassigned ? <small>待关联</small> : revision && <small>{revision}</small>}
         </div>
@@ -224,80 +225,37 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
           <button type="button" aria-label="上传图纸" title="上传图纸" disabled={replaceDisabled} onClick={onUpload}>
             <FilePlus2 size={17} aria-hidden="true" />
           </button>}
-          {file ? (
+          {file && drawings.length > 1 &&
             <a aria-label="下载原图" title="下载原图" href={selectionFileUrl(file.id)} download={file.name}>
-              <Download size={17} aria-hidden="true" />
-            </a>
-          ) : (
-            <button type="button" aria-label="下载原图" title="上传图纸后可下载" disabled>
-              <Download size={17} aria-hidden="true" />
-            </button>
-          )}
-          <button type="button" aria-label="替换图纸" title={file ? "替换图纸" : "上传图纸后可替换"}
-            disabled={!file || replaceDisabled} onClick={file ? event => onReplace(file, event.currentTarget) : undefined}>
-            <FileUp size={17} aria-hidden="true" />
-          </button>
+              <Download size={16} aria-hidden />
+            </a>}
+          {!isPdf && file && <button type="button" aria-label="替换图纸" title="替换图纸"
+            disabled={replaceDisabled} onClick={event => onReplace(file, event.currentTarget)}>
+            <FileUp size={16} aria-hidden />
+          </button>}
+          {file && (isPdf || preview) && <button type="button" aria-label="全屏阅图" title="全屏阅图"
+            onClick={() => isPdf ? pdfFocus.current?.() : imageFocus.toggle()}><Maximize2 size={16} /></button>}
           {file && unassigned && <button type="button" aria-label="关联图纸" title="关联图纸" disabled={replaceDisabled}
             onClick={event => onAssociate(file, event.currentTarget)}>
             <Link2 size={17} aria-hidden="true" />
           </button>}
         </div>
       </div>
-      {isPdf && file ? <PdfDrawingPreview key={file.id} file={file} views={drawingViews} evidence={{ locate, marking, onMark, onCancel }} /> : <>
-      <div className="sel-viewtools">
-        <PdfToolbarActions />
-        <div className="sel-pagination">
-          <button aria-label="上一页" disabled={!ready || page <= 1} onClick={() => setPage(page - 1)}>
-            <ChevronLeft size={15} />
-          </button>
-          <span>{file && preview ? "1 / 1" : "—"}</span>
-          <button aria-label="下一页" disabled>
-            <ChevronRight size={15} />
-          </button>
-        </div>
-        <ButtonGroup
-          label="原图工具"
-          size="sm"
-          disabled={!ready}
-          items={[
-            {
-              id: "out",
-              label: "缩小",
-              icon: <Minus />,
-              iconOnly: true,
-              disabled: zoom <= 0.5,
-              onSelect: () => setZoom((v) => Math.max(0.5, v - 0.25)),
-            },
-            {
-              id: "fit",
-              label: "适合窗口",
-              icon: <Focus />,
-              content: Math.round(zoom * 100) + "%",
-              onSelect: () => { if (frame.current) resetDrawingPosition(frame.current); setZoom(1); },
-            },
-            {
-              id: "in",
-              label: "放大",
-              icon: <Plus />,
-              iconOnly: true,
-              disabled: zoom >= 4,
-              onSelect: () => setZoom((v) => Math.min(4, v + 0.25)),
-            },
-            {
-              id: "rotate",
-              label: "旋转原图",
-              icon: <RotateCw />,
-              iconOnly: true,
-              onSelect: () => setRotation((v) => (v + 1) % 4),
-            },
-          ]}
-        />
-      </div>
-      <div
-        className="sel-canvas-frame"
-        ref={frame}
-        data-marking={Boolean(marking)}
-      >
+      {isPdf && file ? <PdfDrawingPreview key={file.id} file={file} views={drawingViews} focusTrigger={pdfFocus}
+        onReplace={replaceDisabled ? undefined : trigger => onReplace(file, trigger)}
+        evidence={{ locate, marking, onMark, onCancel }} /> :
+        <div className="sel-canvas-frame" ref={frame} tabIndex={-1} data-marking={Boolean(marking)}
+          onKeyDown={e=>{ if(e.key==="Escape" && imageFocus.focused && !marking) imageFocus.toggle(); }}>
+          {imageFocus.focused && <button type="button" className="drawing-exit drawing-glass" aria-label="退出全屏" onClick={imageFocus.toggle}><Minimize2 size={16}/></button>}
+          {file && ready && preview && <FloatingDock host={frame} pinned={!!marking}>
+            <ButtonGroup label="原图工具" size="sm" items={[
+              {id:"left",label:"向左旋转",icon:<RotateCcw/>,iconOnly:true,onSelect:()=>setRotation(v=>(v+3)%4)},
+              {id:"rotate",label:"旋转原图",icon:<RotateCw/>,iconOnly:true,onSelect:()=>setRotation(v=>(v+1)%4)},
+              {id:"out",label:"缩小",icon:<Minus/>,iconOnly:true,disabled:zoom<=.5,onSelect:()=>setZoom(v=>Math.max(.5,v-.25))},
+              {id:"fit",label:"适合窗口",icon:<Focus/>,content:Math.round(zoom*100)+"%",onSelect:()=>{if(frame.current)resetDrawingPosition(frame.current);setZoom(1);}},
+              {id:"in",label:"放大",icon:<Plus/>,iconOnly:true,disabled:zoom>=4,onSelect:()=>setZoom(v=>Math.min(4,v+.25))},
+            ]}/>
+          </FloatingDock>}
         {marking && (
           <div className="sel-mark-hint" role="status">
             <MapPin size={14} />
@@ -382,7 +340,7 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
           )}
         </div>
       </div>
-      </>}
+      }
     </section>
   );
 }

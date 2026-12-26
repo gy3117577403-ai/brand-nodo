@@ -60,7 +60,7 @@ async function run() {
   const input = spec => page.locator('.sel-specs [data-spec="' + spec + '"] input:visible');
   const viewer = () => page.locator(".sel-viewer");
   async function rendered() {
-    await viewer().locator('input[aria-label="PDF 页码"]:enabled').waitFor();
+    await viewer().locator('.draft-pdf-frame[data-placed="true"] .pdfViewer .page[data-loaded="true"]').waitFor();
     await viewer().locator(".pdfViewer canvas:visible").first().waitFor();
   }
   const button = (host, name) => host.getByRole("button", { name, exact: true });
@@ -272,6 +272,7 @@ async function run() {
     const file = replace ? "改版.pdf" : "补充.pdf";
     await choose(i);
     if (replace) {
+      await button(viewer(), "更多阅图操作").click();
       await button(viewer(), "替换图纸").click();
     } else {
       await button(page.locator(".quote-folder-import:visible"), "更多上传方式").click();

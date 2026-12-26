@@ -52,7 +52,7 @@ async function run() {
     const url = new URL(await link.getAttribute("href"), origin);
     assert.equal(url.origin, origin);
     assert.match(url.pathname, /^\/api\/selection\/files\/[\da-f-]+$/i);
-    await host.locator('input[aria-label="PDF 页码"]:enabled').waitFor();
+    await host.locator('.draft-pdf-frame[data-placed="true"] .pdfViewer .page[data-loaded="true"]').waitFor();
     await host.locator(".pdfViewer canvas:visible").first().waitFor();
     await original(page, url.href, name);
     seen.set(name, url.href);

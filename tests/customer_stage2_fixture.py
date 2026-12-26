@@ -165,7 +165,7 @@ def run():
         env = dict(os.environ, NODO_FIXTURE_PASSWORD=password)
         with closing(wb.connect(database)) as db, db:
             _, actors = seed(db, password)
-            if "--folder" in sys.argv or "--roles" in sys.argv:
+            if any(flag in sys.argv for flag in ("--folder", "--roles", "--products", "--viewer")):
                 env.update(folder_fixture(db, temp))
             if "--roles" in sys.argv:
                 seed_costing_inbox(db, actors, password, env["NODO_DRAWING_FOLDER"])
@@ -194,6 +194,10 @@ def run():
                 script = "quote-folder.browser.cjs"
             if "--roles" in sys.argv:
                 script = "quote-roles.browser.cjs"
+            if "--products" in sys.argv:
+                script = "quote-product-menu.browser.cjs"
+            if "--viewer" in sys.argv:
+                script = "drawing-viewer.browser.cjs"
             subprocess.run(["node", str(Path(__file__).with_name(script)), *sys.argv[1:]],
                            check=True, env=dict(env, NODO_FIXTURE_URL=service.office_origin))
         finally:

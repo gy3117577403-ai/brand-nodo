@@ -1,0 +1,114 @@
+/* Both the inbox dialog and the quote use the same floating controls. */
+.draft-pdf-frame, .sel-canvas-frame {
+  container-type: inline-size;
+  isolation: isolate;
+  --drawing-ink: var(--text, #27314a);
+  --drawing-tint: var(--operation-ink, #08777b);
+  --drawing-glass: color-mix(in srgb, var(--raised, #fff) 84%, transparent);
+  --drawing-hairline: color-mix(in srgb, var(--edge, #b9cad6) 80%, transparent);
+}
+:is(.draft-pdf-frame, .sel-canvas-frame)[data-expanded="true"] {
+  position: fixed !important; z-index: 2147483000; inset: 0 !important;
+  box-sizing: border-box; width: 100vw !important; max-width: none !important; height: 100dvh !important;
+  max-height: none !important; margin: 0 !important; padding: 0; border: none !important; border-radius: 0 !important;
+  aspect-ratio: auto !important; overflow: hidden; background: var(--well, #e9eef5);
+  color: var(--drawing-ink); outline: none;
+}
+.drawing-glass {
+  position: absolute; box-sizing: border-box; z-index: 11;
+  display: flex; align-items: center; color: var(--drawing-ink);
+  background: var(--drawing-glass); border: 1px solid var(--drawing-hairline); border-radius: 13px;
+  backdrop-filter: blur(17px) saturate(155%); -webkit-backdrop-filter: blur(17px) saturate(155%);
+  box-shadow: 0 3px 13px #18324c17, 0 1px 3px #18324c0d, inset 0 1px 0 #ffffff4a;
+  font: 500 13px/1.4 var(--workspace-font-body, system-ui); font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.drawing-dock {
+  left: 50%; top: calc(100% - 37px); translate: -50% -50%; max-width: calc(100% - 12px);
+  padding: 3px; --surface: transparent; --border: transparent; --foreground: var(--drawing-ink);
+  --surface-muted: color-mix(in srgb, var(--drawing-tint) 10%, transparent); --control-height-sm: 34px;
+}
+.drawing-controls { min-width: 0; display: flex; }
+.drawing-dock [role="group"] {
+  --bg-h: 34px; --bg-inset: 2px; --bg-radius: 11px; --bg-pad-x: 7px;
+  --bg-divider: transparent; --text-sm: 12px;
+  --bg-highlight: color-mix(in srgb, var(--drawing-tint) 12%, transparent);
+  --bg-highlight-pressed: color-mix(in srgb, var(--drawing-tint) 20%, transparent);
+  background: transparent; color: var(--drawing-ink); border-color: transparent;
+}
+.drawing-dock [data-key] svg { height: 16px; width: 16px; }
+.drawing-dock [data-key="percent"] { min-width: 52px; font-variant-numeric: tabular-nums; }
+.drawing-dock [data-key="out"]::before, .drawing-dock [data-key="annotate"]::before {
+  background: var(--drawing-hairline);
+}
+.drawing-dock [data-key][aria-expanded="true"] { color: var(--drawing-tint); background: var(--surface-muted); border-radius: 7px; }
+.drawing-glass:is(button), .drawing-glass :is(button:not([data-key]),a) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px;
+  padding: 0 6px; font: inherit; color: inherit; text-decoration: none; cursor: pointer; white-space: nowrap;
+}
+.drawing-glass :is(button:not([data-key]),a) { border: 0; border-radius: 7px; background: transparent; }
+.drawing-glass :is(button:not([data-key]),a):is(:hover,:focus-visible,[aria-pressed="true"]):not(:disabled) {
+  color: var(--drawing-tint); background: color-mix(in srgb, var(--drawing-tint) 11%, transparent);
+}
+.drawing-glass button:disabled { opacity: .4; cursor: default; }
+.drawing-glass :is(a,button,input):focus-visible { outline: 2px solid var(--drawing-tint); outline-offset: -2px; }
+.drawing-dock button.drawing-grip { cursor: grab; touch-action: none; padding: 0 2px; color: var(--secondary); }
+.drawing-dock button.drawing-grip:active { cursor: grabbing; }
+.drawing-pages { top: 12px; left: 12px; border-radius: 10px; padding: 1px; }
+.drawing-exit { top: 12px; right: 12px; width: 36px; height: 36px; border-radius: 10px; }
+.drawing-glass input {
+  font: inherit; color: inherit; border: 1px solid var(--drawing-hairline); background: var(--raised);
+  text-align: center; border-radius: 5px; padding: 3px 5px; width: 5.5em; min-width: 0;
+}
+.drawing-pages input { width: 3.2em; padding: 3px 0; }
+.drawing-factor { display: flex; align-items: center; gap: 5px; padding: 3px 6px; }
+.drawing-factor button { margin-left: auto; }
+.drawing-popover {
+  display: grid; gap: 5px; width: 272px; max-width: calc(100% - 12px); max-height: calc(100% - 12px);
+  overflow: auto; overscroll-behavior: contain; align-items: stretch;
+  padding: 7px; z-index: 15; font-size: 12px; background: color-mix(in srgb, var(--raised, white) 93%, transparent);
+}
+.drawing-popover :is(p,small) { margin: 4px; padding: 2px; font-size: 12px; }
+.drawing-popover small { color: var(--secondary); text-align: center; }
+.drawing-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2px; }
+.drawing-popover > div + div { border-top: 1px solid var(--drawing-hairline); padding-top: 5px; }
+.drawing-popover .drawing-options :is(button,a) { justify-content: flex-start; padding-inline: 8px; }
+.drawing-popover .drawing-danger { color: var(--rose-ink, #a32740); }
+.drawing-popover svg { width: 15px; height: 15px; flex: none; }
+.drawing-brushes,.drawing-colors { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; }
+.drawing-brushes button { width: 32px; }
+.drawing-colors i { display: block; width: 14px; height: 14px; border-radius: 50%; }
+.drawing-colors [aria-pressed="true"] i { outline: 1px solid var(--drawing-ink); outline-offset: 2px; }
+.drawing-colors b { width: 15px; background: currentColor; border-radius: 2px; }
+.drawing-colors span { width: 1px; height: 16px; background: var(--drawing-hairline); }
+.drawing-dock,.drawing-pages { transition: opacity 180ms ease, transform 180ms ease; }
+@media (hover:hover) and (pointer:fine) {
+  :not([data-tools]) > :is(.drawing-dock,.drawing-pages):not(:hover):not(:has(:focus-visible)) {
+    opacity: 0; transform: translateY(3px); pointer-events: none;
+  }
+}
+.drawing-notes-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.drawing-notes-layer:not([data-tool=""]) { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.drawing-notes-layer[data-tool="zoom"] { cursor: zoom-in; }
+.drawing-notes-layer[data-tool="text"] { cursor: text; }
+.drawing-note-input {
+  position: absolute; width: min(170px,100%); padding: 6px; border: 1px solid var(--drawing-tint);
+  border-radius: 6px; background: var(--raised); font: inherit; pointer-events: auto;
+}
+.drawing-thumbs { display: grid; grid-template-columns: repeat(auto-fill,minmax(84px,1fr)); gap: 5px; width: min(320px,65cqw); }
+.drawing-thumbs button { background: var(--well); border: 1px solid var(--edge); padding: 6px; border-radius: 6px; font: inherit; color: inherit; cursor:pointer; }
+.drawing-thumbs button[aria-current="page"] { border-color:var(--operation-ink); }
+.drawing-thumbs canvas { display:block; width:100%; height:65px; object-fit:contain; margin-bottom: 3px; }
+@container (max-width: 365px) {
+  .drawing-dock [role="group"] { --bg-h: 29px; --bg-pad-x: 4px; }
+  .drawing-dock [data-key="percent"] { min-width: 40px; }
+  .drawing-dock { padding-inline: 1px; }
+  .drawing-dock button.drawing-grip { padding: 0; }
+}
+@container (max-width: 275px) {
+  .drawing-dock [role="group"] { --bg-h: 27px; --bg-pad-x: 2px; }
+  .drawing-dock [data-key] svg { width: 14px; height: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawing-dock, .drawing-pages { transition: none; }
+}

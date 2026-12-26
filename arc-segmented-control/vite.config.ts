@@ -12,6 +12,15 @@ export default defineConfig({
         return code.replace(/(?:[ \t]|\\t)+(?=\\n)/g, "").replace(/\\n +(?=\\t)/g, "\\n");
       }
     }
+  }, {
+    name: "escape-pdf-xref-padding",
+    enforce: "post",
+    generateBundle(_, bundle) {
+      // Preserve the space and LF at the end of each PDF xref entry, even if a checkout trims lines.
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type === "chunk") chunk.code = chunk.code.replaceAll("+=` \n`", "+=`\\x20\\n`");
+      }
+    },
   }],
   define: {
     "process.env.NODE_ENV": JSON.stringify("production")

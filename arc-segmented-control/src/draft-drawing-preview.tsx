@@ -1,13 +1,18 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ChevronLeft, ChevronRight, Eraser, Focus, Highlighter, List, MapPin, Minus,
-  PenLine, Plus, Printer, RotateCw, Save, Search, Type, X } from "lucide-react";
+import { Eraser, Highlighter, List, MapPin, PenLine, Printer, Save, Search, Type, X } from "lucide-react";
+import { drawingKey, DrawingLayer, turn, useDrawingNotes } from "./drawing-notes";
+import { managePageViews, type PageViews, type PdfViewState } from "./drawing-view";
+import { annotatedPdf, printDrawing, savePdf } from "./drawing-output";
+import { DrawingTools, Thumb, useFocusView } from "./drawing-tools";
+export type { PdfViewState } from "./drawing-view";
+export { turn } from "./drawing-notes";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import type { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { ButtonGroup, type ButtonGroupItem } from "./arc/button-group/button-group";
 import Button from "./arc/button/button";
 import { pdfAssets, selectionFileUrl, type Original, type Point } from "./selection-api";
-import { attachDrawingNavigation, resetDrawingPosition } from "./drawing-navigation";
+import { attachDrawingNavigation } from "./drawing-navigation";
 import "pdfjs-dist/web/pdf_viewer.css";
 import "./draft-drawing-preview.css";
 
@@ -17,7 +22,7 @@ type Loaded = {
   viewer: PDFViewer;
   links: PDFLinkService;
   events: EventBus;
-  engine: typeof import("pdfjs-dist");
+  views: PageViews;
 };
 
 function OutlineLinks({ items, navigate }: {
@@ -59,41 +64,6 @@ export function PdfToolbarActions({ actions }: { actions?: PdfActions }) {
   ))}</>;
 }
 
-function savePdf(bytes: Uint8Array<ArrayBuffer>, filename: string) {
-  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-async function printPdf({ pdf, viewer, engine }: Loaded, output: Window) {
-  const doc = output.document;
-  const styles = doc.createElement("style");
-  styles.textContent = "@page{margin:0}@page landscape{size:landscape}@page portrait{size:portrait}" +
-    "body{margin:0}.landscape{page:landscape}.portrait{page:portrait}img{display:block;width:100%;max-height:100vh;object-fit:contain;break-after:page}img:last-child{break-after:auto}";
-  doc.head.append(styles);
-  const storage = pdf.annotationStorage.print;
-  for (let number = 1; number <= pdf.numPages; number++) {
-    if (output.closed) return;
-    const page = await pdf.getPage(number);
-    const viewport = page.getViewport({ scale: 1.5, rotation: page.rotate + viewer.pagesRotation });
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
-    await page.render({ canvas, viewport, intent: "print", annotationMode: engine.AnnotationMode.ENABLE_STORAGE,
-      printAnnotationStorage: storage }).promise;
-    const pageImage = doc.createElement("img");
-    pageImage.className = viewport.width > viewport.height ? "landscape" : "portrait";
-    pageImage.src = canvas.toDataURL();
-    await pageImage.decode();
-    doc.body.append(pageImage);
-  }
-  output.focus();
-  output.print();
-}
-
 export type DrawingEvidence = {
   locate: { point: Point; label: string; seq: number } | null;
   marking: string;
@@ -101,21 +71,11 @@ export type DrawingEvidence = {
   onCancel: () => void;
 };
 
-export function turn(x: number, y: number, quarter: number) {
-  if (quarter === 1) return [1 - y, x];
-  if (quarter === 2) return [1 - x, 1 - y];
-  if (quarter === 3) return [y, 1 - x];
-  return [x, y];
-}
-
-export type PdfViewState = {
-  page: number; rotation: number; scale: number | "page-fit";
-  left: number; top: number; pan: boolean;
-};
-
 type PdfPreviewProps = {
   file?: Original; emptyMessage?: string; evidence?: DrawingEvidence;
   views?: Map<string, PdfViewState>;
+  onReplace?: (trigger: HTMLButtonElement) => void;
+  focusTrigger?: React.Ref<() => void>;
 };
 
 export function PdfDrawingPreview(props: PdfPreviewProps) {
@@ -123,25 +83,27 @@ export function PdfDrawingPreview(props: PdfPreviewProps) {
   return <PdfSession {...props} key={props.file?.id + ":" + attempt} retry={() => setAttempt(n => n + 1)} />;
 }
 
-function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewProps & { retry: () => void }) {
+function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigger, retry }: PdfPreviewProps & { retry: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
   const pagesElement = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState<Loaded>();
   const [page, setPage] = useState(1);
-  const [pageInput, setPageInput] = useState("1");
-  const [scale, setScale] = useState(1);
-  const [fit, setFit] = useState(1);
+  const host = useRef<HTMLDivElement>(null);
+  const focus = useFocusView(host, ready?.views);
+  useImperativeHandle(focusTrigger, () => focus.toggle, [focus.toggle]);
+  const scope = drawingKey(file);
+  const notes = useDrawingNotes(scope, page);
+  const [percent, setPercent] = useState(100);
+  const [placed, setPlaced] = useState(0);
   const [rotation, setRotation] = useState(0);
   const [outline, setOutline] = useState<Outline>([]);
   const [openPanel, setOpenPanel] = useState<Panel | null>(null);
   const panelId = useId();
-  const toolbar = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState(false);
   const [matches, setMatches] = useState({ current: 0, total: 0 });
-  const [editMode, setEditMode] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -149,18 +111,13 @@ function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewPr
   const [pageView, setPageView] = useState<HTMLDivElement>();
   const marker = useRef<HTMLSpanElement>(null);
   const markLayer = useRef<HTMLDivElement>(null);
-  const activeView = evidence && (evidence.marking || evidence.locate?.point.page === page) ? pageView : undefined;
-  // Snapshot before React detaches the viewer and its scroll offsets are lost.
-  useLayoutEffect(() => {
-    if (!ready || !file || !views || !frame.current) return;
-    const container = frame.current;
-    const { viewer } = ready;
-    return () => {
-      views.set(file.id, { page: viewer.currentPageNumber, rotation: viewer.pagesRotation,
-        scale: viewer.currentScaleValue === "page-fit" ? "page-fit" : viewer.currentScale,
-        left: container.scrollLeft, top: container.scrollTop, pan: container.hasAttribute("data-pan-room") });
-    };
-  }, [file?.id, ready, views]);
+  const activeView = pageView;
+  useLayoutEffect(() => () => ready?.views.remember(), [ready]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 2600);
+    return () => clearTimeout(timer);
+  }, [notice]);
   useEffect(() => {
     if (!file) return;
     const container = frame.current!;
@@ -169,7 +126,6 @@ function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewPr
     const { signal } = abort;
     let viewer: PDFViewer | undefined;
     let loading: PDFDocumentLoadingTask | undefined;
-    let resize: ResizeObserver | undefined;
     void (async () => {
       const moduleUrl = pdfAssets + "build/pdf.min.mjs";
       const engine: typeof import("pdfjs-dist") = await import(/* @vite-ignore */ moduleUrl);
@@ -187,61 +143,36 @@ function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewPr
       const find = new web.PDFFindController({ eventBus: events, linkService: links });
       const controller = new web.PDFViewer({ container, viewer: viewerNode, eventBus: events,
         linkService: links, findController: find, downloadManager: new web.DownloadManager(),
-        annotationEditorMode: engine.AnnotationEditorType.NONE, removePageBorders: true });
+        annotationEditorMode: engine.AnnotationEditorType.DISABLE, removePageBorders: true });
       viewer = controller;
       links.setViewer(controller);
-      const previous = views?.get(file.id);
-      let restored = false;
+      const navigation = managePageViews(pdf, controller, events, container, signal, scope, file.id, views,
+        (n, angle, value) => {
+          if (signal.aborted) return;
+          setPage(n); setPlaced(n); setRotation(angle); setPercent(value);
+          setPageView(controller.getPageView(n - 1)?.div);
+        }, setNotice);
       events.on("pagesinit", () => {
         controller.scrollMode = web.ScrollMode.PAGE;
-        if (previous) {
-          controller.pagesRotation = previous.rotation;
-          controller.currentPageNumber = Math.min(previous.page, pdf.numPages);
-        }
-        controller.currentScaleValue = "page-fit";
-        setFit(controller.currentScale);
-        if (previous && previous.scale !== "page-fit") controller.currentScale = previous.scale;
+        navigation.start();
       }, { signal });
       events.on("pagerendered", ({ error: renderError, pageNumber }: { error?: Error; pageNumber: number }) => {
+        if (pageNumber !== controller.currentPageNumber || signal.aborted) return;
         if (renderError) { setError("此页未能显示，请重试或下载原图。"); return; }
-        if (pageNumber !== controller.currentPageNumber) return;
-        if (!restored && previous) {
-          restored = true;
-          if (previous.pan) {
-            container.style.setProperty("--pan-x", Math.ceil(container.clientWidth / 2) + "px");
-            container.style.setProperty("--pan-y", Math.ceil(container.clientHeight / 2) + "px");
-            container.setAttribute("data-pan-room", "");
-          }
-          container.scrollTo(previous.left, previous.top);
-        }
-        setReady(current => current ?? { pdf, viewer: controller, links, events, engine });
-        setPageView(controller.getPageView(controller.currentPageNumber - 1)?.div);
+        setReady(current => current ?? { pdf, viewer: controller, links, events, views: navigation });
+        setPageView(controller.getPageView(pageNumber - 1)?.div);
       }, { signal });
       events.on("pagechanging", ({ pageNumber }: { pageNumber: number }) => {
         setPage(pageNumber);
-        setPageInput(String(pageNumber));
         setPageView(controller.getPageView(pageNumber - 1)?.div);
-      }, { signal });
-      events.on("scalechanging", ({ scale: next }: { scale: number }) => setScale(next), { signal });
-      events.on("rotationchanging", ({ pagesRotation }: { pagesRotation: number }) => {
-        setRotation(pagesRotation);
-        if (controller.currentScaleValue === "page-fit") setFit(controller.currentScale);
       }, { signal });
       events.on("updatefindmatchescount", ({ matchesCount }: { matchesCount: typeof matches }) => setMatches(matchesCount), { signal });
       events.on("updatefindcontrolstate", ({ matchesCount, state }: { matchesCount: typeof matches; state: number }) => {
         setMatches(matchesCount);
         setSearched(state !== web.FindState.PENDING);
       }, { signal });
-      events.on("annotationeditormodechanged", ({ mode }: { mode: number }) => setEditMode(mode), { signal });
       controller.setDocument(pdf);
       links.setDocument(pdf);
-      resize = new ResizeObserver(() => {
-        if (controller.currentScaleValue === "page-fit") {
-          controller.currentScaleValue = "page-fit";
-          setFit(controller.currentScale);
-        }
-      });
-      resize.observe(container);
       void pdf.getOutline().then(items => { if (!signal.aborted) setOutline(items ?? []); }).catch(() => {});
     })().catch(cause => {
       if (signal.aborted) return;
@@ -251,64 +182,63 @@ function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewPr
     });
     return () => {
       abort.abort();
-      resize?.disconnect();
       viewer?.setDocument(null);
       if (loading) void loading.destroy().catch(() => {});
     };
-  }, [file?.id, views]);
+  }, [file?.id, views, scope]);
   useEffect(() => {
     if (!ready || !frame.current) return;
-    return attachDrawingNavigation(frame.current, {
+    const node = frame.current;
+    const allowPan = !notes.tool && !evidence?.marking;
+    const detach = attachDrawingNavigation(node, {
       sheet: () => ready.viewer.getPageView(ready.viewer.currentPageNumber - 1)?.div ?? null,
       zoomBy: factor => ready.viewer.updateScale({ scaleFactor: factor, drawingDelay: 100 }),
-      allowPan: !editMode && !evidence?.marking,
+      allowPan,
     });
-  }, [ready, editMode, evidence?.marking]);
+    if (allowPan) node.addEventListener("dblclick", ready.views.doubleClick);
+    return () => { detach(); node.removeEventListener("dblclick", ready.views.doubleClick); };
+  }, [ready, notes.tool, evidence?.marking]);
   function dismissPanel(focus = true) {
     setOpenPanel(null);
     if (focus) trigger.current?.focus({ preventScroll: true });
   }
-  function togglePanel(next: Panel) {
-    trigger.current = toolbar.current?.querySelector<HTMLElement>(
-      '[data-key="' + next + '"]',
-    ) ?? null;
-    setOpenPanel(current => current === next ? null : next);
+  function togglePanel(next: Panel | null) {
+    if (next) trigger.current = host.current?.querySelector<HTMLElement>('[data-key="more"]') ?? null;
+    setOpenPanel(next);
   }
   useEffect(() => {
     if (!openPanel) return;
     panel.current?.querySelector<HTMLElement>("[data-start-focus]")?.focus({ preventScroll: true });
     const abort = new AbortController();
     document.addEventListener("pointerdown", event => {
-      if (event.target instanceof Node && !panel.current?.contains(event.target) && !toolbar.current?.contains(event.target)) {
+      if (event.target instanceof Node && !panel.current?.contains(event.target) && !(event.target as HTMLElement).closest?.(".drawing-dock, .drawing-pages")) {
         dismissPanel(false);
       }
     }, { signal: abort.signal });
-    document.addEventListener("keydown", event => {
-      if (event.key === "Escape") { event.preventDefault(); dismissPanel(); }
-    }, { signal: abort.signal, capture: true });
     return () => abort.abort();
   }, [openPanel]);
   useEffect(() => {
     const location = evidence?.locate;
     if (!ready || !location || location.point.file !== file?.id) return;
     if (location.point.page > 0 && location.point.page <= ready.pdf.numPages) {
-      ready.viewer.currentPageNumber = location.point.page;
+      ready.views.go(location.point.page);
     }
   }, [ready, evidence?.locate?.seq, file?.id]);
   useEffect(() => {
     if (!evidence?.marking) return;
-    if (editMode && ready) ready.viewer.annotationEditorMode = { mode: 0 };
+    notes.select("");
     setCursor({ x: 0.5, y: 0.5 });
     frame.current?.focus({ preventScroll: true });
-  }, [evidence?.marking, ready, editMode]);
+  }, [evidence?.marking, ready]);
   useLayoutEffect(() => {
     const layer = markLayer.current, container = frame.current;
     if (!activeView || !layer || !container) return;
     const align = () => {
-      layer.style.left = activeView.offsetLeft + "px";
-      layer.style.top = activeView.offsetTop + "px";
-      layer.style.width = activeView.offsetWidth + "px";
-      layer.style.height = activeView.offsetHeight + "px";
+      const paper = activeView.getBoundingClientRect(), origin = container.getBoundingClientRect();
+      layer.style.left = paper.left - origin.left - container.clientLeft + container.scrollLeft + "px";
+      layer.style.top = paper.top - origin.top - container.clientTop + container.scrollTop + "px";
+      layer.style.width = paper.width + "px";
+      layer.style.height = paper.height + "px";
     };
     align();
     const size = new ResizeObserver(align);
@@ -317,7 +247,7 @@ function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewPr
     const room = new MutationObserver(align);
     room.observe(container, { attributes: true, attributeFilter: ["data-pan-room"] });
     return () => { size.disconnect(); room.disconnect(); };
-  }, [activeView, evidence?.marking, evidence?.locate?.seq]);
+  }, [activeView, ready, evidence?.marking, evidence?.locate?.seq, rotation, page]);
   useEffect(() => {
     marker.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeView, evidence?.locate?.seq]);
@@ -327,23 +257,11 @@ function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewPr
     evidence.onMark({ file: file.id, page, x: nx, y: ny });
   }
 
-  const goto = (next: number) => {
-    if (ready && Number.isInteger(next) && next >= 1 && next <= ready.pdf.numPages) ready.viewer.currentPageNumber = next;
-    else setPageInput(String(page));
-  };
+  const goto = (next: number) => ready?.views.go(next);
   const findText = (type: "" | "again" = "", previous = false) => {
     setSearched(false);
     ready?.events.dispatch("find", { type, query: query.trim(), highlightAll: true, findPrevious: previous,
       caseSensitive: false, entireWord: false, matchDiacritics: false });
-  };
-  const fitPage = () => {
-    if (!ready) return;
-    if (frame.current) resetDrawingPosition(frame.current);
-    ready.viewer.currentScaleValue = "page-fit";
-    setFit(ready.viewer.currentScale);
-  };
-  const changeMode = (mode: number) => {
-    if (ready) ready.viewer.annotationEditorMode = { mode: editMode === mode ? 0 : mode };
   };
   async function downloadCopy() {
     if (!ready || !file || saving) return;
@@ -351,8 +269,7 @@ function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewPr
     setNotice("");
     try {
       (document.activeElement as HTMLElement | null)?.blur();
-      const changed = Boolean(ready.pdf.annotationStorage.size);
-      savePdf(await ready.pdf.saveDocument(), changed ? file.name.replace(/\.pdf$/i, "-批注.pdf") : file.name);
+      savePdf(await annotatedPdf(ready.pdf, ready.views, notes), file.name.replace(/\.pdf$/i, "-批注.pdf"));
     } catch {
       setNotice("暂时无法保存 PDF。");
     } finally { setSaving(false); }
@@ -366,67 +283,30 @@ function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewPr
     output.document.body.textContent = "正在准备打印…";
     try {
       output.document.body.replaceChildren();
-      await printPdf(ready, output);
+      await printDrawing(ready.pdf, ready.views, notes, output);
     } catch {
       if (!output.closed) output.document.body.textContent = "暂时无法生成打印预览。";
     }
   }
-  function annotationAction(mode: number, label: string, activeLabel: string) {
-    return {
-      label: editMode === mode ? activeLabel : label,
-      disabled: Boolean(evidence?.marking),
-      onSelect: () => {
-        if (openPanel) dismissPanel(false);
-        changeMode(mode);
-      },
-    };
-  }
-  const actions: PdfActions | undefined = ready ? {
-    outline: { controls: panelId, expanded: openPanel === "outline", onSelect: () => togglePanel("outline") },
-    search: { controls: panelId, expanded: openPanel === "search", onSelect: () => togglePanel("search") },
-    ink: annotationAction(ready.engine.AnnotationEditorType.INK, "绘图", "结束绘图"),
-    highlight: annotationAction(ready.engine.AnnotationEditorType.HIGHLIGHT, "高亮", "结束高亮"),
-    text: annotationAction(ready.engine.AnnotationEditorType.FREETEXT, "添加文字", "结束文字批注"),
-    erase: { disabled: !editMode, onSelect: () => ready.events.dispatch("editingaction", { name: "delete" }) },
-    print: { onSelect: () => void print() },
-    save: { disabled: saving, onSelect: () => void downloadCopy() },
-  } : undefined;
   const location = evidence?.locate;
   const locationMatches = location && location.point.file === file?.id && location.point.page === page && !evidence?.marking;
   const [mx, my] = locationMatches ? turn(location.point.x, location.point.y, rotation / 90)
     : [cursor.x, cursor.y];
   const drawingNotices = <>
-    {!!editMode && <p className="draft-pdf-notice" role="status">批注可随 PDF 副本下载。选择批注后可按 Delete 擦除。</p>}
+    {notes.failure && <p className="draft-pdf-notice" role="alert">{notes.failure}</p>}
     {evidence?.marking && <div className="draft-pdf-mark" role="status">
       点图标记「{evidence.marking}」 <button type="button" className="button" onClick={evidence.onCancel}>取消</button>
     </div>}
     {notice && <p className="draft-pdf-notice" role="status">{notice}</p>}
   </>;
   return <div className="draft-drawing-preview arc-workbench-theme" data-embedded={Boolean(evidence)}>
-    <div className="sel-viewtools draft-pdf-tools" ref={toolbar}>
-      <PdfToolbarActions actions={actions} />
-      <div className="sel-pagination">
-        <button type="button" aria-label="上一页" disabled={!ready || page <= 1} onClick={() => goto(page - 1)}><ChevronLeft size={15} /></button>
-        <input aria-label="PDF 页码" inputMode="numeric" value={ready ? pageInput : ""} disabled={!ready}
-          onChange={event => setPageInput(event.target.value)}
-          onBlur={() => goto(Number(pageInput))} onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} />
-        <span>/ {ready?.pdf.numPages ?? "—"}</span>
-        <button type="button" aria-label="下一页" disabled={!ready || page >= ready.pdf.numPages} onClick={() => goto(page + 1)}><ChevronRight size={15} /></button>
-      </div>
-      <ButtonGroup label="原图工具" size="sm" disabled={!ready} items={[
-        { id: "out", label: "缩小", icon: <Minus />, iconOnly: true, onSelect: () => ready?.viewer.decreaseScale() },
-        { id: "fit", label: "适合窗口", icon: <Focus />,
-          content: (ready?.viewer.currentScaleValue === "page-fit" ? 100 : Math.round(scale / fit * 100)) + "%", onSelect: fitPage },
-        { id: "in", label: "放大", icon: <Plus />, iconOnly: true, onSelect: () => ready?.viewer.increaseScale() },
-        { id: "rotate", label: "旋转原图", icon: <RotateCw />, iconOnly: true,
-          onSelect: () => { if (ready) ready.viewer.pagesRotation = (ready.viewer.pagesRotation + 90) % 360; } },
-      ]} />
-    </div>
-    {!evidence && drawingNotices}
-    <div className="sales-workspace-drawing-view draft-pdf-frame">
-      {evidence && (editMode || evidence.marking || notice) && (
-        <div className="draft-pdf-notices-overlay">{drawingNotices}</div>
-      )}
+    <div ref={host} tabIndex={-1} className="sales-workspace-drawing-view draft-pdf-frame"
+      data-placed={!!ready && placed===page} role={focus.focused ? "dialog" : undefined}
+      aria-modal={focus.focused || undefined} aria-label={focus.focused ? "全屏阅图" : undefined}>
+      {ready && file && !error && <DrawingTools host={host} file={file} page={page} count={ready.pdf.numPages}
+        percent={percent} views={ready.views} notes={notes} focus={focus} busy={saving} marking={!!evidence?.marking}
+        panelOpen={!!openPanel} panel={togglePanel} onSave={downloadCopy} onPrint={print} onReplace={onReplace} />}
+      {(evidence?.marking || notice || notes.failure) && <div className="draft-pdf-notices-overlay">{drawingNotices}</div>}
       {openPanel && ready && <section className="draft-pdf-panel" id={panelId} ref={panel} aria-label={panelNames[openPanel]}>
         <header>
           <strong>{panelNames[openPanel]}</strong>
@@ -444,17 +324,24 @@ function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewPr
           <label>跳到页面 <select value={page} data-start-focus onChange={event => { goto(Number(event.target.value)); dismissPanel(); }}>
             {Array.from({ length: ready.pdf.numPages }, (_, i) => <option key={i} value={i + 1}>第 {i + 1} 页</option>)}
           </select></label>
+          {ready.pdf.numPages > 1 && <div className="drawing-thumbs">
+            {Array.from({length:ready.pdf.numPages}, (_,i) => <button type="button" key={i}
+              aria-current={page === i+1 ? "page" : undefined} onClick={()=>{goto(i+1);dismissPanel();}}>
+              <Thumb pdf={ready.pdf} n={i+1} views={ready.views}/>第 {i+1} 页
+            </button>)}
+          </div>}
           {!!outline.length && <OutlineLinks items={outline} navigate={destination => {
             void ready.links.goToDestination(destination);
             dismissPanel();
           }} />}
         </div>}
       </section>}
+      {focus.focused && (error || !ready) && <button type="button" className="drawing-exit drawing-glass" onClick={focus.toggle} aria-label="退出全屏"><X size={16}/></button>}
       {error ? <div className="sales-workspace-drawing-empty" role="alert">
         <p>{error}</p>
         <Button type="button" size="sm" variant="secondary" onClick={retry}>重试预览</Button>
-      </div> : !ready && <p role="status">{!file ? emptyMessage : "正在载入图纸…"}</p>}
-      <div className="draft-pdf-container" ref={frame} hidden={!file || Boolean(error)} tabIndex={evidence?.marking ? 0 : undefined}
+      </div> : (!ready || placed!==page) && <p role="status">{!file ? emptyMessage : "正在载入图纸…"}</p>}
+      <div className="draft-pdf-container" ref={frame} hidden={!file || Boolean(error)} tabIndex={0}
         onKeyDown={event => {
           if (!evidence?.marking) return;
           if (event.key === "Escape") { event.preventDefault(); evidence.onCancel(); }
@@ -469,16 +356,18 @@ function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewPr
           }));
         }}>
         <div className="pdfViewer" ref={pagesElement} />
-        {activeView && (evidence?.marking || locationMatches) && <div className="draft-pdf-mark-layer" ref={markLayer}
-          data-marking={Boolean(evidence?.marking)} aria-hidden="true"
+        {activeView && ready && <div className="draft-pdf-mark-layer" ref={markLayer}
+          data-marking={Boolean(evidence?.marking)}
           onClick={event => {
+            if (!evidence?.marking) return;
             const bounds = event.currentTarget.getBoundingClientRect();
             mark((event.clientX - bounds.x) / bounds.width, (event.clientY - bounds.y) / bounds.height);
           }}>
-          <span className={evidence?.marking ? "sel-keypoint" : "sel-pin"} ref={marker}
+          <DrawingLayer key={page} angle={rotation} notes={notes} onZoom={ready.views.zoomArea} blocking={!!evidence?.marking} />
+          {(evidence?.marking || locationMatches) && <span aria-hidden className={evidence?.marking ? "sel-keypoint" : "sel-pin"} ref={marker}
             style={{ left: mx * 100 + "%", top: my * 100 + "%" }}>
             {locationMatches ? <><MapPin size={19} /><b>{location.label}</b></> : "＋"}
-          </span>
+          </span>}
         </div>}
       </div>
     </div>

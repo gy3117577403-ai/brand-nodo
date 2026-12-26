@@ -7,8 +7,6 @@ import {
   ArrowRight,
   Plus,
   Pencil,
-  Copy,
-  Trash2,
   ChevronDown,
   FileCheck2,
   MapPin,
@@ -38,6 +36,7 @@ import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
 import { costCategories, QuoteDetailTabs } from "./quote-detail-tabs";
 import { QuoteCoefficients, type QuoteCoefficientsHandle } from "./quote-coefficients";
 import { QuoteProductList, progressText, type ProductProgress } from "./quote-product-list";
+import { ProductDeleteDialog, type ProductActions } from "./quote-product-menu";
 import type { FolderImportProps } from "./quote-folder-import";
 import type { PdfViewState } from "./draft-drawing-preview";
 import { QuoteProductEntry } from "./quote-product-editors";
@@ -139,6 +138,7 @@ type Props = {
   onLine: (key: string) => void;
 };
 type DialogMode = "files" | "replace" | "associate" | null;
+type NameEditor = { key: string; source: "list" | "detail" };
 type Calculation<T extends SalesPriceResult> = { signature: string; result: T; reviewRound?: number };
 function quoteProductSeries(fields: Specs) {
   if (fields.kind === "accessory") return "";
@@ -286,9 +286,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const [reviewDialog, setReviewDialog] = useState(false);
   const [modal, setModal] = useState<DialogMode>(null);
   const [addProductOpen, setAddProductOpen] = useState(false);
-  const [renaming, setRenaming] = useState(false);
+  const [renaming, setRenaming] = useState<NameEditor | null>(null);
+  const [deleting, setDeleting] = useState<string>();
   const renameButton = useRef<HTMLButtonElement>(null);
-  const pendingNames = useRef(new Map<string, string>());
+  const pendingNames = useRef(new Map<string, { name: string; source: NameEditor["source"] }>());
   const productViews = useRef(new Map<string, {tab: string; top: number; side: "spec" | "drawing"}>());
   const drawingViews = useRef(new Map<string, PdfViewState>());
   const activeFiles = useRef(new Map<string, string>());
@@ -306,6 +307,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const [files, setFiles] = useState<File[]>([]),
     [version, setVersion] = useState("");
   const [drawingTarget, setDrawingTarget] = useState("");
+  const [drawingFromList, setDrawingFromList] = useState(false);
   const [replacement, setReplacement] = useState<Original | null>(null);
   const [replacedStagedDrawing, setReplacedStagedDrawing] = useState<string>();
   const [stagedDrawingIds, setStagedDrawingIds] = useState<string[]>([]);
@@ -955,13 +957,16 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   }
   function choose(k: string) {
     if (busy) return;
+    if (k !== line.key || (renaming && renaming.key !== k)) {
+      const name = pendingNames.current.get(k);
+      setRenaming(name ? { key: k, source: name.source } : null);
+    }
     if (k !== line.key) {
       if (recovery.state === "pending" || recovery.state === "offline") recovery.ref.current?.wake();
       productViews.current.set(line.key, { tab: workspaceTab, top: section.current?.scrollTop ?? 0, side });
       const view = productViews.current.get(k);
       setWorkspaceTab(view?.tab ?? "configuration");
       setSide(view?.side ?? "spec");
-      setRenaming(pendingNames.current.has(k));
       setAddProductOpen(false);
     }
     setKey(k);
@@ -996,9 +1001,42 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const productBusy = busy || calculating;
   const canAddStandaloneAccessory = editableProducts && !locked && f.kind === "cabinet";
   const hasCabinetAttachmentPicker = f.kind !== "accessory" && !isBound(f) && (!line.fields.materialBom || f.detachBom);
-  const deletingLastCabinet = line.fields.kind === "cabinet" &&
-    !doc.lines.some(item => item.key !== line.key && item.fields.kind === "cabinet") &&
-    doc.lines.some(item => item.fields.kind === "accessory");
+  const deleteTarget = doc.lines.find(item => item.key === deleting);
+  const cabinets = doc.lines.filter(item => item.fields.kind === "cabinet").length;
+  const hasAccessory = doc.lines.some(item => item.fields.kind === "accessory");
+  function deleteBlock(item: SelectionLine) {
+    if (item.engineering) return "已有技术交接记录，不能删除";
+    if (item.fields.kind === "cabinet" && cabinets === 1 && hasAccessory) return "还有单独报价的附件，请保留至少一个柜体";
+    return "";
+  }
+  function focusProduct(key?: string) {
+    requestAnimationFrame(() => productsHeading.current?.closest(".sel-product-rail")
+      ?.querySelector<HTMLButtonElement>(key ? '[data-product-key="' + CSS.escape(key) + '"]' :
+        '[data-product-key][aria-pressed="true"]')?.focus());
+  }
+  function beginRename(item: SelectionLine, source: NameEditor["source"]) {
+    if (!editableProducts || productBusy) return;
+    const pending = pendingNames.current.get(item.key);
+    if (pending) pendingNames.current.set(item.key, { ...pending, source });
+    setAddProductOpen(false);
+    setRenaming({ key: item.key, source });
+  }
+  function nameEditor(item: SelectionLine, source: NameEditor["source"]) {
+    if (!editableProducts || renaming?.key !== item.key || renaming.source !== source) return null;
+    return <QuoteProductEntry key={item.key} open disabled={productBusy} initialName={item.name}
+      draftName={pendingNames.current.get(item.key)?.name}
+      onNameChange={name => {
+        if (name === item.name) pendingNames.current.delete(item.key);
+        else pendingNames.current.set(item.key, { name, source });
+      }}
+      onClose={() => {
+        pendingNames.current.delete(item.key);
+        setRenaming(null);
+        if (source === "list") focusProduct(item.key);
+        else requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
+      }}
+      onSave={product => updateProduct({ action: "rename", key: item.key, name: product.name })} />;
+  }
   function resetPricing() {
     setCalculation(null);
     setLegacyCalculation(null);
@@ -1012,7 +1050,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     if (!doc || !editableProducts || productBusy) return;
     const index = doc.lines.findIndex(item => item.key === action.key);
     if (index < 0) return;
-    if (action.action === "delete" && !window.confirm("确定删除「" + line.name + "」及其选型和图纸吗？此操作无法撤销。")) return;
+    const target = doc.lines[index];
+    if (action.action === "delete" && (deleting !== target.key || deleteBlock(target))) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -1021,30 +1060,33 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       if (!alive.current) return;
       resetPricing();
       if (action.action === "delete") {
+        setDeleting(undefined);
+        if (renaming?.key === action.key) setRenaming(null);
         pendingNames.current.delete(action.key);
+        productViews.current.delete(action.key);
+        activeFiles.current.delete(action.key);
+        for (const file of target.files) drawingViews.current.delete(file.id);
         forget(action.key);
         setFreightEdits(({ [action.key]: removed, ...remaining }) => remaining);
       }
       if (action.action === "rename") {
         const renamed = next.lines[index];
-        setEdits(old => old[action.key]?.revision === line.revision
+        setEdits(old => old[action.key]?.revision === target.revision
           ? { ...old, [action.key]: { ...old[action.key], revision: renamed.revision } } : old);
         setDoc(next);
         onChanged(next, true);
         setNotice("产品名称已更新");
         return;
       }
-      const selected = action.action === "copy" ? next.lines[index + 1] :
-        action.action === "delete" ? next.lines[Math.min(index, next.lines.length - 1)] : next.lines[action.index];
       setDoc(next);
       onChanged(next, true);
+      const selected = target.key !== line.key || action.action === "move" ? line :
+        action.action === "copy" ? next.lines[index + 1] : next.lines[Math.min(index, next.lines.length - 1)];
       if (!selected) return;
-      choose(selected.key);
-      if (action.action !== "move") setWorkspaceTab("configuration");
-      setNotice(action.action === "copy" ? "已复制「" + line.name + "」。" :
-        action.action === "delete" ? "已删除「" + line.name + "」。" : "已调整产品顺序。");
-      requestAnimationFrame(() => productsHeading.current?.closest(".sel-product-rail")
-        ?.querySelector<HTMLButtonElement>('[data-product-key="' + CSS.escape(selected.key) + '"]')?.focus());
+      if (selected.key !== line.key) choose(selected.key);
+      setNotice(action.action === "copy" ? "已复制「" + target.name + "」。" :
+        action.action === "delete" ? "已删除「" + target.name + "」。" : "已调整产品顺序。");
+      if (action.action !== "delete") focusProduct(action.action === "move" ? target.key : selected.key);
     } catch (err) {
       if (action.action === "rename") throw err;
       if (alive.current) setError(explain(err));
@@ -1215,30 +1257,33 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       if (compact) setSide("drawing");
     }
   }
-  function resetDialog(mode: DialogMode) {
-    trigger.current = document.activeElement as HTMLElement;
+  function resetDialog(mode: DialogMode, target = line, button?: HTMLButtonElement) {
+    trigger.current = button ?? document.activeElement as HTMLElement;
+    setDrawingFromList(Boolean(button));
     setError("");
     setModal(mode);
     if (mode === "files") {
       setFiles([]);
       setStagedDrawingIds([]);
-      setDrawingTarget(line.key);
-      setVersion(line.revisionLabel);
+      setDrawingTarget(target.key);
+      setVersion(target.revisionLabel);
     }
   }
-  function openReplacement(file: Original, button: HTMLButtonElement) {
+  function openReplacement(file: Original, button: HTMLButtonElement, target?: SelectionLine) {
     if (locked || busy) return;
     trigger.current = button;
+    setDrawingFromList(Boolean(target));
     setError("");
     setFiles([]);
     setStagedDrawingIds([]);
-    setDrawingTarget(line.key);
+    setDrawingTarget((target ?? line).key);
     setReplacement(file);
-    setVersion(file.revisionLabel || line.revisionLabel);
+    setVersion(file.revisionLabel || (target ?? line).revisionLabel);
     setModal("replace");
   }
   function associateDrawing(file: Original, button: HTMLButtonElement) {
     trigger.current = button;
+    setDrawingFromList(false);
     setError("");
     setFiles([]);
     setStagedDrawingIds([file.id]);
@@ -1266,7 +1311,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       () => supplement(id, drawingLine, files, version, stagedDrawingIds, replacing?.id),
       (result) => {
         const updated = result.lines.find(item => item.key === drawingLine.key)!;
-        if (targetBuffer) {
+        if (targetBuffer && targetBuffer.revision === drawingLine.revision) {
           setEdits(old => ({
             ...old,
             [drawingLine.key]: {
@@ -1281,8 +1326,12 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             },
           }));
         }
-        choose(drawingLine.key);
-        if (compact) setSide("drawing");
+        const newest = updated.files.at(-1);
+        if (newest) activeFiles.current.set(updated.key, newest.id);
+        if (!drawingFromList || drawingLine.key === line.key) {
+          choose(drawingLine.key);
+          if (compact) setSide("drawing");
+        }
         setModal(null);
         setNotice(replacing ? "已替换「" + updated.name + "」的图纸。" :
           associating ? "已将图纸关联至「" + updated.name + "」。" : "已保存原图至「" + updated.name + "」。");
@@ -1366,22 +1415,11 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         <div className="sel-form-scroll" ref={section}>
           <TabsContent value="configuration" key={line.key}>
         <div className="sel-form-title">
-          {editableProducts && renaming ?
-            <QuoteProductEntry open disabled={productBusy} initialName={line.name}
-              draftName={pendingNames.current.get(line.key)}
-              onNameChange={name => {
-                if (name === line.name) pendingNames.current.delete(line.key);
-                else pendingNames.current.set(line.key, name);
-              }}
-              onClose={() => {
-                pendingNames.current.delete(line.key);
-                setRenaming(false);
-                requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
-              }} onSave={product => updateProduct({action: "rename", key: line.key, name: product.name})} /> :
+          {nameEditor(line, "detail") ??
             <h3>{editableProducts ?
               <button ref={renameButton} type="button" className="quote-product-name"
                 aria-label={"编辑产品名称 " + line.name} title="点击编辑产品名称" disabled={productBusy}
-                onClick={() => { setAddProductOpen(false); setRenaming(true); }}>
+                onClick={() => beginRename(line, "detail")}>
                 <span>{line.name}</span><span><Pencil aria-hidden size={14} />编辑</span>
               </button> : line.name}</h3>}
           <span className="sel-badge" data-tone={line.status}>
@@ -1562,6 +1600,21 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       </Tabs>
     </section>
   );
+  const productActions: ProductActions | undefined = editableProducts ? {
+    rename: item => beginRename(item, "list"),
+    copyBlock: item => doc.lines.length >= 1000 ? "本报价最多支持 1000 项产品" :
+      edits[item.key] && edits[item.key].revision !== item.revision ? "产品已变化，请核对选型草稿后再复制" :
+      item.fields.kind === "accessory" && !cabinets ? "请先添加柜体" : "",
+    copy: item => void updateProduct({ action: "copy", key: item.key, fields: selectionFields(item) }),
+    supplement: (item, button) => resetDialog("files", item, button),
+    replace: (item, file, button) => openReplacement(file, button, item),
+    deleteBlock,
+    remove: (item, button) => {
+      trigger.current = button;
+      setError("");
+      setDeleting(item.key);
+    },
+  } : undefined;
   const productRail = (
     <aside className="sel-product-rail" aria-label="产品">
       <header>
@@ -1569,18 +1622,12 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         <span className="sel-muted">{doc.lines.length} 项</span>
         {editableProducts && <div className="quote-product-tools">
           <button ref={addButton} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
-            aria-expanded={addProductOpen} disabled={productBusy} onClick={() => { setRenaming(false); setAddProductOpen(true); }}><Plus size={15} /></button>
-          <button type="button" className="button quote-product-add" aria-label="复制产品" title={"复制「" + line.name + "」"}
-            disabled={productBusy} onClick={() => void updateProduct({ action: "copy", key: line.key, fields: f })}><Copy size={15} /></button>
-          <button type="button" className="button quote-product-add quote-product-delete" aria-label="删除产品"
-            title={line.engineering ? "已有技术交接记录，不能删除" : deletingLastCabinet
-              ? "报价中还有单独报价的附件，请先移除这些附件。" : "删除「" + line.name + "」"}
-            disabled={productBusy || Boolean(line.engineering) || deletingLastCabinet}
-            onClick={() => void updateProduct({ action: "delete", key: line.key })}><Trash2 size={15} /></button>
+            aria-expanded={addProductOpen} disabled={productBusy} onClick={() => { setRenaming(null); setAddProductOpen(true); }}><Plus size={15} /></button>
         </div>}
       </header>
       <div className="sel-muted sel-product-progress">已完成 {doc.lines.filter(item => productProgress(item) === "confirmed").length}/{doc.lines.length}</div>
-      <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy} editable={editableProducts}
+      <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy}
+        actions={productActions} editor={item => nameEditor(item, "list")}
         progress={productProgress} drafts={readOnly || awaitingReview ? {} : edits}
         onSelect={choose} onMove={(key, index) => updateProduct({ action: "move", key, index })} />
       {editableProducts && <QuoteProductEntry open={addProductOpen} disabled={busy}
@@ -1672,6 +1719,15 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           </div>
         )}
       </div>
+      <ProductDeleteDialog item={deleteTarget} error={error} busy={productBusy}
+        quantity={deleteTarget ? [selectionFields(deleteTarget).quantity || deleteTarget.quantity,
+          selectionFields(deleteTarget).unit || deleteTarget.unit].join(" ") : ""}
+        onCancel={() => { setDeleting(undefined); setError(""); }}
+        onConfirm={item => void updateProduct({ action: "delete", key: item.key })}
+        restoreFocus={() => {
+          if (trigger.current?.isConnected && !trigger.current.matches(":disabled")) trigger.current.focus();
+          else focusProduct();
+        }} />
       <Dialog
         open={Boolean(modal)}
         onOpenChange={(open) => {
@@ -1706,7 +1762,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
                 label="关联产品明细"
                 placeholder="选择要关联的产品明细"
                 value={drawingTarget}
-                disabled={busy}
+                disabled={busy || drawingFromList}
                 onValueChange={key => {
                   setDrawingTarget(key);
                   setVersion(doc.lines.find(item => item.key === key)?.revisionLabel ?? "");

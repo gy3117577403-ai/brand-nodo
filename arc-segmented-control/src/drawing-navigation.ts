@@ -10,7 +10,7 @@ export function resetDrawingPosition(frame: HTMLElement) {
 }
 
 // Give a fitted sheet room on every side without moving the point being viewed.
-function makePanRoom(frame: HTMLElement, sheet: HTMLElement) {
+export function makePanRoom(frame: HTMLElement, sheet: HTMLElement) {
   if (frame.hasAttribute("data-pan-room")) return;
   const before = sheet.getBoundingClientRect();
   frame.style.setProperty("--pan-x", Math.ceil(frame.clientWidth / 2) + "px");
@@ -24,12 +24,10 @@ export function attachDrawingNavigation(frame: HTMLElement, { sheet, zoomBy, all
   const abort = new AbortController();
   const options = { signal: abort.signal };
   let pointer: number | null = null;
-  let timer = 0;
   let x = 0, y = 0;
   let dragging = false;
 
   function release() {
-    window.clearTimeout(timer);
     const id = pointer;
     pointer = null;
     dragging = false;
@@ -39,7 +37,7 @@ export function attachDrawingNavigation(frame: HTMLElement, { sheet, zoomBy, all
 
   frame.addEventListener("wheel", event => {
     const page = sheet();
-    if (!page || !event.deltaY) return;
+    if (!page || !event.deltaY || pointer !== null) return;
     event.preventDefault();
     const step = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frame.clientHeight : 1;
     const delta = Math.max(-240, Math.min(240, event.deltaY * step));
@@ -58,22 +56,20 @@ export function attachDrawingNavigation(frame: HTMLElement, { sheet, zoomBy, all
     pointer = event.pointerId;
     x = event.clientX;
     y = event.clientY;
-    timer = window.setTimeout(() => {
-      const page = sheet();
-      if (!page || pointer === null) return;
-      makePanRoom(frame, page);
-      frame.setPointerCapture(pointer);
-      frame.setAttribute("data-panning", "");
-      dragging = true;
-    }, 250);
+    event.preventDefault();
+    frame.focus({ preventScroll: true });
   }, options);
   frame.addEventListener("pointermove", event => {
     if (event.pointerId !== pointer) return;
     const dx = event.clientX - x, dy = event.clientY - y;
     if (!dragging) {
-      // A quick drag still selects PDF text. Only a stationary hold takes the hand tool.
-      if (Math.hypot(dx, dy) > 5) release();
-      return;
+      if (Math.hypot(dx, dy) < 3) return;
+      const page = sheet();
+      if (!page || !(event.buttons & 1)) return release();
+      makePanRoom(frame, page);
+      frame.setPointerCapture(event.pointerId);
+      frame.setAttribute("data-panning", "");
+      dragging = true;
     }
     event.preventDefault();
     frame.scrollBy(-dx, -dy);
