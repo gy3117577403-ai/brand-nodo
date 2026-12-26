@@ -19,7 +19,20 @@
 .sel-product-rail header span { margin-inline-start: auto; white-space: nowrap; }
 .sel-product-list { display: grid; gap: 6px; }
 .sel-product-list strong, .quote-product-float strong, .sel-form-title h3 { min-width: 0; overflow-wrap: anywhere; }
-.sel-form-title .quote-product-add { flex: none; }
+.sel-form-title .quote-product-entry { flex: 1 1 auto; padding-block: 0; }
+.sel-form-title .quote-product-name {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px;
+  padding: 2px 0; border: 0; border-radius: 5px; text-align: start; font: inherit;
+  color: inherit; background: transparent; cursor: pointer;
+}
+.quote-product-name > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.quote-product-name > span:last-child {
+  display: inline-flex; gap: 4px; align-items: center; white-space: nowrap;
+  font-size: var(--workspace-caption-size, 12px); font-weight: 500; color: var(--blue-ink, #2666ad);
+}
+.quote-product-name:is(:hover, :focus-visible):enabled > span:first-child { text-decoration: underline; text-underline-offset: 4px; }
+.quote-product-name:focus-visible { outline: 2px solid var(--blue-ink, #2666ad); outline-offset: 2px; }
+.quote-product-name:disabled { opacity: .6; cursor: default; }
 .sel-product-workspace .sel-product-rail { padding-inline-end: 10px; }
 .sel-product-progress { font-size: var(--workspace-caption-size); margin-block: 0 8px; font-variant-numeric: tabular-nums; }
 .sel-product-status::before {

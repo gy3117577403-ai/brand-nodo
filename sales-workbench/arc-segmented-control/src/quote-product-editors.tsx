@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import Button from "./arc/button/button";
 import { Input } from "./arc/input/input";
@@ -6,25 +6,28 @@ import { SpecForm, withCabinetUnit } from "./selection-specs";
 import { explain, type NewQuoteProduct, type Specs } from "./selection-api";
 import "./quote-product-editors.css";
 
-export function QuoteProductEntry({ open, initialName, disabled, onClose, onSave }: {
+export function QuoteProductEntry({ open, initialName, draftName, onNameChange, disabled, onClose, onSave }: {
   open: boolean;
   initialName?: string;
+  draftName?: string;
+  onNameChange?: (name: string) => void;
   disabled?: boolean;
   onClose: () => void;
   onSave: (product: NewQuoteProduct) => Promise<void>;
 }) {
   const [key, setKey] = useState(() => crypto.randomUUID());
-  const [name, setName] = useState("");
+  const [name, setName] = useState(draftName ?? initialName ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     setKey(crypto.randomUUID());
-    setName(initialName ?? "");
+    if (initialName === undefined) setName("");
     setError("");
-    nameInput.current?.focus();
+    nameInput.current?.focus({ preventScroll: true });
+    if (initialName !== undefined) nameInput.current?.select();
   }, [open, initialName]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -52,13 +55,15 @@ export function QuoteProductEntry({ open, initialName, disabled, onClose, onSave
   if (!open) return null;
   return <form className="quote-product-entry arc-workbench-theme" aria-label={initialName === undefined ? "新增产品" : "重命名产品"} onSubmit={save}
     onKeyDown={event => {
-      if (event.key === "Escape" && !pending.current) {
+      if (event.key === "Escape" && !event.nativeEvent.isComposing && !pending.current) {
         event.preventDefault();
+        event.stopPropagation();
         onClose();
       }
     }} noValidate>
-    <Input ref={nameInput} label="产品名称" value={name} onChange={event => { setName(event.target.value); setError(""); }}
-      required maxLength={200} disabled={busy || disabled} aria-invalid={Boolean(error)} />
+    <Input ref={nameInput} label="产品名称" value={name} onChange={event => {
+      setName(event.target.value); onNameChange?.(event.target.value); setError("");
+    }} required maxLength={initialName === undefined ? 200 : 450} disabled={busy || disabled} aria-invalid={Boolean(error)} />
     {error && <p role="alert">{error}</p>}
     <div className="quote-product-entry-actions">
       <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={onClose}>取消</Button>

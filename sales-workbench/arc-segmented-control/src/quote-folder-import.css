@@ -10,9 +10,13 @@
   --bg-pad-x: 8px;
   --text-sm: 13px;
   --bg-radius: var(--workspace-control-radius, 7px);
+  --bg-divider: var(--sales-operation-border, var(--edge));
+  --bg-divider-inset: 6px;
   color: var(--operation-ink);
   border-color: var(--sales-operation-border, var(--edge));
 }
+/* Keep the press target on the native button as Arc animates its icon and label. */
+.quote-folder-import button[data-key="folder-upload"] > * { pointer-events: none; }
 .sel-filebar:has(.quote-folder-import) { flex-wrap: wrap; row-gap: 6px; }
 .sel-filebar:has(.quote-folder-import) .sel-filename { flex: 1 1 110px; }
 .sel-file-actions:has(.quote-folder-import) { flex-wrap: wrap; max-width: 100%; }
@@ -25,7 +29,7 @@
   background: transparent;
 }
 .sel-file-actions .quote-folder-import button[data-key="folder-upload"] { padding-inline: var(--bg-pad-x); }
-.sel-file-actions .quote-folder-import button[data-key="button-group-menu"] { width: calc(var(--bg-h) - 6px); }
+.quote-folder-import [role="group"] button[data-key="button-group-menu"] { width: calc(var(--bg-h) - 2px); }
 .sel-viewer[data-folder-drag], .sales-workspace-drawing[data-folder-drag] {
   outline: 2px dashed var(--operation-ink);
   outline-offset: -4px;

@@ -74,6 +74,25 @@ async function run() {
     assert.equal(doc.lines.length, 10);
     return doc.lines;
   }
+  async function pickerTargets() {
+    const host = page.locator("#sales-record .quote-folder-import:visible");
+    const primary = button(host, "上传图纸");
+    await primary.scrollIntoViewIfNeeded();
+    const { width, height } = await primary.boundingBox();
+    const clickAt = x => primary.click({ position: { x, y: height / 2 } });
+    for (const activate of [() => clickAt(4), () => clickAt(16), () => clickAt(width - 8),
+      () => primary.press("Enter"), () => primary.press("Space")]) {
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), activate()]);
+      assert(await chooser.element().evaluate(el => el.webkitdirectory));
+      await chooser.element().dispose();
+    }
+    await button(host, "更多上传方式").click();
+    const [files] = await Promise.all([page.waitForEvent("filechooser"),
+      page.getByText("选择 PDF 文件", { exact: true }).click()]);
+    assert.equal(await files.element().getAttribute("aria-label"), "选择 PDF 图纸");
+    assert(files.isMultiple());
+    await files.setFiles([]);
+  }
   async function upload(status) {
     const widget = page.locator("#sales-record .quote-folder-import:visible");
     const endpoint = quote + "/import-drawing";
@@ -183,6 +202,52 @@ async function run() {
     assert.equal(await input("thickness").inputValue(), "1.5");
     await choose(0);
   }
+  async function editName(lines) {
+    await choose(0);
+    const title = page.locator(".sel-form-title .quote-product-name");
+    const editor = page.getByRole("form", { name: "重命名产品" });
+    const field = editor.locator("input");
+    await title.click();
+    await field.fill("   ");
+    await field.press("Enter");
+    await editor.getByRole("alert").waitFor();
+    await field.press("Escape");
+    assert((await title.innerText()).includes(lines[0].name));
+    const name = "主柜一号 · 现场配置";
+    await title.press("Enter");
+    await field.fill(name);
+    await choose(1);
+    assert((await title.innerText()).includes(lines[1].name));
+    await choose(0);
+    assert.equal(await field.inputValue(), name);
+    await shot("edit");
+    await field.press("Enter");
+    await card(0).locator("strong").filter({ hasText: name }).waitFor();
+    await page.locator("#sales-record-line").filter({ hasText: name }).waitFor();
+    await saved();
+    await page.reload();
+    await checkEdits();
+    await rendered();
+    const after = await read();
+    assert.equal(after[0].name, name);
+    assert.equal(after[0].key, lines[0].key);
+    assert.deepEqual(after[0].files, lines[0].files);
+    assert.deepEqual(after.slice(1), lines.slice(1));
+    assert.equal(await viewer().getByRole("link", { name: "下载原图" }).getAttribute("download"), lines[0].files[0].name);
+    await shot("renamed");
+    console.log("PASS rename validation, cancel, unfinished name switch, Enter, reload, draft fields and originals");
+    await page.route(origin + "/api/selection/files/" + lines[1].files[0].id,
+      route => route.fulfill({ status: 503, body: "" }), { times: 1 });
+    await choose(1);
+    const retry = button(viewer(), "重试预览");
+    await retry.waitFor();
+    await shot("retry");
+    await retry.click();
+    await rendered();
+    assert.equal(await input("thickness").inputValue(), "2.4");
+    await choose(0);
+    console.log("PASS interrupted PDF preview and retry without new upload");
+  }
   async function retryBackup(line) {
     const endpoint = origin + "/api/workspace/draft-recovery";
     const offline = route => route.request().postDataJSON().edit?.value?.[line.key]
@@ -276,6 +341,7 @@ async function run() {
     code = (await result.json()).code;
     quote = origin + "/api/selection/quotes/" + rid;
     await page.locator("#sales-record-line").filter({ hasText: "待添加产品" }).waitFor();
+    await pickerTargets();
     await upload("added");
     const lines = await read();
     await state(0, "idle", "待配置");
@@ -284,6 +350,7 @@ async function run() {
     await desktopLayout();
     await shot("import");
     await verifyDrawings(lines);
+    await pickerTargets();
     console.log("PASS folder chooser, ten products, matching names, selected PDF previews and original bytes");
     await choose(0);
     await configure();
@@ -308,6 +375,7 @@ async function run() {
     assert.deepEqual(await read(), lines, "Reimport must not mutate product revisions, attachments or order");
     await checkEdits();
     console.log("PASS duplicate folder import preserves products and unsaved configurations");
+    await editName(lines);
     if (synthetic) {
       await retryBackup(lines[2]);
       await manualDrawingChecks();

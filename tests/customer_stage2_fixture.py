@@ -123,6 +123,40 @@ def folder_fixture(db, temp):
                 NODO_SYNTHETIC_DRAWINGS="0" if supplied else "1")
 
 
+def seed_costing_inbox(db, actors, password, folder):
+    """Exercise the real team inbox without submitting the sales drafts opened by the browser."""
+    from selection_fixture import drawing, fixture
+
+    team = actors["crm-lead"].team
+    db.execute("""INSERT INTO office_accounts(id,username,name,role,team,temporary,salt,password_hash)
+                  VALUES(?,?,?,'costing',?,0,?,?)""",
+               (str(uuid.uuid4()), "crm-costing", "秦溪", team, *wb.accounts.password_fields(password)))
+
+    def handoff(actor, files):
+        db.owner, db.principal = actor.id, actor
+        header, _ = fixture()
+        template = header["lines"][1]
+        header.update(id=str(uuid.uuid4()), ownerId=actor.id, owner=actor.name, lines=[])
+        parts = {}
+        for i, (name, content) in enumerate(files, 1):
+            part = f"part{i}"
+            parts[part] = content
+            header["lines"].append(dict(template, key=str(uuid.uuid4()), number=i, name=f"核算试件-{i:02d}",
+                                        files=[dict(name=name, part=part)]))
+        quote = wb.register(db, header, parts)
+        for line in quote["lines"]:
+            wb.save_line(db, quote["id"], line["key"], dict(status="confirmed", revision=line["revision"],
+                                                            fields=dict(line["fields"], kind="sheet")))
+        wb.submit(db, quote["id"], dict(lines=[dict(key=line["key"], revision=line["revision"] + 1)
+                                               for line in quote["lines"]]))
+
+    originals = sorted(p for p in Path(folder).rglob("*") if p.is_file() and p.suffix.lower() == ".pdf")
+    assert len(originals) == 10
+    handoff(actors["crm-lead"], ((p.name, p.read_bytes()) for p in originals))
+    # The other team's submitted drawing must not appear in this inbox.
+    handoff(actors["crm-other"], [("其他组原件.pdf", drawing("Z1"))])
+
+
 def run():
     with tempfile.TemporaryDirectory(prefix="nodo-customer-ui-") as temp:
         database = Path(temp) / "workspace.sqlite3"
@@ -131,8 +165,10 @@ def run():
         env = dict(os.environ, NODO_FIXTURE_PASSWORD=password)
         with closing(wb.connect(database)) as db, db:
             _, actors = seed(db, password)
-            if "--folder" in sys.argv:
+            if "--folder" in sys.argv or "--roles" in sys.argv:
                 env.update(folder_fixture(db, temp))
+            if "--roles" in sys.argv:
+                seed_costing_inbox(db, actors, password, env["NODO_DRAWING_FOLDER"])
             if "--recycle" in sys.argv or "--link" in sys.argv or "--picker" in sys.argv:
                 seed_batch(db, link="--link" in sys.argv)
             if "--link" in sys.argv:
@@ -156,6 +192,8 @@ def run():
             script = "quote-customer-picker.browser.cjs" if "--picker" in sys.argv else "customer_stage2.browser.cjs"
             if "--folder" in sys.argv:
                 script = "quote-folder.browser.cjs"
+            if "--roles" in sys.argv:
+                script = "quote-roles.browser.cjs"
             subprocess.run(["node", str(Path(__file__).with_name(script)), *sys.argv[1:]],
                            check=True, env=dict(env, NODO_FIXTURE_URL=service.office_origin))
         finally:

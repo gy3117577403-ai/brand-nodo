@@ -70,6 +70,10 @@ BASE = "/api/selection"
 CUSTOMERS = "/api/customers"
 WORKBENCH_PAGE = "/project-workbench.html"
 OFFICE_SALES_PAGE = "/sales-workbench/project-workbench.html"
+COSTING_ASSETS = frozenset({
+    "/arc-segmented-control/dist/costing-inbox.js",
+    "/arc-segmented-control/dist/costing-inbox.css",
+})
 WORKSPACE_ROLE_META = b'<meta name="nodo-workspace-role" content="preview">'
 WORKSPACE_ACCOUNT = b'<script type="application/json" id="nodo-account">null</script>'
 LOGIN_ASSETS = {"/workbench-theme.css", "/assets/brand/space-grotesk-nodo-700.woff2", "/favicon.ico"}
@@ -3596,7 +3600,8 @@ class Handler(BaseHTTPRequestHandler):
                     technical_page or query.get("role") == ["eng"]):
                 return self.redirect("/")
             admin_engineering = self.role == "admin" and technical_page
-            need(path in STATIC or office_sales and path in OFFICE_SALES_ASSETS, "页面不存在。", 404)
+            need(path in STATIC or path in COSTING_ASSETS or office_sales and path in OFFICE_SALES_ASSETS,
+                 "页面不存在。", 404)
             sales_page = office_sales and path == WORKBENCH_PAGE and not admin_engineering
             static_root = ROOT
             extra = {}
@@ -3872,9 +3877,22 @@ class Handler(BaseHTTPRequestHandler):
                   WHERE f.id=? AND q.company=? AND NOT EXISTS(
                     SELECT 1 FROM quote_ledger_states s WHERE s.quote_id=q.id AND s.state='trash')"""
         params = (ident, COMPANY)
+        # Match the administrator's quote visibility, without requiring a costing receipt.
+        if self.principal and self.role == "admin":
+            return db.execute(base, params).fetchone()
         if self.principal and self.role == "sales":
-            return db.execute(base + " AND q.owner=?", (*params, self.owner)).fetchone()
+            # Sales can follow a shared original PDF link. Keep historical revisions and
+            # other attachments private, and do not change quote, edit or customer access.
+            return db.execute(
+                base + """ AND (q.owner=? OR (
+                    json_extract(f.meta,'$.supersededBy') IS NULL
+                    AND lower(json_extract(f.meta,'$.name')) LIKE '%.pdf'
+                    AND instr(substr(f.content,1,1024),x'255044462D')>0))""",
+                (*params, self.owner),
+            ).fetchone()
         if self.principal:
+            if self.role != "costing":
+                return None
             return db.execute(
                 base + """ AND EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=?)
                    AND EXISTS(SELECT 1 FROM costing c, json_each(c.snapshot, '$.line.files') AS file

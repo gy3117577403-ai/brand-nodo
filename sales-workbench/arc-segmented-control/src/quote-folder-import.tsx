@@ -196,6 +196,21 @@ export function QuoteFolderImport(props: FolderImportProps) {
     await upload(batch);
   }
 
+  // Keep the native picker in the original mouse or keyboard activation.
+  function chooseFolder() {
+    const input = folder.current;
+    if (!input || latest.current.disabled || running.current || input.matches(":disabled")) return;
+    input.value = "";
+    if (typeof input.showPicker === "function") {
+      try {
+        input.showPicker();
+        return;
+      } catch {
+        // Some embedded browsers expose showPicker but reject it for directories.
+      }
+    }
+    input.click();
+  }
   function choose(event: ChangeEvent<HTMLInputElement>) {
     const chosen = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
@@ -286,14 +301,14 @@ export function QuoteFolderImport(props: FolderImportProps) {
   const active = view?.phase === "scanning" || view?.phase === "uploading";
   const current = view?.queue[view.cursor]?.path;
   const done = view ? view.total - view.queue.length + view.cursor : 0;
-  return <div ref={host} className="arc-workbench-theme quote-folder-import">
+  return <div ref={host} className="arc-workbench-theme quote-folder-import" title="点击上传图纸选择文件夹，展开箭头可多选 PDF">
     <input type="file" hidden multiple ref={folder} aria-label="选择图纸文件夹" webkitdirectory="" onChange={choose} />
     <input type="file" hidden multiple ref={files} aria-label="选择 PDF 图纸"
       accept=".pdf,application/pdf" onChange={choose} />
     <ButtonGroup label="图纸导入" size="sm" disabled={disabled || Boolean(view)}
-      items={[{ id: "folder-upload", label: "上传图纸", icon: <FolderOpen />, onSelect: () => folder.current?.click() }]}
+      items={[{ id: "folder-upload", label: "上传图纸", icon: <FolderOpen />, onSelect: chooseFolder }]}
       menu={{ label: "更多上传方式", items: [
-        { id: "folder", label: "选择文件夹", icon: <FolderOpen ref={applyMenuTheme} />, onSelect: () => folder.current?.click() },
+        { id: "folder", label: "选择文件夹", icon: <FolderOpen ref={applyMenuTheme} />, onSelect: chooseFolder },
         { id: "files", label: "选择 PDF 文件", icon: <Files />, onSelect: () => files.current?.click() },
         ...(onImage ? [{ id: "image", label: "上传单张图片", icon: <ImagePlus />, onSelect: onImage }] : []),
         ...(onSupplement ? [{ id: "supplement", label: "给当前产品补图", icon: <FilePlus2 />, onSelect: onSupplement }] : []),

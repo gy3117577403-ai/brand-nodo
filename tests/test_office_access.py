@@ -189,7 +189,20 @@ class OfficeAccessTests(unittest.TestCase):
         file_path = BASE + "/files/" + original
         self.assertEqual(sales.request(file_path)[0], 200)
         self.assertEqual(peer.request(quote_path)[0], 404)
-        self.assertEqual(peer.request(file_path)[0], 404)
+        # A shared active PDF is readable without giving the peer access to the quote.
+        self.assertEqual(peer.request(file_path)[0], 200)
+        self.assertEqual(peer.request(file_path)[2], sales.request(file_path)[2])
+        cad_path = BASE + "/files/" + doc["lines"][1]["files"][0]["id"]
+        self.assertEqual(peer.request(cad_path)[0], 404)
+        self.assertEqual(engineer.request(file_path)[0], 403)
+        self.assertEqual(Client(self.origin).request(file_path)[0], 401)
+        with closing(wb.connect(self.path)) as db, db:
+            prior = str(uuid.uuid4())
+            db.execute("""INSERT INTO files(id,quote_id,line_id,meta,content)
+                        SELECT ?,quote_id,line_id,json_set(meta,'$.id',?,'$.supersededBy',id),content
+                        FROM files WHERE id=?""", (prior, prior, original))
+        self.assertEqual(peer.request(BASE + "/files/" + prior)[0], 404)
+        self.assertEqual(sales.request(BASE + "/files/" + prior)[0], 200)
         self.assertEqual(costing.request(file_path)[0], 404)
         line = self.json(sales, quote_path + "/lines/" + line["key"], method="PUT", route="selection", data={
             "status": "confirmed", "revision": line["revision"],

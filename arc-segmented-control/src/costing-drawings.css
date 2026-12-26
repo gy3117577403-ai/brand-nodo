@@ -1,0 +1,25 @@
+.cost-original {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  margin-block: 6px; overflow-wrap: anywhere;
+}
+.cost-original > a { min-width: 0; color: var(--blue-ink, var(--accent)); }
+.cost-original > span { color: var(--secondary); }
+.cost-drawing-dialog.arc-workbench-theme {
+  --font-body: var(--workspace-font-body);
+  --surface: var(--raised);
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --border: var(--edge);
+  width: min(calc(100vw - 24px), 1200px);
+  color: var(--text); background: var(--raised); overflow-wrap: anywhere;
+}
+.cost-drawing-dialog .draft-pdf-frame {
+  position: relative; display: grid; place-items: center; overflow: hidden;
+  height: clamp(240px, calc(100dvh - 240px), 820px);
+  background: var(--well); border: 1px solid var(--edge); border-radius: 8px;
+}
+.cost-drawing-dialog .sales-workspace-drawing-empty { text-align: center; }
+.cost-drawing-dialog .sel-pagination input { color: var(--text); }
+@media (max-width: 640px) {
+  .cost-drawing-dialog.arc-workbench-theme { --space-6: 12px; }
+}

@@ -288,6 +288,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const renameButton = useRef<HTMLButtonElement>(null);
+  const pendingNames = useRef(new Map<string, string>());
   const productViews = useRef(new Map<string, {tab: string; top: number; side: "spec" | "drawing"}>());
   const drawingViews = useRef(new Map<string, PdfViewState>());
   const activeFiles = useRef(new Map<string, string>());
@@ -960,7 +961,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       const view = productViews.current.get(k);
       setWorkspaceTab(view?.tab ?? "configuration");
       setSide(view?.side ?? "spec");
-      setRenaming(false);
+      setRenaming(pendingNames.current.has(k));
       setAddProductOpen(false);
     }
     setKey(k);
@@ -1020,6 +1021,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       if (!alive.current) return;
       resetPricing();
       if (action.action === "delete") {
+        pendingNames.current.delete(action.key);
         forget(action.key);
         setFreightEdits(({ [action.key]: removed, ...remaining }) => remaining);
       }
@@ -1029,7 +1031,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           ? { ...old, [action.key]: { ...old[action.key], revision: renamed.revision } } : old);
         setDoc(next);
         onChanged(next, true);
-        setNotice("已重命名为「" + renamed.name + "」。");
+        setNotice("产品名称已更新");
         return;
       }
       const selected = action.action === "copy" ? next.lines[index + 1] :
@@ -1364,20 +1366,29 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         <div className="sel-form-scroll" ref={section}>
           <TabsContent value="configuration" key={line.key}>
         <div className="sel-form-title">
-          <h3>{line.name}</h3>
-          {editableProducts && <button ref={renameButton} type="button" className="button quote-product-add"
-            aria-label="重命名产品" title="重命名产品" disabled={productBusy} aria-expanded={renaming}
-            onClick={() => { setAddProductOpen(false); setRenaming(true); }}><Pencil size={14} /></button>}
+          {editableProducts && renaming ?
+            <QuoteProductEntry open disabled={productBusy} initialName={line.name}
+              draftName={pendingNames.current.get(line.key)}
+              onNameChange={name => {
+                if (name === line.name) pendingNames.current.delete(line.key);
+                else pendingNames.current.set(line.key, name);
+              }}
+              onClose={() => {
+                pendingNames.current.delete(line.key);
+                setRenaming(false);
+                requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
+              }} onSave={product => updateProduct({action: "rename", key: line.key, name: product.name})} /> :
+            <h3>{editableProducts ?
+              <button ref={renameButton} type="button" className="quote-product-name"
+                aria-label={"编辑产品名称 " + line.name} title="点击编辑产品名称" disabled={productBusy}
+                onClick={() => { setAddProductOpen(false); setRenaming(true); }}>
+                <span>{line.name}</span><span><Pencil aria-hidden size={14} />编辑</span>
+              </button> : line.name}</h3>}
           <span className="sel-badge" data-tone={line.status}>
             {line.status === "submitted" && line.fields.materialBom ? "已交核算" :
               line.status === "missing" ? statusNames.missing : progressText[productProgress(line)]}
           </span>
         </div>
-        {editableProducts && <QuoteProductEntry open={renaming} disabled={busy} initialName={line.name}
-          onClose={() => {
-            setRenaming(false);
-            requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
-          }} onSave={product => updateProduct({action: "rename", key: line.key, name: product.name})} />}
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
         {problem && error && <p className="quote-pricing-message" role="alert">{error}</p>}
         {f.kind === "accessory" && !locked ? (

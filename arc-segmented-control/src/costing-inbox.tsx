@@ -3,6 +3,8 @@ import { workspaceMotion } from "./workspace-motion";
 import { createRoot } from "react-dom/client";
 import { RefreshCw } from "lucide-react";
 import Button from "./arc/button/button";
+import { Dialog, DialogContent, DialogTrigger } from "./arc/dialog/dialog";
+import { PdfDrawingPreview } from "./draft-drawing-preview";
 import {
   costingReceipts,
   explain,
@@ -16,6 +18,7 @@ import { BomSnapshot } from "./bom-snapshot";
 import { QuotePartsList } from "./quote-materials";
 import { modelKinds } from "./price-library-api";
 import { partLabels } from "./part-labels";
+import "./costing-drawings.css";
 
 function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
   const [rows, setRows] = useState<Receipt[]>([]),
@@ -118,11 +121,20 @@ function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
             {r.line.files.length ? (
               <ul>
                 {r.line.files.map((f) => (
-                  <li key={f.id}>
+                  <li className="cost-original" key={f.id}>
+                    {/\.pdf$/i.test(f.name) && <Dialog>
+                      <DialogTrigger asChild>
+                        <Button type="button" variant="secondary" size="sm" aria-label={"预览 " + f.name}>预览</Button>
+                      </DialogTrigger>
+                      <DialogContent className="arc-workbench-theme cost-drawing-dialog" title="预览图纸"
+                        description={f.name} closeLabel="关闭预览">
+                        <PdfDrawingPreview file={f} />
+                      </DialogContent>
+                    </Dialog>}
                     <a href={selectionFileUrl(f.id)} download={f.name}>
                       {f.name}
                     </a>
-                    　{f.revisionLabel ?? r.line.revisionLabel}
+                    <span>{f.revisionLabel ?? r.line.revisionLabel}</span>
                   </li>
                 ))}
               </ul>

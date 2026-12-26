@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Eraser, Focus, Highlighter, List, MapPin, Mi
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import type { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/web/pdf_viewer.mjs";
 import { ButtonGroup, type ButtonGroupItem } from "./arc/button-group/button-group";
+import Button from "./arc/button/button";
 import { pdfAssets, selectionFileUrl, type Original, type Point } from "./selection-api";
 import { attachDrawingNavigation, resetDrawingPosition } from "./drawing-navigation";
 import "pdfjs-dist/web/pdf_viewer.css";
@@ -112,10 +113,17 @@ export type PdfViewState = {
   left: number; top: number; pan: boolean;
 };
 
-export function PdfDrawingPreview({ file, emptyMessage, evidence, views }: {
+type PdfPreviewProps = {
   file?: Original; emptyMessage?: string; evidence?: DrawingEvidence;
   views?: Map<string, PdfViewState>;
-}) {
+};
+
+export function PdfDrawingPreview(props: PdfPreviewProps) {
+  const [attempt, setAttempt] = useState(0);
+  return <PdfSession {...props} key={props.file?.id + ":" + attempt} retry={() => setAttempt(n => n + 1)} />;
+}
+
+function PdfSession({ file, emptyMessage, evidence, views, retry }: PdfPreviewProps & { retry: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
   const pagesElement = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState<Loaded>();
@@ -135,7 +143,7 @@ export function PdfDrawingPreview({ file, emptyMessage, evidence, views }: {
   const [matches, setMatches] = useState({ current: 0, total: 0 });
   const [editMode, setEditMode] = useState(0);
   const [notice, setNotice] = useState("");
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [cursor, setCursor] = useState({ x: 0.5, y: 0.5 });
   const [pageView, setPageView] = useState<HTMLDivElement>();
@@ -195,7 +203,7 @@ export function PdfDrawingPreview({ file, emptyMessage, evidence, views }: {
         if (previous && previous.scale !== "page-fit") controller.currentScale = previous.scale;
       }, { signal });
       events.on("pagerendered", ({ error: renderError, pageNumber }: { error?: Error; pageNumber: number }) => {
-        if (renderError) { setError(true); return; }
+        if (renderError) { setError("此页未能显示，请重试或下载原图。"); return; }
         if (pageNumber !== controller.currentPageNumber) return;
         if (!restored && previous) {
           restored = true;
@@ -235,7 +243,12 @@ export function PdfDrawingPreview({ file, emptyMessage, evidence, views }: {
       });
       resize.observe(container);
       void pdf.getOutline().then(items => { if (!signal.aborted) setOutline(items ?? []); }).catch(() => {});
-    })().catch(() => { if (!signal.aborted) setError(true); });
+    })().catch(cause => {
+      if (signal.aborted) return;
+      setError(cause?.status === 401 ? "登录已过期，请重新登录。" :
+        [403, 404].includes(cause?.status) ? "无法读取原图，请确认文件或查看权限。" :
+        "图纸加载失败，请重试或下载原图。");
+    });
     return () => {
       abort.abort();
       resize?.disconnect();
@@ -437,8 +450,11 @@ export function PdfDrawingPreview({ file, emptyMessage, evidence, views }: {
           }} />}
         </div>}
       </section>}
-      {!ready && <p role="status">{!file ? emptyMessage : error ? "此文件暂时无法预览，可下载原图。" : "正在载入图纸…"}</p>}
-      <div className="draft-pdf-container" ref={frame} hidden={!file || error} tabIndex={evidence?.marking ? 0 : undefined}
+      {error ? <div className="sales-workspace-drawing-empty" role="alert">
+        <p>{error}</p>
+        <Button type="button" size="sm" variant="secondary" onClick={retry}>重试预览</Button>
+      </div> : !ready && <p role="status">{!file ? emptyMessage : "正在载入图纸…"}</p>}
+      <div className="draft-pdf-container" ref={frame} hidden={!file || Boolean(error)} tabIndex={evidence?.marking ? 0 : undefined}
         onKeyDown={event => {
           if (!evidence?.marking) return;
           if (event.key === "Escape") { event.preventDefault(); evidence.onCancel(); }
