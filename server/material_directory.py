@@ -208,7 +208,7 @@ def referenced_cabinets(db, company, entries):
     found = set()
     queries = [
         "SELECT l.fields FROM lines l JOIN quotes q ON l.quote_id=q.id WHERE q.company=?",
-        "SELECT c.snapshot FROM costing c JOIN quotes q ON c.quote_id=q.id WHERE q.company=?",
+        "SELECT c.snapshot FROM costing_receipts c JOIN quotes q ON c.quote_id=q.id WHERE q.company=?",
         "SELECT snapshot FROM quote_versions WHERE company=?",
         "SELECT initial,draft FROM engineering_model_projects WHERE company=?",
         "SELECT packet FROM engineering_tasks WHERE company=?",

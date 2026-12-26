@@ -261,7 +261,8 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   }else if(installed.some(m=>m.fastening?.mode==="locate")){
     advice.add("资料盒当前仅定位，请在整柜中核对固定方式。");
   }
-  const selected=sheet.rows.find(r=>r.id===p.id&&!r.depth);
+  // A sales handoff also lists the structural kit in the BOM. Only a second loose model duplicates it.
+  const selected=sheet.rows.find(r=>r.id===p.id&&!r.depth&&!r.assemblyRole);
   if(input.entry.wall){
     const {rule,part}=input.entry.wall, fix=sheet.fixingPlan;
     const pts=fix?.stations.filter(v=>v.kind==="wall")??[];

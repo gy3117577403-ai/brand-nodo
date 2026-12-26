@@ -13,6 +13,7 @@ import material_bom as bom
 import material_catalog
 import material_standards as rules
 import price_library
+import sales_mount
 from workspace_common import encoded, need, string, uid
 
 
@@ -40,7 +41,9 @@ def dimensions(fields):
     families = {"steel": ("SPCC", "SECC", "冷轧板", "冷轧钢板", "碳钢", "碳钢板", "普钢"),
                 "stainless": ("SUS304", "SUS316", "不锈钢板", "不锈钢", "不锈钢304", "不锈钢316"),
                 "galvanized": ("SGCC", "镀锌板")}
-    material = next((k for k, values in families.items() if grade in values), None)
+    # Only a sales line with an explicit mounting plate chooses its hardware
+    # independently of the enclosure. Legacy and independent jobs keep their grade.
+    material = sales_mount.family(fields) or next((k for k, values in families.items() if grade in values), None)
     need(material, "请先核对柜体材质，未匹配的材质不会套用其他价档。")
     dims = {k: numeric(fields.get(k)) for k in ("width", "height", "depth", "thickness")}
     need(all(v and .01 <= v <= 100000 for v in dims.values()), "请先填写宽、深、高和箱体料厚。")
@@ -460,7 +463,10 @@ def engineering_fields(spec, previous=None):
     body = spec["sheetStock"]["body"]
     material = body.get("grade") or {"cold_rolled": "冷轧板", "stainless": "不锈钢板",
                                     "galvanized": "镀锌板"}.get(body["category"], "")
+    if spec.get("mountMaterial"):
+        material = spec.get("material", material)
     return {**(previous or {"quantity": "1", "unit": "台"}), "kind": "cabinet", "model": spec["model"],
             "doorHinge": spec["doorHinge"], "material": material, "thickness": body["thickness"],
+            **({"mountMaterial": spec["mountMaterial"]} if spec.get("mountMaterial") else {}),
             "sheetStock":spec["sheetStock"],
             **spec["dimensions"]}

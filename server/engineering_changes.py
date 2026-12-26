@@ -14,6 +14,8 @@ import engineering_hole_checks as review
 import engineering_stock as stock
 import price_library
 import quote_bom
+import quote_remarks
+import sales_assembly
 import ae_lockcuts
 import ae_hinges
 import ae_fixings
@@ -47,7 +49,7 @@ def baseline(db, task, rows, source=None):
         return next((row for row in rows if row["revision"] == saved_revision), None)
     if task["state"] == "superseded":
         return next((row for row in rows if row["state"] == "ready"), None)
-    expected_materials, expected_gauges = stock.cad_parameters(source["sheetStock"])
+    expected_materials, expected_gauges = stock.model_parameters(source)
     expected_parts = parts_key(assembly.source_parts(db, task))
     matching = []
     for row in rows:
@@ -97,7 +99,7 @@ def initialize(db, task, exchange):
     if packet.get("materialBom"):
         sheet = quote_bom.with_frozen_rules(packet["materialBom"])
         payload["materialBom"] = sheet
-        ae_lockcuts.apply(payload, sheet, managed="lockPlan" in sheet, initial=True)
+        ae_lockcuts.apply(payload, sheet, managed=packet.get("salesAssembly") or "lockPlan" in sheet, initial=True)
         ae_hinges.apply(payload, sheet, initial=True)
         ae_fixings.apply(payload, sheet, initial=True)
     else:
@@ -316,7 +318,8 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
     return entries
 
 
-def quotation_parts(db, company, parts, existing):
+def quotation_parts(db, company, parts, previous, fields):
+    existing = previous.get("catalogParts", {})
     selections = {kind: [] for kind in price_library.MODEL_KINDS}
     saved = {part["id"]: part for group in existing.values() for part in group}
     for part in parts:
@@ -326,7 +329,31 @@ def quotation_parts(db, company, parts, existing):
         else:
             revision = price_library.find(db, company, part["id"])["revision"]
         selections[part["kind"]].append({"id": part["id"], "revision": revision, "perUnit": part["perUnit"]})
+    if fields.get("mountMaterial") and fields["model"] in ("AE_SINGLE", "AE_DOUBLE"):
+        # Keep the approved stock/option split. A different plate can change
+        # the hardware family even if all manually positioned parts are unchanged.
+        fields.pop("salesAssembly", None)
+        return sales_assembly.quote_picks(db, company, fields, selections, previous, confirm=True,
+                                          freeze_at=engineering.timestamp())
     return price_library.quote_picks(db, company, selections, existing)
+
+
+def assembly_differences(previous, current):
+    """Show structural and linked changes that do not occur in the loose-parts list."""
+    def indexed(sheet):
+        return {(r["id"], r.get("path")): r for r in sheet["rows"]
+                if r["depth"] or r.get("standard") or r.get("assemblyRole") or r["source"] == "关联"}
+
+    def describe(row):
+        if not row:
+            return "无"
+        return f'{row["code"]} · 每台 {number_text(row["perUnit"])} {row["unit"]} · 合计 {number_text(row["quantity"])} {row["unit"]}'
+
+    old, new = indexed(previous), indexed(current)
+    for key in dict.fromkeys([*old, *new]):
+        before, after = describe(old.get(key)), describe(new.get(key))
+        if before != after:
+            yield dict(label="装配 · " + (new.get(key) or old[key])["name"], before=before, after=after)
 
 
 def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_review=None):
@@ -351,24 +378,23 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
         fields["frontDoor"] = "SINGLE" if model == "AE-101" else "DOUBLE"
     fields["doorHinge"] = data.get("doorHinge", before["doorHinge"]) if model == "AE-101" else ""
     need(isinstance(fields["doorHinge"], str), "单开门方向格式无效。")
+    packet = engineering.configuration_packet(task)
+    matched = packet.get("salesAssembly")
+    if (matched or before.get("mountMaterial")) and previous_fields["model"] in ("AE_SINGLE", "AE_DOUBLE"):
+        sales_assembly.sales_model(fields, model, fields["doorHinge"])
     requested = cabinet.dimensions(data.get("dimensions", before["dimensions"]))
     fields.update({key: format(value, "g") for key, value in requested.items()})
     submitted_stock = stock.requested(db, task["company"], data.get("sheetStock"), before["sheetStock"])
-    if "body" not in submitted_stock:
-        submitted_stock["body"] = before["sheetStock"]["body"]
-    fields["sheetStock"] = submitted_stock
-    body = submitted_stock["body"]
-    fields["material"] = body.get("grade") or stock.CATEGORIES[body["category"]]
-    fields["thickness"] = format(body["thickness"], "g")
+    fields.update(stock.proposal(submitted_stock, before))
     fields["evidence"] = {
         key: mark for key, mark in fields.get("evidence", {}).items()
         if fields.get(key) == previous_fields.get(key)
     }
-    after = cabinet.cabinet_specs(task, fields)
+    after = cabinet.cabinet_specs(task, engineering.specs(fields))
     prior = json.loads(current["payload"]) if current else {
-        "assembly": assembly.source_parts(db, task), "parameters": {"holes": []},
+        **before, "assembly": assembly.source_parts(db, task), "parameters": {"holes": []},
     }
-    review_draft = dict(model=after["model"], parts=data.get("parts") or prior.get("assembly", []), holes=openings.normalize(data.get("holes", openings.with_sources(prior)),
+    review_draft = dict(model=after["model"], parts=data.get("parts", prior.get("assembly", [])), holes=openings.normalize(data.get("holes", openings.with_sources(prior)),
                                                   keep_source=from_draft, limit=review.DRAFT_LIMIT))
     review_draft.update(review.assembly_review(data.get("fitReview")))
     review_draft.update(review.settings(data.get("holeReview"), review_draft["holes"]))
@@ -386,26 +412,36 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     if options:
         candidate["requestedAssembly"] = options
     with review.checking(after, review_draft) as audit:
-        if previous_fields.get("materialBom"):
+        if previous_fields.get("materialBom") or matched:
             fixing = ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings")))
             offsets = ae_hinges.options(data.get("hingeSettings", prior.get("hingeSettings")))
-            sheet = quote_bom.engineering_revision(
-                db, task["company"], task["line_id"], fields, previous_fields, candidate["assembly"],
-                engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides, hinge_settings=offsets,
-                fixing_settings=fixing, assembly_options=options,
-                mount_policy=editions.project(db, task["company"], previous_fields["materialBom"].get("mountPolicy"), data.get("mountUpdates")))
+            source = packet["materialBom"] if matched else previous_fields["materialBom"]
+            policy = editions.project(db, task["company"], source.get("mountPolicy"), data.get("mountUpdates"))
+            if matched:
+                sheet, selection = sales_assembly.engineering_revision(
+                    db, task["company"], after, previous_fields, source, candidate["assembly"],
+                    fixing=fixing, hinges=offsets, locks=overrides, policy=policy, confirmed_at=engineering.timestamp())
+                fields.update(catalogParts=selection["catalogParts"], salesAssembly=selection["salesAssembly"])
+                quote_remarks.set_remark(fields, {}, previous_fields)
+                diff.extend(assembly_differences(source, sheet))
+                fixing = None  # The sheet already contains the reconciled controls and window positions.
+            else:
+                sheet = quote_bom.engineering_revision(
+                    db, task["company"], task["line_id"], fields, previous_fields, candidate["assembly"],
+                    engineering.member_name(db, member), engineering.timestamp(), lock_rules=overrides, hinge_settings=offsets,
+                    fixing_settings=fixing, assembly_options=options, mount_policy=policy)
+                quote_bom.project(fields, sheet)
             diff.extend(editions.differences(prior, {"materialBom": sheet}))
             if data.get("mountUpdates"):
                 candidate["mountUpdates"] = data["mountUpdates"]
             if options:
                 diff.append(dict(label="工程标配", before="当前清单",
                                  after=choices.summary(options, previous_fields["materialBom"], sheet)))
-            quote_bom.project(fields, sheet)
             candidate["materialBom"] = quote_bom.for_technical(sheet)
-            ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior or "lockPlan" in sheet)
+            ae_lockcuts.apply(candidate, sheet, overrides, managed=matched or "lockPlan" in prior or "lockPlan" in sheet)
             ae_hinges.apply(candidate, sheet, offsets)
             ae_fixings.apply(candidate, sheet, fixing)
-            if sheet["revision"] != previous_fields["materialBom"]["revision"]:
+            if not matched and sheet["revision"] != previous_fields["materialBom"]["revision"]:
                 for change in sheet["comparison"]:
                     if change["before"] != change["after"]:
                         diff.append({"label": "BOM · " + change["name"], "before": number_text(change["before"]) + change["unit"],
@@ -414,7 +450,9 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
             sheet = ae_lockcuts.explicit(db, task["company"], candidate)
             ae_lockcuts.apply(candidate, sheet, overrides, managed="lockPlan" in prior)
             ae_fixings.apply(candidate, sheet, ae_fixings.options(data.get("fixingSettings", prior.get("fixingSettings"))))
-            fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], fields.get("catalogParts", {}))
+            fields["catalogParts"] = quotation_parts(db, task["company"], candidate["assembly"], previous_fields, fields)
+            if fields.get("mountMaterial"):
+                quote_remarks.set_remark(fields, {}, previous_fields)
         audit.archive(candidate, review_draft)
     candidate["positionPins"] = cabinet.position_pins(data.get("positionPins", prior.get("positionPins", [])))
     diff = differences(before, after, prior, candidate) + diff
@@ -483,14 +521,23 @@ def refresh(db, task, exchange, standard_parts, *, cad_root=None):
             state = "superseded"
         elif candidate and candidate["state"] == "ready":
             state = "applied"
-            fields = json.loads(change["proposal"])["fields"]
+            proposal = json.loads(change["proposal"])
+            fields = proposal["fields"]
+            # A series discount can be saved while CAD is running. Its pricing
+            # revision is independent of the engineering input revision.
+            current_fields = json.loads(line["fields"])
+            if "reviewUnitPriceCents" in current_fields:
+                fields["reviewUnitPriceCents"] = current_fields["reviewUnitPriceCents"]
             packet = {
                 **engineering.configuration_packet(task), "cabinetRevision": candidate["revision"],
                 "specs": engineering.specs(fields), "parts": engineering.parts(fields, standard_parts(fields)),
             }
             if fields.get("materialBom"):
-                quote_bom.capture(db, task["company"], task["quote_id"], fields, json.loads(line["fields"]).get("materialBom"))
+                quote_bom.capture(db, task["company"], task["quote_id"], fields, current_fields.get("materialBom"))
                 packet["materialBom"] = quote_bom.for_technical(fields["materialBom"])
+            elif packet.get("salesAssembly"):
+                # Only a successful CAD revision activates the reviewed installation.
+                packet["materialBom"] = proposal["preview"]["materialBom"]
             at = engineering.timestamp()
             db.execute("UPDATE lines SET fields=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
                        (encoded(fields), at, task["quote_id"], task["line_id"]))

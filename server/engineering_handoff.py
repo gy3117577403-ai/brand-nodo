@@ -7,6 +7,8 @@ from datetime import date, datetime, timezone
 from pathlib import PurePath
 
 import quote_bom
+import sales_assembly
+import sales_mount
 from price_library import LEGACY_PART_LABELS
 from workspace_common import drawing_point, encoded, need, string, uid
 
@@ -215,13 +217,21 @@ def touch_line(db, qid, lid, at):
 def specs(fields):
     keys = ("kind", "model", "quantity", "unit", "width", "depth", "height", "baseHeight",
             "structure", "material", "thickness", "finish", "color", "requirements", "drawingNo", "doorHinge")
-    return {**{key: fields.get(key, "") for key in keys}, "sheetStock": fields.get("sheetStock", {})}
+    result = {**{key: fields.get(key, "") for key in keys}, "sheetStock": fields.get("sheetStock", {})}
+    if sales_mount.family(fields) or sales_assembly.bound(fields):
+        # Translate only in the engineering packet. Sales keeps its series,
+        # single-door direction and pricing identity on the original line.
+        result.update(model=sales_mount.model(fields), doorHinge=sales_mount.hinge(fields))
+        if fields.get("mountMaterial"):
+            result["mountMaterial"] = fields["mountMaterial"]
+            sales_mount.apply(result)
+    return result
 
 
 def parts(fields, standard):
     visible = ("id", "code", "name", "specification", "version", "unit", "perUnit")
     catalog = fields.get("catalogParts") or {}
-    return {
+    groups = {
         group: [{key: pick[key] for key in visible if key in pick} for pick in items]
         for group, items in {
             "accessory": catalog.get("accessory", []),
@@ -229,6 +239,14 @@ def parts(fields, standard):
             "standard": standard + fields.get("extras", []),
         }.items()
     }
+    if sales_assembly.bound(fields):
+        for item, row in zip(groups["standard"], standard):
+            item.update({k: row[k] for k in ("modelVersion", "ruleVersion", "linked") if k in row})
+            # A sales standard uses 'total' for the number of parts. The technical
+            # BOM calls that quantity and reserves 'total' for private amounts.
+            if "total" in row:
+                item["quantity"] = row["total"]
+    return groups
 
 
 def original_exists(db, qid, lid, file):
@@ -237,14 +255,17 @@ def original_exists(db, qid, lid, file):
 
 
 def send(db, company, doc, line, data, standard):
+    need(not doc.get("hasOfficialVersion") and (doc.get("review") or {}).get("status") != "approval",
+         "报价已送审或批准，不能重新交接技术核对。", 409)
     version = line["revision"]
     need(type(data.get("revision")) is int and data["revision"] == version,
          "报价明细已经更新，请重新载入。", 409)
     need(line["status"] == "confirmed", "请先确认本明细的选型。", 409)
     fields = line["fields"]
     quote_bom.require_handoff(fields)
-    if fields.get("model", "").strip().upper() == "AE-101":
-        need(fields.get("doorHinge") in ("left", "right"), "请销售确认单开门的铰链方向后再交接。", 409)
+    configuration = specs(fields)
+    if configuration["model"].strip().upper() == "AE-101":
+        need(configuration["doorHinge"] in ("left", "right"), "请销售确认单开门的铰链方向后再交接。", 409)
     previous = latest(db, doc["id"], line["key"])
     if previous and previous["state"] != "superseded":
         need(previous["input_revision"] == version, "当前资料已经交接，请刷新查看。", 409)
@@ -267,11 +288,16 @@ def send(db, company, doc, line, data, standard):
     packet = {
         "quoteCode": doc["code"], "lineNumber": line["number"], "name": line["name"], "customer": doc["customer"],
         "salesperson": doc["owner"], "due": due, "request": note,
-        "specs": specs(line["fields"]), "parts": parts(line["fields"], standard),
+        "specs": configuration, "parts": parts(line["fields"], standard),
         "original": original, "drawings": originals,
     }
     if fields.get("materialBom"):
         packet["materialBom"] = quote_bom.for_technical(fields["materialBom"])
+    elif sales_assembly.bound(fields):
+        # Freeze the checked installation here. The sales line keeps its own
+        # commercial snapshot and does not opt into quotation BOM pricing.
+        packet["materialBom"] = sales_assembly.handoff(db, company, fields)
+        packet["salesAssembly"] = True
     task_id = str(uuid.uuid4())
     at = timestamp()
     db.execute(

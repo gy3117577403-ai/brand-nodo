@@ -9,6 +9,7 @@ from hashlib import sha256
 import engineering_assembly as assembly
 import material_catalog
 import quote_bom
+import sales_assembly
 import ae_lockcuts
 import ae_hinges
 import ae_fastening
@@ -169,6 +170,7 @@ def initial_draft(spec):
         "model": spec["model"], "doorHinge": spec["doorHinge"],
         "dimensions": {key: format(value, "g") for key, value in spec["dimensions"].items()},
         "sheetStock": spec["sheetStock"], "parts": [], "holes": [], "reason": "",
+        **({"mountMaterial": spec["mountMaterial"]} if spec.get("mountMaterial") else {}),
         "hingeSettings": {"hingeTop":57.5, "hingeBottom":57.5, "sides":"installed"},
         "fixingSettings": ae_fixings.trial_settings(),
     }
@@ -347,6 +349,17 @@ def save_draft(db, row, task, data):
     value = clean_draft(data["value"])
     if task is None:
         sync_draft_lifting(db, row, value)
+    elif value is not None:
+        packet = engineering.configuration_packet(task)
+        source = packet["specs"]
+        if packet.get("salesAssembly"):
+            previous = json.loads(row["draft"])["parts"] if row["draft"] else ()
+            value["parts"] = sales_assembly.sync_parts(
+                db, row["company"], value["parts"], packet["materialBom"], None, previous=previous,
+                fixing=value.get("fixingSettings"))
+            sync_draft_lifting(db, row, value)
+        if source.get("mountMaterial"):
+            value["mountMaterial"] = value["sheetStock"].get("mount", {}).get("category", source["mountMaterial"])
     draft_base = check_base(data.get("base")) if value is not None else None
     active = active_model(db, row, task)
     current = basis(task, active)
@@ -445,9 +458,8 @@ def start_plate_review(db, row, task, version, exchange):
         return
     original = cabinet.cabinet_specs(task) if task is not None else (cabinet.preview_summary(active) if active else cabinet.cabinet_specs(None,json.loads(row["initial"])))
     sheet = stock.requested(db, row["company"], draft["sheetStock"], original["sheetStock"])
-    sheet.setdefault("body", original["sheetStock"]["body"])
     dims = cabinet.dimensions(draft["dimensions"])
-    specs = {"kind": "cabinet", "model": draft["model"], "sheetStock": sheet,
+    specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, original),
              "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), **dims}
     proposal = cabinet.cabinet_specs(None, specs)
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, [], [],
@@ -636,10 +648,9 @@ def draft_inputs(db, row, task, active, draft):
     if task is None and active:
         orig = cabinet.preview_summary(active)
     sheet = stock.requested(db, row["company"], draft["sheetStock"], orig["sheetStock"])
-    sheet.setdefault("body", orig["sheetStock"]["body"])
     dims = cabinet.dimensions(draft["dimensions"])
-    specs = {"kind": "cabinet", "model": draft["model"],
-             "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), "sheetStock": sheet, **dims}
+    specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, orig),
+             "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), **dims}
     proposal = cabinet.cabinet_specs(None, specs)
     source_parts = assembly.source_parts(db, task) if task is not None else []
     previous = baseline.get("assembly")
@@ -647,6 +658,10 @@ def draft_inputs(db, row, task, active, draft):
     if task is None and draft["model"] in ("AE-101", "AE-202"):
         parts = ae_fixings.ae_lifting.sync_parts(db, row["company"], parts, dims["depth"])
     selected = assembly.selections(db, row, source_parts, previous, parts, saved_draft=True)
+    if task is not None:
+        packet = engineering.configuration_packet(task)
+        if packet.get("salesAssembly"):
+            selected = sales_assembly.sync_parts(db, row["company"], selected, packet["materialBom"], dims["depth"])
     assembly.check_lock_selection(db, row["company"], dict(draft, parts=selected),
                                   lock_baseline(db, row, task, active))
     if task is None and draft["model"] in ("AE-101", "AE-202"):
@@ -670,6 +685,13 @@ def draft_inputs(db, row, task, active, draft):
     return baseline, orig, dims, proposal, selected
 
 
+def sales_revision(db, task, original, packet, proposal, parts, draft, overrides, policy):
+    need(not draft.get("assemblyOptions"), "销售标配须随销售选型调整，不能替换为独立工程标配。")
+    return sales_assembly.engineering_revision(
+        db, task["company"], proposal, original, packet["materialBom"], parts,
+        fixing=draft.get("fixingSettings"), hinges=draft.get("hingeSettings"), locks=overrides, policy=policy)
+
+
 def preview_assembly(db, company, member, reference, data):
     """Resolve unsaved edits against the same project and stock as generation, without a CAD job."""
     row, task = find(db, company, member, reference)
@@ -685,15 +707,20 @@ def preview_assembly(db, company, member, reference, data):
     material_catalog.validate_parts(db, company, proposal, [p for p in parts if not p.get("cabinetMount")],
                                     independent=task is None)
     original = {}
-    if task is not None and engineering.configuration_packet(task).get("materialBom"):
+    packet = engineering.configuration_packet(task) if task is not None else {}
+    if packet.get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])
-    fields = quote_bom.engineering_fields(proposal, original)
-    need(not data.get("assemblyOptions") or task is None or original.get("materialBom"), "原交接没有物料清单，无法更改标配。")
-    sheet = quote_bom.engineering_revision(db, company, reference, fields, original, parts, member, None,
-                                           mount_policy=editions.project(db, company, editions.active_sheet(row, task, active, original), data.get("mountUpdates")),
-                                           assembly_options=data.get("assemblyOptions"),
-                                           lock_rules=overrides, hinge_settings=ae_hinges.options(data.get("hingeSettings")),
-                                           fixing_settings=ae_fixings.options(data.get("fixingSettings")))
+    policy = editions.project(db, company, editions.active_sheet(row, task, active, packet), data.get("mountUpdates"))
+    if packet.get("salesAssembly"):
+        draft["hingeSettings"] = ae_hinges.options(data.get("hingeSettings"))
+        sheet, _ = sales_revision(db, task, original, packet, proposal, parts, draft, overrides, policy)
+    else:
+        fields = quote_bom.engineering_fields(proposal, original)
+        need(not data.get("assemblyOptions") or task is None or original.get("materialBom"), "原交接没有物料清单，无法更改标配。")
+        sheet = quote_bom.engineering_revision(db, company, reference, fields, original, parts, member, None,
+                                               mount_policy=policy, assembly_options=data.get("assemblyOptions"),
+                                               lock_rules=overrides, hinge_settings=ae_hinges.options(data.get("hingeSettings")),
+                                               fixing_settings=ae_fixings.options(data.get("fixingSettings")))
     if task is not None and not original:
         sheet = ae_lockcuts.selected_only(sheet, parts)
         sheet.pop("hingePlan", None)
@@ -701,7 +728,8 @@ def preview_assembly(db, company, member, reference, data):
         sheet.pop("structurePlan", None)
     with hole_checks.checking(proposal, draft, preview=True) as audit:
         if sheet.get("structurePlan") and (original or task is None):
-            config = ae_fixings.options(data.get("fixingSettings")) or {"structure":sheet["structurePlan"]["config"]}
+            config = ({"structure":sheet["structurePlan"]["config"]} if packet.get("salesAssembly")
+                      else ae_fixings.options(data.get("fixingSettings")) or {"structure":sheet["structurePlan"]["config"]})
             sheet = dict(sheet, rows=[dict(r) for r in sheet["rows"]])
             ae_structure.attach(sheet, config, manual, proposal["sheetStock"])
         if sheet.get("fixingPlan"):
@@ -716,7 +744,7 @@ def preview_assembly(db, company, member, reference, data):
         from fitting_models import review
         review(sheet,parts,audit=audit)
     answer = quote_bom.for_technical(sheet)
-    if (task is None or original) and draft["model"] in ("AE-101", "AE-202"):
+    if (task is None or original.get("materialBom")) and draft["model"] in ("AE-101", "AE-202"):
         # Only root slots actually supplied by this cabinet's stock calculation.
         # Keep commercial data and the catalogue admission decision separate.
         answer["stockChoices"] = [
@@ -784,7 +812,13 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     overrides = draft.get("lockRules")
     if draft.get("mountUpdates"):
         payload["mountUpdates"] = draft["mountUpdates"]
-    if task is not None and engineering.configuration_packet(task).get("materialBom"):
+    packet = engineering.configuration_packet(task) if task is not None else {}
+    if packet.get("salesAssembly"):
+        original = json.loads(changes.line_record(db, task)["fields"])
+        policy = editions.project(db, row["company"], editions.active_sheet(row, task, active, packet), draft.get("mountUpdates"))
+        sheet, draft_fields = sales_revision(db, task, original, packet, proposal, parts, draft, overrides, policy)
+        payload["materialBom"] = quote_bom.for_technical(sheet)
+    elif packet.get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])
         draft_fields = quote_bom.engineering_fields(proposal, original)
         sheet = quote_bom.engineering_revision(db, row["company"], task["line_id"], draft_fields,
@@ -809,9 +843,10 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     from mount_surfaces import guard_machining
     guard_machining(sheet)
     with hole_checks.checking(proposal, draft, model=True) as audit:
-        ae_lockcuts.apply(payload, sheet, overrides, managed="lockPlan" in sheet or "lockPlan" in baseline)
+        ae_lockcuts.apply(payload, sheet, overrides,
+                          managed=packet.get("salesAssembly") or "lockPlan" in sheet or "lockPlan" in baseline)
         ae_hinges.apply(payload, sheet, draft.get("hingeSettings"))
-        ae_fixings.apply(payload, sheet, draft.get("fixingSettings"))
+        ae_fixings.apply(payload, sheet, None if packet.get("salesAssembly") else draft.get("fixingSettings"))
         from fitting_models import review
         review(sheet,payload["assembly"],audit=audit)
         audit.archive(payload, draft)
@@ -823,7 +858,10 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     if task is None and ("hingePlan" in sheet or "fixingPlan" in sheet):
         draft_fields["materialBom"] = sheet
     payload["positionPins"] = draft.get("positionPins", [])
-    payload.update(draftVersion=version, standardParts=standard_parts(draft_fields))
+    standard = standard_parts(draft_fields)
+    if packet.get("salesAssembly"):
+        standard = engineering.parts(draft_fields, standard)["standard"]
+    payload.update(draftVersion=version, standardParts=standard)
     if task is None and active:
         need(newest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
         revision = active["revision"]

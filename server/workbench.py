@@ -61,6 +61,7 @@ import ae_linkage
 import quote_bom
 import material_standards
 import quick_quote
+import sales_mount
 import quote_calculation
 import quote_flow
 import quote_ledger
@@ -87,6 +88,13 @@ CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY, company TEXT NOT NULL, ow
 CREATE TABLE IF NOT EXISTS lines(quote_id TEXT NOT NULL REFERENCES quotes(id), id TEXT NOT NULL, ordinal INTEGER NOT NULL, seed TEXT NOT NULL, fields TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL, reason TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(quote_id,id));
 CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, line_id TEXT NOT NULL, meta TEXT NOT NULL, content BLOB NOT NULL, FOREIGN KEY(quote_id,line_id) REFERENCES lines(quote_id,id));
 CREATE TABLE IF NOT EXISTS costing(id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, line_id TEXT NOT NULL, revision INTEGER NOT NULL, snapshot TEXT NOT NULL, received TEXT NOT NULL, UNIQUE(quote_id,line_id), FOREIGN KEY(quote_id,line_id) REFERENCES lines(quote_id,id));
+CREATE TABLE IF NOT EXISTS costing_history(
+    id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, line_id TEXT NOT NULL, revision INTEGER NOT NULL,
+    snapshot TEXT NOT NULL, received TEXT NOT NULL, UNIQUE(quote_id,line_id,revision),
+    FOREIGN KEY(quote_id,line_id) REFERENCES lines(quote_id,id));
+CREATE VIEW IF NOT EXISTS costing_receipts AS
+    SELECT id,quote_id,line_id,revision,snapshot,received,rowid AS seq FROM costing
+    UNION ALL SELECT id,quote_id,line_id,revision,snapshot,received,rowid FROM costing_history;
 CREATE TABLE IF NOT EXISTS draft_drawings(id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, company TEXT NOT NULL, owner TEXT NOT NULL, meta TEXT NOT NULL, content BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS draft_drawings_quote ON draft_drawings(company,owner,quote_id);
 CREATE TABLE IF NOT EXISTS deleted_quote_drafts(company TEXT NOT NULL, owner TEXT NOT NULL, id TEXT NOT NULL, token TEXT NOT NULL, PRIMARY KEY(company,owner,id));
@@ -256,7 +264,9 @@ def documents(db, qid):
     if review and has_official_version:
         review = None
     for row in db.execute(
-        "SELECT l.*,c.id AS receipt FROM lines l LEFT JOIN costing c ON c.quote_id=l.quote_id AND c.line_id=l.id WHERE l.quote_id=? ORDER BY ordinal",
+        """SELECT l.*,c.id AS receipt FROM lines l LEFT JOIN costing c
+           ON c.quote_id=l.quote_id AND c.line_id=l.id AND c.revision=l.revision
+           WHERE l.quote_id=? ORDER BY ordinal""",
         (qid,),
     ):
         fields = json.loads(row["fields"])
@@ -310,8 +320,13 @@ def documents(db, qid):
         doc["legacyAEQuote"] = True
     revision_sheet = doc.pop("revisionQuoteGenerated", None)
     if review:
-        snapshot = review_snapshot(doc)
-        changed = snapshot != json.loads(review["previous_snapshot"])
+        previous = json.loads(review["previous_snapshot"])
+        snapshot = review_snapshot(doc, previous)
+        # Adding a primary drawing reference must not count as a sales edit on old returns.
+        for current, prior in zip(snapshot["lines"], previous.get("lines", [])):
+            if "originalFileId" not in prior:
+                current.pop("originalFileId", None)
+        changed = snapshot != previous
         amount = quote_flow.review_total(lines, snapshot.get("freightCents", 0))
         doc["review"] = {
             "round": review["round"],
@@ -462,6 +477,13 @@ def register(db, header, parts):
     return documents(db, qid)
 
 
+def sales_ae(fields):
+    return fields.get("kind") == "cabinet" and (
+        fields.get("model") in ("AE_SINGLE", "AE_DOUBLE") and (fields.get("series") or "AE") == "AE"
+        or not fields.get("model") and fields.get("series") == "AE"
+    )
+
+
 def checked_fields(data, files, confirm):
     need(isinstance(data, dict), "选型字段无效。")
     fields = {k: string(data.get(k)) for k in FIELD_NAMES}
@@ -476,6 +498,12 @@ def checked_fields(data, files, confirm):
         if confirm:
             need(fields["model"], "请选择该系列支持的门型。")
     series = fields.get("series") or re.sub(r"_(?:SINGLE|DOUBLE)$", "", fields["model"])
+    if ("mountMaterial" in data and fields["kind"] == "cabinet" and
+            re.sub(r"_(?:SINGLE|DOUBLE)$", "", series.upper()) == "AE" and not quote_bom.ae(fields)):
+        need(sales_ae(fields), "请选择 AE 支持的门型。")
+        need(isinstance(data["mountMaterial"], str), "请重新选择安装板材质。")
+        fields["mountMaterial"] = string(data["mountMaterial"], 32)
+        sales_mount.family(fields)
     doors = ("", "SINGLE", "DOUBLE", "LEFT_SINGLE", "RIGHT_SINGLE") if series in quick_quote.AE_FACE_SERIES else ("", "SINGLE", "DOUBLE")
     need(fields["frontDoor"] in doors, "门型选项无效。")
     need(fields["rearDoor"] in ("", "PANEL", "SINGLE", "DOUBLE"), "后门选项无效。")
@@ -520,7 +548,15 @@ def checked_fields(data, files, confirm):
             )
             if fields["model"].strip().upper() == "AE-101":
                 need(fields["doorHinge"], "请确认单开门的铰链方向。")
-            need(fields["material"] and fields["finish"], "请核对柜体材质和表面处理。")
+            if "mountMaterial" in fields:
+                need(fields["mountMaterial"], "请选择安装板材质。")
+                need(fields["finish"], "请核对表面处理。")
+                if fields["model"] == "AE_SINGLE":
+                    need(sales_mount.hinge(fields), "请确认单门开向。")
+                else:
+                    need(fields["frontDoor"] == "DOUBLE", "请确认双开门型。")
+            else:
+                need(fields["material"] and fields["finish"], "请核对柜体材质和表面处理。")
             need(
                 fields["unit"] == "台" and float(fields["quantity"]).is_integer(),
                 "柜体数量按台填写正整数。",
@@ -554,7 +590,8 @@ def save_line(db, qid, lid, data):
     status = data.get("status")
     need(status in MODES, "选型状态无效。")
     quick_review = bool(review and review["quick"])
-    fields = selection_fields(db, qid, line, data.get("fields"), status == "confirmed" and not quick_review)
+    fields = selection_fields(db, qid, line, data.get("fields"), status == "confirmed" and not quick_review,
+                              freeze=status == "confirmed")
     if fields["kind"] != "cabinet":
         guard_last_cabinet(doc["lines"], line)
     if status == "confirmed" and quick_review:
@@ -583,6 +620,8 @@ AE_POLICY = json.loads((ROOT / "arc-segmented-control/src/ae-standard.json").rea
 def standard_parts(fields):
     if fields.get("materialBom"):
         return quote_bom.standard(fields["materialBom"])
+    if fields.get("salesAssembly"):
+        return fields["salesAssembly"]["standard"]
     door = AE_POLICY["doors"].get(fields.get("model"))
     if fields.get("kind") != "cabinet" or not door or not positive(fields.get("height")):
         return []
@@ -615,6 +654,7 @@ def uploaded_files(header, parts, limit):
 
 def add_originals(db, qid, lid, header, parts, *, replace_id=None):
     doc = documents(db, qid)
+    need(not doc["hasOfficialVersion"], "此报价已有正式版本，不能更改原图。", 409)
     review = doc.get("review")
     require_review_editable(review)
     line = next((item for item in doc["lines"] if item["key"] == lid), None)
@@ -718,6 +758,10 @@ def submit(db, qid, data, *, automatic=False):
         checked_fields(line["fields"], {x["id"] for x in line["files"]}, True)
         quote_bom.require_handoff(line["fields"])
         review, transferred_files = engineering.costing_review(db, qid, line)
+        if not review:
+            primary = quote_main_drawing(line)
+            if primary:
+                transferred_files = [primary, *(f for f in transferred_files if f["id"] != primary["id"])]
         rid = str(uuid.uuid4())
         at = now()
         snapshot = {
@@ -749,14 +793,24 @@ def submit(db, qid, data, *, automatic=False):
                 "receiver": "核算岗",
                 "standardParts": standard_parts(line["fields"]),
                 "ruleVersion": ("BOM V" + str(line["fields"]["materialBom"]["revision"])
-                                if line["fields"].get("materialBom") else AE_POLICY["version"]),
+                                if line["fields"].get("materialBom") else
+                                line["fields"].get("salesAssembly", {}).get("source", AE_POLICY["version"])),
             }
         )
         if review:
             snapshot["technicalReview"] = review
-        db.execute(
-            "INSERT INTO costing VALUES(?,?,?,?,?,?)", (rid, qid, key, version, encoded(snapshot), at)
-        )
+        old = db.execute("SELECT revision FROM costing WHERE quote_id=? AND line_id=?", (qid, key)).fetchone()
+        if old:
+            # A return may replace the drawing and require a second technical
+            # sign-off. Archive the exact receipt in the same transaction.
+            need(doc.get("review") and version > old["revision"], "该明细已有核算记录，请刷新后核对图版。", 409)
+            db.execute("""INSERT INTO costing_history(id,quote_id,line_id,revision,snapshot,received)
+                          SELECT id,quote_id,line_id,revision,snapshot,received FROM costing
+                          WHERE quote_id=? AND line_id=?""", (qid, key))
+            db.execute("""UPDATE costing SET id=?,revision=?,snapshot=?,received=?
+                          WHERE quote_id=? AND line_id=?""", (rid, version, encoded(snapshot), at, qid, key))
+        else:
+            db.execute("INSERT INTO costing VALUES(?,?,?,?,?,?)", (rid, qid, key, version, encoded(snapshot), at))
         if db.principal:
             accounts.audit(db, db.principal.id if automatic else db.owner,
                            "自动转入核算" if automatic else "提交核算", rid)
@@ -916,7 +970,7 @@ def generate_revision_quote_sheet(db, qid, data):
     expected = revision_sheet_source(doc, review["round"])
     need(data == expected, "报价已更新，请刷新后重新生成报价单。", 409)
     need(review["ready"], "请先保存修改并核对选型及拟报单价。", 409)
-    sheet = review_quote_sheet(qid, review_snapshot(doc), review["round"], review["version"], now(), "revision-preview")
+    sheet = review_quote_sheet(qid, revision_snapshot(db, doc), review["round"], review["version"], now(), "revision-preview")
     generation_id = str(uuid.uuid4())
     header = json.loads(quote["header"])
     header["revisionQuoteGenerated"] = {**expected, "id": generation_id}
@@ -967,27 +1021,108 @@ def saved_product_discount(pricing, key, series):
     return factors.get(series, legacy)
 
 
-def review_snapshot(doc):
+def quote_main_drawing(line, preferred=None):
+    """Resolve only within this line's frozen drawing revision, preserving every attachment."""
+    files = [f for f in line.get("files") or [] if f.get("id") and not f.get("supersededBy")]
+    revision = (line.get("revisionLabel") or "").strip().casefold()
+    if "revisionLabel" in line:
+        files = [f for f in files if (f.get("revisionLabel") or "").strip().casefold() == revision]
+    elif len({(f.get("revisionLabel") or "").strip().casefold() for f in files}) > 1:
+        return {}
+    originals = [f for f in files if not f.get("engineeringSupplement")]
+    chosen = next((f for f in files if f["id"] == preferred), None)
+    if chosen:
+        # Engineering also marks a verified, byte-identical restoration as a supplement.
+        if not chosen.get("engineeringSupplement") or (
+            chosen.get("sha256") and any(f.get("sha256") == chosen["sha256"] for f in originals)
+        ):
+            return chosen
+    return originals[0] if originals else {}
+
+
+def same_reviewed_selection(line, previous):
+    # A price-only edit advances the optimistic line revision but does not
+    # invalidate the approved choice among drawings of the very same version.
+    return previous and all(line.get(k) == previous.get(k) for k in ("revisionLabel", "files", "fields"))
+
+
+def drawing_receipt(db, qid, line):
+    # Original receipts freeze the verified primary first, irrespective of the
+    # upload order. Limit legacy lookups to this product and drawing revision.
+    receipt = db.execute(
+        """SELECT snapshot FROM costing_receipts
+           WHERE quote_id=? AND line_id=? AND json_extract(snapshot, '$.technicalReview.id') IS NOT NULL
+             AND lower(json_extract(snapshot, '$.technicalReview.drawingRevision'))=lower(?)
+           ORDER BY revision DESC LIMIT 1""",
+        (qid, line["key"], line.get("revisionLabel") or ""),
+    ).fetchone()
+    return json.loads(receipt[0]) if receipt else None
+
+
+def revision_snapshot(db, doc):
+    previous = json.loads(latest_review(db, doc["id"])["previous_snapshot"])
+    prior_lines = {line["key"]: line for line in previous["lines"]}
+    snapshot = review_snapshot(doc, previous)
+    for line, item in zip(doc["lines"], snapshot["lines"]):
+        review = line.get("engineering")
+        prior = prior_lines.get(line["key"])
+        unchanged = same_reviewed_selection(line, prior)
+        if unchanged and "originalFileId" not in prior:
+            # A pre-upgrade return has no primary ID. Resolve it before freezing
+            # the next round, even when the sales edit only changed the price.
+            item["originalFileId"] = approved_drawing(db, doc["id"], prior).get("id")
+        if not review:
+            continue
+        if review["state"] == "done" and review["inputRevision"] == line["revision"]:
+            engineering.costing_review(db, doc["id"], line)
+            item["originalFileId"] = quote_main_drawing(line, review["originalFileId"]).get("id")
+            continue
+        if review["state"] in ("superseded", "done") and review.get("conclusion"):
+            if unchanged and item.get("originalFileId") == review["originalFileId"]:
+                continue
+            # A replacement drawing may already have its own technical receipt
+            # even though the previous supervisor round still refers to R2.
+            receipt = drawing_receipt(db, doc["id"], line)
+            if (receipt and receipt["technicalReview"]["id"] == review["id"]
+                    and receipt["line"]["fields"] == line["fields"]
+                    and (receipt["line"].get("files") or [{}])[0].get("id") == review["originalFileId"]
+                    and quote_main_drawing(line, review["originalFileId"]).get("id") == review["originalFileId"]):
+                item["originalFileId"] = review["originalFileId"]
+                continue
+        engineering.costing_review(db, doc["id"], line)
+    return snapshot
+
+
+def review_snapshot(doc, previous=None):
     pricing = doc.get("draftQuoteOutput", {})
     freight = quote_flow.draft_freight_total(pricing)
     discounts = dict(pricing.get("productDiscountFactors", {}))
     series_factors = pricing.get("seriesDiscountFactors", {})
+    prior_lines = {line["key"]: line for line in (previous or {}).get("lines", [])}
+    lines = []
     for line in doc["lines"]:
         series = pricing_series(line["fields"])
         if series == "ACCESSORY" and not line["fields"].get("accessoryDiscountable"):
             discounts[line["key"]] = 1
         elif series in series_factors or (series in quick_quote.AE_FACE_SERIES and "AE" in series_factors):
             discounts[line["key"]] = saved_product_discount(pricing, line["key"], series)
+        review = line.get("engineering") or {}
+        preferred = None
+        if (review.get("state") == "done" and review.get("inputRevision") == line.get("revision")
+                and (review.get("drawingRevision") or "").casefold() == (line.get("revisionLabel") or "").casefold()):
+            preferred = review.get("originalFileId")
+        elif same_reviewed_selection(line, prior_lines.get(line["key"])):
+            preferred = prior_lines[line["key"]].get("originalFileId")
+        item = {key: line.get(key) for key in ("key", "name", "fields", "unitPriceCents", "files", "revisionLabel")}
+        item["originalFileId"] = quote_main_drawing(line, preferred).get("id")
+        lines.append(item)
     return {
         "code": doc["code"], "customer": doc["customer"],
         **({"freightCents": freight} if freight else {}),
         **({"productFreightCents": pricing["productFreightCents"]} if pricing.get("productFreightCents") else {}),
         **({"productDiscountFactors": discounts} if discounts else {}),
         **({"discountFactor": pricing["discountFactor"]} if "discountFactor" in pricing else {}),
-        "lines": [
-            {key: line.get(key) for key in ("key", "name", "fields", "unitPriceCents", "files", "revisionLabel")}
-            for line in doc["lines"]
-        ],
+        "lines": lines,
     }
 
 
@@ -1040,7 +1175,7 @@ def resubmit_quote_review(db, qid, data):
             checked_fields(line["fields"], {file["id"] for file in line["files"]}, True)
     db.execute(
         "UPDATE quote_review_rounds SET submitted_at=?,submitted_snapshot=? WHERE quote_id=? AND round=?",
-        (now(), encoded(review_snapshot(doc)), qid, review["round"]),
+        (now(), encoded(revision_snapshot(db, doc)), qid, review["round"]),
     )
     return documents(db, qid)
 
@@ -1063,7 +1198,9 @@ def check_sales_review_fields(db, fields):
 
 
 def require_reviewed_configuration(saved, fields):
-    keys = ("kind", "model", "doorHinge", "width", "height", "depth", "sheetStock")
+    keys = ("kind", "model", "doorHinge", "frontDoor", "width", "height", "depth", "sheetStock", "quantity", "unit")
+    if "mountMaterial" in saved or "mountMaterial" in fields:
+        keys += ("mountMaterial", "material", "thickness")
     configuration_matches = all(fields.get(key) == saved.get(key) for key in keys)
     parts_match = all(fields.get("catalogParts", {}).get(kind, []) == saved.get("catalogParts", {}).get(kind, [])
                       for kind in price_library.MODEL_KINDS)
@@ -1081,7 +1218,8 @@ def prepared_sales_lines(db, doc, submitted, *, confirm=False):
         configuration = line["fields"] if line["status"] == "submitted" else item.get("configuration")
         need(isinstance(configuration, dict), "报价配置无效。请刷新后重试。", 409)
         quote_bom.guard_price(line["fields"])
-        fields = selection_fields(db, doc["id"], line, configuration, confirm and line["status"] != "submitted")
+        fields = selection_fields(db, doc["id"], line, configuration, confirm and line["status"] != "submitted",
+                                  freeze=True)
         quote_remarks.set_remark(fields, configuration, line["fields"])
         if fields["kind"] != "accessory":
             fields["unit"] = "台"
@@ -1313,13 +1451,17 @@ def insert_draft_line(db, qid, key, seed, configuration=None):
     created = now()
     seed = {**seed, "createdAt": created}
     fields = initial_fields(seed) if configuration is None else checked_fields(configuration, set(), False)
+    if "mountMaterial" in fields:
+        bind_sales_stock(db, qid, fields, {})
     if fields["kind"] == "accessory":
         seed["standaloneAccessory"] = True
         need(positive(fields["quantity"]) and float(fields["quantity"]).is_integer() and fields["unit"],
              "请填写有效的附件数量和单位。")
         fields = standalone_accessory_selection(db, {"fields": {}}, fields, configuration)
-    elif configuration and "catalogParts" in configuration:
-        fields["catalogParts"] = price_library.quote_picks(db, COMPANY, configuration["catalogParts"], {}, cabinet=fields)
+    elif configuration and ("catalogParts" in configuration or fields["extras"]):
+        fields["catalogParts"] = quick_quote.cabinet_picks(
+            db, COMPANY, fields, configuration.get("catalogParts"), {}, copying=True
+        )
     quote_remarks.set_remark(fields, configuration or {}, {})
     db.execute(
         "INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
@@ -1346,7 +1488,7 @@ def copy_product(db, qid, line, data):
     key = str(uuid.uuid4())
     seed = line_seed({**line, "originLineKey": None}, line["number"] + 1)
     source = data.get("fields", line["fields"])
-    fields = selection_fields(db, qid, line, source)
+    fields = selection_fields(db, qid, line, source, copying=True)
     quote_bom.check_new_use(fields)
     # Fork the server-validated snapshot. A copied line owns its own revision history.
     if sheet := fields.get("materialBom"):
@@ -1498,19 +1640,38 @@ def standalone_accessory_selection(db, line, fields, data):
     return fields
 
 
-def selection_fields(db, qid, line, data, confirm=False, *, bind=True):
+def bind_sales_stock(db, qid, fields, line):
+    """Sales can change the mounting plate. Only earlier lines or engineering can supply body stock."""
+    prior = line.get("fields", {})
+    sheets = prior.get("sheetStock") or {}
+    body = sheets.get("body")
+    material = (prior.get("material") or "") if prior.get("kind") == "cabinet" else ""
+    # Ordinary drafts from the old selector stored the mounting plate in material.
+    # Confirmed lines, priced history and explicit engineering stock keep their original basis.
+    if ("mountMaterial" not in prior and sales_ae(prior) and line.get("status") == "draft"
+            and not sheets and not prior.get("salesAssembly") and not prior.get("materialBom")
+            and not line.get("engineering") and not line.get("receipt") and line.get("unitPriceCents") is None
+            and material.upper() in ("冷轧板", "镀锌板", "不锈钢板", "SECC", "SPCC", "SGCC", "SUS304", "SUS316")):
+        header = json.loads(record(db, qid)["header"])
+        pricing = header.get("draftQuoteOutput", {}).get("edits", {}).get(line["key"], {})
+        if not header.get("draftQuoteGenerated") and pricing.get("unitPriceCents") is None and not latest_review(db, qid):
+            material = ""
+    if body:
+        material = body.get("grade") or engineering_stock.CATEGORIES[body["category"]]
+        fields["thickness"] = format(body["thickness"], "g")
+    fields.update(material=material, sheetStock=dict(sheets))
+    sales_mount.apply(fields)
+
+
+def configuration_fields(db, qid, line, data, confirm=False):
+    if isinstance(data, dict) and "mountMaterial" in line["fields"] and "mountMaterial" not in data:
+        data = dict(data, mountMaterial=line["fields"]["mountMaterial"])
     fields = checked_fields(data, {file["id"] for file in line["files"]}, confirm)
     need((fields["kind"] == "accessory") == (line["fields"].get("kind") == "accessory"),
          "请从柜体选型的「添加附件」中新增单独报价的附件。")
-    if fields["kind"] == "accessory":
-        return standalone_accessory_selection(db, line, fields, data)
-    if line["fields"].get("materialBom") and quote_bom.ae(fields):
-        fields["catalogParts"] = line["fields"].get("catalogParts", {})
-    else:
-        fields["catalogParts"] = price_library.quote_picks(
-            db, COMPANY, data.get("catalogParts"), line["fields"].get("catalogParts", {}), cabinet=fields, confirm=confirm
-        )
-    if fields["kind"] == "cabinet":
+    if "mountMaterial" in fields:
+        bind_sales_stock(db, qid, fields, line)
+    elif fields["kind"] == "cabinet":
         fields["sheetStock"] = engineering_stock.requested(
             db, COMPANY, data.get("sheetStock"), line["fields"].get("sheetStock"),
         )
@@ -1518,6 +1679,20 @@ def selection_fields(db, qid, line, data, confirm=False, *, bind=True):
         if body:
             fields["material"] = body.get("grade") or engineering_stock.CATEGORIES[body["category"]]
             fields["thickness"] = format(body["thickness"], "g")
+    return fields
+
+
+def selection_fields(db, qid, line, data, confirm=False, *, bind=True, copying=False, freeze=False):
+    fields = configuration_fields(db, qid, line, data, confirm)
+    if fields["kind"] == "accessory":
+        return standalone_accessory_selection(db, line, fields, data)
+    if line["fields"].get("materialBom") and quote_bom.ae(fields):
+        fields["catalogParts"] = line["fields"].get("catalogParts", {})
+    else:
+        fields["catalogParts"] = quick_quote.cabinet_picks(
+            db, COMPANY, fields, data.get("catalogParts"), line["fields"], confirm=confirm, copying=copying,
+            freeze_at=now() if freeze else None, confirmed=line.get("status") in ("confirmed", "submitted")
+        )
     if bind:
         quote_bom.bind(db, COMPANY, qid, line, fields, data, now(), confirm=confirm)
     return fields
@@ -1622,8 +1797,11 @@ def save_quote_pricing(db, qid, data, *, legacy=False):
                 overrides.pop(key, None)
             if doc.get("review") and price != line.get("unitPriceCents"):
                 fields = {**line["fields"], "reviewUnitPriceCents": price}
-                db.execute("UPDATE lines SET fields=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
-                           (encoded(fields), now(), qid, key))
+                # Discounts already have their own output revision. Do not detach
+                # a pending technical task or a submitted receipt from its input.
+                step = 0 if line.get("engineering") and line["engineering"]["state"] != "superseded" else 1
+                db.execute("UPDATE lines SET fields=?,revision=revision+?,updated=? WHERE quote_id=? AND id=?",
+                           (encoded(fields), step, now(), qid, key))
         pricing["edits"] = overrides
     header["draftQuoteOutput"] = {**pricing, "revision": previous["revision"] + 1}
     header.pop("draftQuoteGenerated", None)
@@ -1735,9 +1913,11 @@ def calculate_quote(db, qid, data):
                  for value in coefficients.values()), "报价系数无效。")
     checked = []
     for line, item in calculation_rows(doc, data.get("lines")):
-        fields = checked_fields(item.get("fields"), {file["id"] for file in line["files"]}, True)
-        fields["catalogParts"] = price_library.quote_picks(
-            db, COMPANY, item["fields"].get("catalogParts"), line["fields"].get("catalogParts", {}), cabinet=fields, confirm=True
+        fields = configuration_fields(db, qid, line, item.get("fields"), True)
+        if "mountMaterial" in fields:
+            need(fields["material"], "箱体材质待定，暂不能计算柜体面价。安装板暂不单独计价。")
+        fields["catalogParts"] = quick_quote.cabinet_picks(
+            db, COMPANY, fields, item["fields"].get("catalogParts"), line["fields"], confirm=True
         )
         quote_bom.guard_price(line["fields"])
         quote_bom.guard_price(fields)
@@ -1761,6 +1941,9 @@ def calculate_sales_price(db, qid, data):
             fields = selection_fields(db, qid, line, fields, True, bind=False)
         else:
             quote_bom.guard_price(dict(fields, kind="cabinet"))
+            if "mountMaterial" in fields or "mountMaterial" in line["fields"]:
+                normalized = configuration_fields(db, qid, line, dict(fields, kind="cabinet"))
+                fields = {**fields, **normalized}
         checked.append((line, {**item, "fields": fields}))
     return quick_quote.calculate_sales(db, COMPANY, checked)
 
@@ -1878,6 +2061,15 @@ def decide_supervisor_review(db, qid, owners, data):
     return {"status": "approved"}
 
 
+def approved_drawing(db, qid, line):
+    preferred = line.get("originalFileId")
+    if "originalFileId" not in line and len(line.get("files") or []) > 1:
+        receipt = drawing_receipt(db, qid, line)
+        if receipt:
+            preferred = (receipt["line"].get("files") or [{}])[0].get("id")
+    return quote_main_drawing(line, preferred)
+
+
 def save_official_quote(db, quote, snapshot, number, at):
     qid = quote["id"]
     header = json.loads(quote["header"])
@@ -1885,7 +2077,7 @@ def save_official_quote(db, quote, snapshot, number, at):
     for line in snapshot["lines"]:
         fields = line["fields"]
         dimensions = [fields.get(key) or "" for key in ("width", "depth", "height")]
-        original = next(iter(line["files"]), {})
+        original = approved_drawing(db, qid, line)
         lines.append({
             "lineId": line["key"], "name": line["name"],
             "specification": " × ".join(dimensions) if all(dimensions) else fields.get("model", ""),
@@ -3634,10 +3826,10 @@ class Handler(BaseHTTPRequestHandler):
                 result = [
                     json.loads(row[0])
                     for row in db.execute(
-                        """SELECT c.snapshot FROM costing c JOIN quotes q ON q.id=c.quote_id
+                        """SELECT c.snapshot FROM costing_receipts c JOIN quotes q ON q.id=c.quote_id
                            WHERE q.company=? AND (? IS NULL OR q.owner=?)
                              AND (? IS NULL OR EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=?))
-                           ORDER BY received DESC,c.rowid DESC""",
+                           ORDER BY received DESC,c.revision DESC,c.seq DESC""",
                         (COMPANY, owner, owner, team, team),
                     )
                 ]
@@ -3797,7 +3989,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.principal:
             return db.execute(
                 base + """ AND EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=?)
-                   AND EXISTS(SELECT 1 FROM costing c, json_each(c.snapshot, '$.line.files') AS file
+                   AND EXISTS(SELECT 1 FROM costing_receipts c, json_each(c.snapshot, '$.line.files') AS file
                    WHERE c.quote_id=f.quote_id AND c.line_id=f.line_id AND json_extract(file.value, '$.id')=f.id)""",
                 (*params, self.principal.team),
             ).fetchone()

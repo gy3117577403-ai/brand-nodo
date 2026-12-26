@@ -69,8 +69,14 @@ def check_lock_selection(db, company, draft, previous):
 def source_parts(db, task):
     packet = configuration_packet(task)
     parts = []
+    # Door controls and strips are fitted by the structural plan. Keep the
+    # original picks in the handoff, but never position a second loose model.
+    managed = {r["id"] for r in packet["materialBom"]["rows"] if r.get("assemblyRole")
+               and not r["depth"]} if packet.get("salesAssembly") else set()
     for kind in price_library.MODEL_KINDS:
         for original in packet["parts"].get(kind, ()):
+            if original.get("id") in managed:
+                continue
             part = {key: original.get(key) for key in PART_FIELDS}
             row = db.execute(
                 "SELECT metadata FROM price_catalog WHERE company=? AND id=? AND archived=0",

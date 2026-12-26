@@ -272,7 +272,10 @@ export function AssemblyList(p:Props){
     const guide=stay&&sheet.structurePlan?.controls?.innerGuide;
     const position=stay&&positions.find(pos=>pos.id===id);
     const label=lifter?.name??guide?.link??stay?.name??({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
-    if(label)entries.push({id,target:id,name:position?position.label+" · "+label:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source:lifter||stay?"手动":"试装",qty:lifter?"1 件":stay?"1 套":"1",parts:[]});
+    const role=device==="stop"?"stay":device==="light"?"lamp":device;
+    const item=sheet.rows.find(r=>!r.depth&&r.assemblyRole===role);
+    const source=item?(item.standard?"标配":"选配"):lifter||stay?"手动":"试装";
+    if(label)entries.push({id,target:id,name:position?position.label+" · "+label:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source,qty:item?"1 "+item.unit:lifter?"1 件":stay?"1 套":"1",parts:[]});
     const bracket=device==="sensor"&&(control?.leaves[+index]?.fit??"jp")==="jp";
     const holder=device==="light"&&!sheet.structurePlan?.controls?.support?.reuse?control?.light.mount:undefined;
     const support=bracket?"行程开关支架":holder==="strip"?"灯具安装条":holder==="weld"?"灯支架":"";

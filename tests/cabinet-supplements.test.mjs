@@ -19,6 +19,19 @@ const entry=(p,flags={})=>({p,state:"可试装",caption:p.name,category:"附件"
 const sheet=(rows=[],extra={})=>({rows,spec:{model:"AE-101"},...extra});
 const list=(s,entries=[],items=[],extras=[])=>supplementsFor({sheet:s,items,extras},entries);
 
+test("A structural seat and its quoted row are one option without removing the billable row",()=>{
+  const lift=part("TS015F3D001","control/lift/0");
+  const stay=part("2519.000","control/stop/0");
+  const s=sheet([row(lift.code,{assemblyRole:"lift"}),row(stay.code,{assemblyRole:"stay"}),
+    row("door-strip",{assemblyRole:"strip"}),row("switch",{assemblyRole:"sensor"}),row("lamp",{assemblyRole:"lamp"})],
+    {structurePlan:{controls:{config:{light:{enabled:true,original:true},leaves:[{sensor:true}]}},
+      doorStripRule:profile.doorStripRule,panels:{strips:{length:465,perUnit:2}}}});
+  const before=structuredClone(s);
+  const expected=[lift.id,stay.id,stripId,"control/light/0","control/sensor/0"].sort();
+  assert.deepEqual(list(s,[],[],[lift,stay]).map(v=>v.id).sort(),expected);
+  assert.deepEqual(s,before);
+});
+
 test("Stock, adjusted stock, replacements and restored slots never reappear through another source",()=>{
   const roots=[row("hinge",{standard:true,source:"标配"}),row("seal",{standard:true,source:"条件标配"}),
     row("adjusted",{standard:true,source:"改量"}),row("changed",{standard:true,source:"替换"})];

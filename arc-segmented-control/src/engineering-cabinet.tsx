@@ -510,10 +510,11 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   function edit(patch: Partial<CabinetDraft>) {
     setDraft(previous=>{
       if(!previous)return previous;
-      const next={...previous,...syncCrossRemoval(previous,local?syncPlinth(previous,patch):patch)};
-      if(local&&(patch.parts||patch.dimensions)&&isAE(next.model))
+      const linked=local||task?.salesAssembly;
+      const next={...previous,...syncCrossRemoval(previous,linked?syncPlinth(previous,patch):patch)};
+      if(linked&&(patch.parts||patch.dimensions)&&isAE(next.model))
         next.parts=liftingParts(next.parts,next.dimensions.depth);
-      if(local&&patch.parts&&next.fixingSettings?.wallDirection&&!next.parts.some(p=>wallCodes.includes(p.code))){
+      if(linked&&patch.parts&&next.fixingSettings?.wallDirection&&!next.parts.some(p=>wallCodes.includes(p.code))){
         next.fixingSettings={...next.fixingSettings};
         delete next.fixingSettings.wallDirection;
       }

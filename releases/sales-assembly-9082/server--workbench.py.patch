@@ -1,0 +1,185 @@
+--- a/server/workbench.py
++++ b/server/workbench.py
+@@ -101,0 +102,7 @@
++CREATE TABLE IF NOT EXISTS costing_history(
++    id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, line_id TEXT NOT NULL, revision INTEGER NOT NULL,
++    snapshot TEXT NOT NULL, received TEXT NOT NULL, UNIQUE(quote_id,line_id,revision),
++    FOREIGN KEY(quote_id,line_id) REFERENCES lines(quote_id,id));
++CREATE VIEW IF NOT EXISTS costing_receipts AS
++    SELECT id,quote_id,line_id,revision,snapshot,received,rowid AS seq FROM costing
++    UNION ALL SELECT id,quote_id,line_id,revision,snapshot,received,rowid FROM costing_history;
+@@ -272 +279,3 @@
+-        "SELECT l.*,c.id AS receipt FROM lines l LEFT JOIN costing c ON c.quote_id=l.quote_id AND c.line_id=l.id WHERE l.quote_id=? ORDER BY ordinal",
++        """SELECT l.*,c.id AS receipt FROM lines l LEFT JOIN costing c
++           ON c.quote_id=l.quote_id AND c.line_id=l.id AND c.revision=l.revision
++           WHERE l.quote_id=? ORDER BY ordinal""",
+@@ -326,2 +335,7 @@
+-        snapshot = review_snapshot(doc)
+-        changed = snapshot != json.loads(review["previous_snapshot"])
++        previous = json.loads(review["previous_snapshot"])
++        snapshot = review_snapshot(doc, previous)
++        # Adding a primary drawing reference must not count as a sales edit on old returns.
++        for current, prior in zip(snapshot["lines"], previous.get("lines", [])):
++            if "originalFileId" not in prior:
++                current.pop("originalFileId", None)
++        changed = snapshot != previous
+@@ -738,0 +753 @@
++    need(not doc["hasOfficialVersion"], "此报价已有正式版本，不能更改原图。", 409)
+@@ -843,0 +859,4 @@
++        if not review:
++            primary = quote_main_drawing(line)
++            if primary:
++                transferred_files = [primary, *(f for f in transferred_files if f["id"] != primary["id"])]
+@@ -881,3 +900,12 @@
+-        db.execute(
+-            "INSERT INTO costing VALUES(?,?,?,?,?,?)", (rid, qid, key, version, encoded(snapshot), at)
+-        )
++        old = db.execute("SELECT revision FROM costing WHERE quote_id=? AND line_id=?", (qid, key)).fetchone()
++        if old:
++            # A return may replace the drawing and require a second technical
++            # sign-off. Archive the exact receipt in the same transaction.
++            need(doc.get("review") and version > old["revision"], "该明细已有核算记录，请刷新后核对图版。", 409)
++            db.execute("""INSERT INTO costing_history(id,quote_id,line_id,revision,snapshot,received)
++                          SELECT id,quote_id,line_id,revision,snapshot,received FROM costing
++                          WHERE quote_id=? AND line_id=?""", (qid, key))
++            db.execute("""UPDATE costing SET id=?,revision=?,snapshot=?,received=?
++                          WHERE quote_id=? AND line_id=?""", (rid, version, encoded(snapshot), at, qid, key))
++        else:
++            db.execute("INSERT INTO costing VALUES(?,?,?,?,?,?)", (rid, qid, key, version, encoded(snapshot), at))
+@@ -1043 +1071 @@
+-    sheet = review_quote_sheet(qid, review_snapshot(doc), review["round"], review["version"], now(), "revision-preview")
++    sheet = review_quote_sheet(qid, revision_snapshot(db, doc), review["round"], review["version"], now(), "revision-preview")
+@@ -1094 +1122,73 @@
+-def review_snapshot(doc):
++def quote_main_drawing(line, preferred=None):
++    """Resolve only within this line's frozen drawing revision, preserving every attachment."""
++    files = [f for f in line.get("files") or [] if f.get("id") and not f.get("supersededBy")]
++    revision = (line.get("revisionLabel") or "").strip().casefold()
++    if "revisionLabel" in line:
++        files = [f for f in files if (f.get("revisionLabel") or "").strip().casefold() == revision]
++    elif len({(f.get("revisionLabel") or "").strip().casefold() for f in files}) > 1:
++        return {}
++    originals = [f for f in files if not f.get("engineeringSupplement")]
++    chosen = next((f for f in files if f["id"] == preferred), None)
++    if chosen:
++        # Engineering also marks a verified, byte-identical restoration as a supplement.
++        if not chosen.get("engineeringSupplement") or (
++            chosen.get("sha256") and any(f.get("sha256") == chosen["sha256"] for f in originals)
++        ):
++            return chosen
++    return originals[0] if originals else {}
++
++
++def same_reviewed_selection(line, previous):
++    # A price-only edit advances the optimistic line revision but does not
++    # invalidate the approved choice among drawings of the very same version.
++    return previous and all(line.get(k) == previous.get(k) for k in ("revisionLabel", "files", "fields"))
++
++
++def drawing_receipt(db, qid, line):
++    # Original receipts freeze the verified primary first, irrespective of the
++    # upload order. Limit legacy lookups to this product and drawing revision.
++    receipt = db.execute(
++        """SELECT snapshot FROM costing_receipts
++           WHERE quote_id=? AND line_id=? AND json_extract(snapshot, '$.technicalReview.id') IS NOT NULL
++             AND lower(json_extract(snapshot, '$.technicalReview.drawingRevision'))=lower(?)
++           ORDER BY revision DESC LIMIT 1""",
++        (qid, line["key"], line.get("revisionLabel") or ""),
++    ).fetchone()
++    return json.loads(receipt[0]) if receipt else None
++
++
++def revision_snapshot(db, doc):
++    previous = json.loads(latest_review(db, doc["id"])["previous_snapshot"])
++    prior_lines = {line["key"]: line for line in previous["lines"]}
++    snapshot = review_snapshot(doc, previous)
++    for line, item in zip(doc["lines"], snapshot["lines"]):
++        review = line.get("engineering")
++        prior = prior_lines.get(line["key"])
++        unchanged = same_reviewed_selection(line, prior)
++        if unchanged and "originalFileId" not in prior:
++            # A pre-upgrade return has no primary ID. Resolve it before freezing
++            # the next round, even when the sales edit only changed the price.
++            item["originalFileId"] = approved_drawing(db, doc["id"], prior).get("id")
++        if not review:
++            continue
++        if review["state"] == "done" and review["inputRevision"] == line["revision"]:
++            engineering.costing_review(db, doc["id"], line)
++            item["originalFileId"] = quote_main_drawing(line, review["originalFileId"]).get("id")
++            continue
++        if review["state"] in ("superseded", "done") and review.get("conclusion"):
++            if unchanged and item.get("originalFileId") == review["originalFileId"]:
++                continue
++            # A replacement drawing may already have its own technical receipt
++            # even though the previous supervisor round still refers to R2.
++            receipt = drawing_receipt(db, doc["id"], line)
++            if (receipt and receipt["technicalReview"]["id"] == review["id"]
++                    and receipt["line"]["fields"] == line["fields"]
++                    and (receipt["line"].get("files") or [{}])[0].get("id") == review["originalFileId"]
++                    and quote_main_drawing(line, review["originalFileId"]).get("id") == review["originalFileId"]):
++                item["originalFileId"] = review["originalFileId"]
++                continue
++        engineering.costing_review(db, doc["id"], line)
++    return snapshot
++
++
++def review_snapshot(doc, previous=None):
+@@ -1098,0 +1199,2 @@
++    prior_lines = {line["key"]: line for line in (previous or {}).get("lines", [])}
++    lines = []
+@@ -1104,0 +1207,10 @@
++        review = line.get("engineering") or {}
++        preferred = None
++        if (review.get("state") == "done" and review.get("inputRevision") == line.get("revision")
++                and (review.get("drawingRevision") or "").casefold() == (line.get("revisionLabel") or "").casefold()):
++            preferred = review.get("originalFileId")
++        elif same_reviewed_selection(line, prior_lines.get(line["key"])):
++            preferred = prior_lines[line["key"]].get("originalFileId")
++        item = {key: line.get(key) for key in ("key", "name", "fields", "unitPriceCents", "files", "revisionLabel")}
++        item["originalFileId"] = quote_main_drawing(line, preferred).get("id")
++        lines.append(item)
+@@ -1111,4 +1223 @@
+-        "lines": [
+-            {key: line.get(key) for key in ("key", "name", "fields", "unitPriceCents", "files", "revisionLabel")}
+-            for line in doc["lines"]
+-        ],
++        "lines": lines,
+@@ -1167 +1276 @@
+-        (now(), encoded(review_snapshot(doc)), qid, review["round"]),
++        (now(), encoded(revision_snapshot(db, doc)), qid, review["round"]),
+@@ -1190 +1299 @@
+-    keys = ("kind", "model", "doorHinge", "width", "height", "depth", "sheetStock")
++    keys = ("kind", "model", "doorHinge", "frontDoor", "width", "height", "depth", "sheetStock", "quantity", "unit")
+@@ -1192 +1301 @@
+-        keys += ("mountMaterial", "frontDoor", "material", "thickness")
++        keys += ("mountMaterial", "material", "thickness")
+@@ -1887,2 +1996,5 @@
+-                db.execute("UPDATE lines SET fields=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
+-                           (encoded(fields), now(), qid, key))
++                # Discounts already have their own output revision. Do not detach
++                # a pending technical task or a submitted receipt from its input.
++                step = 0 if line.get("engineering") and line["engineering"]["state"] != "superseded" else 1
++                db.execute("UPDATE lines SET fields=?,revision=revision+?,updated=? WHERE quote_id=? AND id=?",
++                           (encoded(fields), step, now(), qid, key))
+@@ -2147,0 +2260,9 @@
++def approved_drawing(db, qid, line):
++    preferred = line.get("originalFileId")
++    if "originalFileId" not in line and len(line.get("files") or []) > 1:
++        receipt = drawing_receipt(db, qid, line)
++        if receipt:
++            preferred = (receipt["line"].get("files") or [{}])[0].get("id")
++    return quote_main_drawing(line, preferred)
++
++
+@@ -2155 +2276 @@
+-        original = next(iter(line["files"]), {})
++        original = approved_drawing(db, qid, line)
+@@ -3892 +4013 @@
+-                        """SELECT c.snapshot FROM costing c JOIN quotes q ON q.id=c.quote_id
++                        """SELECT c.snapshot FROM costing_receipts c JOIN quotes q ON q.id=c.quote_id
+@@ -3895 +4016 @@
+-                           ORDER BY received DESC,c.rowid DESC""",
++                           ORDER BY received DESC,c.revision DESC,c.seq DESC""",
+@@ -4074 +4195 @@
+-                   AND EXISTS(SELECT 1 FROM costing c, json_each(c.snapshot, '$.line.files') AS file
++                   AND EXISTS(SELECT 1 FROM costing_receipts c, json_each(c.snapshot, '$.line.files') AS file

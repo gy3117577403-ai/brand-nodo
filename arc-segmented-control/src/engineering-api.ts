@@ -53,6 +53,7 @@ export interface EngineeringTask extends EngineeringSummary {
   original: Original;
   drawings: Original[];
   supplements: Original[];
+  salesAssembly?: boolean;
   assignedToMe: boolean;
   specs: Record<SpecKey, string>;
   materialBom?: import("./bom-data").Sheet;

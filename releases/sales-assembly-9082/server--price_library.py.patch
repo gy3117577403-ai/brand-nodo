@@ -1,0 +1,8 @@
+--- a/server/price_library.py
++++ b/server/price_library.py
+@@ -589 +589 @@
+-               FROM costing c JOIN quotes q ON q.id=c.quote_id
++               FROM costing_receipts c JOIN quotes q ON q.id=c.quote_id
+@@ -593 +593 @@
+-               ORDER BY c.received DESC,c.rowid DESC LIMIT 3""",
++               ORDER BY c.received DESC,c.revision DESC,c.seq DESC LIMIT 3""",

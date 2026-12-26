@@ -17,7 +17,9 @@ export type CabinetEditor={
 export const isLock=(code:string)=>code===confirmedLocks.MS813.code||code===confirmedLocks.MS821.code;
 const lockFollowers=new Set(followerFamilies.filter(f=>isLock(f.code)).flatMap(f=>f.slots.map(s=>s.code)));
 export const lockSet=(code:string)=>isLock(code)||trialCode(code)||lockFollowers.has(code);
-export const rootsOf=(s:Sheet)=>s.rows.filter(r=>!r.depth);
+// The priced row for a door device or strip already has a structural
+// placement. It belongs in the material BOM, never in the loose parts.
+export const rootsOf=(s:Sheet)=>s.rows.filter(r=>!r.depth&&!r.assemblyRole);
 export const dropLockChoices=(opts?:AssemblyOptions)=>opts?.actions?.some(a=>a.lock)
   ?{...opts,actions:opts.actions.filter(a=>!a.lock)}:opts;
 export const lockMode=(s:Sheet)=>s.structurePlan?.config.panels?.lock.kind??"stock";
@@ -108,7 +110,9 @@ export const rowEdit=(s:Sheet,r:BomRow):Entry|undefined=>s.assemblyChanges?.find
 const qty=(r:BomRow)=>r.perUnit+(r.unit||"件");
 export function difference(a:Sheet,b:Sheet){
   const changes:string[]=[];
-  const before=rootsOf(a),after=rootsOf(b);
+  // Include control changes in the review. Strips have a dedicated line below.
+  const reviewed=(s:Sheet)=>s.rows.filter(r=>!r.depth&&r.assemblyRole!=="strip");
+  const before=reviewed(a),after=reviewed(b);
   for(const r of before){
     const next=after.find(q=>q.id===r.id);
     if(!next)changes.push("移除 "+r.name+" × "+r.perUnit);

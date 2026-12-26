@@ -1,0 +1,53 @@
+{
+  "base": "c89aa59b4683f83e5813a240f5b9f44d2755d502",
+  "files": {
+    "arc-segmented-control/dist/project-scope.js": [
+      "5dbf24d2b537466321f050cb1c68661ea33b6ce632566f4978f8e6ed5690273c",
+      "3eaeefc97d4bb134aae42059abc78eee168f8e79a36e17acd568ad073705ee53"
+    ],
+    "server/ae_fixings.py": [
+      "e559efd9d23976f2f49c7fb67e7fd01cca041d548e802087494ba50286ba7e2e",
+      "910dcee090bcb76f4139c9eb2ee72b80866e7d56a163928880c7db04944e6270"
+    ],
+    "server/ae_sales.py": [
+      "ac2d47b4165ee7cd249f4e58e89f9a1a2ea47af6dbe593b2664fcc2f96afa5e0",
+      "6b26639707ea81430f554c2c8a3544f8c7700fc784c04254557321763df24f0b"
+    ],
+    "server/engineering_assembly.py": [
+      "64064f10f844cef99cd5382c22e3514e4abc3d6071df9480f5afc0bd110cfd8a",
+      "828743db60983ae55ff5d21f707738efcbbfba489cd2bdf1b101b6853d446d14"
+    ],
+    "server/engineering_cabinet.py": [
+      "616ecc1fdecde583f7773c2987bbcdd823ea5f45b1c154c7de95395b9d6b43d3",
+      "78f9bd5df7a786b5e2ade72bb2f0178d826bdb03e4775235833cc8f6f050227f"
+    ],
+    "server/engineering_changes.py": [
+      "aa430501d8f1c0d76e0941ec528142d88469dbd6c335553088ee399a7ecf50ac",
+      "b05c8420a700bba7e838acce8a213a6599264fa0f46b229d3ef60f5854786c2a"
+    ],
+    "server/engineering_handoff.py": [
+      "306f79d901a47304e6cdb6ae9f4506f8461f419cbd4f18a6060e47846cab001d",
+      "dbb1cd3c14d05bc57778280da78c9fbaafb58d5bf127fd7c12e1cf69db8e2b21"
+    ],
+    "server/engineering_projects.py": [
+      "b42261f78c4f6056aff892bb34754e346336f3e174f082925923285e1b4f8097",
+      "613b6b46b649edf1cef3ef85b09bbe5bd1864b617e9cb50d1246cf7f222c0ad2"
+    ],
+    "server/material_directory.py": [
+      "0d9b4775ffd32aafe6a368596cf6a9fecd521a9d5c27231412ae519dc3be5f20",
+      "054457cca31b36705e88236d02264620ba9f5d1f762bc5b688e9523e04c369db"
+    ],
+    "server/price_library.py": [
+      "1570fb1665c905a37c23336d46430528d86c0e756a1d7227e505b11e89367deb",
+      "268ca3020738d8de05d6c9654637261e863447dc270dcdb2f755563a5f9b2e22"
+    ],
+    "server/sales_assembly.py": [
+      "d4ed0023f0fa6f084f131d3e9ee414d8a48344957ed6b500bd7a79db2df40063",
+      "07e435dc2a1b6fb87438bc760153f207006f6be0d1a1ecc1b0c92c24ab118d78"
+    ],
+    "server/workbench.py": [
+      "030ddbefc86aee6e41cb889d8a9a5b5aa818e4eb02acfda35dfec7bedb6e61a7",
+      "b2d46025b037df7309f55b0881ce7b95e608d4c350ec6e46f887a59f5cb40734"
+    ]
+  }
+}

@@ -126,7 +126,8 @@ def explicit_rows(db, company, parts):
         if (not meta.get("asset") or part.get("asset") != meta["asset"] or meta.get("version") != part["version"]
                 or meta["code"] != part["code"] or meta["measure"] != "piece"):
             continue
-        row = dict(id=part["id"], depth=0, code=part["code"], modelVersion=part["version"],
+        row = dict(id=part["id"], name=meta.get("name") or part.get("name") or part["code"],
+                   depth=0, code=part["code"], modelVersion=part["version"],
                    modelCode=meta.get("modelCode"), perUnit=part["perUnit"])
         if kind(row):
             yield row

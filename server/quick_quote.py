@@ -6,6 +6,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 import price_library
+import sales_assembly
 from workspace_common import Problem, need, string
 
 
@@ -61,25 +62,61 @@ def catalog_sale(db, company, kind, part):
     return price, meta.get("category", "")
 
 
+def uses_sales_assembly(fields, prior):
+    """Only server-saved markers or a sales AE model can enter the fitting resolver."""
+    if prior.get("materialBom") or fields.get("kind", "cabinet") != "cabinet":
+        return False
+    return (sales_assembly.bound(prior) or "mountMaterial" in prior
+            or any(p.get("assemblyScope") for p in sales_assembly.parts(prior.get("catalogParts", {})))
+            or (fields.get("model") in ("AE_SINGLE", "AE_DOUBLE") and fields.get("series", "AE") == "AE"))
+
+
+def cabinet_picks(db, company, fields, raw, prior, *, confirm=False, copying=False, freeze_at=None, confirmed=False):
+    """Keep price-only quotes independent of the matched sales catalogue."""
+    saved = prior.get("catalogParts", {})
+    if uses_sales_assembly(fields, prior):
+        managed = (sales_assembly.bound(prior) or "mountMaterial" in fields or "mountMaterial" in prior
+                   or any(p.get("assemblyScope") for p in sales_assembly.parts(saved)))
+        # Earlier AE clients omit the plate field. Validate additions, but never
+        # turn their empty price-only lines into a newly confirmed assembly.
+        if managed or (raw is not None and any(price_library.quote_groups(raw, saved).values())):
+            return sales_assembly.quote_picks(db, company, fields, raw, prior, confirm=confirm, copying=copying,
+                                              freeze_at=freeze_at, confirmed=confirmed)
+    return price_library.quote_picks(db, company, raw, saved, cabinet=fields, confirm=confirm)
+
+
+def _selected_sale(db, company, kind, part):
+    # Only use this with saved or freshly resolved picks. A client-supplied
+    # assemblyScope, price or basis never survives the catalogue resolver.
+    if not part.get("assemblyScope"):
+        return catalog_sale(db, company, kind, part)
+    need(part.get("price") is not None and part.get("basis") == "业务价",
+         f"{price_library.MODEL_LABELS[kind]}「{part['name']}」暂无可用于报价的业务价。")
+    record = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, part["id"])).fetchone()
+    return Decimal(part["price"]), json.loads(record["metadata"]).get("category", "") if record else ""
+
+
 def check_catalog_sales(db, company, fields):
     for kind, parts in fields.get("catalogParts", {}).items():
         for part in parts:
-            catalog_sale(db, company, kind, part)
+            _selected_sale(db, company, kind, part)
 
 
 def attachment_groups(db, company, line, fields, factor):
     extras = fields.get("extras", [])
     need(isinstance(extras, list) and all(isinstance(part, dict) for part in extras), "自制件清单无效。")
     need(not any(string(part.get("name"), 200) for part in extras), "手工自制件缺少报价，请从自制件库选用有销售价的自制件。")
-    saved = line["fields"].get("catalogParts", {})
     # Only explicitly selected lines enter the sales price. Cabinet defaults are separate.
     raw = {kind: fields[key] for kind, key in (("accessory", "accessories"), ("auxiliary", "purchased"))
            if fields.get(key) is not None}
-    picks = price_library.quote_picks(db, company, raw or None, saved, cabinet=fields, confirm=True)
+    cabinet = dict(fields, kind="cabinet")
+    if not raw and uses_sales_assembly(cabinet, line["fields"]):
+        raw = fields.get("catalogParts")
+    picks = cabinet_picks(db, company, cabinet, raw or None, line["fields"], confirm=True)
     for kind, original in ((k, p) for k in price_library.MODEL_KINDS for p in picks.get(k, [])):
         part = {**original, "type": price_library.MODEL_LABELS[kind]}
         name = part["name"]
-        sale, category = catalog_sale(db, company, kind, part)
+        sale, category = _selected_sale(db, company, kind, part)
         description = " ".join((category, name, part["code"]))
         eligible = (category != "其他附件" and "填充安装板" not in description and "安装板单发" not in description
                     and any(token in description for token in DISCOUNTED_ACCESSORIES))
