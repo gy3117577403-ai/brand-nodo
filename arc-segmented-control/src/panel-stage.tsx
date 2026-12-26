@@ -5,6 +5,7 @@ import {OrbitControls} from "three/examples/jsm/controls/OrbitControls.js";
 import {accessory,disposeTree,locate} from "./fitting-geometry";
 import {piercedPanel} from "./fitting-panel";
 import {braces,hardware,solid} from "./panel-geometry";
+import {braceVariant} from "./door-brace";
 import {mainFace,mirrored,move,physical,span,type Face,type PanelSettings,type layout} from "./panel-layout";
 import type {Spec,Mount,MeshData} from "./fitting-layout";
 import type {CabinetHole} from "./engineering-api";
@@ -95,8 +96,10 @@ function renderer(canvas:HTMLCanvasElement,labels:HTMLDivElement,initial:Scene){
         object.add(model);
       }
     }
-    const b=plan.brace,ref=active==="b1"?w-plan.brace.seam:b.inset;
-    start.set(flipped?w-ref:ref,inside?18:-1,b.end+3.5);
+    const b=plan.brace,variant=braceVariant(cfg.braceVariant);
+    const ref=active==="b1"?w-(variant?b.seamHole:b.seam):(variant?b.hole:b.inset);
+    start.set(flipped?w-ref:ref,inside?(variant?t+variant.depth+1:18):-1,
+      variant?(h-variant.length)/2+variant.endInset:b.end+3.5);
     for(const g of plan.groups){
       if(g.face!==f)continue;
       const picked=g.id===active;

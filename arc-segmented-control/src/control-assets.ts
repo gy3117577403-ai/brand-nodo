@@ -1,42 +1,51 @@
-import {useEffect,useRef,useState} from "react";
-import {assetUrl,loadAssemblyPrices,modelKinds} from "./price-library-api";
-import type {MeshData} from "./fitting-layout";
+import {useEffect,useMemo,useState} from "react";
+import {loadAssemblyPrices,modelKinds} from "./price-library-api";
+import {readAssetMesh} from "./asset-mesh";
 import type {Library} from "./control-rig";
-import {rails} from "./interior-layout";
-import {refs,stay} from "./control-layout";
+import {stay,type Plan,type Spot} from "./control-layout";
+import {controlMeshPlan} from "./control-mesh-plan";
 
 // An unassigned preview can supply geometry. It must never be used as a selection or rate.
 const empty:Library={};
-export function useControlAssets(active:boolean,railLengths="",legacy=false){
+export function useControlAssets(plan?:Plan,detail?:Spot){
   const [assets,ready]=useState(empty);
-  const loaded=useRef<Library>(empty);
+  // A drag or door motion can change the plan without changing its models.
+  const needed=controlMeshPlan(plan,detail);
+  const key=JSON.stringify(needed);
+  const ids=Object.keys(needed) as (keyof Library)[];
   useEffect(()=>{
-    if(!active){loaded.current=empty;ready(empty);return;}
+    if(!ids.length){ready(empty);return;}
     const ctrl=new AbortController(),signal=ctrl.signal;
     const catalog=Promise.all(modelKinds.map(kind=>loadAssemblyPrices(kind,signal).catch(()=>null)));
     catalog.then(async data=>{
       if(signal.aborted)return;
       const choices=data.flatMap(d=>d?.items??[]);
-      const files:Library={...loaded.current};
-      const needed:Partial<Record<keyof Library,string>>={...refs};
-      if(legacy)needed.originalStop=refs.stop;
-      for(const [code,len] of Object.entries(rails))if(railLengths.split(",").includes(String(len)))needed[`rail${len}`]=code;
-      await Promise.all((Object.keys(needed) as (keyof Library)[]).map(async id=>{
-        if(files[id])return;
-        const record=choices.find(m=>m.code===needed[id]&&m.modelCode===needed[id]&&(id==="originalStop"?m.modelHistory?.some(v=>v.version===1):m.version===(id==="stop"?stay.modelVersion:1))&&m.meshUrl);
+      const files:Library={};
+      async function read(code:string,version:number,legacy=false){
+        const record=choices.find(m=>m.code===code&&m.modelCode===code&&m.meshUrl&&
+          (m.version===version||legacy&&m.modelHistory?.some(v=>v.version===version)));
         if(!record?.meshUrl)return;
         try{
-          const url=new URL(assetUrl(record.meshUrl),window.location.href);
-          if(id==="originalStop")url.searchParams.set("version","1");
-          const r=await fetch(url,{signal,cache:"no-cache"});
-          if(!r.ok)return;
-          const mesh:MeshData=await r.json();
-          if(mesh.parts?.length&&mesh.parts.every(p=>p.vertices?.length&&p.triangles?.length))files[id]=mesh;
+          const mesh=await readAssetMesh(record,signal,record.version===version?undefined:version);
+          if(mesh.parts?.length&&mesh.parts.every(p=>p.vertices?.length&&p.triangles?.length))return mesh;
         }catch{/* The dimensioned fallback remains visible for offline or restricted previews. */}
+      }
+      await Promise.all(ids.map(async id=>{
+        const code=needed[id]!;
+        let mesh=await read(code,id==="stop"?stay.modelVersion:1,id==="originalStop");
+        // Legacy stays prefer v1. Request the current fallback only if v1
+        // failed and another leaf is not already loading the current stay.
+        if(!mesh&&id==="originalStop"&&!needed.stop&&!signal.aborted)mesh=await read(code,stay.modelVersion);
+        if(mesh)files[id]=mesh;
       }));
-      if(!signal.aborted){loaded.current=files;ready(files);}
+      if(!signal.aborted)ready(files);
     });
     return ()=>ctrl.abort();
-  },[active,railLengths,legacy]);
-  return active?assets:empty;
+  },[key]);
+  return useMemo(()=>{
+    if(!ids.length)return empty;
+    const current:Library={};
+    for(const id of ids)if(assets[id])current[id]=assets[id];
+    return current;
+  },[assets,key]);
 }

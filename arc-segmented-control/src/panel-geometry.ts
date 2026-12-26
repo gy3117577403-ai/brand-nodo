@@ -3,7 +3,7 @@ import {sheetMetal,sheetBend} from "./sheet-finish";
 import {RoundedBoxGeometry} from "three/addons/geometries/RoundedBoxGeometry.js";
 import {piercedPanel} from "./fitting-panel";
 import {innerBend,cornerRadius} from "./assembly-mass";
-import {braceStandard,doorBraces} from "./door-brace";
+import {braceStandard,braceVariant,doorBraces} from "./door-brace";
 import {keepers,transmission,drawings,isCabinetFilter,mainFace,mirrored,physical,span,type Face,type PanelSettings,type Vent} from "./panel-layout";
 import type {CabinetHole} from "./engineering-api";
 import type {Spec} from "./fitting-layout";
@@ -72,13 +72,69 @@ export function doorStrips(parent:T.Object3D,s:Spec,face:Face,plan=s.structure?.
     parent.add(row);
   }
 }
+// Local X runs from the door edge towards its centre. The outer flange carries
+// the strip holes, the other flange sits flush on the inside of the door.
+function fixedBrace(root:T.Group,r:NonNullable<ReturnType<typeof braceVariant>>,paint:string,back:string){
+  const {length:L,depth:d,thickness:t,width:w,frontTrim:a}=r;
+  const front=new T.Shape(),rear=new T.Shape();
+  let web:T.BufferGeometry;
+  if(r.profile==="C"){
+    // The long leg has four R5 corners. Both bends and the exposed leg
+    // stop 22 mm before the ends, with a 0.3 mm relief at each transition.
+    const R=2.5,ri=R-t;
+    front.moveTo(R,a);
+    front.absarc(w-5,a+5,5,-Math.PI/2,0,false);
+    front.absarc(w-5,L-a-5,5,0,Math.PI/2,false);
+    front.lineTo(R,L-a);front.closePath();
+    rear.moveTo(5,0);
+    rear.absarc(w-5,5,5,-Math.PI/2,0,false);
+    rear.absarc(w-5,L-5,5,0,Math.PI/2,false);
+    rear.absarc(5,L-5,5,Math.PI/2,Math.PI,false);
+    rear.lineTo(0,L-a+.3);rear.lineTo(2.1,L-a+.3);rear.lineTo(2.1,L-a);rear.lineTo(R,L-a);
+    rear.lineTo(R,a);rear.lineTo(2.1,a);rear.lineTo(2.1,a-.3);rear.lineTo(0,a-.3);
+    rear.absarc(5,5,5,Math.PI,Math.PI*1.5,false);rear.closePath();
+    const bend=new T.Shape();
+    bend.absarc(R,R,R,-Math.PI/2,-Math.PI,true);
+    bend.absarc(R,d-R,R,Math.PI,Math.PI/2,true);
+    bend.lineTo(R,d-t);
+    bend.absarc(R,d-R,ri,Math.PI/2,Math.PI,false);
+    bend.absarc(R,R,ri,Math.PI,Math.PI*1.5,false);
+    bend.closePath();
+    web=new T.ExtrudeGeometry(bend,{depth:L-2*a,bevelEnabled:false,curveSegments:14}).translate(0,0,a);
+  }else{
+    // The Z section keeps the drawn 25.5 mm envelope and the original
+    // web mid-plane while using the title-block thickness for trial fit.
+    const x=12.5;
+    front.moveTo(6,0);front.lineTo(x-t/2,0);front.lineTo(x-t/2,L);
+    front.lineTo(6,L);front.lineTo(0,L-6);front.lineTo(0,6);front.closePath();
+    rear.moveTo(x+t/2,0);rear.lineTo(w,0);rear.lineTo(w,L);rear.lineTo(x+t/2,L);rear.closePath();
+    web=new T.BoxGeometry(t,d,L).translate(x,d/2,L/2);
+  }
+  const bore=(face:T.Shape,x:number,z:number,b:number)=>face.holes.push(new T.Path().absarc(x,z,b/2,0,Math.PI*2,true));
+  for(let j=0;j<r.count;j++)bore(front,r.frontX,r.first+j*r.pitch,r.bore);
+  for(const z of [r.endInset,L-r.endInset])bore(front,r.frontX,z,r.endBore);
+  for(let j=0;j<r.backCount;j++)bore(rear,r.backX,r.backInset+j*(L-2*r.backInset)/(r.backCount-1),r.backBore);
+  const flange=(face:T.Shape,color:string,y:number,side:"y"|"-y")=>{
+    // Triangulate along the long axis. With all the holes on the same X
+    // Earcut can bridge across the openings on this narrow flange.
+    const across=(p:T.Path)=>p.getPoints(16).map(v=>new T.Vector2(v.y,-v.x));
+    const flat=new T.Shape(across(face));
+    flat.holes=face.holes.map(p=>new T.Path(across(p)));
+    const geo=new T.ExtrudeGeometry(flat,{depth:t,bevelEnabled:false}).rotateZ(Math.PI/2);
+    sheetMetal(solid(root,geo.rotateX(Math.PI/2),color,0,y,0,true),side);
+  };
+  flange(rear,back,t,"-y");
+  sheetBend(solid(root,web,paint,0,0,0));
+  flange(front,paint,d,"y");
+}
 export function braces(parent:T.Object3D,s:Spec,cfg:PanelSettings,active="",invalid=false){
   if(cfg.braceDisabled)return;
   const r=s.structure?.doorBraceRule??braceStandard;
   const {inset,length,count,first,seam}=doorBraces(s.height,s.model==="AE-202",r,cfg.brace);
   const half=r.width/2,g=s.braceGauge??r.thickness,outer=innerBend+g;
   const {width,height}=span(s,"door"),t=s.gauge??2;
-  if(length<2*r.minMargin)return;
+  const variant=braceVariant(cfg.braceVariant);
+  if(length<2*r.minMargin||variant&&Math.abs(length-variant.length)>.001)return;
   const holes:CabinetHole[]=[r.endInset,length-r.endInset].map((v,i)=>({face:"brace",type:"circle",id:"e"+i,
     u:half+r.holeOffset,v,diameter:r.endBore,anchor:"left",anchorV:"bottom"}));
   const flange=holes.slice();
@@ -88,6 +144,13 @@ export function braces(parent:T.Object3D,s:Spec,cfg:PanelSettings,active="",inva
     const paint=active[0]==="b"?invalid?"#db6657":"#25938f":"#879ea8";
     root.scale.x=i?-1:1;root.position.set(cx-half*root.scale.x,t,(height-length)/2);
     root.userData.pick="b"+i;
+    if(variant){
+      root.name=variant.code;
+      root.position.x=cx+(r.holeOffset-variant.frontX)*root.scale.x;
+      fixedBrace(root,variant,paint,active[0]==="b"?"#254959":"#627583");
+      parent.add(root);
+      continue;
+    }
     // Use the CAD section, including the rounded free ends and both bends.
     // Only the exposed face has the row of holes. Both faces have end bores.
     const edge=r.width-cornerRadius;

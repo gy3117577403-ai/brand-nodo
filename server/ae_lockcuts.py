@@ -189,11 +189,10 @@ def locate(sheet, key, kind, size, rule, frame=None):
     if min(x, width-x) < w/2 or min(y, height-y) < h/2 or spec["depth"] < size[2]:
         checks.append("锁体超出门板或柜内空间")
     radius = 16.7 if big else 13
-    brace = ae_panels.brace_position(sheet, ae_panels.selected(sheet))
-    inset = brace["inset"]
-    latch = brace.get("seam", inset+(35 if dual else 0))
-    if not ae_panels.selected(sheet).get("braceDisabled") and (abs(edge-latch) <= 8+radius or abs(width-edge-inset) <= 8+radius):
-        checks.append("与门内加强件重叠")
+    panels = ae_panels.selected(sheet)
+    brace = ae_panels.brace_position(sheet, panels)
+    if reason := ae_panels.brace_lock_issue(panels, brace, width, dual, kind, edge):
+        checks.append(reason)
     meeting = (cfg.get("foamRule") or {}).get("meeting") if dual and right else None
     half = (9.25 if big else 10.6) + allowance
     if meeting and not big:

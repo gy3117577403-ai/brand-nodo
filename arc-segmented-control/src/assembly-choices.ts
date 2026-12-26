@@ -119,6 +119,8 @@ export function difference(a:Sheet,b:Sheet){
   const panels=(s:Sheet)=>s.structurePlan?.panels;
   if(!!panels(a)?.config.braceDisabled!==!!panels(b)?.config.braceDisabled)
     changes.push(panels(b)?.config.braceDisabled?"停用弯角件":"恢复弯角件");
+  if(panels(a)?.config.braceVariant!==panels(b)?.config.braceVariant)
+    changes.push("弯角件改为 "+(panels(b)?.config.braceVariant??"可调弯角件"));
   const strips=(s:Sheet)=>panels(s)?.strips?.perUnit??0;
   if(strips(a)!==strips(b))changes.push("门安装条 "+strips(a)+" → "+strips(b)+" 根");
   if(!panels(b)?.config.braceDisabled&&switchesLock(fittedLock(a),fittedLock(b)))changes.push("弯角件边距随新锁型调整");

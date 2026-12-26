@@ -1,6 +1,7 @@
 """Local NODO selection and costing handoff. Run with Python 3.10+ (stdlib only)."""
 
 import argparse
+import gzip
 import workspace_update
 import workspace_drafts
 import hashlib
@@ -1908,6 +1909,23 @@ def save_official_quote(db, quote, snapshot, number, at):
         db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
 
 
+def mesh_encoding(accept):
+    """Negotiate only the two representations served by the mesh endpoints."""
+    quality = {}
+    for item in accept.lower().split(","):
+        coding, sep, weight = item.partition(";")
+        coding = coding.strip()
+        if coding not in ("gzip", "identity", "*"):
+            continue
+        match = re.fullmatch(r"q\s*=\s*(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)", weight.strip())
+        quality[coding] = 1 if not sep else float(match[1]) if match else 0
+    gzip_q = quality.get("gzip", quality.get("*", 0))
+    if gzip_q and gzip_q >= quality.get("identity", 0):
+        return "gzip"
+    need(quality.get("identity", quality.get("*", 1)), "不支持请求的网格传输编码。", 406)
+    return "identity"
+
+
 class Handler(BaseHTTPRequestHandler):
     principal = None
     timeout = 30
@@ -1956,8 +1974,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, status, body=b"", mime="application/json; charset=utf-8", extra=None):
         self.send_response(status)
-        self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(body)))
+        if status != 304:
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(body)))
         if not extra or "Cache-Control" not in extra:
             self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -1967,12 +1986,41 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Frame-Options", "DENY")
         elif origin in self.server.origins:
             self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Vary", "Origin")
+            vary = (extra or {}).get("Vary")
+            extra = {**(extra or {}), "Vary": f"{vary}, Origin" if vary else "Origin"}
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def reply_mesh(self, body):
+        # Only after access checks, version resolution and viewer-specific geometry.
+        # Validate against the final JSON, before spending CPU on gzip again.
+        coding = mesh_encoding(",".join(self.headers.get_all("Accept-Encoding", [])))
+        member = self.owner if self.principal else getattr(self.server, "engineering_user", OWNER)
+        checksum = hashlib.sha256(body).hexdigest()
+        scope = encoded([member, self.role, coding, checksum]).encode()
+        tag = f'"{hashlib.sha256(scope).hexdigest()}"'
+        headers = {
+            "Cache-Control": "private, no-cache",
+            "Vary": "Accept-Encoding, Cookie",
+            "ETag": "W/" + tag,
+            "X-Nodo-Mesh-Sha256": checksum,
+        }
+        # Chromium only sends ETag validators for HTTP/1.1 responses. Preserve
+        # the handler's one-request connection lifecycle on direct connections.
+        if self.request_version == "HTTP/1.1" and self.protocol_version == "HTTP/1.0":
+            self.protocol_version = "HTTP/1.1"
+            self.close_connection = True
+            headers["Connection"] = "close"
+        if any(line.strip() == "*" or any(value.strip().removeprefix("W/") == tag for value in line.split(","))
+               for line in self.headers.get_all("If-None-Match", [])):
+            return self.reply(304, extra=headers)
+        if coding == "gzip":
+            body = gzip.compress(body, compresslevel=5, mtime=0)
+            headers["Content-Encoding"] = "gzip"
+        return self.reply(200, body, extra=headers)
 
     def redirect(self, location, cookie=None):
         headers = {"Location": location}
@@ -2596,7 +2644,7 @@ class Handler(BaseHTTPRequestHandler):
                 need(re.fullmatch(r"[1-9][0-9]{0,8}", steps[2]), "工程修订无效。", 404)
                 need(any(item["revision"] == int(steps[2]) for item in engineering_changes.versions(db, task)),
                      "此修订尚未发布。", 404)
-                return self.reply(200, engineering_cabinet.display_mesh(db, task_id, int(steps[2]), self.catalog_assets))
+                return self.reply_mesh(engineering_cabinet.display_mesh(db, task_id, int(steps[2]), self.catalog_assets))
             need(len(steps) == 2, "柜体工程地址无效。", 404)
         result = engineering_changes.verification_view(db, task, member, exchange, viewer_available, standard_parts,
                                                        cad_root=getattr(self.server, "cad_drawing_root", None))
@@ -2679,7 +2727,7 @@ class Handler(BaseHTTPRequestHandler):
                  "板面预览地址无效。", 404)
             row, _ = engineering_projects.find(db, COMPANY, member, reference)
             need(row, "此工程尚无板面预览。", 404)
-            return self.reply(200, engineering_cabinet.mesh_bytes(db, row["id"], int(path[1]), plate_review=True))
+            return self.reply_mesh(engineering_cabinet.mesh_bytes(db, row["id"], int(path[1]), plate_review=True))
         if path in (["bom"], ["assembly"]) and not read:
             with db:
                 db.execute("BEGIN")
@@ -2774,7 +2822,7 @@ class Handler(BaseHTTPRequestHandler):
         row, task = engineering_projects.find(db, COMPANY, member, reference)
         need(row, "该工程还没有归档三维。", 404)
         if read and path[2:] == ["mesh"]:
-            return self.reply(200, engineering_cabinet.display_mesh(db, row["id"], revision, self.catalog_assets, workspace=True))
+            return self.reply_mesh(engineering_cabinet.display_mesh(db, row["id"], revision, self.catalog_assets, workspace=True))
         need(path[2] == "takeoff" and (read or len(path) == 3), "工程取量地址无效。", 404)
         editable = task is None or engineering_projects.editable_sales(db, task)
         if not read:
@@ -3110,8 +3158,7 @@ class Handler(BaseHTTPRequestHandler):
                 if resource == "mesh" and not historical:
                     import mount_base_rule
                     data = mount_base_rule.current_mesh(meta["asset"], data)
-                return self.reply(200, data, "image/png" if resource == "thumbnail" else
-                                  "application/json; charset=utf-8")
+                return self.reply_mesh(data) if resource == "mesh" else self.reply(200, data, "image/png")
             else:
                 match = re.fullmatch(re.escape(base) + r"/([^/]+)", path)
                 archive = re.fullmatch(re.escape(base) + r"/([^/]+)/archive", path)

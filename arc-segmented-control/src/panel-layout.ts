@@ -7,7 +7,7 @@ import {bounds,stockCuts,type LockPlan} from "./lock-pattern";
 import type {CabinetHole} from "./engineering-api";
 import type {Sheet} from "./bom-data";
 
-import {braceStandard,lockRails,doorBraces} from "./door-brace";
+import {braceFitError,braceLockOverlap,braceStandard,hitsDoorBrace,lockRails,doorBraces} from "./door-brace";
 
 export const drawings=profile.panels;
 export type Face="door"|"door_right"|"left"|"right"|"back";
@@ -36,7 +36,7 @@ export function transmission(lock:Lock,height:number){
   }
   return {upper:rod(1,height-d.upper),lower:rod(-1,d.lower),stroke:d.stroke};
 }
-export type PanelSettings={braceDisabled?:boolean;strips?:import("./door-strip").StripConfig;braceRevision?:number;brace:typeof drawings.brace & {seam?:number};lock:Lock;vents:Vent[];approved?:string};
+export type PanelSettings={braceDisabled?:boolean;strips?:import("./door-strip").StripConfig;braceRevision?:number;braceVariant?:string;brace:typeof drawings.brace & {seam?:number};lock:Lock;vents:Vent[];approved?:string};
 export type PanelPlan={strips?:import("./door-strip").StripPlan;config:PanelSettings;brace:{seam?:number;length:number;count:number;inset:number;end:number;endBore:number;perUnit?:number;first?:number|null;endPending?:boolean;revision?:number};
   groups:{face:Face;name:string;at:number[];bounds:number[];ids:string[];reused?:string[];issue:string}[];holes:CabinetHole[];
   kits:{name:string;perUnit:number;unit:string}[];issues:string[];check:string;pending:string[]};
@@ -114,16 +114,19 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
   const dual=s.model==="AE-202",profileRule=sheet.structurePlan?.lockBraceRule??sheet.lockBraceRule;
   const auto=(profileRule||!sheet.structurePlan)&&b.seam==null&&b.inset===standard.inset
     ?lockRails(dual,lock.kind,profileRule,standard):undefined;
-  const brace=doorBraces(s.height,dual,standard,auto?{...auto,end:b.end}:b);
+  const brace=doorBraces(s.height,dual,standard,auto?{...auto,end:b.end}:b,p.braceVariant);
   const {inset,end}=brace,inside=w-brace.seam;
   const faults:string[]=[],groups:Group[]=[],cfg=sheet.linkage?.settings,core=sheet.structurePlan;
   const edge=cfg?.foam?Math.max(18,cfg.inset+cfg.radius):18;
+  const braceError=braceFitError(p.braceVariant,s.height,b.end);
+  if(!p.braceDisabled&&braceError)faults.push(braceError);
   if(lock.keeper&&s.model!=="AE-202")faults.push("中缝锁扣仅适用于双门");
   if(keepers(s,lock).some(p=>p.engagement<=0))faults.push("锁舌未搭接试装锁扣");
   if(!p.braceDisabled&&(inside-inset<30||!brace.count))faults.push("请减小弯角件边距");
   if(lock.count===2&&lock.top<=lock.bottom)faults.push("上锁应高于下锁");
   const existing=[...manual,...sheet.fixingPlan?.holes??[]];
-  const hitsBrace=(x:number,y:number,a:number,b:number)=>!p.braceDisabled&&y+b>end-3&&y-b<h-end+3&&[inset,inside].some(t=>Math.abs(x-t)<a+7);
+  const hitsBrace=(x:number,y:number,a:number,b:number,margin=1)=>!p.braceDisabled&&y+b>end-3&&y-b<h-end+3&&
+    hitsDoorBrace(p.braceVariant,w,inset,brace.seam,x-a,x+a,margin);
   function check(g:Group){
     const {u,v,a,b,face:f}=g,leaf=f.startsWith("door"),{width,height}=span(s,f);
     const near=(x:number,y:number,l:number,t=l)=>Math.abs(u-x)<a+l+.5&&Math.abs(v-y)<b+t+.5;
@@ -193,7 +196,7 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
     const big=k==="MS821",small=k==="MS813";
     const frame=small&&s.model==="AE-202"&&(stockRow?!!stockRow.frame:lock.count===2&&!lock.keeper);
     const endGap=i?v:h-v;
-    const issue=!p.braceDisabled&&(big||small)&&Math.abs(u-inside)<=(big?24.7:21)?"与弯角件重叠":
+    const issue=!p.braceDisabled&&(big||small)&&braceLockOverlap(p.braceVariant,lock.edge,brace.seam,big)?"与弯角件重叠":
       small&&(frame?(endGap<41||endGap>=63):s.model==="AE-101"?(lock.edge<41.5||lock.edge>=63.5):lock.edge>=54)?"请核对锁舌搭接":"";
     add({id,face,u,v:v-(k==="MS830"?32:k==="MS713-C"?27.5:0),a,b:small?17.5:big?58.5:k==="MS830"?92:k==="MS713-C"?42.5:10.05,
       name:lock.count===2?(i?"下锁":"上锁"):k,holes:lock.cut?cuts:[],issue,review:lock.cut&&(special||small&&s.model==="AE-202")});
@@ -205,9 +208,9 @@ export function layout(s:Spec,p:PanelSettings,sheet:Sheet,manual:CabinetHole[]=[
     add({id,face:r.face,u,v,a,b:a,name:t.name+" · "+(i+1),issue:r.face==="door_right"&&s.model!=="AE-202"?"请重选门板":"",
       holes:r.cut?ventHoles(r,u,v,id):[],review:r.cut&&(r.model===2||r.model===5)});
   });
-  for(const hole of manual)if(hole.face.startsWith("door")&&(b.end!==30||inset!==31||brace.seam!==(dual?66:31))){
+  for(const hole of manual)if(hole.face.startsWith("door")&&(p.braceVariant||b.end!==30||inset!==31||brace.seam!==(dual?66:31))){
     const size=bounds(hole);
-    if(hitsBrace(hole.u,hole.v,size.a,size.b))faults.push("弯角件与已有孔 "+hole.id+" 重叠");
+    if(hitsBrace(hole.u,hole.v,size.a,size.b,p.braceVariant?2:1))faults.push("弯角件与已有孔 "+hole.id+" 重叠");
   }
   return {lock,drive,groups,brace,faults,lift:k==="MS821"?lift:0,holes:groups.flatMap(g=>g.holes)};
 }
@@ -220,7 +223,7 @@ export function move(s:Spec,p:PanelSettings,lock:Lock,id:string,dx:number,dz:num
     const {inset,seam}=doorBraces(s.height,dual,r,pos??p.brace);
     const clamp=(value:number)=>mm(Math.max(26,Math.min(500,value)));
     return {...p,brace:{...p.brace,...dx?{inset:i?inset:clamp(inset+dx),seam:i?clamp(seam-dx):seam}:{},
-      end:mm(Math.max(20,Math.min(500,p.brace.end+dz)))}};
+      end:p.braceVariant?p.brace.end:mm(Math.max(20,Math.min(500,p.brace.end+dz)))}};
   }
   if(id[0]==="l"){
     const key=i?"bottom":"top",y=pct(lock[key]*h/100+dz,h);

@@ -1,4 +1,4 @@
-import {braceStandard} from "./door-brace";
+import {braceSideLabel,braceStandard,braceVariant} from "./door-brace";
 import {confirmedLocks,permitsLockSelection,type LockChoiceKind} from "./door-lock-policy";
 import {avoidVent} from "./ae-smart";
 import {useRef,useState} from "react";
@@ -78,6 +78,7 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
   const editable=!sheet||!!technical||!!onPanels,dirty=JSON.stringify(original)!==JSON.stringify(cfg);
   const old=assembly??planAssembly(source,records).mounts;
   const {vents}=cfg,plan=layout(s,cfg,source,manual,old),{lock,groups,holes,brace}=plan;
+  const fixed=braceVariant(cfg.braceVariant);
   const index=+active.slice(1),vent=active.startsWith("v")?vents[index]:undefined,angle=active.startsWith("b");
   const face=vent?.face??(angle&&dual&&!otherLeaf?"door":primary),t=vent&&drawings.vents[vent.model];
   const faces:Face[]=dual?["door","door_right","left","right","back"]:["door","left","right","back"];
@@ -212,12 +213,13 @@ export function PanelEditor({initialVent,spec:s,source,records,close,sheet,assem
                 <legend>侧边定位</legend>
                 {dual&&<Switch label="查看弯角件" active={otherLeaf?"right":"left"} items={[["left","左门"],["right","右门"]]}
                   pick={v=>switchLeaf(v==="right")}/>}
-                {mmField("铰链侧边距",brace.inset-rule.width/2,v=>edit({...cfg,brace:{end:brace.end,inset:v+rule.width/2,seam:brace.seam}}),20,494)}
-                {mmField(dual?"中缝侧边距":"锁侧边距",brace.seam-rule.width/2,v=>edit({...cfg,brace:{end:brace.end,inset:brace.inset,seam:v+rule.width/2}}),20,494)}
-                {mmField("距柜顶 / 底",brace.end,end=>edit({...cfg,brace:{...cfg.brace,end}}),20,500)}
+                {mmField(braceSideLabel(fixed,"铰链侧"),brace.inset-rule.width/2,v=>edit({...cfg,brace:{end:brace.end,inset:v+rule.width/2,seam:brace.seam}}),20,494)}
+                {mmField(braceSideLabel(fixed,dual?"中缝侧":"锁侧"),brace.seam-rule.width/2,v=>edit({...cfg,brace:{end:brace.end,inset:brace.inset,seam:v+rule.width/2}}),20,494)}
+                {fixed?<small>{fixed.code} · 距柜顶 / 底 {brace.end} mm</small>:
+                  mmField("距柜顶 / 底",brace.end,end=>edit({...cfg,brace:{...cfg.brace,end}}),20,500)}
                 <div className="core-stat">{plan.brace.length} <small>mm · 每扇 {rule.perLeaf} 根</small></div>
-                <small>排孔 {plan.brace.count} × Ø{rule.bore} · 间距 {rule.pitch} mm</small>
-                <small>端孔 Ø{rule.endBore}{base.doorBraceRule?.pending&&" · 试装待核"}</small>
+                <small>排孔 {plan.brace.count} × Ø{(fixed??rule).bore} · 间距 {(fixed??rule).pitch} mm</small>
+                <small>端孔 Ø{plan.brace.endBore}{fixed?" · 试装件，加工待核":base.doorBraceRule?.pending&&" · 试装待核"}</small>
                 <small>焊接固定，门板不打孔</small>
               </fieldset>:<fieldset disabled={!editable}>
                 <legend>{dual?"右侧主动门":"门板锁边"}</legend>

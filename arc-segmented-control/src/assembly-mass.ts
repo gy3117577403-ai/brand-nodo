@@ -1,5 +1,5 @@
 import type {CabinetStock,SheetKey} from "./engineering-api";
-import type {DoorBraceRule} from "./door-brace";
+import {braceVariant,type DoorBraceRule} from "./door-brace";
 
 export type Measure={
   material:string;size?:string;gauge?:string;kg?:number;source?:string;
@@ -45,7 +45,7 @@ export function metal(material:string,volume?:number,source="CAD 净体积"):Mea
 export const kgText=(kg:number)=>kg<0.00005?"< 0.0001 kg":Number(kg.toFixed(4))+" kg";
 export function weights(m:Measure,n:number,total?:number|null):Fact[]{
   const valid=m.kg!=null&&m.kg>0&&Number.isFinite(m.kg)&&!!m.source&&
-    ["CAD 净体积","成形净体积","原始 STEP 净体积","盖板净体积"].includes(m.source);
+    ["CAD 净体积","成形净体积","原始 STEP 净体积","盖板净体积","弯角件图签"].includes(m.source);
   const sum=valid&&total!==null?total??m.kg!*n:undefined;
   return [["单重",valid?kgText(m.kg!):""],
     ["合计重量",sum&&sum>0&&Number.isFinite(sum)?kgText(sum):""]];
@@ -67,7 +67,12 @@ export function braceVolume(rule:DoorBraceRule,t:number,b:{length:number;count:n
   const cuts=4*cornerRadius**2*(1-Math.PI/4)+Math.PI*(b.count*rule.bore**2/4+b.endBore**2);
   return area*b.length-cuts*t;
 }
-export function braceMeasure(stock:CabinetStock|undefined,rule:DoorBraceRule,b:{length:number;count:number;endBore:number}):Measure{
+export function braceMeasure(stock:CabinetStock|undefined,rule:DoorBraceRule,b:{length:number;count:number;endBore:number},code?:string):Measure{
+  const v=braceVariant(code);
+  // The fixed C and Z drawings have different flanges and holes. Do not
+  // approximate either with the adjustable section's developed volume.
+  if(v)return {material:v.material,gauge:gauges([v.thickness]),size:spanText([v.width,v.depth,v.length]),
+    ...(v.unitKg!=null?{kg:v.unitKg,source:"弯角件图签"}:{})};
   const t=stock?.brace?.thickness??rule.thickness;
   return {...metal(boardMetal(stock,"brace"),braceVolume(rule,t,b),"成形净体积"),gauge:gauges([t]),
     size:spanText([rule.width,rule.depth,b.length])};

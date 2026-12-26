@@ -246,6 +246,7 @@ def lift_sweep(q, rule=LIFT):
 
 
 def plan(sheet, core, manual, locks, boxes, attachments=()):
+    from ae_panels import brace_spans
     spec=sheet["spec"]
     dual=spec["model"]=="AE-202"
     cfg=core["config"]["controls"]
@@ -351,8 +352,8 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                 if hole["face"]==face and abs(hole["u"]-u)<a+hole.get("width",hole.get("diameter",0))/2 and abs(hole["v"]+3-z)<b+hole.get("height",hole.get("diameter",0))/2:
                     if not hole_checks.allow(hole,"control","与"+name+"重叠",[a,b],at=(u,z-3),target="controls"):
                         issue(name+"与已有孔 "+hole["id"]+" 重叠")
-            latch = brace.get("seam", brace["inset"]+(35 if dual else 0))
-            if brace.get("perUnit") != 0 and not bracket and min(abs(u-brace["inset"]),abs(width-u-latch))<a+7:
+            if brace.get("perUnit") != 0 and not bracket and any(
+                    u-a<hi and u+a>lo for lo,hi in brace_spans(brace,width,dual,1)):
                 issue(name+"与门内弯角件重叠")
         limit=147.6
         if q["stop"]:
@@ -377,6 +378,15 @@ def plan(sheet, core, manual, locks, boxes, attachments=()):
                     issue(title+"门限位器需要弯角件，请先取消限位器或恢复弯角件")
                 elif abs(brace["inset"]-STAY["braceInset"])>.01:
                     issue(title+"限位座与铰链侧弯角件孔位不符")
+                elif profile := brace.get("profile"):
+                    gap = abs(profile["depth"]-AE_PROFILE["doorBraceRule"]["depth"])
+                    note = f"2519.000 限位座与弯角件安装面深度相差 {gap:g} mm，贴合待核"
+                    if gap and note not in notes:
+                        notes.append(note)
+                    tip = down-min(p["z"][0] for p in AE_PROFILE["stayClevis"])
+                    note = "2519.000 限位座与弯角件前翼沿高度错开，贴合待核"
+                    if brace["end"]+profile["frontTrim"] >= tip and note not in notes:
+                        notes.append(note)
                 if abs(axis-STAY["axis"])>.001 or abs(arm(q,t,q["angle"],front)-STAY["slot"][1])>.5:
                     issue(title+"限位臂无法对准 90° 止位孔")
             elif q.get("low"):

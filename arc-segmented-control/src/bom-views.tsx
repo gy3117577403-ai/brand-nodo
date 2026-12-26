@@ -1,4 +1,5 @@
 import {parameter,stockName} from "./assembly-mass";
+import {braceVariant} from "./door-brace";
 import {modes} from "./profile-geometry";
 import {seatName,memberLocation,isFace} from "./window-attachment";
 import {originalPair} from "./base-rule-data";
@@ -140,13 +141,20 @@ export function Actual({sheet,items,edit}:ViewProps){
 
 export function Tree({sheet,items,edit}:ViewProps){
   const price=sheet.total!==undefined;
+  const panels=sheet.structurePlan?.panels;
+  const brace=panels&&!panels.config.braceDisabled?panels.brace:undefined;
+  const drawing=braceVariant(panels?.config.braceVariant),count=brace?.perUnit??(sheet.spec.model==="AE-202"?4:2);
   return <div className="bom-tree">
     <div className="bom-line bom-title"><Layers3 size={17}/><strong>{sheet.spec.model} 柜体总成</strong>
       <small>柜体本体 × {sheet.units} 台{price?" · 本体费用另计":""}</small></div>
     {sheet.structurePlan&&<div className="bom-line link-length">安装板 · {sheet.structurePlan.width} × {sheet.structurePlan.height} × {sheet.structurePlan.gauge.mount} mm · {sheet.structurePlan.folded?"双侧折边 "+sheet.structurePlan.config.lip+" mm":"平板"} · 每台 1 块 · 合计 {sheet.units} 块</div>}
     {sheet.structurePlan?.panels?.strips&&sheet.structurePlan.doorStripRule&&!sheet.rows.some(r=>r.assemblyRole==="strip")&&
       <div className="bom-line link-length">门安装条 · {sheet.structurePlan.panels.strips.length} × {sheet.structurePlan.doorStripRule.width} × {sheet.structurePlan.doorStripRule.depth} mm · {sheet.structurePlan.doorStripRule.material} {sheet.structurePlan.doorStripRule.thickness} mm · 每台 {sheet.structurePlan.panels.strips.perUnit} 根 · 合计 {sheet.structurePlan.panels.strips.perUnit*sheet.units} 根</div>}
-    {sheet.structurePlan?.panels&&!sheet.structurePlan.panels.config.braceDisabled&&<div className="bom-line link-length">弯角件 · FJ.WJJ.{sheet.structurePlan.panels.brace.length} · 每台 {sheet.structurePlan.panels.brace.perUnit??(sheet.spec.model==="AE-202"?4:2)} 根 · 端孔 Ø{sheet.structurePlan.panels.brace.endBore}{sheet.structurePlan.panels.brace.endPending&&" 试装待核"} · 随门板列示</div>}
+    {brace&&<div className="bom-line link-length">弯角件 · {drawing?.code??"FJ.WJJ."+brace.length}
+      {drawing&&<> · {drawing.material} {drawing.thickness} mm · {drawing.profile} 型 · 排孔 {drawing.count} × Ø{drawing.bore}
+        {drawing.unitKg!=null&&<> · 单重 {drawing.unitKg} kg</>}</>}
+      {" · 每台 "}{count} 根 · 合计 {count*sheet.units} 根 · 端孔 Ø{brace.endBore}
+      {drawing?" · 试装件，加工待核":brace.endPending&&" 试装待核"} · 随门板列示</div>}
     {sheet.structurePlan?.fastening?.kits.map(kit=><div className="bom-line link-length" key={"fastening-"+kit.name}>
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.structurePlan?.entry?.kits.map(kit=><div className="bom-line link-length" key={"entry-"+kit.name}>

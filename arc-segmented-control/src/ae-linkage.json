@@ -250,6 +250,20 @@
     "pitch":25,"bore":4.2,"minMargin":32.5,"endInset":6.5,"endBore":6,"pending":true,
     "source":"AE 机箱结构流程图及门板焊接图。FJ.WJJ.240 标注 Ø6，FJ.WJJ.640 双门图标注 Ø5，端孔按 Ø6 试装。"
   },
+  "doorBraceVariants":[
+    {
+      "code":"FJ.WJJ.940(SUS304)","material":"SUS304 不锈钢","profile":"C","thickness":2,
+      "length":940,"width":12,"depth":15,"pitch":25,"bore":3.4,"first":45,"count":35,
+      "frontX":7,"backX":7,"endBore":6,"endInset":28,"frontTrim":22,
+      "backBore":6,"backInset":6.5,"backCount":2,"unitKg":null
+    },
+    {
+      "code":"FJ.WJJ.940(SUS)","material":"不锈钢","profile":"Z","thickness":1.5,
+      "length":940,"width":25.5,"depth":13,"pitch":25,"bore":3.4,"first":20,"count":37,
+      "frontX":5.5,"backX":20.5,"endBore":6.5,"endInset":12,"frontTrim":0,
+      "backBore":7,"backInset":16,"backCount":3,"unitKg":0.38
+    }
+  ],
   "outerDoorRule":{
     "family":"ae/door/outer","revision":1,"name":"外门板","code":"AE04 / AE05",
     "scopes":["AE-101:left","AE-101:right","AE-202"],
