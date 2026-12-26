@@ -193,13 +193,9 @@ export function QuickQuoteIntake({open, session, options, close}: {
   const creating=!!draftName&&ready&&!blocked&&!match?.revision;
   const ambiguous=creating && found.length>0 && !staged && !explicitNew;
   const activeContact=contacts.find(p=>p.id===chosen);
-  const entries=found.map(c=>{
-    const main=firstContact(c);
-    const detail=c.paused ? "已停用" : c.poolTeam ? "公海" : c.pendingOwner ? "待分配" : c.ownerName;
-    const person=key&&c.contacts.find(p=>!p.paused&&[p.name,p.phone,p.mobile].some(v=>v&&compact(v).includes(key)));
-    return {value:"customer-"+c.id, label:[c.name,c.code,person?person.name:main?.name,detail].filter(Boolean).join(" · "),
-      keywords:[name], disabled:!quotable(c)};
-  });
+  const entries=found.map(c=>({
+    value:"customer-"+c.id, label:c.name, keywords:[name], disabled:!quotable(c)
+  }));
   if (creating && !staged) entries.push({value:"new-"+fresh.id,label:"＋ 新建客户「"+draftName+"」",keywords:[name],disabled:false});
   const notice=directory.error||loadError;
   function change(value:string) {
@@ -285,7 +281,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
           }}>
           {backup.notice}
           <div className="quote-customer-search" ref={spacer}>
-            <Combobox ref={input} id="quote-customer" label="客户名称" placeholder="搜索名称、简称、客户 ID 或联系人，也可输入新客户" value={name}
+            <Combobox ref={input} id="quote-customer" label="客户名称" placeholder="选择客户或输入新客户名称" value={name}
               autoComplete="off" maxLength={500} required disabled={saving} allowCustomValue
               onKeyDownCapture={e=>{if(e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)e.stopPropagation();}}
               aria-invalid={!!error} options={entries} onValueChange={change}

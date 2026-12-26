@@ -89,22 +89,3 @@
 .home-shortcuts [data-tone="green"] span { color: var(--green-ink); background: var(--green-surface); }
 .home-shortcuts [data-tone="blue"] span { color: var(--blue-ink); background: var(--blue-surface); }
 .home-shortcuts svg { width: 19px; height: 19px; stroke-width: 1.7; }
-.quote-tool-description { color: var(--secondary); font-size: 13px; line-height: 1.5; }
-.quote-history-results { padding: 0; list-style: none; }
-.quote-history-results li + li { border-top: 1px solid var(--line); }
-.quote-history-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 6px;
-  border-radius: 6px;
-  color: var(--text);
-  text-decoration: none;
-}
-.quote-history-row:hover { background: var(--hover); }
-.quote-history-row > div { flex: 1; min-width: 0; }
-.quote-history-row > div > :is(strong, span) { display: block; }
-.quote-history-row strong { font-size: 14px; font-weight: 600; }
-.quote-history-row > div > span { color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
-.quote-history-price { color: var(--accent); font-size: 13px; white-space: nowrap; }
-.quote-history-row svg { flex: none; color: var(--muted); }

@@ -87,7 +87,8 @@
 }
 .price-sort + .price-mode { margin-left: 0; }
 
-.price-quote-tabs { margin-block-start: 16px; }
+.price-experience { margin-block-start: 16px; }
+.price-quote-bar h2 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
 .price-quote-bar {
   display: flex;
   flex-wrap: wrap;
@@ -111,10 +112,7 @@
 .price-experience-toolbar .price-search svg { position: absolute; inset-inline-start: 11px; pointer-events: none; }
 .price-experience-toolbar .price-search input { height: 100%; }
 .price-experience-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 8px;
+  text-align: end;
   margin-block-start: 8px;
   color: var(--text-secondary);
   font-size: var(--text-xs);
@@ -128,14 +126,6 @@
   color: var(--text-secondary);
 }
 .price-experience-amount { white-space: nowrap; }
-.price-catalog-basis { cursor: help; white-space: nowrap; }
-.price-catalog-basis[data-review="true"] { color: var(--warning, #995600); font-weight: 600; }
-@media (min-width: 621px) {
-  .price-catalog-table table { min-width: 1020px; }
-  .price-catalog-table :is(th, td):nth-child(2) { width: 21%; }
-  .price-catalog-table :is(th, td):nth-child(4) { width: 20%; }
-}
-
 @media (max-width: 620px) {
   .price-experience-toolbar { display: flex; inline-size: 100%; margin-inline-start: 0; }
   .price-experience-toolbar .price-search { flex: 1 1 170px; }

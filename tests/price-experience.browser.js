@@ -12,11 +12,18 @@ async page => {
 
   await page.goto(new URL("/project-workbench.html?view=prices&library=quotes", page.url()).href);
   await table.waitFor();
+  await page.getByRole("heading", { name: "经验报价", exact: true }).waitFor();
+  assert(await page.getByRole("tablist", { name: "面价来源" }).count() === 0, "面价库应直接展示经验报价");
+  for (const name of ["经验报价", "目录面价", "历史报价"]) {
+    assert(await page.getByRole("tab", { name, exact: true }).count() === 0, `不应显示${name}子标签`);
+  }
   assert(await labels.count() === 204, "面价库应保留全部规格");
+  assert((await page.locator(".price-experience-footer").innerText()).trim() === "204 条柜体面价", "表格底部应仅显示筛选后的条数");
   const options = await series.locator("option").allTextContents();
   assert(options.includes("AE") && !options.some(item => /JA|JE/.test(item)), "产品系列只应列出统一名称");
   await series.selectOption("AE");
   await checkAE();
+  assert((await page.locator(".price-experience-footer").innerText()).trim() === "48 条柜体面价", "条数应随筛选更新");
   await series.selectOption("");
   await table.getByRole("button", { name: "筛选产品系列" }).click();
   const menu = page.getByRole("menu", { name: "筛选产品系列" });

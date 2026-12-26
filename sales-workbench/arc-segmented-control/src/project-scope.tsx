@@ -8,6 +8,7 @@ import type { WorkspaceToolsOptions } from "./workspace-header";
 import "./arc/foundation.css";
 import "./arc/option-list.css";
 import "./project-scope.css";
+import "./home-quote-followup.css";
 import { mountNativeWorkbenchTables } from "./native-workbench-tables";
 
 mountNativeWorkbenchTables();
@@ -36,7 +37,6 @@ export { attachDraftImageNavigation } from "./drawing-navigation";
 export { mountDraftDrawingPreview } from "./draft-drawing-preview";
 export { mountQuoteFlow, restoreQuoteSimulation } from "./quote-flow";
 export { mountQuoteDetailTabs } from "./quote-detail-tabs";
-export { mountQuoteCoefficients } from "./quote-coefficients";
 export { mountInlineQuoteSelection, mountQuoteProductEntry } from "./quote-product-editors";
 export { appendQuoteProduct, openSelection, saveQuoteOutput } from "./selection-api";
 export { productDiscountType } from "./quote-product-discount";

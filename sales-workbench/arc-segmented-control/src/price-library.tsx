@@ -5,7 +5,6 @@ import { useIsPresent, useReducedMotion } from "motion/react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
-import type { QuoteHistoryProps } from "./home-quote-followup";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { MaterialDetail } from "./material-management";
@@ -229,10 +228,10 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
 
 type LibrarySection = PriceKind | "quotes";
 
-function PriceLibrary({ kind, select, getQuoteHistory }: {
+function PriceLibrary({ kind, select, canViewFacePrices }: {
   kind: LibrarySection;
   select: (kind: LibrarySection) => void;
-  getQuoteHistory?: () => QuoteHistoryProps;
+  canViewFacePrices: boolean;
 }) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   return <MaterialZoneProvider><div className="arc-workbench-theme price-library" data-materials={(kind!=="quotes"&&isModelKind(kind))||undefined}>
@@ -242,7 +241,7 @@ function PriceLibrary({ kind, select, getQuoteHistory }: {
         <div className="price-tabs-slot">
           <TabsList aria-label="价格资料分类" variant="workbench">
             {priceKinds.map((type) => <TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>)}
-            {getQuoteHistory && <TabsTrigger value="quotes">面价库</TabsTrigger>}
+            {canViewFacePrices && <TabsTrigger value="quotes">面价库</TabsTrigger>}
           </TabsList>
         </div>
         <div className="price-library-tools" ref={setToolbarHost} />
@@ -250,14 +249,14 @@ function PriceLibrary({ kind, select, getQuoteHistory }: {
       {priceKinds.map((type) => <TabsContent key={type} value={type} data-materials={isModelKind(type)||undefined}>
         <LibraryTab kind={type} toolbarHost={toolbarHost} />
       </TabsContent>)}
-      {kind === "quotes" && getQuoteHistory && <TabsContent value="quotes">
-        <QuotePriceLibrary history={getQuoteHistory()} />
+      {kind === "quotes" && canViewFacePrices && <TabsContent value="quotes">
+        <QuotePriceLibrary />
       </TabsContent>}
     </Tabs>
   </div></MaterialZoneProvider>;
 }
 
-export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySection) => void, getQuoteHistory?: () => QuoteHistoryProps) {
+export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySection) => void, canViewFacePrices = false) {
   const root = createRoot(host);
   let previous:LibrarySection="accessory";
   // The same trigger can report a change on both mouse-down and focus.
@@ -266,10 +265,10 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
   return (active: boolean, tab: string | null) => {
     if(!active){page=null;previous="accessory";root.render(null);return;}
     const review=tab==="mount-rules";
-    const kind = tab === "quotes" && getQuoteHistory ? "quotes" : priceKinds.find((type) => type === tab) || "accessory";
+    const kind = tab === "quotes" && canViewFacePrices ? "quotes" : priceKinds.find((type) => type === tab) || "accessory";
     if(!review){
       previous=kind;
-      page=<PriceLibrary kind={kind} select={switchTab} getQuoteHistory={getQuoteHistory}/>;
+      page=<PriceLibrary kind={kind} select={switchTab} canViewFacePrices={canViewFacePrices}/>;
     }
     root.render(<>{page}<MountReviewLibrary open={review} close={()=>select(previous)}/></>);
   };

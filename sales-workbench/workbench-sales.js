@@ -635,6 +635,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     // Example quotes have no intake UUID. Give them a stable identity distinct from saved drafts.
     const drawingKey = quote.intake?.requestId ?? exampleRequestId(quote.id);
     const choose = element.querySelector("[data-workspace-drawing-choose]");
+    const addFromPanel = element.querySelector("[data-workspace-config-add]");
     const input = element.querySelector("[data-workspace-drawing-input]");
     const download = element.querySelector("[data-workspace-drawing-download]");
     const replace = element.querySelector("[data-workspace-drawing-replace]");
@@ -765,6 +766,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (!file || choose.disabled) return;
       choose.disabled = addProduct.disabled = true;
       if (replace) replace.disabled = true;
+      if (addFromPanel) addFromPanel.disabled = true;
       report(previous ? "正在替换图纸…" : "正在上传图纸…");
       try {
         const result = await (previous ? api.replaceDraftDrawing(drawingKey, previous, file) : api.uploadDraftQuoteDrawing(drawingKey, file));
@@ -780,6 +782,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         if (!disposed) {
           choose.disabled = addProduct.disabled = false;
           if (replace) replace.disabled = false;
+          if (addFromPanel) addFromPanel.disabled = false;
         }
       }
     });
@@ -821,12 +824,14 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       finish: quote.process?.split("、").find(step => /^(喷粉|喷塑|喷漆)$/.test(step)) ?? "—",
       quoteTotal: amount === null ? "—" : formatAmount(amount) };
     fillQueueFields(element, fields);
-    const emptyConfig = emptyDraft && element.querySelector("#sales-workspace-config");
-    if (emptyConfig) emptyConfig.hidden = true;
+    element.querySelector("[data-workspace-config-empty]").hidden = !emptyDraft;
+    if (emptyDraft) element.querySelector("[data-workspace-config-readout]").hidden = true;
     element.querySelector("[data-workspace-product]").hidden = emptyDraft;
     const addProduct = element.querySelector("[data-workspace-add-product]");
     const canAdd = ownsQuote(quote) && (emptyDraft || editableExample) && quote.stage !== "approval";
     addProduct.parentElement.hidden = !canAdd;
+    const addFromPanel = element.querySelector("[data-workspace-config-add]");
+    if (addFromPanel) addFromPanel.hidden = !canAdd;
     const productRail = element.querySelector(".sales-workspace-products");
     let productEntry;
     let disposeConfig;
@@ -894,7 +899,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     }
     addProduct.addEventListener("click", () => productEntry?.open(addProduct));
 
-    const quoteKey = quote.discountScope ?? quote.intake?.requestId ?? "example-" + quote.id;
     const productType = api.productDiscountType(initialSelection);
     const details = window.WorkbenchArcScope.mountQuoteDetailTabs(element.querySelector("[data-workspace-line-details]"), {
       lines: emptyDraft ? [] : [{
@@ -906,13 +910,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       }],
       total: amount ?? undefined, formatAmount,
     });
-    const disposeCoefficients = window.WorkbenchArcScope.mountQuoteCoefficients(
-      element.querySelector("[data-workspace-coefficients]"), quoteKey, initialSelection.finish
-    );
     disposeRecord = () => {
       productEntry?.dispose();
       disposeConfig?.();
-      disposeCoefficients();
       details.dispose();
     };
     disposeDrawing = mountWorkspaceDrawings(element, quote, addProduct);
@@ -922,15 +922,19 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         const selected = tab === active;
         tab.setAttribute("aria-selected", selected);
         tab.tabIndex = selected ? 0 : -1;
-        panels[index].hidden = !selected || panels[index] === emptyConfig;
+        panels[index].hidden = !selected;
       });
     };
     tabs.forEach(tab => {
       tab.addEventListener("click", () => selectWorkspaceTab(tab));
     });
+    addFromPanel?.addEventListener("click", () => {
+      selectWorkspaceTab(element.querySelector("#sales-workspace-products-tab"));
+      productEntry?.open(addProduct);
+    });
     bindWorkspaceTabKeys(tabs[0].parentElement);
     recordContent.append(element);
-    element.querySelector(".sales-workspace-products h2").focus({ preventScroll: true });
+    tabs[0].focus({ preventScroll: true });
     renderOutputAvailability();
   }
 
@@ -1755,19 +1759,170 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     if (returnToList) intakeOptions.onDeleted();
   });
 
+  function discountInput(label, saved) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.className = "sales-output-edit-control";
+    input.setAttribute("aria-label", label + " 折扣");
+    input.placeholder = "输入折扣";
+    input.title = "请输入 0 至 1 的折扣，例：0.9 为九折";
+    input.value = saved == null ? "" : String(saved);
+    return input;
+  }
+
+  function readDiscount(input) {
+    const value = input.value.trim();
+    const valid = /^(?:0(?:\.\d{0,4})?|1(?:\.0{0,4})?|\.\d{1,4})$/.test(value);
+    input.setAttribute("aria-invalid", String(!valid));
+    if (!valid) throw new Error("折扣应为 0 至 1 的数字，最多四位小数。");
+    return Number(value);
+  }
+
+  // Draft output persists the final unit, not an independent per-row factor.
+  // Only display a local factor if it reproduces the exact saved unit.
+  function draftFactorKey(sheet) {
+    return JSON.stringify(["nodo.quote-output-factors.v1", intakeOptions.companyId, intakeOptions.ownerId, sheet.quoteId]);
+  }
+
+  function savedDraftFactors(sheet) {
+    try { return JSON.parse(localStorage.getItem(draftFactorKey(sheet))) ?? {}; }
+    catch { return {}; }
+  }
+
+  function draftFactor(line, audit, saved) {
+    const matches = factor => window.WorkbenchArcScope.quoteComponentPricing(audit, line.componentPrices, factor)
+      .finalUnitCents === line.unitPriceCents;
+    if (typeof saved === "number" && saved >= 0 && saved <= 1 && matches(saved)) return saved;
+    return matches(audit.factor) ? audit.factor : undefined;
+  }
+
+  function currentDraftFactors(sheet) {
+    const factors = {};
+    for (const { line, factor } of outputEditors) {
+      const audit = sheet.priceAudit?.[line.key];
+      if (!audit || !factor?.value.trim()) continue;
+      const value = draftFactor(line, audit, Number(factor.value));
+      if (value !== undefined) factors[line.key] = value;
+    }
+    return factors;
+  }
+
+  function rememberDraftFactors(sheet) {
+    try {
+      const factors = currentDraftFactors(sheet);
+      if (Object.keys(factors).length) localStorage.setItem(draftFactorKey(sheet), JSON.stringify(factors));
+      else localStorage.removeItem(draftFactorKey(sheet));
+    } catch { /* The office has already saved the final unit price. */ }
+  }
+
+  // A published sheet is immutable. Its local scenario never enters outputEditors,
+  // the printable sheet, exports, approvals, contracts, or sales orders.
+  function renderDiscountTrial(sheet, headings, body, inputs) {
+    const storageKey = JSON.stringify(["nodo.quote-discount.v1", intakeOptions.companyId,
+      intakeOptions.ownerId, sheet.quoteId, sheet.id]);
+    const controls = document.createElement("div");
+    controls.className = "sales-discount-trial";
+    const total = document.createElement("strong");
+    const status = document.createElement("span");
+    status.setAttribute("role", "status");
+    const actions = document.createElement("div");
+    controls.append(total, actions, status);
+    outputAudit.append(controls);
+    const prices = body.querySelector("[data-sale-unit]");
+    const priceLabel = prices.cells[0].textContent;
+    const subtotals = body.insertRow();
+    const label = document.createElement("th");
+    label.scope = "row";
+    label.textContent = "试算小计";
+    subtotals.append(label);
+    const products = inputs.map((input, index) => {
+      const line = sheet.lines[index];
+      const id = line.lineId ?? line.key;
+      const freight = sheet.productFreightCents?.[id] ?? 0;
+      const cell = subtotals.insertCell();
+      cell.className = "tabular";
+      input.title = headings[index] + " · 基准单价 " + formatAmount(line.unitPriceCents / 100) + "（不含运费）";
+      return { input, line, freight, cell, unit: prices.cells[index + 1] };
+    });
+    function action(name, handler) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button";
+      button.textContent = name;
+      button.addEventListener("click", handler);
+      actions.append(button);
+      return button;
+    }
+    function refresh() {
+      const changed = inputs.some(input => input.value.trim());
+      let sum = sheet.freightCents ?? 0;
+      let error = "";
+      for (const { input, line, freight, unit, cell } of products) {
+        try {
+          input.removeAttribute("aria-invalid");
+          const factor = input.value.trim() ? readDiscount(input) : 1;
+          // This is a further discount on the actual published net unit, never an inferred list price.
+          const cents = Math.round(line.unitPriceCents * Math.round(factor * 10000) / 10000);
+          const amount = cents === line.unitPriceCents ? line.amountCents : Math.round(cents * line.quantity);
+          sum += amount;
+          unit.textContent = formatAmount(window.WorkbenchArcScope.quoteDeliveredUnitCents(cents, line.quantity, amount, freight) / 100);
+          cell.textContent = formatAmount((amount + freight) / 100);
+        } catch (err) {
+          error = err.message;
+          cell.textContent = unit.textContent = "—";
+        }
+      }
+      subtotals.hidden = !changed;
+      prices.cells[0].textContent = changed ? "试算单价（含运费）" : priceLabel;
+      total.textContent = changed ? "试算合计 " + (error ? "—" : formatAmount(sum / 100)) : "";
+      status.textContent = error;
+      save.disabled = !changed || !!error;
+      reset.disabled = !changed;
+    }
+    const save = action("保存试算", () => {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(inputs.map(input => input.value.trim())));
+        restore.disabled = false;
+        status.textContent = "试算已保存到本机。";
+      } catch { status.textContent = "浏览器未能保存试算。"; }
+    });
+    const restore = action("恢复试算", () => {
+      try {
+        const values = JSON.parse(localStorage.getItem(storageKey));
+        if (!Array.isArray(values) || values.length !== inputs.length || values.some(v => typeof v !== "string")) throw new Error();
+        inputs.forEach((input, i) => { input.value = values[i]; });
+        refresh();
+      } catch { status.textContent = "未找到可恢复的本机试算。"; }
+    });
+    const reset = action("撤销试算", () => {
+      inputs.forEach(input => { input.value = ""; });
+      refresh();
+    });
+    try { restore.disabled = !localStorage.getItem(storageKey); }
+    catch { restore.disabled = true; }
+    inputs.forEach(input => input.addEventListener("input", refresh));
+    refresh();
+  }
+
   function renderOutputAudit(sheet) {
     if (!outputAudit) return;
+    outputAudit.querySelector(".sales-discount-trial")?.remove();
+    const trial = canUseSales && sheet.id && sheet.id === outputQuote?.versionId && intakeOptions.ownerId
+      && recordPage.dataset.quoteHistory !== "true" && !sheet.contractId && !sheet.salesOrderId;
+    const trialInputs = [];
+    const draftFactors = outputEditors.length ? savedDraftFactors(sheet) : {};
     const { headings, rows, incomplete } = window.WorkbenchArcScope.quotePriceAuditTable(sheet);
     const table = outputAudit.querySelector("table");
     const header = table.tHead.rows[0];
     const body = table.tBodies[0];
-    outputAudit.querySelector("#sales-output-audit-status").hidden = !incomplete;
+    outputAudit.querySelector("#sales-output-audit-status").hidden = !incomplete || !!trial;
     const hint = outputAudit.querySelector("#sales-output-audit-edit-hint");
     const audits = outputEditors.map(({ line }) => sheet.priceAudit?.[line.key]).filter(Boolean);
-    hint.hidden = !audits.length;
-    hint.textContent = audits.some(audit => audit.standalone)
-      ? "按单件金额修改核价分项，系统会重新计算折后单价。"
-      : "柜体和自制件按每台金额填写。修改后会重新计算折后单价。";
+    hint.hidden = !audits.length && !trial;
+    hint.textContent = trial
+      ? "本机试算，原报价未变。按本版不含运费单价再打折，0.9 为九折。打印与导出使用原报价。"
+      : "按单件金额和折扣重算单价。0.9 为九折，运费和不打折的附件保持原价。";
     table.style.setProperty("--audit-products", headings.length);
     while (header.cells.length > 1) header.deleteCell(-1);
     for (const name of headings) {
@@ -1790,10 +1945,31 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         cell.className = "tabular";
         cell.textContent = value === undefined ? "—"
           : kind === "factor" ? auditFactorFormat.format(value) : formatAmount(value / 100);
+        if (trial && kind === "factor") {
+          const input = discountInput(headings[index]);
+          if (value != null) input.placeholder = "原 " + String(value);
+          cell.replaceChildren(input);
+          trialInputs.push(input);
+          continue;
+        }
         const editor = outputEditors[index];
         if (!editor) continue;
         if (kind === "sale-unit") editor.auditUnit = cell;
         if (kind === "original-unit") editor.auditOriginal = cell;
+        if (kind === "factor") {
+          const audit = sheet.priceAudit?.[editor.line.key];
+          if (!audit || (audit.standalone && !editor.line.discountable)) continue;
+          const factor = draftFactor(editor.line, audit, draftFactors[editor.line.key]);
+          const input = discountInput(headings[index], factor);
+          if (factor == null) input.placeholder = "手动单价";
+          editor.factor = input;
+          cell.replaceChildren(input);
+          input.addEventListener("input", () => {
+            editor.priceSource = "factor";
+            updateQuoteOutputPreview();
+          });
+          continue;
+        }
         if (!component || value === undefined) continue;
         const input = document.createElement("input");
         input.type = "text";
@@ -1809,6 +1985,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         });
       }
     }
+    if (trial && trialInputs.length) renderDiscountTrial(sheet, headings, body, trialInputs);
   }
 
   function showGeneratedQuote(version, draft, reveal = true) {
@@ -1880,7 +2057,14 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         note.value = line.note ?? "";
         note.setAttribute("aria-label", "第 " + (index + 1) + " 项 " + line.name + "备注");
         const editor = { line, price, note, amountCell, freightCents, components: [] };
-        price.addEventListener("input", () => { editor.priceSource = "unit"; });
+        price.addEventListener("input", () => {
+          editor.priceSource = "unit";
+          if (editor.factor) {
+            editor.factor.value = "";
+            editor.factor.placeholder = "手动单价";
+            editor.factor.removeAttribute("aria-invalid");
+          }
+        });
         const priceText = mountQuoteOutputEditor(priceCell, price);
         const noteText = mountQuoteOutputEditor(noteCell, note);
         outputEditors.push(Object.assign(editor, { priceText, noteText }));
@@ -2055,7 +2239,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   function updateQuoteOutputPreview() {
     outputSaveStatus.textContent = "";
     try { collectQuoteOutputEdits(); }
-    catch { /* Save validates prices after the user finishes editing. */ }
+    catch (error) { outputSaveStatus.textContent = error.message; }
   }
 
   function readQuotePrice(input, label) {
@@ -2083,11 +2267,15 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       }
       if (componentsChanged) change.componentPrices = componentPrices;
       const audit = outputSheet.priceAudit?.[line.key];
-      const calculated = audit && window.WorkbenchArcScope.quoteComponentPricing(audit, change.componentPrices ?? line.componentPrices);
+      const factor = editor.factor && editor.priceSource !== "unit" && (editor.factor.value || editor.priceSource === "factor")
+        ? readDiscount(editor.factor) : audit?.factor;
+      const calculated = audit && window.WorkbenchArcScope.quoteComponentPricing(audit, change.componentPrices ?? line.componentPrices, factor);
       const savedDelivered = deliveredUnit(line, freightCents);
       let cents;
-      if (editor.priceSource === "components") {
-        cents = componentsChanged ? calculated.finalUnitCents : line.unitPriceCents;
+      const repricing = editor.priceSource === "components" || editor.priceSource === "factor";
+      if (repricing) {
+        cents = componentsChanged || factor !== audit.factor || editor.priceSource === "factor"
+          ? calculated.finalUnitCents : line.unitPriceCents;
       } else {
         const entered = readQuotePrice(price, line.name + "的折后单价");
         cents = entered === savedDelivered ? line.unitPriceCents : entered - Math.round(freightCents / line.quantity);
@@ -2095,7 +2283,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       }
       const amount = cents === line.unitPriceCents ? line.amountCents : Math.round(cents * line.quantity);
       const delivered = window.WorkbenchArcScope.quoteDeliveredUnitCents(cents, line.quantity, amount, freightCents);
-      if (editor.priceSource === "components") price.value = (delivered / 100).toFixed(2);
+      if (repricing) price.value = (delivered / 100).toFixed(2);
       total += amount;
       amountCell.textContent = formatAmount((amount + freightCents) / 100);
       if (editor.auditUnit) editor.auditUnit.textContent = formatAmount(delivered / 100);
@@ -2243,7 +2431,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const date = recordPage.querySelector("#sales-output-date")?.textContent;
     const snapshot = { ...sheet, date };
     try {
-      const { buildQuoteExcel, quoteExcelFilename } = await import("./arc-segmented-control/dist/quote-excel.js?v=sales-field-rules");
+      if (!sheet.id && outputEditors.length) {
+        snapshot.productDiscountFactors = { ...sheet.productDiscountFactors, ...currentDraftFactors(sheet) };
+      }
+      const { buildQuoteExcel, quoteExcelFilename } = await import("./arc-segmented-control/dist/quote-excel.js?v=quote-workspace-products-v3");
       if (outputSheet !== sheet) return;
       task?.update(0, "整理报价与成本明细");
       const data = await buildQuoteExcel(snapshot);
@@ -2298,7 +2489,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         noteText.textContent = line.note || "—";
       }
       if (outputEditors.length) sheet.amountCents = sheet.lines.reduce((sum, line) => sum + line.amountCents, sheet.freightCents ?? 0);
-      if (!sheet.id) selectionControls?.draftOutput?.saved(result);
+      if (!sheet.id) {
+        rememberDraftFactors(sheet);
+        selectionControls?.draftOutput?.saved(result);
+      }
       outputNatureDialog.close();
       outputSaveStatus.textContent = printing || exporting ? "" : "报价单已保存。";
       if (printing) printQuoteSheet();

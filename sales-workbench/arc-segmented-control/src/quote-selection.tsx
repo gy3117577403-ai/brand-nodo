@@ -18,7 +18,6 @@ import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Checkbox } from "./arc/checkbox/checkbox";
-import { Textarea } from "./arc/textarea/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { FileDropzone } from "./arc/file-dropzone/file-dropzone";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
@@ -35,7 +34,6 @@ import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
 import { costCategories, QuoteDetailTabs } from "./quote-detail-tabs";
-import { QuoteCoefficients, type QuoteCoefficientsHandle } from "./quote-coefficients";
 import { QuoteProductList } from "./quote-product-list";
 import { QuoteProductEntry } from "./quote-product-editors";
 import { QuoteAccessorySpecs } from "./quote-accessory-specs";
@@ -195,32 +193,6 @@ function recentCalculation<T extends SalesPriceResult>(key: string): Calculation
   }
 }
 
-function ProductRemark({ quoteId, line, fields, preview, disabled, onChange }: {
-  quoteId: string; line: SelectionLine; fields: Specs; preview: boolean;
-  disabled: boolean; onChange: (remark: string) => void;
-}) {
-  const manual = fields.quoteRemarkManual ?? (fields.quoteRemark !== undefined);
-  const requested = preview && !manual;
-  const [result, setResult] = useState<{ fields: Specs; remark: string; error?: string }>();
-  const { key, revision } = line;
-  useEffect(() => {
-    if (!requested) return;
-    let current = true;
-    previewQuoteRemark(quoteId, key, revision, fields).then(
-      ({ remark }) => { if (current) setResult({ fields, remark }); },
-      error => { if (current) setResult({ fields, remark: "", error: explain(error) }); },
-    );
-    return () => { current = false; };
-  }, [quoteId, key, revision, fields, requested]);
-  const latest = result?.fields === fields ? result : undefined;
-  const text = requested ? latest?.remark ?? "" : fields.quoteRemark ?? line.suggestedQuoteRemark ?? "";
-  return <div className="quote-product-remark">
-    <Textarea label="报价单备注" rows={3} value={text} disabled={disabled}
-      aria-busy={requested && !latest} onChange={event => onChange(event.currentTarget.value)} />
-    {requested && latest?.error && <p role="alert">{latest.error}</p>}
-  </div>;
-}
-
 function PriceBreakdown({ label, rows, formatAmount }: {
   label: string; rows?: SalesPriceResult["fixed"]; formatAmount: (amount: number) => string;
 }) {
@@ -307,8 +279,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const trigger = useRef<HTMLElement | null>(null),
     section = useRef<HTMLDivElement>(null),
     alive = useRef(true);
-  const productsHeading = useRef<HTMLHeadingElement>(null);
-  const coefficientEditor = useRef<QuoteCoefficientsHandle>(null);
+  const workspace = useRef<HTMLDivElement>(null);
   const reviewTrigger = useRef<HTMLElement | null>(null);
   const reviewCancel = useRef<HTMLButtonElement>(null);
   const review = doc?.review;
@@ -420,7 +391,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   }, [busy, draftKey, edits, login?.previewAccountSwitch, readOnly, Boolean(approved)]);
 
   useEffect(() => {
-    if (doc) productsHeading.current?.focus({ preventScroll: true });
+    if (doc) focusActiveTab();
   }, [Boolean(doc)]);
   useEffect(() => {
     const sheet = doc?.draftQuoteGenerated;
@@ -517,7 +488,6 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const line = selectedLine;
   const locked = readOnly || awaitingReview || (line.status === "submitted" && !revising);
   const buffer = locked ? undefined : edits[line.key];
-  const savedFields = buffer?.fields || line.fields;
   function selectionFields(item: SelectionLine) {
     if (readOnly || awaitingReview || (item.status === "submitted" && !revising)) return item.fields;
     const pending = edits[item.key]?.fields;
@@ -764,6 +734,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         quantity, unit: row.unit, unitPriceCents: override?.unitPriceCents ?? Math.round(amountCents / quantity), amountCents, note,
         componentPrices: override?.componentPrices,
         productKind: fields.kind,
+        discountable: row.discount !== false,
       };
     }));
     if (alive.current) setCalculation({ signature: quoteSalesSignature(salesLines, checked.priceAudit), result: checked });
@@ -862,12 +833,6 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         return;
       }
     }
-    if (confirm && !coefficientEditor.current?.confirm()) {
-      setWorkspaceTab("coefficients");
-      if (compact) setSide("spec");
-      return;
-    }
-
     setWorkspaceTab("pricing");
     if (compact) setSide("spec");
     setCalculating(true);
@@ -886,7 +851,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         setEdits({});
         if (pricing) clearPricingEdits();
         onChanged(completed.selection, true);
-        setNotice(pricing ? "报价设置已保存，整单报价已核算。" : "选型和系数已确认，整单报价已核算。");
+        setNotice(pricing ? "报价设置已保存，整单报价已核算。" : "选型已保存，整单报价已核算。");
       }
       if (revising) {
         const calculatedLines = result.lines.map(row => {
@@ -997,8 +962,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       if (action.action !== "move") setWorkspaceTab("configuration");
       setNotice(action.action === "copy" ? "已复制「" + line.name + "」。" :
         action.action === "delete" ? "已删除「" + line.name + "」。" : "已调整产品顺序。");
-      requestAnimationFrame(() => productsHeading.current?.closest(".sel-product-rail")
-        ?.querySelector<HTMLButtonElement>('[data-product-key="' + CSS.escape(selected.key) + '"]')?.focus());
+      if (action.action === "move") {
+        requestAnimationFrame(() => section.current?.querySelector<HTMLButtonElement>(
+          '[data-product-key="' + CSS.escape(selected.key) + '"]')?.focus());
+      } else focusActiveTab();
     } catch (err) {
       if (alive.current) setError(explain(err));
     } finally {
@@ -1018,6 +985,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       setWorkspaceTab("configuration");
       if (compact) setSide("spec");
       setNotice("已添加「" + product.name + "」。");
+      focusActiveTab();
     } finally {
       if (alive.current) setBusy(false);
     }
@@ -1040,8 +1008,6 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         ...(line.fields.kind !== "cabinet" ? { fields: f } : {}),
       },
     });
-    requestAnimationFrame(() => productsHeading.current?.closest(".sel-product-rail")
-      ?.querySelector<HTMLButtonElement>('[data-product-key="' + CSS.escape(key) + '"]')?.focus({ preventScroll: true }));
   }
 
   async function change(action: () => Promise<SelectionDoc>, done: (result: SelectionDoc) => void) {
@@ -1107,6 +1073,11 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       return current;
     }, () => setNotice("修改已保存。"));
   }
+  function focusActiveTab() {
+    requestAnimationFrame(() => workspace.current?.querySelector<HTMLButtonElement>(
+      '.sel-workspace-tabs [role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }));
+  }
+
   function openWorkspaceTab(value: string) {
     setOpenAccessory(false);
     setWorkspaceTab(value);
@@ -1290,9 +1261,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       <Tabs className="sel-workspace-tabs" value={workspaceTab} onValueChange={openWorkspaceTab}>
         <TabsList aria-label="报价单明细">
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
-          <TabsTrigger value="coefficients">系数</TabsTrigger>
           <TabsTrigger value="pricing">报价</TabsTrigger>
           <TabsTrigger value="cost">成本</TabsTrigger>
+          <TabsTrigger value="products">产品</TabsTrigger>
           <TabsTrigger value="versions">版本记录</TabsTrigger>
         </TabsList>
         <div className="sel-form-scroll" ref={section}>
@@ -1367,12 +1338,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         {!locked && !revising && !approved && <div className="sel-save-actions">
           <p className="sel-save-status" role="status">{notice === draftSavedMessage ? notice : ""}</p>
           <Button className="quote-primary-action" type="button" size="sm" variant="primary"
-            disabled={!buffer || busy} onClick={() => store("draft", () => openWorkspaceTab("coefficients"))}>保存选型</Button>
+            disabled={!buffer || busy} onClick={() => store("draft", () => openWorkspaceTab("pricing"))}>保存选型</Button>
         </div>}
-          </TabsContent>
-          <TabsContent value="coefficients" className="sales-quote-side-panel" forceMount hidden={workspaceTab !== "coefficients"}>
-            <fieldset disabled={readOnly || awaitingReview || busy}><QuoteCoefficients key={id} ref={coefficientEditor} quoteId={id} finish={f.finish} lineKey={line.key}
-              onConfirmed={() => openWorkspaceTab("pricing")} /></fieldset>
           </TabsContent>
           <TabsContent value="pricing" className="sales-quote-side-panel">
             {aeOnly?<section className="bound-bom-card">
@@ -1433,9 +1400,6 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             {calculationError && <p className="quote-pricing-message" role="alert">{calculationError}</p>}
             </>}
             </>}
-            <ProductRemark key={line.key} quoteId={id} line={line} fields={savedFields}
-              preview={!!buffer && !locked && workspaceTab === "pricing"} disabled={locked || busy}
-              onChange={quoteRemark => edit({ ...f, quoteRemark, quoteRemarkManual: true })} />
           </TabsContent>
           <TabsContent value="cost" className="sales-quote-side-panel">
             <dl className="sales-workspace-summary sel-sidebar-summary">
@@ -1448,6 +1412,33 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
               <div><dt>毛利率</dt><dd className="tabular">—</dd></div>
               <div><dt>净利率</dt><dd className="tabular">—</dd></div>
             </dl>
+          </TabsContent>
+          <TabsContent value="products" forceMount hidden={workspaceTab !== "products"}>
+            <aside className="sel-product-rail" aria-label="产品">
+              <header>
+                <h2>产品</h2>
+                <span className="sel-muted">{doc.lines.length} 项</span>
+                {editableProducts && <div className="quote-product-tools">
+                  <button ref={addButton} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
+                    aria-expanded={addProductOpen} disabled={productBusy} onClick={() => setAddProductOpen(true)}><Plus size={15} /></button>
+                  <button type="button" className="button quote-product-add" aria-label="复制产品" title={"复制「" + line.name + "」"}
+                    disabled={productBusy} onClick={() => void updateProduct({ action: "copy", key: line.key, fields: f })}><Copy size={15} /></button>
+                  <button type="button" className="button quote-product-add quote-product-delete" aria-label="删除产品"
+                    title={line.engineering ? "已有技术交接记录，不能删除" : deletingLastCabinet
+                      ? "报价中还有单独报价的附件，请先移除这些附件。" : "删除「" + line.name + "」"}
+                    disabled={productBusy || Boolean(line.engineering) || deletingLastCabinet}
+                    onClick={() => void updateProduct({ action: "delete", key: line.key })}><Trash2 size={15} /></button>
+                </div>}
+              </header>
+              <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy} editable={editableProducts}
+                onSelect={key => { choose(key); openWorkspaceTab("configuration"); focusActiveTab(); }}
+                onMove={(key, index) => updateProduct({ action: "move", key, index })} />
+              {editableProducts && <QuoteProductEntry open={addProductOpen} disabled={busy}
+                onClose={() => {
+                  setAddProductOpen(false);
+                  requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
+                }} onSave={addProduct} />}
+            </aside>
           </TabsContent>
           <TabsContent value="versions" className="sales-quote-side-panel">
             <dl className="sales-workspace-summary sel-sidebar-summary">
@@ -1475,32 +1466,6 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         </div>
       </Tabs>
     </section>
-  );
-  const productRail = (
-    <aside className="sel-product-rail" aria-label="产品">
-      <header>
-        <h2 ref={productsHeading} tabIndex={-1}>产品</h2>
-        <span className="sel-muted">{doc.lines.length} 项</span>
-        {editableProducts && <div className="quote-product-tools">
-          <button ref={addButton} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
-            aria-expanded={addProductOpen} disabled={productBusy} onClick={() => setAddProductOpen(true)}><Plus size={15} /></button>
-          <button type="button" className="button quote-product-add" aria-label="复制产品" title={"复制「" + line.name + "」"}
-            disabled={productBusy} onClick={() => void updateProduct({ action: "copy", key: line.key, fields: f })}><Copy size={15} /></button>
-          <button type="button" className="button quote-product-add quote-product-delete" aria-label="删除产品"
-            title={line.engineering ? "已有技术交接记录，不能删除" : deletingLastCabinet
-              ? "报价中还有单独报价的附件，请先移除这些附件。" : "删除「" + line.name + "」"}
-            disabled={productBusy || Boolean(line.engineering) || deletingLastCabinet}
-            onClick={() => void updateProduct({ action: "delete", key: line.key })}><Trash2 size={15} /></button>
-        </div>}
-      </header>
-      <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy} editable={editableProducts}
-        onSelect={choose} onMove={(key, index) => updateProduct({ action: "move", key, index })} />
-      {editableProducts && <QuoteProductEntry open={addProductOpen} disabled={busy}
-        onClose={() => {
-          setAddProductOpen(false);
-          requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
-        }} onSave={addProduct} />}
-    </aside>
   );
   const bidWarning = !doc.bid?.submitted && !doc.bid?.result ? bidDeadlineWarning(doc.bid?.deadline) : "";
   return <>
@@ -1567,15 +1532,12 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           </div>
         )}
       </div>
-      <div className="sel-workspace sel-workspace-with-products">
-        {compact ? <>{productRail}{side === "drawing" ? viewer : right}</> : (
+      <div ref={workspace} className="sel-workspace sel-workspace-with-products">
+        {compact ? (side === "drawing" ? viewer : right) : (
           <div className="sel-product-workspace" data-fixed-drawing={line.files.length > 0 || stagedDrawings.length > 0 || undefined}>
-            <ResizablePanels label="调整图纸、产品与选型栏宽度">
-              <ResizablePanel id="original" label="核对原图" defaultSize={55} minSize={330}>
+            <ResizablePanels label="调整图纸与选型栏宽度">
+              <ResizablePanel id="original" label="核对原图" defaultSize={70} minSize={330}>
                 {viewer}
-              </ResizablePanel>
-              <ResizablePanel id="products" label="产品" defaultSize={15} minSize={190} maxSize={320}>
-                {productRail}
               </ResizablePanel>
               <ResizablePanel id="specification" label="逐项选型" defaultSize={30} minSize={350}>
                 {right}
@@ -1600,7 +1562,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             event.preventDefault();
             if (trigger.current?.isConnected && !trigger.current.matches(":disabled"))
               trigger.current.focus();
-            else productsHeading.current?.focus();
+            else focusActiveTab();
           }}
           onOpenAutoFocus={(event) => {
             const d = document.getElementById("selection-dialog");
@@ -1684,7 +1646,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           onCloseAutoFocus={event => {
             event.preventDefault();
             if (reviewTrigger.current && !reviewTrigger.current.matches(":disabled")) reviewTrigger.current.focus();
-            else productsHeading.current?.focus();
+            else focusActiveTab();
           }}>
           {error && <p role="alert">{error}</p>}
           <div className="sel-dialog-actions">

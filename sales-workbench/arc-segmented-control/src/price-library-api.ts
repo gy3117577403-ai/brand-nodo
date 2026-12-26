@@ -113,27 +113,6 @@ export class PriceRequestError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-export type FaceCatalogRow = {
-  id: string;
-  category: string;
-  series: string;
-  name: string;
-  model: string;
-  width: number | null;
-  height: number | null;
-  depth: number | null;
-  color: string;
-  material: string;
-  unit: string;
-  unitPrice: number;
-  basis: "历史验收" | "原表参考" | "待核对";
-  source: string;
-};
-
-export function loadFaceCatalog(signal: AbortSignal) {
-  return read<FaceCatalogRow[]>(base + "/face-catalog", { signal });
-}
-
 async function read<T>(url: string, init: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, cache: "no-store" });
   const data = await response.json().catch(() => ({}));

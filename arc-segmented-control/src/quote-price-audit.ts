@@ -40,13 +40,14 @@ function discountedCents(cents: number, factor: number) {
   return Number((2n * numerator + denominator) / (2n * denominator));
 }
 
-export function quoteComponentPricing(audit: QuotePriceAudit, prices?: ComponentPrices) {
+export function quoteComponentPricing(audit: QuotePriceAudit, prices?: ComponentPrices, factor = audit.factor) {
   const cabinetCents = prices?.cabinet ?? audit.cabinetCents;
-  const cabinetTotal = cabinetCents === audit.cabinetCents ? audit.cabinetDiscountedCents : discountedCents(cabinetCents, audit.factor);
+  const unchanged = factor === audit.factor;
+  const cabinetTotal = unchanged && cabinetCents === audit.cabinetCents ? audit.cabinetDiscountedCents : discountedCents(cabinetCents, factor);
   const attachments = audit.attachments.map(part => {
     const amountCents = prices?.[attachmentKey(part.id)] ?? part.amountCents;
-    return { ...part, amountCents, discountedCents: amountCents === part.amountCents ? part.discountedCents
-      : part.discountable ? discountedCents(amountCents, audit.factor) : amountCents };
+    return { ...part, amountCents, discountedCents: unchanged && amountCents === part.amountCents ? part.discountedCents
+      : part.discountable ? discountedCents(amountCents, factor) : amountCents };
   });
   return {
     cabinetCents, cabinetDiscountedCents: cabinetTotal, attachments,

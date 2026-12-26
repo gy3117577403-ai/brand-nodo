@@ -31781,21 +31781,21 @@ function p(e, t) {
 	let [n, r = "0"] = String(t).split("e"), [i, a = ""] = n.split("."), o = 10n ** BigInt(a.length - Number(r)), s = BigInt(e) * BigInt(i + a);
 	return Number((2n * s + o) / (2n * o));
 }
-function m(e, t) {
-	let n = t?.cabinet ?? e.cabinetCents, r = n === e.cabinetCents ? e.cabinetDiscountedCents : p(n, e.factor), i = e.attachments.map((n) => {
-		let r = t?.[d(n.id)] ?? n.amountCents;
+function m(e, t, n = e.factor) {
+	let r = t?.cabinet ?? e.cabinetCents, i = n === e.factor, a = i && r === e.cabinetCents ? e.cabinetDiscountedCents : p(r, n), o = e.attachments.map((e) => {
+		let r = t?.[d(e.id)] ?? e.amountCents;
 		return {
-			...n,
+			...e,
 			amountCents: r,
-			discountedCents: r === n.amountCents ? n.discountedCents : n.discountable ? p(r, e.factor) : r
+			discountedCents: i && r === e.amountCents ? e.discountedCents : e.discountable ? p(r, n) : r
 		};
 	});
 	return {
-		cabinetCents: n,
-		cabinetDiscountedCents: r,
-		attachments: i,
-		originalUnitCents: i.reduce((e, t) => e + t.amountCents, n),
-		finalUnitCents: i.reduce((e, t) => e + t.discountedCents, r)
+		cabinetCents: r,
+		cabinetDiscountedCents: a,
+		attachments: o,
+		originalUnitCents: o.reduce((e, t) => e + t.amountCents, r),
+		finalUnitCents: o.reduce((e, t) => e + t.discountedCents, a)
 	};
 }
 function h({ lines: e, priceAudit: t, productFreightCents: n, productDiscountFactors: r, discountFactor: i }) {
