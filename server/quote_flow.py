@@ -182,7 +182,34 @@ def checked_product_discounts(value, line_ids):
     return value
 
 
+def allocate_project_freight(cents, lines):
+    """Allocate integer cents by unit count, resolving equal remainders in quote order."""
+    if not cents or not lines:
+        return {}
+    products = [line for line in lines if line["fields"].get("kind") != "accessory"] or lines
+    quantities = {}
+    for line in products:
+        try:
+            quantity = Decimal(str(line["fields"].get("quantity") or line.get("quantity")))
+        except InvalidOperation:
+            continue
+        if quantity.is_finite() and 0 < quantity <= 2**53 - 1 and quantity == quantity.to_integral_value():
+            quantities[line["key"]] = int(quantity)
+    total = sum(quantities.values())
+    if not total:
+        return {}
+    shares, remainders = {}, {}
+    for key, count in quantities.items():
+        shares[key], remainders[key] = divmod(cents * count, total)
+    missing = cents - sum(shares.values())
+    for key in sorted(shares, key=remainders.get, reverse=True)[:missing]:
+        shares[key] += 1
+    return {key: amount for key, amount in shares.items() if amount}
+
+
 def draft_freight_total(settings):
+    if "projectFreightCents" in settings:
+        return settings["projectFreightCents"]
     return settings.get("freightCents", 0) + sum(settings.get("productFreightCents", {}).values())
 
 

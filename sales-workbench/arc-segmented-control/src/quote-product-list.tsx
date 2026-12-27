@@ -1,7 +1,7 @@
 import { useRef, useState, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from "lucide-react";
+import { Copy, Plus, Trash2 } from "lucide-react";
 import { QuoteDetailTabs } from "./quote-detail-tabs";
 import { explain, type NewQuoteProduct } from "./selection-api";
 
@@ -13,22 +13,22 @@ type Props = ComponentProps<typeof QuoteDetailTabs> & {
   deleteReason?: string;
 };
 
-function NewDetail({ disabled, onAdd, rail }: { disabled?: boolean; rail?: boolean; onAdd: NonNullable<Props["onAdd"]> }) {
+function NewDetail({ disabled, onAdd }: { disabled?: boolean; onAdd: NonNullable<Props["onAdd"]> }) {
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState("");
   const key = useRef("");
   const saving = useRef(false);
-  if (name === null) return <button type="button" className={rail ? "button quote-product-add" : "quote-new-line"} disabled={disabled}
-    aria-label={rail ? "添加产品" : undefined} title={rail ? "添加产品" : undefined}
+  if (name === null) return <button type="button" className="button quote-product-add" disabled={disabled}
+    aria-label="添加产品" title="添加产品"
     onClick={() => { key.current = crypto.randomUUID(); setName(""); }}>
-    <Plus size={15} aria-hidden="true"/>{!rail && "新增明细"}
+    <Plus size={15} aria-hidden="true"/>
   </button>;
   function cancel() {
     if (saving.current) return;
     setName(null);
     setError("");
   }
-  return <form className="quote-new-line-form" aria-label={rail ? "添加产品" : "新增明细"} onSubmit={async event => {
+  return <form className="quote-new-line-form" aria-label="添加产品" onSubmit={async event => {
     event.preventDefault();
     if (!name.trim() || disabled || saving.current) return;
     saving.current = true;
@@ -61,7 +61,7 @@ export function QuoteProductRail({ lines, products, busy, onAdd, onCopy, onDelet
       <h2>产品</h2>
       <span>{lines.length} 项</span>
       {onAdd && <div className="quote-product-tools">
-        <NewDetail rail disabled={busy} onAdd={onAdd}/>
+        <NewDetail disabled={busy} onAdd={onAdd}/>
         <button type="button" className="button" aria-label="复制产品" title="复制产品" disabled={busy || !onCopy} onClick={onCopy}>
           <Copy size={15}/>
         </button>
@@ -80,25 +80,7 @@ export function QuoteProductRail({ lines, products, busy, onAdd, onCopy, onDelet
 }
 
 export function QuoteProductDetails({ busy, onAdd, onCopy, onDelete, deleteReason, ...details }: Props) {
-  const { lines, products } = details;
-  const index = lines.findIndex(line => line.id === products?.selected);
-  const selected = lines[index];
-  const tools = selected && onAdd && (onCopy || onDelete || products?.onMove) &&
-    <div className="quote-product-tools" role="group" aria-label="明细操作">
-      {products?.onMove && lines.length > 1 && <>
-        <button className="button" type="button" aria-label="上移产品" title="上移产品" disabled={busy || index === 0}
-          onClick={() => products.onMove?.(selected.id, index - 1)}><ArrowUp size={15}/></button>
-        <button className="button" type="button" aria-label="下移产品" title="下移产品" disabled={busy || index === lines.length - 1}
-          onClick={() => products.onMove?.(selected.id, index + 1)}><ArrowDown size={15}/></button>
-      </>}
-      {onCopy && <button className="button" type="button" aria-label="复制产品" title={"复制「" + selected.name + "」"}
-        disabled={busy} onClick={onCopy}><Copy size={15}/></button>}
-      {onDelete && <button className="button quote-product-delete" type="button" aria-label="删除产品"
-        title={deleteReason || "删除「" + selected.name + "」"} disabled={busy || !!deleteReason}
-        onClick={onDelete}><Trash2 size={15}/></button>}
-    </div>;
-  const footer = onAdd && lines.length > 0 && <NewDetail disabled={busy} onAdd={onAdd}/>;
-  return <QuoteDetailTabs {...details} overview={{ actions: tools, footer }}/>;
+  return <QuoteDetailTabs {...details}/>;
 }
 
 export function mountQuoteProductDetails(host: HTMLElement, { railHost, ...props }: Props & { railHost?: HTMLElement }) {

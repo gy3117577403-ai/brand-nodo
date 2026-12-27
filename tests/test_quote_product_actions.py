@@ -306,6 +306,58 @@ class QuoteProductTests(unittest.TestCase):
         self.assertIn("冷轧板", result["discounted"][0]["specification"])
         self.assertIn("600 × 800 × 250", result["discounted"][2]["specification"])
 
+    def test_project_freight_reallocates_without_changing_the_total(self):
+        inputs = self.confirmation_inputs()
+        for item, quantity in zip(inputs, ("2", "3", "5")):
+            item["configuration"]["quantity"] = quantity
+        with self.db:
+            self.doc = wb.confirm_sales_calculation(self.db, QUOTE, {
+                "lines": inputs, "pricing": {"revision": 0, "projectFreightCents": 10000}})["selection"]
+        self.assertEqual(self.doc["draftQuoteOutput"]["productFreightCents"], dict(zip(KEYS, (2000, 3000, 5000))))
+        inputs = self.confirmation_inputs()
+        with self.db:
+            self.doc = wb.confirm_sales_calculation(self.db, QUOTE, {"lines": inputs})["selection"]
+        shares = self.doc["draftQuoteOutput"]["productFreightCents"]
+        self.assertEqual(shares, dict(zip(KEYS, (3334, 3333, 3333))))
+        self.change("delete", KEYS[0])
+        saved = wb.documents(self.db, QUOTE)["draftQuoteOutput"]
+        self.assertEqual(saved["productFreightCents"], {KEYS[1]: 5000, KEYS[2]: 5000})
+        self.assertEqual(wb.quote_flow.draft_freight_total(saved), 10000)
+        with self.db:
+            cleared = wb.save_quote_pricing(self.db, QUOTE, {"revision": saved["revision"], "projectFreightCents": 0})
+        self.assertEqual(cleared["draftQuoteOutput"]["productFreightCents"], {})
+
+    def test_project_freight_replaces_old_charges_and_is_counted_once_on_approval(self):
+        inputs = self.confirmation_inputs()
+        with self.db:
+            wb.save_quote_freight(self.db, QUOTE, {"revision": 0, "freightCents": 2000})
+            wb.save_quote_pricing(self.db, QUOTE, {"revision": 1, "productFreightCents": {KEYS[0]: 1000}})
+            self.doc = wb.confirm_sales_calculation(self.db, QUOTE, {
+                "lines": inputs, "pricing": {"revision": 2, "projectFreightCents": 3000}})["selection"]
+        for invalid in (-1, True, 0.25, 100_000_000_001):
+            with self.assertRaises(wb.Problem), self.db:
+                wb.save_quote_pricing(self.db, QUOTE, {"revision": 3, "projectFreightCents": invalid})
+        with self.db:
+            self.doc = wb.mark_quote_generated(self.db, QUOTE, {"lines": self.confirmation_inputs(),
+                "signature": "project-freight", "outputRevision": 3})
+            self.doc = wb.submit_sales_review(self.db, QUOTE, {
+                "generatedAt": self.doc["draftQuoteGenerated"]["at"], "outputRevision": 3,
+                "lines": [{**item, **revision} for item, revision in zip(inputs, versions(self.doc))]})
+            snapshot = wb.review_snapshot(self.doc)
+            wb.save_official_quote(self.db, wb.record(self.db, QUOTE), snapshot, 1, wb.now())
+        flow = wb.quote_flow
+        approval, = flow.versions(self.db, wb.COMPANY, wb.OWNER)
+        version = flow.get_version(self.db, wb.COMPANY, wb.OWNER, approval["id"])
+        self.assertEqual(version["amountCents"], sum(line["amountCents"] for line in version["lines"]) + 3000)
+        self.assertEqual(snapshot["freightCents"], 3000)
+        self.assertEqual(snapshot["productFreightCents"], dict.fromkeys(KEYS, 1000))
+
+    def test_accessories_do_not_inflate_product_count(self):
+        items = [{"key": key, "fields": {"kind": kind, "quantity": qty}}
+                 for key, kind, qty in [("a", "cabinet", "2"), ("b", "cabinet", "3"), ("c", "accessory", "15")]]
+        self.assertEqual(wb.quote_flow.allocate_project_freight(1000, items), {"a": 400, "b": 600})
+        self.assertEqual(wb.quote_flow.allocate_project_freight(125, items[2:]), {"c": 125})
+
     def test_toolbar_confirmation_saves_series_and_freight_in_the_calculation_transaction(self):
         lines = self.confirmation_inputs(["JA", "JE", "JA"])
         pricing = {"revision": 0, "seriesDiscountFactors": {"JA": 0.45, "JE": 0},

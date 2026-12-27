@@ -124,8 +124,6 @@ type Props = {
       saved: (result: QuoteOutputSettings) => void;
     };
     actions: SelectionActions; confirmLabel: string; feedback?: { text: string; error: boolean };
-    technicalCosting?: () => void;
-    technicalCostingReason?: string;
   }) => void;
   onChanged: (doc: SelectionDoc, notifyOtherTabs?: boolean) => void;
   onLine: (key: string) => void;
@@ -259,7 +257,7 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
   const [calculation, setCalculation] = useState(() => approved ? null : recentCalculation<SalesPriceResult>(salesCalculationKey(id)));
   const [calculating, setCalculating] = useState(false);
   const [calculationError, setCalculationError] = useState("");
-  const [freightEdits, setFreightEdits] = useState<Record<string, string>>({});
+  const [freightEdit, setFreightEdit] = useState<string>();
   const [discountEdits, setDiscountEdits] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<File[]>([]),
     [version, setVersion] = useState("");
@@ -423,15 +421,12 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
     const confirmPricing = !pricingReadOnly && !busy && !calculating && Boolean(pricingIssue);
     const confirmReviewEdits = revising && !busy && !calculating && Object.keys(edits).length > 0;
     onSelectionControls?.({
-      technicalCosting: !readOnly && !approved && !awaitingReview && !busy && !Object.keys(edits).length
-        ? () => setTechnicalCostingOpen(true) : undefined,
-      technicalCostingReason: Object.keys(edits).length ? "请先保存当前明细。" : undefined,
       confirmLabel: revising && (!confirmPricing || confirmReviewEdits) ? "确认当前修改" : revising ? "确认并核算" : "计算报价",
       draftOutput: !review && !readOnly ? {
         reason: draftOutputReason,
         submitReason: draftSubmitReason,
         currentSheet: hasCurrentSheet,
-        checkFreight: legacyFreight > 0 && !pricingReadOnly ? focusProductFreight : undefined,
+        checkFreight: migrateFreight ? focusProjectFreight : undefined,
         generate: draftOutputReason ? undefined : generateDraftSheet,
         markGenerated: async sheet => {
           const saved = await markQuoteGenerated(id, salesSignature,
@@ -567,24 +562,35 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
       costUnit: previous?.costUnit, costTotal: previous?.costTotal };
   }) ?? quoteResult?.lines;
   const productPrice = quoteLines?.find(row => row.id === line.key);
-  const savedProductFreight = approved?.productFreightCents ?? settings?.productFreightCents ?? {};
+  const savedProductFreight = (approved ?? settings)?.productFreightCents ?? {};
   const allocatedFreight = Object.values(savedProductFreight).reduce((sum, cents) => sum + cents, 0);
-  const legacyFreight = approved ? Math.max((approved.freightCents ?? 0) - allocatedFreight, 0) : settings?.freightCents ?? 0;
-  const freightCents = allocatedFreight + legacyFreight;
+  const freightCents = approved ? approved.freightCents ?? allocatedFreight
+    : settings?.projectFreightCents ?? (allocatedFreight + (settings?.freightCents ?? 0));
   const productFreight = savedProductFreight[line.key] ?? 0;
-  const freightText = freightEdits[line.key] ?? (productFreight ? (productFreight / 100).toFixed(2) : "");
-  const freightDraft = doc.lines.flatMap(item => freightEdits[item.key] === undefined ? [] : [[
-    item.key, freightEdits[item.key].trim() ? priceInCents(freightEdits[item.key].trim()) : 0
-  ] as const]);
-  const freightChanged = freightDraft.some(([key, cents]) => cents !== (savedProductFreight[key] ?? 0));
-  const replaceLegacyFreight = legacyFreight > 0 &&
-    doc.lines.some(item => Boolean(freightEdits[item.key]?.trim()));
-  const pendingFreight = freightChanged || replaceLegacyFreight;
+  const freightText = freightEdit ?? (freightCents ? (freightCents / 100).toFixed(2) : "");
+  const freightDraft = freightText.trim() ? priceInCents(freightText.trim()) : 0;
+  const pricingReadOnly = requiresBomReview || readOnly || awaitingReview || Boolean(approved);
+  const migrateFreight = !pricingReadOnly && freightCents > 0 && settings?.projectFreightCents === undefined;
+  const pendingFreight = migrateFreight || freightDraft !== freightCents;
+  const products = calculationLines.filter(item => item.fields.kind !== "accessory");
+  const freightItems = products.length ? products : calculationLines;
+  const unitCount = freightItems.reduce((sum, item) => {
+    const quantity = Number(item.fields.quantity || item.quantity);
+    return Number.isSafeInteger(quantity) && quantity > 0 ? sum + quantity : NaN;
+  }, 0);
+  const freightUnit = products.length ? "台" : "件";
+  const freightHint = freightDraft === undefined ? "请填写非负金额，最多两位小数。"
+    : pricingReadOnly && (approved || settings?.projectFreightCents === undefined) ? "已按当前版本记录计入报价。"
+    : !unitCount ? "填写产品数量后自动平摊。"
+    : !freightDraft ? "整单填写一次，按产品数量平摊。"
+    : "共 " + unitCount + " " + freightUnit + "，每" + freightUnit + (freightDraft % unitCount ? "约 " : " ")
+      + formatAmount(freightDraft / unitCount / 100)
+      + (products.length && products.length !== calculationLines.length ? "，附件不参与分摊" : "")
+      + (pendingFreight ? "，核算后生效" : "，本产品分摊 " + formatAmount(productFreight / 100));
   const pendingDiscounts = seriesDiscounts.filter(group => group.changed);
   const pricingConfirmation = revising ? "操作栏的「确认并核算」" : "「计算报价」";
   const pricingIssue = pendingFreight || pendingDiscounts.length || seriesDiscounts.some(group => group.mixed)
-    ? "请使用" + pricingConfirmation + "保存折扣和产品运费。" : "";
-  const pricingReadOnly = requiresBomReview || readOnly || awaitingReview || Boolean(approved);
+    ? "请使用" + pricingConfirmation + "保存折扣和项目总运费。" : "";
   const merchandiseTotal = currentCalculation && quoteLines
     ? quoteLines.reduce((sum, row) => sum + Math.round((row.amount ?? 0) * 100), 0) / 100
     : quoteResult?.total;
@@ -689,10 +695,9 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
     generated.lines.length === salesLines.length &&
     generated.lines.every((line, index) => line.key === salesLines[index].key && line.revision === salesLines[index].revision);
   const hasCurrentSheet = matchesGeneratedSheet && (generated?.outputRevision ?? 0) === (settings?.revision ?? 0) &&
-    !legacyFreight && !pricingIssue;
+    !pricingIssue;
   const draftOutputReason = requiresBomReview ? bomReviewReason : busy || calculating ? "请等待当前操作完成。"
     : pricingIssue ? pricingIssue
-    : legacyFreight > 0 ? `请核对历史整单运费 ${formatAmount(legacyFreight / 100)}，填写对应产品运费后确认并核算。`
     : Object.keys(edits).length ? "选型已更改，请重新计算报价。"
     : matchesGeneratedSheet ? ""
     : !currentCalculation ? "请先在「选型配置」中选择规格和附件，再点击「计算报价」。"
@@ -707,7 +712,7 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
     const quoteOutput = current.draftQuoteOutput;
     if ((quoteOutput?.revision ?? 0) !== (settings?.revision ?? 0)) {
       if (alive.current) setDoc(current);
-      throw new Error("报价设置已更新，请核对各产品的折扣和运费后重新生成。");
+      throw new Error("报价设置已更新，请核对折扣和项目总运费后重新生成。");
     }
     if (currentCalculation && !calculationStale &&
       (checked.total !== currentCalculation.result.total || JSON.stringify(checked.lines) !== JSON.stringify(currentCalculation.result.lines))) {
@@ -753,10 +758,10 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
     )?.focus());
   }
 
-  function focusProductFreight() {
+  function focusProjectFreight() {
     setWorkspaceTab("pricing");
     if (compact) setSide("spec");
-    requestAnimationFrame(() => section.current?.querySelector<HTMLInputElement>("#quote-product-freight")?.focus());
+    requestAnimationFrame(() => section.current?.querySelector<HTMLInputElement>("#quote-project-freight")?.focus());
   }
 
   function collectPricingUpdate(): QuotePricingSettings | undefined {
@@ -770,30 +775,21 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
       setCalculationError(invalid.label + "折扣系数须在 0 到 1 之间。");
       return;
     }
-    const invalidFreight = freightDraft.find(([, cents]) => cents === undefined);
-    if (invalidFreight) {
-      choose(invalidFreight[0]);
-      setCalculationError("产品运费须为非负金额，最多两位小数。");
+    if (freightDraft === undefined) {
+      setCalculationError("项目总运费须为非负金额，最多两位小数。");
+      focusProjectFreight();
       return;
     }
     const pricing: QuotePricingSettings = { revision: settings?.revision ?? 0 };
     if (pendingDiscounts.length) {
       pricing.seriesDiscountFactors = Object.fromEntries(pendingDiscounts.map(group => [group.series, group.draft]));
     }
-    if (pendingFreight) {
-      const productFreightCents = { ...savedProductFreight };
-      for (const [key, cents] of freightDraft) {
-        if (cents) productFreightCents[key] = cents;
-        else delete productFreightCents[key];
-      }
-      pricing.productFreightCents = productFreightCents;
-      if (replaceLegacyFreight) pricing.replaceLegacyFreight = true;
-    }
+    if (pendingFreight) pricing.projectFreightCents = freightDraft;
     return pricing;
   }
 
   function clearPricingEdits() {
-    setFreightEdits({});
+    setFreightEdit(undefined);
     setDiscountEdits({});
   }
 
@@ -949,7 +945,6 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
       resetPricing();
       if (action.action === "delete") {
         forget(action.key);
-        setFreightEdits(({ [action.key]: removed, ...remaining }) => remaining);
       }
       const selected = action.action === "copy" ? next.lines[index + 1] :
         action.action === "delete" ? next.lines[Math.min(index, next.lines.length - 1)] : next.lines[action.index];
@@ -1227,7 +1222,7 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
       selected: line.key, disabled: productBusy,
       onSelect: key => {
         choose(key);
-        openWorkspaceTab("configuration");
+        openWorkspaceTab(workspaceTab === "pricing" ? "pricing" : "configuration");
         if (compact) setSide("spec");
         revealConfiguration();
       },
@@ -1391,14 +1386,11 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
                     setCalculationError("");
                   }} />)}
               </section>}
-              <Input id="quote-product-freight" label="本产品运费（元）" inputMode="decimal" value={freightText} placeholder="0.00"
-                description={legacyFreight > 0 && !pricingReadOnly
-                  ? `历史整单运费 ${formatAmount(legacyFreight / 100)}。请填写对应产品运费，再点击${pricingConfirmation}。` : undefined}
-                disabled={pricingReadOnly || busy || calculating}
-                aria-invalid={Boolean(freightText.trim()) && priceInCents(freightText.trim()) === undefined}
+              <Input id="quote-project-freight" label="项目总运费（元）" inputMode="decimal" value={freightText} placeholder="0.00"
+                description={freightHint} disabled={pricingReadOnly || busy || calculating}
+                aria-invalid={freightDraft === undefined}
                 onChange={event => {
-                  const value = event.currentTarget.value;
-                  setFreightEdits(previous => ({ ...previous, [line.key]: value }));
+                  setFreightEdit(event.currentTarget.value);
                   setCalculationError("");
                 }} />
             </div>
@@ -1483,7 +1475,7 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
           url.searchParams.delete("technicalCosting");
           history.replaceState(history.state, "", url);
         }
-        requestAnimationFrame(() => document.getElementById("sales-output-technical-costing")?.focus());
+        focusActiveTab();
       }} />}
     {previewLine?.key===line.key && <FitStudio close={()=>setPreviewLine(undefined)}
       context={{quote:id,line:line.key,model:f.model,series:f.series}}
@@ -1678,7 +1670,7 @@ export function QuoteSelectionScreen({ onGenerate, quote, approved, flowHistory,
     </section>
     <QuoteProductDetails sectionRef={detailsRef} {...productControls}
       className="quote-selection-detail-section" formatAmount={formatAmount}
-      costs={costResult?.costs} freight={legacyFreight / 100} productFreightCents={savedProductFreight}
+      costs={costResult?.costs} freight={Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={savedProductFreight}
       total={approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal}
       accessories={detailAccessories} />
   </>;

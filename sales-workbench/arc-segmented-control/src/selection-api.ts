@@ -108,6 +108,7 @@ export type QuoteOutputEdit = { unitPriceCents?: number; note?: string; componen
 export type QuoteOutputSettings = {
   revision: number;
   orderNature?: "INTERNAL" | "EXTERNAL";
+  projectFreightCents?: number;
   freightCents?: number;
   productFreightCents?: Record<string, number>;
   productDiscountFactors?: Record<string, number>;
@@ -254,6 +255,7 @@ export const generateRevisionQuoteSheet = (id: string, round: number, lines: Sel
   });
 export type QuotePricingSettings = {
   revision: number;
+  projectFreightCents?: number;
   productFreightCents?: Record<string, number>;
   seriesDiscountFactors?: Record<string, number>;
   replaceLegacyFreight?: boolean;

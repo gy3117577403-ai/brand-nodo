@@ -302,6 +302,10 @@ def documents(db, qid):
         "draftDrawings": list_draft_drawings(db, qid),
         "previousDraftDrawings": list_draft_drawings(db, qid, historical=True),
     }
+    # The project total survives adding, removing or resizing products. Only snapshots freeze shares.
+    output = doc.get("draftQuoteOutput", {})
+    if "projectFreightCents" in output:
+        output["productFreightCents"] = quote_flow.allocate_project_freight(output["projectFreightCents"], lines)
     generated = doc.get("draftQuoteGenerated")
     if generated and generated.get("lines") != [{"key": item["key"], "revision": item["revision"]} for item in lines]:
         doc.pop("draftQuoteGenerated")
@@ -1733,12 +1737,23 @@ def save_quote_pricing(db, qid, data, *, legacy=False):
          "报价单已被更新，请刷新后再保存报价设置。", 409)
     pricing = dict(previous)
     discount_changes = {}
+    if "projectFreightCents" in previous:
+        need(not legacy and not {"productFreightCents", "replaceLegacyFreight"} & data.keys(),
+             "请刷新页面后按项目填写运费。", 409)
     if legacy:
         need(not previous.get("productFreightCents"), "请按产品保存运费。", 409)
         cents = quote_flow.checked_freight_cents(data.get("freightCents"))
         if cents != previous.get("freightCents", 0):
             pricing["freightCents"] = cents
     else:
+        if "projectFreightCents" in data:
+            need(not {"productFreightCents", "freightCents", "replaceLegacyFreight"} & data.keys(),
+                 "项目运费不能与其他运费同时填写。")
+            cents = quote_flow.checked_freight_cents(data["projectFreightCents"])
+            need(not cents or quote_flow.allocate_project_freight(cents, doc["lines"]), "请先填写产品数量。")
+            pricing.pop("freightCents", None)
+            pricing.pop("productFreightCents", None)
+            pricing["projectFreightCents"] = cents
         if "productFreightCents" in data:
             line_ids = {line["key"] for line in doc["lines"]}
             product_freight = quote_flow.checked_product_freight(data["productFreightCents"], line_ids)
@@ -1883,6 +1898,8 @@ def save_quote_output(db, qid, data):
     else:
         outputs[version_id] = updated
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+    if version_id is None and "projectFreightCents" in updated:
+        updated["productFreightCents"] = quote_flow.allocate_project_freight(updated["projectFreightCents"], doc["lines"])
     return updated
 
 
