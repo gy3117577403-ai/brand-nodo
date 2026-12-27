@@ -74,7 +74,7 @@ export function QuotePricePanel(props: Props) {
   const spec = [model, size && size + " mm"].filter(Boolean).join(" · ");
   const unit = props.unit || "台";
   const count = Number(fields.quantity);
-  const header = [line.name, spec].filter(Boolean).join(" · ");
+  const dialogDescription = [line.name, spec].filter(Boolean).join(" · ");
 
   useLayoutEffect(() => {
     if (previous.current === category) return;
@@ -145,10 +145,6 @@ export function QuotePricePanel(props: Props) {
     event.stopPropagation();
     setCategory(undefined);
   }}>
-    <header className="price-product">
-      <h3>{line.name}</h3>
-      {spec && <span>{spec}</span>}
-    </header>
     {!selected ? <div className="price-overview" key="overview">
       <div className="price-caption"><span>成本分类</span><span>金额（元 / {unit}）</span></div>
       <section className="price-list" aria-label="成本分项">
@@ -210,7 +206,7 @@ export function QuotePricePanel(props: Props) {
       </div>
     </div>}
     <Dialog open={Boolean(detail)} onOpenChange={open => { if (!open) setDetail(undefined); }}>
-      <DialogContent title={title} description={header} closeLabel={"关闭" + title}
+      <DialogContent title={title} description={dialogDescription} closeLabel={"关闭" + title}
         className={"arc-workbench-theme sel-dialog " + (supplyDialog ? "mat-dialog supply-dialog"
           : recorded || (openGroup && dialogAmount == null) ? "price-dialog" : "mat-dialog")}
         onCloseAutoFocus={event => {

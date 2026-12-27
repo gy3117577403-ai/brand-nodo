@@ -1799,7 +1799,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         </div>}
         </>}
           </TabsContent>
-          {priceRow && <TabsContent value="prices">
+          {priceRow && <TabsContent value="prices" className="sel-price-tab">
             <QuotePricePanel key={line.key + ":" + line.revision} quote={id} line={line} fields={f}
               sections={productCostSections(priceRow)} preview={Boolean(priceRow.material) || (!costResult && materialProduct(f))}
               initialMaterial={inspectMaterial} unit={priceRow.line.unit || f.unit || line.unit}
