@@ -1,11 +1,10 @@
-"""The sales picker and the append endpoint share the current cabinet's technical approval."""
+"""The sales picker and the append endpoint share the current cabinet's technical match."""
 import uuid
 
 from selection_fixture import KEYS, QUOTE, wb
 from test_sales_assembly import BOX, UNMATCHED, SalesSelectionFixture
 from sales_engineering_fixture import match_part, review_part
 from workspace_common import Problem
-import mount_adaptations
 import mount_directory
 import mount_reviews
 
@@ -116,7 +115,7 @@ class IndependentAssemblyTests(IndependentAssemblyFixture):
             wb.quick_quote.standalone_accessory_price(self.db, wb.COMPANY, added)
 
 
-class TechnicalVerdictTests(IndependentAssemblyFixture):
+class TechnicalMatchTests(IndependentAssemblyFixture):
     pending_review = True
 
     def setUp(self):
@@ -140,55 +139,77 @@ class TechnicalVerdictTests(IndependentAssemblyFixture):
             self.add(self.request(draft=self.fields))
         self.assertEqual(self.line(), before)
 
-    def test_matching_alone_does_not_allow_new_sales_even_with_prices(self):
+    def match(self, matched, scope="AE-202"):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            match_part(self.db, wb.COMPANY, scope=scope, matched=matched)
+
+    def test_match_is_sufficient_without_whole_part_review(self):
         original = self.preview(self.fields)
-        self.assertTrue(original["pendingReview"])
         self.assertTrue(original["ready"])
         self.assertEqual(len(original["standard"]), 3)
-        self.assertEqual(mount_directory.directory(self.db, wb.COMPANY)["adaptations"][BOX]["scopes"], ["AE-202"])
-        self.assert_blocked()
-        self.change("confirmed")
-        now = self.preview(self.fields)
-        self.assertEqual([r["id"] for r in now["options"]], [BOX])
-        self.assertEqual(original["standard"], now["standard"])
-        self.assertFalse(now["invalid"])
+        self.assertEqual([r["id"] for r in original["options"]], [BOX])
+        self.assertEqual(mount_reviews.index(self.db, wb.COMPANY)[BOX]["AE-202"]["history"], [])
         self.assertEqual(self.price(self.configured)["total"] - self.price(self.fields)["total"], 25)
-        for state in ("draft", "pending", "issue", "missing"):
+        self.change("draft")
+        self.assertEqual([r["id"] for r in self.preview(self.fields)["options"]], [BOX])
+        self.assertEqual(len(self.add(self.request(draft=self.fields))), 2)
+
+    def test_invalid_technical_fit_is_not_restored_by_a_saved_match(self):
+        for state in ("pending", "issue", "missing"):
             with self.subTest(state=state):
                 self.change(state)
                 self.assert_blocked()
                 self.change("confirmed")
                 self.assertEqual([r["id"] for r in self.preview(self.fields)["options"]], [BOX])
+
+    def test_review_cannot_override_a_cancelled_match(self):
+        self.change("confirmed")
+        self.match(False)
+        self.assert_blocked()
+        self.match(True)
+        self.assertEqual([r["id"] for r in self.preview(self.fields)["options"]], [BOX])
         self.assertEqual(len(self.add(self.request(draft=self.fields))), 2)
 
-    def test_left_right_and_double_doors_have_independent_approval(self):
+    def test_left_right_and_double_doors_have_independent_matches(self):
+        self.match(False)
         with self.db:
             self.db.execute("UPDATE material_assignments SET targets=? WHERE item=?", ('["AE"]', BOX))
-            for scope in ("AE-101:left", "AE-101:right"):
-                match_part(self.db, wb.COMPANY, scope=scope)
-        self.change("confirmed", "AE-101:left")
+        self.match(True, "AE-101:left")
+        self.change("confirmed", "AE-101:right")
         self.assert_blocked()
         for door, expected in (("LEFT_SINGLE", [BOX]), ("RIGHT_SINGLE", [])):
             fields = dict(self.fields, model="AE_SINGLE", frontDoor=door)
             self.assertEqual([r["id"] for r in self.preview(fields)["options"]], expected)
 
-    def test_only_current_whole_part_evidence_can_authorize_a_sale(self):
-        self.change("confirmed")
-        case = mount_reviews.index(self.db, wb.COMPANY)[BOX]["AE-202"]
-        head = case["history"][0]
-        part = {"code": "JN-ATT-011", "version": case["version"]}
-        self.assertTrue(mount_adaptations.confirmed_for_sale(part, case))
-        for change in (dict(selected=["x"]), dict(matches=False), dict(created=""), dict(actor=" "),
-                       dict(confirmedRelease=7)):
-            with self.subTest(change=change):
-                current = dict(case, history=[dict(head, **change), head])
-                self.assertFalse(mount_adaptations.confirmed_for_sale(part, current))
-        edition = {"number": 2, "version": case["version"]}
-        active = dict(case, active=edition, history=[dict(head, confirmedRelease=7),
-                                                    dict(head, revision=7, state="pending", edition=edition)])
-        self.assertTrue(mount_adaptations.confirmed_for_sale(part, active))
-        active["history"][0]["confirmedRelease"] = 6
-        self.assertFalse(mount_adaptations.confirmed_for_sale(part, active))
+    def test_standalone_fit_also_limits_the_next_cabinet_and_standalone_pick(self):
+        # These matched boxes fit the same door separately but intersect on that door together.
+        key = "accessory-rate-9110"
+        with self.db:
+            self.db.execute("""INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision)
+                SELECT company,?,kind,json_set(metadata,'$.code','JN-ATT-010','$.modelCode','JN-ATT-010',
+                       '$.asset','fixture-a3'),price,basis,note,revision
+                FROM price_catalog WHERE company=? AND id=?""", (key, wb.COMPANY, BOX))
+            self.db.execute("INSERT INTO material_assignments VALUES(?,?,NULL,?,1)", (wb.COMPANY, key, '["AE-202"]'))
+            review_part(self.db, wb.COMPANY, key)
+            match_part(self.db, wb.COMPANY, key)
+        self.assertEqual({p["id"] for p in self.preview(self.fields)["options"]}, {BOX, key})
+        rows = self.add(self.request(draft=self.fields))
+        self.assertFalse(self.preview(self.fields)["options"])
+        conflict = dict(self.fields, catalogParts={"accessory": [dict(self.pick, id=key)]})
+        self.assertEqual([p["id"] for p in self.preview(conflict)["invalid"]], [key])
+        with self.assertRaises(Problem), self.db:
+            self.save(conflict)
+        with self.assertRaises(Problem):
+            self.add(self.request(key))
+        self.assertEqual(wb.documents(self.db, QUOTE)["lines"], rows)
+        self.actions("delete", rows[-1]["key"])
+        self.assertIn(key, {p["id"] for p in self.preview(self.fields)["options"]})
+
+    def test_incomplete_model_cannot_be_added_from_either_picker(self):
+        with self.db:
+            self.db.execute("UPDATE price_catalog SET metadata=json_remove(metadata,'$.mesh') WHERE id=?", (BOX,))
+        self.assert_blocked()
 
     def test_drawing_box_v2_remains_locate_only_after_position_review(self):
         with self.db:
@@ -217,14 +238,14 @@ class TechnicalVerdictTests(IndependentAssemblyFixture):
         with self.assertRaises(Problem):
             self.actions("copy", historical["key"])
 
-    def test_new_draft_keeps_original_bill_but_blocks_increasing_attached_count(self):
+    def test_unmatching_keeps_original_bill_but_blocks_increasing_attached_count(self):
         self.change("confirmed")
         with self.db:
             self.confirm(self.configured)
         original = self.line()
         fields = original["fields"]
         total = self.price(fields)["total"]
-        self.change("draft")
+        self.match(False)
         self.assertEqual(self.price(fields)["total"], total)
         self.assertNotIn(BOX, [r["id"] for r in self.preview(fields)["options"]])
         altered = dict(fields, catalogParts={"accessory": [dict(self.pick, perUnit=2)]})
@@ -246,9 +267,13 @@ class TechnicalVerdictTests(IndependentAssemblyFixture):
             wb.confirm_sales_calculation(self.db, QUOTE, packet([cabinet, separate], "configuration"))
         history = wb.documents(self.db, QUOTE)["lines"]
         original = wb.calculate_sales_price(self.db, QUOTE, packet(history, "fields"))
-        for state in ("draft", "pending"):
+        for state in ("unmatched", "pending"):
             with self.subTest(state=state):
-                self.change(state)
+                if state == "unmatched":
+                    self.match(False)
+                else:
+                    self.match(True)
+                    self.change(state)
                 self.assertEqual(wb.calculate_sales_price(self.db, QUOTE, packet(history, "fields")), original)
                 increased = [history[0], dict(history[1], fields=dict(history[1]["fields"], quantity="4"))]
                 for action, field in ((wb.calculate_sales_price, "fields"),
@@ -260,7 +285,7 @@ class TechnicalVerdictTests(IndependentAssemblyFixture):
     def test_revoked_separate_item_can_be_retained_or_reduced_but_not_increased(self):
         self.change("confirmed")
         cabinet, saved = self.add(self.request(draft=self.fields))
-        self.change("pending")
+        self.match(False)
 
         def update(row, units):
             with self.db:
@@ -276,5 +301,5 @@ class TechnicalVerdictTests(IndependentAssemblyFixture):
         self.assertEqual(reduced["fields"]["catalogParts"], saved["fields"]["catalogParts"])
         with self.assertRaises(Problem):
             update(reduced, "3")
-        self.change("confirmed")
+        self.match(True)
         self.assertEqual(update(reduced, "3")["fields"]["quantity"], "3")

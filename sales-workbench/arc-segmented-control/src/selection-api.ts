@@ -223,7 +223,6 @@ export type AssemblyItem = Omit<PricePart, "note"> & Partial<Pick<PriceRecord,
 };
 export type AssemblyPreview = {
   ready: boolean;
-  pendingReview?: boolean;
   message: string;
   doorLock?: AssemblyDoorLock;
   standard: AssemblyRow[];

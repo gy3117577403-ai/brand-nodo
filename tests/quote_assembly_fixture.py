@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from selection_fixture import wb
-from sales_engineering_fixture import BOX, seed_assembly
+from sales_engineering_fixture import BOX, match_part, seed_assembly
 
 
 def preview_assets(db):
@@ -40,6 +40,10 @@ def seed_sales_assembly(db, directory, *, with_rules=True):
         kind="coating", price="5", details=dict(specification="平光")))
     if with_rules:
         seed_assembly(db, wb.COMPANY, stainless=True, pending_review="--pending-review" in sys.argv)
+        if "--pending-review" in sys.argv:
+            # Start without an active match. Only the technical match changes
+            # while the browser is running, never the whole-part review.
+            match_part(db, wb.COMPANY, matched=False)
         if "--door-lock" in sys.argv:
             from test_sales_door_lock import seed_locks
             seed_locks(db, wb.COMPANY)

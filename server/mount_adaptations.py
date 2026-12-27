@@ -4,7 +4,6 @@ A usable installation and a signed technical verdict are separate facts. Never
 promote a review, change an assignment, or rewrite an archived BOM on read.
 """
 import json
-from datetime import datetime
 from pathlib import Path
 
 import mount_reviews as reviews
@@ -94,34 +93,6 @@ def ready(item, fit, scope, case, directory):
     return bool(fit.get("revision"))
 
 
-def confirmed_for_sale(item, case):
-    """A current whole-part verdict, independent of the saved AE match.
-
-    Use the same head as the technical review screen. Never search backwards
-    past a draft, a field-only release, or an invalidated parent reference.
-    """
-    head = next((h for h in case["history"] if not h.get("kitChange")), None)
-    if (not head or not head["matches"] or head.get("state") != "confirmed"
-            or head.get("selected") is not None or case.get("blocked")
-            or case["version"] != item.get("version")
-            or not (head.get("actor") or "").strip()
-            or reviews.fit.locate_only(item["code"], case["version"])):
-        return False
-    try:
-        datetime.fromisoformat(head.get("created") or "")
-    except (TypeError, ValueError):
-        return False
-    if item["code"] == reviews.ae_outfit.CODES["base"] and not head.get("drawingMatch"):
-        return False
-    if "confirmedRelease" in head:
-        active = case.get("active")
-        release = next((h for h in case["history"] if h["matches"] and h.get("edition") == active), None)
-        if not active or not release or not head["confirmedRelease"] or head["confirmedRelease"] not in (
-                release["revision"], active.get("roofKit", {}).get("parentRelease")):
-            return False
-    return True
-
-
 def catalog(db, company, directory, cases, records, editing=None):
     from mount_roof_standard import FAMILY
     assignments = reviews.catalog.assignments(db, company)
@@ -202,7 +173,6 @@ def catalog(db, company, directory, cases, records, editing=None):
                 per_door = {}
             confirmed = [k for k, stamp in bindings.items() if per_door.get(k) == stamp]
         record.update(available=candidates, scopes=confirmed,
-                      confirmedScopes=[s for s in confirmed if confirmed_for_sale(records[key][0], cases[key][s])],
                       matchToken=reviews.digest([signature, record["managementVersion"], revision]))
         if key == editing:
             record["_bindings"] = bindings

@@ -45,18 +45,8 @@ def review_part(db, company, key=BOX, scope="AE-202", *, state="confirmed", dept
     return mount_reviews.save(db, company, data, "test", wb.now())
 
 
-def match_part(db, company, key=BOX, scope="AE-202"):
+def match_part(db, company, key=BOX, scope="AE-202", *, matched=True):
     book = mount_directory.directory(db, company)
-    mount_directory.update(db, company, dict(task="match", kind="material", id=key, scope=scope,
+    mount_directory.update(db, company, dict(task="match" if matched else "unmatch", kind="material", id=key, scope=scope,
                            revision=book["revision"], matchToken=book["adaptations"][key]["matchToken"]),
                            "test", wb.now())
-
-
-def seed_lift_verdict(db, company, key):
-    """Exercise a pre-existing TS015 verdict. Reference parts cannot use the ordinary editor."""
-    scope = "AE-202"
-    case = mount_reviews.index(db, company)[key][scope]
-    detail = dict(state="confirmed", note="试件存档", version=case["version"], rule=case["rule"],
-                  link=case["link"], moves={}, dims=dict(width=1000, height=800, depth=300))
-    db.execute("INSERT INTO material_mount_reviews VALUES(?,?,?,?,?,?,?,?)",
-               (company, key, scope, case["revision"] + 1, case["stamp"], "test", wb.now(), wb.encoded(detail)))

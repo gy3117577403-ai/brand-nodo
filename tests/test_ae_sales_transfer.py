@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from selection_fixture import KEYS, QUOTE, fixture, wb
-from sales_engineering_fixture import seed_assembly, seed_lift_verdict
+from sales_engineering_fixture import seed_assembly
 import ae_controls
 import engineering_changes as changes
 import engineering_handoff as handoff
@@ -39,7 +39,6 @@ def seed_lift(db):
                "VALUES(?,?,'auxiliary',?,?,'业务价','',1)", (COMPANY, LIFT, json.dumps(item), item["salesPrice"]))
     db.execute("INSERT INTO material_assignments VALUES(?,?,NULL,?,1)", (COMPANY, LIFT, '["AE-202"]'))
     mount_stud_rule.register_door_lift(db, COMPANY, "test", wb.now())
-    seed_lift_verdict(db, COMPANY, LIFT)
     book = mount_directory.directory(db, COMPANY)
     mount_directory.update(db, COMPANY, dict(task="match", kind="material", id=LIFT, scope="AE-202",
                            revision=book["revision"], matchToken=book["adaptations"][LIFT]["matchToken"]),

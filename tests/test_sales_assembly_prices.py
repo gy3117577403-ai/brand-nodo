@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from selection_fixture import KEYS, QUOTE, fixture, wb
-from sales_engineering_fixture import BOX, UNMATCHED, seed_assembly, seed_lift_verdict
+from sales_engineering_fixture import BOX, UNMATCHED, seed_assembly
 import mount_directory
 import mount_stud_rule
 import sales_assembly
@@ -101,7 +101,7 @@ class SalesAssemblyPriceTests(unittest.TestCase):
                         wb.insert_draft_line(self.db, QUOTE, KEYS[1], dict(number=2), supplied)
         self.assertEqual(self.line()["revision"], 0)
 
-    def test_placement_only_lift_needs_real_match_and_exact_count_and_is_billed_once(self):
+    def test_dedicated_lift_needs_real_match_and_exact_count_and_is_billed_once(self):
         rule = mount_stud_rule.AE_PROFILE["liftRule"]
         item = dict(name=rule["name"], code=rule["code"], modelCode=rule["code"], version=rule["modelVersion"],
                     mesh=True, asset="ae-ts015-v2", unit="件", measure="piece", category="柜内安装",
@@ -121,10 +121,6 @@ class SalesAssemblyPriceTests(unittest.TestCase):
             mount_directory.update(self.db, COMPANY, dict(task="match", kind="material", id=LIFT, scope="AE-202",
                                    revision=book["revision"], matchToken=book["adaptations"][LIFT]["matchToken"]),
                                    "test", wb.now())
-        with self.assertRaises(Problem):
-            self.price(fields)
-        with self.db:
-            seed_lift_verdict(self.db, COMPANY, LIFT)
         with self.assertRaises(Problem):
             wb.price_library.quote_picks(self.db, COMPANY, fields["catalogParts"], {})
         with self.assertRaises(Problem):

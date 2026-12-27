@@ -8,7 +8,7 @@ from unittest.mock import patch
 import uuid
 
 from selection_fixture import KEYS, QUOTE, fixture, wb
-from sales_engineering_fixture import BOX, UNMATCHED, match_part, review_part, seed_assembly, seed_lift_verdict
+from sales_engineering_fixture import BOX, UNMATCHED, match_part, review_part, seed_assembly
 import mount_stud_rule
 from workspace_common import Problem
 
@@ -227,8 +227,8 @@ class SalesAssemblyTests(SalesSelectionFixture):
             review_part(self.db, wb.COMPANY, depth=400)
             match_part(self.db, wb.COMPANY)
         self.assertFalse(self.preview(self.fields)["options"])
-        # The confirmed follower needs a parent. Its approval must not mask
-        # the missing technical verdict on an otherwise suitable box.
+        # One matched part needs a parent. A different matching box can be
+        # offered even if its independent review is still a draft.
         with self.db:
             key = "accessory-rate-9110"
             self.db.execute("""INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision)
@@ -241,12 +241,12 @@ class SalesAssemblyTests(SalesSelectionFixture):
             match_part(self.db, wb.COMPANY, key)
             review_part(self.db, wb.COMPANY, key, state="draft")
         mixed = self.preview(self.fields)
-        self.assertFalse(mixed["options"])
-        self.assertTrue(mixed["pendingReview"])
+        self.assertEqual([p["id"] for p in mixed["options"]], [key])
+        self.assertFalse(mixed["message"])
         with self.assertRaises(Problem):
             self.save(self.configured)
         deep = dict(self.configured, depth="400")
-        self.assertTrue(self.preview(deep)["options"][0]["fixed"])
+        self.assertTrue(next(p for p in self.preview(deep)["options"] if p["id"] == BOX)["fixed"])
         with self.assertRaises(Problem):
             self.save(dict(deep, catalogParts=dict(accessory=[dict(self.pick, perUnit=2)])))
         self.save(deep)
@@ -279,7 +279,7 @@ class SalesAssemblyTests(SalesSelectionFixture):
         with self.assertRaises(Problem):
             self.save(self.configured)
 
-    def test_technical_only_model_needs_signed_scope_exact_version_and_fixed_count(self):
+    def test_dedicated_model_needs_current_match_exact_version_and_fixed_count(self):
         key = "auxiliary-model-9110"
         rule = mount_stud_rule.AE_PROFILE["liftRule"]
         item = dict(name=rule["name"], code=rule["code"], modelCode=rule["code"], version=rule["modelVersion"],
@@ -297,11 +297,6 @@ class SalesAssemblyTests(SalesSelectionFixture):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             match_part(self.db, wb.COMPANY, key)
-        self.assertNotIn(key, [p["id"] for p in self.preview(fields)["options"]])
-        with self.assertRaises(Problem):
-            self.save(fields)
-        with self.db:
-            seed_lift_verdict(self.db, wb.COMPANY, key)
         with self.assertRaises(Problem):
             wb.price_library.quote_picks(self.db, wb.COMPANY, raw, {})
         offered = next(p for p in self.preview(fields)["options"] if p["id"] == key)

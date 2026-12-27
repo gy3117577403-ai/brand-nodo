@@ -19,7 +19,7 @@ from workspace_common import Problem, need, string
 CONFIGURATION = ("kind", "series", "model", "frontDoor", "doorHinge", "width", "height", "depth",
                  "baseHeight", "material", "cabinetMaterial", "mountMaterial", "thickness", "quantity", "unit")
 NO_MATCH = "该附件未适配当前柜型、开向或规格，或应随主件联动。"
-NO_APPROVAL = "该附件尚未通过当前门型的技术确认。"
+LOCATE_ONLY = "该附件仅供定位，暂不能添加到报价。"
 NOT_SUPPORTED = "该系列暂无已确认的随柜附件适配。"
 
 
@@ -100,12 +100,13 @@ class Assembly:
         self.base = self.compose([])
         self.standard = {r["id"]: r for r in self.base["rows"]}
         self.options = {}
-        self.reviewed = set()
         self.following = set()
         if not self.book or self.base["warnings"]:
             return
         items = material_standards.inventory(db, company)
         _, lift, _, _ = ae_sales.prepare_hardware(db, company, items, self.spec)
+        # The same scope, version and live match as the technical picker.
+        # A whole-part review is separate and cannot grant or replace this match.
         ae_sales.selection(items, db, company, self.spec, self.book, lift)
         included = {r["code"] for r in self.standard.values()}
         if "mountMaterial" in fields:
@@ -127,15 +128,13 @@ class Assembly:
                     continue
                 self.following.add(key)
             self.options[key] = item
-            if self.scope in self.book["adaptations"][key]["confirmedScopes"]:
-                self.reviewed.add(key)
 
     def require_sale(self, pick, prior=None):
         """An old selection may remain on its own cabinet, never seed a new sale."""
         key = pick["id"]
         item = self.options.get(key)
         need(item and item["version"] == pick.get("version"), NO_MATCH)
-        if key in self.reviewed:
+        if not material_fittings.locate_only(item["code"], item["version"]):
             return
         if (prior and self.units <= (quote_bom.numeric(prior.get("quantity")) or 0)
                 and same_configuration(dict(self.fields, quantity=prior["quantity"]), prior)):
@@ -143,7 +142,7 @@ class Assembly:
                 if (saved["id"] == key and saved.get("version") == pick["version"]
                         and saved["revision"] == pick["revision"] and pick["perUnit"] <= saved["perUnit"]):
                     return
-        raise Problem(409, NO_APPROVAL)
+        raise Problem(409, LOCATE_ONLY)
 
     def compose(self, steps, *, lock_value=None, **engineering):
         data = dict(spec=self.spec, units=self.units, steps=steps)
@@ -259,16 +258,25 @@ class Assembly:
             need(all(r.get("state") == "placeable" for r in mounted), NO_MATCH)
         return sheet
 
-    def choices(self, selected):
+    def check_addition(self, selected, item, independent):
+        # Test a single installation, even for a separately quoted piece. An
+        # existing standalone line must remain compatible with this addition.
+        proposed = [*selected, dict(item, perUnit=self.options[item["id"]].get("assemblyCount"))]
+        sheet = self.check(proposed)
+        if independent:
+            check_independent(self, proposed, independent, sheet=sheet)
+        return sheet
+
+    def choices(self, selected, independent=()):
         show = quote_bom.prices_visible(self.db)
         chosen = {p["id"]: p for p in selected}
+        separate = {p["id"] for p in independent}
         for key, item in self.options.items():
-            if key not in self.reviewed:
+            if key in separate or material_fittings.locate_only(item["code"], item["version"]):
                 continue
-            count = item.get("assemblyCount")
             if key not in chosen:
                 try:
-                    sheet = self.check(selected + [dict(item, perUnit=count)])
+                    sheet = self.check_addition(selected, item, independent)
                 except Problem:
                     continue
                 count = next(r["perUnit"] for r in sheet["rows"] if r["id"] == key and not r["depth"])
@@ -299,15 +307,16 @@ def check_distinct(mounted, independent):
         seen.add(key)
 
 
-def check_independent(assembly, attached, independent):
+def check_independent(assembly, attached, independent, *, sheet=None):
     """Check actual fitting quantities. A separately sold piece is never installed in the cabinet BOM."""
-    check_distinct({row["id"] for row in assembly.check(attached)["rows"]}, independent)
+    mounted = sheet if sheet is not None else assembly.check(attached)
+    check_distinct({row["id"] for row in mounted["rows"]}, independent)
     for part in independent:
         key = part["id"]
         item = assembly.options.get(key)
         need(item and key not in assembly.following, NO_MATCH)
         # The sales line holds the order quantity. The technical fit is tested at the
-        # same per-cabinet quantity as in Assembly.choices, including placement-only models.
+        # same per-cabinet quantity as in Assembly.choices, including dedicated hardware.
         assembly.check([*attached, dict(part, perUnit=item.get("assemblyCount"))])
 
 
@@ -318,8 +327,12 @@ def independent_pick(db, company, qid, cabinet, raw):
     entries = parts(picks)
     need(len(entries) == 1 and entries[0]["perUnit"] == 1, "请选择一个当前柜体已适配的独立附件。")
     existing = independent_parts(db, qid, cabinet["key"])
-    check_independent(assembly, parts(fields.get("catalogParts", {})), [*existing, *entries])
-    assembly.require_sale(entries[0])
+    part = entries[0]
+    assembly.require_sale(part)
+    need(part["id"] not in assembly.following, NO_MATCH)
+    attached = parts(fields.get("catalogParts", {}))
+    check_distinct({row["id"] for row in assembly.check(attached)["rows"]}, [*existing, part])
+    assembly.check_addition(attached, part, existing)
     return picks
 
 
@@ -469,7 +482,7 @@ def engineering_revision(db, company, configuration, previous, prior, loose, *, 
 
 
 def resolve(db, company, fields, raw, saved):
-    """Only the technical catalogue can promote a placement-only model to a sales option."""
+    """Only the technical catalogue can offer a dedicated assembly part outside the generic picker."""
     assembly = None
 
     def assembly_option(key, version):
@@ -532,7 +545,7 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
     return {k: [dict(p, assemblyScope=assembly.scope) for p in group] for k, group in picks.items()}
 
 
-def preview(db, company, fields, raw, prior):
+def preview(db, company, fields, raw, prior, *, independent=()):
     saved = prior.get("catalogParts", {})
     requested = price_library.quote_groups({} if raw is None else raw, saved)
     entries = parts(requested)
@@ -546,7 +559,7 @@ def preview(db, company, fields, raw, prior):
                     doorLock=dict(value=fields.get("doorLock", "stock"), current="待核对", reason=error.message,
                                   options=[dict(value="stock", label=sales_door_lock.LABELS["stock"])]),
                     invalid=[dict(id=p["id"], reason=error.message) for p in entries])
-    # An uncommitted pick may have lost its model or scoped approval. Still show the new standards.
+    # An uncommitted pick may have lost its model or scoped match. Still show the new standards.
     invalid, selected = [], []
     for kind, rows in requested.items():
         for row in rows:
@@ -562,24 +575,26 @@ def preview(db, company, fields, raw, prior):
                 selected.extend(group[kind])
             except Problem as error:
                 invalid.append(dict(id=key, reason=error.message))
+    def installation(chosen):
+        fitted = assembly.check(chosen)
+        if chosen and independent:
+            check_independent(assembly, chosen, independent, sheet=fitted)
+        return fitted
+
     valid = selected
     try:
-        sheet = assembly.check(selected)
+        sheet = installation(selected)
     except Problem:
         # Only break down the selection when it no longer fits. Preserve unaffected picks.
         valid = []
         for pick in selected:
             try:
-                sheet = assembly.check(valid + [pick])
+                sheet = installation(valid + [pick])
                 valid.append(pick)
             except Problem as error:
                 invalid.append(dict(id=pick["id"], reason=error.message))
-    options = list(assembly.choices(valid))
+    options = list(assembly.choices(valid, independent))
     frozen = prior.get("salesAssembly", {}).get("doorLock", {}) if same_configuration(fields, prior) else {}
-    # Reviewed candidates may still fail the installation check (e.g. a
-    # canopy conflicts with lifting rings). Only count usable choices here.
-    pending = not options and bool(assembly.options.keys() - assembly.reviewed)
-    return dict(ready=True, pendingReview=pending,
-                message="" if options else "暂无经技术确认的可选附件" if pending else "当前规格没有可增配的附件，已列出的标配无需另加。",
+    return dict(ready=True, message="" if options else "当前配置暂无已适配的选配件",
                 doorLock=assembly.lock_preview(sheet, valid, frozen),
                 standard=rows_for_display(sheet, {p["id"] for p in valid}), options=options, invalid=invalid)

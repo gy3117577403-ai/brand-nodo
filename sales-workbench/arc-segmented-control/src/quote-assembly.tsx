@@ -66,7 +66,7 @@ function useAssembly({ context, fields, revision, onChange }: Props, picker?: Pi
   useEffect(() => {
     if (!key || !quote || !line) return;
     const request = new AbortController();
-    // Each opening must recheck approvals, even if the previous picker was just closed.
+    // Each opening must recheck technical matches, even if the previous picker was just closed.
     const fresh = response?.key === key && (!picker || response.picker === picker);
     const timer = fresh ? undefined : window.setTimeout(() => {
       void previewQuoteAssembly(quote, line, revision, fields, request.signal).then(
@@ -205,7 +205,7 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
         <Input label={(independent ? "独立数量" : showTotal ? "每台用量" : "用量") + "（" + current.unit + "）"}
           inputMode={!independent && current.measure === "metre" ? "decimal" : "numeric"}
           value={fixed ? String(current.perUnit) : count} disabled={disabled || fixed}
-          description={fixed ? "技术确认用量" : undefined}
+          description={fixed ? "按装配规则确定用量" : undefined}
           onChange={event => { setCount(event.target.value); setError(""); }} />
         <span>{optionName(current)}
           {showTotal && <> · 整单 {Number(count) > 0 ? usage(Number(count), independent ? "1" : quantity) : "—"} {current.unit}</>}
@@ -238,6 +238,7 @@ export function QuoteAssembly(props: Props) {
   const separate = new Set(data?.independent);
   const options = data?.ready ? data.options.filter(item => !included.has(item.id) && !separate.has(item.id)) : [];
   const independentOptions = options.filter(item => item.standalone !== false && !selected.some(p => p.id === item.id));
+  const emptyMessage = message || "当前配置暂无已适配的选配件";
   const emptyCatalog = data?.ready && !options.length && !data.independent?.length;
   const invalid = new Map(data?.invalid.map(item => [item.id, item.reason]));
   const [checking, setChecking] = useState(false);
@@ -265,7 +266,7 @@ export function QuoteAssembly(props: Props) {
       setChoice(undefined);
       showQuoteToast({ tone: "success", message: "已添加独立附件「" + optionName(item) + "」" });
     } catch (cause) {
-      // A review may have changed since this dialog opened. Re-read the choices
+      // The technical match may have changed since this dialog opened. Re-read the choices
       // without resubmitting the order or discarding a still-valid quantity.
       retry();
       throw cause;
@@ -338,7 +339,7 @@ export function QuoteAssembly(props: Props) {
     <div className="price-material-heading">
       <h3>附件</h3>
       {onChange && <Button ref={entry} size="sm" variant="ghost" type="button" disabled={!canPick}
-        title={data?.pendingReview ? message : data?.ready && !options.length ? "当前配置暂无已适配的选配件" : undefined}
+        title={data?.ready && !options.length ? emptyMessage : undefined}
         onClick={() => { returnTo.current = entry.current; setChoice({}); }}><Plus size={14} aria-hidden />添加附件</Button>}
     </div>
     {!onChange && !snapshot && <p className="assembly-hint">历史选型未记录标配明细。</p>}
@@ -400,14 +401,14 @@ export function QuoteAssembly(props: Props) {
       {onStandalone && data?.ready && !emptyCatalog && !independentOptions.length && <small>暂无可单独添加的适配件</small>}
     </div>}
     {emptyCatalog && <div className="assembly-retry">
-      <p role="status" className="assembly-hint">{data.pendingReview ? message : "当前配置暂无已适配的选配件"}</p>
+      <p role="status" className="assembly-hint">{emptyMessage}</p>
       <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={retry}>重新匹配</Button>
     </div>}
     <Dialog open={Boolean(choice)} onOpenChange={open => { if (!open) cancel(); }}>
       <DialogContent title={choice?.independentKey ? "添加独立附件" : choice?.initial ? "调整附件" : "添加附件"}
         className="arc-workbench-theme assembly-picker-dialog"
         description={choice?.independentKey ? "按整单数量单独报价。再次点击已选项可取消选择。" :
-          "仅显示技术已确认的适配件。标配已含，选配按用量另计。"} closeLabel="关闭附件选择"
+          "已按当前柜体匹配，按每台用量添加。"} closeLabel="关闭附件选择"
         onCloseAutoFocus={event => {
           event.preventDefault();
           const button = returnTo.current;

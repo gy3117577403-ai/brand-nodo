@@ -2081,14 +2081,11 @@ def preview_assembly(db, qid, lid, data, *, root=None, covers=None):
     supplied = data.get("fields")
     fields = configuration_fields(db, qid, line, supplied)
     need(fields["kind"] == "cabinet", "请选择柜体产品。")
-    result = sales_assembly.preview(db, COMPANY, fields, supplied.get("catalogParts"), line["fields"])
-    separate = {p["id"] for p in sales_assembly.independent_parts(db, qid, lid)}
-    if separate:
-        result["independent"] = sorted(separate)
-        result["options"] = [item for item in result["options"] if item["id"] not in separate]
-        for row in sales_assembly.parts(price_library.quote_groups(supplied.get("catalogParts") or {}, line["fields"].get("catalogParts", {}))):
-            if row["id"] in separate:
-                result["invalid"].append(dict(id=row["id"], reason="已独立报价，请勿重复添加。"))
+    independent = sales_assembly.independent_parts(db, qid, lid)
+    result = sales_assembly.preview(db, COMPANY, fields, supplied.get("catalogParts"), line["fields"],
+                                    independent=independent)
+    if independent:
+        result["independent"] = sorted({p["id"] for p in independent})
     _assembly_previews(db, qid, lid, line["revision"], result["options"], root, covers)
     return result
 

@@ -1,6 +1,6 @@
 // python -B tests/customer_stage2_fixture.py --assembly
 // Add --missing-rules to test an empty technical catalogue and recovery by saving a draft.
-// Add --pending-review to check a matched sample before and after a technical verdict.
+// Add --pending-review to exercise match, unmatch and rematch without a whole-part review.
 // Add --door-lock for the approved MS813, MS821, linkage and price fixtures.
 // Optional A4 preview: NODO_TEST_MODEL_ROOT, NODO_TEST_MODEL_ASSET (stem) and NODO_TEST_VIEWER.
 // NODO_PLAYWRIGHT and NODO_BROWSER select local tools. Keep optional NODO_SHOTS outside the checkout.
@@ -405,23 +405,23 @@ async function run() {
     await shot("empty", assembly);
     if (pendingReview) {
       const separate = button(assembly, "添加独立附件");
-      const prompt = "暂无经技术确认的可选附件";
+      const prompt = "当前配置暂无已适配的选配件";
       const refresh = button(assembly, "重新匹配");
-      const endpoint = origin + "/api/price-library/materials/mount-reviews";
+      const endpoint = origin + "/api/price-library/materials/mount-directory";
       const office = await browser.newContext();
       const key = "accessory-rate-9101";
       const scope = "AE-202";
-      async function review(state) {
-        const index = await office.request.get(endpoint);
-        assert(index.ok(), "Read current technical review");
-        const { stamp, revision } = (await index.json())[key][scope];
+      async function match(enabled) {
+        const directory = await office.request.get(endpoint);
+        assert(directory.ok(), "Read technical matches");
+        const { revision, adaptations } = await directory.json();
         const response = await office.request.post(endpoint, {
           headers: { Origin: origin, "X-NODO-Request": "prices" },
-          data: { id: key, scope, stamp, revision, state, note: "测试核对", moves: {},
-            dims: { width: 1000, height: 800, depth: 300 } },
+          data: { id: key, scope, revision, kind: "material", task: enabled ? "match" : "unmatch",
+            matchToken: adaptations[key].matchToken },
         });
-        assert(response.ok(), "Technical review returned " + response.status());
-        assert.equal((await response.json()).state, state);
+        assert(response.ok(), "Technical match returned " + response.status());
+        assert.equal((await response.json()).scopes.includes(scope), enabled);
       }
       try {
         const session = await office.request.post(origin + "/login", {
@@ -436,7 +436,7 @@ async function run() {
         const draft = await saved();
         assert.deepEqual(parts(draft), []);
         await refresh.waitFor();
-        await review("confirmed");
+        await match(true);
         const response = page.waitForResponse(r => r.url() === line + "/assembly-preview"
           && r.request().postDataJSON().revision === draft.revision);
         await refresh.click();
@@ -448,24 +448,23 @@ async function run() {
           const popup = dialog(name);
           await choice(popup).waitFor();
           assert.equal(await choice(popup).getAttribute("aria-pressed"), "false");
-          // An open dialog must not be able to sell a part whose approval
-          // just lapsed. Its physical match remains valid in this case.
+          // The match can be revoked while either picker is still open.
           await choice(popup).click();
-          await review("draft");
+          await match(false);
           const submit = button(popup, name === "添加附件" ? "加入选配" : name);
           await submit.click();
-          await popup.getByRole("alert").filter({ hasText: "技术确认" }).waitFor();
+          await popup.getByRole("alert").filter({ hasText: "未适配当前柜型" }).waitFor();
           assert.equal(await choice(popup).count(), 0);
           assert(await submit.isDisabled());
           assert.deepEqual(await read(), [draft]);
           await shot(name === "添加附件" ? "revoked-attached" : "revoked-independent", popup);
-          await review("confirmed");
+          await match(true);
           await button(popup, "重新匹配").click();
           await choice(popup).waitFor();
           await button(popup, "取消").click();
           await popup.waitFor({ state: "hidden" });
         }
-        await review("pending");
+        await match(false);
         const rematched = page.waitForResponse(line + "/assembly-preview");
         await page.reload();
         const revoked = await (await rematched).json();
@@ -473,14 +472,14 @@ async function run() {
         assert.deepEqual(revoked.options, []);
         await amounts(hinge, 6, 12);
         assert(await add.isDisabled() && await separate.isDisabled());
-        await review("confirmed");
+        await match(true);
         await refresh.click();
         await page.waitForFunction(() => [...document.querySelectorAll(".quote-assembly button")]
           .some(b => b.textContent.trim() === "添加附件" && !b.disabled));
         assert(await separate.isEnabled());
-        assert.deepEqual((await read())[0], draft, "Approval changes do not rewrite a sales draft");
+        assert.deepEqual((await read())[0], draft, "Match changes do not rewrite a sales draft");
         assert.deepEqual(errors, []);
-        console.log("PASS matched sample excluded, technical confirmation enables both pickers, revocation closes both");
+        console.log("PASS both pickers follow technical matching, stale additions rejected, draft preserved");
         return;
       } finally {
         await office.close();
