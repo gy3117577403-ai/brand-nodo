@@ -101,6 +101,12 @@ async function run() {
     await rail().locator("[data-product-key]").nth(2).waitFor({ timeout: 30000 });
     const [a, b, c] = await read();
     await selected(a.key, a.name);
+    for (const name of ["成本明细", "附件清单", "报价明细"]) {
+      await page.getByRole("tab", { name, exact: true }).click();
+      const header = page.getByRole("tabpanel", { name, exact: true }).locator(".quote-detail-table thead");
+      await header.getByText("规格型号", { exact: true }).waitFor();
+      assert.equal(await header.locator("button, .table-column-filter-heading").count(), 0, name);
+    }
     assert.equal(await rail().locator("header button").count(), 1);
     await button(rail(), "添加产品").waitFor();
     await thickness().fill("1.8");

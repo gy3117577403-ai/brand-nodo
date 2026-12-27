@@ -1,4 +1,3 @@
-import { WorkbenchTable } from "./workbench-table";
 import { Fragment, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
@@ -105,7 +104,7 @@ function DetailTable({ label, columns, groups, empty, total, freight }: {
 }) {
   const emptyRow = <tr><td colSpan={columns.length} className="quote-detail-empty">{empty}</td></tr>;
   return <div className="quote-detail-scroll" role="region" aria-label={label + "表格"} tabIndex={0}>
-    <WorkbenchTable className="quote-detail-table">
+    <table data-workbench-table-off="" className="quote-detail-table">
       <thead><tr>{columns.map(column => <th scope="col" key={column} {...columnProps(column)}>{column}</th>)}</tr></thead>
       {groups.map(group => <tbody key={group.id} aria-label={group.title}>
         <tr className="quote-detail-product"><th scope="rowgroup" colSpan={columns.length}>{group.title}</th></tr>
@@ -128,7 +127,7 @@ function DetailTable({ label, columns, groups, empty, total, freight }: {
         {total !== undefined && <tr><th scope="row" colSpan={columns.length - 2}>整单报价合计</th>
           <td data-numeric>{total}</td><td /></tr>}
       </tfoot>}
-    </WorkbenchTable>
+    </table>
   </div>;
 }
 
