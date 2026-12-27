@@ -1339,8 +1339,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .quote-pricing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #sales-record .sales-workspace.is-data-check .sales-workspace-grid { grid-template-columns: minmax(0, 1fr); }
 .sales-workspace.is-data-check :is(.sales-workspace-products, .sales-workspace-drawing) { display: none; }
-#sales-record .quote-check-feedback:empty { display: none; }
-#sales-record .quote-check-feedback { padding-inline: var(--sales-record-inset); }
 #sales-record .sel-workspace[data-checking] { overflow: visible; container-type: inline-size; }
 #sales-record .sel-workspace[data-checking] .sel-form-scroll { padding: 0; overflow: visible; }
 #sales-record .sales-workspace-tabs[hidden] { display: none; }

@@ -54,8 +54,6 @@ export function QuoteFeedback({ recovery, product, reconnect }: { recovery: Back
   const action = toast?.action;
   const view = document.querySelector(".sel-viewer [data-expanded='true'].draft-pdf-frame");
   return <>
-    {recovery.hasAlternatives && <button type="button" className="quote-backup-link"
-      onClick={() => setReading(true)}>其他草稿</button>}
     {(toast || urgent) && createPortal(
       <div className="quote-feedback arc-workbench-theme" data-tone={urgent ? "error" : toast?.tone ?? "success"}
         onPointerEnter={() => setHold(true)} onPointerLeave={() => setHold(false)}
