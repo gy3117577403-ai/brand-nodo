@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { projectCost, margin, projectCategories, quoteCostRows } = require("../arc-segmented-control/src/quote-project-cost.ts");
+const { projectCost, margin, projectCategories, productCostSections, quoteCostRows } = require("../arc-segmented-control/src/quote-project-cost.ts");
 
 function setup() {
   const api = vm.createContext({ URL, document: { getElementById: () => ({ addEventListener() {} }) }, location: new URL("http://127.0.0.1/") });
@@ -48,6 +48,48 @@ test("退回重走选型、调价与报价单，审核后的合同及订单按�
 });
 
 const costOrder = ["材料成本", "辅材成本", "人工成本", "喷涂费用", "附件成本", "制造成本", "管理费用", "税费", "成本运费"];
+
+test("价格九项始终保留，只有当前产品的有效单台明细可以填入金额", () => {
+  const item = { id: "a", name: "样柜", quantity: 3, amount: 9999 };
+  const view = costs => productCostSections(projectCost([item], costs, {}, { a: 8800 }).rows[0]);
+  const empty = view([]);
+  assert.deepEqual(empty.map(group => group.category), costOrder);
+  assert(empty.every(group => group.amountCents === undefined && !group.details.length));
+  const rows = view([
+    { id: "b:1", category: "材料成本", name: "其他产品", amount: 42 },
+    { id: "a:1", category: "辅材成本", name: "一", amount: 0.1 },
+    { id: "a:2", category: "辅材成本", name: "二", amount: 0.2 },
+    { id: "a:3", category: "税费", name: "冲减", amount: -3.16 },
+    { id: "a:4", category: "运费", name: "运费", amount: 0 },
+    { id: "a:5", category: "人工成本", name: "缺价", amount: null },
+  ]);
+  assert.deepEqual(rows.map(group => group.amountCents), [undefined, 30, undefined, undefined,
+    undefined, undefined, undefined, -316, 0]);
+  assert.deepEqual(rows[1].details.map(entry => entry.amountCents), [10, 20]);
+  assert.equal(rows[2].details[0].amountCents, undefined);
+});
+
+test("二级附件沿用核算记录，未定价单列，已归材料的自制件和整项审计不重复相加", () => {
+  const line = { id: "a", name: "样柜", quantity: 2 };
+  const audit = { a: { attachments: [
+    { id: "self", name: "自制件", costCents: 1300 },
+    { id: "one", name: "外购甲", costCents: 230 },
+    { id: "two", name: "外购乙", costCents: null },
+  ] }};
+  const view = (costs, source = audit, materials) => productCostSections(
+    projectCost([line], costs, source, {}, undefined, materials).rows[0])[4];
+  const partial = view([], audit, { a: { complete: false, trial: true, subtotal: 22, partIds: ["self"] } });
+  assert.deepEqual(partial.details.map(entry => entry.name), ["外购甲", "外购乙"]);
+  assert.equal(partial.amountCents, 230);
+  assert.equal(partial.partial, true);
+  const saved = view([{ id: "a:0", name: "原记录", category: "自制件成本", amount: 0 }]);
+  assert.equal(saved.amountCents, 0);
+  assert.equal(saved.partial, false);
+  assert.deepEqual(saved.details.map(entry => entry.name), ["原记录"]);
+  const independent = view([], { a: { standalone: true, costCents: 345, attachments: [] } });
+  assert.equal(independent.details[0].amountCents, 345);
+  assert.equal(independent.amountCents, 345);
+});
 
 test("成本栏和整单成本共用九项，旧名称兼容，零值优先，不带入报价运费和汇总指标", () => {
   assert.deepEqual(projectCategories, costOrder);

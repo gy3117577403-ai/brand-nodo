@@ -34,7 +34,8 @@ import { QuoteBom, isBound, onCabinetChanged } from "./quote-bom";
 import { saveBidTracking, sendToCosting } from "./selection-api";
 import { bidDeadlineWarning } from "./sales-warning-rules";
 import { useMaterialBook, materialProduct, materialSummary } from "./quote-material-book";
-import { QuoteMaterialCost } from "./quote-material-cost";
+import { projectCost, productCostSections } from "./quote-project-cost";
+import { QuotePricePanel } from "./quote-price-panel";
 import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
@@ -366,7 +367,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   const checkingData = workspaceTab === "pricing";
   const materialBook = useMaterialBook(id,
     checkingData && !approved && !doc?.review && !doc?.hasOfficialVersion && !readOnly ? doc ?? undefined : undefined);
-  const [materialOpen, setMaterialOpen] = useState(false);
+  const [costDialogOpen, setCostDialogOpen] = useState(false);
+  const [inspectMaterial, setInspectMaterial] = useState(false);
   const [legacyCalculation, setLegacyCalculation] = useState(() => approved ? null : recentCalculation<CalculationResult>("nodo.quote.calculation." + id));
   const [calculation, setCalculation] = useState(() => approved ? null : recentCalculation<SalesPriceResult>(salesCalculationKey(id)));
   const [calculating, setCalculating] = useState(false);
@@ -395,7 +397,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   const reviewReason = review?.reason?.trim();
   const revising = !readOnly && review?.status === "revision";
   const awaitingReview = review?.status === "approval";
-  const trialKey = checkingData && !approved && !awaitingReview && !readOnly &&
+  const trialKey = (checkingData || workspaceTab === "prices") && !approved && !awaitingReview && !readOnly &&
     doc?.lines.some(l => l.fields.catalogParts?.accessory?.some(p => p.name === "绑线条")) ? id : "";
   const [trialCatalog, setTrialCatalog] = useState<{ key: string; prices: PriceList }>();
   useEffect(() => {
@@ -485,13 +487,13 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   useEffect(() => {
     // Switching panel trees would destroy the open dialog and any expanded formulas.
     // The dialog has its own responsive layout. Reflow the workspace after it closes.
-    if (materialOpen) return;
+    if (costDialogOpen) return;
     const mq = matchMedia("(max-width: 1000px)");
     const update = () => setCompact(mq.matches);
     update();
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
-  }, [materialOpen]);
+  }, [costDialogOpen]);
   useEffect(() => {
     if (approved) return;
     try {
@@ -665,9 +667,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     return fields.kind === "accessory" || fields.thickness?.trim() ? fields : { ...fields, thickness: "1.5" };
   }
   const f = selectionFields(line);
-  const materialAvailable = !approved && !doc.hasOfficialVersion && !awaitingReview && !readOnly &&
-    materialProduct(f);
-  const activeTab = workspaceTab === "material" && !materialAvailable ? "configuration" : workspaceTab;
+  const pricesAvailable = !approved && !doc.hasOfficialVersion && !awaitingReview && !readOnly;
+  const activeTab = workspaceTab === "prices" && !pricesAvailable ? "configuration" : workspaceTab;
   const legacyPlate = isSalesAE(f) && f.cabinetMaterial === undefined && f.mountMaterial !== undefined;
   const confirmForEngineering = isSalesAE(f) && cabinetCategory(f) === "galvanized";
   const unitPrice = buffer?.unitPrice ?? (line.unitPriceCents === undefined ? "" : (line.unitPriceCents / 100).toFixed(2));
@@ -732,7 +733,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     ? legacyCalculation.result : undefined;
   const currentCalculation = !aeOnly && calculation?.reviewRound === review?.round && matchesList(calculation?.result.lines)
     ? calculation : null;
-  const materialView = !costResult && !approved && !doc.hasOfficialVersion && !readOnly && !review
+  const materialView = !approved && !doc.hasOfficialVersion && !readOnly && !review
     ? materialBook.projection(calculationLines) : undefined;
   const quoteResult = currentCalculation?.result ?? costResult;
   // A manual amount belongs to the saved lock configuration. Keep the other
@@ -907,6 +908,11 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   });
   const selectedAccessories = detailAccessories.filter(part => part.lineId === line.key);
   const calculationStale = currentCalculation ? currentCalculation.signature !== salesSignature : Boolean(legacyCalculation);
+  const costAudit = approved?.priceAudit ?? (calculationStale ? undefined : withCableTrials(
+    currentCalculation?.result.priceAudit, calculationLines, trialCatalog?.key === trialKey ? trialCatalog.prices : undefined));
+  const activeProduct = activeTab === "prices" && displayLines.find(item => item.id === line.key);
+  const priceRow = activeProduct && projectCost([activeProduct],
+    costResult?.costs ?? [], costAudit ?? {}, {}, undefined, materialView).rows[0];
   const needsProductBreakdown = Boolean(quoteResult &&
     [...quoteResult.fixed, ...quoteResult.discounted].some(row => !row.lineId));
   const calculationAmount = (value?: number) => typeof value === "number" ? formatAmount(value) : "—";
@@ -971,7 +977,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       productFreightCents: savedProductFreight,
       productDiscountFactors: Object.fromEntries(salesLines.map(({ key, factor }) => [key, checked.priceAudit?.[key]?.factor ?? factor])),
       amountCents: lines.reduce((sum, item) => sum + item.amountCents, freightCents), quoteOutput, lines,
-      materialCheck: materialSummary(calculationLines, materialView),
+      materialCheck: costResult ? undefined : materialSummary(calculationLines, materialView),
       costSummary: costResult?.costSummary, costs: costResult?.costs,
       priceAudit: checked.priceAudit ?? {} };
   }
@@ -1077,6 +1083,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       const result = completed?.result ?? await calculateSalesQuote(id, salesLines);
       if (!alive.current) return;
       if (completed) {
+        if (Object.keys(edits).length || migrated.size) clearRecordedCosts();
         setDoc(completed.selection);
         setEdits({});
         if (pricing) clearPricingEdits();
@@ -1153,6 +1160,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       setRenaming(pendingNames.current.has(k) ? k : null);
     }
     if (k !== line.key) {
+      setInspectMaterial(false);
       if (recovery.state === "pending" || recovery.state === "offline") recovery.ref.current?.wake();
       if (!checkingData) productViews.current.set(line.key, { tab: workspaceTab, top: section.current?.scrollTop ?? 0, side });
       const view = productViews.current.get(k);
@@ -1232,13 +1240,19 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       }}
       onSave={product => updateProduct({ action: "rename", key: item.key, name: product.name })} />;
   }
+  // Old per-line cost snapshots have no revision check. Once a different selection
+  // is saved, the old amounts must not reappear when the editor buffer is dropped.
+  function clearRecordedCosts() {
+    if (!legacyCalculation) return;
+    setLegacyCalculation(null);
+    try { sessionStorage.removeItem("nodo.quote.calculation." + id); } catch { /* Session storage is optional. */ }
+  }
   function resetPricing() {
     setCalculation(null);
-    setLegacyCalculation(null);
+    clearRecordedCosts();
     setCalculationError("");
     try {
       sessionStorage.removeItem(salesCalculationKey(id));
-      sessionStorage.removeItem("nodo.quote.calculation." + id);
     } catch { /* The in-memory calculation has already been cleared. */ }
   }
   async function updateProduct(action: ProductAction) {
@@ -1390,14 +1404,16 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       return current;
     }, () => setNotice("修改已保存。"));
   }
-  function openWorkspaceTab(value: string) {
+  function openWorkspaceTab(value: string, material = false) {
     setCaptureKey("");
     setOpenAccessory(false);
+    setInspectMaterial(material);
     setWorkspaceTab(value);
     if (checkingData || value === "pricing") {
       section.current?.closest("#sales-record-body")?.scrollTo(0, 0);
       requestAnimationFrame(() => {
         const control = value === "pricing" ? section.current?.querySelector<HTMLElement>("#quote-project-freight")
+          : material ? section.current?.querySelector<HTMLElement>(".price-nav button")
           : section.current?.closest(".sel-workspace-tabs")?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
         if (control && !control.matches(":disabled")) control.focus({ preventScroll: true });
       });
@@ -1437,6 +1453,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
           revising ? unitPriceCents : undefined,
         ),
       () => {
+        if (buffer || migrated.has(line.key)) clearRecordedCosts();
         forget(line.key);
         setModal(null);
         setNotice(
@@ -1665,7 +1682,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       <Tabs className="sel-workspace-tabs" value={activeTab} onValueChange={openWorkspaceTab}>
         {!checkingData && <TabsList aria-label="报价单明细">
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
-          {materialAvailable && <TabsTrigger value="material">价格</TabsTrigger>}
+          {pricesAvailable && <TabsTrigger value="prices">价格</TabsTrigger>}
           <TabsTrigger value="versions">数据日志</TabsTrigger>
         </TabsList>}
         <div className="sel-form-scroll" ref={section}>
@@ -1780,11 +1797,13 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         </div>}
         </>}
           </TabsContent>
-          {materialAvailable && activeTab === "material" && <TabsContent value="material">
-            <QuoteMaterialCost key={line.key + ":" + line.revision} quote={id} line={line} fields={f}
+          {priceRow && <TabsContent value="prices">
+            <QuotePricePanel key={line.key + ":" + line.revision} quote={id} line={line} fields={f}
+              sections={productCostSections(priceRow)} preview={Boolean(priceRow.material) || (!costResult && materialProduct(f))}
+              initialMaterial={inspectMaterial} unit={priceRow.line.unit || f.unit || line.unit}
               draft={Boolean(buffer || migrated.has(line.key))} grades={materialBook.grades}
               cabinet={materialParent} cabinetDraft={Boolean(materialParent && edits[materialParent.key])}
-              remember={materialBook.remember} onInspect={setMaterialOpen}
+              remember={materialBook.remember} onInspect={setCostDialogOpen}
               onConfigure={() => openWorkspaceTab("configuration")} />
           </TabsContent>}
           {checkingData && <section className="sales-quote-side-panel" aria-label="核对报价数据">
@@ -2053,7 +2072,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       </div>
       <div className="sel-workspace sel-workspace-with-products" data-checking={checkingData || undefined}>
         {checkingData ? right : compact ? <>{productRail}{side === "drawing" ? viewer : right}</> : (
-          <div className="sel-product-workspace" data-fixed-drawing={materialAvailable || line.files.length > 0 || stagedDrawings.length > 0 || undefined}>
+          <div className="sel-product-workspace" data-fixed-drawing={pricesAvailable || line.files.length > 0 || stagedDrawings.length > 0 || undefined}>
             <ResizablePanels label="调整产品、图纸与选型栏宽度">
               <ResizablePanel id="products" label="产品" defaultSize={16} minSize={200} maxSize={320}>
                 {productRail}
@@ -2226,13 +2245,12 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     {checkingData && <QuoteDetailTabs className="quote-selection-detail-section" formatAmount={formatAmount}
       lines={displayLines} costs={costResult?.costs} freight={Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={savedProductFreight}
       salesDetail={{
-        audit: approved?.priceAudit ?? (calculationStale ? undefined : withCableTrials(
-          currentCalculation?.result.priceAudit, calculationLines, trialCatalog?.key === trialKey ? trialCatalog.prices : undefined)),
+        audit: costAudit,
         materials: materialView,
         onMaterial: key => {
           if (busy) return;
           choose(key);
-          openWorkspaceTab("material");
+          openWorkspaceTab("prices", true);
           setSide("spec");
         },
         freightPending: pendingFreight,

@@ -1,22 +1,21 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, LoaderCircle, RotateCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
 import Button from "./arc/button/button";
-import { Dialog, DialogContent, DialogTrigger } from "./arc/dialog/dialog";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { loadMaterial } from "./quote-material-book";
 import { type MaterialBreakdown, type MaterialCostRow, type SelectionLine, type Specs } from "./selection-api";
 import "./quote-material-cost.css";
 
-type Props = {
+export type MaterialProps = {
+  preview: boolean;
   quote: string; line: SelectionLine; fields: Specs; draft: boolean; cabinet?: SelectionLine; cabinetDraft?: boolean;
   remember: (line: SelectionLine, fields: Specs, cabinet?: SelectionLine, data?: MaterialBreakdown) => void;
   grades: Map<string, string>; onConfigure: () => void; onInspect: (open: boolean) => void;
 };
 const steelOptions = ["SUS304", "SUS316"].map(value => ({ value, label: value }));
 const yuan = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const money = (value: number | null) => value == null ? "待核算" : "¥" + yuan.format(value);
+export const money = (value?: number | null) => value == null || !Number.isFinite(value) ? "" : "¥" + yuan.format(value);
 const kg = (weight: number) => Number(weight.toFixed(6)) + " kg";
-const label = (result: MaterialBreakdown) => result.complete ? "材料成本" : "已核算小计";
 const concise = (value: number) => Number(value.toFixed(3));
 const quantity = (row: MaterialCostRow) => row.quantity + " " + row.unit;
 
@@ -51,12 +50,16 @@ function CostItem({ row, loss }: { row: MaterialCostRow; loss: number }) {
   </details>;
 }
 
-function Breakdown({ result }: { result: MaterialBreakdown }) {
-  const groups = [
+export function materialGroups(result: MaterialBreakdown) {
+  return [
     { name: "柜体板件", rows: result.plates, cost: result.plateSubtotal },
     { name: "自制件", rows: result.parts, cost: result.partSubtotal },
-  ];
-  const missing = [...result.plates, ...result.parts].filter(row => row.issue);
+  ].filter(group => group.rows.length > 0);
+}
+
+export function Breakdown({ result, group }: { result: MaterialBreakdown; group?: string }) {
+  const groups = materialGroups(result).filter(item => !group || item.name === group);
+  const missing = groups.flatMap(item => item.rows.filter(row => row.issue));
   return <>
     {missing.length > 0 && <section className="mat-missing" aria-label="待补项">
       <strong>待补 {missing.length} 项</strong>
@@ -69,7 +72,7 @@ function Breakdown({ result }: { result: MaterialBreakdown }) {
     {groups.map(({ name, rows, cost }) => {
       const known = rows.filter(row => !row.issue);
       return known.length > 0 && <section className="mat-group" key={name}>
-        <h3><span>{name}{known.length < rows.length && " · 已核算"}</span><strong>{money(cost)}</strong></h3>
+        {!group && <h3><span>{name}{known.length < rows.length && " · 已核算"}</span><strong>{money(cost)}</strong></h3>}
         <div className="mat-columns" aria-hidden>
           <span>名称 / 材质</span><span>{name === "柜体板件" ? "展开长 × 宽（mm）" : "物料编码"}</span>
           <span>用量</span><span>计料重量</span><span>单价</span><span>金额</span>
@@ -79,8 +82,8 @@ function Breakdown({ result }: { result: MaterialBreakdown }) {
     })}
     <div className="mat-basis">
       <span>{result.source}</span>
-      {result.plates.length > 0 && <span>板件按最大展开长宽计料，保留开孔面积，另加 {result.lossPercent}% 损耗。</span>}
-      {result.parts.some(row => row.amount != null) && <span>自制件只取绑定公式中的材料成本。</span>}
+      {group !== "自制件" && result.plates.length > 0 && <span>板件按最大展开长宽计料，保留开孔面积，另加 {result.lossPercent}% 损耗。</span>}
+      {group !== "柜体板件" && result.parts.some(row => row.amount != null) && <span>自制件只取绑定公式中的材料成本。</span>}
     </div>
   </>;
 }
@@ -95,21 +98,13 @@ function prompt(fields: Specs) {
   return "";
 }
 
-export function QuoteMaterialCost({ quote, line, fields, draft, cabinet, cabinetDraft, grades, remember, onConfigure, onInspect }: Props) {
+export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabinetDraft, grades, remember, preview, onConfigure }: MaterialProps) {
   const message = prompt(fields);
   const [grade, setGrade] = useState(() => grades.get(line.key) ?? "SUS304");
-  const [open, setOpen] = useState(false);
   const [attempt, retry] = useState(0);
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<MaterialBreakdown>();
-  const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (open) {
-      onInspect(true);
-      return () => onInspect(false);
-    }
-  }, [open, onInspect]);
   // Only a local draft needs to be sent. The server rebinds all parts and takes
   // prices, stock and the effective CAD revision from its own records.
   const source = cabinet && JSON.stringify({
@@ -118,7 +113,7 @@ export function QuoteMaterialCost({ quote, line, fields, draft, cabinet, cabinet
   });
   const body = draft && line.status !== "submitted" && !line.receipt ? JSON.stringify(fields) : "";
   useEffect(() => {
-    if (message) return;
+    if (!preview || message) return;
     const controller = new AbortController();
     const signal = controller.signal;
     const input: Specs | undefined = body ? JSON.parse(body) : undefined;
@@ -135,47 +130,16 @@ export function QuoteMaterialCost({ quote, line, fields, draft, cabinet, cabinet
         setError(err instanceof Error ? err.message : "材料成本读取失败。");
         setResult(undefined);
         remember(line, fields);
-        setOpen(false);
       }
     }).finally(() => window.clearTimeout(timer));
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [quote, line, body, source, message, grade, attempt, grades, remember]);
+  }, [preview, quote, line, body, source, message, grade, attempt, grades, remember]);
 
-  useEffect(() => {
-    if (!result || open) return;
-    function show(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey ||
-          event.altKey || event.shiftKey || event.key.toLowerCase() !== "m" ||
-          (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=true], [role=textbox], [role=combobox]")) ||
-          !trigger.current?.getClientRects().length) return;
-      const overlays = document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]');
-      if (Array.from(overlays).some(node => node.getClientRects().length > 0)) return;
-      event.preventDefault();
-      trigger.current?.click();
-    }
-    document.addEventListener("keydown", show);
-    return () => document.removeEventListener("keydown", show);
-  }, [open, result]);
-
-  if (message || error) return <div className="mat-status">
-    <p role={error ? "alert" : "status"}>{message || error}</p>
-    <div><Button variant="secondary" type="button" size="sm" onClick={onConfigure}>返回选型</Button>
-      {error && <Button type="button" size="sm" variant="secondary" onClick={() => retry(attempt + 1)}>
-        <RotateCw size={14} aria-hidden />重试</Button>}</div>
-  </div>;
-  if (!result) return <div className="mat-status" role="status">
-    <LoaderCircle size={18} aria-hidden />
-    {fields.kind !== "cabinet" ? "正在计算材料成本…" : waiting
-      ? "板件仍在展开，可先查看其他产品。" : "正在展开本柜板件…"}
-  </div>;
-
-  const missing = [...result.plates, ...result.parts].filter(row => row.issue);
-  const updating = Boolean(result.grade && result.grade !== grade);
-  const cost = updating ? "计算中…" : money(result.subtotal);
-  const options = result.grade && <div className="mat-grade">
+  const updating = Boolean(result?.grade && result.grade !== grade);
+  const options = result?.grade && <div className="mat-grade">
     <span>试算牌号</span>
     <SegmentedControl variant="workbench" options={steelOptions} value={grade} label="试算不锈钢牌号"
       onValueChange={value => {
@@ -185,37 +149,17 @@ export function QuoteMaterialCost({ quote, line, fields, draft, cabinet, cabinet
         setGrade(value);
       }} />
   </div>;
-  const badge = result.trial && <span className="mat-trial">试算</span>;
-  const order = result.quantity > 1 && <span>{result.quantity} {result.unit}合计　{updating ? "…" : money(result.total)}</span>;
-  const spec = [result.model, result.size && result.size + " mm"].filter(Boolean).join(" · ");
-  return <section className="mat-panel" aria-label="材料成本">
-    <div><h3>{line.name}</h3>{spec && <span>{spec}</span>}</div>
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button type="button" className="mat-price" ref={trigger} aria-keyshortcuts="M" disabled={updating}
-          title="查看材料成本明细（M）">
-          <span>材料成本 {badge}</span>
-          <span>明细 <kbd>M</kbd><ChevronRight size={15} aria-hidden /></span>
-          <strong aria-live="polite">{cost}<small> / {result.unit}</small></strong>
-          {!result.complete && <span>{label(result)} · 待补 {missing.length} 项</span>}
-          {order}
-        </button>
-      </DialogTrigger>
-      <DialogContent className="arc-workbench-theme sel-dialog mat-dialog" title="材料成本明细"
-        description={[line.name, spec].filter(Boolean).join(" · ")} closeLabel="关闭材料成本明细">
-        <div className="mat-summary">
-          <div aria-live="polite">{label(result)} {badge}<strong>{cost}<small> / {result.unit}</small></strong>{order}</div>
-          {options}
-        </div>
-        <div className="mat-body" aria-busy={updating}>
-          <Breakdown result={result} />
-        </div>
-      </DialogContent>
-    </Dialog>
-    {options}
-    <dl className="mat-lines">
-      {result.plates.length > 0 && <><dt>柜体板件</dt><dd>{updating ? "…" : money(result.plateSubtotal)}</dd></>}
-      {result.parts.length > 0 && <><dt>自制件</dt><dd>{updating ? "…" : money(result.partSubtotal)}</dd></>}
-    </dl>
-  </section>;
+  const problem = message || error;
+  const progress = fields.kind !== "cabinet" ? "正在计算材料成本…" : waiting
+    ? "板件仍在展开，可先查看其他产品。" : "正在展开本柜板件…";
+  const status = problem ? <div className="mat-status">
+    <p role={error ? "alert" : "status"}>{problem}</p>
+    <div><Button variant="secondary" type="button" size="sm" onClick={onConfigure}>返回选型</Button>
+      {error && <Button type="button" size="sm" variant="secondary" onClick={() => retry(attempt + 1)}>
+        <RotateCw size={14} aria-hidden />重试</Button>}</div>
+  </div> : !result && <div className="mat-status" role="status">
+    <LoaderCircle size={18} aria-hidden />{progress}
+  </div>;
+  return { result: preview && !problem ? result : undefined, options, status, updating,
+    loading: preview && !problem && (!result || updating), error, progress };
 }

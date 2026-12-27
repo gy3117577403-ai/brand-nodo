@@ -7,7 +7,7 @@ export const projectCategories = ["材料成本", "辅材成本", "人工成本"
 export function legacyCostKey(label: string) {
   return label === "附件成本" ? "自制件成本" : label === "成本运费" ? "运费" : label;
 }
-type Category = typeof projectCategories[number];
+export type Category = typeof projectCategories[number];
 
 export function quoteCostRows(summary?: Record<string, number>, costs?: QuoteCostLine[]) {
   return projectCategories.map(label => {
@@ -112,4 +112,37 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     ? sum(rows.map(row => row.totals[index]).filter(value => value !== undefined)) : undefined;
   return { rows, unassigned, revenue, cost, grossCost, quantities, knownAttachments, knownMaterials, materialTrial,
     missing: rows.filter(row => row.cost === undefined).length, totals };
+}
+
+type ProductRow = ReturnType<typeof projectCost>["rows"][number];
+export type RecordedCost = Pick<QuoteCostLine, "name" | "specification" | "formula" | "unitPrice" | "unit" | "note"> & {
+  source: string; amountCents?: number; trial?: boolean;
+};
+
+// The selection panel and the whole-quote report use the same per-unit ledger.
+// A quote-level summary, selling price or freight allocation is not a line cost.
+export function productCostSections(row: ProductRow) {
+  return projectCategories.map(category => {
+    const details: RecordedCost[] = row.items.filter(item => item.category === category)
+      .map(item => ({ ...item, source: "产品核算明细", amountCents: cents(item.amount) }));
+    const amount = row.amounts.get(category);
+    if (category === "附件成本" && !row.items.length) {
+      for (const part of row.parts) {
+        const trial = part.trial;
+        details.push({
+          name: part.name, specification: part.specification, amountCents: recorded(part.costCents),
+          source: trial ? "附件成本公式" : "附件核算记录", trial: Boolean(trial),
+          formula: trial && trial.formula + " · " + trial.unitPrice + " 元 × " + trial.usage,
+        });
+      }
+      if (!details.length && amount !== undefined) {
+        details.push({ name: row.line.name, specification: row.line.specification,
+          source: "独立附件核算记录", amountCents: amount });
+      }
+    }
+    const known = amount === undefined ? sum(details.map(item => item.amountCents)
+      .filter(value => value !== undefined)) : undefined;
+    return { category, details, amountCents: amount ?? known, partial: known !== undefined,
+      trial: details.some(item => item.trial) };
+  });
 }
