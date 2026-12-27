@@ -452,6 +452,7 @@ def version_view(db, row, detail=False):
             **({"productFreightCents": snapshot["productFreightCents"]} if snapshot.get("productFreightCents") else {}),
             **({"productDiscountFactors": snapshot["productDiscountFactors"]} if snapshot.get("productDiscountFactors") else {}),
             **({"discountFactor": snapshot["discountFactor"]} if "discountFactor" in snapshot else {}),
+            **({"priceAudit": snapshot["priceAudit"]} if snapshot.get("priceAudit") else {}),
             "quoteOutput": header.get("versionQuoteOutputs", {}).get(row["id"]),
         })
         if "selection" in snapshot:

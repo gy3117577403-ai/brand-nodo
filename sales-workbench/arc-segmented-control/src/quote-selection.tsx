@@ -93,6 +93,7 @@ type DraftQuoteSheet = {
   productFreightCents?: Record<string, number>;
   quoteOutput?: QuoteOutputSettings;
   priceAudit: Record<string, QuotePriceAudit>;
+  unitCosts: Record<string, number>;
   productDiscountFactors: Record<string, number>;
   lines: { key: string; revision: number; name: string; specification: string; quantity: number; unit: string;
     unitPriceCents: number; amountCents: number; note: string; componentPrices?: Record<string, number> }[];
@@ -209,6 +210,20 @@ function matchesLegacyAttachmentSignature(signature: string, lines: SalesPriceLi
     const { kind, frontDoor, doorHinge, baseHeight, thickness, unit, ...fields } = line.fields;
     return { ...line, fields };
   }));
+}
+
+// Output-only price edits advance the output revision without changing the saved selection.
+function matchesOutputRates(signature: string, lines: SalesPriceLine[], output?: QuoteOutputSettings) {
+  if (!output?.productDiscountFactors) return false;
+  try {
+    const saved = JSON.parse(signature);
+    if (!Array.isArray(saved) || saved.length !== lines.length) return false;
+    for (const row of saved) {
+      const rate = output.productDiscountFactors[row.key];
+      if (rate !== undefined && output.edits[row.key]?.unitPriceCents !== undefined) row.factor = rate;
+    }
+    return JSON.stringify(saved) === quoteSalesSignature(lines);
+  } catch { return false; }
 }
 
 function priceInCents(value: string) {
@@ -502,10 +517,18 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           setError("");
           setReviewDialog(true);
         },
-        saved: result => setDoc(current => current && {
-          ...current, draftQuoteOutput: result,
-          draftQuoteGenerated: current.draftQuoteGenerated && { ...current.draftQuoteGenerated, outputRevision: result.revision },
-        }),
+        saved: result => {
+          // A saved product discount can differ from its siblings in the same series.
+          if (salesLines.some(row => result.productDiscountFactors?.[row.key] !== undefined &&
+              result.productDiscountFactors[row.key] !== row.factor)) {
+            try { sessionStorage.removeItem(salesCalculationKey(id)); } catch { /* storage unavailable */ }
+            setCalculation(null);
+          }
+          setDoc(current => current && {
+            ...current, draftQuoteOutput: result,
+            draftQuoteGenerated: current.draftQuoteGenerated && { ...current.draftQuoteGenerated, outputRevision: result.revision },
+          });
+        },
       } : undefined,
       actions: {
         confirm: confirmReviewEdits && confirmPricing ? saveReviewEdits
@@ -647,7 +670,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       + (pendingFreight ? "，核算后生效" : "，本产品分摊 " + formatAmount(productFreight / 100));
   const pendingDiscounts = seriesDiscounts.filter(group => group.changed);
   const pricingConfirmation = revising ? "操作栏的「确认并核算」" : "「计算报价」";
-  const pricingIssue = pendingFreight || pendingDiscounts.length || seriesDiscounts.some(group => group.mixed)
+  const pricingIssue = pendingFreight || pendingDiscounts.length
     ? "请使用" + pricingConfirmation + "保存折扣和项目总运费。" : "";
   const merchandiseTotal = currentCalculation && quoteLines
     ? quoteLines.reduce((sum, row) => sum + Math.round((row.amount ?? 0) * 100), 0) / 100
@@ -751,7 +774,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const matchesGeneratedSheet = Object.keys(edits).length === 0 && !!generated &&
     generated.lines.length === salesLines.length &&
     generated.lines.every((line, index) => line.key === salesLines[index].key && line.revision === salesLines[index].revision) &&
-    (generated.signature === salesSignature || matchesLegacyAttachmentSignature(generated.signature, salesLines, doc.lines));
+    (generated.signature === salesSignature || matchesOutputRates(generated.signature, salesLines, settings) ||
+      matchesLegacyAttachmentSignature(generated.signature, salesLines, doc.lines));
   const hasCurrentSheet = matchesGeneratedSheet && (generated?.outputRevision ?? 0) === (settings?.revision ?? 0) &&
     !pricingIssue;
   const draftOutputReason = aeOnly ? aeReason : busy || calculating ? "请等待当前操作完成。"
@@ -800,7 +824,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     return { quoteId: id, code: doc.code, customer: doc.customer, version: "未送审", freightCents,
       productFreightCents: savedProductFreight,
       productDiscountFactors: Object.fromEntries(salesLines.map(({ key, factor }) => [key, checked.priceAudit?.[key]?.factor ?? factor])),
-      amountCents: lines.reduce((sum, item) => sum + item.amountCents, freightCents), quoteOutput, lines, priceAudit: checked.priceAudit ?? {} };
+      amountCents: lines.reduce((sum, item) => sum + item.amountCents, freightCents), quoteOutput, lines,
+      unitCosts: Object.fromEntries((costResult?.lines ?? []).flatMap(row =>
+        typeof row.costUnit === "number" ? [[row.id, Math.round(row.costUnit * 100)]] : [])),
+      priceAudit: checked.priceAudit ?? {} };
   }
 
   function showConfigurationIssue(item: SelectionLine, field: SpecKey, message: string) {
@@ -822,11 +849,6 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   }
 
   function collectPricingUpdate(): QuotePricingSettings | undefined {
-    const missing = seriesDiscounts.find(group => group.mixed && !group.changed);
-    if (missing) {
-      setCalculationError("请填写 " + missing.label + "的统一折扣系数。");
-      return;
-    }
     const invalid = pendingDiscounts.find(group => !(group.draft >= 0 && group.draft <= 1));
     if (invalid) {
       setCalculationError(invalid.label + "折扣系数须在 0 到 1 之间。");

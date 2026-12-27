@@ -298,8 +298,6 @@
 .sales-output-save-status { flex-basis: 100%; }
 .sales-output-save-status:empty { position: absolute; }
 .sales-output-audit {
-  --audit-item-width: 7.5rem;
-  --audit-product-width: 6.5rem;
   min-width: 0;
   margin-block-start: var(--panel-gap);
   border: 1px solid var(--edge);
@@ -307,43 +305,51 @@
   background: var(--surface);
   overflow: hidden;
 }
-.sales-output-audit h2 {
-  padding: 13px 16px;
-  font: var(--sales-card-type);
+.sales-output-audit h2 { padding: 13px 16px; font: var(--sales-card-type); }
+.audit-project-freight {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 0 16px 8px;
+  font: var(--sales-row-type);
 }
-.sales-output-audit p {
-  padding: 0 16px 10px;
-  color: var(--secondary);
-  font: var(--sales-note-type);
-}
-.sales-output-audit-scroll { overflow-x: auto; }
-.sales-output-audit table { min-width: calc(var(--audit-item-width) + var(--audit-products, 1) * var(--audit-product-width)); }
+.sales-output-audit p { padding: 0 16px 12px; color: var(--secondary); font: var(--sales-note-type); }
+.sales-output-audit table { width: 100%; min-width: 0; table-layout: fixed; }
 .sales-output-audit :is(th, td) {
   height: 38px;
-  padding: 7px 10px;
-  border-block-start: 1px solid var(--line);
-  border-block-end: 0;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
   overflow-wrap: anywhere;
-}
-.sales-output-audit tr > :first-child {
-  position: sticky;
-  inset-inline-start: 0;
-  width: var(--audit-item-width);
-  border-inline-end: 1px solid var(--line);
-}
-.sales-output-audit thead th { font: var(--sales-head-type); text-align: center; white-space: normal; }
-.sales-output-audit thead th:first-child { z-index: 2; text-align: start; }
-.sales-output-audit tbody th {
-  background: var(--surface);
-  color: var(--text);
   font: var(--sales-row-type);
   white-space: normal;
+  text-align: end;
 }
-.sales-output-audit tbody td { text-align: end; font: var(--sales-row-type); }
-.sales-output-audit .sales-output-edit-control { max-inline-size: 9rem; }
-.sales-output-audit :is(th, td) + td { border-inline-start: 1px solid var(--line); }
-.sales-output-audit tr > :nth-child(2) { border-inline-start: 0; }
-.sales-output-audit tr[data-sale-unit] > * { color: var(--focus); font-weight: 600; background: var(--well); }
+.sales-output-audit th:first-child { text-align: start; }
+.sales-output-audit thead th { font: var(--sales-head-type); }
+.sales-output-audit thead th:first-child { width: 40%; }
+.sales-output-audit th.audit-product { background: var(--well); color: var(--focus); font-weight: 600; }
+.audit-product span { float: right; font-variant-numeric: tabular-nums; }
+.sales-output-audit input.sales-output-edit-control {
+  width: 100%;
+  max-width: 8rem;
+  min-width: 0;
+  height: 32px;
+  padding: 4px 7px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+  text-align: end;
+}
+.sales-output-audit input[aria-invalid="true"] { border-color: var(--danger, #b42318); }
+.sales-discount-trial { display: grid; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.sales-discount-trial > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.sales-discount-trial .button { font-size: 12px; min-height: 30px; padding: 4px 8px; }
+.sales-discount-trial strong { color: var(--accent); font: var(--sales-card-type); }
+.sales-discount-trial span { font: var(--sales-note-type); color: var(--secondary); }
+.sales-discount-trial :is(span, strong):empty { display: none; }
 @media screen and (min-width: 1000px) {
   .sales-output-document:has(.sales-output-audit) {
     display: grid;
@@ -411,7 +417,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .sales-output-table { overflow: auto; }
 .sales-output-table table { min-width: 570px; font-size: 15px; line-height: 1.45; }
 .sales-output-table thead th { font-size: inherit; white-space: normal; }
-.sales-output-table tbody th { position: static; background: var(--surface); color: var(--text); font-size: inherit; }
+.sales-output-table tbody th { position: static; background: var(--surface); color: var(--text); font-size: inherit; white-space: normal; }
 .sales-output-table tbody :is(th,td) { overflow-wrap: anywhere; }
 .sales-output-table tbody td:last-child { white-space: pre-wrap; }
 .sales-output-table col:nth-child(1) { width: 6%; }

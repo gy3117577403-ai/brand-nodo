@@ -192,8 +192,11 @@ def calculate_sales(db, company, checked_rows):
             if fields.get("kind") == "accessory":
                 subtotal, row = standalone_quote_row(db, company, line, fields, item["factor"])
                 details.append(row)
+                matched = [part for group in fields.get("catalogParts", {}).values() for part in group]
+                cost = matched[0].get("price") if len(matched) == 1 else None
                 price_audit[line["key"]] = dict(
-                    standalone=True, cabinetCents=round(row["unitPrice"] * 100),
+                    costCents=int(money(Decimal(str(cost))) * 100) if cost is not None else None,
+                    standalone=True, discountable=row["discount"], cabinetCents=round(row["unitPrice"] * 100),
                     cabinetDiscountedCents=int(subtotal * 100 / row["quantity"]),
                     factor=item["factor"] if row["discount"] else 1, attachments=[]
                 )
@@ -234,6 +237,8 @@ def calculate_sales(db, company, checked_rows):
                 unit += original
                 components.append(dict(id=part["id"], name=part["name"], specification=part["specification"],
                                        amountCents=int(original * 100), discountedCents=int(amount * 100),
+                                       costCents=(int(money(Decimal(str(part["price"])) * per_unit) * 100)
+                                                  if part.get("price") is not None else None),
                                        discountable=eligible))
                 subtotal += attachment_total
                 mixed_discount |= not eligible

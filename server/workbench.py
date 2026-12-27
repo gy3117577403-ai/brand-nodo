@@ -342,6 +342,7 @@ def documents(db, qid):
         for current, prior in zip(snapshot["lines"], previous.get("lines", [])):
             if "originalFileId" not in prior:
                 current.pop("originalFileId", None)
+        previous.pop("priceAudit", None)
         changed = snapshot != previous
         amount = quote_flow.review_total(lines, snapshot.get("freightCents", 0))
         doc["review"] = {
@@ -1039,6 +1040,38 @@ def revision_sheet_source(doc, round_):
     }
 
 
+def adjust_frozen_audit(audit, factor, prices):
+    def discount(cents):
+        return int((Decimal(cents) * Decimal(str(factor))).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+    changed = factor != audit["factor"]
+    audit["factor"] = factor
+    if changed or "cabinet" in prices:
+        audit["cabinetCents"] = prices.get("cabinet", audit["cabinetCents"])
+        audit["cabinetDiscountedCents"] = discount(audit["cabinetCents"])
+    for part in audit["attachments"]:
+        key = "attachment:" + part["id"]
+        if changed or key in prices:
+            amount = prices.get(key, part["amountCents"])
+            part["amountCents"] = amount
+            part["discountedCents"] = discount(amount) if part["discountable"] else amount
+
+
+def revision_with_audit(db, doc):
+    snapshot = revision_snapshot(db, doc)
+    prior = json.loads(latest_review(db, doc["id"])["previous_snapshot"])
+    fields = {line["key"]: line["fields"] for line in prior["lines"]}
+    # Carry only matching frozen specifications. Never read new catalog prices into old sheets.
+    for line in snapshot["lines"]:
+        key = line["key"]
+        audit = prior.get("priceAudit", {}).get(key)
+        if audit and fields.get(key) == line["fields"]:
+            factor = snapshot.get("productDiscountFactors", {}).get(key, audit["factor"])
+            adjust_frozen_audit(audit, factor, {})
+            snapshot.setdefault("priceAudit", {})[key] = audit
+    return snapshot
+
+
 def review_quote_sheet(qid, snapshot, round_, version, date, status):
     lines = []
     for line in snapshot["lines"]:
@@ -1050,7 +1083,8 @@ def review_quote_sheet(qid, snapshot, round_, version, date, status):
             "key": line["key"], "name": line["name"], "quantity": float(fields["quantity"]), "unit": fields["unit"],
             "specification": " × ".join(dimensions) if all(dimensions) else fields.get("model", ""),
             "unitPriceCents": line["unitPriceCents"], "amountCents": amount, "note": fields.get("quoteRemark") or "",
-            **({"productKind": "accessory"} if fields.get("kind") == "accessory" else {}),
+            "productKind": fields.get("kind"),
+            "discountable": fields.get("kind") != "accessory" or bool(fields.get("accessoryDiscountable")),
         })
     freight = snapshot.get("freightCents", 0)
     return {
@@ -1059,6 +1093,7 @@ def review_quote_sheet(qid, snapshot, round_, version, date, status):
         "freightCents": freight, "productFreightCents": snapshot.get("productFreightCents", {}),
         "productDiscountFactors": snapshot.get("productDiscountFactors", {}),
         "discountFactor": snapshot.get("discountFactor"),
+        "priceAudit": snapshot.get("priceAudit", {}),
         "lines": lines, "amountCents": freight + sum(line["amountCents"] for line in lines),
     }
 
@@ -1072,11 +1107,12 @@ def generate_revision_quote_sheet(db, qid, data):
     expected = revision_sheet_source(doc, review["round"])
     need(data == expected, "报价已更新，请刷新后重新生成报价单。", 409)
     need(review["ready"], "请先保存修改并核对选型及拟报单价。", 409)
-    sheet = review_quote_sheet(qid, revision_snapshot(db, doc), review["round"], review["version"], now(), "revision-preview")
+    sheet = review_quote_sheet(qid, revision_with_audit(db, doc), review["round"], review["version"], now(), "revision-preview")
     generation_id = str(uuid.uuid4())
     header = json.loads(quote["header"])
     header["revisionQuoteGenerated"] = {**expected, "id": generation_id}
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+    sheet["reviewSource"] = expected
     return {"sheet": sheet, "generationId": generation_id}
 
 
@@ -1089,8 +1125,12 @@ def previous_review_quote_sheet(db, qid):
            ORDER BY round DESC LIMIT 1""", (qid, review["round"]),
     ).fetchone() if review else None
     need(prior, "暂无上一轮送审报价单。", 404)
-    return review_quote_sheet(qid, json.loads(prior["submitted_snapshot"]), prior["round"], prior["version"],
-                              prior["submitted_at"], "review-history")
+    sheet = review_quote_sheet(qid, json.loads(prior["submitted_snapshot"]), prior["round"], prior["version"],
+                               prior["submitted_at"], "review-history")
+    doc = documents(db, qid)
+    if not doc["review"]["changed"] and not review["submitted_at"] and doc["ownerId"] == db.owner:
+        sheet["reviewSource"] = revision_sheet_source(doc, review["round"])
+    return sheet
 
 
 def own_quote_review_states(db):
@@ -1277,7 +1317,7 @@ def resubmit_quote_review(db, qid, data):
             checked_fields(line["fields"], {file["id"] for file in line["files"]}, True)
     db.execute(
         "UPDATE quote_review_rounds SET submitted_at=?,submitted_snapshot=? WHERE quote_id=? AND round=?",
-        (now(), encoded(revision_snapshot(db, doc)), qid, review["round"]),
+        (now(), encoded(revision_with_audit(db, doc)), qid, review["round"]),
     )
     return documents(db, qid)
 
@@ -1381,6 +1421,11 @@ def submit_sales_review(db, qid, data):
     }
     header["draftQuoteOutput"] = {"revision": 0, "edits": {}, **settings, "productDiscountFactors": product_discounts}
     snapshot = review_snapshot({**updated, "draftQuoteOutput": header["draftQuoteOutput"]})
+    snapshot["priceAudit"] = result["priceAudit"]
+    for key, audit in result["priceAudit"].items():
+        prices = settings.get("edits", {}).get(key, {}).get("componentPrices", {})
+        if prices:
+            adjust_frozen_audit(audit, audit["factor"], prices)
     header["salesApprovalFlow"] = True
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     encoded_snapshot = encoded(snapshot)
@@ -2030,14 +2075,42 @@ def save_quote_freight(db, qid, data):
     return save_quote_pricing(db, qid, data, legacy=True)
 
 
+def apply_output_discounts(pricing, lines, changes):
+    # Materialize the affected series first so other products retain their own rate.
+    factors = dict(pricing.get("productDiscountFactors", {}))
+    series_rates = dict(pricing.get("seriesDiscountFactors", {}))
+    affected = set()
+    for line in lines:
+        if line["key"] in changes:
+            series = pricing_series(line["fields"])
+            need(series != "ACCESSORY" or line["fields"].get("accessoryDiscountable"), "该附件不参与折扣。")
+            affected.add(series)
+            if series in quick_quote.AE_FACE_SERIES:
+                affected.update(quick_quote.AE_FACE_SERIES)
+    for line in lines:
+        series = pricing_series(line["fields"])
+        if series in affected:
+            factor = changes.get(line["key"], saved_product_discount(pricing, line["key"], series))
+            if factor is not None:
+                factors[line["key"]] = factor
+    for series in affected:
+        series_rates.pop(series, None)
+    pricing["productDiscountFactors"] = factors
+    pricing["seriesDiscountFactors"] = series_rates
+
+
 def save_quote_output(db, qid, data):
     quote = record(db, qid)
     header = json.loads(quote["header"])
     version_id = data.get("versionId")
     edits = data.get("edits")
     need(isinstance(edits, list), "报价单明细格式无效。")
+    source = data.get("reviewSource")
     nature = data.get("orderNature")
-    need(nature in ("INTERNAL", "EXTERNAL"), "请选择内部或外部。")
+    if source is None:
+        need(nature in ("INTERNAL", "EXTERNAL"), "请选择内部或外部。")
+    if source is not None or "projectFreightCents" in data:
+        need(version_id is None and quote["owner"] == db.owner, "仅报价负责人可修改当前稿。", 403)
     if version_id is None:
         doc = documents(db, qid)
         require_review_editable(doc.get("review"))
@@ -2055,16 +2128,27 @@ def save_quote_output(db, qid, data):
     previous = existing.get("revision", 0)
     need(type(data.get("revision")) is int and data["revision"] == previous,
          "报价单已被更新，请返回详情后重新生成。", 409)
+    if source is not None:
+        review = doc.get("review")
+        need(review and review["status"] == "revision" and source == revision_sheet_source(doc, review["round"]),
+             "当前修改稿已变化，请刷新后重新核价。", 409)
     changes = dict(existing.get("edits", {}))
+    discounts = {}
     if edits:
         for line in doc["lines"]:
-            quote_bom.guard_price(line["fields"])
+            fields = line["fields"]
+            # The prior submitted unit is available for negotiated revisions of legacy models.
+            # No new BOM price is calculated. Resubmission still requires full selection checks.
+            legacy = (source and line.get("unitPriceCents") is not None and not fields.get("series")
+                      and not fields.get("materialBom") and not fields.get("bomEnabled") and quote_bom.ae(fields))
+            if not legacy:
+                quote_bom.guard_price(fields)
             if line["fields"].get("kind") != "accessory":
                 quick_quote.check_catalog_sales(db, COMPANY, line["fields"])
         lines = {line["key"]: line for line in doc["lines"]}
         keys = set()
         for edit in edits:
-            need(isinstance(edit, dict) and set(edit) <= {"key", "revision", "unitPriceCents", "note", "componentPrices"}, "报价单明细格式无效。")
+            need(isinstance(edit, dict) and set(edit) <= {"key", "revision", "unitPriceCents", "note", "componentPrices", "discountFactor"}, "报价单明细格式无效。")
             key = uid(edit.get("key"))
             line = lines.get(key)
             need(line and key not in keys and type(edit.get("revision")) is int and edit["revision"] == line["revision"],
@@ -2075,6 +2159,10 @@ def save_quote_output(db, qid, data):
                 price = edit["unitPriceCents"]
                 need(type(price) is int and 0 <= price <= 100_000_000_000, "请填写有效的折后单价。")
                 row["unitPriceCents"] = price
+            if "discountFactor" in edit:
+                factor = edit["discountFactor"]
+                need("unitPriceCents" in edit and type(factor) in (int, float) and 0 <= factor <= 1, "产品折扣无效。")
+                discounts[key] = factor
             if "componentPrices" in edit:
                 prices = edit["componentPrices"]
                 need("unitPriceCents" in edit and isinstance(prices, dict) and len(prices) <= 301,
@@ -2092,7 +2180,38 @@ def save_quote_output(db, qid, data):
             if row:
                 changes[key] = row
 
-    updated = {**existing, "revision": previous + 1, "orderNature": nature, "edits": changes}
+    updated = {**existing, "revision": previous + 1, "edits": changes}
+    if source is None:
+        updated["orderNature"] = nature
+    if discounts:
+        apply_output_discounts(updated, doc["lines"], discounts)
+    if "projectFreightCents" in data:
+        cents = quote_flow.checked_freight_cents(data["projectFreightCents"])
+        need(not cents or quote_flow.allocate_project_freight(cents, doc["lines"]), "请先填写产品数量。")
+        need(data.get("freightLines") == [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]],
+             "产品明细已变化，请刷新后重新分摊运费。", 409)
+        updated.pop("freightCents", None)
+        updated.pop("productFreightCents", None)
+        updated["projectFreightCents"] = cents
+    if source is not None:
+        audits = revision_with_audit(db, doc).get("priceAudit", {})
+        for edit in edits:
+            line = lines[edit["key"]]
+            need(set(edit) == {"key", "revision", "unitPriceCents", "discountFactor"}, "请仅调整产品折扣和运费。")
+            rate = edit["discountFactor"]
+            base = line.get("unitPriceCents")
+            need(base is not None, "请先核对当前报价单价。")
+            audit = audits.get(line["key"])
+            if audit and quick_quote.component_unit_cents(audit, {}) == base:
+                adjust_frozen_audit(audit, rate, {})
+                expected = quick_quote.component_unit_cents(audit, {})
+            else:
+                expected = int((Decimal(base) * Decimal(str(rate))).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+            need(edit["unitPriceCents"] == expected, "报价已变化，请重新核对折扣。", 409)
+            fields = {**line["fields"], "reviewUnitPriceCents": edit["unitPriceCents"]}
+            db.execute("UPDATE lines SET fields=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
+                       (encoded(fields), now(), qid, line["key"]))
+        header.pop("revisionQuoteGenerated", None)
     if version_id is None:
         header["draftQuoteOutput"] = updated
         if doc.get("draftQuoteGenerated"):
@@ -2320,6 +2439,8 @@ def save_official_quote(db, quote, snapshot, number, at):
         {key: line.get(key) for key in ("key", "fields", "files", "revisionLabel")}
         for line in snapshot["lines"]
     ]}
+    if snapshot.get("priceAudit"):
+        frozen["priceAudit"] = snapshot["priceAudit"]
     db.execute("UPDATE quote_versions SET snapshot=? WHERE id=?", (encoded(frozen), stored["id"]))
     nature = header.get("draftQuoteOutput", {}).get("orderNature")
     if nature:
