@@ -1,6 +1,7 @@
 // python -B tests/customer_stage2_fixture.py --assembly
 // Add --missing-rules to test an empty technical catalogue and recovery by saving a draft.
 // Add --door-lock for the approved MS813, MS821, linkage and price fixtures.
+// Optional A4 preview: NODO_TEST_MODEL_ROOT, NODO_TEST_MODEL_ASSET (stem) and NODO_TEST_VIEWER.
 // NODO_PLAYWRIGHT and NODO_BROWSER select local tools. Keep optional NODO_SHOTS outside the checkout.
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -112,7 +113,24 @@ async function run() {
   const hinge = assembly.getByRole("list", { name: "标配清单" }).locator("li").filter({ hasText: "AE 箱铰链配件" });
   const add = button(assembly, "添加附件");
   const picker = dialog("添加附件");
-  const candidate = picker.locator(".assembly-options button").filter({ hasText: box });
+  const choice = popup => popup.locator(".assembly-options button[aria-pressed]").filter({ hasText: box });
+  const candidate = choice(picker);
+  const withModel = Boolean(process.env.NODO_TEST_MODEL_ASSET);
+  const meshes = [];
+  let inspecting = false;
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (!/^\/api\/price-library\/asset\/[^/]+\/mesh$/.test(url.pathname)) return;
+    if (!inspecting) errors.push("Mesh requested outside a model preview");
+    meshes.push(url);
+  });
+  function checkParts(groups) {
+    for (const part of Object.values(groups || {}).flat()) {
+      for (const key of ["imageUrl", "image2x", "meshUrl", "previewKind", "modelCode", "customModel", "asset"]) {
+        assert(!Object.hasOwn(part, key), "Unexpected preview metadata in quote: " + key);
+      }
+    }
+  }
   const cabinet = page.locator('.sel-specs [data-spec="cabinetMaterial"] [role="combobox"]');
   const materials = [
     { value: "cold_rolled", label: "冷轧板", code: 9200, total: 2050 },
@@ -144,6 +162,69 @@ async function run() {
     assert.equal(fields.mountMaterial, "galvanized");
     assert.equal(fields.sheetStock.mount.category, "galvanized");
   }
+  async function preview(popup, action) {
+    const row = popup.locator(".assembly-options li").filter({ hasText: box });
+    const thumb = row.locator(":scope > button.assembly-thumb");
+    const inspect = row.locator(":scope > button.assembly-inspect");
+    const trigger = action === "thumb" ? thumb : inspect;
+    const narrow = page.viewportSize().width === 390;
+    const params = new URL(page.url()).searchParams;
+    const checkAsset = (url, kind) => {
+      assert(url, "Missing " + kind + " request");
+      assert.equal(url.origin, origin);
+      assert.equal(url.pathname, "/api/price-library/asset/accessory-rate-9101/" + kind);
+      assert.equal(url.searchParams.get("quote"), params.get("rid"));
+      assert.equal(url.searchParams.get("line"), params.get("line"));
+      assert(url.searchParams.get("assemblyPreview"));
+    };
+    await inspect.waitFor();
+    assert.equal(await row.locator(":scope > button[aria-pressed]").count(), 1);
+    assert.equal(await inspect.innerText(), "查看预览");
+    const source = await thumb.locator("img").evaluate(async img => { await img.decode(); return img.currentSrc; });
+    checkAsset(new URL(source), "thumbnail");
+    const fits = target => target.evaluate(el => el.scrollWidth <= el.clientWidth + 1
+      && el.getBoundingClientRect().left >= -1 && el.getBoundingClientRect().right <= innerWidth + 1);
+    if (narrow) {
+      assert(await fits(popup) && await fits(row));
+      // The unfiltered eight-area accordion scrolls even with a single matching part.
+      const offset = await popup.locator(".assembly-areas").evaluate(el => { el.scrollTop = 12; return el.scrollTop; });
+      assert(offset > 0);
+    }
+    const state = () => popup.evaluate(el => ({
+      search: el.querySelector('input[type="search"]').value,
+      scroll: el.querySelector(".assembly-areas").scrollTop,
+      selected: el.querySelector(".assembly-options button[aria-pressed]").getAttribute("aria-pressed"),
+      quantity: el.querySelector(".assembly-pick-quantity input")?.value,
+      disabled: el.querySelector('button[type="submit"]').disabled,
+    }));
+    await trigger.hover();
+    const before = await state();
+    const model = page.locator('.assembly-model-dialog[role="dialog"]');
+    inspecting = true;
+    if (action === "thumb") await trigger.click();
+    else await trigger.press("Enter");
+    await model.locator("canvas:visible").first().waitFor();
+    checkAsset(meshes.at(-1), "mesh");
+    assert(await fits(model));
+    await button(model, "复位视角").click();
+    if (narrow || action === "inspect") {
+      await shot((popup === picker ? "attached" : "standalone") + (narrow ? "-mobile" : "") + "-model", model);
+    }
+    await button(model, "全屏查看").click();
+    await button(model, "退出全屏").waitFor();
+    if (action === "thumb") {
+      await button(model, "退出全屏").click();
+      await button(model, "关闭模型预览").click();
+    } else {
+      await page.keyboard.press("Escape");
+      await button(model, "全屏查看").waitFor();
+      await page.keyboard.press("Escape");
+    }
+    await model.waitFor({ state: "hidden" });
+    inspecting = false;
+    await trigger.and(page.locator(":focus")).waitFor();
+    assert.deepEqual(await state(), before, "Preview must preserve the picker and its inputs");
+  }
   async function checkAreas(popup) {
     const areas = popup.getByRole("group", { name: "已适配的附件" });
     for (const name of ["外门板", "顶板", "底板", "围板", "背板", "安装板", "内门组件", "底座"]) {
@@ -152,7 +233,13 @@ async function run() {
     await shot(popup === picker ? "attached-areas" : "separate-areas", popup);
     await areas.getByRole("button", { name: /^外门板/ }).click();
     await popup.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
-    await areas.locator(".assembly-options button").filter({ hasText: box }).waitFor();
+    await choice(areas).waitFor();
+    assert.equal(await areas.locator(".assembly-options button[aria-pressed]").count(), 1);
+    if (withModel) await preview(popup, "thumb");
+    else {
+      await areas.locator(".assembly-thumb").filter({ hasText: "暂无预览" }).waitFor();
+      assert.equal(await areas.locator(".assembly-inspect").count(), 0);
+    }
   }
   async function addBox() {
     await add.click();
@@ -253,6 +340,7 @@ async function run() {
         button(page, "保存选型").click(),
       ]);
       assert(response.ok(), "Save returned " + response.status());
+      checkParts(response.request().postDataJSON().fields.catalogParts);
       if (hasPrice) await page.getByRole("tab", { name: "选型配置", exact: true, selected: true }).waitFor();
       return (await read())[0];
     };
@@ -326,7 +414,6 @@ async function run() {
     await shot("standard");
     await add.click();
     await checkAreas(picker);
-    assert.equal(await picker.locator(".assembly-options button").count(), 1);
     assert.doesNotMatch(await picker.innerText(), /未匹配附件|铰链配件|手工录入|单独报价/);
     const search = picker.getByRole("searchbox", { name: "查找附件" });
     await search.fill("未匹配");
@@ -338,6 +425,21 @@ async function run() {
     assert.equal(await candidate.getAttribute("aria-pressed"), "true", "Attached picker keeps the current part selected");
     assert(await amount.isVisible());
     assert(await button(picker, "加入选配").isEnabled());
+    if (withModel) {
+      await amount.fill("2");
+      await page.route("**/asset/accessory-rate-9101/mesh?*", route => route.fulfill({ status: 409 }), { times: 1 });
+      inspecting = true;
+      await picker.locator(".assembly-inspect").click();
+      const rematch = page.waitForResponse(line + "/assembly-preview");
+      await button(page.locator(".assembly-model-dialog"), "重新匹配").click();
+      assert((await rematch).ok());
+      await candidate.waitFor();
+      inspecting = false;
+      assert.equal(await search.inputValue(), "JN-ATT-011");
+      assert.equal(await amount.inputValue(), "2");
+      assert.equal(await candidate.getAttribute("aria-pressed"), "true");
+      await preview(picker, "inspect");
+    }
     await amount.fill("0");
     await button(picker, "加入选配").click();
     await picker.getByRole("alert").waitFor();
@@ -380,6 +482,7 @@ async function run() {
     await shot("two-units", assembly);
     assert.equal(parts((await read())[0]).length, 0, "Preview does not save");
     const row = await saved();
+    checkParts(row.fields.catalogParts);
     assert.deepEqual(parts(row).map(item => [item.id, item.perUnit]), [["accessory-rate-9101", 2]]);
     await historical(false);
     await page.reload();
@@ -536,7 +639,15 @@ async function run() {
         await chooseCabinet(material);
         await amounts(hinge, 6, 12);
         await amounts(selected, 2, 4);
+        // A PUT response can precede clearing the local draft. Reload only once
+        // the picker has rendered and matched the new saved revision.
+        const prior = (await read())[0].revision;
+        const matched = page.waitForResponse(r => r.url() === line + "/assembly-preview"
+          && r.request().postDataJSON().revision > prior);
         recorded = await saved();
+        const response = await matched;
+        assert(response.ok());
+        assert.equal(response.request().postDataJSON().revision, recorded.revision);
       }
       assert.equal(recorded.status, "draft");
       checkCabinet(recorded.fields, material);
@@ -663,7 +774,7 @@ async function run() {
     await door("双开门");
     await amounts(hinge, 6, 12);
     assert.equal(await selected.getByRole("alert").count(), 0);
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 390, height: withModel ? 720 : 844 });
     await button(page, "逐项选型").click();
     await amounts(hinge, 6, 12);
     await amounts(selected, 2, 4);
@@ -673,6 +784,10 @@ async function run() {
     await add.click();
     await candidate.waitFor();
     assert(await picker.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth));
+    if (withModel) {
+      assert(await candidate.isDisabled());
+      await preview(picker, "thumb");
+    }
     await shot("mobile");
     await page.keyboard.press("Escape");
     await picker.waitFor({ state: "hidden" });
@@ -686,16 +801,26 @@ async function run() {
     assert.equal(await optional.count(), 0);
     assert(await add.isEnabled());
     await shot("empty-after-remove", assembly);
+    const standalone = dialog("添加独立附件");
+    if (withModel) {
+      await page.setViewportSize({ width: 390, height: 720 });
+      await button(page, "逐项选型").click();
+      await button(assembly, "添加独立附件").click();
+      await preview(standalone, "inspect");
+      await button(standalone, "取消").click();
+      await standalone.waitFor({ state: "hidden" });
+      await page.setViewportSize({ width: 1536, height: 970 });
+      await amounts(hinge, 6, 12);
+    }
     await input("quantity").fill("3");
     await input("quantity").press("Tab");
     await amounts(hinge, 6, 18);
     const independent = assembly.locator(".assembly-independent");
     assert.equal(await independent.innerText(), "添加独立附件");
     await button(assembly, "添加独立附件").click();
-    const standalone = dialog("添加独立附件");
     await checkAreas(standalone);
     assert.doesNotMatch(await standalone.innerText(), /未匹配附件|铰链配件|手工录入/);
-    const optionButton = standalone.locator(".assembly-options button").filter({ hasText: box });
+    const optionButton = choice(standalone);
     const count = standalone.getByRole("textbox", { name: /独立数量/ });
     const addSeparate = button(standalone, "添加独立附件");
     assert(await addSeparate.isDisabled());
@@ -703,6 +828,7 @@ async function run() {
     assert.equal(await optionButton.getAttribute("aria-pressed"), "true");
     assert(await addSeparate.isEnabled());
     await count.fill("7");
+    if (withModel) await preview(standalone, "inspect");
     await optionButton.click();
     assert.equal(await optionButton.getAttribute("aria-pressed"), "false");
     await count.waitFor({ state: "hidden" });
@@ -715,11 +841,14 @@ async function run() {
     assert(await addSeparate.isEnabled());
     await count.fill("4");
     await shot("standalone", standalone);
+    const submitted = page.waitForRequest(r => r.url() === quote + "/lines" && r.method() === "POST");
     await addSeparate.click();
+    checkParts((await submitted).postDataJSON().selectionFields.catalogParts);
     await standalone.waitFor({ state: "hidden" });
     const lines = await read();
     assert.equal(lines.length, 2);
     const separate = lines.find(item => item.fields.kind === "accessory");
+    checkParts(separate.fields.catalogParts);
     const enclosure = lines.find(item => item.fields.kind === "cabinet");
     assert.equal(separate.fields.quantity, "4");
     assert.equal(enclosure.fields.quantity, "3", "Pending cabinet edits persist when adding a separate accessory");
@@ -739,6 +868,7 @@ async function run() {
     assert.equal((await standalonePrice.json()).result.total, 3050, "3 cabinets and 4 separate accessories once");
     await shot("standalone-priced");
     assert.deepEqual(errors, []);
+    if (withModel) console.log("PASS attached and standalone A4 previews, scoped assets, on-demand mesh, modal state and mobile");
     console.log("Assembly passed: AE standards, eligibility, deduplication, save/reload, pricing, history, legacy sheets, conflicts, retry, mobile, removal, standalone.");
   } catch (error) {
     await shot("failure").catch(() => {});

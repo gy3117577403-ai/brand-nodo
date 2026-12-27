@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Box, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
 import { assetUrl, modelStatus, viewerUrl, type PriceRecord } from "./price-library-api";
 import { lockOrientation } from "./lock-catalog-view";
+import { catalogMesh } from "./catalog-preview";
+import type { CabinetMesh } from "./engineering-board-geometry";
 
-type Mesh = { parts: unknown[] };
+type Mesh = CabinetMesh & { trialView?: "top" };
+class StaleModel extends Error {}
+
+function orientation(mesh: Mesh) {
+  return mesh.trialView === "top" ? { view: "top" as const } : lockOrientation(mesh);
+}
 type ActiveViewer = {
   update(mesh: Mesh, open: boolean, paused: boolean, reset: number, options: {
     catalogPreview: true; orientation?: { view: "top" };
@@ -57,10 +64,14 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
 
 // Directory details already read the mesh to derive dimensions. Use those same
 // parts for the preview, keeping the existing item viewer's lazy path intact.
-export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabel, viewportRef, poster, traveling = false }: {
+export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabel, viewportRef, poster, traveling = false,
+  record, controls, onRematch }: {
   name: string;
   meshUrl: string | null;
   mesh?: Mesh;
+  record?: PriceRecord;
+  controls?: (reset: () => void, ready: boolean) => ReactNode;
+  onRematch?: () => void;
   emptyLabel: string;
   viewportRef?: Ref<HTMLDivElement>;
   poster?: string;
@@ -69,8 +80,8 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<{ viewer: ActiveViewer; mesh: Mesh; reset: number } | null>(null);
   const [retry, setRetry] = useState(0);
-  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: Boolean(url) });
-  const covering = Boolean(poster && (traveling || state.busy || state.error || !url));
+  const [state, setState] = useState<{ busy: boolean; error?: string; stale?: boolean }>({ busy: Boolean(url) });
+  const covering = Boolean(poster && !state.stale && (traveling || state.busy || state.error || !url));
 
   useEffect(() => {
     if (!url || !host.current) return;
@@ -79,9 +90,12 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
     setState({ busy: true });
     async function mount() {
       try {
-        const [runtime, mesh] = await Promise.all([
+        const [runtime, original] = await Promise.all([
           loadViewer(),
           suppliedMesh ?? fetch(assetUrl(url!), { signal: request.signal }).then(async (response) => {
+            if (record && (response.status === 409 || response.status === 403)) {
+              throw new StaleModel(response.status === 409 ? "附件模型已更新。" : "当前预览已失效。");
+            }
             if (!response.ok) throw new Error("此版三维网格暂不可读取。");
             const data: Mesh = await response.json();
             if (!Array.isArray(data.parts) || !data.parts.length) throw new Error("三维网格无可显示的零件。");
@@ -89,13 +103,15 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
           }),
         ]);
         if (request.signal.aborted) return;
+        const mesh = record && !suppliedMesh ? catalogMesh(original, record) : original;
         const viewer = runtime.mount(element);
         live.current = { viewer, mesh, reset: 0 };
-        viewer.update(mesh, false, false, 0, { catalogPreview: true, orientation: lockOrientation(mesh) });
+        viewer.update(mesh, false, false, 0, { catalogPreview: true, orientation: orientation(mesh) });
         setState({ busy: false });
       } catch (error) {
         if (!request.signal.aborted) {
-          setState({ busy: false, error: error instanceof Error ? error.message : "三维模型暂不可用。" });
+          setState({ busy: false, stale: error instanceof StaleModel,
+            error: error instanceof Error ? error.message : "三维模型暂不可用。" });
         }
       }
     }
@@ -105,7 +121,14 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
       live.current?.viewer.dispose();
       live.current = null;
     };
-  }, [url, retry, suppliedMesh]);
+  }, [url, retry, suppliedMesh, record]);
+
+  const ready = !traveling && !state.busy && !state.error;
+  function reset() {
+    const model = live.current;
+    if (model) model.viewer.update(model.mesh, false, false, ++model.reset,
+      { catalogPreview: true, orientation: orientation(model.mesh) });
+  }
 
   return <div className="price-model-block">
     <div className="price-viewport" ref={viewportRef} aria-label={name + " 三维视口"}>
@@ -115,22 +138,20 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
         <div className="price-viewport-host" ref={host} data-covered={covering || undefined} />
         {state.busy && <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined}
           role="status">正在加载三维模型</div>}
-        {state.error && <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined} role="alert">
+        {state.error && <div className="price-viewport-overlay" data-over-poster={covering || undefined} role="alert">
           <span>{state.error}</span>
-          <Button size="sm" variant="secondary" onClick={() => setRetry(value => value + 1)}>重试</Button>
+          {state.stale && onRematch
+            ? <Button type="button" size="sm" variant="secondary" onClick={onRematch}>重新匹配</Button>
+            : <Button type="button" size="sm" variant="secondary" onClick={() => setRetry(value => value + 1)}>重试</Button>}
         </div>}
       </> : <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined}>
         <Box size={28} aria-hidden="true" />
         <span>{emptyLabel}</span>
       </div>}
     </div>
-    {url && <div className="price-viewport-actions">
+    {url && (controls ? controls(reset, ready) : <div className="price-viewport-actions">
       <span>拖动旋转 · 滚轮缩放</span>
-      <Button size="sm" variant="secondary" disabled={traveling || state.busy || Boolean(state.error)} onClick={() => {
-        const model = live.current;
-        if (model) model.viewer.update(model.mesh, false, false, ++model.reset,
-          { catalogPreview: true, orientation: lockOrientation(model.mesh) });
-      }}><RotateCcw size={14} aria-hidden="true" />复位视角</Button>
-    </div>}
+      <Button type="button" size="sm" variant="secondary" disabled={!ready} onClick={reset}><RotateCcw size={14} aria-hidden="true" />复位视角</Button>
+    </div>)}
   </div>;
 }

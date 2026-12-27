@@ -1,6 +1,6 @@
 import { upload } from "./work-progress";
 import type { SalesDraft } from "./quote-intake-store";
-import type { ModelKind, PricePart, QuoteParts } from "./price-library-api";
+import type { ModelKind, PricePart, PriceRecord, QuoteParts } from "./price-library-api";
 
 export interface Original {
   id: string;
@@ -217,7 +217,8 @@ export type AssemblyRow = Pick<PricePart, "id" | "code" | "name" | "unit" | "per
   specification?: string;
   modelVersion?: number; ruleVersion?: number; priceVersion?: number;
 };
-export type AssemblyItem = Omit<PricePart, "note"> & {
+export type AssemblyItem = Omit<PricePart, "note"> & Partial<Pick<PriceRecord,
+  "meshUrl" | "imageUrl" | "image2x" | "previewKind" | "modelCode" | "customModel">> & {
   kind: ModelKind; fixed: boolean; standalone?: boolean; hasSalesPrice?: boolean; hasBusinessPrice?: boolean;
 };
 export type AssemblyPreview = {

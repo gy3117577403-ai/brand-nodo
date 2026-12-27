@@ -175,6 +175,7 @@ def run():
         wb.init(database)
         password = secrets.token_urlsafe(24)
         env = dict(os.environ, NODO_FIXTURE_PASSWORD=password)
+        price_assets = price_viewer = None
         with closing(wb.connect(database)) as db, db:
             _, actors = seed(db, password)
             if any(flag in sys.argv for flag in ("--folder", "--roles", "--products", "--viewer", "--dimensions")):
@@ -182,8 +183,10 @@ def run():
             if "--roles" in sys.argv:
                 seed_costing_inbox(db, actors, password, env["NODO_DRAWING_FOLDER"])
             if "--assembly" in sys.argv:
-                from quote_assembly_fixture import seed_sales_assembly
+                from quote_assembly_fixture import preview_assets, seed_sales_assembly
                 seed_sales_assembly(db, Path(temp), with_rules="--missing-rules" not in sys.argv)
+                if "--missing-rules" not in sys.argv and "--door-lock" not in sys.argv:
+                    price_assets, price_viewer = preview_assets(db)
             elif "--folder" in sys.argv:
                 # This flow confirms a saved AE configuration after testing drawing recovery.
                 from test_sales_assembly import seed_assembly
@@ -203,7 +206,8 @@ def run():
         service.origins = {service.office_origin}
         service.login_attempts = wb.accounts.LoginAttempts()
         service.auth_slots = wb.BoundedSemaphore(4)
-        service.price_assets = service.price_covers = service.price_viewer = None
+        service.price_assets, service.price_viewer = price_assets, price_viewer
+        service.price_covers = None
         service.cad_exchange = service.cad_drawing_root = None
         thread = threading.Thread(target=service.serve_forever, daemon=True)
         thread.start()
