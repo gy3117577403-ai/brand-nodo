@@ -8,7 +8,7 @@ module.exports = async function startQuoteFromSelection(page) {
     await tabs.getByRole("tab").allTextContents(),
     ["选型配置", "报价", "成本", "数据日志"]
   );
-  assert.equal(await tabs.getByRole("tab", { name: "数据核对" }).count(), 0);
+  assert.equal(await tabs.getByRole("tab", { name: "调价" }).count(), 0);
   const configuration = page.locator("#sales-workspace-config");
   const details = page.getByRole("tablist", { name: "底部明细页签" });
   assert.equal(await details.count(), 0);
@@ -47,7 +47,7 @@ module.exports = async function startQuoteFromSelection(page) {
   await checkTabs();
   assert.equal(await pane.locator(".sel-field-problem").count(), 0);
   const progress = page.locator("#sales-output-progress");
-  await progress.getByRole("button", { name: "数据核对", exact: true }).click();
+  await progress.getByRole("button", { name: "调价", exact: true }).click();
   await details.waitFor();
   assert.deepEqual(await details.getByRole("tab").allTextContents(), ["报价明细", "整单成本"]);
   assert.equal(await details.getByRole("tab", { selected: true }).innerText(), "报价明细");

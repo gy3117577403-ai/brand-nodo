@@ -207,7 +207,7 @@ test("报价整单选型后先核对数据，生成报价单后待提交审核�
     selection: { lines: statuses.map((status, i) => ({ key: "L" + i, status })) } }] });
   assert.equal(home.getSalesTodoSummary({ ...seed, todoTasks: quoteItems(["confirmed", "draft"]) }).groups.all.length, 0);
   const [checking] = quoteItems(["confirmed", "confirmed"]);
-  assert.equal(checking.label, "待数据核对");
+  assert.equal(checking.label, "待调价");
   assert.equal(checking.activity, "selection");
   const [ready] = tasks({ quotes: [{ ...quote, selection: {
     lines: ["L0", "L1"].map(key => ({ key, status: "confirmed", revision: 1 })),

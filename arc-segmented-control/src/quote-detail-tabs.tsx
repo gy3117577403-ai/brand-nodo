@@ -262,10 +262,11 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
   const priceGroups = lines.map((line, index) => {
     if (salesDetail) {
       const { specification } = quoteSpecification(line);
+      const pendingCost = <span className="quote-cost-state">{salesDetail.costStatus ?? "—"}</span>;
       const cells = [index + 1, line.name, line.series || line.type || null,
         specification || null, line.quantity ?? null,
-        line.costUnit == null ? salesDetail.costStatus : money(line.costUnit),
-        line.costTotal == null ? salesDetail.costStatus : money(line.costTotal), money(line.unitPrice), money(line.amount),
+        line.costUnit == null ? pendingCost : money(line.costUnit),
+        line.costTotal == null ? pendingCost : money(line.costTotal), money(line.unitPrice), money(line.amount),
         salesDetail.renderFactor?.(line) ?? line.discountFactor ?? 1];
       return { ...products[index], sections: [{ rows: [{ id: line.id, cells }] }] };
     }
@@ -325,12 +326,12 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
       </TabsList>
       <TabsContent value="quote">
         {salesDetail && <div className="quote-terms">
-          <span>柜体尺寸按宽 × 高 × 深（mm）显示。明细报价不含运费，整单合计含运费。</span>
+          <span>尺寸按宽 × 高 × 深（mm）显示。明细不含运费，整单合计含运费。</span>
           {lines.some(line => line.costUnit == null || line.costTotal == null) && <span>{
             salesDetail.costStatus === "待计算" ? "尚未计算报价。成本需要单独核算。" :
             salesDetail.costStatus === "待重算" ? "报价已修改，请重新计算。" :
             salesDetail.costStatus === "未记录" ? "当前版本未记录完整成本。" :
-            "销售报价不含成本核算。缺少的成本可在「整单成本」中核对。"
+            "成本请在「整单成本」中核对。"
           }</span>}
         </div>}
         {salesDetail?.actions}

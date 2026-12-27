@@ -26,7 +26,7 @@ async function run() {
   const rail = () => page.locator("#sales-record .sel-product-rail");
   const card = key => rail().locator('button[data-product-key="' + key + '"]');
   const more = key => card(key).locator("..").locator(".quote-product-more");
-  const inline = () => rail().getByRole("form", { name: "重命名产品" }).locator("input");
+  const inline = () => page.locator(".sel-form-title").getByRole("form", { name: "重命名产品" }).locator("input");
   const detail = () => page.locator(".sel-form-title .quote-product-name");
   const thickness = () => page.locator('.sel-specs [data-spec="thickness"] input:visible');
   const title = () => page.locator("#sales-record-line");
@@ -95,8 +95,8 @@ async function run() {
     await page.locator("#sales-workspace-config-tab").waitFor();
     const details = page.getByRole("tablist", { name: "底部明细页签" });
     assert.equal(await details.count(), 0);
-    assert.equal(await page.getByRole("tab", { name: "数据核对" }).count(), 0);
-    assert.equal(await page.locator("#sales-output-progress").getByRole("button", { name: "数据核对" }).count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "调价" }).count(), 0);
+    assert.equal(await page.locator("#sales-output-progress").getByRole("button", { name: "调价" }).count(), 0);
     const rid = new URL(page.url()).searchParams.get("rid");
     assert(rid);
     quote = origin + "/api/selection/quotes/" + rid;
@@ -105,7 +105,7 @@ async function run() {
     await rail().locator("[data-product-key]").nth(2).waitFor({ timeout: 30000 });
     const [a, b, c] = await read();
     await selected(a.key, a.name);
-    await page.locator("#sales-output-progress").getByRole("button", { name: "数据核对" }).click();
+    await page.locator("#sales-output-progress").getByRole("button", { name: "调价" }).click();
     for (const name of ["整单成本", "报价明细"]) {
       await page.getByRole("tab", { name, exact: true }).click();
       const header = page.getByRole("tabpanel", { name, exact: true }).locator(".quote-detail-table thead");
@@ -123,7 +123,7 @@ async function run() {
 
     await card(a.key).locator("strong").dblclick();
     await inline().fill("未保存的名称");
-    await detail().click();
+    assert.equal(await rail().locator("input").count(), 0);
     const right = page.locator(".sel-form-title .quote-product-entry input");
     assert.equal(await right.inputValue(), "未保存的名称");
     await right.fill("右侧改名草稿");
@@ -137,7 +137,7 @@ async function run() {
     await card(a.key).press("F2");
     await inline().fill("   ");
     await inline().press("Enter");
-    await rail().getByRole("alert").waitFor();
+    await page.locator(".sel-form-title").getByRole("alert").waitFor();
     const renamed = "一号柜 · 配电单元";
     await inline().fill(renamed);
     await act("rename", a.key, () => inline().press("Enter"));
@@ -155,6 +155,8 @@ async function run() {
     await inline().fill(second);
     await act("rename", b.key, () => inline().press("Enter"));
     await card(b.key).locator("strong").filter({ hasText: second }).waitFor();
+    await selected(b.key, second);
+    await card(a.key).click();
     await selected(a.key, renamed);
     await open(b.key);
     const copied = await act("copy", b.key, () => menuItem("复制产品").click());

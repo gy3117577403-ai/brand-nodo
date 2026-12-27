@@ -6,7 +6,7 @@ const approvedQuoteExample = {
   drawing: { file: "AE-202-B1.pdf", revision: "B1" }, updated: "2026-12-03T10:42:00"
 };
 
-const salesQuoteSteps = ["选型", "数据核对", "报价单", "审核", "报价中", "合同", "订单"];
+const salesQuoteSteps = ["选型", "调价", "报价单", "审核", "报价中", "合同", "订单"];
 const salesDayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
 
 function isEmptySalesDraft(quote) {
@@ -258,12 +258,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     selection: {
       label: "待选型", taskTitle: "报价选型", group: "mine", tone: "amber",
       processor: salesperson, amountLabel: "对客报价",
-      next: "核对原图、柜体规格和选配，保存选型后进入数据核对。"
+      next: "核对原图、柜体规格和选配，保存选型后进入调价。"
     },
     costing: {
       label: "待核算", taskTitle: "报价核算", group: "internal", tone: "blue",
       processor: salesperson, amountLabel: "拟报价（含税）",
-      next: "在「数据核对」页签核对折扣和运费，再计算报价。"
+      next: "在「调价」页核对折扣和运费，再计算报价。"
     },
     approval: {
       label: "待批准", taskTitle: "报价审批进度", group: "internal", tone: "blue",
@@ -366,18 +366,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   const recordStage = recordPage.querySelector("#sales-record-stage");
   const recordLine = recordPage.querySelector("#sales-record-line");
   const discuss = recordPage.querySelector("#sales-output-discuss");
-  const infoMenu = recordPage.querySelector("#quote-info-menu");
+  const quoteInfo = recordPage.querySelector(".quote-info");
   const stepActions = recordPage.querySelector(".quote-step-actions");
   const stepSummary = stepActions.querySelector(".quote-step-summary");
-  document.addEventListener("click", event => {
-    if (infoMenu.open && (!infoMenu.contains(event.target) || event.target.closest("button"))) infoMenu.open = false;
-  });
-  infoMenu.addEventListener("keydown", event => {
-    if (event.key === "Escape") {
-      infoMenu.open = false;
-      infoMenu.querySelector("summary").focus();
-    }
-  });
   const outputBar = recordPage.querySelector("#sales-output-bar");
   const outputGenerate = recordPage.querySelector("#sales-output-generate");
   const outputPreviousReview = recordPage.querySelector("#sales-output-previous-review");
@@ -549,7 +540,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     if (step === 6) return { label: "已转订单", tone: "teal" };
     if (step === 5) return { label: "已生成合同", tone: "teal" };
     if (step === 2) return { label: "待核对报价单", tone: "violet" };
-    if (step === 1) return { label: "待数据核对", tone: "blue" };
+    if (step === 1) return { label: "待调价", tone: "blue" };
     if (quote.stage === "selection") return { label: "草稿", tone: "gray" };
     if (quote.stage === "approval") return { label: "审核中", tone: "violet" };
     if (quote.stage === "approved") return { label: quote.approved?.approvalRequired === false ? "已定稿待发出" : stages.approved.label, tone: "teal" };
@@ -1598,7 +1589,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       reviewDetailsButton.setAttribute("aria-expanded", String(detailsOpen));
     }
     outputBar.hidden = !outputQuote;
-    infoMenu.parentElement.hidden = outputBar.hidden;
+    quoteInfo.hidden = outputBar.hidden;
     const preview = !outputDocument.hidden;
     renderQuoteProgress(outputQuote);
     const deleteReason = draftDeletionReason(outputQuote);
@@ -2848,7 +2839,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     outputPrecheck?.abort();
     outputPrecheck = undefined;
     outputQuote = null;
-    infoMenu.open = false;
     outputError = "";
     outputSheet = undefined;
     outputEditors = [];

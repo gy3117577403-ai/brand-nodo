@@ -87,7 +87,7 @@ function getQuoteTask(quote, currentOwner) {
   const documentType = "报价";
   const quoteAction = flow.current === 6 ? "已转订单" : flow.current === 5 ? "已生成合同"
     : sent ? "已发出" : quote.stage === "approved" ? "待发出" : quote.stage === "revision" ? "待修改"
-    : flow.current === 2 ? "待核对报价单" : flow.current === 1 ? "待数据核对"
+    : flow.current === 2 ? "待核对报价单" : flow.current === 1 ? "待调价"
     : isEmptySalesDraft(quote) ? "待添加产品" : quote.stage === "costing" ? "待核算" : "待" + flow.steps[flow.current];
   const directlyFinalized = quote.approved?.approvalRequired === false;
   const quoteUrl = salesRecordUrl(quote);
@@ -103,7 +103,7 @@ function getQuoteTask(quote, currentOwner) {
     : quote.stage === "approved" ? (directlyFinalized ? "已定稿待发出" : "已批准待发出") : quoteAction;
   const notes = {
     selection: quote.intake ? "核对需求明细、数量和原图，确认选型。" : "核对柜体规格和原图，确认选型。",
-    costing: "在「数据核对」页签核对折扣和运费，再计算报价。",
+    costing: "在「调价」页核对折扣和运费，再计算报价。",
     approval: review ? "核对本版报价，批准或退回修改。" : "等待销售主管审核报价。",
     revision: returnReason || "核对退回意见，修改后重新提交审核。",
     approved: "核对 " + quote.version + " 报价和" + (quote.drawing?.revision ? " " + quote.drawing.revision + " " : "") + "原图。发送后在原报价登记发出。",
@@ -200,7 +200,7 @@ function quoteLineTasks(quote, currentOwner) {
     const lastConfirmation = selected.map(line => line.updated).filter(Boolean).sort().at(-1);
     const task = getQuoteTask(quote, currentOwner);
     if (step === 1) return [{ ...task, activity: "selection", waitingSince: lastConfirmation ?? task.waitingSince,
-      label: "待数据核对", next: "核对产品、折扣和项目运费，计算报价后查看报价单。" }];
+      label: "待调价", next: "核对产品、折扣和项目运费，计算报价后查看报价单。" }];
     return [{ ...task, activity: "approval", approvalStep: "submit",
       waitingSince: quote.selection?.draftQuoteGenerated?.at ?? lastConfirmation,
       label: "待提交审核", next: "核对报价单后提交销售主管审核。" }];

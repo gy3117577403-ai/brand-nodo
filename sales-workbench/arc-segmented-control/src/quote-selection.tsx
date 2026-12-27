@@ -561,7 +561,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       pendingRevision: reprice.state?.pending,
       inspectStep: showReceipt && inspecting ? (checkingData ? reprice.show ? 2 : 1 : 0) : pastStep,
       revisionNote: reprice.state && checkingData && inspecting ? reprice.state.version +
-        (reprice.state.pending ? " · 审核中" : reprice.needsGeneration ? " · 待重新生成" : reprice.show ? " · 待送审" : " · 数据核对") : undefined,
+        (reprice.state.pending ? " · 审核中" : reprice.needsGeneration ? " · 待重新生成" : reprice.show ? " · 待送审" : " · 调价") : undefined,
       revisionSheet: reprice.state && inspecting && checkingData ? Boolean(reprice.sheet && !reprice.needsGeneration) : undefined,
       // The step replaces the side tab. Preview is available before saving, calculation still validates every line.
       canCheck: !addProductOpen && !renaming && doc.lines.length > 0,
@@ -774,7 +774,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     return [key, { key, series: group?.series, fixed, value, factor, valid, changed: !fixed && lineRates[key] !== undefined && factor !== saved }];
   }));
   const pendingLines = [...rates.values()].filter(row => row.changed);
-  const pricingConfirmation = revising ? "「保存折扣和运费」" : "「计算报价」";
+  const pricingConfirmation = revising ? "「保存折扣和运费」" : "「保存并计算」";
   const pricingIssue = pendingLines.length || pendingFreight || pendingDiscounts.length
     ? "请使用" + pricingConfirmation + "保存折扣和项目总运费。" : "";
   const merchandiseTotal = currentCalculation && quoteLines
@@ -922,14 +922,14 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     }
     if (currentCalculation && !calculationStale &&
       (checked.total !== currentCalculation.result.total || JSON.stringify(checked.lines) !== JSON.stringify(currentCalculation.result.lines))) {
-      throw new Error("报价明细已变化，请返回数据核对，重新计算报价。");
+      throw new Error("报价明细已变化，请返回调价，重新计算报价。");
     }
     const rows = new Map(checked.lines.map(row => [row.id, row]));
     const lines = await Promise.all(calculationLines.map(async item => {
       const row = rows.get(item.key);
       const quantity = Number(row?.quantity);
       if (!row?.unit || !Number.isSafeInteger(quantity) || quantity <= 0 || typeof row.amount !== "number") {
-        throw new Error(item.name + "的核算明细不完整，请在数据核对页重新计算报价。");
+        throw new Error(item.name + "的核算明细不完整，请在调价页重新计算报价。");
       }
       const override = quoteOutput?.edits[item.key];
       const amountCents = override?.unitPriceCents === undefined ? Math.round(row.amount * 100) : override.unitPriceCents * quantity;
@@ -1328,7 +1328,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     if (!doc || busy || !revising) return;
     if (Object.values(edits).some(item => item.calculated) && (!currentCalculation || calculationStale)) {
       setWorkspaceTab("pricing");
-      setError("报价数据已修改，请在数据核对页重新计算后保存。");
+      setError("报价数据已修改，请在调价页重新计算后保存。");
       return;
     }
     const original = doc;
@@ -1401,7 +1401,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   function store(status: "draft" | "confirmed", afterSave?: () => void) {
     if (revising && buffer?.calculated && (!currentCalculation || calculationStale)) {
       setWorkspaceTab("pricing");
-      setError("报价数据已修改，请在数据核对页重新计算后保存。");
+      setError("报价数据已修改，请在调价页重新计算后保存。");
       return;
     }
     if (revising && unitPriceCents === undefined) {
@@ -1652,8 +1652,9 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         setCalculationError("");
       }} />
   );
+  const checkTotal = pendingLines.length || pendingDiscounts.length ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal;
   const right = (
-    <section className="sel-form-pane" aria-label={checkingData ? "数据核对" : "逐项选型"}>
+    <section className="sel-form-pane" aria-label={checkingData ? "调价" : "逐项选型"}>
       <Tabs className="sel-workspace-tabs" value={workspaceTab} onValueChange={openWorkspaceTab}>
         {!checkingData && <TabsList aria-label="报价单明细">
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
@@ -1756,7 +1757,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
           onChange={locked || busy || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
         {revising && <div className="sel-save-actions">
           <Button type="button" size="sm" variant="primary" disabled={busy || calculating}
-            onClick={() => openWorkspaceTab("pricing")}>进入数据核对</Button>
+            onClick={() => openWorkspaceTab("pricing")}>进入调价</Button>
         </div>}
         {!locked && !revising && !approved && <div className="sel-save-actions">
           <Button type="button" size="sm" variant="secondary" disabled={productBusy}
@@ -1798,10 +1799,11 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
               <small>本单包含 AE 箱，暂不计算整单报价。</small>
               <Button type="button" size="sm" variant="secondary" onClick={()=>setWorkspaceTab("configuration")}>返回选型配置</Button>
             </section>:<>
+            <div className="quote-check-panel">
             <div className="quote-check-fields">
               <div className="quote-pricing-settings">
                 {seriesDiscounts.length > 0 && <section className="quote-product-discount" aria-label="折扣系数">
-                  <h3>系列折扣系数</h3><small className="sel-muted">1 不打折，0.9 打九折。运费不打折。</small>
+                  <h3>系列折扣系数</h3>
                   {seriesDiscounts.map(group => <QuoteDiscountCard key={group.series} label={group.label}
                     factorLabel={pendingLines.some(row => row.series === group.series)
                       ? "明细已单独调整" : discountLabel(group.value)}
@@ -1816,11 +1818,12 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
                       setDiscountEdits(previous => ({ ...previous, [group.series]: value }));
                       setCalculationError("");
                     }} />)}
+                  <small className="sel-muted">0.9 为九折，1 为原价。运费不打折。</small>
                 </section>}
                 {freightInput}
               </div>
               <div className="quote-check-product">
-                {doc.lines.length > 1 && <Select label="核对产品" value={line.key} disabled={busy || calculating}
+                {doc.lines.length > 1 && <Select label="当前产品" value={line.key} disabled={busy || calculating}
                   onValueChange={choose} options={doc.lines.map(item => ({
                     value: item.key, label: item.number + " · " + item.name,
                   }))} />}
@@ -1840,13 +1843,17 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
                     <div><small>{productFreight ? "本产品小计（含运费）" : "本产品小计"}</small>
                       <strong className="tabular">{pendingFreight ? "运费待核算" : calculationAmount(productSubtotal)}</strong></div>
                   </div>
-                  <PriceBreakdown label="固定报价" rows={fixedPricing} formatAmount={formatAmount}/>
-                  <PriceBreakdown label="折扣面价" rows={productPriceRows(quoteResult?.discounted, true)} formatAmount={formatAmount}/>
+                  {quoteResult && <PriceBreakdown label="固定报价" rows={fixedPricing} formatAmount={formatAmount}/>}
+                  {quoteResult && <PriceBreakdown label="折扣面价" rows={productPriceRows(quoteResult.discounted, true)} formatAmount={formatAmount}/>}
                 </section>}
               </div>
             </div>
             {!awaitingReview && <>
             {!pricingReadOnly && <div className="quote-pricing-actions">
+              <div className="quote-check-total">
+                <span>{pendingLines.length || pendingDiscounts.length || pendingFreight ? "预计合计" : "整单合计"}（含运费）</span>
+                <strong className="tabular">{checkTotal === undefined ? "待计算" : formatAmount(checkTotal)}</strong>
+              </div>
               <Button type="button" size="sm" variant="secondary" disabled={busy || calculating}
                 onClick={() => openWorkspaceTab("configuration")}>返回选型</Button>
               <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={readOnly || busy || calculating}
@@ -1856,7 +1863,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
                   else void submitCalculation(!revising || Boolean(pricingIssue));
                 }}>
                 {calculating ? "计算中…" : revising ? pricingIssue ? Object.keys(edits).length ? "保存产品修改" : "保存折扣和运费" : "重新计算报价"
-                  : readyToPreview ? "核对报价单" : currentCalculation || generated ? "重新计算报价" : "计算报价"}
+                  : readyToPreview ? "核对报价单" : "保存并计算"}
               </Button>
               {needsProductBreakdown ? <span role="status">重新核算后显示各产品的报价明细</span>
                 : calculationStale && <span role="status">数据已修改，待重新核算</span>}
@@ -1870,6 +1877,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
               }}>查看第 {issueProduct.number} 项选型</Button>}
             </div>}
             </>}
+            </div>
             </>}
           </section>}
           <TabsContent value="cost" className="sales-quote-side-panel">
@@ -1966,7 +1974,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     const hint = pastStep === 3 ? "本版审核已完成，发出与客户反馈记录请查看「报价中」。"
       : pastStep === 4 ? "当前报价已进入合同或订单阶段，以下为跟进记录。"
       : reprice.state?.sheet ? reprice.state.version + (reprice.state.pending ? " 已提交审核。" :
-      reprice.state.reason ? " 已退回，请进入数据核对修改并重新生成报价单。" : " 已生成，请进入数据核对查看并提交新版。")
+      reprice.state.reason ? " 已退回，请进入调价页修改并重新生成报价单。" : " 已生成，请进入调价页查看并提交新版。")
       : ordered ? "交期、生产及发货进度以销售订单为准。"
       : approved?.contractId ? "合同审核、签章和转订单在合同中办理。"
       : !approved ? "本轮报价已提交，审核期间只读。退回后可按意见修改并重新送审。"
@@ -2015,7 +2023,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         dimensions:{width:f.width,height:f.height,depth:f.depth}}}
       items={previewLine.items??modelKinds.flatMap(kind=>f.catalogParts?.[kind]??[])}/>}
     <section className="sel-page arc-workbench-theme" aria-label="报价选型" data-backup={recovery.state}>
-      <h1 className="sr-only" tabIndex={-1} data-stage-focus>{checkingData ? "数据核对" : "报价选型"} · {doc.code}</h1>
+      <h1 className="sr-only" tabIndex={-1} data-stage-focus>{checkingData ? "调价" : "报价选型"} · {doc.code}</h1>
       <div>
         <QuoteFeedback recovery={recovery} product={line.key} reconnect={() => recovery.ref.current?.wake()} />
         {doc.bid && <details className="sel-card">
@@ -2260,11 +2268,11 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         actions: pendingLines.length > 0 && <div className="quote-line-actions">
           <span role="status">{pendingLines.some(r => !r.valid) ? "折扣系数须在 0 到 1 之间" : "折扣已修改，待保存"}</span>
           <button type="button" className="button" disabled={busy || calculating} onClick={() => setLineRates({})}>撤销明细修改</button>
-          <button type="button" className="button primary" disabled={busy || calculating || pendingLines.some(r => !r.valid)}
-            onClick={() => void submitCalculation(true)}>保存并计算</button>
+          {revising && <button type="button" className="button primary" disabled={busy || calculating || pendingLines.some(r => !r.valid)}
+            onClick={() => void submitCalculation(true)}>保存并计算</button>}
         </div>,
       }}
-      total={pendingLines.length || pendingDiscounts.length ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal}
+      total={checkTotal}
       accessories={detailAccessories} />}
   </>;
 }
