@@ -298,6 +298,7 @@ export interface NewQuoteProduct {
 }
 export type ProductAction = { key: string } & (
   | { action: "copy"; fields: Specs }
+  | { action: "rename"; name: string }
   | { action: "delete" }
   | { action: "move"; index: number }
 );

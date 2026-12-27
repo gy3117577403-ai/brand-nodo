@@ -1547,6 +1547,13 @@ def change_product(db, qid, data):
         if index == target:
             return doc
         keys.insert(target, keys.pop(index))
+    elif action == "rename":
+        name = string(data.get("name"), 450)
+        need(name, "请填写产品名称。")
+        if name == line["name"]:
+            return doc
+        db.execute("""UPDATE lines SET seed=json_set(seed,'$.name',?),revision=revision+1,updated=?
+                      WHERE quote_id=? AND id=?""", (name, now(), qid, key))
     else:
         raise Problem(400, "产品操作无效。")
     for number, lid in enumerate(keys, 1):

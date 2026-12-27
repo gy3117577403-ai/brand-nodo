@@ -31,6 +31,16 @@ class QuoteProductTests(unittest.TestCase):
             self.doc = wb.change_product(self.db, QUOTE, payload)
         return self.doc["lines"]
 
+    def test_rename_other_product(self):
+        first, second = self.doc["lines"][:2]
+        lines = self.change("rename", KEYS[1], name="控制箱 02")
+        self.assertEqual(lines[0], first)
+        self.assertEqual(lines[1]["name"], "控制箱 02")
+        self.assertEqual(lines[1]["revision"], second["revision"] + 1)
+        self.assertEqual(lines[1]["fields"], second["fields"])
+        with self.assertRaises(wb.Problem):
+            self.change("rename", KEYS[1], name=" ")
+
     def test_copy_current_selection_drawings_and_reorder(self):
         original = self.doc["lines"][0]
         fid = original["files"][0]["id"]
