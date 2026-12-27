@@ -17,6 +17,7 @@ import zipfile
 
 import ae_lockcuts
 import ae_panels
+import ae_sheet_bridge
 import cad_runtime
 import price_library
 import engineering_cabinet as cabinet
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS engineering_drawing_files(
 """
 LIMIT = 96 * 1024 * 1024
 CATEGORIES = {"assembly", "formed", "flat", "weld", "schedule", "bom"}
+A3_BOOK = "四张工程图合订本"
 DOWNLOADS = {"bundle": ("图纸包", "cabinet-drawings.zip"), "step": ("整柜三维", "model.step"),
              "bom": ("零件清单", "bom.csv"), "holes": ("孔位表", "hole-coordinates.csv")}
 EXTRA = {"assembly.step":"装配三维 · 核对版", "engineering.xlsx":"工程 BOM",
@@ -355,6 +357,51 @@ def verify_hole_records(mesh, drawings, coordinates, expected_holes):
                     raise ValueError("展开图与孔位表坐标不符")
 
 
+def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
+    """Bind the four printed sheets to their original DWG IDs, not their display order."""
+    enabled = ae_sheet_bridge.applies(payload)
+    standard, expected, hashes = {}, {}, {}
+    for entry, sheet in zip(drawings, sheets):
+        part, key = entry["part"], sheet["key"]
+        styled = entry.get("sheetStyle") == ae_sheet_bridge.STYLE
+        if styled != (enabled and part in ae_sheet_bridge.PARTS):
+            raise ValueError("标准图样式与本版工程不符")
+        if not styled:
+            continue
+        name, _, ratio = ae_sheet_bridge.SHEETS[part]
+        expected_ratio = entry.get("plotRatio")
+        if (part in standard or sheet["category"] != ae_sheet_bridge.PARTS[part]
+                or not isinstance(sheet["code"], str) or not sheet["code"].strip()
+                or expected_ratio != ratio):
+            raise ValueError("标准图重复或图号、比例无效")
+        sheet.update(name=name, paper="A3", scale=f"1:{ratio:g}")
+        hashes[key + "pdf"] = entry.get("printHash")
+        if part == "assembly":
+            hashes["sheets"] = entry.get("bookHash")
+        standard[part] = sheet
+        expected[key + "pdf"] = (f"standard/{part}.pdf", key + ".pdf", sheet["name"])
+    if enabled:
+        if standard.keys() != ae_sheet_bridge.PARTS.keys():
+            raise ValueError("本版缺少标准工程图")
+        expected["sheets"] = ("standard/sheets.pdf", "sheets.pdf", A3_BOOK)
+    listed = {k: v for k, v in paths.items() if k == "sheets" or k.endswith("pdf")}
+    if listed != {k: v[0] for k, v in expected.items()}:
+        raise ValueError("标准图 PDF 清单与图纸不符")
+    if not enabled:
+        return
+    packaged = [name for name in bundle.namelist() if name.startswith("standard/") and name.endswith(".pdf")]
+    if sorted(packaged) != sorted(listed.values()):
+        raise ValueError("图包内标准图 PDF 清单不符")
+    for key, (path, asset, label) in expected.items():
+        body = file_bytes(output, path)
+        if (not body.startswith(b"%PDF-") or not body.rstrip().endswith(b"%%EOF")
+                or digest(body) != hashes[key]
+                or bundle.getinfo(path).file_size != len(body) or bundle.read(path) != body):
+            raise ValueError("标准图 PDF 与图包不符")
+        files[asset] = (label + ".pdf", body)
+    sheets[:] = [standard[part] for part in ae_sheet_bridge.PARTS] + [s for s in sheets if "paper" not in s]
+
+
 def collect(db, task_id, revision, workspace, job, folder, status, payload):
     archived = cabinet.mesh_bytes(db, task_id, revision, workspace=workspace)
     if digest(archived) != job["model_hash"] or status["sourceHash"] != job["model_hash"]:
@@ -403,6 +450,7 @@ def collect(db, task_id, revision, workspace, job, folder, status, payload):
     with zipfile.ZipFile(io.BytesIO(files["bundle.zip"][1])) as bundle:
         if bundle.testzip() is not None:
             raise ValueError("图包文件校验失败")
+        _archive_pdfs(output, bundle, paths, proof["drawings"], sheets, files, payload)
         if status.get("delivery"):
             delivery = json.loads(bundle.read("09-review/revision.json"))
             if (delivery["hash"] != job["model_hash"] or delivery["revision"] != payload["parameters"]["revision"]
@@ -505,8 +553,12 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
                            "cut": f"{url}/{key}.dxf" if sheet["category"] == "flat" else None})
             if sheet["category"] in {"assembly", "weld"} and sheet.get("hasHiddenLines"):
                 sheets[-1]["hiddenPreview"] = f"{url}/{key}-hidden.svg"
+            if sheet.get("paper") == "A3":
+                sheets[-1]["pdf"] = f"{url}/{key}.pdf"
         downloads = [{"name": label, "url": f"{url}/{key}.{path.rsplit('.', 1)[1]}"}
                      for key, (label, path) in DOWNLOADS.items()]
+        if any("pdf" in sheet for sheet in sheets):
+            downloads.append({"name": A3_BOOK, "url": f"{url}/sheets.pdf"})
     delivery = None
     if job and job["state"]=="ready":
         info = db.execute("SELECT content FROM engineering_drawing_files WHERE token=? AND asset='revision.json'",
@@ -579,7 +631,8 @@ def download_name(project, revision, asset, stored_name):
 
 
 def artifact(db, task_id, revision, workspace, payload, root, exchange, asset):
-    need(asset == "cost.xlsx" or asset in EXTRA or re.fullmatch(r"(?:e[1-9]\d{0,3}|basis_\d{2}|d[1-9]\d{0,3})\.(?:svg|dwg)|d[1-9]\d{0,3}(?:-hidden\.svg|\.dxf)"
+    need(asset in ("cost.xlsx", "sheets.pdf") or asset in EXTRA or re.fullmatch(
+                      r"(?:e[1-9]\d{0,3}|basis_\d{2}|d[1-9]\d{0,3})\.(?:svg|dwg)|d[1-9]\d{0,3}(?:-hidden\.svg|\.dxf|\.pdf)"
                       r"|bundle\.zip|step\.step|(?:bom|holes)\.csv", asset),
          "图纸地址无效。", 404)
     if asset.startswith("basis_"):

@@ -168,6 +168,7 @@ def render_hidden_preview(work, files):
     """Render from the DWG round trip. Leave the archived CAD layer switched off."""
     import ezdxf
     from build import render_svg
+    from ae_sheet_bridge import STYLE
 
     result = json.loads((work / "result.json").read_bytes())
     for index, item in enumerate(result["drawings"], start=1):
@@ -182,10 +183,14 @@ def render_hidden_preview(work, files):
         count = sum(e.dxf.layer == LAYER for e in doc.modelspace())
         if not layer.is_off() or count != sum(item["oppositeEdges"].values()):
             raise ValueError("六视图隐藏线图层回读不符")
-        layer.on()
-        with TemporaryDirectory(dir=work) as folder:
-            source = Path(folder) / "visible.dxf"
-            doc.saveas(source)
-            relative = f"preview/{part}-hidden.svg"
-            render_svg(source, work / relative)
+        relative = f"preview/{part}-hidden.svg"
+        if item.get("sheetStyle") == STYLE:
+            # The drawing and its through-hole layer share a fixed A3 viewport.
+            (work / relative).write_bytes((work / "standard" / f"{part}-hidden.svg").read_bytes())
+        else:
+            layer.on()
+            with TemporaryDirectory(dir=work) as folder:
+                source = Path(folder) / "visible.dxf"
+                doc.saveas(source)
+                render_svg(source, work / relative)
         files[key + "h"] = relative

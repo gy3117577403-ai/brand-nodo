@@ -344,6 +344,7 @@ def documents(db, qid):
         for current, prior in zip(snapshot["lines"], previous.get("lines", [])):
             if "originalFileId" not in prior:
                 current.pop("originalFileId", None)
+        previous.pop("priceAudit", None)
         changed = snapshot != previous
         amount = quote_flow.review_total(lines, snapshot.get("freightCents", 0))
         doc["review"] = {
@@ -1065,6 +1066,38 @@ def revision_sheet_source(doc, round_):
     }
 
 
+def adjust_frozen_audit(audit, factor, prices):
+    def discount(cents):
+        return int((Decimal(cents) * Decimal(str(factor))).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+    changed = factor != audit["factor"]
+    audit["factor"] = factor
+    if changed or "cabinet" in prices:
+        audit["cabinetCents"] = prices.get("cabinet", audit["cabinetCents"])
+        audit["cabinetDiscountedCents"] = discount(audit["cabinetCents"])
+    for part in audit["attachments"]:
+        key = "attachment:" + part["id"]
+        if changed or key in prices:
+            amount = prices.get(key, part["amountCents"])
+            part["amountCents"] = amount
+            part["discountedCents"] = discount(amount) if part["discountable"] else amount
+
+
+def revision_with_audit(db, doc):
+    snapshot = revision_snapshot(db, doc)
+    prior = json.loads(latest_review(db, doc["id"])["previous_snapshot"])
+    fields = {line["key"]: line["fields"] for line in prior["lines"]}
+    # Carry only matching frozen specifications. Never read new catalog prices into old sheets.
+    for line in snapshot["lines"]:
+        key = line["key"]
+        audit = prior.get("priceAudit", {}).get(key)
+        if audit and fields.get(key) == line["fields"]:
+            factor = snapshot.get("productDiscountFactors", {}).get(key, audit["factor"])
+            adjust_frozen_audit(audit, factor, {})
+            snapshot.setdefault("priceAudit", {})[key] = audit
+    return snapshot
+
+
 def review_quote_sheet(qid, snapshot, round_, version, date, status):
     lines = []
     for line in snapshot["lines"]:
@@ -1076,7 +1109,8 @@ def review_quote_sheet(qid, snapshot, round_, version, date, status):
             "key": line["key"], "name": line["name"], "quantity": float(fields["quantity"]), "unit": fields["unit"],
             "specification": " × ".join(dimensions) if all(dimensions) else fields.get("model", ""),
             "unitPriceCents": line["unitPriceCents"], "amountCents": amount, "note": fields.get("quoteRemark") or "",
-            **({"productKind": "accessory"} if fields.get("kind") == "accessory" else {}),
+            "productKind": fields.get("kind"),
+            "discountable": fields.get("kind") != "accessory" or bool(fields.get("accessoryDiscountable")),
         })
     freight = snapshot.get("freightCents", 0)
     return {
@@ -1085,6 +1119,7 @@ def review_quote_sheet(qid, snapshot, round_, version, date, status):
         "freightCents": freight, "productFreightCents": snapshot.get("productFreightCents", {}),
         "productDiscountFactors": snapshot.get("productDiscountFactors", {}),
         "discountFactor": snapshot.get("discountFactor"),
+        "priceAudit": snapshot.get("priceAudit", {}),
         "lines": lines, "amountCents": freight + sum(line["amountCents"] for line in lines),
     }
 
@@ -1098,11 +1133,12 @@ def generate_revision_quote_sheet(db, qid, data):
     expected = revision_sheet_source(doc, review["round"])
     need(data == expected, "报价已更新，请刷新后重新生成报价单。", 409)
     need(review["ready"], "请先保存修改并核对选型及拟报单价。", 409)
-    sheet = review_quote_sheet(qid, revision_snapshot(db, doc), review["round"], review["version"], now(), "revision-preview")
+    sheet = review_quote_sheet(qid, revision_with_audit(db, doc), review["round"], review["version"], now(), "revision-preview")
     generation_id = str(uuid.uuid4())
     header = json.loads(quote["header"])
     header["revisionQuoteGenerated"] = {**expected, "id": generation_id}
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+    sheet["reviewSource"] = expected
     return {"sheet": sheet, "generationId": generation_id}
 
 
@@ -1115,8 +1151,12 @@ def previous_review_quote_sheet(db, qid):
            ORDER BY round DESC LIMIT 1""", (qid, review["round"]),
     ).fetchone() if review else None
     need(prior, "暂无上一轮送审报价单。", 404)
-    return review_quote_sheet(qid, json.loads(prior["submitted_snapshot"]), prior["round"], prior["version"],
-                              prior["submitted_at"], "review-history")
+    sheet = review_quote_sheet(qid, json.loads(prior["submitted_snapshot"]), prior["round"], prior["version"],
+                               prior["submitted_at"], "review-history")
+    doc = documents(db, qid)
+    if not doc["review"]["changed"] and not review["submitted_at"] and doc["ownerId"] == db.owner:
+        sheet["reviewSource"] = revision_sheet_source(doc, review["round"])
+    return sheet
 
 
 def own_quote_review_states(db):
@@ -1303,7 +1343,7 @@ def resubmit_quote_review(db, qid, data):
             checked_fields(line["fields"], {file["id"] for file in line["files"]}, True)
     db.execute(
         "UPDATE quote_review_rounds SET submitted_at=?,submitted_snapshot=? WHERE quote_id=? AND round=?",
-        (now(), encoded(revision_snapshot(db, doc)), qid, review["round"]),
+        (now(), encoded(revision_with_audit(db, doc)), qid, review["round"]),
     )
     return documents(db, qid)
 
@@ -1409,6 +1449,11 @@ def submit_sales_review(db, qid, data):
     }
     header["draftQuoteOutput"] = {"revision": 0, "edits": {}, **settings, "productDiscountFactors": product_discounts}
     snapshot = review_snapshot({**updated, "draftQuoteOutput": header["draftQuoteOutput"]})
+    snapshot["priceAudit"] = result["priceAudit"]
+    for key, audit in result["priceAudit"].items():
+        prices = settings.get("edits", {}).get(key, {}).get("componentPrices", {})
+        if prices:
+            adjust_frozen_audit(audit, audit["factor"], prices)
     header["salesApprovalFlow"] = True
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     encoded_snapshot = encoded(snapshot)
@@ -2005,6 +2050,69 @@ def preview_remark(db, qid, lid, data):
     return {"remark": quote_remarks.configuration_remark(selection_fields(db, qid, line, data.get("fields")))}
 
 
+def quote_log_state(db, qid):
+    """Only sales-facing fields belong in the quote's shared change history."""
+    row = db.execute("SELECT header FROM quotes WHERE id=? AND company=? AND owner=?",
+                     (qid, COMPANY, db.owner)).fetchone()
+    if not row:
+        return None
+    header = json.loads(row["header"])
+    pricing = header.get("draftQuoteOutput") or {}
+    state = {"项目总运费": f"{quote_flow.draft_freight_total(pricing) / 100:.2f} 元"}
+    for line in db.execute("SELECT id,seed,fields,ordinal FROM lines WHERE quote_id=? ORDER BY ordinal", (qid,)):
+        key, fields = line["id"], json.loads(line["fields"])
+        name = json.loads(line["seed"]).get("name", "") or str(line["ordinal"])
+        series = pricing_series(fields)
+        factor = saved_product_discount(pricing, key, series)
+        if series == "ACCESSORY" and not fields.get("accessoryDiscountable"):
+            factor = 1
+        edit = pricing.get("edits", {}).get(key, {})
+        unit = edit.get("unitPriceCents", fields.get("reviewUnitPriceCents"))
+        dimensions = [str(fields.get(k) or "—") for k in ("width", "depth", "height")]
+        parts = [str(p.get("name") or p.get("code") or p.get("id")) + " × " + str(p.get("perUnit", 1))
+                 for items in (fields.get("catalogParts") or {}).values() for p in items if isinstance(p, dict)]
+        parts.extend(str(p.get("name")) + " × " + str(p.get("perUnit", 1))
+                     for p in fields.get("extras") or [] if isinstance(p, dict) and p.get("name"))
+        state[key] = {
+            "产品名称": name, "序号": str(line["ordinal"]), "产品系列": fields.get("series"),
+            "规格型号": " × ".join(dimensions) if series != "ACCESSORY" else fields.get("model"),
+            "数量": fields.get("quantity"), "材质": fields.get("material"), "料厚": fields.get("thickness"),
+            "表面处理": fields.get("finish"), "色号": fields.get("color"), "门型": fields.get("frontDoor"),
+            "附件": "、".join(parts), "折扣系数": f"{factor if factor is not None else 1:g}",
+            "报价": f"{unit / 100:.2f} 元" if unit is not None else "", "报价备注": edit.get("note"),
+        }
+    return state
+
+
+def record_quote_change(db, qid, before, route):
+    after = quote_log_state(db, qid)
+    if after is None:
+        return
+    action = {"quote-generated": "生成报价单", "revision-quote-sheet": "重新生成报价单",
+              "confirm-calculation": "计算报价", "pricing": "调整报价设置", "quote-output": "修改报价单",
+              "products": "修改产品", "lines": "修改选型", "drawings": "更新图纸",
+              "files": "上传图纸", "replace": "替换图纸", "bid-tracking": "更新投标信息"}.get(route, "修改报价")
+    changed = False
+    for key in dict.fromkeys([*before, *after]):
+        old, new = before.get(key), after.get(key)
+        if old == new:
+            continue
+        changed = True
+        if key == "项目总运费":
+            quote_ledger.log(db, qid, action + " · " + key, old, new)
+        elif not old or not new:
+            quote_ledger.log(db, qid, "新增产品" if new else "删除产品",
+                             old["产品名称"] if old else "", new["产品名称"] if new else "")
+        else:
+            for label in new:
+                if old[label] != new[label]:
+                    quote_ledger.log(db, qid, f"{action} · {new['产品名称']} · {label}",
+                                     str(old[label] or ""), str(new[label] or ""))
+    if not changed and route in {"quote-generated", "revision-quote-sheet", "confirm-calculation",
+                                 "drawings", "files", "replace", "bid-tracking", "quote-output"}:
+        quote_ledger.log(db, qid, action, "", "")
+
+
 def save_quote_pricing(db, qid, data, *, legacy=False):
     quote = record(db, qid)
     need(quote["owner"] == db.owner, "只能修改本人负责的报价。", 403)
@@ -2057,6 +2165,10 @@ def save_quote_pricing(db, qid, data, *, legacy=False):
              "系列折扣系数须在 0 到 1 之间。")
         if series_changes:
             pricing["seriesDiscountFactors"] = {**previous.get("seriesDiscountFactors", {}), **series_changes}
+        line_changes = quote_flow.checked_product_discounts(data.get("lineDiscountFactors", {}), set(series_by_line))
+        if line_changes:
+            apply_output_discounts(pricing, doc["lines"], line_changes)
+        if series_changes or line_changes:
             discount_changes = {key: factor for key, series in series_by_line.items()
                                 if (factor := saved_product_discount(pricing, key, series))
                                 != saved_product_discount(previous, key, series)}
@@ -2108,14 +2220,42 @@ def save_quote_freight(db, qid, data):
     return save_quote_pricing(db, qid, data, legacy=True)
 
 
+def apply_output_discounts(pricing, lines, changes):
+    # Materialize the affected series first so other products retain their own rate.
+    factors = dict(pricing.get("productDiscountFactors", {}))
+    series_rates = dict(pricing.get("seriesDiscountFactors", {}))
+    affected = set()
+    for line in lines:
+        if line["key"] in changes:
+            series = pricing_series(line["fields"])
+            need(series != "ACCESSORY" or line["fields"].get("accessoryDiscountable"), "该附件不参与折扣。")
+            affected.add(series)
+            if series in quick_quote.AE_FACE_SERIES:
+                affected.update(quick_quote.AE_FACE_SERIES)
+    for line in lines:
+        series = pricing_series(line["fields"])
+        if series in affected:
+            factor = changes.get(line["key"], saved_product_discount(pricing, line["key"], series))
+            if factor is not None:
+                factors[line["key"]] = factor
+    for series in affected:
+        series_rates.pop(series, None)
+    pricing["productDiscountFactors"] = factors
+    pricing["seriesDiscountFactors"] = series_rates
+
+
 def save_quote_output(db, qid, data):
     quote = record(db, qid)
     header = json.loads(quote["header"])
     version_id = data.get("versionId")
     edits = data.get("edits")
     need(isinstance(edits, list), "报价单明细格式无效。")
+    source = data.get("reviewSource")
     nature = data.get("orderNature")
-    need(nature in ("INTERNAL", "EXTERNAL"), "请选择内部或外部。")
+    if source is None:
+        need(nature in ("INTERNAL", "EXTERNAL"), "请选择内部或外部。")
+    if source is not None or "projectFreightCents" in data:
+        need(version_id is None and quote["owner"] == db.owner, "仅报价负责人可修改当前稿。", 403)
     if version_id is None:
         doc = documents(db, qid)
         require_review_editable(doc.get("review"))
@@ -2133,16 +2273,27 @@ def save_quote_output(db, qid, data):
     previous = existing.get("revision", 0)
     need(type(data.get("revision")) is int and data["revision"] == previous,
          "报价单已被更新，请返回详情后重新生成。", 409)
+    if source is not None:
+        review = doc.get("review")
+        need(review and review["status"] == "revision" and source == revision_sheet_source(doc, review["round"]),
+             "当前修改稿已变化，请刷新后重新核价。", 409)
     changes = dict(existing.get("edits", {}))
+    discounts = {}
     if edits:
         for line in doc["lines"]:
-            quote_bom.guard_price(line["fields"])
+            fields = line["fields"]
+            # The prior submitted unit is available for negotiated revisions of legacy models.
+            # No new BOM price is calculated. Resubmission still requires full selection checks.
+            legacy = (source and line.get("unitPriceCents") is not None and not fields.get("series")
+                      and not fields.get("materialBom") and not fields.get("bomEnabled") and quote_bom.ae(fields))
+            if not legacy:
+                quote_bom.guard_price(fields)
             if line["fields"].get("kind") != "accessory":
                 quick_quote.check_catalog_sales(db, COMPANY, line["fields"])
         lines = {line["key"]: line for line in doc["lines"]}
         keys = set()
         for edit in edits:
-            need(isinstance(edit, dict) and set(edit) <= {"key", "revision", "unitPriceCents", "note", "componentPrices"}, "报价单明细格式无效。")
+            need(isinstance(edit, dict) and set(edit) <= {"key", "revision", "unitPriceCents", "note", "componentPrices", "discountFactor"}, "报价单明细格式无效。")
             key = uid(edit.get("key"))
             line = lines.get(key)
             need(line and key not in keys and type(edit.get("revision")) is int and edit["revision"] == line["revision"],
@@ -2153,6 +2304,10 @@ def save_quote_output(db, qid, data):
                 price = edit["unitPriceCents"]
                 need(type(price) is int and 0 <= price <= 100_000_000_000, "请填写有效的折后单价。")
                 row["unitPriceCents"] = price
+            if "discountFactor" in edit:
+                factor = edit["discountFactor"]
+                need("unitPriceCents" in edit and type(factor) in (int, float) and 0 <= factor <= 1, "产品折扣无效。")
+                discounts[key] = factor
             if "componentPrices" in edit:
                 prices = edit["componentPrices"]
                 need("unitPriceCents" in edit and isinstance(prices, dict) and len(prices) <= 301,
@@ -2170,7 +2325,38 @@ def save_quote_output(db, qid, data):
             if row:
                 changes[key] = row
 
-    updated = {**existing, "revision": previous + 1, "orderNature": nature, "edits": changes}
+    updated = {**existing, "revision": previous + 1, "edits": changes}
+    if source is None:
+        updated["orderNature"] = nature
+    if discounts:
+        apply_output_discounts(updated, doc["lines"], discounts)
+    if "projectFreightCents" in data:
+        cents = quote_flow.checked_freight_cents(data["projectFreightCents"])
+        need(not cents or quote_flow.allocate_project_freight(cents, doc["lines"]), "请先填写产品数量。")
+        need(data.get("freightLines") == [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]],
+             "产品明细已变化，请刷新后重新分摊运费。", 409)
+        updated.pop("freightCents", None)
+        updated.pop("productFreightCents", None)
+        updated["projectFreightCents"] = cents
+    if source is not None:
+        audits = revision_with_audit(db, doc).get("priceAudit", {})
+        for edit in edits:
+            line = lines[edit["key"]]
+            need(set(edit) == {"key", "revision", "unitPriceCents", "discountFactor"}, "请仅调整产品折扣和运费。")
+            rate = edit["discountFactor"]
+            base = line.get("unitPriceCents")
+            need(base is not None, "请先核对当前报价单价。")
+            audit = audits.get(line["key"])
+            if audit and quick_quote.component_unit_cents(audit, {}) == base:
+                adjust_frozen_audit(audit, rate, {})
+                expected = quick_quote.component_unit_cents(audit, {})
+            else:
+                expected = int((Decimal(base) * Decimal(str(rate))).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+            need(edit["unitPriceCents"] == expected, "报价已变化，请重新核对折扣。", 409)
+            fields = {**line["fields"], "reviewUnitPriceCents": edit["unitPriceCents"]}
+            db.execute("UPDATE lines SET fields=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
+                       (encoded(fields), now(), qid, line["key"]))
+        header.pop("revisionQuoteGenerated", None)
     if version_id is None:
         header["draftQuoteOutput"] = updated
         if doc.get("draftQuoteGenerated"):
@@ -2412,6 +2598,8 @@ def save_official_quote(db, quote, snapshot, number, at):
         {key: line.get(key) for key in ("key", "fields", "files", "revisionLabel")}
         for line in snapshot["lines"]
     ]}
+    if snapshot.get("priceAudit"):
+        frozen["priceAudit"] = snapshot["priceAudit"]
     db.execute("UPDATE quote_versions SET snapshot=? WHERE id=?", (encoded(frozen), stored["id"]))
     nature = header.get("draftQuoteOutput", {}).get("orderNature")
     if nature:
@@ -3075,6 +3263,7 @@ class Handler(BaseHTTPRequestHandler):
             selected = next((item for item in versions if item["revision"] == revision and item["state"] == "ready"), None)
             need(selected, "本版三维尚未归档。", 404)
             payload = json.loads(selected["payload"])
+            payload["drawingProject"] = project
             if not workspace:
                 quantity = packet["specs"].get("quantity")
                 if positive(quantity):
@@ -3096,7 +3285,7 @@ class Handler(BaseHTTPRequestHandler):
             filename = engineering_drawings.download_name(project, revision, asset, name)
             # Provide both a portable ASCII fallback and the original, revision-bound Chinese name.
             fallback = f"NODO_V{revision:02}_{asset}"
-            mime = "application/zip" if asset == "bundle.zip" else "application/octet-stream"
+            mime = {"zip": "application/zip", "pdf": "application/pdf"}.get(asset.rsplit(".", 1)[1], "application/octet-stream")
             return self.reply(200, body, mime, {
                 "Content-Disposition": f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}",
                 "Access-Control-Expose-Headers": "Content-Disposition",
@@ -4218,12 +4407,15 @@ class Handler(BaseHTTPRequestHandler):
                     length = int(self.headers.get("Content-Length", 0))
                     need(0 < length <= MAX_BODY, "本次原图和表单合计须小于 128 MiB。", 413)
                     body = self.rfile.read(length)
+                    log_state = None
                     line_files = len(rest) == 4 and rest[1] == "lines" and rest[3] == "files"
                     replace_drawing = len(rest) == 5 and rest[1] == "lines" and rest[3:] == ["files", "replace"]
                     importing = len(rest) == 2 and rest[1] == "import-drawing"
                     if self.command == "POST" and (importing or draft_drawings or replace_staged or not rest or line_files or replace_drawing):
                         header, parts = self.multipart(body)
                         db.execute("BEGIN IMMEDIATE")
+                        if rest and self.role == "sales":
+                            log_state = quote_log_state(db, uid(rest[0]))
                         if importing:
                             result = import_quote_drawing(db, uid(rest[0]), header, parts)
                         elif draft_drawings or replace_staged:
@@ -4246,6 +4438,11 @@ class Handler(BaseHTTPRequestHandler):
                             db.execute("BEGIN")
                         elif not calculating:
                             db.execute("BEGIN IMMEDIATE")
+                            if len(rest) >= 2 and self.role == "sales" and rest[1] in {
+                                "quote-generated", "revision-quote-sheet", "confirm-calculation", "pricing",
+                                "quote-output", "products", "lines", "bid-tracking"
+                            }:
+                                log_state = quote_log_state(db, uid(rest[0]))
                         if calculating:
                             result = calculate_quote(db, uid(rest[0]), data)
                         elif sales_pricing:
@@ -4291,6 +4488,8 @@ class Handler(BaseHTTPRequestHandler):
                             result = save_line(db, uid(rest[0]), uid(rest[2]), data)
                         else:
                             raise Problem(404, "接口不存在。")
+                    if log_state is not None:
+                        record_quote_change(db, uid(rest[0]), log_state, rest[-1] if line_files or replace_drawing else rest[1])
                     db.commit()
             if self.principal and self.role == "sales" and not customer_api:
                 sales_response(result)

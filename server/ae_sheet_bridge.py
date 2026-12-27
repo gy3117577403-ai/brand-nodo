@@ -1,0 +1,285 @@
+"""Integrate the four A3 pilot sheets into the existing CAD job and DWG checks."""
+
+from collections import Counter
+from functools import wraps
+import hashlib
+import math
+from pathlib import Path
+import sys
+from xml.etree import ElementTree
+
+
+PARTS = {"assembly": "assembly", "body_weld": "weld",
+         "door_weld": "weld", "formed_top": "formed"}
+STYLE = "AE-SINGLE-A3-01"
+
+
+# Shared by the CAD process and the archive reader. Order is also the print order.
+SHEETS = {
+    "assembly": ("总装图", "AE箱单开门", 6),
+    "body_weld": ("箱体焊接图", "箱体焊接", 6),
+    "door_weld": ("门板焊接图", "门板焊接", 8),
+    "formed_top": ("顶板零件图", "顶板", 3),
+}
+
+
+def applies(request):
+    p = request.get("parameters", {})
+    config = p.get("configuration") or {}
+    return (bool(request.get("drawingProject")) and config.get("kind") == "single"
+            and config.get("version") == 2 and config.get("templateId") == "AE-SINGLE-02"
+            and (p.get("width"), p.get("height"), p.get("depth")) == (400, 570, 250))
+
+
+def _geometry(doc, signature):
+    """Compare the native entities, including editable blocks and solid boundaries."""
+    from ezdxf import path
+    from ezdxf.disassemble import recursive_decompose
+
+    def pt(v):
+        return tuple(round(c, 5) for c in v)
+
+    rows = Counter()
+    patterns = {}
+    for e in recursive_decompose(doc.modelspace()):
+        d, kind = e.dxf, e.dxftype()
+        layer = doc.layers.get(d.layer)
+        line = layer.dxf.linetype if d.linetype.upper() == "BYLAYER" else d.linetype
+        if line not in patterns:
+            patterns[line] = pt(doc.linetypes.get(line).simplified_line_pattern())
+        if kind == "TEXT":
+            align, start, end = e.get_placement()
+            shape = (kind, d.text, d.style, doc.styles.get(d.style).dxf.font.casefold(),
+                     align.name, pt(start), pt(end) if end else None,
+                     round(d.height, 5), round(d.rotation % 360, 5) % 360)
+        elif kind == "HATCH":
+            shape = (kind, d.solid_fill, d.hatch_style,
+                     tuple(tuple(map(pt, curve.control_vertices())) for curve in path.from_hatch(e)))
+        else:
+            shape = signature(e)
+        rows[(d.layer, layer.is_off(), line.upper(), patterns[line], d.lineweight, shape)] += 1
+    return rows
+
+
+def _check_plot(doc, ratio):
+    from ezdxf import units
+    from ezdxf.lldxf.const import VSF_VIEWPORT_ZOOM_LOCKING
+
+    def equal(a, b):
+        return math.isclose(a, b, abs_tol=1e-5)
+
+    paper = doc.layout()
+    viewports = [e.dxf for e in paper.query("VIEWPORT") if e.dxf.id > 1]
+    if doc.units != units.MM or len(viewports) != 1:
+        raise ValueError("标准图必须为毫米单位且仅有一个打印视口")
+    vp = viewports[0]
+    if (not vp.flags & VSF_VIEWPORT_ZOOM_LOCKING or not equal(vp.width, 420)
+            or not equal(vp.height, 297) or not equal(vp.view_height, 297 * ratio)
+            or not vp.center.isclose((210, 148.5, 0))
+            or not vp.view_center_point.isclose((210 * ratio, 148.5 * ratio))
+            or doc.layers.get(vp.layer).dxf.plot):
+        raise ValueError("标准图 DWG 回读视口位置或比例不符")
+    for layout, scale in ((paper, 1), (doc.modelspace(), ratio)):
+        d = layout.dxf
+        if (not equal(d.paper_width, 420) or not equal(d.paper_height, 297)
+                or not equal(d.scale_denominator, scale * d.scale_numerator)
+                or d.plot_paper_units != 1 or d.plot_rotation != 0
+                or not d.plot_layout_flags & layout.PRINT_LINEWEIGHTS
+                or d.plot_layout_flags & (layout.SCALE_LINEWEIGHTS | layout.USE_STANDARD_SCALE)
+                or any((d.left_margin, d.right_margin, d.top_margin, d.bottom_margin))):
+            raise ValueError("标准图 DWG 回读图幅或打印比例不符")
+
+
+def _check_blank(work, expected, doc):
+    """Bind the new title's two native TEXT cells to this job's cut profile."""
+    import ezdxf
+    from ezdxf import bbox
+
+    blank = expected["titleBlank"]
+    axes = blank["axes"]
+    if blank["cut"] != "cuts/top.dxf" or sorted(axes) != [0, 1] or len(blank["size"]) != 2:
+        raise ValueError("顶板切割料尺寸来源不符")
+    bounds = bbox.extents(ezdxf.readfile(work / "cuts/top.dxf").modelspace())
+    if not bounds.has_data or min(bounds.size.x, bounds.size.y) <= 0:
+        raise ValueError("顶板缺少有效切割轮廓")
+    labels = doc.modelspace().query('TEXT[layer=="TITLE"]')
+    edges = doc.modelspace().query('LINE[layer=="TITLE"]')
+    checks = []
+    for key, axis, recorded in zip(("长度", "宽度"), axes, blank["size"]):
+        size = bounds.size[axis]
+        text = str(expected["attributes"][key])
+        if not math.isclose(size, recorded, abs_tol=1e-5) or not math.isclose(float(text), size, abs_tol=.005001):
+            raise ValueError("顶板图签与实际切割尺寸不符：" + key)
+        # Use the cell immediately to the right of the field name, not a
+        # matching number in the views, BOM or unrelated title fields.
+        label, = [e for e in labels if e.dxf.text == key[0]]
+        x, y, _ = label.dxf.insert
+        borders = sorted({e.dxf.start.x for e in edges
+                          if abs(e.dxf.start.x - e.dxf.end.x) < 1e-5 and e.dxf.start.x > x
+                          and min(e.dxf.start.y, e.dxf.end.y) < y < max(e.dxf.start.y, e.dxf.end.y)})
+        if len(borders) < 2 or not any(
+            e.dxf.text == text and borders[0] <= e.dxf.insert.x < e.dxf.align_point.x <= borders[1]
+            and abs(e.dxf.insert.y - y) < expected["plotRatio"] for e in labels
+        ):
+            raise ValueError("顶板图签料尺寸错位或超出格线：" + key)
+        checks.append(dict(field=key, actual=float(text), blank=size, tolerance=.005001))
+    return dict(titleBlankVerified=True, titleDimensionBasis="cut-profile",
+                titleTextFits=True, titleBlankChecks=checks)
+
+
+def _verify(work, source, returned, expected, signature):
+    import ezdxf
+
+    before, after = ezdxf.readfile(source), ezdxf.readfile(returned)
+    ratio = expected["plotRatio"]
+    _check_plot(after, ratio)
+    entities = _geometry(before, signature)
+    if not entities or entities != _geometry(after, signature):
+        raise ValueError(expected["part"] + " 标准图 DWG 回读几何、图层或标注不符")
+    if not any(layer == "VIEW" and not hidden for layer, hidden, *_ in entities):
+        raise ValueError(expected["part"] + " 标准图缺少可见实体投影")
+    frame = after.modelspace().query('LINE[layer=="FRAME"]')
+    titles = after.modelspace().query('TEXT[layer=="TITLE"]')
+    number = expected["attributes"]["图纸编号"]
+    if len(frame) < 8 or not number or not any(e.dxf.text == number for e in titles):
+        raise ValueError("标准图回读缺少图框或工程图号")
+    proof = dict(roundtripGeometryEqual=True, frameAndTitlePreserved=True, layoutVerified=True,
+                 plotRatio=ratio, entities=sum(entities.values()), sheetStyle=STYLE,
+                 attributes=expected["attributes"])
+    if expected["part"] == "formed_top":
+        proof.update(_check_blank(work, expected, after))
+    return proof
+
+
+def _preview_adapter(module, work, sheets):
+    # The engine runs build.py via runpy.run_path as a temporary __main__.
+    # Its local render_preview delegates to that module's render_svg. Reuse
+    # the engine's own caching and file hashing, without re-fitting the A3 SVG.
+    build = sys.modules["__main__"]
+    if Path(build.__file__).resolve() != Path(module.__file__).resolve().parents[1] / "build.py":
+        raise ValueError("标准图预览未进入当前 CAD 生成进程")
+    native = build.render_svg
+
+    @wraps(native)
+    def render_svg(source, out):
+        part = source.stem
+        if part not in sheets or source != work / "roundtrip" / f"{part}.dxf":
+            return native(source, out)
+        info = sheets[part]
+        if out != work / "preview" / f"{part}.svg" or info["validation"]["sheetStyle"] != STYLE:
+            raise ValueError("标准图预览与本次图纸回读不匹配")
+        data = (work / "standard" / f"{part}.svg").read_bytes()
+        if (hashlib.sha256(data).hexdigest() != info["standardPreviewHash"]
+                or b"<!DOCTYPE" in data or ElementTree.fromstring(data).tag != "{http://www.w3.org/2000/svg}svg"):
+            raise ValueError("标准图预览校验失败")
+        out.write_bytes(data)
+
+    build.render_svg = render_svg
+
+
+def adapters(work, request, scene=None):
+    """Append after native component, opening and handedness adapters."""
+    if not applies(request):
+        return {}
+    work = Path(work).resolve()
+    records = {}
+
+    def pending(part, components):
+        records[part] = components
+        return dict(part=part, category=PARTS[part])
+
+    def incremental(module):
+        class StandardSheets(module.Reuse):
+            def copy_sheet(self, ident):
+                # The legacy fingerprint omits project drawing numbers. Reuse
+                # native parts, cuts, projections and all other verified sheets.
+                if ident in PARTS:
+                    self.rebuilt_sheets.append(ident)
+                    return None
+                return super().copy_sheet(ident)
+        module.Reuse = StandardSheets
+
+    def references(module):
+        native = module.original_sheet
+        module.original_sheet = lambda p, ident, keys: None if ident in PARTS else native(p, ident, keys)
+
+    def modular(module):
+        native = module.compose
+
+        @wraps(native)
+        def compose(part, p, source, out, components, is_flat=False):
+            if not is_flat and part in ("assembly", "top"):
+                return pending("assembly" if part == "assembly" else "formed_top", components)
+            return native(part, p, source, out, components, is_flat)
+
+        module.compose = compose
+
+    def weld(module):
+        native = module.compose
+
+        @wraps(native)
+        def compose(ident, p, job, components):
+            if ident in ("door_weld", "body_weld"):
+                return pending(ident, components)
+            return native(ident, p, job, components)
+
+        module.compose = compose
+
+    def blank(module):
+        native = module.prepare
+
+        @wraps(native)
+        def prepare(p, job, manifest, reused):
+            from ae_sheet import compose
+            from ae_sheet_plot import write_plots
+            from engineering_assembly_layers import LAYER
+            import ezdxf
+
+            # Every cut has now passed the normal validator. The legacy title
+            # binder must only see sheets that actually contain CAXA attributes.
+            sheets = {entry["part"]: entry for entry in manifest if entry["part"] in PARTS}
+            if (job.resolve() != work or sheets.keys() != PARTS.keys() or records.keys() != PARTS.keys()
+                    or reused.intersection(PARTS) or not applies({**request, "parameters": p})):
+                raise ValueError("标准图样板、任务目录或零件清单不匹配")
+            native(p, job, [entry for entry in manifest if entry["part"] not in PARTS], reused)
+            # Plot once in delivery order without changing the engine's stable
+            # d1/d2/... document IDs or storing the display lists in result.json.
+            plan = {part: compose(part, p, work, records[part], request, scene) for part in PARTS}
+            write_plots(work / "standard", [data["sheet"] for data in plan.values()])
+            for part, data in plan.items():
+                entry = sheets[part]
+                if data["attributes"]["图纸编号"] != data["number"]:
+                    raise ValueError("标准图图号与图签不符")
+                preview = (work / "standard" / f"{part}.svg").read_bytes()
+                entry["printHash"] = hashlib.sha256((work / "standard" / f"{part}.pdf").read_bytes()).hexdigest()
+                if part == "assembly":
+                    entry["bookHash"] = hashlib.sha256((work / "standard/sheets.pdf").read_bytes()).hexdigest()
+                entry.update(name=data["name"], attributes=data["attributes"], sheetStyle=STYLE,
+                             plotRatio=data["ratio"], holeAnnotations=data.get("holeAnnotations", []),
+                             standardPreviewHash=hashlib.sha256(preview).hexdigest())
+                if part == "formed_top":
+                    entry["titleBlank"] = data["titleBlank"]
+                if part in ("assembly", "body_weld"):
+                    doc = ezdxf.readfile(work / "drawing" / f"{part}.dxf")
+                    count = sum(e.dxf.layer == LAYER for e in doc.modelspace())
+                    if count:
+                        if not doc.layers.get(LAYER).is_off():
+                            raise ValueError("背面孔图层必须默认关闭")
+                        entry["oppositeEdges"] = {LAYER: count}
+            _preview_adapter(module, work, sheets)
+
+        module.prepare = prepare
+
+    def drawings(module):
+        native = module.verify_roundtrip
+
+        @wraps(native)
+        def verify(source, returned, expected):
+            if expected.get("sheetStyle") == STYLE and expected["part"] in PARTS:
+                return _verify(work, source, returned, expected, module.signature)
+            return native(source, returned, expected)
+
+        module.verify_roundtrip = verify
+
+    return {"incremental": incremental, "reference_assets": references, "modular_drawing": modular,
+            "weld_drawing": weld, "drawing_blank": blank, "drawings": drawings}

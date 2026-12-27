@@ -64,3 +64,19 @@
 
 .quote-formula-value { display: grid; gap: 0.25em; }
 .quote-formula-value strong { justify-self: end; font-variant-numeric: tabular-nums; }
+
+.quote-detail-table .quote-line-rate {
+  box-sizing: border-box;
+  width: 4.5rem;
+  padding: 5px 6px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+.quote-detail-table .quote-line-rate:focus { outline: 2px solid var(--focus); }
+.quote-detail-table .quote-line-rate[aria-invalid=true] { border-color: var(--danger, #b22442); }
+.quote-line-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }

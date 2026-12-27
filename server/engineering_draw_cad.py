@@ -228,6 +228,8 @@ class CadHelpers(MetaPathFinder):
     """Only expose our pure Python helpers to the isolated CAD interpreter."""
 
     names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_hinge_cad", "engineering_structure_cad", "engineering_assembly_layers", "workspace_common",
+                       "ae_sheet", "ae_sheet_frame", "ae_sheet_dxf", "ae_sheet_views", "ae_sheet_plot",
+                       "ae_sheet_bridge", "ae_sheet_layout", "ae_sheet_marks",
                        "engineering_native", "ae_delivery", "ae_delivery_cad", "ae_delivery_step", "ae_delivery_excel", "ae_delivery_paper"})
     folder = Path(__file__).resolve().parent
 
@@ -327,6 +329,14 @@ def run(legacy, folder):
             adapters.append({"drawings": lambda module: sheet_title(module, work/"mesh.json")})
         if request.get("doorHinge") == "right":
             adapters.append(right_hand(parameters["width"]))
+        import ae_sheet_bridge
+        # The closed cabinet and the installed parts booklet must use one set
+        # of poses from this revision. Keep it out of the archived request.
+        scene = None
+        if ae_sheet_bridge.applies(request) and request.get("delivery"):
+            from ae_delivery_cad import scene_for
+            scene = scene_for(work, request)
+        adapters.append(ae_sheet_bridge.adapters(work, request, scene))
         install_adapters(engine / "src", *adapters)
         import build_cabinet
         worker.install_assets(work, parameters)
@@ -355,8 +365,12 @@ def run(legacy, folder):
         if request.get("delivery"):
             failure = "delivery"
             from ae_delivery_cad import generate
-            generate(work, request, engine, worker.oda_converter_path(), progress)
+            generate(work, request, engine, worker.oda_converter_path(), progress, scene=scene)
             result["delivery"] = True
+        if ae_sheet_bridge.applies(request):
+            from ae_sheet import package
+            failure = "archive"
+            package(work, result["files"])
         publish(status, {"state": "done", "sourceHash": request["sourceHash"], **result})
     except Exception as error:
         if failure == "build":

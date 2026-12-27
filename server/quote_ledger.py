@@ -230,7 +230,7 @@ def history(db, company, team_access, quote_id, offset):
             SELECT q.id,q.code,CAST(a.id AS TEXT) AS event_id,a.actor,a.action,
                    '' AS before_value,'' AS after_value,strftime('%Y-%m-%dT%H:%M:%SZ',a.at,'unixepoch') AS occurred
             FROM office_audit a JOIN visible q ON q.id=a.subject
-            WHERE a.action IN ('新建报价','提交报价审批','退回报价','批准报价')
+            WHERE a.action IN ('新建报价','提交报价审批','退回报价','批准报价','分配技术核算','保存核算信息','完成技术核算')
             UNION ALL
             SELECT q.id,q.code,CAST(a.id AS TEXT),a.actor,a.action,'','V'||v.number,strftime('%Y-%m-%dT%H:%M:%SZ',a.at,'unixepoch')
             FROM office_audit a JOIN quote_versions v ON v.id=a.subject JOIN visible q ON q.id=v.quote_id
@@ -243,7 +243,7 @@ def history(db, company, team_access, quote_id, offset):
         )
         SELECT events.*,COALESCE(a.name,events.actor) AS actor_name FROM events
         LEFT JOIN office_accounts a ON a.id=events.actor
-        ORDER BY julianday(occurred) DESC,event_id DESC LIMIT 51 OFFSET ?
+        ORDER BY julianday(occurred) DESC,CAST(REPLACE(event_id,'ledger-','') AS INTEGER) DESC,event_id DESC LIMIT 51 OFFSET ?
     """
     rows = db.execute(query, (company, quote_id, quote_id, *values, offset)).fetchall()
     return {"items": [{"id": row["event_id"], "code": row["code"], "actor": row["actor_name"],

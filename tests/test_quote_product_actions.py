@@ -233,6 +233,33 @@ class QuoteProductTests(unittest.TestCase):
             self.doc = wb.mark_quote_generated(self.db, QUOTE, {"lines": rows, "signature": "JA-JE", "outputRevision": 0})
         return rows
 
+    def test_output_product_discount_and_project_freight_are_saved_together(self):
+        rows = self.generate()
+        refs = versions(self.doc)
+        change = {"revision": 0, "orderNature": "EXTERNAL", "projectFreightCents": 10001,
+                  "freightLines": refs, "edits": [{**refs[0], "unitPriceCents": 12345, "discountFactor": 0.9}]}
+        with self.assertRaises(wb.Problem), self.db:
+            wb.save_quote_output(self.db, QUOTE, {**change, "freightLines": refs[:-1]})
+        with self.db:
+            saved = wb.save_quote_output(self.db, QUOTE, change)
+        self.assertEqual(saved["productFreightCents"], dict(zip(KEYS, (3334, 3334, 3333))))
+        self.assertEqual(saved["productDiscountFactors"], {KEYS[0]: 0.9})
+        with self.assertRaises(wb.Problem), self.db:
+            wb.save_quote_output(self.db, QUOTE, change)
+        with self.db:
+            wb.submit_sales_review(self.db, QUOTE, {
+                "outputRevision": saved["revision"], "lines": [{**row, **v} for row, v in zip(rows, refs)]})
+            wb.record_review_return(self.db, QUOTE, "V1", "核对运费", "主管")
+        prior = wb.previous_review_quote_sheet(self.db, QUOTE)
+        self.assertEqual(prior["priceAudit"][KEYS[0]]["factor"], 0.9)
+        self.assertEqual(prior["priceAudit"][KEYS[1]]["factor"], 0.5)
+        source = prior["reviewSource"]
+        with self.db:
+            wb.save_quote_output(self.db, QUOTE, {"revision": source["outputRevision"], "reviewSource": source,
+                "edits": [], "freightLines": source["lines"], "projectFreightCents": 0})
+        self.assertEqual(wb.previous_review_quote_sheet(self.db, QUOTE)["amountCents"], prior["amountCents"])
+        self.assertEqual(wb.documents(self.db, QUOTE)["review"]["totalCents"], prior["amountCents"] - 10001)
+
     def test_reopen_generate_submit_and_lock(self):
         rows = self.generate()
         reopened = wb.documents(self.db, QUOTE)
@@ -353,13 +380,15 @@ class QuoteProductTests(unittest.TestCase):
             self.doc = wb.submit_sales_review(self.db, QUOTE, {
                 "generatedAt": self.doc["draftQuoteGenerated"]["at"], "outputRevision": 3,
                 "lines": [{**item, **revision} for item, revision in zip(inputs, versions(self.doc))]})
-            snapshot = wb.review_snapshot(self.doc)
+            snapshot = json.loads(wb.latest_review(self.db, QUOTE)["submitted_snapshot"])
             wb.save_official_quote(self.db, wb.record(self.db, QUOTE), snapshot, 1, wb.now())
         flow = wb.quote_flow
         approval, = flow.versions(self.db, wb.COMPANY, wb.OWNER)
         version = flow.get_version(self.db, wb.COMPANY, wb.OWNER, approval["id"])
         self.assertEqual(version["amountCents"], sum(line["amountCents"] for line in version["lines"]) + 3000)
         self.assertEqual(snapshot["freightCents"], 3000)
+        self.assertEqual(version["priceAudit"], snapshot["priceAudit"])
+        self.assertNotIn("priceAudit", approval)
         self.assertEqual(snapshot["productFreightCents"], dict.fromkeys(KEYS, 1000))
 
     def test_accessories_do_not_inflate_product_count(self):
@@ -387,6 +416,32 @@ class QuoteProductTests(unittest.TestCase):
         self.assertEqual(saved["productFreightCents"], pricing["productFreightCents"])
         self.assertEqual([response["result"]["priceAudit"][key]["factor"] for key in KEYS], [0.45, 0, 0.45])
         self.assertTrue(all(line["status"] == "confirmed" for line in response["selection"]["lines"]))
+
+    def test_single_line_rate_does_not_reprice_other_cabinets(self):
+        with self.db:
+            self.doc = wb.confirm_sales_calculation(self.db, QUOTE, {
+                "lines": self.confirmation_inputs(), "pricing": {
+                    "revision": 0, "projectFreightCents": 10001, "seriesDiscountFactors": {"AE": 0.9}
+                }
+            })["selection"]
+            before = wb.quote_log_state(self.db, QUOTE)
+            result = wb.confirm_sales_calculation(self.db, QUOTE, {
+                "lines": self.confirmation_inputs(), "pricing": {
+                    "revision": 1, "lineDiscountFactors": {KEYS[1]: 0.65, KEYS[2]: 0}
+                }
+            })
+            wb.record_quote_change(self.db, QUOTE, before, "confirm-calculation")
+        audit = result["result"]["priceAudit"]
+        self.assertEqual([audit[key]["factor"] for key in KEYS], [0.9, 0.65, 0])
+        snapshot = wb.review_snapshot(result["selection"])
+        self.assertEqual(snapshot["productDiscountFactors"], dict(zip(KEYS, (0.9, 0.65, 0))))
+        self.assertEqual(sum(snapshot["productFreightCents"].values()), 10001)
+        events = wb.quote_ledger.history(self.db, wb.COMPANY, False, QUOTE, 0)["items"]
+        self.assertTrue(any(e["action"].endswith("折扣系数") and e["before"] == "0.9"
+                            and e["after"] == "0.65" for e in events))
+        for invalid in ({KEYS[0]: 1.1}, {KEYS[0]: True}, {"unrelated": 0.6}):
+            with self.assertRaises(wb.Problem), self.db:
+                wb.save_quote_pricing(self.db, QUOTE, {"revision": 2, "lineDiscountFactors": invalid})
 
     def test_unified_ae_discount_applies_to_new_and_legacy_cabinets(self):
         series = ["JA", "JE", "AE"]

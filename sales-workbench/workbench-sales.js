@@ -416,7 +416,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   const outputLines = recordPage.querySelector("#sales-output-lines");
   const outputTotal = recordPage.querySelector("#sales-output-total");
   const outputAudit = recordPage.querySelector("#sales-output-audit");
-  const auditFactorFormat = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const documentSheet = createQuoteSheet();
   let activeRecordKey = null;
   let activeReviewStatus;
@@ -841,7 +840,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         if (!disposed) {
           setDrawings(result.files, result.uploaded);
           if (result.previousDrawings) showHistory(result.previousDrawings);
-          report(previous ? "已替换图纸，旧版可从版本记录下载。" :
+          report(previous ? "已替换图纸，旧版可从数据日志下载。" :
             quote.intake ? "图纸已保存。添加产品后可在图纸窗口关联。" : "图纸已保存到当前报价。");
         }
       } catch (error) {
@@ -967,8 +966,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     addProduct.addEventListener("click", () => productEntry?.open(addProduct));
 
     const quoteKey = quote.discountScope ?? quote.intake?.requestId ?? "example-" + quote.id;
+    const disposeLog = api.mountQuoteDataLog(element.querySelector("[data-quote-log]"), quote.intake?.requestId);
     const productType = api.productDiscountType(initialSelection);
     const details = window.WorkbenchArcScope.mountQuoteDetailTabs(element.querySelector("[data-workspace-line-details]"), {
+        salesDetail: {},
       lines: emptyDraft ? [] : [{
         id: quote.id, name: quote.product || quote.subject, specification: quote.specification,
         material: initialSelection.material || quote.material,
@@ -981,6 +982,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     disposeRecord = () => {
       productEntry?.dispose();
       disposeConfig?.();
+      disposeLog();
       details.dispose();
     };
     disposeDrawing = mountWorkspaceDrawings(element, quote, addProduct, canAdd, openSavedQuote);
@@ -1572,7 +1574,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     for (const item of selectionItems) {
       const key = item.dataset.selectionAction;
       const action = selectionControls?.actions[key];
-      item.hidden = !selectionControls || (key === "reload" ? !action : inReview && (!revising || !writable));
+      item.hidden = !selectionControls || (key === "confirm" && !revising) || (key === "reload" ? !action : inReview && (!revising || !writable));
       item.disabled = !action;
       if (key === "confirm" && selectionControls?.confirmLabel) {
         item.setAttribute("aria-label", selectionControls.confirmLabel);
@@ -1626,7 +1628,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   outputReviewButton.addEventListener("click", () => {
     if (!outputDocument.hidden) {
       try {
-        if (collectQuoteOutputEdits().length) {
+        if (outputHasChanges()) {
           outputSaveStatus.textContent = "请先保存报价单修改，再提交审核。";
           outputSave.focus();
           return;
@@ -1895,60 +1897,315 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     if (returnToList) intakeOptions.onDeleted();
   });
 
-  function renderOutputAudit(sheet) {
-    if (!outputAudit) return;
-    const { headings, rows, incomplete } = window.WorkbenchArcScope.quotePriceAuditTable(sheet);
-    const table = outputAudit.querySelector("table");
-    const header = table.tHead.rows[0];
-    const body = table.tBodies[0];
-    outputAudit.querySelector("#sales-output-audit-status").hidden = !incomplete;
-    const hint = outputAudit.querySelector("#sales-output-audit-edit-hint");
-    const audits = outputEditors.map(({ line }) => sheet.priceAudit?.[line.key]).filter(Boolean);
-    hint.hidden = !audits.length;
-    hint.textContent = audits.some(audit => audit.standalone)
-      ? "按单件金额修改核价分项，系统会重新计算折后单价。"
-      : "柜体和自制件按每台金额填写。修改后会重新计算折后单价。";
-    table.style.setProperty("--audit-products", headings.length);
-    while (header.cells.length > 1) header.deleteCell(-1);
-    for (const name of headings) {
-      const title = document.createElement("th");
-      title.scope = "col";
-      title.textContent = name;
-      header.append(title);
+  function discountInput(label, saved) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.className = "sales-output-edit-control";
+    input.setAttribute("aria-label", label + " 折扣");
+    input.placeholder = "输入折扣";
+    input.title = "请输入 0 至 1 的折扣，例：0.9 为九折";
+    input.value = saved == null ? "" : String(saved);
+    return input;
+  }
+
+  function readDiscount(input) {
+    const value = input.value.trim();
+    const valid = /^(?:0(?:\.\d{0,4})?|1(?:\.0{0,4})?|\.\d{1,4})$/.test(value);
+    input.setAttribute("aria-invalid", String(!valid));
+    if (!valid) throw new Error("折扣应为 0 至 1 的数字，最多四位小数。");
+    return Number(value);
+  }
+
+  let projectFreightInput;
+
+  function allocateAuditFreight(lines, cents) {
+    // Match quote_flow.allocate_project_freight down to the last cent.
+    const cabinets = lines.filter(line => line.productKind !== "accessory");
+    const products = (cabinets.length ? cabinets : lines).filter(line => Number.isSafeInteger(line.quantity) && line.quantity > 0);
+    const count = products.reduce((sum, line) => sum + BigInt(line.quantity), 0n);
+    if (!count && cents) throw new Error("请先填写产品数量。");
+    const shares = {};
+    let remaining = cents;
+    const remainders = products.map(line => {
+      const key = line.lineId ?? line.key;
+      const value = BigInt(cents) * BigInt(line.quantity);
+      shares[key] = Number(value / count);
+      remaining -= shares[key];
+      return { key, remainder: value % count };
+    });
+    remainders.sort((a, b) => Number(b.remainder - a.remainder));
+    for (const { key } of remainders.slice(0, remaining)) shares[key]++;
+    return shares;
+  }
+
+  function freightChange() {
+    if (!projectFreightInput) return {};
+    const cents = readQuotePrice(projectFreightInput, "项目总运费");
+    if (cents === (outputSheet.freightCents ?? 0)) return {};
+    return { projectFreightCents: cents, freightLines: outputEditors.map(({ line }) => ({ key: line.key, revision: line.revision })) };
+  }
+
+  function outputHasChanges() {
+    return collectQuoteOutputEdits().length > 0 || freightChange().projectFreightCents !== undefined;
+  }
+
+  function auditInput(label, cents) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.className = "sales-output-edit-control";
+    input.setAttribute("aria-label", label);
+    input.value = (cents / 100).toFixed(2);
+    return input;
+  }
+
+  function auditEntry(list, title, value) {
+    const row = document.createElement("div");
+    const label = document.createElement("dt");
+    label.textContent = title;
+    const amount = document.createElement("dd");
+    amount.className = "tabular";
+    amount.textContent = value;
+    row.append(label, amount);
+    list.append(row);
+    return amount;
+  }
+
+  function renderAuditCosts(list, sheet) {
+    const { quoteCostLabels, quoteCostMetrics } = window.WorkbenchArcScope;
+    const money = amount => Number.isFinite(amount) ? formatAmount(amount) : "—";
+    for (const title of quoteCostLabels) {
+      const cell = auditEntry(list, title, money(sheet.costSummary?.[title]));
+      if (title === "成本总价") cell.parentElement.className = "audit-cost-total";
+      const items = sheet.costs?.filter(item => (item.category === "附件成本" ? "自制件成本" : item.category) === title);
+      if (!items?.length) continue;
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = title;
+      details.append(summary);
+      for (const item of items) {
+        const description = document.createElement("div");
+        const product = sheet.lines.find(line => (line.lineId ?? line.key) === item.lineId);
+        description.textContent = [product?.name, item.name, item.specification, item.formula,
+          item.unitPrice == null ? null : money(item.unitPrice) + (item.unit ? "/" + item.unit : ""),
+          money(item.amount), item.note].filter(Boolean).join(" · ");
+        details.append(description);
+      }
+      cell.previousElementSibling.replaceChildren(details);
     }
+    for (const title of quoteCostMetrics) auditEntry(list, title, "—");
+  }
+
+  if (outputAudit) {
+    const viewport = outputAudit.querySelector(".sales-output-audit-scroll");
+    const nav = outputAudit.querySelector(".audit-navigation");
+    const [back, next] = nav.querySelectorAll("button");
+    const position = nav.querySelector("span");
+    const columns = viewport.querySelector("thead tr").cells;
+    function updateColumns() {
+      const count = columns.length - 1;
+      const end = viewport.scrollWidth - viewport.clientWidth;
+      nav.hidden = count < 2 || end <= 1;
+      if (nav.hidden) return;
+      const width = columns[1].getBoundingClientRect().width;
+      const first = Math.round(viewport.scrollLeft / width) + 1;
+      const last = Math.min(count, Math.max(first, Math.round((viewport.scrollLeft + viewport.clientWidth - columns[0].offsetWidth) / width)));
+      position.textContent = (first === last ? first : first + "–" + last) + " / " + count;
+      back.disabled = viewport.scrollLeft <= 1;
+      next.disabled = viewport.scrollLeft >= end - 1;
+    }
+    back.addEventListener("click", () => { viewport.scrollLeft -= columns[1].offsetWidth; });
+    next.addEventListener("click", () => { viewport.scrollLeft += columns[1].offsetWidth; });
+    viewport.addEventListener("scroll", updateColumns, { passive: true });
+    const observer = new ResizeObserver(updateColumns);
+    observer.observe(viewport);
+    observer.observe(viewport.querySelector("table"));
+  }
+
+  function renderOutputAudit(sheet) {
+    projectFreightInput = undefined;
+    if (!outputAudit) return;
+    outputAudit.querySelector(".sales-discount-trial")?.remove();
+    const draft = outputEditors.length > 0;
+    const review = ["review-history", "revision-preview"].includes(sheet.status);
+    const trial = !draft && canUseSales && intakeOptions.ownerId && recordPage.dataset.quoteHistory !== "true"
+      && (review || (sheet.id && sheet.id === outputQuote?.versionId && !sheet.contractId && !sheet.salesOrderId));
+    const { headings, incomplete } = window.WorkbenchArcScope.quotePriceAuditTable(sheet);
+    const table = outputAudit.querySelector("table");
+    const freight = outputAudit.querySelector(".audit-project-freight");
+    const freightInput = auditInput("项目总运费（元）", sheet.freightCents ?? 0);
+    freight.replaceChildren("项目总运费（元）", draft || trial ? freightInput : formatAmount((sheet.freightCents ?? 0) / 100));
+    if (draft) {
+      projectFreightInput = freightInput;
+      freightInput.addEventListener("input", updateQuoteOutputPreview);
+    }
+    const hint = outputAudit.querySelector("#sales-output-audit-edit-hint");
+    hint.hidden = false;
+    hint.textContent = "产品分项为单件面价。" + (draft || trial ? "0.9 为九折，运费按数量分摊。" : "") +
+      (trial ? (incomplete ? "缺少面价时按送审净单价试算。" : "") + "试算不改原单。" : "");
+    const header = table.tHead.rows[0];
+    header.replaceChildren();
+    const body = table.tBodies[0];
     body.replaceChildren();
-    for (const { label, kind, component, values } of rows) {
-      const row = body.insertRow();
-      row.toggleAttribute("data-sale-unit", kind === "sale-unit");
-      const title = document.createElement("th");
-      title.scope = "row";
-      title.textContent = label;
-      row.append(title);
-      for (let index = 0; index < headings.length; index++) {
-        const value = values[index];
-        const cell = row.insertCell();
-        cell.className = "tabular";
-        cell.textContent = value === undefined ? "—"
-          : kind === "factor" ? auditFactorFormat.format(value) : formatAmount(value / 100);
-        const editor = outputEditors[index];
-        if (!editor) continue;
-        if (kind === "sale-unit") editor.auditUnit = cell;
-        if (kind === "original-unit") editor.auditOriginal = cell;
-        if (!component || value === undefined) continue;
-        const input = document.createElement("input");
-        input.type = "text";
-        input.inputMode = "decimal";
-        input.className = "sales-output-edit-control";
-        input.value = (value / 100).toFixed(2);
-        input.setAttribute("aria-label", headings[index] + " " + label + "金额");
-        cell.replaceChildren(input);
-        editor.components.push({ key: component, input, saved: value, label });
-        input.addEventListener("input", () => {
-          editor.priceSource = "components";
-          updateQuoteOutputPreview();
-        });
+    const row = body.insertRow();
+    table.style.setProperty("--audit-products", sheet.lines.length);
+    table.parentElement.scrollLeft = 0;
+    function column(title, caption) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = title;
+      if (caption) {
+        const small = document.createElement("small");
+        small.textContent = caption;
+        th.append(small);
+      }
+      header.append(th);
+      const list = document.createElement("dl");
+      row.insertCell().append(list);
+      return list;
+    }
+    renderAuditCosts(column("成本"), sheet);
+    const money = cents => cents == null ? "—" : formatAmount(cents / 100);
+    const products = sheet.lines.map((line, index) => {
+      const key = line.lineId ?? line.key;
+      const audit = sheet.priceAudit?.[key];
+      const editor = outputEditors[index];
+      const label = headings[index];
+      const list = column(label, line.quantity + " " + line.unit);
+      const factor = audit?.factor ?? sheet.productDiscountFactors?.[key] ?? sheet.discountFactor;
+      const fixed = (audit?.standalone || line.productKind === "accessory") && (line.discountable ?? audit?.discountable) === false;
+      const rate = auditEntry(list, "折扣", fixed ? "不打折" : factor == null ? "—" : String(factor));
+      let input;
+      if (!fixed && (trial || (editor && audit))) {
+        const saved = audit && window.WorkbenchArcScope.quoteComponentPricing(audit, line.componentPrices).finalUnitCents === line.unitPriceCents
+          ? audit.factor : undefined;
+        input = discountInput(label, saved ?? (trial ? 1 : undefined));
+        input.placeholder = trial ? "1" : "手动单价";
+        rate.replaceChildren(input);
+        if (editor) {
+          editor.factor = input;
+          input.addEventListener("input", () => {
+            editor.priceSource = "factor";
+            updateQuoteOutputPreview();
+          });
+        }
+      }
+      const freightCell = auditEntry(list, "运费", money(sheet.productFreightCents?.[key] ?? 0));
+      if (editor) editor.freightCell = freightCell;
+      const standalone = audit?.standalone || line.productKind === "accessory";
+      const name = standalone ? "附件" : line.productKind === "sheet" ? line.name : "柜体";
+      auditEntry(list, name, money(line.componentPrices?.cabinet ?? audit?.cabinetCents));
+      for (const part of audit?.attachments ?? []) {
+        const title = [part.name, part.specification].filter(Boolean).join(" · ");
+        auditEntry(list, title, money(line.componentPrices?.["attachment:" + part.id] ?? part.amountCents));
+      }
+      if (!standalone && line.productKind !== "sheet" && !audit?.attachments?.length) auditEntry(list, "附件", audit ? "无" : "—");
+      return { key, line, input, audit, freightCell };
+    });
+    if (trial) renderAuditTrial(sheet, products, freightInput);
+  }
+
+  function renderAuditTrial(sheet, products, freightInput) {
+    const storageKey = JSON.stringify(["nodo.audit.v2", intakeOptions.companyId, intakeOptions.ownerId,
+      sheet.quoteId, sheet.id ?? sheet.status, sheet.round, sheet.reviewSource]);
+    const controls = document.createElement("div");
+    controls.className = "sales-discount-trial";
+    const total = document.createElement("strong");
+    const status = document.createElement("span");
+    status.setAttribute("role", "status");
+    const actions = document.createElement("div");
+    controls.append(total, actions, status);
+    outputAudit.append(controls);
+    const inputs = [freightInput, ...products.map(item => item.input).filter(Boolean)];
+    const values = () => inputs.map(input => input.value.trim());
+    const initial = values();
+    function action(name, handler) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button";
+      button.textContent = name;
+      button.addEventListener("click", handler);
+      actions.append(button);
+      return button;
+    }
+    const source = sheet.reviewSource;
+    const apply = source && ownsQuote(outputQuote) && action("应用到当前修改稿", async () => {
+      const change = refresh();
+      if (!change || apply.disabled) return;
+      apply.disabled = true;
+      try {
+        await window.WorkbenchArcScope.saveQuoteOutput(sheet.quoteId, change);
+      } catch (error) {
+        status.textContent = error.message;
+        apply.disabled = false;
+        return;
+      }
+      status.textContent = "已保存，请重新生成报价单。";
+      if (outputSheet === sheet) location.reload();
+    });
+    const save = action("保存试算", () => {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(values()));
+        restore.disabled = false;
+        status.textContent = "试算已保存到本机。";
+      } catch { status.textContent = "浏览器未能保存试算。"; }
+    });
+    const restore = action("恢复试算", () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey));
+        if (!Array.isArray(saved) || saved.length !== inputs.length) throw new Error();
+        inputs.forEach((input, i) => { input.value = saved[i]; });
+        refresh();
+      } catch { status.textContent = "未找到可恢复的本机试算。"; }
+    });
+    const reset = action("撤销试算", () => {
+      inputs.forEach((input, i) => { input.value = initial[i]; });
+      refresh();
+    });
+    try { restore.disabled = !localStorage.getItem(storageKey); }
+    catch { restore.disabled = true; }
+    function refresh() {
+      const changed = values().some((v, i) => v !== initial[i]);
+      reset.disabled = !changed;
+      save.disabled = true;
+      if (apply) apply.disabled = true;
+      status.textContent = "";
+      try {
+        const cents = readQuotePrice(freightInput, "项目总运费");
+        const freightChanged = cents !== (sheet.freightCents ?? 0);
+        const shares = freightChanged ? allocateAuditFreight(sheet.lines, cents) : sheet.productFreightCents ?? {};
+        const edits = [];
+        let sum = cents;
+        for (const { line, key, input, audit, freightCell } of products) {
+          const share = shares[key] ?? 0;
+          freightCell.textContent = formatAmount(share / 100);
+          let unit = line.unitPriceCents;
+          if (input && input.value.trim() !== input.defaultValue) {
+            const factor = readDiscount(input);
+            unit = audit && window.WorkbenchArcScope.quoteComponentPricing(audit, line.componentPrices).finalUnitCents === line.unitPriceCents
+              ? window.WorkbenchArcScope.quoteComponentPricing(audit, line.componentPrices, factor).finalUnitCents
+              : Math.round(line.unitPriceCents * Math.round(factor * 10000) / 10000);
+            edits.push({ key, revision: source?.lines.find(item => item.key === key)?.revision, unitPriceCents: unit, discountFactor: factor });
+          }
+          const amount = unit === line.unitPriceCents ? line.amountCents : Math.round(unit * line.quantity);
+          sum += amount;
+        }
+        total.textContent = changed ? "试算合计 " + formatAmount(sum / 100) : "";
+        save.disabled = !changed;
+        if (apply) apply.disabled = !edits.length && !freightChanged;
+        return { versionId: null, reviewSource: source, revision: source?.outputRevision, edits,
+          ...(freightChanged ? { projectFreightCents: cents, freightLines: source?.lines } : {}) };
+      } catch (error) {
+        status.textContent = error.message;
+        total.textContent = "";
       }
     }
+    inputs.forEach(input => {
+      input.defaultValue = input.value;
+      input.addEventListener("input", refresh);
+    });
+    refresh();
   }
 
   function showGeneratedQuote(version, draft, reveal = true) {
@@ -2019,8 +2276,15 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         note.rows = 2;
         note.value = line.note ?? "";
         note.setAttribute("aria-label", "第 " + (index + 1) + " 项 " + line.name + "备注");
-        const editor = { line, price, note, amountCell, freightCents, components: [] };
-        price.addEventListener("input", () => { editor.priceSource = "unit"; });
+        const editor = { line, price, note, amountCell, freightCents };
+        price.addEventListener("input", () => {
+          editor.priceSource = "unit";
+          if (editor.factor) {
+            editor.factor.value = "";
+            editor.factor.placeholder = "手动单价";
+            editor.factor.removeAttribute("aria-invalid");
+          }
+        });
         const priceText = mountQuoteOutputEditor(priceCell, price);
         const noteText = mountQuoteOutputEditor(noteCell, note);
         outputEditors.push(Object.assign(editor, { priceText, noteText }));
@@ -2161,7 +2425,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   outputExport?.addEventListener("click", () => {
     if (!outputSheet || savingOutput || exportingOutput) return;
     try {
-      if (collectQuoteOutputEdits().length) {
+      if (outputHasChanges()) {
         outputSaveStatus.textContent = "请先保存修改，再导出 Excel。";
         outputSave.focus();
         return;
@@ -2208,44 +2472,43 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
 
   function collectQuoteOutputEdits() {
     const edits = [];
-    let total = outputSheet.freightCents ?? 0;
+    if (!outputEditors.length) return edits;
+    const { projectFreightCents } = freightChange();
+    const shares = projectFreightCents === undefined ? outputSheet.productFreightCents ?? {}
+      : allocateAuditFreight(outputSheet.lines, projectFreightCents);
+    let total = projectFreightCents ?? outputSheet.freightCents ?? 0;
+    const freightRow = recordPage.querySelector("#sales-output-freight-row");
+    if (freightRow) freightRow.hidden = total <= Object.values(shares).reduce((sum, amount) => sum + amount, 0);
     for (const editor of outputEditors) {
-      const { line, price, note, amountCell, freightCents } = editor;
+      const { line, price, note, amountCell } = editor;
+      const freightCents = shares[line.key] ?? 0;
       const change = { key: line.key, revision: line.revision };
-      const componentPrices = {};
-      let componentsChanged = false;
-      for (const component of editor.components) {
-        const cents = readQuotePrice(component.input, line.name + "的" + component.label + "金额");
-        componentsChanged ||= cents !== component.saved;
-        if (cents !== component.saved || line.componentPrices?.[component.key] !== undefined) {
-          componentPrices[component.key] = cents;
-        }
-      }
-      if (componentsChanged) change.componentPrices = componentPrices;
       const audit = outputSheet.priceAudit?.[line.key];
-      const calculated = audit && window.WorkbenchArcScope.quoteComponentPricing(audit, change.componentPrices ?? line.componentPrices);
-      const savedDelivered = deliveredUnit(line, freightCents);
-      let cents;
-      if (editor.priceSource === "components") {
-        cents = componentsChanged ? calculated.finalUnitCents : line.unitPriceCents;
-      } else {
+      const factor = editor.factor && editor.priceSource !== "unit" && (editor.factor.value || editor.priceSource === "factor")
+        ? readDiscount(editor.factor) : audit?.factor;
+      let cents = line.unitPriceCents;
+      if (editor.priceSource === "factor") {
+        cents = window.WorkbenchArcScope.quoteComponentPricing(audit, line.componentPrices, factor).finalUnitCents;
+        if (factor !== audit.factor) change.discountFactor = factor;
+      } else if (editor.priceSource === "unit") {
         const entered = readQuotePrice(price, line.name + "的折后单价");
-        cents = entered === savedDelivered ? line.unitPriceCents : entered - Math.round(freightCents / line.quantity);
+        cents = entered === deliveredUnit(line, editor.freightCents) ? line.unitPriceCents
+          : entered - Math.round(editor.freightCents / line.quantity);
         if (cents < 0) throw new Error(line.name + "的折后单价不能低于每件分摊的运费。");
       }
       const amount = cents === line.unitPriceCents ? line.amountCents : Math.round(cents * line.quantity);
       const delivered = window.WorkbenchArcScope.quoteDeliveredUnitCents(cents, line.quantity, amount, freightCents);
-      if (editor.priceSource === "components") price.value = (delivered / 100).toFixed(2);
+      if (editor.priceSource !== "unit" || editor.freightCents !== freightCents) price.value = (delivered / 100).toFixed(2);
+      editor.freightCents = freightCents;
+      editor.freightCell.textContent = formatAmount(freightCents / 100);
       total += amount;
       amountCell.textContent = formatAmount((amount + freightCents) / 100);
-      if (editor.auditUnit) editor.auditUnit.textContent = formatAmount(delivered / 100);
-      if (calculated && editor.auditOriginal) editor.auditOriginal.textContent = formatAmount(calculated.originalUnitCents / 100);
-      if (cents !== line.unitPriceCents || change.componentPrices) change.unitPriceCents = cents;
+      if (cents !== line.unitPriceCents || change.discountFactor !== undefined) change.unitPriceCents = cents;
       if (note.value !== (line.note ?? "")) change.note = note.value;
       if ("unitPriceCents" in change || "note" in change) edits.push(change);
     }
     if (!Number.isSafeInteger(total)) throw new Error("整单报价金额超出可保存范围，请核对单价。");
-    if (outputEditors.length) outputTotal.textContent = formatAmount(total / 100);
+    outputTotal.textContent = formatAmount(total / 100);
     return edits;
   }
 
@@ -2271,7 +2534,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         printQuoteSheet();
         return;
       }
-      if (collectQuoteOutputEdits().length) {
+      if (outputHasChanges()) {
         outputSaveStatus.textContent = "请先保存修改，再打印报价单。";
         outputSave.focus();
         return;
@@ -2414,23 +2677,28 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     try {
       const edits = collectQuoteOutputEdits();
       const result = await window.WorkbenchArcScope.saveQuoteOutput(sheet.quoteId, {
-        versionId: sheet.id ?? null, revision: sheet.quoteOutput?.revision ?? 0, orderNature, edits,
+        versionId: sheet.id ?? null, revision: sheet.quoteOutput?.revision ?? 0, orderNature, edits, ...freightChange(),
       });
       if (outputSheet !== sheet) return;
       sheet.quoteOutput = result;
+      if (result.projectFreightCents !== undefined) {
+        sheet.freightCents = result.projectFreightCents;
+        sheet.productFreightCents = result.productFreightCents ?? {};
+      }
       const changes = new Map(edits.map(edit => [edit.key, edit]));
       for (const editor of outputEditors) {
-        const { line, priceText, noteText, components } = editor;
+        const { line, priceText, noteText } = editor;
         const edit = changes.get(line.key);
         if (edit?.unitPriceCents !== undefined) {
           if (line.unitPriceCents !== edit.unitPriceCents) line.amountCents = Math.round(edit.unitPriceCents * line.quantity);
           line.unitPriceCents = edit.unitPriceCents;
         }
-        if (edit?.componentPrices) {
-          line.componentPrices = edit.componentPrices;
-          for (const component of components) {
-            component.saved = edit.componentPrices[component.key] ?? component.saved;
-          }
+        if (edit?.discountFactor !== undefined) {
+          const audit = sheet.priceAudit[line.key];
+          const repriced = window.WorkbenchArcScope.quoteComponentPricing(audit, undefined, edit.discountFactor);
+          Object.assign(audit, { factor: edit.discountFactor, cabinetDiscountedCents: repriced.cabinetDiscountedCents,
+            attachments: repriced.attachments });
+          sheet.productDiscountFactors[line.key] = edit.discountFactor;
         }
         editor.priceSource = undefined;
         if (edit?.note !== undefined) line.note = edit.note;
@@ -2708,6 +2976,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         }))),
       ].map(part => ({ ...part, ...savedAccessories.get(part.id), lineId: key })));
       const { dispose } = window.WorkbenchArcScope.mountQuoteDetailTabs(table, {
+        salesDetail: {},
         formatAmount, total: review.amountCents / 100,
         lines: lines.map((line, index) => {
           const fields = review.lines[index].fields;

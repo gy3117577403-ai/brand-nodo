@@ -1,4 +1,3 @@
-import { WorkbenchTable } from "./workbench-table";
 import { Fragment, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
@@ -10,6 +9,7 @@ export interface QuoteDetailLine {
   id: string;
   number?: number;
   name: string;
+  series?: string;
   materialName?: string;
   specification?: string;
   material?: string;
@@ -60,6 +60,10 @@ export interface QuoteAccessory {
 }
 
 interface Props {
+  salesDetail?: {
+    renderFactor?: (line: QuoteDetailLine) => ReactNode;
+    actions?: ReactNode;
+  };
   lines: QuoteDetailLine[];
   accessories?: QuoteAccessory[];
   costs?: QuoteCostLine[];
@@ -71,6 +75,7 @@ interface Props {
   className?: string;
 }
 
+const salesColumns = ["序号", "产品名称", "产品系列", "物料名称", "规格型号", "数量", "成本单价", "成本总价", "报价", "报价总价", "折扣系数"];
 const quoteColumns = ["序号", "物料名称", "规格型号", "材质", "报价数量", "类型", "成本单价", "成本总价", "单价", "折扣总价", "折扣"];
 const costColumns = ["序号", "物料名称", "规格型号", "计算公式", "单位", "单价", "金额", "备注"];
 const accessoryLabel = "附件清单";
@@ -84,7 +89,7 @@ interface DetailRow {
 function columnProps(column: string) {
   return {
     "data-numeric": /数量|单价|总价|金额|大小|^成本$|^报价$/.test(column) || undefined,
-    "data-center": /^(序号|折扣)$/.test(column) || undefined,
+    "data-center": /^(序号|折扣|折扣系数)$/.test(column) || undefined,
     "data-wrap": /^(计算公式|备注)$/.test(column) || accessoryComponents.some(item => item === column) || undefined,
   };
 }
@@ -104,12 +109,13 @@ function DetailTable({ label, columns, groups, empty, total, freight }: {
   total?: string;
   freight?: string;
 }) {
+  const flat = columns === salesColumns;
   const emptyRow = <tr><td colSpan={columns.length} className="quote-detail-empty">{empty}</td></tr>;
   return <div className="quote-detail-scroll" role="region" aria-label={label + "表格"} tabIndex={0}>
-    <WorkbenchTable className="quote-detail-table">
+    <table data-workbench-table-off="" className="quote-detail-table">
       <thead><tr>{columns.map(column => <th scope="col" key={column} {...columnProps(column)}>{column}</th>)}</tr></thead>
       {groups.map(group => <tbody key={group.id} aria-label={group.title}>
-        <tr className="quote-detail-product"><th scope="rowgroup" colSpan={columns.length}>{group.title}</th></tr>
+        {!flat && <tr className="quote-detail-product"><th scope="rowgroup" colSpan={columns.length}>{group.title}</th></tr>}
         {group.sections.length ? group.sections.map(section => <Fragment key={section.category ?? group.id}>
           {section.category && <tr className="quote-detail-category"><th colSpan={columns.length}>{section.category}</th></tr>}
           {section.category && !section.rows.length && <tr className="quote-detail-group-empty">
@@ -129,7 +135,7 @@ function DetailTable({ label, columns, groups, empty, total, freight }: {
         {total !== undefined && <tr><th scope="row" colSpan={columns.length - 2}>整单报价合计</th>
           <td data-numeric>{total}</td><td /></tr>}
       </tfoot>}
-    </WorkbenchTable>
+    </table>
   </div>;
 }
 
@@ -173,12 +179,21 @@ function groupByProduct<T extends { id: string; lineId?: string }>(lines: QuoteD
   return { groups, unassigned };
 }
 
-export function QuoteDetailTabs({ lines, accessories = [], costs = [], costEmptyMessage, formatAmount, total, freight = 0, productFreightCents = {}, className = "" }: Props) {
+export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = [], costEmptyMessage, formatAmount, total, freight = 0, productFreightCents = {}, className = "" }: Props) {
   const money = (amount?: number) => amount === undefined ? null : formatAmount(amount);
   const products = lines.map((line, index) => ({
     id: line.id, title: `产品 ${String(line.number ?? index + 1).padStart(2, "0")} · ${line.name}`,
   }));
+  const allocated = salesDetail ? Object.values(productFreightCents).reduce((sum, n) => sum + n, 0) / 100 : 0;
   const priceGroups = lines.map((line, index) => {
+    if (salesDetail) {
+      const { specification } = quoteSpecification(line);
+      const cells = [index + 1, line.name, line.series || line.type || null, line.materialName || line.name,
+        specification || null, line.quantity == null ? null : [line.quantity, line.unit].filter(Boolean).join(" "),
+        money(line.costUnit), money(line.costTotal), money(line.unitPrice), money(line.amount),
+        salesDetail.renderFactor?.(line) ?? line.discountFactor ?? 1];
+      return { ...products[index], sections: [{ rows: [{ id: line.id, cells }] }] };
+    }
     const { specification, material } = quoteSpecification(line);
     const row = {
       id: line.id, cells: [
@@ -231,11 +246,12 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], costEmpty
       <TabsList aria-label="底部明细页签">
         <TabsTrigger value="quote">报价明细</TabsTrigger>
         <TabsTrigger value="cost">成本明细</TabsTrigger>
-        <TabsTrigger value="files">{accessoryLabel}</TabsTrigger>
+        {!salesDetail && <TabsTrigger value="files">{accessoryLabel}</TabsTrigger>}
       </TabsList>
       <TabsContent value="quote">
-        <DetailTable label="报价明细" columns={quoteColumns} groups={priceGroups} empty="暂无报价明细"
-          freight={freight > 0 ? formatAmount(freight) : undefined}
+        {salesDetail?.actions}
+        <DetailTable label="报价明细" columns={salesDetail ? salesColumns : quoteColumns} groups={priceGroups} empty="暂无报价明细"
+          freight={freight + allocated > 0 ? formatAmount(freight + allocated) : undefined}
           total={total === undefined ? undefined : formatAmount(total)} />
       </TabsContent>
       <TabsContent value="cost">
@@ -243,10 +259,10 @@ export function QuoteDetailTabs({ lines, accessories = [], costs = [], costEmpty
           groups={costEmptyMessage && !costs.length ? [] : sectionsByProduct(costs, costSections)}
           empty={costEmptyMessage ?? "暂无成本数据"} />
       </TabsContent>
-      <TabsContent value="files">
+      {!salesDetail && <TabsContent value="files">
         <DetailTable label={accessoryLabel} columns={accessoryColumns} groups={sectionsByProduct(accessories, accessorySections)}
           empty="暂无附件" />
-      </TabsContent>
+      </TabsContent>}
     </Tabs>
   </section>;
 }

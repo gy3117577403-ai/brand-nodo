@@ -1,0 +1,85 @@
+{
+  "base": "3b2151844a708915c7b2a69e028e0646f1ced989",
+  "version": "V2026.12.27.14",
+  "technicalBase": "5e638c431ac6a1e421cd3b52d0af9c2453917855",
+  "uiSources": {
+    "arc-segmented-control/src/engineering-api.ts": [
+      "a696f9720c90a2f38ad7ebf84af871c19a62ca087c956749c4ae46111f4cbf44",
+      "184d16ea0fa4428b129f7847487448023d356c204016b8df36e52d59a17d9363"
+    ],
+    "arc-segmented-control/src/engineering-cabinet-drawings.css": [
+      "b6e9e61f4cb387e4cea0c61744d7938f722b908184927b1a9ddaf2d880276d95",
+      "1512826d6f476d484fdf8796b5bd7661f54bdece651cc09c0ce00b53180e1740"
+    ],
+    "arc-segmented-control/src/engineering-cabinet-drawings.tsx": [
+      "7e9654946f77f74a14a3d7e6562e37b233c621bb46822051849fb4f28978f12e",
+      "f09759d597369f30d77e11cb50e6bcae4369902f2adf00ce1645e532c1796e18"
+    ],
+    "arc-segmented-control/src/engineering-drawing-file.ts": [
+      "1bcc71b3aaa98a58ea26bc41aaa490f46cca18da9314e6521d3ed9491085568a",
+      "9d5aec2e99fd6cbc2e020ef63aa38ff389902b40374840932fbd867a39d1df61"
+    ]
+  },
+  "files": {
+    "arc-segmented-control/dist/project-scope.css": [
+      "2498980e8580d118863a21c6909eeca5e0d8ec5e0183f459a2ec26a0fc461b9d",
+      "63ec4270303e2c58ca1efc75f1dac2033358eeb0d43806e76342696bb8441a4f"
+    ],
+    "arc-segmented-control/dist/project-scope.js": [
+      "9c078b12fd6b4911756c4a63d2b32c66e9f715d6da73255338a66dece208451c",
+      "b8afb143540ff14ee4cbd1cbbf57ac6f3bfca75b927724f6c30f7cae81ec21ef"
+    ],
+    "server/ae_delivery_cad.py": [
+      "c9467d3f8bdbee10efaf750aad7fcfca752828a424ee0a0f543e484d75a057b6",
+      "d26492946292719fac01b38f732f87f4d6744eff2325092c9108c796c7798814"
+    ],
+    "server/ae_sheet.py": [
+      null,
+      "c9c5590f4d6115d55d314ddf5acac7c731a72740a30e34cc0a2139906c4fa58f"
+    ],
+    "server/ae_sheet_bridge.py": [
+      null,
+      "ad6e4c1a544ed1d4be8312efa1bd337d5156b5eefb8a723d5f062357e0ba4fd2"
+    ],
+    "server/ae_sheet_dxf.py": [
+      null,
+      "83501315c468123e8eb768da61d355ac53d3191c3cd0f539da16f83a2c50807f"
+    ],
+    "server/ae_sheet_frame.py": [
+      null,
+      "b348c788ed4a2cf03fdb59abdf7fe3199454b3c7c54371f0737fa5b6c5302be8"
+    ],
+    "server/ae_sheet_layout.py": [
+      null,
+      "9e830bbb3f4936f102dee358e846caffcc3c7c59b5318f629eec1019293d0f54"
+    ],
+    "server/ae_sheet_marks.py": [
+      null,
+      "e34008dd3be4614cfb22ea52c56da1c44fcbf8f4d6dad014af39a595f9ae502d"
+    ],
+    "server/ae_sheet_plot.py": [
+      null,
+      "5eee39f2725949768f45228bd09c647c4a03593221928fef1194e0fd9f7a0875"
+    ],
+    "server/ae_sheet_views.py": [
+      null,
+      "afe1af882e4a7336ef6851312cf6f083986f2745c49835baf1ba194c5041b0a7"
+    ],
+    "server/engineering_assembly_layers.py": [
+      "12849099141217aad7249e494162d9689f1b67dd715935b9137f05e9ba58d05a",
+      "8c3ff868774c2ea31adb062098eca5cf27bc868370f3422bd1e7c8950d516178"
+    ],
+    "server/engineering_draw_cad.py": [
+      "9d50f35f0c1df2b7edf253a9c670fa622d9d4a2dbd0139270bac4e3929b6e3ee",
+      "df181789cf8b48eb18daa94ee54ac434afc8cf6cbdc64af2c7a120d2bbaaa16d"
+    ],
+    "server/engineering_drawings.py": [
+      "8af3863ed34a86280ab7d9707267e5df2a96b1ca372bc99d15b9831a9ae3eb13",
+      "3e56887baa37de160cf5c98e07f14a1b761c46b5f7e6fdcd549d5da30cf6e467"
+    ],
+    "server/workbench.py": [
+      "1c8498f9864f7056319141851454ce20f5729dc103c48e6bbedd2311264b84af",
+      "b9b53a6f72e7ddc17319a52c879f517db89c1fce758484283ab2ac31b72a6292"
+    ]
+  }
+}

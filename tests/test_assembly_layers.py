@@ -114,7 +114,9 @@ class ProjectionTests(unittest.TestCase):
         db.execute("INSERT INTO engineering_drawing_files VALUES('2','d1-hidden.svg','总装.svg',?)", (b"svg",))
         with patch.object(drawings, "base_index", return_value=None):
             for version in (1, 2):
-                current = drawings.public_drawings(db, "item", version, True, {}, None, None, False, "/files")
+                # A saved revision always supplies its payload, including when it predates A3.
+                payload = {"parameters": {"revision": f"V{version:02}", "holes": []}}
+                current = drawings.public_drawings(db, "item", version, True, {}, None, payload, False, "/files")
                 self.assertEqual("hiddenPreview" in current["sheets"][0], version == 2)
         self.assertEqual(drawings.artifact(db, "item", 2, True, {}, None, None, "d1-hidden.svg")[1], b"svg")
         for args in [("item", 1, True), ("other", 2, True), ("item", 2, False)]:
