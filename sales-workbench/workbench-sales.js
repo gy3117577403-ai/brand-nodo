@@ -1469,12 +1469,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const inspecting = selectionControls?.inspectStep;
     const index = preview ? (version ? 2 : stage) : inspecting ?? stage;
     const note = recordPage.querySelector("#quote-stage-note");
-    note.textContent = index !== stage ? labels[stage] + " · 只读" : index === 3
+    note.textContent = selectionControls?.revisionNote || (index !== stage ? labels[stage] + " · 只读" : index === 3
       ? !version ? "审核中" : quote.customerOutcome === "lost" ? "已输单"
         : version.customerHold ? "已搁置" : version.versionOutcome === "won" ? "客户已确认" : version.dispatch ? "跟进中"
         : version.approvalRequired === false ? "已定稿" : "已通过"
       : quote.stage === "revision" ? "退回修改"
-      : index === 1 && selectionControls?.stale ? "待重新计算" : "";
+      : index === 1 && selectionControls?.stale ? "待重新计算" : "");
     note.hidden = !note.textContent;
     const draft = selectionControls?.draftOutput;
     const legacy = recordContent.querySelector(".sales-workspace.is-data-check #sales-workspace-config-tab");
@@ -1483,6 +1483,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (i === index || outputPrecheck || savingOutput || !selectionControls?.switchStep) return false;
       if (i === 0) return true;
       if (i === 1) return selectionControls.canCheck;
+      if (i === 2 && selectionControls.revisionSheet !== undefined) return selectionControls.revisionSheet;
       if (i === 2) return Boolean(version || (draft?.currentSheet && draft.generate));
       return i === stage && stage >= 3;
     });
@@ -1509,6 +1510,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
               returnToQuoteDetails();
               if (!outputDocument.hidden) return;
             }
+            if (i === 2 && selectionControls.revisionSheet) return selectionControls.switchStep(2);
             if (i === 2) {
               if (!outputQuote?.approved) selectionControls.switchStep(1);
               void generateOutput();
@@ -1610,7 +1612,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         : !outputQuote?.versionId
           ? draft?.submitReason || (draft ? "提交审核" : "正在读取报价。")
           : "当前版本已批准。";
-    outputGenerate.hidden = preview || !readable || !(approved || (revising && selectionControls?.checkingData));
+    outputGenerate.hidden = selectionControls?.revisionSheet !== undefined || preview || !readable || !(approved || (revising && selectionControls?.checkingData));
     outputGenerate.textContent = busy ? "正在生成…" : revising ? "重新生成并核对" : approved ? "查看报价单" : "核对报价单";
     outputGenerate.classList.toggle("primary", revising || (approved && !outputQuote.approved.dispatch));
     outputBack.hidden = !preview || outputSheet?.status === "approval";
@@ -1650,8 +1652,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       : !ownsQuote(outputQuote) ? "仅报价负责人可生成合同"
       : demonstration ? "演示报价不能生成合同"
       : "客户确认本版报价后可生成合同";
-    outputFollowup.parentElement.hidden = preview || outputFollowup.disabled;
-    outputContract.parentElement.hidden = preview || outputContract.disabled;
+    outputFollowup.parentElement.hidden = selectionControls?.revisionSheet !== undefined || preview || outputFollowup.disabled;
+    outputContract.parentElement.hidden = selectionControls?.revisionSheet !== undefined || preview || outputContract.disabled;
     outputFollowup.classList.toggle("primary", Boolean(version?.dispatch && outputContract.disabled && !order));
     outputContract.classList.toggle("primary", Boolean(version?.dispatch && !order));
     outputOrder.classList.toggle("primary", Boolean(order));

@@ -35,6 +35,7 @@ import { bidDeadlineWarning } from "./sales-warning-rules";
 import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
+import { usePriceRevision, PriceRevisionCheck } from "./quote-reprice";
 import { type QuoteCostLine, costCategories, QuoteDetailTabs } from "./quote-detail-tabs";
 import { QuoteProductList, progressText, type ProductProgress } from "./quote-product-list";
 import { ProductDeleteDialog, type ProductActions } from "./quote-product-menu";
@@ -107,6 +108,7 @@ type DraftQuoteSheet = {
 type Props = {
   quote?: SalesDraft;
   approved?: QuoteVersion;
+  canRevise?: boolean;
   orderLinked?: boolean;
   openSheetInitially?: boolean;
   flowHistory?: ReactNode;
@@ -143,6 +145,7 @@ type Props = {
       saved: (result: QuoteOutputSettings) => void;
     };
     inspectStep?: number;
+    revisionNote?: string; revisionSheet?: boolean;
     switchStep?: (step: number) => void;
     canCheck: boolean;
     actions: SelectionActions; checkingData: boolean; stale: boolean; feedback?: { text: string; error: boolean };
@@ -318,7 +321,7 @@ function frozenSelection(version: QuoteVersion): SelectionDoc {
   };
 }
 
-export function QuoteSelectionScreen({ quote, approved, orderLinked, openSheetInitially, flowHistory, focusHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, versions, formatAmount, discountScope, onPreview, onDiscuss, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
+export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, openSheetInitially, flowHistory, focusHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, versions, formatAmount, discountScope, onPreview, onDiscuss, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
   const id = approved?.quoteId ?? quote!.intake.requestId;
   const [doc, setDoc] = useState<SelectionDoc | null>(() => approved ? frozenSelection(approved) : null),
     [key, setKey] = useState(initialLine);
@@ -351,6 +354,7 @@ export function QuoteSelectionScreen({ quote, approved, orderLinked, openSheetIn
   const resumed = useRef(false);
   const [inspecting, setInspecting] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState(focusHistory ? "versions" : "configuration");
+  const reprice = usePriceRevision(canRevise ? approved : undefined);
   const checkingData = workspaceTab === "pricing";
   const [legacyCalculation, setLegacyCalculation] = useState(() => approved ? null : recentCalculation<CalculationResult>("nodo.quote.calculation." + id));
   const [calculation, setCalculation] = useState(() => approved ? null : recentCalculation<SalesPriceResult>(salesCalculationKey(id)));
@@ -550,11 +554,15 @@ export function QuoteSelectionScreen({ quote, approved, orderLinked, openSheetIn
         ? () => setTechnicalCostingOpen(true) : undefined,
       technicalCostingReason: Object.keys(edits).length ? "请先保存当前明细。" : undefined,
       checkingData,
-      inspectStep: showReceipt && inspecting ? (checkingData ? 1 : 0) : undefined,
+      inspectStep: showReceipt && inspecting ? (checkingData ? reprice.show ? 2 : 1 : 0) : undefined,
+      revisionNote: reprice.state && checkingData && inspecting ? reprice.state.version +
+        (reprice.state.pending ? " · 审核中" : reprice.needsGeneration ? " · 待重新生成" : reprice.show ? " · 待送审" : " · 数据核对") : undefined,
+      revisionSheet: reprice.state && inspecting && checkingData ? Boolean(reprice.sheet && !reprice.needsGeneration) : undefined,
       canCheck: Boolean(showReceipt || revising || hasCurrentSheet || checkingData ||
         doc.lines.every(item => productProgress(item) === "confirmed")),
-      switchStep: busy || calculating || reviewDialog || modal || deleting ? undefined : step => {
+      switchStep: reprice.busy || busy || calculating || reviewDialog || modal || deleting ? undefined : step => {
         const tab = step === 1 ? "pricing" : "configuration";
+        if (step === 2 && reprice.state && checkingData && inspecting) { reprice.preview(true); return; }
         if (showReceipt) inspectTab(step > 1 ? undefined : tab);
         else openWorkspaceTab(tab);
       },
@@ -1862,6 +1870,7 @@ export function QuoteSelectionScreen({ quote, approved, orderLinked, openSheetIn
   const stage = ordered ? "订单" : approved?.contractId ? "合同" : "审核";
   const showReceipt = approved || awaitingReview;
   function inspectTab(value?: string) {
+    reprice.preview(false);
     setInspecting(Boolean(value));
     if (value) setWorkspaceTab(value);
     requestAnimationFrame(() => {
@@ -1876,7 +1885,9 @@ export function QuoteSelectionScreen({ quote, approved, orderLinked, openSheetIn
       : !approved ? "等待主管审核" : approved.customerOutcome === "lost" ? "已输单"
       : approved.customerHold ? "已搁置" : quoteConfirmedForOrder(approved) ? "客户已确认报价"
       : approved.dispatch ? "报价跟进中" : finalized ? "报价已定稿" : "审核已通过";
-    const hint = ordered ? "交期、生产及发货进度以销售订单为准。"
+    const hint = reprice.state?.sheet ? reprice.state.version + (reprice.state.pending ? " 已提交审核。" :
+      reprice.state.reason ? " 已退回，请进入数据核对修改并重新生成报价单。" : " 已生成，请进入数据核对查看并提交新版。")
+      : ordered ? "交期、生产及发货进度以销售订单为准。"
       : approved?.contractId ? "合同审核、签章和转订单在合同中办理。"
       : !approved ? "本轮报价已提交，审核期间只读。退回后可按意见修改并重新送审。"
       : approved.customerOutcome === "lost" ? approved.customerOutcomeNote
@@ -1904,6 +1915,9 @@ export function QuoteSelectionScreen({ quote, approved, orderLinked, openSheetIn
       {flowHistory}
     </section>;
   }
+  if (approved && reprice.state && inspecting && checkingData)
+    return <PriceRevisionCheck version={approved} edit={reprice} lines={detailLines}
+      formatAmount={formatAmount} back={() => inspectTab()} />;
   const bidWarning = !doc.bid?.submitted && !doc.bid?.result ? bidDeadlineWarning(doc.bid?.deadline) : "";
   return <>
     {technicalCostingOpen && <QuoteTechnicalCostingDialog quoteId={id} code={doc.code} canRequest={!readOnly && !approved && !awaitingReview}

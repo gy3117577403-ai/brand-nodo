@@ -1853,3 +1853,16 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 @container (max-width: 650px) {
   #sales-record .quote-project-cost > tbody > tr > td:nth-child(2) { min-width: 110px; max-width: 140px; }
 }
+
+#sales-record .quote-reprice .quote-receipt {
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line, #dce4ee);
+  border-radius: 12px;
+}
+#sales-record .quote-reprice header { padding: 0 0 10px; }
+#sales-record .quote-reprice header input { width: 132px; }
+#sales-record .quote-reprice .quote-pricing-actions { display: flex; gap: 8px; justify-content: flex-end; }
+#sales-record .quote-reprice p { margin: 6px 0; }
+#sales-record .quote-reprice [role="alert"] { color: #ac243b; }
+#sales-record .quote-reprice small { color: var(--secondary); }

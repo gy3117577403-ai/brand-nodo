@@ -308,7 +308,7 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
       <p role={loadError ? "alert" : "status"}>{loadError || "正在读取报价版本…"}</p>
       {loadError && <Button size="sm" variant="secondary" onClick={() => retry(value => value + 1)}>重新读取</Button>}
     </div>}
-    {detail && <QuoteSelectionScreen approved={detail} orderLinked={orderLinked} onSelectionControls={onSelectionControls} readOnly initialLine={detail.lines[0].lineId}
+    {detail && <QuoteSelectionScreen key={detail.id} canRevise={!readOnly && !previewRecord && !orderLinked} approved={detail} orderLinked={orderLinked} onSelectionControls={onSelectionControls} readOnly initialLine={detail.lines[0].lineId}
       focusHistory={focusFollowup} formatAmount={formatAmount} discountScope={"approved-" + detail.id}
       versions={versions} flowHistory={<QuoteHistory detail={detail} preview={Boolean(previewRecord)} />}
       onChanged={() => {}} onLine={() => {}} />}

@@ -186,7 +186,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
   const [expanded, setExpanded] = useState<string>();
   const data = projectCost(lines, costs, salesDetail?.audit ?? {}, productFreightCents, total);
   if (!lines.length) return <p className="quote-detail-empty">暂无产品</p>;
-  if (salesDetail?.stale) return <p role="status">报价数据已变更，请先保存并重新计算报价，再核对整单成本。</p>;
+  if (salesDetail?.stale) return <p role="status">报价数据已变更，请更新报价后再核对整单成本。</p>;
   const money = (n?: number) => n === undefined ? "—" : formatAmount(n / 100);
   const shipping = data.rows.reduce((sum, row) => sum + row.shipping, Math.round(freight * 100));
   const quantity = [...data.quantities].map(([unit, qty]) => qty + " " + unit).join("、");
@@ -262,7 +262,7 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
     if (salesDetail) {
       const { specification } = quoteSpecification(line);
       const cells = [index + 1, line.name, line.series || line.type || null,
-        specification || null, line.quantity == null ? null : [line.quantity, line.unit].filter(Boolean).join(" "),
+        specification || null, line.quantity ?? null,
         money(line.costUnit), money(line.costTotal), money(line.unitPrice), money(line.amount),
         salesDetail.renderFactor?.(line) ?? line.discountFactor ?? 1];
       return { ...products[index], sections: [{ rows: [{ id: line.id, cells }] }] };

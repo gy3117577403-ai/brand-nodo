@@ -723,14 +723,16 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
     const fullyShipped = order.stage === "closed" || order.delivery?.complete || work.delivered;
     const submitInvoice = work.settlementActions?.includes("submitInvoiceApproval");
     const reviewInvoice = work.settlementActions?.includes("approveInvoice");
-    const registerInvoice = work.invoiceApproval?.state === "approved" && work.ops?.includes("invoice");
-    if (!order.cancelled && invoice && invoice.total > invoice.billed && orderHasShipment(order) &&
+    // Older office servers expose only invoice operations on fully delivered orders.
+    const legacyInvoice = !("settlementActions" in work) && !("invoiceApproval" in work);
+    const registerInvoice = (legacyInvoice ? fullyShipped : work.invoiceApproval?.state === "approved") && work.ops?.includes("invoice");
+    if (!order.cancelled && invoice && invoice.total > invoice.billed && (legacyInvoice || orderHasShipment(order)) &&
         (submitInvoice || reviewInvoice || registerInvoice)) {
       const id = prefix + "invoice";
       const href = "?" + new URLSearchParams(registerInvoice ? { view: "order-finance", order: order.id }
         : { view: "dashboard", settlement: "invoice" });
       const updated = order.updated ?? order.confirmedOn;
-      const deliveredAt = (order.delivery?.shipments ?? []).map(item => item.sent || item.at).filter(Boolean).sort()[0]
+      const deliveredAt = (order.delivery?.shipments ?? []).map(item => item.sent || item.at).filter(Boolean).sort().at(legacyInvoice ? -1 : 0)
         ?? (typeof work.delivered === "string" ? work.delivered : undefined);
       const assignee = work.active === false ? order.owner : work.assignee ?? order.owner;
       rows.set(id, {

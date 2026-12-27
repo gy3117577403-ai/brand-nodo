@@ -501,7 +501,7 @@ async function run() {
       assert.equal(await page.getByRole("tablist", { name: "报价单明细" }).count(), 0);
       await tab("整单成本").click();
       const costs = page.getByRole("region", { name: "整单成本表格" });
-      const stale = page.getByText("报价数据已变更，请先保存并重新计算报价，再核对整单成本。", { exact: true });
+      const stale = page.getByText("报价数据已变更，请更新报价后再核对整单成本。", { exact: true });
       await costs.or(stale).waitFor();
       await tab("报价明细").click();
       await page.locator("#sales-record-content").getByLabel("项目总运费（元）", { exact: true }).waitFor();
@@ -716,6 +716,7 @@ async function run() {
           ["序号", "产品名称", "产品系列", "规格型号", "数量", "成本单价", "成本总价", "报价", "报价总价", "折扣系数"]);
         const cells = pricingTable.locator("tbody tr").first().locator("td");
         assert.equal(await cells.count(), 10);
+        assert.match(await cells.nth(4).innerText(), /^\d+(?:\.\d+)?$/);
         assert.equal(await cells.nth(1).innerText(), priced.selection.lines[0].name);
         assert.match(await cells.nth(2).innerText(), /AE/);
         assert.match(await cells.nth(3).innerText(), /1000\s*×\s*800\s*×\s*300/);
