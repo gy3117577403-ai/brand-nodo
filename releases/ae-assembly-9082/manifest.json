@@ -1,0 +1,49 @@
+{
+  "base": "d815dc3abbd61543819caea89f8e25a6a5b7138e",
+  "files": {
+    "server/ae_sheet.py": [
+      "c9c5590f4d6115d55d314ddf5acac7c731a72740a30e34cc0a2139906c4fa58f",
+      "297f24d007b87a9ff9320b47df1ca6bf97e82558eeee0b91bf3ab4fe14bdd36f"
+    ],
+    "server/ae_sheet_assembly.py": [
+      null,
+      "ccec786688a65fce7b1e4edb617f2dc8c09d4f8ad6c7b4b3bf469d3dbfe6b005"
+    ],
+    "server/ae_sheet_views.py": [
+      "afe1af882e4a7336ef6851312cf6f083986f2745c49835baf1ba194c5041b0a7",
+      "bfc96feab37c80e4ba0ab6b12c6f99a84e15ca6e82a5063ff4473a702fb00c3c"
+    ],
+    "server/ae_sheet_marks.py": [
+      "e34008dd3be4614cfb22ea52c56da1c44fcbf8f4d6dad014af39a595f9ae502d",
+      "31fe5e04623214fa73ac000dd3fa091257c5e1f9f309b3cb541f99a1b71069ea"
+    ],
+    "server/ae_sheet_info.py": [
+      null,
+      "0caa67e9f26737b0da016bd6466d6a20b497ff22191b7a4c874741fcda704dab"
+    ],
+    "server/ae_sheet_layout.py": [
+      "9e830bbb3f4936f102dee358e846caffcc3c7c59b5318f629eec1019293d0f54",
+      "a1801a71e66f48c85c879eb46d0b166afc62fececec6584ec72630c82b737b87"
+    ],
+    "server/ae_sheet_frame.py": [
+      "b348c788ed4a2cf03fdb59abdf7fe3199454b3c7c54371f0737fa5b6c5302be8",
+      "18fd9b595da1ea46a45191f996d24e97d8a06ffe2142e8e4582b5a71abb7b490"
+    ],
+    "server/ae_sheet_bridge.py": [
+      "ad6e4c1a544ed1d4be8312efa1bd337d5156b5eefb8a723d5f062357e0ba4fd2",
+      "3d2f77cec0b47b166cfbccf80c6ee1c9ce45611a9dcb07fe5d4a6390f19e5163"
+    ],
+    "server/engineering_draw_cad.py": [
+      "df181789cf8b48eb18daa94ee54ac434afc8cf6cbdc64af2c7a120d2bbaaa16d",
+      "86119bf5eba377d49d31d5f85d1f716091c774842a22a4a90c8ec2aa46f3f0a2"
+    ],
+    "server/engineering_projects.py": [
+      "24efa257e97e03b4f6540aa73e8d695a3c5b3512dd5aec3ed25ab34f27a3dcec",
+      "bd0c0c69eb644d806538861ae1e29f552b8d7236118f1347da492afdc1cb72b9"
+    ],
+    "server/engineering_drawings.py": [
+      "3e56887baa37de160cf5c98e07f14a1b761c46b5f7e6fdcd549d5da30cf6e467",
+      "5b2544e0ac6fe0f3c0ad459a35dae00e26754b3dab1d2f8541032800f15c9393"
+    ]
+  }
+}

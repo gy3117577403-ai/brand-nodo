@@ -9,6 +9,7 @@ import zipfile
 from ae_delivery import native_measure, parameter
 from ae_sheet_bridge import PARTS, SHEETS, STYLE
 from ae_sheet_frame import frame_items, logo_box
+from ae_sheet_info import assembly_info
 from ae_sheet_marks import Paper, number
 from ae_sheet_dxf import write_dxf
 from ae_sheet_views import project_views
@@ -114,13 +115,22 @@ def compose(part, p, work, records, request, scene=None):
     title, blank, bom = _title(part, p, work, pieces)
     name, _, ratio = SHEETS[part]
     sheet = dict(key=part, width=420, height=297, ratio=ratio, items=[], title=title, bom=bom)
-    _add_frame(sheet)
-    views = project_views(part, p, work, records)
+    views = project_views(part, p, work, records, pieces)
     envelope = None
-    if part == "assembly" and scene is not None:
-        from ae_sheet_views import with_fittings
-        views, envelope = with_fittings(views, mesh, scene)
-    marks = annotate(Paper(sheet), part, views, mesh, pieces, request, envelope)
+    assembly = None
+    if part == "assembly":
+        from ae_sheet_assembly import Assembly
+        assembly = Assembly(views["rear"], mesh, pieces, scene)
+        if scene is not None:
+            from ae_sheet_views import with_fittings
+            views, envelope = with_fittings(views, mesh, scene)
+        active = {cut["id"] for piece in pieces.values() for cut in piece.get("holes", ())
+                  if cut.get("cutStatus") != "outside"}
+        count = sum(h["id"] in active for h in mesh["parameters"].get("holes", ()))
+        title, assembly.notes = assembly_info(title, mesh, pieces, request, count)
+        sheet["title"] = title
+    _add_frame(sheet)
+    marks = annotate(Paper(sheet), part, views, mesh, pieces, request, envelope, assembly)
     write_dxf(sheet, work / "drawing" / f"{part}.dxf")
     attrs = {"图纸名称": title["name"], "图纸编号": title["number"], "图纸比例": f"1:{ratio}",
              "标记A": p["revision"], "更改文件号A": "", "材料名称": title["material"], "表面处理": title["finish"],

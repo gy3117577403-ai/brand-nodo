@@ -377,6 +377,7 @@ def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
         sheet.update(name=name, paper="A3", scale=f"1:{ratio:g}")
         hashes[key + "pdf"] = entry.get("printHash")
         if part == "assembly":
+            sheet["assemblyEdition"] = ae_sheet_bridge.ASSEMBLY_EDITION
             hashes["sheets"] = entry.get("bookHash")
         standard[part] = sheet
         expected[key + "pdf"] = (f"standard/{part}.pdf", key + ".pdf", sheet["name"])
@@ -400,6 +401,45 @@ def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
             raise ValueError("标准图 PDF 与图包不符")
         files[asset] = (label + ".pdf", body)
     sheets[:] = [standard[part] for part in ae_sheet_bridge.PARTS] + [s for s in sheets if "paper" not in s]
+
+
+def prior_assembly_job(db, project, active, baseline):
+    """Only offer a reissue for an intact first-edition A3 archive of this local revision."""
+    if (project["sales_task"] is not None or active["task_id"] != project["id"] or active["state"] != "ready"
+            or not ae_sheet_bridge.applies(dict(baseline, drawingProject=project["name"]))):
+        return None
+    # Some workspaces predate drawing archives. Saving an unchanged draft must still work there.
+    if db.execute("""SELECT COUNT(*) FROM sqlite_master WHERE type='table'
+                      AND name IN ('engineering_drawing_jobs','engineering_drawing_files')""").fetchone()[0] != 2:
+        return None
+    job = lookup(db, project["id"], active["revision"], workspace=True)
+    if not job or job["state"] != "ready":
+        return None
+    try:
+        sheets = json.loads(job["manifest"])
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(sheets, list) or not all(isinstance(s, dict) for s in sheets):
+        return None
+    standard = [s for s in sheets if s.get("paper") == "A3"]
+    if len(standard) != len(ae_sheet_bridge.PARTS):
+        return None
+    keys = set()
+    for sheet, (part, category) in zip(standard, ae_sheet_bridge.PARTS.items()):
+        name, _, ratio = ae_sheet_bridge.SHEETS[part]
+        key = sheet.get("key")
+        if ("assemblyEdition" in sheet or not isinstance(key, str) or not re.fullmatch(r"d[1-9][0-9]*", key)
+                or key in keys or sheet.get("category") != category or sheet.get("name") != name
+                or sheet.get("scale") != f"1:{ratio:g}" or not isinstance(sheet.get("code"), str)
+                or not sheet["code"].strip()):
+            return None
+        keys.add(key)
+    files = {r[0] for r in db.execute(
+        "SELECT asset FROM engineering_drawing_files WHERE token=? AND length(content)>0", (job["token"],))}
+    if "sheets.pdf" not in files or any(key + ext not in files for key in keys for ext in (".pdf", ".dwg")):
+        return None
+    mesh = cabinet.mesh_bytes(db, project["id"], active["revision"], workspace=True)
+    return job if digest(mesh) == job["model_hash"] else None
 
 
 def collect(db, task_id, revision, workspace, job, folder, status, payload):

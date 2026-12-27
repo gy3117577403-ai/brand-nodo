@@ -879,11 +879,25 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         need(newest["state"] != "queued", "当前模型正在生成，请等待完成。", 409)
         revision = active["revision"]
         differences = changes.differences(orig, proposal, baseline, payload, round_hole_measurements=True)
+        review = [revision, payload]
         if not differences:
-            clear_draft(db, row)
-            return {"state": "unchanged", "revision": revision}
+            import ae_sheet_bridge
+            import engineering_drawings
+            prior = engineering_drawings.prior_assembly_job(db, row, active, baseline)
+            if prior is None:
+                need(confirmation is None, "变更内容已更新，请返回编辑后重新核对。", 409)
+                clear_draft(db, row)
+                return {"state": "unchanged", "revision": revision}
+            # A drawing-only revision must not substitute today's stock, BOM, holes or mounting rules.
+            payload = json.loads(active["payload"])
+            payload.update(draftVersion=version, source_version=str(version))
+            payload["parameters"]["revision"] = f"V{newest['revision'] + 1:02}"
+            differences = [dict(label="总装图版式", before="A3 初版",
+                                after=f"A3 第 {ae_sheet_bridge.ASSEMBLY_EDITION} 版 · 沿用原装配和孔位")]
+            review = [revision, payload, row["draft"], active["token"], prior["token"],
+                      prior["model_hash"], prior["manifest"], ae_sheet_bridge.STYLE]
         # Bind approval to the exact normalized model input and archived baseline.
-        token = sha256(encoded([revision, payload]).encode()).hexdigest()
+        token = sha256(encoded(review).encode()).hexdigest()
         if confirmation is None:
             return {"state": "confirm", "revision": revision, "differences": differences, "confirmation": token}
         need(confirmation == token, "变更内容已更新，请返回编辑后重新核对。", 409)

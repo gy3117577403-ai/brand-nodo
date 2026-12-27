@@ -165,7 +165,7 @@ def _rear_door(records, view, contours):
             yield edge
 
 
-def project_views(part, p, job, records):
+def project_views(part, p, job, records, pieces=None):
     """Read this job's native projection, or reproject its solids on a sheet-cache hit."""
     import ezdxf
     from engineering_assembly_layers import LAYER, matches
@@ -210,7 +210,8 @@ def project_views(part, p, job, records):
         visible = layers.get(view["visibleLayer"], ())
         _check_view(key, visible, origin, view["size"])
         items.extend(_item(e, origin, "VIEW") for e in visible)
-        result[key] = items
+        result[key] = (_assembly_lines(key, items, p, pieces)
+                       if part == "assembly" and pieces is not None else items)
     if result.keys() != set(names.values()):
         raise ValueError("AE 样板投影视图不全")
     return result
@@ -225,6 +226,61 @@ _DIRECTIONS = {
     "above": ((1, 0, 0), (0, 1, 0), (0, 0, -1)),
     "below": ((1, 0, 0), (0, -1, 0), (0, 0, 1)),
 }
+
+
+def _assembly_lines(view, items, size, pieces):
+    """Keep the assembly datums legible without changing the native HLR or its cache."""
+    # HLR has already merged the solids into one layer per view. Restrict ordinary
+    # hidden strokes to the projected extent of each relevant installed component.
+    # These bounds are in the final, handed cabinet frame (no second mirror).
+    families = {"front": ("brace", "hinge"), "rear": ("mount", "stud"),
+                "left": ("earth",), "right": ("earth",)}.get(view, ())
+    u, v, normal = _DIRECTIONS[view]
+    center = tuple(size[name]/2 for name in ("width", "depth", "height"))
+    windows = []
+    for key, piece in pieces.items():
+        family = key.partition("_")[0]
+        if family not in families:
+            continue
+        low, high = piece["bounds"]
+        if family == "earth" and sum((a+b-2*c)*n for a, b, c, n in zip(low, high, center, normal)) <= 0:
+            continue  # Show a ground stud only from its own cabinet wall.
+        limits = []
+        for axis in (u, v):
+            limits.append(sorted(sum((x-c)*n for x, c, n in zip(point, center, axis))
+                                 for point in (low, high)))
+        windows.append((family, *limits))
+
+    def selected(item):
+        if not windows:
+            return False
+        if item["op"] == "circle":
+            x, y, r = item["cx"], item["cy"], item["r"]
+            left, right, top, bottom = x-r, x+r, y-r, y+r
+        else:
+            # Include the controls of curved edges, not just the end points.
+            x = [x for cmd in item["d"] for x in cmd[1::2]]
+            y = [y for cmd in item["d"] for y in cmd[2::2]]
+            left, right, top, bottom = min(x), max(x), min(y), max(y)
+        for family, (xmin, xmax), (ymin, ymax) in windows:
+            if family == "brace" and item["op"] == "circle":
+                continue  # Concealed perforations belong on the door weld sheet.
+            if (left >= xmin-.0001 and right <= xmax+.0001
+                    and top >= ymin-.0001 and bottom <= ymax+.0001):
+                return True
+        return False
+
+    result = []
+    for item in items:
+        if item["layer"] == "HIDDEN":
+            if selected(item):
+                result.append({**item, "lw": .13})
+        elif item["layer"] == "VIEW":
+            result.append({**item, "lw": .25})
+        else:
+            # Opposite openings remain available on their own toggleable layer.
+            result.append(item)
+    return result
 
 
 def _silhouette(triangles, clip=None):
@@ -340,6 +396,7 @@ def with_fittings(views, mesh, scene):
                     internal.extend(project(solid, _DIRECTIONS["front"][:2]))
             else:
                 solid["_edges"] = features(solid)
+                solid["lock"] = placement.get("id") if placement.get("type") == "lock" else None
                 solids.append(solid)
         if internal:
             outlines = sh.polygonize(sh.get_parts(sh.node(sh.MultiLineString(internal))))
@@ -370,7 +427,7 @@ def with_fittings(views, mesh, scene):
                 if beyond:
                     edges = triangles[:, (0, 1, 2, 0), :2]
                     profile = sh.line_merge(sh.node(sh.multilinestrings(edges)) - shell)
-                    exposed.append((reach, region, profile))
+                    exposed.append((reach, region, profile, solid["lock"]))
                 continue
             # Avoid drawing an artificial closing edge along the cabinet clipping
             # rectangle. Retain front-face creases in addition to the silhouette.
@@ -382,10 +439,13 @@ def with_fittings(views, mesh, scene):
                 if lines:
                     crease = sh.MultiLineString(lines).intersection(region) - region.boundary.buffer(.2)
                     outline = sh.GeometryCollection([outline, crease])
-            exposed.append((reach, region, outline))
+            exposed.append((reach, region, outline, solid["lock"]))
         cover, ink = sh.Polygon(), []
-        for _, region, outline in sorted(exposed, key=lambda t: -t[0]):
-            ink.extend(_lines(sh.line_merge(outline - cover), "FITTING"))
+        for _, region, outline, lock in sorted(exposed, key=lambda t: -t[0]):
+            for line in _lines(sh.line_merge(outline - cover), "FITTING"):
+                if lock:
+                    line["lock"] = lock
+                ink.append(line)
             cover = cover | region
         expected = np.array([low-center, high-center]) @ axes[:2].T
         points = [(-w, -h), (w, h)]
