@@ -165,7 +165,7 @@ def documents(bill,mesh,scene,sheet,*,printable=False):
         objs.append(dict(p,layer="FITTING",face=p.get("face","right" if p["side"]=="右门" else "left")))
     if printable:
         from ae_installation import Installation
-        paper=Installation(bill,objs,hinge)
+        paper=Installation(bill,objs,hinge,sheet)
     else:
         paper=Paper(bill,"整柜装配    /    "+size,"AZ-01","正视投影显示内部轮廓。开门视图用于核对装配方向，实际位置见定位表。")
         for x,y,w,h,mode,label in [(11,119,211,143,"front","正视 · 含内部件"),(227,119,182,143,"side","侧视"),

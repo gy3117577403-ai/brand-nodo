@@ -13,6 +13,7 @@ PARTS = {"assembly": "assembly", "body_weld": "weld",
          "door_weld": "weld", "formed_top": "formed"}
 ASSEMBLY_EDITION = 2
 INSTALLATION_EDITION = 1
+FIELD_EDITION = 2
 INSTALLATION_RATIO = 5
 STYLE = f"AE-SINGLE-A3-{ASSEMBLY_EDITION:02}"
 
@@ -32,6 +33,59 @@ def applies(request):
     return (bool(request.get("drawingProject")) and config.get("kind") == "single"
             and config.get("version") == 2 and config.get("templateId") == "AE-SINGLE-02"
             and (p.get("width"), p.get("height"), p.get("depth")) == (400, 570, 250))
+
+
+_FIELD_COUNTS = {"wrap": 1, "top": 1, "bottom": 1, "door": 1, "tube": 2, "brace": 2,
+                 "mount": 1, "stud": 4, "earth": 2, "hinge": 2, "lock": 1, "hinge-pin": 2, "foam": 1}
+
+
+def installation_edition(schema, rows):
+    """Choose the same AZ-01 on the web host and in CAD, independent of BOM order.
+
+    Only the single-leaf pilot with this set of joints has the six detail views.
+    Other selections must keep the general layout and their full, variable bill.
+    """
+    spec = schema.get("spec") or {}
+    hinge = schema.get("hingePlan") or {}
+    joint = hinge.get("joint") or {}
+    fixed = (joint.get("rule") or {}).get("fixedCode")
+    locks = schema.get("lockPlan") or []
+    structure = schema.get("structurePlan") or {}
+    braces = (structure.get("panels") or {}).get("brace") or {}
+    if (spec.get("model") != "AE-101" or spec.get("doors") != 1
+            or (spec.get("width"), spec.get("height"), spec.get("depth")) != (400, 570, 250)
+            or spec.get("hinge") not in ("left", "right") or not fixed
+            or not hinge.get("axis") or len(hinge.get("levels") or []) != 2
+            or len(locks) != 1 or locks[0].get("kind") != "MS813" or not locks[0].get("id")
+            or structure.get("folded") or (structure.get("config") or {}).get("mounting")
+            or not structure.get("gauge") or not structure.get("earthRule")
+            or not schema.get("doorBraceRule") or not schema.get("foamRule")
+            or braces.get("first") is None or braces.get("profile")):
+        return INSTALLATION_EDITION
+    required = _FIELD_COUNTS.copy()
+    numbers = set()
+    for row in rows:
+        points = row.get("points")
+        if not points:
+            continue
+        kind = row.get("part")
+        key = points[0]["id"]
+        if kind == "stud" and key.startswith("earth_"):
+            kind = "earth"
+        elif kind == "pin":
+            kind = "hinge-pin"
+        elif row.get("code") == fixed:
+            kind = "hinge"
+        elif key == locks[0]["id"]:
+            kind = "lock"
+        elif key.startswith("foam/"):
+            kind = "foam"
+        count = required.pop(kind, None)
+        if (not count or len(points) != count or row.get("per") != count
+                or not row.get("no") or row["no"] in numbers):
+            return INSTALLATION_EDITION
+        numbers.add(row["no"])
+    return INSTALLATION_EDITION if required else FIELD_EDITION
 
 
 def _geometry(doc, signature):

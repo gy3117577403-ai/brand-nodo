@@ -230,7 +230,8 @@ class CadHelpers(MetaPathFinder):
     names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_hinge_cad", "engineering_structure_cad", "engineering_assembly_layers", "workspace_common",
                        "ae_sheet", "ae_sheet_frame", "ae_sheet_dxf", "ae_sheet_views", "ae_sheet_plot",
                        "ae_sheet_bridge", "ae_sheet_layout", "ae_sheet_marks", "ae_sheet_info", "ae_sheet_assembly",
-                       "ae_installation", "ae_installation_table",
+                       "ae_installation", "ae_installation_table", "ae_installation_field",
+                       "ae_installation_views", "ae_installation_joint", "ae_installation_fittings",
                        "engineering_native", "ae_delivery", "ae_delivery_cad", "ae_delivery_step", "ae_delivery_excel", "ae_delivery_paper"})
     folder = Path(__file__).resolve().parent
 

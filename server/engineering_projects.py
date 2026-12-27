@@ -894,7 +894,11 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
             payload["parameters"]["revision"] = f"V{newest['revision'] + 1:02}"
             review = [revision, payload, row["draft"], active["token"], prior["token"],
                       prior["model_hash"], prior["manifest"], ae_sheet_bridge.STYLE]
-            if prior["upgrade"] == "installation":
+            if prior["upgrade"] == "field":
+                differences = [dict(label="整柜装配图版式", before="AZ-01 · 装配明细同页",
+                                    after="双主视图、六组详图、13 项明细和技术要求同页 · 沿用原装配和孔位")]
+                review.extend([ae_sheet_bridge.FIELD_EDITION, prior["field_source"]])
+            elif prior["upgrade"] == "installation":
                 differences = [dict(label="整柜装配图版式", before="AZ-01 · 明细另查",
                                     after="A3 同页列出序号、名称、规格和数量 · 沿用原装配和孔位")]
                 review.append(ae_sheet_bridge.INSTALLATION_EDITION)

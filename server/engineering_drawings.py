@@ -404,6 +404,34 @@ def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
     sheets[:] = [standard[part] for part in ae_sheet_bridge.PARTS] + [s for s in sheets if "paper" not in s]
 
 
+def _field_source(db, job, page, baseline):
+    """An unchanged cabinet may advance only from a complete, matching bill edition."""
+    key = page["key"]
+    schema = baseline.get("materialBom") or {}
+    if (type(page.get("installationEdition")) is not int
+            or page["installationEdition"] != ae_sheet_bridge.INSTALLATION_EDITION
+            or page.get("paper") != "A3" or page.get("scale") != f"1:{ae_sheet_bridge.INSTALLATION_RATIO}"):
+        return None
+    assets = dict(db.execute("""SELECT asset,content FROM engineering_drawing_files
+                             WHERE token=? AND asset IN ('revision.json',?,?,?)""",
+                             (job["token"], key+".dwg", key+".svg", key+".pdf")))
+    try:
+        data = json.loads(assets["revision.json"])
+        sheet, = [item for item in data["pages"] if item["code"] == "AZ-01"]
+        if (data["hash"] != job["model_hash"] or data["revision"] != baseline["parameters"]["revision"]
+                or data["bomRevision"] != schema["revision"] or not sheet["roundtrip"]
+                or any(sheet[name] != page[name] for name in ("key", "category", "name", "paper", "installationEdition"))
+                or sheet["plotRatio"] != ae_sheet_bridge.INSTALLATION_RATIO
+                or ae_sheet_bridge.installation_edition(schema, data["rows"]) != ae_sheet_bridge.FIELD_EDITION
+                or sheet["nos"] != [row["no"] for row in data["rows"] if row["points"]]
+                or sheet["nos"] != [hit["no"] for hit in sheet["hits"]]
+                or any(digest(assets[key+"."+ext]) != sheet["hashes"][ext] for ext in ("dwg", "svg", "pdf"))):
+            return None
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError):
+        return None
+    return digest(assets["revision.json"])
+
+
 def prior_assembly_job(db, project, active, baseline):
     """Identify one pending layout upgrade from an intact local archive."""
     if (project["sales_task"] is not None or active["task_id"] != project["id"] or active["state"] != "ready"
@@ -445,6 +473,7 @@ def prior_assembly_job(db, project, active, baseline):
                             (job["token"],)))
     if not files.get("sheets.pdf") or any(not files.get(key + ext) for key in keys for ext in (".pdf", ".dwg")):
         return None
+    source = None
     if upgrade == "installation":
         # AZ-01 belongs to the delivery pages, separate from the four-sheet A3 book.
         pages = [s for s in sheets if s.get("code") == "AZ-01"]
@@ -453,20 +482,28 @@ def prior_assembly_job(db, project, active, baseline):
         page = pages[0]
         key = page.get("key")
         if (page.get("category") != "installation" or page.get("name") != "整柜装配图"
-                or "installationEdition" in page or not isinstance(key, str) or not re.fullmatch(r"e[1-9][0-9]{0,3}", key)
-                or sum(s.get("key") == key for s in sheets) != 1 or key + ".pdf" in files
+                or not isinstance(key, str) or not re.fullmatch(r"e[1-9][0-9]{0,3}", key)
+                or sum(s.get("key") == key for s in sheets) != 1
                 or not files.get(key + ".dwg") or not files.get(key + ".svg")):
             return None
+        if "installationEdition" in page:
+            source = _field_source(db, job, page, baseline)
+            if not source:
+                return None
+            upgrade = "field"
+        elif key + ".pdf" in files:
+            return None
     mesh = cabinet.mesh_bytes(db, project["id"], active["revision"], workspace=True)
-    return dict(job, upgrade=upgrade) if digest(mesh) == job["model_hash"] else None
+    return dict(job, upgrade=upgrade, field_source=source) if digest(mesh) == job["model_hash"] else None
 
 
-def _archive_installation(output, bundle, delivery, page, files, sheet):
+def _archive_installation(output, bundle, delivery, page, files, sheet, schema):
     """Bind the standalone A3 to the same AZ-01, not the four-page engineering book."""
     key = page["key"]
     numbers = [r["no"] for r in delivery["rows"] if r["points"]]
     hits = page["hits"]
-    if (page.get("installationEdition") != ae_sheet_bridge.INSTALLATION_EDITION
+    if (type(page.get("installationEdition")) is not int
+            or page["installationEdition"] != ae_sheet_bridge.installation_edition(schema, delivery["rows"])
             or page.get("paper") != "A3" or page.get("plotRatio") != ae_sheet_bridge.INSTALLATION_RATIO
             or page.get("category") != "installation" or page.get("name") != "整柜装配图"
             or not page.get("roundtrip") or not numbers or len(set(numbers)) != len(numbers)
@@ -570,8 +607,38 @@ def collect(db, task_id, revision, workspace, job, folder, status, payload):
                     files[key+"."+ext] = (page["name"]+"."+ext,content)
                 sheets.append({k:page[k] for k in ("key","name","code","category")})
                 if printable and page["code"] == "AZ-01":
-                    _archive_installation(output, bundle, delivery, page, files, sheets[-1])
+                    _archive_installation(output, bundle, delivery, page, files, sheets[-1], payload["materialBom"])
     return sheets, files
+
+
+def _installation_order(db, prior, payload):
+    """Carry native instance order only across an unchanged AZ-01 revision.
+
+    CAD may enumerate the very same solids in a different order on a cache miss.
+    Use the archived drawing's IDs, never old dimensions, quantities or geometry.
+    """
+    previous = payload.get("previous") or {}
+    schema = payload.get("materialBom")
+    if (not schema or not ae_sheet_bridge.applies(payload)
+            or prior["revision"] != previous.get("revision") or previous.get("sheet") != schema
+            or previous.get("openings") != payload["parameters"].get("holes")):
+        return []
+    item = db.execute("SELECT content FROM engineering_drawing_files WHERE token=? AND asset='revision.json'",
+                      (prior["token"],)).fetchone()
+    if not item:
+        return []
+    try:
+        data = json.loads(item[0])
+        sheet, = [p for p in data["pages"] if p["code"] == "AZ-01"]
+        if (data["hash"] != prior["model_hash"] or data["revision"] != f'V{prior["revision"]:02}'
+                or data["bomRevision"] != schema["revision"] or not sheet.get("roundtrip")
+                or sheet.get("installationEdition") != ae_sheet_bridge.INSTALLATION_EDITION
+                or ae_sheet_bridge.installation_edition(schema, data["rows"]) != ae_sheet_bridge.FIELD_EDITION):
+            return []
+        return [point["id"] for row in data["rows"] if row.get("part") not in (None, "pin")
+                for point in row["points"]]
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError):
+        return []
 
 
 def settle(db, task_id, revision, workspace, job, exchange, root, payload):
@@ -585,11 +652,15 @@ def settle(db, task_id, revision, workspace, job, exchange, root, payload):
             return "queued", "完整 CAD 出图资源尚未配置。", 0
         try:
             if not (folder / "launched").is_file():
-                prior = db.execute("""SELECT token FROM engineering_drawing_jobs WHERE task_id=? AND
+                prior = db.execute("""SELECT token,revision,model_hash FROM engineering_drawing_jobs WHERE task_id=? AND
                     workspace=? AND revision<? AND state='ready' ORDER BY revision DESC LIMIT 1""",
                     (task_id, int(workspace), revision)).fetchone()
                 if prior:
                     payload = {**payload, "previousToken": prior["token"]}
+                    if workspace:
+                        order = _installation_order(db, prior, payload)
+                        if order:
+                            payload["installationOrder"] = order
             launch(folder, root, payload, job["model_hash"])
             jobs.observe(db, folder, "drawing", task_id, revision, "engineering_drawing_jobs",
                          exchange, payload["parameters"],

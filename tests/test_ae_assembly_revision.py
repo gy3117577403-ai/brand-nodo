@@ -122,6 +122,119 @@ class AssemblyRevisionTest(unittest.TestCase):
         self.assertEqual(self.generate(), dict(state="unchanged", revision=3))
         self.assertEqual(len(self.previews()), 3)
 
+    def archived_field_source(self):
+        """An old single-sheet bill, in a different part order to the CAD mesh."""
+        self.archive_installation(2)
+        self.generate(self.generate()["confirmation"])
+        sheets = self.archive_installation(3)
+        page = sheets[-1]
+        page["scale"] = "1:5"
+        old = json.loads(self.previews()[0]["payload"])
+        old["materialBom"].update(
+            spec=dict(width=400, height=570, depth=250, hinge="left", doors=1, model="AE-101"),
+            lockPlan=[dict(id="body/lock", kind="MS813", holes=[])],
+            hingePlan=dict(axis=dict(edge=9), levels=[60, 510], joint=dict(rule=dict(fixedCode="HINGE"))),
+            structurePlan=dict(earthRule=dict(pitch=70), gauge=dict(mount=2.5),
+                               panels=dict(brace=dict(first=42.5))),
+            foamRule=dict(inset=17), doorBraceRule=dict(pitch=25))
+        self.db.execute("UPDATE engineering_project_previews SET payload=? WHERE revision=3", (encoded(old),))
+        self.db.execute("UPDATE engineering_drawing_jobs SET manifest=? WHERE token='job3'", (encoded(sheets),))
+        rows = []
+        for part, count, name in (
+                ("wrap", 1, "wrap"), ("top", 1, "top"), ("bottom", 1, "bottom"), ("mount", 1, "mount"),
+                ("stud", 2, "earth_"), ("door", 1, "door"), ("stud", 4, "stud_"), ("brace", 2, "brace"),
+                ("tube", 2, "tube"), ("pin", 2, "pin"), (None, 2, "fixed"),
+                (None, 1, "body/lock"), (None, 1, "foam/")):
+            points = [dict(id=name+str(i) if count > 1 else name) for i in range(count)]
+            rows.append(dict(no=f"{len(rows)+1:02}", part=part, points=points, per=count, total=3*count,
+                             code="HINGE" if name == "fixed" else ""))
+        numbers = [r["no"] for r in rows]
+        hashes = {ext: drawings.digest(("e17."+ext).encode()) for ext in ("dwg", "svg", "pdf")}
+        info = dict(page, hashes=hashes, roundtrip=True, plotRatio=5,
+                    nos=numbers, hits=[dict(no=n) for n in numbers])
+        self.bill = dict(hash=drawings.lookup(self.db, self.project, 3, True)["model_hash"], revision="V03",
+                         bomRevision=old["materialBom"]["revision"], rows=rows, pages=[info])
+        self.db.execute("INSERT INTO engineering_drawing_files VALUES('job3','revision.json','bill',?)",
+                        (encoded(self.bill).encode(),))
+        return old
+
+    def test_field_assembly_reissues_only_the_layout_once(self):
+        original = self.archived_field_source()
+        def history():
+            return list(self.db.execute("""SELECT revision,payload,mesh FROM engineering_project_previews
+                                           WHERE task_id=? AND revision<=3 ORDER BY revision""", (self.project,)))
+
+        saved = history()
+        archive = dict(drawings.lookup(self.db, self.project, 3, True))
+        review = self.generate()
+        self.assertEqual([d["label"] for d in review["differences"]], ["整柜装配图版式"])
+        self.assertIn("六组详图", review["differences"][0]["after"])
+        self.generate(review["confirmation"])
+        self.generate(review["confirmation"])
+        new, *retained = self.previews()
+        self.assertEqual((new["state"], new["revision"]), ("queued", 4))
+        self.assertEqual(len(retained), 3)
+        self.assertEqual(history(), saved)
+        self.assertEqual(dict(drawings.lookup(self.db, self.project, 3, True)), archive)
+        original["parameters"]["revision"] = "V04"
+        original.update(draftVersion=self.row()["draft_version"], source_version=str(self.row()["draft_version"]))
+        self.assertEqual(json.loads(new["payload"]), original)
+
+    def test_field_reissue_needs_the_exact_previous_edition_and_files(self):
+        self.archived_field_source()
+        token = self.generate()["confirmation"]
+        stale = encoded(dict(self.bill, revision="V02")).encode()
+        for sql, values in (
+                ("DELETE FROM engineering_drawing_files WHERE token='job3' AND asset='e17.pdf'", ()),
+                ("UPDATE engineering_drawing_files SET content=x'01' WHERE token='job3' AND asset='e17.svg'", ()),
+                ("UPDATE engineering_drawing_files SET content=? WHERE token='job3' AND asset='revision.json'", (stale,)),
+                ("UPDATE engineering_drawing_jobs SET manifest=replace(manifest,?,?) WHERE token='job3'",
+                 ('"installationEdition":1', '"installationEdition":2'))):
+            with self.subTest(sql=sql):
+                self.db.execute("SAVEPOINT stale")
+                self.db.execute(sql, values)
+                with self.assertRaises(Problem) as error:
+                    self.generate(token)
+                self.assertEqual(error.exception.status, 409)
+                self.assertEqual(self.generate(), dict(state="unchanged", revision=3))
+                self.db.execute("ROLLBACK TO stale")
+                self.db.execute("RELEASE stale")
+        self.assertEqual(len(self.previews()), 3)
+
+    def test_field_layout_never_assumes_the_sample_bom(self):
+        schema = self.archived_field_source()["materialBom"]
+        r = self.bill["rows"]
+        bridge = drawings.ae_sheet_bridge
+        self.assertEqual(bridge.installation_edition(schema, list(reversed(r))), bridge.FIELD_EDITION)
+        for rows in (r[:-1], [*r, dict(r[0], no="14")], [dict(r[0], per=2), *r[1:]],
+                     [dict(r[0], no=r[1]["no"]), *r[1:]], [dict(r[0], part="base"), *r[1:]]):
+            self.assertEqual(bridge.installation_edition(schema, rows), bridge.INSTALLATION_EDITION)
+        for changed in (dict(lockPlan=[dict(id="body/lock", kind="MS821")]), dict(foamRule=None),
+                        dict(spec=dict(schema["spec"], width=600)), dict(hingePlan=None),
+                        dict(structurePlan=dict(schema["structurePlan"], folded=True))):
+            self.assertEqual(bridge.installation_edition({**schema, **changed}, r), bridge.INSTALLATION_EDITION)
+
+    def test_layout_only_reissue_keeps_balloon_numbers_on_a_cold_cad_build(self):
+        from ae_delivery_cad import _ordered_parts
+
+        source = self.archived_field_source()
+        prior = drawings.lookup(self.db, self.project, 3, True)
+        request = dict(source, drawingProject="AE", previous=dict(
+            revision=3, sheet=source["materialBom"], openings=source["parameters"]["holes"]))
+        order = drawings._installation_order(self.db, prior, request)
+        self.assertEqual(len(order), 15)
+        self.assertEqual(order[:6], ["wrap", "top", "bottom", "mount", "earth_0", "earth_1"])
+        other = dict(parts=[dict(id=key) for key in reversed(order)])
+        result = _ordered_parts(other, order)
+        self.assertEqual([p["id"] for p in result["parts"]], order)
+        self.assertEqual([p["id"] for p in other["parts"]], order[::-1])
+        self.assertIs(result["parts"][0], other["parts"][-1])
+        for ids in (order[:-1], [*order[:-1], "new"], [*order[:-1], order[0]]):
+            self.assertIs(_ordered_parts(other, ids), other)
+        for change in (dict(revision=2), dict(openings=[]), dict(sheet={})):
+            changed = dict(request, previous={**request["previous"], **change})
+            self.assertEqual(drawings._installation_order(self.db, prior, changed), [])
+
     def test_only_one_complete_old_installation_page_qualifies(self):
         sheets = self.archive_installation(2)
         row, active = self.row(), self.previews()[0]

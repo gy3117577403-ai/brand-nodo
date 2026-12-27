@@ -9,7 +9,7 @@ from shapely import LineString, MultiLineString, build_area, get_parts, polygons
 from ae_delivery_paper import project, projection
 from ae_installation_table import draw_table
 from ae_sheet import _add_frame
-from ae_sheet_bridge import INSTALLATION_RATIO as RATIO
+from ae_sheet_bridge import FIELD_EDITION, INSTALLATION_RATIO as RATIO, installation_edition
 from ae_sheet_dxf import write_dxf
 from ae_sheet_marks import Paper
 from ae_sheet_plot import write_plots
@@ -220,20 +220,22 @@ def _locations(g, objects, kinds, hinge, width):
     return hits
 
 
-def _leader(g, no, site, target, kind):
+def _leader(g, no, site, target, kind, *, compact=False):
+    """Use the printed balloon and landing for the viewer's two hit targets."""
     x, y = site
     tx, ty = map(float, target)
     direction = 1 if tx > x else -1
-    g.path([(x+4.6*direction, y), (x+6.4*direction, y), (tx, ty)], "INDEX", .25)
-    r = .27 if kind in ("stud", "earth") else .55
+    radius, elbow, height = (3.7, 4.7, 3.25) if compact else (4.6, 6.4, 3.9)
+    g.path([(x+radius*direction, y), (x+elbow*direction, y), (tx, ty)], "INDEX", .25)
+    r = .27 if kind in ("stud", "earth") else (.42 if compact else .55)
     g.path([(tx + r*cos(i*pi/8), ty + r*sin(i*pi/8)) for i in range(16)], "INDEX", fill=True)
-    g.circle(x, y, 4.6, "INDEX", .35)
-    g.text(no, x, y, 3.9, layer="INDEX")
+    g.circle(x, y, radius, "INDEX", .35)
+    g.text(no, x, y, height, layer="INDEX")
     return dict(no=no, x=round(x/4.2, 4), y=round(y/2.97, 4), u=round(tx/4.2, 4), v=round(ty/2.97, 4))
 
 
 class Installation:
-    def __init__(self, bill, objects, hinge):
+    def __init__(self, bill, objects, hinge, schema):
         rows = [r for r in bill["rows"] if r["points"]]
         size = " × ".join(f"{n:g}" for n in bill["size"])
         title = dict(number="AZ-01", name="整柜装配图", revision=bill["revision"],
@@ -241,6 +243,17 @@ class Installation:
         self.sheet = dict(key="installation", width=420, height=297, ratio=RATIO, items=[], title=title)
         g = _Plot(self.sheet)
         _add_frame(self.sheet)
+        self.edition = installation_edition(schema, rows)
+        if self.edition == FIELD_EDITION:
+            from ae_installation_field import FieldAssembly, draw_field
+            ctx = FieldAssembly(bill, objects, hinge, schema)
+            sites = draw_field(g, ctx)
+            self.hits = []
+            for row in rows:
+                no = row["no"]
+                kind = ctx.kinds[no]
+                self.hits.append(_leader(g, no, *sites[kind], kind, compact=True))
+            return
         draw_table(g, rows)
         g.text(f'{bill["cabinet"]}    {size} mm', 238, 10.5, 4, left=True, layer="NOTE")
         g.text("工程核对版 · 未生产放行", 386, 10.5, 3.6, layer="NOTE")
