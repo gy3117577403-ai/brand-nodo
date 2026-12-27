@@ -176,6 +176,11 @@ async function run() {
     await row.locator('[aria-label="每台用量"]').filter({ hasText: perUnit + " 件" }).waitFor();
     assert.equal(await row.locator('[aria-label="整单用量"]').textContent(), total + " 件");
   }
+  async function singleAmount(row, count) {
+    await row.locator('[aria-label="用量"]').waitFor();
+    assert.equal(await row.locator(".assembly-amounts").innerText(), count + " 件");
+    assert.equal(await assembly.locator('.assembly-row-labels, [aria-label="整单用量"], [aria-label="每台用量"]').count(), 0);
+  }
   try {
     const login = await context.request.post(origin + "/login", {
       headers: { Origin: origin }, form: { username: "crm-agent", password }, maxRedirects: 0,
@@ -340,6 +345,7 @@ async function run() {
     await picker.getByRole("alert").waitFor();
     assert.equal(await selected.count(), 0, "Incompatible quantities never enter the draft");
     await amount.fill("1");
+    assert.match(await picker.locator(".assembly-pick-quantity").innerText(), /整单\s*2 件/);
     await shot("picker", picker);
     await button(picker, "加入选配").click();
     await picker.waitFor({ state: "hidden" });
@@ -351,11 +357,25 @@ async function run() {
     assert(await candidate.isDisabled());
     assert.match(await candidate.innerText(), /已添加/);
     await button(picker, "取消").click();
+    await input("quantity").fill("1");
+    await input("quantity").press("Tab");
+    await singleAmount(hinge, 6);
+    await singleAmount(selected, 1);
+    await shot("one-unit", assembly);
     await button(assembly, "调整" + box).click();
     const adjust = dialog("调整附件");
-    await adjust.getByRole("textbox", { name: /每台用量/ }).fill("2");
+    await adjust.getByRole("textbox", { name: /^用量/ }).fill("2");
+    assert.doesNotMatch(await adjust.locator(".assembly-pick-quantity").innerText(), /每台|整单/);
+    await shot("one-unit-picker", adjust);
     await button(adjust, "保存调整").click();
+    await adjust.waitFor({ state: "hidden" });
+    await singleAmount(selected, 2);
+    await input("quantity").fill("2");
+    await input("quantity").press("Tab");
+    await amounts(hinge, 6, 12);
     await amounts(selected, 2, 4);
+    assert.equal(await assembly.locator(".assembly-row-labels").count(), 2);
+    await shot("two-units", assembly);
     assert.equal(parts((await read())[0]).length, 0, "Preview does not save");
     const row = await saved();
     assert.deepEqual(parts(row).map(item => [item.id, item.perUnit]), [["accessory-rate-9101", 2]]);

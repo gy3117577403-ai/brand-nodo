@@ -85,15 +85,17 @@ function useAssembly({ context, fields, revision, onChange }: Props) {
     message: hint || current?.data?.message || (loading ? "正在匹配当前柜体…" : "") };
 }
 
+const multipleUnits = (quantity: string) => Number(quantity) >= 2;
+
 const usage = (perUnit: number, quantity: string) => {
   const count = Number(quantity);
   return Number.isInteger(count) && count > 0 ? Math.round(perUnit * count * 1000) / 1000 : "—";
 };
 
-function Amounts({ part, total }: { part: Pick<PricePart, "perUnit" | "unit">; total: number | string }) {
+function Amounts({ part, total }: { part: Pick<PricePart, "perUnit" | "unit">; total?: number | string }) {
   return <span className="assembly-amounts">
-    <span aria-label="每台用量">{part.perUnit} {part.unit}</span>
-    <span aria-label="整单用量">{total} {part.unit}</span>
+    <span aria-label={total == null ? "用量" : "每台用量"}>{part.perUnit} {part.unit}</span>
+    {total != null && <span aria-label="整单用量">{total} {part.unit}</span>}
   </span>;
 }
 
@@ -120,6 +122,7 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
     .join(" ").toLowerCase().includes(term));
   const current = visible.find(row => row.item.id === id)?.item;
   const fixed = !independent && current?.fixed;
+  const showTotal = independent || multipleUnits(quantity);
   const priced = (item: AssemblyItem) => independent ? item.hasSalesPrice : item.hasBusinessPrice;
   function choose(item: AssemblyItem) {
     setError("");
@@ -180,12 +183,13 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
       {!sections.length && <p role="status">没有匹配的附件。</p>}
     </div>
     {current && <div className="assembly-pick-quantity">
-      <Input label={(independent ? "独立数量" : "每台用量") + "（" + current.unit + "）"}
+      <Input label={(independent ? "独立数量" : showTotal ? "每台用量" : "用量") + "（" + current.unit + "）"}
         inputMode={!independent && current.measure === "metre" ? "decimal" : "numeric"}
         value={fixed ? String(current.perUnit) : count} disabled={disabled || fixed}
         description={fixed ? "技术确认用量" : undefined}
         onChange={event => { setCount(event.target.value); setError(""); }} />
-      <span>{optionName(current)} · 整单 {Number(count) > 0 ? usage(Number(count), independent ? "1" : quantity) : "—"} {current.unit}
+      <span>{optionName(current)}
+        {showTotal && <> · 整单 {Number(count) > 0 ? usage(Number(count), independent ? "1" : quantity) : "—"} {current.unit}</>}
         {priced(current) === false && <small>可保存选型，报价前请先补{independent ? "销售面价" : "业务价"}。</small>}</span>
     </div>}
     {error && <p role="alert">{error}</p>}
@@ -202,6 +206,8 @@ export function QuoteAssembly(props: Props) {
   const snapshot = !onChange ? fields.salesAssembly : undefined;
   const lock = data?.doorLock;
   const standards = snapshot?.standard ?? (data?.ready ? data.standard : []);
+  const showTotals = multipleUnits(fields.quantity);
+  const amountLabels = showTotals && <div className="assembly-row-labels">每台　/　整单</div>;
   const lockRow = standards.find(row => !row.linked && Object.values(confirmedLocks).some(part => part.code === row.code));
   const lockTrigger = useRef<HTMLButtonElement>(null);
   const included = new Set(standards.map(row => row.id));
@@ -321,7 +327,7 @@ export function QuoteAssembly(props: Props) {
       content: <>
         {lockStatus}
         {standards.length ? <>
-          <div className="assembly-row-labels">每台　/　整单</div>
+          {amountLabels}
           <ul aria-label="标配清单">{standards.map(item => {
             const isLock = item === lockRow;
             const name = <span title={[item.code, item.specification].filter(Boolean).join(" · ")}>
@@ -329,7 +335,7 @@ export function QuoteAssembly(props: Props) {
             </span>;
             return <li key={isLock ? "door-lock" : item.id}>
               {isLock && lockControl ? <span className="assembly-door-lock">{name}{lockControl}</span> : name}
-              <Amounts part={item} total={item.total} />
+              <Amounts part={item} total={showTotals ? item.total : undefined} />
             </li>;
           })}</ul>
         </> : !lockStatus && <p>当前配置暂无标配。</p>}
@@ -340,10 +346,10 @@ export function QuoteAssembly(props: Props) {
         <strong>选配 {selected.length} 项</strong>
       </div>
       {selected.length > 0 && <>
-        <div className="assembly-row-labels">每台　/　整单</div>
+        {amountLabels}
         <ul aria-label="选配清单">{selected.map(part => {
           const reason = invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : "");
-          const quantities = <Amounts part={part} total={usage(part.perUnit, fields.quantity)} />;
+          const quantities = <Amounts part={part} total={showTotals ? usage(part.perUnit, fields.quantity) : undefined} />;
           return <li key={part.id} data-invalid={reason ? true : undefined}>
             <span title={part.code}>{part.name}
               {part.price != null && part.basis === "业务价" && <small>{amount(part.price)} / {part.unit}</small>}
