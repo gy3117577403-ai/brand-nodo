@@ -80,6 +80,7 @@ import {
   type QuotePricingSettings,
 } from "./selection-api";
 import type { SalesDraft } from "./quote-intake-store";
+import { QuoteDataLog } from "./quote-data-log";
 import { quoteComponentPricing, type QuotePriceAudit } from "./quote-price-audit";
 import type { QuoteVersion } from "./quote-flow-api";
 import "./selection.css";
@@ -324,6 +325,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const [calculating, setCalculating] = useState(false);
   const [calculationError, setCalculationError] = useState("");
   const [freightEdit, setFreightEdit] = useState<string>();
+  const [lineRates, setLineRates] = useState<Record<string, string>>({});
   const [discountEdits, setDiscountEdits] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<File[]>([]),
     [version, setVersion] = useState("");
@@ -673,8 +675,20 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       + (products.length && products.length !== calculationLines.length ? "，附件不参与分摊" : "")
       + (pendingFreight ? "，核算后生效" : "，本产品分摊 " + formatAmount(productFreight / 100));
   const pendingDiscounts = seriesDiscounts.filter(group => group.changed);
+  const rates = new Map(calculationLines.map((item, index) => {
+    const key = item.key;
+    const group = seriesDiscounts.find(g => g.series === quotePricingGroup(item.fields));
+    const fixed = item.fields.kind === "accessory" &&
+      !("accessoryDiscountable" in item.fields && item.fields.accessoryDiscountable);
+    const saved = group?.changed ? group.draft : salesLines[index].factor;
+    const value = fixed ? "1" : lineRates[key] ?? (group?.changed ? group.value : String(saved));
+    const factor = value.trim() ? Number(value) : NaN;
+    const valid = factor >= 0 && factor <= 1;
+    return [key, { key, fixed, value, factor, valid, changed: !fixed && lineRates[key] !== undefined && factor !== saved }];
+  }));
+  const pendingLines = [...rates.values()].filter(row => row.changed);
   const pricingConfirmation = revising ? "操作栏的「确认并核算」" : "「计算报价」";
-  const pricingIssue = pendingFreight || pendingDiscounts.length
+  const pricingIssue = pendingLines.length || pendingFreight || pendingDiscounts.length
     ? "请使用" + pricingConfirmation + "保存折扣和项目总运费。" : "";
   const merchandiseTotal = currentCalculation && quoteLines
     ? quoteLines.reduce((sum, row) => sum + Math.round((row.amount ?? 0) * 100), 0) / 100
@@ -736,6 +750,24 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         ? Math.round(price * quantity) / 100 : undefined,
     };
   });
+  // Row amounts exclude the separately allocated project freight. Apply discounts once, per eligible component.
+  const displayLines = detailLines.map((row, index) => {
+    const item = calculationLines[index];
+    const series = quotePricingGroup(item.fields);
+    const rate = rates.get(row.id)!;
+    const changed = rate.changed || pendingDiscounts.some(group => group.series === series);
+    const audit = currentCalculation?.result.priceAudit?.[row.id];
+    const quantity = Number(row.quantity);
+    const preview = changed && !rate.fixed && rate.valid && audit && quantity > 0
+      ? quoteComponentPricing(audit, outputEdits?.[row.id]?.componentPrices, rate.factor).finalUnitCents : undefined;
+    const amount = !changed || rate.fixed ? row.amount : preview === undefined ? undefined : Math.round(preview * quantity) / 100;
+    const unitPrice = amount !== undefined && quantity > 0 ? Math.round(Math.round(amount * 100) / quantity) / 100
+      : changed ? undefined : row.unitPrice;
+    return { ...row, series: series === "ACCESSORY" ? "独立附件" : selectedSeries(item.fields)?.label ?? series,
+      unitPrice, amount, discountFactor: rate.fixed ? 1 : row.discountFactor };
+  });
+  const previewTotal = displayLines.every(row => row.amount !== undefined) && displayLines.length
+    ? displayLines.reduce((sum, row) => sum + Math.round((row.amount ?? 0) * 100), freightCents) / 100 : undefined;
   const productAmount = detailLines.find(item => item.id === line.key)?.amount;
   const productSubtotal = productAmount === undefined ? undefined : Math.round(productAmount * 100 + productFreight) / 100;
   const revisionTotal = detailLines.every(item => item.amount !== undefined)
@@ -852,6 +884,10 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   }
 
   function collectPricingUpdate(): QuotePricingSettings | undefined {
+    if (pendingLines.some(row => !row.valid)) {
+      setCalculationError("请在报价明细中填写 0 到 1 之间的折扣系数。");
+      return;
+    }
     const invalid = pendingDiscounts.find(group => !(group.draft >= 0 && group.draft <= 1));
     if (invalid) {
       setCalculationError(invalid.label + "折扣系数须在 0 到 1 之间。");
@@ -866,12 +902,14 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     if (pendingDiscounts.length) {
       pricing.seriesDiscountFactors = Object.fromEntries(pendingDiscounts.map(group => [group.series, group.draft]));
     }
+    if (pendingLines.length) pricing.lineDiscountFactors = Object.fromEntries(pendingLines.map(row => [row.key, row.factor]));
     if (pendingFreight) pricing.projectFreightCents = freightDraft;
     return pricing;
   }
 
   function clearPricingEdits() {
     setFreightEdit(undefined);
+    setLineRates({});
     setDiscountEdits({});
   }
 
@@ -916,7 +954,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     if (lockDuringCalculation) setBusy(true);
     try {
       const completed = confirm ? await confirmSalesCalculation(id, salesLines.map((item, index) => ({
-        key: item.key, revision: item.revision, factor: item.factor,
+        key: item.key, revision: item.revision, factor: rates.get(item.key)?.factor ?? item.factor,
         configuration: { ...calculationLines[index].fields, series: item.fields.series,
           extras: calculationLines[index].fields.extras.filter(part => part.name.trim()) },
       })), pricing) : undefined;
@@ -948,7 +986,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           return next;
         });
       }
-      const snapshot = { signature: quoteSalesSignature(salesLines, result.priceAudit), result, reviewRound: review?.round };
+      const snapshot = { signature: quoteSalesSignature(salesLines.map(row => ({ ...row, factor: rates.get(row.key)?.factor ?? row.factor })), result.priceAudit), result, reviewRound: review?.round };
       setCalculation(snapshot);
       try { sessionStorage.setItem(salesCalculationKey(id), JSON.stringify(snapshot)); }
       catch { /* Keep the result in the active workspace. */ }
@@ -1465,7 +1503,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
           <TabsTrigger value="pricing">报价</TabsTrigger>
           <TabsTrigger value="cost">成本</TabsTrigger>
-          <TabsTrigger value="versions">版本记录</TabsTrigger>
+          <TabsTrigger value="versions">数据日志</TabsTrigger>
         </TabsList>
         <div className="sel-form-scroll" ref={section}>
           <TabsContent value="configuration" key={line.key}>
@@ -1566,6 +1604,11 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
                   count={group.count} selected={quotePricingGroup(f) === group.series} mixed={group.mixed}
                   value={group.value} disabled={pricingReadOnly || busy || calculating}
                   onChange={value => {
+                    setLineRates(previous => {
+                      const next = { ...previous };
+                      for (const item of calculationLines) if (quotePricingGroup(item.fields) === group.series) delete next[item.key];
+                      return next;
+                    });
                     setDiscountEdits(previous => ({ ...previous, [group.series]: value }));
                     setCalculationError("");
                   }} />)}
@@ -1621,12 +1664,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             </dl>
           </TabsContent>
           <TabsContent value="versions" className="sales-quote-side-panel">
-            <dl className="sales-workspace-summary sel-sidebar-summary">
-              <div><dt>当前版本</dt><dd>{approved?.version ?? review?.version ?? (hasCurrentSheet ? "未送审" : "草稿")}</dd></div>
-              <div><dt>当前环节</dt><dd>{approved ? (approved.contractId ? "合同" : approved.dispatch ? "跟进中" : "待发出") :
-                review ? review.status === "revision" ? "待修改" : "待审批" : hasCurrentSheet ? "报价单" : statusNames[line.status]}</dd></div>
-              <div><dt>负责人</dt><dd>{doc.owner || "—"}</dd></div>
-            </dl>
+            <QuoteDataLog quoteId={id} key={id + ":" + (doc.draftQuoteOutput?.revision ?? 0) + ":" + doc.lines.map(row => row.revision).join(",")} />
+            <details open={focusHistory}><summary>历史版本与图纸</summary>
             {!approved && <OfficeEngineeringHandoff key={"handoff:" + line.key} quoteId={id} line={line}
               disabled={locked || busy || Boolean(buffer)}
               onChanged={updated => { setDoc(updated); onChanged(updated, true); }} />}
@@ -1642,6 +1681,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
                 </li>)}
               </ul>
             </>}
+            </details>
           </TabsContent>
         </div>
       </Tabs>
@@ -1787,8 +1827,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           id="selection-dialog"
           className="arc-workbench-theme sel-dialog"
           title={replacing ? "替换图纸" : associating ? "关联图纸" : "补充原图"}
-          description={replacing ? (replacingStaged ? `将待关联图纸「${replacing.name}」替换为新文件。原文件保留在版本记录中。` :
-            `将「${drawingLine?.name ?? line.name}」的图纸「${replacing.name}」替换为新文件。原文件保留在版本记录中。`) : stagedFile?.name}
+          description={replacing ? (replacingStaged ? `将待关联图纸「${replacing.name}」替换为新文件。原文件保留在数据日志的历史版本与图纸中。` :
+            `将「${drawingLine?.name ?? line.name}」的图纸「${replacing.name}」替换为新文件。原文件保留在数据日志的历史版本与图纸中。`) : stagedFile?.name}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (trigger.current?.isConnected && !trigger.current.matches(":disabled"))
@@ -1901,8 +1941,34 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       </Dialog>
     </section>
     <QuoteDetailTabs className="quote-selection-detail-section" formatAmount={formatAmount}
-      lines={detailLines} costs={costResult?.costs} freight={Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={savedProductFreight}
-      total={approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal}
+      lines={displayLines} costs={costResult?.costs} freight={Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={savedProductFreight}
+      salesDetail={{
+        renderFactor: row => {
+          const rate = rates.get(row.id)!;
+          if (pricingReadOnly || rate.fixed) return row.discountFactor ?? 1;
+          return <input className="quote-line-rate" inputMode="decimal" aria-label={row.name + "折扣系数"}
+            value={rate.value} aria-invalid={!rate.valid} disabled={busy || calculating}
+            title="0 到 1，0.9 表示九折。按回车保存并计算。"
+            onChange={event => {
+              const value = event.currentTarget.value.trim().replace("。", ".");
+              setLineRates(previous => ({ ...previous, [row.id]: value }));
+              setCalculationError("");
+            }}
+            onKeyDown={event => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && rate.valid && pendingLines.length) {
+                event.preventDefault();
+                void submitCalculation(true);
+              }
+            }} />;
+        },
+        actions: pendingLines.length > 0 && <div className="quote-line-actions">
+          <span role="status">{pendingLines.some(r => !r.valid) ? "折扣系数须在 0 到 1 之间" : "折扣已修改，待保存"}</span>
+          <button type="button" className="button" disabled={busy || calculating} onClick={() => setLineRates({})}>撤销明细修改</button>
+          <button type="button" className="button primary" disabled={busy || calculating || pendingLines.some(r => !r.valid)}
+            onClick={() => void submitCalculation(true)}>保存并计算</button>
+        </div>,
+      }}
+      total={pendingLines.length || pendingDiscounts.length ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal}
       accessories={detailAccessories} />
   </>;
 }

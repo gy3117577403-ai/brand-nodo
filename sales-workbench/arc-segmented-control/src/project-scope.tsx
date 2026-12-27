@@ -125,3 +125,5 @@ export { workspaceMotion } from "./workspace-motion";
 import "./workspace-motion.css";
 
 export { beginTask } from "./work-progress";
+
+export { mountQuoteDataLog } from "./quote-data-log";

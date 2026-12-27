@@ -1972,6 +1972,69 @@ def preview_remark(db, qid, lid, data):
     return {"remark": quote_remarks.configuration_remark(selection_fields(db, qid, line, data.get("fields")))}
 
 
+def quote_log_state(db, qid):
+    """Only sales-facing fields belong in the quote's shared change history."""
+    row = db.execute("SELECT header FROM quotes WHERE id=? AND company=? AND owner=?",
+                     (qid, COMPANY, db.owner)).fetchone()
+    if not row:
+        return None
+    header = json.loads(row["header"])
+    pricing = header.get("draftQuoteOutput") or {}
+    state = {"项目总运费": f"{quote_flow.draft_freight_total(pricing) / 100:.2f} 元"}
+    for line in db.execute("SELECT id,seed,fields,ordinal FROM lines WHERE quote_id=? ORDER BY ordinal", (qid,)):
+        key, fields = line["id"], json.loads(line["fields"])
+        name = json.loads(line["seed"]).get("name", "") or str(line["ordinal"])
+        series = pricing_series(fields)
+        factor = saved_product_discount(pricing, key, series)
+        if series == "ACCESSORY" and not fields.get("accessoryDiscountable"):
+            factor = 1
+        edit = pricing.get("edits", {}).get(key, {})
+        unit = edit.get("unitPriceCents", fields.get("reviewUnitPriceCents"))
+        dimensions = [str(fields.get(k) or "—") for k in ("width", "depth", "height")]
+        parts = [str(p.get("name") or p.get("code") or p.get("id")) + " × " + str(p.get("perUnit", 1))
+                 for items in (fields.get("catalogParts") or {}).values() for p in items if isinstance(p, dict)]
+        parts.extend(str(p.get("name")) + " × " + str(p.get("perUnit", 1))
+                     for p in fields.get("extras") or [] if isinstance(p, dict) and p.get("name"))
+        state[key] = {
+            "产品名称": name, "序号": str(line["ordinal"]), "产品系列": fields.get("series"),
+            "规格型号": " × ".join(dimensions) if series != "ACCESSORY" else fields.get("model"),
+            "数量": fields.get("quantity"), "材质": fields.get("material"), "料厚": fields.get("thickness"),
+            "表面处理": fields.get("finish"), "色号": fields.get("color"), "门型": fields.get("frontDoor"),
+            "附件": "、".join(parts), "折扣系数": f"{factor if factor is not None else 1:g}",
+            "报价": f"{unit / 100:.2f} 元" if unit is not None else "", "报价备注": edit.get("note"),
+        }
+    return state
+
+
+def record_quote_change(db, qid, before, route):
+    after = quote_log_state(db, qid)
+    if after is None:
+        return
+    action = {"quote-generated": "生成报价单", "revision-quote-sheet": "重新生成报价单",
+              "confirm-calculation": "计算报价", "pricing": "调整报价设置", "quote-output": "修改报价单",
+              "products": "修改产品", "lines": "修改选型", "drawings": "更新图纸",
+              "files": "上传图纸", "replace": "替换图纸", "bid-tracking": "更新投标信息"}.get(route, "修改报价")
+    changed = False
+    for key in dict.fromkeys([*before, *after]):
+        old, new = before.get(key), after.get(key)
+        if old == new:
+            continue
+        changed = True
+        if key == "项目总运费":
+            quote_ledger.log(db, qid, action + " · " + key, old, new)
+        elif not old or not new:
+            quote_ledger.log(db, qid, "新增产品" if new else "删除产品",
+                             old["产品名称"] if old else "", new["产品名称"] if new else "")
+        else:
+            for label in new:
+                if old[label] != new[label]:
+                    quote_ledger.log(db, qid, f"{action} · {new['产品名称']} · {label}",
+                                     str(old[label] or ""), str(new[label] or ""))
+    if not changed and route in {"quote-generated", "revision-quote-sheet", "confirm-calculation",
+                                 "drawings", "files", "replace", "bid-tracking", "quote-output"}:
+        quote_ledger.log(db, qid, action, "", "")
+
+
 def save_quote_pricing(db, qid, data, *, legacy=False):
     quote = record(db, qid)
     need(quote["owner"] == db.owner, "只能修改本人负责的报价。", 403)
@@ -2024,6 +2087,10 @@ def save_quote_pricing(db, qid, data, *, legacy=False):
              "系列折扣系数须在 0 到 1 之间。")
         if series_changes:
             pricing["seriesDiscountFactors"] = {**previous.get("seriesDiscountFactors", {}), **series_changes}
+        line_changes = quote_flow.checked_product_discounts(data.get("lineDiscountFactors", {}), set(series_by_line))
+        if line_changes:
+            apply_output_discounts(pricing, doc["lines"], line_changes)
+        if series_changes or line_changes:
             discount_changes = {key: factor for key, series in series_by_line.items()
                                 if (factor := saved_product_discount(pricing, key, series))
                                 != saved_product_discount(previous, key, series)}
@@ -4248,12 +4315,15 @@ class Handler(BaseHTTPRequestHandler):
                     length = int(self.headers.get("Content-Length", 0))
                     need(0 < length <= MAX_BODY, "本次原图和表单合计须小于 128 MiB。", 413)
                     body = self.rfile.read(length)
+                    log_state = None
                     line_files = len(rest) == 4 and rest[1] == "lines" and rest[3] == "files"
                     replace_drawing = len(rest) == 5 and rest[1] == "lines" and rest[3:] == ["files", "replace"]
                     importing = len(rest) == 2 and rest[1] == "import-drawing"
                     if self.command == "POST" and (importing or draft_drawings or replace_staged or not rest or line_files or replace_drawing):
                         header, parts = self.multipart(body)
                         db.execute("BEGIN IMMEDIATE")
+                        if rest and self.role == "sales":
+                            log_state = quote_log_state(db, uid(rest[0]))
                         if importing:
                             result = import_quote_drawing(db, uid(rest[0]), header, parts)
                         elif draft_drawings or replace_staged:
@@ -4276,6 +4346,11 @@ class Handler(BaseHTTPRequestHandler):
                             db.execute("BEGIN")
                         elif not calculating:
                             db.execute("BEGIN IMMEDIATE")
+                            if len(rest) >= 2 and self.role == "sales" and rest[1] in {
+                                "quote-generated", "revision-quote-sheet", "confirm-calculation", "pricing",
+                                "quote-output", "products", "lines", "bid-tracking"
+                            }:
+                                log_state = quote_log_state(db, uid(rest[0]))
                         if calculating:
                             result = calculate_quote(db, uid(rest[0]), data)
                         elif sales_pricing:
@@ -4321,6 +4396,8 @@ class Handler(BaseHTTPRequestHandler):
                             result = save_line(db, uid(rest[0]), uid(rest[2]), data)
                         else:
                             raise Problem(404, "接口不存在。")
+                    if log_state is not None:
+                        record_quote_change(db, uid(rest[0]), log_state, rest[-1] if line_files or replace_drawing else rest[1])
                     db.commit()
             if self.principal and self.role == "sales" and not customer_api:
                 sales_response(result)

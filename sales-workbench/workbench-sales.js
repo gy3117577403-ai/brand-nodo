@@ -840,7 +840,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         if (!disposed) {
           setDrawings(result.files, result.uploaded);
           if (result.previousDrawings) showHistory(result.previousDrawings);
-          report(previous ? "已替换图纸，旧版可从版本记录下载。" :
+          report(previous ? "已替换图纸，旧版可从数据日志下载。" :
             quote.intake ? "图纸已保存。添加产品后可在图纸窗口关联。" : "图纸已保存到当前报价。");
         }
       } catch (error) {
@@ -966,8 +966,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     addProduct.addEventListener("click", () => productEntry?.open(addProduct));
 
     const quoteKey = quote.discountScope ?? quote.intake?.requestId ?? "example-" + quote.id;
+    const disposeLog = api.mountQuoteDataLog(element.querySelector("[data-quote-log]"), quote.intake?.requestId);
     const productType = api.productDiscountType(initialSelection);
     const details = window.WorkbenchArcScope.mountQuoteDetailTabs(element.querySelector("[data-workspace-line-details]"), {
+        salesDetail: {},
       lines: emptyDraft ? [] : [{
         id: quote.id, name: quote.product || quote.subject, specification: quote.specification,
         material: initialSelection.material || quote.material,
@@ -980,6 +982,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     disposeRecord = () => {
       productEntry?.dispose();
       disposeConfig?.();
+      disposeLog();
       details.dispose();
     };
     disposeDrawing = mountWorkspaceDrawings(element, quote, addProduct, canAdd, openSavedQuote);
@@ -1571,7 +1574,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     for (const item of selectionItems) {
       const key = item.dataset.selectionAction;
       const action = selectionControls?.actions[key];
-      item.hidden = !selectionControls || (key === "reload" ? !action : inReview && (!revising || !writable));
+      item.hidden = !selectionControls || (key === "confirm" && !revising) || (key === "reload" ? !action : inReview && (!revising || !writable));
       item.disabled = !action;
       if (key === "confirm" && selectionControls?.confirmLabel) {
         item.setAttribute("aria-label", selectionControls.confirmLabel);
@@ -2973,6 +2976,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         }))),
       ].map(part => ({ ...part, ...savedAccessories.get(part.id), lineId: key })));
       const { dispose } = window.WorkbenchArcScope.mountQuoteDetailTabs(table, {
+        salesDetail: {},
         formatAmount, total: review.amountCents / 100,
         lines: lines.map((line, index) => {
           const fields = review.lines[index].fields;

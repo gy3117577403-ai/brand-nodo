@@ -273,6 +273,7 @@ export const generateRevisionQuoteSheet = (id: string, round: number, lines: Sel
     round, lines: lines.map(({ key, revision }) => ({ key, revision })), outputRevision,
   });
 export type QuotePricingSettings = {
+  lineDiscountFactors?: Record<string, number>;
   revision: number;
   projectFreightCents?: number;
   productFreightCents?: Record<string, number>;

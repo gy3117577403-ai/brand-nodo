@@ -417,6 +417,32 @@ class QuoteProductTests(unittest.TestCase):
         self.assertEqual([response["result"]["priceAudit"][key]["factor"] for key in KEYS], [0.45, 0, 0.45])
         self.assertTrue(all(line["status"] == "confirmed" for line in response["selection"]["lines"]))
 
+    def test_single_line_rate_does_not_reprice_other_cabinets(self):
+        with self.db:
+            self.doc = wb.confirm_sales_calculation(self.db, QUOTE, {
+                "lines": self.confirmation_inputs(), "pricing": {
+                    "revision": 0, "projectFreightCents": 10001, "seriesDiscountFactors": {"AE": 0.9}
+                }
+            })["selection"]
+            before = wb.quote_log_state(self.db, QUOTE)
+            result = wb.confirm_sales_calculation(self.db, QUOTE, {
+                "lines": self.confirmation_inputs(), "pricing": {
+                    "revision": 1, "lineDiscountFactors": {KEYS[1]: 0.65, KEYS[2]: 0}
+                }
+            })
+            wb.record_quote_change(self.db, QUOTE, before, "confirm-calculation")
+        audit = result["result"]["priceAudit"]
+        self.assertEqual([audit[key]["factor"] for key in KEYS], [0.9, 0.65, 0])
+        snapshot = wb.review_snapshot(result["selection"])
+        self.assertEqual(snapshot["productDiscountFactors"], dict(zip(KEYS, (0.9, 0.65, 0))))
+        self.assertEqual(sum(snapshot["productFreightCents"].values()), 10001)
+        events = wb.quote_ledger.history(self.db, wb.COMPANY, False, QUOTE, 0)["items"]
+        self.assertTrue(any(e["action"].endswith("折扣系数") and e["before"] == "0.9"
+                            and e["after"] == "0.65" for e in events))
+        for invalid in ({KEYS[0]: 1.1}, {KEYS[0]: True}, {"unrelated": 0.6}):
+            with self.assertRaises(wb.Problem), self.db:
+                wb.save_quote_pricing(self.db, QUOTE, {"revision": 2, "lineDiscountFactors": invalid})
+
     def test_unified_ae_discount_applies_to_new_and_legacy_cabinets(self):
         series = ["JA", "JE", "AE"]
         lines = self.confirmation_inputs(series)
