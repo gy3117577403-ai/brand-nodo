@@ -9,6 +9,7 @@ import ae_fixings
 import ae_panels
 import ae_sales
 import engineering_choices as choices
+import engineering_stock as stock
 import material_bom as bom
 import material_catalog
 import material_standards as rules
@@ -41,12 +42,12 @@ def dimensions(fields):
     families = {"steel": ("SPCC", "SECC", "冷轧板", "冷轧钢板", "碳钢", "碳钢板", "普钢"),
                 "stainless": ("SUS304", "SUS316", "不锈钢板", "不锈钢", "不锈钢304", "不锈钢316"),
                 "galvanized": ("SGCC", "镀锌板")}
-    # Only a sales line with an explicit mounting plate chooses its hardware
-    # independently of the enclosure. Legacy and independent jobs keep their grade.
+    # Current AE orders and new engineering projects use the enclosure category.
+    # Older records retain their original plate-only or grade-based mapping.
     material = sales_mount.family(fields) or next((k for k, values in families.items() if grade in values), None)
     need(material, "请先核对柜体材质，未匹配的材质不会套用其他价档。")
     dims = {k: numeric(fields.get(k)) for k in ("width", "height", "depth", "thickness")}
-    need(all(v and .01 <= v <= 100000 for v in dims.values()), "请先填写宽、深、高和箱体料厚。")
+    need(all(v and .01 <= v <= 100000 for v in dims.values()), "请先填写宽、深、高和柜体料厚。")
     return dict(model=model, material=material, hinge=hinge, baseHeight=numeric(fields.get("baseHeight") or 0),
                 **dims), int(units)
 
@@ -467,6 +468,6 @@ def engineering_fields(spec, previous=None):
         material = spec.get("material", material)
     return {**(previous or {"quantity": "1", "unit": "台"}), "kind": "cabinet", "model": spec["model"],
             "doorHinge": spec["doorHinge"], "material": material, "thickness": body["thickness"],
-            **({"mountMaterial": spec["mountMaterial"]} if spec.get("mountMaterial") else {}),
+            **stock.selection(spec),
             "sheetStock":spec["sheetStock"],
             **spec["dimensions"]}

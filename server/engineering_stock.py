@@ -9,7 +9,7 @@ from workspace_common import need, string
 CATEGORIES = {"cold_rolled": "冷轧板", "galvanized": "镀锌板", "stainless": "不锈钢板"}
 GRADES = {"SPCC": "cold_rolled", "SECC": "galvanized", "SGCC": "galvanized",
           "SUS304": "stainless", "SUS316": "stainless"}
-GROUPS = {"body": "箱体", "door": "门板", "mount": "安装板"}
+GROUPS = {"body": "柜体", "door": "门板", "mount": "安装板"}
 BOARDS = {
     "wrap": ("围板", "body", 1.5, .8, 2),
     "top": ("顶板", "body", 1.5, .8, 2),
@@ -75,20 +75,36 @@ def material(entry):
     return {key: entry[key] for key in ("category", *DETAILS) if key in entry}
 
 
-def proposal(sheets, source):
+def selection(source, sheets=None):
+    """Keep the source contract on revisions. Draft edits may change the stock, not the contract."""
+    result = {key: source[key] for key in ("cabinetMaterial", "mountMaterial") if source.get(key)}
+    if sheets is not None:
+        if "cabinetMaterial" in result:
+            result["cabinetMaterial"] = sheets.get("body", {}).get("category", result["cabinetMaterial"])
+            result["mountMaterial"] = sheets.get("mount", {}).get("category", DEFAULT_CATEGORIES["mount"])
+        elif "mountMaterial" in result:
+            result["mountMaterial"] = sheets.get("mount", {}).get("category", result["mountMaterial"])
+    return result
+
+
+def proposal(sheets, source, *, independent=False):
     """Project technical board edits without promoting a template to a sales choice."""
     sheets = dict(sheets)
     original = source["sheetStock"]
     body = sheets.setdefault("body", original["body"])
+    if not independent and source.get("mountMaterial") and "mount" in original:
+        # A sales change that omits stock cannot erase a specified mounting
+        # plate. Independent projects can restore the CAD template by omission.
+        sheets.setdefault("mount", original["mount"])
     result = {"sheetStock": sheets, "material": body.get("grade") or CATEGORIES[body["category"]],
               "thickness": format(body["thickness"], "g")}
-    if source.get("mountMaterial"):
-        result["mountMaterial"] = sheets.setdefault("mount", original["mount"])["category"]
+    if source.get("mountMaterial") and not source.get("cabinetMaterial"):
         if (source.get("material") == "" and not body.get("id")
                 and material(body) == material(original["body"])):
             # A gauge-only change does not select an enclosure grade.
             result["material"] = ""
             del sheets["body"]
+    result.update(selection(source, sheets))
     return result
 
 
@@ -104,7 +120,12 @@ def cad_parameters(stock):
 
 def model_parameters(spec):
     materials, gauges = cad_parameters(spec["sheetStock"])
-    if spec.get("mountMaterial") and spec.get("material") == "":
+    if spec.get("cabinetMaterial"):
+        # Inherit the metal, never the body gauge or a sheet catalogue ID.
+        # Leaving gauges.door unset keeps the independent door sizing rule.
+        body = materials["body"]
+        materials.setdefault("door", {k: body[k] for k in ("category", "grade") if body.get(k)})
+    elif spec.get("mountMaterial") and spec.get("material") == "":
         # An explicit CAD material would also override the template finish.
         # Only the enclosure gauge was specified on this sales line.
         materials.pop("body", None)
@@ -122,6 +143,8 @@ def rows(materials, gauges, stock, *, double):
         group_gauge = None if key == "brace" else gauges.get(group)
         value = custom_gauge if custom_gauge is not None else group_gauge
         origin = "独立板件" if part else ("跟随" + GROUPS[group]) if group_material else "原图模板"
+        if key == "door" and group_material and key not in stock:
+            origin = "跟随柜体"
         gauge_origin = "独立板件" if custom_gauge is not None else (
             "跟随" + GROUPS[group] if group_gauge is not None else "原图模板")
         entry = {

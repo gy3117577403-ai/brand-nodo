@@ -6,6 +6,7 @@ import uuid
 from datetime import date, datetime, timezone
 from pathlib import PurePath
 
+import engineering_stock as stock
 import quote_bom
 import sales_assembly
 import sales_mount
@@ -222,8 +223,8 @@ def specs(fields):
         # Translate only in the engineering packet. Sales keeps its series,
         # single-door direction and pricing identity on the original line.
         result.update(model=sales_mount.model(fields), doorHinge=sales_mount.hinge(fields))
-        if fields.get("mountMaterial"):
-            result["mountMaterial"] = fields["mountMaterial"]
+        if fields.get("cabinetMaterial") or fields.get("mountMaterial"):
+            result.update(stock.selection(fields))
             sales_mount.apply(result)
     return result
 

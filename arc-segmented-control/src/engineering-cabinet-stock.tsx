@@ -4,7 +4,7 @@ import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
-import { sheetCategories, type CabinetBoard, type CabinetStock, type SheetCategory, type SheetChoice, type SheetKey } from "./engineering-api";
+import { sheetCategories, type CabinetBoard, type CabinetDraft, type CabinetSpec, type CabinetStock, type SheetCategory, type SheetChoice, type SheetKey } from "./engineering-api";
 import { loadPrices, type PriceRecord } from "./price-library-api";
 import { explain } from "./selection-api";
 
@@ -13,27 +13,39 @@ const rules = [
   ["bottom", "底板", "body", 1.5], ["door", "门板", "door", 2],
   ["mount", "安装板", "mount", 2.5], ["brace", "门内加强件", "body", 1.5],
 ] as const;
-const groups = { body: "箱体", door: "门板", mount: "安装板" };
+const groups = { body: "柜体", door: "门板", mount: "安装板" };
 const defaults = { body: "cold_rolled", door: "cold_rolled", mount: "galvanized" } as const;
 const categories = Object.entries(sheetCategories).map(([value, label]) => ({ value, label }));
 
-export function resolveDraftBoards(stock: CabinetStock, double: boolean, plan?:import("./structure-layout").Structure): CabinetBoard[] {
+export function resolveDraftBoards(stock: CabinetStock, double: boolean, plan?:import("./structure-layout").Structure,
+  linkedDoor = false): CabinetBoard[] {
   return rules.map(([key, name, group, defaultGauge]) => {
     const override = key === group ? undefined : stock[key];
     const parent = stock[group];
     const value = override ?? parent;
-    const category = value?.category ?? defaults[group];
+    const inherited = key === "door" && linkedDoor && !parent ? stock.body : undefined;
+    const category = value?.category ?? inherited?.category ?? defaults[group];
     const gauge=plan&&!parent&&(key==="door"||key==="mount")?plan.gauge[key]:undefined;
     return {
       key, group, name: name + (key === "door" && double ? "（双门共用）" : ""),
       category, material: sheetCategories[category],
       thickness: gauge ?? override?.thickness ?? (key === "brace" ? defaultGauge : parent?.thickness ?? defaultGauge),
-      grade: value?.grade, condition: value?.condition, finish: value?.finish, note: value?.note,
-      materialSource: override ? "独立板件" : parent ? "跟随" + groups[group] : "原图模板",
+      grade: value?.grade ?? inherited?.grade, condition: value?.condition, finish: value?.finish, note: value?.note,
+      materialSource: inherited ? "跟随柜体" : override ? "独立板件" : parent ? "跟随" + groups[group] : "原图模板",
       thicknessSource: gauge&&plan&&(key==="door"||key==="mount")?(plan.config[key]?"结构指定":"结构推荐"):override ? "独立板件" : parent && key !== "brace" ? "跟随" + groups[group] : "原图模板",
       override: Boolean(override),
     };
   });
+}
+
+// The assembly facts need a metal for mass calculations, but a derived door
+// must never be sent back as a manual stock or gauge override.
+export function assemblyStock(spec?: CabinetDraft | CabinetSpec, gauge?: number): CabinetStock | undefined {
+  const stock = spec?.sheetStock;
+  if (!spec?.cabinetMaterial || !stock?.body || stock.door) return stock;
+  const door = "boards" in spec ? spec.boards.find(board => board.key === "door") : undefined;
+  const { category, grade } = stock.body;
+  return { ...stock, door: { category, grade, thickness: door?.thickness ?? gauge ?? 2 } };
 }
 
 export const sheetName = (choice: SheetChoice) =>

@@ -6,6 +6,7 @@ import time
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -485,7 +486,7 @@ class EngineeringCabinetTests(unittest.TestCase):
             "reason": "核对原图后调整", **data,
         })
 
-    def sales_plate(self, category):
+    def sales_plate(self, category, *, cabinet=False):
         from selection_fixture import fixture
 
         header, files = fixture()
@@ -494,6 +495,9 @@ class EngineeringCabinetTests(unittest.TestCase):
         fields = dict(kind="cabinet", series="AE", model="AE_DOUBLE", frontDoor="DOUBLE",
                       width="1000", depth="300", height="801", thickness="1.5", finish="平光",
                       quantity="2", unit="台", mountMaterial=category, material="")
+        if cabinet:
+            fields.update(cabinetMaterial=category, material=wb.engineering_stock.CATEGORIES[category],
+                          mountMaterial="galvanized")
         with self.db:
             wb.register(self.db, header, {"p": files["p"]})
             line = wb.save_line(self.db, qid, KEYS[0], {
@@ -506,6 +510,106 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.task_id = doc["lines"][0]["engineering"]["id"]
         self.claim()
         return qid
+
+    def finish_sales_model(self, preview):
+        # This synthetic worker carries the real board stock but its triangles
+        # have no weld geometry. Keep material, thickness and BOM checks live.
+        self.finish_worker(preview)
+        with patch.object(wb.engineering_cabinet.ae_structure, "verify_mesh"):
+            return self.cabinet()
+
+    def test_sales_cabinet_handoff_and_model_materials(self):
+        from test_sales_assembly import seed_assembly
+
+        with self.db:
+            seed_assembly(self.db, wb.COMPANY, stainless=True)
+        for category, family in (("cold_rolled", "steel"), ("galvanized", "steel"), ("stainless", "stainless")):
+            with self.subTest(category=category):
+                self.sales_plate(category, cabinet=True)
+                path = "/model-projects/" + self.task_id
+                project = self.api(path)
+                source = project["source"]
+                self.assertEqual((source["cabinetMaterial"], source["mountMaterial"]), (category, "galvanized"))
+                self.assertEqual(source["material"], wb.engineering_stock.CATEGORIES[category])
+                self.assertNotIn("door", source["sheetStock"])
+                draft = wb.engineering_projects.initial_draft(source)
+                draft.update(cabinetMaterial="stainless", mountMaterial="cold_rolled")
+                saved = self.api(path + "/draft", dict(project["workingDraft"], value=draft))["value"]
+                self.assertEqual((saved["cabinetMaterial"], saved["mountMaterial"]), (category, "galvanized"))
+                self.assertEqual(self.api(path + "/assembly", saved)["spec"]["material"], family)
+                preview = self.cabinet(data={"action": "initialize"})["previews"][0]
+                job = wb.engineering_cabinet.previews(self.db, self.task_id)[0]
+                request = json.loads(job["payload"])
+                params = request["parameters"]
+                self.assertEqual(params["materials"], dict(body=dict(category=category), door=dict(category=category),
+                                                          mount=dict(category="galvanized")))
+                self.assertEqual(params["thickness"], {"body": 1.5, "mount": 2.5, "door": 2})
+                self.assertEqual(request["materialBom"]["spec"]["material"], family)
+                self.finish_sales_model(preview)
+                ready = self.cabinet(data={"action": "initialize"})
+                self.assertEqual((ready["activeRevision"], len(ready["previews"])), (1, 1))
+                archived = ready["previews"][0]
+                self.assertEqual((archived["cabinetMaterial"], archived["mountMaterial"]), (category, "galvanized"))
+                boards = {b["key"]: (b["category"], b["thickness"]) for b in archived["boards"]}
+                self.assertEqual(boards, dict(wrap=(category, 1.5), top=(category, 1.5), bottom=(category, 1.5),
+                                              door=(category, 2), brace=(category, 1.5), mount=("galvanized", 2.5)))
+                self.assertEqual({b["materialSource"] for b in archived["boards"] if b["key"] != "mount"}, {"跟随柜体"})
+                mesh = self.api(archived["meshUrl"].removeprefix("/api/engineering"))
+                self.assertEqual(mesh["parameters"]["materials"], params["materials"])
+
+    def test_cabinet_independent_stock_and_overrides(self):
+        for grade, category in (("SPCC", "cold_rolled"), ("SGCC", "galvanized"), ("SUS304", "stainless")):
+            with self.subTest(grade=grade):
+                new = dict(id=str(uuid.uuid4()), name="柜体材质联动", model="AE-202", doorHinge="",
+                           dimensions=dict(width="1000", height="800", depth="300"), material=grade, thickness="1.8")
+                project = self.api("/model-projects", new)
+                source = project["source"]
+                self.assertEqual((source["cabinetMaterial"], source["mountMaterial"]), (category, "galvanized"))
+                self.assertEqual(project["workingDraft"]["value"]["cabinetMaterial"], category)
+                self.assertEqual({b["key"]: b["category"] for b in source["boards"]}, dict(
+                    wrap=category, top=category, bottom=category, door=category, brace=category, mount="galvanized"))
+                materials, gauges = wb.engineering_stock.model_parameters(source)
+                self.assertEqual(materials["door"], {"category": category, "grade": grade})
+                self.assertEqual(gauges, {"body": 1.8})
+                fields = wb.quote_bom.engineering_fields(source)
+                self.assertEqual(wb.quote_bom.dimensions(fields)[0]["material"],
+                                 "stainless" if category == "stainless" else "steel")
+                # Only the chosen parts change. A manual plate never switches the accessories.
+                override = dict(source["sheetStock"], door=dict(category="cold_rolled", thickness=1.6, grade="SPCC"),
+                                mount=dict(category="stainless", thickness=3), top=dict(category="galvanized", thickness=1))
+                changed = wb.engineering_stock.proposal(override, source)
+                self.assertEqual((changed["cabinetMaterial"], changed["mountMaterial"]), (category, "stainless"))
+                chosen, thickness = wb.engineering_stock.model_parameters(changed)
+                self.assertEqual(chosen["door"], dict(category="cold_rolled", grade="SPCC"))
+                self.assertEqual(chosen["parts"]["top"], dict(category="galvanized"))
+                self.assertEqual(thickness, dict(body=1.8, door=1.6, mount=3, parts=dict(top=1)))
+                partial = {"body": override["body"]}
+                self.assertEqual(wb.engineering_stock.proposal(partial, changed)["sheetStock"]["mount"],
+                                 override["mount"])
+                restored = wb.engineering_stock.proposal(partial, changed, independent=True)
+                self.assertEqual(restored["mountMaterial"], "galvanized")
+                self.assertNotIn("mount", restored["sheetStock"])
+
+    def test_sales_cabinet_approval_rechecks_body_and_keeps_plate(self):
+        from test_sales_assembly import seed_assembly
+
+        with self.db:
+            seed_assembly(self.db, wb.COMPANY, stainless=True)
+        qid = self.sales_plate("cold_rolled", cabinet=True)
+        start = self.cabinet(data={"action": "initialize"})
+        self.finish_sales_model(start["previews"][0])
+        sheets = dict(start["source"]["sheetStock"], body=dict(category="stainless", thickness=1.5, grade="SUS316"))
+        change = self.propose_change(sheetStock=sheets)["task"]["change"]
+        self.server.role = "sales"
+        pending = self.api(f"/{self.task_id}/changes/{change['id']}", {"action": "approve"})["lines"][0]
+        self.assertEqual(pending["fields"]["cabinetMaterial"], "cold_rolled")
+        self.server.role = "engineering"
+        approved = self.finish_sales_model({"revision": pending["engineering"]["change"]["revision"]})
+        self.assertEqual([p["cabinetMaterial"] for p in approved["previews"]], ["stainless", "cold_rolled"])
+        fields = wb.documents(self.db, qid)["lines"][0]["fields"]
+        self.assertEqual((fields["cabinetMaterial"], fields["material"], fields["mountMaterial"]),
+                         ("stainless", "SUS316", "galvanized"))
+        self.assertIn("不锈钢配置", [p["specification"] for p in fields["salesAssembly"]["standard"]])
 
     def test_sales_plate_stock_in_model_requests_and_archived_previews(self):
         from test_sales_assembly import seed_assembly
@@ -530,14 +634,11 @@ class EngineeringCabinetTests(unittest.TestCase):
                 self.assertEqual(boards["mount"], category)
                 self.assertEqual({v for k, v in boards.items() if k != "mount"}, {"cold_rolled"})
                 job = wb.engineering_cabinet.previews(self.db, self.task_id)[0]
-                request = json.loads((self.exchange / job["token"] / "request.json").read_text(encoding="utf-8"))
+                request = json.loads(job["payload"])
                 params = request["parameters"]
                 self.assertEqual(params["materials"], {"mount": {"category": category}})
-                self.assertEqual(params["thickness"], {"body": 1.5, "mount": 2.5})
-                # The HTTP path and CAD request are real. Use the fixture's
-                # worker response to test verification and archival separately.
-                self.finish_worker(preview)
-                ready = self.cabinet()
+                self.assertEqual(params["thickness"], {"body": 1.5, "mount": 2.5, "door": 2})
+                ready = self.finish_sales_model(preview)
                 self.assertEqual(ready["activeRevision"], 1)
                 self.assertEqual(len(self.cabinet(data={"action": "initialize"})["previews"]), 1)
                 archived = ready["previews"][0]
@@ -571,15 +672,14 @@ class EngineeringCabinetTests(unittest.TestCase):
             seed_assembly(self.db, wb.COMPANY, stainless=True)
         qid = self.sales_plate("galvanized")
         start = self.cabinet(data={"action": "initialize"})
-        self.finish_worker(start["previews"][0])
+        self.finish_sales_model(start["previews"][0])
         sheets = dict(start["source"]["sheetStock"], mount={"category": "stainless", "thickness": 2.5})
         change = self.propose_change(sheetStock=sheets)["task"]["change"]
         self.server.role = "sales"
         pending = self.api(f"/{self.task_id}/changes/{change['id']}", {"action": "approve"})["lines"][0]
         self.assertEqual(pending["fields"]["mountMaterial"], "galvanized")
         self.server.role = "engineering"
-        self.finish_worker({"revision": pending["engineering"]["change"]["revision"]})
-        approved = self.cabinet()
+        approved = self.finish_sales_model({"revision": pending["engineering"]["change"]["revision"]})
         self.assertEqual([p["mountMaterial"] for p in approved["previews"]], ["stainless", "galvanized"])
         fields = wb.documents(self.db, qid)["lines"][0]["fields"]
         self.assertEqual((fields["model"], fields["material"], fields["mountMaterial"]), ("AE_DOUBLE", "", "stainless"))

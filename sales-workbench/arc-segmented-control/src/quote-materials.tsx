@@ -17,6 +17,7 @@ import { useCompatibility } from "./material-compatibility";
 import { MaterialTags } from "./material-management";
 import { Box } from "lucide-react";
 import { partLabels } from "./part-labels";
+import { isSalesAE } from "./selection-mount-material";
 
 const quantityText = (part: PricePart) => `${part.perUnit} ${part.unit}`;
 type Picking = { kind: ModelKind; initial?: PricePart; sequence: number };
@@ -271,7 +272,8 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
   // AE-101/202 use the existing technical BOM. New sales cabinets use assembly-approved parts only.
   const assembly = !fields.kind || (fields.kind === "cabinet" && !isAE(fields.model));
   const allowAttached = !assembly && Boolean(onChange);
-  const canPick = Boolean(allowAttached || onAddStandalone);
+  const matched = isSalesAE(fields);
+  const canPick = !matched && Boolean(allowAttached || onAddStandalone);
   const [picking, setPicking] = useState<Picking | undefined>(() => !assembly && openAccessoryInitially && canPick
     ? { kind: "accessory", sequence: 1 } : undefined);
   const sequence = useRef(1);
@@ -291,7 +293,8 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {assembly ? <QuoteAssembly fields={fields} revision={revision} context={context} selected={selected}
       disabled={disabled} onChange={onChange} openInitially={openAccessoryInitially}
-      onStandalone={onAddStandalone && (() => open("accessory"))} /> : <section aria-label="附件">
+      onStandalone={matched ? onAddStandalone : undefined}
+      onOtherStandalone={!matched && onAddStandalone ? () => open("accessory") : undefined} /> : <section aria-label="附件">
       <div className="price-material-heading">
         <h3>附件</h3>
         {canPick && <Button ref={addTrigger} size="sm" variant="ghost" disabled={disabled} onClick={() => open("accessory")}>

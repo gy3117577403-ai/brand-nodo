@@ -94,11 +94,12 @@ export function LocalProjectDialog({ onClose, onCreated }: { onClose: () => void
           </div>
         </div>
         <div className="eng-project-material-fields">
-          <Select label="围板材质" options={materials} value={data.material} popupClassName={engineeringSelectPopup}
+          <Select label="柜体材质" options={materials} value={data.material} popupClassName={engineeringSelectPopup}
             onValueChange={material => set({ ...data, material })} />
           <Input label="板厚（mm）" type="number" min={.8} max={2} step="any" value={data.thickness}
             onChange={event => set({ ...data, thickness: event.target.value })} />
         </div>
+        <p className="eng-config-note">围板、顶底板、门板和加强件默认使用柜体材质。安装板默认用镀锌板，可在工程中单独调整。</p>
         {error && <p className="eng-config-error" role="alert">{error}</p>}
         <div className="eng-config-dialog-actions">
           <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={onClose}>取消</Button>

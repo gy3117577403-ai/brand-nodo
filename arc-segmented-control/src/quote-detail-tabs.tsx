@@ -14,6 +14,7 @@ export interface QuoteDetailLine {
   specification?: string;
   material?: string;
   mountMaterial?: SheetCategory | "";
+  cabinetMaterial?: SheetCategory | "";
   unit?: string;
   quantity?: string | number;
   type?: string;
@@ -150,6 +151,9 @@ function quoteSpecification(line: QuoteDetailLine) {
   const material = line.material?.trim();
   // Earlier sales calculations saved cabinet dimensions and the material code together.
   const legacy = specification?.match(/^(\d+(?:\.\d+)? × \d+(?:\.\d+)? × \d+(?:\.\d+)? mm) · (SECC|SUS304|SUS316)$/i);
+  if (line.cabinetMaterial && sheetCategories[line.cabinetMaterial]) {
+    return { specification: legacy?.[1] ?? specification, material: material || sheetCategories[line.cabinetMaterial] };
+  }
   if (line.mountMaterial && sheetCategories[line.mountMaterial]) {
     const enclosure = material || legacy?.[2];
     const plate = "安装板 " + sheetCategories[line.mountMaterial];

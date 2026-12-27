@@ -69,7 +69,7 @@ def cabinet_specs(task, specs=None):
     material = str(specs.get("material") or "").strip().upper()
     sheets = dict(specs.get("sheetStock") or {})
     mount = specs.get("mountMaterial")
-    pending = bool(mount and not material and "body" not in sheets)
+    pending = bool(mount and not specs.get("cabinetMaterial") and not material and "body" not in sheets)
     if pending:
         # CAD still needs a wrap gauge. Its drawing stock is a preview default,
         # never a confirmed enclosure material or a face-price input.
@@ -79,7 +79,7 @@ def cabinet_specs(task, specs=None):
         category = stock.GRADES.get(material) or next(
             (key for key, label in stock.CATEGORIES.items() if label == material), None,
         )
-        need(category, "当前明细的围板材质需要在报价中确认。", 409)
+        need(category, "当前明细的柜体材质需要在报价中确认。", 409)
         sheets["body"] = {
             "category": category, "grade": material if material in stock.GRADES else "",
             "thickness": stock.thickness(specs.get("thickness"), "body"),
@@ -88,7 +88,7 @@ def cabinet_specs(task, specs=None):
         "dimensions": dimensions(specs),
         "model": model, "doorHinge": specs.get("doorHinge", "") if model == "AE-101" else "",
         "material": "" if pending else sheets["body"].get("grade") or stock.CATEGORIES[sheets["body"]["category"]],
-        **({"mountMaterial": mount} if mount else {}),
+        **stock.selection(specs, sheets),
         "thickness": sheets["body"]["thickness"], "sheetStock": sheets,
     }
     materials, gauges = stock.model_parameters(result)
@@ -251,7 +251,7 @@ def preview_summary(row, status=None, message="", *, mesh_root=None):
         "message": row["message"] or message,
         "created": row["created"],
         "model": model, "doorHinge": payload.get("doorHinge", ""), "sheetStock": sheets,
-        **({"mountMaterial": payload["mountMaterial"]} if payload.get("mountMaterial") else {}),
+        **stock.selection(payload),
         "boards": ae_structure.boards(stock.rows(params.get("materials", {}), params.get("thickness", {}),
                                                   sheets, double=model == "AE-202"),payload.get("structurePlan")),
         "parts": assembly.public_parts(payload["assembly"]) if "assembly" in payload else None,
@@ -355,7 +355,7 @@ def prepared_model(project_id, input_version, original, requested, parts, holes,
         "operation": "preview", "quantity": 1,
         "source": "brand-nodo/" + project_id, "source_version": input_version,
         "assembly": parts, "doorHinge": side, "sheetStock": original["sheetStock"], "verifyStock": verify_stock,
-        **({"mountMaterial": original["mountMaterial"]} if original.get("mountMaterial") else {}),
+        **stock.selection(original),
         **({"holeSources": sources} if sources else {}),
         **({"holeSourceContours": contours} if contours else {}),
         **({"holeSourceDatums": datums} if datums else {}),

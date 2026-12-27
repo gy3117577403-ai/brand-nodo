@@ -133,6 +133,7 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
         params = stored["parameters"]
         result["returnedDraft"] = {
             **{key: stored[key] for key in ("doorHinge", "sheetStock")},
+            **stock.selection(stored),
             "model": "AE-101" if params["configuration"]["kind"] == "single" else "AE-202",
             "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
             "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored) + stored.get("suspendedHoles", []),
@@ -236,7 +237,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
             if old_label == new_label:
                 old_label += " · " + old["id"]
                 new_label += " · " + new["id"]
-            name = "箱体" if key == "body" else old_boards[key]["name"]
+            name = "柜体" if key == "body" else old_boards[key]["name"]
             append(name + " · 板材来源", old_label, new_label)
     old_parts = {(row["kind"], row["id"]): row for row in previous.get("assembly", [])}
     new_parts = {(row["kind"], row["id"]): row for row in proposal["assembly"]}
@@ -330,8 +331,8 @@ def quotation_parts(db, company, parts, previous, fields):
             revision = price_library.find(db, company, part["id"])["revision"]
         selections[part["kind"]].append({"id": part["id"], "revision": revision, "perUnit": part["perUnit"]})
     if fields.get("mountMaterial") and fields["model"] in ("AE_SINGLE", "AE_DOUBLE"):
-        # Keep the approved stock/option split. A different plate can change
-        # the hardware family even if all manually positioned parts are unchanged.
+        # Recheck the hardware family on the approved stock, even if no
+        # manually positioned part changed.
         fields.pop("salesAssembly", None)
         return sales_assembly.quote_picks(db, company, fields, selections, previous, confirm=True,
                                           freeze_at=engineering.timestamp())

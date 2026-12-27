@@ -84,7 +84,7 @@ function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
               <p>原需求 {r.line.quantity} {r.line.unit}，选型数量 {r.line.fields.quantity} {r.line.fields.unit}</p>
             )}
             <dl>
-              {r.line.fields.mountMaterial && <div>
+              {r.line.fields.cabinetMaterial === undefined && r.line.fields.mountMaterial && <div>
                 <dt>安装板材质</dt>
                 <dd>{sheetCategories[r.line.fields.mountMaterial]}</dd>
               </div>}
@@ -92,7 +92,7 @@ function Inbox({ showPriceLink }: { showPriceLink: boolean }) {
                 .filter((k) => r.line.fields[k])
                 .map((k) => (
                   <div key={k}>
-                    <dt>{k === "material" && r.line.fields.mountMaterial ? "箱体材质" : labels[k]}</dt>
+                    <dt>{k === "material" && (r.line.fields.cabinetMaterial || r.line.fields.mountMaterial) ? "柜体材质" : labels[k]}</dt>
                     <dd>{k === "kind" ? kindNames[r.line.fields.kind] : r.line.fields[k]}</dd>
                   </div>
                 ))}

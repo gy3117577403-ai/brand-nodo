@@ -180,8 +180,8 @@ async function run() {
     await option("kind", "AE", /^AE$/);
     await page.locator('[data-spec="frontDoor"] [role="combobox"]').click();
     await page.getByRole("option", { name: "双开门", exact: true }).click();
-    await page.locator('[data-spec="mountMaterial"] [role="combobox"]').click();
-    await page.getByRole("option", { name: "冷轧板", exact: true }).click();
+    await page.locator('[data-spec="cabinetMaterial"] [role="combobox"]').click();
+    await page.getByRole("option", { name: "镀锌板", exact: true }).click();
     await option("finish", "平光", /平光/);
     for (const [spec, value] of Object.entries(dimensions)) await input(spec).fill(value);
     // Switch before the debounced draft write, then make a distinct edit on the next product.
@@ -195,7 +195,7 @@ async function run() {
     assert.equal(await input("kind").inputValue(), "AE");
     assert.match(await page.locator('[data-spec="frontDoor"] [role="combobox"]').innerText(), /双开门/);
     for (const [spec, value] of Object.entries(dimensions)) assert.equal(await input(spec).inputValue(), value);
-    assert.match(await page.locator('[data-spec="mountMaterial"] [role="combobox"]').innerText(), /冷轧板/);
+    assert.match(await page.locator('[data-spec="cabinetMaterial"] [role="combobox"]').innerText(), /镀锌板/);
     assert.equal(await input("finish").inputValue(), "平光");
     await choose(1);
     assert.equal(await input("thickness").inputValue(), "2.4");
@@ -324,8 +324,9 @@ async function run() {
     assert((await response).ok());
     const [draft, ...others] = await read();
     assert.equal(draft.status, "draft");
-    assert.equal(draft.fields.mountMaterial, "cold_rolled");
-    assert.equal(draft.fields.material, "");
+    assert.equal(draft.fields.cabinetMaterial, "galvanized");
+    assert.equal(draft.fields.mountMaterial, "galvanized");
+    assert.equal(draft.fields.material, "镀锌板");
     await state(0, "editing", "配置中");
     for (const [key, value] of Object.entries(dimensions)) assert.equal(draft.fields[key], value);
     await progress(0);

@@ -15,7 +15,7 @@ from workspace_common import Problem, need, string
 
 
 CONFIGURATION = ("kind", "series", "model", "frontDoor", "doorHinge", "width", "height", "depth",
-                 "baseHeight", "material", "mountMaterial", "thickness", "quantity", "unit")
+                 "baseHeight", "material", "cabinetMaterial", "mountMaterial", "thickness", "quantity", "unit")
 NO_MATCH = "该附件未适配当前柜型、开向或规格，或应随主件联动。"
 NOT_SUPPORTED = "该系列暂无已确认的随柜附件适配。"
 
@@ -25,7 +25,9 @@ def dimensions(fields):
     model, door = fields.get("model"), fields.get("frontDoor")
     target = sales_mount.model(fields)
     need(target and model in ("AE_SINGLE", "AE_DOUBLE"), NOT_SUPPORTED)
-    if "mountMaterial" in fields:
+    if "cabinetMaterial" in fields:
+        need(sales_mount.family(fields), "请选择柜体材质，再匹配标配和选配。")
+    elif "mountMaterial" in fields:
         need(sales_mount.family(fields), "请选择安装板材质，再匹配标配和选配。")
     if model == "AE_SINGLE":
         hinge = sales_mount.hinge(fields)
@@ -65,7 +67,11 @@ class Assembly:
         info = material_catalog.catalog(db, company)
         self.spec = material_standards.parameters(info, dims)
         self.scope = mount_editions.scope_of(self.spec)
-        self.plate = sales_mount.label(fields)
+        self.material_choice = ""
+        if "cabinetMaterial" in fields:
+            self.material_choice = "柜体选用" + sales_mount.cabinet_label(fields)
+        elif fields.get("mountMaterial"):
+            self.material_choice = "安装板选用" + sales_mount.label(fields)
         self.sheet_stock = fields.get("sheetStock") if "mountMaterial" in fields else None
         self.book = ae_sales.catalogue(db, company)
         self.base = self.compose([])
@@ -117,9 +123,9 @@ class Assembly:
 
     def check(self, selected, **engineering):
         """Test the entire installation, including implicit companions and exclusive groups."""
-        if self.plate and (not self.base["rows"] or self.base["warnings"]):
+        if self.material_choice and (not self.base["rows"] or self.base["warnings"]):
             details = " ".join(self.base["warnings"][:2])
-            raise Problem(422, f"安装板选用{self.plate}，暂未匹配到完整标配。{details}"
+            raise Problem(422, f"{self.material_choice}，暂未匹配到完整标配。{details}"
                                "请先点「保存选型」保留草稿，再联系技术核对。")
         need(not self.base["warnings"], " ".join(self.base["warnings"][:3]))
         if not selected and not engineering:
@@ -179,7 +185,51 @@ class Assembly:
             fields = {k: item[k] for k in ("id", "code", "name", "kind", "unit", "measure",
                                             "specification", "revision", "version")}
             yield dict(fields, perUnit=count, fixed=bool(item.get("assemblyCount") or key in self.following),
+                       standalone=key not in self.following,
+                       hasSalesPrice=price_library.sales_price(item) is not None,
+                       hasBusinessPrice=item["price"] is not None and item["basis"] == "业务价",
                        price=item["price"] if show else None, basis=item["basis"] if show else "")
+
+
+def independent_parts(db, qid, cabinet_id):
+    """Only server-bound sales lines reserve a part on their own source cabinet."""
+    rows = db.execute("SELECT fields FROM lines WHERE quote_id=? AND json_extract(fields,'$.accessorySource')=?",
+                      (qid, cabinet_id))
+    return [part for row in rows for part in parts(json.loads(row["fields"])["catalogParts"])]
+
+
+def check_independent(assembly, attached, independent):
+    """Check actual fitting quantities. A separately sold piece is never installed in the cabinet BOM."""
+    mounted = {row["id"] for row in assembly.check(attached)["rows"]}
+    seen = set()
+    for part in independent:
+        key = part["id"]
+        need(key not in seen, "该附件已独立报价，请在已有附件行调整数量。", 409)
+        need(key not in mounted, "该附件已随柜带入，不能重复计价。请核对标配、选配或独立附件。", 409)
+        item = assembly.options.get(key)
+        need(item and key not in assembly.following, NO_MATCH)
+        # The sales line holds the order quantity. The technical fit is tested at the
+        # same per-cabinet quantity as in Assembly.choices, including placement-only models.
+        assembly.check([*attached, dict(part, perUnit=item.get("assemblyCount"))])
+        seen.add(key)
+
+
+def independent_pick(db, company, qid, cabinet, raw):
+    fields = cabinet["fields"]
+    assembly = Assembly(db, company, fields)
+    picks = price_library.quote_picks(db, company, raw, {}, assembly_option=assembly.approved)
+    entries = parts(picks)
+    need(len(entries) == 1 and entries[0]["perUnit"] == 1, "请选择一个当前柜体已适配的独立附件。")
+    existing = independent_parts(db, qid, cabinet["key"])
+    check_independent(assembly, parts(fields.get("catalogParts", {})), [*existing, *entries])
+    return picks
+
+
+def guard_independent(db, company, qid, lid, fields, picks):
+    separate = independent_parts(db, qid, lid)
+    if separate:
+        need(fields.get("model") in ("AE_SINGLE", "AE_DOUBLE"), "请先移除该柜体的独立附件，再更换产品系列。", 409)
+        check_independent(Assembly(db, company, fields), parts(picks), separate)
 
 
 def bound(fields):

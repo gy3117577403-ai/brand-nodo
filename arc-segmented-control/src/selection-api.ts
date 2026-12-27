@@ -39,6 +39,7 @@ export type SpecKey =
 export type Specs = Record<SpecKey, string> & {
   series?: string;
   mountMaterial?: SheetCategory | "";
+  cabinetMaterial?: SheetCategory | "";
   variantCode?: string;
   quoteRemark?: string;
   quoteRemarkManual?: boolean;

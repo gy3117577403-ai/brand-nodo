@@ -2713,7 +2713,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           const fields = review.lines[index].fields;
           return {
             id: line.key, name: line.name, specification: line.specification,
-            material: fields.material, mountMaterial: fields.mountMaterial, quantity: line.quantity, unit: line.unit,
+            material: fields.material, cabinetMaterial: fields.cabinetMaterial, mountMaterial: fields.mountMaterial,
+            quantity: line.quantity, unit: line.unit,
             type: window.WorkbenchArcScope.productDiscountType({ ...fields, model: fields.model ?? "" }, line.name)?.label
               ?? fields.series,
             discountFactor: review.productDiscountFactors?.[line.key] ?? review.discountFactor ?? 1,

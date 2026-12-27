@@ -24,7 +24,7 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId }: {
     options.unshift({ value: selected.id, label: [selected.name, selected.specification || selected.code].filter(Boolean).join(" · ") });
   }
   useEffect(() => {
-    if (!openCatalog || catalog) return;
+    if (fields.accessorySource || !openCatalog || catalog) return;
     const request = new AbortController();
     setError("");
     void Promise.all(sourceKinds.map(kind => loadPrices(kind, { quote: quoteId, line: lineId }, request.signal)))
@@ -33,7 +33,7 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId }: {
         .map(item => ({ ...item, kind: sourceKinds[index] })))))
       .catch(() => { if (!request.signal.aborted) setError("暂时无法读取附件价格库。"); });
     return () => request.abort();
-  }, [openCatalog, catalog, quoteId, lineId]);
+  }, [openCatalog, catalog, quoteId, lineId, fields.accessorySource]);
 
   function choose(value: string) {
     if (value === "manual") {
@@ -66,6 +66,8 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId }: {
       onChange={event => onChange({ ...fields, finish: event.target.value })} />
     <Textarea label="加工要求" value={fields.requirements} maxLength={500}
       onChange={event => onChange({ ...fields, requirements: event.target.value })} />
+    {fields.accessorySource ? <p role="status">{fields.accessoryCatalogPriced === false
+      ? "此适配件待补销售价，可先保存选型。" : "已按原柜体匹配，按独立数量计价。"}</p> : <>
     {openCatalog || selected ? <Select label="面价来源" options={[manualOption, ...options]}
       value={selected?.id ?? "manual"} onValueChange={choose} /> :
       <Button type="button" size="sm" variant="secondary" onClick={() => setOpenCatalog(true)}>从附件价格库选用</Button>}
@@ -78,5 +80,6 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId }: {
         inputMode="decimal" value={fields.accessoryFacePrice ?? ""}
         onChange={event => onChange({ ...fields, accessoryFacePrice: event.target.value })} />}
     {selected && !openCatalog && <Button type="button" size="sm" variant="secondary" onClick={() => setOpenCatalog(true)}>切换目录规格</Button>}
+    </>}
   </div>;
 }

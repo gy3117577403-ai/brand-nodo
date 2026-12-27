@@ -23,9 +23,10 @@ async function legacySheets(browser, context, address, quote, selection) {
   let sample;
   await page.route(quote, route => route.fulfill({ json: sample }));
   try {
-    for (const mode of ["snapshot", "scope", "mount", "revision", "quantity", "unchanged"]) {
+    for (const mode of ["snapshot", "scope", "mount", "cabinet", "revision", "quantity", "unchanged"]) {
       sample = structuredClone(selection);
       const saved = sample.lines[0].fields;
+      if (mode !== "cabinet") delete saved.cabinetMaterial;
       if (mode !== "mount") {
         delete saved.mountMaterial;
         delete saved.sheetStock;
@@ -57,39 +58,40 @@ async function legacySheets(browser, context, address, quote, selection) {
 }
 
 async function recoverLegacyDraft(browser, context, address, line, row) {
-  const sandbox = await browser.newContext({ storageState: await context.storageState() });
-  const page = await sandbox.newPage();
-  page.setDefaultTimeout(9000);
-  const params = new URL(address).searchParams;
-  const key = "nodo.selection.edit." + params.get("rid");
-  const fields = { ...row.fields, kind: "cabinet", series: "AE", model: "AE_DOUBLE", frontDoor: "DOUBLE",
-    unit: "台", quantity: "2", width: "1000", height: "800", depth: "300", thickness: "1.5", material: "镀锌板", finish: "平光" };
-  delete fields.mountMaterial;
-  const cache = { [row.key]: { revision: row.revision, fields } };
-  await page.addInitScript(({ key, cache }) => {
-    if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, JSON.stringify(cache));
-  }, { key, cache });
-  const writes = [];
-  page.on("request", request => {
-    if (request.url() === line && request.method() === "PUT") writes.push(request.url());
-  });
-  try {
-    const pending = page.waitForRequest(line + "/assembly-preview");
-    await page.goto(address);
-    await page.locator('[data-spec="mountMaterial"] [role="combobox"]').filter({ hasText: "镀锌板" }).waitFor();
-    const payload = (await pending).postDataJSON().fields;
-    assert.equal(payload.material, "");
-    assert.equal(payload.mountMaterial, "galvanized");
-    await page.locator(".assembly-standard").waitFor();
-    await page.reload();
-    await page.locator(".assembly-standard").waitFor();
-    assert.deepEqual(await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), key), cache);
-    assert.deepEqual(writes, []);
-  } finally {
-    await sandbox.close();
+  const key = "nodo.selection.edit." + new URL(address).searchParams.get("rid");
+  const base = { ...row.fields, kind: "cabinet", series: "AE", model: "AE_DOUBLE", frontDoor: "DOUBLE",
+    unit: "台", quantity: "2", width: "1000", height: "800", depth: "300", thickness: "1.5", finish: "平光" };
+  delete base.cabinetMaterial;
+  delete base.mountMaterial;
+  for (const old of [{ material: "镀锌板" }, { material: "", mountMaterial: "stainless",
+    sheetStock: { mount: { category: "stainless", thickness: 2.5 } } }]) {
+    const sandbox = await browser.newContext({ storageState: await context.storageState() });
+    const page = await sandbox.newPage();
+    page.setDefaultTimeout(9000);
+    const cache = { [row.key]: { revision: row.revision, fields: { ...base, ...old } } };
+    await page.addInitScript(({ key, cache }) => {
+      if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, JSON.stringify(cache));
+    }, { key, cache });
+    const writes = [];
+    page.on("request", request => {
+      if (request.url() === line && request.method() === "PUT") writes.push(request.url());
+    });
+    try {
+      await page.goto(address);
+      for (let i = 0; i < 2; i++) {
+        if (i) await page.reload();
+        await page.locator('[data-spec="cabinetMaterial"] [role="combobox"]').filter({ hasText: "选择柜体材质" }).waitFor();
+        await page.locator(".quote-assembly").getByText(/补充柜体材质/).waitFor();
+        assert.equal(await page.locator('[data-spec="mountMaterial"]').count(), 0);
+        assert.equal(await page.locator(".assembly-standard").count(), 0);
+        assert.deepEqual(await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), key), cache);
+      }
+      assert.deepEqual(writes, [], "Recovering plate-only drafts must not write a cabinet selection");
+    } finally {
+      await sandbox.close();
+    }
   }
 }
-
 async function run() {
   if (shots) {
     assert(path.relative(path.resolve(__dirname, ".."), path.resolve(shots)).startsWith(".." + path.sep));
@@ -109,26 +111,46 @@ async function run() {
   const add = button(assembly, "添加附件");
   const picker = dialog("添加附件");
   const candidate = picker.locator(".assembly-options button").filter({ hasText: box });
-  const mount = page.locator('.sel-specs [data-spec="mountMaterial"] [role="combobox"]');
-  const plates = [
-    { value: "cold_rolled", label: "冷轧板", code: 9200 },
+  const cabinet = page.locator('.sel-specs [data-spec="cabinetMaterial"] [role="combobox"]');
+  const materials = [
+    { value: "cold_rolled", label: "冷轧板", code: 9200, total: 2050 },
+    { value: "stainless", label: "不锈钢板", code: 9300, total: 3050 },
     { value: "galvanized", label: "镀锌板", code: 9200 },
-    { value: "stainless", label: "不锈钢板", code: 9300 },
   ];
+  const [cold, stainless, galvanized] = materials;
   const headers = { Origin: origin, "X-NODO-Request": "selection" };
   const tab = name => page.getByRole("tab", { name, exact: true });
-  async function plateChoice(plate) {
-    await mount.click();
-    for (const item of plates) await page.getByRole("option", { name: item.label, exact: true }).waitFor();
-    await page.getByRole("option", { name: plate.label, exact: true }).click();
-    await mount.filter({ hasText: plate.label }).waitFor();
+  async function chooseCabinet(material) {
+    await cabinet.click();
+    for (const item of materials) await page.getByRole("option", { name: item.label, exact: true }).waitFor();
+    await page.getByRole("option", { name: material.label, exact: true }).click();
+    await cabinet.filter({ hasText: material.label }).waitFor();
     assert.equal(await input("material").count(), 0);
+    assert.equal(await page.locator('[data-spec="mountMaterial"]').count(), 0);
   }
-  function checkStandard(rows, plate) {
+  function checkStandard(rows, material) {
     assert.equal(rows.length, 3);
-    assert.deepEqual(rows.map(row => row.id).sort(), [plate.code, 9201, plate.code + 2].sort().map(i => "auxiliary-rate-" + i));
+    assert.deepEqual(rows.map(row => row.id).sort(), [material.code, 9201, material.code + 2].sort().map(i => "auxiliary-rate-" + i));
     assert.equal(rows.find(row => row.name === "AE 箱铰链配件").total, 12);
     assert(!rows.some(item => item.name === box));
+  }
+  function checkCabinet(fields, material, grade = material.label) {
+    assert.equal(fields.cabinetMaterial, material.value);
+    assert.equal(fields.material, grade);
+    assert.equal(fields.sheetStock.body.category, material.value);
+    assert.equal(fields.sheetStock.door?.category ?? fields.sheetStock.body.category, material.value);
+    assert.equal(fields.mountMaterial, "galvanized");
+    assert.equal(fields.sheetStock.mount.category, "galvanized");
+  }
+  async function checkAreas(popup) {
+    const areas = popup.getByRole("group", { name: "已适配的附件" });
+    for (const name of ["外门板", "顶板", "底板", "围板", "背板", "安装板", "内门组件", "底座"]) {
+      await areas.getByRole("button", { name: new RegExp("^" + name) }).waitFor();
+    }
+    await shot(popup === picker ? "attached-areas" : "separate-areas", popup);
+    await areas.getByRole("button", { name: /^外门板/ }).click();
+    await popup.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
+    await areas.locator(".assembly-options button").filter({ hasText: box }).waitFor();
   }
   async function addBox() {
     await add.click();
@@ -223,7 +245,7 @@ async function run() {
     assert(await add.isDisabled());
     await input("quantity").fill("2");
     await input("quantity").press("Tab");
-    if (!missingRules) await plateChoice(plates[0]);
+    if (!missingRules) await chooseCabinet(cold);
     await option("finish", "平光", /平光/);
     await door("双开门");
     for (const [field, value] of Object.entries({ width: "1000", height: "800", depth: "300", thickness: "1.5" })) {
@@ -231,12 +253,12 @@ async function run() {
     }
     if (missingRules) {
       const position = await page.evaluate(() => [scrollX, scrollY]);
-      await button(page, "确认选型").click();
-      await page.getByRole("alert").filter({ hasText: "请选择安装板材质。" }).first().waitFor();
-      await page.locator('.sel-specs [data-spec="mountMaterial"] [role="combobox"]:focus').waitFor();
+      await page.locator(".sel-save-actions").getByRole("button", { name: "计算报价", exact: true }).click();
+      await page.getByRole("alert").filter({ hasText: "请选择柜体材质。" }).first().waitFor();
+      await page.locator('.sel-specs [data-spec="cabinetMaterial"] [role="combobox"]:focus').waitFor();
       assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), position);
       assert.deepEqual((await read())[0], blank);
-      await plateChoice(plates[0]);
+      await chooseCabinet(galvanized);
       const prompt = /保存选型.*保留草稿.*联系技术核对/;
       await assembly.getByText(prompt).waitFor();
       assert(await add.isDisabled());
@@ -253,8 +275,7 @@ async function run() {
       await shot("missing");
       const draft = await saved();
       assert.equal(draft.status, "draft");
-      assert.equal(draft.fields.mountMaterial, "cold_rolled");
-      assert.equal(draft.fields.material, "");
+      checkCabinet(draft.fields, galvanized);
       assert.deepEqual(parts(draft), []);
       await page.reload();
       await assembly.getByText(prompt).waitFor();
@@ -268,7 +289,7 @@ async function run() {
     await assembly.scrollIntoViewIfNeeded();
     await shot("standard");
     await add.click();
-    await candidate.waitFor();
+    await checkAreas(picker);
     assert.equal(await picker.locator(".assembly-options button").count(), 1);
     assert.doesNotMatch(await picker.innerText(), /未匹配附件|铰链配件|手工录入|单独报价/);
     const search = picker.getByRole("searchbox", { name: "查找附件" });
@@ -316,37 +337,54 @@ async function run() {
       ]);
       return response;
     }
-    for (const plate of plates) {
+    for (const material of materials) {
       let recorded = row;
-      if (plate !== plates[0]) {
-        await button(assembly, "移除" + box).click();
-        await plateChoice(plate);
+      if (material !== cold) {
+        await chooseCabinet(material);
         await amounts(hinge, 6, 12);
-        await addBox();
+        await amounts(selected, 2, 4);
         recorded = await saved();
       }
       assert.equal(recorded.status, "draft");
-      assert.equal(recorded.fields.material, "");
-      assert.equal(recorded.fields.mountMaterial, plate.value);
-      assert.equal(recorded.fields.sheetStock.mount.category, plate.value);
-      assert(!recorded.fields.sheetStock.body && !recorded.fields.sheetStock.door);
+      checkCabinet(recorded.fields, material);
       assert.deepEqual(parts(recorded).map(item => item.name), [box]);
       const refreshed = page.waitForResponse(line + "/assembly-preview");
       await page.reload();
-      checkStandard((await (await refreshed).json()).standard, plate);
+      checkStandard((await (await refreshed).json()).standard, material);
       await amounts(hinge, 6, 12);
       await amounts(selected, 2, 4);
-      await mount.filter({ hasText: plate.label }).waitFor();
-      assert.match(await mount.locator("..").innerText(), plate.value === "stainless" ? /不锈钢配件/ : /普钢配件/);
-      await mount.scrollIntoViewIfNeeded();
-      await shot("pending-" + plate.value);
-      const pending = await calculate();
-      assert(!pending.ok(), "An installation plate cannot set the cabinet price");
-      await page.getByRole("alert").filter({ hasText: "箱体材质待定，暂不能计算柜体面价。安装板暂不单独计价。" }).first().waitFor();
-      assert.deepEqual((await read())[0], recorded);
+      await cabinet.filter({ hasText: material.label }).waitFor();
+      const hint = await cabinet.locator("..").innerText();
+      assert.match(hint, material === stainless ? /不锈钢配件/ : /普钢配件/);
+      if (material === galvanized) assert.match(hint, /暂无柜体面价/);
+      assert(await button(assembly, "添加独立附件").isDisabled(), "An attached item cannot be sold separately again");
+      await cabinet.scrollIntoViewIfNeeded();
+      await shot("configured-" + material.value);
+      const response = await calculate();
+      if (material === galvanized) {
+        assert(!response.ok(), "No substitution for a missing galvanized cabinet face price");
+        await page.getByRole("alert").filter({ hasText: /暂无\s*镀锌板\s*材质的柜体面价/ }).first().waitFor();
+        assert.deepEqual((await read())[0], recorded);
+        await shot("galvanized-no-rate");
+      } else {
+        assert(response.ok(), "Confirm returned " + response.status());
+        const priced = await response.json();
+        assert.equal(priced.result.total, material.total, "2 cabinets + 4 add-ons; no plate or standard surcharge");
+        assert.deepEqual(priced.result.accessories.map(item => item.name), [box]);
+        const confirmed = priced.selection.lines[0].fields;
+        checkCabinet(confirmed, material);
+        assert.equal(confirmed.salesAssembly.scope, "AE-202");
+        checkStandard(confirmed.salesAssembly.standard, material);
+        assert.deepEqual((await read())[0].fields.salesAssembly, confirmed.salesAssembly);
+        const pricedRow = page.locator(".quote-selection-detail-section tr").filter({ hasText: material.label });
+        await pricedRow.first().waitFor();
+        assert.match(await pricedRow.first().innerText(), /柜体/);
+        assert.doesNotMatch(await pricedRow.first().innerText(), /安装板/);
+        await shot("priced-" + material.value);
+      }
       await tab("选型配置").click();
+      await amounts(hinge, 6, 12);
     }
-
     assert.equal(await page.locator("#sales-output-technical-costing").count(), 0);
     const pricingUrl = new URL(page.url());
     pricingUrl.searchParams.set("technicalCosting", "1");
@@ -357,7 +395,7 @@ async function run() {
     await button(costing, "取消").click();
     await costing.waitFor({ state: "hidden" });
 
-    const drawing = { part: "f0", name: "安装板验证.png" };
+    const drawing = { part: "f0", name: "柜体验证.png" };
     const upload = await page.request.post(line + "/files", { headers, multipart: {
       quote: JSON.stringify({ revision: (await read())[0].revision, revisionLabel: "A1", files: [drawing] }),
       f0: { name: drawing.name, mimeType: "image/png",
@@ -369,50 +407,41 @@ async function run() {
     await button(page, "确认选型").click();
     await button(page, "交技术核对").click();
     const handoff = dialog("交技术核对");
-    await handoff.getByLabel("要核对的问题").fill("核对安装板类型及五金配置");
+    await handoff.getByLabel("要核对的问题").fill("核对镀锌板柜体及五金配置");
     const [sent] = await Promise.all([
       page.waitForResponse(r => r.url() === origin + "/api/engineering" && r.request().method() === "POST"),
       button(handoff, "交技术核对").click(),
     ]);
     assert(sent.ok(), "Handoff returned " + sent.status());
     assert.equal((await read())[0].engineering.state, "pending");
-    console.log("Three pending materials saved; legacy cache, per-unit and total counts, blocked pricing and engineering handoff passed");
+    console.log("PASS three cabinet materials, cold 2050, stainless 3050, galvanized no substitution and engineering handoff");
 
-    // A genuinely confirmed old enclosure has a server-side price source independent of the plate.
+    // A confirmed cabinet keeps its previous grade when changing back to the same category.
     await createCabinet();
     const legacy = (await read())[0];
     const oldFields = { ...legacy.fields, kind: "cabinet", series: "AE", model: "AE_DOUBLE", frontDoor: "DOUBLE",
       material: "SECC", quantity: "2", unit: "台", width: "1000", height: "800", depth: "300", thickness: "1.5", finish: "平光" };
+    delete oldFields.cabinetMaterial;
+    delete oldFields.mountMaterial;
     const seeded = await page.request.put(line, { headers, data: { revision: legacy.revision, fields: oldFields, status: "confirmed" } });
     assert(seeded.ok(), "Confirmed legacy fixture " + seeded.status());
     await page.reload();
     await amounts(hinge, 6, 12);
-    let selection;
-    for (const plate of plates) {
-      if (plate !== plates[0]) await button(assembly, "移除" + box).click();
-      await plateChoice(plate);
-      await amounts(hinge, 6, 12);
-      await addBox();
-      const pricing = await calculate();
-      assert(pricing.ok(), "Confirm returned " + pricing.status());
-      const priced = await pricing.json();
-      selection = priced.selection;
-      assert.equal(priced.result.total, 2050, "2 enclosures at 1000 and 4 add-ons at 12.50, no plate or standard surcharges");
-      assert.deepEqual(priced.result.accessories.map(item => item.name), [box]);
-      const confirmed = selection.lines[0].fields;
-      assert.equal(confirmed.material, "SECC");
-      assert.equal(confirmed.mountMaterial, plate.value);
-      assert.equal(confirmed.sheetStock.mount.category, plate.value);
-      assert.equal(confirmed.salesAssembly.scope, "AE-202");
-      checkStandard(confirmed.salesAssembly.standard, plate);
-      assert.deepEqual((await read())[0].fields.salesAssembly, confirmed.salesAssembly);
-      const pricedRow = page.locator(".quote-selection-detail-section tr").filter({ hasText: "箱体 SECC" });
-      await pricedRow.filter({ hasText: "安装板 " + plate.label }).waitFor();
-      assert.match(await pricedRow.innerText(), /柜体/);
-      await shot("priced-" + plate.value);
-      await tab("选型配置").click();
-      await amounts(hinge, 6, 12);
-    }
+    await cabinet.filter({ hasText: cold.label }).waitFor();
+    const unchanged = (await read())[0];
+    assert.equal(unchanged.fields.material, "SECC");
+    assert.equal(unchanged.fields.cabinetMaterial, undefined);
+    await chooseCabinet(stainless);
+    await chooseCabinet(cold);
+    await amounts(hinge, 6, 12);
+    await addBox();
+    const pricing = await calculate();
+    assert(pricing.ok(), "Preserved grade pricing returned " + pricing.status());
+    const { selection, result } = await pricing.json();
+    assert.equal(result.total, 2050);
+    checkCabinet(selection.lines[0].fields, cold, "SECC");
+    await tab("选型配置").click();
+    await amounts(hinge, 6, 12);
     await historical(true);
     await legacySheets(browser, context, page.url(), quote, selection);
     await amounts(hinge, 6, 12);
@@ -454,18 +483,38 @@ async function run() {
     await selected.waitFor({ state: "detached" });
     assert.deepEqual(parts(await saved(true)), [], "Removal persists without adding standards");
     await amounts(hinge, 6, 12);
+    await input("quantity").fill("3");
+    await input("quantity").press("Tab");
+    await amounts(hinge, 6, 18);
     await button(assembly, "添加独立附件").click();
     const standalone = dialog("添加独立附件");
-    await button(standalone, "手工录入独立附件").click();
-    await standalone.getByLabel("附件名称").fill("独立测试件");
-    await standalone.getByLabel("规格型号").fill("DEMO-01");
-    await standalone.getByLabel(/订购数量/).fill("3");
-    await button(standalone, "加入报价").click();
+    await checkAreas(standalone);
+    assert.doesNotMatch(await standalone.innerText(), /未匹配附件|铰链配件|手工录入/);
+    await standalone.locator(".assembly-options button").filter({ hasText: box }).click();
+    await standalone.getByRole("textbox", { name: /独立数量/ }).fill("4");
+    await shot("standalone", standalone);
+    await button(standalone, "添加独立附件").click();
     await standalone.waitFor({ state: "hidden" });
     const lines = await read();
     assert.equal(lines.length, 2);
-    assert.equal(lines.find(item => item.fields.kind === "accessory").fields.quantity, "3");
-    assert.deepEqual(parts(lines.find(item => item.fields.kind === "cabinet")), []);
+    const separate = lines.find(item => item.fields.kind === "accessory");
+    const enclosure = lines.find(item => item.fields.kind === "cabinet");
+    assert.equal(separate.fields.quantity, "4");
+    assert.equal(enclosure.fields.quantity, "3", "Pending cabinet edits persist when adding a separate accessory");
+    assert.deepEqual(parts(enclosure), []);
+    assert.equal(separate.fields.accessorySource, enclosure.key);
+    assert.deepEqual(parts(separate).map(item => [item.id, item.perUnit]), [["accessory-rate-9101", 1]]);
+    await page.getByText("已按原柜体匹配，按独立数量计价。", { exact: true }).waitFor();
+    assert.equal(await page.getByText("切换目录规格", { exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("销售单价（元）", { exact: true }).count(), 0);
+    await page.locator('button[data-product-key="' + enclosure.key + '"]').click();
+    await amounts(hinge, 6, 18);
+    assert(await add.isDisabled(), "Independent item unavailable as an attached part");
+    assert(await button(assembly, "添加独立附件").isDisabled(), "Independent item unavailable twice");
+    const standalonePrice = await calculate();
+    assert(standalonePrice.ok(), "Independent price returned " + standalonePrice.status());
+    assert.equal((await standalonePrice.json()).result.total, 3050, "3 cabinets and 4 separate accessories once");
+    await shot("standalone-priced");
     assert.deepEqual(errors, []);
     console.log("Assembly passed: AE standards, eligibility, deduplication, save/reload, pricing, history, legacy sheets, conflicts, retry, mobile, removal, standalone.");
   } catch (error) {

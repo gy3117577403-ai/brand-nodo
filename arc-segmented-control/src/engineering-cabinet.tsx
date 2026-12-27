@@ -48,7 +48,7 @@ import { recent } from "./workspace-snapshot";
 import { isAE } from "./fitting-layout";
 import { BomSnapshot } from "./bom-snapshot";
 import { CabinetParts } from "./engineering-cabinet-parts";
-import { CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
+import { assemblyStock, CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
 import { CabinetDrawings } from "./engineering-cabinet-drawings";
 import { CabinetViews, GenerateDialog, type CabinetView, type GeneratedView } from "./engineering-cabinet-views";
 import { HoleImportDialog } from "./engineering-hole-import";
@@ -512,6 +512,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       if(!previous)return previous;
       const linked=local||task?.salesAssembly;
       const next={...previous,...syncCrossRemoval(previous,linked?syncPlinth(previous,patch):patch)};
+      if (patch.sheetStock && previous.cabinetMaterial) {
+        next.cabinetMaterial = patch.sheetStock.body?.category ?? previous.cabinetMaterial;
+        next.mountMaterial = patch.sheetStock.mount?.category ?? "galvanized";
+      }
       if(linked&&(patch.parts||patch.dimensions)&&isAE(next.model))
         next.parts=liftingParts(next.parts,next.dimensions.depth);
       if(linked&&patch.parts&&next.fixingSettings?.wallDirection&&!next.parts.some(p=>wallCodes.includes(p.code))){
@@ -553,7 +557,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     };
     setDraft({
       model: initial.model, doorHinge: initial.doorHinge, sheetStock: { ...initial.sheetStock },
-      mountMaterial: source.mountMaterial,
+      cabinetMaterial: source.cabinetMaterial && (initial.sheetStock.body?.category ?? source.cabinetMaterial),
+      mountMaterial: source.mountMaterial && (initial.sheetStock.mount?.category ?? source.mountMaterial),
       dimensions: { width: String(initial.dimensions.width), height: String(initial.dimensions.height),
         depth: String(initial.dimensions.depth) },
       fitReview:(returned??current)?.fitReview,
@@ -878,7 +883,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const viewerHint = configuration && !configuration.viewerAvailable ? "三维查看器未配置。" : "";
   const panelStock=(visibleDraft??revision)?.fixingSettings?.structure?.panels;
   const fixedBrace=!panelStock?.braceDisabled&&braceVariant(panelStock?.braceVariant);
-  const boards = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202", locks?.structure) : spec?.boards ?? [];
+  const boards = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202",
+    locks?.structure, !!visibleDraft.cabinetMaterial) : spec?.boards ?? [];
   // Display the drawing stock without overwriting the adjustable part's stock.
   const boardRows:CabinetBoard[]=fixedBrace?boards.map(board=>board.key==="brace"?{
     key:board.key,group:board.group,name:board.name,category:"stainless",material:"不锈钢板",
@@ -892,7 +898,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const templateBody = task?.specs?.mountMaterial && !task.specs.material && !bodyStock?.id && !bodyStock?.grade &&
     bodyStock?.category === source?.sheetStock.body?.category;
   const displayBoards = templateBody ? boardRows.map(board => board.group === "body" && !board.override
-    ? { ...board, name: board.name + "（预览）", materialSource: "原图模板，箱体材质待定" }
+    ? { ...board, name: board.name + "（预览）", materialSource: "原图模板，柜体材质待定" }
     : board) : boardRows;
   const originalBom=selected?.materialBom ?? (!historicalRevision ? task?.materialBom : undefined);
   const frozenBom=useMemo(()=>originalBom&&selected?.fitFindings?{...originalBom,fitFindings:selected.fitFindings}:originalBom,[originalBom,selected?.fitFindings]);
@@ -1362,8 +1368,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               {editing && draft && <Button variant="secondary" size="sm" onClick={event => {
                 const body = draft.sheetStock.body;
                 const wrap = displayBoards.find(board => board.key === "wrap");
-                if (wrap) setStockDetail({ board: { ...wrap, ...body, name: "箱体分组" }, key: "body", opener: event.currentTarget });
-              }}>调整箱体用料</Button>}
+                if (wrap) setStockDetail({ board: { ...wrap, ...body, name: "柜体分组" }, key: "body", opener: event.currentTarget });
+              }}>调整柜体用料</Button>}
               <CabinetBoardList boards={displayBoards} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
             </div>}
             </div>
@@ -1461,7 +1467,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           revision={selected.revision} label={showingDraft ? "草稿三维" : revisionLabel(selected.revision)}
           historical={historical} draftGeometry={showingDraft} pendingDraft={Boolean(visibleDraft && !showingDraft)}
           onViewArchive={showingDraft && revision?.state === "ready" ? () => setShowDraftModel(false) : undefined}
-          model={frozenBom?<EngineeringAssembly stock={selected?.sheetStock??spec?.sheetStock} project={taskId} live={undefined} retryLive={recheck} readOnly reviewOpen={false} onReviewClose={()=>{}}
+          model={frozenBom?<EngineeringAssembly stock={assemblyStock(selected ?? spec)} project={taskId} live={undefined} retryLive={recheck} readOnly reviewOpen={false} onReviewClose={()=>{}}
             items={selected.parts??[]} frozen={frozenBom} cabinet={modelMesh.mesh} revision={selected.revision}
             savedHoles={selected.holes} fallback={model} selectedId={trialSelection} onPick={selectTrial}
             onAdjust={()=>{}} onApply={()=>{}} replace={()=>{}} onHinge={()=>{}} onLock={()=>{}} onFixing={()=>{}}/>:model}
@@ -1477,7 +1483,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           manual={manualForms[formKey]} onManual={updateManualForm} onSaveManual={saveManualHole}
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{inProgress(plateReview??undefined)||submitting&&needsPlateReview ? "正在准备板面…" : modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
-        : available && automatic ? <EngineeringAssembly stock={trialSource?.sheetStock??selected?.sheetStock??spec?.sheetStock} project={taskId} live={locks} retryLive={recheck}
+        : available && automatic ? <EngineeringAssembly stock={assemblyStock(trialSource ?? selected ?? spec, locks?.structure?.gauge.door)} project={taskId} live={locks} retryLive={recheck}
             onApply={patch=>{setError("");setSaveNotice("");edit(patch);}}
             replace={(id,restore)=>replaceRef.current?.(id,restore)}
             startEdit={canRequest&&!draft?startChange:undefined}
@@ -1548,7 +1554,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       onCloseFocus={event => { event.preventDefault(); stockDetail.opener.focus({ preventScroll: true }); }}
       restore={draft?.sheetStock[stockDetail.key] && stockDetail.key !== "body" ? () => {
         const sheetStock = { ...draft.sheetStock };
-        if (stockDetail.key === "mount" && source?.mountMaterial && source.sheetStock.mount) {
+        if (!local && stockDetail.key === "mount" && source?.mountMaterial && source.sheetStock.mount) {
           sheetStock.mount = source.sheetStock.mount;
         } else {
           delete sheetStock[stockDetail.key];

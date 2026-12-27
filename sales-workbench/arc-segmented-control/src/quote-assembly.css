@@ -59,18 +59,37 @@
   .quote-assembly .assembly-adjust { justify-self: start; }
 }
 .assembly-picker-dialog.arc-workbench-theme {
-  width: min(510px, calc(100vw - 26px));
+  width: min(540px, calc(100vw - 26px));
   --font-body: var(--workspace-font-body);
   overflow-wrap: anywhere;
 }
 .assembly-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.assembly-options {
-  max-height: min(36dvh, 300px);
+.assembly-areas {
+  --control-height-lg: 38px;
+  --space-8: 0;
+  --space-5: 7px;
+  max-height: clamp(142px, 39dvh, 390px);
+  padding: 2px 8px 2px 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.assembly-areas[data-searching="false"] { height: clamp(142px, 39dvh, 390px); }
+.assembly-areas[data-searching="true"] { min-height: min(135px, 22dvh); }
+.assembly-area {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--foreground);
+  font-size: var(--workspace-control-size, 13px);
+  font-weight: 550;
+}
+.assembly-area svg { color: var(--operation-ink); }
+.assembly-areas > section > h3 { margin: 8px 0; }
+.assembly-areas .assembly-options {
   display: grid;
   gap: 4px;
   padding: 2px;
-  overflow: auto;
-  overscroll-behavior: contain;
 }
 .assembly-options button {
   display: flex;

@@ -9,7 +9,7 @@ import { Textarea } from "./arc/textarea/textarea";
 import { kindNames, selectionCoatingSpecifications, selectionMaterialOptions, type Specs, type SpecKey } from "./selection-api";
 import { catalogModel, usesCombinedDoorField, loadSeries, selectedSeries, seriesLabel, snapshotSeries } from "./product-series";
 import { QuoteColorField } from "./quote-color-field";
-import { isSalesAE, mountFromGrade, mountLabel, mountMaterials } from "./selection-mount-material";
+import { cabinetCategory, cabinetLabel, cabinetMaterials, isSalesAE } from "./selection-mount-material";
 
 export const labels: Record<SpecKey, string> = {
   kind: "产品系列",
@@ -140,8 +140,8 @@ export function findIssue(f: Specs): [SpecKey, string] | null {
     const incomplete = dimensionKeys.find(key => !validDimension(f[key]));
     if (incomplete) return [incomplete, `请填写有效的${labels[incomplete]}度（大于 0 mm）。`];
     if (!isPositiveDimension(f.thickness)) return ["thickness", "请填写有效的板厚（mm）。"];
-    if (isSalesAE(f) && (f.mountMaterial !== undefined || !f.material.trim())) {
-      if (!mountLabel(f.mountMaterial)) return ["material", "请选择安装板材质。"];
+    if (isSalesAE(f) && (f.cabinetMaterial !== undefined || !f.material.trim())) {
+      if (!cabinetLabel(f.cabinetMaterial)) return ["material", "请选择柜体材质。"];
     } else if (!f.material.trim()) return ["material", "请填写柜体材质。"];
     if (!f.finish.trim()) return ["finish", "请填写表面处理。"];
     if (f.unit !== "台" || !Number.isInteger(Number(f.quantity)))
@@ -172,6 +172,7 @@ export function DimensionOrigins({ fields, preview }: { fields: Specs; preview: 
 export function SpecForm({
   fields: f,
   savedFields,
+  plate = "galvanized",
   productKey,
   onChange,
   readOnly,
@@ -183,6 +184,7 @@ export function SpecForm({
 }: {
   fields: Specs;
   savedFields: Specs;
+  plate?: Specs["mountMaterial"];
   productKey?: string;
   onChange: (v: Specs) => void;
   readOnly: boolean;
@@ -251,7 +253,7 @@ export function SpecForm({
     const has = Boolean(f.evidence[k]);
     if (!has && !modified) return null;
     const label = k === "frontDoor" && combinedDoor ? "门型"
-      : k === "material" && salesAE && !f.material ? "安装板材质" : labels[k];
+      : k === "material" && salesAE ? "柜体材质" : labels[k];
     return (
       <span className="sel-field-tools" key={k}>
         {modified && <span className="sel-field-change">已改</span>}
@@ -286,16 +288,26 @@ export function SpecForm({
       />
     </div>
   );
-  const mountChanged = (f.mountMaterial ?? "") !== (savedFields.mountMaterial ?? "");
-  const enclosure = f.material ? "箱体材质 " + f.material : "箱体材质待定";
-  const hardware = f.mountMaterial === "stainless" ? "不锈钢配件" : "普钢配件";
+  const category = cabinetCategory(f);
+  const cabinetChanged = (category ?? "") !== (cabinetCategory(savedFields) ?? "");
+  const doorMaterial = f.sheetStock?.door ? "门板按技术指定" : "门板同材质";
+  const plateMaterial = "安装板用" + (cabinetLabel(plate) || "镀锌板");
+  const hardware = category === "stainless" ? "不锈钢配件" : "普钢配件";
+  const materialHint = !category ? plateMaterial + "，选择柜体材质后自动匹配配件。"
+    : [doorMaterial, plateMaterial, hardware].join(" · ") +
+      (category === "galvanized" ? "。暂无柜体面价，可先选配并确认选型。" : "");
   const chooseMaterial = salesAE ? (
-    <div data-spec="mountMaterial" className="sel-field" data-changed={mountChanged || undefined}>
-      {bind("material", mountChanged)}
-      <Select label="安装板材质" value={f.mountMaterial ?? ""} options={mountMaterials} placeholder="选择安装板材质"
-        description={f.mountMaterial ? [enclosure, hardware, "安装板不另计价"].join(" · ") : enclosure + "，此处仅设置安装板。"}
+    <div data-spec="cabinetMaterial" className="sel-field" data-changed={cabinetChanged || undefined}>
+      {bind("material", cabinetChanged)}
+      <Select label="柜体材质" value={category ?? ""} options={cabinetMaterials} placeholder={f.material || "选择柜体材质"}
+        description={materialHint}
         disabled={readOnly} aria-invalid={problem === "material"}
-        onValueChange={value => onChange({ ...f, mountMaterial: mountMaterials.find(item => item.value === value)?.value ?? "" })} />
+        onValueChange={value => {
+          const choice = cabinetMaterials.find(item => item.value === value);
+          if (!choice) return;
+          const original = isSalesAE(savedFields) && cabinetCategory(savedFields) === value && savedFields.material;
+          onChange({ ...f, cabinetMaterial: choice.value, material: original || choice.label, mountMaterial: plate });
+        }} />
     </div>
   ) : (
     <div data-spec="material" className="sel-field" data-changed={cabinet && changed("material") || undefined}>
@@ -307,7 +319,7 @@ export function SpecForm({
   );
   function chooseSeries(value: string) {
     if (!value && (product || ae)) {
-      onChange({ ...f, kind: "", model: "", series: "", variantCode: "", mountMaterial: undefined });
+      onChange({ ...f, kind: "", model: "", series: "", variantCode: "", cabinetMaterial: undefined, mountMaterial: undefined });
       return;
     }
     const option = series.find(item => item.value === value);
@@ -318,9 +330,10 @@ export function SpecForm({
     const frontDoor = nextCombined
       ? (aeDoors.some(door => door.value === currentDoor) ? currentDoor : "")
       : (onlyCode.match(/_(SINGLE|DOUBLE)$/)?.[1] ?? previousDoor);
-    const material: Partial<Specs> = option.value !== "AE" ? { mountMaterial: undefined }
-      : isSalesAE(savedFields) ? { mountMaterial: savedFields.mountMaterial, material: savedFields.material }
-      : { mountMaterial: !f.kind ? mountFromGrade(f.material) ?? "" : "", material: "" };
+    const material: Partial<Specs> = option.value !== "AE" ? { cabinetMaterial: undefined, mountMaterial: undefined }
+      : isSalesAE(savedFields) ? { cabinetMaterial: savedFields.cabinetMaterial, material: savedFields.material,
+        mountMaterial: savedFields.mountMaterial }
+      : { cabinetMaterial: "", material: "", mountMaterial: plate };
     onChange({ ...f, ...material, kind: "cabinet", series: option.value, variantCode: option.variant,
       model: nextCombined && !frontDoor ? "" : catalogModel(option, frontDoor),
       frontDoor, rearDoor: nextCombined ? "" : f.rearDoor, unit: "台" });
@@ -374,7 +387,7 @@ export function SpecForm({
         </div>}
         {input("thickness", cabinet ? "箱体料厚（mm）" : "料厚（mm）", true)}
       </div>
-      {cabinet && <section className="sel-surface-fields" role="group" aria-label={salesAE ? "安装板材质 / 表面处理 / 颜色" : "材质 / 表面处理 / 颜色"}>
+      {cabinet && <section className="sel-surface-fields" role="group" aria-label={salesAE ? "柜体材质 / 表面处理 / 颜色" : "材质 / 表面处理 / 颜色"}>
         {chooseMaterial}
         <div data-spec="finish" className="sel-field" data-changed={changed("finish") || undefined}>
           {bind("finish", changed("finish"))}

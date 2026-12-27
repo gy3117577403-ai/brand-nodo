@@ -31,10 +31,23 @@ def positive_field(fields, key, label):
     return Decimal(value)
 
 
-def cabinet_material(fields):
+def face_rows():
+    return json.loads(FACE_PRICES.read_text(encoding="utf-8"), parse_float=Decimal)["rows"]
+
+
+def cabinet_material(fields, *, verify_price=True):
     """Only an established enclosure material can select a sales face-price tier."""
     material = string(fields.get("material"), 100).upper()
-    if "mountMaterial" in fields:
+    if "cabinetMaterial" in fields:
+        need(sales_mount.model(fields), "请先选择 AE 门型。")
+        label = sales_mount.cabinet_label(fields)
+        need(label, "请选择柜体材质。")
+        # Never turn a generic enclosure choice into an invented alloy grade.
+        if sales_mount.SALES_GRADES.get(material) != fields["cabinetMaterial"]:
+            material = label
+        if verify_price:
+            price_tier(face_rows(), material)
+    elif "mountMaterial" in fields:
         need(sales_mount.model(fields), "请先选择 AE 门型。")
         need(sales_mount.family(fields), "请选择安装板材质。")
         need(material, "箱体材质待定，暂不能计算柜体面价。安装板暂不单独计价。")
@@ -43,14 +56,26 @@ def cabinet_material(fields):
     return material
 
 
-def reference_price(records, material, actual):
+def price_tier(records, material):
     # Price by AE grade without changing the material on the customer's document.
-    need(material not in ("镀锌板", "SGCC"), "暂无 镀锌板 材质的柜体面价。镀锌板用于安装板，请重新选择柜体材质。")
     price_code = {"冷轧板": "SECC", "冷轧钢板": "SECC", "SPCC": "SECC", "普钢": "SECC",
                   "碳钢板": "SECC", "碳钢": "SECC", "不锈钢304": "SUS304", "不锈钢316": "SUS316"}.get(material, material)
-    candidates = [row for row in records
-                  if row["series"] in AE_FACE_SERIES and price_code in row["material"].split("/")]
-    need(candidates, f"AE 系列暂无 {material} 材质的柜体面价。")
+    rows = [row for row in records if row["series"] in AE_FACE_SERIES and
+            type(row.get("unitPrice")) in (int, float, Decimal) and row["unitPrice"] > 0]
+    if price_code in ("镀锌板", "SGCC"):
+        candidates = [row for row in rows if row["material"] in ("镀锌板", "SGCC")]
+        need(candidates, "暂无 镀锌板 材质的柜体面价。可先确认选型并交技术核对。安装板已包含在柜体内，不单独计价。")
+    elif price_code == "不锈钢板":
+        candidates = [row for row in rows if set(row["material"].split("/")) == {"SUS304", "SUS316"}]
+        need(candidates, "暂无不锈钢板柜体的共用面价，请联系管理员核对。")
+    else:
+        candidates = [row for row in rows if price_code in row["material"].split("/")]
+        need(candidates, f"AE 系列暂无 {material} 材质的柜体面价。")
+    return candidates
+
+
+def reference_price(records, material, actual):
+    candidates = price_tier(records, material)
 
     def rank(row):
         reference = tuple(row[key] for key, _ in DIMENSIONS)
@@ -63,10 +88,10 @@ def reference_price(records, material, actual):
     return money(face), " × ".join(map(str, reference))
 
 
-def catalog_sale(db, company, kind, part):
+def catalog_sale(db, company, kind, part, *, matched=False):
     record = price_library.find(db, company, part["id"])
     meta = json.loads(record["metadata"])
-    need(record["kind"] == kind and meta.get("selectable") and
+    need(record["kind"] == kind and (meta.get("selectable") or matched and meta.get("version") == part.get("version")) and
          all(meta.get(k) == part.get(k) for k in ("code", "name", "specification", "unit")),
          "附件档案已变更，请重新选用对应规格。", 409)
     price = price_library.sales_price(meta)
@@ -144,7 +169,7 @@ def standalone_accessory_price(db, company, fields):
     parts = [(kind, part) for kind, items in fields.get("catalogParts", {}).items() for part in items]
     if parts:
         need(len(parts) == 1, "独立附件每行只能选择一个目录规格。")
-        return money(catalog_sale(db, company, *parts[0])[0])
+        return money(catalog_sale(db, company, *parts[0], matched=bool(fields.get("accessorySource")))[0])
     raw = fields.get("accessoryFacePrice", "")
     need(ACCESSORY_FACE_PRICE.fullmatch(raw), "请填写独立附件的销售面价单价，最多保留两位小数。")
     return money(Decimal(raw))
@@ -181,7 +206,7 @@ def component_unit_cents(audit, prices):
 
 
 def calculate_sales(db, company, checked_rows):
-    records = json.loads(FACE_PRICES.read_text(encoding="utf-8"), parse_float=Decimal)["rows"]
+    records = face_rows()
     fixed, discounted, details, accessories = [], [], [], []
     price_audit = {}
     total = Decimal(0)
@@ -209,7 +234,7 @@ def calculate_sales(db, company, checked_rows):
             quantity = positive_field(fields, "quantity", "数量")
             need(quantity == int(quantity), "柜体数量须按台填写正整数。")
             actual = tuple(positive_field(fields, key, label) for key, label in DIMENSIONS)
-            material = cabinet_material(fields)
+            material = cabinet_material(fields, verify_price=False)
             base, reference = reference_price(records, material, actual)
             factor = Decimal(str(item["factor"]))
             cabinet_after_discount = money(base * factor)

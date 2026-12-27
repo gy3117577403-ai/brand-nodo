@@ -598,11 +598,18 @@ def checked_fields(data, files, confirm):
         if confirm:
             need(fields["model"], "请选择该系列支持的门型。")
     series = fields.get("series") or re.sub(r"_(?:SINGLE|DOUBLE)$", "", fields["model"])
-    if ("mountMaterial" in data and fields["kind"] == "cabinet" and
-            re.sub(r"_(?:SINGLE|DOUBLE)$", "", series.upper()) == "AE" and not quote_bom.ae(fields)):
-        need(sales_ae(fields), "请选择 AE 支持的门型。")
-        need(isinstance(data["mountMaterial"], str), "请重新选择安装板材质。")
-        fields["mountMaterial"] = string(data["mountMaterial"], 32)
+    ae = re.sub(r"_(?:SINGLE|DOUBLE)$", "", series.upper()) == "AE"
+    current_ae = "cabinetMaterial" in data and (ae or fields["model"].upper() in ("AE_SINGLE", "AE_DOUBLE"))
+    legacy_ae = "mountMaterial" in data and fields["kind"] == "cabinet" and ae
+    if (current_ae or legacy_ae) and not quote_bom.ae(fields):
+        need(sales_ae(fields), "请核对 AE 柜体的选型类别、系列和门型。")
+        if "cabinetMaterial" in data:
+            need(isinstance(data["cabinetMaterial"], str), "请重新选择柜体材质。")
+            fields["cabinetMaterial"] = string(data["cabinetMaterial"], 32)
+            fields["mountMaterial"] = sales_mount.DEFAULT_PLATE
+        else:
+            need(isinstance(data["mountMaterial"], str), "请重新选择安装板材质。")
+            fields["mountMaterial"] = string(data["mountMaterial"], 32)
         sales_mount.family(fields)
     doors = ("", "SINGLE", "DOUBLE", "LEFT_SINGLE", "RIGHT_SINGLE") if series in quick_quote.AE_FACE_SERIES else ("", "SINGLE", "DOUBLE")
     need(fields["frontDoor"] in doors, "门型选项无效。")
@@ -649,7 +656,10 @@ def checked_fields(data, files, confirm):
             if fields["model"].strip().upper() == "AE-101":
                 need(fields["doorHinge"], "请确认单开门的铰链方向。")
             if "mountMaterial" in fields:
-                need(fields["mountMaterial"], "请选择安装板材质。")
+                if "cabinetMaterial" in fields:
+                    need(fields["cabinetMaterial"], "请选择柜体材质。")
+                else:
+                    need(fields["mountMaterial"], "请选择安装板材质。")
                 need(fields["finish"], "请核对表面处理。")
                 if fields["model"] == "AE_SINGLE":
                     need(sales_mount.hinge(fields), "请确认单门开向。")
@@ -1302,7 +1312,7 @@ def check_sales_review_fields(db, fields):
 def require_reviewed_configuration(saved, fields):
     keys = ("kind", "model", "doorHinge", "frontDoor", "width", "height", "depth", "sheetStock", "quantity", "unit")
     if "mountMaterial" in saved or "mountMaterial" in fields:
-        keys += ("mountMaterial", "material", "thickness")
+        keys += ("cabinetMaterial", "mountMaterial", "material", "thickness")
     configuration_matches = all(fields.get(key) == saved.get(key) for key in keys)
     parts_match = all(fields.get("catalogParts", {}).get(kind, []) == saved.get("catalogParts", {}).get(kind, [])
                       for kind in price_library.MODEL_KINDS)
@@ -1559,7 +1569,7 @@ def line_seed(row, number):
     return seed
 
 
-def insert_draft_line(db, qid, key, seed, configuration=None):
+def insert_draft_line(db, qid, key, seed, configuration=None, *, cabinet=None):
     created = now()
     seed = {**seed, "createdAt": created}
     fields = initial_fields(seed) if configuration is None else checked_fields(configuration, set(), False)
@@ -1569,7 +1579,11 @@ def insert_draft_line(db, qid, key, seed, configuration=None):
         seed["standaloneAccessory"] = True
         need(positive(fields["quantity"]) and float(fields["quantity"]).is_integer() and fields["unit"],
              "请填写有效的附件数量和单位。")
-        fields = standalone_accessory_selection(db, {"fields": {}}, fields, configuration)
+        if cabinet and sales_ae(cabinet["fields"]):
+            fields["accessorySource"] = cabinet["key"]
+            fields["catalogParts"] = sales_assembly.independent_pick(
+                db, COMPANY, qid, cabinet, configuration.get("catalogParts"))
+        fields = standalone_accessory_selection(db, {"fields": fields}, fields, configuration)
     elif configuration and ("catalogParts" in configuration or fields["extras"]):
         fields["catalogParts"] = quick_quote.cabinet_picks(
             db, COMPANY, fields, configuration.get("catalogParts"), {}, copying=True
@@ -1640,6 +1654,7 @@ def change_product(db, qid, data):
     action = data.get("action")
     if action == "copy":
         if line["fields"].get("kind") == "accessory":
+            need(not line["fields"].get("accessorySource"), "该附件已独立报价，请在本行调整数量。", 409)
             need(any(item["fields"].get("kind") == "cabinet" for item in lines), "请先添加柜体，再复制独立附件。", 409)
         need(len(keys) < 1000, "本报价最多支持 1000 项产品。")
         keys.insert(index + 1, copy_product(db, qid, line, data))
@@ -1673,6 +1688,8 @@ def change_product(db, qid, data):
 
 def guard_last_cabinet(lines, line):
     if line["fields"].get("kind") == "cabinet":
+        need(not any(item["fields"].get("accessorySource") == line["key"] for item in lines),
+             "请先移除该柜体的独立附件，再删除柜体或更改产品类别。", 409)
         need(any(item["key"] != line["key"] and item["fields"].get("kind") == "cabinet" for item in lines)
              or not any(item["fields"].get("kind") == "accessory" for item in lines),
              "报价中还有单独报价的附件，请保留至少一个柜体。", 409)
@@ -1727,13 +1744,14 @@ def append_product(db, qid, data, *, drawing=None):
         cabinet = next((line for line in documents(db, qid)["lines"] if line["key"] == cabinet_id), None)
         need(cabinet and type(source.get("revision")) is int and source["revision"] == cabinet["revision"],
              "柜体明细已变化，请重新载入。", 409)
-        if cabinet["fields"].get("kind") != "cabinet":
+        if "fields" in source or cabinet["fields"].get("kind") != "cabinet":
             draft = source.get("fields")
             need(isinstance(draft, dict) and draft.get("kind") == "cabinet",
                  "请先选择柜体系列，再添加单独报价的附件。", 409)
-            save_line(db, qid, cabinet_id, {"fields": draft, "revision": source["revision"], "status": "draft"})
+            saved = save_line(db, qid, cabinet_id, {"fields": draft, "revision": source["revision"], "status": "draft"})
+            cabinet = next(line for line in saved["lines"] if line["key"] == cabinet_id)
         fields = {**data["selectionFields"], "quantity": seed["quantity"], "unit": seed["unit"]}
-        insert_draft_line(db, qid, key, seed, fields)
+        insert_draft_line(db, qid, key, seed, fields, cabinet=cabinet)
     else:
         insert_draft_line(db, qid, key, seed)
     invalidate_generated_sheet(db, qid)
@@ -1809,6 +1827,10 @@ def standalone_accessory_selection(db, line, fields, data):
         db, COMPANY, data.get("catalogParts"), line["fields"].get("catalogParts", {})
     )
     parts = [part for items in picks.values() for part in items]
+    if source := line["fields"].get("accessorySource"):
+        need(picks == line["fields"]["catalogParts"], "独立附件已按柜体适配。更换规格请回到原柜体重新选择。", 409)
+        fields["accessorySource"] = source
+        fields["accessoryFacePrice"] = ""
     need(len(parts) <= 1 and all(part["perUnit"] == 1 for part in parts),
          "独立附件每行只能选择一个目录规格。")
     fields["catalogParts"] = picks
@@ -1833,7 +1855,7 @@ def standalone_accessory_selection(db, line, fields, data):
 
 
 def bind_sales_stock(db, qid, fields, line):
-    """Sales can change the mounting plate. Only earlier lines or engineering can supply body stock."""
+    """Use a sales category, never a price grade or stock record supplied by the client."""
     prior = line.get("fields", {})
     sheets = prior.get("sheetStock") or {}
     body = sheets.get("body")
@@ -1848,16 +1870,29 @@ def bind_sales_stock(db, qid, fields, line):
         pricing = header.get("draftQuoteOutput", {}).get("edits", {}).get(line["key"], {})
         if not header.get("draftQuoteGenerated") and pricing.get("unitPriceCents") is None and not latest_review(db, qid):
             material = ""
+    # Only the server can remember that a gauge came from an ordinary sales
+    # draft. A change of category can drop an engineering grade but must not
+    # silently make a previously fixed engineering thickness editable.
+    sales_gauge = ("cabinetMaterial" in fields and (not body or prior.get("salesGauge"))
+                   and not line.get("engineering") and not line.get("receipt")
+                   and not prior.get("materialBom") and set(body or {}) <= {"category", "thickness"})
+    if sales_gauge:
+        fields["salesGauge"] = True
     if body:
         material = body.get("grade") or engineering_stock.CATEGORIES[body["category"]]
-        fields["thickness"] = format(body["thickness"], "g")
+        if sales_gauge and fields["thickness"]:
+            sheets = {**sheets, "body": {**body, "thickness": engineering_stock.thickness(fields["thickness"], "body")}}
+        else:
+            fields["thickness"] = format(body["thickness"], "g")
     fields.update(material=material, sheetStock=dict(sheets))
-    sales_mount.apply(fields)
+    sales_mount.apply(fields, previous=line)
 
 
 def configuration_fields(db, qid, line, data, confirm=False):
-    if isinstance(data, dict) and "mountMaterial" in line["fields"] and "mountMaterial" not in data:
-        data = dict(data, mountMaterial=line["fields"]["mountMaterial"])
+    if isinstance(data, dict):
+        for key in ("cabinetMaterial", "mountMaterial"):
+            if key in line["fields"] and key not in data:
+                data = {**data, key: line["fields"][key]}
     fields = checked_fields(data, {file["id"] for file in line["files"]}, confirm)
     need((fields["kind"] == "accessory") == (line["fields"].get("kind") == "accessory"),
          "请从柜体选型的「添加附件」中新增单独报价的附件。")
@@ -1885,6 +1920,8 @@ def selection_fields(db, qid, line, data, confirm=False, *, bind=True, copying=F
             db, COMPANY, fields, data.get("catalogParts"), line["fields"], confirm=confirm, copying=copying,
             freeze_at=now() if freeze else None, confirmed=line.get("status") in ("confirmed", "submitted")
         )
+    if not copying and sales_ae(line["fields"]):
+        sales_assembly.guard_independent(db, COMPANY, qid, line["key"], fields, fields["catalogParts"])
     if bind:
         quote_bom.bind(db, COMPANY, qid, line, fields, data, now(), confirm=confirm)
     return fields
@@ -1901,7 +1938,15 @@ def preview_assembly(db, qid, lid, data):
     supplied = data.get("fields")
     fields = configuration_fields(db, qid, line, supplied)
     need(fields["kind"] == "cabinet", "请选择柜体产品。")
-    return sales_assembly.preview(db, COMPANY, fields, supplied.get("catalogParts"), line["fields"])
+    result = sales_assembly.preview(db, COMPANY, fields, supplied.get("catalogParts"), line["fields"])
+    separate = {p["id"] for p in sales_assembly.independent_parts(db, qid, lid)}
+    if separate:
+        result["independent"] = sorted(separate)
+        result["options"] = [item for item in result["options"] if item["id"] not in separate]
+        for row in sales_assembly.parts(price_library.quote_groups(supplied.get("catalogParts") or {}, line["fields"].get("catalogParts", {}))):
+            if row["id"] in separate:
+                result["invalid"].append(dict(id=row["id"], reason="已独立报价，请勿重复添加。"))
+    return result
 
 
 def preview_bom(db, qid, lid, data):
@@ -2138,6 +2183,8 @@ def calculate_quote(db, qid, data):
         fields["catalogParts"] = quick_quote.cabinet_picks(
             db, COMPANY, fields, item["fields"].get("catalogParts"), line["fields"], confirm=True
         )
+        if sales_ae(line["fields"]):
+            sales_assembly.guard_independent(db, COMPANY, qid, line["key"], fields, fields["catalogParts"])
         quote_bom.guard_price(line["fields"])
         quote_bom.guard_price(fields)
         quote_bom.require_business(quote_bom.selected(fields))
@@ -2160,9 +2207,16 @@ def calculate_sales_price(db, qid, data):
             fields = selection_fields(db, qid, line, fields, True, bind=False)
         else:
             quote_bom.guard_price(dict(fields, kind="cabinet"))
-            if "mountMaterial" in fields or "mountMaterial" in line["fields"]:
+            if "cabinetMaterial" in fields or "mountMaterial" in fields or "mountMaterial" in line["fields"]:
                 normalized = configuration_fields(db, qid, line, dict(fields, kind="cabinet"))
                 fields = {**fields, **normalized}
+            if sales_ae(line["fields"]):
+                requested = {kind: fields[key] for kind, key in (("accessory", "accessories"), ("auxiliary", "purchased"))
+                             if fields.get(key) is not None} or fields.get("catalogParts")
+                if sales_assembly.independent_parts(db, qid, line["key"]):
+                    picks = quick_quote.cabinet_picks(db, COMPANY, dict(fields, kind="cabinet"), requested,
+                                                      line["fields"], confirm=True)
+                    sales_assembly.guard_independent(db, COMPANY, qid, line["key"], fields, picks)
         checked.append((line, {**item, "fields": fields}))
     return quick_quote.calculate_sales(db, COMPANY, checked)
 

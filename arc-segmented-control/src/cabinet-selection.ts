@@ -62,8 +62,12 @@ export function cabinetSpec(d: CabinetDraft): Spec {
 // Same material families as quote_bom.dimensions. The project BOM rechecks every
 // selection against the live catalog, configured rules and exact project revision.
 function stockFamily(d: CabinetDraft) {
+  if (d.cabinetMaterial) {
+    const cabinet = d.sheetStock.body?.category ?? d.cabinetMaterial;
+    return cabinet === "stainless" ? "stainless" : "steel";
+  }
   if (d.mountMaterial) {
-    // Only AE orders with an explicit sales mounting plate use its hardware family.
+    // Historical sales orders chose a mounting plate before a cabinet was specified.
     const plate = d.sheetStock.mount?.category ?? d.mountMaterial;
     return plate === "stainless" ? "stainless" : "steel";
   }

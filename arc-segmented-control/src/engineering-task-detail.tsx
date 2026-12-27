@@ -84,10 +84,13 @@ export function EngineeringTaskDetail({
   ].filter(group => group.items.length > 0);
   const partCount = partGroups.reduce((total, group) => total + group.items.length, 0);
   const productUnit = spec.unit || "台";
+  const cabinet = spec.cabinetMaterial && sheetCategories[spec.cabinetMaterial];
+  const material = cabinet && spec.material && spec.material !== cabinet
+    ? cabinet + " · " + spec.material : cabinet || spec.material;
   const facts = [
     ["柜体尺寸", dimensions],
-    [spec.mountMaterial ? "箱体材质" : "材质", spec.material || (spec.mountMaterial ? "待定" : "")],
-    [spec.mountMaterial ? "箱体料厚" : "板厚", spec.thickness && spec.thickness + " mm"],
+    [cabinet || spec.mountMaterial ? "柜体材质" : "材质", material || (spec.mountMaterial ? "待定" : "")],
+    [cabinet || spec.mountMaterial ? "柜体料厚" : "板厚", spec.thickness && spec.thickness + " mm"],
     ["安装板材质", spec.mountMaterial && sheetCategories[spec.mountMaterial]],
     ["数量", [spec.quantity, spec.unit].filter(Boolean).join(" ")],
   ].filter(([, value]) => Boolean(value));

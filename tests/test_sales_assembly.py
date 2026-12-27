@@ -336,16 +336,17 @@ class SalesAssemblyTests(SalesSelectionFixture):
         self.assertIn("业务价", error.exception.message)
 
     def test_independent_catalogue_price_and_costing_use_separate_rows(self):
-        cabinet = self.save(self.configured)
+        cabinet = self.save(self.fields)
         independent = dict(kind="accessory", model="普钢配置",
-                           catalogParts=dict(accessory=[dict(self.pick, id=UNMATCHED)]))
+                           catalogParts=dict(accessory=[self.pick]))
         doc = wb.append_product(self.db, QUOTE, dict(
             key=str(uuid.uuid4()), quantity="2", unit="件", name="测试单发", selectionFields=independent,
             cabinetSource=dict(key=KEYS[0], revision=cabinet["revision"])))
         lines = [dict(key=r["key"], revision=r["revision"], factor=1, configuration=r["fields"])
                  for r in doc["lines"]]
         priced = wb.confirm_sales_calculation(self.db, QUOTE, dict(lines=lines))["result"]["lines"][1]
-        self.assertEqual((priced["type"], priced["amount"]), ("独立附件", 4))
+        self.assertEqual((priced["type"], priced["amount"]), ("独立附件", 25))
+        self.assertEqual(doc["lines"][1]["fields"]["accessorySource"], KEYS[0])
         wb.submit(self.db, QUOTE, dict(lines=[dict(key=KEYS[0], revision=self.line()["revision"])]))
         record = self.db.execute("SELECT snapshot FROM costing WHERE quote_id=?", (QUOTE,)).fetchone()
         packet = json.loads(record["snapshot"])
@@ -531,6 +532,164 @@ class SalesMountMaterialTests(SalesSelectionFixture):
             self.save(requested)
         self.assertEqual(error.exception.message, preview["message"])
         self.assertNotIn("salesAssembly", self.line()["fields"])
+
+
+class SalesCabinetMaterialTests(SalesSelectionFixture):
+    stainless = True
+
+    def selection(self, category):
+        # A forged body grade, plate and door must never decide the stock or price.
+        return dict(self.configured, cabinetMaterial=category, material="SUS316", mountMaterial="stainless",
+                    sheetStock={"body": dict(category="stainless", grade="SUS316", thickness=2),
+                                "door": dict(category="galvanized", thickness=3),
+                                "mount": dict(category="stainless", thickness=3)})
+
+    def test_three_cabinets_share_default_plate_but_only_steel_shares_hardware(self):
+        for category, name, first in (("cold_rolled", "冷轧板", 9200), ("galvanized", "镀锌板", 9200),
+                                      ("stainless", "不锈钢板", 9300)):
+            with self.subTest(category=category):
+                fields = self.selection(category)
+                preview = self.preview(fields)
+                self.assertTrue(preview["ready"])
+                self.assertEqual([p["id"] for p in preview["options"]], [BOX])
+                self.assertFalse(preview["invalid"])
+                self.assertEqual({r["id"]: (r["perUnit"], r["total"]) for r in preview["standard"]},
+                                 {f"auxiliary-rate-{first}": (6, 12), "auxiliary-rate-9201": (2, 4),
+                                  f"auxiliary-rate-{first + 2}": (2, 4)})
+                saved = self.save(fields)["fields"]
+                self.assertEqual((saved["cabinetMaterial"], saved["material"]), (category, name))
+                self.assertEqual(saved["mountMaterial"], "galvanized")
+                self.assertEqual(saved["sheetStock"], {
+                    "body": {"category": category, "thickness": 1.5},
+                    "mount": {"category": "galvanized", "thickness": 2.5}})
+                self.assertEqual(saved["salesAssembly"]["standard"], preview["standard"])
+                self.assertIn(name, saved["quoteRemark"])
+                self.assertIn("安装板材质为镀锌板", saved["quoteRemark"])
+                self.assertNotIn("SUS316", saved["quoteRemark"])
+                self.assertNotIn("materialBom", saved)
+
+    def test_price_uses_only_sales_tier_and_the_actual_quantity_of_one_addition(self):
+        empty = self.line()
+        for category, name, grade, count in (("cold_rolled", "冷轧板", "SECC", 1), ("stainless", "不锈钢板", "SUS304", 2)):
+            with self.subTest(category=category):
+                fields = self.selection(category)
+                fields["catalogParts"] = {"accessory": [dict(self.pick, perUnit=count)]}
+                expected = wb.quick_quote.calculate_sales(self.db, wb.COMPANY, [
+                    (empty, dict(fields=dict(self.fields, material=grade), factor=1))])
+                priced = self.price(fields)
+                self.assertEqual(priced["lines"][0]["material"], name)
+                self.assertEqual(len(priced["accessories"]), 1)
+                self.assertAlmostEqual(priced["total"] - expected["total"], 2 * 12.5 * count)
+                self.assertEqual(self.confirm(fields)["result"], priced)
+                saved = self.line()["fields"]
+                self.assertNotIn("grade", saved["sheetStock"]["body"])
+                repeated = dict(self.pick, id=saved["salesAssembly"]["standard"][0]["id"])
+                with self.assertRaises(Problem):
+                    self.price(dict(fields, catalogParts={"auxiliary": [repeated]}))
+
+    def test_edit_sales_gauge_after_save_and_change_material(self):
+        first = self.save(self.selection("cold_rolled"), "draft")["fields"]
+        after = self.save(dict(first, thickness="1.8"), "draft")["fields"]
+        self.assertEqual((after["thickness"], after["sheetStock"]["body"]["thickness"]), ("1.8", 1.8))
+        changed = self.save(dict(after, thickness="2", cabinetMaterial="stainless"), "draft")["fields"]
+        self.assertEqual(changed["sheetStock"]["body"], {"category": "stainless", "thickness": 2.0})
+        self.assertEqual(changed["sheetStock"]["mount"], {"category": "galvanized", "thickness": 2.5})
+
+    def test_single_door_linked_parts_follow_the_cabinet_without_new_charges(self):
+        draft = dict(self.fields, model="", frontDoor="", material="", cabinetMaterial="stainless")
+        pending = self.save(draft, "draft")["fields"]
+        self.assertEqual(pending["material"], "不锈钢板")
+        self.assertEqual(pending["mountMaterial"], "galvanized")
+        with self.assertRaises(Problem):
+            self.save(pending)
+        request = dict(pending, model="AE_SINGLE", frontDoor="RIGHT_SINGLE", height="1500")
+        confirmed = self.confirm(request)["result"]
+        self.assertFalse(confirmed["accessories"])
+        self.assertFalse(confirmed["priceAudit"][KEYS[0]]["attachments"])
+        snapshot = self.line()["fields"]["salesAssembly"]
+        self.assertEqual(snapshot["scope"], "AE-101:right")
+        self.assertTrue(any(row["linked"] and "锁杆" in row["name"] for row in snapshot["standard"]))
+
+    def test_galvanized_can_be_confirmed_and_handed_off_without_an_invented_price(self):
+        fields = self.selection("galvanized")
+        saved = self.save(fields)
+        self.assertEqual(saved["status"], "confirmed")
+        for action, data in ((self.price, fields), (self.confirm, fields), (self.price, self.fields)):
+            with self.assertRaises(Problem) as error:
+                action(data)
+            self.assertIn("暂无 镀锌板 材质的柜体面价", error.exception.message)
+            self.assertNotIn("重新选择柜体材质", error.exception.message)
+        for wrong in (dict(self.fields, kind="other"), dict(self.fields, series="JA", sheetStock={})):
+            with self.assertRaisesRegex(Problem, "选型类别、系列和门型"):
+                self.confirm(wrong)
+        revisions = [dict(key=KEYS[0], revision=saved["revision"])]
+        with self.assertRaises(Problem):
+            wb.mark_quote_generated(self.db, QUOTE, dict(lines=revisions, signature="fake", outputRevision=0))
+        with patch.object(wb.quote_calculation, "calculate") as external, self.assertRaises(Problem):
+            wb.calculate_quote(self.db, QUOTE, dict(lines=[self.payload(fields, factor=1)], coefficients={}))
+        external.assert_not_called()
+        wb.submit(self.db, QUOTE, dict(lines=revisions))
+        packet = json.loads(self.db.execute("SELECT snapshot FROM costing WHERE quote_id=?", (QUOTE,)).fetchone()[0])
+        self.assertEqual(packet["line"]["fields"]["cabinetMaterial"], "galvanized")
+        self.assertEqual(packet["standardParts"], saved["fields"]["salesAssembly"]["standard"])
+
+    def test_generic_stainless_needs_one_common_row_and_never_picks_a_specific_alloy(self):
+        rows = [dict(series="JE", material=grade, unitPrice=120) for grade in ("SECC", "SUS304", "SUS316")]
+        rows += [dict(series="JE", material="SUS304/SUS316", unitPrice=None),
+                 dict(series="JA", material="SGCC", unitPrice=0)]
+        with self.assertRaises(Problem):
+            wb.quick_quote.price_tier(rows, "不锈钢板")
+        with self.assertRaises(Problem):
+            wb.quick_quote.price_tier(rows, "镀锌板")
+        pair = dict(series="JA", material="SUS304/SUS316", unitPrice=130)
+        self.assertEqual(wb.quick_quote.price_tier(rows + [pair], "不锈钢板"), [pair])
+        self.assertEqual(wb.quick_quote.price_tier(rows, "SUS304"), [rows[1]])
+
+    def test_plate_only_draft_stays_unselected_until_explicit_cabinet_choice(self):
+        old = self.save(dict(self.fields, material="", mountMaterial="stainless"), "draft")["fields"]
+        empty = dict(old, cabinetMaterial="", material="SUS316")
+        preview = self.preview(empty)
+        self.assertFalse(preview["ready"])
+        self.assertIn("柜体材质", preview["message"])
+        draft = self.save(empty, "draft")["fields"]
+        self.assertEqual(draft["material"], "")
+        self.assertEqual(draft["sheetStock"], {"mount": {"category": "galvanized", "thickness": 2.5}})
+        for invalid in ("", None, "SECC", [], "steel"):
+            with self.assertRaises(Problem):
+                self.save(dict(empty, cabinetMaterial=invalid))
+        selected = self.save(dict(empty, cabinetMaterial="cold_rolled"))["fields"]
+        self.assertEqual(selected["material"], "冷轧板")
+        self.assertEqual(selected["mountMaterial"], "galvanized")
+
+    def test_explicit_engineering_overrides_survive_enclosure_changes(self):
+        stock = dict(body=dict(category="stainless", grade="SUS316", thickness=1.8),
+                     door=dict(category="cold_rolled", thickness=2.2),
+                     brace=dict(category="stainless", grade="SUS304", thickness=1.2),
+                     mount=dict(category="cold_rolled", thickness=3))
+        self.save(dict(self.fields, sheetStock=stock))
+        same = self.save(self.selection("stainless"))["fields"]
+        self.assertEqual(same["sheetStock"], stock)
+        self.assertEqual((same["material"], same["thickness"], same["mountMaterial"]), ("SUS316", "1.8", "cold_rolled"))
+        self.assertIn("门板材质为冷轧板", same["quoteRemark"])
+        for category in ("cold_rolled", "galvanized"):
+            changes = self.save(self.selection(category))["fields"]
+            self.assertEqual(changes["sheetStock"], dict(stock, body=dict(category=category, thickness=1.8)))
+            self.assertEqual(changes["mountMaterial"], "cold_rolled")
+        with self.assertRaises(Problem):
+            wb.require_reviewed_configuration(same, dict(same, cabinetMaterial="galvanized"))
+
+    def test_old_confirmed_plate_line_and_price_untouched_until_new_selection(self):
+        self.save(self.fields)
+        previous = self.save(dict(self.fields, mountMaterial="stainless"))
+        old = previous["fields"]
+        self.assertNotIn("cabinetMaterial", old)
+        price = self.price(old)
+        self.preview(self.selection("cold_rolled"))
+        self.assertEqual(self.line(), previous)
+        self.assertEqual(self.price(old), price)
+        changed = self.save(self.selection("cold_rolled"))["fields"]
+        self.assertEqual((changed["material"], changed["mountMaterial"]), ("SECC", "galvanized"))
+        self.assertEqual(changed["sheetStock"]["body"]["category"], "cold_rolled")
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 import re
 
+import engineering_stock
 import sales_mount
 from remark_rules.quote_configuration_remark import build_configuration_remark
 from workspace_common import need, string
@@ -34,9 +35,14 @@ def configuration_remark(fields):
     thickness = fields.get("thickness", "").strip()
     config["body_thickness_mm"] = re.sub(r"\s*mm$", "", thickness, flags=re.I)
     plate = sales_mount.label(fields)
+    cabinet = sales_mount.cabinet_label(fields)
+    sheets = fields.get("sheetStock") or {}
+    door = sheets.get("door") if cabinet else None
+    if door:
+        config["door_thickness_mm"] = door["thickness"]
     if plate:
         config["installation_plate_material"] = plate
-        config["installation_plate_thickness_mm"] = (fields.get("sheetStock") or {}).get("mount", {}).get("thickness")
+        config["installation_plate_thickness_mm"] = sheets.get("mount", {}).get("thickness")
     chosen = fields.get("catalogParts", {})
     parts = [*fields.get("extras", []), *chosen.get("accessory", []), *chosen.get("auxiliary", [])]
     # Only pass saved technical clauses to the formatter, never pricing, internal
@@ -48,7 +54,7 @@ def configuration_remark(fields):
     )
     remark = build_configuration_remark({
         "product_family": "AE",
-        "material_code": material, "scheme2_selected_material": MATERIALS.get(material, material),
+        "material_code": material, "scheme2_selected_material": cabinet or MATERIALS.get(material, material),
         "scheme2_selected_surface": "不喷塑" if fields.get("finish") == "无" else fields.get("finish"),
         "display_color": color + RAL_COLORS.get(color.upper(), ""),
         "quote_configuration": config, "quote_remark_source": reviewed,
@@ -58,6 +64,8 @@ def configuration_remark(fields):
             for part in parts if part.get("name")
         ],
     })
+    if door and door["category"] != fields["cabinetMaterial"]:
+        remark += f"门板材质为{engineering_stock.CATEGORIES[door['category']]}。"
     # A structural plate carries no extra billable quantity. Preserve explicit accessory rows.
     if plate and not any(part.get("name") == "安装板" for part in parts):
         remark += f"安装板材质为{plate}。"

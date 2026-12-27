@@ -170,7 +170,7 @@ def initial_draft(spec):
         "model": spec["model"], "doorHinge": spec["doorHinge"],
         "dimensions": {key: format(value, "g") for key, value in spec["dimensions"].items()},
         "sheetStock": spec["sheetStock"], "parts": [], "holes": [], "reason": "",
-        **({"mountMaterial": spec["mountMaterial"]} if spec.get("mountMaterial") else {}),
+        **stock.selection(spec),
         "hingeSettings": {"hingeTop":57.5, "hingeBottom":57.5, "sides":"installed"},
         "fixingSettings": ae_fixings.trial_settings(),
     }
@@ -183,15 +183,15 @@ def create(db, company, member, data):
     model = data.get("model")
     side = hinge(model, data.get("doorHinge", ""), required=True)
     material = data.get("material")
-    need(isinstance(material, str) and material in stock.GRADES, "请选择围板材质。")
+    need(isinstance(material, str) and material in stock.GRADES, "请选择柜体材质。")
     thickness = stock.thickness(data.get("thickness"), "body")
     values = {"kind": "cabinet", "model": model, "doorHinge": side, "material": material,
               "thickness": thickness, **cabinet.dimensions(data.get("dimensions"))}
-    original = cabinet.cabinet_specs(None, values)
     existing = db.execute("SELECT * FROM engineering_model_projects WHERE id=?", (reference,)).fetchone()
     if existing is not None:
         saved = json.loads(existing["initial"] or "{}")
         saved.pop("_mountPolicy", None)
+        saved.pop("cabinetMaterial", None)
         need((existing["company"], existing["member"], existing["sales_task"], existing["name"], encoded(saved)) ==
              (company, member, None, name, encoded(values)), "此工程标识已被使用，请重新打开新建表单。", 409)
         return reference
@@ -200,6 +200,10 @@ def create(db, company, member, data):
         (reference, reference),
     ).fetchone(),
          "此工程标识已被使用，请重新打开新建表单。", 409)
+    # Only newly created projects inherit the cabinet metal. Do not reinterpret
+    # existing independent drawings whose doors used the original CAD template.
+    values["cabinetMaterial"] = stock.GRADES[material]
+    original = cabinet.cabinet_specs(None, values)
     policy = editions.current(db, company)
     if policy:
         values["_mountPolicy"] = policy
@@ -349,6 +353,8 @@ def save_draft(db, row, task, data):
     value = clean_draft(data["value"])
     if task is None:
         sync_draft_lifting(db, row, value)
+        if value is not None:
+            value.update(stock.selection(json.loads(row["initial"]), value["sheetStock"]))
     elif value is not None:
         packet = engineering.configuration_packet(task)
         source = packet["specs"]
@@ -358,8 +364,9 @@ def save_draft(db, row, task, data):
                 db, row["company"], value["parts"], packet["materialBom"], None, previous=previous,
                 fixing=value.get("fixingSettings"))
             sync_draft_lifting(db, row, value)
-        if source.get("mountMaterial"):
-            value["mountMaterial"] = value["sheetStock"].get("mount", {}).get("category", source["mountMaterial"])
+        if source.get("mountMaterial") and "mount" in source["sheetStock"]:
+            value["sheetStock"].setdefault("mount", source["sheetStock"]["mount"])
+        value.update(stock.selection(source, value["sheetStock"]))
     draft_base = check_base(data.get("base")) if value is not None else None
     active = active_model(db, row, task)
     current = basis(task, active)
@@ -459,7 +466,7 @@ def start_plate_review(db, row, task, version, exchange):
     original = cabinet.cabinet_specs(task) if task is not None else (cabinet.preview_summary(active) if active else cabinet.cabinet_specs(None,json.loads(row["initial"])))
     sheet = stock.requested(db, row["company"], draft["sheetStock"], original["sheetStock"])
     dims = cabinet.dimensions(draft["dimensions"])
-    specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, original),
+    specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, original, independent=task is None),
              "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), **dims}
     proposal = cabinet.cabinet_specs(None, specs)
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, [], [],
@@ -649,7 +656,7 @@ def draft_inputs(db, row, task, active, draft):
         orig = cabinet.preview_summary(active)
     sheet = stock.requested(db, row["company"], draft["sheetStock"], orig["sheetStock"])
     dims = cabinet.dimensions(draft["dimensions"])
-    specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, orig),
+    specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, orig, independent=task is None),
              "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), **dims}
     proposal = cabinet.cabinet_specs(None, specs)
     source_parts = assembly.source_parts(db, task) if task is not None else []
@@ -893,7 +900,7 @@ def local_bom(db, company, member, reference, revision):
                    if v["state"] == "ready" and v["revision"] == revision), None)
     need(source, "此工程版本尚未生成或已更新。", 409)
     spec = cabinet.preview_summary(source)
-    need("body" in spec["sheetStock"], "该工程版本没有箱体用料记录，无法预览。")
+    need("body" in spec["sheetStock"], "该工程版本没有柜体用料记录，无法预览。")
     fields = quote_bom.engineering_fields(spec)
     payload = json.loads(source["payload"])
     if payload.get("materialBom"):

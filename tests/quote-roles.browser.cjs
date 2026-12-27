@@ -97,11 +97,13 @@ async function run() {
     const rows = page.locator("#costing details.cost-record");
     await rows.nth(9).waitFor();
     assert.equal(await rows.count(), 10, "Only the ten receipts for this team should be visible");
-    const plates = rows.locator("dl div").filter({ has: page.getByText("安装板材质", { exact: true }) });
-    assert.deepEqual((await plates.locator("dd").allTextContents()).sort(), ["冷轧板", "镀锌板", "不锈钢板"].sort());
-    const plated = rows.filter({ has: page.getByText("安装板材质", { exact: true }) });
-    assert.equal(await plated.count(), 3);
-    assert.equal(await plated.locator("dt").filter({ hasText: /^(箱体)?材质$/ }).count(), 0);
+    const plate = page.getByText("安装板材质", { exact: true });
+    const cabinet = page.getByText("柜体材质", { exact: true });
+    const cabinets = rows.locator("dl div").filter({ has: cabinet });
+    assert.deepEqual((await cabinets.locator("dd").allTextContents()).sort(), ["冷轧板", "镀锌板", "不锈钢板"].sort());
+    assert.equal(await rows.filter({ has: cabinet }).filter({ has: plate }).count(), 0);
+    const legacy = rows.locator("dl div").filter({ has: plate });
+    assert.deepEqual(await legacy.locator("dd").allTextContents(), ["不锈钢板"]);
     const seen = new Map();
     for (let i = 0; i < 10; i++) {
       const row = rows.nth(i);

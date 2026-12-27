@@ -129,7 +129,7 @@ def seed_costing_inbox(db, actors, password, folder):
     from test_sales_assembly import seed_assembly
 
     seed_assembly(db, wb.COMPANY, stainless=True)
-    plates = ("cold_rolled", "galvanized", "stainless")
+    cabinets = (("cold_rolled", "冷轧板"), ("galvanized", "镀锌板"), ("stainless", "不锈钢板"))
     team = actors["crm-lead"].team
     db.execute("""INSERT INTO office_accounts(id,username,name,role,team,temporary,salt,password_hash)
                   VALUES(?,?,?,'costing',?,0,?,?)""",
@@ -149,10 +149,14 @@ def seed_costing_inbox(db, actors, password, folder):
         quote = wb.register(db, header, parts)
         for index, line in enumerate(quote["lines"]):
             fields = dict(line["fields"], kind="sheet")
-            if index < len(plates):
+            if index <= len(cabinets):
                 fields = dict(kind="cabinet", series="AE", model="AE_DOUBLE", frontDoor="DOUBLE",
                               width="1000", height="800", depth="300", thickness="1.5", finish="平光",
-                              quantity="1", unit="台", material="", mountMaterial=plates[index])
+                              quantity="1", unit="台", material="", mountMaterial="stainless")
+                # Retain one pre-cabinet-contract receipt with a historical plate only.
+                if index < len(cabinets):
+                    category, label = cabinets[index]
+                    fields.update(cabinetMaterial=category, material=label, mountMaterial="galvanized")
             wb.save_line(db, quote["id"], line["key"], dict(status="confirmed", revision=line["revision"],
                          fields=fields))
         wb.submit(db, quote["id"], dict(lines=[dict(key=line["key"], revision=line["revision"] + 1)

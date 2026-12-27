@@ -35,14 +35,16 @@ export type SpecKey =
   | "baseHeight"
   | "doorHinge"
   | "structure";
-export type MountMaterial = "cold_rolled" | "galvanized" | "stainless";
+export type CabinetMaterial = "cold_rolled" | "galvanized" | "stainless";
 export type Specs = Record<SpecKey, string> & {
   series?: string;
   variantCode?: string;
-  mountMaterial?: MountMaterial | "";
+  cabinetMaterial?: CabinetMaterial | "";
+  mountMaterial?: CabinetMaterial | "";
   sheetStock?: Record<string, unknown>;
   accessoryFacePrice?: string;
   accessoryCatalogPriced?: boolean;
+  accessorySource?: string;
   quoteRemark?: string;
   quoteRemarkManual?: boolean;
   extras: { name: string; perUnit: number }[];
@@ -203,12 +205,15 @@ export type AssemblyRow = Pick<PricePart, "id" | "code" | "name" | "unit" | "per
   specification?: string;
   modelVersion?: number; ruleVersion?: number; priceVersion?: number;
 };
-export type AssemblyItem = Omit<PricePart, "note"> & { kind: ModelKind; fixed: boolean };
+export type AssemblyItem = Omit<PricePart, "note"> & {
+  kind: ModelKind; fixed: boolean; standalone?: boolean; hasSalesPrice?: boolean; hasBusinessPrice?: boolean;
+};
 export type AssemblyPreview = {
   ready: boolean;
   message: string;
   standard: AssemblyRow[];
   options: AssemblyItem[];
+  independent?: string[];
   invalid: { id: string; reason: string }[];
 };
 export const previewQuoteAssembly = (quote: string, line: string, revision: number, fields: Specs, signal: AbortSignal) =>
@@ -431,6 +436,7 @@ export type SalesPriceLine = {
   fields: Pick<Specs, "series" | "quantity" | "width" | "height" | "depth" | "material" | "extras"> & {
     model?: string;
     kind?: string;
+    cabinetMaterial?: Specs["cabinetMaterial"];
     mountMaterial?: Specs["mountMaterial"];
     unit?: string;
     frontDoor?: string;
