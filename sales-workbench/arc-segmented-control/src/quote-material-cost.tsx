@@ -100,6 +100,7 @@ export function QuoteMaterialCost({ quote, line, fields, draft, cabinet, cabinet
   const [grade, setGrade] = useState(() => grades.get(line.key) ?? "SUS304");
   const [open, setOpen] = useState(false);
   const [attempt, retry] = useState(0);
+  const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<MaterialBreakdown>();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -122,6 +123,8 @@ export function QuoteMaterialCost({ quote, line, fields, draft, cabinet, cabinet
     const signal = controller.signal;
     const input: Specs | undefined = body ? JSON.parse(body) : undefined;
     setError("");
+    setWaiting(false);
+    const timer = window.setTimeout(() => setWaiting(true), 15000);
     grades.set(line.key, grade);
     loadMaterial(quote, line.key, line.revision, input, grade, signal, source ? JSON.parse(source) : undefined).then(next => {
       if (signal.aborted) return;
@@ -134,8 +137,11 @@ export function QuoteMaterialCost({ quote, line, fields, draft, cabinet, cabinet
         remember(line, fields);
         setOpen(false);
       }
-    });
-    return () => controller.abort();
+    }).finally(() => window.clearTimeout(timer));
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [quote, line, body, source, message, grade, attempt, grades, remember]);
 
   useEffect(() => {
@@ -161,7 +167,9 @@ export function QuoteMaterialCost({ quote, line, fields, draft, cabinet, cabinet
         <RotateCw size={14} aria-hidden />重试</Button>}</div>
   </div>;
   if (!result) return <div className="mat-status" role="status">
-    <LoaderCircle size={18} aria-hidden />{fields.kind === "cabinet" ? "正在展开本柜板件…" : "正在计算材料成本…"}
+    <LoaderCircle size={18} aria-hidden />
+    {fields.kind !== "cabinet" ? "正在计算材料成本…" : waiting
+      ? "板件仍在展开，可先查看其他产品。" : "正在展开本柜板件…"}
   </div>;
 
   const missing = [...result.plates, ...result.parts].filter(row => row.issue);

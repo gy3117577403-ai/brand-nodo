@@ -13,10 +13,11 @@ export async function loadMaterial(quote: string, line: string, revision: number
   while (!signal.aborted) {
     const next = await previewMaterialCost(quote, line, revision, fields, grade, signal, origin);
     if (!("pending" in next)) return next;
-    if (Date.now() - start > 120000) throw new Error("展开时间较长，请稍后重试。");
+    const elapsed = Date.now() - start;
+    if (elapsed > 300000) throw new Error("展开时间较长，请稍后重试。");
     await new Promise<void>(resolve => {
       const finish = () => { window.clearTimeout(timer); signal.removeEventListener("abort", finish); resolve(); };
-      const timer = window.setTimeout(finish, 1250);
+      const timer = window.setTimeout(finish, elapsed > 15000 ? 3500 : 1250);
       signal.addEventListener("abort", finish, { once: true });
     });
   }

@@ -5,8 +5,10 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 import sales_material_flat as flat
@@ -19,6 +21,21 @@ def specimen(**updates):
 
 
 class SalesBlankTest(unittest.TestCase):
+    def test_slow_engine_has_a_bounded_budget_and_does_not_leave_a_second_job(self):
+        with patch.object(subprocess, "Popen") as start, patch.object(os, "killpg", create=True) as stop:
+            process = start.return_value.__enter__.return_value
+            process.pid = 42
+            process.communicate.side_effect = subprocess.TimeoutExpired("cad", 240)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                flat._run_engine(["cad"], "{}")
+            self.assertEqual(start.call_args.kwargs["start_new_session"], os.name == "posix")
+            process.communicate.assert_called_once_with("{}", timeout=240)
+            if os.name == "posix":
+                stop.assert_called_once_with(42, flat.signal.SIGKILL)
+            else:
+                process.kill.assert_called_once()
+            process.wait.assert_called_once()
+
     def test_form_plate_and_retain_independent_stock(self):
         spec = specimen(sheetStock={"door": {"category": "cold_rolled", "thickness": 1.8},
                                     "bottom": {"category": "stainless", "thickness": 1.2}})

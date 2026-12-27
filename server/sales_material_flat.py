@@ -1,6 +1,8 @@
 """AE material blanks. Use the engineering development, without submitting a CAD job."""
 import json
 import math
+import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -166,6 +168,30 @@ def _develop(root, parameters):
     return rows
 
 
+def _run_engine(command, data, timeout=240):
+    # A cold CAD runtime can spend over two minutes paging in native libraries.
+    # On the office server uv starts a child. Stop both on timeout, never other jobs.
+    grouped = os.name == "posix"
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          encoding="utf-8", start_new_session=grouped,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
+        try:
+            output, _ = process.communicate(data, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if grouped:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                process.kill()
+            process.wait()
+            raise
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command)
+        return output
+
+
 def measure(spec, cad_root):
     """Return one cabinet's maximum developed rectangles in mm, without creating project data."""
     import cad_runtime
@@ -183,12 +209,9 @@ def measure(spec, cad_root):
     if issue:
         raise ValueError(issue)
     try:
-        result = subprocess.run(
-            [*cad_runtime.command(), "-I", "-B", "-X", "utf8", str(Path(__file__).resolve()),
-             str(Path(cad_root).resolve())],
-            input=data, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=45, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return json.loads(result.stdout)
+        command = [*cad_runtime.command(), "-I", "-B", "-X", "utf8",
+                   str(Path(__file__).resolve()), str(Path(cad_root).resolve())]
+        return json.loads(_run_engine(command, data))
     except subprocess.TimeoutExpired as exc:
         raise ValueError("本版板料展开超时，请重试。") from exc
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
