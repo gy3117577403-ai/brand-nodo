@@ -82,6 +82,7 @@
   font-size: 13px;
   line-height: 1.5;
 }
+.sales-record-meta:not(:has(> :not([hidden]):not(:empty))) { display: none; }
 .sales-record-meta strong { color: var(--text); font-weight: 550; }
 #sales-record-copy {
   display: inline-flex;
@@ -1759,11 +1760,11 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .opportunity-detail dd { margin: 0; white-space: pre-wrap; }
 .opportunity-detail footer, .opportunity-form footer { display: flex; justify-content: flex-end; gap: 8px; }
 
-#sales-record .quote-receipt, #sales-record .quote-inspect {
+#sales-record .quote-receipt {
   margin-inline: var(--sales-record-inset);
   font: var(--sales-field-type);
 }
-.quote-receipt header, .quote-receipt-links, .quote-inspect {
+.quote-receipt header, .quote-receipt-links {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1782,9 +1783,8 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   margin: 0 0 20px;
   background: var(--raised);
 }
-.quote-receipt > dl dt, .quote-inspect { color: var(--secondary); }
+.quote-receipt > dl dt { color: var(--secondary); }
 .quote-receipt > dl dd { font-weight: 600; font-variant-numeric: tabular-nums; margin: 5px 0 0; overflow-wrap: anywhere; }
-.quote-inspect { padding-block: 5px 12px; }
 @media (max-width: 540px) {
   .quote-receipt > dl { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
   .quote-receipt-links { gap: 6px; }

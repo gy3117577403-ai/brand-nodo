@@ -54,9 +54,9 @@ export function usePriceRevision(approved?: QuoteVersion) {
     busy, message, fixed, act, show, preview, reset: () => { setRates({}); setShipping(undefined); setMessage(""); } };
 }
 
-export function PriceRevisionCheck({ version, edit, lines, formatAmount, back }: {
+export function PriceRevisionCheck({ version, edit, lines, formatAmount }: {
   version: QuoteVersion; edit: ReturnType<typeof usePriceRevision>; lines: QuoteDetailLine[];
-  formatAmount: (n: number) => string; back: () => void;
+  formatAmount: (n: number) => string;
 }) {
   const { state, sheet, busy, needsGeneration, dirty, show } = edit;
   if (!state) return null;
@@ -64,12 +64,7 @@ export function PriceRevisionCheck({ version, edit, lines, formatAmount, back }:
   const frozen = busy || state.pending;
   const rows = new Map(sheet?.lines.map(row => [row.key, row]));
   const message = edit.message && <p role="alert">{edit.message}</p>;
-  return <section className="sel-page arc-workbench-theme quote-reprice" aria-label="新版报价核对">
-    <div className="quote-inspect">
-      <button className="button" type="button" onClick={back} disabled={busy}>返回审核进度</button>
-      <span>{version.version} → {state.version} · {state.pending ? "审核中" : needsGeneration ? "待重新生成" :
-        sheet ? "已生成，待送审" : "修改后需重新生成报价单"}</span>
-    </div>
+  return <section className="sel-page arc-workbench-theme quote-reprice" aria-label="新版报价核对" data-stage-focus tabIndex={-1}>
     {state.reason && <p role="status">退回意见　{state.reason}</p>}
     {message}
     {show && sheet && !needsGeneration ? <article className="quote-receipt">
