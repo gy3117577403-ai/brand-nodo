@@ -168,16 +168,17 @@ def cut_sizes(manifest, files, mesh):
                 raise _Review("缺少唯一对应的切割文件，尺寸待核")
             x, y = _extent(files[doc + ".dxf"])
             # Preserve the single-door cutting form's depth/height-first
-            # convention, including the A3 top title in ae_sheet._title.
+            # convention, also used by the A3 single-part titles in ae_sheet._title.
             # Dual leaves have separate cutting files and use their own
             # X/Y title order, as bound by CAD drawing_blank.prepare.
             swap = kind == "single" and key in ("top", "bottom", "door", "mount")
             length, width = (y, x) if swap else (x, y)
             item = {"length": length, "width": width}
             titles = [r for r in manifest if r.get("category") == "formed" and r.get("code") == code]
-            if (kind == "double" or key == "top") and len(titles) != 1:
+            check_title = swap and key in ("top", "bottom", "mount")
+            if (kind == "double" or check_title) and len(titles) != 1:
                 item["review"] = "未匹配唯一零件图，排料方向待核"
-            elif swap and (key in ("bottom", "mount") or key == "top" and titles[0].get("name") != "顶板零件图"):
+            elif check_title and titles[0].get("name") != name + "零件图":
                 item["review"] = "长宽按下料表列序，与零件图轴向相反，排料方向待核"
             result[key] = item
         except _Review as exc:

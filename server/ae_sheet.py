@@ -1,4 +1,4 @@
-"""Assemble the four AE sheets from one immutable job, before DWG conversion."""
+"""Assemble the selected AE sheets from one immutable job before DWG conversion."""
 
 from collections import defaultdict
 from functools import lru_cache
@@ -7,7 +7,7 @@ import json
 import zipfile
 
 from ae_delivery import native_measure, parameter
-from ae_sheet_bridge import PARTS, SHEETS, STYLE, sheet_scale
+from ae_sheet_bridge import BLANKS, SCALES, SHEETS, STYLE, print_parts, sheet_scale
 from ae_sheet_fit import Crowded, arrangements, check_print
 from ae_sheet_frame import frame_items, logo_box
 from ae_sheet_info import assembly_info
@@ -73,8 +73,10 @@ def _door_bom(members):
 @lru_cache(maxsize=1)
 def _mesh(work):
     data = json.loads((work / "mesh.json").read_bytes())
-    # Free triangle data before projecting and plotting the four sheets.
+    # Only the door section and its stiffener need the solid mesh for section views.
     for piece in data["parts"]:
+        if piece["id"] in ("door", "brace_left"):
+            continue
         piece.pop("vertices", None)
         piece.pop("triangles", None)
     return data
@@ -87,25 +89,29 @@ def _title(part, p, work, pieces):
     from reference_assets import weld_members
 
     width, height, depth = (p[k] for k in ("width", "height", "depth"))
-    names = list(pieces) if part == "assembly" else ["top"] if part == "formed_top" else weld_members(p, part)
+    names = list(pieces) if part == "assembly" else [BLANKS[part][0]] if part in BLANKS else weld_members(p, part)
     members = [pieces[k] for k in names]
     # Keep the current native drawing-number convention and the exact part revision.
     codes = {"assembly": f"AE00.{width:g}.{height:g}.{depth:g}",
              "body_weld": pieces["wrap"]["code"].rsplit(".", 1)[0],
-             "door_weld": pieces["door"]["code"].rsplit(".", 1)[0],
-             "formed_top": pieces["top"]["code"]}
+             "door_weld": pieces["door"]["code"].rsplit(".", 1)[0]}
+    if part in BLANKS:
+        codes[part] = members[0]["code"]
     materials = {_material(piece) for piece in members} - {""}
     label = next(iter(materials)) if len(materials) == 1 else "见明细" if materials else ""
     finish = parameter((members[0].get("material") or {}).get("finish")) if len(members) == 1 else "见零件图"
     title = dict(number=codes[part], name=SHEETS[part][1], material=label, finish=finish,
                  revision=p["revision"], weight=_mass(members), count="1", page="1")
     blank = None
-    if part == "formed_top":
-        ext = bbox.extents(ezdxf.readfile(work / "cuts/top.dxf").modelspace())
-        length, width = ext.size.y, ext.size.x
-        blank = dict(cut="cuts/top.dxf", axes=[1, 0], size=[length, width], basis="cut-profile")
-        title.update(length=number(length), width=number(width), thickness=number(pieces["top"]["thickness"]),
-                     area=number(prepared_flat("top", p)["face"].area / 1e6, 4))
+    if part in BLANKS:
+        kind = part.removeprefix("formed_")
+        cut = f"cuts/{kind}.dxf"
+        axes = BLANKS[part][1]
+        ext = bbox.extents(ezdxf.readfile(work / cut).modelspace())
+        length, width = (ext.size[i] for i in axes)
+        blank = dict(cut=cut, axes=list(axes), size=[length, width], basis="cut-profile")
+        title.update(length=number(length), width=number(width), thickness=number(members[0]["thickness"]),
+                     area=number(prepared_flat(kind, p)["face"].area / 1e6, 4))
     bom = _door_bom(members) if part == "door_weld" else []
     return title, blank, bom
 
@@ -130,11 +136,21 @@ def compose(part, p, work, records, request, scene=None):
         title, assembly.notes = assembly_info(title, mesh, pieces, request, count)
     # Only a fully checked trial goes to the native and paper writers.
     attempts = []
-    for ratio, pos in arrangements(part, views):
+    if part in ("formed_bottom", "formed_wrap"):
+        from ae_part_case import annotate as draw_part
+    elif part in ("formed_door", "formed_mount", "formed_brace"):
+        from ae_part_door import annotate as draw_part
+    else:
+        draw_part = None
+    placements = ((scale, None) for scale in SCALES[part]) if draw_part else arrangements(part, views)
+    for ratio, pos in placements:
         sheet = dict(key=part, width=420, height=297, ratio=ratio, items=[], title=title, bom=bom)
         _add_frame(sheet)
         try:
-            marks = annotate(Paper(sheet), part, pos, views, mesh, pieces, request, envelope, assembly)
+            if draw_part:
+                marks = draw_part(Paper(sheet), part, views, mesh, pieces, request)
+            else:
+                marks = annotate(Paper(sheet), part, pos, views, mesh, pieces, request, envelope, assembly)
             check_print(sheet)
         except Crowded as exc:
             if (reason := f"1:{ratio:g} {exc}") not in attempts:
@@ -152,16 +168,17 @@ def compose(part, p, work, records, request, scene=None):
                 attributes=attrs, holeAnnotations=marks)
 
 
-def package(work, files):
+def package(work, files, request):
     """Deliver only PDFs whose corresponding DWGs passed the native readback."""
     report = json.loads((work / "result.json").read_bytes())
     by_part = {e["part"]: (f"d{i}", e) for i, e in enumerate(report["drawings"], 1)
                if e.get("sheetStyle") == STYLE}
-    if set(by_part) != PARTS.keys():
-        raise ValueError("四张工程图必须来自同批次")
+    parts = print_parts(request)
+    if not parts or by_part.keys() != parts.keys():
+        raise ValueError("本版标准工程图必须来自同批次")
     attachments = {"sheets": "standard/sheets.pdf"}
     hashes = {"sheets": by_part["assembly"][1]["bookHash"]}
-    for part in PARTS:
+    for part in parts:
         key, row = by_part[part]
         if (files[key] != f"dwg/{part}.dwg" or not row["validation"]["roundtripGeometryEqual"]
                 or row["standardPreviewHash"] != hashlib.sha256((work / files[key+"p"]).read_bytes()).hexdigest()):

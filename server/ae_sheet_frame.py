@@ -7,7 +7,8 @@ class _Paper:
         if (width, height) != (420, 297):
             raise ValueError("工程样板统一使用横向 A3")
         self.width = width
-        self.engineering = sheet.get("key") in ("assembly", "body_weld", "door_weld", "formed_top", "position")
+        from ae_sheet_bridge import BOOK_PARTS
+        self.engineering = sheet.get("key") in BOOK_PARTS or sheet.get("key") == "position"
         self.items = []
         self.layer = "FRAME"
         self.pen, self.fine, self.axis = .35, .18, .60

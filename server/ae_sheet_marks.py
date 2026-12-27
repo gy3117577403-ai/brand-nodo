@@ -105,7 +105,8 @@ class Paper:
         self.ratio = sheet["ratio"]
         self.items = sheet["items"]
         self.occupied = []
-        self.scaled = sheet.get("key") in ("assembly", "body_weld", "door_weld", "formed_top", "position")
+        from ae_sheet_bridge import BOOK_PARTS
+        self.scaled = sheet.get("key") in BOOK_PARTS or sheet.get("key") == "position"
         self.bom_rows = len(sheet.get("bom", ()))
 
     def path(self, points, layer="DIM", lw=.18, fill=False):
@@ -222,7 +223,21 @@ class Paper:
                 a = max(a, hi)
                 if a >= b:
                     break
-        self.items[:] = result
+        if self.scaled:
+            # Adjacent dimensions can share a witness and, next to a short
+            # span, exactly the same outward arrow. Keep one editable mark
+            # in all three outputs. Never consolidate projected part edges.
+            seen = set()
+            self.items.clear()
+            for item in result:
+                if item["layer"] == "DIM" and item["op"] == "path" and (item.get("witness") or item.get("fill")):
+                    key = (item.get("group"), item["lw"], tuple(map(tuple, item["d"])))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                self.items.append(item)
+        else:
+            self.items[:] = result
 
     def cross(self, cx, cy, w, h):
         self.line(cx-w/2, cy, cx+w/2, cy, "CENTER", .13)

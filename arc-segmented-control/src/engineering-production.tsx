@@ -9,7 +9,7 @@ import {
 import { planned, sheetForEdit, type LocalBook, type Workbook } from "./production-edit";
 import { ProductionEditor } from "./production-editor";
 import { ReviewButton, RevisionActions, useProductionRevision } from "./production-revision";
-import { decimal, pageSvg, productionPage } from "./production-paper";
+import { decimal, pageSvg, productionPage, type ProductionPage } from "./production-paper";
 import logo from "./production-logo.png?inline";
 import "./engineering-production.css";
 
@@ -18,7 +18,7 @@ const scopeOptions = [{ value: "one", label: "当前清单" }, { value: "all", l
 const mimeExcel = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const pages = (form: ProductionForm) => Array.from({ length: formPages(form) }, (_, i) => productionPage(form, i));
 
-async function outputModule(): Promise<typeof import("./production-output")> {
+export async function outputModule(): Promise<typeof import("./production-output")> {
   // Pin lazy code to this tab, including a tab left open during an update.
   const build = document.querySelector<HTMLScriptElement>("script[data-build][data-workspace]")?.dataset.build;
   const url = "/arc-segmented-control/dist/production-forms.js" + (build ? "?nodo=" + encodeURIComponent(build) : "");
@@ -50,7 +50,7 @@ async function readForms(files: File[]) {
   return forms;
 }
 
-async function printForms(forms: ProductionForm[], title: string) {
+export async function printPages(forms: ProductionPage[], title: string, drawings: string[] = [], signal?: AbortSignal) {
   // Print only the page geometry, independent of theme, pan/zoom and sidebar visibility.
   const frame = document.createElement("iframe");
   frame.title = title;
@@ -62,16 +62,39 @@ async function printForms(forms: ProductionForm[], title: string) {
   try {
     doc.title = title;
     const css = doc.createElement("style");
-    css.textContent = "@page{size:A4 landscape;margin:0}html,body{margin:0;padding:0}svg{display:block;width:297mm;height:210mm;break-after:page}svg:last-child{break-after:auto}";
+    css.textContent = `
+      @page { size: A4 landscape; margin: 0 }
+      @page drawing { size: A3 landscape; margin: 0 }
+      html, body { margin: 0; padding: 0 }
+      body > svg, body > img { display: block; width: 297mm; height: 210mm; break-after: page }
+      body > img { page: drawing; width: 420mm; height: 297mm }
+      body > :last-child { break-after: auto }
+    `;
     doc.head.append(css);
     const parser = new DOMParser();
-    for (const page of forms.flatMap(pages)) {
+    for (const page of forms) {
       const paper = parser.parseFromString(pageSvg(page, logo), "image/svg+xml").documentElement;
       if (paper.localName !== "svg") throw new Error("清单包含无法打印的字符，请核对 Excel 内容。");
       doc.body.append(doc.importNode(paper, true));
     }
-    await doc.fonts.ready;
-    await new Promise<void>(resolve => win.requestAnimationFrame(() => resolve()));
+    // Keep archived drawing SVGs in image contexts, separate from the print document's DOM.
+    const images = drawings.map(async url => {
+      const image = doc.createElement("img");
+      image.src = url;
+      doc.body.append(image);
+      try { await image.decode(); }
+      catch { throw new Error("图纸读取不完整，已停止打印。请重试或下载整套 PDF。"); }
+    });
+    const painted = Promise.all([...images, doc.fonts.ready]).then(() =>
+      new Promise<void>(resolve => win.requestAnimationFrame(() => resolve())));
+    if (signal) {
+      const cancelled = new Promise<never>((_, reject) => {
+        signal.throwIfAborted();
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+      await Promise.race([painted, cancelled]);
+    } else await painted;
+    signal?.throwIfAborted();
     win.addEventListener("afterprint", () => window.setTimeout(() => frame.remove(), 0), { once: true });
     win.print();
     window.setTimeout(() => frame.remove(), 180_000);
@@ -189,7 +212,7 @@ export function useProductionForms(task: string, revision: number, workspace: bo
     const name = title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_").slice(0, 120);
     void perform(type === "打印" ? "正在准备打印…" : "正在生成 " + type + "…", async current => {
       if (type === "打印") {
-        await printForms(forms, title);
+        await printPages(forms.flatMap(pages), title);
         return "";
       }
       const api = await outputModule();

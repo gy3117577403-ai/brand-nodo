@@ -427,7 +427,8 @@ export function salesReviewLabel(task: EngineeringSummary) {
   }[task.state];
 }
 
-const base = workspaceApiOrigin + "/api/engineering";
+const apiPath = "/api/engineering";
+const base = workspaceApiOrigin + apiPath;
 export const engineeringFileUrl = (task: string, file: string) =>
   base + "/" + encodeURIComponent(task) + "/files/" + encodeURIComponent(file);
 
@@ -567,10 +568,14 @@ export const getCabinetTakeoff = (task: string, revision: number, signal: AbortS
 export const generateCabinetTakeoff = (task: string, revision: number, workspace = false) =>
   request<CabinetTakeoffStatus>(takeoffPath(task, revision, workspace), {});
 
+const drawingsPath = (task: string, revision: number, workspace: boolean) =>
+  cabinetRevisionPath(task, revision, workspace) + "/drawings";
+export const drawingAssetPath = (task: string, revision: number, workspace: boolean) =>
+  apiPath + drawingsPath(task, revision, workspace);
 export const getCabinetDrawings = (task: string, revision: number, workspace: boolean, signal: AbortSignal) =>
-  request<CabinetDrawingStatus>(cabinetRevisionPath(task, revision, workspace) + "/drawings", undefined, signal);
+  request<CabinetDrawingStatus>(drawingsPath(task, revision, workspace), undefined, signal);
 export const generateCabinetDrawings = (task: string, revision: number, workspace: boolean, signal: AbortSignal) =>
-  request<CabinetDrawingStatus>(cabinetRevisionPath(task, revision, workspace) + "/drawings", {}, signal);
+  request<CabinetDrawingStatus>(drawingsPath(task, revision, workspace), {}, signal);
 
 export const listEngineeringModels = (signal: AbortSignal) =>
   request<{ items: EngineeringModelEntry[] }>("/models", undefined, signal);

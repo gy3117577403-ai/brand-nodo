@@ -1,4 +1,4 @@
-"""Integrate the four A3 pilot sheets into the existing CAD job and DWG checks."""
+"""Select ordered AE engineering sheets for a CAD job and verify their DWG output."""
 
 from collections import Counter
 from functools import wraps
@@ -11,6 +11,14 @@ from xml.etree import ElementTree
 
 PARTS = {"assembly": "assembly", "body_weld": "weld",
          "door_weld": "weld", "formed_top": "formed"}
+BOOK_PARTS = {"assembly": "assembly", "body_weld": "weld",
+              "formed_top": "formed", "formed_bottom": "formed", "formed_wrap": "formed",
+              "formed_mount": "formed", "door_weld": "weld", "formed_door": "formed",
+              "formed_brace": "formed"}
+# Native component, and the two axes of the flat cut to put in the length/width cells.
+BLANKS = {"formed_top": ("top", (1, 0)), "formed_bottom": ("bottom", (1, 0)),
+          "formed_wrap": ("wrap", (0, 1)), "formed_mount": ("mount", (1, 0)),
+          "formed_door": ("door", (1, 0)), "formed_brace": ("brace_left", (0, 1))}
 FIXED_EDITION = 2
 ASSEMBLY_EDITION = 3
 INSTALLATION_EDITION = 1
@@ -29,12 +37,22 @@ SHEETS = {
     "body_weld": ("箱体焊接图", "箱体焊接", 6),
     "door_weld": ("门板焊接图", "门板焊接", 8),
     "formed_top": ("顶板零件图", "顶板", 3),
+    "formed_bottom": ("底板零件图", "底板", 3),
+    "formed_wrap": ("围板零件图", "围板", 6),
+    "formed_mount": ("安装板零件图", "安装板", 6),
+    "formed_door": ("门板零件图", "门板", 6),
+    "formed_brace": ("弯角件零件图", "弯角件", 3),
 }
 SCALES = {
     "assembly": (5, 6),
     "body_weld": (5, 6),
     "door_weld": (3, 4, 5, 6, 8),
     "formed_top": (2, 2.5, 3),
+    "formed_bottom": (2, 2.5, 3),
+    "formed_wrap": (4, 5, 6),
+    "formed_mount": (2.5, 3, 4, 5),
+    "formed_door": (2.5, 3, 4, 5),
+    "formed_brace": (2, 2.5, 3),
 }
 
 
@@ -51,6 +69,28 @@ def applies(request):
     return (bool(request.get("drawingProject")) and config.get("kind") == "single"
             and config.get("version") == 2 and config.get("templateId") == "AE-SINGLE-02"
             and (p.get("width"), p.get("height"), p.get("depth")) == (400, 570, 250))
+
+
+def print_parts(request):
+    """The extended part set needs the standard AE single-door pair of formed braces.
+
+    A missing or substituted component must never be invented for a print run.
+    Keep the previous engineering book available to other configurations.
+    """
+    if not applies(request):
+        return {}
+    schema = request.get("materialBom") or {}
+    spec = schema.get("spec") or {}
+    core = schema.get("structurePlan") or {}
+    panels = core.get("panels") or {}
+    brace = panels.get("brace") or {}
+    if (spec.get("model") == "AE-101" and spec.get("doors") == 1
+            and spec.get("hinge") in ("left", "right")
+            and brace.get("length") == 510 and brace.get("perUnit") == 2
+            and not brace.get("profile") and not core.get("folded")
+            and core.get("width") and core.get("height")):
+        return BOOK_PARTS
+    return PARTS
 
 
 _FIELD_COUNTS = {"wrap": 1, "top": 1, "bottom": 1, "door": 1, "tube": 2, "brace": 2,
@@ -172,11 +212,15 @@ def _check_blank(work, expected, doc):
 
     blank = expected["titleBlank"]
     axes = blank["axes"]
-    if blank["cut"] != "cuts/top.dxf" or sorted(axes) != [0, 1] or len(blank["size"]) != 2:
-        raise ValueError("顶板切割料尺寸来源不符")
-    bounds = bbox.extents(ezdxf.readfile(work / "cuts/top.dxf").modelspace())
+    part = expected["part"]
+    name = SHEETS[part][1]
+    cut = f"cuts/{part.removeprefix('formed_')}.dxf"
+    if (blank["cut"] != cut or tuple(axes) != BLANKS[part][1]
+            or blank["basis"] != "cut-profile" or len(blank["size"]) != 2):
+        raise ValueError(name + "切割料尺寸来源不符")
+    bounds = bbox.extents(ezdxf.readfile(work / cut).modelspace())
     if not bounds.has_data or min(bounds.size.x, bounds.size.y) <= 0:
-        raise ValueError("顶板缺少有效切割轮廓")
+        raise ValueError(name + "缺少有效切割轮廓")
     labels = doc.modelspace().query('TEXT[layer=="TITLE"]')
     edges = doc.modelspace().query('LINE[layer=="TITLE"]')
     checks = []
@@ -184,7 +228,7 @@ def _check_blank(work, expected, doc):
         size = bounds.size[axis]
         text = str(expected["attributes"][key])
         if not math.isclose(size, recorded, abs_tol=1e-5) or not math.isclose(float(text), size, abs_tol=.005001):
-            raise ValueError("顶板图签与实际切割尺寸不符：" + key)
+            raise ValueError(name + "图签与实际切割尺寸不符：" + key)
         # Use the cell immediately to the right of the field name, not a
         # matching number in the views, BOM or unrelated title fields.
         label, = [e for e in labels if e.dxf.text == key[0]]
@@ -196,7 +240,7 @@ def _check_blank(work, expected, doc):
             e.dxf.text == text and borders[0] <= e.dxf.insert.x < e.dxf.align_point.x <= borders[1]
             and abs(e.dxf.insert.y - y) < expected["plotRatio"] for e in labels
         ):
-            raise ValueError("顶板图签料尺寸错位或超出格线：" + key)
+            raise ValueError(name + "图签料尺寸错位或超出格线：" + key)
         checks.append(dict(field=key, actual=float(text), blank=size, tolerance=.005001))
     return dict(titleBlankVerified=True, titleDimensionBasis="cut-profile",
                 titleTextFits=True, titleBlankChecks=checks)
@@ -218,7 +262,7 @@ def _verify(work, source, returned, expected, signature):
     number = expected["attributes"]["图纸编号"]
     if len(frame) < 8 or not number or number not in titles:
         raise ValueError("标准图回读缺少图框或工程图号")
-    if expected["part"] in PARTS:
+    if expected["part"] in BOOK_PARTS:
         scale = sheet_scale(expected["part"], ratio)
         attrs = expected["attributes"]
         if attrs.get("图纸比例") != scale or not {scale, attrs.get("标记A"), SHEETS[expected["part"]][1]} <= titles:
@@ -230,7 +274,7 @@ def _verify(work, source, returned, expected, signature):
     proof = dict(roundtripGeometryEqual=True, frameAndTitlePreserved=True, layoutVerified=True,
                  plotRatio=ratio, entities=sum(entities.values()), sheetStyle=STYLE,
                  attributes=expected["attributes"])
-    if expected["part"] == "formed_top":
+    if expected["part"] in BLANKS:
         proof.update(_check_blank(work, expected, after))
     return proof
 
@@ -263,21 +307,22 @@ def _preview_adapter(module, work, sheets):
 
 def adapters(work, request, scene=None):
     """Append after native component, opening and handedness adapters."""
-    if not applies(request):
+    parts = print_parts(request)
+    if not parts:
         return {}
     work = Path(work).resolve()
     records = {}
 
     def pending(part, components):
         records[part] = components
-        return dict(part=part, category=PARTS[part])
+        return dict(part=part, category=parts[part])
 
     def incremental(module):
         class StandardSheets(module.Reuse):
             def copy_sheet(self, ident):
                 # The legacy fingerprint omits project drawing numbers. Reuse
                 # native parts, cuts, projections and all other verified sheets.
-                if ident in PARTS:
+                if ident in parts:
                     self.rebuilt_sheets.append(ident)
                     return None
                 return super().copy_sheet(ident)
@@ -285,15 +330,16 @@ def adapters(work, request, scene=None):
 
     def references(module):
         native = module.original_sheet
-        module.original_sheet = lambda p, ident, keys: None if ident in PARTS else native(p, ident, keys)
+        module.original_sheet = lambda p, ident, keys: None if ident in parts else native(p, ident, keys)
 
     def modular(module):
         native = module.compose
 
         @wraps(native)
         def compose(part, p, source, out, components, is_flat=False):
-            if not is_flat and part in ("assembly", "top"):
-                return pending("assembly" if part == "assembly" else "formed_top", components)
+            key = part if part == "assembly" else "formed_" + part
+            if not is_flat and key in parts:
+                return pending(key, components)
             return native(part, p, source, out, components, is_flat)
 
         module.compose = compose
@@ -321,14 +367,14 @@ def adapters(work, request, scene=None):
 
             # Every cut has now passed the normal validator. The legacy title
             # binder must only see sheets that actually contain CAXA attributes.
-            sheets = {entry["part"]: entry for entry in manifest if entry["part"] in PARTS}
-            if (job.resolve() != work or sheets.keys() != PARTS.keys() or records.keys() != PARTS.keys()
-                    or reused.intersection(PARTS) or not applies({**request, "parameters": p})):
+            sheets = {entry["part"]: entry for entry in manifest if entry["part"] in parts}
+            if (job.resolve() != work or sheets.keys() != parts.keys() or records.keys() != parts.keys()
+                    or reused.intersection(parts) or print_parts({**request, "parameters": p}) != parts):
                 raise ValueError("标准图样板、任务目录或零件清单不匹配")
-            native(p, job, [entry for entry in manifest if entry["part"] not in PARTS], reused)
+            native(p, job, [entry for entry in manifest if entry["part"] not in parts], reused)
             # Plot once in delivery order without changing the engine's stable
             # d1/d2/... document IDs or storing the display lists in result.json.
-            plan = {part: compose(part, p, work, records[part], request, scene) for part in PARTS}
+            plan = {part: compose(part, p, work, records[part], request, scene) for part in parts}
             write_plots(work / "standard", [data["sheet"] for data in plan.values()])
             for part, data in plan.items():
                 entry = sheets[part]
@@ -343,7 +389,7 @@ def adapters(work, request, scene=None):
                 entry.update(name=data["name"], attributes=data["attributes"], sheetStyle=STYLE,
                              plotRatio=data["ratio"], holeAnnotations=data.get("holeAnnotations", []),
                              standardPreviewHash=hashlib.sha256(preview).hexdigest())
-                if part == "formed_top":
+                if part in BLANKS:
                     entry["titleBlank"] = data["titleBlank"]
                 if part in ("assembly", "body_weld"):
                     doc = ezdxf.readfile(work / "drawing" / f"{part}.dxf")
@@ -361,7 +407,7 @@ def adapters(work, request, scene=None):
 
         @wraps(native)
         def verify(source, returned, expected):
-            if expected.get("sheetStyle") == STYLE and expected["part"] in PARTS:
+            if expected.get("sheetStyle") == STYLE and expected["part"] in parts:
                 return _verify(work, source, returned, expected, module.signature)
             return native(source, returned, expected)
 

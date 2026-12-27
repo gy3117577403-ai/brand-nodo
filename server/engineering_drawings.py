@@ -359,13 +359,13 @@ def verify_hole_records(mesh, drawings, coordinates, expected_holes):
 
 
 def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
-    """Bind the four printed sheets to their original DWG IDs, not their display order."""
-    enabled = ae_sheet_bridge.applies(payload)
+    """Bind printed sheets to the original DWG IDs, independently of print order."""
+    parts = ae_sheet_bridge.print_parts(payload)
     standard, expected, hashes = {}, {}, {}
     for entry, sheet in zip(drawings, sheets):
         part, key = entry["part"], sheet["key"]
         styled = entry.get("sheetStyle") == ae_sheet_bridge.STYLE
-        if styled != (enabled and part in ae_sheet_bridge.PARTS):
+        if styled != (part in parts):
             raise ValueError("标准图样式与本版工程不符")
         if not styled:
             continue
@@ -373,7 +373,7 @@ def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
         ratio = entry.get("plotRatio")
         scale = ae_sheet_bridge.sheet_scale(part, ratio)
         attrs, proof = entry["attributes"], entry["validation"]
-        if (part in standard or sheet["category"] != ae_sheet_bridge.PARTS[part]
+        if (part in standard or sheet["category"] != parts[part]
                 or sheet["name"] != name or attrs.get("图纸名称") != title
                 or not isinstance(sheet["code"], str) or not sheet["code"].strip()
                 or attrs.get("图纸比例") != scale or attrs.get("标记A") != payload["parameters"]["revision"]
@@ -382,6 +382,14 @@ def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
                 or proof.get("attributes") != attrs
                 or digest(files[key + ".svg"][1]) != entry.get("standardPreviewHash")):
             raise ValueError("标准图重复或图签、版次、比例、预览与回读不符")
+        if part in ae_sheet_bridge.BLANKS and part not in ae_sheet_bridge.PARTS:
+            blank = entry["titleBlank"]
+            cut = "cuts/" + part.removeprefix("formed_") + ".dxf"
+            if (blank.get("cut") != cut or blank.get("basis") != "cut-profile"
+                    or tuple(blank["axes"]) != ae_sheet_bridge.BLANKS[part][1]
+                    or proof.get("titleBlankVerified") is not True or proof.get("titleTextFits") is not True
+                    or proof.get("titleDimensionBasis") != "cut-profile"):
+                raise ValueError(name + "未通过下料尺寸回读")
         sheet.update(paper="A3", scale=scale)
         hashes[key + "pdf"] = entry.get("printHash")
         if part == "assembly":
@@ -389,14 +397,14 @@ def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
             hashes["sheets"] = entry.get("bookHash")
         standard[part] = sheet
         expected[key + "pdf"] = (f"standard/{part}.pdf", key + ".pdf", sheet["name"])
-    if enabled:
-        if standard.keys() != ae_sheet_bridge.PARTS.keys():
+    if parts:
+        if standard.keys() != parts.keys():
             raise ValueError("本版缺少标准工程图")
-        expected["sheets"] = ("standard/sheets.pdf", "sheets.pdf", A3_BOOK)
+        expected["sheets"] = ("standard/sheets.pdf", "sheets.pdf", _book_name(len(standard)))
     listed = {k: v for k, v in paths.items() if k == "sheets" or k.endswith("pdf")}
     if listed != {k: v[0] for k, v in expected.items()}:
         raise ValueError("标准图 PDF 清单与图纸不符")
-    if not enabled:
+    if not parts:
         return
     packaged = [name for name in bundle.namelist() if name.startswith("standard/") and name.endswith(".pdf")]
     if sorted(packaged) != sorted(listed.values()):
@@ -408,7 +416,11 @@ def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
                 or bundle.getinfo(path).file_size != len(body) or bundle.read(path) != body):
             raise ValueError("标准图 PDF 与图包不符")
         files[asset] = (label + ".pdf", body)
-    sheets[:] = [standard[part] for part in ae_sheet_bridge.PARTS] + [s for s in sheets if "paper" not in s]
+    sheets[:] = [standard[part] for part in parts] + [s for s in sheets if "paper" not in s]
+
+
+def _book_name(count):
+    return "九张工程图合订本" if count == len(ae_sheet_bridge.BOOK_PARTS) else A3_BOOK
 
 
 def _position_numbers(rows, code):
@@ -481,6 +493,63 @@ def _field_source(db, job, page, baseline, position_sheets=None):
     return digest(assets["revision.json"])
 
 
+def _book_source(db, job, sheets, baseline, source):
+    """Check the archived, unprinted part views and the existing AZ sheets before a layout-only revision."""
+    if ae_sheet_bridge.print_parts(dict(baseline, drawingProject=True)) != ae_sheet_bridge.BOOK_PARTS:
+        return None
+    keys = {sheet["key"]: sheet for sheet in sheets}
+    if len(keys) != len(sheets):
+        return None
+    # Include the existing cutting files in the confirmation. Replacing one between
+    # preview and confirmation must invalidate the review, even if the BOM is unchanged.
+    fingerprints = {}
+
+    def require(asset):
+        found = db.execute("SELECT content FROM engineering_drawing_files WHERE token=? AND asset=?",
+                           (job["token"], asset)).fetchone()
+        if not found or not found[0]:
+            raise ValueError("旧图纸文件不完整")
+        fingerprints[asset] = digest(found[0])
+        return found[0]
+
+    data = json.loads(require("revision.json"))
+    if fingerprints["revision.json"] != source:
+        return None
+    for code, name in ae_sheet_bridge.POSITION_PAGES.items():
+        entry, = [p for p in data["pages"] if p["code"] == code]
+        key = entry["key"]
+        item = keys[key]
+        if (not re.fullmatch(r"e[1-9]\d{0,3}", key) or item["code"] != code or item["name"] != name
+                or item["category"] != "installation" or item["paper"] != "A3"
+                or item["installationEdition"] != ae_sheet_bridge.POSITION_EDITION
+                or entry["installationEdition"] != item["installationEdition"]
+                or entry["name"] != name or entry["category"] != item["category"] or entry["paper"] != "A3"
+                or entry["plotRatio"] not in ae_sheet_bridge.POSITION_RATIOS
+                or item["scale"] != f'1:{entry["plotRatio"]}' or entry["roundtrip"] is not True
+                or entry["nos"] != _position_numbers(data["rows"], code)
+                or entry["nos"] != [hit["no"] for hit in entry["hits"]]):
+            return None
+        for ext in ("dwg", "svg", "pdf"):
+            if digest(require(key + "." + ext)) != entry["hashes"][ext]:
+                return None
+    for part in ae_sheet_bridge.BLANKS:
+        kind = part.removeprefix("formed_")
+        row, = [r for r in data["rows"] if r.get("part") == kind]
+        formed, = [keys[k] for k in row["docs"] if keys[k]["category"] == "formed"]
+        flat, = [keys[k] for k in row["docs"] if keys[k]["category"] == "flat"]
+        title = "加强件" if kind == "brace" else ae_sheet_bridge.SHEETS[part][1]
+        if (not row["code"] or row["code"] != formed["code"] or flat["name"] != title + "展开图"
+                or (kind != "top" and (formed.get("paper") or formed["name"] != title + "成形设计图"))):
+            return None
+        for sheet in (formed, flat):
+            if not re.fullmatch(r"d[1-9]\d{0,3}", sheet["key"]):
+                return None
+            for ext in (".dwg", ".svg"):
+                require(sheet["key"] + ext)
+        require(flat["key"] + ".dxf")
+    return digest(encoded(fingerprints).encode())
+
+
 def prior_assembly_job(db, project, active, baseline):
     """Identify one pending layout upgrade from an intact local archive."""
     if (project["sales_task"] is not None or active["task_id"] != project["id"] or active["state"] != "ready"
@@ -542,14 +611,24 @@ def prior_assembly_job(db, project, active, baseline):
                 or not files.get(key + ".dwg") or not files.get(key + ".svg")):
             return None
         positions = upgrade == "position"
-        if positions and (page.get("installationEdition") != ae_sheet_bridge.FIELD_EDITION
-                          or any("installationEdition" in s and s.get("category") == "installation"
-                                 for s in sheets if s is not page)):
+        printed = [s for s in sheets if s is not page and s.get("category") == "installation"
+                   and "installationEdition" in s]
+        if positions and page.get("installationEdition") != ae_sheet_bridge.FIELD_EDITION:
             return None
         if "installationEdition" in page:
-            source = _field_source(db, job, page, baseline, sheets if positions else None)
+            source = _field_source(db, job, page, baseline, sheets if positions and not printed else None)
             if not source:
                 return None
+            if positions and printed:
+                if len(printed) != len(ae_sheet_bridge.POSITION_PAGES):
+                    return None
+                try:
+                    source = _book_source(db, job, sheets, baseline, source)
+                except (ValueError, TypeError, AttributeError, KeyError, IndexError):
+                    return None
+                if not source:
+                    return None
+                upgrade = "parts"
             if page["installationEdition"] == ae_sheet_bridge.FIELD_EDITION:
                 if any(not files.get(k + ".svg") or sum(s.get("key") == k for s in sheets) != 1 for k in keys):
                     return None
@@ -817,8 +896,9 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
                 sheets[-1]["pdf"] = f"{url}/{key}.pdf"
         downloads = [{"name": label, "url": f"{url}/{key}.{path.rsplit('.', 1)[1]}"}
                      for key, (label, path) in DOWNLOADS.items()]
-        if any("pdf" in sheet for sheet in sheets):
-            downloads.append({"name": A3_BOOK, "url": f"{url}/sheets.pdf"})
+        count = sum("pdf" in sheet for sheet in sheets)
+        if count:
+            downloads.append({"name": _book_name(count), "url": f"{url}/sheets.pdf"})
         for sheet in sheets:
             if (sheet.get("installationEdition") and sheet.get("category") == "installation"
                     and sheet.get("code") in ("AZ-01", *ae_sheet_bridge.POSITION_PAGES)):

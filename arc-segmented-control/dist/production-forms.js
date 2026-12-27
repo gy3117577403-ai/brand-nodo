@@ -42737,6 +42737,24 @@ async function Vc(e, t, n) {
 		});
 		for (let n of t.texts) a.text(e, n.value, n.x * zc, Bc - n.y * zc, n.size * zc, n.width * zc, n.bold);
 	}
-	return a.finish(), r.save();
+	return a.finish(), r;
 }
-export { Rc as readProductionExcel, Fc as writeProductionExcel, Vc as writeProductionPdf };
+async function Hc(e, t, n) {
+	return (await Vc(e, t, n)).save();
+}
+async function Uc(e, t, n, r) {
+	if (e.length < 3 || r.length !== 4) throw Error("生产清单或图纸不完整，无法合并。");
+	let i = await Vc(e, t, n);
+	for (let [e, t] of r.entries()) {
+		let n = await Rs.load(t, {
+			updateMetadata: !1,
+			throwOnInvalidObject: !0
+		}).catch(() => {
+			throw Error("归档 PDF 读取失败，请重新下载或核对本版文件。");
+		});
+		if (n.getPageCount() !== (e === 0 ? 9 : 1) || n.getPages().some((e) => !e.node.Contents() || e.getRotation().angle !== 0 || Math.abs(e.getWidth() / zc - 420) > .1 || Math.abs(e.getHeight() / zc - 297) > .1)) throw Error("图纸页数或纸张不符，请核对本版工程图及装配图。");
+		for (let e of await i.copyPages(n, n.getPageIndices())) i.addPage(e);
+	}
+	return i.save();
+}
+export { Rc as readProductionExcel, Uc as writePrintBookPdf, Fc as writeProductionExcel, Hc as writeProductionPdf };
