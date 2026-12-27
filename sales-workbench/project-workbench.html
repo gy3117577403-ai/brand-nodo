@@ -1215,7 +1215,7 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=sales-orders-20261215b">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=product-audit-1227">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=audit-cost-columns-1227">
 <style id="cabinet-contract-style">
     .cabinet-contract { max-width: 910px; color: #111; background: #fff; font: 13px/1.4 "SimSun","Songti SC",serif; }
     .cabinet-contract h2 { margin: 0 0 4px; font-size: 22px; font-weight: 500; text-align: center; }
@@ -1673,12 +1673,20 @@
             </div>
           </section>
           <section class="sales-output-audit" id="sales-output-audit" aria-labelledby="sales-output-audit-title">
-            <h2 id="sales-output-audit-title">核价汇总</h2>
+            <div class="audit-heading">
+              <h2 id="sales-output-audit-title">核价汇总</h2>
+              <div class="audit-navigation" role="group" aria-label="核价产品翻列" hidden>
+                <button type="button" class="button" aria-label="上一列产品">‹</button>
+                <span class="tabular" aria-live="polite"></span>
+                <button type="button" class="button" aria-label="下一列产品">›</button>
+              </div>
+            </div>
             <label class="audit-project-freight"></label>
             <p id="sales-output-audit-edit-hint" hidden></p>
-            <div class="sales-output-audit-scroll" role="region" aria-labelledby="sales-output-audit-title">
+            <div class="sales-output-audit-scroll" tabindex="0" role="region" aria-labelledby="sales-output-audit-title">
               <table data-workbench-table-off="">
-                <thead><tr><th scope="col">项目</th><th scope="col">面价</th><th scope="col">成本</th></tr></thead>
+                <thead><tr></tr></thead>
+                <tbody></tbody>
               </table>
             </div>
           </section>
@@ -2300,10 +2308,10 @@
   <script src="/order-work.js?v=reschedule-table"></script>
   <link id="knowledge-styles" rel="stylesheet" media="not all" href="/arc-segmented-control/dist/knowledge.css?v=price-list-1">
   <script src="/arc-segmented-control/dist/knowledge.js?v=price-list-1"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=product-audit-1227"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=audit-cost-columns-1227"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=product-audit-1227"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=audit-cost-columns-1227"></script>
   <script src="/sales-workbench/workbench-home.js?v=quote-feedback-filters"></script>
   <script>
     "use strict";

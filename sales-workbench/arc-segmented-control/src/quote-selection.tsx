@@ -34,7 +34,7 @@ import { bidDeadlineWarning } from "./sales-warning-rules";
 import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
-import { costCategories, QuoteDetailTabs } from "./quote-detail-tabs";
+import { type QuoteCostLine, costCategories, QuoteDetailTabs } from "./quote-detail-tabs";
 import { QuoteProductList, progressText, type ProductProgress } from "./quote-product-list";
 import { ProductDeleteDialog, type ProductActions } from "./quote-product-menu";
 import type { FolderImportProps } from "./quote-folder-import";
@@ -87,13 +87,17 @@ import "./selection.css";
 type Editor = { fields: Specs; revision: number; unitPrice?: string; calculated?: boolean };
 type SelectionActions = Partial<Record<"confirm" | "reload", () => void>>;
 const draftSavedMessage = "已保存草稿";
+export const quoteCostLabels = ["成本单价", ...costCategories, "成本总价"];
+export const quoteCostMetrics = ["自制件重量", "毛利率", "净利率"];
+
 type DraftQuoteSheet = {
   quoteId: string; code: string; customer: string; version: string; amountCents: number;
   freightCents?: number;
   productFreightCents?: Record<string, number>;
   quoteOutput?: QuoteOutputSettings;
   priceAudit: Record<string, QuotePriceAudit>;
-  unitCosts: Record<string, number>;
+  costSummary?: Record<string, number>;
+  costs?: QuoteCostLine[];
   productDiscountFactors: Record<string, number>;
   lines: { key: string; revision: number; name: string; specification: string; quantity: number; unit: string;
     unitPriceCents: number; amountCents: number; note: string; componentPrices?: Record<string, number> }[];
@@ -825,8 +829,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       productFreightCents: savedProductFreight,
       productDiscountFactors: Object.fromEntries(salesLines.map(({ key, factor }) => [key, checked.priceAudit?.[key]?.factor ?? factor])),
       amountCents: lines.reduce((sum, item) => sum + item.amountCents, freightCents), quoteOutput, lines,
-      unitCosts: Object.fromEntries((costResult?.lines ?? []).flatMap(row =>
-        typeof row.costUnit === "number" ? [[row.id, Math.round(row.costUnit * 100)]] : [])),
+      costSummary: costResult?.costSummary, costs: costResult?.costs,
       priceAudit: checked.priceAudit ?? {} };
   }
 
@@ -1609,14 +1612,12 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           </TabsContent>
           <TabsContent value="cost" className="sales-quote-side-panel">
             <dl className="sales-workspace-summary sel-sidebar-summary">
-              {["成本单价", ...costCategories, "成本总价"].map(label => <div key={label} className={label === "成本总价" ? "sales-workspace-summary-total" : undefined}>
+              {quoteCostLabels.map(label => <div key={label} className={label === "成本总价" ? "sales-workspace-summary-total" : undefined}>
                 <dt>{label}</dt><dd className="tabular">{calculationAmount(costResult?.costSummary[label])}</dd>
               </div>)}
             </dl>
             <dl className="sales-workspace-summary sales-cost-metrics" aria-label="成本补充指标">
-              <div><dt>自制件重量</dt><dd className="tabular">—</dd></div>
-              <div><dt>毛利率</dt><dd className="tabular">—</dd></div>
-              <div><dt>净利率</dt><dd className="tabular">—</dd></div>
+              {quoteCostMetrics.map(label => <div key={label}><dt>{label}</dt><dd className="tabular">—</dd></div>)}
             </dl>
           </TabsContent>
           <TabsContent value="versions" className="sales-quote-side-panel">
