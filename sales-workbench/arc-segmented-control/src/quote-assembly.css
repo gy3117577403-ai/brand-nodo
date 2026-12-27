@@ -22,6 +22,39 @@
 .quote-assembly .assembly-hint { margin-block: 4px; }
 .quote-assembly :is(ul, li), .assembly-options { list-style: none; padding: 0; margin: 0; }
 .assembly-standard { --control-height-lg: 34px; --space-8: 0; --space-5: 6px; }
+.assembly-door-lock, .assembly-door-lock > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+}
+.assembly-door-lock { margin-block: 3px 6px; }
+.assembly-door-lock > span { flex: 1 1 135px; }
+.assembly-door-lock > span svg { color: var(--text-secondary); }
+.assembly-door-lock > small { flex-basis: 100%; }
+.assembly-door-lock > button { margin-inline-start: auto; }
+.assembly-door-lock kbd {
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  min-width: 17px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  box-shadow: 0 1px var(--border);
+  color: var(--text-secondary);
+  background: var(--surface);
+}
+.assembly-lock-dialog.arc-workbench-theme {
+  width: min(420px, calc(100vw - 26px));
+  --font-body: var(--workspace-font-body);
+}
+.assembly-lock-dialog .assembly-options {
+  display: grid;
+  gap: 6px;
+  max-height: 57dvh;
+  overflow: auto;
+  padding: 3px;
+}
 .assembly-standard [aria-expanded] small, .assembly-standard li small { display: inline; margin-inline-start: 5px; }
 .assembly-heading { margin-block-start: 8px; }
 .assembly-heading strong { font-weight: 550; }

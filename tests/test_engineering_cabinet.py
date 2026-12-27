@@ -486,7 +486,7 @@ class EngineeringCabinetTests(unittest.TestCase):
             "reason": "核对原图后调整", **data,
         })
 
-    def sales_plate(self, category, *, cabinet=False):
+    def sales_plate(self, category, *, cabinet=False, **options):
         from selection_fixture import fixture
 
         header, files = fixture()
@@ -498,6 +498,7 @@ class EngineeringCabinetTests(unittest.TestCase):
         if cabinet:
             fields.update(cabinetMaterial=category, material=wb.engineering_stock.CATEGORIES[category],
                           mountMaterial="galvanized")
+        fields.update(options)
         with self.db:
             wb.register(self.db, header, {"p": files["p"]})
             line = wb.save_line(self.db, qid, KEYS[0], {
@@ -517,6 +518,136 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.finish_worker(preview)
         with patch.object(wb.engineering_cabinet.ae_structure, "verify_mesh"):
             return self.cabinet()
+
+    def lock_catalog(self):
+        from test_sales_assembly import seed_assembly
+        from test_sales_door_lock import seed_locks
+
+        with self.db:
+            seed_assembly(self.db, wb.COMPANY, stainless=True)
+            seed_locks(self.db, wb.COMPANY)
+
+    def assert_lock_assembly(self, sheet, lock, hand):
+        kind = "MS813" if lock == "MS813-pair" else lock
+        count = 0 if lock == "none" else 2 if lock == "MS813-pair" else 1
+        groups = sheet["lockPlan"]
+        self.assertEqual([(g["kind"], g["hand"], g["issue"]) for g in groups], [(kind, hand, "")] * count)
+        roles = wb.material_standards
+        rows = [r for r in sheet["rows"] if not r["depth"]]
+        locks = [r for r in rows if r["code"] in roles.STOCK_LOCKS]
+        rods = [r for r in rows if r["code"] in roles.AE_RODS]
+        self.assertEqual(len(locks), int(bool(count)))
+        if locks:
+            self.assertEqual(locks[0]["perUnit"], count)
+            self.assertIn(kind, locks[0]["modelCode"])
+            self.assertEqual(locks[0]["modelCode"].endswith("-STAINLESS"), sheet["spec"]["material"] == "stainless")
+        self.assertEqual(sorted((r["code"], r["perUnit"]) for r in rods),
+                         sorted((code, 1) for code in roles.AE_RODS) if kind == "MS821" else [])
+        self.assertEqual(bool(sheet["linkage"].get("drive")), kind == "MS821")
+
+    def test_sales_door_lock_handoff_draft_and_cad_request(self):
+        self.lock_catalog()
+        for category, front, height, lock in (
+            ("cold_rolled", "LEFT_SINGLE", "1000", "MS813"),
+            ("stainless", "RIGHT_SINGLE", "700", "MS821"),
+            ("galvanized", "DOUBLE", "801", "MS813-pair"),
+            ("stainless", "DOUBLE", "801", "none"),
+        ):
+            with self.subTest(category=category, front=front, lock=lock):
+                double = front == "DOUBLE"
+                hand = "left" if front == "LEFT_SINGLE" else "right"
+                self.sales_plate(category, cabinet=True, doorLock=lock, height=height, frontDoor=front,
+                                 width="1000" if double else "600", model="AE_DOUBLE" if double else "AE_SINGLE")
+                path = "/model-projects/" + self.task_id
+                project = self.api(path)
+                self.assertEqual(project["task"]["specs"]["doorLock"], lock)
+                self.assertEqual(project["source"]["doorLock"], lock)
+                self.assert_lock_assembly(project["task"]["materialBom"], lock, hand)
+                draft = wb.engineering_projects.initial_draft(project["source"])
+                draft["doorLock"] = "none" if lock != "none" else "MS821"
+                saved = self.api(path + "/draft", dict(project["workingDraft"], value=draft))
+                self.assertEqual(saved["value"]["doorLock"], lock)
+                self.assert_lock_assembly(self.api(path + "/assembly", saved["value"]), lock, hand)
+                preview = self.cabinet(data={"action": "initialize"})["previews"][0]
+                self.assertEqual(preview["doorLock"], lock)
+                request = json.loads(wb.engineering_cabinet.previews(self.db, self.task_id)[0]["payload"])
+                self.assert_lock_assembly(request["materialBom"], lock, hand)
+                self.assertEqual(request["doorLock"], lock)
+                # Selecting a model is not authorization to machine a door.
+                self.assertEqual(request["parameters"]["lockHoleIds"], [])
+                self.assertNotIn("deltaCents", json.dumps(request))
+
+    def test_sales_door_lock_approval_reprices_only_the_changed_line(self):
+        import ae_fixings
+        import sales_door_lock
+
+        self.lock_catalog()
+        qid = self.sales_plate("galvanized", cabinet=True, doorLock="MS821")
+        path = "/model-projects/" + self.task_id
+        initial = self.cabinet(data={"action": "initialize"})["previews"][0]
+        ready = self.finish_sales_model(initial)
+        self.assertEqual(ready["previews"][0]["state"], "ready")
+        self.assert_lock_assembly(ready["previews"][0]["materialBom"], "MS821", "right")
+        with self.db:
+            header = json.loads(self.db.execute("SELECT header FROM quotes WHERE id=?", (qid,)).fetchone()[0])
+            header["draftQuoteOutput"] = dict(revision=4, edits={KEYS[0]: dict(
+                unitPriceCents=12340, componentPrices={"cabinet": 12340}, note="保留备注")})
+            self.db.execute("UPDATE quotes SET header=? WHERE id=?", (json.dumps(header), qid))
+            self.db.execute("UPDATE lines SET fields=json_set(fields,'$.reviewUnitPriceCents',12340) "
+                            "WHERE quote_id=? AND id=?", (qid, KEYS[0]))
+        draft = wb.engineering_projects.initial_draft(ready["source"])
+        fixing = sales_door_lock.panel_settings(ae_fixings.trial_settings(), sales_door_lock.setting("none"))
+        options = {"restore": ["group:门锁"]}
+        changed = dict(draft, fixingSettings=fixing, assemblyOptions=options)
+        self.assert_lock_assembly(self.api(path + "/assembly", changed), "none", "right")
+        self.assert_http_error(422, lambda: self.api(path + "/assembly", dict(changed, assemblyOptions={"reset": True})))
+        change = self.propose_change(fixingSettings=fixing, assemblyOptions=options)["task"]["change"]
+        self.server.role = "sales"
+        pending = self.api(f"/{self.task_id}/changes/{change['id']}", {"action": "approve"})["lines"][0]
+        self.assertEqual((pending["fields"]["doorLock"], pending["unitPriceCents"]), ("MS821", 12340))
+        self.server.role = "engineering"
+        approved = self.finish_sales_model({"revision": pending["engineering"]["change"]["revision"]})
+        self.assertEqual([p["doorLock"] for p in approved["previews"]], ["none", "MS821"])
+        self.assert_lock_assembly(approved["previews"][0]["materialBom"], "none", "right")
+        self.assert_lock_assembly(approved["previews"][1]["materialBom"], "MS821", "right")
+        doc = wb.documents(self.db, qid)
+        line = doc["lines"][0]
+        self.assertEqual(line["fields"]["doorLock"], "none")
+        self.assertEqual(line["fields"]["salesAssembly"]["doorLock"]["value"], "none")
+        self.assertEqual(line["fields"]["salesAssembly"]["doorLock"]["deltaCents"], -2000)
+        self.assertFalse(line.get("unitPriceCents"))
+        self.assertEqual(doc["draftQuoteOutput"]["edits"][KEYS[0]], {"note": "保留备注"})
+        self.assertEqual(doc["draftQuoteOutput"]["revision"], 5)
+        self.assertEqual(self.api(path)["source"]["doorLock"], "none")
+
+    def test_sales_lock_engineering_cut_request_stays_on_trial(self):
+        import ae_fixings
+        import sales_door_lock
+
+        self.lock_catalog()
+        qid = self.sales_plate("cold_rolled", cabinet=True, doorLock="MS813-pair")
+        path = "/model-projects/" + self.task_id
+        project = self.api(path)
+        draft = wb.engineering_projects.initial_draft(project["source"])
+        fixing = sales_door_lock.panel_settings(ae_fixings.trial_settings(), sales_door_lock.setting("MS821"))
+        fixing["structure"]["panels"]["lock"]["cut"] = True
+        prior = project["task"]["materialBom"]["assemblyChanges"]
+        draft.update(fixingSettings=fixing, assemblyOptions={"restore": [entry["slot"] for entry in prior]})
+        sheet = self.api(path + "/assembly", draft)
+        self.assert_lock_assembly(sheet, "MS821", "right")
+        cuts = sheet["lockPlan"][0]["holes"]
+        self.assertEqual([h["type"] for h in cuts], ["profile", "profile", "circle"])
+        self.assertTrue(all(h["face"] == "door_right" for h in cuts))
+        saved = self.api(path + "/draft", dict(project["workingDraft"], value=draft))
+        self.assertEqual(saved["value"]["doorLock"], "MS821")
+        result = self.api(path + "/generate", {"version": saved["version"]})
+        self.assertEqual(result["workingPreview"]["doorLock"], "MS821")
+        key = self.db.execute("SELECT id FROM engineering_model_projects WHERE sales_task=?", (self.task_id,)).fetchone()[0]
+        job = json.loads(wb.engineering_cabinet.previews(self.db, key, workspace=True)[0]["payload"])
+        self.assertEqual(job["parameters"]["lockHoleIds"], [h["id"] for h in cuts])
+        self.assertEqual(job["parameters"]["holes"], cuts)
+        self.assert_lock_assembly(job["materialBom"], "MS821", "right")
+        self.assertEqual(wb.documents(self.db, qid)["lines"][0]["fields"]["doorLock"], "MS813-pair")
 
     def test_sales_cabinet_handoff_and_model_materials(self):
         from test_sales_assembly import seed_assembly

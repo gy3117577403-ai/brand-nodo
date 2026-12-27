@@ -7,6 +7,7 @@ from pathlib import Path
 
 import price_library
 import sales_assembly
+import sales_lock_prices
 import sales_mount
 from workspace_common import Problem, need, string
 
@@ -115,6 +116,7 @@ def cabinet_picks(db, company, fields, raw, prior, *, confirm=False, copying=Fal
     saved = prior.get("catalogParts", {})
     if uses_sales_assembly(fields, prior):
         managed = (sales_assembly.bound(prior) or "mountMaterial" in fields or "mountMaterial" in prior
+                   or "doorLock" in fields or "doorLock" in prior
                    or any(p.get("assemblyScope") for p in sales_assembly.parts(saved)))
         # Freeze real standards on confirmation, even with no optional parts.
         # Preserve pre-matching rows through the assembly resolver on copies and edits.
@@ -205,6 +207,21 @@ def component_unit_cents(audit, prices):
     )
 
 
+def lock_delta_cents(db, company, prior, fields):
+    """Price the replacement once inside cabinet face value, before the cabinet discount."""
+    if fields.get("doorLock", "stock") == "stock":
+        return 0
+    # Only a server-saved snapshot can pin the amount. Client projections are untrusted.
+    frozen = prior.get("salesAssembly", {}).get("doorLock", {})
+    if (frozen.get("value") == fields["doorLock"] and type(frozen.get("deltaCents")) is int
+            and sales_assembly.same_configuration(fields, prior)):
+        return frozen["deltaCents"]
+    groups = sales_assembly.door_lock_groups(db, company, fields)
+    cents = sales_lock_prices.freeze(db, company, groups)["deltaCents"]
+    need(cents is not None, "门锁或配套锁杆缺少销售价和参考价，请联系管理员补价后再报价。")
+    return cents
+
+
 def calculate_sales(db, company, checked_rows):
     records = face_rows()
     fixed, discounted, details, accessories = [], [], [], []
@@ -236,6 +253,9 @@ def calculate_sales(db, company, checked_rows):
             actual = tuple(positive_field(fields, key, label) for key, label in DIMENSIONS)
             material = cabinet_material(fields, verify_price=False)
             base, reference = reference_price(records, material, actual)
+            lock_delta = lock_delta_cents(db, company, line["fields"], fields)
+            base += Decimal(lock_delta) / 100
+            need(base >= 0, "锁组扣减超过柜体面价，请核对门锁和锁杆价格。")
             factor = Decimal(str(item["factor"]))
             cabinet_after_discount = money(base * factor)
             subtotal = cabinet_after_discount * quantity
@@ -269,6 +289,8 @@ def calculate_sales(db, company, checked_rows):
             price_audit[line["key"]] = dict(cabinetCents=int(base * 100),
                                             cabinetDiscountedCents=int(cabinet_after_discount * 100),
                                             factor=item["factor"], attachments=components)
+            if fields.get("doorLock", "stock") != "stock":
+                price_audit[line["key"]]["doorLockDeltaCents"] = lock_delta
             total += subtotal
         except Problem as error:
             raise Problem(error.status, f"第 {line['number']} 项「{line['name']}」：{error.message}") from None

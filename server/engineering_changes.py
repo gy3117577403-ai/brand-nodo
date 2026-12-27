@@ -16,6 +16,8 @@ import price_library
 import quote_bom
 import quote_remarks
 import sales_assembly
+import sales_door_lock
+import sales_lock_prices
 import ae_lockcuts
 import ae_hinges
 import ae_fixings
@@ -61,6 +63,7 @@ def baseline(db, task, rows, source=None):
         if (all(params[key] == value for key, value in source["dimensions"].items())
                 and params["configuration"]["kind"] == cabinet.MODELS[source["model"]]
                 and params.get("materials") == expected_materials and params.get("thickness") == expected
+                and payload.get("doorLock", "stock") == source.get("doorLock", "stock")
                 and payload.get("doorHinge", "") == source["doorHinge"] and not openings.with_sources(payload)
                 and parts_key(payload.get("assembly", [])) == expected_parts):
             matching.append(row)
@@ -137,7 +140,7 @@ def verification_view(db, task, member, exchange, viewer_available, standard_par
             "model": "AE-101" if params["configuration"]["kind"] == "single" else "AE-202",
             "dimensions": {key: params[key] for key in cabinet.DIMENSIONS},
             "parts": assembly.public_parts(stored["assembly"]), "holes": openings.with_sources(stored) + stored.get("suspendedHoles", []),
-            **{k: stored[k] for k in ("lockRules", "hingeSettings", "fixingSettings", "positionPins", "holeReview", "fitReview", "fitFindings") if k in stored},
+            **{k: stored[k] for k in ("doorLock", "lockRules", "hingeSettings", "fixingSettings", "positionPins", "holeReview", "fitReview", "fitFindings") if k in stored},
             **({"assemblyOptions": stored["requestedAssembly"]} if stored.get("requestedAssembly") else {}),
             **({"mountUpdates": stored["mountUpdates"]} if stored.get("mountUpdates") else {}),
             "reason": change["reason"],
@@ -217,6 +220,7 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
             entries.append({"label": label, "before": old, "after": new})
 
     append("柜型", describe_spec(before), describe_spec(after))
+    append("外门锁", *(sales_door_lock.LABELS.get(p.get("doorLock"), "随规格") for p in (previous, proposal)))
     entries.extend(editions.differences(previous, proposal))
     if previous.get("assemblyOptions") != proposal.get("assemblyOptions"):
         old, new = (choices.summary(p.get("assemblyOptions"), catalog=p.get("choiceNames")) for p in (previous, proposal))
@@ -409,6 +413,9 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     overrides = ae_lockcuts.options(data.get("lockRules", prior.get("lockRules")))
     diff = []
     options = choices.options(data.get("assemblyOptions"))
+    if matched and options:
+        assembly.check_sales_options(options, ae_fixings.options(data.get("fixingSettings")), packet["materialBom"])
+        options = {}
     need(not options or previous_fields.get("materialBom"), "原交接没有物料清单，无法更改标配。")
     if options:
         candidate["requestedAssembly"] = options
@@ -423,6 +430,10 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
                     db, task["company"], after, previous_fields, source, candidate["assembly"],
                     fixing=fixing, hinges=offsets, locks=overrides, policy=policy, confirmed_at=engineering.timestamp())
                 fields.update(catalogParts=selection["catalogParts"], salesAssembly=selection["salesAssembly"])
+                sales_door_lock.apply_choice(fields, selection)
+                sales_door_lock.apply_choice(candidate, selection)
+                if fields.get("doorLock") != previous_fields.get("doorLock"):
+                    fields["evidence"].pop("doorLock", None)
                 quote_remarks.set_remark(fields, {}, previous_fields)
                 diff.extend(assembly_differences(source, sheet))
                 fixing = None  # The sheet already contains the reconciled controls and window positions.
@@ -529,6 +540,13 @@ def refresh(db, task, exchange, standard_parts, *, cad_root=None):
             current_fields = json.loads(line["fields"])
             if "reviewUnitPriceCents" in current_fields:
                 fields["reviewUnitPriceCents"] = current_fields["reviewUnitPriceCents"]
+            if sales_assembly.bound(fields) and sales_lock_prices.price_changed(current_fields, fields):
+                # Reprice only after the reviewed geometry is active. A rejected
+                # or failed revision cannot clear the current commercial terms.
+                row = db.execute("SELECT header FROM quotes WHERE id=?", (task["quote_id"],)).fetchone()
+                header = json.loads(row["header"])
+                sales_lock_prices.clear_price(header, task["line_id"], fields)
+                db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), task["quote_id"]))
             packet = {
                 **engineering.configuration_packet(task), "cabinetRevision": candidate["revision"],
                 "specs": engineering.specs(fields), "parts": engineering.parts(fields, standard_parts(fields)),

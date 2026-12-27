@@ -468,6 +468,7 @@ def engineering_fields(spec, previous=None):
         material = spec.get("material", material)
     return {**(previous or {"quantity": "1", "unit": "台"}), "kind": "cabinet", "model": spec["model"],
             "doorHinge": spec["doorHinge"], "material": material, "thickness": body["thickness"],
+            **({"doorLock": spec["doorLock"]} if spec.get("doorLock") else {}),
             **stock.selection(spec),
             "sheetStock":spec["sheetStock"],
             **spec["dimensions"]}

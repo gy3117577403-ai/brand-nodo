@@ -4,7 +4,7 @@ import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import { Input } from "./arc/input/input";
-import { explain, type Specs } from "./selection-api";
+import { explain, type DoorLockChoice, type Specs } from "./selection-api";
 import { isAE } from "./fitting-layout";
 import { QuoteAssembly } from "./quote-assembly";
 import { useDrawerItem } from "./arc/drawer/drawer";
@@ -100,6 +100,12 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
     if (scroller.current) scroller.current.scrollTop = 0;
   }
   function select(record: PriceRecord, separate = separateOnly) {
+    if (separateOnly && choice?.id === record.id) {
+      setSelection(undefined);
+      setQuantity("1");
+      setError("");
+      return;
+    }
     if (choice?.id !== record.id || standalone !== separate) setQuantity("1");
     setSelection({ item: record, standalone: separate });
     setError("");
@@ -262,10 +268,11 @@ export function QuotePartsList({ items, base, change, remove, invalid, empty = "
   </>;
 }
 
-export function QuoteMaterials({ fields, revision, onPreview, parts, context, base, disabled, onChange, onAddStandalone, openAccessoryInitially }: {
+export function QuoteMaterials({ fields, revision, onPreview, parts, context, base, disabled, onChange, onDoorLock, onAddStandalone, openAccessoryInitially }: {
   fields: Specs; revision: number;
   onPreview?:()=>void; parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
   onChange?: (parts: QuoteParts) => void;
+  onDoorLock?: (choice: DoorLockChoice) => void;
   onAddStandalone?: (item: StandaloneAccessory) => Promise<void>;
   openAccessoryInitially?: boolean;
 }) {
@@ -292,7 +299,7 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
       <Button type="button" size="sm" variant="secondary" onClick={onPreview}><Box size={15}/>装配预览</Button>}
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {assembly ? <QuoteAssembly fields={fields} revision={revision} context={context} selected={selected}
-      disabled={disabled} onChange={onChange} openInitially={openAccessoryInitially}
+      disabled={disabled} onChange={onChange} onDoorLock={matched ? onDoorLock : undefined} openInitially={openAccessoryInitially}
       onStandalone={matched ? onAddStandalone : undefined}
       onOtherStandalone={!matched && onAddStandalone ? () => open("accessory") : undefined} /> : <section aria-label="附件">
       <div className="price-material-heading">

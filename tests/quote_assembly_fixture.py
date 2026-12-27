@@ -1,5 +1,6 @@
 """A disposable sales workspace with only synthetic assembly and rate records."""
 import json
+import sys
 
 from selection_fixture import wb
 from test_sales_assembly import seed_assembly
@@ -18,3 +19,6 @@ def seed_sales_assembly(db, directory, *, with_rules=True):
         kind="coating", price="5", details=dict(specification="平光")))
     if with_rules:
         seed_assembly(db, wb.COMPANY, stainless=True)
+        if "--door-lock" in sys.argv:
+            from test_sales_door_lock import seed_locks
+            seed_locks(db, wb.COMPANY)

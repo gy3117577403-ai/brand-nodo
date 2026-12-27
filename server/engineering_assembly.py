@@ -6,6 +6,7 @@ from decimal import Decimal
 import price_library
 import material_fittings
 import material_standards as standards
+import sales_door_lock
 from engineering_handoff import configuration_packet
 from workspace_common import need
 
@@ -15,6 +16,17 @@ A3_MODEL = "jn-att-010-v1"
 A3_INSTANCE = "a1n1"
 A3_DIGEST = "463081a78537e88c74bf93fbe20cd7d462ce1793738217518d081560c7990731"
 PART_FIELDS = ("id", "name", "code", "specification", "version", "unit", "perUnit")
+
+
+def check_sales_options(options, fixing, sheet):
+    # The technical lock picker can send restore hints for the previous lock.
+    # Only the panel choice drives this sales BOM, never independent overrides.
+    if not options:
+        return
+    locks = {"part:" + row["id"] for row in sheet["rows"] if row.get("code") in standards.STOCK_LOCKS}
+    need(set(options) == {"restore"} and sales_door_lock.panel_choice(fixing)
+         and set(options["restore"]) <= locks | {"group:门锁"},
+         "销售标配须随销售选型调整，不能替换为独立工程标配。")
 
 
 def check_lock_selection(db, company, draft, previous):

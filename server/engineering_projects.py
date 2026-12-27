@@ -10,6 +10,7 @@ import engineering_assembly as assembly
 import material_catalog
 import quote_bom
 import sales_assembly
+import sales_door_lock
 import ae_lockcuts
 import ae_hinges
 import ae_fastening
@@ -170,6 +171,7 @@ def initial_draft(spec):
         "model": spec["model"], "doorHinge": spec["doorHinge"],
         "dimensions": {key: format(value, "g") for key, value in spec["dimensions"].items()},
         "sheetStock": spec["sheetStock"], "parts": [], "holes": [], "reason": "",
+        **({"doorLock": spec["doorLock"]} if spec.get("doorLock") else {}),
         **stock.selection(spec),
         "hingeSettings": {"hingeTop":57.5, "hingeBottom":57.5, "sides":"installed"},
         "fixingSettings": ae_fixings.trial_settings(),
@@ -359,6 +361,7 @@ def save_draft(db, row, task, data):
         packet = engineering.configuration_packet(task)
         source = packet["specs"]
         if packet.get("salesAssembly"):
+            sales_door_lock.apply_choice(value, source, value.get("fixingSettings"))
             previous = json.loads(row["draft"])["parts"] if row["draft"] else ()
             value["parts"] = sales_assembly.sync_parts(
                 db, row["company"], value["parts"], packet["materialBom"], None, previous=previous,
@@ -658,6 +661,8 @@ def draft_inputs(db, row, task, active, draft):
     dims = cabinet.dimensions(draft["dimensions"])
     specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, orig, independent=task is None),
              "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), **dims}
+    if task is not None:
+        sales_door_lock.apply_choice(specs, orig)
     proposal = cabinet.cabinet_specs(None, specs)
     source_parts = assembly.source_parts(db, task) if task is not None else []
     previous = baseline.get("assembly")
@@ -693,7 +698,7 @@ def draft_inputs(db, row, task, active, draft):
 
 
 def sales_revision(db, task, original, packet, proposal, parts, draft, overrides, policy):
-    need(not draft.get("assemblyOptions"), "销售标配须随销售选型调整，不能替换为独立工程标配。")
+    assembly.check_sales_options(draft.get("assemblyOptions"), draft.get("fixingSettings"), packet["materialBom"])
     return sales_assembly.engineering_revision(
         db, task["company"], proposal, original, packet["materialBom"], parts,
         fixing=draft.get("fixingSettings"), hinges=draft.get("hingeSettings"), locks=overrides, policy=policy)
@@ -809,8 +814,9 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, parts, holes,
                                      newest["revision"] if newest else 0, verify_stock=True)
     draft_fields = {"kind": "cabinet", "model": draft["model"], **dims}
-    if draft.get("assemblyOptions"):
-        need(task is None or engineering.configuration_packet(task).get("materialBom"), "原交接没有物料清单，无法更改标配。")
+    packet = engineering.configuration_packet(task) if task is not None else {}
+    if draft.get("assemblyOptions") and not packet.get("salesAssembly"):
+        need(task is None or packet.get("materialBom"), "原交接没有物料清单，无法更改标配。")
         payload["assemblyOptions"] = draft["assemblyOptions"]
         identifiers = {v for a in draft["assemblyOptions"].get("actions", []) for k, v in a.items() if k in ("id", "target")}
         if identifiers:
@@ -819,11 +825,11 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     overrides = draft.get("lockRules")
     if draft.get("mountUpdates"):
         payload["mountUpdates"] = draft["mountUpdates"]
-    packet = engineering.configuration_packet(task) if task is not None else {}
     if packet.get("salesAssembly"):
         original = json.loads(changes.line_record(db, task)["fields"])
         policy = editions.project(db, row["company"], editions.active_sheet(row, task, active, packet), draft.get("mountUpdates"))
         sheet, draft_fields = sales_revision(db, task, original, packet, proposal, parts, draft, overrides, policy)
+        sales_door_lock.apply_choice(payload, draft_fields)
         payload["materialBom"] = quote_bom.for_technical(sheet)
     elif packet.get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])

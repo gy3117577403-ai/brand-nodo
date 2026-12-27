@@ -62,6 +62,8 @@ import quote_bom
 import material_standards
 import quick_quote
 import sales_assembly
+import sales_door_lock
+import sales_lock_prices
 import sales_mount
 import quote_calculation
 import quote_flow
@@ -598,6 +600,10 @@ def checked_fields(data, files, confirm):
         if confirm:
             need(fields["model"], "请选择该系列支持的门型。")
     series = fields.get("series") or re.sub(r"_(?:SINGLE|DOUBLE)$", "", fields["model"])
+    if "doorLock" in data:
+        fields["doorLock"] = data["doorLock"]
+        if sales_door_lock.choice(fields) == "stock":
+            fields.pop("doorLock")
     ae = re.sub(r"_(?:SINGLE|DOUBLE)$", "", series.upper()) == "AE"
     current_ae = "cabinetMaterial" in data and (ae or fields["model"].upper() in ("AE_SINGLE", "AE_DOUBLE"))
     legacy_ae = "mountMaterial" in data and fields["kind"] == "cabinet" and ae
@@ -710,7 +716,17 @@ def save_line(db, qid, lid, data):
                  "请核对独立附件的规格型号、数量和单位。")
         check_sales_review_fields(db, fields)
     quote_remarks.set_remark(fields, data["fields"], line["fields"])
-    if review:
+    if sales_lock_prices.price_changed(line["fields"], fields):
+        header = json.loads(record(db, qid)["header"])
+        sales_lock_prices.clear_price(header, lid, fields)
+        db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+        if review and status == "confirmed" and sales_ae(fields):
+            factor = saved_product_discount(header.get("draftQuoteOutput", {}), lid, pricing_series(fields))
+            result = quick_quote.calculate_sales(db, COMPANY, [
+                (line, {"fields": fields, "factor": 1 if factor is None else factor})
+            ])
+            fields["reviewUnitPriceCents"] = sales_result_unit_cents(result["lines"][0])
+    elif review:
         price = data.get("unitPriceCents", line.get("unitPriceCents"))
         need(type(price) is int and 0 <= price <= 100_000_000_000, "请填写有效的拟报价单价。")
         fields["reviewUnitPriceCents"] = price
@@ -1310,7 +1326,7 @@ def check_sales_review_fields(db, fields):
 
 
 def require_reviewed_configuration(saved, fields):
-    keys = ("kind", "model", "doorHinge", "frontDoor", "width", "height", "depth", "sheetStock", "quantity", "unit")
+    keys = ("kind", "model", "doorHinge", "frontDoor", "doorLock", "width", "height", "depth", "sheetStock", "quantity", "unit")
     if "mountMaterial" in saved or "mountMaterial" in fields:
         keys += ("cabinetMaterial", "mountMaterial", "material", "thickness")
     configuration_matches = all(fields.get(key) == saved.get(key) for key in keys)
@@ -1368,6 +1384,8 @@ def submit_sales_review(db, qid, data):
     at = now()
     for (line, item), row in zip(checked, result["lines"]):
         fields = {key: value for key, value in item["fields"].items() if key not in ("accessories", "purchased")}
+        if sales_lock_prices.price_changed(line["fields"], fields):
+            sales_lock_prices.clear_price({"draftQuoteOutput": settings}, line["key"], fields)
         edits = settings.get("edits", {}).get(line["key"], {})
         unit = sales_result_unit_cents(row)
         fields["reviewUnitPriceCents"] = edits.get("unitPriceCents", unit)
@@ -1404,6 +1422,7 @@ def submit_sales_review(db, qid, data):
 
 def save_confirmed_configurations(db, doc, checked, at):
     revisions = []
+    changed_locks = {}
     for line, item in checked:
         revision = line["revision"]
         fields = {key: value for key, value in item["fields"].items() if key not in ("accessories", "purchased")}
@@ -1412,12 +1431,19 @@ def save_confirmed_configurations(db, doc, checked, at):
         after_parts = {kind: parts for kind, parts in fields["catalogParts"].items() if parts}
         changed = {**fields, "catalogParts": after_parts} != {**original, "catalogParts": before_parts}
         if line["status"] != "submitted" and (line["status"] != "confirmed" or changed):
+            if sales_lock_prices.price_changed(original, fields):
+                changed_locks[line["key"]] = fields
             if line.get("engineering"):
                 engineering.before_selection_change(db, doc["id"], line["key"], doc["owner"])
             db.execute("UPDATE lines SET fields=?,status='confirmed',revision=revision+1,reason='',updated=? "
                        "WHERE quote_id=? AND id=?", (encoded(fields), at, doc["id"], line["key"]))
             revision += 1
         revisions.append({"key": line["key"], "revision": revision})
+    if changed_locks:
+        header = json.loads(record(db, doc["id"])["header"])
+        for key, fields in changed_locks.items():
+            sales_lock_prices.clear_price(header, key, fields)
+        db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), doc["id"]))
     return revisions
 
 
@@ -1435,8 +1461,13 @@ def confirm_sales_calculation(db, qid, data):
 
     need(isinstance(pricing_update, dict), "报价设置格式无效。")
     # The quote transaction also covers newly confirmed series and the final calculation.
+    expected = doc.get("draftQuoteOutput", {}).get("revision", 0)
+    need(type(pricing_update.get("revision")) is int and pricing_update["revision"] == expected,
+         "报价单已被更新，请刷新后再保存报价设置。", 409)
     save_confirmed_configurations(db, doc, checked, now())
-    selection = save_quote_pricing(db, qid, pricing_update)
+    # Clearing an old manual price may advance the output in this same transaction.
+    current = json.loads(record(db, qid)["header"]).get("draftQuoteOutput", {}).get("revision", 0)
+    selection = save_quote_pricing(db, qid, {**pricing_update, "revision": current})
     pricing = selection.get("draftQuoteOutput", {})
     for line, item in checked:
         factor = saved_product_discount(pricing, line["key"], pricing_series(item["fields"]))
@@ -1471,9 +1502,9 @@ def mark_quote_generated(db, qid, data):
         for line in doc["lines"]:
             if "mountMaterial" in line["fields"]:
                 quick_quote.cabinet_material(line["fields"])
-    header = json.loads(quote["header"])
+    header = json.loads(record(db, qid)["header"])
     header["draftQuoteGenerated"] = {"at": at, "signature": signature, "lines": revisions,
-                                     "outputRevision": output_revision}
+                                     "outputRevision": header.get("draftQuoteOutput", {}).get("revision", 0)}
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     return documents(db, qid)
 
@@ -1584,7 +1615,7 @@ def insert_draft_line(db, qid, key, seed, configuration=None, *, cabinet=None):
             fields["catalogParts"] = sales_assembly.independent_pick(
                 db, COMPANY, qid, cabinet, configuration.get("catalogParts"))
         fields = standalone_accessory_selection(db, {"fields": fields}, fields, configuration)
-    elif configuration and ("catalogParts" in configuration or fields["extras"]):
+    elif configuration and ("catalogParts" in configuration or fields["extras"] or "doorLock" in fields):
         fields["catalogParts"] = quick_quote.cabinet_picks(
             db, COMPANY, fields, configuration.get("catalogParts"), {}, copying=True
         )
@@ -1890,6 +1921,8 @@ def bind_sales_stock(db, qid, fields, line):
 
 def configuration_fields(db, qid, line, data, confirm=False):
     if isinstance(data, dict):
+        if sales_ae(data) and "doorLock" in line["fields"] and "doorLock" not in data:
+            data = {**data, "doorLock": line["fields"]["doorLock"]}
         for key in ("cabinetMaterial", "mountMaterial"):
             if key in line["fields"] and key not in data:
                 data = {**data, key: line["fields"][key]}
@@ -2207,8 +2240,13 @@ def calculate_sales_price(db, qid, data):
             fields = selection_fields(db, qid, line, fields, True, bind=False)
         else:
             quote_bom.guard_price(dict(fields, kind="cabinet"))
-            if "cabinetMaterial" in fields or "mountMaterial" in fields or "mountMaterial" in line["fields"]:
+            if ("cabinetMaterial" in fields or "mountMaterial" in fields or "mountMaterial" in line["fields"]
+                    or "doorLock" in fields or "doorLock" in line["fields"]):
                 normalized = configuration_fields(db, qid, line, dict(fields, kind="cabinet"))
+                if line.get("engineering") and line["status"] == "submitted":
+                    need(normalized.get("doorLock") == line["fields"].get("doorLock"),
+                         "已交接的门锁配置有变更，请先重新交技术核对。", 409)
+                fields = {k: v for k, v in fields.items() if k not in ("salesAssembly", "doorLock")}
                 fields = {**fields, **normalized}
             if sales_ae(line["fields"]):
                 requested = {kind: fields[key] for kind, key in (("accessory", "accessories"), ("auxiliary", "purchased"))

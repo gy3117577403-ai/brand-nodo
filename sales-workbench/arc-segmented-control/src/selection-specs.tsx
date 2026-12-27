@@ -319,7 +319,8 @@ export function SpecForm({
   );
   function chooseSeries(value: string) {
     if (!value && (product || ae)) {
-      onChange({ ...f, kind: "", model: "", series: "", variantCode: "", cabinetMaterial: undefined, mountMaterial: undefined });
+      onChange({ ...f, kind: "", model: "", series: "", variantCode: "", cabinetMaterial: undefined,
+        mountMaterial: undefined, doorLock: undefined });
       return;
     }
     const option = series.find(item => item.value === value);
@@ -330,9 +331,9 @@ export function SpecForm({
     const frontDoor = nextCombined
       ? (aeDoors.some(door => door.value === currentDoor) ? currentDoor : "")
       : (onlyCode.match(/_(SINGLE|DOUBLE)$/)?.[1] ?? previousDoor);
-    const material: Partial<Specs> = option.value !== "AE" ? { cabinetMaterial: undefined, mountMaterial: undefined }
+    const material: Partial<Specs> = option.value !== "AE" ? { cabinetMaterial: undefined, mountMaterial: undefined, doorLock: undefined }
       : isSalesAE(savedFields) ? { cabinetMaterial: savedFields.cabinetMaterial, material: savedFields.material,
-        mountMaterial: savedFields.mountMaterial }
+        mountMaterial: savedFields.mountMaterial, doorLock: savedFields.doorLock ? "stock" : undefined }
       : { cabinetMaterial: "", material: "", mountMaterial: plate };
     onChange({ ...f, ...material, kind: "cabinet", series: option.value, variantCode: option.variant,
       model: nextCombined && !frontDoor ? "" : catalogModel(option, frontDoor),

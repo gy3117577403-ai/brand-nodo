@@ -7,7 +7,8 @@ import { SearchField } from "./arc/search-field/search-field";
 import { Input } from "./arc/input/input";
 import { materialsChanged } from "./material-management";
 import { amount, modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
-import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type Specs } from "./selection-api";
+import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type DoorLockChoice, type Specs } from "./selection-api";
+import { QuoteDoorLock } from "./quote-door-lock";
 import { cabinetCategory, cabinetLabel } from "./selection-mount-material";
 import { areaOf, groups, optionName } from "./cabinet-areas";
 import type { StandaloneAccessory } from "./quote-materials";
@@ -21,6 +22,7 @@ type Props = {
   selected: PricePart[];
   disabled: boolean;
   onChange?: (parts: QuoteParts) => void;
+  onDoorLock?: (choice: DoorLockChoice) => void;
   onStandalone?: (item: StandaloneAccessory) => Promise<void>;
   onOtherStandalone?: () => void;
   openInitially?: boolean;
@@ -51,10 +53,10 @@ function useAssembly({ context, fields, revision, onChange }: Props) {
   const [response, setResponse] = useState<{ key: string; data?: AssemblyPreview; error?: string }>();
   // Full configuration goes to the preview service, but edits to unrelated remarks
   // or drawing annotations need not regenerate the same assembly.
-  const keyFor = (parts?: QuoteParts) => !hint && onChange && quote && line ? JSON.stringify([
+  const keyFor = (parts?: QuoteParts, lock = fields.doorLock) => !hint && onChange && quote && line ? JSON.stringify([
     quote, line, revision, fields.kind, fields.series, fields.model, fields.frontDoor, fields.rearDoor,
     fields.doorHinge, fields.width, fields.height, fields.depth, fields.baseHeight, fields.thickness,
-    fields.quantity, fields.unit, fields.material, fields.cabinetMaterial, fields.mountMaterial, parts, attempt,
+    fields.quantity, fields.unit, fields.material, fields.cabinetMaterial, fields.mountMaterial, lock ?? "stock", parts, attempt,
   ]) : "";
   const key = keyFor(fields.catalogParts);
   useEffect(() => {
@@ -77,7 +79,8 @@ function useAssembly({ context, fields, revision, onChange }: Props) {
   const current = response?.key === key ? response : undefined;
   const loading = Boolean(key && !current);
   return { loading, data: current?.data, retry: () => setAttempt(n => n + 1), error: current?.error,
-    accept: (parts: QuoteParts, data: AssemblyPreview) => setResponse({ key: keyFor(parts), data }),
+    accept: (parts: QuoteParts | undefined, data: AssemblyPreview, lock?: DoorLockChoice) =>
+      setResponse({ key: keyFor(parts, lock), data }),
     message: hint || current?.data?.message || (loading ? "正在匹配当前柜体…" : "") };
 }
 
@@ -119,6 +122,11 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
   const priced = (item: AssemblyItem) => independent ? item.hasSalesPrice : item.hasBusinessPrice;
   function choose(item: AssemblyItem) {
     setError("");
+    if (independent && item.id === id) {
+      setId(undefined);
+      setCount("");
+      return;
+    }
     setId(item.id);
     setCount(String(independent ? 1 : item.id === initial?.id ? initial.perUnit : item.perUnit));
   }
@@ -191,6 +199,7 @@ export function QuoteAssembly(props: Props) {
   const { fields, selected, disabled, onChange, onStandalone, onOtherStandalone } = props;
   const { data, loading, message, retry, error, accept } = useAssembly(props);
   const snapshot = !onChange ? fields.salesAssembly : undefined;
+  const lock = data?.doorLock;
   const standards = snapshot?.standard ?? (data?.ready ? data.standard : []);
   const included = new Set(standards.map(row => row.id));
   // Never copy standard rows into the billable selection, even if a catalogue
@@ -301,6 +310,14 @@ export function QuoteAssembly(props: Props) {
         </li>)}</ul>
       </> : <p>当前配置暂无标配。</p>,
     }]} /></div>}
+    {lock && props.onDoorLock && (data.ready || lock.value !== "stock") && <QuoteDoorLock
+      context={props.context} revision={props.revision} fields={fields} lock={lock} invalid={invalid}
+      disabled={disabled || checking || Boolean(choice)}
+      onApply={(value, result) => {
+        accept(fields.catalogParts, result, value);
+        props.onDoorLock?.(value);
+      }} />}
+    {snapshot?.doorLock && <small>门锁 · {snapshot.doorLock.current}</small>}
     {(selected.length > 0 || data?.ready) && <div className="assembly-selected">
       <div className="assembly-heading">
         <strong>选配 {selected.length} 项</strong><small>只按选配用量另计</small>
@@ -338,7 +355,7 @@ export function QuoteAssembly(props: Props) {
     <Dialog open={Boolean(choice)} onOpenChange={open => { if (!open) cancel(); }}>
       <DialogContent title={choice?.independentKey ? "添加独立附件" : choice?.initial ? "调整附件" : "添加附件"}
         className="arc-workbench-theme assembly-picker-dialog"
-        description={choice?.independentKey ? "按整单数量单独报价。标配和已添加的附件已排除。" :
+        description={choice?.independentKey ? "按整单数量单独报价。再次点击已选项可取消选择。" :
           "仅显示技术已确认的适配件。标配已含，选配按用量另计。"} closeLabel="关闭附件选择"
         onCloseAutoFocus={event => {
           event.preventDefault();

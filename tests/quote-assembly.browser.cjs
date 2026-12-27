@@ -1,5 +1,6 @@
 // python -B tests/customer_stage2_fixture.py --assembly
 // Add --missing-rules to test an empty technical catalogue and recovery by saving a draft.
+// Add --door-lock for the approved MS813, MS821, linkage and price fixtures.
 // NODO_PLAYWRIGHT and NODO_BROWSER select local tools. Keep optional NODO_SHOTS outside the checkout.
 const assert = require("node:assert/strict");
 const path = require("node:path");
@@ -202,12 +203,14 @@ async function run() {
     const parts = row => Object.values(row.fields.catalogParts || {}).flat();
     const blank = (await read())[0];
     const missingRules = process.argv.includes("--missing-rules");
-    if (!missingRules) await recoverLegacyDraft(browser, context, page.url(), line, blank);
+    const doorLocks = process.argv.includes("--door-lock");
+    if (!missingRules && !doorLocks) await recoverLegacyDraft(browser, context, page.url(), line, blank);
     assert.deepEqual((await read())[0], blank, "Restoring the old selection must not write to the quote");
     async function historical(hasSnapshot) {
       const url = new URL(page.url());
       url.searchParams.set("quoteHistory", "1");
       const history = await context.newPage();
+      history.setDefaultTimeout(9000);
       const requests = [];
       history.on("request", r => { if (r.url() === line + "/assembly-preview") requests.push(r.url()); });
       try {
@@ -215,6 +218,14 @@ async function run() {
         const section = history.locator(".quote-assembly");
         if (hasSnapshot) {
           await section.getByText("确认时的标配").waitFor();
+          const standard = section.getByRole("button", { name: /标配\s*\d+\s*项/ });
+          if (await standard.getAttribute("aria-expanded") === "false") await standard.click();
+          if (doorLocks) {
+            await section.getByText("门锁 · MS821 大锁", { exact: true }).waitFor();
+            assert.equal(await button(section, "换锁").count(), 0);
+            await history.keyboard.press("l");
+            assert.equal(await history.getByRole("dialog", { name: "更换标配门锁" }).count(), 0);
+          }
           await amounts(section.getByRole("list", { name: "标配清单" }).locator("li").filter({ hasText: "AE 箱铰链配件" }), 6, 12);
           await shot("history", section);
         } else {
@@ -222,6 +233,7 @@ async function run() {
           assert.equal(await section.getByRole("list", { name: "标配清单" }).count(), 0);
         }
         assert.equal(await button(section, "添加附件").count(), 0);
+        assert.equal(await button(section, "换锁").and(history.locator(":enabled")).count(), 0);
         assert.equal(await button(section, "移除" + box).count(), 0);
         assert.deepEqual(requests, [], "Read-only history must not query current assembly rules");
       } finally {
@@ -286,6 +298,14 @@ async function run() {
     await amounts(hinge, 6, 12);
     assert.match(await assembly.innerText(), /标配 3 项/);
     assert.match(await assembly.innerText(), /选配 0 项/);
+    if (doorLocks) {
+      await checkDoorLocks();
+      assert.deepEqual(errors, []);
+      console.log("PASS AE door lock selection, persisted standards, history, pricing, door and product changes");
+      return;
+    }
+    assert(await button(assembly, "换锁").isDisabled(), "Without an approved lock model the standard lock is read-only");
+    await assembly.getByText(/暂无可更换的已适配门锁/).waitFor();
     await assembly.scrollIntoViewIfNeeded();
     await shot("standard");
     await add.click();
@@ -298,6 +318,10 @@ async function run() {
     await search.fill("JN-ATT-011");
     await candidate.click();
     const amount = picker.getByRole("textbox", { name: /每台用量/ });
+    await candidate.click();
+    assert.equal(await candidate.getAttribute("aria-pressed"), "true", "Attached picker keeps the current part selected");
+    assert(await amount.isVisible());
+    assert(await button(picker, "加入选配").isEnabled());
     await amount.fill("0");
     await button(picker, "加入选配").click();
     await picker.getByRole("alert").waitFor();
@@ -336,6 +360,107 @@ async function run() {
         page.locator(".quote-pricing-actions").getByRole("button", { name: /^(重新)?计算报价$/ }).click(),
       ]);
       return response;
+    }
+    async function checkDoorLocks() {
+      const trigger = button(assembly, "换锁");
+      const menu = dialog("更换标配门锁");
+      const names = { stock: "恢复随规格", MS813: "MS813 小方锁", "MS813-pair": "MS813 双锁", MS821: "MS821 大锁", none: "本柜不装锁" };
+      const originalKey = blank.key;
+      const waitPreview = value => page.waitForResponse(response => response.url() === line + "/assembly-preview"
+        && response.request().postDataJSON().fields.doorLock === value);
+      const locks = rows => rows.filter(row => /auxiliary-rate-92(02|03|04|05)$/.test(row.id))
+        .map(row => [row.id.slice(-4), row.perUnit, row.total]).sort();
+      const pair = [["9202", 2, 4]];
+      const large = [["9203", 1, 2], ["9204", 1, 2], ["9205", 1, 2]];
+      async function changeLock(value, expected, shortcut = false) {
+        if (shortcut) {
+          await trigger.focus();
+          await page.keyboard.press("l");
+        } else await trigger.click();
+        await menu.waitFor();
+        if (shortcut) {
+          assert.equal(await button(menu, names.MS813).count(), 0, "No single lock on a double door");
+          await shot("door-lock-menu", menu);
+        }
+        const pending = waitPreview(value);
+        await button(menu, names[value]).click();
+        const response = await pending;
+        assert(response.ok(), "Lock preflight returned " + response.status());
+        const preview = await response.json();
+        assert.equal(preview.doorLock.value, value);
+        assert.deepEqual(locks(preview.standard), expected);
+        await menu.waitFor({ state: "hidden" });
+        await trigger.waitFor();
+        await shot("door-lock-" + value, assembly);
+      }
+      async function confirmLock(value, expected, total) {
+        const response = await calculate();
+        assert(response.ok(), value + " calculation returned " + response.status());
+        assert.equal(response.request().postDataJSON().lines[0].configuration.doorLock, value);
+        const { selection, result } = await response.json();
+        const fields = selection.lines[0].fields;
+        assert.equal(fields.doorLock, value === "stock" ? undefined : value);
+        assert.deepEqual(locks(fields.salesAssembly.standard), expected);
+        assert.equal(fields.salesAssembly.doorLock.value, value);
+        assert(fields.salesAssembly.doorLock.current);
+        assert.deepEqual(parts(selection.lines[0]), [], "A standard lock cannot become a billable add-on");
+        assert.equal(result.total, total);
+        assert.equal(result.priceAudit[originalKey].doorLockDeltaCents ?? 0, (total - 2000) * 100 / 2);
+        await page.locator(".quote-pricing-actions").getByRole("button", { name: "重新计算报价" }).waitFor();
+        await page.getByText("数据已修改，待重新核算", { exact: true }).waitFor({ state: "hidden" });
+        await shot("door-price-" + value);
+        await tab("选型配置").click();
+        await trigger.waitFor();
+      }
+      const baseline = await saved();
+      assert.equal(baseline.fields.doorLock, undefined);
+      await changeLock("MS821", large, true);
+      assert.deepEqual((await read())[0], baseline, "Lock preview must not persist a selection");
+      const stored = await saved();
+      assert.equal(stored.fields.doorLock, "MS821");
+      const refreshed = waitPreview("MS821");
+      await page.reload();
+      assert.deepEqual(locks((await (await refreshed).json()).standard), large);
+      await confirmLock("MS821", large, 2028);
+      await historical(true);
+      const before = await (await page.request.get(quote)).json();
+      const note = "保留试件备注";
+      const overridden = await page.request.put(quote + "/quote-output", { headers, data: {
+        versionId: null, revision: before.draftQuoteOutput?.revision ?? 0, orderNature: "EXTERNAL",
+        edits: [{ key: originalKey, revision: before.lines[0].revision, unitPriceCents: 77700,
+          componentPrices: { cabinet: 77700 }, note }],
+      } });
+      assert(overridden.ok(), "Fixture price override " + overridden.status());
+      await page.reload();
+      const details = page.locator(".quote-selection-detail-section");
+      await details.getByText(/1,554\.00/).first().waitFor();
+      await changeLock("none", []);
+      assert.doesNotMatch(await details.innerText(), /1,554\.00|777\.00/);
+      await confirmLock("none", [], 1960);
+      const after = await (await page.request.get(quote)).json();
+      assert.deepEqual(after.draftQuoteOutput.edits[originalKey], { note }, "Changing a lock resets prices only");
+      await changeLock("stock", pair);
+      await confirmLock("stock", pair, 2000);
+      await changeLock("MS813-pair", pair);
+      await door("右单门");
+      await amounts(hinge, 3, 6);
+      await changeLock("MS813", [["9202", 1, 2]]);
+      const restored = waitPreview("stock");
+      await door("双开门");
+      await page.getByText(/双开门不适用单把 MS813/).first().waitFor();
+      assert.deepEqual(locks((await (await restored).json()).standard), pair);
+      await changeLock("MS821", large);
+      await button(page.locator(".sel-product-rail"), "添加产品").click();
+      const form = page.getByRole("form", { name: "新增产品" });
+      await form.getByRole("textbox").fill("第二件门锁试件");
+      await button(form, "添加").click();
+      await page.waitForURL(url => url.searchParams.get("line") !== originalKey);
+      const back = waitPreview("MS821");
+      await page.locator('button[data-product-key="' + originalKey + '"]').click();
+      assert.deepEqual(locks((await (await back).json()).standard), large);
+      await option("kind", "JK", /^JK$/);
+      await trigger.waitFor({ state: "hidden" });
+      assert.equal((await saved()).fields.doorLock, undefined, "No AE lock on another series");
     }
     for (const material of materials) {
       let recorded = row;
@@ -490,10 +615,27 @@ async function run() {
     const standalone = dialog("添加独立附件");
     await checkAreas(standalone);
     assert.doesNotMatch(await standalone.innerText(), /未匹配附件|铰链配件|手工录入/);
-    await standalone.locator(".assembly-options button").filter({ hasText: box }).click();
-    await standalone.getByRole("textbox", { name: /独立数量/ }).fill("4");
+    const optionButton = standalone.locator(".assembly-options button").filter({ hasText: box });
+    const count = standalone.getByRole("textbox", { name: /独立数量/ });
+    const addSeparate = button(standalone, "添加独立附件");
+    assert(await addSeparate.isDisabled());
+    await optionButton.click();
+    assert.equal(await optionButton.getAttribute("aria-pressed"), "true");
+    assert(await addSeparate.isEnabled());
+    await count.fill("7");
+    await optionButton.click();
+    assert.equal(await optionButton.getAttribute("aria-pressed"), "false");
+    await count.waitFor({ state: "hidden" });
+    assert(await addSeparate.isDisabled());
+    assert.equal((await read()).length, 1, "Deselecting a candidate must not create a line");
+    await shot("standalone-cleared", standalone);
+    await optionButton.click();
+    assert.equal(await optionButton.getAttribute("aria-pressed"), "true");
+    assert.equal(await count.inputValue(), "1", "Re-selecting starts a fresh quantity");
+    assert(await addSeparate.isEnabled());
+    await count.fill("4");
     await shot("standalone", standalone);
-    await button(standalone, "添加独立附件").click();
+    await addSeparate.click();
     await standalone.waitFor({ state: "hidden" });
     const lines = await read();
     assert.equal(lines.length, 2);

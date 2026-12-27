@@ -505,7 +505,7 @@ def compose(db, company, actor, key, revision, data, prior, prices, **options):
 
 def _compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
              sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False,
-             lifting_trial=False, lamp_strip=False, sales_assembly=False, assembly_book=None):
+             lifting_trial=False, lamp_strip=False, sales_assembly=False, assembly_book=None, sales_lock=None):
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
     info = material_catalog.catalog(db, company)
@@ -568,6 +568,13 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
     events = []
     latest = last_units = None
     last_spec = prior["spec"] if prior else None
+    if sales_lock is not None:
+        # Select the exclusive group before any sales additions. The normal BOM
+        # calculation then owns the lock count, dependent rods and geometry.
+        base = calculate(info, items, spec, units, {})
+        select_door_lock(edits, sales_lock, base, spec, info, items, prices)
+        latest = calculate(info, items, spec, units, edits, base)
+        last_spec, last_units = spec, units
     for cmd in commands:
         need(isinstance(cmd, dict), "请核对物料调整。")
         at = standards.parameters(info, cmd["spec"]) if "spec" in cmd else spec
@@ -611,6 +618,9 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
     if book and sales_trial:
         prior_fixing = (edits.get(ae_linkage.slot(spec["model"])) or {}).get("settings", {}).get("fixing")
         fixing_settings = ae_sales.settings(latest["rows"], items, spec, ae_fixings.trial_settings(prior_fixing), windows)
+        if sales_lock is not None:
+            import sales_door_lock
+            fixing_settings = sales_door_lock.panel_settings(fixing_settings, sales_lock)
     if spec["model"] in ("AE-101", "AE-202"):
         config = fixing_settings or (edits.get(ae_linkage.slot(spec["model"])) or {}).get("settings",{}).get("fixing") or {}
         light = config.get("structure",{}).get("controls",{}).get("light",{})

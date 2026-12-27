@@ -10,6 +10,8 @@ import mount_editions
 import mount_reviews
 import price_library
 import quote_bom
+import sales_door_lock
+import sales_lock_prices
 import sales_mount
 from workspace_common import Problem, need, string
 
@@ -18,6 +20,13 @@ CONFIGURATION = ("kind", "series", "model", "frontDoor", "doorHinge", "width", "
                  "baseHeight", "material", "cabinetMaterial", "mountMaterial", "thickness", "quantity", "unit")
 NO_MATCH = "该附件未适配当前柜型、开向或规格，或应随主件联动。"
 NOT_SUPPORTED = "该系列暂无已确认的随柜附件适配。"
+
+
+def same_configuration(fields, prior):
+    # Omitted installation fields may be an older pricing projection. Omitting
+    # doorLock explicitly restores the stock group after a manual selection.
+    return (sales_door_lock.choice(fields) == prior.get("doorLock", "stock") and
+            all((fields.get(k, prior.get(k)) or "") == (prior.get(k) or "") for k in CONFIGURATION))
 
 
 def dimensions(fields):
@@ -58,11 +67,23 @@ def rows_for_display(sheet, selected):
     return result
 
 
+def lock_groups(sheet):
+    def group(rows):
+        return [r for r in rows_for_display(dict(rows=rows), set()) if sales_door_lock.is_lock_part(r)]
+    return dict(default=group(sheet["baseline"]), actual=group(sheet["rows"]))
+
+
+def door_lock_groups(db, company, fields):
+    """Return live, unpriced groups. Only the caller may supply a trusted frozen sale."""
+    return lock_groups(Assembly(db, company, fields).check([]))
+
+
 class Assembly:
     """One request, one database snapshot, no persisted technical document."""
 
     def __init__(self, db, company, fields):
         self.db, self.company = db, company
+        self.door_lock = sales_door_lock.choice(fields)
         dims, self.units = dimensions(fields)
         info = material_catalog.catalog(db, company)
         self.spec = material_standards.parameters(info, dims)
@@ -90,6 +111,7 @@ class Assembly:
         unapproved_lock = getattr(material_standards, "unapproved_lock", None)
         for key, item in items.items():
             if (not item.get("selectable") or not item.get("aePick") or item["code"] in included
+                    or sales_door_lock.is_lock_part(item)
                     or (item.get("fitting") or {}).get("trialLock")
                     or (unapproved_lock and unapproved_lock(item))
                     or not material_bom.compatible(item, self.spec, info)):
@@ -103,32 +125,79 @@ class Assembly:
                 self.following.add(key)
             self.options[key] = item
 
-    def compose(self, steps, **engineering):
+    def compose(self, steps, *, lock_value=None, **engineering):
         data = dict(spec=self.spec, units=self.units, steps=steps)
-        return material_bom.compose(self.db, self.company, "sales", "preview", 0, data, None, False,
-                                    sales_trial=not engineering, sales_assembly=True, assembly_book=self.book,
-                                    sheet_stock=self.sheet_stock, **engineering)
+        value = self.door_lock if lock_value is None else lock_value
+        sheet = material_bom.compose(self.db, self.company, "sales", "preview", 0, data, None, False,
+                                     sales_trial=not engineering, sales_assembly=True, assembly_book=self.book,
+                                     sheet_stock=self.sheet_stock, sales_lock=sales_door_lock.setting(value),
+                                     **engineering)
+        sales_door_lock.validate(sheet, value, self.book)
+        return sheet
+
+    def lock_record(self, sheet, *, freeze=False):
+        lock = dict(value=self.door_lock, current=sales_door_lock.current(sheet))
+        if self.door_lock == "stock":
+            return lock
+        lock.update(lock_groups(sheet))
+        return sales_lock_prices.freeze(self.db, self.company, lock) if freeze else lock
+
+    def lock_preview(self, sheet, selected, frozen):
+        """Offer only choices that can actually be assembled with the current add-ons."""
+        options = []
+        initial = sales_door_lock.installed(sheet["baseline"])
+        available = len(initial) == 1 and sales_door_lock.approved(initial[0], self.spec, self.book)
+        for value, label in sales_door_lock.LABELS.items():
+            if value == "MS813" and self.spec["model"] != "AE-101":
+                continue
+            if value not in ("stock", self.door_lock):
+                if not available:
+                    continue
+                try:
+                    self.check(selected, lock_value=value)
+                except Problem:
+                    continue
+            options.append(dict(value=value, label=label))
+        result = dict(value=self.door_lock, current=sales_door_lock.current(sheet), options=options)
+        if self.door_lock != "stock":
+            if frozen.get("value") != self.door_lock or frozen.get("deltaCents") is None:
+                frozen = self.lock_record(sheet, freeze=True)
+            result["deltaCents"] = frozen.get("deltaCents")
+        if len(options) == 1:
+            result["reason"] = "当前规格暂无可更换的已适配门锁。"
+        return result
 
     def approved(self, key, version):
         item = self.options.get(key)
         return item and item.get("assemblyRole") and item["version"] == version
 
-    def snapshot(self, sheet, selected, at):
+    def snapshot(self, sheet, selected, at, *, previous_lock=None):
         source = self.scope + " · " + material_standards.AE["version"]
         revision = self.book["revision"] if self.book else ""
         if revision:
             source += " · 装配目录 " + revision[:10]
+        lock = self.lock_record(sheet)
+        if at and self.door_lock != "stock":
+            # Updating an unrelated accessory must not reprice an unchanged lock.
+            if (previous_lock and previous_lock.get("value") == self.door_lock
+                    and type(previous_lock.get("deltaCents")) is int):
+                need(all(_identity(lock[key]) == _identity(previous_lock[key]) for key in ("default", "actual")),
+                     "标配门锁或配套锁杆已变化，请重新核对门锁。", 409)
+                lock = previous_lock
+            else:
+                lock = sales_lock_prices.freeze(self.db, self.company, lock)
         return dict(scope=self.scope, source=source, confirmedAt=at, catalogRevision=revision,
+                    doorLock=lock,
                     standard=rows_for_display(sheet, {p["id"] for p in selected}))
 
-    def check(self, selected, **engineering):
+    def check(self, selected, *, lock_value=None, **engineering):
         """Test the entire installation, including implicit companions and exclusive groups."""
         if self.material_choice and (not self.base["rows"] or self.base["warnings"]):
             details = " ".join(self.base["warnings"][:2])
             raise Problem(422, f"{self.material_choice}，暂未匹配到完整标配。{details}"
                                "请先点「保存选型」保留草稿，再联系技术核对。")
         need(not self.base["warnings"], " ".join(self.base["warnings"][:3]))
-        if not selected and not engineering:
+        if not selected and not engineering and lock_value is None:
             return self.base
         steps = []
         for pick in selected:
@@ -139,11 +208,12 @@ class Assembly:
             need(item["version"] == pick.get("version") and item["revision"] == pick["revision"],
                  "附件版本已更新，请重新选用。", 409)
             steps.append(dict(type="add", id=key, qty=pick["perUnit"]))
-        sheet = self.compose(steps, **engineering)
+        sheet = self.compose(steps, lock_value=lock_value, **engineering)
         need(not sheet["warnings"], " ".join(sheet["warnings"][:3]))
         roots = {r["id"]: r for r in sheet["rows"] if not r["depth"]}
         need(all(key in roots and roots[key]["perUnit"] >= row["perUnit"]
-                 for key, row in self.standard.items() if not row["depth"]), "选配与标配冲突，请重新选择。")
+                 for key, row in self.standard.items() if not row["depth"] and
+                 (lock_value is None or not sales_door_lock.is_lock_part(row))), "选配与标配冲突，请重新选择。")
         for pick in selected:
             row = roots.get(pick["id"])
             need(row and not row["standard"] and row.get("modelVersion") == pick["version"]
@@ -269,7 +339,8 @@ def verified_selection(assembly, fields):
     sheet = assembly.check(selected)
     prior = fields["salesAssembly"]
     current = assembly.snapshot(sheet, selected, None)
-    need(prior["scope"] == current["scope"] and _identity(prior["standard"]) == _identity(current["standard"]),
+    need(prior["scope"] == current["scope"] and _identity(prior["standard"]) == _identity(current["standard"])
+         and prior.get("doorLock", {}).get("value", "stock") == assembly.door_lock,
          "标配或联动件已变化，请销售重新核对选型后再交接。", 409)
     return sheet
 
@@ -307,10 +378,12 @@ def engineering_revision(db, company, configuration, previous, prior, loose, *, 
     """
     fields = quote_bom.engineering_fields(configuration, previous)
     sales_model(fields, configuration["model"], configuration["doorHinge"])
+    chosen = sales_door_lock.apply_choice(fields, previous, fixing)
     assembly = Assembly(db, company, fields)
     # Check the old specification *before* applying deliberate changes. A new
     # catalogue rule must not enter an existing handoff via a hole-only edit.
-    unchanged = dimensions(previous) == dimensions(fields)
+    unchanged = (dimensions(previous) == dimensions(fields) and previous.get("doorLock", "stock") == chosen
+                 and (chosen == "stock" or previous.get("cabinetMaterial") == fields.get("cabinetMaterial")))
     original = verified_selection(assembly if unchanged else Assembly(db, company, previous), previous)
     existing = {p["id"]: p for p in quote_bom.selected(previous)}
     requested = {p["id"]: p["perUnit"] for p in loose}
@@ -343,7 +416,8 @@ def engineering_revision(db, company, configuration, previous, prior, loose, *, 
     if confirmed_at:
         fields["catalogParts"] = {k: [dict(p, assemblyScope=assembly.scope) for p in group]
                                   for k, group in groups.items()}
-    current = assembly.snapshot(sheet, selected, confirmed_at)
+    current = assembly.snapshot(sheet, selected, confirmed_at,
+                                previous_lock=previous["salesAssembly"].get("doorLock") if unchanged else None)
     if same:
         need(_identity(current["standard"]) == _identity(previous["salesAssembly"]["standard"]),
              "技术装配与已确认标配不一致，请重新核对。", 409)
@@ -380,30 +454,37 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
     selected = parts(picks)
     # Old quick-price requests omitted installation fields. Only an unchanged, saved
     # selection may use that projection. A new add-on always needs the current full spec.
-    if not copying and all((fields.get(k, prior.get(k)) or "") == (prior.get(k) or "") for k in CONFIGURATION):
+    manual_lock = sales_door_lock.choice(fields) != "stock"
+    unchanged = not copying and same_configuration(fields, prior)
+    if unchanged:
         original = {p["id"]: p for p in parts(saved)}
         matches = all(p == original.get(p["id"]) for p in selected)
         if matches and len(selected) == len(original) and (
-                prior.get("salesAssembly") or confirmed and "mountMaterial" not in fields):
+                prior.get("salesAssembly") or confirmed and "mountMaterial" not in fields and not manual_lock):
             # No backfilling of historical confirmations and no change to a frozen calculation.
             if prior.get("salesAssembly") and freeze_at:
-                fields["salesAssembly"] = prior["salesAssembly"]
+                frozen = prior["salesAssembly"]
+                lock = frozen.get("doorLock", {})
+                if manual_lock and lock.get("deltaCents") is None and "default" in lock and "actual" in lock:
+                    frozen = dict(frozen, doorLock=sales_lock_prices.freeze(db, company, lock))
+                fields["salesAssembly"] = frozen
             return picks
-        if selected and matches and "mountMaterial" not in fields and not any(p.get("assemblyScope") for p in selected):
+        if selected and matches and "mountMaterial" not in fields and not manual_lock and not any(p.get("assemblyScope") for p in selected):
             # Existing, pre-matching drafts can still be edited or have old picks removed.
             return picks
-    if not selected and (not freeze_at or fields.get("model") not in ("AE_SINGLE", "AE_DOUBLE")):
+    if not selected and not manual_lock and (not freeze_at or fields.get("model") not in ("AE_SINGLE", "AE_DOUBLE")):
         return picks
     try:
         assembly = assembly or Assembly(db, company, fields)
         sheet = assembly.check(selected)
     except Problem:
-        if selected or "mountMaterial" in fields:
+        if selected or manual_lock or "mountMaterial" in fields:
             raise
         # A price-only cabinet can still be quoted, but incomplete rules never certify a standard.
         return picks
     if freeze_at:
-        fields["salesAssembly"] = assembly.snapshot(sheet, selected, freeze_at)
+        previous_lock = prior.get("salesAssembly", {}).get("doorLock") if unchanged else None
+        fields["salesAssembly"] = assembly.snapshot(sheet, selected, freeze_at, previous_lock=previous_lock)
     return {k: [dict(p, assemblyScope=assembly.scope) for p in group] for k, group in picks.items()}
 
 
@@ -418,6 +499,8 @@ def preview(db, company, fields, raw, prior):
         sheet = assembly.check([])
     except Problem as error:
         return dict(ready=False, message=error.message, standard=[], options=[],
+                    doorLock=dict(value=fields.get("doorLock", "stock"), current="待核对", reason=error.message,
+                                  options=[dict(value="stock", label=sales_door_lock.LABELS["stock"])]),
                     invalid=[dict(id=p["id"], reason=error.message) for p in entries])
     # An uncommitted pick may have lost its model or scoped approval. Still show the new standards.
     invalid, selected = [], []
@@ -447,5 +530,7 @@ def preview(db, company, fields, raw, prior):
             except Problem as error:
                 invalid.append(dict(id=pick["id"], reason=error.message))
     options = list(assembly.choices(valid))
+    frozen = prior.get("salesAssembly", {}).get("doorLock", {}) if same_configuration(fields, prior) else {}
     return dict(ready=True, message="" if options else "当前规格没有可增配的附件，已列出的标配无需另加。",
+                doorLock=assembly.lock_preview(sheet, valid, frozen),
                 standard=rows_for_display(sheet, {p["id"] for p in valid}), options=options, invalid=invalid)

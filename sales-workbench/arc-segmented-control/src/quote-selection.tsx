@@ -185,7 +185,9 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
     model: fields.model,
     ...(isSalesAE(fields) && fields.cabinetMaterial !== undefined ? { cabinetMaterial: fields.cabinetMaterial } : {}),
     ...(isSalesAE(fields) && fields.mountMaterial !== undefined ? { mountMaterial: fields.mountMaterial } : {}),
-    ...(fields.kind === "cabinet" && (fields.mountMaterial !== undefined || modelKinds.some(kind => fields.catalogParts?.[kind]?.length)) ? {
+    ...(isSalesAE(fields) && fields.doorLock ? { doorLock: fields.doorLock } : {}),
+    ...(fields.kind === "cabinet" && (fields.mountMaterial !== undefined ||
+      (fields.doorLock && fields.doorLock !== "stock") || modelKinds.some(kind => fields.catalogParts?.[kind]?.length)) ? {
       kind: fields.kind, frontDoor: fields.frontDoor, doorHinge: fields.doorHinge,
       baseHeight: fields.baseHeight, thickness: fields.thickness, unit: fields.unit,
     } : {}),
@@ -194,16 +196,33 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
   };
 }
 
+// Keep draft overrides aligned with sales_lock_prices.price_changed.
+const lockPricingKeys = ["series", "model", "frontDoor", "doorHinge", "width", "height", "depth",
+  "material", "cabinetMaterial", "thickness"] as const;
+function lockPriceChanged(before: Specs, after: Specs) {
+  const choice = after.doorLock ?? "stock";
+  if (choice !== (before.doorLock ?? "stock")) return true;
+  if (choice === "stock") return false;
+  if (lockPricingKeys.some(key => before[key] !== after[key])) return true;
+  const prior = before.salesAssembly?.doorLock;
+  const next = after.salesAssembly?.doorLock;
+  return Boolean(prior && next && (prior.deltaCents ?? null) !== (next.deltaCents ?? null));
+}
+
 function quoteSalesSignature(lines: SalesPriceLine[], audit?: SalesPriceResult["priceAudit"]) {
-  return JSON.stringify(lines.map(({ key, fields, factor }) =>
-    ({ key, fields, factor: fields.kind === "accessory" ? factor : audit?.[key]?.factor ?? factor })));
+  // "stock" is a reset command. The server removes it after restoring the default.
+  return JSON.stringify(lines.map(({ key, fields, factor }) => ({
+    key, fields: fields.doorLock === "stock" ? { ...fields, doorLock: undefined } : fields,
+    factor: fields.kind === "accessory" ? factor : audit?.[key]?.factor ?? factor,
+  })));
 }
 
 function matchesLegacyAttachmentSignature(signature: string, lines: SalesPriceLine[], saved: SelectionLine[]) {
   // Only unchanged pre-assembly sheets omitted these six cabinet fields. Never send
   // this shorter shape to pricing or use it to validate a live calculation.
   if (!lines.some(line => line.fields.kind === "cabinet") || saved.some(({ fields }) =>
-    fields.cabinetMaterial !== undefined || fields.mountMaterial !== undefined || fields.salesAssembly || fields.materialBom || isBound(fields) ||
+    fields.doorLock || fields.cabinetMaterial !== undefined || fields.mountMaterial !== undefined ||
+    fields.salesAssembly || fields.materialBom || isBound(fields) ||
     modelKinds.some(kind => fields.catalogParts?.[kind]?.some(part => "assemblyScope" in part)))) return false;
   return signature === quoteSalesSignature(lines.map(line => {
     if (line.fields.kind !== "cabinet") return line;
@@ -607,15 +626,19 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const currentCalculation = !aeOnly && calculation?.reviewRound === review?.round && matchesList(calculation?.result.lines)
     ? calculation : null;
   const quoteResult = currentCalculation?.result ?? costResult;
-  const outputEdits = review || approved ? undefined : settings?.edits;
+  // A manual amount belongs to the saved lock configuration. Keep the other
+  // lines' overrides, and let the server clear only the changed prices on save.
+  const changedLocks = new Set(calculationLines.filter((item, index) =>
+    lockPriceChanged(doc.lines[index].fields, item.fields)).map(item => item.key));
+  const outputPrice = (key: string) => review || approved || changedLocks.has(key) ? undefined : settings?.edits[key];
   const componentPricing = new Map<string, ReturnType<typeof quoteComponentPricing>>();
   for (const [key, audit] of Object.entries(currentCalculation?.result.priceAudit ?? {})) {
-    const prices = outputEdits?.[key]?.componentPrices;
+    const prices = outputPrice(key)?.componentPrices;
     if (prices) componentPricing.set(key, quoteComponentPricing(audit, prices));
   }
   const quoteLines = currentCalculation?.result.lines.map(row => {
     const previous = costResult?.lines.find(line => line.id === row.id);
-    const override = outputEdits?.[row.id]?.unitPriceCents;
+    const override = outputPrice(row.id)?.unitPriceCents;
     const amount = override === undefined ? row.amount : Math.round(override * Number(row.quantity)) / 100;
     const pricing = componentPricing.get(row.id);
     return { ...row, amount, unitPrice: pricing ? pricing.originalUnitCents / 100 : row.unitPrice,
@@ -699,7 +722,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     const quantity = Number(item.fields.quantity);
     const pendingPrice = revising ? edits[item.key]?.unitPrice : undefined;
     const price = aeOnly ? undefined : pendingPrice === undefined
-      ? outputEdits?.[item.key]?.unitPriceCents ?? item.unitPriceCents : priceInCents(pendingPrice);
+      ? outputPrice(item.key)?.unitPriceCents ?? (changedLocks.has(item.key) ? undefined : item.unitPriceCents)
+      : priceInCents(pendingPrice);
     return {
       id: item.key, number: item.number, name: item.name, ...detailMaterial(fields, fields.material || item.material),
       specification: fields.kind === "accessory" ? fields.model : cabinetSize ?? (sizes.every(Boolean) ? sizes.join(" × ") + " mm" : undefined),
@@ -733,7 +757,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         type: kind === "accessory" ? "自制件" as const : "采购件" as const,
       }))),
     ];
-    const prices = outputEdits?.[item.key]?.componentPrices;
+    const prices = outputPrice(item.key)?.componentPrices;
     const adjustedPartPrices = new Map(modelKinds.flatMap(kind => (fields.catalogParts?.[kind] ?? []).flatMap(part => {
       const price = prices?.["attachment:" + part.id];
       return price === undefined ? [] : [[item.key + ":" + part.id, price / 100 / part.perUnit] as const];
@@ -939,13 +963,14 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     }
   }
   function edit(fields: Specs, price?: string) {
+    const reprice = revising && lockPriceChanged(f, fields);
     setEdits((v) => ({
       ...v,
       [line.key]: {
         fields,
         revision: v[line.key]?.revision ?? line.revision,
-        unitPrice: price ?? v[line.key]?.unitPrice,
-        calculated: price === undefined && v[line.key]?.calculated,
+        unitPrice: reprice ? "" : price ?? v[line.key]?.unitPrice,
+        calculated: reprice || (price === undefined && v[line.key]?.calculated),
       },
     }));
     setProblem(null);
@@ -1499,7 +1524,13 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
               savedFields={storedCabinets.get(line.key) ?? line.fields}
               plate={mountingPlate(line)}
               productKey={line.key}
-              onChange={v=>edit(onCabinetChanged(f,v))}
+              onChange={value => {
+                const next = onCabinetChanged(f, value);
+                if (isSalesAE(next) && next.frontDoor === "DOUBLE" && f.frontDoor !== "DOUBLE" && next.doorLock === "MS813") {
+                  edit({ ...next, doorLock: "stock" });
+                  showQuoteToast({ message: "双开门不适用单把 MS813，已按规格恢复标配门锁。" });
+                } else edit(next);
+              }}
               readOnly={false}
               preview={highlight}
               capturing={capturing}
@@ -1520,6 +1551,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           context={{ quote: id, line: line.key, model: f.model, series: f.series }}
           base={f.unit || line.unit || "台"} disabled={productBusy} openAccessoryInitially={openAccessory}
           onAddStandalone={canAddStandaloneAccessory ? addStandaloneAccessory : undefined}
+          onDoorLock={locked || !hasCabinetAttachmentPicker || !isSalesAE(f) ? undefined : doorLock => edit({ ...f, doorLock })}
           onChange={locked || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
         {!locked && !revising && !approved && <div className="sel-save-actions">
           <Button type="button" size="sm" variant={aeOnly ? "primary" : "secondary"}

@@ -36,11 +36,20 @@ export type SpecKey =
   | "doorHinge"
   | "structure";
 export type CabinetMaterial = "cold_rolled" | "galvanized" | "stainless";
+export type DoorLockChoice = "stock" | "MS813" | "MS813-pair" | "MS821" | "none";
+export type AssemblyDoorLock = {
+  value: DoorLockChoice;
+  current: string;
+  deltaCents?: number | null;
+  options: { value: DoorLockChoice; label: string }[];
+  reason?: string;
+};
 export type Specs = Record<SpecKey, string> & {
   series?: string;
   variantCode?: string;
   cabinetMaterial?: CabinetMaterial | "";
   mountMaterial?: CabinetMaterial | "";
+  doorLock?: DoorLockChoice;
   sheetStock?: Record<string, unknown>;
   accessoryFacePrice?: string;
   accessoryCatalogPriced?: boolean;
@@ -50,7 +59,10 @@ export type Specs = Record<SpecKey, string> & {
   extras: { name: string; perUnit: number }[];
   evidence: Partial<Record<SpecKey, Point>>;
   catalogParts?: QuoteParts;
-  salesAssembly?: { scope: string; standard: AssemblyRow[]; source: string; confirmedAt: string };
+  salesAssembly?: {
+    scope: string; standard: AssemblyRow[]; source: string; confirmedAt: string;
+    doorLock?: Pick<AssemblyDoorLock, "value" | "current" | "deltaCents">;
+  };
   materialBom?: import("./bom-data").Sheet;
   bomPlan?: import("./bom-data").Plan;
   bomEnabled?: boolean;
@@ -211,6 +223,7 @@ export type AssemblyItem = Omit<PricePart, "note"> & {
 export type AssemblyPreview = {
   ready: boolean;
   message: string;
+  doorLock?: AssemblyDoorLock;
   standard: AssemblyRow[];
   options: AssemblyItem[];
   independent?: string[];
@@ -438,6 +451,7 @@ export type SalesPriceLine = {
     kind?: string;
     cabinetMaterial?: Specs["cabinetMaterial"];
     mountMaterial?: Specs["mountMaterial"];
+    doorLock?: DoorLockChoice;
     unit?: string;
     frontDoor?: string;
     doorHinge?: string;

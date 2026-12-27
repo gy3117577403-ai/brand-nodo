@@ -223,6 +223,8 @@ def specs(fields):
         # Translate only in the engineering packet. Sales keeps its series,
         # single-door direction and pricing identity on the original line.
         result.update(model=sales_mount.model(fields), doorHinge=sales_mount.hinge(fields))
+        if fields.get("doorLock"):
+            result["doorLock"] = fields["doorLock"]
         if fields.get("cabinetMaterial") or fields.get("mountMaterial"):
             result.update(stock.selection(fields))
             sales_mount.apply(result)
