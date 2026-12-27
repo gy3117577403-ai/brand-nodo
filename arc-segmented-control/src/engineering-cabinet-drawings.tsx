@@ -297,7 +297,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
   const signal = useRef<AbortSignal | null>(null);
   const task = project.id;
   const production = tab === "production";
-  const forms = useProductionForms(task + ":" + revision, production);
+  const forms = useProductionForms(task, revision, workspace, production, !draftGeometry && revision > 0);
   const view = !draftGeometry && loadedView?.revision === revision ? loadedView : null;
   useEffect(() => {
     setRequesting(false);
@@ -447,7 +447,8 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
           </div>)}
         </nav>
         <div className="eng-draw-workspace">
-          {production ? <DrawingSurface key={forms.kind} sheet={{ name: forms.title, preview: forms.preview }} local>
+          {production && !forms.preview ? <header className="eng-draw-caption">{forms.caption}</header>
+          : production ? <DrawingSurface key={forms.kind} sheet={{ name: forms.title, preview: forms.preview }} local>
             {forms.caption}
           </DrawingSurface> : current && <DrawingSurface key={current.preview} sheet={current} actions={actions} page={page}>
             <div><h3>{current.name}</h3>

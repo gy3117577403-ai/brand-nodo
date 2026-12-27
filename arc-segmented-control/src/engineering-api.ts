@@ -557,6 +557,9 @@ export const decideCabinetChange = (task: string, change: string, action: "appro
 
 const cabinetRevisionPath = (task: string, revision: number, workspace: boolean) =>
   (workspace ? projectPath(task) + "/previews/" : "/" + encodeURIComponent(task) + "/cabinet/") + revision;
+export const productionForms = (task: string, revision: number, workspace: boolean, body?: object, signal?: AbortSignal) =>
+  request<import("./production-revision").ProductionSnapshot>(
+    cabinetRevisionPath(task, revision, workspace) + "/production", body, signal);
 const takeoffPath = (task: string, revision: number, workspace: boolean) =>
   cabinetRevisionPath(task, revision, workspace) + "/takeoff";
 export const getCabinetTakeoff = (task: string, revision: number, signal: AbortSignal, workspace = false) =>

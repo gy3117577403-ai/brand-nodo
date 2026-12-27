@@ -1,5 +1,6 @@
 import {
-  columns, formPages, formTitles, formTotals, formWidths, pageRows, sheetValue,
+  extraLabels, extraValues, formLayout, formPages, formTitles, formTotals, pageRows, printedQuantity,
+  sheetValue, versioned, versionLabel,
   type Field, type ProductionForm, type ProductionRow,
 } from "./production-data";
 
@@ -81,7 +82,7 @@ export function productionPage(form: ProductionForm, page: number, inputLines?: 
     throw new Error(formTitles[kind] + "合计超出数值范围，请核对数量和单件数据。");
   }
   const pages = formPages(form);
-  const widths = formWidths[kind];
+  const { widths, fields, extra, quantity, summary } = formLayout(kind, versioned(form));
   const rowHeight = spray ? 7.8 : 8.35;
   const headerHeight = spray ? 11 : rowHeight;
   const left = (paperSize.width - widths.reduce((a, b) => a + b, 0)) / 2;
@@ -97,21 +98,25 @@ export function productionPage(form: ProductionForm, page: number, inputLines?: 
   const by = spray ? "M" : cut ? "J" : "H";
   fitText(texts, title, left, top, end(titleEnd) - left, 13.5, 6, true, title);
   fitText(texts, "制单：", x(by), top, end(by) - x(by), 13.5, 3.6, true, "制单");
-  fitText(texts, form.author, end(by), top, xs.at(-1)! - end(by), 13.5, 3.6, false, "制单人");
+  const authorEnd = extra ? x(extra) : xs.at(-1)!;
+  fitText(texts, form.author, end(by), top, authorEnd - end(by), 13.5, 3.6, false, "制单人");
+  if (extra) fitText(texts, versionLabel(form), x(extra), top, end(extra) - x(extra), 13.5, 3.4, true, "工程版本");
   const info = top + 13.5, labels = info + headerHeight, first = labels + headerHeight;
   const bottom = first + pageRows * rowHeight;
   const horizontal = (y: number) => grid.push([left, y, xs.at(-1)!, y]);
   horizontal(info);
   horizontal(labels);
   grid.push([left, info, left, bottom]);
+  const amount = extra ? printedQuantity(form) : plain(total.qty);
+  const separate = summary && amount && total.qty == null;
   const header: [string, string][] = [
     ["A", "订单号"], ["B", form.order], ["C", "柜型"], ["D", form.cabinet],
     ["E", "规格尺寸"], [cut ? "FH" : "FG", form.size],
-    [cut ? "I" : "H", spray ? "合计\n数量" : "合计数量"], [cut ? "J" : "I", plain(total.qty)],
+    [cut ? "I" : "H", spray ? "合计\n数量" : "合计数量"], [quantity, separate ? "按单位" : amount],
   ];
   if (spray) header.push(["J", "合计\n重量"], ["K", decimal(total.kg)],
-    ["L", "合计\n面积"], ["M", decimal(total.area)], ["NO", ""]);
-  if (cut) header.push(["K", ""]);
+    ["L", "合计\n面积"], ["M", decimal(total.area)]);
+  if (summary) header.push([summary, separate ? amount : ""]);
   header.forEach(([span, value], index) => {
     grid.push([end(span), info, end(span), labels]);
     fitText(texts, value, x(span), info, end(span) - x(span), headerHeight,
@@ -123,7 +128,9 @@ export function productionPage(form: ProductionForm, page: number, inputLines?: 
     fitText(texts, "面积(㎡)", x("L"), labels, end("M") - x("L"), 5.5, 3.4, true, "面积");
   }
   for (let i = 0; i <= pageRows; i++) horizontal(first + rowHeight * i);
-  for (const [span, label] of columns[kind]) {
+  const detail: [string, string, Field | number][] = [...fields];
+  Array.from(extra).forEach((span, j) => detail.push([span, extraLabels[j], j]));
+  for (const [span, label] of detail) {
     const mid = spray && ["J", "K", "L", "M"].includes(span);
     grid.push([end(span), labels + (spray && (span === "J" || span === "L") ? 5.5 : 0), end(span), bottom]);
     fitText(texts, label, x(span), labels + (mid ? 5.5 : 0), end(span) - x(span),
@@ -131,8 +138,10 @@ export function productionPage(form: ProductionForm, page: number, inputLines?: 
   }
   for (let i = 0; i < pageRows; i++) {
     const index = page * pageRows + i;
-    for (const [span, label, field] of columns[kind]) {
-      const value = rowText(form.rows[index], field, index);
+    const row = form.rows[index];
+    const extraData = row && extra ? extraValues(row) : [];
+    for (const [span, label, field] of detail) {
+      const value = typeof field === "number" ? String(extraData[field] ?? "") : rowText(row, field, index);
       const em = field === "code" ? 3.35 : spray ? 3.4 : 3.8;
       fitText(texts, value, x(span), first + i * rowHeight, end(span) - x(span), rowHeight, em,
         true, title + "第 " + (inputLines?.[index] ?? index + 1) + " 行" + label);

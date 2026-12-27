@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, FileDown, FileSpreadsheet, FolderOpen, Printer } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileDown, FileSpreadsheet, FolderOpen, Printer, RotateCw } from "lucide-react";
 import { Button } from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { saveDrawingFile } from "./engineering-drawing-file";
 import {
-  blankForm, formKinds, formPages, formTitles, formTotals, type FormKind, type ProductionForm,
+  blankForm, formKinds, formPages, formTitles, formTotals, quantityLabel, versionLabel, type FormKind, type ProductionForm,
 } from "./production-data";
-import { sheetForEdit, type LocalBook, type Workbook } from "./production-edit";
+import { planned, sheetForEdit, type LocalBook, type Workbook } from "./production-edit";
 import { ProductionEditor } from "./production-editor";
+import { ReviewButton, RevisionActions, useProductionRevision } from "./production-revision";
 import { decimal, pageSvg, productionPage } from "./production-paper";
 import logo from "./production-logo.png?inline";
 import "./engineering-production.css";
@@ -39,8 +40,8 @@ async function readForms(files: File[]) {
     const sheets = await readProductionExcel(await file.arrayBuffer());
     for (const sheet of sheets) {
       if (forms[sheet.kind]) throw new Error("重复选择了" + formTitles[sheet.kind] + "，请每种只选一张。");
-      const id = JSON.stringify([sheet.order, sheet.cabinet, sheet.size]);
-      if (key && key !== id) throw new Error("订单号、柜型或规格尺寸不一致，请选择同一订单的清单。");
+      const id = JSON.stringify([sheet.order, sheet.cabinet, sheet.size, sheet.revision, sheet.units]);
+      if (key && key !== id) throw new Error("订单号、柜型、规格尺寸、修订或台数不一致，请选择同一订单同版的清单。");
       key = id;
       pages(sheet); // Reject any unprintable value before replacing a previously loaded order.
       forms[sheet.kind] = sheet;
@@ -80,8 +81,11 @@ async function printForms(forms: ProductionForm[], title: string) {
   }
 }
 
-// A local worksheet is never assigned to the selected engineering revision or uploaded to the server.
-export function useProductionForms(context: string, visible: boolean) {
+export function useProductionForms(task: string, revision: number, workspace: boolean, visible: boolean, archived: boolean) {
+  const [temporary, setTemporary] = useState(false);
+  const linked = archived && !temporary;
+  const project = useProductionRevision(task, revision, workspace, visible && linked);
+  const { context, snapshot } = project;
   const [kind, setKind] = useState<FormKind>("spray");
   const [source, setSource] = useState<Sources>();
   const [blank, setBlank] = useState(false);
@@ -94,6 +98,7 @@ export function useProductionForms(context: string, visible: boolean) {
   const generation = useRef(0);
   useEffect(() => {
     setSource(undefined);
+    setTemporary(false);
     setIndex(0);
     setBlank(false);
     setScope("one");
@@ -104,16 +109,28 @@ export function useProductionForms(context: string, visible: boolean) {
   }, [context]);
 
   const local = source?.context === context ? source : undefined;
-  const imported = !blank && !!local?.imported;
-  const active = imported ? local.imported : local?.manual;
+  const imported = !linked && !blank && !!local?.imported;
+  const active: LocalBook | undefined = linked ? snapshot && { book: snapshot.book, edited: [] }
+    : imported ? local.imported : local?.manual;
   const fromBook = active?.book;
   const form = useMemo(() => fromBook?.[kind] ?? blankForm(kind), [fromBook, kind]);
   const count = formPages(form);
   const page = Math.min(index, count - 1);
-  const preview = useMemo(() => visible ? "data:image/svg+xml;charset=utf-8," +
-    encodeURIComponent(pageSvg(productionPage(form, page), logo)) : "", [visible, form, page]);
+  const ready = !linked || !!snapshot;
+  const blocked = !!busy || project.writing;
+  const { preview, printError } = useMemo(() => {
+    if (!visible || !ready) return { preview: "" };
+    try {
+      return { preview: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(pageSvg(productionPage(form, page), logo)) };
+    } catch (e) {
+      return { preview: "", printError: e instanceof Error ? e.message : "清单内容超出纸面，请编辑后重试。" };
+    }
+  }, [visible, form, page, ready]);
   const complete = !fromBook || formKinds.every(k => fromBook[k]);
   const all = scope === "all" && complete;
+  const invalid = linked && snapshot && (all ? formKinds : [kind]).find(k => snapshot.book[k].rows.some(row =>
+    row.reuse && planned(row.per, snapshot.units, row.reuse) == null));
+  const canOutput = !blocked && !invalid && !(linked && snapshot?.stale && snapshot.editable);
   const totals = formTotals(form);
 
   function choose(next: FormKind) {
@@ -145,13 +162,20 @@ export function useProductionForms(context: string, visible: boolean) {
       if (!current()) return "";
       if (local?.imported?.edited.length && !window.confirm("重新读取会替换本页已编辑的导入清单。继续读取吗？")) return "";
       setSource({ ...local, context, imported: { book, edited: [], fromExcel: formKinds.filter(k => book[k]) } });
+      setTemporary(true);
       setBlank(false);
       setScope("one");
       choose(book[kind] ? kind : formKinds.find(k => book[k])!);
       return "已读取 " + Object.keys(book).length + " 张清单";
     });
   }
-  function apply(next: LocalBook) {
+  async function apply(next: LocalBook) {
+    if (linked) {
+      await project.write("save", next.book[kind]!);
+      setError("");
+      setStatus("");
+      return;
+    }
     setSource({ ...local, context, [imported ? "imported" : "manual"]: next });
     setIndex(Math.min(page, formPages(next.book[kind]!) - 1));
     setError("");
@@ -159,8 +183,9 @@ export function useProductionForms(context: string, visible: boolean) {
   }
   function output(type: "PDF" | "Excel" | "打印") {
     const forms = all ? formKinds.map(k => fromBook?.[k] ?? blankForm(k)) : [form];
-    const title = (all ? "生产清单" : formTitles[kind]) + "-" +
-      (form.order || (fromBook && fromBook[kind] ? "本地清单" : "空白模板"));
+    const title = (all ? "生产清单" : formTitles[kind]) + "-" + (linked ?
+      [form.order, form.cabinet, form.size, versionLabel(form).split(" · ")[0]].filter(Boolean).join("-") :
+      form.order || (fromBook && fromBook[kind] ? "本地清单" : "空白模板"));
     const name = title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_").slice(0, 120);
     void perform(type === "打印" ? "正在准备打印…" : "正在生成 " + type + "…", async current => {
       if (type === "打印") {
@@ -178,10 +203,11 @@ export function useProductionForms(context: string, visible: boolean) {
     });
   }
 
-  const origin = active?.fromExcel?.includes(kind) ? "Excel 导入" : fromBook?.[kind] ? "手填清单" : "空白模板";
-  const summary = ["A4 横向", origin];
+  const origin = linked ? "本版三维与 BOM" : active?.fromExcel?.includes(kind) ? "Excel 导入" : fromBook?.[kind] ? "手填清单" : "空白模板";
+  const summary = linked ? snapshot ? [versionLabel(form), snapshot.version ? "已保存 · 第 " + snapshot.version + " 次" : "本版自动生成"]
+    : [] : ["A4 横向", origin];
   if (active?.edited.includes(kind)) summary.push("本页已编辑");
-  if (totals.qty != null) summary.push(totals.qty + " 件");
+  if (quantityLabel(form)) summary.push(quantityLabel(form));
   if (totals.area != null) summary.push(decimal(totals.area) + " ㎡");
   if (kind === "spray" && form.rows.length && form.rows.some(row => !row.unitKg)) summary.push("重量待核");
 
@@ -198,26 +224,39 @@ export function useProductionForms(context: string, visible: boolean) {
       </div>,
     toolbar: <div className="eng-production-actions" role="group" aria-label="清单导出及打印">
       {complete && <SegmentedControl options={scopeOptions} value={scope} onValueChange={setScope} label="清单范围" />}
-      <Button type="button" size="sm" variant="secondary" disabled={!!busy} onClick={() => output("Excel")}>
+      <Button type="button" size="sm" variant="secondary" disabled={!canOutput || !preview} onClick={() => output("Excel")}>
         <FileSpreadsheet size={14} aria-hidden="true" />导出 Excel
       </Button>
-      <Button type="button" size="sm" variant="secondary" disabled={!!busy} onClick={() => output("PDF")}>
+      <Button type="button" size="sm" variant="secondary" disabled={!canOutput || !preview} onClick={() => output("PDF")}>
         <FileDown size={14} aria-hidden="true" />导出 PDF
       </Button>
-      <Button type="button" size="sm" className="eng-primary-action" disabled={!!busy} onClick={() => output("打印")}>
+      <Button type="button" size="sm" className="eng-primary-action" disabled={!canOutput || !preview} onClick={() => output("打印")}>
         <Printer size={14} aria-hidden="true" />{all ? "合并打印" : "打印"}
       </Button>
     </div>,
     caption: <>
       <div><h3>{formTitles[kind]}</h3><p>{summary.join(" · ")}</p></div>
-      <small role="status" className="eng-production-status">{busy || status}</small>
+      <small role="status" className="eng-production-status">{busy || (project.writing ? "正在处理清单…" :
+        linked && !snapshot && !project.error ? "正在读取同版三维与 BOM…" : status)}</small>
       <div className="eng-production-actions">
         {count > 1 && <>
           <Button type="button" size="sm" variant="ghost" aria-label="上一页清单" disabled={!page} onClick={() => setIndex(page - 1)}><ChevronLeft size={14}/></Button>
           <small>{page + 1} / {count}</small>
           <Button type="button" size="sm" variant="ghost" aria-label="下一页清单" disabled={page + 1 >= count} onClick={() => setIndex(page + 1)}><ChevronRight size={14}/></Button>
         </>}
-        {local?.imported && <Button type="button" size="sm" variant="ghost" disabled={!!busy}
+        {linked && snapshot && <ReviewButton snapshot={snapshot} kind={kind} />}
+        {archived && <Button type="button" size="sm" variant="ghost" disabled={blocked}
+          title={linked ? "手填或导入 Excel，仅在当前页面使用" : "返回本版三维与 BOM 生成的清单"}
+          onClick={() => { setTemporary(linked); choose(kind); setScope("one"); }}>
+          {linked ? "临时表" : "返回工程清单"}
+        </Button>}
+        {linked && <Button type="button" size="sm" variant="ghost" disabled={blocked}
+          aria-label="重新载入清单" title="重新载入已保存的清单" onClick={() => { project.reload(); choose(kind); }}>
+          <RotateCw size={14} aria-hidden="true" />
+        </Button>}
+        {linked && snapshot && <RevisionActions key={context + ":" + snapshot.version}
+          snapshot={snapshot} disabled={blocked} write={project.write} />}
+        {!linked && local?.imported && <Button type="button" size="sm" variant="ghost" disabled={!!busy}
           onClick={() => { setBlank(!blank); choose(kind); setScope("one"); }}>
           {blank ? (local.imported.edited.length ? "返回导入清单" : "返回原表") : (local.manual ? "手填清单" : "查看空表")}
         </Button>}
@@ -227,14 +266,18 @@ export function useProductionForms(context: string, visible: boolean) {
             event.currentTarget.value = "";
             read(files);
           }} />
-        <Button type="button" size="sm" variant="secondary" disabled={!!busy}
+        {!linked && <Button type="button" size="sm" variant="secondary" disabled={!!busy}
           title="可同时选择同一订单的三份原表，仅在当前页面读取" onClick={() => input.current?.click()}>
           <FolderOpen size={14} aria-hidden="true" />读取 Excel
-        </Button>
-        <ProductionEditor key={context} form={sheetForEdit(fromBook, kind)} page={page}
-          source={active} origin={origin} disabled={!!busy} onApply={apply} />
+        </Button>}
+        {ready && (!linked || snapshot?.editable) && <ProductionEditor key={context + ":" + linked}
+          form={sheetForEdit(fromBook, kind)} page={page} automatic={linked ? snapshot?.automatic[kind] : undefined}
+          source={active} origin={origin} disabled={blocked || !!(linked && snapshot?.stale)} onApply={apply} />}
       </div>
-      {error && <p role="alert" className="eng-production-error">{error}</p>}
+      {linked && snapshot?.stale && <p className="eng-production-error">本版归档已有变化，当前显示上次保存的清单。{snapshot.editable && "请重新生成并核对差异。"}</p>}
+      {invalid && <p className="eng-production-error">{formTitles[invalid]}利旧量超出理论量，请编辑核对后再导出或打印。</p>}
+      {(error || printError || (linked && project.error)) &&
+        <p role="alert" className="eng-production-error">{error || printError || project.error}</p>}
     </>,
   };
 }
