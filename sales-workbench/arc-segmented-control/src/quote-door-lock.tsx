@@ -15,7 +15,7 @@ const notes: Record<DoorLockChoice, string> = {
 };
 
 function difference(lock: AssemblyDoorLock) {
-  if (lock.value === "stock") return "随规格";
+  if (lock.value === "stock") return "";
   if (lock.deltaCents == null) return "待补价";
   if (!lock.deltaCents) return "无差价";
   return (lock.deltaCents > 0 ? "+" : "−") + (Math.abs(lock.deltaCents) / 100).toFixed(2) + " 元/台";
@@ -38,6 +38,7 @@ export function QuoteDoorLock({ context, revision, fields, lock, invalid, disabl
   const [error, setError] = useState("");
   const available = lock.options.some(option => option.value !== lock.value);
   const Icon = lock.value === "none" ? LockKeyholeOpen : LockKeyhole;
+  const delta = difference(lock);
 
   useEffect(() => () => request.current?.abort(), [quote, line, revision, lock]);
   useEffect(() => {
@@ -97,7 +98,7 @@ export function QuoteDoorLock({ context, revision, fields, lock, invalid, disabl
   }
 
   return <div className="assembly-door-lock">
-    <span><Icon size={15} aria-hidden />{lock.current} <small>{difference(lock)}</small></span>
+    <span><Icon size={15} aria-hidden />{lock.current}{delta && <small>{delta}</small>}</span>
     <Button type="button" ref={trigger} variant="ghost" size="sm" disabled={disabled || !available}
       aria-haspopup="dialog" aria-keyshortcuts="L" aria-label="换锁" title={available ? "更换标配门锁 (L)" : lock.reason}
       onClick={() => setOpen(true)}>换锁 <kbd>L</kbd></Button>

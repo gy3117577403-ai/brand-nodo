@@ -298,7 +298,14 @@ async function run() {
     await amounts(hinge, 6, 12);
     assert.match(await assembly.innerText(), /标配 3 项/);
     assert.match(await assembly.innerText(), /选配 0 项/);
+    const checkLabels = async () => {
+      assert.doesNotMatch(await assembly.innerText(), /已含，不重复计价|只按选配用量另计|尚未添加选配|随规格/);
+      assert.equal(await assembly.locator(".assembly-heading small, .assembly-standard [aria-expanded] small").count(), 0);
+    };
+    await checkLabels();
+    assert.equal(await assembly.locator(".assembly-door-lock > span small, .assembly-selected .assembly-hint").count(), 0);
     if (doorLocks) {
+      await shot("standard-compact", assembly);
       await checkDoorLocks();
       assert.deepEqual(errors, []);
       console.log("PASS AE door lock selection, persisted standards, history, pricing, door and product changes");
@@ -334,6 +341,8 @@ async function run() {
     await button(picker, "加入选配").click();
     await picker.waitFor({ state: "hidden" });
     await amounts(selected, 1, 2);
+    await checkLabels();
+    await shot("selected-compact", assembly);
     await add.click();
     await candidate.waitFor();
     assert(await candidate.isDisabled());
@@ -391,6 +400,12 @@ async function run() {
         assert.deepEqual(locks(preview.standard), expected);
         await menu.waitFor({ state: "hidden" });
         await trigger.waitFor();
+        await checkLabels();
+        const difference = assembly.locator(".assembly-door-lock > span small");
+        if (value === "stock") assert.equal(await difference.count(), 0);
+        if (preview.doorLock.deltaCents) {
+          assert.match(await difference.innerText(), /[+−]\d+\.\d{2} 元\/台/);
+        }
         await shot("door-lock-" + value, assembly);
       }
       async function confirmLock(value, expected, total) {
@@ -444,6 +459,9 @@ async function run() {
       await changeLock("MS813-pair", pair);
       await door("右单门");
       await amounts(hinge, 3, 6);
+      assert(await add.isDisabled());
+      assert.equal(await add.getAttribute("title"), "当前配置暂无已适配的选配件");
+      assert.equal(await assembly.locator(".assembly-selected .assembly-hint").count(), 0);
       await changeLock("MS813", [["9202", 1, 2]]);
       const restored = waitPreview("stock");
       await door("双开门");
@@ -596,6 +614,8 @@ async function run() {
     await amounts(hinge, 6, 12);
     await amounts(selected, 2, 4);
     assert(await assembly.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await checkLabels();
+    await shot("mobile-compact", assembly);
     await add.click();
     await candidate.waitFor();
     assert(await picker.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth));

@@ -291,6 +291,7 @@ export function QuoteAssembly(props: Props) {
     <div className="price-material-heading">
       <h3>附件</h3>
       {onChange && <Button ref={entry} size="sm" variant="ghost" type="button" disabled={!canPick}
+        title={data?.ready && !options.length ? "当前配置暂无已适配的选配件" : undefined}
         onClick={() => { returnTo.current = entry.current; setChoice({}); }}><Plus size={14} aria-hidden />添加附件</Button>}
     </div>
     {!onChange && !snapshot && <p className="assembly-hint">历史选型未记录标配明细。</p>}
@@ -301,7 +302,7 @@ export function QuoteAssembly(props: Props) {
       <p role="alert">{error}</p><Button type="button" size="sm" variant="ghost" onClick={retry}>重试匹配</Button>
     </div>}
     {(snapshot || data?.ready) && <div className="assembly-standard"><Accordion defaultOpen={standards.length > 4 ? -1 : 0} items={[{
-      title: <span>标配 {standards.length} 项 <small>{snapshot ? "确认时的标配" : "已含，不重复计价"}</small></span>,
+      title: <span>标配 {standards.length} 项{snapshot && <small>确认时的标配</small>}</span>,
       content: standards.length ? <>
         <div className="assembly-row-labels">每台　/　整单</div>
         <ul aria-label="标配清单">{standards.map(item => <li key={item.id}>
@@ -320,9 +321,9 @@ export function QuoteAssembly(props: Props) {
     {snapshot?.doorLock && <small>门锁 · {snapshot.doorLock.current}</small>}
     {(selected.length > 0 || data?.ready) && <div className="assembly-selected">
       <div className="assembly-heading">
-        <strong>选配 {selected.length} 项</strong><small>只按选配用量另计</small>
+        <strong>选配 {selected.length} 项</strong>
       </div>
-      {selected.length ? <>
+      {selected.length > 0 && <>
         <div className="assembly-row-labels">每台　/　整单</div>
         <ul aria-label="选配清单">{selected.map(part => {
           const reason = invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : "");
@@ -338,7 +339,7 @@ export function QuoteAssembly(props: Props) {
             {reason && <small role="alert">待处理 · {reason}</small>}
           </li>;
         })}</ul>
-      </> : <p className="assembly-hint">{options.length ? "尚未添加选配。" : message || "当前配置暂无已适配的选配件。"}</p>}
+      </>}
     </div>}
     {(onStandalone || onOtherStandalone) && <div className="assembly-independent">
       <Button type="button" size="sm" variant="ghost"
