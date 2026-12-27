@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const home = vm.createContext({
   URL, URLSearchParams,
-  getSalesQuoteFlow: () => ({ current: 2, completed: 2, steps: ["选型", "核算", "批准", "发出"] }),
+  getSalesQuoteFlow: () => ({ current: 2, completed: 2, steps: ["选型配置", "核算", "批准", "发出"] }),
   location: { href: "http://127.0.0.1/" },
   salesRecordUrl: (quote, line, follow) => new URL("?quote=" + quote.id + (line ? "&line=" + line : "") + (follow ? "#customer-followup" : ""), "http://127.0.0.1/"),
   workspaceDestination: entries => "http://127.0.0.1/?" + new URLSearchParams(entries),

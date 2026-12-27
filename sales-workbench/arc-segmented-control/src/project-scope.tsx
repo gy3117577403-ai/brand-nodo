@@ -31,6 +31,7 @@ export { mountDocumentTemplates } from "./document-templates";
 export { mountQuoteIntake } from "./quote-intake";
 export { mountCustomerDirectory } from "./customer-directory";
 export { mountPriceLibrary } from "./price-library";
+export { legacyCostKey } from "./quote-project-cost";
 export { mountQuoteSelection, quoteCostLabels, quoteCostMetrics } from "./quote-selection";
 export { attachDraftImageNavigation } from "./drawing-navigation";
 export { mountDraftDrawingPreview } from "./draft-drawing-preview";

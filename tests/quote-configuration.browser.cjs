@@ -60,7 +60,7 @@ module.exports = async function startQuoteFromSelection(page) {
   assert.equal(await rail.count(), 0);
   assert.equal(await page.locator("#quote-project-freight").inputValue(), "100");
   assert.equal(await page.locator(".quote-line-rate").first().inputValue(), "0.9");
-  await progress.getByRole("button", { name: "选型", exact: true }).click();
+  await progress.getByRole("button", { name: "选型配置", exact: true }).click();
   await page.getByRole("button", { name: "添加附件", exact: true }).waitFor();
   await page.locator(".sel-save-actions").getByRole("button", { name: "保存并计算", exact: true }).waitFor();
 };

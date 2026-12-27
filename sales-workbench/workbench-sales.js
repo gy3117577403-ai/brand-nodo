@@ -6,7 +6,7 @@ const approvedQuoteExample = {
   drawing: { file: "AE-202-B1.pdf", revision: "B1" }, updated: "2026-12-03T10:42:00"
 };
 
-const salesQuoteSteps = ["选型", "调价", "报价单", "审核", "报价中", "合同", "订单"];
+const salesQuoteSteps = ["选型配置", "调价", "报价单", "审核", "报价中", "合同", "订单"];
 const salesDayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
 
 function isEmptySalesDraft(quote) {
@@ -2061,13 +2061,14 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   }
 
   function renderAuditCosts(list, sheet) {
-    const { quoteCostLabels, quoteCostMetrics } = window.WorkbenchArcScope;
+    const { quoteCostLabels, quoteCostMetrics, legacyCostKey } = window.WorkbenchArcScope;
     const money = amount => Number.isFinite(amount) ? formatAmount(amount) : "—";
     for (const title of quoteCostLabels) {
-      const cost = sheet.costSummary?.[title];
+      const key = legacyCostKey(title);
+      const cost = sheet.costSummary?.[title] ?? sheet.costSummary?.[key];
       const cell = auditEntry(list, title, Number.isFinite(cost) ? money(cost) : "未核算");
       if (title === "成本总价") cell.parentElement.className = "audit-cost-total";
-      const items = sheet.costs?.filter(item => (item.category === "附件成本" ? "自制件成本" : item.category) === title);
+      const items = sheet.costs?.filter(item => item.category === title || item.category === key);
       if (!items?.length) continue;
       const details = document.createElement("details");
       const summary = document.createElement("summary");
@@ -2522,7 +2523,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     renderOutputAvailability();
     recordBody.scrollTop = outputScrollTop;
     const focus = viewingPriorReview ? outputPreviousReview : outputGenerate.hidden
-      ? recordContent.querySelector(".quote-pricing-actions .quote-primary-action") : outputGenerate;
+      ? recordContent.querySelector(".quote-generate-actions button:enabled") ?? recordContent.querySelector(".quote-pricing-actions .quote-primary-action") : outputGenerate;
     focus?.focus({ preventScroll: true });
   }
   outputBack?.addEventListener("click", returnToQuoteDetails);

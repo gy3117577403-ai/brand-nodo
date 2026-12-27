@@ -222,8 +222,8 @@
   font-weight: 600;
 }
 .quote-factor-value { display: inline-grid; justify-items: center; gap: 2px; }
-.quote-terms { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; }
-.quote-terms, .quote-factor-value small { color: var(--secondary); font: var(--sales-note-type); }
+#sales-record .quote-generate-actions { display: flex; justify-content: flex-end; margin: 0 var(--page-gutter, 16px) 24px; }
+.quote-factor-value small { color: var(--secondary); font: var(--sales-note-type); }
 #sales-output-audit td small {
   color: var(--text);
   font-size: var(--workspace-control-size);
