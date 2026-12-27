@@ -1,4 +1,4 @@
-import { projectCategories, projectCost, margin, type ProjectAudit } from "./quote-project-cost";
+import { projectCategories, projectCost, margin, type MaterialEstimate, type ProjectAudit } from "./quote-project-cost";
 import { Fragment, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
@@ -63,6 +63,8 @@ export interface QuoteAccessory {
 interface Props {
   salesDetail?: {
     audit?: Record<string, ProjectAudit>;
+    materials?: Record<string, MaterialEstimate>;
+    onMaterial?: (lineId: string) => void;
     stale?: boolean;
     costStatus?: string;
     freightPending?: boolean;
@@ -186,10 +188,13 @@ function groupByProduct<T extends { id: string; lineId?: string }>(lines: QuoteD
 
 function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total, freight = 0, productFreightCents = {} }: Props) {
   const [expanded, setExpanded] = useState<string>();
-  const data = projectCost(lines, costs, salesDetail?.audit ?? {}, productFreightCents, total);
+  const data = projectCost(lines, costs, salesDetail?.audit ?? {}, productFreightCents, total, salesDetail?.materials);
   if (!lines.length) return <p className="quote-detail-empty">暂无产品</p>;
   if (salesDetail?.stale) return <p role="status">报价数据已变更，请更新报价后再核对整单成本。</p>;
   const money = (n?: number) => n === undefined ? "—" : formatAmount(n / 100);
+  const materialAmount = (amount: number, trial: boolean, partial: boolean) =>
+    (trial ? "试算" : "") + (partial ? "小计" : "") + (trial || partial ? " " : "") + money(amount);
+  const onMaterial = salesDetail?.onMaterial;
   const shipping = data.rows.reduce((sum, row) => sum + row.shipping, Math.round(freight * 100));
   const quantity = [...data.quantities].map(([unit, qty]) => qty + " " + unit).join("、");
   const columns = ["序号", "产品名称", "规格型号", "数量", "报价运费", "报价总价", "成本单价", "成本总价",
@@ -214,8 +219,17 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
     <div className="quote-detail-scroll" role="region" aria-label="整单成本表格" tabIndex={0}>
       <table className="quote-detail-table quote-project-cost" data-workbench-table-off="">
         <thead><tr>{columns.map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
-        <tbody>{data.rows.map(({ line, qty, items, parts, unit, amounts, cost, grossCost, revenue, shipping, conflict, knownParts }, index) => {
+        <tbody>{data.rows.map(({ line, qty, items, parts, material, unit, amounts, cost, grossCost, revenue, shipping, conflict, knownParts }, index) => {
           const open = expanded === line.id;
+          const materialCell = (details: boolean) => {
+            const amount = amounts.get("材料成本");
+            if (!material) return money(amount);
+            const label = amount === undefined ? (onMaterial ? "查价" : "—")
+              : materialAmount(amount, material.trial, !material.complete);
+            const text = (details ? "材料成本 " : "") + label;
+            return onMaterial ? <button type="button" aria-label={line.name + "材料成本 " + label}
+              title="查看材料价格和公式" onClick={() => onMaterial(line.id)}>{text}</button> : text;
+          };
           return <Fragment key={line.id}><tr>
             <td>{line.number ?? index + 1}</td>
             <td>{line.name} <button type="button" aria-expanded={open} aria-label={line.name + "成本明细"}
@@ -224,18 +238,20 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
             <td>{money(shipping)}</td><td>{money(revenue)}</td><td>{unit === undefined ? "未核算" : money(unit)}</td>
             <td>{conflict ? "待核对" : cost === undefined ? "待完善" : money(cost)}</td>
             <td>{margin(revenue, grossCost)}</td><td>{margin(revenue, cost)}</td>
-            {projectCategories.map(name => <td key={name}>{name === "附件成本" && knownParts !== undefined
+            {projectCategories.map(name => <td key={name}>{name === "材料成本" ? materialCell(false)
+              : name === "附件成本" && knownParts !== undefined
               ? "已知 " + money(knownParts) : money(amounts.get(name))}</td>)}
           </tr>
           {open && <tr className="quote-cost-expanded"><td colSpan={columns.length}>
             <div><strong>{line.name} · 单件成本明细</strong>
-              {cost === undefined && <p>{conflict ? "成本单价与保存的总价不一致，请核对原单。" :
+              {material && materialCell(true)}
+              {!material && cost === undefined && <p>{conflict ? "成本单价与保存的总价不一致，请核对原单。" :
                 "本项缺少完整成本，已知的附件费用仅供核对，未用销售价补算。"}</p>}
               {items.length ? details(items) : parts.length ? details(parts.map(part => ({
                 ...part, category: "附件成本", amount: part.costCents == null ? undefined : part.costCents / 100,
                 formula: part.trial?.formula, unit: part.trial ? "根" : undefined, unitPrice: part.trial?.unitPrice,
                 note: part.trial ? "按尺寸试算 · 每台 " + part.trial.usage + " 根" : part.costCents == null ? "待完善" : "已含每台用量",
-              }))) : <p>{salesDetail?.audit?.[line.id]?.standalone ? "独立附件成本 " + money(unit) : "本版未记录成本分项。"}</p>}
+              }))) : !material && <p>{salesDetail?.audit?.[line.id]?.standalone ? "独立附件成本 " + money(unit) : "本版未记录成本分项。"}</p>}
             </div>
           </td></tr>}
           </Fragment>;
@@ -243,7 +259,11 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
         <tfoot><tr><th scope="row" colSpan={3}>整单汇总</th><td>{quantity || "—"}</td>
           <td>{money(shipping)}</td><td>{money(data.revenue)}</td><td>—</td><td>{money(data.cost)}</td>
           <td>{margin(data.revenue, data.grossCost)}</td><td>{margin(data.revenue, data.cost)}</td>
-          {data.totals.map((value, i) => <td key={i}>{money(value)}</td>)}
+          {data.totals.map((value, i) => {
+            const amount = value ?? data.knownMaterials;
+            return <td key={i}>{projectCategories[i] === "材料成本" && amount !== undefined
+              ? materialAmount(amount, data.materialTrial, value === undefined) : money(value)}</td>;
+          })}
         </tr></tfoot>
       </table>
     </div>

@@ -2064,7 +2064,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const money = amount => Number.isFinite(amount) ? formatAmount(amount) : "—";
     const rows = window.WorkbenchArcScope.quoteCostRows(sheet.costSummary, sheet.costs);
     for (const { label, amount, details: items } of rows) {
-      const cell = auditEntry(list, label, amount === undefined ? "未核算" : money(amount));
+      const estimate = label === "材料成本" && amount === undefined && !items?.length && sheet.materialCheck;
+      const cell = auditEntry(list, label, estimate
+        ? (estimate.trial ? "试算" : "") + (estimate.partial ? "小计" : "") + " " + money(estimate.amount)
+        : amount === undefined ? "未核算" : money(amount));
       if (!items?.length) continue;
       const details = document.createElement("details");
       const summary = document.createElement("summary");

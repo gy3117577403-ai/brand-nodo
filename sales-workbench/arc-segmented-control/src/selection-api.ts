@@ -232,6 +232,25 @@ export type AssemblyPreview = {
 };
 export const previewQuoteAssembly = (quote: string, line: string, revision: number, fields: Specs, signal: AbortSignal) =>
   request<AssemblyPreview>("/quotes/" + quote + "/lines/" + line + "/assembly-preview", "POST", { revision, fields }, signal);
+export interface MaterialCostRow {
+  key: string; id?: string; name: string; code?: string; quantity: number; unit: string;
+  grade: string; assumed?: boolean; length?: number; width?: number; thickness?: number;
+  density?: number; unitPrice?: number; weight: number | null; amount: number | null;
+  issue?: string; reference: boolean; source: string; materialSource?: string;
+  priceSource?: string; priceRevision?: number; formula?: string; weightFormula?: string;
+}
+export interface MaterialBreakdown {
+  plates: MaterialCostRow[]; parts: MaterialCostRow[];
+  plateSubtotal: number | null; partSubtotal: number | null; subtotal: number | null; total: number | null;
+  complete: boolean; trial: boolean; source: string; grade: string | null; lossPercent: number;
+  model?: string; size?: string; quantity: number; unit: string;
+}
+export type MaterialOrigin = { key: string; revision: number; fields?: Specs };
+export const previewMaterialCost = (quote: string, line: string, revision: number, fields: Specs | undefined,
+  grade: string, signal: AbortSignal, origin?: MaterialOrigin) =>
+  request<MaterialBreakdown | {pending: true}>("/quotes/" + quote + "/lines/" + line + "/material-preview",
+    "POST", { revision, fields, grade, origin }, signal);
+
 async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   let res: Response;
   const headers: Record<string, string> = {};

@@ -81,9 +81,8 @@ def confirmed_mass(kg, source):
             and type(kg) in (float, int) and 0 < kg < float("inf"))
 
 
-def native_measure(part):
-    """Use the actual solid after machining, in mm³. No finish or stock allowance."""
-    mat = part.get("material") or {}
+def material_density(mat):
+    """Engineering stock density in g/cm³, shared by net mass and developed blanks."""
     grade = (mat.get("grade") or "").upper().replace(" ", "")
     rho = {"cold_rolled": 7.85, "galvanized": 7.85}.get(mat.get("category"))
     if mat.get("category") == "stainless":
@@ -91,6 +90,12 @@ def native_measure(part):
             rho = 7.93
         elif grade in {"316", "316L", "SUS316", "SUS316L", "AISI316", "AISI316L", "06CR17NI12MO2"}:
             rho = 7.98
+    return rho
+
+
+def native_measure(part):
+    """Use the actual solid after machining, in mm³. No finish or stock allowance."""
+    rho = material_density(part.get("material") or {})
     volume = part.get("volume")
     fields = {}
     if part.get("size") and all(math.isfinite(v) and v > 0 for v in part["size"]):

@@ -64,6 +64,7 @@ import quote_bom
 import material_standards
 import quick_quote
 import sales_assembly
+import sales_material
 import sales_door_lock
 import sales_lock_prices
 import sales_mount
@@ -2069,6 +2070,42 @@ def _assembly_previews(db, qid, lid, revision, options, root, covers):
                                             scope=urlencode(scope), assembly=True)
         if links["meshUrl"] or links["imageUrl"]:
             item.update(links, modelCode=meta.get("modelCode", ""), customModel=bool(meta.get("customModel")))
+
+
+def preview_material_cost(db, qid, lid, data, *, cad_root):
+    """Read-only per-product preview. Neither a commercial price nor a saved costing."""
+    doc = documents(db, qid)
+    quote_customers.guard_submission(db, COMPANY, doc)
+    require_review_editable(doc.get("review"))
+    line = next((item for item in doc["lines"] if item["key"] == lid), None)
+    need(line, "未找到报价明细。", 404)
+    need(type(data.get("revision")) is int and line["revision"] == data["revision"],
+         "产品已更新，请重新载入后核对材料成本。", 409)
+    need(not doc["hasOfficialVersion"], "正式报价不按当前价格重算。", 409)
+    supplied = data.get("fields")
+    if supplied is None:
+        fields = line["fields"]
+    else:
+        need(line["status"] != "submitted" and not line.get("receipt"), "已交接的产品只能按原选型核对。", 409)
+        need(isinstance(supplied, dict), "请核对选型参数。")
+        fields = selection_fields(db, qid, line, supplied, bind=False)
+    source = None
+    if fields["kind"] == "accessory":
+        key = line["fields"].get("accessorySource")
+        cabinet = next((item for item in doc["lines"] if item["key"] == key), None)
+        link = data.get("origin")
+        need(cabinet and sales_ae(cabinet["fields"]) and fields.get("accessorySource") == key and
+             fields.get("catalogParts") == line["fields"].get("catalogParts"),
+             "独立附件需从已适配的 AE 柜体选取。", 409)
+        need(isinstance(link, dict) and link.get("key") == key and type(link.get("revision")) is int
+             and link["revision"] == cabinet["revision"], "配套柜体已更新，请重新载入后核对。", 409)
+        source = cabinet["fields"]
+        if link.get("fields") is not None:
+            need(cabinet["status"] != "submitted" and not cabinet.get("receipt"),
+                 "已交接的柜体只能按原选型核对。", 409)
+            source = selection_fields(db, qid, cabinet, link["fields"], bind=False)
+        sales_assembly.dimensions(source)
+    return sales_material.preview(db, COMPANY, qid, line, fields, data.get("grade"), cad_root, source=source)
 
 
 def preview_assembly(db, qid, lid, data, *, root=None, covers=None):
@@ -4648,7 +4685,8 @@ class Handler(BaseHTTPRequestHandler):
                         remark_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "remark-preview" and self.command == "POST"
                         bom_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "bom-preview" and self.command == "POST"
                         assembly_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "assembly-preview" and self.command == "POST"
-                        if sales_pricing or remark_preview or bom_preview or assembly_preview:
+                        material_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "material-preview" and self.command == "POST"
+                        if sales_pricing or remark_preview or bom_preview or assembly_preview or material_preview:
                             db.execute("BEGIN")
                         elif not calculating:
                             db.execute("BEGIN IMMEDIATE")
@@ -4662,6 +4700,11 @@ class Handler(BaseHTTPRequestHandler):
                         elif sales_pricing:
                             # Pricing results already contain the sales totals, without selection fields.
                             return self.reply(200, encoded(calculate_sales_price(db, uid(rest[0]), data)).encode())
+                        elif material_preview:
+                            root = engineering_drawings.legacy_root(getattr(self.server, "cad_exchange", None),
+                                                                   getattr(self.server, "cad_drawing_root", None))
+                            result = preview_material_cost(db, uid(rest[0]), uid(rest[2]), data, cad_root=root)
+                            return self.reply(200, encoded(result).encode())
                         elif bom_preview:
                             return self.reply(200, encoded(preview_bom(db, uid(rest[0]), uid(rest[2]), data)).encode())
                         elif assembly_preview:

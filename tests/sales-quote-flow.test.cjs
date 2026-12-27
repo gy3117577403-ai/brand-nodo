@@ -101,6 +101,65 @@ test("缺少柜体、分项或数量时保留已知费用，不用销售价代�
   assert.equal(projectCost([{ id: "a", quantity: 2, costUnit: 3, costTotal: 5 }], [], {}, {}).cost, undefined);
 });
 
+test("材料试算按台汇总，旧绑线条试算和自制件不再出现在附件明细，采购件按原价保留", () => {
+  const attachments = Object.freeze([
+    { id: "cable", costCents: 694, trial: { usage: 2, unitPrice: 3.47 } },
+    { id: "box", costCents: 4300 }, { id: "lock", costCents: 720 },
+  ]);
+  const materials = { a: { subtotal: 12.34, complete: true, trial: true, partIds: ["box", "cable"] } };
+  const data = projectCost([{ id: "a", quantity: "3", amount: 180 }], [], { a: { attachments } }, {}, 180, materials);
+  const [row] = data.rows;
+  assert.deepEqual(row.parts.map(p => p.id), ["lock"]);
+  assert.equal(row.amounts.get("材料成本"), 1234);
+  assert.equal(row.amounts.get("附件成本"), 720);
+  assert.equal(data.totals[0], 3702);
+  assert.equal(data.knownAttachments, 2160);
+  assert.equal(data.materialTrial, true);
+  assert.equal(data.knownMaterials, undefined);
+  assert.equal(data.cost, undefined);
+  assert.equal(data.grossCost, undefined);
+  assert.equal(margin(data.revenue, data.cost), "—");
+  assert.equal(attachments.length, 3);
+});
+
+test("材料试算未查、全缺、部分缺失和缺数量分开处理，零金额保留，独立自制件不借用旧附件总额", () => {
+  const audit = { a: { standalone: true, costCents: 700, attachments: [] } };
+  const estimate = { subtotal: 5.15, complete: false, trial: false, partIds: ["part"] };
+  const line = { id: "a", quantity: 3, amount: 50 };
+  const partial = projectCost([line], [], audit, {}, undefined, { a: estimate });
+  assert.equal(partial.knownMaterials, 1545);
+  assert.equal(partial.totals[0], undefined);
+  assert.equal(partial.rows[0].unit, undefined);
+  assert.equal(partial.knownAttachments, undefined);
+  assert.equal(partial.cost, undefined);
+  const missing = projectCost([line], [], audit, {}, undefined, { a: { ...estimate, subtotal: null } });
+  assert.equal(missing.rows[0].amounts.get("材料成本"), undefined);
+  assert.equal(missing.rows[0].material.subtotal, null);
+  assert.equal(missing.knownMaterials, undefined);
+  assert.equal(missing.cost, undefined);
+  const zero = { ...estimate, subtotal: 0, complete: true };
+  const mixed = projectCost([line, { id: "b", quantity: 2 }], [], audit, {}, undefined, { a: zero });
+  assert.equal(mixed.rows[0].amounts.get("材料成本"), 0);
+  assert.equal(mixed.rows[1].material, undefined);
+  assert.equal(mixed.knownMaterials, 0);
+  assert.equal(mixed.totals[0], undefined);
+  const invalid = projectCost([{ id: "a", quantity: 0 }], [], audit, {}, undefined, { a: estimate });
+  assert.equal(invalid.knownMaterials, undefined);
+  assert.equal(invalid.totals[0], undefined);
+});
+
+test("材料试算不覆盖历史成本及明细，未指定的独立采购件延用原成本", () => {
+  const lines = [{ id: "a", quantity: 2, costUnit: 0 }, { id: "b", quantity: 3, costTotal: 6 },
+    { id: "c", quantity: 1 }, { id: "d", quantity: 4 }];
+  const items = [{ lineId: "c", id: "old", category: "材料成本", amount: 9 }];
+  const audit = { d: { standalone: true, costCents: 150, attachments: [] } };
+  const estimate = { subtotal: 11, complete: true, trial: true, partIds: [] };
+  const data = projectCost(lines, items, audit, {}, undefined, { a: estimate, b: estimate, c: estimate });
+  assert.deepEqual(data, projectCost(lines, items, audit, {}));
+  assert.equal(data.rows[2].amounts.get("材料成本"), 900);
+  assert.equal(data.rows[3].cost, 600);
+});
+
 test("绑线条从价格库按柜宽取成本，按根数及台数各乘一次，保留历史金额", () => {
   const { withCableTrials } = require("../sales-workbench/arc-segmented-control/src/attachment-trial.ts");
   const sql = readFileSync(path.join(__dirname, "..", "data/price-library/catalog.sql"), "utf8");
