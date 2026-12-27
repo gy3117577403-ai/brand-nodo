@@ -1,9 +1,30 @@
 """A disposable sales workspace with only synthetic assembly and rate records."""
 import json
+import os
 import sys
+from pathlib import Path
 
 from selection_fixture import wb
-from test_sales_assembly import seed_assembly
+from test_sales_assembly import BOX, seed_assembly
+
+
+def preview_assets(db):
+    """Optionally link one local A4 model to the fictional box, without importing a price database."""
+    names = ("NODO_TEST_MODEL_ROOT", "NODO_TEST_MODEL_ASSET", "NODO_TEST_VIEWER")
+    values = [os.getenv(name) for name in names]
+    if not any(values):
+        return None, None
+    if not all(values):
+        raise ValueError("Supply all three preview settings: " + ", ".join(names))
+    root, asset, viewer = values
+    root, viewer = Path(root).resolve(strict=True), Path(viewer).resolve(strict=True)
+    if not viewer.is_file() or not all(wb.price_library.asset_path(root, asset, kind) for kind in ("mesh", "thumbnail")):
+        raise ValueError("Expected a local viewer, A4 mesh and matching thumbnail")
+    metadata = wb.price_library.metadata_for(wb.price_library.find(db, wb.COMPANY, BOX))
+    metadata.update(asset=asset, thumbnail=True, modelStatus="available")
+    db.execute("UPDATE price_catalog SET metadata=? WHERE company=? AND id=?",
+               (json.dumps(metadata), wb.COMPANY, BOX))
+    return root, viewer
 
 
 def seed_sales_assembly(db, directory, *, with_rules=True):

@@ -195,6 +195,27 @@ def preview_url(key, kind, scope="", scale=None):
     return f"{BASE}/asset/{key}/{kind}" + ("?" + query if query else "")
 
 
+def preview_links(key, meta, asset, *, root, covers, view, scope="", assembly=False):
+    """The directory and the quote picker must resolve both files from the same model."""
+    label = catalog_corrections.preview_kind(key, meta)
+    if label == "gd60":
+        scope = "&".join(filter(None, (scope, "preview=" + catalog_corrections.GD60)))
+    mesh_scope = scope
+    if meta.get("customModel") and not assembly:
+        mesh_scope = "&".join(filter(None, (scope, "version=" + str(meta["version"]))))
+    mesh = view and meta.get("mesh") and asset_path(root, asset, "mesh")
+    thumb = meta.get("thumbnail") and asset_path(root, asset, "thumbnail")
+    links = dict(meshUrl=preview_url(key, "mesh", mesh_scope) if mesh else None,
+                 imageUrl=preview_url(key, "thumbnail", scope) if thumb else None,
+                 image2x=preview_url(key, "thumbnail", scope, scale=2)
+                 if thumb and asset_path(covers, asset, "thumbnail") else None)
+    if assembly and mesh and not thumb:
+        links["imageUrl"] = preview_url(key, "thumbnail", scope + "&project=1")
+    if label:
+        links["previewKind"] = label
+    return links
+
+
 def public_record(row, *, root, covers, view, editable, scope=""):
     meta = metadata_for(row)
     # Computed commercial fields must come only from the authorized management read.
@@ -213,27 +234,17 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     # nor the price, fitting revision or stock selection is rewritten here.
     meta.pop("modelSource", None)
     meta.pop("previewKind", None)
-    label = catalog_corrections.preview_kind(row["id"], meta)
     asset = catalog_corrections.resolve(row["id"], meta, root)
-    meta.pop("asset")
-    if label:
-        meta["previewKind"] = label
-    if label == "gd60":
-        scope = "&".join(filter(None, (scope, "preview=" + catalog_corrections.GD60)))
+    links = preview_links(row["id"], meta, asset, root=root, covers=covers, view=view, scope=scope)
+    for field in ("asset", "mesh", "thumbnail"):
+        meta.pop(field, None)
     if not view:
         meta.pop("modelNote", None)
-    has_mesh = meta.pop("mesh") and view and asset_path(root, asset, "mesh")
-    has_thumb = meta.pop("thumbnail") and asset_path(root, asset, "thumbnail")
     return dict(
         meta, id=row["id"], kind=row["kind"], price=row["price"], basis=row["basis"],
-        note=row["note"], revision=row["revision"], editable=editable,
-        meshUrl=preview_url(row["id"], "mesh", "&".join(filter(None,(scope, "version="+str(meta["version"])
-                              if meta.get("customModel") else "")))) if has_mesh else None,
-        imageUrl=preview_url(row["id"], "thumbnail", scope) if has_thumb else None,
-        image2x=preview_url(row["id"], "thumbnail", scope, scale=2)
-        if has_thumb and asset_path(covers, asset, "thumbnail") else None,
+        note=row["note"], revision=row["revision"], editable=editable, **links,
         modelStatus="restricted" if not view and meta["version"] else
-        ("no_mesh" if meta["modelStatus"] in {"available", "pending"} and not has_mesh else meta["modelStatus"]),
+        ("no_mesh" if meta["modelStatus"] in {"available", "pending"} and not links["meshUrl"] else meta["modelStatus"]),
     )
 
 

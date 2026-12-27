@@ -5,11 +5,13 @@ import gzip
 import workspace_update
 import workspace_drafts
 import hashlib
+import hmac
 import json
 import math
 import os
 import re
 import sqlite3
+import time
 import uuid
 from contextlib import closing
 from datetime import datetime, timezone
@@ -19,7 +21,7 @@ from email.policy import default
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import accounts
 import preview_accounts
@@ -2005,7 +2007,59 @@ def selection_fields(db, qid, line, data, confirm=False, *, bind=True, copying=F
     return fields
 
 
-def preview_assembly(db, qid, lid, data):
+_ASSEMBLY_KEY = os.urandom(32)
+
+
+def _assembly_stamp(db, key, meta, asset):
+    match = None
+    if not meta.get("selectable"):
+        # Only reached for a filtered option or after verifying its permit.
+        # Revoking or changing a placement match invalidates the old grant.
+        row = db.execute("SELECT revision FROM material_ae_matches WHERE company=? AND item=? AND binding<>''",
+                         (COMPANY, key)).fetchone()
+        if not row:
+            return None
+        match = row["revision"]
+    return mount_reviews.digest([key, meta.get("version"), asset, match])[:24]
+
+
+def _placement_permit(db, qid, lid, revision, key, stamp, window):
+    # A matched placement-only part is visible on this quote line without
+    # making it selectable in the general picker. Grants die with the server.
+    payload = encoded([COMPANY, db.owner, qid, lid, revision, key, stamp, window])
+    return hmac.digest(_ASSEMBLY_KEY, payload.encode(), "sha256").hex()
+
+
+def _assembly_previews(db, qid, lid, revision, options, root, covers):
+    # Read only the surviving options, within the assembly preview's read transaction.
+    choices = {item["id"]: item for item in options}
+    if not choices:
+        return
+    for item in options:
+        item.update(meshUrl=None, imageUrl=None, image2x=None)
+    if not root:
+        return
+    rows = db.execute("""SELECT id,metadata FROM price_catalog WHERE company=? AND archived=0
+                         AND id IN (SELECT value FROM json_each(?))""", (COMPANY, encoded(list(choices))))
+    for key, metadata in rows:
+        item, meta = choices[key], json.loads(metadata)
+        asset = price_library.catalog_corrections.resolve(key, meta, root)
+        if (not asset or meta.get("version") != item["version"]
+                or not asset.endswith("-v" + str(item["version"]))):
+            continue
+        stamp = _assembly_stamp(db, key, meta, asset)
+        if not stamp:
+            continue
+        scope = dict(quote=qid, line=lid, version=item["version"], assemblyPreview=stamp)
+        if not meta.get("selectable"):
+            scope["placement"] = _placement_permit(db, qid, lid, revision, key, stamp, int(time.time()) // 600)
+        links = price_library.preview_links(key, meta, asset, root=root, covers=covers, view=True,
+                                            scope=urlencode(scope), assembly=True)
+        if links["meshUrl"] or links["imageUrl"]:
+            item.update(links, modelCode=meta.get("modelCode", ""), customModel=bool(meta.get("customModel")))
+
+
+def preview_assembly(db, qid, lid, data, *, root=None, covers=None):
     doc = documents(db, qid)
     require_review_editable(doc.get("review"))
     line = next((item for item in doc["lines"] if item["key"] == lid), None)
@@ -2024,6 +2078,7 @@ def preview_assembly(db, qid, lid, data):
         for row in sales_assembly.parts(price_library.quote_groups(supplied.get("catalogParts") or {}, line["fields"].get("catalogParts", {}))):
             if row["id"] in separate:
                 result["invalid"].append(dict(id=row["id"], reason="已独立报价，请勿重复添加。"))
+    _assembly_previews(db, qid, lid, line["revision"], result["options"], root, covers)
     return result
 
 
@@ -3862,12 +3917,12 @@ class Handler(BaseHTTPRequestHandler):
                 need(read and qid and lid and role in {"sales", "admin"}, "报价选料访问无效。", 403)
                 qid, lid = uid(qid), uid(lid)
                 record(db, qid)
-                line = db.execute("SELECT fields FROM lines WHERE quote_id=? AND id=?", (qid, lid)).fetchone()
+                line = db.execute("SELECT fields,revision FROM lines WHERE quote_id=? AND id=?", (qid, lid)).fetchone()
                 need(line, "找不到此报价明细。", 404)
                 if not any(picking.values()):
                     fields = json.loads(line["fields"])
                     picking = {key: fields.get(key, "") for key in ("series", "model")}
-            root, covers = self.catalog_assets, self.server.price_covers
+            root, covers = self.catalog_assets, getattr(self.server, "price_covers", None)
             history = re.fullmatch(re.escape(base) + r"/([^/]+)/history", path)
             if read and path == base:
                 need(not (query.get("assemblyItem") and "picking" in query), "请单独查询历史物料。")
@@ -3889,18 +3944,42 @@ class Handler(BaseHTTPRequestHandler):
                 key, resource = match.groups()
                 row = price_library.find(db, COMPANY, key)
                 meta = json.loads(row["metadata"])
-                need(meta["selectable"] if scoped else price_library.can_open_library(role, office=office),
-                     "无权读取此型号。", 403)
+                assembly = "assemblyPreview" in query
+                if assembly:
+                    need(scoped, "请从报价明细查看附件。", 403)
+                    if not meta.get("selectable"):
+                        stamp = query["assemblyPreview"][0]
+                        permit = query.get("placement", [""])[0].encode()
+                        window = int(time.time()) // 600
+                        need(any(hmac.compare_digest(permit, _placement_permit(
+                            db, qid, lid, line["revision"], key, stamp, t).encode()) for t in (window, window - 1)),
+                            "附件预览已失效，请重新打开附件列表。", 403)
+                else:
+                    need(meta.get("selectable") if scoped else price_library.can_open_library(role, office=office),
+                         "无权读取此型号。", 403)
                 if resource == "mesh":
                     need(scoped or view_models, "当前岗位无权预览三维。", 403)
-                historical = resource == "mesh" and "version" in query and str(meta["version"]) != query["version"][0]
+                historical = (not assembly and resource == "mesh" and "version" in query
+                              and str(meta["version"]) != query["version"][0])
                 if historical:
                     prior=next((v for v in meta.get("modelArchive",[]) if str(v["version"])==query["version"][0]),None)
                     need(prior,"未找到指定模型版本。",404)
-                    meta["asset"]=prior["asset"]
-                need(meta[resource], "此版本暂无预览文件。", 404)
+                    asset = prior["asset"]
+                else:
+                    asset = price_library.catalog_corrections.resolve(key, meta, root)
+                if assembly:
+                    need(query["assemblyPreview"] == [_assembly_stamp(db, key, meta, asset)]
+                         and query.get("version") == [str(meta.get("version"))],
+                         "附件模型已更新，请重新打开附件列表。", 409)
+                if (assembly and resource == "thumbnail" and query.get("project") == ["1"]
+                        and not (meta.get("thumbnail") and price_library.asset_path(root, asset, "thumbnail"))):
+                    import assembly_thumbnail
+                    file = meta.get("mesh") and price_library.asset_path(root, asset, "mesh")
+                    data = file and assembly_thumbnail.render(file, asset)
+                    need(data, "此版本暂无封面，请查看三维模型。", 404)
+                    return self.reply(200, data, "image/png")
+                need(meta.get(resource), "此版本暂无预览文件。", 404)
                 selected_root = covers if resource == "thumbnail" and query.get("scale") == ["2"] else root
-                asset = meta["asset"] if historical else price_library.catalog_corrections.resolve(key, meta, root)
                 file = price_library.asset_path(selected_root, asset, resource)
                 need(file, "预览文件暂不可用。", 404)
                 data = file.read_bytes()
@@ -4451,7 +4530,9 @@ class Handler(BaseHTTPRequestHandler):
                         elif bom_preview:
                             return self.reply(200, encoded(preview_bom(db, uid(rest[0]), uid(rest[2]), data)).encode())
                         elif assembly_preview:
-                            return self.reply(200, encoded(preview_assembly(db, uid(rest[0]), uid(rest[2]), data)).encode())
+                            result = preview_assembly(db, uid(rest[0]), uid(rest[2]), data,
+                                                      root=self.catalog_assets, covers=getattr(self.server, "price_covers", None))
+                            return self.reply(200, encoded(result).encode())
                         elif len(rest) == 2 and rest[1] == "confirm-calculation" and self.command == "POST":
                             result = confirm_sales_calculation(db, uid(rest[0]), data)
                             if self.principal and self.role == "sales":

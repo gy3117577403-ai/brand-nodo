@@ -93,7 +93,7 @@
   .quote-assembly .assembly-adjust { justify-self: start; }
 }
 .assembly-picker-dialog.arc-workbench-theme {
-  width: min(540px, calc(100vw - 26px));
+  width: min(672px, calc(100vw - 26px));
   --font-body: var(--workspace-font-body);
   overflow-wrap: anywhere;
 }
@@ -102,13 +102,14 @@
   --control-height-lg: 38px;
   --space-8: 0;
   --space-5: 7px;
-  max-height: clamp(142px, 39dvh, 390px);
+  --list-height: clamp(142px, min(48dvh, 100dvh - 385px), 480px);
+  max-height: var(--list-height);
   padding: 2px 8px 2px 2px;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
-.assembly-areas[data-searching="false"] { height: clamp(142px, 39dvh, 390px); }
+.assembly-areas[data-searching="false"] { height: var(--list-height); }
 .assembly-areas[data-searching="true"] { min-height: min(135px, 22dvh); }
 .assembly-area {
   display: flex;
@@ -122,10 +123,11 @@
 .assembly-areas > section > h3 { margin: 8px 0; }
 .assembly-areas .assembly-options {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   padding: 2px;
 }
-.assembly-options button {
+.assembly-areas [role="region"][data-state="closed"] { interactivity: inert; }
+.assembly-option, .assembly-lock-dialog .assembly-options button {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -141,18 +143,121 @@
   overflow-wrap: anywhere;
   transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
-.assembly-options button:enabled:hover { background: var(--surface-muted); }
-.assembly-options button[aria-pressed="true"] { background: var(--selected); border-color: var(--selected-outline); }
-.assembly-options button:disabled { opacity: .65; cursor: default; }
-.assembly-options button > :last-child { flex: none; }
+.assembly-option:has(.assembly-choose:enabled:hover), .assembly-lock-dialog .assembly-options button:enabled:hover {
+  background: var(--surface-muted);
+}
+.assembly-option:has(.assembly-choose[aria-pressed="true"]), .assembly-lock-dialog .assembly-options button[aria-pressed="true"] {
+  background: var(--selected);
+  border-color: var(--selected-outline);
+}
+.assembly-choose:disabled, .assembly-lock-dialog .assembly-options button:disabled { opacity: .65; cursor: default; }
+.assembly-choose > :last-child, .assembly-lock-dialog .assembly-options button > :last-child { flex: none; }
+.assembly-option {
+  --poster-size: 64px;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: var(--poster-size) minmax(0, 1fr) auto;
+  gap: 0;
+  padding: 0 8px;
+}
+.assembly-choose, .assembly-thumb {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+}
+.assembly-choose {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: space-between;
+  text-align: start;
+  gap: 10px;
+  min-width: 0;
+  min-height: calc(var(--poster-size) + 12px);
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+}
+.assembly-choose strong { display: block; font-weight: 550; }
+.assembly-choose small { margin-top: 2px; }
+/* Extend the choice target into the row padding. Both preview buttons stay above it. */
+.assembly-choose::before { content: ""; position: absolute; inset: 0; }
+.assembly-option button.assembly-thumb, .assembly-option .assembly-inspect { z-index: 1; }
+.assembly-thumb {
+  display: grid;
+  place-items: center;
+  width: var(--poster-size);
+  height: var(--poster-size);
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: var(--workspace-caption-size, 12px);
+  text-align: center;
+}
+.assembly-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.assembly-option .assembly-choose:enabled { cursor: pointer; }
+.assembly-option button.assembly-thumb { cursor: zoom-in; }
+.assembly-option button.assembly-thumb:hover { box-shadow: inset 0 0 0 1px var(--operation-ink); }
+.assembly-option button:focus-visible { outline: 2px solid var(--operation-ink); outline-offset: -2px; }
+.assembly-option .assembly-inspect { color: var(--operation-ink); padding-inline: 8px; }
 .assembly-price { display: inline-flex; align-items: center; gap: 5px; color: var(--operation-ink); }
 .assembly-pick-quantity { display: grid; grid-template-columns: minmax(110px, 38%) minmax(0, 1fr); gap: 10px; align-items: end; }
 .assembly-pick-quantity > span { padding: 6px 0; color: var(--text-secondary); font-size: var(--workspace-control-size); }
 .assembly-pick-actions { justify-content: flex-end; }
+.assembly-picker-dialog:has(~ .assembly-model-dialog) { z-index: 49; }
+.assembly-model-dialog.arc-workbench-theme {
+  width: min(920px, calc(100vw - 26px));
+  height: min(710px, calc(100dvh - 36px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  --font-body: var(--workspace-font-body);
+}
+.assembly-model-dialog[data-wide="true"] {
+  width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+  border: 0;
+}
+.assembly-model-dialog > :first-child { flex: none; padding-block: 14px; overflow-wrap: anywhere; }
+.assembly-model-dialog > :last-child { flex: 1; min-height: 0; padding: 0; }
+.assembly-model-stage {
+  position: relative;
+  background: var(--surface-muted);
+  height: 100%;
+}
+.assembly-model-stage > img { width: 100%; height: 100%; object-fit: contain; }
+.assembly-model-stage .price-model-block, .assembly-model-stage .price-viewport {
+  height: 100%;
+  border: none;
+  border-radius: 0;
+}
+.assembly-model-tools {
+  position: absolute;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 3px 14px rgb(15 23 42 / 10%);
+}
+.assembly-model-tools button { color: var(--operation-ink); }
 @media (max-width: 520px) {
-  .assembly-picker-dialog.arc-workbench-theme { --space-6: 14px; }
-  .assembly-options button { flex-wrap: wrap; gap: 5px; }
+  .assembly-picker-dialog.arc-workbench-theme, .assembly-model-dialog.arc-workbench-theme { --space-6: 14px; }
+  .assembly-lock-dialog .assembly-options button { flex-wrap: wrap; gap: 5px; }
+  .assembly-option { --poster-size: 52px; padding-inline: 5px; }
+  .assembly-choose { padding-inline: 8px; flex-direction: column; align-items: start; justify-content: center; gap: 2px; }
+  .assembly-option .assembly-inspect { padding-inline: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .assembly-options button { transition: none; }
+  .assembly-option, .assembly-lock-dialog .assembly-options button { transition: none; }
 }
