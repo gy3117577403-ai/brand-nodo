@@ -285,7 +285,7 @@ async function run() {
       await create.getByRole("option", { name: "云砚成套协作组", exact: true }).click();
       await button(create, "创建草稿").click();
       await page.locator("#sales-record [data-workspace-add-product]").click();
-      const entry = page.getByRole("form", { name: "新增产品" });
+      const entry = page.locator("#sales-workspace-config").getByRole("form", { name: "新增产品" });
       await entry.getByRole("textbox").fill("青峦测试箱体");
       await button(entry, "添加").click();
       await page.waitForURL(url => Boolean(url.searchParams.get("line")));
@@ -653,7 +653,7 @@ async function run() {
       assert.deepEqual(locks((await (await restored).json()).standard), pair);
       await changeLock("MS821", large);
       await button(page.locator(".sel-product-rail"), "添加产品").click();
-      const form = page.getByRole("form", { name: "新增产品" });
+      const form = page.locator(".sel-form-pane").getByRole("form", { name: "新增产品" });
       await form.getByRole("textbox").fill("第二件门锁试件");
       await button(form, "添加").click();
       await page.waitForURL(url => url.searchParams.get("line") !== originalKey);

@@ -13,6 +13,9 @@ const home = vm.createContext({
   formatQueueDate: value => value,
   salesQuoteAmount: quote => quote.amountCents / 100,
 });
+const sales = vm.createContext({ URL, document: { getElementById: () => ({ addEventListener() {} }) }, location: new URL("http://127.0.0.1/") });
+vm.runInContext(readFileSync(join(__dirname, "../sales-workbench/workbench-sales.js"), "utf8"), sales);
+home.quoteDraftStep = sales.quoteDraftStep;
 vm.runInContext(readFileSync(join(__dirname, "../sales-workbench/workbench-home.js"), "utf8"), home);
 
 const now = Date.parse("2026-12-10T18:00:00Z");
@@ -198,12 +201,18 @@ test("团队审批按可办理的记录分派，个人送审仅看进度", () =>
   }
 });
 
-test("报价整单选型后只计一条待提交审核，提交后沿用同一待办标识", () => {
+test("报价整单选型后先核对数据，生成报价单后待提交审核，提交后沿用同一待办标识", () => {
   const quote = { id: "Q1", stage: "selection", ownerId: "lin", intake: { kind: "quote", requestId: "R" } };
   const quoteItems = statuses => tasks({ quotes: [{ ...quote,
     selection: { lines: statuses.map((status, i) => ({ key: "L" + i, status })) } }] });
   assert.equal(home.getSalesTodoSummary({ ...seed, todoTasks: quoteItems(["confirmed", "draft"]) }).groups.all.length, 0);
-  const [ready] = quoteItems(["confirmed", "confirmed"]);
+  const [checking] = quoteItems(["confirmed", "confirmed"]);
+  assert.equal(checking.label, "待数据核对");
+  assert.equal(checking.activity, "selection");
+  const [ready] = tasks({ quotes: [{ ...quote, selection: {
+    lines: ["L0", "L1"].map(key => ({ key, status: "confirmed", revision: 1 })),
+    draftQuoteGenerated: { lines: ["L0", "L1"].map(key => ({ key, revision: 1 })) },
+  } }] });
   const [pending] = tasks({ quotes: [{ ...quote, stage: "approval" }] });
   assert.equal(ready.id, pending.id);
   assert.equal(ready.activity, "approval");

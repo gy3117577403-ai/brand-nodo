@@ -206,7 +206,7 @@ async function run() {
   async function editName(lines) {
     await choose(0);
     const title = page.locator(".sel-form-title .quote-product-name");
-    const editor = page.getByRole("form", { name: "重命名产品" });
+    const editor = page.locator(".sel-form-pane").getByRole("form", { name: "重命名产品" });
     const field = editor.locator("input");
     await title.click();
     await field.fill("   ");

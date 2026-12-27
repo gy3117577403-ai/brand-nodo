@@ -209,7 +209,7 @@ function quoteLineTasks(quote, currentOwner) {
   const lines = quote.selection?.lines ?? quote.intake.lines;
   if (!lines.length) return [{
     ...getQuoteTask(quote, currentOwner), id: quote.intake.requestId, docCode: quote.id, quoteId: quote.id,
-    requestId: quote.intake.requestId, next: "在产品栏点击「＋」添加产品。", href: salesRecordUrl(quote).href
+    requestId: quote.intake.requestId, next: "在右侧选型配置中点击「新增产品」，填写产品名称。", href: salesRecordUrl(quote).href
   }];
   return lines.filter(line => line.status !== "confirmed").map(line => {
     const stage = line.status === "submitted" ? "costing" : "selection";

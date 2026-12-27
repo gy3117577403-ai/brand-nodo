@@ -157,7 +157,6 @@ type Props = {
   onLine: (key: string) => void;
 };
 type DialogMode = "files" | "replace" | "associate" | null;
-type NameEditor = { key: string; source: "list" | "detail" };
 type Calculation<T extends SalesPriceResult> = { signature: string; result: T; reviewRound?: number };
 function quoteProductSeries(fields: Specs) {
   if (fields.kind === "accessory") return "";
@@ -339,10 +338,11 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   const [reviewDialog, setReviewDialog] = useState(false);
   const [modal, setModal] = useState<DialogMode>(null);
   const [addProductOpen, setAddProductOpen] = useState(false);
-  const [renaming, setRenaming] = useState<NameEditor | null>(null);
+  const pendingProduct = useRef("");
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string>();
   const renameButton = useRef<HTMLButtonElement>(null);
-  const pendingNames = useRef(new Map<string, { name: string; source: NameEditor["source"] }>());
+  const pendingNames = useRef(new Map<string, string>());
   const productViews = useRef(new Map<string, {tab: string; top: number; side: "spec" | "drawing"}>());
   const drawingViews = useRef(new Map<string, PdfViewState>());
   const activeFiles = useRef(new Map<string, string>());
@@ -1109,9 +1109,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   }
   function choose(k: string) {
     if (busy) return;
-    if (k !== line.key || (renaming && renaming.key !== k)) {
-      const name = pendingNames.current.get(k);
-      setRenaming(name ? { key: k, source: name.source } : null);
+    if (k !== line.key || renaming !== k) {
+      setRenaming(pendingNames.current.has(k) ? k : null);
     }
     if (k !== line.key) {
       if (recovery.state === "pending" || recovery.state === "offline") recovery.ref.current?.wake();
@@ -1166,26 +1165,30 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       ?.querySelector<HTMLButtonElement>(key ? '[data-product-key="' + CSS.escape(key) + '"]' :
         '[data-product-key][aria-pressed="true"]')?.focus());
   }
-  function beginRename(item: SelectionLine, source: NameEditor["source"]) {
+  function openProductEditor(item?: SelectionLine) {
     if (!editableProducts || productBusy) return;
-    const pending = pendingNames.current.get(item.key);
-    if (pending) pendingNames.current.set(item.key, { ...pending, source });
-    setAddProductOpen(false);
-    setRenaming({ key: item.key, source });
+    if (item && item.key !== line.key) choose(item.key);
+    openWorkspaceTab("configuration");
+    setSide("spec");
+    setAddProductOpen(!item);
+    setRenaming(item?.key ?? null);
+    requestAnimationFrame(() => {
+      section.current?.scrollTo(0, 0);
+      section.current?.querySelector<HTMLInputElement>(".quote-product-entry input")?.focus();
+    });
   }
-  function nameEditor(item: SelectionLine, source: NameEditor["source"]) {
-    if (!editableProducts || renaming?.key !== item.key || renaming.source !== source) return null;
+  function nameEditor(item: SelectionLine) {
+    if (!editableProducts || renaming !== item.key) return null;
     return <QuoteProductEntry key={item.key} open disabled={productBusy} initialName={item.name}
-      draftName={pendingNames.current.get(item.key)?.name}
+      draftName={pendingNames.current.get(item.key)}
       onNameChange={name => {
         if (name === item.name) pendingNames.current.delete(item.key);
-        else pendingNames.current.set(item.key, { name, source });
+        else pendingNames.current.set(item.key, name);
       }}
       onClose={() => {
         pendingNames.current.delete(item.key);
         setRenaming(null);
-        if (source === "list") focusProduct(item.key);
-        else requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
+        requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
       }}
       onSave={product => updateProduct({ action: "rename", key: item.key, name: product.name })} />;
   }
@@ -1213,7 +1216,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       resetPricing();
       if (action.action === "delete") {
         setDeleting(undefined);
-        if (renaming?.key === action.key) setRenaming(null);
+        if (renaming === action.key) setRenaming(null);
         pendingNames.current.delete(action.key);
         productViews.current.delete(action.key);
         activeFiles.current.delete(action.key);
@@ -1618,18 +1621,27 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         </TabsList>}
         <div className="sel-form-scroll" ref={section}>
           <TabsContent value="configuration" key={line.key}>
+        {editableProducts && addProductOpen ? <QuoteProductEntry open disabled={productBusy}
+          draftName={pendingProduct.current} onNameChange={name => { pendingProduct.current = name; }}
+          onClose={() => {
+            pendingProduct.current = "";
+            setAddProductOpen(false);
+            requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
+          }} onSave={addProduct} /> : <>
         <div className="sel-form-title">
-          {nameEditor(line, "detail") ??
+          {nameEditor(line) ??
             <h3>{editableProducts ?
               <button ref={renameButton} type="button" className="quote-product-name"
                 aria-label={"编辑产品名称 " + line.name} title="点击编辑产品名称" disabled={productBusy}
-                onClick={() => beginRename(line, "detail")}>
+                onClick={() => openProductEditor(line)}>
                 <span>{line.name}</span><span><Pencil aria-hidden size={14} />编辑</span>
               </button> : line.name}</h3>}
           <span className="sel-badge" data-tone={line.status}>
             {line.status === "submitted" && line.fields.materialBom ? "已交核算" :
               line.status === "missing" ? statusNames.missing : progressText[productProgress(line)]}
           </span>
+          {editableProducts && !renaming && <Button type="button" size="sm" variant="secondary"
+            disabled={productBusy} onClick={() => openProductEditor()}>新增产品</Button>}
         </div>
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
         {f.kind === "accessory" && !locked ? (
@@ -1714,6 +1726,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
             disabled={busy || calculating || (!buffer && line.status === "confirmed")}
             onClick={() => store("confirmed", () => openWorkspaceTab("versions"))}>确认选型</Button>}
         </div>}
+        </>}
           </TabsContent>
           {checkingData && <section className="sales-quote-side-panel" aria-label="核对报价数据">
             {aeOnly?<section className="bound-bom-card">
@@ -1835,7 +1848,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     </section>
   );
   const productActions: ProductActions | undefined = editableProducts ? {
-    rename: item => beginRename(item, "list"),
+    rename: item => openProductEditor(item),
     copyBlock: item => doc.lines.length >= 1000 ? "本报价最多支持 1000 项产品" :
       edits[item.key] && edits[item.key].revision !== item.revision ? "产品已变化，请核对选型草稿后再复制" :
       item.fields.kind === "accessory" && !cabinets ? "请先添加柜体" : "",
@@ -1856,19 +1869,14 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         <span className="sel-muted">{doc.lines.length} 项</span>
         {editableProducts && <div className="quote-product-tools">
           <button ref={addButton} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
-            aria-expanded={addProductOpen} disabled={productBusy} onClick={() => { setRenaming(null); setAddProductOpen(true); }}><Plus size={15} /></button>
+            aria-expanded={addProductOpen} disabled={productBusy} onClick={() => openProductEditor()}><Plus size={15} /></button>
         </div>}
       </header>
       {approved && <div className="sel-muted sel-product-progress">已完成 {doc.lines.length}/{doc.lines.length}</div>}
       <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy}
-        actions={productActions} editor={item => nameEditor(item, "list")}
+        actions={productActions}
         progress={productProgress} drafts={readOnly || awaitingReview ? {} : edits}
         onSelect={choose} onMove={(key, index) => updateProduct({ action: "move", key, index })} />
-      {editableProducts && <QuoteProductEntry open={addProductOpen} disabled={busy}
-        onClose={() => {
-          setAddProductOpen(false);
-          requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
-        }} onSave={addProduct} />}
     </aside>
   );
   // Keep the original selection available for inspection without reopening the editing workflow.

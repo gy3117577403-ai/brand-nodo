@@ -21,6 +21,10 @@ export const systemColumns = [
   ["returnReason", "退回原因"],
 ] as const;
 
+// 列设置与订单、客诉共用存储，业务页只过滤展示，不改写其他页面的偏好。
+const businessField = (key: string) => key !== "next" && key !== "updatedAt";
+export const businessColumns = systemColumns.filter(([key]) => businessField(key));
+
 export const relatedSystemColumns = [
   ["contractNumber", "合同编号", "合同", "合同单号", "合同号", "关联合同编号", "编号"],
   ["customerContractNumber", "客户合同编号", "合同", "客户合同号", "客户合同单号"],
@@ -51,6 +55,7 @@ const catalog = [
   ...shipmentColumns.slice(2).map(([key, label]) => ({ key, label, area: "待发货", aliases: [] })),
   ...relatedSystemColumns.map(([key, label, area, ...aliases]) => ({ key, label, area, aliases })),
 ];
+const businessCatalog = catalog.filter(({ key }) => businessField(key));
 type SystemKey = typeof catalog[number]["key"];
 type BuiltInColumnKey = typeof systemColumns[number][0] | typeof shipmentColumns[number][0];
 export type RelatedTodoFields = Partial<Record<typeof relatedSystemColumns[number][0] | typeof shipmentColumns[number][0], string | number>>;
@@ -99,14 +104,14 @@ export function loadTodoColumns(key: string, shipment = false): TodoColumns {
     : defaultTodoColumns;
 }
 
-export function TodoColumnSettings({ config, shipment, reorderable, showQuoteReason, onApply, onCancel }: {
-  config: TodoColumns; shipment: boolean; reorderable: boolean; showQuoteReason: boolean;
+export function TodoColumnSettings({ config, shipment, businessQueue, showQuoteReason, onApply, onCancel }: {
+  config: TodoColumns; shipment: boolean; businessQueue: boolean; showQuoteReason: boolean;
   onApply: (config: TodoColumns) => void; onCancel: () => void;
 }) {
-  const columns = shipment ? [...systemColumns, ...shipmentColumns] : systemColumns;
+  const columns = businessQueue ? businessColumns : shipment ? [...systemColumns, ...shipmentColumns] : systemColumns;
   const displayColumns = showQuoteReason
     ? columns.map(([key, label]) => [key, key === "label" ? "原因" : label] as const)
     : columns;
-  return <TableColumnSettings config={config} systemColumns={displayColumns} catalog={catalog}
-    reorderable={reorderable} onApply={onApply} onCancel={onCancel} />;
+  return <TableColumnSettings config={config} systemColumns={displayColumns} catalog={businessQueue ? businessCatalog : catalog}
+    reorderable={businessQueue} onApply={onApply} onCancel={onCancel} />;
 }

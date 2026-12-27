@@ -913,13 +913,13 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       quoteTotal: amount === null ? "—" : formatAmount(amount) };
     fillQueueFields(element, fields);
     const emptyConfig = emptyDraft && element.querySelector("#sales-workspace-config");
-    if (emptyConfig) emptyConfig.hidden = true;
+    if (emptyConfig) emptyConfig.querySelector("[data-workspace-config-readout]").hidden = true;
     element.querySelector("[data-workspace-product]").hidden = emptyDraft;
     const addProduct = element.querySelector("[data-workspace-add-product]");
     const canAdd = ownsQuote(quote) && (emptyDraft || editableExample) && quote.stage !== "approval"
       && recordPage.dataset.quoteHistory !== "true";
     addProduct.parentElement.hidden = !canAdd;
-    const productRail = element.querySelector(".sales-workspace-products");
+    if (emptyConfig) emptyConfig.hidden = !canAdd;
     let productEntry;
     let disposeConfig;
     const originalKey = "ab81ab67-1462-451f-a81d-" + quote.id.slice(1).padStart(12, "0");
@@ -932,7 +932,15 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       catch { /* Other tabs can refresh from the service. */ }
     };
     if (canAdd) {
-      const host = productRail.querySelector("[data-workspace-product-entry]") ?? productRail.appendChild(document.createElement("div"));
+      const host = element.querySelector("[data-workspace-product-entry]");
+      if (emptyConfig) {
+        const start = document.createElement("button");
+        start.type = "button";
+        start.className = "button";
+        start.textContent = "新增产品";
+        host.before(start);
+        start.addEventListener("click", () => addProduct.click());
+      }
       productEntry = api.mountQuoteProductEntry(host, async product => {
         if (addProduct.disabled) throw new Error("请等待当前图纸上传完成。");
         const doc = await (emptyDraft ? api.openSelection({
@@ -984,7 +992,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         openAccessoryInitially: openAccessoryInitially && !accessoryHref,
       });
     }
-    addProduct.addEventListener("click", () => productEntry?.open(addProduct));
+    addProduct.addEventListener("click", () => {
+      selectWorkspaceTab(tabs[0]);
+      productEntry?.open(addProduct);
+    });
 
     const quoteKey = quote.discountScope ?? quote.intake?.requestId ?? "example-" + quote.id;
     const disposeLog = api.mountQuoteDataLog(element.querySelector("[data-quote-log]"), quote.intake?.requestId);
@@ -1018,7 +1029,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         const selected = tab === active;
         tab.setAttribute("aria-selected", selected);
         tab.tabIndex = selected ? 0 : -1;
-        panels[index].hidden = !selected || panels[index] === emptyConfig;
+        panels[index].hidden = !selected || (panels[index] === emptyConfig && !canAdd);
       });
     };
     tabs.forEach(tab => {

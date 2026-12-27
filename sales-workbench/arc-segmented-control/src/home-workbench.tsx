@@ -14,7 +14,7 @@ import { orderedTableColumnKeys } from "./table-column-settings";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { SortableDataTable, type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
 import { Dialog, DialogContent, DialogTrigger } from "./arc/dialog/dialog";
-import { clampTodoWidth, loadTodoColumns, relatedSystemColumns, shipmentColumns, systemColumns, TodoColumnSettings, todoWidthLimits,
+import { businessColumns, clampTodoWidth, loadTodoColumns, relatedSystemColumns, shipmentColumns, systemColumns, TodoColumnSettings, todoWidthLimits,
   type RelatedTodoFields, type TodoColumns } from "./home-todo-columns";
 import { actionColumnWidth, noteWidths, ownerColumnWidth, todoColumnLayout,
   parseTodoInstant, taskDeadline, todoWaitingTime } from "./sales-home-presentation";
@@ -816,7 +816,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     }
   }));
   const dataColumns = [
-    ...systemColumns.flatMap(([key]) => columnConfig.shown.includes(key) ? [fields[key]!] : []),
+    ...(businessQueue ? businessColumns : systemColumns).flatMap(([key]) => columnConfig.shown.includes(key) ? [fields[key]!] : []),
     ...(shipment ? shipmentColumns.flatMap(([key]) => columnConfig.shown.includes(key) ? [fields[key]!] : []) : []),
     ...customColumns.filter(column => columnConfig.shown.includes(column.key)),
   ];
@@ -925,7 +925,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
           />
         </div>
         {!technical && <DialogContent className="arc-workbench-theme home-todo-column-dialog" title="列设置" closeLabel="关闭">
-          <TodoColumnSettings key={activeCategory} config={columnConfig} shipment={shipment} reorderable={businessQueue}
+          <TodoColumnSettings key={activeCategory} config={columnConfig} shipment={shipment} businessQueue={businessQueue}
             showQuoteReason={showQuoteReason} onCancel={() => setColumnSettingsOpen(false)}
             onApply={next => {
               saveColumns(next);
