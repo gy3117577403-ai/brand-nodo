@@ -64,6 +64,7 @@ interface Props {
   salesDetail?: {
     audit?: Record<string, ProjectAudit>;
     stale?: boolean;
+    costStatus?: string;
     renderFactor?: (line: QuoteDetailLine) => ReactNode;
     actions?: ReactNode;
   };
@@ -219,7 +220,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
             <td>{line.name} <button type="button" aria-expanded={open} aria-label={line.name + "成本明细"}
               onClick={() => setExpanded(open ? undefined : line.id)}>{open ? "收起" : "明细"}</button></td>
             <td>{line.specification || "—"}</td><td>{qty ?? "—"} {line.unit}</td>
-            <td>{money(shipping)}</td><td>{money(revenue)}</td><td>{money(unit)}</td>
+            <td>{money(shipping)}</td><td>{money(revenue)}</td><td>{unit === undefined ? "未核算" : money(unit)}</td>
             <td>{conflict ? "待核对" : cost === undefined ? "待完善" : money(cost)}</td>
             <td>{margin(revenue, grossCost)}</td><td>{margin(revenue, cost)}</td>
             {projectCategories.map(name => <td key={name}>{name === "附件成本" && knownParts !== undefined
@@ -263,7 +264,8 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
       const { specification } = quoteSpecification(line);
       const cells = [index + 1, line.name, line.series || line.type || null,
         specification || null, line.quantity ?? null,
-        money(line.costUnit), money(line.costTotal), money(line.unitPrice), money(line.amount),
+        line.costUnit == null ? salesDetail.costStatus : money(line.costUnit),
+        line.costTotal == null ? salesDetail.costStatus : money(line.costTotal), money(line.unitPrice), money(line.amount),
         salesDetail.renderFactor?.(line) ?? line.discountFactor ?? 1];
       return { ...products[index], sections: [{ rows: [{ id: line.id, cells }] }] };
     }
@@ -322,6 +324,15 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
         {!salesDetail && <TabsTrigger value="files">{accessoryLabel}</TabsTrigger>}
       </TabsList>
       <TabsContent value="quote">
+        {salesDetail && <div className="quote-terms">
+          <span>柜体尺寸按宽 × 高 × 深（mm）显示。明细报价不含运费，整单合计含运费。</span>
+          {lines.some(line => line.costUnit == null || line.costTotal == null) && <span>{
+            salesDetail.costStatus === "待计算" ? "尚未计算报价。成本需要单独核算。" :
+            salesDetail.costStatus === "待重算" ? "报价已修改，请重新计算。" :
+            salesDetail.costStatus === "未记录" ? "当前版本未记录完整成本。" :
+            "销售报价不含成本核算。缺少的成本可在「整单成本」中核对。"
+          }</span>}
+        </div>}
         {salesDetail?.actions}
         <DetailTable label="报价明细" columns={salesDetail ? salesColumns : quoteColumns} groups={priceGroups} empty="暂无报价明细"
           freight={freight + allocated > 0 ? formatAmount(freight + allocated) : undefined}

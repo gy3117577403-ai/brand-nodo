@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { statusNames, type SelectionLine, type Specs } from "./selection-api";
 import { QuoteProductMenu, type ProductActions } from "./quote-product-menu";
@@ -11,7 +11,6 @@ type Props = {
   selected: string;
   disabled: boolean;
   actions?: ProductActions;
-  editor: (item: SelectionLine) => ReactNode;
   progress: (line: SelectionLine) => ProductProgress;
   drafts: Record<string, {fields: Specs}>;
   onSelect: (key: string) => void;
@@ -22,7 +21,7 @@ type Placement = { key: string; index: number };
 type Drag = Placement & { width: number; height: number };
 const holdTime = 320;
 
-export function QuoteProductList({ lines, selected, disabled, actions, editor, drafts, progress, onSelect, onMove }: Props) {
+export function QuoteProductList({ lines, selected, disabled, actions, drafts, progress, onSelect, onMove }: Props) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [pending, setPending] = useState<Placement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -199,10 +198,9 @@ export function QuoteProductList({ lines, selected, disabled, actions, editor, d
   }
   const blocked = disabled || Boolean(pending);
   const buttons = order.map((item, index) => {
-    const inlineEditor = editor(item);
     return <div key={item.key} className="quote-product-row" data-moving={from === index || undefined}>
       <button type="button" data-product-key={item.key} data-progress={progress(item)}
-        aria-pressed={item.key === selected} disabled={blocked} hidden={Boolean(inlineEditor)}
+        aria-pressed={item.key === selected} disabled={blocked}
         title={item.name + (actions ? "\n双击名称或按 F2 重命名" : "") +
           (movable ? "\n长按左键拖动排序，或按 Alt + ↑ / ↓ 调整顺序" : "")}
         aria-keyshortcuts={actions ? movable ? "F2 Alt+ArrowUp Alt+ArrowDown" : "F2" : undefined}
@@ -229,8 +227,8 @@ export function QuoteProductList({ lines, selected, disabled, actions, editor, d
         <strong>{item.name}</strong>
         {itemStatus(item)}
       </button>
-      {inlineEditor || (actions && <QuoteProductMenu item={item} index={index} count={order.length}
-        disabled={blocked || Boolean(drag)} actions={actions} move={to => moveTo(item.key, to)} />)}
+      {actions && <QuoteProductMenu item={item} index={index} count={order.length}
+        disabled={blocked || Boolean(drag)} actions={actions} move={to => moveTo(item.key, to)} />}
     </div>;
   });
   if (drag && lifted) {

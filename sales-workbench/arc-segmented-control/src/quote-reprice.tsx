@@ -1,3 +1,4 @@
+import { cabinetSpecification, discountLabel } from "./quote-presentation";
 import { useState } from "react";
 import { revisePrices, type QuoteVersion } from "./quote-flow-api";
 import { QuoteDetailTabs, type QuoteDetailLine } from "./quote-detail-tabs";
@@ -70,10 +71,10 @@ export function PriceRevisionCheck({ version, edit, lines, formatAmount }: {
     {show && sheet && !needsGeneration ? <article className="quote-receipt">
       <header><h2>报价单 · {state.version}</h2><strong>{version.code}　{version.customer}</strong></header>
       <div className="quote-detail-scroll"><table className="quote-detail-table" data-workbench-table-off="">
-        <thead><tr>{["产品名称","规格型号","数量","折后单价","分摊运费","含运费总价"].map(c => <th key={c}>{c}</th>)}</tr></thead>
+        <thead><tr>{["产品名称","规格型号（宽×高×深）","数量","单价（不含运费）","分摊运费","含运费总价"].map(c => <th key={c}>{c}</th>)}</tr></thead>
         <tbody>{sheet.lines.map(row => {
           const share = sheet.productFreightCents[row.key] ?? 0;
-          return <tr key={row.key}><td>{row.name}</td><td>{row.specification || "—"}</td><td>{row.quantity} {row.unit}</td>
+          return <tr key={row.key}><td>{row.name}</td><td>{cabinetSpecification(row.specification, version.lines.find(item => item.lineId === row.key)?.productKind) || "—"}</td><td>{row.quantity} {row.unit}</td>
             <td>{money(row.unitPriceCents)}</td><td>{money(share)}</td><td>{money(row.amountCents + share)}</td></tr>;
         })}</tbody>
       </table></div>
@@ -109,11 +110,11 @@ export function PriceRevisionCheck({ version, edit, lines, formatAmount }: {
         })}
         productFreightCents={sheet?.productFreightCents ?? version.productFreightCents}
         total={dirty ? undefined : (sheet?.amountCents ?? version.amountCents) / 100}
-        salesDetail={{ audit: version.priceAudit, stale: dirty, renderFactor: line =>
-          edit.fixed.has(line.id) || state.pending ? edit.texts[line.id] :
-            <input className="quote-line-rate" aria-label={line.name + "折扣系数"} inputMode="decimal"
+        salesDetail={{ audit: version.priceAudit, costStatus: "未记录", stale: dirty, renderFactor: line =>
+          edit.fixed.has(line.id) || state.pending ? discountLabel(edit.texts[line.id]) :
+            <div className="quote-factor-value"><input className="quote-line-rate" aria-label={line.name + "折扣系数"} inputMode="decimal"
               disabled={busy} value={edit.texts[line.id]} onChange={e => edit.setRates({ ...edit.rates,
-                [line.id]: e.target.value.trim().replace("。", ".") })} /> }} />
+                [line.id]: e.target.value.trim().replace("。", ".") })} /><small>{discountLabel(edit.texts[line.id])}</small></div> }} />
     </>}
   </section>;
 }

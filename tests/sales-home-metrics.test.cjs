@@ -8,11 +8,14 @@ const home = vm.createContext({
   URL, URLSearchParams,
   getSalesQuoteFlow: () => ({ current: 2, completed: 2, steps: ["选型", "核算", "批准", "发出"] }),
   location: { href: "http://127.0.0.1/" },
-  salesRecordUrl: (quote, line, follow) => new URL("?quote=" + quote.id + (follow ? "#customer-followup" : ""), "http://127.0.0.1/"),
+  salesRecordUrl: (quote, line, follow) => new URL("?quote=" + quote.id + (line ? "&line=" + line : "") + (follow ? "#customer-followup" : ""), "http://127.0.0.1/"),
   workspaceDestination: entries => "http://127.0.0.1/?" + new URLSearchParams(entries),
   formatQueueDate: value => value,
   salesQuoteAmount: quote => quote.amountCents / 100,
 });
+const sales = vm.createContext({ URL, document: { getElementById: () => ({ addEventListener() {} }) }, location: new URL("http://127.0.0.1/") });
+vm.runInContext(readFileSync(join(__dirname, "../sales-workbench/workbench-sales.js"), "utf8"), sales);
+home.quoteDraftStep = sales.quoteDraftStep;
 vm.runInContext(readFileSync(join(__dirname, "../sales-workbench/workbench-home.js"), "utf8"), home);
 
 const now = Date.parse("2026-12-10T18:00:00Z");
@@ -198,12 +201,18 @@ test("团队审批按可办理的记录分派，个人送审仅看进度", () =>
   }
 });
 
-test("报价整单选型后只计一条待提交审核，提交后沿用同一待办标识", () => {
+test("报价整单选型后先核对数据，生成报价单后待提交审核，提交后沿用同一待办标识", () => {
   const quote = { id: "Q1", stage: "selection", ownerId: "lin", intake: { kind: "quote", requestId: "R" } };
   const quoteItems = statuses => tasks({ quotes: [{ ...quote,
     selection: { lines: statuses.map((status, i) => ({ key: "L" + i, status })) } }] });
   assert.equal(home.getSalesTodoSummary({ ...seed, todoTasks: quoteItems(["confirmed", "draft"]) }).groups.all.length, 0);
-  const [ready] = quoteItems(["confirmed", "confirmed"]);
+  const [checking] = quoteItems(["confirmed", "confirmed"]);
+  assert.equal(checking.label, "待数据核对");
+  assert.equal(checking.activity, "selection");
+  const [ready] = tasks({ quotes: [{ ...quote, selection: {
+    lines: ["L0", "L1"].map(key => ({ key, status: "confirmed", revision: 1 })),
+    draftQuoteGenerated: { lines: ["L0", "L1"].map(key => ({ key, revision: 1 })) },
+  } }] });
   const [pending] = tasks({ quotes: [{ ...quote, stage: "approval" }] });
   assert.equal(ready.id, pending.id);
   assert.equal(ready.activity, "approval");
@@ -560,4 +569,26 @@ test("销售只保留开票操作与凭证，回款逾期不进入待办和预�
   const rows = tasks({orders:[order],orderTasks:[todo(late.uid),todo(delivery.uid)]});
   assert.equal(rows.length,1);
   assert.equal(rows[0].label,"订单交付");
+});
+
+test("多产品报价合并待办，保留每个未完成产品的直达链接", () => {
+  const [item, extra] = tasks({ quotes: [{ id: "Q7", stage: "selection", ownerId: "lin",
+    intake: { kind: "quote", requestId: "R7" }, selection: { lines: [
+      { key: "A", name: "一号柜", status: "draft" },
+      { key: "B", name: "二号柜", status: "confirmed" },
+      { key: "C", name: "三号柜", status: "draft" },
+    ] } }] });
+  assert.equal(extra, undefined);
+  assert.equal(item.pendingProducts.length, 2);
+  assert.equal(item.pendingProducts[1].lineName, "三号柜");
+  assert.equal(new URL(item.pendingProducts[1].href).searchParams.get("line"), "C");
+  assert.equal(new URL(item.href).searchParams.get("line"), "A");
+});
+
+test("销售报价仅调整柜体规格显示，折扣系数保留原有含义", () => {
+  const { cabinetSpecification, discountLabel } = require("../sales-workbench/arc-segmented-control/src/quote-presentation.ts");
+  assert.equal(cabinetSpecification("300 × 210 × 400 mm", "cabinet"), "300 × 400 × 210 mm");
+  assert.equal(cabinetSpecification("300 × 210 × 400", "accessory"), "300 × 210 × 400");
+  assert.equal(cabinetSpecification("自定义 300 × 210 × 400"), "自定义 300 × 210 × 400");
+  assert.deepEqual([1, 0.9, 0.85, 0, "", -1, 2].map(discountLabel), ["不打折", "九折", "8.5折", "零折", "", "", ""]);
 });

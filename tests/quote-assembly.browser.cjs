@@ -286,7 +286,7 @@ async function run() {
       await create.getByRole("option", { name: "云砚成套协作组", exact: true }).click();
       await button(create, "创建草稿").click();
       await page.locator("#sales-record [data-workspace-add-product]").click();
-      const entry = page.getByRole("form", { name: "新增产品" });
+      const entry = page.locator("#sales-workspace-config").getByRole("form", { name: "新增产品" });
       await entry.getByRole("textbox").fill("青峦测试箱体");
       await button(entry, "添加").click();
       await page.waitForURL(url => Boolean(url.searchParams.get("line")));
@@ -364,7 +364,7 @@ async function run() {
     }
     if (missingRules) {
       const position = await page.evaluate(() => [scrollX, scrollY]);
-      await page.locator(".sel-save-actions").getByRole("button", { name: "保存并进入数据核对", exact: true }).click();
+      await page.locator(".sel-save-actions").getByRole("button", { name: "保存并计算", exact: true }).click();
       await page.getByRole("alert").filter({ hasText: "请选择柜体材质。" }).first().waitFor();
       await page.locator('.sel-specs [data-spec="cabinetMaterial"] [role="combobox"]:focus').waitFor();
       assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), position);
@@ -578,7 +578,7 @@ async function run() {
       const details = page.getByRole("tablist", { name: "底部明细页签" });
       if (await tab("选型配置").isVisible()) {
         assert.equal(await details.count(), 0);
-        await tab("数据核对").click();
+        await page.locator("#sales-output-progress").getByRole("button", { name: "数据核对" }).click();
       }
       await details.waitFor();
       assert.deepEqual(await details.getByRole("tab").allTextContents(), ["报价明细", "整单成本"]);
@@ -716,7 +716,7 @@ async function run() {
       await details.getByText(/1,554\.00/).first().waitFor();
       await page.locator("#sales-output-progress").getByRole("button", { name: "选型", exact: true }).click();
       await changeLock("none", []);
-      await tab("数据核对").click();
+      await page.locator("#sales-output-progress").getByRole("button", { name: "数据核对" }).click();
       await details.waitFor();
       assert.doesNotMatch(await details.innerText(), /1,554\.00|777\.00/);
       await confirmLock("none", [], 1960);
@@ -737,7 +737,7 @@ async function run() {
       assert.deepEqual(locks((await (await restored).json()).standard), pair);
       await changeLock("MS821", large);
       await button(page.locator(".sel-product-rail"), "添加产品").click();
-      const form = page.getByRole("form", { name: "新增产品" });
+      const form = page.locator(".sel-form-pane").getByRole("form", { name: "新增产品" });
       await form.getByRole("textbox").fill("第二件门锁试件");
       await button(form, "添加").click();
       await page.waitForURL(url => url.searchParams.get("line") !== originalKey);

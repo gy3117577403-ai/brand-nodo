@@ -24,7 +24,7 @@ export function QuoteProductEntry({ open, initialName, draftName, onNameChange, 
   useLayoutEffect(() => {
     if (!open) return;
     setKey(crypto.randomUUID());
-    if (initialName === undefined) setName("");
+    if (initialName === undefined) setName(draftName ?? "");
     setError("");
     nameInput.current?.focus({ preventScroll: true });
     if (initialName !== undefined) nameInput.current?.select();
