@@ -15,7 +15,8 @@ if not hasattr(shapely, "union_all"):
     raise unittest.SkipTest("装配投影测试需要 Shapely 2")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
-from ae_sheet_views import _check_view, with_fittings
+from ae_sheet_views import _assembly_lines, _check_view, with_fittings
+from engineering_assembly_layers import LAYER as OPPOSITE
 
 
 def box(x, y, z, x1, y1, z1):
@@ -32,6 +33,51 @@ def extent(items):
     if points:
         x, y = zip(*points)
         return min(x), min(y), max(x), max(y)
+
+
+class AssemblyLineTest(unittest.TestCase):
+    size = dict(width=400, depth=250, height=570)
+
+    def test_closed_door_keeps_handed_braces_hinges_and_actual_holes(self):
+        for sign in (-1, 1):
+            with self.subTest(sign=sign):
+                x = 191*sign
+                pieces = {"brace_left": {"bounds": [[27.5, 2, 30], [39.5, 17, 540]]},
+                          "hinge_top": {"bounds": [[200+x-4, 3, 500], [200+x+4, 13, 525]]}}
+                brace = dict(op="path", layer="HIDDEN", d=[["M", -172.5, -255], ["L", -172.5, 255]])
+                hinge = dict(brace, d=[["M", x, -240], ["L", x, -215]])
+                drill = dict(op="circle", layer="HIDDEN", cx=-166, cy=0, r=2.1)
+                opening = dict(drill, layer="VIEW", lw=.35)
+                panel = dict(brace, d=[["M", x, -285], ["L", x, 285]])
+                items = [brace, hinge, dict(hinge, d=[["M", -x, -240], ["L", -x, -215]]),
+                         drill, panel, opening, dict(drill, layer=OPPOSITE)]
+                before = deepcopy((items, pieces))
+                self.assertEqual(_assembly_lines("front", items, self.size, pieces),
+                                 [dict(brace, lw=.13), dict(hinge, lw=.13), dict(opening, lw=.25), items[-1]])
+                self.assertEqual((items, pieces), before)
+
+    def test_back_mount_and_studs_are_distinct_from_four_pressed_bores(self):
+        pieces = {"mount": {"bounds": [[27.5, 222.5, 17.5], [372.5, 225, 552.5]]},
+                  "stud_0": {"bounds": [[46, 216.5, 23.5], [54, 248.5, 31.5]]}}
+        bores = [dict(op="circle", layer="VIEW", cx=x, cy=y, r=r)
+                 for x in (-180, 180) for y in (-265, 265) for r in (4.25, 5.25, 8.4)]
+        plate = dict(op="path", layer="HIDDEN", d=[["M", -145, -267.5], ["L", 145, -267.5]])
+        stud = dict(op="circle", layer="HIDDEN", cx=150, cy=257.5, r=4)
+        return_edge = dict(plate, d=[["M", -198, 285], ["L", -198, -285]])
+        items = [return_edge, plate, stud, *bores]
+        self.assertEqual(_assembly_lines("rear", items, self.size, pieces),
+                         [dict(plate, lw=.13), dict(stud, lw=.13), *[dict(b, lw=.25) for b in bores]])
+
+    def test_first_angle_earth_side_and_toggleable_opposite_cuts(self):
+        for side, x, u in (("left", 384.5, -85), ("right", 1.5, 85)):
+            pieces = {"earth_0": {"bounds": [[x, 37, 17], [x+14, 43, 23]]}}
+            stud = dict(op="circle", layer="HIDDEN", cx=u, cy=265, r=3)
+            through = dict(stud, layer=OPPOSITE)
+            for view in ("left", "right", "above", "below"):
+                with self.subTest(side=side, view=view):
+                    expected = [dict(stud, lw=.13), through] if view == side else [through]
+                    self.assertEqual(_assembly_lines(view, [stud, dict(stud, cx=-u), through],
+                                                     self.size, pieces), expected)
 
 
 class FittingProjectionTest(unittest.TestCase):

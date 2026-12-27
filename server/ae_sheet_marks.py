@@ -52,12 +52,12 @@ def _clipped_line(a, b, x, y, radius):
         return [["M", ax + dx*lo, ay + dy*lo], ["L", ax + dx*hi, ay + dy*hi]]
 
 
-def _crop(items, x, y, radius):
+def _crop(items, x, y, radius, layers=("VIEW",)):
     # Preserve curves entirely within the circle. Only trim crossing edges.
     from ezdxf import path
 
     for item in items:
-        if item["layer"] != "VIEW":
+        if item["layer"] not in layers:
             continue
         if item["op"] == "circle":
             dist = math.hypot(item["cx"]-x, item["cy"]-y)
@@ -88,7 +88,7 @@ def _crop(items, x, y, radius):
             vertices = list(curve.flattening(.005))
         for a, b in zip(vertices, vertices[1:]):
             if segment := _clipped_line(a, b, x, y, radius):
-                yield dict(op="path", layer="VIEW", lw=item["lw"], d=segment)
+                yield dict(op="path", layer=item["layer"], lw=item["lw"], d=segment)
 
 
 class Paper:
@@ -96,6 +96,7 @@ class Paper:
         self.ratio = sheet["ratio"]
         self.items = sheet["items"]
         self.occupied = []
+        self.assembly = sheet.get("key") == "assembly"
         self.bom_rows = len(sheet.get("bom", ()))
 
     def path(self, points, layer="DIM", lw=.18, fill=False):
@@ -104,9 +105,11 @@ class Paper:
             d.append(["Z"])
         self.items.append(dict(op="path", layer=layer, lw=lw, d=d, stroke=not fill, fill=fill))
 
-    def line(self, x, y, u, v, layer="DIM", lw=.18):
+    def line(self, x, y, u, v, layer="DIM", lw=.18, *, witness=False):
         if math.hypot(u-x, v-y) > .0001:
             self.path([(x, y), (u, v)], layer, lw)
+            if witness and self.assembly:
+                self.items[-1]["witness"] = True
 
     def circle(self, x, y, r, layer="DIM", lw=.18):
         self.items.append(dict(op="circle", layer=layer, cx=x, cy=y, r=r, lw=lw))
@@ -140,7 +143,7 @@ class Paper:
         label = value if value is not None else number((x2-x1)*self.ratio)
         s = 1 if y > source else -1
         for x in (x1, x2):
-            self.line(x, source, x, y + s*1.4)
+            self.line(x, source, x, y + s*1.4, witness=True)
         short = x2 - x1 < 7
         if not outside and x2 - x1 < label_width(label, 2.8)+.8:
             outside = -1
@@ -158,7 +161,7 @@ class Paper:
         label = value if value is not None else number((y2-y1)*self.ratio)
         s = 1 if x > source else -1
         for y in (y1, y2):
-            self.line(source, y, x + s*1.4, y)
+            self.line(source, y, x + s*1.4, y, witness=True)
         short = y2 - y1 < 7
         if not outside and y2-y1 < label_width(label, 2.8)+.8:
             outside = -1
@@ -170,10 +173,11 @@ class Paper:
         self.text(label, x-2.3, y, 2.8, angle=-90)
 
     def break_centers(self):
-        """Break the dash-dot strokes at labels in both the CAD and print geometry."""
+        """Clear labels on centre and witness lines, never on physical outlines."""
         result = []
         for item in self.items:
-            if item["layer"] != "CENTER" or item["op"] != "path" or len(item["d"]) != 2:
+            if ((item["layer"] != "CENTER" and not item.get("witness"))
+                    or item["op"] != "path" or len(item["d"]) != 2):
                 result.append(item)
                 continue
             (_, x, y), (_, u, v) = item["d"]
@@ -212,8 +216,8 @@ class Paper:
     def view(self, key, values, x, y, ratio=None):
         self.items.extend(placed(v, key, x, y, ratio or self.ratio) for v in values)
 
-    def detail(self, key, view, origin, target, radius, *, ratio=1):
-        local = list(_crop(view, *origin, radius))
+    def detail(self, key, view, origin, target, radius, *, ratio=1, layers=("VIEW",)):
+        local = list(_crop(view, *origin, radius, layers))
         if not local:
             raise ValueError("局部视图没有实体：" + key)
         x, y = target

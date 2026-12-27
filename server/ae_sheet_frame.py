@@ -7,6 +7,7 @@ class _Paper:
         if (width, height) != (420, 297):
             raise ValueError("工程样板统一使用横向 A3")
         self.width = width
+        self.assembly = sheet.get("key") == "assembly"
         self.items = []
         self.layer = "FRAME"
         self.pen, self.fine, self.axis = .35, .18, .60
@@ -21,6 +22,9 @@ class _Paper:
         if not text:
             return
         units = sum(.30 if c in ".: ()" else .49 if c.isascii() else .74 for c in text)
+        if self.assembly and self.layer == "TITLE":
+            height *= .94
+            units *= .92
         width = min(limit, height * units)
         x, y = cx if left else cx - width / 2, cy + height / 2
         self.items.append(dict(op="text", layer=self.layer, x=x, y=y, text=text,

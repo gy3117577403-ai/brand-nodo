@@ -69,7 +69,6 @@ function workbenchRecords(records) {
 
 const approvalStages = ["待提交审核", "待主管审核"];
 const revisionStages = ["审核退回", "待修改", "重新提交审核"];
-const feedbackStages = ["报价核算", "主管审核", "发出报价", "客户反馈"];
 const drawingStages = ["分配中", "待接收", "出图中"];
 const standardProductionStages = ["下料折弯", "焊接", "喷涂", "装配"];
 const qualityStages = ["待接收", "质检中", "质检完成"];
@@ -86,7 +85,10 @@ function getQuoteTask(quote, currentOwner) {
   const review = quote.stage === "approval" && quote.teamRead && quote.ownerId !== currentOwner && quote.reviewHref;
   const sent = quote.stage === "sent";
   const documentType = "报价";
-  const quoteAction = (sent ? "已" : "待") + flow.steps[flow.current];
+  const quoteAction = flow.current === 5 ? "已转订单" : flow.current === 4 ? "已生成合同"
+    : sent ? "已发出" : quote.stage === "approved" ? "待发出" : quote.stage === "revision" ? "待修改"
+    : flow.current === 2 ? "待核对报价单" : flow.current === 1 ? "待数据核对"
+    : isEmptySalesDraft(quote) ? "待添加产品" : quote.stage === "costing" ? "待核算" : "待" + flow.steps[flow.current];
   const directlyFinalized = quote.approved?.approvalRequired === false;
   const quoteUrl = salesRecordUrl(quote);
   const revising = quote.stage === "revision";
@@ -96,12 +98,12 @@ function getQuoteTask(quote, currentOwner) {
     : quote.stage === "approved" || sent ? quote.approved?.approvedAt ?? quote.lastPendingUpdate ?? (sent ? undefined : quote.updated)
     : quote.selection?.createdAt ?? quote.intake?.createdAt;
   const returnReason = revising ? quote.selection?.review?.reason : undefined;
-  const quoteLabel = quote.stage === "approval" ? "待主管审核"
+  const quoteLabel = flow.current >= 4 ? quoteAction : quote.stage === "approval" ? "待主管审核"
     : quote.stage === "revision" ? "报价退回（需修改）"
     : quote.stage === "approved" ? (directlyFinalized ? "已定稿待发出" : "已批准待发出") : quoteAction;
   const notes = {
     selection: quote.intake ? "核对需求明细、数量和原图，确认选型。" : "核对柜体规格和原图，确认选型。",
-    costing: "在「报价」页签提交核算，计算报价。",
+    costing: "在「数据核对」页签核对折扣和运费，再计算报价。",
     approval: review ? "核对本版报价，批准或退回修改。" : "等待销售主管审核报价。",
     revision: returnReason || "核对退回意见，修改后重新提交审核。",
     approved: "核对 " + quote.version + " 报价和" + (quote.drawing?.revision ? " " + quote.drawing.revision + " " : "") + "原图。发送后在原报价登记发出。",
@@ -115,14 +117,14 @@ function getQuoteTask(quote, currentOwner) {
     notificationTitle: [quote.subject || quote.customer, quote.stage === "revision" ? quoteLabel : documentType + quoteLabel]
       .filter(Boolean).join(" · "),
     customer: quote.customer, category: documentType, activity: sent ? "approved" : quote.stage,
-    flow: quote.stage === "approval" ? todoFlow(feedbackStages, "主管审核")
-      : quote.stage === "revision" ? todoFlow(revisionStages, "待修改") : flow,
+    flow,
     approvalStep: quote.stage === "approval" ? "review" : undefined,
     module: "销售报价", salesRecord: true, isExample: quote.isExample, previewOnly: Boolean(quote.previewRecord), label: quoteLabel,
     tone: quote.stage === "costing" ? "blue" : sent ? "green" : "amber",
     assignee: quote.stage === "approval" ? (review ? currentOwner : "approval")
       : quote.ownerId ?? quote.intake?.ownerId ?? currentOwner,
-    updated: quote.updated, next: notes[quote.stage], waitingSince,
+    updated: quote.updated, next: flow.current === 5 ? "查看关联销售订单及履约进度。"
+      : flow.current === 4 ? "查看合同及签署进度。" : notes[quote.stage], waitingSince,
     handledAt: sent ? quote.issuedAt ?? quote.updated : undefined,
     lastPendingUpdate: sent ? quote.lastPendingUpdate : undefined,
     handoff: quote.stage === "approved" || sent ? (directlyFinalized ? "已定稿对客报价 " : "已批准对客报价 ") + quote.version : quoteLabel,
@@ -187,22 +189,21 @@ function technicalCostingTodo(request, label, currentOwner, accountName, task) {
 }
 
 function salesLineStageLabel(line) {
-  return { missing: "待补件", confirmed: "已确认待提交", submitted: "待核算" }[line.status] || "待选型";
-}
-
-function salesQuoteReadyToReview(quote) {
-  const selected = quote.selection?.lines ?? [];
-  return quote.selection?.draftQuoteGenerated || (selected.length > 0 && selected.every(line => line.status === "confirmed"));
+  return { missing: "待补件", confirmed: "已选型", submitted: "待核算" }[line.status] || "待选型";
 }
 
 function quoteLineTasks(quote, currentOwner) {
   if (!["selection","costing"].includes(quote.stage)) return [getQuoteTask(quote,currentOwner)];
-  if (salesQuoteReadyToReview(quote)) {
+  const step = quoteDraftStep(quote);
+  if (step) {
     const selected = quote.selection?.lines ?? [];
     const lastConfirmation = selected.map(line => line.updated).filter(Boolean).sort().at(-1);
-    return [{ ...getQuoteTask(quote, currentOwner), category: "报价", activity: "approval", approvalStep: "submit",
+    const task = getQuoteTask(quote, currentOwner);
+    if (step === 1) return [{ ...task, activity: "selection", waitingSince: lastConfirmation ?? task.waitingSince,
+      label: "待数据核对", next: "核对产品、折扣和项目运费，计算报价后查看报价单。" }];
+    return [{ ...task, activity: "approval", approvalStep: "submit",
       waitingSince: quote.selection?.draftQuoteGenerated?.at ?? lastConfirmation,
-      label: "待提交审核", flow: todoFlow(approvalStages, "待提交审核"), next: "核对报价单后提交销售主管审核。" }];
+      label: "待提交审核", next: "核对报价单后提交销售主管审核。" }];
   }
   if (quote.intake?.kind !== "quote") return [getQuoteTask(quote,currentOwner)];
   const lines = quote.selection?.lines ?? quote.intake.lines;
@@ -210,7 +211,7 @@ function quoteLineTasks(quote, currentOwner) {
     ...getQuoteTask(quote, currentOwner), id: quote.intake.requestId, docCode: quote.id, quoteId: quote.id,
     requestId: quote.intake.requestId, next: "在产品栏点击「＋」添加产品。", href: salesRecordUrl(quote).href
   }];
-  return lines.map(line => {
+  return lines.filter(line => line.status !== "confirmed").map(line => {
     const stage = line.status === "submitted" ? "costing" : "selection";
     const task = getQuoteTask({ ...quote, stage, subject:line.name, updated:line.updated ?? quote.updated },currentOwner);
     const label = salesLineStageLabel(line);
@@ -617,7 +618,7 @@ function salesFollowups(sentQuotes, orders, currentOwner, now, versionLines) {
       quoteFollowupLocked: Boolean(approved?.contractId), followupStatus: sentQuoteStatus(quote),
       isExample: quote.isExample, previewOnly: Boolean(quote.previewRecord),
       label: follow && showExpiry ? "客户跟进 · 报价到期" : label, tone: "blue", deadlineAt, alert,
-      flow: todoFlow(feedbackStages, "客户反馈"),
+      flow: getSalesQuoteFlow(quote.stage, quote, undefined, Boolean(ordersForVersion?.length)),
       assignee: quote.ownerId ?? currentOwner, updated: plan?.recordedAt ?? quote.updated,
       waitingSince: plan?.recordedAt ?? quote.issuedAt ?? approved?.dispatch?.occurredAt,
       next: [plan?.note, follow && "约定跟进 " + formatQueueDate(plan.nextAt),

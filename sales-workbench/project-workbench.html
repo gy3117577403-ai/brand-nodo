@@ -1215,7 +1215,7 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=sales-orders-20261215b">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=audit-cost-columns-1227">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-stage-pages-1227">
 <style id="cabinet-contract-style">
     .cabinet-contract { max-width: 910px; color: #111; background: #fff; font: 13px/1.4 "SimSun","Songti SC",serif; }
     .cabinet-contract h2 { margin: 0 0 4px; font-size: 22px; font-weight: 500; text-align: center; }
@@ -1364,7 +1364,7 @@
             <div class="sales-workspace-details">
               <div class="sales-workspace-tabs" role="tablist" aria-label="报价单明细">
                 <button type="button" id="sales-workspace-config-tab" role="tab" aria-selected="true" aria-controls="sales-workspace-config">选型配置</button>
-                <button type="button" id="sales-workspace-pricing-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-pricing" tabindex="-1">报价</button>
+                <button type="button" id="sales-workspace-pricing-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-pricing" tabindex="-1">数据核对</button>
                 <button type="button" id="sales-workspace-cost-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-cost" tabindex="-1">成本</button>
                 <button type="button" id="sales-workspace-versions-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-versions" tabindex="-1">数据日志</button>
               </div>
@@ -1435,7 +1435,7 @@
               </section>
             </div>
           </div>
-          <div data-workspace-line-details></div>
+          <div data-workspace-line-details hidden></div>
         </article>
       </template>
 
@@ -1469,66 +1469,45 @@
           </button>
           <nav class="sales-record-path" aria-label="报价位置">
             <span class="sales-record-kind">销售报价</span>
-            <span aria-hidden="true" data-record-customer-separator hidden>›</span>
-            <strong id="sales-record-customer" aria-current="page"></strong>
-          </nav>
-          <div class="sales-record-meta">
+            <span aria-hidden="true" data-code-separator hidden>›</span>
             <button type="button" id="sales-record-copy" title="复制报价单号" aria-label="复制报价单号" hidden>
               <span id="sales-record-code" class="tabular"></span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"/></svg>
             </button>
+            <span aria-hidden="true" data-record-customer-separator hidden>›</span>
+            <strong id="sales-record-customer" aria-current="page"></strong>
+          </nav>
+          <div class="sales-record-meta">
             <span id="sales-record-copy-status" role="status"></span>
             <span id="sales-record-type" hidden></span>
             <span id="sales-record-stage" hidden></span>
             <strong id="sales-record-line" hidden></strong>
           </div>
         </div>
-        <div class="sales-output-stage" hidden>
-          <ol class="sales-output-progress" id="sales-output-progress" aria-label="报价状态">
-            <li data-quote-step="draft">草稿</li><li data-quote-step="quotation">报价单</li>
-            <li data-quote-step="revision">修改中</li><li data-quote-step="review">审核中</li>
-            <li data-quote-step="dispatched">跟进中</li><li data-quote-step="contract">合同</li><li data-quote-step="order">销售订单</li>
-          </ol>
-        </div>
-      </div>
-      <section class="sales-output-bar" id="sales-output-bar" aria-label="报价输出操作栏" hidden>
-        <div class="sales-output-actions">
-          <div class="sales-output-navigation" role="group" aria-label="报价单翻页">
-            <button type="button" class="button icon-button" id="quote-record-picker" data-document-picker aria-label="报价列表" title="报价列表" aria-haspopup="dialog" aria-controls="document-picker" aria-expanded="false">
+        <div class="quote-info" hidden>
+          <button type="button" class="button icon-button" id="quote-record-picker" data-document-picker aria-label="报价列表" title="报价列表" aria-haspopup="dialog" aria-controls="document-picker" aria-expanded="false">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><use href="#document-picker-icon"></use></svg>
             </button>
-            <a class="button icon-button" data-output-nav="first" aria-label="首张报价单" title="首张报价单"><span aria-hidden="true">≪</span></a>
-            <a class="button icon-button" data-output-nav="previous" aria-label="上一张报价单" title="上一张报价单"><span aria-hidden="true">‹</span></a>
-            <span class="tabular sales-output-position" id="sales-output-position"></span>
-            <a class="button icon-button" data-output-nav="next" aria-label="下一张报价单" title="下一张报价单"><span aria-hidden="true">›</span></a>
-            <a class="button icon-button" data-output-nav="last" aria-label="末张报价单" title="末张报价单"><span aria-hidden="true">≫</span></a>
-          </div>
-          <button type="button" class="button" id="sales-output-customer-edit" hidden>编辑客户资料</button>
-          <button type="button" class="button" id="sales-output-related" aria-haspopup="dialog" aria-controls="sales-output-related-dialog">关联查询</button>
-          <button type="button" class="button" id="sales-output-discuss" hidden>发起讨论</button>
-          <button type="button" class="button" id="sales-review-details" aria-controls="sales-record-content" aria-expanded="false" hidden>报价详情</button>
-          <button type="button" class="button" id="sales-output-generate">生成报价单</button>
-          <button type="button" class="button" id="sales-output-previous-review" hidden>上一轮报价单</button>
-          <button type="button" class="button" id="sales-output-check-freight" hidden>核对历史运费</button>
-          <button type="button" class="button" id="sales-output-save-review" hidden>保存修改</button>
-          <span class="sales-output-disabled" id="sales-output-review"
-            title="报价审核提交接口待接入"><button type="button" class="button" disabled>提交审核</button></span>
-          <button type="button" class="button" id="sales-review-approve" hidden>批准报价</button>
-          <button type="button" class="button" id="sales-review-return" hidden>退回修改</button>
-          <span class="sales-output-disabled"><button type="button" class="button" id="sales-output-followup" aria-haspopup="dialog" disabled>报价跟进</button></span>
-          <span class="sales-output-disabled"><button type="button" class="button" id="sales-output-contract" disabled>合同送审</button></span>
-          <span class="sales-output-disabled"><button type="button" class="button" id="sales-output-order" disabled>生成销售订单</button></span>
-          <div class="sales-output-tools" role="group" aria-label="报价工具">
-            <button type="button" class="button icon-button" id="sales-output-clear" aria-label="清空报价内容" title="清空报价内容" aria-haspopup="dialog" aria-controls="sales-output-clear-dialog" disabled><span aria-hidden="true" class="sales-output-trash"></span></button>
-            <button type="button" class="button icon-button" data-selection-action="confirm" hidden aria-label="确认并核算" title="确认并核算"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11v1a10 10 0 1 1-6-9M8 11l4 4L22 4"/></svg></button>
-            <button type="button" class="button icon-button" data-selection-action="reload" hidden aria-label="重新载入选型" title="重新载入选型"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2.6 9"/></svg></button>
-            <button type="button" class="button icon-button" disabled aria-label="复制报价" title="复制报价（暂不可用）"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8h13v13H8zM4 16H3V3h13v1"/></svg></button>
-            <button type="button" class="button icon-button" disabled aria-label="修改状态" title="修改状态（按审批与跟进流程自动更新）"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h17l-4-4m5 14H4l4 4"/></svg></button>
-            <button type="button" class="button icon-button" id="sales-output-history" hidden aria-label="操作记录" title="操作记录"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2.6 9M12 7v5l3 2"/></svg></button>
-            <button type="button" class="button icon-button" id="sales-output-print-quote" aria-label="打印报价单" title="打印报价单"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17.5 11.5h.5"/></svg></button>
-            <button type="button" class="button icon-button" id="sales-output-refresh" aria-label="更新数据" title="更新数据"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 4v6h-6M4 20v-6h6M20 10a8 8 0 0 0-14-4M4 14a8 8 0 0 0 14 4"/></svg></button>
-            <button type="button" class="button icon-button" id="sales-toolbar-delete" aria-label="删除报价草稿" title="删除报价草稿"
-              aria-haspopup="dialog" aria-controls="sales-output-delete-dialog" disabled><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></svg></button>
+          <details id="quote-info-menu">
+            <summary class="button">单据信息</summary>
+            <div class="quote-info-list">
+              <button type="button" id="sales-output-related" aria-haspopup="dialog">关联查询</button>
+              <button type="button" id="sales-output-customer-edit" hidden>编辑客户资料</button>
+              <button type="button" id="sales-output-discuss" hidden>发起讨论</button>
+              <button type="button" id="sales-output-history" hidden>操作记录</button>
+              <button type="button" id="sales-output-refresh">更新数据</button>
+              <button type="button" id="sales-output-clear" aria-haspopup="dialog" aria-controls="sales-output-clear-dialog" hidden>清空报价内容</button>
+              <button type="button" id="sales-toolbar-delete" aria-haspopup="dialog" aria-controls="sales-output-delete-dialog" hidden>删除报价草稿</button>
+            </div>
+          </details>
+        </div>
+      </div>
+      <section class="sales-output-bar" id="sales-output-bar" aria-label="报价状态" hidden>
+        <div class="quote-status-strip">
+          <ol id="sales-output-progress" aria-label="报价进度"></ol>
+          <div class="quote-status-meta">
+            <span id="quote-stage-note" hidden></span>
+            <span id="quote-owner">负责人<strong></strong></span>
           </div>
         </div>
       </section>
@@ -1648,7 +1627,7 @@
             </div>
             <h3 id="sales-output-lines-heading" class="sr-only">报价明细</h3>
             <div class="sales-output-table" tabindex="0" role="region" aria-labelledby="sales-output-lines-heading">
-              <table aria-labelledby="sales-output-lines-heading">
+              <table aria-labelledby="sales-output-lines-heading" data-workbench-table-off="">
                 <colgroup><col><col><col><col><col><col><col><col></colgroup>
                 <thead><tr><th scope="col">序号</th><th scope="col">名称</th><th scope="col">规格型号（W×D×H）</th><th scope="col">报价数量</th>
                   <th scope="col">单位</th><th scope="col">折后单价</th><th scope="col">折后总价</th><th scope="col">备注</th></tr></thead>
@@ -1686,6 +1665,22 @@
             </div>
           </section>
         </section>
+        <footer class="quote-step-actions" hidden>
+          <div class="quote-step-summary" aria-live="polite"></div>
+          <button type="button" class="button" data-selection-action="reload" hidden>重新载入选型</button>
+          <button type="button" class="button" id="sales-output-previous-review" hidden>上一轮报价单</button>
+          <button type="button" class="button" id="sales-output-check-freight" hidden>核对历史运费</button>
+          <button type="button" class="button" id="sales-output-save-review" hidden>保存修改</button>
+          <button type="button" class="button" id="sales-output-generate" hidden>查看报价单</button>
+          <button type="button" class="button" id="sales-output-back" hidden>返回修改</button>
+          <span id="sales-output-review" hidden><button type="button" class="button primary" disabled>确认并提交审核</button></span>
+          <button type="button" class="button" id="sales-review-details" aria-controls="sales-record-content" aria-expanded="false" hidden>报价详情</button>
+          <button type="button" class="button" id="sales-review-return" hidden>退回修改</button>
+          <button type="button" class="button primary" id="sales-review-approve" hidden>批准报价</button>
+          <span hidden><button type="button" class="button" id="sales-output-followup" aria-haspopup="dialog" disabled>报价跟进</button></span>
+          <span hidden><button type="button" class="button" id="sales-output-contract" disabled>生成合同</button></span>
+          <span hidden><button type="button" class="button" id="sales-output-order" disabled>查看销售订单</button></span>
+        </footer>
       </div>
     </main>
 
@@ -2303,11 +2298,11 @@
   <script src="/order-work.js?v=reschedule-table"></script>
   <link id="knowledge-styles" rel="stylesheet" media="not all" href="/arc-segmented-control/dist/knowledge.css?v=price-list-1">
   <script src="/arc-segmented-control/dist/knowledge.js?v=price-list-1"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-line-rate-1227"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-stage-pages-1227"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=quote-line-rate-1227"></script>
-  <script src="/sales-workbench/workbench-home.js?v=quote-feedback-filters"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=quote-stage-pages-1227"></script>
+  <script src="/sales-workbench/workbench-home.js?v=quote-stage-pages-1227"></script>
   <script>
     "use strict";
 

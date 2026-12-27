@@ -11,7 +11,8 @@ from xml.etree import ElementTree
 
 PARTS = {"assembly": "assembly", "body_weld": "weld",
          "door_weld": "weld", "formed_top": "formed"}
-STYLE = "AE-SINGLE-A3-01"
+ASSEMBLY_EDITION = 2
+STYLE = f"AE-SINGLE-A3-{ASSEMBLY_EDITION:02}"
 
 
 # Shared by the CAD process and the archive reader. Order is also the print order.

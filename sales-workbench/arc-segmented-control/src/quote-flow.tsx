@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { type ComponentProps, useEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -22,6 +22,8 @@ interface QuoteFlowOptions {
   previewRecord?: QuoteVersion;
   readOnly?: boolean;
   allowLinkedOrderContract?: boolean;
+  orderLinked?: boolean;
+  onSelectionControls?: ComponentProps<typeof QuoteSelectionScreen>["onSelectionControls"];
   allowSimulation?: boolean;
   versions: { label: string; href: string; current: boolean }[];
   focusFollowup: boolean;
@@ -98,7 +100,7 @@ function QuoteHistory({ detail, preview }: { detail: QuoteVersion; preview: bool
 
 function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmount, onChanged, onActions,
   onDestination, onSimulateDispatch, allowSimulation = false, readOnly = false,
-  allowLinkedOrderContract = false }: QuoteFlowOptions) {
+  onSelectionControls, orderLinked, allowLinkedOrderContract = false }: QuoteFlowOptions) {
   const [detail, setDetail] = useState<QuoteVersion | null>(null);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
@@ -306,7 +308,7 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
       <p role={loadError ? "alert" : "status"}>{loadError || "正在读取报价版本…"}</p>
       {loadError && <Button size="sm" variant="secondary" onClick={() => retry(value => value + 1)}>重新读取</Button>}
     </div>}
-    {detail && <QuoteSelectionScreen approved={detail} readOnly initialLine={detail.lines[0].lineId}
+    {detail && <QuoteSelectionScreen approved={detail} orderLinked={orderLinked} onSelectionControls={onSelectionControls} readOnly initialLine={detail.lines[0].lineId}
       focusHistory={focusFollowup} formatAmount={formatAmount} discountScope={"approved-" + detail.id}
       versions={versions} flowHistory={<QuoteHistory detail={detail} preview={Boolean(previewRecord)} />}
       onChanged={() => {}} onLine={() => {}} />}

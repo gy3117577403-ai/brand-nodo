@@ -94,6 +94,7 @@ export interface QuoteVersionSummary {
 }
 
 export interface QuoteVersion extends QuoteVersionSummary {
+  priceAudit?: Record<string, import("./quote-project-cost").ProjectAudit>;
   lines: ApprovedLine[];
   followups: QuoteFollowup[];
   simulationAttachment?: string;

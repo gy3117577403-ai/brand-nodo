@@ -13,6 +13,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 import engineering_drawings as drawings
+from ae_sheet_bridge import ASSEMBLY_EDITION, STYLE
 import workbench as wb
 from workspace_common import Problem
 
@@ -59,7 +60,7 @@ class SheetArchiveTest(unittest.TestCase):
             entry = dict(part=part, category=category, name=part, sha256=drawings.digest(dwg),
                          validation=dict(roundtripGeometryEqual=True), attributes={"图纸编号": f"TEST-{i}"})
             if ratio:
-                entry.update(sheetStyle="AE-SINGLE-A3-01", plotRatio=ratio)
+                entry.update(sheetStyle=STYLE, plotRatio=ratio)
                 self.paths[key + "pdf"] = f"standard/{part}.pdf"
             if part == "assembly":
                 entry["oppositeEdges"] = {"REFERENCE_BACK_HIDDEN": 1}
@@ -96,6 +97,8 @@ class SheetArchiveTest(unittest.TestCase):
         self.assertEqual([s["key"] for s in sheets], ["d1", "d4", "d6", "d2", "d3", "d5"])
         self.assertEqual([s["name"] for s in sheets[:4]], ["总装图", "箱体焊接图", "门板焊接图", "顶板零件图"])
         self.assertEqual([s["scale"] for s in sheets[:4]], ["1:6", "1:6", "1:8", "1:3"])
+        self.assertEqual(sheets[0]["assemblyEdition"], ASSEMBLY_EDITION)
+        self.assertFalse(any("assemblyEdition" in s for s in sheets[1:]))
         for sheet in sheets[:4]:
             key = sheet["key"]
             self.assertEqual((sheet["paper"], sheet["code"]), ("A3", "TEST-" + key[1:]))

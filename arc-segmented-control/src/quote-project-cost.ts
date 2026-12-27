@@ -1,0 +1,78 @@
+import type { QuoteDetailLine, QuoteCostLine } from "./quote-detail-tabs";
+import type { QuotePriceAudit } from "./quote-price-audit";
+
+export const projectCategories = ["材料成本", "辅材成本", "制造成本", "人工成本", "附件成本", "喷涂费用", "管理费用", "税费", "成本运费"] as const;
+type Category = typeof projectCategories[number];
+
+export type ProjectAudit = Pick<QuotePriceAudit, "standalone"> & {
+  costCents?: number | null;
+  attachments: { id: string; name: string; specification?: string; costCents?: number | null;
+    trial?: { unitPrice: number; formula: string; usage: number } }[];
+};
+const cents = (value?: number) => Number.isFinite(value) ? Math.round(value! * 100) : undefined;
+const recorded = (value?: number | null) => value != null && Number.isSafeInteger(value) ? value : undefined;
+function sum(items: (number | undefined)[]) {
+  if (!items.length || items.some(value => value === undefined)) return undefined;
+  return items.reduce<number>((total, value) => total + value!, 0);
+}
+export function margin(revenue?: number, cost?: number) {
+  if (!revenue || revenue < 0 || cost === undefined) return "—";
+  return ((revenue - cost) / revenue * 100).toFixed(2) + "%";
+}
+
+// Keep sales freight and cost freight in different ledgers. The audit already includes
+// the number of accessories per cabinet. Only the ordered quantity remains to apply.
+export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
+  audit: Record<string, ProjectAudit>, freight: Record<string, number>, total?: number) {
+  const groups = new Map(lines.map(line => [line.id, [] as QuoteCostLine[]]));
+  const unassigned: QuoteCostLine[] = [];
+  for (const item of costs) {
+    const id = item.lineId ?? item.id.split(":", 1)[0];
+    (groups.get(id) ?? unassigned).push(item);
+  }
+  const quantities = new Map<string, number>();
+  const rows = lines.map(line => {
+    const count = Number(line.quantity);
+    const qty = Number.isSafeInteger(count) && count > 0 ? count : undefined;
+    if (qty) quantities.set(line.unit || "", (quantities.get(line.unit || "") ?? 0) + qty);
+    const times = (amount?: number) => qty && amount !== undefined ? amount * qty : undefined;
+    const items = groups.get(line.id)!;
+    const snapshot = audit[line.id];
+    const parts = snapshot?.attachments ?? [];
+    const amounts = new Map<Category, number | undefined>();
+    for (const category of projectCategories) {
+      const details = items.filter(item => (item.category === "自制件成本" ? "附件成本"
+        : item.category === "运费" ? "成本运费" : item.category) === category);
+      amounts.set(category, sum(details.map(row => cents(row.amount))));
+    }
+    const breakdown = sum([...amounts.values()]);
+    // A price audit is a fallback, never an additional charge on a recorded breakdown.
+    if (!items.length && snapshot) {
+      amounts.set("附件成本", snapshot.standalone ? recorded(snapshot.costCents)
+        : sum(parts.map(part => recorded(part.costCents))));
+    }
+    const recordedParts = parts.map(part => recorded(part.costCents)).filter(value => value !== undefined);
+    const knownParts = !items.length && recordedParts.length < parts.length ? sum(recordedParts) : undefined;
+    const stored = cents(line.costTotal);
+    const unit = cents(line.costUnit) ?? (stored !== undefined && qty ? Math.round(stored / qty)
+      : breakdown ?? (snapshot?.standalone ? recorded(snapshot.costCents) : undefined));
+    const conflict = stored !== undefined && cents(line.costUnit) !== undefined && times(unit) !== stored;
+    const cost = conflict || !qty ? undefined : stored ?? times(unit);
+    const fees = sum([amounts.get("管理费用"), amounts.get("税费")]);
+    const grossCost = cost !== undefined && fees !== undefined && qty ? cost - fees * qty : undefined;
+    const shipping = freight[line.id] ?? 0;
+    const base = cents(line.amount);
+    const revenue = base === undefined ? undefined : base + shipping;
+    return { line, qty, items, parts, amounts, unit, cost, grossCost, shipping, revenue, conflict, knownParts,
+      totals: projectCategories.map(category => times(amounts.get(category))) };
+  });
+  const revenue = cents(total) ?? sum(rows.map(row => row.revenue));
+  const cost = unassigned.length ? undefined : sum(rows.map(row => row.cost));
+  const grossCost = unassigned.length ? undefined : sum(rows.map(row => row.grossCost));
+  const knownAttachments = sum(rows.flatMap(row => {
+    const amount = row.amounts.get("附件成本") ?? row.knownParts;
+    return amount !== undefined && row.qty ? [amount * row.qty] : [];
+  }));
+  return { rows, unassigned, revenue, cost, grossCost, quantities, knownAttachments, missing: rows.filter(row => row.cost === undefined).length,
+    totals: projectCategories.map((_, i) => sum(rows.map(row => row.totals[i]))) };
+}

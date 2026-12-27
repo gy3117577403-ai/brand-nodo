@@ -48,36 +48,51 @@ def _cabinet(g, part, pos, mesh, pieces, envelope):
         lo, hi = envelope
         safe_top -= (hi[2]-h)/r
         if hi[2] - lo[2] > h + .05:
-            g.vertical(safe_top, yb-lo[2]/r, xr, xr+19)
+            g.vertical(safe_top, yb-lo[2]/r, xr, xr+(23 if outer else 19))
         if hi[0] - lo[0] > w + .05:
-            g.horizontal(xl+lo[0]/r, xr+(hi[0]-w)/r, yt, safe_top-19)
-    g.horizontal(xl, xr, yt, safe_top-10)
-    g.vertical(yt, yb, xr, xr+10)
+            g.horizontal(xl+lo[0]/r, xr+(hi[0]-w)/r, yt, safe_top-(22 if outer else 19))
+    g.horizontal(xl, xr, yt, safe_top-(14 if outer else 10))
+    g.vertical(yt, yb, xr, xr+(15 if outer else 10))
+    if outer and "door" in pieces:
+        # Finished door dimensions are the datums of detail B. Keep its height
+        # on the hinge side and reserve the opposite rail for the lock station.
+        a, b = pieces["door"]["bounds"]
+        x1, x2 = xl+a[0]/r, xl+b[0]/r
+        y1, y2 = yb-b[2]/r, yb-a[2]/r
+        g.horizontal(x1, x2, y1, safe_top-6)
+        if mesh["hinge"][0] > w/2:
+            g.vertical(y1, y2, x2, xr+7)
+        else:
+            g.vertical(y1, y2, x1, xl-7)
     for side in ("left", "right"):
         sx = pos[side][0]
         sign = -1 if side == "right" else 1
         back_x = sx + sign*span/(2*r)
         if not outer or side == "left":
-            g.horizontal(back_x - sign*(d if outer else front)/r, back_x, yt, safe_top-10)
+            g.horizontal(back_x - sign*(d if outer else front)/r, back_x, yt, safe_top-10,
+                         number(d)+" 柜深" if outer else None)
             if envelope is not None and hi[1] - lo[1] > d + .05:
-                g.horizontal(back_x - sign*(d-lo[1])/r, back_x + sign*(hi[1]-d)/r, yt, safe_top-18)
-        if not outer:
-            studs = [p for k, p in pieces.items() if k.startswith("earth_")
-                     and sign * (center(p, 0) - w/2) > 0]
-            if studs:
-                # There may be two studs on the same wall. Dimension each from
-                # the return, and one height per distinct station.
-                stations = [(back_x-sign*(d-center(row, 1))/r, yb-center(row, 2)/r) for row in studs]
-                datum = back_x-sign*front/r
-                for i, (xx, yy) in enumerate(sorted(stations, key=lambda pt: abs(pt[0]-datum))):
-                    g.cross(xx, yy, 2.6, 2.6)
-                    g.horizontal(xx, datum, yb, yb+8+7*i, outside=-sign if abs(xx-datum)<6 else 0)
-                for i, z in enumerate(sorted({yy for _, yy in stations}, reverse=True)):
-                    xx = min((xx for xx, yy in stations if yy == z), key=lambda px: abs(px-datum))
-                    g.vertical(z, yb, xx, sx-sign*(span/(2*r)+7+6*i), outside=-1)
-                xx, yy = max(stations, key=lambda pt: abs(pt[0]-datum))
-                qty = f"{len(studs)}-" if len(studs)>1 else ""
-                g.leader(xx, yy, (xx+sign*10, yb+8), qty+studs[0]["code"]+" 接地螺柱", sign > 0, h=2.65)
+                g.horizontal(back_x - sign*(d-lo[1])/r, back_x + sign*(hi[1]-d)/r, yt, safe_top-18,
+                             number(hi[1]-lo[1])+" 含附件")
+        studs = [p for k, p in pieces.items() if k.startswith("earth_")
+                 and sign * (center(p, 0) - w/2) > 0]
+        if studs:
+            # There may be two studs on the same wall. Dimension each from
+            # the return, and one height per distinct station.
+            stations = [(back_x-sign*(d-center(row, 1))/r, yb-center(row, 2)/r) for row in studs]
+            datum = back_x-sign*front/r
+            for i, (xx, yy) in enumerate(sorted(stations, key=lambda pt: abs(pt[0]-datum))):
+                g.cross(xx, yy, 2.6, 2.6)
+                g.horizontal(xx, datum, yb, yb+8+7*i, outside=-sign if abs(xx-datum)<6 else 0)
+            for i, z in enumerate(sorted({yy for _, yy in stations}, reverse=True)):
+                xx = min((xx for xx, yy in stations if yy == z), key=lambda px: abs(px-datum))
+                g.vertical(z, yb, xx, sx-sign*(span/(2*r)+7+6*i), outside=-1)
+            xx, yy = max(stations, key=lambda pt: abs(pt[0]-datum))
+            qty = f"{len(studs)}-" if len(studs)>1 else ""
+            g.leader(xx, yy, (xx+sign*10, yb+8), qty+studs[0]["code"]+" 接地螺柱", sign > 0,
+                     h=2.9 if outer else 2.65)
+            if outer:
+                g.text("距前折边", datum-sign*8, yb+19, 2.8)
     if not outer:
         plan = mesh["parameters"].get("hingeMachining") or {}
         axes = sorted(plan.get("levels") or
@@ -109,7 +124,10 @@ def _cabinet(g, part, pos, mesh, pieces, envelope):
         my = sorted(y+(h/2-v)/r for v in _corners(mount, 2))
         g.horizontal(*mx, my[0], safe_top-17)
         g.vertical(*my, mx[-1], xr+16)
-        g.leader(mx[0], my[0]+14, (mx[0]+8, my[0]+24), "安装板", h=2.65)
+        g.leader(mx[0], my[0]+14, (mx[0]+8, my[0]+24), "安装板", h=2.9)
+        # The mounting plate and its studs are distinct from the four case bores.
+        g.horizontal(xl, mx[0], my[1], yb+9, outside=-1)
+        g.vertical(my[1], yb, xr, xr+23, outside=1)
 
 
 def _door(g, pos, views, mesh, pieces):
@@ -241,7 +259,7 @@ def _formed(g, pos, views, pieces):
 
 
 def _open_detail(g, key, view, at, origin, xy, caption, size):
-    # The A/B detail only exists when the displayed face has a real small cut.
+    # Detail only small features actually exposed on this face.
     px, py = at
     cx, cy = origin
     x, y = xy
@@ -258,7 +276,7 @@ def _open_detail(g, key, view, at, origin, xy, caption, size):
     g.leader(x-size/4.8, y, (x-15, y-10), caption, False, h=2.9)
 
 
-def _holes(g, part, pos, mesh, pieces, right, views, envelope):
+def _holes(g, part, pos, mesh, pieces, right, views, envelope, assembly):
     """Bind both leaders and schedule-only holes to the actual cut in the saved solid."""
     from cut_shapes import label
     from engineering_openings import RESULT_LABELS
@@ -301,9 +319,9 @@ def _holes(g, part, pos, mesh, pieces, right, views, envelope):
     detail_count = 0
     for view, entries in by_view.items():
         visible = [(px, py) for px, py, row, _ in entries if row["visibility"] == "visible"]
-        face = entries[0][2]["face"]
+        face = next((row["face"] for _, _, row, _ in entries if row["visibility"] == "visible"), None)
         if visible and face in ("door", "top", "bottom", "left", "right", "back"):
-            _locate(g, part, face, visible, *pos[view], pieces, size, envelope)
+            _locate(g, part, face, visible, *pos[view], pieces, size, envelope, assembly)
         # A dense array has its own verified coordinate table. Group identical
         # apertures and place only leaders that fit without obscuring a neighbour.
         grouped = defaultdict(list)
@@ -319,20 +337,19 @@ def _holes(g, part, pos, mesh, pieces, right, views, envelope):
             else:
                 caption = f"{row['id']}  {spec}"
             cx, cy = pos[view]
-            diameter = hole.get("diameter", 0)
-            if (part == "assembly" and detail_count < 2 and 0 < diameter <= 36
-                    and any(e["layer"] == "VIEW" and e["op"] == "circle"
-                            and abs(e["cx"] - (px-cx)*g.ratio) < .001
-                            and abs(e["cy"] - (py-cy)*g.ratio) < .001
-                            and abs(2*e["r"]-diameter) < .001 for e in views[view])):
-                letter = "AB"[detail_count]
-                _open_detail(g, letter, views[view], (px, py), (cx, cy),
-                             (244+detail_count*73, 48), caption, diameter)
-                for _, _, r, _ in rows:
-                    r["labelPlacement"] = "view-and-table"
-                    r["detail"] = letter
-                detail_count += 1
-                continue
+            if (part == "assembly" and detail_count < 2 and
+                    assembly.detail_size(hole, views[view], px-cx, py-cy, g.ratio)):
+                letter = assembly.cut_letter(detail_count)
+                target = ((73, 39), (390, 39))[detail_count]
+                extent = max(hole.get(k, 0) for k in ("width", "diameter", "height"))
+                if assembly.try_mark(g, _open_detail, letter, views[view], (px, py), (cx, cy),
+                                     target, caption, extent):
+                    for _, _, r, _ in rows:
+                        r["labelPlacement"] = "view-and-table"
+                        r["detail"] = letter
+                    detail_count += 1
+                    occupied = _line_boxes(g)
+                    continue
             leader = _leader_site(g, occupied, (px, py), (cx, cy), caption, hole)
             if leader is not None:
                 start, bend, rightwards = leader
@@ -416,7 +433,7 @@ def _locations(g, coordinates, datum, rail, offset, horizontal):
             start = stop
 
 
-def _locate(g, part, face, points, cx, cy, pieces, size, envelope):
+def _locate(g, part, face, points, cx, cy, pieces, size, envelope, assembly=None):
     """Witness from actual edges. The inside door reverses the horizontal datum."""
     r = g.ratio
     for px, py in points:
@@ -432,7 +449,7 @@ def _locate(g, part, face, points, cx, cy, pieces, size, envelope):
     elif face == "door":
         x0, y0 = cx-size["width"]/(2*r), cy-size["height"]/(2*r)
         foot = -envelope[0][2] if envelope else 0
-        y_rail, x_rail = y0+(size["height"]+foot)/r+8, x0-10
+        y_rail, x_rail = y0+(size["height"]+foot)/r+8, x0-16
     elif face in ("left", "right"):
         direction = 1 if face == "right" else -1
         span = size["depth"] if part == "assembly" else pieces["wrap"]["size"][1]
@@ -442,7 +459,8 @@ def _locate(g, part, face, points, cx, cy, pieces, size, envelope):
         x_rail = cx - direction*(span/(2*r)+9)
     elif face == "back":
         x0, y0 = cx+size["width"]/(2*r), cy-size["height"]/(2*r)
-        y_rail, x_rail = cy+size["height"]/(2*r)+8, cx-size["width"]/(2*r)-8
+        distance = 17 if part == "assembly" else 8
+        y_rail, x_rail = cy+size["height"]/(2*r)+distance, cx-size["width"]/(2*r)-distance
     else:
         plate = pieces[face]
         width, depth, _ = plate["size"]
@@ -451,17 +469,19 @@ def _locate(g, part, face, points, cx, cy, pieces, size, envelope):
         x0 = cx-width/(2*r)
         y0 = cy+sign*(origin-plate["bounds"][1][1])/r
         y_rail, x_rail = y0+sign*(depth/r+8), x0-8
-    _locations(g, points, x0, y_rail, 6 if y_rail>cy else -6, True)
-    _locations(g, [(v, u) for u, v in points], y0, x_rail, 6 if x_rail>cx else -6, False)
+    for coords, datum, rail, centre, horizontal in (
+            (points, x0, y_rail, cy, True), ([(v, u) for u, v in points], y0, x_rail, cx, False)):
+        offset = 6 if rail > centre else -6
+        if assembly is None:
+            _locations(g, coords, datum, rail, offset, horizontal)
+        else:
+            for candidate in (rail, rail+offset):
+                if assembly.try_mark(g, _locations, coords, datum, candidate, offset, horizontal):
+                    break
 
 
-def _notes(g, part, mesh, request, count):
-    d = mesh["dimensions"]
-    side = "右" if request["doorHinge"] == "right" else "左"
-    detail = "选配位置和数量见同版 AZ-01 装配图。" if request.get("delivery") else "装配件及数量见本版工程明细，按图核对安装方向。"
+def _notes(g, part, request, count):
     lines = {
-        "assembly": [f"AE 单门箱，{side}铰链。柜体宽、高、深为 {d['width']:g} × {d['height']:g} × {d['depth']:g}。",
-                     detail],
         "body_weld": ["拼焊前核对围板、顶板、底板及螺柱位置。",
                       "焊后检查箱体外形尺寸及开孔，核对接地螺柱位置。"],
         "door_weld": ["主视图为门板内侧，开孔与总装正视图左右相反。",
@@ -470,24 +490,19 @@ def _notes(g, part, mesh, request, count):
                        "折弯时避免拉边，按图核对成形尺寸和折边方向。",
                        "图签长、宽取自本版展开轮廓。"],
     }[part]
-    if count and part == "assembly":
-        datums = {"door": "门孔按柜体左上角定位", "top": "顶孔按顶板左后角定位"}
-        present = {h["face"] for h in mesh["parameters"]["holes"]}
-        if datum := "，".join(note for key, note in datums.items() if key in present):
-            lines.append(datum+"。")
     if count:
         lines.append(f"本图涉及 {count} 处工程开孔，孔号、基准及完整坐标见同版孔位表。")
     lines.append("本图供工程核对，未经签审不得投产。")
     y = 284 - len(lines)*6.4
     g.text("技术要求", 31, y, 3.6, left=True, layer="NOTE")
     for i, line in enumerate(lines, 1):
-        g.text(f"{i}. {line}", 31, y+i*6.4, 3.35, left=True, limit=87 if part == "assembly" else 96, layer="NOTE")
+        g.text(f"{i}. {line}", 31, y+i*6.4, 3.35, left=True, limit=96, layer="NOTE")
     project = " ".join(request["drawingProject"].split())
     y = 228 if part != "door_weld" else 215 - 7*g.bom_rows
     g.text(project, 240, y, 3.2, left=True, limit=160, layer="NOTE")
 
 
-def annotate(g, part, views, mesh, pieces, request, envelope=None):
+def annotate(g, part, views, mesh, pieces, request, envelope=None, assembly=None):
     pos = LAYOUTS[part]
     if views.keys() != pos.keys():
         raise ValueError("工程视图缺失或多出未排版视图")
@@ -499,7 +514,12 @@ def annotate(g, part, views, mesh, pieces, request, envelope=None):
         _door(g, pos, views, mesh, pieces)
     else:
         _formed(g, pos, views, pieces)
-    annotations = _holes(g, part, pos, mesh, pieces, request["doorHinge"] == "right", views, envelope)
-    _notes(g, part, mesh, request, len(annotations))
+    if part == "assembly":
+        assembly.draw(g, pos, views, request)
+    annotations = _holes(g, part, pos, mesh, pieces, request["doorHinge"] == "right", views, envelope, assembly)
+    if part == "assembly":
+        assembly.check(g, annotations)
+    else:
+        _notes(g, part, request, len(annotations))
     g.break_centers()
     return annotations
