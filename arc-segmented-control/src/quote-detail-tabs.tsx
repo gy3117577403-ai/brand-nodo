@@ -75,7 +75,7 @@ interface Props {
   className?: string;
 }
 
-const salesColumns = ["序号", "产品名称", "产品系列", "物料名称", "规格型号", "数量", "成本单价", "成本总价", "报价", "报价总价", "折扣系数"];
+const salesColumns = ["序号", "产品名称", "产品系列", "规格型号", "数量", "成本单价", "成本总价", "报价", "报价总价", "折扣系数"];
 const quoteColumns = ["序号", "物料名称", "规格型号", "材质", "报价数量", "类型", "成本单价", "成本总价", "单价", "折扣总价", "折扣"];
 const costColumns = ["序号", "物料名称", "规格型号", "计算公式", "单位", "单价", "金额", "备注"];
 const accessoryLabel = "附件清单";
@@ -188,7 +188,7 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
   const priceGroups = lines.map((line, index) => {
     if (salesDetail) {
       const { specification } = quoteSpecification(line);
-      const cells = [index + 1, line.name, line.series || line.type || null, line.materialName || line.name,
+      const cells = [index + 1, line.name, line.series || line.type || null,
         specification || null, line.quantity == null ? null : [line.quantity, line.unit].filter(Boolean).join(" "),
         money(line.costUnit), money(line.costTotal), money(line.unitPrice), money(line.amount),
         salesDetail.renderFactor?.(line) ?? line.discountFactor ?? 1];

@@ -104,9 +104,7 @@
 #sales-record-copy-status { order: 1; color: var(--text); }
 @media (max-width: 560px) {
   .sales-record-meta { grid-column: 1 / -1; column-gap: 9px; }
-  .sales-record-top .sales-output-stage { margin-inline-start: 0; }
-  .sales-record-top .sales-output-progress { justify-content: flex-start; gap: 2px; }
-  .sales-record-top .sales-output-progress li { padding-inline: 5px; }
+
 }
 .sales-record-context {
   grid-row: 4;
@@ -130,6 +128,124 @@
   min-width: 0;
 }
 #sales-record > .sales-output-bar { margin-block-start: var(--panel-gap); }
+#sales-record .quote-info, #sales-record .quote-status-strip,
+#sales-output-progress, #sales-output-progress li, .quote-status-meta,
+#sales-record .quote-step-actions, #sales-record .quote-step-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#sales-record :is(.quote-info, .quote-step-actions, .quote-step-actions > *, .quote-info-list button)[hidden] { display: none; }
+#quote-info-menu { position: relative; }
+#quote-info-menu summary { list-style: none; cursor: pointer; }
+#quote-info-menu summary::-webkit-details-marker { display: none; }
+#quote-info-menu summary::after { content: "▾"; margin-inline-start: 5px; }
+.quote-info-list {
+  position: absolute;
+  inset: calc(100% + 5px) 0 auto auto;
+  z-index: 30;
+  width: max-content;
+  min-width: 148px;
+  padding: 5px;
+  border: 1px solid var(--edge);
+  border-radius: var(--workspace-control-radius);
+  background: var(--raised);
+  box-shadow: var(--queue-card-shadow);
+}
+.quote-info-list button {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  text-align: start;
+  color: var(--text);
+  border: none;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.quote-info-list button:hover { background: var(--selected); }
+.quote-info-list :is(#sales-output-clear, #sales-toolbar-delete) { color: var(--overdue); }
+#sales-record .quote-status-strip {
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+  color: var(--operation-ink);
+  background: var(--operation-surface);
+  border: 1px solid var(--edge);
+  border-radius: var(--workspace-control-radius);
+  padding: 5px 16px 5px 6px;
+}
+#sales-output-progress {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  gap: 0;
+  font-size: 14px;
+}
+#sales-output-progress li {
+  position: relative;
+  flex-wrap: nowrap;
+  padding: 7px 22px;
+  color: var(--secondary);
+  white-space: nowrap;
+}
+#sales-output-progress li:first-child { padding-left: 13px; }
+#sales-output-progress li span {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-weight: 600;
+  font-size: 12px;
+}
+#sales-output-progress li.complete { color: var(--operation-ink); }
+#sales-output-progress li[aria-current] {
+  background: var(--operation-ink);
+  color: var(--raised);
+  font-weight: 650;
+  clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 50%, calc(100% - 11px) 100%, 0 100%, 11px 50%);
+}
+#sales-output-progress li:first-child[aria-current] {
+  clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 50%, calc(100% - 11px) 100%, 0 100%);
+  border-radius: 6px 0 0 6px;
+}
+#sales-output-progress li:not(:last-child):not([aria-current])::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--muted);
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+.quote-status-meta { gap: 20px; font-size: 13px; }
+#sales-record .quote-step-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  background: var(--raised);
+  border-top: 1px solid var(--edge);
+  margin: var(--panel-gap) var(--sales-record-inset) 0;
+  padding-block: 12px;
+  justify-content: flex-end;
+}
+#sales-record .quote-step-summary { margin-right: auto; gap: 16px; color: var(--secondary); font-size: 14px; }
+#sales-record .quote-step-summary strong { color: var(--operation-ink); font-size: 16px; }
+@media (max-width: 720px) {
+  #sales-record .quote-status-strip { padding: 5px; }
+  #sales-output-progress { font-size: 13px; }
+  #sales-output-progress li, #sales-output-progress li:first-child { padding: 7px 12px; }
+  #sales-output-progress li span { display: none; }
+  .quote-status-meta { padding-inline: 8px; }
+  #sales-record .quote-step-summary { gap: 5px; }
+  #sales-record .quote-step-actions { position: static; }
+  #sales-record .sales-record-heading { flex-basis: 13rem; }
+  #sales-record .quote-info { margin-left: auto; }
+}
 #contract-record-bar { margin-block: 0 var(--panel-gap, 12px); }
 #contract-record-bar[hidden] { display: none; }
 .sales-output-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; max-width: 100%; }
@@ -459,6 +575,14 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 .sales-output-table { overflow: auto; }
 .sales-output-table table { min-width: 570px; font-size: 15px; line-height: 1.45; }
+@media screen {
+  #sales-output-document .sales-output-table { --quote-total-column: 13%; --quote-note-column: 22%; }
+  #sales-output-document .sales-output-table table { min-width: 700px; font-size: 14px; }
+  #sales-output-document .sales-output-table :is(td, th) { padding-inline: 7px; }
+  #sales-output-document .sales-output-table col:nth-child(4) { width: 8%; }
+  #sales-output-document .sales-output-table :is(td.tabular, thead th:not(:nth-child(3))) { white-space: nowrap; }
+  #sales-output-document .sales-output-table td.tabular { font-variant-numeric: tabular-nums; }
+}
 .sales-output-table thead th { font-size: inherit; white-space: normal; }
 .sales-output-table tbody th { white-space: normal; position: static; background: var(--surface); color: var(--text); font-size: inherit; white-space: normal; }
 .sales-output-table tbody :is(th,td) { overflow-wrap: anywhere; }
