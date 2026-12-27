@@ -1336,7 +1336,41 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .quote-pricing-details li > div { min-width: 0; overflow-wrap: anywhere; }
 #sales-record .quote-pricing-details small { display: block; color: var(--secondary); }
 #sales-record .quote-pricing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-#sales-record .quote-pricing-settings { display: grid; gap: 12px; margin-block-end: 18px; }
+#sales-record .sales-workspace.is-data-check .sales-workspace-grid { grid-template-columns: minmax(0, 1fr); }
+.sales-workspace.is-data-check :is(.sales-workspace-products, .sales-workspace-drawing) { display: none; }
+#sales-record .quote-check-feedback:empty { display: none; }
+#sales-record .quote-check-feedback { padding-inline: var(--sales-record-inset); }
+#sales-record .sel-workspace[data-checking] { overflow: visible; container-type: inline-size; }
+#sales-record .sel-workspace[data-checking] .sel-form-scroll { padding: 0; overflow: visible; }
+#sales-record .sel-workspace[data-checking] [role="tablist"] { margin-inline: 0; }
+#sales-record .quote-check-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--surface);
+}
+#sales-record .quote-check-fields .quote-pricing-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+#sales-record .quote-check-fields :is(.quote-product-discount, .quote-pricing-breakdowns) { margin: 0; }
+#sales-record .quote-check-product { min-width: 0; display: grid; gap: 8px; }
+#sales-record .quote-check-product .quote-product-pricing-summary { border: 0; padding: 0; align-items: center; grid-column: 1 / -1; }
+#sales-record .quote-check-product .quote-pricing-breakdowns { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+#sales-record .quote-check-fields + .quote-pricing-actions { margin-top: 12px; justify-content: end; }
+@container (max-width: 805px) {
+  #sales-record .quote-check-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
+}
+@container (max-width: 480px) {
+  #sales-record .sel-workspace[data-checking] [role="tablist"] { flex-wrap: wrap; }
+  #sales-record .quote-check-product .quote-pricing-breakdowns { grid-template-columns: minmax(0, 1fr); }
+}
 #sales-record .quote-product-discount { display: grid; gap: 8px; }
 #sales-record .quote-discount-group {
   display: grid;

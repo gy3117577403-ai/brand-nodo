@@ -139,7 +139,7 @@ type Props = {
       submit?: (button: HTMLElement) => void;
       saved: (result: QuoteOutputSettings) => void;
     };
-    actions: SelectionActions; completed: number; total: number; stale: boolean; feedback?: { text: string; error: boolean };
+    actions: SelectionActions; checkingData: boolean; stale: boolean; feedback?: { text: string; error: boolean };
     notify: typeof showQuoteToast;
     technicalCosting?: () => void;
     technicalCostingReason?: string;
@@ -344,6 +344,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
   const previewPending = useRef(false);
   const resumed = useRef(false);
   const [workspaceTab, setWorkspaceTab] = useState(focusHistory ? "versions" : "configuration");
+  const checkingData = workspaceTab === "pricing";
   const [legacyCalculation, setLegacyCalculation] = useState(() => approved ? null : recentCalculation<CalculationResult>("nodo.quote.calculation." + id));
   const [calculation, setCalculation] = useState(() => approved ? null : recentCalculation<SalesPriceResult>(salesCalculationKey(id)));
   const [calculating, setCalculating] = useState(false);
@@ -516,18 +517,17 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       onSelectionControls?.();
       return;
     }
-    const completed = doc.lines.filter(item => productProgress(item) === "confirmed").length;
     if (!resumed.current) {
       resumed.current = true;
       if (!review && !readOnly && !openAccessoryInitially && !openTechnicalCostingInitially && !focusHistory && !aeOnly &&
-          (completed === doc.lines.length || hasCurrentSheet)) setWorkspaceTab("pricing");
+          (hasCurrentSheet || doc.lines.every(item => productProgress(item) === "confirmed"))) setWorkspaceTab("pricing");
     }
     onSelectionControls?.({
       notify: showQuoteToast,
       technicalCosting: !readOnly && !approved && !awaitingReview && !busy && !Object.keys(edits).length
         ? () => setTechnicalCostingOpen(true) : undefined,
       technicalCostingReason: Object.keys(edits).length ? "请先保存当前明细。" : undefined,
-      completed, total: doc.lines.length,
+      checkingData,
       stale: Boolean((currentCalculation || generated) && !hasCurrentSheet &&
         (calculationStale || pricingIssue || Object.keys(edits).length || (generated && !matchesGeneratedSheet))),
       draftOutput: !review && !readOnly ? {
@@ -1068,9 +1068,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     }
     if (k !== line.key) {
       if (recovery.state === "pending" || recovery.state === "offline") recovery.ref.current?.wake();
-      productViews.current.set(line.key, { tab: workspaceTab, top: section.current?.scrollTop ?? 0, side });
+      if (!checkingData) productViews.current.set(line.key, { tab: workspaceTab, top: section.current?.scrollTop ?? 0, side });
       const view = productViews.current.get(k);
-      setWorkspaceTab(view?.tab ?? "configuration");
+      if (!checkingData) setWorkspaceTab(view?.tab ?? "configuration");
       setSide(view?.side ?? "spec");
       setAddProductOpen(false);
     }
@@ -1304,6 +1304,11 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     setCaptureKey("");
     setOpenAccessory(false);
     setWorkspaceTab(value);
+    if (checkingData || value === "pricing") {
+      section.current?.closest("#sales-record-body")?.scrollTo(0, 0);
+      requestAnimationFrame(() => section.current?.closest(".sel-workspace-tabs")
+        ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true }));
+    }
     section.current?.scrollTo(0, 0);
   }
 
@@ -1553,11 +1558,11 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     </div>;
   }
   const right = (
-    <section className="sel-form-pane" aria-label="逐项选型">
+    <section className="sel-form-pane" aria-label={checkingData ? "数据核对" : "逐项选型"}>
       <Tabs className="sel-workspace-tabs" value={workspaceTab} onValueChange={openWorkspaceTab}>
         <TabsList aria-label="报价单明细">
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
-          <TabsTrigger value="pricing">报价核对</TabsTrigger>
+          <TabsTrigger value="pricing">数据核对</TabsTrigger>
           <TabsTrigger value="cost">成本</TabsTrigger>
           <TabsTrigger value="versions">数据日志</TabsTrigger>
         </TabsList>
@@ -1647,14 +1652,14 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           onChange={locked || busy || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
         {revising && <div className="sel-save-actions">
           <Button type="button" size="sm" variant="primary" disabled={busy || calculating}
-            onClick={() => openWorkspaceTab("pricing")}>进入报价核对</Button>
+            onClick={() => openWorkspaceTab("pricing")}>进入数据核对</Button>
         </div>}
         {!locked && !revising && !approved && <div className="sel-save-actions">
           <Button type="button" size="sm" variant={aeOnly ? "primary" : "secondary"}
             disabled={!buffer || busy || calculating} onClick={() => store("draft")}>暂存</Button>
           {!confirmForEngineering && !aeOnly && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
             disabled={busy || calculating} onClick={advanceSelection}>
-            {nextProduct ? "保存并选下一项" : "保存并进入报价核对"}</Button>}
+            {nextProduct ? "保存并选下一项" : "保存并进入数据核对"}</Button>}
           {confirmForEngineering && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
             disabled={busy || calculating || (!buffer && line.status === "confirmed")}
             onClick={() => store("confirmed", () => openWorkspaceTab("versions"))}>确认选型</Button>}
@@ -1666,50 +1671,58 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
               <small>本单包含 AE 箱，暂不计算整单报价。</small>
               <Button type="button" size="sm" variant="secondary" onClick={()=>setWorkspaceTab("configuration")}>返回选型配置</Button>
             </section>:<>
-            <div className="quote-pricing-settings">
-              {seriesDiscounts.length > 0 && <section className="quote-product-discount" aria-label="折扣系数">
-                <h3>折扣系数</h3>
-                {seriesDiscounts.map(group => <QuoteDiscountCard key={group.series} label={group.label}
-                  count={group.count} selected={quotePricingGroup(f) === group.series} mixed={group.mixed}
-                  value={group.value} disabled={pricingReadOnly || busy || calculating}
-                  onChange={value => {
-                    setLineRates(previous => {
-                      const next = { ...previous };
-                      for (const item of calculationLines) if (quotePricingGroup(item.fields) === group.series) delete next[item.key];
-                      return next;
-                    });
-                    setDiscountEdits(previous => ({ ...previous, [group.series]: value }));
+            <div className="quote-check-fields">
+              <div className="quote-pricing-settings">
+                {seriesDiscounts.length > 0 && <section className="quote-product-discount" aria-label="折扣系数">
+                  <h3>折扣系数</h3>
+                  {seriesDiscounts.map(group => <QuoteDiscountCard key={group.series} label={group.label}
+                    count={group.count} selected={quotePricingGroup(f) === group.series} mixed={group.mixed}
+                    value={group.value} disabled={pricingReadOnly || busy || calculating}
+                    onChange={value => {
+                      setLineRates(previous => {
+                        const next = { ...previous };
+                        for (const item of calculationLines) if (quotePricingGroup(item.fields) === group.series) delete next[item.key];
+                        return next;
+                      });
+                      setDiscountEdits(previous => ({ ...previous, [group.series]: value }));
+                      setCalculationError("");
+                    }} />)}
+                </section>}
+                <Input id="quote-project-freight" label="项目总运费（元）" inputMode="decimal" value={freightText} placeholder="0.00"
+                  description={freightHint} disabled={pricingReadOnly || busy || calculating}
+                  aria-invalid={freightDraft === undefined}
+                  onChange={event => {
+                    setFreightEdit(event.currentTarget.value);
                     setCalculationError("");
-                  }} />)}
-              </section>}
-              <Input id="quote-project-freight" label="项目总运费（元）" inputMode="decimal" value={freightText} placeholder="0.00"
-                description={freightHint} disabled={pricingReadOnly || busy || calculating}
-                aria-invalid={freightDraft === undefined}
-                onChange={event => {
-                  setFreightEdit(event.currentTarget.value);
-                  setCalculationError("");
-                }} />
-            </div>
-            {review ? <>
-              <fieldset disabled={busy || locked}>
-                <Input label="拟报价单价（元）" type="number" inputMode="decimal" min={0}
-                  max={1_000_000_000} step="0.01" value={unitPrice} onChange={event => edit(f, event.currentTarget.value)} />
-              </fieldset>
-              {awaitingReview && <dl className="sales-workspace-summary sel-sidebar-summary">
-                <div className="sales-workspace-summary-total"><dt>本产品已保存报价</dt>
-                  <dd className="tabular">{calculationAmount(productSubtotal)}</dd></div>
-              </dl>}
-            </> : null}
-            {!awaitingReview && <>
-            <section className="quote-pricing-breakdowns" aria-label={selectedProduct + "的报价明细"}>
-              <div className="quote-product-pricing-summary">
-                <div><h3>{selectedProduct}</h3><small>{selectedAccessories.length ? selectedAccessories.length + " 项选配零件" : "无选配零件"}</small></div>
-                <div><small>{productFreight ? "本产品小计（含运费）" : "本产品小计"}</small>
-                  <strong className="tabular">{calculationAmount(productSubtotal)}</strong></div>
+                  }} />
               </div>
-              <PriceBreakdown label="固定报价" rows={fixedPricing} formatAmount={formatAmount}/>
-              <PriceBreakdown label="折扣面价" rows={productPriceRows(quoteResult?.discounted, true)} formatAmount={formatAmount}/>
-            </section>
+              <div className="quote-check-product">
+                {doc.lines.length > 1 && <Select label="核对产品" value={line.key} disabled={busy || calculating}
+                  onValueChange={choose} options={doc.lines.map(item => ({
+                    value: item.key, label: item.number + " · " + item.name,
+                  }))} />}
+                {review ? <>
+                  <fieldset disabled={busy || locked}>
+                    <Input label="拟报价单价（元）" type="number" inputMode="decimal" min={0}
+                      max={1_000_000_000} step="0.01" value={unitPrice} onChange={event => edit(f, event.currentTarget.value)} />
+                  </fieldset>
+                  {awaitingReview && <dl className="sales-workspace-summary sel-sidebar-summary">
+                    <div className="sales-workspace-summary-total"><dt>本产品已保存报价</dt>
+                      <dd className="tabular">{calculationAmount(productSubtotal)}</dd></div>
+                  </dl>}
+                </> : null}
+                {!awaitingReview && <section className="quote-pricing-breakdowns" aria-label={selectedProduct + "的报价明细"}>
+                  <div className="quote-product-pricing-summary">
+                    <div>{doc.lines.length === 1 && <h3>{selectedProduct}</h3>}<small>{selectedAccessories.length ? selectedAccessories.length + " 项选配零件" : "无选配零件"}</small></div>
+                    <div><small>{productFreight ? "本产品小计（含运费）" : "本产品小计"}</small>
+                      <strong className="tabular">{calculationAmount(productSubtotal)}</strong></div>
+                  </div>
+                  <PriceBreakdown label="固定报价" rows={fixedPricing} formatAmount={formatAmount}/>
+                  <PriceBreakdown label="折扣面价" rows={productPriceRows(quoteResult?.discounted, true)} formatAmount={formatAmount}/>
+                </section>}
+              </div>
+            </div>
+            {!awaitingReview && <>
             {!pricingReadOnly && <div className="quote-pricing-actions">
               <Button type="button" size="sm" variant="secondary" disabled={busy || calculating}
                 onClick={() => openWorkspaceTab("configuration")}>返回选型</Button>
@@ -1796,10 +1809,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             aria-expanded={addProductOpen} disabled={productBusy} onClick={() => { setRenaming(null); setAddProductOpen(true); }}><Plus size={15} /></button>
         </div>}
       </header>
-      <div className="sel-muted sel-product-progress">
-        {approved && <>已完成 {doc.lines.length}/{doc.lines.length}</>}
-        <QuoteFeedback recovery={recovery} product={line.key} reconnect={() => recovery.ref.current?.wake()} />
-      </div>
+      {approved && <div className="sel-muted sel-product-progress">已完成 {doc.lines.length}/{doc.lines.length}</div>}
       <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy}
         actions={productActions} editor={item => nameEditor(item, "list")}
         progress={productProgress} drafts={readOnly || awaitingReview ? {} : edits}
@@ -1831,6 +1841,9 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
     <section className="sel-page arc-workbench-theme" aria-label="报价选型" data-backup={recovery.state}>
       <h1 className="sr-only">报价选型 · {doc.code}</h1>
       <div>
+        <div className="sel-product-progress quote-check-feedback">
+          <QuoteFeedback recovery={recovery} product={line.key} reconnect={() => recovery.ref.current?.wake()} />
+        </div>
         {doc.bid && <details className="sel-card">
           <summary>投标资料 · 截标 {doc.bid.deadline.replace("T", " ")}
             {bidWarning && " · " + bidWarning}
@@ -1864,7 +1877,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
             </div>
           </section>
         )}
-        {compact && (
+        {compact && !checkingData && (
           <div className="sel-mobile-nav">
             <button aria-pressed={side === "drawing"} onClick={() => setSide("drawing")}>
               核对原图
@@ -1875,8 +1888,8 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           </div>
         )}
       </div>
-      <div className="sel-workspace sel-workspace-with-products">
-        {compact ? <>{productRail}{side === "drawing" ? viewer : right}</> : (
+      <div className="sel-workspace sel-workspace-with-products" data-checking={checkingData || undefined}>
+        {checkingData ? right : compact ? <>{productRail}{side === "drawing" ? viewer : right}</> : (
           <div className="sel-product-workspace" data-fixed-drawing={line.files.length > 0 || stagedDrawings.length > 0 || undefined}>
             <ResizablePanels label="调整产品、图纸与选型栏宽度">
               <ResizablePanel id="products" label="产品" defaultSize={16} minSize={200} maxSize={320}>
@@ -2024,7 +2037,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         </DialogContent>
       </Dialog>
     </section>
-    <QuoteDetailTabs className="quote-selection-detail-section" formatAmount={formatAmount}
+    {checkingData && <QuoteDetailTabs className="quote-selection-detail-section" formatAmount={formatAmount}
       lines={displayLines} costs={costResult?.costs} freight={Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={savedProductFreight}
       salesDetail={{
         renderFactor: row => {
@@ -2053,7 +2066,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
         </div>,
       }}
       total={pendingLines.length || pendingDiscounts.length ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal}
-      accessories={detailAccessories} />
+      accessories={detailAccessories} />}
   </>;
 }
 export function mountQuoteSelection(host: HTMLElement, props: Props) {

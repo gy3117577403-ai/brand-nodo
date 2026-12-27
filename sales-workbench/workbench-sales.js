@@ -254,7 +254,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     costing: {
       label: "待核算", taskTitle: "报价核算", group: "internal", tone: "blue",
       processor: salesperson, amountLabel: "拟报价（含税）",
-      next: "在「报价核对」页签核对折扣和运费，再计算报价。"
+      next: "在「数据核对」页签核对折扣和运费，再计算报价。"
     },
     approval: {
       label: "待批准", taskTitle: "报价审批进度", group: "internal", tone: "blue",
@@ -976,8 +976,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const quoteKey = quote.discountScope ?? quote.intake?.requestId ?? "example-" + quote.id;
     const disposeLog = api.mountQuoteDataLog(element.querySelector("[data-quote-log]"), quote.intake?.requestId);
     const productType = api.productDiscountType(initialSelection);
-    const details = window.WorkbenchArcScope.mountQuoteDetailTabs(element.querySelector("[data-workspace-line-details]"), {
-        salesDetail: {},
+    const lineDetails = element.querySelector("[data-workspace-line-details]");
+    const details = window.WorkbenchArcScope.mountQuoteDetailTabs(lineDetails, {
+      salesDetail: {},
       lines: emptyDraft ? [] : [{
         id: quote.id, name: quote.product || quote.subject, specification: quote.specification,
         material: initialSelection.material || quote.material,
@@ -996,6 +997,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     disposeDrawing = mountWorkspaceDrawings(element, quote, addProduct, canAdd, openSavedQuote);
 
     const selectWorkspaceTab = active => {
+      lineDetails.hidden = active.id !== "sales-workspace-pricing-tab";
+      element.classList.toggle("is-data-check", !lineDetails.hidden);
+      renderQuoteProgress(quote);
       tabs.forEach((tab, index) => {
         const selected = tab === active;
         tab.setAttribute("aria-selected", selected);
@@ -1444,17 +1448,15 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   function renderQuoteProgress(quote) {
     if (!quote) return;
     const version = quote.approved;
-    const labels = ["选型", "报价核对", "报价单", "审核", "合同", "订单"];
-    const lines = quote.selection?.lines ?? quote.intake?.lines ?? [];
-    const total = selectionControls?.total ?? lines.length;
-    const completed = selectionControls?.completed ??
-      lines.filter(item => ["confirmed", "submitted"].includes(item.status)).length;
+    const labels = ["选型", "数据核对", "报价单", "审核", "合同", "订单"];
+    const checkingData = selectionControls?.checkingData ??
+      Boolean(recordContent.querySelector(".sales-workspace.is-data-check"));
     const preview = !outputDocument.hidden && outputSheet?.status !== "review-history";
     const index = version?.salesOrderId || linkedSalesOrder(quote) ? 5
       : version?.contractId ? 4
       : version || quote.stage === "approval" ? 3
       : preview ? 2
-      : total && completed === total ? 1 : 0;
+      : checkingData ? 1 : 0;
     const note = recordPage.querySelector("#quote-stage-note");
     note.textContent = index === 3
       ? !version ? "审核中" : quote.customerOutcome === "lost" ? "已输单"
