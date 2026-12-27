@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 
 from ae_sheet_bridge import applies
 from ae_sheet_frame import frame_items
-from ae_sheet_layout import LAYOUTS, _cabinet, _locate, _locations
+from ae_sheet_layout import _cabinet, _locate, _locations
 from ae_sheet_marks import Paper
 
 
@@ -52,7 +52,9 @@ class PaperLayoutTest(unittest.TestCase):
         for i, y in enumerate((40, 110)):
             pieces["earth_"+str(i)] = dict(code="M6×14", bounds=[[384.5, y-3, 17], [398.5, y+3, 23]])
         g = paper()
-        _cabinet(g, "body_weld", LAYOUTS["body_weld"], mesh, pieces, None)
+        pos = dict(front=(175, 148), left=(82, 148), right=(267, 148), rear=(353, 148),
+                   above=(175, 46), below=(175, 246))
+        _cabinet(g, "body_weld", pos, mesh, pieces, None)
         self.assertEqual(labels(g).count("20"), 2)
         self.assertEqual(labels(g).count("90"), 1)
         self.assertEqual(labels(g).count("2-M6×14 接地螺柱"), 1)
@@ -61,7 +63,7 @@ class PaperLayoutTest(unittest.TestCase):
         self.assertTrue(all(x > 175 + 400/12 for x in axis))
         plan["sides"] = "none"
         other = paper()
-        _cabinet(other, "body_weld", LAYOUTS["body_weld"], mesh, pieces, None)
+        _cabinet(other, "body_weld", pos, mesh, pieces, None)
         self.assertNotIn("57.5", labels(other))
 
     def test_doors_locate_holes_from_different_origins(self):

@@ -180,6 +180,75 @@ class AssemblyRevisionTest(unittest.TestCase):
         original.update(draftVersion=self.row()["draft_version"], source_version=str(self.row()["draft_version"]))
         self.assertEqual(json.loads(new["payload"]), original)
 
+    def archived_book(self, revision):
+        """Finish a layout-only revision with the already approved AZ-01 page."""
+        self.generate(self.generate()["confirmation"])
+        sheets = self.archive_installation(revision)
+        sheets[-1].update(installationEdition=2, paper="A3", scale="1:5")
+        if revision == 5:
+            sheets[0]["assemblyEdition"] = 3
+            for sheet, scale in zip(sheets, ["1:5", "1:6", "1:3", "1:2.5"]):
+                sheet["scale"] = scale
+        bill = dict(self.bill, revision=f"V{revision:02}", pages=[dict(self.bill["pages"][0], installationEdition=2)])
+        token = f"job{revision}"
+        self.db.execute("UPDATE engineering_drawing_jobs SET manifest=? WHERE token=?", (encoded(sheets), token))
+        assets = {"e17.pdf": b"e17.pdf", "revision.json": encoded(bill).encode()}
+        assets.update({s["key"] + ".svg": b"<svg/>" for s in sheets[:4]})
+        self.db.executemany("INSERT INTO engineering_drawing_files VALUES(?,?,?,?)",
+                            [(token, asset, asset, body) for asset, body in assets.items()])
+        return json.loads(self.previews()[0]["payload"])
+
+    def test_adaptive_reissue_preserves_v04_assembly_and_is_only_offered_once(self):
+        self.archived_field_source()
+        original = self.archived_book(4)
+        prior = drawings.lookup(self.db, self.project, 4, True)
+        files = dict(self.db.execute("SELECT asset, content FROM engineering_drawing_files WHERE token='job4'"))
+        request = dict(original, drawingProject="AE", previous=dict(
+            revision=4, sheet=original["materialBom"], openings=original["parameters"]["holes"]))
+        order = drawings._installation_order(self.db, prior, request)
+        self.assertEqual(len(order), 15)
+        self.assertEqual(order[:6], ["wrap", "top", "bottom", "mount", "earth_0", "earth_1"])
+        review = self.generate()
+        self.assertEqual((review["state"], review["revision"]), ("confirm", 4))
+        self.assertEqual([d["label"] for d in review["differences"]], ["工程图版式"])
+        for text in ("总装图", "箱体焊接图", "门板焊接图", "顶板零件图", "A3 横向自适应", "沿用原装配和孔位"):
+            self.assertIn(text, review["differences"][0]["after"])
+        current = self.archived_book(5)
+        self.assertEqual(json.loads(self.previews()[1]["payload"]), original)
+        original.update(draftVersion=current["draftVersion"], source_version=str(current["draftVersion"]))
+        original["parameters"]["revision"] = "V05"
+        self.assertEqual(current, original)
+        self.assertEqual(self.generate(), dict(state="unchanged", revision=5))
+        self.assertEqual(len(self.previews()), 5)
+        self.assertEqual(drawings.lookup(self.db, self.project, 4, True), prior)
+        self.assertEqual(dict(self.db.execute(
+            "SELECT asset, content FROM engineering_drawing_files WHERE token='job4'")), files)
+
+    def test_adaptive_reissue_cannot_mix_a3_or_az01_revisions(self):
+        self.archived_field_source()
+        self.archived_book(4)
+        token = self.generate()["confirmation"]
+        for sql, values in (
+                ("DELETE FROM engineering_drawing_files WHERE token='job4' AND asset='d15.svg'", ()),
+                ("DELETE FROM engineering_drawing_files WHERE token='job4' AND asset='d2.pdf'", ()),
+                ("UPDATE engineering_drawing_files SET content=x'01' WHERE token='job4' AND asset='e17.pdf'", ()),
+                ("UPDATE engineering_drawing_files SET content=? WHERE token='job4' AND asset='revision.json'",
+                 (encoded(self.bill).encode(),)),
+                ("UPDATE engineering_drawing_jobs SET manifest=replace(manifest,?,?) WHERE token='job4'",
+                 ('"scale":"1:8"', '"scale":"1:3"')),
+                ("UPDATE engineering_drawing_jobs SET manifest=replace(manifest,?,?) WHERE token='job4'",
+                 ('"assemblyEdition":2', '"assemblyEdition":3'))):
+            with self.subTest(sql=sql, values=values[:1] if len(values) == 2 else ()):
+                self.db.execute("SAVEPOINT stale")
+                self.db.execute(sql, values)
+                with self.assertRaises(Problem) as error:
+                    self.generate(token)
+                self.assertEqual(error.exception.status, 409)
+                self.assertEqual(self.generate(), dict(state="unchanged", revision=4))
+                self.db.execute("ROLLBACK TO stale")
+                self.db.execute("RELEASE stale")
+        self.assertEqual(len(self.previews()), 4)
+
     def test_field_reissue_needs_the_exact_previous_edition_and_files(self):
         self.archived_field_source()
         token = self.generate()["confirmation"]

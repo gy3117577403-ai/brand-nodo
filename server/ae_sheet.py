@@ -7,7 +7,8 @@ import json
 import zipfile
 
 from ae_delivery import native_measure, parameter
-from ae_sheet_bridge import PARTS, SHEETS, STYLE
+from ae_sheet_bridge import PARTS, SHEETS, STYLE, sheet_scale
+from ae_sheet_fit import Crowded, arrangements, check_print
 from ae_sheet_frame import frame_items, logo_box
 from ae_sheet_info import assembly_info
 from ae_sheet_marks import Paper, number
@@ -113,8 +114,7 @@ def compose(part, p, work, records, request, scene=None):
     mesh = _mesh(work)
     pieces = {q["id"]: q for q in mesh["parts"]}
     title, blank, bom = _title(part, p, work, pieces)
-    name, _, ratio = SHEETS[part]
-    sheet = dict(key=part, width=420, height=297, ratio=ratio, items=[], title=title, bom=bom)
+    name = SHEETS[part][0]
     views = project_views(part, p, work, records, pieces)
     envelope = None
     assembly = None
@@ -128,11 +128,23 @@ def compose(part, p, work, records, request, scene=None):
                   if cut.get("cutStatus") != "outside"}
         count = sum(h["id"] in active for h in mesh["parameters"].get("holes", ()))
         title, assembly.notes = assembly_info(title, mesh, pieces, request, count)
-        sheet["title"] = title
-    _add_frame(sheet)
-    marks = annotate(Paper(sheet), part, views, mesh, pieces, request, envelope, assembly)
+    # Only a fully checked trial goes to the native and paper writers.
+    attempts = []
+    for ratio, pos in arrangements(part, views):
+        sheet = dict(key=part, width=420, height=297, ratio=ratio, items=[], title=title, bom=bom)
+        _add_frame(sheet)
+        try:
+            marks = annotate(Paper(sheet), part, pos, views, mesh, pieces, request, envelope, assembly)
+            check_print(sheet)
+        except Crowded as exc:
+            if (reason := f"1:{ratio:g} {exc}") not in attempts:
+                attempts.append(reason)
+            continue
+        break
+    else:
+        raise ValueError(name + "无法清晰排入 A3，请核对标注和视图空间。" + " / ".join(attempts))
     write_dxf(sheet, work / "drawing" / f"{part}.dxf")
-    attrs = {"图纸名称": title["name"], "图纸编号": title["number"], "图纸比例": f"1:{ratio}",
+    attrs = {"图纸名称": title["name"], "图纸编号": title["number"], "图纸比例": sheet_scale(part, ratio),
              "标记A": p["revision"], "更改文件号A": "", "材料名称": title["material"], "表面处理": title["finish"],
              "重量": title["weight"], "表面积": title.get("area", ""), "厚度": title.get("thickness", ""),
              "长度": title.get("length", ""), "宽度": title.get("width", ""), "页数": "1", "页码": "1"}

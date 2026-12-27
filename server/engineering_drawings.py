@@ -369,13 +369,20 @@ def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
             raise ValueError("标准图样式与本版工程不符")
         if not styled:
             continue
-        name, _, ratio = ae_sheet_bridge.SHEETS[part]
-        expected_ratio = entry.get("plotRatio")
+        name, title, _ = ae_sheet_bridge.SHEETS[part]
+        ratio = entry.get("plotRatio")
+        scale = ae_sheet_bridge.sheet_scale(part, ratio)
+        attrs, proof = entry["attributes"], entry["validation"]
         if (part in standard or sheet["category"] != ae_sheet_bridge.PARTS[part]
+                or sheet["name"] != name or attrs.get("图纸名称") != title
                 or not isinstance(sheet["code"], str) or not sheet["code"].strip()
-                or expected_ratio != ratio):
-            raise ValueError("标准图重复或图号、比例无效")
-        sheet.update(name=name, paper="A3", scale=f"1:{ratio:g}")
+                or attrs.get("图纸比例") != scale or attrs.get("标记A") != payload["parameters"]["revision"]
+                or proof.get("sheetStyle") != ae_sheet_bridge.STYLE or proof.get("plotRatio") != ratio
+                or proof.get("layoutVerified") is not True or proof.get("frameAndTitlePreserved") is not True
+                or proof.get("attributes") != attrs
+                or digest(files[key + ".svg"][1]) != entry.get("standardPreviewHash")):
+            raise ValueError("标准图重复或图签、版次、比例、预览与回读不符")
+        sheet.update(paper="A3", scale=scale)
         hashes[key + "pdf"] = entry.get("printHash")
         if part == "assembly":
             sheet["assemblyEdition"] = ae_sheet_bridge.ASSEMBLY_EDITION
@@ -409,7 +416,7 @@ def _field_source(db, job, page, baseline):
     key = page["key"]
     schema = baseline.get("materialBom") or {}
     if (type(page.get("installationEdition")) is not int
-            or page["installationEdition"] != ae_sheet_bridge.INSTALLATION_EDITION
+            or page["installationEdition"] not in (ae_sheet_bridge.INSTALLATION_EDITION, ae_sheet_bridge.FIELD_EDITION)
             or page.get("paper") != "A3" or page.get("scale") != f"1:{ae_sheet_bridge.INSTALLATION_RATIO}"):
         return None
     assets = dict(db.execute("""SELECT asset,content FROM engineering_drawing_files
@@ -419,6 +426,7 @@ def _field_source(db, job, page, baseline):
         data = json.loads(assets["revision.json"])
         sheet, = [item for item in data["pages"] if item["code"] == "AZ-01"]
         if (data["hash"] != job["model_hash"] or data["revision"] != baseline["parameters"]["revision"]
+                or data["revision"] != f'V{job["revision"]:02}'
                 or data["bomRevision"] != schema["revision"] or not sheet["roundtrip"]
                 or any(sheet[name] != page[name] for name in ("key", "category", "name", "paper", "installationEdition"))
                 or sheet["plotRatio"] != ae_sheet_bridge.INSTALLATION_RATIO
@@ -460,7 +468,9 @@ def prior_assembly_job(db, project, active, baseline):
         key = sheet.get("key")
         if "assemblyEdition" in sheet:
             edition = sheet["assemblyEdition"]
-            if part != "assembly" or type(edition) is not int or edition != ae_sheet_bridge.ASSEMBLY_EDITION:
+            # Only the previous fixed layout can be upgraded. A book that
+            # already has the adaptive edition must not issue another revision.
+            if part != "assembly" or type(edition) is not int or edition != ae_sheet_bridge.FIXED_EDITION:
                 return None
             upgrade = "installation"
         if (not isinstance(key, str) or not re.fullmatch(r"d[1-9][0-9]*", key)
@@ -490,7 +500,12 @@ def prior_assembly_job(db, project, active, baseline):
             source = _field_source(db, job, page, baseline)
             if not source:
                 return None
-            upgrade = "field"
+            if page["installationEdition"] == ae_sheet_bridge.FIELD_EDITION:
+                if any(not files.get(k + ".svg") or sum(s.get("key") == k for s in sheets) != 1 for k in keys):
+                    return None
+                upgrade = "adaptive"
+            else:
+                upgrade = "field"
         elif key + ".pdf" in files:
             return None
     mesh = cabinet.mesh_bytes(db, project["id"], active["revision"], workspace=True)
@@ -632,7 +647,8 @@ def _installation_order(db, prior, payload):
         sheet, = [p for p in data["pages"] if p["code"] == "AZ-01"]
         if (data["hash"] != prior["model_hash"] or data["revision"] != f'V{prior["revision"]:02}'
                 or data["bomRevision"] != schema["revision"] or not sheet.get("roundtrip")
-                or sheet.get("installationEdition") != ae_sheet_bridge.INSTALLATION_EDITION
+                or type(sheet.get("installationEdition")) is not int
+                or sheet["installationEdition"] not in (ae_sheet_bridge.INSTALLATION_EDITION, ae_sheet_bridge.FIELD_EDITION)
                 or ae_sheet_bridge.installation_edition(schema, data["rows"]) != ae_sheet_bridge.FIELD_EDITION):
             return []
         return [point["id"] for row in data["rows"] if row.get("part") not in (None, "pin")

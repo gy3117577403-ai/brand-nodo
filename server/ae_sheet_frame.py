@@ -7,7 +7,7 @@ class _Paper:
         if (width, height) != (420, 297):
             raise ValueError("工程样板统一使用横向 A3")
         self.width = width
-        self.assembly = sheet.get("key") == "assembly"
+        self.engineering = sheet.get("key") in ("assembly", "body_weld", "door_weld", "formed_top")
         self.items = []
         self.layer = "FRAME"
         self.pen, self.fine, self.axis = .35, .18, .60
@@ -22,9 +22,11 @@ class _Paper:
         if not text:
             return
         units = sum(.30 if c in ".: ()" else .49 if c.isascii() else .74 for c in text)
-        if self.assembly and self.layer == "TITLE":
-            height *= .94
-            units *= .92
+        if self.engineering and self.layer in ("TITLE", "BOM"):
+            height = max(height, 3.5)
+            # Allow full-width references and quantities wherever the original
+            # cell permits. Keep column borders, revision and dimension cells.
+            units = sum(.30 if ch in ".: ()" else .57 if ch.isascii() else .88 for ch in text)
         width = min(limit, height * units)
         x, y = cx if left else cx - width / 2, cy + height / 2
         self.items.append(dict(op="text", layer=self.layer, x=x, y=y, text=text,
@@ -72,7 +74,8 @@ def _border(p):
     for y in (227, *range(237, 293, 5)):
         p.line(0, y, 25, y)
     p.line(12.5, 282, 12.5, 292)
-    for y, text in ((230, "借  (通)  用"), (234, "件   登   记"), (244.5, "旧底图总号"),
+    gap = 2.3 if p.engineering else 2
+    for y, text in ((232-gap, "借  (通)  用"), (232+gap, "件   登   记"), (244.5, "旧底图总号"),
                     (254.5, "底 图 总 号"), (264.5, "签    字"), (274.5, "日    期")):
         p.label(12.5, y, text, 3.1, 16)
     p.label(6.25, 284.5, "档案员", 3.1, 10)

@@ -11,20 +11,35 @@ from xml.etree import ElementTree
 
 PARTS = {"assembly": "assembly", "body_weld": "weld",
          "door_weld": "weld", "formed_top": "formed"}
-ASSEMBLY_EDITION = 2
+FIXED_EDITION = 2
+ASSEMBLY_EDITION = 3
 INSTALLATION_EDITION = 1
 FIELD_EDITION = 2
 INSTALLATION_RATIO = 5
 STYLE = f"AE-SINGLE-A3-{ASSEMBLY_EDITION:02}"
 
 
-# Shared by the CAD process and the archive reader. Order is also the print order.
+# Shared by CAD and the archive reader, in print order. The last value is the
+# original fixed denominator, used to recognise archived pre-adaptive books.
 SHEETS = {
     "assembly": ("总装图", "AE箱单开门", 6),
     "body_weld": ("箱体焊接图", "箱体焊接", 6),
     "door_weld": ("门板焊接图", "门板焊接", 8),
     "formed_top": ("顶板零件图", "顶板", 3),
 }
+SCALES = {
+    "assembly": (5, 6),
+    "body_weld": (5, 6),
+    "door_weld": (3, 4, 5, 6, 8),
+    "formed_top": (2, 2.5, 3),
+}
+
+
+def sheet_scale(part, ratio):
+    """Use the actual selected denominator, including fractional A3 scales."""
+    if type(ratio) not in (int, float) or ratio not in SCALES[part]:
+        raise ValueError("标准图打印比例不在本图允许范围内")
+    return f"1:{ratio:g}"
 
 
 def applies(request):
@@ -196,10 +211,15 @@ def _verify(work, source, returned, expected, signature):
     if not any(layer == "VIEW" and not hidden for layer, hidden, *_ in entities):
         raise ValueError(expected["part"] + " 标准图缺少可见实体投影")
     frame = after.modelspace().query('LINE[layer=="FRAME"]')
-    titles = after.modelspace().query('TEXT[layer=="TITLE"]')
+    titles = {e.dxf.text for e in after.modelspace().query('TEXT[layer=="TITLE"]')}
     number = expected["attributes"]["图纸编号"]
-    if len(frame) < 8 or not number or not any(e.dxf.text == number for e in titles):
+    if len(frame) < 8 or not number or number not in titles:
         raise ValueError("标准图回读缺少图框或工程图号")
+    if expected["part"] in PARTS:
+        scale = sheet_scale(expected["part"], ratio)
+        attrs = expected["attributes"]
+        if attrs.get("图纸比例") != scale or not {scale, attrs.get("标记A"), SHEETS[expected["part"]][1]} <= titles:
+            raise ValueError("标准图 DWG 回读图名、版次或打印比例不符")
     proof = dict(roundtripGeometryEqual=True, frameAndTitlePreserved=True, layoutVerified=True,
                  plotRatio=ratio, entities=sum(entities.values()), sheetStyle=STYLE,
                  attributes=expected["attributes"])
@@ -305,8 +325,10 @@ def adapters(work, request, scene=None):
             write_plots(work / "standard", [data["sheet"] for data in plan.values()])
             for part, data in plan.items():
                 entry = sheets[part]
-                if data["attributes"]["图纸编号"] != data["number"]:
-                    raise ValueError("标准图图号与图签不符")
+                if (data["attributes"]["图纸编号"] != data["number"]
+                        or data["attributes"]["图纸比例"] != sheet_scale(part, data["sheet"]["ratio"])
+                        or data["ratio"] != data["sheet"]["ratio"]):
+                    raise ValueError("标准图图号或比例与图签不符")
                 preview = (work / "standard" / f"{part}.svg").read_bytes()
                 entry["printHash"] = hashlib.sha256((work / "standard" / f"{part}.pdf").read_bytes()).hexdigest()
                 if part == "assembly":
