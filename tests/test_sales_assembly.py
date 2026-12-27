@@ -227,6 +227,22 @@ class SalesAssemblyTests(SalesSelectionFixture):
             review_part(self.db, wb.COMPANY, depth=400)
             match_part(self.db, wb.COMPANY)
         self.assertFalse(self.preview(self.fields)["options"])
+        # The confirmed follower needs a parent. Its approval must not mask
+        # the missing technical verdict on an otherwise suitable box.
+        with self.db:
+            key = "accessory-rate-9110"
+            self.db.execute("""INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision)
+                SELECT company,?,kind,json_set(metadata,'$.code','JN-ATT-010','$.modelCode','JN-ATT-010',
+                       '$.asset','fixture-a3','$.specification','通用'),price,basis,note,revision
+                FROM price_catalog WHERE company=? AND id=?""", (key, wb.COMPANY, BOX))
+            self.db.execute("INSERT INTO material_assignments VALUES(?,?,NULL,?,1)",
+                            (wb.COMPANY, key, json.dumps(["AE-202"])))
+            review_part(self.db, wb.COMPANY, key)
+            match_part(self.db, wb.COMPANY, key)
+            review_part(self.db, wb.COMPANY, key, state="draft")
+        mixed = self.preview(self.fields)
+        self.assertFalse(mixed["options"])
+        self.assertTrue(mixed["pendingReview"])
         with self.assertRaises(Problem):
             self.save(self.configured)
         deep = dict(self.configured, depth="400")

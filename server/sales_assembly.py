@@ -576,7 +576,9 @@ def preview(db, company, fields, raw, prior):
                 invalid.append(dict(id=pick["id"], reason=error.message))
     options = list(assembly.choices(valid))
     frozen = prior.get("salesAssembly", {}).get("doorLock", {}) if same_configuration(fields, prior) else {}
-    pending = bool(assembly.options and not assembly.reviewed)
+    # Reviewed candidates may still fail the installation check (e.g. a
+    # canopy conflicts with lifting rings). Only count usable choices here.
+    pending = not options and bool(assembly.options.keys() - assembly.reviewed)
     return dict(ready=True, pendingReview=pending,
                 message="" if options else "暂无经技术确认的可选附件" if pending else "当前规格没有可增配的附件，已列出的标配无需另加。",
                 doorLock=assembly.lock_preview(sheet, valid, frozen),
