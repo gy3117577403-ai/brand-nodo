@@ -22,17 +22,18 @@
 .quote-assembly .assembly-hint { margin-block: 4px; }
 .quote-assembly :is(ul, li), .assembly-options { list-style: none; padding: 0; margin: 0; }
 .assembly-standard { --control-height-lg: 34px; --space-8: 0; --space-5: 6px; }
-.assembly-door-lock, .assembly-door-lock > span {
+.assembly-door-lock {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 3px 7px;
+  gap: 2px 4px;
 }
-.assembly-door-lock { margin-block: 3px 6px; }
-.assembly-door-lock > span { flex: 1 1 135px; }
-.assembly-door-lock > span svg { color: var(--text-secondary); }
-.assembly-door-lock > small { flex-basis: 100%; }
-.assembly-door-lock > button { margin-inline-start: auto; }
+.assembly-door-lock > button { flex: none; padding-inline: 6px; }
+/* Arc keeps the panel mounted for the exit animation. Skip its controls in the tab order. */
+.assembly-standard [role="region"][data-state="closed"] { interactivity: inert; }
+@supports not (interactivity: inert) {
+  .assembly-standard [data-state="closed"] .assembly-door-lock > button { visibility: hidden; }
+}
 .assembly-door-lock kbd {
   font: inherit;
   font-size: 11px;
@@ -55,7 +56,7 @@
   overflow: auto;
   padding: 3px;
 }
-.assembly-standard [aria-expanded] small, .assembly-standard li small { display: inline; margin-inline-start: 5px; }
+.assembly-standard [aria-expanded] small, .assembly-standard li > span:not(.assembly-door-lock) small { display: inline; margin-inline-start: 5px; }
 .assembly-heading { margin-block-start: 8px; }
 .assembly-heading strong { font-weight: 550; }
 .quote-assembly .assembly-row-labels { text-align: right; }

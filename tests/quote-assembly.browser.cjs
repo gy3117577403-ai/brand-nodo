@@ -221,7 +221,8 @@ async function run() {
           const standard = section.getByRole("button", { name: /标配\s*\d+\s*项/ });
           if (await standard.getAttribute("aria-expanded") === "false") await standard.click();
           if (doorLocks) {
-            await section.getByText("门锁 · MS821 大锁", { exact: true }).waitFor();
+            await section.getByRole("list", { name: "标配清单" }).getByText("MS821 大锁", { exact: true }).waitFor();
+            assert.equal((await section.innerText()).match(/MS821/g)?.length, 1);
             assert.equal(await button(section, "换锁").count(), 0);
             await history.keyboard.press("l");
             assert.equal(await history.getByRole("dialog", { name: "更换标配门锁" }).count(), 0);
@@ -303,15 +304,17 @@ async function run() {
       assert.equal(await assembly.locator(".assembly-heading small, .assembly-standard [aria-expanded] small").count(), 0);
     };
     await checkLabels();
-    assert.equal(await assembly.locator(".assembly-door-lock > span small, .assembly-selected .assembly-hint").count(), 0);
+    assert.equal(await assembly.locator(".assembly-selected .assembly-hint").count(), 0);
     if (doorLocks) {
+      assert.equal(await assembly.locator(".assembly-door-lock > small").count(), 0);
       await shot("standard-compact", assembly);
       await checkDoorLocks();
       assert.deepEqual(errors, []);
       console.log("PASS AE door lock selection, persisted standards, history, pricing, door and product changes");
       return;
     }
-    assert(await button(assembly, "换锁").isDisabled(), "Without an approved lock model the standard lock is read-only");
+    const lockRow = assembly.getByRole("list", { name: "标配清单" }).locator("li").filter({ hasText: "MS813" });
+    assert(await button(lockRow, "换锁").isDisabled(), "Without an approved lock model the standard lock is read-only");
     await assembly.getByText(/暂无可更换的已适配门锁/).waitFor();
     await assembly.scrollIntoViewIfNeeded();
     await shot("standard");
@@ -381,9 +384,32 @@ async function run() {
         .map(row => [row.id.slice(-4), row.perUnit, row.total]).sort();
       const pair = [["9202", 2, 4]];
       const large = [["9203", 1, 2], ["9204", 1, 2], ["9205", 1, 2]];
+      const standard = assembly.getByRole("button", { name: /标配\s*\d+\s*项/ });
+      const list = assembly.getByRole("list", { name: "标配清单" });
+      async function checkLockRow(expected) {
+        assert.equal(await trigger.count(), 1);
+        assert.equal(await trigger.getAttribute("aria-keyshortcuts"), "L");
+        assert.equal(await assembly.locator(":scope > .assembly-door-lock").count(), 0);
+        const text = await assembly.innerText();
+        if (!expected.length) {
+          assert.match(text, /本柜不装锁/);
+          assert.doesNotMatch(text, /MS8[12]\d|配套锁杆/);
+          assert.equal(await button(list, "换锁").count(), 0);
+          return;
+        }
+        const [id, perUnit, total] = expected[0];
+        const row = list.locator("li").filter({ hasText: id === "9203" ? "MS821" : "MS813" });
+        assert.equal((text.match(/MS813|MS821/g) ?? []).length, 1, "The only lock name belongs to its standard part");
+        assert.equal(await button(row, "换锁").count(), 1);
+        await amounts(row, perUnit, total);
+      }
       async function changeLock(value, expected, shortcut = false) {
         if (shortcut) {
-          await trigger.focus();
+          await standard.click();
+          assert.equal(await standard.getAttribute("aria-expanded"), "false");
+          await standard.press("Tab");
+          assert.equal(await assembly.locator(".assembly-door-lock button:focus").count(), 0, "Skip a collapsed lock");
+          await standard.focus();
           await page.keyboard.press("l");
         } else await trigger.click();
         await menu.waitFor();
@@ -400,8 +426,9 @@ async function run() {
         assert.deepEqual(locks(preview.standard), expected);
         await menu.waitFor({ state: "hidden" });
         await trigger.waitFor();
+        await checkLockRow(expected);
         await checkLabels();
-        const difference = assembly.locator(".assembly-door-lock > span small");
+        const difference = assembly.locator(".assembly-door-lock > small");
         if (value === "stock") assert.equal(await difference.count(), 0);
         if (preview.doorLock.deltaCents) {
           assert.match(await difference.innerText(), /[+−]\d+\.\d{2} 元\/台/);
@@ -427,6 +454,7 @@ async function run() {
         await tab("选型配置").click();
         await trigger.waitFor();
       }
+      await checkLockRow(pair);
       const baseline = await saved();
       assert.equal(baseline.fields.doorLock, undefined);
       await changeLock("MS821", large, true);
@@ -519,10 +547,13 @@ async function run() {
         assert.equal(confirmed.salesAssembly.scope, "AE-202");
         checkStandard(confirmed.salesAssembly.standard, material);
         assert.deepEqual((await read())[0].fields.salesAssembly, confirmed.salesAssembly);
-        const pricedRow = page.locator(".quote-selection-detail-section tr").filter({ hasText: material.label });
-        await pricedRow.first().waitFor();
-        assert.match(await pricedRow.first().innerText(), /柜体/);
-        assert.doesNotMatch(await pricedRow.first().innerText(), /安装板/);
+        // The sales table groups the included parts into the cabinet line. Grade is checked above.
+        const pricedRow = page.locator(".quote-selection-detail-section tbody tr").filter({ hasText: "青峦测试箱体" });
+        await pricedRow.waitFor();
+        const summary = await pricedRow.innerText();
+        assert.match(summary, /柜体.*1000\s*×\s*800\s*×\s*300\s*mm/s);
+        assert(summary.includes(material.total.toLocaleString("en-US", { minimumFractionDigits: 2 })));
+        assert.doesNotMatch(summary, /安装板/);
         await shot("priced-" + material.value);
       }
       await tab("选型配置").click();
@@ -548,6 +579,7 @@ async function run() {
     await page.reload();
     await amounts(hinge, 6, 12);
     await button(page, "确认选型").click();
+    await page.locator("details:not([open]) > summary").filter({ hasText: "历史版本与图纸" }).click();
     await button(page, "交技术核对").click();
     const handoff = dialog("交技术核对");
     await handoff.getByLabel("要核对的问题").fill("核对镀锌板柜体及五金配置");

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, LockKeyhole, LockKeyholeOpen } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Check } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import type { ModelContext } from "./price-library-api";
@@ -21,23 +21,22 @@ function difference(lock: AssemblyDoorLock) {
   return (lock.deltaCents > 0 ? "+" : "−") + (Math.abs(lock.deltaCents) / 100).toFixed(2) + " 元/台";
 }
 
-export function QuoteDoorLock({ context, revision, fields, lock, invalid, disabled, onApply }: {
+export function QuoteDoorLock({ context, revision, fields, lock, trigger, invalid, disabled, onApply }: {
   context: ModelContext;
   revision: number;
   fields: Specs;
   lock: AssemblyDoorLock;
+  trigger: RefObject<HTMLButtonElement | null>;
   invalid: Map<string, string>;
   disabled: boolean;
   onApply: (value: DoorLockChoice, result: AssemblyPreview) => void;
 }) {
   const { quote, line } = context;
-  const trigger = useRef<HTMLButtonElement>(null);
   const request = useRef<AbortController | null>(null);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<DoorLockChoice>();
   const [error, setError] = useState("");
   const available = lock.options.some(option => option.value !== lock.value);
-  const Icon = lock.value === "none" ? LockKeyholeOpen : LockKeyhole;
   const delta = difference(lock);
 
   useEffect(() => () => request.current?.abort(), [quote, line, revision, lock]);
@@ -54,11 +53,13 @@ export function QuoteDoorLock({ context, revision, fields, lock, invalid, disabl
       const panel = button.closest(".sales-quote-side-panel") ?? button.closest(".price-materials");
       if (!panel?.contains(target) && !panel?.matches(":hover")) return;
       event.preventDefault();
+      // Arc keeps collapsed content mounted. Reveal the row before restoring focus to it.
+      button.closest(".assembly-standard")?.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')?.click();
       button.click();
     }
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
-  }, [open, available, disabled]);
+  }, [open, available, disabled, trigger]);
 
   function close() {
     request.current?.abort();
@@ -97,11 +98,11 @@ export function QuoteDoorLock({ context, revision, fields, lock, invalid, disabl
     }
   }
 
-  return <div className="assembly-door-lock">
-    <span><Icon size={15} aria-hidden />{lock.current}{delta && <small>{delta}</small>}</span>
+  return <>
     <Button type="button" ref={trigger} variant="ghost" size="sm" disabled={disabled || !available}
       aria-haspopup="dialog" aria-keyshortcuts="L" aria-label="换锁" title={available ? "更换标配门锁 (L)" : lock.reason}
       onClick={() => setOpen(true)}>换锁 <kbd>L</kbd></Button>
+    {delta && <small>{delta}</small>}
     {!available && lock.reason && <small>{lock.reason}</small>}
     <Dialog open={open} onOpenChange={value => { if (!value) close(); }}>
       <DialogContent title="更换标配门锁" className="arc-workbench-theme assembly-lock-dialog"
@@ -128,5 +129,5 @@ export function QuoteDoorLock({ context, revision, fields, lock, invalid, disabl
         </div>
       </DialogContent>
     </Dialog>
-  </div>;
+  </>;
 }

@@ -9,6 +9,7 @@ import { materialsChanged } from "./material-management";
 import { amount, modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
 import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type DoorLockChoice, type Specs } from "./selection-api";
 import { QuoteDoorLock } from "./quote-door-lock";
+import { confirmedLocks } from "./door-lock-policy";
 import { cabinetCategory, cabinetLabel } from "./selection-mount-material";
 import { areaOf, groups, optionName } from "./cabinet-areas";
 import type { StandaloneAccessory } from "./quote-materials";
@@ -201,6 +202,8 @@ export function QuoteAssembly(props: Props) {
   const snapshot = !onChange ? fields.salesAssembly : undefined;
   const lock = data?.doorLock;
   const standards = snapshot?.standard ?? (data?.ready ? data.standard : []);
+  const lockRow = standards.find(row => !row.linked && Object.values(confirmedLocks).some(part => part.code === row.code));
+  const lockTrigger = useRef<HTMLButtonElement>(null);
   const included = new Set(standards.map(row => row.id));
   // Never copy standard rows into the billable selection, even if a catalogue
   // changes while the user is editing an old draft.
@@ -287,6 +290,18 @@ export function QuoteAssembly(props: Props) {
       "已移除「" + previous?.name + "」" });
   }
 
+  const lockControl = lock && props.onDoorLock && (data.ready || lock.value !== "stock") && <QuoteDoorLock
+    context={props.context} revision={props.revision} fields={fields} lock={lock} invalid={invalid}
+    trigger={lockTrigger} disabled={disabled || checking || Boolean(choice)}
+    onApply={(value, result) => {
+      accept(fields.catalogParts, result, value);
+      props.onDoorLock?.(value);
+    }} />;
+  // An omitted lock has no part or quantity. Keep its recovery action out of the bill of materials.
+  const lockStatus = !lockRow && (lock && lockControl
+    ? <span className="assembly-door-lock">{lock.current}{lockControl}</span>
+    : snapshot?.doorLock && <small>门锁 · {snapshot.doorLock.current}</small>);
+
   return <section aria-label="附件" className="quote-assembly" aria-busy={loading || undefined}>
     <div className="price-material-heading">
       <h3>附件</h3>
@@ -301,24 +316,25 @@ export function QuoteAssembly(props: Props) {
     {error && <div className="assembly-retry">
       <p role="alert">{error}</p><Button type="button" size="sm" variant="ghost" onClick={retry}>重试匹配</Button>
     </div>}
-    {(snapshot || data?.ready) && <div className="assembly-standard"><Accordion defaultOpen={standards.length > 4 ? -1 : 0} items={[{
+    {(snapshot || data?.ready) ? <div className="assembly-standard"><Accordion defaultOpen={lockControl || standards.length <= 4 ? 0 : -1} items={[{
       title: <span>标配 {standards.length} 项{snapshot && <small>确认时的标配</small>}</span>,
-      content: standards.length ? <>
-        <div className="assembly-row-labels">每台　/　整单</div>
-        <ul aria-label="标配清单">{standards.map(item => <li key={item.id}>
-          <span title={[item.code, item.specification].filter(Boolean).join(" · ")}>{item.name}{item.linked && <small>联动</small>}</span>
-          <Amounts part={item} total={item.total} />
-        </li>)}</ul>
-      </> : <p>当前配置暂无标配。</p>,
-    }]} /></div>}
-    {lock && props.onDoorLock && (data.ready || lock.value !== "stock") && <QuoteDoorLock
-      context={props.context} revision={props.revision} fields={fields} lock={lock} invalid={invalid}
-      disabled={disabled || checking || Boolean(choice)}
-      onApply={(value, result) => {
-        accept(fields.catalogParts, result, value);
-        props.onDoorLock?.(value);
-      }} />}
-    {snapshot?.doorLock && <small>门锁 · {snapshot.doorLock.current}</small>}
+      content: <>
+        {lockStatus}
+        {standards.length ? <>
+          <div className="assembly-row-labels">每台　/　整单</div>
+          <ul aria-label="标配清单">{standards.map(item => {
+            const isLock = item === lockRow;
+            const name = <span title={[item.code, item.specification].filter(Boolean).join(" · ")}>
+              {item.name}{item.linked && <small>联动</small>}
+            </span>;
+            return <li key={isLock ? "door-lock" : item.id}>
+              {isLock && lockControl ? <span className="assembly-door-lock">{name}{lockControl}</span> : name}
+              <Amounts part={item} total={item.total} />
+            </li>;
+          })}</ul>
+        </> : !lockStatus && <p>当前配置暂无标配。</p>}
+      </>,
+    }]} /></div> : lockStatus}
     {(selected.length > 0 || data?.ready) && <div className="assembly-selected">
       <div className="assembly-heading">
         <strong>选配 {selected.length} 项</strong>
