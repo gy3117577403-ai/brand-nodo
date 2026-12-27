@@ -103,6 +103,24 @@ class IndependentAssemblyTests(IndependentAssemblyFixture):
         self.assertEqual((saved["accessorySource"], saved["quantity"], saved["accessoryFacePrice"]), (KEYS[0], "4", ""))
         self.assertEqual(wb.quick_quote.standalone_accessory_price(self.db, wb.COMPANY, saved), 12.5)
 
+    def test_bound_standalone_keeps_sale_price_across_real_library_move_only(self):
+        saved = self.add(self.request(draft=self.fields))[-1]["fields"]
+        def sale():
+            return wb.quick_quote.standalone_accessory_price(self.db, wb.COMPANY, saved)
+        self.assertEqual(sale(), 12.5)
+        with self.db:
+            self.db.execute("BEGIN")
+            move = dict(action="move", ids=[BOX], kind="auxiliary")
+            plan = wb.material_catalog.plan(self.db, wb.COMPANY, move, True)
+            wb.material_catalog.apply(self.db, wb.COMPANY, dict(move, check=plan["check"]), True, "test", wb.now())
+        self.assertEqual(sale(), 12.5)
+        with self.assertRaises(Problem):
+            wb.quick_quote.standalone_accessory_price(self.db, wb.COMPANY, dict(saved, accessorySource=""))
+        with self.db:
+            self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.version',9) WHERE id=?", (BOX,))
+        with self.assertRaises(Problem):
+            sale()
+
     def test_missing_sales_price_does_not_promote_a_reference_price(self):
         with self.db:
             self.db.execute("UPDATE price_catalog SET metadata=json_remove(metadata,'$.salesPrice') WHERE id=?", (BOX,))

@@ -59,6 +59,129 @@ class SalesMaterialTests(unittest.TestCase):
         data = {"revision": self.revision, "fields": sample(), **override}
         return wb.preview_material_cost(self.db, QUOTE, KEYS[0], data, cad_root=None)
 
+    def move(self, key, kind):
+        payload = dict(action="move", ids=[key], kind=kind)
+        plan = wb.material_catalog.plan(self.db, COMPANY, payload, True)
+        return wb.material_catalog.apply(self.db, COMPANY, dict(payload, check=plan["check"]), True, "test", wb.now())
+
+    def test_catalogue_move_reprices_saved_standard_only_in_material_preview(self):
+        saved = wb.save_line(self.db, QUOTE, KEYS[0], dict(key=KEYS[0], revision=self.revision,
+                             fields=sample(), status="confirmed"))["lines"][0]
+        standard = saved["fields"]["salesAssembly"]["standard"]
+        lifting = next(p for p in standard if p["name"] == "吊环")
+        key = lifting["id"]
+        self.assertEqual((lifting["kind"], lifting["perUnit"]), ("auxiliary", 4))
+
+        def read():
+            count = self.db.total_changes
+            result = self.preview(revision=saved["revision"], fields=None)
+            self.assertEqual(count, self.db.total_changes)
+            self.assertEqual(wb.documents(self.db, QUOTE)["lines"][0], saved)
+            return result
+
+        before = read()
+        self.move(key, "accessory")
+        pending = read()
+        row, = [r for r in pending["parts"] if r["id"] == key]
+        self.assertEqual((row["quantity"], row["amount"]), (4, None))
+        self.assertIn("未绑定", row["issue"])
+        self.assertEqual(pending["subtotal"], before["subtotal"])
+
+        # Isolated fixture only. Base the binding on the exact catalogue record.
+        meta = json.loads(wb.price_library.find(self.db, COMPANY, key)["metadata"])
+        library = json.loads(self.db.execute("SELECT payload FROM material_cost_library WHERE company=?",
+                                            (COMPANY,)).fetchone()[0])
+        rule = dict(id=90001, dimensions=[], unit=meta["unit"], steps=[
+            dict(label="材料成本", unit="元", tokens=[2.25]), dict(label="人工成本", unit="元", tokens=[42])])
+        library["rules"].append(rule)
+        library["bindings"][key] = dict(identity=[meta.get(k) for k in cost.parts.faces.IDENTITY],
+                                         selection=dict(rule=rule["id"]))
+        for amount in (2.25, 3.5, 0):
+            rule["steps"][0]["tokens"] = [amount]
+            self.db.execute("UPDATE material_cost_library SET payload=? WHERE company=?", (json.dumps(library), COMPANY))
+            checked = read()
+            self.assertEqual(checked["partSubtotal"], amount * 4)
+            self.assertAlmostEqual(checked["subtotal"], before["subtotal"] + amount * 4)
+            self.assertEqual(len(checked["parts"]), len(before["parts"]) + 1)
+        self.move(key, "auxiliary")
+        self.assertEqual(read(), before)
+
+    def test_move_keeps_ae_fit_but_cannot_grant_restore_or_extend_a_match(self):
+        key = "accessory-rate-2"
+        scope = "AE-101:left"
+        def scopes():
+            return wb.sales_assembly.ae_sales.catalogue(self.db, COMPANY)["adaptations"][key]["scopes"]
+        self.assertEqual(scopes(), [])
+        change = self.move(key, "auxiliary")
+        self.assertEqual(scopes(), [])
+        match_part(self.db, COMPANY, key=key, scope=scope)
+        payload = dict(action="restore", batch=change["id"])
+        plan = wb.material_catalog.plan(self.db, COMPANY, payload, True)
+        wb.material_catalog.apply(self.db, COMPANY, dict(payload, check=plan["check"]), True, "test", wb.now())
+        self.assertEqual(scopes(), [scope])
+        self.move(key, "auxiliary")
+        self.assertEqual(scopes(), [scope])
+        match_part(self.db, COMPANY, key=key, scope=scope, matched=False)
+        self.move(key, "accessory")
+        self.assertEqual(scopes(), [])
+
+    def test_moved_choice_updates_both_open_and_confirmed_cabinets_without_reselection(self):
+        key = "accessory-rate-2"
+        self.db.execute("UPDATE price_catalog SET basis='业务价' WHERE company=? AND id=?", (COMPANY, key))
+        match_part(self.db, COMPANY, key=key, scope="AE-101:left")
+        self.move(key, "auxiliary")
+        revision = wb.price_library.find(self.db, COMPANY, key)["revision"]
+        pick = dict(id=key, revision=revision, perUnit=1)
+        fields = sample(quantity="2", catalogParts={"auxiliary": [pick]})
+        before = self.preview(fields=fields)
+        self.assertNotIn(key, [r["id"] for r in before["parts"]])
+        self.move(key, "accessory")
+        self.assertEqual(self.preview(fields=fields)["partSubtotal"], 6.79)
+        with self.assertRaises(Problem):
+            self.preview(fields=sample(catalogParts={"auxiliary": [dict(pick, revision=revision+1)]}))
+        with self.assertRaises(Problem):
+            self.preview(fields=sample(catalogParts={"auxiliary": [pick], "accessory": [pick]}))
+        self.move(key, "auxiliary")
+        saved = wb.save_line(self.db, QUOTE, KEYS[0], dict(key=KEYS[0], revision=self.revision,
+                             fields=fields, status="confirmed"))["lines"][0]
+        self.assertEqual(saved["fields"]["catalogParts"]["auxiliary"][0]["id"], key)
+        self.move(key, "accessory")
+        current = self.preview(revision=saved["revision"], fields=None)
+        self.assertEqual(current["partSubtotal"], 6.79)
+        self.assertAlmostEqual(current["total"], before["total"] + 13.58)
+        self.measure.reset_mock()
+        only = self.preview(revision=saved["revision"], fields=None, partsOnly=True)
+        self.measure.assert_not_called()
+        self.assertEqual(only["parts"], current["parts"])
+        self.assertEqual((only["subtotal"], only["total"], only["plates"]), (6.79, 13.58, []))
+        self.assertTrue(only["partsOnly"])
+        self.assertFalse(only["complete"])
+        self.assertEqual(wb.documents(self.db, QUOTE)["lines"][0], saved)
+        match_part(self.db, COMPANY, key=key, scope="AE-101:left", matched=False)
+        with self.assertRaises(Problem):
+            self.preview(revision=saved["revision"], fields=None)
+
+    def test_migrated_standalone_keeps_source_and_uses_live_rule_without_changing_the_quote(self):
+        key = "accessory-rate-2"
+        self.move(key, "auxiliary")
+        loose = dict(kind="accessory", quantity="3", unit="件", accessorySource=KEYS[0],
+                     catalogParts={"auxiliary": [dict(id=key, perUnit=1)]})
+        self.db.execute("UPDATE lines SET fields=? WHERE id=?", (json.dumps(sample()), KEYS[0]))
+        self.db.execute("UPDATE lines SET fields=? WHERE id=?", (json.dumps(loose), KEYS[1]))
+        def read():
+            return wb.preview_material_cost(self.db, QUOTE, KEYS[1],
+                dict(revision=0, origin=dict(key=KEYS[0], revision=self.revision)), cad_root=None)
+        bought = read()
+        self.assertEqual((bought["parts"], bought["subtotal"], bought["total"]), ([], None, None))
+        self.move(key, "accessory")
+        made = read()
+        self.assertEqual((made["parts"][0]["ruleId"], made["subtotal"], made["total"]), (19, 6.79, 20.37))
+        self.assertEqual(made["plates"], [])
+        self.move(key, "auxiliary")
+        self.assertEqual(read(), bought)
+        self.assertEqual(json.loads(self.db.execute("SELECT fields FROM lines WHERE id=?", (KEYS[1],)).fetchone()[0]), loose)
+        self.measure.assert_not_called()
+
     def test_current_line_before_save_is_read_only_even_when_other_products_are_incomplete(self):
         count = self.db.total_changes
         a = self.preview(fields=sample(salesAssembly={"standard": []}, unitPrice=1, quantity="2"))

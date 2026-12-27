@@ -2109,7 +2109,8 @@ def preview_material_cost(db, qid, lid, data, *, cad_root):
                  "已交接的柜体只能按原选型核对。", 409)
             source = selection_fields(db, qid, cabinet, link["fields"], bind=False)
         sales_assembly.dimensions(source)
-    return sales_material.preview(db, COMPANY, qid, line, fields, data.get("grade"), cad_root, source=source)
+    return sales_material.preview(db, COMPANY, qid, line, fields, data.get("grade"), cad_root, source=source,
+                                  parts_only=data.get("partsOnly") is True)
 
 
 def preview_assembly(db, qid, lid, data, *, root=None, covers=None):

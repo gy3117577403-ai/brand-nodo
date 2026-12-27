@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { loadMaterial } from "./quote-material-book";
+import { loadMaterial, useMaterialRefresh } from "./quote-material-book";
 import { type MaterialBreakdown, type MaterialCostRow, type SelectionLine, type Specs } from "./selection-api";
 import "./quote-material-cost.css";
 
 export type MaterialProps = {
   preview: boolean;
   quote: string; line: SelectionLine; fields: Specs; draft: boolean; cabinet?: SelectionLine; cabinetDraft?: boolean;
-  remember: (line: SelectionLine, fields: Specs, cabinet?: SelectionLine, data?: MaterialBreakdown) => void;
+  remember: (line: SelectionLine, fields: Specs, cabinet?: SelectionLine, data?: MaterialBreakdown | "checking") => void;
   grades: Map<string, string>; onConfigure: () => void; onInspect: (open: boolean) => void;
 };
 const steelOptions = ["SUS304", "SUS316"].map(value => ({ value, label: value }));
@@ -100,6 +100,8 @@ function prompt(fields: Specs) {
 
 export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabinetDraft, grades, remember, preview, onConfigure }: MaterialProps) {
   const message = prompt(fields);
+  const refreshVersion = useMaterialRefresh(preview && !message);
+  const [checkedVersion, setCheckedVersion] = useState(refreshVersion);
   const [grade, setGrade] = useState(() => grades.get(line.key) ?? "SUS304");
   const [attempt, retry] = useState(0);
   const [waiting, setWaiting] = useState(false);
@@ -123,28 +125,29 @@ export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabine
     grades.set(line.key, grade);
     loadMaterial(quote, line.key, line.revision, input, grade, signal, source ? JSON.parse(source) : undefined).then(next => {
       if (signal.aborted) return;
+      setCheckedVersion(refreshVersion);
       setResult(next);
       remember(line, fields, cabinet, next);
     }).catch(err => {
       if (!signal.aborted) {
         setError(err instanceof Error ? err.message : "材料成本读取失败。");
         setResult(undefined);
-        remember(line, fields);
+        remember(line, fields, cabinet);
       }
     }).finally(() => window.clearTimeout(timer));
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [preview, quote, line, body, source, message, grade, attempt, grades, remember]);
+  }, [preview, quote, line, body, source, message, grade, attempt, refreshVersion, grades, remember]);
 
-  const updating = Boolean(result?.grade && result.grade !== grade);
+  const updating = Boolean(result && (checkedVersion !== refreshVersion || (result.grade && result.grade !== grade)));
   const options = result?.grade && <div className="mat-grade">
     <span>试算牌号</span>
     <SegmentedControl variant="workbench" options={steelOptions} value={grade} label="试算不锈钢牌号"
       onValueChange={value => {
         if (value === grade) return;
-        remember(line, fields);
+        remember(line, fields, cabinet, "checking");
         grades.set(line.key, value);
         setGrade(value);
       }} />

@@ -56,6 +56,25 @@ def parts(groups):
     return [p for group in groups.values() for p in group]
 
 
+def _current_groups(db, company, raw, saved):
+    """Refile unsaved AE picks after a real move. Keep frozen picks in their saved groups."""
+    groups = price_library.quote_groups(raw, saved)
+    if not any(groups.values()):
+        return groups
+    moves = material_catalog.moved_parts(db, company)
+    if not moves:
+        return groups
+    retained = {p["id"] for p in parts(saved)}
+    result = {k: [] for k in groups}
+    for kind, picks in groups.items():
+        for pick in picks:
+            key = pick.get("id") if isinstance(pick, dict) else None
+            move = moves.get(key) if isinstance(key, str) and key not in retained else None
+            result[move[1] if move else kind].append(pick)
+    # The normal resolver still verifies ID, revision, uniqueness, quantity and current fit.
+    return result
+
+
 def rows_for_display(sheet, selected):
     result = []
     for row in sheet["rows"]:
@@ -491,6 +510,8 @@ def resolve(db, company, fields, raw, saved):
             assembly = Assembly(db, company, fields)
         return assembly.approved(key, version)
 
+    if raw is not None:
+        raw = _current_groups(db, company, raw, saved)
     picks = price_library.quote_picks(db, company, raw, saved, assembly_option=assembly_option)
     return picks, assembly
 
@@ -547,7 +568,7 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
 
 def preview(db, company, fields, raw, prior, *, independent=()):
     saved = prior.get("catalogParts", {})
-    requested = price_library.quote_groups({} if raw is None else raw, saved)
+    requested = _current_groups(db, company, {} if raw is None else raw, saved)
     entries = parts(requested)
     need(all(isinstance(p, dict) and isinstance(p.get("id"), str) for p in entries)
          and len({p["id"] for p in entries}) == len(entries), "选料标识无效或重复。")

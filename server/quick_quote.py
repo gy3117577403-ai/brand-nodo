@@ -5,6 +5,7 @@ import re
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
+import material_catalog
 import price_library
 import sales_assembly
 import sales_lock_prices
@@ -92,6 +93,12 @@ def reference_price(records, material, actual):
 def catalog_sale(db, company, kind, part, *, matched=False):
     record = price_library.find(db, company, part["id"])
     meta = json.loads(record["metadata"])
+    # A server-bound standalone line retains its original pick. A recorded
+    # transfer may change its library, never its model or commercial price source.
+    if matched and record["kind"] != kind and meta.get("version") == part.get("version"):
+        move = material_catalog.moved_parts(db, company).get(part["id"])
+        if move and move[1] == record["kind"]:
+            kind = record["kind"]
     need(record["kind"] == kind and (meta.get("selectable") or matched and meta.get("version") == part.get("version")) and
          all(meta.get(k) == part.get(k) for k in ("code", "name", "specification", "unit")),
          "附件档案已变更，请重新选用对应规格。", 409)

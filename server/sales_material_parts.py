@@ -157,7 +157,9 @@ def _material(row, rule, selection, library, fields):
 def _calculate(row, pick, item, library, binding, fields):
     if not item:
         raise Incomplete("自制件档案不存在或已停用")
-    if any(k in pick and pick[k] != item.get(k) for k in faces.IDENTITY):
+    version = pick.get("modelVersion") or pick.get("version")
+    if (any(k in pick and pick[k] != item.get(k) for k in faces.IDENTITY)
+            or version is not None and version != item.get("version")):
         raise Incomplete("选用规格与当前物料档案不符")
     if not binding:
         raise Incomplete("未绑定自制件成本公式")
@@ -180,16 +182,33 @@ def _calculate(row, pick, item, library, binding, fields):
     _material(row, rule, selection, library, fields)
 
 
+def _current_parts(db, company, fields):
+    """Resolve ownership by stable catalogue ID, without changing a saved selection or sale."""
+    picks = {}
+    for pick in (fields.get("salesAssembly") or {}).get("standard", []):
+        picks.setdefault(pick["id"], (pick, pick.get("kind")))
+    selected = fields.get("catalogParts") or {}
+    for kind in ("accessory", "auxiliary"):
+        for pick in selected.get(kind, []):
+            picks.setdefault(pick["id"], (pick, kind))
+    if not picks:
+        return []
+    current = {key: (kind, metadata) for key, kind, metadata in db.execute(
+        "SELECT id,kind,metadata FROM price_catalog WHERE company=? AND archived=0 "
+        "AND id IN (SELECT value FROM json_each(?))", (company, json.dumps(list(picks))))}
+    # A missing former self-made part needs a review row. A positive move back
+    # to purchasing removes it from this ledger even if its formula still exists.
+    result = []
+    for key, (pick, original) in picks.items():
+        kind, metadata = current.get(key, (original, None))
+        if kind == "accessory":
+            result.append((pick, metadata))
+    return result
+
+
 def calculate(db, company, fields):
     """Use the validated standard/selected quantities once. Order quantity belongs to the caller."""
-    picks = {}
-    standard = (fields.get("salesAssembly") or {}).get("standard", [])
-    selected = (fields.get("catalogParts") or {}).get("accessory", [])
-    for pick in standard:
-        if pick.get("kind") == "accessory":
-            picks.setdefault(pick["id"], pick)
-    for pick in selected:
-        picks.setdefault(pick["id"], pick)
+    picks = _current_parts(db, company, fields)
     # Pre-catalogue manual rows have no identity. Do not silently drop them or bind by a similar name.
     manual = [dict(key=f"manual:{i}", name=part["name"], quantity=part.get("perUnit"), unit="件", grade="",
                    source="历史手填自制件", issue="未关联自制件档案和公式", amount=None, weight=None, reference=False)
@@ -201,14 +220,13 @@ def calculate(db, company, fields):
     except (ValueError, TypeError, AttributeError):
         library, bindings = {}, {}
     result = []
-    for key, pick in picks.items():
-        saved = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=? "
-                           "AND kind='accessory' AND archived=0", (company, key)).fetchone()
+    for pick, metadata in picks:
+        key = pick["id"]
         row = dict(id=key, key="part:" + key, quantity=pick.get("perUnit"), source="自制件成本库",
                    code=pick.get("code", ""), name=pick.get("name", ""), unit=pick.get("unit", ""),
                    amount=None, weight=None, grade="", reference=False, formula="")
         try:
-            item = json.loads(saved[0]) if saved else {}
+            item = json.loads(metadata) if metadata else {}
             row.update({k: pick.get(k, item.get(k, "")) for k in ("name", "code", "unit")})
             _calculate(row, pick, item, library, bindings.get(key), fields)
         except Incomplete as exc:

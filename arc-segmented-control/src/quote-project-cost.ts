@@ -33,7 +33,10 @@ export type ProjectAudit = Pick<QuotePriceAudit, "standalone"> & {
     trial?: { unitPrice: number; formula: string; usage: number } }[];
 };
 // Per unit in yuan. Even a part awaiting a price belongs to the materials ledger.
-export type MaterialEstimate = { subtotal: number | null; complete: boolean; trial: boolean; partIds: string[] };
+export type MaterialEstimate = {
+  subtotal: number | null; complete: boolean; trial: boolean; partIds: string[]; partsOnly?: boolean;
+  lookup?: "checking" | "failed";
+};
 const cents = (value?: number) => Number.isFinite(value) ? Math.round(value! * 100) : undefined;
 const recorded = (value?: number | null) => value != null && Number.isSafeInteger(value) ? value : undefined;
 function sum(items: (number | undefined)[]) {
@@ -115,7 +118,7 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
 }
 
 type ProductRow = ReturnType<typeof projectCost>["rows"][number];
-export type RecordedCost = Pick<QuoteCostLine, "name" | "specification" | "formula" | "unitPrice" | "unit" | "note"> & {
+export type RecordedCost = Pick<QuoteCostLine, "id" | "name" | "specification" | "formula" | "unitPrice" | "unit" | "note"> & {
   source: string; amountCents?: number; trial?: boolean;
 };
 
@@ -130,13 +133,13 @@ export function productCostSections(row: ProductRow) {
       for (const part of row.parts) {
         const trial = part.trial;
         details.push({
-          name: part.name, specification: part.specification, amountCents: recorded(part.costCents),
+          id: part.id, name: part.name, specification: part.specification, amountCents: recorded(part.costCents),
           source: trial ? "附件成本公式" : "附件核算记录", trial: Boolean(trial),
           formula: trial && trial.formula + " · " + trial.unitPrice + " 元 × " + trial.usage,
         });
       }
       if (!details.length && amount !== undefined) {
-        details.push({ name: row.line.name, specification: row.line.specification,
+        details.push({ id: row.line.id, name: row.line.name, specification: row.line.specification,
           source: "独立附件核算记录", amountCents: amount });
       }
     }

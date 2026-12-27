@@ -104,6 +104,7 @@ def subjects(db, company, offer=None):
     rules = fit.latest(db, company)
     usage = standards.latest(db, company)
     info = catalog.catalog(db, company)
+    moves = catalog.moved_parts(db, company)
     records = {}
     versions, saved = {}, {}
     if any(k[0].startswith("cabinet-linkage:") for k in rules):
@@ -141,7 +142,11 @@ def subjects(db, company, offer=None):
             continue
         v = item.get("version")
         definition = rules.get((key, v)) or fit.defaults(item, lock_brace) or {}
-        source = dict(model=v, code=item["code"], asset=item.get("modelCode"), kind=item["kind"],
+        # Only a recorded price-library transfer preserves this input. All
+        # model, fitting, scope and release evidence must still match exactly.
+        move = moves.get(key)
+        basis_kind = move[0] if move and move[1] == item["kind"] else item["kind"]
+        source = dict(model=v, code=item["code"], asset=item.get("modelCode"), kind=basis_kind,
                       variant=item.get("standardVariant", standards.VARIANTS.get(item.get("specification"))),
                       selectable=item.get("selectable"), fitting=definition, standard=usage.get(key),
                       builtin=fit.AE_PROFILE["version"])

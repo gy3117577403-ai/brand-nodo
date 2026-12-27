@@ -243,13 +243,13 @@ export interface MaterialBreakdown {
   plates: MaterialCostRow[]; parts: MaterialCostRow[];
   plateSubtotal: number | null; partSubtotal: number | null; subtotal: number | null; total: number | null;
   complete: boolean; trial: boolean; source: string; grade: string | null; lossPercent: number;
-  model?: string; size?: string; quantity: number; unit: string;
+  model?: string; size?: string; quantity: number; unit: string; partsOnly?: boolean;
 }
 export type MaterialOrigin = { key: string; revision: number; fields?: Specs };
 export const previewMaterialCost = (quote: string, line: string, revision: number, fields: Specs | undefined,
-  grade: string, signal: AbortSignal, origin?: MaterialOrigin) =>
+  grade: string | undefined, signal: AbortSignal, origin?: MaterialOrigin, partsOnly?: boolean) =>
   request<MaterialBreakdown | {pending: true}>("/quotes/" + quote + "/lines/" + line + "/material-preview",
-    "POST", { revision, fields, grade, origin }, signal);
+    "POST", { revision, fields, grade, origin, partsOnly }, signal);
 
 async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   let res: Response;

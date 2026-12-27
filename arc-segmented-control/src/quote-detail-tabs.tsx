@@ -224,8 +224,9 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
           const materialCell = (details: boolean) => {
             const amount = amounts.get("材料成本");
             if (!material) return money(amount);
-            const label = amount === undefined ? (onMaterial ? "查价" : "—")
-              : materialAmount(amount, material.trial, !material.complete);
+            const label = material.lookup === "checking" ? "核对中…" : material.lookup === "failed" ? "重新查价"
+              : amount === undefined ? (onMaterial ? "查价" : "—")
+              : material.partsOnly ? "自制件小计 " + money(amount) : materialAmount(amount, material.trial, !material.complete);
             const text = (details ? "材料成本 " : "") + label;
             return onMaterial ? <button type="button" aria-label={line.name + "材料成本 " + label}
               title="查看材料价格和公式" onClick={() => onMaterial(line.id)}>{text}</button> : text;

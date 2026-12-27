@@ -294,16 +294,22 @@ class MaterialTests(unittest.TestCase):
     def test_custom_catalog_and_sales_totals(self):
         db, company = self.db, self.company
         with db:
+            # Business price alone is not an approved sale. Keep the two
+            # prices different to verify that moving an item never swaps them.
+            for key, sale in ((B, "8.00"), (C, "6.00")):
+                prices.update_price(db, company, key, dict(revision=1, basis="业务价", note="测试销售价",
+                                                         details=dict(salesPrice=sale)))
             mat.configure(db, company, dict(action="add", code="X", name="测试箱"))
             info = mat.configure(db, company, dict(action="add", code="X-2", parent="X", name="测试双开"))
         self.assertEqual(mat.context(info, "X-2", "JA")["series"], "X")
         self.assertNotIn("X", {g["code"] for g in mat.catalog(db, "other")["families"]})
         with self.assertRaises(Problem):
             mat.configure(db, company, dict(action="add", code="ae-101", name="重复编码"))
-        fields = dict(series="JA", accessories=[dict(id=B, revision=1, perUnit=2)],
-                      purchased=[dict(id=C, revision=1, perUnit=1)])
+        fields = dict(series="JA", accessories=[dict(id=B, revision=2, perUnit=2)],
+                      purchased=[dict(id=C, revision=2, perUnit=1)])
         def quote():
             return list(wb.quick_quote.attachment_groups(db, company, {"fields": {}}, fields, Decimal("1")))
+        self.assertEqual({part["id"]: price for part, price, *_ in quote()}, {B: Decimal("8.00"), C: Decimal("6.00")})
         self.assertEqual(sum(row[-1] for row in quote()), Decimal("22.00"))
         self.apply(action="move", kind="auxiliary", ids=[B])
         fields["purchased"].extend(fields.pop("accessories"))

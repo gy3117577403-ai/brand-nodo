@@ -12,7 +12,7 @@ type Props = MaterialProps & {
   initialMaterial: boolean;
   unit: string;
 };
-type Inspection = { category: Category; group?: string; index?: number };
+type Inspection = { category: Category; group?: string; recordId?: string };
 const material = "材料成本";
 const amount = (cents?: number) => cents === undefined ? "" : money(cents / 100);
 
@@ -46,7 +46,8 @@ export function QuotePricePanel(props: Props) {
   const opener = useRef<HTMLElement | null>(null);
   const selected = sections.find(row => row.category === category);
   const savedMaterial = sections.find(row => row.category === material)!.details;
-  const canInspect = preview ? Boolean(result && !updating) : savedMaterial.length > 0;
+  const groups = result ? materialGroups(result) : [];
+  const canInspect = preview ? groups.length > 0 && !updating : savedMaterial.length > 0;
   const sizes = [fields.width, fields.height, fields.depth];
   const size = fields.kind === "cabinet" && sizes.every(Boolean) ? sizes.join(" × ") : result?.size;
   const series = fields.kind === "cabinet" && selectedSeries(fields);
@@ -97,11 +98,16 @@ export function QuotePricePanel(props: Props) {
   }, [detail, canInspect, preview, savedMaterial]);
 
   const isMaterial = selected?.category === material && preview;
-  const groups = result ? materialGroups(result) : [];
   const missing = groups.flatMap(group => group.rows).filter(item => item.issue).length;
   const openGroup = groups.find(group => group.name === detail?.group);
   const recorded = detail && !(detail.category === material && preview)
-    ? sections.find(row => row.category === detail.category)?.details : undefined;
+    ? sections.find(row => row.category === detail.category)?.details.filter(entry =>
+      detail.recordId === undefined || detail.recordId === entry.id) : undefined;
+  // A catalogue change can move the open item to the other ledger. Never
+  // substitute whichever entry now occupies the same row.
+  const removed = recorded ? !recorded.length : Boolean(detail && result &&
+    (!groups.length || (detail.group && !openGroup)));
+  useEffect(() => { if (removed) setDetail(undefined); }, [removed]);
   const dialogAmount = openGroup ? openGroup.cost : result?.subtotal;
   const title = detail ? (detail.group || detail.category) + "明细" : "";
   const total = selected && (isMaterial ? result?.subtotal :
@@ -168,9 +174,9 @@ export function QuotePricePanel(props: Props) {
             <span className="price-amount">{!updating && money(group.cost)}</span>
             <ChevronRight size={15} aria-hidden />
           </button>;
-        }) : status : selected.details.map((entry, index) =>
-          <button type="button" className="price-row" key={index}
-            onClick={event => inspect({ category: selected.category, index }, event.currentTarget)}>
+        }) : status : selected.details.map(entry =>
+          <button type="button" className="price-row" key={entry.id}
+            onClick={event => inspect({ category: selected.category, recordId: entry.id }, event.currentTarget)}>
             <span className="price-label">{entry.name}{entry.specification && <small>{entry.specification}</small>}</span>
             <span className="price-amount">{amount(entry.amountCents)}</span>
             <ChevronRight size={15} aria-hidden />
@@ -188,8 +194,7 @@ export function QuotePricePanel(props: Props) {
             opener.current.focus({ preventScroll: true });
           else (back.current || panel.current?.querySelector<HTMLElement>("[data-cost]"))?.focus({ preventScroll: true });
         }}>
-        {recorded ? <RecordedDetails entries={detail?.index === undefined
-          ? recorded : recorded.slice(detail.index, detail.index + 1)} /> : result ? <>
+        {recorded ? <RecordedDetails entries={recorded} /> : result ? <>
           {(!openGroup || dialogAmount != null) && <div className="mat-summary">
             <div aria-live="polite">
               {!openGroup && (result.complete ? material : "已核算小计")}

@@ -91,6 +91,29 @@ test("二级附件沿用核算记录，未定价单列，已归材料的自制�
   assert.equal(independent.amountCents, 345);
 });
 
+test("已选物料转自制、补公式及转回采购时只在一个成本分类中出现", () => {
+  const lines = [{ id: "cab", quantity: 2 }, { id: "loose", quantity: 3 }];
+  const audit = {
+    cab: { attachments: [{ id: "first", name: "资料盒", costCents: 500 },
+      { id: "second", name: "资料盒", costCents: 700 }] },
+    loose: { standalone: true, costCents: 900, attachments: [] },
+  };
+  const ledger = (made, value) => {
+    const estimate = { complete: value != null, trial: true, subtotal: value, partIds: ["first"] };
+    return projectCost(lines, [], audit, {}, undefined, made ? { cab: estimate, loose: estimate } : undefined);
+  };
+  const original = ledger(false);
+  assert.equal(original.knownAttachments, 5100);
+  for (const amount of [null, 6.79, 0]) {
+    const current = ledger(true, amount);
+    assert.equal(current.knownAttachments, 1400);
+    assert.equal(current.totals[0], amount == null ? undefined : Math.round(amount * 100) * 5);
+    assert.deepEqual(productCostSections(current.rows[0])[4].details.map(row => row.id), ["second"]);
+    assert.deepEqual(productCostSections(current.rows[1])[4].details, []);
+  }
+  assert.deepEqual(ledger(false), original);
+});
+
 test("成本栏和整单成本共用九项，旧名称兼容，零值优先，不带入报价运费和汇总指标", () => {
   assert.deepEqual(projectCategories, costOrder);
   assert.deepEqual(quoteCostRows().map(row => row.label), costOrder);

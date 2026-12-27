@@ -253,6 +253,24 @@ def history(db, company, key="", before=0):
 ACTIONS = {"directory": "管理目录", "move": "迁移物料", "category": "修改分类", "scope": "设置适用柜型", "restore": "恢复变更"}
 
 
+def moved_parts(db, company):
+    """Map actual transfers to (technical fingerprint kind, current price kind).
+
+    A classification change is not a new model. Keep the fingerprint input in
+    the existing transfer log, never rewrite a match, review, or price record's
+    metadata. Pre-existing transfers without that input keep their current basis.
+    """
+    moves = {}
+    for raw, in db.execute(
+            """SELECT changes FROM material_batches WHERE company=? AND action IN (?,?) ORDER BY id""",
+            (company, ACTIONS["move"], ACTIONS["restore"])):
+        for change in json.loads(raw):
+            before, after = change["before"]["kind"], change["after"]["kind"]
+            if before != after:
+                moves[change["id"]] = (change.get("assemblyKind", after), after)
+    return moves
+
+
 def plan(db, company, data, show_prices):
     action = data.get("action")
     need(isinstance(action, str) and action in ACTIONS, "请选择管理操作。")
@@ -352,10 +370,16 @@ def apply(db, company, data, show_prices, actor, now):
     result = plan(db, company, data, show_prices)
     need(data.get("check") == result["check"], "预览后资料有更新，请重新预览再确认。", 409)
     directory.retain_categories(db, company, FAMILIES, result["changes"])
+    moves = None
     for item in result["changes"]:
         item.pop("price", None)
         state = item["after"]
         if item["before"]["kind"] != state["kind"]:
+            if moves is None:
+                moves = moved_parts(db, company)
+            last = moves.get(item["id"])
+            prior = item["before"]["kind"]
+            item["assemblyKind"] = last[0] if last and last[1] == prior else prior
             db.execute("UPDATE price_catalog SET kind=? WHERE company=? AND id=?", (state["kind"], company, item["id"]))
         db.execute("""INSERT INTO material_assignments VALUES(?,?,?,?,?)
                       ON CONFLICT(company,item) DO UPDATE SET category=excluded.category,

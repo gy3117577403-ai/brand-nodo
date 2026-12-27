@@ -149,7 +149,7 @@ def _plate(db, company, board, cut, grade):
 def _subtotal(items):
     # No rows means this group is not used. Never turn a completely missing group into zero.
     amounts = [Decimal(str(row["amount"])) for row in items if row["amount"] is not None]
-    return float(sum(amounts, Decimal(0)).quantize(CENT, rounding=ROUND_HALF_UP)) if amounts or not items else None
+    return float(sum(amounts, Decimal(0)).quantize(CENT, rounding=ROUND_HALF_UP)) if amounts else None
 
 
 def _result(plates, made, quantity, unit, grade, source, **context):
@@ -165,7 +165,9 @@ def _result(plates, made, quantity, unit, grade, source, **context):
 
 
 def _standalone(db, company, fields, source):
-    need(fields.get("catalogParts", {}).get("accessory"), "请选择自制附件。")
+    # A migrated item keeps its original group in the quote. Its live catalogue
+    # kind determines whether this line contributes a material cost.
+    need(len(quote_bom.selected(fields)) == 1, "独立附件需关联一个物料档案。")
     qty = quote_bom.numeric(fields.get("quantity"))
     need(qty and 0 < qty <= 10000 and qty.is_integer(), "请核对独立附件数量。")
     need(source and sales_mount.model(source), "请先核对关联的 AE 柜体。", 409)
@@ -174,7 +176,7 @@ def _standalone(db, company, fields, source):
     return _result([], made, int(qty), fields["unit"], None, "独立附件")
 
 
-def preview(db, company, qid, line, fields, grade, cad_root, *, source=None):
+def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, parts_only=False):
     need(grade is None or grade in GRADES, "请选择 SUS304 或 SUS316。")
     if fields["kind"] == "accessory":
         return _standalone(db, company, fields, source)
@@ -200,6 +202,12 @@ def preview(db, company, qid, line, fields, grade, cad_root, *, source=None):
     independent = sales_assembly.independent_parts(db, qid, line["key"])
     if independent:
         sales_assembly.check_independent(assembly, picks, independent, sheet=sheet)
+
+    # Opening the order report must reconcile even untouched cabinets, without
+    # queueing CAD for the whole folder. Never label this a full material cost.
+    if parts_only:
+        made = parts.calculate(db, company, fields)
+        return dict(_result([], made, qty, "台", None, "自制件成本库"), complete=False, partsOnly=True)
 
     spec = dict(dims, doorHinge=dims["hinge"], **{k: fields[k] for k in
                 ("sheetStock", "cabinetMaterial", "mountMaterial", "doorLock") if k in fields})

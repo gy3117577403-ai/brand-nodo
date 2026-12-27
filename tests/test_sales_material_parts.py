@@ -44,6 +44,22 @@ class MaterialPartsTests(unittest.TestCase):
         self.assertFalse(row["reference"])
         self.assertIn(message, row["issue"])
 
+    def test_current_catalogue_overrides_old_group_but_never_identity_quantity_or_company(self):
+        pick = dict(id=A4, perUnit=2, name="A4 资料盒", price=9000)
+        old = dict(catalogParts={"auxiliary": [pick]})
+        row, = parts.calculate(self.db, "nodo", old)
+        self.assertEqual((row["ruleId"], row["quantity"], row["amount"]), (19, 2, 13.58))
+        self.assertEqual(parts.calculate(self.db, "other", old), [])
+        linked = dict(pick, linked=True, kind="auxiliary", total=10)
+        mixed = dict(old, salesAssembly=dict(standard=[linked]))
+        self.assertEqual(parts.calculate(self.db, "nodo", mixed), [row])
+        for changed in (dict(code="different"), dict(version=9876), dict(modelVersion=9876)):
+            mismatch = dict(catalogParts={"auxiliary": [dict(pick, **changed)]})
+            self.missing(parts.calculate(self.db, "nodo", mismatch)[0], "不符")
+        self.db.execute("UPDATE price_catalog SET kind='auxiliary' WHERE id=?", (A4,))
+        self.assertEqual(parts.calculate(self.db, "nodo", dict(catalogParts={"accessory": [pick]})), [])
+        self.assertEqual(parts.calculate(self.db, "nodo", mixed), [])
+
     def test_each_id_once_per_cabinet_ignores_purchase_and_client_prices(self):
         standard = dict(id=A4, kind="accessory", perUnit=2, total=8, unit="件", name="A4 资料盒")
         purchased = dict(id="auxiliary-1", kind="auxiliary", perUnit=10)
