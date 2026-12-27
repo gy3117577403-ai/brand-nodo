@@ -1358,7 +1358,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const current = preview ? ["报价单", sheetVersionLabel(outputSheet)].filter(Boolean).join(" · ") : label;
     recordLine.textContent = current;
     recordLine.title = current;
-    recordLine.hidden = !current || (!preview && Boolean(quote?.intake?.kind === "quote" && !quote.selection?.review));
+    recordLine.hidden = !current || (!preview && Boolean(quote?.versionId)) || (!preview && Boolean(quote?.intake?.kind === "quote" && !quote.selection?.review));
     const ref = quote && ledgerQuoteId(quote);
     discuss.hidden = preview || !ref || ref !== new URLSearchParams(location.search).get("rid") ||
       !JSON.parse(document.getElementById("nodo-account")?.textContent || "{}").messages ||

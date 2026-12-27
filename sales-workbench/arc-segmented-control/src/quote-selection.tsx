@@ -1917,7 +1917,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   }
   if (approved && reprice.state && inspecting && checkingData)
     return <PriceRevisionCheck version={approved} edit={reprice} lines={detailLines}
-      formatAmount={formatAmount} back={() => inspectTab()} />;
+      formatAmount={formatAmount} />;
   const bidWarning = !doc.bid?.submitted && !doc.bid?.result ? bidDeadlineWarning(doc.bid?.deadline) : "";
   return <>
     {technicalCostingOpen && <QuoteTechnicalCostingDialog quoteId={id} code={doc.code} canRequest={!readOnly && !approved && !awaitingReview}
@@ -1936,12 +1936,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         dimensions:{width:f.width,height:f.height,depth:f.depth}}}
       items={previewLine.items??modelKinds.flatMap(kind=>f.catalogParts?.[kind]??[])}/>}
     <section className="sel-page arc-workbench-theme" aria-label="报价选型" data-backup={recovery.state}>
-      <h1 className="sr-only">{checkingData ? "数据核对" : "报价选型"} · {doc.code}</h1>
+      <h1 className="sr-only" tabIndex={-1} data-stage-focus>{checkingData ? "数据核对" : "报价选型"} · {doc.code}</h1>
       <div>
-        {showReceipt && <div className="quote-inspect">
-          <button type="button" className="button" data-stage-focus onClick={() => inspectTab()}>返回{stage}进度</button>
-          <span>{approved?.version ?? review?.version} · 只读</span>
-        </div>}
         <div className="sel-product-progress quote-check-feedback">
           <QuoteFeedback recovery={recovery} product={line.key} reconnect={() => recovery.ref.current?.wake()} />
         </div>
