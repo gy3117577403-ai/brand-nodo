@@ -32,7 +32,7 @@ export const costCategories = ["材料成本", "辅材成本", "制造成本", "
 export interface QuoteCostLine {
   id: string;
   lineId?: string;
-  category: typeof costCategories[number] | "附件成本";
+  category: typeof costCategories[number] | "附件成本" | "成本运费";
   name: string;
   specification?: string;
   formula?: string;

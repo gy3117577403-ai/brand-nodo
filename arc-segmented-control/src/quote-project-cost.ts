@@ -9,6 +9,24 @@ export function legacyCostKey(label: string) {
 }
 type Category = typeof projectCategories[number];
 
+export function quoteCostRows(summary?: Record<string, number>, costs?: QuoteCostLine[]) {
+  return projectCategories.map(label => {
+    const key = legacyCostKey(label);
+    const amount = summary?.[label] ?? summary?.[key];
+    return {
+      label,
+      amount: Number.isFinite(amount) ? amount : undefined,
+      details: costs?.filter(item => item.category === label || item.category === key),
+    };
+  });
+}
+
+const categoryNames = new Map<string, Category>(projectCategories.map(label => [legacyCostKey(label), label]));
+const categoryOrder = new Map<string, number>(projectCategories.map((name, index) => [name, index]));
+function categoryIndex(item: QuoteCostLine) {
+  return categoryOrder.get(item.category) ?? projectCategories.length;
+}
+
 export type ProjectAudit = Pick<QuotePriceAudit, "standalone"> & {
   costCents?: number | null;
   attachments: { id: string; name: string; specification?: string; costCents?: number | null;
@@ -33,8 +51,10 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
   const unassigned: QuoteCostLine[] = [];
   for (const item of costs) {
     const id = item.lineId ?? item.id.split(":", 1)[0];
-    (groups.get(id) ?? unassigned).push(item);
+    const category = categoryNames.get(item.category);
+    (groups.get(id) ?? unassigned).push(category && category !== item.category ? { ...item, category } : item);
   }
+  for (const items of groups.values()) items.sort((a, b) => categoryIndex(a) - categoryIndex(b));
   const quantities = new Map<string, number>();
   const rows = lines.map(line => {
     const count = Number(line.quantity);
@@ -46,7 +66,7 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     const parts = snapshot?.attachments ?? [];
     const amounts = new Map<Category, number | undefined>();
     for (const category of projectCategories) {
-      const details = items.filter(item => item.category === category || item.category === legacyCostKey(category));
+      const details = items.filter(item => item.category === category);
       amounts.set(category, sum(details.map(row => cents(row.amount))));
     }
     const breakdown = sum([...amounts.values()]);

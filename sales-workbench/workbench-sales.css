@@ -447,6 +447,7 @@
 .sales-output-save-status:empty { position: absolute; }
 .sales-output-audit {
   min-width: 0;
+  container-type: inline-size;
   margin-block-start: var(--panel-gap);
   border: 1px solid var(--edge);
   border-radius: 12px;
@@ -468,12 +469,14 @@
 }
 .sales-output-audit p { padding: 0 16px 12px; color: var(--secondary); font: var(--sales-note-type); }
 .sales-output-audit-scroll {
+  --audit-product-width: 130px;
+  --audit-cost-width: clamp(136px, 100cqi - var(--audit-product-width), 172px);
   overflow-x: auto;
-  scroll-padding-inline-start: 136px;
+  scroll-padding-inline-start: var(--audit-cost-width);
 }
 .sales-output-audit table {
   width: 100%;
-  min-width: calc(136px + var(--audit-products, 1) * 130px);
+  min-width: calc(var(--audit-cost-width) + var(--audit-products, 1) * var(--audit-product-width));
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -491,7 +494,7 @@
 .sales-output-audit tr > :first-child {
   position: sticky;
   inset-inline-start: 0;
-  width: 136px;
+  width: var(--audit-cost-width);
   background: var(--surface);
   z-index: 1;
   border-right: 1px solid var(--edge);
@@ -518,7 +521,6 @@
 .sales-output-audit dl > div:first-child { min-height: 47px; }
 .sales-output-audit dl > div:last-child { border-bottom: none; }
 .sales-output-audit dd { margin-inline-start: auto; text-align: end; }
-.sales-output-audit .audit-cost-total { color: var(--focus); font-weight: 600; background: var(--well); }
 .sales-output-audit summary { cursor: pointer; color: var(--accent); }
 .sales-output-audit details div { padding-top: 6px; font: var(--sales-note-type); }
 .sales-output-audit td input.sales-output-edit-control { width: 70px; }
@@ -1082,12 +1084,25 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 #sales-record :is(.sales-workspace-facts dd.tabular, .sales-workspace-summary dd.tabular, .sales-quote-sheet dd.tabular,
   .quote-detail-table td[data-numeric]) { font-variant-numeric: tabular-nums; }
-#sales-record .sales-cost-metrics {
-  margin-block: 8px 0;
-  padding-block-start: 4px;
-  border-block-start: 1px solid var(--selected-line);
+#sales-record .sales-cost-list {
+  margin-block: 0;
+  padding-inline: 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--operation-surface) 52%, var(--surface));
 }
-#sales-record .sales-workspace-summary.sales-cost-metrics > div > :is(dt, dd) { color: var(--focus); }
+#sales-record .sales-cost-list > div {
+  min-height: 40px;
+  border-color: color-mix(in srgb, var(--operation-ink) 12%, transparent);
+}
+#sales-record .sales-workspace-summary.sales-cost-list dt {
+  flex-shrink: 0;
+  color: color-mix(in srgb, var(--text) 70%, var(--operation-ink));
+  font: var(--sales-subheading-type);
+}
+#sales-record .sales-cost-list dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
 #sales-record :is(.sel-page, .sel-dialog, .quote-flow, .quote-coefficients, .quote-inline-selection, .quote-product-dialog, .quote-product-discount) {
   --font-body: var(--workspace-font-body);

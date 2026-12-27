@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { projectCost, margin, projectCategories } = require("../arc-segmented-control/src/quote-project-cost.ts");
+const { projectCost, margin, projectCategories, quoteCostRows } = require("../arc-segmented-control/src/quote-project-cost.ts");
 
 function setup() {
   const api = vm.createContext({ URL, document: { getElementById: () => ({ addEventListener() {} }) }, location: new URL("http://127.0.0.1/") });
@@ -45,6 +45,33 @@ test("退回重走选型、调价与报价单，审核后的合同及订单按�
   assert.equal(flow("sent", { approved: { contractId: "c" } }).current, 5);
   assert.equal(flow("sent", { approved: { contractId: "c", salesOrderId: "o" } }).current, 6);
   assert.equal(flow("sent", {}, undefined, true).current, 6);
+});
+
+const costOrder = ["材料成本", "辅材成本", "人工成本", "喷涂费用", "附件成本", "制造成本", "管理费用", "税费", "成本运费"];
+
+test("成本栏和整单成本共用九项，旧名称兼容，零值优先，不带入报价运费和汇总指标", () => {
+  assert.deepEqual(projectCategories, costOrder);
+  assert.deepEqual(quoteCostRows().map(row => row.label), costOrder);
+  assert(quoteCostRows().every(row => row.amount === undefined));
+  const saved = Object.freeze({ 自制件成本: 12, 运费: 3, 税费: -1, 成本总价: 77, 报价运费: 45, 毛利率: 0.7 });
+  const rows = quoteCostRows(saved, [{ category: "自制件成本", id: "a" }, { category: "运费", id: "b" }]);
+  assert.deepEqual(rows.map(row => row.amount), [undefined, undefined, undefined, undefined, 12, undefined, undefined, -1, 3]);
+  assert.deepEqual(rows.find(row => row.label === "附件成本").details.map(item => item.id), ["a"]);
+  assert.deepEqual(rows.find(row => row.label === "成本运费").details.map(item => item.id), ["b"]);
+  const current = quoteCostRows({ ...saved, 附件成本: 0, 成本运费: 2, 材料成本: null, 辅材成本: "" });
+  assert.deepEqual(current.map(row => row.amount), [undefined, undefined, undefined, undefined, 0, undefined, undefined, -1, 2]);
+  assert.equal(quoteCostRows({ 报价运费: 45 }).find(row => row.label === "成本运费").amount, undefined);
+});
+
+test("旧明细以新费用名称和顺序显示，不重写原始记录", () => {
+  const items = ["运费", "制造成本", "自制件成本", "人工成本"].map((category, i) =>
+    Object.freeze({ lineId: "a", id: String(i), category, amount: i + 1 }));
+  const { rows: [row] } = projectCost([{ id: "a", quantity: 3 }], items, {}, {});
+  assert.deepEqual(row.items.map(item => item.category), ["人工成本", "附件成本", "制造成本", "成本运费"]);
+  assert.deepEqual(row.items.map(item => item.amount), [4, 3, 2, 1]);
+  assert.deepEqual(items.map(item => item.category), ["运费", "制造成本", "自制件成本", "人工成本"]);
+  assert.equal(row.amounts.get("附件成本"), 300);
+  assert.equal(row.amounts.get("成本运费"), 100);
 });
 
 test("整单按数量汇总单台费用，附件不重复计入，负税费和两种运费分别核算", () => {

@@ -873,6 +873,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   function showLegacyWorkspace(quote, openAccessoryInitially) {
     const api = window.WorkbenchArcScope;
     const element = workspaceTemplate.firstElementChild.cloneNode(true);
+    const costList = element.querySelector(".sales-cost-list");
+    for (const { label } of api.quoteCostRows()) auditEntry(costList, label, "—");
     const panels = [...element.querySelectorAll("[role=tabpanel]")];
     const tabs = [...element.querySelectorAll("[role=tab]")];
     const base = quoteFields(quote);
@@ -2061,18 +2063,14 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   }
 
   function renderAuditCosts(list, sheet) {
-    const { quoteCostLabels, quoteCostMetrics, legacyCostKey } = window.WorkbenchArcScope;
     const money = amount => Number.isFinite(amount) ? formatAmount(amount) : "—";
-    for (const title of quoteCostLabels) {
-      const key = legacyCostKey(title);
-      const cost = sheet.costSummary?.[title] ?? sheet.costSummary?.[key];
-      const cell = auditEntry(list, title, Number.isFinite(cost) ? money(cost) : "未核算");
-      if (title === "成本总价") cell.parentElement.className = "audit-cost-total";
-      const items = sheet.costs?.filter(item => item.category === title || item.category === key);
+    const rows = window.WorkbenchArcScope.quoteCostRows(sheet.costSummary, sheet.costs);
+    for (const { label, amount, details: items } of rows) {
+      const cell = auditEntry(list, label, amount === undefined ? "未核算" : money(amount));
       if (!items?.length) continue;
       const details = document.createElement("details");
       const summary = document.createElement("summary");
-      summary.textContent = title;
+      summary.textContent = label;
       details.append(summary);
       for (const item of items) {
         const description = document.createElement("div");
@@ -2084,7 +2082,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       }
       cell.previousElementSibling.replaceChildren(details);
     }
-    for (const title of quoteCostMetrics) auditEntry(list, title, "—");
   }
 
   if (outputAudit) {

@@ -38,7 +38,7 @@ import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
 import { usePriceRevision, PriceRevisionCheck } from "./quote-reprice";
 import { type QuoteCostLine, QuoteDetailTabs } from "./quote-detail-tabs";
-import { legacyCostKey, projectCategories } from "./quote-project-cost";
+import { quoteCostRows } from "./quote-project-cost";
 import { QuoteProductList, progressText, type ProductProgress } from "./quote-product-list";
 import { ProductDeleteDialog, type ProductActions } from "./quote-product-menu";
 import type { FolderImportProps } from "./quote-folder-import";
@@ -92,8 +92,6 @@ import "./selection.css";
 type Editor = { fields: Specs; revision: number; unitPrice?: string; calculated?: boolean };
 type SelectionActions = Partial<Record<"reload", () => void>>;
 const draftSavedMessage = "已保存草稿";
-export const quoteCostLabels = ["成本单价", ...projectCategories, "成本总价"];
-export const quoteCostMetrics = ["自制件重量", "毛利率", "净利率"];
 
 type DraftQuoteSheet = {
   quoteId: string; code: string; customer: string; version: string; amountCents: number;
@@ -1870,15 +1868,10 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
             </>}
           </section>}
           <TabsContent value="cost" className="sales-quote-side-panel">
-            <dl className="sales-workspace-summary sel-sidebar-summary">
-              {quoteCostLabels.map(label => <div key={label} className={label === "成本总价" ? "sales-workspace-summary-total" : undefined}>
-                <dt>{label}</dt><dd className="tabular">{calculationAmount(
-                  costResult?.costSummary[label] ?? costResult?.costSummary[legacyCostKey(label)]
-                )}</dd>
+            <dl className="sales-workspace-summary sel-sidebar-summary sales-cost-list" aria-label="成本分项">
+              {quoteCostRows(costResult?.costSummary).map(({ label, amount }) => <div key={label}>
+                <dt>{label}</dt><dd className="tabular">{calculationAmount(amount)}</dd>
               </div>)}
-            </dl>
-            <dl className="sales-workspace-summary sales-cost-metrics" aria-label="成本补充指标">
-              {quoteCostMetrics.map(label => <div key={label}><dt>{label}</dt><dd className="tabular">—</dd></div>)}
             </dl>
           </TabsContent>
           <TabsContent value="versions" className="sales-quote-side-panel">
