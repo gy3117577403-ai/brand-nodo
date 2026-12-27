@@ -107,7 +107,8 @@ async function run() {
   const button = (host, name) => host.getByRole("button", { name, exact: true });
   const dialog = name => page.getByRole("dialog", { name, exact: true });
   const input = name => page.locator('.sel-specs [data-spec="' + name + '"] input:visible');
-  const selected = assembly.getByRole("list", { name: "选配清单" }).locator("li").filter({ hasText: box });
+  const optional = assembly.locator(".assembly-selected");
+  const selected = optional.getByRole("list", { name: "选配清单" }).locator("li").filter({ hasText: box });
   const hinge = assembly.getByRole("list", { name: "标配清单" }).locator("li").filter({ hasText: "AE 箱铰链配件" });
   const add = button(assembly, "添加附件");
   const picker = dialog("添加附件");
@@ -303,13 +304,13 @@ async function run() {
     }
     await amounts(hinge, 6, 12);
     assert.match(await assembly.innerText(), /标配 3 项/);
-    assert.match(await assembly.innerText(), /选配 0 项/);
+    assert.equal(await optional.count(), 0, "Hide the entire optional section until the first selection");
     const checkLabels = async () => {
       assert.doesNotMatch(await assembly.innerText(), /已含，不重复计价|只按选配用量另计|尚未添加选配|随规格/);
       assert.equal(await assembly.locator(".assembly-heading small, .assembly-standard [aria-expanded] small").count(), 0);
     };
     await checkLabels();
-    assert.equal(await assembly.locator(".assembly-selected .assembly-hint").count(), 0);
+    await shot("empty", assembly);
     if (doorLocks) {
       assert.equal(await assembly.locator(".assembly-door-lock > small").count(), 0);
       await shot("standard-compact", assembly);
@@ -343,13 +344,14 @@ async function run() {
     await amount.fill("3");
     await button(picker, "加入选配").click();
     await picker.getByRole("alert").waitFor();
-    assert.equal(await selected.count(), 0, "Incompatible quantities never enter the draft");
+    assert.equal(await optional.count(), 0, "Rejected quantities must not reveal the optional section");
     await amount.fill("1");
     assert.match(await picker.locator(".assembly-pick-quantity").innerText(), /整单\s*2 件/);
     await shot("picker", picker);
     await button(picker, "加入选配").click();
     await picker.waitFor({ state: "hidden" });
     await amounts(selected, 1, 2);
+    assert.equal(await optional.locator("strong").innerText(), "选配 1 项");
     await checkLabels();
     await shot("selected-compact", assembly);
     await add.click();
@@ -509,7 +511,7 @@ async function run() {
       await amounts(hinge, 3, 6);
       assert(await add.isDisabled());
       assert.equal(await add.getAttribute("title"), "当前配置暂无已适配的选配件");
-      assert.equal(await assembly.locator(".assembly-selected .assembly-hint").count(), 0);
+      assert.equal(await optional.count(), 0);
       await changeLock("MS813", [["9202", 1, 2]]);
       const restored = waitPreview("stock");
       await door("双开门");
@@ -678,8 +680,12 @@ async function run() {
     await amounts(hinge, 6, 12);
     await button(assembly, "移除" + box).click();
     await selected.waitFor({ state: "detached" });
+    assert.equal(await optional.count(), 0, "Removing the last part hides the heading and list");
     assert.deepEqual(parts(await saved(true)), [], "Removal persists without adding standards");
     await amounts(hinge, 6, 12);
+    assert.equal(await optional.count(), 0);
+    assert(await add.isEnabled());
+    await shot("empty-after-remove", assembly);
     await input("quantity").fill("3");
     await input("quantity").press("Tab");
     await amounts(hinge, 6, 18);

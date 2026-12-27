@@ -341,27 +341,25 @@ export function QuoteAssembly(props: Props) {
         </> : !lockStatus && <p>当前配置暂无标配。</p>}
       </>,
     }]} /></div> : lockStatus}
-    {(selected.length > 0 || data?.ready) && <div className="assembly-selected">
+    {selected.length > 0 && <div className="assembly-selected">
       <div className="assembly-heading">
         <strong>选配 {selected.length} 项</strong>
       </div>
-      {selected.length > 0 && <>
-        {amountLabels}
-        <ul aria-label="选配清单">{selected.map(part => {
-          const reason = invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : "");
-          const quantities = <Amounts part={part} total={showTotals ? usage(part.perUnit, fields.quantity) : undefined} />;
-          return <li key={part.id} data-invalid={reason ? true : undefined}>
-            <span title={part.code}>{part.name}
-              {part.price != null && part.basis === "业务价" && <small>{amount(part.price)} / {part.unit}</small>}
-            </span>
-            {canPick && !reason ? <button className="assembly-adjust" type="button" aria-label={"调整" + part.name}
-              onClick={event => { returnTo.current = event.currentTarget; setChoice({ initial: part }); }}>{quantities}</button> : quantities}
-            {onChange && <button type="button" disabled={disabled} className="price-remove" aria-label={"移除" + part.name}
-              onClick={() => change(part)}><Trash2 size={14} aria-hidden /></button>}
-            {reason && <small role="alert">待处理 · {reason}</small>}
-          </li>;
-        })}</ul>
-      </>}
+      {amountLabels}
+      <ul aria-label="选配清单">{selected.map(part => {
+        const reason = invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : "");
+        const quantities = <Amounts part={part} total={showTotals ? usage(part.perUnit, fields.quantity) : undefined} />;
+        return <li key={part.id} data-invalid={reason ? true : undefined}>
+          <span title={part.code}>{part.name}
+            {part.price != null && part.basis === "业务价" && <small>{amount(part.price)} / {part.unit}</small>}
+          </span>
+          {canPick && !reason ? <button className="assembly-adjust" type="button" aria-label={"调整" + part.name}
+            onClick={event => { returnTo.current = event.currentTarget; setChoice({ initial: part }); }}>{quantities}</button> : quantities}
+          {onChange && <button type="button" disabled={disabled} className="price-remove" aria-label={"移除" + part.name}
+            onClick={() => change(part)}><Trash2 size={14} aria-hidden /></button>}
+          {reason && <small role="alert">待处理 · {reason}</small>}
+        </li>;
+      })}</ul>
     </div>}
     {(onStandalone || onOtherStandalone) && <div className="assembly-independent">
       <Button type="button" size="sm" variant="ghost"
