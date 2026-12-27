@@ -80,7 +80,7 @@ export function PriceRevisionCheck({ version, edit, lines, formatAmount }: {
       </table></div>
       <p>项目总运费 {money(sheet.freightCents)}　<strong>合计（含运费） {money(sheet.amountCents)}</strong></p>
       <div className="quote-pricing-actions">
-        <button className="button" disabled={busy} onClick={() => edit.preview(false)}>返回数据核对</button>
+        <button className="button" disabled={busy} onClick={() => edit.preview(false)}>返回调价</button>
         {!state.pending && <button className="button primary" disabled={busy}
           onClick={() => void edit.act("submit")}>确认并提交审核</button>}
       </div>

@@ -1,0 +1,54 @@
+{
+  "base": "a24b076d8787c5ceb1bb0546b04ef966573ff74a",
+  "technicalBase": "8493d5e9668010e9a1e9321072c49a5181ab424c",
+  "sources": [
+    "arc-segmented-control/src/quote-detail-tabs.tsx",
+    "arc-segmented-control/src/quote-excel.ts",
+    "arc-segmented-control/src/quote-product-discount.tsx",
+    "arc-segmented-control/src/quote-project-cost.ts"
+  ],
+  "uiSources": {
+    "arc-segmented-control/src/engineering-production.tsx": [
+      "7abadc2f2e2b34a3d55ad88c43b75bc2c94a5fd77c8786eacaefd765750924ac",
+      "3d8642ab352d791f3ca4ec2db848c16d57063c6928584029d5d2fd837b10adcb"
+    ],
+    "arc-segmented-control/src/engineering-production.css": [
+      "81b37c5b873208785a9d67cc7b256e6336782b04a6465597630bd89efe846725",
+      "8c269e9e96a1660d452995ad32f49ef2ba92638d5159e3ffd94dc865043177a8"
+    ],
+    "arc-segmented-control/src/production-data.ts": [
+      "81f9f88f41de7084fb310b454a516f67849c900fd08e2b798015d8d6a22f3b1b",
+      "bf1b9c0dc81d7093cbb663f5ec64daf26f53a87e2b56d3212f64342f1b69006b"
+    ],
+    "arc-segmented-control/src/production-excel.ts": [
+      "c52a51f7744e5afaeb773c3d58c4ca64bd67c824f964e25c4962b9089abbb5d6",
+      "9c7b39c2c939b8be8c870276e3ee67df1487bf767fcb666dbc01a685198170d7"
+    ],
+    "arc-segmented-control/src/production-paper.ts": [
+      "00e92e7b90bd18740d7b9c0856fe578e645422d2222d5c7323c3d7c91ec7701b",
+      "2f65d90b88eda264c04d8e78c1aa3127f3169af908b0500505440f611e655763"
+    ],
+    "arc-segmented-control/src/production-edit.ts": [
+      null,
+      "21d39a79a8155eb4840180afc20af78a13d1d33889c75588a4488b9ca4c5cc97"
+    ],
+    "arc-segmented-control/src/production-editor.tsx": [
+      null,
+      "cc253d15c27eda98ab66feaac267bc1b6ba448aa1d2c3bfdfa0b72875bffbcc8"
+    ]
+  },
+  "files": {
+    "arc-segmented-control/dist/project-scope.js": [
+      "90c4b81892ba751c8ee534933da33c323ca40b3d63e727e2d18203d459c30e30",
+      "aa87e6b77ada9a6b6705fd5b1a43a745b50222aa8ddbd1c8088249ca001a136d"
+    ],
+    "arc-segmented-control/dist/project-scope.css": [
+      "4bb0f36d31915943f01f2de61fd9f7b6be9f8e4501965e97ec119602f720c3db",
+      "7e008029f3eb496577c9b2e39419aaf9eb2a326d46841e61a2b4b5a041b005e5"
+    ],
+    "arc-segmented-control/dist/production-forms.js": [
+      "c9d3eb9e80181093faba34524e36a4c1cbde066fe476a5e02cdf4c9cceb2416e",
+      "2636d3f389f282cb4483e5422de15daaa6f347484e8fe260009e0a0e7cd45d10"
+    ]
+  }
+}

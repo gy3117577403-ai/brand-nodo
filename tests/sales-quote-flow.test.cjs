@@ -20,7 +20,7 @@ test("仅完成选型时先核对数据，只有有效报价单可以进入待�
   assert.equal(tasks().length, 1);
   assert.equal(tasks()[0].lineKey, "b");
   lines[1].status = "confirmed";
-  assert.equal(tasks()[0].label, "待数据核对");
+  assert.equal(tasks()[0].label, "待调价");
   assert.equal(tasks()[0].flow.current, 1);
   assert.equal(tasks()[0].approvalStep, undefined);
   quote.selection.draftQuoteGenerated = { lines: lines.map(({ key, revision }) => ({ key, revision })) };
@@ -35,9 +35,9 @@ test("仅完成选型时先核对数据，只有有效报价单可以进入待�
   assert.equal(tasks()[0].flow.current, 1);
 });
 
-test("退回重走选型、数据核对与报价单，审核后的合同及订单按关联单据定位", () => {
+test("退回重走选型、调价与报价单，审核后的合同及订单按关联单据定位", () => {
   const { getSalesQuoteFlow: flow } = setup();
-  assert.deepEqual(Array.from(flow("selection").steps), ["选型","数据核对","报价单","审核","报价中","合同","订单"]);
+  assert.deepEqual(Array.from(flow("selection").steps), ["选型配置","调价","报价单","审核","报价中","合同","订单"]);
   for (const page of [0, 1, 2]) assert.equal(flow("revision", {}, page).current, page);
   assert.equal(flow("approval", {}, 2).current, 3);
   assert.equal(flow("approved", { approved: {} }).current, 4);

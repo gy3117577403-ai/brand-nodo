@@ -152,6 +152,9 @@ def package(root, version, template, allowed):
     """Only JS and CSS of the requested workbench. No rendered page, templates or API data."""
     html = stamp_html((root / template.lstrip("/")).read_bytes(), version)
     urls = {match[2].decode().replace("&amp;", "&") for match in _RESOURCE.finditer(html)}
+    if template == "/project-workbench.html":
+        # Engineering loads the print/export libraries only when a form is used.
+        urls.add(f"/arc-segmented-control/dist/production-forms.js?nodo={version}")
     urls.update(f"{p}?nodo={version}" for p in (SCRIPT, STYLE, "/arc-segmented-control/dist/release-center.js",
                                                  "/arc-segmented-control/dist/release-center.css"))
     items = {}

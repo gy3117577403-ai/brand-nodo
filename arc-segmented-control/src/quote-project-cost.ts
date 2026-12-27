@@ -1,7 +1,12 @@
 import type { QuoteDetailLine, QuoteCostLine } from "./quote-detail-tabs";
 import type { QuotePriceAudit } from "./quote-price-audit";
 
-export const projectCategories = ["材料成本", "辅材成本", "制造成本", "人工成本", "附件成本", "喷涂费用", "管理费用", "税费", "成本运费"] as const;
+export const projectCategories = ["材料成本", "辅材成本", "人工成本", "喷涂费用", "附件成本", "制造成本", "管理费用", "税费", "成本运费"] as const;
+
+// Older cost snapshots used these keys before the sales and cost freight labels were separated.
+export function legacyCostKey(label: string) {
+  return label === "附件成本" ? "自制件成本" : label === "成本运费" ? "运费" : label;
+}
 type Category = typeof projectCategories[number];
 
 export type ProjectAudit = Pick<QuotePriceAudit, "standalone"> & {
@@ -41,8 +46,7 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     const parts = snapshot?.attachments ?? [];
     const amounts = new Map<Category, number | undefined>();
     for (const category of projectCategories) {
-      const details = items.filter(item => (item.category === "自制件成本" ? "附件成本"
-        : item.category === "运费" ? "成本运费" : item.category) === category);
+      const details = items.filter(item => item.category === category || item.category === legacyCostKey(category));
       amounts.set(category, sum(details.map(row => cents(row.amount))));
     }
     const breakdown = sum([...amounts.values()]);

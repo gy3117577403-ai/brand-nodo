@@ -1,0 +1,74 @@
+{
+  "base": "2385e6c7fa54336e82d8ed74987def9e0ead17e5",
+  "technicalBase": "8493d5e9668010e9a1e9321072c49a5181ab424c",
+  "sources": [
+    "arc-segmented-control/src/quote-detail-tabs.tsx",
+    "arc-segmented-control/src/quote-excel.ts",
+    "arc-segmented-control/src/quote-product-discount.tsx",
+    "arc-segmented-control/src/quote-project-cost.ts"
+  ],
+  "uiSources": {
+    "arc-segmented-control/src/engineering-cabinet-drawings.tsx": [
+      "f09759d597369f30d77e11cb50e6bcae4369902f2adf00ce1645e532c1796e18",
+      "da1a0b48389e8e338e62defeb7cb6431d271d1cd4b77b5f104dbd61b84398f4d"
+    ],
+    "arc-segmented-control/src/engineering-production.css": [
+      null,
+      "81b37c5b873208785a9d67cc7b256e6336782b04a6465597630bd89efe846725"
+    ],
+    "arc-segmented-control/src/engineering-production.tsx": [
+      null,
+      "7abadc2f2e2b34a3d55ad88c43b75bc2c94a5fd77c8786eacaefd765750924ac"
+    ],
+    "arc-segmented-control/src/production-data.ts": [
+      null,
+      "81f9f88f41de7084fb310b454a516f67849c900fd08e2b798015d8d6a22f3b1b"
+    ],
+    "arc-segmented-control/src/production-excel.ts": [
+      null,
+      "c52a51f7744e5afaeb773c3d58c4ca64bd67c824f964e25c4962b9089abbb5d6"
+    ],
+    "arc-segmented-control/src/production-font.ts": [
+      null,
+      "222b12762f75390150b249952548c6be7a2371dd51e46f917087134d06e1512c"
+    ],
+    "arc-segmented-control/src/production-logo.png": [
+      null,
+      "065400f8a241ac14ab593928d8f5df8c2a9ec5b6616eb7a8a2e913a114528f46"
+    ],
+    "arc-segmented-control/src/production-output.ts": [
+      null,
+      "72a2c50f315e61ac51e2b9b22ba8a347f8dd9a61d1c27cdb71c36298b7b537fe"
+    ],
+    "arc-segmented-control/src/production-paper.ts": [
+      null,
+      "00e92e7b90bd18740d7b9c0856fe578e645422d2222d5c7323c3d7c91ec7701b"
+    ]
+  },
+  "files": {
+    "arc-segmented-control/dist/project-scope.js": [
+      "b8afb143540ff14ee4cbd1cbbf57ac6f3bfca75b927724f6c30f7cae81ec21ef",
+      "90c4b81892ba751c8ee534933da33c323ca40b3d63e727e2d18203d459c30e30"
+    ],
+    "arc-segmented-control/dist/project-scope.css": [
+      "63ec4270303e2c58ca1efc75f1dac2033358eeb0d43806e76342696bb8441a4f",
+      "4bb0f36d31915943f01f2de61fd9f7b6be9f8e4501965e97ec119602f720c3db"
+    ],
+    "arc-segmented-control/dist/production-forms.js": [
+      null,
+      "c9d3eb9e80181093faba34524e36a4c1cbde066fe476a5e02cdf4c9cceb2416e"
+    ],
+    "arc-segmented-control/dist/PRODUCTION-FORMS-LICENSES.md": [
+      null,
+      "4a8ee32697aca2ecf25ca933388a7a3dd04e83aa682e1bfa76794e7bce7ae3a9"
+    ],
+    "server/workbench.py": [
+      "3833d616e44c83993c8e363419524673556ab5928ecb807cfb1a27597b777a23",
+      "d8eb1e2054591a95f3819ac3f8f5564e4b1619d5e20e160f309899c83b5318ff"
+    ],
+    "server/workspace_update.py": [
+      "e612fe8fd5d3763e73189a1ff54b539956934afc627d3c9eac61f688c7b18ede",
+      "eb10859ee4f71eee924bbbea00c163ee691b919236e5d2bb38bf6bace0e33946"
+    ]
+  }
+}

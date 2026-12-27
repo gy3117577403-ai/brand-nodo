@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const home = vm.createContext({
   URL, URLSearchParams,
-  getSalesQuoteFlow: () => ({ current: 2, completed: 2, steps: ["选型", "核算", "批准", "发出"] }),
+  getSalesQuoteFlow: () => ({ current: 2, completed: 2, steps: ["选型配置", "核算", "批准", "发出"] }),
   location: { href: "http://127.0.0.1/" },
   salesRecordUrl: (quote, line, follow) => new URL("?quote=" + quote.id + (line ? "&line=" + line : "") + (follow ? "#customer-followup" : ""), "http://127.0.0.1/"),
   workspaceDestination: entries => "http://127.0.0.1/?" + new URLSearchParams(entries),
@@ -207,7 +207,7 @@ test("报价整单选型后先核对数据，生成报价单后待提交审核�
     selection: { lines: statuses.map((status, i) => ({ key: "L" + i, status })) } }] });
   assert.equal(home.getSalesTodoSummary({ ...seed, todoTasks: quoteItems(["confirmed", "draft"]) }).groups.all.length, 0);
   const [checking] = quoteItems(["confirmed", "confirmed"]);
-  assert.equal(checking.label, "待数据核对");
+  assert.equal(checking.label, "待调价");
   assert.equal(checking.activity, "selection");
   const [ready] = tasks({ quotes: [{ ...quote, selection: {
     lines: ["L0", "L1"].map(key => ({ key, status: "confirmed", revision: 1 })),

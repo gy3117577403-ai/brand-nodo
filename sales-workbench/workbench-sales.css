@@ -136,36 +136,7 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-#sales-record :is(.quote-info, .quote-step-actions, .quote-step-actions > *, .quote-info-list button)[hidden] { display: none; }
-#quote-info-menu { position: relative; }
-#quote-info-menu summary { list-style: none; cursor: pointer; }
-#quote-info-menu summary::-webkit-details-marker { display: none; }
-#quote-info-menu summary::after { content: "▾"; margin-inline-start: 5px; }
-.quote-info-list {
-  position: absolute;
-  inset: calc(100% + 5px) 0 auto auto;
-  z-index: 30;
-  width: max-content;
-  min-width: 148px;
-  padding: 5px;
-  border: 1px solid var(--edge);
-  border-radius: var(--workspace-control-radius);
-  background: var(--raised);
-  box-shadow: var(--queue-card-shadow);
-}
-.quote-info-list button {
-  display: block;
-  width: 100%;
-  padding: 9px 12px;
-  text-align: start;
-  color: var(--text);
-  border: none;
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-.quote-info-list button:hover { background: var(--selected); }
-.quote-info-list :is(#sales-output-clear, #sales-toolbar-delete) { color: var(--overdue); }
+#sales-record :is(.quote-info, .quote-step-actions, .quote-step-actions > *)[hidden] { display: none; }
 #sales-output-bar { container-type: inline-size; }
 .quote-status-strip {
   --step-tip: 11px;
@@ -251,8 +222,9 @@
   font-weight: 600;
 }
 .quote-factor-value { display: inline-grid; justify-items: center; gap: 2px; }
-.quote-terms { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; }
-.quote-terms, .quote-factor-value small, #sales-output-audit td small {
+#sales-record .quote-generate-actions { display: flex; justify-content: flex-end; margin: 0 var(--page-gutter, 16px) 24px; }
+.quote-factor-value small { color: var(--secondary); font: var(--sales-note-type); }
+#sales-output-audit td small {
   color: var(--text);
   font-size: var(--workspace-control-size);
 }
@@ -1380,16 +1352,29 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .sel-workspace[data-checking] { overflow: visible; container-type: inline-size; }
 #sales-record .sel-workspace[data-checking] .sel-form-scroll { padding: 0; overflow: visible; }
 #sales-record .sales-workspace-tabs[hidden] { display: none; }
-#sales-record .quote-check-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 20px;
-  padding: 16px;
+#sales-record .quote-check-panel {
+  --pricing-gap: 16px;
   border: 1px solid var(--edge);
   border-radius: 12px;
   background: var(--surface);
 }
+#sales-record .quote-check-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--pricing-gap);
+  padding: var(--pricing-gap);
+}
+#sales-record .quote-check-fields .quote-product-discount h3 { margin: 0; font: var(--sales-subheading-type); }
+#sales-record .quote-check-fields .quote-discount-group,
+#sales-record .quote-check-fields .quote-discount-group[data-selected] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#sales-record .quote-check-fields .quote-discount-group label { color: var(--text); }
+#sales-record .quote-check-fields .quote-discount-control input { width: 6rem; }
+#sales-record .quote-check-panel > .quote-pricing-message { padding: 0 var(--pricing-gap) 12px; }
 #sales-record .quote-check-fields .quote-pricing-settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
@@ -1400,7 +1385,33 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .quote-check-product { min-width: 0; display: grid; gap: 8px; }
 #sales-record .quote-check-product .quote-product-pricing-summary { border: 0; padding: 0; align-items: center; grid-column: 1 / -1; }
 #sales-record .quote-check-product .quote-pricing-breakdowns { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-#sales-record .quote-check-fields + .quote-pricing-actions { margin-top: 12px; justify-content: end; }
+#sales-record .quote-check-fields + .quote-pricing-actions {
+  border-block-start: 1px solid var(--edge);
+  padding: 10px var(--pricing-gap);
+  justify-content: end;
+  background: var(--well);
+  border-radius: 0 0 12px 12px;
+}
+#sales-record .quote-check-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-inline-end: auto;
+  flex-wrap: wrap;
+  color: var(--secondary);
+}
+#sales-record .quote-check-total strong { color: var(--action-bottom); font-size: 1.15rem; }
+#sales-record .quote-detail-table .quote-cost-state { color: var(--secondary); font: var(--sales-note-type); }
+#sales-record .quote-check-panel .quote-pricing-actions [role="status"] { flex-basis: 100%; text-align: end; }
+@container (max-width: 540px) {
+  #sales-record .quote-check-total { flex-basis: 100%; justify-content: space-between; }
+  #sales-record .quote-check-panel .quote-pricing-actions button { flex: 1; }
+}
+#sales-record .quote-check-panel .quote-pricing-actions button { min-height: 36px; padding-inline: 16px; }
+#sales-record .quote-check-panel .quote-product-pricing-summary > div:last-child {
+  display: flex; align-items: baseline; gap: 8px;
+}
+#sales-record .quote-check-panel .quote-product-pricing-summary strong { color: var(--action-bottom); font-size: 1rem; }
 @container (max-width: 805px) {
   #sales-record .quote-check-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
 }
