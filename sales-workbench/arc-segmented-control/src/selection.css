@@ -369,20 +369,52 @@
 }
 .sel-door-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .sel-surface-fields h3 { margin: 0; color: var(--text); font-size: var(--workspace-control-size); font-weight: 650; }
-.sel-surface-fields [data-changed] {
-  --surface: var(--amber-surface);
-  --border: color-mix(in srgb, var(--amber-ink) 45%, var(--edge));
-  --border-strong: var(--border);
+.sel-finishes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  container-type: inline-size;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+}
+.sel-finishes > :is([data-spec="cabinetMaterial"], [data-spec="material"], .sel-field-problem) { flex: 1 0 100%; }
+.sel-finishes > [data-spec="finish"] { flex: 1 1 132px; }
+.sel-finishes > [data-spec="color"] { flex: 1 1 152px; }
+.sel-finishes > [data-wide],
+.sel-finishes > [data-spec="color"]:has([role="alert"], .sel-long-color) { flex-basis: 100%; }
+.sel-finishes input[role="combobox"]:not(:focus) { text-overflow: ellipsis; }
+.sel-material-select ~ span[id$="-description"] {
+  color: var(--secondary);
+  line-height: 1.5;
+  white-space: pre-line;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.sel-finishes :has(> input[role="combobox"]) { gap: 4px; }
+/* Keep the menus inside the column even when the two fields share a row. */
+.sel-finishes .nodo-option-panel {
+  min-inline-size: min(220px, 100cqi);
+  --option-row-inset: 8px;
+}
+.sel-finishes [data-spec="color"] .nodo-option-panel { inset-inline-start: auto; width: 100%; }
+.sel-finishes .nodo-option-item > span:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .sel-field-change {
   align-self: center;
-  padding-inline: 4px;
-  border-radius: 4px;
-  background: var(--amber-surface);
-  color: var(--amber-ink);
-  font-size: 11px;
-  line-height: 16px;
-  white-space: nowrap;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.sel-field-change::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--operation-ink);
 }
 .sel-three {
   grid-template-columns: repeat(3, minmax(0, 1fr));

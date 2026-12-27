@@ -1076,7 +1076,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record :is(.quote-flow-card h3, .quote-detail-category th, .sales-workspace-config-surface > h3, .sel-surface-fields > h3),
 #sales-record :is(.sel-specs, .sel-read, .sales-workspace-config-fields)
   :is([data-spec="kind"], [data-spec="quantity"], [data-spec~="width"], [data-spec~="depth"], [data-spec~="height"],
-    [data-spec="thickness"], [data-spec="material"], [data-spec="finish"], [data-spec="color"]) :is(label, dt) {
+    [data-spec="thickness"], [data-spec="material"], [data-spec="cabinetMaterial"], [data-spec="finish"], [data-spec="color"]) :is(label, dt) {
   color: var(--text);
   font: var(--sales-subheading-type);
 }
@@ -1097,7 +1097,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .sel-viewer:not([data-has-drawing]) .sel-canvas-frame {
   overscroll-behavior-y: auto;
 }
-#sales-record :is(.sel-surface-fields, .sales-workspace-config-surface)[aria-label="材质 / 表面处理 / 颜色"] {
+#sales-record :is(.sel-read .sel-surface-fields, .sales-workspace-config-surface)[aria-label="材质 / 表面处理 / 颜色"] {
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -1139,16 +1139,20 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 #sales-record :is(.sales-workspace-summary input, .quote-flow-field input, .quote-flow-field textarea,
   .sel-specs input:not([role]), .quote-coefficient-fields input, .quote-product-discount input, .quote-product-entry input),
-#sales-record .sel-specs .sel-surface-fields :has(> input[role="combobox"]) {
+#sales-record .sel-specs .sel-surface-fields :is(.sel-material-select, :has(> input[role="combobox"])) {
   min-height: 35px;
   padding: 6px 8px;
   border-color: var(--edge);
   border-radius: 8px;
   background: var(--surface);
 }
-#sales-record .sel-specs .sel-surface-fields :has(> input[role="combobox"]) {
+#sales-record .sel-specs .sel-surface-fields :is(.sel-material-select, :has(> input[role="combobox"])) {
   padding-block: 0;
   box-shadow: none;
+}
+#sales-record .sel-specs .sel-material-select {
+  font: var(--sales-field-type);
+  color: var(--text);
 }
 #sales-record :is(.sales-workspace-summary input, .sel-page input[type="number"], .quote-coefficients input[type="number"]) { font-variant-numeric: tabular-nums; }
 #sales-record input[type="number"] { appearance: textfield; }
@@ -1158,6 +1162,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   margin: 0;
 }
 #sales-record :is(input:not([type="file"],[role="combobox"]), select, textarea):focus-visible,
+#sales-record .sel-specs .sel-material-select:focus-visible,
 #sales-record .sel-specs .sel-surface-fields :has(> input[role="combobox"]:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -1169,7 +1174,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   button:not([role="tab"], [role="combobox"], .quote-product-add,
     .quote-flow-actions button, .quote-coefficient-actions button:last-child,
     .quote-product-actions button[type="submit"]) { font: var(--sales-action-type); }
-#sales-record :is(.sel-page, .sel-dialog, .quote-inline-selection, .quote-product-dialog, .quote-flow) button[role="combobox"] {
+#sales-record :is(.sel-page, .sel-dialog, .quote-inline-selection, .quote-product-dialog, .quote-flow) button[role="combobox"]:where(:not(.sel-material-select)) {
   min-height: 29px;
   padding: 2px 6px;
   border-color: var(--line);

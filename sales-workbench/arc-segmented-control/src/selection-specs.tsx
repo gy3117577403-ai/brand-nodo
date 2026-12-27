@@ -146,7 +146,7 @@ export function findIssue(f: Specs): [SpecKey, string] | null {
     if (isSalesAE(f) && (f.cabinetMaterial !== undefined || !f.material.trim())) {
       if (!cabinetLabel(f.cabinetMaterial)) return ["material", "请选择柜体材质。"];
     } else if (!f.material.trim()) return ["material", "请填写柜体材质。"];
-    if (!f.finish.trim()) return ["finish", "请填写表面处理。"];
+    if (!f.finish.trim()) return ["finish", "请选择表面处理。"];
     if (f.unit !== "台" || !Number.isInteger(Number(f.quantity)))
       return ["quantity", "柜体数量须为正整数，单位为台。"];
   } else if (f.kind === "sheet") {
@@ -251,19 +251,25 @@ export function SpecForm({
     : !materials ? "正在读取板料价格…" : grades.length ? "没有匹配的材质"
       : "板料价格库暂无可选材质";
   const doorTitleId = useId();
-  const changed = (key: "material" | "finish" | "color") => f[key] !== savedFields[key];
+  const finishErrorId = useId();
+  const finishError = problem === "finish" && issueMessage;
+  const changedFrom = (key: "material" | "finish" | "color") =>
+    f[key] !== savedFields[key] ? savedFields[key] : "";
   const finishes = [noFinish, ...(coatings ?? []).filter(option => option.value !== noFinish.value)];
-  const finishOptions = f.finish && !finishes.some(item => item.value === f.finish)
-    ? [...finishes, { value: f.finish, label: f.finish + "（原记录）", disabled: true }]
+  const missingFinish = f.finish && !finishes.some(item => item.value === f.finish);
+  const originalFinish = missingFinish && (coatingLoadFailed || Boolean(coatings));
+  const finishOptions = missingFinish
+    ? [...finishes, { value: f.finish, label: originalFinish ? f.finish + "（原记录）" : f.finish, disabled: true }]
     : finishes;
-  const bind = (k: SpecKey, modified = false) => {
+  const bind = (k: SpecKey, previous = "") => {
     const has = Boolean(f.evidence[k]);
-    if (!has && !modified) return null;
+    if (!has && !previous) return null;
     const label = k === "frontDoor" && combinedDoor ? "门型"
       : k === "material" && salesAE ? "柜体材质" : labels[k];
+    const change = previous && `${label}已修改，原值为${previous}`;
     return (
       <span className="sel-field-tools" key={k}>
-        {modified && <span className="sel-field-change">已改</span>}
+        {change && <span className="sel-field-change" role="img" aria-label={change} title={change} />}
         {has && (
           <button
             type="button"
@@ -297,30 +303,30 @@ export function SpecForm({
     </div>
   );
   const category = cabinetCategory(f);
-  const cabinetChanged = (category ?? "") !== (cabinetCategory(savedFields) ?? "");
-  const doorMaterial = f.sheetStock?.door ? "门板按技术指定" : "门板同材质";
-  const plateMaterial = "安装板用" + (cabinetLabel(plate) || "镀锌板");
+  const savedCategory = cabinetCategory(savedFields);
+  const doorMaterial = f.sheetStock?.door ? "门板按技术指定" : "门板同材";
+  const plateMaterial = (cabinetLabel(plate) || "镀锌板").replace(/板$/, "安装板");
   const hardware = category === "stainless" ? "不锈钢配件" : "普钢配件";
-  const materialHint = !category ? plateMaterial + "，选择柜体材质后自动匹配配件。"
+  const materialHint = !category ? plateMaterial + " · 配件随柜体材质匹配"
     : [doorMaterial, plateMaterial, hardware].join(" · ") +
-      (category === "galvanized" ? "。暂无柜体面价，可先选配并确认选型。" : "");
+      (category === "galvanized" ? "\n暂无柜体面价，可先确认选型。" : "");
   const chooseMaterial = salesAE ? (
-    <div data-spec="cabinetMaterial" className="sel-field" data-changed={cabinetChanged || undefined}>
-      {bind("material", cabinetChanged)}
+    <div data-spec="cabinetMaterial" className="sel-field">
+      {bind("material", category !== savedCategory ? cabinetLabel(savedCategory) : "")}
       <Select label="柜体材质" value={category ?? ""} options={cabinetMaterials} placeholder={f.material || "选择柜体材质"}
-        description={materialHint}
+        className="sel-material-select" description={materialHint}
         disabled={readOnly} aria-invalid={problem === "material"}
         onValueChange={value => {
           const choice = cabinetMaterials.find(item => item.value === value);
           if (!choice) return;
-          const original = isSalesAE(savedFields) && cabinetCategory(savedFields) === value && savedFields.material;
+          const original = isSalesAE(savedFields) && savedCategory === value && savedFields.material;
           onChange({ ...f, cabinetMaterial: choice.value, material: original || choice.label, mountMaterial: plate });
         }} />
       {hint("material")}
     </div>
   ) : (
-    <div data-spec="material" className="sel-field" data-changed={cabinet && changed("material") || undefined}>
-      {bind("material", cabinet && changed("material"))}
+    <div data-spec="material" className="sel-field">
+      {bind("material", cabinet ? changedFrom("material") : "")}
       <Combobox label="材质" value={f.material} options={materialOptions} placeholder="选择材质"
         emptyMessage={materialEmptyMessage} aria-invalid={problem === "material"} disabled={readOnly}
         onValueChange={value => set("material", value)} />
@@ -401,19 +407,19 @@ export function SpecForm({
         </div>}
         {input("thickness", cabinet ? "箱体料厚（mm）" : "料厚（mm）", true)}
       </div>
-      {cabinet && <section className="sel-surface-fields" role="group" aria-label={salesAE ? "柜体材质 / 表面处理 / 颜色" : "材质 / 表面处理 / 颜色"}>
+      {cabinet && <section className="sel-surface-fields sel-finishes" role="group" aria-label={salesAE ? "柜体材质、表面处理和色号" : "材质、表面处理和色号"}>
         {chooseMaterial}
-        <div data-spec="finish" className="sel-field" data-changed={changed("finish") || undefined}>
-          {bind("finish", changed("finish"))}
-          <Combobox label="表面处理" value={f.finish} options={finishOptions}
-            placeholder={coatingLoadFailed ? "喷涂规格读取失败" : !coatings ? "正在读取喷涂规格…" : "选择表面处理"}
+        {finishError && <small id={finishErrorId} className="sel-field-problem" role="alert">{finishError}</small>}
+        <div data-spec="finish" className="sel-field" data-wide={originalFinish || undefined}>
+          {bind("finish", changedFrom("finish"))}
+          <Combobox label="表面处理" value={f.finish} title={f.finish || undefined} options={finishOptions}
+            placeholder={coatingLoadFailed ? "读取失败" : !coatings ? "读取中…" : "请选择"}
             emptyMessage="没有匹配的表面处理"
-            aria-invalid={problem === "finish"} disabled={readOnly}
+            aria-invalid={problem === "finish"} aria-errormessage={finishError ? finishErrorId : undefined} disabled={readOnly}
             onValueChange={value => set("finish", value)} />
-          {hint("finish")}
         </div>
-        <div data-spec="color" className="sel-field" data-changed={changed("color") || undefined}>
-          {bind("color", changed("color"))}
+        <div data-spec="color" className="sel-field">
+          {bind("color", changedFrom("color"))}
           <QuoteColorField value={f.color ?? ""} disabled={readOnly} invalid={problem === "color"}
             onChange={value => set("color", value)} />
         </div>

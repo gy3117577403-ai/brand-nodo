@@ -148,6 +148,8 @@ async function run() {
     for (const item of materials) await page.getByRole("option", { name: item.label, exact: true }).waitFor();
     await page.getByRole("option", { name: material.label, exact: true }).click();
     await cabinet.filter({ hasText: material.label }).waitFor();
+    // A direct fill can move focus through the closing Radix menu before it releases the page.
+    await cabinet.and(page.locator(":focus")).waitFor();
     assert.equal(await input("material").count(), 0);
     assert.equal(await page.locator('[data-spec="mountMaterial"]').count(), 0);
   }
@@ -357,7 +359,14 @@ async function run() {
     await input("quantity").fill("2");
     await input("quantity").press("Tab");
     if (!missingRules) await chooseCabinet(cold);
+    await input("finish").click();
     await option("finish", "平光", /平光/);
+    await input("finish").and(page.locator('[aria-expanded="false"]')).waitFor();
+    const finishes = page.locator(".sel-finishes");
+    const changeMarkers = finishes.getByRole("img", { name: /已修改，原值为/ });
+    assert.equal(await changeMarkers.count(), 0, "First entry is not a revision");
+    assert.doesNotMatch(await finishes.innerText(), /已改/);
+    assert.deepEqual(await finishes.locator("label").allTextContents(), ["柜体材质", "表面处理", "色号"]);
     await door("双开门");
     for (const [field, value] of Object.entries({ width: "1000", height: "800", depth: "300", thickness: "1.5" })) {
       await input(field).fill(value);
@@ -774,6 +783,8 @@ async function run() {
       await amounts(selected, 2, 4);
       await cabinet.filter({ hasText: material.label }).waitFor();
       const hint = await cabinet.locator("..").innerText();
+      assert.match(hint, /镀锌安装板/);
+      assert.equal(await changeMarkers.count(), 0, "Saved material is now the baseline");
       assert.match(hint, material === stainless ? /不锈钢配件/ : /普钢配件/);
       if (material === galvanized) assert.match(hint, /暂无柜体面价/);
       assert(await button(assembly, "添加独立附件").isDisabled(), "An attached item cannot be sold separately again");
@@ -862,7 +873,9 @@ async function run() {
     assert.equal(unchanged.fields.material, "SECC");
     assert.equal(unchanged.fields.cabinetMaterial, undefined);
     await chooseCabinet(stainless);
+    assert.equal(await changeMarkers.getAttribute("title"), "柜体材质已修改，原值为冷轧板");
     await chooseCabinet(cold);
+    assert.equal(await changeMarkers.count(), 0, "Returning to a saved grade clears the indicator");
     await amounts(hinge, 6, 12);
     await addBox();
     const pricing = await calculate();

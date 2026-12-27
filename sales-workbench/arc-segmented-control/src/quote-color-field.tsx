@@ -26,6 +26,9 @@ export function QuoteColorField({ value, disabled, invalid, onChange }: {
   const available = Boolean(account) && !disabled;
   const [choices, setChoices] = useState<Choices>();
   const [error, setError] = useState("");
+  // Keep the field in place while typing. Standard RAL codes fit beside the finish.
+  const longColor = value.replace(/[^\x00-\x7f]/gu, "xx").length > 7;
+  const [editingWide, setEditingWide] = useState<boolean>();
   const edited = useRef<string | undefined>(undefined);
   const changes = useRef(Promise.resolve());
 
@@ -63,14 +66,17 @@ export function QuoteColorField({ value, disabled, invalid, onChange }: {
     });
   }
   function commit() {
+    setEditingWide(undefined);
     const input = edited.current?.trim();
     edited.current = undefined;
     if (input && !options.has(colorKey(input))) change("save", input);
   }
 
   return <>
+    {error && <small role="alert">{error}</small>}
     <Combobox label="色号" value={value} options={[...options.values()]} allowCustomValue autoComplete="off"
-      placeholder="选择或输入色号" emptyMessage="输入色号后按回车或离开输入框保存"
+      className={(editingWide ?? longColor) ? "sel-long-color" : undefined} onFocus={() => setEditingWide(longColor)}
+      placeholder="选择或输入" title={value || undefined} emptyMessage="输入色号后按回车或离开输入框保存"
       disabled={disabled} aria-invalid={invalid} maxLength={80}
       onValueChange={next => { edited.current = next; onChange(next); }}
       onBlur={commit} onCommitCustomValue={commit}
@@ -78,6 +84,5 @@ export function QuoteColorField({ value, disabled, invalid, onChange }: {
         edited.current = undefined;
         change("remove", option.value);
       } : undefined} />
-    {error && <small role="alert">{error}</small>}
   </>;
 }
