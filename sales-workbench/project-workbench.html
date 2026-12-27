@@ -1215,7 +1215,7 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=sales-orders-20261215b">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-progress-1227">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-flow-six-1227">
 <style id="cabinet-contract-style">
     .cabinet-contract { max-width: 910px; color: #111; background: #fff; font: 13px/1.4 "SimSun","Songti SC",serif; }
     .cabinet-contract h2 { margin: 0 0 4px; font-size: 22px; font-weight: 500; text-align: center; }
@@ -1364,7 +1364,7 @@
             <div class="sales-workspace-details">
               <div class="sales-workspace-tabs" role="tablist" aria-label="报价单明细">
                 <button type="button" id="sales-workspace-config-tab" role="tab" aria-selected="true" aria-controls="sales-workspace-config">选型配置</button>
-                <button type="button" id="sales-workspace-pricing-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-pricing" tabindex="-1">报价</button>
+                <button type="button" id="sales-workspace-pricing-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-pricing" tabindex="-1">报价核对</button>
                 <button type="button" id="sales-workspace-cost-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-cost" tabindex="-1">成本</button>
                 <button type="button" id="sales-workspace-versions-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-versions" tabindex="-1">数据日志</button>
               </div>
@@ -1506,7 +1506,7 @@
         <div class="quote-status-strip">
           <ol id="sales-output-progress" aria-label="报价进度"></ol>
           <div class="quote-status-meta">
-            <span id="quote-count"><span>已完成</span><strong></strong></span>
+            <span id="quote-stage-note" hidden></span>
             <span id="quote-owner">负责人<strong></strong></span>
           </div>
         </div>
@@ -2298,11 +2298,11 @@
   <script src="/order-work.js?v=reschedule-table"></script>
   <link id="knowledge-styles" rel="stylesheet" media="not all" href="/arc-segmented-control/dist/knowledge.css?v=price-list-1">
   <script src="/arc-segmented-control/dist/knowledge.js?v=price-list-1"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-steps-1227"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-flow-six-1227"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=quote-progress-1227"></script>
-  <script src="/sales-workbench/workbench-home.js?v=quote-feedback-filters"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=quote-flow-six-1227"></script>
+  <script src="/sales-workbench/workbench-home.js?v=quote-flow-six-1227"></script>
   <script>
     "use strict";
 

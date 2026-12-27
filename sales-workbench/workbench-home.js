@@ -101,7 +101,7 @@ function getQuoteTask(quote, currentOwner) {
     : quote.stage === "approved" ? (directlyFinalized ? "已定稿待发出" : "已批准待发出") : quoteAction;
   const notes = {
     selection: quote.intake ? "核对需求明细、数量和原图，确认选型。" : "核对柜体规格和原图，确认选型。",
-    costing: "在「报价」页签提交核算，计算报价。",
+    costing: "在「报价核对」页签核对折扣和运费，再计算报价。",
     approval: review ? "核对本版报价，批准或退回修改。" : "等待销售主管审核报价。",
     revision: returnReason || "核对退回意见，修改后重新提交审核。",
     approved: "核对 " + quote.version + " 报价和" + (quote.drawing?.revision ? " " + quote.drawing.revision + " " : "") + "原图。发送后在原报价登记发出。",

@@ -41,7 +41,7 @@ async function legacySheets(browser, context, address, quote, selection) {
       };
       const price = mode === "unchanged" ? page.waitForRequest(quote + "/calculate-sales") : undefined;
       await page.goto(address);
-      await page.getByRole("tab", { name: "报价", selected: true, exact: true }).waitFor();
+      await page.getByRole("tab", { name: "报价核对", selected: true, exact: true }).waitFor();
       await page.getByRole("tab", { name: "选型配置", exact: true }).click();
       await page.locator(".quote-assembly .assembly-standard").waitFor();
       if (mode !== "unchanged") {
@@ -267,7 +267,7 @@ async function run() {
     }
     if (missingRules) {
       const position = await page.evaluate(() => [scrollX, scrollY]);
-      await page.locator(".sel-save-actions").getByRole("button", { name: "保存并进入报价", exact: true }).click();
+      await page.locator(".sel-save-actions").getByRole("button", { name: "保存并进入报价核对", exact: true }).click();
       await page.getByRole("alert").filter({ hasText: "请选择柜体材质。" }).first().waitFor();
       await page.locator('.sel-specs [data-spec="cabinetMaterial"] [role="combobox"]:focus').waitFor();
       assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), position);
@@ -363,7 +363,7 @@ async function run() {
     await amounts(hinge, 6, 12);
     await amounts(selected, 2, 4);
     async function calculate() {
-      await tab("报价").click();
+      await tab("报价核对").click();
       await page.locator("#sales-record-content").getByLabel("项目总运费（元）", { exact: true }).waitFor();
       assert.equal(await tab("系数").count(), 0);
       const [response] = await Promise.all([
@@ -373,7 +373,10 @@ async function run() {
       if (response.ok()) {
         await page.locator("#sales-output-document").waitFor();
         assert.equal(await page.locator("#sales-output-bar :is(a, button, input)").count(), 0);
-        assert.match(await page.locator('#sales-output-progress [aria-current="step"]').innerText(), /待核对/);
+        const steps = page.locator("#sales-output-progress");
+        assert.deepEqual(await steps.locator("li").allTextContents(), ["选型", "报价核对", "报价单", "审核", "合同", "订单"]);
+        assert.equal(await steps.locator('[aria-current="step"]').innerText(), "报价单");
+        assert.equal(await page.locator("#quote-count").count(), 0);
         await button(page, "确认并提交审核").waitFor();
         await button(page, "返回修改").click();
       }
@@ -586,7 +589,7 @@ async function run() {
     const seeded = await page.request.put(line, { headers, data: { revision: legacy.revision, fields: oldFields, status: "confirmed" } });
     assert(seeded.ok(), "Confirmed legacy fixture " + seeded.status());
     await page.reload();
-    await page.getByRole("tab", { name: "报价", selected: true, exact: true }).waitFor();
+    await page.getByRole("tab", { name: "报价核对", selected: true, exact: true }).waitFor();
     await tab("选型配置").click();
     await amounts(hinge, 6, 12);
     await cabinet.filter({ hasText: cold.label }).waitFor();

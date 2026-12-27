@@ -187,12 +187,11 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  flex: 0 1 324px;
+  flex: 0 1 648px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-#sales-output-progress:has(li:nth-child(4)) { flex-basis: 432px; }
 #sales-output-progress li {
   display: grid;
   place-items: center;
@@ -239,12 +238,25 @@
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
-#quote-count strong { color: var(--operation-ink); }
-@container (max-width: 740px) {
+@container (max-width: 860px) {
   .quote-status-strip { --step-tip: 8px; padding: 5px; font-size: var(--workspace-control-size); }
-  #sales-output-progress, #sales-output-progress:has(li:nth-child(4)) { flex-basis: 100%; }
+  #sales-output-progress { flex-basis: 100%; }
+  #quote-owner { margin-inline-start: auto; }
   .quote-status-meta { width: 100%; justify-content: space-between; padding: 0 8px 3px; gap: 6px; }
   .quote-status-meta > span:not([hidden]) + span:not([hidden]) { padding: 0; border: 0; }
+}
+@container (max-width: 490px) {
+  #sales-output-progress {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 3px;
+  }
+  #sales-output-progress li:nth-child(4) {
+    margin-inline-start: 0;
+    padding-inline-start: 0;
+    border-radius: 6px 0 0 6px;
+    clip-path: polygon(0 0, calc(100% - var(--step-tip)) 0, 100% 50%, calc(100% - var(--step-tip)) 100%, 0 100%);
+  }
 }
 #sales-record .quote-step-actions {
   position: sticky;

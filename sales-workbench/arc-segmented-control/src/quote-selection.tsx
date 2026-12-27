@@ -1557,7 +1557,7 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
       <Tabs className="sel-workspace-tabs" value={workspaceTab} onValueChange={openWorkspaceTab}>
         <TabsList aria-label="报价单明细">
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
-          <TabsTrigger value="pricing">报价</TabsTrigger>
+          <TabsTrigger value="pricing">报价核对</TabsTrigger>
           <TabsTrigger value="cost">成本</TabsTrigger>
           <TabsTrigger value="versions">数据日志</TabsTrigger>
         </TabsList>
@@ -1647,14 +1647,14 @@ export function QuoteSelectionScreen({ quote, approved, flowHistory, focusHistor
           onChange={locked || busy || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
         {revising && <div className="sel-save-actions">
           <Button type="button" size="sm" variant="primary" disabled={busy || calculating}
-            onClick={() => openWorkspaceTab("pricing")}>进入报价</Button>
+            onClick={() => openWorkspaceTab("pricing")}>进入报价核对</Button>
         </div>}
         {!locked && !revising && !approved && <div className="sel-save-actions">
           <Button type="button" size="sm" variant={aeOnly ? "primary" : "secondary"}
             disabled={!buffer || busy || calculating} onClick={() => store("draft")}>暂存</Button>
           {!confirmForEngineering && !aeOnly && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
             disabled={busy || calculating} onClick={advanceSelection}>
-            {nextProduct ? "保存并选下一项" : "保存并进入报价"}</Button>}
+            {nextProduct ? "保存并选下一项" : "保存并进入报价核对"}</Button>}
           {confirmForEngineering && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
             disabled={busy || calculating || (!buffer && line.status === "confirmed")}
             onClick={() => store("confirmed", () => openWorkspaceTab("versions"))}>确认选型</Button>}

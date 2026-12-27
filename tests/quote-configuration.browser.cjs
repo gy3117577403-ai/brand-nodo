@@ -6,7 +6,7 @@ module.exports = async function startQuoteFromSelection(page) {
   await tabs.waitFor();
   const checkTabs = async () => assert.deepEqual(
     await tabs.getByRole("tab").allTextContents(),
-    ["选型配置", "报价", "成本", "版本记录"]
+    ["选型配置", "报价核对", "成本", "数据日志"]
   );
   await checkTabs();
   const configuration = page.locator("#sales-workspace-config");
@@ -15,7 +15,7 @@ module.exports = async function startQuoteFromSelection(page) {
   assert.doesNotMatch(await configuration.innerText(), /添加产品/);
   const details = page.getByRole("tablist", { name: "底部明细页签" });
   await details.waitFor();
-  assert.deepEqual(await details.getByRole("tab").allTextContents(), ["报价明细", "成本明细", "附件清单"]);
+  assert.deepEqual(await details.getByRole("tab").allTextContents(), ["报价明细", "成本明细"]);
   assert.equal(await details.getByRole("tab", { selected: true }).innerText(), "报价明细");
   const rail = page.locator(".sel-product-rail:visible");
   const checkLayout = async drawing => {
@@ -40,12 +40,12 @@ module.exports = async function startQuoteFromSelection(page) {
   assert.equal(await rows.count(), 1);
   assert.match(await rows.first().innerText(), /AE/);
   await checkTabs();
-  await page.getByRole("columnheader", { name: "折扣总价" }).waitFor();
+  await page.getByRole("columnheader", { name: "报价总价" }).waitFor();
   assert.equal(await details.getByRole("tab", { name: "明细表", exact: true }).count(), 0);
-  await tabs.getByRole("tab", { name: "报价", exact: true }).click();
+  await tabs.getByRole("tab", { name: "报价核对", exact: true }).click();
   await checkLayout(page.locator(".sel-viewer:visible"));
   await page.getByLabel("项目总运费（元）").fill("100");
   await tabs.getByRole("tab", { name: "选型配置", exact: true }).click();
   await page.getByRole("button", { name: "添加附件", exact: true }).waitFor();
-  await page.locator(".sel-save-actions").getByRole("button", { name: "计算报价", exact: true }).waitFor();
+  await page.locator(".sel-save-actions").getByRole("button", { name: "保存并进入报价核对", exact: true }).waitFor();
 };

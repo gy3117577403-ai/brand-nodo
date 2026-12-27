@@ -254,7 +254,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     costing: {
       label: "待核算", taskTitle: "报价核算", group: "internal", tone: "blue",
       processor: salesperson, amountLabel: "拟报价（含税）",
-      next: "在「报价」页签提交核算，计算报价。"
+      next: "在「报价核对」页签核对折扣和运费，再计算报价。"
     },
     approval: {
       label: "待批准", taskTitle: "报价审批进度", group: "internal", tone: "blue",
@@ -1333,8 +1333,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     recordCopy.disabled = code === "待同步";
     recordCopy.title = recordCopy.disabled ? "等待服务器确认单号" : "复制报价单号";
     recordCopy.setAttribute("aria-label", recordCopy.title);
-    recordType.hidden = !quote || quote.intake?.kind === "inquiry";
-    recordType.textContent = recordType.hidden ? "" : quoteType(quote) + "报价";
+    const type = quote && quote.intake?.kind !== "inquiry" ? quoteType(quote) : "";
+    recordType.hidden = !type || type === "常规";
+    recordType.textContent = recordType.hidden ? "" : type + "报价";
     recordStage.textContent = stage;
     recordStage.hidden = preview || !stage || Boolean(quote && quote.intake?.kind !== "inquiry");
     const current = preview ? ["报价单", sheetVersionLabel(outputSheet)].filter(Boolean).join(" · ") : label;
@@ -1443,22 +1444,25 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   function renderQuoteProgress(quote) {
     if (!quote) return;
     const version = quote.approved;
-    const afterSubmit = Boolean(version || quote.stage === "approval");
-    const revising = quote.stage === "revision";
-    const lines = version?.lines ?? quote.selection?.lines ?? quote.intake?.lines ?? outputSheet?.lines ?? [];
-    const total = selectionControls?.total ?? (lines.length || version?.lineCount || 0);
-    const completed = afterSubmit ? total : selectionControls?.completed ??
+    const labels = ["选型", "报价核对", "报价单", "审核", "合同", "订单"];
+    const lines = quote.selection?.lines ?? quote.intake?.lines ?? [];
+    const total = selectionControls?.total ?? lines.length;
+    const completed = selectionControls?.completed ??
       lines.filter(item => ["confirmed", "submitted"].includes(item.status)).length;
-    const ready = Boolean(total && completed === total);
     const preview = !outputDocument.hidden && outputSheet?.status !== "review-history";
-    const stale = selectionControls?.stale;
-    const labels = afterSubmit ? ["审核中", version?.approvalRequired === false ? "已定稿" : "已通过", "跟进中", "成交"]
-      : [revising ? "退回修改" : "选型中", stale ? "待重新计算" : "待计算", "待核对"];
-    const inReview = preview || selectionControls?.draftOutput?.currentSheet;
-    const orderStage = linkedSalesOrder(quote) || version?.contractId ? 3 : version?.dispatch ? 2 : version ? 1 : 0;
-    const index = afterSubmit ? orderStage : inReview ? 2 : ready && !revising ? 1 : 0;
-    if (quote.customerOutcome === "lost" && index === 2) labels[2] = "已输单";
-    else if (version?.customerHold && index === 2) labels[2] = "已搁置";
+    const index = version?.salesOrderId || linkedSalesOrder(quote) ? 5
+      : version?.contractId ? 4
+      : version || quote.stage === "approval" ? 3
+      : preview ? 2
+      : total && completed === total ? 1 : 0;
+    const note = recordPage.querySelector("#quote-stage-note");
+    note.textContent = index === 3
+      ? !version ? "审核中" : quote.customerOutcome === "lost" ? "已输单"
+        : version.customerHold ? "已搁置" : version.dispatch ? "跟进中"
+        : version.approvalRequired === false ? "已定稿" : "已通过"
+      : quote.stage === "revision" ? "退回修改"
+      : index === 1 && selectionControls?.stale ? "待重新计算" : "";
+    note.hidden = !note.textContent;
     const stamp = JSON.stringify([labels, index]);
     if (outputProgress.dataset.state !== stamp) {
       outputProgress.dataset.state = stamp;
@@ -1470,10 +1474,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         return item;
       }));
     }
-    const count = recordPage.querySelector("#quote-count");
-    count.hidden = afterSubmit && !total;
-    count.querySelector("span").hidden = !total;
-    count.querySelector("strong").textContent = total ? completed + " / " + total + " 项" : "待添加产品";
     const owner = quote.owner || quote.selection?.owner || quote.intake?.owner || (ownsQuote(quote) ? salesperson : "");
     const person = recordPage.querySelector("#quote-owner");
     person.hidden = !owner;
