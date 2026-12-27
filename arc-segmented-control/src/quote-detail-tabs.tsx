@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode } from "react";
+import { projectCategories, projectCost, margin, type ProjectAudit } from "./quote-project-cost";
+import { Fragment, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { partLabels, partTypeLabel } from "./part-labels";
@@ -61,6 +62,8 @@ export interface QuoteAccessory {
 
 interface Props {
   salesDetail?: {
+    audit?: Record<string, ProjectAudit>;
+    stale?: boolean;
     renderFactor?: (line: QuoteDetailLine) => ReactNode;
     actions?: ReactNode;
   };
@@ -179,6 +182,76 @@ function groupByProduct<T extends { id: string; lineId?: string }>(lines: QuoteD
   return { groups, unassigned };
 }
 
+function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total, freight = 0, productFreightCents = {} }: Props) {
+  const [expanded, setExpanded] = useState<string>();
+  const data = projectCost(lines, costs, salesDetail?.audit ?? {}, productFreightCents, total);
+  if (!lines.length) return <p className="quote-detail-empty">暂无产品</p>;
+  if (salesDetail?.stale) return <p role="status">报价数据已变更，请先保存并重新计算报价，再核对整单成本。</p>;
+  const money = (n?: number) => n === undefined ? "—" : formatAmount(n / 100);
+  const shipping = data.rows.reduce((sum, row) => sum + row.shipping, Math.round(freight * 100));
+  const quantity = [...data.quantities].map(([unit, qty]) => qty + " " + unit).join("、");
+  const columns = ["序号", "产品名称", "规格型号", "数量", "报价运费", "报价总价", "成本单价", "成本总价",
+    "毛利率", "净利率", ...projectCategories];
+  const details = (items: QuoteCostLine[]) => <table className="quote-detail-table">
+    <thead><tr>{["成本类型", "明细项目", "规格 / 说明", "计算公式", "单位", "单价", "金额", "备注"].map(name =>
+      <th scope="col" key={name}>{name}</th>)}</tr></thead>
+    <tbody>{items.map((item, index) => <tr key={index}><td>{item.category}</td><td>{item.name}</td>
+      <td>{item.specification || "—"}</td><td>{item.formula || "—"}</td><td>{item.unit || "—"}</td>
+      <td>{moneyValue(item.unitPrice)}</td><td>{moneyValue(item.amount)}</td><td>{item.note || "—"}</td></tr>)}</tbody>
+  </table>;
+  function moneyValue(value?: number) { return value == null || !Number.isFinite(value) ? "—" : formatAmount(value); }
+  return <div className="quote-cost-report">
+    <div className="quote-cost-heading">
+      <strong>整单成本　{money(data.cost)}</strong>
+      <span>{lines.length} 项 · {quantity || "数量待核对"}</span>
+      <span>报价总价（含运费） {money(data.revenue)}</span>
+      {data.knownAttachments !== undefined && <span>已知附件成本 {money(data.knownAttachments)}</span>}
+      {!!data.missing && <span role="status">{data.missing} 项成本待完善，暂不计算整单成本和利润率</span>}
+    </div>
+    <p>分类金额按单台或单套展示，行总价按订购数量计算。报价运费与成本运费分开核对。</p>
+    <div className="quote-detail-scroll" role="region" aria-label="整单成本表格" tabIndex={0}>
+      <table className="quote-detail-table quote-project-cost" data-workbench-table-off="">
+        <thead><tr>{columns.map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
+        <tbody>{data.rows.map(({ line, qty, items, parts, unit, amounts, cost, grossCost, revenue, shipping, conflict, knownParts }, index) => {
+          const open = expanded === line.id;
+          return <Fragment key={line.id}><tr>
+            <td>{line.number ?? index + 1}</td>
+            <td>{line.name} <button type="button" aria-expanded={open} aria-label={line.name + "成本明细"}
+              onClick={() => setExpanded(open ? undefined : line.id)}>{open ? "收起" : "明细"}</button></td>
+            <td>{line.specification || "—"}</td><td>{qty ?? "—"} {line.unit}</td>
+            <td>{money(shipping)}</td><td>{money(revenue)}</td><td>{money(unit)}</td>
+            <td>{conflict ? "待核对" : cost === undefined ? "待完善" : money(cost)}</td>
+            <td>{margin(revenue, grossCost)}</td><td>{margin(revenue, cost)}</td>
+            {projectCategories.map(name => <td key={name}>{name === "附件成本" && knownParts !== undefined
+              ? "已知 " + money(knownParts) : money(amounts.get(name))}</td>)}
+          </tr>
+          {open && <tr className="quote-cost-expanded"><td colSpan={columns.length}>
+            <div><strong>{line.name} · 单件成本明细</strong>
+              {cost === undefined && <p>{conflict ? "成本单价与保存的总价不一致，请核对原单。" :
+                "本项缺少完整成本，已知的附件费用仅供核对，未用销售价补算。"}</p>}
+              {items.length ? details(items) : parts.length ? details(parts.map(part => ({
+                ...part, category: "附件成本", amount: part.costCents == null ? undefined : part.costCents / 100,
+                formula: part.trial?.formula, unit: part.trial ? "根" : undefined, unitPrice: part.trial?.unitPrice,
+                note: part.trial ? "按尺寸试算 · 每台 " + part.trial.usage + " 根" : part.costCents == null ? "待完善" : "已含每台用量",
+              }))) : <p>{salesDetail?.audit?.[line.id]?.standalone ? "独立附件成本 " + money(unit) : "本版未记录成本分项。"}</p>}
+            </div>
+          </td></tr>}
+          </Fragment>;
+        })}</tbody>
+        <tfoot><tr><th scope="row" colSpan={3}>整单汇总</th><td>{quantity || "—"}</td>
+          <td>{money(shipping)}</td><td>{money(data.revenue)}</td><td>—</td><td>{money(data.cost)}</td>
+          <td>{margin(data.revenue, data.grossCost)}</td><td>{margin(data.revenue, data.cost)}</td>
+          {data.totals.map((value, i) => <td key={i}>{money(value)}</td>)}
+        </tr></tfoot>
+      </table>
+    </div>
+    {data.unassigned.length > 0 && <details><summary>归属待核对 · {data.unassigned.length} 项，暂不合计</summary>
+      {details(data.unassigned)}</details>}
+  </div>;
+}
+
+
+
 export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = [], costEmptyMessage, formatAmount, total, freight = 0, productFreightCents = {}, className = "" }: Props) {
   const money = (amount?: number) => amount === undefined ? null : formatAmount(amount);
   const products = lines.map((line, index) => ({
@@ -245,7 +318,7 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
     <Tabs defaultValue="quote">
       <TabsList aria-label="底部明细页签">
         <TabsTrigger value="quote">报价明细</TabsTrigger>
-        <TabsTrigger value="cost">成本明细</TabsTrigger>
+        <TabsTrigger value="cost">{salesDetail ? "整单成本" : "成本明细"}</TabsTrigger>
         {!salesDetail && <TabsTrigger value="files">{accessoryLabel}</TabsTrigger>}
       </TabsList>
       <TabsContent value="quote">
@@ -255,9 +328,11 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
           total={total === undefined ? undefined : formatAmount(total)} />
       </TabsContent>
       <TabsContent value="cost">
-        <DetailTable label="成本明细" columns={costColumns}
+        {salesDetail ? <ProjectCostTable lines={lines} costs={costs} salesDetail={salesDetail}
+          formatAmount={formatAmount} total={total} freight={freight} productFreightCents={productFreightCents} />
+          : <DetailTable label="成本明细" columns={costColumns}
           groups={costEmptyMessage && !costs.length ? [] : sectionsByProduct(costs, costSections)}
-          empty={costEmptyMessage ?? "暂无成本数据"} />
+          empty={costEmptyMessage ?? "暂无成本数据"} />}
       </TabsContent>
       {!salesDetail && <TabsContent value="files">
         <DetailTable label={accessoryLabel} columns={accessoryColumns} groups={sectionsByProduct(accessories, accessorySections)}

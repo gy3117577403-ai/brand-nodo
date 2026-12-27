@@ -1,33 +1,7 @@
 import { useState } from "react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
-import type { CostLibrary, CostBinding, CostStep } from "./price-library-api";
-
-// Evaluate only arithmetic tokens. Workbook text is for display, never executable.
-function compute(step: CostStep, values: Map<string, number>) {
-  const stack: number[] = [];
-  for (const token of step.tokens) {
-    if (typeof token === "number") stack.push(token);
-    else if (values.has(token)) stack.push(values.get(token)!);
-    else {
-      if (stack.length < 2) return NaN;
-      const b = stack.pop()!, a = stack.pop()!;
-      switch (token) {
-        case "+": stack.push(a + b); break;
-        case "-":
-          if (step.unit !== "元" && a < b) return NaN;
-          stack.push(a - b);
-          break;
-        case "*": stack.push(a * b); break;
-        case "/": stack.push(a / b); break;
-        default: return NaN;
-      }
-    }
-  }
-  const n = stack[0];
-  if (stack.length !== 1 || !Number.isFinite(n) || n < 0) return NaN;
-  // Monetary components round separately. Weight and area retain full precision.
-  return step.unit === "元" ? Math.round((Math.round(n * 1e8) / 1e8 + 1e-9) * 100) / 100 : n;
-}
+import type { CostLibrary, CostBinding } from "./price-library-api";
+import { compute } from "./attachment-trial";
 
 type Props = { library: CostLibrary; initial: CostBinding; close: () => void };
 

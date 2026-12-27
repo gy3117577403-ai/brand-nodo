@@ -1342,7 +1342,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .quote-check-feedback { padding-inline: var(--sales-record-inset); }
 #sales-record .sel-workspace[data-checking] { overflow: visible; container-type: inline-size; }
 #sales-record .sel-workspace[data-checking] .sel-form-scroll { padding: 0; overflow: visible; }
-#sales-record .sel-workspace[data-checking] [role="tablist"] { margin-inline: 0; }
+#sales-record .sales-workspace-tabs[hidden] { display: none; }
 #sales-record .quote-check-fields {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
@@ -1368,7 +1368,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   #sales-record .quote-check-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
 }
 @container (max-width: 480px) {
-  #sales-record .sel-workspace[data-checking] [role="tablist"] { flex-wrap: wrap; }
   #sales-record .quote-check-product .quote-pricing-breakdowns { grid-template-columns: minmax(0, 1fr); }
 }
 #sales-record .quote-product-discount { display: grid; gap: 8px; }
@@ -1759,3 +1758,98 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .opportunity-detail dl { display: flex; flex-wrap: wrap; gap: 10px 18px; }
 .opportunity-detail dd { margin: 0; white-space: pre-wrap; }
 .opportunity-detail footer, .opportunity-form footer { display: flex; justify-content: flex-end; gap: 8px; }
+
+#sales-record .quote-receipt, #sales-record .quote-inspect {
+  margin-inline: var(--sales-record-inset);
+  font: var(--sales-field-type);
+}
+.quote-receipt header, .quote-receipt-links, .quote-inspect {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.quote-receipt header { justify-content: space-between; padding-block: 12px 18px; }
+.quote-receipt h2 { color: var(--operation-ink); font-size: 19px; margin: 0; }
+.quote-receipt header p { margin: 6px 0 0; color: var(--secondary); }
+.quote-receipt > dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: var(--workspace-control-radius);
+  margin: 0 0 20px;
+  background: var(--raised);
+}
+.quote-receipt > dl dt, .quote-inspect { color: var(--secondary); }
+.quote-receipt > dl dd { font-weight: 600; font-variant-numeric: tabular-nums; margin: 5px 0 0; overflow-wrap: anywhere; }
+.quote-inspect { padding-block: 5px 12px; }
+@media (max-width: 540px) {
+  .quote-receipt > dl { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
+  .quote-receipt-links { gap: 6px; }
+}
+
+#sales-output-progress li:has(button) { padding: 0; }
+#sales-output-progress button {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: var(--operation-ink);
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+#sales-output-progress button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--operation-ink) 14%, transparent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.quote-cost-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; }
+.quote-cost-heading strong { font-size: 16px; color: var(--operation-ink); }
+.quote-cost-heading [role="status"] { color: var(--secondary); }
+.quote-cost-report { margin-top: 12px; font: var(--sales-field-type); }
+.quote-cost-report p { margin: 6px 0 12px; color: var(--secondary); font-size: var(--workspace-caption-size); }
+.quote-cost-report .quote-detail-scroll { container-type: inline-size; }
+#sales-record .quote-project-cost > :is(tbody, thead, tfoot) > tr > :is(th, td) {
+  white-space: nowrap;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#sales-record .quote-project-cost > tbody > tr > td:nth-child(2),
+#sales-record .quote-project-cost > thead > tr > th:nth-child(2) {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  background: var(--raised);
+  box-shadow: 1px 0 var(--edge);
+  max-width: 270px;
+  white-space: normal;
+}
+#sales-record .quote-project-cost > thead > tr > th:nth-child(2) { background: var(--well); }
+#sales-record .quote-project-cost > tbody > tr > td:nth-child(2) { min-width: 244px; }
+.quote-project-cost button {
+  float: right;
+  color: var(--operation-ink);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  padding: 3px 6px;
+}
+#sales-record .quote-project-cost .quote-cost-expanded > td { padding: 0; background: var(--well); }
+.quote-cost-expanded > td > div {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  padding: 16px;
+  width: calc(100cqw - 2px);
+  white-space: normal;
+  overflow: auto;
+}
+.quote-cost-expanded table { margin-top: 10px; background: var(--raised); }
+@container (max-width: 650px) {
+  #sales-record .quote-project-cost > tbody > tr > td:nth-child(2) { min-width: 110px; max-width: 140px; }
+}

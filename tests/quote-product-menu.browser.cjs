@@ -97,7 +97,7 @@ async function run() {
     assert.equal(await details.count(), 0);
     await page.getByRole("tab", { name: "数据核对", exact: true }).click();
     await details.waitFor();
-    await page.getByRole("tab", { name: "选型配置", exact: true }).click();
+    await page.locator("#sales-output-progress").getByRole("button", { name: "选型", exact: true }).click();
     assert.equal(await details.count(), 0);
     const rid = new URL(page.url()).searchParams.get("rid");
     assert(rid);
@@ -108,13 +108,13 @@ async function run() {
     const [a, b, c] = await read();
     await selected(a.key, a.name);
     await page.getByRole("tab", { name: "数据核对", exact: true }).click();
-    for (const name of ["成本明细", "报价明细"]) {
+    for (const name of ["整单成本", "报价明细"]) {
       await page.getByRole("tab", { name, exact: true }).click();
       const header = page.getByRole("tabpanel", { name, exact: true }).locator(".quote-detail-table thead");
       await header.getByText("规格型号", { exact: true }).waitFor();
       assert.equal(await header.locator("button, .table-column-filter-heading").count(), 0, name);
     }
-    await page.getByRole("tab", { name: "选型配置", exact: true }).click();
+    await page.locator("#sales-output-progress").getByRole("button", { name: "选型", exact: true }).click();
     assert.equal(await rail().locator("header button").count(), 1);
     await button(rail(), "添加产品").waitFor();
     await thickness().fill("1.8");
