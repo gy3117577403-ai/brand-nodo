@@ -139,6 +139,7 @@ STATIC = {
     "/workbench-queue.css",
     "/arc-segmented-control/dist/project-scope.js",
     "/arc-segmented-control/dist/quote-excel.js",
+    "/arc-segmented-control/dist/production-forms.js",
     "/arc-segmented-control/dist/project-scope.css",
     "/assets/brand/space-grotesk-nodo-700.woff2",
 }

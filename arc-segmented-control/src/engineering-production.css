@@ -1,0 +1,44 @@
+.eng-production-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.eng-production-actions button { white-space: nowrap; }
+.eng-production-actions small { font-variant-numeric: tabular-nums; }
+/* Keep the range selector in place as the print label changes. */
+.eng-production-actions .eng-primary-action {
+  min-inline-size: calc(4em + 24px + var(--space-2) + 2 * var(--space-3));
+}
+
+.eng-draw-caption .eng-production-error {
+  flex-basis: 100%;
+  color: var(--overdue);
+  overflow-wrap: anywhere;
+}
+
+.eng-draw-caption .eng-production-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.eng-draw-caption .eng-production-status:not(:empty) {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  overflow-wrap: anywhere;
+}
+.eng-production-printer {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 297mm;
+  height: 210mm;
+  pointer-events: none;
+  opacity: 0;
+  border: 0;
+}

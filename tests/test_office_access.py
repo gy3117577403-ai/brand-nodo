@@ -519,6 +519,9 @@ class OfficeAccessTests(unittest.TestCase):
             self.assertEqual(len(urls), len(package["files"]))
             for module in ("project-scope.js", "quote-excel.js"):
                 self.assertTrue(any(module in u for u in urls))
+            production = f"/arc-segmented-control/dist/production-forms.js?nodo={stamp}"
+            self.assertEqual(production in urls, role == "engineering")
+            self.assertNotIn(b"production-forms.js", html)  # Loaded on demand.
             for module in ("knowledge.js", "knowledge.css"):
                 assets = [u.split("?")[0] for u in urls if u.split("?")[0].endswith("/" + module)]
                 shared = "/arc-segmented-control/dist/" + module
