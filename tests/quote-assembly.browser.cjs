@@ -362,7 +362,7 @@ async function run() {
     }
     if (missingRules) {
       const position = await page.evaluate(() => [scrollX, scrollY]);
-      await page.locator(".sel-save-actions").getByRole("button", { name: "保存并进入数据核对", exact: true }).click();
+      await page.locator(".sel-save-actions").getByRole("button", { name: "保存并计算", exact: true }).click();
       await page.getByRole("alert").filter({ hasText: "请选择柜体材质。" }).first().waitFor();
       await page.locator('.sel-specs [data-spec="cabinetMaterial"] [role="combobox"]:focus').waitFor();
       assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), position);

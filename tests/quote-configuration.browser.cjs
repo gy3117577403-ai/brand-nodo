@@ -6,9 +6,9 @@ module.exports = async function startQuoteFromSelection(page) {
   await tabs.waitFor();
   const checkTabs = async () => assert.deepEqual(
     await tabs.getByRole("tab").allTextContents(),
-    ["选型配置", "成本", "数据日志"]
+    ["选型配置", "报价", "成本", "数据日志"]
   );
-  await checkTabs();
+  assert.equal(await tabs.getByRole("tab", { name: "数据核对" }).count(), 0);
   const configuration = page.locator("#sales-workspace-config");
   const details = page.getByRole("tablist", { name: "底部明细页签" });
   assert.equal(await details.count(), 0);
@@ -28,10 +28,14 @@ module.exports = async function startQuoteFromSelection(page) {
   const pane = page.locator(".sel-form-pane");
   const series = pane.locator('[data-spec="kind"] [role="combobox"]');
   await series.waitFor();
-  await pane.getByRole("button", { name: "保存并进入数据核对" }).click();
+  await pane.getByRole("button", { name: "保存并计算" }).click();
   await pane.locator(".sel-field-problem").getByText("请选择产品系列。").waitFor();
   const rows = page.locator(".quote-detail-table:visible tbody tr").filter({ hasText: "测试柜" });
   assert.equal(await rows.count(), 0);
+  await tabs.getByRole("tab", { name: "报价", exact: true }).click();
+  await pane.getByLabel("本产品折扣系数").fill("0.9");
+  await pane.locator("#quote-project-freight").fill("100");
+  await tabs.getByRole("tab", { name: "选型配置" }).click();
   await series.click();
   const options = page.getByRole("option");
   await options.first().waitFor();
@@ -54,8 +58,9 @@ module.exports = async function startQuoteFromSelection(page) {
   await page.getByRole("columnheader", { name: "报价总价" }).waitFor();
   assert.equal(await details.getByRole("tab", { name: "明细表", exact: true }).count(), 0);
   assert.equal(await rail.count(), 0);
-  await page.getByLabel("项目总运费（元）").fill("100");
+  assert.equal(await page.locator("#quote-project-freight").inputValue(), "100");
+  assert.equal(await page.locator(".quote-line-rate").first().inputValue(), "0.9");
   await progress.getByRole("button", { name: "选型", exact: true }).click();
   await page.getByRole("button", { name: "添加附件", exact: true }).waitFor();
-  await page.locator(".sel-save-actions").getByRole("button", { name: "保存并进入数据核对", exact: true }).waitFor();
+  await page.locator(".sel-save-actions").getByRole("button", { name: "保存并计算", exact: true }).waitFor();
 };

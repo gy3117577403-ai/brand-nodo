@@ -1365,6 +1365,10 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .quote-pricing-details li { display: flex; justify-content: space-between; gap: 8px; padding-block: 4px; }
 #sales-record .quote-pricing-details li > div { min-width: 0; overflow-wrap: anywhere; }
 #sales-record .quote-pricing-details small { display: block; color: var(--secondary); }
+#sales-record .quote-side-terms { display: grid; gap: 16px; }
+#sales-record .quote-side-terms h3 { margin: 0; overflow-wrap: anywhere; }
+#sales-record .quote-side-terms .quote-pricing-actions { justify-content: end; }
+#sales-record .sel-save-actions { flex-wrap: wrap; }
 #sales-record .quote-pricing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 #sales-record .sales-workspace.is-data-check .sales-workspace-grid { grid-template-columns: minmax(0, 1fr); }
 .sales-workspace.is-data-check :is(.sales-workspace-products, .sales-workspace-drawing) { display: none; }
