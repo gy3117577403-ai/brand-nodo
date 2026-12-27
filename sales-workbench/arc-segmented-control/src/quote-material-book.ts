@@ -54,6 +54,10 @@ function identity(line: SelectionLine, f: Specs, cabinet?: SelectionLine): strin
     cabinet && identity(cabinet, cabinet.fields)]);
 }
 
+export function revisedSelection(line: SelectionLine, fields: Specs) {
+  return (line.status === "submitted" || Boolean(line.receipt)) && identity(line, fields) !== identity(line, line.fields);
+}
+
 type Entry = MaterialEstimate & { signature: string };
 
 function partsOf(fields: Specs) {
@@ -79,7 +83,9 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
       const next = { ...old };
       if (data && data !== "checking") next[line.key] = {
         signature, subtotal: data.subtotal, complete: data.complete, trial: data.trial, partsOnly: data.partsOnly,
-        partIds: data.parts.flatMap(row => row.id ? [row.id] : []),
+        supplies: data.supplies,
+        partIds: Array.from(new Set([...data.parts, ...(data.supplies?.rows ?? []), ...(fields.salesAssembly?.standard ?? [])]
+          .flatMap(row => row.id ? [row.id] : []))),
       };
       else next[line.key] = unverified(signature, fields, data ?? "failed");
       return next;
@@ -89,36 +95,36 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
   useEffect(() => {
     if (!saved) return;
     const controller = new AbortController();
-    const lines = saved.lines.filter(line => materialProduct(line.fields) && line.status !== "draft" &&
-      (grades.current.has(line.key) || partsOf(line.fields).length));
+    const lines = saved.lines.filter(line => materialProduct(line.fields) && line.status !== "draft");
     const parents = new Map(saved.lines.map(line => [line.key, line]));
     const parentOf = (line: SelectionLine) => parents.get(line.fields.accessorySource ?? "");
     const checks = Object.fromEntries(lines.map(line => [line.key,
       unverified(identity(line, line.fields, parentOf(line)), line.fields, "checking")]));
     if (lines.length) setEntries(old => ({ ...old, ...checks }));
-    async function check(line: SelectionLine, partsOnly: boolean) {
+    async function check(line: SelectionLine, partsOnly: boolean, fallback?: MaterialBreakdown) {
       const parent = parentOf(line);
       try {
         const data = await loadMaterial(quote, line.key, line.revision, undefined, grades.current.get(line.key),
           controller.signal, parent && { key: parent.key, revision: parent.revision }, partsOnly);
         if (!controller.signal.aborted) remember(line, line.fields, parent, data);
+        return data;
       } catch {
-        if (!controller.signal.aborted) remember(line, line.fields, parent);
+        if (!controller.signal.aborted) remember(line, line.fields, parent, fallback);
       }
     }
     // Reconcile every saved part before waiting for any slow CAD work. Only
     // cabinets previously opened in this session require a full development.
     async function refresh() {
-      const cabinets = lines.filter(line => line.fields.kind === "cabinet" && grades.current.has(line.key));
+      const cabinets = new Map<SelectionLine, MaterialBreakdown>();
       for (const line of lines) {
         if (controller.signal.aborted) return;
-        if (partsOf(line.fields).length && (lines.length > 1 || !cabinets.includes(line))) {
-          await check(line, line.fields.kind === "cabinet");
-        }
+        const cabinet = line.fields.kind === "cabinet";
+        const quick = await check(line, cabinet);
+        if (quick && cabinet && grades.current.has(line.key)) cabinets.set(line, quick);
       }
-      for (const line of cabinets) {
+      for (const [line, quick] of cabinets) {
         if (controller.signal.aborted) return;
-        await check(line, false);
+        await check(line, false, quick);
       }
     }
     void refresh();
@@ -147,11 +153,12 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
   return { grades: grades.current, remember, projection };
 }
 
-export function materialSummary(lines: SelectionLine[], view?: Record<string, MaterialEstimate>) {
+export function materialSummary(lines: SelectionLine[], view?: Record<string, MaterialEstimate>, supplies = false) {
   if (!view) return;
   let amount = 0, count = 0, partial = false, trial = false;
   for (const {key, fields} of lines) {
-    const item = view[key];
+    if (supplies && fields.kind !== "cabinet") continue;
+    const item = supplies ? view[key]?.supplies : view[key];
     const units = Number(fields.quantity);
     if (!item) { partial = true; continue; }
     if (item.subtotal == null || !Number.isSafeInteger(units) || units < 1) { partial = true; continue; }

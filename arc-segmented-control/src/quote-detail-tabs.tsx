@@ -240,6 +240,8 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
             <td>{conflict ? "待核对" : cost === undefined ? "待完善" : money(cost)}</td>
             <td>{margin(revenue, grossCost)}</td><td>{margin(revenue, cost)}</td>
             {projectCategories.map(name => <td key={name}>{name === "材料成本" ? materialCell(false)
+              : name === "辅材成本" && material?.supplies?.subtotal != null
+              ? materialAmount(amounts.get(name)!, material.supplies.trial, !material.supplies.complete)
               : name === "附件成本" && knownParts !== undefined
               ? "已知 " + money(knownParts) : money(amounts.get(name))}</td>)}
           </tr>
@@ -261,6 +263,11 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
           <td>{money(shipping)}</td><td>{money(data.revenue)}</td><td>—</td><td>{money(data.cost)}</td>
           <td>{margin(data.revenue, data.grossCost)}</td><td>{margin(data.revenue, data.cost)}</td>
           {data.totals.map((value, i) => {
+            if (projectCategories[i] === "辅材成本") {
+              const supplies = value ?? data.knownSupplies;
+              return <td key={i}>{supplies !== undefined
+                ? materialAmount(supplies, data.supplyTrial, value === undefined) : money(value)}</td>;
+            }
             const amount = value ?? data.knownMaterials;
             return <td key={i}>{projectCategories[i] === "材料成本" && amount !== undefined
               ? materialAmount(amount, data.materialTrial, value === undefined) : money(value)}</td>;

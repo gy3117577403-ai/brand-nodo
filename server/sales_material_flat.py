@@ -91,6 +91,10 @@ def archive(db, qid, line, spec, *, source=None):
         raise ValueError("本版工程模型资料不完整，请核对技术归档。") from exc
     if source is not None:
         source["revision"] = revision
+        # Only this verified, effective model can override the live assembly.
+        # Never pass the BOM to the CAD worker or use prices from the archive.
+        if payload.get("materialBom"):
+            source["assembly"] = payload["materialBom"]
     return p
 
 

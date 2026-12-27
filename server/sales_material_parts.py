@@ -1,4 +1,4 @@
-"""Per-unit material component of the company's bound, self-made accessory rules."""
+"""Per-unit, separately priced components of the company's bound self-made parts."""
 import json
 import math
 import operator
@@ -9,9 +9,14 @@ import material_face_prices as faces
 
 CABINET = {"宽度": "width", "高度": "height", "深度": "depth", "底座高度": "baseHeight"}
 OPERATIONS = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv}
-# Only material dependencies are allowed. In particular, never price a total, labour or coating.
-UNITS = {"材料成本": "元", "材料重量": "kg", "每件用量": "根", "有效长度": "mm",
-         "玻璃面积": "㎡", "材料面积": "㎡"}
+# A component can reference physical quantities, never a finished price or a second fee.
+UNITS = {"材料重量": "kg", "每件用量": "根", "有效长度": "mm", "玻璃面积": "㎡", "材料面积": "㎡",
+         "喷塑面积": "㎡"}
+DEPENDENCIES = {
+    "材料成本": {"材料重量", "每件用量", "有效长度", "玻璃面积", "材料面积", "材质密度", "材质单价"},
+    "辅材": {"每件用量", "有效长度"},
+    "喷塑成本": {"喷塑面积", "喷塑单价", "每件用量", "有效长度"},
+}
 
 
 class Incomplete(Exception):
@@ -26,7 +31,7 @@ def _text(value):
     return format(value.normalize(), "f")
 
 
-def _expression(tokens, resolve, money):
+def _expression(tokens, resolve, money, component):
     """Evaluate the library's arithmetic tokens only. Text and example results are not inputs."""
     stack, display = [], []
     for token in tokens:
@@ -35,10 +40,10 @@ def _expression(tokens, resolve, money):
             display.append((_text(stack[-1]), 3))
         elif isinstance(token, str) and token in OPERATIONS:
             if len(stack) < 2:
-                raise Incomplete("材料公式不完整")
+                raise Incomplete(f"{component}公式不完整")
             b, a = stack.pop(), stack.pop()
             if token == "/" and not b:
-                raise Incomplete("材料公式除数为零")
+                raise Incomplete(f"{component}公式除数为零")
             if token == "-" and not money and a <= b:
                 raise Incomplete("配套尺寸不足，无法计算用料")
             stack.append(OPERATIONS[token](a, b))
@@ -54,72 +59,107 @@ def _expression(tokens, resolve, money):
             display.append((f"{left} {sign} {right}", order))
         elif isinstance(token, str):
             stack.append(resolve(token))
-            suffix = {"材料重量": " kg", "材质单价": " 元/kg"}.get(token, "")
+            suffix = {"材料重量": " kg", "材质单价": " 元/kg", "喷塑面积": " ㎡", "喷塑单价": " 元/㎡"}.get(token, "")
             display.append((_text(stack[-1]) + suffix, 3))
         else:
-            raise Incomplete("材料公式参数无效")
+            raise Incomplete(f"{component}公式参数无效")
     if len(stack) != 1 or stack[0] < 0 or not math.isfinite(stack[0]):
-        raise Incomplete("材料公式结果无效")
+        raise Incomplete(f"{component}公式结果无效")
     # The workbook rounds each monetary component to cents before applying the item quantity.
     value = stack[0].quantize(Decimal(".01"), rounding=ROUND_HALF_UP) if money else stack[0]
     return value, display[0][0]
 
 
-def _material(row, rule, selection, library, fields):
-    fixed = selection.get("cabinet", {})
-    dims = rule.get("dimensions")
-    if (not isinstance(dims, list) or not all(isinstance(k, str) and k for k in dims)
-            or len(set(dims)) != len(dims) or set(dims).intersection((*UNITS, *faces.RATES))
-            or not isinstance(fixed, dict) or not set(fixed).issubset(dims)):
-        raise Incomplete("公式与档案配套尺寸不符")
-    grade = selection.get("material")
-    row["grade"] = grade or ""
-    steps = rule.get("steps", [])
-    used, active, dimensions, expressions = {}, {"材料成本"}, [], {}
+class _Formula:
+    """Evaluate only the requested component and its own validated dependencies."""
 
-    def tokens(label):
-        matches = [s for s in steps if s.get("label") == label]
-        if label not in UNITS or len(matches) != 1:
-            raise Incomplete("材料成本公式缺失、重复或引用无效")
+    def __init__(self, rule, selection, library, fields, component):
+        self.component = component
+        self.library = library
+        self.fields = fields
+        self.grade = selection.get("material")
+        self.fixed = selection.get("cabinet", {})
+        self.dims = rule.get("dimensions")
+        steps = rule.get("steps")
+        if (not isinstance(steps, list) or not steps or
+                not all(isinstance(s, dict) and isinstance(s.get("label"), str) for s in steps)):
+            raise Incomplete("自制件成本公式步骤不完整")
+        self.steps = steps
+        reserved = {*UNITS, *faces.RATES, *DEPENDENCIES, "人工", "合计"}
+        if (not isinstance(self.dims, list) or not all(isinstance(k, str) and k for k in self.dims)
+                or len(set(self.dims)) != len(self.dims) or reserved.intersection(self.dims)
+                or not isinstance(self.fixed, dict) or not set(self.fixed).issubset(self.dims)):
+            raise Incomplete("公式与档案配套尺寸不符")
+        self.used, self.active, self.dimensions, self.expressions = {}, {component}, [], {}
+
+    def has(self, label):
+        return any(s["label"] == label for s in self.steps)
+
+    def tokens(self, label):
+        matches = [s for s in self.steps if s["label"] == label]
+        if len(matches) != 1:
+            raise Incomplete(f"{label}公式缺失或重复")
         step = matches[0]
-        if step.get("unit") != UNITS[label] or not isinstance(step.get("tokens"), list):
+        unit = "元" if label == self.component else UNITS[label]
+        if step.get("unit") != unit or not isinstance(step.get("tokens"), list):
             raise Incomplete(f"{label}的单位或公式无效")
         return step["tokens"]
 
-    def resolve(label):
-        if label in used:
-            return used[label]
-        if label in dims:
-            # Glass and other part-specific dimensions cannot be inferred from cabinet dimensions.
-            if label in fixed:
-                value = fixed[label]
-            else:
-                value = fields.get(CABINET[label]) if label in CABINET else None
-                if isinstance(value, str):
-                    value = float(value.strip()) if value.strip() else None
-            if not faces.valid_dimension(value):
-                raise Incomplete(f"缺少有效的{label}，请核对配套规格")
-            value = Decimal(str(value))
-            prefix = "柜" if label not in fixed and label != "底座高度" else ""
-            dimensions.append(f"{prefix}{label.removesuffix('度')} {_text(value)} mm")
-        elif label in ("材质密度", "材质单价"):
-            rates = [m for m in library.get("materials", []) if m.get("code") == grade]
-            if not grade or len(rates) != 1:
-                raise Incomplete("未绑定唯一的公式材质费率")
-            value = rates[0].get(faces.RATES[label])
-            if not _number(value) or value <= 0:
-                raise Incomplete(f"缺少有效的{label}")
-            value = Decimal(str(value))
+    def dimension(self, label):
+        # A part-specific dimension must come from its binding, never an example.
+        if label in self.fixed:
+            value = self.fixed[label]
         else:
-            if label in active:
-                raise Incomplete("材料公式存在循环引用")
-            active.add(label)
-            value, expressions[label] = _expression(tokens(label), resolve, False)
-            active.remove(label)
-        used[label] = value
+            value = self.fields.get(CABINET[label]) if label in CABINET else None
+            if isinstance(value, str):
+                try:
+                    value = float(value.strip())
+                except ValueError:
+                    value = None
+        if not faces.valid_dimension(value):
+            raise Incomplete(f"缺少有效的{label}，请核对配套规格")
+        value = Decimal(str(value))
+        prefix = "柜" if label not in self.fixed and label != "底座高度" else ""
+        self.dimensions.append(f"{prefix}{label.removesuffix('度')} {_text(value)} mm")
         return value
 
-    cost, expression = _expression(tokens("材料成本"), resolve, True)
+    def rate(self, label):
+        rates = [m for m in self.library.get("materials", []) if m.get("code") == self.grade]
+        if not self.grade or len(rates) != 1:
+            raise Incomplete(f"未绑定唯一的公式材质费率（{label}）")
+        value = rates[0].get(faces.RATES[label])
+        if not _number(value) or value < 0 or (value == 0 and label != "喷塑单价"):
+            raise Incomplete(f"缺少有效的{label}")
+        return Decimal(str(value))
+
+    def resolve(self, label):
+        if label in self.used:
+            return self.used[label]
+        if label in self.dims:
+            value = self.dimension(label)
+        elif label in self.active:
+            raise Incomplete(f"{self.component}公式存在循环引用")
+        elif label not in DEPENDENCIES[self.component]:
+            raise Incomplete(f"{self.component}公式引用无效")
+        elif label in faces.RATES:
+            value = self.rate(label)
+        else:
+            self.active.add(label)
+            value, self.expressions[label] = _expression(self.tokens(label), self.resolve, False, label)
+            self.active.remove(label)
+        self.used[label] = value
+        return value
+
+    def evaluate(self):
+        tokens = self.tokens(self.component)
+        return _expression(tokens, self.resolve, True, self.component)
+
+
+def _material(row, rule, selection, library, fields):
+    evaluator = _Formula(rule, selection, library, fields, "材料成本")
+    row["grade"] = evaluator.grade or ""
+    cost, expression = evaluator.evaluate()
+    used, dimensions, expressions = evaluator.used, evaluator.dimensions, evaluator.expressions
     if rule["id"] == 10:
         if used.get("每件用量") != 1 or "宽度" not in used:
             raise Incomplete("请核对绑线条的柜宽与每件用量")
@@ -131,7 +171,7 @@ def _material(row, rule, selection, library, fields):
         weight = used["材料重量"]
         row["weight"] = float(weight * qty)
         details = []
-        operands = tokens("材料重量")
+        operands = evaluator.tokens("材料重量")
         if "有效长度" in operands:
             details.append(f"有效长 {expressions['有效长度']} = {_text(used['有效长度'])} mm")
         if "材质密度" in operands:
@@ -154,7 +194,7 @@ def _material(row, rule, selection, library, fields):
     row["source"] += " · " + ("玻璃面积试算" if glass else "材质费率试算")
 
 
-def _calculate(row, pick, item, library, binding, fields):
+def _bound_rule(pick, item, library, binding, row=None):
     if not item:
         raise Incomplete("自制件档案不存在或已停用")
     version = pick.get("modelVersion") or pick.get("version")
@@ -171,18 +211,55 @@ def _calculate(row, pick, item, library, binding, fields):
     if type(number) is not int or len(rules) != 1:
         raise Incomplete("成本公式缺失或重复")
     rule = rules[0]
-    row.update(ruleId=number, source=f"自制件成本库 · 第 {number} 行")
+    if row is not None:
+        row.update(ruleId=number, source=f"自制件成本库 · 第 {number} 行")
     cable = (number == 10 and item.get("code") == "JN-ATT-006" and item.get("unit") == "件"
              and item.get("name") == rule.get("name") == "绑线条" and rule.get("unit") == "根")
     if not item.get("unit") or (rule.get("unit") != item["unit"] and not cable):
         raise Incomplete("物料与成本公式单位不符")
-    if not _number(row["quantity"]) or row["quantity"] <= 0 or (
-            item.get("measure") != "metre" and row["quantity"] % 1):
+    quantity = pick.get("perUnit")
+    if not _number(quantity) or quantity <= 0 or (item.get("measure") != "metre" and quantity % 1):
         raise Incomplete("请核对每台用量")
-    _material(row, rule, selection, library, fields)
+    return rule, selection
 
 
-def _current_parts(db, company, fields):
+def _supply_unit(rule, selection, library, fields, label, unit):
+    evaluator = _Formula(rule, selection, library, fields, label)
+    zero = Decimal("0.00")
+    if not evaluator.has(label):
+        if label == "喷塑成本" and evaluator.has("喷塑面积") and evaluator.resolve("喷塑面积"):
+            raise Incomplete("缺少喷塑成本公式")
+        if not any(evaluator.has(key) for key in DEPENDENCIES):
+            raise Incomplete("自制件成本公式缺少计价分项")
+        return zero, "无此分项"
+    if label == "喷塑成本" and evaluator.tokens(label) in (
+            ["喷塑面积", "喷塑单价", "*"], ["喷塑单价", "喷塑面积", "*"]):
+        # When the rule specifies no coating, neither a spray rate nor a grade is needed.
+        if not evaluator.resolve("喷塑面积"):
+            return zero, "喷塑面积 0 ㎡"
+    amount, expression = evaluator.evaluate()
+    detail = evaluator.dimensions
+    if "喷塑面积" in evaluator.used:
+        detail.append(f"喷塑面积 {evaluator.expressions['喷塑面积']} = {_text(evaluator.used['喷塑面积'])} ㎡")
+    if expression == _text(amount):
+        detail.append(f"{amount:.2f} 元/{unit}")
+    else:
+        detail.append(f"{expression} ≈ {amount:.2f} 元/{unit}")
+    return amount, "，".join(detail)
+
+
+def supply_components(pick, item, library, binding, fields):
+    """Price only a selected part's own supplies and coating. Quantities belong to the caller."""
+    try:
+        rule, selection = _bound_rule(pick, item, library, binding)
+        base, formula = _supply_unit(rule, selection, library, fields, "辅材", item["unit"])
+        spray, coating = _supply_unit(rule, selection, library, fields, "喷塑成本", item["unit"])
+        return dict(baseUnit=base, sprayUnit=spray, formula=formula, sprayFormula=coating, ruleId=rule["id"])
+    except (DecimalException, ValueError, OverflowError, TypeError, AttributeError, KeyError) as exc:
+        raise Incomplete("请核对自制件档案及辅材、喷塑公式参数") from exc
+
+
+def _current_parts(db, company, fields, companions):
     """Resolve ownership by stable catalogue ID, without changing a saved selection or sale."""
     picks = {}
     for pick in (fields.get("salesAssembly") or {}).get("standard", []):
@@ -191,6 +268,16 @@ def _current_parts(db, company, fields):
     for kind in ("accessory", "auxiliary"):
         for pick in selected.get(kind, []):
             picks.setdefault(pick["id"], (pick, kind))
+    # A verified additional installation can share a catalogue ID with an
+    # existing part, e.g. identical locks mounted on the inner and outer doors.
+    for extra in companions:
+        key = extra["id"]
+        if key in picks:
+            pick, kind = picks[key]
+            total = Decimal(str(pick["perUnit"])) + Decimal(str(extra["perUnit"]))
+            picks[key] = (dict(pick, perUnit=float(total)), kind)
+        else:
+            picks[key] = (extra, None)
     if not picks:
         return []
     current = {key: (kind, metadata) for key, kind, metadata in db.execute(
@@ -206,9 +293,9 @@ def _current_parts(db, company, fields):
     return result
 
 
-def calculate(db, company, fields):
+def calculate(db, company, fields, *, companions=()):
     """Use the validated standard/selected quantities once. Order quantity belongs to the caller."""
-    picks = _current_parts(db, company, fields)
+    picks = _current_parts(db, company, fields, companions)
     # Pre-catalogue manual rows have no identity. Do not silently drop them or bind by a similar name.
     manual = [dict(key=f"manual:{i}", name=part["name"], quantity=part.get("perUnit"), unit="件", grade="",
                    source="历史手填自制件", issue="未关联自制件档案和公式", amount=None, weight=None, reference=False)
@@ -228,7 +315,8 @@ def calculate(db, company, fields):
         try:
             item = json.loads(metadata) if metadata else {}
             row.update({k: pick.get(k, item.get(k, "")) for k in ("name", "code", "unit")})
-            _calculate(row, pick, item, library, bindings.get(key), fields)
+            rule, selection = _bound_rule(pick, item, library, bindings.get(key), row)
+            _material(row, rule, selection, library, fields)
         except Incomplete as exc:
             row["issue"] = str(exc)
         except (DecimalException, ValueError, OverflowError, TypeError, AttributeError):

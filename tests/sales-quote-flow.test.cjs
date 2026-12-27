@@ -187,6 +187,27 @@ test("材料试算按台汇总，旧绑线条试算和自制件不再出现在�
   assert.equal(attachments.length, 3);
 });
 
+test("辅材按当前锁组每台金额汇总一次，待补不补零，历史成本保留", () => {
+  const lines = [{ id: "ae", quantity: 2 }];
+  const audit = { ae: { attachments: [{ id: "lock", costCents: 2300 }, { id: "option", costCents: 170 }] } };
+  const price = (subtotal, complete = false) => ({ ae: { subtotal: 1985.68, trial: true, complete: false,
+    partIds: ["lock"], supplies: { subtotal, complete, trial: true } } });
+  const result = projectCost(lines, [], audit, {}, undefined, price(76.60));
+  assert.equal(result.rows[0].amounts.get("辅材成本"), 7660);
+  assert.equal(result.rows[0].amounts.get("附件成本"), 170);
+  assert.equal(result.rows[0].amounts.get("喷涂费用"), undefined);
+  assert.equal(result.totals[1], undefined);
+  assert.equal(result.knownSupplies, 15320);
+  assert.equal(result.supplyTrial, true);
+  assert.equal(result.cost, undefined);
+  assert.equal(projectCost(lines, [], audit, {}, undefined, price(65, true)).totals[1], 13000);
+  assert.equal(projectCost(lines, [], audit, {}, undefined, price(42)).knownSupplies, 8400);
+  assert.equal(projectCost(lines, [], audit, {}, undefined, price(0, true)).totals[1], 0);
+  assert.equal(projectCost(lines, [], audit, {}, undefined, price(null)).knownSupplies, undefined);
+  const saved = [{ lineId: "ae", id: "history", category: "辅材成本", amount: 30 }];
+  assert.deepEqual(projectCost(lines, saved, audit, {}, undefined, price(76.6)), projectCost(lines, saved, audit, {}));
+});
+
 test("材料试算未查、全缺、部分缺失和缺数量分开处理，零金额保留，独立自制件不借用旧附件总额", () => {
   const audit = { a: { standalone: true, costCents: 700, attachments: [] } };
   const estimate = { subtotal: 5.15, complete: false, trial: false, partIds: ["part"] };

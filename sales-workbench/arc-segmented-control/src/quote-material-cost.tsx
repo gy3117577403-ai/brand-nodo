@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { loadMaterial, useMaterialRefresh } from "./quote-material-book";
-import { type MaterialBreakdown, type MaterialCostRow, type SelectionLine, type Specs } from "./selection-api";
+import { loadMaterial, revisedSelection, useMaterialRefresh } from "./quote-material-book";
+import { type MaterialBreakdown, type MaterialCostRow, type SelectionLine, type Specs, type SupplyBreakdown } from "./selection-api";
 import "./quote-material-cost.css";
 
 export type MaterialProps = {
@@ -99,7 +99,7 @@ function prompt(fields: Specs) {
 }
 
 export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabinetDraft, grades, remember, preview, onConfigure }: MaterialProps) {
-  const message = prompt(fields);
+  const message = draft && revisedSelection(line, fields) ? "交接后的选型有改动，请先保存并核对技术版本。" : prompt(fields);
   const refreshVersion = useMaterialRefresh(preview && !message);
   const [checkedVersion, setCheckedVersion] = useState(refreshVersion);
   const [grade, setGrade] = useState(() => grades.get(line.key) ?? "SUS304");
@@ -107,6 +107,7 @@ export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabine
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<MaterialBreakdown>();
+  const [supply, setSupply] = useState<{ request: string; data?: SupplyBreakdown; issue?: string }>();
   // Only a local draft needs to be sent. The server rebinds all parts and takes
   // prices, stock and the effective CAD revision from its own records.
   const source = cabinet && JSON.stringify({
@@ -114,6 +115,8 @@ export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabine
     fields: cabinetDraft && cabinet.status !== "submitted" && !cabinet.receipt ? cabinet.fields : undefined,
   });
   const body = draft && line.status !== "submitted" && !line.receipt ? JSON.stringify(fields) : "";
+  const cabinetCost = fields.kind === "cabinet";
+  const request = JSON.stringify([quote, line.key, line.revision, body, source, refreshVersion, attempt, grade]);
   useEffect(() => {
     if (!preview || message) return;
     const controller = new AbortController();
@@ -123,23 +126,37 @@ export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabine
     setWaiting(false);
     const timer = window.setTimeout(() => setWaiting(true), 15000);
     grades.set(line.key, grade);
-    loadMaterial(quote, line.key, line.revision, input, grade, signal, source ? JSON.parse(source) : undefined).then(next => {
+    remember(line, fields, cabinet, "checking");
+    // Show the installed parts immediately, even on a cold or unavailable CAD engine.
+    // The second pass refreshes the same ledger together with the developed blanks.
+    const origin = source ? JSON.parse(source) : undefined;
+    let quick: MaterialBreakdown | undefined;
+    async function load() {
+      if (cabinetCost) {
+        quick = await loadMaterial(quote, line.key, line.revision, input, grade, signal, origin, true);
+        if (signal.aborted) return;
+        setSupply({ request, data: quick.supplies, issue: quick.supplyIssue });
+        remember(line, fields, cabinet, quick);
+      }
+      const next = await loadMaterial(quote, line.key, line.revision, input, grade, signal, origin);
       if (signal.aborted) return;
+      if (cabinetCost) setSupply({ request, data: next.supplies, issue: next.supplyIssue });
       setCheckedVersion(refreshVersion);
       setResult(next);
       remember(line, fields, cabinet, next);
-    }).catch(err => {
+    }
+    load().catch(err => {
       if (!signal.aborted) {
         setError(err instanceof Error ? err.message : "材料成本读取失败。");
         setResult(undefined);
-        remember(line, fields, cabinet);
+        remember(line, fields, cabinet, quick);
       }
     }).finally(() => window.clearTimeout(timer));
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [preview, quote, line, body, source, message, grade, attempt, refreshVersion, grades, remember]);
+  }, [preview, quote, line, body, source, message, grade, request, cabinetCost, refreshVersion, grades, remember]);
 
   const updating = Boolean(result && (checkedVersion !== refreshVersion || (result.grade && result.grade !== grade)));
   const options = result?.grade && <div className="mat-grade">
@@ -147,7 +164,6 @@ export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabine
     <SegmentedControl variant="workbench" options={steelOptions} value={grade} label="试算不锈钢牌号"
       onValueChange={value => {
         if (value === grade) return;
-        remember(line, fields, cabinet, "checking");
         grades.set(line.key, value);
         setGrade(value);
       }} />
@@ -163,6 +179,15 @@ export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabine
   </div> : !result && <div className="mat-status" role="status">
     <LoaderCircle size={18} aria-hidden />{progress}
   </div>;
-  return { result: preview && !problem ? result : undefined, options, status, updating,
+  const checked = preview && !message && supply?.request === request ? supply : undefined;
+  const supplies = checked?.data;
+  const supplyError = supplies ? "" : checked?.issue || error || (checked ? "未取得装配清单，请刷新后重试。" : "");
+  const supplyLoading = cabinetCost && preview && !message && !supplyError && !supplies;
+  const supplyStatus = supplyLoading ? <div className="mat-status" role="status">
+    <LoaderCircle size={18} aria-hidden />正在核对辅材…
+  </div> : checked?.issue ? <div className="mat-status" role="alert">{checked.issue}</div>
+    : problem ? status : supplyError && <div className="mat-status" role="alert">{supplyError}</div>;
+  return { supplies, supplyLoading, supplyError, supplyStatus,
+    result: preview && !problem ? result : undefined, options, status, updating,
     loading: preview && !problem && (!result || updating), error, progress };
 }

@@ -1,0 +1,26 @@
+.price-panel .price-label .supply-pending, .price-panel .price-title .supply-pending {
+  color: var(--amber-ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.sel-dialog.arc-workbench-theme.mat-dialog.supply-dialog {
+  width: min(820px, calc(100vw - 32px));
+}
+.supply-dialog .mat-summary { padding-bottom: 0; margin-bottom: 14px; }
+.supply-dialog .mat-group h3 { margin: 12px 10px 2px; }
+.supply-dialog .mat-group h3 > strong { padding-right: 28px; }
+.supply-dialog .supply-issue, .supply-dialog .supply-item .supply-issue { color: var(--amber-ink); }
+.supply-dialog .supply-included { color: var(--secondary); font-weight: 400; }
+.supply-dialog .supply-item dl { grid-template-columns: auto minmax(0, 1fr); }
+.supply-dialog .mat-columns, .supply-dialog .supply-item summary {
+  grid-template-columns: minmax(0, 2fr) 1fr 1.2fr 1fr 16px;
+}
+@media (max-width: 800px) {
+  .supply-dialog .mat-group h3 { margin-inline: 6px; }
+  .supply-dialog .supply-item summary {
+    grid-template-columns: minmax(0, 1fr) minmax(0, .75fr) 16px;
+    padding-inline: 6px;
+  }
+  .supply-dialog .supply-item summary > span:nth-child(3) { grid-column: 2 / 4; }
+  .supply-dialog .supply-item dl { padding: 10px 6px; }
+}

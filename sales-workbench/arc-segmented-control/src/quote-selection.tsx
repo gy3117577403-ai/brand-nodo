@@ -102,6 +102,7 @@ type DraftQuoteSheet = {
   quoteOutput?: QuoteOutputSettings;
   priceAudit: Record<string, QuotePriceAudit>;
   materialCheck?: ReturnType<typeof materialSummary>;
+  supplyCheck?: ReturnType<typeof materialSummary>;
   costSummary?: Record<string, number>;
   costs?: QuoteCostLine[];
   productDiscountFactors: Record<string, number>;
@@ -978,6 +979,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       productDiscountFactors: Object.fromEntries(salesLines.map(({ key, factor }) => [key, checked.priceAudit?.[key]?.factor ?? factor])),
       amountCents: lines.reduce((sum, item) => sum + item.amountCents, freightCents), quoteOutput, lines,
       materialCheck: costResult ? undefined : materialSummary(calculationLines, materialView),
+      supplyCheck: costResult ? undefined : materialSummary(calculationLines, materialView, true),
       costSummary: costResult?.costSummary, costs: costResult?.costs,
       priceAudit: checked.priceAudit ?? {} };
   }

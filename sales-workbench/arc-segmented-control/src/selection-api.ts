@@ -239,7 +239,19 @@ export interface MaterialCostRow {
   issue?: string; reference: boolean; source: string; materialSource?: string;
   priceSource?: string; priceRevision?: number; formula?: string; weightFormula?: string;
 }
+export interface SupplyCostRow {
+  key: string; id?: string; group: string; code?: string; name: string; specification?: string;
+  quantity: number | null; unit: string; measure: "piece" | "metre"; lengthMm?: number; metres?: number;
+  unitPrice?: number; baseAmount?: number; sprayAmount?: number; sprayFormula?: string;
+  amount: number | null; reference: boolean; source: string; priceSource?: string; priceRevision?: number | null;
+  formula?: string; issue?: string; included?: boolean; companions?: string;
+}
+export interface SupplyBreakdown {
+  rows: SupplyCostRow[]; subtotal: number | null; total: number | null; quantity: number;
+  complete: boolean; trial: boolean; source: string;
+}
 export interface MaterialBreakdown {
+  supplies?: SupplyBreakdown; supplyIssue?: string;
   plates: MaterialCostRow[]; parts: MaterialCostRow[];
   plateSubtotal: number | null; partSubtotal: number | null; subtotal: number | null; total: number | null;
   complete: boolean; trial: boolean; source: string; grade: string | null; lossPercent: number;

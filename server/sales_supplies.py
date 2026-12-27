@@ -1,0 +1,326 @@
+"""Per-cabinet auxiliary costs from the verified AE installation, never the sales delta."""
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import json
+
+import ae_delivery
+import ae_fixings
+import material_face_prices as faces
+import material_fittings
+import material_standards as standards
+import mount_stud_rule
+import price_library
+import sales_assembly
+import sales_material_parts as parts
+
+
+CENT = Decimal("0.01")
+MOUNT_CODES = {material_fittings.AE_PROFILE["mountPlateRule"]["code"], mount_stud_rule.standard()["host"]}
+
+
+def _money(value):
+    return value.quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def _text(value):
+    return format(value.normalize(), "f")
+
+
+def matches_archive(sheet, fields, selected, dims, qty):
+    """Bind the effective engineering BOM to this saved selection, not today's defaults."""
+    if not isinstance(sheet, dict) or not sales_assembly.bound(fields) or sheet.get("warnings"):
+        return False
+    rows, spec = sheet.get("rows"), sheet.get("spec")
+    if (not isinstance(rows, list) or not rows or not isinstance(spec, dict) or sheet.get("units") != qty
+            or any(spec.get(k) != value for k, value in dims.items())):
+        return False
+    try:
+        for r in rows:
+            if (_positive(r["perUnit"], "") * qty != _positive(r["quantity"], "")
+                    or type(r["perUnit"]) not in (float, int) or not isinstance(r["id"], str)):
+                return False
+        optional = {p["id"]: p for p in selected}
+        roots = {r["id"]: r for r in rows if not r["depth"]}
+        if any(key not in roots or pick["version"] != roots[key]["modelVersion"]
+               or pick["perUnit"] != roots[key]["perUnit"] for key, pick in optional.items()):
+            return False
+        saved = fields["salesAssembly"]
+        current = sales_assembly.rows_for_display(sheet, set(optional))
+        return (saved.get("doorLock", {}).get("value", "stock") == fields.get("doorLock", "stock")
+                and sales_assembly._identity(saved["standard"]) == sales_assembly._identity(current))
+    except (KeyError, TypeError, AttributeError, parts.Incomplete):
+        return False
+
+
+def _positive(value, issue):
+    try:
+        n = Decimal(str(value))
+        if n.is_finite() and n > 0:
+            return n
+    except InvalidOperation:
+        pass
+    raise parts.Incomplete(issue)
+
+
+def _usage(row, pick, spec):
+    """The BOM's perUnit is already a per-cabinet number, never an order quantity."""
+    amount = _positive(pick.get("perUnit"), "缺少每台用量")
+    if row["measure"] == "piece":
+        if amount % 1:
+            raise parts.Incomplete("请核对计件用量")
+        return amount, f'{_text(amount)} {row["unit"]}'
+
+    rule = (pick.get("rule") or {}).get("qty") or {}
+    rod = pick.get("rod") or {}
+    length = rod.get("length", pick.get("lengthMm"))
+    count = amount
+    if rod.get("issue"):
+        raise parts.Incomplete("请核对锁杆长度")
+    if length is not None or "lengthMm" in pick or pick.get("code") in standards.AE_RODS or rod:
+        length = _positive(length, "缺少单件长度")
+    elif rule.get("type") == "length":
+        # The technical rule has already converted its length and multiplicity
+        # to metres. Recover the two operands only when they reproduce the BOM.
+        axis = rule.get("axis")
+        if axis not in ("width", "height", "depth", "perimeter") or not all(
+                type(rule.get(k)) in (int, float) for k in ("offset", "value")):
+            raise parts.Incomplete("请核对技术工作台的长度规则")
+        span = 2 * (spec["width"] + spec["height"]) if axis == "perimeter" else spec[axis]
+        length = _positive(Decimal(str(span)) + Decimal(str(rule["offset"])), "请核对单件长度")
+        count = _positive(rule["value"], "请核对内部数量")
+        if Decimal(str(standards.quantity(rule, spec, {}))) != amount:
+            # A manual change in metres supersedes the original length rule.
+            length, count = amount * 1000, Decimal(1)
+    else:
+        # A fixed or edited quantity in metres is one measured run. Do not
+        # interpret a count of pieces as metres when its length is unknown.
+        if pick.get("measure") != "metre" or pick.get("unit") not in ("米", "m"):
+            raise parts.Incomplete("缺少单件长度")
+        length, count = amount * 1000, Decimal(1)
+    metres = length * count / 1000
+    row.update(lengthMm=float(length), quantity=float(count), metres=float(metres))
+    return metres, f'{_text(length)} mm × {_text(count)} ÷ 1000'
+
+
+def _group(pick):
+    code = pick.get("code")
+    if code in standards.AE_RODS or code in standards.DOOR_LOCKS or pick.get("lockFollower"):
+        return "门锁组件"
+    if code in (ae_fixings.RING, ae_fixings.PLATE):
+        return "吊装件"
+    return pick.get("group") or "其他标配"
+
+
+def _kits(sheet):
+    """Only positively identified hardware from installation plans. No inferred hole counts."""
+    rules = [sheet.get("studRule") or mount_stud_rule.standard(),
+             sheet.get("earthRule") or mount_stud_rule.earth_standard()]
+    for section, plan in ae_delivery.collect_kits(sheet):
+        for i, kit in enumerate(plan.get("kits", ())):
+            if not kit.get("perUnit") or kit.get("charged") is False or kit.get("charge") is False:
+                continue
+            name = kit["name"]
+            code = kit.get("code", "")
+            detail = kit.get("specification", "")
+            for rule in rules:
+                if rule.get("name") and name == f'{rule["name"]} {rule.get("code", "")}':
+                    name, detail = rule["name"], rule["code"]
+                    break
+            inner = bool(kit.get("kind") and name.startswith("内门"))
+            group = "配套紧固件" if section in ("structurePlan", "fixingPlan", "outfit") else "装配配套"
+            if inner and kit["kind"] == "foam":
+                detail, code = code, ""
+            yield dict(key=f"kit:{section}:{i}", group="内门配套" if inner else group, inner=inner,
+                       name=name, code=code, specification=detail, perUnit=kit["perUnit"],
+                       unit=kit.get("unit", "套"), measure="metre" if kit.get("kind") == "foam" else "piece",
+                       modelCode=kit.get("modelCode"), modelVersion=kit.get("modelVersion"),
+                       modelAsset=kit.get("modelAsset"), lengthMm=kit.get("length"), owner=kit.get("owner"),
+                       source="技术工作台 · 装配配套清单")
+
+    core = sheet.get("structurePlan") or {}
+    strips = (core.get("panels") or {}).get("strips") or {}
+    strip = core.get("doorStripRule") or {}
+    if strips.get("points") and strip.get("code"):
+        yield dict(key="panel:strip", name=strip["name"], code=strip["code"], group="门板配套",
+                   unit="根", measure="piece", perUnit=len(strips["points"]), lengthMm=strips.get("length"),
+                   specification=strip.get("material", ""), source="技术工作台 · 门安装条布置")
+
+    linkage = sheet.get("linkage") or {}
+    foam = linkage.get("foam") or {}
+    rule = sheet.get("foamRule") or {}
+    if not rule.get("name") or (linkage.get("settings") or {}).get("foam") is False:
+        return
+    if foam.get("issue") or not (foam.get("loops") or "left" in foam):
+        yield dict(key="foam:pending", group="密封件", name=rule["name"], code="", issue="请核对发泡轨迹和长度",
+                   specification=rule.get("code", ""), perUnit=None, measure="metre", unit="圈",
+                   source="技术工作台 · 门板发泡轨迹")
+        return
+    # A double door can have unequal runs and a separate lap strip.
+    runs = ([(key, label, 1, foam.get(key)) for key, label in
+             (("left", "左门"), ("right", "右门"), ("strip", "搭边纵条"))]
+            if "left" in foam else [("loop", "", foam.get("loops"), foam.get("perDoor"))])
+    for key, label, count, length in runs:
+        if count:
+            yield dict(key="foam:" + key, group="密封件", name=rule["name"], code="",
+                       specification=rule.get("code", ""), perUnit=count, lengthMm=length, measure="metre",
+                       unit="条" if label else "圈", source="技术工作台 · 门板发泡轨迹" + label)
+
+
+def _match(pick, catalog):
+    """A kit can have a drawing code or just a signed name and specification."""
+    code, name, spec = pick["code"], pick["name"], pick["specification"]
+    if pick.get("inner"):
+        name = name.removeprefix("内门").strip()
+    matches = []
+    for item in catalog.values():
+        if any(pick.get(a) and pick[a] != item.get(b) for a, b in (
+                ("modelCode", "modelCode"), ("modelVersion", "version"), ("modelAsset", "asset"))):
+            continue
+        if code:
+            if code != item.get("code"):
+                continue
+        elif not spec:
+            if item.get("name") != name or not item.get("supplySource"):
+                continue
+        elif not (item.get("name") == name and spec in (item.get("specification"), item.get("code"))
+                  or item.get("name") == name + " " + spec):
+            continue
+        by_length = item.get("measure") == "metre"
+        if (by_length and not pick.get("lengthMm")) or (not by_length and pick["measure"] == "metre"):
+            continue
+        if not by_length and item.get("unit") not in (pick["unit"], "件"):
+            continue
+        matches.append(item)
+    return matches
+
+
+def _picks(sheet, selected, catalog):
+    # One physical installation can appear as a parent, children and a linked
+    # kit. Respect the assembly's charging mode and exclude separately sold picks.
+    seen, installed = set(), set()
+    excluded = {p["id"] for p in selected}
+    hinge = sheet.get("hingePlan") or {}
+    joint = hinge.get("joint") or {}
+    for part in sheet["rows"]:
+        path = part.get("path") or part["id"]
+        installed.add(part["id"])
+        # The cabinet's own mounting plate belongs to the developed blanks.
+        # Its former 9.50 allowance is deferred, not the studs fitted to it.
+        if (path in seen or path.split("/", 1)[0] in excluded or part.get("source") == "选配"
+                or not part.get("charged", True) or part.get("mode") == "children"
+                or part.get("code") in MOUNT_CODES or part.get("name") == "安装板"
+                or catalog.get(part["id"], {}).get("name") == "安装板"):
+            continue
+        seen.add(path)
+        pick = dict(part, key="bom:" + path, group=_group(part),
+                    source="技术工作台 · " + (part.get("source") or "装配清单"))
+        if (joint and hinge.get("count") and part.get("code") == joint["rule"]["fixedCode"]
+                and not any(p.get("code") == joint["rule"]["tubeCode"] for p in sheet["rows"])):
+            pick["companions"] = f'动铰链管、铰链插销各 {hinge["count"]:g} 根，随铰链配套'
+        yield pick, catalog.get(part["id"])
+
+    for kit in _kits(sheet):
+        if kit.get("owner") in excluded or kit["code"] in MOUNT_CODES or kit["name"] == "安装板":
+            continue
+        matches = _match(kit, catalog)
+        if len(matches) == 1:
+            item, = matches
+            # An inner door can use the very same lock/rod as the outer door.
+            # Those are separate installations even when the catalogue IDs match.
+            if item.get("name") == "安装板" or item["id"] in installed and not (kit.get("inner") or kit.get("owner")):
+                continue
+            kit.update(id=item["id"], code=item.get("code", ""), measure=item.get("measure") or "piece")
+            yield kit, item
+        else:
+            if matches:
+                kit["issue"] = "存在多个匹配价档，请核对规格"
+            yield kit, None
+
+
+def _price(pick, item, sheet, fields, library, bindings, today):
+    row = {k: pick[k] for k in ("key", "id", "name", "group", "code", "specification", "unit", "source", "companions")
+           if k in pick}
+    row.update(measure=pick.get("measure") or "piece", quantity=pick["perUnit"], amount=None, reference=False)
+    try:
+        if pick.get("issue"):
+            raise parts.Incomplete(pick["issue"])
+        if item:
+            if pick["key"].startswith("bom:") and (pick["unit"] != item.get("unit") or
+                    pick.get("specification") != item.get("specification") and not pick.get("coverSizes")
+                    and pick.get("assemblyRole") not in ("cover", "base")):
+                raise parts.Incomplete("当前价档与装配规格不符")
+            if any(pick.get(a) and pick[a] != item.get(b) for a, b in
+                   (("code", "code"), ("modelVersion", "version"), ("modelCode", "modelCode"),
+                    ("modelAsset", "asset"), ("measure", "measure"))):
+                raise parts.Incomplete("当前价档与装配规格不符")
+            row.update(priceRevision=item["revision"])
+        usage, operands = _usage(row, pick, sheet["spec"])
+        row["formula"] = operands + (" × 每米单价" if row["measure"] == "metre" else " × 单价")
+        if not item:
+            raise parts.Incomplete("未匹配每米单价" if row["measure"] == "metre" else "未匹配价格档案")
+        if item["kind"] == "accessory":
+            # Use the signed catalogue identity, not the material name inferred
+            # by the technical renderer. The full manufactured rate is never added.
+            identity = dict(perUnit=pick["perUnit"], modelVersion=pick.get("modelVersion"))
+            if pick["key"].startswith("bom:"):
+                identity.update({k: pick[k] for k in ("code", "name", "unit", "specification") if k in pick})
+            row["priceSource"] = "自制件成本库"
+            result = parts.supply_components(identity, item, library, bindings.get(item["id"]), fields)
+            unit = result["baseUnit"]
+            base, spray = _money(unit * usage), _money(result["sprayUnit"] * usage)
+            row.update(priceSource=f'自制件成本库 · 第 {result["ruleId"]} 行', reference=True,
+                       priceRevision=None, unitPrice=float(unit + result["sprayUnit"]), baseAmount=float(base),
+                       formula=f'{result["formula"]}，{operands} × {_text(unit)} = {base:.2f} 元',
+                       amount=float(base + spray))
+            if result["sprayUnit"]:
+                row.update(sprayAmount=float(spray), sprayFormula=(
+                    f'{result["sprayFormula"]}，{operands} × {_text(result["sprayUnit"])} = {spray:.2f} 元'))
+        else:
+            basis = item.get("basis")
+            row["priceSource"] = "价格库 · " + ("辅材" if item.get("supplySource") else "采购件")
+            if (item.get("effectiveFrom") or "") > today:
+                raise parts.Incomplete("单价尚未生效")
+            if basis not in price_library.BASIS or not price_library.MONEY.fullmatch(str(item.get("price"))):
+                raise parts.Incomplete("缺少每米单价" if row["measure"] == "metre" else "缺少单价")
+            unit = _positive(item["price"], "缺少有效单价")
+            base = _money(unit * usage)
+            row["priceSource"] += " · " + basis
+            row.update(reference=basis != "业务价", unitPrice=float(unit), baseAmount=float(base),
+                       formula=f'{operands} × {_text(unit)} = {base:.2f} 元', amount=float(base))
+    except parts.Incomplete as exc:
+        row["issue"] = str(exc)
+    return row
+
+
+def companion_parts(ledger):
+    """Give the materials ledger only additional physical kits, in catalogue units.
+
+    The standard/optional rows are already present in the sales selection. A
+    linked kit may move from purchasing to in-house production independently.
+    """
+    for row in ledger["rows"]:
+        if row.get("id") and not row["key"].startswith("bom:"):
+            amount = row.get("metres") if row["measure"] == "metre" else row["quantity"]
+            if amount:
+                yield dict(id=row["id"], perUnit=amount)
+
+
+def calculate(db, company, fields, sheet, selected, quantity, *, revision=None):
+    """Reprice only the installed, chargeable parts at this company's current cost rates."""
+    today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+    catalog = {key: dict(json.loads(meta), id=key, kind=kind, price=price, basis=basis, revision=version)
+               for key, kind, meta, price, basis, version in db.execute(
+                   "SELECT id,kind,metadata,price,basis,revision FROM price_catalog "
+                   "WHERE company=? AND archived=0 AND kind IN ('auxiliary','accessory')", (company,))}
+    try:
+        library, bindings = faces.library(db, company)
+    except (ValueError, TypeError, AttributeError):
+        library, bindings = {}, {}
+    rows = [_price(pick, item, sheet, fields, library, bindings, today)
+            for pick, item in _picks(sheet, selected, catalog)]
+    amounts = [Decimal(str(row["amount"])) for row in rows if row["amount"] is not None]
+    complete = bool(amounts) and len(amounts) == len(rows)
+    subtotal = float(sum(amounts)) if amounts else None
+    source = f"技术工作台 · 模型 V{revision:02}" if revision else "技术工作台 · 当前装配清单"
+    return dict(rows=rows, quantity=quantity, subtotal=subtotal, total=float(sum(amounts) * quantity) if complete else None,
+                complete=complete, trial=any(row["reference"] for row in rows), source=source)

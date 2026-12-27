@@ -87,11 +87,13 @@ class SalesArchiveTest(unittest.TestCase):
             (id,company,quote_id,line_id,input_revision,state,packet,updated)
             VALUES ('task','company','quote','product',7,'working',?,'')""", (json.dumps(self.packet),))
 
-    def save(self, revision, *, source="brand-nodo/task", version="7", corrupt=False):
+    def save(self, revision, *, source="brand-nodo/task", version="7", corrupt=False, bom=None):
         p = flat._parameters(self.spec)
         p["revision"] = f"V{revision:02}"
         payload = dict(source=source, source_version=version, doorHinge="left", parameters=p,
                        sheetStock=self.packet["specs"]["sheetStock"], structurePlan={"gauge": {"door": 2, "mount": 2.5}})
+        if bom is not None:
+            payload["materialBom"] = bom
         mesh = dict(parameters=deepcopy(p), dimensions={key: p[key] for key in ("width", "height", "depth")})
         if corrupt:
             mesh["parameters"]["structureMachining"]["lip"] = 0
@@ -132,6 +134,17 @@ class SalesArchiveTest(unittest.TestCase):
         self.line["revision"] += 1
         with self.assertRaisesRegex(ValueError, "版本"):
             self.read()
+
+    def test_only_effective_installed_bill_is_used_and_not_sent_to_cad(self):
+        bill = {"rows": [{"code": "MS821", "perUnit": 1}]}
+        self.save(1, bom=bill)
+        self.save(2, bom={"rows": [{"code": "MS813", "perUnit": 2}]})
+        self.change(2, "applying")
+        self.db.execute("PRAGMA query_only=ON")
+        source = {}
+        parameters = flat.archive(self.db, "quote", self.line, self.spec, source=source)
+        self.assertEqual(source, {"revision": 1, "assembly": bill})
+        self.assertNotIn("materialBom", parameters)
 
     def test_approved_candidate_bridges_exactly_one_sales_revision(self):
         self.save(2, version="6")

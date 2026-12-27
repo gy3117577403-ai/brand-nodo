@@ -16,6 +16,7 @@ import sales_assembly
 import sales_material_flat as flat
 import sales_material_parts as parts
 import sales_mount
+import sales_supplies
 from workspace_common import need
 
 
@@ -188,40 +189,55 @@ def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, par
                  and fields.get("catalogParts", {}) == prior.get("catalogParts", {}))
     if not unchanged and line.get("engineering") and line["engineering"]["state"] != "superseded":
         need(False, "选型与技术交接版本不同，请先核对工程变更。", 409)
-    assembly = sales_assembly.Assembly(db, company, fields)
-    if unchanged and sales_assembly.bound(prior):
-        sheet = sales_assembly.verified_selection(assembly, prior)
-        fields = prior
-        picks = sales_assembly.installation_picks(assembly, quote_bom.selected(fields))
-    else:
-        picks = sales_assembly.installation_picks(assembly, quote_bom.selected(fields))
-        for pick in picks:
-            assembly.require_sale(pick, prior)
-        sheet = assembly.check(picks)
-        fields = dict(fields, salesAssembly=assembly.snapshot(sheet, picks, None))
-    independent = sales_assembly.independent_parts(db, qid, line["key"])
-    if independent:
-        sales_assembly.check_independent(assembly, picks, independent, sheet=sheet)
-
-    # Opening the order report must reconcile even untouched cabinets, without
-    # queueing CAD for the whole folder. Never label this a full material cost.
-    if parts_only:
-        made = parts.calculate(db, company, fields)
-        return dict(_result([], made, qty, "台", None, "自制件成本库"), complete=False, partsOnly=True)
-
     spec = dict(dims, doorHinge=dims["hinge"], **{k: fields[k] for k in
                 ("sheetStock", "cabinetMaterial", "mountMaterial", "doorLock") if k in fields})
     spec["material"] = fields["material"]
     source = {}
     try:
         parameters = flat.archive(db, qid, line, spec, source=source) if unchanged else None
-        if parameters:
-            spec["parameters"] = parameters
-        cuts = _developments.get(spec, cad_root)
     except ValueError as exc:
         need(False, str(exc))
-    if cuts is None:
+    independent = sales_assembly.independent_parts(db, qid, line["key"])
+    if parameters:
+        spec["parameters"] = parameters
+        fields = prior
+        picks = quote_bom.selected(fields)
+        sheet = source.get("assembly")
+        if not sales_supplies.matches_archive(sheet, fields, picks, dims, qty):
+            sheet = None
+        elif independent:
+            sales_assembly.check_distinct({r["id"] for r in sheet["rows"]}, independent)
+    else:
+        assembly = sales_assembly.Assembly(db, company, fields)
+        if unchanged and sales_assembly.bound(prior):
+            sheet = sales_assembly.verified_selection(assembly, prior)
+            fields = prior
+            picks = sales_assembly.installation_picks(assembly, quote_bom.selected(fields))
+        else:
+            picks = sales_assembly.installation_picks(assembly, quote_bom.selected(fields))
+            for pick in picks:
+                assembly.require_sale(pick, prior)
+            sheet = assembly.check(picks)
+            fields = dict(fields, salesAssembly=assembly.snapshot(sheet, picks, None))
+        if independent:
+            sales_assembly.check_independent(assembly, picks, independent, sheet=sheet)
+    try:
+        cuts = None if parts_only else _developments.get(spec, cad_root)
+    except ValueError as exc:
+        need(False, str(exc))
+    if not parts_only and cuts is None:
         return {"pending": True}
+    companions = ()
+    if sheet is None:
+        auxiliary = dict(supplyIssue="缺少与当前选型一致的技术装配清单，请核对生效模型。")
+    else:
+        ledger = sales_supplies.calculate(db, company, fields, sheet, picks, qty, revision=source.get("revision"))
+        auxiliary = dict(supplies=ledger)
+        companions = sales_supplies.companion_parts(ledger)
+    made = parts.calculate(db, company, fields, companions=companions)
+    if parts_only:
+        # A quick verified BOM lookup must work even when development is unavailable.
+        return dict(_result([], made, qty, "台", None, "自制件成本库"), complete=False, partsOnly=True, **auxiliary)
     if parameters:
         boards = stock.rows(parameters["materials"], parameters["thickness"], spec.get("sheetStock", {}),
                             double=dims["model"] == "AE-202")
@@ -231,7 +247,6 @@ def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, par
     choice = grade or GRADES[0]
     plates = [_plate(db, company, lookup["door" if cut["key"] == "door_right" else cut["key"]], cut, choice)
               for cut in cuts]
-    made = parts.calculate(db, company, fields)
     origin = f"技术工作台 · 模型 V{source['revision']:02}" if parameters else "技术工作台 · 按本次选型展开"
     size = " × ".join(format(dims[k], "g") for k in ("width", "height", "depth"))
-    return _result(plates, made, qty, "台", choice, origin, model=dims["model"], size=size)
+    return _result(plates, made, qty, "台", choice, origin, model=dims["model"], size=size, **auxiliary)

@@ -3,6 +3,7 @@ import json
 import sqlite3
 import sys
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +39,13 @@ class MaterialPartsTests(unittest.TestCase):
     def row(self, key, count=1, **fields):
         selection = dict(id=key, perUnit=count)
         return parts.calculate(self.db, "nodo", dict(fields, catalogParts={"accessory": [selection]}))[0]
+
+    def supplies(self, key, *, pick=None, **fields):
+        saved = self.db.execute("SELECT metadata FROM price_catalog WHERE id=?", (key,)).fetchone()
+        item = json.loads(saved[0])
+        selected = dict(id=key, perUnit=1, name=item["name"], version=item.get("version"))
+        selected.update(pick or {})
+        return parts.supply_components(selected, item, self.library, self.library["bindings"].get(key), fields)
 
     def missing(self, row, message):
         self.assertIsNone(row["amount"])
@@ -175,6 +183,112 @@ class MaterialPartsTests(unittest.TestCase):
         self.save()
         self.missing(self.row(A4), "重复")
         self.assertEqual(self.row(A3, width=800)["amount"], 9.35)
+
+    def test_supplies_only_per_piece_ignoring_material_labour_sale_and_example(self):
+        steps = {s["label"]: s for s in self.rule(19)["steps"]}
+        for name in ("材料成本", "人工"):
+            steps[name]["tokens"] = [9999]
+        steps["喷塑面积"]["expression"] = "伪造示例"
+        self.library["materials"][0].pop("price")
+        self.library["materials"][0].pop("density")
+        row = self.supplies(A4, pick=dict(perUnit=4, price=400, costRule={"rule": 4}),
+                            quantity=8, material="SUS316", spray=1)
+        self.assertEqual((row["ruleId"], row["baseUnit"], row["sprayUnit"]),
+                         (19, Decimal("0.00"), Decimal("2.23")))
+        self.assertIsInstance(row["baseUnit"], Decimal)
+        self.assertIsInstance(row["sprayUnit"], Decimal)
+        self.assertIn("323 × 265 × 0.000001", row["sprayFormula"])
+        self.assertIn("0.085595 ㎡ × 26 元/㎡", row["sprayFormula"])
+        self.assertNotIn("伪造示例", row["sprayFormula"])
+
+    def test_supplies_keep_bound_dimensions_and_round_components_separately(self):
+        door = self.supplies("accessory-rate-82451130", width="1000", height="1800")
+        self.assertEqual((door["ruleId"], door["baseUnit"], door["sprayUnit"]),
+                         (45, Decimal("11.20"), Decimal("1.15")))
+        self.assertIn("(300 − 93) × (380 − 167)", door["sprayFormula"])
+        other = self.supplies("accessory-rate-82511510")
+        self.assertEqual((other["baseUnit"], other["sprayUnit"]), (Decimal("25.69"), Decimal("21.53")))
+        with self.assertRaisesRegex(parts.Incomplete, "宽度"):
+            self.supplies(A3)
+        self.assertEqual(self.supplies(A3, width="800")["sprayUnit"], Decimal("4.91"))
+
+    def test_reinforcement_supplies_require_actual_dimensions_but_not_zero_area_rate(self):
+        key = "accessory-rate-82692330"
+        self.library["materials"] = []
+        row = self.supplies(key, height="1800", width="1000")
+        self.assertEqual((row["baseUnit"], row["sprayUnit"]), (Decimal("11.17"), Decimal("0.00")))
+        self.assertIn("(1800 − 170) ÷ 1000", row["formula"])
+        self.assertIn("(1000 − 147) ÷ 1000", row["formula"])
+        self.assertIn("喷塑面积 0", row["sprayFormula"])
+        for width in ("", "?", 0, -1, 1.0001):
+            with self.subTest(width=width), self.assertRaisesRegex(parts.Incomplete, "宽度"):
+                self.supplies(key, height=1800, width=width)
+        self.assertEqual(self.supplies(CABLE)["sprayUnit"], Decimal("0.00"))
+
+    def test_only_positive_coating_area_needs_bound_spray_rate(self):
+        rate = self.library["materials"][0]
+        rate.pop("spray")
+        with self.assertRaisesRegex(parts.Incomplete, "喷塑单价"):
+            self.supplies(A4)
+        for value in (-1, "26", False, None):
+            rate["spray"] = value
+            with self.assertRaisesRegex(parts.Incomplete, "喷塑单价"):
+                self.supplies(A4)
+        rate["spray"] = 0
+        self.assertEqual(self.supplies(A4)["sprayUnit"], Decimal("0.00"))
+        self.library["materials"].append(rate)
+        with self.assertRaisesRegex(parts.Incomplete, "唯一"):
+            self.supplies(A4)
+
+    def test_supplies_ownership_binding_and_specification_cannot_be_guessed(self):
+        for changed in (dict(modelVersion=9876), dict(code="wrong"), dict(unit="根")):
+            with self.assertRaisesRegex(parts.Incomplete, "档案不符"):
+                self.supplies(A4, pick=changed)
+        with self.assertRaisesRegex(parts.Incomplete, "用量"):
+            self.supplies(A4, pick=dict(perUnit=0.25))
+        with self.assertRaisesRegex(parts.Incomplete, "未绑定"):
+            self.supplies("accessory-model-120794733")
+        self.rule(19)["unit"] = "米"
+        with self.assertRaisesRegex(parts.Incomplete, "单位"):
+            self.supplies(A4)
+        self.library["bindings"][A4]["identity"][2] = "旧规格"
+        with self.assertRaisesRegex(parts.Incomplete, "绑定不符"):
+            self.supplies(A4)
+
+    def test_missing_component_is_distinct_from_an_incomplete_expression(self):
+        steps = self.rule(19)["steps"]
+        steps[:] = [s for s in steps if s["label"] not in ("辅材", "喷塑成本")]
+        with self.assertRaisesRegex(parts.Incomplete, "缺少喷塑成本"):
+            self.supplies(A4)
+        steps[:] = [s for s in steps if s["label"] != "喷塑面积"]
+        row = self.supplies(A4)
+        self.assertEqual((row["baseUnit"], row["sprayUnit"]), (Decimal("0.00"), Decimal("0.00")))
+        steps.clear()
+        with self.assertRaisesRegex(parts.Incomplete, "步骤"):
+            self.supplies(A4)
+
+    def test_supplies_reject_cross_component_references_and_malformed_input(self):
+        steps = self.rule(19)["steps"]
+        for name in ("辅材", "喷塑成本"):
+            step = next(s for s in steps if s["label"] == name)
+            original = step["tokens"]
+            for tokens in (["材料成本"], ["人工"], ["合计"], ["辅材"], ["喷塑成本"],
+                           [1, 0, "/"], ["*"], [True], [], [1, 2], [None]):
+                step["tokens"] = tokens
+                with self.subTest(name=name, tokens=tokens), self.assertRaisesRegex(parts.Incomplete, "公式"):
+                    self.supplies(A4)
+            step["tokens"] = original
+            steps.append(step)
+            with self.assertRaisesRegex(parts.Incomplete, "重复"):
+                self.supplies(A4)
+            steps.pop()
+        area = next(s for s in steps if s["label"] == "喷塑面积")
+        area["unit"] = "米"
+        with self.assertRaisesRegex(parts.Incomplete, "单位"):
+            self.supplies(A4)
+        steps.remove(area)
+        with self.assertRaisesRegex(parts.Incomplete, "喷塑面积"):
+            self.supplies(A4)
 
 
 if __name__ == "__main__":

@@ -35,6 +35,7 @@ export type ProjectAudit = Pick<QuotePriceAudit, "standalone"> & {
 // Per unit in yuan. Even a part awaiting a price belongs to the materials ledger.
 export type MaterialEstimate = {
   subtotal: number | null; complete: boolean; trial: boolean; partIds: string[]; partsOnly?: boolean;
+  supplies?: { subtotal: number | null; complete: boolean; trial: boolean };
   lookup?: "checking" | "failed";
 };
 const cents = (value?: number) => Number.isFinite(value) ? Math.round(value! * 100) : undefined;
@@ -80,8 +81,11 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
       amounts.set(category, sum(details.map(row => cents(row.amount))));
     }
     const breakdown = sum([...amounts.values()]);
-    // A material preview can only fill its column. It is never a complete unit cost.
-    if (material) amounts.set("材料成本", cents(material.subtotal ?? undefined));
+    // Both previews are partial ledgers. Neither can supply a complete unit cost.
+    if (material) {
+      amounts.set("材料成本", cents(material.subtotal ?? undefined));
+      amounts.set("辅材成本", cents(material.supplies?.subtotal ?? undefined));
+    }
     // A standalone self-made part may have an older, all-in cost in the audit.
     const standaloneCost = snapshot?.standalone && !material ? recorded(snapshot.costCents) : undefined;
     if (!items.length && snapshot) {
@@ -113,7 +117,13 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
   if (rows.some(row => row.material && !row.material.complete)) totals[index] = undefined;
   const knownMaterials = totals[index] === undefined && rows.some(row => row.material)
     ? sum(rows.map(row => row.totals[index]).filter(value => value !== undefined)) : undefined;
+  const supplyIndex = projectCategories.indexOf("辅材成本");
+  const supplyTrial = rows.some(row => row.material?.supplies?.trial && row.totals[supplyIndex] !== undefined);
+  if (rows.some(row => row.material?.supplies && !row.material.supplies.complete)) totals[supplyIndex] = undefined;
+  const knownSupplies = totals[supplyIndex] === undefined && rows.some(row => row.material?.supplies)
+    ? sum(rows.map(row => row.totals[supplyIndex]).filter(value => value !== undefined)) : undefined;
   return { rows, unassigned, revenue, cost, grossCost, quantities, knownAttachments, knownMaterials, materialTrial,
+    knownSupplies, supplyTrial,
     missing: rows.filter(row => row.cost === undefined).length, totals };
 }
 
