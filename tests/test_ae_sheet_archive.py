@@ -1,0 +1,191 @@
+"""Isolated drawing-worker fixtures exercising the real archive and HTTP handler."""
+
+import gzip
+import json
+from pathlib import Path
+import sqlite3
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from urllib.parse import unquote
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+import engineering_drawings as drawings
+import workbench as wb
+from workspace_common import Problem
+
+
+class SheetArchiveTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.exchange = Path(tmp.name)
+        self.folder = self.exchange / "brand-nodo-drawings" / "run"
+        self.out = self.folder / "output"
+        for name in ("dwg", "cuts", "preview", "standard"):
+            (self.out / name).mkdir(parents=True)
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript(wb.engineering_projects.SCHEMA + drawings.SCHEMA)
+        self.db.execute("""INSERT INTO engineering_model_projects(id,company,member,name,initial,created)
+                           VALUES('project', ?, 'owner', '样板/一', '{}', '')""", (wb.COMPANY,))
+        config = dict(kind="single", version=2, templateId="AE-SINGLE-02")
+        dims = dict(width=400, height=570, depth=250)
+        self.payload = dict(parameters=dict(**dims, configuration=config, holes=[], revision="V02"))
+        mesh = json.dumps(dict(dimensions=dims, faces=[], parts=[])).encode()
+        (self.out / "mesh.json").write_bytes(mesh)
+        self.db.execute("""INSERT INTO engineering_project_previews(task_id,revision,token,payload,state,mesh,created)
+                           VALUES('project',2,'model',?,'ready',?,'')""", (json.dumps(self.payload), gzip.compress(mesh)))
+        self.db.execute("""INSERT INTO engineering_drawing_jobs(workspace,task_id,revision,token,model_hash,state)
+                           VALUES(1,'project',2,'run',?,'queued')""", (drawings.digest(mesh),))
+        self.db.commit()
+        self.paths = dict(bundle="cabinet-drawings.zip", step="model.step", bom="bom.csv",
+                          holes="hole-coordinates.csv", sheets="standard/sheets.pdf")
+        self.proof = dict(validation=dict(stepReadback=dict(valid=True), package=dict(crcVerified=True)), drawings=[])
+        self.status = dict(state="done", files=self.paths, sourceHash=drawings.digest(mesh))
+        # Leave a cutting profile and an ordinary formed sheet between the four new IDs.
+        for i, (part, category, ratio) in enumerate((
+                ("assembly", "assembly", 6), ("formed_top", "formed", 3), ("wrap", "flat", None),
+                ("body_weld", "weld", 6), ("formed_door", "formed", None), ("door_weld", "weld", 8)), 1):
+            key = f"d{i}"
+            self.paths[key] = f"dwg/{part}.dwg"
+            self.paths[key + "p"] = f"preview/{part}.svg"
+            dwg = b"AC1032-" + part.encode()
+            (self.out / self.paths[key]).write_bytes(dwg)
+            (self.out / self.paths[key + "p"]).write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"/>')
+            entry = dict(part=part, category=category, name=part, sha256=drawings.digest(dwg),
+                         validation=dict(roundtripGeometryEqual=True), attributes={"图纸编号": f"TEST-{i}"})
+            if ratio:
+                entry.update(sheetStyle="AE-SINGLE-A3-01", plotRatio=ratio)
+                self.paths[key + "pdf"] = f"standard/{part}.pdf"
+            if part == "assembly":
+                entry["oppositeEdges"] = {"REFERENCE_BACK_HIDDEN": 1}
+                self.paths[key + "h"] = "preview/assembly-hidden.svg"
+                (self.out / self.paths[key + "h"]).write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"><circle/></svg>')
+            if category == "flat":
+                self.paths[key + "c"] = f"cuts/{part}.dxf"
+                (self.out / self.paths[key + "c"]).write_bytes(b"cut")
+            self.proof["drawings"].append(entry)
+        for key in ("step", "bom", "holes"):
+            (self.out / self.paths[key]).write_bytes(b"header\n")
+        with ZipFile(self.out / self.paths["bundle"], "w") as bundle:
+            for path in self.paths.values():
+                if path.endswith(".pdf"):
+                    body = b"%PDF-1.4\n" + path.encode() + b"\n%%EOF\n"
+                    (self.out / path).write_bytes(body)
+                    bundle.writestr(path, body)
+        for i, entry in enumerate(self.proof["drawings"], 1):
+            if entry.get("sheetStyle"):
+                entry["printHash"] = drawings.digest((self.out / self.paths[f"d{i}pdf"]).read_bytes())
+                if entry["part"] == "assembly":
+                    entry["bookHash"] = drawings.digest((self.out / self.paths["sheets"]).read_bytes())
+
+    def serve(self, asset=None, member="owner"):
+        (self.folder / "status.json").write_text(json.dumps(self.status), encoding="utf-8")
+        (self.out / "result.json").write_text(json.dumps(self.proof), encoding="utf-8")
+        handler = SimpleNamespace(command="GET", server=SimpleNamespace(), reply=lambda *args: args)
+        return wb.Handler.serve_drawings(handler, self.db, "project", 2, asset, member, self.exchange, workspace=True)
+
+    def test_archived_sheet_ids_match_zip_and_downloads_after_reordering(self):
+        data = json.loads(self.serve()[1])
+        self.assertEqual(data["state"], "ready")
+        sheets = data["sheets"]
+        self.assertEqual([s["key"] for s in sheets], ["d1", "d4", "d6", "d2", "d3", "d5"])
+        self.assertEqual([s["name"] for s in sheets[:4]], ["总装图", "箱体焊接图", "门板焊接图", "顶板零件图"])
+        self.assertEqual([s["scale"] for s in sheets[:4]], ["1:6", "1:6", "1:8", "1:3"])
+        for sheet in sheets[:4]:
+            key = sheet["key"]
+            self.assertEqual((sheet["paper"], sheet["code"]), ("A3", "TEST-" + key[1:]))
+            self.assertTrue(sheet["pdf"].endswith("/" + key + ".pdf"))
+            self.assertEqual(self.serve(key + ".pdf")[1], (self.out / self.paths[key + "pdf"]).read_bytes())
+            self.assertEqual(self.serve(key + ".dwg")[1], (self.out / self.paths[key]).read_bytes())
+        self.assertTrue(sheets[4]["cut"].endswith("/d3.dxf"))
+        self.assertTrue(sheets[0]["hiddenPreview"].endswith("/d1-hidden.svg"))
+        self.assertEqual(self.serve("d1-hidden.svg")[1], (self.out / self.paths["d1h"]).read_bytes())
+        self.assertFalse(any("pdf" in s for s in sheets[4:]))
+        self.assertTrue(data["downloads"][-1]["url"].endswith("/sheets.pdf"))
+        code, body, mime, headers = self.serve("sheets.pdf")
+        self.assertEqual((code, mime, body), (200, "application/pdf", (self.out / self.paths["sheets"]).read_bytes()))
+        self.assertIn("样板_一_V02_四张工程图合订本.pdf", unquote(headers["Content-Disposition"]))
+        self.assertNotIn("drawingProject", self.db.execute("SELECT payload FROM engineering_project_previews").fetchone()[0])
+
+    def test_pdf_access_follows_owner_workspace_job_and_revision(self):
+        self.serve()
+        for name in ("sheets.pdf", "d1.pdf"):
+            with self.assertRaises(Problem):
+                self.serve(name, "other")
+            for subject, version, scope in (("project", 1, True), ("other", 2, True), ("project", 2, False)):
+                with self.assertRaises(Problem) as denied:
+                    drawings.artifact(self.db, subject, version, scope, {}, None, None, name)
+                self.assertEqual(denied.exception.status, 404)
+        for name in ("d3.pdf", "basis_01.pdf", "e1.pdf", "../sheets.pdf", "standard/assembly.pdf"):
+            with self.assertRaises(Problem):
+                self.serve(name)
+
+    def test_old_ready_manifest_does_not_gain_unarchived_pdfs(self):
+        old = [dict(key="d1", name="原总装", category="assembly"), dict(key="d2", name="旧顶板", category="formed")]
+        self.db.execute("UPDATE engineering_drawing_jobs SET state='ready',manifest=?", (json.dumps(old),))
+        data = json.loads(self.serve()[1])
+        self.assertEqual([s["name"] for s in data["sheets"]], ["原总装", "旧顶板"])
+        self.assertFalse(any("pdf" in s for s in data["sheets"]))
+        self.assertFalse(any(d["url"].endswith(".pdf") for d in data["downloads"]))
+
+    def test_other_dimensions_keep_original_sheet_order_and_ids(self):
+        self.payload["parameters"]["width"] = 600
+        mesh = json.loads((self.out / "mesh.json").read_bytes())
+        mesh["dimensions"]["width"] = 600
+        body = json.dumps(mesh).encode()
+        self.db.execute("UPDATE engineering_project_previews SET payload=?,mesh=?",
+                        (json.dumps(self.payload), gzip.compress(body)))
+        (self.out / "mesh.json").write_bytes(body)
+        self.status["sourceHash"] = drawings.digest(body)
+        self.db.execute("UPDATE engineering_drawing_jobs SET model_hash=?", (self.status["sourceHash"],))
+        for entry in self.proof["drawings"]:
+            entry.pop("sheetStyle", None)
+        self.status["files"] = {k: v for k, v in self.paths.items() if not v.endswith(".pdf")}
+        with ZipFile(self.out / self.paths["bundle"], "w") as bundle:
+            bundle.write(self.out / "model.step", "model.step")
+        data = json.loads(self.serve()[1])
+        self.assertEqual(data["state"], "ready")
+        self.assertEqual([s["key"] for s in data["sheets"]], [f"d{i}" for i in range(1, 7)])
+        self.assertFalse(any("pdf" in s for s in data["sheets"]))
+        self.assertEqual(len(data["downloads"]), len(drawings.DOWNLOADS))
+
+    def test_archive_rejects_missing_or_swapped_files_and_invalid_identity(self):
+        (self.out / "result.json").write_text(json.dumps(self.proof), encoding="utf-8")
+        job = drawings.lookup(self.db, "project", 2, True)
+        payload = dict(self.payload, drawingProject="样板")
+        for fault in (dict(d1pdf=self.paths["d2pdf"]), dict(sheets="sheets.pdf"), dict(d3pdf="standard/wrap.pdf")):
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                drawings.collect(self.db, "project", 2, True, job, self.folder,
+                                 dict(self.status, files={**self.paths, **fault}), payload)
+        payload["parameters"]["width"] = 600
+        with self.assertRaises(ValueError):
+            drawings.collect(self.db, "project", 2, True, job, self.folder, self.status, payload)
+        del self.paths["d4pdf"]
+        self.assertEqual(json.loads(self.serve()[1])["state"], "failed")
+
+    def test_wrong_print_scale_or_different_prints_are_rejected(self):
+        page = self.proof["drawings"][0]
+        job = drawings.lookup(self.db, "project", 2, True)
+        payload = dict(self.payload, drawingProject="样板")
+        for field, bad in (("plotRatio", 5), ("printHash", "0"*64), ("bookHash", "0"*64)):
+            with self.subTest(field=field):
+                original = page[field]
+                page[field] = bad
+                (self.out / "result.json").write_text(json.dumps(self.proof), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    drawings.collect(self.db, "project", 2, True, job, self.folder, self.status, payload)
+                page[field] = original
+
+    def test_zip_mismatch_rejects_all_files_atomically(self):
+        (self.out / self.paths["d1pdf"]).write_bytes((self.out / self.paths["d6pdf"]).read_bytes())
+        self.assertEqual(json.loads(self.serve()[1])["state"], "failed")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM engineering_drawing_files").fetchone()[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

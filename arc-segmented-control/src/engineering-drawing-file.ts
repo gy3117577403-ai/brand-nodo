@@ -1,7 +1,7 @@
 import { downloadBlob } from "./work-progress";
 
 /** A drawing response must be an actual attachment, never a sign-in page or an API error. */
-export type DrawingFormat = "DWG" | "ZIP";
+export type DrawingFormat = "DWG" | "ZIP" | "PDF";
 
 function attachmentName(header: string, format: DrawingFormat) {
   const encoded = /(?:^|;)\s*filename\*=utf-8''([^;]+)/i.exec(header)?.[1];
@@ -26,8 +26,14 @@ export async function readDrawingFile(url: string, format: DrawingFormat, signal
     throw new Error("文件接收不完整，请重试。");
   }
   const prefix = await file.slice(0, 6).text();
-  if (format === "DWG" ? !/^AC10\d\d$/.test(prefix) : !prefix.startsWith("PK\u0003\u0004")) {
+  if ((format === "DWG" && !/^AC10\d\d$/.test(prefix))
+    || (format === "ZIP" && !prefix.startsWith("PK\u0003\u0004"))
+    || (format === "PDF" && !prefix.startsWith("%PDF-"))) {
     throw new Error("收到的文件格式与图纸不符，请重试。");
+  }
+  // Compressed and streamed responses may not supply the decoded file length.
+  if (format === "PDF" && !(await file.slice(-1024).text()).trimEnd().endsWith("%%EOF")) {
+    throw new Error("文件接收不完整，请重试。");
   }
   return { file, name };
 }

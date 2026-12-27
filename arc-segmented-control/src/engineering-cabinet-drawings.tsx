@@ -218,14 +218,18 @@ function DrawingDownloads({ sheet, downloads, label }: { sheet?: CabinetDrawingS
   ];
   if (!sheet && !downloads.length) return null;
   const busy = state?.phase === "fetching";
-  return <div className="eng-file-actions">
-    {sheet && <Button type="button" size="sm" variant="secondary" disabled={busy}
-      onClick={() => void download(sheet.dwg, "DWG")} title={sheet.name + " · " + label}>
-      <Download size={14} aria-hidden="true" />下载当前 DWG
-    </Button>}
+  const currentFiles: { format: DrawingFormat; url: string }[] = [];
+  if (sheet?.pdf) currentFiles.push({ format: "PDF", url: sheet.pdf });
+  if (sheet) currentFiles.push({ format: "DWG", url: sheet.dwg });
+  return <div className="eng-file-actions" data-pdf={sheet?.pdf ? "" : undefined}>
+    {currentFiles.map(({ format, url }) => <Button key={format} type="button" size="sm" variant="secondary" disabled={busy}
+      aria-label={"下载当前 " + format} title={["下载当前 " + format, sheet?.name, sheet?.code, label].filter(Boolean).join(" · ")}
+      onClick={() => void download(url, format)}>
+      <Download size={14} aria-hidden="true" /><span className="eng-file-prefix">下载当前</span> {format}
+    </Button>)}
     {bundle && <Button type="button" size="sm" className="eng-primary-action" disabled={busy}
-      onClick={() => void download(bundle.url, "ZIP")} title={label + " 全部图纸及配套文件"}>
-      <FileArchive size={14} aria-hidden="true" />下载整包 ZIP
+      aria-label="下载整包 ZIP" onClick={() => void download(bundle.url, "ZIP")} title={label + " 全部图纸及配套文件"}>
+      <FileArchive size={14} aria-hidden="true" /><span className="eng-file-prefix">下载整包</span> ZIP
     </Button>}
     {groups.some(group => group.links.length) && <Popover.Root>
       <Popover.Trigger asChild><Button size="sm" type="button" variant="secondary" aria-label="更多下载" title="更多下载">
@@ -237,7 +241,11 @@ function DrawingDownloads({ sheet, downloads, label }: { sheet?: CabinetDrawingS
           {groups.map(group => group.links.length > 0 && <div key={group.name} role="group" aria-label={group.name}>
             <div className="eng-draw-download-heading"><span>{group.name}</span><span>{label}</span></div>
             {group.links.map(item => <Popover.Close asChild key={item.url}>
-              <a href={assetUrl(item.url)} download><span>{item.name}</span><small>{item.format}</small></a>
+              {item.format === "PDF"
+                ? <button type="button" disabled={busy} onClick={() => void download(item.url, "PDF")}>
+                  <span>{item.name}</span><small>PDF</small>
+                </button>
+                : <a href={assetUrl(item.url)} download><span>{item.name}</span><small>{item.format}</small></a>}
             </Popover.Close>)}
           </div>)}
         </Popover.Content>
@@ -334,11 +342,20 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
   const billing = tab==="bill" && !!view?.delivery;
   const showingPaper = !measuring && !modeling && !billing;
   const reference = paperTab === "reference" && !draftGeometry;
-  const sheets = reference ? view?.base?.sheets : view?.sheets;
+  const sheets = (reference ? view?.base?.sheets : view?.sheets) ?? [];
+  const engineeringSheets = sheets.filter(sheet => sheet.pdf);
+  const groups = [
+    { name: "工程图", rows: engineeringSheets },
+    ...categories.map(group => ({
+      name: group.name,
+      rows: sheets.filter(sheet => !sheet.pdf && group.includes.includes(sheet.category)),
+    })),
+  ];
   const paperKey = revision + ":" + paperTab;
   const data=view?.delivery;
-  const chosenKey=chosen[paperKey]??(!reference?restore?.key??data?.pages[0]?.key:undefined);
-  const current = sheets?.find(sheet => sheet.key === chosenKey) ?? sheets?.[0];
+  const chosenKey = chosen[paperKey] ?? (reference ? undefined
+    : restore?.key ?? engineeringSheets[0]?.key ?? data?.pages[0]?.key);
+  const current = sheets.find(sheet => sheet.key === chosenKey) ?? sheets[0];
   const page=reference?undefined:data?.pages.find(p=>p.key===current?.key);
   const actions:DeliveryActions|undefined=data&&view?{data,active,sheets:view.sheets,pick:no=>{pick(no);display(true);},
     go:(mode,id,face)=>{onRestore(active,current?.key??"");go(mode,id,face);},
@@ -395,24 +412,28 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
     {measuring && <CabinetTakeoff key={revision + ":" + draftGeometry} task={task} workspace={workspace || draftGeometry}
       revision={revision} label={label} draft={pendingDraft} />}
     {modeling && <section className="eng-draw-model" aria-label="本版三维">{model}</section>}
-    {current && sheets ? <div className="eng-draw-layout" data-rail={!!page&&listOpen} hidden={!showingPaper}>
+    {current ? <div className="eng-draw-layout" data-rail={!!page&&listOpen} hidden={!showingPaper}>
         <nav className="eng-draw-directory" aria-label="图纸目录">
-          {categories.map(group => {
-            const rows = sheets.filter(sheet => group.includes.includes(sheet.category));
-            return rows.length > 0 && <div key={group.name} role="group" aria-label={group.name}>
-              <h3>{group.name}<small>{rows.length}</small></h3>
-              {rows.map(sheet => <button type="button" key={sheet.key} title={sheet.name}
-                aria-pressed={sheet.key === current.key} onClick={() => {
-                  pick("");choose(before => ({ ...before, [paperKey]: sheet.key }));
-                }}>
-                <FileText size={14} aria-hidden="true" /><span>{sheet.name.replace('（图纸版）','')}</span>
-              </button>)}
-            </div>;
-          })}
+          {groups.map(({ name, rows }) => rows.length > 0 && <div key={name} role="group" aria-label={name}>
+            <h3>{name}<small>{rows.length}</small></h3>
+            {rows.map(sheet => <button type="button" key={sheet.key}
+              title={sheet.pdf && sheet.code ? sheet.name + " · " + sheet.code : sheet.name}
+              aria-pressed={sheet.key === current.key} onClick={() => {
+                pick("");choose(before => ({ ...before, [paperKey]: sheet.key }));
+              }}>
+              <FileText size={14} aria-hidden="true" />
+              <span>{sheet.name.replace('（图纸版）','')}
+                {sheet.pdf && sheet.code && <small aria-hidden="true">{sheet.code}</small>}
+              </span>
+            </button>)}
+          </div>)}
         </nav>
         <div className="eng-draw-workspace">
           <DrawingSurface key={current.preview} sheet={current} actions={actions} page={page}>
-            <div><h3>{current.name}</h3><p>{[current.code, label, (reference || reuse) && base?.label].filter(Boolean).join(" · ")}</p></div>
+            <div><h3>{current.name}</h3>
+              <p>{[current.code, label, current.paper, current.scale && "比例 " + current.scale,
+                (reference || reuse) && base?.label].filter(Boolean).join(" · ")}</p>
+            </div>
             {page&&<Button type="button" size="sm" variant="ghost" aria-pressed={listOpen} onClick={()=>display(!listOpen)}><ListTree size={14}/>{listOpen?"收起明细":"装配明细"}</Button>}
             {!page&&active&&!reference&&actions&&<Button type="button" size="sm" variant="ghost" onClick={()=>actions.open(actions.data.pages[0].key,active)}>返回装配图</Button>}
             {(reference || reuse) && base && <small>{[base.dimensions.width, base.dimensions.height, base.dimensions.depth].join(" × ")} mm</small>}

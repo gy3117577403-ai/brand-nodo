@@ -1,0 +1,156 @@
+"""Assemble the four AE sheets from one immutable job, before DWG conversion."""
+
+from collections import defaultdict
+from functools import lru_cache
+import hashlib
+import json
+import zipfile
+
+from ae_delivery import native_measure, parameter
+from ae_sheet_bridge import PARTS, SHEETS, STYLE
+from ae_sheet_frame import frame_items, logo_box
+from ae_sheet_marks import Paper, number
+from ae_sheet_dxf import write_dxf
+from ae_sheet_views import project_views
+from ae_sheet_layout import annotate
+
+@lru_cache(maxsize=1)
+def _brand():
+    """Use only the symbol fills in the installed title block. Never import its attributes."""
+    from cad_details import document
+    from drawings import TEMPLATES
+    from ezdxf.path import from_hatch
+
+    doc = document(TEMPLATES["assembly"])
+    title = next(e for e in doc.modelspace().query("INSERT") if e.dxf.name.startswith("$CAXA_TITLE"))
+    paths = []
+    for hatch in doc.blocks[title.dxf.name].query("HATCH"):
+        contours = []
+        for outline in from_hatch(hatch):
+            pts = [(v.x, -v.y) for v in outline.flattening(.01)]
+            if len(pts) < 3 or not all(-50 < x < 0 and -16 < y < 0 for x, y in pts):
+                continue
+            contours += [["M", *pts[0]], *[["L", *v] for v in pts[1:]], ["Z"]]
+        if contours:
+            paths.append(contours)
+    if not paths:
+        raise ValueError("图签缺少企业标识，请核对图框模板")
+    return paths
+
+
+def _add_frame(sheet):
+    sheet["items"].extend(frame_items(sheet))
+    _, _, x, y = logo_box(sheet)
+    for shape in _brand():
+        d = [[cmd, x + loc[0], y + loc[1]] if loc else [cmd] for cmd, *loc in shape]
+        sheet["items"].append(dict(op="path", d=d, layer="TITLE", lw=.18, stroke=False, fill=True))
+
+
+def _material(piece):
+    value = piece.get("material") or {}
+    return " ".join(filter(None, (parameter(value.get("name")), parameter(value.get("grade")))))
+
+
+def _mass(items):
+    values = [native_measure(piece).get("kg") for piece in items]
+    # An incomplete assembly mass must not look like a measured total.
+    return number(sum(values), 4) if values and all(values) else ""
+
+
+def _door_bom(members):
+    groups = defaultdict(list)
+    for piece in members:
+        kind = piece["id"].split("_", 1)[0]
+        name = {"brace": "弯角件", "hinge": "铰链管"}.get(kind, piece["name"])
+        groups[(piece["code"], name, _material(piece), _mass([piece]))].append(piece)
+    return [dict(no=str(i), number=code, name=name, material=material, weight=weight,
+                 total=_mass(rows), qty=str(len(rows)), remark="")
+            for i, ((code, name, material, weight), rows) in enumerate(groups.items(), 1)]
+
+
+@lru_cache(maxsize=1)
+def _mesh(work):
+    data = json.loads((work / "mesh.json").read_bytes())
+    # Free triangle data before projecting and plotting the four sheets.
+    for piece in data["parts"]:
+        piece.pop("vertices", None)
+        piece.pop("triangles", None)
+    return data
+
+
+def _title(part, p, work, pieces):
+    import ezdxf
+    from ezdxf import bbox
+    from flats import prepared_flat
+    from reference_assets import weld_members
+
+    width, height, depth = (p[k] for k in ("width", "height", "depth"))
+    names = list(pieces) if part == "assembly" else ["top"] if part == "formed_top" else weld_members(p, part)
+    members = [pieces[k] for k in names]
+    # Keep the current native drawing-number convention and the exact part revision.
+    codes = {"assembly": f"AE00.{width:g}.{height:g}.{depth:g}",
+             "body_weld": pieces["wrap"]["code"].rsplit(".", 1)[0],
+             "door_weld": pieces["door"]["code"].rsplit(".", 1)[0],
+             "formed_top": pieces["top"]["code"]}
+    materials = {_material(piece) for piece in members} - {""}
+    label = next(iter(materials)) if len(materials) == 1 else "见明细" if materials else ""
+    finish = parameter((members[0].get("material") or {}).get("finish")) if len(members) == 1 else "见零件图"
+    title = dict(number=codes[part], name=SHEETS[part][1], material=label, finish=finish,
+                 revision=p["revision"], weight=_mass(members), count="1", page="1")
+    blank = None
+    if part == "formed_top":
+        ext = bbox.extents(ezdxf.readfile(work / "cuts/top.dxf").modelspace())
+        length, width = ext.size.y, ext.size.x
+        blank = dict(cut="cuts/top.dxf", axes=[1, 0], size=[length, width], basis="cut-profile")
+        title.update(length=number(length), width=number(width), thickness=number(pieces["top"]["thickness"]),
+                     area=number(prepared_flat("top", p)["face"].area / 1e6, 4))
+    bom = _door_bom(members) if part == "door_weld" else []
+    return title, blank, bom
+
+
+def compose(part, p, work, records, request, scene=None):
+    mesh = _mesh(work)
+    pieces = {q["id"]: q for q in mesh["parts"]}
+    title, blank, bom = _title(part, p, work, pieces)
+    name, _, ratio = SHEETS[part]
+    sheet = dict(key=part, width=420, height=297, ratio=ratio, items=[], title=title, bom=bom)
+    _add_frame(sheet)
+    views = project_views(part, p, work, records)
+    envelope = None
+    if part == "assembly" and scene is not None:
+        from ae_sheet_views import with_fittings
+        views, envelope = with_fittings(views, mesh, scene)
+    marks = annotate(Paper(sheet), part, views, mesh, pieces, request, envelope)
+    write_dxf(sheet, work / "drawing" / f"{part}.dxf")
+    attrs = {"图纸名称": title["name"], "图纸编号": title["number"], "图纸比例": f"1:{ratio}",
+             "标记A": p["revision"], "更改文件号A": "", "材料名称": title["material"], "表面处理": title["finish"],
+             "重量": title["weight"], "表面积": title.get("area", ""), "厚度": title.get("thickness", ""),
+             "长度": title.get("length", ""), "宽度": title.get("width", ""), "页数": "1", "页码": "1"}
+    return dict(sheet=sheet, name=name, number=title["number"], ratio=ratio, titleBlank=blank,
+                attributes=attrs, holeAnnotations=marks)
+
+
+def package(work, files):
+    """Deliver only PDFs whose corresponding DWGs passed the native readback."""
+    report = json.loads((work / "result.json").read_bytes())
+    by_part = {e["part"]: (f"d{i}", e) for i, e in enumerate(report["drawings"], 1)
+               if e.get("sheetStyle") == STYLE}
+    if set(by_part) != PARTS.keys():
+        raise ValueError("四张工程图必须来自同批次")
+    attachments = {"sheets": "standard/sheets.pdf"}
+    hashes = {"sheets": by_part["assembly"][1]["bookHash"]}
+    for part in PARTS:
+        key, row = by_part[part]
+        if (files[key] != f"dwg/{part}.dwg" or not row["validation"]["roundtripGeometryEqual"]
+                or row["standardPreviewHash"] != hashlib.sha256((work / files[key+"p"]).read_bytes()).hexdigest()):
+            raise ValueError("打印文件与 DWG 归档版次不一致")
+        attachments[key+"pdf"] = f"standard/{part}.pdf"
+        hashes[key+"pdf"] = row["printHash"]
+    with zipfile.ZipFile(work / "cabinet-drawings.zip", "a", zipfile.ZIP_DEFLATED) as bundle:
+        for key, path in attachments.items():
+            data = (work / path).read_bytes()
+            if (not data.startswith(b"%PDF-") or not data.rstrip().endswith(b"%%EOF")
+                    or hashlib.sha256(data).hexdigest() != hashes[key]):
+                raise ValueError("工程图打印文件不完整")
+            bundle.writestr(path, data)
+    files.update(attachments)

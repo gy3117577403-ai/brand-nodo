@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
-import { readDrawingFile, saveDrawingFile } from "../arc-segmented-control/src/engineering-drawing-file.ts";
+
+const hook = registerHooks({ resolve(name, context, next) {
+  return next(name === "./work-progress" ? name + ".ts" : name, context);
+} });
+const { readDrawingFile, saveDrawingFile } = await import("../arc-segmented-control/src/engineering-drawing-file.ts");
+hook.deregister();
+
+// A single blank page, with byte offsets relative to the LF-delimited header.
+const pdf = [
+  "%PDF-1.7",
+  "1 0 obj", "<< /Type /Catalog /Pages 2 0 R >>", "endobj",
+  "2 0 obj", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "endobj",
+  "3 0 obj", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources <<>> >>", "endobj",
+  "xref", "0 4", "0000000000 65535 f ", "0000000009 00000 n ", "0000000058 00000 n ", "0000000115 00000 n ",
+  "trailer", "<< /Size 4 /Root 1 0 R >>", "startxref", "202", "%%EOF", "",
+].join("\n");
 
 function response(ext, bytes, overrides = {}) {
   const name = encodeURIComponent("工程_V03_图纸." + ext);
@@ -12,8 +28,8 @@ function response(ext, bytes, overrides = {}) {
 
 const read = (format) => readDrawingFile("/files", format, new AbortController().signal);
 
-test("single drawing and bundle use the original Chinese names and preserve data", async t => {
-  for (const [format, bytes] of [["DWG", "AC1032drawing"], ["ZIP", "PK\u0003\u0004archive"]]) {
+test("DWG, ZIP and PDF downloads preserve Chinese names and original bytes", async t => {
+  for (const [format, bytes] of [["DWG", "AC1032drawing"], ["ZIP", "PK\u0003\u0004archive"], ["PDF", pdf]]) {
     t.mock.method(globalThis, "fetch", async (_, options) => {
       assert.equal(options.credentials, "same-origin");
       assert.equal(options.redirect, "error");
@@ -22,6 +38,24 @@ test("single drawing and bundle use the original Chinese names and preserve data
     const { file, name } = await read(format);
     assert.equal(name, "工程_V03_图纸." + format.toLowerCase());
     assert.equal(await file.text(), bytes);
+  }
+});
+
+test("PDF requires a matching attachment, file header and final EOF marker", async t => {
+  for (const [reply, error] of [
+    [response("zip", pdf), /文件名或附件类型异常/],
+    [response("pdf", "<html>login</html>\n%%EOF"), /文件格式与图纸不符/],
+    [response("pdf", "PK\u0003\u0004archive\n%%EOF"), /文件格式与图纸不符/],
+    [response("pdf", ""), /文件接收不完整/],
+    [response("pdf", pdf.slice(0, -3)), /文件接收不完整/],
+    [response("pdf", pdf + "truncated update"), /文件接收不完整/],
+    [response("pdf", pdf, { "Content-Length": String(pdf.length + 1) }), /文件接收不完整/],
+    [new Response(null, { status: 401 }), /登录已失效/],
+    [new Response(null, { status: 403 }), /当前账号无权/],
+    [new Response(null, { status: 404 }), /此修订的图纸暂不可用/],
+  ]) {
+    t.mock.method(globalThis, "fetch", async () => reply);
+    await assert.rejects(read("PDF"), error);
   }
 });
 

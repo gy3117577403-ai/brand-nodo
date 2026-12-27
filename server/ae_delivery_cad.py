@@ -111,7 +111,7 @@ def changes(bill,request):
         result.append(f'板面孔位  {len(prior["openings"])} → {len(opened)} 处')
 
 
-def generate(work,request,engine,converter,progress=lambda *_: None):
+def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=None):
     progress("装配配件并生成整柜 STEP", 87)
     # The read-only drawing lookup is also used in the workbench, outside the CAD runtime.
     from ae_delivery_excel import exports
@@ -119,7 +119,8 @@ def generate(work,request,engine,converter,progress=lambda *_: None):
     from ae_delivery_step import step_with_parts
     import ezdxf
     import numpy as np
-    scene=scene_for(work,request)
+    if scene is None:
+        scene=scene_for(work,request)
     mesh=read(work/"mesh.json")
     bill=build_bill(request,mesh,scene)
     changes(bill,request)

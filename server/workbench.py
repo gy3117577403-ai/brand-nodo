@@ -3104,6 +3104,7 @@ class Handler(BaseHTTPRequestHandler):
             selected = next((item for item in versions if item["revision"] == revision and item["state"] == "ready"), None)
             need(selected, "本版三维尚未归档。", 404)
             payload = json.loads(selected["payload"])
+            payload["drawingProject"] = project
             if not workspace:
                 quantity = packet["specs"].get("quantity")
                 if positive(quantity):
@@ -3125,7 +3126,7 @@ class Handler(BaseHTTPRequestHandler):
             filename = engineering_drawings.download_name(project, revision, asset, name)
             # Provide both a portable ASCII fallback and the original, revision-bound Chinese name.
             fallback = f"NODO_V{revision:02}_{asset}"
-            mime = "application/zip" if asset == "bundle.zip" else "application/octet-stream"
+            mime = {"zip": "application/zip", "pdf": "application/pdf"}.get(asset.rsplit(".", 1)[1], "application/octet-stream")
             return self.reply(200, body, mime, {
                 "Content-Disposition": f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}",
                 "Access-Control-Expose-Headers": "Content-Disposition",

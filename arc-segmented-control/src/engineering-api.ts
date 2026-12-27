@@ -349,6 +349,9 @@ export interface CabinetDrawingSheet {
   preview: string;
   hiddenPreview?: string;
   dwg: string;
+  pdf?: string;
+  paper?: string;
+  scale?: string;
   cut: string | null;
 }
 
