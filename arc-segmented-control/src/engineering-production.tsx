@@ -6,11 +6,13 @@ import { saveDrawingFile } from "./engineering-drawing-file";
 import {
   blankForm, formKinds, formPages, formTitles, formTotals, type FormKind, type ProductionForm,
 } from "./production-data";
+import { sheetForEdit, type LocalBook, type Workbook } from "./production-edit";
+import { ProductionEditor } from "./production-editor";
 import { decimal, pageSvg, productionPage } from "./production-paper";
 import logo from "./production-logo.png?inline";
 import "./engineering-production.css";
 
-type Workbook = Partial<Record<FormKind, ProductionForm>>;
+type Sources = { context: string; imported?: LocalBook; manual?: LocalBook };
 const scopeOptions = [{ value: "one", label: "当前清单" }, { value: "all", label: "三张合并" }];
 const mimeExcel = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const pages = (form: ProductionForm) => Array.from({ length: formPages(form) }, (_, i) => productionPage(form, i));
@@ -81,7 +83,7 @@ async function printForms(forms: ProductionForm[], title: string) {
 // A local worksheet is never assigned to the selected engineering revision or uploaded to the server.
 export function useProductionForms(context: string, visible: boolean) {
   const [kind, setKind] = useState<FormKind>("spray");
-  const [source, setSource] = useState<{ context: string; book: Workbook }>();
+  const [source, setSource] = useState<Sources>();
   const [blank, setBlank] = useState(false);
   const [scope, setScope] = useState("one");
   const [index, setIndex] = useState(0);
@@ -101,9 +103,11 @@ export function useProductionForms(context: string, visible: boolean) {
     return () => { generation.current++; };
   }, [context]);
 
-  const loaded = source?.context === context ? source.book : undefined;
-  const fromBook = !blank && loaded;
-  const form = useMemo(() => (fromBook && fromBook[kind]) || blankForm(kind), [fromBook, kind]);
+  const local = source?.context === context ? source : undefined;
+  const imported = !blank && !!local?.imported;
+  const active = imported ? local.imported : local?.manual;
+  const fromBook = active?.book;
+  const form = useMemo(() => fromBook?.[kind] ?? blankForm(kind), [fromBook, kind]);
   const count = formPages(form);
   const page = Math.min(index, count - 1);
   const preview = useMemo(() => visible ? "data:image/svg+xml;charset=utf-8," +
@@ -139,15 +143,22 @@ export function useProductionForms(context: string, visible: boolean) {
     void perform("正在读取 Excel…", async current => {
       const book = await readForms(files);
       if (!current()) return "";
-      setSource({ context, book });
+      if (local?.imported?.edited.length && !window.confirm("重新读取会替换本页已编辑的导入清单。继续读取吗？")) return "";
+      setSource({ ...local, context, imported: { book, edited: [], fromExcel: formKinds.filter(k => book[k]) } });
       setBlank(false);
       setScope("one");
       choose(book[kind] ? kind : formKinds.find(k => book[k])!);
-      return "已读取 " + Object.keys(book).length + " 张清单，仅在本页预览";
+      return "已读取 " + Object.keys(book).length + " 张清单";
     });
   }
+  function apply(next: LocalBook) {
+    setSource({ ...local, context, [imported ? "imported" : "manual"]: next });
+    setIndex(Math.min(page, formPages(next.book[kind]!) - 1));
+    setError("");
+    setStatus("已应用，导出 Excel 可留存");
+  }
   function output(type: "PDF" | "Excel" | "打印") {
-    const forms = all ? formKinds.map(k => (fromBook && fromBook[k]) || blankForm(k)) : [form];
+    const forms = all ? formKinds.map(k => fromBook?.[k] ?? blankForm(k)) : [form];
     const title = (all ? "生产清单" : formTitles[kind]) + "-" +
       (form.order || (fromBook && fromBook[kind] ? "本地清单" : "空白模板"));
     const name = title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_").slice(0, 120);
@@ -167,7 +178,9 @@ export function useProductionForms(context: string, visible: boolean) {
     });
   }
 
-  const summary = ["A4 横向", fromBook && fromBook[kind] ? "本地原表" : "空白模板"];
+  const origin = active?.fromExcel?.includes(kind) ? "Excel 导入" : fromBook?.[kind] ? "手填清单" : "空白模板";
+  const summary = ["A4 横向", origin];
+  if (active?.edited.includes(kind)) summary.push("本页已编辑");
   if (totals.qty != null) summary.push(totals.qty + " 件");
   if (totals.area != null) summary.push(decimal(totals.area) + " ㎡");
   if (kind === "spray" && form.rows.length && form.rows.some(row => !row.unitKg)) summary.push("重量待核");
@@ -204,9 +217,9 @@ export function useProductionForms(context: string, visible: boolean) {
           <small>{page + 1} / {count}</small>
           <Button type="button" size="sm" variant="ghost" aria-label="下一页清单" disabled={page + 1 >= count} onClick={() => setIndex(page + 1)}><ChevronRight size={14}/></Button>
         </>}
-        {loaded && <Button type="button" size="sm" variant="ghost" disabled={!!busy}
+        {local?.imported && <Button type="button" size="sm" variant="ghost" disabled={!!busy}
           onClick={() => { setBlank(!blank); choose(kind); setScope("one"); }}>
-          {blank ? "返回原表" : "查看空表"}
+          {blank ? (local.imported.edited.length ? "返回导入清单" : "返回原表") : (local.manual ? "手填清单" : "查看空表")}
         </Button>}
         <input hidden ref={input} type="file" multiple accept=".xlsx" aria-label="选择生产清单 Excel"
           onChange={event => {
@@ -218,6 +231,8 @@ export function useProductionForms(context: string, visible: boolean) {
           title="可同时选择同一订单的三份原表，仅在当前页面读取" onClick={() => input.current?.click()}>
           <FolderOpen size={14} aria-hidden="true" />读取 Excel
         </Button>
+        <ProductionEditor key={context} form={sheetForEdit(fromBook, kind)} page={page}
+          source={active} origin={origin} disabled={!!busy} onApply={apply} />
       </div>
       {error && <p role="alert" className="eng-production-error">{error}</p>}
     </>,

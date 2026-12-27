@@ -92,6 +92,25 @@ test("overflow repeats the physical header and logo with continuous numbering an
   await assert.rejects(readProductionExcel(await pages.xlsx.writeBuffer()), /续页信息/);
 });
 
+test("an imported signature never becomes a technical sign-off, even on later pages", async () => {
+  const input = forms.map(f => ({ ...f, rows: Array(21).fill(f.rows[0]) }));
+  const book = await exportBook(input);
+  const refs = [["N1", "N25"], ["K1", "K24"], ["I1", "I24"]];
+  book.worksheets.forEach((sheet, i) => {
+    const [first, repeat] = refs[i];
+    sheet.getCell(first).value = i ? "旧版制单人" : { formula: "A1" };
+    sheet.getCell(repeat).value = "另一个名字";
+  });
+  const clean = await readProductionExcel(await book.xlsx.writeBuffer());
+  assert.deepEqual(clean, input);
+  const out = await exportBook(clean);
+  out.worksheets.forEach((sheet, i) => {
+    for (const ref of refs[i]) assert.equal(sheet.getCell(ref).text, "");
+  });
+  book.worksheets[2].getCell("F25").value = "999.999.999";
+  await assert.rejects(readProductionExcel(await book.xlsx.writeBuffer()), /续页信息/);
+});
+
 test("legacy spray notes, cached formula results, trailing detail and invalid values", async () => {
   const book = await exportBook([forms[0]]);
   const s = book.worksheets[0];

@@ -19,7 +19,7 @@ const fixed = new Intl.NumberFormat("en-US", { useGrouping: false, minimumFracti
 export const decimal = (n: number | null | undefined) => n == null ? "" : fixed.format(sheetValue(n));
 const plain = (n: number | null | undefined) => n == null ? "" : String(n);
 
-function rowText(row: ProductionRow | undefined, field: Field, index: number) {
+export function rowText(row: ProductionRow | undefined, field: Field, index: number) {
   if (field === "no") return String(index + 1);
   if (!row) return "";
   if (field === "unitArea" || field === "unitKg") return decimal(row[field]);
@@ -59,10 +59,10 @@ function fitText(texts: PaperText[], value: string, x: number, y: number, width:
   const longest = Math.max(1, ...lines.map(units));
   const size = Math.min(em, (height - .65) / (lines.length * 1.06), space * 2 / (longest * .86));
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(normalized)) {
-    throw new Error(field + "含有无法打印的控制字符，请在 Excel 中清理后重新读取。");
+    throw new Error(field + "含有无法打印的控制字符，请清理后重试。");
   }
   if (size < 2.6 || lines.length > 2) {
-    throw new Error(field + "超出两行打印范围，请在 Excel 中缩短内容后重新读取。");
+    throw new Error(field + "超出两行打印范围，请缩短内容后重试。");
   }
   lines.forEach((line, i) => {
     if (!line) return;
@@ -72,11 +72,14 @@ function fitText(texts: PaperText[], value: string, x: number, y: number, width:
   });
 }
 
-export function productionPage(form: ProductionForm, page: number): ProductionPage {
+export function productionPage(form: ProductionForm, page: number, inputLines?: number[]): ProductionPage {
   const { kind } = form;
   const spray = kind === "spray";
   const cut = kind === "cut";
   const total = formTotals(form);
+  if (Object.values(total).some(n => n != null && !Number.isFinite(n))) {
+    throw new Error(formTitles[kind] + "合计超出数值范围，请核对数量和单件数据。");
+  }
   const pages = formPages(form);
   const widths = formWidths[kind];
   const rowHeight = spray ? 7.8 : 8.35;
@@ -109,10 +112,10 @@ export function productionPage(form: ProductionForm, page: number): ProductionPa
   if (spray) header.push(["J", "合计\n重量"], ["K", decimal(total.kg)],
     ["L", "合计\n面积"], ["M", decimal(total.area)], ["NO", ""]);
   if (cut) header.push(["K", ""]);
-  header.forEach(([span, value]) => {
+  header.forEach(([span, value], index) => {
     grid.push([end(span), info, end(span), labels]);
     fitText(texts, value, x(span), info, end(span) - x(span), headerHeight,
-      span === "B" ? 3.45 : spray ? 3.4 : 3.85, true, title + "表头 " + span);
+      span === "B" ? 3.45 : spray ? 3.4 : 3.85, true, title + "表头" + (index % 2 ? header[index - 1][1] : value));
   });
   if (spray) {
     grid.push([x("J"), labels + 5.5, end("M"), labels + 5.5]);
@@ -132,7 +135,7 @@ export function productionPage(form: ProductionForm, page: number): ProductionPa
       const value = rowText(form.rows[index], field, index);
       const em = field === "code" ? 3.35 : spray ? 3.4 : 3.8;
       fitText(texts, value, x(span), first + i * rowHeight, end(span) - x(span), rowHeight, em,
-        true, title + "第 " + (index + 1) + " 行" + label);
+        true, title + "第 " + (inputLines?.[index] ?? index + 1) + " 行" + label);
     }
   }
   if (pages > 1) fitText(texts, String(page + 1) + " / " + pages, left + 33, top, 25, 13.5, 3.35, false, "页码");

@@ -2,10 +2,9 @@ import ExcelJS from "exceljs";
 import type { Cell, CellValue, Worksheet } from "exceljs";
 import {
   columns, formKinds, formPages, formTitles, formTotals, formWidths, maxFormRows, pageRows, sheetValue,
-  type Field, type FormKind, type ProductionForm, type ProductionRow,
+  isInput, numeric, readNumber, type FormKind, type ProductionForm, type ProductionRow,
 } from "./production-data";
 
-const numeric = new Set<Field>(["per", "qty", "unitKg", "unitArea", "length", "width", "thickness"]);
 const authorColumn = { spray: "N", cut: "K", parts: "I" };
 const isSubhead = (kind: FormKind, span: string) => kind === "spray" && ["J", "K", "L", "M"].includes(span);
 const edge = { style: "thin" as const, color: { argb: "FF000000" } };
@@ -58,7 +57,7 @@ function product(row: ProductionRow | undefined, at: number, kg: boolean) {
 function totals(form: ProductionForm, starts: number[]) {
   const sums = formTotals(form);
   const qty = form.kind === "parts" ? "H" : "I";
-  const inputs = columns[form.kind].filter(([, , key]) => !["no", "kg", "area"].includes(key));
+  const inputs = columns[form.kind].filter(([, , key]) => isInput(key));
   const range = (col: string, start: number) => `${col}${start}:${col}${start + pageRows - 1}`;
   const ranges = (col: string) => starts.map(start => range(col, start)).join(",");
   const filled = starts.map(start => {
@@ -202,9 +201,9 @@ function readSheet(sheet: Worksheet): ProductionForm {
       expect("L" + (top + 2), "面积(㎡)");
     }
     if (top !== 1) {
-      for (const [col, line] of [["B", 2], ["D", 2], ["F", 2], [authorColumn[kind], 1]] as const) {
-        const repeated = sheet.getCell(col + (top + line - 1));
-        if (repeated.formula !== mirrorFormula(col + line) && text(col + line) !== scalar(repeated)) {
+      for (const col of ["B", "D", "F"]) {
+        const repeated = sheet.getCell(col + (top + 1));
+        if (repeated.formula !== mirrorFormula(col + "2") && text(col + "2") !== scalar(repeated)) {
           throw new Error(`${formTitles[kind]} 第 ${top} 行的续页信息与首页不符，请核对原表。`);
         }
       }
@@ -214,7 +213,7 @@ function readSheet(sheet: Worksheet): ProductionForm {
     }
   };
   header(1);
-  const inputs = columns[kind].filter(([, , field]) => !["no", "area", "kg"].includes(field));
+  const inputs = columns[kind].filter(([, , field]) => isInput(field));
   const validColumns = new Set(columns[kind].map(([span]) => span.charCodeAt(0) - 64));
   let detailFrom = head + 1;
   sheet.eachRow((line, i) => {
@@ -237,15 +236,16 @@ function readSheet(sheet: Worksheet): ProductionForm {
     if (rows.length >= maxFormRows) throw new Error(`${formTitles[kind]} 超过 ${maxFormRows} 行，请拆分后再导入。`);
     const row = Object.fromEntries(data.map(({ ref, key, value }) => {
       if (!numeric.has(key)) return [key, value];
-      if (!value) return [key, null];
-      if (!/^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(Number(value))) {
+      const parsed = readNumber(value);
+      if (parsed === undefined) {
         throw new Error(`${formTitles[kind]} ${ref} 应为非负数字，请核对原表。`);
       }
-      return [key, Number(value)];
+      return [key, parsed];
     })) as ProductionRow;
     rows.push(row);
   });
-  return { kind, order: text("B2"), cabinet: text("D2"), size: text("F2"), author: text(authorColumn[kind] + "1"), rows };
+  // Only a linked technical completion can establish who prepared the list. Ignore every source signature.
+  return { kind, order: text("B2"), cabinet: text("D2"), size: text("F2"), author: "", rows };
 }
 
 export async function readProductionExcel(source: ArrayBuffer): Promise<ProductionForm[]> {

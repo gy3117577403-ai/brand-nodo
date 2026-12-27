@@ -28,6 +28,20 @@ export type ProductionForm = {
 // The same column spans drive the editable workbooks, import and both paper renderers.
 export type Field = keyof ProductionRow | "no" | "kg" | "area";
 export type Column = [span: string, label: string, field: Field];
+export const numeric = new Set<Field>(["per", "qty", "unitKg", "unitArea", "length", "width", "thickness"]);
+export const isInput = (field: Field): field is keyof ProductionRow =>
+  field !== "no" && field !== "kg" && field !== "area";
+
+// Both a spreadsheet cell and an editor cell can be empty. A missing value is never a measured zero.
+export function readNumber(value: string) {
+  if (!value) return null;
+  const n = Number(value);
+  if (!/^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(n)) {
+    return undefined;
+  }
+  return n;
+}
+
 export const columns: Record<FormKind, Column[]> = {
   spray: [
     ["A", "序号", "no"], ["BC", "图号", "code"], ["DEF", "名称", "name"], ["G", "材料", "material"],

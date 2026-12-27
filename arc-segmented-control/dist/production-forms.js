@@ -10372,7 +10372,21 @@ var Qs = {
 		20,
 		35
 	]
-}, tc = {
+}, tc = /* @__PURE__ */ new Set([
+	"per",
+	"qty",
+	"unitKg",
+	"unitArea",
+	"length",
+	"width",
+	"thickness"
+]), nc = (e) => e !== "no" && e !== "kg" && e !== "area";
+function rc(e) {
+	if (!e) return null;
+	let t = Number(e);
+	if (/^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(e) && Number.isFinite(t)) return t;
+}
+var ic = {
 	spray: [
 		[
 			"A",
@@ -10529,8 +10543,8 @@ var Qs = {
 			"note"
 		]
 	]
-}, nc = (e) => Number(e.toPrecision(15));
-function rc({ rows: e }) {
+}, ac = (e) => Number(e.toPrecision(15));
+function oc({ rows: e }) {
 	function t(t) {
 		if (!e.length) return null;
 		let n = 0;
@@ -10539,7 +10553,7 @@ function rc({ rows: e }) {
 			if (r.qty == null || e == null) return null;
 			n += r.qty * e;
 		}
-		return nc(n);
+		return ac(n);
 	}
 	return {
 		qty: t(),
@@ -10547,21 +10561,21 @@ function rc({ rows: e }) {
 		area: t("unitArea")
 	};
 }
-function ic(e) {
+function sc(e) {
 	return Math.max(1, Math.ceil(e.rows.length / 20));
 }
 // src/production-paper.ts
-var ac = {
+var cc = {
 	width: 297,
 	height: 210
-}, oc = .25;
+}, lc = .25;
 new Intl.NumberFormat("en-US", {
 	useGrouping: !1,
 	minimumFractionDigits: 2,
 	maximumFractionDigits: 2
 });
 // src/production-excel.ts
-var sc = /* @__PURE__ */ c((/* @__PURE__ */ o(((e, t) => {
+var uc = /* @__PURE__ */ c((/* @__PURE__ */ o(((e, t) => {
 	var n;
 	(function(r) {
 		typeof e == "object" && t !== void 0 ? t.exports = r() : typeof n == "function" && n.amd ? n([], r) : (typeof window < "u" ? window : typeof global < "u" ? global : typeof self < "u" ? self : this).ExcelJS = r();
@@ -42323,28 +42337,20 @@ var sc = /* @__PURE__ */ c((/* @__PURE__ */ o(((e, t) => {
 			}, {}]
 		}, {}, [15])(15);
 	}));
-})))(), 1), cc = /* @__PURE__ */ new Set([
-	"per",
-	"qty",
-	"unitKg",
-	"unitArea",
-	"length",
-	"width",
-	"thickness"
-]), lc = {
+})))(), 1), dc = {
 	spray: "N",
 	cut: "K",
 	parts: "I"
-}, uc = (e, t) => e === "spray" && [
+}, fc = (e, t) => e === "spray" && [
 	"J",
 	"K",
 	"L",
 	"M"
-].includes(t), dc = {
+].includes(t), pc = {
 	style: "thin",
 	color: { argb: "FF000000" }
-}, fc = 72 / 25.4;
-function pc(e, t, n, r, i) {
+}, mc = 72 / 25.4;
+function hc(e, t, n, r, i) {
 	let a = 0;
 	for (let n = t.charCodeAt(0) - 64; n <= t.charCodeAt(t.length - 1) - 64; n++) a += (e.getColumn(n).width ?? 0) * 7 * 72 / 96;
 	let o = (a - 5) * .94, s = r.split(/\r\n?|\n/).map((e) => Array.from(e).reduce((e, t) => e + (t.charCodeAt(0) < 128 ? .5 : 1), 0));
@@ -42352,11 +42358,11 @@ function pc(e, t, n, r, i) {
 	let c = s.length === 1 ? Math.ceil(s[0] / 2) : Math.max(...s), l = Math.min(i, o / c, e.getRow(n).height / 2.6);
 	return Math.max(6, Math.floor(l * 2) / 2);
 }
-function mc(e, t, n, r, i, a = "General", o = n, s = !1) {
+function gc(e, t, n, r, i, a = "General", o = n, s = !1) {
 	let c = t[0] + n, l = e.getCell(c), u = typeof r == "string" || a === "@";
 	if (a === "@" && r) {
 		let a = typeof r == "object" && "result" in r ? r.result : r;
-		typeof a == "string" && (i = pc(e, t, n, a, i));
+		typeof a == "string" && (i = hc(e, t, n, a, i));
 	}
 	l.value = r === "" ? null : r, l.font = {
 		name: s || i >= 16 ? "宋体" : "仿宋",
@@ -42369,34 +42375,30 @@ function mc(e, t, n, r, i, a = "General", o = n, s = !1) {
 		wrapText: u,
 		shrinkToFit: !u
 	}, l.numFmt = a, s || (l.border = {
-		top: dc,
-		left: dc,
-		bottom: dc,
-		right: dc
+		top: pc,
+		left: pc,
+		bottom: pc,
+		right: pc
 	}), (t.length > 1 || o !== n) && e.mergeCells(c + ":" + t.at(-1) + o);
 }
-var hc = (e, t) => ({
+var _c = (e, t) => ({
 	formula: e,
 	result: t ?? ""
-}), gc = (e) => `IF(${e}="","",${e})`;
-function _c(e, t, n) {
+}), vc = (e) => `IF(${e}="","",${e})`;
+function yc(e, t, n) {
 	let r = n ? e?.unitKg : e?.unitArea, i = n ? "J" : "L";
-	return hc(`IF(COUNT(I${t},${i}${t})=2,I${t}*${i}${t},"")`, e?.qty == null || r == null ? null : nc(e.qty * r));
+	return _c(`IF(COUNT(I${t},${i}${t})=2,I${t}*${i}${t},"")`, e?.qty == null || r == null ? null : ac(e.qty * r));
 }
-function vc(e, t) {
-	let n = rc(e), r = e.kind === "parts" ? "H" : "I", i = tc[e.kind].filter(([, , e]) => ![
-		"no",
-		"kg",
-		"area"
-	].includes(e)), a = (e, t) => `${e}${t}:${e}${t + 20 - 1}`, o = (e) => t.map((t) => a(e, t)).join(","), s = t.map((e) => "SUMPRODUCT(--((" + i.map(([t]) => `(${a(t[0], e)}<>"")`).join("+") + ")>0))").join("+"), c = "COUNT(" + o(r) + ")", l = (e, t) => hc(`IF(AND(ISNUMBER(I2),COUNT(${o(e)})=${c}),SUM(${o(e)}),"")`, t);
+function bc(e, t) {
+	let n = oc(e), r = e.kind === "parts" ? "H" : "I", i = ic[e.kind].filter(([, , e]) => nc(e)), a = (e, t) => `${e}${t}:${e}${t + 20 - 1}`, o = (e) => t.map((t) => a(e, t)).join(","), s = t.map((e) => "SUMPRODUCT(--((" + i.map(([t]) => `(${a(t[0], e)}<>"")`).join("+") + ")>0))").join("+"), c = "COUNT(" + o(r) + ")", l = (e, t) => _c(`IF(AND(ISNUMBER(I2),COUNT(${o(e)})=${c}),SUM(${o(e)}),"")`, t);
 	return {
-		qty: hc(`IF(AND(${c}>0,${c}=${s}),SUM(${o(r)}),"")`, n.qty),
+		qty: _c(`IF(AND(${c}>0,${c}=${s}),SUM(${o(r)}),"")`, n.qty),
 		kg: l("K", n.kg),
 		area: l("M", n.area)
 	};
 }
-function yc(e, t, n) {
-	let { kind: r } = n, i = r === "spray", a = r === "parts", o = ic(n), s = i ? 4 : 3, c = Array.from({ length: o }, (e, t) => t * (s + 20) + s + 1), l = c[o - 1] + 20 - 1, u = vc(n, c), d = ec[r], f = e.addWorksheet(Qs[r], {
+function xc(e, t, n) {
+	let { kind: r } = n, i = r === "spray", a = r === "parts", o = sc(n), s = i ? 4 : 3, c = Array.from({ length: o }, (e, t) => t * (s + 20) + s + 1), l = c[o - 1] + 20 - 1, u = bc(n, c), d = ec[r], f = e.addWorksheet(Qs[r], {
 		views: [{ showGridLines: !1 }],
 		pageSetup: {
 			orientation: "landscape",
@@ -42412,7 +42414,7 @@ function yc(e, t, n) {
 				header: 0,
 				footer: 0
 			},
-			printArea: "A$1:" + tc[r].at(-1)[0] + "$" + l,
+			printArea: "A$1:" + ic[r].at(-1)[0] + "$" + l,
 			fitToPage: o === 1,
 			fitToWidth: 1,
 			fitToHeight: +(o === 1),
@@ -42423,9 +42425,9 @@ function yc(e, t, n) {
 		f.getColumn(t + 1).width = Math.round(e * 96 / 25.4) / 7;
 	}), c.forEach((e, o) => {
 		let c = e - s, l = c + 1, d = c + 2;
-		o && f.getRow(c - 1).addPageBreak(1, 16384), f.getRow(c).height = 13.5 * fc, f.getRow(l).height = (i ? 11 : 8.35) * fc, f.getRow(d).height = (i ? 5.5 : 8.35) * fc, i && (f.getRow(d + 1).height = 5.5 * fc);
-		let p = (e, t) => o ? hc(gc(e), t) : t, m = (e, t) => o ? hc(`IF(ISNUMBER(${e}),${e},"")`, t.result) : t;
-		mc(f, i ? "AL" : a ? "AG" : "AI", c, Qs[r], 17.5, "General", c, !0), mc(f, i ? "M" : a ? "H" : "J", c, "制单：", 10.5, "General", c, !0), mc(f, i ? "NO" : lc[r], c, p(lc[r] + "1", n.author), 10.5, "@", c, !0), f.addImage(t, {
+		o && f.getRow(c - 1).addPageBreak(1, 16384), f.getRow(c).height = 13.5 * mc, f.getRow(l).height = (i ? 11 : 8.35) * mc, f.getRow(d).height = (i ? 5.5 : 8.35) * mc, i && (f.getRow(d + 1).height = 5.5 * mc);
+		let p = (e, t) => o ? _c(vc(e), t) : t, m = (e, t) => o ? _c(`IF(ISNUMBER(${e}),${e},"")`, t.result) : t;
+		gc(f, i ? "AL" : a ? "AG" : "AI", c, Qs[r], 17.5, "General", c, !0), gc(f, i ? "M" : a ? "H" : "J", c, "制单：", 10.5, "General", c, !0), gc(f, i ? "NO" : dc[r], c, p(dc[r] + "1", n.author), 10.5, "@", c, !0), f.addImage(t, {
 			tl: {
 				col: 0,
 				row: c - 1 + .075
@@ -42439,27 +42441,27 @@ function yc(e, t, n) {
 			["A", "订单号"],
 			["C", "柜型"],
 			["E", "规格尺寸"]
-		]) mc(f, e, l, t, i ? 9.5 : 11);
-		mc(f, "B", l, p("B2", n.order), 9, "@"), mc(f, "D", l, p("D2", n.cabinet), 11, "@"), mc(f, r === "cut" ? "FH" : "FG", l, p("F2", n.size), 11, "@"), mc(f, r === "cut" ? "I" : "H", l, i ? "合计\n数量" : "合计数量", 10.5);
+		]) gc(f, e, l, t, i ? 9.5 : 11);
+		gc(f, "B", l, p("B2", n.order), 9, "@"), gc(f, "D", l, p("D2", n.cabinet), 11, "@"), gc(f, r === "cut" ? "FH" : "FG", l, p("F2", n.size), 11, "@"), gc(f, r === "cut" ? "I" : "H", l, i ? "合计\n数量" : "合计数量", 10.5);
 		let h = r === "cut" ? "J" : "I";
-		mc(f, h, l, m(h + "2", u.qty), 11), i ? (mc(f, "J", l, "合计\n重量", 10.5), mc(f, "K", l, m("K2", u.kg), 10, "0.00"), mc(f, "L", l, "合计\n面积", 10.5), mc(f, "M", l, m("M2", u.area), 10, "0.00"), mc(f, "NO", l, null, 10), mc(f, "JK", d, "重量(KG)", 10), mc(f, "LM", d, "面积(㎡)", 10)) : a || mc(f, "K", l, null, 10);
-		for (let [t, n] of tc[r]) {
-			let a = uc(r, t);
-			mc(f, t, a ? d + 1 : d, n, i ? 10 : 11, "General", e - 1);
+		gc(f, h, l, m(h + "2", u.qty), 11), i ? (gc(f, "J", l, "合计\n重量", 10.5), gc(f, "K", l, m("K2", u.kg), 10, "0.00"), gc(f, "L", l, "合计\n面积", 10.5), gc(f, "M", l, m("M2", u.area), 10, "0.00"), gc(f, "NO", l, null, 10), gc(f, "JK", d, "重量(KG)", 10), gc(f, "LM", d, "面积(㎡)", 10)) : a || gc(f, "K", l, null, 10);
+		for (let [t, n] of ic[r]) {
+			let a = fc(r, t);
+			gc(f, t, a ? d + 1 : d, n, i ? 10 : 11, "General", e - 1);
 		}
 		for (let t = 0; t < 20; t++) {
 			let a = o * 20 + t, s = n.rows[a], c = e + t;
-			f.getRow(c).height = (i ? 7.8 : 8.35) * fc;
-			for (let [e, , t] of tc[r]) {
-				let n = t === "kg" || t === "area", r = t === "no" ? a + 1 : n ? _c(s, c, t === "kg") : s?.[t] ?? null, o = n || t === "unitKg" || t === "unitArea" ? "0.00" : t === "thickness" ? "0.0##" : !cc.has(t) && t !== "no" ? "@" : "General";
-				mc(f, e, c, r, t === "code" || t === "note" ? i ? 8 : 8.5 : i ? 10 : 11, o);
+			f.getRow(c).height = (i ? 7.8 : 8.35) * mc;
+			for (let [e, , t] of ic[r]) {
+				let n = t === "kg" || t === "area", r = t === "no" ? a + 1 : n ? yc(s, c, t === "kg") : s?.[t] ?? null, o = n || t === "unitKg" || t === "unitArea" ? "0.00" : t === "thickness" ? "0.0##" : !tc.has(t) && t !== "no" ? "@" : "General";
+				gc(f, e, c, r, t === "code" || t === "note" ? i ? 8 : 8.5 : i ? 10 : 11, o);
 			}
 		}
 	});
 }
-async function bc(e, t) {
+async function Sc(e, t) {
 	if (!e.length) throw Error("请先选择要导出的清单。");
-	let n = new sc.default.Workbook();
+	let n = new uc.default.Workbook();
 	n.calcProperties.fullCalcOnLoad = !0;
 	let r = n.addImage({
 		base64: t,
@@ -42467,14 +42469,14 @@ async function bc(e, t) {
 	});
 	for (let t of e) {
 		if (t.rows.length > 500) throw Error("每张清单最多支持 500 行，请拆分后导出。");
-		yc(n, r, t);
+		xc(n, r, t);
 	}
 	return new Uint8Array(await n.xlsx.writeBuffer());
 }
-function xc(e) {
-	let t = e.type === sc.default.ValueType.Formula ? e.result : e.value;
+function Cc(e) {
+	let t = e.type === uc.default.ValueType.Formula ? e.result : e.value;
 	if (t == null) {
-		if (e.type === sc.default.ValueType.Formula) throw Error(`${e.address} 缺少公式结果，请在 Excel 重算并保存。`);
+		if (e.type === uc.default.ValueType.Formula) throw Error(`${e.address} 缺少公式结果，请在 Excel 重算并保存。`);
 		return "";
 	}
 	if (typeof t == "number") return /^0+$/.test(e.numFmt) ? String(t).padStart(e.numFmt.length, "0") : String(t);
@@ -42483,31 +42485,26 @@ function xc(e) {
 	if (typeof t == "object" && "hyperlink" in t) return t.text.trim();
 	throw Error(`${e.address} 的内容无法识别，请填写文字或数字。`);
 }
-function Sc(e) {
-	let t = (t) => xc(e.getCell(t)), n = $s.find((e) => Qs[e] === t("A1"));
+function wc(e) {
+	let t = (t) => Cc(e.getCell(t)), n = $s.find((e) => Qs[e] === t("A1"));
 	if (!n) throw Error(`“${e.name}”不是生产清单，请选择原表或导出的模板。`);
 	let r = n === "spray", i = r ? 4 : 3, a = [], o = (i) => {
 		let a = (e, r, i = !1) => {
 			let a = t(e).replace(/\s/g, "");
 			if (a !== r && (!i || a)) throw Error(`${Qs[n]} ${e} 应为“${r}”，请核对表头。`);
 		};
-		if (a("A" + (i + 1), "订单号"), a("C" + (i + 1), "柜型"), a("E" + (i + 1), "规格尺寸"), r && (a("J" + (i + 2), "重量(KG)"), a("L" + (i + 2), "面积(㎡)")), i !== 1) for (let [r, a] of [
-			["B", 2],
-			["D", 2],
-			["F", 2],
-			[lc[n], 1]
+		if (a("A" + (i + 1), "订单号"), a("C" + (i + 1), "柜型"), a("E" + (i + 1), "规格尺寸"), r && (a("J" + (i + 2), "重量(KG)"), a("L" + (i + 2), "面积(㎡)")), i !== 1) for (let r of [
+			"B",
+			"D",
+			"F"
 		]) {
-			let o = e.getCell(r + (i + a - 1));
-			if (o.formula !== gc(r + a) && t(r + a) !== xc(o)) throw Error(`${Qs[n]} 第 ${i} 行的续页信息与首页不符，请核对原表。`);
+			let a = e.getCell(r + (i + 1));
+			if (a.formula !== vc(r + "2") && t(r + "2") !== Cc(a)) throw Error(`${Qs[n]} 第 ${i} 行的续页信息与首页不符，请核对原表。`);
 		}
-		for (let [e, t, o] of tc[n]) a(e[0] + (i + (uc(n, e) ? 3 : 2)), t, r && o === "note");
+		for (let [e, t, o] of ic[n]) a(e[0] + (i + (fc(n, e) ? 3 : 2)), t, r && o === "note");
 	};
 	o(1);
-	let s = tc[n].filter(([, , e]) => ![
-		"no",
-		"area",
-		"kg"
-	].includes(e)), c = new Set(tc[n].map(([e]) => e.charCodeAt(0) - 64)), l = i + 1;
+	let s = ic[n].filter(([, , e]) => nc(e)), c = new Set(ic[n].map(([e]) => e.charCodeAt(0) - 64)), l = i + 1;
 	return e.eachRow((e, u) => {
 		if (u < l) return;
 		if ((u - 1) % (i + 20) == 0 && t("A" + u) === Qs[n]) {
@@ -42515,7 +42512,7 @@ function Sc(e) {
 			return;
 		}
 		e.eachCell((e, t) => {
-			if (!c.has(t) && xc(e)) throw Error(`${Qs[n]} ${e.address} 不在模板列内，请核对原表。`);
+			if (!c.has(t) && Cc(e)) throw Error(`${Qs[n]} ${e.address} 不在模板列内，请核对原表。`);
 		});
 		let d = s.map(([e, , n]) => ({
 			key: n,
@@ -42525,10 +42522,10 @@ function Sc(e) {
 		if (!f.length || r && u === i + 20 + 1 && f.length === 1 && f[0].key === "per" && f[0].value === ".") return;
 		if (a.length >= 500) throw Error(`${Qs[n]} 超过 500 行，请拆分后再导入。`);
 		let p = Object.fromEntries(d.map(({ ref: e, key: t, value: r }) => {
-			if (!cc.has(t)) return [t, r];
-			if (!r) return [t, null];
-			if (!/^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(r) || !Number.isFinite(Number(r))) throw Error(`${Qs[n]} ${e} 应为非负数字，请核对原表。`);
-			return [t, Number(r)];
+			if (!tc.has(t)) return [t, r];
+			let i = rc(r);
+			if (i === void 0) throw Error(`${Qs[n]} ${e} 应为非负数字，请核对原表。`);
+			return [t, i];
 		}));
 		a.push(p);
 	}), {
@@ -42536,12 +42533,12 @@ function Sc(e) {
 		order: t("B2"),
 		cabinet: t("D2"),
 		size: t("F2"),
-		author: t(lc[n] + "1"),
+		author: "",
 		rows: a
 	};
 }
-async function Cc(e) {
-	let t = new sc.default.Workbook();
+async function Tc(e) {
+	let t = new uc.default.Workbook();
 	try {
 		await t.xlsx.load(e, { ignoreNodes: [
 			"cols",
@@ -42555,37 +42552,37 @@ async function Cc(e) {
 		throw Error("无法读取生产清单，请选择未加密的 .xlsx 文件。");
 	}
 	if (!t.worksheets.length) throw Error("Excel 中没有工作表。");
-	let n = t.worksheets.map(Sc);
+	let n = t.worksheets.map(wc);
 	if (new Set(n.map((e) => e.kind)).size !== n.length) throw Error("工作簿中有重复的清单类型，请分开导入。");
 	return n;
 }
 // src/production-output.ts
-var wc = 72 / 25.4, Tc = ac.height * wc;
-async function Ec(e, t, n) {
+var Ec = 72 / 25.4, Dc = cc.height * Ec;
+async function Oc(e, t, n) {
 	let r = await Rs.create();
 	r.setTitle(n), r.setCreator("NODO");
 	let i = await r.embedPng(t), a = Zs(r);
 	for (let t of e) {
-		let e = r.addPage([ac.width * wc, Tc]), n = t.logo;
+		let e = r.addPage([cc.width * Ec, Dc]), n = t.logo;
 		e.drawImage(i, {
-			x: n.x * wc,
-			y: Tc - (n.y + n.height) * wc,
-			width: n.width * wc,
-			height: n.height * wc
+			x: n.x * Ec,
+			y: Dc - (n.y + n.height) * Ec,
+			width: n.width * Ec,
+			height: n.height * Ec
 		});
 		for (let [n, r, i, a] of t.grid) e.drawLine({
 			start: {
-				x: n * wc,
-				y: Tc - r * wc
+				x: n * Ec,
+				y: Dc - r * Ec
 			},
 			end: {
-				x: i * wc,
-				y: Tc - a * wc
+				x: i * Ec,
+				y: Dc - a * Ec
 			},
-			thickness: oc * wc
+			thickness: lc * Ec
 		});
-		for (let n of t.texts) a.text(e, n.value, n.x * wc, Tc - n.y * wc, n.size * wc, n.width * wc, n.bold);
+		for (let n of t.texts) a.text(e, n.value, n.x * Ec, Dc - n.y * Ec, n.size * Ec, n.width * Ec, n.bold);
 	}
 	return a.finish(), r.save();
 }
-export { Cc as readProductionExcel, bc as writeProductionExcel, Ec as writeProductionPdf };
+export { Tc as readProductionExcel, Sc as writeProductionExcel, Oc as writeProductionPdf };
