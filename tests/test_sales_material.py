@@ -3,6 +3,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -125,6 +126,34 @@ class SalesMaterialTests(unittest.TestCase):
         self.assertEqual(a["grade"], "SUS316")
         self.assertEqual(count, self.db.total_changes)
         self.assertEqual(wb.documents(self.db, QUOTE)["lines"][0], saved)
+
+    def test_admin_preview_does_not_assign_a_pending_customer_or_authorize_submission(self):
+        key = "af1aea93-ac56-450d-997d-c5fce43e3a1d"
+        db = self.db
+        self.addCleanup(setattr, db, "principal", db.principal)
+        db.execute("INSERT INTO customers VALUES(?,?,1,'','fixture',1,?)",
+                   (key, COMPANY, json.dumps(dict(name="试算客户", pendingOwner=True))))
+        db.execute("UPDATE quotes SET header=json_set(header,'$.customerId',?) WHERE id=?", (key, QUOTE))
+        db.principal = SimpleNamespace(id=db.owner, role="admin")
+        count = db.total_changes
+        self.assertEqual(self.preview()["grade"], "SUS304")
+        self.assertEqual(count, db.total_changes)
+        with self.assertRaisesRegex(Problem, "分配客户负责人"):
+            wb.quote_customers.guard_submission(db, COMPANY, wb.documents(db, QUOTE))
+        for flag in ("paused", "poolTeam", "trashed"):
+            with self.subTest(flag=flag):
+                db.execute("UPDATE customers SET data=? WHERE id=?",
+                           (json.dumps({"name": "试算客户", "pendingOwner": True, flag: True}), key))
+                with self.assertRaises(Problem):
+                    self.preview()
+        db.principal = SimpleNamespace(id=db.owner, role="sales")
+        db.execute("UPDATE customers SET data=?, owner='other' WHERE id=?", (json.dumps({"name": "试算客户"}), key))
+        with self.assertRaises(Problem) as denied:
+            self.preview()
+        self.assertEqual(denied.exception.status, 403)
+        db.execute("UPDATE customers SET data=? WHERE id=?",
+                   (json.dumps({"name": "试算客户", "quoteGrants": {db.owner: {}}}), key))
+        self.assertEqual(self.preview()["grade"], "SUS304")
 
     def test_reject_foreign_stale_off_scope_and_invalid_requests_before_cad(self):
         with closing(wb.connect(self.db.execute("PRAGMA database_list").fetchone()["file"], owner="outside")) as other:

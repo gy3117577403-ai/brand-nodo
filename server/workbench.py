@@ -2075,7 +2075,11 @@ def _assembly_previews(db, qid, lid, revision, options, root, covers):
 def preview_material_cost(db, qid, lid, data, *, cad_root):
     """Read-only per-product preview. Neither a commercial price nor a saved costing."""
     doc = documents(db, qid)
-    quote_customers.guard_submission(db, COMPANY, doc)
+    if db.principal and db.principal.role == "admin" and doc.get("customerId"):
+        # Administrators can review a draft before assignment. Never claim or submit the customer here.
+        customers.require_available(customers.get(db, COMPANY, doc["customerId"]), assigning=True)
+    else:
+        quote_customers.guard_submission(db, COMPANY, doc)
     require_review_editable(doc.get("review"))
     line = next((item for item in doc["lines"] if item["key"] == lid), None)
     need(line, "未找到报价明细。", 404)
