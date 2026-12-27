@@ -873,8 +873,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   function showLegacyWorkspace(quote, openAccessoryInitially) {
     const api = window.WorkbenchArcScope;
     const element = workspaceTemplate.firstElementChild.cloneNode(true);
-    const costList = element.querySelector(".sales-cost-list");
-    for (const { label } of api.quoteCostRows()) auditEntry(costList, label, "—");
     const panels = [...element.querySelectorAll("[role=tabpanel]")];
     const tabs = [...element.querySelectorAll("[role=tab]")];
     const base = quoteFields(quote);
@@ -907,7 +905,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     fillQueueFields(element, fields);
     const emptyConfig = emptyDraft && element.querySelector("#sales-workspace-config");
     if (emptyConfig) emptyConfig.querySelector("[data-workspace-config-readout]").hidden = true;
-    element.querySelector("#sales-workspace-pricing-tab").disabled = emptyDraft;
+    element.querySelector("#sales-workspace-pricing-tab").disabled = emptyDraft || !Number.isFinite(amount);
     element.querySelector("[data-workspace-product]").hidden = emptyDraft;
     const addProduct = element.querySelector("[data-workspace-add-product]");
     const canAdd = ownsQuote(quote) && (emptyDraft || editableExample) && quote.stage !== "approval"
