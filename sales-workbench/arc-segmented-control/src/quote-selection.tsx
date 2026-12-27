@@ -1950,9 +1950,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     <section className="sel-page arc-workbench-theme" aria-label="报价选型" data-backup={recovery.state}>
       <h1 className="sr-only" tabIndex={-1} data-stage-focus>{checkingData ? "数据核对" : "报价选型"} · {doc.code}</h1>
       <div>
-        <div className="sel-product-progress quote-check-feedback">
-          <QuoteFeedback recovery={recovery} product={line.key} reconnect={() => recovery.ref.current?.wake()} />
-        </div>
+        <QuoteFeedback recovery={recovery} product={line.key} reconnect={() => recovery.ref.current?.wake()} />
         {doc.bid && <details className="sel-card">
           <summary>投标资料 · 截标 {doc.bid.deadline.replace("T", " ")}
             {bidWarning && " · " + bidWarning}

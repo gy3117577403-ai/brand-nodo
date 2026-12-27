@@ -260,16 +260,7 @@ async function run() {
     await reconnect.waitFor();
     await state(2, "error");
     await shot("offline");
-    const copies = button(page.locator(".sel-product-progress"), "其他草稿");
-    if (await copies.isVisible()) {
-      await copies.click();
-      const review = page.getByRole("dialog", { name: "核对选型草稿" });
-      await review.getByText(/保留的其他草稿/).waitFor();
-      await page.keyboard.press("Escape");
-      await review.waitFor({ state: "hidden" });
-      await reconnect.waitFor();
-      console.log("PASS other draft copies stay accessible without masking reconnect");
-    }
+    assert.equal(await page.getByRole("button", { name: "其他草稿", exact: true }).count(), 0);
     await page.unroute(endpoint, offline);
     await reconnect.click();
     await saved();
