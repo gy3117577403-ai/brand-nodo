@@ -25,6 +25,7 @@ export const quoteOutcomeLabels = {
 };
 
 export interface ApprovedLine {
+  productKind?: string;
   lineId: string;
   name: string;
   specification: string;
@@ -93,8 +94,21 @@ export interface QuoteVersionSummary {
   lineCount: number;
 }
 
+export type PriceRevision = {
+  version: string; round: number; reason: string; pending: boolean; token?: string;
+  sheet?: {
+    round: number; freightCents: number; productFreightCents: Record<string, number>;
+    productDiscountFactors: Record<string, number>; amountCents: number;
+    lines: { key: string; name: string; specification: string; unit: string; quantity: number;
+      unitPriceCents: number; amountCents: number }[];
+  };
+};
+export const revisePrices = (id: string, data: object) =>
+  request<PriceRevision>("/versions/" + encodeURIComponent(id) + "/reprice", data);
+
 export interface QuoteVersion extends QuoteVersionSummary {
-  priceAudit?: Record<string, import("./quote-project-cost").ProjectAudit>;
+  priceAudit?: Record<string, import("./quote-project-cost").ProjectAudit & { factor?: number; discountable?: boolean }>;
+  priceRevision?: PriceRevision;
   lines: ApprovedLine[];
   followups: QuoteFollowup[];
   simulationAttachment?: string;
