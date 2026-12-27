@@ -172,7 +172,14 @@ def documents(bill,mesh,scene,sheet,*,printable=False):
                                    (11,24,162,89,"top","俯视"),(179,24,230,89,"open","开门 · 110° 方位示意")]:
             draw_view(paper,objs,(x,y,w,h),mode,label,width,hinge,mode=="front")
     yield paper,"整柜装配图","AZ-01",[r["no"] for r in rows if r["points"]],"installation"
-    for area,code in (("门板","AZ-02"),("箱体","AZ-03")):
+    areas = (("门板", "AZ-02"), ("箱体", "AZ-03"))
+    if printable:
+        from ae_sheet_bridge import FIELD_EDITION
+        if paper.edition == FIELD_EDITION:
+            from ae_position import positions
+            yield from positions(bill, objs, hinge, sheet)
+            areas = ()  # Keep independent CK component sheets below.
+    for area,code in areas:
         relevant=[r for r in rows if r["area"]==area and r["points"]]
         if not relevant:continue
         numbers=[r["no"] for r in relevant]

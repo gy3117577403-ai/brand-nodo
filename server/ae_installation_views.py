@@ -33,12 +33,12 @@ def _callout(g, target, elbow, label):
 
 
 class _Elevation:
-    def __init__(self, g, ctx, door):
+    def __init__(self, g, ctx, door, *, centre=None):
         self.g = g
         self.ctx = ctx
-        self.cx = 182.5 if door else 77.5
+        self.cx, self.cy = centre or ((182.5 if door else 77.5), _MID_Y)
         self.scale = np.array([-1 if door else 1, -1]) / g.ratio
-        self.origin = [self.cx, _MID_Y] - self.scale * [ctx.width / 2, ctx.height / 2]
+        self.origin = [self.cx, self.cy] - self.scale * [ctx.width / 2, ctx.height / 2]
         self.group = "door_inner" if door else "body_front"
         # Positive offsets go towards the latch. Looking at the back of the
         # door reverses X only. Both views keep the cabinet top uppermost.
@@ -61,11 +61,11 @@ class _Elevation:
             self.g.path(points, "VIEW", pen)
             self.g.items[-1]["group"] = self.group
 
-    def plate_target(self, kind, x, y):
+    def plate_target(self, kind, x, y, *, member=None):
         """A project-specific opening may remove the intended landing."""
         from ae_installation import _landing
 
-        solid = self.ctx.parts[kind][0]["solids"][0]
+        solid = (member or self.ctx.parts[kind][0])["solids"][0]
         faces = np.asarray(solid["vertices"])[:, [0, 2]][np.asarray(solid["triangles"], dtype=int)]
         target = _landing(faces, ([x, y] - self.origin) / self.scale)
         return self.origin + target * self.scale
@@ -97,11 +97,8 @@ class _Elevation:
             g.text(label, inside - 2.3, (start + end) / 2, 2.8, angle=-90)
 
 
-def _cabinet(g, ctx):
-    from ae_installation_fittings import welds
-
-    view = _Elevation(g, ctx, False)
-    x, y, side = view.x, view.y, view.side
+def cabinet_outline(view, ctx):
+    """Occlude internal edges behind the returns, in both assembly and position views."""
     front = Polygon()
     for kind in ("hinge", "top", "bottom", "wrap"):
         for obj in ctx.parts[kind]:
@@ -118,6 +115,13 @@ def _cabinet(g, ctx):
                 visible = MultiLineString(project(solid, _FRONT)).difference(front)
                 view.stroke((p.coords for p in get_parts(visible) if p.length > .35), .23)
 
+
+def _cabinet(g, ctx):
+    from ae_installation_fittings import welds
+
+    view = _Elevation(g, ctx, False)
+    x, y, side = view.x, view.y, view.side
+    cabinet_outline(view, ctx)
     view.dimensions("柜体正视图（去门）", ctx.bounds("wrap"), [o["point"][2] for o in ctx.parts["hinge"]])
     # Dimension the M8 stud centres, not the slightly offset slot arcs.
     studs = [point[[0, 2]] for point, _, _ in welds(ctx, "stud")]
@@ -142,14 +146,17 @@ def _cabinet(g, ctx):
     }
 
 
-def _leaf(g, ctx):
-    view = _Elevation(g, ctx, True)
-    x, y, side = view.x, view.y, view.side
+def door_outline(view, ctx):
     for kind in ("door", "tube", "brace", "foam"):
         for obj in ctx.parts[kind]:
             for solid in obj["solids"]:
                 view.stroke(project(solid, _FRONT), .26 if kind == "door" else .18)
 
+
+def _leaf(g, ctx):
+    view = _Elevation(g, ctx, True)
+    x, y, side = view.x, view.y, view.side
+    door_outline(view, ctx)
     lo, hi = ctx.bounds("door")
     levels = [np.mean(ctx.bounds(o), axis=0)[2] for o in ctx.parts["tube"]]
     view.dimensions("门板内侧视图", (lo, hi), levels)

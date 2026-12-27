@@ -232,6 +232,7 @@ class CadHelpers(MetaPathFinder):
                        "ae_sheet_bridge", "ae_sheet_layout", "ae_sheet_fit", "ae_sheet_marks", "ae_sheet_info", "ae_sheet_assembly",
                        "ae_installation", "ae_installation_table", "ae_installation_field",
                        "ae_installation_views", "ae_installation_joint", "ae_installation_fittings",
+                       "ae_position", "ae_position_views", "ae_position_details",
                        "engineering_native", "ae_delivery", "ae_delivery_cad", "ae_delivery_step", "ae_delivery_excel", "ae_delivery_paper"})
     folder = Path(__file__).resolve().parent
 

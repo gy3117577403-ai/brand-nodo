@@ -191,7 +191,7 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
         page=register(title,code,nums,category,paper.hits)
         paper.save(folder,page["key"])
         files[page["svg"]]=folder/(page["key"]+".svg")
-        if printable and code=="AZ-01":
+        if printable and (code == "AZ-01" or getattr(paper, "edition", None) == ae_sheet_bridge.POSITION_EDITION):
             page.update(paper="A3",installationEdition=paper.edition,
                         plotRatio=paper.sheet["ratio"],pdf=page["dwg"][:-4]+".pdf")
             files[page["pdf"]]=folder/(page["key"]+".pdf")
@@ -209,7 +209,8 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
         dwg=converted/(stem+".dwg")
         if "installationEdition" in page:
             from drawings import signature
-            expected=dict(part="installation",plotRatio=page["plotRatio"],attributes={"图纸编号":page["code"]})
+            expected=dict(part="installation",plotRatio=page["plotRatio"],
+                          attributes={"图纸编号":page["code"], "标记A":bill["revision"]})
             proof=ae_sheet_bridge._verify(work,folder/(stem+".dxf"),again/(stem+".dxf"),expected,signature)
             page["roundtrip"]=proof["roundtripGeometryEqual"] and proof["layoutVerified"]
             files[page["dwg"]]=dwg

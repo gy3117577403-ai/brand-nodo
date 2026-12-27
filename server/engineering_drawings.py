@@ -411,7 +411,43 @@ def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
     sheets[:] = [standard[part] for part in ae_sheet_bridge.PARTS] + [s for s in sheets if "paper" not in s]
 
 
-def _field_source(db, job, page, baseline):
+def _position_numbers(rows, code):
+    area = {"AZ-02": "门板", "AZ-03": "箱体"}[code]
+    if any(r["points"] and r["area"] not in ("门板", "箱体") for r in rows):
+        raise ValueError("装配明细缺少定位区域")
+    return [r["no"] for r in rows if r["points"] and r["area"] == area]
+
+
+def _position_source(db, job, data, sheets):
+    """Bind a one-off upgrade to the two legacy projections of the same cabinet."""
+    # Legacy CAD placed balloons in spatial order, independently of BOM order.
+    fingerprints = {}
+    for code, name in ae_sheet_bridge.POSITION_PAGES.items():
+        sheet, = [s for s in sheets if s.get("code") == code]
+        page, = [p for p in data["pages"] if p["code"] == code]
+        key = sheet["key"]
+        numbers = _position_numbers(data["rows"], code)
+        if (not re.fullmatch(r"e[1-9][0-9]{0,3}", key) or sum(s.get("key") == key for s in sheets) != 1
+                or sheet["category"] != "installation" or sheet["name"] != name
+                or any(sheet[k] != page[k] for k in ("key", "name", "category"))
+                or any(k in page or k in sheet for k in ("installationEdition", "paper", "pdf", "scale", "plotRatio"))
+                or page["roundtrip"] is not True or not numbers or page["nos"] != numbers
+                or sorted(hit["no"] for hit in page["hits"]) != sorted(numbers)):
+            return None
+        files = dict(db.execute("""SELECT asset,content FROM engineering_drawing_files
+                                WHERE token=? AND asset IN (?,?,?)""",
+                                (job["token"], key+".dwg", key+".svg", key+".pdf")))
+        if key + ".pdf" in files:
+            return None
+        for ext in ("dwg", "svg"):
+            asset = key + "." + ext
+            if not files.get(asset) or page[ext] != f"02-installation/{key}-{code}.{ext}":
+                return None
+            fingerprints[asset] = digest(files[asset])
+    return fingerprints
+
+
+def _field_source(db, job, page, baseline, position_sheets=None):
     """An unchanged cabinet may advance only from a complete, matching bill edition."""
     key = page["key"]
     schema = baseline.get("materialBom") or {}
@@ -435,6 +471,11 @@ def _field_source(db, job, page, baseline):
                 or sheet["nos"] != [hit["no"] for hit in sheet["hits"]]
                 or any(digest(assets[key+"."+ext]) != sheet["hashes"][ext] for ext in ("dwg", "svg", "pdf"))):
             return None
+        if position_sheets is not None:
+            fingerprints = _position_source(db, job, data, position_sheets)
+            if not fingerprints:
+                return None
+            return digest(encoded([digest(assets["revision.json"]), fingerprints]).encode())
     except (ValueError, TypeError, AttributeError, KeyError, IndexError):
         return None
     return digest(assets["revision.json"])
@@ -468,14 +509,18 @@ def prior_assembly_job(db, project, active, baseline):
         key = sheet.get("key")
         if "assemblyEdition" in sheet:
             edition = sheet["assemblyEdition"]
-            # Only the previous fixed layout can be upgraded. A book that
-            # already has the adaptive edition must not issue another revision.
-            if part != "assembly" or type(edition) is not int or edition != ae_sheet_bridge.FIXED_EDITION:
+            if part != "assembly" or type(edition) is not int:
                 return None
-            upgrade = "installation"
+            if edition == ae_sheet_bridge.FIXED_EDITION:
+                upgrade = "installation"
+            elif edition == ae_sheet_bridge.ASSEMBLY_EDITION:
+                upgrade = "position"
+            else:
+                return None
+        ratios = ae_sheet_bridge.SCALES[part] if upgrade == "position" else (ratio,)
         if (not isinstance(key, str) or not re.fullmatch(r"d[1-9][0-9]*", key)
                 or key in keys or sheet.get("category") != category or sheet.get("name") != name
-                or sheet.get("scale") != f"1:{ratio:g}" or not isinstance(sheet.get("code"), str)
+                or not any(sheet.get("scale") == f"1:{r:g}" for r in ratios) or not isinstance(sheet.get("code"), str)
                 or not sheet["code"].strip()):
             return None
         keys.add(key)
@@ -484,7 +529,7 @@ def prior_assembly_job(db, project, active, baseline):
     if not files.get("sheets.pdf") or any(not files.get(key + ext) for key in keys for ext in (".pdf", ".dwg")):
         return None
     source = None
-    if upgrade == "installation":
+    if upgrade in ("installation", "position"):
         # AZ-01 belongs to the delivery pages, separate from the four-sheet A3 book.
         pages = [s for s in sheets if s.get("code") == "AZ-01"]
         if len(pages) != 1:
@@ -496,14 +541,20 @@ def prior_assembly_job(db, project, active, baseline):
                 or sum(s.get("key") == key for s in sheets) != 1
                 or not files.get(key + ".dwg") or not files.get(key + ".svg")):
             return None
+        positions = upgrade == "position"
+        if positions and (page.get("installationEdition") != ae_sheet_bridge.FIELD_EDITION
+                          or any("installationEdition" in s and s.get("category") == "installation"
+                                 for s in sheets if s is not page)):
+            return None
         if "installationEdition" in page:
-            source = _field_source(db, job, page, baseline)
+            source = _field_source(db, job, page, baseline, sheets if positions else None)
             if not source:
                 return None
             if page["installationEdition"] == ae_sheet_bridge.FIELD_EDITION:
                 if any(not files.get(k + ".svg") or sum(s.get("key") == k for s in sheets) != 1 for k in keys):
                     return None
-                upgrade = "adaptive"
+                if not positions:
+                    upgrade = "adaptive"
             else:
                 upgrade = "field"
         elif key + ".pdf" in files:
@@ -512,31 +563,59 @@ def prior_assembly_job(db, project, active, baseline):
     return dict(job, upgrade=upgrade, field_source=source) if digest(mesh) == job["model_hash"] else None
 
 
-def _archive_installation(output, bundle, delivery, page, files, sheet, schema):
-    """Bind the standalone A3 to the same AZ-01, not the four-page engineering book."""
-    key = page["key"]
-    numbers = [r["no"] for r in delivery["rows"] if r["points"]]
+def _installation_pdf(code):
+    if code == "AZ-01":
+        return INSTALLATION_PDF
+    return ae_sheet_bridge.POSITION_PAGES[code] + "（含明细）"
+
+
+def _installation_editions(bundle, delivery, schema):
+    editions = {"AZ-01": ae_sheet_bridge.installation_edition(schema, delivery["rows"])}
+    if editions["AZ-01"] == ae_sheet_bridge.FIELD_EDITION:
+        editions.update(dict.fromkeys(ae_sheet_bridge.POSITION_PAGES, ae_sheet_bridge.POSITION_EDITION))
+    pages = delivery["pages"]
+    if any(sum(p["code"] == code for p in pages) != 1 for code in editions):
+        raise ValueError("装配与定位图缺失或重复")
+    packaged = sorted(path for path in bundle.namelist()
+                      if path.startswith(("01-assembly/", "02-installation/")) and path.endswith(".pdf"))
+    if packaged != sorted(p["pdf"] for p in pages if p["code"] in editions):
+        raise ValueError("装配与定位 PDF 清单与图包不符")
+    return editions
+
+
+def _archive_installation(output, bundle, delivery, page, files, sheet, edition):
+    """Verify each standalone A3 against the same page in the delivery package."""
+    key, code = page["key"], page["code"]
+    if code == "AZ-01":
+        subdir, title = "01-assembly", "整柜装配图"
+        numbers = [r["no"] for r in delivery["rows"] if r["points"]]
+        ratios = (ae_sheet_bridge.INSTALLATION_RATIO,)
+    else:
+        subdir, title = "02-installation", ae_sheet_bridge.POSITION_PAGES[code]
+        numbers = _position_numbers(delivery["rows"], code)
+        ratios = ae_sheet_bridge.POSITION_RATIOS
+        if numbers != [r["no"] for r in delivery["rows"] if key in r["docs"]]:
+            raise ValueError("定位图明细与物料关联不符")
     hits = page["hits"]
-    if (type(page.get("installationEdition")) is not int
-            or page["installationEdition"] != ae_sheet_bridge.installation_edition(schema, delivery["rows"])
-            or page.get("paper") != "A3" or page.get("plotRatio") != ae_sheet_bridge.INSTALLATION_RATIO
-            or page.get("category") != "installation" or page.get("name") != "整柜装配图"
-            or not page.get("roundtrip") or not numbers or len(set(numbers)) != len(numbers)
+    if (type(page.get("installationEdition")) is not int or page["installationEdition"] != edition
+            or page.get("paper") != "A3" or type(page.get("plotRatio")) is not int or page["plotRatio"] not in ratios
+            or page.get("category") != "installation" or page.get("name") != title
+            or page.get("roundtrip") is not True or not numbers or len(set(numbers)) != len(numbers)
             or numbers != page["nos"] or numbers != [hit["no"] for hit in hits]
             or any(not 0 < hit[k] < 100 for hit in hits for k in ("x", "y", "u", "v"))):
-        raise ValueError("整柜装配图序号、明细或 A3 版式不符")
+        raise ValueError(title + "序号、明细或 A3 版式不符")
     for ext in ("svg", "dwg", "pdf"):
         asset = key + "." + ext
-        path = f"01-assembly/{key}-AZ-01.{ext}"
+        path = f"{subdir}/{key}-{code}.{ext}"
         if page.get(ext) != path or bundle.namelist().count(path) != 1:
-            raise ValueError("整柜装配图归档路径不符")
+            raise ValueError(title + "归档路径不符")
         if ext == "pdf":
             body = file_bytes(output, "layout/" + asset)
             if not body.startswith(b"%PDF-") or not body.rstrip().endswith(b"%%EOF") or bundle.read(path) != body:
-                raise ValueError("整柜装配图 PDF 与图包不符")
-            files[asset] = (INSTALLATION_PDF + ".pdf", body)
+                raise ValueError(title + " PDF 与图包不符")
+            files[asset] = (_installation_pdf(code) + ".pdf", body)
         if digest(files[asset][1]) != page["hashes"][ext]:
-            raise ValueError("整柜装配图文件与版次不符")
+            raise ValueError(title + "文件与版次不符")
     sheet.update(paper="A3", scale=f"1:{page['plotRatio']}", installationEdition=page["installationEdition"])
 
 
@@ -607,8 +686,7 @@ def collect(db, task_id, revision, workspace, job, folder, status, payload):
                 if key == "assembly.step" and digest(content) != delivery["model"]["sha256"]:
                     raise ValueError("装配参考模型校验不符")
                 files[key] = (label+"."+ext,content)
-            if printable and sum(p["code"] == "AZ-01" for p in delivery["pages"]) != 1:
-                raise ValueError("整柜装配图缺失或重复")
+            editions = _installation_editions(bundle, delivery, payload["materialBom"]) if printable else {}
             for page in delivery["pages"]:
                 key = page["key"]
                 if not re.fullmatch(r"e[1-9]\d{0,3}",key) or key + ".dwg" in files:
@@ -621,8 +699,8 @@ def collect(db, task_id, revision, workspace, job, folder, status, payload):
                         raise ValueError("装配图未转换")
                     files[key+"."+ext] = (page["name"]+"."+ext,content)
                 sheets.append({k:page[k] for k in ("key","name","code","category")})
-                if printable and page["code"] == "AZ-01":
-                    _archive_installation(output, bundle, delivery, page, files, sheets[-1], payload["materialBom"])
+                if page["code"] in editions:
+                    _archive_installation(output, bundle, delivery, page, files, sheets[-1], editions[page["code"]])
     return sheets, files
 
 
@@ -734,7 +812,7 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
             if sheet["category"] in {"assembly", "weld"} and sheet.get("hasHiddenLines"):
                 sheets[-1]["hiddenPreview"] = f"{url}/{key}-hidden.svg"
             # The viewer groups sheets with a PDF property under 工程图.
-            # Keep AZ-01 under 装配与定位 and expose its print file in 本版成果.
+            # Keep all installation sheets under 装配与定位. Their PDFs live in 本版成果.
             if sheet.get("paper") == "A3" and sheet["category"] != "installation":
                 sheets[-1]["pdf"] = f"{url}/{key}.pdf"
         downloads = [{"name": label, "url": f"{url}/{key}.{path.rsplit('.', 1)[1]}"}
@@ -742,8 +820,9 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
         if any("pdf" in sheet for sheet in sheets):
             downloads.append({"name": A3_BOOK, "url": f"{url}/sheets.pdf"})
         for sheet in sheets:
-            if sheet.get("installationEdition") and sheet.get("code") == "AZ-01":
-                downloads.append({"name": INSTALLATION_PDF, "url": f"{url}/{sheet['key']}.pdf"})
+            if (sheet.get("installationEdition") and sheet.get("category") == "installation"
+                    and sheet.get("code") in ("AZ-01", *ae_sheet_bridge.POSITION_PAGES)):
+                downloads.append({"name": _installation_pdf(sheet["code"]), "url": f"{url}/{sheet['key']}.pdf"})
     delivery = None
     if job and job["state"]=="ready":
         info = db.execute("SELECT content FROM engineering_drawing_files WHERE token=? AND asset='revision.json'",

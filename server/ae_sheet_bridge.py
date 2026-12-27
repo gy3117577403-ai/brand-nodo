@@ -16,6 +16,9 @@ ASSEMBLY_EDITION = 3
 INSTALLATION_EDITION = 1
 FIELD_EDITION = 2
 INSTALLATION_RATIO = 5
+POSITION_EDITION = 3
+POSITION_PAGES = {"AZ-02": "门板装配与定位", "AZ-03": "箱体装配与定位"}
+POSITION_RATIOS = (3, 4, 5)
 STYLE = f"AE-SINGLE-A3-{ASSEMBLY_EDITION:02}"
 
 
@@ -220,6 +223,10 @@ def _verify(work, source, returned, expected, signature):
         attrs = expected["attributes"]
         if attrs.get("图纸比例") != scale or not {scale, attrs.get("标记A"), SHEETS[expected["part"]][1]} <= titles:
             raise ValueError("标准图 DWG 回读图名、版次或打印比例不符")
+    elif number in POSITION_PAGES:
+        if (ratio not in POSITION_RATIOS
+                or not {f"1:{ratio}", expected["attributes"].get("标记A"), POSITION_PAGES[number]} <= titles):
+            raise ValueError("装配定位图 DWG 回读图名、版次或打印比例不符")
     proof = dict(roundtripGeometryEqual=True, frameAndTitlePreserved=True, layoutVerified=True,
                  plotRatio=ratio, entities=sum(entities.values()), sheetStyle=STYLE,
                  attributes=expected["attributes"])

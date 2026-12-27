@@ -105,7 +105,7 @@ class Paper:
         self.ratio = sheet["ratio"]
         self.items = sheet["items"]
         self.occupied = []
-        self.scaled = sheet.get("key") in ("assembly", "body_weld", "door_weld", "formed_top")
+        self.scaled = sheet.get("key") in ("assembly", "body_weld", "door_weld", "formed_top", "position")
         self.bom_rows = len(sheet.get("bom", ()))
 
     def path(self, points, layer="DIM", lw=.18, fill=False):

@@ -38,7 +38,7 @@ def _draw_section(g, shape, transform, window, slope):
     return section
 
 
-def _frame_holes(ctx, fixed, levels):
+def frame_pattern(ctx, fixed, levels):
     """Read two matching pairs on the actual return. Never infer holes from a screw."""
     pending = "围板前折边安装孔与静铰链配合待核。"
     wrap = ctx.parts["wrap"][0]
@@ -77,8 +77,16 @@ def _frame_holes(ctx, fixed, levels):
     for (sz, sx), (z, edge, _) in zip(screws, sorted(bores)):
         if number(sz) != number(z) or number(ctx.width-sx if ctx.right else sx) != number(edge):
             return "静铰链紧固件与围板孔不同心，孔位待核。"
-    return (f"前折边每处 2×Ø{number(diameters[0])}，孔心距柜侧外缘 {number(edges[0])}，"
-            f"竖距 {number(pitches[0])}，以铰链中心对称。")
+    return edges[0], diameters[0], pitches[0]
+
+
+def _frame_holes(ctx, fixed, levels):
+    result = frame_pattern(ctx, fixed, levels)
+    if isinstance(result, str):
+        return result
+    edge, bore, pitch = result
+    return (f"前折边每处 2×Ø{number(bore)}，孔心距柜侧外缘 {number(edge)}，"
+            f"竖距 {number(pitch)}，以铰链中心对称。")
 
 
 def _cross(g, ctx, pieces, level):
@@ -87,6 +95,10 @@ def _cross(g, ctx, pieces, level):
     edge = ctx.width if ctx.right else 0
     origin = 288 if ctx.right else 247
     adjacent = 294.3 if ctx.right else 240.7
+    if g.scaled:
+        # Leave the larger interactive balloon clear of the section and frame.
+        origin = 287.2 if ctx.right else 247.8
+        adjacent = 293.6 if ctx.right else 241.4
     transform = (2, 0, 0, -2, origin-2*edge, 71)
     window = box(241, 22, 294, 72)
     cx, cy = origin+2*(x-edge), 71-2*y
@@ -110,7 +122,8 @@ def _cross(g, ctx, pieces, level):
             hits[kind] = ((adjacent, 26.5 if kind == "hinge" else 43.5), pos)
     g.cross(cx, cy, 24, 24)
     g.horizontal(origin, cx, cy+12, 78, number(abs(x-edge)))
-    g.vertical(cy, 71, cx+(12 if ctx.right else -12), 293 if ctx.right else 242, number(y))
+    rail = (294 if g.scaled else 293) if ctx.right else 242
+    g.vertical(cy, 71, cx+(12 if ctx.right else -12), rail, number(y))
     g.text("门外", 252 if ctx.right else 283, 76.5, 3.3)
     return hits
 
@@ -191,7 +204,7 @@ def _latch(g, lock, right):
     g.text("1:2", caption, 91, 3.3)
 
 
-def _lock(g, ctx):
+def lock_view(g, ctx):
     lock = ctx.parts["lock"][0]
     plan = ctx.schema["lockPlan"][0]
     right = ctx.right
@@ -233,7 +246,6 @@ def _lock(g, ctx):
         note = f"按门板成品边定位，锁舌朝{side}搭接 {number(overlap)}（试装值）。"
     else:
         note = "门锁定位、锁舌方向及搭接量待核。"
-    g.text(note, 380, 103, 3.35, layer="NOTE")
     door = ctx.parts["door"][0]
     panel = _section(door, lo[1]+door["solids"][0]["thickness"]/2, (0, 2, 1))
     solid = panel.covers(Point(x, z))
@@ -243,8 +255,14 @@ def _lock(g, ctx):
         status = "锁孔见本版门板图。固定方式待核。"
     else:
         status = "锁孔与定位不符，孔位及固定方式待核。"
+    return ((center+(6 if right else -6), cy+9*lane), (cx, cy)), note, status
+
+
+def _lock(g, ctx):
+    site, note, status = lock_view(g, ctx)
+    g.text(note, 380, 103, 3.35, layer="NOTE")
     g.text(status, 380, 110, 3.35, layer="NOTE")
-    return {"lock": ((center+(6 if right else -6), cy+9*lane), (cx, cy))}
+    return {"lock": site}
 
 
 def draw_joints(g, ctx):

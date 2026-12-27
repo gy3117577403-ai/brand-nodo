@@ -210,7 +210,7 @@ def _exposed_hole(shape, thickness, left):
         return (a+b)/2, b-a
 
 
-def _braces(g, ctx):
+def _braces(g, ctx, *, position=False):
     from ae_installation import _section
 
     g.text("E   弯角件   排孔处俯剖   1:1", 70, 220.5, 4, layer="NOTE")
@@ -260,9 +260,15 @@ def _braces(g, ctx):
     distances = [holes[0][0]-door_lo[0], door_hi[0]-holes[1][0]]
     row = f"孔心距门边 {number(distances[0])}" if abs(distances[0]-distances[1]) < .01 else "排孔侧距待核"
     g.text(row, 70, 227, 3.1)
-    g.text(f"槽口相对，排孔翼朝柜内。距门上、下各 {number(gaps[0])}，焊点待核。", 70, 255, 3.3, layer="NOTE")
-    g.text(f'{plan["count"]}-Ø{number(rule["bore"])} 节距 {number(rule["pitch"])}，首孔距件端 {number(plan["first"])}。'
-           f'端孔 Ø{number(plan["endBore"])} 距端 {number(rule["endInset"])} 待核。', 70, 262, 3.3, layer="NOTE")
+    holes_note = (f'{plan["count"]}-Ø{number(rule["bore"])} 节距 {number(rule["pitch"])}，'
+                  f'首孔距件端 {number(plan["first"])}。')
+    end_note = f'端孔 Ø{number(plan["endBore"])} 距端 {number(rule["endInset"])} 待核。'
+    if position:
+        g.text(holes_note, 70, 255, 3.5, layer="NOTE")
+        g.text(end_note, 70, 262, 3.5, layer="NOTE")
+    else:
+        g.text(f"槽口相对，排孔翼朝柜内。距门上、下各 {number(gaps[0])}，焊点待核。", 70, 255, 3.3, layer="NOTE")
+        g.text(holes_note+end_note, 70, 262, 3.3, layer="NOTE")
 
 
 def _foam_corner(g, ctx, vertices):
