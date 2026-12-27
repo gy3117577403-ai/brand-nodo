@@ -1,6 +1,7 @@
 """Read-only material breakdown for the selected sales product, in yuan per unit."""
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from hashlib import sha256
@@ -177,10 +178,25 @@ def _standalone(db, company, fields, source):
     return _result([], made, int(qty), fields["unit"], None, "独立附件")
 
 
-def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, parts_only=False):
-    need(grade is None or grade in GRADES, "请选择 SUS304 或 SUS316。")
-    if fields["kind"] == "accessory":
-        return _standalone(db, company, fields, source)
+@dataclass
+class Cabinet:
+    spec: dict
+    quantity: int
+    fields: dict
+    source: dict
+    sheet: dict | None
+    picks: list
+
+    def boards(self):
+        parameters = self.spec.get("parameters")
+        if parameters:
+            return stock.rows(parameters["materials"], parameters["thickness"], self.spec.get("sheetStock", {}),
+                              double=self.spec["model"] == "AE-202")
+        return engineering_cabinet.cabinet_specs(None, dict(self.spec, kind="cabinet"))["boards"]
+
+
+def cabinet_context(db, company, qid, line, fields, *, include_mesh=False):
+    """Resolve one selection and engineering revision for blanks, fittings and solid measurements."""
     need(sales_mount.model(fields) and fields.get("cabinetMaterial"), "请先选择 AE 柜体材质。")
     dims, qty = sales_assembly.dimensions(fields)
     prior = line["fields"]
@@ -194,7 +210,7 @@ def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, par
     spec["material"] = fields["material"]
     source = {}
     try:
-        parameters = flat.archive(db, qid, line, spec, source=source) if unchanged else None
+        parameters = flat.archive(db, qid, line, spec, source=source, include_mesh=include_mesh) if unchanged else None
     except ValueError as exc:
         need(False, str(exc))
     independent = sales_assembly.independent_parts(db, qid, line["key"])
@@ -221,6 +237,16 @@ def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, par
             fields = dict(fields, salesAssembly=assembly.snapshot(sheet, picks, None))
         if independent:
             sales_assembly.check_independent(assembly, picks, independent, sheet=sheet)
+    return Cabinet(spec, qty, fields, source, sheet, picks)
+
+
+def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, parts_only=False):
+    need(grade is None or grade in GRADES, "请选择 SUS304 或 SUS316。")
+    if fields["kind"] == "accessory":
+        return _standalone(db, company, fields, source)
+    cabinet = cabinet_context(db, company, qid, line, fields)
+    spec, qty, fields, source = cabinet.spec, cabinet.quantity, cabinet.fields, cabinet.source
+    sheet, picks = cabinet.sheet, cabinet.picks
     try:
         cuts = None if parts_only else _developments.get(spec, cad_root)
     except ValueError as exc:
@@ -238,15 +264,10 @@ def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, par
     if parts_only:
         # A quick verified BOM lookup must work even when development is unavailable.
         return dict(_result([], made, qty, "台", None, "自制件成本库"), complete=False, partsOnly=True, **auxiliary)
-    if parameters:
-        boards = stock.rows(parameters["materials"], parameters["thickness"], spec.get("sheetStock", {}),
-                            double=dims["model"] == "AE-202")
-    else:
-        boards = engineering_cabinet.cabinet_specs(None, dict(spec, kind="cabinet"))["boards"]
-    lookup = {board["key"]: board for board in boards}
+    lookup = {board["key"]: board for board in cabinet.boards()}
     choice = grade or GRADES[0]
     plates = [_plate(db, company, lookup["door" if cut["key"] == "door_right" else cut["key"]], cut, choice)
               for cut in cuts]
-    origin = f"技术工作台 · 模型 V{source['revision']:02}" if parameters else "技术工作台 · 按本次选型展开"
-    size = " × ".join(format(dims[k], "g") for k in ("width", "height", "depth"))
-    return _result(plates, made, qty, "台", choice, origin, model=dims["model"], size=size, **auxiliary)
+    origin = f"技术工作台 · 模型 V{source['revision']:02}" if spec.get("parameters") else "技术工作台 · 按本次选型展开"
+    size = " × ".join(format(spec[k], "g") for k in ("width", "height", "depth"))
+    return _result(plates, made, qty, "台", choice, origin, model=spec["model"], size=size, **auxiliary)

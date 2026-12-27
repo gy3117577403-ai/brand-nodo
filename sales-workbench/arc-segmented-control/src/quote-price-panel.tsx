@@ -6,9 +6,11 @@ import { type Category, type RecordedCost, type productCostSections } from "./qu
 import { selectedSeries } from "./product-series";
 import { Breakdown, materialGroups, money, useMaterialPreview, type MaterialProps } from "./quote-material-cost";
 import { SupplyDetails, supplyGroups } from "./quote-supply-cost";
+import { LaborDetails, type LaborProps, useSavedLabor } from "./quote-labor-cost";
+import { isSalesAE } from "./selection-mount-material";
 import "./quote-price-panel.css";
 
-type Props = MaterialProps & {
+type Props = MaterialProps & LaborProps & {
   sections: ReturnType<typeof productCostSections>;
   initialMaterial: boolean;
   unit: string;
@@ -16,6 +18,7 @@ type Props = MaterialProps & {
 type Inspection = { category: Category; group?: string; recordId?: string };
 const material = "材料成本";
 const supply = "辅材成本";
+const labor = "人工成本";
 const amount = (cents?: number) => cents === undefined ? "" : money(cents / 100);
 
 function RecordedDetails({ entries }: { entries: RecordedCost[] }) {
@@ -38,10 +41,16 @@ function Tag({ trial, partial }: { trial?: boolean; partial?: boolean }) {
 
 export function QuotePricePanel(props: Props) {
   const { line, fields, preview, sections, onInspect } = props;
-  const { result, options, updating, loading, error, progress, status,
+  const { grade, result, options, updating, loading, error, progress, status,
     supplies, supplyLoading, supplyError, supplyStatus } = useMaterialPreview(props);
   const [category, setCategory] = useState<Category | undefined>(props.initialMaterial ? material : undefined);
   const [detail, setDetail] = useState<Inspection>();
+  const [savingLabor, setSavingLabor] = useState(false);
+  const liveLabor = preview && isSalesAE(fields) && !line.receipt && line.status !== "submitted"
+    && !sections.some(row => row.category === labor && row.details.length);
+  const laborContext = { ...props, grade };
+  const savedLabor = useSavedLabor(laborContext, liveLabor);
+  const laborDialog = detail?.category === labor && liveLabor;
   const panel = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const previous = useRef(category);
@@ -62,9 +71,13 @@ export function QuotePricePanel(props: Props) {
   })) } : undefined;
   const supplyView = previewSupplies ? { data: supplyResult, loading: supplyLoading, error: supplyError,
     progress: "正在核对辅材…", status: supplyStatus, groups: supplySections } : undefined;
-  const liveView = (key?: Category) => key === material ? materialView : key === supply ? supplyView : undefined;
+  const laborView = liveLabor ? { data: savedLabor.data, loading: savedLabor.loading,
+    error: line.laborSetting ? savedLabor.error : undefined,
+    progress: "正在核对计工净重…", status: null, groups: [] } : undefined;
+  const liveView = (key?: Category) => key === material ? materialView : key === supply ? supplyView
+    : key === labor ? laborView : undefined;
   const shortcut = (key: Category) => key === material && canInspect ? "M"
-    : key === supply && canInspectSupplies ? "F" : undefined;
+    : key === supply && canInspectSupplies ? "F" : key === labor && liveLabor ? "L" : undefined;
   const sizes = [fields.width, fields.height, fields.depth];
   const size = fields.kind === "cabinet" && sizes.every(Boolean) ? sizes.join(" × ") : result?.size;
   const series = fields.kind === "cabinet" && selectedSeries(fields);
@@ -98,13 +111,14 @@ export function QuotePricePanel(props: Props) {
     setDetail(next);
   }
   useEffect(() => {
-    if (detail || (!canInspect && !canInspectSupplies)) return;
+    if (detail || (!canInspect && !canInspectSupplies && !liveLabor)) return;
     function keyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey ||
           event.altKey || event.shiftKey || event.target instanceof Element &&
           event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=combobox]")) return;
       const key = event.key.toLowerCase();
-      const target = key === "m" && canInspect ? material : key === "f" && canInspectSupplies ? supply : undefined;
+      const target = key === "m" && canInspect ? material : key === "f" && canInspectSupplies ? supply
+        : key === "l" && liveLabor ? labor : undefined;
       if (!target) return;
       if (!panel.current?.getClientRects().length ||
           Array.from(document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]'))
@@ -114,7 +128,7 @@ export function QuotePricePanel(props: Props) {
     }
     document.addEventListener("keydown", keyDown);
     return () => document.removeEventListener("keydown", keyDown);
-  }, [detail, canInspect, canInspectSupplies]);
+  }, [detail, canInspect, canInspectSupplies, liveLabor]);
 
   const isMaterial = selected?.category === material && preview;
   const current = liveView(category);
@@ -128,7 +142,7 @@ export function QuotePricePanel(props: Props) {
       detail.recordId === undefined || detail.recordId === entry.id) : undefined;
   // A catalogue change can move the open item to the other ledger. Never
   // substitute whichever entry now occupies the same row.
-  const removed = recorded ? !recorded.length : Boolean(inspected && inspected.data &&
+  const removed = recorded ? !recorded.length : Boolean(!laborDialog && inspected && inspected.data &&
     !inspected.groups.some(group => !detail?.group || group.name === detail.group));
   useEffect(() => { if (removed) setDetail(undefined); }, [removed]);
   const dialogAmount = openGroup ? openGroup.cost : result?.subtotal;
@@ -154,11 +168,16 @@ export function QuotePricePanel(props: Props) {
           const hint = live && (live.loading ? live.progress : live.error);
           return <button type="button" key={row.category} data-cost={row.category}
             className="price-row" onClick={event => {
+              if (row.category === labor && liveLabor) {
+                inspect({ category: labor }, event.currentTarget);
+                return;
+              }
               scroll.current = event.currentTarget.closest(".sel-form-scroll")?.scrollTop ?? 0;
               setCategory(row.category);
             }}
             title={hint || undefined} aria-keyshortcuts={shortcut(row.category)}>
             <span className="price-label">{row.category}
+              {row.category === labor && liveLabor && <kbd>L</kbd>}
               {live ? !live.loading && live.data && <Tag trial={live.data.trial} partial={!live.data.complete && live.data.subtotal != null} />
                 : <Tag trial={row.trial} partial={row.partial} />}
               {row.category === supply && supplyNote}</span>
@@ -205,9 +224,9 @@ export function QuotePricePanel(props: Props) {
           <p className="price-group-empty">暂无核算明细</p>}
       </div>
     </div>}
-    <Dialog open={Boolean(detail)} onOpenChange={open => { if (!open) setDetail(undefined); }}>
+    <Dialog open={Boolean(detail)} onOpenChange={open => { if (!open && !savingLabor) setDetail(undefined); }}>
       <DialogContent title={title} description={dialogDescription} closeLabel={"关闭" + title}
-        className={"arc-workbench-theme sel-dialog " + (supplyDialog ? "mat-dialog supply-dialog"
+        className={"arc-workbench-theme sel-dialog " + (laborDialog ? "labor-dialog" : supplyDialog ? "mat-dialog supply-dialog"
           : recorded || (openGroup && dialogAmount == null) ? "price-dialog" : "mat-dialog")}
         onCloseAutoFocus={event => {
           event.preventDefault();
@@ -215,7 +234,10 @@ export function QuotePricePanel(props: Props) {
             opener.current.focus({ preventScroll: true });
           else (back.current || panel.current?.querySelector<HTMLElement>("[data-cost]"))?.focus({ preventScroll: true });
         }}>
-        {supplyDialog ? supplyResult
+        {laborDialog ? <LaborDetails key={JSON.stringify([line.key, line.revision, fields, grade])}
+          context={laborContext} saved={savedLabor} saving={savingLabor}
+          setSaving={setSavingLabor} close={() => setDetail(undefined)} />
+        : supplyDialog ? supplyResult
           ? <SupplyDetails result={supplyResult} groups={supplySections} group={detail?.group} unit={unit} />
           : supplyStatus
         : recorded ? <RecordedDetails entries={recorded} /> : result ? <>

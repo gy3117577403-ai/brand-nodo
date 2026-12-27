@@ -2072,8 +2072,8 @@ def _assembly_previews(db, qid, lid, revision, options, root, covers):
             item.update(links, modelCode=meta.get("modelCode", ""), customModel=bool(meta.get("customModel")))
 
 
-def preview_material_cost(db, qid, lid, data, *, cad_root):
-    """Read-only per-product preview. Neither a commercial price nor a saved costing."""
+def cost_preview_target(db, qid, lid, data, component):
+    """Resolve the permitted quote line and optional unsaved selection without committing a draft."""
     doc = documents(db, qid)
     if db.principal and db.principal.role == "admin" and doc.get("customerId"):
         # Administrators can review a draft before assignment. Never claim or submit the customer here.
@@ -2084,7 +2084,7 @@ def preview_material_cost(db, qid, lid, data, *, cad_root):
     line = next((item for item in doc["lines"] if item["key"] == lid), None)
     need(line, "未找到报价明细。", 404)
     need(type(data.get("revision")) is int and line["revision"] == data["revision"],
-         "产品已更新，请重新载入后核对材料成本。", 409)
+         f"产品已更新，请重新载入后核对{component}。", 409)
     need(not doc["hasOfficialVersion"], "正式报价不按当前价格重算。", 409)
     supplied = data.get("fields")
     if supplied is None:
@@ -2093,6 +2093,53 @@ def preview_material_cost(db, qid, lid, data, *, cad_root):
         need(line["status"] != "submitted" and not line.get("receipt"), "已交接的产品只能按原选型核对。", 409)
         need(isinstance(supplied, dict), "请核对选型参数。")
         fields = selection_fields(db, qid, line, supplied, bind=False)
+    return doc, line, fields
+
+
+def labor_cost(db, qid, lid, data, *, cad_root, save=False):
+    """Persist only the chosen rule and discount. Geometry, estimates and selection stay independent."""
+    import sales_labor
+
+    need(not db.principal or db.principal.role in ("admin", "sales"), "当前岗位不能核对报价人工成本。", 403)
+    doc, line, fields = cost_preview_target(db, qid, lid, data, "人工成本")
+    need(not save or db.owner == doc["ownerId"], "只能修改本人负责的报价。", 403)
+    need(line["status"] != "submitted" and not line.get("receipt"), "已交核算的产品沿用原人工成本。", 409)
+    need(sales_ae(fields), "请选择 AE 柜体后再核对人工成本。")
+    prior = line["fields"]
+    need(not save or sales_ae(prior) or not (prior.get("series") or prior.get("model")),
+         "产品系列已变更，请先保存 AE 选型。", 409)
+    need(data.keys() <= {"revision", "version", "method", "discount", "grade", "fields"}, "请核对人工成本参数。")
+    saved = line.get("laborSetting", {})
+    version = data.get("version")
+    conflict = "人工成本设置已更新，请刷新后核对。"
+    need(type(version) is int and version == saved.get("version", 0), conflict, 409)
+    method, discount, grade = data.get("method"), data.get("discount", 1), data.get("grade")
+    need(method in ("JA", "JE"), "请选择 JA 或 JE 人工计算方式。")
+    need((type(discount) is int or type(discount) is float and math.isfinite(discount)) and discount >= 0,
+         "请输入不小于 0 的人工折扣系数。")
+    need(grade is None or grade in sales_material.GRADES, "请选择 SUS304 或 SUS316。")
+    # The CAD worker returns pending immediately. Never hold a write transaction while waiting for it.
+    result = sales_labor.preview(db, COMPANY, qid, line, fields, grade, cad_root, method, discount)
+    if not save:
+        return result
+    need(not result.get("pending"), "正在核对零件净重，请稍后确认。", 409)
+    need(result.get("complete") is True and result.get("subtotal") is not None, "请先核对完整的人工成本。", 409)
+    if saved.get("method") == method and saved.get("discount") == discount:
+        return dict(setting=saved, result=result)
+    setting = dict(method=method, discount=discount, version=version + 1)
+    changed = db.execute(
+        """UPDATE lines SET seed=json_set(seed,'$.laborSetting',json(?))
+           WHERE quote_id=? AND id=? AND revision=? AND COALESCE(json_extract(seed,'$.laborSetting.version'),0)=?""",
+        (encoded(setting), qid, lid, line["revision"], version))
+    need(changed.rowcount == 1, conflict, 409)
+    previous = f"{saved['method']} × {saved['discount']}" if saved else ""
+    quote_ledger.log(db, qid, f"调整人工成本 · {line['name']}", previous, f"{method} × {discount}")
+    return dict(setting=setting, result=result)
+
+
+def preview_material_cost(db, qid, lid, data, *, cad_root):
+    """Read-only per-product preview. Neither a commercial price nor a saved costing."""
+    doc, line, fields = cost_preview_target(db, qid, lid, data, "材料成本")
     source = None
     if fields["kind"] == "accessory":
         key = line["fields"].get("accessorySource")
@@ -4691,11 +4738,13 @@ class Handler(BaseHTTPRequestHandler):
                         bom_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "bom-preview" and self.command == "POST"
                         assembly_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "assembly-preview" and self.command == "POST"
                         material_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "material-preview" and self.command == "POST"
-                        if sales_pricing or remark_preview or bom_preview or assembly_preview or material_preview:
+                        labor_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "labor-preview" and self.command == "POST"
+                        labor_setting = len(rest) == 4 and rest[1] == "lines" and rest[3] == "labor-setting" and self.command == "PUT"
+                        if sales_pricing or remark_preview or bom_preview or assembly_preview or material_preview or labor_preview:
                             db.execute("BEGIN")
                         elif not calculating:
                             db.execute("BEGIN IMMEDIATE")
-                            if len(rest) >= 2 and self.role == "sales" and rest[1] in {
+                            if not labor_setting and len(rest) >= 2 and self.role == "sales" and rest[1] in {
                                 "quote-generated", "revision-quote-sheet", "confirm-calculation", "pricing",
                                 "quote-output", "products", "lines", "bid-tracking"
                             }:
@@ -4705,11 +4754,15 @@ class Handler(BaseHTTPRequestHandler):
                         elif sales_pricing:
                             # Pricing results already contain the sales totals, without selection fields.
                             return self.reply(200, encoded(calculate_sales_price(db, uid(rest[0]), data)).encode())
-                        elif material_preview:
+                        elif material_preview or labor_preview or labor_setting:
                             root = engineering_drawings.legacy_root(getattr(self.server, "cad_exchange", None),
                                                                    getattr(self.server, "cad_drawing_root", None))
-                            result = preview_material_cost(db, uid(rest[0]), uid(rest[2]), data, cad_root=root)
-                            return self.reply(200, encoded(result).encode())
+                            if material_preview:
+                                result = preview_material_cost(db, uid(rest[0]), uid(rest[2]), data, cad_root=root)
+                            else:
+                                result = labor_cost(db, uid(rest[0]), uid(rest[2]), data, cad_root=root, save=labor_setting)
+                            if not labor_setting:
+                                return self.reply(200, encoded(result).encode())
                         elif bom_preview:
                             return self.reply(200, encoded(preview_bom(db, uid(rest[0]), uid(rest[2]), data)).encode())
                         elif assembly_preview:

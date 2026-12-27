@@ -103,6 +103,7 @@ type DraftQuoteSheet = {
   priceAudit: Record<string, QuotePriceAudit>;
   materialCheck?: ReturnType<typeof materialSummary>;
   supplyCheck?: ReturnType<typeof materialSummary>;
+  laborCheck?: ReturnType<typeof materialSummary>;
   costSummary?: Record<string, number>;
   costs?: QuoteCostLine[];
   productDiscountFactors: Record<string, number>;
@@ -979,7 +980,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       productDiscountFactors: Object.fromEntries(salesLines.map(({ key, factor }) => [key, checked.priceAudit?.[key]?.factor ?? factor])),
       amountCents: lines.reduce((sum, item) => sum + item.amountCents, freightCents), quoteOutput, lines,
       materialCheck: costResult ? undefined : materialSummary(calculationLines, materialView),
-      supplyCheck: costResult ? undefined : materialSummary(calculationLines, materialView, true),
+      supplyCheck: costResult ? undefined : materialSummary(calculationLines, materialView, "supplies"),
+      laborCheck: costResult ? undefined : materialSummary(calculationLines, materialView, "labor"),
       costSummary: costResult?.costSummary, costs: costResult?.costs,
       priceAudit: checked.priceAudit ?? {} };
   }
@@ -1806,6 +1808,16 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
               draft={Boolean(buffer || migrated.has(line.key))} grades={materialBook.grades}
               cabinet={materialParent} cabinetDraft={Boolean(materialParent && edits[materialParent.key])}
               remember={materialBook.remember} onInspect={setCostDialogOpen}
+              laborEditable={!locked && !line.receipt && (!login || login.id === doc.ownerId)}
+              rememberLabor={materialBook.rememberLabor}
+              onLaborSaved={(setting, result, grade) => {
+                if (!alive.current) return;
+                const saved = { ...line, laborSetting: setting };
+                const next = { ...doc, lines: doc.lines.map(item => item.key === saved.key ? saved : item) };
+                materialBook.rememberLabor(saved, f, grade, result);
+                setDoc(next);
+                onChanged(next, true);
+              }}
               onConfigure={() => openWorkspaceTab("configuration")} />
           </TabsContent>}
           {checkingData && <section className="sales-quote-side-panel" aria-label="核对报价数据">

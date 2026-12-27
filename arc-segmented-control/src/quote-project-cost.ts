@@ -36,6 +36,7 @@ export type ProjectAudit = Pick<QuotePriceAudit, "standalone"> & {
 export type MaterialEstimate = {
   subtotal: number | null; complete: boolean; trial: boolean; partIds: string[]; partsOnly?: boolean;
   supplies?: { subtotal: number | null; complete: boolean; trial: boolean };
+  labor?: { subtotal: number; trial: boolean; complete: boolean };
   lookup?: "checking" | "failed";
 };
 const cents = (value?: number) => Number.isFinite(value) ? Math.round(value! * 100) : undefined;
@@ -81,10 +82,11 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
       amounts.set(category, sum(details.map(row => cents(row.amount))));
     }
     const breakdown = sum([...amounts.values()]);
-    // Both previews are partial ledgers. Neither can supply a complete unit cost.
+    // Live categories are partial ledgers. They cannot supply a complete unit cost.
     if (material) {
       amounts.set("材料成本", cents(material.subtotal ?? undefined));
       amounts.set("辅材成本", cents(material.supplies?.subtotal ?? undefined));
+      amounts.set("人工成本", cents(material.labor?.subtotal));
     }
     // A standalone self-made part may have an older, all-in cost in the audit.
     const standaloneCost = snapshot?.standalone && !material ? recorded(snapshot.costCents) : undefined;
@@ -122,8 +124,12 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
   if (rows.some(row => row.material?.supplies && !row.material.supplies.complete)) totals[supplyIndex] = undefined;
   const knownSupplies = totals[supplyIndex] === undefined && rows.some(row => row.material?.supplies)
     ? sum(rows.map(row => row.totals[supplyIndex]).filter(value => value !== undefined)) : undefined;
+  const laborIndex = projectCategories.indexOf("人工成本");
+  const laborTrial = rows.some(row => row.material?.labor?.trial && row.totals[laborIndex] !== undefined);
+  const knownLabor = totals[laborIndex] === undefined && rows.some(row => row.material?.labor)
+    ? sum(rows.map(row => row.totals[laborIndex]).filter(value => value !== undefined)) : undefined;
   return { rows, unassigned, revenue, cost, grossCost, quantities, knownAttachments, knownMaterials, materialTrial,
-    knownSupplies, supplyTrial,
+    knownSupplies, supplyTrial, knownLabor, laborTrial,
     missing: rows.filter(row => row.cost === undefined).length, totals };
 }
 

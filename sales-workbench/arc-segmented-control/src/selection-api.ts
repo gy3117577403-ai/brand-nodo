@@ -87,6 +87,7 @@ export type EngineeringReview = {
   };
 };
 export interface SelectionLine {
+  laborSetting?: LaborSetting;
   key: string;
   number: number;
   name: string;
@@ -262,6 +263,41 @@ export const previewMaterialCost = (quote: string, line: string, revision: numbe
   grade: string | undefined, signal: AbortSignal, origin?: MaterialOrigin, partsOnly?: boolean) =>
   request<MaterialBreakdown | {pending: true}>("/quotes/" + quote + "/lines/" + line + "/material-preview",
     "POST", { revision, fields, grade, origin, partsOnly }, signal);
+
+export type LaborMethod = "JA" | "JE";
+export interface LaborSetting {
+  method: LaborMethod;
+  discount: number;
+  version: number;
+}
+export interface LaborRequest extends LaborSetting {
+  revision: number;
+  grade?: string;
+  fields?: Specs;
+}
+export interface LaborResult {
+  method: LaborMethod;
+  discount: number;
+  fixed: number;
+  coefficient: number;
+  netWeight: number;
+  family: "steel" | "stainless";
+  parts: {
+    id: string; key: string; name: string; source: string; thickness: number; grade: string; assumed: boolean;
+    volume: number; density: number | null; weight: number | null; excluded: boolean; quantity: number;
+  }[];
+  source: string;
+  quantity: number;
+  subtotal: number;
+  total: number;
+  trial: boolean;
+  complete: true;
+}
+const laborPath = (quote: string, line: string) => "/quotes/" + quote + "/lines/" + line;
+export const previewLabor = (quote: string, line: string, input: LaborRequest, signal: AbortSignal) =>
+  request<LaborResult | {pending: true}>(laborPath(quote, line) + "/labor-preview", "POST", input, signal);
+export const confirmLabor = (quote: string, line: string, input: LaborRequest) =>
+  request<{setting: LaborSetting; result: LaborResult}>(laborPath(quote, line) + "/labor-setting", "PUT", input);
 
 async function request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   let res: Response;

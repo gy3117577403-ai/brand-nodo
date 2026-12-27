@@ -237,7 +237,8 @@ class SupplyTests(unittest.TestCase):
                              fields=sample(), status="confirmed"))["lines"][0]
         sheet = quote_bom.for_technical(self.sheet)
         sheet["structurePlan"]["kits"][0]["perUnit"] = 8
-        def effective(*args, source):
+        def effective(*args, source, include_mesh=False):
+            self.assertFalse(include_mesh)
             source.update(assembly=sheet, revision=3)
             return {"revision": "V03"}
         with patch.object(sales_material.flat, "archive", side_effect=effective), patch.object(

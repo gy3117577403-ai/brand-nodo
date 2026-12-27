@@ -242,6 +242,8 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
             {projectCategories.map(name => <td key={name}>{name === "材料成本" ? materialCell(false)
               : name === "辅材成本" && material?.supplies?.subtotal != null
               ? materialAmount(amounts.get(name)!, material.supplies.trial, !material.supplies.complete)
+              : name === "人工成本" && material?.labor
+              ? materialAmount(amounts.get(name)!, material.labor.trial, false)
               : name === "附件成本" && knownParts !== undefined
               ? "已知 " + money(knownParts) : money(amounts.get(name))}</td>)}
           </tr>
@@ -263,6 +265,11 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
           <td>{money(shipping)}</td><td>{money(data.revenue)}</td><td>—</td><td>{money(data.cost)}</td>
           <td>{margin(data.revenue, data.grossCost)}</td><td>{margin(data.revenue, data.cost)}</td>
           {data.totals.map((value, i) => {
+            if (projectCategories[i] === "人工成本") {
+              const labor = value ?? data.knownLabor;
+              return <td key={i}>{labor !== undefined
+                ? materialAmount(labor, data.laborTrial, value === undefined) : money(value)}</td>;
+            }
             if (projectCategories[i] === "辅材成本") {
               const supplies = value ?? data.knownSupplies;
               return <td key={i}>{supplies !== undefined

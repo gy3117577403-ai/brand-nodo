@@ -83,7 +83,7 @@
 .price-row .price-amount, .price-row .price-row-value { max-width: 52cqi; }
 .price-category { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .price-nav { margin-inline: -6px; color: var(--green-ink); }
-.price-nav kbd {
+.price-nav kbd, .price-label kbd {
   border: 1px solid var(--edge);
   color: var(--secondary);
   background: var(--raised);

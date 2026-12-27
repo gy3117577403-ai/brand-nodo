@@ -187,7 +187,7 @@ export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabine
     <LoaderCircle size={18} aria-hidden />正在核对辅材…
   </div> : checked?.issue ? <div className="mat-status" role="alert">{checked.issue}</div>
     : problem ? status : supplyError && <div className="mat-status" role="alert">{supplyError}</div>;
-  return { supplies, supplyLoading, supplyError, supplyStatus,
+  return { grade, supplies, supplyLoading, supplyError, supplyStatus,
     result: preview && !problem ? result : undefined, options, status, updating,
     loading: preview && !problem && (!result || updating), error, progress };
 }

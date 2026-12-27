@@ -145,6 +145,9 @@ class SalesArchiveTest(unittest.TestCase):
         parameters = flat.archive(self.db, "quote", self.line, self.spec, source=source)
         self.assertEqual(source, {"revision": 1, "assembly": bill})
         self.assertNotIn("materialBom", parameters)
+        flat.archive(self.db, "quote", self.line, self.spec, source=source, include_mesh=True)
+        self.assertEqual(source["mesh"]["parameters"]["revision"], "V01")
+        self.assertNotIn("mesh", parameters)
 
     def test_approved_candidate_bridges_exactly_one_sales_revision(self):
         self.save(2, version="6")

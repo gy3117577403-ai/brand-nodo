@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MaterialEstimate } from "./quote-project-cost";
-import { previewMaterialCost, type MaterialBreakdown, type MaterialOrigin, type SelectionLine, type SelectionDoc, type Specs } from "./selection-api";
+import { previewLabor, previewMaterialCost, type LaborRequest, type LaborResult, type MaterialBreakdown, type MaterialOrigin,
+  type SelectionLine, type SelectionDoc, type Specs } from "./selection-api";
 import { isSalesAE } from "./selection-mount-material";
 
 export function materialProduct(f: Specs) {
@@ -30,14 +31,14 @@ export function useMaterialRefresh(enabled: boolean) {
   return revision;
 }
 
-export async function loadMaterial(quote: string, line: string, revision: number, fields: Specs | undefined,
-  grade: string | undefined, signal: AbortSignal, origin?: MaterialOrigin, partsOnly?: boolean): Promise<MaterialBreakdown> {
+async function pollCost<T extends object>(request: () => Promise<T | { pending: true }>, signal: AbortSignal, timeout: string): Promise<T> {
   const start = Date.now();
   while (!signal.aborted) {
-    const next = await previewMaterialCost(quote, line, revision, fields, grade, signal, origin, partsOnly);
+    const next = await request();
     if (!("pending" in next)) return next;
     const elapsed = Date.now() - start;
-    if (elapsed > 300000) throw new Error("展开时间较长，请稍后重试。");
+    if (elapsed > 300000) throw new Error(timeout);
+    if (signal.aborted) break;
     await new Promise<void>(resolve => {
       const finish = () => { window.clearTimeout(timer); signal.removeEventListener("abort", finish); resolve(); };
       const timer = window.setTimeout(finish, elapsed > 15000 ? 3500 : 1250);
@@ -45,6 +46,20 @@ export async function loadMaterial(quote: string, line: string, revision: number
     });
   }
   throw new DOMException("已取消", "AbortError");
+}
+
+export function loadMaterial(quote: string, line: string, revision: number, fields: Specs | undefined,
+  grade: string | undefined, signal: AbortSignal, origin?: MaterialOrigin, partsOnly?: boolean) {
+  return pollCost<MaterialBreakdown>(() => previewMaterialCost(quote, line, revision, fields, grade, signal, origin, partsOnly),
+    signal, "展开时间较长，请稍后重试。");
+}
+
+export function loadLabor(quote: string, line: string, input: LaborRequest, signal: AbortSignal) {
+  return pollCost<LaborResult>(() => previewLabor(quote, line, input, signal), signal, "三维零件取量时间较长，请稍后重试。");
+}
+
+function laborIdentity(line: SelectionLine, fields: Specs, grade: string) {
+  return JSON.stringify([identity(line, fields), line.laborSetting, grade]);
 }
 
 function identity(line: SelectionLine, f: Specs, cabinet?: SelectionLine): string {
@@ -77,6 +92,29 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
   const grades = useRef(new Map<string, string>());
   const refreshVersion = useMaterialRefresh(Boolean(saved));
   const [entries, setEntries] = useState<Record<string, Entry>>({});
+  const [labor, setLabor] = useState<Record<string, { signature: string; data?: LaborResult }>>({});
+  const rememberLabor = useCallback((line: SelectionLine, fields: Specs, grade: string, data?: LaborResult) => {
+    const signature = laborIdentity(line, fields, grade);
+    setLabor(old => ({ ...old, [line.key]: { signature, data } }));
+  }, []);
+  // Re-opened quotes may have saved methods but no trial amounts in this session.
+  // Never start a model for an unconfirmed method or edit the saved selection here.
+  useEffect(() => {
+    if (!saved) return;
+    const controller = new AbortController();
+    async function check(lines: SelectionLine[]) {
+      for (const line of lines) {
+        if (controller.signal.aborted) return;
+        if (!line.laborSetting || !isSalesAE(line.fields) || line.status === "submitted" || line.receipt) continue;
+        const grade = grades.current.get(line.key) ?? "SUS304";
+        const input = { ...line.laborSetting, revision: line.revision, grade };
+        const data = await loadLabor(quote, line.key, input, controller.signal).catch(() => undefined);
+        if (!controller.signal.aborted) rememberLabor(line, line.fields, grade, data);
+      }
+    }
+    void check(saved.lines);
+    return () => controller.abort();
+  }, [quote, saved, rememberLabor, refreshVersion]);
   const remember = useCallback((line: SelectionLine, fields: Specs, cabinet?: SelectionLine, data?: MaterialBreakdown | "checking") => {
     const signature = identity(line, fields, cabinet);
     setEntries(old => {
@@ -147,18 +185,23 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
         partIds: [...(f.catalogParts?.accessory ?? []),
           ...(f.salesAssembly?.standard ?? []).filter(row => row.kind === "accessory")].map(row => row.id),
       };
+      const laborEntry = labor[line.key];
+      if (line.laborSetting && laborEntry?.data &&
+          laborEntry.signature === laborIdentity(line, f, grades.current.get(line.key) ?? "SUS304")) {
+        results[line.key] = { ...results[line.key], labor: laborEntry.data };
+      }
     }
     return results;
   }
-  return { grades: grades.current, remember, projection };
+  return { grades: grades.current, remember, rememberLabor, projection };
 }
 
-export function materialSummary(lines: SelectionLine[], view?: Record<string, MaterialEstimate>, supplies = false) {
+export function materialSummary(lines: SelectionLine[], view?: Record<string, MaterialEstimate>, category?: "supplies" | "labor") {
   if (!view) return;
   let amount = 0, count = 0, partial = false, trial = false;
   for (const {key, fields} of lines) {
-    if (supplies && fields.kind !== "cabinet") continue;
-    const item = supplies ? view[key]?.supplies : view[key];
+    if (category && fields.kind !== "cabinet") continue;
+    const item = category ? view[key]?.[category] : view[key];
     const units = Number(fields.quantity);
     if (!item) { partial = true; continue; }
     if (item.subtotal == null || !Number.isSafeInteger(units) || units < 1) { partial = true; continue; }

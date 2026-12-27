@@ -187,6 +187,26 @@ test("材料试算按台汇总，旧绑线条试算和自制件不再出现在�
   assert.equal(attachments.length, 3);
 });
 
+test("人工折后单价只乘一次台数，未选择的产品留空，已存成本保持原值", () => {
+  const lines = [{ id: "ae", quantity: 2 }];
+  const price = subtotal => ({ ae: { subtotal: null, complete: false, trial: false, partIds: [],
+    labor: { subtotal, complete: true, trial: true } } });
+  const estimate = price(585.62);
+  const result = projectCost(lines, [], {}, {}, undefined, estimate);
+  assert.equal(result.rows[0].amounts.get("人工成本"), 58562);
+  assert.equal(result.totals[2], 117124);
+  assert.equal(result.laborTrial, true);
+  assert.equal(result.knownLabor, undefined);
+  assert.equal(result.cost, undefined);
+  assert.equal(projectCost(lines, [], {}, {}, undefined, price(0)).totals[2], 0);
+  const partial = projectCost([...lines, { id: "other", quantity: 1 }], [], {}, {}, undefined, estimate);
+  assert.equal(partial.rows[1].amounts.get("人工成本"), undefined);
+  assert.equal(partial.totals[2], undefined);
+  assert.equal(partial.knownLabor, 117124);
+  const saved = [{ lineId: "ae", id: "history", category: "人工成本", amount: 65 }];
+  assert.deepEqual(projectCost(lines, saved, {}, {}, undefined, estimate), projectCost(lines, saved, {}, {}));
+});
+
 test("辅材按当前锁组每台金额汇总一次，待补不补零，历史成本保留", () => {
   const lines = [{ id: "ae", quantity: 2 }];
   const audit = { ae: { attachments: [{ id: "lock", costCents: 2300 }, { id: "option", costCents: 170 }] } };

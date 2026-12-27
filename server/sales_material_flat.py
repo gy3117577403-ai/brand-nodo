@@ -23,7 +23,7 @@ def _proposal(spec):
     return result
 
 
-def archive(db, qid, line, spec, *, source=None):
+def archive(db, qid, line, spec, *, source=None, include_mesh=False):
     """Read the effective model for this sales revision, never a private draft or pending change."""
     import engineering_cabinet as cabinet
     import engineering_changes as changes
@@ -91,6 +91,9 @@ def archive(db, qid, line, spec, *, source=None):
         raise ValueError("本版工程模型资料不完整，请核对技术归档。") from exc
     if source is not None:
         source["revision"] = revision
+        # Keep the verified solid volumes separate from the blank-development parameters.
+        if include_mesh:
+            source["mesh"] = mesh
         # Only this verified, effective model can override the live assembly.
         # Never pass the BOM to the CAD worker or use prices from the archive.
         if payload.get("materialBom"):
