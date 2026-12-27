@@ -15,6 +15,7 @@ import ae_structure
 import cad_runtime
 import engineering_assembly as assembly
 import material_catalog
+import sales_assembly
 import engineering_handedness as handedness
 import engineering_handoff as engineering
 import engineering_jobs as jobs
@@ -312,9 +313,14 @@ def position_pins(value):
 
 def prepare_preview(db, task, data, original, prior, previous_payload, *, verify_stock=False, keep_sources=False):
     requested = dimensions(data.get("dimensions"))
-    parts = assembly.placement(task, original, requested, assembly.selections(
-        db, task, assembly.source_parts(db, task), previous_payload.get("assembly"), data.get("parts"),
-    ), db=db)
+    source = assembly.source_parts(db, task)
+    selected = assembly.selections(db, task, source, previous_payload.get("assembly"), data.get("parts"))
+    packet = engineering.configuration_packet(task)
+    if packet.get("salesAssembly"):
+        selected = sales_assembly.sync_parts(db, task["company"], selected, packet["materialBom"], requested["depth"])
+    assembly.check_lock_selection(db, task["company"], dict(original, parts=selected),
+                                  previous_payload or dict(original, parts=source))
+    parts = assembly.placement(task, original, requested, selected, db=db)
     material_catalog.validate_parts(db, task["company"], original, parts)
     previous_holes = openings.with_sources(previous_payload)
     holes = previous_holes if "holes" not in data else openings.normalize(data["holes"], keep_source=keep_sources)

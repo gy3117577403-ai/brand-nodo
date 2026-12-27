@@ -44,12 +44,12 @@ export function BomSnapshot({sheet,compact,label,history,preview,modelRevision,c
   }
   return <>
     <Button ref={source} size="sm" variant="secondary" type="button" disabled={!open&&busy} onClick={()=>void show()}>
-      {assembly?<Box size={15}/>:<ListTree size={15}/>}{compact?"BOM":label||"物料 BOM · V"+sheet?.revision}<ChevronRight size={14}/>
+      {assembly?<Box size={15}/>:<ListTree size={15}/>}{compact?"BOM":label||(sheet?.revision?"物料 BOM · V"+sheet.revision:"物料 BOM")}<ChevronRight size={14}/>
     </Button>
     {!open&&error&&<small role="alert">{error}</small>}
     {open&&row&&s&&<Dialog open onOpenChange={setOpen}>
       <DialogContent className="arc-workbench-theme mat-dialog bom-dialog linked-snapshot" closeLabel="关闭"
-        title={view3d?"三维装配":preview?"物料 BOM 预览 · 工程 V"+modelRevision:label==="草稿物料 BOM"?label:"物料 BOM · V"+row.revision} description={
+        title={view3d?"三维装配":preview?"物料 BOM 预览 · 工程 V"+modelRevision:label==="草稿物料 BOM"?label:row.revision?"物料 BOM · V"+row.revision:"物料 BOM"} description={
           [row.cabinet, [s.width,s.height,s.depth].join(" × ")+" mm",options.material[s.material],s.hinge==="left"?"左铰链":s.hinge==="right"?"右铰链":"",
             row.units+" 台",preview?"按现行规则":""].filter(Boolean).join("　")}
         onCloseAutoFocus={e=>{if(source.current?.isConnected){e.preventDefault();source.current.focus({preventScroll:true});}}}>

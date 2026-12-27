@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ARC = "arc-segmented-control"
 NPM = "npm.cmd" if os.name == "nt" else "npm"
 DIST = ("project-scope.js", "project-scope.css", "quote-excel.js", "ARC-LICENSE.txt",
-        "SHADCN-UI-LICENSE.txt", "BUNDLED-LICENSES.md", "QUOTE-EXCEL-LICENSES.md")
+        "SHADCN-UI-LICENSE.txt", "BUNDLED-LICENSES.md", "QUOTE-EXCEL-LICENSES.md",
+        "knowledge.js", "knowledge.css", "KNOWLEDGE-LICENSES.md")
 
 
 def dependencies(arc, reuse):
@@ -38,8 +39,6 @@ def build_sales(root, staging, reuse):
             shutil.copyfile(item, arc / item.name)
     for folder in ("public", "src"):
         shutil.copytree(common / folder, arc / folder)
-    shutil.copytree(sales / "src", arc / "src", dirs_exist_ok=True)
-
     # Match the distributed Windows CSS module identifiers even after a source ZIP checkout.
     for css in (arc / "src").rglob("*.module.css"):
         css.write_bytes(css.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
@@ -55,6 +54,13 @@ def build_sales(root, staging, reuse):
             subprocess.run(["cmd", "/d", "/c", "mklink", "/J", "node_modules", str(modules)], cwd=arc, check=True)
         else:
             (arc / "node_modules").symlink_to(modules, target_is_directory=True)
+    # Keep the catalogue identical to the technical workspace. Only the
+    # quotation flow uses the separate sales picker and its component styles.
+    subprocess.run([NPM, "exec", "--offline", "--", "vite", "build", "--config", "vite.prices.config.ts"],
+                   cwd=arc, check=True)
+    shutil.copytree(sales / "src", arc / "src", dirs_exist_ok=True)
+    for css in (arc / "src").rglob("*.module.css"):
+        css.write_bytes(css.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     subprocess.run([NPM, "run", "build"], cwd=arc, check=True)
     if not all((arc / "dist" / name).is_file() for name in DIST):
         raise RuntimeError("销售页面构建产物不完整，原资源未替换。")

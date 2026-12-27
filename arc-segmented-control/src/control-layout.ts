@@ -1,4 +1,5 @@
 import {lampRow,railLength} from "./interior-layout";
+import {braceStayNote,braceVariant,hitsDoorBrace} from "./door-brace";
 import profile from "./ae-linkage.json" with {type:"json"};
 import {panelSize,type Spec,type Hand,type Mount} from "./fitting-layout";
 import {sequence,bridge,fit,drop,stayEnds,type StayEnd,switchZ,movingBands,type Sequence} from "./door-motion";
@@ -225,7 +226,8 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
     function check(name:string,x:number,z:number,a:number,b:number,bracket=false){
       const u=x-2.5,brace=base?.panels?.brace.inset??31,f=singles(s)||hand==="left"?"door":"door_right";
       if(Math.min(u-a,leaf-u-a,z-b,h-z-b)<20)warn(name+"靠近门折边");
-      if(!base?.panels?.config.braceDisabled&&!bracket&&Math.min(Math.abs(u-brace),Math.abs(leaf-u-(base?.panels?.brace.seam??brace+(singles(s)?0:35))))<a+7)warn(name+"与门内弯角件重叠");
+      if(!base?.panels?.config.braceDisabled&&!bracket&&hitsDoorBrace(base?.panels?.config.braceVariant,leaf,brace,
+        base?.panels?.brace.seam??brace+(singles(s)?0:35),u-a,u+a))warn(name+"与门内弯角件重叠");
       for(const m of mounts){
         if(m.hand!==hand||m.hardware||m.profile==="panel")continue;
         const dx=Math.abs((hand==="right"?leaf-m.x:m.x)-u);
@@ -272,6 +274,8 @@ export function plan(s:Spec,cfg:Settings,sheet?:Sheet,manual:CabinetHole[]=[],mo
         }
         const note="2519.000 · "+(innerGuide?"低矮导向座、固定孔位及":"固定孔位、")+"锁止配合待核";
         if(!notes.includes(note))notes.push(note);
+        if(!base?.panels?.config.braceDisabled&&braceVariant(base?.panels?.config.braceVariant)?.profile==="Z"&&
+          !notes.includes(braceStayNote))notes.push(braceStayNote);
       }else if(l.low){
         const x=X(axis+l.seat),span=l.saddle??24;
         reserve(title+"限位支座",x,l.back,span,18,drop(l)+1.7-top);

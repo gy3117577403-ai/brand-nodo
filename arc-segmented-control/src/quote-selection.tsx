@@ -26,6 +26,7 @@ import { FitStudio } from "./fitting-studio";
 import { isAE, type TrialItem } from "./fitting-layout";
 import { modelKinds } from "./price-library-api";
 import { QuoteBom, isBound, onCabinetChanged } from "./quote-bom";
+import {panelCount,resizePanels} from "./fixing-layout";
 import { QuoteMaterials } from "./quote-materials";
 import { hingeName, resubmitEngineering, salesReviewLabel, sendEngineeringReview } from "./engineering-api";
 import { QuoteConfigurationReview } from "./quote-configuration-review";
@@ -185,6 +186,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
   const [modal, setModal] = useState<DialogMode>(null);
   const [addProductOpen, setAddProductOpen] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
+  const heightSource = useRef("");
   const preferredStagedDrawing = useRef(initialStagedDrawing);
   const [previewLine,setPreviewLine] = useState<{key:string;items?:TrialItem[]}>();
   const [openAccessory, setOpenAccessory] = useState(openAccessoryInitially);
@@ -914,11 +916,19 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
             </section>}
           </div>
         ) : (
-          <fieldset disabled={busy}>
+          <fieldset disabled={busy} onFocus={()=>{heightSource.current=f.height;}}>
             <SpecForm
               fields={f}
               savedFields={line.fields}
-              onChange={v=>edit(onCabinetChanged(f,v))}
+              onChange={v=>{
+                const next=onCabinetChanged(f,v),parts=next.catalogParts?.accessory;
+                if(parts&&!isBound(next)&&v.height!==f.height){
+                  const accessory=resizePanels(parts,next.model,heightSource.current||f.height,next.height);
+                  if(accessory!==parts)next.catalogParts={...next.catalogParts,accessory};
+                  if(panelCount(next.model,next.height))heightSource.current=next.height;
+                }
+                edit(next);
+              }}
               readOnly={false}
               mark={mark}
               preview={highlight}
@@ -932,7 +942,7 @@ function Screen({ quote, readOnly = false, initialLine, initialStagedDrawing, on
           unsaved={!!buffer} fit={items=>setPreviewLine({key:line.key,items})}/>
         {!isBound(f)&&(!line.fields.materialBom||f.detachBom)&&<QuoteMaterials key={"materials-"+line.key}
           onPreview={isAE(f.model) ? ()=>setPreviewLine({key:line.key}) : undefined}
-          parts={f.catalogParts} context={{ quote: id, line: line.key, model: f.model, series: f.series }}
+          parts={f.catalogParts} height={f.height} context={{ quote: id, line: line.key, model: f.model, series: f.series }}
           base={f.unit || line.unit || "台"} disabled={busy} openAccessoryInitially={openAccessory}
           onChange={locked ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
           </TabsContent>

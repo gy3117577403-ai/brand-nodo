@@ -87,7 +87,8 @@
 }
 .price-sort + .price-mode { margin-left: 0; }
 
-.price-quote-tabs { margin-block-start: 16px; }
+.price-experience { margin-block-start: 16px; }
+.price-quote-bar h2 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
 .price-quote-bar {
   display: flex;
   flex-wrap: wrap;
@@ -111,10 +112,7 @@
 .price-experience-toolbar .price-search svg { position: absolute; inset-inline-start: 11px; pointer-events: none; }
 .price-experience-toolbar .price-search input { height: 100%; }
 .price-experience-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 8px;
+  text-align: end;
   margin-block-start: 8px;
   color: var(--text-secondary);
   font-size: var(--text-xs);
@@ -128,7 +126,6 @@
   color: var(--text-secondary);
 }
 .price-experience-amount { white-space: nowrap; }
-
 @media (max-width: 620px) {
   .price-experience-toolbar { display: flex; inline-size: 100%; margin-inline-start: 0; }
   .price-experience-toolbar .price-search { flex: 1 1 170px; }
@@ -228,6 +225,7 @@
 .price-table td > small { display: block; color: var(--text-secondary); margin-top: 2px; }
 .price-table td .price-value strong { font-size: 15px; }
 .price-table-row { cursor: pointer; }
+.price-table .price-level-one { white-space: nowrap; }
 .price-table-row:is(:hover, :focus-within) { background: var(--hover); }
 .price-table-link, .price-quantity-link, .price-remove { margin: 0; padding: 2px 0; color: var(--workspace-link-ink); border: 0; background: transparent; }
 .price-remove { color: var(--rose-ink); }
@@ -537,3 +535,27 @@
   .price-search, .price-library-tools .price-search { width: 100%; }
   .price-modal { --space-6: 12px; }
 }
+
+.cost-link { position: relative; z-index: 1; font-size: 13px; white-space: nowrap; }
+.cost-actions { display: grid; justify-items: start; gap: 2px; margin-top: 4px; }
+.cost-actions small { color: var(--text-secondary); font-size: 12px; }
+.price-modal.cost-trial { width: min(730px, calc(100vw - 32px)); max-width: 730px; font-size: 14px; }
+.cost-fields, .cost-params, .cost-result { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.cost-fields label { display: grid; gap: 6px; min-width: 0; flex: 1 1 125px; font-weight: 600; }
+.cost-fields:first-child label:first-child { flex-grow: 3; }
+.cost-fields :is(select, input) {
+  width: 100%; min-width: 0; height: 36px; font: inherit; font-weight: 400; padding: 0 10px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+}
+.cost-params, .cost-trial small { color: var(--text-secondary); font-size: 12px; }
+.cost-breakdown { table-layout: auto; border-collapse: collapse; width: 100%; font-size: 13px; }
+.cost-breakdown :is(td, th) { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); }
+.cost-breakdown th { background: var(--surface-muted); }
+.cost-breakdown td:nth-child(2) { color: var(--text-secondary); overflow-wrap: anywhere; }
+.cost-breakdown :is(td, th):last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.cost-breakdown :is(td, th):not(:nth-child(2)) { white-space: nowrap; }
+.cost-result {
+  margin-top: 14px; justify-content: space-between; align-items: center; padding: 12px;
+  border-radius: 9px; background: var(--surface-muted); color: var(--workspace-link-ink); font-size: 13px;
+}
+.cost-result strong { font-size: 18px; }

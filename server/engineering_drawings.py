@@ -16,6 +16,7 @@ import xml.etree.ElementTree as xml
 import zipfile
 
 import ae_lockcuts
+import ae_panels
 import cad_runtime
 import price_library
 import engineering_cabinet as cabinet
@@ -248,7 +249,7 @@ def prepare_delivery(payload, roots, revision, versions):
 
 def start(db, task_id, revision, workspace, exchange, root, payload, allowed):
     import ae_lifting, ae_wall
-    hold = ae_lifting.hold(payload) or ae_wall.hold(payload)
+    hold = ae_panels.brace_hold(payload) or ae_lifting.hold(payload) or ae_wall.hold(payload)
     need(not hold, hold or "", 409)
     previous = lookup(db, task_id, revision, workspace)
     if previous and previous["state"] in {"queued", "ready"}:
@@ -520,7 +521,7 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
     if state == "failed":
         message = job["message"] or FAILURES["build"]
     import ae_lifting, ae_wall
-    if hold := ae_lifting.hold(payload) or ae_wall.hold(payload):
+    if hold := ae_panels.brace_hold(payload) or ae_lifting.hold(payload) or ae_wall.hold(payload):
         allowed, message = False, hold
     return {"revision": revision, "state": state, "progress": 100 if state == "ready" else progress,
             **({"jobId": jobs.public_id(job["token"])} if job else {}), "message": message, "base": base,

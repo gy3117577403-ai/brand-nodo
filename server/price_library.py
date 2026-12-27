@@ -8,7 +8,9 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
 
+import catalog_corrections
 import material_catalog
+import material_face_prices
 import material_standards as standards
 import price_changes
 from workspace_common import encoded, need, string
@@ -46,6 +48,13 @@ CREATE TABLE IF NOT EXISTS price_catalog(
  PRIMARY KEY(company,id)
 );
 CREATE INDEX IF NOT EXISTS price_catalog_kind ON price_catalog(company,kind);
+CREATE TABLE IF NOT EXISTS material_cost_library(
+ company TEXT PRIMARY KEY, payload TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS material_first_categories(
+ company TEXT NOT NULL, item TEXT NOT NULL, identity TEXT NOT NULL, category TEXT NOT NULL,
+ PRIMARY KEY(company,item), FOREIGN KEY(company,item) REFERENCES price_catalog(company,id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS price_recent_views(
  company TEXT NOT NULL, member TEXT NOT NULL, item_id TEXT NOT NULL,
  model_version INTEGER, opened_at TEXT NOT NULL,
@@ -53,7 +62,7 @@ CREATE TABLE IF NOT EXISTS price_recent_views(
  FOREIGN KEY(company,item_id) REFERENCES price_catalog(company,id)
 );
 CREATE INDEX IF NOT EXISTS price_recent_views_order ON price_recent_views(company,member,opened_at DESC);
-""" + material_catalog.SCHEMA + standards.SCHEMA + price_changes.SCHEMA
+""" + material_catalog.SCHEMA + standards.SCHEMA + price_changes.SCHEMA + material_face_prices.SCHEMA
 
 
 def ensure_schema(db):
@@ -188,6 +197,9 @@ def preview_url(key, kind, scope="", scale=None):
 
 def public_record(row, *, root, covers, view, editable, scope=""):
     meta = metadata_for(row)
+    # Computed commercial fields must come only from the authorized management read.
+    for field in material_face_prices.MANAGEMENT_FIELDS:
+        meta.pop(field, None)
     # Only translate the public model category. Pricing and edits use the stored metadata.
     if row["kind"] in MODEL_KINDS:
         meta["category"] = material_catalog.display_category(row["kind"], meta.get("category", ""))
@@ -197,7 +209,17 @@ def public_record(row, *, root, covers, view, editable, scope=""):
         meta["modelHistory"] = [dict(version=x["version"],format=x["format"],revision=x["revision"]) for x in history]
     if row["kind"] == "coating":
         meta.update(name=meta.get("specification", ""), code="")
-    asset = meta.pop("asset")
+    # Corrections are presentation only. Neither the original drawing metadata
+    # nor the price, fitting revision or stock selection is rewritten here.
+    meta.pop("modelSource", None)
+    meta.pop("previewKind", None)
+    label = catalog_corrections.preview_kind(row["id"], meta)
+    asset = catalog_corrections.resolve(row["id"], meta, root)
+    meta.pop("asset")
+    if label:
+        meta["previewKind"] = label
+    if label == "gd60":
+        scope = "&".join(filter(None, (scope, "preview=" + catalog_corrections.GD60)))
     if not view:
         meta.pop("modelNote", None)
     has_mesh = meta.pop("mesh") and view and asset_path(root, asset, "mesh")
@@ -215,7 +237,28 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     )
 
 
+def attach_first_categories(db, company, rows):
+    catalog = {r["item"]: r for r in db.execute(
+        "SELECT * FROM material_first_categories WHERE company=?", (company,))}
+    for item in rows:
+        record = catalog.get(item["id"])
+        if not record or json.loads(record["identity"]) != [
+            item.get(k) for k in ("code", "name", "specification", "unit", "material")
+        ]:
+            continue
+        item["firstCategory"] = record["category"]
+
+
+def sales_price(meta):
+    value = str(meta.get("salesPrice") or "")
+    if MONEY.fullmatch(value) and Decimal(value) > 0:
+        return Decimal(value)
+    return None
+
+
 def hide_prices(item):
+    for field in ("salesPrice", *material_face_prices.MANAGEMENT_FIELDS):
+        item.pop(field, None)
     item.update(price=None, basis="", note="")
     return item
 
@@ -236,7 +279,16 @@ def maintenance_kinds(role, *, office, maintain):
     return MODEL_KINDS if role in EDITOR_ROLES and maintain else ()
 
 
-def directory(db, company, kind, role, root, covers, quote=None, line=None, *, office=False, maintain=False, picking=None):
+def ae_picking(fields):
+    if fields is None:
+        return False
+    model, series = (str(fields.get(k) or "").strip().upper() for k in ("model", "series"))
+    return (model in standards.AE["doors"] or model in ("AE_SINGLE", "AE_DOUBLE")
+            or series == "AE" or not (model or series))
+
+
+def directory(db, company, kind, role, root, covers, quote=None, line=None, *, office=False, maintain=False,
+              picking=None, assembly=False, assembly_items=()):
     need(kind in KINDS, "价格库分类无效。")
     scoped = bool(quote and line)
     if scoped:
@@ -244,6 +296,21 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
     else:
         need(can_open_library(role, office=office),
              "请从报价原单的「添加自制件」或「添加采购件」打开选料。", 403)
+    # A historical model can resolve its own pinned assets without requesting
+    # the entire management catalogue. Never mix this read with a picker.
+    if assembly_items:
+        need((scoped or picking is None) and not assembly and kind == "auxiliary"
+             and len(assembly_items) <= 300 and all(ITEM_KEY.fullmatch(key) for key in assembly_items),
+             "请从原有装配清单查询历史物料。")
+        if scoped:
+            # The handler already checked access to this quote. A pinned read
+            # must match its own saved line, never another line or a new pick.
+            saved = db.execute("SELECT fields FROM lines WHERE quote_id=? AND id=?", (quote, line)).fetchone()
+            fields = json.loads(saved["fields"]) if saved else {}
+            parts = (fields.get("catalogParts") or {}).get(kind, [])
+            rows = (fields.get("materialBom") or {}).get("rows", [])
+            pinned = {p["id"] for p in [*parts, *rows] if p.get("code") in material_catalog.fittings.TRIAL_LOCKS}
+            need(set(assembly_items) <= pinned, "只能查看本条报价中原有的门锁。", 403)
     scope = urlencode({"quote": quote, "line": line}) if scoped else ""
     editable = not scoped and kind in maintenance_kinds(role, office=office, maintain=maintain)
     view = scoped or can_preview_models(role, office=office)
@@ -252,7 +319,8 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
     )
     rows = [
         public_record(row, root=root, covers=covers, view=view, editable=editable, scope=scope)
-        for row in records if not scoped or json.loads(row["metadata"])["selectable"]
+        for row in records if (not assembly_items or row["id"] in assembly_items)
+        and (not scoped or json.loads(row["metadata"])["selectable"])
     ]
     management = {}
     if kind in MODEL_KINDS:
@@ -274,6 +342,13 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
             for item in rows:
                 if item["id"] in inventory:
                     item["standard"] = inventory[item["id"]]["standard"]
+        # An assembly may need the full stock rules, but must not download trial locks.
+        # The material library still supports reviewing individual source models.
+        if scoped and assembly_items:
+            rows = [row for row in rows if row["code"] in material_catalog.fittings.TRIAL_LOCKS]
+        elif assembly or ae_picking(ctx):
+            rows = [row for row in rows if not standards.unapproved_lock(row)]
+        if not ctx:
             info["relations"] = {row["id"]: relations[row["id"]] for row in rows if row["id"] in relations}
         if ctx and not manager:
             rows = [row for row in rows if row["applicable"]]
@@ -282,8 +357,20 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
             mount_reviews.confirmed_picks(db, company, ctx["model"], [
                 r for r in rows if r["applicable"] and r["code"] in (mount_reviews.ae_outfit.CODES["weld"], standards.AE_LARGE_LOCK)
             ])
+        if not ctx and not scoped:
+            attach_first_categories(db, company, rows)
+        else:
+            for item in rows:
+                if scoped and role in ("sales", "admin"):
+                    item["hasSalesPrice"] = sales_price(item) is not None
+                item.pop("salesPrice", None)
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
                           canManage=manager and not ctx)
+        if (kind == "accessory" and picking is None and not scoped and not assembly
+                and not (office and role == "engineering")):
+            management.update(material_face_prices.attach(
+                db, company, rows, material_face_prices.can_read(role, office),
+                material_face_prices.can_write(role, office, maintain)))
     if office and kind in MODEL_KINDS and (role == "engineering" or (role == "sales" and scoped)):
         for item in rows:
             hide_prices(item)
@@ -435,6 +522,9 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
     kind = row["kind"]
     need(kind in allowed_kinds, "当前岗位无权维护此类价格档案。", 403)
     check_revision(row, data)
+    price_supplied = "price" in data
+    if kind in MODEL_KINDS and not price_supplied:
+        data = dict(data, price=row["price"])
     amount, basis, note = price_terms(kind, data)
     meta = metadata_for(row)
     need(kind not in MODEL_KINDS or meta.get("selectable"), "参考模型不能录价。")
@@ -442,13 +532,22 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
         details = data["details"]
         need(isinstance(details, dict), "价格档案详情无效。")
         if kind in MODEL_KINDS:
-            specification = string(details.get("specification"), 240)
+            specification = string(details.get("specification", meta["specification"]), 240)
             standards.keep_variant(meta, specification)
+            old_spec = meta["specification"]
             meta["specification"] = specification
             previous = meta.get("measure")
             price_changes.set_method(meta, details)
+            if "salesPrice" in details:
+                sale = normalized_price(details["salesPrice"], True)
+                if sale:
+                    meta["salesPrice"] = sale
+                else:
+                    meta.pop("salesPrice", None)
+            elif previous != meta.get("measure") or old_spec != specification:
+                meta.pop("salesPrice", None)
             if previous != meta.get("measure"):
-                need(amount is not None or restoring, "切换单位请重新录价。")
+                need((price_supplied and amount is not None) or restoring, "切换单位请重新录价。")
                 if previous == "metre":
                     rules = standards.latest(db, company).get(key, (0, []))[1]
                     need(all(r["qty"]["type"] != "length" and r["qty"]["value"] % 1 == 0 for r in rules),
@@ -496,11 +595,11 @@ def quote_history(db, company, owner, key, role, *, team=None):
                        if team is not None else "")
         records = db.execute(
             f"""SELECT q.code, NULL AS quote_id, c.line_id, c.received AS updated, 'submitted' AS status, part.value
-               FROM costing c JOIN quotes q ON q.id=c.quote_id
+               FROM costing_receipts c JOIN quotes q ON q.id=c.quote_id
                JOIN json_each(c.snapshot, :group_path) AS groups ON groups.key IN ('accessory','auxiliary')
                JOIN json_each(groups.value) AS part ON json_extract(part.value, '$.id')=:key
                WHERE q.company=:company {team_filter}
-               ORDER BY c.received DESC,c.rowid DESC LIMIT 3""",
+               ORDER BY c.received DESC,c.revision DESC,c.seq DESC LIMIT 3""",
             {"group_path": "$.line.fields" + group_path[1:], "key": key, "company": company, "team": team},
         )
     result = []
@@ -526,6 +625,7 @@ def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False, assembl
         return saved
     groups = quote_groups(raw, saved)
     result = {}
+    ae = ae_picking(cabinet)
     seen = set()
     checking = []
     for kind, candidates in groups.items():
@@ -539,8 +639,10 @@ def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False, assembl
                  type(revision) is int and revision > 0, "选料标识无效或重复。")
             seen.add(key)
             existing = previous.get(key)
-            if existing and existing["revision"] == revision:
+            retained = existing and existing["revision"] == revision
+            if retained:
                 selected = existing.copy()
+                meta = existing
             else:
                 row = find(db, company, key)
                 meta = json.loads(row["metadata"])
@@ -558,7 +660,9 @@ def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False, assembl
                  (selected["measure"] == "metre" or Decimal(quantity) % 1 == 0),
                  "每台用量须大于零且不超过 10000，按米最多三位小数，其余单位为整数。")
             selected["perUnit"] = float(quantity) if selected["measure"] == "metre" else int(Decimal(quantity))
-            if confirm or not existing or existing["revision"] != revision:
+            if ae and (not retained or selected["perUnit"] != existing["perUnit"]):
+                need(not standards.unapproved_lock(meta), standards.LOCK_SELECTION_ERROR, 409)
+            if confirm or not retained:
                 checking.append(selected)
             group.append(selected)
         result[kind] = group

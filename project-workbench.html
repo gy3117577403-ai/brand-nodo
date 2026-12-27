@@ -2038,12 +2038,15 @@
       prices: [
         viewLink("自制件库", "projects", { view: "prices", library: "accessory" }),
         viewLink("采购件库", "projects", { view: "prices", library: "auxiliary" }),
+        viewLink("辅材库", "projects", { view: "prices", library: "supplies" }),
         ...(["admin", "engineering"].includes(workspaceRole) ? [
           viewLink("装配规则库", "projects", { view: "prices", library: "mount-rules" })
         ] : []),
         viewLink("板料价格", "quote", { view: "prices", library: "sheet" }),
         viewLink("喷涂价格", "quote", { view: "prices", library: "coating" }),
-        viewLink("包装价格", "quote", { view: "prices", library: "packaging" })
+        viewLink("包装价格", "quote", { view: "prices", library: "packaging" }),
+        ...(["admin", "sales"].includes(workspaceAccount?.role || workspaceRole)
+          ? [viewLink("柜体面价", "quote", { view: "prices", library: "quotes" })] : [])
       ]
     };
 
@@ -2238,7 +2241,9 @@
     function showPriceLibrary(active, route) {
       if (active) {
         renderPrices ??= window.WorkbenchArcScope.mountPriceLibrary(priceView.page, selected =>
-          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library: selected }))));
+          openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library: selected }))),
+          ["admin", "sales"].includes(workspaceAccount?.role || workspaceRole),
+          ["admin", "engineering"].includes(workspaceAccount?.role || workspaceRole));
       }
       renderPrices?.(active, route);
     }

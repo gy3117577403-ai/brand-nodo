@@ -33,8 +33,8 @@ export const assemblySide = (m: Mount) => m.pose ? mountLabelOf(m) : m.crossbar 
   ? leftRight(m.hand)+"框" : leftRight(m.hand)+"门"+(m.rule.side === "inside" ? "内" : "外");
 export function hardware(m:PriceRecord):Mount["hardware"] {
   if(insideModel(m))return "interior";
-  if (m.version !== 1 || m.fitting?.revision) return;
   if(crossModel(m))return "crossbar";
+  if (m.version !== 1 || m.fitting?.revision) return;
   if(innerModel(m))return "innerDoor";
   if (m.code==="30215000004" && m.modelCode==="JN-AE-DOUBLE-SEAL") return "seal";
   if(m.code===m.modelCode && wallCodes.includes(m.code))return "wall";

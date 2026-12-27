@@ -265,6 +265,18 @@
 .eng-cabinet-message[role="alert"] { color: var(--overdue); }
 
 .eng-cabinet-model-header { margin-bottom: 12px; }
+.eng-cabinet-model[data-assembly-view] { padding: 8px; }
+[data-assembly-view] .eng-cabinet-model-header { gap: 8px; margin-bottom: 8px; }
+[data-assembly-view] .eng-model-caption { display: flex; align-items: center; gap: 9px; }
+[data-assembly-view] .eng-model-heading { display: flex; flex-wrap: wrap; gap: 3px 9px; align-items: baseline; }
+[data-assembly-view] .eng-model-heading h2 { font-size: 16px; }
+[data-assembly-view] .eng-model-caption small { color: var(--secondary); font-size: 13px; font-weight: 500; }
+[data-assembly-view] .eng-model-caption p { margin-top: 1px; font-variant-numeric: tabular-nums; }
+.eng-model-caption .eng-config-fold { min-width: 34px; min-height: 34px; padding-inline: 7px; }
+.eng-model-caption .eng-config-fold svg { transform: scaleX(-1); }
+@container engineering-cabinet (width < 720px) {
+  .eng-model-caption .eng-config-fold { display: none; }
+}
 .eng-cabinet-model-state { display: flex; gap: 8px; align-items: center; margin-inline-start: auto; }
 .eng-cabinet-views {
   display: grid;
@@ -311,6 +323,10 @@
   .eng-cabinet-views button { transition: none; }
 }
 @keyframes eng-view-progress { to { transform: rotate(1turn); } }
+@container cabinet-header (width >= 720px) {
+  [data-assembly-view] .eng-cabinet-views { width: auto; grid-template-columns: repeat(4, auto); }
+  [data-assembly-view] .eng-cabinet-views button { min-height: 36px; padding-inline: clamp(6px, 1cqi, 14px); gap: 5px; font-size: 13px; }
+}
 @container cabinet-header (width < 860px) {
   .eng-cabinet-views { width: 100%; }
 }

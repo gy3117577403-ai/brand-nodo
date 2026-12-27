@@ -1,10 +1,8 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Box, Check, CircleOff, FilePenLine, RefreshCw, Search, X } from "lucide-react";
+import { Box, Check, CircleOff, RefreshCw, Search, X } from "lucide-react";
 import { assetUrl } from "./price-library-api";
 import { rowHeight, windowRange } from "./table-window";
-import { isDrawingLock, lockDirectory, type LockFilter, type LockOption } from "./assembly-locks";
-
-const scopes = {all:"全部", catalog:"适配锁型", drawing:"图纸试装"} as const;
+import { lockDirectory, type LockOption } from "./assembly-locks";
 
 function Cover({option}: {option: LockOption}) {
   const url = option.article?.imageUrl;
@@ -12,7 +10,7 @@ function Cover({option}: {option: LockOption}) {
   return <span className="asm-lock-cover" aria-hidden="true">
     {url && broken !== url ?
       <img loading="lazy" decoding="async" alt="" src={assetUrl(url)} onError={() => setBroken(url)}/> :
-      isDrawingLock(option.kind) ? <FilePenLine/> : <Box/>}
+      <Box/>}
   </span>;
 }
 
@@ -20,8 +18,7 @@ export function LockDirectory({variants, current, choice, choose}: {
   variants: LockOption[]; current?: string; choice?: LockOption; choose: (value:string) => void;
 }) {
   const [query, search] = useState("");
-  const [filter, setFilter] = useState<LockFilter>("all");
-  const {rows, counts} = useMemo(() => lockDirectory(variants, query, filter), [variants, query, filter]);
+  const rows = useMemo(() => lockDirectory(variants, query), [variants, query]);
   const searchBox = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const selected = choice?.value ?? current;
@@ -57,9 +54,8 @@ export function LockDirectory({variants, current, choice, choose}: {
     focus.current = true;
     setCursor(next);
   }
-  function reset(text: string, scope: LockFilter) {
+  function reset(text: string) {
     search(text);
-    setFilter(scope);
     setCursor(0);
     area.current!.scrollTop = 0;
   }
@@ -67,7 +63,7 @@ export function LockDirectory({variants, current, choice, choose}: {
     <div className="asm-lock-search">
       <Search aria-hidden="true"/>
       <input ref={searchBox} aria-label="搜索锁型" placeholder="搜索型号、名称或物料号" autoComplete="off"
-        value={query} onChange={e => reset(e.target.value, filter)}
+        value={query} onChange={e => reset(e.target.value)}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === "ArrowDown" || e.key === "Enter") {
@@ -77,15 +73,9 @@ export function LockDirectory({variants, current, choice, choose}: {
           }
         }}/>
       {query && <button type="button" aria-label="清空搜索" onClick={() => {
-        reset("", filter); searchBox.current?.focus();
+        reset(""); searchBox.current?.focus();
       }}><X/></button>}
     </div>
-    {variants.some(v=>isDrawingLock(v.kind))&&<div className="asm-lock-tabs" role="group" aria-label="筛选锁型">
-      {(Object.keys(scopes) as LockFilter[]).map(key =>
-        <button key={key} type="button" aria-pressed={filter === key} onClick={() => reset(query, key)}>
-          {scopes[key]}<span>{counts[key]}</span>
-        </button>)}
-    </div>}
     <div className="asm-lock-results" ref={area} role="group" aria-label={"锁型方案，共 " + rows.length + " 项"}
       onScroll={e => resize({top:e.currentTarget.scrollTop, height:e.currentTarget.clientHeight})}>
       {rows.length ? <div style={{height:rows.length * rowHeight, position:"relative"}}>
@@ -115,8 +105,8 @@ export function LockDirectory({variants, current, choice, choose}: {
           </button>;
         })}
       </div> : <div className="asm-lock-empty" role="status">
-        <span>{!query && filter === "catalog" ? "本柜暂无匹配的采购锁" : "未找到匹配的锁型"}</span>
-        <button type="button" onClick={() => {reset("", "all"); searchBox.current?.focus();}}>查看全部</button>
+        <span>{query ? "未找到匹配的锁型" : "本柜暂无匹配的采购锁"}</span>
+        {query&&<button type="button" onClick={() => {reset(""); searchBox.current?.focus();}}>查看全部</button>}
       </div>}
     </div>
     <div className="asm-lock-modes">

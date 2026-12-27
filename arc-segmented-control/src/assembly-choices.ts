@@ -1,11 +1,11 @@
 import type { AssemblyAction,AssemblyOptions,CabinetDraft } from "./engineering-api";
 import type {BomRow,Sheet} from "./bom-data";
-import {defaultFixing} from "./fixing-layout";
-import {defaults,stock,switchesLock,withLock,type LockKind} from "./panel-layout";
+import {defaultFixing,syncCrossRemoval} from "./fixing-layout";
+import {defaults,stock,switchesLock,withLock} from "./panel-layout";
 import {getSpec} from "./fitting-layout";
 import {followerFamilies} from "./ae-linkage";
 import {inner,innerCodes} from "./inner-door-layout";
-import {trialCode} from "./door-lock-policy";
+import {confirmedLockKind,confirmedLocks,permitsLockSelection,trialCode,type LockChoiceKind} from "./door-lock-policy";
 import {outfitCodes} from "./outfit-layout";
 import {syncPlinth} from "./base-windows";
 
@@ -14,10 +14,12 @@ export type CabinetEditor={
   project:string; draft?:CabinetDraft; apply:(patch:Partial<CabinetDraft>)=>void;
   replace:(id:string,restore?:boolean)=>void; startEdit?:()=>void; undo?:()=>void;
 };
-export const isLock=(code:string)=>["30102000002","30104000002"].includes(code);
+export const isLock=(code:string)=>code===confirmedLocks.MS813.code||code===confirmedLocks.MS821.code;
 const lockFollowers=new Set(followerFamilies.filter(f=>isLock(f.code)).flatMap(f=>f.slots.map(s=>s.code)));
 export const lockSet=(code:string)=>isLock(code)||trialCode(code)||lockFollowers.has(code);
-export const rootsOf=(s:Sheet)=>s.rows.filter(r=>!r.depth);
+// The priced row for a door device or strip already has a structural
+// placement. It belongs in the material BOM, never in the loose parts.
+export const rootsOf=(s:Sheet)=>s.rows.filter(r=>!r.depth&&!r.assemblyRole);
 export const dropLockChoices=(opts?:AssemblyOptions)=>opts?.actions?.some(a=>a.lock)
   ?{...opts,actions:opts.actions.filter(a=>!a.lock)}:opts;
 export const lockMode=(s:Sheet)=>s.structurePlan?.config.panels?.lock.kind??"stock";
@@ -49,7 +51,10 @@ const fittedLock=(s:Sheet)=>{
   const code=rootsOf(s).find(r=>isLock(r.code))?.code;
   return code==="30102000002"?"MS813":code==="30104000002"?"MS821":s.lockPlan?.[0]?.kind;
 };
-export function lockPatch(s:Sheet,d:CabinetDraft,kind:LockKind,count=1,omit?:string,article?:import("./price-library-api").PriceRecord):Partial<CabinetDraft>{
+export function lockPatch(s:Sheet,d:CabinetDraft,kind:LockChoiceKind,count=1,omit?:string,article?:import("./price-library-api").PriceRecord):Partial<CabinetDraft>{
+  if(kind!=="stock"&&kind!=="none"&&(!confirmedLockKind(kind)||article&&
+    (confirmedLocks[kind].code!==article.code||!permitsLockSelection(article))))
+    throw Error("该门锁尚未确认，请重新选择。");
   const spec=getSpec({model:s.spec.model,dimensions:s.spec,doorHinge:s.spec.hinge,structure:s.structurePlan});
   const core=s.structurePlan!.config;
   const panels=withLock(spec,core.panels??defaults,omit?undefined:fittedLock(s),kind==="stock"?defaults.lock:stock(spec,kind,count));
@@ -84,7 +89,7 @@ export function editRow(d:CabinetDraft,row:BomRow,op:AssemblyAction):Partial<Cab
       d.parts.filter(p=>p!==explicit&&!(row.code===inner.codes.leaf&&innerCodes.includes(p.code)));
     // Direct toggles and list edits both preview this patch before it reaches
     // the draft. An empty window list still belongs to an installed base.
-    return row.code===outfitCodes.base||row.code===outfitCodes.cover?syncPlinth(d,{parts}):{parts};
+    return row.code===outfitCodes.base||row.code===outfitCodes.cover?syncPlinth(d,{parts}):syncCrossRemoval(d,{parts});
   }
   const opts=d.assemblyOptions,existing=opts?.actions?.find(a=>a.id===row.id||a.target===row.id);
   const action=existing?.type==="replace"&&op.type==="quantity"?{...existing,qty:op.qty}:
@@ -105,7 +110,9 @@ export const rowEdit=(s:Sheet,r:BomRow):Entry|undefined=>s.assemblyChanges?.find
 const qty=(r:BomRow)=>r.perUnit+(r.unit||"件");
 export function difference(a:Sheet,b:Sheet){
   const changes:string[]=[];
-  const before=rootsOf(a),after=rootsOf(b);
+  // Include control changes in the review. Strips have a dedicated line below.
+  const reviewed=(s:Sheet)=>s.rows.filter(r=>!r.depth&&r.assemblyRole!=="strip");
+  const before=reviewed(a),after=reviewed(b);
   for(const r of before){
     const next=after.find(q=>q.id===r.id);
     if(!next)changes.push("移除 "+r.name+" × "+r.perUnit);
@@ -116,6 +123,8 @@ export function difference(a:Sheet,b:Sheet){
   const panels=(s:Sheet)=>s.structurePlan?.panels;
   if(!!panels(a)?.config.braceDisabled!==!!panels(b)?.config.braceDisabled)
     changes.push(panels(b)?.config.braceDisabled?"停用弯角件":"恢复弯角件");
+  if(panels(a)?.config.braceVariant!==panels(b)?.config.braceVariant)
+    changes.push("弯角件改为 "+(panels(b)?.config.braceVariant??"可调弯角件"));
   const strips=(s:Sheet)=>panels(s)?.strips?.perUnit??0;
   if(strips(a)!==strips(b))changes.push("门安装条 "+strips(a)+" → "+strips(b)+" 根");
   if(!panels(b)?.config.braceDisabled&&switchesLock(fittedLock(a),fittedLock(b)))changes.push("弯角件边距随新锁型调整");

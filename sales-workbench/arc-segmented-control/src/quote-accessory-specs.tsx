@@ -29,7 +29,7 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId }: {
     setError("");
     void Promise.all(sourceKinds.map(kind => loadPrices(kind, { quote: quoteId, line: lineId }, request.signal)))
       .then(groups => setCatalog(groups.flatMap((group, index) => group.items
-        .filter(item => item.selectable !== false && (item.priceHidden || item.price !== null && item.basis === "业务价"))
+        .filter(item => item.selectable !== false && item.hasSalesPrice)
         .map(item => ({ ...item, kind: sourceKinds[index] })))))
       .catch(() => { if (!request.signal.aborted) setError("暂时无法读取附件价格库。"); });
     return () => request.abort();
@@ -44,7 +44,7 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId }: {
     if (!record) return;
     const { id, code, name, unit, measure, specification, version, price, basis, note, revision, kind } = record;
     onChange({ ...fields, model: specification || code || name, unit, accessoryFacePrice: "",
-      accessoryCatalogPriced: basis === "业务价" && price !== null,
+      accessoryCatalogPriced: record.hasSalesPrice,
       catalogParts: { accessory: [], auxiliary: [], [kind]: [{ id, code, name, unit, measure, specification, version, price, basis, note, revision, perUnit: 1 }] },
     });
   }
@@ -71,8 +71,10 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId }: {
       <Button type="button" size="sm" variant="secondary" onClick={() => setOpenCatalog(true)}>从附件价格库选用</Button>}
     {openCatalog && (error ? <p role="alert">{error}</p> : !catalog ? <p role="status">正在读取附件目录…</p>
       : !options.length ? <p role="status">目录暂无可选附件，可填写已核定的面价。</p> : null)}
-    {(!selected || fields.accessoryCatalogPriced === false) &&
-      <Input label="销售面价单价（元）" description={selected ? "目录待定价，请填入已核定的单价。" : undefined}
+    {selected && <p role="status">{fields.accessoryCatalogPriced === false
+      ? "此规格缺少销售价，请更换规格或联系管理员补价。" : "计算报价时自动使用库中销售价。"}</p>}
+    {!selected &&
+      <Input label="销售单价（元）"
         inputMode="decimal" value={fields.accessoryFacePrice ?? ""}
         onChange={event => onChange({ ...fields, accessoryFacePrice: event.target.value })} />}
     {selected && !openCatalog && <Button type="button" size="sm" variant="secondary" onClick={() => setOpenCatalog(true)}>切换目录规格</Button>}

@@ -8,6 +8,8 @@ import { describeRule, errorText, modes, options, titleOf, type StandardRule } f
 import { Choices, useParts } from "./standard-rules";
 import aePolicy from "./ae-standard.json";
 import { BomStudio } from "./bom-studio";
+import { isAE } from "./fitting-layout";
+import { permitsLockSelection } from "./door-lock-policy";
 
 type PreviewLine = { id: string; code: string; kind: ModelKind; name: string; unit: string; perUnit: number;
   price?: string|null; subtotal?: string|null; version: number; rule: StandardRule|null; specification: string; manual: boolean };
@@ -16,13 +18,14 @@ const inputs = { width:"宽 W", height:"高 H", depth:"深 D", thickness:"板厚
 const aeDoors: Record<string,string> = aePolicy.doors;
 
 export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;scope:string;close:()=>void}) {
-  const {items,error:loadError}=useParts();
   const choices = info.families.flatMap(f=>f.models.length ? f.models : [f]);
   const preferred = choices.find(c=>c.code===scope)||choices.find(c=>c.parent===scope)||
     choices.find(c=>c.code==="AE-101")||choices[0];
   const initial = {model:preferred?.code||"", material:"steel", width:"600", height:"800", depth:"250",
     thickness:"1.5", baseHeight:"0", hinge:"left", door:"single", selected:[] as string[]};
   const [values,setValues] = useState(initial);
+  const ae=isAE(values.model);
+  const {items,error:loadError}=useParts(true,ae);
   const [error,setError] = useState("");
   const [result,setResult] = useState<Preview>();
   const [compose,setCompose]=useState(false);
@@ -31,7 +34,7 @@ export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;sc
   const door=aeDoors[values.model]||values.door;
   const invalid = (Object.keys(inputs) as (keyof typeof inputs)[]).some(k=>!values[k]||
     Number(values[k]) < (k==="baseHeight"?0:.01) || Number(values[k])>100000);
-  const candidates = items.filter(item=>!values.selected.includes(item.id) && inZone(item,info,values.model));
+  const candidates = items.filter(item=>(!ae||permitsLockSelection(item))&&!values.selected.includes(item.id) && inZone(item,info,values.model));
   function update(patch:Partial<typeof initial>) {
     setValues(prev=>({...prev,...patch})); setError(""); setResult(undefined);
   }

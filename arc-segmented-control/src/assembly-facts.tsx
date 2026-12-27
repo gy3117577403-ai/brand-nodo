@@ -5,7 +5,7 @@ import type {Spec,Mount,MeshData} from "./fitting-layout";
 import type {StructureItem} from "./assembly-structure";
 import {stripId,braceId,structureSlot,tubeId,pinId} from "./assembly-structure";
 import {sizing} from "./structure-layout";
-import {braceStandard} from "./door-brace";
+import {braceStandard,braceVariant} from "./door-brace";
 import {parameter,gauges,boardMetal,braceMeasure,spanText,weights,kgText,type Measure,type Fact} from "./assembly-mass";
 import {installedMeasure,nativeMeasure,entryMeasure} from "./assembly-physical";
 import type {TestInput,CheckView} from "./cabinet-selection-check";
@@ -33,9 +33,10 @@ function structureMeasure(item:StructureItem,active:string,ctx:Context):Reading{
       sizeLabel:"单根长度",extra:[["截面",spanText([rule.width,rule.depth])!]]};
   }
   if(id===braceId&&b){
-    const r=plan.doorBraceRule??braceStandard;
-    return {m:{...braceMeasure(stock,r,b),size:spanText([b.length])},n,sizeLabel:"单根长度",
-      extra:[["截面",spanText([r.width,r.depth])!]]};
+    const r=plan.doorBraceRule??braceStandard,v=braceVariant(plan.panels?.config.braceVariant);
+    const section=v??r;
+    return {m:{...braceMeasure(stock,r,b,v?.code),size:spanText([b.length])},n,sizeLabel:"单根长度",
+      extra:[["截面",(v?v.profile+" 型 · ":"")+spanText([section.width,section.depth])!]]};
   }
   const size=sizing(sheet.spec,plan.outerDoorRule);
   const side=active===structureSlot(id,1)?1:0;

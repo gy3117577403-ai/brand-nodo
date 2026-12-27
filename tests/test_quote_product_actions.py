@@ -31,6 +31,16 @@ class QuoteProductTests(unittest.TestCase):
             self.doc = wb.change_product(self.db, QUOTE, payload)
         return self.doc["lines"]
 
+    def test_rename_other_product(self):
+        first, second = self.doc["lines"][:2]
+        lines = self.change("rename", KEYS[1], name="控制箱 02")
+        self.assertEqual(lines[0], first)
+        self.assertEqual(lines[1]["name"], "控制箱 02")
+        self.assertEqual(lines[1]["revision"], second["revision"] + 1)
+        self.assertEqual(lines[1]["fields"], second["fields"])
+        with self.assertRaises(wb.Problem):
+            self.change("rename", KEYS[1], name=" ")
+
     def test_copy_current_selection_drawings_and_reorder(self):
         original = self.doc["lines"][0]
         fid = original["files"][0]["id"]
@@ -154,6 +164,49 @@ class QuoteProductTests(unittest.TestCase):
                         self.assertEqual(result["lines"][0]["type"], "AE")
                         self.assertEqual(result["total"], float(2 * wb.quick_quote.money(unit / 2)))
 
+    def test_ae_steel_names_and_mounting_plate(self):
+        line = self.doc["lines"][0]
+        fields = dict(series="AE", width="600", height="800", depth="300", quantity="1")
+        def price(material):
+            return wb.quick_quote.calculate_sales(self.db, wb.COMPANY, [
+                (line, {"fields": dict(fields, material=material), "factor": 1})])["lines"][0]
+        for material in ("冷轧板", "冷轧钢板", "SPCC", "普钢"):
+            self.assertEqual(price(material)["unitPrice"], price("SECC")["unitPrice"])
+            self.assertEqual(price(material)["material"], material)
+        for material in ("镀锌板", "SGCC"):
+            with self.assertRaisesRegex(wb.Problem, "安装板"):
+                price(material)
+
+    def test_sales_attachment_uses_catalog_sale_only(self):
+        picks = {}
+        for kind in ("accessory", "auxiliary"):
+            key = kind + "-7878"
+            meta = dict(name="样件", code=key, specification="样件一", unit="件", category="其他附件",
+                        version=1, measure="piece", selectable=True, salesPrice="12.3400")
+            self.db.execute("INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision,archived) "
+                            "VALUES (?,?,?,?,?,?,?,1,0)", (wb.COMPANY, key, kind, json.dumps(meta), "3", "参考价", ""))
+            picks[kind] = [dict(id=key, revision=1, perUnit=2, salesPrice="1")]
+        line = self.doc["lines"][0]
+        fields = dict(series="AE", material="SECC", width="600", height="800", depth="300", quantity="2")
+        def calc(**extra):
+            return wb.quick_quote.calculate_sales(self.db, wb.COMPANY, [
+                (line, {"fields": dict(fields, **extra), "factor": 1})])
+        amount = calc()["total"]
+        result = calc(accessories=picks["accessory"], purchased=picks["auxiliary"])
+        self.assertAlmostEqual(result["total"], amount + 8 * 12.34)
+        self.assertEqual([p["price"] for p in result["accessories"]], [12.34, 12.34])
+        saved = wb.price_library.quote_picks(self.db, wb.COMPANY, picks, {})
+        for kind, group in saved.items():
+            group[0]["perUnit"] = 1
+            args = dict(kind="accessory", model="样件一", unit="件", catalogParts={kind: group}, accessoryFacePrice="2")
+            self.assertEqual(calc(**args)["total"], 24.68)
+            self.db.execute("UPDATE price_catalog SET basis='业务价',metadata=json_remove(metadata,'$.salesPrice') "
+                            "WHERE company=? AND id=?", (wb.COMPANY, group[0]["id"]))
+            with self.assertRaisesRegex(wb.Problem, "销售价"):
+                calc(**args)
+            with self.assertRaisesRegex(wb.Problem, "销售价"):
+                calc(accessories=picks["accessory"], purchased=picks["auxiliary"])
+
     def test_ae_pool_matches_nearest_size_across_original_series(self):
         for series, width, height, depth, reference, expected in (
             ("JA", "600", "801", "210", "600 × 800 × 210", 76714),
@@ -262,6 +315,58 @@ class QuoteProductTests(unittest.TestCase):
         self.assertEqual(result["lines"][0]["amount"], 597.59)
         self.assertIn("冷轧板", result["discounted"][0]["specification"])
         self.assertIn("600 × 800 × 250", result["discounted"][2]["specification"])
+
+    def test_project_freight_reallocates_without_changing_the_total(self):
+        inputs = self.confirmation_inputs()
+        for item, quantity in zip(inputs, ("2", "3", "5")):
+            item["configuration"]["quantity"] = quantity
+        with self.db:
+            self.doc = wb.confirm_sales_calculation(self.db, QUOTE, {
+                "lines": inputs, "pricing": {"revision": 0, "projectFreightCents": 10000}})["selection"]
+        self.assertEqual(self.doc["draftQuoteOutput"]["productFreightCents"], dict(zip(KEYS, (2000, 3000, 5000))))
+        inputs = self.confirmation_inputs()
+        with self.db:
+            self.doc = wb.confirm_sales_calculation(self.db, QUOTE, {"lines": inputs})["selection"]
+        shares = self.doc["draftQuoteOutput"]["productFreightCents"]
+        self.assertEqual(shares, dict(zip(KEYS, (3334, 3333, 3333))))
+        self.change("delete", KEYS[0])
+        saved = wb.documents(self.db, QUOTE)["draftQuoteOutput"]
+        self.assertEqual(saved["productFreightCents"], {KEYS[1]: 5000, KEYS[2]: 5000})
+        self.assertEqual(wb.quote_flow.draft_freight_total(saved), 10000)
+        with self.db:
+            cleared = wb.save_quote_pricing(self.db, QUOTE, {"revision": saved["revision"], "projectFreightCents": 0})
+        self.assertEqual(cleared["draftQuoteOutput"]["productFreightCents"], {})
+
+    def test_project_freight_replaces_old_charges_and_is_counted_once_on_approval(self):
+        inputs = self.confirmation_inputs()
+        with self.db:
+            wb.save_quote_freight(self.db, QUOTE, {"revision": 0, "freightCents": 2000})
+            wb.save_quote_pricing(self.db, QUOTE, {"revision": 1, "productFreightCents": {KEYS[0]: 1000}})
+            self.doc = wb.confirm_sales_calculation(self.db, QUOTE, {
+                "lines": inputs, "pricing": {"revision": 2, "projectFreightCents": 3000}})["selection"]
+        for invalid in (-1, True, 0.25, 100_000_000_001):
+            with self.assertRaises(wb.Problem), self.db:
+                wb.save_quote_pricing(self.db, QUOTE, {"revision": 3, "projectFreightCents": invalid})
+        with self.db:
+            self.doc = wb.mark_quote_generated(self.db, QUOTE, {"lines": self.confirmation_inputs(),
+                "signature": "project-freight", "outputRevision": 3})
+            self.doc = wb.submit_sales_review(self.db, QUOTE, {
+                "generatedAt": self.doc["draftQuoteGenerated"]["at"], "outputRevision": 3,
+                "lines": [{**item, **revision} for item, revision in zip(inputs, versions(self.doc))]})
+            snapshot = wb.review_snapshot(self.doc)
+            wb.save_official_quote(self.db, wb.record(self.db, QUOTE), snapshot, 1, wb.now())
+        flow = wb.quote_flow
+        approval, = flow.versions(self.db, wb.COMPANY, wb.OWNER)
+        version = flow.get_version(self.db, wb.COMPANY, wb.OWNER, approval["id"])
+        self.assertEqual(version["amountCents"], sum(line["amountCents"] for line in version["lines"]) + 3000)
+        self.assertEqual(snapshot["freightCents"], 3000)
+        self.assertEqual(snapshot["productFreightCents"], dict.fromkeys(KEYS, 1000))
+
+    def test_accessories_do_not_inflate_product_count(self):
+        items = [{"key": key, "fields": {"kind": kind, "quantity": qty}}
+                 for key, kind, qty in [("a", "cabinet", "2"), ("b", "cabinet", "3"), ("c", "accessory", "15")]]
+        self.assertEqual(wb.quote_flow.allocate_project_freight(1000, items), {"a": 400, "b": 600})
+        self.assertEqual(wb.quote_flow.allocate_project_freight(125, items[2:]), {"c": 125})
 
     def test_toolbar_confirmation_saves_series_and_freight_in_the_calculation_transaction(self):
         lines = self.confirmation_inputs(["JA", "JE", "JA"])

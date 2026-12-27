@@ -5,14 +5,14 @@ import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {Button} from "./arc/button/button";
 import {previewAssembly,type CabinetDraft} from "./engineering-api";
 import {defaultFixing} from "./fixing-layout";
+import {changeFilter} from "./cabinet-filters";
 import {editConflict} from "./assembly-guard";
 import {setBraces,toggleFoam} from "./assembly-relations";
-import {trialLockPatch} from "./purchase-selection";
-import {trialId} from "./fitting-layout";
-import {isDrawingLock,type LockOption} from "./assembly-locks";
+import {lockVariantPatch} from "./purchase-selection";
+import type {LockOption} from "./assembly-locks";
 import {LockPicker,lockSummary} from "./assembly-lock-picker";
 import type {BomRow,Sheet} from "./bom-data";
-import {difference,editRow,isLock,lockLabel,lockMode,lockPatch,restoreRow,
+import {difference,editRow,isLock,lockLabel,lockPatch,restoreRow,
   type Removal,type CabinetEditor} from "./assembly-choices";
 import type {PriceRecord} from "./price-library-api";
 
@@ -47,6 +47,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
   const deleting=type==="detach"||type==="lifter"||action.type==="stay"&&!action.restore||type==="remove"||type==="noLock"||type==="vent"||type==="foam"&&foam;
   const removal=type==="remove"&&!!row&&isLock(row.code);
   const alt=type==="replace"?action.alternatives:undefined;
+  const ventRemoval=action.type==="vent"?changeFilter(d,{type:"delete",index:action.index},sheet):undefined;
   function plan():Partial<CabinetDraft>|undefined{
     switch(action.type){
       case "detach":return action.patch;
@@ -71,21 +72,11 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
         return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),
           ...(keepInner?{innerDoor:hand}:{}),structure:{...structure,controls}}};
       }
-      case "vent":{
-        const core=sheet.structurePlan!;
-        const settings=core.panels!.config;
-        const panels={...settings,vents:settings.vents.filter((_,i)=>i!==action.index),approved:undefined};
-        return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),
-          structure:{...core.config,panels}}};
-      }
+      case "vent":return ventRemoval?.error?undefined:ventRemoval?.patch;
       case "stock":return lockPatch(sheet,d,"stock");
       case "foam":return toggleFoam(d,!foam);
       case "brace":return setBraces(d,sheet,true);
-      case "lock":{
-        if(variant?.kind==="trial")return variant.article&&trialLockPatch(d,sheet,variant.article);
-        if(variant)return lockPatch(sheet,d,variant.kind,variant.count,undefined,variant.article);
-        return;
-      }
+      case "lock":return variant&&lockVariantPatch(d,sheet,variant);
       case "restore":return restoreRow(d,action.entry);
       case "remove":return removal?lockPatch(sheet,d,all?"none":"stock",1,all?undefined:action.row.id):
           editRow(d,action.row,{type:"remove",id:action.row.id});
@@ -112,7 +103,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
   const result=preview?.key===key?preview:undefined;
   const after=result?.sheet,delta=after?difference(sheet,after):[];
   const stayConflict=action.type==="stay"&&action.restore&&sheet.fixingPlan?.innerDoor?"请先移除内门组件，再恢复门限位器。":"";
-  const problem=stayConflict||result?.error||result?.conflict;
+  const problem=stayConflict||ventRemoval?.error||result?.error||result?.conflict;
   const risk=(deleting&&(after?.warnings[0]||after?.hingePlan?.issue))||after?.lockPlan?.find(l=>l.issue)?.issue||
     (after?.lockPlan?.some(l=>l.check&&!l.confirmed)?"双门小方锁须由技术岗逐把核对锁舌搭接。":"")||
     after?.structurePlan?.panels?.issues[0]||
@@ -153,7 +144,6 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
         {type==="reset"&&<p>按当前规格重算标配，清除手动选配与装配定位，包括自定义门板和进线设置。保留板材和手动孔。</p>}
         {(type==="lock"||removal||type==="stock")&&Object.keys(d.lockRules??{}).length>0&&<p>换型会按新锁重算位置和自动孔。请重新核对原来的手动定位。</p>}
         <div className="asm-impact" role="status">
-          {variant&&isDrawingLock(variant.kind)&&<p>配套件待核价，加工前需核对图纸孔组。</p>}
           {type==="lock"&&after?.spec.model==="AE-202"&&after.lockPlan?.some(l=>l.kind==="MS813")&&!risk&&
             <p>小方锁装在右侧主动门，开孔前需逐把核对锁舌搭接。</p>}
           {problem?<p className="mat-warning">{problem}</p>:!patch?type==="quantity"?"请输入大于零的用量":type==="lock"?"选择锁型可预览装配与开孔变化，应用后才会修改本柜。":"选择后预览本柜变化":
@@ -178,10 +168,7 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
             select("");
           }else if(action.type==="stay")select(controlId({item:"stop",index:action.index,end:action.end}));
           else if(type==="reset")select("");
-          else if(type==="lock"||type==="stock"){
-            const kind=lockMode(after);
-            select(variant?.kind==="trial"&&variant.article?trialId(variant.article.id,0):isDrawingLock(kind)?"diagram":after.lockPlan?.[0]?.id??"");
-          }
+          else if(type==="lock"||type==="stock")select(after.lockPlan?.[0]?.id??"");
           editor.apply(patch);close();
         }}>
           {deleting?"确认删除":type==="reset"||type==="brace"||type==="restore"||type==="stock"||type==="stay"?"确认恢复":"应用到本柜"}

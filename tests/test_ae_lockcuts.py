@@ -78,9 +78,11 @@ class LockTests(unittest.TestCase):
                     self.assertFalse(sheet["linkage"]["drive"])
                     self.assertEqual(actual,(31,31))
                     self.assertEqual([g["edge"] for g in groups],[55,55])
-                    self.assertEqual([g["y"] for g in groups],[744,50] if double else [694,100])
+                    # The finished leaf is 794 mm high. The double-door pair
+                    # sits 55 mm below its top and 50 mm above its bottom.
+                    self.assertEqual([g["y"] for g in groups],[794-55,50] if double else [694,100])
                     self.assertEqual([g.get("frame") for g in groups],["top","bottom"] if double else [None,None])
-                    self.assertEqual(upper["overlap"],13 if double else 8.5)
+                    self.assertEqual([upper["overlap"], lower["overlap"]], [8,13] if double else [8.5,8.5])
         small, = self.fixture.sheet(spec=dict(fixtures.SPEC,height=600))["lockPlan"]
         self.assertEqual((small["edge"],small["y"]),(55,297))
 
@@ -95,7 +97,7 @@ class LockTests(unittest.TestCase):
         payload = request()
         self.assertRaisesRegex(Problem,"上下框",locks.apply,payload,sheet)
         locks.apply(payload,sheet,approved(sheet))
-        self.assertEqual([h["v"] for h in payload["parameters"]["holes"]],[744,50])
+        self.assertEqual([h["v"] for h in payload["parameters"]["holes"]],[794-55,50])
         self.assertEqual([g["y"] for g in old["lockPlan"]],[595.5,198.5])
         self.assertNotIn("frame",locks.plan(old)[0])
         moved = approved(sheet)

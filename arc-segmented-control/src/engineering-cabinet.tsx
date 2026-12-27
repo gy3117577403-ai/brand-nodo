@@ -2,7 +2,8 @@ import {pickedJoint,pickedLifter,pickedStay} from "./purchase-selection";
 import {pickedFoam} from "./cabinet-foam";
 import {pickedPlate} from "./cabinet-plate";
 import {pickedStrip} from "./door-strip";
-import {pickedBrace} from "./cabinet-brace";
+import {pickedBrace,resizeBrace} from "./cabinet-brace";
+import {braceVariant} from "./door-brace";
 import {bottomPart} from "./cabinet-entry-standard";
 import { WorkbenchTable } from "./workbench-table";
 import { followTask } from "./work-progress";
@@ -11,9 +12,11 @@ import {missingRecord,planAssembly} from "./assembly-layout";
 import {inspectCabinet} from "./cabinet-review";
 import type {PriceRecord} from "./price-library-api";
 import {loadModelCatalog} from "./fitting-data";
+import {installedTrialIds} from "./door-lock-policy";
 import type {Sheet} from "./bom-data";
 import {CutDialog} from "./ae-cut-dialog";
-import {liftingParts,trialFixings,wallCodes} from "./fixing-layout";
+import {liftingParts,panelCount,resizePanels,syncCrossRemoval,trialFixings,wallCodes} from "./fixing-layout";
+import {resizeFilters} from "./cabinet-filters";
 import {appendInner,hasInnerPanel,innerBlankMesh,innerBoard,innerPatterns,mirrorInner,rebaseInner} from "./inner-openings";
 import {inner as innerProfile} from "./inner-door-layout";
 import {activeHoles,defaultReview} from "./hole-policy";
@@ -21,7 +24,7 @@ import {useHoleFlow} from "./hole-flow";
 import {WorkContext,IssueList,IssueButton,type Origin,type ViewMemory} from "./ae-workflow";
 import {problems,blocks,redIssue,type Problem} from "./ae-issues";
 import type {Note} from "./cabinet-review";
-import { ArrowLeft, ArrowUpRight, Box, CircleAlert, CircleCheck, Clock3, FileText, History, Plus, Redo2, Save, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Box, ChevronDown, CircleAlert, CircleCheck, Clock3, FileText, History, PanelRightClose, PanelRightOpen, Plus, Redo2, Save, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button } from "./arc/button/button";
 import { Input } from "./arc/input/input";
@@ -154,6 +157,7 @@ export function CabinetEntry({ catalogHref, navigate }: {
 
 const cabinetModels = [{ value: "AE-101", label: "AE-101 · 单开门" }, { value: "AE-202", label: "AE-202 · 双开门" }];
 const specTabs = [{ value: "spec", label: "基础规格" }, { value: "stock", label: "用料" }];
+const foldingSpecTabs = specTabs.map(tab => ({ ...tab, accessory: <ChevronDown size={13} aria-hidden="true" /> }));
 type RevisionReview = Extract<ModelProjectSaveDecision, { state: "confirm" }> & { version: number; target?: GeneratedView };
 type ManualUndo = { after: CabinetHole; before?: CabinetHole; base: number | null };
 
@@ -164,7 +168,9 @@ function matchingPlateSpecs(preview: CabinetPreview | undefined | null, draft: C
   if(mountKey(config?.mounting)!==mountKey(plan?.config.mounting))return false;
   if(config&&plan){
     const a=config.panels?.brace??{inset:31,end:30},b=plan.config.panels?.brace??{inset:31,end:30};
-    if(a.inset!==b.inset||a.end!==b.end)return false;
+    if(a.inset!==b.inset||a.end!==b.end||a.seam!==b.seam||
+      config.panels?.braceVariant!==plan.config.panels?.braceVariant||
+      !!config.panels?.braceDisabled!==!!plan.config.panels?.braceDisabled)return false;
   }
   if(plan&&preview){
     const sheets=Object.keys({...preview.sheetStock,...draft.sheetStock}) as SheetKey[];
@@ -224,6 +230,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   onSpecTab: (value: string) => void;
 }) {
   const [restoredView] = useState(()=>restoreCabinet(taskId));
+  const [specsOpen, setSpecsOpen] = useState((restoredView?.specTab ?? specTab) === "stock");
+  const [panelFolded, setPanelFolded] = useState(false);
   const [configuration, setConfiguration] = useState<ModelProjectConfiguration | null>(null);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -475,13 +483,38 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     return () => { request.abort(); window.clearTimeout(timer); };
   }, [taskId, refresh]);
 
+  // Number inputs pass through blank and partial heights while typing 800 → 1000.
+  const heightSource=useRef("");
+  // Keep incomplete/invalid dimensions out of the draft. A resized cabinet
+  // and its vent anchors must share one undo step and one saved revision.
+  const [incompleteSize,holdSize]=useState<{draft:CabinetDraft;key:string;value:string;error:string}>();
+  function dimension(key:typeof dimensionFields[number][0],value:string){
+    if(!draft)return;
+    const dimensions={...draft.dimensions,[key]:value};
+    const result=resizeFilters(draft,{...draft,dimensions},locks?.sheet);
+    if(result.error){holdSize({draft,key,value,error:result.error});return;}
+    const brace=key==="height"?resizeBrace({...draft,dimensions,...result.patch}):undefined;
+    if(brace?.error){holdSize({draft,key,value,error:brace.error});return;}
+    holdSize(undefined);
+    const parts=key==="height"?resizePanels(draft.parts,draft.model,heightSource.current||draft.dimensions.height,
+      value,draft.fixingSettings):draft.parts;
+    if(key==="height"&&panelCount(draft.model,value))heightSource.current=value;
+    edit({dimensions,...result.patch,...brace?.patch,...(parts!==draft.parts?{parts}:{})});
+  }
+  function changeHinge(doorHinge:DoorHinge){
+    if(!draft)return;
+    const result=resizeFilters(draft,{...draft,doorHinge},locks?.sheet);
+    if(result.error){setSaveNotice(result.error);return;}
+    edit({doorHinge,...result.patch});
+  }
   function edit(patch: Partial<CabinetDraft>) {
     setDraft(previous=>{
       if(!previous)return previous;
-      const next={...previous,...(local?syncPlinth(previous,patch):patch)};
-      if(local&&(patch.parts||patch.dimensions)&&isAE(next.model))
+      const linked=local||task?.salesAssembly;
+      const next={...previous,...syncCrossRemoval(previous,linked?syncPlinth(previous,patch):patch)};
+      if(linked&&(patch.parts||patch.dimensions)&&isAE(next.model))
         next.parts=liftingParts(next.parts,next.dimensions.depth);
-      if(local&&patch.parts&&next.fixingSettings?.wallDirection&&!next.parts.some(p=>wallCodes.includes(p.code))){
+      if(linked&&patch.parts&&next.fixingSettings?.wallDirection&&!next.parts.some(p=>wallCodes.includes(p.code))){
         next.fixingSettings={...next.fixingSettings};
         delete next.fixingSettings.wallDirection;
       }
@@ -513,6 +546,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
 
   function startChange() {
     if (!configuration || !source || !canRequest || draft) return;
+    setPanelFolded(false);
     const returned = configuration.returnedDraft;
     const initial = returned ?? {
       ...source, parts: current?.parts ?? configuration.sourceParts, holes: [...current?.holes??[],...current?.suspendedHoles??[],...archivedCuts], reason: "",
@@ -842,7 +876,15 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const workerHint = configuration?.worker === "unconfigured" ? "尚未配置 CAD 计算进程。"
     : configuration?.worker === "offline" ? "CAD 计算进程离线。" : "";
   const viewerHint = configuration && !configuration.viewerAvailable ? "三维查看器未配置。" : "";
-  const boardRows = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202", locks?.structure) : spec?.boards ?? [];
+  const panelStock=(visibleDraft??revision)?.fixingSettings?.structure?.panels;
+  const fixedBrace=!panelStock?.braceDisabled&&braceVariant(panelStock?.braceVariant);
+  const boards = visibleDraft ? resolveDraftBoards(visibleDraft.sheetStock, visibleDraft.model === "AE-202", locks?.structure) : spec?.boards ?? [];
+  // Display the drawing stock without overwriting the adjustable part's stock.
+  const boardRows:CabinetBoard[]=fixedBrace?boards.map(board=>board.key==="brace"?{
+    key:board.key,group:board.group,name:board.name,category:"stainless",material:"不锈钢板",
+    grade:fixedBrace.material.match(/^SUS\d+/)?.[0],thickness:fixedBrace.thickness,
+    materialSource:fixedBrace.code,thicknessSource:fixedBrace.code,override:true,note:"按弯角件图纸，试装待核"
+  }:board):boards;
   const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) >= 1 && Number(value) <= 10000)));
   const incomplete = badDimensions || (draft?.model === "AE-101" && !draft.doorHinge);
 
@@ -874,6 +916,19 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [snapshot,rememberSheet]=useState<{project:string;revision:number;sheet:Sheet}>();
   const sideSheet=reviewSheet??(!visibleDraft&&snapshot?.project===taskId&&snapshot?.revision===revision?.revision?snapshot?.sheet:undefined);
   const structureMode=!holeMode&&isAE((visibleDraft??spec)?.model??"");
+  const assemblyView = structureMode && !drawingMode;
+  const showSpecs = !structureMode || specsOpen;
+  const specToCheck = visibleDraft ?? spec;
+  const needsSpecs = assemblyView && !!specToCheck && (
+    (specToCheck.model === "AE-101" && !specToCheck.doorHinge) ||
+    dimensionFields.some(([key]) => !(Number(specToCheck.dimensions[key]) >= 1 && Number(specToCheck.dimensions[key]) <= 10000))
+  );
+  useLayoutEffect(() => {
+    if (!needsSpecs) return;
+    setPanelFolded(false);
+    setSpecsOpen(true);
+    onSpecTab("spec");
+  }, [needsSpecs, onSpecTab]);
   const liveBom=visibleDraft&&(structureMode||local&&
     (visibleDraft.fixingSettings?.outfit?.windows||revision?.fixingSettings?.outfit?.windows));
   const problemRows=problems(reviewSheet,notes,machining,fault||locks?.error||"",invalid,policy,
@@ -905,6 +960,9 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const sourceError=error||generationError||(!saveConflict&&draftSync.error)||locks?.error||modelMesh.error||
     (working?.state==="failed"&&!working.cancelled&&working.draftVersion===draftSync.version?working.message:"")||
     (holeMode&&needsPlateReview&&plateReview?.state==="failed"&&!plateReview.cancelled?plateReview.message:"")||"";
+  useLayoutEffect(() => {
+    if (sourceError || saveConflict) setPanelFolded(false);
+  }, [sourceError, saveConflict]);
   const [showIgnored,setShowIgnored]=useState(false);
   function beginProblems(reason?:Origin["action"],archived=false){
     setShowIgnored(archived);
@@ -924,7 +982,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   useEffect(()=>{
     if(!holeMode||!visibleDraft||library.current.length)return;
     const ctl=new AbortController();
-    loadModelCatalog({model:visibleDraft.model},ctl.signal).then(catalog=>{
+    loadModelCatalog({model:visibleDraft.model},ctl.signal,installedTrialIds(visibleDraft.parts)).then(catalog=>{
       if(ctl.signal.aborted)return;
       library.current=catalog;
       check(n=>n+1);
@@ -972,8 +1030,14 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     if(q.go==="audit"){reviewOrigin.current=modelMode;setModelMode("audit");focusProblem(q);return;}
     setModelMode("cabinet");
     if(q.go==="dimensions"){
+      setPanelFolded(false);
+      setSpecsOpen(true);
       onSpecTab("spec");
       requestAnimationFrame(()=>{const inputs=document.querySelectorAll<HTMLInputElement>(".eng-cabinet-spec input[type=number]");
+        if (!field && specToCheck?.model === "AE-101" && !specToCheck.doorHinge) {
+          document.querySelectorAll<HTMLElement>('.eng-cabinet-spec [role="combobox"]')[1]?.focus();
+          return;
+        }
         const item=inputs[Math.max(0,dimensionFields.findIndex(k=>k===field||q.title.includes(k[1])))];item?.focus();item?.select();});
     }else focusProblem(q);
   }
@@ -1042,7 +1106,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const hasAssembly=isAE((trialSource ?? mainPreview ?? spec)?.model) &&
     !!(trialSource || (local && revision?.state==="ready") || frozenBom);
   const available=!drawingMode && !holeMode && hasAssembly;
-  const trialDimensions = available && automatic && trialSource ? trialSource.dimensions : undefined;
+  const viewSpec = available && automatic && trialSource ? trialSource : selected ?? spec;
   useUpdateGuard("cabinet",()=>{
     if (!configuration || switching || busy || inProgress(working) || inProgress(plateReview??undefined) ||
         moving || holeImport || waitingApproval || pendingView)
@@ -1216,8 +1280,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     </header>
     {!configuration || !project || !spec ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
       <span>{error || "正在读取工程配置…"}</span>{error && retry}
-    </section> : <div className="engineering-model-layout eng-cabinet-columns">
-      {drawingMode ? null : <div className="eng-cabinet-side" data-structure={structureMode||undefined} inert={moving}>
+    </section> : <div className="engineering-model-layout eng-cabinet-columns" data-config-folded={assemblyView && panelFolded || undefined}>
+      {drawingMode ? null : <div id="eng-cabinet-settings" className="eng-cabinet-side" data-structure={structureMode||undefined} inert={moving}>
         {holeMode ? <CabinetHolePanel plate={plate} faces={visibleFaces} project={taskId} model={selected?.model}
           quickMount={canManagePlate?()=>{
             const key=manualFormKey(selected?.meshUrl,"mount");
@@ -1248,7 +1312,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         : <>
           <section className="engineering-card eng-cabinet-spec" aria-label="基础规格和用料">
             <div className="eng-spec-head">
-              <SegmentedControl label="核对资料" options={specTabs} value={specTab} onValueChange={onSpecTab} fullWidth />
+              <SegmentedControl label="核对资料" options={structureMode ? foldingSpecTabs : specTabs}
+                value={showSpecs ? specTab : ""} controls="eng-cabinet-spec-detail" fullWidth
+                onValueChange={value => {
+                  const collapse = structureMode && specsOpen && value === specTab;
+                  if (structureMode) setSpecsOpen(!collapse);
+                  onSpecTab(collapse ? "spec" : value);
+                }} />
             {liveBom?<div className="eng-spec-bom">
               {reviewSheet?<BomSnapshot sheet={reviewSheet} label="草稿物料 BOM" compact/>:
                 <Button size="sm" variant="secondary" type="button" disabled>BOM</Button>}
@@ -1258,6 +1328,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             </div>}
             </div>
             {historical && <small className="eng-config-note">历史只读</small>}
+            <div id="eng-cabinet-spec-detail" hidden={!showSpecs}>
             {specTab === "spec" ? <div className="eng-config-basics" data-split={editing&&draft?.model==="AE-101"||undefined}>
               {editing && draft ? <>
                 <Select label="柜型" hideLabel={structureMode} value={draft.model} options={cabinetModels} popupClassName={engineeringSelectPopup} onValueChange={value => edit({
@@ -1265,15 +1336,22 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
                 })} />
                 {draft.model === "AE-101" && <Select label="单开门方向" hideLabel={structureMode} value={draft.doorHinge}
                   placeholder="开门方向" options={structureMode?hinges.map(h=>({...h,label:h.label.split("（")[0]})):hinges} popupClassName={engineeringSelectPopup}
-                  onValueChange={value => edit({ doorHinge: value as DoorHinge })} />}
+                  onValueChange={value => changeHinge(value as DoorHinge)} />}
               </> : <strong className="eng-config-model">
                 {(visibleDraft ?? spec).model} · {(visibleDraft ?? spec).model === "AE-202" ? "双开门" : hingeName((visibleDraft ?? spec).doorHinge).split("（")[0]}
               </strong>}
               {editing && draft ? <div className="eng-cabinet-fields" role="group" aria-label="尺寸（毫米）">
                 <small className="eng-dimension-unit" aria-hidden="true">mm</small>
                 {dimensionFields.map(([key, label]) => <Input key={key} label={label} type="number" step="any"
-                  min={1} max={10000} value={draft.dimensions[key]}
-                  onChange={event => edit({ dimensions: { ...draft.dimensions, [key]: event.target.value } })} />)}
+                  min={1} max={10000} value={incompleteSize?.draft===draft&&incompleteSize.key===key?incompleteSize.value:draft.dimensions[key]}
+                  onFocus={()=>{heightSource.current=draft.dimensions.height;}}
+                  onBlur={()=>{
+                    if(incompleteSize?.draft===draft&&incompleteSize.key===key){
+                      setSaveNotice(incompleteSize.error+" 已保留原尺寸。");
+                      holdSize(undefined);
+                    }
+                  }}
+                  onChange={event=>dimension(key,event.target.value)} />)}
               </div> : <dl className="eng-config-dimensions" aria-label="尺寸（毫米）">
                 {dimensionFields.map(([key, label]) => <div key={key}>
                   <dt>{label}{key === "depth" && <small className="eng-dimension-unit" aria-hidden="true">mm</small>}</dt>
@@ -1288,7 +1366,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               }}>调整箱体用料</Button>}
               <CabinetBoardList boards={displayBoards} onOpen={(board, opener) => setStockDetail({ board, key: board.key, opener })} />
             </div>}
-
+            </div>
           </section>
           {!local && (selected?.materialBom || !historicalRevision&&task?.materialBom) && <div className="bound-bom-summary">
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
@@ -1321,14 +1399,26 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         </>}
         {workflow}
       </div>}
-      <section className="engineering-card eng-cabinet-model" data-mode={modelMode} aria-labelledby="engineering-viewport-title">
+      <section className="engineering-card eng-cabinet-model" data-mode={modelMode} data-assembly-view={assemblyView || undefined} aria-labelledby="engineering-viewport-title">
         <header className="eng-cabinet-model-header">
-          <div>
-            <h2 id="engineering-viewport-title">{drawingMode ? "工程出图" : holeMode && plateName ? plateName
-              : showingDraft ? "草稿三维" : "整柜三维"}</h2>
-            <p>{holeMode && plate.face ? [plate.face.width, plate.face.height].join(" × ") + " mm"
-              : (drawingMode ? spec.model + " · " + (spec.model === "AE-202" ? "双开门" : hingeName(spec.doorHinge)) + " · " : "")
-                + dimensionFields.map(([key]) => (trialDimensions ?? (selected ?? spec).dimensions)[key]).join(" × ") + " mm"}</p>
+          <div className="eng-model-caption">
+            {assemblyView && <Button type="button" size="sm" variant="secondary" className="eng-config-fold"
+              aria-label={panelFolded ? "展开配置栏" : "收起配置栏"} title={panelFolded ? "展开配置栏" : "收起配置栏"}
+              aria-expanded={!panelFolded} aria-controls="eng-cabinet-settings" onClick={() => setPanelFolded(value => !value)}>
+              {panelFolded ? <><PanelRightOpen size={17} />配置</> : <PanelRightClose size={17} />}
+            </Button>}
+            <div>
+              <div className="eng-model-heading">
+                <h2 id="engineering-viewport-title">{drawingMode ? "工程出图" : holeMode && plateName ? plateName
+                  : showingDraft ? "草稿三维" : "整柜三维"}</h2>
+                {assemblyView && viewSpec && <small>
+                  {viewSpec.model} · {viewSpec.model === "AE-202" ? "双开门" : hingeName(viewSpec.doorHinge).split("（")[0]}
+                </small>}
+              </div>
+              <p>{holeMode && plate.face ? [plate.face.width, plate.face.height].join(" × ") + " mm"
+                : (drawingMode ? spec.model + " · " + (spec.model === "AE-202" ? "双开门" : hingeName(spec.doorHinge)) + " · " : "")
+                  + dimensionFields.map(([key]) => (viewSpec ?? spec).dimensions[key]).join(" × ") + " mm"}</p>
+            </div>
           </div>
           <div className="eng-cabinet-model-state">
             {moving?<small className="ae-sub">请先应用或取消调位</small>:<IssueButton/>}
@@ -1453,7 +1543,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         name: cabinetFaceName(face, selected.model, rightHand), count: plate.counts.get(face.id) ?? 0 }))}
       onBoardChange={plate.selectFace}
       opener={holeImport.opener} saveDraft={draftSync.flush} onClose={() => setHoleImport(null)} onApplied={showAppliedHoles} />}
-    {stockDetail && <SheetStockDialog key={stockDetail.key} board={stockDetail.board} editable={editing} catalog
+    {stockDetail && <SheetStockDialog key={stockDetail.key} board={stockDetail.board} editable={editing&&!(stockDetail.key==="brace"&&fixedBrace)} catalog
       choice={draft?.sheetStock[stockDetail.key]} onClose={() => setStockDetail(null)}
       onCloseFocus={event => { event.preventDefault(); stockDetail.opener.focus({ preventScroll: true }); }}
       restore={draft?.sheetStock[stockDetail.key] && stockDetail.key !== "body" ? () => {

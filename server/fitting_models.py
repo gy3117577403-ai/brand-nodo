@@ -15,6 +15,7 @@ import threading
 import cad_runtime
 from workspace_common import encoded, need
 import material_fittings as fit
+import model_conflicts
 import price_library as prices
 
 CONVERSIONS = threading.BoundedSemaphore(2)
@@ -56,15 +57,28 @@ def mesh(data):
     return dict(vertices=vertices, triangles=triangles, bounds=[lo,hi], size=size)
 
 
-def convert(data):
-    kind = data.get("format")
-    need(kind in FORMATS and isinstance(data.get("file"),str), "请选择 STEP、SLDPRT、STL、OBJ 或 NODO 网格。")
-    try:
-        raw = base64.b64decode(data["file"], validate=True)
-    except (ValueError, binascii.Error):
-        need(False, "请重新选择文件。")
-    need(0 < len(raw) <= LIMIT, "请选择 24 MB 以内的模型。")
+def convert(data, *, db=None, company=None, roots=None):
     need(CONVERSIONS.acquire(blocking=False), "模型转换正忙，请稍后再试。", 409)
+    try:
+        if db is not None and "geometry" in data:
+            # Clones, rescaling and rechecks have no new file to convert.
+            return model_conflicts.preview(db, company, roots, data, mesh(data["geometry"]))
+        kind = data.get("format")
+        need(kind in FORMATS and isinstance(data.get("file"),str), "请选择 STEP、SLDPRT、STL、OBJ 或 NODO 网格。")
+        try:
+            raw = base64.b64decode(data["file"], validate=True)
+        except (ValueError, binascii.Error):
+            need(False, "请重新选择文件。")
+        need(0 < len(raw) <= LIMIT, "请选择 24 MB 以内的模型。")
+        model = _convert_file(kind, raw)
+        if db is not None:
+            model.update(model_conflicts.preview(db, company, roots, data, model, raw))
+        return model
+    finally:
+        CONVERSIONS.release()
+
+
+def _convert_file(kind, raw):
     try:
         if kind == "json":
             return mesh(json.loads(raw))
@@ -86,8 +100,6 @@ def convert(data):
             return mesh(json.loads(path.read_bytes()))
     except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
         need(False, "未能读取模型，请检查格式或简化后重新选择。")
-    finally:
-        CONVERSIONS.release()
 
 
 def definition(raw, bounds):
@@ -201,13 +213,17 @@ def save(db, company, data, actor, now, roots):
     if datum["surface"]=="mount":
         need(all(r["side"]=="outside" for r in rules.values()),"请选择安装板正面。")
     if upload is not None:
+        placeholder = data["format"] in ("block","cylinder")
+        source = None if placeholder else model_conflicts.confirm(db, company, roots, data, model)
         history = meta.setdefault("modelArchive",[])
         if meta.get("mesh") and meta["version"]:
             prior = db.execute("SELECT targets FROM material_assignments WHERE company=? AND item=?", (company,key)).fetchone()
             history.append(dict(version=meta["version"],asset=meta["asset"],targets=json.loads(prior[0]) if prior else [],
                                 format=meta.get("modelFormat","mesh"),revision=current.get("revision",0)))
         asset,digest = install(roots[1],meta["name"],meta["code"],model,version)
-        placeholder = data["format"] in ("block","cylinder")
+        meta.pop("modelSource", None)
+        if source:
+            meta["modelSource"] = source
         meta.update(mesh=True,thumbnail=False,asset=asset,version=version,customModel=True,modelFormat=data["format"],
                     modelStatus="pending",modelCode=meta.get("modelCode") or meta["code"],
                     modelNote="简化占位 · 仅供试装" if placeholder else "导入网格 · 装配核对")

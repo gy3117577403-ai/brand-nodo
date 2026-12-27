@@ -1,0 +1,43 @@
+--- a/server/price_library.py
++++ b/server/price_library.py
+@@ -11,0 +12 @@
++import material_face_prices
+@@ -63 +64 @@
+-""" + material_catalog.SCHEMA + standards.SCHEMA + price_changes.SCHEMA
++""" + material_catalog.SCHEMA + standards.SCHEMA + price_changes.SCHEMA + material_face_prices.SCHEMA
+@@ -197,0 +199,3 @@
++    # Computed commercial fields must come only from the authorized management read.
++    for field in material_face_prices.MANAGEMENT_FIELDS:
++        meta.pop(field, None)
+@@ -238 +242,2 @@
+-    item.pop("salesPrice", None)
++    for field in ("salesPrice", *material_face_prices.MANAGEMENT_FIELDS):
++        item.pop(field, None)
+@@ -344,12 +349,5 @@
+-        if kind == "accessory" and not ctx and not scoped and not (office and role == "engineering"):
+-            saved = db.execute("SELECT payload FROM material_cost_library WHERE company=?", (company,)).fetchone()
+-            if saved:
+-                library = json.loads(saved[0])
+-                bindings = library.pop("bindings")
+-                for item in rows:
+-                    binding = bindings.get(item["id"])
+-                    if binding and binding["identity"] == [
+-                        item.get(k) for k in ("code", "name", "specification", "unit", "material")
+-                    ]:
+-                        item["costRule"] = binding["selection"]
+-                management["costLibrary"] = library
++        if (kind == "accessory" and picking is None and not scoped and not assembly
++                and not (office and role == "engineering")):
++            management.update(material_face_prices.attach(
++                db, company, rows, material_face_prices.can_read(role, office),
++                material_face_prices.can_write(role, office, maintain)))
+@@ -506,0 +505,3 @@
++    price_supplied = "price" in data
++    if kind in MODEL_KINDS and not price_supplied:
++        data = dict(data, price=row["price"])
+@@ -514 +515 @@
+-            specification = string(details.get("specification"), 240)
++            specification = string(details.get("specification", meta["specification"]), 240)
+@@ -529 +530 @@
+-                need(amount is not None or restoring, "切换单位请重新录价。")
++                need((price_supplied and amount is not None) or restoring, "切换单位请重新录价。")

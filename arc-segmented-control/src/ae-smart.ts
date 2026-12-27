@@ -225,7 +225,7 @@ export function railWithDoor(s:Spec,sheet:Sheet,records:PriceRecord[],manual:Cab
 export function* crossMoves(s:Spec,sheet:Sheet,mounts:Mount[],bar:CrossPart){
   const fixed=sheet.fixingPlan,group=fixed?.crossbars;
   if(!group||bar.size[0]>group.limits.right-group.limits.left)return;
-  const list=group.parts.map(p=>({id:p.item,code:p.code,position:p.position}));
+  const list=group.parts.map(p=>({id:p.item,code:p.code,modelVersion:p.modelVersion,position:p.position}));
   const i=group.parts.findIndex(p=>p.item===bar.item&&p.index===bar.index);
   if(i<0)return;
   const boxes=mounts.filter(m=>m.profile==="box"&&m.rule.side==="inside");

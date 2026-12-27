@@ -1,5 +1,7 @@
 import {isRoof,outfitCodes} from "./outfit-layout";
 import {initialCount} from "./fixing-layout";
+import {isAE} from "./fitting-layout";
+import {permitsLockSelection} from "./door-lock-policy";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, Plus, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
@@ -16,20 +18,22 @@ import { partLabels } from "./part-labels";
 const quantityText = (part: PricePart) => `${part.perUnit} ${part.unit}`;
 export type MaterialPicking = { kind: ModelKind; initial?: PricePart; sequence: number; forCabinet?: boolean };
 
-export function MaterialDrawer({ picking, context, productUnit, onAdd, afterClose, addLabel }: {
-  picking?: MaterialPicking; context?: ModelContext; productUnit: string; addLabel?: string;
+export function MaterialDrawer({ picking, context, height, productUnit, onAdd, afterClose, addLabel }: {
+  picking?: MaterialPicking; context?: ModelContext; height?:string; productUnit: string; addLabel?: string;
   onAdd: (kind: ModelKind, part: PricePart, fitting:PriceRecord["fitting"], items:PriceRecord[]) => void; afterClose: () => void;
 }) {
   const retained = useDrawerItem(picking);
   return retained && <MaterialChooser key={retained.sequence} {...retained} visible={Boolean(picking)}
-    context={context} productUnit={productUnit} onAdd={onAdd} afterClose={afterClose} addLabel={addLabel} />;
+    context={context} height={height} productUnit={productUnit} onAdd={onAdd} afterClose={afterClose} addLabel={addLabel} />;
 }
 
-function MaterialChooser({ kind, initial, forCabinet, visible, context, productUnit, onAdd, afterClose, addLabel = "加入清单" }: MaterialPicking & {
-  visible: boolean; context?: ModelContext; productUnit: string; addLabel?: string;
+function MaterialChooser({ kind, initial, forCabinet, visible, context, height, productUnit, onAdd, afterClose, addLabel = "加入清单" }: MaterialPicking & {
+  visible: boolean; context?: ModelContext; height?:string; productUnit: string; addLabel?: string;
   onAdd: (kind: ModelKind, part: PricePart, fitting:PriceRecord["fitting"], items:PriceRecord[]) => void; afterClose: () => void;
 }) {
-  const catalog = usePriceCatalog(kind, context ?? {});
+  const source = usePriceCatalog(kind, context ?? {});
+  const catalog = isAE(source.picking?.model??context?.model)
+    ? {...source,items:source.items.filter(permitsLockSelection)} : source;
   const [previewId, setPreview] = useState("");
   const [order, setOrder] = useState<string[]>([]);
   const [choice, setChoice] = useState<PriceRecord | PricePart | undefined>(initial);
@@ -63,7 +67,7 @@ function MaterialChooser({ kind, initial, forCabinet, visible, context, productU
     setPreview("");
   }
   function select(record: PriceRecord) {
-    if (choice?.id !== record.id) setQuantity(String(initialCount(record.code,context?.model)));
+    if (choice?.id !== record.id) setQuantity(String(initialCount(record.code,context?.model,height,record.version)));
     setChoice(record);
     setError("");
   }
@@ -147,8 +151,8 @@ export function QuotePartsList({ items, base, change, remove, invalid }: {
   </>;
 }
 
-export function QuoteMaterials({ onPreview, parts, context, base, disabled, onChange, openAccessoryInitially }: {
-  onPreview?:()=>void; parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
+export function QuoteMaterials({ onPreview, parts, context, height, base, disabled, onChange, openAccessoryInitially }: {
+  onPreview?:()=>void; parts?: QuoteParts; context: ModelContext; height:string; base: string; disabled: boolean;
   onChange?: (parts: QuoteParts) => void;
   openAccessoryInitially?: boolean;
 }) {
@@ -180,7 +184,7 @@ export function QuoteMaterials({ onPreview, parts, context, base, disabled, onCh
         }) : undefined} />
     </section>)}
     {onChange && <Drawer open={Boolean(picking)} onOpenChange={(next) => { if (!next) setPicking(undefined); }}>
-      <MaterialDrawer picking={picking} context={context} productUnit={base}
+      <MaterialDrawer picking={picking} context={context} height={height} productUnit={base}
         afterClose={() => trigger.current?.focus({ preventScroll: true })}
         onAdd={(kind, part) => {
           const opposite = kind === "accessory" ? "auxiliary" : "accessory";

@@ -1,4 +1,6 @@
 """Validate sales add-ons against the current technical assembly without creating a BOM job."""
+import json
+
 import ae_sales
 import material_bom
 import material_catalog
@@ -95,11 +97,11 @@ class Assembly:
                 self.following.add(key)
             self.options[key] = item
 
-    def compose(self, steps):
+    def compose(self, steps, **engineering):
         data = dict(spec=self.spec, units=self.units, steps=steps)
         return material_bom.compose(self.db, self.company, "sales", "preview", 0, data, None, False,
-                                    sales_trial=True, sales_assembly=True, assembly_book=self.book,
-                                    sheet_stock=self.sheet_stock)
+                                    sales_trial=not engineering, sales_assembly=True, assembly_book=self.book,
+                                    sheet_stock=self.sheet_stock, **engineering)
 
     def approved(self, key, version):
         item = self.options.get(key)
@@ -113,14 +115,14 @@ class Assembly:
         return dict(scope=self.scope, source=source, confirmedAt=at, catalogRevision=revision,
                     standard=rows_for_display(sheet, {p["id"] for p in selected}))
 
-    def check(self, selected):
+    def check(self, selected, **engineering):
         """Test the entire installation, including implicit companions and exclusive groups."""
         if self.plate and (not self.base["rows"] or self.base["warnings"]):
             details = " ".join(self.base["warnings"][:2])
             raise Problem(422, f"安装板选用{self.plate}，暂未匹配到完整标配。{details}"
                                "请先点「保存选型」保留草稿，再联系技术核对。")
         need(not self.base["warnings"], " ".join(self.base["warnings"][:3]))
-        if not selected:
+        if not selected and not engineering:
             return self.base
         steps = []
         for pick in selected:
@@ -131,7 +133,7 @@ class Assembly:
             need(item["version"] == pick.get("version") and item["revision"] == pick["revision"],
                  "附件版本已更新，请重新选用。", 409)
             steps.append(dict(type="add", id=key, qty=pick["perUnit"]))
-        sheet = self.compose(steps)
+        sheet = self.compose(steps, **engineering)
         need(not sheet["warnings"], " ".join(sheet["warnings"][:3]))
         roots = {r["id"]: r for r in sheet["rows"] if not r["depth"]}
         need(all(key in roots and roots[key]["perUnit"] >= row["perUnit"]
@@ -178,6 +180,126 @@ class Assembly:
                                             "specification", "revision", "version")}
             yield dict(fields, perUnit=count, fixed=bool(item.get("assemblyCount") or key in self.following),
                        price=item["price"] if show else None, basis=item["basis"] if show else "")
+
+
+def bound(fields):
+    """A confirmed, matched sales selection. A legacy sales line has no such snapshot."""
+    return bool(fields.get("salesAssembly") and fields.get("model") in ("AE_SINGLE", "AE_DOUBLE")
+                and not fields.get("materialBom"))
+
+
+def _identity(rows):
+    return sorted((r["id"], r.get("code"), r.get("modelVersion"), r["perUnit"], r["total"],
+                   r.get("linked", False), r.get("ruleVersion"), r.get("unit")) for r in rows)
+
+
+def installation_picks(assembly, selected):
+    """A price revision alone does not invalidate a frozen, unchanged model.
+
+    Only server-owned picks reach this check. Use the current revision solely
+    to validate installation, never to update the price in a quotation.
+    """
+    result = []
+    for pick in selected:
+        item = assembly.options.get(pick["id"])
+        need(item and item.get("version") == pick.get("version"), NO_MATCH, 409)
+        if item["revision"] != pick["revision"]:
+            # The engineering directory may use a display alias, e.g. wall mounts.
+            # Compare the two commercial records, never a display label.
+            meta = json.loads(price_library.find(assembly.db, assembly.company, pick["id"])["metadata"])
+            need(all(meta.get(k) == pick.get(k) for k in
+                     ("code", "name", "unit", "measure", "version", "specification")),
+                 "已确认的附件或适配发生变化，请销售重新核对选型。", 409)
+        result.append(dict(pick, revision=item["revision"]))
+    return result
+
+
+def verified_selection(assembly, fields):
+    selected = installation_picks(assembly, quote_bom.selected(fields))
+    sheet = assembly.check(selected)
+    prior = fields["salesAssembly"]
+    current = assembly.snapshot(sheet, selected, None)
+    need(prior["scope"] == current["scope"] and _identity(prior["standard"]) == _identity(current["standard"]),
+         "标配或联动件已变化，请销售重新核对选型后再交接。", 409)
+    return sheet
+
+
+def handoff(db, company, fields):
+    """Only hand off a server-resolved assembly matching the confirmed sale."""
+    assembly = Assembly(db, company, fields)
+    return quote_bom.for_technical(verified_selection(assembly, fields))
+
+
+def sales_model(fields, model, side):
+    """Keep the original quotation identity separate from the technical model."""
+    double = model == "AE-202"
+    need(double or (model == "AE-101" and side in ("left", "right")), "请确认单开门的铰链方向。")
+    fields.update(model="AE_DOUBLE" if double else "AE_SINGLE", doorHinge="",
+                  frontDoor="DOUBLE" if double else "LEFT_SINGLE" if side == "left" else "RIGHT_SINGLE")
+
+
+def sync_parts(db, company, parts, prior, depth, *, previous=(), fixing=None):
+    """A removed plinth owns its covers. Do not disturb unrelated manually selected parts."""
+    base, cover = (ae_sales.ae_outfit.CODES[k] for k in ("base", "cover"))
+    had_base = any(r.get("code") == base for r in (*prior["rows"], *previous))
+    if had_base and not any(p.get("code") == base for p in parts):
+        parts = [p for p in parts if p.get("code") != cover]
+        ae_sales.clear_base(fixing)
+    return ae_sales.ae_lifting.sync_parts(db, company, parts, depth) if depth else parts
+
+
+def engineering_revision(db, company, configuration, previous, prior, loose, *, fixing, hinges, locks,
+                         policy, confirmed_at=None):
+    """Replay a sales selection with engineering positions, never a second priced BOM.
+
+    Only a change proposal receives a new commercial snapshot. Neither the
+    unsaved preview nor the CAD job writes the source line or any history.
+    """
+    fields = quote_bom.engineering_fields(configuration, previous)
+    sales_model(fields, configuration["model"], configuration["doorHinge"])
+    assembly = Assembly(db, company, fields)
+    # Check the old specification *before* applying deliberate changes. A new
+    # catalogue rule must not enter an existing handoff via a hole-only edit.
+    unchanged = dimensions(previous) == dimensions(fields)
+    original = verified_selection(assembly if unchanged else Assembly(db, company, previous), previous)
+    existing = {p["id"]: p for p in quote_bom.selected(previous)}
+    requested = {p["id"]: p["perUnit"] for p in loose}
+    controlled = ae_sales.engineering_roles(prior, fixing, assembly.options)
+    need(not requested.keys() & controlled.keys(), "门板结构件不能重复添加。")
+    requested.update(controlled)
+    versions = {p["id"]: p["version"] for p in loose}
+    versions.update({k: assembly.options[k]["version"] for k in controlled if k in assembly.options})
+    versions.update({r["id"]: r.get("modelVersion") for r in prior["rows"] if r["id"] in controlled})
+    picks = {k: [] for k in price_library.MODEL_KINDS}
+    for key, qty in requested.items():
+        item = assembly.options.get(key)
+        need(item and item.get("version") == versions[key], NO_MATCH, 409)
+        old = existing.get(key)
+        revision = old["revision"] if old and old["version"] == versions[key] else item["revision"]
+        picks[item["kind"]].append(dict(id=key, revision=revision, perUnit=qty))
+    groups = price_library.quote_picks(db, company, picks, previous.get("catalogParts", {}),
+                                      assembly_option=assembly.approved)
+    selected = installation_picks(assembly, parts(groups))
+    same = unchanged and requested == {k: p["perUnit"] for k, p in existing.items()}
+    default = original if same else assembly.check(selected)
+    settings = ae_sales.engineering_settings(default, prior, fixing, assembly.options, assembly.spec)
+    if not hinges and "hingePlan" in default:
+        plan = default["hingePlan"]
+        hinges = dict(hingeTop=plan["top"], hingeBottom=plan["bottom"], sides=plan["sides"])
+    sheet = assembly.check(selected, project_parts=loose, fixing_settings=settings,
+                           lock_rules=locks, hinge_settings=hinges, mount_policy=policy)
+    # The price library is not an input to the CAD payload. Keep the original
+    # quote picks and charge an added option once, never a follower or stock part.
+    if confirmed_at:
+        fields["catalogParts"] = {k: [dict(p, assemblyScope=assembly.scope) for p in group]
+                                  for k, group in groups.items()}
+    current = assembly.snapshot(sheet, selected, confirmed_at)
+    if same:
+        need(_identity(current["standard"]) == _identity(previous["salesAssembly"]["standard"]),
+             "技术装配与已确认标配不一致，请重新核对。", 409)
+        current = previous["salesAssembly"]
+    fields["salesAssembly"] = current
+    return sheet, fields
 
 
 def resolve(db, company, fields, raw, saved):

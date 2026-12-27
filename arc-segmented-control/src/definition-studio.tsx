@@ -2,14 +2,17 @@ import {useState,useEffect,useRef} from "react";
 import {ArrowLeft,ArrowRight,Box,Check,ChevronRight,CircleDot,Copy,Cylinder,FileUp,FlipVertical2,Focus,Layers,MoveUpRight,RotateCw,ScanLine,Settings2,Upload} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
-import {modelKinds,materialRequest,loadPrices,assetUrl,priceLabels,type ModelKind,type PriceRecord} from "./price-library-api";
+import {modelKinds,materialRequest,loadPrices,assetUrl,priceLabels,PriceRequestError,type ModelKind,type PriceRecord} from "./price-library-api";
 import {type Model,type Size,type Rule,type Spec,presets,round,dimensions,dimLabels,flip} from "./fitting-layout";
 import {surfaces,templates,solveMount,type Datum,type Surface,mountingFace,cabinetProfile} from "./datum-layout";
 import {mm,geometry,solid,readModelFile,adopt,ends,contact,centerRule,type Geometry} from "./definition-mesh";
 import {DefinitionStage} from "./definition-stage";
+import {modelName,type ModelMatch} from "./model-audit";
+import {trialPartPreview} from "./trial-part-preview";
 import "./definition-studio.css";
 
 type Props={kind:ModelKind; item?:PriceRecord; close:()=>void; saved:(s:string)=>void};
+type ModelCheck={modelConflicts:ModelMatch[];modelTicket?:string};
 const models=Object.keys(presets) as Model[];
 const blank:Datum={mode:"fixed",surface:"door",pin:[0,0,0],normal:[0,0,1],offset:0,pitch:0,twist:0,diameter:18,bore:18.5,depth:8};
 const icons={fixed:Layers,through:ScanLine,axis:CircleDot,pair:MoveUpRight};
@@ -59,7 +62,8 @@ function similarParts(items:PriceRecord[],code:string,name:string,spec:string){
     ||title&&key(p.name)===title&&(!size||key(p.specification).includes(size)||size.includes(key(p.specification))));
 }
 export function DefinitionStudio({item,kind,close,saved}:Props){
-  const clone=!!item&&(item.selectable===false||item.measure!=="piece"||!!item.meshUrl&&!item.customModel&&!(item.fitting?.revision&&item.fitting.template==="panel"));
+  const clone=!!item&&(item.selectable===false||item.measure!=="piece"||item.previewKind==="jk"||
+    item.previewKind==="gd60"||!!item.meshUrl&&!item.customModel&&!(item.fitting?.revision&&item.fitting.template==="panel"));
   const original=clone?undefined:item,fit=item?.fitting,source=fit?.datum;
   const [step,go]=useState(0),[g,setG]=useState<Geometry>(),[format,setFormat]=useState(item?.modelFormat??"json"),[replace,setReplace]=useState(false);
   const input=useRef<HTMLInputElement>(null),pane=useRef<HTMLElement>(null);
@@ -77,6 +81,9 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
   const catalog=inventory.filter(m=>m.fitting?.datum&&m.fitting.bounds);
   const similar=!original?similarParts(inventory,code,name,specification):[];
   const [dirty,mark]=useState(false),[confirm,ask]=useState(false),[fileName,fileLabel]=useState(""),[scale,scaleBy]=useState(1);
+  const [check,report]=useState<ModelCheck>({modelConflicts:[]});
+  const [shared,acknowledge]=useState(false);
+  const needsCheck=!!check.modelConflicts.length&&!shared;
   const abort=useRef(new AbortController());
   const spec=specs[model],r=rules[model],pair=d.mode==="pair",door=d.surface==="door",multiple=cabinetProfile(spec).leaves>1;
   const current=point==="end"&&pair&&d.end?d.end:d.pin;
@@ -99,7 +106,14 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
       if(!signal.aborted)options(lists.flatMap(l=>l.items));
     }).catch(()=>{if(!signal.aborted)say("未能载入模板及查重资料，仍可手动定义。");});
     if(item?.meshUrl)fetch(assetUrl(item.meshUrl),{signal}).then(res=>{if(!res.ok)throw Error("原版网格不可用，请重新导入。");return res.json();})
-      .then(data=>{if(!signal.aborted){const mesh=geometry(data.parts);setG(mesh);if(!source)set({...blank,...contact(mesh)});size(mesh.size);}})
+      .then(async data=>{
+        if(signal.aborted)return;
+        const mesh=geometry((clone?trialPartPreview(data,item):data).parts);
+        const audit=clone&&!placeholder(format)?await compare(mesh,signal):undefined;
+        if(signal.aborted)return;
+        if(audit)report(audit);
+        setG(mesh);if(!source)set({...blank,...contact(mesh)});size(mesh.size);
+      })
       .catch(e=>{if(!signal.aborted)warn(escapeError(e));}).finally(()=>{if(!signal.aborted)busy("");});
     return ()=>controller.abort();
   },[]);
@@ -110,7 +124,14 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
     if(point==="end"&&pair&&d.to)set({...d,to:{...d.to,...p}});
     else apply({...rules,[model]:{...r,...p}});
   }
-  function attach(next:Geometry,type:string){
+  async function compare(next:Geometry, signal:AbortSignal, modelTicket?:string){
+    return materialRequest<ModelCheck>("model-convert",{
+      id:original?.id,geometry:{vertices:next.vertices,triangles:next.triangles},format,modelTicket
+    },signal);
+  }
+  function attach(next:Geometry,type:string,audit?:ModelCheck){
+    report({modelConflicts:audit?.modelConflicts??[],modelTicket:audit?.modelTicket});
+    acknowledge(false);
     touch();setReplace(true);setFormat(type);setG(next);size(next.size);choose("pin");scaleBy(1);
     if(g){
       set(adopt(d,g.bounds,next));
@@ -123,9 +144,21 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
     const type=file.name.split(".").pop()!.toLowerCase();
     busy("转换三维模型…");warn("");
     try{
-      const data=await materialRequest<Geometry>("model-convert",{format:type,file:await readModelFile(file)},abort.current.signal);
-      attach(data,type);fileLabel(file.name);
+      const data=await materialRequest<Geometry&ModelCheck>("model-convert",{id:original?.id,format:type,file:await readModelFile(file)},abort.current.signal);
+      attach(data,type,data);fileLabel(file.name);
+      if(data.modelConflicts?.length)pane.current?.scrollTo(0,0);
       if(!name)setName(file.name.replace(/\.[^.]+$/,"").slice(0,80));
+    }catch(e){warn(escapeError(e));}finally{busy("");}
+  }
+  async function rescale(next:number){
+    if(!g||loading)return;
+    const result=geometry([{vertices:g.vertices.map(p=>p.map(v=>mm(v*next/scale))),triangles:g.triangles}]);
+    if(Math.min(...result.size)<.001){warn("缩放后厚度不足，请重新选择单位。");return;}
+    busy("核对模型…");warn("");
+    try{
+      const audit=await compare(result,abort.current.signal);
+      attach(result,format,audit);scaleBy(next);
+      if(audit.modelConflicts.length)pane.current?.scrollTo(0,0);
     }catch(e){warn(escapeError(e));}finally{busy("");}
   }
   function useShape(type:string,dims:Size=shape){
@@ -170,6 +203,7 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
   }
   async function submit(){
     if(loading||!g)return;
+    if(needsCheck){pane.current?.scrollTo(0,0);return;}
     if(!name.trim()||!code.trim()){go(0);warn("请填写物料名称和独立图号。");return;}
     if(!targets.length){warn("请至少选择一种适用柜型。");return;}
     busy("保存装配定义…");warn("");
@@ -178,11 +212,22 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
         ...(original?{id:original.id,version:original.version,revision:original.fitting?.revision??0,priceRevision:original.revision}:{}),
         kind:stock,code,name,specification:specification.trim()||g.size.map(show).join(" × ")+" mm",
         ...(!original||replace?{geometry:{vertices:g.vertices,triangles:g.triangles},format}:{}),
+        modelTicket:check.modelTicket,confirmedModelIds:shared?check.modelConflicts.map(row=>row.id):undefined,
         datum:d,rules:Object.fromEntries(targets.map(m=>[m,rules[m]]))
       });
       window.dispatchEvent(new Event("nodo-materials-changed"));
       saved(res.name+" · 模型 V"+res.version+" · 装配规则 V"+res.revision+(original?" · 价格已保留":" · 待定价"));
-    }catch(e){warn(escapeError(e));}finally{busy("");}
+    }catch(e){
+      warn(escapeError(e));
+      if(e instanceof PriceRequestError&&e.status===409&&e.message.includes("共用模型")){
+        acknowledge(false);
+        try{
+          const next=await compare(g,abort.current.signal,check.modelTicket);
+          report({...next,modelTicket:next.modelTicket??check.modelTicket});
+          pane.current?.scrollTo(0,0);
+        }catch(error){warn(escapeError(error));}
+      }
+    }finally{busy("");}
   }
   function leave(){if(loading)return;if(dirty&&!confirm){ask(true);return;}close();}
   const pinTabs=pair&&<div className="df-tabs">{(["pin","end"] as const).map((k,i)=><button key={k} aria-pressed={point===k} onClick={()=>choose(k)}>{i?"B 终点":"A 起点"}</button>)}</div>;
@@ -210,6 +255,11 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
           {loading&&<div className="df-busy" role="status"><progress/>{loading}</div>}
         </section>
         <aside className="df-pane" ref={pane}>
+          {!!check.modelConflicts.length&&<div className="df-info df-conflict">
+            <strong role="status">与 {check.modelConflicts.length} 个型号共用模型</strong>
+            <div>{check.modelConflicts.map(row=><small key={row.id}>{modelName(row)}</small>)}</div>
+            <label><input type="checkbox" checked={shared} onChange={e=>acknowledge(e.target.checked)}/>已核对型号，确认共用</label>
+          </div>}
           {step===0&&<>
             <h3><Box/>物料档案</h3>
             {clone&&<small>保留原件的专用联动与价格，使用新图号另存。</small>}
@@ -232,12 +282,8 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
             <button className="df-upload" disabled={!!loading} onClick={()=>input.current?.click()}><Upload/>{g?"更换模型":"导入文件"}</button>
             {fileName&&<small>{fileName}</small>}
             {!g&&<small>支持 24 MB 内的文件。SLDPRT 需带显示网格。</small>}
-            {g&&!placeholder(format)&&replace&&<label>原文件单位<select value={scale} onChange={e=>{
-              const next=Number(e.target.value);
-              const result=geometry([{vertices:g.vertices.map(p=>p.map(v=>mm(v*next/scale))),triangles:g.triangles}]);
-              if(Math.min(...result.size)<.001){warn("缩放后厚度不足，请重新选择单位。");return;}
-              attach(result,format);scaleBy(next);
-            }}><option value={1}>毫米 mm</option><option value={10}>厘米 cm</option><option value={25.4}>英寸 in</option><option value={1000}>米 m</option></select></label>}
+            {g&&!placeholder(format)&&replace&&<label>原文件单位<select value={scale} disabled={!!loading} onChange={e=>void rescale(Number(e.target.value))}>
+              <option value={1}>毫米 mm</option><option value={10}>厘米 cm</option><option value={25.4}>英寸 in</option><option value={1000}>米 m</option></select></label>}
             <div className="df-row">{(["block","cylinder"] as const).map((type,i)=><button key={type} disabled={!!loading} aria-pressed={format===type} onClick={()=>useShape(type)}>
               {i?<Cylinder/>:<Box/>}{i?"圆柱占位":"方块占位"}</button>)}</div>
             {placeholder(format)&&<>
@@ -323,10 +369,10 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
         </aside>
         <footer>
           {confirm?<><span>还有未保存的修改</span><Button variant="secondary" onClick={()=>ask(false)}>继续编辑</Button><Button onClick={close}>放弃修改</Button></>:<>
-            <span role={problem||warning&&step>0?"alert":"status"}>{problem||(step>0&&warning?"待核 · "+warning:hint||(
+            <span role={problem||warning&&step>0?"alert":"status"}>{problem||(needsCheck?"请核对共用型号，或更换模型。":step>0&&warning?"待核 · "+warning:hint||(
               step===2?(pair?lengthInfo:surfaces[d.surface]+" · 仅试装，不加工"):step===1?"基准坐标使用 mm":original?"原价与历史工程保留":"新增物料单独定价"))}</span>
             {step>0&&<Button variant="secondary" disabled={!!loading} onClick={()=>navigate(step-1)}><ArrowLeft size={15}/>上一步</Button>}
-            <Button disabled={!g||!!loading} onClick={()=>step===2?submit():navigate(step+1)}>{step===2?<><Check size={16}/>{warning?"保存为待核":"保存定义"}</>:<>{steps[step+1]}<ArrowRight size={16}/></>}</Button>
+            <Button disabled={!g||!!loading||step===2&&needsCheck} onClick={()=>step===2?submit():navigate(step+1)}>{step===2?<><Check size={16}/>{warning?"保存为待核":"保存定义"}</>:<>{steps[step+1]}<ArrowRight size={16}/></>}</Button>
           </>}
         </footer>
       </div>

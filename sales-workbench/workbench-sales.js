@@ -363,7 +363,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   recordLine.before(previewBackLink);
   const outputBar = recordPage.querySelector("#sales-output-bar");
   const outputGenerate = recordPage.querySelector("#sales-output-generate");
-  const outputTechnicalCosting = recordPage.querySelector("#sales-output-technical-costing");
   const outputPreviousReview = recordPage.querySelector("#sales-output-previous-review");
   const outputCheckFreight = recordPage.querySelector("#sales-output-check-freight");
   const outputPrintQuote = recordPage.querySelector("#sales-output-print-quote");
@@ -979,13 +978,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       }],
       total: amount ?? undefined, formatAmount,
     });
-    const disposeCoefficients = window.WorkbenchArcScope.mountQuoteCoefficients(
-      element.querySelector("[data-workspace-coefficients]"), quoteKey, initialSelection.finish
-    );
     disposeRecord = () => {
       productEntry?.dispose();
       disposeConfig?.();
-      disposeCoefficients();
       details.dispose();
     };
     disposeDrawing = mountWorkspaceDrawings(element, quote, addProduct, canAdd, openSavedQuote);
@@ -1549,10 +1544,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const followupLabel = outputQuote?.customerOutcome === "lost" || version?.customerHold ? "恢复跟进" : "报价跟进";
     outputFollowup.textContent = followupLabel;
     outputFollowup.disabled = locked || !quoteFlowControls?.followup;
-    outputTechnicalCosting.hidden = Boolean(version || outputQuote?.selection?.review?.status === "approval");
-    outputTechnicalCosting.disabled = !writable || !selectionControls?.technicalCosting || busy;
-    outputTechnicalCosting.title = selectionControls?.technicalCostingReason
-      || (outputTechnicalCosting.disabled ? "请先添加并保存报价产品。" : "按当前报价提交需要技术核算的信息");
     outputFollowup.parentElement.title = !version ? "报价审核通过后可跟进"
       : !writable ? "仅报价负责人可跟进" : order ? "本版已转为销售订单" : version.contractId ? "本版已有合同"
       : followupLabel === "恢复跟进" ? "恢复本报价的跟进"
@@ -1655,7 +1646,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     void quoteDetails.showHistory(ledgerQuoteId(outputQuote));
   });
   outputFollowup.addEventListener("click", () => quoteFlowControls?.followup?.());
-  outputTechnicalCosting.addEventListener("click", () => selectionControls?.technicalCosting?.());
   outputContract.addEventListener("click", () => quoteFlowControls?.contract?.());
   outputOrder.addEventListener("click", () => {
     const order = linkedSalesOrder(outputQuote);

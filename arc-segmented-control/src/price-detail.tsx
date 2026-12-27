@@ -24,7 +24,7 @@ export function PriceModelDetail({ item, cover, viewportRef, traveling, children
   const thumbnail = item.image2x || item.imageUrl;
   const poster = cover || (thumbnail ? assetUrl(thumbnail) : undefined);
   return <div className="price-detail-columns">
-    <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={viewportRef} poster={poster} traveling={traveling} />
+    <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={viewportRef} poster={poster} traveling={traveling} inspect />
     <section className="price-detail-info" aria-label="型号与报价">{children}</section>
   </div>;
 }

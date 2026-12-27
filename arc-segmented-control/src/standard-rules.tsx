@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Copy, History, Plus, Trash2, X } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
-import { loadPrices, materialRequest, type MaterialCatalog, type PriceRecord } from "./price-library-api";
+import { loadAssemblyPrices, loadPrices, materialRequest, modelKinds, type MaterialCatalog, type PriceRecord } from "./price-library-api";
 import { cabinetName, inZone } from "./material-zone";
 import { notifyLibrary } from "./material-pricing";
 import { axes, captions, configuration, describeRule, errorText, methods, modes, operators, options,
@@ -36,17 +36,19 @@ export function StandardBadge({item,info,scope,open}: BadgeProps & { open?: ()=>
     <span className="std-tag" data-mode={mode} title={title}>{content}</span>;
 }
 
-export function useParts(enabled=true) {
+export function useParts(enabled=true,assembly=false,installed:string[]=[]) {
   const [items, setItems] = useState<PriceRecord[]>([]);
   const [error, setError] = useState("");
+  const ids=JSON.stringify(installed);
   useEffect(()=>{
     if(!enabled)return;
     const source = new AbortController();
-    Promise.all([loadPrices("accessory",undefined,source.signal),loadPrices("auxiliary",undefined,source.signal)])
-      .then(groups=>setItems(groups.flatMap(group=>group.items.filter(i=>i.selectable))))
+    setError("");
+    Promise.all(modelKinds.map(kind=>assembly?loadAssemblyPrices(kind,source.signal,JSON.parse(ids)):loadPrices(kind,undefined,source.signal)))
+      .then(groups=>{if(!source.signal.aborted)setItems(groups.flatMap(group=>group.items.filter(i=>i.selectable)));})
       .catch(e=>{if(!source.signal.aborted)setError(errorText(e));});
     return ()=>source.abort();
-  },[enabled]);
+  },[enabled,assembly,ids]);
   return {items,error};
 }
 

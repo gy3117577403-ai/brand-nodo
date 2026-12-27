@@ -311,7 +311,7 @@ export function ControlEditor({device,spec:input,source,records,assembly,sheet,r
                 <label className="panels-toggle"><input type="checkbox" checked={!!applied} disabled={item==="lift"&&!applied&&!canLift}
                   onChange={e=>toggle(item,index,e.target.checked)}/>安装{title}</label>
                 {item==="lift"&&!applied&&!canLift&&<small className="panels-note">{liftReason}</small>}
-                {applied&&<small className="panels-note">{item==="stop"?leaf.stopR1?"2519.000 · 固定孔位、锁止配合待核":refs.stop?"2519.000 图纸模型 · 上座试装":"限位器示意":
+                {applied&&<small className="panels-note">{item==="stop"?leaf.stopR1?"2519.000 · 固定孔位、锁止配合待核":refs.originalStop||refs.stop?"2519.000 图纸模型 · 上座试装":"限位器示意":
                   item==="sensor"?[refs.sensor?"开关原模型":"开关示意",leaf.fit&&leaf.fit!=="jp"?bracketName(leaf):refs.bracket?"JP 图纸支架":"支架示意"].join(" · "):
                   item==="lift"?leaf.liftR1&&lift?"TS015 · "+lift.review.join("、")+"待核":"提升座与滚轮试装 · 不开孔":light.original&&refs.lamp?"原长灯模型 · 灯夹试装":"灯具示意 · 灯夹试装"}</small>}
                 {applied&&item==="stop"&&leaf.stopR1&&<>

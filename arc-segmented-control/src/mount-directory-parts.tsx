@@ -6,6 +6,7 @@ import Button from "./arc/button/button";
 import {Badge} from "./arc/badge/badge";
 import Tooltip from "./arc/tooltip/tooltip";
 import {ModelViewer} from "./price-model-viewer";
+import {catalogCover,inspectionMesh,missingPreview} from "./catalog-preview";
 import {hands,handName} from "./assembly-evidence";
 
 import {assetUrl,type PriceRecord} from "./price-library-api";
@@ -54,6 +55,8 @@ function readCover(blob:Blob){
   });
 }
 async function poster(item:PriceRecord,signal:AbortSignal,broken:boolean,large:boolean){
+  const cover=catalogCover(item);
+  if(!broken&&cover)return cover;
   const source=large&&item.image2x?item.image2x:item.imageUrl;
   if(!broken&&source){
     try{
@@ -65,7 +68,8 @@ async function poster(item:PriceRecord,signal:AbortSignal,broken:boolean,large:b
   return item.meshUrl?project(item,signal):"";
 }
 async function project(p:PriceRecord,signal:AbortSignal){
-  const mesh=await readCabinetMesh(p.meshUrl!,signal);
+  const raw=await readCabinetMesh(p.meshUrl!,signal);
+  const mesh=inspectionMesh(raw,p);
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
   const faces:{points:number[][];z:number;light:number}[]=[];
   for(const part of mesh.parts){
@@ -148,7 +152,7 @@ export function Thumbnail({item,preview}:{item:PriceRecord;preview:()=>void}){
   const title=partTitle(item);
   return <Tooltip side="right" content={<div className="md-zoom">
     {url?<img src={url} alt={title}/>:<BoxSelect/>}
-    <strong>{title}</strong><span>{item.meshUrl?item.code:item.modelStatus==="restricted"?"当前岗位仅查看封面":"暂无三维模型"}</span>
+    <strong>{title}</strong><span>{item.meshUrl?item.code:item.modelStatus==="restricted"?"当前岗位仅查看封面":missingPreview(item)||"暂无三维模型"}</span>
   </div>}>
     <button type="button" ref={ref} className="md-thumb" aria-label={"预览 "+title}
       aria-disabled={!item.meshUrl} onClick={()=>{if(item.meshUrl)preview();}}>
@@ -163,7 +167,7 @@ export function Preview({item,close}:{item?:PriceRecord;close:()=>void}){
     <DialogContent className="arc-workbench-theme mr-sub md-preview" title={item?partTitle(item):"零件预览"} closeLabel="关闭零件预览"
       onOpenAutoFocus={()=>{origin.current=(document.activeElement as HTMLElement)?.closest(".md-item")?.querySelector(".md-name")??null;}}
       onCloseAutoFocus={e=>{if(origin.current?.isConnected){e.preventDefault();origin.current.focus({preventScroll:true});}}}>
-      {item&&<><ModelViewer item={item}/>
+      {item&&<><ModelViewer key={item.id} item={item} inspect/>
         <p>{[item.kind==="accessory"?"自制件":"采购件",item.code,item.specification].filter(Boolean).join("　·　")}</p></>}
     </DialogContent>
   </Dialog>;

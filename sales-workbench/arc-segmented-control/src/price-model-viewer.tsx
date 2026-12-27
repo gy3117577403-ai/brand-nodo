@@ -45,6 +45,8 @@ function loadViewer(): Promise<AEViewer> {
 
 export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
   item: PriceRecord;
+  // The shared library handles interactive sizing. Quote selection stays read-only.
+  inspect?: boolean;
   viewportRef?: Ref<HTMLDivElement>;
   poster?: string;
   traveling?: boolean;

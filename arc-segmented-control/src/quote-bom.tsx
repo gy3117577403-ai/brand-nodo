@@ -71,7 +71,7 @@ export function QuoteBom({quote,line,fields:f,edit,disabled,locked,unsaved,confi
     finally{setPending(false);}
   }
   const roots=sheet?.rows.filter(r=>!r.depth)??[];
-  const optional=roots.filter(r=>!r.standard).map(r=>({id:r.id,version:r.modelVersion??null,name:r.name,perUnit:r.perUnit}));
+  const optional=roots.filter(r=>!r.standard).map(r=>({id:r.id,code:r.code,version:r.modelVersion??null,name:r.name,perUnit:r.perUnit}));
   const adjusted=Object.keys(sheet?.edits??{}).length;
   const review=line.engineering;
   const waiting=review&&review.state!=="done";

@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 from ae_delivery import build_bill, attach_measurements
+from ae_delivery_cad import reference_placements
 from ae_delivery_excel import costing, exports, mass_values, workbook
 import engineering_drawings as drawings
 
@@ -41,6 +42,20 @@ def cells(data):
 
 
 class DeliveryTest(unittest.TestCase):
+    def test_only_marked_side_filters_stay_on_body_in_open_door_projection(self):
+        vent = dict(face="right", model=2, kit="pair")
+        config = dict(vents=[vent, dict(vent, filterRow="top"), dict(vent, face="left", filterRow="bottom")])
+        objects = [dict(tag=tag, solid=dict(vertices=[[1, 2, 3]])) for tag in ("v0", "v1", "v2", "v1", "b0")]
+        for mirror, top, bottom in [(True, "左上", "右下"), (False, "右上", "左下")]:
+            rows = list(reference_placements(objects, dict(config=config, mirror=mirror)))
+            self.assertEqual([r["id"] for r in rows], ["aux/v0", "aux/v1", "aux/v2", "aux/b0"])
+            self.assertEqual(len(rows[1]["solids"]), 2)
+            for r, label in zip(rows[1:3], (top, bottom)):
+                self.assertEqual((r["item"], r["face"], r["side"]), ("@reference", "body", label+" 9803+1238（示意）"))
+            for r in (rows[0], rows[3]):
+                self.assertNotIn("face", r)
+                self.assertEqual(r["id"], "aux/"+r["side"])
+
     def test_empty_mass_cells_and_old_preview_results(self):
         for source in ("装配模型估算", "模型估算 · 图纸待核", "缺实重", None):
             row = dict(massSource=source, unitKg=.2, cabinetKg=.4, totalKg=1.2, massPending="待核")

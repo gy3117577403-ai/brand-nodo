@@ -5,13 +5,14 @@ import {assetUrl,materialRequest,type PriceRecord} from "./price-library-api";
 import {CabinetBar,Switch,Value} from "./fitting-controls";
 import {FittingStage} from "./fitting-stage";
 import {useAssemblyMeshes} from "./fitting-data";
-import {presets,trialId,type Mount,type Spec} from "./fitting-layout";
+import {archivedModel,trialId,type Mount,type Spec} from "./fitting-layout";
 import {mm} from "./ae-linkage";
 import {defaultFixing,type Fixing} from "./fixing-layout";
 import {planAssembly} from "./assembly-layout";
 import {checkDoorClearance} from "./lock-clearance";
 import {cross,crossAvailable,crossCodes,crossMount,crossName,crossSettings,crossShape,depthCentre,
-  moveCrossbar,newCrossPosition,planCrossbars,type CrossEntry,type CrossMode,type CrossPosition} from "./crossbar-layout";
+  moveCrossbar,newCrossPosition,panelPosition,panelRows,planCrossbars,resizeCrossRows,seatBrackets,
+  type CrossEntry,type CrossMode,type CrossPosition} from "./crossbar-layout";
 import type {Sheet} from "./bom-data";
 import "./inner-door.css";
 import "./crossbar.css";
@@ -25,8 +26,7 @@ const views:[CrossMode,string][]=[["cabinet","整柜"],["front","正看"],["side
 const title="1U 面板与支架";
 
 export function CrossbarStudio(props:Props){
-  const [spec,setSpec]=useState<Spec>(()=>props.sheet?props.initial:
-    {...presets[props.initial.model],hinge:props.initial.hinge,frameGauge:1.5});
+  const [spec,setSpec]=useState<Spec>(()=>props.sheet?props.initial:{...props.initial,frameGauge:1.5});
   const [source,setSource]=useState(props.sheet);
   const [error,fail]=useState("");
   const [attempt,retry]=useState(0);
@@ -64,20 +64,33 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   const [open,outer]=useState(true);
   const [error,fail]=useState(""),[note,say]=useState(""),[busy,pending]=useState(false);
   const editable=!sheet||!!apply,choose=editable&&!positionOnly;
-  const catalog=useMemo(()=>records.filter(m=>crossAvailable(m,spec)),[records,spec]);
+  const catalog=useMemo(()=>records.filter(m=>crossAvailable(m,spec)).map(m=>{
+    const row=sheet?.rows.find(r=>!r.depth&&r.id===m.id);
+    return row&&row.modelVersion!==m.version?archivedModel(m,row.modelVersion,row.fitting)??m:m;
+  }),[records,spec,sheet]);
   const material=(code:string)=>catalog.find(m=>m.code===code);
+  const drawing=material(cross.panel)?.version===cross.panelLayout.version;
+  const bracketDrawing=material(cross.bracket)?.version===cross.bracketLayout.version;
+  const edition=(code:string)=>code===cross.bracket&&bracketDrawing?cross.bracketLayout.version:undefined;
   const [state,update]=useState<State>(()=>{
-    const entries:CrossEntry[]=[];
+    let entries:CrossEntry[]=[];
     if(sheet){
-      for(const p of previous?.parts??[])entries.push({id:trialId(p.item,p.index),code:p.code,position:p.position});
+      for(const p of previous?.parts??[])entries.push({id:trialId(p.item,p.index),code:p.code,position:p.position,
+        modelVersion:p.modelVersion??edition(p.code),automatic:(drawing||!!edition(p.code))&&!base.crossbars?.[p.code]?.length});
     }else{
       const codes=(start?[start.code]:crossCodes).filter(material);
       for(const [i,code] of codes.entries()){
         const saved=base.crossbars?.[code];
+        if(drawing&&code===cross.panel){
+          entries.push(...panelRows(spec,saved?.length||undefined,saved));
+          continue;
+        }
         const lift=codes.length===1?0:(.5-i)*cross.spacing;
         const slots=saved?.length?saved:[{lift,offset:0}];
-        for(const position of slots)entries.push({id:crypto.randomUUID(),code,position});
+        for(const position of slots)entries.push({id:crypto.randomUUID(),code,modelVersion:edition(code),position,
+          automatic:(drawing||!!edition(code))&&!saved?.length});
       }
+      if(drawing||bracketDrawing)entries=seatBrackets(spec,entries);
     }
     return {entries,active:entries.find(e=>e.id===current?.id)?.id??entries[0]?.id??""};
   });
@@ -93,7 +106,8 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   },[active,entries.length]);
   const history=useRef<State[]>([]),dragging=useRef(false);
   const [baseline,reset]=useState(entries);
-  const dirty=JSON.stringify(baseline)!==JSON.stringify(entries);
+  const dirty=JSON.stringify(baseline,["code","position","lift","offset","support"])!==
+    JSON.stringify(entries,["code","position","lift","offset","support"]);
   const settings=crossSettings(entries,base.crossbars,sheet?undefined:baseline);
   const changed=crossCodes.filter(code=>settings[code]!==base.crossbars?.[code]);
   const refreshing=!sheet&&(source.spec.width!==spec.width||source.spec.height!==spec.height||
@@ -116,7 +130,7 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
   const loadError=Object.values(errors)[0];
   const selected=parts.find(m=>m.id===active);
   const part=plan.parts.find(p=>p.item===active);
-  const shape=part&&crossShape(part.code);
+  const shape=part&&crossShape(part.code,part.modelVersion);
   const other=part?.code===cross.panel?cross.bracket:cross.panel;
   const {top,bottom,front,rear}=plan.limits,mid=depthCentre(plan.limits);
   const problem=selected?.issue?selected:parts.find(m=>m.issue);
@@ -143,23 +157,34 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
     if(prior){update(prior);fail("");say("");if(!prior.entries.length)view("cabinet");}
   }
   function shift(id:string,position:CrossPosition,hint="",drag=false){
-    commit(entries.map(e=>e.id===id?{...e,position}:e),id,hint,drag);
+    commit(entries.map(e=>e.id===id?{...e,position,automatic:false}:e),id,hint,drag);
   }
   function move(m:Mount,lift:number,offset:number,snap:boolean){
     const p=plan.parts.find(p=>p.item===m.id);
     if(!p)return;
-    const next=moveCrossbar(p,plan,spec,lift,offset,snap);
+    const next=moveCrossbar(p,plan,spec,lift,offset,snap,m.material.version);
     shift(m.id,next.position,next.hint,true);
   }
   const count=(code:string)=>entries.filter(e=>e.code===code).length;
   function add(code:string,copy=false){
     if(!choose||!material(code))return;
     if(count(code)>=cross.limit){fail("同款每台最多 12 件");return;}
-    const origin=(copy?part?.position:base.crossbars?.[code]?.[count(code)])??{lift:0,offset:0};
-    const position=newCrossPosition(spec,plan,code,origin,copy);
-    if(!position){fail("没有空排，请调整已有排高或加大柜高");return;}
-    const id=crypto.randomUUID();
-    commit([...entries,{id,code,position}],id);
+    const modelVersion=edition(code);
+    if(modelVersion&&!copy){
+      const id=crypto.randomUUID(),saved=settings[code]?.[count(code)];
+      const row={id,code,modelVersion,position:saved??{lift:0,offset:0},automatic:!saved};
+      commit(seatBrackets(spec,[...entries,row]),id);
+    }else if(drawing&&code===cross.panel&&!copy&&!count(code)){
+      const rows=panelRows(spec,undefined,base.crossbars?.[code]);
+      commit(seatBrackets(spec,[...entries,...rows]),rows[0].id);
+    }else{
+      const origin=(copy?part?.position:base.crossbars?.[code]?.[count(code)])??
+        (drawing&&code===cross.panel?panelPosition(spec,count(code)):{lift:0,offset:0});
+      const position=newCrossPosition(spec,plan,code,origin,copy,modelVersion);
+      if(!position){fail("没有空排，请调整已有排高或加大柜高");return;}
+      const id=crypto.randomUUID();
+      commit([...entries,{id,code,modelVersion,position}],id);
+    }
     outer(true);
     if(mode==="points")view("front");
   }
@@ -167,10 +192,11 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
     if(!choose||!part||!material(other))return;
     if(count(other)>=cross.limit){fail("同款每台最多 12 件");return;}
     if(!window.confirm("将这一排换为"+crossName(other)+"？四个安装点保持原位。"+(sheet?"清单将按新物料核价。":"")))return;
-    commit(entries.map(e=>e.id===active?{...e,code:other}:e),active,"已换型 · 安装点保持原位");
+    commit(entries.map(e=>e.id===active?{...e,code:other,modelVersion:edition(other),automatic:false}:
+      e.code===part.code?{...e,automatic:false}:e),active,"已换型 · 安装点保持原位");
   }
   function remove(){
-    const next=entries.filter(e=>e.id!==active);
+    const next=entries.filter(e=>e.id!==active).map(e=>e.code===part?.code?{...e,automatic:false}:e);
     commit(next,next[0]?.id??"","已移除，可撤销");
   }
   async function save(){
@@ -199,6 +225,14 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
         <section className="fit-main" inert={busy}>
           <CabinetBar spec={spec} update={sheet?undefined:s=>{
             if(s.model!==spec.model&&!leave())return;
+            if((drawing||bracketDrawing)&&s.model===spec.model&&(s.height!==spec.height||s.depth!==spec.depth)){
+              const resize=(state:State):State=>{
+                const rows=resizeCrossRows(state.entries,spec,s);
+                return {entries:rows,active:rows.some(e=>e.id===state.active)?state.active:rows[0]?.id??""};
+              };
+              update(resize(state));reset(resizeCrossRows(baseline,spec,s));
+              history.current=history.current.map(resize);
+            }
             setSpec(s);say("");fail("");
           }}/>
           <div className="fit-work" onPointerDownCapture={()=>{dragging.current=false;}} onKeyDownCapture={()=>{dragging.current=false;}}>
@@ -218,7 +252,7 @@ function Editor({source,spec,setSpec,records,close,start,sheet,apply,positionOnl
         </section>
         <aside className="fit-side">
           <div className="fit-controls" inert={busy}>
-            <div className="inner-head"><strong>{choose?"加一排":"柜内横装"}</strong>
+            <div className="inner-head"><strong>{choose?"添加横装件":"柜内横装"}</strong>
               {editable&&<button type="button" disabled={!history.current.length} onClick={undo}><Undo2/>撤销</button>}</div>
             {choose&&<div className="cross-add">{crossCodes.map(code=>{
               const m=material(code),name=crossName(code);

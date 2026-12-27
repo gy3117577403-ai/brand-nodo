@@ -112,6 +112,7 @@ export type QuoteOutputEdit = { unitPriceCents?: number; note?: string; componen
 export type QuoteOutputSettings = {
   revision: number;
   orderNature?: "INTERNAL" | "EXTERNAL";
+  projectFreightCents?: number;
   freightCents?: number;
   productFreightCents?: Record<string, number>;
   productDiscountFactors?: Record<string, number>;
@@ -273,6 +274,7 @@ export const generateRevisionQuoteSheet = (id: string, round: number, lines: Sel
   });
 export type QuotePricingSettings = {
   revision: number;
+  projectFreightCents?: number;
   productFreightCents?: Record<string, number>;
   seriesDiscountFactors?: Record<string, number>;
   replaceLegacyFreight?: boolean;
@@ -321,8 +323,8 @@ export interface NewQuoteProduct {
   cabinetSource?: { key: string; revision: number; fields?: Specs };
 }
 export type ProductAction = { key: string } & (
-  | { action: "rename"; name: string }
   | { action: "copy"; fields: Specs }
+  | { action: "rename"; name: string }
   | { action: "delete" }
   | { action: "move"; index: number }
 );

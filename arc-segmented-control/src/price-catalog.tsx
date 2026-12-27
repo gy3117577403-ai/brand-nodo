@@ -60,6 +60,8 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
     busy: !current,
     configured: current?.configured,
     canMaintain: current?.canMaintain,
+    canMaintainFaces: current?.canMaintainFaces,
+    costLibrary: current?.costLibrary,
     canManage: current?.canManage,
     canInspect: current?.canInspect,
     materialCatalog: current?.materialCatalog,
@@ -70,7 +72,14 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
     refresh: () => refresh((value) => value + 1),
     store: (item: PriceRecord) => setData((prev) => prev && {
       ...prev, configured: true, items: prev.items.some((row) => row.id === item.id)
-        ? prev.items.map((row) => row.id === item.id ? item : row)
+        ? prev.items.map((row) => {
+          if (row.id !== item.id) return row;
+          // The edit response only contains the main record. A changed identity must
+          // be rebound by the server before its old formula or rates can be displayed.
+          return row.code === item.code && row.name === item.name && row.material === item.material &&
+            row.unit === item.unit && row.specification === item.specification && row.version === item.version
+            ? { ...row, ...item, salesPrice: item.salesPrice } : item;
+        })
         : [...prev.items, item],
     }),
     remove: (id: string) => setData((prev) => prev && {
@@ -81,6 +90,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
 
 export type CatalogProps = {
   kind: PriceKind;
+  supplies?: boolean;
   data: ReturnType<typeof usePriceCatalog>;
   cabinetPicker?: { selectedId?: string };
   onOpen: (item: PriceRecord, order: string[], element: HTMLElement) => void;

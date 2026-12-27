@@ -156,7 +156,7 @@ export function CabinetParts({ structure,lifter, stay, joint, foam, brace, strip
 
   if (!structure && !lifter && !stay && !joint && !foam && !brace && !plate && !bottom && !editing && !items.length && !standard.length && !compatibility.error) return null;
 
-  return <section className={structure?"engineering-card ae-options":"engineering-card eng-assembly"} aria-label={structure?"结构选配":undefined} aria-labelledby={structure?undefined:"eng-assembly-title"}>
+  return <section className={structure?"engineering-card ae-options":"engineering-card eng-assembly"} aria-label={structure?"补充选配":undefined} aria-labelledby={structure?undefined:"eng-assembly-title"}>
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
     {structure?<StructureOptions {...structure} key={structure.project} source={pickerProject}
       items={items} standard={standard} extras={[lifter,stay,plate,strip,foam,brace,bottom]} disabled={disabled}

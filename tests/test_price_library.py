@@ -42,6 +42,73 @@ class PriceCatalogTest(unittest.TestCase):
     def selected(self, revision=1, qty=2):
         return {"accessory": [dict(id="accessory-rate-1", revision=revision, perUnit=qty, price="0.01")]}
 
+    def test_sales_price_is_independent_of_cost_and_hidden_in_picking(self):
+        for kind in ("auxiliary", "accessory"):
+            key = kind + "-rate-1"
+            row = prices.find(self.db, "nodo", key)
+            spec = json.loads(row["metadata"])["specification"]
+            def read(role="admin", **kwargs):
+                data = prices.directory(self.db, "nodo", kind, role, self.root, None, office=True, **kwargs)
+                return next(record for record in data["items"] if record["id"] == key)
+            self.assertIsNone(read().get("salesPrice"))
+            change = dict(price=row["price"], revision=row["revision"], basis=row["basis"], note="测试来源",
+                          details=dict(specification=spec, salesPrice="46.78"))
+            saved = prices.update_price(self.db, "nodo", key, change)
+            self.assertEqual(read()["salesPrice"], "46.7800")
+            self.assertEqual(saved["price"], row["price"])
+            self.assertNotIn("salesPrice", read("engineering"))
+            self.assertNotIn("salesPrice", read(picking={"series": "AE"}))
+            change["revision"] = saved["revision"]
+            change["details"]["salesPrice"] = "-1"
+            with self.assertRaises(Problem):
+                prices.update_price(self.db, "nodo", key, change)
+            change["details"]["salesPrice"] = ""
+            prices.update_price(self.db, "nodo", key, change)
+            self.assertIsNone(read().get("salesPrice"))
+
+    def test_cost_rule_requires_exact_identity_and_visible_costs(self):
+        def catalog(kind="accessory", role="admin", **kwargs):
+            return prices.directory(self.db, "nodo", kind, role, self.root, None, office=True, **kwargs)
+
+        item = catalog()["items"][0]
+        identity = [item.get(k) for k in ("code", "name", "specification", "unit", "material")]
+        binding = dict(identity=identity, selection=dict(rule=1))
+        payload = dict(bindings={item["id"]: binding}, rules=[dict(id=1)])
+        self.db.execute("INSERT INTO material_cost_library VALUES(?,?)", ("nodo", json.dumps(payload)))
+        result = catalog()
+        self.assertEqual(result["items"][0]["costRule"], binding["selection"])
+        self.assertNotIn("bindings", result["costLibrary"])
+        for restricted in (catalog("auxiliary"), catalog(role="engineering"),
+                           catalog(picking={"series": "AE"}), catalog(quote="Q", line="L")):
+            self.assertNotIn("costLibrary", restricted)
+            self.assertFalse(any("costRule" in row for row in restricted["items"]))
+        identity[2] = "不同规格"
+        self.db.execute("UPDATE material_cost_library SET payload=?", (json.dumps(payload),))
+        self.assertNotIn("costRule", catalog()["items"][0])
+
+    def test_first_category_is_scoped_and_preserves_price(self):
+        for kind in ("accessory", "auxiliary"):
+            key = kind + "-rate-1"
+            original = dict(prices.find(self.db, "nodo", key))
+            meta = json.loads(original["metadata"])
+            identity = [meta.get(field) for field in ("code", "name", "specification", "unit", "material")]
+            self.db.execute("INSERT INTO material_first_categories VALUES(?,?,?,?)",
+                            ("nodo", key, json.dumps(identity), "测试分类"))
+
+            def get(role, **options):
+                result = prices.directory(self.db, "nodo", kind, role, self.root, None, office=True, **options)
+                return next(item for item in result["items"] if item["id"] == key)
+
+            item = get("admin")
+            self.assertEqual(item["firstCategory"], "测试分类")
+            self.assertEqual(get("engineering")["firstCategory"], "测试分类")
+            self.assertNotIn("firstCategory", get("admin", picking={"series": "AE"}))
+            self.assertEqual(item["price"], original["price"])
+            self.assertEqual(item["basis"], original["basis"])
+            self.assertEqual(dict(prices.find(self.db, "nodo", key)), original)
+            self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.unit','新单位') WHERE id=?", (key,))
+            self.assertNotIn("firstCategory", get("admin"))
+
     def test_model_category_labels_do_not_rewrite_price_records(self):
         for kind, old, current in (("accessory", "附件", "自制件"), ("accessory", "其他附件", "其他自制件"),
                                    ("auxiliary", "辅料", "采购件"), ("auxiliary", "外购件", "采购件"),

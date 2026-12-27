@@ -73,8 +73,9 @@ module.exports=async ({page,src,open,click,panel,close,shot})=>{
   console.log("PASS one quote across two versions, linked sales order, actual amount and navigation");
   await begin();
   const count=(await directory()).length;
+  assert.equal(await input.getAttribute("placeholder"),"选择客户或输入新客户名称");
   await input.fill("上海");
-  await quick.getByRole("option",{name:/上海云岫工装组00/}).waitFor();
+  await quick.getByRole("option",{name:"上海云岫工装组00",exact:true}).waitFor();
   assert.equal(await quick.locator("[role=option]").count(),9);
   assert(await quick.getByRole("button",{name:"创建草稿"}).isDisabled());
   await input.press("ArrowDown");await shot("quote-customer-search");
@@ -93,8 +94,8 @@ module.exports=async ({page,src,open,click,panel,close,shot})=>{
   console.log("PASS fuzzy name and token search, default contact, keyboard selection and cancellation");
   await begin();
   await input.fill("00-X-0001");
-  await quick.getByRole("option",{name:/上海云岫工装组01/}).click();
-  await quick.getByText("客户编码 00-X-0001",{exact:true}).waitFor();
+  await quick.getByRole("option",{name:"上海云岫工装组01",exact:true}).click();
+  assert.equal(await input.inputValue(),"上海云岫工装组01");
   await click("创建草稿",quick);
   await page.locator("#sales-record:visible").waitFor();
   await edit.waitFor({state:"hidden"});

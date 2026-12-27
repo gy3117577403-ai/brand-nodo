@@ -10,7 +10,7 @@ import {seedChoice,preferredPlate,preferredFace} from "./cabinet-choice-default"
 import {plateId} from "./cabinet-plate";
 import {stripId} from "./door-strip";
 import {BraceScene,BracePanel,positionError} from "./cabinet-brace-panel";
-import {asDefault,braceId,type BraceEdit} from "./cabinet-brace";
+import {asDefault,braceId,selectedBrace,type BraceEdit} from "./cabinet-brace";
 import {bottomPart,isBottomId} from "./cabinet-entry-standard";
 import {Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {ArrowLeft, ArrowRight, Box, Check, Focus, Minus, Plus, RotateCcw, X} from "lucide-react";
@@ -94,7 +94,9 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
   const qty=stayPoints?.length??liftPoints?.length??activeRows?.flat().length??Number(units);
   const quantityIssue=activeRows||liftPoints||stayPoints?"":(!/^\d+$/.test(units)||qty<min||qty>max||qty%step!==0)?
     (min===max?"此型号每台限 "+max+" 件。":"请输入 "+min+"–"+max+" 的"+(step===2?"偶数":"整数")+"用量。"):"";
-  const braceError=selected?.brace&&positionError(braceEdit?.position,+draft.dimensions.height,2*selected.brace.rule.minMargin);
+  const braceCode=selected?.brace&&selectedBrace(selected.brace,braceEdit);
+  const braceError=selected?.brace&&positionError(braceEdit?.position??selected.brace.position,
+    +draft.dimensions.height,2*selected.brace.rule.minMargin,braceCode);
   const validBrace=braceError?undefined:braceEdit;
   const previousDirection=draft.parts.some(p=>wallCodes.includes(p.code))?draft.fixingSettings?.wallDirection:undefined;
   const wallDirection=selected?.wall?(wallEdit??previousDirection??"vertical"):undefined;
@@ -116,7 +118,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
   const fitted=showRules&&!space&&!directionChanged&&(current?.roofMode==="fitted"||(post||!!current?.bottom||!!current?.wall||!!current?.lift)&&!!current?.installed);
   const compare=showRules&&current?.roofMode==="compare";
   const sameStrip=!!selected?.strip&&(selected.installed?JSON.stringify(activeRows)===JSON.stringify(selected.strip.rows):!qty);
-  const sameBrace=!!selected?.brace?.manual&&!braceEdit?.restore&&(!braceEdit||
+  const sameBrace=!!selected?.brace?.manual&&!!selected.installed&&braceCode===selected.brace.variant&&!braceEdit?.restore&&(!braceEdit||
     (braceEdit.position.inset===selected.brace.position.inset&&braceEdit.position.seam===selected.brace.position.seam&&braceEdit.position.end===selected.brace.position.end));
   const sameFoam=!!selected?.foam?.manual&&!restoreFoam;
   const sameStay=!!stayPoints&&stayPoints.length===installedStays.length&&stayPoints.every(id=>installedStays.includes(id));

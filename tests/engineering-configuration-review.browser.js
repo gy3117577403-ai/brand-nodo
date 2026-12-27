@@ -73,6 +73,9 @@ async page => {
     const original = initial.task.originalFileId;
     const lineId = quote.lines[0].key;
     await engineer.goto(route.href);
+    await button(basics, "基础规格").waitFor();
+    assert(await button(basics, "基础规格").getAttribute("aria-pressed") === "false", "首次进入时收起基础规格");
+    await button(basics, "基础规格").click();
     await basics.getByText("AE-202 · 双开门", { exact: true }).waitFor();
     await canvas.waitFor();
     assert((await basics.getByRole("definition").allTextContents()).join("/") === "1000/700/300",

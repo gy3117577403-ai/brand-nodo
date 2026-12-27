@@ -104,12 +104,12 @@ export function progressField(items: PriceRecord[], current: Map<string, Progres
     }) };
 }
 
-export function MaterialProgress({ item, info, full = false }: {
-  item: PriceRecord; info?: MaterialCatalog; full?: boolean;
+export function MaterialProgress({ item, info, full = false, status }: {
+  item: PriceRecord; info?: MaterialCatalog; full?: boolean; status?: Progress[];
 }) {
   const zone = useContext(Zone);
   if (!zone || !info) return null;
-  const states = progress(item, info, zone.scope);
+  const states = status ?? progress(item, info, zone.scope);
   if (!states.length) return null;
   return <span className="zone-status" title={states.join("、")} aria-label={states.join("、")}>
     {states.slice(0, full ? undefined : 1).map(state => {

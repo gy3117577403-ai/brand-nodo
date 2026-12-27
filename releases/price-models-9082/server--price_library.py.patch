@@ -1,0 +1,17 @@
+--- a/server/price_library.py
++++ b/server/price_library.py
+@@ -10,0 +11 @@
++import catalog_corrections
+@@ -211 +212,11 @@
+-    asset = meta.pop("asset")
++    # Corrections are presentation only. Neither the original drawing metadata
++    # nor the price, fitting revision or stock selection is rewritten here.
++    meta.pop("modelSource", None)
++    meta.pop("previewKind", None)
++    label = catalog_corrections.preview_kind(row["id"], meta)
++    asset = catalog_corrections.resolve(row["id"], meta, root)
++    meta.pop("asset")
++    if label:
++        meta["previewKind"] = label
++    if label == "gd60":
++        scope = "&".join(filter(None, (scope, "preview=" + catalog_corrections.GD60)))

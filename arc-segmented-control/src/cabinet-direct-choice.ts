@@ -8,13 +8,15 @@ import {presetLift,setStayEnd} from "./control-layout";
 import {defaultFixing,type Fixing} from "./fixing-layout";
 import {rails} from "./interior-layout";
 import {preferredFace,seedChoice} from "./cabinet-choice-default";
-import {liftIds} from "./purchase-selection";
+import {liftIds,lockVariantPatch} from "./purchase-selection";
+import type {LockOption} from "./assembly-locks";
 import {railSettings} from "./cabinet-rail-panel";
 import {plateId} from "./cabinet-plate";
 import {foamId} from "./cabinet-foam";
 import {isBottomId} from "./cabinet-entry-standard";
 import {initialUnits,selectionLimits,type CabinetEntry,type PickProject} from "./cabinet-selection";
 import {changeControl} from "./cabinet-controls";
+import {changeFilter,type FilterAction} from "./cabinet-filters";
 import {useCabinetCheck,type Change,type TestInput} from "./cabinet-selection-check";
 import {previewAssembly} from "./engineering-api";
 import {errorText} from "./standard-config";
@@ -53,7 +55,7 @@ function assemble(source:PickProject,sheet:Sheet,entry:CabinetEntry,records:Pric
   const previous=draft.parts.find(q=>q.id===replaceId);
   const seed=seedChoice(entry,draft,sheet);
   const qty=entry.lifter?liftIds(draft,seed.liftSide).length:seed.stayPoints?.length??entry.strip?.rows.flat().length??
-    Math.min(max,Math.max(min,previous?.perUnit??initialUnits(p,draft)));
+    Math.min(max,Math.max(min,initialUnits(p,draft,previous?.perUnit)));
   const postDraft=rails[p.code]||entry.preference?.kind==="face"?
     preferredFace(railSettings(p.code,qty,draft,sheet),entry,draft):seed.postDraft;
   return {entry,source,records,baseline,previous:sheet,qty,replaceId,...seed,postDraft};
@@ -101,5 +103,25 @@ export function useDirectChoice(source:DirectSource|undefined,sheet:Sheet|undefi
       else report({draft,message:entry?.reason||"装配信息已变化，请重新选择。"});
     }catch(err){report({draft,message:errorText(err)});}
   }
-  return {toggle,busy:current?.id,message:issue&&issue.draft===source?.draft?issue.message:"",clear:()=>report(undefined)};
+  function changeLock(variant:LockOption){
+    if(!source||!sheet?.structurePlan||!records||operation||disabled)return;
+    report(undefined);
+    try{
+      const patch=lockVariantPatch(source.draft,sheet,variant);
+      if(patch)run({id:"outer-lock",sheet,source,patch});
+      else report({draft:source.draft,message:"锁型已变化，请重新选择。"});
+    }catch(err){report({draft:source.draft,message:errorText(err)});}
+  }
+  function setFilter(action:FilterAction){
+    if(!source||operation||disabled)return;
+    const {draft}=source;
+    report(undefined);
+    const {patch,error}=changeFilter(draft,action,sheet);
+    if(error){report({draft,message:error});return;}
+    if(!patch.fixingSettings)return;
+    // A removal must still work after a resize has made the current fit invalid.
+    if(action.type==="disable"||action.type==="remove")source.apply(patch);
+    else if(sheet)run({id:"filter-9803",sheet,source,patch});
+  }
+  return {toggle,changeLock,setFilter,busy:current?.id,message:issue&&issue.draft===source?.draft?issue.message:"",clear:()=>report(undefined)};
 }

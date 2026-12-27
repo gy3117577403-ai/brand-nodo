@@ -18,7 +18,9 @@ const {advance,goalPose,closed,defaultMotion}=await import("../arc-segmented-con
 const {createClearance,checkDoorClearance,envelopeDepth}=await import("../arc-segmented-control/src/lock-clearance.ts");
 const {drive}=await import("../arc-segmented-control/src/lock-rig.ts");
 const {playback}=await import("../arc-segmented-control/src/lock-playback.ts");
-const {defaultFixing,adjustPoint,dragFixing,liveStation,wallCodes,plateCode}=await import("../arc-segmented-control/src/fixing-layout.ts");
+const {defaultFixing,adjustPoint,dragFixing,liveStation,wallCodes,plateCode,resizePanels}=await import("../arc-segmented-control/src/fixing-layout.ts");
+const {initialUnits}=await import("../arc-segmented-control/src/cabinet-selection.ts");
+const {catalogMeasure}=await import("../arc-segmented-control/src/assembly-physical.ts");
 const {fixingPlate}=await import("../arc-segmented-control/src/fixing-geometry.ts");
 const {outfitCodes}=await import("../arc-segmented-control/src/outfit-layout.ts");
 const {outfitPlate,positionOutfit}=await import("../arc-segmented-control/src/outfit-geometry.ts");
@@ -108,16 +110,16 @@ test("Lock picker matches AE family, door hand, cabinet range and material witho
   const stainless={...small,targets:["AE-101"],id:"inox",modelCode:"JN-MS813-STAINLESS"};
   const catalog=[zinc,plastic,stainless];
   const list=(s,items=catalog)=>lockOptions(sheet([],{material:"steel",...s}),items).map(o=>o.value);
-  const trial=["MS705","MS713-C","MS830","stock","none"];
-  assert.deepEqual(list(spec),["MS813","MS813-pair",...trial]);
-  assert.deepEqual(list(double),["MS813-pair","MS821",...trial]);
-  assert.deepEqual(list({...double,material:"stainless"}),trial);
-  assert.deepEqual(list({...spec,material:"stainless"}),["MS813","MS813-pair",...trial]);
+  const actions=["stock","none"];
+  assert.deepEqual(list(spec),["MS813","MS813-pair",...actions]);
+  assert.deepEqual(list(double),["MS813-pair","MS821",...actions]);
+  assert.deepEqual(list({...double,material:"stainless"}),actions);
+  assert.deepEqual(list({...spec,material:"stainless"}),["MS813","MS813-pair",...actions]);
   assert.deepEqual(list({...spec,model:"other"}),[]);
   const rules={...zinc.fitting.rules,"AE-101:left":{...initialRule("lock"),maxHeight:800}};
   const restricted={...zinc,fitting:{...zinc.fitting,rules}};
   assert.equal(list({...spec,hinge:"left"},[restricted])[0],"MS813");
-  assert.deepEqual(list({...spec,height:801,hinge:"left"},[restricted]),trial);
+  assert.deepEqual(list({...spec,height:801,hinge:"left"},[restricted]),actions);
   assert.equal(list({...spec,height:801},[restricted])[0],"MS813");
 });
 test("Lock picker excludes duplicates, reference models, inactive rules and mismatched article identities",()=>{
@@ -133,18 +135,18 @@ test("Lock picker excludes duplicates, reference models, inactive rules and mism
 });
 test("Lock picker searches only eligible options and keeps a long directory bounded",()=>{
   const choices=lockOptions(sheet([],{material:"steel"}),[{...small,name:"小方锁",targets:["AE"]}]);
-  const find=(q,f="all")=>lockDirectory(choices,q,f).rows.map(v=>v.value);
+  const find=q=>lockDirectory(choices,q).map(v=>v.value);
   assert.deepEqual(find("小方锁 双锁"),["MS813-pair"]);
-  assert.deepEqual(find(small.code,"catalog"),["MS813","MS813-pair"]);
-  assert.deepEqual(find("ms713c","drawing"),["MS713-C"]);
+  assert.deepEqual(find(small.code),["MS813","MS813-pair"]);
+  assert.deepEqual(find("ms713c"),[]);
   assert.deepEqual(find("ms821"),[]);
-  assert.deepEqual(lockDirectory(choices,"","all").counts,{all:5,catalog:2,drawing:3});
+  assert.deepEqual(find(""),["MS813","MS813-pair"]);
   const sample=Array.from({length:1000},(_,i)=>({...choices[0],label:"样例"+i,value:String(i)}));
-  const {rows}=lockDirectory(sample,"样例","catalog");
+  const rows=lockDirectory(sample,"样例");
   const {indices}=lockWindow(rows.length,0,320,true,999);
   assert.ok(indices.length<20);
   assert.equal(rows[indices.at(-1)].value,"999");
-  assert.equal(lockDirectory(sample,"样例999","all").rows.length,1);
+  assert.equal(lockDirectory(sample,"样例999").length,1);
 });
 test("Lock picker reads the effective BOM for stock, double, drawing and no-lock previews",()=>{
   assert.equal(installedLock(sheet([[small,1,1],[big]])).kind,"MS821");
@@ -846,6 +848,56 @@ test("A custom MS821 rod only blocks the matching leaf of an AE-202",()=>{
 });
 
 const bars=bar.crossCodes.map(code=>({...make(code,code),targets:["AE-101","AE-202"]}));
+test("1U V2 · 柜高只联动图纸版的默认数量，手调、旧版本和独立支架不联动",()=>{
+  const [old,bracket]=bars,panel={...old,version:2};
+  const draft={model:spec.model,dimensions:{height:"800"},parts:[]};
+  assert.equal(initialUnits(panel,draft),4);
+  assert.equal(initialUnits(panel,draft,2),4);
+  assert.equal(initialUnits(panel,{...draft,dimensions:{height:"1000"},model:"AE-202"}),5);
+  assert.equal(initialUnits(panel,{...draft,dimensions:{height:"900"}}),1);
+  assert.equal(initialUnits(old,draft),1);
+  assert.equal(initialUnits(bracket,draft),1);
+  const parts=[{...panel,perUnit:4},{...bracket,perUnit:4}];
+  const tall=resizePanels(parts,spec.model,"800","1000");
+  assert.deepEqual(tall.map(p=>p.perUnit),[5,4]);
+  assert.deepEqual(resizePanels(tall,spec.model,1000,800),parts);
+  assert.equal(resizePanels(parts,spec.model,800,900),parts);
+  assert.equal(resizePanels(parts,spec.model,800,1000,{crossbars:{[panel.code]:[{lift:160,offset:0}]}}),parts);
+  for(const item of [{...old,perUnit:4},{...panel,perUnit:3}]){
+    assert.equal(initialUnits(panel,{...draft,parts:[item]}),item.perUnit);
+    assert.equal(resizePanels([item],spec.model,800,1000)[0],item);
+  }
+});
+test("1U V2 · 横装画布、BOM 和模型按同一安装面排布，V1 仍使用归档模型",()=>{
+  const [old,bracket]=bars,panel={...old,version:2,modelHistory:[old]};
+  const tall={...spec,height:1000,depth:200};
+  assert.ok(bar.crossAvailable(panel,spec));
+  assert.ok(!bar.crossModel({...panel,version:3})&&!bar.crossModel({...bracket,version:3}));
+  assert.deepEqual(catalogMeasure({...panel,modelVersion:2},[]),{material:"冷轧板",gauge:"2 mm"});
+  const rows=bar.panelRows(spec);
+  assert.deepEqual(bar.planCrossbars(spec,rows).parts.map(p=>p.centre),[700,550,400,250].map(z=>[300,175,z]));
+  const next=bar.resizeCrossRows(rows,spec,tall);
+  const seats=bar.planCrossbars(tall,next);
+  assert.deepEqual(seats.parts.map(p=>p.centre),[900,750,600,450,300].map(z=>[300,125,z]));
+  assert.deepEqual(seats.parts[0].points,[[62,125,887.5],[62,125,912.5],[538,125,887.5],[538,125,912.5]]);
+  assert.deepEqual(bar.crossSettings(next),{});
+  const doc=sheet([[panel,5]],tall);
+  doc.fixingPlan={crossbars:bar.planCrossbars(tall,next.map(e=>({...e,id:panel.id}))),stations:[],settings:defaultFixing};
+  const model=planAssembly(doc,[panel]);
+  assert.equal(model.mounts.length,5);
+  assert.ok(model.mounts.every(m=>m.hardware==="crossbar"&&!m.issue));
+  assert.deepEqual(bar.crossSteps(doc,[panel],rows).map(s=>[s.type,s.qty]),[["quantity",4]]);
+  const legacy=sheet([[old]]);
+  legacy.fixingPlan={crossbars:bar.planCrossbars(spec,[barRow(old)]),stations:[],settings:defaultFixing};
+  assert.equal(planAssembly(legacy,[panel]).mounts[0].material.version,1);
+  const custom=bar.panelRows(spec,4,[{lift:250,offset:15,support:32}]);
+  assert.equal(bar.resizeCrossRows(custom,spec,tall),custom);
+  assert.equal(bar.crossSettings(custom)[old.code][0].support,32);
+  const free={...barRow(bracket),automatic:true};
+  const mix=bar.seatBrackets(spec,[free,...rows]);
+  assert.deepEqual(bar.planCrossbars(spec,mix).issues,[]);
+  assert.deepEqual(bar.seatBrackets(spec,[barRow(bracket),...rows])[0].position,{lift:0,offset:0});
+});
 test("Crossbar slot centres match their ear plane and the raw folded parts keep their size",()=>{
   for(const material of bars){
     const panel=material.code===bar.cross.panel;
@@ -884,6 +936,72 @@ test("Changing cabinets disposes each front and side guide",()=>{
   assert.equal(released,12);
 });
 const barRow=(m,lift=0,offset=0)=>({id:m.id,code:m.code,position:{lift,offset}});
+test("凹凸支架 V2 · 单双门首件距底125、距背75，独立选配及额外排避让",()=>{
+  const bracket={...bars[1],version:2},free={...barRow(bracket),modelVersion:2,automatic:true};
+  assert.ok(bar.crossAvailable(bracket,spec));
+  assert.ok(!bar.crossModel({...bracket,modelCode:"other"}));
+  assert.deepEqual(catalogMeasure({...bracket,modelVersion:2},[]),{material:"冷轧板",gauge:"1.5 mm"});
+  for(const [model,width] of [["AE-101",600],["AE-202",1000]]){
+    const s={...spec,model,width},tall={...s,height:1000,depth:200};
+    const draft={model,dimensions:{height:"800"},parts:[]};
+    assert.equal(initialUnits(bracket,draft,4),1);
+    assert.equal(initialUnits(bracket,{...draft,parts:[{...bracket,perUnit:3}]}),3);
+    assert.deepEqual(bar.seatBrackets(s,[]),[]);
+    const rows=bar.seatBrackets(s,[free]);
+    assert.deepEqual(bar.planCrossbars(s,rows).parts.map(p=>p.centre),[[width/2,175,125]]);
+    assert.deepEqual(bar.crossSettings(rows),{});
+    const next=bar.resizeCrossRows(rows,s,tall);
+    assert.deepEqual(bar.planCrossbars(tall,next).parts.map(p=>p.centre),[[width/2,125,125]]);
+    const other={...tall,height:900};
+    const old=bar.resizeCrossRows(next,tall,other);
+    assert.deepEqual(bar.planCrossbars(other,old).parts[0].centre,[width/2,97.5,450]);
+    assert.deepEqual(bar.resizeCrossRows(old,other,s),rows);
+    const manual={...free,automatic:false,position:{lift:-180,offset:12,support:32}};
+    assert.equal(bar.resizeCrossRows([manual],s,tall)[0],manual);
+    assert.deepEqual(bar.crossSettings([manual]),{[bracket.code]:[manual.position]});
+    for(const box of [s,tall]){
+      const panels=bar.panelRows(box),pair=[free,{...free,id:"second"}];
+      const mixed=bar.seatBrackets(box,[...pair,...panels]);
+      const plan=bar.planCrossbars(box,mixed);
+      assert.deepEqual(plan.issues,[]);
+      assert.deepEqual(plan.parts[0].centre,[width/2,box.depth-75,125]);
+      assert.equal(plan.parts[1].centre[1],box.depth-75);
+      assert.ok(Math.abs(plan.parts[1].centre[2]-125)>=69);
+      assert.deepEqual(mixed.slice(2),panels);
+      assert.deepEqual(bar.seatBrackets(box,[...panels,...pair]).slice(-2),mixed.slice(0,2));
+    }
+  }
+});
+test("凹凸支架 V2 · 安装耳和网格实装朝柜后，限位、槽心与 V1 存档分开",()=>{
+  const legacy=bars[1],bracket={...legacy,version:2,modelHistory:[legacy]};
+  const box={...spec,height:1000,depth:200};
+  const rows=bar.seatBrackets(box,[{...barRow(bracket),modelVersion:2,automatic:true}]);
+  const plan=bar.planCrossbars(box,rows),part=plan.parts[0];
+  assert.deepEqual(part.bounds,[51,123.5,90.5,549,170,159.5]);
+  assert.deepEqual(part.size,[498,69,46.5]);
+  assert.equal(bar.moveCrossbar(part,plan,box,0,200,false).position.offset,30);
+  assert.equal(bar.moveCrossbar(part,plan,box,0,-200,false).position.offset,-73.5);
+  assert.match(bar.planCrossbars(box,[{...rows[0],position:{lift:0,offset:31}}]).issues[0],/进深/);
+  const doc=sheet([[bracket]],box);
+  doc.fixingPlan={crossbars:plan,stations:[],settings:defaultFixing};
+  const mounted=planAssembly(doc,[bracket]);
+  assert.deepEqual(mounted.checks,[]);
+  assert.equal(mounted.mounts.length,1);
+  const mount=mounted.mounts[0];
+  const mesh=accessory({parts:[{vertices:[[0,0,0],[498,0,1.5],[0,69,46.5]],triangles:[[0,1,2]]}]},mount);
+  locate(mesh,mount,box,false);
+  const world=(x,y,z)=>mesh.children[0].localToWorld(mesh.position.clone().set(x,y,z)).toArray().map(n=>Math.round(n*100)/100);
+  assert.deepEqual(world(0,0,0),[51,123.5,90.5]);
+  assert.deepEqual(world(498,69,46.5),[549,170,159.5]);
+  for(const [i,[x,y]] of [[11,22],[11,47],[487,22],[487,47]].entries())assert.deepEqual(world(x,y,1.5),part.points[i]);
+  disposeTree(mesh);
+  assert.deepEqual(bar.crossSteps(doc,[bracket],[]).map(s=>[s.type,s.qty]),[["remove",0]]);
+  const saved=sheet([[legacy]],box);
+  saved.fixingPlan={...doc.fixingPlan,crossbars:bar.planCrossbars(box,[barRow(legacy)])};
+  const prior=planAssembly(saved,[bracket]).mounts[0];
+  assert.equal(prior.material.version,1);
+  assert.deepEqual(prior.crossbar.bounds,[51,51,465.5,549,97.5,534.5]);
+});
 test("Changing SKU preserves all four slot centres, while height and depth follow cabinet size",()=>{
   for(const s of [spec,double]){
     const one=bars.map(m=>bar.planCrossbars(s,[barRow(m,75,20)]).parts[0]);

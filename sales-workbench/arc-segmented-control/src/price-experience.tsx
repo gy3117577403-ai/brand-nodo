@@ -1,15 +1,13 @@
 import { useState } from "react";
 import { Search } from "lucide-react";
 import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
-import { QuoteHistory, type QuoteHistoryProps } from "./home-quote-followup";
 import experience from "./price-experience-data.json";
 import { experienceSeries } from "./price-experience-series";
 
 const experienceRows = experience.rows.map((row) => ({
   ...row,
+  // JA 和 JE 的原始序号有重叠，行标识仍使用来源系列。
   id: `${row.series}:${row.serial}`,
-  sourceSeries: row.series,
   series: experienceSeries(row.series),
   model: row.model ?? "",
 }));
@@ -28,8 +26,7 @@ const rawPriceFormat = new Intl.NumberFormat("zh-CN", {
   maximumFractionDigits: 8,
 });
 const columns: DataColumn<ExperienceRow>[] = [
-  { key: "series", label: "产品系列", render: (_, row) =>
-    row.series === row.sourceSeries ? row.series : `${row.series} · ${row.sourceSeries}` },
+  { key: "series", label: "产品系列" },
   { key: "serial", label: "序号", numeric: true },
   { key: "model", label: "型号", render: (_, row) => row.model || "—" },
   { key: "width", label: "宽度（mm）", numeric: true },
@@ -46,26 +43,22 @@ const columns: DataColumn<ExperienceRow>[] = [
   },
 ];
 
-export function QuotePriceLibrary({ history }: { history: QuoteHistoryProps }) {
-  const [active, setActive] = useState("experience");
+export function QuotePriceLibrary() {
   const [series, setSeries] = useState("");
   const [material, setMaterial] = useState("");
   const [search, setSearch] = useState("");
-  const terms = search.normalize("NFKC").toUpperCase().split(/[\s×X*\/]+/).filter(Boolean);
+  const terms = search.normalize("NFKC").split(/[\s×x*\/]+/i).filter(Boolean).map(experienceSeries);
   const rows = experienceRows.filter((row) => {
-    const searchable = [row.series, row.sourceSeries, row.model, row.material, row.width, row.height, row.depth].join(" ");
+    const searchable = [row.series, row.model, row.material, row.width, row.height, row.depth].join(" ");
     return (!series || row.series === series)
       && (!material || row.material.split("/").includes(material))
       && terms.every((term) => searchable.includes(term));
   });
 
-  return <Tabs value={active} onValueChange={setActive} className="price-quote-tabs">
+  return <section className="price-experience" aria-label="经验报价">
     <div className="price-quote-bar">
-      <TabsList aria-label="面价来源" variant="workbench">
-        <TabsTrigger value="experience">经验报价</TabsTrigger>
-        <TabsTrigger value="history">历史报价</TabsTrigger>
-      </TabsList>
-      {active === "experience" && <div className="price-toolbar price-experience-toolbar" role="group" aria-label="经验报价筛选">
+      <h2>经验报价</h2>
+      <div className="price-toolbar price-experience-toolbar" role="group" aria-label="经验报价筛选">
         <div className="price-sort">
           <select aria-label="产品系列" value={series} onChange={(event) => setSeries(event.target.value)}>
             <option value="">全部系列</option>
@@ -82,29 +75,19 @@ export function QuotePriceLibrary({ history }: { history: QuoteHistoryProps }) {
           <Search size={17} aria-hidden="true" />
           <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="搜索系列、型号、材质或规格" placeholder="如 600 × 800 × 210" />
         </label>
-      </div>}
+      </div>
     </div>
-    <TabsContent value="experience">
-      <section className="price-experience" aria-label="经验报价">
-        <div className="price-experience-table">
-          <SortableDataTable
-            rows={rows}
-            columns={columns}
-            rowKey={(row) => row.id}
-            caption="柜体面价明细"
-            emptyMessage={experienceRows.length ? "没有符合条件的柜体面价" : "经验面价数据未接入"}
-          />
-        </div>
-        <div className="price-experience-footer">
-          {experience.source && <span>来源：{experience.source}</span>}
-          <span role="status">{rows.length} 条柜体面价</span>
-        </div>
-      </section>
-    </TabsContent>
-    <TabsContent value="history">
-      <section className="queue-panel" aria-label="历史报价查询">
-        <QuoteHistory {...history} />
-      </section>
-    </TabsContent>
-  </Tabs>;
+    <div className="price-experience-table">
+      <SortableDataTable
+        rows={rows}
+        columns={columns}
+        rowKey={(row) => row.id}
+        caption="柜体面价明细"
+        emptyMessage={experienceRows.length ? "没有符合条件的柜体面价" : "经验面价数据未接入"}
+      />
+    </div>
+    <div className="price-experience-footer">
+      <span role="status">{rows.length} 条柜体面价</span>
+    </div>
+  </section>;
 }

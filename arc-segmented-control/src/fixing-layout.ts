@@ -52,7 +52,47 @@ export function trialFixings():Fixing{
   return out;
 }
 
-export function initialCount(code:string,model?:string) {
+const {panel,panelLayout,bracket,bracketLayout}=profile.crossbars;
+const panelCounts:Readonly<Record<number,number>>=panelLayout.counts;
+type Height=string|number;
+type PanelItem={code:string;version:number|null;perUnit:number};
+export function panelCount(model:string|undefined,height?:Height){
+  return model==="AE-101"||model==="AE-202"?panelCounts[Number(height)]:undefined;
+}
+
+// Match the saved quantity to the old drawing before resizing. A custom row
+// layout or a different quantity belongs to the project, including on reload.
+export function resizePanels<T extends PanelItem>(parts:T[],model:string,from:Height,to:Height,fixing?:Fixing):T[]{
+  const old=panelCount(model,from),qty=panelCount(model,to);
+  if(!old||!qty||old===qty||fixing?.crossbars?.[panel]?.length)return parts;
+  const auto=(p:T)=>p.code===panel&&p.version===panelLayout.version&&p.perUnit===old;
+  return parts.some(auto)?parts.map(p=>auto(p)?{...p,perUnit:qty}:p):parts;
+}
+
+// Preview and commit the same immutable patch. A failed check or an undo
+// still has the prior cabinet's positions. Each SKU owns its own settings.
+export function syncCrossRemoval(d:CabinetDraft,patch:Partial<CabinetDraft>):Partial<CabinetDraft>{
+  const fixing=patch.fixingSettings??d.fixingSettings;
+  const parts=patch.parts;
+  if(!parts||!fixing?.crossbars)return patch;
+  const crossbars={...fixing.crossbars};
+  let changed=false;
+  for(const [code,version] of [[panel,panelLayout.version],[bracket,bracketLayout.version]] as const){
+    if(crossbars[code]&&!parts.some(p=>p.code===code)&&d.parts.some(p=>p.code===code&&p.version===version)){
+      delete crossbars[code];
+      changed=true;
+    }
+  }
+  if(!changed)return patch;
+  const next:Fixing={...fixing,crossbars};
+  if(!Object.keys(crossbars).length)delete next.crossbars;
+  return {...patch,fixingSettings:next};
+}
+
+export function initialCount(code:string,model?:string,height?:Height,version?:number|null,previous?:number) {
+  if(code===panel&&version===panelLayout.version)return panelCount(model,height)??previous??1;
+  if(code===bracket&&version===bracketLayout.version&&(model==="AE-101"||model==="AE-202"))return 1;
+  if(previous!==undefined)return previous;
   if(model==="AE-101"&&code===eyeCode)return 2;
   return (model==="AE-101"||model==="AE-202")&&wallCodes.includes(code)?4:1;
 }

@@ -1,0 +1,188 @@
+.price-modal.pctrial-dialog {
+  --price-model-height: clamp(200px, 33dvh, 325px);
+  --control-height-md: 36px;
+  --control-height-sm: 32px;
+  --space-6: 16px;
+  --foreground: var(--text);
+  --text-secondary: var(--secondary);
+  --surface-muted: var(--controls);
+  --text-sm: 14px;
+  width: min(1080px, calc(100vw - 32px));
+  max-height: calc(100dvh - 28px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.price-modal.pctrial-dialog:not(:has(.pctrial-preview)) { width: min(725px, calc(100vw - 32px)); }
+.pctrial-dialog > :first-child {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: 12px;
+  background: var(--raised);
+}
+.pctrial-dialog :is(button, input):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.pctrial-dialog :is(input, button) { scroll-margin-block: 76px 12px; }
+.pctrial-popup[role="listbox"] { min-width: min(190px, calc(100vw - 32px)); }
+.pctrial-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.pctrial-layout[data-preview] { grid-template-columns: minmax(225px, 32%) minmax(0, 1fr); }
+.pctrial-layout :is(.pctrial-preview, .pctrial-data, .pctrial-panel) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.pctrial-preview { align-self: start; }
+.pctrial-thumbnail {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--price-model-height);
+  object-fit: contain;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--well);
+}
+.pctrial-preview .price-viewport-actions { flex-wrap: wrap; }
+.pctrial-preview dl { display: grid; gap: 8px; margin: 0; }
+.pctrial-preview dl > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px; }
+.pctrial-preview dt, .pctrial-note, .pctrial-empty, .pctrial-notes, .pctrial-rates { color: var(--secondary); }
+.pctrial-preview dd { margin: 0; }
+.pctrial-dialog :is(.pctrial-row, .pctrial-notes, .pctrial-rates, .pctrial-tools) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+.pctrial-row > button { margin-inline-start: auto; }
+.pctrial-row strong { font-size: 15px; }
+.pctrial-dialog :is(.pctrial-warn, .pctrial-note, .pctrial-empty) { margin: 0; line-height: 1.5; }
+.pctrial-dialog .pctrial-warn { color: var(--overdue); }
+.pctrial-dialog .pctrial-empty { padding: 16px 4px; text-align: center; }
+.pctrial-rates, .pctrial-notes, .pctrial-note, .pctrial-warn { font-size: 13px; }
+.pctrial-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr)); gap: 12px; }
+.pctrial-fields:empty { display: none; }
+.pctrial-fields input[aria-invalid="true"] { border-color: var(--overdue); }
+.pctrial-result {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 12px 0;
+  border-block: 1px solid var(--edge);
+  background: var(--well);
+}
+.pctrial-result > div { display: grid; padding-inline: 14px; gap: 4px; }
+.pctrial-result > div + div { border-inline-start: 1px solid var(--edge); }
+.pctrial-result span { color: var(--secondary); font-size: 13px; }
+.pctrial-result strong { font-size: clamp(16px, 1.4vw, 19px); font-weight: 600; }
+.pctrial-result > div:first-child strong { color: var(--accent); }
+.pctrial-data > [role="group"], .pctrial-data > [role="tablist"] { align-self: start; max-width: 100%; }
+.pctrial-dialog .pctrial-formula { border-collapse: collapse; min-width: 0; width: 100%; table-layout: fixed; }
+.pctrial-dialog .pctrial-formula :is(th, td), .pctrial-heading {
+  line-height: 1.5;
+  font-size: 13px;
+  text-align: left;
+  vertical-align: middle;
+  white-space: normal;
+  border-bottom: 1px solid var(--edge);
+}
+.pctrial-dialog .pctrial-formula :is(th, td) { padding: 8px; }
+.pctrial-dialog .pctrial-formula th, .pctrial-heading { font-weight: 500; }
+.pctrial-dialog .pctrial-formula thead, .pctrial-heading { color: var(--secondary); background: var(--well); }
+.pctrial-dialog .pctrial-formula th:first-child { width: 5.5em; }
+.pctrial-dialog .pctrial-formula tr > :last-child { width: 8.7em; text-align: end; }
+.pctrial-dialog .pctrial-formula td:nth-child(2) { color: var(--secondary); }
+.pctrial-tools { align-items: flex-end; }
+.pctrial-tools > div { flex: 1 1 150px; }
+.pctrial-tools > button { align-self: end; min-height: var(--control-height-md); }
+.pctrial-panel {
+  --pctrial-amounts: minmax(0, 1fr) minmax(0, 1fr);
+  --pctrial-edit: 0px;
+}
+.pctrial-panel[data-trial] { --pctrial-amounts: minmax(0, 1fr); }
+.pctrial-panel[data-manage] { --pctrial-edit: 4.5rem; }
+.pctrial-specs {
+  max-height: clamp(180px, 34dvh, 375px);
+  overflow: auto;
+  scroll-padding-top: 45px;
+  scrollbar-width: thin;
+  font-size: 13px;
+}
+.pctrial-specs .pctrial-heading, .pctrial-spec > button:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) var(--pctrial-amounts);
+  align-items: center;
+  text-align: end;
+  gap: 8px;
+}
+.pctrial-specs .pctrial-heading { position: sticky; top: 0; z-index: 1; padding: 8px; }
+.pctrial-panel[data-manage] .pctrial-heading { grid-template-columns: minmax(0, 1.65fr) var(--pctrial-amounts) var(--pctrial-edit); }
+.pctrial-panel[data-manage] .pctrial-heading > :last-child { text-align: center; }
+.pctrial-heading > :first-child { text-align: start; }
+.pctrial-spec {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--pctrial-edit);
+  align-items: center;
+  border-bottom: 1px solid var(--edge);
+}
+.pctrial-spec > button:first-child {
+  background: transparent;
+  color: inherit;
+  padding: 8px;
+  font: inherit;
+  line-height: 1.5;
+  border: 0;
+  min-height: 44px;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+.pctrial-spec small { display: block; font-size: 12px; color: var(--secondary); }
+.pctrial-spec .pctrial-dim { display: flex; gap: 4px; align-items: center; text-align: left; }
+.pctrial-spec .pctrial-dim svg { flex-shrink: 0; }
+.pctrial-spec > button:first-child:hover { background: var(--hover); }
+.pctrial-spec > button[aria-pressed="true"] { background: var(--selected); color: var(--accent); }
+.pctrial-dialog .pctrial-spec > button:focus-visible { outline-offset: -2px; }
+@media (max-width: 870px) {
+  .pctrial-layout[data-preview] { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .pctrial-layout .pctrial-preview { display: grid; grid-template-columns: minmax(130px, 36%) minmax(0, 1fr); align-items: center; }
+  .pctrial-preview > dl { grid-column: 2; grid-row: 1 / span 2; }
+  .pctrial-dialog .pctrial-preview { --price-model-height: 145px; }
+  .pctrial-dialog .pctrial-preview:has(.price-model-block) { grid-template-columns: minmax(0, 1fr); }
+  .pctrial-dialog .pctrial-preview:has(.price-model-block) > dl { grid-column: auto; grid-row: auto; }
+  .pctrial-dialog .pctrial-preview:has(.price-viewport-host) { --price-model-height: 220px; }
+}
+@media (max-width: 550px) {
+  .price-modal.pctrial-dialog { --space-6: 12px; width: calc(100vw - 16px); --control-height-md: 44px; }
+  .pctrial-dialog input { font-size: 16px; }
+  .pctrial-dialog .pctrial-preview { --price-model-height: 108px; font-size: 13px; }
+  .pctrial-layout .pctrial-preview { grid-template-columns: minmax(110px, 44%) minmax(0, 1fr); gap: 8px; }
+  .pctrial-preview dl { gap: 4px; }
+  .pctrial-preview dl > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .pctrial-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pctrial-result > div { padding-inline: 6px; }
+  .pctrial-result span { font-size: 12px; }
+  .pctrial-result strong { font-size: 15px; }
+  .pctrial-dialog .pctrial-formula thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pctrial-dialog .pctrial-formula, .pctrial-dialog .pctrial-formula tbody { display: block; }
+  .pctrial-dialog .pctrial-formula tbody > tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px;
+    border-bottom: 1px solid var(--edge); padding-block: 9px;
+  }
+  .pctrial-dialog .pctrial-formula tbody tr > :is(th,td) {
+    border: 0; width: auto; height: auto; background: none; padding: 0; font-variant-numeric: tabular-nums;
+  }
+  .pctrial-dialog .pctrial-formula td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .pctrial-dialog .pctrial-formula td:last-child { font-weight: 600; }
+  .pctrial-panel[data-manage] { --pctrial-edit: 3.25rem; }
+  .pctrial-spec > button:last-child:not(:first-child) { padding-inline: 4px; }
+  .pctrial-specs .pctrial-heading, .pctrial-spec > button:first-child { gap: 4px; padding-inline: 4px; }
+}
+@media (pointer: coarse) {
+  .pctrial-dialog { --control-height-sm: 44px; }
+  .pctrial-spec > button { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pctrial-spec > button:first-child { transition: none; }
+}

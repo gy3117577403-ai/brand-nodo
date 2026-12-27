@@ -8,7 +8,7 @@ type Props = {
   caption:string;sort?:SortState;onSort:(state:SortState)=>void;top:number;pin:string;
   onScroll:(top:number)=>void;onOpen:(id:string,target:HTMLElement)=>void;
 };
-const portions:Record<string,number>={name:42,spec:22,price:9,cabinet:18,config:9,assembly:11};
+const portions:Record<string,number>={name:36,spec:21,price:10,face:10,cabinet:16,config:8,assembly:8};
 const clamp=(id:string,w:number)=>Math.min(520,Math.max(minimum[id],Math.round(w)));
 
 export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,pin,onScroll,onOpen}:Props) {
@@ -17,12 +17,14 @@ export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,
   const drag=useRef<{origin:number;width:number} | null>(null);
   const free=columns.filter(c=>c.key!=="actions"&&!layout.widths[c.key]);
   const weight=free.reduce((acc,c)=>acc+portions[c.key],0);
-  const base=columns.reduce((n,c)=>n+(layout.widths[c.key]??minimum[c.key]??48),0);
+  // Reserve room for the thumbnail, checkbox and review tag without changing saved column widths.
+  const initial:Record<string,number>={...minimum,name:columns.some(c=>c.key==="assembly")?218:196,spec:134};
+  const base=columns.reduce((n,c)=>n+(layout.widths[c.key]??initial[c.key]??48),0);
   const extra=Math.max(0,available-base);
   let total=0;
   const edges:Record<string,number>={};
   const resolved=columns.map(c=>{
-    const width=c.key==="actions"?48:layout.widths[c.key]??(minimum[c.key]+extra*portions[c.key]/weight);
+    const width=c.key==="actions"?48:layout.widths[c.key]??(initial[c.key]+extra*portions[c.key]/weight);
     total+=width;
     edges[c.key]=total;
     return {...c,width};
@@ -66,9 +68,9 @@ export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,
     <DirectoryTable rows={rows} columns={resolved} caption={caption}
       defaultSort={sort} onSortChange={onSort} top={top} pin={pin} onRestore={onScroll} />
     <div className="pc-rails">
-      {resolved.filter(c=>c.key!=="actions").map(({key:id,width})=>
+      {resolved.filter(c=>c.key!=="actions").map(({key:id,width,label})=>
         <span role="separator" aria-orientation="vertical" tabIndex={0} key={id} style={{left:edges[id]}}
-          aria-label={"调整"+columnNames[id]+"列宽"} title="拖动调整列宽，双击复位"
+          aria-label={"调整"+(id==="price"?label:columnNames[id])+"列宽"} title="拖动调整列宽，双击复位"
           aria-valuenow={Math.round(width)} aria-valuemin={minimum[id]} aria-valuemax={520}
           onPointerDown={e=>{
             if(e.button!==0)return;

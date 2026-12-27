@@ -24,6 +24,11 @@ async page => {
   const projectMenu = tab.getByRole("dialog", exact("切换工程"));
   const api = path => launch.origin + "/api/engineering" + path;
   const project = id => api("/model-projects/" + id);
+  async function openSpecs() {
+    const specs = button(workspace, "基础规格");
+    await specs.waitFor();
+    if (await specs.getAttribute("aria-pressed") === "false") await specs.click();
+  }
   async function read(url) {
     const response = await tab.request.get(url);
     assert(response.ok(), "工程数据读取失败 " + response.status());
@@ -72,14 +77,17 @@ async page => {
       await tab.keyboard.press("Escape");
 
       await button(workspace, "申请变更").click();
+      await openSpecs();
       await workspace.getByRole("spinbutton", exact("高")).fill("715");
       await pick(/AE-101 左/, other.id, "S00991");
-      await workspace.getByText("AE-101 · 左开门（左铰链）", { exact: true }).waitFor();
+      await workspace.locator(".eng-model-caption").getByText("AE-101 · 左开门", { exact: true }).waitFor();
       await pick(/AE-202.*S00048/, task, "S00048");
+      await openSpecs();
       const height = workspace.getByRole("spinbutton", exact("高"));
       await height.waitFor();
       assert(await height.inputValue() === "715", "返回工程恢复改到一半的规格");
       await tab.reload();
+      await openSpecs();
       await height.waitFor();
       assert(await height.inputValue() === "715", "刷新继续原明细的暂存草稿");
 

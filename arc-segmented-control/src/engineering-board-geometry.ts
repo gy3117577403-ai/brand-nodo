@@ -11,7 +11,8 @@ export type CabinetMesh = {
   parts: { id?: string; vertices?: Vector[]; triangles?: [number, number, number][]; holes?: MeshOpening[] }[];
   faces?: CabinetFace[];
   dimensions?: { width: number; depth: number; height: number };
-  parameters?: { holes?: (CabinetHole & MeshOpening)[]; fixingHoleIds?: string[] };
+  parameters?: { holes?: (CabinetHole & MeshOpening)[]; fixingHoleIds?: string[];
+    structureMachining?: {brace?:{variant?:string;inset:number;seam?:number;end:number}} };
 };
 
 export type PlateSurface = { triangles: Triangle[]; boundary: Segment[]; openings: Point[][] };

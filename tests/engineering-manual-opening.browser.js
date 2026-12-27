@@ -168,6 +168,7 @@ async page => {
   mark("复制异形原轮廓，输入矩形和纵向长圆孔，编辑及撤销");
 
   await button("三维装配").click();
+  if (await button("基础规格").getAttribute("aria-pressed") === "false") await button("基础规格").click();
   await main.getByRole("spinbutton", { name: "高", exact: true }).fill("830");
   await button("板面开孔").click();
   await button("预览新规格板面").click();

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
@@ -6,8 +7,11 @@ const hook = registerHooks({resolve(name,context,next) {
   const local = context.parentURL?.includes("/arc-segmented-control/src/") && /^\.\/[\w-]+$/.test(name);
   return next(local ? name+".ts" : name,context);
 }});
-const { describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, preferences, targetName } =
+const { catalogEntries, describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, listProgress, preferences, targetName } =
   await import("../arc-segmented-control/src/price-list-data.ts");
+const { priceGroups } = await import("../arc-segmented-control/src/price-material-groups.ts");
+const { catalogProductSeries, experienceSeries } =
+  await import("../arc-segmented-control/src/price-experience-series.ts");
 hook.deregister();
 
 const cabinet = (code,name,parent="AE") => ({code,displayCode:code,name,parent,active:true});
@@ -33,6 +37,81 @@ test("AE uses the directory name, keeping cabinet keys for filtering and histori
   assert.equal(targetName(changed,"OTHER"),"OTHER");
 });
 
+const drawing=(code,name,extra={})=>({...p,kind:"accessory",version:1,id:code,modelCode:code,code,name,...extra});
+const base="FJ.AE.DZ.500.100.250",roof="FJ.FYD.400.250",post="AE04.600.800.03";
+const hinge=drawing(post,"内门立柱 03",{salesPrice:"30.00"});
+const lock=drawing(post+".01","内门立柱 03.01",{price:null});
+const hosts=[drawing(base,"底座焊接总成"),drawing(roof,"防雨顶焊接总成")];
+const children=[drawing(base+".01","底座焊件 1",{selectable:false}),drawing(base+".02","底座焊件 2",{selectable:false}),
+  drawing(roof+".01","防雨顶板",{selectable:false}),drawing(roof+".02","顶盖固定板",{selectable:false})];
+test("price directory folds only the known reference drawings and keeps original IDs, values and search terms",()=>{
+  const others=[drawing("FJ.AE.DZ.600.100.350.03","底座盖板"),drawing("FJ.AE.FJD1.600.300","防雨顶 FJD1"),
+    drawing("JN-ATT-008","活动底座"),drawing("JN-FIXED-BASE","固定底座")];
+  const items=[...children,lock,...hosts,hinge,...others],before=structuredClone(items);
+  const rows=catalogEntries(items,info,"AE");
+  assert.equal(rows.length,items.length-5);
+  assert.deepEqual(rows.map(r=>r.name),["底座","防雨顶（焊接款）","内门立柱",...others.map(p=>p.name)]);
+  for(const [i,r] of rows.slice(0,2).entries()){
+    assert.equal(r.p,hosts[i]);
+    assert.equal(r.price,12.5);
+    assert.deepEqual(r.group.parts,children.slice(2*i,2*i+2));
+    assert.ok(matches(r,emptyQuery,[normalize(hosts[i].name)]));
+    for(const part of r.group.parts){
+      assert.ok(matches(r,emptyQuery,[normalize(part.code)]));
+      assert.ok(matches(r,emptyQuery,[normalize(part.name.replace(/ /g,""))]));
+    }
+  }
+  const pair=rows[2];
+  assert.deepEqual(pair.group.parts,[hinge,lock]);
+  assert.equal(pair.price,null);
+  assert.equal(pair.face,null);
+  assert.equal(pair.faceIssue,"");
+  assert.ok(listProgress(pair,info,"AE").includes("待定价"));
+  assert.ok(!listProgress(pair,info,"AE").includes("已完成"));
+  assert.ok(matches(pair,{...emptyQuery,mesh:"待核",rate:"待定价"},[normalize(lock.code)]));
+  assert.ok(!matches(pair,{...emptyQuery,rate:"已定价"},[normalize(lock.code)]));
+  assert.ok(!matches(pair,{...emptyQuery,rate:"已定价"},["锁侧"]));
+  assert.ok(matches(pair,{...emptyQuery,rate:"已定价",face:"已定面价"},["铰链侧"]));
+  assert.ok(!matches(pair,{...emptyQuery,rate:"待定价",face:"已定面价"},[]));
+  assert.deepEqual(items,before);
+});
+
+test("missing, ambiguous, independent or unrelated drawings stay visible",()=>{
+  const lists=[[...children],[hinge],[lock],[hinge,{...lock,targets:["AE-202"]}],
+    [hinge,lock,{...lock,id:"duplicate"}],[hinge,{...lock,kind:"auxiliary"}],
+    [hinge,{...lock,version:2}],[hinge,{...lock,modelCode:"another"}],[hinge,{...lock,supplySource:"accessory"}],
+    [hosts[0],{...children[0],selectable:true}],[hosts[0],{...children[1],targets:["JA"]}],
+    [hosts[1],{...hosts[1],id:"similar"},children[3]]];
+  for(const items of lists)assert.deepEqual(catalogEntries(items,info,"").map(r=>r.p),items);
+  assert.equal(priceGroups([hinge,lock]).get(lock.id).head.id,hinge.id);
+});
+
+test("drawing concerns stay separate from the price review, including price-hidden accounts",()=>{
+  for(const [code,previewKind,label] of [["JN-ATT-024","jk","图纸待核"],["JN-ATT-037-GD-100-F-PUS","gd100","轮径待核"]]){
+    const original=drawing(code,"待复查模型",{modelStatus:"active",salesPrice:"23",previewKind});
+    const result=describe(original,info,"AE");
+    assert.ok(result.review.startsWith(label));
+    assert.ok(matches(result,{...emptyQuery,mesh:"待核"},["模型待核"]));
+    assert.equal(result.price,12.5);
+    assert.equal(result.face,23);
+    assert.equal(result.faceStatus,"已定面价");
+    const hidden=describe({...original,priceHidden:true},info,"AE");
+    assert.ok(listProgress(hidden,info,"AE").includes("待核对"));
+    assert.ok(matches(hidden,{...emptyQuery,mesh:"待核"},[]));
+    assert.deepEqual([hidden.price,hidden.face,hidden.faceIssue],[null,null,""]);
+    assert.ok(!matches(describe({...original,version:2},info,"AE"),{...emptyQuery,mesh:"待核"},[]));
+    assert.equal(describe({...original,customModel:true},info,"AE").review,"");
+  }
+  for(const [code,previewKind] of [["JN-ATT-002","plate"],["JN-ATT-037-GD-60-F-PUS","gd60"]]){
+    const original=drawing(code,"已纠正",{modelStatus:"active",salesPrice:"23",previewKind});
+    const result=describe(original,info,"AE");
+    assert.equal(result.review,"");
+    assert.deepEqual([result.price,result.face],[12.5,23]);
+    if(previewKind==="plate")assert.ok(matches(result,emptyQuery,["ae03"]));
+    if(previewKind==="gd60")assert.match(describe({...original,meshUrl:null,imageUrl:null},info,"AE").review,/暂不可用/);
+  }
+});
+
 test("scope-specific links and material variants never collapse into one price tier",()=>{
   const row=describe(p,info,"AE-101");
   assert.deepEqual(row.warnings,[]);
@@ -45,6 +124,29 @@ test("scope-specific links and material variants never collapse into one price t
   assert.ok(!matches(describe({...p,id:"second",specification:"普钢配置"},info,"AE"),query,terms));
   assert.ok(!matches(row,{...query,rate:"业务价"},terms));
   assert.equal(p.price,"12.5000");
+});
+
+test("the reporting series match the authorised cabinet catalogue without bundling its prices",()=>{
+  const {rows}=JSON.parse(readFileSync(new URL("../arc-segmented-control/src/price-experience-data.json",import.meta.url),"utf8"));
+  for(const {series} of rows)assert.equal(catalogProductSeries(series),experienceSeries(series));
+  assert.equal(catalogProductSeries("", "JE-999"),"AE");
+  assert.equal(catalogProductSeries("unknown"),"");
+});
+
+test("the completion filter uses the same formula and review state as the price columns",()=>{
+  const rule={id:1,unit:"件",dimensions:["宽度"],references:[{dims:{宽度:600}},{dims:{宽度:800}}],
+    steps:[{label:"人工",expression:"宽度 × 0.1",unit:"元",tokens:["宽度",0.1,"*"]}]};
+  const item={...p,modelStatus:"",price:null,unit:"件",kind:"accessory",costRule:{rule:1,cabinet:{宽度:600}}};
+  const row=describe(item,info,"",{rules:[rule],materials:[]});
+  assert.equal(row.price,60);
+  assert.equal(row.faceCount,2);
+  assert.equal(row.face,null);
+  assert.ok(!listProgress(row,info,"").includes("待定价"));
+  assert.equal(item.price,null);
+  const pending=describe({...item,costRule:undefined,facePriceIssue:"未绑定",price:"12.00",salesPrice:"38.00"},info,"");
+  assert.deepEqual([pending.price,pending.face,pending.faceStatus],[null,null,"待核对"]);
+  assert.ok(listProgress(pending,info,"").includes("待核对"));
+  assert.equal(pending.p.salesPrice,"38.00");
 });
 
 test("price visibility, reference models and uncategorised uses have distinct filters",()=>{

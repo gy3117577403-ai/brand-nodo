@@ -5,6 +5,8 @@ import {isLock,lockMode,lockPatch,lockSet,removals,restoreRow,rootsOf} from "./a
 import {braceStandard} from "./door-brace";
 import {changeBrace,asDefault} from "./cabinet-brace";
 import {defaultFixing,type Fixing} from "./fixing-layout";
+import {permitsLockSelection} from "./door-lock-policy";
+import {isAE} from "./fitting-layout";
 
 // A mounting surface or a quantity reference alone does not make a manually
 // selected part a follower. Only the owning rule can remove generated pieces.
@@ -16,6 +18,7 @@ export function automaticChild(row:BomRow){
 // Restoring a stock slot never creates a manual price-library selection.
 // An old removal for another hand, height or material cannot admit a new SKU.
 export function stockRecovery(sheet:Sheet,d:CabinetDraft,p:PriceRecord){
+  if(isAE(d.model)&&!permitsLockSelection(p))return;
   const stock=sheet.stockChoices?.find(r=>r.id===p.id&&r.code===p.code);
   if(!stock||!p.selectable||!p.version||stock.modelVersion!=null&&p.version!==stock.modelVersion)return;
   const roots=rootsOf(sheet);

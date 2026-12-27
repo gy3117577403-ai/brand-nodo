@@ -1,6 +1,7 @@
 import { workspaceApiOrigin } from "./selection-api";
 import { clearWorkspaceSnapshots, refreshSnapshot } from "./workspace-snapshot";
 import { partLabels } from "./part-labels";
+import { permitsLockSelection, trialCode } from "./door-lock-policy";
 
 export type ModelKind = "accessory" | "auxiliary";
 export type RateKind = "sheet" | "coating" | "packaging";
@@ -27,7 +28,31 @@ export type MaterialCatalog = {
 };
 export type PriceBasis = "参考价" | "业务价" | "试算参考价";
 
+export type CostBinding = { rule: number; material?: string; cabinet?: Record<string, number> };
+export type CostStep = { label: string; expression: string; unit: string; tokens: (number | string)[] };
+export type CostRule = {
+  id: number; name: string; group: string; series: string; unit: string;
+  references?: { model: string; dims: Record<string, number>; sale: string; unit: string; row: number }[];
+  dimensions: string[]; defaults: Record<string, number>; steps: CostStep[];
+};
+export type CostLibrary = {
+  referenceMaterial?: string;
+  materials: { code: string; density: number; price: number; spray: number }[];
+  rules: CostRule[];
+};
+export type FacePrice = {
+  rule: number; ruleVersion: string; material: string; dims: Record<string, number>;
+  unit: string; sale: string; revision: number; actor: string; created: string;
+};
+export type FacePriceEntry = Omit<FacePrice, "actor" | "created"> & { id: string; faceRevision: number };
+
 export type PriceRecord = {
+  costRule?: CostBinding;
+  firstCategory?: string | null;
+  supplySource?: string;
+  costRuleVersion?: string;
+  facePriceIssue?: string;
+  facePrices?: FacePrice[];
   aePick?:boolean; assemblyCount?:number|null;
   id: string;
   kind: PriceKind;
@@ -40,6 +65,7 @@ export type PriceRecord = {
   confirmedMounts?: Record<string,number>;
   unit: string;
   measure: string;
+  salesPrice?: string | null;
   price: string | null;
   basis: PriceBasis;
   note: string;
@@ -47,6 +73,7 @@ export type PriceRecord = {
   version: number | null;
   effectiveFrom: string;
   modelCode: string;
+  previewKind?: "post03" | "post0301" | "plate" | "jk" | "gd60" | "gd100";
   modelNote?: string;
   material?: string;
   customModel?:boolean;
@@ -71,6 +98,8 @@ export type PriceRecord = {
 };
 
 export type PriceList = {
+  costLibrary?: CostLibrary;
+  canMaintainFaces?: boolean;
   items: PriceRecord[];
   configured: boolean;
   canMaintain: boolean;
@@ -88,7 +117,7 @@ export type PriceChange = {
   basis: PriceBasis;
   note: string;
   details: Partial<Pick<PriceRecord,
-    "specification" | "name" | "code" | "category" | "unit" | "effectiveFrom" | "thicknessMm" | "supplyCondition">>;
+    "specification" | "name" | "code" | "category" | "unit" | "effectiveFrom" | "thicknessMm" | "supplyCondition" | "salesPrice">>;
 };
 
 export type QuoteUse = {
@@ -137,6 +166,28 @@ export function loadPrices(kind: PriceKind, context?: ModelContext, signal?: Abo
   return context?fetchList(signal):refreshSnapshot("price:"+kind,fetchList,signal);
 }
 
+// Assembly also needs linked components omitted by the picker. Never share
+// this snapshot with the maintenance catalogue, which contains trial models.
+export async function loadAssemblyPrices(kind:ModelKind,signal:AbortSignal,installed:string[]=[],context?:ModelContext){
+  const query=new URLSearchParams({kind,assembly:"1"});
+  const result=context?await loadPrices(kind,context,signal):await refreshSnapshot("price:assembly:"+kind,
+    request=>read<PriceList>(base+"?"+query,{signal:request}),signal);
+  const items=result.items.filter(permitsLockSelection);
+  // An old project can still resolve its own pinned geometry. This record
+  // cannot become a new selection or a replacement.
+  if(kind==="auxiliary"&&installed.length){
+    const pinned=new URLSearchParams({kind});
+    if(context?.quote&&context.line){
+      pinned.set("quote",context.quote);
+      pinned.set("line",context.line);
+    }
+    for(const id of new Set(installed))pinned.append("assemblyItem",id);
+    const history=await read<PriceList>(base+"?"+pinned,{signal});
+    items.push(...history.items.filter(p=>installed.includes(p.id)&&trialCode(p.code)));
+  }
+  return {...result,items};
+}
+
 function write<T>(url: string, method: "PUT" | "POST", body: object, keepalive = false) {
   return read<T>(url, {
     method, keepalive,
@@ -172,6 +223,23 @@ export function archivePrice(record: PriceRecord) {
 
 export function loadPriceHistory(id: string, signal: AbortSignal) {
   return read<{ items: QuoteUse[] }>(recordUrl(id) + "/history", { signal });
+}
+
+export function loadFaceHistory(id: string, signal: AbortSignal) {
+  return read<{ rows: FacePrice[] }>(base + "/face-prices?" + new URLSearchParams({ id }), { signal });
+}
+
+export function saveFacePrices(rows: FacePriceEntry[]) {
+  return write<{ count: number }>(base + "/face-prices", "POST", { rows });
+}
+
+export type CabinetFacePrice = {
+  series: string; serial: string | number; model?: string; material: string;
+  width: number; height: number; depth: number; unitPrice: number;
+};
+
+export function loadCabinetFaces(signal: AbortSignal) {
+  return read<{ rows: CabinetFacePrice[] }>(base + "/cabinet-faces", { signal });
 }
 
 const currency = new Intl.NumberFormat("zh-CN", {

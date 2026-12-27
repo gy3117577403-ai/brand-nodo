@@ -1,0 +1,37 @@
+{
+  "base": "0d892f44d7c3fdd278a18b7bc2f7b2641636bd5d",
+  "files": {
+    "server/catalog_corrections.py": [
+      null,
+      "03d12cf05c6d807a892cc27b9847a010f6b50d7bed5692ac6d3bbeb0da1398d5"
+    ],
+    "server/price_library.py": [
+      "ed509770d4a6a29d7e2f3e0571c3eda16438dd9230295b3f89b45a1d0ff57ecb",
+      "1570fb1665c905a37c23336d46430528d86c0e756a1d7227e505b11e89367deb"
+    ],
+    "server/workbench.py": [
+      "03a759fc5545d96058c2cce0f540db6898e444165c2355ae4cad081f7655ee65",
+      "0852c236f46b40864035131d3dbe67417072b80dfe72fafebfd9791eccf98f19"
+    ],
+    "server/model_conflicts.py": [
+      null,
+      "3706a2d5ad80f922740eb48b4bde2e44352bc1e3ff022a4ed07f17334a47a5ba"
+    ],
+    "server/fitting_models.py": [
+      "13427a9e930d2c616aeae427c8f49b31c137c10affc941fb688e6a9ab3022d59",
+      "b6a414ab9420c37aca98c4ca62367c61d84ab75f5b4264968c4b760ea1423711"
+    ],
+    "server/fitting_import.py": [
+      "163e87a057001fb8a95a9803d73d8e1d766cffefbea74af16c482a081658eb13",
+      "504e33bfae722c5b5eac2502f24ec7cf338001d493da636631ee48e808626029"
+    ],
+    "arc-segmented-control/dist/knowledge.css": [
+      "6e61729695f02def566948598cfb5e4fc1130b15284f4fc88ddfaa77f5ebbc2a",
+      "f52a09a11dac34dcb95a5bb3bcd0afd56f6d37522f5a4603f83cb3198146d0e0"
+    ],
+    "arc-segmented-control/dist/knowledge.js": [
+      "a9ff290dd05d8e956dd54403ad3f82026ec5c81b83c485efee977a5185dede5f",
+      "652e67e58a6fbc218e4c8f977d397218b8c0165727ab82cbd2584a79dc3ff1a4"
+    ]
+  }
+}

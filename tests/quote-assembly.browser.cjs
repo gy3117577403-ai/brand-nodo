@@ -212,7 +212,7 @@ async function run() {
         button(page, "保存选型").click(),
       ]);
       assert(response.ok(), "Save returned " + response.status());
-      if (hasPrice) await page.getByRole("tab", { name: "选型配置", exact: true, selected: false }).click();
+      if (hasPrice) await page.getByRole("tab", { name: "选型配置", exact: true, selected: true }).waitFor();
       return (await read())[0];
     };
     await assembly.getByText(/选择产品系列/).waitFor();
@@ -308,9 +308,11 @@ async function run() {
     await amounts(selected, 2, 4);
     async function calculate() {
       await tab("报价").click();
+      await page.getByLabel("项目总运费（元）", { exact: true }).waitFor();
+      assert.equal(await tab("系数").count(), 0);
       const [response] = await Promise.all([
         page.waitForResponse(r => r.url() === quote + "/confirm-calculation" && r.request().method() === "POST"),
-        button(page, "保存并核算").click(),
+        page.locator(".quote-pricing-actions").getByRole("button", { name: /^(重新)?计算报价$/ }).click(),
       ]);
       return response;
     }
@@ -345,7 +347,10 @@ async function run() {
       await tab("选型配置").click();
     }
 
-    await page.locator("#sales-output-technical-costing").click();
+    assert.equal(await page.locator("#sales-output-technical-costing").count(), 0);
+    const pricingUrl = new URL(page.url());
+    pricingUrl.searchParams.set("technicalCosting", "1");
+    await page.goto(pricingUrl.href);
     const costing = dialog("技术协同");
     await costing.locator(".quote-costing-request-items span[title]").first().waitFor();
     assert(await costing.locator("#quote-costing-fields").isEnabled());

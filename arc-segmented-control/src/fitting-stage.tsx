@@ -74,6 +74,11 @@ type Pointer = { parentHit?:FaceHit;windowSide?:string;board?:BoardFace; x: numb
   device?:Spot;surface?:string; item?: Mount; local?: T.Vector3; moved: boolean; mode: "pan" | "rotate" | "move" };
 
 type StageInput=SceneProps & {references:Library;trial:TrialMotion;lockView:LockView;released:boolean;innerOpen:boolean};
+function visibleControlPlan(props:SceneProps,view:LockView){
+  const plan=props.controls?.plan??props.spec.structure?.controls;
+  return plan&&enabled(plan.config)&&(!props.innerView||props.innerView.mode==="cabinet")&&
+    !props.insideView&&!props.crossView&&!props.fixView&&!props.hingeView&&view==="whole"?plan:undefined;
+}
 function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:HTMLCanvasElement,
                      first: StageInput,report:(r:Reading)=>void,marks:HTMLDivElement) {
   const player=playback(report);
@@ -896,8 +901,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       }
     }
     const control=props.controls;
-    const plan=control?.plan??spec.structure?.controls;
-    const show=plan&&enabled(plan.config)&&(!props.innerView||props.innerView.mode==="cabinet")&&!props.insideView&&!props.crossView&&!props.fixView&&!props.hingeView&&props.lockView==="whole";
+    const plan=visibleControlPlan(props,props.lockView);
+    const show=!!plan;
     const signature=show?JSON.stringify([plan,control?.mode,control?.active,control?.previous]):"";
     if(signature!==rigKey||old.references!==props.references){
       if(rig)disposeTree(rig.root);
@@ -1518,8 +1523,8 @@ export function FittingStage(props: SceneProps) {
     return ()=>{source.current=null;};
   },[props.assemblySource]);
   useLayoutEffect(()=>onOuterReady?.(reading.phase==="已开门"),[reading.phase,onOuterReady]);
-  const controlPlan=props.controls?.plan??props.spec.structure?.controls;
-  const references=useControlAssets(!!controlPlan,controlPlan?.support?.rails?.map(v=>v.length).join(","),controlPlan?.config.leaves.some(l=>l.stop&&!l.stopR1));
+  const controlPlan=visibleControlPlan(props,view);
+  const references=useControlAssets(controlPlan,props.controls?.mode==="detail"?props.controls.active:undefined);
   const reportRefs=props.controls?.loaded;
   useLayoutEffect(()=>{reportRefs?.(references);},[references,reportRefs]);
   const input:StageInput={...props,innerDrive,innerOpen,references,bare:view==="holes",trial,lockView:view,

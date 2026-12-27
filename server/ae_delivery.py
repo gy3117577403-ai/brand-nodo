@@ -77,7 +77,7 @@ def parameter(value):
 
 
 def confirmed_mass(kg, source):
-    return (source in ("CAD 净体积", "原始 STEP 净体积", "盖板净体积")
+    return (source in ("CAD 净体积", "原始 STEP 净体积", "盖板净体积", "弯角件图签")
             and type(kg) in (float, int) and 0 < kg < float("inf"))
 
 
@@ -102,7 +102,7 @@ def native_measure(part):
     return fields
 
 
-def attach_measurements(rows, scene, mesh, qty):
+def attach_measurements(rows, scene, mesh, qty, brace_profile=None):
     # Measurements annotate existing references. No additional line, price or
     # stock consumption is created. A partial kit never gets a partial weight.
     sources = {p["id"]: native_measure(p) for p in mesh["parts"] if not p.get("accessoryId")}
@@ -110,6 +110,13 @@ def attach_measurements(rows, scene, mesh, qty):
         if piece.get("measure"):
             sources[piece["id"]] = piece["measure"]
     for row in rows:
+        if brace_profile and row.get("part") == "brace":
+            # Drawing weights only. A trial solid cannot fill an unsigned value.
+            row["gauge"] = f'{brace_profile["thickness"]:g} mm'
+            if (kg := brace_profile["unitKg"]) is not None:
+                row.update(unitKg=kg, cabinetKg=number(kg*row["per"]), totalKg=number(kg*row["total"]),
+                           massSource="弯角件图签")
+            continue
         if row["key"].startswith("kit/entry/") and row["unit"] == "块" and scene.get("entry"):
             items = [scene["entry"]] * int(row["per"])
         else:
@@ -184,6 +191,7 @@ def build_bill(request, mesh, scene):
     groups = {}
     brace = (core.get("panels") or {}).get("brace") or {}
     trial = brace.get("endPending")
+    profile = brace.get("profile")
     hp = sheet.get("hingePlan") or {}
     joint = hp.get("joint")
     for p in mesh["parts"]:
@@ -198,6 +206,12 @@ def build_bill(request, mesh, scene):
         mat = " · ".join(filter(None, (material.get("name"),material.get("grade"))))
         size = " × ".join(f"{round(b-a,2):g}" for a,b in zip(lo,hi))+" mm"
         code = p.get("code") or ""
+        if group=="brace" and profile:
+            if (code != profile["code"] or abs(hi[2]-lo[2]-profile["length"])>.01
+                    or p.get("thickness") != profile["thickness"]):
+                raise ValueError("弯角件图号、长度或板厚与试装配置不符")
+            mat = profile["material"]
+            size = f'{profile["width"]:g} × {profile["depth"]:g} × {profile["length"]:g} mm'
         if group=="strip":
             strips=core["panels"]["strips"]
             rule=core["doorStripRule"]
@@ -221,7 +235,7 @@ def build_bill(request, mesh, scene):
             # Origin is not a fabrication dimension. Slots and through cuts are.
             x,z = core.get("origin", [lo[0],lo[2]])
             ref = [core.get("folded"),sorted((round(px-x,3),round(pz-z,3)) for px,pz in core.get("studs",[]))]
-        if group not in ("strip","stud","tube") and (group!="brace" or p.get("holes")):
+        if group not in ("strip","stud","tube") and (group!="brace" or (p.get("holes") and not profile)):
             shape = sorted(tuple(round(x-o,3) for x,o in zip(v,lo)) for v in p["vertices"])
             ref = [ref,shape]
         mark = fingerprint([code,mat,size,ref])
@@ -238,6 +252,8 @@ def build_bill(request, mesh, scene):
                       code, size, mat, 0, "根" if group=="stud" or (group=="brace" and trial) else "件",
                       "结构",group_name,note,
                       mark=mark, part=group)
+            if group=="brace" and profile:
+                row.update(source="手选", note=f'{profile["profile"]} 型 · {profile["count"]} 孔 · 试装待核，暂停加工')
             if group=="strip":
                 row.update(name=rule["name"],area="门板",unit="根",source="手选",note="随弯角件孔距 · 紧固件待核",
                            spec=f'{strips["length"]:g} × {rule["width"]} × {rule["depth"]} mm · t{rule["thickness"]}')
@@ -477,7 +493,7 @@ def build_bill(request, mesh, scene):
         raise ValueError("重复的物料归属")
     for reason in sheet.get("warnings",[]):
         warn(None,str(reason))
-    attach_measurements(rows, scene, mesh, qty)
+    attach_measurements(rows, scene, mesh, qty, profile)
     return dict(version=1,revision=revision,bomRevision=sheet["revision"],cabinet=spec["model"],
                 size=[spec[k] for k in ("width","height","depth")],qty=qty,rows=rows,
                 issues=issues,changes=[],links=links)

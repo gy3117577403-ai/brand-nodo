@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 import uuid
+from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -489,6 +490,90 @@ class ModelProjectTest(unittest.TestCase):
         value = wb.engineering_projects.initial_draft(view["source"])
         return key, view, value
 
+    def fetch_mesh(self, path, encoding="gzip", check=None, method="GET"):
+        headers = {"Origin": self.origin, "Accept-Encoding": encoding}
+        if check:
+            headers["If-None-Match"] = check
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        try:
+            connection.request(method, path, headers=headers)
+            with connection.getresponse() as response:
+                if response.status in (200, 304) and response.headers.get("ETag"):
+                    self.assertEqual(response.version, 11)
+                return response.status, response.headers, response.read()
+        finally:
+            connection.close()
+
+    def test_mesh_negotiation_uses_final_bytes_and_rechecks_access(self):
+        key, _, _ = self.local_archive()
+        path = f"/api/engineering/model-projects/{key}/previews/1/mesh"
+        original = wb.engineering_cabinet.mesh_bytes(self.db, key, 1, workspace=True)
+        status, headers, data = self.fetch_mesh(path, "br, GZip; Q=0.8")
+        self.assertEqual(status, 200)
+        self.assertEqual(gzip.decompress(data), original)
+        self.assertLess(len(data), len(original))
+        self.assertEqual(int(headers["Content-Length"]), len(data))
+        self.assertEqual(headers["Content-Encoding"], "gzip")
+        self.assertEqual(headers["X-Nodo-Mesh-Sha256"], hashlib.sha256(original).hexdigest())
+        self.assertEqual(headers["Cache-Control"], "private, no-cache")
+        self.assertEqual(set(headers["Vary"].split(", ")), {"Origin", "Accept-Encoding", "Cookie"})
+        tag = headers["ETag"]
+        for match in (tag, '"other", ' + tag.removeprefix("W/"), "*"):
+            status, cached, body = self.fetch_mesh(path, check=match)
+            self.assertEqual((status, body), (304, b""))
+            self.assertNotIn("Content-Length", cached)
+            for header in ("ETag", "Cache-Control", "Vary", "X-Nodo-Mesh-Sha256"):
+                self.assertEqual(cached[header], headers[header])
+        status, head, data = self.fetch_mesh(path, method="HEAD")
+        self.assertEqual((status, data), (200, b""))
+        self.assertEqual(head["Content-Length"], headers["Content-Length"])
+        for coding in ("", "br", "gzip;q=0, *;q=1", "gzip;q=0.2, identity;q=1"):
+            status, plain, body = self.fetch_mesh(path, coding, tag)
+            self.assertEqual((status, body), (200, original))
+            self.assertNotIn("Content-Encoding", plain)
+            self.assertNotEqual(plain["ETag"], tag)
+        self.assertEqual(self.fetch_mesh(path, "gzip;q=0, identity;q=0")[0], 406)
+        self.server.engineering_user = "another"
+        status, denied, _ = self.fetch_mesh(path, check=tag)
+        self.assertEqual(status, 404)
+        self.assertEqual(denied["Cache-Control"], "no-store")
+        self.assertNotIn("ETag", denied)
+
+    def test_mesh_cache_respects_asset_bytes_history_and_role(self):
+        root = self.server.db_path.parent
+        self.server.price_assets, self.server.price_covers = root, None
+        (root / "meshes").mkdir()
+        (root / "thumbnails").mkdir()
+        old, current = b'{"parts":[1]}', b'{"parts":[2]}'
+        (root / "meshes/item-v1.json").write_bytes(old)
+        asset = root / "meshes/item-v2.json"
+        asset.write_bytes(current)
+        (root / "thumbnails/item-v2.png").write_bytes(b"cover")
+        meta = {"mesh": True, "thumbnail": True, "asset": "item-v2", "version": 2,
+                "modelArchive": [{"version": 1, "asset": "item-v1"}]}
+        with self.db:
+            self.db.execute("""INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision)
+                               VALUES(?, 'accessory-model-28', 'accessory', ?, NULL, '', '', 1)""",
+                            (wb.COMPANY, json.dumps(meta)))
+        path = "/api/price-library/asset/accessory-model-28/"
+        status, headers, raw = self.fetch_mesh(path + "mesh", "*")
+        self.assertEqual((status, gzip.decompress(raw)), (200, current))
+        tag = headers["ETag"]
+        self.assertEqual(self.fetch_mesh(path + "mesh", "*", tag)[0], 304)
+        status, _, raw = self.fetch_mesh(path + "mesh?version=1", check=tag)
+        self.assertEqual((status, gzip.decompress(raw)), (200, old))
+        self.assertEqual(self.fetch_mesh(path + "mesh?version=3", check=tag)[0], 404)
+        status, cover, raw = self.fetch_mesh(path + "thumbnail", check=tag)
+        self.assertEqual((status, raw, cover["Cache-Control"]), (200, b"cover", "no-store"))
+        self.assertNotIn("ETag", cover)
+        self.server.role = "costing"
+        self.assertEqual(self.fetch_mesh(path + "mesh", check=tag)[0], 403)
+        self.server.role = "engineering"
+        asset.write_bytes(b'{"parts":[3]}')
+        status, updated, raw = self.fetch_mesh(path + "mesh", check=tag)
+        self.assertEqual((status, gzip.decompress(raw)), (200, asset.read_bytes()))
+        self.assertNotEqual(updated["ETag"], tag)
+
     def test_fastening_drilling_needs_approval_and_preserves_v01(self):
         from test_quote_bom import library
         from test_ae_lockcuts import enable_models
@@ -599,6 +684,47 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual(len(out["structurePlan"]["controls"]["marks"]),6)
         self.assertEqual(self.project(key)["activeRevision"],1)
 
+    def test_lock_approval_uses_material_id_for_local_and_sales_drafts(self):
+        from test_quote_bom import library, prices, D
+        from test_ae_lockcuts import enable_models
+        from test_ae_panels import config
+        import engineering_assembly as assembly
+        from workspace_common import Problem
+
+        library(self.server.db_path)
+        code = "JN-MS705-1-STEEL"
+        with self.db:
+            enable_models(self.db)
+            item = prices.find(self.db, wb.COMPANY, D)
+            meta = dict(json.loads(item["metadata"]), code=code, modelCode=code, version=1,
+                        mesh=True, asset="trial", name="MS705-1")
+            self.db.execute("UPDATE price_catalog SET metadata=? WHERE id=?", (json.dumps(meta), D))
+        # Simulate a cached client sending an approved name with the trial item's ID.
+        part = dict(id=D, kind=item["kind"], code="30102000002", name="MS813", specification="普钢配置",
+                    version=1, perUnit=1, unit="件")
+        created = self.request("/model-projects", self.local_project())
+        for key, request in ((created["project"]["id"], created["workingDraft"]), (self.task, self.draft())):
+            draft = request["value"]
+            before = self.project(key)["workingDraft"]
+            for edit in (dict(parts=[part]),
+                         dict(assemblyOptions=dict(actions=[dict(type="replace", id="auxiliary-rate-12",
+                                                                target=D, qty=1)])),
+                         dict(fixingSettings=config("MS713-C", []))):
+                changed = dict(draft, **edit)
+                self.denied(409, lambda: self.project(key, "/draft", dict(request, value=changed)))
+                self.denied(409, lambda: self.project(key, "/assembly", changed))
+            self.assertEqual(self.project(key)["workingDraft"], before)
+        old = dict(created["workingDraft"]["value"], parts=[part])
+        check = lambda current, saved: assembly.check_lock_selection(self.db, wb.COMPANY, current, saved)
+        check(dict(old, reason="核对旧柜"), old)
+        check(dict(old, parts=[]), old)
+        for change in (dict(parts=[dict(part, perUnit=2)]), dict(parts=[dict(part, version=2)]),
+                       dict(model="AE-101", doorHinge="right"), dict(parts=[part, part])):
+            with self.assertRaises(Problem):
+                check(dict(old, **change), old)
+        with self.assertRaises(Problem):
+            check(old, dict(old, parts=[]))
+
     def test_panel_drawings_require_technical_review_and_preserve_unedited_revision(self):
         from test_quote_bom import library
         from test_ae_lockcuts import enable_models
@@ -609,6 +735,12 @@ class ModelProjectTest(unittest.TestCase):
             enable_models(self.db)
         from ae_panels import RULE
         draft["fixingSettings"]=config("MS830",[vent(2,"left")],edge=38,drive=RULE["transmission"])
+        self.denied(409,lambda:self.project(key,"/assembly",draft))
+        self.denied(409,lambda:self.project(key,"/draft",{**view["workingDraft"],"value":draft}))
+        # Only a pre-existing server-side draft may keep this drawing lock.
+        with self.db:
+            self.db.execute("UPDATE engineering_model_projects SET draft=?,draft_base=? WHERE id=?",
+                            (json.dumps(dict(draft, reason="历史图纸锁")),json.dumps(view["workingDraft"]["base"]),key))
         work=self.project(key,"/assembly",draft)["structurePlan"]["panels"]
         self.assertEqual(work["pending"],["MS830","9803 · 1"])
         self.assertEqual(work["drive"]["stroke"],12)
@@ -617,7 +749,13 @@ class ModelProjectTest(unittest.TestCase):
         old=self.project(key,"/bom",{"revision":1})
         self.assertFalse(old.get("structurePlan",{}).get("panels"))
         saved=self.project(key,"/draft",{**view["workingDraft"],"value":draft})
-        self.denied(422,lambda:self.project(key,"/generate",{"version":saved["version"]}))
+        # A model-only revision can defer pending holes. The review still must
+        # be outstanding, with no change to the existing approved revision.
+        pending=self.project(key,"/generate",{"version":saved["version"]})["saveDecision"]
+        self.assertEqual(pending["state"],"confirm")
+        self.assertEqual(self.project(key)["activeRevision"],1)
+        self.assertEqual(self.project(key,"/assembly",saved["value"])["structurePlan"]["panels"]["pending"],
+                         ["MS830","9803 · 1"])
         draft["fixingSettings"]["structure"]["panels"]["approved"]=work["check"]
         saved=self.project(key,"/draft",{**saved,"value":draft})
         checked=self.project(key,"/assembly",saved["value"])["structurePlan"]["panels"]
@@ -629,6 +767,84 @@ class ModelProjectTest(unittest.TestCase):
         self.assertEqual(out["holes"],[])
         self.assertEqual(len(out["structurePlan"]["panels"]["holes"]),9)
         self.assertEqual(out["structurePlan"]["panels"]["drive"],work["drive"])
+        self.assertEqual(self.project(key)["activeRevision"],1)
+
+    def test_fixed_brace_uses_same_drawing_and_lock_datum_in_review_and_generation(self):
+        from test_quote_bom import library
+        from test_ae_lockcuts import enable_models
+        from test_ae_panels import config
+        import mount_stud_rule as rules
+        key, view, draft = self.local_archive()
+        library(self.server.db_path)
+        with self.db:
+            enable_models(self.db)
+            rules.register_door_brace(self.db, wb.COMPANY, "test", "2026")
+            rules.register_lock_brace(self.db, wb.COMPANY, "test", "2026")
+        draft["dimensions"]["height"] = "1000"
+        draft["fixingSettings"] = config()
+        panel = draft["fixingSettings"]["structure"]["panels"]
+        panel.update(braceVariant="FJ.WJJ.940(SUS)", braceRevision=1)
+        saved = self.project(key, "/draft", {**view["workingDraft"], "value":draft})
+        version = {"version":saved["version"]}
+        with patch("engineering_opening_jobs.launch") as launch:
+            self.project(key, "/plate-review", version)
+        bare = json.loads(launch.call_args.args[-1])["parameters"]
+        self.assertEqual(bare["holes"], [])
+        self.assertEqual(bare["structureMachining"]["brace"]["seam"], 66)
+        row = wb.engineering_projects.plate_reviews(self.db, {"id":key})[0]
+        self.assertTrue(wb.engineering_projects.matching_plate_specs(row, draft))
+        review = self.project(key, "/generate", version)["saveDecision"]
+        self.assertIn(panel["braceVariant"], json.dumps(review["differences"]))
+        with patch("engineering_opening_jobs.launch") as launch:
+            self.project(key, "/generate", {**version, "confirmation":review["confirmation"]})
+        generated = json.loads(launch.call_args.args[-1])["parameters"]
+        for k in ("thickness","materials"):
+            self.assertEqual(generated[k], bare[k])
+        self.assertEqual(generated["structureMachining"]["brace"], bare["structureMachining"]["brace"])
+        panel["braceVariant"] = "FJ.WJJ.940(SUS304)"
+        self.assertFalse(wb.engineering_projects.matching_plate_specs(row, draft))
+        self.assertEqual(self.project(key)["activeRevision"], 1)
+
+    def test_side_filter_draft_repositions_removes_and_submits_only_reviewed_cuts(self):
+        from test_quote_bom import library
+        from test_ae_lockcuts import enable_models
+        from test_ae_panels import config,side_filters,work
+        key,view,draft=self.local_archive()
+        library(self.server.db_path)
+        with self.db:
+            enable_models(self.db)
+        draft["fixingSettings"]=config(vents=side_filters(height=700))
+        saved=self.project(key,"/draft",{**view["workingDraft"],"value":draft})
+        loaded=self.project(key)["workingDraft"]["value"]
+        p=loaded["fixingSettings"]["structure"]["panels"]
+        self.assertEqual([v["filterRow"] for v in p["vents"]],["top","bottom"])
+        initial=work(self.project(key,"/assembly",loaded))
+        self.assertEqual(len(initial["holes"]),10)
+        self.assertEqual(len(initial["pending"]),2)
+        p["approved"]=initial["check"]
+        top,bottom=p["vents"]
+        p["vents"]=[dict(top,face="right",x=50,z=75)]
+        moved=work(self.project(key,"/assembly",loaded))
+        self.assertEqual(moved["pending"],["9803 · 1"])
+        self.assertEqual((moved["groups"][0]["face"],moved["groups"][0]["at"]),("right",[140,525]))
+        self.assertEqual(len(moved["holes"]),5)
+        p["vents"]=[]
+        removed=work(self.project(key,"/assembly",loaded))
+        self.assertEqual((removed["groups"],removed["holes"],removed["pending"]),([],[],[]))
+        p["vents"]=[top,bottom]
+        restored=work(self.project(key,"/assembly",loaded))
+        self.assertEqual(restored["holes"],initial["holes"])
+        self.assertFalse(restored["pending"])
+        saved=self.project(key,"/draft",{**saved,"value":loaded})
+        review=self.project(key,"/generate",{"version":saved["version"]})["saveDecision"]
+        with patch("engineering_opening_jobs.launch") as launch:
+            result=self.project(key,"/generate",{"version":saved["version"],"confirmation":review["confirmation"]})
+        out=result["workingPreview"]
+        self.assertEqual(out["holes"],[])
+        row=next(r for r in wb.engineering_cabinet.previews(self.db,key,workspace=True) if r["revision"]==out["revision"])
+        self.assertEqual(launch.call_args.args[-1],row["payload"])
+        params=json.loads(row["payload"])["parameters"]
+        self.assertEqual([h for h in params["holes"] if h["id"] in params["fixingHoleIds"]],initial["holes"])
         self.assertEqual(self.project(key)["activeRevision"],1)
 
     def test_live_assembly_uses_unsaved_dimensions_without_writing_or_submitting(self):

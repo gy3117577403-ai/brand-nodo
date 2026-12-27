@@ -194,15 +194,6 @@ function previewDoor(group: T.Group, spec: Spec, hand: Hand, automatic: boolean,
     pin(group,x,8.5,y,4.8,39,dark,true);
     for (const dz of [-20,20]) pin(group,x,8.5,y+dz,5,4,rail,true);
   }
-  if(spec.structure?.panels){
-    const layer=frame(spec,spec.model==="AE-202"&&hand==="right"?"door_right":"door");
-    braces(layer,spec,{...spec.structure.panels.config,brace:spec.structure.panels.brace});
-    for(const part of layer.children){
-      const index=part.userData.pick==="b0"?0:1;
-      part.userData.assembly=structureSlot(braceId,rightLeaf?3-index:index);
-    }
-    group.add(layer);
-  }
 }
 export type Doors = Partial<Record<Hand, T.Group>>;
 export function matchesCabinet(spec: Spec, source?: MeshData): source is MeshData {
@@ -216,6 +207,11 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
   const doors: Doors = {};
   const {width: w} = panelSize(spec);
   const useCad = matchesCabinet(spec,source);
+  const panels=spec.structure?.panels,archived=useCad?source.parameters?.structureMachining?.brace:undefined;
+  const fixed=panels?.config.braceVariant;
+  const previewBraces=panels&&(!useCad||!!(fixed||archived?.variant)&&
+    (fixed!==archived?.variant||panels.brace.inset!==archived?.inset||
+      panels.brace.seam!==archived?.seam||panels.brace.end!==archived?.end));
   const hinge = linked ? [axisOf(spec),frontOf(spec)] : useCad && source.hinge ? source.hinge : [9.1,8.5];
   const hands: Hand[] = spec.model === "AE-202" ? ["left","right"] : [spec.hinge];
   for (const hand of hands) {
@@ -228,6 +224,18 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     doors[hand] = door;
     pivot.add(door);
     if (!useCad) previewDoor(door, spec, hand, automatic, customSeal);
+    // Keep a matching archived solid. A draft may switch profiles or move
+    // the hole line while the archived door is still the background.
+    if(previewBraces){
+      const rightLeaf=spec.model==="AE-202"&&hand==="right";
+      const layer=frame(spec,rightLeaf?"door_right":"door");
+      braces(layer,spec,{...panels.config,brace:panels.brace});
+      for(const part of layer.children){
+        const index=part.userData.pick==="b0"?0:1;
+        part.userData.assembly=structureSlot(braceId,rightLeaf?3-index:index);
+      }
+      door.add(layer);
+    }
   }
   if (!useCad) previewBody(base, spec, linked);
   else for (const part of source.parts) {
@@ -235,7 +243,7 @@ export function enclosure(spec: Spec, source?: MeshData, automatic = false, cust
     // A saved cabinet can be the background of a changed draft. Render the
     // current plan once on its door pivot, never both it and the archived strip.
     if(spec.structure?.panels&&part.id?.startsWith("strip_"))continue;
-    if(spec.structure?.panels?.config.braceDisabled&&part.id?.startsWith("brace_"))continue;
+    if((panels?.config.braceDisabled||previewBraces)&&part.id?.startsWith("brace_"))continue;
     if (!part.vertices || !part.triangles || part.accessoryId || part.trialFit) continue;
     const hand = part.group === "door_right" ? "right" : part.group === "door" ? (spec.model === "AE-101" ? spec.hinge : "left") : undefined;
     const door = hand && doors[hand];

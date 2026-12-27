@@ -10,25 +10,39 @@ def step(path):
     from OCP.STEPControl import STEPControl_Reader
     from OCP.IFSelect import IFSelect_RetDone
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.BRepTools import BRepTools
+
+    reader = STEPControl_Reader()
+    if reader.ReadFile(str(path)) != IFSelect_RetDone or not reader.TransferRoots():
+        raise ValueError("STEP")
+    shape = reader.OneShape()
+    # Some faces with curved boundaries (including the GD-60 support) are empty at
+    # ordinary resolution. Retry only that failure, without mixing meshes.
+    for attempt, (linear, angular) in enumerate(((.18, .32), (.09, .24))):
+        if attempt:
+            BRepTools.Clean_s(shape)
+        BRepMesh_IncrementalMesh(shape, linear, False, angular, False)
+        result = _step_faces(shape)
+        if result is not None:
+            return result
+    raise ValueError("face")
+
+
+def _step_faces(shape):
     from OCP.BRep import BRep_Tool
     from OCP.TopoDS import TopoDS
     from OCP.TopExp import TopExp_Explorer
     from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED
     from OCP.TopLoc import TopLoc_Location
 
-    reader = STEPControl_Reader()
-    if reader.ReadFile(str(path)) != IFSelect_RetDone or not reader.TransferRoots():
-        raise ValueError("STEP")
-    shape = reader.OneShape()
-    BRepMesh_IncrementalMesh(shape, .18, False, .32, False)
     it = TopExp_Explorer(shape, TopAbs_FACE)
     pts, faces = [], []
     while it.More():
         face = TopoDS.Face_s(it.Current())
         loc = TopLoc_Location()
         triangulation = BRep_Tool.Triangulation_s(face, loc)
-        if not triangulation:
-            raise ValueError("face")
+        if not triangulation or not triangulation.NbTriangles():
+            return None
         base = len(pts)
         if base + triangulation.NbNodes() > 500000 or len(faces) + triangulation.NbTriangles() > 180000:
             raise ValueError("size")

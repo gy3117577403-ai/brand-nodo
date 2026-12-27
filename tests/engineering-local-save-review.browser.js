@@ -50,6 +50,7 @@ async page => {
       assert(!unchanged.workingDraft.value && unchanged.workingPreview.revision === before, "无变化结束编辑并跳过生成");
 
       await button(workspace, "编辑配置").click();
+      await button(workspace, "基础规格").click();
       await workspace.getByRole("spinbutton", exact("宽")).fill("615");
       await workspace.getByRole("spinbutton", exact("高")).fill("820");
       await button(workspace, "用料").click();

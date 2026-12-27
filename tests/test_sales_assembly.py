@@ -21,7 +21,7 @@ def seed_assembly(db, company, *, stainless=False):
     """Add fictional parts, a scoped technical verdict and its actual match binding."""
     def add(key, name, code, targets, price="2.00", specification="普钢配置", **extra):
         metadata = dict(name=name, code=code, specification=specification, unit="件", measure="piece",
-                        category="柜内安装", selectable=True, version=1, **extra)
+                        category="柜内安装", selectable=True, version=1, salesPrice=price, **extra)
         db.execute("INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) "
                    "VALUES(?,?,?,?,?,'业务价','',1)",
                    (company, key, key.split("-")[0], json.dumps(metadata), price))

@@ -7,7 +7,7 @@ import type {Size,Spec} from "./fitting-layout";
 // actual seating face of the mounting ears, never on the midpoint of the bounding box.
 export function seatCrossbar(root:T.Group,code:string,centre:Size,part?:CrossPart){
   const raw=root.children[0];
-  raw.position.set(-cross.width/2,-cross.height/2,crossShape(code).ear);
+  raw.position.set(-cross.width/2,-cross.height/2,crossShape(code,part?.modelVersion).ear);
   raw.scale.set(1,1,-1);
   root.rotation.set(Math.PI/2,0,0);
   root.position.set(...centre);

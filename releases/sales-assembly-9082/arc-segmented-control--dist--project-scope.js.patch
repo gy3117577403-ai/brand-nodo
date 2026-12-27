@@ -1,0 +1,66 @@
+diff --git a/arc-segmented-control/dist/project-scope.js b/arc-segmented-control/dist/project-scope.js
+index c2217195d9be2910ea5f844adce0cd4553ae1af1..4eaaca1c2bf2e6f1857764bb8d578e1a193600fb 100644
+GIT binary patch
+delta 1631
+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
+
+delta 1394
+zcmV-&1&#W$kFWxWjj#fMgaL#Cgad>Ggaw2Kga?EOgb9QSgbRcWgbjoagb#!egb{=i
+zgcF1mgcXDqgcpPugc-CNZA!O(N*WRj3?xA)WhpFaJtRRWbeC+TJ{SRMmtkKY7MBB8
+z8omQ*DRP&Q*)tWF*;g7c1z|m9JwBIF6fzeFJ0T%qC}k;^5#}8h2q8ToAz>(VDVGuE
+z9T*F4E^u{oXeePQbSak+<{cK7gIF3S1z{*<DL<EyU>Xz%Aw4}|D0C@5myuu^6qnvu
+z8XW~;D0C@5myuu^6qgiP8X945J!L&UVJKxOKQ420a%pgLKQ3@(a#e0=bU!~ZJ8vju
+zDIq;QZzyyrCMIq!aCLKNC}8QAsO7GS=%a<^ouMFLD{m-eDJx(g;)aqSU@LDZbSW!f
+zAm*UCU@0siVJLJdml5V27`LZc8bkpBbC>K|8oUl;J##2!DJ*O~b0~BvJC`usF%|)1
+zml3Wt6BleLCMIq!aCLKNC}S>cWo~D5XgxhWY?t?28a5JRE^K9PXLM*QU?Ad#k|1C!
+zY?nV=8fpP@m%&^b6aywEX@|jF8i&DL8;8MM9EZVN9f!eO9*4nPABVwQAcw(RA&0?S
+zB8S0TBZt9UB!|IVC5ORWCWpaXCx^jYD2KsZDTl#aDu=;bD~G{cEQi5dEr-EeF1Nv4
+zFQERH@mnx|8ghJmVLxEziHqfms9-u^=&zONqlI8Baddf?gIq8u0c@A7Tre^Lb(h~<
+zFi-?!J#0Uh(WWjG0y=e<NnJ1<9(6rEJz#fbY-C_RVCR9a=9I7Ip0;2*U|>6GW+-Hr
+zgk3Nw0c3}*T`-5OT`{+<T`~t6m%(>36AC{ra%FaDb7^mGm(k@u7PkR-GA;p^I(af2
+zhhup%hhup&hhup(w_|xV7%_*8sx^m<sy2s=syBy>syK&?syVlesye(Nm$0-+1sW_a
+zE-q0|D0D1DWj|O!D0D1kDLQ2-eLF;Dmwn4R9zt#|ZEs{{Y$+xtC~hurVRCeHJwbP6
+zC~hurVRCeHEN(7jX>Db0b7^mGb1r0MaCB%XDJ(=~CMIPraA9(Eb0#Kkm)y%bApvfe
+z{>wTh0dAMj5hoNHZZ2kNcxi5DQ)P5?X>Mn8eJo^UY-Mz1Aa0ja%sL|jay@RBaab@M
+zmzB&q76EdXtjs!=7;-&jD0C?-X+32qZYeukaxQmiWOQgOa+g}oIzAU}E@*FTWph1H
+zPbhRQXm4y~b1ZT!X)Kq3M;R8EL8KiN1u1=LW+<0{M;R2CJmWG9m;TK<9ujUTEN(7n
+zZ){~!Wp-(0cP1uomoCmaAOUWdPtH0O9&$ZyWp^M`WppTXE@*FTWpgfOX>4?5awugz
+zJ|S+Gg3dZg8FDUYVRI;DE@o+NWNB_^E^u#YZgeSpd~%oM&N?tCZZ2qVY-Lhqc4=jI
+zJ$o)LE^aPpZ){~!Wp-(0cPwOSb75j^Wn?;TmpsopG68OvZ_hd}O=&%DE@o+XX>Mmz
+zWps3DZfA2WVLfR-E^~Bpbz^jOa%C)UJz+mCW?^%5Wo~J1XFF+TC}l2iVRCeHCMIbn
+zCSfKfZz+3hWpp5PJ#Uxm&pJW_ay@UCFwi<bA8#&VZ+K;ME^K9PXLM+Md~zW@J#Q{;
+zVRCCJCMGCum(UR>6qmH@CJ{U=W?^%5Wo~J1XF7W>E-r5@VsCh5b2@Y^ZDDe2I&v&w
+zaBy;Oc4cHbc5i89ATWJ>eJOo%Wps6NZXj-l@6bAj@6bDk@6bGl@6bJm@6bMn@6bPo
+z@6bSp@6bVq@6bYr@6bbs@6bet@6bhu@6bkv@6bnw@6bqx@6bty@6bxO@6b!bHrbO8
+A4gdfE

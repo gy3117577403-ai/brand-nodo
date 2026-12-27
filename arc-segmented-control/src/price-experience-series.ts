@@ -1,11 +1,8 @@
-import experience from "./price-experience-data.json";
+import { experienceSeries } from "./price-series";
+export { experienceSeries };
 
-export function experienceSeries(series: string) {
-  const code = series.trim().toUpperCase();
-  return code === "JA" || code === "JE" ? "AE" : code;
-}
-
-const catalogSeries = new Set(experience.rows.map(row => experienceSeries(row.series)));
+// Reports only use series identifiers. Keep the cabinet prices behind the catalogue API.
+const catalogSeries = new Set(["AE", "JS", "JP", "JK", "JM", "JC", "JQ", "JP超宽柜", "JS超宽柜", "操作台"]);
 
 export function catalogProductSeries(series?: string, model?: string) {
   const code = experienceSeries(series?.trim() || model?.trim().split(/[-_]/, 1)[0] || "");

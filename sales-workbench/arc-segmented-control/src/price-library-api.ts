@@ -1,6 +1,7 @@
 import { workspaceApiOrigin } from "./selection-api";
 import { clearWorkspaceSnapshots, refreshSnapshot } from "./workspace-snapshot";
 import { partLabels } from "./part-labels";
+import { permitsLockSelection, trialCode } from "./door-lock-policy";
 
 export type ModelKind = "accessory" | "auxiliary";
 export type RateKind = "sheet" | "coating" | "packaging";
@@ -27,7 +28,20 @@ export type MaterialCatalog = {
 };
 export type PriceBasis = "参考价" | "业务价" | "试算参考价";
 
+export type CostBinding = { rule: number; material?: string; cabinet?: Record<string, number> };
+export type CostStep = { label: string; expression: string; unit: string; tokens: (number | string)[] };
+export type CostLibrary = {
+  materials: { code: string; density: number; price: number; spray: number }[];
+  rules: {
+    id: number; name: string; group: string; series: string; unit: string;
+    references?: { model: string; dims: Record<string, number>; sale: string; unit: string; row: number }[];
+    dimensions: string[]; defaults: Record<string, number>; steps: CostStep[];
+  }[];
+};
+
 export type PriceRecord = {
+  costRule?: CostBinding;
+  firstCategory?: string | null;
   aePick?:boolean; assemblyCount?:number|null;
   id: string;
   kind: PriceKind;
@@ -39,6 +53,8 @@ export type PriceRecord = {
   fitting?: import("./fitting-layout").Definition;
   unit: string;
   measure: string;
+  salesPrice?: string | null;
+  facePriceIssue?: string;
   price: string | null;
   basis: PriceBasis;
   note: string;
@@ -46,6 +62,7 @@ export type PriceRecord = {
   version: number | null;
   effectiveFrom: string;
   modelCode: string;
+  previewKind?: "post03" | "post0301" | "plate" | "jk" | "gd60" | "gd100";
   modelNote?: string;
   material?: string;
   customModel?:boolean;
@@ -61,6 +78,8 @@ export type PriceRecord = {
   editable: boolean;
   selectable?: boolean;
   priceHidden?: boolean;
+  hasSalesPrice?: boolean;
+  supplySource?: string;
   targets?: string[];
   managementVersion?: number;
   applicable?: boolean;
@@ -70,6 +89,7 @@ export type PriceRecord = {
 };
 
 export type PriceList = {
+  costLibrary?: CostLibrary;
   items: PriceRecord[];
   configured: boolean;
   canMaintain: boolean;
@@ -132,6 +152,28 @@ export function loadPrices(kind: PriceKind, context?: ModelContext, signal?: Abo
   }
   const fetchList=(signal?:AbortSignal)=>read<PriceList>(base+"?"+query,{signal});
   return context?fetchList(signal):refreshSnapshot("price:"+kind,fetchList,signal);
+}
+
+// Assembly also needs linked components omitted by the picker. Never share
+// this snapshot with the maintenance catalogue, which contains trial models.
+export async function loadAssemblyPrices(kind:ModelKind,signal:AbortSignal,installed:string[]=[],context?:ModelContext){
+  const query=new URLSearchParams({kind,assembly:"1"});
+  const result=context?await loadPrices(kind,context,signal):await refreshSnapshot("price:assembly:"+kind,
+    request=>read<PriceList>(base+"?"+query,{signal:request}),signal);
+  const items=result.items.filter(permitsLockSelection);
+  // An old project can still resolve its own pinned geometry. This record
+  // cannot become a new selection or a replacement.
+  if(kind==="auxiliary"&&installed.length){
+    const pinned=new URLSearchParams({kind});
+    if(context?.quote&&context.line){
+      pinned.set("quote",context.quote);
+      pinned.set("line",context.line);
+    }
+    for(const id of new Set(installed))pinned.append("assemblyItem",id);
+    const history=await read<PriceList>(base+"?"+pinned,{signal});
+    items.push(...history.items.filter(p=>installed.includes(p.id)&&trialCode(p.code)));
+  }
+  return {...result,items};
 }
 
 function write<T>(url: string, method: "PUT" | "POST", body: object) {

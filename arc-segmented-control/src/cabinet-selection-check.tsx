@@ -1,4 +1,4 @@
-import {trialFixings,type WallDirection} from "./fixing-layout";
+import {syncCrossRemoval,trialFixings,type WallDirection} from "./fixing-layout";
 import {useEffect, useMemo, useRef, useState} from "react";
 import {Focus, RotateCcw, Eye, AlertTriangle} from "lucide-react";
 import {planAssembly, assemblySide, type Plan} from "./assembly-layout";
@@ -10,7 +10,9 @@ import type {Sheet} from "./bom-data";
 import {previewAssembly, type CabinetDraft} from "./engineering-api";
 import {activeHoles} from "./hole-policy";
 import {locateOnly} from "./fastening-layout";
-import {loadPrices, materialRequest, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
+import {loadAssemblyPrices, loadPrices, materialRequest, type MaterialCatalog, type PriceRecord, type ModelKind} from "./price-library-api";
+import {installedTrialIds} from "./door-lock-policy";
+import {isAE} from "./fitting-layout";
 import {requireRoofRule,roofScope} from "./cabinet-roof-choice";
 import {fittedRoofChange,readRoofRules,type RoofBook,type RoofRules,type RuleField} from "./cabinet-roof-rules";
 import {withPreference} from "./cabinet-choice-default";
@@ -19,14 +21,17 @@ import {rails,railRule,snapPosition} from "./interior-layout";
 import {innerCodes} from "./inner-door-layout";
 import {measurePost,postMeshIssue,validatePosts} from "./inner-post-rule";
 import {foamId,foamChoice,foamPatch} from "./cabinet-foam";
-import {trialPath} from "./ae-linkage";
+import {mm,trialPath} from "./ae-linkage";
+import {cross} from "./crossbar-layout";
 import {plateChoice,plateId,changePlate} from "./cabinet-plate";
 import {changeControl,controlChoices} from "./cabinet-controls";
 import {refs} from "./control-layout";
 import {stripId,stripChoice,changeStrip} from "./door-strip";
 import {braceId,braceChoice,changeBrace,type BraceEdit} from "./cabinet-brace";
+import {isBraceStayNote,braceVariant} from "./door-brace";
 import {bottomChoices,changeBottom,isBottomId,measureBottom} from "./cabinet-entry-standard";
-import {adapted,loadAdaptations,type Directory} from "./mount-directory-data";
+import {adapted,loadAdaptations,replacementChoices,type Directory} from "./mount-directory-data";
+import {lockOptions} from "./assembly-locks";
 import {measureRoof} from "./cabinet-measure";
 import {stockRecovery,restoreStock} from "./assembly-relations";
 import {difference,isLock} from "./assembly-choices";
@@ -114,6 +119,7 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
   const [error,fail]=useState("");
   const [attempt,setAttempt]=useState(0);
   const draft=source?.draft,model=draft?.model,roofMount=source?.roofMount;
+  const installed=JSON.stringify(installedTrialIds(draft?.parts));
   const retry=()=>setAttempt(n=>n+1);
   useEffect(()=>{
     if(!model)return;
@@ -121,7 +127,9 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
     window.addEventListener(materialsChanged,retry);
     fail("");
     const load=async(kind:ModelKind)=>{
-      const [all,scoped]=await Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,{model},signal)]);
+      const [all,scoped]=await Promise.all([
+        isAE(model)?loadAssemblyPrices(kind,signal,JSON.parse(installed)):loadPrices(kind,undefined,signal),
+        loadPrices(kind,{model},signal)]);
       return {info:all.materialCatalog,records:scopedRecords(all.items,scoped.items)};
     };
     Promise.all([load("accessory"),load("auxiliary"),loadAdaptations(signal)])
@@ -133,14 +141,19 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
           records:[...made.records,...bought.records]});
       }).catch(e=>{if(!signal.aborted){setCatalog(undefined);fail(errorText(e));}});
     return ()=>{ac.abort();window.removeEventListener(materialsChanged,retry);};
-  },[model,attempt]);
+  },[model,attempt,installed]);
   const entries=useMemo(()=>{
     if(!draft||!catalog||catalog.model!==draft.model||!sheet||sheet.spec.model!==draft.model)return [];
     const rules=roofMount?catalog.registry:undefined;
     const current={...catalog,sheet,wallRule:rules?.wallRule,entryRule:rules?.entryRule,flatEntryRule:rules?.flatEntryRule};
     return [...choicesFor(current,draft,"accessory",roofMount),...choicesFor(current,draft,"auxiliary",roofMount)];
   },[catalog,sheet,draft,roofMount]);
-  return {entries,records:catalog?.model===model?catalog?.records:undefined,error,retry,loading:!!model&&!error&&(catalog?.model!==model||!sheet)};
+  const lockVariants=useMemo(()=>{
+    if(!model||!sheet?.structurePlan||sheet.spec.model!==model||catalog?.model!==model||!catalog.registry)return [];
+    const scope=model==="AE-101"?model+":"+draft?.doorHinge:model;
+    return lockOptions(sheet,replacementChoices(catalog.records,scope,catalog.registry));
+  },[catalog,sheet,model,draft?.doorHinge]);
+  return {entries,lockVariants,records:catalog?.model===model?catalog?.records:undefined,error,retry,loading:!!model&&!error&&(catalog?.model!==model||!sheet)};
 }
 
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {
@@ -164,7 +177,9 @@ export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind
     // in the full catalog, but only offer a real candidate returned for this project.
     const scope={model:d.model};
     const other=kind==="auxiliary"?"accessory":"auxiliary";
-    Promise.all([loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),loadPrices(other,purchase&&d.model==="AE-202"?undefined:scope,signal),
+    const ae=isAE(d.model),installed=installedTrialIds(d.parts);
+    Promise.all([ae?loadAssemblyPrices(kind,signal,installed):loadPrices(kind,undefined,signal),loadPrices(kind,scope,signal),
+      ae?loadAssemblyPrices(other,signal,installed,purchase&&d.model==="AE-202"?undefined:scope):loadPrices(other,scope,signal),
       preview?previewAssembly(project,preview,signal):undefined,
       (roofMount||d.model==="AE-101"||d.model==="AE-202")?loadAdaptations(signal):undefined])
       .then(([all,scoped,related,sheet,registry])=>{
@@ -203,7 +218,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   const manual=activeHoles(after);
   const plan=planAssembly(sheet,records,after.parts,false,sheet.structurePlan?.gauge.door,
     sheet.linkage?.settings,after.lockRules,manual,false,after.hingeSettings);
-  plan.spec.braceGauge=after.sheetStock.brace?.thickness;
+  plan.spec.braceGauge=braceVariant(sheet.structurePlan?.panels?.config.braceVariant)?.thickness??after.sheetStock.brace?.thickness;
   const rail=!!rails[p.code];
   const railParts=rail?sheet.fixingPlan?.interior?.parts.filter(k=>k.item===p.id)??[]:[];
   const expectedCount=qty+railParts.filter(k=>k.linked).length;
@@ -221,17 +236,13 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     for(const id of ids)if(id && plan.mounts.some(m=>m.id===id))conflicts.add(id);
   }
   const advice=new Set<string>();
+  if(input.entry.brace||input.entry.stay)for(const note of sheet.structurePlan?.controls?.notes??[])
+    if(isBraceStayNote(note))advice.add(note);
   if(input.baseline){
     for(const warning of sheet.warnings??[]){
       if(!tubeOver || warning!==hinges.issue)problems.add(warning);
     }
     if(sheet.hingePlan?.issue&&!tubeOver)problems.add(sheet.hingePlan.issue);
-    if(p.fitting?.trialLock){
-      if(plan.mounts.some(m=>m.material.id!==p.id&&(m.profile==="lock"||m.direction)))
-        problems.add("原锁或配套锁杆仍在柜内，请重新核对换装。");
-      if(after.model==="AE-101"&&after.doorHinge==="left"&&p.fitting.trialLock!=="MS705-1")
-        advice.add("当前锁舌朝左，左开门需核对锁舌换向。");
-    }
     if(isLock(p.code)){
       if(p.code==="30102000002"&&after.model==="AE-202")
         advice.add("右主动门锁舌搭接逐把待核，未确认不开孔。");
@@ -250,7 +261,8 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   }else if(installed.some(m=>m.fastening?.mode==="locate")){
     advice.add("资料盒当前仅定位，请在整柜中核对固定方式。");
   }
-  const selected=sheet.rows.find(r=>r.id===p.id&&!r.depth);
+  // A sales handoff also lists the structural kit in the BOM. Only a second loose model duplicates it.
+  const selected=sheet.rows.find(r=>r.id===p.id&&!r.depth&&!r.assemblyRole);
   if(input.entry.wall){
     const {rule,part}=input.entry.wall, fix=sheet.fixingPlan;
     const pts=fix?.stations.filter(v=>v.kind==="wall")??[];
@@ -353,10 +365,12 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   }else if(input.entry.brace){
     const core=sheet.structurePlan,panels=core?.panels,b=panels?.brace,rule=input.entry.brace.rule;
     const next=after.fixingSettings?.structure?.panels;
+    const v=braceVariant(next?.braceVariant);
     const expected=input.braceEdit?.position??input.entry.brace.position;
     if(!core?.doorBraceRule||core.doorBraceRule.revision!==rule.revision||!panels||!b||
        b.perUnit!==qty||b.inset!==expected.inset||b.end!==expected.end||expected.seam!=null&&b.seam!==expected.seam||
-       panels.config.braceRevision!==next?.braceRevision||selected||installed.length)
+       panels.config.braceRevision!==next?.braceRevision||panels.config.braceVariant!==next?.braceVariant||
+       v&&(b.length!==v.length||b.count!==v.count||b.first!==v.first||b.endBore!==v.endBore)||selected||installed.length)
       problems.add("弯角件版次、位置或数量与门板不符，请重新试装。");
     for(const reason of [...panels?.issues??[],...core?.fastening?.issues??[],...core?.controls?.issues??[]])problems.add(reason);
     for(const lock of sheet.lockPlan??[])if(lock.issue)problems.add(lock.kind+" · "+lock.issue.replace("门内加强件","弯角件"));
@@ -418,6 +432,11 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     for(const issue of delta.added)problems.add(issue.text);
   }
   if(input.entry.brace){
+    // The same collision can be reported by the lock, the panel and both
+    // hardware instances. Keep the server's actionable edge-distance message.
+    for(const issue of sheet.structurePlan?.panels?.issues??[])if(issue.startsWith("Z 型弯角件与 ")&&problems.has(issue)){
+      for(const text of problems)if(text.endsWith(" · "+issue))problems.delete(text);
+    }
     const lockIssues=(sheet.lockPlan??[]).filter(lock=>lock.issue?.includes("与门内加强件重叠"));
     if(lockIssues.length&&lockIssues.some(l=>!delta.existing.has(l.issue!))){
       for(const text of problems)if(text==="与门内加强件重叠"||lockIssues.some(lock=>
@@ -493,6 +512,7 @@ async function check(input:TestInput,signal:AbortSignal) {
       change.fixingSettings=withBaseSize(draft.fixingSettings??trialFixings(),baseChoice(pref.value));
   }
   if(entry.plinth||draft.fixingSettings?.outfit?.windows)change=syncPlinth(draft,change,pref?.kind==="cover"?String(pref.value):undefined);
+  change=syncCrossRemoval(draft,change);
   const after={...draft,...change};
   const [sheet,prior]=await Promise.all([previewAssembly(project,after,signal),
     entry.roofMode==="compare"?previewAssembly(project,draft,signal):undefined]);
@@ -648,6 +668,9 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
   const changes=input.baseline?difference(input.baseline,result.sheet):[];
   const positions=mounted.map(m=>m.hardware==="ring"&&mounted.length===1&&Math.abs(m.x-plan.spec.width/2)<0.01
     ?"柜顶居中":assemblySide(m));
+  const panels=mounted.flatMap(m=>m.crossbar?.code===cross.panel&&m.material.version===cross.panelLayout.version?[m.crossbar]:[]);
+  const brackets=mounted.flatMap(m=>m.crossbar?.code===cross.bracket&&m.material.version===cross.bracketLayout.version?[m.crossbar]:[]);
+  const rear=[...panels,...brackets].map(m=>mm(plan.spec.depth-m.centre[1]));
   return <>
     {!!changes.length&&<div className="cp-delta"><strong>{problems.length?"拟变更":isLock(p.code)?"应用后变更 · 门板选配":"应用后变更"}</strong>
       {changes.map((t,i)=><div key={i} className={t.startsWith("移除")?"cp-warn":""}>{t}</div>)}</div>}
@@ -659,7 +682,12 @@ export function CheckFacts({test,input}:{test:CheckView;input:TestInput}){
         <p>锁芯距门底　{mounted.map(m=>Number(m.y.toFixed(2))).join(" / ")} mm</p>}
       <p>距锁边　{Number((mounted[0].hand==="right"?mounted[0].x:plan.spec.width-5-mounted[0].x).toFixed(2))} mm</p>
     </>}
-    {!!mounted.length && <p>安装位置　{[...new Set(positions)].join("、")}</p>}
+    {rear.length>0?<>
+      {brackets.length>0?<p>向柜后内凹 · 中心距柜底　{brackets.map(m=>mm(m.centre[2])).join("、")} mm</p>:
+        <p>各排中心距柜顶　{panels.map(m=>mm(plan.spec.height-m.centre[2])).join("、")} mm</p>}
+      <p>安装面距背板　{rear.every(n=>n===rear[0])?rear[0]:rear.join("、")} mm</p>
+      {panels.some(m=>m.position.support)&&<p>支承回边　{panels.map(m=>m.position.support||"—").join("、")} mm</p>}
+    </>:!!mounted.length&&<p>安装位置　{[...new Set(positions)].join("、")}</p>}
     {problems.length?<div className="cp-warn" role="alert">
       <strong>未通过装配检查</strong>{problems.map(t=><p key={t}>{t}</p>)}
     </div>:ready&&<strong className={advice.length?"":"cp-pass"} role="status">

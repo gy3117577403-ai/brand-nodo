@@ -21,6 +21,69 @@ def brace_size(p):
     return dict(p, height=p["height"]+60-2*b["end"]) if b else p
 
 
+def fixed_brace_profile(p):
+    """Use only the profile frozen in this job. Never fall back to a standard rail."""
+    b = brace_spec(p) or {}
+    if not b.get("variant"):
+        return None
+    r = b.get("profile")
+    if (not r or r.get("code") != b["variant"] or r.get("profile") not in ("C", "Z")
+            or not math.isclose(r["length"], p["height"]-2*b["end"], abs_tol=1e-6)):
+        raise ValueError("弯角件图号、长度或试装截面与当前门板不符。")
+    return r
+
+
+def fixed_brace(r):
+    """One formed trial rail, referenced to its exposed row of mounting holes."""
+    from geometry import closed_face, section_path
+    w,d,L,t,a = (r[k] for k in ("width","depth","length","thickness","frontTrim"))
+
+    def line(x,y):
+        return ("line", (x,y))
+
+    def flange(y, start, edges, x, holes):
+        face = closed_face(section_path(start, edges))
+        cutters = [bd.Circle(diameter/2).face().translate((x,z,0)) for z,diameter in holes]
+        face = face.cut(*cutters)
+        plane = bd.Plane(origin=(0,y,0), x_dir=(1,0,0), z_dir=(0,-1,0))
+        return bd.Solid.extrude(plane.from_local_coords(face), (0,-t,0))
+
+    row = [(r["first"]+i*r["pitch"],r["bore"]) for i in range(r["count"])]
+    row.extend((z,r["endBore"]) for z in (r["endInset"],L-r["endInset"]))
+    n,offset = r["backCount"],r["backInset"]
+    back = [(offset+i*(L-2*offset)/(n-1),r["backBore"]) for i in range(n)]
+    if r["profile"]=="C":
+        # Outer R2.5, inner R0.5. The contact leg extends beyond the two
+        # bends, with a 0.3 mm relief and R5 corners at each end.
+        R=2.5
+        front = flange(d, (R,a), [
+            line(w-5,a), ("arc",(w-5,a+5),5,-90,0), line(w,L-a-5),
+            ("arc",(w-5,L-a-5),5,0,90), line(R,L-a), line(R,a)
+        ],r["frontX"],row)
+        rear = flange(t, (5,0), [
+            line(w-5,0), ("arc",(w-5,5),5,-90,0), line(w,L-5),
+            ("arc",(w-5,L-5),5,0,90), line(5,L), ("arc",(5,L-5),5,90,180),
+            line(0,L-a+.3), line(2.1,L-a+.3), line(2.1,L-a), line(R,L-a),
+            line(R,a), line(2.1,a), line(2.1,a-.3), line(0,a-.3), line(0,5),
+            ("arc",(5,5),5,180,270)
+        ],r["backX"],back)
+        bend = closed_face(section_path((R,0), [
+            ("arc",(R,R),R,-90,-180), line(0,d-R), ("arc",(R,d-R),R,180,90),
+            line(R,d-t), ("arc",(R,d-R),R-t,90,180), line(t,R),
+            ("arc",(R,R),R-t,180,270), line(R,0)
+        ]))
+        web = bd.Solid.extrude(bend, (0,0,L-2*a)).translate((0,0,a))
+    else:
+        # The SUS trial uses the specified gauge around the drawn web centre.
+        x=12.5
+        u,v=x-t/2,x+t/2
+        front = flange(d, (6,0), [line(u,0),line(u,L),line(6,L),line(0,L-6),line(0,6),line(6,0)],
+                        r["frontX"],row)
+        rear = flange(t, (v,0), [line(w,0),line(w,L),line(v,L),line(v,0)],r["backX"],back)
+        web = bd.Solid.make_box(t,d,L).translate((u,0,0))
+    return web.fuse(front,rear).clean().translate((-r["frontX"],0,0))
+
+
 def profile(p):
     from sheet_parameters import thicknesses
     t = thicknesses(p)["mount"]
@@ -249,20 +312,28 @@ def models(module):
         if braces:
             from geometry import bracket
             dual = p["configuration"]["kind"]=="double"
+            variant=fixed_brace_profile(p)
+            rail=fixed_brace(variant) if variant else None
+            code=variant["code"] if variant else f'FJ.WJJ.{h-2*b["end"]:g}'
+            gauge=variant["thickness"] if variant else ts["brace"]
             for ident in braces:
                 inside = ident.startswith("brace_right")
                 second = dual and ident in ("brace_left_right","brace_right_right")
                 latch = b.get("seam", b["inset"]+(35 if dual else 0))
-                dx = 31-latch if inside else b["inset"]-31
-                shape = bracket(inside,w/2 if dual else w,brace_size(p)["height"],d,ts["brace"],ts["door"],end_radius=3)
-                shape = shape.mirror(bd.Plane(origin=(0,d/2,0),z_dir=(0,1,0))).translate((dx,0,b["end"]-30))
+                if variant:
+                    x = (w/2 if dual else w)-latch-3.5 if inside else b["inset"]+3.5
+                    shape = (rail.mirror(bd.Plane.YZ) if inside else rail).translate((x,ts["door"],b["end"]))
+                else:
+                    dx = 31-latch if inside else b["inset"]-31
+                    shape = bracket(inside,w/2 if dual else w,brace_size(p)["height"],d,gauge,ts["door"],end_radius=3)
+                    shape = shape.mirror(bd.Plane(origin=(0,d/2,0),z_dir=(0,1,0))).translate((dx,0,b["end"]-30))
                 if second:
                     shape = shape.mirror(bd.Plane(origin=(w/2,0,0),z_dir=(1,0,0)))
                 if not shape.is_valid or len(shape.solids())!=1:
                     raise ValueError("弯角件实体无效")
                 color=(.59,.68,.70)
                 name=(("右门·" if second else "左门·") if dual else "")+("内侧" if inside else "外侧")+"加强件"
-                parts.append(dict(id=ident,name=name,code=f'FJ.WJJ.{h-2*b["end"]:g}',thickness=ts["brace"],
+                parts.append(dict(id=ident,name=name,code=code,thickness=gauge,
                                   group="door_right" if second else "door",color=color,explode=[0,-60,0],
                                   shape=named(shape,ident,color)))
         def add(key, name, code, shape, gauge=None):
@@ -288,6 +359,8 @@ def models(module):
         if plan(p) and part == "mount":
             return blank(p)
         if part=="brace" and brace_spec(p):
+            if fixed_brace_profile(p):
+                raise ValueError("940 不锈钢弯角件仅供试装，加工展开待核。")
             from flats import base_flat
             data = base_flat("brace",module.legacy_parameters(brace_size(p)))
             if module.dual(p):
@@ -386,9 +459,10 @@ def modular(module):
                 if name in drawings:
                     drawings[name]=digest([drawings[name],"no-braces"])
         elif brace_spec(p):
+            basis="fixed-rail-v1" if fixed_brace_profile(p) else "end-hole-6"
             for key in parts:
                 if key.startswith("brace_"):
-                    parts[key] = digest([parts[key],"end-hole-6",brace_spec(p)])
+                    parts[key] = digest([parts[key],basis,brace_spec(p)])
             out["projections"]["brace"] = parts["brace_left"]
             out["cuts"]["brace"] = digest([out["cuts"]["brace"],parts["brace_left"]])
             for name in ("brace","formed_brace","door_weld","door_right_weld"):
@@ -424,13 +498,18 @@ def keepouts(module):
             items.append(dict(part="wrap",name=name,type="circle",x=x,y=y,diameter=2*r))
         b = brace_spec(p)
         if b and face["id"] in ("door","door_right"):
+            variant=fixed_brace_profile(p)
             for k in items:
                 if k["part"].startswith("brace_"):
-                    if k["part"].startswith("brace_right"):
+                    inside=k["part"].startswith("brace_right")
+                    if inside:
                         dual = p["configuration"]["kind"]=="double"
                         k["x"]=face["width"]-b.get("seam", b["inset"]+(35 if dual else 0))
                     else:
                         k["x"]=b["inset"]
+                    if variant:
+                        k["x"]+=(-1 if inside else 1)*(1+variant["width"]/2-variant["frontX"])
+                        k["width"]=variant["width"]+4
                     k["height"]+=60-2*b["end"]
         if face["id"] == "back":
             for x,z in plan(p)["studs"]:
@@ -454,8 +533,14 @@ def formed_template(module):
                 low[1] = high[1]-plan(p)["lip"]
         if part=="brace" and brace_spec(p):
             b=brace_spec(p)
-            low[0]+=b["inset"]-31
-            high[0]+=b["inset"]-31
+            variant=fixed_brace_profile(p)
+            if variant:
+                low[0]=b["inset"]+3.5-variant["frontX"]
+                high[0]=low[0]+variant["width"]
+                high[1]=low[1]+variant["depth"]
+            else:
+                low[0]+=b["inset"]-31
+                high[0]+=b["inset"]-31
             low[2],high[2]=b["end"],p["height"]-b["end"]
         return low,high
     module.part_bounds = bounds
@@ -494,6 +579,8 @@ def drawing(module):
     def compose(part,p,*args,**kwargs):
         door = part in ("door_weld","door_right_weld")
         b = brace_spec(p)
+        if fixed_brace_profile(p) and (door or part in ("assembly","brace","formed_brace")):
+            raise ValueError("940 不锈钢弯角件仅供试装，正式图纸待核。")
         if not plan(p) or not (part in ("mount","wrap","body_weld") or door and b and "seam" in b):
             return native(part,p,*args,**kwargs)
         document = module.document
