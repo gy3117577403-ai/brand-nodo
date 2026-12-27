@@ -50,6 +50,44 @@ class Releases(unittest.TestCase):
     def switch(self, *_args, **_kwargs):
         self.args.active = self.new
 
+    def test_data_release_only_changes_feed(self):
+        import sqlite3
+        path = self.old.parent / "data.sqlite3"
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE parts(company TEXT, sku TEXT)")
+            db.execute("INSERT INTO parts VALUES('nodo','x')")
+            receipt = registry.table_receipt(db, "parts")
+            with self.assertRaises(ValueError):
+                registry.table_receipt(db, "parts;DELETE")
+        db.close()
+        plan = dict(self.plan, files={}, tables={"parts": receipt}, title="更新价格库")
+        self.args.service = "test"
+        with patch.object(registry, "active_root", return_value=self.old), \
+             patch.object(registry, "service_database", return_value=path):
+            self.run_op("report", self.plan)
+            initial = self.state()
+            self.assertEqual(self.run_op("data-check", plan), "数据核验通过")
+            self.assertEqual(self.state(), initial)
+            with self.assertRaises(ValueError):
+                self.run_op("data-publish", dict(plan, tables={"parts": dict(receipt, rows=2)}))
+            with self.assertRaises(ValueError):
+                self.run_op("data-publish", dict(plan, files=self.plan["files"]))
+            self.assertEqual(self.state(), initial)
+            version = self.run_op("data-publish", plan)
+            self.assertEqual(self.run_op("data-publish", plan), version)
+            saved = self.state()
+            public = releases.feed(saved, set(), False, self.old)["items"]
+            self.assertEqual(len(public), 1)
+            self.assertEqual(public[0]["title"], "更新价格库")
+            self.assertFalse(public[0]["read"])
+            self.assertNotIn("dataDigest", public[0])
+            self.assertNotEqual(saved["history"][0]["commit"], saved["revision"])
+            self.assertEqual(saved["history"][0]["publisher"], "甲")
+            self.assertEqual(dict(saved, history=[]), initial)
+            with self.assertRaises(ValueError):
+                self.run_op("adopt", plan)
+
+
     def test_parallel_reports_and_visibility(self):
         self.assertEqual(self.run_op("report")["status"], "待同步")
         other = dict(self.plan, author="乙", commit="c"*40, files={"sales.js":[registry.digest(b"old"),"f"*64]})

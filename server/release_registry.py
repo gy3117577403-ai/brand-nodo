@@ -70,7 +70,7 @@ def changed(a, b):
     return sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
 
 
-def validate(plan):
+def validate_description(plan):
     check(isinstance(plan, dict), "缺少更新说明")
     for key, limit in (("title", 100), ("author", 100), ("detail", 3000),
                        ("impact", 250), ("action", 250), ("source", 100)):
@@ -79,6 +79,10 @@ def validate(plan):
     check(plan.get("module") in MODULES and plan.get("kind") in KINDS, "请检查模块和类型")
     for key in ("base", "commit"):
         check(re.fullmatch("[0-9a-f]{40}", str(plan.get(key))), "请检查提交号")
+
+
+def validate(plan):
+    validate_description(plan)
     refs = plan.get("requests", [])
     check(isinstance(refs, list) and len(refs) <= 100 and all(
         isinstance(r, str) and re.fullmatch(r"REQ-[0-9]{6,}:[1-9][0-9]*", r) for r in refs),
@@ -216,6 +220,70 @@ def entry(state, plan, publisher, expected, mode, tone="gray", operator=None):
     return row
 
 
+def service_database(service, root):
+    pid = subprocess.check_output(["systemctl", "show", service, "-p", "MainPID", "--value"],
+                                  text=True).strip()
+    check(pid.isdigit() and int(pid) > 0, "服务未运行")
+    argv = Path("/proc", pid, "cmdline").read_bytes().decode().strip("\0").split("\0")
+    check(str(root / "server/workbench.py") in argv and "--database" in argv, "无法核实业务库")
+    database = Path(argv[argv.index("--database") + 1]).resolve(strict=True)
+    return database
+
+
+def table_receipt(db, name):
+    """Fingerprint a whole company data table. No row contents go in the release feed."""
+    check(isinstance(name, str) and re.fullmatch("[a-z][a-z_0-9]{0,62}", name), "数据表名无效")
+    check(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone(),
+          "找不到数据表 " + name)
+    check(any(col[1] == "company" for col in db.execute(f'PRAGMA table_info("{name}")')), "缺少公司范围")
+    fingerprints = []
+    for row in db.execute(f'SELECT * FROM "{name}" WHERE company=?', ("nodo",)):
+        encoded = json.dumps(tuple(row), ensure_ascii=False, separators=(",", ":"),
+                             default=lambda b: {"bytes": digest(b)}).encode()
+        fingerprints.append(digest(encoded))
+    return {"rows": len(fingerprints), "sha256": digest("".join(sorted(fingerprints)).encode())}
+
+
+def data_release(args, state, plan, root, operator):
+    """Record verified data without switching the program, client update or pending plans."""
+    import sqlite3
+    from contextlib import closing
+    validate_description(plan)
+    check(plan.get("files") == {} and not plan.get("requests"), "数据登记不能包含程序文件或需求")
+    check(plan["base"] == state["revision"] == revision(root) and inventory(root) == state["manifest"],
+          "运行版本与登记不一致，请重新核对")
+    name, tone = identity(args.journal)
+    tables = plan.get("tables")
+    check(isinstance(tables, dict) and 0 < len(tables) <= 50, "缺少数据核验清单")
+    check(args.service, "数据登记必须绑定实际服务")
+    database = service_database(args.service, root)
+    check(database.is_relative_to(args.journal.parent.parent), "业务库目录不匹配")
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        for table, expected in tables.items():
+            check(table_receipt(db, table) == expected, "数据校验未通过 " + table)
+    key = digest(json.dumps([plan["commit"], sorted(tables)]).encode())
+    previous = next((r for r in state["history"] if r.get("dataKey") == key), None)
+    if previous:
+        check(previous["dataDigest"] == digest(json.dumps(tables, sort_keys=True).encode()),
+              "同一数据提交的核验值已改变")
+        return previous["version"]
+    if args.op == "data-check":
+        return "数据核验通过"
+    check(args.op == "data-publish", "数据登记操作无效")
+    stamp = now()
+    prefix = "D" + stamp[:10].replace("-", ".") + "."
+    number = 1 + sum(r["version"].startswith(prefix) for r in state["history"])
+    row = {k: plan[k] for k in ("title", "detail", "author", "kind", "module", "impact", "action", "source")}
+    row.update(id=uuid.uuid4().hex, version=prefix + f"{number:02d}", time=stamp,
+               publisher=name, tone=tone, operator=operator, mode="数据更新", files=[], commit="",
+               dataCommit=plan["commit"], dataKey=key, dataDigest=digest(json.dumps(tables, sort_keys=True).encode()))
+    state["history"].insert(0, row)
+    save(args.journal, state)
+    return row["version"]
+
+
 def execute(args, plan, publisher):
     path = args.journal
     root = active_root(args)
@@ -224,6 +292,8 @@ def execute(args, plan, publisher):
         save(path, dict(history=[], plans={}, failures=[], revision=args.baseline, manifest=inventory(root)))
         return "基线已核实"
     state = read(path)
+    if args.op in ("data-check", "data-publish"):
+        return data_release(args, state, plan, root, publisher)
     key = validate(plan)
     if args.op == "report":
         check(key not in state["plans"] or state["plans"][key]["operator"] == publisher,
@@ -280,7 +350,7 @@ def main():
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--baseline")
     parser.add_argument("--plan", type=Path, help="缺省从标准输入读取")
-    parser.add_argument("op", choices=("init", "report", "withdraw", "check", "publish", "adopt"))
+    parser.add_argument("op", choices=("init", "report", "withdraw", "check", "publish", "adopt", "data-check", "data-publish"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     plan = None if args.op == "init" else read(args.plan) if args.plan else json.load(sys.stdin.buffer)

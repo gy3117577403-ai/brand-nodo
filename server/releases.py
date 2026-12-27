@@ -26,7 +26,8 @@ def scan(root):
 def feed(state, seen, manager, root):
     out = []
     for item in state["history"]:
-        row = {k: v for k, v in item.items() if manager or k not in ("files", "commit", "source", "operator")}
+        row = {k: v for k, v in item.items() if manager or k not in (
+            "files", "commit", "source", "operator", "dataCommit", "dataKey", "dataDigest")}
         row.pop("requests", None)  # Exposed only to authorized participants in the request feed.
         row["publisher"] = state.get("displayNames", {}).get(item["id"], row["publisher"])
         if not manager:
