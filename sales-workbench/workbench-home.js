@@ -85,7 +85,7 @@ function getQuoteTask(quote, currentOwner) {
   const review = quote.stage === "approval" && quote.teamRead && quote.ownerId !== currentOwner && quote.reviewHref;
   const sent = quote.stage === "sent";
   const documentType = "报价";
-  const quoteAction = flow.current === 5 ? "已转订单" : flow.current === 4 ? "已生成合同"
+  const quoteAction = flow.current === 6 ? "已转订单" : flow.current === 5 ? "已生成合同"
     : sent ? "已发出" : quote.stage === "approved" ? "待发出" : quote.stage === "revision" ? "待修改"
     : flow.current === 2 ? "待核对报价单" : flow.current === 1 ? "待数据核对"
     : isEmptySalesDraft(quote) ? "待添加产品" : quote.stage === "costing" ? "待核算" : "待" + flow.steps[flow.current];
@@ -98,7 +98,7 @@ function getQuoteTask(quote, currentOwner) {
     : quote.stage === "approved" || sent ? quote.approved?.approvedAt ?? quote.lastPendingUpdate ?? (sent ? undefined : quote.updated)
     : quote.selection?.createdAt ?? quote.intake?.createdAt;
   const returnReason = revising ? quote.selection?.review?.reason : undefined;
-  const quoteLabel = flow.current >= 4 ? quoteAction : quote.stage === "approval" ? "待主管审核"
+  const quoteLabel = flow.current >= 5 ? quoteAction : quote.stage === "approval" ? "待主管审核"
     : quote.stage === "revision" ? "报价退回（需修改）"
     : quote.stage === "approved" ? (directlyFinalized ? "已定稿待发出" : "已批准待发出") : quoteAction;
   const notes = {
@@ -123,8 +123,8 @@ function getQuoteTask(quote, currentOwner) {
     tone: quote.stage === "costing" ? "blue" : sent ? "green" : "amber",
     assignee: quote.stage === "approval" ? (review ? currentOwner : "approval")
       : quote.ownerId ?? quote.intake?.ownerId ?? currentOwner,
-    updated: quote.updated, next: flow.current === 5 ? "查看关联销售订单及履约进度。"
-      : flow.current === 4 ? "查看合同及签署进度。" : notes[quote.stage], waitingSince,
+    updated: quote.updated, next: flow.current === 6 ? "查看关联销售订单及履约进度。"
+      : flow.current === 5 ? "查看合同及签署进度。" : notes[quote.stage], waitingSince,
     handledAt: sent ? quote.issuedAt ?? quote.updated : undefined,
     lastPendingUpdate: sent ? quote.lastPendingUpdate : undefined,
     handoff: quote.stage === "approved" || sent ? (directlyFinalized ? "已定稿对客报价 " : "已批准对客报价 ") + quote.version : quoteLabel,
