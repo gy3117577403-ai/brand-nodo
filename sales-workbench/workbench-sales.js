@@ -905,7 +905,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     fillQueueFields(element, fields);
     const emptyConfig = emptyDraft && element.querySelector("#sales-workspace-config");
     if (emptyConfig) emptyConfig.querySelector("[data-workspace-config-readout]").hidden = true;
-    element.querySelector("#sales-workspace-pricing-tab").disabled = emptyDraft;
+    element.querySelector("#sales-workspace-pricing-tab").disabled = emptyDraft || !Number.isFinite(amount);
     element.querySelector("[data-workspace-product]").hidden = emptyDraft;
     const addProduct = element.querySelector("[data-workspace-add-product]");
     const canAdd = ownsQuote(quote) && (emptyDraft || editableExample) && quote.stage !== "approval"

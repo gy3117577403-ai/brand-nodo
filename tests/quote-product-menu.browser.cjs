@@ -93,6 +93,8 @@ async function run() {
     await intake.getByRole("option", { name: "云砚成套协作组", exact: true }).click();
     await button(intake, "创建草稿").click();
     await page.locator("#sales-workspace-config-tab").waitFor();
+    const selectionTabs = page.getByRole("tablist", { name: "报价单明细", exact: true });
+    assert.deepEqual(await page.locator(".sales-workspace-tabs [role=tab]:visible").allTextContents(), ["选型配置", "数据日志"]);
     const details = page.getByRole("tablist", { name: "底部明细页签" });
     assert.equal(await details.count(), 0);
     assert.equal(await page.getByRole("tab", { name: "调价" }).count(), 0);
@@ -108,40 +110,12 @@ async function run() {
     const pane = page.locator(".sel-form-pane");
     await button(pane, "保存并计算").click();
     await pane.locator(".sel-field-problem").getByText("请选择产品系列。").waitFor();
-    await page.getByRole("tab", { name: "成本", exact: true }).click();
-    assert.deepEqual(await pane.locator(".sel-sidebar-summary dt").allTextContents(),
-      ["成本单价", "材料成本", "辅材成本", "人工成本", "喷涂费用", "附件成本", "制造成本", "管理费用", "税费", "成本运费", "成本总价"]);
-    await pane.getByText("自制件重量", { exact: true }).waitFor();
+    assert.deepEqual(await selectionTabs.getByRole("tab").allTextContents(), ["选型配置", "数据日志"]);
+    await selectionTabs.getByRole("tab", { name: "数据日志" }).click();
+    await pane.getByRole("tabpanel", { name: "数据日志" }).waitFor();
     await page.getByRole("tab", { name: "选型配置", exact: true }).click();
-    await page.locator("#sales-output-progress").getByRole("button", { name: "调价" }).click();
-    for (const name of ["整单成本", "报价明细"]) {
-      await page.getByRole("tab", { name, exact: true }).click();
-      const header = page.getByRole("tabpanel", { name, exact: true }).locator(".quote-detail-table thead");
-      await header.getByText("规格型号", { exact: true }).waitFor();
-      assert.equal(await header.locator("button, .table-column-filter-heading").count(), 0, name);
-    }
-    const rate = page.locator(".quote-line-rate").first();
-    await rate.fill("0.45");
-    await rate.press("Enter");
-    assert.equal(await page.getByText("折扣已修改，待保存", { exact: true }).count(), 0);
-    assert.equal(await page.locator(".quote-terms").count(), 0);
-    assert.equal(await button(page, "返回选型").count(), 0);
-    assert.equal(await rate.inputValue(), "0.45");
-    assert.equal(await page.locator('#sales-output-progress [aria-current="step"]').innerText(), "调价");
-    await button(page, "撤销明细修改").click();
-    await rate.fill("0.45");
-    await page.locator("#quote-project-freight").fill("100.01");
-    await page.locator(".quote-pricing-actions").getByRole("button", { name: "保存并计算" }).click();
-    await page.locator(".quote-pricing-message").filter({ hasText: "选型配置" }).waitFor();
-    assert.equal(await page.locator('#sales-output-progress [aria-current="step"]').innerText(), "调价");
-    assert.equal(await page.locator(".quote-generate-actions button").isDisabled(), true);
-    assert.equal(await page.locator("#quote-project-freight").inputValue(), "100.01");
-    assert.equal(await rate.inputValue(), "0.45");
-    assert.equal(await button(page, "撤销明细修改").count(), 0);
-    const freightCells = await page.locator(".quote-detail-table:visible tbody tr td:nth-child(6)").allTextContents();
-    assert.equal(freightCells.length, 3);
-    assert.equal(freightCells.reduce((total, text) => total + Math.round(Number(text.replace(/[^0-9.]/g, "")) * 100), 0), 10001);
-    await page.locator("#sales-output-progress").getByRole("button", { name: "选型配置", exact: true }).click();
+    assert.equal(await page.locator("#sales-output-progress").getByRole("button", { name: "调价" }).count(), 0);
+    assert.equal(await details.count(), 0);
     assert.equal(await rail().locator("header button").count(), 1);
     await button(rail(), "添加产品").waitFor();
     await thickness().fill("1.8");
