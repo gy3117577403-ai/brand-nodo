@@ -6,7 +6,7 @@ const approvedQuoteExample = {
   drawing: { file: "AE-202-B1.pdf", revision: "B1" }, updated: "2026-12-03T10:42:00"
 };
 
-const salesQuoteSteps = ["选型", "数据核对", "报价单", "审核", "合同", "订单"];
+const salesQuoteSteps = ["选型", "数据核对", "报价单", "审核", "报价中", "合同", "订单"];
 const salesDayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
 
 function isEmptySalesDraft(quote) {
@@ -27,9 +27,10 @@ function quoteDraftStep(quote) {
 
 function getSalesQuoteFlow(stage, quote, page, linkedOrder = false) {
   const version = quote?.approved;
-  const current = linkedOrder || version?.salesOrderId ? 5
-    : version?.contractId ? 4
-    : version || ["approval", "approved", "sent"].includes(stage) ? 3
+  const current = linkedOrder || version?.salesOrderId ? 6
+    : version?.contractId ? 5
+    : stage === "approval" ? 3
+    : version || ["approved", "sent"].includes(stage) ? 4
     : page ?? (stage === "revision" ? 0 : quoteDraftStep(quote));
   return { steps: salesQuoteSteps, current, completed: current };
 }
@@ -545,8 +546,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   function listStage(quote) {
     if (isEmptySalesDraft(quote)) return { label: "待添加产品", tone: "amber" };
     const step = getSalesQuoteFlow(quote.stage, quote).current;
-    if (step === 5) return { label: "已转订单", tone: "teal" };
-    if (step === 4) return { label: "已生成合同", tone: "teal" };
+    if (step === 6) return { label: "已转订单", tone: "teal" };
+    if (step === 5) return { label: "已生成合同", tone: "teal" };
     if (step === 2) return { label: "待核对报价单", tone: "violet" };
     if (step === 1) return { label: "待数据核对", tone: "blue" };
     if (quote.stage === "selection") return { label: "草稿", tone: "gray" };
@@ -1464,15 +1465,18 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const checkingData = selectionControls?.checkingData ??
       Boolean(recordContent.querySelector(".sales-workspace.is-data-check"));
     const preview = !outputDocument.hidden && outputSheet?.status !== "review-history";
-    const { steps: labels, current: stage } = getSalesQuoteFlow(quote.stage, quote,
+    const { steps: labels, current } = getSalesQuoteFlow(quote.stage, quote,
       preview ? 2 : checkingData ? 1 : 0, Boolean(linkedSalesOrder(quote)));
+    const stage = selectionControls?.pendingRevision ? 3 : current;
     const inspecting = selectionControls?.inspectStep;
     const index = preview ? (version ? 2 : stage) : inspecting ?? stage;
     const note = recordPage.querySelector("#quote-stage-note");
-    note.textContent = selectionControls?.revisionNote || (index !== stage ? labels[stage] + " · 只读" : index === 3
-      ? !version ? "审核中" : quote.customerOutcome === "lost" ? "已输单"
+    note.textContent = selectionControls?.revisionNote || (index === 3
+      ? !version || selectionControls?.pendingRevision ? "审核中" : version.approvalRequired === false ? "已定稿" : "已通过"
+      : index !== stage ? labels[stage] + " · 只读" : index === 4 && version
+      ? quote.customerOutcome === "lost" ? "已输单"
         : version.customerHold ? "已搁置" : version.versionOutcome === "won" ? "客户已确认" : version.dispatch ? "跟进中"
-        : version.approvalRequired === false ? "已定稿" : "已通过"
+        : "待发出"
       : quote.stage === "revision" ? "退回修改"
       : index === 1 && selectionControls?.stale ? "待重新计算" : "");
     note.hidden = !note.textContent;
@@ -1485,7 +1489,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (i === 1) return selectionControls.canCheck;
       if (i === 2 && selectionControls.revisionSheet !== undefined) return selectionControls.revisionSheet;
       if (i === 2) return Boolean(version || (draft?.currentSheet && draft.generate));
-      return i === stage && stage >= 3;
+      return i === stage && stage >= 3 || Boolean(version && (i === 3 || i === 4) && i < stage);
     });
     const stamp = JSON.stringify([labels, index, enabled, Boolean(legacy), quote.id]);
     if (outputProgress.dataset.state !== stamp) {
@@ -1652,12 +1656,13 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       : !ownsQuote(outputQuote) ? "仅报价负责人可生成合同"
       : demonstration ? "演示报价不能生成合同"
       : "客户确认本版报价后可生成合同";
-    outputFollowup.parentElement.hidden = selectionControls?.revisionSheet !== undefined || preview || outputFollowup.disabled;
-    outputContract.parentElement.hidden = selectionControls?.revisionSheet !== undefined || preview || outputContract.disabled;
+    const receipt = selectionControls?.inspectStep;
+    outputFollowup.parentElement.hidden = preview || receipt != null || selectionControls?.pendingRevision === true || outputFollowup.disabled;
+    outputContract.parentElement.hidden = receipt != null || selectionControls?.pendingRevision === true || preview || outputContract.disabled;
     outputFollowup.classList.toggle("primary", Boolean(version?.dispatch && outputContract.disabled && !order));
     outputContract.classList.toggle("primary", Boolean(version?.dispatch && !order));
     outputOrder.classList.toggle("primary", Boolean(order));
-    outputOrder.parentElement.hidden = preview || !order;
+    outputOrder.parentElement.hidden = receipt != null || preview || !order;
     outputOrder.disabled = !order || busy;
     renderOutputNavigation(busy);
     const inReview = Boolean(outputQuote?.selection?.review);

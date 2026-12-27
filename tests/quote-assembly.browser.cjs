@@ -514,7 +514,7 @@ async function run() {
         await page.locator("#sales-output-document").waitFor();
         assert.equal(await page.locator("#sales-output-bar :is(a, input, button:not(#sales-output-progress button))").count(), 0);
         const steps = page.locator("#sales-output-progress");
-        assert.deepEqual(await steps.locator("li").allTextContents(), ["选型", "数据核对", "报价单", "审核", "合同", "订单"]);
+        assert.deepEqual(await steps.locator("li").allTextContents(), ["选型", "数据核对", "报价单", "审核", "报价中", "合同", "订单"]);
         assert.equal(await steps.locator('[aria-current="step"]').innerText(), "报价单");
         assert.equal(await page.locator("#quote-count").count(), 0);
         await button(page, "确认并提交审核").waitFor();

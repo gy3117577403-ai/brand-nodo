@@ -144,7 +144,7 @@ type Props = {
       submit?: (button: HTMLElement) => void;
       saved: (result: QuoteOutputSettings) => void;
     };
-    inspectStep?: number;
+    inspectStep?: number; pendingRevision?: boolean;
     revisionNote?: string; revisionSheet?: boolean;
     switchStep?: (step: number) => void;
     canCheck: boolean;
@@ -352,6 +352,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   const [openAccessory, setOpenAccessory] = useState(openAccessoryInitially);
   const previewPending = useRef(false);
   const resumed = useRef(false);
+  const [pastStep, setPastStep] = useState<3 | 4>();
   const [inspecting, setInspecting] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState(focusHistory ? "versions" : "configuration");
   const reprice = usePriceRevision(canRevise ? approved : undefined);
@@ -554,7 +555,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         ? () => setTechnicalCostingOpen(true) : undefined,
       technicalCostingReason: Object.keys(edits).length ? "请先保存当前明细。" : undefined,
       checkingData,
-      inspectStep: showReceipt && inspecting ? (checkingData ? reprice.show ? 2 : 1 : 0) : undefined,
+      pendingRevision: reprice.state?.pending,
+      inspectStep: showReceipt && inspecting ? (checkingData ? reprice.show ? 2 : 1 : 0) : pastStep,
       revisionNote: reprice.state && checkingData && inspecting ? reprice.state.version +
         (reprice.state.pending ? " · 审核中" : reprice.needsGeneration ? " · 待重新生成" : reprice.show ? " · 待送审" : " · 数据核对") : undefined,
       revisionSheet: reprice.state && inspecting && checkingData ? Boolean(reprice.sheet && !reprice.needsGeneration) : undefined,
@@ -563,7 +565,11 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       switchStep: reprice.busy || busy || calculating || reviewDialog || modal || deleting ? undefined : step => {
         const tab = step === 1 ? "pricing" : "configuration";
         if (step === 2 && reprice.state && checkingData && inspecting) { reprice.preview(true); return; }
-        if (showReceipt) inspectTab(step > 1 ? undefined : tab);
+        if (showReceipt) {
+          setPastStep(step === 3 && approved && !reprice.state?.pending ? 3 :
+            step === 4 && (ordered || approved?.contractId) ? 4 : undefined);
+          inspectTab(step > 1 ? undefined : tab);
+        }
         else openWorkspaceTab(tab);
       },
       stale: Boolean((currentCalculation || generated) && !hasCurrentSheet &&
@@ -1867,7 +1873,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   );
   // Keep the original selection available for inspection without reopening the editing workflow.
   const ordered = orderLinked || approved?.salesOrderId;
-  const stage = ordered ? "订单" : approved?.contractId ? "合同" : "审核";
+  const stage = pastStep === 3 || reprice.state?.pending ? "审核" : pastStep === 4 ? "报价中"
+    : ordered ? "订单" : approved?.contractId ? "合同" : approved ? "报价中" : "审核";
   const showReceipt = approved || awaitingReview;
   function inspectTab(value?: string) {
     reprice.preview(false);
@@ -1879,13 +1886,18 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     });
   }
   if (showReceipt && !inspecting) {
-    const amount = approved?.amountCents ?? review?.totalCents;
+    const pending = reprice.state?.pending ? reprice.state : undefined;
+    const amount = pending?.sheet?.amountCents ?? approved?.amountCents ?? review?.totalCents;
     const finalized = approved?.approvalRequired === false;
-    const title = ordered ? (orderLinked ? "已生成销售订单" : "本报价已关联订单") : approved?.contractId ? "已生成合同"
+    const title = reprice.state?.pending ? reprice.state.version + " 待审核"
+      : pastStep === 3 ? (finalized ? "报价已定稿" : "审核已通过")
+      : pastStep === 4 ? "报价跟进记录" : ordered ? (orderLinked ? "已生成销售订单" : "本报价已关联订单") : approved?.contractId ? "已生成合同"
       : !approved ? "等待主管审核" : approved.customerOutcome === "lost" ? "已输单"
       : approved.customerHold ? "已搁置" : quoteConfirmedForOrder(approved) ? "客户已确认报价"
-      : approved.dispatch ? "报价跟进中" : finalized ? "报价已定稿" : "审核已通过";
-    const hint = reprice.state?.sheet ? reprice.state.version + (reprice.state.pending ? " 已提交审核。" :
+      : approved.dispatch ? "报价跟进中" : "报价待发出";
+    const hint = pastStep === 3 ? "本版审核已完成，发出与客户反馈记录请查看「报价中」。"
+      : pastStep === 4 ? "当前报价已进入合同或订单阶段，以下为跟进记录。"
+      : reprice.state?.sheet ? reprice.state.version + (reprice.state.pending ? " 已提交审核。" :
       reprice.state.reason ? " 已退回，请进入数据核对修改并重新生成报价单。" : " 已生成，请进入数据核对查看并提交新版。")
       : ordered ? "交期、生产及发货进度以销售订单为准。"
       : approved?.contractId ? "合同审核、签章和转订单在合同中办理。"
@@ -1906,13 +1918,13 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         </div>
       </header>
       <dl>
-        <div><dt>报价版本</dt><dd>{approved?.version ?? review?.version}{!approved && review && " · 第 " + review.round + " 轮"}</dd></div>
+        <div><dt>报价版本</dt><dd>{pending?.version ?? approved?.version ?? review?.version}{!approved && review && " · 第 " + review.round + " 轮"}</dd></div>
         <div><dt>产品</dt><dd>{doc.lines.length} 项</dd></div>
         <div><dt>报价合计</dt><dd>{amount == null ? "—" : formatAmount(amount / 100)}</dd></div>
-        {approved && <div><dt>{finalized ? "定稿人" : "审核人"}</dt><dd>{approved.approvedBy || "—"}</dd></div>}
-        <div><dt>{!approved ? "提交时间" : finalized ? "定稿时间" : "通过时间"}</dt><dd>{time && Number.isFinite(Date.parse(time)) ? formatQuoteTime(time) : "—"}</dd></div>
+        {approved && !pending && <div><dt>{finalized ? "定稿人" : "审核人"}</dt><dd>{approved.approvedBy || "—"}</dd></div>}
+        {pending ? <div><dt>审核状态</dt><dd>审核中</dd></div> : <div><dt>{!approved ? "提交时间" : finalized ? "定稿时间" : "通过时间"}</dt><dd>{time && Number.isFinite(Date.parse(time)) ? formatQuoteTime(time) : "—"}</dd></div>}
       </dl>
-      {flowHistory}
+      {stage === "报价中" && flowHistory}
     </section>;
   }
   if (approved && reprice.state && inspecting && checkingData)
