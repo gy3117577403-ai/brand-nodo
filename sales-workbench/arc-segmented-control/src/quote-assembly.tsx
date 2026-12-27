@@ -48,11 +48,13 @@ function missingConfiguration(fields: Specs) {
   return need.length ? "请补充" + need.join("、") + "，系统将自动匹配附件。" : "";
 }
 
-function useAssembly({ context, fields, revision, onChange }: Props, pickerOpen: boolean) {
+type Picker = { initial?: PricePart; independentKey?: string };
+
+function useAssembly({ context, fields, revision, onChange }: Props, picker?: Picker) {
   const { quote, line } = context;
   const hint = onChange ? missingConfiguration(fields) : "";
   const [attempt, setAttempt] = useState(0);
-  const [response, setResponse] = useState<{ key: string; checked: number; data?: AssemblyPreview; error?: string }>();
+  const [response, setResponse] = useState<{ key: string; picker?: Picker; data?: AssemblyPreview; error?: string }>();
   // Full configuration goes to the preview service, but edits to unrelated remarks
   // or drawing annotations need not regenerate the same assembly.
   const keyFor = (parts?: QuoteParts, lock = fields.doorLock) => !hint && onChange && quote && line ? JSON.stringify([
@@ -64,14 +66,14 @@ function useAssembly({ context, fields, revision, onChange }: Props, pickerOpen:
   useEffect(() => {
     if (!key || !quote || !line) return;
     const request = new AbortController();
-    // Refresh old technical matches on entry, without unmounting the list or polling while editing.
-    const fresh = response?.key === key && (!pickerOpen || Date.now() - response.checked < 60_000);
+    // Each opening must recheck approvals, even if the previous picker was just closed.
+    const fresh = response?.key === key && (!picker || response.picker === picker);
     const timer = fresh ? undefined : window.setTimeout(() => {
       void previewQuoteAssembly(quote, line, revision, fields, request.signal).then(
-        data => { if (!request.signal.aborted) setResponse({ key, data, checked: Date.now() }); },
-        error => { if (!request.signal.aborted) setResponse({ key, error: explain(error), checked: Date.now() }); },
+        data => { if (!request.signal.aborted) setResponse({ key, data, picker }); },
+        error => { if (!request.signal.aborted) setResponse({ key, error: explain(error), picker }); },
       );
-    }, 240);
+    }, picker ? 0 : 240);
     const refresh = () => setAttempt(n => n + 1);
     window.addEventListener(materialsChanged, refresh);
     return () => {
@@ -79,12 +81,13 @@ function useAssembly({ context, fields, revision, onChange }: Props, pickerOpen:
       request.abort();
       window.removeEventListener(materialsChanged, refresh);
     };
-  }, [key, pickerOpen]);
+  }, [key, picker]);
   const current = response?.key === key ? response : undefined;
   const loading = Boolean(key && !current);
-  return { loading, data: current?.data, retry: () => setAttempt(n => n + 1), error: current?.error,
+  return { loading, refreshing: Boolean(key && picker && current?.picker !== picker),
+    data: current?.data, retry: () => setAttempt(n => n + 1), error: current?.error,
     accept: (parts: QuoteParts | undefined, data: AssemblyPreview, lock?: DoorLockChoice) =>
-      setResponse({ key: keyFor(parts, lock), data, checked: Date.now() }),
+      setResponse({ key: keyFor(parts, lock), data }),
     message: hint || current?.data?.message || (loading ? "正在匹配当前柜体…" : "") };
 }
 
@@ -108,7 +111,7 @@ function quotePart(item: AssemblyItem, perUnit: number): PricePart {
   return { id, name, unit, specification, measure, code, version, revision, price, basis, perUnit, note: "" };
 }
 
-function AccessoryPicker({ options, selected, initial, quantity, disabled, independent, save, cancel, refresh }: {
+function AccessoryPicker({ options, selected, initial, quantity, disabled, independent, save, cancel, refresh, notice, refreshing }: {
   options: AssemblyItem[];
   selected: PricePart[];
   initial?: PricePart;
@@ -118,6 +121,8 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
   save: (item: AssemblyItem, perUnit: number) => Promise<void>;
   cancel: () => void;
   refresh: () => void;
+  notice: string;
+  refreshing: boolean;
 }) {
   const [filter, setFilter] = useState("");
   const [id, setId] = useState(initial?.id);
@@ -187,10 +192,14 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
         placeholder="部位、名称、编码或规格" clearLabel="清空搜索"
         onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
       <div className="assembly-areas" data-searching={Boolean(term)} role="group" aria-label="已适配的附件">
-        {term ? sections.map(section => <section key={section.id}>
+        {!options.length ? <div className="assembly-retry">
+          <p role={!refreshing && error ? "alert" : "status"}>{refreshing ? "正在匹配当前柜体…" : error || notice || "暂无可选附件"}</p>
+          {!refreshing && <Button type="button" variant="ghost" size="sm"
+            onClick={() => { setError(""); refresh(); }}>重新匹配</Button>}
+        </div> : term ? sections.map(section => <section key={section.id}>
           <h3>{section.title}</h3>{section.content}
         </section>) : <Accordion items={sections} defaultOpen={openArea} />}
-        {!sections.length && <p role="status">没有匹配的附件。</p>}
+        {options.length > 0 && !sections.length && <p role="status">没有匹配的附件。</p>}
       </div>
       {current && <div className="assembly-pick-quantity">
         <Input label={(independent ? "独立数量" : showTotal ? "每台用量" : "用量") + "（" + current.unit + "）"}
@@ -202,7 +211,7 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
           {showTotal && <> · 整单 {Number(count) > 0 ? usage(Number(count), independent ? "1" : quantity) : "—"} {current.unit}</>}
           {priced(current) === false && <small>可保存选型，报价前请先补{independent ? "销售面价" : "业务价"}。</small>}</span>
       </div>}
-      {error && <p role="alert">{error}</p>}
+      {options.length > 0 && error && <p role="alert">{error}</p>}
       <div className="assembly-pick-actions">
         <Button type="button" variant="secondary" size="sm" onClick={cancel}>取消</Button>
         <Button type="submit" size="sm" disabled={disabled || !current || existing(current)}>{independent ? "添加独立附件" : initial ? "保存调整" : "加入选配"}</Button>
@@ -214,8 +223,8 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
 
 export function QuoteAssembly(props: Props) {
   const { fields, selected, disabled, onChange, onStandalone, onOtherStandalone } = props;
-  const [choice, setChoice] = useState<{ initial?: PricePart; independentKey?: string }>();
-  const { data, loading, message, retry, error, accept } = useAssembly(props, Boolean(choice));
+  const [choice, setChoice] = useState<Picker>();
+  const { data, loading, refreshing, message, retry, error, accept } = useAssembly(props, choice);
   const snapshot = !onChange ? fields.salesAssembly : undefined;
   const lock = data?.doorLock;
   const standards = snapshot?.standard ?? (data?.ready ? data.standard : []);
@@ -229,6 +238,7 @@ export function QuoteAssembly(props: Props) {
   const separate = new Set(data?.independent);
   const options = data?.ready ? data.options.filter(item => !included.has(item.id) && !separate.has(item.id)) : [];
   const independentOptions = options.filter(item => item.standalone !== false && !selected.some(p => p.id === item.id));
+  const emptyCatalog = data?.ready && !options.length && !data.independent?.length;
   const invalid = new Map(data?.invalid.map(item => [item.id, item.reason]));
   const [checking, setChecking] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -254,6 +264,11 @@ export function QuoteAssembly(props: Props) {
         quantity: String(count), catalogParts: { [kind]: [quotePart(item, 1)] } });
       setChoice(undefined);
       showQuoteToast({ tone: "success", message: "已添加独立附件「" + optionName(item) + "」" });
+    } catch (cause) {
+      // A review may have changed since this dialog opened. Re-read the choices
+      // without resubmitting the order or discarding a still-valid quantity.
+      retry();
+      throw cause;
     } finally {
       submitting.current = false;
       setChecking(false);
@@ -288,10 +303,11 @@ export function QuoteAssembly(props: Props) {
         const result = await previewQuoteAssembly(quote, line, props.revision, { ...fields, catalogParts: parts }, controller.signal);
         if (controller.signal.aborted) return;
         const issue = result.invalid.find(row => row.id === next.id || !invalid.has(row.id));
-        if (issue) throw new Error(issue.reason);
         if (!result.ready || !result.options.some(item => item.id === next.id && item.revision === next.revision)) {
-          throw new Error(result.message || "附件适配信息已更新，请重新匹配。");
+          retry();
+          throw new Error(issue?.reason || result.message || "附件适配信息已更新，请重新匹配。");
         }
+        if (issue) throw new Error(issue.reason);
         accept(parts, result);
       } finally {
         if (pending.current === controller) {
@@ -322,7 +338,7 @@ export function QuoteAssembly(props: Props) {
     <div className="price-material-heading">
       <h3>附件</h3>
       {onChange && <Button ref={entry} size="sm" variant="ghost" type="button" disabled={!canPick}
-        title={data?.ready && !options.length ? "当前配置暂无已适配的选配件" : undefined}
+        title={data?.pendingReview ? message : data?.ready && !options.length ? "当前配置暂无已适配的选配件" : undefined}
         onClick={() => { returnTo.current = entry.current; setChoice({}); }}><Plus size={14} aria-hidden />添加附件</Button>}
     </div>
     {!onChange && !snapshot && <p className="assembly-hint">历史选型未记录标配明细。</p>}
@@ -363,7 +379,7 @@ export function QuoteAssembly(props: Props) {
           <span title={part.code}>{part.name}
             {part.price != null && part.basis === "业务价" && <small>{amount(part.price)} / {part.unit}</small>}
           </span>
-          {canPick && !reason ? <button className="assembly-adjust" type="button" aria-label={"调整" + part.name}
+          {canPick && !reason && options.some(item => item.id === part.id) ? <button className="assembly-adjust" type="button" aria-label={"调整" + part.name}
             onClick={event => { returnTo.current = event.currentTarget; setChoice({ initial: part }); }}>{quantities}</button> : quantities}
           {onChange && <button type="button" disabled={disabled} className="price-remove" aria-label={"移除" + part.name}
             onClick={() => change(part)}><Trash2 size={14} aria-hidden /></button>}
@@ -381,7 +397,11 @@ export function QuoteAssembly(props: Props) {
         }}>
         <Plus size={14} aria-hidden />添加独立附件
       </Button>
-      {onStandalone && data?.ready && !independentOptions.length && <small>暂无可单独添加的适配件</small>}
+      {onStandalone && data?.ready && !emptyCatalog && !independentOptions.length && <small>暂无可单独添加的适配件</small>}
+    </div>}
+    {emptyCatalog && <div className="assembly-retry">
+      <p role="status" className="assembly-hint">{data.pendingReview ? message : "当前配置暂无已适配的选配件"}</p>
+      <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={retry}>重新匹配</Button>
     </div>}
     <Dialog open={Boolean(choice)} onOpenChange={open => { if (!open) cancel(); }}>
       <DialogContent title={choice?.independentKey ? "添加独立附件" : choice?.initial ? "调整附件" : "添加附件"}
@@ -393,7 +413,8 @@ export function QuoteAssembly(props: Props) {
           const button = returnTo.current;
           (button?.isConnected ? button : entry.current)?.focus({ preventScroll: true });
         }}>
-        {choice && <AccessoryPicker options={choice.independentKey ? independentOptions : options}
+        {choice && <AccessoryPicker options={refreshing ? [] : choice.independentKey ? independentOptions : options}
+          notice={error || message} refreshing={refreshing}
           independent={Boolean(choice.independentKey)} selected={selected} initial={choice.initial}
           quantity={fields.quantity} disabled={!canPick || checking} cancel={cancel} refresh={retry}
           save={(item, count) => choice.independentKey ? addSeparate(choice.independentKey, item, count) : change(choice.initial, item, count)} />}

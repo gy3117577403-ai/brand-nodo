@@ -19,6 +19,7 @@ from workspace_common import Problem, need, string
 CONFIGURATION = ("kind", "series", "model", "frontDoor", "doorHinge", "width", "height", "depth",
                  "baseHeight", "material", "cabinetMaterial", "mountMaterial", "thickness", "quantity", "unit")
 NO_MATCH = "该附件未适配当前柜型、开向或规格，或应随主件联动。"
+NO_APPROVAL = "该附件尚未通过当前门型的技术确认。"
 NOT_SUPPORTED = "该系列暂无已确认的随柜附件适配。"
 
 
@@ -83,6 +84,7 @@ class Assembly:
 
     def __init__(self, db, company, fields):
         self.db, self.company = db, company
+        self.fields = fields
         self.door_lock = sales_door_lock.choice(fields)
         dims, self.units = dimensions(fields)
         info = material_catalog.catalog(db, company)
@@ -98,6 +100,7 @@ class Assembly:
         self.base = self.compose([])
         self.standard = {r["id"]: r for r in self.base["rows"]}
         self.options = {}
+        self.reviewed = set()
         self.following = set()
         if not self.book or self.base["warnings"]:
             return
@@ -124,6 +127,23 @@ class Assembly:
                     continue
                 self.following.add(key)
             self.options[key] = item
+            if self.scope in self.book["adaptations"][key]["confirmedScopes"]:
+                self.reviewed.add(key)
+
+    def require_sale(self, pick, prior=None):
+        """An old selection may remain on its own cabinet, never seed a new sale."""
+        key = pick["id"]
+        item = self.options.get(key)
+        need(item and item["version"] == pick.get("version"), NO_MATCH)
+        if key in self.reviewed:
+            return
+        if (prior and self.units <= (quote_bom.numeric(prior.get("quantity")) or 0)
+                and same_configuration(dict(self.fields, quantity=prior["quantity"]), prior)):
+            for saved in parts(prior.get("catalogParts", {})):
+                if (saved["id"] == key and saved.get("version") == pick["version"]
+                        and saved["revision"] == pick["revision"] and pick["perUnit"] <= saved["perUnit"]):
+                    return
+        raise Problem(409, NO_APPROVAL)
 
     def compose(self, steps, *, lock_value=None, **engineering):
         data = dict(spec=self.spec, units=self.units, steps=steps)
@@ -243,6 +263,8 @@ class Assembly:
         show = quote_bom.prices_visible(self.db)
         chosen = {p["id"]: p for p in selected}
         for key, item in self.options.items():
+            if key not in self.reviewed:
+                continue
             count = item.get("assemblyCount")
             if key not in chosen:
                 try:
@@ -268,20 +290,25 @@ def independent_parts(db, qid, cabinet_id):
     return [part for row in rows for part in parts(json.loads(row["fields"])["catalogParts"])]
 
 
-def check_independent(assembly, attached, independent):
-    """Check actual fitting quantities. A separately sold piece is never installed in the cabinet BOM."""
-    mounted = {row["id"] for row in assembly.check(attached)["rows"]}
+def check_distinct(mounted, independent):
     seen = set()
     for part in independent:
         key = part["id"]
         need(key not in seen, "该附件已独立报价，请在已有附件行调整数量。", 409)
         need(key not in mounted, "该附件已随柜带入，不能重复计价。请核对标配、选配或独立附件。", 409)
+        seen.add(key)
+
+
+def check_independent(assembly, attached, independent):
+    """Check actual fitting quantities. A separately sold piece is never installed in the cabinet BOM."""
+    check_distinct({row["id"] for row in assembly.check(attached)["rows"]}, independent)
+    for part in independent:
+        key = part["id"]
         item = assembly.options.get(key)
         need(item and key not in assembly.following, NO_MATCH)
         # The sales line holds the order quantity. The technical fit is tested at the
         # same per-cabinet quantity as in Assembly.choices, including placement-only models.
         assembly.check([*attached, dict(part, perUnit=item.get("assemblyCount"))])
-        seen.add(key)
 
 
 def independent_pick(db, company, qid, cabinet, raw):
@@ -292,14 +319,29 @@ def independent_pick(db, company, qid, cabinet, raw):
     need(len(entries) == 1 and entries[0]["perUnit"] == 1, "请选择一个当前柜体已适配的独立附件。")
     existing = independent_parts(db, qid, cabinet["key"])
     check_independent(assembly, parts(fields.get("catalogParts", {})), [*existing, *entries])
+    assembly.require_sale(entries[0])
     return picks
 
 
-def guard_independent(db, company, qid, lid, fields, picks):
-    separate = independent_parts(db, qid, lid)
-    if separate:
-        need(fields.get("model") in ("AE_SINGLE", "AE_DOUBLE"), "请先移除该柜体的独立附件，再更换产品系列。", 409)
-        check_independent(Assembly(db, company, fields), parts(picks), separate)
+def guard_independent(db, company, qid, line, fields, picks):
+    separate = independent_parts(db, qid, line["key"])
+    if not separate:
+        return
+    need(fields.get("model") in ("AE_SINGLE", "AE_DOUBLE"), "请先移除该柜体的独立附件，再更换产品系列。", 409)
+    prior, attached = line["fields"], parts(picks)
+    if same_configuration(fields, prior) and attached == parts(prior.get("catalogParts", {})):
+        # Both sides come from storage. Preserve the original assembly on a
+        # reprice, but never let a retained row be billed twice.
+        if bound(prior):
+            mounted = attached + prior["salesAssembly"]["standard"]
+        else:
+            mounted = Assembly(db, company, fields).check(attached)["rows"]
+        check_distinct({p["id"] for p in mounted}, separate)
+        return
+    assembly = Assembly(db, company, fields)
+    check_independent(assembly, attached, separate)
+    for part in separate:
+        assembly.require_sale(part)
 
 
 def bound(fields):
@@ -477,6 +519,8 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
     try:
         assembly = assembly or Assembly(db, company, fields)
         sheet = assembly.check(selected)
+        for pick in selected:
+            assembly.require_sale(pick, None if copying else prior)
     except Problem:
         if selected or manual_lock or "mountMaterial" in fields:
             raise
@@ -514,6 +558,7 @@ def preview(db, company, fields, raw, prior):
             try:
                 group = price_library.quote_picks(db, company, {kind: [row]}, {kind: saved.get(kind, [])},
                                                   assembly_option=assembly.approved)
+                assembly.require_sale(group[kind][0], prior)
                 selected.extend(group[kind])
             except Problem as error:
                 invalid.append(dict(id=key, reason=error.message))
@@ -531,6 +576,8 @@ def preview(db, company, fields, raw, prior):
                 invalid.append(dict(id=pick["id"], reason=error.message))
     options = list(assembly.choices(valid))
     frozen = prior.get("salesAssembly", {}).get("doorLock", {}) if same_configuration(fields, prior) else {}
-    return dict(ready=True, message="" if options else "当前规格没有可增配的附件，已列出的标配无需另加。",
+    pending = bool(assembly.options and not assembly.reviewed)
+    return dict(ready=True, pendingReview=pending,
+                message="" if options else "暂无经技术确认的可选附件" if pending else "当前规格没有可增配的附件，已列出的标配无需另加。",
                 doorLock=assembly.lock_preview(sheet, valid, frozen),
                 standard=rows_for_display(sheet, {p["id"] for p in valid}), options=options, invalid=invalid)

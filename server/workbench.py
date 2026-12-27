@@ -1993,7 +1993,17 @@ def configuration_fields(db, qid, line, data, confirm=False):
 def selection_fields(db, qid, line, data, confirm=False, *, bind=True, copying=False, freeze=False):
     fields = configuration_fields(db, qid, line, data, confirm)
     if fields["kind"] == "accessory":
-        return standalone_accessory_selection(db, line, fields, data)
+        fields = standalone_accessory_selection(db, line, fields, data)
+        source = fields.get("accessorySource")
+        if source and (quote_bom.numeric(fields["quantity"]) or 0) > (quote_bom.numeric(line["fields"]["quantity"]) or 0):
+            # Increasing a bound accessory is a new sale. Retain the original line
+            # and price when merely viewing, reducing or recalculating an old order.
+            cabinet = db.execute("SELECT fields FROM lines WHERE quote_id=? AND id=?", (qid, source)).fetchone()
+            need(cabinet, "找不到独立附件的原柜体，请重新匹配。", 409)
+            assembly = sales_assembly.Assembly(db, COMPANY, json.loads(cabinet["fields"]))
+            for part in sales_assembly.parts(fields["catalogParts"]):
+                assembly.require_sale(part)
+        return fields
     if line["fields"].get("materialBom") and quote_bom.ae(fields):
         fields["catalogParts"] = line["fields"].get("catalogParts", {})
     else:
@@ -2002,7 +2012,7 @@ def selection_fields(db, qid, line, data, confirm=False, *, bind=True, copying=F
             freeze_at=now() if freeze else None, confirmed=line.get("status") in ("confirmed", "submitted")
         )
     if not copying and sales_ae(line["fields"]):
-        sales_assembly.guard_independent(db, COMPANY, qid, line["key"], fields, fields["catalogParts"])
+        sales_assembly.guard_independent(db, COMPANY, qid, line, fields, fields["catalogParts"])
     if bind:
         quote_bom.bind(db, COMPANY, qid, line, fields, data, now(), confirm=confirm)
     return fields
@@ -2459,7 +2469,7 @@ def calculate_quote(db, qid, data):
             db, COMPANY, fields, item["fields"].get("catalogParts"), line["fields"], confirm=True
         )
         if sales_ae(line["fields"]):
-            sales_assembly.guard_independent(db, COMPANY, qid, line["key"], fields, fields["catalogParts"])
+            sales_assembly.guard_independent(db, COMPANY, qid, line, fields, fields["catalogParts"])
         quote_bom.guard_price(line["fields"])
         quote_bom.guard_price(fields)
         quote_bom.require_business(quote_bom.selected(fields))
@@ -2496,7 +2506,7 @@ def calculate_sales_price(db, qid, data):
                 if sales_assembly.independent_parts(db, qid, line["key"]):
                     picks = quick_quote.cabinet_picks(db, COMPANY, dict(fields, kind="cabinet"), requested,
                                                       line["fields"], confirm=True)
-                    sales_assembly.guard_independent(db, COMPANY, qid, line["key"], fields, picks)
+                    sales_assembly.guard_independent(db, COMPANY, qid, line, fields, picks)
         checked.append((line, {**item, "fields": fields}))
     return quick_quote.calculate_sales(db, COMPANY, checked)
 

@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from selection_fixture import KEYS, QUOTE, fixture, wb
-from sales_engineering_fixture import BOX, UNMATCHED, seed_assembly
+from sales_engineering_fixture import BOX, UNMATCHED, seed_assembly, seed_lift_verdict
 import mount_directory
 import mount_stud_rule
 import sales_assembly
@@ -121,6 +121,10 @@ class SalesAssemblyPriceTests(unittest.TestCase):
             mount_directory.update(self.db, COMPANY, dict(task="match", kind="material", id=LIFT, scope="AE-202",
                                    revision=book["revision"], matchToken=book["adaptations"][LIFT]["matchToken"]),
                                    "test", wb.now())
+        with self.assertRaises(Problem):
+            self.price(fields)
+        with self.db:
+            seed_lift_verdict(self.db, COMPANY, LIFT)
         with self.assertRaises(Problem):
             wb.price_library.quote_picks(self.db, COMPANY, fields["catalogParts"], {})
         with self.assertRaises(Problem):

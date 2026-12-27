@@ -8,51 +8,14 @@ from unittest.mock import patch
 import uuid
 
 from selection_fixture import KEYS, QUOTE, fixture, wb
-import mount_directory
-import mount_reviews
+from sales_engineering_fixture import BOX, UNMATCHED, match_part, review_part, seed_assembly, seed_lift_verdict
 import mount_stud_rule
 from workspace_common import Problem
-
-BOX = "accessory-rate-9101"
-UNMATCHED = "accessory-rate-9102"
-
-
-def seed_assembly(db, company, *, stainless=False):
-    """Add fictional parts, a scoped technical verdict and its actual match binding."""
-    def add(key, name, code, targets, price="2.00", specification="普钢配置", **extra):
-        metadata = dict(name=name, code=code, specification=specification, unit="件", measure="piece",
-                        category="柜内安装", selectable=True, version=1, salesPrice=price, **extra)
-        db.execute("INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) "
-                   "VALUES(?,?,?,?,?,'业务价','',1)",
-                   (company, key, key.split("-")[0], json.dumps(metadata), price))
-        db.execute("INSERT INTO material_assignments VALUES(?,?,NULL,?,1)",
-                   (company, key, json.dumps(targets)))
-
-    for i, part in enumerate(wb.AE_POLICY["parts"], 9200):
-        variant = part["code"] in wb.material_standards.GROUPS
-        add(f"auxiliary-rate-{i}", part["name"], part["code"], ["AE"],
-            specification="普钢配置" if variant or not stainless else "通用")
-        if stainless and variant:
-            add(f"auxiliary-rate-{i+100}", part["name"], part["code"], ["AE"], specification="不锈钢配置")
-    add(BOX, "试装资料盒", "JN-ATT-011", ["AE-202"], "12.50",
-        modelCode="JN-ATT-011", asset="fixture-a4", mesh=True)
-    add(UNMATCHED, "未匹配附件", "FIXTURE-UNMATCHED", ["AE"])
-    match_box(db, company, 1)
-
-
-def match_box(db, company, revision):
-    scope = "AE-202"
-    case = mount_reviews.index(db, company)[BOX][scope]
-    db.execute("INSERT INTO material_mount_reviews VALUES(?,?,?,?,?,?,?,?)",
-               (company, BOX, scope, revision, case["stamp"], "test", wb.now(), json.dumps({"state": "confirmed"})))
-    book = mount_directory.directory(db, company)
-    mount_directory.update(db, company, dict(task="match", kind="material", id=BOX, scope=scope,
-                           revision=book["revision"], matchToken=book["adaptations"][BOX]["matchToken"]),
-                           "test", wb.now())
 
 
 class SalesSelectionFixture(unittest.TestCase):
     stainless = False
+    pending_review = False
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -62,7 +25,7 @@ class SalesSelectionFixture(unittest.TestCase):
         self.db = wb.connect(path)
         self.addCleanup(self.db.close)
         with self.db:
-            seed_assembly(self.db, wb.COMPANY, stainless=self.stainless)
+            seed_assembly(self.db, wb.COMPANY, stainless=self.stainless, pending_review=self.pending_review)
             header, files = fixture()
             header["lines"] = header["lines"][:1]
             wb.register(self.db, header, {"p": files["p"]})
@@ -261,7 +224,8 @@ class SalesAssemblyTests(SalesSelectionFixture):
         self.standard_rule(BOX, dict(target="AE-202", mode="optional",
                                     qty=dict(type="follow", source=UNMATCHED, value=1)))
         with self.db:
-            match_box(self.db, wb.COMPANY, 2)
+            review_part(self.db, wb.COMPANY, depth=400)
+            match_part(self.db, wb.COMPANY)
         self.assertFalse(self.preview(self.fields)["options"])
         with self.assertRaises(Problem):
             self.save(self.configured)
@@ -316,10 +280,12 @@ class SalesAssemblyTests(SalesSelectionFixture):
             self.save(fields)
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            book = mount_directory.directory(self.db, wb.COMPANY)
-            mount_directory.update(self.db, wb.COMPANY, dict(task="match", kind="material", id=key, scope="AE-202",
-                                   revision=book["revision"], matchToken=book["adaptations"][key]["matchToken"]),
-                                   "test", wb.now())
+            match_part(self.db, wb.COMPANY, key)
+        self.assertNotIn(key, [p["id"] for p in self.preview(fields)["options"]])
+        with self.assertRaises(Problem):
+            self.save(fields)
+        with self.db:
+            seed_lift_verdict(self.db, wb.COMPANY, key)
         with self.assertRaises(Problem):
             wb.price_library.quote_picks(self.db, wb.COMPANY, raw, {})
         offered = next(p for p in self.preview(fields)["options"] if p["id"] == key)

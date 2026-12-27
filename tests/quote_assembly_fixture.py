@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from selection_fixture import wb
-from test_sales_assembly import BOX, seed_assembly
+from sales_engineering_fixture import BOX, seed_assembly
 
 
 def preview_assets(db):
@@ -39,7 +39,7 @@ def seed_sales_assembly(db, directory, *, with_rules=True):
     wb.price_library.create_price(db, wb.COMPANY, dict(
         kind="coating", price="5", details=dict(specification="平光")))
     if with_rules:
-        seed_assembly(db, wb.COMPANY, stainless=True)
+        seed_assembly(db, wb.COMPANY, stainless=True, pending_review="--pending-review" in sys.argv)
         if "--door-lock" in sys.argv:
             from test_sales_door_lock import seed_locks
             seed_locks(db, wb.COMPANY)
