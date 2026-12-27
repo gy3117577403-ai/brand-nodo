@@ -371,7 +371,7 @@ export function QuoteAssembly(props: Props) {
         }}>
         <Plus size={14} aria-hidden />添加独立附件
       </Button>
-      <small>{onStandalone && data?.ready && !independentOptions.length ? "暂无可单独添加的适配件" : "单独报价"}</small>
+      {onStandalone && data?.ready && !independentOptions.length && <small>暂无可单独添加的适配件</small>}
     </div>}
     <Dialog open={Boolean(choice)} onOpenChange={open => { if (!open) cancel(); }}>
       <DialogContent title={choice?.independentKey ? "添加独立附件" : choice?.initial ? "调整附件" : "添加附件"}

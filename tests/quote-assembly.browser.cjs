@@ -306,7 +306,7 @@ async function run() {
     assert.match(await assembly.innerText(), /标配 3 项/);
     assert.equal(await optional.count(), 0, "Hide the entire optional section until the first selection");
     const checkLabels = async () => {
-      assert.doesNotMatch(await assembly.innerText(), /已含，不重复计价|只按选配用量另计|尚未添加选配|随规格/);
+      assert.doesNotMatch(await assembly.innerText(), /已含，不重复计价|只按选配用量另计|尚未添加选配|随规格|单独报价/);
       assert.equal(await assembly.locator(".assembly-heading small, .assembly-standard [aria-expanded] small").count(), 0);
     };
     await checkLabels();
@@ -689,6 +689,8 @@ async function run() {
     await input("quantity").fill("3");
     await input("quantity").press("Tab");
     await amounts(hinge, 6, 18);
+    const independent = assembly.locator(".assembly-independent");
+    assert.equal(await independent.innerText(), "添加独立附件");
     await button(assembly, "添加独立附件").click();
     const standalone = dialog("添加独立附件");
     await checkAreas(standalone);
@@ -731,6 +733,7 @@ async function run() {
     await amounts(hinge, 6, 18);
     assert(await add.isDisabled(), "Independent item unavailable as an attached part");
     assert(await button(assembly, "添加独立附件").isDisabled(), "Independent item unavailable twice");
+    assert.match(await independent.innerText(), /暂无可单独添加的适配件/);
     const standalonePrice = await calculate();
     assert(standalonePrice.ok(), "Independent price returned " + standalonePrice.status());
     assert.equal((await standalonePrice.json()).result.total, 3050, "3 cabinets and 4 separate accessories once");
