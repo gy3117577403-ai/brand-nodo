@@ -101,20 +101,23 @@ def project(solid,direction):
     return [np.asarray(line.simplify(.12).coords) for line in getattr(merged,"geoms",[merged])]
 
 
+def projection(obj, mode, width, hinge):
+    """Shared view axes and the open leaf's translation around its physical pin."""
+    sides={"side":([0,1,0],[0,0,1]),"top":([1,0,0],[0,1,0])}
+    if mode=="open" and obj.get("face") in ("left","right"):
+        right=obj["face"]=="right"
+        u=width-hinge[0] if right else hinge[0]
+        t=radians(110 if right else -110)
+        return ([cos(t),-sin(t),0],[0,0,1]), u*(1-cos(t))+hinge[1]*sin(t)
+    return sides.get(mode,([1,0,0],[0,0,1])), 0
+
+
 def draw_view(paper,objects,frame,mode,title,width,hinge,leaders=False):
     x,y,w,h=frame
-    sides={"side":([0,1,0],[0,0,1]),"top":([1,0,0],[0,1,0])}
     outlines=[]
     targets=defaultdict(list)
     for obj in objects:
-        d=sides.get(mode,([1,0,0],[0,0,1]))
-        offset=0
-        if mode=="open" and obj.get("face") in ("left","right"):
-            right=obj["face"]=="right"
-            u=width-hinge[0] if right else hinge[0]
-            t=radians(110 if right else -110)
-            d=([cos(t),-sin(t),0],[0,0,1])
-            offset=u*(1-cos(t))+hinge[1]*sin(t)
+        d,offset=projection(obj,mode,width,hinge)
         for s in obj["solids"]:
             for line in project(s,d):
                 line[:,0]+=offset
@@ -146,7 +149,7 @@ def draw_view(paper,objects,frame,mode,title,width,hinge,leaders=False):
             paper.balloon(no,*lanes[j],*target)
 
 
-def documents(bill,mesh,scene,sheet):
+def documents(bill,mesh,scene,sheet,*,printable=False):
     width,height,depth=bill["size"]
     size=" × ".join(f"{n:g}" for n in bill["size"])
     hinge=mesh.get("hinge") or [9.1,8.5]
@@ -160,10 +163,14 @@ def documents(bill,mesh,scene,sheet):
             objs.append(dict(no=p["no"],layer="CABINET",face=hand,solids=[p],id=p["id"]))
     for p in scene["placements"]:
         objs.append(dict(p,layer="FITTING",face=p.get("face","right" if p["side"]=="右门" else "left")))
-    paper=Paper(bill,"整柜装配    /    "+size,"AZ-01","正视投影显示内部轮廓。开门视图用于核对装配方向，实际位置见定位表。")
-    for x,y,w,h,mode,label in [(11,119,211,143,"front","正视 · 含内部件"),(227,119,182,143,"side","侧视"),
-                               (11,24,162,89,"top","俯视"),(179,24,230,89,"open","开门 · 110° 方位示意")]:
-        draw_view(paper,objs,(x,y,w,h),mode,label,width,hinge,mode=="front")
+    if printable:
+        from ae_installation import Installation
+        paper=Installation(bill,objs,hinge)
+    else:
+        paper=Paper(bill,"整柜装配    /    "+size,"AZ-01","正视投影显示内部轮廓。开门视图用于核对装配方向，实际位置见定位表。")
+        for x,y,w,h,mode,label in [(11,119,211,143,"front","正视 · 含内部件"),(227,119,182,143,"side","侧视"),
+                                   (11,24,162,89,"top","俯视"),(179,24,230,89,"open","开门 · 110° 方位示意")]:
+            draw_view(paper,objs,(x,y,w,h),mode,label,width,hinge,mode=="front")
     yield paper,"整柜装配图","AZ-01",[r["no"] for r in rows if r["points"]],"installation"
     for area,code in (("门板","AZ-02"),("箱体","AZ-03")):
         relevant=[r for r in rows if r["area"]==area and r["points"]]

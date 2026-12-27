@@ -1,4 +1,4 @@
-"""Reissue only a local, archived first-edition A3 set. No worker or HTTP server."""
+"""Reissue only eligible local A3 and AZ-01 archives. No worker or HTTP server."""
 
 import gzip
 import json
@@ -59,10 +59,10 @@ class AssemblyRevisionTest(unittest.TestCase):
     def previews(self):
         return cabinet.previews(self.db, self.project, workspace=True)
 
-    def save(self):
+    def save(self, revision=1):
         row = self.row()
         projects.save_draft(self.db, row, None, dict(version=row["draft_version"], value=self.draft,
-                                                    base=dict(taskVersion=None, revision=1)))
+                                                    base=dict(taskVersion=None, revision=revision)))
 
     def generate(self, confirmation=None):
         row = self.row()
@@ -70,6 +70,96 @@ class AssemblyRevisionTest(unittest.TestCase):
                 patch.object(cabinet, "worker_state", return_value="online"):
             return projects.generate(self.db, row, None, row["draft_version"], None, wb.standard_parts,
                                      confirmation=confirmation)
+
+    def archive_installation(self, revision):
+        """Stand in for CAD completing the requested revision, leaving prior archives in place."""
+        if revision == 2:
+            review = self.generate()
+            self.generate(review["confirmation"])
+        page = dict(key="e17", category="installation", name="整柜装配图", code="AZ-01")
+        assets = ["e17.dwg", "e17.svg"]
+        if revision == 3:
+            page.update(installationEdition=1, paper="A3")
+            assets.append("e17.pdf")
+        sheets = [dict(self.sheets[0], assemblyEdition=2), *self.sheets[1:], page]
+        token = f"job{revision}"
+        self.db.execute("""UPDATE engineering_project_previews SET state='ready',
+                           mesh=(SELECT mesh FROM engineering_project_previews WHERE revision=1)
+                           WHERE revision=?""", (revision,))
+        self.db.execute("""INSERT INTO engineering_drawing_jobs
+                           (workspace,task_id,revision,token,model_hash,state,manifest,archived_at)
+                           SELECT workspace,task_id,?,?,model_hash,'ready',?,'saved'
+                           FROM engineering_drawing_jobs WHERE token='old'""", (revision, token, encoded(sheets)))
+        self.db.execute("""INSERT INTO engineering_drawing_files
+                           SELECT ?,asset,filename,content FROM engineering_drawing_files WHERE token='old'""", (token,))
+        self.db.executemany("INSERT INTO engineering_drawing_files VALUES(?,?,?,?)",
+                            [(token, asset, asset, asset.encode()) for asset in assets])
+        projects.clear_draft(self.db, self.row())
+        self.save(revision)
+        return sheets
+
+    def test_installation_reissue_is_one_confirmed_change_without_model_edits(self):
+        archived = self.archive_installation(2)
+        saved = dict(self.row())
+        original = [p["payload"] for p in self.previews()]
+        review = self.generate()
+        self.assertEqual((review["state"], review["revision"]), ("confirm", 2))
+        self.assertEqual([d["label"] for d in review["differences"]], ["整柜装配图版式"])
+        self.assertIn("AZ-01", review["differences"][0]["before"])
+        self.assertIn("沿用原装配和孔位", review["differences"][0]["after"])
+        self.assertEqual(dict(self.row()), saved)
+        self.generate(review["confirmation"])
+        self.generate(review["confirmation"])
+        third, second, first = self.previews()
+        self.assertEqual((third["revision"], third["state"]), (3, "queued"))
+        self.assertEqual([second["payload"], first["payload"]], original)
+        expected = json.loads(original[0])
+        expected.update(draftVersion=saved["draft_version"], source_version=str(saved["draft_version"]))
+        expected["parameters"]["revision"] = "V03"
+        self.assertEqual(json.loads(third["payload"]), expected)
+        self.assertEqual(drawings.lookup(self.db, self.project, 2, True)["manifest"], encoded(archived))
+        self.archive_installation(3)
+        self.assertEqual(self.generate(), dict(state="unchanged", revision=3))
+        self.assertEqual(len(self.previews()), 3)
+
+    def test_only_one_complete_old_installation_page_qualifies(self):
+        sheets = self.archive_installation(2)
+        row, active = self.row(), self.previews()[0]
+        original = json.loads(active["payload"])
+        page = sheets[-1]
+        update = "UPDATE engineering_drawing_jobs SET manifest=? WHERE token='job2'"
+        self.db.execute(update, (encoded([*sheets[:-1], dict(page, paper="A3")]),))
+        self.assertEqual(drawings.prior_assembly_job(self.db, row, active, original)["upgrade"], "installation")
+        invalid = [sheets[:-1], [*sheets, dict(page, key="e18")], [*sheets, dict(page, code="AZ-02")],
+                   [dict(sheets[0], assemblyEdition=3), *sheets[1:]]]
+        for change in (dict(category="component"), dict(code="AZ-02"), dict(name="其他装配图"),
+                       dict(key="d1"), dict(installationEdition=1)):
+            invalid.append([*sheets[:-1], dict(page, **change)])
+        for manifest in invalid:
+            with self.subTest(manifest=manifest):
+                self.db.execute(update, (encoded(manifest),))
+                self.assertIsNone(drawings.prior_assembly_job(self.db, row, active, original))
+
+    def test_installation_files_and_review_must_still_match_at_confirmation(self):
+        self.archive_installation(2)
+        token = self.generate()["confirmation"]
+        with patch.object(drawings.ae_sheet_bridge, "INSTALLATION_EDITION", 2):
+            with self.assertRaises(Problem) as error:
+                self.generate(token)
+            self.assertEqual(error.exception.status, 409)
+        for sql in ("DELETE FROM engineering_drawing_files WHERE token='job2' AND asset='e17.dwg'",
+                    "UPDATE engineering_drawing_files SET content=x'' WHERE token='job2' AND asset='e17.svg'",
+                    "INSERT INTO engineering_drawing_files VALUES('job2','e17.pdf','e17.pdf',x'25')",
+                    "DELETE FROM engineering_drawing_files WHERE token='job2' AND asset='d15.pdf'"):
+            with self.subTest(sql=sql):
+                self.db.execute("SAVEPOINT changed")
+                self.db.execute(sql)
+                with self.assertRaises(Problem) as error:
+                    self.generate(token)
+                self.assertEqual(error.exception.status, 409)
+                self.assertEqual(self.generate(), dict(state="unchanged", revision=2))
+                self.db.execute("ROLLBACK TO changed")
+                self.db.execute("RELEASE changed")
 
     def test_confirmed_reissue_preserves_archive_and_uses_original_inputs_once(self):
         saved = dict(self.row())

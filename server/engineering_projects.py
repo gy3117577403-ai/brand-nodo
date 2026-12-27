@@ -892,10 +892,15 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
             payload = json.loads(active["payload"])
             payload.update(draftVersion=version, source_version=str(version))
             payload["parameters"]["revision"] = f"V{newest['revision'] + 1:02}"
-            differences = [dict(label="总装图版式", before="A3 初版",
-                                after=f"A3 第 {ae_sheet_bridge.ASSEMBLY_EDITION} 版 · 沿用原装配和孔位")]
             review = [revision, payload, row["draft"], active["token"], prior["token"],
                       prior["model_hash"], prior["manifest"], ae_sheet_bridge.STYLE]
+            if prior["upgrade"] == "installation":
+                differences = [dict(label="整柜装配图版式", before="AZ-01 · 明细另查",
+                                    after="A3 同页列出序号、名称、规格和数量 · 沿用原装配和孔位")]
+                review.append(ae_sheet_bridge.INSTALLATION_EDITION)
+            else:
+                differences = [dict(label="总装图版式", before="A3 初版",
+                                    after=f"A3 第 {ae_sheet_bridge.ASSEMBLY_EDITION} 版 · 沿用原装配和孔位")]
         # Bind approval to the exact normalized model input and archived baseline.
         token = sha256(encoded(review).encode()).hexdigest()
         if confirmation is None:

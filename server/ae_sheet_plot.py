@@ -1,6 +1,7 @@
 """Plot the exact same paper-space geometry to SVG and true-size PDF in the CAD worker."""
 
 from collections import defaultdict
+from contextlib import nullcontext
 from functools import lru_cache
 from io import BytesIO
 import re
@@ -94,18 +95,19 @@ def _svg(fig, path):
     path.write_bytes(data)
 
 
-def write_plots(directory, sheets):
+def write_plots(directory, sheets, *, combined=True):
     directory.mkdir(exist_ok=True)
     settings = {"svg.hashsalt": "nodo-engineering", "path.simplify": False, "text.parse_math": False,
                 "lines.scale_dashes": False, "savefig.bbox": None, "path.snap": False}
     meta = {"Creator": "NODO", "Title": "AE 工程核对图", "CreationDate": None}
-    with rc_context(settings), PdfPages(directory / "sheets.pdf", metadata=meta) as book:
+    with rc_context(settings), (PdfPages(directory / "sheets.pdf", metadata=meta) if combined else nullcontext()) as book:
         for sheet in sheets:
             key = sheet["key"]
             fig, through = _figure(sheet)
             _svg(fig, directory / f"{key}.svg")
             fig.savefig(directory / f"{key}.pdf", metadata={**meta, "Title": sheet["title"]["number"]})
-            book.savefig(fig)
+            if book is not None:
+                book.savefig(fig)
             if through:
                 for patch in through:
                     patch.set_visible(True)
