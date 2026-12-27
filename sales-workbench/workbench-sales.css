@@ -128,8 +128,7 @@
   min-width: 0;
 }
 #sales-record > .sales-output-bar { margin-block-start: var(--panel-gap); }
-#sales-record .quote-info, #sales-record .quote-status-strip,
-#sales-output-progress, #sales-output-progress li, .quote-status-meta,
+#sales-record .quote-info,
 #sales-record .quote-step-actions, #sales-record .quote-step-summary {
   display: flex;
   align-items: center;
@@ -166,63 +165,87 @@
 }
 .quote-info-list button:hover { background: var(--selected); }
 .quote-info-list :is(#sales-output-clear, #sales-toolbar-delete) { color: var(--overdue); }
-#sales-record .quote-status-strip {
+#sales-output-bar { container-type: inline-size; }
+.quote-status-strip {
+  --step-tip: 11px;
+  --step-height: 34px;
+  --step-gap: 2px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
   width: 100%;
   min-width: 0;
-  justify-content: space-between;
-  color: var(--operation-ink);
-  background: var(--operation-surface);
+  gap: 8px 16px;
+  padding: 5px 16px 5px 5px;
   border: 1px solid var(--edge);
   border-radius: var(--workspace-control-radius);
-  padding: 5px 16px 5px 6px;
+  background: var(--operation-surface);
+  font: var(--sales-field-type);
 }
 #sales-output-progress {
-  padding: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  flex: 0 1 324px;
   margin: 0;
+  padding: 0;
   list-style: none;
-  gap: 0;
-  font-size: 14px;
 }
+#sales-output-progress:has(li:nth-child(4)) { flex-basis: 432px; }
 #sales-output-progress li {
-  position: relative;
-  flex-wrap: nowrap;
-  padding: 7px 22px;
+  display: grid;
+  place-items: center;
+  height: var(--step-height);
+  padding-inline: var(--step-tip);
+  color: var(--secondary);
+  background: color-mix(in srgb, var(--raised) 76%, var(--operation-surface));
+  font-weight: 500;
+  white-space: nowrap;
+  clip-path: polygon(0 0, calc(100% - var(--step-tip)) 0, 100% 50%, calc(100% - var(--step-tip)) 100%, 0 100%, var(--step-tip) 50%);
+}
+#sales-output-progress li + li { margin-inline-start: calc(var(--step-gap) - var(--step-tip)); }
+#sales-output-progress li:first-child {
+  padding-inline-start: 0;
+  border-radius: 6px 0 0 6px;
+  clip-path: polygon(0 0, calc(100% - var(--step-tip)) 0, 100% 50%, calc(100% - var(--step-tip)) 100%, 0 100%);
+}
+#sales-output-progress li.complete {
+  color: var(--operation-ink);
+  background: color-mix(in srgb, var(--operation-ink) 9%, var(--operation-surface));
+}
+#sales-output-progress li[aria-current="step"] {
+  color: var(--raised);
+  background: var(--operation-ink);
+  font-weight: 600;
+}
+.quote-status-meta, .quote-status-meta > span:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
   color: var(--secondary);
   white-space: nowrap;
 }
-#sales-output-progress li:first-child { padding-left: 13px; }
-#sales-output-progress li span {
-  display: grid;
-  place-items: center;
-  width: 19px;
-  height: 19px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
+.quote-status-meta { gap: 16px; }
+.quote-status-meta > span:not([hidden]) + span:not([hidden]) {
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--operation-ink) 23%, transparent);
+}
+.quote-status-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 600;
-  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
 }
-#sales-output-progress li.complete { color: var(--operation-ink); }
-#sales-output-progress li[aria-current] {
-  background: var(--operation-ink);
-  color: var(--raised);
-  font-weight: 650;
-  clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 50%, calc(100% - 11px) 100%, 0 100%, 11px 50%);
+#quote-count strong { color: var(--operation-ink); }
+@container (max-width: 740px) {
+  .quote-status-strip { --step-tip: 8px; padding: 5px; font-size: var(--workspace-control-size); }
+  #sales-output-progress, #sales-output-progress:has(li:nth-child(4)) { flex-basis: 100%; }
+  .quote-status-meta { width: 100%; justify-content: space-between; padding: 0 8px 3px; gap: 6px; }
+  .quote-status-meta > span:not([hidden]) + span:not([hidden]) { padding: 0; border: 0; }
 }
-#sales-output-progress li:first-child[aria-current] {
-  clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 50%, calc(100% - 11px) 100%, 0 100%);
-  border-radius: 6px 0 0 6px;
-}
-#sales-output-progress li:not(:last-child):not([aria-current])::after {
-  content: "";
-  position: absolute;
-  right: 3px;
-  width: 8px;
-  height: 8px;
-  border: solid var(--muted);
-  border-width: 1px 1px 0 0;
-  transform: rotate(45deg);
-}
-.quote-status-meta { gap: 20px; font-size: 13px; }
 #sales-record .quote-step-actions {
   position: sticky;
   bottom: 0;
@@ -236,11 +259,6 @@
 #sales-record .quote-step-summary { margin-right: auto; gap: 16px; color: var(--secondary); font-size: 14px; }
 #sales-record .quote-step-summary strong { color: var(--operation-ink); font-size: 16px; }
 @media (max-width: 720px) {
-  #sales-record .quote-status-strip { padding: 5px; }
-  #sales-output-progress { font-size: 13px; }
-  #sales-output-progress li, #sales-output-progress li:first-child { padding: 7px 12px; }
-  #sales-output-progress li span { display: none; }
-  .quote-status-meta { padding-inline: 8px; }
   #sales-record .quote-step-summary { gap: 5px; }
   #sales-record .quote-step-actions { position: static; }
   #sales-record .sales-record-heading { flex-basis: 13rem; }

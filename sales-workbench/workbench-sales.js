@@ -1466,17 +1466,18 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         const item = document.createElement("li");
         if (i === index) item.setAttribute("aria-current", "step");
         if (i < index) item.className = "complete";
-        const number = document.createElement("span");
-        number.setAttribute("aria-hidden", "true");
-        number.textContent = i < index ? "✓" : String(i + 1);
-        item.append(number, text);
+        item.textContent = text;
         return item;
       }));
     }
-    recordPage.querySelector("#quote-count").textContent = total ? "已完成 " + completed + "/" + total + " 项"
-      : afterSubmit ? "" : "待添加产品";
+    const count = recordPage.querySelector("#quote-count");
+    count.hidden = afterSubmit && !total;
+    count.querySelector("span").hidden = !total;
+    count.querySelector("strong").textContent = total ? completed + " / " + total + " 项" : "待添加产品";
     const owner = quote.owner || quote.selection?.owner || quote.intake?.owner || (ownsQuote(quote) ? salesperson : "");
-    recordPage.querySelector("#quote-owner").textContent = owner ? "负责人  " + owner : "";
+    const person = recordPage.querySelector("#quote-owner");
+    person.hidden = !owner;
+    person.querySelector("strong").textContent = owner;
   }
 
   function renderCheckTotal(total, freight) {
