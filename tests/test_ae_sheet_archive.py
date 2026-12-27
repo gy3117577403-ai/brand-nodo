@@ -13,7 +13,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 import engineering_drawings as drawings
-from ae_sheet_bridge import ASSEMBLY_EDITION, STYLE
+from ae_sheet_bridge import ASSEMBLY_EDITION, INSTALLATION_EDITION, INSTALLATION_RATIO, STYLE
 import workbench as wb
 from workspace_common import Problem
 
@@ -114,6 +114,69 @@ class SheetArchiveTest(unittest.TestCase):
         self.assertEqual((code, mime, body), (200, "application/pdf", (self.out / self.paths["sheets"]).read_bytes()))
         self.assertIn("样板_一_V02_四张工程图合订本.pdf", unquote(headers["Content-Disposition"]))
         self.assertNotIn("drawingProject", self.db.execute("SELECT payload FROM engineering_project_previews").fetchone()[0])
+
+    def installation(self, **changes):
+        # A component original can precede AZ-01; its key is not necessarily e1.
+        self.status["delivery"] = True
+        self.payload.update(materialBom=dict(revision="M", units=3))
+        self.db.execute("UPDATE engineering_project_previews SET payload=?", (json.dumps(self.payload),))
+        page = dict(key="e2", code="AZ-01", category="installation", name="整柜装配图", paper="A3",
+                    installationEdition=INSTALLATION_EDITION, plotRatio=INSTALLATION_RATIO, roundtrip=True,
+                    hashes={}, nos=["07"], hits=[dict(no="07", x=12, y=34, u=23, v=46)])
+        bill = dict(hash=self.status["sourceHash"], revision="V02", bomRevision="M", qty=3, pages=[page],
+                    rows=[dict(no="07", points=[dict(id="a"), dict(id="b")], per=2, total=6)],
+                    downloads={}, model={})
+        pdf = b"%PDF-1.4\nAZ-01\n%%EOF\n"
+        (self.out / "layout").mkdir()
+        (self.out / "layout/e2.pdf").write_bytes(pdf)
+        with ZipFile(self.out / self.paths["bundle"], "a") as bundle:
+            for asset in drawings.EXTRA:
+                body = b"PK" if asset.endswith(".xlsx") else b"ISO-10303-21;"
+                if asset == "assembly.step":
+                    bill["model"]["sha256"] = drawings.digest(body)
+                bill["downloads"][asset] = asset
+                bundle.writestr(asset, body)
+            for ext, data in (("dwg", b"AC1032"), ("svg", b'<svg xmlns="http://www.w3.org/2000/svg"/>'), ("pdf", pdf)):
+                page[ext] = "01-assembly/e2-AZ-01." + ext
+                page["hashes"][ext] = drawings.digest(data)
+                bundle.writestr(page[ext], data)
+            page.update(changes)
+            bundle.writestr("09-review/revision.json", json.dumps(bill))
+        return pdf
+
+    def test_installation_stays_separate_from_the_four_sheet_book(self):
+        pdf = self.installation()
+        data = json.loads(self.serve()[1])
+        self.assertEqual(data["state"], "ready")
+        self.assertEqual(len([s for s in data["sheets"] if "pdf" in s]), 4)
+        sheet = data["sheets"][-1]
+        self.assertEqual((sheet["code"], sheet["category"], sheet["paper"]), ("AZ-01", "installation", "A3"))
+        self.assertNotIn("pdf", sheet)
+        links = [d["url"].split("/")[-1] for d in data["downloads"] if d["url"].endswith(".pdf")]
+        self.assertEqual(links, ["sheets.pdf", "e2.pdf"])
+        code, body, mime, headers = self.serve("e2.pdf")
+        self.assertEqual((code, body, mime), (200, pdf, "application/pdf"))
+        self.assertIn("样板_一_V02_整柜装配图（含明细）.pdf", unquote(headers["Content-Disposition"]))
+        for asset, user in (("e2.pdf", "other"), ("e1.pdf", "owner")):
+            with self.assertRaises(Problem):
+                self.serve(asset, user)
+
+    def test_installation_missing_worker_result_does_not_publish_partial_set(self):
+        self.payload["delivery"] = True
+        self.db.execute("UPDATE engineering_project_previews SET payload=?", (json.dumps(self.payload),))
+        self.assertEqual(json.loads(self.serve()[1])["state"], "failed")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM engineering_drawing_files").fetchone()[0], 0)
+
+    def test_installation_refuses_wrong_balloon(self):
+        self.installation(hits=[dict(no="08", x=12, y=34, u=23, v=46)])
+        self.assertEqual(json.loads(self.serve()[1])["state"], "failed")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM engineering_drawing_files").fetchone()[0], 0)
+
+    def test_installation_must_match_archive(self):
+        self.installation()
+        (self.out / "layout/e2.pdf").write_bytes(b"%PDF-1.4\nother\n%%EOF\n")
+        self.assertEqual(json.loads(self.serve()[1])["state"], "failed")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM engineering_drawing_files").fetchone()[0], 0)
 
     def test_pdf_access_follows_owner_workspace_job_and_revision(self):
         self.serve()

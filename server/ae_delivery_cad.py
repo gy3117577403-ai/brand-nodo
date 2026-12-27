@@ -117,6 +117,7 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
     from ae_delivery_excel import exports
     from ae_delivery_paper import documents
     from ae_delivery_step import step_with_parts
+    import ae_sheet_bridge
     import ezdxf
     import numpy as np
     if scene is None:
@@ -175,10 +176,15 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
 
     progress("整理安装定位和自制件图", 90)
     fresh=[]
-    for paper,title,code,nums,category in documents(bill,mesh,scene,schema):
+    printable=ae_sheet_bridge.applies(request)
+    for paper,title,code,nums,category in documents(bill,mesh,scene,schema,printable=printable):
         page=register(title,code,nums,category,paper.hits)
         paper.save(folder,page["key"])
         files[page["svg"]]=folder/(page["key"]+".svg")
+        if printable and code=="AZ-01":
+            page.update(paper="A3",installationEdition=ae_sheet_bridge.INSTALLATION_EDITION,
+                        plotRatio=paper.sheet["ratio"],pdf=page["dwg"][:-4]+".pdf")
+            files[page["pdf"]]=folder/(page["key"]+".pdf")
         fresh.append(page)
 
     def convert(src,dst,kind):
@@ -191,6 +197,14 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
     for page in fresh:
         stem=page["key"]
         dwg=converted/(stem+".dwg")
+        if "installationEdition" in page:
+            from drawings import signature
+            expected=dict(part="installation",plotRatio=page["plotRatio"],attributes={"图纸编号":page["code"]})
+            proof=ae_sheet_bridge._verify(work,folder/(stem+".dxf"),again/(stem+".dxf"),expected,signature)
+            page["roundtrip"]=proof["roundtripGeometryEqual"] and proof["layoutVerified"]
+            files[page["dwg"]]=dwg
+            page["hashes"]={ext:digest(files[page[ext]].read_bytes()) for ext in ("dwg","svg","pdf")}
+            continue
         original=ezdxf.readfile(folder/(stem+".dxf"))
         roundtrip=ezdxf.readfile(again/(stem+".dxf"))
         def verify(doc):

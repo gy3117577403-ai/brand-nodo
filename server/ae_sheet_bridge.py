@@ -12,6 +12,8 @@ from xml.etree import ElementTree
 PARTS = {"assembly": "assembly", "body_weld": "weld",
          "door_weld": "weld", "formed_top": "formed"}
 ASSEMBLY_EDITION = 2
+INSTALLATION_EDITION = 1
+INSTALLATION_RATIO = 5
 STYLE = f"AE-SINGLE-A3-{ASSEMBLY_EDITION:02}"
 
 
