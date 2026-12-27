@@ -95,10 +95,8 @@ async function run() {
     await page.locator("#sales-workspace-config-tab").waitFor();
     const details = page.getByRole("tablist", { name: "底部明细页签" });
     assert.equal(await details.count(), 0);
-    await page.getByRole("tab", { name: "数据核对", exact: true }).click();
-    await details.waitFor();
-    await page.locator("#sales-output-progress").getByRole("button", { name: "选型", exact: true }).click();
-    assert.equal(await details.count(), 0);
+    assert.equal(await page.getByRole("tab", { name: "数据核对" }).count(), 0);
+    assert.equal(await page.locator("#sales-output-progress").getByRole("button", { name: "数据核对" }).count(), 0);
     const rid = new URL(page.url()).searchParams.get("rid");
     assert(rid);
     quote = origin + "/api/selection/quotes/" + rid;
@@ -107,7 +105,7 @@ async function run() {
     await rail().locator("[data-product-key]").nth(2).waitFor({ timeout: 30000 });
     const [a, b, c] = await read();
     await selected(a.key, a.name);
-    await page.getByRole("tab", { name: "数据核对", exact: true }).click();
+    await page.locator("#sales-output-progress").getByRole("button", { name: "数据核对" }).click();
     for (const name of ["整单成本", "报价明细"]) {
       await page.getByRole("tab", { name, exact: true }).click();
       const header = page.getByRole("tabpanel", { name, exact: true }).locator(".quote-detail-table thead");

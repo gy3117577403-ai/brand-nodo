@@ -35,6 +35,7 @@ export { mountQuoteSelection, quoteCostLabels, quoteCostMetrics } from "./quote-
 export { attachDraftImageNavigation } from "./drawing-navigation";
 export { mountDraftDrawingPreview } from "./draft-drawing-preview";
 export { mountQuoteFlow, restoreQuoteSimulation } from "./quote-flow";
+export { cabinetSpecification, discountLabel } from "./quote-presentation";
 export { mountQuoteDetailTabs } from "./quote-detail-tabs";
 export { mountQuoteCoefficients } from "./quote-coefficients";
 export { mountInlineQuoteSelection, mountQuoteProductEntry } from "./quote-product-editors";

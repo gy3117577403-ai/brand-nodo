@@ -228,6 +228,35 @@
   white-space: nowrap;
 }
 .quote-status-meta { gap: 16px; }
+.quote-status-meta #quote-current-product:not([hidden]) {
+  display: block;
+  max-width: min(24vw, 32ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-weight: 600;
+}
+#sales-record .quote-accessory-fields [data-spec] label::after,
+#sales-record .quote-product-entry label::after,
+#sales-record .sel-specs[data-editable] :is([data-spec="kind"], [data-spec="quantity"], [data-spec="doorHinge"], [data-spec="finish"], [data-spec="requirements"]) label::after,
+#sales-record .sel-specs[data-editable]:is([data-kind="cabinet"], [data-kind="sheet"]) :is([data-spec="cabinetMaterial"], [data-spec="material"], [data-spec="thickness"]) label::after,
+#sales-record .sel-specs[data-editable] :is(.dimension-heading strong, .sel-surface-fields h3)::after {
+  content: " *";
+  color: var(--rose-ink);
+}
+#sales-record .sel-field-problem {
+  display: block;
+  margin-top: 4px;
+  color: var(--rose-ink);
+  font-weight: 600;
+}
+.quote-factor-value { display: inline-grid; justify-items: center; gap: 2px; }
+.quote-terms { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; }
+.quote-terms, .quote-factor-value small, #sales-output-audit td small {
+  color: var(--text);
+  font-size: var(--workspace-control-size);
+}
+#sales-output-audit td small { display: block; }
 .quote-status-meta > span:not([hidden]) + span:not([hidden]) {
   padding-inline-start: 16px;
   border-inline-start: 1px solid color-mix(in srgb, var(--operation-ink) 23%, transparent);

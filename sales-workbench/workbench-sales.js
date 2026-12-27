@@ -914,6 +914,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     fillQueueFields(element, fields);
     const emptyConfig = emptyDraft && element.querySelector("#sales-workspace-config");
     if (emptyConfig) emptyConfig.querySelector("[data-workspace-config-readout]").hidden = true;
+    element.querySelector("#sales-workspace-pricing-tab").disabled = emptyDraft;
     element.querySelector("[data-workspace-product]").hidden = emptyDraft;
     const addProduct = element.querySelector("[data-workspace-add-product]");
     const canAdd = ownsQuote(quote) && (emptyDraft || editableExample) && quote.stage !== "approval"
@@ -1002,9 +1003,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const productType = api.productDiscountType(initialSelection);
     const lineDetails = element.querySelector("[data-workspace-line-details]");
     const details = window.WorkbenchArcScope.mountQuoteDetailTabs(lineDetails, {
-      salesDetail: {},
+      salesDetail: { costStatus: "未记录", renderFactor: row => window.WorkbenchArcScope.discountLabel(row.discountFactor ?? 1) },
       lines: emptyDraft ? [] : [{
-        id: quote.id, name: quote.product || quote.subject, specification: quote.specification,
+        id: quote.id, name: quote.product || quote.subject, specification: window.WorkbenchArcScope.cabinetSpecification(quote.specification, initialSelection.kind),
         material: initialSelection.material || quote.material,
         unit: quote.unit ?? "台", quantity: quote.quantity ?? undefined,
         type: productType?.label, discountFactor: quote.discountFactor ?? 1,
@@ -1481,6 +1482,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const stage = selectionControls?.pendingRevision ? 3 : current;
     const inspecting = selectionControls?.inspectStep;
     const index = preview ? (version ? 2 : stage) : inspecting ?? stage;
+    const product = recordPage.querySelector("#quote-current-product");
+    product.textContent = index === 0 ? selectionControls?.currentProduct ?? "" : "";
+    product.title = product.textContent;
+    product.hidden = !product.textContent;
     const note = recordPage.querySelector("#quote-stage-note");
     note.textContent = selectionControls?.revisionNote || (index === 3
       ? !version || selectionControls?.pendingRevision ? "审核中" : version.approvalRequired === false ? "已定稿" : "已通过"
@@ -1492,9 +1497,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       : index === 1 && selectionControls?.stale ? "待重新计算" : "");
     note.hidden = !note.textContent;
     const draft = selectionControls?.draftOutput;
-    const legacy = recordContent.querySelector(".sales-workspace.is-data-check #sales-workspace-config-tab");
+    const legacy = !preview && recordContent.querySelector("#sales-workspace-pricing-tab:not(:disabled)");
     const enabled = labels.map((_, i) => {
-      if (legacy) return i === 0;
+      if (legacy) return i === (checkingData ? 0 : 1);
       if (i === index || outputPrecheck || savingOutput || !selectionControls?.switchStep) return false;
       if (i === 0) return true;
       if (i === 1) return selectionControls.canCheck;
@@ -1515,9 +1520,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           button.textContent = text;
           button.addEventListener("click", () => {
             if (legacy) {
-              const config = recordContent.querySelector("#sales-workspace-config-tab");
-              config?.click();
-              config?.focus();
+              const tab = recordContent.querySelector(i === 0 ? "#sales-workspace-config-tab" : "#sales-workspace-pricing-tab");
+              tab?.click();
+              recordContent.querySelector(i === 0 ? "#sales-workspace-config-tab" : "#sales-workspace-pricing")?.focus();
               return;
             }
             if (outputPrecheck || savingOutput || !selectionControls?.switchStep) return;
@@ -2068,7 +2073,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const { quoteCostLabels, quoteCostMetrics } = window.WorkbenchArcScope;
     const money = amount => Number.isFinite(amount) ? formatAmount(amount) : "—";
     for (const title of quoteCostLabels) {
-      const cell = auditEntry(list, title, money(sheet.costSummary?.[title]));
+      const cost = sheet.costSummary?.[title];
+      const cell = auditEntry(list, title, Number.isFinite(cost) ? money(cost) : "未核算");
       if (title === "成本总价") cell.parentElement.className = "audit-cost-total";
       const items = sheet.costs?.filter(item => (item.category === "附件成本" ? "自制件成本" : item.category) === title);
       if (!items?.length) continue;
@@ -2134,8 +2140,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     }
     const hint = outputAudit.querySelector("#sales-output-audit-edit-hint");
     hint.hidden = false;
-    hint.textContent = "产品分项为单件面价。" + (draft || trial ? "0.9 为九折，运费按数量分摊。" : "") +
+    hint.textContent = "产品分项为单件面价。" + (draft || trial ? "1 不打折，0.9 打九折。运费按数量分摊，不打折。" : "") +
       (trial ? (incomplete ? "缺少面价时按送审净单价试算。" : "") + "试算不改原单。" : "");
+    if (!Number.isFinite(sheet.costSummary?.["成本总价"])) hint.textContent += "成本记录不完整，暂不能计算利润。";
     const header = table.tHead.rows[0];
     header.replaceChildren();
     const body = table.tBodies[0];
@@ -2167,14 +2174,19 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       const list = column(label, line.quantity + " " + line.unit);
       const factor = audit?.factor ?? sheet.productDiscountFactors?.[key] ?? sheet.discountFactor;
       const fixed = (audit?.standalone || line.productKind === "accessory") && (line.discountable ?? audit?.discountable) === false;
-      const rate = auditEntry(list, "折扣", fixed ? "不打折" : factor == null ? "—" : String(factor));
+      const rate = auditEntry(list, "折扣", fixed ? "不打折" : factor == null ? "—" : window.WorkbenchArcScope.discountLabel(factor) || String(factor));
       let input;
       if (!fixed && (trial || (editor && audit))) {
         const saved = audit && window.WorkbenchArcScope.quoteComponentPricing(audit, line.componentPrices).finalUnitCents === line.unitPriceCents
           ? audit.factor : undefined;
         input = discountInput(label, saved ?? (trial ? 1 : undefined));
         input.placeholder = trial ? "1" : "手动单价";
-        rate.replaceChildren(input);
+        const meaning = document.createElement("small");
+        const describe = () => { meaning.textContent = window.WorkbenchArcScope.discountLabel(input.value); };
+        describe();
+        input.addEventListener("input", describe);
+        rate.replaceChildren(input, meaning);
+        if (editor) editor.describeFactor = describe;
         if (editor) {
           editor.factor = input;
           input.addEventListener("input", () => {
@@ -2302,8 +2314,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
 
   function showGeneratedQuote(version, draft, reveal = true) {
     version = { ...version, lines: version.lines.map(line => ({
-      ...line, specification: line.productKind === "accessory" ? line.specification
-        : line.specification?.replace(/(?<=\d)\s*mm\s*$/i, ""),
+      ...line, specification: line.productKind === "accessory" || version.priceAudit?.[line.lineId]?.standalone
+        ? line.specification : window.WorkbenchArcScope.cabinetSpecification(line.specification, line.productKind)?.replace(/(?<=\d)\s*mm\s*$/i, ""),
     })) };
     outputSheet = version;
     outputEditors = [];
@@ -2373,6 +2385,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           editor.priceSource = "unit";
           if (editor.factor) {
             editor.factor.value = "";
+            editor.describeFactor();
             editor.factor.placeholder = "手动单价";
             editor.factor.removeAttribute("aria-invalid");
           }
@@ -2747,9 +2760,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     outputSaveStatus.textContent = "正在导出 Excel…";
     const task = window.WorkbenchArcScope?.beginTask?.("导出报价 Excel", "加载工作簿");
     const date = recordPage.querySelector("#sales-output-date")?.textContent;
-    const snapshot = { ...sheet, date };
+    const snapshot = { ...sheet, date, salesSizeOrder: "WHD" };
     try {
-      const { buildQuoteExcel, quoteExcelFilename } = await import("./arc-segmented-control/dist/quote-excel.js?v=sales-field-rules");
+      const { buildQuoteExcel, quoteExcelFilename } = await import("./arc-segmented-control/dist/quote-excel.js?v=sales-whd");
       if (outputSheet !== sheet) return;
       task?.update(0, "整理报价与成本明细");
       const data = await buildQuoteExcel(snapshot);
@@ -3071,7 +3084,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (activeRecordKey !== key) return;
       if (review.code !== code || review.status !== "approval") throw new Error("该报价已处理，请返回待办。");
       const lines = review.lines.map(({ key, name, fields, unitPriceCents }) => ({
-        key, name, unitPriceCents, unit: fields.unit,
+        key, name, unitPriceCents, productKind: fields.kind, unit: fields.unit,
         specification: [fields.width, fields.depth, fields.height].every(Boolean)
           ? [fields.width, fields.depth, fields.height].join(" × ") : fields.model || "",
         note: fields.quoteRemark, quantity: Number(fields.quantity),
@@ -3098,12 +3111,13 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         }))),
       ].map(part => ({ ...part, ...savedAccessories.get(part.id), lineId: key })));
       const { dispose } = window.WorkbenchArcScope.mountQuoteDetailTabs(table, {
-        salesDetail: { audit: review.priceAudit },
+        salesDetail: { audit: review.priceAudit, costStatus: "未记录",
+          renderFactor: row => window.WorkbenchArcScope.discountLabel(row.discountFactor ?? 1) },
         formatAmount, total: review.amountCents / 100,
         lines: lines.map((line, index) => {
           const fields = review.lines[index].fields;
           return {
-            id: line.key, name: line.name, specification: line.specification,
+            id: line.key, name: line.name, specification: window.WorkbenchArcScope.cabinetSpecification(line.specification, fields.kind),
             material: fields.material, cabinetMaterial: fields.cabinetMaterial, mountMaterial: fields.mountMaterial,
             quantity: line.quantity, unit: line.unit,
             type: window.WorkbenchArcScope.productDiscountType({ ...fields, model: fields.model ?? "" }, line.name)?.label

@@ -211,7 +211,7 @@ function quoteLineTasks(quote, currentOwner) {
     ...getQuoteTask(quote, currentOwner), id: quote.intake.requestId, docCode: quote.id, quoteId: quote.id,
     requestId: quote.intake.requestId, next: "在右侧选型配置中点击「新增产品」，填写产品名称。", href: salesRecordUrl(quote).href
   }];
-  return lines.filter(line => line.status !== "confirmed").map(line => {
+  const pending = lines.filter(line => line.status !== "confirmed").map(line => {
     const stage = line.status === "submitted" ? "costing" : "selection";
     const task = getQuoteTask({ ...quote, stage, subject:line.name, updated:line.updated ?? quote.updated },currentOwner);
     const label = salesLineStageLabel(line);
@@ -219,6 +219,22 @@ function quoteLineTasks(quote, currentOwner) {
       requestId:quote.intake.requestId, lineKey:line.key, title:line.name, lineName:line.name, label,
       waitingSince: line.status === "submitted" ? line.updated : line.createdAt ?? task.waitingSince,
       next:line.status==="missing" ? line.reason : task.next, href:salesRecordUrl(quote, line.key).href };
+  });
+  if (pending.length < 2) return pending;
+  // Keep one work item per quote and owner, with direct links to each open line.
+  const owners = new Map();
+  for (const task of pending) {
+    if (!owners.has(task.assignee)) owners.set(task.assignee, []);
+    owners.get(task.assignee).push(task);
+  }
+  return [...owners.values()].map(items => {
+    const first = items.find(item => item.activity === "selection") ?? items[0];
+    const byTime = (a, b) => Date.parse(a) - Date.parse(b);
+    const since = items.map(item => item.waitingSince).filter(Boolean).sort(byTime)[0];
+    return { ...first, id: quote.intake.requestId + ".pending." + first.assignee,
+      waitingSince: since, updated: items.map(item => item.updated).filter(Boolean).sort(byTime).at(-1) ?? first.updated,
+      productNames: items.map(item => item.lineName),
+      pendingProducts: items.map(({lineKey, lineName, label, href}) => ({lineKey, lineName, label, href})) };
   });
 }
 
@@ -965,6 +981,12 @@ function getHomeWorkbenchTasks({
     const updatedAt = Date.parse(item.updated);
     return {
       ...item,
+      ...(item.pendingProducts && {pendingProducts: item.pendingProducts.map(product => {
+        const url = new URL(product.href, location.href);
+        url.searchParams.set("task", "current");
+        if (framePreview) url.searchParams.set("layout", "frame");
+        return { ...product, href: url.href };
+      })}),
       // Hold a finishing row in place until it collapses. Compare instants across timestamp formats.
       updatedAt: Date.parse(item.lastPendingUpdate ?? item.updated) || 0,
       owner: item.owner ?? people[item.assignee]?.name ?? ({ approval: "批准岗" })[item.assignee],

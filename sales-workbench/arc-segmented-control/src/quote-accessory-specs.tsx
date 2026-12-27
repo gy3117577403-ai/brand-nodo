@@ -10,7 +10,8 @@ type AccessoryPriceRecord = PriceRecord & { kind: ModelKind };
 const sourceKinds = ["accessory", "auxiliary"] as const;
 const manualOption = { value: "manual", label: "录入已核定的面价" };
 
-export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId }: {
+export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId, problem }: {
+  problem?: { field: string; message: string } | null;
   fields: Specs; onChange: (fields: Specs) => void; quoteId: string; lineId: string;
 }) {
   const [openCatalog, setOpenCatalog] = useState(false);
@@ -50,14 +51,19 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId }: {
   }
 
   return <div className="quote-accessory-fields">
-    <Input label="规格型号" value={fields.model} maxLength={200} readOnly={Boolean(selected)}
-      onChange={event => onChange({ ...fields, model: event.target.value })} />
-    <div className="quote-accessory-quantity">
-      <Input label="数量" value={fields.quantity} inputMode="numeric"
+    <div data-spec="model">
+      <Input label="规格型号" required value={fields.model} maxLength={200} readOnly={Boolean(selected)}
+        aria-invalid={problem?.field === "model"}
+        onChange={event => onChange({ ...fields, model: event.target.value })} />
+      {problem?.field === "model" && <small className="sel-field-problem" role="alert">{problem.message}</small>}
+    </div>
+    <div className="quote-accessory-quantity" data-spec="quantity">
+      <Input label="数量" required value={fields.quantity} inputMode="numeric"
         onChange={event => onChange({ ...fields, quantity: event.target.value })} />
-      <Input label="单位" value={fields.unit} maxLength={24} readOnly={Boolean(selected)}
+      <Input label="单位" required value={fields.unit} maxLength={24} readOnly={Boolean(selected)}
         onChange={event => onChange({ ...fields, unit: event.target.value })} />
     </div>
+    {problem?.field === "quantity" && <small className="sel-field-problem" role="alert">{problem.message}</small>}
     <Input label="材质" value={fields.material} maxLength={100}
       onChange={event => onChange({ ...fields, material: event.target.value })} />
     <Input label="板厚（mm）" value={fields.thickness} inputMode="decimal"

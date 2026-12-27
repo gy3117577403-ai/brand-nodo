@@ -494,7 +494,7 @@ async function run() {
       const details = page.getByRole("tablist", { name: "底部明细页签" });
       if (await tab("选型配置").isVisible()) {
         assert.equal(await details.count(), 0);
-        await tab("数据核对").click();
+        await page.locator("#sales-output-progress").getByRole("button", { name: "数据核对" }).click();
       }
       await details.waitFor();
       assert.deepEqual(await details.getByRole("tab").allTextContents(), ["报价明细", "整单成本"]);
@@ -632,7 +632,7 @@ async function run() {
       await details.getByText(/1,554\.00/).first().waitFor();
       await page.locator("#sales-output-progress").getByRole("button", { name: "选型", exact: true }).click();
       await changeLock("none", []);
-      await tab("数据核对").click();
+      await page.locator("#sales-output-progress").getByRole("button", { name: "数据核对" }).click();
       await details.waitFor();
       assert.doesNotMatch(await details.innerText(), /1,554\.00|777\.00/);
       await confirmLock("none", [], 1960);

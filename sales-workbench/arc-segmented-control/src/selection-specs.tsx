@@ -58,11 +58,12 @@ function pastedDimensions(input: string) {
   return { width, depth, height };
 }
 
-function DimensionsInput({ fields, onChange, readOnly, problem, tools }: {
+function DimensionsInput({ fields, onChange, readOnly, problem, issueMessage, tools }: {
   fields: Specs;
   onChange: (fields: Specs) => void;
   readOnly: boolean;
   problem: SpecKey | null;
+  issueMessage?: string;
   tools: ReactNode;
 }) {
   function manual(values: Partial<Pick<Specs,typeof dimensionKeys[number]>>) {
@@ -101,6 +102,8 @@ function DimensionsInput({ fields, onChange, readOnly, problem, tools }: {
         </div>
       ))}
     </div>
+    {dimensionKeys.some(key => problem === key) && issueMessage &&
+      <small className="sel-field-problem" role="alert">{issueMessage}</small>}
   </div>;
 }
 const frontDoors = [{ value: "SINGLE", label: "单门" }, { value: "DOUBLE", label: "双门" }];
@@ -181,6 +184,7 @@ export function SpecForm({
   captureSize,
   capturing,
   problem,
+  issueMessage,
 }: {
   fields: Specs;
   savedFields: Specs;
@@ -193,7 +197,10 @@ export function SpecForm({
   captureSize?: () => void;
   capturing?: boolean;
   problem: SpecKey | null;
+  issueMessage?: string;
 }) {
+  const hint = (key: SpecKey) => problem === key && issueMessage
+    ? <small className="sel-field-problem" role="alert">{issueMessage}</small> : null;
   const cabinet = f.kind === "cabinet";
   const sheet = f.kind === "sheet";
   const salesAE = isSalesAE(f);
@@ -286,6 +293,7 @@ export function SpecForm({
         aria-invalid={problem === k}
         onChange={(e) => set(k, numeric ? e.target.value.normalize("NFKC").trim() : e.target.value)}
       />
+      {hint(k)}
     </div>
   );
   const category = cabinetCategory(f);
@@ -308,6 +316,7 @@ export function SpecForm({
           const original = isSalesAE(savedFields) && cabinetCategory(savedFields) === value && savedFields.material;
           onChange({ ...f, cabinetMaterial: choice.value, material: original || choice.label, mountMaterial: plate });
         }} />
+      {hint("material")}
     </div>
   ) : (
     <div data-spec="material" className="sel-field" data-changed={cabinet && changed("material") || undefined}>
@@ -315,6 +324,7 @@ export function SpecForm({
       <Combobox label="材质" value={f.material} options={materialOptions} placeholder="选择材质"
         emptyMessage={materialEmptyMessage} aria-invalid={problem === "material"} disabled={readOnly}
         onValueChange={value => set("material", value)} />
+      {hint("material")}
     </div>
   );
   function chooseSeries(value: string) {
@@ -342,11 +352,11 @@ export function SpecForm({
   const unchangedKind = historical || (f.kind ? kindNames[f.kind] : "");
   const oldOption = !product && unchangedKind ? [{ value: "historical", label: unchangedKind, disabled: true }] : [];
   return (
-    <div className="sel-specs">
+    <div className="sel-specs" data-kind={f.kind} data-editable={!readOnly || undefined}>
       <div className="sel-grid">
         <div data-spec="kind">
           <Combobox
-            label="产品系列"
+            label="产品系列" aria-invalid={problem === "kind"}
             value={product?.value ?? (oldOption.length ? "historical" : "")}
             options={[...oldOption, ...series]}
             emptyMessage="没有匹配的产品系列"
@@ -355,6 +365,7 @@ export function SpecForm({
             onValueChange={chooseSeries}
           />
           {catalogOffline && <small className="sel-muted">当前显示已归档的产品目录</small>}
+          {hint("kind")}
         </div>
         <div data-spec="quantity">
           <NumberField
@@ -369,8 +380,9 @@ export function SpecForm({
             disabled={readOnly}
             onValueChange={(v) => set("quantity", String(v))}
           />
+          {hint("quantity")}
         </div>
-        {cabinet && <DimensionsInput key={productKey} fields={f} onChange={onChange} readOnly={readOnly} problem={problem}
+        {cabinet && <DimensionsInput key={productKey} fields={f} onChange={onChange} readOnly={readOnly} problem={problem} issueMessage={issueMessage}
           tools={<>
             <DimensionOrigins fields={f} preview={preview}/>
             {captureSize && <Button type="button" variant="ghost" size="sm" className="dimension-scan"
@@ -385,6 +397,7 @@ export function SpecForm({
           <Select label={labels.doorHinge} value={f.doorHinge??""} placeholder="选择铰链方向" disabled={readOnly}
             options={[{value:"left",label:"左开门（左铰链）"},{value:"right",label:"右开门（右铰链）"}]}
             onValueChange={v=>set("doorHinge",v)}/>
+          {hint("doorHinge")}
         </div>}
         {input("thickness", cabinet ? "箱体料厚（mm）" : "料厚（mm）", true)}
       </div>
@@ -397,6 +410,7 @@ export function SpecForm({
             emptyMessage="没有匹配的表面处理"
             aria-invalid={problem === "finish"} disabled={readOnly}
             onValueChange={value => set("finish", value)} />
+          {hint("finish")}
         </div>
         <div data-spec="color" className="sel-field" data-changed={changed("color") || undefined}>
           {bind("color", changed("color"))}
@@ -412,11 +426,13 @@ export function SpecForm({
             value={currentDoor === "SINGLE" ? "" : currentDoor} options={aeDoors}
             placeholder={currentDoor === "SINGLE" ? doorOptionLabel(currentDoor, true) : "选择门型"}
             disabled={readOnly} aria-invalid={problem === "frontDoor"} onValueChange={value => set("frontDoor", value)} />
+          {hint("frontDoor")}
         </div> : <div className="sel-door-fields">
           {cabinetDoorFields.map(key => <div key={key} data-spec={key} className="sel-field">
             {bind(key)}
             <Select label={labels[key]} value={ae&&key==="frontDoor"?(f.model==="AE-101"?"SINGLE":"DOUBLE"):f[key] ?? ""} options={key === "frontDoor" ? frontDoors : rearDoors}
               placeholder={"选择" + labels[key]} disabled={readOnly||ae&&key==="frontDoor"} onValueChange={value => set(key, value)} />
+            {hint(key)}
           </div>)}
         </div>}
       </section>}
@@ -431,6 +447,7 @@ export function SpecForm({
           placeholder="填写切割、折弯或表面处理要求"
           onChange={(e) => set("requirements", e.target.value)}
         />
+        {hint("requirements")}
       </div>}
     </div>
   );

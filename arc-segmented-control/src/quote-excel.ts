@@ -17,6 +17,7 @@ interface QuoteExcelLine {
 }
 
 interface QuoteExcel {
+  salesSizeOrder?: "WHD";
   code: string;
   customer: string;
   date?: string;
@@ -106,7 +107,8 @@ function addQuoteHeader(sheet: Worksheet, quote: QuoteExcel, cost: boolean, isPu
     sheet.getRow(row).height = Math.max(16.5, ...[1, 3].map(index =>
       wrapHeight(values[index], columnWidths.slice(index === 1 ? 1 : 5, index === 1 ? 4 : 8).reduce((a, b) => a + b, 0))));
   });
-  ["序号", "名称", "规格型号（W×D×H）", "报价数量", "单位", cost ? "单价" : "折后单价", cost ? "总价" : "折后总价", "备注"]
+  ["序号", "名称", quote.salesSizeOrder ? "宽×高×深（mm）" : "规格型号（W×D×H）", "报价数量", "单位",
+    cost ? "单价" : quote.salesSizeOrder ? "含运费单价" : "折后单价", cost ? "总价" : quote.salesSizeOrder ? "含运费总价" : "折后总价", "备注"]
     .forEach((label, index) => write(sheet, 10, index + 1, label, header));
 }
 

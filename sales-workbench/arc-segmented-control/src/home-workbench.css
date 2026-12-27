@@ -978,3 +978,16 @@
   #home-workbench[data-sales-home] .home-todo-table td[data-label="处理人"] { grid-column: 1 / -1; }
   #home-workbench[data-sales-home] .home-todo-table :is(td[data-primary] .home-todo-item, .home-todo-row-end) { padding-top: 0; }
 }
+
+.home-pending-products {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; background: none;
+  color: var(--operation-ink); border: 0; font: inherit; cursor: pointer;
+}
+.home-pending-products > span:last-child, .home-pending-options a > span:last-child { white-space: nowrap; }
+.home-pending-options { max-height: 60dvh; overflow: auto; padding: 0 16px 12px; }
+.home-pending-options a {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 8px;
+  color: var(--text); text-decoration: none; border-bottom: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.home-pending-options a > span:last-child { color: var(--operation-ink); }
+.home-pending-options a:is(:hover, :focus-visible) { background: var(--well); }
