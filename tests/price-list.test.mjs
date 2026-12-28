@@ -128,7 +128,10 @@ test("scope-specific links and material variants never collapse into one price t
 
 test("the reporting series match the authorised cabinet catalogue without bundling its prices",()=>{
   const {rows}=JSON.parse(readFileSync(new URL("../arc-segmented-control/src/price-experience-data.json",import.meta.url),"utf8"));
-  for(const {series} of rows)assert.equal(catalogProductSeries(series),experienceSeries(series));
+  for(const row of rows){
+    assert.equal(catalogProductSeries(row.series), experienceSeries(row.series));
+    assert.equal(Object.hasOwn(row, "model"), false);
+  }
   assert.equal(catalogProductSeries("", "JE-999"),"AE");
   assert.equal(catalogProductSeries("unknown"),"");
 });

@@ -53,9 +53,23 @@
   document.body.append(dialog, toast);
 
   let refreshFactoryQueue;
+  // Older engineering shells load order controls separately from the sales bundle.
+  function contractCode(id) {
+    if (window.WorkbenchArcScope?.contractCode) return window.WorkbenchArcScope.contractCode(id);
+    return String(id || "").replace(/^(HT-[0-9a-f]{8})(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, "$1");
+  }
+  // Fulfillment renders these two numbers as text. Leave the source and all action IDs intact.
+  function fulfillmentView(order) {
+    const production = order.work?.productionOrder;
+    const code = contractCode(order.contractNumber);
+    const productionCode = contractCode(production?.contractNumber);
+    if (code === (order.contractNumber || "") && productionCode === (production?.contractNumber || "")) return order;
+    return { ...order, contractNumber: code,
+      work: production ? { ...order.work, productionOrder: { ...production, contractNumber: productionCode } } : order.work };
+  }
   const fulfillment = window.NodoFulfillment({discuss,esc,today,date,openForm,field,note,select,notify,account,
     factoryQueue:mountFactoryQueue,
-    tab:key=>api.tab(key),pickFile:required=>pickFile(required),orders:()=>api?.orders?.()||[]});
+    tab:key=>api.tab(key),pickFile:required=>pickFile(required),orders:()=>(api?.orders?.()||[]).map(fulfillmentView)});
   function reportOrderError(message) {
     window.dispatchEvent(new CustomEvent("nodo:sales-error", { detail: message }));
   }
@@ -401,7 +415,7 @@
       }
     }
     if (tab === "updates" || (tab === "contract" && w.files?.length)) host.insertAdjacentHTML("afterbegin",filePanel(order));
-    fulfillment.detail(order,tab,host);
+    fulfillment.detail(fulfillmentView(order),tab,host);
     renderSide(order);
     for (const item of document.querySelectorAll("#order-record li[data-stage] > .order-record-stage-label")) {
       item.tabIndex = 0;
@@ -588,7 +602,7 @@
     const contract = order.contract || {};
     const context = `<div class="ow-wide ow-stack ow-box">
       <strong>${esc(order.customer)} · ${esc(order.sourceQuote.code)} ${esc(order.sourceQuote.version)}</strong>
-      <p>${esc(order.contractNumber || "未关联合同")}　交货日期 ${esc(order.due || "未填写")}</p>
+      <p>${esc(contractCode(order.contractNumber) || "未关联合同")}　交货日期 ${esc(order.due || "未填写")}</p>
       ${Object.entries({付款方式:contract.payment,税价口径:contract.taxBasis,交货地址:order.address,
         交货方式:order.shipping,技术要求:order.technicalNotes,包装及运输:order.packaging}).filter(([,v])=>v)
         .map(([k,v])=>`<p>${k}　${esc(v)}</p>`).join("")}
@@ -781,7 +795,7 @@
           if (!action) return [];
           return [{id:"production:"+order.id, name:order.name, customer:order.customer, reference:order.id,
             status:"working", phase:order.currentNode, due:order.work.production?.end || order.due || "",
-            assignedToMe:true, open:()=>fulfillment.handle(order,action)}];
+            assignedToMe:true, open:()=>fulfillment.handle(fulfillmentView(order),action)}];
         });
       }
       if (orders.status === "fulfilled") {
@@ -1079,6 +1093,6 @@
       if (formState?.form.contains(e.target)) { lastURL = location.href; lastState = history.state; }
     });
   }
-  window.NodoOrders = {notify,fulfillment,connect,approvals,save,detail,engineering,engineeringReport,todos,locate,observeVerifications,factoryTasks:()=>request(null,"?factory=1"),
+  window.NodoOrders = {notify,contractCode,fulfillment,connect,approvals,save,detail,engineering,engineeringReport,todos,locate,observeVerifications,factoryTasks:()=>request(null,"?factory=1"),
     rectify:issue,rescheduleDue,reset:()=>{lastLocation="";}};
 })();

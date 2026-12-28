@@ -234,7 +234,7 @@ export function saveFacePrices(rows: FacePriceEntry[]) {
 }
 
 export type CabinetFacePrice = {
-  series: string; serial: string | number; model?: string; material: string;
+  series: string; serial: string | number; material: string;
   width: number; height: number; depth: number; unitPrice: number;
 };
 

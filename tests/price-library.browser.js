@@ -198,13 +198,20 @@ async (page) => {
     await exerciseViewer();
     await close();
     await closed();
+    const tabMetrics = () => library.getByRole("tab", exact("板料价格")).evaluate(node => {
+      const { x, y, width, height } = node.closest('[role="tablist"]').getBoundingClientRect();
+      return [x, y, width, height, getComputedStyle(node).fontSize].join(",");
+    });
+    const originalMetrics = await tabMetrics();
     for (const tab of ["板料价格", "喷涂价格"]) {
       await library.getByRole("tab", exact(tab)).click();
+      assert(await tabMetrics() === originalMetrics, tab + "切换后保持价格库字号和位置");
       await activeTab().getByRole("table").waitFor();
       assert((await activeTab().getByRole("row").count()) > 1, tab + "使用来源档案");
     }
     await library.getByRole("tab", exact("包装价格")).click();
     await library.getByText("暂无价格档案。", exact("暂无价格档案。")).waitFor();
+    assert(await tabMetrics() === originalMetrics, "包装价格切换后保持价格库字号和位置");
     results.push("采购件 MS821 旋转/缩放/复位，板料和喷涂表格，包装真实空态");
 
     await library.getByRole("button", exact("新建包装价格")).click();

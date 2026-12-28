@@ -1,3 +1,4 @@
+import { contractCode } from "./contract-code";
 import { ExternalLink } from "lucide-react";
 import Badge from "./arc/badge/badge";
 import { productionBoardCards, productionBoardDay, productionBoardStages, productionSteps, type BoardContract,
@@ -11,7 +12,7 @@ function ProductionCards({ items, orderHref }: {
     {items.map(card => <li key={card.id}>
       <a className="order-flow-card" data-order-id={card.href ? undefined : card.id} href={card.href || orderHref(card.id)}>
         <span className="order-flow-card-top">
-          <span className="pipeline-source tabular">{card.id}</span><ExternalLink size={12} aria-hidden="true" />
+          <span className="pipeline-source tabular">{contractCode(card.id)}</span><ExternalLink size={12} aria-hidden="true" />
         </span>
         {card.subject && <strong className="order-flow-subject">{card.subject}</strong>}
         {card.customer && <span className="order-flow-customer">{card.customer}</span>}
@@ -24,7 +25,7 @@ function ProductionCards({ items, orderHref }: {
           {card.actor && <div><dt>当前负责人</dt><dd>{card.actor}</dd></div>}
           {card.facts.map(fact => <div key={fact.label}>
             <dt>{fact.label}</dt>
-            <dd>{fact.date ? <time dateTime={fact.date}>{fact.value}</time> : fact.value}</dd>
+            <dd>{fact.date ? <time dateTime={fact.date}>{fact.value}</time> : contractCode(fact.value)}</dd>
           </div>)}
         </dl>
       </a>

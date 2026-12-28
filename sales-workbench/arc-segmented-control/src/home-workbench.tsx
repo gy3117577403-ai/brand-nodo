@@ -1,3 +1,4 @@
+import { contractCode } from "./contract-code";
 import { ArrowRight, Check, ChevronDown, Columns3, ListTodo, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { workspaceMotion } from "./workspace-motion";
@@ -187,7 +188,7 @@ function TaskProgressDialog({ task, flow, onClose }: {
     <header className="form-heading home-todo-progress-heading">
       <div>
         <h2 id="home-todo-progress-title">报价进度</h2>
-        <p id="home-todo-progress-context"><span className="tabular">{task.docCode ?? task.id}{task.version && " / " + task.version}</span> · {task.context}</p>
+        <p id="home-todo-progress-context"><span className="tabular">{contractCode(task.docCode ?? task.id)}{task.version && " / " + task.version}</span> · {task.context}</p>
       </div>
       <button className="button ghost icon-button" type="button" autoFocus aria-label="关闭进度"
         onClick={() => dialog.current?.close()}>
@@ -497,8 +498,8 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   const products = filterOptions(optionTasks.flatMap(taskProducts), product, true);
   const departments = filterOptions(optionTasks.map(taskResponsibility), department);
   const shipmentFilterFields = {
-    docCode: (task: WorkbenchTask) => task.docCode || task.id,
-    contractNumber: (task: WorkbenchTask) => String(task.relatedFields?.contractNumber || "—"),
+    docCode: (task: WorkbenchTask) => contractCode(task.docCode || task.id),
+    contractNumber: (task: WorkbenchTask) => contractCode(String(task.relatedFields?.contractNumber || "—")),
     project: (task: WorkbenchTask) => task.project || "—",
   };
   const shipmentFilterKeys = ["docCode", "contractNumber", "project"] as const;
@@ -596,13 +597,13 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   const columns: DataColumn<WorkbenchTask>[] = [
     {
       key: "docCode", label: technical ? "单号 / 客户" : "单号", width: technical ? titleWidth : 182,
-      filterValue: task => technical ? [task.docCode ?? task.id, task.customer] : task.docCode ?? task.id,
+      filterValue: task => technical ? [contractCode(task.docCode ?? task.id), task.customer] : contractCode(task.docCode ?? task.id),
       render: (_, task) => (
         <div className="home-todo-item">
           <div className="home-todo-item-heading">
             <div className="home-todo-identity">
               <span className="home-todo-order-line">
-                <span className="home-todo-number">{task.docCode ?? task.id}</span>
+                <span className="home-todo-number">{contractCode(task.docCode ?? task.id)}</span>
                 {task.version && <span className="home-todo-version tabular">{task.version}</span>}
                 <span className="home-todo-type" data-type={task.category}>
                   {technical ? (task.activity === "technical-task" ? "任务" : "订单") : task.category}
@@ -689,7 +690,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
         const itemLabel = task.lineName ?? task.version;
         // Order tasks include the year. Keep the full Beijing timestamp in the tooltip.
         const updatedLabel = task.category === "订单" ? task.date.replace(/^\d{4}\/(\d{2})\/(\d{2})/, "$1-$2") : task.date;
-        const actionLabel = (task.docCode ?? task.id) + "，" + (itemLabel ? itemLabel + "，" : "") + action + "，" + (businessQueue ? shownStage(task) : task.label);
+        const actionLabel = contractCode(task.docCode ?? task.id) + "，" + (itemLabel ? itemLabel + "，" : "") + action + "，" + (businessQueue ? shownStage(task) : task.label);
         const rowState = finished ? "finished" : task.alert?.bucket ?? undefined;
         return <div className="home-todo-row-end" data-row-state={rowState}>
           {verify ? <button type="button" className="home-todo-open" data-task-id={task.id} data-actionable="true"
@@ -775,6 +776,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   for (const [key, label] of relatedSystemColumns) {
     fields[key] = { key, label, sortable: false, render: (_, task) => {
       const value = task.relatedFields?.[key];
+      if (key === "contractNumber" && typeof value === "string") return contractCode(value) || "—";
       return typeof value === "number" && Number.isFinite(value)
         ? value.toLocaleString("zh-CN", { style: "currency", currency: "CNY" })
         : typeof value === "string" && value ? value : "—";
@@ -812,7 +814,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
       const stored = columnConfig.values[cell] ?? "";
       const selected = column.options.includes(stored) ? stored : "";
       return <select className="home-todo-custom-value" value={selected}
-        aria-label={(task.docCode ?? task.id) + " " + column.label}
+        aria-label={contractCode(task.docCode ?? task.id) + " " + column.label}
         onChange={event => {
           const values = { ...columnConfig.values };
           if (event.target.value) values[cell] = event.target.value;

@@ -1,3 +1,4 @@
+import { contractCode } from "../contract-code";
 import { Avatar } from "../portrait";
 import { useLayoutEffect, useRef, useState } from "react";
 import { workspaceMotion } from "../workspace-motion";
@@ -128,7 +129,7 @@ export function Preview({ context, centered, item, close, restore, open, move }:
           <div><dt>销售负责人</dt><dd><span className="np-person">{order.owner && <Avatar size={24} id={order.owner} name={person(order.owner,order.ownerName)}/>}{person(order.owner, order.ownerName) || "未记录"}</span></dd></div>
           <div><dt>订单类型</dt><dd>{order.type || "未记录"}</dd></div>
           <div><dt>来源报价</dt><dd>{[order.sourceQuote.code, order.sourceQuote.version].filter(Boolean).join(" · ")}</dd></div>
-          <div><dt>合同编号</dt><dd>{order.contractNumber || "未关联"}</dd></div>
+          <div><dt>合同编号</dt><dd>{contractCode(order.contractNumber) || "未关联"}</dd></div>
         </dl>
         {order.work && <QuickWork key={order.id} order={order} />}
         <section className="ol-progress">

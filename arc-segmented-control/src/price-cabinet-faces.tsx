@@ -5,7 +5,7 @@ import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/so
 import { type CabinetFacePrice, loadCabinetFaces } from "./price-library-api";
 import { experienceSeries } from "./price-series";
 
-type ExperienceRow = CabinetFacePrice & { id: string; model: string };
+type ExperienceRow = CabinetFacePrice & { id: string };
 const priceFormat = new Intl.NumberFormat("zh-CN", {
   style: "currency",
   currency: "CNY",
@@ -20,7 +20,6 @@ const rawPriceFormat = new Intl.NumberFormat("zh-CN", {
 const columns: DataColumn<ExperienceRow>[] = [
   { key: "series", label: "产品系列" },
   { key: "serial", label: "序号", numeric: true },
-  { key: "model", label: "型号", render: (_, row) => row.model || "—" },
   { key: "width", label: "宽度（mm）", numeric: true },
   { key: "height", label: "高度（mm）", numeric: true },
   { key: "depth", label: "深度（mm）", numeric: true },
@@ -47,7 +46,7 @@ export function CabinetFaceLibrary() {
     setError("");
     loadCabinetFaces(controller.signal).then(({rows}) => {
       if (!controller.signal.aborted) setData(rows.map(row => ({
-        ...row, id: row.series + ":" + row.serial, series: experienceSeries(row.series), model: row.model ?? ""
+        ...row, id: row.series + ":" + row.serial, series: experienceSeries(row.series)
       })));
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "柜体面价暂时无法读取");
@@ -62,7 +61,7 @@ export function CabinetFaceLibrary() {
   const experienceRows = data;
   const terms = search.normalize("NFKC").split(/(?:\s+|[×*\/]|(?<=\d)[xX](?=\d))/).filter(Boolean).map(experienceSeries);
   const rows = experienceRows.filter((row) => {
-    const searchable = [row.series, row.model, row.material, row.width, row.height, row.depth].join(" ").normalize("NFKC").toUpperCase();
+    const searchable = [row.series, row.material, row.width, row.height, row.depth].join(" ").normalize("NFKC").toUpperCase();
     return (!series || row.series === series)
       && (!material || row.material.split("/").includes(material))
       && terms.every((term) => searchable.includes(term));
@@ -86,7 +85,7 @@ export function CabinetFaceLibrary() {
         </div>
         <label className="price-search">
           <Search size={17} aria-hidden="true" />
-          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="搜索系列、型号、材质或规格" placeholder="如 600 × 800 × 210" />
+          <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} aria-label="搜索系列、材质或规格" placeholder="如 600 × 800 × 210" />
         </label>
       </div>
     </div>

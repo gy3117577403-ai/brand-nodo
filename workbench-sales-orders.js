@@ -1,5 +1,7 @@
 "use strict";
 
+const contractCode = id => window.NodoOrders.contractCode(id);
+
 const salesOrderStages = {
   sales: "已转单", technical: "技术处理中", production: "生产中",
   quality: "质检中", delivery: "交付处理中", closed: "已完成"
@@ -158,7 +160,7 @@ function mountSalesOrders(page, { formatAmount, textValue, people, href, refresh
         const related = (orders ?? []).filter(order => order.contractNumber === contractId);
         detail.innerHTML = "<p>" + link(href({ view: "order-contracts" }), "返回合同管理") + "</p>" +
           (selectedContract
-            ? "<h2>" + show(selectedContract.id) + "</h2>" + fields(selectedContract, [
+            ? "<h2>" + show(contractCode(selectedContract.id)) + "</h2>" + fields(selectedContract, [
               ["customer", "客户"], ["project", "项目"], ["sourceQuoteNumber", "来源报价号"], ["status", "合同状态"],
               ["signedOn", "签订日期", dateText], ["amount", "合同金额", money], ["owner", "负责人", person]
             ]) + recordSection("核对备注", selectedContract.reviewIssues?.length
@@ -172,7 +174,7 @@ function mountSalesOrders(page, { formatAmount, textValue, people, href, refresh
         return;
       }
       renderTable(["合同编号", "客户", "合同项目", "来源报价号", "合同状态", "签订日期", "合同金额", "负责人", "核对备注"],
-        (contracts ?? []).map(item => [link(contractHref(item.id), item.id, true), show(item.customer), show(item.project), show(item.sourceQuoteNumber),
+        (contracts ?? []).map(item => [link(contractHref(item.id), contractCode(item.id), true), show(item.customer), show(item.project), show(item.sourceQuoteNumber),
           show(item.status), show(dateText(item.signedOn)), show(money(item.amount)), show(person(item.owner)),
           show(item.reviewIssues?.join("；"))]), contractStatus);
       return;
@@ -186,7 +188,7 @@ function mountSalesOrders(page, { formatAmount, textValue, people, href, refresh
         '<h2>' + show(selected.id) + ' · ' + show(selected.name) + '</h2><dl class="sales-order-meta">' +
         [
           ["客户", show(selected.customer)], ["业务阶段", show(salesOrderStages[selected.stage])],
-          ["当前节点", show(selected.currentNode)], ["合同编号", show(selected.contractNumber)],
+          ["当前节点", show(selected.currentNode)], ["合同编号", show(contractCode(selected.contractNumber))],
           ["来源报价", source(selected.sourceQuote)], ["负责人", show(person(selected.owner))],
           ["确认日期", show(dateText(selected.confirmedOn))], ["交货日期", show(selected.due)],
           ["订单金额", show(money(selected.amount))],
@@ -214,7 +216,7 @@ function mountSalesOrders(page, { formatAmount, textValue, people, href, refresh
     });
     renderTable(["订单编号", "客户", "项目", "来源报价", "合同编号", "业务阶段", "确认日期", "交货日期", "金额", "负责人"],
       filtered.map(order => [link(orderHref(order.id), order.id, true), show(order.customer), show(order.name), source(order.sourceQuote),
-        show(order.contractNumber), show(salesOrderStages[order.stage]), show(dateText(order.confirmedOn)), show(order.due),
+        show(contractCode(order.contractNumber)), show(salesOrderStages[order.stage]), show(dateText(order.confirmedOn)), show(order.due),
         show(money(order.amount)), show(person(order.owner))]),
       orderState === "ready" && orders?.length ? "未找到符合条件的订单" : noOrders);
   }

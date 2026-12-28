@@ -1,9 +1,9 @@
-/* Material libraries only. Quotes and the three non-model price tabs keep their existing layout. */
+/* Material panels fill the workspace. All sections share the same library header. */
 body:has(#costing .price-library[data-materials]){height:100dvh;grid-template-rows:auto minmax(0,1fr)}
 #costing:has(.price-library[data-materials]){min-height:0;overflow:auto}
 :is(#price-library,#costing) .price-library[data-materials] {
   display:flex;flex-direction:column;
-  width:min(100%,1680px);height:100%;min-height:410px;padding:14px 20px 16px;box-sizing:border-box;
+  height:100%;min-height:410px;
 }
 .price-library[data-materials] .price-library-tabs,.price-library-tabs [role=tabpanel][data-materials]{
   display:flex;flex-direction:column;min-height:0;min-width:0;height:100%;gap:0;
@@ -11,7 +11,6 @@ body:has(#costing .price-library[data-materials]){height:100dvh;grid-template-ro
 .price-library-tabs [role=tabpanel][data-materials]{height:auto;flex:1;margin:0;padding:0}
 .price-library[data-materials] .price-library-tools{flex:1 1 395px}
 .price-library[data-materials] .price-library-bar{flex:none;gap:9px;padding:0 0 12px}
-.price-library[data-materials] .price-tabs-slot [role=tab]{font-size:13px;min-height:32px}
 :is(#price-library,#costing) .price-library-tools .pc-top.price-toolbar{flex-wrap:nowrap;font-size:13px;--control-height-sm:32px}
 .pc-top .md-search{width:clamp(170px,20vw,300px);min-width:115px}
 .pc-top .pc-view{flex:none;--control-height-sm:30px}
@@ -218,16 +217,17 @@ body [data-side]:has(>.pc-tip){max-width:min(340px,90vw);border-radius:11px;
   }
 }
 @media(max-width:1100px){
-  :is(#price-library,#costing) .price-library[data-materials]{padding:10px}
+  :is(#price-library,#costing) .price-library{padding:10px}
   .pc-top .md-search{flex:1;max-width:320px}
-  .price-library[data-materials] .price-tabs-slot [role=tab]{padding-inline:7px}
+  .price-library .price-tabs-slot [role=tab]{padding-inline:7px}
 }
 @media(max-width:720px){
-  :is(#price-library,#costing) .price-library[data-materials]{min-height:530px;padding:7px}
+  :is(#price-library,#costing) .price-library{padding:7px}
+  :is(#price-library,#costing) .price-library[data-materials]{min-height:530px}
   .pc-top .md-search{max-width:none}
   .pc-top .pc-view button{min-width:38px;padding-inline:6px}
   .pc-top>button{padding-inline:8px}
-  .price-library[data-materials] .price-tabs-slot{overflow:auto;scrollbar-width:thin}
+  .price-library .price-tabs-slot{overflow:auto;scrollbar-width:thin}
 }
 @media(max-width:550px){
   :is(#price-library,#costing) .price-library-tools .pc-top.price-toolbar{flex-wrap:wrap;gap:6px}

@@ -1215,7 +1215,7 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=sales-orders-20261215b">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-fees-1228k">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=contract-stages-1228b">
 <style id="cabinet-contract-style">
     .cabinet-contract { max-width: 910px; color: #111; background: #fff; font: 13px/1.4 "SimSun","Songti SC",serif; }
     .cabinet-contract h2 { margin: 0 0 4px; font-size: 22px; font-weight: 500; text-align: center; }
@@ -1250,7 +1250,7 @@
       .cabinet-grid tfoot { display: table-row-group; }
     }
   </style>
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=quote-fees-1228k">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=contract-stages-1228b">
   <link rel="stylesheet" href="/workbench-toolbar.css?v=order-workflow-20261216">
   <script defer src="/workbench-toolbar.js?v=toolbar-states-20261216"></script>
 </head>
@@ -1950,7 +1950,8 @@
         <div id="contract-stage-row" class="quote-status-strip" hidden>
           <ol aria-label="环节行"><li aria-current="step">合同单</li><li>订单</li></ol>
         </div>
-        <section id="contract-record-bar" class="sales-output-bar" aria-label="合同操作栏" hidden>
+        <section id="contract-record-bar" class="contract-sheet-tools" aria-label="合同操作栏" hidden>
+          <div class="contract-template-switch" role="group" aria-label="合同模板"></div>
           <div class="sales-output-actions">
             <div class="sales-output-navigation" role="group" aria-label="合同翻页">
               <button type="button" class="button icon-button" id="contract-record-picker" data-document-picker aria-label="合同列表" title="合同列表" aria-haspopup="dialog" aria-controls="document-picker" aria-expanded="false">
@@ -1962,8 +1963,6 @@
               <button type="button" class="button icon-button" data-contract-nav="next" aria-label="下一张合同" title="下一张合同"><span aria-hidden="true">›</span></button>
               <button type="button" class="button icon-button" data-contract-nav="last" aria-label="末张合同" title="末张合同"><span aria-hidden="true">≫</span></button>
             </div>
-            <button type="button" class="button" id="contract-document-related" aria-haspopup="dialog" aria-controls="sales-output-related-dialog">关联查询</button>
-            <button type="button" class="button" id="contract-record-sheet" aria-pressed="true">合同单</button>
             <button type="button" class="button" id="contract-record-review" popovertarget="contract-review-panel"
               aria-haspopup="dialog" hidden>审核</button>
             <button type="button" class="button" id="contract-record-signature" popovertarget="contract-signature-panel"
@@ -1985,6 +1984,7 @@
               </button>
             </div>
           </div>
+          <div class="contract-file-actions"></div>
         </section>
         <div id="contract-scope-menu" class="arc-workbench-theme" popover="auto" role="dialog" aria-label="合同范围">
           <button type="button" class="button" data-contract-scope="active" aria-pressed="true">在办合同</button>
@@ -2288,13 +2288,13 @@
   <script src="/staff-directory.js"></script>
   <link rel="stylesheet" href="/order-fulfillment.css?v=reschedule-table">
   <script src="/order-fulfillment.js?v=invoice-after-first-shipment"></script>
-  <script src="/order-work.js?v=quote-fees-1228k"></script>
-  <link id="knowledge-styles" rel="stylesheet" media="not all" href="/arc-segmented-control/dist/knowledge.css?v=price-list-1">
-  <script src="/arc-segmented-control/dist/knowledge.js?v=price-list-1"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-fees-1228k"></script>
+  <script src="/order-work.js?v=contract-stages-1228b"></script>
+  <link id="knowledge-styles" rel="stylesheet" media="not all" href="/sales-workbench/arc-segmented-control/dist/knowledge.css?v=price-tabs-1228b">
+  <script src="/sales-workbench/arc-segmented-control/dist/knowledge.js?v=price-tabs-1228b"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=contract-stages-1228b"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=quote-fees-1228k"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=contract-stages-1228b"></script>
   <script src="/sales-workbench/workbench-home.js?v=quote-adjust-1227b"></script>
   <script>
     "use strict";
@@ -3824,25 +3824,6 @@
       return related;
     }
 
-    function openContractRelations(record) {
-      const orders = ordersForContract(record.id, record);
-      const quotes = record.orderGroups?.map(group => ({ sourceQuote: group.sourceQuote, sourceQuoteNumber: group.sourceQuote.code })) || [record];
-      const uniqueQuotes = [...new Map(quotes.map(item => [item.sourceQuote?.versionId, item])).values()];
-      openDocumentRelations(
-        { label: "合同", value: record.id },
-        [
-          { label: "报价单", records: uniqueQuotes.map(item => ({
-            value: [item.sourceQuoteNumber, item.sourceQuote?.version].filter(Boolean).join(" · ") || "未关联报价",
-            href: contractQuoteUrl({ ...item, id: record.id, orderGroups: record.orderGroups })
-          })) },
-          { label: "销售订单", records: orders.length ? orders.map(order => ({
-            value: order.id, href: order.isDemo ? null : workspaceDestination({ project: order.id })
-          })) : [{ value: "未关联订单" }] }
-        ],
-        [["客户", record.customer], ["项目", record.project], ["负责人", record.ownerName]]
-      );
-    }
-
     let contractSheetId = "";
     let activeContractTemplate;
     const contractReviewActions = { submit: "提交审核", approve: "审核通过", return: "退回修改", sign: "确认签单",
@@ -3872,11 +3853,35 @@
       renderContractPreorderControls(visible ? record : null);
       const work = record?.preorderView;
       const generate = byId("contract-record-generate");
-      const orderId = record?.sourceOrderId || record?.orderIds?.[0];
+      const orderId = record?.sourceOrderId || record?.orderIds?.[0] || record?.relatedOrder?.id;
       if (!inline) {
         const row = byId("contract-stage-row");
         row.hidden = !visible || !record;
-        const next = row.querySelector("li:last-child");
+        const list = row.querySelector("ol");
+        const current = list.querySelector('[aria-current="step"]');
+        const next = list.lastElementChild;
+        // A contract reached via a quote keeps the complete quotation history, even on the won list.
+        const source = record && contractQuoteUrl(record);
+        const previous = contractHistoryLabels(record).map((label, index) => {
+          const item = document.createElement("li");
+          item.className = "complete";
+          if (!source) {
+            item.append(salesStepHelp(label, "该合同缺少可回看的报价版本。"));
+            return item;
+          }
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = label;
+          button.onclick = () => {
+            const url = new URL(source);
+            url.searchParams.set("quoteHistory", "1");
+            url.searchParams.set("quoteStep", quoteHistorySteps[index]);
+            location.assign(url.href);
+          };
+          item.append(button);
+          return item;
+        });
+        list.replaceChildren(...previous, current, next);
         next.classList.toggle("complete", Boolean(orderId));
         next.textContent = "订单";
         if (orderId) {
@@ -3902,6 +3907,10 @@
         ? openWorkspaceDestination(new URL(workspaceDestination({ project: orderId }, location.pathname)))
         : openContractPreorder(record, "generateOrder");
       toolbar.hidden = !visible;
+      if (!record) {
+        toolbar.querySelector(".contract-template-switch").replaceChildren();
+        toolbar.querySelector(".contract-file-actions").replaceChildren();
+      }
       if (!inline) renderContractAction(visible ? {
         opener: workspaceSidebar.querySelector('[data-workspace-view="create"]'),
         created: showDirectContract, merge: () => openOrderContract({ merge: true }) } : null);
@@ -3911,13 +3920,6 @@
         contractScopeMenu.hidePopover();
         return;
       }
-      const related = byId("contract-document-related");
-      related.disabled = !record;
-      related.onclick = () => openContractRelations(record);
-      const sheet = byId("contract-record-sheet");
-      sheet.disabled = !record;
-      sheet.setAttribute("aria-pressed", String(Boolean(record)));
-      sheet.onclick = record ? () => { listView.page.scrollTop = 0; } : null;
       for (const action of actions) {
         const button = document.createElement("button");
         button.type = "button";
@@ -3949,7 +3951,7 @@
       const index = records.findIndex(item => item.id === record?.id);
       byId("contract-record-position").textContent = (index + 1) + " / " + records.length;
       setDocumentPicker(byId("contract-record-picker"), records.map(item => ({
-        code: item.id, subject: item.project,
+        code: salesContractCode(item.id), subject: item.project,
         context: [item.customer, item.sourceQuoteNumber, ...(item.orderIds || ordersForContract(item.id, item).map(order => order.id))]
           .filter(Boolean).join(" · "),
         current: item.id === record?.id, href: contractListUrl(Boolean(item.completedAt), item.id).href,
@@ -4055,7 +4057,7 @@
       return `<article class="contract-paper cabinet-contract" aria-labelledby="contract-paper-title">
         <h2 id="contract-paper-title">机柜购销合同${reviewed ? "" : "（草稿）"}</h2>
         <div class="cabinet-parties"><div><p><strong>需方：${textValue(record.customer || "［需方名称］")}</strong></p>
-          <p><strong>供方：${supplier}</strong></p></div><strong>合同编号：${textValue(record.id)}</strong></div>
+          <p><strong>供方：${supplier}</strong></p></div><strong>合同编号：<span data-contract-number="${textValue(record.id)}">${textValue(salesContractCode(record.id))}</span></strong></div>
         <p>供需双方本着平等互利、协商一致的原则签订本合同。</p>
         <h3>第一条　产品名称、种类、规格、单位、数量</h3>
         <div class="contract-paper-table">
@@ -4095,38 +4097,35 @@
         : record.review?.state === "approved" ? "仅合同负责人可发送" : "合同审核通过后可发送";
       const sendTitle = dispatch ? [sendText, contractSendChannels[dispatch.channel] || dispatch.channel, dispatch.recipient,
         businessDate(dispatch.recordedAt)].filter(Boolean).join(" · ") : sendText;
-      const inline = body.closest(".quote-contract-step");
       const toolbar = byId("contract-record-bar");
-      // Keep the live controls across company/customer template changes.
-      if (inline) inline.insertBefore(toolbar, body);
-      body.innerHTML = `<div class="contract-sheet-output">
-        <div class="contract-sheet-tools" aria-label="合同单操作" ${record.preorderFinanceOnly ? "hidden" : ""}>
-          <div class="contract-template-switch" role="group" aria-label="合同模板">
+      const templates = toolbar.querySelector(".contract-template-switch");
+      const files = toolbar.querySelector(".contract-file-actions");
+      templates.hidden = files.hidden = Boolean(record.preorderFinanceOnly);
+      templates.innerHTML = `
             <button type="button" class="button" data-contract-template="company" aria-pressed="${!isCustomer}">公司模板</button>
             <button type="button" class="button" data-contract-template="customer" aria-pressed="${isCustomer}">客户模板</button>
-          </div>
           ${record.canSubmit && record.orderGroups?.length && record.template !== "customer"
-            ? '<button type="button" class="button" id="contract-adjust-orders">调整关联订单</button>' : ""}
+            ? '<button type="button" class="button" id="contract-adjust-orders">调整关联订单</button>' : ""}`;
+      files.innerHTML = `
           <button type="button" class="button primary icon-button" id="contract-sheet-send" aria-controls="contract-send-dialog" aria-label="${sendText}"
              title="${textValue(sendTitle)}" aria-haspopup="dialog" ${!maySend || dispatch ? "disabled" : ""}>${icon("send")}</button>
           ${isCustomer ? "" : `<button type="button" class="button icon-button" id="contract-sheet-print" aria-label="打印合同单" title="打印合同单">${icon("print")}</button>`}
           ${record.orderOnly || isCustomer && !attachment ? "" : `<a class="button icon-button" id="contract-sheet-export"
              href="${fileHref}" download aria-label="${isCustomer ? "导出客户模板原件" : "导出 Word"}"
-             title="${isCustomer ? "导出客户模板原件" : "导出 Word"}">${icon("export")}</a>`}
-        </div>
+             title="${isCustomer ? "导出客户模板原件" : "导出 Word"}">${icon("export")}</a>`}`;
+      body.innerHTML = `<div class="contract-sheet-output">
         ${record.preorderFinanceOnly ? "" : isCustomer ? `<section class="contract-paper"><h2>客户模板</h2>
           <p>${attachment ? textValue(attachment.name) : "本合同暂无客户模板。"}</p>
           ${attachment ? '<p>下载原件后可使用 Word、Excel 或 PDF 阅读器查看和打印。</p>' : ""}
         </section>` : contractPaper(record)}
       </div>`;
-      if (inline) byId("contract-sheet-send").before(toolbar);
       const editOrders = byId("contract-adjust-orders");
       if (editOrders) editOrders.onclick = () => openOrderContract({ record });
-      for (const button of body.querySelectorAll("[data-contract-template]")) {
+      for (const button of templates.querySelectorAll("[data-contract-template]")) {
         button.onclick = () => {
           const mode = button.dataset.contractTemplate;
           showContractView(record, mode);
-          body.querySelector(`[data-contract-template="${mode}"]`)?.focus({ preventScroll: true });
+          templates.querySelector(`[data-contract-template="${mode}"]`)?.focus({ preventScroll: true });
         };
       }
       const print = byId("contract-sheet-print");
@@ -4156,9 +4155,13 @@
           showSalesError("无法打开打印窗口，请重试。");
         }
       }, { once: true });
+      // The signed document must retain its immutable ID, consistent with the Word export.
+      const original = paper.cloneNode(true);
+      const number = original.querySelector("[data-contract-number]");
+      if (number) number.textContent = number.dataset.contractNumber;
       frame.srcdoc = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-        <title>机柜购销合同</title><style>${byId("cabinet-contract-style").textContent}</style><body>${paper.outerHTML}</body></html>`;
+        <title>机柜购销合同</title><style>${byId("cabinet-contract-style").textContent}</style><body>${original.outerHTML}</body></html>`;
       target.append(frame);
     }
 
@@ -4170,7 +4173,7 @@
       contractSendForm.reset();
       const notice = byId("contract-send-feedback");
       notice.hidden = true;
-      byId("contract-send-context").textContent = [record.id, record.customer].filter(Boolean).join(" · ");
+      byId("contract-send-context").textContent = [salesContractCode(record.id), record.customer].filter(Boolean).join(" · ");
       byId("contract-send-download").href = href;
       const share = byId("contract-native-share");
       share.hidden = true;
@@ -4241,13 +4244,13 @@
       const submitting = action === "submit";
       dialog.classList.toggle("ow-compact", submitting || action === "complete");
       const fields = action === "sign"
-        ? `<p class="ow-wide">确认合同 ${textValue(record.id)} 已完成双方签章。</p>
+        ? `<p class="ow-wide">确认合同 ${textValue(salesContractCode(record.id))} 已完成双方签章。</p>
             <label class="ow-field">实际签订日期<input type="date" name="signedOn" value="${businessToday()}" max="${businessToday()}" required></label>
             <label class="ow-field ow-wide">签章确认依据<textarea name="note" rows="2" maxlength="1500" required></textarea></label>`
         : action === "complete"
         ? '<p class="ow-wide">确认合同事项均已办结后，这份合同将归入「已完成」，仍可查询和查看详情。</p>'
         : submitting
-        ? `<p class="ow-wide">合同 ${textValue(record.id)} 将提交给销售主管，并进入主管工作台的「待审批」。</p>`
+        ? `<p class="ow-wide">合同 ${textValue(salesContractCode(record.id))} 将提交给销售主管，并进入主管工作台的「待审批」。</p>`
         : action === "editTerms"
           ? `<label class="ow-field ow-wide">合同条款<textarea name="terms" rows="5" maxlength="4000">${textValue(record.terms || "")}</textarea></label>`
           : `${action === "approve" && !record.sourceQuote?.versionId && record.relatedOrder?.amountMismatch ? `<label class="ow-field ow-wide">
@@ -4565,7 +4568,7 @@
       { key: "balance", label: "未开票金额", visible: true, money: true, sort: true, value: ({ balance }) => balance },
       { key: "status", label: "开票状态", visible: true, value: ({ status }) => status },
       { key: "billed", label: "已开票金额", money: true, value: ({ item }) => item.billed },
-      { key: "contract", label: "合同编号", aliases: ["合同号"], value: ({ order }) => order?.contractNumber },
+      { key: "contract", label: "合同编号", aliases: ["合同号"], value: ({ order }) => salesContractCode(order?.contractNumber) },
       { key: "quote", label: "来源报价", aliases: ["报价编号", "报价单号"], value: ({ order }) => order?.sourceQuote?.code },
       { key: "confirmed", label: "订单确认日期", aliases: ["订单确认时间"], value: ({ order }) => businessDate(order?.confirmedOn) },
       { key: "due", label: "交货日期", value: ({ order }) => businessDate(order?.due) },
@@ -4834,7 +4837,7 @@
             workspaceDestination({ project: order.id }, location.pathname) }] },
           { label: "报价单", records: [{ value: [order.sourceQuote?.code, order.sourceQuote?.version].filter(Boolean).join(" · ") || "未关联报价",
             href: order.sourceQuote?.code && !order.isDemo ? orderQuoteHref(order.sourceQuote) : null }] },
-          { label: "合同单", records: [{ value: order.contractNumber || "未关联合同", href: order.contractNumber && !order.isDemo ?
+          { label: "合同单", records: [{ value: salesContractCode(order.contractNumber) || "未关联合同", href: order.contractNumber && !order.isDemo ?
             workspaceDestination({ view: "order-contracts", contract: order.contractNumber }, location.pathname) : null }] }
         ],
         [["客户", order.customer], ["项目", order.name]]
@@ -5511,7 +5514,7 @@
             <div><dt>订单负责人</dt><dd>${ownerMarkup(project.owner, project.ownerName)}</dd></div>
             <div><dt>交货日期</dt><dd class="tabular${isOverdue(project) ? " overdue" : ""}">${orderPromise(project)}</dd></div>
             <div><dt>客户</dt><dd>${textValue(project.customer || "—")}</dd></div>
-            <div><dt>合同编号</dt><dd class="tabular">${textValue(project.contractNumber || "—")}</dd></div>
+            <div><dt>合同编号</dt><dd class="tabular">${textValue(salesContractCode(project.contractNumber) || "—")}</dd></div>
             <div><dt>来源报价</dt><dd class="tabular">${orderSourceMarkup(project)}</dd></div>
           </dl>
           ${orderDeliveryMarkup(project)}
@@ -6116,7 +6119,7 @@
             href: sourceQuote?.code && canLink ? orderQuoteHref(sourceQuote) : null
           }] },
           { label: "合同单", records: [{
-            value: contractId || "未关联合同",
+            value: salesContractCode(contractId) || "未关联合同",
             href: contractId && canLink ? orderContractDestination(order.id, contractId) : null
           }] }
         ],

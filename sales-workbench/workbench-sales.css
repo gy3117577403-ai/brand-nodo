@@ -298,16 +298,27 @@
   #sales-record .quote-info { margin-left: auto; }
 }
 .quote-contract-step { min-width: 0; }
-.quote-contract-step #contract-record-bar :is(.sales-output-navigation, #contract-record-sheet, #contract-document-related, #contract-scope-filter, [data-plan-flow]) { display: none; }
-.quote-contract-step #contract-record-bar { margin: 0; }
-.quote-contract-step #contract-record-bar .sales-output-actions {
+.quote-contract-step #contract-record-bar :is(.sales-output-navigation, #contract-scope-filter, [data-plan-flow]) { display: none; }
+#contract-record-bar .sales-output-actions, .contract-file-actions {
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
-  padding: 0;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#contract-record-bar .sales-output-actions .button {
+  min-height: 34px;
+  padding-inline: 7px;
   background: transparent;
-  border: 0;
+  color: var(--operation-ink);
+  border-color: transparent;
   box-shadow: none;
 }
-#contract-record-bar { margin-block: 0 var(--panel-gap, 12px); }
+#contract-record-bar .sales-output-actions .button:hover { background: var(--hover); }
+#contract-record-bar .sales-output-actions .button:is(:disabled, [aria-disabled="true"]) { color: var(--muted); opacity: .57; }
+#contract-record-bar .sales-output-tools { margin-inline-start: 0; }
+#contract-record-bar .sales-output-navigation { margin-inline-end: auto; }
+#contract-record-bar .sales-output-actions .icon-button { width: 31px; padding-inline: 0; }
 #contract-record-bar[hidden] { display: none; }
 .sales-output-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; max-width: 100%; }
 .sales-output-bar .sales-output-actions {
