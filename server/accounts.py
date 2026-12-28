@@ -41,10 +41,16 @@ CREATE TABLE IF NOT EXISTS office_sessions(
     expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS office_sessions_account ON office_sessions(account_id);
--- Reserved for an explicitly verified one-to-one binding. No provisioning endpoint.
+-- Only operator-confirmed employees can be linked. A task-only binding alone
+-- does not enable an office workspace.
 CREATE TABLE IF NOT EXISTS office_staff_bindings(
     account_id TEXT PRIMARY KEY REFERENCES office_accounts(id),
     employee_id TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS office_staff_workspaces(
+    account_id TEXT PRIMARY KEY REFERENCES office_staff_bindings(account_id),
+    employee_id TEXT NOT NULL UNIQUE REFERENCES office_staff_bindings(employee_id),
+    role_key TEXT NOT NULL CHECK(role_key IN ('supervisor','sales','designLead','drawing'))
 );
 CREATE TABLE IF NOT EXISTS office_portraits(
     account_id TEXT PRIMARY KEY REFERENCES office_accounts(id),

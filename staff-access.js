@@ -224,7 +224,7 @@ window.NodoStaffAccess = function(host,tools) {
     const sub=ready?d=>save("adopt",{ids:group.map(r=>r.key),proposals:Object.fromEntries(entries)},val(d,"reason")):null;
     open(single?"岗位建议":"核对批量建议",body+(scope?`<h3>追加后的权限范围</h3>${scope}`:"")+
       (ready?`<div class="mg-fields mg-last">${reason(!m.bulk)}</div>`:""),sub,{size:"wide",
-      actions:single?action("编辑账号","edit",p.key):"",hint:ready?"只追加角色，个人账号未开通":"保留现有配置",
+      actions:single?action("编辑账号","edit",p.key):"",hint:ready?"只追加角色，变更后需重新核验权限":"保留现有配置",
       submit:single?"采纳建议":"采纳 "+group.length+" 份建议"});
   }
   function restrictions(p){
@@ -240,7 +240,7 @@ window.NodoStaffAccess = function(host,tools) {
     const revoke=mode==="revoke",a=p.profile;
     const title=revoke?"撤回岗位权限":"确认岗位权限";
     open(title,heading(p)+notes(revoke?["撤回后，关联的在办预排需重新核对，原角色配置保留。"]:
-      ["仅确认这份档案的权限方案，个人账号仍未开通。",...a.warnings])+
+      [p.account?"确认后按岗位和账号绑定关系核验。":"仅确认这份档案的权限方案，个人账号仍未开通。",...a.warnings])+
       facts([["主管",person(p.manager)?.name||(p.head?"无直属主管":"未配置")],["办理组",p.group],["正式工号",p.number]])+
       p.roles.map(k=>roleScope(context().data.roles[k])).join("")+restrictions(p)+
       `<div class="mg-fields mg-last">${reason(true)}</div>`,d=>save("authorize",{id:p.key,mode,stamp:a.stamp},val(d,"reason")),
@@ -249,7 +249,7 @@ window.NodoStaffAccess = function(host,tools) {
   function check(p) {
     const {data}=context();
     const a=p.profile,canConfirm=!a.approved&&!a.issues.length&&!a.expired.length,canRevoke=a.approved||a.status==="需重审";
-    const dialog=open("权限核验",heading(p)+`<div class="ac-mini">${status(a)}<span>个人账号未开通</span></div>
+    const dialog=open("权限核验",heading(p)+`<div class="ac-mini">${status(a)}<span>个人账号${e(p.accountStatus)}</span></div>
       ${notes(a.issues.length?["请先补齐或核实以下内容",list(a.issues)]:a.warnings)}
       ${restrictions(p)}
       ${tools.projectPicker(p)}
@@ -279,7 +279,7 @@ window.NodoStaffAccess = function(host,tools) {
       try {
         const r=await submit({revision:data.revision,action:"businessCheck",data:{id:p.key,kind:kind.value,ref:target.value}});
         if(!r||n!==decisionId||!dialog.open)return;
-        decision.innerHTML=`<p class="mg-sub">${r.linked?"":"尚未绑定个人账号，不视为单据负责人或获派人。"}${r.sameTeam?"同一办理组。":p.group?"办理组不同。":"尚未分配办理组。"}以下仅核对权限范围。</p>`+
+        decision.innerHTML=`<p class="mg-sub">${r.linked?"":"尚无可核验的业务身份，不视为单据负责人或获派人。"}${r.sameTeam?"同一办理组。":p.group?"办理组不同。":"尚未分配办理组。"}以下仅核对权限范围。</p>`+
           (r.items.length?facts(r.items.map(x=>[x.menu,x.visible?["查看",...x.actions].join("、")+(x.fields.length?" · 可见"+list(x.fields):""):"无权访问"])):empty("该角色没有相关菜单"));
       }catch(err){if(n===decisionId&&dialog.open)decision.textContent=err.message;}
     };

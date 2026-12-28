@@ -1,5 +1,4 @@
 """Order fulfillment ledger. All mutations share order_work's transaction, nonce and version."""
-from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 import json
@@ -394,6 +393,16 @@ def role_resource(c, key):
     return staff_business.department_task_resource(c, menu)
 
 
+def drawing_grant(c, key, designer):
+    """An assigned drawing belongs to its designer's verified department."""
+    policy = c.db.staff_policy
+    if designer not in c.people or c.people[designer].team != c.team or designer not in policy.units:
+        return False
+    department, crew = policy.units[designer]
+    target = Resource(c.owner, department, c.team, (designer,), designer, c.company, crew, c.id)
+    return bool(policy.grants(*QUEUE_RIGHTS[key], target))
+
+
 def department_grants(c, key):
     policy = getattr(c.db, "staff_policy", None)
     if policy:
@@ -402,7 +411,9 @@ def department_grants(c, key):
             return False
         if key == "technicalReviewer":
             authors = {t["person"] for t in c.data.get("tasks", []) if t["type"] == "handoff"}
-            target = replace(target, author=min(authors - {""}, default=c.owner))
+            # Review covers the full order. Check the real department of
+            # every assigned designer, even on a multi-product handoff.
+            return bool(authors) and all(drawing_grant(c, key, author) for author in authors)
         roles = policy.grants(*QUEUE_RIGHTS[key], target)
         return bool(roles) and (key != "planner" or bool(policy.grants("生产管理", "生产", target)))
     return c.actor.username in getattr(c.db, "preview_fulfillment", {}).get(key, ())

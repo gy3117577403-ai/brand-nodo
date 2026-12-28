@@ -1,4 +1,4 @@
-/* Personal account preparation only. Selection and rehearsal are local to this view. */
+/* Employee status and account preparation. Selection and rehearsal are local to this view. */
 window.NodoStaffAccounts = function(host,tools) {
   "use strict";
   const {context,person,identity,icon,e,open,save,submit,header,history,action,link,primary,
@@ -8,7 +8,7 @@ window.NodoStaffAccounts = function(host,tools) {
   const role=id=>context().data.proposals[id];
   const names=ids=>list(ids.map(id=>role(id)?.name));
   const proposed=p=>check(p).suggested?check(p).roles:[];
-  const states=["全部员工","资料待完善","权限待确认","具备开通条件","暂不办理","待激活","已启用","已停用"];
+  const states=["全部员工","资料待完善","权限待确认","具备开通条件","暂不办理","待激活","已启用","已停用","需重审"];
   const flags={
     review:["待核对",p=>p.review!=="已复核"],approved:["已复核",p=>p.review==="已复核"],
     unknown:["暂无复核记录",p=>p.review==="暂无复核记录"],vacant:["岗位未填",p=>!p.job],
@@ -35,11 +35,10 @@ window.NodoStaffAccounts = function(host,tools) {
       (!filter.flag||flags[filter.flag][1](p))&&
       searchMatch([p.search,p.group,names(p.roles),names(check(p).roles),check(p).entry].join(" "),filter.query.normalize("NFKC")));
   }
-  const status=p=>context().data.personalAccounts[p.key]?.status||check(p).status;
-  const accountStatus=p=>context().data.personalAccounts[p.key]?.status||"未开通";
-  const tone=s=>s==="具备开通条件"||s==="已启用"?"good":s==="权限待确认"?"warm":"muted";
-  const who=p=>`<div class="ac-name">${identity(p)}<div><b>${e(p.name)}</b>${p.profile.secondary?tag("兼任"):p.same?tag("同名"):""}
-    <small>${e(p.number||"工号待核")}</small></div></div>`;
+  const status=p=>check(p).status==="待首次改密"?"待激活":check(p).status;
+  const tone=s=>s==="具备开通条件"||s==="已启用"?"good":["权限待确认","待首次改密","需重审"].includes(s)?"warm":"muted";
+  const who=p=>`<div class="ac-name">${identity(p)}<div><b>${e(p.name)}</b>${p.profile.secondary?tag("兼任"):p.same&&!p.profile.identity.primary?tag("同名待核"):""}
+    <small>${e(p.number||(p.profile.secondary?"随主档案维护":"工号待核"))}</small></div></div>`;
   const collator=new Intl.Collator("zh-CN",{numeric:true});
   let sort="",direction=1,unmountSearch;
   const pause=()=>{unmountSearch?.();unmountSearch=null;};
@@ -47,7 +46,7 @@ window.NodoStaffAccounts = function(host,tools) {
   const order=(p,key)=>key==="dept"?p.dept.full:p[key]||"";
   function row(p,number){
     const a=check(p);
-    const hint=!p.active?tag(p.status):p.profile.secondary?tag("兼任"):p.same?tag("同名"):a.prepared?
+    const hint=p.account?tag(p.accountStatus,tone(p.accountStatus)):!p.active?tag(p.status):p.profile.secondary?tag("兼任"):p.same&&!p.profile.identity.primary?tag("同名待核"):a.prepared?
       tag("已准备","good"):a.hasDraft?tag("准备失效","warm"):"";
     const label=e(p.name)+"，"+e(p.dept.full);
     return `<tr data-employee="${p.key}">
@@ -58,8 +57,6 @@ window.NodoStaffAccounts = function(host,tools) {
       ${number?`<td data-label="工号" class="aa-code">${e(p.number||"—")}</td>`:""}
       <td data-label="部门" title="${e(p.dept.full)}">${e(p.dept.full)}</td>
       <td data-label="岗位">${e(p.title||"—")}${p.extra.length?`<span class="aa-extra" title="${e(list(p.extra.map(k=>context().data.jobs[k]?.name)))}">+${p.extra.length}</span>`:""}</td>
-      ${Object.keys(context().data.personalAccounts).length?`<td data-label="账号状态">${tag(accountStatus(p),tone(accountStatus(p)))}</td>
-      <td data-label="最近登录">${e(context().data.personalAccounts[p.key]?.lastLogin||"—")}</td>`:""}
       <td><button type="button" class="sd-icon" popovertarget="more-${p.key}" aria-label="${label}的更多操作">
         <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true"><circle r="1.6" cx="4" cy="10"/><circle r="1.6" cx="10" cy="10"/><circle r="1.6" cx="16" cy="10"/></svg></button>
         <div id="more-${p.key}" popover="auto" class="staff-pop staff-menu">${link("管理权限","roles-for",p.key)}${link("开通检查","acct-detail",p.key)}
@@ -76,7 +73,6 @@ window.NodoStaffAccounts = function(host,tools) {
     visible=rows.slice(start,start+size);
     const grid=find(".aa-page .ac-grid");
     const number=context().people.some(p=>p.number);
-    const hasLogins=Object.keys(context().data.personalAccounts).length>0;
     const keys=Object.keys(columns).filter(k=>k!=="number"||number);
     const filters=Object.keys(filter).filter(k=>filter[k]!==defaults()[k]);
     const count=filters.filter(k=>k!=="query"&&k!=="dept").length;
@@ -87,10 +83,9 @@ window.NodoStaffAccounts = function(host,tools) {
     grid.innerHTML=rows.length?`<table aria-label="员工账号名单"><thead><tr>
       ${keys.map(key=>`<th aria-sort="${key!==sort?"none":direction===1?"ascending":"descending"}">
       ${key==="name"?'<input type="checkbox" data-aa-all aria-label="选择本页员工">':""}<button type="button" data-mg="acct-sort" data-key="${key}">${columns[key]}${icon(key!==sort?"sort":direction===1?"up":"down")}</button></th>`).join("")}
-      ${hasLogins?"<th>账号状态</th><th>最近登录</th>":""}
       <th aria-label="更多操作"></th>
       </tr></thead><tbody>${visible.map(p=>row(p,number)).join("")}</tbody></table>`:
-      empty(["待激活","已启用","已停用"].includes(filter.state)?"暂无"+filter.state+"的个人账号":"没有符合条件的员工",
+      empty(["待激活","已启用","已停用","需重审"].includes(filter.state)?"暂无"+filter.state+"的个人账号":"没有符合条件的员工",
         filters.length?link("清除筛选","acct-reset"):primary("新增员工","new"));
     grid.scrollTop=scroll;
     find(".aa-pages").innerHTML=`${select("aaSize",[20,50,100].map(n=>({key:String(n),name:"每页 "+n+" 人"})),String(size),null,'aria-label="每页人数"')}
@@ -158,13 +153,14 @@ window.NodoStaffAccounts = function(host,tools) {
   }
   function info(p){
     const a=check(p),v=p.profile,id=v.identity;
+    if(v.secondary)return `<p class="mg-callout">该档案为兼任记录，统一在主档案中维护账号。</p>${action("查看主档案","acct-detail",id.primary)}${link("身份关系","ac-same",p.key)}`;
     const why=a.loginIssue==="工号不符合登录格式"?"请以英文字母或数字开头，仅用英文字母、数字、点、短横线或下划线。":
       a.loginIssue==="工号已被现有账号占用"?"请核对工号归属，不能自动关联现有账号。":"";
-    const summary=`<div class="aa-lead">${tag(a.status,tone(a.status))}${tag(a.prepared?"已保存准备":a.hasDraft?"准备已失效":"个人账号未开通",a.prepared?"good":a.hasDraft?"warm":"")}
+    const summary=`<div class="aa-lead">${tag(a.status,tone(a.status))}${p.account?"":tag(a.prepared?"已保存准备":a.hasDraft?"准备已失效":"个人账号未开通",a.prepared?"good":a.hasDraft?"warm":"")}
       ${a.ready&&!a.prepared?tag(a.individual?"逐人核对":"可批量准备"):""}</div>
-      ${facts([["拟用登录名",p.number||"待填写正式工号"],["关联档案",v.secondary?"随主档案维护":p.name+" · "+(p.same&&!id.primary?"身份待核对":"按内部编号识别")],
-        ["个人账号",accountStatus(p)],["默认入口",a.entry?(a.suggested?"建议 · ":"")+a.entry:a.entries.length?"需手动选择":"待定"]])}`;
-    if(v.secondary)return summary+`<p class="mg-callout">该档案为兼任记录，统一在主档案中维护账号。</p>${action("查看主档案","acct-detail",id.primary)}${link("身份关系","ac-same",p.key)}`;
+      ${facts([[p.account?"正式工号":"拟用登录名",p.number||"待填写正式工号"],["关联档案",p.name+" · "+(p.same&&!id.primary?"身份待核对":"按内部编号识别")],
+        ["默认入口",a.entry?(a.suggested?"建议 · ":"")+a.entry:a.entries.length?"需手动选择":"待定"]])}
+      ${p.account&&a.issues.length?`<p class="mg-callout is-warning">${e(list(a.issues))}</p>`:""}`;
     const mgrIssue=v.issues.includes("主管身份待核对");
     const checks=[
       ["身份与复核",p.review==="已复核"&&!!(!id.ids||id.primary)&&!v.issues.includes("主档案与兼任均需复核"),
@@ -174,7 +170,7 @@ window.NodoStaffAccounts = function(host,tools) {
       ["直属主管",!!(p.manager||p.head)&&!mgrIssue,mgrIssue?"主管身份待核对":manager(p),mgrIssue?"ac-same":"manager",mgrIssue?p.manager:p.key],
       ["办理组",context().data.catalog.teams.includes(p.group),p.group?(v.issues.includes("办理组无效")?"办理组无效":p.group):"未配置","team"],
       ["业务角色",!!p.roles.length&&!v.issues.some(s=>s.includes("角色")),p.roles.length?names(p.roles):"未配置","roles"],
-      ["权限核验",v.approved,v.status,"verify"]
+      ["权限核验",v.approved&&a.status!=="需重审",a.status==="需重审"?"需重审":v.status,"verify"]
     ];
     return summary+`<div class="mg-section-line"><h3>开通条件</h3><span>已满足 ${checks.filter(x=>x[1]).length} / ${checks.length} 项</span></div>
       <ol class="aa-checks">${checks.map(([label,ok,detail,cmd,key])=>`<li data-ok="${ok}"><span>${label}</span><span>${e(detail)}</span>
@@ -224,7 +220,7 @@ window.NodoStaffAccounts = function(host,tools) {
       ${group.map(a=>{
         const p=person(a.id),warnings=tips(a);
         return `<article><div><b>${e(p.name)}</b>　${e(p.number||"缺工号")}<small>${e(p.dept.full)} · ${e(p.title||"岗位未填")}</small></div>
-          <div>${e(a.ready?("默认入口 · "+(a.entry||"逐人指定")):list(a.issues))}
+          <div>${e(a.ready?("默认入口 · "+(a.entry||"逐人指定")):a.issues.length?list(a.issues):a.status)}
           <small>${a.suggested?"建议角色 · ":""}${e(a.roles.length?names(a.roles):"角色待分配")}</small>
           ${warnings.length?`<small class="aa-alert">${e(list(warnings))}</small>`:""}</div>
           ${link("查看详情","acct-detail",p.key)}</article>`;
@@ -242,12 +238,12 @@ window.NodoStaffAccounts = function(host,tools) {
       const blocked=res.items.filter(x=>!x.ready);
       const prepared=res.items.filter(x=>x.prepared);
       const individual=single&&a.individual;
-      const body=single?heading(p)+`<p class="mg-callout">核对档案、拟用工号及默认入口。只保存这个人的准备方案，个人账号仍未开通。</p>
+      const body=single?heading(p)+`<p class="mg-callout">核对档案、拟用工号及默认入口。此处仅保存准备方案。</p>
         ${facts([["拟用工号",p.number],["主岗位",p.title],["办理组",p.group],["权限状态",p.profile.status]])}
         ${individual?`<p class="mg-callout is-warning">须逐人核对　${e(list(tips(a)))}</p>`:""}
         ${valid.length?`<div class="mg-fields mg-last">${field("默认入口 *",select("entry",a.entries,a.entry,a.entry?null:"请选择入口","required"),true)}</div>${permissions(a)}`:
-          `<p class="mg-callout is-warning">${a.prepared?"已保存准备":e(list(a.issues))}</p>`}`:
-        `<p class="mg-callout">检查 ${ids.length} 份档案，拟保存 ${valid.length} 份。只保存下方可批量准备的方案，其他档案保持原样。未开通账号，不修改角色、权限或订单。</p>
+          `<p class="mg-callout is-warning">${a.prepared?"已保存准备":e(a.issues.length?list(a.issues):a.status)}</p>`}`:
+        `<p class="mg-callout">检查 ${ids.length} 份档案，拟保存 ${valid.length} 份。只保存下方可批量准备的方案，其他档案保持原样。</p>
           <div class="aa-totals">${[["可批量准备",valid],["需逐人核对",review],["暂不符合",blocked],["已保存准备",prepared]].map(([t,arr])=>`<div><b>${arr.length}</b><span>${t}</span></div>`).join("")}</div>
           ${bundle("可批量准备",valid,true)}${overview(valid)}
           ${bundle("需逐人核对",review,!valid.length)}${bundle("暂不符合",blocked,!valid.length&&!review.length)}
@@ -279,7 +275,7 @@ window.NodoStaffAccounts = function(host,tools) {
       ${field("业务场景",select("aaCase",items(data.cases),"mine"))}</div>
       ${tools.projectPicker(p)}
       <section class="aa-simulation" aria-live="polite"></section>`,null,{size:"aa-simulator",
-        hint:"个人账号未开通",actions:action("开通检查","acct-detail",p.key)});
+        hint:"个人账号"+p.accountStatus,actions:action("开通检查","acct-detail",p.key)});
     const scene=d.querySelector("[name=aaCase]"),body=d.querySelector(".aa-simulation");
     let seq=0,menu="",op="查看";
     function display(report){

@@ -1105,6 +1105,14 @@ def issue(c, data):
     c.event("下发工厂整改单 · " + task_id, instructions, task=task)
 
 
+def staff_technical_supervisor(policy, actor):
+    """Report the dispatcher role even before the first team order exists."""
+    if not policy or actor.role != "engineering" or policy.subject != actor.id or actor.team != policy.team:
+        return False
+    target = Resource(department=policy.department, team=actor.team, company=policy.company, crew=policy.crew)
+    return bool(policy.grants("技术交接", "分配", target))
+
+
 def technical_supervisor(c):
     return (c.actor.role == "engineering" and c.actor.team == c.team
                                  and c.people.get(c.actor.id) == c.actor and fulfillment.department_grants(c, "technicalDispatcher"))
@@ -1115,26 +1123,42 @@ def manages_technical_task(c, task):
             and technical_supervisor(c) and (not task.get("supervisor") or task["supervisor"] == c.actor.id))
 
 
-def technical_designers(c):
-    from staff_access import Resource
-    candidates = []
-    verified_supervisor = bool(getattr(c.db, "staff_policy", None))
-    for person in c.people.values():
-        if person.id == c.actor.id or person.team != c.team or person.role != "engineering":
+def design_candidates(db, actor, people, target, *, costing=False):
+    """Use the same verified recipients for costing and order handoffs."""
+    # A task-only binding can open assigned order work but not the costing desk.
+    resolve = staff_business.workspace_policy if costing else staff_business.read_policy
+    sender = getattr(db, "staff_policy", None)
+    if not sender and (pid := staff_business.binding(db, actor)):
+        sender = resolve(db.staff_database, db, actor, pid, target.company)
+        if not sender:
+            return
+    if sender and (sender.subject != actor.id or sender.team != target.team):
+        return
+    for person in people:
+        if person.id == actor.id or person.team != target.team or person.role != "engineering":
             continue
-        binding = staff_business.binding(c.db, person)
+        binding = staff_business.binding(db, person)
         if binding:
             try:
-                policy = staff_business.read_policy(c.db.staff_database, c.db, person, binding, c.company)
+                policy = resolve(db.staff_database, db, person, binding, target.company)
             except Problem:
                 continue
+            if not policy:
+                continue
             department, crew = policy.units[person.id]
-            resource = Resource(c.owner, department, c.team, (person.id,), "", c.company, crew, c.id)
+            resource = replace(target, department=department, crew=crew, assigned=(person.id,))
             if not policy.grants("技术交接", "设计", resource):
                 continue
-        elif verified_supervisor:
+            if sender and actor.role == "engineering" and not sender.grants("技术交接", "分配", resource):
+                continue
+        elif sender:
             continue
-        candidates.append({"id": person.id, "name": person.name})
+        yield person
+
+
+def technical_designers(c):
+    target = Resource(owner=c.owner, team=c.team, company=c.company, project=c.id)
+    candidates = [{"id": p.id, "name": p.name} for p in design_candidates(c.db, c.actor, c.people.values(), target)]
     return sorted(candidates, key=lambda person: (person["name"], person["id"]))
 
 
@@ -1274,6 +1298,7 @@ def factory_inbox(db, company, actor):
 def technical_report(db, company, actor):
     need(actor.role == "engineering", "请使用技术岗位查看出图报表。", 403)
     people = roster(db)
+    policy = getattr(db, "staff_policy", None)
     orders = []
     supervisor = False
     for row in technical_cases(db, company, actor):
@@ -1283,7 +1308,12 @@ def technical_report(db, company, actor):
         manages = technical_supervisor(c)
         supervisor = supervisor or manages
         for task in sales_tasks(c):
-            if task["type"] != "handoff" or not (manages or task["person"] == actor.id and visible_task(c, task)):
+            if task["type"] != "handoff":
+                continue
+            person = task["person"]
+            managed = manages and (not policy or not person or
+                                    fulfillment.drawing_grant(c, "technicalDispatcher", person))
+            if not (managed or person == actor.id and visible_task(c, task)):
                 continue
             approval = c.data.get("technicalApproval", {})
             state = ("待图纸审核" if task["state"] == "done" and approval.get("state") == "pending"
@@ -1293,6 +1323,7 @@ def technical_report(db, company, actor):
                            "person": task["personName"], "deadline": task.get("drawingDeadline") or task["deadline"],
                            "finished": task.get("completed", "") if task["state"] == "done" else "",
                            "task": task["id"]})
+    supervisor = supervisor or staff_technical_supervisor(policy, actor)
     return {"supervisor": supervisor, "items": sorted(orders, key=lambda item: (not bool(item["deadline"]),
                                                                               item["deadline"], item["order"]))}
 
@@ -1301,8 +1332,9 @@ def inbox(db, company, actor):
     need(actor.role == "engineering", "请使用技术岗位查看任务。", 403)
     people = roster(db)
     results = []
-    supervisor = (not getattr(db, "staff_policy", None)
-                  and actor.username in getattr(db, "preview_fulfillment", {}).get("technicalDispatcher", ()))
+    policy = getattr(db, "staff_policy", None)
+    supervisor = (staff_technical_supervisor(policy, actor) if policy else
+                  actor.username in getattr(db, "preview_fulfillment", {}).get("technicalDispatcher", ()))
     designers = None
     for row in technical_cases(db, company, actor):
         c = Order(db, company, actor, row, people)

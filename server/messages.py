@@ -143,8 +143,9 @@ def role(person):
 class Inbox:
     def __init__(self, db, company, actor):
         self.db, self.company, self.actor = db, company, actor
-        bound = {r[0] for r in db.execute("SELECT account_id FROM office_staff_bindings")}
-        self.all = {k:p for k,p in order_work.roster(db).items() if k not in bound and p.role in ROLES}
+        import staff_business
+        people = staff_business.workspace_people(db, order_work.roster(db))
+        self.all = {k:p for k,p in people.items() if p.role in ROLES}
         self.me = actor.id
         need(self.all.get(self.me) == actor, "身份已变化，请重新登录。", 403)
         self.people = {k:p for k,p in self.all.items() if p.id == self.me or actor.team and p.team == actor.team}

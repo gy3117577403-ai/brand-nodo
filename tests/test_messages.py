@@ -81,7 +81,7 @@ class Chat(unittest.TestCase):
         self.db.execute("UPDATE office_accounts SET active=0 WHERE id=?", (self.engineer.id,))
         self.db.execute("UPDATE office_accounts SET temporary=1 WHERE id=?", (self.reviewer.id,))
         box = self.box()
-        self.assertEqual(set(box.people), {self.seller.id,self.admin.id})
+        self.assertEqual(set(box.people), {self.seller.id,self.admin.id,self.tech_lead.id})
         self.assertEqual(box.room(rid)["members"], [self.seller.id])
         self.restrict(self.box, self.engineer)
         self.restrict(self.write, rid, mentions=[self.reviewer.id])
@@ -198,7 +198,7 @@ class Chat(unittest.TestCase):
         with self.db:
             prepare_production(self.db,{p.username:p for p in work.roster(self.db).values()})
         self.act(self.reviewer,"delegate",factory=self.engineer.id,inspector=self.reviewer.id,
-                 dispatcher=self.seller.id,start=work.today(),end=work.today())
+                 dispatcher=self.seller.id,start=work.today(),end=work.today(),materialReadyOn=work.today())
 
     def discussion(self,kind,who):
         card=next(c for c in self.box().cards() if c["kind"]==kind)
@@ -246,7 +246,7 @@ class Chat(unittest.TestCase):
         file=self.box().history(dict(room=rid))["items"][0]["files"][0]
         self.db.commit()
         self.act(self.reviewer,"delegate",factory=self.reviewer.id,inspector=self.reviewer.id,
-                 dispatcher=self.seller.id,start=work.today(),end=work.today(),note="改派")
+                 dispatcher=self.seller.id,start=work.today(),end=work.today(),materialReadyOn=work.today(),note="改派")
         self.restrict(self.box(self.engineer).room,rid)
         self.restrict(self.box(self.engineer).download,file["id"],False)
         self.assertFalse(self.box(self.engineer).search(dict(room="",query="变更",files=True))["items"]==[])

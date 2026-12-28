@@ -147,6 +147,75 @@ class Preparation(unittest.TestCase):
             self.stage(3)
         self.assertFalse(self.row(3, self.read())["hasDraft"])
 
+    def link(self, n, role="sales", *, workspace=True):
+        person = self.data["people"][n]
+        with self.db:
+            account = self.db.execute("SELECT id FROM office_accounts WHERE username='001'").fetchone()[0]
+            self.db.execute("UPDATE office_accounts SET username=?, name=?, temporary=1 WHERE id=?",
+                            (person["number"], person["name"], account))
+            self.db.execute("INSERT INTO office_staff_bindings VALUES(?,?)", (account, self.ids[n]))
+            if workspace:
+                self.db.execute("INSERT INTO office_staff_workspaces VALUES(?,?,?)", (account, self.ids[n], role))
+        return account
+
+    def test_enrolled_status_is_current_and_cannot_prepare_twice(self):
+        self.approve(3, ["sales"])
+        self.stage(3, mode="single", reason="已核对岗位")
+        account = self.link(3)
+        for active, temporary, expected in [(1, 1, "待首次改密"), (1, 0, "已启用"), (0, 0, "已停用")]:
+            with self.db:
+                self.db.execute("UPDATE office_accounts SET active=?, temporary=? WHERE id=?",
+                                (active, temporary, account))
+            current = self.read()
+            self.assertEqual(current["personalAccounts"], {self.ids[3]: {"status": expected}})
+            self.assertNotIn(account, json.dumps(current))
+            row = self.row(3, current)
+            self.assertEqual(row["status"], expected)
+            self.assertEqual(row["loginIssue"], "")
+            self.assertFalse(row["ready"] or row["bulk"] or row["hasDraft"] or row["prepared"])
+            self.assertEqual(self.check([3])["items"][0]["status"], expected)
+            with self.assertRaises(Problem):
+                self.stage(3, mode="single", reason="重复准备")
+
+    def test_enrolment_requires_exact_binding_and_current_role(self):
+        self.approve(3, ["supervisor"])
+        account = self.link(3, "supervisor")
+        self.assertEqual(self.row(3, self.read())["status"], "需重审")
+        with self.db:
+            self.db.execute("INSERT INTO office_quote_reviewers VALUES(?)", (account,))
+        self.assertEqual(self.row(3, self.read())["status"], "待首次改密")
+        self.people([3], number="F-3-B")
+        current = self.row(3)
+        self.assertEqual(current["status"], "需重审")
+        self.assertEqual(current["loginIssue"], "工号与关联账号不一致")
+        self.people([3], number="F-3")
+        self.confirm(3)
+        self.send("assignRoles", dict(ids=[self.ids[3]], roles=["sales"]))
+        self.confirm(3)
+        self.assertEqual(self.row(3)["status"], "需重审")
+
+    def test_legacy_binding_is_not_a_workspace_grant(self):
+        self.approve(3, ["sales"])
+        self.link(3, workspace=False)
+        with self.db:
+            self.db.execute("DROP TABLE office_staff_workspaces")
+        row = self.row(3, self.read())
+        self.assertEqual(row["status"], "需重审")
+        self.assertIn("请核实工作台绑定", row["issues"])
+        self.assertFalse(row["ready"] or row["loginIssue"])
+
+    def test_primary_only_has_a_login_for_multiple_appointments(self):
+        self.send("identity", dict(id=self.ids[1], primary=self.ids[1]), "核实同一人兼任")
+        self.people([9], review="已复核")
+        self.approve(1, ["sales"])
+        self.link(1)
+        current = self.read()
+        self.assertEqual(current["personalAccounts"], {self.ids[1]: {"status": "待首次改密"}})
+        self.assertEqual(self.row(9, current)["status"], "暂不办理")
+        self.confirm(1, mode="revoke")
+        self.assertEqual(self.row(1)["status"], "需重审")
+        self.assertIn("权限已撤回", self.row(1)["issues"])
+
     def test_single_identity_for_concurrent_appointments(self):
         self.send("identity", dict(id=self.ids[1], primary=self.ids[1]), "已确认兼任")
         self.people([9], review="已复核")

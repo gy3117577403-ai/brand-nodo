@@ -1,5 +1,6 @@
-"""Local account preparation only. No account, session or business data writes."""
+"""Employee login checks and preparation. Never write accounts, sessions or business data."""
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 import sqlite3
 
@@ -11,10 +12,66 @@ from staff_directory import digest
 from workspace_common import need
 
 
+@dataclass(frozen=True)
+class LoginIndex:
+    names: set
+    links: dict
+
+
+def binding_rows(db):
+    """Use the caller's transaction. Never select credentials or change the connection's row factory."""
+    cursor = db.cursor()
+    cursor.row_factory = sqlite3.Row
+    # Older workspaces may have order-only bindings but no workbench enrolments.
+    enrolled = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='office_staff_workspaces'").fetchone()
+    workspace = ("office_staff_workspaces" if enrolled else
+                 "(SELECT NULL AS account_id, NULL AS employee_id, NULL AS role_key)")
+    return cursor.execute(f"""
+        SELECT b.account_id, b.employee_id, a.username, a.name, a.role, a.team, a.active, a.temporary,
+               w.employee_id AS workspace_employee, w.role_key, r.account_id IS NOT NULL AS reviewer,
+               m.account_id IS NOT NULL AS administrator
+        FROM office_staff_bindings b JOIN office_accounts a ON a.id=b.account_id
+        LEFT JOIN {workspace} w ON w.account_id=b.account_id
+        LEFT JOIN office_quote_reviewers r ON r.account_id=a.id
+        LEFT JOIN office_administrators m ON m.account_id=a.id""")
+
+
 def reserved(database):
-    # Include stopped and temporary logins. Never send the login directory to the client.
     with closing(sqlite3.connect(Path(database).resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        return {identity.normalize(row[0]) for row in db.execute("SELECT username FROM office_accounts")}
+        db.execute("BEGIN")
+        names = {identity.normalize(row[0]) for row in db.execute("SELECT username FROM office_accounts")}
+        return LoginIndex(names, {row["employee_id"]: row for row in binding_rows(db)})
+
+
+def matches_employee(state, account):
+    from organization import team_of
+    p = state["people"].get(account["employee_id"])
+    return bool(p and p["status"] == "在职" and p["review"] == "已复核"
+                and p["number"] and p["number"].casefold() == account["username"].casefold()
+                and account["team"] and account["team"] == team_of(state, p))
+
+
+def matches_role(state, account):
+    """Only a matched primary record can be eligible for a workbench."""
+    from staff_provision import OFFICE_ROLES, canonical_role
+    pid, key = account["employee_id"], account["role_key"]
+    person = state["people"][pid]
+    return (account["workspace_employee"] == pid and not account["administrator"]
+            and person["name"] == account["name"] and account["role"] == OFFICE_ROLES.get(key)
+            and bool(account["reviewer"]) == (key == "supervisor") and person["roles"] == [key]
+            and not state.get("roleLimits", {}).get(pid) and canonical_role(key, state["roles"].get(key)))
+
+
+def bound_status(state, account, issues):
+    if not account["active"]:
+        return "已停用"
+    if not account["role_key"]:
+        issues.append("请核实工作台绑定")
+    elif not matches_employee(state, account) or not matches_role(state, account):
+        issues.append("账号与任职或审批范围不一致")
+    if issues:
+        return "需重审"
+    return "待首次改密" if account["temporary"] else "已启用"
 
 
 def entry_for(role):
@@ -38,12 +95,15 @@ def classify(state, pid, profile, taken, options):
     concurrent = bool(p["extra"] or len(p["roles"]) > 1 or linked and any(
         state["people"][i]["status"] == "在职" for i in group["ids"] if i != pid))
     login = p["number"]
+    account = taken.links.get(pid)
     conflict = ""
     if not login:
         conflict = "缺正式工号"
     elif not accounts.LOGIN_NAME.fullmatch(login):
         conflict = "工号不符合登录格式"
-    elif identity.normalize(login) in taken:
+    elif account and login.casefold() != account["username"].casefold():
+        conflict = "工号与关联账号不一致"
+    elif not account and identity.normalize(login) in taken.names:
         conflict = "工号已被现有账号占用"
     # Keep the eligibility checks in sync with the underlying permission decision.
     issues = [s for s in profile["issues"] if s != "缺正式工号"]
@@ -74,9 +134,11 @@ def classify(state, pid, profile, taken, options):
         status = "具备开通条件"
     if not profile["approved"] and not secondary and p["status"] == "在职":
         issues.append({"需重审": "权限需重审", "已撤回": "权限已撤回"}.get(profile["status"], "权限未确认"))
+    if account:
+        status = bound_status(state, account, issues)
     ready = status == "具备开通条件"
     stamp = digest([pid, profile["stamp"], profile["status"], issues, entries, default, guarded, concurrent])
-    saved = state.get("accountDrafts", {}).get(pid)
+    saved = None if account else state.get("accountDrafts", {}).get(pid)
     prepared = bool(ready and saved and saved["stamp"] == stamp and saved["entry"] in entries)
     individual = bool(guarded or concurrent or len(entries) > 1)
     return dict(status=status, issues=issues, loginIssue=conflict, ready=ready, prepared=prepared,
@@ -141,7 +203,7 @@ def change(state, data, reason, catalog, taken):
         item = rows[pid]
         if mode == "withdraw":
             fields(row, {"id"})
-            need(pid in drafts and reason, "请核对已有准备记录并填写撤回原因。")
+            need(item["hasDraft"] and reason, "请核对已有准备记录并填写撤回原因。")
             previous = drafts.pop(pid)
             changes[pid] = [["账号准备", previous["login"] + " · " + previous["entry"], "已撤回"]]
             continue

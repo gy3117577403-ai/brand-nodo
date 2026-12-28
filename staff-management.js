@@ -58,7 +58,11 @@ window.NodoStaffManagement = function(host,hooks) {
   function attach(payload,nodes,staff,key) {
     data=payload; units=nodes; people=staff;
     for (const u of units) { u.key=data.units[u.id].id;u.full=u.path.map(x=>x.name).join(" / ")||u.name; }
-    for (const p of people) {p.key=data.people[p.id].id;p.profile=data.profiles[p.key];}
+    for (const p of people) {
+      p.key=data.people[p.id].id;p.profile=data.profiles[p.key];
+      p.account=data.personalAccounts[p.key];
+      p.accountStatus=p.account?.status||(p.profile.secondary?"随主档案维护":"未开通");
+    }
     jobs=values(data.jobs).sort((a,b)=>a.name.localeCompare(b.name,"zh-CN"));
     roles=values(data.roles);
     section=Object.hasOwn(sections,key)?key:"accounts";
@@ -130,7 +134,7 @@ window.NodoStaffManagement = function(host,hooks) {
       const item=payload.history[0];
       if(["unit","job","role","plan"].includes(item.kind))focusKey=item.ids[0];
       hooks.apply(payload);
-      notify((item.kind==="account"?item.title+"完成，个人账号仍未开通":item.title+"已保存")+
+      notify((item.kind==="account"?item.title+"完成":item.title+"已保存")+
         (item.affected?.length?"，"+item.affected.length+" 人权限需重审":"")+
         (item.expiredDrafts?.length?"，"+item.expiredDrafts.length+" 份账号准备已失效":""));
       if(after)after(item);
@@ -195,9 +199,9 @@ window.NodoStaffManagement = function(host,hooks) {
   }
   function access(p) {
     const selected=roles.filter(r=>r.active&&p.roles.includes(r.key));
-    return `<p class="mg-callout">${p.profile.approved?"岗位权限已确认。":"仅预览配置。"}个人账号未开通。预览账号独立使用。</p>
+    return `<p class="mg-callout">${p.profile.approved?"岗位权限已确认。":"仅预览配置。"}预览账号独立使用。</p>
       ${review.summary(p)}
-      ${facts([["办理组",p.group?p.group+(p.team?" · 个人指定":" · 部门继承"):"未配置"],["个人账号","未开通"]])}
+      ${facts([["办理组",p.group?p.group+(p.team?" · 个人指定":" · 部门继承"):"未配置"],["个人账号",p.accountStatus]])}
       ${selected.length?selected.map(r=>`<section class="mg-permissions"><h3>${e(r.name)}</h3><p>${e(entry(r))}　·　${e(r.scope)}</p>
       ${facts(Object.entries(r.rights).map(([m,ops])=>[m,["查看",...ops].join("、")]))}
       <p>敏感字段　${e(list(r.sensitive))}</p></section>`).join(""):empty("暂未分配业务角色")}`;
@@ -267,7 +271,7 @@ window.NodoStaffManagement = function(host,hooks) {
     const toChoice=(value,label)=>({value,label});
     accountEditor={ids,initial,draft:initial,dirty:false,create,focus,origin:document.activeElement,
       numbers:people.filter(x=>x!==p&&x.number).map(x=>x.number.normalize("NFKC").toLowerCase()),
-      loginIssue:p?.number?data.accountChecks[p.key]?.loginIssue:"",
+      accountStatus:p?.accountStatus,loginIssue:p?.number?data.accountChecks[p.key]?.loginIssue:"",
       confirmed:p?.profile.approved,staged:p&&data.accountChecks[p.key]?.prepared,
       departments:units.filter(u=>u.active||u===p?.dept).map(u=>toChoice(u.key,u.full)),
       jobs:jobs.filter(j=>j.active||p?.job===j.key||p?.extra.includes(j.key)).map(j=>toChoice(j.key,j.name)),
@@ -348,7 +352,7 @@ window.NodoStaffManagement = function(host,hooks) {
         if(Object.keys(next).length||Object.keys(limits).length)payload.limits=next;
       }
       save("assignRoles",payload,val(d,"reason"));
-    },{size:"wide mg-roles",hint:"保存为草案，个人登录未开通",submit:single?"保存角色":`替换 ${ids.length} 人的角色`});
+    },{size:"wide mg-roles",hint:"角色变更后需重新核验权限",submit:single?"保存角色":`替换 ${ids.length} 人的角色`});
     const picker=dlg.querySelector("[name=findRole]");
     const cards=[...dlg.querySelectorAll("[data-choose-role]")];
     picker.addEventListener("input",()=>{

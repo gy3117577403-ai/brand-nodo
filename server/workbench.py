@@ -3379,6 +3379,8 @@ class Handler(BaseHTTPRequestHandler):
         db = connect(self.server.db_path, principal=self.principal)
         db.preview_fulfillment = getattr(self.server, "preview_fulfillment", {})
         db.staff_database = self.server.db_path
+        if getattr(self, "workspace_policy", None):
+            db.staff_policy = self.workspace_policy
         return db
 
     @property
@@ -3387,7 +3389,7 @@ class Handler(BaseHTTPRequestHandler):
 
     @property
     def preview_account_switch(self):
-        if not getattr(self.server, "preview_account_switch", False):
+        if getattr(self, "bound_employee", None) or not getattr(self.server, "preview_account_switch", False):
             return False
         if self.office_origin != f"http://127.0.0.1:{self.server.server_port}" or not self.principal:
             return False
@@ -3480,6 +3482,7 @@ class Handler(BaseHTTPRequestHandler):
                     and self.headers.get_all("X-Forwarded-For") == [allowed])
 
     def serve_office(self, path):
+        self.bound_employee = self.workspace_policy = None
         reading = self.command in {"GET", "HEAD"}
         if reading and path in LOGIN_ASSETS:
             return False
@@ -3554,18 +3557,21 @@ class Handler(BaseHTTPRequestHandler):
                         account_profile.remember(db, new_token, self.headers, "修改密码")
                     self.redirect("/", accounts.cookie_header(new_token, secure=secure))
                 return True
-            employee = staff_business.binding(db, self.principal)
-            if employee is not None:
-                need(accounts.is_password_session(token) and self.principal.role != "admin",
-                     "请使用已核实的员工身份。", 403)
-                need(path in {account_profile.PATH, WORKSPACE + "/order-work"},
-                     "该入口未向个人账号开放。", 403)
-                self.bound_employee = employee
             if self.principal.temporary:
                 if reading and not path.startswith("/api/"):
                     self.redirect("/account/password")
                     return True
                 raise Problem(403, "请先修改初始密码。")
+            employee = staff_business.binding(db, self.principal)
+            if employee is not None:
+                need(accounts.is_password_session(token) and self.principal.role != "admin",
+                     "请使用已核实的员工身份。", 403)
+                self.bound_employee = employee
+            self.workspace_policy = staff_business.workspace_policy(
+                self.server.db_path, db, self.principal, employee, COMPANY)
+            if employee is not None and self.workspace_policy is None:
+                need(path in {account_profile.PATH, WORKSPACE + "/order-work"},
+                     "该入口未向个人账号开放。", 403)
         return False
 
     def serve_preview_accounts(self):
@@ -5041,6 +5047,9 @@ class Handler(BaseHTTPRequestHandler):
                         account["previewDraftSpace"] = self.server.db_path.parent.name
                     account["technicalSupervisor"] = self.principal.username in getattr(
                         self.server, "preview_fulfillment", {}).get("technicalDispatcher", ())
+                elif self.workspace_policy:
+                    account["technicalSupervisor"] = order_work.staff_technical_supervisor(
+                        self.workspace_policy, self.principal)
                 if sales_page and staff_directory.available(self):
                     token = accounts.read_token(self.headers.get("Cookie"))
                     account["staffDirectory"] = accounts.is_password_session(token)

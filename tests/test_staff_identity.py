@@ -203,7 +203,8 @@ class Bound(unittest.TestCase):
             people = {p.username:p for p in work.roster(self.db).values()}
             prepare_production(self.db, people)
         self.send_order(self.reviewer, self.payload(self.reviewer,"delegate",factory=self.engineer.id,
-                        inspector=self.reviewer.id, dispatcher=self.seller.id, start=work.today(), end=work.today()))
+                        inspector=self.reviewer.id, dispatcher=self.seller.id, start=work.today(), end=work.today(),
+                        materialReadyOn=work.today()))
         with self.db:
             accounts.change_password(self.db,self.engineer,"local-check",temporary=False,actor=self.engineer.id)
         _, origin = self.start_server()
@@ -255,10 +256,10 @@ class Bound(unittest.TestCase):
         self.assertNotIn("amount",body.decode())
         self.assertEqual(self.client.request("/api/workspace/staff-directory")[0],403)
         self.assertEqual(self.client.request("/api/workspace/preview-accounts")[0],403)
-        def post(action):
-            return self.client.request(path, data=self.payload(self.engineer,action), route="sales-workspace")[0]
+        def post(action, **fields):
+            return self.client.request(path, data=self.payload(self.engineer,action,**fields), route="sales-workspace")[0]
         self.assertEqual(post("inspect"),403)
-        self.assertEqual(post("receiveProduction"),200)
+        self.assertEqual(post("receiveProduction", materialVerified="yes"),200)
         self.confirm(5,"revoke")
         self.assertEqual(get()[0],403)
         self.assertEqual(post("step"),403)

@@ -15,7 +15,7 @@ type Draft = {
   portrait?: string; contact: string; status: string; manager: string; team: string; review: string; reason: string;
 };
 type Editor = {
-  numbers: string[]; loginIssue?:string;
+  numbers: string[]; loginIssue?:string; accountStatus?: string;
   ids: string[]; thumbnail: string; onRead:()=>Promise<string>; onPermissions:()=>void;
   create: boolean; initial: Draft; draft: Draft; focus: string; confirmed: boolean; staged: boolean;
   departments: Choice[]; jobs: Choice[]; managers: Choice[]; teams: string[];
@@ -161,7 +161,7 @@ function AccountEditor(props: Editor) {
           {discard ? <div className="staff-end"><span role="alert">有未保存的修改</span>
             <Button type="button" variant="secondary" onClick={() => setDiscard(false)}>继续编辑</Button>
             <Button type="button" variant="danger" onClick={leave}>放弃修改</Button></div> :
-            <div className="staff-end"><span><LockKeyhole size={14}/>个人登录未开通</span>
+            <div className="staff-end"><span><LockKeyhole size={14}/>个人登录{props.accountStatus || "未开通"}</span>
               <Button type="button" variant="secondary" disabled={pending} onClick={dismiss}>取消</Button>
               {stale ? <Button type="button" variant="danger" onClick={props.onReload}>放弃修改并刷新</Button> :
                 <Button type="submit" loading={pending} disabled={!props.create && !dirty}>{pending ? "保存中" : "保存"}</Button>}

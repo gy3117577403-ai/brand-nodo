@@ -325,7 +325,7 @@ def session(database, base, company, actor, command=None, *, summary=False):
     catalog = planning.catalog(database, company) if not summary else {}
     if inspect and command["action"] == "businessCheck":
         catalog["_database"] = database
-    taken = preparation.reserved(database) if not summary and (not inspect or command["action"] != "verify") else set()
+    taken = preparation.reserved(database) if not summary and (not inspect or command["action"] != "verify") else None
     if not changing and not path.exists():
         state = initial(base, key)
         if inspect:
@@ -403,5 +403,6 @@ def result(state, base, catalog, revision, history, can_undo, summary, taken):
                         rules=state.get("rules", {}), proposals=matching.candidates(state))
         response["entries"] = {rid: preparation.entry_for(role) for rid, role in response["proposals"].items()}
         response["accountChecks"] = preparation.summaries(state, response["profiles"], taken)
-        response["personalAccounts"] = {}  # No provisioned principals in the preparation phase.
+        response["personalAccounts"] = {pid: {"status": item["status"]}
+                                        for pid, item in response["accountChecks"].items() if pid in taken.links}
     return response

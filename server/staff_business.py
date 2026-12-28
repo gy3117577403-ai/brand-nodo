@@ -1,8 +1,7 @@
 """Policy boundary for office operations and record-by-record verification.
 
-The only live link is a server-owned account id -> employee id. This stage does
-not create links. No employee id, role list or claimed scope from a request can
-authorize work. Personnel simulations return decisions, never business values.
+Only operator-enrolled, approved employees can enter a full workspace. Task
+bindings alone do not grant it. A request cannot supply an identity or scope.
 """
 from contextlib import closing
 from dataclasses import replace
@@ -25,19 +24,41 @@ def binding(db, actor):
 
 def verified_links(db, state):
     """Only trusted current links supply a business record's department or crew."""
-    import organization
+    import staff_accounts
     links, units = {}, {}
-    for account, pid, username, team in db.execute("""
-            SELECT b.account_id,b.employee_id,a.username,a.team
-            FROM office_staff_bindings b JOIN office_accounts a ON a.id=b.account_id
-            WHERE a.active=1 AND a.temporary=0"""):
-        person = state["people"].get(pid)
-        if (person and person["status"] == "在职" and person["review"] == "已复核"
-                and person["number"] and person["number"].casefold() == username.casefold()
-                and team and team == organization.team_of(state, person)):
-            links[account] = pid
-            units[account] = (person["department"], access.crew_of(state, person))
+    identities = staff_identity.status(state)
+    for row in staff_accounts.binding_rows(db):
+        if not row["active"] or row["temporary"] or not staff_accounts.matches_employee(state, row):
+            continue
+        account, pid = row["account_id"], row["employee_id"]
+        if row["role_key"] and (not staff_accounts.matches_role(state, row)
+                                or not access.profile(state, pid, identities, [row["team"]])["approved"]):
+            continue
+        person = state["people"][pid]
+        links[account] = pid
+        units[account] = (person["department"], access.crew_of(state, person))
     return links, units
+
+
+def workspace_policy(database, db, actor, employee, company):
+    """Recheck the explicit enrolment and current approval on every office request."""
+    row = db.execute("SELECT employee_id FROM office_staff_workspaces WHERE account_id=?",
+                     (actor.id,)).fetchone()
+    if not row:
+        return None
+    need(employee and employee == row[0], "员工账号关联已变更，请联系管理员。", 403)
+    return read_policy(database, db, actor, employee, company)
+
+
+def workspace_people(db, people):
+    """Exclude task-only and suspended staff from the office messaging roster."""
+    bound = {row[0] for row in db.execute("SELECT account_id FROM office_staff_bindings")}
+    enrolled = {row[0] for row in db.execute("SELECT account_id FROM office_staff_workspaces")}
+    active = set()
+    if enrolled and getattr(db, "staff_database", None):
+        links, _ = verified_links(db, verified_state(db.staff_database))
+        active = enrolled.intersection(links)
+    return {k: p for k, p in people.items() if k in active or k not in bound | enrolled}
 
 
 def verified_state(database):

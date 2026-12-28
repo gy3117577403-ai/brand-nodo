@@ -108,11 +108,9 @@ def active(db, company, quote_id):
 
 
 def eligible_designers(db, row, actor):
-    people = {
-        person.id: person for person in order_work.roster(db).values()
-        if person.id != actor.id and person.role == "engineering" and person.team == row["team"]
-        and technical_permission(db, {**dict(row), "assignee": person.id}, person, "设计")
-    }
+    target = Resource(owner=row["owner"], team=row["team"], company=row["company"], project=row["quote_id"])
+    candidates = order_work.design_candidates(db, actor, order_work.roster(db).values(), target, costing=True)
+    people = {person.id: person for person in candidates}
     if actor.role == "admin":
         people[actor.id] = actor
     return people
@@ -161,8 +159,16 @@ def technical_permission(db, row, actor, action):
         return False
     if employee := staff_business.binding(db, actor):
         try:
-            policy = staff_business.read_policy(db.staff_database, db, actor, employee, row["company"])
-            department, crew = policy.units[actor.id]
+            policy = getattr(db, "staff_policy", None)
+            if not policy or policy.subject != actor.id or policy.company != row["company"]:
+                policy = staff_business.workspace_policy(db.staff_database, db, actor, employee, row["company"])
+            if not policy:
+                return False
+            # After dispatch the actual recipient determines the department.
+            unit = policy.units.get(row["assignee"] or actor.id)
+            if not unit:
+                return False
+            department, crew = unit
             target = Resource(row["owner"], department, row["team"], (row["assignee"],),
                               company=row["company"], crew=crew, project=row["quote_id"])
             return bool(policy.grants("技术交接", action, target))
