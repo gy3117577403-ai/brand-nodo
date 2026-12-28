@@ -187,7 +187,7 @@ function specifications(rule: CostRule, material: string, item?: PriceRecord) {
 
 // Only archived prices and valid, maintained overrides belong to the family list.
 export function specificationLabel(spec: string) {
-  return spec.replace(/^控制箱\s*·\s*(?=\S)/, "");
+  return spec.replace(/^控制箱\s*·\s*(?=\S)/, "").replace(/玻璃门(?=[宽高]\s*\d)/g, "");
 }
 
 export function modelPriceRows(items: PriceRecord[], library?: CostLibrary) {

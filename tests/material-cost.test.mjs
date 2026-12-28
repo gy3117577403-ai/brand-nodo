@@ -9,7 +9,9 @@ test("规格面价隐藏控制箱前缀，保留原档案和其他柜型", () =>
   const glass = { specification: "控制箱 · 玻璃门宽380 玻璃门高300 mm · SECC", salesPrice: "97.8851" };
   const shelf = { specification: "JP · JP791164 · SECC" };
   const [first, second] = modelPriceRows([glass, shelf]);
-  assert.equal(first.spec, "玻璃门宽380 玻璃门高300 mm · SECC");
+  assert.equal(first.spec, "宽380 高300 mm · SECC");
+  assert.equal(modelPriceRows([{specification:"控制柜 · 玻璃门宽600 玻璃门高1800 mm · SECC"}])[0].spec,
+    "控制柜 · 宽600 高1800 mm · SECC");
   assert.equal(first.sale, glass.salesPrice);
   assert.equal(first.p.specification, "控制箱 · 玻璃门宽380 玻璃门高300 mm · SECC");
   assert.equal(second.spec, shelf.specification);

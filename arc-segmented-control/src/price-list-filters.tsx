@@ -11,10 +11,11 @@ import { ModelAudit } from "./model-audit";
 import type { useMaterials } from "./material-management";
 import { progressOptions } from "./material-zone";
 import { type MaterialCatalog, type ModelKind, type PriceRecord } from "./price-library-api";
-import { costLabel, defaults, inGroup, specificationKey, normalize, otherScopes, targetName, type Layout, type Query } from "./price-list-data";
+import { costLabel, defaults, inGroup, normalize, otherScopes, targetName, type Layout, type Query } from "./price-list-data";
 
 export type Manager=ReturnType<typeof useMaterials>;
 type Props={
+  specificationKey:(p:PriceRecord)=>string;
   info:MaterialCatalog; kind:ModelKind; manager:Manager; manage:boolean;hidden:boolean;canMaintain:boolean;
   query:Query;update:(q:Partial<Query>)=>void;layout:Layout;arrange:(l:Partial<Layout>)=>void;
   list:boolean;showList:(on:boolean)=>void;rows:PriceRecord[];categories:string[];reset:()=>void;
@@ -39,7 +40,7 @@ export function CatalogTools({query,update,list,showList,manage,manager,tryCost}
   </div>;
 }
 
-export function Categories({categories,query,update,manager:m,manage,kind}:Props){
+export function Categories({categories,query,update,manager:m,manage,kind,specificationKey}:Props){
   const group=(key:string,label:string,icon:ReactNode)=>
     <button type="button" key={key} title={label} aria-pressed={key===query.category} onClick={()=>update({category:key})}>
       {icon}<span>{label}</span><small>{new Set(m.rows.filter(p=>inGroup(p,key)).map(specificationKey)).size}</small>
@@ -48,7 +49,7 @@ export function Categories({categories,query,update,manager:m,manage,kind}:Props
     {group("","全部物料",<Boxes/>)}
     {group(":pending","产品分类",<FolderSearch/>)}
     {group(":reference","参考模型",<Box/>)}
-    <hr/><div className="md-nav-label">用途分类
+    <hr/><div className="md-nav-label">产品分类
       {manage&&<Button type="button" size="sm" variant="ghost" aria-label="新增分类" title="新增分类"
         onClick={()=>m.edit("configure",undefined,{tab:"category",quick:"category",scope:kind})}><Plus size={15}/></Button>}
     </div>

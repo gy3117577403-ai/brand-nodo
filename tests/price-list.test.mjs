@@ -8,7 +8,7 @@ const hook = registerHooks({resolve(name,context,next) {
   const local = context.parentURL?.includes("/arc-segmented-control/src/") && /^\.\/[\w-]+$/.test(name);
   return next(local ? name+".ts" : name,context);
 }});
-const { specificationPrices, specificationGroups, catalogEntries, describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, listProgress, preferences, targetName } =
+const { specificationKeys, specificationPrices, specificationGroups, catalogEntries, describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, listProgress, preferences, targetName } =
   await import("../arc-segmented-control/src/price-list-data.ts");
 const { priceGroups } = await import("../arc-segmented-control/src/price-material-groups.ts");
 const { catalogProductSeries, experienceSeries } =
@@ -76,7 +76,7 @@ test("GD casters share a row across price and scope differences without merging 
   assert.deepEqual([...specificationGroups([pending]).values()],[[pending]]);
 });
 
-test("one self-made row retains all formulas, materials, targets and archive IDs",()=>{
+test("self-made rows keep formulas and targets together within each material",()=>{
   const top={id:"a",kind:"accessory",code:"JN-XL-50-141",name:"防雨顶",targets:["AE"],
     costRule:{rule:50,material:"SECC",cabinet:{宽度:200,深度:150}}};
   const wide={...top,id:"b",code:"JN-XL-50-147",salesPrice:"118.8187",
@@ -84,9 +84,24 @@ test("one self-made row retains all formulas, materials, targets and archive IDs
   const items=[top,wide,{...wide,id:"c",costRule:{...wide.costRule,rule:59}},
     {...wide,id:"d",targets:["JP"]},{...wide,id:"e",costRule:{...wide.costRule,material:"SUS304"}}];
   const groups=specificationGroups(items);
-  assert.deepEqual([...groups.values()],[items]);
-  assert.deepEqual([...specificationPrices(items).values()][0].map(p=>p.id).sort(),["a","b","c","d","e"]);
+  assert.deepEqual([...groups.values()],[items.slice(0,4),items.slice(4)]);
+  assert.deepEqual([...specificationPrices(items).values()][0].map(p=>p.id).sort(),["a","b","c","d"]);
   assert.equal([...specificationGroups([wide]).values()][0][0].salesPrice,"118.8187");
+});
+
+test("JP side panels split by material before filtering, with separate face prices",()=>{
+  const base={id:"drawing",kind:"accessory",code:"JN-ATT-001",name:"JP 控制柜侧板",specification:"JP"};
+  const steel={...base,id:"a",code:"JN-XL-02-002",material:"SECC",salesPrice:"524.5939"};
+  const inox={...base,id:"b",code:"JN-XL-02-002-304",costRule:{material:"SUS304"},salesPrice:"1000"};
+  const items=[base,steel,inox,{...steel,id:"c",code:"JN-XL-02-003"},
+    {...inox,id:"d",code:"JN-XL-02-003-304",costRule:undefined,material:"304 不锈钢"}];
+  const key=specificationKeys(items);
+  assert.equal(specificationGroups(items).size,3);
+  assert.equal(specificationGroups([base,steel],key).size,2);
+  assert.equal(specificationGroups([base,steel]).size,1);
+  const prices=specificationPrices(items,key);
+  assert.deepEqual(prices.get(key(steel)).map(p=>p.id),["a","c"]);
+  assert.deepEqual(prices.get(key(inox)).map(p=>p.id),["b","d"]);
 });
 
 test("size suffixes and spacing collapse only for the corresponding catalogue models",()=>{

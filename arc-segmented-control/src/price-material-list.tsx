@@ -15,7 +15,7 @@ import { PriceTable } from "./price-list-table";
 import { Rate, TrialAmount } from "./price-list-rate";
 import { MaterialCostTrial } from "./material-cost-trial";
 import { FacePriceManager } from "./face-price-manager";
-import { categoryOf, costLabel, catalogEntries, specificationGroups, specificationKey, parentDrawing, specificationPrices, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
+import { categoryOf, costLabel, catalogEntries, specificationGroups, specificationKeys, parentDrawing, specificationPrices, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
@@ -88,14 +88,15 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   }).map(r=>r.p);
   const manager=useMaterials(data,kind,JSON.stringify(query),[],candidates,true,(p,f)=>coversTrial(extra.get(p.id)??[],info,f));
   const trialText=(p:PriceRecord)=>manager.batch?"":trialLabel(extra.get(p.id)??[]);
+  const specificationKey=useMemo(()=>specificationKeys(catalog.map(row=>row.p)),[catalog]);
   const families=useMemo(()=>{
-    const members=specificationPrices(catalog.map(row=>row.p));
+    const members=specificationPrices(catalog.map(row=>row.p),specificationKey);
     return new Map([...members].map(([key,items])=>[key,modelPriceRows(items,library)]));
-  },[catalog,library]);
+  },[catalog,library,specificationKey]);
   const pricesFor=(item:PriceRecord)=>families.get(specificationKey(item));
   const [selectedSpecs,setSelectedSpecs]=useState<Record<string,string>>({});
   // Filter first so an exact code or size search selects that archive, even in a collapsed family.
-  const groups=specificationGroups(manager.rows.filter(p=>inGroup(p,query.category)));
+  const groups=specificationGroups(manager.rows.filter(p=>inGroup(p,query.category)),specificationKey);
   // Keep the family in place when switching from a priced variant to an unpriced one.
   const byId=new Map(catalog.map(row=>[row.id,row]));
   const entries=Array.from(groups,([key,items])=>{
@@ -213,7 +214,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     if(price&&!priceVisible)edit("");
   },[price,priceVisible]);
 
-  const controls={manager,info,manage,hidden,kind,rows,query,update,layout,arrange,reset,categories,firstCategories,
+  const controls={manager,specificationKey,info,manage,hidden,kind,rows,query,update,layout,arrange,reset,categories,firstCategories,
     tryCost:library?.rules.length&&library.materials.length?(origin:HTMLButtonElement)=>setTrial({mode:"cost",origin}):undefined,
     order:sort?"":byCode?"code":"priced",orderBy:(code:boolean)=>{resetTop();sortBy(undefined);setByCode(code);resetSort(n=>n+1);},
     canMaintain:!!data.canMaintain&&!hidden&&actionRows.some(editable),list,showList:(on:boolean)=>{resetTop();edit("");showList(on);}};

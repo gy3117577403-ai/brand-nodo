@@ -83,7 +83,7 @@ export function trialLabel(models:string[]){
 
 
 // Display families only. Each selected variant keeps its own ID, unit, scope and formula.
-export function specificationKey(p:PriceRecord){
+function specificationName(p:PriceRecord){
   if(p.kind!=="accessory"||p.supplySource||p.selectable===false||!p.name?.trim())return p.id;
   let name=normalize(p.name).replace(/\s+/g,"");
   if(p.code?.startsWith("FJ.AE.KZG."))name=name.replace(/^(ae箱深度扩展轨)\d+$/,"$1");
@@ -93,10 +93,32 @@ export function specificationKey(p:PriceRecord){
   return "family:"+name;
 }
 
+function materialKey(p:PriceRecord){
+  const label=p.costRule?.material?.trim()||p.material?.trim()||
+    p.specification?.split("·").map(s=>s.trim()).find(s=>/^(SECC|SUS\s*(?:304|316)L?|冷轧板|镀锌板|钢制|不锈钢|304\s*不锈钢|316\s*不锈钢)$/i.test(s));
+  return normalize(label||"").replace(/\s+/g,"").replace(/^(304|316)不锈钢$/,"sus$1");
+}
+
+// Resolve once before filtering. An unmarked drawing can share a sole material,
+// but a search must never assign it to one of several distinct materials.
+export function specificationKeys(items:PriceRecord[]){
+  const materials=new Map<string,Set<string>>();
+  const records=items.map(p=>{
+    const name=specificationName(p);
+    const material=materialKey(p);
+    if(!materials.has(name))materials.set(name,new Set());
+    if(material)materials.get(name)!.add(material);
+    return {id:p.id,name,material};
+  });
+  const keys=new Map(records.map(({id,name,material})=>
+    [id,materials.get(name)!.size>1?JSON.stringify([name,material]):name]));
+  return (p:PriceRecord)=>keys.get(p.id)??p.id;
+}
+
 export const parentDrawing=(p:PriceRecord)=>["JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"].includes(p.code);
 
-export function specificationPrices(items:PriceRecord[]){
-  const families=specificationGroups(items);
+export function specificationPrices(items:PriceRecord[],keyOf=specificationKeys(items)){
+  const families=specificationGroups(items,keyOf);
   for(const [key,members] of families){
     // A parent drawing with no independent sale is a selector entry only.
     const prices=members.filter(p=>!p.priceHidden&&(!parentDrawing(p)||validSale(p.salesPrice)||p.facePrices?.length));
@@ -106,10 +128,10 @@ export function specificationPrices(items:PriceRecord[]){
   return families;
 }
 
-export function specificationGroups(items:PriceRecord[]) {
+export function specificationGroups(items:PriceRecord[],keyOf=specificationKeys(items)) {
   const groups=new Map<string,PriceRecord[]>();
   for(const p of items){
-    const key=specificationKey(p);
+    const key=keyOf(p);
     const members=groups.get(key);
     if(members)members.push(p);
     else groups.set(key,[p]);
