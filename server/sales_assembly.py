@@ -1,6 +1,7 @@
 """Validate sales add-ons against the current technical assembly without creating a BOM job."""
 import json
 
+import ae_fixings
 import ae_sales
 import material_bom
 import material_catalog
@@ -120,6 +121,73 @@ def door_lock_groups(db, company, fields):
     return lock_groups(Assembly(db, company, fields).check([]))
 
 
+def fitting_rectangles(spec, fit):
+    """Reuse the placed copies from material_fittings.bind, excluding datum-only positions."""
+    if not fit or fit.get("datum"):
+        return
+    width = (spec["width"]-10)/2 if spec["model"] == "AE-202" else spec["width"]-5
+    for instance in fit["instances"]:
+        right = instance["face"] == "right"
+        x, y, w, h, _ = material_fittings.pose(fit["template"], fit["size"], instance, right, width,
+                                               spec["height"]-6, fit.get("upright", False))
+        yield right, instance["side"], x-w/2, y-h/2, x+w/2, y+h/2
+
+
+def option_conflicts(rows, *, inner_rule=None, lifting_rule=None, rectangles=None):
+    """Index known exclusions from the current matching pass, without fitting every pair."""
+    result = {row["id"]: set() for row in rows}
+    by_id = {r["id"]: r for r in rows}
+    kinds, groups, occupied = {}, {}, {}
+
+    def exclude(a, b):
+        if b in result and b != a:
+            result[a].add(b)
+            result[b].add(a)
+
+    for row in rows:
+        key = row["id"]
+        kind = ae_fixings.kind(row)
+        kinds.setdefault(kind, []).append(key)
+        if group := row.get("group"):
+            for other in groups.setdefault(group, []):
+                if row.get("exclusive") or other.get("exclusive"):
+                    exclude(key, other["id"])
+            groups[group].append(row)
+        edition = row.get("mountEdition", {})
+        for link in (edition.get("profile") or {}).get("links", ()):
+            target = by_id.get(link["id"])
+            if link["mode"] == "exclude" and target and target.get("modelVersion") == link["version"]:
+                exclude(key, link["id"])
+        if kind == "weld":
+            for target in (edition.get("parameters") or {}).get("excludes", ()):
+                exclude(key, target)
+        for face, side, x, y, right, top in (rectangles or {}).get(key, ()):
+            plane = occupied.setdefault((face, side), [])
+            for other, x0, y0, x1, y1 in plane:
+                if min(right, x1) > max(x, x0)+.001 and min(top, y1) > max(y, y0)+.001:
+                    exclude(key, other)
+            plane.append((key, x, y, right, top))
+
+    roofs = kinds.get("weld", []) + kinds.get("slope", [])
+    for variants in (roofs, kinds.get("wall", []), kinds.get("ring", [])):
+        for index, key in enumerate(variants):
+            for other in variants[:index]:
+                exclude(key, other)
+    for eye in kinds.get("ring", []):
+        for row in rows:
+            key = row["id"]
+            separate = (key in kinds.get("weld", ()) and
+                        row.get("mountEdition", {}).get("placement", {}).get("kind") == "panel")
+            if row["code"] in (lifting_rule or {}).get("exclude", ()) or key in roofs and not separate:
+                exclude(eye, key)
+    if (inner_rule or {}).get("excludeStay"):
+        for inner in kinds.get("innerDoor", ()):
+            for row in rows:
+                if row.get("assemblyRole") == "stay":
+                    exclude(inner, row["id"])
+    return {key: sorted(ids) for key, ids in result.items() if ids}
+
+
 class Assembly:
     """One request, one database snapshot, no persisted technical document."""
 
@@ -214,7 +282,7 @@ class Assembly:
         lock.update(lock_groups(sheet))
         return sales_lock_prices.freeze(self.db, self.company, lock) if freeze else lock
 
-    def lock_preview(self, sheet, selected, frozen):
+    def lock_options(self, sheet, selected):
         """Offer only choices that can actually be assembled with the current add-ons."""
         options = []
         initial = sales_door_lock.installed(sheet["baseline"])
@@ -231,6 +299,11 @@ class Assembly:
                 except Problem:
                     continue
             options.append(dict(value=value, label=label))
+        return options
+
+    def lock_preview(self, sheet, selected, frozen, *, options=None):
+        if options is None:
+            options = self.lock_options(sheet, selected)
         result = dict(value=self.door_lock, current=sales_door_lock.current(sheet), options=options)
         if self.door_lock != "stock":
             if frozen.get("value") != self.door_lock or frozen.get("deltaCents") is None:
@@ -267,7 +340,7 @@ class Assembly:
                     doorLock=lock, **snapshot,
                     standard=rows_for_display(sheet, {p["id"] for p in selected}))
 
-    def check(self, selected, *, lock_value=None, **engineering):
+    def check(self, selected, *, lock_value=None, rectangles=None, **engineering):
         """Test the entire installation, including implicit companions and exclusive groups."""
         if self.material_choice and ((not self.configuration and not self.base["rows"]) or self.base["warnings"]):
             details = " ".join(self.base["warnings"][:2])
@@ -318,23 +391,35 @@ class Assembly:
         if mounted:
             material_fittings.bind(self.db, self.company, dict(model=self.spec["model"], doorHinge=self.spec["hinge"]),
                                    self.spec, mounted)
-            need(all(r.get("state") == "placeable" for r in mounted), NO_MATCH)
+            for part in mounted:
+                need(part.get("state") == "placeable", part.get("note") or NO_MATCH)
+                if rectangles is not None:
+                    rectangles[part["id"]] = tuple(fitting_rectangles(self.spec, part.get("trialFit")))
         return sheet
 
-    def check_addition(self, selected, item, independent):
+    def check_addition(self, selected, item, independent, *, rectangles=None):
         # Test a single installation, even for a separately quoted piece. An
         # existing standalone line must remain compatible with this addition.
         proposed = [*selected, dict(item, perUnit=self.options[item["id"]].get("assemblyCount"))]
-        sheet = self.check(proposed)
+        sheet = self.check(proposed, rectangles=rectangles)
         if independent:
             check_independent(self, proposed, independent, sheet=sheet)
         return sheet
 
-    def choices(self, selected, independent=(), *, sheet=None):
+    def describe_choice(self, option):
+        item = self.options[option["id"]]
         show = quote_bom.prices_visible(self.db)
+        details = {k: item[k] for k in ("code", "name", "kind", "unit", "measure", "specification", "revision", "version")}
+        return dict(option, **details, hasSalesPrice=price_library.sales_price(item) is not None,
+                    hasBusinessPrice=item["price"] is not None and item["basis"] == "业务价",
+                    price=item["price"] if show else None, basis=item["basis"] if show else "")
+
+    def choices(self, selected, independent=(), *, sheet=None):
         chosen = {p["id"]: p for p in selected}
         separate = {p["id"] for p in independent}
-        configuration = (sheet or self.base).get("configuration", {})
+        sheet = sheet or self.check(selected)
+        configuration = sheet.get("configuration", {})
+        options, rows, rectangles = [], [], {}
         available = configuration.get("options")
         for key, item in self.options.items():
             if available is not None and available.get(key) is None:
@@ -343,21 +428,26 @@ class Assembly:
                 continue
             if key not in chosen:
                 try:
-                    candidate = self.check_addition(selected, item, independent)
+                    candidate = self.check_addition(selected, item, independent, rectangles=rectangles)
                 except Problem:
                     continue
-                count = next(r["perUnit"] for r in candidate["rows"] if r["id"] == key and not r["depth"])
             else:
-                count = chosen[key]["perUnit"]
-            fields = {k: item[k] for k in ("id", "code", "name", "kind", "unit", "measure",
-                                            "specification", "revision", "version")}
+                candidate = sheet
+            root = next(r for r in candidate["rows"] if r["id"] == key and not r["depth"])
+            rows.append(root)
+            count = root["perUnit"]
+            fields = dict(id=key)
             if parent := configuration.get("parentItemIds", {}).get(key):
                 fields["parentItemId"] = parent
-            yield dict(fields, perUnit=count, fixed=bool(self.configuration or item.get("assemblyCount") or key in self.following),
-                       standalone=key not in self.following and not parent,
-                       hasSalesPrice=price_library.sales_price(item) is not None,
-                       hasBusinessPrice=item["price"] is not None and item["basis"] == "业务价",
-                       price=item["price"] if show else None, basis=item["basis"] if show else "")
+            fields.update(perUnit=count, fixed=bool(self.configuration or item.get("assemblyCount") or key in self.following),
+                          standalone=key not in self.following and not parent)
+            options.append(fields)
+        conflicts = option_conflicts(rows, inner_rule=sheet.get("innerPostRule"),
+                                     lifting_rule=sheet.get("liftingRule"), rectangles=rectangles)
+        for option in options:
+            if option["id"] in conflicts:
+                option["conflicts"] = conflicts[option["id"]]
+            yield option
 
 
 def independent_parts(db, qid, cabinet_id):
@@ -392,22 +482,39 @@ def check_independent(assembly, attached, independent, *, sheet=None):
         assembly.check([*attached, dict(part, perUnit=item.get("assemblyCount"))])
 
 
-def independent_pick(db, company, qid, cabinet, raw):
+def independent_picks(db, company, qid, cabinet, raws):
+    """Price separate lines, then verify their combined technical fit on the source cabinet."""
     fields = cabinet["fields"]
     assembly = Assembly(db, company, fields)
-    picks = price_library.quote_picks(db, company, raw, {}, assembly_option=assembly.approved)
-    entries = parts(picks)
-    need(len(entries) == 1 and entries[0]["perUnit"] == 1, "请选择一个当前柜体已适配的独立附件。")
+    groups, entries = [], []
+    for raw in raws:
+        picks = price_library.quote_picks(db, company, raw, {}, assembly_option=assembly.approved)
+        rows = parts(picks)
+        need(len(rows) == 1 and rows[0]["perUnit"] == 1, "请选择一个当前柜体已适配的独立附件。")
+        assembly.require_sale(rows[0])
+        groups.append(picks)
+        entries.append(rows[0])
+    need(entries, "请选择独立附件。")
     existing = independent_parts(db, qid, cabinet["key"])
-    part = entries[0]
-    assembly.require_sale(part)
-    need(part["id"] not in assembly.following, NO_MATCH)
     attached = installation_picks(assembly, parts(fields.get("catalogParts", {})))
     mounted = assembly.check(attached)
-    need(part["id"] not in mounted.get("configuration", {}).get("parentItemIds", {}), NO_MATCH)
-    check_distinct({row["id"] for row in mounted["rows"]}, [*existing, part])
-    assembly.check_addition(attached, part, existing)
-    return picks
+    config = mounted.get("configuration", {})
+    check_distinct({row["id"] for row in mounted["rows"]}, [*existing, *entries])
+    proposed = list(attached)
+    for part in entries:
+        key = part["id"]
+        need(key not in assembly.following and key not in config.get("parentItemIds", {})
+             and ("options" not in config or config["options"].get(key) is not None), NO_MATCH)
+        proposed.append(dict(part, perUnit=assembly.options[key].get("assemblyCount")))
+    # Sales quantities are per order. Only this temporary simulation uses engineering quantities.
+    fitted = assembly.check(proposed)
+    if existing:
+        check_independent(assembly, proposed, existing, sheet=fitted)
+    return groups
+
+
+def independent_pick(db, company, qid, cabinet, raw):
+    return independent_picks(db, company, qid, cabinet, [raw])[0]
 
 
 def recheck_independent(assembly, independent):
@@ -641,7 +748,25 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
     return {k: [dict(p, assemblyScope=assembly.scope) for p in group] for k, group in picks.items()}
 
 
-def preview(db, company, fields, raw, prior, *, independent=()):
+def recover_selection(selected, sheet, installation, following):
+    """After a failed whole-group fit, install available parents before dependent picks."""
+    valid, invalid, pending = [], [], list(selected)
+    while pending:
+        available = sheet.get("configuration", {}).get("options")
+        # The next level is not visible until its parent is installed. Catalogue
+        # groups can put a manufactured child ahead of its purchased parent.
+        index = next((i for i, pick in enumerate(pending)
+                      if (pick["id"] in available if available is not None else pick["id"] not in following)), 0)
+        pick = pending.pop(index)
+        try:
+            sheet = installation([*valid, pick])
+            valid.append(pick)
+        except Problem as error:
+            invalid.append(dict(id=pick["id"], reason=error.message))
+    return sheet, valid, invalid
+
+
+def preview(db, company, fields, raw, prior, *, independent=(), option_cache=None):
     saved = prior.get("catalogParts", {})
     requested = _current_groups(db, company, {} if raw is None else raw, saved)
     entries = parts(requested)
@@ -681,19 +806,23 @@ def preview(db, company, fields, raw, prior, *, independent=()):
     try:
         sheet = installation(selected)
     except Problem:
-        # Only break down the selection when it no longer fits. Preserve unaffected picks.
-        valid = []
-        for pick in selected:
-            try:
-                sheet = installation(valid + [pick])
-                valid.append(pick)
-            except Problem as error:
-                invalid.append(dict(id=pick["id"], reason=error.message))
-    options = list(assembly.choices(valid, independent, sheet=sheet))
+        sheet, valid, rejected = recover_selection(selected, sheet, installation, assembly.following)
+        invalid.extend(rejected)
+    def match():
+        choices = assembly.choices(valid, independent, sheet=sheet)
+        shape = ("id", "fixed", "standalone", "perUnit", "parentItemId", "conflicts")
+        return dict(options=[{k: p[k] for k in shape if k in p} for p in choices],
+                    locks=assembly.lock_options(sheet, valid))
+
+    # Invalid drafts are never saved as successful matches. A cache hit skips
+    # speculative trial assemblies, never the actual installation check above.
+    matched = (option_cache.resolve(assembly, sheet, valid, independent, match)
+               if option_cache and not invalid else match())
+    options = [assembly.describe_choice(p) for p in matched["options"]]
     snapshot = configuration_snapshot(sheet)
     previous = prior.get("salesAssembly", {})
     frozen = (previous.get("doorLock", {}) if same_configuration(fields, prior) and
               previous.get("configuration") == snapshot.get("configuration") else {})
     return dict(ready=True, message="" if options else "当前配置暂无已适配的选配件",
-                doorLock=assembly.lock_preview(sheet, valid, frozen), **snapshot,
+                doorLock=assembly.lock_preview(sheet, valid, frozen, options=matched["locks"]), **snapshot,
                 standard=rows_for_display(sheet, {p["id"] for p in valid}), options=options, invalid=invalid)

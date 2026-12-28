@@ -480,23 +480,59 @@ async function run() {
       const initial = preview();
       await input("depth").fill("600");
       const installed = await initial;
-      assert.deepEqual((await installed.json()).options.map(part => part.name).sort(), ["A4 资料盒", "AE 箱铰链管", "吊环"]);
+      const catalogue = (await installed.json()).options;
+      assert.deepEqual(catalogue.map(part => part.name).sort(), ["A4 资料盒", "AE 箱铰链管", "吊环"]);
+      const boxCode = "JN-ATT-011";
+      const ringCode = "30315000020";
+      const twoCodes = [boxCode, ringCode].sort();
+      const options = popup => popup.locator(".assembly-options .assembly-choose");
+      const search = popup => popup.getByRole("searchbox", { name: "查找附件" });
+      async function pick(popup, code) {
+        await search(popup).fill(code);
+        await options(popup).filter({ hasText: code }).click();
+      }
+      const matching = [];
+      const batches = [];
+      page.on("request", request => {
+        if (request.url() === line + "/assembly-preview") matching.push(request);
+        if (request.url() === quote + "/lines" && request.method() === "POST") batches.push(request);
+      });
       await verify(installed, 4, 54.60);
       await shot("supplied-standards", assembly);
-      for (const name of ["添加附件", "添加独立附件"]) {
+      let remembered;
+      for (const [index, name] of ["添加附件", "添加附件", "添加独立附件"].entries()) {
+        const before = matching.length;
         await openPicker(name);
         const popup = dialog(name);
-        await popup.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
+        const expanded = popup.locator('button[aria-expanded="true"] [data-category]');
+        if (index === 0) {
+          const collapsed = popup.locator('button[aria-expanded="false"]:has([data-category])').first();
+          await collapsed.click();
+          remembered = await expanded.getAttribute("data-category");
+        } else if (index === 1) {
+          assert.equal(await expanded.getAttribute("data-category"), remembered);
+          assert.equal(await popup.locator(".assembly-pick-quantity").count(), 0);
+        }
+        await search(popup).fill(boxCode);
         await popup.locator(".assembly-options").getByText(/A4 资料盒/).first().waitFor();
-        const search = popup.getByRole("searchbox", { name: "查找附件" });
-        await search.fill("吊环");
+        await search(popup).fill("吊环");
         await popup.locator(".assembly-options").getByText(/吊环/).first().waitFor();
         for (const value of ["MS821", "吊环加强板", "配套锁杆"]) {
-          await search.fill(value);
+          await search(popup).fill(value);
           await popup.getByText("没有匹配的附件。").waitFor();
+        }
+        if (index === 0) {
+          await pick(popup, boxCode);
+          await pick(popup, ringCode);
+          await button(popup, "清空").click();
+          assert.equal(await popup.locator(".assembly-pick-quantity").count(), 0);
+          assert(await button(popup, "加入选配").isDisabled());
+          await pick(popup, boxCode);
         }
         await button(popup, "取消").click();
         await popup.waitFor({ state: "hidden" });
+        if (index === 1) assert.equal(matching.length, before, "Reopening unchanged options may check version only");
+        assert.equal(await optional.count(), 0, "Cancelled selections never enter the cabinet");
       }
       for (const [label, size, amount] of [["MS813 小方锁", 2, 43], ["本柜不装锁", 1, 20], ["恢复随规格", 4, 54.60]]) {
         await trigger.click();
@@ -508,35 +544,67 @@ async function run() {
       }
       assert.deepEqual((await read())[0], blank);
       await openPicker("添加附件");
-      const pick = async (popup, text) => {
-        await popup.getByRole("searchbox", { name: "查找附件" }).fill(text);
-        await popup.locator(".assembly-options button[aria-pressed]").first().click();
-      };
-      await pick(picker, "吊环");
+      await pick(picker, ringCode);
+      await pick(picker, boxCode);
+      const onlySelected = button(picker, "只看已选");
+      await onlySelected.click();
+      await picker.getByText("已选 2 项", { exact: true }).waitFor();
+      await shot("multi-picked", picker);
+      assert.equal(await options(picker).count(), 2);
+      assert.equal(await picker.locator('.assembly-choose[aria-pressed="true"]').count(), 2);
+      await options(picker).filter({ hasText: boxCode }).click();
+      assert.equal(await options(picker).count(), 1);
+      assert.match(await options(picker).innerText(), /吊环/);
+      await onlySelected.click();
+      await pick(picker, boxCode);
+      const beforeBatch = matching.length;
       await button(picker, "加入选配").click();
       const plate = optional.getByRole("list", { name: "吊环配件" }).getByText("吊环加强板", { exact: true });
       await plate.waitFor();
-      await Promise.all([
-        page.waitForResponse(r => r.url() === line && r.request().method() === "PUT"),
-        button(page, "暂存").click(),
-      ]);
-      const attached = await read();
-      assert.equal(attached.length, 1);
-      assert.deepEqual(parts(attached[0]).map(p => [p.code, p.perUnit]), [["30315000020", 4]]);
+      assert.equal(matching.length - beforeBatch, 1, "One fit check for the complete selection");
+      const posted = matching[beforeBatch].postDataJSON().fields.catalogParts;
+      assert.deepEqual(Object.values(posted).flat().map(p => p.code).sort(), twoCodes);
+      const attached = await saved();
+      assert.deepEqual(parts(attached).map(p => p.code).sort(), twoCodes);
+      assert.equal(parts(attached).find(p => p.code === ringCode).perUnit, 4);
       await page.reload();
       await plate.waitFor();
+      // Free these two actual, compatible items for a separate batch on the same cabinet.
+      for (const code of twoCodes) {
+        await button(optional, "移除" + catalogue.find(item => item.code === code).name).click();
+      }
+      await optional.waitFor({ state: "hidden" });
+      await plate.waitFor({ state: "hidden" });
+      assert.deepEqual(parts(await saved()), []);
       await openPicker("添加独立附件");
       const loose = dialog("添加独立附件");
-      await pick(loose, "JN-ATT-011");
+      await pick(loose, boxCode);
       await loose.getByRole("textbox", { name: /独立数量/ }).fill("3");
+      await pick(loose, ringCode);
+      const basket = loose.locator(".assembly-pick-quantity");
+      await basket.filter({ hasText: "吊环" }).getByRole("textbox").fill("7");
+      await button(loose, "只看已选").click();
+      assert.equal(await options(loose).count(), 2);
+      assert.equal(await basket.filter({ hasText: "A4" }).getByRole("textbox").inputValue(), "3");
+      assert.equal(await basket.filter({ hasText: "吊环" }).getByRole("textbox").inputValue(), "7");
       await button(loose, "添加独立附件").click();
       await loose.waitFor({ state: "hidden" });
+      assert.equal(batches.length, 1, "One write for both standalone accessories");
+      const submitted = batches[0].postDataJSON();
+      assert.equal(submitted.cabinetSource.key, attached.key);
+      assert.equal(submitted.products.length, 2);
+      assert.equal(new Set(submitted.products.map(item => item.key)).size, 2);
+      for (const product of submitted.products) checkParts(product.selectionFields.catalogParts);
       const inserted = await read();
-      assert.equal(inserted.length, 2);
-      assert.deepEqual(parts(inserted[0]), parts(attached[0]));
-      assert.equal(inserted[1].fields.accessorySource, inserted[0].key);
-      assert.equal(inserted[1].fields.quantity, "3");
-      assert.equal(parts(inserted[1])[0].code, "JN-ATT-011");
+      assert.equal(inserted.length, 3);
+      assert.deepEqual(parts(inserted.find(item => item.key === attached.key)), []);
+      const extras = inserted.filter(item => item.fields.accessorySource === attached.key);
+      assert.equal(extras.length, 2);
+      assert.deepEqual(extras.map(item => {
+        const [part] = parts(item);
+        assert.equal(parts(item).length, 1);
+        return [part.code, item.fields.quantity, part.perUnit];
+      }).sort(), [[boxCode, "3", 1], [ringCode, "7", 1]].sort());
       assert.deepEqual(errors, []);
       console.log("AE 1000×1800×600: panel matches all installed standards, each charged once as supplies, lock links restored.");
       return;
@@ -1274,7 +1342,9 @@ async function run() {
     await shot("standalone", standalone);
     const submitted = page.waitForRequest(r => r.url() === quote + "/lines" && r.method() === "POST");
     await addSeparate.click();
-    checkParts((await submitted).postDataJSON().selectionFields.catalogParts);
+    const singleBatch = (await submitted).postDataJSON().products;
+    assert.equal(singleBatch.length, 1);
+    checkParts(singleBatch[0].selectionFields.catalogParts);
     await standalone.waitFor({ state: "hidden" });
     const lines = await read();
     assert.equal(lines.length, 2);

@@ -1,4 +1,5 @@
 """The sales picker and the append endpoint share the current cabinet's technical match."""
+import json
 import uuid
 
 from selection_fixture import KEYS, QUOTE, wb
@@ -31,6 +32,13 @@ class IndependentAssemblyFixture(SalesSelectionFixture):
         with self.db:
             return wb.append_product(self.db, QUOTE, data)["lines"]
 
+    def batch(self, *codes):
+        requests = [self.request(code) for code in codes]
+        source = dict(requests[0]["cabinetSource"], fields=self.fields)
+        for row in requests:
+            del row["cabinetSource"]
+        return dict(cabinetSource=source, products=requests)
+
     def actions(self, action, key):
         current = wb.documents(self.db, QUOTE)["lines"]
         with self.db:
@@ -39,6 +47,22 @@ class IndependentAssemblyFixture(SalesSelectionFixture):
 
 
 class IndependentAssemblyTests(IndependentAssemblyFixture):
+    def test_batch_rejects_duplicate_unmatched_mixed_and_oversized_without_touching_source(self):
+        before = self.line()
+        mixed = self.batch(BOX)
+        mixed["products"][0]["cabinetSource"] = dict(key=str(uuid.uuid4()), revision=0)
+        too_many = self.batch(BOX)
+        too_many["products"][0]["quantity"] = "10001"
+        duplicate = self.batch(BOX)
+        duplicate["products"] *= 2
+        oversized = self.batch(BOX)
+        oversized["products"] *= 1000
+        for data in (mixed, duplicate, oversized, too_many, self.batch(BOX, BOX), self.batch(BOX, UNMATCHED)):
+            with self.db:
+                with self.assertRaises(Problem):
+                    wb.append_product(self.db, QUOTE, data)
+                self.assertEqual(wb.documents(self.db, QUOTE)["lines"], [before])
+
     def test_reject_unmatched_manual_standard_and_forged_rows_without_losing_draft(self):
         with self.db:
             cabinet = self.save(self.fields, "draft")
@@ -200,8 +224,7 @@ class TechnicalMatchTests(IndependentAssemblyFixture):
             fields = dict(self.fields, model="AE_SINGLE", frontDoor=door)
             self.assertEqual([r["id"] for r in self.preview(fields)["options"]], expected)
 
-    def test_standalone_fit_also_limits_the_next_cabinet_and_standalone_pick(self):
-        # These matched boxes fit the same door separately but intersect on that door together.
+    def second_box(self, left=False):
         key = "accessory-rate-9110"
         with self.db:
             self.db.execute("""INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision)
@@ -209,9 +232,50 @@ class TechnicalMatchTests(IndependentAssemblyFixture):
                        '$.asset','fixture-a3'),price,basis,note,revision
                 FROM price_catalog WHERE company=? AND id=?""", (key, wb.COMPANY, BOX))
             self.db.execute("INSERT INTO material_assignments VALUES(?,?,NULL,?,1)", (wb.COMPANY, key, '["AE-202"]'))
+            if left:
+                meta = self.db.execute("SELECT metadata FROM price_catalog WHERE id=?", (key,)).fetchone()[0]
+                fit = wb.material_catalog.fittings.defaults(json.loads(meta))
+                fit["rules"]["AE-202"]["face"] = "left"
+                fit["revision"] = 1
+                self.db.execute("INSERT INTO material_fitting_rules VALUES(?,?,?,?,?,?,?)",
+                                (wb.COMPANY, key, 1, 1, "test", wb.now(), wb.encoded(fit)))
             review_part(self.db, wb.COMPANY, key)
             match_part(self.db, wb.COMPANY, key)
         self.assertEqual({p["id"] for p in self.preview(self.fields)["options"]}, {BOX, key})
+        return key
+
+    def test_batch_both_doors_commits_once_and_replays_only_identical_request(self):
+        key = self.second_box(left=True)
+        data = self.batch(BOX, key)
+        second = data["products"][1]
+        second["quantity"] = "4"
+        before = self.line()
+        second["unit"] = "米"
+        with self.db:
+            with self.assertRaises(Problem):
+                wb.append_product(self.db, QUOTE, data)
+            self.assertEqual(wb.documents(self.db, QUOTE)["lines"], [before])
+        second["unit"] = "件"
+        rows = self.add(data)
+        self.assertEqual(rows[0]["revision"], before["revision"] + 1)
+        self.assertEqual([row["fields"]["quantity"] for row in rows[1:]], ["3", "4"])
+        self.assertEqual([row["fields"]["accessorySource"] for row in rows[1:]], [KEYS[0]] * 2)
+        self.assertEqual([row["key"] for row in rows[1:]], [row["key"] for row in data["products"]])
+        self.assertEqual(self.add(data), rows)
+        with self.assertRaises(Problem):
+            self.add(dict(data, products=[second]))
+        second["quantity"] = "6"
+        with self.assertRaises(Problem):
+            self.add(data)
+        self.assertEqual(wb.documents(self.db, QUOTE)["lines"], rows)
+
+    def test_standalone_fit_also_limits_the_next_cabinet_and_standalone_pick(self):
+        # These matched boxes fit the same door separately but intersect on that door together.
+        key = self.second_box()
+        before = self.line()
+        with self.assertRaises(Problem):
+            self.add(self.batch(BOX, key))
+        self.assertEqual(self.line(), before)
         rows = self.add(self.request(draft=self.fields))
         self.assertFalse(self.preview(self.fields)["options"])
         conflict = dict(self.fields, catalogParts={"accessory": [dict(self.pick, id=key)]})

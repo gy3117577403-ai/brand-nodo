@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sqlite3
+from threading import Lock
 import time
 
 import sales_measure_cache
@@ -96,6 +97,43 @@ class Store:
         except (sqlite3.Error, OSError):
             # Failure of a rebuildable cache must not damage the real quote or block a preview.
             return
+
+
+_match_locks = tuple(Lock() for _ in range(32))
+
+
+class AssemblyMatches:
+    """Keep only fitted IDs, constraints and quantities in the per-office derived store.
+
+    Each preview still validates the actual installation and reads current commercial
+    records. No order quantity, model URL, access grant or quoted price is reused.
+    """
+    def __init__(self, path, company, quote, line, fitting):
+        self.store = Store(path, None)
+        self.scope = ["assembly-options", 1, company, quote, line, fitting]
+
+    def resolve(self, assembly, sheet, selected, independent, compute):
+        def items(rows):
+            return sorted((p["id"], p.get("version"), p.get("perUnit")) for p in rows)
+
+        stock = {k: {v: part.get(v) for v in ("category", "grade", "thickness")}
+                 for k, part in (assembly.sheet_stock or {}).items() if isinstance(part, dict)}
+        installed = [(p["id"], p["perUnit"], p.get("ruleVersion"), p.get("modelVersion"))
+                     for p in sheet["rows"]]
+        key = digest([self.scope, assembly.spec, assembly.door_lock, stock, installed, items(selected),
+                      items(independent), sorted(assembly.options)])
+        # Coalesce a reload racing the original request, including a client which
+        # went away while the server was still matching its last few candidates.
+        with _match_locks[int(key[:2], 16) % len(_match_locks)]:
+            record = self.store.read([key]).get(key)
+            if (isinstance(record, dict) and isinstance(record.get("options"), list) and
+                    isinstance(record.get("locks"), list) and all(
+                        isinstance(p, dict) and p.get("id") in assembly.options and "perUnit" in p
+                        for p in record["options"])):
+                return record
+            result = compute()
+            self.store.write({key: result})
+            return result
 
 
 class Book:

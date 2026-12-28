@@ -2,9 +2,11 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from uuid import uuid4
 
 from selection_fixture import KEYS, QUOTE, fixture, wb
-from sales_engineering_fixture import match_ae_supplies
+from sales_engineering_fixture import match_ae_supplies, match_part
 from test_sales_material import sample
 import sales_assembly
 import standard_library as library
@@ -45,6 +47,89 @@ class ConfiguredSales(unittest.TestCase):
         result = wb.preview_assembly(self.db, QUOTE, KEYS[0], dict(revision=self.line["revision"], fields=sample(**changes)))
         self.assertTrue(result["ready"], result["message"])
         return result
+
+    def test_persistent_match_cache_is_scoped_and_separate_from_current_prices(self):
+        self.release(0)
+        path = Path(self.db.execute("PRAGMA database_list").fetchone()[2])
+        # A different quote deliberately reuses the same local line keys.
+        other = str(uuid4())
+        header, files = fixture()
+        wb.register(self.db, dict(header, id=other), files)
+
+        def read(count, *, quote=QUOTE, line=KEYS[0], **changes):
+            data = dict(revision=self.line["revision"], fields=sample(**changes))
+            value = wb.preview_assembly(self.db, quote, line, data, cache_path=path)
+            self.assertTrue(value["ready"], value["message"])
+            self.assertEqual(spy.call_count, count, (quote, line, changes))
+            return value
+
+        key = "auxiliary-rate-6"
+        with patch.object(sales_assembly.Assembly, "choices", autospec=True, side_effect=sales_assembly.Assembly.choices) as spy:
+            first = read(1)
+            eye = next(p for p in first["options"] if p["id"] == key)
+            self.assertTrue(Path(str(path) + ".sales-estimates").is_file())
+            read(1)
+            read(2, line=KEYS[1])
+            read(3, quote=other)
+            read(3)
+            changed = read(3, finish="平光", color="RAL7035", quantity="3")
+            self.assertEqual(changed["processes"][0]["total"], round(first["processes"][0]["perUnit"] * 3, 6))
+            self.db.execute("UPDATE price_catalog SET price='19.25',revision=revision+1 WHERE company=? AND id=?",
+                            (wb.COMPANY, key))
+            updated = read(3)
+            self.assertNotEqual(updated["matchVersion"], first["matchVersion"])
+            current = next(p for p in updated["options"] if p["id"] == key)
+            self.assertEqual(current["revision"], eye["revision"] + 1)
+            read(4, depth="500")
+            read(4)
+            self.nodes["lock"]["replaceable"] = False
+            self.release(1, publish=False)
+            read(4)
+            self.release(2)
+            self.assertEqual(read(5)["configuration"]["revision"], 3)
+            match_part(self.db, wb.COMPANY, key, "AE-101:left", matched=False)
+            self.assertNotIn(key, {p["id"] for p in read(6)["options"]})
+
+    def test_batch_reuses_cabinet_and_blocks_duplicate_sales(self):
+        self.release(0)
+        eye = next(item for item in self.preview()["options"] if item["code"] == "30315000020")
+        loose = {"auxiliary": [dict(id=eye["id"], revision=eye["revision"], perUnit=1)]}
+        args = self.db, wb.COMPANY, QUOTE, dict(self.line, fields=sample())
+        group, = sales_assembly.independent_picks(*args, [loose])
+        self.assertEqual(sales_assembly.parts(group)[0]["perUnit"], 1)
+        with self.assertRaises(Problem) as duplicate:
+            sales_assembly.independent_picks(*args, [loose, loose])
+        self.assertIn("已独立报价", duplicate.exception.message)
+
+    def test_preview_conflicts_use_actual_release_and_mount_plane(self):
+        fixing = sales_assembly.ae_fixings
+        rows = [dict(id=kind, code=code, modelCode=code, modelVersion=1)
+                for kind, code in fixing.ae_outfit.CODES.items() if kind in ("weld", "slope")]
+        rows.append(dict(id="ring", code=fixing.RING, modelCode="AE-PUR-" + fixing.RING, modelVersion=1))
+        rows.extend(dict(id=key, code=key, modelVersion=1) for key in ("a", "b", "c", "d"))
+        rows[-1]["mountEdition"] = dict(profile=dict(links=[dict(id="a", mode="exclude", version=1),
+                                                           dict(id="b", mode="exclude", version=2)]))
+        bounds = {key: [(False, side, 0, 0, 10, 15)]
+                  for key, side in (("a", "inside"), ("b", "inside"), ("c", "outside"))}
+        conflicts = sales_assembly.option_conflicts(rows, rectangles=bounds)
+        self.assertEqual(conflicts, dict(ring=["slope", "weld"], weld=["ring", "slope"], slope=["ring", "weld"],
+                                         a=["b", "d"], b=["a"], d=["a"]))
+
+    def test_recover_nested_picks_across_catalogue_groups(self):
+        def fit(chosen):
+            allowed = {"parent": 1, "bad": 1}
+            for pick in chosen:
+                if pick["id"] == "bad":
+                    raise Problem(409, "装配位置重叠")
+                if pick["id"] not in allowed:
+                    raise Problem(409, "请先选主件")
+                allowed.update({"parent": {"child": 1}, "child": {"leaf": 1}}.get(pick["id"], {}))
+            return {"configuration": {"options": allowed}}
+
+        picks = [dict(id=key) for key in ("leaf", "bad", "child", "parent")]
+        _, valid, invalid = sales_assembly.recover_selection(picks, fit([]), fit, set())
+        self.assertEqual([item["id"] for item in valid], ["parent", "child", "leaf"])
+        self.assertEqual(invalid, [dict(id="bad", reason="装配位置重叠")])
 
     def test_one_rule_and_two_drawings_per_kit(self):
         kits = {r["id"]: r for r in self.catalog if r["kind"] == "kit"}

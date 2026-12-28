@@ -315,6 +315,7 @@ def documents(db, qid):
             "receipt": row["receipt"],
             "files": files.get(row["id"], []),
         }
+        line.pop("accessoryBatch", None)
         if not has_official_version and not any(file.get("importPath") for file in line["files"]):
             line["name"] = display_product_name(line["name"])
         if ("quoteRemark" not in fields and row["status"] in ("draft", "missing")
@@ -1815,7 +1816,7 @@ def line_seed(row, number):
     return seed
 
 
-def insert_draft_line(db, qid, key, seed, configuration=None, *, cabinet=None):
+def insert_draft_line(db, qid, key, seed, configuration=None, *, cabinet=None, verified_parts=None):
     created = now()
     seed = {**seed, "createdAt": created}
     fields = initial_fields(seed) if configuration is None else checked_fields(configuration, set(), False)
@@ -1827,7 +1828,7 @@ def insert_draft_line(db, qid, key, seed, configuration=None, *, cabinet=None):
              "请填写有效的附件数量和单位。")
         if cabinet and sales_ae(cabinet["fields"]):
             fields["accessorySource"] = cabinet["key"]
-            fields["catalogParts"] = sales_assembly.independent_pick(
+            fields["catalogParts"] = verified_parts if verified_parts is not None else sales_assembly.independent_pick(
                 db, COMPANY, qid, cabinet, configuration.get("catalogParts"))
         fields = standalone_accessory_selection(db, {"fields": fields}, fields, configuration)
     elif configuration and ("catalogParts" in configuration or fields["extras"] or "doorLock" in fields):
@@ -2085,7 +2086,74 @@ def append_accessory(data):
     return True
 
 
+def accessory_cabinet(db, qid, source, *, batch=False):
+    need(isinstance(source, dict), "请在产品栏点击「＋」，选择「新增独立附件」。")
+    cabinet_id = uid(source.get("key"))
+    doc = documents(db, qid)
+    if batch:
+        need(not doc["hasOfficialVersion"], "此报价已有正式版本。", 409)
+        require_review_editable(doc.get("review"))
+        need(all(not line["receipt"] and (line["status"] != "submitted" or doc.get("review"))
+                 for line in doc["lines"]), "已交核算，不能更改产品列表。", 409)
+    cabinet = next((line for line in doc["lines"] if line["key"] == cabinet_id), None)
+    need(cabinet and type(source.get("revision")) is int and source["revision"] == cabinet["revision"],
+         "柜体明细已变化，请重新载入。", 409)
+    if "fields" in source or cabinet["fields"].get("kind") != "cabinet":
+        draft = source.get("fields")
+        need(isinstance(draft, dict) and draft.get("kind") == "cabinet",
+             "请先选择柜体系列，再添加单独报价的附件。", 409)
+        saved = save_line(db, qid, cabinet_id, {"fields": draft, "revision": source["revision"], "status": "draft"})
+        cabinet = next(line for line in saved["lines"] if line["key"] == cabinet_id)
+    return cabinet
+
+
+def append_accessories(db, qid, data):
+    """Save one cabinet draft and all its independently priced lines as a single operation."""
+    products = data["products"]
+    need(set(data) == {"products", "cabinetSource"} and isinstance(products, list) and 0 < len(products) < 1000,
+         "请从同一柜体选择要新增的独立附件。")
+    keys = []
+    for product in products:
+        need(isinstance(product, dict) and "cabinetSource" not in product and append_accessory(product),
+             "一次只能新增同一柜体的独立附件。")
+        keys.append(uid(product.get("key")))
+    need(len(set(keys)) == len(keys), "同批独立附件行标识重复。", 409)
+    # Require the complete original request on retry. The cabinet revision can already have advanced.
+    digest = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    existing = db.execute("SELECT json_extract(seed,'$.accessoryBatch') FROM lines WHERE quote_id=? "
+                          "AND id IN (SELECT value FROM json_each(?))", (qid, encoded(keys))).fetchall()
+    if existing:
+        need(len(existing) == len(keys) and all(row[0] == digest for row in existing),
+             "独立附件已保存或发生变化，请刷新报价后核对。", 409)
+        return documents(db, qid)
+    count, last = db.execute("SELECT COUNT(*),COALESCE(MAX(ordinal),0) FROM lines WHERE quote_id=?", (qid,)).fetchone()
+    need(count + len(products) <= 1000, "本报价最多支持 1000 项产品。")
+    seeds = [line_seed(product, last+i) for i, product in enumerate(products, 1)]
+    need(all(re.fullmatch(r"[0-9]+", seed["quantity"]) and float(seed["quantity"]) <= 10000 for seed in seeds),
+         "独立附件数量应为 1–10000 的整数。")
+    db.execute("SAVEPOINT independent_products")
+    try:
+        cabinet = accessory_cabinet(db, qid, data["cabinetSource"], batch=True)
+        need(sales_ae(cabinet["fields"]), "请先选择有适配件的 AE 柜体。", 409)
+        configurations = [product["selectionFields"] for product in products]
+        verified = sales_assembly.independent_picks(db, COMPANY, qid, cabinet,
+                                                    [row.get("catalogParts") for row in configurations])
+        for key, seed, row, parts in zip(keys, seeds, configurations, verified, strict=True):
+            fields = dict(row, quantity=seed["quantity"], unit=seed["unit"])
+            insert_draft_line(db, qid, key, dict(seed, accessoryBatch=digest), fields,
+                              cabinet=cabinet, verified_parts=parts)
+        invalidate_generated_sheet(db, qid)
+        return documents(db, qid)
+    except Exception:
+        db.execute("ROLLBACK TO independent_products")
+        raise
+    finally:
+        db.execute("RELEASE independent_products")
+
+
 def append_product(db, qid, data, *, drawing=None):
+    if "products" in data and not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
     quote = record(db, qid)
     need(quote["owner"] == db.owner, "只能修改本人负责的报价。", 403)
     draft_version = json.loads(quote["header"]).get("draftVersion")
@@ -2093,13 +2161,17 @@ def append_product(db, qid, data, *, drawing=None):
     if draft_version and review and review["version"] != draft_version:
         review = None
     need(not review or not review["submitted_at"], "报价正在审核，送审内容只读。", 409)
+    if "products" in data:
+        need(not drawing, "独立附件批量新增不支持上传图纸。")
+        return append_accessories(db, qid, data)
     key = uid(data.get("key"))
     existing = db.execute("SELECT ordinal,seed FROM lines WHERE quote_id=? AND id=?", (qid, key)).fetchone()
     if existing:
         old_seed = json.loads(existing["seed"])
         retry_seed = line_seed(data, existing["ordinal"])
         need(
-            all(old_seed[field] == retry_seed[field] for field in ("name", "quantity", "unit"))
+            not old_seed.get("accessoryBatch")
+            and all(old_seed[field] == retry_seed[field] for field in ("name", "quantity", "unit"))
             and old_seed.get("standaloneAccessory", False) == append_accessory(data),
             "该产品已保存，请刷新后再添加。", 409,
         )
@@ -2123,18 +2195,7 @@ def append_product(db, qid, data, *, drawing=None):
             header["subject"] = seed["name"]
             db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     if append_accessory(data):
-        source = data.get("cabinetSource")
-        need(isinstance(source, dict), "请在产品栏点击「＋」，选择「新增独立附件」。")
-        cabinet_id = uid(source.get("key"))
-        cabinet = next((line for line in documents(db, qid)["lines"] if line["key"] == cabinet_id), None)
-        need(cabinet and type(source.get("revision")) is int and source["revision"] == cabinet["revision"],
-             "柜体明细已变化，请重新载入。", 409)
-        if "fields" in source or cabinet["fields"].get("kind") != "cabinet":
-            draft = source.get("fields")
-            need(isinstance(draft, dict) and draft.get("kind") == "cabinet",
-                 "请先选择柜体系列，再添加单独报价的附件。", 409)
-            saved = save_line(db, qid, cabinet_id, {"fields": draft, "revision": source["revision"], "status": "draft"})
-            cabinet = next(line for line in saved["lines"] if line["key"] == cabinet_id)
+        cabinet = accessory_cabinet(db, qid, data.get("cabinetSource"))
         fields = {**data["selectionFields"], "quantity": seed["quantity"], "unit": seed["unit"]}
         insert_draft_line(db, qid, key, seed, fields, cabinet=cabinet)
     else:
@@ -2653,7 +2714,7 @@ def preview_material_cost(db, qid, lid, data, *, cad_root):
     return result
 
 
-def preview_assembly(db, qid, lid, data, *, root=None, covers=None):
+def preview_assembly(db, qid, lid, data, *, root=None, covers=None, version_only=False, cache_path=None):
     doc = documents(db, qid)
     require_review_editable(doc.get("review"))
     line = next((item for item in doc["lines"] if item["key"] == lid), None)
@@ -2661,12 +2722,25 @@ def preview_assembly(db, qid, lid, data, *, root=None, covers=None):
     need(type(data.get("revision")) is int and line["revision"] == data["revision"],
          "明细已更新，请重新载入后核对随柜附件。", 409)
     need(not doc["hasOfficialVersion"] and line["status"] != "submitted", "已交接或已批准的清单只读。", 409)
-    supplied = data.get("fields")
+    independent = sales_assembly.independent_parts(db, qid, lid)
+    supplied = data if version_only else data.get("fields")
+    need(isinstance(supplied, dict), "请选择柜体产品。")
+    cache = version = None
+    if cache_path or version_only:
+        from sales_cost_dependencies import match_stamps
+        model = {"AE_SINGLE": "AE-101", "AE_DOUBLE": "AE-202"}.get(str(supplied.get("model")), "")
+        fitting, stamp = match_stamps(db, COMPANY, model, independent)
+        # Renew viewer grants without expiring the underlying technical match.
+        version = sales_estimate_cache.digest([stamp, int(time.time()) // 600])
+        if version_only:
+            return {"matchVersion": version}
+        cache = sales_estimate_cache.AssemblyMatches(cache_path, COMPANY, qid, lid, fitting)
     fields = configuration_fields(db, qid, line, supplied)
     need(fields["kind"] == "cabinet", "请选择柜体产品。")
-    independent = sales_assembly.independent_parts(db, qid, lid)
     result = sales_assembly.preview(db, COMPANY, fields, supplied.get("catalogParts"), line["fields"],
-                                    independent=independent)
+                                    independent=independent, option_cache=cache)
+    if version:
+        result["matchVersion"] = version
     if independent:
         result["independent"] = sorted({p["id"] for p in independent})
     _assembly_previews(db, qid, lid, line["revision"], result["options"], root, covers)
@@ -5311,7 +5385,8 @@ class Handler(BaseHTTPRequestHandler):
                         sales_pricing = len(rest) == 2 and rest[1] == "calculate-sales" and self.command == "POST"
                         remark_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "remark-preview" and self.command == "POST"
                         bom_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "bom-preview" and self.command == "POST"
-                        assembly_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "assembly-preview" and self.command == "POST"
+                        assembly_preview = (len(rest) == 4 and rest[1] == "lines"
+                                            and rest[3] in ("assembly-preview", "assembly-version") and self.command == "POST")
                         material_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "material-preview" and self.command == "POST"
                         labor_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "labor-preview" and self.command == "POST"
                         labor_setting = len(rest) == 4 and rest[1] == "lines" and rest[3] == "labor-setting" and self.command == "PUT"
@@ -5366,6 +5441,7 @@ class Handler(BaseHTTPRequestHandler):
                             return self.reply(200, encoded(preview_bom(db, uid(rest[0]), uid(rest[2]), data)).encode())
                         elif assembly_preview:
                             result = preview_assembly(db, uid(rest[0]), uid(rest[2]), data,
+                                                      version_only=rest[3] == "assembly-version", cache_path=self.server.db_path,
                                                       root=self.catalog_assets, covers=getattr(self.server, "price_covers", None))
                             return self.reply(200, encoded(result).encode())
                         elif len(rest) == 2 and rest[1] == "confirm-calculation" and self.command == "POST":

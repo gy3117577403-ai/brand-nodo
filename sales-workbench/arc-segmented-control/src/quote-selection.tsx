@@ -88,6 +88,7 @@ import {
   type SelectionDoc,
   type SelectionLine,
   type NewQuoteProduct,
+  type NewQuoteAccessoryBatch,
   type QuotePricingSettings,
 } from "./selection-api";
 import type { SalesDraft } from "./quote-intake-store";
@@ -1640,7 +1641,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       if (alive.current) setBusy(false);
     }
   }
-  async function addProduct(product: NewQuoteProduct) {
+  async function addProduct(product: NewQuoteProduct | NewQuoteAccessoryBatch) {
     setBusy(true);
     try {
       const next = await appendQuoteProduct(id, product);
@@ -1649,40 +1650,47 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       if (product.cabinetSource?.fields) forget(product.cabinetSource.key);
       setDoc(next);
       onChanged(next, true);
-      choose(product.key);
+      choose("products" in product ? product.products[0].key : product.key);
       setWorkspaceTab("configuration");
       if (compact) setSide("spec");
-      setNotice("已添加「" + product.name + "」。");
+      if (!("products" in product)) setNotice("已添加「" + product.name + "」。");
     } finally {
       if (alive.current) setBusy(false);
     }
   }
-  async function addStandaloneAccessory(accessory: StandaloneAccessory) {
+  async function addStandaloneAccessory(items: StandaloneAccessory[]) {
     if (!canAddStandaloneAccessory || productBusy || addProductOpen || selectedLine?.key !== line.key) {
       throw new Error("当前柜体暂不能新增单独报价的附件。");
     }
-    const { key, name, specification, quantity, unit, catalogParts } = accessory;
-    const ids = modelKinds.flatMap(kind => catalogParts?.[kind]?.map(p => p.id) ?? []);
-    if (ids.length !== 1) throw new Error("请从适配件清单选择一项附件。");
-    const includes = (fields: Specs) => modelKinds.some(kind => fields.catalogParts?.[kind]?.some(p => p.id === ids[0]));
-    if (includes(f) || productLines.some(row => row.fields.accessorySource === line.key && includes(row.fields))) {
-      throw new Error("该柜体已有此附件，请在原行调整数量。");
+    if (!items.length) throw new Error("请选择独立附件。");
+    if (productLines.length + items.length > 1000) throw new Error("本报价最多支持 1000 项产品。");
+    const partIds = (parts: Specs["catalogParts"]) => modelKinds.flatMap(kind => parts?.[kind]?.map(p => p.id) ?? []);
+    const used = new Set(partIds(f.catalogParts));
+    for (const row of productLines) {
+      if (row.fields.accessorySource === line.key) partIds(row.fields.catalogParts).forEach(id => used.add(id));
     }
-    const selectionFields: Specs = {
-      kind: "accessory", model: specification, quantity, unit, catalogParts,
-      material: "", thickness: "", finish: "", color: "", frontDoor: "", rearDoor: "",
-      width: "", depth: "", height: "", requirements: "", drawingNo: "", baseHeight: "",
-      doorHinge: "", structure: "", extras: [], evidence: {},
-    };
+    const products = items.map(({ key, name, specification, quantity, unit, catalogParts }) => {
+      const ids = partIds(catalogParts);
+      if (ids.length !== 1) throw new Error("请重新选择「" + name + "」的适配规格。");
+      if (used.has(ids[0])) throw new Error("「" + name + "」已选，请调整原有数量。");
+      used.add(ids[0]);
+      const selectionFields: Specs = {
+        kind: "accessory", model: specification, quantity, unit, catalogParts,
+        material: "", thickness: "", finish: "", color: "", frontDoor: "", rearDoor: "",
+        width: "", depth: "", height: "", requirements: "", drawingNo: "", baseHeight: "",
+        doorHinge: "", structure: "", extras: [], evidence: {},
+      };
+      return { key, name, quantity, unit, selectionFields };
+    });
     await addProduct({
-      key, name, quantity, unit, selectionFields,
+      products,
       cabinetSource: {
         key: line.key, revision: buffer?.revision ?? line.revision,
         ...(buffer || line.fields.kind !== "cabinet" ? { fields: f } : {}),
       },
     });
     requestAnimationFrame(() => productsHeading.current?.closest(".sel-product-rail")
-      ?.querySelector<HTMLButtonElement>('[data-product-key="' + CSS.escape(key) + '"]')?.focus({ preventScroll: true }));
+      ?.querySelector<HTMLButtonElement>('[data-product-key="' + CSS.escape(products[0].key) + '"]')?.focus({ preventScroll: true }));
   }
 
   async function change(action: () => Promise<SelectionDoc>, done: (result: SelectionDoc) => void) {

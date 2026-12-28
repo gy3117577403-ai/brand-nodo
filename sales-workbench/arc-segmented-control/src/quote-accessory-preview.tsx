@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Box, Maximize2, Minimize2, RotateCcw } from "lucide-react";
+import { Box, Check, Maximize2, Minimize2, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { catalogCover } from "./catalog-preview";
@@ -45,7 +45,10 @@ export function AccessoryOption({ item, name, selected, disabled, choose, previe
         onError={() => setFailed(poster)} /> : <Box size={20} aria-hidden />}
     </button> : <span className="assembly-thumb">暂无预览</span>}
     <button type="button" className="assembly-choose" aria-pressed={selected} disabled={disabled} onClick={choose}>
-      <span><strong>{name}</strong><small>{[item.code, item.specification].filter(Boolean).join(" · ")}</small></span>
+      <span className="assembly-option-label">
+        <span className="assembly-pick-mark" aria-hidden>{selected && <Check size={12} strokeWidth={3} />}</span>
+        <span><strong>{name}</strong><small>{[item.code, item.specification].filter(Boolean).join(" · ")}</small></span>
+      </span>
       {children}
     </button>
     {available && <Button type="button" variant="ghost" size="sm" className="assembly-inspect"

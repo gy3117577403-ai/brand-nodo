@@ -234,9 +234,11 @@ export type AssemblyItem = Omit<PricePart, "note"> & Partial<Pick<PriceRecord,
   "meshUrl" | "imageUrl" | "image2x" | "previewKind" | "modelCode" | "customModel">> & {
   kind: ModelKind; fixed: boolean; standalone?: boolean; hasSalesPrice?: boolean; hasBusinessPrice?: boolean;
   parentItemId?: string;
+  conflicts?: string[];
 };
 export type AssemblyPreview = {
   ready: boolean;
+  matchVersion?: string;
   message: string;
   doorLock?: AssemblyDoorLock;
   standard: AssemblyRow[];
@@ -249,6 +251,8 @@ export type AssemblyPreview = {
 };
 export const previewQuoteAssembly = (quote: string, line: string, revision: number, fields: Specs, signal: AbortSignal) =>
   request<AssemblyPreview>("/quotes/" + quote + "/lines/" + line + "/assembly-preview", "POST", { revision, fields }, signal);
+export const readAssemblyVersion = (quote: string, line: string, revision: number, model: string, signal: AbortSignal) =>
+  request<{ matchVersion: string }>("/quotes/" + quote + "/lines/" + line + "/assembly-version", "POST", { revision, model }, signal);
 export interface MaterialCostRow {
   key: string; id?: string; name: string; code?: string; quantity: number; unit: string;
   grade: string; assumed?: boolean; length?: number; width?: number; thickness?: number;
@@ -484,6 +488,10 @@ export interface NewQuoteProduct {
   key: string; name: string; quantity: string; unit: string; selectionFields?: Specs;
   cabinetSource?: { key: string; revision: number; fields?: Specs };
 }
+export type NewQuoteAccessoryBatch = {
+  cabinetSource: NonNullable<NewQuoteProduct["cabinetSource"]>;
+  products: (Omit<NewQuoteProduct, "cabinetSource"> & { selectionFields: Specs })[];
+};
 export type ProductAction = { key: string } & (
   | { action: "copy"; fields: Specs }
   | { action: "rename"; name: string }
@@ -497,8 +505,16 @@ export const changeQuoteProduct = (doc: SelectionDoc, action: ProductAction | Pr
   request<SelectionDoc>("/quotes/" + doc.id + "/products", "POST", {
     ...action, lines: doc.lines.map(({ key, revision }) => ({ key, revision })),
   });
-export const appendQuoteProduct = (id: string, product: NewQuoteProduct) =>
-  request<SelectionDoc>("/quotes/" + id + "/lines", "POST", product);
+export async function appendQuoteProduct(id: string, product: NewQuoteProduct | NewQuoteAccessoryBatch) {
+  const saved = await request<SelectionDoc>("/quotes/" + id + "/lines", "POST", product);
+  if ("products" in product) {
+    const lines = new Set(saved.lines?.map(row => row.key));
+    if (!lines.has(product.cabinetSource.key) || product.products.some(row => !lines.has(row.key))) {
+      throw new Error("独立附件保存结果接收不完整，请保留选择并重试。");
+    }
+  }
+  return saved;
+}
 export const saveBidTracking = (id: string, previous: SelectionDoc["bid"], bid: NonNullable<SelectionDoc["bid"]>) =>
   request<SelectionDoc>("/quotes/" + id + "/bid-tracking", "PUT", { previous, bid });
 export async function openSelection(

@@ -200,6 +200,18 @@ class _Catalogue:
         return _stamp([self.for_model("", ()), self.configurations, self.sheets, self.coating])
 
 
+def match_stamps(db, company, model, independent):
+    """A match depends on the installed model, never a price or a costing formula."""
+    book = _Catalogue(db, company)
+    excluded = book.candidates.get(model, {})
+    parts = [(k, identity) for k, (identity, _) in book.parts.items() if identity and k not in excluded]
+    fitting = _stamp([book.technical, book.configurations.get(model), parts])
+    # Prices and independent reservations can change while the panel stays open.
+    # Do not return either to an unprivileged client in the version check.
+    rates = [(k, price[1:5]) for k, (_, price) in book.parts.items() if k not in excluded]
+    return fitting, _stamp([fitting, rates, sorted((p["id"], p.get("version")) for p in independent)])
+
+
 def broad_stamp(db, company):
     """An uncommitted editor can select any material or finish, independently of saved drafts."""
     return _Catalogue(db, company).broad()
