@@ -41,7 +41,7 @@ const orderByCode=new Intl.Collator("zh-CN",{numeric:true});
 // These folders remain available in supplies. Actual part assignments always
 // restore the corresponding folder, even before the directory is refreshed.
 const supplyFolders:Record<ModelKind,Set<string>>={
-  accessory:new Set(["吊装与固定"]),
+  accessory:new Set(["吊装与固定","连接与固定"]),
   auxiliary:new Set(["吊装与固定","安装与固定","密封","铰链与连接"]),
 };
 function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{storage:string;info:MaterialCatalog}){
