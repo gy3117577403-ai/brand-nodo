@@ -65,6 +65,7 @@ import ae_linkage
 import quote_bom
 import material_standards
 import quick_quote
+import quote_temporary_prices
 import sales_assembly
 import sales_coating
 import sales_estimate_cache
@@ -793,6 +794,10 @@ def checked_fields(data, files, confirm):
 
 
 def selection_price_changed(doc, before, after):
+    if before.get("temporaryPrices", {}) != after.get("temporaryPrices", {}):
+        return True
+    if "salesPriceSnapshot" in before and before["salesPriceSnapshot"] != after.get("salesPriceSnapshot"):
+        return True
     if sales_lock_prices.price_changed(before, after):
         return True
     if not doc.get("copiedVersionId"):
@@ -823,6 +828,7 @@ def save_line(db, qid, lid, data):
     quick_review = bool(review and review["quick"])
     fields = selection_fields(db, qid, line, data.get("fields"), status == "confirmed" and not quick_review,
                               freeze=status == "confirmed")
+    quote_temporary_prices.on_draft_save(db, line["fields"], fields, now())
     if fields["kind"] != "cabinet":
         guard_last_cabinet(doc["lines"], {line["key"]})
     if status == "confirmed" and quick_review:
@@ -1090,6 +1096,7 @@ def sales_response(documents):
     for doc in documents if isinstance(documents, list) else [documents]:
         lines = [doc["line"]] if "line" in doc else doc.get("lines", [])
         for line in lines:
+            line["fields"].pop("salesPriceSnapshot", None)
             if line["fields"].get("materialBom"):
                 line["fields"]["materialBom"] = material_bom.visible(line["fields"]["materialBom"], False)
             for item in line["fields"].get("salesAssembly", {}).get("innerHardware", ()):
@@ -1547,6 +1554,7 @@ def prepared_sales_lines(db, doc, submitted, *, confirm=False):
         quote_bom.guard_price(line["fields"])
         fields = selection_fields(db, doc["id"], line, configuration, confirm and line["status"] != "submitted",
                                   freeze=True)
+        fields = quote_temporary_prices.prepare(db, COMPANY, line, fields, configuration, confirm=confirm, at=now())
         quote_remarks.set_remark(fields, configuration, line["fields"])
         if fields["kind"] != "accessory":
             fields["unit"] = "台"
@@ -1677,7 +1685,7 @@ def confirm_sales_calculation(db, qid, data):
     checked = list(prepared_sales_lines(db, scope, data.get("lines"), confirm=True))
     pricing_update = data.get("pricing")
     if pricing_update is None:
-        result = quick_quote.calculate_sales(db, COMPANY, checked)
+        result = quick_quote.calculate_sales(db, COMPANY, checked, refresh=True)
         save_confirmed_configurations(db, doc, checked, now())
         return {"selection": documents(db, qid), "result": result}
 
@@ -1695,7 +1703,7 @@ def confirm_sales_calculation(db, qid, data):
         factor = saved_product_discount(pricing, line["key"], pricing_series(item["fields"]))
         if factor is not None:
             item["factor"] = factor
-    return {"selection": selection, "result": quick_quote.calculate_sales(db, COMPANY, checked)}
+    return {"selection": selection, "result": quick_quote.calculate_sales(db, COMPANY, checked, refresh=True)}
 
 
 def mark_quote_generated(db, qid, data):
@@ -1958,6 +1966,10 @@ def copy_approved_quote(desk, data):
              "图纸已变化，请先核对原版本。", 409)
         fields = dict(frozen["fields"])
         fields.pop("reviewUnitPriceCents", None)
+        if fields.get("temporaryPrices") and line["key"] not in prices:
+            # A legacy copied total can otherwise silently carry a one-off rate into the next offer.
+            edits[line["key"]].pop("unitPriceCents", None)
+        quote_temporary_prices.clear(fields)
         db.execute("UPDATE lines SET fields=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
                    (encoded(fields), now(), qid, line["key"]))
     header.pop("draftQuoteGenerated", None)
@@ -3181,8 +3193,16 @@ def calculate_sales_price(db, qid, data):
                     picks = quick_quote.cabinet_picks(db, COMPANY, dict(fields, kind="cabinet"), requested,
                                                       line["fields"], confirm=True)
                     sales_assembly.guard_independent(db, COMPANY, qid, line, fields, picks)
+        # Preview uses the saved line's temporary prices, never a client-provided
+        # price snapshot or change log. Only confirmation may persist an edit.
+        fields = dict(fields)
+        quote_temporary_prices.clear(fields)
+        for name in ("salesPriceSnapshot", "temporaryPrices"):
+            if name in line["fields"]:
+                fields[name] = line["fields"][name]
         checked.append((line, {**item, "fields": fields}))
-    return quick_quote.calculate_sales(db, COMPANY, checked)
+    refresh = data.get("refreshSalesPrices") is True and not doc.get("hasOfficialVersion") and not doc.get("review")
+    return quick_quote.calculate_sales(db, COMPANY, checked, refresh=refresh)
 
 
 def team_quote_ids(db, team):

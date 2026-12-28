@@ -534,6 +534,11 @@ async function run() {
         assert.equal(await pressed("按门高"), "true");
         await mode("MS821").click();
         assert.equal(await pressed("MS821"), "true");
+        const priceMode = process.argv.includes("--temporary-prices");
+        if (priceMode) {
+          await toggle("门安装条").click();
+          await toggle("提升器").click();
+        }
         await shot("inner-lock-dialog", panel);
         const [changed] = await Promise.all([preview(), button(panel, "确认配置").click()]);
         const fitted = await changed.json();
@@ -544,6 +549,48 @@ async function run() {
         assert.match(await children.innerText(), /锁杆/);
         assert.match(await outer.innerText(), /外门.*MS821/);
         await shot("inner-installed", assembly);
+        if (priceMode) {
+          const sheet = dialog("附件价格明细");
+          const input = sheet.getByRole("textbox", { name: /弯角件 临时单价/ });
+          const pendingOnly = button(sheet, "只看待补价");
+          const commit = async action => {
+            const [response] = await Promise.all([
+              page.waitForResponse(r => r.url() === quote + "/confirm-calculation" && r.request().method() === "POST"),
+              action(),
+            ]);
+            assert(response.ok(), await response.text());
+            await sheet.getByText("已应用", { exact: true }).waitFor();
+          };
+          await button(assembly, "价格明细").click();
+          await input.waitFor();
+          assert.equal(await input.inputValue(), "");
+          await pendingOnly.click();
+          await input.fill("12.50");
+          await commit(() => input.press("Enter"));
+          assert.equal(Number(await input.inputValue()), 12.5);
+          assert.match(await sheet.locator(".accessory-price-row").filter({ hasText: "内门弯角件" }).innerText(), /25\.00/);
+          const [previewPrice] = await Promise.all([
+            page.waitForResponse(r => r.url() === quote + "/calculate-sales" && r.request().method() === "POST"),
+            button(sheet, "重新取价").click(),
+          ]);
+          assert.equal(previewPrice.request().postDataJSON().refreshSalesPrices, true);
+          await sheet.getByText("已重新取价", { exact: true }).waitFor();
+          assert.equal(Number(await input.inputValue()), 12.5);
+          await shot("temporary-price", sheet);
+          await pendingOnly.click();
+          assert.equal(await input.count(), 0);
+          await pendingOnly.click();
+          await button(sheet, "修改记录").click();
+          assert.match(await sheet.innerText(), /12\.50/);
+          await button(sheet, "返回明细").click();
+          await sheet.getByRole("button", { name: /弯角件 恢复库价/ }).click();
+          await commit(() => button(sheet, "应用").click());
+          assert.equal(await input.inputValue(), "");
+          await button(sheet, "关闭").click();
+          assert.deepEqual(errors, []);
+          console.log("PASS AE-101 pending filter, Enter, per-position pricing, history and restore.");
+          return;
+        }
         const stored = await saved();
         assert.equal(stored.fields.innerEquipment.lock, "MS821");
         assert.deepEqual(parts(stored).map(p => p.id), [leaf.id], "Do not duplicate inner equipment in manual picks");

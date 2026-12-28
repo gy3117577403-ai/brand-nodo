@@ -270,9 +270,12 @@ class SalesAssemblyTests(SalesSelectionFixture):
         with self.db:
             self.db.execute("UPDATE price_catalog SET price=NULL,basis='参考价' WHERE id=?", (BOX,))
         self.assertEqual([p["id"] for p in self.preview(self.fields)["options"]], [BOX])
-        with self.assertRaises(Problem) as error:
-            self.price(self.configured)
-        self.assertIn("业务价", error.exception.message)
+        row, = self.price(self.configured)["priceAudit"][KEYS[0]]["priceDetails"]
+        self.assertEqual((row["source"], row["unitCents"]), ("catalog", 1250))
+        with self.db:
+            self.db.execute("UPDATE price_catalog SET metadata=json_remove(metadata,'$.salesPrice') WHERE id=?", (BOX,))
+        row, = self.price(self.configured)["priceAudit"][KEYS[0]]["priceDetails"]
+        self.assertEqual((row["source"], row["unitCents"]), ("pending", None))
         with self.db:
             self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.version',2) WHERE id=?", (BOX,))
         self.assertFalse(self.preview(self.fields)["options"])

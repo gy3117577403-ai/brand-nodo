@@ -6,42 +6,51 @@ import material_standards
 import price_library
 
 
-def _unit_price(db, company, row):
+def unit_rate(db, company, row):
     # Only assembly-resolved locks and their two AE rods have a reference fallback.
     code = row["code"]
     models = material_standards.APPROVED_LOCKS.get(code)
     if not models and code not in material_standards.AE_RODS:
-        return None
+        return None, "pending"
     record = db.execute("SELECT price,basis,metadata FROM price_catalog "
                         "WHERE company=? AND id=? AND kind='auxiliary' AND archived=0",
                         (company, row["id"])).fetchone()
     if not record:
-        return None
+        return None, "pending"
     meta = json.loads(record["metadata"])
     if meta.get("code") != code or (models and meta.get("modelCode") not in models):
-        return None
+        return None, "pending"
     sales = price_library.sales_price(meta)
     if sales is not None:
-        return sales
+        return sales, "catalog"
     reference = str(record["price"] or "")
     if record["basis"] == "参考价" and price_library.MONEY.fullmatch(reference) and Decimal(reference) > 0:
-        return Decimal(reference)
-    return None
+        return Decimal(reference), "reference"
+    return None, "pending"
 
 
-def freeze(db, company, lock):
-    """Net unchanged quantities first. Never send raw reference prices to the browser."""
+def _unit_price(db, company, row):
+    return unit_rate(db, company, row)[0]
+
+
+def net_parts(lock):
+    """Unchanged positions cancel out before either a charge or a missing-price notice."""
     quantities, rows = {}, {}
     for group, sign in (("default", -1), ("actual", 1)):
         for row in lock[group]:
             key = row["id"]
             rows[key] = row
             quantities[key] = quantities.get(key, 0) + sign * Decimal(str(row["perUnit"]))
-    difference = Decimal(0)
     for key, quantity in quantities.items():
-        if not quantity:
-            continue
-        unit = _unit_price(db, company, rows[key])
+        if quantity:
+            yield rows[key], quantity
+
+
+def freeze(db, company, lock):
+    """Net unchanged quantities first. Never send raw reference prices to the browser."""
+    difference = Decimal(0)
+    for row, quantity in net_parts(lock):
+        unit = _unit_price(db, company, row)
         if unit is None:
             return dict(lock, pricingVersion=1, deltaCents=None)
         difference += unit * quantity

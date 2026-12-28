@@ -26,6 +26,7 @@ import "./quote-assembly.css";
 export { isAssemblyOption, usePartDirectory } from "./quote-assembly-cache";
 
 type Props = {
+  priceDetails?: ReactNode;
   context: ModelContext;
   fields: Specs;
   revision: number;
@@ -222,7 +223,6 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
   const conflict = (item: AssemblyItem) => picks.find(row => row.id !== item.id &&
     (item.conflicts?.includes(row.id) || byId.get(row.id)?.conflicts?.includes(item.id)));
   const unavailable = picks.some(row => !byId.has(row.id) || attached.has(row.id));
-  const priced = (item: AssemblyItem) => independent ? item.hasSalesPrice : item.hasBusinessPrice;
   const visible = options.map(item => {
     const part = directory?.parts.get(item.id);
     return { item, name: optionName(item), category: (part && attachmentCategory(part)) || "待分类" };
@@ -299,7 +299,7 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
             choose={() => choose(item)} preview={setPreview}>
             {existing ? <small>已添加</small> : blocked ? <small title={"与" + blocked.name + "互斥"}>与{blocked.name}互斥</small>
               : <span className="assembly-price">
-                {priced(item) === false ? "待补价" : !independent && item.price != null && item.basis === "业务价"
+                {!independent && item.price != null && item.basis === "业务价"
                   ? amount(item.price) + " / " + item.unit : item.unit}
               </span>}
           </AccessoryOption>;
@@ -360,7 +360,7 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
           const missing = !refreshing && (!item || attached.has(pick.id));
           return <div key={pick.id} className="assembly-pick-quantity" data-missing={missing || undefined}>
             <span>{pick.name}
-              {missing ? <small>已不适用</small> : item && priced(item) === false && <small>待补价</small>}
+              {missing && <small>已不适用</small>}
             </span>
             <Input label={label} aria-label={label + " " + pick.name}
               inputMode={item && byMetre(item) ? "decimal" : "numeric"}
@@ -592,8 +592,7 @@ export function QuoteAssembly(props: Props) {
       : node.total ?? (node.perUnit != null ? usage(node.perUnit, fields.quantity) : null);
     const quantities = <Amounts part={node} total={showTotals ? total : undefined} />;
     const name = <span title={node.title}>{node === lockRow && inner ? "外门 · " : ""}{node.name}
-      {node.pending || live?.hasBusinessPrice === false ? <small>待补价</small>
-        : current?.price != null && current.basis === "业务价" && <small>{amount(current.price)} / {current.unit}</small>}
+      {current?.price != null && current.basis === "业务价" && <small>{amount(current.price)} / {current.unit}</small>}
     </span>;
     return <li key={node === lockRow ? "door-lock" : node.id} data-invalid={reason ? true : undefined}
       data-actions={canAdd || (part && onChange) ? true : undefined}>
@@ -623,6 +622,7 @@ export function QuoteAssembly(props: Props) {
   return <section aria-label="附件" className="quote-assembly" aria-busy={loading || undefined}>
     <div className="price-material-heading">
       <h3 title={origin}>附件</h3>
+      {props.priceDetails}
       {onChange && <Button ref={entry} size="sm" variant="ghost" type="button" disabled={!canPick}
         title={data?.ready && !options.length ? emptyMessage : undefined}
         onClick={() => { returnTo.current = entry.current; setChoice({}); }}><Plus size={14} aria-hidden />添加附件</Button>}

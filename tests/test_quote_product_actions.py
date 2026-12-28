@@ -307,10 +307,11 @@ class QuoteProductTests(unittest.TestCase):
             self.assertEqual(calc(**args)["total"], 24.68)
             self.db.execute("UPDATE price_catalog SET basis='业务价',metadata=json_remove(metadata,'$.salesPrice') "
                             "WHERE company=? AND id=?", (wb.COMPANY, group[0]["id"]))
-            with self.assertRaisesRegex(wb.Problem, "销售价"):
-                calc(**args)
-            with self.assertRaisesRegex(wb.Problem, "销售价"):
-                calc(accessories=picks["accessory"], purchased=picks["auxiliary"])
+            self.assertTrue(calc(**args)["priceAudit"][line["key"]]["pending"])
+            audit = calc(accessories=picks["accessory"], purchased=picks["auxiliary"])["priceAudit"][line["key"]]
+            self.assertTrue(audit["pending"])
+            row, = [row for row in audit["priceDetails"] if row["key"] == group[0]["id"]]
+            self.assertIsNone(row["amountCents"])
 
     def test_ae_pool_matches_nearest_size_across_original_series(self):
         for series, width, height, depth, reference, expected in (

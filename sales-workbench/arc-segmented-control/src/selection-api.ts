@@ -51,6 +51,15 @@ export type InnerAssembly = {
   settings: InnerEquipment;
   rows: { id: string; kind: string; name: string; code: string; perUnit: number; unit: string; pending?: boolean }[];
 };
+export type AccessoryPriceDetail = {
+  key: string; name: string; code: string; unit: string; perUnit: number;
+  unitCents: number | null; amountCents: number | null;
+  source: "temporary" | "catalog" | "reference" | "pending" | "manual"; position?: string;
+};
+export type TemporaryPriceEvent = {
+  key: string; name: string; at: string; actor: string; fromCents: number | null; toCents: number | null;
+};
+export type AccessoryPriceAudit = { priceDetails?: AccessoryPriceDetail[]; pending?: boolean };
 export type AssemblyDoorLock = {
   value: DoorLockChoice;
   current: string;
@@ -65,6 +74,8 @@ export type Specs = Record<SpecKey, string> & {
   mountMaterial?: CabinetMaterial | "";
   doorLock?: DoorLockChoice;
   innerEquipment?: InnerEquipment;
+  temporaryPrices?: Record<string, number>;
+  temporaryPriceHistory?: TemporaryPriceEvent[];
   sheetStock?: Record<string, unknown>;
   accessoryFacePrice?: string;
   accessoryCatalogPriced?: boolean;
@@ -388,7 +399,8 @@ async function request<T>(path: string, method = "GET", body?: unknown, signal?:
     if (body instanceof FormData) payload = body;
     else {
       headers["Content-Type"] = "application/json";
-      payload = JSON.stringify(body);
+      payload = JSON.stringify(body, (key, value) =>
+        key === "temporaryPriceHistory" || key === "salesPriceSnapshot" ? undefined : value);
     }
   }
   try {
@@ -477,8 +489,8 @@ export const confirmSalesCalculation = (id: string, lines: SalesConfigurationLin
   request<{ selection: SelectionDoc; result: SalesPriceResult }>("/quotes/" + id + "/confirm-calculation", "POST", { lines, pricing, pendingLines });
 export const calculateQuote = (id: string, input: CalculationInput) =>
   request<CalculationResult>("/quotes/" + id + "/calculate", "POST", input);
-export const calculateSalesQuote = (id: string, lines: SalesPriceLine[], pendingLines?: PendingLines) =>
-  request<SalesPriceResult>("/quotes/" + id + "/calculate-sales", "POST", { lines, pendingLines });
+export const calculateSalesQuote = (id: string, lines: SalesPriceLine[], pendingLines?: PendingLines, refreshSalesPrices?: boolean) =>
+  request<SalesPriceResult>("/quotes/" + id + "/calculate-sales", "POST", { lines, pendingLines, refreshSalesPrices });
 export const draftQuoteDrawings = (id: string) => request<Original[]>("/quotes/" + id + "/drawings");
 export const draftDrawingHistory = (id: string) => request<Original[]>("/quotes/" + id + "/drawings/history");
 type DraftDrawingUpdate = { files: Original[]; uploaded: string; previousDrawings?: Original[] };
@@ -638,6 +650,7 @@ export type SalesPriceLine = {
     mountMaterial?: Specs["mountMaterial"];
     doorLock?: DoorLockChoice;
     innerEquipment?: InnerEquipment;
+    temporaryPrices?: Specs["temporaryPrices"];
     unit?: string;
     frontDoor?: string;
     doorHinge?: string;
@@ -656,7 +669,7 @@ export type SalesPriceResult = {
   fixed: PriceBreakdownLine[];
   discounted: PriceBreakdownLine[];
   lines: QuoteDetailLine[]; accessories: QuoteAccessory[];
-  priceAudit?: Record<string, import("./quote-price-audit").QuotePriceAudit>;
+  priceAudit?: Record<string, import("./quote-price-audit").QuotePriceAudit & AccessoryPriceAudit>;
 };
 export type CalculationResult = SalesPriceResult & {
   freight: number; costSummary: Record<string, number>; costs: QuoteCostLine[];

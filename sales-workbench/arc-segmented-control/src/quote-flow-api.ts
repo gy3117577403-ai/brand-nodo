@@ -107,7 +107,7 @@ export const revisePrices = (id: string, data: object) =>
   request<PriceRevision>("/versions/" + encodeURIComponent(id) + "/reprice", data);
 
 export interface QuoteVersion extends QuoteVersionSummary {
-  priceAudit?: Record<string, import("./quote-project-cost").ProjectAudit & { factor?: number; discountable?: boolean }>;
+  priceAudit?: Record<string, import("./quote-project-cost").ProjectAudit & import("./selection-api").AccessoryPriceAudit & { factor?: number; discountable?: boolean }>;
   priceRevision?: PriceRevision;
   lines: ApprovedLine[];
   followups: QuoteFollowup[];

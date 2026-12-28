@@ -40,6 +40,7 @@ import { CostProgress, TimedLoad } from "./quote-cost-progress";
 import { QuotePricePanel } from "./quote-price-panel";
 import { PlateCoating, type CoatingControl } from "./quote-coating-cost";
 import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
+import { AccessoryPrices, type PriceChanges, type PriceGroup } from "./quote-accessory-prices";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
 import { usePriceRevision, PriceRevisionCheck } from "./quote-reprice";
@@ -272,6 +273,8 @@ function innerPricingFields(fields: Specs) {
 }
 
 function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
+  const temporary = fields.temporaryPrices && Object.keys(fields.temporaryPrices).length
+    ? { temporaryPrices: Object.fromEntries(Object.entries(fields.temporaryPrices).sort(([a], [b]) => a.localeCompare(b))) } : {};
   if (fields.kind === "accessory") {
     const catalogParts = Object.fromEntries((["accessory", "auxiliary"] as const).flatMap(kind => {
       const items = fields.catalogParts?.[kind];
@@ -281,6 +284,7 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
       kind: "accessory", quantity: fields.quantity.trim(), unit: fields.unit.trim(), model: fields.model.trim(),
       material: fields.material.trim(), width: "", height: "", depth: "", extras: [], catalogParts,
       accessoryFacePrice: (fields.accessoryFacePrice ?? "").trim(),
+      ...temporary,
     };
   }
   return {
@@ -303,6 +307,7 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
     } : {}),
     purchased: (fields.catalogParts?.auxiliary ?? []).map(({ id, revision, perUnit }) => ({ id, revision, perUnit })),
     accessories: (fields.catalogParts?.accessory ?? []).map(({ id, revision, perUnit }) => ({ id, revision, perUnit })),
+    ...temporary,
   };
 }
 
@@ -907,6 +912,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     }
   }
   const quoteResult = currentCalculation?.result ?? costResult;
+  const attachmentAudit: Record<string, import("./selection-api").AccessoryPriceAudit> | undefined =
+    approved?.priceAudit ?? quoteResult?.priceAudit;
+  const awaitingPrice = new Set(Object.entries(attachmentAudit ?? {}).filter(([, audit]) =>
+    audit.pending || audit.priceDetails?.some(row => row.source === "pending")).map(([key]) => key));
   // A copied unit price includes its original fittings. Mirror the server's invalidation.
   const fittings = (fields: Specs) => JSON.stringify([fields.extras, ...modelKinds.map(kind =>
     (fields.catalogParts?.[kind] ?? []).map(part => [part.id, Number(part.perUnit)]).sort())]);
@@ -1105,6 +1114,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     if (!(quantity > 0)) return part;
     const live = !costResult && materialView?.[key];
     const partKey = part.id.slice(key.length + 1);
+    if (attachmentAudit?.[key]?.priceDetails?.some(row => row.key === partKey && row.source === "pending")) {
+      return { ...part, price: undefined, quoteTotal: undefined, referencePrice: false };
+    }
     const estimate = live ? live.partCosts?.[partKey] : undefined;
     const liveType = live && live.currentKinds?.[partKey];
     const type = liveType || part.type;
@@ -1173,7 +1185,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       const auditId = id.slice(key.length + 1);
       const audit = costAudit?.[key]?.attachments.find(item => item.id === auditId) as
         Partial<QuotePriceAudit["attachments"][number]> | undefined;
-      const price = outputPrice(key)?.componentPrices?.["attachment:" + auditId] ?? audit?.amountCents ??
+      const pending = attachmentAudit?.[key]?.priceDetails?.some(row => row.source === "pending" &&
+        row.key.startsWith("inner:" + kind + ":"));
+      const price = pending ? undefined : outputPrice(key)?.componentPrices?.["attachment:" + auditId] ?? audit?.amountCents ??
         (result?.price != null ? Math.round(result.price * perUnit * 100) : undefined);
       const cost = costs?.find(row => row.key === "inner:" + kind && (!partId || row.id === partId))?.amount;
       return [{ id, name: result?.name ?? record!.name, code: record?.code ?? catalog?.code,
@@ -1235,12 +1249,15 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     : "";
   const readyToPreview = !revising && onPreview && (hasCurrentSheet || (!draftOutputReason && !!currentCalculation));
   const checkingTax = costReport.rows.some(row => {
+    if (awaitingPrice.has(row.line.id)) return false;
     if (row.material?.lookup === "checking") return true;
     if (!row.material?.partsOnly) return false;
     const state = materialBook.job(row.line.id).material?.timing?.state;
     return state === "queued" || state === "running";
   });
-  const taxCheck = costReport.taxIssue || (checkingTax ? "正在核对税费，请稍候。" : "");
+  const negative = costReport.rows.find(row => !awaitingPrice.has(row.line.id) && row.material?.tax?.negative);
+  const taxCheck = negative ? negative.line.name + " 的税基为负，请核对报价和扣减项。"
+    : checkingTax ? "正在核对税费，请稍候。" : "";
   const draftSubmitReason = draftOutputReason || taxCheck ||
     (hasCurrentSheet ? "" : "请先按当前报价生成报价单。");
 
@@ -1458,7 +1475,12 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           return next;
         });
       }
-      const snapshot = { signature: quoteSalesSignature(salesLines.map(row => ({ ...row, factor: rates.get(row.key)?.factor ?? row.factor })), result.priceAudit), result, reviewRound: review?.round };
+      const savedFields = new Map(completed?.selection.lines.map(row => [row.key, row.fields]));
+      const snapshot = { signature: quoteSalesSignature(salesLines.map(row => {
+        const current = savedFields.get(row.key);
+        return { ...row, factor: rates.get(row.key)?.factor ?? row.factor,
+          fields: current && row.fields.temporaryPrices ? salesPricingFields(current) : row.fields };
+      }), result.priceAudit), result, reviewRound: review?.round };
       lastCalculation.current = performance.now();
       setCalculation(snapshot);
       if (!checkingData) {
@@ -2099,6 +2121,57 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       }} />
   );
   const summary = checkingData && !calculationStale && checkTotal != null ? costReport : undefined;
+  // Opening the selector never confirms its draft. An explicit edit includes
+  // just this draft and the saved products required by the quote API.
+  const priceScope = doc.lines.filter(item => item.status === "confirmed" || item.status === "submitted"
+    || (!checkingData && item.key === line.key) || approved || review);
+  const priceKeys = new Set(priceScope.map(row => row.key));
+  const unpricedDrafts = doc.lines.filter(item => !priceKeys.has(item.key)).map(({ key, revision }) => ({ key, revision }));
+  const canChangePrices = !pricingReadOnly && !review && !doc.hasOfficialVersion && (!login || login.id === doc.ownerId);
+  const priceBlocked = canChangePrices && priceScope.some(item => edits[item.key] && (checkingData || item.key !== line.key))
+    ? "请先保存已修改的产品选型。" : "";
+  const priceGroups = (rows: SelectionLine[], audit = attachmentAudit): PriceGroup[] =>
+    rows.filter(row => priceKeys.has(row.key) && (checkingData || row.key === line.key))
+      .map(row => ({ line: row, details: audit?.[row.key]?.priceDetails ?? [] }));
+  async function priceAttachments(changes?: PriceChanges): Promise<PriceGroup[]> {
+    if (!doc || busy || calculating || !canChangePrices || priceBlocked) throw new Error(priceBlocked || "当前报价不可修改。");
+    const scope = priceScope.map(item => {
+      const current = !checkingData && item.key === line.key;
+      const fields = current ? f : item.fields;
+      const price = salesLines.find(row => row.key === item.key);
+      return { key: item.key, revision: current && buffer ? buffer.revision : item.revision,
+        factor: price?.factor ?? 1, fields: salesPricingFields(fields),
+        configuration: { ...fields, series: quoteProductSeries(fields), extras: fields.extras.filter(part => part.name.trim()),
+          ...(changes?.has(item.key) ? { temporaryPrices: changes.get(item.key) } : {}) } };
+    });
+    const excluded = unpricedDrafts.length ? unpricedDrafts : undefined;
+    if (!changes) {
+      const result = await calculateSalesQuote(id, scope.map(({ configuration, ...item }) => item), excluded, true);
+      return priceGroups(priceScope.map(item => item.key === line.key ? { ...item, fields: f } : item), result.priceAudit);
+    }
+    setBusy(true);
+    try {
+      const { selection, result } = await confirmSalesCalculation(id,
+        scope.map(({ fields, ...entry }) => entry), undefined, excluded);
+      const confirmed = new Map(selection.lines.map(row => [row.key, row]));
+      const lines = scope.map(item => ({ ...item, fields: salesPricingFields(confirmed.get(item.key)!.fields) }));
+      const snapshot = { signature: quoteSalesSignature(lines, result.priceAudit), result };
+      if (alive.current) {
+        clearRecordedCosts();
+        setCalculation(snapshot);
+        try { sessionStorage.setItem(salesCalculationKey(id), JSON.stringify(snapshot)); } catch { /* Keep in memory. */ }
+        setDoc(selection);
+        if (!checkingData) forget(line.key);
+        setCalculationError("");
+        onChanged(selection, true);
+      }
+      return priceGroups(selection.lines, result.priceAudit);
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  }
+  const pricesButton = <AccessoryPrices groups={priceGroups(priceScope)} compact={!checkingData}
+    busy={productBusy} blocked={priceBlocked} apply={canChangePrices ? priceAttachments : undefined} />;
   const selectedProduct = displayLines.find(product => product.id === marginLine);
   const metrics = summary?.rows.find(row => row.line.id === marginLine) ?? summary;
   const right = (
@@ -2131,7 +2204,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
         {f.kind === "accessory" && !locked ? (
           <fieldset disabled={busy}><QuoteAccessorySpecs key={line.key} quoteId={id} lineId={line.key}
-            fields={f} onChange={edit} problem={problem} /></fieldset>
+            fields={f} onChange={edit} problem={problem} />
+            {!checkingData && f.model.trim() && pricesButton}
+          </fieldset>
         ) : locked ? (
           <div className="sel-read">
             {awaitingReview && <p><FileCheck2 size={16} />已提交销售主管审核</p>}
@@ -2189,6 +2264,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           unsaved={!!buffer} confirm={()=>store("confirmed")} fit={items=>setPreviewLine({key:line.key,items})}
           send={readOnly||review?undefined:()=>void change(()=>sendToCosting(id,[line]),()=>setNotice("核算岗已收到物料清单。"))}/>}
         {hasCabinetAttachmentPicker && <QuoteMaterials key={"materials-"+line.key}
+          priceDetails={!checkingData && isSalesAE(f) && f.model ? pricesButton : undefined}
           fields={f} revision={line.revision}
           onPreview={hasCabinetAttachmentPicker && isAE(f.model) ? ()=>setPreviewLine({key:line.key}) : undefined}
           parts={hasCabinetAttachmentPicker ? f.catalogParts : undefined}
@@ -2707,7 +2783,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         }}
         onClose={() => setCostTarget(undefined)} />}
     {checkingData && <QuoteDetailTabs className="quote-selection-detail-section" formatAmount={formatAmount}
-      lines={displayLines} costs={costResult?.costs} freight={pendingFreight || partial ? 0 : Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={displayedShares}
+      lines={displayLines.map(row => awaitingPrice.has(row.id) && row.type === "独立附件" && !row.amount
+        ? { ...row, unitPrice: undefined, amount: undefined } : row)}
+      costs={costResult?.costs} freight={pendingFreight || partial ? 0 : Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={displayedShares}
       salesDetail={{
         partial, showParts: true, audit: costAudit, costReport,
         selectedId: selectedProduct?.id,
@@ -2745,11 +2823,14 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
               }
             }} /></div>;
         },
-        actions: pendingLines.length > 0 && <div className="quote-line-actions">
+        actions: <div className="quote-line-actions">
+          {pricesButton}
+          {pendingLines.length > 0 && <>
           {pendingLines.some(r => !r.valid) && <span role="alert">折扣系数须在 0 到 1 之间</span>}
           <button type="button" className="button" disabled={busy || calculating} onClick={() => setLineRates({})}>撤销明细修改</button>
           {revising && <button type="button" className="button primary" disabled={busy || calculating || pendingLines.some(r => !r.valid)}
             onClick={() => void submitCalculation(true)}>保存并计算</button>}
+          </>}
         </div>,
       }}
       total={checkTotal}

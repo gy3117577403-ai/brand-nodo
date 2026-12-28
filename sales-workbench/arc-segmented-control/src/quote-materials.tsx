@@ -54,8 +54,7 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
   const item = catalog.items.find((record) => record.id === previewId);
   const index = order.indexOf(previewId);
   const selected = catalog.items.find(record => record.id === choice?.id);
-  const missingPrice = selected?.hasSalesPrice === false;
-  const valid = selected && selected.applicable !== false && selected.revision === choice?.revision;
+  const valid = selected && selected.selectable !== false && selected.applicable !== false && selected.revision === choice?.revision;
 
   useLayoutEffect(() => {
     if (!previewId && restore.current) {
@@ -90,7 +89,7 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
     setError("");
   }
   function add() {
-    if (!choice || !valid || missingPrice) return;
+    if (!choice || !valid) return;
     const count = Number(quantity);
     const byMetre = choice.measure === "metre";
     const format = byMetre ? /^\d+(\.\d{1,3})?$/ : /^\d+$/;
@@ -136,8 +135,8 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
           <PriceFacts item={item} />
           <MaterialTags item={item} info={catalog.materialCatalog} full />
           <Button size="sm" variant="secondary"
-            disabled={item.hasSalesPrice === false || item.applicable === false || (choice?.id === item.id && choice.revision === item.revision)} onClick={() => select(item)}>
-            {item.hasSalesPrice === false ? "请联系管理员补充销售价" : item.applicable === false ? "不适用当前柜型" : choice?.id === item.id && choice.revision === item.revision ? "已选此型号" : "选用此型号"}
+            disabled={item.selectable === false || item.applicable === false || (choice?.id === item.id && choice.revision === item.revision)} onClick={() => select(item)}>
+            {item.selectable === false || item.applicable === false ? "不适用当前柜型" : choice?.id === item.id && choice.revision === item.revision ? "已选此型号" : "选用此型号"}
           </Button>
         </section>
       </div>
@@ -149,8 +148,7 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
           disabled={!choice} onChange={event => { setQuantity(event.target.value); setError(""); }} />
         <span>{choice?.unit}</span>
       </label>
-      <Button type="button" size="sm" disabled={!valid || missingPrice} onClick={add}>加入清单</Button>
-      {missingPrice && valid && <p className="price-error" role="alert">请更换附件或联系管理员补充销售价。</p>}
+      <Button type="button" size="sm" disabled={!valid} onClick={add}>加入清单</Button>
       {choice && !catalog.busy && !valid && <p className="price-error" role="alert">已选型号已更新、已迁移或不适用，请重新选择。</p>}
       {error && <p className="price-error" role="alert">{error}</p>}
     </div>
@@ -171,17 +169,18 @@ export function QuotePartsList({ items, base, change, remove, invalid, empty = "
       {change
         ? <button type="button" className="price-quantity-link" title="更换型号或调整用量" aria-label={"更换" + part.name + "或调整用量"} onClick={() => change(part)}>{quantityText(part)}</button>
         : <span>{quantityText(part)}</span>}
-      <UnitPrice item={part} />
+      {part.price == null ? <span /> : <UnitPrice item={part} />}
       {remove && <button type="button" className="price-remove" aria-label={"移除" + part.name} onClick={() => remove(part)}>
         <Trash2 size={15} aria-hidden="true" />
       </button>}
     </li>)}</ul>
-    <p className="price-material-total">每{base}小计 <strong>{complete ? amount(subtotal) : "待核齐"}</strong></p>
+    {complete && <p className="price-material-total">每{base}小计 <strong>{amount(subtotal)}</strong></p>}
   </>;
 }
 
 export function QuoteMaterials({ fields, revision, onPreview, parts, context, base, disabled, onChange, onDoorLock, onAddStandalone, openAccessoryInitially,
-  standaloneRequest, standaloneTrigger, onStandaloneConsumed, onStandaloneReady }: {
+  standaloneRequest, standaloneTrigger, onStandaloneConsumed, onStandaloneReady, priceDetails }: {
+  priceDetails?: React.ReactNode;
   fields: Specs; revision: number;
   onPreview?:()=>void; parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
   onChange?: (parts: QuoteParts, innerEquipment?: Specs["innerEquipment"]) => void;
@@ -215,7 +214,7 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
     {onPreview && selected.length > 0 &&
       <Button type="button" size="sm" variant="secondary" onClick={onPreview}><Box size={15}/>装配预览</Button>}
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
-    {assembly ? <QuoteAssembly fields={fields} revision={revision} context={context} selected={selected}
+    {assembly ? <QuoteAssembly fields={fields} revision={revision} context={context} selected={selected} priceDetails={priceDetails}
       disabled={disabled} onChange={onChange} onDoorLock={matched ? onDoorLock : undefined} openInitially={openAccessoryInitially}
       onStandalone={matched ? onAddStandalone : undefined}
       standaloneRequest={standaloneRequest} standaloneTrigger={standaloneTrigger}

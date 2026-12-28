@@ -270,8 +270,13 @@ class SupplyTests(unittest.TestCase):
         self.assertEqual(sum(row["saleCents"] for row in changed if row["charged"]), 5110)
         pending = self.install_inner(lock="none", brace=True, strip=True, lift=True)
         self.assertEqual({row["kind"] for row in pending if row["pending"]}, {"brace", "strip", "lift"})
-        with self.assertRaisesRegex(wb.Problem, "待补价"):
-            sales_inner_cost.billable(dict(innerHardware=pending))
+        requested = dict(salesAssembly=dict(innerHardware=pending))
+        rows = wb.quick_quote.price_details(self.db, COMPANY, requested)
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(r["amountCents"] is None and r["source"] == "pending" for r in rows))
+        requested["temporaryPrices"] = {rows[0]["key"]: 100}
+        priced = wb.quick_quote.price_details(self.db, COMPANY, requested)
+        self.assertEqual([p["source"] for p in priced], ["temporary", "pending", "pending"])
         ledger = self.ledger()
         material = sales_material.parts.calculate(self.db, COMPANY, self.fields,
             companions=supplies.companion_parts(ledger), sheet=self.sheet)

@@ -76,6 +76,22 @@ class SalesAssemblyPriceTests(unittest.TestCase):
         self.assertEqual(self.line()["fields"]["catalogParts"], saved["catalogParts"])
         self.assertEqual(self.price(saved), result)
 
+    def test_matched_cost_is_never_promoted_and_submitted_rate_is_preserved(self):
+        with self.db:
+            self.db.execute("UPDATE price_catalog SET metadata=json_remove(metadata,'$.salesPrice') WHERE id=?", (BOX,))
+        configured = dict(self.fields, catalogParts={"accessory": [dict(id=BOX, revision=1, perUnit=2)]})
+        pending = self.confirm(configured)["priceAudit"][LINE]
+        self.assertTrue(pending["pending"])
+        self.assertIsNone(pending["priceDetails"][0]["amountCents"])
+        with self.db:
+            self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.salesPrice','22') WHERE id=?", (BOX,))
+        line = self.line()
+        def reprice(status):
+            checked = [(dict(line, status=status), dict(fields=line["fields"], factor=1))]
+            return wb.quick_quote.calculate_sales(self.db, COMPANY, checked, refresh=True)["priceAudit"][LINE]
+        self.assertEqual(reprice("submitted"), pending)
+        self.assertEqual(reprice("confirmed")["priceDetails"][0]["amountCents"], 4400)
+
     def test_standard_hinge_and_forged_match_rejected_for_both_sales_clients(self):
         for plate in (True, False):
             fields = dict(self.fields)
@@ -129,8 +145,9 @@ class SalesAssemblyPriceTests(unittest.TestCase):
             self.price(dict(fields, model="AE_SINGLE", frontDoor="RIGHT_SINGLE"))
         base = self.price(self.fields)
         result = self.confirm(fields)
-        self.assertAlmostEqual(result["total"] - base["total"], 50)
-        self.assertEqual([p["price"] for p in result["accessories"]], [12.5])
+        # The 12.50 purchase price is not a selling rate. Two per cabinet, two cabinets.
+        self.assertAlmostEqual(result["total"] - base["total"], 80)
+        self.assertEqual([p["price"] for p in result["accessories"]], [20])
         saved = self.line()["fields"]
         sheet = sales_assembly.handoff(self.db, COMPANY, saved)
         self.assertEqual([(r["perUnit"], r["quantity"]) for r in sheet["rows"] if r["id"] == LIFT], [(2, 4)])

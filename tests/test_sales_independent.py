@@ -153,8 +153,28 @@ class IndependentAssemblyTests(IndependentAssemblyFixture):
         self.assertTrue(item["hasBusinessPrice"])
         added = self.add(self.request(draft=self.fields))[-1]["fields"]
         self.assertFalse(added["accessoryCatalogPriced"])
-        with self.assertRaisesRegex(Problem, "缺少销售价"):
-            wb.quick_quote.standalone_accessory_price(self.db, wb.COMPANY, added)
+        self.assertIsNone(wb.quick_quote.standalone_accessory_price(self.db, wb.COMPANY, added))
+        row, = wb.quick_quote.price_details(self.db, wb.COMPANY, added)
+        self.assertEqual((row["source"], row["unitCents"], row["amountCents"]), ("pending", None, None))
+        priced = dict(added, temporaryPrices={BOX: 0})
+        free, = wb.quick_quote.price_details(self.db, wb.COMPANY, priced)
+        self.assertEqual((free["source"], free["amountCents"], free["perUnit"]), ("temporary", 0, 1))
+
+    def test_refresh_catalogue_without_mutating_pending_or_temporary_snapshot(self):
+        self.db.execute("UPDATE price_catalog SET metadata=json_remove(metadata,'$.salesPrice') WHERE id=?", (BOX,))
+        added = self.add(self.request(draft=self.fields))[-1]["fields"]
+        frozen = wb.quick_quote.refresh_sales_prices(self.db, wb.COMPANY, added)
+        self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.salesPrice','105.5') WHERE id=?", (BOX,))
+        def detail(fields, refresh=False):
+            row, = wb.quick_quote.price_details(self.db, wb.COMPANY, fields, refresh=refresh)
+            return row["source"], row["unitCents"]
+        self.assertEqual(detail(frozen), ("pending", None))
+        self.assertEqual(detail(frozen, True), ("catalog", 10550))
+        updated = wb.quick_quote.refresh_sales_prices(self.db, wb.COMPANY, dict(frozen, temporaryPrices={BOX: 1234}))
+        self.assertEqual(detail(updated), ("temporary", 1234))
+        updated.pop("temporaryPrices")
+        self.assertEqual(detail(updated), ("catalog", 10550))
+        self.assertEqual(detail(frozen), ("pending", None))
 
 
 class TechnicalMatchTests(IndependentAssemblyFixture):

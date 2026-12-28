@@ -54,8 +54,15 @@ class LockPriceTests(SalesSelectionFixture):
         self.assertEqual(self.price(self.bare)["total"], 1960)
         self.edit_price(9205, reference="3", basis="业务价")
         self.assertIsNone(self.preview(self.large)["doorLock"]["deltaCents"])
-        with self.assertRaisesRegex(Problem, "销售价和参考价"):
-            self.price(self.large)
+        result = self.price(self.large)
+        audit = result["priceAudit"][KEYS[0]]
+        self.assertTrue(audit["pending"])
+        missing, = [row for row in audit["priceDetails"] if row["source"] == "pending"]
+        self.assertEqual((missing["key"], missing["amountCents"]), ("outer:MS821:auxiliary-rate-9205", None))
+        self.assertEqual(result["total"], 2 * (1000 + expected - 3))
+        filled = dict(self.large, temporaryPrices={missing["key"]: 300})
+        details = wb.quick_quote.price_details(self.db, wb.COMPANY, filled)
+        self.assertEqual(sum(p["amountCents"] for p in details), expected * 100)
         self.assertEqual(self.price(self.fields)["total"], 2000)
 
     def test_ignore_client_amount_freeze_price_and_restore_stock(self):

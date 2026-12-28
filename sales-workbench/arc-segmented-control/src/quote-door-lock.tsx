@@ -17,7 +17,7 @@ const notes: Record<DoorLockChoice, string> = {
 
 function difference(lock: AssemblyDoorLock) {
   if (lock.value === "stock") return "";
-  if (lock.deltaCents == null) return "待补价";
+  if (lock.deltaCents == null) return "";
   if (!lock.deltaCents) return "无差价";
   return (lock.deltaCents > 0 ? "+" : "−") + (Math.abs(lock.deltaCents) / 100).toFixed(2) + " 元/台";
 }
@@ -87,8 +87,8 @@ export function QuoteDoorLock({ context, revision, fields, lock, trigger, invali
       }
       onApply(value, result);
       setOpen(false);
-      showQuoteToast({ tone: next.deltaCents === null ? "info" : "success",
-        message: value === "stock" ? "已恢复随规格 · " + next.current : next.current + " · " + difference(next) });
+      showQuoteToast({ tone: "success", message: value === "stock" ? "已恢复随规格 · " + next.current
+        : [next.current, difference(next)].filter(Boolean).join(" · ") });
     } catch (cause) {
       if (!controller.signal.aborted) setError(explain(cause));
     } finally {

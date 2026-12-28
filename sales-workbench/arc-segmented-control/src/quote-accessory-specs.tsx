@@ -31,7 +31,7 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId, problem
     setError("");
     void Promise.all(sourceKinds.map(kind => loadPrices(kind, { quote: quoteId, line: lineId }, request.signal)))
       .then(groups => setCatalog(groups.flatMap((group, index) => group.items
-        .filter(item => item.selectable !== false && item.hasSalesPrice)
+        .filter(item => item.selectable !== false && item.applicable !== false)
         .map(item => ({ ...item, kind: sourceKinds[index] })))))
       .catch(() => { if (!request.signal.aborted) setError("暂时无法读取附件价格库。"); });
     return () => request.abort();
@@ -73,15 +73,12 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId, problem
       onChange={event => onChange({ ...fields, finish: event.target.value })} />
     <Textarea label="加工要求" value={fields.requirements} maxLength={500}
       onChange={event => onChange({ ...fields, requirements: event.target.value })} />
-    {fields.accessorySource ? <p role="status">{fields.accessoryCatalogPriced === false
-      ? "此适配件待补销售价，可先保存选型。" : "已按原柜体匹配，按独立数量计价。"}</p> : <>
+    {fields.accessorySource ? <p role="status">已按原柜体匹配，按独立数量计价。</p> : <>
     {openCatalog || selected ? <Select label="面价来源" options={[manualOption, ...options]}
       value={selected?.id ?? "manual"} onValueChange={choose} /> :
       <Button type="button" size="sm" variant="secondary" onClick={() => setOpenCatalog(true)}>从附件价格库选用</Button>}
     {openCatalog && (error ? <p role="alert">{error}</p> : !catalog ? <p><TimedLoad compact label="正在读取附件目录" /></p>
       : !options.length ? <p role="status">目录暂无可选附件，可填写已核定的面价。</p> : null)}
-    {selected && <p role="status">{fields.accessoryCatalogPriced === false
-      ? "此规格缺少销售价，请更换规格或联系管理员补价。" : "计算报价时自动使用库中销售价。"}</p>}
     {!selected &&
       <Input label="销售单价（元）"
         inputMode="decimal" value={fields.accessoryFacePrice ?? ""}

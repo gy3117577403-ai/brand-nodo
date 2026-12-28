@@ -27,10 +27,15 @@ def digest(value):
 def _unit_fields(fields):
     # Order quantities and presentation fields cannot change one cabinet's CAD or assembly.
     data = {k: v for k, v in fields.items() if k not in (
-        "quantity", "finish", "color", "requirements", "drawingNo", "evidence", "quoteRemark", "quoteRemarkManual")}
+        "quantity", "finish", "color", "requirements", "drawingNo", "evidence", "quoteRemark", "quoteRemarkManual",
+        "temporaryPrices", "temporaryPriceHistory", "salesPriceSnapshot")}
     if data.get("salesAssembly"):
         assembly = dict(data["salesAssembly"])
         assembly.pop("confirmedAt", None)
+        if "innerHardware" in assembly:
+            assembly["innerHardware"] = [
+                {k: v for k, v in part.items() if k not in ("saleCents", "saleSource", "pending")}
+                for part in assembly["innerHardware"]]
         for key in ("standard", "processes"):
             if key in assembly:
                 assembly[key] = [{k: v for k, v in part.items() if k != "total"} for part in assembly[key]]
