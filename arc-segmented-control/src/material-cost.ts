@@ -179,6 +179,32 @@ function specifications(rule: CostRule, material: string, item?: PriceRecord) {
   return { sizes, matching };
 }
 
+// Only archived prices and valid, maintained overrides belong to the family list.
+export function modelPriceRows(items: PriceRecord[], library?: CostLibrary) {
+  return items.filter(p => !p.priceHidden).flatMap(p => {
+    const rule = selectedRule(library, p.costRule?.rule);
+    const material = p.costRule?.material || p.material || "";
+    const original = p.costRule?.cabinet ?? {};
+    const archive = { p, spec: p.specification || p.name, material, sale: p.salesPrice, issue: p.facePriceIssue };
+    if (!rule) return [archive];
+    const sizes = new Map<string, FacePrice[]>();
+    for (const face of currentFaces(p, rule)) {
+      const key = rule.dimensions.map(k => face.dims[k]).join("/");
+      sizes.set(key, [...(sizes.get(key) ?? []), face]);
+    }
+    const rows = [archive];
+    for (const matches of sizes.values()) {
+      const [face] = matches;
+      const sale = matches.length === 1 && validSale(face.sale) ? face.sale : undefined;
+      const issue = sale ? undefined : "规格面价有重复或金额待核";
+      if (sameDims(rule, face.dims, original)) Object.assign(archive, { sale, issue });
+      else rows.push({ p, material, sale, issue,
+        spec: rule.dimensions.map(k => k + " " + face.dims[k]).join(" × ") + " mm" });
+    }
+    return rows;
+  });
+}
+
 export function specificationCount(item: PriceRecord, library?: CostLibrary) {
   const rule = selectedRule(library, item.costRule?.rule);
   return rule ? specifications(rule, item.costRule?.material ?? "", item).sizes.size : 0;

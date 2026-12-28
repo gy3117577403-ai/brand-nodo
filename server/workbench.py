@@ -1343,6 +1343,13 @@ def record_review_return(db, qid, version, reason, reviewer):
     return documents(db, qid)
 
 
+def apply_review_nature(output, data):
+    # Older clients submit without this field. Preserve their saved output settings.
+    if "orderNature" in data:
+        need(data["orderNature"] in ("INTERNAL", "EXTERNAL"), "请选择内部或外部。")
+        output["orderNature"] = data["orderNature"]
+
+
 def resubmit_quote_review(db, qid, data):
     doc = documents(db, qid)
     quote_customers.guard_submission(db, COMPANY, doc)
@@ -1372,6 +1379,12 @@ def resubmit_quote_review(db, qid, data):
             check_sales_review_fields(db, line["fields"])
         else:
             checked_fields(line["fields"], {file["id"] for file in line["files"]}, True)
+    if "orderNature" in data:
+        header = json.loads(record(db, qid)["header"])
+        output = header.setdefault("draftQuoteOutput", {"revision": 0, "edits": {}})
+        apply_review_nature(output, data)
+        db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+        doc["draftQuoteOutput"] = output
     db.execute(
         "UPDATE quote_review_rounds SET submitted_at=?,submitted_snapshot=? WHERE quote_id=? AND round=?",
         (now(), encoded(revision_with_audit(db, doc)), qid, review["round"]),
@@ -1447,6 +1460,7 @@ def submit_sales_review(db, qid, data):
              and generated.get("lines") == [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]]
              and generated.get("outputRevision", 0) == settings.get("revision", 0),
              "请按当前明细重新生成报价单后再提交。", 409)
+    apply_review_nature(settings, data)
     checked = list(prepared_sales_lines(db, doc, data.get("lines")))
     for line, _ in checked:
         if line.get("engineering"):
@@ -4705,6 +4719,14 @@ class Handler(BaseHTTPRequestHandler):
                     account["draftSpace"] = workspace_drafts.space(self)
                 if self.preview_account_switch:
                     account["number"] = self.principal.username
+                    archive_path = self.server.db_path.parent / "preview-draft-archive.json"
+                    if archive_path.is_file():
+                        try:
+                            archive = json.loads(archive_path.read_text(encoding="utf-8"))
+                            if isinstance(archive, dict) and isinstance(archive.get(self.owner), dict):
+                                account["previewDraftArchive"] = archive[self.owner]
+                        except (OSError, ValueError):
+                            pass
                     if getattr(self, "local_preview", lambda: False)():
                         account["previewDraftSpace"] = self.server.db_path.parent.name
                     account["technicalSupervisor"] = self.principal.username in getattr(

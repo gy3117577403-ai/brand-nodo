@@ -314,7 +314,9 @@ class QuoteFlowTest(unittest.TestCase):
             "unitPrice": 2500, "serial": 1,
         }]}), encoding="utf-8")
         with self.db, patch.object(wb.quick_quote, "FACE_PRICES", face_prices):
-            submitted = wb.submit_sales_review(self.db, doc["id"], data)
+            self.assert_problem(422, wb.submit_sales_review, self.db, doc["id"], {**data, "orderNature": "OTHER"})
+            submitted = wb.submit_sales_review(self.db, doc["id"], {**data, "orderNature": "INTERNAL"})
+        self.assertEqual(submitted["draftQuoteOutput"]["orderNature"], "INTERNAL")
         self.assertEqual(submitted["review"]["status"], "approval")
         self.assertIn({"id": doc["id"], "round": 1, "status": "approval"}, wb.own_quote_review_states(self.db))
         self.assertEqual(submitted["review"]["totalCents"], 400_000)
@@ -373,8 +375,9 @@ class QuoteFlowTest(unittest.TestCase):
             generated = wb.generate_revision_quote_sheet(self.db, doc["id"], source)
             self.assertEqual(generated["sheet"]["amountCents"], 430_000)
             revised = wb.resubmit_quote_review(self.db, doc["id"], {
-                **source, "generationId": generated["generationId"],
+                **source, "generationId": generated["generationId"], "orderNature": "EXTERNAL",
             })
+            self.assertEqual(revised["draftQuoteOutput"]["orderNature"], "EXTERNAL")
             self.assertEqual(wb.previous_review_quote_sheet(self.db, doc["id"]), previous)
         self.assertEqual(revised["review"]["status"], "approval")
         self.assertIn({"id": doc["id"], "round": 2, "status": "approval"}, wb.own_quote_review_states(self.db))
@@ -383,6 +386,8 @@ class QuoteFlowTest(unittest.TestCase):
         approved = next(row for row in flow.versions(self.db, *self.scope) if row["quoteId"] == doc["id"])
         self.assertEqual(approved["version"], "V1")
         self.assertEqual(approved["amountCents"], 430_000)
+        outputs = json.loads(wb.record(self.db, doc["id"])["header"])["versionQuoteOutputs"]
+        self.assertEqual(outputs[approved["id"]]["orderNature"], "EXTERNAL")
 
     def test_list_metadata_uses_the_matching_version_and_real_submission(self):
         with self.db:

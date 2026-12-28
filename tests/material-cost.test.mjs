@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   boundCost, computeCostStep, evaluateCost, faceReferences, readDimension,
-  specificationRows, validDimension, validSale,
+  modelPriceRows, specificationRows, validDimension, validSale,
 } from "../arc-segmented-control/src/material-cost.ts";
 
 function fixture() {
@@ -32,6 +32,16 @@ function fixture() {
   };
   return { library, rule, item, dims, other, face, ref };
 }
+
+test("family prices preserve overrides and extra sizes, excluding hidden or obsolete records", () => {
+  const { item, library, face, other } = fixture();
+  const extra = { ...face, dims: other, sale: "23.00" };
+  const active = { ...item, facePrices: [face, extra, { ...face, ruleVersion: "old" }] };
+  const archived = { ...item, costRule: undefined, facePrices: [] };
+  const rows = modelPriceRows([active, archived, { ...item, priceHidden: true }], library);
+  assert.deepEqual(rows.map(row => row.sale), ["18.00", "23.00", "19.0000"]);
+  assert.equal(modelPriceRows([{ ...item, facePrices: [face, face] }], library)[0].sale, undefined);
+});
 
 test("the sales expression is never executed and only complete arithmetic stacks are accepted", () => {
   const step = { unit: "元", expression: 'throw new Error("do not execute")' };

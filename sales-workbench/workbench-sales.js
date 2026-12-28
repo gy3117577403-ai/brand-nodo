@@ -308,6 +308,21 @@ function exampleRequestId(code) {
   return "f5e21d49-9249-4b4a-a90e-" + code.slice(1).padStart(12, "0");
 }
 
+// Preview-only cleanup of old browser drafts. Leave the underlying records accessible
+// in the quote list, and never suppress a synced, assigned or ambiguous set of tasks.
+function previewDraftTodos(tasks, ownerId, archive) {
+  if (!archive || !Number.isSafeInteger(archive.count) || archive.count < 1) return tasks;
+  const from = Date.parse(archive.from), until = Date.parse(archive.until);
+  const matches = new Set(tasks.filter(task => {
+    const entry = task.intake;
+    if (!entry || entry.kind !== "quote" || entry.ownerId !== ownerId || entry.customer !== archive.customer ||
+        task.stage !== "selection" || task.selection || task.version || entry.officialCode || task.id !== "待同步") return false;
+    const created = Date.parse(entry.createdAt);
+    return created >= from && created < until;
+  }));
+  return matches.size === archive.count ? tasks.filter(task => !matches.has(task)) : tasks;
+}
+
 function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreated, onQuoteChanged, intakeOptions) {
   const supervisor = Boolean(intakeOptions.supervisor);
   const canUseSales = intakeOptions.canUseSales !== false;
@@ -3018,7 +3033,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     closeCreate: () => intake?.close(),
     get homeQuotes() {
       const own = workbenchRecords(activeQuotes()).filter(quote => quote.isTask);
-      return [...own, ...teamReviews];
+      return [...previewDraftTodos(own, intakeOptions.ownerId, intakeOptions.previewDraftArchive), ...teamReviews];
     },
     get localTodoQuotes() {
       return currentQuotes().filter(quote => quote.isExample && quote.isTask &&

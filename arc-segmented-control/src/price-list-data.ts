@@ -82,42 +82,34 @@ export function trialLabel(models:string[]){
 }
 
 
-// These JP models have catalogue prices, but the actual cutting dimensions come from the drawing.
-export function shelfFamily(p:PriceRecord){
-  if(p.kind!=="accessory"||p.supplySource||p.selectable===false)return;
-  if(p.name==="无孔承板"&&(p.code==="JN-ATT-029"||p.code?.startsWith("JN-XL-52-")))return "family:JP-solid";
-  if(p.name==="有孔承板"&&(p.code==="JN-ATT-030"||p.code?.startsWith("JN-XL-53-")))return "family:JP-perforated";
+// Display families only. Each selected variant keeps its own ID, unit, scope and formula.
+export function specificationKey(p:PriceRecord){
+  if(p.kind!=="accessory"||p.supplySource||p.selectable===false||!p.name?.trim())return p.id;
+  let name=normalize(p.name).replace(/\s+/g,"");
+  if(p.code?.startsWith("FJ.AE.KZG."))name=name.replace(/^(ae箱深度扩展轨)\d+$/,"$1");
+  if(p.code==="FJ.AE.HDXBGJ.40")name=name.replace(/40$/,"");
+  if(p.code?.startsWith("FJ.AE.FJD1."))name=name.replace(/fjd1$/,"");
+  if(p.code?.startsWith("JN-ATT-037-GD-")&&name==="福马轮")return "family:JN-ATT-037-GD";
+  return "family:"+name;
 }
 
-export function shelfPrices(items:PriceRecord[]){
-  const families=new Map<string,PriceRecord[]>();
-  for(const p of items){
-    const key=shelfFamily(p);
-    if(!key||p.priceHidden||!p.code.startsWith("JN-XL-"))continue;
-    const group=families.get(key)??[];
-    group.push(p);
-    families.set(key,group);
+export const parentDrawing=(p:PriceRecord)=>["JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"].includes(p.code);
+
+export function specificationPrices(items:PriceRecord[]){
+  const families=specificationGroups(items);
+  for(const [key,members] of families){
+    // A parent drawing with no independent sale is a selector entry only.
+    const prices=members.filter(p=>!p.priceHidden&&(!parentDrawing(p)||validSale(p.salesPrice)||p.facePrices?.length));
+    if(members.length<2||!prices.length)families.delete(key);
+    else families.set(key,prices.sort((a,b)=>(a.code||"").localeCompare(b.code||"","zh-CN",{numeric:true})));
   }
   return families;
 }
 
-// Imported size variants share a pricing rule. Keep each archive ID for edits and batch operations.
-export function specificationKey(p:PriceRecord, batch=false) {
-  if(batch || p.kind!=="accessory" || p.selectable===false || p.supplySource)return p.id;
-  const shelf=shelfFamily(p);
-  if(shelf)return shelf;
-  // GD casters are individual models, including variants with no assigned cabinet or price yet.
-  if(p.name==="福马轮" && p.code?.startsWith("JN-ATT-037-GD-"))return "family:JN-ATT-037-GD";
-  const rule=p.costRule;
-  if(!p.code?.startsWith("JN-XL-") || !rule?.cabinet || !Object.keys(rule.cabinet).length)return p.id;
-  return JSON.stringify([p.name,rule.rule,rule.material,p.material,p.unit,categoryOf(p),p.firstCategory,
-    [...(p.targets??[])].sort(),Object.keys(rule.cabinet).sort()]);
-}
-
-export function specificationGroups(items:PriceRecord[],batch:boolean) {
+export function specificationGroups(items:PriceRecord[]) {
   const groups=new Map<string,PriceRecord[]>();
   for(const p of items){
-    const key=specificationKey(p,batch);
+    const key=specificationKey(p);
     const members=groups.get(key);
     if(members)members.push(p);
     else groups.set(key,[p]);

@@ -14,6 +14,18 @@ test("自制件重量按行数量汇总，损耗只计一次，缺少记录时�
   assert.equal(quoteWeight(lines, { a, b: { weightKg: 1.5 } }), "24.93 kg");
 });
 
+test("预览待办清理仅匹配指定账号、客户、时间和数量，保留正式报价及其他草稿", () => {
+  const { previewDraftTodos } = setup();
+  const task = {id:"待同步",stage:"selection",intake:{ownerId:"me",kind:"quote",customer:"A",createdAt:"2026-05-04"}};
+  const archive = {customer:"A",from:"2026-05-01",until:"2026-05-05",count:2};
+  const keep = [{...task,id:"S001"}, {...task,selection:{}}, ...[{ownerId:"other"},{customer:"B"},
+    {createdAt:"2026-05-06"},{officialCode:"S002"},{kind:"inquiry"}].map(fields=>({...task,intake:{...task.intake,...fields}}))];
+  const tasks = [task, {...task}, ...keep];
+  assert.deepEqual(previewDraftTodos(tasks, "me", archive), keep);
+  assert.equal(previewDraftTodos(tasks, "me"), tasks);
+  assert.equal(previewDraftTodos(tasks, "me", {...archive,count:1}), tasks);
+});
+
 test("直签合同省略报价环节，报价和订单形成的合同保留前五步", () => {
   const { contractHistoryLabels } = setup();
   assert.deepEqual([...contractHistoryLabels({ origin: "direct" })], []);

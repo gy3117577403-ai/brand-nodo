@@ -11,11 +11,11 @@ import { validSale } from "./material-cost";
 const rateTitle=({name,p}:Entry)=>[name,p.specification||p.code].filter(Boolean).join(" · ");
 
 type AmountProps={
-  row:Entry; mode:"cost"|"faces"; readOnly:boolean;
+  row:Entry; mode:"cost"|"faces"; readOnly:boolean; familyCount?:number;
   show:(p:PriceRecord,mode:"cost"|"faces",origin:HTMLButtonElement)=>void;
 };
 
-export function TrialAmount({row,mode,readOnly,show}:AmountProps){
+export function TrialAmount({row,mode,readOnly,show,familyCount}:AmountProps){
   const {p,formula,faceStatus}=row;
   if(p.priceHidden)return null;
   const cost=mode==="cost";
@@ -26,7 +26,7 @@ export function TrialAmount({row,mode,readOnly,show}:AmountProps){
   const text=hint?(validSale(archive)?"原价 "+amount(archive):"待核对"):value===null?(cost?"待试算":faceStatus):amount(value);
   const link=cost?(!formula?"查看档案":value===null?"按尺寸试算":"查看公式"):
     formula||value!==null?"查看面价":hint?"查看档案":editable(p)?"维护面价":"查看档案";
-  const caption=!cost&&row.faceCount>1?"查看 "+row.faceCount+" 档":link;
+  const caption=familyCount?"多规格面价（"+familyCount+"）":!cost&&row.faceCount>1?"查看 "+row.faceCount+" 档":link;
   const detail=hint?["待核",hint,text+" / "+p.unit].join(" · "):[label,text,p.unit].join(" · ");
   if(p.selectable===false&&value===null&&!formula&&!hint)return <span className="pc-money">—</span>;
   const content=<span className="pc-money">
@@ -36,7 +36,7 @@ export function TrialAmount({row,mode,readOnly,show}:AmountProps){
   </span>;
   if(readOnly)return content;
   return <button type="button" className="pc-rate pc-inspect-price" title={detail}
-    aria-label={[link,rateTitle(row),label,detail].join(" · ")}
+    aria-label={familyCount?row.name+"多规格面价":[link,rateTitle(row),label,detail].join(" · ")}
     onClick={e=>{e.stopPropagation();show(p,mode,e.currentTarget);}}>
     {content}
   </button>;

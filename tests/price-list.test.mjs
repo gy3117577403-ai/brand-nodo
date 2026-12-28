@@ -7,7 +7,7 @@ const hook = registerHooks({resolve(name,context,next) {
   const local = context.parentURL?.includes("/arc-segmented-control/src/") && /^\.\/[\w-]+$/.test(name);
   return next(local ? name+".ts" : name,context);
 }});
-const { shelfPrices, specificationGroups, catalogEntries, describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, listProgress, preferences, targetName } =
+const { specificationPrices, specificationGroups, catalogEntries, describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, listProgress, preferences, targetName } =
   await import("../arc-segmented-control/src/price-list-data.ts");
 const { priceGroups } = await import("../arc-segmented-control/src/price-material-groups.ts");
 const { catalogProductSeries, experienceSeries } =
@@ -19,10 +19,18 @@ test("JP shelf model prices stay separate by hole type and exclude the base draw
   const solid={...base,id:"a",code:"JN-XL-52-170",salesPrice:"255.9814",specification:"JP · JP791088 · SECC"};
   const holes={...base,id:"b",code:"JN-XL-53-186",salesPrice:"157.2217",name:"有孔承板"};
   const hidden={...solid,id:"hidden",code:"JN-XL-52-171",priceHidden:true};
-  const items=[base,solid,holes,hidden];
-  assert.equal(specificationGroups(items,false).size,2);
-  assert.equal(specificationGroups(items,true).size,4);
-  assert.deepEqual([...shelfPrices(items).values()],[[solid],[holes]]);
+  const items=[base,solid,{...base,id:"base2",name:"有孔承板",code:"JN-ATT-030"},holes,hidden];
+  assert.equal(specificationGroups(items).size,2);
+  assert.deepEqual([...specificationPrices(items).values()],[[solid],[holes]]);
+});
+
+test("inner and side door drawings retain their own priced variants without an empty parent price",()=>{
+  const door={kind:"accessory",id:"base",code:"JN-ATT-023",name:"内门",selectable:true};
+  const side={...door,id:"side",code:"JN-ATT-047",name:"侧门"};
+  const ae={...door,id:"ae",code:"JN-XL-45-113",salesPrice:"91.6441"};
+  const jp={...door,id:"jp",code:"JN-XL-51-151",salesPrice:"366.8575"};
+  const steel={...side,id:"steel",code:"JN-XL-66-230",salesPrice:"150.0000",unit:"扇"};
+  assert.deepEqual([...specificationPrices([ae,door,jp,steel,side]).values()],[[ae,jp],[steel]]);
 });
 
 test("GD casters share a row across price and scope differences without merging auxiliary records",()=>{
@@ -31,25 +39,36 @@ test("GD casters share a row across price and scope differences without merging 
   const pending={...caster,id:"60",code:"JN-ATT-037-GD-60-F-PEU",specification:"GD-60-F-PEU",targets:[],price:null};
   const items=[caster,pending,{...caster,id:"aux",kind:"auxiliary",code:"JN-XL-64-225"},
     {...caster,id:"other",code:"JN-ATT-038-GD-80-F"}];
-  const groups=specificationGroups(items,false);
+  const groups=specificationGroups(items);
   assert.equal(groups.size,3);
   assert.deepEqual([...groups.values()][0],[caster,pending]);
-  assert.equal(specificationGroups(items,true).size,4);
-  assert.deepEqual([...specificationGroups([pending],false).values()],[[pending]]);
+  assert.deepEqual([...specificationGroups([pending]).values()],[[pending]]);
 });
 
-test("self-made size groups preserve distinct formulas, materials, targets and batch IDs",()=>{
+test("one self-made row retains all formulas, materials, targets and archive IDs",()=>{
   const top={id:"a",kind:"accessory",code:"JN-XL-50-141",name:"防雨顶",targets:["AE"],
     costRule:{rule:50,material:"SECC",cabinet:{宽度:200,深度:150}}};
   const wide={...top,id:"b",code:"JN-XL-50-147",salesPrice:"118.8187",
     costRule:{...top.costRule,cabinet:{宽度:600,深度:350}}};
   const items=[top,wide,{...wide,id:"c",costRule:{...wide.costRule,rule:59}},
     {...wide,id:"d",targets:["JP"]},{...wide,id:"e",costRule:{...wide.costRule,material:"SUS304"}}];
-  const groups=specificationGroups(items,false);
-  assert.equal(groups.size,4);
-  assert.deepEqual([...groups.values()][0],[top,wide]);
-  assert.equal(specificationGroups(items,true).size,5);
-  assert.equal([...specificationGroups([wide],false).values()][0][0].salesPrice,"118.8187");
+  const groups=specificationGroups(items);
+  assert.deepEqual([...groups.values()],[items]);
+  assert.deepEqual([...specificationPrices(items).values()][0].map(p=>p.id).sort(),["a","b","c","d","e"]);
+  assert.equal([...specificationGroups([wide]).values()][0][0].salesPrice,"118.8187");
+});
+
+test("size suffixes and spacing collapse only for the corresponding catalogue models",()=>{
+  const items=[
+    ["AE 箱深度扩展轨 187","FJ.AE.KZG.187"],["AE 箱深度扩展轨 327","FJ.AE.KZG.327"],
+    ["防雨顶 FJD1","FJ.AE.FJD1.600.300"],["防雨顶","JN-XL-50-147"],
+    ["JP 控制柜侧板","JN-ATT-001"],["JP控制柜侧板","JN-XL-02-002"],
+    ["蝴蝶型壁挂件 40","FJ.AE.HDXBGJ.40"],["蝴蝶型壁挂件","FJ.AE.HDXBGJ"],
+    ["防雨顶焊接总成","FJ.FYD.400.250"],["防雨顶 FJD1","OTHER"],
+  ].map(([name,code])=>({name,code,id:code,kind:"accessory"}));
+  items.push({...items[3],id:"ref",selectable:false},{...items[3],id:"supply",supplySource:"purchased"});
+  assert.deepEqual([...specificationGroups(items).values()].map(group=>group.length),[2,2,2,2,1,1,1,1]);
+  assert.equal(specificationPrices(items).size,4);
 });
 
 const cabinet = (code,name,parent="AE") => ({code,displayCode:code,name,parent,active:true});

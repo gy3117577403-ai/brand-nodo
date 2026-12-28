@@ -1726,9 +1726,10 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.quote-cost-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; }
-.quote-cost-heading strong { font-size: 16px; color: var(--operation-ink); }
-.quote-cost-heading [role="status"] { color: var(--secondary); }
+#sales-record .quote-detail-table tr[aria-selected] { cursor: pointer; }
+#sales-record .quote-detail-table tr[aria-selected="true"] > td { background: var(--selected); }
+#sales-record .quote-detail-table tr[aria-selected="true"] > td:first-child { box-shadow: inset 3px 0 var(--focus); }
+#sales-record .quote-detail-table tr[aria-selected]:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .quote-cost-report { margin-top: 12px; font: var(--sales-field-type); }
 .quote-cost-report p { margin: 6px 0 12px; color: var(--secondary); font-size: var(--workspace-caption-size); }
 .quote-cost-report .quote-detail-scroll { container-type: inline-size; }

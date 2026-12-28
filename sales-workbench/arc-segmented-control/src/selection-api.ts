@@ -487,15 +487,16 @@ export function sendToCosting(id: string, lines: SelectionLine[]) {
     lines: lines.map(({ key, revision }) => ({ key, revision })),
   });
 }
-export function resubmitQuoteReview(id: string, round: number, lines: SelectionLine[], generationId?: string) {
+export function resubmitQuoteReview(id: string, round: number, lines: SelectionLine[], orderNature: NonNullable<QuoteOutputSettings["orderNature"]>, generationId?: string) {
   return request<SelectionDoc>("/quotes/" + id + "/resubmit-review", "POST", {
     round,
+    orderNature,
     generationId,
     lines: lines.map(({ key, revision }) => ({ key, revision })),
   });
 }
-export function submitQuoteReview(id: string, outputRevision: number, lines: (SalesPriceLine & { configuration: Specs })[], direct = false, generatedAt?: string) {
-  return request<SelectionDoc>("/quotes/" + id + (direct ? "/finalize-own" : "/submit-review"), "POST", { outputRevision, lines, generatedAt });
+export function submitQuoteReview(id: string, outputRevision: number, lines: (SalesPriceLine & { configuration: Specs })[], orderNature: NonNullable<QuoteOutputSettings["orderNature"]>, direct = false, generatedAt?: string) {
+  return request<SelectionDoc>("/quotes/" + id + (direct ? "/finalize-own" : "/submit-review"), "POST", { outputRevision, lines, orderNature, generatedAt });
 }
 export function supplement(id: string, line: SelectionLine, files: File[], revisionLabel: string, draftDrawingIds: string[], replaceId?: string) {
   const form = new FormData();

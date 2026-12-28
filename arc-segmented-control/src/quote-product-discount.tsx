@@ -159,17 +159,18 @@ export function quoteLineFactors(quoteKey: string, lines: DiscountLine[]) {
 }
 
 export function QuoteDiscountCard({ label, factorLabel, count, selected, value, mixed, disabled, canSave, onChange, onSave, feedback, saveLabel = "保存" }: {
-  label: string; count: number; selected?: boolean; value: string; mixed?: boolean;
+  label: string; count?: number; selected?: boolean; value: string; mixed?: boolean;
   disabled?: boolean; canSave?: boolean; onChange: (value: string) => void; onSave?: () => void;
   feedback?: { text: string; failed: boolean }; saveLabel?: string; factorLabel?: string;
 }) {
   const id = useId();
   const Card = onSave ? "form" : "div";
+  const detail = [count === undefined ? "" : count + " 项明细", mixed ? "多值" : factorLabel].filter(Boolean).join(" · ");
   return <Card className="quote-discount-group" data-selected={selected || undefined}
     onSubmit={onSave ? event => { event.preventDefault(); if (canSave && !disabled) onSave(); } : undefined}>
     <div>
       <label htmlFor={id}>{label}</label>
-      <small>{count} 项明细{mixed ? " · 多值" : factorLabel ? " · " + factorLabel : ""}</small>
+      {detail && <small>{detail}</small>}
     </div>
     <div className="quote-discount-control">
       <input id={id} aria-label={label + "折扣系数"} className="tabular" type="number"

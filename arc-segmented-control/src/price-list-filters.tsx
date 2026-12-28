@@ -42,7 +42,7 @@ export function CatalogTools({query,update,list,showList,manage,manager,tryCost}
 export function Categories({categories,query,update,manager:m,manage,kind}:Props){
   const group=(key:string,label:string,icon:ReactNode)=>
     <button type="button" key={key} title={label} aria-pressed={key===query.category} onClick={()=>update({category:key})}>
-      {icon}<span>{label}</span><small>{new Set(m.rows.filter(p=>inGroup(p,key)).map(p=>specificationKey(p,m.batch))).size}</small>
+      {icon}<span>{label}</span><small>{new Set(m.rows.filter(p=>inGroup(p,key)).map(specificationKey)).size}</small>
     </button>;
   return <nav className="md-nav pc-categories" aria-label="物料分类">
     {group("","全部物料",<Boxes/>)}

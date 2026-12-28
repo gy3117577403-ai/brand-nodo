@@ -1215,7 +1215,7 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=sales-orders-20261215b">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=spec-scope-1228g">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=margin-row-1228k">
 <style id="cabinet-contract-style">
     .cabinet-contract { max-width: 910px; color: #111; background: #fff; font: 13px/1.4 "SimSun","Songti SC",serif; }
     .cabinet-contract h2 { margin: 0 0 4px; font-size: 22px; font-weight: 500; text-align: center; }
@@ -2232,11 +2232,11 @@
   <script src="/order-fulfillment.js?v=invoice-after-first-shipment"></script>
   <script src="/order-work.js?v=contract-stages-1228b"></script>
   <link id="knowledge-styles" rel="stylesheet" media="not all" href="/sales-workbench/arc-segmented-control/dist/knowledge.css?v=spec-scope-1228g">
-  <script src="/sales-workbench/arc-segmented-control/dist/knowledge.js?v=gd-casters-1228h"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=spec-scope-1228g"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/knowledge.js?v=family-prices-1228m"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=discount-label-1228k"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=spec-scope-1228g"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=preview-drafts-1228m"></script>
   <script src="/sales-workbench/workbench-home.js?v=home-1228d"></script>
   <script>
     "use strict";
@@ -6711,6 +6711,7 @@
         company: "NODO", companyId: "nodo", ownerId: homeOwnerId, supervisor: supervisorLayout, canUseSales, admin: workspaceAccount?.role === "admin",
         navigate: openWorkspaceDestination,
         office: Boolean(workspaceAccount),
+        previewDraftArchive: workspaceAccount?.previewAccountSwitch && workspaceAccount.previewDraftArchive,
         allowQuoteSimulation: Boolean(workspaceRoleSwitch) && canUseSales && !framePreview,
         mountContract: mountQuoteContract,
         onContractsChanged() {
