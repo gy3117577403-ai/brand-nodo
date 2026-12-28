@@ -8,7 +8,7 @@ import { errorText, pricing, rateModes, validPrice } from "./standard-config";
 import { costLabel, editable, type Entry } from "./price-list-data";
 import { specificationLabel, validSale } from "./material-cost";
 
-const rateTitle=({name,p}:Entry)=>[name,specificationLabel(p.specification)||p.code].filter(Boolean).join(" · ");
+const rateTitle=({name,p}:Entry)=>[name,specificationLabel(p)||p.code].filter(Boolean).join(" · ");
 
 type AmountProps={
   row:Entry; mode:"cost"|"faces"; readOnly:boolean; familyCount?:number;

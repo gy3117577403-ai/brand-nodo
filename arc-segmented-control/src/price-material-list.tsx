@@ -118,7 +118,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     const options=groups.get(key);
     if(!options||options.length<2)return null;
     const count=families.get(key)?.length??options.length;
-    const spec=specificationLabel(p.specification)||p.code;
+    const spec=specificationLabel(p)||p.code;
     const material=p.costRule?.material||p.material;
     const suffix=material?" · "+material:"";
     const size=suffix&&spec.endsWith(suffix)?spec.slice(0,-suffix.length):spec;
@@ -133,7 +133,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
         }}>
         {"HTMLSelectedContentElement" in window&&<button type="button">{caption}</button>}
         {[...options].sort((a,b)=>orderByCode.compare(a.code,b.code)).map(item=><option key={item.id} value={item.id} title={item.code}>
-          {specificationLabel(item.specification)||item.code}
+          {specificationLabel(item)||item.code}
         </option>)}
       </select>
       <small>{[material,count+" 个规格"].filter(Boolean).join(" · ")}</small>

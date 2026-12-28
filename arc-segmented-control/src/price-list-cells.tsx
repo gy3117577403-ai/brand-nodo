@@ -27,7 +27,7 @@ export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<
   const {p,warnings,group,name=p.name}=row;
   const target=useRef<HTMLButtonElement>(null);
   const caption=listedCode(p,group);
-  const title=[name,caption,group?.paired?"":specificationLabel(p.specification)].filter(Boolean).join(" · ");
+  const title=[name,caption,group?.paired?"":specificationLabel(p)].filter(Boolean).join(" · ");
   return <div className="md-item" data-item={p.id} data-selected={selected||undefined} data-grouped={!!group||undefined}>
     {manage&&<Checkbox aria-label={"选择 "+title} disabled={!!group?.paired}
       title={group?.paired?"请在分件档案中分别维护":undefined} checked={m.selected.includes(p.id)} onCheckedChange={()=>m.toggle(p.id)}/>}

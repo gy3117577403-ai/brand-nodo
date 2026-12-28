@@ -17,6 +17,15 @@ test("规格面价隐藏控制箱前缀，保留原档案和其他柜型", () =>
   assert.equal(second.spec, shelf.specification);
 });
 
+test("防雨顶按附件分类省略匹配的柜型前缀，保留其他物料及原规格", () => {
+  const ae = { kind: "accessory", name: "防雨顶", purpose: "控制箱附件", specification: "AE · 宽600 深350 mm · SECC" };
+  const jp = { ...ae, purpose: "控制柜附件", specification: "JP/JS · 宽600 深600 mm · SECC" };
+  const rows = modelPriceRows([ae, jp, { ...ae, name: "内门" }, { ...jp, purpose: "控制箱附件" }]);
+  assert.deepEqual(rows.map(r => r.spec), ["宽600 深350 mm · SECC", "宽600 深600 mm · SECC", ae.specification, jp.specification]);
+  assert.equal(modelPriceRows([{ ...jp, specification: "JP / JS 超宽" }])[0].spec, "超宽");
+  assert.equal(rows[0].p.specification, "AE · 宽600 深350 mm · SECC");
+});
+
 function fixture() {
   const dims = { 宽度: 500, 深度: 200 };
   const other = { 宽度: 500, 深度: 250 };

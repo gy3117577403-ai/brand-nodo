@@ -185,17 +185,22 @@ function specifications(rule: CostRule, material: string, item?: PriceRecord) {
   return { sizes, matching };
 }
 
-// Only archived prices and valid, maintained overrides belong to the family list.
-export function specificationLabel(spec: string) {
-  return spec.replace(/^控制箱\s*·\s*(?=\S)/, "").replace(/玻璃门(?=[宽高]\s*\d)/g, "");
+export function specificationLabel(p: PriceRecord) {
+  const spec = (p.specification || "").replace(/^控制箱\s*·\s*(?=\S)/, "").replace(/玻璃门(?=[宽高]\s*\d)/g, "");
+  if (p.kind !== "accessory" || p.name?.trim() !== "防雨顶") return spec;
+  const category = p.purpose ?? p.category;
+  if (category === "控制箱附件") return spec.replace(/^AE\s*·\s*(?=\S)/i, "");
+  if (category === "控制柜附件") return spec.replace(/^JP\s*\/\s*JS(?:\s*·\s*|\s+)(?=\S)/i, "");
+  return spec;
 }
 
+// Only archived prices and valid, maintained overrides belong to the family list.
 export function modelPriceRows(items: PriceRecord[], library?: CostLibrary) {
   return items.filter(p => !p.priceHidden).flatMap(p => {
     const rule = selectedRule(library, p.costRule?.rule);
     const material = p.costRule?.material || p.material || "";
     const original = p.costRule?.cabinet ?? {};
-    const archive = { p, spec: specificationLabel(p.specification || "") || p.name, material, sale: p.salesPrice, issue: p.facePriceIssue };
+    const archive = { p, spec: specificationLabel(p) || p.name, material, sale: p.salesPrice, issue: p.facePriceIssue };
     if (!rule) return [archive];
     const sizes = new Map<string, FacePrice[]>();
     for (const face of currentFaces(p, rule)) {
