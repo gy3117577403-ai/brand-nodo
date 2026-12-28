@@ -114,6 +114,8 @@ const baseDrawing="FJ.AE.DZ.500.100.250";
 const catalogueLinks=[
   {kind:"auxiliary",model:"JN-ATT-009-LIMIT",codes:/^JN-XL-13-078$/},
   {kind:"auxiliary",model:"JN-ATT-009-LIGHT",codes:/^JN-XL-(14-079|15-080|16-081|17-082)$/},
+  {kind:"auxiliary",model:"JN-ATT-012",codes:/^JN-XL-(20-085|21-086|22-087|23-088|24-089|25-090|26-091|27-092|28-093|29-094|30-095)$/},
+  {kind:"auxiliary",model:"JN-ATT-013",codes:/^JN-XL-(31-096|32-097|33-098|34-099|35-100|36-101|37-102|38-103)$/},
   {kind:"accessory",model:baseDrawing,codes:/^(JN-FIXED-BASE|JN-XL-11-0(4[2-9]|5[0-9]))$/},
 ];
 
@@ -153,7 +155,8 @@ export function specificationKeys(items:PriceRecord[],parents=specificationParen
   return (p:PriceRecord)=>keys.get(p.id)??p.id;
 }
 
-export const parentDrawing=(p:PriceRecord)=>[jpPanelDrawing,baseDrawing,"JN-ATT-009-LIGHT","JN-ATT-009-LIMIT","JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"].includes(p.code);
+const drawingCodes=new Set([jpPanelDrawing,...catalogueLinks.map(link=>link.model),"JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"]);
+export const parentDrawing=(p:PriceRecord)=>drawingCodes.has(p.code);
 
 const specOrder=new Intl.Collator("zh-CN",{numeric:true});
 export function orderedSpecifications(items:PriceRecord[],key:string){

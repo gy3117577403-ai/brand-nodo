@@ -349,8 +349,11 @@ test("account-scoped layout stays separate from transient cabinet filters and te
   }finally{globalThis.localStorage=oldLayout;globalThis.sessionStorage=oldSession;}
 });
 
-test("matched lights, switches and fixed bases retain each price archive and original scope",()=>{
+test("linked drawings retain each price archive and original scope",()=>{
+  const codes=(first,count)=>Array.from({length:count},(_,i)=>`JN-XL-${first+i}-${String(first+i+65).padStart(3,"0")}`);
   for(const [kind,code,variants] of [
+    ["auxiliary","JN-ATT-012",codes(20,11)],
+    ["auxiliary","JN-ATT-013",codes(31,8)],
     ["auxiliary","JN-ATT-009-LIGHT",["JN-XL-14-079","JN-XL-15-080","JN-XL-16-081","JN-XL-17-082"]],
     ["auxiliary","JN-ATT-009-LIMIT",["JN-XL-13-078"]],
     ["accessory","FJ.AE.DZ.500.100.250",["JN-FIXED-BASE",...Array.from({length:18},(_,i)=>"JN-XL-11-0"+(42+i))]],
