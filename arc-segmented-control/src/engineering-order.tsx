@@ -5,7 +5,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Select } from "./arc/select/select";
 import { Textarea } from "./arc/textarea/textarea";
 import { engineeringSelectPopup } from "./engineering-project-picker";
-import { DrawingViewer } from "./selection-drawing";
+import { OriginalTools, type DrawingCapture } from "./engineering-original-tools";
 import { explain } from "./selection-api";
 import { actOnOrderModel, orderDrawingUrl, type EngineeringOrder, type OrderModelAction, type OrderModelProduct } from "./engineering-api";
 import "./engineering-order.css";
@@ -27,20 +27,19 @@ export function OrderElapsed({since, label}: {since?: string; label: string}) {
   return <span>{label} · {Math.max(0,(now-start)/1000).toFixed(1)} 秒</span>;
 }
 
-/** Keep the same drawing mounted while switching back and forth to the assembly. */
-export function OrderOriginal({order, open, close}: {order:EngineeringOrder; open:boolean; close:()=>void}) {
+export function OrderOriginal({order, open, close, split, onSplit, onCapture, disabledReason}: {
+  order: EngineeringOrder; open: boolean; close: () => void; split: boolean; onSplit: () => void;
+  onCapture: (selection: DrawingCapture) => void; disabledReason?: string;
+}) {
   const [opened, remember] = useState("");
   const id = order.fileId;
-  useEffect(() => {
-    if (open && id) remember(id);
-  }, [open,id]);
-  if (!id || (!open && opened !== id)) return null;
-  const name = order.fileName || order.name + ".pdf";
-  return <div hidden={!open} className="eng-order-original" onKeyDown={event => {
-    if (event.key === "Escape") { event.stopPropagation(); close(); }
-  }}>
-    <DrawingViewer key={id} heading="客户原图" preferredFile={id} fileUrl={orderDrawingUrl}
-      line={{revisionLabel:order.drawingVersion || "", files:[{id, name, size:0, sha256:""}]}}/>
+  const identity = [order.projectId, id, order.drawingVersion].join("/");
+  useEffect(() => { if (open && id) remember(identity); }, [open, id, identity]);
+  if (!id || (!open && opened !== identity)) return null;
+  return <div hidden={!open} className="eng-order-original" data-split={split || undefined}>
+    <OriginalTools key={identity} fileId={id} name={order.fileName || order.name + ".pdf"} url={orderDrawingUrl(id)}
+      revision={order.drawingVersion || ""} active={open} split={split} onSplit={onSplit} onClose={close}
+      onCapture={disabledReason ? undefined : onCapture} disabledReason={disabledReason} />
   </div>;
 }
 
@@ -174,7 +173,7 @@ export function OrderTools({ order, openOriginal, onOriginal, onSwitch, onReturn
       options={order.products.map(item=>({value:item.projectId || "line-"+item.line, disabled:!item.projectId,
         label:(item.line+1)+" · "+item.name+(item.projectId===order.projectId?"":item.checked?" · 已自检":
           item.state==="ready"?"":" · "+item.stage)}))} onValueChange={onSwitch}/>
-    {order.fileId && <Button type="button" size="sm" variant="secondary" disabled={!available} onClick={onOriginal}
+    {order.fileId && <Button type="button" size="sm" variant="secondary" className="eng-order-original-button" disabled={!available} onClick={onOriginal}
       aria-pressed={openOriginal} title={order.fileName}>
       {openOriginal?<><Box size={15} aria-hidden="true"/>返回工程</>:<><FileText size={15} aria-hidden="true"/>核对原图</>}
     </Button>}

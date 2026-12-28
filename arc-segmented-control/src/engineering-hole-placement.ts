@@ -51,6 +51,55 @@ export function datumCorners(bounds: Bounds): { label: HoleDatumCorner; point: P
   ];
 }
 
+export function middleOf(frame: Bounds): Point {
+  return { x: (frame.left + frame.right) / 2, y: (frame.bottom + frame.top) / 2 };
+}
+
+// An explicitly chosen source frame can have any size. Only use this for a user's click,
+// never to infer a machining datum from the largest outline in a multi-view drawing.
+export function manualFrameAt(geometry: HoleImportDrawing, point: Point, selected: ReadonlySet<number>) {
+  const matches = geometry.holes.flatMap(shape => {
+    if (selected.has(shape.id) || shape.crossLayerEdges ||
+        (shape.type !== "rectangle" && !(shape.type === "profile" && shape.contour?.length))) return [];
+    const frame = boundsOf(shape, shape);
+    return includesPoint(frame, point) ? [{ frame, id: shape.id, size: shape.width * shape.height }] : [];
+  });
+  return matches.sort((a, b) => a.size - b.size)[0];
+}
+
+// The physical offset is measured in the displayed face axes. Only the final U
+// conversion changes sign on reversed machining planes.
+export function offsetDatum(to: Point, offset: Point, reverseU: boolean) {
+  return { x: to.x + (reverseU ? -offset.x : offset.x), y: to.y + offset.y };
+}
+
+export function correspondingAnchor(point: Point, source: Bounds, target: Bounds, turn: Turn, flip: boolean) {
+  const direction = middleOf(source);
+  const [dx, dy] = rotate(Math.sign(point.x - direction.x) * (flip ? -1 : 1),
+    Math.sign(point.y - direction.y), turn);
+  return {
+    x: dx ? (dx < 0 ? target.left : target.right) : middleOf(target).x,
+    y: dy ? (dy < 0 ? target.bottom : target.top) : middleOf(target).y,
+  };
+}
+
+// Only inspect lines near the pointer. A full cross product can be large on CAD drawings.
+export function* guidePoints(geometry: HoleImportDrawing, point: Point, radius: number) {
+  const vertical = (geometry.guides?.vertical ?? []).filter(([x]) => Math.abs(x - point.x) <= radius);
+  for (const [x, y1, y2] of vertical) {
+    yield { x, y: y1 };
+    yield { x, y: y2 };
+  }
+  for (const [y, x1, x2] of geometry.guides?.horizontal ?? []) {
+    if (Math.abs(y - point.y) > radius) continue;
+    yield { x: x1, y };
+    yield { x: x2, y };
+    for (const [x, y1, y2] of vertical) {
+      if (x >= x1 && x <= x2 && y >= y1 && y <= y2) yield { x, y };
+    }
+  }
+}
+
 export function nearPlateDimension(size: number, expected: number, scale: number) {
   return Math.abs(size * scale - expected) <= Math.max(8, expected * .12);
 }
@@ -221,7 +270,7 @@ export function projectOpening(candidate: Candidate, alignment: HoleAlignment, f
   const { x: u, y: v } = alignHolePoint(candidate, alignment);
   const position = { id: "候选 " + (candidate.id + 1), face, u, v,
     anchor: "left" as const, anchorV: "bottom" as const, sourceId };
-  if (candidate.type === "circle") return { ...position, type: "circle", diameter: isPunch(candidate,scale)?punchDiameter:candidate.diameter * scale };
+  if (candidate.type === "circle") return { ...position, type: "circle", diameter: candidate.diameter * scale };
   const quarterTurn = turn === 90 || turn === 270;
   const size = { width: (quarterTurn ? candidate.height : candidate.width) * scale,
     height: (quarterTurn ? candidate.width : candidate.height) * scale };
@@ -329,13 +378,54 @@ export function holeSizeText(hole: Outline) {
     : millimetres(hole.width) + " × " + millimetres(hole.height) + " mm";
 }
 
-export type Placement = { source: Candidate; hole: CabinetHole; state: "new" | "existing" | "conflict"; note: string };
+export type Placement = {
+  source: Candidate; hole: CabinetHole; state: "new" | "existing" | "conflict"; note: string; overlap?: string;
+};
 
-export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, flip, reverseU = false, face, existing }: {
+export function nearestPitch(reference: Placement, group: Placement[]) {
+  let nearest: { id: number; distance: number } | undefined;
+  for (const item of group) {
+    if (item.source.id === reference.source.id) continue;
+    const distance = Math.hypot(item.hole.u - reference.hole.u, item.hole.v - reference.hole.v);
+    if (distance > 1e-8 && (!nearest || distance < nearest.distance)) nearest = { id: item.source.id, distance };
+  }
+  return nearest;
+}
+
+// The opening can intentionally cross an edge. Reject only contours with no material
+// on the rectangular face. CAD still determines the final cut on nonrectangular outlines.
+export function missesFace(hole: CabinetHole, face: CabinetFace) {
+  const [w, h] = dimensionsOf(hole);
+  const dx = Math.max(-hole.u, hole.u - face.width);
+  const dy = Math.max(-hole.v, hole.v - face.height);
+  if (dx >= w / 2 || dy >= h / 2) return true;
+  if (hole.type === "rectangle" || hole.type === "profile") return false;
+  const radius = Math.min(w, h) / 2;
+  return Math.hypot(Math.max(0, dx - w / 2 + radius), Math.max(0, dy - h / 2 + radius)) >= radius;
+}
+
+function overlaps(a: CabinetHole, b: CabinetHole) {
+  const [aw, ah] = dimensionsOf(a), [bw, bh] = dimensionsOf(b);
+  const dx = Math.abs(a.u - b.u), dy = Math.abs(a.v - b.v);
+  if (dx >= (aw + bw) / 2 || dy >= (ah + bh) / 2) return false;
+  if (a.type === "profile" || b.type === "profile") {
+    // Profiles have curved and concave edges. Only flag a proven overlap of centres
+    // here; leave the complete contour pass to the existing CAD check.
+    return !outlineDistance(a, boardPoint(a), boardPoint(b)) || !outlineDistance(b, boardPoint(b), boardPoint(a));
+  }
+  const radius = (a.type === "rectangle" ? 0 : Math.min(aw, ah) / 2)
+    + (b.type === "rectangle" ? 0 : Math.min(bw, bh) / 2);
+  return !radius || Math.hypot(Math.max(0, dx - (aw + bw) / 2 + radius),
+    Math.max(0, dy - (ah + bh) / 2 + radius)) < radius - 1e-7;
+}
+
+export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, flip, reverseU = false, face, existing,
+  linked = [], checkMaterial = false }: {
   candidates: Candidate[]; sourceId: string; from: Point; to: Point; scale: number; turn: Turn; flip: boolean;
-  reverseU?: boolean; face: CabinetFace; existing: CabinetHole[];
+  reverseU?: boolean; face: CabinetFace; existing: CabinetHole[]; linked?: CabinetHole[]; checkMaterial?: boolean;
 }): Placement[] {
-  const boardHoles = existing.filter(hole => hole.face === face.id);
+  const accessoryHoles = linked.filter(hole => hole.face === face.id);
+  const boardHoles = [...existing.filter(hole => hole.face === face.id), ...accessoryHoles];
   const result: Placement[] = [];
   const group: CabinetHole[] = [];
   for (const source of candidates) {
@@ -350,8 +440,14 @@ export function placeHoleGroup({ candidates, sourceId, from, to, scale, turn, fl
     const geometryIssue = ![width, height, hole.u, hole.v].every(Number.isFinite) || Math.min(width, height) <= 0
       ? "轮廓尺寸或坐标无效。" : "";
     const capacityIssue = existing.length + group.length >= openingCapacity ? openingCapacityMessage : "";
-    const note = geometryIssue || capacityIssue;
-    result.push({ source, hole, state: note ? "conflict" : "new", note });
+    const accessory = accessoryHoles.find(item => overlaps(hole, item));
+    const note = geometryIssue || (checkMaterial && missesFace(hole, face) ? "整孔在板外，请调整基准。" : "")
+      || (accessory ? "与配件孔 " + accessory.id + " 重叠，请调整基准。" : "") || capacityIssue;
+    // Compound openings may deliberately intersect. Ask for a visual check without
+    // dropping either contour. Accessory holes, in contrast, are owned by the assembly.
+    const overlap = checkMaterial && !note
+      ? boardHoles.find(item => overlaps(hole, item)) ?? group.find(item => overlaps(hole, item)) : undefined;
+    result.push({ source, hole, state: note ? "conflict" : "new", note, ...(overlap && { overlap: overlap.id }) });
     if (!note) group.push(hole);
   }
   return result;

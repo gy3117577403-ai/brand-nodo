@@ -52,6 +52,8 @@ import { CabinetParts } from "./engineering-cabinet-parts";
 import { assemblyStock, CabinetBoardList, resolveDraftBoards, SheetStockDialog } from "./engineering-cabinet-stock";
 import { CabinetDrawings } from "./engineering-cabinet-drawings";
 import { CabinetViews, GenerateDialog, type CabinetView, type GeneratedView } from "./engineering-cabinet-views";
+import type { DrawingCapture } from "./engineering-original-tools";
+import { DrawingOpeningDialog } from "./engineering-drawing-openings";
 import { HoleImportDialog } from "./engineering-hole-import";
 import { openingCapacity, openingCapacityMessage, sameOpening } from "./engineering-hole-placement";
 import { boardRect, mountKey, pinHoles } from "./mount-layout";
@@ -268,7 +270,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const [stockDetail, setStockDetail] = useState<{ board: CabinetBoard; key: SheetKey; opener: HTMLButtonElement } | null>(null);
   const [action, setAction] = useState<"change" | "complete" | null>(null);
   const [revisionReview, setRevisionReview] = useState<RevisionReview | null>(null);
-  const [holeImport, setHoleImport] = useState<{ opener: HTMLButtonElement; meshUrl: string } | null>(null);
+  const [holeImport, setHoleImport] = useState<{ opener?: HTMLButtonElement; meshUrl: string; capture?: File } | null>(null);
   const [manualForms, setManualForms] = useState<Record<string, ManualOpeningForm | undefined>>({});
   const [manualUndo, setManualUndo] = useState<ManualUndo>();
   const [saveNotice, setSaveNotice] = useState("");
@@ -282,6 +284,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const order = configuration?.order;
   const orderLine = order?.products.find(item => item.projectId === taskId);
   const [orderOriginal, setOrderOriginal] = useState(false);
+  const [splitOriginal, setSplitOriginal] = useState(false);
+  const [capture, setCapture] = useState<DrawingCapture>();
+  useEffect(() => { setCapture(undefined); setSplitOriginal(false); setOrderOriginal(false); },
+    [taskId, order?.fileId, order?.drawingVersion]);
   const approved = order?.canGenerate && orderLine?.change?.state === "approved" ? orderLine.change : undefined;
   const hasOrderDraft = !!order && (!!draftSync.draft || draftSync.pending());
   const requiresChange = hasOrderDraft && (draftSync.requiresChange() ?? !!order?.requiresChange);
@@ -603,12 +609,19 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     setHoleImport(null);
   }
 
+  const recentIds = new Set(visibleDraft?.lastHoleGroup);
+  const recent = holes.filter(h=>recentIds.has(h.id) && !linkedHoles.has(h.id) && h.face === plate.face?.id);
+  const lastGroup: string[] = [];
+  const last = recent.at(-1);
+  if (last) {
+    for (let i=recent.length-1; i>=0; i--) {
+      const item = recent[i];
+      if (item.sourceId !== last.sourceId || JSON.stringify(item.sourceDatum) !== JSON.stringify(last.sourceDatum)) break;
+      lastGroup.push(item.id);
+    }
+  }
   function undoHoleGroup() {
-    if (!canEditHoles) return;
-    const batch = new Set(visibleDraft?.lastHoleGroup?.filter(id => !linkedHoles.has(id)));
-    if (!batch.size) return;
-    edit({ holes: holes.filter(hole => !batch.has(hole.id)), lastHoleGroup: undefined, lastHoleRemoval: undefined });
-    setSaveNotice("已撤销上次导入。");
+    if (canEditHoles && removePlateHoles(lastGroup)) setSaveNotice("已撤销本板上次导入，可恢复孔组。");
   }
 
   function removePlateHoles(ids: string[]) {
@@ -911,6 +924,23 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   }:board):boards;
   const badDimensions = Boolean(draft && Object.values(draft.dimensions).some(value => !(Number(value) >= 1 && Number(value) <= 10000)));
   const incomplete = badDimensions || (draft?.model === "AE-101" && !draft.doorHinge);
+  const captureError = !order?.canEdit || !order.editable || !configuration?.editable || historical || waitingApproval
+    ? "此版本只读" : stale || switching || moving || pendingManual || pendingWindow || incomplete
+    ? "请先完成正在编辑的内容" : !matchingGeometry
+    ? "规格已变更，请先在板面开孔中更新板面" : !canRequest || !selected?.meshUrl || !panelFaces.length || selected.state !== "ready"
+    ? "正在准备加工板面" : undefined;
+  function importCapture(file: File, faceId: string) {
+    if (captureError || !selected?.meshUrl || !panelFaces.some(f=>f.id === faceId)
+        || !capture || capture.fileId !== order?.fileId) return;
+    setOrderOriginal(false);
+    setCapture(undefined);
+    setSplitOriginal(false);
+    selectView("holes");
+    plate.selectFace(faceId);
+    if (!draft) { setShowDraftModel(false); startChange(); }
+    setHoleImport({ meshUrl: selected.meshUrl, capture: file });
+  }
+
 
   const bodyStock = (visibleDraft ?? spec)?.sheetStock.body;
   const templateBody = task?.specs?.mountMaterial && !task.specs.material && !bodyStock?.id && !bodyStock?.grade &&
@@ -1290,7 +1320,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           disabled={switching || submitting || choosing || !!moving || pendingWindow}
           drafting={hasOrderDraft} requestChange={requestChange}
           canChange={requiresChange && !stale && !incomplete && !pendingManual && !draftSync.error}
-          openOriginal={orderOriginal} onOriginal={()=>setOrderOriginal(value=>!value)}
+          openOriginal={orderOriginal} onOriginal={()=>{setSplitOriginal(false); setOrderOriginal(value=>!value);}}
           onSwitch={id=>void openTask(id,"local")} onReturn={async ()=>{
             if (await beforeSwitch()) location.assign(orderTaskUrl(order));
           }}
@@ -1342,7 +1372,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
                 disabled={!!busy||pendingManual} onClick={()=>changeInnerOpenings("mirror")}>镜像自定义孔</Button>}
             </div>:canManagePlate?<Button type="button" size="sm" variant="secondary"
             disabled={!!busy||pendingManual||!!draft&&!locks?.sheet} onClick={()=>{if(!draft)startChange();setCutting(true);}}>配件开孔</Button>:null}
-          lastBatchSize={visibleDraft?.lastHoleGroup?.filter(id => !linkedHoles.has(id)).length ?? 0}
+          lastBatchSize={lastGroup.length}
           message={baseFace?locks?.error:selected?.message || workerHint || viewerHint || locks?.error || locks?.issue ||
             lockPlan?.find(g=>g.issue)?.issue || (!matchingGeometry&&!!mainPreview&&!submitting&&!inProgress(plateReview??undefined) ? "规格已改变，请先预览新规格板面。" : "")}
           onImport={opener => {
@@ -1486,7 +1516,12 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           : plateReview && inProgress(plateReview) ? <WorkProgress key={plateReview.jobId} id={plateReview.jobId}
             title="更新板面" label={plateReview.stage || "生成开孔基准"} value={plateReview.progress} />
           : modelMesh.loading ? <WorkProgress label="读取三维网格和板面" delayed /> : null}
-        {order && <OrderOriginal order={order} open={orderOriginal} close={()=>setOrderOriginal(false)}/>}
+        {order && <OrderOriginal order={order} open={orderOriginal} close={()=>setOrderOriginal(false)}
+          split={splitOriginal} onSplit={()=>{
+            if (!splitOriginal && (drawingMode || requestedMode === "audit")) selectView("cabinet");
+            setOrderOriginal(true);
+            setSplitOriginal(value => !value);
+          }} onCapture={setCapture} disabledReason={captureError} />}
         {requestedMode === "audit" && !available && <div className="eng-cabinet-message" role="status">
           <span>{running ? "三维生成中，请稍后再检查。" : incomplete ? "请先补全柜体尺寸和开门方向。"
             : "当前工程没有可检查的装配清单，请先打开可用的装配配置。"}</span>
@@ -1580,12 +1615,18 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           parts:items.map(p=>updates[p.id] ? {...p,fitOverrides:updates[p.id]} : p)
         });
       }}/>}
+    {capture && orderOriginal && capture.fileId === order?.fileId && selected &&
+      <DrawingOpeningDialog capture={capture} faceId={plate.face?.id}
+        boards={panelFaces.map(f=>({id:f.id, name:cabinetFaceName(f, selected.model, rightHand), width:f.width, height:f.height}))}
+        disabledReason={captureError} onCancel={()=>setCapture(undefined)} onApply={importCapture} />}
     {holeImport && importOpen && plate.face && selected && <HoleImportDialog project={taskId} face={plate.face}
+      linked={owned.length || !visibleDraft || locks?.sheet ? owned : oldLockHoles} capture={holeImport.capture}
       name={plateName} holes={holes} geometryRevision={selected.revision} plateReview={usingPlateReview} draftGeometry={Boolean(draftModel)}
       draftVersion={draftSync.version}
       rightHand={rightHand} boards={panelFaces.map(face => ({ id: face.id,
         name: cabinetFaceName(face, selected.model, rightHand), count: plate.counts.get(face.id) ?? 0 }))}
       onBoardChange={plate.selectFace}
+      onPickOriginal={order?.fileId && !captureError ? ()=>{setHoleImport(null);setSplitOriginal(false);setOrderOriginal(true);} : undefined}
       opener={holeImport.opener} saveDraft={draftSync.flush} onClose={() => setHoleImport(null)} onApplied={showAppliedHoles} />}
     {stockDetail && <SheetStockDialog key={stockDetail.key} board={stockDetail.board} editable={editing&&!(stockDetail.key==="brace"&&fixedBrace)} catalog
       choice={draft?.sheetStock[stockDetail.key]} onClose={() => setStockDetail(null)}

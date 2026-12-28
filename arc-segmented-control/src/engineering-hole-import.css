@@ -83,6 +83,15 @@
 .eng-import-dialog-loaded .eng-import-panes[data-adjusting] .eng-import-canvas {
   height: clamp(180px, calc(100dvh - 450px), 450px);
 }
+.eng-import-dialog-loaded .eng-import-panes[data-by-datum]:not([data-adjusting]) .eng-import-canvas {
+  height: clamp(200px, calc(100dvh - 405px), 490px);
+}
+.eng-import-dialog-loaded:has(.eng-import-review) .eng-import-panes[data-by-datum] .eng-import-canvas {
+  height: clamp(190px, calc(100dvh - 496px), 450px);
+}
+.eng-import-dialog-loaded .eng-import-panes[data-by-datum][data-adjusting] .eng-import-canvas {
+  height: clamp(172px, calc(100dvh - 510px), 420px);
+}
 .eng-import-dialog-loaded:has(.eng-import-issues) .eng-import-panes .eng-import-canvas {
   height: clamp(165px, calc(100dvh - 565px), 425px);
 }
@@ -170,6 +179,16 @@
   padding: 8px 10px; border-top: 1px solid var(--line);
 }
 .eng-import-align-controls input { min-width: 0; width: 80px; font-variant-numeric: tabular-nums; }
+.eng-import-panes[data-by-datum] .eng-import-align-controls > div:has(input) { min-width: 0; width: 68px; }
+.eng-import-panes[data-by-datum] .eng-import-pane:first-child .eng-import-align-controls > div:has(input) { width: 126px; }
+.eng-import-panes[data-by-datum] .eng-import-align-controls > div:has(input) input {
+  box-sizing: border-box; width: 100%; min-height: 34px; padding-inline: 5px;
+}
+.eng-import-panes[data-by-datum] .eng-import-align-controls > button { padding-inline: 7px; }
+.eng-import-panes[data-by-datum] .eng-import-align-controls .eng-import-target-corners button {
+  padding-inline: 7px;
+}
+.eng-import-pane > header h3 { flex-shrink: 0; }
 .eng-import-align-controls small { color: var(--muted); align-self: center; }
 .eng-import-corner-buttons, .eng-import-datum-readout, .eng-import-target-corners {
   display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px;
@@ -180,7 +199,7 @@
 .eng-import-align-controls [data-datum-readout] { color: var(--import-purple); font-variant-numeric: tabular-nums; }
 .eng-import-axes { margin: 0; padding: 5px 10px; color: var(--muted); font-size: 12px; }
 .eng-import-review { align-items: center; margin-top: 8px; border: 1px solid var(--line); border-radius: 7px; }
-.eng-import-review small { color: var(--muted); }
+.eng-import-review small:not(.eng-import-error) { color: var(--muted); }
 .eng-import-delete-tools {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; border-top: 1px solid var(--line);
 }
@@ -195,6 +214,7 @@
   padding-bottom: 6px;
 }
 .eng-import-dialog-loaded .eng-import-footer > .eng-import-buttons { justify-content: flex-end; }
+.eng-import-dialog-loaded:has(.eng-import-panes[data-by-datum]) .eng-import-issues { max-height: 74px; }
 .eng-import-footer > .eng-import-buttons, .eng-import-drop + .eng-import-footer > button { margin-left: auto; }
 .eng-import-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; color: var(--secondary); }
 .eng-import-summary > strong { color: var(--import-green); }
