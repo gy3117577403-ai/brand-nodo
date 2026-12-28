@@ -6,9 +6,9 @@ module.exports = async function startQuoteFromSelection(page) {
   await page.locator("#sales-workspace-config-tab").waitFor();
   const checkTabs = async () => assert.deepEqual(
     await tabs.getByRole("tab").allTextContents(),
-    ["选型配置", "数据日志"]
+    ["选型配置", "历史订单匹配"]
   );
-  assert.deepEqual(await page.locator(".sales-workspace-tabs [role=tab]:visible").allTextContents(), ["选型配置", "数据日志"]);
+  assert.deepEqual(await page.locator(".sales-workspace-tabs [role=tab]:visible").allTextContents(), ["选型配置", "历史订单匹配"]);
   const configuration = page.locator("#sales-workspace-config");
   const details = page.getByRole("tablist", { name: "底部明细页签" });
   assert.equal(await details.count(), 0);

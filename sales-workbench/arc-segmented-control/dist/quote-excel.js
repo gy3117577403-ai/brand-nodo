@@ -32078,8 +32078,8 @@ function R(e, t, n, r) {
 		t.salesSizeOrder ? "宽×高×深（mm）" : "规格型号（W×D×H）",
 		"报价数量",
 		"单位",
-		n ? "单价" : t.salesSizeOrder ? "含运费单价" : "折后单价",
-		n ? "总价" : t.salesSizeOrder ? "含运费总价" : "折后总价",
+		n ? "单价" : t.salesSizeOrder ? "折扣单价" : "折后单价",
+		n ? "总价" : t.salesSizeOrder ? "折扣总价" : "折后总价",
 		"备注"
 	].forEach((t, n) => F(e, 10, n + 1, t, j));
 }

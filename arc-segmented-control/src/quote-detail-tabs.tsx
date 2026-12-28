@@ -63,6 +63,7 @@ export interface QuoteAccessory {
   quoteTotal?: number;
   factor?: number;
   included?: boolean;
+  referencePrice?: boolean;
   components?: Partial<Record<typeof accessoryComponents[number], AccessoryCost>>;
 }
 
@@ -320,9 +321,12 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
           const cost = part.costTotal ?? (count && part.cost != null ? count * part.cost : undefined);
           const amount = part.quoteTotal ?? (count && part.price != null ? count * part.price : undefined);
           children.push({ id: key + ":" + part.id + ":" + i, part: true, cells: [
-            "", part.name, label, part.specification || null, "", "", "", count == null ? null : Number(count.toFixed(6)),
-            money(part.cost), money(cost), part.included ? "含在柜价" : money(part.price),
-            part.included ? "含在柜价" : money(amount), part.factor,
+            "", "", "", part.specification || null, "",
+            label === partLabels.accessory ? part.name : "", label === partLabels.auxiliary ? part.name : "",
+            count == null ? null : Number(count.toFixed(6)), money(part.cost), money(cost),
+            part.referencePrice ? <span title="取自当前价格库销售面价，按本行系数折算">{money(part.price)} <small>参考</small></span>
+              : money(part.price) ?? "待补价",
+            money(amount) ?? "待补价", part.factor,
           ] });
         });
         return <div className="quote-part-cell">

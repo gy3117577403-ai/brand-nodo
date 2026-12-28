@@ -94,7 +94,7 @@ async function run() {
     await button(intake, "创建草稿").click();
     await page.locator("#sales-workspace-config-tab").waitFor();
     const selectionTabs = page.getByRole("tablist", { name: "报价单明细", exact: true });
-    assert.deepEqual(await page.locator(".sales-workspace-tabs [role=tab]:visible").allTextContents(), ["选型配置", "数据日志"]);
+    assert.deepEqual(await page.locator(".sales-workspace-tabs [role=tab]:visible").allTextContents(), ["选型配置", "历史订单匹配"]);
     const details = page.getByRole("tablist", { name: "底部明细页签" });
     assert.equal(await details.count(), 0);
     assert.equal(await page.getByRole("tab", { name: "调价" }).count(), 0);
@@ -110,9 +110,9 @@ async function run() {
     const pane = page.locator(".sel-form-pane");
     await button(pane, "保存并计算").click();
     await pane.locator(".sel-field-problem").getByText("请选择产品系列。").waitFor();
-    assert.deepEqual(await selectionTabs.getByRole("tab").allTextContents(), ["选型配置", "价格", "数据日志"]);
-    await selectionTabs.getByRole("tab", { name: "数据日志" }).click();
-    await pane.getByRole("tabpanel", { name: "数据日志" }).waitFor();
+    assert.deepEqual(await selectionTabs.getByRole("tab").allTextContents(), ["选型配置", "历史订单匹配"]);
+    await selectionTabs.getByRole("tab", { name: "历史订单匹配" }).click();
+    await pane.getByRole("tabpanel", { name: "历史订单匹配" }).waitFor();
     await page.getByRole("tab", { name: "选型配置", exact: true }).click();
     assert.equal(await page.locator("#sales-output-progress").getByRole("button", { name: "调价" }).count(), 0);
     assert.equal(await details.count(), 0);

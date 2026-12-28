@@ -589,5 +589,5 @@ test("销售报价仅调整柜体规格显示，折扣系数保留原有含义",
   assert.equal(cabinetSpecification("300 × 210 × 400 mm", "cabinet"), "300 × 400 × 210 mm");
   assert.equal(cabinetSpecification("300 × 210 × 400", "accessory"), "300 × 210 × 400");
   assert.equal(cabinetSpecification("自定义 300 × 210 × 400"), "自定义 300 × 210 × 400");
-  assert.deepEqual([1, 0.9, 0.85, 0, "", -1, 2].map(discountLabel), ["不打折", "九折", "8.5折", "零折", "", "", ""]);
+  assert.deepEqual([1, 0.9, 0.85, 0, "", -1, 2].map(discountLabel), ["1", "0.9", "0.85", "0", "", "", ""]);
 });

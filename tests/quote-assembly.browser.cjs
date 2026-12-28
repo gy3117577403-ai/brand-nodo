@@ -942,7 +942,7 @@ async function run() {
     await page.reload();
     await amounts(hinge, 6, 12);
     await button(page, "确认选型").click();
-    await tab("数据日志").click();
+    assert.equal(await tab("数据日志").count(), 0);
     await page.locator("details:not([open]) > summary").filter({ hasText: "历史版本与图纸" }).click();
     await button(page, "交技术核对").click();
     const handoff = dialog("交技术核对");

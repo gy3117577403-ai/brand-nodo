@@ -1,4 +1,5 @@
 """Standalone databases with synthetic quotes. No office account or production data is used."""
+import json
 import secrets
 import sqlite3
 import tempfile
@@ -41,6 +42,74 @@ class QuoteNumberTests(unittest.TestCase):
         with closing(self.connect(actor)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             return wb.save_customer_quote(self.desk(db), data)
+
+    def test_copy_approved_quote_same_number_frozen_prices_and_retry(self):
+        qid, lid = key(), key()
+        self.create(self.request(requestId=qid))
+        db = self.db
+        with db:
+            line = wb.append_product(db, qid, dict(key=lid, name="测试柜", unit="台", quantity="2"))["lines"][0]
+            doc = wb.save_line(db, qid, lid, {
+                "status": "confirmed", "revision": line["revision"],
+                "fields": dict(line["fields"], kind="cabinet", model="AE_DOUBLE", frontDoor="DOUBLE", series="AE",
+                               width="1000", height="801", depth="300", finish="喷粉", material="冷轧板",
+                               thickness="1.5", quantity="2", unit="台"),
+            })
+            doc["lines"][0]["unitPriceCents"] = 30000
+            doc["draftQuoteOutput"] = {"projectFreightCents": 1501, "productFreightCents": {lid: 1501},
+                                      "productDiscountFactors": {lid: 0.9}}
+            wb.save_official_quote(db, wb.record(db, qid), wb.review_snapshot(doc), 1, wb.now())
+        def original():
+            return tuple(db.execute("SELECT id,snapshot FROM quote_versions WHERE quote_id=? AND number=1", (qid,)).fetchone())
+        version, snapshot = original()
+        payload = dict(versionId=version, requestId=key(), edits=[dict(key=lid, unitPriceCents=25000)])
+        def save(data):
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                return wb.copy_approved_quote(self.desk(db), data)
+        for edit in [dict(key=lid, unitPriceCents=-1), dict(key=key(), unitPriceCents=123)]:
+            with self.assertRaises(wb.Problem):
+                save(dict(payload, edits=[edit]))
+        with closing(self.connect("crm-other")) as other, other, self.assertRaises(wb.Problem):
+            other.execute("BEGIN IMMEDIATE")
+            wb.copy_approved_quote(self.desk(other), payload)
+        draft = save(payload)["selection"]
+        self.assertEqual((draft["id"], draft["code"], draft["draftVersion"]), (qid, "S00001", "V2"))
+        self.assertEqual(save(payload)["code"], draft["code"])
+        self.assertEqual((draft["customerId"], draft["hasOfficialVersion"]), (self.customer, False))
+        copied = draft["lines"][0]
+        self.assertEqual(copied["key"], lid)
+        self.assertEqual(copied["status"], "confirmed")
+        settings = draft["draftQuoteOutput"]
+        self.assertEqual(settings["edits"][copied["key"]]["unitPriceCents"], 25000)
+        self.assertEqual(settings["productFreightCents"], {copied["key"]: 1501})
+        self.assertEqual(settings["productDiscountFactors"], {copied["key"]: 0.9})
+        self.assertEqual(original(), (version, snapshot))
+        self.assertEqual(json.loads(snapshot)["amountCents"], 61501)
+        with self.assertRaises(wb.Problem):
+            save(dict(payload, requestId=key(), edits=[]))
+        self.assertEqual(self.create(self.request(requestId=key()))["code"], "S00002")
+        self.assertEqual(original(), (version, snapshot))
+
+        data = {"outputRevision": settings["revision"], "lines": [
+            {"key": lid, "revision": copied["revision"], "factor": 0.9, "configuration": copied["fields"]}]}
+        with db:
+            sent = wb.submit_sales_review(db, qid, data)
+        self.assertEqual(sent["review"]["version"], "V2")
+        with closing(wb.connect(self.path, owner=wb.SUPERVISOR_OWNER, team_read=True)) as supervisor, supervisor:
+            queue = wb.supervisor_queue(supervisor, [db.owner], {qid}, pending_only=True)
+            self.assertEqual([item["version"] for item in queue], ["V2"])
+            wb.decide_supervisor_review(supervisor, qid, [db.owner],
+                                        {"round": sent["review"]["round"], "decision": "approve"})
+        self.assertEqual(original(), (version, snapshot))
+        self.assertTrue(wb.documents(db, qid)["hasOfficialVersion"])
+        versions = wb.quote_flow.versions(db, wb.COMPANY, db.owner)
+        self.assertEqual({(v["code"], v["version"], v["amountCents"]) for v in versions},
+                         {("S00001", "V2", 51501), ("S00001", "V1", 61501)})
+        latest = next(v for v in versions if v["version"] == "V2")
+        plain = save(dict(payload, versionId=latest["id"], requestId=key(), edits=[]))["selection"]
+        self.assertEqual((plain["id"], plain["code"], plain["draftVersion"]), (qid, "S00001", "V3"))
+        self.assertEqual(plain["draftQuoteOutput"]["edits"][lid]["unitPriceCents"], 25000)
 
     def test_committed_empty_header_product_reload_immutable_and_trash(self):
         data = self.request(code="S99999", legacyKey=5,
@@ -97,7 +166,12 @@ class QuoteNumberTests(unittest.TestCase):
         result = self.create(item)
         self.assertEqual(result["code"], "S00001")
         self.assertEqual(result["selection"]["inquiryType"], "投标")
-        self.assertEqual(result["customer"]["ownerId"], self.db.owner)
+        # The lead can quote without claiming a pending customer. A regular salesperson still owns theirs.
+        self.assertEqual(result["customer"]["ownerId"], "")
+        self.assertEqual(result["selection"]["ownerId"], self.db.owner)
+        other = self.create(self.request(customerId=key(), revision=0, create=True,
+                                         fields={"name": "合成普通销售客户"}), "crm-agent")
+        self.assertEqual(other["customer"]["ownerId"], self.actors["crm-agent"].id)
 
     def test_only_verified_legacy_links_recover_and_never_replace_registered_quote(self):
         old = key()
