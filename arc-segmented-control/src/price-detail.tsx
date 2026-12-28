@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from "react";
 import { Dialog, DialogContent, type DialogContentProps } from "./arc/dialog/dialog";
 import { UnitPrice } from "./price-catalog";
+import { specificationLabel } from "./material-specification";
 import { assetUrl, modelStatus, type PriceRecord } from "./price-library-api";
 import { ModelViewer } from "./price-model-viewer";
 import "./price-library.css";
@@ -35,7 +36,7 @@ export function PriceFacts({ item, compact = false }: { item: PriceRecord; compa
     ["密度", item.density ? item.density + " g/cm³" : "待补"],
     ["来料状态或镀层", item.supplyCondition ?? ""],
   ] : [
-    ["采购规格", item.specification],
+    ["采购规格", specificationLabel(item)],
     ["模型版次", item.version ? [item.modelCode !== item.code ? item.modelCode : "", "V" + String(item.version).padStart(2, "0")].filter(Boolean).join(" · ") : ""],
   ];
   if (!compact) facts.push(

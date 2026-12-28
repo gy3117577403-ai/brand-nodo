@@ -1,3 +1,5 @@
+import { specificationLabel } from "./material-specification";
+import { attachmentCategories, attachmentCategory } from "./attachment-categories";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { materialsChanged, notifyMaterialsChanged } from "./material-events";
 import { catalogModelNote } from "./inner-panel-preview";
@@ -90,7 +92,8 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
   const openDirectory = (button: HTMLButtonElement, launch?: Launch) =>
-    setJob({ action:"configure", rows:[], launch, origin:directoryOrigin(button) });
+    setJob({ action:"configure", rows:[], launch: launch ?? { tab:"family",
+      scope:kind === "accessory" || kind === "auxiliary" ? kind : undefined }, origin:directoryOrigin(button) });
   const [rates,setRates] = useState(false);
   const [bom, setBom] = useState(false);
   const [simulation, setSimulation] = useState(false);
@@ -217,7 +220,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
               disabled: hasUniversal,
               onSelect: () => setJob({ action: "scope", rows: chosen, preset: {
                 mode: remove ? "remove" : "append", target: quick.code } }) }] : []),
-            ...(!adding ? (["scope", "category", "move"] as const).map(action => ({
+            ...(!adding ? (["scope", "category", "move"] as const).filter(a=>a==="scope"||!chosen.some(p=>p.supplySource)).map(action => ({
               id: action, label: action === "move" ? "移至" + priceLabels[other(kind)] : titles[action],
               onSelect: () => preview(action) })) : []),
           ]} /></div>
@@ -259,7 +262,7 @@ export function MaterialDetail({ data, item: original, done }: { data: Data; ite
   const [definition,define]=useState(false);
   const item = data.items.find(i => i.id === original.id) ?? original;
   return <div className="mat-detail">
-    <span className="mat-category">用途分类　{item.purpose || "未分类"}</span>
+    <span className="mat-category">{item.supplySource?"产品分类":"附件分类"}　{(item.supplySource?item.firstCategory:item.purpose) || "未分类"}</span>
     {item.selectable === false && <span className="mat-category">仅供查看，不能加入选料清单</span>}
     <span>适用柜型</span><MaterialTags item={item} info={data.materialCatalog} full />
     <MaterialProgress item={item} info={data.materialCatalog} full />
@@ -325,23 +328,25 @@ function TargetList({ info, targets, change }: { info: MaterialCatalog; targets:
   </>;
 }
 
-function CategoryList({ info, kind, category, change }: {
-  info: MaterialCatalog; kind: PriceKind; category?: string; change: (v: string) => void;
+function CategoryList({ info, kind, items, category, change }: {
+  info: MaterialCatalog; kind: ModelKind; items: PriceRecord[]; category?: string; change: (v: string) => void;
 }) {
   const [search, setSearch] = useState("");
-  const options = info.categories.filter(c => c.scope === "both" || c.scope === kind);
+  const names = new Set(attachmentCategories(info.categories, [kind],
+    items.filter(i => i.kind === kind && !i.supplySource).map(attachmentCategory)));
+  const options = info.categories.filter(c => names.has(c.name));
   const visible = options.filter(c => c.name.toLowerCase().includes(search.trim().toLowerCase()));
   const missing = category && !options.some(c => c.name === category);
   return <>
-    <label className="mat-field">用途分类<input type="search" aria-label="搜索用途分类" placeholder="搜索已有分类"
+    <label className="mat-field">附件分类<input type="search" aria-label="搜索附件分类" placeholder="搜索已有分类"
       value={search} onChange={e => setSearch(e.target.value)} /></label>
-    <label className="mat-field"><select aria-label="选择用途分类" value={category === undefined ? "" : "v" + category}
+    <label className="mat-field"><select aria-label="选择附件分类" value={category === undefined ? "" : "v" + category}
       onChange={e => { change(e.target.value.slice(1)); setSearch(""); }}>
-      <option disabled value="">请选择用途分类</option>
+      <option disabled value="">请选择附件分类</option>
       {category && !visible.some(c => c.name === category) &&
         <option value={"v" + category} disabled>{category}{missing ? "（已停用或不适用）" : "（已选）"}</option>}
       {visible.map(c => <option key={c.name} value={"v" + c.name}>{c.name}</option>)}
-      <option value="v">用途未分类</option>
+      <option value="v">未分类</option>
     </select></label>
     {!visible.length && <p>{search ? "没有匹配的分类。" : "当前库尚无可用分类。"}可以直接新增分类。</p>}
   </>;
@@ -647,7 +652,7 @@ function ManageDialog({ info, job, items, close, done }: {
       : rows.length ? "管理物料" : titles[action]} closeLabel="关闭"
       description={fieldPreview ? undefined : preview ? summary(preview.plan) + (preview.plan.skipped ? " · 跳过 " + preview.plan.skipped + " 项" : "")
         : launch ? undefined
-        : one ? [one.name, one.code, one.specification].filter(Boolean).join(" · ")
+        : one ? [one.name, one.code, specificationLabel(one)].filter(Boolean).join(" · ")
         : rows.length ? priceLabels[rows[0].kind] + " · 已选 " + rows.length + " 项" : undefined}
       {...(launch && (!preview || fieldPreview) ? { "aria-describedby": undefined } : {})}
       onEscapeKeyDown={launch && !preview ? event => {
@@ -666,7 +671,7 @@ function ManageDialog({ info, job, items, close, done }: {
         {notice && !preview && !launch && <div className="mat-notice" role="status">{notice}
           <Button type="button" size="sm" variant="ghost" onClick={() => setNotice("")}>知道了</Button></div>}
         {launch && <div hidden={!!preview}>
-          <DirectoryPanel launch={launch} busy={busy} check={check} refresh={refresh} remove={setRemoval} cancel={back} notice={notice}
+          <DirectoryPanel launch={launch} libraryItems={items} busy={busy} check={check} refresh={refresh} remove={setRemoval} cancel={back} notice={notice}
             inspectorBack={inspectorBack} commit={commit} setBusy={setBusy}
             edit={dirEdit} setEdit={setDirEdit} closeLabel={rows.length ? "返回物料" : "完成"}
             reset={() => { setError(""); setNotice(""); }} />
@@ -680,7 +685,8 @@ function ManageDialog({ info, job, items, close, done }: {
           </details> : <ChangeList changes={preview.plan.changes} info={info} />}
         </> : !launch && <>
           {!!rows.length && <div className="mat-actions" role="group" aria-label="物料操作">
-            {(["scope", ...(one?.selectable ? ["standards" as const] : []), "category", "move", ...(one ? ["history" as const] : [])] as const).map(key =>
+            {(["scope", ...(one?.selectable ? ["standards" as const] : []), "category", "move", ...(one ? ["history" as const] : [])] as const).filter(key =>
+              !rows.some(p=>p.supplySource) || (key!=="category" && key!=="move")).map(key =>
               <Button type="button" key={key} size="sm" variant={key === action ? "primary" : "ghost"} aria-pressed={key === action}
                 disabled={busy} onClick={() => { setError(""); setNotice(""); setAction(key); }}>
                 {key === "move" ? "移至" + priceLabels[destination] : titles[key]}</Button>)}
@@ -698,7 +704,7 @@ function ManageDialog({ info, job, items, close, done }: {
             </select></label>
             <div className="mat-actions">
               <Button type="button" size="sm" variant="secondary" onClick={() => directory({ tab: "family", quick: "model" })}>新增柜型</Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => directory({ tab: "family" })}>管理目录</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => directory({ tab: "family", scope })}>管理目录</Button>
             </div>
             {mode === "pending" ? <p>清空适用范围。已开启严格筛选的系列将隐藏该物料。</p>
               : mode === "all" ? <p>适用于全部系列及以后新增的柜型。</p>
@@ -709,14 +715,14 @@ function ManageDialog({ info, job, items, close, done }: {
               </>}
           </>}
           {action === "category" && <>
-            <CategoryList info={info} kind={scope} category={category} change={setCategory} />
+            <CategoryList info={info} kind={scope} items={items} category={category} change={setCategory} />
             <div className="mat-actions">
               <Button type="button" size="sm" variant="secondary" onClick={() => directory({ tab: "category", quick: "category", scope })}>新增分类</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => directory({ tab: "category", scope })}>管理分类</Button>
             </div>
-            <p>仅修改目录中的用途分类，保留原计价依据和适用柜型。</p>
+            <p>仅修改目录中的附件分类，保留原计价依据和适用柜型。</p>
           </>}
-          {action === "move" && <p>将 {rows.length} 项从{priceLabels[rows[0].kind]}移至{priceLabels[destination]}。保留原价、用途分类和适用柜型，原库不再重复展示。</p>}
+          {action === "move" && <p>将 {rows.length} 项从{priceLabels[rows[0].kind]}移至{priceLabels[destination]}。保留原价、附件分类和适用柜型，原库不再重复展示。</p>}
           {log && <BatchHistory info={info} id={one?.id} busy={busy} restore={batch => check({ action: "restore", batch })} />}
         </>}
       </div>

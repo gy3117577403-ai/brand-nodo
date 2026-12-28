@@ -4,6 +4,7 @@ import Button from "./arc/button/button";
 import { parameter,weights } from "./assembly-mass";
 import { catalogMeasure } from "./assembly-physical";
 import { assetUrl, loadPrices, modelStatus, type PriceList, type PriceRecord } from "./price-library-api";
+import { specificationLabel } from "./material-specification";
 import { recent } from "./workspace-snapshot";
 import { readCabinetMesh } from "./engineering-cabinet-mesh";
 import type { CabinetMesh } from "./engineering-board-geometry";
@@ -120,7 +121,7 @@ export function MaterialSpecs({item, entries, onEdit, destination, compact}: Pro
     </div>}
     <table aria-label="物料参数"><tbody>
       <Field name="物料编码">{item.code}</Field>
-      <Field name="规格型号">{parameter(item.specification)}</Field>
+      <Field name="规格型号">{parameter(specificationLabel(item))}</Field>
       <Field name="适用柜型">{targets(item, entries)}</Field>
       <Field name="所属分类"><div className="ms-assigned">
         <span>{item.category || "未分类"}{current?.status === "disabled" && "（已停用）"}</span>

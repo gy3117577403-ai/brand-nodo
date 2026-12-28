@@ -10,8 +10,8 @@ import { ModelViewer } from "./price-model-viewer";
 import { catalogCover } from "./catalog-preview";
 import { assetUrl, type CostBinding, type CostLibrary, type CostRule, type FacePrice, type PriceRecord } from "./price-library-api";
 import {
-  boundCost, complete, evaluateCost, needsMaterial, readDimension, sameDims, selectedRule, specificationRows, validDimension,
-  type CostResult, type Dimensions,
+  boundCost, complete, modelPriceRows, evaluateCost, needsMaterial, readDimension, sameDims, selectedRule, specificationLabel, specificationRows, validDimension,
+  validSale, type CostResult, type Dimensions,
 } from "./material-cost";
 import "./material-cost-trial.css";
 
@@ -21,7 +21,7 @@ type Props = {
   library?: CostLibrary;
   initial?: CostBinding;
   item?: PriceRecord;
-  modelPrices?: PriceRecord[];
+  modelPrices?: ReturnType<typeof modelPriceRows>;
   mode?: Mode;
   close: () => void;
   origin?: HTMLElement | null;
@@ -48,7 +48,7 @@ function Preview({ item }: { item: PriceRecord }) {
       <ModelViewer key={item.meshUrl ?? item.id} item={item} poster={poster} />}
     <dl>
       <div><dt>物料编码</dt><dd>{item.code || "—"}</dd></div>
-      <div><dt>成品规格</dt><dd>{item.specification || "—"}</dd></div>
+      <div><dt>成品规格</dt><dd>{specificationLabel(item) || "—"}</dd></div>
       {item.material && <div><dt>档案材质</dt><dd>{item.material}</dd></div>}
       <div><dt>计价单位</dt><dd>{item.unit || "待核"}</dd></div>
     </dl>
@@ -136,18 +136,19 @@ function SpecList({ rows, rule, dims, material, query, search, choose, manage, t
   </>;
 }
 
-function ModelPriceList({ items, query, search }: {items: PriceRecord[]; query: string; search: (q: string) => void}) {
-  const visible=items.filter(p=>normalize(p.specification+" "+p.code).includes(normalize(query)));
+function ModelPriceList({ rows }: {rows: ReturnType<typeof modelPriceRows>}) {
+  const [query,search]=useState("");
+  const visible=rows.filter(({p,spec,material})=>normalize([p.code,p.name,spec,material].join(" ")).includes(normalize(query)));
   return <>
     <div className="pctrial-tools">
       <SearchField label="筛选规格" placeholder="型号、编码或材质" value={query} onValueChange={search} clearLabel="清空规格搜索" />
     </div>
     <div className="pctrial-specs">
       <table className="pctrial-formula" aria-label="各型号面价">
-        <thead><tr><th>材质</th><th>规格型号</th><th>物料编码</th><th>面价（元/件）</th></tr></thead>
-        <tbody>{visible.map(p=><tr key={p.id}>
-          <td>{p.material}</td><td>{p.specification.split(" · ")[1]||p.specification}</td><td>{p.code}</td>
-          <td>{p.salesPrice?money(p.salesPrice):"待补面价"}</td>
+        <thead><tr><th>材质</th><th>规格型号</th><th>物料编码</th><th>面价 / 单位</th></tr></thead>
+        <tbody>{visible.map(({p,spec,material,sale,issue})=><tr key={p.id+":"+spec}>
+          <td>{material||"—"}</td><td>{spec}</td><td>{p.code}</td>
+          <td title={issue}>{validSale(sale)?(issue?"原价 ":"")+money(sale)+" / "+p.unit:issue?"待核对":"待补面价"}</td>
         </tr>)}</tbody>
       </table>
       {!visible.length && <p className="pctrial-empty" role="status">没有匹配的规格</p>}
@@ -158,7 +159,7 @@ function ModelPriceList({ items, query, search }: {items: PriceRecord[]; query: 
 function Trial({ library, initial, item, rule, mode = "cost", onManage, modelPrices }: Props & { library: CostLibrary; rule: CostRule }) {
   const binding = item ? item.costRule : initial?.rule === rule.id ? initial : undefined;
   const metal = needsMaterial(rule);
-  const startMaterial = metal ? binding?.material ?? modelPrices?.[0]?.material ?? (item ? "" : library.materials[0]?.code ?? "") : "";
+  const startMaterial = metal ? binding?.material ?? (item ? "" : library.materials[0]?.code ?? "") : "";
   const startDims = binding?.cabinet ?? (item ? {} : rule.defaults);
   const [material, setMaterial] = useState(startMaterial);
   const [inputs, setInputs] = useState(() => asText(startDims));
@@ -183,7 +184,7 @@ function Trial({ library, initial, item, rule, mode = "cost", onManage, modelPri
       <Button size="sm" type="button" variant="ghost" onClick={restore}>
         <RotateCcw size={14} aria-hidden="true" />{item ? "恢复档案参数" : "恢复示例"}</Button>
     </div>
-    {(!modelPrices?.length || tab==="cost") && <>
+    {(!modelPrices?.length || tab!=="faces") && <>
     {pending && <p className="pctrial-warn">价格待核 · {pending.replace(/[。，]$/, "")}，仅供试算。</p>}
     {!item && <p className="pctrial-note">{!rule.unit ? "原表单位待核。" : ""}独立试算，未关联档案。仅供参考，不修改库价。</p>}
     <div className="pctrial-fields">
@@ -205,10 +206,11 @@ function Trial({ library, initial, item, rule, mode = "cost", onManage, modelPri
     <Segments label="查看核价依据" value={tab} onValueChange={setTab} options={[
       { value: "cost", label: "成本明细" },
       { value: "faces", label: count ? "多规格面价（" + count + "）" : "多规格面价" },
+      ...(modelPrices?.length && (manage || rows.length) ? [{value:"spec",label:"当前档案面价"}] : []),
     ]} />
     <div className="pctrial-panel" data-trial={trial || undefined} data-manage={!!manage || undefined}>
       {tab === "cost" ? <Breakdown rule={rule} cost={cost} /> :
-        modelPrices?.length ? <ModelPriceList items={modelPrices} query={query} search={search}/> :
+        tab==="faces" && modelPrices?.length ? <ModelPriceList rows={modelPrices}/> :
         <SpecList rows={rows} rule={rule} material={material} dims={dims} choose={size => setInputs(asText(size))}
           query={query} search={search} manage={manage} trial={trial} />}
     </div>
@@ -247,6 +249,7 @@ export function MaterialCostTrial(props: Props) {
             options={library.rules.map(r => ({ value: String(r.id), label: nameOf(r) }))} />}
           {rule && library ? <Trial key={JSON.stringify([item?.id, rule.id, item?.costRuleVersion])}
             {...props} library={library} rule={rule} /> :
+            props.modelPrices?.length && mode==="faces" ? <ModelPriceList rows={props.modelPrices}/> :
             <div className="pctrial-empty">
               <p>{item?.facePriceIssue || (item ? "公式待匹配" : "暂无可用的试算公式")}</p>
               {item && <Summary cost={boundCost(item, library)} unit={item.unit} trial={false} />}

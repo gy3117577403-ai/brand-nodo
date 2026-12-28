@@ -1,5 +1,6 @@
 import type { CostLibrary, MaterialCatalog, PriceRecord } from "./price-library-api";
-import { boundCost, specificationCount, validSale } from "./material-cost";
+import { attachmentCategory } from "./attachment-categories";
+import { boundCost, specificationCount, specificationLabel, validSale } from "./material-cost";
 import { drawingReview, groupName, priceGroups, type PriceGroup } from "./price-material-groups";
 import { registeredTrial } from "./fixing-layout";
 import type {Directory} from "./mount-directory-data";
@@ -7,7 +8,8 @@ import { cabinetName, cabinetShortName, inZone, progress } from "./material-zone
 import { describeRule, modes, rulesIn } from "./standard-config";
 import type { SortState } from "./arc/sortable-data-table/sortable-data-table";
 
-export const categoryOf = (item:PriceRecord) => item.purpose ?? item.category;
+export const categoryOf = (item:PriceRecord) => item.supplySource
+  ? item.firstCategory?.trim() || "" : attachmentCategory(item);
 export const firstCategoryOf = (item:PriceRecord) => item.firstCategory?.trim() || "待分类";
 export const normalize = (s:string) => s.normalize("NFKC").toLowerCase().replace(/[×*]/g,"x").trim();
 export const editable = (p:PriceRecord) => p.editable && !p.priceHidden && p.selectable !== false;
@@ -82,42 +84,72 @@ export function trialLabel(models:string[]){
 }
 
 
-// These JP models have catalogue prices, but the actual cutting dimensions come from the drawing.
-export function shelfFamily(p:PriceRecord){
-  if(p.kind!=="accessory"||p.supplySource||p.selectable===false)return;
-  if(p.name==="无孔承板"&&(p.code==="JN-ATT-029"||p.code?.startsWith("JN-XL-52-")))return "family:JP-solid";
-  if(p.name==="有孔承板"&&(p.code==="JN-ATT-030"||p.code?.startsWith("JN-XL-53-")))return "family:JP-perforated";
+// Display families only. Each selected variant keeps its own ID, unit, scope and formula.
+function specificationName(p:PriceRecord){
+  if(p.kind!=="accessory"||p.supplySource||p.selectable===false||!p.name?.trim())return p.id;
+  let name=normalize(p.name).replace(/\s+/g,"");
+  if(p.code?.startsWith("FJ.AE.KZG."))name=name.replace(/^(ae箱深度扩展轨)\d+$/,"$1");
+  if(p.code==="FJ.AE.HDXBGJ.40")name=name.replace(/40$/,"");
+  if(p.code?.startsWith("FJ.AE.FJD1."))name=name.replace(/fjd1$/,"");
+  if(p.code?.startsWith("JN-ATT-037-GD-")&&name==="福马轮")return "family:JN-ATT-037-GD";
+  // Cabinet and enclosure accessories have separate size lists even for the same material.
+  const category=categoryOf(p);
+  if(category==="控制柜附件"||category==="控制箱附件")return "family:"+category+":"+name;
+  return "family:"+name;
 }
 
-export function shelfPrices(items:PriceRecord[]){
-  const families=new Map<string,PriceRecord[]>();
-  for(const p of items){
-    const key=shelfFamily(p);
-    if(!key||p.priceHidden||!p.code.startsWith("JN-XL-"))continue;
-    const group=families.get(key)??[];
-    group.push(p);
-    families.set(key,group);
+function materialKey(p:PriceRecord){
+  const label=p.costRule?.material?.trim()||p.material?.trim()||
+    p.specification?.split("·").map(s=>s.trim()).find(s=>/^(SECC|SUS\s*(?:304|316)L?|冷轧板|镀锌板|钢制|不锈钢|304\s*不锈钢|316\s*不锈钢)$/i.test(s));
+  return normalize(label||"").replace(/\s+/g,"").replace(/^(304|316)不锈钢$/,"sus$1");
+}
+
+// JP side panels share a drawing across materials. The selected SKU still owns its prices.
+const jpPanelDrawing="JN-ATT-001";
+export const jpPanelFamily="family:"+jpPanelDrawing;
+
+// Resolve once before filtering. An unmarked drawing can share a sole material,
+// but a search must never assign it to one of several distinct materials.
+export function specificationKeys(items:PriceRecord[]){
+  const drawing=items.find(p=>p.code===jpPanelDrawing&&p.kind==="accessory"&&!p.supplySource&&p.selectable!==false);
+  const panelName=drawing&&specificationName(drawing);
+  const materials=new Map<string,Set<string>>();
+  const records=items.map(p=>{
+    const name=specificationName(p);
+    const material=materialKey(p);
+    if(!materials.has(name))materials.set(name,new Set());
+    if(material)materials.get(name)!.add(material);
+    return {id:p.id,name,material};
+  });
+  const keys=new Map(records.map(({id,name,material})=>
+    [id,name===panelName?jpPanelFamily:materials.get(name)!.size>1?JSON.stringify([name,material]):name]));
+  return (p:PriceRecord)=>keys.get(p.id)??p.id;
+}
+
+export const parentDrawing=(p:PriceRecord)=>[jpPanelDrawing,"JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"].includes(p.code);
+
+const specOrder=new Intl.Collator("zh-CN",{numeric:true});
+export function orderedSpecifications(items:PriceRecord[],key:string){
+  return [...items].sort((a,b)=>
+    (key===jpPanelFamily?specOrder.compare(materialKey(a),materialKey(b)):0)||
+    specOrder.compare(a.code||"",b.code||""));
+}
+
+export function specificationPrices(items:PriceRecord[],keyOf=specificationKeys(items)){
+  const families=specificationGroups(items,keyOf);
+  for(const [key,members] of families){
+    // A parent drawing with no independent sale is a selector entry only.
+    const prices=members.filter(p=>!p.priceHidden&&(!parentDrawing(p)||validSale(p.salesPrice)||p.facePrices?.length));
+    if(members.length<2||!prices.length)families.delete(key);
+    else families.set(key,orderedSpecifications(prices,key));
   }
   return families;
 }
 
-// Imported size variants share a pricing rule. Keep each archive ID for edits and batch operations.
-export function specificationKey(p:PriceRecord, batch=false) {
-  if(batch || p.kind!=="accessory" || p.selectable===false || p.supplySource)return p.id;
-  const shelf=shelfFamily(p);
-  if(shelf)return shelf;
-  // GD casters are individual models, including variants with no assigned cabinet or price yet.
-  if(p.name==="福马轮" && p.code?.startsWith("JN-ATT-037-GD-"))return "family:JN-ATT-037-GD";
-  const rule=p.costRule;
-  if(!p.code?.startsWith("JN-XL-") || !rule?.cabinet || !Object.keys(rule.cabinet).length)return p.id;
-  return JSON.stringify([p.name,rule.rule,rule.material,p.material,p.unit,categoryOf(p),p.firstCategory,
-    [...(p.targets??[])].sort(),Object.keys(rule.cabinet).sort()]);
-}
-
-export function specificationGroups(items:PriceRecord[],batch:boolean) {
+export function specificationGroups(items:PriceRecord[],keyOf=specificationKeys(items)) {
   const groups=new Map<string,PriceRecord[]>();
   for(const p of items){
-    const key=specificationKey(p,batch);
+    const key=keyOf(p);
     const members=groups.get(key);
     if(members)members.push(p);
     else groups.set(key,[p]);
@@ -163,7 +195,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   if(!review&&!p.meshUrl&&p.modelStatus==="no_mesh")warnings.push("暂无三维，请核对模型资料");
   const name=groupName(p,group);
   const paired=!!group?.paired;
-  const spec=paired?"铰链侧、锁侧各 1 根":p.specification.replace(/(钢)配置$/,"$1");
+  const spec=paired?"铰链侧、锁侧各 1 根":specificationLabel(p).replace(/(钢)配置$/,"$1");
   const cabinet=names.join("、")||"待分类";
   const firstCategory=firstCategoryOf(p);
   const formula=!paired&&!p.priceHidden&&p.kind==="accessory"&&!!p.costRule;

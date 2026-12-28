@@ -68,11 +68,16 @@ function RecentQuoteUses({ id, allowed }: { id: string; allowed: boolean }) {
 
 type PriceTarget = { id: string; version: string | null };
 
-function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
-  kind: PriceKind; toolbarHost: HTMLDivElement | null; target?: PriceTarget; supplies?: boolean;
+function LibraryTab({ kind, toolbarHost, target }: {
+  kind: PriceKind; toolbarHost: HTMLDivElement | null; target?: PriceTarget;
 }) {
-  // A versioned link must be resolved against the fresh catalogue.
   const loaded = usePriceCatalog(kind, undefined, !target);
+  return <LibraryContent {...{kind, toolbarHost, target, loaded}} supplies={false}/>;
+}
+
+function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
+  kind:PriceKind;toolbarHost:HTMLDivElement|null;target?:PriceTarget;supplies:boolean;loaded:ReturnType<typeof usePriceCatalog>;
+}) {
   const items = useMemo(() => !isModelKind(kind) ? loaded.items :
     loaded.items.filter(row => Boolean(row.supplySource) === supplies), [loaded.items, kind, supplies]);
   const catalog = { ...loaded, items };
@@ -206,7 +211,7 @@ function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
     end("close");
   }
 
-  const editorProps = { kind, item, onDirty: setDirty, onBusy: setBusy, onConflict: catalog.refresh, onSaved: saved };
+  const editorProps = { kind: item?.kind ?? kind, item, onDirty: setDirty, onBusy: setBusy, onConflict: catalog.refresh, onSaved: saved };
   function showRecord(id: string) {
     if (editing || busy) return;
     const record = catalog.items.find(row => row.id === id);
@@ -272,19 +277,25 @@ function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
 
 type LibrarySection = PriceKind | "supplies" | "quotes";
 
-// Nested tabs have a separate presence context. Detach their toolbar as soon as
-// the outer supplies panel starts leaving, before the next portal mounts.
-function SupplyTabs({ toolbarHost }: { toolbarHost: HTMLDivElement | null }) {
-  const present = useIsPresent();
-  return <Tabs defaultValue="auxiliary" className="price-supply-tabs">
-    <TabsList aria-label="辅材来源">
-      <TabsTrigger value="auxiliary">采购辅材</TabsTrigger>
-      <TabsTrigger value="accessory">自制辅材</TabsTrigger>
-    </TabsList>
-    {(["auxiliary", "accessory"] as const).map(origin => <TabsContent key={origin} value={origin} data-materials>
-      <LibraryTab kind={origin} supplies toolbarHost={present ? toolbarHost : null}/>
-    </TabsContent>)}
-  </Tabs>;
+// Keep the source record's kind for edits and refresh both sources after a mutation.
+function SupplyLibrary({ toolbarHost }: { toolbarHost: HTMLDivElement | null }) {
+  const purchased = usePriceCatalog("auxiliary");
+  const made = usePriceCatalog("accessory");
+  const items = useMemo(()=>[...purchased.items,...made.items], [purchased.items,made.items]);
+  const loaded = {
+    ...purchased, items, busy:purchased.busy || made.busy,
+    error:purchased.error || made.error,
+    canManage:purchased.canManage && made.canManage,
+    canMaintain:purchased.canMaintain && made.canMaintain,
+    canReadHistory:purchased.canReadHistory && made.canReadHistory,
+    canInspect:purchased.canInspect && made.canInspect,
+    materialCatalog:made.materialCatalog && purchased.materialCatalog,
+    store:(row:PriceRecord)=>(row.kind==="accessory"?made:purchased).store(row),
+    remove:(id:string)=>{made.remove(id);purchased.remove(id);},
+    refresh:()=>{made.refresh();purchased.refresh();},
+    reload:()=>{made.reload();purchased.reload();},
+  };
+  return <LibraryContent kind="auxiliary" supplies loaded={loaded} toolbarHost={toolbarHost}/>;
 }
 
 function PriceLibrary({ kind, select, target, canViewFacePrices }: {
@@ -307,7 +318,7 @@ function PriceLibrary({ kind, select, target, canViewFacePrices }: {
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
       <TabsContent value="supplies" data-materials>
-        <SupplyTabs toolbarHost={toolbarHost} />
+        <SupplyLibrary toolbarHost={toolbarHost} />
       </TabsContent>
       {priceKinds.map((type) => <TabsContent key={type} value={type} data-materials={isModelKind(type)||undefined}>
         <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />

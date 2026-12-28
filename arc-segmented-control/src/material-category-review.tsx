@@ -7,6 +7,8 @@ import type { Entry, Item } from "./material-directory";
 import type { InspectorBridge } from "./material-category-inspector";
 import { actions, compareProposal, norm, type Adjustment, type ReviewGroup, type ReviewLeaf } from "./material-category-proposal";
 import { MaterialSpecs } from "./material-category-specs";
+import { categoryBranches } from "./material-category-tree";
+import { specificationLabel } from "./material-specification";
 import "./material-category-review.css";
 
 type Decision = "accepted" | "later";
@@ -19,6 +21,7 @@ const explain: Record<Adjustment,string> = {
   assign:"原来未分类", same:"原分类与建议一致", verify:"需要核对原始物料",
 };
 type Props = Pick<InspectorBridge, "inspectorBack"> & {
+  scope?: Item["kind"];
   items: Item[]; entries: Entry[]; revision: string; back: () => void; wide: boolean; resize: () => void;
 };
 
@@ -43,10 +46,11 @@ function byOrigin(leaves: ReviewLeaf[]) {
 }
 
 type BranchProps = {
+  live?: boolean;
   group: ReviewGroup; visible: ReviewLeaf[]; chosen?: ReviewLeaf; decision?: Decision; folded: boolean;
   toggle: () => void; select: (leaf: ReviewLeaf) => void;
 };
-function ComparisonBranch({group, visible, chosen, decision, folded, toggle, select}: BranchProps) {
+function ComparisonBranch({group, visible, chosen, decision, folded, toggle, select, live}: BranchProps) {
   const filtered = visible.length !== group.leaves.length;
   return <section className="cr-group" data-active={!!chosen} data-group={group.id}
     data-tone={(Number(group.id)-1)%4} aria-label={group.name}>
@@ -64,7 +68,7 @@ function ComparisonBranch({group, visible, chosen, decision, folded, toggle, sel
       <div>{byOrigin(visible).map(rows => {
         const {origin,action} = rows[0];
         return <div key={action+origin} className="cr-source" data-action={action}>
-          <div className="cr-origin"><span>{origin}</span><small title={explain[action]}>{actions[action]}</small></div>
+          <div className="cr-origin"><span title={origin}>{origin}</span>{!live && <small title={explain[action]}>{actions[action]}</small>}</div>
           <ul>{rows.map(leaf => <li key={leaf.number} data-selected={leaf === chosen}>
             <button type="button" onClick={() => select(leaf)} aria-pressed={leaf === chosen}
               title={[leaf.name,leaf.specification,leaf.code].filter(Boolean).join(" · ")}>
@@ -77,9 +81,20 @@ function ComparisonBranch({group, visible, chosen, decision, folded, toggle, sel
   </section>;
 }
 
-export function CategoryReview({entries, items, revision, inspectorBack, back, wide, resize}: Props) {
-  const {groups, counts, total, outside} = useMemo(() => compareProposal(items), [items]);
-  const key = "nodo.category-review.2." + revision;
+export function CategoryReview({entries, items, revision, scope, inspectorBack, back, wide, resize}: Props) {
+  const {groups, counts, total, outside} = useMemo(() => {
+    if (!scope) return compareProposal(items);
+    const groups = categoryBranches(entries, items, "current", "").filter(b => b.leaves.length).map<ReviewGroup>((b, index) => {
+      const id = String(index + 1).padStart(2, "0");
+      return { id, name:b.name, leaves:b.leaves.map((item, i) => ({
+        item, name:item.name, code:item.code, number:id + "-" + (i + 1), caption:item.name,
+        specification:specificationLabel(item), origin:specificationLabel(item) || "标准规格", action:"same" as const,
+      })) };
+    });
+    const total = groups.reduce((n, group) => n + group.leaves.length, 0);
+    return {groups, total, outside:[], counts:{split:0, combine:0, rename:0, assign:0, same:total, verify:0}};
+  }, [scope, entries, items]);
+  const key = "nodo.category-review.2." + (scope ? scope + "." : "") + revision;
   const [progress,setProgress] = useState(() => readProgress(key));
   const [temporary, setTemporary] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
@@ -174,14 +189,14 @@ export function CategoryReview({entries, items, revision, inspectorBack, back, w
   return <>
     <div className="dir-filters cr-filters">
       <Button type="button" variant="secondary" size="sm" onClick={back}><ArrowLeft size={14}/>现有分类</Button>
-      <div className="md-search"><SearchField label="搜索分类预览" clearLabel="清空搜索" placeholder="搜索新旧分类、物料、规格或编码"
+      <div className="md-search"><SearchField label="搜索分类预览" clearLabel="清空搜索" placeholder="搜索分类、物料、规格或编码"
         value={query} onValueChange={text => {search(text); changedFilter();}}
         onKeyDown={e => { if (e.key === "Escape" && !e.nativeEvent.isComposing) { search(""); changedFilter(); } }}/>
       </div>
-      <Select label="调整方式" hideLabel value={action} popupClassName={popup}
+      {!scope && <Select label="调整方式" hideLabel value={action} popupClassName={popup}
         options={[{value:"all",label:"全部调整 · " + total}, ...Object.entries(counts).filter(([,n]) => n).map(([value,n]) =>
           ({value, label:actions[value as Adjustment] + " · " + n}))]}
-        onValueChange={value => {setAction(value); changedFilter();}}/>
+        onValueChange={value => {setAction(value); changedFilter();}}/>}
       <Select label="确认状态" hideLabel value={statusFilter} popupClassName={popup}
         options={[{value:"all",label:"全部状态"},{value:"pending",label:"待确认 · " + (groups.length-done-later)},
           {value:"later",label:"待讨论 · " + later},{value:"accepted",label:"已确认 · " + done}]}
@@ -200,8 +215,8 @@ export function CategoryReview({entries, items, revision, inspectorBack, back, w
       <div className="cr-map">
         <div className="cr-summary">
           <strong>分类预览</strong><span>{results.length} 类 · {matched} 项</span>
-          <div className="cr-stats">{Object.entries(shown).filter(([,n]) => n).map(([key,n]) =>
-            <span key={key} data-action={key} title={explain[key as Adjustment]}>{actions[key as Adjustment]} <b>{n}</b></span>)}</div>
+          {scope ? <span>{scope === "accessory" ? "自制件库" : "采购件库"}</span> : <div className="cr-stats">{Object.entries(shown).filter(([,n]) => n).map(([key,n]) =>
+            <span key={key} data-action={key} title={explain[key as Adjustment]}>{actions[key as Adjustment]} <b>{n}</b></span>)}</div>}
         </div>
         {(counts.verify > 0 || outside.length > 0) && <div className="cr-warning" role="alert">
           {counts.verify > 0 && <span>{counts.verify} 项待核实</span>}
@@ -210,10 +225,10 @@ export function CategoryReview({entries, items, revision, inspectorBack, back, w
           </details>}
         </div>}
         <div className="cr-head">
-          <span>建议分类</span><span>现有分类</span><span>物料名称</span><span className="cr-code">物料编码</span>
+          <span>{scope ? "附件分类" : "建议分类"}</span><span>{scope ? "规格" : "现有分类"}</span><span>物料名称</span><span className="cr-code">物料编码</span>
         </div>
-        <div className="cr-tree" role="group" aria-label="建议分类对照树" ref={tree}>
-          {results.map(({group:g,visible:leaves}) => <ComparisonBranch key={g.id} group={g} visible={leaves}
+        <div className="cr-tree" role="group" aria-label={scope ? "附件分类预览" : "建议分类对照树"} ref={tree}>
+          {results.map(({group:g,visible:leaves}) => <ComparisonBranch key={g.id} group={g} visible={leaves} live={!!scope}
             chosen={g === group ? selected : undefined} decision={progress[g.id]} folded={folded.has(g.id)}
             select={leaf => select(g,leaf)} toggle={() => setFolded(prev => {
               const next = new Set(prev);
@@ -229,7 +244,7 @@ export function CategoryReview({entries, items, revision, inspectorBack, back, w
         <div className="cr-step">
           <button type="button" className="dir-icon cr-back" aria-label="返回分类树" onClick={() => show(false)}><X size={16}/></button>
           <button type="button" className="dir-icon" disabled={!index} aria-label="上一类" onClick={() => step(index-1)}><ChevronLeft size={16}/></button>
-          <Select label="定位建议分类" hideLabel popupClassName={popup} value={group.id}
+          <Select label="定位分类" hideLabel popupClassName={popup} value={group.id}
             options={results.map(r => ({value:r.group.id,label:r.group.id + "  " + r.group.name + " · " + r.group.leaves.length + " 项"}))}
             onValueChange={id => step(results.findIndex(r => r.group.id === id))}/>
           <button type="button" className="dir-icon" disabled={index===results.length-1} aria-label="下一类" onClick={() => step(index+1)}><ChevronRight size={16}/></button>
@@ -241,7 +256,7 @@ export function CategoryReview({entries, items, revision, inspectorBack, back, w
             </div>
             {selected.item ? <>
               {selected.caption !== selected.name && <span className="cr-original">原名称　{selected.name}</span>}
-              <MaterialSpecs item={selected.item} entries={entries} destination={group.name}/>
+              <MaterialSpecs item={selected.item} entries={entries} destination={scope ? undefined : group.name}/>
             </> : <p className="mat-warning">{selected.issue}，请核实 {selected.code} {selected.specification}。</p>}
           </div>
         </div>

@@ -95,8 +95,10 @@ body:has(#costing .price-library[data-materials]){height:100dvh;grid-template-ro
 .pc-table .md-item [role=checkbox]{display:grid;place-items:center;flex:none;min-width:20px;min-height:22px}
 .pc-table .md-item>div:has([role=checkbox]){flex:none}
 .pc-table .md-item:has([role=checkbox]){gap:8px}
-.pc-size-picker{display:grid;min-width:0;gap:2px;position:relative;z-index:1}
-.pc-size-picker select{width:100%;min-width:0;white-space:nowrap;cursor:pointer;padding:2px 4px;border-radius:6px;border:1px solid var(--line);background:var(--raised);font:inherit;color:var(--md-ink);text-overflow:ellipsis}
+.pc-size-picker{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:2px;position:relative;z-index:1}
+.pc-size-picker select{box-sizing:border-box;width:100%;min-width:0;overflow:hidden;white-space:nowrap;cursor:pointer;padding:2px 4px;border-radius:6px;border:1px solid var(--line);background:var(--raised);font:inherit;color:var(--md-ink);text-overflow:ellipsis}
+.pc-size-picker select>button{display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start;font:inherit;color:inherit;padding:0;border:0;background:none}
+.pc-size-picker select::picker-icon{flex:none}
 .pc-size-picker small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--md-dim)}
 .pc-spec{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:18px;color:var(--md-ink);overflow-wrap:anywhere}
 .pc-spec small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

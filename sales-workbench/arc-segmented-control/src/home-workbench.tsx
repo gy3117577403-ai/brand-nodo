@@ -83,7 +83,7 @@ const categories: { value: string; label: string; help?: string }[] = [
   { value: "approval", label: "审批" },
   { value: "quote", label: "待报价" },
   { value: "followup", label: "已报价", help: "已发出且仍在跟进的报价，包括议价和待签约" },
-  { value: "won", label: "赢单", help: "已生成合同的下单状态" },
+  { value: "won", label: "赢单", help: "合同下单状态及退回待修改的合同、订单" },
   { value: "shipment", label: "待发货" },
   { value: "invoice", label: "待开票" },
   { value: "lost-hold", label: "输单/搁置", help: "已登记输单或暂停跟进的报价" }
@@ -112,22 +112,24 @@ const technicalCategories: typeof categories = [
 ];
 function isSalesBusinessTask(task: WorkbenchTask) {
   return task.category === "报价" || task.category === "询价" ||
+    (task.category === "订单" && task.activity === "revision") ||
     (task.category === "合同" && task.activity !== "signing");
 }
 
 function matchesSalesCategory(task: WorkbenchTask, category: string, mayApprove: boolean, currentOwner: string) {
-  if (mayApprove && task.activity === "revision") return false;
   if (category === "alert") {
     return (task.alert?.bucket === "overdue" || task.alert?.bucket === "near") &&
       task.activity !== "complaint" && task.category !== "客诉" && !task.complaintRelated;
   }
   if (task.activity && Object.hasOwn(orderProgressLabels, task.activity)) return false;
   if (category === "all") return true;
+  if (task.activity === "revision") {
+    if (task.category === "合同" || task.category === "订单") return category === "won";
+    return task.category === "报价" && category === "quote";
+  }
   const assignedApproval = mayApprove && task.activity === "approval" && task.approvalStep === "review"
     && task.assignee === currentOwner && !task.previewOnly;
-  if (category === "approval") return mayApprove ? assignedApproval
-    : task.activity === "revision" || task.activity === "approval";
-  if (task.activity === "revision") return false;
+  if (category === "approval") return mayApprove ? assignedApproval : task.activity === "approval";
   if (category === "quote") return Boolean(task.salesRecord) && !task.quoteSent && !assignedApproval && task.activity !== "followup";
   if (category === "followup") return task.activity === "followup" && task.category === "报价";
   if (category === "lost-hold") return task.activity === "lost" || task.activity === "hold";
@@ -454,14 +456,14 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     if (value === "approval") {
       return [...matching, ...(summary?.approvalResults ?? []).filter(isSalesBusinessTask)];
     }
-    if (allBusiness) {
+    if (allBusiness || value === "won") {
       // An actionable contract review takes precedence over the same contract's status row.
       const contractsWithTasks = new Set(matching.filter(task => task.category === "合同").map(task => task.docCode));
-      const stages = (summary?.salesStages ?? []).filter(task => isSalesBusinessTask(task) &&
+      const stages = (summary?.salesStages ?? []).filter(task => matchesCategory(task, value) &&
         (task.category !== "合同" || !contractsWithTasks.has(task.docCode)));
       return [...matching, ...stages];
     }
-    if (["alert", "followup", "won", "lost-hold"].includes(value)) {
+    if (["alert", "followup", "lost-hold"].includes(value)) {
       return [...matching, ...(summary?.salesStages ?? []).filter(task => matchesCategory(task, value))];
     }
     return matching;
@@ -479,13 +481,15 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   const taskOwner = (task: WorkbenchTask) => task.owner?.trim() || (task.assignee === currentOwner ? "本人" : "—");
   const optionTasks = technical ? [] : categoryTasks;
   const shownStage = (task: WorkbenchTask) => {
+    if (businessQueue && task.activity === "revision") return task.category + "退回（需修改）";
     if (businessQueue && task.wonStatus) return task.wonStatus;
     if (businessQueue && task.followupStatus) return sentQuoteStatuses[task.followupStatus];
     if (businessQueue && task.activity === "lost") return "输单";
     if (businessQueue && task.activity === "hold") return "搁置";
     return (businessQueue ? businessStatusNames[task.label] : undefined) ?? currentStageLabel(task);
   };
-  const stages = activeCategory === "won" ? ["待下单", "下单搁置"]
+  const stages = activeCategory === "won" ? filterOptions(["待下单", "下单搁置",
+    ...optionTasks.filter(task => task.activity === "revision").map(shownStage)], stage)
     : activeCategory === "followup" ? Object.values(sentQuoteFilterStatuses)
     : filterOptions(optionTasks.filter(task => !isFinished(task)).map(shownStage).filter(Boolean), stage);
   const customers = filterOptions(optionTasks.map(taskCustomer), customer, true);
