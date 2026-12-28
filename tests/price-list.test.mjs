@@ -348,3 +348,24 @@ test("account-scoped layout stays separate from transient cabinet filters and te
     assert.deepEqual([tech.sort,tech.query.rate,tech.query.progress],[undefined,"",[]]);
   }finally{globalThis.localStorage=oldLayout;globalThis.sessionStorage=oldSession;}
 });
+
+test("matched lights, switches and fixed bases retain each price archive and original scope",()=>{
+  for(const [kind,code,variants] of [
+    ["auxiliary","JN-ATT-009-LIGHT",["JN-XL-14-079","JN-XL-15-080","JN-XL-16-081","JN-XL-17-082"]],
+    ["auxiliary","JN-ATT-009-LIMIT",["JN-XL-13-078"]],
+    ["accessory","FJ.AE.DZ.500.100.250",["JN-FIXED-BASE",...Array.from({length:18},(_,i)=>"JN-XL-11-0"+(42+i))]],
+  ]){
+    const head={kind,code,id:code,name:"模型",targets:["AE-101","AE-202"],category:"同类"};
+    const rows=variants.map((id,i)=>({...head,id,code:id,targets:["JP"],name:"规格",salesPrice:String(25+i)}));
+    const items=[head,...rows];
+    const key=specificationKeys(items);
+    assert.equal(specificationGroups(items).size,1);
+    assert.deepEqual(new Set(specificationPrices(items).get(key(head))),new Set(rows));
+    assert.deepEqual(head.targets,["AE-101","AE-202"]);
+    assert.deepEqual(rows[0].targets,["JP"]);
+    for(const other of [{...rows[0],category:"其他"},{...rows[0],supplySource:"purchased"},
+      {...rows[0],code:"JN-XL-12-060"},{...rows[0],kind:kind==="auxiliary"?"accessory":"auxiliary"}]){
+      assert.equal(specificationGroups([head,other]).size,2);
+    }
+  }
+});

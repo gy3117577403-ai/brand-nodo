@@ -148,6 +148,7 @@ type Props = {
     reason: string;
     generateReason: string;
     generate?: () => Promise<RevisionQuoteSheet>;
+    saveSheet?: (source: RevisionQuoteSheet["reviewSource"], edits: Parameters<typeof generateRevisionQuoteSheet>[2]) => Promise<RevisionQuoteSheet>;
     open?: (button: HTMLElement) => void;
     save?: () => void;
     feedback?: { text: string; error: boolean };
@@ -496,8 +497,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   }, [trialKey, trialRefresh]);
   const revisionGenerateReason = !revising ? "当前报价不能重新生成待审核报价单。"
     : busy || calculating ? "请等待当前操作完成。"
-      : !review.changed ? "请根据退回意见修改并保存原报价。"
-        : !review.ready ? "请核对并保存各产品的选型与拟报单价。"
+      : review.totalCents === null || !doc?.lines.length || doc.lines.some(row => !["confirmed", "submitted"].includes(row.status))
+        ? "请核对并保存各产品的选型与拟报单价。"
           : "";
 
   const recovery=useSelectionBackup<Editor>(id,readOnly||approved?null:doc,busy,edits,setEdits);
@@ -520,7 +521,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     onReviewControls?.({
       reason,
       generateReason,
-      generate: generateReason ? undefined : generateSavedRevisionSheet,
+      generate: generateReason ? undefined : () => generateSavedRevisionSheet(),
+      saveSheet: generateReason ? undefined : generateSavedRevisionSheet,
       save: revising && !busy && Object.keys(edits).length ? saveReviewEdits : undefined,
       feedback: review && !reviewDialog && !modal ? {
         text: error || notice,
@@ -530,13 +532,17 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     });
   });
 
-  async function generateSavedRevisionSheet() {
+  async function generateSavedRevisionSheet(source?: RevisionQuoteSheet["reviewSource"],
+    changes?: Parameters<typeof generateRevisionQuoteSheet>[2]) {
     if (!doc || !review || revisionGenerateReason) throw new Error(revisionGenerateReason);
-    const { sheet, generationId } = await generateRevisionQuoteSheet(
-      id, review.round, doc.lines, doc.draftQuoteOutput?.revision ?? 0,
-    );
-    if (alive.current) setDoc(current => current === doc
-      ? { ...doc, review: { ...review, generationId } } : current);
+    const { sheet, generationId, document } = await generateRevisionQuoteSheet(id, source ?? {
+      round: review.round, lines: doc.lines.map(({ key, revision }) => ({ key, revision })),
+      outputRevision: doc.draftQuoteOutput?.revision ?? 0,
+    }, changes);
+    if (alive.current) {
+      setDoc(current => current === doc ? document ?? { ...doc, review: { ...review, generationId } } : current);
+      if (document) onChanged(document, true);
+    }
     return sheet;
   }
   useEffect(() => {
@@ -1965,7 +1971,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           onDoorLock={locked || !hasCabinetAttachmentPicker || !isSalesAE(f) ? undefined : doorLock => edit({ ...f, doorLock })}
           onChange={locked || busy || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
         {revising && <div className="sel-save-actions">
-          <Button type="button" size="sm" variant="primary" disabled={busy || calculating}
+          <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={busy || calculating}
             onClick={() => openWorkspaceTab("pricing")}>进入调价</Button>
         </div>}
         {!checkingData && calculationError && <div className="quote-pricing-message" role="alert">{calculationError}</div>}

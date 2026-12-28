@@ -1587,6 +1587,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (i === 0) return true;
       if (i === 1) return selectionControls.canCheck;
       if (i === 2 && selectionControls.revisionSheet !== undefined) return selectionControls.revisionSheet;
+      if (i === 2 && quote.stage === "revision") return Boolean(reviewControls?.generate);
       if (i === 2) return Boolean(version || (draft?.currentSheet && draft.generate));
       return i === stage && stage >= 3 || Boolean(version && i < stage &&
         (i === 3 || i === 4 || (i === 5 && version.contractId)));
@@ -1710,7 +1711,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     outputSaveReview.disabled = !reviewControls?.save;
     outputReview.hidden = !preview || !writable || !(draft || revision) || outputSheet?.status === "review-history";
     const viewingPriorReview = outputSheet?.status === "review-history";
-    outputReviewButton.disabled = busy || !writable || viewingPriorReview || (revising ? !reviewControls?.open : !draft?.submit);
+    outputReviewButton.disabled = busy || savingOutput || !writable || viewingPriorReview || (revising ? !reviewControls?.open : !draft?.submit);
     outputReview.title = revising ? reviewControls?.reason ?? "正在读取退回报价。"
       : outputQuote?.stage === "approval" ? "本版已提交，等待销售主管审核。"
         : !outputQuote?.versionId
@@ -2106,7 +2107,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       outputCopy.textContent = nextVersion ? "打开 " + nextVersion : "另存为新版本草稿";
       outputCopy.title = nextVersion ? "继续办理现有版本" : "保留原报价和合同，可在新版本中补选附件";
     }
-    if (outputSave) outputSave.hidden = reviewCopy || !ownsQuote(outputQuote) || recordPage.dataset.quoteHistory === "true";
+    const editableReturn = version.status === "revision-preview" && outputQuote?.stage === "revision"
+      && ownsQuote(outputQuote) && recordPage.dataset.quoteHistory !== "true";
+    if (outputSave) outputSave.hidden = (reviewCopy && !editableReturn) || !ownsQuote(outputQuote) || recordPage.dataset.quoteHistory === "true";
     if (outputExport) outputExport.hidden = reviewCopy;
     if (outputSaveStatus) outputSaveStatus.textContent = "";
     outputTitle.textContent = ["报价单详情", reviewCopy ? sheetVersionLabel(version) : version.version].filter(Boolean).join(" · ");
@@ -2155,7 +2158,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       priceCell.textContent = formatAmount(delivered / 100);
       amountCell.textContent = formatAmount((line.amountCents + freightCents) / 100);
       noteCell.textContent = line.note || "—";
-      if ((draft && outputNatureDialog) || (canCopy && !nextVersion)) {
+      if (editableReturn || (draft && outputNatureDialog) || (canCopy && !nextVersion)) {
         const price = document.createElement("input");
         price.type = "text";
         price.inputMode = "decimal";
@@ -2178,7 +2181,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         });
         const priceText = mountQuoteOutputEditor(priceCell, price);
         const totalText = mountQuoteOutputEditor(amountCell, total);
-        const noteText = draft ? mountQuoteOutputEditor(noteCell, note) : noteCell;
+        const noteText = draft || editableReturn ? mountQuoteOutputEditor(noteCell, note) : noteCell;
         outputEditors.push(Object.assign(editor, { priceText, totalText, noteText }));
       }
     }
@@ -2344,7 +2347,32 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       showOutputFailure(error.message);
     }
   });
-  outputSave?.addEventListener("click", () => openOrderNature("save"));
+  outputSave?.addEventListener("click", async () => {
+    const sheet = outputSheet;
+    if (sheet?.status !== "revision-preview") return openOrderNature("save");
+    if (savingOutput || !reviewControls?.saveSheet || outputSave.hidden) return;
+    const inputs = outputEditors.flatMap(({ price, total, note }) => [price, total, note]);
+    try {
+      const edits = collectQuoteOutputEdits();
+      if (!edits.length) {
+        outputSaveStatus.textContent = "报价单没有修改。";
+        return;
+      }
+      savingOutput = true;
+      inputs.forEach(input => { input.disabled = true; });
+      renderOutputAvailability();
+      const saved = await reviewControls.saveSheet(sheet.reviewSource, edits);
+      if (outputSheet !== sheet) return;
+      showGeneratedQuote(saved, false, false);
+      outputSaveStatus.textContent = "报价单已保存。";
+    } catch (error) {
+      if (outputSheet === sheet) showOutputFailure(error.message);
+    } finally {
+      savingOutput = false;
+      inputs.forEach(input => { input.disabled = false; });
+      renderOutputAvailability();
+    }
+  });
   outputCopy?.addEventListener("click", async () => {
     const sheet = outputSheet;
     if (savingOutput || outputCopy.hidden || !sheet?.id) return;
@@ -2483,6 +2511,11 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (outputCopy && !outputCopy.hidden && outputHasChanges()) {
         showOutputFailure("请先另存为新版本草稿，或恢复原价后打印原报价。");
         outputCopy.focus();
+        return;
+      }
+      if (outputSheet.status === "revision-preview" && outputHasChanges()) {
+        showOutputFailure("请先保存修改，再打印报价单。");
+        outputSave.focus();
         return;
       }
       if (!outputNatureDialog || outputQuote?.previewRecord || recordPage.dataset.quoteHistory === "true" ||
