@@ -492,6 +492,40 @@ class QuoteFlowTest(unittest.TestCase):
             self.assertEqual(linked["contractNumber"], document["id"])
             self.assertEqual(linked["lines"], order["lines"])
 
+    def test_signed_paid_quote_contract_can_continue_with_pending_owner(self):
+        company = wb.COMPANY
+        version = self.v1["id"]
+        owner = SimpleNamespace(id=wb.OWNER, name="商务")
+        with self.db:
+            customer = wb.customers.save(self.db, *self.scope, {"id": str(uuid.uuid4()), "name": self.doc["customer"]})
+            self.db.execute("UPDATE quotes SET header=json_set(header,'$.customerId',?) WHERE id=?",
+                            (customer["id"], self.doc["id"]))
+            flow.add_followup(self.db, *self.scope, version, self.note(
+                outcome="won", lineId=None, actualDispatch=self.dispatch))
+            cid = flow.generate_contract(self.db, *self.scope, version, {})["contractId"]
+            wb.contracts.review_document(self.db, company, owner, dict(id=cid, action="submit", revision=0))
+            args = self.db, company, owner
+            change = wb.contracts.change_preorder
+            change(*args, dict(id=cid, action="recordPayment", revision=0, amountCents=self.v1["amountCents"],
+                               receivedOn="2025-04-18", reference="R-QUOTE"))
+            generate = dict(id=cid, action="generateOrder", revision=1, due="2099-01-01")
+            self.assert_problem(409, change, *args, generate)
+            change(*args, dict(id=cid, action="attachSignature", revision=1, signedOn="2025-04-18",
+                               file={"name": "双方签章.pdf", "content": "JVBERi0xLjQK"}))
+            generate["revision"] = 2
+            self.db.execute("UPDATE customers SET data=json_set(data,'$.pendingOwner',1) WHERE id=?", (customer["id"],))
+            self.assert_problem(409, wb.customers.check_business, self.db, company, {"customerId": customer["id"]})
+            for flag in ("paused", "poolTeam", "trashed"):
+                self.db.execute("UPDATE customers SET data=json_set(data,?,1) WHERE id=?", ("$." + flag, customer["id"]))
+                self.assert_problem(409, change, *args, generate)
+                self.db.execute("UPDATE customers SET data=json_remove(data,?) WHERE id=?", ("$." + flag, customer["id"]))
+            original = wb.customers.get(self.db, company, customer["id"])
+            order = change(*args, generate)
+            self.assertEqual(wb.customers.get(self.db, company, customer["id"]), original)
+            self.assertEqual(flow.sales_orders(self.db, *self.scope)[0]["id"], order["orderId"])
+            self.assertEqual(self.db.execute("SELECT json_extract(snapshot,'$.review.state') FROM contract_documents WHERE id=?",
+                                             (cid,)).fetchone()[0], "pending")
+
     def test_quote_contract_requires_signature_and_credit_before_manual_conversion(self):
         version = self.v1["id"]
         owner = SimpleNamespace(id=wb.OWNER, name="商务")

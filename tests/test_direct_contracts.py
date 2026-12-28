@@ -273,6 +273,29 @@ class ContractOrderLifecycle(unittest.TestCase):
         self.assertTrue(view["funded"])
         self.assertFalse(view["canGenerate"])
 
+    def test_signed_paid_contract_does_not_wait_for_or_grant_review(self):
+        seller = self.login("sales-a")
+        other = self.login("sales-b")
+        item = self.create(seller, dict(customer="原合同客户", amountCents=20000, orderDue="2099-01-01",
+            lines=[dict(name="柜体", unit="台", quantity=1, unitPriceCents=20000)]))["contract"]
+        contract = item["id"]
+        signature = dict(signedOn="2025-04-18", file={"name": "签章.pdf", "content": "JVBERi0xLjQK"})
+        self.preorder(seller, contract, "attachSignature", 0, **signature)
+        self.preorder(seller, contract, "setPrepayment", 1, amountCents=12000)
+        self.preorder(seller, contract, "recordPayment", 2, amountCents=11999, receivedOn="2025-04-18", reference="R-1")
+        self.assertFalse(self.visible(seller)[contract]["preorderView"]["signatureCurrent"])
+        self.preorder(seller, contract, "attachSignature", 3, **signature)
+        self.preorder(seller, contract, "generateOrder", 4, 409)
+        self.preorder(seller, contract, "recordPayment", 4, amountCents=1, receivedOn="2025-04-18", reference="R-2")
+        current = self.visible(seller)[contract]
+        self.assertEqual(current["review"]["state"], "draft")
+        self.assertTrue(current["preorderView"]["canGenerate"])
+        self.assertFalse(current["preorderView"]["authorized"])
+        self.preorder(other, contract, "generateOrder", 5, 403)
+        order = self.preorder(seller, contract, "generateOrder", 5)["orderId"]
+        self.assertEqual(self.preorder(seller, contract, "generateOrder", 5)["orderId"], order)
+        self.assertEqual(self.visible(seller)[contract]["review"]["state"], "draft")
+
     def test_signature_and_payment_release_hold_but_require_manual_order(self):
         seller = self.login("sales-a")
         with closing(office.wb.connect(self.path)) as db, db:

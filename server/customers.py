@@ -95,17 +95,21 @@ def require_available(data, *, assigning=False):
     need(not data.get("poolTeam"), "请先完成公海认领审批，再办理新业务。", 409)
 
 
-def check_business(db, company, header):
+def check_business(db, company, header, *, allow_pending_owner=False):
     """Only for new transactions. Reopening a past order must not revalidate its snapshot."""
     if header.get("customerId"):
         row = db.execute("SELECT data FROM customers WHERE company=? AND id=?",
                          (company, uid(header["customerId"]))).fetchone()
         need(row, "找不到关联的客户档案。", 409)
-        require_available(json.loads(row[0]))
+        # Existing signed and paid contracts can proceed without assigning the customer.
+        require_available(json.loads(row[0]), assigning=allow_pending_owner)
     elif header.get("customer"):
         rows = db.execute("SELECT data FROM customers WHERE company=? AND replace(name_key,' ','')=?",
                           (company, compact_name(header["customer"])))
-        candidates = (json.loads(row[0]) for row in rows)
+        candidates = [json.loads(row[0]) for row in rows]
+        if allow_pending_owner and len(candidates) == 1:
+            require_available(candidates[0], assigning=True)
+            return
         need(not any(c.get("paused") or c.get("poolTeam") or c.get("pendingOwner") or c.get("trashed")
                      for c in candidates),
              "该名称有停用、已删除或未分配的客户，请先核对客户档案。", 409)

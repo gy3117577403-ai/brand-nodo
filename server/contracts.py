@@ -183,11 +183,14 @@ def preorder_view(db, company, actor, row, document, order_ids):
     fingerprint = preorder_fingerprint(document)
     version_credit = credit and credit.get("fingerprint") == fingerprint
     credited = bool(version_credit and credit["state"] == "approved" and credit["validUntil"] >= today())
-    authorized = bool(state == "approved" and signature and signature.get("checkedAt")
-                      and signature.get("fingerprint") == fingerprint)
+    signed = bool(signature and signature.get("fingerprint") == fingerprint and db.execute(
+        "SELECT 1 FROM contract_signature_files WHERE company=? AND contract_id=? AND id=? AND length(content)>0",
+        (company, document["id"], signature.get("id"))).fetchone())
+    authorized = bool(state == "approved" and signed and signature.get("checkedAt"))
     received = sum(item["confirmedCents"] for item in payments if item["state"] == "confirmed")
     required = saved.get("requiredCents")
-    funded = bool((required and received >= required) or (credited and credit["approvedCents"] >= max(0, contract_amount(document) - received)))
+    paid = received > 0 and received >= (required or 0)
+    funded = bool(paid or (credited and credit["approvedCents"] >= max(0, contract_amount(document) - received)))
     if funded:
         funding_status = "已通过"
     elif any(item["state"] == "pending" for item in payments):
@@ -200,35 +203,54 @@ def preorder_view(db, company, actor, row, document, order_ids):
         funding_status = "待申请授信"
     else:
         funding_status = "待负责人登记收款"
-    holding = saved.get("hold") if active and not (authorized and funded) else None
+    # Signed, paid contracts may be ordered independently of the review.
+    # Credit alone still requires approval and signature verification.
     amount_valid = bool(document.get("lines") and contract_amount(document) > 0)
+    if not amount_valid:
+        blocked = "请先核对合同订货明细和金额。"
+    elif state == "returned":
+        blocked = "合同已退回，请修改并重新提交。"
+    elif not signed:
+        blocked = "请上传当前版本的双方签章件。" if signature else "请先上传双方签章件。"
+    elif not funded:
+        blocked = "请先确认收款达到约定预付款，或完成授信审批。" if required else "请先确认收款或完成授信审批。"
+    elif not paid and not authorized:
+        blocked = "使用授信下单须先完成合同审核和签章核验。"
+    else:
+        blocked = ""
+    holding = saved.get("hold") if active and blocked else None
     if order_ids:
         node = "已生成销售订单"
     elif state == "cancelled" or document.get("cancelled"):
         node = "已作废"
     elif holding:
         node = "暂缓下单"
+    elif not blocked:
+        node = "待下单"
     elif state != "approved":
         node = {"pending": "待审核", "returned": "退回修改"}.get(state, "待提交审核")
-    elif not authorized:
-        node = "待核验签章" if signature and signature.get("fingerprint") == fingerprint else "待签章"
+    elif not amount_valid:
+        node = "待补录明细"
+    elif not signed:
+        node = "待更新签章" if signature else "待签章"
     elif not funded:
         node = funding_status
     else:
-        node = "待下单"
+        node = "待核验签章"
     return {
         "node": node, "fundingStatus": funding_status, "active": active, "revision": saved.get("revision", 0),
+        "signatureCurrent": signed, "signedAndPaid": signed and paid, "orderBlockReason": blocked,
         "authorized": authorized, "funded": funded, "amountValid": amount_valid,
         "receivedCents": received, "requiredCents": required, "contractCents": contract_amount(document),
         "signature": signature, "credit": credit, "creditCurrent": bool(version_credit),
         "creditUsable": credited, "payments": payments, "hold": holding,
-        "canManage": bool(manages), "canCheckSignature": bool(active and state == "approved" and signature
-            and signature.get("fingerprint") == fingerprint and not signature.get("checkedAt")
+        "canManage": bool(manages), "canCheckSignature": bool(active and state == "approved" and signed
+            and not signature.get("checkedAt")
             and contract_reviewer(actor, row["owner"], row["team"])),
         "canConfirmPayments": bool(active and actor and actor.id == row["owner"]),
         "canReviewCredit": bool(active and preorder_money_permission(db, company, actor, row, document["id"], "审批授信")),
-        "canHold": bool(manages and not holding and not (authorized and funded)),
-        "canGenerate": bool(manages and authorized and funded and amount_valid),
+        "canHold": bool(manages and not holding and blocked),
+        "canGenerate": bool(manages and not blocked),
     }
 
 
@@ -688,7 +710,7 @@ def change_preorder(db, company, actor, data):
         need(view["hold"], "当前合同未登记暂缓。", 409)
         saved.pop("hold")
     elif action == "generateOrder":
-        need(view["canGenerate"], "须核验合同签章和资金条件，且合同处于待下单状态。", 409)
+        need(view["canGenerate"], view["orderBlockReason"] or "当前合同无法生成订单。", 409)
         due = checked_date(document.get("orderDue") or data.get("due"), "交货日期")
         source = document.get("sourceQuote", {})
         if version := source.get("versionId"):
@@ -697,16 +719,17 @@ def change_preorder(db, company, actor, data):
             quantities = {line["lineId"]: line["quantity"] for line in quote["lines"]}
             created = convert_to_sales_order(db, company, owner, version,
                                              {"due": due, "quantities": quantities, "confirmedOn": current_time()},
-                                             contract_id=contract_id)
+                                             contract_id=contract_id, signed_and_paid=view["signedAndPaid"])
             order_id = created["id"]
         else:
-            order_id = create_contract_order(db, company, contract_id, {**document, "orderDue": due}, owner, row["team"])
+            order_id = create_contract_order(db, company, contract_id, {**document, "orderDue": due}, owner,
+                                             row["team"], signed_and_paid=view["signedAndPaid"])
         document["sourceOrderId"] = result["orderId"] = order_id
         event["orderId"] = order_id
     events = [*saved.get("events", [])[-48:], event]
     if saved.get("hold"):
         current = preorder_view(db, company, actor, row, {**document, "id": contract_id}, ())
-        if current["authorized"] and current["funded"]:
+        if current["canGenerate"]:
             saved.pop("hold")
             events.append({"action": "releaseHold", "by": "系统", "at": at, "note": "签章和资金条件均已通过"})
     saved["revision"] = view["revision"] + 1
@@ -768,9 +791,9 @@ def orders_complete(db, company, ids, actor):
     return bool(ids)
 
 
-def create_contract_order(db, company, contract_id, document, owner, team):
+def create_contract_order(db, company, contract_id, document, owner, team, *, signed_and_paid=False):
     from quote_flow import current_time, next_sales_order_id, sales_order_line
-    check_business(db, company, document)
+    check_business(db, company, document, allow_pending_owner=signed_and_paid)
     order = db.execute("SELECT id FROM quote_sales_orders WHERE company=? AND direct_contract=?",
                        (company, contract_id)).fetchone()
     if order:

@@ -2016,6 +2016,10 @@
         <footer id="contract-review-actions" hidden>
           <button type="button" class="button" id="contract-record-review" popovertarget="contract-review-panel"
             aria-haspopup="dialog" hidden>审核记录</button>
+          <button type="button" class="button" data-contract-review-action="return" aria-haspopup="dialog"
+            aria-controls="contract-review-dialog" hidden>退回修改</button>
+          <button type="button" class="button primary" data-contract-review-action="approve" aria-haspopup="dialog"
+            aria-controls="contract-review-dialog" hidden>审核通过</button>
           <button type="button" class="button primary" id="contract-submit-review" aria-haspopup="dialog"
             aria-controls="contract-review-dialog" hidden>提交审核</button>
         </footer>
@@ -4064,7 +4068,7 @@
             <label class="ow-field ow-wide">${action === "return" ? "退回意见" : "审核说明"}<textarea name="note" rows="2" maxlength="2000" ${action === "return" ? "required" : ""}></textarea></label>`;
       dialog.innerHTML = `<form class="ow-form" data-contract-review="${textValue(record.id)}" data-revision="${record.review?.revision ?? 0}">
         <header><h2 id="contract-review-title">${label}</h2></header>
-        <section class="ow-fields">${fields}</section>
+        <section class="ow-fields">${record.canReview ? contractReviewMarkup(record) : ""}${fields}</section>
         <p class="ow-error" role="alert" hidden></p>
         <footer><button type="button" class="ow-btn" data-cancel>取消</button>
           <button type="submit" class="ow-btn ow-primary" name="action" value="${action}">${action === "editTerms" ? "保存" : label}</button></footer>
@@ -4159,12 +4163,7 @@
     }
 
     function contractOrderBlockReason(record) {
-      const work = record.preorderView;
-      if (!work.amountValid) return "请先核对合同订货明细和金额。";
-      if (record.review?.state !== "approved") return "请先完成合同审核。";
-      if (!work.authorized && !work.funded) return "待核验双方签章和确认账款。";
-      if (!work.authorized) return "待核验双方签章。";
-      return "待确认预付款或授信。";
+      return record.preorderView.orderBlockReason || "当前合同无法生成订单，请刷新后重试。";
     }
 
     function contractOrderHistoryMarkup(record) {
@@ -4193,8 +4192,11 @@
       submit.onclick = record?.canSubmit ? () => openContractReview(record, "submit") : null;
       const panel = contractToolbarPanel("review", record?.id || "");
       const history = byId("contract-record-review");
-      history.textContent = record?.canReview ? "办理审核" : "审核记录";
-      history.hidden = !record || (record.canSubmit && record.review?.state !== "returned"
+      for (const button of byId("contract-review-actions").querySelectorAll("[data-contract-review-action]")) {
+        button.hidden = !record?.canReview;
+        button.onclick = record?.canReview ? () => openContractReview(record, button.dataset.contractReviewAction) : null;
+      }
+      history.hidden = !record || record.canReview || (record.canSubmit && record.review?.state !== "returned"
         && !(record.origin === "direct" && record.preorderView?.canManage && !record.lines?.length));
       const body = panel.querySelector("[data-contract-check-body]");
       if (!record) {
@@ -4202,22 +4204,12 @@
         return;
       }
       const reviewLabels = { draft: "待提交审核", pending: "待审核", approved: "已审核", returned: "退回修改", cancelled: "已作废" };
-      const actions = record.canReview ? ["approve", "return"] : [];
       const needsLines = record.preorderView?.canManage && record.origin === "direct" && !record.lines?.length;
       body.innerHTML = `<p>${textValue(reviewLabels[record.review?.state] || record.status || "待核对")}</p>
-        <div class="contract-release-actions">${actions.map(action =>
-          `<button type="button" class="button" data-contract-review-action="${action}" aria-haspopup="dialog"
-            aria-controls="contract-review-dialog">${contractReviewActions[action]}</button>`).join("")}
-          ${needsLines ? contractPreorderButton("enterOrderLines") : ""}</div>
+        ${needsLines ? `<div class="contract-release-actions">${contractPreorderButton("enterOrderLines")}</div>` : ""}
         ${contractReviewMarkup(record)}
         ${contractOrderHistoryMarkup(record)}`;
       bindContractPreorderButtons(panel, record);
-      for (const button of body.querySelectorAll("[data-contract-review-action]")) {
-        button.onclick = () => {
-          panel.hidePopover();
-          openContractReview(record, button.dataset.contractReviewAction);
-        };
-      }
     }
 
     function bindContractPreorderButtons(panel, record) {
@@ -4233,7 +4225,7 @@
       const work = record?.preorderView;
       const contractId = work ? record.id : "";
       const checks = [
-        { key: "signature", status: work?.authorized ? "已核验" : work?.signature ? "待核验" : "待提交", markup: contractSignatureMarkup },
+        { key: "signature", status: work?.authorized ? "已核验" : work?.signatureCurrent ? "已提交" : work?.signature ? "待更新" : "待提交", markup: contractSignatureMarkup },
         { key: "funding", status: work?.fundingStatus, markup: contractFundingMarkup },
       ];
       for (const { key, status, markup } of checks) {
@@ -4245,7 +4237,7 @@
 
       const hold = byId("contract-record-hold");
       const holdAction = work?.canHold ? "holdOrder" : work?.canManage && work.hold ? "resumeOrder" : "";
-      const released = work?.canManage && work.authorized && work.funded;
+      const released = work?.canGenerate;
       hold.hidden = !holdAction && !released;
       hold.disabled = !holdAction;
       hold.title = released ? "签章与账款均已通过" : "";
@@ -4282,7 +4274,7 @@
           <p class="ow-wide">明细合计应为 ${businessMoney(work.contractCents / 100)}。保存后重新提交合同审核。</p>
           <button type="button" class="ow-btn ow-wide" data-add-contract-line>添加一项</button>`,
         setPrepayment: moneyField("合同约定预付款", work.requiredCents, "0")
-          + '<p class="ow-wide">由合同负责人按合同填写，不得超过合同总额。无预付款时填 0，按授信审批确认资金条件。已通过审核的合同调整金额后需重新审核和核验签章。</p>',
+          + '<p class="ow-wide">由合同负责人按合同填写，不得超过合同总额。无预付款时填 0。调整约定金额后需更新签章件，已审核的合同需重新提交审核。</p>',
         attachSignature: date("signedOn", "双方实际签订日期", work.signature?.signedOn || businessToday(), 'max="' + businessToday() + '"')
           + '<label class="ow-field ow-wide">双方签章 PDF（不超过 10 MB）<input name="file" type="file" accept=".pdf,application/pdf" required></label>',
         checkSignature: '<p class="ow-wide">请先核对双方签章件与审核通过的合同版本，再确认。</p>',

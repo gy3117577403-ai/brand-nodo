@@ -653,7 +653,7 @@ def issue_rectification(db, company, owner, scope, data):
     return record
 
 
-def import_sales_orders(db, company, manifest):
+def import_sales_orders(db, company, manifest, *, paid_contract_id=None):
     """Record orders that have already been created in the source system."""
     need(isinstance(manifest, dict) and manifest.get("schemaVersion") == 1
          and isinstance(manifest.get("orders"), list), "实际销售订单清单格式无效。")
@@ -703,7 +703,9 @@ def import_sales_orders(db, company, manifest):
                               (company, order_id)).fetchone()
         need(not previous or previous["version_id"] == version_id, "已存在相同订单号，来源报价版本不同。", 409)
         if not previous:
-            customers.check_business(db, company, json.loads(sent["header"]))
+            # Only the server-side conversion path can supply this exact signed, paid contract.
+            continuing = bool(paid_contract_id and snapshot.get("contractNumber") == paid_contract_id)
+            customers.check_business(db, company, json.loads(sent["header"]), allow_pending_owner=continuing)
         old_snapshot = json.loads(previous["snapshot"]) if previous else {}
         if old_snapshot.get("trackingVersion"):
             snapshot["trackingVersion"] = old_snapshot["trackingVersion"]
@@ -971,7 +973,7 @@ def next_sales_order_id(db, company):
     return f"PO-{highest + 1:05d}"
 
 
-def convert_to_sales_order(db, company, owner, version_id, data, *, contract_id=None):
+def convert_to_sales_order(db, company, owner, version_id, data, *, contract_id=None, signed_and_paid=False):
     """Convert the exact approved quote version, or link an explicitly supplied legacy number."""
     row = version_rows(db, company, owner, version_id)
     header = json.loads(row["header"])
@@ -1000,7 +1002,7 @@ def convert_to_sales_order(db, company, owner, version_id, data, *, contract_id=
     linked_contract = generated_contract(db, row)
     need(not linked_contract or linked_contract["id"] == contract_id,
          "请进入合同详情完成签章与资金确认后生成销售订单。", 409)
-    customers.check_business(db, company, header)
+    paid_contract_id = contract_id if linked_contract and signed_and_paid else None
     settings = header.get("versionQuoteOutputs", {}).get(row["id"], {})
     order_type = QUOTE_ORDER_TYPES.get(settings.get("orderNature"))
     due = order_detail_fields({}, {"due": required_text(data.get("due"), 10, "交货日期")}, {"due": "date"})["due"]
@@ -1029,7 +1031,8 @@ def convert_to_sales_order(db, company, owner, version_id, data, *, contract_id=
                     **({"contractNumber": contract_id} if contract_id else {}),
                     **({"type": order_type} if order_type else {}),
                     **({"freightCents": freight} if freight else {})}
-    import_sales_orders(db, company, {"schemaVersion": 1, "orders": [source_order]})
+    import_sales_orders(db, company, {"schemaVersion": 1, "orders": [source_order]},
+                        paid_contract_id=paid_contract_id)
     db.execute("""UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.trackingVersion',2)
                   WHERE company=? AND id=?""", (company, order_id))
     return {"id": order_id}
