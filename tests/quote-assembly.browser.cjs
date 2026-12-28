@@ -13,6 +13,31 @@ const { NODO_FIXTURE_URL: origin, NODO_FIXTURE_PASSWORD: password, NODO_SHOTS: s
 assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) && password && process.argv.includes("--assembly"),
   "Use the isolated --assembly fixture");
 
+async function checkCostEntries(page, costs) {
+  const categories = ["材料成本", "辅材成本", "人工成本", "喷涂费用", "附件成本", "制造成本", "管理费用", "税费", "成本运费"];
+  const cells = costs.locator("tbody > tr[data-cost-product]").first().locator("button[data-cost]");
+  const totals = costs.locator("tfoot button.cost-entry");
+  assert.deepEqual(await cells.evaluateAll(items => items.map(item => item.dataset.cost)), categories);
+  assert.equal(await totals.count(), categories.length);
+  for (const [index, category] of categories.entries()) {
+    for (const [trigger, title] of [[cells.nth(index), category + "明细"], [totals.nth(index), category + "汇总"]]) {
+      await trigger.click();
+      const current = page.getByRole("dialog", { name: title, exact: true });
+      await current.waitFor();
+      assert.equal(await page.getByRole("dialog").count(), 1);
+      await page.keyboard.press("Escape");
+      await current.waitFor({ state: "detached" });
+      await page.waitForFunction(button => document.activeElement === button, await trigger.elementHandle());
+    }
+  }
+  await cells.nth(1).focus();
+  await page.keyboard.press("f");
+  const supplies = page.getByRole("dialog", { name: "辅材成本明细", exact: true });
+  await supplies.waitFor();
+  await supplies.getByRole("button", { name: "关闭辅材成本明细" }).click();
+  await supplies.waitFor({ state: "detached" });
+}
+
 // Replay the old generated-sheet header over the synthetic document only. No review is submitted.
 async function legacySheets(browser, context, address, quote, selection) {
   const sandbox = await browser.newContext({ storageState: await context.storageState() });
@@ -731,6 +756,7 @@ async function run() {
       await button(page, "返回修改").click();
       await tab("成本明细").click();
       await costs.waitFor();
+      await checkCostEntries(page, costs);
       await tab("报价明细").click();
       return response;
     }

@@ -317,6 +317,10 @@ test("辅材按当前锁组每台金额汇总一次，待补不补零，历史�
   assert.equal(result.totals[1], undefined);
   assert.equal(result.knownSupplies, 15320);
   assert.equal(result.supplyTrial, true);
+  const section = productCostSections(result.rows[0])[1];
+  assert.deepEqual([section.category, section.amountCents, section.trial, section.partial], ["辅材成本", 7660, true, true]);
+  const zero = productCostSections(projectCost(lines, [], audit, {}, undefined, price(0, true)).rows[0])[1];
+  assert.deepEqual([zero.amountCents, zero.partial], [0, false]);
   assert.equal(result.cost, undefined);
   assert.equal(projectCost(lines, [], audit, {}, undefined, price(65, true)).totals[1], 13000);
   assert.equal(projectCost(lines, [], audit, {}, undefined, price(42)).knownSupplies, 8400);

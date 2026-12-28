@@ -3,14 +3,14 @@ import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { loadMaterial, revisedSelection, useMaterialRefresh } from "./quote-material-book";
-import { type MaterialBreakdown, type MaterialCostRow, type SelectionLine, type Specs, type SupplyBreakdown } from "./selection-api";
+import { type MaterialBreakdown, type MaterialCostRow, type SelectionLine, type Specs } from "./selection-api";
 import "./quote-material-cost.css";
 
 export type MaterialProps = {
   preview: boolean;
   quote: string; line: SelectionLine; fields: Specs; draft: boolean; cabinet?: SelectionLine; cabinetDraft?: boolean;
-  remember: (line: SelectionLine, fields: Specs, cabinet?: SelectionLine, data?: MaterialBreakdown | "checking") => void;
-  grades: Map<string, string>; onConfigure: () => void; onInspect: (open: boolean) => void;
+  remember: (line: SelectionLine, fields: Specs, cabinet: SelectionLine | undefined, data: MaterialBreakdown, suppliesOnly?: boolean) => void;
+  grades: Map<string, string>;
 };
 const steelOptions = ["SUS304", "SUS316"].map(value => ({ value, label: value }));
 const yuan = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -98,96 +98,65 @@ function prompt(fields: Specs) {
   return "";
 }
 
-export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabinetDraft, grades, remember, preview, onConfigure }: MaterialProps) {
+export function useMaterialPreview(
+  { quote, line, fields, draft, cabinet, cabinetDraft, grades, remember }: MaterialProps,
+  mode?: "materials" | "supplies",
+) {
   const message = draft && revisedSelection(line, fields) ? "交接后的选型有改动，请先保存并核对技术版本。" : prompt(fields);
-  const refreshVersion = useMaterialRefresh(preview && !message);
-  const [checkedVersion, setCheckedVersion] = useState(refreshVersion);
+  const refresh = useMaterialRefresh(Boolean(mode && !message));
   const [grade, setGrade] = useState(() => grades.get(line.key) ?? "SUS304");
   const [attempt, retry] = useState(0);
   const [waiting, setWaiting] = useState(false);
-  const [error, setError] = useState("");
-  const [result, setResult] = useState<MaterialBreakdown>();
-  const [supply, setSupply] = useState<{ request: string; data?: SupplyBreakdown; issue?: string }>();
-  // Only a local draft needs to be sent. The server rebinds all parts and takes
-  // prices, stock and the effective CAD revision from its own records.
+  const [response, setResponse] = useState<{ key: string; data?: MaterialBreakdown; issue?: string }>();
   const source = cabinet && JSON.stringify({
     key: cabinet.key, revision: cabinet.revision,
     fields: cabinetDraft && cabinet.status !== "submitted" && !cabinet.receipt ? cabinet.fields : undefined,
   });
   const body = draft && line.status !== "submitted" && !line.receipt ? JSON.stringify(fields) : "";
-  const cabinetCost = fields.kind === "cabinet";
-  const request = JSON.stringify([quote, line.key, line.revision, body, source, refreshVersion, attempt, grade]);
+  const suppliesOnly = mode === "supplies";
+  const key = JSON.stringify([mode, quote, line.key, line.revision, body, source, refresh, attempt, grade]);
   useEffect(() => {
-    if (!preview || message) return;
+    if (!mode || message) return;
     const controller = new AbortController();
-    const signal = controller.signal;
-    const input: Specs | undefined = body ? JSON.parse(body) : undefined;
-    setError("");
+    const { signal } = controller;
     setWaiting(false);
     const timer = window.setTimeout(() => setWaiting(true), 15000);
-    grades.set(line.key, grade);
-    remember(line, fields, cabinet, "checking");
-    // Show the installed parts immediately, even on a cold or unavailable CAD engine.
-    // The second pass refreshes the same ledger together with the developed blanks.
-    const origin = source ? JSON.parse(source) : undefined;
-    let quick: MaterialBreakdown | undefined;
-    async function load() {
-      if (cabinetCost) {
-        quick = await loadMaterial(quote, line.key, line.revision, input, grade, signal, origin, true);
-        if (signal.aborted) return;
-        setSupply({ request, data: quick.supplies, issue: quick.supplyIssue });
-        remember(line, fields, cabinet, quick);
-      }
-      const next = await loadMaterial(quote, line.key, line.revision, input, grade, signal, origin);
+    loadMaterial(quote, line.key, line.revision, body ? JSON.parse(body) : undefined,
+      grade, signal, source ? JSON.parse(source) : undefined, suppliesOnly).then(data => {
       if (signal.aborted) return;
-      if (cabinetCost) setSupply({ request, data: next.supplies, issue: next.supplyIssue });
-      setCheckedVersion(refreshVersion);
-      setResult(next);
-      remember(line, fields, cabinet, next);
-    }
-    load().catch(err => {
-      if (!signal.aborted) {
-        setError(err instanceof Error ? err.message : "材料成本读取失败。");
-        setResult(undefined);
-        remember(line, fields, cabinet, quick);
+      if (suppliesOnly && !data.supplies) {
+        setResponse({ key, issue: data.supplyIssue || "未取得装配清单，请重试。" });
+        return;
       }
+      // A dismissed dialog or a failed trial must never clear a previously priced row.
+      if (!suppliesOnly) grades.set(line.key, grade);
+      remember(line, fields, cabinet, data, suppliesOnly);
+      setResponse({ key, data });
+    }).catch(err => {
+      if (!signal.aborted) setResponse({ key, issue: err instanceof Error ? err.message : "成本读取失败。" });
     }).finally(() => window.clearTimeout(timer));
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [preview, quote, line, body, source, message, grade, request, cabinetCost, refreshVersion, grades, remember]);
+  }, [mode, key, quote, line, body, source, grade, message, grades, remember, suppliesOnly]);
 
-  const updating = Boolean(result && (checkedVersion !== refreshVersion || (result.grade && result.grade !== grade)));
-  const options = result?.grade && <div className="mat-grade">
+  const current = response?.key === key && !message ? response : undefined;
+  const result = current?.data;
+  const options = mode === "materials" && (result?.grade || response?.data?.grade) && <div className="mat-grade">
     <span>试算牌号</span>
     <SegmentedControl variant="workbench" options={steelOptions} value={grade} label="试算不锈钢牌号"
-      onValueChange={value => {
-        if (value === grade) return;
-        grades.set(line.key, value);
-        setGrade(value);
-      }} />
+      onValueChange={setGrade} />
   </div>;
-  const problem = message || error;
-  const progress = fields.kind !== "cabinet" ? "正在计算材料成本…" : waiting
+  const progress = suppliesOnly ? "正在核对辅材…" : fields.kind !== "cabinet" ? "正在计算材料成本…" : waiting
     ? "板件仍在展开，可先查看其他产品。" : "正在展开本柜板件…";
+  const problem = message || current?.issue;
   const status = problem ? <div className="mat-status">
-    <p role={error ? "alert" : "status"}>{problem}</p>
-    <div><Button variant="secondary" type="button" size="sm" onClick={onConfigure}>返回调价</Button>
-      {error && <Button type="button" size="sm" variant="secondary" onClick={() => retry(attempt + 1)}>
-        <RotateCw size={14} aria-hidden />重试</Button>}</div>
-  </div> : !result && <div className="mat-status" role="status">
+    <p role={current?.issue ? "alert" : "status"}>{problem}</p>
+    {current?.issue && <Button type="button" size="sm" variant="secondary" onClick={() => retry(n => n + 1)}>
+      <RotateCw size={14} aria-hidden />重试</Button>}
+  </div> : <div className="mat-status" role="status">
     <LoaderCircle size={18} aria-hidden />{progress}
   </div>;
-  const checked = preview && !message && supply?.request === request ? supply : undefined;
-  const supplies = checked?.data;
-  const supplyError = supplies ? "" : checked?.issue || error || (checked ? "未取得装配清单，请刷新后重试。" : "");
-  const supplyLoading = cabinetCost && preview && !message && !supplyError && !supplies;
-  const supplyStatus = supplyLoading ? <div className="mat-status" role="status">
-    <LoaderCircle size={18} aria-hidden />正在核对辅材…
-  </div> : checked?.issue ? <div className="mat-status" role="alert">{checked.issue}</div>
-    : problem ? status : supplyError && <div className="mat-status" role="alert">{supplyError}</div>;
-  return { grade, supplies, supplyLoading, supplyError, supplyStatus,
-    result: preview && !problem ? result : undefined, options, status, updating,
-    loading: preview && !problem && (!result || updating), error, progress };
+  return { result, options, status };
 }

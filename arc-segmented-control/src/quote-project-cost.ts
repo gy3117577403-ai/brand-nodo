@@ -218,7 +218,10 @@ export function productCostSections(row: ProductRow) {
     }
     const known = amount === undefined ? sum(details.map(item => item.amountCents)
       .filter(value => value !== undefined)) : undefined;
-    return { category, details, amountCents: amount ?? known, partial: known !== undefined,
-      trial: details.some(item => item.trial) };
+    const live = category === "材料成本" ? row.material : category === "辅材成本" ? row.material?.supplies
+      : category === "人工成本" ? row.material?.labor : undefined;
+    return { category, details, amountCents: amount ?? known,
+      partial: known !== undefined || Boolean(live && !live.complete && amount !== undefined),
+      trial: live ? live.trial && amount !== undefined : details.some(item => item.trial) };
   });
 }

@@ -112,17 +112,24 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
         const grade = grades.current.get(line.key) ?? "SUS304";
         const input = { ...line.laborSetting, revision: line.revision, grade };
         const data = await loadLabor(quote, line.key, input, controller.signal).catch(() => undefined);
-        if (!controller.signal.aborted) rememberLabor(line, line.fields, grade, data);
+        if (!controller.signal.aborted && grade === (grades.current.get(line.key) ?? "SUS304"))
+          rememberLabor(line, line.fields, grade, data);
       }
     }
     void check(saved.lines);
     return () => controller.abort();
   }, [quote, saved, rememberLabor, refreshVersion]);
-  const remember = useCallback((line: SelectionLine, fields: Specs, cabinet?: SelectionLine, data?: MaterialBreakdown | "checking") => {
+  const remember = useCallback((line: SelectionLine, fields: Specs, cabinet?: SelectionLine,
+    data?: MaterialBreakdown | "checking", suppliesOnly = false) => {
     const signature = identity(line, fields, cabinet);
     setEntries(old => {
       const next = { ...old };
       if (data && data !== "checking") {
+        // Inspecting supplies does not expand the cabinet. Keep the last complete material ledger.
+        if (suppliesOnly && old[line.key]?.signature === signature && !old[line.key].lookup) {
+          next[line.key] = { ...old[line.key], supplies: data.supplies };
+          return next;
+        }
         const rows = [...data.plates, ...data.parts];
         const weighed = rows.filter(row => row.weight != null && Number.isFinite(row.weight));
         const parts = [...data.parts, ...(data.supplies?.rows ?? [])];
@@ -157,13 +164,17 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
     if (lines.length) setEntries(old => ({ ...old, ...checks }));
     async function check(line: SelectionLine, partsOnly: boolean, fallback?: MaterialBreakdown) {
       const parent = parentOf(line);
+      const grade = grades.current.get(line.key) ?? "SUS304";
+      const current = () => !controller.signal.aborted && grade === (grades.current.get(line.key) ?? "SUS304");
       try {
-        const data = await loadMaterial(quote, line.key, line.revision, undefined, grades.current.get(line.key),
+        const data = await loadMaterial(quote, line.key, line.revision, undefined, grade,
           controller.signal, parent && { key: parent.key, revision: parent.revision }, partsOnly);
-        if (!controller.signal.aborted) remember(line, line.fields, parent, data);
-        return data;
+        if (current()) {
+          remember(line, line.fields, parent, data);
+          return data;
+        }
       } catch {
-        if (!controller.signal.aborted) remember(line, line.fields, parent, fallback);
+        if (current()) remember(line, line.fields, parent, fallback);
       }
     }
     // Show the parts first, then load cabinet weights one at a time.
