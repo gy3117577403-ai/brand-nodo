@@ -547,10 +547,15 @@ def finish_direct_selection(db, qid, data):
     lines = direct_selection_lines(checked["selection"], checked["result"])
     total = sum(item["quantity"] * item["unitPriceCents"] for item in lines)
     need(total == data.get("amountCents"), "核算金额已变化，请重新调价后再生成。", 409)
+    upload = None
+    if "customerPdf" in data:
+        need(flow["kind"] == "contract", "仅合同选型可以上传客户合同。")
+        upload = contracts.customer_template_upload(data["customerPdf"])
+        need(upload[1] == "application/pdf" and b"%%EOF" in upload[2][-1024:], "请上传完整的合同 PDF。")
     payload = dict(customer=doc["customer"], customerId=doc["customerId"], lines=lines)
     if flow["kind"] == "contract":
         contract, created = contracts.create_direct(db, COMPANY, db.owner, actor.name, dict(payload, amountCents=total),
-                                                    selection_id=qid, order_type=flow["orderType"])
+                                                    selection_id=qid, order_type=flow["orderType"], customer_pdf=upload)
         number = contract["id"]
     else:
         number, created = quote_flow.create_direct_order(db, COMPANY, db.owner, actor.team,

@@ -1628,7 +1628,7 @@
           <button type="button" class="button" id="sales-review-return" hidden>退回修改</button>
           <button type="button" class="button primary" id="sales-review-approve" hidden>批准报价</button>
           <span hidden><button type="button" class="button" id="sales-output-followup" aria-haspopup="dialog" disabled>报价跟进</button></span>
-          <span hidden><button type="button" class="button" id="sales-output-contract" disabled>生成合同</button></span>
+          <span hidden><button type="button" class="button" id="sales-upload-contract" disabled>上传合同</button> <button type="button" class="button" id="sales-output-contract" disabled>生成合同</button></span>
           <span hidden><button type="button" class="button" id="sales-output-order" disabled>查看销售订单</button></span>
         </footer>
       </div>
@@ -3938,14 +3938,19 @@
     }
 
     function showContractView(record, mode) {
-      const template = mode ?? (contractSheetId === record.id ? activeContractTemplate : record.template) ?? "company";
+      const signed = record.preorderView?.signature;
+      const preferred = mode ?? (contractSheetId === record.id ? activeContractTemplate : record.template) ?? "company";
+      const template = preferred === "signed" && !signed ? record.template || "company" : preferred;
       activeContractTemplate = template;
       contractSheetId = record.id;
       const body = byId("business-record-body");
       const icon = action => byId("sales-output-" + action).querySelector("svg").outerHTML;
-      const isCustomer = template === "customer";
-      const attachment = record.customerTemplate;
-      const fileHref = isCustomer ? "/api/contracts/customer-template?id=" + encodeURIComponent(record.id)
+      const isSigned = template === "signed";
+      const isCustomer = template === "customer" || isSigned;
+      const attachment = isSigned ? signed : record.customerTemplate;
+      const isPdf = isCustomer && /\.pdf$/i.test(attachment?.name || "");
+      const fileHref = isSigned ? "/api/contracts/signature-file?id=" + encodeURIComponent(record.id)
+        : isCustomer ? "/api/contracts/customer-template?id=" + encodeURIComponent(record.id)
         : contractExportHref(record.id);
       const toolbar = byId("contract-record-bar");
       const templates = toolbar.querySelector(".contract-template-switch");
@@ -3953,20 +3958,30 @@
       templates.hidden = files.hidden = Boolean(record.preorderFinanceOnly);
       templates.innerHTML = `
             <button type="button" class="button" data-contract-template="company" aria-pressed="${!isCustomer}">公司模板</button>
-            <button type="button" class="button" data-contract-template="customer" aria-pressed="${isCustomer}">客户模板</button>
+            <button type="button" class="button" data-contract-template="customer" aria-pressed="${template === "customer"}">${record.customerTemplate ? "客户合同" : "客户模板"}</button>
+            ${signed && !record.preorderFinanceOnly ? `<button type="button" class="button" data-contract-template="signed" aria-pressed="${isSigned}">签章件</button>` : ""}
           ${record.canSubmit && record.orderGroups?.length && record.template !== "customer"
             ? '<button type="button" class="button" id="contract-adjust-orders">调整关联订单</button>' : ""}`;
       files.innerHTML = `
           ${isCustomer ? "" : `<button type="button" class="button icon-button" id="contract-sheet-print" aria-label="打印合同单" title="打印合同单">${icon("print")}</button>`}
           ${record.orderOnly || isCustomer && !attachment ? "" : `<a class="button icon-button" id="contract-sheet-export"
-             href="${fileHref}" download aria-label="${isCustomer ? "导出客户模板原件" : "导出 Word"}"
-             title="${isCustomer ? "导出客户模板原件" : "导出 Word"}">${icon("export")}</a>`}`;
+             href="${fileHref}" download aria-label="${isSigned ? "下载签章件" : isCustomer ? "导出客户模板原件" : "导出 Word"}"
+             title="${isSigned ? "下载签章件" : isCustomer ? "导出客户模板原件" : "导出 Word"}">${icon("export")}</a>`}`;
       body.innerHTML = `<div class="contract-sheet-output">
-        ${record.preorderFinanceOnly ? "" : isCustomer ? `<section class="contract-paper"><h2>客户模板</h2>
+        ${record.preorderFinanceOnly ? "" : isCustomer ? `<section class="contract-paper"><h2>${isSigned ? "双方签章件" : "客户模板"}</h2>
           <p>${attachment ? textValue(attachment.name) : "本合同暂无客户模板。"}</p>
           ${attachment ? '<p>下载原件后可使用 Word、Excel 或 PDF 阅读器查看和打印。</p>' : ""}
         </section>` : contractPaper(record)}
       </div>`;
+      if (isPdf && !record.preorderFinanceOnly) {
+        const preview = body.querySelector(".contract-sheet-output");
+        const name = document.createElement("strong");
+        name.textContent = attachment.name;
+        const pages = document.createElement("div");
+        pages.className = "contract-pdf-pages";
+        preview.replaceChildren(name, pages);
+        window.WorkbenchArcScope.renderContractPdf(pages, fileHref);
+      }
       const editOrders = byId("contract-adjust-orders");
       if (editOrders) editOrders.onclick = () => openOrderContract({ record });
       for (const button of templates.querySelectorAll("[data-contract-template]")) {
@@ -4101,6 +4116,7 @@
       </dl>
       ${work.canManage || reviewPayments.length ? `<section class="contract-check-section">
         <h4>预付款</h4>
+        <p class="contract-check-meta">合同负责人登记约定金额和客户付款，有确认预付款权限的财务人员核对到账。负责人不能确认本人合同的到账。</p>
         ${reviewPayments.length ? `<ul class="contract-check-records">${reviewPayments.map(item => `<li>
           <div class="contract-check-record-heading">
             <strong>${money(item.amountCents)}</strong><span class="contract-check-meta">${textValue(item.receivedOn)}</span>
@@ -4207,7 +4223,7 @@
       const contractId = work ? record.id : "";
       const checks = [
         { key: "signature", status: work?.authorized ? "已核验" : work?.signature ? "待核验" : "待提交", markup: contractSignatureMarkup },
-        { key: "funding", status: work?.funded ? "已通过" : "待确认", markup: contractFundingMarkup },
+        { key: "funding", status: work?.funded ? "已通过" : work?.payments.some(p => p.state === "pending") ? "待财务核对到账" : work?.creditCurrent && work.credit?.state === "pending" ? "待授信审批" : "待负责人登记", markup: contractFundingMarkup },
       ];
       for (const { key, status, markup } of checks) {
         const panel = contractToolbarPanel(key, contractId);
@@ -4251,12 +4267,13 @@
           <p class="ow-wide">明细合计应为 ${businessMoney(work.contractCents / 100)}。保存后重新提交合同审核。</p>
           <button type="button" class="ow-btn ow-wide" data-add-contract-line>添加一项</button>`,
         setPrepayment: moneyField("合同约定预付款", work.requiredCents, "0")
-          + '<p class="ow-wide">无预付款时填 0，按授信审批确认资金条件。已通过审核的合同调整金额后需重新审核和核验签章。</p>',
+          + '<p class="ow-wide">由合同负责人按合同填写，不得超过合同总额。无预付款时填 0，按授信审批确认资金条件。已通过审核的合同调整金额后需重新审核和核验签章。</p>',
         attachSignature: date("signedOn", "双方实际签订日期", work.signature?.signedOn || businessToday(), 'max="' + businessToday() + '"')
           + '<label class="ow-field ow-wide">双方签章 PDF<input name="file" type="file" accept=".pdf,application/pdf" required></label>',
         checkSignature: '<p class="ow-wide">请先核对双方签章件与审核通过的合同版本，再确认。</p>',
         requestPayment: moneyField("客户付款金额", null)
-          + date("receivedOn", "客户付款日期", businessToday(), 'max="' + businessToday() + '"') + note("付款说明"),
+          + date("receivedOn", "客户付款日期", businessToday(), 'max="' + businessToday() + '"') + note("付款说明")
+          + '<p class="ow-wide">付款金额不得超过合同总额。提交后由有确认预付款权限的财务人员核对到账。</p>',
         confirmPayment: moneyField("实际到账金额", payment?.amountCents)
           + date("receivedOn", "实际到账日期", payment?.receivedOn, 'max="' + businessToday() + '"')
           + field("reference", "银行流水号", "text", "", 'maxlength="120"') + note("核对说明"),
@@ -8069,10 +8086,20 @@
         if (action === "approve" || result.orderId) {
           await salesWorkbench.refreshOrders();
         }
+        if (action === "attachSignature" && contractSheetId === result.id) activeContractTemplate = "signed";
         contractRequest = loadContractDocuments();
         await contractRequest;
         if (byId("contract-review-dialog").open) byId("contract-review-dialog").close();
         if (preorder) {
+          if (action === "attachSignature") {
+            const current = contractDocuments?.find(item => item.id === result.id);
+            if (!current?.preorderView?.signature) {
+              showSalesError("签章件已提交，未能读取最新状态。请刷新合同后核对。");
+              return;
+            }
+            const panel = byId("contract-signature-panel");
+            if (panel.dataset.contractId === result.id && panel.isConnected && !byId("contract-record-signature").hidden) panel.showPopover();
+          }
           if (result.orderId) {
             window.NodoOrders.notify("销售订单 " + result.orderId + " 已生成。");
             openWorkspaceDestination(new URL(workspaceDestination({ project: result.orderId }, location.pathname)));
