@@ -1,3 +1,4 @@
+import { TimedLoad } from "./quote-cost-progress";
 import { ChevronDown } from "lucide-react";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import { Select } from "./arc/select/select";
@@ -13,6 +14,7 @@ export function PlateCoating({ control, plate }: { control: CoatingControl; plat
   const { mode, finish, disabled, saving, change, issue } = control;
   const follow = !finish ? "随柜体" : "随柜体 · " + (finish === "无" ? "不喷塑" : finish);
   return <div className="plate-coating" aria-busy={saving}>
+    {saving && <TimedLoad label="保存" compact />}
     <Checkbox label="安装板喷涂" checked={mode !== "off"} disabled={disabled || saving}
       onCheckedChange={checked => change(checked === true ? "follow" : "off")} />
     {mode !== "off" && <Select label="安装板表面处理" hideLabel value={mode} disabled={disabled || saving}

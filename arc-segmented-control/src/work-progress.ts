@@ -2,7 +2,12 @@
 export type Task = {
   id: string; name: string; stage: string; percent: number; elapsed: number; remaining?: number;
   started: number; state: "queued" | "running" | "ready" | "failed" | "cancelled";
-  project?: string; revision?: number; activity?: string; type: "model" | "drawing" | "request"; local?: boolean; cancellable?: boolean;
+  project?: string; revision?: number; activity?: string; type: "model" | "drawing" | "request" | "cost"; local?: boolean; cancellable?: boolean;
+  cost?: CostTiming;
+};
+export type CostTiming = {
+  state: "queued" | "running" | "offline" | "failed"; stage: string; started: number;
+  updated?: number; remaining?: number; issue?: string;
 };
 export type Candidate = { name: string; description: string; revision: number; url: string };
 export const activeTask = (t: Task) => t.state === "running" || t.state === "queued";
@@ -22,6 +27,7 @@ export function taskUrl(task: Task) {
   return next.href;
 }
 const requests = new Map<string, Task>();
+const delayedCosts = new Map<string, ReturnType<typeof setTimeout>>();
 let revision = 0;
 let jobs: Task[] = [];
 let updated = Date.now();
@@ -41,7 +47,21 @@ let state: Snapshot = { items: [], engineering: false, offline: false };
 export const snapshot = () => state;
 export function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 export function dismissNotice() { state = { ...state, notice: undefined }; notify(); }
+export function costTime(timing: CostTiming, now = Date.now()) {
+  const { state, started, updated, remaining } = timing;
+  const end = state === "failed" ? updated ?? started : now;
+  const elapsed = duration(Math.floor((end - started) / 1000));
+  if (state === "failed") return "用时 " + elapsed;
+  if (state === "queued") return "已排队 " + elapsed;
+  const used = "已用 " + elapsed;
+  if (state === "offline") return timing.stage.includes("重连") ? used : used + " · 正在重连";
+  if (remaining == null || !Number.isFinite(remaining)) return used;
+  // The server estimate applies at the last poll, independently of engineering jobs.
+  const left = Math.ceil(remaining - Math.max(0, now - (updated ?? started)) / 1000);
+  return used + (left > 0 ? " · 约剩 " + duration(left) : " · 仍在计算");
+}
 export function taskTiming(task: Task) {
+  if (task.cost) return costTime(task.cost);
   const delta = activeTask(task) ? Math.max(0, Math.floor((Date.now() - updated) / 1000)) : 0;
   const elapsed = task.type === "request" ? Math.floor((Date.now() - task.started) / 1000) : task.elapsed + delta;
   const left = (task.remaining ?? 0) - (task.type === "request" ? elapsed : delta);
@@ -52,8 +72,37 @@ export function taskTiming(task: Task) {
       task.remaining != null ? " · 仍在计算" : " · 正在估时");
 }
 function refresh(patch: Partial<Snapshot> = {}) {
-  state = { ...state, ...patch, items: [...jobs, ...requests.values()] };
+  const items = [...jobs, ...requests.values()].filter(t => !delayedCosts.has(t.id));
+  state = { ...state, ...patch, items };
   notify();
+}
+/** Track the product task across requests without a separate toast for each poll. */
+export function reportCostTask(id: string, name = "", timing?: CostTiming) {
+  const key = "cost:" + id;
+  const previous = requests.get(key);
+  const pending = delayedCosts.get(key);
+  if (!timing) {
+    clearTimeout(pending);
+    delayedCosts.delete(key);
+    if (requests.delete(key) && pending === undefined) refresh();
+    return;
+  }
+  const failed = timing.state === "failed";
+  if (failed && timing.updated == null) timing = { ...timing, updated: Date.now() };
+  requests.set(key, { id: key, name: name || "报价成本", type: "cost", started: timing.started, elapsed: 0, percent: 0,
+    stage: failed ? timing.issue || timing.stage : timing.stage,
+    state: timing.state === "offline" ? "running" : timing.state, cost: timing });
+  const wait = 360 - (Date.now() - timing.started);
+  if (!failed && wait > 0 && (!previous || pending !== undefined)) {
+    if (pending === undefined) delayedCosts.set(key, setTimeout(() => {
+      delayedCosts.delete(key);
+      refresh();
+    }, wait));
+    return;
+  }
+  clearTimeout(pending);
+  delayedCosts.delete(key);
+  refresh();
 }
 function schedule(delay: number) {
   if (!mounted || !enabled) return;
@@ -131,6 +180,9 @@ export function beginTask(name: string, stage = "处理中") {
 
 function label(path: string, method: string, upload: boolean) {
   if (upload) return "上传文件";
+  if (path.endsWith("/cost-stamps")) return "核对成本版本";
+  if (path.endsWith("/material-preview")) return "读取板件和辅材";
+  if (path.endsWith("/labor-preview")) return "读取计工净重";
   if (/hole-imports/.test(path)) return "识别图纸和孔组";
   if (/takeoff/.test(path)) return "展开与取量";
   if (/assembly|interference|checks/.test(path)) return "检查装配和干涉";
@@ -141,6 +193,17 @@ function label(path: string, method: string, upload: boolean) {
   if (/orders?/.test(path)) return "读取订单资料";
   if (/engineering/.test(path)) return method === "GET" ? "读取工程" : "提交工程";
   return method === "GET" ? "读取工作台" : "保存更改";
+}
+
+function trackedCost(path: string) {
+  if (path.endsWith("/cost-progress")) return true;
+  const match = /^\/api\/selection\/quotes\/([^/]+)\/lines\/([^/]+)\/(material|labor)-preview$/.exec(path);
+  if (!match) return false;
+  const key = "cost:" + match.slice(1).join(":");
+  for (const [id, task] of requests) {
+    if ((id === key || id.startsWith(key + ":")) && activeTask(task)) return true;
+  }
+  return false;
 }
 
 // Preserve native Response, abort, redirect, headers and streaming semantics for every caller.
@@ -155,7 +218,7 @@ if (typeof document !== "undefined" && document.getElementById("nodo-account")) 
     }
     const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
     const mutation = method === "POST" && path.startsWith("/api/engineering/");
-    const repeated = !mutation && jobs.some(t => activeTask(t) && t.project && path.includes(t.project));
+    const repeated = !mutation && (trackedCost(path) || jobs.some(t => activeTask(t) && t.project && path.includes(t.project)));
     const work = repeated ? undefined : beginTask(label(path, method, init?.body instanceof FormData),
       method === "GET" ? "等待服务响应" : "提交并核对");
     try {

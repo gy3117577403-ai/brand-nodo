@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
 import { PriceFacts } from "./price-library";
 import { ModelViewer } from "./price-model-viewer";
+import { TimedLoad } from "./quote-cost-progress";
 import { amount, modelKinds, type ModelContext, type ModelKind, type PricePart, type PriceRecord, type QuoteParts } from "./price-library-api";
 import { useCompatibility } from "./material-compatibility";
 import { MaterialTags } from "./material-management";
@@ -203,7 +204,8 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
         <ModelNavigation index={index} length={order.length} step={(delta) => setPreview(order[index + delta])} />
       </div>
       <div className="price-detail-columns">
-        {visible && <ModelViewer key={item.meshUrl ?? item.id} item={item} />}
+        {visible && <ModelViewer key={item.meshUrl ?? item.id} item={item}
+          loadingIndicator={<TimedLoad compact label="正在加载三维模型" />} />}
         <section className="price-detail-info" aria-label="当前预览型号">
           <PriceFacts item={item} />
           <MaterialTags item={item} info={catalog.materialCatalog} full />

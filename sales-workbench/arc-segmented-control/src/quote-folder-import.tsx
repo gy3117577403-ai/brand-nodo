@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { FilePlus2, Files, FolderOpen, ImagePlus } from "lucide-react";
+import { TimedLoad } from "./quote-cost-progress";
 import Button from "./arc/button/button";
 import { ButtonGroup } from "./arc/button-group/button-group";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -301,6 +302,10 @@ export function QuoteFolderImport(props: FolderImportProps) {
   const active = view?.phase === "scanning" || view?.phase === "uploading";
   const current = view?.queue[view.cursor]?.path;
   const done = view ? view.total - view.queue.length + view.cursor : 0;
+  const progress = view?.phase === "scanning" ? "正在读取文件夹" :
+    view?.phase === "opening" ? "正在打开产品" :
+    view?.phase === "uploading" ? view.cancelled ? "当前图纸处理完成后停止。" :
+      "正在导入 " + (done + 1) + " / " + view.total + " · " + current : "";
   return <div ref={host} className="arc-workbench-theme quote-folder-import" title="点击上传图纸选择文件夹，展开箭头可多选 PDF">
     <input type="file" hidden multiple ref={folder} aria-label="选择图纸文件夹" webkitdirectory="" onChange={choose} />
     <input type="file" hidden multiple ref={files} aria-label="选择 PDF 图纸"
@@ -323,11 +328,8 @@ export function QuoteFolderImport(props: FolderImportProps) {
         }}>
         {view && <div className="quote-folder-body">
           {view.total > 0 && <Progress label="已处理图纸" value={done} max={view.total} showValue />}
-          <div className="quote-folder-status" role="status">
-            {view.phase === "scanning" ? "正在读取文件夹…" :
-              view.phase === "opening" ? "正在打开产品…" :
-              view.phase === "uploading" ? view.cancelled ? "当前图纸处理完成后停止。" :
-                "正在导入 " + (done + 1) + " / " + view.total + " · " + current :
+          <div className="quote-folder-status" role={progress ? undefined : "status"}>
+            {progress ? <TimedLoad compact label={progress} /> :
               view.phase === "conflict" ? "同名图纸的内容不同" :
               view.phase === "openError" ? "处理完成，暂时无法打开产品。" :
               view.cancelled ? "已停止导入，已保存的图纸会保留。" :

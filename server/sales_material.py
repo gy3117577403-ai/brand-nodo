@@ -1,10 +1,9 @@
 """Read-only material breakdown for the selected sales product, in yuan per unit."""
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
-from hashlib import sha256
-import json
 from threading import Lock
 
 import engineering_cabinet
@@ -15,9 +14,10 @@ import sales_assembly
 import sales_coating
 import sales_material_flat as flat
 import sales_material_parts as parts
+import sales_measure_cache as measurements
 import sales_mount
 import sales_supplies
-from workspace_common import need
+from workspace_common import Problem, need
 
 
 CENT = Decimal("0.01")
@@ -34,28 +34,21 @@ class Developments:
         self.lock = Lock()
 
     def get(self, spec, root):
-        # A new program starts a new cache. Include the engine stamp for in-place CAD updates.
         engine = root / ".nodo-draw/engineering/ae-cabinet/src/flats.py" if root else None
         if not engine or not engine.is_file():
             raise ValueError("AE 展开资源未连接，请稍后重试。")
-        shape = json.dumps(spec, sort_keys=True, allow_nan=False).encode("utf-8")
-        key = (str(root), engine.stat().st_mtime_ns, sha256(shape).digest())
-        with self.lock:
-            job = self.jobs.get(key)
-            if job is None:
-                # Bound both CPU and retained data. No SQLite connection crosses the thread boundary.
-                if sum(not item.done() for item in self.jobs.values()) >= 4:
-                    return None
-                if len(self.jobs) >= 96:
-                    del self.jobs[next(k for k, item in self.jobs.items() if item.done())]
-                job = self.jobs[key] = self.pool.submit(flat.measure, spec, root)
-            else:
-                self.jobs.move_to_end(key)
-            if not job.done():
-                return None
-            if job.exception():
-                del self.jobs[key]
-            return job.result()
+        spec = deepcopy(spec)
+        try:
+            params = flat._parameters(spec)
+        except Problem as exc:
+            raise ValueError(exc.message) from exc
+        except (KeyError, TypeError, AttributeError, OverflowError) as exc:
+            raise ValueError("请核对本版选型和板材参数。") from exc
+        # The effective bend, gauge, brace and door geometry determines the blank.
+        # The same cabinet may have a different quantity, finish or lock price.
+        shape = [bool(spec.get("parameters")), spec.get("doorHinge"), measurements.geometry(params)]
+        return measurements.lookup("flat", root, shape, lambda: flat.measure(spec, root),
+                                   jobs=self.jobs, lock=self.lock, pool=self.pool, limit=96)
 
 
 _developments = Developments()
@@ -135,16 +128,22 @@ class Cabinet:
         return engineering_cabinet.cabinet_specs(None, dict(self.spec, kind="cabinet"))["boards"]
 
 
-def cabinet_context(db, company, qid, line, fields, *, include_mesh=False):
-    """Resolve one selection and engineering revision for blanks, fittings and solid measurements."""
-    need(sales_mount.model(fields) and fields.get("cabinetMaterial"), "请先选择 AE 柜体材质。")
-    dims, qty = sales_assembly.dimensions(fields)
+def check_handoff(line, fields):
     prior = line["fields"]
     unchanged = (sales_assembly.same_configuration(fields, prior)
                  and fields.get("sheetStock") == prior.get("sheetStock")
                  and fields.get("catalogParts", {}) == prior.get("catalogParts", {}))
     if not unchanged and line.get("engineering") and line["engineering"]["state"] != "superseded":
         need(False, "选型与技术交接版本不同，请先核对工程变更。", 409)
+    return unchanged
+
+
+def cabinet_context(db, company, qid, line, fields, *, include_mesh=False):
+    """Resolve one selection and engineering revision for blanks, fittings and solid measurements."""
+    need(sales_mount.model(fields) and fields.get("cabinetMaterial"), "请先选择 AE 柜体材质。")
+    dims, qty = sales_assembly.dimensions(fields)
+    prior = line["fields"]
+    unchanged = check_handoff(line, fields)
     spec = dict(dims, doorHinge=dims["hinge"], **{k: fields[k] for k in
                 ("sheetStock", "cabinetMaterial", "mountMaterial", "doorLock") if k in fields})
     spec["material"] = fields["material"]
@@ -180,39 +179,91 @@ def cabinet_context(db, company, qid, line, fields, *, include_mesh=False):
     return Cabinet(spec, qty, fields, source, sheet, picks)
 
 
-def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, parts_only=False):
+def _components(db, company, cabinet):
+    companions = ()
+    if cabinet.sheet is None:
+        auxiliary = dict(supplyIssue="缺少与当前选型一致的技术装配清单，请核对生效模型。")
+    else:
+        ledger = sales_supplies.calculate(db, company, cabinet.fields, cabinet.sheet, cabinet.picks,
+                                          cabinet.quantity, revision=cabinet.source.get("revision"))
+        auxiliary = dict(supplies=ledger)
+        companions = sales_supplies.companion_parts(ledger)
+    return dict(made=parts.calculate(db, company, cabinet.fields, companions=companions), auxiliary=auxiliary)
+
+
+def _summary(components, qty, blanks=None, plates=None, grade=None, coating=None, setting=None):
+    from sales_estimate_cache import for_quantity
+    auxiliary = components["auxiliary"]
+    if "supplies" in auxiliary:
+        auxiliary = dict(supplies=for_quantity(auxiliary["supplies"], qty))
+    if blanks is None:
+        return dict(_result([], components["made"], qty, "台", None, "自制件成本库"),
+                    complete=False, partsOnly=True, **auxiliary)
+    spray = dict(for_quantity(coating, qty), version=(setting or {}).get("version", 0))
+    return _result(plates, components["made"], qty, "台", grade, blanks["source"], model=blanks["model"],
+                   size=blanks["size"], coating=spray, **auxiliary)
+
+
+def stored(book):
+    _, qty = sales_assembly.dimensions(book.fields)
+    data = book.data
+    return _summary(data["parts"], qty, data["blanks"], data["plates"], book.grade,
+                    data["coating"], book.mode)
+
+
+def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, parts_only=False, book=None):
     need(grade is None or grade in GRADES, "请选择 SUS304 或 SUS316。")
     if fields["kind"] == "accessory":
         return _standalone(db, company, fields, source)
-    # A finish change can reuse the saved assembly. Keep the requested finish,
-    # even when the cabinet resolver uses the prior selection for its BOM.
-    finish = fields.get("finish")
-    cabinet = cabinet_context(db, company, qid, line, fields)
-    spec, qty, fields, source = cabinet.spec, cabinet.quantity, cabinet.fields, cabinet.source
-    sheet, picks = cabinet.sheet, cabinet.picks
-    try:
-        cuts = None if parts_only else _developments.get(spec, cad_root)
-    except ValueError as exc:
-        need(False, str(exc))
-    if not parts_only and cuts is None:
-        return {"pending": True}
-    companions = ()
-    if sheet is None:
-        auxiliary = dict(supplyIssue="缺少与当前选型一致的技术装配清单，请核对生效模型。")
-    else:
-        ledger = sales_supplies.calculate(db, company, fields, sheet, picks, qty, revision=source.get("revision"))
-        auxiliary = dict(supplies=ledger)
-        companions = sales_supplies.companion_parts(ledger)
-    made = parts.calculate(db, company, fields, companions=companions)
-    if parts_only:
-        # A quick verified BOM lookup must work even when development is unavailable.
-        return dict(_result([], made, qty, "台", None, "自制件成本库"), complete=False, partsOnly=True, **auxiliary)
-    lookup = {board["key"]: board for board in cabinet.boards()}
     choice = grade or GRADES[0]
-    rates = sheet_rates.load(db, company)
-    plates = [_plate(db, company, lookup["door" if cut["key"] == "door_right" else cut["key"]], cut, choice, rates)
-              for cut in cuts]
-    origin = f"技术工作台 · 模型 V{source['revision']:02}" if spec.get("parameters") else "技术工作台 · 按本次选型展开"
-    size = " × ".join(format(spec[k], "g") for k in ("width", "height", "depth"))
-    coating = sales_coating.calculate(db, company, cuts, finish, line.get("coatingSetting", {}), qty, origin)
-    return _result(plates, made, qty, "台", choice, origin, model=spec["model"], size=size, coating=coating, **auxiliary)
+    _, qty = sales_assembly.dimensions(fields)
+    assembly_fields = book.assembly_fields if book else fields
+    cached = book.data if book else {}
+    cabinet = None
+    components = cached.get("parts")
+    if components is None:
+        cabinet = cabinet_context(db, company, qid, line, assembly_fields)
+        components = _components(db, company, cabinet)
+        if book:
+            book.put_parts(components, cabinet.sheet)
+    if parts_only:
+        return _summary(components, qty)
+    blanks = cached.get("blanks")
+    if blanks is None:
+        # Only the validated input to a regular drawing is needed while it is unfolding.
+        # Never retain a reference mesh or a full engineering archive in the sales ledger.
+        context = cached.get("geometry")
+        if not context:
+            cabinet = cabinet or cabinet_context(db, company, qid, line, assembly_fields)
+            spec = cabinet.spec
+            origin = (f"技术工作台 · 模型 V{cabinet.source['revision']:02}" if spec.get("parameters")
+                      else "技术工作台 · 按本次选型展开")
+            context = dict(spec=spec, boards=cabinet.boards(), source=origin)
+            if book and not spec.get("parameters"):
+                book.put("geometry", context)
+        spec = context["spec"]
+        try:
+            cuts = _developments.get(spec, cad_root)
+        except ValueError as exc:
+            need(False, str(exc))
+        if cuts is None:
+            return dict(pending=True, partial=_summary(components, qty)) if book else {"pending": True}
+        size = " × ".join(format(spec[k], "g") for k in ("width", "height", "depth"))
+        blanks = dict(cuts=cuts, boards=context["boards"], model=spec["model"], size=size, source=context["source"])
+        if book:
+            book.put("blanks", blanks)
+    plates = cached.get("plates")
+    if plates is None:
+        lookup = {board["key"]: board for board in blanks["boards"]}
+        rates = sheet_rates.load(db, company)
+        plates = [_plate(db, company, lookup["door" if cut["key"] == "door_right" else cut["key"]],
+                         cut, choice, rates) for cut in blanks["cuts"]]
+        if book:
+            book.put("plates", plates)
+    setting = line.get("coatingSetting", {})
+    coating = cached.get("coating")
+    if coating is None:
+        coating = sales_coating.calculate(db, company, blanks["cuts"], fields.get("finish"), setting, qty, blanks["source"])
+        if book:
+            book.put("coating", coating)
+    return _summary(components, qty, blanks, plates, choice, coating, setting)

@@ -1,4 +1,5 @@
 import { WorkbenchTable } from "./workbench-table";
+import { TimedLoad } from "./quote-cost-progress";
 import { useEffect, useState } from "react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -67,7 +68,7 @@ export function QuoteTechnicalCostingDialog({ quoteId, code, canRequest, onClose
 
   return <Dialog open onOpenChange={value => { if (!value && !busy) onClose(); }}>
     <DialogContent className="arc-workbench-theme sel-dialog quote-costing-dialog" title="技术协同" description={code}>
-      {task === undefined && !error && <p role="status">正在读取技术核算…</p>}
+      {task === undefined && !error && <p><TimedLoad compact label="正在读取技术核算" /></p>}
       {task && task.state !== "pending" && <p role="status">{costingStatus[task.state]}</p>}
       <form onSubmit={event => { event.preventDefault(); void submit(); }}>
         {task !== undefined && <div className="quote-costing-request-fields">

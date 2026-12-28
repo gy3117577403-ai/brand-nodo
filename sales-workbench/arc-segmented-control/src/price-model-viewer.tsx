@@ -50,23 +50,25 @@ function loadViewer(): Promise<AEViewer> {
   return engine;
 }
 
-export function ModelViewer({ item, viewportRef, poster, traveling = false }: {
+export function ModelViewer({ item, viewportRef, poster, traveling = false, loadingIndicator }: {
   item: PriceRecord;
+  loadingIndicator?: ReactNode;
   // The shared library handles interactive sizing. Quote selection stays read-only.
   inspect?: boolean;
   viewportRef?: Ref<HTMLDivElement>;
   poster?: string;
   traveling?: boolean;
 }) {
-  return <MeshViewport name={item.name} meshUrl={item.meshUrl} poster={poster}
+  return <MeshViewport name={item.name} meshUrl={item.meshUrl} poster={poster} loadingIndicator={loadingIndicator}
     emptyLabel={modelStatus[item.modelStatus] || "暂无三维"} viewportRef={viewportRef} traveling={traveling}/>;
 }
 
 // Directory details already read the mesh to derive dimensions. Use those same
 // parts for the preview, keeping the existing item viewer's lazy path intact.
 export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabel, viewportRef, poster, traveling = false,
-  record, controls, onRematch }: {
+  record, controls, onRematch, loadingIndicator }: {
   name: string;
+  loadingIndicator?: ReactNode;
   meshUrl: string | null;
   mesh?: Mesh;
   record?: PriceRecord;
@@ -137,7 +139,7 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
       {url ? <>
         <div className="price-viewport-host" ref={host} data-covered={covering || undefined} />
         {state.busy && <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined}
-          role="status">正在加载三维模型</div>}
+          role={loadingIndicator ? undefined : "status"}>{loadingIndicator ?? "正在加载三维模型"}</div>}
         {state.error && <div className="price-viewport-overlay" data-over-poster={covering || undefined} role="alert">
           <span>{state.error}</span>
           {state.stale && onRematch

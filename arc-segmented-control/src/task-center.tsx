@@ -7,7 +7,7 @@ import { activeTask, api, cancel, candidates, dismissNotice, duration, observeTa
   sync, taskTiming, taskUrl, type Candidate, type Task } from "./work-progress";
 import "./task-center.css";
 
-function useClock(enabled: boolean) {
+export function useClock(enabled: boolean) {
   const [, tick] = useState(0);
   useEffect(() => {
     if (!enabled) return;

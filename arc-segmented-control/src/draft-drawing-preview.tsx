@@ -74,6 +74,7 @@ export type DrawingEvidence = {
 
 type PdfPreviewProps = {
   file?: Original; emptyMessage?: string; evidence?: DrawingEvidence;
+  loadingIndicator?: React.ReactNode;
   views?: Map<string, PdfViewState>;
   onReplace?: (trigger: HTMLButtonElement) => void;
   focusTrigger?: React.Ref<() => void>;
@@ -84,7 +85,7 @@ export function PdfDrawingPreview(props: PdfPreviewProps) {
   return <PdfSession {...props} key={props.file?.id + ":" + attempt} retry={() => setAttempt(n => n + 1)} />;
 }
 
-function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigger, retry }: PdfPreviewProps & { retry: () => void }) {
+function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigger, retry, loadingIndicator }: PdfPreviewProps & { retry: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
   const pagesElement = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState<Loaded>();
@@ -343,7 +344,9 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
       {error ? <div className="sales-workspace-drawing-empty" role="alert">
         <p>{error}</p>
         <Button type="button" size="sm" variant="secondary" onClick={retry}>重试预览</Button>
-      </div> : (!ready || placed!==page) && <p role="status">{!file ? emptyMessage : "正在载入图纸…"}</p>}
+      </div> : (!ready || placed!==page) && <p role={file && loadingIndicator ? undefined : "status"}>
+        {!file ? emptyMessage : loadingIndicator ?? "正在载入图纸…"}
+      </p>}
       <div className="draft-pdf-container" ref={frame} hidden={!file || Boolean(error)} tabIndex={0}
         onKeyDown={event => {
           if (!evidence?.marking) return;
@@ -378,8 +381,8 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
   </div>;
 }
 
-export function mountDraftDrawingPreview(host: HTMLElement, file?: Original, emptyMessage?: string) {
+export function mountDraftDrawingPreview(host: HTMLElement, file?: Original, emptyMessage?: string, loadingIndicator?: React.ReactNode) {
   const root = createRoot(host);
-  root.render(<PdfDrawingPreview file={file} emptyMessage={emptyMessage} />);
+  root.render(<PdfDrawingPreview file={file} emptyMessage={emptyMessage} loadingIndicator={loadingIndicator} />);
   return () => root.unmount();
 }

@@ -2,8 +2,6 @@
 
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from copy import deepcopy
-from hashlib import sha256
 import json
 import math
 from pathlib import Path
@@ -105,32 +103,17 @@ _lock = Lock()
 
 def _lookup(cad_root, parameters):
     """Share geometry only, never an amount, a quote or the caller's selected labour rule."""
+    import sales_measure_cache as measurements
+
     if not cad_root:
         raise ValueError("未连接技术工作台三维资源。")
     root = Path(cad_root).resolve()
     src = root / ".nodo-draw/engineering/ae-cabinet/src"
-    try:
-        stamps = tuple((src / f).stat().st_mtime_ns for f in ("geometry.py", "modular.py", "reference_models.py"))
-    except OSError as exc:
-        raise ValueError("技术工作台三维资源不完整。") from exc
+    if not all((src / f).is_file() for f in ("geometry.py", "modular.py", "reference_models.py")):
+        raise ValueError("技术工作台三维资源不完整。")
     data = json.dumps(parameters, allow_nan=False, sort_keys=True)
-    key = root, stamps, sha256(data.encode("utf-8")).digest()
-    with _lock:
-        job = _jobs.get(key)
-        if job is None:
-            if sum(not f.done() for f in _jobs.values()) >= 4:
-                return None
-            if len(_jobs) >= 64:
-                del _jobs[next(k for k, f in _jobs.items() if f.done())]
-            _jobs[key] = _pool.submit(_run, root, data)
-            return None
-        if not job.done():
-            return None
-        if job.exception():
-            del _jobs[key]
-        else:
-            _jobs.move_to_end(key)
-        return deepcopy(job.result())
+    return measurements.lookup("solid", root, measurements.geometry(parameters), lambda: _run(root, data),
+                               jobs=_jobs, lock=_lock, pool=_pool, limit=64)
 
 
 def _rows(params, mesh):
@@ -149,8 +132,6 @@ def _rows(params, mesh):
         if key in pieces or key not in ids or part.get("accessoryId"):
             raise ValueError("本版三维板件重复或与门型不匹配，请核对技术模型。")
         pieces[key] = part
-    boards = {b["key"]: b for b in stock.rows(params["materials"], params["thickness"], {},
-                                              double=params["configuration"]["kind"] == "double")}
     rows = []
     for ident in ids:
         part = pieces[ident]
@@ -160,14 +141,14 @@ def _rows(params, mesh):
                 or type(volume) not in (int, float) or not math.isfinite(volume) or volume <= 0):
             raise ValueError("本版三维缺少有效板件净体积，请核对技术模型。")
         key = "brace" if ident.startswith("brace_") else ident
-        board = boards["door" if key == "door_right" else key]
         rows.append(dict(id=ident, key=key, name=part["name"], quantity=1, volume=volume,
-                         thickness=part["thickness"], board=board, source="CAD 净体积"))
+                         thickness=part["thickness"], source="CAD 净体积"))
     return rows
 
 
 def get(spec, sheet, cad_root, *, mesh=None):
     """One cabinet. None means the solids are pending. Never approximate or rebuild an archive."""
+    import engineering_stock as stock
     from engineering_cabinet import MODELS
     from workspace_common import Problem
 
@@ -182,8 +163,16 @@ def get(spec, sheet, cad_root, *, mesh=None):
                            for k in ("width", "height", "depth"))
                     or any(mesh["parameters"].get(k) != params.get(k) for k in relevant)):
                 raise ValueError("三维加工数据与本版选型不一致，请核对技术归档。")
-            return _rows(params, mesh)
-        return _lookup(cad_root, _prepare(spec, sheet))
+            rows = _rows(params, mesh)
+        else:
+            params = _prepare(spec, sheet)
+            rows = _lookup(cad_root, params)
+            if rows is None:
+                return None
+        # Rebind stock on every read, even when no solid had to change.
+        boards = {b["key"]: b for b in stock.rows(params["materials"], params["thickness"], {},
+                                                  double=params["configuration"]["kind"] == "double")}
+        return [dict(row, board=boards["door" if row["key"] == "door_right" else row["key"]]) for row in rows]
     except Problem as exc:
         raise ValueError(exc.message) from exc
     except (TypeError, KeyError, AttributeError, IndexError, OverflowError) as exc:

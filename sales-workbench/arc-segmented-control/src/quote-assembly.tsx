@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Folder, Plus, Trash2 } from "lucide-react";
+import { TimedLoad } from "./quote-cost-progress";
 import { Accordion } from "./arc/accordion/accordion";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -89,7 +90,7 @@ function useAssembly({ context, fields, revision, onChange }: Props, picker?: Pi
     data: current?.data, retry: () => setAttempt(n => n + 1), error: current?.error,
     accept: (parts: QuoteParts | undefined, data: AssemblyPreview, lock?: DoorLockChoice) =>
       setResponse({ key: keyFor(parts, lock), data }),
-    message: hint || current?.data?.message || (loading ? "正在匹配当前柜体…" : "") };
+    message: hint || current?.data?.message || "" };
 }
 
 const multipleUnits = (quantity: string) => Number(quantity) >= 2;
@@ -199,7 +200,8 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
         onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
       <div className="assembly-areas" data-searching={Boolean(term)} role="group" aria-label="已适配的附件">
         {!options.length ? <div className="assembly-retry">
-          <p role={!refreshing && error ? "alert" : "status"}>{refreshing ? "正在匹配当前柜体…" : error || notice || "暂无可选附件"}</p>
+          <p role={refreshing ? undefined : error ? "alert" : "status"}>{refreshing
+            ? <TimedLoad compact label="正在匹配当前柜体" /> : error || notice || "暂无可选附件"}</p>
           {!refreshing && <Button type="button" variant="ghost" size="sm"
             onClick={() => { setError(""); refresh(); }}>重新匹配</Button>}
         </div> : term ? sections.map(section => <section key={section.id}>
@@ -377,7 +379,9 @@ export function QuoteAssembly(props: Props) {
         onClick={() => { returnTo.current = entry.current; setChoice({}); }}><Plus size={14} aria-hidden />添加附件</Button>}
     </div>
     {!onChange && !snapshot && <p className="assembly-hint">历史选型未记录标配明细。</p>}
-    {message && !data?.ready && <p className="assembly-hint" role="status">{message}</p>}
+    {(loading || message) && !data?.ready && <p className="assembly-hint" role={loading ? undefined : "status"}>
+      {loading ? <TimedLoad compact label="正在匹配当前柜体" /> : message}
+    </p>}
     {selected.length > 0 && onChange && !loading && !data?.ready &&
       <p className="assembly-hint">原选配已保留，适配情况待核对。</p>}
     {error && <div className="assembly-retry">

@@ -35,6 +35,7 @@ import { saveBidTracking, sendToCosting } from "./selection-api";
 import { bidDeadlineWarning } from "./sales-warning-rules";
 import { useMaterialBook, useMaterialRefresh, materialProduct, materialSummary } from "./quote-material-book";
 import { projectCost, productCostSections, margin, quoteWeight } from "./quote-project-cost";
+import { CostProgress, TimedLoad } from "./quote-cost-progress";
 import { QuotePricePanel } from "./quote-price-panel";
 import { PlateCoating, type CoatingControl } from "./quote-coating-cost";
 import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
@@ -228,7 +229,7 @@ function HistoryOrders({ target }: { target: Parameters<typeof matchOrder>[0] })
   }, [series, spec, customerId, customer, quoteId, retry]);
   return <section className="sales-order-match" aria-label="历史订单匹配">
     {series && spec && <p>{series} · {spec}</p>}
-    {message && <p role="status">{message}</p>}
+    {message && <p role="status">{message.startsWith("正在") ? <TimedLoad label="匹配历史订单" /> : message}</p>}
     {failed && <Button size="sm" type="button" onClick={() => setRetry(n => n + 1)}>重新匹配</Button>}
     {result && <><h3>最近匹配订单</h3>
       <dl className="sales-workspace-summary">
@@ -438,8 +439,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const reprice = usePriceRevision(canRevise ? approved : undefined);
   const checkingData = workspaceTab === "pricing";
   const partDirectory = usePartDirectory(checkingData);
-  const materialBook = useMaterialBook(id,
-    checkingData && !approved && !doc?.review && !doc?.hasOfficialVersion && !readOnly ? doc ?? undefined : undefined);
   const [costTarget, setCostTarget] = useState<CostInspection>();
   const [coatingSave, setCoatingSave] = useState<{ key: string; issue?: string }>();
   const costDialogOpen = Boolean(costTarget);
@@ -627,6 +626,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const storedCabinets = useMemo(() => doc && !readOnly ? draftCabinetFields(doc, {}) : new Map<string, Specs>(), [doc, readOnly]);
   const migrated = useMemo(() => doc && !readOnly && Object.keys(edits).length ? draftCabinetFields(doc, edits) : storedCabinets,
     [doc, edits, readOnly, storedCabinets]);
+  const materialBook = useMaterialBook(id,
+    !approved && !doc?.review && !doc?.hasOfficialVersion && !readOnly ? doc ?? undefined : undefined,
+    edits, migrated, checkingData);
   const [technicalCostingOpen, setTechnicalCostingOpen] = useState(Boolean(openTechnicalCostingInitially));
   useEffect(() => {
     if (!doc || !selectedLine) {
@@ -729,7 +731,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     return (
       <section className="sel-page arc-workbench-theme sel-load">
         <h1>报价选型</h1>
-        <p role={loadError ? "alert" : "status"}>{loadError || "正在读取报价与原图…"}</p>
+        <p role={loadError ? "alert" : "status"}>{loadError || <TimedLoad label="读取报价与原图" />}</p>
         {loadError && <Button onClick={() => retry((a) => a + 1)}>重新连接</Button>}
       </section>
     );
@@ -784,7 +786,19 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const calculationLines = includedLines.map(item => ({
     ...item, fields: selectionFields(item)
   }));
-  const materialParent = calculationLines.find(item => item.key === f.accessorySource);
+  function costProgress(key: string, row = false) {
+    const jobs = materialBook.job(key);
+    const stage = jobs.material?.timing ? "material" : "labor";
+    const timing = jobs[stage]?.timing;
+    if (!timing) return null;
+    const compact = timing.state === "failed" ? "取量失败" : timing.state === "offline" ? "正在重连"
+      : stage === "material" ? "板件" : "净重";
+    return <span className="quote-current-progress" data-row={row || undefined}>
+      <CostProgress timing={row ? { ...timing, stage: compact, issue: undefined } : timing} compact />
+      {timing.state === "failed" && <Button size="sm" type="button" variant="ghost"
+        onClick={event => { event.stopPropagation(); materialBook.retry(key, stage); }}>重试</Button>}
+    </span>;
+  }
   const settings = doc.draftQuoteOutput;
   const discountSettings = approved ?? settings;
   const inheritedFactors = approved ? undefined : legacyQuoteLineFactors(discountScope, calculationLines);
@@ -1903,6 +1917,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                 onClick={() => openProductEditor(line)}>
                 <span>{line.name}</span><span><Pencil aria-hidden size={14} />编辑</span>
               </button> : line.name}</h3>}
+          {costProgress(line.key)}
           {line.status === "submitted" && line.fields.materialBom && <span className="sel-badge">已交核算</span>}
         </div>
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
@@ -1985,8 +2000,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           <Button type="button" size="sm" variant={aeOnly ? "primary" : "secondary"}
             disabled={!buffer || busy || calculating} onClick={() => store("draft")}>暂存</Button>
           {!confirmForEngineering && !aeOnly && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
-            disabled={busy || calculating} loading={calculating} onClick={() => void submitCalculation(true)}>
-            保存并计算</Button>}
+            disabled={busy || calculating} aria-busy={calculating} onClick={() => void submitCalculation(true)}>
+            {calculating ? <TimedLoad compact label="计算" /> : "保存并计算"}</Button>}
           {confirmForEngineering && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
             disabled={busy || calculating || (!buffer && line.status === "confirmed")}
             onClick={() => store("confirmed")}>确认选型</Button>}
@@ -2051,11 +2066,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             {!awaitingReview && <>
             {!pricingReadOnly && <div className="quote-pricing-actions">
               <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={readOnly || busy || calculating}
-                loading={calculating} onClick={() => {
+                aria-busy={calculating} onClick={() => {
                   if (revising && pricingIssue && Object.keys(edits).length) saveReviewEdits();
                   else void submitCalculation(!revising || Boolean(pricingIssue));
                 }}>
-                {calculating ? "计算中…" : revising ? pricingIssue ? Object.keys(edits).length ? "保存产品修改" : "保存折扣和运费" : "重新计算报价"
+                {calculating ? <TimedLoad compact label="计算" /> : revising ? pricingIssue ? Object.keys(edits).length ? "保存产品修改" : "保存折扣和运费" : "重新计算报价"
                   : "保存并计算"}
               </Button>
               {calculationStale && <span role="status">数据已修改，待重新核算</span>}
@@ -2380,7 +2395,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
               取消
             </Button>
             <Button
-              loading={busy}
+              aria-busy={busy}
               size="sm"
               disabled={busy ||
                 (modal === "files" && (!drawingLine || (!files.length && !stagedDrawingIds.length))) ||
@@ -2388,8 +2403,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                 (associating && (!drawingLine || !stagedFile))}
               onClick={saveDrawings}
             >
-              {replacing ? "确认替换" : associating ? "确认关联" : "保存原图"}
-              <ArrowRight size={14} />
+              {busy ? <TimedLoad compact label="保存" /> : replacing ? "确认替换" : associating ? "确认关联" : "保存原图"}
+              {!busy && <ArrowRight size={14} />}
             </Button>
           </div>
         </DialogContent>
@@ -2430,16 +2445,12 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         sections={productCostSections(priceRow)} coating={coating}
         preview={Boolean(materialView && !costResult && (priceRow.material || materialProduct(f)))}
         target={costTarget} unit={priceRow.line.unit || f.unit || line.unit}
-        draft={Boolean(buffer || migrated.has(line.key))} grades={materialBook.grades}
-        cabinet={materialParent} cabinetDraft={Boolean(materialParent && edits[materialParent.key])}
-        remember={materialBook.remember}
+        draft={Boolean(buffer || migrated.has(line.key))} book={materialBook}
         laborEditable={!locked && !line.receipt && (!login || login.id === doc.ownerId)}
-        rememberLabor={materialBook.rememberLabor}
-        onLaborSaved={(setting, result, grade) => {
+        onLaborSaved={setting => {
           if (!alive.current) return;
           const saved = { ...line, laborSetting: setting };
           const next = { ...doc, lines: doc.lines.map(item => item.key === saved.key ? saved : item) };
-          materialBook.rememberLabor(saved, f, grade, result);
           setDoc(next);
           onChanged(next, true);
         }}
@@ -2450,6 +2461,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         partial, showParts: true, audit: costAudit,
         materials: materialView,
         activeLineId: line.key,
+        renderCostProgress: row => costProgress(row.id, true),
         onCost: pricingReadOnly || busy ? undefined : target => {
           choose(target.lineId);
           setCostTarget(target);

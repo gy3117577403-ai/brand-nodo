@@ -75,6 +75,7 @@ interface Props {
     audit?: Record<string, ProjectAudit>;
     materials?: Record<string, MaterialEstimate>;
     onCost?: (target: CostInspection) => void;
+    renderCostProgress?: (line: QuoteDetailLine) => ReactNode;
     activeLineId?: string;
     stale?: boolean;
     costStatus?: string;
@@ -304,7 +305,8 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
           return <Fragment key={line.id}><tr data-cost-product={line.id}>
             <td>{line.number ?? index + 1}</td>
             <td>{line.name} <button type="button" aria-expanded={open} aria-label={line.name + "成本明细"}
-              onClick={() => setExpanded(open ? undefined : line.id)}>{open ? "收起" : "明细"}</button></td>
+              onClick={() => setExpanded(open ? undefined : line.id)}>{open ? "收起" : "明细"}</button>
+              {salesDetail?.renderCostProgress?.(line)}</td>
             <td>{line.specification || "—"}</td><td>{qty ?? "—"} {line.unit}</td>
             <td>{money(shipping)}</td><td>{money(revenue)}</td><td>{unit === undefined ? "未核算" : money(unit)}</td>
             <td>{conflict ? "待核对" : cost === undefined ? "待完善" : money(cost)}</td>
