@@ -818,7 +818,7 @@ def save_line(db, qid, lid, data):
     fields = selection_fields(db, qid, line, data.get("fields"), status == "confirmed" and not quick_review,
                               freeze=status == "confirmed")
     if fields["kind"] != "cabinet":
-        guard_last_cabinet(doc["lines"], line)
+        guard_last_cabinet(doc["lines"], {line["key"]})
     if status == "confirmed" and quick_review:
         if fields["kind"] == "accessory":
             need(fields["model"] and fields["unit"] and positive(fields["quantity"]) and float(fields["quantity"]).is_integer(),
@@ -1835,12 +1835,13 @@ def insert_draft_line(db, qid, key, seed, configuration=None, *, cabinet=None):
     )
 
 
-def invalidate_generated_sheet(db, qid, removed=None):
+def invalidate_generated_sheet(db, qid, removed=()):
     header = json.loads(record(db, qid)["header"])
     header.pop("draftQuoteGenerated", None)
     if removed and "costFreightSetting" in header:
         freight = header["costFreightSetting"]
-        freight["unitCents"].pop(removed, None)
+        for key in removed:
+            freight["unitCents"].pop(key, None)
         if not db.execute("SELECT 1 FROM lines WHERE quote_id=?", (qid,)).fetchone():
             freight.pop("projectCents", None)
         freight["version"] += 1
@@ -1848,9 +1849,11 @@ def invalidate_generated_sheet(db, qid, removed=None):
     if output and removed:
         changed = False
         for field in ("edits", "productFreightCents", "productDiscountFactors"):
-            if removed in output.get(field, {}):
-                del output[field][removed]
-                changed = True
+            values = output.get(field, {})
+            for key in removed:
+                if key in values:
+                    del values[key]
+                    changed = True
         if changed:
             output["revision"] += 1
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
@@ -1869,8 +1872,8 @@ def copy_product(db, qid, line, data):
     quote_remarks.set_remark(fields, source, line["fields"])
     # Only the active drawings belong to the new selection. Its evidence must use its own IDs.
     file_ids = {file["id"]: str(uuid.uuid4()) for file in line["files"]}
-    for point in fields.get("evidence", {}).values():
-        point["file"] = file_ids[point["file"]]
+    fields["evidence"] = {name: {**point, "file": file_ids[point["file"]]}
+                          for name, point in fields["evidence"].items()}
     created = now()
     seed["createdAt"] = created
     db.execute("INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
@@ -1952,6 +1955,63 @@ def copy_approved_quote(desk, data):
     return customer_quote_receipt(desk, qid)
 
 
+def batch_product_items(data, keys):
+    items = data.get("items")
+    need(isinstance(items, list) and 0 < len(items) <= len(keys), "请选择本报价中要操作的产品。")
+    allowed = {"key", "fields"} if data["action"] == "copyMany" else {"key"}
+    selected = {}
+    for item in items:
+        need(isinstance(item, dict) and set(item) <= allowed, "产品操作内容无效。")
+        key = uid(item.get("key"))
+        need(key in keys, "这张报价中没有该产品。", 404)
+        need(key not in selected, "请勿重复选择产品。")
+        selected[key] = item
+    return selected
+
+
+def copy_products(db, qid, lines, selected):
+    need(len(lines) + len(selected) <= 1000, "本报价最多支持 1000 项产品。")
+    has_cabinet = any(line["fields"].get("kind") == "cabinet" for line in lines)
+    for line in lines:
+        if line["key"] in selected and line["fields"].get("kind") == "accessory":
+            need(not line["fields"].get("accessorySource"), "该附件已独立报价，请在本行调整数量。", 409)
+            need(has_cabinet, "请先添加柜体，再复制独立附件。", 409)
+
+    # A later selection can fail validation after earlier copies wrote drawings or BOM versions.
+    # Keep those writes together even when a caller catches the error inside its transaction.
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+    db.execute("SAVEPOINT product_copies")
+    try:
+        keys = []
+        for line in lines:
+            key = line["key"]
+            keys.append(key)
+            if key in selected:
+                keys.append(copy_product(db, qid, line, selected[key]))
+        return keys
+    except Exception:
+        db.execute("ROLLBACK TO product_copies")
+        raise
+    finally:
+        db.execute("RELEASE product_copies")
+
+
+def delete_products(db, qid, doc, removed):
+    if doc.get("draftVersion"):
+        approved = db.execute("SELECT json_extract(l.value,'$.lineId') FROM quote_versions v, "
+                              "json_each(v.snapshot,'$.lines') l WHERE v.quote_id=?", (qid,))
+        need(not any(row[0] in removed for row in approved), "已批准版本的产品需保留，可修改附件。", 409)
+    lines = doc["lines"]
+    guard_last_cabinet(lines, removed)
+    need(not any(line.get("engineering") for line in lines if line["key"] in removed),
+         "该产品已有技术交接记录，不能删除。", 409)
+    params = (qid, encoded(list(removed)))
+    db.execute("DELETE FROM files WHERE quote_id=? AND line_id IN (SELECT value FROM json_each(?))", params)
+    db.execute("DELETE FROM lines WHERE quote_id=? AND id IN (SELECT value FROM json_each(?))", params)
+    return [line["key"] for line in lines if line["key"] not in removed]
+
+
 def change_product(db, qid, data):
     doc = documents(db, qid)
     need(doc["ownerId"] == db.owner, "只能修改本人负责的报价。", 403)
@@ -1963,34 +2023,28 @@ def change_product(db, qid, data):
     keys = [line["key"] for line in lines]
     need(data.get("lines") == [{"key": line["key"], "revision": line["revision"]} for line in lines],
          "产品列表已变化，请刷新后再操作。", 409)
-    key = uid(data.get("key"))
-    need(key in keys, "这张报价中没有该产品。", 404)
-    index = keys.index(key)
-    line = lines[index]
     action = data.get("action")
-    if action == "copy":
-        if line["fields"].get("kind") == "accessory":
-            need(not line["fields"].get("accessorySource"), "该附件已独立报价，请在本行调整数量。", 409)
-            need(any(item["fields"].get("kind") == "cabinet" for item in lines), "请先添加柜体，再复制独立附件。", 409)
-        need(len(keys) < 1000, "本报价最多支持 1000 项产品。")
-        keys.insert(index + 1, copy_product(db, qid, line, data))
-    elif action == "delete":
-        if doc.get("draftVersion"):
-            need(not db.execute("SELECT 1 FROM quote_versions v,json_each(v.snapshot,'$.lines') l "
-                                "WHERE v.quote_id=? AND json_extract(l.value,'$.lineId')=?", (qid, key)).fetchone(),
-                 "已批准版本的产品需保留，可修改附件。", 409)
-        guard_last_cabinet(lines, line)
-        need(not line.get("engineering"), "该产品已有技术交接记录，不能删除。", 409)
-        db.execute("DELETE FROM files WHERE quote_id=? AND line_id=?", (qid, key))
-        db.execute("DELETE FROM lines WHERE quote_id=? AND id=?", (qid, key))
-        keys.pop(index)
+    if action in ("copyMany", "deleteMany"):
+        selected = batch_product_items(data, set(keys))
+    else:
+        key = uid(data.get("key"))
+        need(key in keys, "这张报价中没有该产品。", 404)
+        selected = {key: data}
+    removed = set()
+    if action in ("copy", "copyMany"):
+        keys = copy_products(db, qid, lines, selected)
+    elif action in ("delete", "deleteMany"):
+        removed = set(selected)
+        keys = delete_products(db, qid, doc, removed)
     elif action == "move":
+        index = keys.index(key)
         target = data.get("index")
         need(type(target) is int and 0 <= target < len(keys), "目标位置无效。")
         if index == target:
             return doc
         keys.insert(target, keys.pop(index))
     elif action == "rename":
+        line = lines[keys.index(key)]
         name = string(data.get("name"), 450)
         need(name, "请填写产品名称。")
         if name == line["name"]:
@@ -2002,17 +2056,19 @@ def change_product(db, qid, data):
     for number, lid in enumerate(keys, 1):
         db.execute("UPDATE lines SET ordinal=?,seed=json_set(seed,'$.number',?) "
                    "WHERE quote_id=? AND id=? AND ordinal<>?", (number, number, qid, lid, number))
-    invalidate_generated_sheet(db, qid, key if action == "delete" else None)
+    invalidate_generated_sheet(db, qid, removed)
     return documents(db, qid)
 
 
-def guard_last_cabinet(lines, line):
-    if line["fields"].get("kind") == "cabinet":
-        need(not any(item["fields"].get("accessorySource") == line["key"] for item in lines),
-             "请先移除该柜体的独立附件，再删除柜体或更改产品类别。", 409)
-        need(any(item["key"] != line["key"] and item["fields"].get("kind") == "cabinet" for item in lines)
-             or not any(item["fields"].get("kind") == "accessory" for item in lines),
-             "报价中还有单独报价的附件，请保留至少一个柜体。", 409)
+def guard_last_cabinet(lines, removed):
+    if not any(line["key"] in removed and line["fields"].get("kind") == "cabinet" for line in lines):
+        return
+    remaining = [line["fields"] for line in lines if line["key"] not in removed]
+    need(not any(fields.get("accessorySource") in removed for fields in remaining),
+         "请先移除该柜体的独立附件，再删除柜体或更改产品类别。", 409)
+    need(any(fields.get("kind") == "cabinet" for fields in remaining)
+         or not any(fields.get("kind") == "accessory" for fields in remaining),
+         "报价中还有单独报价的附件，请保留至少一个柜体。", 409)
 
 
 def append_accessory(data):

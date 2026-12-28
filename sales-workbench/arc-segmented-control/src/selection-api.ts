@@ -479,7 +479,10 @@ export type ProductAction = { key: string } & (
   | { action: "delete" }
   | { action: "move"; index: number }
 );
-export const changeQuoteProduct = (doc: SelectionDoc, action: ProductAction) =>
+export type ProductBatchAction =
+  | { action: "copyMany"; items: { key: string; fields: Specs }[] }
+  | { action: "deleteMany"; items: { key: string }[] };
+export const changeQuoteProduct = (doc: SelectionDoc, action: ProductAction | ProductBatchAction) =>
   request<SelectionDoc>("/quotes/" + doc.id + "/products", "POST", {
     ...action, lines: doc.lines.map(({ key, revision }) => ({ key, revision })),
   });

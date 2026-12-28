@@ -25,8 +25,10 @@ class QuoteProductTests(unittest.TestCase):
         with self.db:
             self.doc = wb.register(self.db, *fixture())
 
-    def change(self, action, key, **extra):
-        payload = {"lines": versions(self.doc), "action": action, "key": key, **extra}
+    def change(self, action, key=None, **extra):
+        payload = {"lines": versions(self.doc), "action": action, **extra}
+        if key is not None:
+            payload["key"] = key
         with self.db:
             self.doc = wb.change_product(self.db, QUOTE, payload)
         return self.doc["lines"]
@@ -67,6 +69,105 @@ class QuoteProductTests(unittest.TestCase):
         self.assertEqual([line["key"] for line in reopened["lines"]], list(KEYS))
         self.assertEqual(reopened["lines"][0], original)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM files WHERE line_id=?", (new_id,)).fetchone()[0], 0)
+
+    def test_copy_many_in_quote_order_with_separate_edits_drawings_and_evidence(self):
+        self.generate()
+        original = self.doc["lines"]
+        items = []
+        for index, line in enumerate(original[:2]):
+            point = dict(file=line["files"][0]["id"], page=1, x=0.25, y=0.75)
+            fields = dict(line["fields"], width=str(810 + index), evidence={"width": point})
+            items.append(dict(key=line["key"], fields=fields))
+        lines = self.change("copyMany", items=items[::-1])
+        self.assertNotIn("draftQuoteGenerated", self.doc)
+        self.assertEqual([row["number"] for row in lines], [1, 2, 3, 4, 5])
+        self.assertEqual([row["key"] for row in lines[::2]], KEYS)
+        for index, (source, copy) in enumerate(zip(lines[::2], lines[1::2])):
+            self.assertEqual(source["fields"], original[index]["fields"])
+            self.assertEqual((copy["name"], copy["status"], copy["revision"]), (source["name"], "draft", 0))
+            self.assertEqual(copy["fields"]["width"], str(810 + index))
+            fid = copy["files"][0]["id"]
+            self.assertNotEqual(fid, source["files"][0]["id"])
+            self.assertEqual(copy["fields"]["evidence"]["width"]["file"], fid)
+            self.assertEqual(items[index]["fields"]["evidence"]["width"]["file"], source["files"][0]["id"])
+        copies = [{"key": line["key"]} for line in lines[1::2]]
+        self.assertEqual(self.change("deleteMany", items=copies), original)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM files").fetchone()[0], 2)
+
+    def test_batch_rejects_invalid_selection_and_rolls_back_late_failure(self):
+        first, second = ({"key": key} for key in KEYS[:2])
+        for action, items in (("copyMany", []), ("copyMany", [first, first]), ("deleteMany", None),
+                              ("deleteMany", [first, {"key": str(uuid.uuid4())}]),
+                              ("deleteMany", [first, dict(second, fields={})])):
+            with self.subTest(action=action, items=items), self.assertRaises(wb.Problem):
+                self.change(action, items=items)
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            with self.assertRaises(wb.Problem):
+                wb.change_product(self.db, QUOTE, dict(action="copyMany", lines=versions(self.doc),
+                                  items=[first, dict(second, fields={"frontDoor": "invalid"})]))
+            self.assertEqual(wb.documents(self.db, QUOTE)["lines"], self.doc["lines"])
+        stale = versions(self.doc)
+        self.change("rename", KEYS[2], name="第三项已变更")
+        for action in ("copyMany", "deleteMany"):
+            with self.assertRaises(wb.Problem) as error:
+                self.change(action, items=[first, second], lines=stale)
+            self.assertEqual(error.exception.status, 409)
+        self.assertEqual(wb.documents(self.db, QUOTE)["lines"], self.doc["lines"])
+
+    def test_batch_delete_checks_remaining_accessories_and_can_leave_empty_quote(self):
+        with self.db:
+            for key, kind in zip(KEYS, ["cabinet", "cabinet", "accessory"]):
+                self.db.execute("UPDATE lines SET fields=json_set(fields,'$.kind',?) WHERE id=?", (kind, key))
+            self.db.execute("UPDATE lines SET fields=json_set(fields,'$.accessorySource',?) WHERE id=?",
+                            (KEYS[0], KEYS[2]))
+        items = [{"key": key} for key in KEYS]
+        with self.assertRaisesRegex(wb.Problem, "独立附件"):
+            self.change("deleteMany", items=items[:1])
+        with self.assertRaisesRegex(wb.Problem, "已独立报价"):
+            self.change("copyMany", items=items[::2])
+        with self.db:
+            self.db.execute("UPDATE lines SET fields=json_remove(fields,'$.accessorySource') WHERE id=?", (KEYS[2],))
+        with self.assertRaisesRegex(wb.Problem, "至少一个柜体"):
+            self.change("deleteMany", items=items[:2])
+        with self.db:
+            self.db.execute("UPDATE lines SET fields=json_set(fields,'$.accessorySource',?) WHERE id=?",
+                            (KEYS[0], KEYS[2]))
+        self.assertEqual(self.change("deleteMany", items=items), [])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM files").fetchone()[0], 0)
+        self.assertEqual(wb.documents(self.db, QUOTE)["lines"], [])
+
+    def test_batch_delete_preserves_unselected_prices_and_updates_revisions_once(self):
+        self.generate()
+        output = dict(revision=3, edits={key: {"note": key} for key in KEYS},
+                      productDiscountFactors=dict.fromkeys(KEYS, 0.8), productFreightCents=dict.fromkeys(KEYS, 500))
+        freight = dict(version=7, unitCents=dict.fromkeys(KEYS, 900), projectCents=999)
+        with self.db:
+            self.db.execute("UPDATE quotes SET header=json_set(header,'$.draftQuoteOutput',json(?),"
+                            "'$.costFreightSetting',json(?)) WHERE id=?", (json.dumps(output), json.dumps(freight), QUOTE))
+        lines = self.change("deleteMany", items=[dict(key=key) for key in KEYS[::2]])
+        self.assertEqual([(line["key"], line["number"]) for line in lines], [(KEYS[1], 1)])
+        self.assertNotIn("draftQuoteGenerated", self.doc)
+        self.assertEqual(self.doc["costFreightSetting"], dict(version=8, unitCents={KEYS[1]: 900}, projectCents=999))
+        saved = self.doc["draftQuoteOutput"]
+        self.assertEqual(saved["revision"], 4)
+        for field in ("edits", "productDiscountFactors", "productFreightCents"):
+            self.assertEqual(saved[field], {KEYS[1]: output[field][KEYS[1]]})
+
+    def test_batch_delete_protects_handoff_and_approved_lines_in_a_new_draft(self):
+        with self.db:
+            packet = json.dumps({"original": self.doc["lines"][1]["files"][0]})
+            self.db.execute("INSERT INTO engineering_tasks(id,company,quote_id,line_id,input_revision,state,packet,updated)"
+                            " VALUES(?,?,?,?,0,'pending',?,?)", (str(uuid.uuid4()), wb.COMPANY, QUOTE, KEYS[1], packet, wb.now()))
+            self.db.execute("INSERT INTO quote_versions VALUES(?,?,?,1,?,?,?,?)",
+                            (str(uuid.uuid4()), wb.COMPANY, QUOTE, json.dumps({"lines": [{"lineId": KEYS[2]}]}),
+                             wb.now(), "test", "test"))
+            self.db.execute("UPDATE quotes SET header=json_set(header,'$.draftVersion','V2') WHERE id=?", (QUOTE,))
+        before = wb.documents(self.db, QUOTE)
+        for key, message in [(KEYS[1], "技术交接"), (KEYS[2], "已批准")]:
+            with self.assertRaisesRegex(wb.Problem, message):
+                self.change("deleteMany", items=[dict(key=KEYS[0]), dict(key=key)])
+        self.assertEqual(wb.documents(self.db, QUOTE), before)
 
     def test_legacy_copy_label_is_removed_for_draft_display(self):
         name = self.doc["lines"][0]["name"]
@@ -138,6 +239,10 @@ class QuoteProductTests(unittest.TestCase):
         with self.assertRaises(wb.Problem) as error:
             wb.change_product(other, QUOTE, {"action": "delete", "key": KEYS[0], "lines": versions(self.doc)})
         self.assertEqual(error.exception.status, 403)
+        for action in ("copyMany", "deleteMany"):
+            with self.assertRaises(wb.Problem) as error:
+                wb.change_product(other, QUOTE, dict(action=action, items=[dict(key=k) for k in KEYS], lines=versions(self.doc)))
+            self.assertEqual(error.exception.status, 403)
         self.assertEqual(wb.documents(self.db, QUOTE)["lines"], self.doc["lines"])
 
     def test_catalog_and_ae_face_prices(self):
@@ -315,9 +420,9 @@ class QuoteProductTests(unittest.TestCase):
                 "lines": [{**row, **v} for row, v in zip(rows, versions(reopened))]})
         self.assertEqual(self.doc["review"]["status"], "approval")
         self.assertEqual(self.doc["lines"][0]["fields"]["quoteRemark"], "出货前核对尺寸")
-        for action in ("copy", "delete", "move"):
-            with self.assertRaises(wb.Problem):
-                self.change(action, KEYS[0], index=2)
+        for action in ("copy", "delete", "move", "copyMany", "deleteMany"):
+            with self.assertRaisesRegex(wb.Problem, "正在审核"):
+                self.change(action, KEYS[0], index=2, items=[dict(key=k) for k in KEYS])
         with self.assertRaises(wb.Problem) as error, self.db:
             wb.clear_draft_contents(self.db, QUOTE, {"token": "already-submitted"})
         self.assertEqual(error.exception.status, 409)

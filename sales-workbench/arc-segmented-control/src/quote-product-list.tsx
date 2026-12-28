@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
+import { Copy, Trash2 } from "lucide-react";
+import { Checkbox } from "./arc/checkbox/checkbox";
+import Button from "./arc/button/button";
+import { TimedLoad } from "./quote-cost-progress";
 import { statusNames, type SelectionLine, type Specs } from "./selection-api";
 import { QuoteProductMenu, type ProductActions } from "./quote-product-menu";
 
@@ -11,6 +15,16 @@ type Props = {
   selected: string;
   disabled: boolean;
   actions?: ProductActions;
+  batch?: {
+    keys: Set<string>;
+    setKeys: (keys: Set<string>) => void;
+    close: () => void;
+    copy: () => void;
+    remove: (button: HTMLButtonElement) => void;
+    copyBlock: string;
+    deleteBlock: string;
+    copying: boolean;
+  };
   progress: (line: SelectionLine) => ProductProgress;
   drafts: Record<string, {fields: Specs}>;
   onSelect: (key: string) => void;
@@ -21,7 +35,7 @@ type Placement = { key: string; index: number };
 type Drag = Placement & { width: number; height: number };
 const holdTime = 320;
 
-export function QuoteProductList({ lines, selected, disabled, actions, drafts, progress, onSelect, onMove }: Props) {
+export function QuoteProductList({ lines, selected, disabled, actions, batch, drafts, progress, onSelect, onMove }: Props) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [pending, setPending] = useState<Placement | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -31,8 +45,14 @@ export function QuoteProductList({ lines, selected, disabled, actions, drafts, p
   const position = useRef({ left: 0, top: 0, width: 0 });
   const cancel = useRef<(() => void) | null>(null);
   const suppressClick = useRef(false);
-  const movable = Boolean(actions) && !disabled && !pending && lines.length > 1;
+  const anchor = useRef<string | null>(null);
+  const selectAll = useRef<HTMLButtonElement>(null);
+  const movable = !batch && Boolean(actions) && !disabled && !pending && lines.length > 1;
   useEffect(() => () => cancel.current?.(), [movable, lines]);
+  useLayoutEffect(() => {
+    anchor.current = null;
+    if (batch) selectAll.current?.focus({ preventScroll: true });
+  }, [Boolean(batch)]);
 
   function capturePositions() {
     if (!listRef.current || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -197,6 +217,63 @@ export function QuoteProductList({ lines, selected, disabled, actions, drafts, p
     if (source >= 0) order.splice(pending.index, 0, ...order.splice(source, 1));
   }
   const blocked = disabled || Boolean(pending);
+  if (batch) {
+    const count = batch.keys.size;
+    const toggle = (index: number, range: boolean) => {
+      const key = lines[index].key;
+      const first = range ? lines.findIndex(row => row.key === anchor.current) : -1;
+      const next = new Set(batch.keys);
+      const add = !next.has(key);
+      const start = first < 0 ? index : first;
+      for (let i = Math.min(start, index); i <= Math.max(start, index); i++) {
+        if (add) next.add(lines[i].key);
+        else next.delete(lines[i].key);
+      }
+      anchor.current = key;
+      batch.setKeys(next);
+    };
+    return <div className="quote-batch-products" onKeyDown={event => {
+      if (event.key === "Escape" && !blocked) {
+        event.preventDefault();
+        event.stopPropagation();
+        batch.close();
+      }
+    }}>
+      <div className="quote-batch-toolbar">
+        <div className="quote-batch-heading">
+          <Checkbox ref={selectAll} label="全选" aria-label="全选产品" disabled={blocked}
+            checked={count === lines.length || (count ? "indeterminate" : false)}
+            onCheckedChange={all => {
+              anchor.current = null;
+              batch.setKeys(new Set(all ? lines.map(row => row.key) : []));
+            }} />
+          <span role="status" className="sel-muted">已选 {count} 项</span>
+          <Button type="button" variant="ghost" size="sm" disabled={blocked} onClick={batch.close}>取消</Button>
+        </div>
+        <div className="quote-batch-actions">
+          <Button type="button" variant="secondary" size="sm" aria-label="批量复制"
+            disabled={blocked || !count || Boolean(batch.copyBlock)} onClick={batch.copy}>
+            <Copy size={14} aria-hidden />复制
+          </Button>
+          <Button type="button" variant="secondary" size="sm" aria-label="批量删除"
+            disabled={blocked || !count || Boolean(batch.deleteBlock)} onClick={e => batch.remove(e.currentTarget)}>
+            <Trash2 size={14} aria-hidden />删除
+          </Button>
+        </div>
+        {batch.copying && <TimedLoad compact label="正在复制产品" />}
+        {batch.copyBlock && <p role="status">{batch.copyBlock}</p>}
+        {batch.deleteBlock && <p role="status">{batch.deleteBlock}</p>}
+      </div>
+      <div className="sel-product-list">
+        {lines.map((item, index) => <div key={item.key} className="quote-product-row quote-batch-row">
+          <Checkbox aria-label={`选择第 ${item.number} 项 ${item.name}`} className="quote-batch-box"
+            title={item.name + "\n按住 Shift 连选"} disabled={blocked}
+            checked={batch.keys.has(item.key)} onClick={e => toggle(index, e.shiftKey)} />
+          <div className="quote-batch-name"><strong>{item.name}</strong>{itemStatus(item)}</div>
+        </div>)}
+      </div>
+    </div>;
+  }
   const buttons = order.map((item, index) => {
     return <div key={item.key} className="quote-product-row" data-moving={from === index || undefined}>
       <button type="button" data-product-key={item.key} data-progress={progress(item)}

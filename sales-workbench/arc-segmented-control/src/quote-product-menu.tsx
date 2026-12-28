@@ -6,6 +6,7 @@ import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import menu from "./arc/button-group/button-group.module.css";
 import { selectionFileUrl, type Original, type SelectionLine } from "./selection-api";
+import { TimedLoad } from "./quote-cost-progress";
 import "./quote-product-menu.css";
 
 export type ProductActions = {
@@ -110,26 +111,37 @@ export function QuoteProductMenu(props: Props) {
   </Dropdown.Root>;
 }
 
-export function ProductDeleteDialog({ item, quantity, busy, error, onCancel, onConfirm, restoreFocus }: {
-  item?: SelectionLine;
-  quantity: string;
+export function ProductDeleteDialog({ items, batch, quantity, busy, error, onCancel, onConfirm, restoreFocus }: {
+  items: SelectionLine[];
+  batch: boolean;
+  quantity: (item: SelectionLine) => string;
   busy: boolean;
   error: string;
   onCancel: () => void;
-  onConfirm: (item: SelectionLine) => void;
+  onConfirm: () => void;
   restoreFocus: () => void;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
+  const [item] = items;
+  const drawings = items.reduce((n, product) => n + product.files.length, 0);
   return <Dialog open={Boolean(item)} onOpenChange={open => { if (!open && !busy) onCancel(); }}>
-    <DialogContent className="arc-workbench-theme quote-product-delete-dialog" title="删除产品" closeLabel="关闭"
-      description={item && `确定删除第 ${item.number} 项「${item.name}」（${quantity}）吗？选型配置和 ${item.files.length} 份图纸将一并删除，此操作无法撤销。`}
+    <DialogContent className="arc-workbench-theme quote-product-delete-dialog" title={batch ? "批量删除产品" : "删除产品"} closeLabel="关闭"
+      description={item && (batch
+        ? `将删除 ${items.length} 项产品及其选型配置${drawings ? "和 " + drawings + " 份图纸" : ""}，此操作无法撤销。`
+        : `确定删除第 ${item.number} 项「${item.name}」（${quantity(item)}）吗？选型配置和 ${item.files.length} 份图纸将一并删除，此操作无法撤销。`)}
       onOpenAutoFocus={event => { event.preventDefault(); cancel.current?.focus(); }}
       onCloseAutoFocus={event => { event.preventDefault(); restoreFocus(); }}>
+      {batch && <ol className="quote-batch-delete-list" aria-label="待删除的产品">
+        {items.map(product => <li key={product.key}>
+          <span>{product.number}</span><strong>{product.name}</strong><span>{quantity(product)}</span>
+        </li>)}
+      </ol>}
+      {busy && batch && <TimedLoad compact label="正在删除产品" />}
       {error && <p role="alert">{error}</p>}
       <div className="quote-product-delete-actions">
         <Button ref={cancel} type="button" variant="secondary" size="sm" disabled={busy} onClick={onCancel}>取消</Button>
         <Button type="button" variant="danger" size="sm" disabled={!item || busy} loading={busy}
-          onClick={() => { if (item) onConfirm(item); }}>确认删除</Button>
+          onClick={onConfirm}>确认删除</Button>
       </div>
     </DialogContent>
   </Dialog>;

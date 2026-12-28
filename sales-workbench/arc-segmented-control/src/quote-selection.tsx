@@ -58,6 +58,7 @@ import {
   appendQuoteProduct,
   changeQuoteProduct,
   type ProductAction,
+  type ProductBatchAction,
   calculateSalesQuote,
   confirmSalesCalculation, finishDirectSelection,
   type QuoteOutputSettings,
@@ -433,7 +434,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const pendingProduct = useRef("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [clearing, setClearing] = useState<string>();
-  const [deleting, setDeleting] = useState<string>();
+  const [deleting, setDeleting] = useState<string | string[]>();
+  const [batchKeys, setBatchKeys] = useState<Set<string>>();
+  const [copyingBatch, setCopyingBatch] = useState(false);
+  const batchButton = useRef<HTMLButtonElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
   const pendingNames = useRef(new Map<string, string>());
   const productViews = useRef(new Map<string, {tab: string; top: number; side: "spec" | "drawing"}>());
@@ -482,6 +486,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     section = useRef<HTMLDivElement>(null),
     alive = useRef(true);
   const productsHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    setBatchKeys(undefined);
+    setDeleting(undefined);
+  }, [id, checkingData, doc?.lines]);
   const reviewTrigger = useRef<HTMLElement | null>(null);
   const reviewCancel = useRef<HTMLButtonElement>(null);
   const review = doc?.review;
@@ -1418,7 +1426,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       return next;
     });
   }
-  function choose(k: string) {
+  function choose(k: string, removedCurrent = false) {
     if (busy) return;
     if (k !== line.key || renaming !== k) {
       setRenaming(pendingNames.current.has(k) ? k : null);
@@ -1426,7 +1434,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     if (k !== line.key) {
       setCostTarget(undefined);
       if (recovery.state === "pending" || recovery.state === "offline") recovery.ref.current?.wake();
-      if (!checkingData) productViews.current.set(line.key, { tab: workspaceTab, top: section.current?.scrollTop ?? 0, side });
+      if (!checkingData && !removedCurrent) productViews.current.set(line.key, { tab: workspaceTab, top: section.current?.scrollTop ?? 0, side });
       const view = productViews.current.get(k);
       if (!checkingData) setWorkspaceTab(view?.tab ?? "configuration");
       setSide(view?.side ?? "spec");
@@ -1464,14 +1472,33 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const productBusy = busy || calculating;
   const canAddStandaloneAccessory = editableProducts && !locked && f.kind === "cabinet";
   const hasCabinetAttachmentPicker = f.kind !== "accessory" && !isBound(f) && (!line.fields.materialBom || f.detachBom);
-  const deleteTarget = doc.lines.find(item => item.key === deleting);
+  const picked = batchKeys ? doc.lines.filter(item => batchKeys.has(item.key)) : [];
+  const deletingBatch = Array.isArray(deleting);
+  const deleteKeys = new Set(deletingBatch ? deleting : deleting ? [deleting] : []);
+  const deleteTargets = deleting ? doc.lines.filter(item => deleteKeys.has(item.key)) : [];
   const cabinets = doc.lines.filter(item => item.fields.kind === "cabinet").length;
-  const hasAccessory = doc.lines.some(item => item.fields.kind === "accessory");
-  function deleteBlock(item: SelectionLine) {
-    if (item.engineering) return "已有技术交接记录，不能删除";
-    if (item.fields.kind === "cabinet" && cabinets === 1 && hasAccessory) return "还有单独报价的附件，请保留至少一个柜体";
+  const productLines = doc.lines;
+  function copyBlock(item: SelectionLine) {
+    if (edits[item.key] && edits[item.key].revision !== item.revision) return "产品已变化，请核对选型草稿后再复制";
+    if (item.fields.kind === "accessory" && item.fields.accessorySource) return "独立报价的附件请在原行调整数量";
+    if (item.fields.kind === "accessory" && !cabinets) return "请先添加柜体";
     return "";
   }
+  function deleteBlock(items: SelectionLine[]) {
+    if (items.some(item => item.engineering)) return "已有技术交接记录，不能删除";
+    if (!items.some(item => item.fields.kind === "cabinet")) return "";
+    const removing = new Set(items.map(item => item.key));
+    const kept = productLines.filter(item => !removing.has(item.key));
+    if (kept.some(item => item.fields.accessorySource && removing.has(item.fields.accessorySource))) {
+      return "请同时选中该柜体的独立附件，或先删除附件";
+    }
+    if (kept.some(item => item.fields.kind === "accessory") && !kept.some(item => item.fields.kind === "cabinet"))
+      return "还有单独报价的附件，请保留至少一个柜体";
+    return "";
+  }
+  const batchCopyBlock = productLines.length + picked.length > 1000 ? "复制后将超过 1000 项产品上限" :
+    picked.map(copyBlock).find(Boolean) || "";
+  const batchDeleteBlock = deleteBlock(picked);
   function focusProduct(key?: string) {
     requestAnimationFrame(() => productsHeading.current?.closest(".sel-product-rail")
       ?.querySelector<HTMLButtonElement>(key ? '[data-product-key="' + CSS.escape(key) + '"]' :
@@ -1519,12 +1546,19 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       sessionStorage.removeItem(salesCalculationKey(id));
     } catch { /* The in-memory calculation has already been cleared. */ }
   }
-  async function updateProduct(action: ProductAction) {
+  async function updateProduct(action: ProductAction | ProductBatchAction) {
     if (!doc || !editableProducts || productBusy) return;
-    const index = doc.lines.findIndex(item => item.key === action.key);
+    const many = "items" in action;
+    const removing = action.action === "delete" || action.action === "deleteMany";
+    if (many && (!picked.length || (removing ? batchDeleteBlock : batchCopyBlock))) return;
+    const first = many ? picked[0].key : action.key;
+    const index = doc.lines.findIndex(item => item.key === first);
     if (index < 0) return;
     const target = doc.lines[index];
-    if (action.action === "delete" && (deleting !== target.key || deleteBlock(target))) return;
+    const affected = many ? picked : [target];
+    if (removing && (deleteKeys.size !== affected.length || affected.some(item => !deleteKeys.has(item.key))
+      || deleteBlock(affected))) return;
+    if (action.action === "copyMany") setCopyingBatch(true);
     setBusy(true);
     setError("");
     setNotice("");
@@ -1532,14 +1566,21 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       const next = await changeQuoteProduct(doc, action);
       if (!alive.current) return;
       resetPricing();
-      if (action.action === "delete") {
+      if (many) setBatchKeys(undefined);
+      if (removing) {
         setDeleting(undefined);
-        if (renaming === action.key) setRenaming(null);
-        pendingNames.current.delete(action.key);
-        productViews.current.delete(action.key);
-        activeFiles.current.delete(action.key);
-        for (const file of target.files) drawingViews.current.delete(file.id);
-        forget(action.key);
+        if (renaming && deleteKeys.has(renaming)) setRenaming(null);
+        for (const item of affected) {
+          pendingNames.current.delete(item.key);
+          productViews.current.delete(item.key);
+          activeFiles.current.delete(item.key);
+          for (const file of item.files) drawingViews.current.delete(file.id);
+        }
+        setEdits(old => {
+          const kept = { ...old };
+          for (const key of deleteKeys) delete kept[key];
+          return kept;
+        });
       }
       if (action.action === "rename") {
         const renamed = next.lines[index];
@@ -1552,17 +1593,21 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       }
       setDoc(next);
       onChanged(next, true);
-      const selected = target.key !== line.key || action.action === "move" ? line :
-        action.action === "copy" ? next.lines[index + 1] : next.lines[Math.min(index, next.lines.length - 1)];
+      const removedCurrent = removing && deleteKeys.has(line.key);
+      const selected = removedCurrent
+        ? doc.lines.slice(doc.lines.indexOf(line) + 1).find(row => !deleteKeys.has(row.key)) ?? next.lines.at(-1)
+        : action.action === "copy" && target.key === line.key ? next.lines[index + 1] : line;
       if (!selected) return;
-      if (selected.key !== line.key) choose(selected.key);
-      setNotice(action.action === "copy" ? "已复制「" + target.name + "」。" :
+      if (selected.key !== line.key) choose(selected.key, removedCurrent);
+      setNotice(many ? `已${removing ? "删除" : "复制"} ${affected.length} 项产品` :
+        action.action === "copy" ? "已复制「" + target.name + "」。" :
         action.action === "delete" ? "已删除「" + target.name + "」。" : "已调整产品顺序。");
-      if (action.action !== "delete") focusProduct(action.action === "move" ? target.key : selected.key);
+      if (!removing) focusProduct(action.action === "move" ? target.key : selected.key);
     } catch (err) {
       if (action.action === "rename") throw err;
       if (alive.current) setError(explain(err));
     } finally {
+      if (alive.current && action.action === "copyMany") setCopyingBatch(false);
       if (alive.current) setBusy(false);
     }
   }
@@ -2152,13 +2197,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   );
   const productActions: ProductActions | undefined = editableProducts ? {
     rename: item => openProductEditor(item),
-    copyBlock: item => doc.lines.length >= 1000 ? "本报价最多支持 1000 项产品" :
-      edits[item.key] && edits[item.key].revision !== item.revision ? "产品已变化，请核对选型草稿后再复制" :
-      item.fields.kind === "accessory" && !cabinets ? "请先添加柜体" : "",
+    copyBlock: item => doc.lines.length >= 1000 ? "本报价最多支持 1000 项产品" : copyBlock(item),
     copy: item => void updateProduct({ action: "copy", key: item.key, fields: selectionFields(item) }),
     supplement: (item, button) => resetDialog("files", item, button),
     replace: (item, file, button) => openReplacement(file, button, item),
-    deleteBlock,
+    deleteBlock: item => deleteBlock([item]),
     remove: (item, button) => {
       trigger.current = button;
       setError("");
@@ -2167,17 +2210,34 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   } : undefined;
   const productRail = (
     <aside className="sel-product-rail" aria-label="产品">
-      <header>
+      {(!batchKeys || !editableProducts) && <header>
         <h2 ref={productsHeading} tabIndex={-1}>产品</h2>
         <span className="sel-muted">{doc.lines.length} 项</span>
         {editableProducts && <div className="quote-product-tools">
+          <Button ref={batchButton} type="button" variant="ghost" size="sm" className="quote-batch-enter"
+            disabled={productBusy} onClick={() => { setError(""); setBatchKeys(new Set()); }}>多选</Button>
           <button ref={addButton} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
             aria-expanded={addProductOpen} disabled={productBusy} onClick={() => openProductEditor()}><Plus size={15} /></button>
         </div>}
-      </header>
+      </header>}
       {approved && <div className="sel-muted sel-product-progress">已完成 {doc.lines.length}/{doc.lines.length}</div>}
       <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy}
         actions={productActions}
+        batch={editableProducts && batchKeys ? {
+          keys: batchKeys, setKeys: setBatchKeys, copying: copyingBatch,
+          copyBlock: batchCopyBlock, deleteBlock: batchDeleteBlock,
+          close: () => {
+            setBatchKeys(undefined);
+            requestAnimationFrame(() => batchButton.current?.focus());
+          },
+          copy: () => void updateProduct({ action: "copyMany",
+            items: picked.map(item => ({ key: item.key, fields: selectionFields(item) })) }),
+          remove: button => {
+            trigger.current = button;
+            setError("");
+            setDeleting(picked.map(item => item.key));
+          },
+        } : undefined}
         progress={productProgress} drafts={readOnly || awaitingReview ? {} : edits}
         onSelect={choose} onMove={(key, index) => updateProduct({ action: "move", key, index })} />
     </aside>
@@ -2329,11 +2389,13 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           </div>
         )}
       </div>
-      <ProductDeleteDialog item={deleteTarget} error={error} busy={productBusy}
-        quantity={deleteTarget ? [selectionFields(deleteTarget).quantity || deleteTarget.quantity,
-          selectionFields(deleteTarget).unit || deleteTarget.unit].join(" ") : ""}
+      <ProductDeleteDialog items={deleteTargets} batch={deletingBatch} error={error} busy={productBusy}
+        quantity={item => [selectionFields(item).quantity || item.quantity, selectionFields(item).unit || item.unit].join(" ")}
         onCancel={() => { setDeleting(undefined); setError(""); }}
-        onConfirm={item => void updateProduct({ action: "delete", key: item.key })}
+        onConfirm={() => {
+          if (deletingBatch) void updateProduct({ action: "deleteMany", items: deleting.map(key => ({ key })) });
+          else if (deleting) void updateProduct({ action: "delete", key: deleting });
+        }}
         restoreFocus={() => {
           if (trigger.current?.isConnected && !trigger.current.matches(":disabled")) trigger.current.focus();
           else focusProduct();
