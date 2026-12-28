@@ -56,6 +56,8 @@ async function run() {
     const pick = name => table.getByRole("checkbox", { name, exact: true });
     const all = pick("全选当前筛选结果");
     const mark = code => pick("选择 " + code);
+    const announced = count => page.getByRole("status")
+      .filter({ hasText: "已选 " + count + " 行" }).waitFor({ state: "attached" });
     const rows = table.getByRole("checkbox", { name: /^选择 S/ });
     const codes = async () => rows.evaluateAll(items => items.map(el => el.closest("tr").innerText.match(/S\d{5}/)[0]));
     const selected = async () => rows.evaluateAll(items => items.map(el =>
@@ -109,9 +111,11 @@ async function run() {
     await mark(order[2]).click({ modifiers: ["Shift"] });
     assert.deepEqual(await selected(), order.slice(0, 3), "Shift 按当前表格顺序连续选择");
     await copied(order.slice(0, 3));
+    await announced(3);
     await snapshot("selection");
     await button("取消选择").click();
     assert.deepEqual(await selected(), []);
+    await announced(0);
     await all.click();
     assert.deepEqual(await selected(), order);
     await all.click();
@@ -126,6 +130,7 @@ async function run() {
     await filter("待选型");
     await mark("S90104").waitFor({ state: "hidden" });
     assert.deepEqual((await selected()).sort(), ["S90101", "S90102", "S90103"]);
+    await announced(3);
     await clickDelete();
     const confirm3 = button("移入回收站（3 单）");
     await confirm3.waitFor();

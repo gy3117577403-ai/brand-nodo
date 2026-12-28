@@ -262,8 +262,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
     const list = keys.filter(key => next.has(key));
     if (selectedKeys === undefined) setInternalSelection(list);
     onSelectionChange?.(list);
-    setAnnouncement(selectionToolbar ? (list.length ? `已选 ${list.length} 行` : "已取消选择")
-      : list.length ? `${list.length} of ${keys.length} selected` : "Selection cleared");
+    if (!selectionToolbar) setAnnouncement(list.length ? `${list.length} of ${keys.length} selected` : "Selection cleared");
   }
 
   function toggleRow(key: string, extend: boolean) {
@@ -359,6 +358,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
       <AnimatePresence initial={false}>{selectedCount ? <motion.button key="clear" type="button" className={styles.clear} data-clear="" onClick={clearSelection} initial={reduced ? { opacity: 0 } : { opacity: 0, scale: .96, filter: blur(motionTokens.blur.soft) }} animate={{ opacity: 1, scale: 1, filter: blur(0) }} exit={reduced ? { opacity: 0, transition: instant } : { opacity: 0, scale: .98, filter: blur(motionTokens.blur.subtle), transition: leave }} transition={reduced ? instant : enter} whileTap={reduced ? undefined : { scale: .97, transition: { duration: motionTokens.duration.instant } }}>Clear selection</motion.button> : null}</AnimatePresence>
     </div> : null}
     <p className={styles.srOnly} role="status">{announcement}</p>
+    {selectionToolbar && <p className={styles.srOnly} role="status" aria-atomic="true">{`已选 ${selectedCount} 行`}</p>}
   </div>;
 }
 
