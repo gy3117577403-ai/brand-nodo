@@ -1,5 +1,5 @@
 import type { QuoteDetailLine, QuoteCostLine } from "./quote-detail-tabs";
-import type { QuotePriceAudit } from "./quote-price-audit";
+import { quoteDeliveredUnitCents, type QuotePriceAudit } from "./quote-price-audit.ts";
 
 export const projectCategories = ["材料成本", "辅材成本", "人工成本", "喷涂费用", "附件成本", "制造成本", "管理费用", "税费", "成本运费"] as const;
 
@@ -57,6 +57,20 @@ export type ProjectAudit = Pick<QuotePriceAudit, "standalone"> & {
   attachments: { id: string; name: string; specification?: string; costCents?: number | null;
     trial?: { unitPrice: number; formula: string; usage: number } }[];
 };
+type Estimate = { subtotal: number | null; complete: boolean; trial: boolean };
+const deductions = ["材料成本", "辅材成本", "附件成本", "喷涂费用", "成本运费"] as const;
+type Deduction = typeof deductions[number];
+export type InternalTax = Estimate & {
+  rate: number;
+  priceCents?: number;
+  freightCents: number; // the entire line's share of quoted freight
+  deliveredCents?: number;
+  baseCents?: number;
+  quantity?: number;
+  rows: { category: Deduction; cents?: number; pending: boolean; trial: boolean; exempt: boolean }[];
+  issue?: string;
+  negative?: boolean;
+};
 // Per unit in yuan. Even a part awaiting a price belongs to the materials ledger.
 export type MaterialEstimate = {
   standalone?: boolean;
@@ -64,10 +78,12 @@ export type MaterialEstimate = {
   partialWeight?: boolean;
   partCosts?: Record<string, number>;
   subtotal: number | null; complete: boolean; trial: boolean; partIds: string[]; partsOnly?: boolean;
-  supplies?: { subtotal: number | null; complete: boolean; trial: boolean };
+  supplies?: Estimate;
   labor?: { subtotal: number; trial: boolean; complete: boolean };
-  coating?: { subtotal: number | null; complete: boolean; trial: boolean };
-  purchases?: { subtotal: number | null; complete: boolean; trial: boolean; rows: { amount: number | null }[] };
+  coating?: Estimate;
+  purchases?: Estimate & { rows: { amount: number | null }[] };
+  costFreight?: Estimate; // category nine, per unit, independent of sales freight
+  tax?: InternalTax;
   lookup?: "checking" | "failed";
 };
 
@@ -97,6 +113,8 @@ export function liveCost(material: MaterialEstimate | undefined, category: Categ
     case "人工成本": return material?.labor;
     case "喷涂费用": return material?.coating;
     case "附件成本": return material?.purchases;
+    case "成本运费": return material?.costFreight;
+    case "税费": return material?.tax;
     default: return undefined;
   }
 }
@@ -106,6 +124,51 @@ const recorded = (value?: number | null) => value != null && Number.isSafeIntege
 function sum(items: (number | undefined)[]) {
   if (!items.length || items.some(value => value === undefined)) return undefined;
   return items.reduce<number>((total, value) => total + value!, 0);
+}
+
+// The sales price is already discounted. Each cost here belongs to one unit,
+// inclusive of its own BOM quantities. Never read accessory sales or audit totals.
+function internalTax(material: MaterialEstimate, priceCents: number | undefined,
+  quantity: number | undefined, freightCents: number): InternalTax {
+  const rate = 15;
+  const rows = deductions.map(category => {
+    const exempt = !appliesToLine(material, category);
+    const value = liveCost(material, category);
+    const amount = exempt ? 0 : cents(value?.subtotal ?? undefined);
+    const pending = !exempt && (amount === undefined || !value?.complete);
+    return { category, cents: amount, pending, exempt, trial: !!value?.trial };
+  });
+  const result: InternalTax = { rate, rows, quantity, priceCents, freightCents,
+    subtotal: null, complete: false, trial: true };
+  if (material.lookup || material.partsOnly || !material.purchases) {
+    result.issue = material.lookup === "failed" ? "成本读取失败，请重试。"
+      : material.lookup === "checking" ? "正在核对成本" : "待补齐选型与装配明细";
+    return result;
+  }
+  if (priceCents === undefined || !Number.isSafeInteger(priceCents) || priceCents < 0 ||
+      !quantity || !Number.isSafeInteger(quantity) || !Number.isSafeInteger(freightCents) || freightCents < 0) {
+    result.issue = "请核对折后报价、数量和报价运费。";
+    return result;
+  }
+  if (!rows.some(row => !row.exempt && row.cents !== undefined)) {
+    result.issue = "暂无可核对的扣减金额。";
+    return result;
+  }
+  const known = rows.reduce((total, row) => total + (row.cents ?? 0), 0);
+  // Match the customer quote when allocated freight is not divisible by quantity.
+  result.deliveredCents = quoteDeliveredUnitCents(priceCents, quantity, priceCents * quantity, freightCents);
+  const base = result.deliveredCents - known;
+  result.baseCents = base;
+  if (base < 0) {
+    result.negative = true;
+    result.issue = "税基为负，请核对报价和扣减项。";
+    return result;
+  }
+  const unit = Math.round(base * rate / 100);
+  result.complete = !rows.some(row => row.pending);
+  result.trial = !result.complete || rows.some(row => row.trial);
+  result.subtotal = unit / 100;
+  return result;
 }
 // Material rows already include the quantity within one set and any applicable loss.
 export function quoteWeight(lines: QuoteDetailLine[], materials?: Record<string, MaterialEstimate>) {
@@ -153,7 +216,13 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     const snapshot = audit[line.id];
     const stored = cents(line.costTotal);
     const savedUnit = cents(line.costUnit);
-    const material = !items.length && stored === undefined && savedUnit === undefined ? materials?.[line.id] : undefined;
+    const shipping = freight[line.id] ?? 0;
+    const price = cents(line.unitPrice);
+    const current = !items.length && stored === undefined && savedUnit === undefined ? materials?.[line.id] : undefined;
+    // Only a current selection has a live purchase ledger. Leave older or issued
+    // breakdowns (including a recorded tax credit) exactly as originally quoted.
+    const material = current && hasPurchaseLedger(current)
+      ? { ...current, tax: internalTax(current, price, qty, shipping) } : current;
     const livePurchases = hasPurchaseLedger(material);
     const attachments = livePurchases ? [] : snapshot?.attachments ?? [];
     const parts = material ? attachments.filter(part => !material.partIds.includes(part.id)) : attachments;
@@ -162,7 +231,6 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
       const details = items.filter(item => item.category === category);
       amounts.set(category, sum(details.map(row => cents(row.amount))));
     }
-    const price = cents(line.unitPrice);
     const charges: QuoteCostLine[] = [];
     for (const category of Object.keys(chargeRates) as Charge[]) {
       const fee = unitCharge(price, category);
@@ -192,7 +260,6 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     const cost = conflict || !qty ? undefined : stored ?? times(unit);
     const fees = sum([amounts.get("管理费用"), amounts.get("税费")]);
     const grossCost = cost !== undefined && fees !== undefined && qty ? cost - fees * qty : undefined;
-    const shipping = freight[line.id] ?? 0;
     const base = cents(line.amount);
     const revenue = base === undefined ? undefined : base + shipping;
     // Calculated charges must not hide material estimates or duplicate the recorded fee rows.
@@ -224,8 +291,13 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
   const { trial: laborTrial, known: knownLabor } = liveSummary("人工成本");
   const { trial: coatingTrial, known: knownCoating } = liveSummary("喷涂费用");
   const { trial: purchaseTrial, known: knownPurchases } = liveSummary("附件成本");
+  const { trial: taxTrial, known: knownTax } = liveSummary("税费");
+  const { trial: freightTrial, known: knownCostFreight } = liveSummary("成本运费");
+  const negative = rows.find(row => row.material?.tax?.negative);
   return { rows, unassigned, revenue, cost, grossCost, quantities, knownAttachments, knownMaterials, materialTrial,
     knownSupplies, supplyTrial, knownLabor, laborTrial, knownCoating, coatingTrial, knownPurchases, purchaseTrial,
+    knownTax, taxTrial, knownCostFreight, freightTrial,
+    taxIssue: negative ? negative.line.name + " 的税基为负，请核对报价和扣减项。" : "",
     missing: rows.filter(row => row.cost === undefined).length, totals };
 }
 
@@ -235,7 +307,7 @@ export type RecordedCost = Pick<QuoteCostLine, "id" | "name" | "specification" |
 };
 
 // The selection panel and the whole-quote report use the same per-unit ledger.
-// Aggregate costs and allocated freight are never used as per-unit charge bases.
+// Only the internal tax includes allocated sales freight in its base.
 export function productCostSections(row: ProductRow) {
   return projectCategories.map(category => {
     const details: RecordedCost[] = row.details.filter(item => item.category === category)
@@ -259,6 +331,7 @@ export function productCostSections(row: ProductRow) {
       .filter(value => value !== undefined)) : undefined;
     const live = liveCost(row.material, category);
     return { category, details, amountCents: amount ?? known,
+      tax: category === "税费" ? row.material?.tax : undefined,
       partial: known !== undefined || Boolean(live && !live.complete && amount !== undefined),
       trial: live ? live.trial && amount !== undefined : details.some(item => item.trial) };
   });

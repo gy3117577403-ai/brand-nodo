@@ -74,6 +74,7 @@ interface Props {
   salesDetail?: {
     audit?: Record<string, ProjectAudit>;
     materials?: Record<string, MaterialEstimate>;
+    costReport?: ReturnType<typeof projectCost>;
     onCost?: (target: CostInspection) => void;
     renderCostProgress?: (line: QuoteDetailLine) => ReactNode;
     activeLineId?: string;
@@ -255,7 +256,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [onCost, summary, salesDetail?.activeLineId, salesDetail?.stale, lines.length]);
-  const data = projectCost(lines, costs, salesDetail?.audit ?? {}, productFreightCents, total, salesDetail?.materials);
+  const data = salesDetail?.costReport ?? projectCost(lines, costs, salesDetail?.audit ?? {}, productFreightCents, total, salesDetail?.materials);
   if (!lines.length) return <p className="quote-detail-empty">暂无产品</p>;
   if (salesDetail?.stale) return <p role="status">报价数据已变更，请更新报价后再核对整单成本。</p>;
   const money = (n?: number) => n === undefined ? "—" : formatAmount(n / 100);
@@ -265,10 +266,12 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
     const value = data.totals[index];
     const known = category === "材料成本" ? data.knownMaterials : category === "辅材成本" ? data.knownSupplies
       : category === "人工成本" ? data.knownLabor : category === "喷涂费用" ? data.knownCoating
-      : category === "附件成本" ? data.knownPurchases : undefined;
+      : category === "附件成本" ? data.knownPurchases : category === "税费" ? data.knownTax
+      : category === "成本运费" ? data.knownCostFreight : undefined;
     const trial = category === "材料成本" ? data.materialTrial : category === "辅材成本" ? data.supplyTrial
       : category === "人工成本" ? data.laborTrial : category === "喷涂费用" ? data.coatingTrial
-      : category === "附件成本" && data.purchaseTrial;
+      : category === "附件成本" ? data.purchaseTrial : category === "税费" ? data.taxTrial
+      : category === "成本运费" && data.freightTrial;
     const amount = value ?? known;
     return { category, label: amount === undefined ? "—" : materialAmount(amount, trial, value === undefined) };
   });
@@ -311,8 +314,9 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
               label = material.lookup === "checking" ? "核对中…" : material.lookup === "failed" ? "重新查价"
                 : value === undefined ? (onCost ? "查价" : "—")
                 : material.partsOnly ? "自制件小计 " + money(value) : materialAmount(value, material.trial, !material.complete);
-            } else if (estimate && value !== undefined) {
-              label = materialAmount(value, estimate.trial, !estimate.complete);
+            } else if (name === "税费" && material?.tax?.negative) label = "税基为负";
+            else if (estimate && value !== undefined) {
+              label = materialAmount(value, estimate.trial, name !== "税费" && !estimate.complete);
             } else if (name === "附件成本" && knownParts !== undefined) label = "已知 " + money(knownParts);
             return entry(line, name, label, caption);
           };
@@ -333,6 +337,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
                 {material.supplies && cell("辅材成本", true)}{material.labor && cell("人工成本", true)}
                 {material.coating && cell("喷涂费用", true)}
                 {"purchases" in material && cell("附件成本", true)}
+                {material.tax && cell("税费", true)}
               </div>}
               {!material && cost === undefined && <p>{conflict ? "成本单价与保存的总价不一致，请核对原单。" :
                 "本项成本尚未核算完整，以下仅列已知费用。"}</p>}
@@ -371,8 +376,9 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
           {data.rows.map(row => {
             const value = row.amounts.get(summary.category);
             const estimate = liveCost(row.material, summary.category);
-            const badge = estimate && value !== undefined
-              ? (estimate.trial ? "试算" : "") + (estimate.complete ? "" : "小计") : "";
+            const badge = summary.category === "税费" && row.material?.tax?.negative ? "税基为负"
+              : estimate && value !== undefined
+              ? (estimate.trial ? "试算" : "") + (estimate.complete || summary.category === "税费" ? "" : "小计") : "";
             return <div key={row.line.id}>
               <span>{row.line.name}{badge && <small>{badge}</small>}</span>
               <span>{money(value)}</span><span>{row.qty ?? "—"} {row.line.unit}</span>

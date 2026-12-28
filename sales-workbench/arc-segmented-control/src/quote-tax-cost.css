@@ -1,0 +1,47 @@
+.arc-workbench-theme.sel-dialog.tax-dialog {
+  width: min(566px, calc(100vw - 32px));
+}
+.tax-panel { padding: 0; }
+.tax-panel .tax-result, .tax-panel .tax-result > div, .tax-panel .tax-caption, .tax-panel .tax-base {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  justify-content: space-between;
+}
+.tax-panel .tax-result {
+  padding: 13px 16px;
+  background: color-mix(in srgb, var(--green-ink) 6%, var(--raised));
+  border-radius: 10px;
+  color: var(--green-ink);
+}
+.tax-panel .tax-result > div { justify-content: flex-start; gap: 5px 8px; }
+.tax-result strong { font-size: clamp(21px, 5cqi, 26px); line-height: 1.28; }
+.tax-panel small, .tax-panel .tax-result p, .tax-panel .tax-result > div > span:not(.mat-trial) {
+  font-size: var(--workspace-control-size);
+  font-weight: 400;
+  color: var(--secondary);
+  margin: 0;
+}
+.tax-panel .tax-result p[role="alert"], .tax-panel .tax-pending { color: var(--warning-ink, #975208); }
+.tax-price {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: baseline;
+  padding: 15px 29px 14px 10px;
+}
+.tax-price strong { text-align: right; }
+.tax-price small, .tax-caption small { margin-inline-start: 9px; display: inline-block; }
+.tax-caption { color: var(--secondary); padding: 6px 29px 7px 10px; font-size: 13px; }
+.tax-base { padding: 13px 29px 2px 10px; font-weight: 650; }
+.tax-panel .price-row.tax-exempt { cursor: default; }
+.tax-panel .tax-exempt .price-amount { color: var(--secondary); }
+@container price-panel (max-width: 365px) {
+  .tax-panel .tax-result { padding: 10px; }
+  .tax-price small { display: block; margin: 3px 0 0; }
+  .tax-panel .price-row { min-height: 44px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tax-panel { animation: price-back 145ms ease-out; }
+}

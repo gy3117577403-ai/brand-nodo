@@ -9,6 +9,7 @@ import { selectedSeries } from "./product-series";
 import { Breakdown, materialGroups, money, useMaterialPreview, type MaterialProps } from "./quote-material-cost";
 import { SupplyDetails, supplyGroups } from "./quote-supply-cost";
 import { PurchaseDetails } from "./quote-purchase-cost";
+import { TaxDetails } from "./quote-tax-cost";
 import { CoatingDetails, type CoatingControl } from "./quote-coating-cost";
 import { LaborDetails, type LaborProps, useSavedLabor } from "./quote-labor-cost";
 import { isSalesAE } from "./selection-mount-material";
@@ -50,6 +51,8 @@ export function QuotePricePanel(props: Props) {
   const { line, fields, preview, sections, target, unit } = props;
   const [category, setCategory] = useState<Category | undefined>(target.category);
   const [group, setGroup] = useState("");
+  const [fromTax, setFromTax] = useState(false);
+  const source = useRef<Category | undefined>(undefined);
   const [open, setOpen] = useState(true);
   const [savingLabor, setSavingLabor] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -91,14 +94,19 @@ export function QuotePricePanel(props: Props) {
     if (previous.current === category) return;
     const root = panel.current;
     const selector = category ? "button" : '[data-cost="' + previous.current + '"]';
-    root?.querySelector<HTMLElement>(selector)?.focus();
+    const returned = category === "税费" && source.current
+      ? root?.parentElement?.querySelector<HTMLElement>('[data-deduction="' + source.current + '"]') : undefined;
+    (returned ?? root?.querySelector<HTMLElement>(selector))?.focus();
+    if (category === "税费") source.current = undefined;
     previous.current = category;
   }, [category]);
 
-  const empty = <p className="price-group-empty" role="status">暂无{category}核算明细</p>;
+  const empty = <p className="price-group-empty" role="status">
+    {category === "成本运费" && preview ? "成本运费待补" : "暂无" + category + "核算明细"}</p>;
   return <Dialog open={open} onOpenChange={next => { if (!saving) setOpen(next); }}>
     <DialogContent title={title} description={description} closeLabel={"关闭" + title}
       className={"arc-workbench-theme sel-dialog " + (liveLabor ? "labor-dialog"
+        : selected?.tax ? "price-dialog tax-dialog"
         : (category === supply || category === purchase) && preview ? "mat-dialog supply-dialog"
         : (category === material && preview) || mode === "coating" ? "mat-dialog" : "price-dialog")}
       onCloseAutoFocus={event => {
@@ -108,8 +116,12 @@ export function QuotePricePanel(props: Props) {
       }}>
       <div ref={panel} className={selected ? "price-nav" : "price-panel"}>
         {selected ? <>
-          <Button variant="ghost" size="sm" type="button" disabled={saving} aria-label="返回价格总览"
-            onClick={() => { setGroup(""); setCategory(undefined); }}><ChevronLeft size={16} aria-hidden />成本分类</Button>
+          <Button variant="ghost" size="sm" type="button" disabled={saving} aria-label={fromTax ? "返回税费明细" : "返回价格总览"}
+            onClick={() => {
+              setGroup("");
+              setCategory(fromTax ? "税费" : undefined);
+              setFromTax(false);
+            }}><ChevronLeft size={16} aria-hidden />{fromTax ? "税费明细" : "成本分类"}</Button>
           {choices.length > 1 && <Select label={category + "分组"} hideLabel value={activeGroup ?? "all"}
             options={[{ value: "all", label: "全部分组" }, ...choices.map(item => ({ label: item.name, value: item.name }))]}
             onValueChange={setGroup} />}
@@ -118,14 +130,20 @@ export function QuotePricePanel(props: Props) {
           <section className="price-list" aria-label="成本分项">
             {sections.map(row => <button type="button" key={row.category} data-cost={row.category}
               className="price-row" onClick={() => setCategory(row.category)}>
-              <span className="price-label">{row.category}<Tag trial={row.trial} partial={row.partial} /></span>
-              <span className="price-amount">{amount(row.amountCents)}</span>
+              <span className="price-label">{row.category}<Tag trial={row.trial} partial={!row.tax && row.partial} /></span>
+              <span className="price-amount">{row.tax?.negative ? "税基为负" : amount(row.amountCents)}</span>
               <ChevronRight size={15} aria-hidden />
             </button>)}
           </section>
         </div>}
       </div>
-      {selected && (liveLabor ? <LaborDetails key={JSON.stringify([line.key, line.revision, fields, grade])}
+      {selected && (selected.tax ? ((selected.tax.issue && props.book.job(line.key).material?.timing) ? status :
+        <TaxDetails tax={selected.tax} unit={unit} inspect={next => {
+          source.current = next;
+          setFromTax(true);
+          setCategory(next);
+        }} />)
+      : liveLabor ? <LaborDetails key={JSON.stringify([line.key, line.revision, fields, grade])}
         context={laborContext} saved={savedLabor} saving={savingLabor}
         setSaving={setSavingLabor} close={() => setOpen(false)} />
       : mode ? !result ? <>{options}{status}</> : mode === "coating"

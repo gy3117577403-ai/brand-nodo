@@ -1093,9 +1093,18 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       price: price == null ? part.price : price / 100 / part.perUnit,
       quoteTotal: price == null ? undefined : price * quantity / 100};
   });
-  const activeProduct = checkingData && costTarget?.lineId === line.key && displayLines.find(item => item.id === line.key);
-  const priceRow = activeProduct && projectCost([activeProduct],
-    costResult?.costs ?? [], costAudit ?? {}, {}, undefined, materialView).rows[0];
+  // A copied draft has prices for every confirmed line, but must be recalculated before issue.
+  const copiedPrices = doc.copiedVersionId && !Object.keys(edits).length && doc.lines.length > 0 &&
+    doc.lines.every(item => item.status === "confirmed" &&
+      outputPrice(item.key)?.unitPriceCents != null);
+  const pendingPrices = Boolean(pendingLines.length || pendingDiscounts.length || pendingFreight);
+  const checkTotal = pendingPrices ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal ?? (copiedPrices ? previewTotal : undefined);
+  const costStale = Boolean(currentCalculation && calculationStale || pendingPrices && previewTotal === undefined);
+  // Table, detail, margin and submission must all use the same allocated freight
+  // and the same live costs, including when the quote sheet is already open.
+  const costReport = projectCost(displayLines, costResult?.costs ?? [], costAudit ?? {},
+    displayedShares, checkTotal, costResult || costStale ? undefined : materialView);
+  const priceRow = checkingData && costTarget?.lineId === line.key && costReport.rows.find(row => row.line.id === line.key);
   const calculationAmount = (value?: number) => typeof value === "number" ? formatAmount(value) : "—";
 
   const generated = doc.draftQuoteGenerated;
@@ -1106,10 +1115,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       matchesLegacyAttachmentSignature(generated.signature, salesLines, doc.lines));
   const hasCurrentSheet = matchesGeneratedSheet && (generated?.outputRevision ?? 0) === (settings?.revision ?? 0) &&
     !pricingIssue;
-  // A copied draft has prices for every confirmed line, but must be recalculated before issue.
-  const copiedPrices = doc.copiedVersionId && !Object.keys(edits).length && doc.lines.length > 0 &&
-    doc.lines.every(item => item.status === "confirmed" &&
-      outputPrice(item.key)?.unitPriceCents != null);
   // Opening an unfinished quote still takes the salesperson to the outstanding selection.
   const resumePricing = copiedPrices || matchesGeneratedSheet ||
     (currentCalculation && !calculationStale && !Object.keys(edits).length &&
@@ -1127,7 +1132,15 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     : calculationStale ? "报价数据已更改，请重新核算。"
     : "";
   const readyToPreview = !revising && onPreview && (hasCurrentSheet || (!draftOutputReason && !!currentCalculation));
-  const draftSubmitReason = draftOutputReason || (hasCurrentSheet ? "" : "请先按当前报价生成报价单。");
+  const checkingTax = costReport.rows.some(row => {
+    if (row.material?.lookup === "checking") return true;
+    if (!row.material?.partsOnly) return false;
+    const state = materialBook.job(row.line.id).material?.timing?.state;
+    return state === "queued" || state === "running";
+  });
+  const taxCheck = costReport.taxIssue || (checkingTax ? "正在核对税费，请稍候。" : "");
+  const draftSubmitReason = draftOutputReason || taxCheck ||
+    (hasCurrentSheet ? "" : "请先按当前报价生成报价单。");
 
   const directLabel = doc?.directFlow?.kind === "contract" ? "生成合同" : "生成销售订单";
   const directReason = draftOutputReason.replaceAll("生成报价单", directLabel);
@@ -1915,9 +1928,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         setCalculationError("");
       }} />
   );
-  const checkTotal = pendingLines.length || pendingDiscounts.length || pendingFreight ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal ?? (copiedPrices ? previewTotal : undefined);
-  const summary = checkingData && !calculationStale && checkTotal != null ? projectCost(displayLines,
-    costResult?.costs ?? [], costAudit ?? {}, displayedShares, checkTotal, materialView) : undefined;
+  const summary = checkingData && !calculationStale && checkTotal != null ? costReport : undefined;
   const selectedProduct = displayLines.find(product => product.id === marginLine);
   const metrics = summary?.rows.find(row => row.line.id === marginLine) ?? summary;
   const right = (
@@ -2452,6 +2463,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             </label>)}
           </fieldset>
           {error && <p role="alert">{error}</p>}
+          {!review && taxCheck && <p role="alert">{taxCheck}</p>}
           <div className="sel-dialog-actions">
             <Button ref={reviewCancel} type="button" variant="secondary" disabled={busy} onClick={() => setReviewDialog(false)}>取消</Button>
             <Button type="button" variant="primary" disabled={busy || !reviewNature || (review ? !revising : Boolean(draftSubmitReason))} onClick={() => void change(
@@ -2491,7 +2503,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     {checkingData && <QuoteDetailTabs className="quote-selection-detail-section" formatAmount={formatAmount}
       lines={displayLines} costs={costResult?.costs} freight={pendingFreight || partial ? 0 : Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={displayedShares}
       salesDetail={{
-        partial, showParts: true, audit: costAudit,
+        partial, showParts: true, audit: costAudit, costReport,
         selectedId: selectedProduct?.id,
         onSelectProduct: key => {
           if ((review || materialView) && (busy || calculating)) return;
@@ -2508,7 +2520,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         },
         freightPending: pendingFreight && !previewShares,
         costStatus: approved || review ? "未记录" : calculationStale ? "待重算" : currentCalculation ? "未核算" : "待计算",
-        stale: Boolean(currentCalculation && calculationStale || pendingFreight || pendingLines.length || pendingDiscounts.length),
+        stale: costStale,
         renderFactor: row => {
           const rate = rates.get(row.id)!;
           if (pricingReadOnly || rate.fixed) return discountLabel(row.discountFactor ?? 1);
