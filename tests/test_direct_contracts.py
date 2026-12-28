@@ -273,6 +273,23 @@ class ContractOrderLifecycle(unittest.TestCase):
         self.assertTrue(view["funded"])
         self.assertFalse(view["canGenerate"])
 
+    def test_missing_signature_file_blocks_paid_contract_order(self):
+        seller = self.login("sales-a")
+        contract = self.create(seller, dict(customer="签章测试", amountCents=20000, orderDue="2099-01-01",
+            lines=[dict(name="柜体", unit="台", quantity=1, unitPriceCents=20000)]))["contract"]["id"]
+        self.preorder(seller, contract, "attachSignature", 0, signedOn="2025-04-18",
+                      file={"name": "签章.pdf", "content": "JVBERi0xLjQK"})
+        self.preorder(seller, contract, "recordPayment", 1, amountCents=20000,
+                      receivedOn="2025-04-18", reference="SIGNED-01")
+        self.assertTrue(self.visible(seller)[contract]["preorderView"]["canGenerate"])
+        with closing(office.wb.connect(self.path)) as db, db:
+            self.assertEqual(db.execute("DELETE FROM contract_signature_files WHERE contract_id=?", (contract,)).rowcount, 1)
+        view = self.visible(seller)[contract]["preorderView"]
+        self.assertTrue(view["funded"])
+        self.assertFalse(view["signatureCurrent"])
+        self.assertFalse(view["canGenerate"])
+        self.preorder(seller, contract, "generateOrder", 2, 409)
+
     def test_signed_paid_contract_does_not_wait_for_or_grant_review(self):
         seller = self.login("sales-a")
         other = self.login("sales-b")
