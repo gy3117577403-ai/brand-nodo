@@ -15,6 +15,7 @@ import { costLabel, defaults, inGroup, normalize, otherScopes, targetName, type 
 
 export type Manager=ReturnType<typeof useMaterials>;
 type Props={
+  supplies?:boolean;
   specificationKey:(p:PriceRecord)=>string;
   info:MaterialCatalog; kind:ModelKind; manager:Manager; manage:boolean;hidden:boolean;canMaintain:boolean;
   query:Query;update:(q:Partial<Query>)=>void;layout:Layout;arrange:(l:Partial<Layout>)=>void;
@@ -29,32 +30,32 @@ export function Command({children,onClick,active,disabled}:{children:ReactNode;o
     </Button>
   </Popover.Close>;
 }
-export function CatalogTools({query,update,list,showList,manage,manager,tryCost}:Props){
+export function CatalogTools({query,update,list,showList,manage,manager,tryCost,supplies}:Props){
   return <div className="price-toolbar pc-top">
     <div className="md-search"><SearchField label="搜索物料" placeholder="名称、型号、编码、规格或分类"
       clearLabel="清空搜索" value={query.text} onValueChange={text=>update({text})}/></div>
     {tryCost&&<Button type="button" size="sm" variant="secondary" onClick={e=>tryCost(e.currentTarget)}>成本试算</Button>}
     <Segments className="pc-view" label="显示方式" value={list?"列表":"网格"} onValueChange={v=>showList(v==="列表")}
       options={[{value:"列表",label:"列表"},{value:"网格",label:"网格"}]}/>
-    {manage&&<Button type="button" size="sm" onClick={manager.create}><Plus size={15}/>新增模型</Button>}
+    {manage&&!supplies&&<Button type="button" size="sm" onClick={manager.create}><Plus size={15}/>新增模型</Button>}
   </div>;
 }
 
-export function Categories({categories,query,update,manager:m,manage,kind,specificationKey}:Props){
+export function Categories({supplies,categories,query,update,manager:m,manage,kind,specificationKey}:Props){
   const group=(key:string,label:string,icon:ReactNode)=>
     <button type="button" key={key} title={label} aria-pressed={key===query.category} onClick={()=>update({category:key})}>
       {icon}<span>{label}</span><small>{new Set(m.rows.filter(p=>inGroup(p,key)).map(specificationKey)).size}</small>
     </button>;
   return <nav className="md-nav pc-categories" aria-label="物料分类">
     {group("","全部物料",<Boxes/>)}
-    {group(":pending","附件分类",<FolderSearch/>)}
+    {group(":pending",supplies?"产品待分类":"附件分类",<FolderSearch/>)}
     {group(":reference","参考模型",<Box/>)}
-    <hr/><div className="md-nav-label">附件分类
-      {manage&&<Button type="button" size="sm" variant="ghost" aria-label="新增分类" title="新增分类"
+    <hr/><div className="md-nav-label">{supplies?"产品分类":"附件分类"}
+      {manage&&!supplies&&<Button type="button" size="sm" variant="ghost" aria-label="新增分类" title="新增分类"
         onClick={()=>m.edit("configure",undefined,{tab:"category",quick:"category",scope:kind})}><Plus size={15}/></Button>}
     </div>
     {categories.map(c=>group(c,c,query.category===c?<FolderOpen/>:<Folder/>))}
-    {manage&&<><hr/><Button type="button" size="sm" variant="ghost"
+    {manage&&!supplies&&<><hr/><Button type="button" size="sm" variant="ghost"
       onClick={e=>m.openDirectory(e.currentTarget,{tab:"category",scope:kind})}><FolderCog size={15}/>分类管理</Button></>}
   </nav>;
 }
@@ -83,7 +84,7 @@ function Single({title,value,values,change}:{title:string;value:string;values:st
     {["",...values].map(v=><Command key={v} active={v===value} onClick={()=>change(v)}>{v==="选配"?"选配（含默认）":v||"全部"}</Command>)}
   </Menu>;
 }
-function PriceFilters({query:q,update,kind}:Props){
+function PriceFilters({query:q,update,kind,supplies}:Props){
   const self=kind==="accessory";
   const count=[q.rate,q.formula,q.face].filter(Boolean).length;
   function field(key:"rate"|"formula"|"face",label:string,options:string[]){
@@ -93,14 +94,14 @@ function PriceFilters({query:q,update,kind}:Props){
     </fieldset>;
   }
   return <Menu title="价格状态" active={!!count} trigger={<span>价格状态{count?" "+count:""}</span>}>
-    {field("rate",costLabel(kind),["已定价","待定价",...self?["公式价"]:[],"业务价","参考价"])}
+    {field("rate",supplies?"单价":costLabel(kind),["已定价","待定价",...self?["公式价"]:[],"业务价","参考价"])}
     {self&&field("formula","成本公式",["已匹配","待匹配"])}
     {field("face","面价",["已定面价","待补面价","待核对"])}
     <footer><Button size="sm" variant="ghost" onClick={()=>update({rate:"",formula:"",face:""})}>清空</Button>
       <Popover.Close asChild><Button size="sm">完成</Button></Popover.Close></footer>
   </Menu>;
 }
-function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:Props) {
+function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind,supplies}:Props) {
   const n=q.progress.length+Number(!!q.mesh)+Number(!!q.firstCategory);
   function check(v:string,on:boolean){
     const keep=q.progress.filter(k=>k!==v&&k!=="已完成"&&v!=="已完成");
@@ -110,12 +111,12 @@ function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:
     <strong>目录排序</strong>
     <Segments label="目录排序" value={order} onValueChange={v=>orderBy(v==="code")}
       options={[...hidden?[]:[{value:"priced",label:"已定价优先"}],{value:"code",label:"按型号排序"}]}/>
-    <label className="pc-class-filter">一级分类
+    {!supplies&&<label className="pc-class-filter">一级分类
       <select value={q.firstCategory} onChange={e=>update({firstCategory:e.target.value})}>
         <option value="">全部分类</option>
         {firstCategories.map(v=><option value={v} key={v}>{v}</option>)}
       </select>
-    </label>
+    </label>}
     <strong>模型状态</strong>
     <Segments label="模型状态" value={q.mesh} onValueChange={mesh=>update({mesh})}
       options={["","有三维","暂无三维",...(kind==="accessory"?["待核"]:[])].map(value=>({value,label:value||"全部"}))}/>
@@ -128,8 +129,8 @@ function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:
   </Menu>;
 }
 
-function Columns({layout,arrange,hidden,manage,kind}:Props){
-  const choices=[["code","型号 / 编码"],["spec","规格 / 材质"],...hidden?[]:[["price",costLabel(kind)],["face","面价"]],...manage?[["assembly","装配状态"]]:[]];
+function Columns({layout,arrange,hidden,manage,kind,supplies}:Props){
+  const choices=[["code","型号 / 编码"],["spec","规格 / 材质"],...hidden?[]:[["price",supplies?"单价":costLabel(kind)],["face","面价"]],...manage?[["assembly","装配状态"]]:[]];
   return <Menu title="列设置" icon align="end" trigger={<Columns3 size={16}/>}>
     <strong>显示列</strong>
     {choices.map(([id,label])=><Checkbox key={id} label={label} checked={!layout.hidden.includes(id)}
@@ -140,7 +141,7 @@ function Columns({layout,arrange,hidden,manage,kind}:Props){
       <Popover.Close asChild><Button size="sm">完成</Button></Popover.Close></footer>
   </Menu>;
 }
-function Operations({manager:m,canMaintain,manage,rows,kind}:Props){
+function Operations({supplies,manager:m,canMaintain,manage,rows,kind}:Props){
   const [audit, showAudit] = useState(false);
   return <><Menu title="更多操作" trigger="更多操作" align="end">
     {canMaintain&&<Command disabled={!rows.some(p=>p.editable&&p.selectable!==false)} onClick={m.rates}><Tag/>批量录价</Command>}
@@ -151,8 +152,8 @@ function Operations({manager:m,canMaintain,manage,rows,kind}:Props){
       <Command onClick={m.test}><Box/>装配试装</Command>
       <Command onClick={()=>showAudit(true)}><FolderSearch/>模型查重</Command>
       <Command onClick={()=>m.edit("history")}><History/>变更记录</Command>
-      <Command onClick={e=>m.openDirectory(e.currentTarget,{tab:"category",scope:kind})}><FolderCog/>分类管理</Command>
-      <Command onClick={e=>m.openDirectory(e.currentTarget)}><Settings2/>目录管理</Command>
+      {!supplies&&<><Command onClick={e=>m.openDirectory(e.currentTarget,{tab:"category",scope:kind})}><FolderCog/>分类管理</Command>
+      <Command onClick={e=>m.openDirectory(e.currentTarget)}><Settings2/>目录管理</Command></>}
     </>}
   </Menu>
     {manage&&audit&&<ModelAudit close={()=>showAudit(false)}/>}
@@ -161,9 +162,9 @@ function Operations({manager:m,canMaintain,manage,rows,kind}:Props){
 export function Filters(props:Props){
   const {manager:m,manage,hidden,query:q,update,arrange,layout,rows,list,reset}=props;
   const chips=(["rate","formula","face","firstCategory","mesh"] as const).filter(k=>q[k]&&(!hidden||k==="firstCategory"||k==="mesh"));
-  const captions={rate:costLabel(props.kind),formula:"成本公式",face:"面价",firstCategory:"一级分类",mesh:"模型状态"};
+  const captions={rate:props.supplies?"单价":costLabel(props.kind),formula:"成本公式",face:"面价",firstCategory:props.supplies?"产品分类":"一级分类",mesh:"模型状态"};
   const filtered=m.filter||q.category||q.text||chips.length||q.config||q.progress.length||q.assembly;
-  const category=q.category===":reference"?"参考模型":q.category===":pending"?"附件分类":q.category;
+  const category=q.category===":reference"?"参考模型":q.category===":pending"?(props.supplies?"产品待分类":"附件分类"):q.category;
   const label=layout.collapsed?"展开分类":"收起分类";
   return <>
     <div className="md-bar pc-actions">

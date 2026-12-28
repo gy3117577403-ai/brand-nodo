@@ -2,28 +2,45 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   boundCost, computeCostStep, evaluateCost, faceReferences, readDimension,
-  modelPriceRows, specificationRows, validDimension, validSale,
+  modelPriceRows, specificationCategory, specificationLabel, specificationRows, validDimension, validSale,
 } from "../arc-segmented-control/src/material-cost.ts";
 
-test("规格面价隐藏控制箱前缀，保留原档案和其他柜型", () => {
-  const glass = { specification: "控制箱 · 玻璃门宽380 玻璃门高300 mm · SECC", salesPrice: "97.8851" };
-  const shelf = { specification: "JP · JP791164 · SECC" };
+test("自制件规格隐藏柜型，保留完整型号、尺寸、材质及原档案", () => {
+  const glass = { kind: "accessory", specification: "控制箱 · 玻璃门宽380 玻璃门高300 mm · SECC", salesPrice: "97.8851" };
+  const shelf = { kind: "accessory", specification: "JP · JP791164 · SECC" };
   const [first, second] = modelPriceRows([glass, shelf]);
   assert.equal(first.spec, "宽380 高300 mm · SECC");
-  assert.equal(modelPriceRows([{specification:"控制柜 · 玻璃门宽600 玻璃门高1800 mm · SECC"}])[0].spec,
-    "控制柜 · 宽600 高1800 mm · SECC");
+  assert.equal(modelPriceRows([{...glass, specification:"控制柜 · 玻璃门宽600 玻璃门高1800 mm · SECC"}])[0].spec,
+    "宽600 高1800 mm · SECC");
   assert.equal(first.sale, glass.salesPrice);
   assert.equal(first.p.specification, "控制箱 · 玻璃门宽380 玻璃门高300 mm · SECC");
-  assert.equal(second.spec, shelf.specification);
+  assert.equal(second.spec, "JP791164 · SECC");
 });
 
-test("防雨顶按附件分类省略匹配的柜型前缀，保留其他物料及原规格", () => {
+test("自制件和采购件共用规格显示规则，保留原始规格", () => {
   const ae = { kind: "accessory", name: "防雨顶", purpose: "控制箱附件", specification: "AE · 宽600 深350 mm · SECC" };
   const jp = { ...ae, purpose: "控制柜附件", specification: "JP/JS · 宽600 深600 mm · SECC" };
-  const rows = modelPriceRows([ae, jp, { ...ae, name: "内门" }, { ...jp, purpose: "控制箱附件" }]);
-  assert.deepEqual(rows.map(r => r.spec), ["宽600 深350 mm · SECC", "宽600 深600 mm · SECC", ae.specification, jp.specification]);
+  const rows = modelPriceRows([ae, jp, { ...ae, name: "内门" }, { ...jp, kind: "auxiliary" }]);
+  assert.deepEqual(rows.map(r => r.spec), ["宽600 深350 mm · SECC", "宽600 深600 mm · SECC", "宽600 深350 mm · SECC", "宽600 深600 mm · SECC"]);
   assert.equal(modelPriceRows([{ ...jp, specification: "JP / JS 超宽" }])[0].spec, "超宽");
   assert.equal(rows[0].p.specification, "AE · 宽600 深350 mm · SECC");
+});
+
+test("采购件规格隐藏控制箱、控制柜用途及分类副标题，不改变型号和辅材", () => {
+  const p = {kind:"auxiliary", specification:"控制箱用", firstCategory:"控制箱附件"};
+  assert.equal(specificationLabel(p), "标准规格");
+  assert.equal(specificationCategory(p), "");
+  assert.equal(specificationCategory({...p,firstCategory:"锁具"}), "锁具");
+  assert.equal(specificationLabel({...p,specification:"JA/JE · FU-9803A · 控制柜用 · 7035色"}), "FU-9803A · 7035色");
+  assert.equal(specificationLabel({...p,supplySource:true}), p.specification);
+});
+
+test("安装板、底座、托盘仅移除独立柜型，纯柜型规格回退到编码", () => {
+  const specs = ["JP/JS · 宽600 高1800 mm · SECC", "JK · 宽150 高150 mm · SECC", "JP/JS · 宽600 底座高100 深400 mm · SECC",
+    "JP · JP760240 · SECC", "JM", "JP760240", "A3 · 304 不锈钢", "AE · 高度减25 mm"];
+  const rows = modelPriceRows(specs.map(specification => ({ kind: "accessory", code: "JN-XL-06-000", specification })));
+  assert.deepEqual(rows.map(r => r.spec), ["宽600 高1800 mm · SECC", "宽150 高150 mm · SECC", "宽600 底座高100 深400 mm · SECC",
+    "JP760240 · SECC", "JN-XL-06-000", "JP760240", "A3 · 304 不锈钢", "高度减25 mm"]);
 });
 
 function fixture() {

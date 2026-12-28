@@ -5,7 +5,7 @@ import Button from "./arc/button/button";
 import { sortDataTableRows, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { useCabinetScope } from "./material-zone-controls";
 import { useMaterials } from "./material-management";
-import { modelPriceRows, specificationLabel } from "./material-cost";
+import { modelPriceRows, specificationCategory, specificationLabel } from "./material-cost";
 import { priceLabels, type ModelKind, type MaterialCatalog, type PriceRecord, type FacePrice } from "./price-library-api";
 import type { CatalogProps } from "./price-catalog";
 import { Preview } from "./mount-directory-parts";
@@ -27,12 +27,12 @@ type Trial={id?:string;mode:"cost"|"faces";origin:HTMLButtonElement};
 type FaceEdit={price?:FacePrice;seed?:{material:string;dims:Record<string,number>}};
 export function MaterialCatalogView(props:Props) {
   const {data,kind}=props;
-  if(data.busy)return <div className="price-empty" role="status">正在读取{priceLabels[kind]}…</div>;
+  if(data.busy)return <div className="price-empty" role="status">正在读取{props.supplies?"辅材库":priceLabels[kind]}…</div>;
   if(data.error||!data.materialCatalog)return <div className="price-empty" role="alert">
     {data.error||"暂时无法读取物料目录"}<Button size="sm" variant="secondary" onClick={data.reload}>重新读取</Button>
   </div>;
   const info=data.materialCatalog;
-  const section=kind+(props.supplies?".supplies":"");
+  const section=props.supplies?"supplies":kind;
   const storage=info.preferenceKey?"nodo.price.list.1."+info.preferenceKey+"."+section:"";
   return <Catalog key={storage||section} {...props} info={info} storage={storage}/>;
 }
@@ -72,8 +72,9 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   const firstCategories=useMemo(()=>[...new Set(catalog.map(row=>row.firstCategory))].sort(orderByCode.compare),[catalog]);
   const categories=useMemo(()=>{
     const actual=catalog.map(row=>categoryOf(row.p)).filter(Boolean);
+    if(supplies)return [...new Set(actual)].sort(orderByCode.compare);
     const folders=info.categories.filter(c=>c.scope==="both"||c.scope===kind)
-      .filter(c=>supplies||!supplyFolders[kind].has(c.name));
+      .filter(c=>!supplyFolders[kind].has(c.name));
     return [...new Set([...folders.map(c=>c.name),...actual])];
   },[catalog,info,kind,supplies]);
   const words=normalize(query.text).split(/\s+/).filter(Boolean);
@@ -231,7 +232,8 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     if(price&&!priceVisible)edit("");
   },[price,priceVisible]);
 
-  const controls={manager,specificationKey,info,manage,hidden,kind,rows,query,update,layout,arrange,reset,categories,firstCategories,
+  const libraryName=supplies?"辅材库":priceLabels[kind];
+  const controls={supplies,manager,specificationKey,info,manage,hidden,kind,rows,query,update,layout,arrange,reset,categories,firstCategories,
     tryCost:library?.rules.length&&library.materials.length?(origin:HTMLButtonElement)=>setTrial({mode:"cost",origin}):undefined,
     order:sort?"":byCode?"code":"priced",orderBy:(code:boolean)=>{resetTop();sortBy(undefined);setByCode(code);resetSort(n=>n+1);},
     canMaintain:!!data.canMaintain&&!hidden&&actionRows.some(editable),list,showList:(on:boolean)=>{resetTop();edit("");showList(on);}};
@@ -239,10 +241,10 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     <><Identity {...common(row)} code={!layout.hidden.includes("code")}
       selected={manager.batch?picked.includes(row.id):last===row.id}/>{layout.hidden.includes("spec")&&specPicker(row)}</>}];
   if(!layout.hidden.includes("spec"))columns.push({key:"spec",label:"规格 / 材质",render:(_,r)=>specPicker(r)??
-    <span className="pc-spec" title={[r.spec,r.p.material,r.p.firstCategory].filter(Boolean).join(" · ")}>
-      {r.spec.replace(/(\d) × (?=\d)/g,"$1×")||r.p.material||"—"}{r.p.firstCategory&&<small>{r.firstCategory}</small>}
+    <span className="pc-spec" title={[r.spec,r.p.material,specificationCategory(r.p)].filter(Boolean).join(" · ")}>
+      {r.spec.replace(/(\d) × (?=\d)/g,"$1×")||r.p.material||"—"}{specificationCategory(r.p)&&<small>{r.firstCategory}</small>}
     </span>});
-  if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:costLabel(kind),numeric:true,render:(_,r)=>
+  if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:supplies?"单价":costLabel(kind),numeric:true,render:(_,r)=>
     <><small className="pc-money-caption">{costLabel(kind)}</small>{rate(r,"cost")}</>});
   if(!hidden&&!layout.hidden.includes("face"))columns.push({key:"face",label:"面价",numeric:true,render:(_,r)=>
     <><small className="pc-money-caption">面价</small>{rate(r,"faces")}</>});
@@ -266,7 +268,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     {key:"config",label:"配置属性",render:(_,r)=><Rule {...common(r)}/>},
     {key:"actions",label:"操作",sortable:false,render:(_,r)=><Actions {...common(r)}/>});
 
-  return <section className="price-catalog pc-library" aria-label={priceLabels[kind]}>
+  return <section className="price-catalog pc-library" aria-label={libraryName}>
     {toolbarHost&&createPortal(<CatalogTools {...controls}/>,toolbarHost)}
     <Filters {...controls}/>
     {manager.tools(actionRows)}
@@ -278,13 +280,13 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
           {!!data.items.length&&<Button size="sm" variant="secondary" onClick={reset}>清空筛选</Button>}
         </div>:list?
           <PriceTable key={columns.map(c=>c.key).join()+sortReset} rows={entries} columns={columns} layout={layout} arrange={arrange} pin={trial?.id||price}
-            caption={priceLabels[kind]+"物料清单"} sort={sort} onSort={value=>{resetTop();sortBy(value);}}
+            caption={libraryName+"物料清单"} sort={sort} onSort={value=>{resetTop();sortBy(value);}}
             top={memory.current.scope===scope?memory.current.top:0} onScroll={top=>{memory.current.top=top;}}
             onOpen={(id,trigger)=>{
               const p=rows.find(v=>v.id===id);
               if(p)manager.batch&&actionRows.includes(p)?manager.toggle(id):open(p,trigger);
             }}/>:
-          <div className="pc-scroll" ref={grid}><div className="price-grid" aria-label={priceLabels[kind]}>
+          <div className="pc-scroll" ref={grid}><div className="price-grid" aria-label={libraryName}>
             {ordered.map(r=><GridCard key={r.id} specPicker={specPicker(r)} {...common(r)} trial={trialText(r.p)} evidence={badge(r)}
               rate={rate(r,"cost")} face={rate(r,"faces")}/>)}
           </div></div>}

@@ -10,7 +10,7 @@ import { costLabel, listProgress, targetName, type Entry } from "./price-list-da
 import { Command, type Manager } from "./price-list-filters";
 import type { MaterialCatalog, PriceRecord } from "./price-library-api";
 import { titleOf } from "./standard-config";
-import { specificationLabel } from "./material-cost";
+import { specificationCategory, specificationLabel } from "./material-cost";
 import { MaterialProgress } from "./material-zone-controls";
 import { MaterialTags } from "./material-management";
 
@@ -102,8 +102,8 @@ export function Actions({row,manager:m,manage,open,preview,info}:RowProps&Detail
         <Command onClick={()=>m.review(p.id)}><BookOpenCheck/>查看装配</Command>
         <Command onClick={()=>m.edit("scope",p)}><Settings2/>适用柜型</Command>
         {p.selectable!==false&&<Command onClick={()=>m.edit("standards",p)}><Settings2/>配置规则</Command>}
-        <Command onClick={()=>m.edit("category",p)}><Folder/>修改分类</Command>
-        <Command onClick={()=>m.edit("move",p)}><MoveRight/>{p.kind==="accessory"?"移至采购件库":"移至自制件库"}</Command>
+        {!p.supplySource&&<><Command onClick={()=>m.edit("category",p)}><Folder/>修改分类</Command>
+        <Command onClick={()=>m.edit("move",p)}><MoveRight/>{p.kind==="accessory"?"移至采购件库":"移至自制件库"}</Command></>}
         <Command onClick={()=>m.edit("history",p)}><History/>变更记录</Command>
       </>}
       <MaterialProgress item={p} info={info} status={listProgress(row,info,m.filter)} full/>
@@ -121,7 +121,7 @@ export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,
       {row.review&&<span className="pc-review" title={row.review}>{row.review.split(" · ")[0]}</span>}
       {p.meshUrl&&<span className="price-3d-mark"><Box size={13}/>3D</span>}
     </div>}>
-    {p.firstCategory&&<small className="pc-level">{p.firstCategory}</small>}
+    {specificationCategory(p)&&<small className="pc-level">{p.firstCategory}</small>}
     {specPicker}
     {(rate||face)&&<div className="pc-card-prices">
       <div><small>{costLabel(p.kind)}</small>{rate}</div>

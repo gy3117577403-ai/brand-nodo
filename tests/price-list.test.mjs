@@ -15,6 +15,19 @@ const { catalogProductSeries, experienceSeries } =
   await import("../arc-segmented-control/src/price-experience-series.ts");
 hook.deregister();
 
+test("辅材两种来源共用产品分类，独立于普通自制件和采购件的附件分类", () => {
+  for (const kind of ["accessory","auxiliary"]) {
+    const part = {kind, firstCategory:"铰链", purpose:"连接与固定"};
+    const supply = {...part,supplySource:"配套件"};
+    assert(inGroup(supply,"铰链"));
+    assert(!inGroup(supply,"连接与固定"));
+    assert(inGroup({...supply,firstCategory:null},":pending"));
+    assert(inGroup({...supply,selectable:false},":reference"));
+    assert(inGroup(part,"连接与固定"));
+    assert(!inGroup(part,"铰链"));
+  }
+});
+
 test("sheet editing uses material, grade and supply condition, omitting legacy gauges", () => {
   const sheet = {
     category: "冷轧板", code: "", supplyCondition: " 2B ", effectiveFrom: "2026-01-02",

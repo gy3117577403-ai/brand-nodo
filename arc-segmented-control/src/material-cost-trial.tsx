@@ -10,7 +10,7 @@ import { ModelViewer } from "./price-model-viewer";
 import { catalogCover } from "./catalog-preview";
 import { assetUrl, type CostBinding, type CostLibrary, type CostRule, type FacePrice, type PriceRecord } from "./price-library-api";
 import {
-  boundCost, complete, modelPriceRows, evaluateCost, needsMaterial, readDimension, sameDims, selectedRule, specificationRows, validDimension,
+  boundCost, complete, modelPriceRows, evaluateCost, needsMaterial, readDimension, sameDims, selectedRule, specificationLabel, specificationRows, validDimension,
   validSale, type CostResult, type Dimensions,
 } from "./material-cost";
 import "./material-cost-trial.css";
@@ -48,7 +48,7 @@ function Preview({ item }: { item: PriceRecord }) {
       <ModelViewer key={item.meshUrl ?? item.id} item={item} poster={poster} />}
     <dl>
       <div><dt>物料编码</dt><dd>{item.code || "—"}</dd></div>
-      <div><dt>成品规格</dt><dd>{item.specification || "—"}</dd></div>
+      <div><dt>成品规格</dt><dd>{specificationLabel(item) || "—"}</dd></div>
       {item.material && <div><dt>档案材质</dt><dd>{item.material}</dd></div>}
       <div><dt>计价单位</dt><dd>{item.unit || "待核"}</dd></div>
     </dl>

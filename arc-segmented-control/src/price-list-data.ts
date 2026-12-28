@@ -7,7 +7,8 @@ import { cabinetName, cabinetShortName, inZone, progress } from "./material-zone
 import { describeRule, modes, rulesIn } from "./standard-config";
 import type { SortState } from "./arc/sortable-data-table/sortable-data-table";
 
-export const categoryOf = (item:PriceRecord) => item.purpose ?? item.category;
+export const categoryOf = (item:PriceRecord) => item.supplySource
+  ? item.firstCategory?.trim() || "" : item.purpose ?? item.category;
 export const firstCategoryOf = (item:PriceRecord) => item.firstCategory?.trim() || "待分类";
 export const normalize = (s:string) => s.normalize("NFKC").toLowerCase().replace(/[×*]/g,"x").trim();
 export const editable = (p:PriceRecord) => p.editable && !p.priceHidden && p.selectable !== false;

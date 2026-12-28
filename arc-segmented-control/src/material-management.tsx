@@ -1,3 +1,4 @@
+import { specificationLabel } from "./material-cost";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { materialsChanged, notifyMaterialsChanged } from "./material-events";
 import { catalogModelNote } from "./inner-panel-preview";
@@ -217,7 +218,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
               disabled: hasUniversal,
               onSelect: () => setJob({ action: "scope", rows: chosen, preset: {
                 mode: remove ? "remove" : "append", target: quick.code } }) }] : []),
-            ...(!adding ? (["scope", "category", "move"] as const).map(action => ({
+            ...(!adding ? (["scope", "category", "move"] as const).filter(a=>a==="scope"||!chosen.some(p=>p.supplySource)).map(action => ({
               id: action, label: action === "move" ? "移至" + priceLabels[other(kind)] : titles[action],
               onSelect: () => preview(action) })) : []),
           ]} /></div>
@@ -259,7 +260,7 @@ export function MaterialDetail({ data, item: original, done }: { data: Data; ite
   const [definition,define]=useState(false);
   const item = data.items.find(i => i.id === original.id) ?? original;
   return <div className="mat-detail">
-    <span className="mat-category">附件分类　{item.purpose || "未分类"}</span>
+    <span className="mat-category">{item.supplySource?"产品分类":"附件分类"}　{(item.supplySource?item.firstCategory:item.purpose) || "未分类"}</span>
     {item.selectable === false && <span className="mat-category">仅供查看，不能加入选料清单</span>}
     <span>适用柜型</span><MaterialTags item={item} info={data.materialCatalog} full />
     <MaterialProgress item={item} info={data.materialCatalog} full />
@@ -647,7 +648,7 @@ function ManageDialog({ info, job, items, close, done }: {
       : rows.length ? "管理物料" : titles[action]} closeLabel="关闭"
       description={fieldPreview ? undefined : preview ? summary(preview.plan) + (preview.plan.skipped ? " · 跳过 " + preview.plan.skipped + " 项" : "")
         : launch ? undefined
-        : one ? [one.name, one.code, one.specification].filter(Boolean).join(" · ")
+        : one ? [one.name, one.code, specificationLabel(one)].filter(Boolean).join(" · ")
         : rows.length ? priceLabels[rows[0].kind] + " · 已选 " + rows.length + " 项" : undefined}
       {...(launch && (!preview || fieldPreview) ? { "aria-describedby": undefined } : {})}
       onEscapeKeyDown={launch && !preview ? event => {
@@ -680,7 +681,8 @@ function ManageDialog({ info, job, items, close, done }: {
           </details> : <ChangeList changes={preview.plan.changes} info={info} />}
         </> : !launch && <>
           {!!rows.length && <div className="mat-actions" role="group" aria-label="物料操作">
-            {(["scope", ...(one?.selectable ? ["standards" as const] : []), "category", "move", ...(one ? ["history" as const] : [])] as const).map(key =>
+            {(["scope", ...(one?.selectable ? ["standards" as const] : []), "category", "move", ...(one ? ["history" as const] : [])] as const).filter(key =>
+              !rows.some(p=>p.supplySource) || (key!=="category" && key!=="move")).map(key =>
               <Button type="button" key={key} size="sm" variant={key === action ? "primary" : "ghost"} aria-pressed={key === action}
                 disabled={busy} onClick={() => { setError(""); setNotice(""); setAction(key); }}>
                 {key === "move" ? "移至" + priceLabels[destination] : titles[key]}</Button>)}
