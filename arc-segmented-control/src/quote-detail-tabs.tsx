@@ -1,4 +1,4 @@
-import { projectCategories, projectCost, type Category, type MaterialEstimate, type ProjectAudit } from "./quote-project-cost";
+import { liveCost, projectCategories, projectCost, type Category, type MaterialEstimate, type ProjectAudit } from "./quote-project-cost";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { createRoot } from "react-dom/client";
@@ -242,9 +242,9 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
   const totals = projectCategories.map((category, index) => {
     const value = data.totals[index];
     const known = category === "材料成本" ? data.knownMaterials : category === "辅材成本" ? data.knownSupplies
-      : category === "人工成本" ? data.knownLabor : undefined;
+      : category === "人工成本" ? data.knownLabor : category === "喷涂费用" ? data.knownCoating : undefined;
     const trial = category === "材料成本" ? data.materialTrial : category === "辅材成本" ? data.supplyTrial
-      : category === "人工成本" && data.laborTrial;
+      : category === "人工成本" ? data.laborTrial : category === "喷涂费用" && data.coatingTrial;
     const amount = value ?? known;
     return { category, label: amount === undefined ? "—" : materialAmount(amount, trial, value === undefined) };
   });
@@ -290,15 +290,14 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
           const open = expanded === line.id;
           const cell = (name: Category, caption = false) => {
             const value = amounts.get(name);
+            const estimate = liveCost(material, name);
             let label = money(value);
             if (name === "材料成本" && material) {
               label = material.lookup === "checking" ? "核对中…" : material.lookup === "failed" ? "重新查价"
                 : value === undefined ? (onCost ? "查价" : "—")
                 : material.partsOnly ? "自制件小计 " + money(value) : materialAmount(value, material.trial, !material.complete);
-            } else if (name === "辅材成本" && material?.supplies && value !== undefined) {
-              label = materialAmount(value, material.supplies.trial, !material.supplies.complete);
-            } else if (name === "人工成本" && material?.labor && value !== undefined) {
-              label = materialAmount(value, material.labor.trial, false);
+            } else if (estimate && value !== undefined) {
+              label = materialAmount(value, estimate.trial, !estimate.complete);
             } else if (name === "附件成本" && knownParts !== undefined) label = "已知 " + money(knownParts);
             return entry(line, name, label, caption);
           };
@@ -315,6 +314,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
             <div><strong>{line.name} · 单件成本明细</strong>
               {material && <div className="cost-inline">{cell("材料成本", true)}
                 {material.supplies && cell("辅材成本", true)}{material.labor && cell("人工成本", true)}
+                {material.coating && cell("喷涂费用", true)}
               </div>}
               {!material && cost === undefined && <p>{conflict ? "成本单价与保存的总价不一致，请核对原单。" :
                 "本项成本尚未核算完整，以下仅列已知费用。"}</p>}
@@ -352,8 +352,8 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
           <div><span>产品</span><span>单价</span><span>数量</span><span>金额</span></div>
           {data.rows.map(row => {
             const value = row.amounts.get(summary.category);
-            const partial = summary.category === "材料成本" ? row.material && !row.material.complete
-              : summary.category === "辅材成本" && row.material?.supplies && !row.material.supplies.complete;
+            const estimate = liveCost(row.material, summary.category);
+            const partial = estimate && !estimate.complete;
             return <div key={row.line.id}>
               <span>{row.line.name}{partial && value !== undefined && <small>小计</small>}</span>
               <span>{money(value)}</span><span>{row.qty ?? "—"} {row.line.unit}</span>

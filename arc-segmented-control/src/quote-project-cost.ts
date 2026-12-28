@@ -65,8 +65,18 @@ export type MaterialEstimate = {
   subtotal: number | null; complete: boolean; trial: boolean; partIds: string[]; partsOnly?: boolean;
   supplies?: { subtotal: number | null; complete: boolean; trial: boolean };
   labor?: { subtotal: number; trial: boolean; complete: boolean };
+  coating?: { subtotal: number | null; complete: boolean; trial: boolean };
   lookup?: "checking" | "failed";
 };
+export function liveCost(material: MaterialEstimate | undefined, category: Category) {
+  switch (category) {
+    case "材料成本": return material;
+    case "辅材成本": return material?.supplies;
+    case "人工成本": return material?.labor;
+    case "喷涂费用": return material?.coating;
+    default: return undefined;
+  }
+}
 const cents = (value?: number) => Number.isFinite(value) ? Math.round(value! * 100) : undefined;
 const recorded = (value?: number | null) => value != null && Number.isSafeInteger(value) ? value : undefined;
 function sum(items: (number | undefined)[]) {
@@ -138,9 +148,10 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     const breakdown = sum([...amounts.values()]);
     // Live categories are partial ledgers. They cannot supply a complete unit cost.
     if (material) {
-      amounts.set("材料成本", cents(material.subtotal ?? undefined));
-      amounts.set("辅材成本", cents(material.supplies?.subtotal ?? undefined));
-      amounts.set("人工成本", cents(material.labor?.subtotal));
+      for (const category of projectCategories) {
+        const estimate = liveCost(material, category);
+        if (estimate) amounts.set(category, cents(estimate.subtotal ?? undefined));
+      }
     }
     // A standalone self-made part may have an older, all-in cost in the audit.
     const standaloneCost = snapshot?.standalone && !material ? recorded(snapshot.costCents) : undefined;
@@ -171,22 +182,21 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     return amount !== undefined && row.qty ? [amount * row.qty] : [];
   }));
   const totals = projectCategories.map((_, i) => sum(rows.map(row => row.totals[i])));
-  const index = projectCategories.indexOf("材料成本");
-  const materialTrial = rows.some(row => row.material?.trial && row.totals[index] !== undefined);
-  if (rows.some(row => row.material && !row.material.complete)) totals[index] = undefined;
-  const knownMaterials = totals[index] === undefined && rows.some(row => row.material)
-    ? sum(rows.map(row => row.totals[index]).filter(value => value !== undefined)) : undefined;
-  const supplyIndex = projectCategories.indexOf("辅材成本");
-  const supplyTrial = rows.some(row => row.material?.supplies?.trial && row.totals[supplyIndex] !== undefined);
-  if (rows.some(row => row.material?.supplies && !row.material.supplies.complete)) totals[supplyIndex] = undefined;
-  const knownSupplies = totals[supplyIndex] === undefined && rows.some(row => row.material?.supplies)
-    ? sum(rows.map(row => row.totals[supplyIndex]).filter(value => value !== undefined)) : undefined;
-  const laborIndex = projectCategories.indexOf("人工成本");
-  const laborTrial = rows.some(row => row.material?.labor?.trial && row.totals[laborIndex] !== undefined);
-  const knownLabor = totals[laborIndex] === undefined && rows.some(row => row.material?.labor)
-    ? sum(rows.map(row => row.totals[laborIndex]).filter(value => value !== undefined)) : undefined;
+  function liveSummary(category: Category) {
+    const index = projectCategories.indexOf(category);
+    const estimates = rows.map(row => liveCost(row.material, category));
+    const trial = estimates.some((item, i) => item?.trial && rows[i].totals[index] !== undefined);
+    if (estimates.some(item => item && !item.complete)) totals[index] = undefined;
+    const known = totals[index] === undefined && estimates.some(Boolean)
+      ? sum(rows.map(row => row.totals[index]).filter(value => value !== undefined)) : undefined;
+    return { trial, known };
+  }
+  const { trial: materialTrial, known: knownMaterials } = liveSummary("材料成本");
+  const { trial: supplyTrial, known: knownSupplies } = liveSummary("辅材成本");
+  const { trial: laborTrial, known: knownLabor } = liveSummary("人工成本");
+  const { trial: coatingTrial, known: knownCoating } = liveSummary("喷涂费用");
   return { rows, unassigned, revenue, cost, grossCost, quantities, knownAttachments, knownMaterials, materialTrial,
-    knownSupplies, supplyTrial, knownLabor, laborTrial,
+    knownSupplies, supplyTrial, knownLabor, laborTrial, knownCoating, coatingTrial,
     missing: rows.filter(row => row.cost === undefined).length, totals };
 }
 
@@ -218,8 +228,7 @@ export function productCostSections(row: ProductRow) {
     }
     const known = amount === undefined ? sum(details.map(item => item.amountCents)
       .filter(value => value !== undefined)) : undefined;
-    const live = category === "材料成本" ? row.material : category === "辅材成本" ? row.material?.supplies
-      : category === "人工成本" ? row.material?.labor : undefined;
+    const live = liveCost(row.material, category);
     return { category, details, amountCents: amount ?? known,
       partial: known !== undefined || Boolean(live && !live.complete && amount !== undefined),
       trial: live ? live.trial && amount !== undefined : details.some(item => item.trial) };

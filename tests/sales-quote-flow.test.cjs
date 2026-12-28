@@ -305,6 +305,39 @@ test("人工折后单价只乘一次台数，未选择的产品留空，已存�
   assert.deepEqual(projectCost(lines, saved, {}, {}, undefined, estimate), projectCost(lines, saved, {}, {}));
 });
 
+test("柜体喷涂按单台小计乘一次数量，辅材喷塑独立，明确不喷保留零价", () => {
+  const lines = [{ id: "ae", quantity: 3 }, { id: "bare", quantity: 2 }];
+  const sheet = (subtotal, trial) => ({ subtotal: 1000, complete: true, trial: false, partIds: [],
+    supplies: { subtotal: 9.32, complete: true, trial: false },
+    coating: { subtotal, trial, complete: true } });
+  const data = projectCost(lines, [], {}, {}, undefined, { ae: sheet(219.47, true), bare: sheet(0, false) });
+  const sections = data.rows.map(row => productCostSections(row)[3]);
+  assert.deepEqual(sections.map(item => [item.category, item.amountCents, item.trial, item.partial]),
+    [["喷涂费用", 21947, true, false], ["喷涂费用", 0, false, false]]);
+  assert.equal(data.totals[3], 65841);
+  assert.equal(data.totals[1], 4660);
+  assert.equal(data.knownCoating, undefined);
+  assert.equal(data.coatingTrial, true);
+  assert.equal(data.cost, undefined);
+});
+
+test("喷涂缺价只列已知小计，未查价、缺数量不补零，保存的历史费用不被替换", () => {
+  const lines = [{ id: "ae", quantity: 2 }];
+  const sheet = subtotal => ({ ae: { subtotal: null, complete: false, trial: false, partIds: [],
+    coating: { subtotal, complete: false, trial: true } } });
+  const partial = projectCost(lines, [], {}, {}, undefined, sheet(82.46));
+  assert.equal(partial.totals[3], undefined);
+  assert.equal(partial.knownCoating, 16492);
+  assert.equal(productCostSections(partial.rows[0])[3].partial, true);
+  const missing = projectCost(lines, [], {}, {}, undefined, sheet(null));
+  assert.equal(missing.rows[0].amounts.get("喷涂费用"), undefined);
+  assert.equal(missing.knownCoating, undefined);
+  assert.equal(missing.coatingTrial, false);
+  assert.equal(projectCost([{ id: "ae" }], [], {}, {}, undefined, sheet(82.46)).knownCoating, undefined);
+  const saved = [{ lineId: "ae", id: "history", category: "喷涂费用", amount: 51 }];
+  assert.deepEqual(projectCost(lines, saved, {}, {}, undefined, sheet(82.46)), projectCost(lines, saved, {}, {}));
+});
+
 test("辅材按当前锁组每台金额汇总一次，待补不补零，历史成本保留", () => {
   const lines = [{ id: "ae", quantity: 2 }];
   const audit = { ae: { attachments: [{ id: "lock", costCents: 2300 }, { id: "option", costCents: 170 }] } };

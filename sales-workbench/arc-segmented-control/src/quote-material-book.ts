@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MaterialEstimate } from "./quote-project-cost";
 import { previewLabor, previewMaterialCost, type LaborRequest, type LaborResult, type MaterialBreakdown, type MaterialOrigin,
-  type SelectionLine, type SelectionDoc, type Specs } from "./selection-api";
+  type CoatingBreakdown, type SelectionLine, type SelectionDoc, type Specs } from "./selection-api";
 import { materialsChanged } from "./material-events";
 import { isSalesAE } from "./selection-mount-material";
 
@@ -68,7 +68,7 @@ function laborIdentity(line: SelectionLine, fields: Specs, grade: string) {
 function identity(line: SelectionLine, f: Specs, cabinet?: SelectionLine): string {
   return JSON.stringify([line.key, line.revision, f.model, f.frontDoor, f.doorHinge, f.doorLock, f.width, f.height,
     f.depth, f.baseHeight, f.quantity, f.unit, f.material, f.cabinetMaterial, f.mountMaterial, f.thickness,
-    f.sheetStock, f.accessorySource, f.catalogParts, f.salesAssembly, f.extras, line.engineering?.version,
+    f.sheetStock, f.accessorySource, f.catalogParts, f.salesAssembly, f.extras, line.engineering?.version, f.finish,
     cabinet && identity(cabinet, cabinet.fields)]);
 }
 
@@ -76,7 +76,8 @@ export function revisedSelection(line: SelectionLine, fields: Specs) {
   return (line.status === "submitted" || Boolean(line.receipt)) && identity(line, fields) !== identity(line, line.fields);
 }
 
-type Entry = MaterialEstimate & { signature: string };
+type Estimate = MaterialEstimate & { coating?: CoatingBreakdown };
+type Entry = Estimate & { signature: string };
 
 function partsOf(fields: Specs) {
   return [...(fields.catalogParts?.accessory ?? []), ...(fields.catalogParts?.auxiliary ?? []),
@@ -95,6 +96,7 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
   const grades = useRef(new Map<string, string>());
   const refreshVersion = useMaterialRefresh(Boolean(saved));
   const [entries, setEntries] = useState<Record<string, Entry>>({});
+  const previous = useRef<{ saved: SelectionDoc; refreshVersion: number } | null>(null);
   const [labor, setLabor] = useState<Record<string, { signature: string; data?: LaborResult }>>({});
   const rememberLabor = useCallback((line: SelectionLine, fields: Specs, grade: string, data?: LaborResult) => {
     const signature = laborIdentity(line, fields, grade);
@@ -144,7 +146,7 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
           weightKg: weighed.length ? weighed.reduce((kg, row) => kg + row.weight!, 0) : undefined,
           partialWeight: !!data.partsOnly || rows.length !== weighed.length,
           signature, subtotal: data.subtotal, complete: data.complete, trial: data.trial, partsOnly: data.partsOnly,
-          supplies: data.supplies,
+          supplies: data.supplies, coating: data.coating,
           partIds: Array.from(new Set([...data.parts, ...(data.supplies?.rows ?? []), ...(fields.salesAssembly?.standard ?? [])]
             .flatMap(row => row.id ? [row.id] : []))),
         };
@@ -154,11 +156,29 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
   }, []);
 
   useEffect(() => {
+    const prior = previous.current;
+    previous.current = saved ? { saved, refreshVersion } : null;
     if (!saved) return;
     const controller = new AbortController();
-    const lines = saved.lines.filter(line => materialProduct(line.fields) && line.status !== "draft");
     const parents = new Map(saved.lines.map(line => [line.key, line]));
     const parentOf = (line: SelectionLine) => parents.get(line.fields.accessorySource ?? "");
+    // On a plate-only save, keep verified rows on screen and resume any unfinished lookups.
+    // A catalogue refresh, a new selection or re-entering pricing still rechecks every product.
+    const plateOnly = prior && prior.refreshVersion === refreshVersion &&
+      saved.lines.length === prior.saved.lines.length && saved.lines.every((line, index) => {
+        const old = prior.saved.lines[index];
+        return line === old || (line.key === old.key && line.fields === old.fields &&
+          line.revision === old.revision && line.coatingSetting !== old.coatingSetting);
+      });
+    const refreshPlates: SelectionLine[] = [];
+    const lines = saved.lines.filter(line => {
+      if (!materialProduct(line.fields) || line.status === "draft") return false;
+      const entry = entries[line.key];
+      if (!plateOnly || !entry || entry.lookup || entry.partsOnly ||
+          entry.signature !== identity(line, line.fields, parentOf(line))) return true;
+      if ((entry.coating?.version ?? 0) !== (line.coatingSetting?.version ?? 0)) refreshPlates.push(line);
+      return false;
+    });
     const checks = Object.fromEntries(lines.map(line => [line.key,
       unverified(identity(line, line.fields, parentOf(line)), line.fields, "checking")]));
     if (lines.length) setEntries(old => ({ ...old, ...checks }));
@@ -179,6 +199,10 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
     }
     // Show the parts first, then load cabinet weights one at a time.
     async function refresh() {
+      for (const line of refreshPlates) {
+        if (controller.signal.aborted) return;
+        await check(line, false);
+      }
       const cabinets = new Map<SelectionLine, MaterialBreakdown>();
       for (const line of lines) {
         if (controller.signal.aborted) return;
@@ -196,7 +220,7 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
   }, [quote, saved, remember, refreshVersion]);
 
   function projection(lines: SelectionLine[]) {
-    const results: Record<string, MaterialEstimate> = {};
+    const results: Record<string, Estimate> = {};
     for (const line of lines) {
       const f = line.fields;
       if (!materialProduct(f)) continue;
@@ -211,6 +235,9 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
         partIds: [...(f.catalogParts?.accessory ?? []),
           ...(f.salesAssembly?.standard ?? []).filter(row => row.kind === "accessory")].map(row => row.id),
       };
+      // A saved installation-plate override does not revise the product or invalidate its other ledgers.
+      if (current?.coating && current.coating.version !== (line.coatingSetting?.version ?? 0))
+        results[line.key] = { ...results[line.key], coating: undefined };
       const laborEntry = labor[line.key];
       if (line.laborSetting && laborEntry?.data &&
           laborEntry.signature === laborIdentity(line, f, grades.current.get(line.key) ?? "SUS304")) {

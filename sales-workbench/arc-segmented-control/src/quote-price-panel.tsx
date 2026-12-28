@@ -8,6 +8,7 @@ import { type Category, type RecordedCost, type productCostSections } from "./qu
 import { selectedSeries } from "./product-series";
 import { Breakdown, materialGroups, money, useMaterialPreview, type MaterialProps } from "./quote-material-cost";
 import { SupplyDetails, supplyGroups } from "./quote-supply-cost";
+import { CoatingDetails, type CoatingControl } from "./quote-coating-cost";
 import { LaborDetails, type LaborProps, useSavedLabor } from "./quote-labor-cost";
 import { isSalesAE } from "./selection-mount-material";
 import "./quote-price-panel.css";
@@ -15,12 +16,14 @@ import "./quote-price-panel.css";
 type Props = MaterialProps & LaborProps & {
   sections: ReturnType<typeof productCostSections>;
   target: CostInspection;
+  coating?: CoatingControl;
   onClose: () => void;
   unit: string;
 };
 const material = "材料成本";
 const supply = "辅材成本";
 const labor = "人工成本";
+const coating = "喷涂费用";
 const amount = (cents?: number) => cents === undefined ? "" : money(cents / 100);
 
 function RecordedDetails({ entries }: { entries: RecordedCost[] }) {
@@ -50,8 +53,10 @@ export function QuotePricePanel(props: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const previous = useRef(category);
   const selected = sections.find(row => row.category === category);
+  const saving = savingLabor || props.coating?.saving;
   // Resolve only the requested ledger. In particular the assembly list does not need CAD unfolding.
   const mode = !open || !preview ? undefined : category === material ? "materials"
+    : category === coating && isSalesAE(fields) && !selected?.details.length ? "coating"
     : category === supply && fields.kind === "cabinet" ? "supplies" : undefined;
   const { result, options, status } = useMaterialPreview(props, mode);
   const liveLabor = category === labor && preview && isSalesAE(fields) && !line.receipt && line.status !== "submitted"
@@ -87,11 +92,11 @@ export function QuotePricePanel(props: Props) {
   }, [category]);
 
   const empty = <p className="price-group-empty" role="status">暂无{category}核算明细</p>;
-  return <Dialog open={open} onOpenChange={next => { if (!savingLabor) setOpen(next); }}>
+  return <Dialog open={open} onOpenChange={next => { if (!saving) setOpen(next); }}>
     <DialogContent title={title} description={description} closeLabel={"关闭" + title}
       className={"arc-workbench-theme sel-dialog " + (liveLabor ? "labor-dialog"
         : category === supply && preview ? "mat-dialog supply-dialog"
-        : category === material && preview ? "mat-dialog" : "price-dialog")}
+        : (category === material && preview) || mode === "coating" ? "mat-dialog" : "price-dialog")}
       onCloseAutoFocus={event => {
         event.preventDefault();
         if (target.trigger.isConnected) target.trigger.focus({ preventScroll: true });
@@ -99,7 +104,7 @@ export function QuotePricePanel(props: Props) {
       }}>
       <div ref={panel} className={selected ? "price-nav" : "price-panel"}>
         {selected ? <>
-          <Button variant="ghost" size="sm" type="button" disabled={savingLabor} aria-label="返回价格总览"
+          <Button variant="ghost" size="sm" type="button" disabled={saving} aria-label="返回价格总览"
             onClick={() => { setGroup(""); setCategory(undefined); }}><ChevronLeft size={16} aria-hidden />成本分类</Button>
           {choices.length > 1 && <Select label={category + "分组"} hideLabel value={activeGroup ?? "all"}
             options={[{ value: "all", label: "全部分组" }, ...choices.map(item => ({ label: item.name, value: item.name }))]}
@@ -119,7 +124,9 @@ export function QuotePricePanel(props: Props) {
       {selected && (liveLabor ? <LaborDetails key={JSON.stringify([line.key, line.revision, fields, grade])}
         context={laborContext} saved={savedLabor} saving={savingLabor}
         setSaving={setSavingLabor} close={() => setOpen(false)} />
-      : mode ? !result ? <>{options}{status}</> : !choices.length ? empty : supplies
+      : mode ? !result ? <>{options}{status}</> : mode === "coating"
+        ? result.coating ? <CoatingDetails result={result.coating} control={props.coating} /> : empty
+        : !choices.length ? empty : supplies
         ? <SupplyDetails result={supplies} groups={groups} group={activeGroup} unit={unit} />
         : <>
           <div className="mat-summary">

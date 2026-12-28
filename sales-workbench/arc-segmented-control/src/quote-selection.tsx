@@ -36,6 +36,7 @@ import { bidDeadlineWarning } from "./sales-warning-rules";
 import { useMaterialBook, useMaterialRefresh, materialProduct, materialSummary } from "./quote-material-book";
 import { projectCost, productCostSections, margin, quoteWeight } from "./quote-project-cost";
 import { QuotePricePanel } from "./quote-price-panel";
+import { PlateCoating, type CoatingControl } from "./quote-coating-cost";
 import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
@@ -69,6 +70,7 @@ import {
   submitQuoteReview,
   saveSelection,
   saveQuotePricing,
+  setCoating,
   selectionFileUrl,
   supplement,
   type CalculationResult,
@@ -439,6 +441,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const materialBook = useMaterialBook(id,
     checkingData && !approved && !doc?.review && !doc?.hasOfficialVersion && !readOnly ? doc ?? undefined : undefined);
   const [costTarget, setCostTarget] = useState<CostInspection>();
+  const [coatingSave, setCoatingSave] = useState<{ key: string; issue?: string }>();
   const costDialogOpen = Boolean(costTarget);
   const [legacyCalculation, setLegacyCalculation] = useState(() => approved ? null : recentCalculation<CalculationResult>("nodo.quote.calculation." + id));
   const [calculation, setCalculation] = useState(() => approved ? null : recentCalculation<SalesPriceResult>(salesCalculationKey(id)));
@@ -855,6 +858,32 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       costUnit: previous?.costUnit, costTotal: previous?.costTotal };
   }) ?? quoteResult?.lines;
   const pricingReadOnly = aeOnly || readOnly || awaitingReview || Boolean(approved);
+  const coating: CoatingControl | undefined = checkingData && materialView && !costResult && !pricingReadOnly &&
+    !locked && !line.receipt && isSalesAE(f) && !!f.model && (!login || login.id === doc.ownerId) ? {
+    mode: line.coatingSetting?.mode ?? "off", finish: f.finish, disabled: busy || calculating,
+    saving: coatingSave?.key === line.key && !coatingSave.issue,
+    issue: coatingSave?.key === line.key ? coatingSave.issue : undefined,
+    async change(mode) {
+      if (busy || calculating || mode === (line.coatingSetting?.mode ?? "off")) return;
+      setCoatingSave({ key: line.key });
+      setBusy(true);
+      try {
+        const { setting } = await setCoating(id, line.key, {
+          revision: line.revision, version: line.coatingSetting?.version ?? 0, mode,
+          fields: buffer || migrated.has(line.key) ? f : undefined,
+        });
+        if (!alive.current) return;
+        const next = { ...doc, lines: doc.lines.map(item => item.key === line.key ? { ...item, coatingSetting: setting } : item) };
+        setDoc(next);
+        onChanged(next, true);
+        setCoatingSave(undefined);
+      } catch (err) {
+        if (alive.current) setCoatingSave({ key: line.key, issue: explain(err) });
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+    },
+  } : undefined;
   const savedProductFreight = (approved ?? settings)?.productFreightCents ?? {};
   const allocatedFreight = Object.values(savedProductFreight).reduce((sum, cents) => sum + cents, 0);
   const freightCents = approved ? approved.freightCents ?? allocatedFreight
@@ -2001,11 +2030,12 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                   <div><dt>自制件重量</dt><dd>{quoteWeight(displayLines, materialView)}</dd></div>
                 </dl>
               </div>
-              {(includedLines.length > 1 || review) && <div className="quote-check-product">
+              {(includedLines.length > 1 || review || coating) && <div className="quote-check-product">
                 {includedLines.length > 1 && <Select label="当前产品" value={line.key} disabled={busy || calculating}
                   onValueChange={choose} options={includedLines.map(item => ({
                     value: item.key, label: item.number + " · " + item.name,
                   }))} />}
+                {coating && <PlateCoating control={coating} plate={materialView?.[line.key]?.coating?.rows.find(row => row.key === "mount")} />}
                 {review ? <>
                   <fieldset disabled={busy || locked}>
                     <Input label="拟报价单价（元）" type="number" inputMode="decimal" min={0}
@@ -2397,7 +2427,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     </section>
     {priceRow && costTarget && !pricingReadOnly &&
       <QuotePricePanel key={line.key + ":" + line.revision} quote={id} line={line} fields={f}
-        sections={productCostSections(priceRow)}
+        sections={productCostSections(priceRow)} coating={coating}
         preview={Boolean(materialView && !costResult && (priceRow.material || materialProduct(f)))}
         target={costTarget} unit={priceRow.line.unit || f.unit || line.unit}
         draft={Boolean(buffer || migrated.has(line.key))} grades={materialBook.grades}

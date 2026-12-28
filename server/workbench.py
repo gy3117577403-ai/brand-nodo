@@ -65,6 +65,7 @@ import quote_bom
 import material_standards
 import quick_quote
 import sales_assembly
+import sales_coating
 import sales_material
 import sales_door_lock
 import sales_lock_prices
@@ -2255,6 +2256,36 @@ def labor_cost(db, qid, lid, data, *, cad_root, save=False):
     previous = f"{saved['method']} × {saved['discount']}" if saved else ""
     quote_ledger.log(db, qid, f"调整人工成本 · {line['name']}", previous, f"{method} × {discount}")
     return dict(setting=setting, result=result)
+
+
+def save_coating_setting(db, qid, lid, data):
+    """Only persist the mounting plate choice, never a rate, estimate or quote selection."""
+    need(not db.principal or db.principal.role in ("admin", "sales"), "当前岗位不能调整安装板喷涂。", 403)
+    need(data.keys() <= {"revision", "version", "mode", "fields"}, "请核对安装板喷涂参数。")
+    doc, line, fields = cost_preview_target(db, qid, lid, data, "安装板喷涂")
+    need(db.owner == doc["ownerId"], "只能修改本人负责的报价。", 403)
+    need(line["status"] != "submitted" and not line.get("receipt"), "已交核算的产品沿用原喷涂设置。", 409)
+    need(sales_ae(fields), "请选择 AE 柜体后再调整安装板喷涂。")
+    prior = line["fields"]
+    need(sales_ae(prior) or not (prior.get("series") or prior.get("model")),
+         "产品系列已变更，请先保存 AE 选型。", 409)
+    mode = data.get("mode")
+    choices = sales_coating.MOUNT_CHOICES
+    need(isinstance(mode, str) and mode in choices, "请选择安装板喷涂方式。")
+    saved = line.get("coatingSetting", {"mode": "off", "version": 0})
+    version = data.get("version")
+    conflict = "安装板喷涂设置已更新，请刷新后核对。"
+    need(type(version) is int and version == saved["version"], conflict, 409)
+    if saved["mode"] == mode:
+        return dict(setting=saved)
+    setting = dict(mode=mode, version=version + 1)
+    changed = db.execute(
+        """UPDATE lines SET seed=json_set(seed,'$.coatingSetting',json(?))
+           WHERE quote_id=? AND id=? AND revision=? AND COALESCE(json_extract(seed,'$.coatingSetting.version'),0)=?""",
+        (encoded(setting), qid, lid, line["revision"], version))
+    need(changed.rowcount == 1, conflict, 409)
+    quote_ledger.log(db, qid, f"调整安装板喷涂 · {line['name']}", choices[saved["mode"]], choices[mode])
+    return dict(setting=setting)
 
 
 def preview_material_cost(db, qid, lid, data, *, cad_root):
@@ -4889,11 +4920,12 @@ class Handler(BaseHTTPRequestHandler):
                         material_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "material-preview" and self.command == "POST"
                         labor_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "labor-preview" and self.command == "POST"
                         labor_setting = len(rest) == 4 and rest[1] == "lines" and rest[3] == "labor-setting" and self.command == "PUT"
+                        coating_setting = len(rest) == 4 and rest[1] == "lines" and rest[3] == "coating-setting" and self.command == "PUT"
                         if sales_pricing or remark_preview or bom_preview or assembly_preview or material_preview or labor_preview:
                             db.execute("BEGIN")
                         elif not calculating:
                             db.execute("BEGIN IMMEDIATE")
-                            if not labor_setting and len(rest) >= 2 and self.role == "sales" and rest[1] in {
+                            if not (labor_setting or coating_setting) and len(rest) >= 2 and self.role == "sales" and rest[1] in {
                                 "quote-generated", "revision-quote-sheet", "confirm-calculation", "pricing",
                                 "quote-output", "products", "lines", "bid-tracking"
                             }:
@@ -4903,6 +4935,8 @@ class Handler(BaseHTTPRequestHandler):
                         elif sales_pricing:
                             # Pricing results already contain the sales totals, without selection fields.
                             return self.reply(200, encoded(calculate_sales_price(db, uid(rest[0]), data)).encode())
+                        elif coating_setting:
+                            result = save_coating_setting(db, uid(rest[0]), uid(rest[2]), data)
                         elif material_preview or labor_preview or labor_setting:
                             root = engineering_drawings.legacy_root(getattr(self.server, "cad_exchange", None),
                                                                    getattr(self.server, "cad_drawing_root", None))
