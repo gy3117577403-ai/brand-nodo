@@ -7,7 +7,8 @@ import { cabinetName, cabinetShortName, inZone, progress } from "./material-zone
 import { describeRule, modes, rulesIn } from "./standard-config";
 import type { SortState } from "./arc/sortable-data-table/sortable-data-table";
 
-export const categoryOf = (item:PriceRecord) => item.purpose ?? item.category;
+export const categoryOf = (item:PriceRecord) => item.supplySource
+  ? item.firstCategory?.trim() || "" : item.purpose ?? item.category;
 export const firstCategoryOf = (item:PriceRecord) => item.firstCategory?.trim() || "待分类";
 export const normalize = (s:string) => s.normalize("NFKC").toLowerCase().replace(/[×*]/g,"x").trim();
 export const editable = (p:PriceRecord) => p.editable && !p.priceHidden && p.selectable !== false;
@@ -102,9 +103,15 @@ function materialKey(p:PriceRecord){
   return normalize(label||"").replace(/\s+/g,"").replace(/^(304|316)不锈钢$/,"sus$1");
 }
 
+// JP side panels share a drawing across materials. The selected SKU still owns its prices.
+const jpPanelDrawing="JN-ATT-001";
+export const jpPanelFamily="family:"+jpPanelDrawing;
+
 // Resolve once before filtering. An unmarked drawing can share a sole material,
 // but a search must never assign it to one of several distinct materials.
 export function specificationKeys(items:PriceRecord[]){
+  const drawing=items.find(p=>p.code===jpPanelDrawing&&p.kind==="accessory"&&!p.supplySource&&p.selectable!==false);
+  const panelName=drawing&&specificationName(drawing);
   const materials=new Map<string,Set<string>>();
   const records=items.map(p=>{
     const name=specificationName(p);
@@ -114,11 +121,18 @@ export function specificationKeys(items:PriceRecord[]){
     return {id:p.id,name,material};
   });
   const keys=new Map(records.map(({id,name,material})=>
-    [id,materials.get(name)!.size>1?JSON.stringify([name,material]):name]));
+    [id,name===panelName?jpPanelFamily:materials.get(name)!.size>1?JSON.stringify([name,material]):name]));
   return (p:PriceRecord)=>keys.get(p.id)??p.id;
 }
 
-export const parentDrawing=(p:PriceRecord)=>["JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"].includes(p.code);
+export const parentDrawing=(p:PriceRecord)=>[jpPanelDrawing,"JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"].includes(p.code);
+
+const specOrder=new Intl.Collator("zh-CN",{numeric:true});
+export function orderedSpecifications(items:PriceRecord[],key:string){
+  return [...items].sort((a,b)=>
+    (key===jpPanelFamily?specOrder.compare(materialKey(a),materialKey(b)):0)||
+    specOrder.compare(a.code||"",b.code||""));
+}
 
 export function specificationPrices(items:PriceRecord[],keyOf=specificationKeys(items)){
   const families=specificationGroups(items,keyOf);
@@ -126,7 +140,7 @@ export function specificationPrices(items:PriceRecord[],keyOf=specificationKeys(
     // A parent drawing with no independent sale is a selector entry only.
     const prices=members.filter(p=>!p.priceHidden&&(!parentDrawing(p)||validSale(p.salesPrice)||p.facePrices?.length));
     if(members.length<2||!prices.length)families.delete(key);
-    else families.set(key,prices.sort((a,b)=>(a.code||"").localeCompare(b.code||"","zh-CN",{numeric:true})));
+    else families.set(key,orderedSpecifications(prices,key));
   }
   return families;
 }

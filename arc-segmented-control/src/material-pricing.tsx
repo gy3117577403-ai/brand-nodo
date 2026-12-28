@@ -1,3 +1,4 @@
+import { specificationLabel } from "./material-cost";
 import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, History, Pencil, Plus, X } from "lucide-react";
@@ -193,7 +194,7 @@ export function BulkRates({ items, close, done }: {
         <tbody>{visible.map((i,j)=>{
           const r=rows[i];
           return <tr key={r.id} data-dirty={dirty[i]||undefined}>
-            <td><strong>{r.name}</strong><small>{[r.code,r.specification].filter(Boolean).join(" · ")}</small></td>
+            <td><strong>{r.name}</strong><small>{[r.code,specificationLabel(r)].filter(Boolean).join(" · ")}</small></td>
             <td>{review?rateModes[modes[i]]:<select value={modes[i]} aria-label={"计价方式 "+titleOf(r)}
               onChange={e=>{resetAlert();setModes(modes.map((m,k)=>k===i?e.target.value as Pricing:m));setValues(values.map((v,k)=>k===i?"":v));}}>
               {Object.entries(rateModes).map(([k,v])=><option key={k} value={k}>{v}</option>)}

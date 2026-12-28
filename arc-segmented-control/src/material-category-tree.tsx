@@ -1,3 +1,4 @@
+import { specificationLabel } from "./material-cost";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { ChevronDown, ChevronRight, Pin } from "lucide-react";
@@ -131,7 +132,7 @@ export function CategoryBranch({branch, query, mode, change, selected, onSelect,
   const description = name + " · 自制件 " + counts + " · 采购件 " + (leaves.length - counts);
   function leaf(item: Item) {
     const token = query && query.split(/\s+/).find(w => normalize(item.code).includes(w) && !normalize(item.name).includes(w));
-    const spec = item.specification;
+    const spec = specificationLabel(item);
     const variant = spec && ((repeated.has(item.name) && !["标准规格","通用"].includes(spec)) ||
       (query && query.split(/\s+/).some(w => normalize(spec).includes(w) && !normalize(item.name).includes(w))));
     const paper = item.name.match(/^(A[34]) 资料盒$/)?.[1];
