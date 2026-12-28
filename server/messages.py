@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS message_posts(
     FOREIGN KEY(company,room) REFERENCES message_rooms(company,id)
 );
 CREATE INDEX IF NOT EXISTS msg_history ON message_posts(company,room,seq);
+CREATE TABLE IF NOT EXISTS message_order_context(
+    post INTEGER PRIMARY KEY REFERENCES message_posts(seq),
+    task TEXT NOT NULL, line INTEGER NOT NULL, question TEXT, event TEXT
+);
 CREATE TABLE IF NOT EXISTS message_files(
     company TEXT NOT NULL, id TEXT NOT NULL, post INTEGER NOT NULL REFERENCES message_posts(seq),
     name TEXT NOT NULL, size INTEGER NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL, thumb BLOB,
@@ -140,6 +144,34 @@ def role(person):
     return {"sales":"销售", "admin":"管理员", "engineering":"技术", "costing":"核算"}[person.role]
 
 
+def order_key(ref):
+    # Different shape from a one-to-one conversation's [team, first, second].
+    return encoded(["order", ref])
+
+
+def product(room, context):
+    exact(context, "task line")
+    card = room.get("card") or {}
+    task, line = context.get("task"), context.get("line")
+    need(card.get("orderRoom") and type(line) is int and
+         any(item["task"] == task and item["line"] == line for item in card["lines"]),
+         "该产品不属于当前任务或已转派。", 403)
+    return task, line
+
+
+def scope(rooms, context=None):
+    """Apply the same live product filter before pagination, summaries, search and unread counts."""
+    if context is not None:
+        return (" AND EXISTS (SELECT 1 FROM message_order_context x WHERE x.post=p.seq AND x.task=? AND x.line=?)",
+                product(rooms[0], context))
+    allowed = [[r["id"], item["task"], item["line"]] for r in rooms
+               for item in (r.get("card") or {}).get("lines", [])]
+    return (""" AND NOT EXISTS (SELECT 1 FROM message_order_context x WHERE x.post=p.seq AND NOT EXISTS (
+        SELECT 1 FROM json_each(?) acl WHERE json_extract(acl.value,'$[0]')=p.room
+          AND json_extract(acl.value,'$[1]')=x.task AND json_extract(acl.value,'$[2]')=x.line))""",
+            (encoded(allowed),))
+
+
 class Inbox:
     def __init__(self, db, company, actor):
         self.db, self.company, self.actor = db, company, actor
@@ -153,6 +185,34 @@ class Inbox:
         self.notify = {self.me}
         self.visible = {}
         self.sources = {}
+        self.policies = {}
+
+    def order_card(self, ref):
+        if ref not in self.sources:
+            row = self.db.execute(order_work.SOURCE+" AND o.id=?", (self.company,ref)).fetchone()
+            if not row or row["team"] != self.actor.team:
+                return None
+            case = order_work.Order(self.db, self.company, self.actor, row, self.people)
+            self.sources[ref] = topics.room_card(case, row, self.people, self.policies)
+        return self.sources[ref]
+
+    def orderRoom(self, data):
+        """Opt-in on first discussion. Never merge or promote a private project conversation."""
+        exact(data, "ref")
+        ref = string(data.get("ref"), 100)
+        card = self.order_card(ref)
+        need(card, "此订单没有可参与的技术交接。", 403)
+        key = order_key(ref)
+        row = self.db.execute("SELECT id FROM message_rooms WHERE company=? AND pair=?", (self.company,key)).fetchone()
+        if row:
+            rid = row["id"]
+        else:
+            rid = str(uuid.uuid4())
+            self.db.execute("""INSERT INTO message_rooms(company,id,kind,title,owner,created,team,pair,source,ref)
+                VALUES(?,?,'project',?,'',?,?,?,'order',?)""", (self.company, rid, ref, now(), self.actor.team, key, ref))
+            self.notify.update(card["eligible"])
+        self.room(rid)
+        return {"room":rid}
 
     def cards(self):
         return topics.topics(self.db, self.company, self.actor, self.people)
@@ -170,9 +230,16 @@ class Inbox:
         if rid in self.visible:
             return self.visible[rid]
         bulletin = kind == "notice"
+        official = row["source"] == "order" and row["pair"] == order_key(row["ref"])
         card = None
         if bulletin:
             ids = list(self.all)
+        elif official:
+            card = self.order_card(row["ref"])
+            if not card:
+                return None
+            # Membership follows the live assignments; message_members only stores personal preferences.
+            ids = card["eligible"]
         else:
             if not self.actor.team or self.actor.team != row["team"]:
                 return None
@@ -188,7 +255,7 @@ class Inbox:
                 ids = [i for i in ids if i in card["eligible"]]
         if self.me not in ids:
             return None
-        name = row["title"]
+        name = card["number"] + " · " + card["title"] if official else row["title"]
         if kind == "direct":
             name = self.people[next(i for i in ids if i != self.me)].name
         info = dict(id=rid, kind=kind, title=name, created=row["created"], revision=row["revision"],
@@ -209,23 +276,26 @@ class Inbox:
         rows = self.db.execute("""SELECT r.*,COALESCE(m.cursor,0) AS cursor,m.pinned,m.muted,m.opened
            FROM message_rooms r LEFT JOIN message_members m
            ON m.company=r.company AND m.room=r.id AND m.person=?
-           WHERE r.company=? AND (m.person IS NOT NULL OR r.kind='notice')""", (self.me, self.company))
+           WHERE r.company=? AND (m.person IS NOT NULL OR r.kind='notice' OR
+                 (r.source='order' AND r.pair IS NOT NULL))""", (self.me, self.company))
         for row in rows:
             info = self.visible_room(row)
             if not info:
                 continue
             args = self.company, row["id"]
+            sql, params = scope([info])
             last = self.db.execute("""SELECT p.seq,p.sent,p.author,p.body,
                 (SELECT name FROM message_files WHERE post=p.seq LIMIT 1) AS file
-                FROM message_posts p WHERE company=? AND room=? ORDER BY seq DESC LIMIT 1""", args).fetchone()
+                FROM message_posts p WHERE company=? AND room=?""" + sql + " ORDER BY seq DESC LIMIT 1",
+                (*args, *params)).fetchone()
             if not last and info["kind"] == "direct" and info["owner"] != self.me and not row["opened"]:
                 # Opening a blank composer must not notify the other side.
                 continue
             unread = self.db.execute("""SELECT count(*),sum(CASE WHEN EXISTS(
                 SELECT 1 FROM json_each(p.mentions) WHERE value=?) OR par.author=? THEN 1 ELSE 0 END)
                 FROM message_posts p LEFT JOIN message_posts par ON p.parent=par.seq
-                WHERE p.company=? AND p.room=? AND p.seq>? AND p.author!=?""",
-                (self.me, self.me, *args, row["cursor"], self.me)).fetchone()
+                WHERE p.company=? AND p.room=? AND p.seq>? AND p.author!=?""" + sql,
+                (self.me, self.me, *args, row["cursor"], self.me, *params)).fetchone()
             recent = ""
             if last:
                 who = self.all.get(last["author"])
@@ -267,7 +337,8 @@ class Inbox:
                 card = self.source(source, ref, task)
                 need(card and set(ids) <= set(card["eligible"]), "请选择可查看该业务的同组成员。", 403)
                 title = card["label"] + " · " + (task or card["number"])
-                rows = self.db.execute("""SELECT * FROM message_rooms WHERE company=? AND source=? AND ref=? AND task=?""",
+                rows = self.db.execute("""SELECT * FROM message_rooms WHERE company=? AND source=? AND ref=? AND task=?
+                                       AND pair IS NULL""",
                                        (self.company, source, ref, task))
                 for row in rows:
                     room = self.visible_room(row)
@@ -287,6 +358,7 @@ class Inbox:
     def change(self, data):
         exact(data,"room revision members title leave")
         room = self.room(data["room"])
+        need(not (room.get("card") or {}).get("orderRoom"), "订单群成员随经办人自动调整。", 403)
         rid = room["id"]
         need(room["kind"] in ("group","project"), "此会话不能调整成员。", 403)
         need(number(data,"revision") == room["revision"], "成员已有变化，请重新打开。", 409)
@@ -334,11 +406,16 @@ class Inbox:
         return {"saved":True}
 
     def find(self, rid, seq):
-        return self.db.execute("SELECT * FROM message_posts WHERE company=? AND room=? AND seq=?",
-                               (self.company,rid,seq)).fetchone()
+        sql, params = scope([self.room(rid)])
+        return self.db.execute("SELECT * FROM message_posts p WHERE company=? AND room=? AND seq=?" + sql,
+                               (self.company,rid,seq,*params)).fetchone()
 
-    def send(self, data):
-        exact(data, "room text mentions parent files nonce")
+    def context(self, seq):
+        row = self.db.execute("SELECT task,line,question,event FROM message_order_context WHERE post=?", (seq,)).fetchone()
+        return {k:v for k,v in dict(row).items() if v is not None} if row else None
+
+    def send(self, data, *, question=None, event=None):
+        exact(data, "room text mentions parent files nonce context")
         room = self.room(data["room"])
         rid = room["id"]
         need(room["post"], "只有管理员和销售主管可以发布公司公告。", 403)
@@ -346,6 +423,12 @@ class Inbox:
         need(text or data.get("files"), "请填写消息或添加文件。")
         parent = number(data, "parent")
         need(not parent or self.find(rid,parent), "引用消息不属于这个会话。")
+        context = data.get("context")
+        target = product(room, context) if context is not None else None
+        if parent and (prior := self.context(parent)):
+            inherited = prior["task"], prior["line"]
+            need(not target or target == inherited, "请在原产品下回复。")
+            target = inherited
         mentions = identity_list(data.get("mentions", []), room["members"])
         need(self.me not in mentions, "不能提醒自己。")
         need(room["kind"] != "notice" or not parent, "公司公告不支持引用回复。")
@@ -360,6 +443,9 @@ class Inbox:
         seq = self.db.execute("""INSERT INTO message_posts(company,room,author,sent,body,mentions,parent,nonce,checksum)
              VALUES(?,?,?,?,?,?,?,?,?)""",
              (self.company,rid,self.me,now(),text,encoded(mentions),parent or None,nonce,checksum)).lastrowid
+        if target:
+            self.db.execute("INSERT INTO message_order_context(post,task,line,question,event) VALUES(?,?,?,?,?)",
+                            (seq,*target,question,event))
         self.db.executemany("INSERT INTO message_files VALUES(?,?,?,?,?,?,?,?)",
                             [(self.company,key,seq,*rest) for key,*rest in files])
         self.notify.update(self.all if rid == BULLETIN else room["members"])
@@ -375,21 +461,26 @@ class Inbox:
 
     def post(self, row):
         parent = self.find(row["room"], row["parent"]) if row["parent"] else None
+        context = self.context(row["seq"])
         return dict(seq=row["seq"], room=row["room"], author=row["author"], name=self.label(row["author"]),
                     sent=row["sent"], text=row["body"], files=self.file_list(row["seq"]),
                     mentions=[dict(id=p,name=self.label(p)) for p in json.loads(row["mentions"])],
                     reply=dict(seq=parent["seq"], name=self.label(parent["author"]),
-                               text=parent["body"][:120] or "[文件]") if parent else None)
+                               text=parent["body"][:120] or "[文件]") if parent else None,
+                    **({"context": context} if context else {}))
 
     def history(self, data):
-        exact(data,"room before around after")
-        rid = self.room(data["room"])["id"]
+        exact(data,"room before around after context")
+        room = self.room(data["room"])
+        rid = room["id"]
         before, around, after = (number(data,k) for k in ("before","around","after"))
         need(sum(bool(i) for i in [before,around,after])<=1,"一次只能定位一条消息。")
-        sql = "SELECT * FROM message_posts WHERE company=? AND room=? "
-        args = (self.company,rid)
+        clause, params = scope([room],data.get("context"))
+        query = " FROM message_posts p WHERE company=? AND room=?" + clause + " "
+        sql = "SELECT *" + query
+        args = (self.company,rid,*params)
         if around:
-            need(self.find(rid,around),"找不到该条消息。",404)
+            need(self.db.execute(sql+"AND seq=?", (*args,around)).fetchone(),"找不到该条消息。",404)
             leading = list(self.db.execute(sql+"AND seq<? ORDER BY seq DESC LIMIT ?",(*args,around,PAGE//2)))
             rows = list(reversed(leading))+list(self.db.execute(sql+"AND seq>=? ORDER BY seq LIMIT ?",(*args,around,PAGE)))
         elif after:
@@ -397,7 +488,7 @@ class Inbox:
         else:
             rows = list(reversed(list(self.db.execute(sql+"AND seq<? ORDER BY seq DESC LIMIT ?",
                                                       (*args,before or 2**63-1,PAGE)))))
-        first, last = self.db.execute("SELECT MIN(seq),MAX(seq) FROM message_posts WHERE company=? AND room=?",args).fetchone()
+        first, last = self.db.execute("SELECT MIN(seq),MAX(seq)" + query,args).fetchone()
         return dict(items=[self.post(r) for r in rows], older=bool(rows and rows[0]["seq"]>first),
                     newer=bool(rows and rows[-1]["seq"]<last))
 
@@ -406,16 +497,17 @@ class Inbox:
         query = string(data.get("query"),100).lower()
         only_files = data.get("files") is True
         need(query or only_files, "请输入关键词。")
-        rooms = [self.room(data["room"])] if data.get("room") else self.rooms()
+        rooms = [self.room(data["room"])] if data.get("room") else list(self.rooms())
         ids = [r["id"] for r in rooms]
         if not ids:
             return {"items":[],"more":False}
+        sql, params = scope(rooms)
         rows = list(self.db.execute("""SELECT p.* FROM message_posts p WHERE p.company=?
             AND p.room IN (SELECT value FROM json_each(?)) AND p.seq<?
             AND ((?=0 AND instr(lower(p.body),?)) OR EXISTS(
                 SELECT 1 FROM message_files f WHERE f.company=p.company AND f.post=p.seq AND instr(lower(f.name),?)))
-            ORDER BY p.seq DESC LIMIT ?""", (self.company,encoded(ids),number(data,"before") or 2**63-1,
-                                            only_files,query,query,PAGE+1)))
+            """+sql+" ORDER BY p.seq DESC LIMIT ?", (self.company,encoded(ids),number(data,"before") or 2**63-1,
+                                            only_files,query,query,*params,PAGE+1)))
         return dict(items=[self.post(r) for r in rows[:PAGE]],more=len(rows)>PAGE)
 
     def download(self, ident, thumb):
@@ -423,9 +515,36 @@ class Inbox:
             ON p.seq=f.post AND p.company=f.company WHERE f.company=? AND f.id=?""",
             (self.company,uid(ident))).fetchone()
         need(row, "找不到该附件。",404)
-        self.room(row["room"])
+        need(self.find(row["room"],row["post"]), "无权查看此附件。",403)
         need(not thumb or row["thumb"], "没有图片预览。",404)
         return row["name"],row["thumb"] if thumb else row["content"],"image/jpeg" if thumb else row["mime"]
+
+
+def order_post(case, task, question, event, files=None):
+    """Persist a verified lifecycle event with its order in one transaction.
+
+    Only the order workflow can write a question or transition a card. A regular
+    send (including a reply) cannot impersonate these events or update the order.
+    """
+    box = Inbox(case.db, case.company, case.actor)
+    rid = box.orderRoom({"ref": case.id})["room"]
+    room = box.room(rid)
+    reviewer = task.get("person") or task.get("supervisor") or question["author"]
+    target = reviewer if event == "answerQuestion" else case.assignee
+    mentions = [target] if target in room["members"] and target != case.actor.id else []
+    label = {"config":"配置疑问", "drawing":"图纸疑问", "info":"技术疑问"}[question["kind"]]
+    title = {"question":label, "answerQuestion":"销售已回复", "resolveQuestion":"已解决",
+             "reopenQuestion":"再次提问"}[event]
+    line = question["line"]
+    text = [f"@{case.name(target)}" if mentions else "", title, case.lines[line].get("name")]
+    if event == "question":
+        text.append(" → ".join([v for v in (question.get("current"), question.get("expected")) if v]))
+    text.append(question["history"][-1]["note"])
+    post = dict(room=rid, text=" · ".join(filter(None,text)), files=files or [], nonce=str(uuid.uuid4()),
+                context=dict(task=task["id"],line=line), mentions=mentions)
+    result = box.send(post, question=question["id"], event=event)
+    case.db.order_message_members = box.notify
+    return dict(result, room=rid, recipients=list(box.notify))
 
 
 def initialize(db, company):
@@ -464,7 +583,7 @@ def serve(handler, company, route):
     op = body["op"]
     data = body.get("data",{})
     need(type(data) is dict and isinstance(op,str),"消息格式无效。")
-    mutations = {"send","setting","change","start"}
+    mutations = {"send","setting","change","start","orderRoom"}
     need(op in mutations or op in ("sync","history","search","topics"),"未知消息操作。")
     if op == "sync":
         exact(data,"since")
@@ -480,8 +599,8 @@ def serve(handler, company, route):
             result = dict(items=list(box.cards()))
         else:
             result = getattr(box,op)(data)
-        if op in {"start","change"}:
-            accounts.audit(db,actor.id,"新建或进入会话" if op=="start" else "更新会话成员",result["room"] or data["room"])
+        if op in {"start","change","orderRoom"}:
+            accounts.audit(db,actor.id,"更新会话成员" if op=="change" else "新建或进入会话",result["room"] or data["room"])
     if op in mutations:
         hub.publish(box.notify)
     handler.reply(200,encoded(result).encode(),extra={"Cross-Origin-Resource-Policy":"same-origin"})

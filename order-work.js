@@ -8,6 +8,23 @@
     ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
   const discuss = (kind,ref,task="",label="发起讨论") => account?.messages ?
     `<button type="button" class="ow-btn" data-chat-kind="${kind}" data-chat-ref="${esc(ref)}" data-chat-task="${esc(task)}">${label}</button>` : "";
+  let orderUnread = {};
+  const chatEvent = detail => window.dispatchEvent(new CustomEvent("nodo:order-chat",{detail}));
+  const chatBadge = ref => `<i data-order-unread="${esc(ref)}" ${orderUnread[ref] ? "" : "hidden"}>${Number(orderUnread[ref]) || ""}</i>`;
+  const orderButton = (id, task="", title="发起讨论") => account?.messages ?
+    `<button type="button" class="ow-btn ow-chat-open" data-order-room="${esc(id)}" data-order-task="${esc(task)}">${title}${chatBadge(id)}</button>` : "";
+  window.addEventListener("nodo:order-unread", event => {
+    orderUnread=event.detail || {};
+    for (const badge of document.querySelectorAll("[data-order-unread]")) {
+      const n=Number(orderUnread[badge.dataset.orderUnread]) || 0;
+      badge.textContent=n>99?"99+":String(n);
+      badge.hidden=!n;
+    }
+  });
+  document.addEventListener("click",event=>{
+    const button=event.target.closest("[data-order-room]");
+    if (button) chatEvent({ref:button.dataset.orderRoom,task:button.dataset.orderTask || undefined});
+  });
   const portrait = (id,name)=>window.NodoPortrait?.(id,name,22)||"";
   const date = value => value ? new Date(value).toLocaleString("zh-CN", {
     timeZone: "Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit",
@@ -278,12 +295,15 @@
         input.dispatchEvent(new Event("input",{bubbles:true}));
       };
     }
-    form.addEventListener("input", () => {
-      if (!formState || readOnly) return;
+    form.addEventListener("input", event => {
+      if (!formState || readOnly || event.target.closest("[data-order-chat-host]")) return;
       formState.dirty = true;
       form.querySelector(".ow-unsaved").textContent = "尚未保存";
     });
-    form.addEventListener("submit", e => { e.preventDefault(); if (!readOnly) sendForm(); });
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      if (!readOnly && !document.activeElement?.closest("[data-order-chat-host]")) sendForm();
+    });
     const reviewDocs = form.querySelector("[data-review-documents]");
     if (reviewDocs) void api.reviewDocuments(order, reviewDocs);
     form.querySelector("input:not([readonly]),select,textarea,button[type=submit]")?.focus({preventScroll:true});
@@ -291,7 +311,7 @@
   }
 
   async function sendForm(alternative) {
-    if (!formState || pending) return;
+    if (!formState || pending || busyQuestion) return;
     const {form, action, order, nonce, ref, fields, orderChoices, collect} = formState;
     const error = form.querySelector(".ow-error");
     error.hidden = true;
@@ -376,12 +396,13 @@
     const w = order.work, main = primary(order);
     const toolbar = byId("ow-actions");
     const discussion = byId("order-record-discussion");
+    const chat = order.work.tasks?.some(t=>t.type==="handoff") ? orderButton(order.id) : discuss("order",order.id);
     const review = byId("order-review-actions");
     const reviewAction = main === "submit" || main === "review";
     const mainButton = !main ? "" : main === "records" ? tool(main, true) :
       btn(main, main === "submit" && w.phase === "returned" ? "重新提交审核" : labels[main], true);
     if (discussion) {
-      discussion.innerHTML = discuss("order", order.id);
+      discussion.innerHTML = chat;
       discussion.hidden = !discussion.firstElementChild;
     }
     if (review) {
@@ -390,7 +411,7 @@
     }
     const other = ["edit","assign","change","issue","comment","upload","files","records"]
       .filter(key => key !== main && (w.actions.includes(key) || ["files","records"].includes(key)));
-    toolbar.innerHTML = `${discussion ? "" : discuss("order",order.id)}
+    toolbar.innerHTML = `${discussion ? "" : chat}
       ${reviewAction && review ? "" : mainButton}
       <div class="ow-tools" role="group" aria-label="订单工具">${other.map(key => tool(key)).join("")}</div>`;
     if (tab === "overview") {
@@ -748,7 +769,8 @@
     const questions = (task.questions || []).filter(item => item.line == null || item.line === line.index);
     const content = notes.map(([title,value]) => `<section><h4>${title}</h4><p>${esc(value)}</p></section>`).join("");
     const doubts = questions.map(item => `<article class="ow-event"><small>${esc(item.by)} · ${esc(date(item.at))}</small>
-      <p>${esc(item.note)}</p></article>`).join("");
+      <p>${esc(item.note)}</p>${item.answer ? `<p>销售回复 · ${esc(item.answer)}</p>` : ""}
+      ${item.id && account?.messages ? `<button type="button" class="ow-link" data-question-id="${esc(item.id)}">${item.status==="resolved"?"已解决":item.status==="review"?"待技术复核":"待销售确认"} · 查看讨论</button>` : ""}</article>`).join("");
     const changes=(order.technicalChanges || []).filter(row=>row.line==null || row.line===line.index)
       .map(row=>`<article class="ow-event"><b>${esc(row.label)} · ${row.pending?"待业务系统执行":"已生效"}</b>
         <p>${esc(row.before ?? "未填写")} → ${esc(row.after)}</p><small>${esc(date(row.at))}</small></article>`).join("");
@@ -769,6 +791,13 @@
         ${event.note ? `<p>${esc(event.note)}</p>` : ""}</article>`).join("") || "<small>暂无办理记录</small>"}</section>`;
   }
 
+  function questionFlag(task, index) {
+    const list=(task.questions || []).filter(item=>item.line===index && item.status!=="resolved");
+    if (!list.length) return "";
+    const flag=list.some(q=>q.pause) ? "已暂停" : list.some(q=>q.status==="review") ? "待复核" : list.some(q=>q.id) ? "待销售确认" : "有疑问";
+    return `<em data-issue>${flag}${list.length>1 ? " "+list.length : ""}</em>`;
+  }
+
   function technicalTaskBody(order, task) {
     const lines = technicalTaskLines(order,task);
     const originals = new Set(lines.map(line => line.fileId).filter(Boolean));
@@ -778,17 +807,20 @@
       ["图纸截止",task.drawingDeadline ? drawingDate(task.drawingDeadline) : "未分配"],["状态",task.stateLabel]];
     const tabs = [["config","选型配置"],["notes",order.technicalChanges?.length ? "技术要求 · 有变更" : "技术要求"],["order","订单信息"]];
     return `<div class="ow-wide ow-tech-body" data-tech-body>
-      <dl class="ow-tech-summary">${summary.map(([key,value]) =>
-        `<div><dt>${key}</dt><dd>${esc(value || "—")}</dd></div>`).join("")}</dl>
+      <dl class="ow-tech-summary">${summary.map(([key,value],index) =>
+        `<div><dt>${key}</dt><dd>${esc(value || "—")}${!index && account?.messages ?
+          `<button type="button" class="ow-chat-trigger" aria-label="订单群聊" title="订单群聊" aria-expanded="false" data-open-chat>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M20 15a4 4 0 0 1-4 4h-5l-6 3v-4a4 4 0 0 1-2-3V8a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4zM8 10h7m-7 4h4"/></svg>
+          ${chatBadge(order.id)}</button>` : ""}</dd></div>`).join("")}</dl>
       <div class="ow-tech-workspace">
         <aside class="ow-tech-rail" aria-label="任务产品">
           <h3>产品<small>${lines.length} 项</small></h3>
           <div class="ow-tech-list">${lines.map(line => {
-            const issue = task.questions?.some(item => item.line === line.index);
+            const issue = questionFlag(task,line.index);
             return `<button type="button" data-tech-line="${esc(line.index)}" aria-pressed="false">
               <strong>${esc(line.name || line.specification || "产品")}</strong>
               <span>第 ${Number(line.index)+1} 项 · ${esc(line.quantity ?? "—")} ${esc(line.unit)}
-                ${!line.fileId ? "<em>缺图</em>" : ""}${issue ? "<em>有疑问</em>" : ""}</span></button>`;
+                ${!line.fileId ? "<em>缺图</em>" : ""}${issue}</span></button>`;
           }).join("") || "<small>暂无产品</small>"}</div>
           ${files.length ? `<h3>补充附件<small>${files.length} 项</small></h3>
             <div class="ow-tech-list">${files.map(file => `<button type="button" data-tech-file="${esc(file.id)}"
@@ -801,18 +833,60 @@
               data-tech-tab="${key}" tabindex="${i ? -1 : 0}" aria-selected="${!i}">${name}</button>`).join("")}</div>
           <div id="ow-tech-section" role="tabpanel" tabindex="0"></div>
         </section>
+        <section data-order-chat-host aria-label="订单讨论" hidden></section>
       </div>
     </div>`;
   }
 
   function wireTechnicalTask(body, order, task) {
-    const preview = initTechnicalViewer(body.querySelector("[data-tech-viewer]"),order,task);
+    const form=body.closest("form");
+    const host=body.querySelector("[data-order-chat-host]"), detail=body.querySelector(".ow-tech-detail");
+    const trigger=body.querySelector("[data-open-chat]");
+    const allowCrop=trigger && !task.superviseOnly && !task.reviewOnly && ["awaitingSupervisor","awaitingAssignment","waiting","active"].includes(task.state);
+    const preview = initTechnicalViewer(body.querySelector("[data-tech-viewer]"),order,task,allowCrop ? (region,thumb)=>{
+      if (current?.fileId===region.fileId) openChat({ask:true,region,preview:thumb});
+    } : null);
     const lines = technicalTaskLines(order,task);
     const products = [...body.querySelectorAll("[data-tech-line]")];
     const files = [...body.querySelectorAll("[data-tech-file]")];
     const tabs = [...body.querySelectorAll("[data-tech-tab]")];
     const panel = body.querySelector('[role="tabpanel"]');
     let current, activeTab = tabs[0], shown;
+    const events=new AbortController();
+    const on=(name,callback)=>window.addEventListener(name,callback,{signal:events.signal});
+    function openChat(options={}) {
+      if (!trigger) return;
+      detail.hidden=true;host.hidden=false;trigger.setAttribute("aria-expanded","true");
+      const lock=(current?.parts || []).find(item=>item.location==="外门" && /^MS\d+/.test(item.name||""));
+      chatEvent({ref:order.id,task:task.id,line:current?.index,host,current:lock?.name,...options});
+    }
+    function closeChat(){
+      if (host.hidden) return;
+      host.hidden=true;detail.hidden=false;trigger.setAttribute("aria-expanded","false");
+      chatEvent({host:null});
+      trigger.focus({preventScroll:true});
+    }
+    if(trigger) {
+      trigger.onclick=()=>host.hidden ? openChat() : closeChat();
+      const chat=form.querySelector("[data-tech-discuss]");
+      if(chat) chat.onclick=()=>openChat();
+      on("nodo:order-chat-close",closeChat);
+      on("nodo:order-filter",e=>{
+        const item=lines.find(l=>l.index===e.detail.line);
+        if(e.detail.ref===order.id && e.detail.task===task.id && item) selectLine(item);
+      });
+      on("nodo:order-crop",e=>{
+        const item=lines.find(l=>l.index===e.detail.line);
+        if (e.detail.ref===order.id && e.detail.task===task.id && item?.fileId && allowCrop) {
+          selectLine(item);
+          preview.crop();
+        }
+      });
+      body.addEventListener("click",event=>{
+        const id=event.target.closest("[data-question-id]")?.dataset.questionId;
+        if(id) openChat({question:id});
+      });
+    }
     function render() {
       for (const tab of tabs) {
         tab.setAttribute("aria-selected",String(tab === activeTab));
@@ -828,6 +902,7 @@
       shown = id;
       for (const button of files) button.setAttribute("aria-pressed",String(button.dataset.techFile === id));
       preview.show(id);
+      preview.allowCrop(Boolean(current?.fileId && current.fileId===id));
     }
     function selectLine(line) {
       const changed = current !== line;
@@ -839,6 +914,7 @@
         body.dispatchEvent(new CustomEvent("technical-line-change",{bubbles:true,detail:{line:line.index}}));
       }
       display(line.fileId || "",changed);
+      if(changed && !host.hidden) openChat();
     }
     function navigation(buttons, selectItem, vertical) {
       buttons.forEach((button,index) => {
@@ -861,7 +937,32 @@
     navigation(tabs,tab => { if (activeTab !== tab) { activeTab = tab; render(); } },false);
     if (lines.length) selectLine(lines[0]);
     else { render(); display(""); }
-    return preview;
+    return {
+      destroy() { events.abort();closeChat();preview.destroy(); },
+      slice:preview.slice,
+      locate(target) {
+        const line=lines.find(l=>l.index===target.line && l.fileId===target.region.fileId);
+        if (!line || target.task!==task.id || target.ref!==order.id) return false;
+        selectLine(line);
+        preview.locate(target.region);
+        return true;
+      },
+      focusQuestion(question) {
+        const line=lines.find(l=>l.index===question.line);
+        if (line) selectLine(line);
+        openChat({question:question.id});
+      },
+      update(latest) {
+        if (latest?.task.state!==task.state || latest.id!==order.id || !body.isConnected) return;
+        Object.assign(order,latest,{task:Object.assign(task,latest.task)});
+        for(const button of products){
+          const span=button.querySelector("span");
+          span.querySelector("[data-issue]")?.remove();
+          span.insertAdjacentHTML("beforeend",questionFlag(task,Number(button.dataset.techLine)));
+        }
+        if (activeTab?.dataset.techTab==="notes") render();
+      }
+    };
   }
 
   function taskBody(order, task) {
@@ -888,7 +989,7 @@
     return `<section class="ow-stack ow-task-cards"><h3>${esc(heading)}</h3>${tasks.map(task=>
       `<div class="ow-row ow-box"><div><b>${esc(task.title)}</b>　${esc(task.stateLabel)}
       <small>${portrait(task.person,task.personName)}${esc(task.personName)} · ${task.deadline} · ${task.lines.length} 项</small></div>
-      ${discuss("handoff",order.id,task.id,"讨论")}
+      ${task.type==="handoff" ? orderButton(order.id,task.id,"讨论") : discuss("handoff",order.id,task.id,"讨论")}
       ${btn("details","查看",false,task.id)}
       ${task.state === "returned" && w.actions.includes("supplement") ? btn("supplement",undefined,true,task.id) : ""}
       ${task.state === "verify" && (task.issuer===w.actor || w.reviewer) && w.actions.includes("verify")
@@ -973,21 +1074,22 @@
 
   function openTechnicalHandoff(order, task, reviewing=false) {
     const state=task.state;
-    const receiving=!reviewing && (state==="awaitingSupervisor" || state==="waiting");
-    const dispatch=state==="awaitingAssignment";
+    const tracking=Boolean(task.superviseOnly);
+    const receiving=!reviewing && !tracking && (state==="awaitingSupervisor" || state==="waiting");
+    const dispatch=!tracking && state==="awaitingAssignment";
     const action=state==="awaitingSupervisor"?"acceptTechnical":"take";
-    const ask=!reviewing && (receiving || dispatch || state==="active");
+    const ask=!reviewing && !tracking && (receiving || dispatch || state==="active");
     const command=(key,name,primary=false)=>'<button type="button" class="ow-btn'+(primary?" ow-primary":"")+
       '" data-decision="'+key+'">'+name+'</button>';
     const tools=[];
-    if (task.person===account?.id && !reviewing) tools.push(discuss("handoff",order.id,task.id));
-    if (ask) tools.push(command("question","标记疑问"));
+    if (account?.messages && !reviewing) tools.push('<button type="button" class="ow-btn" data-tech-discuss>发起讨论</button>');
+    else if (ask) tools.push(command("question","标记疑问"));
     if (ask && state!=="waiting") tools.push(command("return","退回补资料"));
     if (reviewing) tools.push(command("approveDrawings","审核图纸",true));
     else if (dispatch) tools.push(order.work.designers?.length ? command("assignTechnical","继续分配",true):
       '<small>暂无可分配的技术人员</small>');
-    else if (state==="active") tools.push(btn("engUpload","上传技术资料"),command("finish","完成技术处理",true));
-    const title = reviewing?"审核图纸":receiving?labels[action]:dispatch?labels.assignTechnical:"订单技术交接";
+    else if (!tracking && state==="active") tools.push(btn("engUpload","上传技术资料"),command("finish","完成技术处理",true));
+    const title = tracking?"查看技术任务":reviewing?"审核图纸":receiving?labels[action]:dispatch?labels.assignTechnical:"订单技术交接";
     const form=openForm(order,receiving?action:"details",technicalTaskBody(order,task),{
       title,ref:task.id,submit:"确认接收",readOnly:!receiving,extra:tools.join("")
     });
@@ -1132,17 +1234,22 @@
       if (orders.status === "fulfilled") {
         const result = orders.value;
         supervisor = Boolean(result.supervisor || account.technicalSupervisor);
-        tasks = result.items.filter(item=>categories[item.task.state] && !item.task.reviewOnly).map(item=>{
+        tasks = [...result.items,...(result.supervising || [])].filter(item=>categories[item.task.state] && !item.task.reviewOnly).map(item=>{
           const task = item.task;
           const order = {...item,work:{...item.work,designers:result.designers || []}};
           if (task.type==="handoff") handoffs.set(task.id,order);
-          return {id:task.id, name:task.commitmentDue ? task.title : item.name, customer:item.customer, reference:item.id,
+          const question=task.questions?.find(q=>q.canReview && q.status==="review");
+          const tracking=!!item.superviseOnly;
+          return {id:task.id, tracking,reviewQuestion:!!question,name:task.commitmentDue ? task.title : item.name, customer:item.customer, reference:item.id,
             searchText:item.lines.flatMap(line=>[line.name,line.specification,line.drawingVersion]).join(" "),
-            status:categories[task.state], phase:task.stateLabel, due:task.drawingDeadline || task.deadline || "",
-            assignedToMe:!task.person || task.person===account.id, assignee:task.personName,
+            status:categories[task.state], phase:question ? "销售已回复 · 待复核" : task.stateLabel, due:task.drawingDeadline || task.deadline || "",
+            assignedToMe:!tracking && (!task.person || task.person===account.id), assignee:task.personName,
             open:()=>{
               processTask(order,"details",task.id);
-              if (task.type==="handoff") return;
+              if (task.type==="handoff") {
+                if (question && formState?.order===order) formState.viewer?.focusQuestion(question);
+                return;
+              }
               if (task.state==="active") formState?.form.querySelector("footer")?.insertAdjacentHTML("afterbegin",
                 btn("engUpload","上传技术资料"));
               formState?.form.querySelector("[data-ow=engUpload]")?.addEventListener("click",()=>uploadForm(order,task.id));
@@ -1162,7 +1269,7 @@
     api = controller;
     const poll = () => { if (!formState && !document.hidden && !host.closest("[hidden]")) void refresh(); };
     window.addEventListener("focus",poll);
-    const interval = setInterval(poll,60000);
+    const interval = setInterval(poll,15000);
     void refresh();
     return controller;
   }
@@ -1319,13 +1426,77 @@
     }
   }
 
-  // Keep document bytes and each view's position only for the lifetime of this task.
-  function initTechnicalViewer(host, order, task) {
-    const files = new Map((order.work.files || []).filter(f=>task.files.includes(f.id)).map(f=>[f.id,f]));
+  async function loadDrawing(v,controller) {
     const assets = "/api/selection/pdf-assets/";
+    const response = await fetch(endpoint+"?file="+encodeURIComponent(v.file.id)+"&preview=1",
+      {signal:controller.signal,cache:"no-store"});
+    if (!response.ok) throw Error("读取失败");
+    const blob = await response.blob();
+    if (blob.type==="application/pdf" || /\.pdf$/i.test(v.file.name)) {
+      const pdf = await import(assets+"build/pdf.min.mjs");
+      if (controller.signal.aborted) return;
+      pdf.GlobalWorkerOptions.workerSrc = assets+"build/pdf.worker.min.mjs";
+      const data = new Uint8Array(await blob.arrayBuffer());
+      if (controller.signal.aborted) return;
+      v.loading = pdf.getDocument({data, useSystemFonts:true, cMapUrl:assets+"cmaps/",cMapPacked:true,
+        standardFontDataUrl:assets+"standard_fonts/",iccUrl:assets+"iccs/",wasmUrl:assets+"wasm/"});
+      v.pdf = await v.loading.promise;
+      v.count = v.pdf.numPages;
+    } else {
+      v.image = await createImageBitmap(blob);
+      if (controller.signal.aborted) v.image.close();
+    }
+  }
+  // One original drawing. A selection stores relative page coordinates, never another public file.
+  function sheetSlice(source, region, scale=1) {
+    const width=source.width*region.w, height=source.height*region.h;
+    const ratio=Math.min(scale,900/width,410/height);
+    const thumb=document.createElement("canvas");
+    thumb.width=Math.max(1,Math.ceil(width*ratio));
+    thumb.height=Math.max(1,Math.ceil(height*ratio));
+    thumb.getContext("2d").drawImage(source,source.width*region.x,source.height*region.y,
+      width,height,0,0,thumb.width,thumb.height);
+    return thumb.toDataURL("image/png");
+  }
+
+  async function drawingThumbnail(ref, region) {
+    const embedded=formState?.order?.id===ref && formState.viewer?.slice?.(region);
+    if (embedded) return embedded;
+    const v={file:{id:region.fileId}}, controller=new AbortController();
+    try {
+      await loadDrawing(v,controller);
+      const rotation=region.rotation;
+      if (v.pdf) {
+        const page=await v.pdf.getPage(region.page);
+        const full=page.getViewport({scale:1,rotation});
+        const w=full.width*region.w, h=full.height*region.h;
+        const scale=Math.min(10,900/w,410/h);
+        const thumb=document.createElement("canvas");
+        thumb.width=Math.max(1,Math.ceil(w*scale));thumb.height=Math.max(1,Math.ceil(h*scale));
+        await page.render({canvasContext:thumb.getContext("2d"),viewport:page.getViewport({scale,rotation}),
+          transform:[1,0,0,1,-full.width*scale*region.x,-full.height*scale*region.y]}).promise;
+        return thumb.toDataURL("image/png");
+      }
+      const img=v.image,side=rotation%180;
+      const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d");
+      const w=side?img.height:img.width,h=side?img.width:img.height;
+      const scale=Math.min(1,900/(region.w*w),410/(region.h*h));
+      canvas.width=Math.ceil(region.w*w*scale);canvas.height=Math.ceil(region.h*h*scale);
+      ctx.scale(scale,scale);ctx.translate(w*(.5-region.x),h*(.5-region.y));
+      ctx.rotate(rotation*Math.PI/180);ctx.drawImage(img,-img.width/2,-img.height/2);
+      return canvas.toDataURL("image/png");
+    } finally {
+      controller.abort();void v.loading?.destroy();v.image?.close();
+    }
+  }
+
+  // Keep document bytes and each view's position only for the lifetime of this task.
+  function initTechnicalViewer(host, order, task, onCrop) {
+    const files = new Map((order.work.files || []).filter(f=>task.files.includes(f.id)).map(f=>[f.id,f]));
     const shapes = {
       prev:"m15 6-6 6 6 6", next:"m9 6 6 6-6 6", out:"M5 12h14", in:"M5 12h14M12 5v14",
       fit:"M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M8 9h8v6H8z",
+      crop:"M9 4H5v4m10-4h4v4m0 8v4h-4m-6 0H5v-4M2 12h20",
       rotate:"M4 11a8 8 0 1 1 2.4 7M4 5v6h6",
       expand:"M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6",
       shrink:"M4 10h6V4m4 0v6h6m0 4h-6v6m-4 0v-6H4",
@@ -1333,7 +1504,7 @@
     };
     const icon = key=>'<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+shapes[key]+'"/></svg>';
     const control = (key,name)=>'<button type="button" data-sheet="'+key+'" aria-label="'+name+'" title="'+name+'">'+icon(key)+'</button>';
-    host.innerHTML = '<div class="ow-sheet-head"><b></b><small></small><a download aria-label="下载原图" title="下载原图">'+icon("download")+'</a>'+control("expand","全屏预览")+'</div>'+
+    host.innerHTML = '<div class="ow-sheet-head"><b></b><small></small><a download aria-label="下载原图" title="下载原图">'+icon("download")+'</a>'+(onCrop?control("crop","框选图纸"):"")+control("expand","全屏预览")+'</div>'+
       '<div class="ow-sheet-area" tabindex="0" aria-label="图纸预览"><div></div><p role="status"></p></div>'+
       '<div class="ow-sheet-bar" role="toolbar" aria-label="图纸操作" hidden><span>'+control("prev","上一页")+'<output></output>'+control("next","下一页")+'</span>'+
       control("rotate","顺时针旋转")+control("out","缩小")+'<output></output>'+control("in","放大")+control("fit","适应窗口")+'</div>';
@@ -1342,26 +1513,38 @@
     const pager = bar.firstElementChild, download = head.querySelector("a");
     const cache = new Map(), button = key=>host.querySelector('[data-sheet="'+key+'"]');
     const controller = new AbortController();
-    let view, render, timer, revision = 0, closed = false, drag, frame;
-    async function load(v) {
-      const response = await fetch(endpoint+"?file="+encodeURIComponent(v.file.id)+"&preview=1",
-        {signal:controller.signal,cache:"no-store"});
-      if (!response.ok) throw Error("读取失败");
-      const blob = await response.blob();
-      if (/\.pdf$/i.test(v.file.name)) {
-        const pdf = await import(assets+"build/pdf.min.mjs");
-        if (closed) return;
-        pdf.GlobalWorkerOptions.workerSrc = assets+"build/pdf.worker.min.mjs";
-        const data = new Uint8Array(await blob.arrayBuffer());
-        if (closed) return;
-        v.loading = pdf.getDocument({data, useSystemFonts:true, cMapUrl:assets+"cmaps/",cMapPacked:true,
-          standardFontDataUrl:assets+"standard_fonts/",iccUrl:assets+"iccs/",wasmUrl:assets+"wasm/"});
-        v.pdf = await v.loading.promise;
-        v.count = v.pdf.numPages;
-      } else {
-        v.image = await createImageBitmap(blob);
-        if (closed) v.image.close();
-      }
+    let view, render, timer, revision = 0, closed = false, drag, frame, selecting=false, startPoint;
+    const marker=document.createElement("div");
+    marker.className="ow-region";marker.setAttribute("aria-hidden","true");
+    function highlight(region){
+      const canvas=stage.querySelector("canvas");
+      if (!canvas || !region) { marker.remove();return; }
+      const box=canvas.getBoundingClientRect(),outer=stage.getBoundingClientRect();
+      Object.assign(marker.style,{left:box.left-outer.left+box.width*region.x+"px",
+        top:box.top-outer.top+box.height*region.y+"px",width:box.width*region.w+"px",height:box.height*region.h+"px"});
+      stage.append(marker);
+    }
+    function crop(enabled=true) {
+      if(!onCrop || (enabled && button("crop").hidden)) return;
+      selecting=enabled;startPoint=null;drag=null;
+      area.classList.toggle("ow-selecting",enabled);
+      button("crop").setAttribute("aria-pressed",String(enabled));
+      button("crop").title=enabled ? "拖动框选，Esc 取消" : "框选图纸";
+      if(enabled) {highlight(null);area.focus({preventScroll:true});}
+      else if (view) highlight(view.mark);
+    }
+    function locate(region) {
+      if(!files.has(region.fileId)) return;
+      show(region.fileId);
+      if(!view) return;
+      view.mark=region;view.page=region.page;view.center=true;
+      view.zoom=Math.min(6,Math.max(1,.66/Math.max(region.w,region.h)));
+      void paint();
+    }
+    function slice(region){
+      const canvas=stage.querySelector("canvas");
+      if (view && canvas && view.file.id===region.fileId && view.page===region.page &&
+          view.rotation===region.rotation && !render) return sheetSlice(canvas,region);
     }
     function stop() {
       revision++; clearInterval(timer); cancelAnimationFrame(frame); render?.cancel(); render = null;
@@ -1392,7 +1575,9 @@
           v.turns.set(v.page,sheetOrientation(page,controller.signal).catch(()=>0));
         const automatic=page ? await v.turns.get(v.page) : 0;
         if (n!==revision) return;
-        const rotation = ((page?.rotate || 0)+automatic+v.angle)%360;
+        const base=(page?.rotate || 0)+automatic;
+        if(v.mark) v.angle=(v.mark.rotation-base+720)%360;
+        const rotation = (base+v.angle)%360;
         const landscape = rotation%180!==0;
         const size = page ? page.getViewport({scale:1,rotation}) : {
           width:landscape?v.image.height:v.image.width, height:landscape?v.image.width:v.image.height};
@@ -1417,6 +1602,13 @@
         }
         status.hidden = true;
         stage.replaceChildren(canvas);
+        v.rotation=rotation;
+        highlight(v.mark);
+        if(v.center && v.mark){
+          v.left=canvas.offsetLeft+(v.mark.x+v.mark.w/2)*w-area.clientWidth/2;
+          v.top=canvas.offsetTop+(v.mark.y+v.mark.h/2)*h-area.clientHeight/2;
+          v.center=false;
+        }
         bar.hidden=false; pager.hidden=v.count===1;
         pager.querySelector("output").textContent=v.page+" / "+v.count;
         bar.querySelector(":scope > output").textContent=Math.round(v.zoom*100)+"%";
@@ -1437,7 +1629,7 @@
     }
     function show(id) {
       if (closed || (id && id===view?.file.id)) return;
-      remember();stop();view=null;stage.replaceChildren();bar.hidden=true;
+      crop(false);remember();stop();view=null;stage.replaceChildren();bar.hidden=true;
       const file = files.get(id);
       head.querySelector("b").textContent=file?.name || "客户图纸";
       head.querySelector("small").textContent=file ? file.revision || "V"+file.version : "";
@@ -1449,7 +1641,7 @@
       }
       if (!cache.has(id)) {
         const v={file, page:1,count:1,angle:0,zoom:1,left:0,top:0,turns:new Map()};
-        v.ready=load(v);v.ready.catch(()=>{});
+        v.ready=loadDrawing(v,controller);v.ready.catch(()=>{});
         cache.set(id,v);
       }
       view=cache.get(id);void paint();
@@ -1474,6 +1666,7 @@
     }
     const owner=host.closest("dialog");
     const cancelWide=e=>{
+      if(selecting) {e.preventDefault();e.stopImmediatePropagation();crop(false);return;}
       if (!host.classList.contains("ow-sheet-wide")) return;
       e.preventDefault();e.stopImmediatePropagation();expand();
     };
@@ -1482,8 +1675,10 @@
       const key=e.target.closest("[data-sheet]")?.dataset.sheet;
       if (!key) return;
       if (key==="expand") return expand();
+      if (key==="crop") return crop(!selecting);
       if (!view) return;
       if (key==="in" || key==="out") return zoom(view.zoom*(key==="in"?1.25:.8));
+      view.mark=null;
       if (key==="rotate") view.angle=(view.angle+90)%360;
       if (key==="fit") view.zoom=1;
       if (key==="prev" || key==="next") view.page=Math.min(view.count,Math.max(1,view.page+(key==="prev"?-1:1)));
@@ -1491,20 +1686,50 @@
     };
     area.onwheel=e=>{
       if (!view || !stage.firstChild || !e.deltaY) return;
+      if(startPoint){e.preventDefault();return;}
       e.preventDefault();
       const r=area.getBoundingClientRect();
       zoom(view.zoom*(e.deltaY>0 ? .9 : 1.1),e.clientX-r.left,e.clientY-r.top);
     };
+    function selection(e){
+      const a=startPoint,b=a.box;
+      const x=Math.min(b.right,Math.max(b.left,e.clientX));
+      const y=Math.min(b.bottom,Math.max(b.top,e.clientY));
+      return {fileId:view.file.id,page:view.page,rotation:view.rotation,
+        x:(Math.min(a.x,x)-b.left)/b.width,y:(Math.min(a.y,y)-b.top)/b.height,
+        w:Math.abs(a.x-x)/b.width,h:Math.abs(a.y-y)/b.height};
+    }
     area.onpointerdown=e=>{
-      if (e.button || !e.target.closest("canvas")) return;
+      if (e.button || !e.isPrimary || !e.target.closest("canvas")) return;
       e.preventDefault();area.setPointerCapture(e.pointerId);
-      drag={x:e.clientX+area.scrollLeft,y:e.clientY+area.scrollTop};
+      if(selecting){
+        if (render || !view) return;
+        startPoint={x:e.clientX,y:e.clientY,box:e.target.getBoundingClientRect(),rev:revision};
+      } else drag={x:e.clientX+area.scrollLeft,y:e.clientY+area.scrollTop};
     };
-    area.onpointermove=e=>{if (drag) {area.scrollLeft=drag.x-e.clientX;area.scrollTop=drag.y-e.clientY;}};
-    area.onlostpointercapture=()=>{drag=null;};
+    area.onpointermove=e=>{
+      if(startPoint && e.isPrimary) highlight(selection(e));
+      else if (drag) {area.scrollLeft=drag.x-e.clientX;area.scrollTop=drag.y-e.clientY;}
+    };
+    area.onpointerup=e=>{
+      if(!startPoint || !e.isPrimary || !view) return;
+      const region=selection(e), origin=startPoint;
+      startPoint=null;
+      if (origin.rev!==revision || region.w*origin.box.width<6 || region.h*origin.box.height<6) {
+        highlight(null);return;
+      }
+      const thumb=slice(region);
+      view.mark=region;
+      crop(false);
+      if(host.classList.contains("ow-sheet-wide")) expand();
+      onCrop(region,thumb);
+    };
+    area.onlostpointercapture=()=>{drag=null;if(startPoint)crop(false);};
     const observer=new ResizeObserver(()=>{if (view) {remember();void paint();}});
     observer.observe(area);
-    return {show,destroy(){
+    return {show,locate,crop,slice,allowCrop(enabled){
+      if (onCrop) button("crop").hidden=!enabled || !view;
+    },destroy(){
       closed=true;stop();observer.disconnect();controller.abort();
       for (const v of cache.values()) {void v.loading?.destroy();v.image?.close();}
       cache.clear();
@@ -1526,6 +1751,9 @@
     const id=event.target.closest("[data-ow-preview]")?.dataset.owPreview;
     const order=formState?.order || current;
     if (!id || !order?.work?.files?.some(f=>f.id===id && f.preview)) return;
+    openSheet(order,id);
+  });
+  function openSheet(order,id,region) {
     const modal=document.createElement("dialog");
     modal.className="ow-dialog ow-sheet-modal arc-workbench-theme";
     modal.setAttribute("aria-label","附件预览");
@@ -1535,7 +1763,36 @@
     const preview=initTechnicalViewer(modal.firstElementChild,order,{files:[id]});
     modal.lastElementChild.onclick=()=>modal.close();
     modal.onclose=()=>{preview.destroy();modal.remove();};
-    preview.show(id);
+    if (region) preview.locate(region);
+    else preview.show(id);
+  }
+  window.addEventListener("nodo:order-region",event=>{
+    const target=event.detail;
+    if(!target?.region || formState?.viewer?.locate(target)) return;
+    const id=target.region.fileId;
+    // The attachment endpoint checks the current actor and current assignment on every read.
+    openSheet({id:target.ref,work:{files:[{id,name:"图纸定位",preview:true,revision:"第 "+target.region.page+" 页"}]}},id,target.region);
+  });
+  let busyQuestion=false;
+  window.NodoOrderDiscussion = {
+    thumbnail:drawingThumbnail,
+    async submit(id,version,action,values,nonce){
+      if(pending || busyQuestion) throw Error("正在处理上一项操作，请稍后重试。");
+      busyQuestion=true;
+      try {
+        await request({...values,id,actor:account.id,version,action,nonce});
+        await api?.refresh?.().catch(()=>false);
+        if (formState?.order?.id===id) formState.viewer?.update(api?.handoff?.(formState.ref));
+      } finally {busyQuestion=false;}
+    }
+  };
+  window.addEventListener("nodo:order-activity",event=>{
+    const {ref,version}=event.detail;
+    if(!formState?.viewer || formState.order.id!==ref || formState.order.work.version===version || busyQuestion) return;
+    const opened=formState;
+    api?.refresh?.().then(()=>{
+      if(formState===opened) opened.viewer.update(api.handoff?.(opened.ref));
+    }).catch(()=>{});
   });
   function filePanel(order) {
     const files = order.work.files || [];
@@ -1674,6 +1931,12 @@
         api.side("comments");
         const comment = document.querySelector("[data-unread=true]");
         comment?.scrollIntoView({block:"nearest"});
+      } else if (key === "order-question") {
+        const ref=route.get("ref"),id=route.get("question");
+        const task=order.work.tasks?.find(t=>t.id===ref && t.type==="handoff");
+        const issue=task?.questions?.find(q=>q.id===id);
+        if (account?.messages && issue) chatEvent({ref:order.id,task:ref,line:issue.line,question:id});
+        else if (task) processTask(order,"details",ref);
       } else if (key === "supplement" || key === "technical-info") {
         api.tab("execution");
         const ref = route.get("ref");

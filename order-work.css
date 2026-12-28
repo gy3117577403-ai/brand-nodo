@@ -170,11 +170,18 @@
 .ow-sheet-bar button:disabled { opacity:.36; cursor:default; }
 .ow-sheet-area { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; background:var(--well); }
 .ow-sheet-area:focus-visible { outline:2px solid var(--selected-line); outline-offset:-2px; }
-.ow-sheet-area > div { width:max-content; height:max-content; min-height:100%; min-width:100%; display:grid;
+.ow-sheet-area > div { position:relative; width:max-content; height:max-content; min-height:100%; min-width:100%; display:grid;
   padding:8px; box-sizing:border-box; place-items:center; }
 .ow-sheet-area canvas { background:white; display:block; box-shadow:0 1px 5px rgb(21 36 56 /.14);
   max-width:none; touch-action:none; cursor:grab; }
 .ow-sheet-area canvas:active { cursor:grabbing; }
+.ow-sheet-area.ow-selecting canvas { cursor:crosshair; }
+.ow-region { position:absolute; pointer-events:none; box-sizing:border-box; border:2px solid var(--operation-ink);
+  background:color-mix(in srgb,var(--operation-ink) 9%,transparent); box-shadow:0 0 0 1px #fff9; }
+.ow-sheet-head [data-sheet=crop][aria-pressed=true] { background:var(--operation-ink); color:var(--surface); }
+.ow-sheet-area.ow-selecting::after { content:"拖动框选图纸 · Esc 取消"; pointer-events:none; position:absolute; top:52px;
+  left:50%; transform:translateX(-50%); color:var(--surface); background:var(--operation-ink);
+  border-radius:8px; font-size:12px; padding:5px 10px; white-space:nowrap; }
 .ow-sheet-area > p { position:absolute; top:47%; left:50%; transform:translate(-50%,-50%); width:max-content;
   max-width:90%; padding:8px 14px; color:var(--secondary); background:var(--surface); border-radius:10px; }
 .ow-sheet-bar { flex:none; padding:3px 7px; margin:0 auto 8px; border-radius:12px; background:var(--surface);
@@ -184,7 +191,7 @@
 .ow-sheet-bar[hidden], .ow-sheet-bar [hidden], .ow-sheet-head [hidden], .ow-sheet-area [hidden] { display:none; }
 .ow-dialog.ow-technical:has(.ow-sheet-wide) { width:100vw; height:100dvh; max-height:100dvh; border:0; border-radius:0; }
 .ow-dialog.ow-technical:has(.ow-sheet-wide) > form { max-height:100dvh; }
-.ow-dialog.ow-technical:has(.ow-sheet-wide) :is(header,footer,.ow-tech-rail,.ow-tech-detail,.ow-tech-summary) { display:none; }
+.ow-dialog.ow-technical:has(.ow-sheet-wide) :is(header,footer,.ow-tech-rail,.ow-tech-detail,.ow-tech-summary,[data-order-chat-host]) { display:none; }
 .ow-dialog.ow-technical:has(.ow-sheet-wide) :is(.ow-fields,.ow-tech-body,.ow-tech-workspace) {
   display:flex; flex-direction:column; flex:1; height:100%; min-height:0; overflow:hidden;
 }
@@ -225,7 +232,23 @@
 .ow-tech-summary > div { min-width:0; }
 .ow-tech-summary dt, .ow-tech-facts dt { color:var(--secondary); font-size:12px; }
 .ow-tech-summary dd { margin-top:2px; font-weight:600; font-variant-numeric:tabular-nums; }
-.ow-tech-summary > :first-child dd { color:var(--operation-ink); }
+.ow-tech-summary > :first-child dd { color:var(--operation-ink); display:flex; align-items:center; gap:5px; }
+.ow-chat-trigger, .ow-chat-open { position:relative; }
+.ow-chat-trigger { appearance:none; border:0; display:inline-flex; align-items:center; justify-content:center;
+  height:26px; width:28px; background:transparent; color:var(--operation-ink); border-radius:7px; cursor:pointer; }
+.ow-chat-trigger:hover, .ow-chat-trigger[aria-expanded=true] { background:var(--operation-surface); }
+[data-order-unread]:not([hidden]) { display:block; position:absolute; right:-6px; top:-6px; border-radius:9px;
+  min-width:16px; padding:0 3px; font:600 10px/16px system-ui; color:#fff; background:var(--operation-ink); text-align:center; }
+.ow-tech-body [data-order-chat-host] { min-width:0; min-height:0; border-left:1px solid var(--line); }
+.ow-tech-body [data-order-chat-host][hidden], .ow-tech-body .ow-tech-detail[hidden] { display:none; }
+@media (min-width: 1100px) {
+  .ow-tech-workspace:has([data-order-chat-host]:not([hidden])) {
+    grid-template-columns:clamp(185px,16vw,260px) minmax(0,1fr) clamp(360px,27vw,440px);
+  }
+}
+@media (max-width: 760px) {
+  .ow-tech-body [data-order-chat-host] { height:min(70dvh,570px); border-top:1px solid var(--line); }
+}
 .ow-tech-summary > :last-child dt { position:absolute; inline-size:1px; block-size:1px; clip-path:inset(50%); overflow:hidden; }
 .ow-tech-summary > :last-child dd {
   display:inline-block; color:var(--operation-ink); background:var(--operation-surface);

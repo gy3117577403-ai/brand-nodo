@@ -4008,6 +4008,11 @@ class Handler(BaseHTTPRequestHandler):
                     result = order_work.inbox(db, COMPANY, self.principal)
             else:
                 result = order_work.act(db, COMPANY, self.principal, data)
+            recipients = getattr(db, "order_message_members", ())
+        # Wake current conversations only after both the order event and its message commit.
+        hub = getattr(self.server, "message_changes", None)
+        if recipients and hub:
+            hub.publish(recipients)
         return self.reply(200, encoded(result).encode())
 
     def serve_sales_workspace(self, route, origin):

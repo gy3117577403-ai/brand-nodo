@@ -30,6 +30,9 @@ class Chat(unittest.TestCase):
     send = orders.OrderWorkTest.send
     payload = orders.OrderWorkTest.payload
     case = orders.OrderWorkTest.case
+    confirm = orders.OrderWorkTest.confirm
+    approve = orders.OrderWorkTest.approve
+    dispatch_technical = orders.OrderWorkTest.dispatch_technical
     start_server = preview.PreviewAccountsTest.start_server
 
     def box(self, who=None, company=wb.COMPANY):
@@ -218,6 +221,105 @@ class Chat(unittest.TestCase):
         self.db.execute("INSERT INTO quote_ledger_states VALUES(?,?,?,?)",
                         (self.box().room(r)["card"]["ref"],"trash",1,"today"))
         self.restrict(self.box().room,r)
+
+    def test_official_order_room_is_opt_in_unique_and_follows_assignment(self):
+        self.approve()
+        args = dict(ref=self.number)
+        lead = self.box(self.tech_lead)
+        self.assertTrue(any(c.get("autoOrder") for c in lead.cards()))
+        self.assertFalse(any((r["card"] or {}).get("orderRoom") for r in lead.rooms()))
+        self.restrict(self.box(self.engineer).orderRoom, args)
+        self.restrict(self.box(self.reviewer).orderRoom, args)
+        self.restrict(lead.orderRoom, dict(args, members=[self.outside.id]))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM message_rooms WHERE source='order'").fetchone()[0], 0)
+        with self.db:
+            private = self.discussion("order", self.reviewer)
+            rid = lead.orderRoom(args)["room"]
+            self.assertNotEqual(private, rid)
+            self.assertEqual(self.box().orderRoom(args)["room"], rid)
+            self.restrict(lead.room, private)
+            self.assertEqual(set(lead.room(rid)["members"]), {self.seller.id,self.tech_lead.id})
+            self.restrict(lead.change,dict(room=rid,revision=1,leave=True))
+            self.restrict(self.box().change,dict(room=rid,revision=1,members=[self.admin.id]))
+        task = self.case().data["tasks"][0]["id"]
+        self.act(self.tech_lead,"acceptTechnical",ref=task)
+        self.act(self.tech_lead,"return",ref=task,line=0,note="请补技术文件")
+        self.assertFalse(self.box(self.tech_lead).room(rid)["card"]["lines"][0]["ask"])
+        self.act(self.seller,"supplement",ref=task,note="已补充")
+        self.act(self.tech_lead,"assignTechnical",ref=task,person=self.engineer.id)
+        room = self.box(self.engineer).room(rid)
+        self.assertTrue(room["card"]["lines"][0]["ask"])
+        self.assertFalse(self.box(self.tech_lead).room(rid)["card"]["lines"][0]["ask"])
+        self.assertEqual(set(room["members"]), {self.seller.id,self.tech_lead.id,self.engineer.id})
+        self.assertFalse({"amount","contact","cost","address","phone"}.intersection(room["card"]))
+        self.restrict(self.box(self.outside).room, rid)
+        self.restrict(self.box(self.admin).room, rid)
+
+    def test_question_card_tracks_business_status_separately_from_unread(self):
+        self.approve()
+        task = self.case().data["tasks"][0]["id"]
+        data = self.payload(self.tech_lead, "question", ref=task, line=0, kind="config",
+                            note="请确认外门锁", current="MS821", expected="MS830")
+        self.send(self.tech_lead, data)
+        self.send(self.tech_lead, data)
+        room, = [r for r in self.box().rooms() if (r["card"] or {}).get("orderRoom")]
+        rid = room["id"]
+        q, = room["card"]["questions"]
+        self.assertTrue(q["canAnswer"])
+        self.assertEqual((room["important"], room["unread"]), (1,1))
+        post, = self.box().history(dict(room=rid))["items"]
+        self.assertEqual(post["seq"], q["seq"])
+        self.assertEqual(post["context"], dict(task=task,line=0,question=q["id"],event="question"))
+        self.assertIn("MS821 → MS830", post["text"])
+        with self.db:
+            self.box().setting(dict(room=rid,read=post["seq"]))
+            self.restrict(self.write,rid,context=post["context"])
+            self.write(rid,text="先核对客户原图",parent=post["seq"])
+        self.assertTrue(self.box().room(rid)["card"]["questions"][0]["canAnswer"])
+        self.act(self.seller,"answerQuestion",ref=task,question=q["id"],note="以图纸为准")
+        lead = self.box(self.tech_lead)
+        self.assertTrue(lead.room(rid)["card"]["questions"][0]["canReview"])
+        self.act(self.tech_lead,"resolveQuestion",ref=task,question=q["id"],note="确认")
+        final = self.box()
+        self.assertEqual(final.room(rid)["card"]["questions"][0]["status"], "resolved")
+        self.assertEqual([m["context"].get("event") for m in final.history(dict(room=rid))["items"]],
+                         ["question", None, "answerQuestion", "resolveQuestion"])
+        self.assertEqual(self.case().data["tasks"][0]["state"], "awaitingSupervisor")
+
+    def test_split_handoff_scopes_posts_previews_files_and_search_after_transfer(self):
+        self.approve()
+        self.dispatch_technical()
+        with self.db:
+            case = self.case()
+            first, = case.data["tasks"]
+            second = dict(first, id="TH-OTHER",lines=[1],person="",state="awaitingAssignment")
+            first["lines"] = [0]
+            case.data["tasks"].append(second)
+            work.save_case(case)
+            rid = self.box().orderRoom(dict(ref=self.number))["room"]
+            one, two = dict(task=first["id"],line=0), dict(task=second["id"],line=1)
+            visible = self.write(rid,text="第一项",context=one)
+            hidden = self.write(rid,text="第二项",context=two,mentions=[self.engineer.id],files=[textfile()])
+            self.write(rid,parent=hidden,text="回复第二项")
+            self.restrict(self.write,rid,parent=hidden,context=one)
+            sales = self.box()
+            filtered = sales.history(dict(room=rid,context=two))["items"]
+            self.assertEqual(len(filtered),2)
+            fid = filtered[0]["files"][0]["id"]
+            eng = self.box(self.engineer)
+            summary, = [r for r in eng.rooms() if r["id"] == rid]
+            self.assertEqual((summary["last"],summary["unread"],summary["important"]),(visible,1,0))
+            self.assertEqual([l["line"] for l in summary["card"]["lines"]], [0])
+            self.assertEqual(len(eng.history(dict(room=rid))["items"]),1)
+            self.assertFalse(eng.search(dict(query="第二项"))["items"])
+            self.restrict(eng.history,dict(room=rid,context=two))
+            self.restrict(eng.history,dict(room=rid,around=hidden))
+            self.restrict(eng.send,dict(room=rid,text="回复",parent=hidden))
+            self.restrict(eng.download,fid,False)
+            first.update(person="",state="awaitingAssignment")
+            work.save_case(case)
+            self.restrict(self.box(self.engineer).room,rid)
+            self.assertEqual(len(self.box(self.tech_lead).history(dict(room=rid))["items"]),3)
 
     def test_operator_uses_own_queue_without_sales_access(self):
         self.dispatched()

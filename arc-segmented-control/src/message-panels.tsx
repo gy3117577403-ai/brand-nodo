@@ -21,7 +21,7 @@ export function Filter({value,change,placeholder,focus=false}:{value:string;chan
     {value&&<Icon label="清空搜索" icon={X} click={()=>{change("");input.current?.focus()}}/>}</div>;
 }
 export function Modal({title,children,close,extra=""}:{title:string;children:ReactNode;close:()=>void;extra?:string}){
-  return <Dialog.Root open onOpenChange={v=>{if(!v)close()}}><Dialog.Portal>
+  return <Dialog.Root open onOpenChange={v=>{if(!v)close()}}><Dialog.Portal container={extra==="mc-viewer"?document.querySelector<HTMLElement>("dialog[open] .mc-embedded")?.closest("dialog"):undefined}>
     <Dialog.Overlay className="mc-scrim mc-layer"/>
     <Dialog.Content className={"mc-ui mc-modal "+extra} aria-describedby={undefined}>
       <div className="mc-heading"><Dialog.Title>{title}</Dialog.Title><Icon label="关闭弹窗" icon={X} click={close}/></div>
@@ -41,7 +41,7 @@ export function Face({room,me}:{room:Room;me:string}){
 export function Contact({p,children,click}:{p:Person;children?:ReactNode;click?:()=>void}){
   const body=<><Avatar id={p.id} name={p.name} size={35}/><span className="mc-text"><strong>{p.name}</strong>
     <small>{p.job} · {p.handle}</small></span>{children}</>;
-  return click?<button className="mc-row" onClick={click}>{body}</button>:<div className="mc-row">{body}</div>;
+  return click?<button type="button" className="mc-row" onClick={click}>{body}</button>:<div className="mc-row">{body}</div>;
 }
 function CardRow({card}:{card:Card}){
   return <><SymbolBox kind={card.kind}/><span className="mc-text"><strong>{card.title}</strong>
@@ -99,6 +99,17 @@ export function Create({me,mail,close,locate,start}:{start:Start}&PanelProps){
       locate(resp.room);
     } catch(e){setError(note(e));setBusy(false)}
   }
+  async function pickTopic(topic:Card){
+    if(!topic.autoOrder){setCard(topic);setQuery("");return}
+    if(busy)return;
+    setBusy(true);setError("");
+    try{
+      const {room}=await request<{room:string}>(me,"orderRoom",{ref:topic.ref});
+      window.dispatchEvent(new Event("nodo:message-refresh"));
+      locate(room);
+    }catch(e){setError(note(e))}
+    finally{setBusy(false)}
+  }
   const tabs=[["direct","私聊"],["group","群聊"],["project","业务讨论"]];
   return <Modal title={edit?"管理群聊":target?"发起业务讨论":"发起会话"} close={()=>{if(!busy)close()}}>
     <div className="mc-fields">
@@ -114,7 +125,7 @@ export function Create({me,mail,close,locate,start}:{start:Start}&PanelProps){
     </div>
     <div className="mc-scroll mc-picker">
       {choosing?(!target&&topics?topics.length?topics.map(c=>
-        <button className="mc-row" key={c.kind+c.ref+c.task} onClick={()=>{setCard(c);setQuery("")}}>
+        <button className="mc-row" key={c.kind+c.ref+c.task} disabled={busy} onClick={()=>pickTopic(c)}>
           <CardRow card={c}/><ChevronRight/></button>):<p className="mc-quiet">没有可讨论的业务</p>:!error&&<p className="mc-quiet">正在读取业务…</p>):
         list.length?list.map(p=><Contact key={p.id} p={p} click={()=>{
           if (busy) return;
@@ -198,7 +209,7 @@ export function Details({me,mail,room,locate,close,pane,show,start,toggle,leave}
       {notice?<p className="mc-quiet">公司全员可见，管理员和销售主管可发布。</p>:<>
         <div className="mc-caption">{group?"群成员 · "+room.count:"联系人"}
           {room.manage&&<button className="mc-link" onClick={()=>start({edit:room})}><PencilLine/>管理</button>}</div>
-        {people.map(p=><Contact key={p.id} p={p}>{p.id===room.owner&&group?<small>群主</small>:p.id===me?<small>我</small>:null}</Contact>)}</>}
+        {people.map(p=><Contact key={p.id} p={p}>{p.id===room.owner&&group&&!room.card?.orderRoom?<small>群主</small>:p.id===me?<small>我</small>:null}</Contact>)}</>}
       <div className="mc-tools">
         <button onClick={()=>show("history")}><Search/>查找聊天记录<ChevronRight/></button>
         <button onClick={()=>show("files")}><FolderOpen/>共享文件<ChevronRight/></button>
@@ -208,7 +219,7 @@ export function Details({me,mail,room,locate,close,pane,show,start,toggle,leave}
         <button onClick={()=>toggle("muted")} role="switch" aria-checked={room.muted}><BellOff/>消息免打扰<i/></button>
         {room.muted&&!notice&&<small>被提及或收到回复时仍会提醒</small>}
       </div>
-      {group&&<button className="mc-quit" onClick={()=>setConfirm(true)}><LogOut/>退出群聊</button>}
+      {group&&!room.card?.orderRoom&&<button className="mc-quit" onClick={()=>setConfirm(true)}><LogOut/>退出群聊</button>}
     </div>:<>
       <Filter focus value={query} change={setQuery} placeholder={pane==="history"?"搜索消息或文件":"搜索文件名"}/>
       <div className="mc-scroll">{(query.trim()||pane==="files")?
@@ -247,7 +258,7 @@ function Photo({me,file,close}:{me:string;file:Upload;close:()=>void}){
 function Picture({me,file}:{me:string;file:Upload}){
   const {url,error}=usePhoto(me,file,true);
   const [open,setOpen]=useState(false);
-  return <><button className="mc-image" aria-label={"预览 "+file.name} onClick={()=>setOpen(true)}>
+  return <><button type="button" className="mc-image" aria-label={"预览 "+file.name} onClick={()=>setOpen(true)}>
     {url?<img src={url} alt={file.name}/>:<span><ImageIcon/>{error||"加载中…"}</span>}</button>
     {open&&<Photo me={me} file={file} close={()=>setOpen(false)}/>}</>;
 }
@@ -255,7 +266,7 @@ export function Attachment({me,file}:{me:string;file:Upload}){
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
   if(file.picture)return <Picture me={me} file={file}/>;
-  return <button className="mc-file" disabled={busy} title={"下载 "+file.name} onClick={async()=>{
+  return <button type="button" className="mc-file" disabled={busy} title={"下载 "+file.name} onClick={async()=>{
     setBusy(true);setError("");
     try{await download(me,file)}catch(e){setError(note(e))}finally{setBusy(false)}
   }}><FileText/><span className="mc-text"><strong>{file.name}</strong><small>{busy?"正在下载…":error||shortSize(file.size)}</small></span><Download/></button>;

@@ -695,36 +695,43 @@ function salesTechnicalProgress(order, now = Date.now()) {
   for (const task of targets) {
     const returned = !reviewing && !complete && task.state === "returned";
     const canSupply = returned && work.actions?.includes("supplement");
-    const question = !complete && !reviewing && task.questions?.at(-1);
-    const response = question && work.events?.find(event => event.task === task.id && event.title?.startsWith("补充资料并重提"));
-    const unresolved = question && (!response || Date.parse(question.at) > Date.parse(response.at));
-    const label = complete ? "技术完成" : reviewing ? "待技术主管审图" : labels[task.state];
+    // A reply consumes the sales todo only. Technical confirmation ends that one issue.
+    const open = (task.questions || []).filter(q => q.id && q.status !== "resolved")
+      .sort((a,b) => Date.parse(b.updated || b.at)-Date.parse(a.updated || a.at));
+    const salesIssue = open.find(q => q.status === "sales");
+    const question = salesIssue || open[0] || (!complete && !reviewing && task.questions?.filter(q => !q.id).at(-1));
+    const response = question && !question.id && work.events?.find(event => event.task === task.id && event.title?.startsWith("补充资料并重提"));
+    const unresolved = question && (question.id ? !!salesIssue : !response || Date.parse(question.at) > Date.parse(response.at));
+    const label = !returned && salesIssue ? "待销售确认" : !returned && open.length ? "待技术复核"
+      : complete ? "技术完成" : reviewing ? "待技术主管审图" : labels[task.state];
     const waitingSince = reviewing ? review?.submittedAt ?? work.nodeStarted
       : complete ? review?.submittedAt ?? task.started ?? task.created : technicalTaskStart(work, task);
     const handledAt = complete ? review?.at ?? task.drawingApprovedAt ?? task.completed : undefined;
     const updated = handledAt ?? waitingSince ?? work.nodeStarted ?? order.confirmedOn;
     const supervisor = task.state === "awaitingSupervisor" || task.state === "awaitingAssignment";
     const sales = work.assignee || order.owner;
-    const assignee = returned ? sales : complete ? "technical-complete"
+    const assignee = returned || salesIssue ? sales : complete ? "technical-complete"
       : reviewing ? (work.ops?.includes("approveDrawings") ? work.actor : "技术主管")
       : supervisor ? task.supervisor || "技术主管" : task.person || "技术员";
-    const owner = returned ? member(sales) || (sales === order.owner ? order.ownerName : "") || "销售经办人"
+    const owner = returned || salesIssue ? member(sales) || (sales === order.owner ? order.ownerName : "") || "销售经办人"
       : complete ? review?.reviewer || task.personName || "技术主管"
       : reviewing ? member(assignee) || "技术主管"
       : supervisor ? task.supervisorName || member(task.supervisor) || "技术主管"
       : task.personName || member(task.person) || "技术员";
     const line = (returned ? task.returnLine : null) ?? question?.line;
-    const indices = (returned || unresolved) && Number.isInteger(line) ? [line] : reviewing || complete ? [] : task.lines ?? [];
+    const indices = (returned || unresolved || open.length) && Number.isInteger(line) ? [line] : reviewing || complete ? [] : task.lines ?? [];
     const lineName = [...new Set(indices.map(index => order.lines?.[index]?.name).filter(Boolean))].join("、");
-    const detail = [returned && task.reason, unresolved && question.note].filter((item, i, all) => item && all.indexOf(item) === i).join(" · ");
-    const href = "?" + new URLSearchParams({ project: order.id, orderTask: canSupply ? "supplement" : "technical-info", ref: task.id });
+    const detail = [returned && task.reason, unresolved && (question.history?.at(-1)?.note || question.note)].filter((item, i, all) => item && all.indexOf(item) === i).join(" · ");
+    const chat = question?.id && !canSupply && (sales === work.actor || work.assignee === work.actor);
+    const href = "?" + new URLSearchParams({ project: order.id, orderTask: canSupply ? "supplement" : chat ? "order-question" : "technical-info", ref: task.id,
+      ...(chat ? {question:question.id} : {}) });
     const due = !reviewing && !complete && (task.drawingDeadline || task.deadline);
     const deadline = due ? todoDeadline(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(due) ? due + ":00+08:00" : due) : NaN;
     rows.push({
       id: "order:" + order.id + ":" + (reviewing || complete ? "execution.drawings" : task.id),
       docCode: order.id, category: "订单", module: "技术交接", activity: returned ? "order" : "drawing",
       technicalProgress: canSupply ? "supplement" : complete ? "complete" : "progress",
-      technicalQuestions: !!unresolved, questionAt: !returned && unresolved ? question.at : undefined,
+      technicalQuestions: !!unresolved, questionAt: !returned && unresolved ? question.updated || question.at : undefined,
       label, title: label, assignee, owner, lineName,
       context: order.name, customer: order.customer, updated, waitingSince, handledAt,
       date: updated ? formatQueueDate(updated) : "—", tone: returned ? "amber" : complete ? "green" : "blue",

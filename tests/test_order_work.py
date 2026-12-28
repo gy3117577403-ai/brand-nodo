@@ -259,6 +259,103 @@ class OrderWorkTest(unittest.TestCase):
                          [("technicalNotes", False), ("drawing", True)])
         self.assertNotIn("内部说明", str(changes))
 
+    def drawing_handoff(self):
+        first = json.loads(self.case().approved)["lines"][0]
+        with self.db:
+            self.db.execute("UPDATE quote_sales_orders SET snapshot=json_set(snapshot,"
+                            "'$.lines[0].sourceQuoteLineId',?) WHERE id=?", (first["lineId"], self.number))
+        self.approve()
+        row, = work.inbox(self.db, wb.COMPANY, self.tech_lead)["items"]
+        return row["task"]["id"], row["lines"][0]["fileId"]
+
+    def test_order_question_reply_review_and_history(self):
+        from io import BytesIO
+        from PIL import Image
+        ref, file_id = self.drawing_handoff()
+        source = self.case().source
+        region = dict(fileId=file_id, page=1, rotation=90, x=.1, y=.2, w=.2, h=.1)
+        for bad in (dict(x=-1), dict(w=.95), dict(page=0), dict(rotation=10), dict(fileId=str(uuid.uuid4()))):
+            self.deny(self.tech_lead, "question", ref=ref, line=0, note="框选", region={**region, **bad})
+        self.deny(self.tech_lead, "question", ref=ref, line=1, note="串图", region=region)
+        self.deny(self.tech_lead, "question", ref=ref, line=0, note="无原图", screenshot="AA==")
+        self.deny(self.tech_lead, "question", ref=ref, line=0, note="损坏", screenshot="AA==", region=region)
+        self.assertFalse(self.case().data["tasks"][0].get("questions"))
+        buffer = BytesIO()
+        Image.new("RGB", (24, 12), "white").save(buffer, "PNG")
+        image = base64.b64encode(buffer.getvalue()).decode()
+        request = self.payload(self.tech_lead, "question", ref=ref, line=0, kind="config", note="请确认外门锁",
+                               current="MS821", expected="MS830", pause=True, region=region, screenshot=image)
+        self.send(self.tech_lead, request)
+        self.send(self.tech_lead, request)
+        row, = work.sales_tasks(self.case())
+        card, = row["questions"]
+        self.assertEqual((row["state"], card["region"], card["status"]), ("awaitingSupervisor", region, "sales"))
+        self.assertTrue(card["canAnswer"] and card["seq"])
+        self.assertNotIn(image, str(card))
+        key = dict(ref=ref, question=card["id"])
+        self.deny(self.reviewer, "answerQuestion", **key, note="越权")
+        self.deny(self.tech_lead, "resolveQuestion", **key)
+        self.deny(self.seller, "answerQuestion", **key, note="")
+        self.act(self.seller, "answerQuestion", **key, note="确认中")
+        self.deny(self.seller, "answerQuestion", **key, note="重复")
+        item, = work.inbox(self.db, wb.COMPANY, self.tech_lead)["items"]
+        reply, = item["task"]["questions"]
+        self.assertTrue(reply["canReview"])
+        self.assertEqual((reply["status"], reply["answer"]), ("review", "确认中"))
+        self.act(self.tech_lead, "reopenQuestion", **key, note="请提供确认记录")
+        self.act(self.seller, "answerQuestion", **key, note="维持原配置")
+        self.act(self.tech_lead, "resolveQuestion", **key)
+        record, = self.case().data["tasks"]
+        final, = record["questions"]
+        self.assertEqual([e["event"] for e in final["history"]],
+                         ["question", "answerQuestion", "reopenQuestion", "answerQuestion", "resolveQuestion"])
+        self.assertEqual((record["state"], final["status"], final["seq"]), ("awaitingSupervisor", "resolved", card["seq"]))
+        self.assertEqual(self.case().source, source)
+
+    def test_assigned_handoff_supervision_and_paused_product(self):
+        ref, file_id = self.drawing_handoff()
+        self.dispatch_technical(ref)
+        self.act(self.engineer, "take", ref=ref)
+        self.act(self.engineer, "question", ref=ref, line=0, note="门锁", pause=True)
+        self.act(self.engineer, "question", ref=ref, line=1, note="安装板")
+        self.deny(self.engineer, "finish", ref=ref, note="未核对")
+        self.deny(self.tech_lead, "question", ref=ref, line=1, note="不能代办")
+        box = work.inbox(self.db, wb.COMPANY, self.tech_lead)
+        self.assertFalse(box["items"])
+        view, = box["supervising"]
+        self.assertTrue(view["superviseOnly"] and view["task"]["superviseOnly"])
+        self.assertEqual(view["lines"][0]["fileId"], file_id)
+        self.assertTrue(work.download(self.db, wb.COMPANY, self.tech_lead, file_id))
+        first, second = view["task"]["questions"]
+        key = dict(ref=ref, question=first["id"])
+        self.act(self.seller, "answerQuestion", **key, note="已核对")
+        self.deny(self.tech_lead, "resolveQuestion", **key)
+        self.db.preview_fulfillment = {}
+        self.assertFalse(work.inbox(self.db, wb.COMPANY, self.tech_lead)["supervising"])
+        with self.assertRaises(wb.Problem):
+            work.download(self.db, wb.COMPANY, self.tech_lead, file_id)
+        self.act(self.engineer, "resolveQuestion", **key)
+        self.act(self.seller, "answerQuestion", ref=ref, question=second["id"], note="按图")
+        self.act(self.engineer, "resolveQuestion", ref=ref, question=second["id"])
+        self.act(self.engineer, "finish", ref=ref, note="完成")
+        self.assertEqual(self.case().phase, "technicalReview")
+
+    def test_assigned_sales_can_read_only_the_pinned_technical_original(self):
+        _, file_id = self.drawing_handoff()
+        unrelated = self.upload("客户资料", "附件.txt", b"other")
+        for person in (self.seller, self.reviewer):
+            policy = work.Policy(person.id, wb.COMPANY, "业务", person.team,
+                                 {"sales": work.OFFICE_ROLES["sales"]})
+            policy.units = {person.id: ("业务", "")}
+            self.db.staff_policy = policy
+            if person == self.seller:
+                self.assertTrue(work.download(self.db, wb.COMPANY, person, file_id))
+            else:
+                with self.assertRaises(wb.Problem):
+                    work.download(self.db, wb.COMPANY, person, file_id)
+            with self.assertRaises(wb.Problem):
+                work.download(self.db, wb.COMPANY, person, unrelated)
+
     def test_handoff_and_technical_visibility(self):
         self.confirm()
         self.assertEqual(work.inbox(self.db, wb.COMPANY, self.engineer)["items"], [])

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, AtSign, Check, CornerUpLeft, FileText, ImagePlus, Paperclip, Reply, SendHorizontal, X } from "lucide-react";
 import { Avatar } from "./portrait";
 import { Attachment, Contact, Icon } from "./message-panels";
 import { day, note, personMatches, preview, request, shortSize, time,
-  type Draft, type HistoryPage, type Person, type Post, type Room } from "./message-service";
+  type Draft, type HistoryPage, type Person, type Post, type Product, type Room } from "./message-service";
 
 function PostBody({post}:{post:Post}){
   const names=post.mentions.map(p=>"@"+p.name).sort((a,b)=>b.length-a.length);
@@ -12,7 +12,9 @@ function PostBody({post}:{post:Post}){
   return post.text.split(pattern).map((s,i)=>i%2?<mark key={i}>{s}</mark>:s);
 }
 type Direction="older"|"later"|"locate"|"last"|"append";
-export function Thread({me,room,focus,reply,visible,signal}:{me:string;room:Room;focus:{seq:number};reply:(m:Post)=>void;visible:boolean;signal:number}){
+export type ThreadProps = {me:string;room:Room;focus:{seq:number};reply:(m:Post)=>void;visible:boolean;signal:number;
+  context?:Product;renderCard?:(m:Post)=>ReactNode};
+export function Thread({me,room,focus,reply,visible,signal,context,renderCard}:ThreadProps){
   const [page,setPage]=useState<HistoryPage>();
   const [busy,setBusy]=useState(false);
   const [near,setNear]=useState(true);
@@ -24,6 +26,7 @@ export function Thread({me,room,focus,reply,visible,signal}:{me:string;room:Room
   const action=useRef<{direction:Direction;seq:number;height:number;top:number;follow:boolean}|undefined>(undefined);
   const active=useRef<AbortController|undefined>(undefined);
   const lastRead=useRef(room.cursor);
+  const observed=useRef(room.last);
   const first=page?.items[0]?.seq||0,last=page?.items.at(-1)?.seq||0;
   const end=useCallback(()=>{
     const el=scroller.current;
@@ -35,7 +38,7 @@ export function Thread({me,room,focus,reply,visible,signal}:{me:string;room:Room
     setError("");setBusy(true);
     const args=direction==="older"?{before:seq}:direction==="locate"?{around:seq}:seq?{after:seq}:{};
     try{
-      const result=await request<HistoryPage>(me,"history",{room:room.id,...args},ctrl.signal);
+      const result=await request<HistoryPage>(me,"history",{room:room.id,context,...args},ctrl.signal);
       if(ctrl.signal.aborted)return;
       const el=scroller.current!;
       action.current={direction,seq,height:el.scrollHeight,top:el.scrollTop,follow:end()};
@@ -46,7 +49,7 @@ export function Thread({me,room,focus,reply,visible,signal}:{me:string;room:Room
       });
     }catch(e){if(!ctrl.signal.aborted)setError(note(e))}
     finally{if(!ctrl.signal.aborted)setBusy(false)}
-  },[me,room.id,end]);
+  },[me,room.id,end,context]);
   useEffect(()=>{
     void fetchPage(focus.seq?"locate":"last",focus.seq);
     return ()=>active.current?.abort();
@@ -56,8 +59,12 @@ export function Thread({me,room,focus,reply,visible,signal}:{me:string;room:Room
     if(sent.current!==signal){sent.current=signal;void fetchPage("last")}
   },[signal,fetchPage]);
   useEffect(()=>{
-    if(!busy&&page&&!page.newer&&!error&&room.last>last)void fetchPage("append",last);
-  },[busy,page,error,room.last,last,fetchPage]);
+    // Room cursors cover all products. A newer post may be outside this filter.
+    if(!busy&&page&&!page.newer&&!error&&room.last>last&&(!context||room.last>observed.current)){
+      observed.current=room.last;
+      void fetchPage("append",last);
+    }
+  },[busy,page,error,room.last,last,fetchPage,context]);
   useLayoutEffect(()=>{
     const el=scroller.current;
     const a=action.current;
@@ -77,7 +84,7 @@ export function Thread({me,room,focus,reply,visible,signal}:{me:string;room:Room
     return ()=>clearTimeout(t);
   },[lit]);
   useEffect(()=>{
-    if(!visible||!last||!room.unread||!near||page?.newer||busy)return;
+    if((context&&room.unread>(page?.items.filter(p=>p.seq>room.cursor&&p.author!==me).length||0))||!visible||!last||!room.unread||!near||page?.newer||busy)return;
     let timer=0,stopped=false;
     const mark=()=>{
       clearTimeout(timer);
@@ -93,14 +100,14 @@ export function Thread({me,room,focus,reply,visible,signal}:{me:string;room:Room
     window.addEventListener("focus",mark);
     document.addEventListener("visibilitychange",mark);
     return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener("focus",mark);document.removeEventListener("visibilitychange",mark)};
-  },[visible,me,room.id,room.unread,room.cursor,near,last,page?.newer,busy,end]);
+  },[visible,me,room.id,room.unread,room.cursor,near,last,page,busy,end,context]);
 
   return <div className="mc-history">
     <div className="mc-scroll mc-stream" role="log" aria-label="聊天记录" ref={scroller} onScroll={()=>setNear(end())}>
-      {error&&<button className="mc-more" onClick={()=>fetchPage("last")}>{error} · 重试</button>}
-      {page?.older&&<button className="mc-more" disabled={busy} onClick={()=>fetchPage("older",first)}>查看更早消息</button>}
+      {error&&<button type="button" className="mc-more" onClick={()=>fetchPage("last")}>{error} · 重试</button>}
+      {page?.older&&<button type="button" className="mc-more" disabled={busy} onClick={()=>fetchPage("older",first)}>查看更早消息</button>}
       {page&&!page.items.length&&<div className="mc-empty"><span>{room.kind==="notice"?"还没有公告":"还没有消息"}</span>
-        {room.kind==="notice"?room.post?"发布后，所有已启用账号都可以看到":"公司公告将显示在这里":room.kind==="project"?"在这里沟通，不会改变业务进度":"发送第一条消息，开始对话"}</div>}
+        {room.kind==="notice"?room.post?"发布后，所有已启用账号都可以看到":"公司公告将显示在这里":room.card?.orderRoom?"可发送消息或查看待处理疑问":room.kind==="project"?"在这里沟通，不会改变业务进度":"发送第一条消息，开始对话"}</div>}
       {page?.items.map((m,i)=>{
         const prev=page.items[i-1];
         const mine=m.author===me;
@@ -117,8 +124,9 @@ export function Thread({me,room,focus,reply,visible,signal}:{me:string;room:Room
             <div className="mc-message">
               {!grouped&&<div className="mc-author">{!mine&&<b>{m.name}</b>}<time title={new Date(m.sent).toLocaleString("zh-CN")}>{time(m.sent)}</time></div>}
               <div className="mc-bubble" data-mention={important} title={grouped?time(m.sent):undefined}>
-                {m.reply&&<button className="mc-quote" onClick={()=>fetchPage("locate",m.reply!.seq)}>{m.reply.name} · {m.reply.text}</button>}
-                {m.text&&<div className="mc-body"><PostBody post={m}/></div>}
+                {m.reply&&<button type="button" className="mc-quote" onClick={()=>fetchPage("locate",m.reply!.seq)}>{m.reply.name} · {m.reply.text}</button>}
+                {m.text&&!(renderCard&&m.context?.event==="question"&&room.card?.orderRoom&&room.card.questions.some(q=>q.id===m.context?.question))&&<div className="mc-body"><PostBody post={m}/></div>}
+                {renderCard?.(m)}
                 {m.files.map(f=><Attachment me={me} file={f} key={f.id}/>)}
               </div>
             </div>
@@ -126,9 +134,9 @@ export function Thread({me,room,focus,reply,visible,signal}:{me:string;room:Room
           </div>
         </div>;
       })}
-      {page?.newer&&<button className="mc-more" onClick={()=>fetchPage("later",last)} disabled={busy}>继续查看</button>}
+      {page?.newer&&<button type="button" className="mc-more" onClick={()=>fetchPage("later",last)} disabled={busy}>继续查看</button>}
     </div>
-    {(!near||page?.newer)&&<button className="mc-bottom" onClick={()=>{
+    {(!near||page?.newer)&&<button type="button" className="mc-bottom" onClick={()=>{
       if(page?.newer)void fetchPage("last");else if(scroller.current)scroller.current.scrollTop=scroller.current.scrollHeight;
     }}><ArrowDown/>{room.unread?room.unread+" 条新消息":"回到最新"}</button>}
   </div>;
@@ -145,7 +153,7 @@ function Pending({file}:{file:File}){
   },[file]);
   return url?<img src={url} alt=""/>:<FileText/>;
 }
-type ComposerProps = {
+export type ComposerProps = {
   me:string; room:Room; people:Person[]; value:Draft; update:(d:Draft)=>void;
   send:()=>void; busy:boolean; error:string; offline:boolean;
 };
@@ -232,7 +240,7 @@ export function Composer({me,room,people,value,update,send,busy,error,offline}:C
       <Icon disabled={busy} icon={ImagePlus} label="发送图片" click={()=>photos.current?.click()}/>
       {!!members.length&&<Icon disabled={busy} icon={AtSign} label="提及成员" click={()=>insert()}/>}
       <small>{text.length>3600?text.length+"/4000":notice?"全员可见":"Shift + Enter 换行"}</small>
-      <button className="mc-primary" disabled={!ready} onClick={send}><SendHorizontal/>{busy?"发送中":notice?"发布公告":"发送"}</button>
+      <button type="button" className="mc-primary" disabled={!ready} onClick={send}><SendHorizontal/>{busy?"发送中":notice?"发布公告":"发送"}</button>
     </div>
     {drag&&<span className="mc-drop">松开以添加文件</span>}
   </div>;

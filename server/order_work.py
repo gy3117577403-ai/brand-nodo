@@ -829,6 +829,9 @@ def sales_actions(c):
             actions.append("change")
     if w.get("tasks"):
         actions.append("tasks")
+        if can_answer_questions(c) and any(q.get("status") == "sales" for t in w["tasks"]
+                                           for q in t.get("questions", [])):
+            actions.append("answerQuestion")
         for task in w["tasks"]:
             if task["state"] == "returned":
                 actions.append("supplement")
@@ -858,6 +861,8 @@ def handle_sales(c, action, data):
         review(c, data, action == "approve")
     elif action == "issue":
         issue(c, data)
+    elif action == "answerQuestion":
+        question_event(c, get_task(c, data), action, data)
     elif action in ("supplement", "verify", "rework"):
         progress(c, action, data)
     elif action in ("comment", "upload", "mark"):
@@ -1213,6 +1218,17 @@ def visible_task(c, task):
     return (task["person"] == c.actor.id or task["type"] != "handoff" and not task["person"] and task["state"] == "waiting")
 
 
+def supervises_task(c, task):
+    """Read-only follow-up for the supervisor who actually assigned this handoff."""
+    return (c.local and task["type"] == "handoff" and task["state"] not in DISPATCH_STATES
+            and bool(task.get("person")) and task.get("supervisor") == c.actor.id and technical_supervisor(c))
+
+
+def original_drawing_ids(c, task):
+    return [f["id"] for f in c.data.get("files", []) if f["id"] in task["files"]
+            and f.get("task") == task["id"] and f["category"] == "技术资料" and f.get("by") == "系统"]
+
+
 def get_task(c, data):
     task = next((t for t in c.data.get("tasks", []) if t["id"] == data.get("ref")), None)
     need(task and (c.sales or visible_task(c, task)), "没有可办理的任务。", 403)
@@ -1248,30 +1264,115 @@ def progress(c, action, data):
     c.event(title + " · " + task["id"], note, task=task)
 
 
-def handoff_feedback(c, task, action, data):
+def can_answer_questions(c):
+    return (c.local and c.editor and c.actor.id == c.assignee and c.permits("订单管理", "编辑"))
+
+
+def question_can_ask(c, task):
+    return (c.local and task["type"] == "handoff" and not c.data.get("change")
+            and task["state"] in (*DISPATCH_STATES, "waiting", "active") and visible_task(c, task))
+
+
+def question_card(c, task, q):
+    # Derive actions from the current assignment on every read. Chat membership
+    # alone must never grant the right to answer or sign off for another user.
+    return dict(q, canAnswer=q["status"] == "sales" and can_answer_questions(c),
+                canReview=q["status"] == "review" and c.local and visible_task(c, task))
+
+
+def project_questions(c, task):
+    # Old free-text marks have no post or workflow. Leave their history intact.
+    return [question_card(c, task, q) for q in task.get("questions", []) if q.get("id")]
+
+
+def question_region(c, task, index, region):
+    need(type(region) is dict, "框选区域无效。")
+    drawing = {"index": index}
+    handoff_lines(c, task, [drawing], [f for f in c.data.get("files", []) if f["id"] in task["files"]])
+    file_id = uid(region.get("fileId"))
+    need(drawing.get("fileId") == file_id, "请选择当前产品的交接原图。", 403)
+    page, rotation = region.get("page"), region.get("rotation")
+    need(type(page) is int and 1 <= page <= 10000 and type(rotation) is int
+         and rotation in (0, 90, 180, 270), "图纸页码或旋转角度无效。")
+    x, y, w, h = [region.get(k) for k in ("x", "y", "w", "h")]
+    need(all(type(v) in (int, float) and 0 <= v <= 1 for v in (x, y, w, h))
+         and w > 0 and h > 0 and x+w <= 1.000001 and y+h <= 1.000001, "请在图纸范围内框选。")
+    return dict(fileId=file_id, page=page, rotation=rotation, x=x, y=y, w=w, h=h)
+
+
+def question_event(c, task, action, data):
+    """Append the business event and the room post in the same order transaction."""
+    import messages
+    need(task["type"] == "handoff" and c.local, "请选择当前技术交接。", 403)
+    files = []
+    note = string(data.get("note"), 1500)
+    if action == "question":
+        need(question_can_ask(c, task), "当前任务不能发起疑问。", 403)
+        index = data.get("line")
+        index = line_index(c, str(index) if type(index) is int else index)
+        need(index in task["lines"], "请选择当前任务中的产品。")
+        kind, pause = data.get("kind", "info"), data.get("pause", False)
+        need(kind in ("config", "drawing", "info") and type(pause) is bool, "请确认疑问类型和暂停选项。")
+        need(note, "请填写疑问说明。")
+        q = dict(id=str(uuid.uuid4()), task=task["id"], line=index, note=note, author=c.actor.id,
+                 by=c.actor.name, at=c.now, status="sales", kind=kind, pause=pause, history=[])
+        for key in ("current", "expected"):
+            if text := string(data.get(key), 200):
+                q[key] = text
+        if data.get("region") is not None:
+            q["region"] = question_region(c, task, index, data["region"])
+        if image := string(data.get("screenshot"), 14_000_000):
+            need("region" in q, "截图必须关联当前产品的图纸位置。")
+            files.append(dict(name="图纸框选" + (".jpg" if image.startswith("/9j/") else ".png"), data=image))
+        task.setdefault("questions", []).append(q)
+        title = "标记疑问"
+    else:
+        qid = uid(data.get("question"))
+        q = next((item for item in task.get("questions", []) if item.get("id") == qid), None)
+        need(q and q["line"] in task["lines"], "找不到本任务的疑问。", 404)
+        index = q["line"]
+        card = question_card(c, task, q)
+        if action == "answerQuestion":
+            need(card["canAnswer"], "请由当前销售经办人回复待确认的疑问。", 403)
+            need(note, "请填写回复。")
+            q.update(status="review", answer=note)
+            title = "销售已回复"
+        else:
+            need(card["canReview"], "请由当前技术经办人复核销售回复。", 403)
+            if action == "resolveQuestion":
+                q["status"] = "resolved"
+                title = "确认解决"
+            else:
+                need(action == "reopenQuestion" and note, "请填写追问内容。")
+                q["status"] = "sales"
+                title = "再次提问"
+    q["updated"] = c.now
+    q["history"].append(dict(event=action, by=c.actor.name, author=c.actor.id, at=c.now, note=note))
+    c.event(f"{title} · 第{index + 1}项 {c.lines[index].get('name', '')} · {task['id']}", note, task=task)
+    result = messages.order_post(c, task, q, action, files)
+    if action == "question" and result:
+        q["seq"] = result["seq"]
+
+
+def return_handoff(c, task, data):
     dispatch = task["state"] in DISPATCH_STATES
     if dispatch:
         need(manages_technical_task(c, task), "仅当前技术主管可办理。", 403)
     else:
-        need(task.get("person") == c.actor.id and (task["state"] == "active" or
-             (action == "question" and task["state"] == "waiting")), "请先接收该任务。", 403)
+        need(task.get("person") == c.actor.id and task["state"] == "active", "请先接收该任务。", 403)
     need(not c.data.get("change"), "订单变更处理中，请稍后办理。", 409)
-    note = required_text(data.get("note"), 1500, "疑问说明" if action == "question" else "退回原因")
+    note = required_text(data.get("note"), 1500, "退回原因")
     value = data.get("line")
     index = None
-    if dispatch or action == "question" or value is not None:
+    if dispatch or value is not None:
         index = line_index(c, str(value) if type(value) is int else value)
         need(index in task["lines"], "请选择当前任务中的产品。")
-    if action == "question":
-        task.setdefault("questions", []).append(dict(line=index, note=note, by=c.actor.name, at=c.now))
-        title = "标记疑问"
+    task.update(returnState=task["state"], state="returned", reason=note)
+    if index is None:
+        task.pop("returnLine", None)
     else:
-        task.update(returnState=task["state"], state="returned", reason=note)
-        if index is None:
-            task.pop("returnLine", None)
-        else:
-            task["returnLine"] = index
-        title = "退回补资料"
+        task["returnLine"] = index
+    title = "退回补资料"
     if index is not None:
         title += f" · 第{index + 1}项 {c.lines[index].get('name', '')}"
     c.event(title + " · " + task["id"], note, task=task)
@@ -1281,8 +1382,10 @@ def handle_engineer(c, action, data):
     task = get_task(c, data)
     need(not (task["type"] == "handoff" and not c.local), "当前订单已离开技术办理阶段。", 409)
     if task["type"] == "handoff":
-        if action in ("question", "return"):
-            return handoff_feedback(c, task, action, data)
+        if action in ("question", "resolveQuestion", "reopenQuestion"):
+            return question_event(c, task, action, data)
+        if action == "return":
+            return return_handoff(c, task, data)
         need(task["person"] == c.actor.id, "等待技术主管分配任务。", 403)
     note = string(data.get("note"), 1500)
     if action == "take":
@@ -1301,6 +1404,9 @@ def handle_engineer(c, action, data):
             task.update(state="verify", result=note)
             title = "提交整改验收"
         else:
+            paused = sorted({q["line"] + 1 for q in task.get("questions", [])
+                             if q.get("pause") and q.get("status") != "resolved"})
+            need(not paused, "第 " + "、".join(map(str, paused)) + " 项有暂停中的疑问，请先复核解决。", 409)
             task.update(state="done", result=note, completed=c.now)
             if not available_lines(c) and all(t["state"] == "done" for t in c.data["tasks"] if t["type"] == "handoff"):
                 c.data["phase"] = "done"
@@ -1313,6 +1419,8 @@ def handle_engineer(c, action, data):
 
 def sales_tasks(c):
     return [{**t, "stateLabel": TASK_STATES[t["state"]],
+             **({"questions": [question_card(c, t, q) if q.get("id") else q for q in t["questions"]]}
+                if t.get("questions") else {}),
              **({"supervisorName": c.name(t["supervisor"])} if t.get("supervisor") else {}),
              "personName": c.name(t["person"] or t.get("supervisor", "")) or
                            ("工厂待接收队列" if factory_issue(t) else "技术主管")}
@@ -1501,6 +1609,7 @@ def inbox(db, company, actor):
     need(actor.role == "engineering", "请使用技术岗位查看任务。", 403)
     people = roster(db)
     results = []
+    supervising = []
     policy = getattr(db, "staff_policy", None)
     supervisor = (staff_technical_supervisor(policy, actor) if policy else
                   actor.username in getattr(db, "preview_fulfillment", {}).get("technicalDispatcher", ()))
@@ -1517,12 +1626,15 @@ def inbox(db, company, actor):
             if review and task["type"] == "handoff" and task["state"] == "done":
                 task = dict(task, reviewOnly=True, files=[key for key in task["files"] if key in allowed_files])
             elif not visible_task(c, task):
+                if supervises_task(c, task):
+                    watched = dict(task, superviseOnly=True, files=original_drawing_ids(c, task))
+                    supervising.append(dict(task_record(c, watched, include_customer=True), superviseOnly=True))
                 continue
             if designers is None and task["state"] == "awaitingAssignment":
                 designers = technical_designers(c)
             results.append(task_record(c, task, include_customer=True))
     return {"items": sorted(results, key=lambda row: (row["task"]["deadline"], row["id"])),
-            "supervisor": supervisor, "designers": designers}
+            "supervisor": supervisor, "designers": designers, "supervising": supervising}
 
 
 def technical_cases(db, company, actor):
@@ -1591,8 +1703,13 @@ def download(db, company, actor, file_id):
     verifying = any(fulfillment.is_verifier(c, record) and
                     (record.get("file") == file_id or file_id in record.get("evidence", []))
                     for record in c.data.get("cases", []))
+    # A linked salesperson needs the handoff drawing to verify a question.
+    # Do not open the rest of the order file store to a task-only login.
+    assigned_original = any(t["type"] == "handoff" and file_id in original_drawing_ids(c, t)
+                            and (can_answer_questions(c) or supervises_task(c, t)) for t in c.data.get("tasks", []))
     need(not c.source["cancelled"] and
          (verifying or c.sales and not getattr(db, "staff_policy", None) or
+          assigned_original or
           any(file["id"] == file_id for file in fulfillment.production_files(c)) or
           any((c.active or t["type"] == "issue") and visible_task(c, t) and file_id in t["files"]
               for t in c.data.get("tasks", []))), "找不到可访问的附件。", 404)

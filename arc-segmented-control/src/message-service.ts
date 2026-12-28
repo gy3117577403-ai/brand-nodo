@@ -3,7 +3,21 @@ import { shareInbox } from "./shared-inbox";
 
 export type Person = { id:string; name:string; handle:string; job:string };
 export type Topic = { kind:"order"|"quote"|"handoff"|"exception"; ref:string; task:string };
-export type Card = Topic & { number:string; label:string; title:string; status:string; eligible:string[]; href:string };
+export type Product = { task:string; line:number };
+export type Region = { fileId:string; page:number; rotation:number; x:number; y:number; w:number; h:number };
+export type OrderTarget = { host?:HTMLElement|null; ref:string; task?:string; line?:number; question?:string;
+  ask?:boolean; region?:Region; preview?:string; current?:string };
+export type ProductLine = Product & {name:string;specification:string;fileId?:string;ask:boolean;lock?:string};
+export type Question = Product & {
+  id:string; note:string; by:string; at:string; status:"sales"|"review"|"resolved"; kind:"config"|"drawing"|"info";
+  current?:string; expected?:string; pause:boolean; answer?:string; canAnswer:boolean; canReview:boolean;
+  region?:Region; seq?:number;
+  history?:{event:"question"|"answerQuestion"|"resolveQuestion"|"reopenQuestion";by:string;at:string;note:string}[];
+};
+type BusinessCard = Topic & { number:string; label:string; title:string; status:string; eligible:string[]; href:string; autoOrder?:boolean };
+export type OrderCard = BusinessCard & {orderRoom:true;version:string;lines:ProductLine[];questions:Question[];salesName:string};
+export type Card = BusinessCard & ({orderRoom?:false}|OrderCard);
+export const matchesLine = (a:Product,b?:Product)=>a.task===b?.task&&a.line===b.line;
 export type Room = {
   id:string; title:string; kind:"direct"|"group"|"project"|"notice"; members:string[];
   revision:number; count:number; owner:string; post:boolean; manage:boolean; card:Card|null;
@@ -12,6 +26,7 @@ export type Room = {
 export type Upload = { id:string; name:string; size:number; picture:number; mime:string };
 export type Post = {
   seq:number; author:string; name:string; room:string; sent:number; text:string; files:Upload[];
+  context?: Product & {question?:string;event?:string};
   mentions:{id:string;name:string}[]; reply:{seq:number; name:string; text:string}|null;
 };
 export type Draft = { text:string; reply?:Post; files:File[]; nonce:string; mentions:Person[] };
@@ -138,12 +153,14 @@ export function useInbox(me:string){
     const restore=(event:PageTransitionEvent)=>{if(event.persisted)resume();};
     resume();
     window.addEventListener("nodo-workspace-wait",yieldSlot);
+    window.addEventListener("nodo:message-refresh",reread);
     document.addEventListener("visibilitychange",resume);
     window.addEventListener("online",resume);
     window.addEventListener("pagehide",stop);
     window.addEventListener("pageshow",restore);
     return ()=>{
       stop();document.removeEventListener("visibilitychange",resume);window.removeEventListener("online",resume);
+      window.removeEventListener("nodo:message-refresh",reread);
       window.removeEventListener("pagehide",stop);window.removeEventListener("pageshow",restore);
       window.removeEventListener("nodo-workspace-wait",yieldSlot);
     };

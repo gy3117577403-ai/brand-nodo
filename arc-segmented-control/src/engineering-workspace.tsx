@@ -61,10 +61,11 @@ type ReviewDialog = { task: EngineeringTask; action: "return" | "complete" };
 type TaskAction = keyof typeof resultMessages;
 type OrderDrawingRow = {
   id: string; name: string; customer: string; reference: string; searchText?: string; relatedOrder?: string;
+  tracking?: boolean; reviewQuestion?: boolean;
   status: OrderTaskStatus; phase: string; due: string; assignedToMe: boolean; assignee?: string; open: () => void; costing?: boolean;
 };
 function orderTaskFilter(order: OrderDrawingRow): TaskFilter {
-  return order.costing && order.status !== "done" ? "collaboration" : taskFilter(order.status);
+  return order.tracking || (order.costing && order.status !== "done") ? "collaboration" : taskFilter(order.status);
 }
 
 type OrderDrawingQueue = { rows: OrderDrawingRow[]; supervisor: boolean; failure: string };
@@ -156,7 +157,9 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort, draw
       render: (_, entry) => {
         const row = "order" in entry ? entry.order : entry.task;
         const complete = taskFilter("order" in entry ? entry.order.status : entry.task.state) === "done";
-        const action = "order" in entry && entry.order.costing ? "查看" : complete ? "查看记录" : "order" in entry && entry.order.status === "complaint" ? "确认结案"
+        const action = "order" in entry && entry.order.tracking ? "查看进度"
+          : "order" in entry && entry.order.reviewQuestion ? "复核疑问"
+          : "order" in entry && entry.order.costing ? "查看" : complete ? "查看记录" : "order" in entry && entry.order.status === "complaint" ? "确认结案"
           : "order" in entry && entry.order.phase === "待技术主管接收" ? "去接收"
           : "order" in entry && entry.order.status === "assignment" ? "去分配"
           : "order" in entry && entry.order.status === "review" ? "去审核" : "查看任务";
@@ -168,7 +171,7 @@ function TaskTable({ rows, currentId, emptyMessage, busy, onSelect, onSort, draw
             aria-controls={row.id === currentId ? "engineering-task-detail" : undefined}
             aria-label={("order" in entry ? entry.order.reference : entry.task.quoteCode) + "，" + action}
             data-task-key={row.id} className="home-todo-open eng-task-action"
-            data-actionable={!complete || undefined} disabled={busy}>
+            data-actionable={!complete && !("order" in entry && entry.order.tracking) || undefined} disabled={busy}>
             {action}<ArrowRight size={13} aria-hidden="true" />
           </button>
           {dueDate && <span className="eng-table-deadline" data-urgency={urgency ?? (!complete && dueDate <= dueBy ? "soon" : undefined)}>

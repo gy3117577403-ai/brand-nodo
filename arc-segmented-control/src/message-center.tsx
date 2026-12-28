@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { OrderThread } from "./message-order";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowLeft, BellOff, Check, ChevronRight, CircleAlert, Ellipsis, FolderKanban, Pin,
   PinOff, Search, SquarePen, Users, X } from "lucide-react";
-import { Composer, Thread } from "./message-thread";
+import { Composer, Thread, type ComposerProps, type ThreadProps } from "./message-thread";
 import { Contact, Create, Details, Face, Filter, Icon, Modal, SearchResults, Source, type Pane } from "./message-panels";
 import { count, draft, encode, note, personMatches, request, useInbox, when,
-  type Draft, type Room, type Start, type Topic } from "./message-service";
+  type Draft, type Room, type Start, type Topic, type OrderTarget, type Product, matchesLine } from "./message-service";
 import "./message-center.css";
 
 type Props={me:string;open:boolean;show:(v:boolean)=>void;badge:(n:number)=>void};
@@ -46,7 +48,15 @@ export function MessageCenter({me,open,show,badge}:Props){
   const people=mail?.people||[];
   const unread=rooms.reduce((n,r)=>n+count(r),0);
   const room=rooms.find(r=>r.id===selected);
-  const current=drafts[selected]||initial;
+  const [entry,setEntry]=useState<OrderTarget>();
+  const [context,setContext]=useState<Product>();
+  const [joining,setJoining]=useState(false);
+  const [elapsed,setElapsed]=useState(0);
+  const requestId=useRef(0);
+  const host=entry?.host;
+  const ticket=room?.card?.orderRoom?room.card:undefined;
+  const currentKey=context?JSON.stringify([selected,context.task,context.line]):selected;
+  const current=drafts[currentKey]||initial;
   const q=search.trim();
   const notice=room?.kind==="notice";
   const members=people.filter(p=>p.id!==me);
@@ -68,10 +78,64 @@ export function MessageCenter({me,open,show,badge}:Props){
     .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updated-a.updated);
 
   const locate=useCallback((id:string,seq=0)=>{
+    ++requestId.current;setJoining(false);setContext(undefined);setEntry(undefined);
     setSelected(id);setFocus({seq});setSearch("");setTab("全部");setPane(undefined);
     setIssue("");setCreate(undefined);setAnnounce(false);setChoose(undefined);
   },[]);
   useEffect(()=>{badge(unread)},[unread,badge]);
+  const roomMap=useRef(rooms);
+  roomMap.current=rooms;
+  const orderBadges=JSON.stringify(Object.fromEntries(rooms.flatMap(r=>r.card?.orderRoom?[[r.card.ref,count(r)]]:[])));
+  useEffect(()=>{
+    window.dispatchEvent(new CustomEvent("nodo:order-unread",{detail:JSON.parse(orderBadges)}));
+  },[orderBadges]);
+  const versions=useRef(new Map<string,string>());
+  useEffect(()=>{
+    if(!mail)return;
+    const next=new Map<string,string>();
+    for(const room of mail.rooms){
+      const card=room.card;
+      if(!card?.orderRoom)continue;
+      const {ref,version,questions}=card;
+      next.set(ref,version);
+      if(versions.current.get(ref)!==version){
+        window.dispatchEvent(new CustomEvent("nodo:order-activity",{detail:{ref,version,questions}}));
+      }
+    }
+    versions.current=next;
+  },[mail]);
+  const join=useCallback(async(next:OrderTarget)=>{
+    if(next.host===null){locate("");return}
+    const existing=roomMap.current.find(r=>r.card?.orderRoom&&r.card.ref===next.ref);
+    const select=(id:string)=>{
+      locate(id);
+      setEntry(next);
+      if(next.task&&next.line!=null)setContext({task:next.task,line:next.line});
+    };
+    show(!next.host);
+    if(existing){select(existing.id);return}
+    select("");
+    const key=requestId.current;
+    setJoining(true);
+    try{
+      const response=await request<{room:string}>(me,"orderRoom",{ref:next.ref});
+      if(requestId.current!==key)return;
+      select(response.room);
+      window.dispatchEvent(new Event("nodo:message-refresh"));
+    }catch(e){if(requestId.current===key){setJoining(false);setIssue(note(e))}}
+  },[locate,show,me]);
+  useEffect(()=>{
+    const onOpen=(e:Event)=>void join((e as CustomEvent<OrderTarget>).detail);
+    window.addEventListener("nodo:order-chat",onOpen);
+    return ()=>window.removeEventListener("nodo:order-chat",onOpen);
+  },[join]);
+  useEffect(()=>{
+    if(!joining&&!(entry&&!room&&!issue))return;
+    setElapsed(0);
+    const start=performance.now();
+    const id=window.setInterval(()=>setElapsed((performance.now()-start)/1000),200);
+    return ()=>window.clearInterval(id);
+  },[joining,entry,!!room,issue]);
   useEffect(()=>{
     const hash=()=>{if(location.hash==="#messages")show(true)};
     const openCard=(ev:MouseEvent)=>{
@@ -93,6 +157,10 @@ export function MessageCenter({me,open,show,badge}:Props){
   },[show]);
   useEffect(()=>{
     if(!mail||!target||!open)return;
+    const official=mail.rooms.find(r=>r.card?.orderRoom&&r.card.ref===target.ref);
+    if(official&&["order","handoff"].includes(target.kind)){
+      void join({ref:target.ref,task:target.task});setTarget(undefined);return;
+    }
     const matches=related(target);
     locate(matches.length===1?matches[0].id:"");
     if(!matches.length)setCreate(target);
@@ -102,6 +170,7 @@ export function MessageCenter({me,open,show,badge}:Props){
   const wasOpen=useRef(false);
   useEffect(()=>{
     if(!open&&wasOpen.current){
+      if(!entry?.host){++requestId.current;setEntry(undefined);setJoining(false)}
       setCreate(undefined);setChoose(undefined);setPane(undefined);setTarget(undefined);setIssue("");setAnnounce(false);setSearch("");
       if(location.hash==="#messages")history.replaceState(history.state,"",location.pathname+location.search);
     }
@@ -111,6 +180,9 @@ export function MessageCenter({me,open,show,badge}:Props){
     if(expired){setDrafts({});locate("");return}
     if(!mail)return;
     const allowed=new Set(mail.rooms.map(r=>r.id));
+    for(const r of mail.rooms)if(r.card?.orderRoom){
+      for(const line of r.card.lines)allowed.add(JSON.stringify([r.id,line.task,line.line]));
+    }
     setDrafts(old=>Object.keys(old).some(id=>!allowed.has(id))?
       Object.fromEntries(Object.entries(old).filter(([id])=>allowed.has(id))):old);
   },[mail,expired,locate]);
@@ -129,7 +201,7 @@ export function MessageCenter({me,open,show,badge}:Props){
     return ()=>window.removeEventListener("beforeunload",guard);
   },[drafts]);
   function update(d:Draft){
-    setDrafts(old=>({...old,[selected]:d}));setErrors(old=>({...old,[selected]:""}));
+    setDrafts(old=>({...old,[currentKey]:d}));setErrors(old=>({...old,[currentKey]:""}));
   }
   async function direct(id:string){
     if(opening)return;
@@ -148,22 +220,51 @@ export function MessageCenter({me,open,show,badge}:Props){
     if(!room||!room.post||pendingIds.current.has(id))return;
     pendingIds.current.add(id);
     setSending(old=>({...old,[id]:true}));
-    setErrors(old=>({...old,[id]:""}));
+    setErrors(old=>({...old,[currentKey]:""}));
     setAnnounce(false);
     try{
       const {text,reply,files,nonce,mentions}=current;
+      const linked=reply?.context||context;
       const payload={room:id,text,parent:reply?.seq||0,nonce,
+        context:ticket&&linked?{task:linked.task,line:linked.line}:undefined,
         mentions:mentions.filter(p=>text.includes("@"+p.name)).map(p=>p.id),files:await Promise.all(files.map(encode))};
       await request(me,"send",payload);
-      setDrafts(old=>({...old,[id]:draft()}));
+      setDrafts(old=>({...old,[currentKey]:draft()}));
       setSignals(old=>({...old,[id]:(old[id]||0)+1}));
-    }catch(e){setErrors(old=>({...old,[id]:note(e)}))}
+    }catch(e){setErrors(old=>({...old,[currentKey]:note(e)}))}
     finally{
       pendingIds.current.delete(id);
       setSending(old=>({...old,[id]:false}));
     }
   }
   const close=()=>show(false);
+  const selectProduct=(product?:Product)=>setContext(product?{task:product.task,line:product.line}:undefined);
+  const thread:ThreadProps|undefined=room&&{
+    me,room,focus,signal:signals[selected]||0,
+    visible:!create&&!announce&&!choose&&(!pane||window.innerWidth>970),
+    reply:m=>{if(!sending[selected])update({...current,reply:m,nonce:crypto.randomUUID()})}
+  };
+  const composer:ComposerProps|undefined=room&&{
+    room,me,people,update,offline,busy:!!sending[selected],error:errors[currentKey]||"",value:current,
+    send:()=>notice?setAnnounce(true):void send()
+  };
+  const conversation=room&&thread&&composer&&(ticket?
+    context&&!ticket.lines.some(row=>matchesLine(row,context))?
+      <p className="mc-quiet">该产品已不在当前任务中。<button type="button" className="mc-link" onClick={()=>selectProduct()}>查看全部</button></p>:
+      <OrderThread key={selected} {...{thread,composer,entry,context}} card={ticket} select={selectProduct} dismiss={close}/>:
+    <><Thread {...thread}/><Composer {...composer}/></>);
+  const waiting=<p className="mc-quiet" role="status">正在进入会话 · {elapsed.toFixed(1)} 秒</p>;
+  if(host)return createPortal(<div className="mc-ui mc-embedded" aria-label="订单群聊" onKeyDown={e=>{
+    if(e.key==="Enter"&&e.target instanceof HTMLInputElement&&e.target.type==="text")e.preventDefault();
+  }}>
+    <div className="mc-heading"><Users/><div className="mc-text"><strong>{room?.title||entry.ref}</strong>
+      {room&&<small title={memberNames(room)}>{room.count} 人 · {memberNames(room)}</small>}</div>
+      <Icon label="收起订单群聊" icon={X} click={()=>window.dispatchEvent(new Event("nodo:order-chat-close"))}/>
+    </div>
+    {expired||issue||offline?<div className="mc-error" role="alert">{expired?"登录状态已变化，请刷新工作台":issue||"连接中断，正在重连…"}
+      {!!issue&&<button type="button" className="mc-link" onClick={()=>join(entry)}>重试</button>}</div>:null}
+    {conversation||(!issue&&!expired&&waiting)}
+  </div>,host);
   return <Dialog.Root open={open} onOpenChange={show}><Dialog.Portal>
     <Dialog.Overlay className="mc-scrim"/>
     <Dialog.Content className="mc-ui mc-shell" data-active={!!room} aria-describedby={undefined}
@@ -232,15 +333,11 @@ export function MessageCenter({me,open,show,badge}:Props){
         {room&&mail?<div className="mc-split" key={room.id}>
           <div className="mc-body-pane">
             {room.card&&<Source card={room.card}/>}
-            <Thread me={me} room={room} focus={focus} signal={signals[selected]||0}
-              visible={!create&&!announce&&!choose&&(!pane||window.innerWidth>970)}
-              reply={m=>{if(!sending[selected])update({...current,reply:m,nonce:crypto.randomUUID()})}}/>
-            <Composer {...{room,me,people,update,offline}} busy={sending[selected]||false}
-              error={errors[selected]||""} value={current} send={()=>notice?setAnnounce(true):void send()}/>
+            {conversation}
           </div>
           {pane&&<Details key={pane} me={me} mail={mail} pane={pane} room={room} locate={locate}
             start={setCreate} show={setPane} close={()=>setPane(undefined)} toggle={toggle} leave={()=>locate("")}/>}
-        </div>:!expired&&mail&&(!selected?<Welcome create={setCreate} available={available}/>:<p className="mc-quiet">正在进入会话…</p>)}
+        </div>:!expired&&mail&&(!selected&&!joining?<Welcome create={setCreate} available={available}/>:waiting)}
       </div>
       {(issue||offline||expired)&&<div className="mc-alert" role="alert"><CircleAlert/>
         {expired?"登录状态已变化，请刷新工作台":offline?"连接中断，正在重连…":issue}

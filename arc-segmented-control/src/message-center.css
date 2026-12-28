@@ -316,3 +316,103 @@
 @media(prefers-reduced-motion:reduce) {
   .mc-ui,.mc-scrim,.mc-ui *,.mc-ui *:before {animation:none!important;transition:none!important}
 }
+
+/* The same order conversation runs in Messages and beside the drawing. */
+.mc-ui.mc-embedded {
+  position:relative;inset:auto;display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;
+  width:100%;height:100%;margin:0;border-radius:0;box-shadow:none;z-index:auto;animation:mc-appear .16s ease-out;
+  --on:light-dark(#15696c,#80d9d7);--ring:light-dark(#23918e,#8de3df);
+  --send:light-dark(#166a6d,#22706d);--pick:light-dark(#e4f3f2,#203e40);
+}
+.mc-embedded>.mc-heading {min-height:56px;padding:8px 12px;gap:10px;border-bottom:1px solid var(--line)}
+.mc-embedded>.mc-heading>svg {color:var(--on);height:20px;width:20px}
+.mc-embedded .mc-stream {padding:7px 12px 12px}
+.mc-embedded .mc-post {gap:6px}
+.mc-embedded .mc-post .mc-reply {width:23px;opacity:.7}
+.mc-embedded .mc-post .mc-reply>svg {width:15px}
+.mc-embedded .mc-bubble {padding:8px 10px}
+.mc-embedded .mc-compose {margin:6px 10px 12px;padding:7px}
+.mc-embedded .mc-compose textarea {min-height:40px}
+.mc-embedded .mc-actions small {display:none}
+.mc-embedded .mc-actions .mc-primary {margin-left:auto}
+.mc-embedded .mc-file,.mc-embedded .mc-image {width:100%}
+.mc-embedded .mc-body {font-size:13px}
+.mc-order-tools {
+  display:flex;align-items:center;gap:9px;flex:none;min-width:0;padding:9px 18px;
+  background:var(--surface);border-bottom:1px solid var(--line);font-size:13px;
+}
+.mc-embedded .mc-order-tools {padding:8px 10px;gap:6px}
+.mc-order-tools select {
+  appearance:auto;flex:1;min-width:0;height:31px;background:var(--side);border:1px solid var(--line);
+  padding-inline:5px 2px;border-radius:8px;font:inherit;color:var(--ink);text-overflow:ellipsis;
+}
+.mc-ui .mc-order-tools button {font-size:12px;white-space:nowrap;flex:none;gap:4px}
+.mc-order-tools select:focus-visible {outline:2px solid var(--ring)}
+.mc-ui .mc-open-questions,.mc-ui [data-state] {
+  font-size:12px;font-weight:500;display:inline-flex;align-items:center;white-space:nowrap;
+  padding:3px 7px;border-radius:7px;color:light-dark(#a34f0a,#eec086);background:light-dark(#fff2e3,#503920);
+}
+.mc-open-questions svg {width:13px;height:13px}
+.mc-open-questions:hover,.mc-open-questions[aria-pressed=true] {box-shadow:inset 0 0 0 1px currentColor}
+.mc-ui [data-state=review] {background:var(--pick);color:var(--on)}
+.mc-ui [data-state=resolved] {color:light-dark(#167359,#88dabe);background:light-dark(#e2f5ec,#19453a)}
+.mc-question-list {flex:1;padding:4px 12px}
+.mc-question-list>button {display:flex;width:100%;padding:12px 7px;gap:8px;font-size:13px;text-align:left}
+.mc-question-list>button:hover {background:var(--wash)}
+.mc-question-list>button+button {border-top:1px solid var(--line)}
+.mc-question-list>button>span:first-child {display:grid;min-width:0;flex:1;gap:3px}
+.mc-question-list :is(b,small) {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mc-question-list svg {width:15px;color:var(--quiet)}
+.mc-ui .mc-product-tag {font-size:11px;color:var(--sub);max-width:100%;overflow-wrap:anywhere}
+.mc-ui .mc-product-tag:hover {color:var(--on)}
+.mc-product-tag svg {width:13px;height:13px}
+.mc-order-card {
+  display:grid;gap:5px;width:100%;border-radius:10px;border:1px solid var(--line);padding:9px 11px 5px;
+  background:var(--surface);color:var(--ink);min-width:0;grid-template-columns:minmax(0,1fr);
+}
+.mc-order-card>.mc-link {justify-content:flex-end;padding:6px 0;white-space:nowrap;max-width:100%}
+.mc-order-card>.mc-link small {overflow:hidden;text-overflow:ellipsis;flex:1}
+.mc-order-card .mc-facts+.mc-link {border-top:1px solid var(--line)}
+.mc-message:has(.mc-order-card) {width:min(355px,76%)}
+.mc-bubble:has(.mc-order-card) {width:100%}
+.mc-facts {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;overflow-wrap:anywhere;font-size:13px;text-align:left}
+.mc-facts>div {display:flex;align-items:baseline;gap:8px}
+.mc-facts>div>small {flex:none}
+.mc-facts-title {justify-content:space-between;margin-bottom:3px}
+.mc-facts .mc-pause {color:light-dark(#a34f0a,#f1b66b)}
+.mc-ui .mc-crop {
+  position:relative;display:grid;place-items:center;height:100px;width:100%;padding:4px;overflow:hidden;
+  border:1px solid var(--line);background:white;font-size:12px;color:#365060;margin-top:4px;
+}
+.mc-ui .mc-crop img {width:100%;height:90px;object-fit:contain}
+.mc-crop span:last-child {
+  display:flex;align-items:center;gap:4px;position:absolute;bottom:4px;right:4px;padding:3px 7px;
+  background:rgb(17 41 52 / 80%);border-radius:6px;color:white;
+}
+.mc-crop svg {width:14px;height:14px}
+.mc-crop:hover {border-color:var(--on)}
+.mc-edit {display:flex;flex-direction:column;min-height:0;flex:auto;margin:0 auto;width:min(100%,545px);text-align:left}
+.mc-edit-head,.mc-edit-actions {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 15px;flex:none}
+.mc-edit-body {display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:2px 15px 14px;flex:1;font-size:13px;overflow-wrap:anywhere}
+.mc-edit-body>* {flex:none}
+.mc-edit-body p {white-space:pre-wrap;user-select:text;border-radius:9px;padding:9px 10px;background:var(--wash)}
+.mc-edit-body .mc-tabs {align-self:stretch}
+.mc-edit-body .mc-tabs button {font-size:12px;flex:auto;padding-inline:5px}
+.mc-edit-body label {display:grid;gap:5px;font-size:13px;color:var(--sub)}
+.mc-edit-body label>span {display:flex;align-items:center;justify-content:space-between;gap:5px}
+.mc-edit-body label>span button {font-size:12px;padding:0}
+.mc-edit-body :is(textarea,input:not([type=checkbox])) {
+  display:block;width:100%;color:var(--ink);background:var(--surface);border:1px solid var(--line);
+  padding:7px 9px;border-radius:9px;min-height:36px;line-height:1.55;resize:vertical;text-align:start;
+}
+.mc-edit-body :is(textarea,input):focus-visible {outline:2px solid var(--ring);outline-offset:-1px}
+.mc-edit-body .mc-check-line {display:flex;align-items:center;gap:7px;cursor:pointer}
+.mc-edit-body .mc-check-line input {width:15px;height:15px;accent-color:var(--send)}
+.mc-edit-actions {border-top:1px solid var(--line);padding-block:10px;justify-content:flex-end}
+.mc-edit-actions>small {margin-right:auto}
+.mc-edit-actions button {min-width:0;overflow:hidden}
+@media(max-width:720px){
+  .mc-order-tools {gap:4px;padding:8px}
+  .mc-order-tools .mc-open-questions {padding-inline:5px}
+  .mc-message:has(.mc-order-card) {max-width:calc(100% - 68px)}
+}

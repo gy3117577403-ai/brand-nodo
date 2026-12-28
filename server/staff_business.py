@@ -140,6 +140,8 @@ WRITES = {
     "plan": ("发货管理", "备货"),
     "take": ("技术交接", "设计"), "finish": ("技术交接", "设计"), "return": ("技术交接", "设计"),
     "question": ("技术交接", "设计"), "supplement": ("订单管理", "编辑"),
+    "answerQuestion": ("订单管理", "编辑"),
+    "resolveQuestion": ("技术交接", "设计"), "reopenQuestion": ("技术交接", "设计"),
     "upload": ("技术交接", "设计"), "payment": ("回款与开票", "登记回款"), "invoice": ("回款与开票", "登记开票"),
     "reverse": ("回款与开票", "冲正"), "approve": ("订单管理", "审批"), "reject": ("订单管理", "审批"),
     "assign": ("订单管理", "指派"), "delegate": ("订单管理", "指派"),
@@ -189,7 +191,7 @@ def check_write(case, action, data):
     target = order_resource(case, menu, case.data.get("submittedBy"))
     if menu == "技术交接":
         task = next((x for x in case.data.get("tasks", []) if x["id"] == data.get("ref")), None)
-        if action in ("return", "question") and task and task["type"] == "handoff":
+        if action in ("return", "question", "resolveQuestion", "reopenQuestion") and task and task["type"] == "handoff":
             from order_work import manages_technical_task
             if manages_technical_task(case, task):
                 return
