@@ -742,6 +742,7 @@ def create_contract_order(db, company, contract_id, document, owner, team):
     number = next_sales_order_id(db, company)
     snapshot = {
         "origin": "direct-contract", "customer": document["customer"], "contractNumber": contract_id,
+        **({"selectionId": document["selectionId"], "type": document["orderType"]} if document.get("selectionId") else {}),
         "trackingVersion": 2,
         "name": document["project"], "due": document["orderDue"], "amount": document["amount"],
         "stage": "sales", "cancelled": False, "currentNode": "",
@@ -947,7 +948,7 @@ def reserve_direct_number(db, company, owner, data):
     return number
 
 
-def create_direct(db, company, owner, name, data):
+def create_direct(db, company, owner, name, data, *, selection_id=None, order_type=None):
     """Record a direct contract; a new contract with an order due date creates its order on approval."""
     need("id" not in data, "直签合同编号由系统生成。")
     need(not set(data) - {"requestId", "customer", "customerId", "project", "terms", "amountCents", "lines", "orderDue", "clauseTerms"},
@@ -991,6 +992,7 @@ def create_direct(db, company, owner, name, data):
     contract_id = reservation["number"] if reservation else new_direct_number(db, company, now)
     need(not contract_number_taken(db, company, contract_id), "合同编号已存在，请核对编号。", 409)
     snapshot = {
+        **({"selectionId": selection_id, "orderType": order_type} if selection_id else {}),
         "origin": "direct", "customer": customer, "project": project, "status": "待审核", "review": pending_review(),
         "ownerName": name, "amount": cents / 100, "amountCents": cents, "signedOn": "",
         "generatedOn": now.isoformat(timespec="seconds"), "terms": string(data.get("terms"), 4000),

@@ -143,6 +143,7 @@ export type QuoteOutputUpdate = {
   edits: (QuoteOutputEdit & { key: string; revision: number })[];
 };
 export interface SelectionDoc {
+  directFlow?: { kind: "contract" | "order"; orderType: string; documentId?: string };
   copiedVersionId?: string;
   draftVersion?: string;
   inquiryType?: "常规" | "投标";
@@ -422,6 +423,10 @@ export const saveQuotePricing = (id: string, pricing: QuotePricingSettings) =>
 export const saveQuoteOutput = (id: string, data: QuoteOutputUpdate) =>
   request<QuoteOutputSettings>("/quotes/" + id + "/quote-output", "PUT", data);
 type SalesConfigurationLine = Pick<SalesPriceLine, "key" | "revision" | "factor"> & { configuration: Specs };
+export const startDirectSelection = (id: string, kind: "contract" | "order", customerId: string, orderType: string) =>
+  request<SelectionDoc>("/quotes/" + id + "/direct-start", "POST", { kind, customerId, orderType });
+export const finishDirectSelection = (id: string, lines: SalesConfigurationLine[], outputRevision: number, amountCents: number) =>
+  request<{ id: string; kind: "contract" | "order" }>("/quotes/" + id + "/direct-finish", "POST", { lines, outputRevision, amountCents });
 export const markQuoteGenerated = (id: string, signature: string, lines: SalesConfigurationLine[], outputRevision: number) =>
   request<SelectionDoc>("/quotes/" + id + "/quote-generated", "POST", { signature, lines, outputRevision });
 type PendingLines = Pick<SelectionLine, "key" | "revision">[];

@@ -176,7 +176,6 @@
   flex: 0 1 auto;
   grid-auto-columns: 102px;
 }
-.creation-steps { margin-block: 10px; }
 :is(#sales-output-progress, .quote-status-strip > ol) {
   display: grid;
   grid-auto-flow: column;
@@ -1163,9 +1162,9 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   --focus-outline: var(--focus);
 }
 #sales-record a[href]:where(:not([download], .sales-record-path a)) { color: var(--workspace-link-ink); }
-#sales-record :where(a[download], button:enabled):not([aria-disabled="true"], [role="tab"], [role="combobox"], .sales-record-path button),
+#sales-record :where(a[download], button:enabled):not(.ow-primary, .primary, .quote-primary-action, [aria-disabled="true"], [role="tab"], [role="combobox"], .sales-record-path button),
 :where(.sel-dialog, .quote-product-dialog, .price-drawer-picker)
-  :where(a[href], button:enabled, summary):not([aria-disabled="true"], [role="tab"], [role="combobox"]) {
+  :where(a[href], button:enabled, summary):not(.ow-primary, .primary, .quote-primary-action, [aria-disabled="true"], [role="tab"], [role="combobox"]) {
   color: var(--operation-ink);
 }
 #sales-record :where(a[download], button):not([role="tab"], [role="combobox"], [aria-pressed], .sales-record-path > button):focus-visible,

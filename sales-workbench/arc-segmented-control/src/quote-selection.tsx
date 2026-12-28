@@ -57,7 +57,7 @@ import {
   changeQuoteProduct,
   type ProductAction,
   calculateSalesQuote,
-  confirmSalesCalculation,
+  confirmSalesCalculation, finishDirectSelection,
   type QuoteOutputSettings,
   explain,
   generateRevisionQuoteSheet,
@@ -145,6 +145,7 @@ type Props = {
   formatAmount: (amount: number) => string;
   discountScope: string;
   onPreview?: () => void;
+  onDirectCreated?: (result: { id: string; kind: "contract" | "order" }) => void;
   onReviewControls?: (controls: {
     reason: string;
     generateReason: string;
@@ -401,7 +402,7 @@ function frozenSelection(version: QuoteVersion): SelectionDoc {
   };
 }
 
-export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise, orderLinked, openSheetInitially, openConfigInitially, flowHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, formatAmount, discountScope, onPreview, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
+export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise, orderLinked, openSheetInitially, openConfigInitially, flowHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, formatAmount, discountScope, onPreview, onDirectCreated, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
   const id = approved?.quoteId ?? quote!.intake.requestId;
   const [doc, setDoc] = useState<SelectionDoc | null>(() => approved ? frozenSelection(approved) : null),
     [key, setKey] = useState(initialLine);
@@ -440,6 +441,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const [previewLine,setPreviewLine] = useState<{key:string;items?:TrialItem[]}>();
   const [openAccessory, setOpenAccessory] = useState(openAccessoryInitially);
   const previewPending = useRef(false);
+  const finishing = useRef(false);
   const resumed = useRef(false);
   const [pastStep, setPastStep] = useState<3 | 4 | 5>();
   const [inspecting, setInspecting] = useState(false);
@@ -1126,6 +1128,28 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     : "";
   const readyToPreview = !revising && onPreview && (hasCurrentSheet || (!draftOutputReason && !!currentCalculation));
   const draftSubmitReason = draftOutputReason || (hasCurrentSheet ? "" : "请先按当前报价生成报价单。");
+
+  const directLabel = doc?.directFlow?.kind === "contract" ? "生成合同" : "生成销售订单";
+  const directReason = draftOutputReason.replaceAll("生成报价单", directLabel);
+  async function finishSelection() {
+    if (!doc?.directFlow || !onDirectCreated || finishing.current) return;
+    if (directReason || !currentCalculation || draftQuoteTotal === undefined) {
+      setCalculationError(directReason || "请先保存并计算。");
+      return;
+    }
+    finishing.current = true;
+    setBusy(true);
+    try {
+      const result = await finishDirectSelection(id, salesLines.map((item, index) => ({
+        key: item.key, revision: item.revision, factor: item.factor,
+        configuration: { ...calculationLines[index].fields, series: item.fields.series },
+      })), settings?.revision ?? 0, Math.round(draftQuoteTotal * 100));
+      if (alive.current) onDirectCreated(result);
+    } catch (error) {
+      finishing.current = false;
+      if (alive.current) { setBusy(false); setCalculationError(explain(error)); }
+    }
+  }
 
   async function generateDraftSheet(): Promise<DraftQuoteSheet> {
     if (!doc || draftOutputReason) throw new Error(draftOutputReason || "请先完成整单报价核算。");
@@ -2512,13 +2536,14 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       }}
       total={checkTotal}
       accessories={tableAccessories} />}
-    {checkingData && !pricingReadOnly && !review && onPreview && (
+    {checkingData && !pricingReadOnly && !review && (doc?.directFlow ? onDirectCreated : onPreview) && (
       <div className="quote-generate-actions arc-workbench-theme">
         <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={busy || calculating}
-          title={draftOutputReason || undefined} onClick={() => {
-            if (readyToPreview) onPreview();
+          title={(doc?.directFlow ? directReason : draftOutputReason) || undefined} onClick={() => {
+            if (doc?.directFlow) void finishSelection();
+            else if (readyToPreview) onPreview?.();
             else setCalculationError(draftOutputReason || "请先保存并计算。");
-          }}>生成报价单</Button>
+          }}>{doc?.directFlow ? directLabel : "生成报价单"}</Button>
       </div>
     )}
   </>;
