@@ -54,7 +54,7 @@ function MaterialFields({ target, update, items, node, readOnly }: Pick<Props, "
       {item && !item.priced && <small>待补价</small>}
     </div>
     <div className="snde-qty">
-      <Select label="数量来源" value={qty.type} disabled={readOnly}
+      <Select label="数量来源" value={qty.type} disabled={readOnly} popupClassName="arc-workbench-theme"
         options={choices(quantities).map(o => ({ ...o, disabled:
           o.value === "follow" && !node.parent || o.value === "length" && item?.measure === "piece" }))}
         onValueChange={type => update({ qty: { type: type as Quantity["type"], value: 1 } })} />
@@ -83,15 +83,16 @@ function Conditions({ groups, update, labels, readOnly }: {
           const options = labels[test.field];
           return <div className="snde-test" key={j}>
             <span>{j ? "且" : i ? "或" : "当"}</span>
-            <Select label="条件字段" hideLabel value={test.field} disabled={readOnly}
+            <Select label="条件字段" hideLabel value={test.field} disabled={readOnly} popupClassName="arc-workbench-theme"
               options={choices(fields).map(o => ({ ...o, disabled: !!labels[o.value] && !Object.keys(labels[o.value]).length }))}
               onValueChange={field => {
                 const values = labels[field];
                 set({ field, op: values ? "=" : ">=", value: values ? Object.keys(values)[0] : "" });
               }} />
-            <Select label="比较方式" hideLabel value={test.op} disabled={readOnly}
+            <Select label="比较方式" hideLabel value={test.op} disabled={readOnly} popupClassName="arc-workbench-theme"
               options={choices(options ? categories : numbers)} onValueChange={op => set({ ...test, op })} />
             {options ? <Select label="条件值" hideLabel value={String(test.value)} options={choices(options)}
+              popupClassName="arc-workbench-theme"
               placeholder="选择条件值" disabled={readOnly} onValueChange={value => set({ ...test, value })} />
               : <label className="snde-value">
                 <input type="number" aria-label="条件数值" step="any" min="0" value={test.value} disabled={readOnly}
@@ -229,7 +230,7 @@ export function StandardNodeEditor(props: Props) {
       <Checkbox label="启用" disabled={readOnly} checked={node.enabled} onCheckedChange={enabled => update({ enabled: !!enabled })} />
     </div>
     <Input label="节点名称" value={node.name} disabled={readOnly} maxLength={120} onChange={e => update({ name: e.target.value })} />
-    <Select label="配置方式" value={node.mode} disabled={readOnly}
+    <Select label="配置方式" value={node.mode} disabled={readOnly} popupClassName="arc-workbench-theme"
       options={choices(modes).map(o => ({ ...o, disabled: o.value === "linked" && !node.parent }))}
       onValueChange={value => setMode(value as ConfigNode["mode"], value === "conditional" || value === "optional" && ruled)} />
     {node.mode === "optional" && <Checkbox label="按规则搭配" checked={ruled} disabled={readOnly}
