@@ -1109,6 +1109,8 @@ def draft_deletion(db, qid):
     )
     need(not latest_review(db, qid), "报价已有审核记录，不能删除。", 409)
     need(not engineering.quote_statuses(db, qid), "已有技术交接记录，不能删除整份报价。", 409)
+    need(not quote_technical_costing.active(db, COMPANY, qid),
+         "报价已有技术核算申请，不能删除或清空。", 409)
     lines = list(db.execute(
         "SELECT id,revision,status FROM lines WHERE quote_id=? ORDER BY ordinal", (qid,)
     ))

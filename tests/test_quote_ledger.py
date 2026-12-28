@@ -105,6 +105,10 @@ class QuoteLedgerTest(unittest.TestCase):
     def test_technical_request_between_preview_and_apply_blocks_removal(self):
         sales = self.login()
         target = self.draft("S90118")
+        url = "/api/selection/quotes/" + target["id"]
+        status, _, data = sales.request(url + "/deletion")
+        self.assertEqual(status, 200)
+        confirmation = {"token": json.loads(data)["token"]}
         params = {"action": "trash", "items": [{"id": target["id"]}]}
         checked = self.request(sales, BASE + "/changes", params)["items"]
         self.assertEqual(checked[0]["status"], "ready")
@@ -117,7 +121,12 @@ class QuoteLedgerTest(unittest.TestCase):
             row = self.request(sales, BASE + "/changes", request)["items"][0]
             self.assertEqual(row["status"], "skipped")
             self.assertIn("技术核算", row["reason"])
-        self.assertEqual(sales.request("/api/selection/quotes/" + target["id"])[0], 200)
+        for path, payload in (("/deletion", None), ("/deletion", confirmation), ("/clear-draft", confirmation)):
+            status, _, data = sales.request(url + path, data=payload, route="selection")
+            self.assertEqual(status, 409, data)
+            self.assertIn("技术核算", data.decode())
+        self.assertEqual(sales.request(url)[0], 200)
+        self.assertEqual(sales.request("/api/selection/files/" + target["lines"][0]["files"][0]["id"])[0], 200)
 
     def test_undo_applies_only_to_the_same_removal(self):
         sales = self.login()

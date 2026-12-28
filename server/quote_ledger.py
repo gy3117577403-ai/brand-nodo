@@ -9,7 +9,6 @@ from datetime import datetime, timezone
 
 import customers
 import quote_flow
-import quote_technical_costing
 from workspace_common import Problem, encoded, need, string, uid
 
 
@@ -185,8 +184,6 @@ def evidence(db, row, action, check_draft):
     if action in {"trash", "restore"}:
         need(row["owner"] == db.owner, "回收与恢复仅限本人的未使用草稿。", 403)
     if action == "trash":
-        need(not quote_technical_costing.active(db, row["company"], row["id"]),
-             "报价已有技术核算申请，不能移入回收站。", 409)
         return check_draft(db, row["id"])["token"]
     if action == "archive":
         version = next(iter(quote_version_rows(db, row["company"], row["id"])), None)
