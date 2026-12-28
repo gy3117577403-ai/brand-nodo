@@ -252,6 +252,45 @@ async function run() {
     assert.equal(changes.length, writes);
     assert.deepEqual(await trash(), []);
     console.log("PASS normal row navigation to three products and back without writes");
+    // Simulate the next release in this disposable origin. A normal editable
+    // checkbox must still block installation, unlike the list's temporary picks.
+    const build = "b".repeat(24);
+    const css = "/* isolated update fixture */";
+    const integrity = "sha256-" + require("node:crypto").createHash("sha256").update(css).digest("base64");
+    let offer;
+    await page.route("**/api/workspace/build?*", async route => {
+      const response = await route.fetch();
+      offer = { ...await response.json(), build };
+      await route.fulfill({ json: offer });
+    });
+    await page.route("**/api/workspace/update-package?*", route => route.fulfill({ json: {
+      ...offer, files: [{ url: "/test-selection.css?nodo=" + build, integrity, size: css.length }]
+    } }));
+    await page.route("**/test-selection.css?*", route => route.fulfill({
+      body: css, contentType: "text/css", headers: { "X-Nodo-Build": build }
+    }));
+    await page.reload();
+    await waitForRows();
+    await mark("S90102").click();
+    await all.click();
+    await button("取消选择").click();
+    await announced(0);
+    await page.evaluate(() => {
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = "editable-field";
+      document.body.appendChild(input);
+      input.click();
+    });
+    await page.locator("#nodo-update-status").click();
+    await button("下载更新").click();
+    await button("立即更新").click();
+    await page.getByText("请先保存或结束本页编辑。", { exact: true }).waitFor();
+    await page.locator("#editable-field").evaluate(field => field.remove());
+    await Promise.all([page.waitForEvent("load"), button("立即更新").click()]);
+    await waitForRows();
+    assert.equal(changes.length, writes);
+    console.log("PASS transient picks allow an update and unrelated edits still block it");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

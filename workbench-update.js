@@ -46,6 +46,8 @@
   function input(event) {
     const field = event.target;
     if (!(field instanceof Element) || !field.matches('input,textarea,select,[contenteditable]')) return;
+    // The business list's header and row checkboxes are a transient selection, never draft edits.
+    if (field.matches('#home-todo-table table[data-selectable] input[type="checkbox"]:is([data-nav="head"],[data-nav="row"])')) return;
     // Only explicitly recoverable fields may opt out. No copying passwords,
     // files, free-form business data or incomplete orders to shared storage.
     if (field.matches('[type="search"],[role="searchbox"]') ||
