@@ -1,0 +1,41 @@
+.quote-current-progress[data-row] {
+  display: flex;
+  justify-content: center;
+  font-size: 12px;
+  margin-block-start: 3px;
+  white-space: normal;
+}
+.quote-current-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--secondary, inherit);
+  font-size: 13px;
+  font-weight: 400;
+}
+.quote-cost-progress {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 2px 7px;
+  vertical-align: middle;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.quote-cost-progress[data-compact] { gap: 1px 5px; }
+.quote-cost-progress > svg { flex: none; color: var(--operation-ink, currentColor); }
+.quote-cost-progress > [role="timer"] {
+  color: var(--secondary, inherit);
+  font-size: max(.9em, 12px);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.quote-cost-progress[data-state="failed"],
+.quote-cost-progress[data-state="failed"] > svg { color: var(--danger, #ac3538); }
+.quote-cost-progress[data-state="offline"] > svg { color: var(--amber-ink, #9c6011); }
+@keyframes quote-progress-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: no-preference) {
+  .quote-cost-progress[data-state="running"] > svg { animation: quote-progress-spin 1s linear infinite; }
+}

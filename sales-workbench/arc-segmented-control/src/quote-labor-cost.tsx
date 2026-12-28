@@ -1,17 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
+import { ChevronDown, RotateCw } from "lucide-react";
 import Button from "./arc/button/button";
 import { Input } from "./arc/input/input";
 import RadioCards from "./arc/radio-cards/radio-cards";
 import { confirmLabor, type LaborMethod, type LaborRequest, type LaborResult, type LaborSetting,
   type SelectionLine, type Specs } from "./selection-api";
-import { loadLabor, revisedSelection, useMaterialRefresh } from "./quote-material-book";
+import { CostProgress, reportCostTask, TimedLoad, type CostTiming } from "./quote-cost-progress";
+import { loadLabor } from "./quote-cost-reader";
+import { revisedSelection, type MaterialBook } from "./quote-material-book";
 import { money } from "./quote-material-cost";
 import "./quote-labor-cost.css";
 
 export interface LaborProps {
   laborEditable: boolean;
-  rememberLabor: (line: SelectionLine, fields: Specs, grade: string, data?: LaborResult) => void;
+  book: MaterialBook;
   onLaborSaved: (setting: LaborSetting, result: LaborResult, grade: string) => void;
 }
 type Context = LaborProps & {
@@ -29,39 +31,48 @@ function issue({ line, fields, draft }: Context) {
 }
 
 function useTrial(context: Context, setting?: LaborSetting, persistView = false) {
-  const { quote, line, draft, fields, grade, rememberLabor } = context;
+  const { quote, line, draft, fields, grade, book } = context;
   const [attempt, retry] = useState(0);
-  const refresh = useMaterialRefresh(Boolean(setting));
-  const message = issue(context);
+  const message = issue(context) || (!book.eligible(line.key) ? "请先完成选型。" : undefined);
   const input: LaborRequest | undefined = setting && !message ? {
     ...setting, revision: line.revision, grade, fields: draft ? fields : undefined,
   } : undefined;
   const body = input && JSON.stringify(input);
-  const key = JSON.stringify([quote, line.key, body, refresh, attempt]);
-  const [state, setState] = useState<{key: string; data?: LaborResult; error?: string}>();
-  const data = state?.key === key ? state.data : undefined;
-  const error = message || (state?.key === key ? state.error : undefined);
-  const loading = Boolean(body && !data && !error);
+  const measured = book.job(line.key).labor;
+  const blocked = measured?.timing?.state === "failed" || measured?.key === "unverified";
+  const key = JSON.stringify([quote, line.key, body, attempt, measured?.key, blocked]);
+  const [state, setState] = useState<{ key: string; data?: LaborResult; error?: string; timing?: CostTiming }>();
   useEffect(() => {
-    if (!body) return;
+    if (!body || persistView || blocked) return;
     const controller = new AbortController();
     const { signal } = controller;
-    // A pending model belongs to one product, selection, grade and set of inputs.
-    // Discard the old response even when it arrives while the next result is loading.
+    const taskId = quote + ":" + line.key + ":labor:trial";
+    const update = (timing?: CostTiming) => {
+      if (signal.aborted) return;
+      reportCostTask(taskId, line.name, timing);
+      setState({ key, timing });
+    };
     const timer = window.setTimeout(() => {
-      loadLabor(quote, line.key, JSON.parse(body), signal).then(result => {
-        if (signal.aborted) return;
-        setState({ key, data: result });
-        if (persistView) rememberLabor(line, fields, grade, result);
+      update({ state: "running", stage: "核对计工净重", started: Date.now() });
+      loadLabor(quote, line.key, JSON.parse(body), signal, update).then(result => {
+        if (!signal.aborted) setState({ key, data: result });
       }).catch(reason => {
-        if (signal.aborted) return;
-        setState({ key, error: reason instanceof Error ? reason.message : "人工成本读取失败。" });
-        if (persistView) rememberLabor(line, fields, grade);
-      });
-    }, persistView ? 0 : 160);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [key, body, quote, line.key, grade, persistView, rememberLabor]);
-  return { input, data, error, loading, retry: () => retry(count => count + 1) };
+        if (!signal.aborted) setState({ key, error: reason instanceof Error ? reason.message : "人工成本读取失败。" });
+      }).finally(() => { if (!signal.aborted) reportCostTask(taskId, line.name); });
+    }, 160);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      reportCostTask(taskId, line.name);
+    };
+  }, [key, body, quote, line.key, line.name, persistView, blocked]);
+  const saved = persistView && input ? measured : undefined;
+  const trial = state?.key === key ? state : undefined;
+  const data = saved?.data && "subtotal" in saved.data ? saved.data : trial?.data;
+  const timing = blocked ? measured?.timing : saved?.timing ?? trial?.timing;
+  const error = message || (timing?.state === "failed" ? timing.issue : trial?.error);
+  return { input, data, error, timing, loading: Boolean(input && !data && !error),
+    retry: () => persistView || blocked ? book.retry(line.key, "labor") : retry(count => count + 1) };
 }
 
 export function useSavedLabor(context: Context, enabled: boolean) {
@@ -168,7 +179,7 @@ export function LaborDetails({ context, saved, close, saving, setSaving }: {
           {input && <Button type="button" variant="ghost" size="sm" onClick={current.retry}>
             <RotateCw size={14} aria-hidden />重试</Button>}</div>
         : loading ? <div className="labor-note" role="status">
-          <LoaderCircle className="price-spinner" size={16} aria-hidden />正在核对三维零件净重…</div>
+          {current.timing ? <CostProgress timing={current.timing} /> : <TimedLoad label="核对计工净重" />}</div>
         : <div className="labor-note">{invalid ? "人工折扣请填写大于或等于 0 的数字" : "选择 JA 或 JE 查看人工成本"}</div>}
       </div>
       {pieces && <LaborPieces result={pieces} />}
@@ -177,7 +188,7 @@ export function LaborDetails({ context, saved, close, saving, setSaving }: {
       {saveError && <span role="alert">{saveError}</span>}
       {!laborEditable && <span>仅报价负责人可确认</span>}
       <Button type="button" variant="secondary" disabled={saving} onClick={close}>{laborEditable ? "取消" : "关闭"}</Button>
-      {laborEditable && <Button type="submit" disabled={!active}>{saving ? "保存中…" : "确认"}</Button>}
+      {laborEditable && <Button type="submit" disabled={!active}>{saving ? <TimedLoad label="保存" compact /> : "确认"}</Button>}
     </div>
   </form>;
 }

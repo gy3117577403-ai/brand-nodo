@@ -5,6 +5,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { catalogCover } from "./catalog-preview";
 import { assetUrl, type PriceRecord } from "./price-library-api";
 import { MeshViewport } from "./price-model-viewer";
+import { TimedLoad } from "./quote-cost-progress";
 import type { AssemblyItem } from "./selection-api";
 
 export type ModelPreview = {
@@ -78,6 +79,7 @@ export function AccessoryPreview({ preview, close, refresh }: {
       }}>
       {preview && record && <div className="assembly-model-stage">
         {record.meshUrl ? <MeshViewport name={record.name} record={record} meshUrl={record.meshUrl}
+          loadingIndicator={<TimedLoad compact label="正在加载三维模型" />}
           onRematch={() => { setWide(false); close(); refresh(); }}
           poster={preview.poster} emptyLabel="暂无三维模型" controls={(reset, ready) =>
             <div className="assembly-model-tools">

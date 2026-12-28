@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TimedLoad } from "./quote-cost-progress";
 import { Button } from "./arc/button/button";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
@@ -77,7 +78,7 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId, problem
     {openCatalog || selected ? <Select label="面价来源" options={[manualOption, ...options]}
       value={selected?.id ?? "manual"} onValueChange={choose} /> :
       <Button type="button" size="sm" variant="secondary" onClick={() => setOpenCatalog(true)}>从附件价格库选用</Button>}
-    {openCatalog && (error ? <p role="alert">{error}</p> : !catalog ? <p role="status">正在读取附件目录…</p>
+    {openCatalog && (error ? <p role="alert">{error}</p> : !catalog ? <p><TimedLoad compact label="正在读取附件目录" /></p>
       : !options.length ? <p role="status">目录暂无可选附件，可填写已核定的面价。</p> : null)}
     {selected && <p role="status">{fields.accessoryCatalogPriced === false
       ? "此规格缺少销售价，请更换规格或联系管理员补价。" : "计算报价时自动使用库中销售价。"}</p>}

@@ -1,16 +1,14 @@
-import { useEffect, useState } from "react";
-import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
+import { ChevronDown, RotateCw } from "lucide-react";
 import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-import { loadMaterial, revisedSelection, useMaterialRefresh } from "./quote-material-book";
+import { CostProgress, TimedLoad } from "./quote-cost-progress";
+import { revisedSelection, type MaterialBook } from "./quote-material-book";
 import { type MaterialBreakdown, type MaterialCostRow, type SelectionLine, type Specs } from "./selection-api";
 import "./quote-material-cost.css";
 
 export type MaterialProps = {
   preview: boolean;
-  quote: string; line: SelectionLine; fields: Specs; draft: boolean; cabinet?: SelectionLine; cabinetDraft?: boolean;
-  remember: (line: SelectionLine, fields: Specs, cabinet: SelectionLine | undefined, data: MaterialBreakdown, suppliesOnly?: boolean) => void;
-  grades: Map<string, string>;
+  quote: string; line: SelectionLine; fields: Specs; draft: boolean; book: MaterialBook;
 };
 const steelOptions = ["SUS304", "SUS316"].map(value => ({ value, label: value }));
 const yuan = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -99,69 +97,28 @@ function prompt(fields: Specs) {
 }
 
 export function useMaterialPreview(
-  { quote, line, fields, draft, cabinet, cabinetDraft, grades, remember }: MaterialProps,
+  { line, fields, draft, book }: MaterialProps,
   mode?: "materials" | "supplies" | "coating",
 ) {
-  const message = draft && revisedSelection(line, fields) ? "交接后的选型有改动，请先保存并核对技术版本。" : prompt(fields);
-  const refresh = useMaterialRefresh(Boolean(mode && !message));
-  const [grade, setGrade] = useState(() => grades.get(line.key) ?? "SUS304");
-  const [attempt, retry] = useState(0);
-  const [waiting, setWaiting] = useState(false);
-  const [response, setResponse] = useState<{ key: string; data?: MaterialBreakdown; issue?: string }>();
-  const source = cabinet && JSON.stringify({
-    key: cabinet.key, revision: cabinet.revision,
-    fields: cabinetDraft && cabinet.status !== "submitted" && !cabinet.receipt ? cabinet.fields : undefined,
-  });
-  const body = draft && line.status !== "submitted" && !line.receipt ? JSON.stringify(fields) : "";
-  const suppliesOnly = mode === "supplies";
-  const key = JSON.stringify([mode, quote, line.key, line.revision, body, source, refresh, attempt, grade,
-    line.coatingSetting?.version]);
-  useEffect(() => {
-    if (!mode || message) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    setWaiting(false);
-    const timer = window.setTimeout(() => setWaiting(true), 15000);
-    loadMaterial(quote, line.key, line.revision, body ? JSON.parse(body) : undefined,
-      grade, signal, source ? JSON.parse(source) : undefined, suppliesOnly).then(data => {
-      if (signal.aborted) return;
-      if (suppliesOnly && !data.supplies) {
-        setResponse({ key, issue: data.supplyIssue || "未取得装配清单，请重试。" });
-        return;
-      }
-      if (mode === "coating" && !data.coating) {
-        setResponse({ key, issue: "未取得喷涂明细，请重试。" });
-        return;
-      }
-      // A dismissed dialog or a failed trial must never clear a previously priced row.
-      if (!suppliesOnly) grades.set(line.key, grade);
-      remember(line, fields, cabinet, data, suppliesOnly);
-      setResponse({ key, data });
-    }).catch(err => {
-      if (!signal.aborted) setResponse({ key, issue: err instanceof Error ? err.message : "成本读取失败。" });
-    }).finally(() => window.clearTimeout(timer));
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [mode, key, quote, line, body, source, grade, message, grades, remember, suppliesOnly]);
-
-  const current = response?.key === key && !message ? response : undefined;
-  const result = current?.data;
-  const options = mode === "materials" && (result?.grade || response?.data?.grade) && <div className="mat-grade">
+  const message = draft && revisedSelection(line, fields) ? "交接后的选型有改动，请先保存并核对技术版本。"
+    : prompt(fields) || (!book.eligible(line.key) ? "请先完成选型。" : "");
+  const { data, timing } = book.job(line.key).material ?? {};
+  const grade = book.grades.get(line.key) ?? "SUS304";
+  const issue = timing?.state === "failed" ? timing.issue : !data ? undefined
+    : mode === "supplies" && !data.supplies ? data.supplyIssue || "未取得装配清单，请重试。"
+    : mode === "coating" && !data.partsOnly && !data.coating ? "未取得喷涂明细，请重试。" : undefined;
+  const result = !mode || message || !data ? undefined
+    : mode === "supplies" ? data.supplies ? data : undefined : !data.partsOnly && !issue ? data : undefined;
+  const options = mode === "materials" && (data?.grade || book.grades.has(line.key)) && <div className="mat-grade">
     <span>试算牌号</span>
     <SegmentedControl variant="workbench" options={steelOptions} value={grade} label="试算不锈钢牌号"
-      onValueChange={setGrade} />
+      onValueChange={value => book.setGrade(line.key, value)} />
   </div>;
-  const progress = suppliesOnly ? "正在核对辅材…" : fields.kind !== "cabinet" ? "正在计算材料成本…" : waiting
-    ? "板件仍在展开，可先查看其他产品。" : "正在展开本柜板件…";
-  const problem = message || current?.issue;
-  const status = problem ? <div className="mat-status">
-    <p role={current?.issue ? "alert" : "status"}>{problem}</p>
-    {current?.issue && <Button type="button" size="sm" variant="secondary" onClick={() => retry(n => n + 1)}>
+  const status = <div className="mat-status">
+    {message ? <p role="status">{message}</p> : timing ? <CostProgress timing={timing} />
+      : issue ? <p role="alert">{issue}</p> : <TimedLoad label="核对成本明细" />}
+    {!message && issue && <Button type="button" size="sm" variant="secondary" onClick={() => book.retry(line.key, "material")}>
       <RotateCw size={14} aria-hidden />重试</Button>}
-  </div> : <div className="mat-status" role="status">
-    <LoaderCircle size={18} aria-hidden />{progress}
   </div>;
   return { result, options, status };
 }

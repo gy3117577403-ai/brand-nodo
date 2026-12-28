@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { TimedLoad } from "./quote-cost-progress";
 import { createRoot } from "react-dom/client";
 import { workspaceApiOrigin } from "./selection-api";
 
@@ -79,7 +80,7 @@ export function QuoteDataLog({ quoteId, flow = false }: { quoteId?: string; flow
         </li></ul>}
       </article>;
     })}
-    {state === "loading" && <p role="status">正在加载数据日志…</p>}
+    {state === "loading" && <p><TimedLoad compact label="正在加载数据日志" /></p>}
     {state === "done" && !rows.length && <p className="order-flow-empty">{flow ? "暂无流程动态" : "暂无数据日志"}</p>}
     {state === "error" && <button type="button" className="button" onClick={() => setRetry(n => n + 1)}>加载失败，重试</button>}
     {state === "more" && <button type="button" className="button" onClick={() => setOffset(n => n + 50)}>查看更多</button>}

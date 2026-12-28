@@ -61,7 +61,7 @@ export function QuotePricePanel(props: Props) {
   const { result, options, status } = useMaterialPreview(props, mode);
   const liveLabor = category === labor && preview && isSalesAE(fields) && !line.receipt && line.status !== "submitted"
     && !selected?.details.length;
-  const grade = props.grades.get(line.key) ?? "SUS304";
+  const grade = props.book.grades.get(line.key) ?? "SUS304";
   const laborContext = { ...props, grade };
   const savedLabor = useSavedLabor(laborContext, open && liveLabor);
   const plates = mode === "materials" && result ? materialGroups(result) : [];

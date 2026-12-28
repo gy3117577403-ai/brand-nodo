@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { LoaderCircle, ScanLine, X } from "lucide-react";
+import { TimedLoad } from "./quote-cost-progress";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { turn } from "./drawing-notes";
@@ -166,7 +167,7 @@ export function DimensionBox({ source, page, angle, file, picker, host }: {
     </div>
     {!reading && createPortal(<div className="dimension-guide drawing-glass" data-dragging={!!rect && !working}>
       {working ? <LoaderCircle size={16}/> : <ScanLine size={16}/>}
-      <span role="status">{working ? "正在读取尺寸…" : hint || "框选宽 × 高 × 深"}</span>
+      {working ? <TimedLoad compact label="正在读取尺寸" /> : <span role="status">{hint || "框选宽 × 高 × 深"}</span>}
       <button type="button" aria-label="取消框选" onClick={picker.cancel}>取消</button>
     </div>,host)}
     {reading && <AssessSize picker={picker} reading={reading} retry={() => retry()} fullscreen={host.dataset.expanded==="true"}/>}

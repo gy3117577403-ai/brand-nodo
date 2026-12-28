@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MaterialEstimate } from "./quote-project-cost";
-import { previewLabor, previewMaterialCost, type LaborRequest, type LaborResult, type MaterialBreakdown, type MaterialOrigin,
-  type CoatingBreakdown, type SelectionLine, type SelectionDoc, type Specs } from "./selection-api";
+import type { MaterialBreakdown, CoatingBreakdown, SelectionLine, SelectionDoc, Specs } from "./selection-api";
+import { QuoteCostReader, type Target, type ProductJob } from "./quote-cost-reader";
+import { findIssue, withCabinetUnit } from "./selection-specs";
 import { materialsChanged } from "./material-events";
 import { isSalesAE } from "./selection-mount-material";
 
@@ -23,46 +24,17 @@ export function useMaterialRefresh(enabled: boolean) {
     };
     window.addEventListener(materialsChanged, refresh);
     window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener(materialsChanged, refresh);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [enabled]);
   return revision;
-}
-
-async function pollCost<T extends object>(request: () => Promise<T | { pending: true }>, signal: AbortSignal, timeout: string): Promise<T> {
-  const start = Date.now();
-  while (!signal.aborted) {
-    const next = await request();
-    if (!("pending" in next)) return next;
-    const elapsed = Date.now() - start;
-    if (elapsed > 300000) throw new Error(timeout);
-    if (signal.aborted) break;
-    await new Promise<void>(resolve => {
-      const finish = () => { window.clearTimeout(timer); signal.removeEventListener("abort", finish); resolve(); };
-      const timer = window.setTimeout(finish, elapsed > 15000 ? 3500 : 1250);
-      signal.addEventListener("abort", finish, { once: true });
-    });
-  }
-  throw new DOMException("已取消", "AbortError");
-}
-
-export function loadMaterial(quote: string, line: string, revision: number, fields: Specs | undefined,
-  grade: string | undefined, signal: AbortSignal, origin?: MaterialOrigin, partsOnly?: boolean) {
-  return pollCost<MaterialBreakdown>(() => previewMaterialCost(quote, line, revision, fields, grade, signal, origin, partsOnly),
-    signal, "展开时间较长，请稍后重试。");
-}
-
-export function loadLabor(quote: string, line: string, input: LaborRequest, signal: AbortSignal) {
-  return pollCost<LaborResult>(() => previewLabor(quote, line, input, signal), signal, "三维零件取量时间较长，请稍后重试。");
-}
-
-function laborIdentity(line: SelectionLine, fields: Specs, grade: string) {
-  return JSON.stringify([identity(line, fields), line.laborSetting, grade]);
 }
 
 function identity(line: SelectionLine, f: Specs, cabinet?: SelectionLine): string {
@@ -91,142 +63,84 @@ function unverified(signature: string, fields: Specs, lookup: "checking" | "fail
     partIds: partsOf(fields).map(part => part.id) };
 }
 
-// Session-only display data. Never write a material estimate to a quote, a price audit or a discount.
-export function useMaterialBook(quote: string, saved?: SelectionDoc) {
-  const grades = useRef(new Map<string, string>());
-  const refreshVersion = useMaterialRefresh(Boolean(saved));
-  const [entries, setEntries] = useState<Record<string, Entry>>({});
-  const previous = useRef<{ saved: SelectionDoc; refreshVersion: number } | null>(null);
-  const [labor, setLabor] = useState<Record<string, { signature: string; data?: LaborResult }>>({});
-  const rememberLabor = useCallback((line: SelectionLine, fields: Specs, grade: string, data?: LaborResult) => {
-    const signature = laborIdentity(line, fields, grade);
-    setLabor(old => ({ ...old, [line.key]: { signature, data } }));
-  }, []);
-  // Re-opened quotes may have saved methods but no trial amounts in this session.
-  // Never start a model for an unconfirmed method or edit the saved selection here.
-  useEffect(() => {
-    if (!saved) return;
-    const controller = new AbortController();
-    async function check(lines: SelectionLine[]) {
-      for (const line of lines) {
-        if (controller.signal.aborted) return;
-        if (!line.laborSetting || !isSalesAE(line.fields) || line.status === "submitted" || line.receipt) continue;
-        const grade = grades.current.get(line.key) ?? "SUS304";
-        const input = { ...line.laborSetting, revision: line.revision, grade };
-        const data = await loadLabor(quote, line.key, input, controller.signal).catch(() => undefined);
-        if (!controller.signal.aborted && grade === (grades.current.get(line.key) ?? "SUS304"))
-          rememberLabor(line, line.fields, grade, data);
-      }
+function estimate(signature: string, fields: Specs, data: MaterialBreakdown): Entry {
+  const rows = [...data.plates, ...data.parts];
+  const weighed = rows.filter(row => row.weight != null && Number.isFinite(row.weight));
+  const parts = [...data.parts, ...(data.supplies?.rows ?? [])];
+  const partCosts: Record<string, number> = {};
+  for (const part of parts) {
+    if (part.id && part.amount != null && Number.isFinite(part.amount)) {
+      partCosts[part.id] = (partCosts[part.id] ?? 0) + part.amount;
     }
-    void check(saved.lines);
-    return () => controller.abort();
-  }, [quote, saved, rememberLabor, refreshVersion]);
-  const remember = useCallback((line: SelectionLine, fields: Specs, cabinet?: SelectionLine,
-    data?: MaterialBreakdown | "checking", suppliesOnly = false) => {
-    const signature = identity(line, fields, cabinet);
-    setEntries(old => {
-      const next = { ...old };
-      if (data && data !== "checking") {
-        // Inspecting supplies does not expand the cabinet. Keep the last complete material ledger.
-        if (suppliesOnly && old[line.key]?.signature === signature && !old[line.key].lookup) {
-          next[line.key] = { ...old[line.key], supplies: data.supplies };
-          return next;
-        }
-        const rows = [...data.plates, ...data.parts];
-        const weighed = rows.filter(row => row.weight != null && Number.isFinite(row.weight));
-        const parts = [...data.parts, ...(data.supplies?.rows ?? [])];
-        const partCosts: Record<string, number> = {};
-        for (const part of parts) {
-          if (part.id && part.amount != null && Number.isFinite(part.amount)) {
-            partCosts[part.id] = (partCosts[part.id] ?? 0) + part.amount;
-          }
-        }
-        next[line.key] = {
-          partCosts,
-          weightKg: weighed.length ? weighed.reduce((kg, row) => kg + row.weight!, 0) : undefined,
-          partialWeight: !!data.partsOnly || rows.length !== weighed.length,
-          signature, subtotal: data.subtotal, complete: data.complete, trial: data.trial, partsOnly: data.partsOnly,
-          supplies: data.supplies, coating: data.coating,
-          partIds: Array.from(new Set([...data.parts, ...(data.supplies?.rows ?? []), ...(fields.salesAssembly?.standard ?? [])]
-            .flatMap(row => row.id ? [row.id] : []))),
-        };
-      } else next[line.key] = unverified(signature, fields, data ?? "failed");
-      return next;
-    });
-  }, []);
+  }
+  return {
+    partCosts,
+    weightKg: weighed.length ? weighed.reduce((kg, row) => kg + row.weight!, 0) : undefined,
+    partialWeight: !!data.partsOnly || rows.length !== weighed.length,
+    signature, subtotal: data.subtotal, complete: data.complete, trial: data.trial, partsOnly: data.partsOnly,
+    supplies: data.supplies, coating: data.coating,
+    partIds: Array.from(new Set([...data.parts, ...(data.supplies?.rows ?? []), ...(fields.salesAssembly?.standard ?? [])]
+      .flatMap(row => row.id ? [row.id] : []))),
+  };
+}
 
-  useEffect(() => {
-    const prior = previous.current;
-    previous.current = saved ? { saved, refreshVersion } : null;
-    if (!saved) return;
-    const controller = new AbortController();
-    const parents = new Map(saved.lines.map(line => [line.key, line]));
-    const parentOf = (line: SelectionLine) => parents.get(line.fields.accessorySource ?? "");
-    // On a plate-only save, keep verified rows on screen and resume any unfinished lookups.
-    // A catalogue refresh, a new selection or re-entering pricing still rechecks every product.
-    const plateOnly = prior && prior.refreshVersion === refreshVersion &&
-      saved.lines.length === prior.saved.lines.length && saved.lines.every((line, index) => {
-        const old = prior.saved.lines[index];
-        return line === old || (line.key === old.key && line.fields === old.fields &&
-          line.revision === old.revision && line.coatingSetting !== old.coatingSetting);
+// Keep pricing separate from the saved selection, the approved quote and its audit.
+export function useMaterialBook(quote: string, saved: SelectionDoc | undefined,
+  edits: Record<string, { fields: Specs }>, migrated: Map<string, Specs>, pricing: boolean) {
+  const [, redraw] = useState(0);
+  const reader = useMemo(() => new QuoteCostReader(quote, () => redraw(n => n + 1)), [quote]);
+  useEffect(() => () => reader.clear(), [reader]);
+  const [grades, setGrades] = useState(new Map<string, string>());
+  const [attempt, again] = useState(0);
+  const refresh = useMaterialRefresh(Boolean(saved));
+  const targets = useMemo(() => {
+    const eligible = new Map<string, Target>();
+    if (!saved) return eligible;
+    const draft = (l: SelectionLine) => !l.receipt && l.status !== "submitted" &&
+      Boolean(migrated.has(l.key) || edits[l.key]);
+    const lines = saved.lines.map(l => draft(l) ? {
+      ...l, fields: withCabinetUnit(migrated.get(l.key) ?? edits[l.key].fields),
+    } : l);
+    for (const line of lines) {
+      const { fields, key } = line;
+      if (!materialProduct(fields) || findIssue(fields)) continue;
+      const cabinet = fields.kind === "cabinet";
+      if (cabinet && (!fields.cabinetMaterial || !fields.frontDoor)) continue;
+      const parent = lines.find(l => l.key === fields.accessorySource);
+      const grade = grades.get(key) ?? "SUS304";
+      const edited = draft(line);
+      const parentDraft = parent && draft(parent);
+      const base = [identity(line, fields, parent), grade, edited, parentDraft];
+      eligible.set(key, { line, fields, draft: edited, grade, parent, parentDraft,
+        material: JSON.stringify([...base, line.coatingSetting]),
+        labor: cabinet && line.status !== "submitted" && !line.receipt
+          ? JSON.stringify([identity(line, { ...fields, finish: "" }), grade, edited, line.laborSetting]) : undefined,
       });
-    const refreshPlates: SelectionLine[] = [];
-    const lines = saved.lines.filter(line => {
-      if (!materialProduct(line.fields) || line.status === "draft") return false;
-      const entry = entries[line.key];
-      if (!plateOnly || !entry || entry.lookup || entry.partsOnly ||
-          entry.signature !== identity(line, line.fields, parentOf(line))) return true;
-      if ((entry.coating?.version ?? 0) !== (line.coatingSetting?.version ?? 0)) refreshPlates.push(line);
-      return false;
-    });
-    const checks = Object.fromEntries(lines.map(line => [line.key,
-      unverified(identity(line, line.fields, parentOf(line)), line.fields, "checking")]));
-    if (lines.length) setEntries(old => ({ ...old, ...checks }));
-    async function check(line: SelectionLine, partsOnly: boolean, fallback?: MaterialBreakdown) {
-      const parent = parentOf(line);
-      const grade = grades.current.get(line.key) ?? "SUS304";
-      const current = () => !controller.signal.aborted && grade === (grades.current.get(line.key) ?? "SUS304");
-      try {
-        const data = await loadMaterial(quote, line.key, line.revision, undefined, grade,
-          controller.signal, parent && { key: parent.key, revision: parent.revision }, partsOnly);
-        if (current()) {
-          remember(line, line.fields, parent, data);
-          return data;
-        }
-      } catch {
-        if (current()) remember(line, line.fields, parent, fallback);
-      }
     }
-    // Show the parts first, then load cabinet weights one at a time.
-    async function refresh() {
-      for (const line of refreshPlates) {
-        if (controller.signal.aborted) return;
-        await check(line, false);
-      }
-      const cabinets = new Map<SelectionLine, MaterialBreakdown>();
-      for (const line of lines) {
-        if (controller.signal.aborted) return;
-        const cabinet = line.fields.kind === "cabinet";
-        const quick = await check(line, cabinet);
-        if (quick && cabinet) cabinets.set(line, quick);
-      }
-      for (const [line, quick] of cabinets) {
-        if (controller.signal.aborted) return;
-        await check(line, false, quick);
-      }
-    }
-    void refresh();
-    return () => controller.abort();
-  }, [quote, saved, remember, refreshVersion]);
+    return eligible;
+  }, [saved, edits, migrated, grades]);
+  // Product navigation never resets this effect. Coalesce dimension keystrokes before starting CAD.
+  useEffect(() => {
+    const inputs = [...targets.values()];
+    if (!inputs.length) { reader.clear(); return; }
+    const timer = window.setTimeout(() => void reader.sync(inputs), inputs.some(t => t.draft) ? 480 : 0);
+    return () => window.clearTimeout(timer);
+  }, [reader, targets, pricing, refresh, attempt]);
+
+  function job(key: string): ProductJob {
+    const target = targets.get(key);
+    return target ? reader.current(target) : {};
+  }
 
   function projection(lines: SelectionLine[]) {
     const results: Record<string, Estimate> = {};
     for (const line of lines) {
       const f = line.fields;
       if (!materialProduct(f)) continue;
-      const item = entries[line.key];
-      const parent = lines.find(row => row.key === f.accessorySource);
-      const current = item?.signature === identity(line, f, parent) ? item : undefined;
+      const target = targets.get(line.key);
+      const { material, labor } = job(line.key);
+      const current = target && (material?.data ? estimate(target.material, f, material.data)
+        : unverified(target.material, f, material?.timing?.state === "failed" ? "failed" : "checking"));
       // A linked purchase is eligible for lookup, but only a self-made item
       // (including one awaiting its formula) replaces its purchase cost.
       if (f.kind === "accessory" && !(current ? current.partIds.length : f.catalogParts?.accessory?.length)) continue;
@@ -238,16 +152,20 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
       // A saved installation-plate override does not revise the product or invalidate its other ledgers.
       if (current?.coating && current.coating.version !== (line.coatingSetting?.version ?? 0))
         results[line.key] = { ...results[line.key], coating: undefined };
-      const laborEntry = labor[line.key];
-      if (line.laborSetting && laborEntry?.data &&
-          laborEntry.signature === laborIdentity(line, f, grades.current.get(line.key) ?? "SUS304")) {
-        results[line.key] = { ...results[line.key], labor: laborEntry.data };
+      if (line.laborSetting && labor?.data && "subtotal" in labor.data) {
+        results[line.key] = { ...results[line.key], labor: labor.data };
       }
     }
     return results;
   }
-  return { grades: grades.current, remember, rememberLabor, projection };
+  return {
+    grades, job, projection, eligible: (key: string) => targets.has(key),
+    setGrade: (key: string, grade: string) => setGrades(old => new Map(old).set(key, grade)),
+    retry: (key: string, type: "material" | "labor") => { reader.retry(key, type); again(n => n + 1); },
+  };
 }
+
+export type MaterialBook = ReturnType<typeof useMaterialBook>;
 
 export function materialSummary(lines: SelectionLine[], view?: Record<string, MaterialEstimate>, category?: "supplies" | "labor") {
   if (!view) return;

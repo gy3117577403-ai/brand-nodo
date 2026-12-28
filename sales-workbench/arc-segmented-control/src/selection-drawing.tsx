@@ -21,10 +21,16 @@ import { Select } from "./arc/select/select";
 import { ButtonGroup } from "./arc/button-group/button-group";
 import { explain, selectionFileUrl, type Original, type Point, type SelectionLine } from "./selection-api";
 import { FloatingDock, useFocusView } from "./drawing-tools";
-import { PdfDrawingPreview, turn, type PdfViewState } from "./draft-drawing-preview";
+import { PdfDrawingPreview, mountDraftDrawingPreview as mountPdf, turn, type PdfViewState } from "./draft-drawing-preview";
+import { TimedLoad } from "./quote-cost-progress";
 import { QuoteFolderImport, type FolderImportProps } from "./quote-folder-import";
 import { DimensionBox, type DimensionAction } from "./selection-dimension-box";
 import { showQuoteToast } from "./quote-toast";
+
+const loadingPdf = <TimedLoad compact label="正在载入图纸" />;
+export function mountDraftDrawingPreview(host: HTMLElement, file?: Original, emptyMessage?: string) {
+  return mountPdf(host, file, emptyMessage, loadingPdf);
+}
 
 type Props = {
   line: SelectionLine;
@@ -247,6 +253,7 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
         </div>
       </div>
       {isPdf && file ? <PdfDrawingPreview key={file.id} file={file} views={drawingViews} focusTrigger={pdfFocus}
+        loadingIndicator={loadingPdf}
         onReplace={replaceDisabled ? undefined : trigger => onReplace(file, trigger)}
         evidence={{ locate,
           region: picking ? (pdf,n,angle,host) => <DimensionBox key={file.id+":"+n+":"+angle} picker={picking}
@@ -286,8 +293,8 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
             )}
           </div>
           {(!file || !preview || error || !ready) && (
-            <div className="sel-draw-empty" role="status">
-              <ImageOff size={26} />
+            <div className="sel-draw-empty" role={!file || !preview || error ? "status" : undefined}>
+              {(!file || !preview || error) && <ImageOff size={26} />}
               <strong>
                 {!file
                   ? "此明细尚未附图"
@@ -295,7 +302,7 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
                     ? "请下载原件核对"
                     : error
                       ? "此文件暂时无法预览"
-                      : "正在载入原图…"}
+                      : <TimedLoad key={file.id} label="正在载入原图" />}
               </strong>
               {file && (!preview || error) && (
                 <a href={selectionFileUrl(file.id)} download={file.name}>

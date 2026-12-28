@@ -66,6 +66,8 @@ import material_standards
 import quick_quote
 import sales_assembly
 import sales_coating
+import sales_estimate_cache
+import sales_measure_cache
 import sales_material
 import sales_door_lock
 import sales_lock_prices
@@ -2207,8 +2209,7 @@ def _assembly_previews(db, qid, lid, revision, options, root, covers):
             item.update(links, modelCode=meta.get("modelCode", ""), customModel=bool(meta.get("customModel")))
 
 
-def cost_preview_target(db, qid, lid, data, component):
-    """Resolve the permitted quote line and optional unsaved selection without committing a draft."""
+def cost_document(db, qid):
     doc = documents(db, qid)
     if db.principal and db.principal.role == "admin" and doc.get("customerId"):
         # Administrators can review a draft before assignment. Never claim or submit the customer here.
@@ -2216,11 +2217,81 @@ def cost_preview_target(db, qid, lid, data, component):
     else:
         quote_customers.guard_submission(db, COMPANY, doc)
     require_review_editable(doc.get("review"))
+    need(not doc["hasOfficialVersion"], "正式报价不按当前价格重算。", 409)
+    return doc
+
+
+def cost_stamps(db, qid, data, *, cad_root):
+    """One permitted quote, one catalogue snapshot. Never start CAD from a refresh check."""
+    from sales_cost_dependencies import dependencies_with_broad
+    need(not db.principal or db.principal.role in ("admin", "sales"), "当前岗位不能核对选型成本。", 403)
+    doc = cost_document(db, qid)
+    grades, known, drafts = data.get("grades", {}), data.get("known", {}), data.get("drafts", {})
+    need(isinstance(grades, dict) and isinstance(known, dict) and isinstance(drafts, dict) and
+         all(g in sales_material.GRADES for g in grades.values()), "请核对试算牌号。")
+    store = sales_estimate_cache.Store(db.estimate_path, cad_root)
+    # Resolve restored editors using the same validation as a single preview. An incomplete
+    # editor must not block another product or inherit a different saved configuration.
+    projected = {}
+    for line in doc["lines"]:
+        edit = drafts.get(line["key"])
+        if not isinstance(edit, dict) or line.get("receipt") or line["status"] == "submitted":
+            continue
+        try:
+            edited = selection_fields(db, qid, line, edit, bind=False)
+            if sales_ae(edited):
+                sales_material.check_handoff(line, edited)
+                projected[line["key"]] = sales_estimate_cache.bound_fields(line, edited)
+        except Problem:
+            continue
+    resolved = dict(doc, lines=[dict(l, fields=projected[l["key"]]) if l["key"] in projected else l
+                                for l in doc["lines"]])
+    dependencies_by_line, catalogue = dependencies_with_broad(db, COMPANY, qid, resolved)
+    books, versions, wanted, labor_lines = {}, {}, set(), set()
+    for line in doc["lines"]:
+        key = line["key"]
+        if key in drafts and key not in projected:
+            continue
+        fields = projected.get(key, line["fields"])
+        if not sales_ae(fields) or not fields.get("cabinetMaterial"):
+            continue
+        try:
+            _, qty = sales_assembly.dimensions(fields)
+        except Problem:
+            continue
+        method = line.get("laborSetting", {})
+        book = sales_estimate_cache.Book(store, COMPANY, qid, line, fields, dependencies_by_line[key],
+                                        grades.get(key), method=method.get("method"), discount=method.get("discount", 1))
+        books[key] = book
+        if line["status"] != "submitted" and not line.get("receipt"):
+            labor_lines.add(key)
+        stamp = sales_estimate_cache.digest([book.stamps, qty, line["revision"], line.get("coatingSetting"),
+                                            method, key in labor_lines])
+        versions[key] = dict(stamp=stamp, revision=line["revision"], keys=book.stamps,
+                             laborVersion=method.get("version", 0),
+                             coatingVersion=line.get("coatingSetting", {}).get("version", 0))
+        if known.get(key) != stamp:
+            wanted.update(book.keys.values())
+    saved = store.read(wanted) if wanted else {}
+    for key, book in books.items():
+        item = versions[key]
+        if known.get(key) == item["stamp"]:
+            continue
+        book.load(saved)
+        if book.ready("material"):
+            item["material"] = sales_material.stored(book)
+        if key in labor_lines and book.ready("labor"):
+            item["labor"] = book.data.get("labor", {"measured": True})
+    return dict(lines=versions, catalogue=catalogue)
+
+
+def cost_preview_target(db, qid, lid, data, component):
+    """Resolve the permitted quote line and optional unsaved selection without committing a draft."""
+    doc = cost_document(db, qid)
     line = next((item for item in doc["lines"] if item["key"] == lid), None)
     need(line, "未找到报价明细。", 404)
     need(type(data.get("revision")) is int and line["revision"] == data["revision"],
          f"产品已更新，请重新载入后核对{component}。", 409)
-    need(not doc["hasOfficialVersion"], "正式报价不按当前价格重算。", 409)
     supplied = data.get("fields")
     if supplied is None:
         fields = line["fields"]
@@ -2228,6 +2299,8 @@ def cost_preview_target(db, qid, lid, data, component):
         need(line["status"] != "submitted" and not line.get("receipt"), "已交接的产品只能按原选型核对。", 409)
         need(isinstance(supplied, dict), "请核对选型参数。")
         fields = selection_fields(db, qid, line, supplied, bind=False)
+        if sales_ae(fields):
+            sales_material.check_handoff(line, fields)
     return doc, line, fields
 
 
@@ -2243,18 +2316,24 @@ def labor_cost(db, qid, lid, data, *, cad_root, save=False):
     prior = line["fields"]
     need(not save or sales_ae(prior) or not (prior.get("series") or prior.get("model")),
          "产品系列已变更，请先保存 AE 选型。", 409)
-    need(data.keys() <= {"revision", "version", "method", "discount", "grade", "fields"}, "请核对人工成本参数。")
+    measure_only = not save and data.get("measureOnly") is True
+    allowed = {"revision", "version", "method", "discount", "grade", "fields"}
+    need(data.keys() <= (allowed | {"measureOnly"} if measure_only else allowed), "请核对人工成本参数。")
     saved = line.get("laborSetting", {})
     version = data.get("version")
     conflict = "人工成本设置已更新，请刷新后核对。"
     need(type(version) is int and version == saved.get("version", 0), conflict, 409)
     method, discount, grade = data.get("method"), data.get("discount", 1), data.get("grade")
-    need(method in ("JA", "JE"), "请选择 JA 或 JE 人工计算方式。")
+    need(method is None if measure_only else method in ("JA", "JE"), "请选择 JA 或 JE 人工计算方式。")
     need((type(discount) is int or type(discount) is float and math.isfinite(discount)) and discount >= 0,
          "请输入不小于 0 的人工折扣系数。")
     need(grade is None or grade in sales_material.GRADES, "请选择 SUS304 或 SUS316。")
     # The CAD worker returns pending immediately. Never hold a write transaction while waiting for it.
-    result = sales_labor.preview(db, COMPANY, qid, line, fields, grade, cad_root, method, discount)
+    book = sales_estimate_cache.for_line(db, COMPANY, qid, doc, line, fields, cad_root, grade,
+                                        method=method, discount=discount)
+    result = sales_labor.preview(db, COMPANY, qid, line, fields, grade, cad_root, method, discount, book=book)
+    if book:
+        book.commit()
     if not save:
         return result
     need(not result.get("pending"), "正在核对零件净重，请稍后确认。", 409)
@@ -2321,8 +2400,14 @@ def preview_material_cost(db, qid, lid, data, *, cad_root):
                  "已交接的柜体只能按原选型核对。", 409)
             source = selection_fields(db, qid, cabinet, link["fields"], bind=False)
         sales_assembly.dimensions(source)
-    return sales_material.preview(db, COMPANY, qid, line, fields, data.get("grade"), cad_root, source=source,
-                                  parts_only=data.get("partsOnly") is True)
+    grade = data.get("grade")
+    book = (sales_estimate_cache.for_line(db, COMPANY, qid, doc, line, fields, cad_root, grade)
+            if sales_ae(fields) else None)
+    result = sales_material.preview(db, COMPANY, qid, line, fields, grade, cad_root, source=source,
+                                    parts_only=data.get("partsOnly") is True, book=book)
+    if book:
+        book.commit()
+    return result
 
 
 def preview_assembly(db, qid, lid, data, *, root=None, covers=None):
@@ -4943,7 +5028,8 @@ class Handler(BaseHTTPRequestHandler):
                         labor_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "labor-preview" and self.command == "POST"
                         labor_setting = len(rest) == 4 and rest[1] == "lines" and rest[3] == "labor-setting" and self.command == "PUT"
                         coating_setting = len(rest) == 4 and rest[1] == "lines" and rest[3] == "coating-setting" and self.command == "PUT"
-                        if sales_pricing or remark_preview or bom_preview or assembly_preview or material_preview or labor_preview:
+                        cost_check = len(rest) == 2 and rest[1] in ("cost-stamps", "cost-progress") and self.command == "POST"
+                        if sales_pricing or remark_preview or bom_preview or assembly_preview or material_preview or labor_preview or cost_check:
                             db.execute("BEGIN")
                         elif not calculating:
                             db.execute("BEGIN IMMEDIATE")
@@ -4959,13 +5045,26 @@ class Handler(BaseHTTPRequestHandler):
                             return self.reply(200, encoded(calculate_sales_price(db, uid(rest[0]), data)).encode())
                         elif coating_setting:
                             result = save_coating_setting(db, uid(rest[0]), uid(rest[2]), data)
-                        elif material_preview or labor_preview or labor_setting:
+                        elif material_preview or labor_preview or labor_setting or cost_check:
+                            if cost_check and rest[1] == "cost-progress":
+                                need(not db.principal or db.principal.role in ("admin", "sales"), "当前岗位不能核对选型成本。", 403)
+                                cost_document(db, uid(rest[0]))
+                                tickets = data.get("tickets")
+                                need(isinstance(tickets, list) and len(tickets) <= 512 and
+                                     all(isinstance(t, str) and len(t) == 32 for t in tickets), "请核对任务编号。")
+                                return self.reply(200, encoded(sales_measure_cache.progress(tickets)).encode())
                             root = engineering_drawings.legacy_root(getattr(self.server, "cad_exchange", None),
                                                                    getattr(self.server, "cad_drawing_root", None))
-                            if material_preview:
-                                result = preview_material_cost(db, uid(rest[0]), uid(rest[2]), data, cad_root=root)
-                            else:
-                                result = labor_cost(db, uid(rest[0]), uid(rest[2]), data, cad_root=root, save=labor_setting)
+                            db.estimate_path = self.server.db_path
+                            if cost_check:
+                                return self.reply(200, encoded(cost_stamps(db, uid(rest[0]), data, cad_root=root)).encode())
+                            with sales_measure_cache.track(db.estimate_path) as stats:
+                                if material_preview:
+                                    result = preview_material_cost(db, uid(rest[0]), uid(rest[2]), data, cad_root=root)
+                                else:
+                                    result = labor_cost(db, uid(rest[0]), uid(rest[2]), data, cad_root=root, save=labor_setting)
+                                if result.get("pending") and stats:
+                                    result["timing"] = stats
                             if not labor_setting:
                                 return self.reply(200, encoded(result).encode())
                         elif bom_preview:

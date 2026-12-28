@@ -1,4 +1,5 @@
 import { type ComponentProps, useEffect, useRef, useState, type FormEvent } from "react";
+import { TimedLoad } from "./quote-cost-progress";
 import { createRoot } from "react-dom/client";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -305,7 +306,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
 
   return <>
     {!detail && <div className="quote-flow-message">
-      <p role={loadError ? "alert" : "status"}>{loadError || "正在读取报价版本…"}</p>
+      <p role={loadError ? "alert" : undefined}>{loadError || <TimedLoad compact label="正在读取报价版本" />}</p>
       {loadError && <Button size="sm" variant="secondary" onClick={() => retry(value => value + 1)}>重新读取</Button>}
     </div>}
     {detail && <QuoteSelectionScreen key={detail.id} mountContract={mountContract} canRevise={!readOnly && !previewRecord && !orderLinked} approved={detail} orderLinked={orderLinked} onSelectionControls={onSelectionControls} readOnly initialLine={detail.lines[0].lineId}

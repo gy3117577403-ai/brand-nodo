@@ -9,6 +9,7 @@ import { Textarea } from "./arc/textarea/textarea";
 import { kindNames, selectionCoatingSpecifications, selectionMaterialOptions, type Specs, type SpecKey } from "./selection-api";
 import { catalogModel, usesCombinedDoorField, loadSeries, selectedSeries, seriesLabel, snapshotSeries } from "./product-series";
 import { QuoteColorField } from "./quote-color-field";
+import { useLoadingTime } from "./quote-cost-progress";
 import { cabinetCategory, cabinetLabel, cabinetMaterials, isSalesAE } from "./selection-mount-material";
 
 export const labels: Record<SpecKey, string> = {
@@ -255,8 +256,10 @@ export function SpecForm({
   const materialOptions = f.material && !grades.some(item => item.value === f.material)
     ? [...grades, { value: f.material, label: f.material + "（原记录）", disabled: true }]
     : grades;
+  const materialTime = useLoadingTime(useMaterialCatalog && !materials && !materialLoadFailed);
+  const coatingTime = useLoadingTime(cabinet && !coatings && !coatingLoadFailed);
   const materialEmptyMessage = materialLoadFailed ? "读取板料价格失败，请重新打开选型"
-    : !materials ? "正在读取板料价格…" : grades.length ? "没有匹配的材质"
+    : materialTime ? "正在读取板料价格 · " + materialTime : grades.length ? "没有匹配的材质"
       : "板料价格库暂无可选材质";
   const doorTitleId = useId();
   const finishErrorId = useId();
@@ -329,7 +332,8 @@ export function SpecForm({
   ) : (
     <div data-spec="material" className="sel-field">
       {bind("material", cabinet ? changedFrom("material") : "")}
-      <Combobox label="材质" value={f.material} options={materialOptions} placeholder="选择材质"
+      <Combobox label="材质" value={f.material} options={materialOptions}
+        placeholder={materialTime ? "读取中 · " + materialTime : "选择材质"}
         emptyMessage={materialEmptyMessage} aria-invalid={problem === "material"} disabled={readOnly}
         onValueChange={value => set("material", value)} />
       {hint("material")}
@@ -417,7 +421,7 @@ export function SpecForm({
         <div data-spec="finish" className="sel-field" data-wide={originalFinish || undefined}>
           {bind("finish", changedFrom("finish"))}
           <Combobox label="表面处理" value={f.finish} title={f.finish || undefined} options={finishOptions}
-            placeholder={coatingLoadFailed ? "读取失败" : !coatings ? "读取中…" : "请选择"}
+            placeholder={coatingLoadFailed ? "读取失败" : coatingTime ? "读取中 · " + coatingTime : "请选择"}
             emptyMessage="没有匹配的表面处理"
             aria-invalid={problem === "finish"} aria-errormessage={finishError ? finishErrorId : undefined} disabled={readOnly}
             onValueChange={value => set("finish", value)} />

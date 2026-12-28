@@ -277,9 +277,20 @@ export interface MaterialBreakdown {
   model?: string; size?: string; quantity: number; unit: string; partsOnly?: boolean;
 }
 export type MaterialOrigin = { key: string; revision: number; fields?: Specs };
+export type CostPending = { pending: true; partial?: MaterialBreakdown;
+  timing?: { state: "queued" | "running"; elapsed: number; remaining?: number; stage: string; ticket?: string; running?: number } };
+export type CostStamp = { stamp: string; revision: number; keys: { material: string; labor: string };
+  laborVersion: number; coatingVersion: number;
+  material?: MaterialBreakdown; labor?: LaborResult | { measured: true } };
+export const costProgress = (quote: string, tickets: string[], signal: AbortSignal) =>
+  request<Record<string, CostPending["timing"]>>("/quotes/" + quote + "/cost-progress", "POST", { tickets }, signal);
+export const costStamps = (quote: string, known: Record<string, string>, grades: Record<string, string>,
+  drafts: Record<string, Specs>, signal: AbortSignal) =>
+  request<{ lines: Record<string, CostStamp>; catalogue: string }>("/quotes/" + quote + "/cost-stamps",
+    "POST", { known, grades, drafts }, signal);
 export const previewMaterialCost = (quote: string, line: string, revision: number, fields: Specs | undefined,
   grade: string | undefined, signal: AbortSignal, origin?: MaterialOrigin, partsOnly?: boolean) =>
-  request<MaterialBreakdown | {pending: true}>("/quotes/" + quote + "/lines/" + line + "/material-preview",
+  request<MaterialBreakdown | CostPending>("/quotes/" + quote + "/lines/" + line + "/material-preview",
     "POST", { revision, fields, grade, origin, partsOnly }, signal);
 
 export type LaborMethod = "JA" | "JE";
@@ -313,7 +324,10 @@ export interface LaborResult {
 }
 const laborPath = (quote: string, line: string) => "/quotes/" + quote + "/lines/" + line;
 export const previewLabor = (quote: string, line: string, input: LaborRequest, signal: AbortSignal) =>
-  request<LaborResult | {pending: true}>(laborPath(quote, line) + "/labor-preview", "POST", input, signal);
+  request<LaborResult | CostPending>(laborPath(quote, line) + "/labor-preview", "POST", input, signal);
+export const measureLabor = (quote: string, line: string, input: { revision: number; fields?: Specs; version: number }, signal: AbortSignal) =>
+  request<{ measured: true } | CostPending>(laborPath(quote, line) + "/labor-preview", "POST",
+    { ...input, measureOnly: true }, signal);
 export const confirmLabor = (quote: string, line: string, input: LaborRequest) =>
   request<{setting: LaborSetting; result: LaborResult}>(laborPath(quote, line) + "/labor-setting", "PUT", input);
 
@@ -335,7 +349,21 @@ async function request<T>(path: string, method = "GET", body?: unknown, signal?:
   } catch {
     throw new Error("未连接到选型服务。请恢复连接后重试。");
   }
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => null);
+  // A proxy can close a successful response before the JSON is complete. Do not
+  // treat a truncated cost payload as an empty, fully verified ledger.
+  if (res.ok && /\/(cost-stamps|cost-progress|material-preview|labor-preview)$/.test(path)) {
+    const valid = data && typeof data === "object" && !Array.isArray(data) && (
+      path.endsWith("/cost-stamps") ? data.lines && typeof data.catalogue === "string"
+        : path.endsWith("/cost-progress") || data.pending === true ||
+          (path.endsWith("/material-preview") ? Array.isArray(data.plates) && Array.isArray(data.parts)
+            : data.measured === true || Array.isArray(data.parts) && Number.isFinite(data.netWeight)));
+    if (!valid) throw new Error("未连接到选型服务，成本数据接收不完整。");
+  }
+  if (data == null) {
+    if (res.ok) return {} as T;
+    throw new ApiError("选型服务暂时不可用。", res.status);
+  }
   if (res.status === 404 && data.error === "接口不存在。" &&
       (path.endsWith("/files/replace") || path.endsWith("/calculate") || path.endsWith("/calculate-sales") || path.endsWith("/confirm-calculation") || path.endsWith("/quote-output"))) {
     throw new ApiError("当前本地服务版本较旧。重启本地服务后重试。", res.status);

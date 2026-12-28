@@ -35,7 +35,7 @@ export { mountPriceLibrary } from "./price-library";
 export { quoteCostRows } from "./quote-project-cost";
 export { mountQuoteSelection } from "./quote-selection";
 export { attachDraftImageNavigation } from "./drawing-navigation";
-export { mountDraftDrawingPreview } from "./draft-drawing-preview";
+export { mountDraftDrawingPreview } from "./selection-drawing";
 export { mountQuoteFlow, restoreQuoteSimulation } from "./quote-flow";
 export { cabinetSpecification, discountLabel } from "./quote-presentation";
 export { mountQuoteDetailTabs } from "./quote-detail-tabs";

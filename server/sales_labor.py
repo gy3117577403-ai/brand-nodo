@@ -63,18 +63,32 @@ def calculate(solids, family, grade, quantity, method, discount, source):
                 complete=True, subtotal=float(cost), total=float(cost * quantity))
 
 
-def preview(db, company, qid, line, fields, grade, cad_root, method, discount):
+def preview(db, company, qid, line, fields, grade, cad_root, method, discount, *, book=None):
     need(grade is None or grade in sales_material.GRADES, "请选择 SUS304 或 SUS316。")
-    cabinet = sales_material.cabinet_context(db, company, qid, line, fields, include_mesh=True)
-    mesh = cabinet.source.get("mesh")
-    need(mesh is not None or cabinet.sheet is not None, "请核对生效的技术装配。")
-    try:
-        solids = sales_labor_cad.get(cabinet.spec, cabinet.sheet, cad_root, mesh=mesh)
-    except ValueError as exc:
-        need(False, str(exc))
-    if solids is None:
-        return {"pending": True}
-    source = (f"技术工作台 · 模型 V{cabinet.source['revision']:02}" if mesh is not None
-              else "技术工作台 · 按当前选型建模")
-    return calculate(solids, sales_mount.family(cabinet.fields), grade or sales_material.GRADES[0],
-                     cabinet.quantity, method, discount, source)
+    cached = book.data if book else {}
+    if method and "labor" in cached:
+        return cached["labor"]
+    _, qty = sales_material.sales_assembly.dimensions(fields)
+    net = cached.get("solids")
+    if net is None:
+        cabinet = sales_material.cabinet_context(db, company, qid, line, book.assembly_fields if book else fields,
+                                                 include_mesh=True)
+        mesh = cabinet.source.get("mesh")
+        need(mesh is not None or cabinet.sheet is not None, "请核对生效的技术装配。")
+        try:
+            solids = sales_labor_cad.get(cabinet.spec, cabinet.sheet, cad_root, mesh=mesh)
+        except ValueError as exc:
+            need(False, str(exc))
+        if solids is None:
+            return {"pending": True}
+        source = (f"技术工作台 · 模型 V{cabinet.source['revision']:02}" if mesh is not None
+                  else "技术工作台 · 按当前选型建模")
+        net = dict(rows=solids, source=source, family=sales_mount.family(cabinet.fields))
+        if book:
+            book.put("solids", net)
+    if method is None:
+        # Pre-measure solids only. A choice of JA/JE always belongs to the salesperson.
+        return {"measured": True}
+    result = calculate(net["rows"], net["family"], grade or sales_material.GRADES[0],
+                       qty, method, discount, net["source"])
+    return book.put("labor", result) if book else result

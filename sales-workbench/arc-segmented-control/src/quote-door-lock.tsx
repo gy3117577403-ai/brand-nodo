@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Check } from "lucide-react";
+import { TimedLoad } from "./quote-cost-progress";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import type { ModelContext } from "./price-library-api";
@@ -120,7 +121,7 @@ export function QuoteDoorLock({ context, revision, fields, lock, trigger, invali
                   disabled={disabled || Boolean(pending)} onClick={() => current ? close() : choose(value)}>
                   <span><strong>{label}</strong><small>{value === "stock" && current ? lock.current : notes[value]}</small></span>
                   {current ? <span className="assembly-price"><Check size={15} aria-hidden />当前</span> :
-                    value === pending ? <small role="status">匹配中…</small> : null}
+                    value === pending ? <small><TimedLoad compact label="匹配中" /></small> : null}
                 </button>
               </li>;
             })}
