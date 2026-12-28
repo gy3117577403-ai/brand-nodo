@@ -10,7 +10,7 @@ import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
 import { UnitPrice } from "./price-catalog";
 import {
-  archivePrice, isModelKind, PriceRequestError, savePrice, type PriceChange, type PriceKind, type PriceRecord,
+  archivePrice, isModelKind, PriceRequestError, savePrice, type FreightMode, type PriceChange, type PriceKind, type PriceRecord,
 } from "./price-library-api";
 
 import { pricing, rateModes, type Pricing } from "./standard-config";
@@ -18,14 +18,18 @@ import { sheetDensity, sheetDetails } from "./price-sheet";
 
 type Draft = Omit<PriceChange, "details"> & Omit<Required<PriceChange["details"]>, "density"> & {
   density: string; salesPrice: string; pricing: Pricing; confirmUnit: boolean;
+  freightMode: FreightMode; freightUnitKg: string;
 };
 type Outcome = { saved: PriceRecord } | { archived: string };
-type EditIssue = { message: string; field?: "price" | "note" | "density" | "code" };
+type EditIssue = { message: string; field?: "price" | "note" | "density" | "code" | "freightUnitKg" };
 type ModelPriceView = { editing: boolean; onEdit: () => void; recent: ReactNode };
 
 const categories = ["冷轧板", "不锈钢板", "镀锌板", "碳钢"];
 const finishes = ["平光", "橘纹"];
 const bases = ["参考价", "业务价", "试算参考价"];
+const freightModes: Record<FreightMode, string> = {
+  auto: "随技术工作台", include: "计入 · 指定单重", exempt: "免计", pending: "待确认",
+};
 const options = (values: string[]) => values.map((value) => ({ value, label: value }));
 const dateText = (date: Date) => [
   String(date.getFullYear()).padStart(4, "0"),
@@ -37,6 +41,8 @@ function initialDraft(kind: PriceKind, item?: PriceRecord): Draft {
   const density = item && kind === "sheet" ? sheetDensity(item) : undefined;
   return {
     pricing: item ? pricing(item) : "fixed", confirmUnit: false,
+    freightMode: item?.freightMode ?? "auto",
+    freightUnitKg: String(item?.freightUnitKg ?? ""),
     name: item?.name ?? "",
     code: item?.code ?? "",
     category: item?.category ?? "",
@@ -72,6 +78,7 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
   const sourceInput = useRef<HTMLInputElement>(null);
   const densityInput = useRef<HTMLInputElement>(null);
   const gradeInput = useRef<HTMLInputElement>(null);
+  const massInput = useRef<HTMLInputElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const lastEditing = useRef(false);
   const sent = useRef(false);
@@ -97,7 +104,8 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
 
   useEffect(() => {
     if (pending || !issue?.field) return;
-    ({ note: sourceInput, price: priceInput, density: densityInput, code: gradeInput })[issue.field].current?.focus();
+    ({ note: sourceInput, price: priceInput, density: densityInput, code: gradeInput,
+      freightUnitKg: massInput })[issue.field].current?.focus();
   }, [issue, pending]);
 
   function beginEdit() {
@@ -119,11 +127,17 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
       next.price = ""; next.confirmUnit = false;
     }
     if ((key === "specification" && value !== draft.specification) ||
-        (key === "pricing" && (value === "metre") !== (draft.pricing === "metre"))) next.salesPrice = "";
+        (key === "pricing" && (value === "metre") !== (draft.pricing === "metre"))) {
+      next.salesPrice = "";
+      next.freightMode = "auto";
+      next.freightUnitKg = "";
+    }
+    if (key === "freightMode" && value !== "include") next.freightUnitKg = "";
     const dirty = (Object.keys(initial) as (keyof Draft)[]).some((field) => initial[field] !== next[field]);
     setDraft(dirty ? next : initial);
     onDirty(dirty);
-    if (!issue?.field || issue.field === key || (kind === "sheet" && (key === "code" || key === "category")))
+    if (!issue?.field || issue.field === key || (issue.field === "freightUnitKg" && next.freightMode !== "include")
+        || (kind === "sheet" && (key === "code" || key === "category")))
       setIssue(undefined);
   }
 
@@ -146,6 +160,7 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
       if (failure instanceof PriceRequestError && failure.status === 409) onConflict();
       const message = failure instanceof Error ? failure.message : "价格档案暂未更新，请重试。";
       const field = message === "请填写取价依据。" ? "note"
+        : message.includes("单件重量") ? "freightUnitKg"
         : kind === "sheet" && message.includes("密度") ? "density"
         : kind === "sheet" && message === "请填写不锈钢牌号。" ? "code"
         : message.startsWith("请填写大于零的单价") ? "price" : undefined;
@@ -157,11 +172,16 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
     }
   }
 
+  const freightOnly = model && changed && (Object.keys(initial) as (keyof Draft)[])
+    .every(key => key === "freightMode" || key === "freightUnitKg" || initial[key] === draft[key]);
   function save() {
     return run("save", async () => {
-      const { price, basis, note, salesPrice, density, ...rest } = draft;
-      const details = kind === "sheet" ? sheetDetails(draft) : model ? { ...rest, salesPrice: salesPrice.trim() } : rest;
-      if (kind === "coating") {
+      const { price, basis, note, salesPrice, density, freightMode, freightUnitKg, ...rest } = draft;
+      const freight = { freightMode, freightUnitKg: freightMode === "include" ? freightUnitKg.trim() : undefined };
+      if (freightOnly) return { saved: await savePrice(kind, { freight }, item) };
+      const details = kind === "sheet" ? sheetDetails(draft) : model
+        ? { ...rest, salesPrice: salesPrice.trim(), ...freight } : rest;
+      if (kind === "coating" || kind === "freight") {
         return { saved: await savePrice(kind, { price: price.trim(), details: { specification: draft.specification } }, item) };
       }
       if (model && switching && (!draft.confirmUnit || !price.trim())) throw new Error("切换单位请重新录价并确认。");
@@ -174,12 +194,12 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
     <Input label={label} value={draft[key]} maxLength={limit} autoComplete="off"
       disabled={Boolean(pending)} inputMode={decimal ? "decimal" : undefined}
       ref={key === "price" ? priceInput : key === "note" ? sourceInput :
-        key === "density" ? densityInput : key === "code" ? gradeInput : undefined}
+        key === "density" ? densityInput : key === "code" ? gradeInput : key === "freightUnitKg" ? massInput : undefined}
       readOnly={key === "density" && sheetDensity(draft).fixed}
       error={issue?.field === key ? issue?.message : undefined}
       placeholder={key === "note" ? "供应商报价编号或调价说明" : undefined}
-      required={key === "density" || (key === "code" && draft.category === "不锈钢板") ||
-        (key === "note" && Boolean(draft.price.trim() || !model))}
+      required={key === "density" || key === "freightUnitKg" || (key === "code" && draft.category === "不锈钢板") ||
+        (key === "note" && !freightOnly && Boolean(draft.price.trim() || !model))}
       onChange={(event) => change(key, event.currentTarget.value)} />;
   const choice = (key: "category" | "specification" | "basis", label: string, choices: string[]) =>
     <Select label={label} value={draft[key]} options={options(choices)} placeholder={"请选择" + label}
@@ -200,13 +220,19 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
       {switching && <label><input type="checkbox" checked={draft.confirmUnit} disabled={!!pending}
         onChange={e=>change("confirmUnit",e.target.checked)}/>已核对新单位与用量</label>}
     </div>}
-    {kind !== "coating" && <div className="price-editor-basis-fields">
+    {model && <>
+      <Select label="运费计重" value={draft.freightMode} disabled={!!pending}
+        options={Object.entries(freightModes).map(([value, label]) => ({ value, label }))}
+        onValueChange={mode => change("freightMode", mode as FreightMode)} />
+      {draft.freightMode === "include" && field("freightUnitKg", "单件重量（kg）", 13, true)}
+    </>}
+    {kind !== "coating" && kind !== "freight" && <div className="price-editor-basis-fields">
       {choice("basis", "价格性质", bases)}
       {field("note", "取价依据", 240)}
     </div>}
     {issue && !issue.field && <p className="price-error" role="alert">{issue.message}</p>}
     <div className="price-editor-footer">
-      {item && onArchived && <ConfirmMorph className="price-delete" label="删除"
+      {item && kind !== "freight" && onArchived && <ConfirmMorph className="price-delete" label="删除"
         icon={<Trash2 size={14} aria-hidden="true" />} prompt="移出可用价格？"
         confirmLabel="确认删除" cancelLabel="返回" pendingLabel="正在删除" doneLabel="已删除"
         errorLabel="删除失败" retryLabel="重试" disabled={pending === "save"}
@@ -250,6 +276,11 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
           <div className="price-spec-value">{item.version ? "V" + String(item.version).padStart(2, "0") : "—"}</div>
         </div>
       </motion.div>
+      {!editing && item.selectable && <div className="price-model-spec">
+        <span className="price-spec-label">运费计重</span>
+        <span>{item.freightMode === "include" && item.freightUnitKg
+          ? item.freightUnitKg + " kg/件" : freightModes[item.freightMode ?? "auto"]}</span>
+      </div>}
       {editing && <motion.div className="price-inline-terms" {...enter}>{terms}</motion.div>}
       <motion.div className="price-history-slot" layout={position}>{modelView.recent}</motion.div>
     </> : <>

@@ -5,8 +5,10 @@ from hashlib import sha256
 import json
 
 import engineering_stock
+import price_library
 import sales_coating
 import sales_estimate_cache
+import sales_freight
 import sales_mount
 import sheet_rates
 
@@ -76,6 +78,19 @@ def _engineering(db, tables, company, qid):
     return tasks
 
 
+def _delivery_stamps(db, tables, company, qid, engineering):
+    # Closing an engineering drawing job can supply confirmed accessory masses
+    # without changing the cabinet or issuing a new sales revision.
+    if not engineering or "engineering_drawing_jobs" not in tables:
+        return {}
+    ready = {(task, revision): token for task, revision, token in db.execute(
+        """SELECT t.id,j.revision,j.token FROM engineering_tasks t
+           JOIN engineering_drawing_jobs j ON j.task_id=t.id AND j.workspace=0 AND j.state='ready'
+           WHERE t.company=? AND t.quote_id=?""", (company, qid))}
+    return {key: [ready[(task[0], rev)] for rev, *_ in task[3] if (task[0], rev) in ready]
+            for key, task in engineering.items() if task}
+
+
 class _Catalogue:
     def __init__(self, db, company):
         self.tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -96,8 +111,10 @@ class _Catalogue:
                     "SELECT item,category,targets,version FROM material_assignments WHERE company=?", (company,)):
                 assignments[item] = (category, json.loads(targets), version)
         self.parts, self.sheets, self.coating, self.formulas = {}, [], {}, {}
+        self.freight = None
         self.candidates = {model: {} for model in _TARGETS}
         if "price_catalog" in self.tables:
+            self.freight = price_library.freight_rate(db, company)
             today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
             self.sheets = sheet_rates.load(db, company)
             self.coating = sales_coating._rates(db, company)
@@ -108,12 +125,14 @@ class _Catalogue:
                 effective = (meta.pop("effectiveFrom", "") or "") <= today
                 for field in ("salesPrice", "thumbnail", "modelNote"):
                     meta.pop(field, None)
+                asset = sales_freight.asset_stamp(db, dict(meta, kind=kind))
+                freight = (meta.pop("freightMode", None), meta.pop("freightUnitKg", None), asset)
                 assignment = assignments.get(item)
                 # Price revisions never invalidate solid weights or sheet developments.
                 identity = _stamp([kind, meta, assignment])
                 supply = meta.get("supplySource")
                 rate_only = supply and not (meta.get("selectable") or meta.get("modelCode"))
-                self.parts[item] = (None if rate_only else identity, (identity, price, basis, rev, effective))
+                self.parts[item] = (None if rate_only else identity, (identity, price, basis, rev, effective, freight))
                 if assignment and assignment[1] and not supply:
                     for model, targets in _TARGETS.items():
                         if targets.isdisjoint(assignment[1]):
@@ -146,7 +165,7 @@ class _Catalogue:
         except (TypeError, AttributeError):
             # Malformed bindings still need a distinct stamp while the user repairs them.
             formulas = self.formulas
-        return _stamp([prices, formulas])
+        return _stamp([prices, formulas, self.freight])
 
     def kit_stamp(self, model, probes):
         # Sales matches automatic installation kits across the entire active catalogue.
@@ -202,6 +221,7 @@ def _dependencies(db, company, qid, doc, catalog, only_key=None):
     if not lines:
         return {}, {}
     engineering = _engineering(db, catalog.tables, company, qid)
+    deliveries = _delivery_stamps(db, catalog.tables, company, qid, engineering)
     loose = defaultdict(list)
     for line in lines:
         fields = line["fields"]
@@ -228,6 +248,8 @@ def _dependencies(db, company, qid, doc, catalog, only_key=None):
         if scope not in scopes:
             scopes[scope] = catalog.for_model(*scope)
         assembly, supplies = scopes[scope]
+        if deliveries.get(key):
+            supplies = _stamp([supplies, deliveries[key]])
         categories = {fields.get("cabinetMaterial"), fields.get("mountMaterial") or "galvanized"}
         categories.update(s.get("category") for s in (fields.get("sheetStock") or {}).values())
         families = {engineering_stock.CATEGORIES.get(c) for c in categories}

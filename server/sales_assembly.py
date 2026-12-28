@@ -330,7 +330,9 @@ def check_independent(assembly, attached, independent, *, sheet=None):
     """Check actual fitting quantities. A separately sold piece is never installed in the cabinet BOM."""
     mounted = sheet if sheet is not None else assembly.check(attached)
     check_distinct({row["id"] for row in mounted["rows"]}, independent)
-    for part in independent:
+    # A saved standalone line keeps its sales snapshot when only the catalogue
+    # price or freight weight changes. Revalidate its actual model and specification.
+    for part in installation_picks(assembly, independent):
         key = part["id"]
         item = assembly.options.get(key)
         need(item and key not in assembly.following, NO_MATCH)
@@ -349,7 +351,7 @@ def independent_pick(db, company, qid, cabinet, raw):
     part = entries[0]
     assembly.require_sale(part)
     need(part["id"] not in assembly.following, NO_MATCH)
-    attached = parts(fields.get("catalogParts", {}))
+    attached = installation_picks(assembly, parts(fields.get("catalogParts", {})))
     check_distinct({row["id"] for row in assembly.check(attached)["rows"]}, [*existing, part])
     assembly.check_addition(attached, part, existing)
     return picks
@@ -371,7 +373,7 @@ def guard_independent(db, company, qid, line, fields, picks):
         check_distinct({p["id"] for p in mounted}, separate)
         return
     assembly = Assembly(db, company, fields)
-    check_independent(assembly, attached, separate)
+    check_independent(assembly, _retained_for_fit(assembly, attached, prior.get("catalogParts", {})), separate)
     for part in separate:
         assembly.require_sale(part)
 
@@ -406,6 +408,15 @@ def installation_picks(assembly, selected):
                  "已确认的附件或适配发生变化，请销售重新核对选型。", 409)
         result.append(dict(pick, revision=item["revision"]))
     return result
+
+
+def _retained_for_fit(assembly, selected, saved):
+    # Permit only the exact persisted pick. Increased quantities and newly
+    # selected parts must still use the current catalogue revision.
+    original = {p["id"]: p for p in parts(saved)}
+    retained = installation_picks(assembly, [p for p in selected if p == original.get(p["id"])])
+    current = {p["id"]: p for p in retained}
+    return [current.get(p["id"], p) for p in selected]
 
 
 def verified_selection(assembly, fields):
@@ -552,7 +563,7 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
         return picks
     try:
         assembly = assembly or Assembly(db, company, fields)
-        sheet = assembly.check(selected)
+        sheet = assembly.check(selected if copying else _retained_for_fit(assembly, selected, saved))
         for pick in selected:
             assembly.require_sale(pick, None if copying else prior)
     except Problem:
@@ -593,7 +604,7 @@ def preview(db, company, fields, raw, prior, *, independent=()):
                 group = price_library.quote_picks(db, company, {kind: [row]}, {kind: saved.get(kind, [])},
                                                   assembly_option=assembly.approved)
                 assembly.require_sale(group[kind][0], prior)
-                selected.extend(group[kind])
+                selected.extend(_retained_for_fit(assembly, group[kind], saved))
             except Problem as error:
                 invalid.append(dict(id=key, reason=error.message))
     def installation(chosen):

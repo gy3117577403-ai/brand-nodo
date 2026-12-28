@@ -51,6 +51,7 @@ import type { PdfViewState } from "./draft-drawing-preview";
 import type { Size } from "./selection-dimension-crop";
 import { QuoteProductEntry } from "./quote-product-editors";
 import { QuoteAccessorySpecs } from "./quote-accessory-specs";
+import { calculateFreight, freightBasis } from "./quote-cost-freight";
 import { legacyQuoteLineFactors, productDiscountType, QuoteDiscountCard } from "./quote-product-discount";
 import { mergedSeries, selectedSeries, seriesLabel } from "./product-series";
 import {
@@ -73,6 +74,7 @@ import {
   saveSelection,
   saveQuotePricing,
   setCoating,
+  setCostFreight,
   selectionFileUrl,
   supplement,
   type CalculationResult,
@@ -861,6 +863,17 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     ? calculation : null;
   const materialView = !approved && !doc.hasOfficialVersion && !readOnly && !review
     ? materialBook.projection(calculationLines) : undefined;
+  const freightBases = materialView && !costResult ? calculationLines.map(item => freightBasis(
+    item.key, item.name, Number(item.fields.quantity), item.fields.kind === "accessory",
+    materialBook.job(item.key).material?.data)) : [];
+  if (materialView && freightBases.length) {
+    const estimates = calculateFreight(freightBases, doc.costFreightSetting, partial);
+    for (const [key, costFreight] of estimates) {
+      // Manual freight also works for a draft without an AE material calculator.
+      const estimate = materialView[key] ?? { subtotal: null, complete: false, trial: false, partIds: [] };
+      materialView[key] = { ...estimate, costFreight };
+    }
+  }
   const quoteResult = currentCalculation?.result ?? costResult;
   // A copied unit price includes its original fittings. Mirror the server's invalidation.
   const fittings = (fields: Specs) => JSON.stringify([fields.extras, ...modelKinds.map(kind =>
@@ -2492,6 +2505,20 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     {priceRow && costTarget && !pricingReadOnly &&
       <QuotePricePanel key={line.key + ":" + line.revision} quote={id} line={line} fields={f}
         sections={productCostSections(priceRow)} coating={coating}
+        freight={priceRow.material && freightBases.length ? {
+          bases: freightBases, setting: doc.costFreightSetting, partial, quotedCents: priceRow.shipping,
+          editable: !locked && !line.receipt && (!login || login.id === doc.ownerId),
+          frozenProject: doc.lines.some(item => item.status === "submitted" || !!item.receipt),
+          async save(mode, cents) {
+            const { setting } = await setCostFreight(id, {
+              version: doc.costFreightSetting?.version ?? 0, lineId: line.key, revision: line.revision, mode, cents,
+            });
+            if (!alive.current) return;
+            const next = { ...doc, costFreightSetting: setting };
+            setDoc(next);
+            onChanged(next, true);
+          },
+        } : undefined}
         preview={Boolean(materialView && !costResult && (priceRow.material || materialProduct(f)))}
         target={costTarget} unit={priceRow.line.unit || f.unit || line.unit}
         draft={Boolean(buffer || migrated.has(line.key))} book={materialBook}

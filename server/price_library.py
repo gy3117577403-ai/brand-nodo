@@ -26,7 +26,11 @@ LEGACY_PART_LABELS = {
     "外购件": MODEL_LABELS["auxiliary"],
 }
 RATE_KINDS = ("sheet", "coating", "packaging")
-KINDS = (*MODEL_KINDS, *RATE_KINDS)
+# A company has one freight rate. It can be edited but not created or archived
+# from the generic rate forms, and a read never seeds the price catalogue.
+FREIGHT_ID = "freight-rate-1"
+DEFAULT_FREIGHT = "1.0000"
+KINDS = (*MODEL_KINDS, *RATE_KINDS, "freight")
 BASIS = sheet_rates.BASES
 SHEET_CATEGORIES = ("冷轧板", "不锈钢板", "镀锌板", "碳钢")
 COATING_FINISHES = ("平光", "橘纹")
@@ -78,6 +82,65 @@ def normalized_price(value, may_be_empty):
     return format(Decimal(value), ".4f")
 
 
+def _default_freight(company):
+    meta = dict(name="自动运费", code="", category="成本运费", specification="按计价重量",
+                unit="kg", measure="", modelCode="", modelStatus="", version=None,
+                asset=None, thumbnail=False, mesh=False, selectable=False, effectiveFrom="")
+    return dict(company=company, id=FREIGHT_ID, kind="freight", metadata=encoded(meta), price=DEFAULT_FREIGHT,
+                basis=BASIS[0], note="自动计重", revision=0)
+
+
+def _freight_record(db, company):
+    row = db.execute("SELECT * FROM price_catalog WHERE company=? AND id=? AND kind='freight' AND archived=0",
+                     (company, FREIGHT_ID)).fetchone()
+    if row and MONEY.fullmatch(row["price"] or "") and Decimal(row["price"]) > 0:
+        return row
+    return dict(_default_freight(company), revision=row["revision"] if row else 0)
+
+
+def freight_rate(db, company):
+    return float(_freight_record(db, company)["price"])
+
+
+def _save_freight_rate(db, company, data, allowed_kinds):
+    need("freight" in allowed_kinds, "当前岗位无权维护运费单价。", 403)
+    amount = normalized_price(data.get("price"), False)
+    revision = data.get("revision")
+    need(type(revision) is int and 0 <= revision < 2 ** 63, "价格档案版本无效。")
+    if revision == 0:
+        row = _default_freight(company)
+        written = db.execute(
+            """INSERT OR IGNORE INTO price_catalog(company,id,kind,metadata,price,basis,note,revision)
+               VALUES(:company,:id,:kind,:metadata,:price,:basis,:note,1)""", dict(row, price=amount))
+    else:
+        written = db.execute(
+            """UPDATE price_catalog SET price=?, revision=revision+1
+               WHERE company=? AND id=? AND kind='freight' AND archived=0 AND revision=?""",
+            (amount, company, FREIGHT_ID, revision))
+    need(written.rowcount == 1, "运费单价已更新，请重新打开后再修改。", 409)
+    return find(db, company, FREIGHT_ID)
+
+
+def _part_freight(meta, details):
+    if "freightMode" not in details and "freightUnitKg" not in details:
+        return
+    mode = details.get("freightMode")
+    need(mode in ("auto", "include", "exempt", "pending"), "请选择运费计重方式。")
+    weight = details.get("freightUnitKg")
+    if mode == "include":
+        need(type(weight) in (str, int, float) and len(str(weight)) <= 15
+             and re.fullmatch(r"(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,6})?", str(weight))
+             and Decimal(str(weight)) > 0, "请填写大于零的单件重量，最多六位小数。")
+        meta["freightUnitKg"] = float(weight)
+    else:
+        need(weight in (None, ""), "所选计重方式无需填写单件重量。")
+        meta.pop("freightUnitKg", None)
+    if mode == "auto":
+        meta.pop("freightMode", None)
+    else:
+        meta["freightMode"] = mode
+
+
 def snapshot_records(company, snapshot, *, assets=None):
     if assets is not None:
         need(assets.is_dir(), "价格库模型目录不存在。")
@@ -103,6 +166,8 @@ def snapshot_records(company, snapshot, *, assets=None):
                         mesh=item.get("mesh") is True, selectable=item.get("selectable") is True)
         if kind in MODEL_KINDS and item.get("modelNote"):
             metadata["modelNote"] = string(item["modelNote"], 240)
+        if kind in MODEL_KINDS:
+            _part_freight(metadata, item)
         need(metadata["name"] and metadata["unit"], "价格档案缺少名称或单位。")
         if assets is not None:
             for preview, label in (("mesh", "三维网格"), ("thumbnail", "封面")):
@@ -323,9 +388,8 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
     scope = urlencode({"quote": quote, "line": line}) if scoped else ""
     editable = not scoped and kind in maintenance_kinds(role, office=office, maintain=maintain)
     view = scoped or can_preview_models(role, office=office)
-    records = db.execute(
-        "SELECT * FROM price_catalog WHERE company=? AND kind=? AND archived=0 ORDER BY id", (company, kind)
-    )
+    records = [_freight_record(db, company)] if kind == "freight" else db.execute(
+        "SELECT * FROM price_catalog WHERE company=? AND kind=? AND archived=0 ORDER BY id", (company, kind))
     if kind == "sheet":
         records = list(records)
         duplicate_ids = {key for group in sheet_rates.equivalents(records).values() for key in group}
@@ -534,10 +598,24 @@ def create_price(db, company, data, *, allowed_kinds=KINDS):
 
 
 def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", restoring=False):
+    if key == FREIGHT_ID:
+        return _save_freight_rate(db, company, data, allowed_kinds)
     row = find(db, company, key)
     kind = row["kind"]
     need(kind in allowed_kinds, "当前岗位无权维护此类价格档案。", 403)
     check_revision(row, data)
+    # Weight maintenance is independent of monetary terms, including legacy
+    # records with no price source. Do not add an unchanged price to its trail.
+    if kind in MODEL_KINDS and "freight" in data:
+        values = data["freight"]
+        need(set(data) == {"revision", "freight"} and isinstance(values, dict) and "freightMode" in values,
+             "请单独提交运费计重设置。")
+        meta = metadata_for(row)
+        need(meta.get("selectable"), "参考模型不能维护计重。")
+        _part_freight(meta, values)
+        db.execute("UPDATE price_catalog SET metadata=?,revision=revision+1 WHERE company=? AND id=?",
+                   (encoded(meta), company, key))
+        return find(db, company, key)
     aliases = _sheet_aliases(db, company, key) if kind == "sheet" else ()
     price_supplied = "price" in data
     if kind in MODEL_KINDS and not price_supplied:
@@ -555,6 +633,11 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
             meta["specification"] = specification
             previous = meta.get("measure")
             price_changes.set_method(meta, details)
+            if previous != meta.get("measure") or old_spec != specification:
+                # A different specification must not inherit a previous unit mass.
+                meta.pop("freightMode", None)
+                meta.pop("freightUnitKg", None)
+            _part_freight(meta, details)
             if "salesPrice" in details:
                 sale = normalized_price(details["salesPrice"], True)
                 if sale:

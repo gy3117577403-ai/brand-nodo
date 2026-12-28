@@ -143,6 +143,7 @@ export type QuoteOutputUpdate = {
   edits: (QuoteOutputEdit & { key: string; revision: number })[];
 };
 export interface SelectionDoc {
+  costFreightSetting?: import("./quote-cost-freight").FreightSetting;
   directFlow?: { kind: "contract" | "order"; orderType: string; documentId?: string };
   copiedVersionId?: string;
   draftVersion?: string;
@@ -272,7 +273,13 @@ export interface CoatingBreakdown extends CoatingSetting {
 export const setCoating = (quote: string, line: string, input: CoatingSetting & { revision: number; fields?: Specs }) =>
   request<{ setting: CoatingSetting }>("/quotes/" + quote + "/lines/" + line + "/coating-setting", "PUT", input);
 
+export const setCostFreight = (quote: string, input: {
+  lineId: string; revision: number; version: number; mode: import("./quote-cost-freight").FreightMode; cents?: number;
+}) => request<{ setting: import("./quote-cost-freight").FreightSetting }>(
+  "/quotes/" + quote + "/cost-freight-setting", "PUT", input);
+
 export interface MaterialBreakdown {
+  freight?: import("./quote-cost-freight").FreightMaterial;
   coating?: CoatingBreakdown;
   purchases?: PurchaseBreakdown;
   supplies?: SupplyBreakdown; supplyIssue?: string;

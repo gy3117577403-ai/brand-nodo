@@ -198,8 +198,7 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
   }
   function saved(row: PriceRecord) {
     catalog.store(row);
-    if (model) catalog.refresh();
-    if (kind === "sheet") notifyMaterialsChanged();
+    if (model || kind === "sheet" || kind === "freight") notifyMaterialsChanged();
     setNotice("已保存 " + groupName(row,groups.get(row.id)) + "。");
     if (model) setItem(row);
     end(model ? "edit" : "close");

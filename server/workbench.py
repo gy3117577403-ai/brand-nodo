@@ -344,6 +344,8 @@ def documents(db, qid):
     doc.pop("priceRevisionDraft", None)
     doc.pop("copyRequestId", None)
     doc["hasOfficialVersion"] = has_official_version
+    if has_official_version or (db.principal and db.principal.role not in ("admin", "sales")):
+        doc.pop("costFreightSetting", None)
     if prior_round is not None:
         doc["previousReviewRound"] = prior_round
     if doc.get("customerId") and not review and not has_official_version:
@@ -1149,6 +1151,8 @@ def clear_draft_contents(db, qid, data):
     header = json.loads(quote["header"])
     settings = header.get("draftQuoteOutput", {})
     header["draftQuoteOutput"] = {"revision": settings.get("revision", 0) + 1, "edits": {}}
+    if "costFreightSetting" in header:
+        header["costFreightSetting"] = {"version": header["costFreightSetting"]["version"] + 1, "unitCents": {}}
     header.pop("draftQuoteGenerated", None)
     db.execute("DELETE FROM files WHERE quote_id=?", (qid,))
     db.execute("DELETE FROM lines WHERE quote_id=?", (qid,))
@@ -1832,6 +1836,12 @@ def insert_draft_line(db, qid, key, seed, configuration=None, *, cabinet=None):
 def invalidate_generated_sheet(db, qid, removed=None):
     header = json.loads(record(db, qid)["header"])
     header.pop("draftQuoteGenerated", None)
+    if removed and "costFreightSetting" in header:
+        freight = header["costFreightSetting"]
+        freight["unitCents"].pop(removed, None)
+        if not db.execute("SELECT 1 FROM lines WHERE quote_id=?", (qid,)).fetchone():
+            freight.pop("projectCents", None)
+        freight["version"] += 1
     output = header.get("draftQuoteOutput")
     if output and removed:
         changed = False
@@ -2503,6 +2513,53 @@ def save_coating_setting(db, qid, lid, data):
         (encoded(setting), qid, lid, line["revision"], version))
     need(changed.rowcount == 1, conflict, 409)
     quote_ledger.log(db, qid, f"调整安装板喷涂 · {line['name']}", choices[saved["mode"]], choices[mode])
+    return dict(setting=setting)
+
+
+def save_cost_freight_setting(db, qid, data):
+    """Keep internal freight choices separate from sales pricing and issued snapshots."""
+    need(not db.principal or db.principal.role in ("admin", "sales"), "当前岗位不能调整成本运费。", 403)
+    need(data.keys() <= {"version", "mode", "lineId", "revision", "cents"}, "请核对成本运费参数。")
+    mode = data.get("mode")
+    need(mode in ("auto", "unit", "project"), "请选择成本运费方式。")
+    lid = uid(data.get("lineId"))
+    doc, line, _ = cost_preview_target(db, qid, lid, data, "成本运费")
+    need(db.owner == doc["ownerId"], "只能修改本人负责的报价。", 403)
+    saved = doc.get("costFreightSetting", {"version": 0, "unitCents": {}})
+    version = data.get("version")
+    conflict = "成本运费已更新，请刷新后核对。"
+    need(type(version) is int and version == saved["version"], conflict, 409)
+    affected = doc["lines"] if mode == "project" or "projectCents" in saved else [line]
+    need(all(item["status"] != "submitted" and not item.get("receipt") for item in affected),
+         "已交核算的产品不能更改成本运费。", 409)
+
+    # A whole-project charge temporarily overrides the individual choices. On leaving
+    # that mode, only the current product changes and the other choices resume.
+    setting = dict(version=version, unitCents=saved["unitCents"].copy())
+    if mode == "auto":
+        need("cents" not in data, "自动运费无需填写金额。")
+        setting["unitCents"].pop(lid, None)
+    elif mode == "unit":
+        setting["unitCents"][lid] = quote_flow.checked_freight_cents(data.get("cents"))
+    else:
+        setting["projectCents"] = quote_flow.checked_freight_cents(data.get("cents"))
+    if setting == saved:
+        return dict(setting=saved)
+    setting["version"] += 1
+    changed = db.execute(
+        """UPDATE quotes SET header=json_set(header,'$.costFreightSetting',json(?))
+           WHERE id=? AND company=? AND owner=? AND COALESCE(json_extract(header,'$.costFreightSetting.version'),0)=?""",
+        (encoded(setting), qid, COMPANY, db.owner, version))
+    need(changed.rowcount == 1, conflict, 409)
+
+    def label(value):
+        if "projectCents" in value:
+            return f"整单实际 {value['projectCents'] / 100:.2f} 元"
+        if lid in value["unitCents"]:
+            return f"手填单台 {value['unitCents'][lid] / 100:.2f} 元"
+        return "自动计算"
+
+    quote_ledger.log(db, qid, f"调整成本运费 · {line['name']}", label(saved), label(setting))
     return dict(setting=setting)
 
 
@@ -5192,6 +5249,8 @@ class Handler(BaseHTTPRequestHandler):
                             return self.reply(200, encoded(calculate_sales_price(db, uid(rest[0]), data)).encode())
                         elif coating_setting:
                             result = save_coating_setting(db, uid(rest[0]), uid(rest[2]), data)
+                        elif len(rest) == 2 and rest[1] == "cost-freight-setting" and self.command == "PUT":
+                            result = save_cost_freight_setting(db, uid(rest[0]), data)
                         elif material_preview or labor_preview or labor_setting or cost_check:
                             if cost_check and rest[1] == "cost-progress":
                                 need(not db.principal or db.principal.role in ("admin", "sales"), "当前岗位不能核对选型成本。", 403)
@@ -5203,6 +5262,7 @@ class Handler(BaseHTTPRequestHandler):
                             root = engineering_drawings.legacy_root(getattr(self.server, "cad_exchange", None),
                                                                    getattr(self.server, "cad_drawing_root", None))
                             db.estimate_path = self.server.db_path
+                            db.sales_assets = self.catalog_assets
                             if cost_check:
                                 return self.reply(200, encoded(cost_stamps(db, uid(rest[0]), data, cad_root=root)).encode())
                             with sales_measure_cache.track(db.estimate_path) as stats:

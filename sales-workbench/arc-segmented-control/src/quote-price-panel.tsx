@@ -10,6 +10,7 @@ import { Breakdown, materialGroups, money, useMaterialPreview, type MaterialProp
 import { SupplyDetails, supplyGroups } from "./quote-supply-cost";
 import { PurchaseDetails } from "./quote-purchase-cost";
 import { TaxDetails } from "./quote-tax-cost";
+import { FreightDetails, type FreightControl } from "./quote-freight-details";
 import { CoatingDetails, type CoatingControl } from "./quote-coating-cost";
 import { LaborDetails, type LaborProps, useSavedLabor } from "./quote-labor-cost";
 import { isSalesAE } from "./selection-mount-material";
@@ -19,6 +20,7 @@ type Props = MaterialProps & LaborProps & {
   sections: ReturnType<typeof productCostSections>;
   target: CostInspection;
   coating?: CoatingControl;
+  freight?: FreightControl;
   onClose: () => void;
   unit: string;
 };
@@ -58,7 +60,9 @@ export function QuotePricePanel(props: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const previous = useRef(category);
   const selected = sections.find(row => row.category === category);
-  const saving = savingLabor || props.coating?.saving;
+  const [savingFreight, setSavingFreight] = useState(false);
+  const saving = savingLabor || savingFreight || props.coating?.saving;
+  const freight = category === "成本运费" && preview ? props.freight : undefined;
   // Resolve only the requested ledger. In particular the assembly list does not need CAD unfolding.
   const mode = !open || !preview ? undefined : category === material ? "materials"
     : category === purchase ? "purchases"
@@ -106,6 +110,7 @@ export function QuotePricePanel(props: Props) {
   return <Dialog open={open} onOpenChange={next => { if (!saving) setOpen(next); }}>
     <DialogContent title={title} description={description} closeLabel={"关闭" + title}
       className={"arc-workbench-theme sel-dialog " + (liveLabor ? "labor-dialog"
+        : freight ? "price-dialog freight-dialog"
         : selected?.tax ? "price-dialog tax-dialog"
         : (category === supply || category === purchase) && preview ? "mat-dialog supply-dialog"
         : (category === material && preview) || mode === "coating" ? "mat-dialog" : "price-dialog")}
@@ -143,6 +148,9 @@ export function QuotePricePanel(props: Props) {
           setFromTax(true);
           setCategory(next);
         }} />)
+      : freight ? <FreightDetails control={freight} lineId={line.key} unit={unit}
+        loading={props.book.job(line.key).material?.timing ? status : null}
+        saving={savingFreight} setSaving={setSavingFreight} close={() => setOpen(false)} />
       : liveLabor ? <LaborDetails key={JSON.stringify([line.key, line.revision, fields, grade])}
         context={laborContext} saved={savedLabor} saving={savingLabor}
         setSaving={setSavingLabor} close={() => setOpen(false)} />

@@ -11,6 +11,7 @@ import { MaterialDetail } from "./material-management";
 import {MountReviewLibrary} from "./mount-review-library";
 import { MaterialZoneProvider } from "./material-zone-controls";
 import { PriceEditor } from "./price-editor";
+import { notifyMaterialsChanged } from "./material-events";
 import { QuotePriceLibrary } from "./price-experience";
 import { ModelViewer } from "./price-model-viewer";
 import {
@@ -156,11 +157,11 @@ function LibraryTab({ kind, toolbarHost, supplies = false }: { kind: PriceKind; 
     else end(intent);
   }
   function saved(row: PriceRecord) {
-    if (model) catalog.refresh();
-    else catalog.store(row);
-    if (model) catalog.refresh();
+    if (!model) catalog.store(row);
+    if (model || kind === "freight") notifyMaterialsChanged();
     setNotice("已保存 " + row.name + "。");
-    if (model) setItem(previous => previous && previous.id === row.id ? { ...previous, ...row } : row);
+    if (model) setItem(previous => previous && previous.id === row.id ? { ...previous, ...row,
+      freightMode: row.freightMode, freightUnitKg: row.freightUnitKg } : row);
     end(model ? "edit" : "close");
   }
   function archived(id: string) {

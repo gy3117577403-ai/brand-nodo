@@ -29,7 +29,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext) {
   });
 
   useEffect(() => {
-    if (!isModelKind(kind)) return;
+    if (!isModelKind(kind) && kind !== "freight") return;
     const update = () => refresh(n => n + 1);
     window.addEventListener(materialsChanged, update);
     if (picking) window.addEventListener("focus", update);
@@ -143,7 +143,7 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolba
     setFilters(previous => previous.some(f => f.id === "category" && !data.items.some(i => categoryLabel(i) === f.value))
       ? previous.filter(f => f.id !== "category") : previous);
   }, [data.items, data.busy, data.error, models]);
-  const canCreate = !models && data.canMaintain && onCreate;
+  const canCreate = !models && kind !== "freight" && data.canMaintain && onCreate;
   const words = normalized(query).split(/\s+/).filter(Boolean);
   const filtered = data.items.filter((item) => {
     const haystack = normalized([item.name, item.code, item.modelCode, item.specification,
@@ -210,7 +210,7 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolba
 
   return <div className="price-catalog">
     {library && trial && <MaterialCostTrial library={library} initial={trial} close={() => setTrial(undefined)} />}
-    {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbarHost === undefined && toolbar}
+    {kind !== "freight" && (toolbarHost ? createPortal(toolbar, toolbarHost) : toolbarHost === undefined && toolbar)}
     {models && manager.tools(rows)}
     {data.busy ? <div className="price-empty" role="status">正在读取{priceLabels[kind]}…</div>
       : data.error ? <div className="price-empty" role="alert"><p>{data.error}</p>

@@ -12,6 +12,7 @@ import sheet_rates
 import quote_bom
 import sales_assembly
 import sales_coating
+import sales_freight
 import sales_material_flat as flat
 import sales_material_parts as parts
 import sales_measure_cache as measurements
@@ -68,15 +69,28 @@ def _plate(db, company, board, cut, grade, rates=None):
                weight=None, reference=False, assumed=assumed, materialSource=board["materialSource"])
     if cut.get("review"):
         return dict(row, issue=cut["review"])
+    if rates is None:
+        rates = sheet_rates.load(db, company)
     rate, issue = _rate(db, company, board, rates)
     if issue:
-        return dict(row, issue=issue)
-    density = rate["density"]
+        # Missing yuan/kg must not erase a known kg value. Only a single,
+        # effective density of the exact stock and supply condition is usable.
+        category, code = stock.CATEGORIES[board["category"]], sheet_rates.grade(board["grade"])
+        condition = (board.get("condition") or "").strip().casefold()
+        densities = {meta["density"] for meta, *_ in rates
+                     if sheet_rates.identity(meta) in ((category, code, ""), (category, code, condition))}
+        if len(densities) != 1 or None in densities:
+            return dict(row, issue=issue)
+        density, = densities
+    else:
+        density = rate["density"]
     # Bounding box of the actual developed face. Piercings are stock, never a deduction.
     length, width, gauge, qty, rho = (Decimal(str(v)) for v in
                                      (cut["length"], cut["width"], cut["thickness"], cut["quantity"], density))
     weight = length * width * gauge * rho * qty * LOSS / 1_000_000
     row["weight"] = float(weight)
+    if issue:
+        return dict(row, issue=issue, density=density)
     amount = (weight * Decimal(str(rate["unitPrice"]))).quantize(CENT, rounding=ROUND_HALF_UP)
     return dict(row, **rate, amount=float(amount))
 
@@ -111,7 +125,7 @@ def _standalone_result(fields, components):
     from sales_estimate_cache import for_quantity
     qty = standalone_quantity(fields)
     return _result([], components["made"], qty, fields["unit"], None, "独立附件",
-                   purchases=for_quantity(components["purchases"], qty))
+                   purchases=for_quantity(components["purchases"], qty), freight=components["freight"])
 
 
 def _standalone(db, company, fields, source, book=None):
@@ -125,7 +139,8 @@ def _standalone(db, company, fields, source, book=None):
         catalog = sales_supplies.current_catalog(db, company, item=selected[0]["id"])
         purchases = sales_supplies.purchases(fields, None, selected, catalog, 1, standalone=True)
         dimensions = {k: source.get(k) for k in ("width", "height", "depth", "baseHeight")}
-        components = dict(made=parts.calculate(db, company, dict(fields, **dimensions)), purchases=purchases)
+        components = dict(made=parts.calculate(db, company, dict(fields, **dimensions)), purchases=purchases,
+                          freight=sales_freight.calculate(db, company, None, selected, catalog, standalone=True))
         if book:
             book.put("parts", components)
     return _standalone_result(fields, components)
@@ -175,6 +190,7 @@ def cabinet_context(db, company, qid, line, fields, *, include_mesh=False):
     independent = sales_assembly.independent_parts(db, qid, line["key"])
     if parameters:
         spec["parameters"] = parameters
+        source["task"] = (line.get("engineering") or {}).get("id")
         fields = prior
         picks = quote_bom.selected(fields)
         sheet = source.get("assembly")
@@ -211,6 +227,9 @@ def _components(db, company, cabinet):
         companions = sales_supplies.companion_parts(ledger)
     auxiliary["purchases"] = sales_supplies.purchases(
         cabinet.fields, cabinet.sheet, cabinet.picks, catalog, cabinet.quantity, supplies=auxiliary.get("supplies"))
+    auxiliary["freight"] = sales_freight.calculate(
+        db, company, cabinet.sheet, cabinet.picks, catalog, supplies=auxiliary.get("supplies"),
+        revision=cabinet.source.get("revision"), task=cabinet.source.get("task"))
     return dict(made=parts.calculate(db, company, cabinet.fields, companions=companions), auxiliary=auxiliary)
 
 

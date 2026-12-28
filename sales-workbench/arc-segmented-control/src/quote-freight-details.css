@@ -1,0 +1,82 @@
+.arc-workbench-theme.sel-dialog.price-dialog.freight-dialog {
+  width: min(590px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.freight-dialog > div:first-child { flex: none; }
+.freight-dialog > div:last-child {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.freight-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  font-variant-numeric: tabular-nums;
+}
+.freight-form > :not(.freight-scroll) { flex: none; }
+.freight-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px 5px 3px 3px;
+  margin-inline: -3px;
+}
+.freight-scroll p { margin: 8px 0; font-size: var(--workspace-control-size); color: var(--secondary); }
+.freight-scroll p[role="alert"], .freight-scroll [data-pending] { color: var(--warning-ink, #975208); }
+.freight-outcome, .freight-outcome > div, .freight-pair, .freight-item, .freight-form footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+.freight-outcome {
+  flex-wrap: wrap;
+  padding: 14px;
+  margin-bottom: 6px;
+  background: color-mix(in srgb, var(--green-ink) 6%, var(--raised));
+  border-radius: 10px;
+  color: var(--green-ink);
+}
+.freight-outcome:not(:first-child) { margin-top: 12px; }
+.freight-outcome > div { flex-wrap: wrap; gap: 8px; }
+.freight-outcome strong { font-size: clamp(21px, 4vw, 26px); line-height: 1.25; }
+.freight-outcome > span, .freight-form small { font-size: var(--workspace-control-size); font-weight: 400; color: var(--secondary); }
+.freight-group, .freight-pair { border-bottom: 1px solid var(--line); }
+.freight-group summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  align-items: center;
+  padding: 13px 8px;
+  gap: 8px;
+  cursor: pointer;
+  border-radius: 6px;
+  list-style: none;
+}
+.freight-group summary::-webkit-details-marker { display: none; }
+.freight-group summary:is(:hover, :focus-visible) { background: var(--subtle, var(--raised)); color: var(--green-ink); }
+.freight-group summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.freight-group[open] summary svg { transform: rotate(180deg); }
+.freight-group > div { padding: 0 12px 5px; background: var(--subtle); border-radius: 8px; margin-bottom: 8px; }
+.freight-item { padding-block: 9px; }
+.freight-item[aria-current] { color: var(--green-ink); font-weight: 600; }
+.freight-item + .freight-item { border-top: 1px solid var(--line); }
+.freight-item small, .freight-pair small { display: block; font-size: 13px; margin-top: 3px; }
+.freight-item > :last-child, .freight-pair strong { flex: none; }
+.freight-pair { padding: 11px 32px 11px 8px; }
+.freight-quoted { border: none; font-size: var(--workspace-control-size); color: var(--secondary); }
+.freight-form footer { justify-content: flex-end; gap: 10px; }
+@media (max-height: 620px) {
+  .freight-dialog > div:first-child { padding-block: 10px; max-height: 24dvh; overflow: auto; }
+  .freight-dialog > div:last-child { padding-block: 8px; }
+  .freight-dialog .price-nav { margin-bottom: 4px; }
+  .freight-form { gap: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .freight-form, .freight-group[open] > div { animation: price-back 145ms ease-out; }
+  .freight-group summary svg { transition: transform 145ms ease; }
+}

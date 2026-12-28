@@ -11,6 +11,7 @@ function rowNote(row: InternalTax["rows"][number]) {
   if (row.exempt) return "无另计";
   if (row.pending) return row.cents == null ? "待补" : "小计 · 待补";
   if (row.category === "喷涂费用") return row.cents === 0 ? "免喷" : "自喷原料";
+  if (row.category === "成本运费") return row.trial ? "按重试算" : "";
   return row.trial ? "参考价" : "";
 }
 

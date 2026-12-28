@@ -4,15 +4,16 @@ import { partLabels } from "./part-labels";
 import { permitsLockSelection, trialCode } from "./door-lock-policy";
 
 export type ModelKind = "accessory" | "auxiliary";
-export type RateKind = "sheet" | "coating" | "packaging";
+export type RateKind = "sheet" | "coating" | "packaging" | "freight";
 export type PriceKind = ModelKind | RateKind;
-export const priceKinds: PriceKind[] = ["accessory", "auxiliary", "sheet", "coating", "packaging"];
+export const priceKinds: PriceKind[] = ["accessory", "auxiliary", "sheet", "coating", "packaging", "freight"];
 export const priceLabels: Record<PriceKind, string> = {
   accessory: partLabels.accessory + "库",
   auxiliary: partLabels.auxiliary + "库",
   sheet: "板料价格",
   coating: "喷涂价格",
   packaging: "包装价格",
+  freight: "运费单价",
 };
 export const modelKinds: ModelKind[] = ["accessory", "auxiliary"];
 export const isModelKind = (kind: PriceKind): kind is ModelKind => kind === "accessory" || kind === "auxiliary";
@@ -46,7 +47,11 @@ export type FacePrice = {
 };
 export type FacePriceEntry = Omit<FacePrice, "actor" | "created"> & { id: string; faceRevision: number };
 
+export type FreightMode = "auto" | "include" | "exempt" | "pending";
+type FreightEdit = { freightMode: FreightMode; freightUnitKg?: string };
 export type PriceRecord = {
+  freightMode?: FreightMode;
+  freightUnitKg?: number;
   costRule?: CostBinding;
   firstCategory?: string | null;
   supplySource?: string;
@@ -211,7 +216,8 @@ export async function recordPriceView(id: string, version: number | null) {
   window.dispatchEvent(new Event(recentPriceViewsEvent));
 }
 
-export function savePrice(kind: PriceKind, change: PriceChange | Pick<PriceChange, "price" | "details">, record?: PriceRecord) {
+export function savePrice(kind: PriceKind, change: PriceChange | Pick<PriceChange, "price" | "details"> |
+  { freight: FreightEdit }, record?: PriceRecord) {
   return record
     ? write<PriceRecord>(recordUrl(record.id), "PUT", { ...change, revision: record.revision })
     : write<PriceRecord>(base, "POST", { ...change, kind });

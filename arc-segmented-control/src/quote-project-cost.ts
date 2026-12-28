@@ -82,7 +82,7 @@ export type MaterialEstimate = {
   labor?: { subtotal: number; trial: boolean; complete: boolean };
   coating?: Estimate;
   purchases?: Estimate & { rows: { amount: number | null }[] };
-  costFreight?: Estimate; // category nine, per unit, independent of sales freight
+  costFreight?: Estimate & { lineCents?: number; projectCents?: number };
   tax?: InternalTax;
   lookup?: "checking" | "failed";
 };
@@ -266,7 +266,8 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     const details = charges.length ? [...items.filter(item => !(item.category in chargeRates)), ...charges]
       .sort((a, b) => categoryIndex(a) - categoryIndex(b)) : items;
     return { line, qty, items, details, parts, material, amounts, unit, cost, grossCost, shipping, revenue, conflict, knownParts,
-      totals: projectCategories.map(category => times(amounts.get(category))) };
+      totals: projectCategories.map(category => category === "成本运费" && material?.costFreight?.lineCents != null
+        ? material.costFreight.lineCents : times(amounts.get(category))) };
   });
   const revenue = cents(total) ?? sum(rows.map(row => row.revenue));
   const cost = unassigned.length ? undefined : sum(rows.map(row => row.cost));
@@ -293,10 +294,15 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
   const { trial: purchaseTrial, known: knownPurchases } = liveSummary("附件成本");
   const { trial: taxTrial, known: knownTax } = liveSummary("税费");
   const { trial: freightTrial, known: knownCostFreight } = liveSummary("成本运费");
+  // A carrier invoice is already known, even if a missing weight prevents allocating
+  // it. Never substitute this total for the still-unconfirmed per-product tax deduction.
+  const invoice = rows[0]?.material?.costFreight?.projectCents;
+  const wholeFreight = invoice != null && rows.every(row => row.material?.costFreight?.projectCents === invoice);
+  if (wholeFreight) totals[projectCategories.indexOf("成本运费")] = invoice;
   const negative = rows.find(row => row.material?.tax?.negative);
   return { rows, unassigned, revenue, cost, grossCost, quantities, knownAttachments, knownMaterials, materialTrial,
     knownSupplies, supplyTrial, knownLabor, laborTrial, knownCoating, coatingTrial, knownPurchases, purchaseTrial,
-    knownTax, taxTrial, knownCostFreight, freightTrial,
+    knownTax, taxTrial, knownCostFreight, freightTrial: !wholeFreight && freightTrial,
     taxIssue: negative ? negative.line.name + " 的税基为负，请核对报价和扣减项。" : "",
     missing: rows.filter(row => row.cost === undefined).length, totals };
 }

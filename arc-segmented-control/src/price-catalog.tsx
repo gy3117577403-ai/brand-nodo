@@ -31,7 +31,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
   });
 
   useEffect(() => {
-    if (!isModelKind(kind) && kind !== "sheet") return;
+    if (!isModelKind(kind) && kind !== "sheet" && kind !== "freight") return;
     const update = () => refresh(n => n + 1);
     window.addEventListener(materialsChanged, update);
     if (picking) window.addEventListener("focus", update);
@@ -78,7 +78,8 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
           // be rebound by the server before its old formula or rates can be displayed.
           return row.code === item.code && row.name === item.name && row.material === item.material &&
             row.unit === item.unit && row.specification === item.specification && row.version === item.version
-            ? { ...row, ...item, salesPrice: item.salesPrice } : item;
+            ? { ...row, ...item, salesPrice: item.salesPrice,
+                freightMode: item.freightMode, freightUnitKg: item.freightUnitKg } : item;
         })
         : [...prev.items, item],
     }),
@@ -133,13 +134,14 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
   const [sort, setSort] = useState("priced");
   const models = isModelKind(kind);
   const sheet = kind === "sheet";
+  const freight = kind === "freight";
   const searchLabel = sheet ? "搜索材质、牌号或来料状态" : "搜索名称、型号或规格";
   useEffect(() => {
     if (!models || data.busy || data.error) return;
     setFilters(previous => previous.some(f => f.id === "category" && !data.items.some(i => categoryLabel(i) === f.value))
       ? previous.filter(f => f.id !== "category") : previous);
   }, [data.items, data.busy, data.error, models]);
-  const canCreate = !models && data.canMaintain && onCreate;
+  const canCreate = !models && !freight && data.canMaintain && onCreate;
   const words = normalized(query).split(/\s+/).filter(Boolean);
   const filtered = data.items.filter((item) => {
     const haystack = normalized([item.name, item.code, item.modelCode, ...(sheet
@@ -196,7 +198,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
     </div>;
 
   return <div className="price-catalog">
-    {toolbarHost ? createPortal(toolbar, toolbarHost) : toolbarHost === undefined && toolbar}
+    {!freight && (toolbarHost ? createPortal(toolbar, toolbarHost) : toolbarHost === undefined && toolbar)}
     {models && manager.tools(rows)}
     {data.busy ? <div className="price-empty" role="status">正在读取{priceLabels[kind]}…</div>
       : data.error ? <div className="price-empty" role="alert"><p>{data.error}</p>
@@ -228,11 +230,11 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
             : cabinetPicker ? <CabinetPickList rows={rows} data={data} manager={manager}
                 selectedId={cabinetPicker.selectedId} open={open} />
             : <div className="price-table-wrap"><WorkbenchTable className="price-table">
-              <thead><tr><th>{sheet ? "材质 / 牌号" : kind === "coating" ? "纹理" : "名称 / 型号"}</th>
-                {kind !== "coating" && <th>{sheet ? "密度（g/cm³）" : "规格"}</th>}
+              <thead><tr><th>{sheet ? "材质 / 牌号" : kind === "coating" ? "纹理" : freight ? "项目" : "名称 / 型号"}</th>
+                {kind !== "coating" && <th>{sheet ? "密度（g/cm³）" : freight ? "计费方式" : "规格"}</th>}
                 <th>{kind === "coating" ? "喷涂参考单价（元/㎡）" : "单价"}</th>
                 {sheet && <th>价格性质</th>}
-                {kind !== "coating" && <th>{models ? "模型" : "生效日期"}</th>}
+                {kind !== "coating" && !freight && <th>{models ? "模型" : "生效日期"}</th>}
                 {models && <th>适用柜型</th>}{data.canManage && <th>{manager.batch ? "选择" : "管理"}</th>}</tr></thead>
               <tbody>{rows.map((item) => <tr key={item.id} className="price-table-row" onClick={(event) => {
                 const trigger = event.currentTarget.querySelector("button");
@@ -248,7 +250,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
                 {kind !== "coating" && <td>{sheet ? item.density ?? "待补" : item.specification || "—"}</td>}
                 <td>{price(item)}</td>
                 {sheet && <td>{item.basis}</td>}
-                {kind !== "coating" && <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
+                {kind !== "coating" && !freight && <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
                   : item.effectiveFrom || "—"}</td>}
                 {models && <td><MaterialTags item={item} info={data.materialCatalog} />{manager.badge(item)}
                   {!data.picking && <MaterialProgress item={item} info={data.materialCatalog} full />}</td>}
