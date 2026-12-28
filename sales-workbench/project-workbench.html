@@ -4274,7 +4274,7 @@
         setPrepayment: moneyField("合同约定预付款", work.requiredCents, "0")
           + '<p class="ow-wide">由合同负责人按合同填写，不得超过合同总额。无预付款时填 0，按授信审批确认资金条件。已通过审核的合同调整金额后需重新审核和核验签章。</p>',
         attachSignature: date("signedOn", "双方实际签订日期", work.signature?.signedOn || businessToday(), 'max="' + businessToday() + '"')
-          + '<label class="ow-field ow-wide">双方签章 PDF<input name="file" type="file" accept=".pdf,application/pdf" required></label>',
+          + '<label class="ow-field ow-wide">双方签章 PDF（不超过 10 MB）<input name="file" type="file" accept=".pdf,application/pdf" required></label>',
         checkSignature: '<p class="ow-wide">请先核对双方签章件与审核通过的合同版本，再确认。</p>',
         requestPayment: moneyField("客户付款金额", null)
           + date("receivedOn", "客户付款日期", businessToday(), 'max="' + businessToday() + '"') + note("付款说明")
@@ -4343,7 +4343,9 @@
       }
       if (values.file) {
         const file = values.file;
-        if (!file.size || file.size > 10 * 1024 * 1024) throw new Error("请选择不超过 10 MB 的签章 PDF。");
+        if (!/\.pdf$/i.test(file.name) || !file.size || file.size > 10 * 1024 * 1024) {
+          throw new Error("请选择不超过 10 MB 的签章 PDF。");
+        }
         const dataUrl = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(reader.result);
@@ -7677,7 +7679,11 @@
       if (contractReviewDialog.open) {
         const form = contractReviewDialog.querySelector("form");
         const dialogContract = form?.dataset.contractReview ?? form?.dataset.contractPreorder;
-        if (!onOrderBusiness || section !== "order-contracts" || dialogContract !== route.get("contract")) {
+        // Returning from the system file picker refreshes the route. Embedded contracts
+        // use the quote URL and close their dialog on unmount in mountQuoteContract.
+        const inQuote = onRecord && salesRecordView.page.contains(contractReviewDialog);
+        const inLedger = onOrderBusiness && section === "order-contracts" && dialogContract === route.get("contract");
+        if (!inQuote && !inLedger) {
           contractReviewDialog.close();
         }
       }
@@ -8094,6 +8100,10 @@
       const action = event.submitter?.value;
       if (!action || form.getAttribute("aria-busy") === "true") return;
       const preorder = form.hasAttribute("data-contract-preorder");
+      const uploading = action === "attachSignature";
+      const submit = event.submitter;
+      const label = submit.textContent;
+      if (uploading) submit.textContent = "上传中…";
       const buttons = form.querySelectorAll("button");
       const feedback = form.querySelector('[role="alert"]');
       feedback.hidden = true;
@@ -8112,14 +8122,15 @@
         if (action === "approve" || result.orderId) {
           await salesWorkbench.refreshOrders();
         }
-        if (action === "attachSignature" && contractSheetId === result.id) activeContractTemplate = "signed";
+        if (uploading && contractSheetId === result.id) activeContractTemplate = "signed";
         contractRequest = loadContractDocuments();
         await contractRequest;
         if (byId("contract-review-dialog").open) byId("contract-review-dialog").close();
         if (preorder) {
-          if (action === "attachSignature") {
-            const current = contractDocuments?.find(item => item.id === result.id);
-            if (!current?.preorderView?.signature) {
+          if (uploading) {
+            const work = contractDocuments?.find(item => item.id === result.id)?.preorderView;
+            if (!work?.signature || work.revision <= Number(form.dataset.revision)
+                || work.signature.name !== fields.file.name.trim() || work.signature.signedOn !== fields.signedOn) {
               showSalesError("签章件已提交，未能读取最新状态。请刷新合同后核对。");
               return;
             }
@@ -8143,6 +8154,7 @@
         showSalesError(error.message);
         feedback.hidden = false;
       } finally {
+        if (uploading) submit.textContent = label;
         form.removeAttribute("aria-busy");
         buttons.forEach(button => button.disabled = false);
       }
