@@ -298,7 +298,6 @@
   #sales-record .quote-info { margin-left: auto; }
 }
 .quote-contract-step { min-width: 0; }
-.quote-contract-step #contract-record-bar :is(.sales-output-navigation, #contract-scope-filter, [data-plan-flow]) { display: none; }
 #contract-record-bar .sales-output-actions, .contract-file-actions {
   display: flex;
   align-items: center;
@@ -317,8 +316,6 @@
 #contract-record-bar .sales-output-actions .button:hover { background: var(--hover); }
 #contract-record-bar .sales-output-actions .button:is(:disabled, [aria-disabled="true"]) { color: var(--muted); opacity: .57; }
 #contract-record-bar .sales-output-tools { margin-inline-start: 0; }
-#contract-record-bar .sales-output-navigation { margin-inline-end: auto; }
-#contract-record-bar .sales-output-actions .icon-button { width: 31px; padding-inline: 0; }
 #contract-record-bar[hidden] { display: none; }
 .sales-output-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; max-width: 100%; }
 .sales-output-bar .sales-output-actions {
@@ -485,116 +482,6 @@
 }
 .sales-output-save-status { flex-basis: 100%; }
 .sales-output-save-status:empty { position: absolute; }
-.sales-output-audit {
-  min-width: 0;
-  container-type: inline-size;
-  margin-block-start: var(--panel-gap);
-  border: 1px solid var(--edge);
-  border-radius: 12px;
-  background: var(--surface);
-  overflow: hidden;
-}
-.audit-heading, .audit-navigation:not([hidden]) { display: flex; align-items: center; gap: 6px; }
-.audit-heading { justify-content: space-between; padding: 12px 16px; }
-.sales-output-audit h2 { font: var(--sales-card-type); }
-.audit-navigation { color: var(--secondary); font: var(--sales-note-type); }
-.audit-navigation .button { min-height: 26px; width: 26px; padding: 0; font-size: 18px; }
-.audit-project-freight {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin: 0 16px 8px;
-  font: var(--sales-row-type);
-}
-.sales-output-audit p { padding: 0 16px 12px; color: var(--secondary); font: var(--sales-note-type); }
-.sales-output-audit-scroll {
-  --audit-product-width: 130px;
-  --audit-cost-width: clamp(136px, 100cqi - var(--audit-product-width), 172px);
-  overflow-x: auto;
-  scroll-padding-inline-start: var(--audit-cost-width);
-}
-.sales-output-audit table {
-  width: 100%;
-  min-width: calc(var(--audit-cost-width) + var(--audit-products, 1) * var(--audit-product-width));
-  table-layout: fixed;
-  border-collapse: separate;
-  border-spacing: 0;
-}
-.sales-output-audit :is(th, td) {
-  vertical-align: top;
-  padding: 0;
-  border-top: 1px solid var(--line);
-  border-bottom: 0;
-  overflow-wrap: anywhere;
-  font: var(--sales-row-type);
-  white-space: normal;
-  text-align: start;
-}
-.sales-output-audit tr > :first-child {
-  position: sticky;
-  inset-inline-start: 0;
-  width: var(--audit-cost-width);
-  background: var(--surface);
-  z-index: 1;
-  border-right: 1px solid var(--edge);
-}
-.sales-output-audit tr > :nth-child(n+3) { border-left: 1px solid var(--line); }
-.sales-output-audit thead tr th {
-  padding: 10px;
-  vertical-align: middle;
-  font: var(--sales-head-type);
-  background: var(--well);
-}
-.sales-output-audit th small { display: block; color: var(--secondary); margin-top: 3px; font: var(--sales-note-type); }
-.sales-output-audit dl, .sales-output-audit dd { margin: 0; }
-.sales-output-audit dl > div {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 3px 5px;
-  min-height: 37px;
-  padding: 7px 10px;
-  border-bottom: 1px solid var(--line);
-}
-.sales-output-audit dl > div:first-child { min-height: 47px; }
-.sales-output-audit dl > div:last-child { border-bottom: none; }
-.sales-output-audit dd { margin-inline-start: auto; text-align: end; }
-.sales-output-audit summary { cursor: pointer; color: var(--accent); }
-.sales-output-audit details div { padding-top: 6px; font: var(--sales-note-type); }
-.sales-output-audit td input.sales-output-edit-control { width: 70px; }
-.sales-output-audit input.sales-output-edit-control {
-  width: 100%;
-  max-width: 8rem;
-  min-width: 0;
-  height: 32px;
-  padding: 4px 7px;
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  color: var(--text);
-  background: var(--surface);
-  text-align: end;
-}
-.sales-output-audit input[aria-invalid="true"] { border-color: var(--danger, #b42318); }
-.sales-discount-trial { display: grid; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); }
-.sales-discount-trial > div { display: flex; gap: 6px; flex-wrap: wrap; }
-.sales-discount-trial .button { font-size: 12px; min-height: 30px; padding: 4px 8px; }
-.sales-discount-trial strong { color: var(--accent); font: var(--sales-card-type); }
-.sales-discount-trial span { font: var(--sales-note-type); color: var(--secondary); }
-.sales-discount-trial :is(span, strong):empty { display: none; }
-@media screen and (min-width: 1000px) {
-  .sales-output-document:has(.sales-output-audit) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(20rem, 33%, 36rem);
-    align-items: start;
-    column-gap: var(--panel-gap);
-    max-width: none;
-  }
-  .sales-output-document:has(.sales-output-audit)[hidden] { display: none; }
-  .sales-output-document-heading { grid-column: 1 / -1; }
-  .sales-output-audit { margin-block-start: 0; }
-}
 .sales-output-nature-options { display: flex; flex-wrap: wrap; gap: 12px; padding: 0; border: 0; }
 .sales-output-nature-options label { display: flex; align-items: center; gap: 6px; padding: 6px 10px; }
 #sales-output-nature-message { margin-block: 8px 0; color: var(--rose-ink); }
@@ -1327,18 +1214,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 
 #sales-record .quote-product-discount { display: grid; gap: 8px; margin-block-end: 12px; }
 #sales-record .quote-pricing-breakdowns { display: grid; gap: 6px; margin-block: 12px; }
-#sales-record .quote-product-pricing-summary {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  padding-block: 8px;
-  border-block-start: 1px solid var(--edge);
-}
-#sales-record .quote-product-pricing-summary h3 { font: var(--sales-card-type); }
-#sales-record .quote-product-pricing-summary small { display: block; color: var(--secondary); }
-#sales-record .quote-product-pricing-summary > div:last-child { text-align: end; }
-#sales-record .quote-product-pricing-summary strong { color: var(--focus); white-space: nowrap; }
 #sales-record .quote-product-remark { margin-block-start: 12px; }
 #sales-record .quote-detail-table .quote-detail-product th {
   padding: 8px 12px;
@@ -1393,7 +1268,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 #sales-record .quote-check-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--pricing-gap);
   padding: var(--pricing-gap);
@@ -1408,6 +1283,22 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .quote-check-fields .quote-discount-group label { color: var(--text); }
 #sales-record .quote-check-fields .quote-discount-control input { width: 6rem; }
 #sales-record .quote-check-panel > .quote-pricing-message { padding: 0 var(--pricing-gap) 12px; }
+#sales-record .quote-check-metrics {
+  display: grid; grid-template-columns: 1fr 1fr 1.45fr;
+  gap: 10px; margin: 0; font: var(--sales-subheading-type);
+}
+#sales-record .quote-check-metrics dd {
+  margin: 10px 0 0; font-size: 1.1rem; color: var(--action-bottom); font-variant-numeric: tabular-nums;
+}
+#sales-record .quote-check-product { grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)); align-items: center; }
+.quote-part-cell { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.quote-part-cell button {
+  flex: none; background: transparent; border: 0; padding: 4px;
+  color: var(--operation-ink); font: inherit; font-weight: 600; cursor: pointer;
+}
+#sales-record .quote-detail-table tbody .quote-part-row > td { background: var(--well); font-size: var(--workspace-caption-size); }
+#sales-record .quote-detail-table .quote-part-row td:nth-child(2) { padding-inline-start: 18px; color: var(--operation-ink); }
+.quote-material-dialog .price-panel { overflow: auto; max-height: 68dvh; }
 #sales-record .quote-check-fields .quote-pricing-settings {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
@@ -1416,7 +1307,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 #sales-record .quote-check-fields :is(.quote-product-discount, .quote-pricing-breakdowns) { margin: 0; }
 #sales-record .quote-check-product { min-width: 0; display: grid; gap: 8px; }
-#sales-record .quote-check-product .quote-product-pricing-summary { border: 0; padding: 0; align-items: center; grid-column: 1 / -1; }
 #sales-record .quote-check-product .quote-pricing-breakdowns { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 #sales-record .quote-check-fields + .quote-pricing-actions {
   border-block-start: 1px solid var(--edge);
@@ -1448,10 +1338,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   padding: 0 16px;
   border-radius: 8px;
 }
-#sales-record .quote-check-panel .quote-product-pricing-summary > div:last-child {
-  display: flex; align-items: baseline; gap: 8px;
-}
-#sales-record .quote-check-panel .quote-product-pricing-summary strong { color: var(--action-bottom); font-size: 1rem; }
 @container (max-width: 805px) {
   #sales-record .quote-check-fields { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
 }
@@ -1638,35 +1524,16 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .contract-paper dt, .contract-paper th { background: var(--well); }
 .contract-paper-table { overflow-x: auto; }
 .contract-paper .contract-order-group th { font-weight: 700; }
-#contract-scope-filter { anchor-name: --contract-scope-filter; }
-#contract-scope-menu {
-  position: fixed;
-  position-anchor: --contract-scope-filter;
-  position-area: block-end span-inline-start;
-  position-try-fallbacks: flip-block, flip-inline;
-  align-self: start;
-  justify-self: end;
-  inset: auto;
-  margin: 5px 0 0;
-  inline-size: 152px;
-  padding: 4px;
-  border: 1px solid var(--edge);
-  border-radius: var(--workspace-control-radius);
-  background: var(--raised);
-  color: var(--text);
-  box-shadow: var(--workbench-floating-shadow);
+#contract-review-actions:not([hidden]) {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin: 16px auto;
+  width: min(100%, 910px);
 }
-#contract-scope-menu:popover-open { display: grid; }
-#contract-scope-menu .button {
-  justify-content: space-between;
-  min-height: 34px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-}
-#contract-scope-menu .button:is(:hover,:focus-visible) { background: var(--hover); }
-#contract-scope-menu .button[aria-pressed="true"] { background: var(--selected); color: var(--accent); }
-#contract-scope-menu .button[aria-pressed="true"]::after { content: "✓" / ""; }
+#contract-review-actions .button { min-height: 36px; padding-inline: 16px; }
+#contract-record-picker[hidden], #contract-review-actions[hidden], #contract-review-actions .button[hidden] { display: none; }
 
 #order-contract-dialog[open] { min-width: 0; width: min(820px, calc(100vw - 32px)); }
 #order-contract-form > header { align-items: center; }
@@ -1751,7 +1618,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .contract-paper-terms { white-space: pre-wrap; overflow-wrap: anywhere; }
 .contract-paper-signatures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .contract-paper-signatures p { min-height: 70px; margin: 0; padding: 10px 7px; border-top: 1px solid var(--line); }
-.contract-send-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 680px) {
   .contract-paper dl { grid-template-columns: minmax(0, 1fr); }
   .contract-paper dl div:nth-child(odd) { border-inline-end: 0; }
@@ -1847,11 +1713,25 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .opportunity-detail dd { margin: 0; white-space: pre-wrap; }
 .opportunity-detail footer, .opportunity-form footer { display: flex; justify-content: flex-end; gap: 8px; }
 
+#sales-record .quote-receipt-layout {
+  margin-inline: var(--sales-record-inset);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 30%, 420px);
+  gap: var(--panel-gap);
+  align-items: start;
+}
+#sales-record .quote-receipt-layout > .quote-receipt { margin: 0; min-width: 0; }
+.quote-receipt-layout .order-flow-panel { border: 1px solid var(--edge); border-radius: 10px; }
+.quote-receipt-layout .detail-tab { flex: 1; padding-inline: 4px; }
+.quote-receipt-layout .quote-data-log { display: grid; gap: 10px; max-height: min(58dvh, 620px); overflow-y: auto; }
+@media (max-width: 1100px) {
+  #sales-record .quote-receipt-layout { grid-template-columns: minmax(0,1fr); }
+}
 #sales-record .quote-receipt {
   margin-inline: var(--sales-record-inset);
   font: var(--sales-field-type);
 }
-.quote-receipt > header, .quote-receipt-links {
+.quote-receipt > header {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1874,7 +1754,6 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .quote-receipt > dl dd { font-weight: 600; font-variant-numeric: tabular-nums; margin: 5px 0 0; overflow-wrap: anywhere; }
 @media (max-width: 540px) {
   .quote-receipt > dl { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
-  .quote-receipt-links { gap: 6px; }
 }
 
 :is(#sales-output-progress, .quote-status-strip > ol) li:has(button) { padding: 0; }
@@ -1902,23 +1781,23 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .quote-cost-report .quote-detail-scroll { container-type: inline-size; }
 #sales-record .quote-project-cost > :is(tbody, thead, tfoot) > tr > :is(th, td) {
   white-space: nowrap;
-  text-align: right;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 #sales-record .quote-project-cost > tbody > tr > td:nth-child(2),
 #sales-record .quote-project-cost > thead > tr > th:nth-child(2) {
   position: sticky;
   left: 0;
-  text-align: left;
+  text-align: center;
   background: var(--raised);
   box-shadow: 1px 0 var(--edge);
   max-width: 270px;
   white-space: normal;
 }
 #sales-record .quote-project-cost > thead > tr > th:nth-child(2) { background: var(--well); }
-#sales-record .quote-project-cost > tbody > tr > td:nth-child(2) { min-width: 244px; }
+#sales-record .quote-project-cost > tbody > tr > td:nth-child(2) { min-width: 135px; }
 .quote-project-cost button {
-  float: right;
+  vertical-align: middle;
   color: var(--operation-ink);
   border: 0;
   background: transparent;

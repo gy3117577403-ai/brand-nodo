@@ -1,10 +1,36 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { workspaceApiOrigin } from "./selection-api";
 
 type Entry = { id: string; action: string; actor: string; at: string; before: string; after: string };
 
-export function QuoteDataLog({ quoteId }: { quoteId?: string }) {
+const flowActions = new Set(["新建报价","提交报价审批","退回报价","批准报价","分配技术核算","保存核算信息","完成技术核算","登记发出","报价跟进","生成合同","报价转单"]);
+
+export function QuoteActivity({quoteId, owner, current}: {quoteId: string; owner: string; current: string}) {
+  const [flow, setFlow] = useState(true);
+  const prefix = useId();
+  return <aside className="order-flow-panel" aria-label="报价动态">
+    <div className="order-side-tabs" role="tablist" aria-label="报价动态">
+      {["流程动态", "数据日志"].map((label, i) => <button className="detail-tab" type="button" role="tab" key={label}
+        id={prefix + i} aria-selected={flow === !i} aria-controls={prefix + "panel"} tabIndex={flow === !i ? 0 : -1}
+        onClick={() => setFlow(!i)} onKeyDown={event => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          event.preventDefault();
+          const first = event.key === "Home" || (event.key !== "End" && !flow);
+          setFlow(first);
+          document.getElementById(prefix + (first ? 0 : 1))?.focus({preventScroll:true});
+        }}>{label}</button>)}
+    </div>
+    <div className="order-side-panel" id={prefix + "panel"} role="tabpanel" aria-labelledby={prefix + (flow ? 0 : 1)} tabIndex={0}>
+      {flow && <section className="order-flow-step order-flow-current" aria-label="当前节点">
+        <h4>{current}</h4><dl><div><dt>报价负责人</dt><dd>{owner || "—"}</dd></div></dl>
+      </section>}
+      <QuoteDataLog quoteId={quoteId} flow={flow} />
+    </div>
+  </aside>;
+}
+
+export function QuoteDataLog({ quoteId, flow = false }: { quoteId?: string; flow?: boolean }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [offset, setOffset] = useState(0);
   const [retry, setRetry] = useState(0);
@@ -32,10 +58,16 @@ export function QuoteDataLog({ quoteId }: { quoteId?: string }) {
     return () => ctrl.abort();
   }, [quoteId, offset, retry]);
   if (!quoteId) return <p className="order-flow-empty">暂无数据日志</p>;
-  return <section aria-label="报价数据日志" className="quote-data-log">
-    {entries.map(entry => {
+  const rows = flow ? entries.filter(entry => flowActions.has(entry.action)) : entries;
+  return <section aria-label={flow ? "报价流程动态" : "报价数据日志"} className="quote-data-log">
+    {rows.map((entry, index) => {
       const [action, ...labels] = entry.action.split(" · ");
       const time = new Date(entry.at);
+      if (flow) return <details className="order-flow-step" key={entry.id} open={index === 0}>
+        <summary>{action}<time dateTime={entry.at}>{Number.isNaN(time.getTime()) ? entry.at : time.toLocaleString("sv-SE", {hour12:false})}</time></summary>
+        <dl><div><dt>处理人</dt><dd>{entry.actor || "—"}</dd></div>
+          {entry.after && <div><dt>处理结果</dt><dd>{entry.after}</dd></div>}</dl>
+      </details>;
       return <article className="order-flow-step order-flow-message" key={entry.id}>
         <header><strong>{entry.actor || "—"}</strong><time dateTime={entry.at}>
           {Number.isNaN(time.getTime()) ? entry.at : time.toLocaleString("sv-SE", { hour12: false })}
@@ -48,7 +80,7 @@ export function QuoteDataLog({ quoteId }: { quoteId?: string }) {
       </article>;
     })}
     {state === "loading" && <p role="status">正在加载数据日志…</p>}
-    {state === "done" && !entries.length && <p className="order-flow-empty">暂无数据日志</p>}
+    {state === "done" && !rows.length && <p className="order-flow-empty">{flow ? "暂无流程动态" : "暂无数据日志"}</p>}
     {state === "error" && <button type="button" className="button" onClick={() => setRetry(n => n + 1)}>加载失败，重试</button>}
     {state === "more" && <button type="button" className="button" onClick={() => setOffset(n => n + 50)}>查看更多</button>}
   </section>;

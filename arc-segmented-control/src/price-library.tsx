@@ -269,6 +269,21 @@ function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
 
 type LibrarySection = PriceKind | "supplies" | "quotes";
 
+// Nested tabs have a separate presence context. Detach their toolbar as soon as
+// the outer supplies panel starts leaving, before the next portal mounts.
+function SupplyTabs({ toolbarHost }: { toolbarHost: HTMLDivElement | null }) {
+  const present = useIsPresent();
+  return <Tabs defaultValue="auxiliary" className="price-supply-tabs">
+    <TabsList aria-label="辅材来源">
+      <TabsTrigger value="auxiliary">采购辅材</TabsTrigger>
+      <TabsTrigger value="accessory">自制辅材</TabsTrigger>
+    </TabsList>
+    {(["auxiliary", "accessory"] as const).map(origin => <TabsContent key={origin} value={origin} data-materials>
+      <LibraryTab kind={origin} supplies toolbarHost={present ? toolbarHost : null}/>
+    </TabsContent>)}
+  </Tabs>;
+}
+
 function PriceLibrary({ kind, select, target, canViewFacePrices }: {
   kind: LibrarySection; select: (kind: LibrarySection) => void; target?: PriceTarget; canViewFacePrices: boolean;
 }) {
@@ -289,15 +304,7 @@ function PriceLibrary({ kind, select, target, canViewFacePrices }: {
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
       <TabsContent value="supplies" data-materials>
-        <Tabs defaultValue="auxiliary" className="price-supply-tabs">
-          <TabsList aria-label="辅材来源">
-            <TabsTrigger value="auxiliary">采购辅材</TabsTrigger>
-            <TabsTrigger value="accessory">自制辅材</TabsTrigger>
-          </TabsList>
-          {(["auxiliary", "accessory"] as const).map(origin => <TabsContent key={origin} value={origin} data-materials>
-            <LibraryTab kind={origin} supplies toolbarHost={toolbarHost}/>
-          </TabsContent>)}
-        </Tabs>
+        <SupplyTabs toolbarHost={toolbarHost} />
       </TabsContent>
       {priceKinds.map((type) => <TabsContent key={type} value={type} data-materials={isModelKind(type)||undefined}>
         <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />

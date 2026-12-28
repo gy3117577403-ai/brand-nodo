@@ -571,7 +571,7 @@ test("销售只保留开票操作与凭证，回款逾期不进入待办和预�
   assert.equal(rows[0].label,"订单交付");
 });
 
-test("多产品报价合并待办，保留每个未完成产品的直达链接", () => {
+test("多产品报价合并待办，保留检索和办理入口，不列产品项", () => {
   const [item, extra] = tasks({ quotes: [{ id: "Q7", stage: "selection", ownerId: "lin",
     intake: { kind: "quote", requestId: "R7" }, selection: { lines: [
       { key: "A", name: "一号柜", status: "draft" },
@@ -579,9 +579,8 @@ test("多产品报价合并待办，保留每个未完成产品的直达链接",
       { key: "C", name: "三号柜", status: "draft" },
     ] } }] });
   assert.equal(extra, undefined);
-  assert.equal(item.pendingProducts.length, 2);
-  assert.equal(item.pendingProducts[1].lineName, "三号柜");
-  assert.equal(new URL(item.pendingProducts[1].href).searchParams.get("line"), "C");
+  assert.equal(item.pendingProducts, undefined);
+  assert.deepEqual([...item.productNames], ["一号柜", "三号柜"]);
   assert.equal(new URL(item.href).searchParams.get("line"), "A");
 });
 

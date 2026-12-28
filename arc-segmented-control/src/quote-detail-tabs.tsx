@@ -1,4 +1,4 @@
-import { projectCategories, projectCost, margin, type MaterialEstimate, type ProjectAudit } from "./quote-project-cost";
+import { projectCategories, projectCost, type MaterialEstimate, type ProjectAudit } from "./quote-project-cost";
 import { Fragment, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
@@ -57,6 +57,12 @@ export interface QuoteAccessory {
   type?: "自制件" | "采购件" | "附件" | "辅料" | "外购件";
   cost?: number;
   price?: number;
+  perUnit?: number;
+  quantity?: number;
+  costTotal?: number;
+  quoteTotal?: number;
+  factor?: number;
+  included?: boolean;
   components?: Partial<Record<typeof accessoryComponents[number], AccessoryCost>>;
 }
 
@@ -84,7 +90,7 @@ interface Props {
 }
 
 const salesColumns = ["序号", "产品名称", "产品系列", "规格型号", "数量", "运费", "成本单价", "成本总价", "报价", "报价总价", "折扣系数"];
-const adjustmentColumns = [...salesColumns.slice(0, 5), partLabels.accessory, partLabels.auxiliary, ...salesColumns.slice(5)];
+const adjustmentColumns = [...salesColumns.slice(0, 4), "运费", partLabels.accessory, partLabels.auxiliary, "数量", ...salesColumns.slice(6)];
 const quoteColumns = ["序号", "物料名称", "规格型号", "材质", "报价数量", "类型", "成本单价", "成本总价", "单价", "折扣总价", "折扣"];
 const costColumns = ["序号", "物料名称", "规格型号", "计算公式", "单位", "单价", "金额", "备注"];
 const accessoryLabel = "附件清单";
@@ -93,6 +99,7 @@ const accessoryColumns = ["序号", "附件名称", "规格型号", "类型", "�
 interface DetailRow {
   id: string;
   cells: ReactNode[];
+  part?: boolean;
 }
 
 function columnProps(column: string) {
@@ -131,7 +138,7 @@ function DetailTable({ label, columns, groups, empty, total, freight }: {
           {section.category && !section.rows.length && <tr className="quote-detail-group-empty">
             <td colSpan={columns.length}>暂无明细</td>
           </tr>}
-          {section.rows.map(row => <tr key={row.id}>
+          {section.rows.map(row => <tr key={row.id} className={row.part ? "quote-part-row" : undefined}>
             {row.cells.map((cell, index) => <td key={index} {...columnProps(columns[index])}>{cell ?? "—"}</td>)}
           </tr>)}
         </Fragment>) : emptyRow}
@@ -201,7 +208,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
   const shipping = data.rows.reduce((sum, row) => sum + row.shipping, Math.round(freight * 100));
   const quantity = [...data.quantities].map(([unit, qty]) => qty + " " + unit).join("、");
   const columns = ["序号", "产品名称", "规格型号", "数量", "报价运费", "报价总价", "成本单价", "成本总价",
-    "毛利率", "净利率", ...projectCategories];
+    ...projectCategories];
   const details = (items: QuoteCostLine[]) => <table className="quote-detail-table">
     <thead><tr>{["成本类型", "明细项目", "规格 / 说明", "计算公式", "单位", "单价", "金额", "备注"].map(name =>
       <th scope="col" key={name}>{name}</th>)}</tr></thead>
@@ -222,7 +229,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
     <div className="quote-detail-scroll" role="region" aria-label="整单成本表格" tabIndex={0}>
       <table className="quote-detail-table quote-project-cost" data-workbench-table-off="">
         <thead><tr>{columns.map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
-        <tbody>{data.rows.map(({ line, qty, items, details: ledger, parts, material, unit, amounts, cost, grossCost, revenue, shipping, conflict, knownParts }, index) => {
+        <tbody>{data.rows.map(({ line, qty, items, details: ledger, parts, material, unit, amounts, cost, revenue, shipping, conflict, knownParts }, index) => {
           const open = expanded === line.id;
           const materialCell = (details: boolean) => {
             const amount = amounts.get("材料成本");
@@ -241,7 +248,6 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
             <td>{line.specification || "—"}</td><td>{qty ?? "—"} {line.unit}</td>
             <td>{money(shipping)}</td><td>{money(revenue)}</td><td>{unit === undefined ? "未核算" : money(unit)}</td>
             <td>{conflict ? "待核对" : cost === undefined ? "待完善" : money(cost)}</td>
-            <td>{margin(revenue, grossCost)}</td><td>{margin(revenue, cost)}</td>
             {projectCategories.map(name => <td key={name}>{name === "材料成本" ? materialCell(false)
               : name === "辅材成本" && material?.supplies?.subtotal != null
               ? materialAmount(amounts.get(name)!, material.supplies.trial, !material.supplies.complete)
@@ -267,7 +273,6 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
         })}</tbody>
         <tfoot><tr><th scope="row" colSpan={3}>整单汇总</th><td>{quantity || "—"}</td>
           <td>{money(shipping)}</td><td>{money(data.revenue)}</td><td>—</td><td>{money(data.cost)}</td>
-          <td>{margin(data.revenue, data.grossCost)}</td><td>{margin(data.revenue, data.cost)}</td>
           {data.totals.map((value, i) => {
             if (projectCategories[i] === "人工成本") {
               const labor = value ?? data.knownLabor;
@@ -298,24 +303,48 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
   const products = lines.map((line, index) => ({
     id: line.id, title: `产品 ${String(line.number ?? index + 1).padStart(2, "0")} · ${line.name}`,
   }));
-  const allocated = salesDetail ? Object.values(productFreightCents).reduce((sum, n) => sum + n, 0) / 100 : 0;
+  const [expandedParts, setExpandedParts] = useState<Record<string, boolean>>({});
   const parts = salesDetail?.showParts ? groupByProduct(lines, accessories).groups : undefined;
   const priceGroups = lines.map((line, index) => {
     if (salesDetail) {
       const { specification } = quoteSpecification(line);
       const pendingCost = <span className="quote-cost-state">{salesDetail.costStatus ?? "—"}</span>;
-      const names = (label: string) => [...new Set(parts?.get(line.id)
-        ?.filter(item => partTypeLabel(item.type) === label).map(item => item.name.trim()).filter(Boolean))].join("、") || null;
+      const children: DetailRow[] = [];
+      function partCell(label: string) {
+        const items = parts?.get(line.id)?.filter(item => partTypeLabel(item.type) === label && item.name.trim());
+        if (!items?.length) return null;
+        const key = line.id + ":" + label;
+        const open = Boolean(expandedParts[key]);
+        if (open) items.forEach((part, i) => {
+          const count = part.quantity ?? (part.perUnit && Number(line.quantity) > 0 ? part.perUnit * Number(line.quantity) : undefined);
+          const cost = part.costTotal ?? (count && part.cost != null ? count * part.cost : undefined);
+          const amount = part.quoteTotal ?? (count && part.price != null ? count * part.price : undefined);
+          children.push({ id: key + ":" + part.id + ":" + i, part: true, cells: [
+            "", part.name, label, part.specification || null, "", "", "", count == null ? null : Number(count.toFixed(6)),
+            money(part.cost), money(cost), part.included ? "含在柜价" : money(part.price),
+            part.included ? "含在柜价" : money(amount), part.factor,
+          ] });
+        });
+        return <div className="quote-part-cell">
+          <span>{items.map(item => item.name).join("、")}</span>
+          <button type="button" aria-expanded={open} aria-label={(open ? "收起" : "查看") + line.name + "的" + label}
+            onClick={() => setExpandedParts(old => ({...old, [key]: !old[key]}))}>{open ? "收起" : "查看"}</button>
+        </div>;
+      }
+      const share = productFreightCents[line.id] ?? 0;
+      const shipping = salesDetail.freightPending ? "待计算" : freight > 0 && productFreightCents[line.id] === undefined
+        ? "—" : formatAmount(share / 100);
+      // Only the displayed selling figures include shipping. Costs and discounts use the original quote.
+      const gross = parts && !salesDetail.freightPending && line.amount != null ? Math.round(line.amount * 100) + share : undefined;
+      const unit = gross != null && Number(line.quantity) > 0 ? Math.round(gross / Number(line.quantity)) / 100 : line.unitPrice;
       const size = parts ? specification?.replace(/(\d)\s*mm$/i, "$1") : specification;
       const cells = [index + 1, line.name, line.series || line.type || null,
-        size || null, line.quantity ?? null,
-        ...(parts ? [names(partLabels.accessory), names(partLabels.auxiliary)] : []),
-        salesDetail.freightPending ? "待计算" : freight > 0 && productFreightCents[line.id] === undefined
-          ? "—" : formatAmount((productFreightCents[line.id] ?? 0) / 100),
+        size || null, ...(parts ? [shipping, partCell(partLabels.accessory), partCell(partLabels.auxiliary), line.quantity]
+          : [line.quantity, shipping]),
         line.costUnit == null ? pendingCost : money(line.costUnit),
-        line.costTotal == null ? pendingCost : money(line.costTotal), money(line.unitPrice), money(line.amount),
+        line.costTotal == null ? pendingCost : money(line.costTotal), money(unit), money(gross == null ? line.amount : gross / 100),
         salesDetail.renderFactor?.(line) ?? line.discountFactor ?? 1];
-      return { ...products[index], sections: [{ rows: [{ id: line.id, cells }] }] };
+      return { ...products[index], sections: [{ rows: [{ id: line.id, cells }, ...children] }] };
     }
     const { specification, material } = quoteSpecification(line);
     const row = {
@@ -368,13 +397,13 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
     <Tabs defaultValue="quote">
       <TabsList aria-label="底部明细页签">
         <TabsTrigger value="quote">报价明细</TabsTrigger>
-        <TabsTrigger value="cost">{salesDetail ? "整单成本" : "成本明细"}</TabsTrigger>
+        <TabsTrigger value="cost">成本明细</TabsTrigger>
         {!salesDetail && <TabsTrigger value="files">{accessoryLabel}</TabsTrigger>}
       </TabsList>
       <TabsContent value="quote">
         {salesDetail?.actions}
         <DetailTable label="报价明细" columns={parts ? adjustmentColumns : salesDetail ? salesColumns : quoteColumns} groups={priceGroups} empty="暂无报价明细"
-          freight={freight + allocated > 0 ? formatAmount(freight + allocated) : undefined}
+          freight={!parts && freight > 0 ? formatAmount(freight) : undefined}
           total={total === undefined ? undefined : formatAmount(total)} />
       </TabsContent>
       <TabsContent value="cost">

@@ -150,7 +150,6 @@ export function CustomerActions({customer:c, desk, complete, refresh}:{
       </div>
     </section>:c.canAssignPending && !c.canManage ? (available.length>0 && button("assign")) :
       c.canManage && <div className="crm-manage">
-      {desk.planning&&<Button size="sm" variant="secondary" data-plan-flow="客户管理">人员预排</Button>}
       {!c.paused&&<>{available.length>0 && button("assign")}{teams.length>0&&button("release")}</>}
       {button(c.paused?"resume":"pause")}
     </div>}

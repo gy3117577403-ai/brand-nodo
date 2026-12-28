@@ -119,13 +119,26 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
     const signature = identity(line, fields, cabinet);
     setEntries(old => {
       const next = { ...old };
-      if (data && data !== "checking") next[line.key] = {
-        signature, subtotal: data.subtotal, complete: data.complete, trial: data.trial, partsOnly: data.partsOnly,
-        supplies: data.supplies,
-        partIds: Array.from(new Set([...data.parts, ...(data.supplies?.rows ?? []), ...(fields.salesAssembly?.standard ?? [])]
-          .flatMap(row => row.id ? [row.id] : []))),
-      };
-      else next[line.key] = unverified(signature, fields, data ?? "failed");
+      if (data && data !== "checking") {
+        const rows = [...data.plates, ...data.parts];
+        const weighed = rows.filter(row => row.weight != null && Number.isFinite(row.weight));
+        const parts = [...data.parts, ...(data.supplies?.rows ?? [])];
+        const partCosts: Record<string, number> = {};
+        for (const part of parts) {
+          if (part.id && part.amount != null && Number.isFinite(part.amount)) {
+            partCosts[part.id] = (partCosts[part.id] ?? 0) + part.amount;
+          }
+        }
+        next[line.key] = {
+          partCosts,
+          weightKg: weighed.length ? weighed.reduce((kg, row) => kg + row.weight!, 0) : undefined,
+          partialWeight: !!data.partsOnly || rows.length !== weighed.length,
+          signature, subtotal: data.subtotal, complete: data.complete, trial: data.trial, partsOnly: data.partsOnly,
+          supplies: data.supplies,
+          partIds: Array.from(new Set([...data.parts, ...(data.supplies?.rows ?? []), ...(fields.salesAssembly?.standard ?? [])]
+            .flatMap(row => row.id ? [row.id] : []))),
+        };
+      } else next[line.key] = unverified(signature, fields, data ?? "failed");
       return next;
     });
   }, []);
@@ -150,15 +163,14 @@ export function useMaterialBook(quote: string, saved?: SelectionDoc) {
         if (!controller.signal.aborted) remember(line, line.fields, parent, fallback);
       }
     }
-    // Reconcile every saved part before waiting for any slow CAD work. Only
-    // cabinets previously opened in this session require a full development.
+    // Show the parts first, then load cabinet weights one at a time.
     async function refresh() {
       const cabinets = new Map<SelectionLine, MaterialBreakdown>();
       for (const line of lines) {
         if (controller.signal.aborted) return;
         const cabinet = line.fields.kind === "cabinet";
         const quick = await check(line, cabinet);
-        if (quick && cabinet && grades.current.has(line.key)) cabinets.set(line, quick);
+        if (quick && cabinet) cabinets.set(line, quick);
       }
       for (const [line, quick] of cabinets) {
         if (controller.signal.aborted) return;

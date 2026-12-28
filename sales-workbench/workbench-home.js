@@ -233,8 +233,7 @@ function quoteLineTasks(quote, currentOwner) {
     const since = items.map(item => item.waitingSince).filter(Boolean).sort(byTime)[0];
     return { ...first, id: quote.intake.requestId + ".pending." + first.assignee,
       waitingSince: since, updated: items.map(item => item.updated).filter(Boolean).sort(byTime).at(-1) ?? first.updated,
-      productNames: items.map(item => item.lineName),
-      pendingProducts: items.map(({lineKey, lineName, label, href}) => ({lineKey, lineName, label, href})) };
+      productNames: items.map(item => item.lineName) };
   });
 }
 
@@ -981,12 +980,6 @@ function getHomeWorkbenchTasks({
     const updatedAt = Date.parse(item.updated);
     return {
       ...item,
-      ...(item.pendingProducts && {pendingProducts: item.pendingProducts.map(product => {
-        const url = new URL(product.href, location.href);
-        url.searchParams.set("task", "current");
-        if (framePreview) url.searchParams.set("layout", "frame");
-        return { ...product, href: url.href };
-      })}),
       // Hold a finishing row in place until it collapses. Compare instants across timestamp formats.
       updatedAt: Date.parse(item.lastPendingUpdate ?? item.updated) || 0,
       owner: item.owner ?? people[item.assignee]?.name ?? ({ approval: "批准岗" })[item.assignee],

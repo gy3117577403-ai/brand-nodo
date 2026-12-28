@@ -31,7 +31,7 @@ export function quoteDeliveredUnitCents(unitCents: number, quantity: number, amo
   return freightCents && quantity > 0 ? Math.round((amountCents + freightCents) / quantity) : unitCents;
 }
 
-function discountedCents(cents: number, factor: number) {
+export function discountedCents(cents: number, factor: number) {
   // Match the quote calculator's decimal half-up rounding in cents.
   const [coefficient, exponent = "0"] = String(factor).split("e");
   const [integer, fraction = ""] = coefficient.split(".");
