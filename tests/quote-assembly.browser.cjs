@@ -260,11 +260,11 @@ async function run() {
   }
   async function checkAreas(popup) {
     const areas = popup.getByRole("group", { name: "已适配的附件" });
-    for (const name of ["外门板", "顶板", "底板", "围板", "背板", "安装板", "内门组件", "底座"]) {
-      await areas.getByRole("button", { name: new RegExp("^" + name) }).waitFor();
-    }
+    await areas.locator(".assembly-area").first().waitFor();
+    const titles = await areas.locator(".assembly-area").evaluateAll(nodes => nodes.map(n => n.textContent.replace(/\d+$/, "")));
+    assert.equal(titles.length, new Set(titles).size);
+    assert(!titles.includes("外门板"));
     await shot(popup === picker ? "attached-areas" : "separate-areas", popup);
-    await areas.getByRole("button", { name: /^外门板/ }).click();
     await popup.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
     await choice(areas).waitFor();
     assert.equal(await areas.locator(".assembly-options button[aria-pressed]").count(), 1);
@@ -276,6 +276,7 @@ async function run() {
   }
   async function addBox() {
     await add.click();
+    await picker.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
     await candidate.click();
     await picker.getByRole("textbox", { name: /每台用量/ }).fill("2");
     await button(picker, "加入选配").click();
@@ -444,6 +445,7 @@ async function run() {
       for (const name of ["添加附件", "添加独立附件"]) {
         await button(assembly, name).click();
         const popup = dialog(name);
+        await popup.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
         await popup.locator(".assembly-options").getByText(/A4 资料盒/).first().waitFor();
         const search = popup.getByRole("searchbox", { name: "查找附件" });
         for (const value of ["铰链", "MS821", "吊环", "配套锁杆"]) {
@@ -567,6 +569,7 @@ async function run() {
         for (const name of ["添加附件", "添加独立附件"]) {
           await button(assembly, name).click();
           const popup = dialog(name);
+          await popup.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
           await choice(popup).waitFor();
           assert.equal(await choice(popup).getAttribute("aria-pressed"), "false");
           // The match can be revoked while either picker is still open.
@@ -664,6 +667,7 @@ async function run() {
     await checkLabels();
     await shot("selected-compact", assembly);
     await add.click();
+    await picker.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
     await candidate.waitFor();
     assert(await candidate.isDisabled());
     assert.match(await candidate.innerText(), /已添加/);
@@ -1130,6 +1134,7 @@ async function run() {
     await checkLabels();
     await shot("mobile-compact", assembly);
     await add.click();
+    await picker.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
     await candidate.waitFor();
     assert(await picker.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth));
     if (withModel) {

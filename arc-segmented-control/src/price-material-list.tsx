@@ -21,6 +21,7 @@ import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
 import {matchedScopes} from "./mount-directory-data";
 import {labels} from "./mount-review";
+import { attachmentCategories } from "./attachment-categories";
 
 type Props=CatalogProps&{kind:ModelKind;supplies?:boolean};
 type Trial={id?:string;mode:"cost"|"faces";origin:HTMLButtonElement};
@@ -38,12 +39,6 @@ export function MaterialCatalogView(props:Props) {
 }
 
 const orderByCode=new Intl.Collator("zh-CN",{numeric:true});
-// These folders remain available in supplies. Actual part assignments always
-// restore the corresponding folder, even before the directory is refreshed.
-const supplyFolders:Record<ModelKind,Set<string>>={
-  accessory:new Set(["吊装与固定","连接与固定"]),
-  auxiliary:new Set(["吊装与固定","安装与固定","密封","铰链与连接"]),
-};
 function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{storage:string;info:MaterialCatalog}){
   const [scope]=useCabinetScope(false);
   const manage=!!data.canManage;
@@ -73,9 +68,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   const categories=useMemo(()=>{
     const actual=catalog.map(row=>categoryOf(row.p)).filter(Boolean);
     if(supplies)return [...new Set(actual)].sort(orderByCode.compare);
-    const folders=info.categories.filter(c=>c.scope==="both"||c.scope===kind)
-      .filter(c=>!supplyFolders[kind].has(c.name));
-    return [...new Set([...folders.map(c=>c.name),...actual])];
+    return attachmentCategories(info.categories,[kind],actual);
   },[catalog,info,kind,supplies]);
   const words=normalize(query.text).split(/\s+/).filter(Boolean);
   const {book,failed,reload}=useRegister(data.items,info,manage);

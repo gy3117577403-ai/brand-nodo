@@ -1,4 +1,5 @@
-import { specificationLabel } from "./material-cost";
+import { specificationLabel } from "./material-specification";
+import { attachmentCategories, attachmentCategory } from "./attachment-categories";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { materialsChanged, notifyMaterialsChanged } from "./material-events";
 import { catalogModelNote } from "./inner-panel-preview";
@@ -91,7 +92,8 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
   const openDirectory = (button: HTMLButtonElement, launch?: Launch) =>
-    setJob({ action:"configure", rows:[], launch, origin:directoryOrigin(button) });
+    setJob({ action:"configure", rows:[], launch: launch ?? { tab:"family",
+      scope:kind === "accessory" || kind === "auxiliary" ? kind : undefined }, origin:directoryOrigin(button) });
   const [rates,setRates] = useState(false);
   const [bom, setBom] = useState(false);
   const [simulation, setSimulation] = useState(false);
@@ -326,11 +328,13 @@ function TargetList({ info, targets, change }: { info: MaterialCatalog; targets:
   </>;
 }
 
-function CategoryList({ info, kind, category, change }: {
-  info: MaterialCatalog; kind: PriceKind; category?: string; change: (v: string) => void;
+function CategoryList({ info, kind, items, category, change }: {
+  info: MaterialCatalog; kind: ModelKind; items: PriceRecord[]; category?: string; change: (v: string) => void;
 }) {
   const [search, setSearch] = useState("");
-  const options = info.categories.filter(c => c.scope === "both" || c.scope === kind);
+  const names = new Set(attachmentCategories(info.categories, [kind],
+    items.filter(i => i.kind === kind && !i.supplySource).map(attachmentCategory)));
+  const options = info.categories.filter(c => names.has(c.name));
   const visible = options.filter(c => c.name.toLowerCase().includes(search.trim().toLowerCase()));
   const missing = category && !options.some(c => c.name === category);
   return <>
@@ -342,7 +346,7 @@ function CategoryList({ info, kind, category, change }: {
       {category && !visible.some(c => c.name === category) &&
         <option value={"v" + category} disabled>{category}{missing ? "（已停用或不适用）" : "（已选）"}</option>}
       {visible.map(c => <option key={c.name} value={"v" + c.name}>{c.name}</option>)}
-      <option value="v">用途未分类</option>
+      <option value="v">未分类</option>
     </select></label>
     {!visible.length && <p>{search ? "没有匹配的分类。" : "当前库尚无可用分类。"}可以直接新增分类。</p>}
   </>;
@@ -667,7 +671,7 @@ function ManageDialog({ info, job, items, close, done }: {
         {notice && !preview && !launch && <div className="mat-notice" role="status">{notice}
           <Button type="button" size="sm" variant="ghost" onClick={() => setNotice("")}>知道了</Button></div>}
         {launch && <div hidden={!!preview}>
-          <DirectoryPanel launch={launch} busy={busy} check={check} refresh={refresh} remove={setRemoval} cancel={back} notice={notice}
+          <DirectoryPanel launch={launch} libraryItems={items} busy={busy} check={check} refresh={refresh} remove={setRemoval} cancel={back} notice={notice}
             inspectorBack={inspectorBack} commit={commit} setBusy={setBusy}
             edit={dirEdit} setEdit={setDirEdit} closeLabel={rows.length ? "返回物料" : "完成"}
             reset={() => { setError(""); setNotice(""); }} />
@@ -700,7 +704,7 @@ function ManageDialog({ info, job, items, close, done }: {
             </select></label>
             <div className="mat-actions">
               <Button type="button" size="sm" variant="secondary" onClick={() => directory({ tab: "family", quick: "model" })}>新增柜型</Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => directory({ tab: "family" })}>管理目录</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => directory({ tab: "family", scope })}>管理目录</Button>
             </div>
             {mode === "pending" ? <p>清空适用范围。已开启严格筛选的系列将隐藏该物料。</p>
               : mode === "all" ? <p>适用于全部系列及以后新增的柜型。</p>
@@ -711,7 +715,7 @@ function ManageDialog({ info, job, items, close, done }: {
               </>}
           </>}
           {action === "category" && <>
-            <CategoryList info={info} kind={scope} category={category} change={setCategory} />
+            <CategoryList info={info} kind={scope} items={items} category={category} change={setCategory} />
             <div className="mat-actions">
               <Button type="button" size="sm" variant="secondary" onClick={() => directory({ tab: "category", quick: "category", scope })}>新增分类</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => directory({ tab: "category", scope })}>管理分类</Button>

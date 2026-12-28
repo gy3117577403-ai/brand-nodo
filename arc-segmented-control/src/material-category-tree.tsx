@@ -1,4 +1,4 @@
-import { specificationLabel } from "./material-cost";
+import { specificationLabel } from "./material-specification";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { ChevronDown, ChevronRight, Pin } from "lucide-react";

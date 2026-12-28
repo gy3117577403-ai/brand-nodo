@@ -1,4 +1,4 @@
-import { specificationLabel } from "./material-cost";
+import { specificationLabel } from "./material-specification";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pencil, Trash2 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";

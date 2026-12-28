@@ -1,4 +1,5 @@
 import type { CostLibrary, MaterialCatalog, PriceRecord } from "./price-library-api";
+import { attachmentCategory } from "./attachment-categories";
 import { boundCost, specificationCount, specificationLabel, validSale } from "./material-cost";
 import { drawingReview, groupName, priceGroups, type PriceGroup } from "./price-material-groups";
 import { registeredTrial } from "./fixing-layout";
@@ -8,7 +9,7 @@ import { describeRule, modes, rulesIn } from "./standard-config";
 import type { SortState } from "./arc/sortable-data-table/sortable-data-table";
 
 export const categoryOf = (item:PriceRecord) => item.supplySource
-  ? item.firstCategory?.trim() || "" : item.purpose ?? item.category;
+  ? item.firstCategory?.trim() || "" : attachmentCategory(item);
 export const firstCategoryOf = (item:PriceRecord) => item.firstCategory?.trim() || "待分类";
 export const normalize = (s:string) => s.normalize("NFKC").toLowerCase().replace(/[×*]/g,"x").trim();
 export const editable = (p:PriceRecord) => p.editable && !p.priceHidden && p.selectable !== false;

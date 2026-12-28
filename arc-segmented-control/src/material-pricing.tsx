@@ -1,4 +1,4 @@
-import { specificationLabel } from "./material-cost";
+import { specificationLabel } from "./material-specification";
 import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, History, Pencil, Plus, X } from "lucide-react";

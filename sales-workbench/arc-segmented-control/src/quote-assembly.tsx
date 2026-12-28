@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Check, Plus, Trash2 } from "lucide-react";
+import { Check, Folder, Plus, Trash2 } from "lucide-react";
 import { Accordion } from "./arc/accordion/accordion";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -12,7 +12,8 @@ import { QuoteDoorLock } from "./quote-door-lock";
 import { AccessoryOption, AccessoryPreview, type ModelPreview } from "./quote-accessory-preview";
 import { confirmedLocks } from "./door-lock-policy";
 import { cabinetCategory, cabinetLabel } from "./selection-mount-material";
-import { areaOf, groups, optionName } from "./cabinet-areas";
+import { optionName } from "./cabinet-areas";
+import { attachmentCategories, attachmentCategory } from "./attachment-categories";
 import type { StandaloneAccessory } from "./quote-materials";
 import { showQuoteToast } from "./quote-toast";
 import "./quote-assembly.css";
@@ -111,8 +112,11 @@ function quotePart(item: AssemblyItem, perUnit: number): PricePart {
   return { id, name, unit, specification, measure, code, version, revision, price, basis, perUnit, note: "" };
 }
 
-function AccessoryPicker({ options, selected, initial, quantity, disabled, independent, save, cancel, refresh, notice, refreshing }: {
+type PartDirectory = { parts: Map<string, PriceRecord>; categories: string[] };
+
+function AccessoryPicker({ options, directory, selected, initial, quantity, disabled, independent, save, cancel, refresh, notice, refreshing }: {
   options: AssemblyItem[];
+  directory?: PartDirectory;
   selected: PricePart[];
   initial?: PricePart;
   quantity: string;
@@ -132,9 +136,10 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
   const picked = new Set(selected.map(item => item.id));
   const existing = (item: AssemblyItem) => item.id !== initial?.id && picked.has(item.id);
   const term = filter.trim().toLowerCase();
-  const visible = options.map(item => ({
-    item, name: optionName(item), area: areaOf(item.id, item.code, item.name),
-  })).filter(({ item, name, area }) => [item.code, item.name, name, area, item.specification]
+  const visible = options.map(item => {
+    const part = directory?.parts.get(item.id);
+    return { item, name: optionName(item), category: (part && attachmentCategory(part)) || "待分类" };
+  }).filter(({ item, name, category }) => [item.code, item.name, name, category, item.specification]
     .join(" ").toLowerCase().includes(term));
   const current = visible.find(row => row.item.id === id)?.item;
   const fixed = !independent && current?.fixed;
@@ -164,12 +169,13 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
     try { await save(current, perUnit); }
     catch (cause) { setError(explain(cause)); }
   }
-  const sections = groups.flatMap(([area, Icon]) => {
-    const rows = visible.filter(row => row.area === area);
+  const categories = new Set([...(directory?.categories ?? []), ...visible.map(row => row.category)]);
+  const sections = [...categories].flatMap(category => {
+    const rows = visible.filter(row => row.category === category);
     if (!rows.length && term) return [];
     return [{
-      id: area,
-      title: <span className="assembly-area"><Icon size={16} aria-hidden />{area}
+      id: category,
+      title: <span className="assembly-area"><Folder size={16} aria-hidden />{category}
         <small aria-label={rows.length + " 项"}>{rows.length}</small></span>,
       content: rows.length ? <ul className="assembly-options">
         {rows.map(({ item, name }) => <AccessoryOption key={item.id} item={item} name={name}
@@ -181,15 +187,15 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
             {item.id === id && <Check size={15} aria-hidden />}
           </span>}
         </AccessoryOption>)}
-      </ul> : <small>当前柜体在此部位暂无可选件。</small>,
+      </ul> : <small>当前柜体在此分类暂无可选附件。</small>,
     }];
   });
-  const openArea = sections.findIndex(section => visible.some(row =>
-    row.area === section.id && (!initial || initial.id === row.item.id)));
+  const openCategory = sections.findIndex(section => visible.some(row =>
+    row.category === section.id && (!initial || initial.id === row.item.id)));
   return <>
     <form onSubmit={submit} className="assembly-picker" noValidate>
       <SearchField label="查找附件" value={filter} onValueChange={value => { setFilter(value); setError(""); }}
-        placeholder="部位、名称、编码或规格" clearLabel="清空搜索"
+        placeholder="分类、名称、编码或规格" clearLabel="清空搜索"
         onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
       <div className="assembly-areas" data-searching={Boolean(term)} role="group" aria-label="已适配的附件">
         {!options.length ? <div className="assembly-retry">
@@ -198,7 +204,7 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
             onClick={() => { setError(""); refresh(); }}>重新匹配</Button>}
         </div> : term ? sections.map(section => <section key={section.id}>
           <h3>{section.title}</h3>{section.content}
-        </section>) : <Accordion items={sections} defaultOpen={openArea} />}
+        </section>) : <Accordion items={sections} defaultOpen={openCategory} />}
         {options.length > 0 && !sections.length && <p role="status">没有匹配的附件。</p>}
       </div>
       {current && <div className="assembly-pick-quantity">
@@ -222,19 +228,27 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
 }
 
 // The catalogue classifies billable additions. It does not define the installed BOM.
-export function usePartDirectory(active: boolean) {
-  const [parts, setParts] = useState<Map<string, PriceRecord>>();
+function useAssemblyDirectory(active: boolean, picker?: Picker) {
+  const [directory, setDirectory] = useState<PartDirectory>();
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     Promise.allSettled(modelKinds.map(kind => loadPrices(kind, undefined, controller.signal))).then(results => {
       if (controller.signal.aborted) return;
-      const records = results.flatMap(result => result.status === "fulfilled" ? result.value.items : []);
-      setParts(new Map(records.map(item => [item.id, item])));
+      const books = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+      const records = books.flatMap(book => book.items);
+      const folders = books.flatMap(book => book.materialCatalog?.categories ?? []);
+      const categories = attachmentCategories(folders, modelKinds,
+        records.filter(item => !item.supplySource).map(attachmentCategory));
+      setDirectory({ parts: new Map(records.map(item => [item.id, item])), categories });
     });
     return () => controller.abort();
-  }, [active]);
-  return parts;
+  }, [active, picker]);
+  return directory;
+}
+
+export function usePartDirectory(active: boolean) {
+  return useAssemblyDirectory(active)?.parts;
 }
 
 export function QuoteAssembly(props: Props) {
@@ -243,7 +257,8 @@ export function QuoteAssembly(props: Props) {
   const { data, loading, refreshing, message, retry, error, accept } = useAssembly(props, choice);
   const snapshot = !onChange ? fields.salesAssembly : undefined;
   const lock = data?.doorLock;
-  const directory = usePartDirectory(Boolean(onChange));
+  const catalog = useAssemblyDirectory(Boolean(onChange), choice);
+  const directory = catalog?.parts;
   // Show every installed standard, even when its cost belongs to 辅材.
   const standards = snapshot?.standard ?? (data?.ready ? data.standard : []);
   const showTotals = multipleUnits(fields.quantity);
@@ -431,7 +446,7 @@ export function QuoteAssembly(props: Props) {
           const button = returnTo.current;
           (button?.isConnected ? button : entry.current)?.focus({ preventScroll: true });
         }}>
-        {choice && <AccessoryPicker options={refreshing ? [] : choice.independentKey ? independentOptions : options}
+        {choice && <AccessoryPicker directory={catalog} options={refreshing ? [] : choice.independentKey ? independentOptions : options}
           notice={error || message} refreshing={refreshing}
           independent={Boolean(choice.independentKey)} selected={selected} initial={choice.initial}
           quantity={fields.quantity} disabled={!canPick || checking} cancel={cancel} refresh={retry}

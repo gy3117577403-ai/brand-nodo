@@ -15,6 +15,8 @@ import { recent, refreshSnapshot } from "./workspace-snapshot";
 import { CategoryBranch, CategoryMap, categoryBranches, type Branch, type BranchModes } from "./material-category-tree";
 import { CategoryInspector, type Inspection, type InspectorBridge } from "./material-category-inspector";
 import { CategoryReview } from "./material-category-review";
+import { attachmentCategories } from "./attachment-categories";
+import type { PriceRecord } from "./price-library-api";
 import "./material-directory.css";
 
 type Scope = ModelKind | "both";
@@ -43,7 +45,7 @@ export type CabinetRemoval = {
   options: {value: string; label: string}[]; trigger: HTMLButtonElement;
 };
 
-const tabs = { family: "柜型管理", category: "物料分类" };
+const tabs = { family: "柜型管理", category: "附件分类" };
 const titles = { family: "系列", model: "柜型", category: "分类" };
 const scopes = { accessory: "自制件", auxiliary: "采购件", both: "两库共用" };
 const status = { active: "已启用", disabled: "已停用", deleted: "已删除" };
@@ -183,12 +185,13 @@ function Disclosure({ children, actions = false }: { children: ReactNode; action
 }
 
 type Props = InspectorBridge & {
+  libraryItems: PriceRecord[];
   launch: Launch; refresh: number; busy: boolean; check: (payload: object) => void; cancel: () => void; reset: () => void;
   remove: (job: CabinetRemoval) => void;
   edit?: DirectoryEdit; setEdit: (next?: DirectoryEdit) => void;
   closeLabel: string; notice: string;
 };
-export function DirectoryPanel({ launch, refresh, busy, check, cancel, reset, remove, edit, setEdit, closeLabel, notice, ...bridge }: Props) {
+export function DirectoryPanel({ launch, libraryItems, refresh, busy, check, cancel, reset, remove, edit, setEdit, closeLabel, notice, ...bridge }: Props) {
   const [tab, setTab] = useState<Tab>(launch.tab);
   const [motionPreference] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
   const [reduced, setReduced] = useState(motionPreference.matches);
@@ -224,8 +227,18 @@ export function DirectoryPanel({ launch, refresh, busy, check, cancel, reset, re
   const list = useRef<HTMLDivElement>(null);
   const listPosition = useRef(0);
   const editOrigin = useRef("");
-  const { entries, items } = data ?? { entries: [], items: [] };
   const category = tab === "category";
+  // The directory endpoint also contains the other library and supplies. Scope
+  // only the category view. Cabinet coverage and change previews remain global.
+  const { entries, items } = useMemo(() => {
+    if (!data) return { entries: [], items: [] };
+    if (!category || !launch.scope) return data;
+    const ids = new Set(libraryItems.filter(i => !i.supplySource).map(i => i.id));
+    const parts = data.items.filter(i => i.kind === launch.scope && ids.has(i.id));
+    const names = new Set(attachmentCategories(data.entries.filter(e => e.kind === "category"),
+      [launch.scope], parts.map(i => i.category)));
+    return { items: parts, entries: data.entries.filter(e => e.kind !== "category" || names.has(e.name)) };
+  }, [category, data, launch.scope, libraryItems]);
   const review = category && reviewing;
   function returnFromReview() {
     setReviewing(false);
@@ -236,8 +249,8 @@ export function DirectoryPanel({ launch, refresh, busy, check, cancel, reset, re
   }
   const chosen = entries.filter(e => selected.includes(e.key));
   const query = normalized(search);
-  const branches = useMemo(() => category && !review && data ? categoryBranches(data.entries, data.items, filter, query) : [],
-    [category, review, data, filter, query]);
+  const branches = useMemo(() => category && !review ? categoryBranches(entries, items, filter, query) : [],
+    [category, review, entries, items, filter, query]);
   const viewModes = query ? searchModes : modes;
   const setViewModes = query ? setSearchModes : setModes;
   const allClosed = branches.every(b => !b.leaves.length || viewModes[b.key] === "closed");
@@ -586,7 +599,7 @@ export function DirectoryPanel({ launch, refresh, busy, check, cancel, reset, re
       }} />}
     {!data ? !error && <p className="dir-loading" data-tab={tab} role="status">正在读取目录…</p> :
       edit ? <EntryForm data={data} edit={edit} preview={preview} quick={launch.quick} scope={launch.scope} back={cancel} busy={busy}/> :
-      review ? <CategoryReview key={data.revision} items={items} entries={entries} revision={data.revision}
+      review ? <CategoryReview key={data.revision} items={items} entries={entries} revision={data.revision} scope={launch.scope}
         wide={wide} resize={() => setWide(v => !v)} back={returnFromReview} inspectorBack={bridge.inspectorBack}/> : <>
         <div className="dir-filters" inert={locked}>
           <div className="md-search"><SearchField label="搜索目录" clearLabel="清空搜索" placeholder={category ? "搜索分类、物料、型号或编码" : "搜索系列、柜型或编码"}
@@ -650,7 +663,7 @@ export function DirectoryPanel({ launch, refresh, busy, check, cancel, reset, re
               transition={reduced ? {duration:0} : {duration:motionTokens.duration.standard, ease:[...motionTokens.ease.standard]}}
               exit={{opacity:0, x:reduced ? 0 : 12, transition:{duration:reduced ? 0 : motionTokens.duration.exit}}}>
               <CategoryInspector key={JSON.stringify(inspection) + data.revision} {...bridge} item={inspectedItem}
-                entries={entries} rows={inspectedRows} linked={directLinks(inspectedRows,items)} revision={data.revision}
+                entries={entries} rows={inspectedRows} linked={directLinks(inspectedRows,data.items)} revision={data.revision}
                 merging={!!(inspection && "keys" in inspection && inspection.merge)}
                 above={order?.sortable ? order.siblings[order.index-1] : undefined}
                 below={order?.sortable ? order.siblings[order.index+1] : undefined}

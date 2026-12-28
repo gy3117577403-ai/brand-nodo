@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { attachmentCategories, attachmentCategory } from "../arc-segmented-control/src/attachment-categories.ts";
 import { sheetDensity, sheetDetails } from "../arc-segmented-control/src/price-sheet.ts";
 
 const hook = registerHooks({resolve(name,context,next) {
@@ -14,6 +15,19 @@ const { priceGroups } = await import("../arc-segmented-control/src/price-materia
 const { catalogProductSeries, experienceSeries } =
   await import("../arc-segmented-control/src/price-experience-series.ts");
 hook.deregister();
+
+test("附件目录按适用库排序，共享分类只出现一次，辅材专用目录不进入附件选择", () => {
+  const folders = [
+    {name:"吊装与固定",scope:"both"}, {name:"侧板",scope:"accessory"},
+    {name:"风机",scope:"auxiliary"}, {name:"控制箱附件",scope:"both"},
+  ];
+  assert.deepEqual(attachmentCategories(folders, ["accessory"], []), ["侧板","控制箱附件"]);
+  assert.deepEqual(attachmentCategories(folders, ["auxiliary"], []), ["风机","控制箱附件"]);
+  const part = {category:"柜内安装",purpose:"控制箱附件"};
+  assert.equal(attachmentCategory({...part,purpose:""}), "");
+  assert.deepEqual(attachmentCategories([...folders,...folders], ["accessory","auxiliary"],
+    [attachmentCategory(part),"新增分类",""]), ["侧板","风机","控制箱附件","新增分类"]);
+});
 
 test("辅材两种来源共用产品分类，独立于普通自制件和采购件的附件分类", () => {
   for (const kind of ["accessory","auxiliary"]) {

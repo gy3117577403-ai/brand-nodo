@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from "react";
 import { Dialog, DialogContent, type DialogContentProps } from "./arc/dialog/dialog";
 import { UnitPrice } from "./price-catalog";
-import { specificationLabel } from "./material-cost";
+import { specificationLabel } from "./material-specification";
 import { assetUrl, modelStatus, type PriceRecord } from "./price-library-api";
 import { ModelViewer } from "./price-model-viewer";
 import "./price-library.css";

@@ -4,7 +4,7 @@ import Button from "./arc/button/button";
 import { parameter,weights } from "./assembly-mass";
 import { catalogMeasure } from "./assembly-physical";
 import { assetUrl, loadPrices, modelStatus, type PriceList, type PriceRecord } from "./price-library-api";
-import { specificationLabel } from "./material-cost";
+import { specificationLabel } from "./material-specification";
 import { recent } from "./workspace-snapshot";
 import { readCabinetMesh } from "./engineering-cabinet-mesh";
 import type { CabinetMesh } from "./engineering-board-geometry";
