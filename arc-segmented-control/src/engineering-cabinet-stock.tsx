@@ -77,17 +77,15 @@ export function SheetStockDialog({ board, choice, editable, catalog = false, res
     return () => request.abort();
   }, [editable, catalog]);
 
-  const choices = prices.filter(entry => Number(entry.thicknessMm) > 0 &&
-    categories.some(category => category.label === entry.category));
+  const choices = prices.filter(entry => categories.some(category => category.label === entry.category));
   function useCatalog(id: string) {
     const item = choices.find(entry => entry.id === id);
     const category = categories.find(entry => entry.label === item?.category);
     if (!item || !category) return;
     setValue({
       id: item.id, revision: item.revision, category: category.value as SheetCategory, grade: item.code,
-      condition: item.supplyCondition, thickness: Number(item.thicknessMm),
+      condition: item.supplyCondition, thickness: Number(gauge),
     });
-    setGauge(item.thicknessMm!);
   }
   function edit(next: Partial<SheetChoice>) {
     setValue(before => ({ ...before, ...next, id: undefined, revision: undefined }));
@@ -98,17 +96,17 @@ export function SheetStockDialog({ board, choice, editable, catalog = false, res
       title={board.name + "用料"} onCloseAutoFocus={onCloseFocus}>
       <div className="eng-config-dialog-body">
         {editable ? <>
-          {!!choices.length && <Select label="选库内规格" placeholder="选择板材、牌号与厚度"
-            value={choices.some(item => item.id === value.id) ? value.id : ""}
+          {!!choices.length && <Select label="库内材质" placeholder="选择板材与牌号"
+            value={choices.some(item => item.id === value.id && item.revision === value.revision) ? value.id : ""}
             options={choices.map(item => ({ value: item.id,
-              label: [item.category, item.code, item.supplyCondition, item.thicknessMm + " mm"].filter(Boolean).join(" · "),
+              label: [item.category, item.code, item.supplyCondition].filter(Boolean).join(" · "),
             }))} onValueChange={useCatalog} />}
           {error && <p role="status" className="eng-config-note">{error}</p>}
           <div className="eng-config-two">
             <Select label="材质" value={value.category} options={categories}
               onValueChange={category => edit({ category: category as SheetCategory, grade: "" })} />
             <Input label="板厚（mm）" type="number" min={.1} step=".001" value={gauge}
-              onChange={event => { setGauge(event.target.value); edit({}); }} />
+              onChange={event => setGauge(event.target.value)} />
           </div>
           <div className="eng-config-two">
             <Input label="牌号" value={value.grade ?? ""} maxLength={120}

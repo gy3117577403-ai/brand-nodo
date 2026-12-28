@@ -688,6 +688,38 @@ class EngineeringCabinetTests(unittest.TestCase):
                 mesh = self.api(archived["meshUrl"].removeprefix("/api/engineering"))
                 self.assertEqual(mesh["parameters"]["materials"], params["materials"])
 
+    def test_catalog_material_keeps_independent_engineering_gauges(self):
+        stock = wb.engineering_stock
+        rate = wb.price_library.create_price(self.db, wb.COMPANY, dict(
+            kind="sheet", price="32.4", basis="参考价", note="工程选材",
+            details=dict(category="不锈钢板", code="SUS316", density=7.98)))
+        ref = dict(id=rate["id"], revision=rate["revision"])
+        raw = dict(body=dict(ref, thickness=1.5), door=dict(ref, thickness=2, grade="SUS304"))
+        chosen = stock.requested(self.db, wb.COMPANY, raw)
+        materials, gauges = stock.cad_parameters(chosen)
+        self.assertEqual(gauges, {"body": 1.5, "door": 2})
+        self.assertEqual([materials[key]["grade"] for key in ("body", "door")], ["SUS316", "SUS316"])
+        for invalid in (ref, dict(ref, thickness=3.1), dict(ref, thickness=None),
+                        dict(ref, id="sheet-local-wrong", thickness=2)):
+            self.assert_geometry_error(422, lambda: stock.requested(self.db, wb.COMPANY, {"door": invalid}))
+        wb.price_library.update_price(self.db, wb.COMPANY, rate["id"], dict(
+            revision=rate["revision"], basis="参考价", note="新参考价", price="33"))
+        self.assert_geometry_error(409, lambda: stock.requested(self.db, wb.COMPANY, raw))
+        self.assertEqual(stock.requested(self.db, wb.COMPANY, chosen, chosen), chosen)
+
+    def test_legacy_sheet_reference_only_supplies_gauge_when_omitted(self):
+        snapshot = self.exchange.parent / "sheets.json"
+        self.write_json(snapshot, {"company": wb.COMPANY, "items": [
+            dict(id="sheet-1", kind="sheet", name="SPCC", code="SPCC", category="冷轧板",
+                 specification="退火 · 1.25 mm", unit="kg", price="5", basis="业务价"),
+        ]})
+        wb.price_library.import_snapshot(self.db, wb.COMPANY, snapshot)
+        legacy = dict(id="sheet-1", revision=1)
+        sheets = wb.engineering_stock.requested(self.db, wb.COMPANY, {
+            "top": legacy, "door": dict(legacy, thickness=2)})
+        self.assertEqual((sheets["top"]["thickness"], sheets["door"]["thickness"]), (1.25, 2))
+        self.assertEqual(sheets["door"]["condition"], "退火")
+
     def test_cabinet_independent_stock_and_overrides(self):
         for grade, category in (("SPCC", "cold_rolled"), ("SGCC", "galvanized"), ("SUS304", "stainless")):
             with self.subTest(grade=grade):

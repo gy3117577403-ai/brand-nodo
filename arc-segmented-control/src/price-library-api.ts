@@ -37,7 +37,7 @@ export type CostRule = {
 };
 export type CostLibrary = {
   referenceMaterial?: string;
-  materials: { code: string; density: number; price: number; spray: number }[];
+  materials: { code: string; density?: number; price?: number; spray: number; rateIssue?: string }[];
   rules: CostRule[];
 };
 export type FacePrice = {
@@ -93,7 +93,7 @@ export type PriceRecord = {
   managementVersion?: number;
   aeRule?: boolean;
   applicable?: boolean;
-  thicknessMm?: string;
+  density?: number;
   supplyCondition?: string;
 };
 
@@ -117,7 +117,7 @@ export type PriceChange = {
   basis: PriceBasis;
   note: string;
   details: Partial<Pick<PriceRecord,
-    "specification" | "name" | "code" | "category" | "unit" | "effectiveFrom" | "thicknessMm" | "supplyCondition" | "salesPrice">>;
+    "specification" | "name" | "code" | "category" | "unit" | "effectiveFrom" | "density" | "supplyCondition" | "salesPrice">>;
 };
 
 export type QuoteUse = {

@@ -117,8 +117,13 @@ async page => {
     await button(main, "申请变更").click();
     await button(basics, "用料").click();
     await material("顶板").click();
-    await board.getByRole("combobox", exact("选库内规格")).click();
-    await engineer.getByRole("option", exact("镀锌板 · SECC · 常规镀层 · 1.8 mm")).click();
+    const stock = board.getByRole("combobox", exact("库内材质"));
+    const gauge = board.getByRole("spinbutton", exact("板厚（mm）"));
+    await stock.click();
+    await engineer.getByRole("option", exact("镀锌板 · SECC · 常规镀层")).click();
+    assert(await gauge.inputValue() === "1.5", "选择材质保留顶板原厚度");
+    await gauge.fill("1.8");
+    assert((await stock.innerText()).includes("SECC"), "调整工程板厚保留材质档案");
     await button(board, "应用到配置").click();
     await publish("复核装配间隙后，顶板改为 1.8 mm。");
 

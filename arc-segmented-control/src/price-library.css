@@ -420,7 +420,13 @@ body:has(#price-library:not([hidden])) .wt-toast {
 .price-inline-terms { display: grid; gap: 10px; padding-top: 10px; }
 .price-editor-fields, .price-editor-basis-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .price-modal-model .price-editor-basis-fields { grid-template-columns: minmax(0, 1fr); }
-.price-editor-fields > :last-child { grid-column: 1 / -1; }
+.price-editor-fields:not([data-sheet]) > :last-child { grid-column: 1 / -1; }
+.price-editor-fields[data-sheet] input:read-only { background: var(--surface-muted); }
+@media (max-width: 460px) {
+  .price-editor-fields[data-sheet], .price-editor-fields[data-sheet] + .price-editor-basis-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .price-editor-fields > *, .price-editor-basis-fields > * { min-width: 0; }
 .price-editor-footer {
   display: flex;

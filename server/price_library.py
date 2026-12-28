@@ -13,6 +13,7 @@ import material_catalog
 import material_face_prices
 import material_standards as standards
 import price_changes
+import sheet_rates
 from workspace_common import encoded, need, string
 
 
@@ -26,7 +27,7 @@ LEGACY_PART_LABELS = {
 }
 RATE_KINDS = ("sheet", "coating", "packaging")
 KINDS = (*MODEL_KINDS, *RATE_KINDS)
-BASIS = ("参考价", "业务价", "试算参考价")
+BASIS = sheet_rates.BASES
 SHEET_CATEGORIES = ("冷轧板", "不锈钢板", "镀锌板", "碳钢")
 COATING_FINISHES = ("平光", "橘纹")
 LIBRARY_ROLES = {"admin", "engineering", "costing"}
@@ -37,8 +38,6 @@ ASSET_KEY = re.compile(r"[a-z0-9][a-z0-9_-]{0,100}-v[1-9][0-9]*")
 ITEM_KEY = re.compile(r"(?:accessory|auxiliary|sheet|coating|packaging)-(?:rate-|model-)?[1-9][0-9]*")
 MONEY = re.compile(r"(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,4})?")
 QUANTITY = re.compile(r"(?:0|[1-9][0-9]{0,4})(?:\.[0-9]{1,3})?")
-SHEET_SIZE = re.compile(r"(?:0|[1-9][0-9]{0,4})(?:\.[0-9]{1,3})?")
-SHEET_SPEC = re.compile(r"(?:(.*) · )?(\d+(?:\.\d+)?) mm")
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS price_catalog(
@@ -164,13 +163,9 @@ def recent_views(db, company, member):
 
 
 def metadata_for(row):
-    meta = json.loads(row["metadata"])
-    if row["kind"] == "sheet" and "thicknessMm" not in meta:
-        specification = meta["specification"]
-        match = SHEET_SPEC.fullmatch(specification)
-        meta["supplyCondition"] = (match[1] or "") if match else specification
-        meta["thicknessMm"] = match[2] if match else ""
-    return meta
+    if row["kind"] == "sheet":
+        return sheet_rates.metadata(row["metadata"])
+    return json.loads(row["metadata"])
 
 
 def workspace_models(database):
@@ -218,6 +213,9 @@ def preview_links(key, meta, asset, *, root, covers, view, scope="", assembly=Fa
 
 def public_record(row, *, root, covers, view, editable, scope=""):
     meta = metadata_for(row)
+    if row["kind"] == "sheet":
+        meta.pop("thicknessMm", None)
+        meta["specification"] = meta.get("supplyCondition", "")
     # Computed commercial fields must come only from the authorized management read.
     for field in material_face_prices.MANAGEMENT_FIELDS:
         meta.pop(field, None)
@@ -328,6 +326,10 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
     records = db.execute(
         "SELECT * FROM price_catalog WHERE company=? AND kind=? AND archived=0 ORDER BY id", (company, kind)
     )
+    if kind == "sheet":
+        records = list(records)
+        duplicate_ids = {key for group in sheet_rates.equivalents(records).values() for key in group}
+        records = [r for r in records if r["id"] not in duplicate_ids]
     rows = [
         public_record(row, root=root, covers=covers, view=view, editable=editable, scope=scope)
         for row in records if (not assembly_items or row["id"] in assembly_items)
@@ -462,16 +464,12 @@ def rate_details(kind, details):
         need(category in SHEET_CATEGORIES, "请选择板材类别。")
         code = string(details.get("code"), 120)
         condition = string(details.get("supplyCondition"), 120)
-        thickness = string(details.get("thicknessMm"), 12)
-        if thickness:
-            need(SHEET_SIZE.fullmatch(thickness) and Decimal(thickness) > 0, "板厚必须大于零，最多三位小数。")
-            thickness = format(Decimal(thickness).normalize(), "f")
-        else:
-            need(code, "按材质录入参考价时请填写材质编码。")
-        specification = " · ".join(filter(None, (condition, thickness + " mm" if thickness else "按材质参考价")))
-        return dict(category=category, code=code, name=code or category, supplyCondition=condition,
-                    thicknessMm=thickness, specification=specification, unit="kg",
-                    effectiveFrom=effective_date(details["effectiveFrom"]) if not thickness and details.get("effectiveFrom") else "")
+        need(code or category != "不锈钢板", "请填写不锈钢牌号。")
+        effective = details.get("effectiveFrom")
+        meta = dict(category=category, code=code, name=code or category, supplyCondition=condition,
+                    specification=condition, unit="kg", effectiveFrom=effective_date(effective) if effective else "")
+        meta["density"] = sheet_rates.input_density(details, meta)
+        return meta
     if kind == "coating":
         finish = string(details.get("specification"), 40)
         need(finish in COATING_FINISHES, "请选择喷涂纹理。")
@@ -487,16 +485,25 @@ def rate_details(kind, details):
 
 def rate_identity(kind, meta):
     if kind == "sheet":
-        thickness = meta["thicknessMm"]
-        if not thickness and meta.get("code"):
-            return ("按材质", meta["code"].casefold())
-        if not SHEET_SIZE.fullmatch(thickness):
-            return None
-        return (meta["category"], meta["code"].casefold(), meta["supplyCondition"].casefold(), Decimal(thickness))
+        return sheet_rates.identity(meta)
     return (meta["specification"],)
 
 
-def check_rate_duplicate(db, company, kind, key, meta):
+def _sheet_aliases(db, company, key):
+    rows = db.execute("SELECT * FROM price_catalog WHERE company=? AND kind='sheet' AND archived=0", (company,))
+    groups = sheet_rates.equivalents(rows)
+    need(not any(key in ids for ids in groups.values()), "该板料价格已合并，请刷新后维护。", 409)
+    return groups.get(key, [])
+
+
+def _archive_aliases(db, company, aliases):
+    # Only on explicit maintenance of a consolidated material. The previous bytes
+    # stay in the archive, never resurfacing as a second price after an edit.
+    db.executemany("UPDATE price_catalog SET archived=1,revision=revision+1 "
+                   "WHERE company=? AND kind='sheet' AND id=? AND archived=0", [(company, k) for k in aliases])
+
+
+def check_rate_duplicate(db, company, kind, key, meta, aliases=()):
     if kind == "packaging":
         return
     identity = rate_identity(kind, meta)
@@ -504,9 +511,9 @@ def check_rate_duplicate(db, company, kind, key, meta):
         "SELECT * FROM price_catalog WHERE company=? AND kind=? AND archived=0 AND id<>?",
         (company, kind, key),
     )
-    need(all(rate_identity(kind, metadata_for(row)) != identity for row in existing),
+    need(all(rate_identity(kind, metadata_for(row)) != identity for row in existing if row["id"] not in aliases),
          "该纹理已有价格，请编辑原档案。" if kind == "coating"
-         else "已有相同规格和适用条件的价格，请编辑原档案。", 409)
+         else "该材质、牌号和供货条件已登记，请编辑原档案。", 409)
 
 
 def create_price(db, company, data, *, allowed_kinds=KINDS):
@@ -519,8 +526,6 @@ def create_price(db, company, data, *, allowed_kinds=KINDS):
     meta.update(rate_details(kind, data.get("details")))
     check_rate_duplicate(db, company, kind, key, meta)
     amount, basis, note = price_terms(kind, data)
-    if kind == "sheet" and not meta["thicknessMm"]:
-        need(basis == "参考价", "按材质录入的板料价格请选择参考价。")
     db.execute(
         "INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) VALUES(?,?,?,?,?,?,?,1)",
         (company, key, kind, encoded(meta), amount, basis, note),
@@ -533,6 +538,7 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
     kind = row["kind"]
     need(kind in allowed_kinds, "当前岗位无权维护此类价格档案。", 403)
     check_revision(row, data)
+    aliases = _sheet_aliases(db, company, key) if kind == "sheet" else ()
     price_supplied = "price" in data
     if kind in MODEL_KINDS and not price_supplied:
         data = dict(data, price=row["price"])
@@ -565,9 +571,11 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
                          "该物料仍使用长度公式或小数用量，请先调整配置规则。")
         else:
             meta.update(rate_details(kind, details))
-            check_rate_duplicate(db, company, kind, key, meta)
-    if kind == "sheet" and not meta["thicknessMm"]:
-        need(basis == "参考价", "按材质录入的板料价格请选择参考价。")
+            check_rate_duplicate(db, company, kind, key, meta, aliases)
+    if kind == "sheet":
+        meta.pop("thicknessMm", None)
+        meta["specification"] = meta.get("supplyCondition", "")
+        _archive_aliases(db, company, aliases)
     db.execute(
         "UPDATE price_catalog SET metadata=?,price=?,basis=?,note=?,revision=revision+1 WHERE company=? AND id=?",
         (encoded(meta), amount, basis, note, company, key),
@@ -582,6 +590,8 @@ def archive_price(db, company, key, data, *, allowed_kinds=KINDS):
     row = find(db, company, key)
     need(row["kind"] in RATE_KINDS and row["kind"] in allowed_kinds, "当前岗位无权停用此价格档案。", 403)
     check_revision(row, data)
+    if row["kind"] == "sheet":
+        _archive_aliases(db, company, _sheet_aliases(db, company, key))
     db.execute("UPDATE price_catalog SET archived=1,revision=revision+1 WHERE company=? AND id=?", (company, key))
     return {"id": key}
 

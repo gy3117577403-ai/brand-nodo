@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { sheetDensity, sheetDetails } from "../arc-segmented-control/src/price-sheet.ts";
 
 const hook = registerHooks({resolve(name,context,next) {
   const local = context.parentURL?.includes("/arc-segmented-control/src/") && /^\.\/[\w-]+$/.test(name);
@@ -13,6 +14,36 @@ const { priceGroups } = await import("../arc-segmented-control/src/price-materia
 const { catalogProductSeries, experienceSeries } =
   await import("../arc-segmented-control/src/price-experience-series.ts");
 hook.deregister();
+
+test("sheet editing uses material, grade and supply condition, omitting legacy gauges", () => {
+  const sheet = {
+    category: "冷轧板", code: "", supplyCondition: " 2B ", effectiveFrom: "2026-01-02",
+    density: "7.8512", thicknessMm: "1.5", specification: "2B · 1.5 mm",
+  };
+  const expected = {
+    category: "冷轧板", code: "", supplyCondition: "2B", effectiveFrom: "2026-01-02", density: 7.8512,
+  };
+  assert.deepEqual(sheetDetails(sheet), expected);
+  assert.deepEqual(sheetDetails({ ...sheet, thicknessMm: "2", specification: "2B · 2 mm" }), expected);
+  for (const category of ["冷轧板", "镀锌板", "碳钢"])
+    assert.deepEqual(sheetDensity({ category, code: "" }), { value: "7.85", fixed: false });
+  assert.equal(sheetDetails({ ...sheet, code: " SECC " }).code, "SECC");
+  for (const density of ["", "0", "-1", "0.00001", "7.85129", "100", "10e-1"])
+    assert.throws(() => sheetDetails({ ...sheet, density }), /密度/);
+});
+
+test("SUS316 density stays 7.98 for recognized aliases without matching other grades", () => {
+  const sheet = { category: "不锈钢板", code: "SUS304", density: "7.92", effectiveFrom: "" };
+  assert.deepEqual(sheetDensity(sheet), { value: "7.93", fixed: false });
+  assert.equal(sheetDetails(sheet).density, 7.92);
+  for (const code of ["SUS316", "316", " AISI 316 ", "sus 316"]) {
+    assert.deepEqual(sheetDensity({ ...sheet, code }), { value: "7.98", fixed: true });
+    assert.equal(sheetDetails({ ...sheet, code }).density, 7.98);
+  }
+  assert.deepEqual(sheetDensity({ ...sheet, code: "SUS316L" }), { value: "", fixed: false });
+  assert.throws(() => sheetDetails({ ...sheet, code: " " }), /牌号/);
+  assert.throws(() => sheetDetails({ ...sheet, category: "" }), /类别/);
+});
 
 test("JP shelf model prices stay separate by hole type and exclude the base drawing and hidden prices",()=>{
   const base={kind:"accessory",id:"base",code:"JN-ATT-029",name:"无孔承板",selectable:true};
@@ -207,6 +238,22 @@ test("the completion filter uses the same formula and review state as the price 
   assert.deepEqual([pending.price,pending.face,pending.faceStatus],[null,null,"待核对"]);
   assert.ok(listProgress(pending,info,"").includes("待核对"));
   assert.equal(pending.p.salesPrice,"38.00");
+});
+
+test("the self-made catalogue marks a missing sheet rate instead of presenting the archived price",()=>{
+  const rule={id:1,unit:"件",dimensions:[],steps:[
+    {label:"材料重量",unit:"kg",tokens:["材质密度"]},
+    {label:"材料成本",unit:"元",tokens:["材料重量","材质单价","*"]},
+  ]};
+  const item={...p,unit:"件",kind:"accessory",costRule:{rule:1,material:"SUS316"}};
+  const material={code:"SUS316",price:32.4,density:7.98,spray:0};
+  const entry=()=>describe(item,info,"",{rules:[rule],materials:[material]});
+  assert.equal(entry().price,258.55);
+  material.rateIssue="缺少匹配的板材单价";
+  const pending=entry();
+  assert.equal(pending.price,null);
+  assert.equal(pending.rateIssue,material.rateIssue);
+  assert.equal(item.price,"12.5000");
 });
 
 test("price visibility, reference models and uncategorised uses have distinct filters",()=>{

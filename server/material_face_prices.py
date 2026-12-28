@@ -5,6 +5,7 @@ import math
 from datetime import datetime, timezone
 from decimal import Decimal
 
+import sheet_rates
 from workspace_common import encoded, need, string
 
 
@@ -49,6 +50,7 @@ def library(db, company):
         payload["referenceMaterial"] = reference
     elif not reference and codes and codes[0] == "SECC" and codes.count("SECC") == 1:
         payload["referenceMaterial"] = "SECC"
+    sheet_rates.formula_rates(payload, sheet_rates.load(db, company))
     return payload, bindings
 
 
