@@ -15,7 +15,7 @@ import { PriceTable } from "./price-list-table";
 import { Rate, TrialAmount } from "./price-list-rate";
 import { MaterialCostTrial } from "./material-cost-trial";
 import { FacePriceManager } from "./face-price-manager";
-import { categoryOf, costLabel, catalogEntries, specificationGroups, specificationKeys, parentDrawing, specificationPrices, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
+import { categoryOf, costLabel, catalogEntries, specificationGroups, specificationKeys, parentDrawing, specificationPrices, orderedSpecifications, jpPanelFamily, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
@@ -123,6 +123,15 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     const suffix=material?" · "+material:"";
     const size=suffix&&spec.endsWith(suffix)?spec.slice(0,-suffix.length):spec;
     const caption=size.replaceAll(name+"宽","宽").replaceAll(name+"高","高").replaceAll(name+"深","深");
+    const optionsByMaterial=new Map<string,PriceRecord[]>();
+    for(const item of orderedSpecifications(options,key)){
+      const label=key===jpPanelFamily?(item.costRule?.material||item.material||""):"";
+      if(!optionsByMaterial.has(label))optionsByMaterial.set(label,[]);
+      optionsByMaterial.get(label)!.push(item);
+    }
+    const option=(item:PriceRecord)=><option key={item.id} value={item.id} title={item.code}>
+      {specificationLabel(item)||item.code}
+    </option>;
     return <label className="pc-size-picker">
       <select value={p.id} aria-label={name+"规格"} title={spec}
         disabled={manager.batch && manager.selected.includes(p.id)}
@@ -132,9 +141,9 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
           mark(id);
         }}>
         {"HTMLSelectedContentElement" in window&&<button type="button">{caption}</button>}
-        {[...options].sort((a,b)=>orderByCode.compare(a.code,b.code)).map(item=><option key={item.id} value={item.id} title={item.code}>
-          {specificationLabel(item)||item.code}
-        </option>)}
+        {Array.from(optionsByMaterial,([label,items])=>label
+          ?<optgroup key={label} label={label}>{items.map(option)}</optgroup>
+          :items.map(option))}
       </select>
       <small>{[material,count+" 个规格"].filter(Boolean).join(" · ")}</small>
     </label>;

@@ -108,19 +108,21 @@ test("glass door folders keep their own models and face prices, including after 
   assert.deepEqual([...specificationGroups([cabinet],key).keys()],[key(cabinet)]);
 });
 
-test("JP side panels split by material before filtering, with separate face prices",()=>{
+test("JP side panels share the drawing, keeping each material's prices together",()=>{
   const base={id:"drawing",kind:"accessory",code:"JN-ATT-001",name:"JP 控制柜侧板",specification:"JP"};
   const steel={...base,id:"a",code:"JN-XL-02-002",material:"SECC",salesPrice:"524.5939"};
   const inox={...base,id:"b",code:"JN-XL-02-002-304",costRule:{material:"SUS304"},salesPrice:"1000"};
   const items=[base,steel,inox,{...steel,id:"c",code:"JN-XL-02-003"},
     {...inox,id:"d",code:"JN-XL-02-003-304",costRule:undefined,material:"304 不锈钢"}];
   const key=specificationKeys(items);
-  assert.equal(specificationGroups(items).size,3);
-  assert.equal(specificationGroups([base,steel],key).size,2);
+  assert.equal(specificationGroups(items).size,1);
+  assert.equal(specificationGroups([base,steel],key).size,1);
+  assert.equal(specificationGroups([steel,inox]).size,2);
+  assert.equal(specificationGroups([steel,inox],key).size,1);
   assert.equal(specificationGroups([base,steel]).size,1);
   const prices=specificationPrices(items,key);
-  assert.deepEqual(prices.get(key(steel)).map(p=>p.id),["a","c"]);
-  assert.deepEqual(prices.get(key(inox)).map(p=>p.id),["b","d"]);
+  assert.deepEqual(prices.get(key(base)).map(p=>p.id),["a","c","b","d"]);
+  assert.deepEqual(prices.get(key(base)).map(p=>p.salesPrice),["524.5939","524.5939","1000","1000"]);
 });
 
 test("size suffixes and spacing collapse only for the corresponding catalogue models",()=>{
