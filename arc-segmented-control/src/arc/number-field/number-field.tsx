@@ -13,6 +13,8 @@ export interface NumberFieldProps {
   label: string;
   value?: number;
   defaultValue?: number;
+  /** Keep typed text verbatim when the caller validates it instead of snapping on blur. */
+  textInput?: { value: string; invalid: boolean; onChange: (text: string) => void };
   onValueChange?: (value: number) => void;
   min?: number;
   max?: number;
@@ -231,7 +233,7 @@ function StepButton({ toward, label, disabled, controls, limit, pressed, iconRef
  * large steps, Home and End jump to the limits, and `scrub` lets the label be dragged. Typing edits a plain draft that
  * applies live while valid; the rolling digits return once it commits on Enter, blur, or the next step.
  */
-export function NumberField({ label, value, defaultValue = 0, onValueChange, min = 0, max = Number.MAX_SAFE_INTEGER, step: stepProp = 1, largeStep, description, disabled, id, prefix, suffix, scrub = false, locale = "en-US", formatOptions, size = "md", limitHint = true }: NumberFieldProps) {
+export function NumberField({ label, value, textInput, defaultValue = 0, onValueChange, min = 0, max = Number.MAX_SAFE_INTEGER, step: stepProp = 1, largeStep, description, disabled, id, prefix, suffix, scrub = false, locale = "en-US", formatOptions, size = "md", limitHint = true }: NumberFieldProps) {
   const reduced = useReducedMotion();
   const generatedId = useId();
   const inputId = id ?? generatedId;
@@ -388,6 +390,8 @@ export function NumberField({ label, value, defaultValue = 0, onValueChange, min
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (textInput && event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); return; }
+    if (textInput && (textInput.invalid || event.key === "Home" || event.key === "End")) return;
     const large = largeStep ?? step * 10;
     const move = ({ ArrowUp: [1, event.shiftKey ? large : step], ArrowDown: [-1, event.shiftKey ? large : step], PageUp: [1, large], PageDown: [-1, large] } as Record<string, [1 | -1, number]>)[event.key];
     if (move) { event.preventDefault(); if (!event.repeat) startHold(move[0], move[1], "key"); return; }
@@ -397,6 +401,7 @@ export function NumberField({ label, value, defaultValue = 0, onValueChange, min
     if (event.key === "Escape" && editing) { event.preventDefault(); captureShift(); setEditing(false); clearUnder(); selectNext.current = true; commitValue(editStart.current, "type"); }
   }
   function onChange(text: string) {
+    if (textInput) { textInput.onChange(text); return; }
     const allowed = new RegExp(`[^0-9${escape(symbols.group)}${decimals || maxFraction ? escape(symbols.decimal) : ""}${min < 0 ? "\\-" : ""}]`, "g");
     const next = text.replace(allowed, "");
     if (!editing) editStart.current = current;
@@ -441,7 +446,7 @@ export function NumberField({ label, value, defaultValue = 0, onValueChange, min
     setAnnouncement(spoken(latest.current));
   }
 
-  const stepper = (toward: 1 | -1) => ({ toward, label, disabled, controls: inputId, limit: toward > 0 ? shown >= max : shown <= min, pressed: pressed === toward });
+  const stepper = (toward: 1 | -1) => ({ toward, label, disabled: disabled || textInput?.invalid, controls: inputId, limit: toward > 0 ? shown >= max : shown <= min, pressed: pressed === toward });
   /** A typed value past a limit holds a calm warning until it commits and springs back. */
   const outside: 1 | -1 | 0 = typed === null ? 0 : typed > max ? 1 : typed < min && underWarn ? -1 : 0;
   const noteEdge = limitHint ? outside || pushed : 0;
@@ -460,10 +465,10 @@ export function NumberField({ label, value, defaultValue = 0, onValueChange, min
         <motion.span ref={groupRef} className={styles.value} style={{ x, y: bumpY }}>
           <AffixText text={affixText(prefix, shown)} direction={direction} className={styles.affix} />
           <span className={styles.number}>
-            <span className={styles.display} data-hidden={editing || undefined} aria-hidden="true"><Digits value={shown} format={format} direction={direction} instant={editing} /></span>
-            {editing && <span className={styles.mirror} aria-hidden="true">{draft}</span>}
+            <span className={styles.display} data-hidden={editing || Boolean(textInput) || undefined} aria-hidden="true"><Digits value={shown} format={format} direction={direction} instant={editing} /></span>
+            {(editing || textInput) && <span className={styles.mirror} aria-hidden="true">{(textInput?.value ?? draft) || "\u00a0"}</span>}
             <input ref={inputRef} id={inputId} className={styles.input} type="text" role="spinbutton" inputMode={min < 0 ? "text" : decimals || maxFraction ? "decimal" : "numeric"} autoComplete="off" spellCheck={false}
-              value={editing ? draft : format.format(current)} disabled={disabled} aria-describedby={describedBy} aria-invalid={outside ? true : undefined} aria-valuenow={current} aria-valuetext={spoken(current)}
+              value={textInput?.value ?? (editing ? draft : format.format(current))} disabled={disabled} aria-describedby={describedBy} aria-invalid={textInput?.invalid || outside ? true : undefined} aria-valuenow={textInput?.invalid ? undefined : current} aria-valuetext={textInput?.invalid ? textInput.value : spoken(current)}
               aria-valuemin={Number.isFinite(min) ? min : undefined} aria-valuemax={max < Number.MAX_SAFE_INTEGER ? max : undefined}
               onChange={event => onChange(event.currentTarget.value)} onKeyDown={onKeyDown} onKeyUp={event => { if (/^(Arrow(Up|Down)|Page(Up|Down))$/.test(event.key)) stopHold(); }} onBlur={() => { stopHold(); commitDraft(); }} />
           </span>

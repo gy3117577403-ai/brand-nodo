@@ -128,16 +128,22 @@ const noFinish = { value: "无", label: "无", keywords: ["不喷塑", "不喷�
 export function withCabinetUnit(fields: Specs): Specs {
   return fields.kind === "cabinet" && fields.unit !== "台" ? { ...fields, unit: "台" } : fields;
 }
+export function quantityIssue(f: Specs) {
+  if (f.kind && f.kind !== "cabinet" && f.kind !== "accessory") return "";
+  return /^[1-9]\d{0,7}$/.test(f.quantity) ? "" : "请输入 1 至 99999999 的整数数量。";
+}
+
 export function findIssue(f: Specs): [SpecKey, string] | null {
   if (!kindNames[f.kind]) return ["kind", "请选择产品系列。"];
   if (f.series && !f.model) {
     if (hasCombinedDoorField(f)) return ["frontDoor", "请选择门型。"];
     return ["frontDoor", f.frontDoor ? "产品目录中还没有该系列与前门的对应型号。" : "请选择前门，以确定产品编码。"];
   }
+  const quantityError = quantityIssue(f);
+  if (quantityError) return ["quantity", quantityError];
   if (!(Number(f.quantity) > 0) || !f.unit) return ["quantity", "请核对需求数量和单位。"];
   if (f.kind === "accessory") {
     if (!f.model.trim()) return ["model", "请填写独立附件的规格型号。"];
-    if (!/^[1-9]\d{0,7}$/.test(f.quantity.trim())) return ["quantity", "附件数量须为正整数。"];
   } else if (f.kind === "cabinet") {
     if (f.model==="AE-101" && !["left","right"].includes(f.doorHinge)) return ["doorHinge", "请选择单开门的铰链方向。"];
     const incomplete = dimensionKeys.find(key => !validDimension(f[key]));
@@ -202,6 +208,8 @@ export function SpecForm({
   const hint = (key: SpecKey) => problem === key && issueMessage
     ? <small className="sel-field-problem" role="alert">{issueMessage}</small> : null;
   const cabinet = f.kind === "cabinet";
+  const integerQuantity = cabinet || !f.kind;
+  const quantityError = quantityIssue(f);
   const sheet = f.kind === "sheet";
   const salesAE = isSalesAE(f);
   const useMaterialCatalog = !salesAE && (cabinet || sheet || (!f.kind && Boolean(f.material)));
@@ -379,14 +387,16 @@ export function SpecForm({
             label="选型数量"
             locale="zh-CN"
             size="sm"
-            min={cabinet ? 1 : 0.001}
-            step={cabinet ? 1 : 0.001}
-            formatOptions={{ minimumFractionDigits: 0, maximumFractionDigits: 3 }}
-            value={Number(f.quantity) || 1}
+            min={integerQuantity ? 1 : 0.001}
+            max={integerQuantity ? 99999999 : undefined}
+            step={integerQuantity ? 1 : 0.001}
+            formatOptions={{ minimumFractionDigits: 0, maximumFractionDigits: integerQuantity ? 0 : 3 }}
+            textInput={integerQuantity ? { value: f.quantity, invalid: !!quantityError, onChange: text => set("quantity", text) } : undefined}
+            value={quantityError ? 1 : Number(f.quantity) || 1}
             disabled={readOnly}
             onValueChange={(v) => set("quantity", String(v))}
           />
-          {hint("quantity")}
+          {quantityError ? <small className="sel-field-problem" role="alert">{quantityError}</small> : hint("quantity")}
         </div>
         {cabinet && <DimensionsInput key={productKey} fields={f} onChange={onChange} readOnly={readOnly} problem={problem} issueMessage={issueMessage}
           tools={<>

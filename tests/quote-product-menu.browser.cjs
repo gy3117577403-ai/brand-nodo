@@ -110,7 +110,7 @@ async function run() {
     const pane = page.locator(".sel-form-pane");
     await button(pane, "保存并计算").click();
     await pane.locator(".sel-field-problem").getByText("请选择产品系列。").waitFor();
-    assert.deepEqual(await selectionTabs.getByRole("tab").allTextContents(), ["选型配置", "数据日志"]);
+    assert.deepEqual(await selectionTabs.getByRole("tab").allTextContents(), ["选型配置", "价格", "数据日志"]);
     await selectionTabs.getByRole("tab", { name: "数据日志" }).click();
     await pane.getByRole("tabpanel", { name: "数据日志" }).waitFor();
     await page.getByRole("tab", { name: "选型配置", exact: true }).click();
