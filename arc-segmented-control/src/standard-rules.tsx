@@ -28,8 +28,8 @@ export function StandardBadge({item,info,scope,open}: BadgeProps & { open?: ()=>
   const test = same && first.groups.length === 1 && first.groups[0].length === 1 ? first.groups[0][0] : undefined;
   const short = test && ["width","height","depth"].includes(test.field) && test.op!=="range" ?
     captions[test.field] + operators[test.op]+test.value : "";
-  const hint = same && mode !== "选配" && first.qty.type==="fixed" ? (short ? " · "+short : "") + " ×" + first.qty.value : "";
-  const title = scopes.join("\n") || "未设规则，默认为选配";
+  const hint = same && !first.tree && mode !== "选配" && first.qty.type==="fixed" ? (short ? " · "+short : "") + " ×" + first.qty.value : "";
+  const title = scopes.join("\n") || (item.standard?.trees ? "未加入标准配置库" : "未设规则，默认为选配");
   const content = <><i/>{mode}{hint}{open && <ChevronRight size={13}/>}</>;
   return open ? <button type="button" className="std-tag" data-mode={mode} title={title} aria-label={"配置规则 "+titleOf(item)+" "+mode+hint}
     onClick={e=>{e.stopPropagation();open();}}>{content}</button> :

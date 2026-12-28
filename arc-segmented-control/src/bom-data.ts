@@ -45,6 +45,11 @@ export type Version = Pick<Draft, "document" | "title" | "revision"> & {actor:st
 export type MountOffer={key:string;revision:number;name:string;code:string;count:number;before:number;after:number;
   moves:import("./review-pose").Changes;previous:import("./review-pose").Changes};
 export type Sheet = Omit<Draft, "steps"> & {
+  configuration?:{
+    target:string;revision:number;replaceable:boolean;
+    options:Record<string,number>;optionIds:string[];parentItemIds:Record<string,string>;
+    processes:{id:string;inner:boolean;perUnit:number|null;quantity:number|null;unit:string;name:string}[];
+  };
   trialIssues?:string[];
   mountPolicy?:Record<string,number>;
   mountOffers?:MountOffer[];

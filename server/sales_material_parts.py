@@ -284,15 +284,34 @@ def supply_components(pick, item, library, binding, fields):
         raise Incomplete("请核对自制件档案及辅材、喷塑公式参数") from exc
 
 
-def _current_parts(db, company, fields, companions):
+def _configured_parts(sheet):
+    """Use charged physical paths, not the number of occurrences in the display tree."""
+    from sales_supplies import MOUNT_CODES
+    seen = set()
+    for row in sheet["rows"]:
+        path = row.get("path") or row["id"]
+        if (path in seen or not row.get("charged", True) or row.get("mode") == "children"
+                or row.get("code") in MOUNT_CODES or row.get("name") == "安装板"):
+            continue
+        seen.add(path)
+        # The BOM material label may be inferred from a drawing. Only the
+        # signed stock identity and actual count can feed the bound formula.
+        yield {k: row[k] for k in ("id", "kind", "name", "code", "unit", "specification",
+                                    "modelVersion", "perUnit") if k in row}
+
+
+def _current_parts(db, company, fields, companions, sheet):
     """Resolve ownership by stable catalogue ID, without changing a saved selection or sale."""
     picks = {}
-    for pick in (fields.get("salesAssembly") or {}).get("standard", []):
-        picks.setdefault(pick["id"], (pick, pick.get("kind")))
-    selected = fields.get("catalogParts") or {}
-    for kind in ("accessory", "auxiliary"):
-        for pick in selected.get(kind, []):
-            picks.setdefault(pick["id"], (pick, kind))
+    if sheet and "configuration" in sheet:
+        companions = [*_configured_parts(sheet), *companions]
+    else:
+        for pick in (fields.get("salesAssembly") or {}).get("standard", []):
+            picks.setdefault(pick["id"], (pick, pick.get("kind")))
+        selected = fields.get("catalogParts") or {}
+        for kind in ("accessory", "auxiliary"):
+            for pick in selected.get(kind, []):
+                picks.setdefault(pick["id"], (pick, kind))
     # A verified additional installation can share a catalogue ID with an
     # existing part, e.g. identical locks mounted on the inner and outer doors.
     for extra in companions:
@@ -302,7 +321,7 @@ def _current_parts(db, company, fields, companions):
             total = Decimal(str(pick["perUnit"])) + Decimal(str(extra["perUnit"]))
             picks[key] = (dict(pick, perUnit=float(total)), kind)
         else:
-            picks[key] = (extra, None)
+            picks[key] = (extra, extra.get("kind"))
     if not picks:
         return []
     current = {key: (kind, metadata) for key, kind, metadata in db.execute(
@@ -320,7 +339,7 @@ def _current_parts(db, company, fields, companions):
 
 def calculate(db, company, fields, *, companions=(), sheet=None):
     """Use the validated standard/selected quantities once. Order quantity belongs to the caller."""
-    picks = _current_parts(db, company, fields, companions)
+    picks = _current_parts(db, company, fields, companions, sheet)
     # Pre-catalogue manual rows have no identity. Do not silently drop them or bind by a similar name.
     manual = [dict(key=f"manual:{i}", name=part["name"], quantity=part.get("perUnit"), unit="件", grade="",
                    source="历史手填自制件", issue="未关联自制件档案和公式", amount=None, weight=None, reference=False)

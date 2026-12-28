@@ -1,4 +1,5 @@
-"""Versioned configuration trees. Publishing here never mutates a BOM or a quote."""
+"""Configuration trees shared by price maintenance, sales and engineering."""
+import hashlib
 import json
 from decimal import Decimal
 
@@ -19,19 +20,47 @@ CREATE TABLE IF NOT EXISTS cabinet_configurations (
 FOAM = "process:" + ae_linkage.PROFILE["foamRule"]["family"]
 
 
-def _items(db, company, target, info):
+def version(db, company, model, parent=""):
+    """An exact publication supersedes its series. Drafts never affect a live selection."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cabinet_configurations'").fetchone():
+        return "", 0
+    parent = parent or ("AE" if model in standards.AE["doors"] else "")
+    row = db.execute("SELECT target,revision FROM cabinet_configurations WHERE company=? "
+                     "AND target IN (?,?) AND published=1 ORDER BY (target=?) DESC,revision DESC LIMIT 1",
+                     (company, model, parent, model)).fetchone()
+    if row:
+        return row[0], row[1]
+    return (model if model in standards.AE["doors"] else ""), 0
+
+
+def _items(db, company, target, info, *, inventory=None, book=None):
+    import ae_sales
+    import material_fittings
+    from sales_supplies import foam_rate
+    if inventory is None:
+        inventory = standards.inventory(db, company)
+    if target in standards.AE["doors"] and book is None:
+        book = ae_sales.catalogue(db, company)
+    matches = (book or {}).get("adaptations", {})
     items = {}
-    for key, item in standards.inventory(db, company).items():
+    for key, item in inventory.items():
         if not standards.available(item, target, info) or standards.unapproved_lock(item):
             continue
+        match = matches.get(key) or {}
+        fitted = bool(match and match.get("version") == item.get("version") and
+                      any(scope.split(":")[0] == target for scope in match["scopes"]))
         items[key] = dict(id=key, name=item["name"], code=item["code"], kind=item["kind"],
+                          variant=item.get("standardVariant", standards.VARIANTS.get(item.get("specification"), "")),
+                          fitted=fitted, optional=fitted and not match.get("linked") and
+                          not material_fittings.locate_only(item["code"], item.get("version")),
                           specification=item.get("specification", ""), unit=item.get("unit") or "件",
                           measure=item.get("measure") or "piece", priced=Decimal(item.get("price") or 0) > 0)
-    if target in standards.AE["doors"]:
+    if target in standards.AE["doors"] or target == "AE":
         # A registered process can be configured before a supplier has supplied its rate.
         rule = ae_linkage.PROFILE["foamRule"]
         items[FOAM] = dict(id=FOAM, name=rule["name"], code=rule["code"], kind="process",
-                           unit="米", specification="门板发泡工艺", measure="metre", priced=False)
+                           unit="米", specification="门板发泡工艺", measure="metre",
+                           priced=bool(foam_rate(db, company, rule)))
     return items
 
 
@@ -48,7 +77,7 @@ def _example(items, target):
 
     def find(code, variant=None):
         matches = [k for k, item in items.items() if item["code"] == code and
-                   (not variant or standards.VARIANTS.get(item["specification"]) == variant)]
+                   (not variant or item.get("variant", standards.VARIANTS.get(item["specification"])) == variant)]
         return matches[0] if len(matches) == 1 else ""
 
     def branch(key, tests, count):
@@ -66,6 +95,8 @@ def _example(items, target):
 
     add("outside", "外门板", "group")
     add("seal", items[FOAM]["name"], "standard", "outside", FOAM, "length")
+    if side == "double" and (glue := find("30215000004")):
+        add("glue", items[glue]["name"], "standard", "outside", glue, "door")
     locks, hinges = [], []
     for row in standards.policy_rows():
         if not row.get(side):
@@ -102,6 +133,17 @@ def _example(items, target):
         for post in ("post03", "post0301"):
             if key := find(inner[post]):
                 add(post, items[key]["name"], "linked", "inner", key, "follow")
+    # Preserve confirmed options when a company opens the default tree for the first time.
+    # A published tree is always read verbatim, including any deliberate omissions.
+    used = {choice["itemId"] for n in tree for choice in n["rules"] or [n]}
+    for key, item in sorted(items.items()):
+        if (not item.get("optional") or key in used or item["code"] in
+                (*standards.GROUPS, *standards.AE_RODS, lift["plate"], inner["post03"], inner["post0301"])):
+            continue
+        if not any(n["id"] == "extras" for n in tree):
+            add("extras", "其他适配附件", "group")
+        add("opt-" + hashlib.sha256(key.encode()).hexdigest()[:20], item["name"],
+            "optional", "extras", key, "model")
     return tree
 
 
@@ -114,7 +156,22 @@ def _catalog(db, company, target):
     if target is None:
         target = "AE-101" if "AE-101" in codes else codes[0]
     need(target in codes, "该系列或柜型已停用，请重新读取。", 409)
-    return targets, target, _items(db, company, target, info)
+    return targets, target, _editor_items(db, company, target, info)
+
+
+def _editor_items(db, company, target, info, book=None):
+    import ae_sales
+    if target not in standards.AE["doors"]:
+        return _items(db, company, target, info)
+    if book is None:
+        book = ae_sales.catalogue(db, company)
+    records = standards.inventory(db, company)
+    if book:
+        spec = dict(model=target, hinge="left" if target == "AE-101" else "both", width=1000,
+                    height=1800, depth=600, thickness=1.5, material="steel")
+        _, lift, _, _ = ae_sales.prepare_hardware(db, company, records, spec)
+        ae_sales.selection(records, db, company, spec, book, lift)
+    return _items(db, company, target, info, inventory=records, book=book)
 
 
 def read(db, company, query, editable):
@@ -125,14 +182,19 @@ def read(db, company, query, editable):
     current = history[0]["revision"] if history else 0
     chosen = query.get("revision", [str(current)])[0]
     need(chosen.isascii() and chosen.isdecimal() and len(chosen) <= 12, "版本号无效。")
+    parent = next((r["parent"] for r in targets if r["code"] == target), "")
+    source, live = version(db, company, target, parent)
     if history or int(chosen):
         row = db.execute("SELECT definition FROM cabinet_configurations WHERE company=? AND target=? AND revision=?",
                          (company, target, int(chosen))).fetchone()
         need(row, "找不到对应的配置版本。", 404)
         nodes = json.loads(row[0])
+    elif live and source != target:
+        nodes = _definition(db, company, source, live)
     else:
         nodes = _example(items, target)
     return dict(targets=targets, target=target, items=list(items.values()), editable=editable, nodes=nodes,
+                source=source, live=live,
                 revision=current, published=next((r["revision"] for r in history if r["published"]), 0),
                 history=history, sample=bool(nodes and not current))
 
@@ -160,6 +222,273 @@ def _trial_lengths(nodes, spec, items, rule):
         if path and path.get("perUnit", 0) > 0:
             measurements[node["id"]] = path["perUnit"] / 1000
     return dict(spec, measurements=measurements)
+
+
+def _keys(node):
+    return {choice.get("itemId") or node.get("itemId") for choice in node.get("rules") or [node]} - {""}
+
+
+def _definition(db, company, target, revision):
+    found = db.execute("SELECT definition FROM cabinet_configurations "
+                       "WHERE company=? AND target=? AND revision=? AND published=1",
+                       (company, target, revision)).fetchone()
+    need(found, "原配置版本不可用，请核对标准配置库。", 409)
+    return json.loads(found[0])
+
+
+def _enabled(node, indexed):
+    while node.get("enabled", True) and node.get("parent"):
+        node = indexed[node["parent"]]
+    return node.get("enabled", True)
+
+
+def catalog_rules(db, company, info, inventory, relations):
+    """Index the effective trees for the item lists, never the current editor draft."""
+    import ae_sales
+    managed, projected = {}, {}
+    book = None
+    for model, entry in info["cabinetIndex"].items():
+        if not entry["active"] or not entry["parent"]:
+            continue
+        target, revision = version(db, company, model, entry["parent"])
+        if not target:
+            continue
+        if revision:
+            nodes = _definition(db, company, target, revision)
+        else:
+            if book is None:
+                book = ae_sales.catalogue(db, company)
+            if not book:
+                continue
+            candidates = _editor_items(db, company, model, info, book)
+            if not _ready(candidates):
+                continue
+            nodes = _example(candidates, model)
+        managed[model] = target
+        for peers in relations.values():
+            for k, link in list(peers.items()):
+                link["models"] = [m for m in link["models"] if m != model]
+                if not link["models"]:
+                    del peers[k]
+        indexed = {n["id"]: n for n in nodes}
+        for node in nodes:
+            if node["mode"] == "group" or not _enabled(node, indexed):
+                continue
+            parent = indexed.get(node["parent"])
+            for key in sorted(_keys(node) & inventory.keys()):
+                label = standards.GROUPS.get(inventory[key]["code"], "")
+                caption = ("V" + str(revision)) if revision else "默认"
+                mode = "conditional" if node["mode"] == "linked" else node["mode"]
+                if parent:
+                    caption += " · " + parent["name"]
+                    for owner in sorted(_keys(parent) & inventory.keys()):
+                        for a, b, direction in ((owner,key,"child"),(key,owner,"parent")):
+                            link = relations.setdefault(a, {}).setdefault(b, dict(
+                                name=inventory[b]["name"], direction=direction, models=[]))
+                            if model not in link["models"]:
+                                link["models"].append(model)
+                rule = dict(target=model, mode=mode, groups=[], variant="", group=label,
+                            exclusive=bool(label), qty=node["qty"], tree="标准配置库 · " + caption)
+                projected.setdefault(key, []).append(rule)
+    for key, item in inventory.items():
+        trees = {m: source for m, source in managed.items() if standards.available(item, m, info)}
+        if not trees:
+            continue
+        superseded = set(trees) | {info["cabinetIndex"][m]["parent"] for m in trees}
+        kept = [rule for rule in item["standard"]["rules"] if rule["target"] not in superseded]
+        item["standard"] = dict(item["standard"], rules=kept + projected.get(key, []), trees=trees)
+
+
+def _ready(catalog):
+    return any(v.get("fitted") and v["code"] in standards.STOCK_LOCKS for v in catalog.values())
+
+
+def active(db, company, info, items, spec, *, revision=None, book=None):
+    """Resolve once per spec inside the read transaction. A pin comes only from a saved sheet."""
+    import ae_sales
+    import ae_crossbars
+    import material_fittings
+    from sales_supplies import foam_rate
+    model = spec["model"]
+    parent = info["cabinetIndex"][model].get("parent")
+    if revision is not None:
+        if not revision:
+            return None
+        target, rev = revision["target"], revision["revision"]
+        need(target in (model, parent), "原配置版本与柜型不符。", 409)
+    else:
+        target, rev = version(db, company, model, parent)
+    if not target:
+        return None
+    ae = model in standards.AE["doors"]
+    if ae and book is None:
+        book = ae_sales.catalogue(db, company)
+    # Old price-only installations have neither a live assembly nor a complete default tree.
+    if not rev and not book:
+        return None
+    inventory = items
+    if ae and book and not any("aePick" in item for item in items.values()):
+        inventory = {k: dict(item) for k, item in items.items()}
+        _, lift, _, _ = ae_sales.prepare_hardware(db, company, inventory, spec)
+        ae_sales.selection(inventory, db, company, spec, book, lift)
+        for key, item in inventory.items():
+            if key not in items:
+                items[key] = item
+            else:
+                items[key].update({k: item[k] for k in ("assemblyCount", "assemblyRole", "assemblyChoice")
+                                   if k in item})
+    data = _items(db, company, model, info, inventory=inventory, book=book)
+    nodes = _definition(db, company, target, rev) if rev else _example(data, model)
+    if not rev and not _ready(data):
+        return None
+    quantities, allowed = {}, set()
+    for key, item in inventory.items():
+        if key not in data:
+            continue
+        quantity = item.get("assemblyCount") or ae_crossbars.panel_count(item, spec)
+        if quantity:
+            quantities[key] = quantity
+        if (not ae or not book or item.get("aePick")) and not material_fittings.locate_only(
+                item["code"], item.get("version")):
+            allowed.add(key)
+    # First-time imported installation choices with no dedicated model multiplier
+    # are one piece. Explicit "model" rules without a measurement stay unresolved.
+    for node in nodes:
+        if node["id"].startswith("opt-") and node["itemId"] in allowed:
+            quantities.setdefault(node["itemId"], 1)
+    rule = mount_stud_rule.foam_for(db, company, spec["doors"] == 2) if ae else None
+    rate = foam_rate(db, company, rule) if rule else None
+    return dict(target=target, revision=rev, nodes=nodes, items=data, allowed=allowed, measured=quantities,
+                material=spec.get("configurationMaterial", spec["material"]), foam=rule, rate=rate)
+
+
+def _context(spec):
+    geometry = ae_linkage.PROFILE["outerDoorRule"]
+    gaps = geometry["sideGap"] * 2 + (geometry["middleGap"] if spec["doors"] == 2 else 0)
+    return dict(spec, doorWidth=(spec["width"] - gaps) / spec["doors"],
+                doorHeight=spec["height"] - geometry["endGap"] * 2)
+
+
+def resolve_tree(items, spec, selected, changes, binding, show_price):
+    """Expand one tree. Physical stock is billed by BOM, process lengths go to supplies only."""
+    import ae_inner_door
+    import mount_profiles
+    need(isinstance(selected, list) and len(selected) <= 200 and
+         all(isinstance(k, str) and k in items for k in selected), "选配物料已变化，请刷新选型。")
+    nodes, catalog = binding["nodes"], binding["items"]
+    indexed = {n["id"]: n for n in nodes}
+    context = _context(spec) if spec["model"] in standards.AE["doors"] else spec
+    context = dict(context, material=binding["material"])
+    if binding["foam"]:
+        context = _trial_lengths(nodes, context, catalog, binding["foam"])
+    runtime = dict(selected=set(selected), measured=binding["measured"], removed=changes.get("removed", set()),
+                   disabled=changes.get("disabled", {}), quantities=changes.get("quantities", {}))
+    evaluated = configuration_rules.evaluate(nodes, context, catalog, runtime=runtime)
+    warnings = evaluated["errors"]
+    rows, amounts, parents, processes = {}, {}, {}, {}
+    active = {r["id"]: r["itemId"] for r in evaluated["rows"]}
+    def owner(node):
+        parent = node["parent"]
+        while parent and parent in indexed:
+            if indexed[parent]["mode"] == "optional" and parent in active:
+                return active[parent]
+            parent = indexed[parent]["parent"]
+        return ""
+    allowed = binding["allowed"]
+    options = {k: n for k, n in evaluated["options"].items() if k in allowed and n is not None}
+    for key, node_id in evaluated["owners"].items():
+        if parent := owner(indexed[node_id]):
+            parents[key] = parent
+    option_ids = {k for n in nodes if n["mode"] == "optional" and _enabled(n, indexed)
+                  for k in _keys(n) if k in allowed}
+    trial = binding.get("trialIds", set())
+    for key in set(selected) - options.keys() - set(trial):
+        if key != runtime["disabled"].get("门锁"):
+            warnings.append(items[key]["name"] + " 未匹配当前选配条件，请核对标准配置。")
+    result = dict(target=binding["target"], revision=binding["revision"], optionIds=sorted(option_ids),
+                  options=options, parentItemIds=parents, replaceable=False)
+    for n in nodes:
+        if _enabled(n, indexed) and n.get("replaceable") and any(catalog.get(k, {}).get("code") in standards.STOCK_LOCKS
+                                                     for k in _keys(n)):
+            result["replaceable"] = True
+    related = mount_profiles.graph(items, spec, {}, changes.get("assemblies"))
+    def install(key, count, mode, *, parent="", companion=None):
+        item = items[key]
+        group = standards.GROUPS.get(item["code"], "")
+        qty = dict(type="fixed", value=count)
+        rule = dict(mode=mode, group=group, exclusive=bool(group), variant="", target=spec["model"],
+                    groups=[[dict(field="has", op="=", value=parent)]] if parent else [], qty=qty)
+        amounts[key] = count
+        row = dict(id=key, name=item["name"], code=item["code"], kind=item["kind"], unit=item["unit"],
+                   specification=item["specification"], perUnit=count, rule=rule, manual=mode == "optional",
+                   version=binding["revision"], group=group, exclusive=bool(group),
+                   lockFollower=item["code"] in standards.AE_RODS,
+                   innerFollower=item["code"] in ae_inner_door.POSTS)
+        if companion:
+            row["companions"] = [dict(id=k, count=q) for k, q in companion]
+        if show_price:
+            price = item["price"]
+            row.update(price=price, subtotal=None if price is None else str(Decimal(price) * Decimal(str(count))))
+        rows[key] = row
+    for row in evaluated["rows"]:
+        node = indexed[row["id"]]
+        key, qty = row["itemId"], row["quantity"]
+        parent = owner(node)
+        if parent:
+            parents[key] = parent
+        if key == FOAM:
+            owner_key = active.get(node["parent"], parent)
+            inner = bool(owner_key and catalog[owner_key]["code"] == ae_inner_door.CODES["leaf"])
+            if inner in processes:
+                warnings.append("同一门板的发泡密封条重复配置。")
+                continue
+            processes[inner] = dict(id=node["id"], parentItemId=parent, inner=inner, code=catalog[key]["code"],
+                                    name=row["name"], unit=row["unit"], perUnit=qty, price=binding["rate"])
+            continue
+        if qty is None:
+            warnings.append(row["name"] + "：待技术取量")
+            continue
+        if key in rows:
+            warnings.append(row["name"] + " 在多个位置重复，请核对标准配置。")
+            continue
+        item = catalog[key]
+        variant = item.get("variant")
+        if variant and (variant == "stainless") != (spec["material"] == "stainless"):
+            warnings.append(row["name"] + " 与柜体材质不符。")
+            continue
+        if node["mode"] == "optional" and key not in options:
+            continue
+        if key in options and node["mode"] != "optional":
+            warnings.append(row["name"] + " 重复列为标配和选配。")
+            options.pop(key)
+        install(key, round(qty, 3), node["mode"], parent=parent)
+    for key in sorted(set(selected).intersection(trial) - rows.keys()):
+        install(key, runtime["quantities"].get(key, 1), "optional")
+    # Physical mount requirements are constraints, never a second set of stock rules.
+    for _ in range(len(related)):
+        previous = len(rows)
+        for key, edges in related.items():
+            required = mount_profiles.required(edges, amounts)
+            if not required or key in rows or key not in catalog or key in runtime["removed"]:
+                continue
+            install(key, sum(q for _, q in required), "linked", companion=required)
+            options.pop(key, None)
+        if previous == len(rows):
+            break
+    mount_profiles.conflicts(related, items, amounts, warnings)
+    result["processes"] = list(processes.values())
+    view = dict(items=list(rows.values()), warnings=list(dict.fromkeys(warnings)), configuration=result)
+    if show_price:
+        values = [r["subtotal"] for r in rows.values()] + [
+            str(Decimal(p["price"]) * Decimal(str(p["perUnit"]))) if p["price"] and p["perUnit"] else None
+            for p in processes.values()]
+        known = sum((Decimal(v) for v in values if v is not None), Decimal(0))
+        view.update(missing=values.count(None), known=None if warnings else str(known),
+                    total=None if warnings or None in values else str(known))
+    else:
+        for item in processes.values():
+            item.pop("price", None)
+    return view
 
 
 def _shape(nodes):
@@ -200,7 +529,7 @@ def preview(db, company, data):
     side = standards.AE["doors"].get(target)
     need(not side or (side == spec.get("door") and all(k in spec for k in
          ("width", "height", "doors", "doorWidth", "doorHeight"))), "请核对试算门型和尺寸。")
-    if side and (rule := mount_stud_rule.foam_for(db, company, side == "double")):
+    if (side or target == "AE") and (rule := mount_stud_rule.foam_for(db, company, spec.get("doors") == 2)):
         spec = _trial_lengths(nodes, spec, items, rule)
     result = configuration_rules.evaluate(nodes, spec, items)
     if not any(n.get("enabled", True) and n["mode"] != "group" for n in nodes):

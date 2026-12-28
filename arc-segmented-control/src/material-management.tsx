@@ -91,6 +91,19 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const [filter, setFilter] = useCabinetScope(!!data.picking);
   const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
+  function edit(action:Action, row?:PriceRecord, launch?:Launch) {
+    const trees = row?.standard?.trees;
+    if(action==="standards" && row && trees) {
+      const match = trees[filter] || Object.values(trees).find(code=>code===filter ||
+        data.materialCatalog?.cabinetIndex[code]?.parent===filter);
+      const target = match || (!data.materialCatalog?.cabinetIndex[filter] ? Object.values(trees)[0] : "");
+      if(target) {
+        window.dispatchEvent(new CustomEvent("nodo:open-standard", {detail:{target,item:row.id}}));
+        return;
+      }
+    }
+    setJob({action,rows:row?[row]:[],launch});
+  }
   const openDirectory = (button: HTMLButtonElement, launch?: Launch) =>
     setJob({ action:"configure", rows:[], launch: launch ?? { tab:"family",
       scope:kind === "accessory" || kind === "auxiliary" ? kind : undefined }, origin:directoryOrigin(button) });
@@ -245,11 +258,11 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   function badge(item: PriceRecord) {
     if (!browsing || item.selectable === false) return null;
     return <StandardBadge item={item} info={info} scope={filter}
-      open={manage && !batch ? ()=>setJob({action:"standards",rows:[item]}) : undefined}/>;
+      open={manage && !batch ? ()=>edit("standards",item) : undefined}/>;
   }
   return { tools, action, badge, notice:setNotice, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
     filter, setFilter, active, adding, batchMode, openDirectory,
-    edit: (action:Action, row?:PriceRecord, launch?:Launch)=>setJob({action, rows:row?[row]:[],launch}),
+    edit,
     review: (id?: string,pdf=false)=>showReview({id,pdf,scope:data.materialCatalog?.cabinetIndex[filter]?filter:undefined}),
     create: ()=>define(true), test: ()=>setTrial(true), standard: ()=>setSimulation(true),
     bom: ()=>setBom(true), rates: ()=>setRates(true),
@@ -685,7 +698,7 @@ function ManageDialog({ info, job, items, close, done }: {
           </details> : <ChangeList changes={preview.plan.changes} info={info} />}
         </> : !launch && <>
           {!!rows.length && <div className="mat-actions" role="group" aria-label="物料操作">
-            {(["scope", ...(one?.selectable ? ["standards" as const] : []), "category", "move", ...(one ? ["history" as const] : [])] as const).filter(key =>
+            {(["scope", ...(one?.selectable && !one.standard?.trees ? ["standards" as const] : []), "category", "move", ...(one ? ["history" as const] : [])] as const).filter(key =>
               !rows.some(p=>p.supplySource) || (key!=="category" && key!=="move")).map(key =>
               <Button type="button" key={key} size="sm" variant={key === action ? "primary" : "ghost"} aria-pressed={key === action}
                 disabled={busy} onClick={() => { setError(""); setNotice(""); setAction(key); }}>

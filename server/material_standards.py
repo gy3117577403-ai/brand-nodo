@@ -326,7 +326,10 @@ def quantity(qty, spec, amounts):
 
 
 def preview(db, company, data, show_price):
-    return resolve(catalog.catalog(db, company), inventory(db, company), data, show_price)
+    import standard_library as library
+    info, items = catalog.catalog(db, company), inventory(db, company)
+    active = library.active(db, company, info, items, parameters(info, data))
+    return resolve(info, items, data, show_price, configuration=active)
 
 
 def parameters(info, data):
@@ -396,9 +399,12 @@ def catalog_relations(info, items):
     return links
 
 
-def resolve(info, items, data, show_price, *, changes=None):
+def resolve(info, items, data, show_price, *, changes=None, configuration=None):
     """Evaluate the library rules with any per-cabinet exceptions applied before dependencies."""
     spec = parameters(info, data)
+    if configuration is not None:
+        from standard_library import resolve_tree
+        return resolve_tree(items, spec, data.get("selected", []), changes or {}, configuration, show_price)
     model, door = spec["model"], spec["door"]
     bom = changes is not None
     changes = changes or {}

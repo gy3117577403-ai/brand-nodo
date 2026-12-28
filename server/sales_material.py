@@ -199,8 +199,9 @@ def cabinet_context(db, company, qid, line, fields, *, include_mesh=False):
         elif independent:
             sales_assembly.check_distinct({r["id"] for r in sheet["rows"]}, independent)
     else:
-        assembly = sales_assembly.Assembly(db, company, fields)
-        if unchanged and sales_assembly.bound(prior):
+        frozen = prior["salesAssembly"] if unchanged and sales_assembly.bound(prior) else None
+        assembly = sales_assembly.Assembly(db, company, fields, frozen=frozen)
+        if frozen:
             sheet = sales_assembly.verified_selection(assembly, prior)
             fields = prior
             picks = sales_assembly.installation_picks(assembly, quote_bom.selected(fields))

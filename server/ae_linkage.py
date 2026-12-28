@@ -202,6 +202,8 @@ def attach(sheet, current, parts=(), options=None, fixing=None):
     model = spec["model"]
     edit = sheet["edits"].get(slot(model))
     config = settings(edit["settings"] if edit else current["settings"])
+    if "configuration" in sheet:
+        config["foam"] = any(not p["inner"] for p in sheet["configuration"]["processes"])
     rule = sheet.get("foamRule")
     if rule:
         scope = model + (":" + spec.get("hinge","") if model == "AE-101" else "")

@@ -137,6 +137,39 @@ class SupplyTests(unittest.TestCase):
         self.assertEqual(data["subtotal"], 57.2)
         self.assertIn("多个", next(r for r in data["rows"] if r["name"] == "PU 发泡密封条")["issue"])
 
+    def test_configured_seals_are_charged_per_door_once_and_follow_live_metre_rate(self):
+        rule = self.sheet["foamRule"]
+        outer = dict(id="outside", name=rule["name"], code=rule["code"], perUnit=5.45441, unit="米")
+        inner = dict(outer, id="inside", perUnit=5.23641, inner=True, parentItemId="leaf")
+        self.sheet["configuration"] = dict(target="AE-101", revision=7, processes=[outer, inner])
+        # The very same inner seal is represented in the installation plan.
+        kit = dict(kind="foam", name="内门 PU 发泡密封条", code="R6", unit="圈", perUnit=1, length=5236.41)
+        self.sheet["fixingPlan"] = dict(innerDoor=dict(kits=[kit]))
+
+        def seals():
+            bill = self.ledger(qty=2, selected=[{"id": "leaf"}])
+            return [row for row in bill["rows"] if "发泡" in row["name"]]
+
+        self.assertIsNone(supplies.foam_rate(self.db, COMPANY, rule))
+        self.assertEqual([row["amount"] for row in seals()], [None, None])
+        self.insert("poly", rule["name"], rule["code"], "2", "米")
+        self.assertEqual(supplies.foam_rate(self.db, COMPANY, rule), "2")
+        self.assertEqual([(r["metres"], r["amount"]) for r in seals()], [(5.45441, 10.91), (5.23641, 10.47)])
+        self.db.execute("UPDATE price_catalog SET price='3',revision=revision+1 WHERE id='poly'")
+        self.assertEqual([r["amount"] for r in seals()], [16.36, 15.71])
+        self.sheet["linkage"]["foam"]["issue"] = "门板不足以容纳发泡路径"
+        pending, valid = seals()
+        self.assertIsNone(pending["amount"])
+        self.assertIn("发泡轨迹", pending["issue"])
+        self.assertEqual(valid["amount"], 15.71)
+        del self.sheet["linkage"]["foam"]["issue"]
+        self.assertIsNone(supplies.foam_rate(self.db, "another", rule))
+        self.insert("collision", rule["name"], rule["code"], "80", "米")
+        self.assertIsNone(supplies.foam_rate(self.db, COMPANY, rule))
+        self.assertTrue(all("多个" in r["issue"] for r in seals()))
+        self.sheet["configuration"].update(processes=[])
+        self.assertEqual(seals(), [])
+
     def test_length_rule_multiplies_internal_count_once_even_for_a_pair_of_cabinets(self):
         item = self.insert("seal", "密封条", "R1", "4.125", "米")
         pick = dict(item, id="seal", perUnit=3.4, rule=dict(qty=dict(type="length", value=2, axis="height", offset=-100)))
@@ -167,6 +200,7 @@ class SupplyTests(unittest.TestCase):
                               dict(id="accessory-rate-82030100", name="安装板", perUnit=1)]
         self.sheet.pop("structurePlan")
         self.sheet.pop("foamRule")
+        self.sheet["configuration"]["processes"] = []  # No door process in this isolated subassembly.
         self.assertEqual(self.ledger()["subtotal"], 5.8)
         self.assertEqual(self.ledger(selected=[root])["rows"], [])
         self.assertIsNone(self.ledger(company="another")["subtotal"])
@@ -224,6 +258,7 @@ class SupplyTests(unittest.TestCase):
         self.assertEqual(saved["standard"][0]["perUnit"], 1)
 
     def test_inconsistent_foam_path_or_changed_catalogue_identity_is_pending(self):
+        self.sheet.pop("configuration")  # Archived before trees existed, so the original switch is authoritative.
         self.sheet["linkage"]["foam"] = dict(issue="门板不足以容纳发泡路径")
         self.db.execute("""UPDATE price_catalog SET metadata=json_set(metadata,'$.specification','新规格')
                         WHERE id='auxiliary-rate-8'""")
@@ -253,6 +288,11 @@ class SupplyTests(unittest.TestCase):
             sheet["spec"]["width"] = 999
             self.assertIn("supplyIssue", self.read(line=saved))
             sheet["spec"]["width"] = 1000
+            seal, = sheet["configuration"]["processes"]
+            length = seal["perUnit"]
+            seal["perUnit"] = 1
+            self.assertIn("supplyIssue", self.read(line=saved))
+            seal["perUnit"] = length
             sheet["rows"][0].update(perUnit=8, quantity=8)
             self.assertNotIn("supplies", self.read(line=saved))
             sheet.clear()

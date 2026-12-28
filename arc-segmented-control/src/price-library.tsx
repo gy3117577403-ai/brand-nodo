@@ -303,10 +303,20 @@ function PriceLibrary({ kind, select, target, canViewFacePrices }: {
 }) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const guard = useRef<((leave:()=>void)=>void)|null>(null);
+  const requested = useRef<{target:string;item:string} | undefined>(undefined);
+  useEffect(()=>{
+    const open=(event:Event)=>{
+      if(kind==="standards")return;
+      requested.current=(event as CustomEvent<{target:string;item:string}>).detail;
+      select("standards");
+    };
+    window.addEventListener("nodo:open-standard",open);
+    return ()=>window.removeEventListener("nodo:open-standard",open);
+  },[kind,select]);
   const materials = kind === "supplies" || (kind !== "quotes" && kind !== "standards" && isModelKind(kind));
   return <MaterialZoneProvider><div className="arc-workbench-theme price-library" data-materials={materials||undefined}>
     <Tabs value={kind} onValueChange={value=>{
-      const leave=()=>select(value as LibrarySection);
+      const leave=()=>{requested.current=undefined;select(value as LibrarySection);};
       if(kind==="standards" && guard.current)guard.current(leave);else leave();
     }} className="price-library-tabs">
       <div className="price-library-bar">
@@ -329,7 +339,7 @@ function PriceLibrary({ kind, select, target, canViewFacePrices }: {
         <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />
       </TabsContent>)}
       {kind === "quotes" && canViewFacePrices && <TabsContent value="quotes"><CabinetFaceLibrary /></TabsContent>}
-      {kind === "standards" && <TabsContent value="standards"><StandardLibrary guard={guard} /></TabsContent>}
+      {kind === "standards" && <TabsContent value="standards"><StandardLibrary guard={guard} start={requested.current} /></TabsContent>}
     </Tabs>
   </div></MaterialZoneProvider>;
 }

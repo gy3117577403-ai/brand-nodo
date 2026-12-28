@@ -144,10 +144,16 @@ def _slot(item):
     return "门锁" if item.get("code") in DOOR_LOCKS else item["id"]
 
 
-def evaluate(nodes, spec, items):
+def evaluate(nodes, spec, items, *, runtime=None):
     """Validate even unselected branches. Draft errors are returned, not written to a quote."""
     need(isinstance(nodes, list) and len(nodes) <= 200, "每棵配置树最多 200 个节点。")
     context, doors, selected, measures = parameters(spec)
+    # Only the application's BOM adapter can supply physical selections or overrides.
+    # The editor continues to address nodes, including alternatives with the same SKU.
+    live = runtime is not None
+    runtime = runtime or {}
+    chosen = runtime.get("selected", set())
+    candidates, owners = {}, {}
     errors, warnings = [], []
     tree, dependencies, options = {}, {}, {}
     slots = defaultdict(list)
@@ -241,7 +247,7 @@ def evaluate(nodes, spec, items):
             if mode == "group":
                 active[key] = 1
                 continue
-            if mode == "optional" and key not in selected:
+            if mode == "optional" and not live and key not in selected:
                 continue
             def matches(test):
                 axis = _axis(test)
@@ -262,13 +268,45 @@ def evaluate(nodes, spec, items):
                 continue
             item_id, source, value, i = hits[0]
             item = items[item_id]
+            if live:
+                label = "门锁" if item["code"] in DOOR_LOCKS else ""
+                if label and label in runtime["disabled"]:
+                    change = runtime["disabled"][label]
+                    if not node.get("replaceable"):
+                        errors.append(name + "：当前标准配置不允许更换")
+                        continue
+                    if not change:
+                        continue
+                    if change not in items or items[change]["code"] not in DOOR_LOCKS:
+                        errors.append(name + "：换锁物料不适用")
+                        continue
+                    item_id, item = change, items[change]
+                    source, value = "fixed", runtime["quantities"].get(change, 1)
+                elif item_id in runtime["removed"]:
+                    continue
+                if source in ("model", "length") and key not in measures:
+                    measured = runtime["measured"].get(item_id)
+                    if measured is not None:
+                        measures[key] = measured
+            factor = (doors if source == "door" else active.get(parent) if source == "follow"
+                      else measures.get(key) if source in ("model", "length") else 1)
+            quantity = None if factor is None else round(value * factor, 6)
+            if live and mode == "optional":
+                if item_id in candidates:
+                    errors.append(name + "：多处选配指向同一物料，请核对安装位置")
+                    continue
+                candidates[item_id] = quantity
+                owners[item_id] = key
+                if item_id not in chosen:
+                    continue
+            if live and item_id in runtime["quantities"] and quantity is not None:
+                requested = runtime["quantities"][item_id]
+                if requested != quantity:
+                    errors.append(name + "：数量与标准配置不一致，请重新核对")
             slot = (parent, _slot(item))
             if slot in occupied:
                 continue  # Conflicts already reported above; never show duplicate quantities.
             occupied.add(slot)
-            factor = (doors if source == "door" else active.get(parent) if source == "follow"
-                      else measures.get(key) if source in ("model", "length") else 1)
-            quantity = None if factor is None else round(value * factor, 6)
             reason = MODES[mode]
             if node.get("rules"):
                 reason += f" · 第 {i + 1} 条"
@@ -285,5 +323,8 @@ def evaluate(nodes, spec, items):
             if node.get("rules"):
                 row["ruleIndex"] = i
             rows[key] = row
-    return dict(errors=list(dict.fromkeys(errors)), warnings=list(dict.fromkeys(warnings)),
-                rows=[rows[key] for key in tree if key in rows])
+    result = dict(errors=list(dict.fromkeys(errors)), warnings=list(dict.fromkeys(warnings)),
+                  rows=[rows[key] for key in tree if key in rows])
+    if live:
+        result.update(options=candidates, owners=owners)
+    return result

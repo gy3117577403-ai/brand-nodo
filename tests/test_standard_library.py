@@ -54,6 +54,25 @@ class StandardLibraryTest(unittest.TestCase):
             self.save(revision=1)
         self.assertEqual(1, self.db.execute("SELECT COUNT(*) FROM cabinet_configurations").fetchone()[0])
 
+    def test_published_model_then_series_then_default_ignoring_drafts(self):
+        import json
+        def put(target, revision, live):
+            self.db.execute("INSERT INTO cabinet_configurations VALUES(?,?,?,?,?,?,?)",
+                            ("N", target, revision, "admin", "2026-12-28", live, json.dumps([self.lock])))
+        def version(company="N"):
+            return library.version(self.db, company, "AE-101")
+        self.assertEqual(version(), ("AE-101", 0))
+        put("AE", 1, 1)
+        put("AE", 2, 0)
+        with patch.object(library, "_catalog", return_value=([], "AE-101", {})):
+            self.assertEqual(library.read(self.db, "N", {}, False)["nodes"], [self.lock])
+        put("AE-101", 1, 0)
+        self.assertEqual(version(), ("AE", 1))
+        put("AE-101", 2, 1)
+        put("AE", 3, 1)
+        self.assertEqual(version(), ("AE-101", 2))
+        self.assertEqual(version("other"), ("AE-101", 0))
+
     def test_rod_follows_selected_lock_not_a_second_height_threshold(self):
         def branch(key, op, limit):
             return dict(groups=[[dict(field="height", op=op, value=limit)]], itemId=key, qty=self.lock["qty"])

@@ -11,6 +11,7 @@ import sales_estimate_cache
 import sales_freight
 import sales_mount
 import sheet_rates
+import standard_library
 
 
 def _stamp(value):
@@ -94,6 +95,10 @@ def _delivery_stamps(db, tables, company, qid, engineering):
 class _Catalogue:
     def __init__(self, db, company):
         self.tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        # The same model-over-series publication order as the assembly. A
+        # newer draft in the library must not invalidate active quotations.
+        self.configurations = {model: standard_library.version(db, company, model)
+                               for model in _TARGETS} if "cabinet_configurations" in self.tables else {}
         tech = {}
         for table, columns in _TECHNICAL.items():
             if table in self.tables:
@@ -192,7 +197,7 @@ class _Catalogue:
         return bindings, rules, materials, rates
 
     def broad(self):
-        return _stamp([self.for_model("", ()), self.sheets, self.coating])
+        return _stamp([self.for_model("", ()), self.configurations, self.sheets, self.coating])
 
 
 def broad_stamp(db, company):
@@ -248,6 +253,10 @@ def _dependencies(db, company, qid, doc, catalog, only_key=None):
         if scope not in scopes:
             scopes[scope] = catalog.for_model(*scope)
         assembly, supplies = scopes[scope]
+        # Frozen handoffs already carry their own configuration in the
+        # immutable selection. Only an open selection tracks a new release.
+        if model and not fields.get("salesAssembly") and not fields.get("materialBom"):
+            assembly = _stamp([assembly, catalog.configurations.get(model)])
         if deliveries.get(key):
             supplies = _stamp([supplies, deliveries[key]])
         categories = {fields.get("cabinetMaterial"), fields.get("mountMaterial") or "galvanized"}

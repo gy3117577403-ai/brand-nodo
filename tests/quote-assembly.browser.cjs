@@ -409,13 +409,20 @@ async function run() {
       const trigger = button(assembly, "换锁");
       async function verify(response, size, amount) {
         const fields = response.request().postDataJSON().fields;
-        const { standard } = await response.json();
+        const { standard, processes, configuration } = await response.json();
+        assert.deepEqual(configuration, {target:"AE-101",revision:0});
+        assert.equal(processes.length, 1);
+        assert.equal(processes[0].perUnit, 5.45441);
+        assert(!Object.hasOwn(processes[0], "price"));
         assert.equal(standard.length, size);
         await list.waitFor();
         const rows = list.getByRole("listitem");
         const single = standard.filter(item => !["30199000155", "30199000156"].includes(item.code));
         const rods = size === 4;
-        assert.equal(await rows.count(), single.length + Number(rods));
+        const foam = rows.filter({ hasText: /发泡/ });
+        await foam.waitFor();
+        assert.equal(await foam.locator(".assembly-amounts").innerText(), "5.45441 米");
+        assert.equal(await rows.count(), single.length + Number(rods) + 1);
         for (const [index, item] of single.entries()) {
           const row = rows.nth(index);
           assert.equal(await row.locator("[title]").first().evaluate(node => node.firstChild.textContent), item.name);
@@ -436,6 +443,7 @@ async function run() {
         });
         assert(costs.ok(), "Read the same configuration from the supply ledger");
         const { supplies } = await costs.json();
+        assert.equal(supplies.rows.filter(item => item.name.includes("发泡")).length, 1);
         assert.equal(supplies.subtotal, amount);
         for (const item of standard) {
           assert.equal(supplies.rows.filter(part => part.id === item.id).length, 1, item.name);

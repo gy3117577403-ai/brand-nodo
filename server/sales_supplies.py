@@ -31,7 +31,8 @@ def matches_archive(sheet, fields, selected, dims, qty):
     if not isinstance(sheet, dict) or not sales_assembly.bound(fields) or sheet.get("warnings"):
         return False
     rows, spec = sheet.get("rows"), sheet.get("spec")
-    if (not isinstance(rows, list) or not rows or not isinstance(spec, dict) or sheet.get("units") != qty
+    if (not isinstance(rows, list) or not (rows or (sheet.get("configuration") or {}).get("processes"))
+            or not isinstance(spec, dict) or sheet.get("units") != qty
             or any(spec.get(k) != value for k, value in dims.items())):
         return False
     try:
@@ -46,7 +47,10 @@ def matches_archive(sheet, fields, selected, dims, qty):
             return False
         saved = fields["salesAssembly"]
         current = sales_assembly.rows_for_display(sheet, set(optional))
+        snapshot = sales_assembly.configuration_snapshot(sheet)
         return (saved.get("doorLock", {}).get("value", "stock") == fields.get("doorLock", "stock")
+                and saved.get("configuration") == snapshot.get("configuration")
+                and saved.get("processes", []) == snapshot.get("processes", [])
                 and sales_assembly._identity(saved["standard"]) == sales_assembly._identity(current))
     except (KeyError, TypeError, AttributeError, parts.Incomplete):
         return False
@@ -111,14 +115,36 @@ def _group(pick):
     return pick.get("group") or "其他标配"
 
 
+def _processes(configuration, linkage):
+    """The rule engine has already measured one cabinet, including any double-door seam."""
+    for process in configuration.get("processes", ()):
+        inner = process.get("inner", False)
+        name = process["name"]
+        if inner and not name.startswith("内门"):
+            name = "内门 " + name
+        run = dict(key="process:" + process["id"], group="内门配套" if inner else "密封件",
+                   name=name, inner=inner, code="", specification=process["code"],
+                   measure="metre", unit="套", perUnit=1, source="标准配置库 · 技术工作台发泡轨迹")
+        try:
+            if not inner and (linkage.get("foam") or {}).get("issue"):
+                raise parts.Incomplete("请核对发泡轨迹和长度")
+            run["lengthMm"] = float(_positive(process.get("perUnit"), "请核对发泡轨迹和长度") * 1000)
+        except parts.Incomplete as exc:
+            run.update(issue=str(exc), perUnit=None)
+        yield run
+
+
 def _kits(sheet):
     """Only positively identified hardware from installation plans. No inferred hole counts."""
     rules = [sheet.get("studRule") or mount_stud_rule.standard(),
              sheet.get("earthRule") or mount_stud_rule.earth_standard()]
+    configuration = sheet.get("configuration")
     for section, plan in ae_delivery.collect_kits(sheet):
         for i, kit in enumerate(plan.get("kits", ())):
             if not kit.get("perUnit") or kit.get("charged") is False or kit.get("charge") is False:
                 continue
+            if configuration is not None and kit.get("kind") == "foam":
+                continue  # The inner-door process is also present on the installation drawing.
             name = kit["name"]
             code = kit.get("code", "")
             detail = kit.get("specification", "")
@@ -137,6 +163,11 @@ def _kits(sheet):
                        modelAsset=kit.get("modelAsset"), lengthMm=kit.get("length"), owner=kit.get("owner"),
                        source="技术工作台 · 装配配套清单")
 
+    if configuration is not None:
+        # The strip is now an explicit stock row. Do not infer another strip
+        # or another length of foam from the same placement on the door.
+        yield from _processes(configuration, sheet.get("linkage") or {})
+        return
     core = sheet.get("structurePlan") or {}
     strips = (core.get("panels") or {}).get("strips") or {}
     strip = core.get("doorStripRule") or {}
@@ -166,7 +197,7 @@ def _kits(sheet):
                        unit="条" if label else "圈", source="技术工作台 · 门板发泡轨迹" + label)
 
 
-def _match(pick, catalog):
+def _match(pick, catalog, *, rate_only=False):
     """A kit can have a drawing code or just a signed name and specification."""
     code, name, spec = pick["code"], pick["name"], pick["specification"]
     if pick.get("inner"):
@@ -186,12 +217,39 @@ def _match(pick, catalog):
                   or item.get("name") == name + " " + spec):
             continue
         by_length = item.get("measure") == "metre"
-        if (by_length and not pick.get("lengthMm")) or (not by_length and pick["measure"] == "metre"):
+        if (by_length and not rate_only and not pick.get("lengthMm")) or (not by_length and pick["measure"] == "metre"):
             continue
         if not by_length and item.get("unit") not in (pick["unit"], "件"):
             continue
         matches.append(item)
     return matches
+
+
+def _purchase_rate(item, measure, today):
+    if (item.get("effectiveFrom") or "") > today:
+        raise parts.Incomplete("单价尚未生效")
+    if item.get("basis") not in price_library.BASIS or not price_library.MONEY.fullmatch(str(item.get("price"))):
+        raise parts.Incomplete("缺少每米单价" if measure == "metre" else "缺少单价")
+    return _positive(item["price"], "缺少有效单价")
+
+
+def foam_rate(db, company, rule):
+    """Use the same active, unambiguous per-metre rate in the tree, BOM and cost ledger."""
+    selector = dict(name=rule["name"], code="", specification=rule["code"], measure="metre")
+    rows = db.execute("""SELECT id,kind,metadata,price,basis FROM price_catalog
+                         WHERE company=? AND archived=0 AND kind IN ('auxiliary','accessory')
+                         AND json_extract(metadata,'$.name') IN (?,?)""",
+                      (company, rule["name"], rule["name"] + " " + rule["code"]))
+    catalog = {key: dict(json.loads(meta), kind=kind, price=price, basis=basis)
+               for key, kind, meta, price, basis in rows}
+    matches = _match(selector, catalog, rate_only=True)
+    if len(matches) != 1 or matches[0]["kind"] != "auxiliary":
+        return None
+    try:
+        today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+        return str(_purchase_rate(matches[0], "metre", today))
+    except parts.Incomplete:
+        return None
 
 
 def _picks(sheet, selected, catalog):
@@ -281,11 +339,7 @@ def _price(pick, item, sheet, fields, library, bindings, today):
         else:
             basis = item.get("basis")
             row["priceSource"] = "价格库 · " + ("辅材" if item.get("supplySource") else "采购件")
-            if (item.get("effectiveFrom") or "") > today:
-                raise parts.Incomplete("单价尚未生效")
-            if basis not in price_library.BASIS or not price_library.MONEY.fullmatch(str(item.get("price"))):
-                raise parts.Incomplete("缺少每米单价" if row["measure"] == "metre" else "缺少单价")
-            unit = _positive(item["price"], "缺少有效单价")
+            unit = _purchase_rate(item, row["measure"], today)
             base = _money(unit * usage)
             row["priceSource"] += " · " + basis
             row.update(reference=basis != "业务价", unitPrice=float(unit), baseAmount=float(base),

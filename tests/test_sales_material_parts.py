@@ -111,6 +111,18 @@ class MaterialPartsTests(unittest.TestCase):
         self.assertEqual(parts.calculate(self.db, "nodo", dict(catalogParts={"accessory": [pick]})), [])
         self.assertEqual(parts.calculate(self.db, "nodo", mixed), [])
 
+    def test_tree_costs_use_each_chargeable_path_once_after_reclassification(self):
+        item = dict(id=A4, kind="auxiliary", perUnit=1)
+        fields = dict(catalogParts={"auxiliary": [item]}, salesAssembly=dict(standard=[dict(item, perUnit=20)]))
+        left = dict(item, path="left/" + A4, perUnit=2)
+        sheet = dict(configuration=dict(target="AE-101", revision=2), rows=[
+            left, dict(left), dict(item, path="right/" + A4), dict(item, path="host", mode="children"),
+            dict(item, path="included/" + A4, charged=False)])
+        part, = parts.calculate(self.db, "nodo", fields, sheet=sheet)
+        self.assertEqual((part["quantity"], part["amount"]), (3, 20.37))
+        self.db.execute("UPDATE price_catalog SET kind='auxiliary' WHERE id=?", (A4,))
+        self.assertEqual(parts.calculate(self.db, "nodo", fields, sheet=sheet), [])
+
     def test_each_id_once_per_cabinet_ignores_purchase_and_client_prices(self):
         standard = dict(id=A4, kind="accessory", perUnit=2, total=8, unit="件", name="A4 资料盒")
         purchased = dict(id="auxiliary-1", kind="auxiliary", perUnit=10)

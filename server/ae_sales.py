@@ -354,6 +354,19 @@ def _sync_roles(result, original, sales, old, current):
                         leaf.pop(key, None)
 
 
+def configured_settings(sheet, items, spec, fixing):
+    """Supply placements for standard devices without resetting the engineer's other seats."""
+    roles = _roles(sheet)
+    missing = {role: row for role, row in roles.items()
+               if not _installed(role, (fixing or {}).get("structure", {}))}
+    if not missing:
+        return fixing
+    defaults = settings(list(missing.values()), items, spec, ae_fixings.trial_settings(), None)
+    result = deepcopy(fixing or ae_fixings.trial_settings())
+    _sync_roles(result, {}, defaults, {}, missing)
+    return result
+
+
 def _base_center(spec, outfit, side):
     width, depth, *_ = ae_outfit.shape("base", spec["width"], spec["depth"], outfit["height"])
     span = width if side in ("front", "back") else outfit.get("baseDepth", {}).get("depth", depth)

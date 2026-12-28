@@ -11,7 +11,7 @@ import sales_measure_cache
 
 
 # Bump the relevant version when the corresponding calculation changes.
-VERSIONS = dict(blanks=1, plates=2, parts=4, coating=1, solids=1, labor=1)
+VERSIONS = dict(blanks=1, plates=2, parts=5, coating=1, solids=1, labor=1)
 LIMIT = 8192
 
 
@@ -30,8 +30,9 @@ def _unit_fields(fields):
     if data.get("salesAssembly"):
         assembly = dict(data["salesAssembly"])
         assembly.pop("confirmedAt", None)
-        assembly["standard"] = [{k: v for k, v in part.items() if k != "total"}
-                                for part in assembly.get("standard", ())]
+        for key in ("standard", "processes"):
+            if key in assembly:
+                assembly[key] = [{k: v for k, v in part.items() if k != "total"} for part in assembly[key]]
         if assembly.get("doorLock"):
             lock = dict(assembly["doorLock"])
             lock.pop("deltaCents", None)

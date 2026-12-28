@@ -21,6 +21,7 @@ export type ConfigBook = {
   targets: { code: string; name: string; parent: string }[];
   target: string; items: ConfigItem[]; editable: boolean; nodes: ConfigNode[];
   revision: number; published: number; sample: boolean;
+  source?: string; live?: number;
   history: { revision: number; actor: string; created: string; published: boolean }[];
 };
 export type ConfigResult = {

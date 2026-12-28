@@ -4,10 +4,11 @@ export type Pricing = "fixed" | "metre" | "spec";
 export type Condition = { field: string; op: string; value: string | number; max?: number };
 export type Quantity = { type: "fixed" | "door" | "follow" | "length"; value: number; axis?: string; source?: string; offset?: number };
 export type StandardRule = {
+  tree?: string;
   target: string; mode: "standard" | "conditional" | "optional"; groups: Condition[][];
   variant: string; group: string; exclusive: boolean; qty: Quantity;
 };
-export type Standard = { revision: number; rules: StandardRule[] };
+export type Standard = { revision: number; rules: StandardRule[]; trees?: Record<string,string> };
 export const modes = { standard: "标配", conditional: "条件标配", optional: "选配" };
 export const rateModes = { fixed: "固定单价", metre: "按长度", spec: "按规格" };
 export const dimensions: Record<string,string> = {
@@ -41,10 +42,11 @@ export function rulesIn(item: PriceRecord, info: MaterialCatalog, scope: string)
 export function configuration(item: PriceRecord, info: MaterialCatalog, scope: string) {
   const rules = rulesIn(item, info, scope);
   if (item.selectable === false) return ["仅参考"];
-  if (!rules.length) return ["选配", "待设置"];
+  if (!rules.length) return item.standard?.trees ? ["待设置"] : ["选配", "待设置"];
   return [...new Set(rules.map(r => modes[r.mode]))];
 }
 export function describeRule(rule: StandardRule, items: Pick<PriceRecord, "id" | "name">[]) {
+  if(rule.tree) return rule.tree;
   const part = (id?: string | number) => items.find(i => i.id === id)?.name || "关联物料";
   const q = rule.qty;
   const when = rule.groups.map(group => group.map(c => {

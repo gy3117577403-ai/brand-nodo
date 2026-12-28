@@ -65,16 +65,22 @@ def manual_roots(sheet):
             yield dict(row, perUnit=qty) if row.get("railLinked") else row
 
 
+def included(sheet, row):
+    # A configured follower can appear only after selecting its parent, so it may
+    # be absent from the empty baseline. Keep it in the handoff, never in both lists.
+    return row["standard"] or ("configuration" in sheet and row["id"] not in sheet["configuration"]["options"])
+
+
 def standard(sheet):
     return [{k: r[k] for k in ("id", "code", "name", "specification", "unit", "perUnit")}
-            for r in roots(sheet) if r["standard"]]
+            for r in roots(sheet) if included(sheet, r)]
 
 
 def picks(sheet):
     # Only the independent, non-standard top level is passed to existing manual CAD selection.
     result = {"accessory": [], "auxiliary": []}
     for r in manual_roots(sheet):
-        if not r["standard"]:
+        if not included(sheet, r):
             result[r["kind"]].append(dict(
                 **{k: r[k] for k in ("id", "code", "name", "specification", "unit", "measure", "perUnit")},
                 version=r.get("modelVersion"), price=r.get("price"), revision=r.get("priceVersion"),
@@ -103,6 +109,8 @@ def for_technical(sheet):
     safe = bom.visible({k: sheet[k] for k in ("spec", "units", "revision", "cabinet", "rows", "warnings",
                                               "dormant", "changes", "comparison", "linkage", "lockPlan", "hingePlan", "structurePlan", "fixingPlan", "mountPolicy", "lampStrip", *CAD_RULES,
                                               "innerPostRule", "innerSpaceRule", "baseWindowRule", "outfitFastenerRule", "liftingRule", "wallRule", "railRule", "stayRule", "liftRule", "foamRule") if k in sheet}, False)
+    if configuration := sheet.get("configuration"):
+        safe["configuration"] = bom.visible(configuration, False)
     # The catalogue keeps the source drawing size. The engineering bill uses
     # the actual folded envelope and the faces of the current revision.
     outfit = safe.get("fixingPlan", {}).get("outfit", {}).get("parts", [])
@@ -200,6 +208,7 @@ def compute(db, company, qid, line, fields, plan):
     data = dict(spec=spec, units=units, title=line["name"][:80])
     def build(steps):
         return bom.compose(db, company, actor, line["key"], revision, dict(data, steps=steps), base, prices_visible(db),
+                           sheet_stock=fields.get("sheetStock"),
                            sales_trial=not prior or prior.get("hingePlan", {}).get("version") == 2, sales_assembly=True)
     commands = plan.get("steps", [])
     need(isinstance(commands, list), "请核对物料调整。")
@@ -266,7 +275,10 @@ def preview(db, company, qid, line, fields, data):
             _, lift, _, _ = ae_sales.prepare_hardware(db, company, inventory, spec)
             ae_sales.selection(inventory, db, company, spec, book, lift)
         chosen = {r["id"] for r in result["sheet"]["rows"]}
+        allowed = result["sheet"].get("configuration", {}).get("options")
         for item in inventory.values():
+            if allowed is not None and item["id"] not in chosen and allowed.get(item["id"]) is None:
+                continue
             if rules.unapproved_lock(item) or (item.get("aePick") is False and item["id"] not in chosen):
                 continue
             if rules.available(item, fields["model"], info):
@@ -275,6 +287,8 @@ def preview(db, company, qid, line, fields, data):
                 if book:
                     record.update(modelCode=item.get("modelCode"), version=item.get("version"),
                                   aePick=item["aePick"], assemblyCount=item.get("assemblyCount"))
+                if allowed is not None and item["id"] in allowed:
+                    record["assemblyCount"] = allowed[item["id"]]
                 if show:
                     record["price"] = item["price"]
                 options.append(record)
@@ -417,8 +431,13 @@ def engineering_revision(db, company, key, fields, original, parts, actor, now, 
                                    structure=prior["structurePlan"]["config"])
     revision = prior["revision"] if prior else 0
     data = dict(spec=spec, units=units, title=prior["title"] if prior else spec["model"] + " 工程物料")
+    frozen = None
+    if prior and not options and all(prior["spec"].get(k) == v for k, v in spec.items()):
+        version = prior.get("configuration", {})
+        frozen = {k: version[k] for k in ("target", "revision") if k in version}
     def evaluate(steps):
         return bom.compose(db, company, actor, key, revision, dict(data, steps=steps), prior, False,
+                           configuration_revision=frozen,
                            project_parts=parts, lock_rules=lock_rules, hinge_settings=hinge_settings, lifting_trial=not original, sales_assembly=bool(original),
                            fixing_settings=fixing_settings, sheet_stock=fields.get("sheetStock"),
                            mount_policy=(original.get("materialBom") or {}).get("mountPolicy", {}) if mount_policy is None else mount_policy)

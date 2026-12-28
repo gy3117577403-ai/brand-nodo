@@ -2307,8 +2307,7 @@ def selection_fields(db, qid, line, data, confirm=False, *, bind=True, copying=F
             cabinet = db.execute("SELECT fields FROM lines WHERE quote_id=? AND id=?", (qid, source)).fetchone()
             need(cabinet, "找不到独立附件的原柜体，请重新匹配。", 409)
             assembly = sales_assembly.Assembly(db, COMPANY, json.loads(cabinet["fields"]))
-            for part in sales_assembly.parts(fields["catalogParts"]):
-                assembly.require_sale(part)
+            sales_assembly.recheck_independent(assembly, sales_assembly.parts(fields["catalogParts"]))
         return fields
     if line["fields"].get("materialBom") and quote_bom.ae(fields):
         fields["catalogParts"] = line["fields"].get("catalogParts", {})

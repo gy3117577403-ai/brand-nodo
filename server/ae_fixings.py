@@ -295,6 +295,9 @@ def plan(sheet, manual=(), override=None, stock=None):
                 q.get("stopR1") for q in core.get("controls", {}).get("leaves", ())):
             default = dict(default, hand="right" if spec.get("hinge") == "left" else "left")
         selected = config.get("innerDoor", default)
+        if "configuration" in sheet:
+            foam = any(p["inner"] for p in sheet["configuration"]["processes"])
+            selected = dict(selected, equipment=dict(selected.get("equipment", {}), foam=foam))
         with_lift = (spec["model"] == "AE-101" and rule and rule.get("followOuter")
                      and any(q["lift"] and q.get("liftR1") for q in core.get("controls", {}).get("leaves", ())))
         if with_lift:

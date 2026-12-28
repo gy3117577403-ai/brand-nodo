@@ -99,9 +99,12 @@ def delta(before, after):
         return amount(decimal(after) - decimal(before))
 
 
-def compatible(item, spec, info):
+def compatible(item, spec, info, *, configured=False):
     if not item or not standards.available(item, spec["model"], info):
         return False
+    if configured:
+        # The active tree already filters item variants for this cabinet.
+        return True
     rules = standards.rules_for(item, spec["model"], info)
     return not rules or any(not r["variant"] or r["variant"] == spec["material"] for r in rules)
 
@@ -206,7 +209,9 @@ def apply(edits, cmd, current, spec, info, items, prices):
                 change.update(alsoRemove=key, label=label)
     elif action in ("add", "replace", "quantity"):
         target = string(cmd.get("target"), 120) if action == "replace" else key
-        need(compatible(items.get(target), spec, info), "所选物料不适用当前柜型或材质。")
+        configuration = current.get("configuration")
+        need(compatible(items.get(target), spec, info, configured=configuration is not None),
+             "所选物料不适用当前柜型或材质。")
         if action != "quantity":
             need(not any(r["id"] == target and r["depth"] == 0 for r in current["rows"]),
                  "该物料已在清单中，请直接修改用量。")
@@ -232,7 +237,7 @@ def apply(edits, cmd, current, spec, info, items, prices):
                 change["label"] = items.get(origin, item)["name"] + " → " + to["name"]
         if action != "add" or cmd.get("qty") is not None:
             change.update(qty=count(cmd.get("qty"), to), unit=to["unit"])
-        elif panels := ae_crossbars.panel_count(to, spec):
+        elif not configuration and (panels := ae_crossbars.panel_count(to, spec)):
             change.update(qty=panels, unit=to["unit"])
     slot = slot or "part:" + change["id"]
     need(slot not in edits, "该物料或配置组已有调整，请先恢复。", 409)
@@ -240,7 +245,7 @@ def apply(edits, cmd, current, spec, info, items, prices):
     return label
 
 
-def exceptions(edits, spec, items, info, warnings):
+def exceptions(edits, spec, items, info, warnings, *, configured=False):
     selected, quantities, disabled, removed, linked, definitions = [], {}, {}, set(), {}, {}
     for slot, e in edits.items():
         key, action = e["id"], e["type"]
@@ -257,7 +262,7 @@ def exceptions(edits, spec, items, info, warnings):
             disabled[e["group"]] = e.get("target")
         target = e.get("target", key)
         if action in ("add", "replace", "quantity"):
-            if not compatible(items.get(target), spec, info) or e.get("unit", items[target]["unit"]) != items[target]["unit"]:
+            if not compatible(items.get(target), spec, info, configured=configured) or e.get("unit", items[target]["unit"]) != items[target]["unit"]:
                 warnings.append(e["label"] + " 不适用当前柜型、材质或单位，请恢复该调整或改回原参数。")
                 continue
             if action != "quantity" or e.get("fixedLock"):
@@ -268,11 +273,18 @@ def exceptions(edits, spec, items, info, warnings):
     return selected, dict(quantities=quantities, disabled=disabled, removed=removed), linked, definitions
 
 
-def calculate(info, items, spec, units, edits, base=None, *, rail_light=None):
+def calculate(info, items, spec, units, edits, base=None, *, rail_light=None, configuration=None, mounted=None):
     warnings = []
-    selected, exceptions_, links, assemblies = exceptions(edits, spec, items, info, warnings)
+    selected, exceptions_, links, assemblies = exceptions(edits, spec, items, info, warnings,
+                                                         configured=configuration is not None)
+    if mounted:
+        for key, quantity in mounted.items():
+            if key not in selected:
+                selected.append(key)
+                exceptions_["quantities"][key] = quantity
     exceptions_["assemblies"] = assemblies
-    view = standards.resolve(info, items, dict(spec, selected=selected), True, changes=exceptions_)
+    view = standards.resolve(info, items, dict(spec, selected=selected), True,
+                             changes=exceptions_, configuration=configuration)
     warnings.extend(view["warnings"])
     roots = {r["id"]: r for r in view["items"]}
     baseline = set(roots) if base is None else {r["id"] for r in base["rows"] if not r["depth"]}
@@ -297,6 +309,10 @@ def calculate(info, items, spec, units, edits, base=None, *, rail_light=None):
                    group=top.get("group", ""), exclusive=top.get("exclusive", False),
                    edit=links.get(key) if not path else None, charged=charged,
                    rule=top.get("rule"), lockFollower=top.get("lockFollower", False))
+        if configuration is not None and not path:
+            row["ruleVersion"] = configuration["revision"]
+            if item.get("assemblyRole"):
+                row["assemblyRole"] = item["assemblyRole"]
         if top.get("railLinked"):
             row["railLinked"] = top["railLinked"]
         if top.get("companions"):
@@ -339,6 +355,8 @@ def calculate(info, items, spec, units, edits, base=None, *, rail_light=None):
                 continue
             if k in roots:
                 warnings.append(items[k]["name"] + " 同时列在柜体和总成下，请移除重复项。")
+                if configuration is not None:
+                    continue
             child_cost, child_ok = visit(k, path + [key], per * decimal(child["qty"]), child["qty"],
                                          "子件", standard, charged and summed)
             if summed:
@@ -359,7 +377,7 @@ def calculate(info, items, spec, units, edits, base=None, *, rail_light=None):
         standard = key in baseline or edit.get("type") == "replace"
         source = {"replace": "替换", "add": "选配", "quantity": "改量"}.get(edit.get("type"))
         if not source:
-            source = "关联" if root["lockFollower"] or root.get("companions") or not standard else (
+            source = "关联" if root.get("lockFollower") or root.get("innerFollower") or root.get("companions") or not standard else (
                 "条件标配" if (root["rule"] or {}).get("mode") == "conditional" else "标配")
         cost, _ = visit(key, [], decimal(root["perUnit"]), 1, source, standard, True)
         known += decimal(amount(cost * units))
@@ -370,8 +388,24 @@ def calculate(info, items, spec, units, edits, base=None, *, rail_light=None):
     dormant.extend("sub:" + key for key in assemblies.keys() - used)
     dormant.extend(k for k, e in edits.items() if e["type"] == "linkage" and e["id"] != spec["model"])
     reference = any(r["charged"] and r["mode"] != "children" and r["price"] and "参考" in r["basis"] for r in rows)
+    metadata = {}
+    if configuration is not None:
+        # A door seal is a measured process, not a free-standing CAD part. Keep the
+        # full precision of its path and charge it once, separately from physical rows.
+        details = dict(view["configuration"])
+        processes = []
+        for process in details.get("processes", ()):
+            per_unit = process.get("perUnit")
+            total = float(decimal(per_unit)*units) if per_unit is not None else None
+            process = dict(process, quantity=total, total=total)
+            if total is None or decimal(process.get("price") or 0) <= 0:
+                missing.add(("process", process["id"]))
+            else:
+                known += decimal(amount(decimal(per_unit)*decimal(process["price"])*units))
+            processes.append(process)
+        metadata["configuration"] = dict(details, processes=processes)
     total = None if missing or warnings else amount(known)
-    return dict(rows=rows, warnings=list(dict.fromkeys(warnings)), dormant=sorted(dormant), reference=reference,
+    return dict(**metadata, rows=rows, warnings=list(dict.fromkeys(warnings)), dormant=sorted(dormant), reference=reference,
                 missing=len(missing), known=None if warnings else amount(known), total=total,
                 cost=None if total is None else amount(known / units))
 
@@ -441,7 +475,7 @@ def reset_panel_selection(edits,cmd,spec,items):
     edits[key]=dict(link,settings=dict(settings,fixing=dict(fixing,structure=dict(core,panels=new))))
 
 
-def select_door_lock(edits, lock, base, spec, info, items, prices):
+def select_door_lock(edits, lock, base, spec, info, items, prices, *, configuration=None):
     """Replace the exclusive lock group in one edit. Recalculate its dependent rods normally."""
     def model(item):
         if item.get("code") in material_catalog.fittings.TRIAL_LOCKS:
@@ -455,7 +489,7 @@ def select_door_lock(edits, lock, base, spec, info, items, prices):
     kind=lock["kind"]
     if kind=="stock":
         return
-    current=calculate(info,items,spec,1,edits,base) if edits else base
+    current=calculate(info,items,spec,1,edits,base,configuration=configuration) if edits else base
     fitted=[r for r in current["rows"] if not r["depth"] and model(r)]
     need(len(fitted)<=1,"清单有多种门锁，请先核对用量。")
     old=fitted[0]["id"] if fitted else ""
@@ -463,7 +497,7 @@ def select_door_lock(edits, lock, base, spec, info, items, prices):
         if old:
             apply(edits,dict(type="group" if fitted[0]["group"] else "remove",id=old),current,spec,info,items,prices)
         return
-    targets=[k for k,item in items.items() if model(item)==kind and compatible(item,spec,info)
+    targets=[k for k,item in items.items() if model(item)==kind and compatible(item,spec,info,configured=configuration is not None)
              and item["modelCode"].endswith("-STAINLESS")==(spec["material"]=="stainless")]
     need(len(targets)==1,"请先核对该材质的 "+kind+" 价档和模型。")
     key=targets[0]
@@ -492,6 +526,23 @@ def resize_panels(edits, items, previous, spec):
                 edits[slot] = dict(edit, qty=panels)
 
 
+def ordered_additions(commands, sheet):
+    """A quote may submit a child before its owner. Keep interactive edit order intact."""
+    parents = sheet.get("configuration", {}).get("parentItemIds")
+    if not parents or len(commands) < 2 or not all(
+            isinstance(c, dict) and c.get("type") == "add" and isinstance(c.get("id"), str)
+            and "spec" not in c and "units" not in c for c in commands):
+        return commands
+    pending, ordered = list(commands), []
+    while pending:
+        ids = {c["id"] for c in pending}
+        ready = [c for c in pending if parents.get(c["id"]) not in ids]
+        need(ready, "选配件存在循环关联，请核对标准配置库。")
+        ordered.extend(ready)
+        pending = [c for c in pending if parents.get(c["id"]) in ids]
+    return ordered
+
+
 def compose(db, company, actor, key, revision, data, prior, prices, **options):
     """Build a new version without committing it. A quote supplies its own verified prior."""
     args = db, company, actor, key, revision, data, prior, prices
@@ -505,7 +556,8 @@ def compose(db, company, actor, key, revision, data, prior, prices, **options):
 
 def _compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
              sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False,
-             lifting_trial=False, lamp_strip=False, sales_assembly=False, assembly_book=None, sales_lock=None):
+             lifting_trial=False, lamp_strip=False, sales_assembly=False, assembly_book=None, sales_lock=None,
+             configuration_revision=None):
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
     info = material_catalog.catalog(db, company)
@@ -563,17 +615,45 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
         mount_editions.pin_models(db, company, items, spec, mount_policy, project_parts)
         import mount_profiles
         mount_profiles.install(db, company, items, mount_policy, mount_trial, spec)
+    import standard_library
+    # Use the same configuration snapshot for stock, edits and final cost. A replayed
+    # edit may have a different cabinet specification. Never accept a revision or
+    # trial authorisation from the client payload.
+    trial_ids = {trial_item} if trial_item else set()
+    if ensure_trial_parts:
+        trial_ids.update(c.get("target") or c.get("id") for c in commands
+                         if c.get("type") in ("add", "replace"))
+    bindings = {}
+
+    def binding(at):
+        identity = tuple(sorted(at.items()))
+        if identity not in bindings:
+            actual = at
+            if at["material"] == "steel" and ((sheet_stock or {}).get("body") or {}).get("category") == "galvanized":
+                actual = dict(at, configurationMaterial="galvanized")
+            active = standard_library.active(db, company, info, items, actual, revision=configuration_revision, book=book)
+            if active is not None and trial_ids:
+                active = dict(active, trialIds=trial_ids)
+            bindings[identity] = active
+        return bindings[identity]
+
+    def build(at, count_, actions, baseline=None, **kwargs):
+        return calculate(info, items, at, count_, actions, baseline, configuration=binding(at), **kwargs)
+
     title = string(data.get("title"), 80) or (spec["model"] + " 物料清单")
     edits = dict(prior["edits"]) if prior else {}
     events = []
     latest = last_units = None
     last_spec = prior["spec"] if prior else None
-    if sales_lock is not None:
+    if sales_lock is not None or commands and binding(spec) is not None and all(
+            isinstance(c, dict) and c.get("type") == "add" and "spec" not in c for c in commands):
         # Select the exclusive group before any sales additions. The normal BOM
         # calculation then owns the lock count, dependent rods and geometry.
-        base = calculate(info, items, spec, units, {})
-        select_door_lock(edits, sales_lock, base, spec, info, items, prices)
-        latest = calculate(info, items, spec, units, edits, base)
+        base = build(spec, units, {})
+        if sales_lock is not None:
+            select_door_lock(edits, sales_lock, base, spec, info, items, prices, configuration=binding(spec))
+        latest = build(spec, units, edits, base) if edits else base
+        commands = ordered_additions(commands, latest)
         last_spec, last_units = spec, units
     for cmd in commands:
         need(isinstance(cmd, dict), "请核对物料调整。")
@@ -581,10 +661,10 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
         at_units = cmd.get("units", units)
         need(type(at_units) is int and 1 <= at_units <= 10000, "请核对操作时的台数。")
         if not latest or at != last_spec or at_units != last_units:
-            if not project_parts:
+            if not project_parts and binding(at) is None:
                 resize_panels(edits, items, last_spec, at)
-            base = calculate(info, items, at, at_units, {})
-            latest = calculate(info, items, at, at_units, edits, base) if edits else base
+            base = build(at, at_units, {})
+            latest = build(at, at_units, edits, base) if edits else base
         before = latest
         last_spec, last_units = at, at_units
         if ensure_trial_parts and cmd.get("type")=="add" and any(
@@ -597,8 +677,8 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
         if cmd["type"]=="linkage" and cmd.get("panelLock") is True:
             core=edits[ae_linkage.slot(at["model"])]["settings"].get("fixing",{}).get("structure",{})
             need("panels" in core,"缺少门板设置。")
-            select_door_lock(edits,core["panels"]["lock"],base,at,info,items,prices)
-        latest = calculate(info, items, at, at_units, edits, base)
+            select_door_lock(edits,core["panels"]["lock"],base,at,info,items,prices,configuration=binding(at))
+        latest = build(at, at_units, edits, base)
         if at["model"] in standards.AE["doors"] and cmd["type"] in ("replace","remove","quantity","group","restore"):
             ae_fastening.prune(edits, ae_linkage.slot(at["model"]), latest["rows"])
         reason = string(cmd.get("reason"), 180) or LABELS[cmd["type"]]
@@ -611,10 +691,24 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
         events.append(dict(type=cmd["type"], label=label, reason=reason, spec=at, units=at_units, performed=performed,
                            difference=delta(before["cost"], latest["cost"]), changes=changes(before, latest)))
     if not latest or last_spec != spec or last_units != units:
-        if not project_parts:
+        if not project_parts and binding(spec) is None:
             resize_panels(edits, items, last_spec, spec)
-        base = calculate(info, items, spec, units, {})
-        latest = calculate(info, items, spec, units, edits, base) if edits else base
+        base = build(spec, units, {})
+        latest = build(spec, units, edits, base) if edits else base
+    mounted = {}
+    configured = latest.get("configuration")
+    independent = (configured and spec["model"] in standards.AE["doors"] and not sales_assembly
+                   and not trial_ids and key != "mount-review")
+    if independent:
+        import ae_sales
+        # The technical cabinet editor stores strips and door controls as positions,
+        # not extra loose parts. Bring those choices through the very same BOM once.
+        options = {k: dict(items[k], assemblyCount=n) for k, n in configured["options"].items()
+                   if k in items and items[k].get("assemblyRole")}
+        mounted = ae_sales.engineering_roles(latest, fixing_settings, options)
+        if mounted.keys() - {r["id"] for r in latest["rows"] if not r["depth"]}:
+            latest = build(spec, units, edits, base, mounted=mounted)
+        fixing_settings = ae_sales.configured_settings(latest, items, spec, fixing_settings)
     if book and sales_trial:
         prior_fixing = (edits.get(ae_linkage.slot(spec["model"])) or {}).get("settings", {}).get("fixing")
         fixing_settings = ae_sales.settings(latest["rows"], items, spec, ae_fixings.trial_settings(prior_fixing), windows)
@@ -627,7 +721,7 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
         if not lamp_strip and light.get("enabled") and light.get("mount")=="rail":
             from mount_stud_rule import rail_registered
             if rail_registered(db,company):
-                latest = calculate(info,items,spec,units,edits,base,rail_light=ae_fixings.options(config))
+                latest = build(spec, units, edits, base, rail_light=ae_fixings.options(config), mounted=mounted)
     comparison = changes(prior, latest) if prior else []
     entry = info["cabinetIndex"][spec["model"]]
     cabinet = entry["name"]
@@ -671,7 +765,7 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
             from mount_stud_rule import hinge_joint_registered
             result["hingePlan"] = ae_hinges.plan(result, hinge_settings, hinge_joint_registered(db, company))
         layout = ae_fixings.attach(result, fixing_settings, structure=modeled or "structure" in configured, stock=sheet_stock)
-        if book:
+        if book or independent:
             ae_sales.bind(result, items)
         if "structurePlan" in result:
             result["warnings"].extend(x for x in result["structurePlan"]["issues"] if x not in result["warnings"])

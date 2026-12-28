@@ -61,6 +61,8 @@ export type Specs = Record<SpecKey, string> & {
   catalogParts?: QuoteParts;
   salesAssembly?: {
     scope: string; standard: AssemblyRow[]; source: string; confirmedAt: string;
+    configuration?: AssemblyConfiguration;
+    processes?: AssemblyProcess[];
     doorLock?: Pick<AssemblyDoorLock, "value" | "current" | "deltaCents">;
   };
   materialBom?: import("./bom-data").Sheet;
@@ -220,8 +222,12 @@ export const previewLineBom = <T>(quote:string,line:string,data:unknown)=>
   request<T>("/quotes/"+quote+"/lines/"+line+"/bom-preview","POST",data);
 export type AssemblyRow = Pick<PricePart, "id" | "code" | "name" | "unit" | "perUnit"> & {
   total: number; kind: ModelKind; linked: boolean;
-  specification?: string;
+  specification?: string; parentItemId?: string;
   modelVersion?: number; ruleVersion?: number; priceVersion?: number;
+};
+type AssemblyConfiguration = { target: string; revision: number };
+export type AssemblyProcess = Pick<AssemblyRow, "id" | "name" | "code" | "unit" | "parentItemId"> & {
+  perUnit: number | null; total: number | null; inner?: boolean;
 };
 export type AssemblyItem = Omit<PricePart, "note"> & Partial<Pick<PriceRecord,
   "meshUrl" | "imageUrl" | "image2x" | "previewKind" | "modelCode" | "customModel">> & {
@@ -232,6 +238,8 @@ export type AssemblyPreview = {
   message: string;
   doorLock?: AssemblyDoorLock;
   standard: AssemblyRow[];
+  configuration?: AssemblyConfiguration;
+  processes?: AssemblyProcess[];
   options: AssemblyItem[];
   independent?: string[];
   invalid: { id: string; reason: string }[];

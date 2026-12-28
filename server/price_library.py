@@ -416,6 +416,9 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
             # inventory pricing or attach rule suggestions to a quote picker.
             inventory = standards.inventory(db, company)
             relations = standards.catalog_relations(info, inventory)
+            if not assembly:
+                from standard_library import catalog_rules
+                catalog_rules(db, company, info, inventory, relations)
             for item in rows:
                 if item["id"] in inventory:
                     item["standard"] = inventory[item["id"]]["standard"]

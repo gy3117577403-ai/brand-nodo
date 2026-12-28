@@ -68,7 +68,8 @@ export function Rule({row,manager:m,manage}:RowProps){
   const {p,configs,details,config}=row;
   if(row.group?.paired)return <span className="pc-pair-label">按分件</span>;
   const active=manage&&!m.batch&&p.selectable!==false;
-  const summary=p.selectable===false?"仅作模型参考，不参与选料":config==="待设置"?"未设置专用规则，按选配处理":"";
+  const summary=p.selectable===false?"仅作模型参考，不参与选料":config==="待设置"?
+    (p.standard?.trees?"未加入标准配置库":"未设置专用规则，按选配处理"):"";
   return <Tooltip side="left" content={<span className="pc-tip">
     <strong>{row.name} · {config}</strong>{summary}
     {details.map((text,i)=><span key={i}>{text}</span>)}

@@ -77,14 +77,30 @@ def _current_groups(db, company, raw, saved):
 
 def rows_for_display(sheet, selected):
     result = []
+    parents = sheet.get("configuration", {}).get("parentItemIds", {})
     for row in sheet["rows"]:
         if row["id"] in selected and not row["depth"]:
             continue
         identity = {k: row.get(k) for k in ("id", "code", "name", "kind", "unit", "specification", "perUnit",
                                             "modelVersion", "ruleVersion", "priceVersion")}
+        if parent := parents.get(row["id"]):
+            identity["parentItemId"] = parent
         result.append(dict(identity, total=row["quantity"],
                            linked=bool(row["depth"] or row["source"] == "关联" or row.get("railLinked"))))
     return result
+
+
+def configuration_snapshot(sheet):
+    """Carry the resolved installation only. Process usage is not an additional sale."""
+    configuration = sheet.get("configuration")
+    if not configuration:
+        return {}
+    processes = []
+    for row in configuration.get("processes", ()):
+        item = {k: row[k] for k in ("id", "name", "code", "unit", "perUnit", "inner", "parentItemId") if k in row}
+        item["total"] = round(row["perUnit"] * sheet["units"], 6) if row.get("perUnit") is not None else None
+        processes.append(item)
+    return dict(configuration={k: configuration[k] for k in ("target", "revision")}, processes=processes)
 
 
 def lock_groups(sheet):
@@ -101,9 +117,11 @@ def door_lock_groups(db, company, fields):
 class Assembly:
     """One request, one database snapshot, no persisted technical document."""
 
-    def __init__(self, db, company, fields):
+    def __init__(self, db, company, fields, *, frozen=None):
         self.db, self.company = db, company
         self.fields = fields
+        # This is supplied only by callers rechecking a stored confirmation, never from posted fields.
+        self.configuration_revision = frozen.get("configuration", {}) if frozen is not None else None
         self.door_lock = sales_door_lock.choice(fields)
         dims, self.units = dimensions(fields)
         info = material_catalog.catalog(db, company)
@@ -114,9 +132,10 @@ class Assembly:
             self.material_choice = "柜体选用" + sales_mount.cabinet_label(fields)
         elif fields.get("mountMaterial"):
             self.material_choice = "安装板选用" + sales_mount.label(fields)
-        self.sheet_stock = fields.get("sheetStock") if "mountMaterial" in fields else None
+        self.sheet_stock = fields.get("sheetStock") if "mountMaterial" in fields or "cabinetMaterial" in fields else None
         self.book = ae_sales.catalogue(db, company)
         self.base = self.compose([])
+        self.configuration = self.base.get("configuration")
         self.standard = {r["id"]: r for r in self.base["rows"]}
         self.options = {}
         self.following = set()
@@ -132,12 +151,18 @@ class Assembly:
             included.add(material_fittings.AE_PROFILE["mountPlateRule"]["code"])
         # An installed engineering approval policy can veto even a geometrically matched model.
         unapproved_lock = getattr(material_standards, "unapproved_lock", None)
+        configured = self.configuration is not None
+        allowed = set(self.configuration["optionIds"]) if configured else set()
         for key, item in items.items():
             if (not item.get("selectable") or not item.get("aePick") or item["code"] in included
                     or sales_door_lock.is_lock_part(item)
                     or (item.get("fitting") or {}).get("trialLock")
                     or (unapproved_lock and unapproved_lock(item))
-                    or not material_bom.compatible(item, self.spec, info)):
+                    or configured and key not in allowed
+                    or not material_bom.compatible(item, self.spec, info, configured=configured)):
+                continue
+            if configured:
+                self.options[key] = item
                 continue
             rules = material_standards.rules_for(item, self.spec["model"], info)
             if rules and all(r["qty"]["type"] == "follow" for r in rules):
@@ -169,7 +194,10 @@ class Assembly:
         sheet = material_bom.compose(self.db, self.company, "sales", "preview", 0, data, None, False,
                                      sales_trial=not engineering, sales_assembly=True, assembly_book=self.book,
                                      sheet_stock=self.sheet_stock, sales_lock=sales_door_lock.setting(value),
+                                     configuration_revision=self.configuration_revision,
                                      **engineering)
+        if value != "stock" and "configuration" in sheet:
+            need(sheet["configuration"]["replaceable"], "当前标准配置不允许换锁，请恢复随规格。", 409)
         sales_door_lock.validate(sheet, value, self.book)
         return sheet
 
@@ -184,7 +212,8 @@ class Assembly:
         """Offer only choices that can actually be assembled with the current add-ons."""
         options = []
         initial = sales_door_lock.installed(sheet["baseline"])
-        available = len(initial) == 1 and sales_door_lock.approved(initial[0], self.spec, self.book)
+        available = (len(initial) == 1 and sales_door_lock.approved(initial[0], self.spec, self.book)
+                     and sheet.get("configuration", {}).get("replaceable", True))
         for value, label in sales_door_lock.LABELS.items():
             if value == "MS813" and self.spec["model"] != "AE-101":
                 continue
@@ -211,6 +240,10 @@ class Assembly:
 
     def snapshot(self, sheet, selected, at, *, previous_lock=None):
         source = self.scope + " · " + material_standards.AE["version"]
+        snapshot = configuration_snapshot(sheet)
+        if config := snapshot.get("configuration"):
+            label = "V" + str(config["revision"]) if config["revision"] else "默认"
+            source = f'{self.scope} · 标准配置库 {config["target"]} {label}'
         revision = self.book["revision"] if self.book else ""
         if revision:
             source += " · 装配目录 " + revision[:10]
@@ -225,12 +258,12 @@ class Assembly:
             else:
                 lock = sales_lock_prices.freeze(self.db, self.company, lock)
         return dict(scope=self.scope, source=source, confirmedAt=at, catalogRevision=revision,
-                    doorLock=lock,
+                    doorLock=lock, **snapshot,
                     standard=rows_for_display(sheet, {p["id"] for p in selected}))
 
     def check(self, selected, *, lock_value=None, **engineering):
         """Test the entire installation, including implicit companions and exclusive groups."""
-        if self.material_choice and (not self.base["rows"] or self.base["warnings"]):
+        if self.material_choice and ((not self.configuration and not self.base["rows"]) or self.base["warnings"]):
             details = " ".join(self.base["warnings"][:2])
             raise Problem(422, f"{self.material_choice}，暂未匹配到完整标配。{details}"
                                "请先点「保存选型」保留草稿，再联系技术核对。")
@@ -249,11 +282,16 @@ class Assembly:
         sheet = self.compose(steps, lock_value=lock_value, **engineering)
         need(not sheet["warnings"], " ".join(sheet["warnings"][:3]))
         roots = {r["id"]: r for r in sheet["rows"] if not r["depth"]}
-        need(all(key in roots and roots[key]["perUnit"] >= row["perUnit"]
-                 for key, row in self.standard.items() if not row["depth"] and
-                 (lock_value is None or not sales_door_lock.is_lock_part(row))), "选配与标配冲突，请重新选择。")
+        if not self.configuration:
+            need(all(key in roots and roots[key]["perUnit"] >= row["perUnit"]
+                     for key, row in self.standard.items() if not row["depth"] and
+                     (lock_value is None or not sales_door_lock.is_lock_part(row))), "选配与标配冲突，请重新选择。")
         for pick in selected:
             row = roots.get(pick["id"])
+            if self.configuration:
+                expected = sheet["configuration"]["options"].get(pick["id"])
+                need(expected is not None and row and row["perUnit"] == expected,
+                     "选配条件或用量不符合标准配置库，请核对上级配件和规格。", 409)
             need(row and not row["standard"] and row.get("modelVersion") == pick["version"]
                  and (pick["perUnit"] is None or row["perUnit"] == pick["perUnit"]),
                  "附件装配数量或版本不匹配，请重新核对。")
@@ -286,24 +324,27 @@ class Assembly:
             check_independent(self, proposed, independent, sheet=sheet)
         return sheet
 
-    def choices(self, selected, independent=()):
+    def choices(self, selected, independent=(), *, sheet=None):
         show = quote_bom.prices_visible(self.db)
         chosen = {p["id"]: p for p in selected}
         separate = {p["id"] for p in independent}
+        available = (sheet or self.base).get("configuration", {}).get("options")
         for key, item in self.options.items():
+            if available is not None and available.get(key) is None:
+                continue
             if key in separate or material_fittings.locate_only(item["code"], item["version"]):
                 continue
             if key not in chosen:
                 try:
-                    sheet = self.check_addition(selected, item, independent)
+                    candidate = self.check_addition(selected, item, independent)
                 except Problem:
                     continue
-                count = next(r["perUnit"] for r in sheet["rows"] if r["id"] == key and not r["depth"])
+                count = next(r["perUnit"] for r in candidate["rows"] if r["id"] == key and not r["depth"])
             else:
                 count = chosen[key]["perUnit"]
             fields = {k: item[k] for k in ("id", "code", "name", "kind", "unit", "measure",
                                             "specification", "revision", "version")}
-            yield dict(fields, perUnit=count, fixed=bool(item.get("assemblyCount") or key in self.following),
+            yield dict(fields, perUnit=count, fixed=bool(self.configuration or item.get("assemblyCount") or key in self.following),
                        standalone=key not in self.following,
                        hasSalesPrice=price_library.sales_price(item) is not None,
                        hasBusinessPrice=item["price"] is not None and item["basis"] == "业务价",
@@ -355,6 +396,14 @@ def independent_pick(db, company, qid, cabinet, raw):
     check_distinct({row["id"] for row in assembly.check(attached)["rows"]}, [*existing, part])
     assembly.check_addition(attached, part, existing)
     return picks
+
+
+def recheck_independent(assembly, independent):
+    """Increasing a loose line must still fit its cabinet and the active option branch."""
+    for part in independent:
+        assembly.require_sale(part)
+    attached = installation_picks(assembly, parts(assembly.fields.get("catalogParts", {})))
+    check_independent(assembly, attached, independent)
 
 
 def guard_independent(db, company, qid, line, fields, picks):
@@ -425,6 +474,8 @@ def verified_selection(assembly, fields):
     prior = fields["salesAssembly"]
     current = assembly.snapshot(sheet, selected, None)
     need(prior["scope"] == current["scope"] and _identity(prior["standard"]) == _identity(current["standard"])
+         and prior.get("configuration") == current.get("configuration")
+         and prior.get("processes", []) == current.get("processes", [])
          and prior.get("doorLock", {}).get("value", "stock") == assembly.door_lock,
          "标配或联动件已变化，请销售重新核对选型后再交接。", 409)
     return sheet
@@ -432,7 +483,7 @@ def verified_selection(assembly, fields):
 
 def handoff(db, company, fields):
     """Only hand off a server-resolved assembly matching the confirmed sale."""
-    assembly = Assembly(db, company, fields)
+    assembly = Assembly(db, company, fields, frozen=fields["salesAssembly"])
     return quote_bom.for_technical(verified_selection(assembly, fields))
 
 
@@ -464,12 +515,13 @@ def engineering_revision(db, company, configuration, previous, prior, loose, *, 
     fields = quote_bom.engineering_fields(configuration, previous)
     sales_model(fields, configuration["model"], configuration["doorHinge"])
     chosen = sales_door_lock.apply_choice(fields, previous, fixing)
-    assembly = Assembly(db, company, fields)
     # Check the old specification *before* applying deliberate changes. A new
     # catalogue rule must not enter an existing handoff via a hole-only edit.
     unchanged = (dimensions(previous) == dimensions(fields) and previous.get("doorLock", "stock") == chosen
                  and (chosen == "stock" or previous.get("cabinetMaterial") == fields.get("cabinetMaterial")))
-    original = verified_selection(assembly if unchanged else Assembly(db, company, previous), previous)
+    original_assembly = Assembly(db, company, previous, frozen=previous["salesAssembly"])
+    original = verified_selection(original_assembly, previous)
+    assembly = original_assembly if unchanged else Assembly(db, company, fields)
     existing = {p["id"]: p for p in quote_bom.selected(previous)}
     requested = {p["id"]: p["perUnit"] for p in loose}
     controlled = ae_sales.engineering_roles(prior, fixing, assembly.options)
@@ -625,8 +677,11 @@ def preview(db, company, fields, raw, prior, *, independent=()):
                 valid.append(pick)
             except Problem as error:
                 invalid.append(dict(id=pick["id"], reason=error.message))
-    options = list(assembly.choices(valid, independent))
-    frozen = prior.get("salesAssembly", {}).get("doorLock", {}) if same_configuration(fields, prior) else {}
+    options = list(assembly.choices(valid, independent, sheet=sheet))
+    snapshot = configuration_snapshot(sheet)
+    previous = prior.get("salesAssembly", {})
+    frozen = (previous.get("doorLock", {}) if same_configuration(fields, prior) and
+              previous.get("configuration") == snapshot.get("configuration") else {})
     return dict(ready=True, message="" if options else "当前配置暂无已适配的选配件",
-                doorLock=assembly.lock_preview(sheet, valid, frozen),
+                doorLock=assembly.lock_preview(sheet, valid, frozen), **snapshot,
                 standard=rows_for_display(sheet, {p["id"] for p in valid}), options=options, invalid=invalid)

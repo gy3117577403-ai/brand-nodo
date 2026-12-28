@@ -1,4 +1,5 @@
 import {selection,exchange} from "./ae-choice";
+import {isLock} from "./assembly-choices";
 import {sizing} from "./structure-layout";
 import {initialCount} from "./fixing-layout";
 import { useState } from "react";
@@ -91,8 +92,9 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
   const assembly=type==="assembly";
   const chosen=items.find(i=>i.id===target);
   const [custom,setCustom]=useState(false);
-  const automatic=chosen && type==="add" && rulesIn(chosen,info,sheet.spec.model)
-    .some(r=>r.mode==="optional" && (!r.variant||r.variant===sheet.spec.material));
+  const configuration=picker?sheet.configuration:undefined;
+  const automatic=chosen && type==="add" && (configuration?!!configuration.options[chosen.id]:
+    rulesIn(chosen,info,sheet.spec.model).some(r=>r.mode==="optional" && (!r.variant||r.variant===sheet.spec.material)));
   const part=chosen||row;
   const family=(p: PriceRecord)=>row?.group&&rulesIn(p,info,sheet.spec.model).some(r=>r.group===row.group)?1:0;
   const roots=new Set(sheet.rows.filter(r=>!r.depth).map(r=>r.id));
@@ -102,7 +104,9 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
   const excluded=(p:PriceRecord)=>companions(p).find(v=>v.mode==="exclude");
   const paired=(p:PriceRecord)=>companions(p).find(v=>v.mode==="optional");
   const conflict=picker&&chosen&&excluded(chosen);
-  const pool=items.filter(p=>candidate(p,sheet.spec,info)&&!roots.has(p.id)&&p.id!==row?.id
+  const pool=items.filter(p=>(configuration?!!configuration.options[p.id]||
+      (configuration.replaceable&&isLock(p.code)&&candidate(p,sheet.spec,info)):candidate(p,sheet.spec,info))
+      &&!roots.has(p.id)&&p.id!==row?.id
       && (!assembly || !parts.some(c=>c.id===p.id)))
     .sort((a,b)=>family(b)-family(a)||Number(!!paired(b))-Number(!!paired(a)));
   const filtered=pool.filter(p=>partText(p).toLowerCase().includes(search.trim().toLowerCase()));
@@ -111,7 +115,7 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
   const alternate=advice?.alternative?pool.find(p=>p.code===advice.alternative):undefined;
   function pick(p:PriceRecord){
     setTarget(p.id); setCustom(false);
-    setQty(p.assemblyCount??initialCount(p.code,sheet.spec.model,sheet.spec.height,p.version,row?.unit===p.unit?row.perUnit:undefined));
+    setQty(configuration?.options[p.id]??p.assemblyCount??initialCount(p.code,sheet.spec.model,sheet.spec.height,p.version,row?.unit===p.unit?row.perUnit:undefined));
   }
   function apply(){
     if(conflict||advice?.state==="blocked")return;
@@ -161,7 +165,7 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
         </div>}
       </>}
       {chosen?.assemblyCount&&<div className="bom-line">按装配规则 · 每台 {chosen.assemblyCount} {chosen.unit}</div>}
-      {automatic&&!chosen?.assemblyCount&&<label className="bom-auto"><input type="checkbox" checked={!custom}
+      {automatic&&!configuration&&!chosen?.assemblyCount&&<label className="bom-auto"><input type="checkbox" checked={!custom}
         onChange={e=>setCustom(!e.target.checked)}/>按选配规则计算用量</label>}
       {!chosen?.assemblyCount&&(type==="quantity"||(picker&&(!automatic||custom)))&&<div className="bom-line">
         <span>{chosen?chosen.name+" · ":""}每台用量</span>

@@ -8,7 +8,7 @@ import { SearchField } from "./arc/search-field/search-field";
 import { Input } from "./arc/input/input";
 import { materialsChanged } from "./material-management";
 import { amount, loadPrices, type PriceRecord, modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
-import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type AssemblyRow, type DoorLockChoice, type Specs } from "./selection-api";
+import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type AssemblyProcess, type AssemblyRow, type DoorLockChoice, type Specs } from "./selection-api";
 import linkage from "./ae-linkage.json" with { type: "json" };
 import { QuoteDoorLock } from "./quote-door-lock";
 import { AccessoryOption, AccessoryPreview, type ModelPreview } from "./quote-accessory-preview";
@@ -101,7 +101,8 @@ const usage = (perUnit: number, quantity: string) => {
   return Number.isInteger(count) && count > 0 ? Math.round(perUnit * count * 1000) / 1000 : "—";
 };
 
-function Amounts({ part, total }: { part: Pick<PricePart, "perUnit" | "unit">; total?: number | string }) {
+function Amounts({ part, total }: { part: Pick<AssemblyProcess, "perUnit" | "unit">; total?: number | string | null }) {
+  if (part.perUnit == null) return <span className="assembly-amounts">待取量</span>;
   return <span className="assembly-amounts">
     <span aria-label={total == null ? "用量" : "每台用量"}>{part.perUnit} {part.unit}</span>
     {total != null && <span aria-label="整单用量">{total} {part.unit}</span>}
@@ -117,14 +118,15 @@ const posts = [post03, post0301];
 const partTitle = (row: AssemblyRow) => [row.code, row.specification].filter(Boolean).join(" · ");
 
 // Presentation only. Matching, saving and costing must retain both original catalogue IDs.
-function assemblyList(rows: AssemblyRow[], selected: PricePart[], invalid: Map<string, string>) {
+function assemblyList(rows: AssemblyRow[], selected: PricePart[], invalid: Map<string, string>,
+  processes: AssemblyProcess[], configured: boolean) {
   const entries = rows.map(row => ({ ...row, title: partTitle(row) }));
   function pair(codes: string[], name: string) {
     const parts = entries.filter(row => codes.includes(row.code));
     const [first, second] = parts;
     if (codes.length !== 2 || parts.length !== 2 || first.code === second.code || first.id === second.id ||
         !Number.isInteger(first.perUnit) || first.perUnit < 1 || first.perUnit !== second.perUnit ||
-        first.total !== second.total || first.unit !== second.unit) return;
+        first.total !== second.total || first.unit !== second.unit || first.parentItemId !== second.parentItemId) return;
     first.name = name;
     first.unit = "套";
     first.linked = false;
@@ -134,11 +136,15 @@ function assemblyList(rows: AssemblyRow[], selected: PricePart[], invalid: Map<s
   pair(rods, "配套锁杆");
   pair(posts, "内门立柱");
 
-  const followers = new Map<string, typeof entries>();
-  const standards = entries.filter(row => {
-    const parent = posts.includes(row.code) ? leaf : row.code === plate ? ring : undefined;
-    if (!parent) return true;
-    const owner = selected.find(item => item.code === parent && !invalid.has(item.id));
+  // A measured seal belongs to the door where it was applied. It is never a pickable price line.
+  const measured = processes.map(row => ({ ...row, linked: false, id: "process:" + row.id,
+    title: [row.inner ? "内门" : "外门", row.code].filter(Boolean).join(" · ") }));
+  const combined = [...entries, ...measured];
+  const followers = new Map<string, typeof combined>();
+  const standards = combined.filter(row => {
+    const legacy = posts.includes(row.code) ? leaf : row.code === plate ? ring : undefined;
+    const owner = selected.find(item => !invalid.has(item.id) &&
+      (configured ? item.id === row.parentItemId : item.code === legacy));
     if (!owner) return true;
     followers.set(owner.id, [...(followers.get(owner.id) ?? []), row]);
     return false;
@@ -302,7 +308,10 @@ export function QuoteAssembly(props: Props) {
   const directory = catalog?.parts;
   const installed = snapshot?.standard ?? (data?.ready ? data.standard : []);
   const invalid = new Map(data?.invalid.map(item => [item.id, item.reason]));
-  const { standards, followers } = assemblyList(installed, selected, invalid);
+  const configuration = snapshot?.configuration ?? data?.configuration;
+  const origin = configuration && `标准配置库 · ${configuration.target} · ${configuration.revision ? "V" + configuration.revision : "默认"}`;
+  const { standards, followers } = assemblyList(installed, selected, invalid,
+    snapshot?.processes ?? data?.processes ?? [], Boolean(configuration));
   const showTotals = multipleUnits(fields.quantity);
   const amountLabels = showTotals && <div className="assembly-row-labels">每台　/　整单</div>;
   const lockRow = standards.find(row => !row.linked && Object.values(confirmedLocks).some(part => part.code === row.code));
@@ -311,7 +320,8 @@ export function QuoteAssembly(props: Props) {
   // Never copy standard rows into the billable selection, even if a catalogue
   // changes while the user is editing an old draft.
   const separate = new Set(data?.independent);
-  const options = data?.ready && directory ? data.options.filter(item => isAssemblyOption(directory.get(item.id)) && !included.has(item.id) && !separate.has(item.id)) : [];
+  const options = data?.ready && directory ? data.options.filter(item =>
+    (configuration || isAssemblyOption(directory.get(item.id))) && !included.has(item.id) && !separate.has(item.id)) : [];
   const independentOptions = options.filter(item => item.standalone !== false && !selected.some(p => p.id === item.id));
   const emptyMessage = message || "当前配置暂无已适配的选配件";
   const emptyCatalog = directory && data?.ready && !options.length && !data.independent?.length;
@@ -397,7 +407,8 @@ export function QuoteAssembly(props: Props) {
       "已移除「" + previous?.name + "」" });
   }
 
-  const lockControl = lock && props.onDoorLock && (data.ready || lock.value !== "stock") && <QuoteDoorLock
+  const lockControl = lock && props.onDoorLock && (data.ready || lock.value !== "stock")
+    && (!configuration || lock.options.length > 1 || lock.value !== "stock") && <QuoteDoorLock
     context={props.context} revision={props.revision} fields={fields} lock={lock} invalid={invalid}
     trigger={lockTrigger} disabled={disabled || checking || Boolean(choice)}
     onApply={(value, result) => {
@@ -412,7 +423,7 @@ export function QuoteAssembly(props: Props) {
   if (!onChange && snapshot && !standards.length && !selected.length && !lockStatus) return null;
   return <section aria-label="附件" className="quote-assembly" aria-busy={loading || undefined}>
     <div className="price-material-heading">
-      <h3>附件</h3>
+      <h3 title={origin}>附件</h3>
       {onChange && <Button ref={entry} size="sm" variant="ghost" type="button" disabled={!canPick}
         title={data?.ready && !options.length ? emptyMessage : undefined}
         onClick={() => { returnTo.current = entry.current; setChoice({}); }}><Plus size={14} aria-hidden />添加附件</Button>}
@@ -427,7 +438,7 @@ export function QuoteAssembly(props: Props) {
       <p role="alert">{error}</p><Button type="button" size="sm" variant="ghost" onClick={retry}>重试匹配</Button>
     </div>}
     {standards.length ? <div className="assembly-standard"><Accordion defaultOpen={lockControl || standards.length <= 4 ? 0 : -1} items={[{
-      title: <span>标配 {standards.length} 项{snapshot && <small>确认时的标配</small>}</span>,
+      title: <span title={origin}>标配 {standards.length} 项{snapshot && <small>确认时的标配</small>}</span>,
       content: <>
         {lockStatus}
         {amountLabels}

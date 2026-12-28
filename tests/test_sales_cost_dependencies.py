@@ -130,6 +130,28 @@ class CostDependencyTests(unittest.TestCase):
         self.update_price("accessory-rate-1")
         self.assertEqual([{"supplies"}, set(), {"supplies"}], self.changed(before))
 
+    def test_publication_only_invalidates_drafts_on_the_affected_cabinet(self):
+        self.b["fields"]["model"] = "AE_DOUBLE"
+        self.c["fields"]["salesAssembly"] = dict(configuration=dict(target="AE-101", revision=0))
+
+        def save(target, revision, published=True, company=COMPANY):
+            self.db.execute("INSERT INTO cabinet_configurations VALUES (?,?,?,?,?,?,?)",
+                            (company, target, revision, "test", wb.now(), published, "[]"))
+
+        initial = self.read()
+        broad = costs.broad_stamp(self.db, COMPANY)
+        save("AE-101", 1, False)
+        save("AE-101", 1, company="other")
+        save("JP", 1)
+        self.assertEqual(initial, self.read())
+        self.assertEqual(broad, costs.broad_stamp(self.db, COMPANY))
+        save("AE-101", 2)
+        self.assertEqual(self.changed(initial), [{"structure"}, set(), set()])
+        self.assertNotEqual(broad, costs.broad_stamp(self.db, COMPANY))
+        single = self.read()
+        save("AE", 3)
+        self.assertEqual(self.changed(single), [set(), {"structure"}, set()])
+
     def test_unrelated_product_and_foreign_price_excluded_from_saved_lines(self):
         before = self.read()
         key = self.db.execute("""SELECT item FROM material_assignments WHERE company=?

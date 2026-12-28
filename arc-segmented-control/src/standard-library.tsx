@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Calculator, ChevronDown, ChevronRight, CircleAlert,
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { StandardNodeEditor } from "./standard-node-editor";
+import { notifyMaterialsChanged } from "./material-events";
 import { loadBook, previewBook, saveBook, type ConfigBook, type ConfigNode, type ConfigResult, type ConfigSpec } from "./standard-api";
 import profile from "./ae-linkage.json" with {type:"json"};
 import "./standard-library.css";
@@ -107,7 +108,7 @@ function Trial({spec, nodes, target, change}:{spec:ConfigSpec; nodes:ConfigNode[
 
 type Panel = "trial"|"history"|"publish"|"delete"|"leave"|"restore"|"check";
 type Guard = { current: ((leave:()=>void)=>void) | null };
-export function StandardLibrary({guard}:{guard:Guard}) {
+export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string;item:string}}) {
   const [book,setBook] = useState<ConfigBook>();
   const [nodes,setNodes] = useState<ConfigNode[]>([]);
   const [focused,setFocused] = useState("");
@@ -150,11 +151,17 @@ export function StandardLibrary({guard}:{guard:Guard}) {
     setBusy("读取配置");setError("");
     try {
       const next=await loadBook(target,controller.signal,revision);
-      if(!controller.signal.aborted) adopt(next,revision!==undefined);
+      if(!controller.signal.aborted) {
+        adopt(next,revision!==undefined);
+        if(!book && start) {
+          const node=next.nodes.find(n=>n.itemId===start.item || n.rules.some(r=>r.itemId===start.item));
+          if(node) reveal(node.id);
+        }
+      }
     } catch(e) {if(!controller.signal.aborted) setError(failure(e));}
     finally {if(!controller.signal.aborted) setBusy("");}
   }
-  useEffect(()=>{void read();return ()=>token.current?.abort();},[]);
+  useEffect(()=>{void read(start?.target);return ()=>token.current?.abort();},[]);
 
   function edit(next:ConfigNode[],active=focused) {
     setNodes(next);setFocused(active);setResult(undefined);setError("");
@@ -195,8 +202,9 @@ export function StandardLibrary({guard}:{guard:Guard}) {
   const subtree = current ? branch(nodes,current.id) : new Set<string>();
   const siblings = nodes.filter(n=>n.parent===current?.parent);
   const index = siblings.findIndex(n=>n===current);
-  const versions = book.sample ? "示例 · 未保存" : revision ? (revision===published ? "已发布 V"+published :
-    "草稿 V"+revision+(published ? " · 已发布 V"+published : "")) : "未配置";
+  const live = book.source && book.source !== target ? "沿用 "+book.source+" V"+book.live :
+    published ? "已发布 V"+published : book.source ? "默认配置" : "未配置";
+  const versions = revision && revision!==published ? "草稿 V"+revision+" · "+live : live;
   const catalog = new Map(items.map(p=>[p.id,p]));
   const matches = (t:ConfigBook["targets"][number]) => [t.name,t.code,t.parent].join(" ").toLowerCase().includes(filter.trim().toLowerCase());
   const groups = targets.filter(t=>!t.parent || !targets.some(p=>p.code===t.parent)).map(t=>{
@@ -241,6 +249,7 @@ export function StandardLibrary({guard}:{guard:Guard}) {
     try {
       const next=await saveBook(target,revision,nodes,spec,publish);
       setBook(next);setNodes(next.nodes);setResult(undefined);show(undefined);
+      if(publish)notifyMaterialsChanged();
     } catch(e){setError(failure(e));}
     finally{setBusy("");}
   }
@@ -306,7 +315,7 @@ export function StandardLibrary({guard}:{guard:Guard}) {
         </fieldset>}
         {busy&&<Loading label={busy}/>}
         {!!error&&<p role="alert" className="std-warn">{error}</p>}
-        {panel==="publish"&&<p>将更新「{label}」的配置库版本。当前销售报价和技术装配仍沿用原配置。</p>}
+        {panel==="publish"&&<p>发布后，销售新选型和技术新装配将使用「{label}」的配置。已确认的报价和历史版本保持不变。</p>}
         {(panel==="trial"||panel==="check"||panel==="publish")&&result&&<>
           {result.errors.length ? <div className="std-warn" role="alert">
             <strong><CircleAlert size={15}/> 发现 {result.errors.length} 项问题，修改后可发布</strong>

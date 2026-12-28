@@ -24,7 +24,7 @@ const option = (kind: LockChoiceKind, label: string, caption: string, count = 1)
 // the standard BOM, not whether a manual replacement is allowed.
 export function lockOptions(sheet: Sheet, records: PriceRecord[]) {
   const {model, material, hinge} = sheet.spec;
-  if (!isAE(model)) return [];
+  if (!isAE(model)||sheet.configuration?.replaceable===false) return [];
   const spec = getSpec({model, dimensions: sheet.spec, doorHinge: hinge});
   function matches(kind: ConfirmedLock) {
     const lock=confirmedLocks[kind];
@@ -32,6 +32,7 @@ export function lockOptions(sheet: Sheet, records: PriceRecord[]) {
     const candidates = records.filter(item => {
       if (item.code !== lock.code || item.modelCode !== modelCode || !permitsLockSelection(item) || item.applicable === false ||
           item.selectable === false || !item.targets?.some(t => t === "*" || t === "AE" || t === model)) return false;
+      if(sheet.configuration)return true;
       const rules = item.standard?.rules ?? [];
       const exact = rules.filter(r => r.target === model);
       const scope = exact.length ? exact : rules.filter(r => r.target === "AE");
