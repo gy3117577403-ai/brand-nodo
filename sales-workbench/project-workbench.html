@@ -1160,7 +1160,7 @@
     #contract-record-funding { anchor-name: --contract-funding; }
     #contract-signature-panel { position-anchor: --contract-signature; }
     #contract-funding-panel { position-anchor: --contract-funding; }
-    #business-record > .contract-work-panel {
+    :is(#business-record, .quote-contract-step) > .contract-work-panel {
       position: fixed;
       position-area: block-end span-inline-end;
       position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
@@ -1211,11 +1211,11 @@
     .contract-release-records li + li { margin-top: 6px; }
     .contract-release-line { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; padding: 8px 0; border-block-end: 1px solid var(--line); }
     @media (max-width: 600px) {
-      #business-record > .contract-work-panel { position-area: block-end span-all; justify-self: center; }
+      :is(#business-record, .quote-contract-step) > .contract-work-panel { position-area: block-end span-all; justify-self: center; }
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=sales-orders-20261215b">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=selection-gate-1227">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-stages-1228d">
 <style id="cabinet-contract-style">
     .cabinet-contract { max-width: 910px; color: #111; background: #fff; font: 13px/1.4 "SimSun","Songti SC",serif; }
     .cabinet-contract h2 { margin: 0 0 4px; font-size: 22px; font-weight: 500; text-align: center; }
@@ -1250,7 +1250,7 @@
       .cabinet-grid tfoot { display: table-row-group; }
     }
   </style>
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=quote-adjust-1227b">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=quote-stages-1228d">
   <link rel="stylesheet" href="/workbench-toolbar.css?v=order-workflow-20261216">
   <script defer src="/workbench-toolbar.js?v=toolbar-states-20261216"></script>
 </head>
@@ -1363,9 +1363,13 @@
             <div class="sales-workspace-details">
               <div class="sales-workspace-tabs" role="tablist" aria-label="报价单明细">
                 <button type="button" id="sales-workspace-config-tab" role="tab" aria-selected="true" aria-controls="sales-workspace-config">选型配置</button>
+                <button type="button" id="sales-workspace-match-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-match" tabindex="-1">历史订单匹配</button>
                 <button type="button" id="sales-workspace-pricing-tab" hidden role="tab" aria-selected="false" aria-controls="sales-workspace-pricing" tabindex="-1">调价</button>
                 <button type="button" id="sales-workspace-versions-tab" role="tab" aria-selected="false" aria-controls="sales-workspace-versions" tabindex="-1">数据日志</button>
               </div>
+              <section class="sales-workspace-panel" id="sales-workspace-match" role="tabpanel" aria-labelledby="sales-workspace-match-tab" tabindex="0" hidden>
+                请先新增产品，并填写产品系列和规格型号。
+              </section>
               <section class="sales-workspace-panel" id="sales-workspace-config" role="tabpanel" aria-labelledby="sales-workspace-config-tab" tabindex="0">
                 <div data-workspace-product-entry></div>
                 <div data-workspace-config-editor></div>
@@ -1478,9 +1482,9 @@
           </div>
         </div>
       </div>
-      <section class="sales-output-bar" id="sales-output-bar" aria-label="报价状态" hidden>
+      <section class="sales-output-bar" id="sales-output-bar" aria-label="销售报价环节行" hidden>
         <div class="quote-status-strip">
-          <ol id="sales-output-progress" aria-label="报价进度"></ol>
+          <ol id="sales-output-progress" aria-label="环节行"></ol>
           <div class="quote-status-meta">
             <span id="quote-current-product" hidden></span>
             <span id="quote-stage-note" hidden></span>
@@ -1643,12 +1647,11 @@
           </section>
         </section>
         <footer class="quote-step-actions" hidden>
-          <div class="quote-step-summary" aria-live="polite"></div>
           <button type="button" class="button" data-selection-action="reload" hidden>重新载入选型</button>
           <button type="button" class="button" id="sales-output-previous-review" hidden>上一轮报价单</button>
           <button type="button" class="button" id="sales-output-check-freight" hidden>核对历史运费</button>
           <button type="button" class="button" id="sales-output-save-review" hidden>保存修改</button>
-          <button type="button" class="button" id="sales-output-generate" hidden>查看报价单</button>
+          <button type="button" class="button" id="sales-output-generate" hidden>重新生成并核对</button>
           <button type="button" class="button" id="sales-output-back" hidden>返回修改</button>
           <span id="sales-output-review" hidden><button type="button" class="button primary" disabled>确认并提交审核</button></span>
           <button type="button" class="button" id="sales-review-details" aria-controls="sales-record-content" aria-expanded="false" hidden>报价详情</button>
@@ -1946,6 +1949,9 @@
             <ol class="sales-output-progress" id="complaint-progress" aria-label="客诉处理进度" hidden></ol>
           </div>
         </header>
+        <div id="contract-stage-row" class="quote-status-strip" hidden>
+          <ol aria-label="环节行"><li aria-current="step">合同单</li><li>订单</li></ol>
+        </div>
         <section id="contract-record-bar" class="sales-output-bar" aria-label="合同操作栏" hidden>
           <div class="sales-output-actions">
             <div class="sales-output-navigation" role="group" aria-label="合同翻页">
@@ -2112,6 +2118,9 @@
             </ol>
           </section>
         </header>
+        <div id="order-stage-row" class="quote-status-strip" hidden>
+          <ol aria-label="环节行"><li class="complete"><button type="button">合同单</button></li><li aria-current="step">订单</li></ol>
+        </div>
         <section class="sales-output-bar" aria-label="订单操作栏">
           <div class="sales-output-actions">
             <div class="sales-output-navigation" role="group" aria-label="订单翻页">
@@ -2185,6 +2194,7 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
             </button>
           </header>
+          <div class="quote-status-strip creation-steps"><ol aria-label="环节行"><li aria-current="step">合同单</li><li>订单</li></ol></div>
           <section class="ow-fields">
             <div class="ow-wide" id="contract-merge-fields" hidden>
               <label class="ow-field"><span>签约客户</span><select id="contract-merge-party" required></select></label>
@@ -2224,10 +2234,18 @@
       <button type="button" id="sales-output-delete" class="button" aria-haspopup="dialog" aria-controls="sales-output-delete-dialog">删除当前草稿</button>
     </div>
   </div>
+  <dialog id="sales-error-dialog" role="alertdialog" aria-labelledby="sales-error-title" aria-describedby="sales-error-description">
+    <form method="dialog">
+      <h2 id="sales-error-title">操作未完成</h2>
+      <p id="sales-error-description"></p>
+      <button type="submit" class="button primary" autofocus>知道了</button>
+    </form>
+  </dialog>
   <dialog id="new-sales-order-dialog" class="ow-dialog arc-workbench-theme" aria-labelledby="new-sales-order-title">
     <form method="dialog" class="ow-form">
       <header><div><h2 id="new-sales-order-title">新建订单</h2></div>
         <button type="submit" class="ow-close" aria-label="关闭新建订单">×</button></header>
+      <div class="quote-status-strip creation-steps"><ol aria-label="环节行"><li aria-current="step">订单</li></ol></div>
       <div class="ow-fields" id="new-sales-order-choice">
         <button type="button" class="button primary" id="new-sales-order-direct">直接下单</button>
         <button type="button" class="button" id="new-sales-order-from-quote">从已确认报价转单</button>
@@ -2275,10 +2293,10 @@
   <script src="/order-work.js?v=reschedule-table"></script>
   <link id="knowledge-styles" rel="stylesheet" media="not all" href="/arc-segmented-control/dist/knowledge.css?v=price-list-1">
   <script src="/arc-segmented-control/dist/knowledge.js?v=price-list-1"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-guards-1228"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-stages-1228d"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=selection-gate-1227"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=quote-stages-1228d"></script>
   <script src="/sales-workbench/workbench-home.js?v=quote-adjust-1227b"></script>
   <script>
     "use strict";
@@ -3185,6 +3203,7 @@
         contractDocuments = null;
       }
       contractRequest = null;
+      refreshQuoteContract?.();
       if (!orderRecord.page.hidden) renderOrderContractAction(listRecords().find(order => order.id === state.selected));
       const params = new URLSearchParams(location.search);
       if ((!orderBusiness.hidden || !businessRecord.hidden) && params.get("view") === "order-contracts") {
@@ -3411,6 +3430,56 @@
       if (work === "prepayments") url.searchParams.set("contractWork", work);
       if (id) url.searchParams.set("contract", id);
       return url;
+    }
+
+    // Share one set of contract controls and dialogs with the contract ledger.
+    let refreshQuoteContract;
+    function mountQuoteContract(host, id) {
+      const controls = ["contract-record-bar", "contract-review-panel", "contract-signature-panel",
+        "contract-funding-panel", "business-record-body", "contract-review-dialog", "contract-send-dialog"];
+      const slots = controls.map(key => {
+        const node = byId(key);
+        const slot = document.createComment(key);
+        node.replaceWith(slot);
+        host.append(node);
+        return { node, slot };
+      });
+      const body = byId("business-record-body");
+      const render = () => {
+        const record = contractDocuments?.find(item => item.id === id);
+        renderContractToolbar(record, [], Boolean(record), true);
+        if (record) {
+          showContractView(record);
+          return;
+        }
+        const message = document.createElement("p");
+        message.setAttribute("role", "status");
+        message.textContent = contractRequest ? "正在读取合同单…" : contractDocuments === null
+          ? "合同资料读取失败。" : "找不到该合同，或当前账号没有查看权限。";
+        host.insertBefore(byId("contract-record-bar"), body);
+        body.replaceChildren(message);
+        if (!contractRequest) {
+          const retry = document.createElement("button");
+          retry.className = "button";
+          retry.type = "button";
+          retry.textContent = "重新读取";
+          retry.onclick = () => { contractRequest ??= loadContractDocuments(); render(); };
+          body.append(retry);
+        }
+      };
+      refreshQuoteContract = render;
+      contractRequest ??= loadContractDocuments();
+      render();
+      return () => {
+        refreshQuoteContract = undefined;
+        for (const { node, slot } of slots) {
+          if (node.matches(":popover-open")) node.hidePopover();
+          if (node instanceof HTMLDialogElement && node.open) node.close();
+          slot.replaceWith(node);
+        }
+        body.replaceChildren();
+        byId("contract-record-bar").hidden = true;
+      };
     }
 
     function renderContractPage(id, focus) {
@@ -3792,7 +3861,7 @@
       if (open) contractScopeMenu.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
     });
 
-    function renderContractToolbar(record, records = [], visible = Boolean(record)) {
+    function renderContractToolbar(record, records = [], visible = Boolean(record), inline = false) {
       const toolbar = byId("contract-record-bar");
       const actions = record?.canSign && !record.signedOn ? ["sign"] : record?.canComplete ? ["complete"] : [];
       renderContractReviewControl(visible && !record?.preorderFinanceOnly ? record : null);
@@ -3800,6 +3869,20 @@
       const work = record?.preorderView;
       const generate = byId("contract-record-generate");
       const orderId = record?.sourceOrderId || record?.orderIds?.[0];
+      if (!inline) {
+        const row = byId("contract-stage-row");
+        row.hidden = !visible || !record;
+        const next = row.querySelector("li:last-child");
+        next.classList.toggle("complete", Boolean(orderId));
+        next.textContent = "订单";
+        if (orderId) {
+          const orderButton = document.createElement("button");
+          orderButton.type = "button";
+          orderButton.textContent = "订单";
+          orderButton.onclick = () => generate.click();
+          next.replaceChildren(orderButton);
+        }
+      }
       generate.hidden = !(work?.canManage || orderId);
       generate.textContent = orderId ? "查看销售订单" : "生成销售订单";
       const blockReason = !generate.hidden && !orderId && !work.canGenerate ? contractOrderBlockReason(record) : "";
@@ -3808,11 +3891,11 @@
       byId("contract-order-block-reason").textContent = blockReason;
       if (blockReason) generate.setAttribute("aria-describedby", "contract-order-block-reason");
       else generate.removeAttribute("aria-describedby");
-      generate.onclick = generate.hidden || blockReason ? null : () => orderId
+      generate.onclick = generate.hidden ? null : blockReason ? () => showSalesError(blockReason) : () => orderId
         ? openWorkspaceDestination(new URL(workspaceDestination({ project: orderId }, location.pathname)))
         : openContractPreorder(record, "generateOrder");
       toolbar.hidden = !visible;
-      renderContractAction(visible ? {
+      if (!inline) renderContractAction(visible ? {
         opener: workspaceSidebar.querySelector('[data-workspace-view="create"]'),
         created: showDirectContract, merge: () => openOrderContract({ merge: true }) } : null);
       const buttons = byId("contract-record-actions");
@@ -3821,6 +3904,23 @@
         contractScopeMenu.hidePopover();
         return;
       }
+      const related = byId("contract-document-related");
+      related.disabled = !record;
+      related.onclick = () => openContractRelations(record);
+      const sheet = byId("contract-record-sheet");
+      sheet.disabled = !record;
+      sheet.setAttribute("aria-pressed", String(Boolean(record)));
+      sheet.onclick = record ? () => { listView.page.scrollTop = 0; } : null;
+      for (const action of actions) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "button";
+        button.textContent = contractReviewActions[action];
+        button.setAttribute("aria-haspopup", "dialog");
+        button.onclick = () => openContractReview(record, action);
+        buttons.append(button);
+      }
+      if (inline) return;
       if (!record) toolbar.querySelector("[data-plan-flow]")?.removeAttribute("data-plan-order");
       const completed = record ? Boolean(record.completedAt)
         : new URLSearchParams(location.search).get("contractScope") === "complete";
@@ -3858,22 +3958,7 @@
           if (button.disabled) byId("business-record-kind").focus({ preventScroll: true });
         };
       }
-      const related = byId("contract-document-related");
-      related.disabled = !record;
-      related.onclick = () => openContractRelations(record);
-      const sheet = byId("contract-record-sheet");
-      sheet.disabled = !record;
-      sheet.setAttribute("aria-pressed", String(Boolean(record)));
-      sheet.onclick = record ? () => { listView.page.scrollTop = 0; } : null;
-      for (const action of actions) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "button";
-        button.textContent = contractReviewActions[action];
-        button.setAttribute("aria-haspopup", "dialog");
-        button.onclick = () => openContractReview(record, action);
-        buttons.append(button);
-      }
+
     }
 
     byId("contract-record-refresh").addEventListener("click", async event => {
@@ -4002,6 +4087,10 @@
         : record.review?.state === "approved" ? "仅合同负责人可发送" : "合同审核通过后可发送";
       const sendTitle = dispatch ? [sendText, contractSendChannels[dispatch.channel] || dispatch.channel, dispatch.recipient,
         businessDate(dispatch.recordedAt)].filter(Boolean).join(" · ") : sendText;
+      const inline = body.closest(".quote-contract-step");
+      const toolbar = byId("contract-record-bar");
+      // Keep the live controls across company/customer template changes.
+      if (inline) inline.insertBefore(toolbar, body);
       body.innerHTML = `<div class="contract-sheet-output">
         <div class="contract-sheet-tools" aria-label="合同单操作" ${record.preorderFinanceOnly ? "hidden" : ""}>
           <div class="contract-template-switch" role="group" aria-label="合同模板">
@@ -4022,6 +4111,7 @@
           ${attachment ? '<p>下载原件后可使用 Word、Excel 或 PDF 阅读器查看和打印。</p>' : ""}
         </section>` : contractPaper(record)}
       </div>`;
+      if (inline) byId("contract-sheet-send").before(toolbar);
       const editOrders = byId("contract-adjust-orders");
       if (editOrders) editOrders.onclick = () => openOrderContract({ record });
       for (const button of body.querySelectorAll("[data-contract-template]")) {
@@ -4040,7 +4130,8 @@
     function printContractPaper() {
       const paper = byId("business-record-body").querySelector(".contract-paper");
       if (!paper) return;
-      businessRecord.querySelector(".sales-quote-print-frame")?.remove();
+      const target = paper.closest(".quote-contract-step") || businessRecord;
+      target.querySelector(".sales-quote-print-frame")?.remove();
       const frame = document.createElement("iframe");
       frame.className = "sales-quote-print-frame";
       frame.title = "合同单打印";
@@ -4060,7 +4151,7 @@
       frame.srcdoc = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
         <title>机柜购销合同</title><style>${byId("cabinet-contract-style").textContent}</style><body>${paper.outerHTML}</body></html>`;
-      businessRecord.append(frame);
+      target.append(frame);
     }
 
     const contractSendDialog = byId("contract-send-dialog");
@@ -4127,6 +4218,7 @@
         contractRequest = loadContractDocuments();
       } catch (error) {
         notice.textContent = error.message;
+        showSalesError(error.message);
         notice.hidden = false;
       } finally {
         submit.disabled = false;
@@ -5843,6 +5935,15 @@
       drawOrderProgress(orderRecord.departments, department, completed);
       drawOrderProgress(orderRecord.operations, activeStep, production?.steps.slice(0, production.completed) ?? []);
       orderRecord.code.textContent = order.id;
+      const stages = byId("order-stage-row");
+      stages.hidden = !canUseSales || !["direct-contract", "direct-order"].includes(order.origin);
+      const contractStep = stages.querySelector("li");
+      contractStep.hidden = order.origin !== "direct-contract";
+      const contract = orderContractId(order);
+      const backToContract = contractStep.querySelector("button");
+      backToContract.disabled = !contract;
+      backToContract.onclick = contract ? () => openWorkspaceDestination(
+        new URL(orderContractDestination(order.id, contract), location.href)) : null;
       if (order.work) window.NodoOrders.locate(order);
       const related = byId("order-related-tab");
       const reviewing = canUseSales && order.stage === "sales";
@@ -6393,7 +6494,7 @@
       if (flowSettings.open && !flowSettings.contains(event.target)) flowSettings.open = false;
     });
     document.addEventListener("keydown", event => {
-      if (event.defaultPrevented || document.querySelector("dialog[open], #document-picker:popover-open, .ol-panel, .ol-drawer")) return;
+      if (event.defaultPrevented || document.querySelector("dialog[open], :popover-open, [role=dialog][data-state=open], .ol-panel, .ol-drawer")) return;
       if (event.key === "Escape") {
         if (event.defaultPrevented || event.target instanceof Element && workspaceSidebar.contains(event.target)) return;
         if (!ui.filter.hidden) {
@@ -6755,6 +6856,7 @@
         navigate: openWorkspaceDestination,
         office: Boolean(workspaceAccount),
         allowQuoteSimulation: Boolean(workspaceRoleSwitch) && canUseSales && !framePreview,
+        mountContract: mountQuoteContract,
         onContractsChanged() {
           contractRequest = loadContractDocuments();
         },
@@ -8130,7 +8232,7 @@
     orderHub.addEventListener("click",navigateWorkspace);
     orderSalesReport.addEventListener("click", navigateWorkspace);
     businessRecord.addEventListener("click", event=>{if(event.target.closest("[data-fo-route]"))navigateWorkspace(event);});
-    businessRecord.addEventListener("submit", async event => {
+    byId("contract-review-dialog").addEventListener("submit", async event => {
       const form = event.target.closest("[data-contract-review], [data-contract-preorder]");
       if (!form) return;
       event.preventDefault();
@@ -8173,6 +8275,7 @@
         if (action === "complete") window.NodoOrders.notify("合同已归入「已完成」。");
       } catch (error) {
         feedback.textContent = error.message;
+        showSalesError(error.message);
         feedback.hidden = false;
       } finally {
         form.removeAttribute("aria-busy");

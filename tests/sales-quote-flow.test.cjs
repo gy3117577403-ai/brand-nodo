@@ -47,6 +47,15 @@ test("退回重走选型、调价与报价单，审核后的合同及订单按�
   assert.equal(flow("sent", {}, undefined, true).current, 6);
 });
 
+test("回看选型保留已达到的调价、报价单和后续环节，未计算的草稿不提前点亮", () => {
+  const { reachedQuoteStep: reached } = setup();
+  assert.equal(reached(0, { canCheck: false }), 0);
+  assert.equal(reached(0, { canCheck: true }), 1);
+  assert.equal(reached(0, { draftOutput: { currentSheet: true } }), 2);
+  assert.equal(reached(1, { revisionSheet: true }), 2);
+  for (const stage of [3, 4, 5, 6]) assert.equal(reached(stage, { canCheck: true }), stage);
+});
+
 const costOrder = ["材料成本", "辅材成本", "人工成本", "喷涂费用", "附件成本", "制造成本", "管理费用", "税费", "成本运费"];
 
 test("价格九项始终保留，只有当前产品的有效单台明细可以填入金额", () => {
@@ -292,4 +301,37 @@ test("绑线条从价格库按柜宽取成本，按根数及台数各乘一次�
     audit.a.attachments[0].costCents = 999;
     assert.equal(amount(), 999);
   }
+});
+
+const { matchOrder } = require("../sales-workbench/arc-segmented-control/src/quote-history-match.ts");
+const target = { series: "AE", width: "300", height: "400", depth: "200", customerId: "A", customer: "客户甲", quoteId: "now" };
+const line = { name: "同名", series: "AE", specification: "300x400x200 mm" };
+const order = { id: "old", customerId: "A", confirmedOn: "2026-02-01", customer: "客户甲", lines: [line] };
+
+test("同客户同系列完整规格只取最近有效订单", async () => {
+  const recent = { ...order, id: "recent", confirmedOn: "2026-02-02" };
+  const later = { ...order, confirmedOn: "2026-02-03" };
+  const invalid = [{ cancelled: true }, { isDemo: true }, { confirmedOn: "" }, { customerId: "B" },
+    { sourceQuote: { quoteId: "now" } }, { lines: [{ ...line, series: "XX" }] },
+    { lines: [{ ...line, specification: "300x200x400" }] }, { lines: [{ ...line, series: "" }] }];
+  const orders = [order, ...invalid.map(item => ({ ...later, ...item })), recent];
+  const find = input => matchOrder(input, orders, assert.fail, new AbortController().signal);
+  assert.equal((await find(target)).order.id, "recent");
+  assert.equal(await find({ ...target, depth: "" }), undefined);
+  assert.equal(await find({ ...target, series: "" }), undefined);
+});
+
+test("无客户编号时要求全名一致，按来源明细读取选型并复用版本", async () => {
+  let calls = 0;
+  const load = async id => {
+    assert.equal(id, "v");
+    calls++;
+    return { selection: [{ key: "b", fields: { kind: "cabinet", model: "AE_SINGLE", width: 300, height: 400, depth: 200 } }] };
+  };
+  const fromQuote = { ...order, customerId: null, sourceQuote: { versionId: "v" },
+    lines: ["a", "b"].map(sourceQuoteLineId => ({ sourceQuoteLineId, name: "产品" })) };
+  const find = customer => matchOrder({ ...target, customer }, [fromQuote], load, new AbortController().signal);
+  assert.equal(await find("客户"), undefined);
+  assert.equal((await find("客户甲")).line.sourceQuoteLineId, "b");
+  assert.equal(calls, 1);
 });

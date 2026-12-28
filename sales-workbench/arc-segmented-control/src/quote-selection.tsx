@@ -89,7 +89,9 @@ import {
 import type { SalesDraft } from "./quote-intake-store";
 import { QuoteDataLog } from "./quote-data-log";
 import { quoteComponentPricing, type QuotePriceAudit } from "./quote-price-audit";
-import { formatQuoteTime, quoteConfirmedForOrder, type QuoteVersion } from "./quote-flow-api";
+import { matchOrder, specificationKey } from "./quote-history-match";
+import { reportSalesError, useSalesError } from "./sales-error";
+import { formatQuoteTime, quoteConfirmedForOrder, listSalesOrders, readQuoteVersion, type QuoteVersion } from "./quote-flow-api";
 import "./selection.css";
 
 type Editor = { fields: Specs; revision: number; unitPrice?: string; calculated?: boolean };
@@ -111,7 +113,18 @@ type DraftQuoteSheet = {
   lines: { key: string; revision: number; name: string; specification: string; quantity: number; unit: string;
     unitPriceCents: number; amountCents: number; note: string; componentPrices?: Record<string, number> }[];
 };
+type ContractMount = (host: HTMLElement, id: string) => () => void;
+
+function QuoteContractStep({ id, mount }: { id: string; mount: ContractMount }) {
+  const host = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (host.current) return mount(host.current, id);
+  }, [id, mount]);
+  return <div className="quote-contract-step" ref={host} />;
+}
+
 type Props = {
+  mountContract?: ContractMount;
   quote?: SalesDraft;
   approved?: QuoteVersion;
   canRevise?: boolean;
@@ -170,6 +183,62 @@ function quoteProductSeries(fields: Specs) {
   const series = raw.trim().toUpperCase().replace(/_(SINGLE|DOUBLE)$/, "");
   if (fields.series || mergedSeries(series) === "AE") return series;
   return selectedSeries(fields)?.value ?? series;
+}
+
+function HistoryOrders({ target }: { target: Parameters<typeof matchOrder>[0] }) {
+  const [result, setResult] = useState<Awaited<ReturnType<typeof matchOrder>>>();
+  const [message, setMessage] = useState("正在匹配历史订单…");
+  const [retry, setRetry] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const spec = specificationKey(target);
+  const { series, customer, customerId, quoteId } = target;
+  useEffect(() => {
+    setResult(undefined);
+    setFailed(false);
+    if (!series || !spec) {
+      setMessage("请先在选型配置中填写产品系列和完整规格。");
+      return;
+    }
+    if (!customerId && (!customer || customer === "客户待补录")) {
+      setMessage("请先选择客户。");
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    setMessage("正在匹配历史订单…");
+    void listSalesOrders().then(async ({ orders }) => {
+      if (signal.aborted) return;
+      if (!orders) {
+        setMessage("暂无可用的历史订单。");
+        return;
+      }
+      const found = await matchOrder({ series, customer, customerId, quoteId, model: spec },
+        orders, id => readQuoteVersion(id, signal), signal);
+      if (signal.aborted) return;
+      setResult(found);
+      setMessage(found ? "" : "该客户暂无同系列、同规格的历史订单。");
+    }).catch(() => {
+      if (signal.aborted) return;
+      const message = "历史订单读取失败，请重新匹配。";
+      setMessage(message);
+      setFailed(true);
+      reportSalesError(message);
+    });
+    return () => controller.abort();
+  }, [series, spec, customerId, customer, quoteId, retry]);
+  return <section className="sales-order-match" aria-label="历史订单匹配">
+    {series && spec && <p>{series} · {spec}</p>}
+    {message && <p role="status">{message}</p>}
+    {failed && <Button size="sm" type="button" onClick={() => setRetry(n => n + 1)}>重新匹配</Button>}
+    {result && <><h3>最近匹配订单</h3>
+      <dl className="sales-workspace-summary">
+        <div><dt>订单号</dt><dd>{result.order.id}</dd></div>
+        <div><dt>确认日期</dt><dd>{result.order.confirmedOn?.slice(0, 10)}</dd></div>
+        <div><dt>产品名称</dt><dd>{result.line.name}</dd></div>
+        <div><dt>订货数量</dt><dd>{result.line.quantity} {result.line.unit}</dd></div>
+      </dl>
+      <a href={"?role=sales&project=" + encodeURIComponent(result.order.id)} target="_blank" rel="noopener">查看历史订单</a></>}
+  </section>;
 }
 
 function fixedPriceAccessory(fields: Specs) {
@@ -342,7 +411,7 @@ function frozenSelection(version: QuoteVersion): SelectionDoc {
   };
 }
 
-export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, openSheetInitially, flowHistory, focusHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, versions, formatAmount, discountScope, onPreview, onDiscuss, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
+export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise, orderLinked, openSheetInitially, flowHistory, focusHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, versions, formatAmount, discountScope, onPreview, onDiscuss, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
   const id = approved?.quoteId ?? quote!.intake.requestId;
   const [doc, setDoc] = useState<SelectionDoc | null>(() => approved ? frozenSelection(approved) : null),
     [key, setKey] = useState(initialLine);
@@ -355,7 +424,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     [attempt, retry] = useState(0),
     [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(""),
-    [error, setError] = useState(""),
+    [error, setError] = useSalesError(),
     [problem, setProblem] = useState<{field: SpecKey; message: string} | null>(null);
   const [reviewDialog, setReviewDialog] = useState(false);
   const [modal, setModal] = useState<DialogMode>(null);
@@ -375,7 +444,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   const [openAccessory, setOpenAccessory] = useState(openAccessoryInitially);
   const previewPending = useRef(false);
   const resumed = useRef(false);
-  const [pastStep, setPastStep] = useState<3 | 4>();
+  const [pastStep, setPastStep] = useState<3 | 4 | 5>();
   const [inspecting, setInspecting] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState(focusHistory ? "versions" : "configuration");
   const reprice = usePriceRevision(canRevise ? approved : undefined);
@@ -388,7 +457,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   const [calculation, setCalculation] = useState(() => approved ? null : recentCalculation<SalesPriceResult>(salesCalculationKey(id)));
   const lastCalculation = useRef(-Infinity);
   const [calculating, setCalculating] = useState(false);
-  const [calculationError, setCalculationError] = useState("");
+  const [calculationError, setCalculationError] = useSalesError();
   const [freightEdit, setFreightEdit] = useState<string>();
   const [lineRates, setLineRates] = useState<Record<string, string>>({});
   const [discountEdits, setDiscountEdits] = useState<Record<string, string>>({});
@@ -600,7 +669,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         if (step === 2 && reprice.state && checkingData && inspecting) { reprice.preview(true); return; }
         if (showReceipt) {
           setPastStep(step === 3 && approved && !reprice.state?.pending ? 3 :
-            step === 4 && (ordered || approved?.contractId) ? 4 : undefined);
+            step === 4 && (ordered || approved?.contractId) ? 4 :
+            step === 5 && ordered && approved?.contractId ? 5 : undefined);
           inspectTab(step > 1 ? undefined : tab);
         }
         else openWorkspaceTab(tab);
@@ -1018,6 +1088,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     setError("");
     setNotice("");
     setProblem({field, message});
+    reportSalesError(message);
     setCalculationError("");
     setWorkspaceTab("configuration");
     if (compact) setSide("spec");
@@ -1735,6 +1806,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       <Tabs className="sel-workspace-tabs" value={activeTab} onValueChange={openWorkspaceTab}>
         {!checkingData && <TabsList aria-label="报价单明细">
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
+          <TabsTrigger value="matches">历史订单匹配</TabsTrigger>
           {pricesAvailable && <TabsTrigger value="prices">价格</TabsTrigger>}
           <TabsTrigger value="versions">数据日志</TabsTrigger>
         </TabsList>}
@@ -1953,6 +2025,13 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
             </div>
             </>}
           </section>}
+          <TabsContent value="matches" className="sales-quote-side-panel">
+            {activeTab === "matches" && <HistoryOrders key={line.key} target={{
+              customerId: approved?.customerId ?? quote?.intake.customerId, customer: doc.customer, quoteId: id,
+              series: quoteProductSeries(f), width: f.width, height: f.height, depth: f.depth,
+              model: f.kind === "cabinet" ? "" : f.model,
+            }} />}
+          </TabsContent>
           <TabsContent value="versions" className="sales-quote-side-panel">
             {onDiscuss && <Button type="button" variant="secondary" size="sm" onClick={onDiscuss}>发起讨论</Button>}
             <QuoteDataLog quoteId={id} key={id + ":" + (doc.draftQuoteOutput?.revision ?? 0) + ":" + doc.lines.map(row => row.revision).join(",")} />
@@ -2013,7 +2092,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   // Keep the original selection available for inspection without reopening the editing workflow.
   const ordered = orderLinked || approved?.salesOrderId;
   const stage = pastStep === 3 || reprice.state?.pending ? "审核" : pastStep === 4 ? "报价中"
-    : ordered ? "订单" : approved?.contractId ? "合同" : approved ? "报价中" : "审核";
+    : pastStep === 5 ? "合同单" : ordered ? "订单" : approved?.contractId ? "合同单" : approved ? "报价中" : "审核";
   const showReceipt = approved || awaitingReview;
   function inspectTab(value?: string) {
     reprice.preview(false);
@@ -2025,6 +2104,17 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     });
   }
   if (showReceipt && !inspecting) {
+    if (stage === "合同单" && approved?.contractId && mountContract) {
+      return <section className="quote-receipt arc-workbench-theme" aria-label="合同单">
+        <header>
+          <h2 tabIndex={-1} data-stage-focus>合同单 · {approved.contractId}</h2>
+          <div className="quote-receipt-links">
+            <Button size="sm" variant="secondary" onClick={() => inspectTab("versions")}>数据日志</Button>
+          </div>
+        </header>
+        <QuoteContractStep id={approved.contractId} mount={mountContract} />
+      </section>;
+    }
     const pending = reprice.state?.pending ? reprice.state : undefined;
     const amount = pending?.sheet?.amountCents ?? approved?.amountCents ?? review?.totalCents;
     const finalized = approved?.approvalRequired === false;
@@ -2051,7 +2141,6 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       <header>
         <div><h2 tabIndex={-1} data-stage-focus>{title}</h2>{hint && <p>{hint}</p>}</div>
         <div className="quote-receipt-links">
-          <Button size="sm" variant="secondary" onClick={() => inspectTab("configuration")}>查看选型</Button>
           <Button size="sm" variant="secondary" onClick={() => inspectTab("versions")}>数据日志</Button>
         </div>
       </header>
@@ -2136,7 +2225,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       </div>
       <div className="sel-workspace sel-workspace-with-products" data-checking={checkingData || undefined}>
         {checkingData ? right : compact ? <>{productRail}{side === "drawing" ? viewer : right}</> : (
-          <div className="sel-product-workspace" data-fixed-drawing={pricesAvailable || line.files.length > 0 || stagedDrawings.length > 0 || undefined}>
+          <div className="sel-product-workspace" data-fixed-drawing>
             <ResizablePanels label="调整产品、图纸与选型栏宽度">
               <ResizablePanel id="products" label="产品" defaultSize={16} minSize={200} maxSize={320}>
                 {productRail}

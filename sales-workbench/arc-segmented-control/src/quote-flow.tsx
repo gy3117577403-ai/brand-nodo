@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Select } from "./arc/select/select";
+import { useSalesError } from "./sales-error";
 import { QuoteSelectionScreen } from "./quote-selection";
 import { customerTemplateAccept, readTemplateFile, useCustomerTemplates } from "./customer-template-api";
 import {
@@ -23,6 +24,7 @@ interface QuoteFlowOptions {
   readOnly?: boolean;
   allowLinkedOrderContract?: boolean;
   orderLinked?: boolean;
+  mountContract?: ComponentProps<typeof QuoteSelectionScreen>["mountContract"];
   onSelectionControls?: ComponentProps<typeof QuoteSelectionScreen>["onSelectionControls"];
   allowSimulation?: boolean;
   versions: { label: string; href: string; current: boolean }[];
@@ -100,10 +102,10 @@ function QuoteHistory({ detail, preview }: { detail: QuoteVersion; preview: bool
 
 function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmount, onChanged, onActions,
   onDestination, onSimulateDispatch, allowSimulation = false, readOnly = false,
-  onSelectionControls, orderLinked, allowLinkedOrderContract = false }: QuoteFlowOptions) {
+  mountContract, onSelectionControls, orderLinked, allowLinkedOrderContract = false }: QuoteFlowOptions) {
   const [detail, setDetail] = useState<QuoteVersion | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useSalesError();
   const [status, setStatus] = useState("");
   const [followupOpen, setFollowupOpen] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
@@ -263,7 +265,7 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
         ...detail, followups: [entry, ...detail.followups], nextFollowup: entry,
         versionOutcome: entry.outcome === "won" || entry.outcome === "lost" ? entry.outcome : detail.versionOutcome
       });
-    }, outcome === "won" ? "客户确认已登记。" : restoreOutcome ? "已恢复跟进。" : "客户反馈已登记。");
+    }, outcome === "won" ? "" : restoreOutcome ? "已恢复跟进。" : "客户反馈已登记。");
   }
 
   function generateContract(event: FormEvent<HTMLFormElement>) {
@@ -308,7 +310,7 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
       <p role={loadError ? "alert" : "status"}>{loadError || "正在读取报价版本…"}</p>
       {loadError && <Button size="sm" variant="secondary" onClick={() => retry(value => value + 1)}>重新读取</Button>}
     </div>}
-    {detail && <QuoteSelectionScreen key={detail.id} canRevise={!readOnly && !previewRecord && !orderLinked} approved={detail} orderLinked={orderLinked} onSelectionControls={onSelectionControls} readOnly initialLine={detail.lines[0].lineId}
+    {detail && <QuoteSelectionScreen key={detail.id} mountContract={mountContract} canRevise={!readOnly && !previewRecord && !orderLinked} approved={detail} orderLinked={orderLinked} onSelectionControls={onSelectionControls} readOnly initialLine={detail.lines[0].lineId}
       focusHistory={focusFollowup} formatAmount={formatAmount} discountScope={"approved-" + detail.id}
       versions={versions} flowHistory={<QuoteHistory detail={detail} preview={Boolean(previewRecord)} />}
       onChanged={() => {}} onLine={() => {}} />}
