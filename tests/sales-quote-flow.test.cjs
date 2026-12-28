@@ -101,6 +101,7 @@ test("未到达的环节提示下一步操作，已到达的环节不报错", ()
 
 test("回看选型保留已达到的调价、报价单和后续环节，未计算的草稿不提前点亮", () => {
   const { reachedQuoteStep: reached } = setup();
+  assert.match(setup().blockedSalesStep(1, 0, true), /至少一个产品/);
   assert.equal(reached(0, { canCheck: false }), 0);
   assert.equal(reached(0, { canCheck: true }), 1);
   assert.equal(reached(0, { draftOutput: { currentSheet: true } }), 2);

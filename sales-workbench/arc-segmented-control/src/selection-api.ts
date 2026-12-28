@@ -375,12 +375,13 @@ export const saveQuoteOutput = (id: string, data: QuoteOutputUpdate) =>
 type SalesConfigurationLine = Pick<SalesPriceLine, "key" | "revision" | "factor"> & { configuration: Specs };
 export const markQuoteGenerated = (id: string, signature: string, lines: SalesConfigurationLine[], outputRevision: number) =>
   request<SelectionDoc>("/quotes/" + id + "/quote-generated", "POST", { signature, lines, outputRevision });
-export const confirmSalesCalculation = (id: string, lines: SalesConfigurationLine[], pricing?: QuotePricingSettings) =>
-  request<{ selection: SelectionDoc; result: SalesPriceResult }>("/quotes/" + id + "/confirm-calculation", "POST", { lines, pricing });
+type PendingLines = Pick<SelectionLine, "key" | "revision">[];
+export const confirmSalesCalculation = (id: string, lines: SalesConfigurationLine[], pricing?: QuotePricingSettings, pendingLines?: PendingLines) =>
+  request<{ selection: SelectionDoc; result: SalesPriceResult }>("/quotes/" + id + "/confirm-calculation", "POST", { lines, pricing, pendingLines });
 export const calculateQuote = (id: string, input: CalculationInput) =>
   request<CalculationResult>("/quotes/" + id + "/calculate", "POST", input);
-export const calculateSalesQuote = (id: string, lines: SalesPriceLine[]) =>
-  request<SalesPriceResult>("/quotes/" + id + "/calculate-sales", "POST", { lines });
+export const calculateSalesQuote = (id: string, lines: SalesPriceLine[], pendingLines?: PendingLines) =>
+  request<SalesPriceResult>("/quotes/" + id + "/calculate-sales", "POST", { lines, pendingLines });
 export const draftQuoteDrawings = (id: string) => request<Original[]>("/quotes/" + id + "/drawings");
 export const draftDrawingHistory = (id: string) => request<Original[]>("/quotes/" + id + "/drawings/history");
 type DraftDrawingUpdate = { files: Original[]; uploaded: string; previousDrawings?: Original[] };

@@ -82,7 +82,7 @@ function salesStepHelp(label, message) {
 
 function blockedSalesStep(step, reached, hasProducts) {
   if (step <= reached) return "";
-  if (!reached) return hasProducts ? "请在选型配置中完成所有产品的「保存并计算」，再进入调价。"
+  if (!reached) return hasProducts ? "请在选型配置中完成至少一个产品的「保存并计算」，再进入调价。"
     : "请先添加产品，完成选型配置并点击「保存并计算」。";
   return ["", "请在调价页保存并计算，再点击「生成报价单」。", "请在报价单页确认并提交审核。",
     "请等待报价审核通过。", "客户确认报价后，请在报价中生成合同。", "请先在合同单中生成销售订单。"][reached] || "";

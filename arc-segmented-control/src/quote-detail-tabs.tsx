@@ -75,6 +75,7 @@ interface Props {
     stale?: boolean;
     costStatus?: string;
     freightPending?: boolean;
+    partial?: boolean;
     showParts?: boolean;
     renderFactor?: (line: QuoteDetailLine) => ReactNode;
     actions?: ReactNode;
@@ -119,7 +120,8 @@ interface ProductGroup {
   sections: { category?: string; rows: DetailRow[] }[];
 }
 
-function DetailTable({ label, columns, groups, empty, total, freight }: {
+function DetailTable({ label, columns, groups, empty, total, freight, partial }: {
+  partial?: boolean;
   label: string;
   columns: string[];
   groups: ProductGroup[];
@@ -150,7 +152,7 @@ function DetailTable({ label, columns, groups, empty, total, freight }: {
       {(freight !== undefined || total !== undefined) && <tfoot>
         {freight !== undefined && <tr><th scope="row" colSpan={columns.length - 2}>运费</th>
           <td data-numeric>{freight}</td><td /></tr>}
-        {total !== undefined && <tr><th scope="row" colSpan={columns.length - 2}>整单报价合计</th>
+        {total !== undefined && <tr><th scope="row" colSpan={columns.length - 2}>{partial ? "已选型产品小计" : "整单报价合计"}</th>
           <td data-numeric>{total}</td><td /></tr>}
       </tfoot>}
     </table>
@@ -220,11 +222,11 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
   function moneyValue(value?: number) { return value == null || !Number.isFinite(value) ? "—" : formatAmount(value); }
   return <div className="quote-cost-report">
     <div className="quote-cost-heading">
-      <strong>整单成本　{money(data.cost)}</strong>
+      <strong>{salesDetail?.partial ? "已选型产品成本" : "整单成本"}　{money(data.cost)}</strong>
       <span>{lines.length} 项 · {quantity || "数量待核对"}</span>
       <span>报价总价（含运费） {money(data.revenue)}</span>
       {data.knownAttachments !== undefined && <span>已知附件成本 {money(data.knownAttachments)}</span>}
-      {!!data.missing && <span role="status">{data.missing} 项成本待完善，暂不计算整单成本和利润率</span>}
+      {!!data.missing && <span role="status">{data.missing} 项成本待完善，暂不计算{salesDetail?.partial ? "小计成本" : "整单成本"}和利润率</span>}
     </div>
     <p>分类金额按单台或单套展示，行总价按订购数量计算。报价运费与成本运费分开核对。</p>
     <div className="quote-detail-scroll" role="region" aria-label="整单成本表格" tabIndex={0}>
@@ -272,7 +274,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
           </td></tr>}
           </Fragment>;
         })}</tbody>
-        <tfoot><tr><th scope="row" colSpan={3}>整单汇总</th><td>{quantity || "—"}</td>
+        <tfoot><tr><th scope="row" colSpan={3}>{salesDetail?.partial ? "已选型产品小计" : "整单汇总"}</th><td>{quantity || "—"}</td>
           <td>{money(shipping)}</td><td>{money(data.revenue)}</td><td>—</td><td>{money(data.cost)}</td>
           {data.totals.map((value, i) => {
             if (projectCategories[i] === "人工成本") {
@@ -406,7 +408,7 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
       </TabsList>
       <TabsContent value="quote">
         {salesDetail?.actions}
-        <DetailTable label="报价明细" columns={parts ? adjustmentColumns : salesDetail ? salesColumns : quoteColumns} groups={priceGroups} empty="暂无报价明细"
+        <DetailTable label="报价明细" partial={salesDetail?.partial} columns={parts ? adjustmentColumns : salesDetail ? salesColumns : quoteColumns} groups={priceGroups} empty="暂无报价明细"
           freight={!parts && freight > 0 ? formatAmount(freight) : undefined}
           total={total === undefined ? undefined : formatAmount(total)} />
       </TabsContent>
