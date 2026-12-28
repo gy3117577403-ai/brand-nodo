@@ -40,6 +40,7 @@
     assign:"调整经办人", issue:"下发整改单", supplement:"补充资料",
     acceptTechnical:"接收技术任务", assignTechnical:"分配技术任务", question:"标记疑问",
     take:"接收任务", return:"退回补资料", finish:"完成技术处理", verify:"验收整改", rework:"退回整改",
+    decideEngineering:"审批工程变更",
     comment:"添加评论", upload:"上传附件", records:"查看办理记录", files:"动态与附件",
     mark:"标为已读", details:"查看任务"
   };
@@ -98,10 +99,10 @@
     toastTimeout = setTimeout(() => { toast.hidden = true; }, 3400);
   }
 
-  async function request(body, query = "") {
+  async function request(body, query = "", signal) {
     const res = await fetch(endpoint + query, body ? {method:"POST", headers:{
       "Content-Type":"application/json", "X-NODO-Request":"sales-workspace"
-    }, body:JSON.stringify(body)} : {cache:"no-store"});
+    }, body:JSON.stringify(body)} : {cache:"no-store", signal});
     const result = await res.json().catch(() => null);
     if (!res.ok || !result) {
       const error = Error(result?.error || "无法连接订单服务，请检查登录状态后重试。");
@@ -130,7 +131,9 @@
     notify(refreshed === false ? "已保存，列表更新失败，请刷新查看。" :
       ({complaint:"已登记客诉",caseStep:"客诉处理记录已保存",comment:"评论已发送",upload:"附件已保存",invoice:"已完成开票登记。",invoiceBatch:"已完成开票登记。",
         rescheduleDue:action === "rescheduleDue" ? "已更新 "+data.orders.length+" 张订单的交货日期。" : "",submit:"已提交销售主管审核。",handoff:"已交给技术岗",issue:"整改单已下发到工厂",
-        reject:"已退回修改",approve:"评审通过",change:"已提交变更申请",finish:"处理结果已提交",
+        reject:"已退回修改",approve:"评审通过",change:"已提交变更申请",
+        decideEngineering:data.decision==="approve"?"变更已批准，等待工程生效":"已退回技术修改",
+        finish:order.task?.projects?.length ? "已提交技术主管审图" : "处理结果已提交",
         acceptTechnical:"任务已接收，可继续分配",assignTechnical:"已分配给技术人员",question:"已将疑问提交给销售",
         verify:"整改已验收",rework:"已退回整改",take:"任务已接收",return:"已退回补资料",mark:"已标为已读"})[action] || "订单已更新");
   }
@@ -302,7 +305,7 @@
     });
     form.addEventListener("submit", e => {
       e.preventDefault();
-      if (!readOnly && !document.activeElement?.closest("[data-order-chat-host]")) sendForm();
+      if (!readOnly && !document.activeElement?.closest("[data-order-chat-host]")) sendForm(undefined,e.submitter);
     });
     const reviewDocs = form.querySelector("[data-review-documents]");
     if (reviewDocs) void api.reviewDocuments(order, reviewDocs);
@@ -310,7 +313,7 @@
     return form;
   }
 
-  async function sendForm(alternative) {
+  async function sendForm(alternative,submitter) {
     if (!formState || pending || busyQuestion) return;
     const {form, action, order, nonce, ref, fields, orderChoices, collect} = formState;
     const error = form.querySelector(".ow-error");
@@ -321,9 +324,12 @@
     const buttons = [...form.querySelectorAll("button, input, select, textarea")].filter(x => !x.disabled);
     buttons.forEach(b => { b.disabled = true; });
     form.setAttribute("aria-busy","true");
-    form.querySelector(".ow-unsaved").textContent = "正在提交…";
+    const began = performance.now(), status=form.querySelector(".ow-unsaved");
+    const elapsed = () => { status.textContent = "正在提交 · " + ((performance.now()-began)/1000).toFixed(1) + " 秒"; };
+    elapsed();
+    const timer = setInterval(elapsed,250);
     try {
-      const values = {...fields, ...(collect ? collect(data) : Object.fromEntries(data)), ref};
+      const values = {...fields, ...(collect ? collect(data,submitter) : Object.fromEntries(data)), ref};
       for (const key of ["lines","files"]) if (data.has(key)) values[key] = data.getAll(key);
       if (action === "edit") {
         values.fields = Object.fromEntries(data);
@@ -335,9 +341,10 @@
       if (orderChoices) delete values.complaintOrder;
       await save(target, alternative || action, values, nonce);
       closeForm(true);
-      if (action === "acceptTechnical") {
+      if (action === "acceptTechnical" || action === "take") {
         const next = api?.handoff?.(ref);
-        if (next?.task.state === "awaitingAssignment") processTask(next,"details",ref);
+        if (next?.task.state === "awaitingAssignment" || (next?.task.state === "active" && next.task.projects?.length))
+          processTask(next,"details",ref);
       }
     } catch (e) {
       if (action === "verifyComplaint" && (e.status === 404 || e.status === 409)) {
@@ -351,6 +358,7 @@
       reportOrderError(error.textContent);
       form.querySelector(".ow-unsaved").textContent = "尚未提交";
     } finally {
+      clearInterval(timer);
       buttons.forEach(b => { b.disabled = false; });
       form.removeAttribute("aria-busy");
       pending = false;
@@ -697,6 +705,68 @@
       .filter(line => included.has(line.index));
   }
 
+  const modelPending = project => project.state==="queued" || project.state==="waiting";
+  function modelStage(project) {
+    const change=project.change?.state;
+    if (change==="pending") return "待销售审批变更";
+    if (project.state==="failed") return "建模失败";
+    if (change==="approved" && !modelPending(project)) return "变更待应用";
+    if (modelPending(project)) return project.stage || (project.state==="queued"?"建模中":"等待建模");
+    if (project.checked) return "自检完成";
+    if (change==="returned") return "变更已退回";
+    if (project.drawings) return "待自检";
+    if (project.holes) return "待出图";
+    if (project.assembly) return "待核对孔位";
+    return project.stage || "模型就绪";
+  }
+  function projectSummary(task) {
+    const projects=task.projects || [];
+    if (task.state!=="active" || !projects.length) return task.stateLabel;
+    if (task.canSubmit) return "待提交审图";
+    const first=projects.find(p=>p.change?.state==="pending") || projects.find(p=>p.state==="failed")
+      || projects.find(p=>!p.checked) || projects[0];
+    return modelStage(first);
+  }
+  function modelElapsed(since) {
+    const seconds=Math.max(0,Math.floor((Date.now()-since)/1000));
+    return seconds<60?seconds+" 秒":Math.floor(seconds/60)+" 分 "+seconds%60+" 秒";
+  }
+  function modelBadge(project) {
+    if (!project) return "";
+    const busy=modelPending(project);
+    const revision=project.revision>0 && !busy ? "V"+String(project.revision).padStart(2,"0") : "";
+    const progress=busy && Number.isFinite(project.progress) ? " "+Math.round(project.progress)+"%" : "";
+    const since=Date.parse(project.started);
+    const tone=project.state==="failed"||project.change?.state==="returned"?"warn":busy?"busy":"ready";
+    return `<small class="ow-model-stage" data-tone="${tone}">${esc(modelStage(project))}${progress}
+      ${revision?`<b>${esc(revision)}</b>`:""}
+      ${busy && Number.isFinite(since)?`<time data-model-start="${since}">${modelElapsed(since)}</time>`:""}</small>`;
+  }
+  function modelDetails(project,editable) {
+    if (!project) return "";
+    const links=(project.results || []).map(file=>{
+      if (!file.url || !file.url.startsWith("/") || new URL(file.url,location.href).origin!==location.origin) return "";
+      return `<a class="ow-link" download href="${esc(file.url)}">${esc(file.name)}</a>`;
+    }).join("");
+    const flags=project.state==="ready" ? [
+      [project.assembly,"装配"],[!!project.holes,project.holes==="none"?"无需开孔":"开孔"],
+      [project.drawings,"出图"],[project.checked,"自检"]
+    ].map(([done,title])=>`<span data-done="${!!done}">${done?"✓ ":""}${title}</span>`).join("") : "";
+    const change=project.change;
+    const pendingChange=change && change.state!=="applied";
+    if (!flags && !links && !project.error && !pendingChange && project.state!=="failed") return "";
+    return `<section class="ow-model-progress">
+      ${flags?`<div class="ow-model-steps">${flags}</div>`:""}
+      ${pendingChange?`<p>${esc(change.summary || change.reason)}</p>
+        ${change.note?`<small>${esc(change.note)}</small>`:""}`:""}
+      ${project.error?`<p class="ow-model-error">${esc(project.error)}</p>`:""}
+      ${editable && project.projectId && project.state==="failed" && project.canRetry!==false?
+        '<button class="ow-link" type="button" data-model-retry>重试建模</button>':""}
+      ${links?`<details><summary>工程成果 · ${project.results.length} 份</summary>
+        <div class="ow-model-links">${links}</div></details>`:""}
+    </section>`;
+  }
+
   function technicalFacts(rows) {
     const facts = rows.filter(([,value]) => value != null && String(value).trim());
     return facts.length ? `<dl class="ow-tech-facts">${facts.map(([name,value]) =>
@@ -820,7 +890,8 @@
             return `<button type="button" data-tech-line="${esc(line.index)}" aria-pressed="false">
               <strong>${esc(line.name || line.specification || "产品")}</strong>
               <span>第 ${Number(line.index)+1} 项 · ${esc(line.quantity ?? "—")} ${esc(line.unit)}
-                ${!line.fileId ? "<em>缺图</em>" : ""}${issue}</span></button>`;
+                ${!line.fileId ? "<em>缺图</em>" : ""}${issue}</span>
+              <small data-tech-stage>${modelBadge(task.projects?.find(p=>p.line===line.index))}</small></button>`;
           }).join("") || "<small>暂无产品</small>"}</div>
           ${files.length ? `<h3>补充附件<small>${files.length} 项</small></h3>
             <div class="ow-tech-list">${files.map(file => `<button type="button" data-tech-file="${esc(file.id)}"
@@ -838,7 +909,7 @@
     </div>`;
   }
 
-  function wireTechnicalTask(body, order, task) {
+  function wireTechnicalTask(body, order, task, startLine) {
     const form=body.closest("form");
     const host=body.querySelector("[data-order-chat-host]"), detail=body.querySelector(".ow-tech-detail");
     const trigger=body.querySelector("[data-open-chat]");
@@ -854,6 +925,100 @@
     let current, activeTab = tabs[0], shown;
     const events=new AbortController();
     const on=(name,callback)=>window.addEventListener(name,callback,{signal:events.signal});
+    const launch=form.querySelector("[data-model-open]"), submit=form.querySelector('[data-decision="finish"]');
+    const projectFor=line=>task.projects?.find(project=>project.line===line);
+    let polling=false, retrying=false;
+    function elapsed() {
+      for (const time of body.querySelectorAll("[data-model-start]")) {
+        time.textContent=modelElapsed(Number(time.dataset.modelStart));
+      }
+    }
+    function actions() {
+      const project=projectFor(current?.index);
+      if (launch) {
+        launch.hidden=!project?.projectId;
+        launch.disabled=retrying;
+        launch.classList.toggle("ow-primary",!task.canSubmit);
+      }
+      if (submit && task.projects?.length) submit.hidden=!task.canSubmit;
+      elapsed();
+    }
+    if (launch) launch.onclick=()=>{
+      const project=projectFor(current?.index);
+      if (!project?.projectId || pending || busyQuestion || retrying) return;
+      const url=new URL(location.pathname,location.href);
+      url.searchParams.set("view","models");
+      url.searchParams.set("cabinetProject",project.projectId);
+      location.assign(url);
+    };
+    function update(latest) {
+      if (!latest || latest.id!==order.id || latest.task.id!==task.id || !body.isConnected) return;
+      if (latest.task.state!==task.state) return;
+      const previous=projectFor(current?.index);
+      Object.assign(order,latest,{task:Object.assign(task,latest.task)});
+      for (const button of products) {
+        const span=button.querySelector("span"), index=Number(button.dataset.techLine);
+        span.querySelector("[data-issue]")?.remove();
+        span.insertAdjacentHTML("beforeend",questionFlag(task,index));
+        button.querySelector("[data-tech-stage]").innerHTML=modelBadge(projectFor(index));
+      }
+      actions();
+      if (activeTab?.dataset.techTab==="notes") render();
+      else if (activeTab?.dataset.techTab==="config" &&
+          JSON.stringify(previous)!==JSON.stringify(projectFor(current?.index))) {
+        const slot=panel.querySelector("[data-model-details]");
+        if (slot) slot.innerHTML=modelDetails(projectFor(current.index),!!launch);
+      }
+    }
+    async function refreshModel(force=false) {
+      if (polling || events.signal.aborted || pending || busyQuestion || document.hidden || document.querySelector(".ow-feedback[open]") ||
+          !task.projects?.length || (!force && !task.projects.some(p=>modelPending(p)||p.change?.state==="pending"))) return;
+      polling=true;
+      try {
+        const data=await request(null,"",events.signal);
+        const rows=task.superviseOnly ? data.supervising : data.items;
+        const latest=rows?.find(row=>row.id===order.id && row.task.id===task.id);
+        if (events.signal.aborted || formState?.order!==order || pending || busyQuestion) return;
+        if (!latest || latest.task.state!==task.state) {
+          closeForm(true);
+          void api?.refresh?.();
+          notify("任务已变更，请查看最新进度。");
+          return;
+        }
+        update(latest);
+      } catch {
+        if (force && !events.signal.aborted) notify("工程进度暂时无法更新，请稍后重试。");
+      } finally { polling=false; }
+    }
+    if (task.projects?.length && task.state==="active") {
+      const clock=setInterval(elapsed,1000), poll=setInterval(()=>void refreshModel(),3500);
+      events.signal.addEventListener("abort",()=>{clearInterval(clock);clearInterval(poll);},{once:true});
+      on("focus",()=>void refreshModel(true));
+      on("pageshow",event=>{if(event.persisted) void refreshModel(true);});
+    }
+    panel.addEventListener("click",async event=>{
+      const button=event.target.closest("[data-model-retry]"), project=projectFor(current?.index);
+      if (!button || !launch || !project?.projectId || project.canRetry===false || retrying || pending || busyQuestion) return;
+      const error=form.querySelector(".ow-error");
+      error.hidden=true;retrying=true;actions();button.disabled=true;
+      const started=performance.now();
+      const ticking=()=>{button.textContent="正在重试 · "+((performance.now()-started)/1000).toFixed(1)+" 秒";};
+      ticking();
+      const timer=setInterval(ticking,250);
+      try {
+        const response=await fetch("/api/engineering/model-projects/"+encodeURIComponent(project.projectId)+"/order",{
+          method:"POST", headers:{"Content-Type":"application/json","X-NODO-Request":"engineering"},
+          body:JSON.stringify({action:"retry",revision:project.revision})
+        });
+        if (!response.ok) throw Error((await response.json().catch(()=>({}))).error || "建模重试失败。");
+        await refreshModel(true);
+      } catch (failure) {
+        error.hidden=false;error.textContent=failure.message || "建模重试失败。";
+      } finally {
+        clearInterval(timer);retrying=false;
+        button.textContent="重试建模";button.disabled=false;actions();
+      }
+    });
     function openChat(options={}) {
       if (!trigger) return;
       detail.hidden=true;host.hidden=false;trigger.setAttribute("aria-expanded","true");
@@ -868,8 +1033,6 @@
     }
     if(trigger) {
       trigger.onclick=()=>host.hidden ? openChat() : closeChat();
-      const chat=form.querySelector("[data-tech-discuss]");
-      if(chat) chat.onclick=()=>openChat();
       on("nodo:order-chat-close",closeChat);
       on("nodo:order-filter",e=>{
         const item=lines.find(l=>l.index===e.detail.line);
@@ -894,7 +1057,8 @@
       }
       panel.setAttribute("aria-labelledby",activeTab.id);
       panel.innerHTML = !current ? "" : activeTab.dataset.techTab === "notes" ? technicalRequirements(order,task,current)
-        : activeTab.dataset.techTab === "order" ? technicalOrderInfo(order,task,current) : technicalConfiguration(current);
+        : activeTab.dataset.techTab === "order" ? technicalOrderInfo(order,task,current)
+          : `<div data-model-details>${modelDetails(projectFor(current.index),!!launch)}</div>`+technicalConfiguration(current);
       panel.scrollTop = 0;
     }
     function display(id, lineChanged = false) {
@@ -910,6 +1074,7 @@
         current = line;
         body.dataset.activeLine = String(line.index);
         for (const button of products) button.setAttribute("aria-pressed",String(button.dataset.techLine === body.dataset.activeLine));
+        actions();
         render();
         body.dispatchEvent(new CustomEvent("technical-line-change",{bubbles:true,detail:{line:line.index}}));
       }
@@ -935,7 +1100,7 @@
     navigation(products,(_,index) => selectLine(lines[index]),true);
     navigation(files,button => display(button.dataset.techFile),true);
     navigation(tabs,tab => { if (activeTab !== tab) { activeTab = tab; render(); } },false);
-    if (lines.length) selectLine(lines[0]);
+    if (lines.length) selectLine(lines.find(line=>line.index===startLine) || lines[0]);
     else { render(); display(""); }
     return {
       destroy() { events.abort();closeChat();preview.destroy(); },
@@ -952,16 +1117,7 @@
         if (line) selectLine(line);
         openChat({question:question.id});
       },
-      update(latest) {
-        if (latest?.task.state!==task.state || latest.id!==order.id || !body.isConnected) return;
-        Object.assign(order,latest,{task:Object.assign(task,latest.task)});
-        for(const button of products){
-          const span=button.querySelector("span");
-          span.querySelector("[data-issue]")?.remove();
-          span.insertAdjacentHTML("beforeend",questionFlag(task,Number(button.dataset.techLine)));
-        }
-        if (activeTab?.dataset.techTab==="notes") render();
-      }
+      update
     };
   }
 
@@ -974,6 +1130,12 @@
       <small>${esc(task.id)}　${esc(task.issuerName)} 发起　${esc(task.source || "")}</small>
       <p>${esc(order.customer)}　${task.commitmentDue ? "该产品最近承诺交期 " + esc(task.commitmentDue) : "交货日期 " + esc(order.due || "未记录")}</p>
       <p>${portrait(task.person || task.supervisor,task.personName)}${esc(task.personName)}　${task.type==="handoff"?"画图截止时间":"办理期限"} ${esc(task.type==="handoff" && !task.drawingDeadline ? "未分配" : drawingDate(task.drawingDeadline || task.deadline))}</p>${lines}</div>
+      ${task.projects?.length?`<section class="ow-box ow-stack"><h4>工程进度</h4>
+        <ul class="ow-model-changes">${task.projects.map(project=>`<li>
+          <strong>${esc(project.name)}</strong>${modelBadge(project)}
+          ${project.change?`<p>${esc(project.change.summary)} ${esc(project.change.note)}</p>`:""}
+          ${engineeringDecisionButton(order,task,project)}
+        </li>`).join("")}</ul></section>`:""}
       ${(task.questions || []).map(q=>`<div class="ow-tech-question"><b>${esc(order.lines?.[q.line]?.name)} · 技术疑问</b>
         <p>${esc(q.note)}</p><small>${esc(q.by)} · ${esc(date(q.at))}</small></div>`).join("")}
       ${task.returnLine != null && task.state==="returned" ? `<p><small>需补资料的产品</small>　${esc(order.lines?.[task.returnLine]?.name)}</p>` : ""}
@@ -983,17 +1145,51 @@
       ${fileLinks(files)}
       <details class="ow-box"><summary>办理记录</summary>${order.work.events.filter(e=>e.task===task.id).map(eventRow).join("")}</details></div>`;
   }
+  function canDecideEngineering(order,task,project) {
+    return task?.type==="handoff" && task.state==="active" && project?.change?.state==="pending"
+      && order.work.actions?.includes("decideEngineering");
+  }
+  function engineeringDecisionButton(order,task,project) {
+    return canDecideEngineering(order,task,project) ? `<button type="button" class="ow-btn ow-primary"
+      data-ow="decideEngineering" data-ref="${esc(task.id)}" data-project="${esc(project.projectId)}"
+      data-version="${esc(project.change.version)}">审批变更</button>` : "";
+  }
+  function engineeringDecision(order,ref,id,version) {
+    const task=order.work.tasks?.find(t=>t.id===ref);
+    const project=task?.projects?.find(p=>p.projectId===id);
+    if (!canDecideEngineering(order,task,project) || String(project.change.version)!==String(version)) {
+      notify("该版本已处理或不在当前办理范围，请查看最新进度。");
+      return;
+    }
+    const change=project.change;
+    openForm(order,"decideEngineering",
+      `<section class="ow-box ow-wide ow-stack"><strong>${esc(project.name)}</strong>
+        <div>${esc(task.personName)} · V${esc(project.revision)}</div>
+        <small>变更内容</small><p>${esc(change.summary)}</p>
+        <small>变更原因</small><p>${esc(change.reason)}</p></section>`+
+      note("审批意见（退回时必填）","note","",false), {
+        ref,submit:"批准变更",extra:'<button type="submit" value="return" class="ow-btn">退回修改</button>',
+        collect:(data,button)=>{
+          const decision=button?.value==="return" ? "return" : "approve";
+          const note=String(data.get("note") || "").trim();
+          if (decision==="return" && !note) throw Error("请填写退回原因。");
+          return {projectId:id,draftVersion:change.version,decision,note};
+        }
+      });
+  }
   function taskCards(order, tasks = order.work.tasks, heading = "技术交接与工厂整改") {
     const w = order.work;
     if (!tasks?.length) return "";
     return `<section class="ow-stack ow-task-cards"><h3>${esc(heading)}</h3>${tasks.map(task=>
-      `<div class="ow-row ow-box"><div><b>${esc(task.title)}</b>　${esc(task.stateLabel)}
+      `<div class="ow-row ow-box"><div><b>${esc(task.title)}</b>　${esc(projectSummary(task))}
       <small>${portrait(task.person,task.personName)}${esc(task.personName)} · ${task.deadline} · ${task.lines.length} 项</small></div>
       ${task.type==="handoff" ? orderButton(order.id,task.id,"讨论") : discuss("handoff",order.id,task.id,"讨论")}
       ${btn("details","查看",false,task.id)}
       ${task.state === "returned" && w.actions.includes("supplement") ? btn("supplement",undefined,true,task.id) : ""}
       ${task.state === "verify" && (task.issuer===w.actor || w.reviewer) && w.actions.includes("verify")
-        ? btn("verify",undefined,true,task.id) : ""}</div>`).join("")}</section>`;
+        ? btn("verify",undefined,true,task.id) : ""}</div>
+      ${(task.projects || []).filter(p=>canDecideEngineering(order,task,p)).map(p=>
+        `<div class="ow-row ow-box"><strong>${esc(p.name)}</strong>${engineeringDecisionButton(order,task,p)}</div>`).join("")}`).join("")}</section>`;
   }
   function technicalPrompt(action, order, task, body) {
     const index = Number(body.dataset.activeLine);
@@ -1001,9 +1197,13 @@
     const feedback = action==="question" || action==="return";
     if (pending || (feedback && !line)) return;
     const assigning = action==="assignTechnical", reviewing=action==="approveDrawings";
+    const submitting=action==="finish" && task.projects?.length;
+    if (submitting && !task.canSubmit) return;
     const noteLabel = {return:"退回原因",question:"需要销售确认的内容",finish:"办理结果",approveDrawings:"审核意见或退回原因"};
     const submit = {return:"退回补资料",question:"提交疑问",finish:"完成处理",assignTechnical:"确认分配",approveDrawings:"审核通过"};
-    const content = assigning ? select("person","技术人员",order.work.designers || [],"选择技术人员",true)+
+    const content = submitting ? `<section class="ow-box ow-stack ow-wide">${task.projects.map(project=>
+      `<div class="ow-row"><strong>${esc(project.name)}</strong><small>V${esc(project.revision)} · 已自检</small></div>`
+    ).join("")}</section>` : assigning ? select("person","技术人员",order.work.designers || [],"选择技术人员",true)+
       field("drawingDeadline","画图截止时间",task.drawingDeadline || "","datetime-local",
         task.commitmentDue ? 'required max="'+esc(task.commitmentDue)+'T23:59"' : "required")+
       note("分配说明","note","",false) :
@@ -1012,12 +1212,12 @@
     const modal = document.createElement("dialog");
     modal.className="ow-dialog ow-feedback arc-workbench-theme";
     modal.setAttribute("aria-labelledby","ow-decision-title");
-    modal.innerHTML='<form class="ow-form"><header><div><h2 id="ow-decision-title">'+esc(reviewing?"审核图纸":labels[action])+
+    modal.innerHTML='<form class="ow-form"><header><div><h2 id="ow-decision-title">'+esc(submitting?"提交主管审图":reviewing?"审核图纸":labels[action])+
       '</h2><small>'+esc(order.id+" · "+(feedback?line.name:order.customer))+'</small></div></header>'+
       '<section class="ow-fields">'+content+'</section><div role="alert" class="ow-error" hidden></div>'+
       '<footer><small class="ow-unsaved" role="status"></small><button type="button" class="ow-btn">取消</button>'+
       (reviewing?'<button type="submit" value="returnDrawings" class="ow-btn">退回修改</button>':"")+
-      '<button type="submit" class="ow-btn ow-primary">'+submit[action]+'</button></footer></form>';
+      '<button type="submit" class="ow-btn ow-primary">'+(submitting?"确认提交":submit[action])+'</button></footer></form>';
     const form=modal.querySelector("form"), error=form.querySelector(".ow-error");
     const original=formState, nonce=crypto.randomUUID();
     let dirty=false;
@@ -1035,6 +1235,7 @@
       const cmd=event.submitter?.value || action;
       const values=Object.fromEntries(new FormData(form));
       if (feedback) values.line=index;
+      if (submitting) values.note="工程已自检，提交主管审图";
       if (cmd==="returnDrawings" && !values.note.trim()) {
         error.textContent="请填写图纸退回原因。";error.hidden=false;return;
       }
@@ -1069,10 +1270,10 @@
       }
     };
     document.body.append(modal);modal.showModal();
-    form.querySelector("select,textarea")?.focus();
+    form.querySelector("select,textarea,button[type=button]")?.focus();
   }
 
-  function openTechnicalHandoff(order, task, reviewing=false) {
+  function openTechnicalHandoff(order, task, reviewing=false, startLine) {
     const state=task.state;
     const tracking=Boolean(task.superviseOnly);
     const receiving=!reviewing && !tracking && (state==="awaitingSupervisor" || state==="waiting");
@@ -1082,31 +1283,36 @@
     const command=(key,name,primary=false)=>'<button type="button" class="ow-btn'+(primary?" ow-primary":"")+
       '" data-decision="'+key+'">'+name+'</button>';
     const tools=[];
-    if (account?.messages && !reviewing) tools.push('<button type="button" class="ow-btn" data-tech-discuss>发起讨论</button>');
-    else if (ask) tools.push(command("question","标记疑问"));
+    if (!account?.messages && ask) tools.push(command("question","标记疑问"));
     if (ask && state!=="waiting") tools.push(command("return","退回补资料"));
     if (reviewing) tools.push(command("approveDrawings","审核图纸",true));
     else if (dispatch) tools.push(order.work.designers?.length ? command("assignTechnical","继续分配",true):
       '<small>暂无可分配的技术人员</small>');
-    else if (!tracking && state==="active") tools.push(btn("engUpload","上传技术资料"),command("finish","完成技术处理",true));
+    else if (!tracking && state==="active") {
+      if (task.projects?.length) tools.push(
+        '<button type="button" class="ow-btn ow-primary" data-model-open>进入三维建模</button>',
+        command("finish","提交主管审图",true));
+      else tools.push(btn("engUpload","上传技术资料"),command("finish","完成技术处理",true));
+    }
     const title = tracking?"查看技术任务":reviewing?"审核图纸":receiving?labels[action]:dispatch?labels.assignTechnical:"订单技术交接";
     const form=openForm(order,receiving?action:"details",technicalTaskBody(order,task),{
       title,ref:task.id,submit:"确认接收",readOnly:!receiving,extra:tools.join("")
     });
     if (!form) return;
     const body=form.querySelector("[data-tech-body]");
-    formState.viewer=wireTechnicalTask(body,order,task);
+    if (state==="active" && task.projects?.length && !tracking) form.querySelector('footer [data-ow="close"]').remove();
+    formState.viewer=wireTechnicalTask(body,order,task,startLine);
     form.querySelector("[data-ow=engUpload]")?.addEventListener("click",()=>uploadForm(order,task.id));
     for (const command of form.querySelectorAll("[data-decision]"))
       command.onclick=()=>technicalPrompt(command.dataset.decision,order,task,body);
-    form.querySelector("[data-tech-line]")?.focus({preventScroll:true});
+    form.querySelector('[data-tech-line][aria-pressed=true]')?.focus({preventScroll:true});
   }
 
-  function processTask(order, key, ref) {
+  function processTask(order, key, ref, startLine) {
     const task = order.task || order.work.tasks.find(t=> t.id===ref || !ref &&
       (key==="supplement" ? t.state==="returned" : t.state==="verify" && (order.work.reviewer || t.issuer===order.work.actor)));
     if (!task) return;
-    if (order.task && task.type==="handoff") return openTechnicalHandoff(order,task);
+    if (order.task && task.type==="handoff") return openTechnicalHandoff(order,task,false,startLine);
     const ctx = taskBody(order,task);
     const options = {ref:task.id};
     if (key === "supplement") return openForm(order,key, ctx+note("补件说明")+pickFiles(order,task),{...options,submit:"重新提交"});
@@ -1167,13 +1373,19 @@
 
 
   function openDrawingApproval(order, handoffs) {
-    const rows=handoffs.filter(row=>row.id===order.id && row.task.reviewOnly && row.work.version===order.work.version);
+    const rows=handoffs?.filter(row=>row.id===order.id && row.task.reviewOnly);
+    if (!rows || rows.some(row=>row.work.version!==order.work.version ||
+        row.task.projects?.some(project=>!project.checked || !project.results?.length))) {
+      notify("审图资料未同步，请刷新后核对送审版本。");
+      void api?.refresh?.();
+      return;
+    }
     if (rows.length) {
       const first=rows[0], unique=items=>Array.from(new Map(items.map(i=>[i.id,i])).values());
       const lines=rows.flatMap(row=>row.lines).sort((a,b)=>a.index-b.index);
       const files=unique([...rows.flatMap(row=>row.work.files),...(order.work.technicalFiles || [])]);
       const task={...first.task,stateLabel:"待审核图纸",files:files.map(f=>f.id),lines:lines.map(l=>l.index),
-        questions:rows.flatMap(row=>row.task.questions || [])};
+        projects:rows.flatMap(row=>row.task.projects || []),questions:rows.flatMap(row=>row.task.questions || [])};
       const work={...order.work,files,events:rows.flatMap(row=>row.work.events)};
       return openTechnicalHandoff({...first,task,lines,work},task,true);
     }
@@ -1219,7 +1431,7 @@
         reviews = assigned.value.filter(reviewOps).map(order=>({
           id:"drawings:"+order.id, name:order.name, customer:order.customer, reference:order.id,
           status:"review", phase:"待审核图纸", due:order.work.drawingDeadline || "", assignedToMe:true,
-          open:()=>openDrawingApproval(order,orders.status==="fulfilled" ? orders.value.items : [])
+          open:()=>openDrawingApproval(order,orders.status==="fulfilled" ? orders.value.items : null)
         }));
         productionTasks = assigned.value.flatMap(order => {
           const action = ["scheduleProduction","receiveProduction","step","receiveQuality","inspect","stock","recordMaterials"]
@@ -1242,12 +1454,12 @@
           const tracking=!!item.superviseOnly;
           return {id:task.id, tracking,reviewQuestion:!!question,name:task.commitmentDue ? task.title : item.name, customer:item.customer, reference:item.id,
             searchText:item.lines.flatMap(line=>[line.name,line.specification,line.drawingVersion]).join(" "),
-            status:categories[task.state], phase:question ? "销售已回复 · 待复核" : task.stateLabel, due:task.drawingDeadline || task.deadline || "",
+            status:categories[task.state], phase:question ? "销售已回复 · 待复核" : projectSummary(task), due:task.drawingDeadline || task.deadline || "",
             assignedToMe:!tracking && (!task.person || task.person===account.id), assignee:task.personName,
-            open:()=>{
-              processTask(order,"details",task.id);
+            open:startLine=>{
+              processTask(order,"details",task.id,startLine);
               if (task.type==="handoff") {
-                if (question && formState?.order===order) formState.viewer?.focusQuestion(question);
+                if (question && !Number.isInteger(startLine) && formState?.order===order) formState.viewer?.focusQuestion(question);
                 return;
               }
               if (task.state==="active") formState?.form.querySelector("footer")?.insertAdjacentHTML("afterbegin",
@@ -1257,6 +1469,15 @@
         });
       }
       update();
+      const route=new URL(location.href);
+      if (route.searchParams.get("view")==="dashboard" && route.searchParams.has("workLine") && !formState) {
+        const linked=tasks.find(row=>row.reference===route.searchParams.get("workItem") && row.id===route.searchParams.get("workTask"));
+        if (linked) {
+          linked.open(Number(route.searchParams.get("workLine")));
+          route.searchParams.delete("workLine");
+          history.replaceState(history.state,"",route);
+        }
+      }
       return !failure;
     }
     const controller = {refresh, handoff:ref=>handoffs.get(ref), dispose:()=>{
@@ -1876,6 +2097,7 @@
     if (key==="upload") return uploadForm(order);
     if (key==="mark") return save(order,"mark",{}).catch(err=>{ notify(err.message); reportOrderError(err.message); });
     if (key==="issue") return issue(order);
+    if (key==="decideEngineering") return engineeringDecision(order,ref,trigger.dataset.project,trigger.dataset.version);
     if (["details","verify","supplement"].includes(key)) return processTask(order,key,ref);
     if (["submit","review","decide"].includes(key)) return reviewForm(order,key);
     editing(order,key);
@@ -1931,6 +2153,10 @@
         api.side("comments");
         const comment = document.querySelector("[data-unread=true]");
         comment?.scrollIntoView({block:"nearest"});
+      } else if (key === "engineering-change") {
+        api.tab("execution");
+        if (!formState && !pending)
+          engineeringDecision(order,route.get("ref"),route.get("projectId"),route.get("draftVersion"));
       } else if (key === "order-question") {
         const ref=route.get("ref"),id=route.get("question");
         const task=order.work.tasks?.find(t=>t.id===ref && t.type==="handoff");

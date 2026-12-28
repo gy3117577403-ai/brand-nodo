@@ -24,6 +24,7 @@ import engineering_handoff as engineering
 import engineering_hole_import as hole_import
 import engineering_hole_roles as hole_roles
 import engineering_openings as openings
+import engineering_order_model as order_model
 from ae_inner_openings import add_face as with_inner_face
 import engineering_hole_checks as hole_checks
 import engineering_stock as stock
@@ -222,13 +223,14 @@ def create(db, company, member, data):
 def delete_local(db, company, member, reference):
     scope = (reference, company, member)
     project = db.execute(
-        "SELECT 1 FROM engineering_model_projects WHERE id=? AND company=? AND member=? AND sales_task IS NULL", scope,
+        "SELECT initial FROM engineering_model_projects WHERE id=? AND company=? AND member=? AND sales_task IS NULL", scope,
     ).fetchone()
     if not project:
         need(db.execute(
             "SELECT 1 FROM engineering_removed_model_projects WHERE id=? AND company=? AND member=?", scope,
         ).fetchone(), "未找到可删除的本地工程。", 404)
         return
+    need("_orderSelection" not in json.loads(project["initial"]), "订单工程随技术任务保留，不能单独删除。", 409)
     db.execute("DELETE FROM engineering_drawing_jobs WHERE workspace=1 AND task_id=?", (reference,))
     db.execute(f"DELETE FROM {takeoff.WORKSPACE_TAKEOFFS} WHERE task_id=?", (reference,))
     db.execute(f"DELETE FROM {cabinet.WORKSPACE_PREVIEWS} WHERE task_id=?", (reference,))
@@ -353,13 +355,15 @@ def save_draft(db, row, task, data):
     expected = data.get("version")
     need(type(expected) is int and expected >= 0 and "value" in data, "草稿保存请求无效。")
     value = clean_draft(data["value"])
-    if task is None:
+    active = active_model(db, row, task)
+    order = order_model.packet(row, active) if task is None and active and value is not None else {}
+    if task is None and not order:
         sync_draft_lifting(db, row, value)
         if value is not None:
             value.update(stock.selection(json.loads(row["initial"]), value["sheetStock"]))
     elif value is not None:
-        packet = engineering.configuration_packet(task)
-        source = packet["specs"]
+        packet = order or engineering.configuration_packet(task)
+        source = cabinet.preview_summary(active) if order else packet["specs"]
         if packet.get("salesAssembly"):
             sales_door_lock.apply_choice(value, source, value.get("fixingSettings"))
             previous = json.loads(row["draft"])["parts"] if row["draft"] else ()
@@ -371,7 +375,6 @@ def save_draft(db, row, task, data):
             value["sheetStock"].setdefault("mount", source["sheetStock"]["mount"])
         value.update(stock.selection(source, value["sheetStock"]))
     draft_base = check_base(data.get("base")) if value is not None else None
-    active = active_model(db, row, task)
     current = basis(task, active)
     stored = draft_state(row, current)
     if stored["value"] == value and (value is None or stored["base"] == draft_base):
@@ -659,9 +662,10 @@ def draft_inputs(db, row, task, active, draft):
         orig = cabinet.preview_summary(active)
     sheet = stock.requested(db, row["company"], draft["sheetStock"], orig["sheetStock"])
     dims = cabinet.dimensions(draft["dimensions"])
-    specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, orig, independent=task is None),
+    packet = engineering.configuration_packet(task) if task is not None else order_model.packet(row, active, baseline)
+    specs = {"kind": "cabinet", "model": draft["model"], **stock.proposal(sheet, orig, independent=not packet and task is None),
              "doorHinge": hinge(draft["model"], draft["doorHinge"], required=True), **dims}
-    if task is not None:
+    if task is not None or packet.get("orderModel"):
         sales_door_lock.apply_choice(specs, orig)
     proposal = cabinet.cabinet_specs(None, specs)
     source_parts = assembly.source_parts(db, task) if task is not None else []
@@ -670,10 +674,8 @@ def draft_inputs(db, row, task, active, draft):
     if task is None and draft["model"] in ("AE-101", "AE-202"):
         parts = ae_fixings.ae_lifting.sync_parts(db, row["company"], parts, dims["depth"])
     selected = assembly.selections(db, row, source_parts, previous, parts, saved_draft=True)
-    if task is not None:
-        packet = engineering.configuration_packet(task)
-        if packet.get("salesAssembly"):
-            selected = sales_assembly.sync_parts(db, row["company"], selected, packet["materialBom"], dims["depth"])
+    if packet.get("salesAssembly"):
+        selected = sales_assembly.sync_parts(db, row["company"], selected, packet["materialBom"], dims["depth"])
     assembly.check_lock_selection(db, row["company"], dict(draft, parts=selected),
                                   lock_baseline(db, row, task, active))
     if task is None and draft["model"] in ("AE-101", "AE-202"):
@@ -697,11 +699,12 @@ def draft_inputs(db, row, task, active, draft):
     return baseline, orig, dims, proposal, selected
 
 
-def sales_revision(db, task, original, packet, proposal, parts, draft, overrides, policy):
+def sales_revision(db, source, original, packet, proposal, parts, draft, overrides, policy):
     assembly.check_sales_options(draft.get("assemblyOptions"), draft.get("fixingSettings"), packet["materialBom"])
     return sales_assembly.engineering_revision(
-        db, task["company"], proposal, original, packet["materialBom"], parts,
-        fixing=draft.get("fixingSettings"), hinges=draft.get("hingeSettings"), locks=overrides, policy=policy)
+        db, source["company"], proposal, original, packet["materialBom"], parts,
+        fixing=draft.get("fixingSettings"), hinges=draft.get("hingeSettings"), locks=overrides, policy=policy,
+        order_model=bool(packet.get("orderModel")))
 
 
 def preview_assembly(db, company, member, reference, data):
@@ -719,13 +722,15 @@ def preview_assembly(db, company, member, reference, data):
     material_catalog.validate_parts(db, company, proposal, [p for p in parts if not p.get("cabinetMount")],
                                     independent=task is None)
     original = {}
-    packet = engineering.configuration_packet(task) if task is not None else {}
-    if packet.get("materialBom"):
+    packet = engineering.configuration_packet(task) if task is not None else order_model.packet(row, active)
+    if packet.get("orderModel"):
+        original = packet["orderModel"]
+    elif packet.get("materialBom"):
         original = json.loads(changes.line_record(db, task)["fields"])
     policy = editions.project(db, company, editions.active_sheet(row, task, active, packet), data.get("mountUpdates"))
     if packet.get("salesAssembly"):
         draft["hingeSettings"] = ae_hinges.options(data.get("hingeSettings"))
-        sheet, _ = sales_revision(db, task, original, packet, proposal, parts, draft, overrides, policy)
+        sheet, _ = sales_revision(db, task or row, original, packet, proposal, parts, draft, overrides, policy)
     else:
         fields = quote_bom.engineering_fields(proposal, original)
         need(not data.get("assemblyOptions") or task is None or original.get("materialBom"), "原交接没有物料清单，无法更改标配。")
@@ -814,7 +819,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     payload = cabinet.prepared_model(row["id"], str(version), proposal, dims, parts, holes,
                                      newest["revision"] if newest else 0, verify_stock=True)
     draft_fields = {"kind": "cabinet", "model": draft["model"], **dims}
-    packet = engineering.configuration_packet(task) if task is not None else {}
+    packet = engineering.configuration_packet(task) if task is not None else order_model.packet(row, active)
     if draft.get("assemblyOptions") and not packet.get("salesAssembly"):
         need(task is None or packet.get("materialBom"), "原交接没有物料清单，无法更改标配。")
         payload["assemblyOptions"] = draft["assemblyOptions"]
@@ -826,9 +831,11 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     if draft.get("mountUpdates"):
         payload["mountUpdates"] = draft["mountUpdates"]
     if packet.get("salesAssembly"):
-        original = json.loads(changes.line_record(db, task)["fields"])
+        original = packet.get("orderModel") or json.loads(changes.line_record(db, task)["fields"])
         policy = editions.project(db, row["company"], editions.active_sheet(row, task, active, packet), draft.get("mountUpdates"))
-        sheet, draft_fields = sales_revision(db, task, original, packet, proposal, parts, draft, overrides, policy)
+        sheet, draft_fields = sales_revision(db, task or row, original, packet, proposal, parts, draft, overrides, policy)
+        if packet.get("orderModel"):
+            payload["_orderSelection"] = order_model.frozen_selection(draft_fields)
         sales_door_lock.apply_choice(payload, draft_fields)
         payload["materialBom"] = quote_bom.for_technical(sheet)
     elif packet.get("materialBom"):
@@ -868,7 +875,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
     if task is None and "fixingPlan" in sheet:
         payload["fixingRows"] = [r for r in quote_bom.for_technical(sheet)["rows"]
                                  if not r["depth"] and ae_fixings.kind(r)]
-    if task is None and ("hingePlan" in sheet or "fixingPlan" in sheet):
+    if task is None and not packet.get("salesAssembly") and ("hingePlan" in sheet or "fixingPlan" in sheet):
         draft_fields["materialBom"] = sheet
     payload["positionPins"] = draft.get("positionPins", [])
     standard = standard_parts(draft_fields)

@@ -277,7 +277,8 @@ function DrawingDownloads({ sheet, downloads, label }: { sheet?: CabinetDrawingS
 }
 
 export function CabinetDrawings({ project, revision, workspace, label, historical, draftGeometry, pendingDraft,
-  model, disabled, onRevision, onViewArchive, go, restore, onRestore, snapshot }: {
+  model, disabled, onRevision, onViewArchive, go, restore, onRestore, snapshot, onArchive }: {
+  onArchive?: () => void;
   snapshot?:import('./bom-data').Sheet;
   go:DeliveryActions["go"]; restore?:{no:string;key:string};onRestore:(no:string,key:string)=>void;
   project: ModelProject; revision: number; workspace: boolean; label: string;
@@ -301,6 +302,12 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
   const production = tab === "production";
   const forms = useProductionForms(task, revision, workspace, production, !draftGeometry && revision > 0);
   const view = !draftGeometry && loadedView?.revision === revision ? loadedView : null;
+  const notified = useRef(false);
+  useEffect(() => {
+    if (view?.state !== "ready" || notified.current || !onArchive) return;
+    notified.current = true;
+    onArchive();
+  }, [view?.state, onArchive]);
   useEffect(() => {
     setRequesting(false);
     setError("");

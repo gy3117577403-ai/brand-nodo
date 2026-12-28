@@ -698,7 +698,7 @@ def sync_parts(db, company, parts, prior, depth, *, previous=(), fixing=None):
 
 
 def engineering_revision(db, company, configuration, previous, prior, loose, *, fixing, hinges, locks,
-                         policy, confirmed_at=None):
+                         policy, confirmed_at=None, order_model=False):
     """Replay a sales selection with engineering positions, never a second priced BOM.
 
     Only a change proposal receives a new commercial snapshot. Neither the
@@ -778,7 +778,7 @@ def engineering_revision(db, company, configuration, previous, prior, loose, *, 
     same = same and fields.get("innerEquipment") == previous.get("innerEquipment")
     # The price library is not an input to the CAD payload. Keep the original
     # quote picks and charge an added option once, never a follower or stock part.
-    if confirmed_at:
+    if confirmed_at or order_model:
         fields["catalogParts"] = {k: [dict(p, assemblyScope=assembly.scope) for p in group]
                                   for k, group in groups.items()}
     current = assembly.snapshot(sheet, selected, confirmed_at,

@@ -48,6 +48,7 @@ import staff_business
 import messages
 import releases
 import order_work
+import engineering_orders
 import fulfillment
 import engineering_projects
 import engineering_stock
@@ -3541,6 +3542,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def connect_workspace(self):
         db = connect(self.server.db_path, principal=self.principal)
+        db.cad_exchange = getattr(self.server, "cad_exchange", None)
         db.preview_fulfillment = getattr(self.server, "preview_fulfillment", {})
         db.staff_database = self.server.db_path
         if getattr(self, "workspace_policy", None):
@@ -3988,8 +3990,11 @@ class Handler(BaseHTTPRequestHandler):
                 db.staff_policy = staff_business.read_policy(self.server.db_path, db, self.principal, employee, COMPANY)
             if self.command == "GET":
                 args = parse_qs(route.query)
-                if "file" in args:
-                    name, content, mime = order_work.download(db, COMPANY, self.principal, args["file"][0])
+                if "file" in args or "engineeringProject" in args:
+                    if "engineeringProject" in args:
+                        name, content, mime = engineering_orders.artifact(db, COMPANY, self.principal, args)
+                    else:
+                        name, content, mime = order_work.download(db, COMPANY, self.principal, args["file"][0])
                     from urllib.parse import quote
                     mode = "inline" if "preview" in args and mime != "application/octet-stream" else "attachment"
                     return self.reply(200, content, mime, extra={
@@ -4009,6 +4014,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 result = order_work.act(db, COMPANY, self.principal, data)
             recipients = getattr(db, "order_message_members", ())
+        if self.command == "POST" and data.get("action") == "take" and hasattr(self.server, "order_models"):
+            self.server.order_models()
         # Wake current conversations only after both the order event and its message commit.
         hub = getattr(self.server, "message_changes", None)
         if recipients and hub:
@@ -4145,6 +4152,8 @@ class Handler(BaseHTTPRequestHandler):
             if not read:
                 db.execute("BEGIN IMMEDIATE")
             if workspace:
+                if not read:
+                    engineering_orders.guard(db, reference, self.principal, ["drawings"], writing=True)
                 row, task = engineering_projects.find(db, COMPANY, member, reference)
                 need(row and task is None, "请从生效工程修订查看出图。", 404)
                 subject = row["id"]
@@ -4170,8 +4179,16 @@ class Handler(BaseHTTPRequestHandler):
             need(selected, "本版三维尚未归档。", 404)
             payload = json.loads(selected["payload"])
             payload["drawingProject"] = project
-            if not workspace:
-                quantity = packet["specs"].get("quantity")
+            link = engineering_orders.lookup(db, reference) if workspace else None
+            if link or not workspace:
+                if link:
+                    order, _ = engineering_orders.context(db, link, self.principal)
+                    quantity = order.lines[link["line"]].get("quantity")
+                    if not read:
+                        need(not row["draft"] and engineering_orders.latest(db, reference)["revision"] == revision,
+                             "请先处理工程草稿并选择当前修订。", 409)
+                else:
+                    quantity = packet["specs"].get("quantity")
                 if positive(quantity):
                     value = float(quantity)
                     payload["quantity"] = int(value) if value.is_integer() else value
@@ -4319,10 +4336,24 @@ class Handler(BaseHTTPRequestHandler):
         read = self.command in ("GET", "HEAD")
         exchange = getattr(self.server, "cad_exchange", None)
         if len(steps) == 1 and read:
-            return self.reply(200, encoded(engineering_projects.directory(db, COMPANY, member, exchange)).encode())
+            directory = engineering_projects.directory(db, COMPANY, member, exchange)
+            numbers = dict(db.execute("""SELECT e.project,e.number FROM order_engineering e
+                JOIN engineering_model_projects p ON p.id=e.project WHERE e.company=? AND p.member=?""",
+                                      (COMPANY, member)))
+            for row in directory["local"]:
+                if row["id"] in numbers:
+                    row["orderNumber"] = numbers[row["id"]]
+            return self.reply(200, encoded(directory).encode())
 
         reference = uid(steps[1]) if len(steps) > 1 else None
         path = steps[2:]
+        managed = reference and engineering_orders.lookup(db, reference)
+        if managed:
+            employee = staff_business.binding(db, self.principal) if self.principal else None
+            need(employee == getattr(self, "bound_employee", None), "身份已变化，请刷新。", 403)
+            if employee is not None:
+                db.staff_policy = staff_business.read_policy(self.server.db_path, db, self.principal, employee, COMPANY)
+            engineering_orders.guard(db, reference, self.principal, path, writing=not read)
         if len(path) == 3 and path[0] == "previews" and path[2] == "production":
             return self.serve_production(db, reference, path[1], origin, member, workspace=True)
         if read and not (path and path[0] in {"previews", "hole-imports", "plate-review"}):
@@ -4344,6 +4375,14 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(length))
             need(isinstance(data, dict), "工程资料格式无效。", 400)
 
+        if path == ["order"] and not read:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                engineering_orders.act(db, reference, self.principal, data)
+                info = engineering_orders.owner_info(db, reference, self.principal)
+            if data.get("action") in {"priority", "retry"} and hasattr(self.server, "order_models"):
+                self.server.order_models()
+            return self.reply(200, encoded(info).encode())
         if path and path[0] == "previews":
             return self.serve_project_preview(db, reference, path, read, member, exchange)
         if path and path[0] == "hole-imports":
@@ -4375,24 +4414,36 @@ class Handler(BaseHTTPRequestHandler):
                     reference = engineering_projects.create(db, COMPANY, member, data)
                 else:
                     need(path in (["draft"], ["generate"], ["plate-review"]), "工程项目地址无效。", 404)
+                    if managed:
+                        engineering_orders.guard(db, reference, self.principal, path, writing=True)
                     row, task = engineering_projects.find(db, COMPANY, member, reference, create_sales=True)
                     if path == ["draft"]:
                         saved = engineering_projects.save_draft(db, row, task, data)
+                        if managed:
+                            saved["requiresChange"] = engineering_orders.change_needed(
+                                db, engineering_orders.project(db, reference))
                     elif path == ["plate-review"]:
                         engineering_projects.start_plate_review(db, row, task, data.get("version"), exchange)
                     else:
+                        if managed:
+                            engineering_orders.before_generate(db, row)
                         save_decision = engineering_projects.generate(
                             db, row, task, data.get("version"), exchange, standard_parts,
                             confirmation=data.get("confirmation"),
                         )
             if path == ["draft"]:
                 return self.reply(200, encoded(saved).encode())
+            if managed and path == ["generate"] and hasattr(self.server, "order_models"):
+                self.server.order_models()
         row, task = engineering_projects.find(db, COMPANY, member, reference)
         viewer = getattr(self.server, "price_viewer", None)
         result = engineering_projects.view(db, row, task, member, exchange, bool(viewer and viewer.is_file()),
                                            standard_parts, cad_root=getattr(self.server, "cad_drawing_root", None))
         if save_decision is not None:
             result["saveDecision"] = save_decision
+        if managed:
+            result["order"] = engineering_orders.owner_info(db, reference, self.principal)
+            result["editable"] = result["order"]["editable"]
         return self.reply(200, encoded(result).encode())
 
     def serve_hole_import(self, db, reference, path, read, member, exchange, data):
@@ -4403,6 +4454,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 with db:
                     db.execute("BEGIN IMMEDIATE")
+                    engineering_orders.guard(db, reference, self.principal, ["hole-imports"], writing=True)
                     row, task = engineering_projects.find(db, COMPANY, member, reference)
                     need(row, "请先导入工程原图。", 409)
                     result = engineering_projects.hole_datum(db, row, task, data)
@@ -4415,6 +4467,7 @@ class Handler(BaseHTTPRequestHandler):
             need(not path or path == ["apply"], "孔组地址无效。", 404)
             with db:
                 db.execute("BEGIN IMMEDIATE")
+                engineering_orders.guard(db, reference, self.principal, ["hole-imports"], writing=True)
                 row, task = engineering_projects.find(db, COMPANY, member, reference)
                 need(row, "此工程尚无可用草稿。", 404)
                 if path:
@@ -5682,6 +5735,9 @@ def main():
     service.cad_exchange = args.cad_exchange.resolve() if args.cad_exchange else None
     service.cad_drawing_root = args.cad_drawing_root.resolve() if args.cad_drawing_root else None
     service.price_covers = args.price_covers
+    service.order_models = engineering_orders.coordinator(
+        service.db_path, service.cad_exchange, service.cad_drawing_root, connect)
+    service.order_models()
     service.serve_forever()
 
 

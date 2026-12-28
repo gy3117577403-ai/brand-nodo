@@ -64,7 +64,7 @@ export function ApprovalNotice({ ownerId, notifications, onNavigate }: Props) {
   if (!item?.href) return null;
   const route = item.orderId && new URL(item.href, location.href).searchParams.get("orderTask");
   const action = route === "order-question" ? "去处理" : route === "technical-info" ? "查看疑问" : route === "supplement" ? "补充资料"
-    : !route || route === "review" ? "去审批" : item.tone === "warning" ? "查看退回原因" : "查看结果";
+    : !route || route === "review" || route === "engineering-change" ? "去审批" : item.tone === "warning" ? "查看退回原因" : "查看结果";
   return createPortal(
     <aside className={styles.notice} aria-label="审批提醒" key={item.id}
       onMouseEnter={() => pause(true)} onMouseLeave={() => pause(false)}

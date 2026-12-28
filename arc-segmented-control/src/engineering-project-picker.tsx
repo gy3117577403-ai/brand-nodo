@@ -249,7 +249,7 @@ export function ProjectPicker({ current, disabled = false, onPick, beforeCreate,
                       {project.id === current?.id && <Check size={14} aria-hidden="true" />}</span>
                   </button>
                 </div>
-                {group.key === "local" && <div role="gridcell">
+                {group.key === "local" && !project.orderNumber && <div role="gridcell">
                   <Button variant="ghost" type="button" size="sm" className="eng-project-delete"
                     aria-label={"删除本地工程 " + project.name} title="删除工程" disabled={disabled || checking}
                     onClick={() => { setDeleting(project); setOpen(false); }}>

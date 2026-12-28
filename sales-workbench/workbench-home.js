@@ -699,43 +699,52 @@ function salesTechnicalProgress(order, now = Date.now()) {
     const open = (task.questions || []).filter(q => q.id && q.status !== "resolved")
       .sort((a,b) => Date.parse(b.updated || b.at)-Date.parse(a.updated || a.at));
     const salesIssue = open.find(q => q.status === "sales");
+    const projects = task.state === "active" && !reviewing && !complete ? task.projects ?? [] : [];
+    const waiting = projects.find(p => p.change?.state === "pending");
+    const approval = !open.length && work.actions?.includes("decideEngineering") && waiting;
+    const problem = projects.find(p => p.state === "failed");
+    const current = problem || projects.find(p => !p.checked);
+    const progressLabel = waiting ? "工程变更待审批" : problem ? "建模失败" :
+      current?.change?.state === "approved" ? "变更待应用" : current?.change?.state === "returned" ? "变更已退回" :
+      current?.drawings ? "待技术自检" : current?.holes ? "待出图" : current?.assembly ? "待核对孔位" :
+      current?.stage || (task.canSubmit ? "待提交审图" : "");
     const question = salesIssue || open[0] || (!complete && !reviewing && task.questions?.filter(q => !q.id).at(-1));
     const response = question && !question.id && work.events?.find(event => event.task === task.id && event.title?.startsWith("补充资料并重提"));
     const unresolved = question && (question.id ? !!salesIssue : !response || Date.parse(question.at) > Date.parse(response.at));
     const label = !returned && salesIssue ? "待销售确认" : !returned && open.length ? "待技术复核"
-      : complete ? "技术完成" : reviewing ? "待技术主管审图" : labels[task.state];
+      : complete ? "技术完成" : reviewing ? "待技术主管审图" : progressLabel || labels[task.state];
     const waitingSince = reviewing ? review?.submittedAt ?? work.nodeStarted
-      : complete ? review?.submittedAt ?? task.started ?? task.created : technicalTaskStart(work, task);
+      : complete ? review?.submittedAt ?? task.started ?? task.created : approval?.change?.at ?? technicalTaskStart(work, task);
     const handledAt = complete ? review?.at ?? task.drawingApprovedAt ?? task.completed : undefined;
     const updated = handledAt ?? waitingSince ?? work.nodeStarted ?? order.confirmedOn;
     const supervisor = task.state === "awaitingSupervisor" || task.state === "awaitingAssignment";
     const sales = work.assignee || order.owner;
-    const assignee = returned || salesIssue ? sales : complete ? "technical-complete"
+    const assignee = returned || salesIssue || approval ? sales : complete ? "technical-complete"
       : reviewing ? (work.ops?.includes("approveDrawings") ? work.actor : "技术主管")
       : supervisor ? task.supervisor || "技术主管" : task.person || "技术员";
-    const owner = returned || salesIssue ? member(sales) || (sales === order.owner ? order.ownerName : "") || "销售经办人"
+    const owner = returned || salesIssue || approval ? member(sales) || (sales === order.owner ? order.ownerName : "") || "销售经办人"
       : complete ? review?.reviewer || task.personName || "技术主管"
       : reviewing ? member(assignee) || "技术主管"
       : supervisor ? task.supervisorName || member(task.supervisor) || "技术主管"
       : task.personName || member(task.person) || "技术员";
-    const line = (returned ? task.returnLine : null) ?? question?.line;
-    const indices = (returned || unresolved || open.length) && Number.isInteger(line) ? [line] : reviewing || complete ? [] : task.lines ?? [];
+    const line = (returned ? task.returnLine : null) ?? approval?.line ?? question?.line;
+    const indices = (returned || unresolved || open.length || approval) && Number.isInteger(line) ? [line] : reviewing || complete ? [] : task.lines ?? [];
     const lineName = [...new Set(indices.map(index => order.lines?.[index]?.name).filter(Boolean))].join("、");
     const detail = [returned && task.reason, unresolved && (question.history?.at(-1)?.note || question.note)].filter((item, i, all) => item && all.indexOf(item) === i).join(" · ");
     const chat = question?.id && !canSupply && (sales === work.actor || work.assignee === work.actor);
-    const href = "?" + new URLSearchParams({ project: order.id, orderTask: canSupply ? "supplement" : chat ? "order-question" : "technical-info", ref: task.id,
+    const href = approval ? engineeringChangeHref(order,task,approval) : "?" + new URLSearchParams({ project: order.id, orderTask: canSupply ? "supplement" : chat ? "order-question" : "technical-info", ref: task.id,
       ...(chat ? {question:question.id} : {}) });
     const due = !reviewing && !complete && (task.drawingDeadline || task.deadline);
     const deadline = due ? todoDeadline(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(due) ? due + ":00+08:00" : due) : NaN;
     rows.push({
       id: "order:" + order.id + ":" + (reviewing || complete ? "execution.drawings" : task.id),
       docCode: order.id, category: "订单", module: "技术交接", activity: returned ? "order" : "drawing",
-      technicalProgress: canSupply ? "supplement" : complete ? "complete" : "progress",
+      technicalProgress: approval ? "engineering-change" : canSupply ? "supplement" : complete ? "complete" : "progress",
       technicalQuestions: !!unresolved, questionAt: !returned && unresolved ? question.updated || question.at : undefined,
       label, title: label, assignee, owner, lineName,
       context: order.name, customer: order.customer, updated, waitingSince, handledAt,
       date: updated ? formatQueueDate(updated) : "—", tone: returned ? "amber" : complete ? "green" : "blue",
-      next: [lineName, detail || label].filter(Boolean).join(" · "), href, stageHref: href,
+      next: [lineName, approval?.change?.summary || detail || label].filter(Boolean).join(" · "), href, stageHref: href,
       deadlineAt: Number.isFinite(deadline) ? deadline : undefined,
       alert: Number.isFinite(deadline) ? todoAlert(deadline, now, "", "drawing") : undefined
     });
@@ -1125,11 +1134,32 @@ function tenderNotifications(data, currentOwner, now) {
   return notices.sort((left, right) => left.updated.localeCompare(right.updated));
 }
 
+function engineeringChangeHref(order,task,project) {
+  return "?" + new URLSearchParams({ project: order.id, orderTask: "engineering-change",
+    ref: task.id, projectId: project.projectId, draftVersion: String(project.change.version) });
+}
+
 function orderReviewNotifications(orders, currentOwner, now) {
   const notices = new Map();
   for (const order of orders) {
     const work = order.work;
     if (!currentOwner || !work || order.cancelled || order.isDemo || (work.actor && work.actor !== currentOwner)) continue;
+    if (work.active !== false && order.stage !== "closed" && work.phase === "working" &&
+        work.actions?.includes("decideEngineering") && (work.assignee || order.owner) === currentOwner) {
+      for (const task of work.tasks ?? []) {
+        if (task.type !== "handoff" || task.state !== "active") continue;
+        for (const project of task.projects ?? []) {
+          const request = project.change;
+          if (request?.state !== "pending" || !Number.isFinite(Date.parse(request.at))) continue;
+          const id = ["engineering-change",order.id,project.projectId,request.version,request.at].join(":");
+          notices.set(id, { id, orderId: order.id, approvalNotice: true, title: "工程变更待审批", tone: "info",
+            description: [order.id, order.customer, project.name].filter(Boolean).join(" · "),
+            detail: request.summary || request.reason, updated: request.at,
+            time: formatNotificationTime(request.at, formatQueueDate(request.at), now),
+            href: new URL(engineeringChangeHref(order,task,project),location.href).href });
+        }
+      }
+    }
     const change = work.change;
     const pending = change || work.phase === "review";
     const round = change ? "change:" + change.at : String(work.round || work.submittedAt || 1);

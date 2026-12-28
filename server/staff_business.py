@@ -141,6 +141,7 @@ WRITES = {
     "take": ("技术交接", "设计"), "finish": ("技术交接", "设计"), "return": ("技术交接", "设计"),
     "question": ("技术交接", "设计"), "supplement": ("订单管理", "编辑"),
     "answerQuestion": ("订单管理", "编辑"),
+    "decideEngineering": ("订单管理", "编辑"),
     "resolveQuestion": ("技术交接", "设计"), "reopenQuestion": ("技术交接", "设计"),
     "upload": ("技术交接", "设计"), "payment": ("回款与开票", "登记回款"), "invoice": ("回款与开票", "登记开票"),
     "reverse": ("回款与开票", "冲正"), "approve": ("订单管理", "审批"), "reject": ("订单管理", "审批"),

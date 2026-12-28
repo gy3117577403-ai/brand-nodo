@@ -12,6 +12,7 @@ from pathlib import PurePath
 from types import SimpleNamespace
 
 import accounts
+import engineering_orders
 import customer_complaints
 from customers import normalized
 import fulfillment
@@ -21,7 +22,7 @@ import staff_business
 from quote_flow import ORDER_HEADER, ORDER_JOINS, ORDER_OWNER, ORDER_TEAM, current_time, required_text
 from workspace_common import Problem, encoded, need, string, uid
 
-SCHEMA = customer_complaints.SCHEMA + """
+SCHEMA = customer_complaints.SCHEMA + engineering_orders.SCHEMA + """
 CREATE TABLE IF NOT EXISTS order_work(
     company TEXT NOT NULL, number TEXT NOT NULL, document TEXT NOT NULL,
     PRIMARY KEY(company,number), FOREIGN KEY(company,number) REFERENCES quote_sales_orders(company,id)
@@ -829,6 +830,8 @@ def sales_actions(c):
             actions.append("change")
     if w.get("tasks"):
         actions.append("tasks")
+        if can_answer_questions(c) and engineering_orders.pending_review(c):
+            actions.append("decideEngineering")
         if can_answer_questions(c) and any(q.get("status") == "sales" for t in w["tasks"]
                                            for q in t.get("questions", [])):
             actions.append("answerQuestion")
@@ -861,6 +864,8 @@ def handle_sales(c, action, data):
         review(c, data, action == "approve")
     elif action == "issue":
         issue(c, data)
+    elif action == "decideEngineering":
+        engineering_orders.decide(c, get_task(c, data), data)
     elif action == "answerQuestion":
         question_event(c, get_task(c, data), action, data)
     elif action in ("supplement", "verify", "rework"):
@@ -1040,6 +1045,10 @@ def route_unreviewed_drawings(c):
 
 def review_technical_drawings(c, data, approve):
     w = c.data
+    if approve:
+        for t in w.get("tasks", []):
+            if t["type"] == "handoff" and t["state"] == "done":
+                engineering_orders.require_submission(c,t,review=True)
     note = string(data.get("note"), 1500)
     need(approve or note, "请填写图纸退回原因。")
     if approve and c.source.get("trackingVersion") == 2:
@@ -1391,6 +1400,9 @@ def handle_engineer(c, action, data):
     if action == "take":
         need(task["state"] == "waiting", "任务已被接收，请刷新。", 409)
         task.update(person=c.actor.id, state="active", started=c.now)
+        if task["type"] == "handoff":
+            if engineering_orders.provision(c, task):
+                task["engineeringRequired"] = True
         title = "接收任务"
     else:
         need(task["person"] == c.actor.id and task["state"] == "active", "请先接收该任务。", 403)
@@ -1407,10 +1419,11 @@ def handle_engineer(c, action, data):
             paused = sorted({q["line"] + 1 for q in task.get("questions", [])
                              if q.get("pause") and q.get("status") != "resolved"})
             need(not paused, "第 " + "、".join(map(str, paused)) + " 项有暂停中的疑问，请先复核解决。", 409)
+            engineering_orders.require_submission(c,task)
             task.update(state="done", result=note, completed=c.now)
             if not available_lines(c) and all(t["state"] == "done" for t in c.data["tasks"] if t["type"] == "handoff"):
                 c.data["phase"] = "done"
-            title = "完成技术处理"
+            title = "提交工程成果" if task.get("engineeringSubmission") else "完成技术处理"
     c.event(title + " · " + task["id"], note, task=task)
     if action == "finish" and task["type"] == "handoff" and c.data.get("phase") == "done":
         c.data.pop("technicalApproval", None)
@@ -1418,7 +1431,7 @@ def handle_engineer(c, action, data):
 
 
 def sales_tasks(c):
-    return [{**t, "stateLabel": TASK_STATES[t["state"]],
+    return [{**t, **engineering_orders.task_info(c,t), "stateLabel": TASK_STATES[t["state"]],
              **({"questions": [question_card(c, t, q) if q.get("id") else q for q in t["questions"]]}
                 if t.get("questions") else {}),
              **({"supervisorName": c.name(t["supervisor"])} if t.get("supervisor") else {}),

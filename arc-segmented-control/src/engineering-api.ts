@@ -248,10 +248,61 @@ export interface CabinetChangeInput {
 export interface ModelProject {
   id: string;
   source: "sales" | "local";
+  orderNumber?: string;
   name: string;
   detail: string;
   status: string;
 }
+
+export type OrderModelProduct = {
+  line: number;
+  name: string;
+  projectId: string;
+  state: "waiting" | "queued" | "ready" | "failed";
+  canRetry?: boolean;
+  stage: string;
+  started?: string;
+  revision: number;
+  progress?: number;
+  error?: string;
+  assembly: boolean;
+  holes: "" | "done" | "none";
+  drawings: boolean;
+  checked: boolean;
+  change?: {
+    state: "pending" | "approved" | "returned" | "applied";
+    reason: string;
+    note?: string;
+    version: number;
+    summary: string;
+  };
+};
+
+export interface EngineeringOrder {
+  number: string;
+  task: string;
+  customer: string;
+  salesperson: string;
+  line: number;
+  projectId: string;
+  name: string;
+  fileId?: string;
+  fileName?: string;
+  drawingVersion?: string;
+  quantity?: string | number;
+  config: Record<string, string | number>;
+  parts: Array<{name:string; kind:string; quantity?:string | number | null; unit?:string; location?:string; parent?:string}>;
+  products: OrderModelProduct[];
+  editable: boolean;
+  canEdit: boolean;
+  canGenerate: boolean;
+  requiresChange?: boolean;
+}
+
+export type OrderModelAction =
+  | { action: "assembly" | "check" | "retry" | "priority" | "unlock" | "withdraw" }
+  | { action: "holes"; mode: "done" | "none" }
+  | { action: "change"; reason: string; version: number };
 
 export type AssemblyAction = {id:string;type:"remove"|"group"|"quantity"|"replace";target?:string;qty?:number;lock?:boolean};
 export type AssemblyOptions = {actions?:AssemblyAction[];foam?:boolean;foamRevision?:number;reset?:boolean;restore?:string[]};
@@ -283,6 +334,7 @@ export interface CabinetDraftBase {
 }
 
 export interface SavedCabinetDraft {
+  requiresChange?: boolean;
   version: number;
   value: CabinetDraft | null;
   base: CabinetDraftBase;
@@ -292,6 +344,7 @@ export interface SavedCabinetDraft {
 
 export interface ModelProjectConfiguration extends Omit<CabinetConfiguration, "task"> {
   project: ModelProject;
+  order?: EngineeringOrder;
   task: EngineeringTask | null;
   workingDraft: SavedCabinetDraft;
   workingPreview: (CabinetPreview & { draftVersion: number }) | null;
@@ -462,6 +515,10 @@ export const getModelProjects = (signal: AbortSignal) =>
   refreshSnapshot("projects",s=>request<{ sales: ModelProject[]; local: ModelProject[] }>("/model-projects", undefined, s),signal);
 export const getModelProject = (id: string, signal: AbortSignal) =>
   request<ModelProjectConfiguration>(projectPath(id), undefined, signal);
+export const actOnOrderModel = (id:string, revision:number, action:OrderModelAction, signal?:AbortSignal) =>
+  request<EngineeringOrder>(projectPath(id) + "/order", { ...action, revision }, signal);
+export const orderDrawingUrl = (id:string) =>
+  workspaceApiOrigin + "/api/workspace/order-work?file=" + encodeURIComponent(id) + "&preview=1";
 export const previewLocalBom = (id: string, revision: number, signal?: AbortSignal) =>
   request<import("./bom-data").Sheet>(projectPath(id) + "/bom", { revision }, signal);
 export const previewAssembly = (id: string, draft: Pick<CabinetDraft, "model"|"doorHinge"|"dimensions"|"sheetStock"|"parts"|"holes"|"fitReview"|"holeReview"|"lockRules"|"hingeSettings"|"fixingSettings"|"assemblyOptions"|"mountUpdates">, signal?:AbortSignal) =>

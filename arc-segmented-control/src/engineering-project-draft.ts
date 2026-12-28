@@ -17,7 +17,7 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
   const [editCount, recordEdit] = useState(0);
   const edit = useRef({ value: null as CabinetDraft | null, base: undefined as CabinetDraftBase | undefined, count: 0 });
   const retryable=useRef(false);
-  const saved = useRef({ version: -1, count: 0 });
+  const saved = useRef<{version:number; count:number; requiresChange?:boolean}>({ version: -1, count: 0 });
   const writes = useRef<Promise<number | null>>(Promise.resolve(null));
   const emptyHistory=()=>({past:[] as CabinetDraft[],future:[] as CabinetDraft[],field:"",time:0});
   const history=useRef(emptyHistory());
@@ -38,6 +38,7 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
   useEffect(() => {
     if (!incoming || incoming.version <= saved.current.version || edit.current.count !== saved.current.count) return;
     saved.current.version = incoming.version;
+    saved.current.requiresChange = incoming.requiresChange;
     history.current=emptyHistory();
     edit.current = { ...edit.current, value: incoming.value, base: incoming.base };
     setValue(incoming.value);
@@ -87,7 +88,7 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
       setStatus("saving");
       try {
         const result = await saveModelDraft(id, saved.current.version, target.base, target.value);
-        saved.current = { version: result.version, count: target.count };
+        saved.current = { version: result.version, count: target.count, requiresChange: result.requiresChange };
         retryable.current=false;
         retry(0);
         if (target.count === edit.current.count) {
@@ -168,6 +169,7 @@ export function useCabinetDraft(id: string, incoming?: SavedCabinetDraft) {
     setDraft(next,undefined,true);
   },[setDraft]);
   return { pending:()=>edit.current.count!==saved.current.count, retryable:retryable.current,
+    requiresChange:()=>saved.current.requiresChange,
     recovery:recovery.notice,connection:recovery.state,
     draft: value, base, version: saved.current.version, status, error, setDraft, flush, clearAfterSubmit,
     replay,canUndo:!!history.current.past.length,canRedo:!!history.current.future.length };

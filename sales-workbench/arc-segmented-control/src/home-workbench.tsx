@@ -59,7 +59,7 @@ type WorkbenchTask = {
   date: string;
   next: string;
   technicalCostingLabel?: string;
-  technicalProgress?: "progress" | "supplement" | "complete";
+  technicalProgress?: "progress" | "supplement" | "complete" | "engineering-change";
   technicalQuestions?: boolean;
   returnReason?: string;
   revisionHref?: string;
@@ -708,7 +708,8 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
         const verify = task.verificationAction && actionable;
         const submit = actionable && task.approvalStep === "submit";
         const orderAction = task.technicalProgress
-          ? task.technicalProgress === "supplement" && actionable ? "补资料" : task.technicalQuestions ? "查看疑问" : "看进度"
+          ? task.technicalProgress === "engineering-change" && actionable ? "审批变更"
+            : task.technicalProgress === "supplement" && actionable ? "补资料" : task.technicalQuestions ? "查看疑问" : "看进度"
           : task.category === "订单" && (task.label === "订单交付" ? "查看交付安排"
           : orderTodoActions[task.activity ?? ""]?.[actionable ? 0 : 1]);
         const revisionHref = actionable && task.activity === "revision" ? task.revisionHref : undefined;

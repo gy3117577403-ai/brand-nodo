@@ -8,6 +8,7 @@ import {bottomPart} from "./cabinet-entry-standard";
 import { WorkbenchTable } from "./workbench-table";
 import { followTask } from "./work-progress";
 import { WorkProgress } from "./task-center";
+import { OrderElapsed, OrderOriginal, OrderTools, orderTaskUrl } from "./engineering-order";
 import {missingRecord,planAssembly} from "./assembly-layout";
 import {inspectCabinet} from "./cabinet-review";
 import type {PriceRecord} from "./price-library-api";
@@ -278,6 +279,13 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const returnToEdit = useRef<HTMLButtonElement>(null);
   const task = configuration?.task;
   const project = configuration?.project;
+  const order = configuration?.order;
+  const orderLine = order?.products.find(item => item.projectId === taskId);
+  const [orderOriginal, setOrderOriginal] = useState(false);
+  const approved = order?.canGenerate && orderLine?.change?.state === "approved" ? orderLine.change : undefined;
+  const hasOrderDraft = !!order && (!!draftSync.draft || draftSync.pending());
+  const requiresChange = hasOrderDraft && (draftSync.requiresChange() ?? !!order?.requiresChange);
+  const [requestChange, askSales] = useState(0);
   const local = project?.source === "local";
   const current = configuration?.previews.find(preview => preview.revision === configuration.activeRevision);
   const revision = configuration?.previews.find(preview => preview.revision === (selectedRevision ?? current?.revision));
@@ -469,7 +477,10 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         setConfiguration(view);
         setError("");
         const calculation = [view.workingPreview, view.plateReview, view.previews[0]].find(v => inProgress(v ?? undefined));
-        if (calculation) followTask(calculation.jobId, request.signal, read);
+        const product = view.order?.products.find(item => item.projectId === taskId);
+        if (product?.state === "waiting" || product?.state === "queued") timer = window.setTimeout(read, 1800);
+        else if (calculation) followTask(calculation.jobId, request.signal, read);
+        else if (product?.change?.state === "pending") timer = window.setTimeout(read, 4000);
         else if (view.task?.change?.state === "applying") timer = window.setTimeout(read, 1400);
         else if (view.task?.change?.state === "pending") timer = window.setTimeout(read, 4000);
       } catch (cause) {
@@ -574,6 +585,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   }
 
   function discard() {
+    if (order && !order.editable) return;
     if (!window.confirm("放弃本次草稿？")) return;
     setDraft(null);
     setManualForms({});
@@ -771,8 +783,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
 
   async function generate(confirmed?: RevisionReview, target = confirmed?.target) {
     const startLocal = target && local && !draft && canRequest && !switching;
-    if (choosing || submitting || (!confirmed && !editing && !startLocal)) return;
-    if(!confirmed&&visibleDraft&&(!incomplete&&!locks||currentAssemblyBlocked()||problemRows.some(p=>!p.fit&&blocks(p)&&p.title!==fault))){
+    if (choosing || submitting || (!confirmed && !editing && !startLocal && !approved)) return;
+    if(!confirmed&&!approved&&visibleDraft&&(!incomplete&&!locks||currentAssemblyBlocked()||problemRows.some(p=>!p.fit&&blocks(p)&&p.title!==fault))){
       setGenerateFor(undefined);beginProblems(target??"save");return;
     }
     if (!confirmed && !checkManualWork()) { setGenerateFor(undefined); return; }
@@ -787,6 +799,12 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         if (target) setGenerationError("草稿暂存未完成，请确认连接后重试。");
         return;
       }
+      if (order && !approved && (draftSync.requiresChange() ?? order.requiresChange)) {
+        setGenerateFor(undefined);
+        askSales(serial=>serial+1);
+        return;
+      }
+      if (approved && approved.version !== savedVersion) throw new Error("已确认草稿版本有变化，请重新读取工程。");
       const next = await generateProjectModel(taskId, savedVersion, confirmed?.confirmation);
       if (next.saveDecision?.state === "confirm") {
         setGenerateFor(undefined);
@@ -1156,6 +1174,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     : workerHint || viewerHint || (!local && !draft && !showGenerate ? "请先返回生效三维或编辑配置。" : "");
   const running = (local || draft) && inProgress(working) ? working : inProgress(current) ? current : undefined;
   function selectView(view: CabinetView) {
+    setOrderOriginal(false);
     if(moving){document.querySelector<HTMLButtonElement>(".ae-position [data-fbg-item]")?.focus();return;}
     setPendingView(undefined);
     setGenerationError("");
@@ -1178,7 +1197,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     } else if (running) {
       setShowDraftModel(true);
       followGeneration(view, running, running === working);
-    } else {
+    } else if (!order) {
       setGenerateFor(view);
     }
   }
@@ -1233,7 +1252,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       <DraftToolbar sync={draftSync} retained={!!(stale || historical)} replay={canReplay ? replay : undefined}/>
       {working?.state === "failed" && <p className="eng-config-error" role="alert">{working.message}</p>}
       {!historical && <div className="eng-config-actions" data-local={local || undefined}>
-        <Button variant="secondary" size="sm" onClick={discard} disabled={busy || switching}>放弃草稿</Button>
+        <Button variant="secondary" size="sm" onClick={discard} disabled={busy || switching || !!order && !order.editable}>放弃草稿</Button>
         {!local && !stale && <Button variant="secondary" size="sm" onClick={() => void generate()}
           disabled={!editing || choosing || incomplete || Boolean(workerHint) || inProgress(working)}>
           {inProgress(working) ? "草稿生成中" : "生成草稿三维"}
@@ -1241,7 +1260,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
         {local ? <Button ref={saveButton} variant="primary" size="sm" className="eng-primary-action" onClick={() => void generate()}
           loading={submitting && !revisionReview}
           disabled={!editing || choosing || Boolean(!current && workerHint)}>
-          {inProgress(working) ? "正在生成三维" : <><Save size={15} aria-hidden="true"/>保存修订</>}
+          {inProgress(working) ? "正在生成三维" : <><Save size={15} aria-hidden="true"/>{requiresChange ? "申请变更" : "保存修订"}</>}
         </Button>
           : !stale && <Button variant="primary" size="sm" className="eng-primary-action" onClick={requestReview}
             disabled={!editing||choosing}>保存并送审</Button>}
@@ -1265,8 +1284,25 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
     <header className="eng-cabinet-header" aria-label="工程工具栏">
       <div className="eng-cabinet-project">
         <h1 className="sr-only" ref={heading} tabIndex={-1}>{project?.name ?? "工程配置"}</h1>
-        <ProjectPicker current={project} disabled={submitting || switching} beforeCreate={beforeSwitch} onDeleted={leaveDeletedProject}
-          onPick={next => { void openTask(next.id, next.source); }} />
+        {order ? <OrderTools order={order} history={historical} modelBusy={busy}
+          hasHoles={!!revision?.holes?.length}
+          issues={problemRows.filter(item=>!item.fit?.decision && !item.finding?.ignored).length}
+          disabled={switching || submitting || choosing || !!moving || pendingWindow}
+          drafting={hasOrderDraft} requestChange={requestChange}
+          canChange={requiresChange && !stale && !incomplete && !pendingManual && !draftSync.error}
+          openOriginal={orderOriginal} onOriginal={()=>setOrderOriginal(value=>!value)}
+          onSwitch={id=>void openTask(id,"local")} onReturn={async ()=>{
+            if (await beforeSwitch()) location.assign(orderTaskUrl(order));
+          }}
+          onApplied={updated=>{
+            setConfiguration(previous=>previous?.order?.projectId===updated.projectId
+              ? {...previous,order:updated,editable:updated.editable} : previous);
+            setRefresh(value=>value+1);
+          }}
+          onApproved={()=>{ setOrderOriginal(false); void generate(); }}
+          onView={selectView} flush={draftSync.flush}/> :
+          <ProjectPicker current={project} disabled={submitting || switching} beforeCreate={beforeSwitch} onDeleted={leaveDeletedProject}
+            onPick={next => { void openTask(next.id, next.source); }} />}
       </div>
       {configuration && project && (task || !drawingMode) && <div className="eng-cabinet-tools" data-local={local || undefined}>
         {task && <Select className="eng-cabinet-control" label="客户图版" value={taskId} disabled={submitting || switching}
@@ -1285,7 +1321,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
       </div>}
     </header>
     {!configuration || !project || !spec ? <section className="engineering-card eng-cabinet-loading" role={error ? "alert" : "status"}>
-      <span>{error || "正在读取工程配置…"}</span>{error && retry}
+      {error ? <><span>{error}</span>{retry}</> : <OrderElapsed label="正在读取工程配置"/>}
     </section> : <div className="engineering-model-layout eng-cabinet-columns" data-config-folded={assemblyView && panelFolded || undefined}>
       {drawingMode ? null : <div id="eng-cabinet-settings" className="eng-cabinet-side" data-structure={structureMode||undefined} inert={moving}>
         {holeMode ? <CabinetHolePanel plate={plate} faces={visibleFaces} project={taskId} model={selected?.model}
@@ -1450,6 +1486,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           : plateReview && inProgress(plateReview) ? <WorkProgress key={plateReview.jobId} id={plateReview.jobId}
             title="更新板面" label={plateReview.stage || "生成开孔基准"} value={plateReview.progress} />
           : modelMesh.loading ? <WorkProgress label="读取三维网格和板面" delayed /> : null}
+        {order && <OrderOriginal order={order} open={orderOriginal} close={()=>setOrderOriginal(false)}/>}
         {requestedMode === "audit" && !available && <div className="eng-cabinet-message" role="status">
           <span>{running ? "三维生成中，请稍后再检查。" : incomplete ? "请先补全柜体尺寸和开门方向。"
             : "当前工程没有可检查的装配清单，请先打开可用的装配配置。"}</span>
@@ -1465,7 +1502,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           }}
           snapshot={frozenBom}
           revision={selected.revision} label={showingDraft ? "草稿三维" : revisionLabel(selected.revision)}
-          historical={historical} draftGeometry={showingDraft} pendingDraft={Boolean(visibleDraft && !showingDraft)}
+          historical={historical} draftGeometry={showingDraft} pendingDraft={Boolean(visibleDraft && !showingDraft || hasOrderDraft)}
+          onArchive={orderLine && !historical && !orderLine.drawings ? ()=>setRefresh(value=>value+1) : undefined}
           onViewArchive={showingDraft && revision?.state === "ready" ? () => setShowDraftModel(false) : undefined}
           model={frozenBom?<EngineeringAssembly stock={assemblyStock(selected ?? spec)} project={taskId} live={undefined} retryLive={recheck} readOnly reviewOpen={false} onReviewClose={()=>{}}
             items={selected.parts??[]} frozen={frozenBom} cabinet={modelMesh.mesh} revision={selected.revision}

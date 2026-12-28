@@ -224,12 +224,63 @@ def right_hand(width):
     }
 
 
+def fit_long_brace(module):
+    """Extend the sheet range for tall AE doors. Keep all projected dimensions 1:1."""
+    from itertools import product
+    native = module.layout
+
+    @wraps(native)
+    def layout(part, parameters):
+        try:
+            return native(part, parameters)
+        except ValueError as error:
+            if part != "brace" or "成形图无法在原图视图区域内排版" not in str(error):
+                raise
+        source = module.source_info(part)
+        config = module.CONFIG[part]
+        bounds = module.part_bounds(part, parameters)
+        vertices = list(product(*zip(*bounds)))
+        views = []
+        required = 0
+        for ident, name, box, normal, u, window, handles in config["views"]:
+            v = module.cross(normal, u)
+            projections = [[module.dot(p, direction) for p in vertices] for direction in (u, v)]
+            sizes = [max(axis) - min(axis) for axis in projections]
+            center = [(box[i] + box[i + 2]) / 2 for i in (0, 1)]
+            for i, size in enumerate(sizes):
+                clearance = min(center[i] - window[i], window[i + 2] - center[i]) - 1.8 * source["scale"]
+                if clearance <= 0:
+                    raise ValueError("加强件图框未给视图保留标注空间")
+                required = max(required, size / (2 * clearance))
+            layer = f"REFERENCE_FORMED_{ident.upper()}"
+            views.append(dict(id=ident, name=name, sourceBox=box, window=window, direction=list(normal),
+                              dimensionHandles=handles.split(), uAxis=list(u), vAxis=list(v), center=center,
+                              size=sizes, projectionMin=[min(axis) for axis in projections],
+                              visibleLayer=layer + "_VISIBLE", hiddenLayer=layer + "_HIDDEN"))
+        factor = next((r for r in (8, 10, 12.5, 16, 20) if r >= required), None)
+        if factor is None:
+            raise ValueError("加强件超出可用图幅，请核对门高")
+        for view in views:
+            view["origin"] = [c * factor - size / 2 for c, size in zip(view.pop("center"), view["size"])]
+        frame = [x * factor for x in source["frame"]]
+        ratio = source["scale"] * factor
+        table = [x * factor for x in config["table"]]
+        table[0] = max(table[0], frame[0] + 43 * ratio)
+        return dict(version=module.VERSION, component=part, plotRatio=ratio, frameScaleFactor=factor,
+                    sourceScale=source["scale"], frame=frame, views=views, holeTable=table,
+                    tableColumns=config["columns"], holeCount=len(module.part_holes(part, parameters)),
+                    source=module.TEMPLATES[part] + ".dwg", sourceSha256=source["sha256"])
+
+    module.layout = layout
+
+
 class CadHelpers(MetaPathFinder):
     """Only expose our pure Python helpers to the isolated CAD interpreter."""
 
     names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_hinge_cad", "engineering_structure_cad", "engineering_assembly_layers", "workspace_common",
                        "ae_sheet", "ae_sheet_frame", "ae_sheet_dxf", "ae_sheet_views", "ae_sheet_plot",
                        "ae_sheet_bridge", "ae_sheet_layout", "ae_sheet_fit", "ae_sheet_marks", "ae_sheet_info", "ae_sheet_assembly",
+                       "ae_sheet_reviews", "ae_projection_check",
                        "ae_part_case", "ae_part_door", "ae_part_door_brace", "ae_part_holes",
                        "ae_installation", "ae_installation_table", "ae_installation_field",
                        "ae_installation_views", "ae_installation_joint", "ae_installation_fittings",
@@ -325,7 +376,7 @@ def run(legacy, folder):
         import engineering_native
         adapters = [adapt_assembly(request.get("doorHinge") == "right"), {"incremental": engineering_native.install}]
         from engineering_structure_cad import blank_bom_cells, sheet_title
-        adapters.append({"modular_drawing": blank_bom_cells})
+        adapters.append({"modular_drawing": blank_bom_cells, "formed_template": fit_long_brace})
         if uses_material_intersection(parameters):
             from engineering_opening_cad import ADAPTERS
             adapters.append({**ADAPTERS, "drawings": lambda module: ADAPTERS["drawings"](module, work/"mesh.json")})
