@@ -18,6 +18,14 @@ def label_width(value, height):
     return sum(.33 if ch in " .,:" else .52 if ch.isascii() else .79 for ch in value) * height
 
 
+def dimension_width(value, height=3.5):
+    """Allow for the width of printed numerals and CJK dimension captions."""
+    if value == "I":
+        return height * .18
+    return sum(.33 if ch in " .,:" else .62 if ch.isascii() or ch in "×Ø°" else .94
+               for ch in value) * height
+
+
 def point(cx, cy, ratio, x, y):
     return cx + x / ratio, cy + y / ratio
 
@@ -93,10 +101,12 @@ def _crop(items, x, y, radius, layers=("VIEW",)):
 
 class Paper:
     def __init__(self, sheet):
+        self.sheet = sheet
         self.ratio = sheet["ratio"]
         self.items = sheet["items"]
         self.occupied = []
-        self.assembly = sheet.get("key") == "assembly"
+        from ae_sheet_bridge import BOOK_PARTS
+        self.scaled = sheet.get("key") in BOOK_PARTS or sheet.get("key") == "position"
         self.bom_rows = len(sheet.get("bom", ()))
 
     def path(self, points, layer="DIM", lw=.18, fill=False):
@@ -108,7 +118,7 @@ class Paper:
     def line(self, x, y, u, v, layer="DIM", lw=.18, *, witness=False):
         if math.hypot(u-x, v-y) > .0001:
             self.path([(x, y), (u, v)], layer, lw)
-            if witness and self.assembly:
+            if witness and self.scaled:
                 self.items[-1]["witness"] = True
 
     def circle(self, x, y, r, layer="DIM", lw=.18):
@@ -119,7 +129,11 @@ class Paper:
         text = str(label)
         if not text.strip():
             return
-        width = min(limit, label_width(text, h))
+        if self.scaled:
+            h = max(3.5, h)
+            width = min(limit, dimension_width(text, h))
+        else:
+            width = min(limit, label_width(text, h))
         a = math.radians(angle)
         dx = 0 if left else -width / 2
         x0 = x + dx*math.cos(a) - h*math.sin(a)/2
@@ -136,6 +150,12 @@ class Paper:
         u, v = dx*scale, dy*scale
         self.path([(x, y), (x+u-v*.105, y+v+u*.105), (x+u+v*.105, y+v-u*.105)], fill=True)
 
+    def _spacing(self, label):
+        if not self.scaled:  # AZ installation sheets use their own table and annotation sizes.
+            return label_width(label, 2.8)+.8, 4, 2.3, 2.8
+        width = dimension_width(label)
+        return width+2, max(4, width/2+2), 2.9, 3.5
+
     def horizontal(self, x1, x2, source, y, value=None, *, outside=0):
         x1, x2 = sorted((x1, x2))
         if x2-x1 < .02:
@@ -145,14 +165,15 @@ class Paper:
         for x in (x1, x2):
             self.line(x, source, x, y + s*1.4, witness=True)
         short = x2 - x1 < 7
-        if not outside and x2 - x1 < label_width(label, 2.8)+.8:
+        needed, offset, rise, height = self._spacing(label)
+        if not outside and x2-x1 < needed:
             outside = -1
         ext = 4 if short or outside else 0
         self.line(x1-ext, y, x2+ext, y)
         self.arrow(x1, y, -1 if short else 1, 0)
         self.arrow(x2, y, 1 if short else -1, 0)
-        x = (x1+x2)/2 if not outside else (x2 if outside > 0 else x1) + 4*outside
-        self.text(label, x, y-2.3, 2.8)
+        x = (x1+x2)/2 if not outside else (x2 if outside > 0 else x1) + offset*outside
+        self.text(label, x, y-rise, height)
 
     def vertical(self, y1, y2, source, x, value=None, *, outside=0):
         y1, y2 = sorted((y1, y2))
@@ -163,14 +184,15 @@ class Paper:
         for y in (y1, y2):
             self.line(source, y, x + s*1.4, y, witness=True)
         short = y2 - y1 < 7
-        if not outside and y2-y1 < label_width(label, 2.8)+.8:
+        needed, offset, rise, height = self._spacing(label)
+        if not outside and y2-y1 < needed:
             outside = -1
         ext = 4 if short or outside else 0
         self.line(x, y1-ext, x, y2+ext)
         self.arrow(x, y1, 0, -1 if short else 1)
         self.arrow(x, y2, 0, 1 if short else -1)
-        y = (y1+y2)/2 if not outside else (y2 if outside > 0 else y1) + 4*outside
-        self.text(label, x-2.3, y, 2.8, angle=-90)
+        y = (y1+y2)/2 if not outside else (y2 if outside > 0 else y1) + offset*outside
+        self.text(label, x-rise, y, height, angle=-90)
 
     def break_centers(self):
         """Clear labels on centre and witness lines, never on physical outlines."""
@@ -187,11 +209,12 @@ class Paper:
             horizontal = y == v
             a, b = sorted((x, u) if horizontal else (y, v))
             spans = []
+            margin, clear = (1., 1.) if self.scaled else (.5, .6)
             for x0, y0, x1, y1 in self.occupied:
-                if horizontal and y0-.5 < y < y1+.5:
-                    spans.append((x0-.6, x1+.6))
-                elif not horizontal and x0-.5 < x < x1+.5:
-                    spans.append((y0-.6, y1+.6))
+                if horizontal and y0-margin < y < y1+margin:
+                    spans.append((x0-clear, x1+clear))
+                elif not horizontal and x0-margin < x < x1+margin:
+                    spans.append((y0-clear, y1+clear))
             for lo, hi in sorted(spans) + [(b, b)]:
                 end = min(lo, b)
                 if end > a + .01:
@@ -200,7 +223,21 @@ class Paper:
                 a = max(a, hi)
                 if a >= b:
                     break
-        self.items[:] = result
+        if self.scaled:
+            # Adjacent dimensions can share a witness and, next to a short
+            # span, exactly the same outward arrow. Keep one editable mark
+            # in all three outputs. Never consolidate projected part edges.
+            seen = set()
+            self.items.clear()
+            for item in result:
+                if item["layer"] == "DIM" and item["op"] == "path" and (item.get("witness") or item.get("fill")):
+                    key = (item.get("group"), item["lw"], tuple(map(tuple, item["d"])))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                self.items.append(item)
+        else:
+            self.items[:] = result
 
     def cross(self, cx, cy, w, h):
         self.line(cx-w/2, cy, cx+w/2, cy, "CENTER", .13)
@@ -208,10 +245,14 @@ class Paper:
 
     def leader(self, x, y, end, label, right=True, *, h=3):
         ex, ey = end
-        width = label_width(label, h) + 2
+        if self.scaled:
+            h = max(h, 3.5)
+            width = dimension_width(label, h) + 3
+        else:
+            width = label_width(label, h) + 2
         self.path([(x, y), (ex, ey), (ex + (width if right else -width), ey)])
         self.arrow(x, y, ex-x, ey-y)
-        self.text(label, ex + (width if right else -width)/2, ey-h*.72, h)
+        self.text(label, ex + (width if right else -width)/2, ey-(h/2+1.25 if self.scaled else h*.72), h)
 
     def view(self, key, values, x, y, ratio=None):
         self.items.extend(placed(v, key, x, y, ratio or self.ratio) for v in values)
@@ -223,7 +264,9 @@ class Paper:
         x, y = target
         self.circle(x, y, radius/ratio)
         self.view("detail_" + key, local, x, y, ratio)
-        caption = x + radius/ratio + 6
-        self.line(caption-4, y-radius/ratio, caption+4, y-radius/ratio)
-        self.text(key, caption, y-radius/ratio-2.7, 3.5)
-        self.text("1:"+number(ratio), caption, y-radius/ratio+2.7, 3)
+        scale = number(1/ratio)+":1" if ratio < 1 else "1:"+number(ratio)
+        half = max(5, dimension_width(scale)/2+1)
+        caption = x + radius/ratio + half+2
+        self.line(caption-half, y-radius/ratio, caption+half, y-radius/ratio)
+        self.text(key, caption, y-radius/ratio-3, 3.5)
+        self.text(scale, caption, y-radius/ratio+3, 3.5)

@@ -1,19 +1,12 @@
 """First-angle AE layouts in A3 paper mm. Dimensions use this revision's solids."""
 
 from collections import defaultdict
-from math import atan2, cos, degrees, hypot, radians, sin
+from math import atan2, cos, degrees, hypot, radians, sin, sqrt
 
-from ae_sheet_marks import number, label_width
+from ae_sheet_marks import number, dimension_width
+from ae_sheet_fit import check_print, extent as bounds, try_mark, union
 
 
-LAYOUTS = {
-    "assembly": dict(front=(161, 146), left=(67, 146), right=(256, 146), rear=(353, 146),
-                     above=(161, 48), below=(161, 244)),
-    "body_weld": dict(front=(175, 148), left=(82, 148), right=(267, 148), rear=(353, 148),
-                      above=(175, 46), below=(175, 246)),
-    "door_weld": dict(front=(160, 98), left=(78, 98), section=(160, 166)),
-    "formed_top": dict(front=(188, 171), above=(188, 60), right=(329, 171)),
-}
 FACES = {"door": "front", "top": "below", "bottom": "above", "left": "right", "right": "left",
          "back": "rear", "mount": "rear"}
 
@@ -44,15 +37,17 @@ def _cabinet(g, part, pos, mesh, pieces, envelope):
     # Dimension the shell separately from the accessory envelope. A foot/eye
     # must not silently change the nominal cabinet height on a drawing.
     safe_top = yt
+    west = east = 0
     if envelope is not None:
         lo, hi = envelope
         safe_top -= (hi[2]-h)/r
+        west, east = -lo[0]/r, (hi[0]-w)/r
         if hi[2] - lo[2] > h + .05:
-            g.vertical(safe_top, yb-lo[2]/r, xr, xr+(23 if outer else 19))
+            g.vertical(safe_top, yb-lo[2]/r, xr, xr+east+(23 if outer else 19))
         if hi[0] - lo[0] > w + .05:
             g.horizontal(xl+lo[0]/r, xr+(hi[0]-w)/r, yt, safe_top-(22 if outer else 19))
     g.horizontal(xl, xr, yt, safe_top-(14 if outer else 10))
-    g.vertical(yt, yb, xr, xr+(15 if outer else 10))
+    g.vertical(yt, yb, xr, xr+east+(15 if outer else 14))
     if outer and "door" in pieces:
         # Finished door dimensions are the datums of detail B. Keep its height
         # on the hinge side and reserve the opposite rail for the lock station.
@@ -61,9 +56,9 @@ def _cabinet(g, part, pos, mesh, pieces, envelope):
         y1, y2 = yb-b[2]/r, yb-a[2]/r
         g.horizontal(x1, x2, y1, safe_top-6)
         if mesh["hinge"][0] > w/2:
-            g.vertical(y1, y2, x2, xr+7)
+            g.vertical(y1, y2, x2, xr+east+7)
         else:
-            g.vertical(y1, y2, x1, xl-7)
+            g.vertical(y1, y2, x1, xl-west-7)
     for side in ("left", "right"):
         sx = pos[side][0]
         sign = -1 if side == "right" else 1
@@ -84,22 +79,23 @@ def _cabinet(g, part, pos, mesh, pieces, envelope):
             for i, (xx, yy) in enumerate(sorted(stations, key=lambda pt: abs(pt[0]-datum))):
                 g.cross(xx, yy, 2.6, 2.6)
                 g.horizontal(xx, datum, yb, yb+8+7*i, outside=-sign if abs(xx-datum)<6 else 0)
+            front_extra = max(0, -lo[1]/r) if envelope is not None else 0
             for i, z in enumerate(sorted({yy for _, yy in stations}, reverse=True)):
                 xx = min((xx for xx, yy in stations if yy == z), key=lambda px: abs(px-datum))
-                g.vertical(z, yb, xx, sx-sign*(span/(2*r)+7+6*i), outside=-1)
+                g.vertical(z, yb, xx, sx-sign*(span/(2*r)+front_extra+7+6*i), outside=-1)
             xx, yy = max(stations, key=lambda pt: abs(pt[0]-datum))
             qty = f"{len(studs)}-" if len(studs)>1 else ""
             g.leader(xx, yy, (xx+sign*10, yb+8), qty+studs[0]["code"]+" 接地螺柱", sign > 0,
-                     h=2.9 if outer else 2.65)
+                     h=3.5)
             if outer:
-                g.text("距前折边", datum-sign*8, yb+19, 2.8)
+                g.text("距前折边", xx+sign*20, yb+13, 3.5)
     if not outer:
         plan = mesh["parameters"].get("hingeMachining") or {}
         axes = sorted(plan.get("levels") or
                       [center(row, 2) for k, row in pieces.items() if k.startswith("hinge_")])
         if axes and plan.get("sides") != "none":
             heights = [yt, *(yb-z/r for z in reversed(axes)), yb]
-            source, rail = (xr, xr+5) if mesh["hinge"][0] > w/2 else (xl, xl-8)
+            source, rail = (xr, xr+7) if mesh["hinge"][0] > w/2 else (xl, xl-8)
             for a, b in zip(heights, heights[1:]):
                 g.vertical(a, b, source, rail)
 
@@ -112,22 +108,23 @@ def _cabinet(g, part, pos, mesh, pieces, envelope):
     ys = sorted({round(y + (h/2-center(a, 2))/r, 7) for a in bosses})
     if len(xs) >= 2 and len(ys) >= 2:
         g.horizontal(xs[0], xs[-1], ys[0], safe_top-8)
-        g.vertical(ys[0], ys[-1], xs[-1], xr+7)
+        g.vertical(ys[0], ys[-1], xs[-1], xr+west+7)
         for stud in bosses:
             px, py = x + (w/2-center(stud, 0))/r, y + (h/2-center(stud, 2))/r
             g.cross(px, py, 2.7, 2.7)
-        g.leader(xs[0], ys[-1], (xs[0]+5, ys[-1]-15),
-                 f"{len(bosses)}-{bosses[0]['code']} 螺柱", h=2.65)
+        g.leader(xs[0], ys[-1], (xs[0]+8, yb+16),
+                 f"{len(bosses)}-{bosses[0]['code']} 螺柱", h=3.5)
     if outer and "mount" in pieces:
         mount = pieces["mount"]
         mx = sorted(x+(w/2-v)/r for v in _corners(mount, 0))
         my = sorted(y+(h/2-v)/r for v in _corners(mount, 2))
         g.horizontal(*mx, my[0], safe_top-17)
-        g.vertical(*my, mx[-1], xr+16)
-        g.leader(mx[0], my[0]+14, (mx[0]+8, my[0]+24), "安装板", h=2.9)
+        g.vertical(*my, mx[-1], xr+west+16)
+        g.leader(mx[1]-18, my[1], (mx[1]-12, yb+16), "安装板", h=3.5)
         # The mounting plate and its studs are distinct from the four case bores.
         g.horizontal(xl, mx[0], my[1], yb+9, outside=-1)
-        g.vertical(my[1], yb, xr, xr+23, outside=1)
+        g.vertical(my[1], yb, xr, xr+west+23, outside=1)
+    return west, east, yt-safe_top
 
 
 def _door(g, pos, views, mesh, pieces):
@@ -160,7 +157,7 @@ def _door(g, pos, views, mesh, pieces):
         g.text("A", a+sign*2.4, cut_y+2, 3.2)
 
     sx, sy = pos["section"]
-    g.text("A−A", sx, sy-6, 3.5)
+    g.text("A−A", sx, sy-reach/(2*r)-5, 4)
     hinge_x, hinge_y, _ = mesh["hinge"]
     hinge_offset = center(door, 0) - hinge_x
     direction = 1 if hinge_offset >= 0 else -1
@@ -177,17 +174,25 @@ def _door(g, pos, views, mesh, pieces):
     # Centre the crop on the actual hinge tube, not a schematic U profile.
     rel_y = hinge_y - reach/2
     px, py = sx + hinge_offset/r, sy + rel_y/r
-    g.circle(px, py, 2.35)
-    g.path([(px-direction*1.5, py-1.8), (px-direction*9, py-10), (px-direction*14, py-10)])
-    g.text("I", px-direction*11.5, py-12.2, 3.4)
-    dx, dy = 318, 103
-    g.detail("I", views["section"], (hinge_offset, rel_y), (dx, dy), 15)
-    top = dy - (hinge_y-door["bounds"][0][1])
-    edge = dx + direction*inset
-    g.vertical(top, top+depth, edge, dx+direction*24, number(depth))
-    g.vertical(top, dy, dx, dx+direction*18, number(dy-top))
-    g.horizontal(dx, edge, dy, dy+20, number(inset))
-    g.cross(dx, dy, 4, 4)
+    radius = 22
+    step = radius/r/2**.5
+    g.circle(px, py, radius/r)
+    g.path([(px-direction*step, py-step), (px-direction*12, py-12), (px-direction*20, py-12)])
+    g.text("I", px-direction*16, py-15, 4)
+    # All local offsets use the detail magnification. The printed figures
+    # remain the actual distances to the finished door edges.
+    zoom = 2
+    dx = (235+415)/2 - direction*6
+    dy = (222-7*max(2, g.bom_rows))/2
+    g.detail("I", views["section"], (hinge_offset, rel_y), (dx, dy), radius, ratio=1/zoom)
+    axis = hinge_y-door["bounds"][0][1]
+    top = dy - axis*zoom
+    edge = dx + direction*inset*zoom
+    rail = dx+direction*(radius*zoom+11)
+    g.vertical(top, top+depth*zoom, edge, rail+direction*11, number(depth))
+    g.vertical(top, dy, dx, rail, number(axis))
+    g.horizontal(dx, edge, dy, dy+radius*zoom+11, number(inset))
+    g.cross(dx, dy, 12, 12)
 
 
 def _formed(g, pos, views, pieces):
@@ -232,51 +237,62 @@ def _formed(g, pos, views, pieces):
     outer = bend - pieces["top"]["thickness"]
     offset = (outer+limit)/2
     cx, cy = side_x, side_y+offset/r
-    g.circle(cx, cy, 5.6)
-    g.path([(cx-4, cy-4), (cx-6.5, cy-8), (cx-12, cy-8)])
-    g.text("A", cx-9, cy-10.5, 3.2)
-    tx, ty = 337, 68
-    g.detail("A", views["right"], (0, offset), (tx, ty), 16)
-    start, end = tx-lip/2, tx+lip/2
-    y0, y1, y2 = ty+outer-offset, ty+heel-offset, ty+limit-offset
-    g.horizontal(start, end, y0, ty-21, number(lip))
-    g.vertical(y0, y1, start, tx-22, number(heel-outer))
-    g.vertical(y0, y2, start+(limit-heel)/slope, tx+22, number(limit-outer))
-    tip = (start+(limit-heel)/slope, y2)
-    leg = hypot(tip[0]-start, y2-y1)
-    g.line(start, y1, start-5, y1+5)
-    g.line(*tip, tip[0]-5, y2+5)
-    g.line(start-4, y1+4, tip[0]-4, y2+4)
-    g.arrow(start-4, y1+4, 1, 1, 1.6)
-    g.arrow(tip[0]-4, y2+4, -1, -1, 1.6)
-    g.text(number(leg), (start+tip[0])/2-6.2, (y1+y2)/2+6.2, 2.65, angle=45)
-    g.path([(start+9*cos(radians(q)), y1+9*sin(radians(q))) for q in range(-90,46,3)])
-    g.arrow(start, y1-9, 1, 0, 1.5)
-    g.arrow(start+9/2**.5, y1+9/2**.5, 1, -1, 1.5)
-    g.text(number(90+angle, 1)+"°", start+11, y1-4, 2.6, angle=58)
-    g.leader(right-1.5, ay, (right+5, ay+5), number(90+angle, 1)+"°")
+    radius, zoom = 16, 2
+    step = radius/r/2**.5
+    g.circle(cx, cy, radius/r)
+    g.path([(cx-step, cy-step), (cx-12, cy-12), (cx-20, cy-12)])
+    g.text("A", cx-16, cy-15, 3.5)
+    tx, ty = side_x, 54
+    g.detail("A", views["right"], (0, offset), (tx, ty), radius, ratio=1/zoom)
+    start, end = tx-lip*zoom/2, tx+lip*zoom/2
+    y0, y1, y2 = (ty+(p-offset)*zoom for p in (outer, heel, limit))
+    g.horizontal(start, end, y0, ty-41, number(lip))
+    g.vertical(y0, y1, start, tx-42, number(heel-outer))
+    tip = (start+(limit-heel)*zoom/slope, y2)
+    g.vertical(y0, y2, tip[0], tx+42, number(limit-outer))
+    leg = hypot(tip[0]-start, y2-y1)/zoom
+    g.line(start, y1, start-15, y1+15)
+    g.line(*tip, tip[0]-15, y2+15)
+    g.line(start-14, y1+14, tip[0]-14, y2+14)
+    g.arrow(start-14, y1+14, 1, 1, 2.3)
+    g.arrow(tip[0]-14, y2+14, -1, -1, 2.3)
+    g.text(number(leg), (start+tip[0])/2-16.2, (y1+y2)/2+16.2, 3.5, angle=45)
+    arc = 14
+    g.path([(start+arc*cos(radians(q)), y1+arc*sin(radians(q))) for q in range(-90,46,3)])
+    g.arrow(start, y1-arc, 1, 0, 2)
+    g.arrow(start+arc/2**.5, y1+arc/2**.5, 1, -1, 2)
+    caption = number(90+angle, 1)+"°"
+    g.leader(start+arc, y1, (tx+30, ty+26), caption)
+    # Point to the actual mitre, even if the stock gauge changes its endpoints.
+    x0, z0, x1, z1 = max((line for line in lines("above")
+                           if abs(line[0]-line[2]) > 3 and abs(line[1]-line[3]) > 3),
+                          key=lambda line: line[0]+line[2])
+    g.leader(ax+(x0+x1)/(2*r), ay+(z0+z1)/(2*r), (right+6, ay+8), caption)
 
 
 
-def _open_detail(g, key, view, at, origin, xy, caption, size):
+def _open_detail(g, key, view, at, origin, xy, caption, hole, edge):
     # Detail only small features actually exposed on this face.
     px, py = at
     cx, cy = origin
     x, y = xy
+    width = hole["diameter"] if hole["type"] == "circle" else hole["width"]
+    size = max(width, hole.get("height", 0))
     radius = max(24, size * .9)
     local = (px-cx)*g.ratio, (py-cy)*g.ratio
     g.detail(key, view, local, xy, radius, ratio=2.4)
     g.cross(x, y, size/2.4+3, size/2.4+3)
     g.circle(px, py, radius/g.ratio)
-    sign = -1 if px >= cx else 1
+    sign = 1 if px >= cx else -1
     dy = -1 if py >= cy else 1
-    g.path([(px+sign*.8*radius/g.ratio, py+dy*.6*radius/g.ratio),
-            (px+sign*10, py+dy*8), (px+sign*15, py+dy*8)])
-    g.text(key, px+sign*12.5, py+dy*8-2.25, 3.1)
-    g.leader(x-size/4.8, y, (x-15, y-10), caption, False, h=2.9)
+    dx = edge-px
+    factor = radius/(g.ratio*hypot(dx, 8))
+    g.path([(px+factor*dx, py+dy*8*factor), (edge, py+dy*8), (edge+sign*6, py+dy*8)])
+    g.text(key, edge+sign*3, py+dy*8-3, 3.5)
+    g.leader(x-width/4.8, y, (x-15, y-10), caption, False, h=3.5)
 
 
-def _holes(g, part, pos, mesh, pieces, right, views, envelope, assembly):
+def _holes(g, part, pos, mesh, pieces, request, views, envelope, assembly):
     """Bind both leaders and schedule-only holes to the actual cut in the saved solid."""
     from cut_shapes import label
     from engineering_openings import RESULT_LABELS
@@ -285,7 +301,7 @@ def _holes(g, part, pos, mesh, pieces, right, views, envelope, assembly):
     registered = {q["id"]: q for piece in pieces.values() for q in piece.get("holes", ())}
     by_view = defaultdict(list)
     annotations = []
-    swap = {"left": "right", "right": "left"} if right else {}
+    swap = {"left": "right", "right": "left"} if request["doorHinge"] == "right" else {}
     for hole in mesh["parameters"]["holes"]:
         face = swap.get(hole["face"], hole["face"])
         if ((part == "formed_top" and face != "top") or (part == "door_weld" and face != "door")
@@ -316,6 +332,11 @@ def _holes(g, part, pos, mesh, pieces, right, views, envelope, assembly):
         annotations.append(row)
         by_view[view].append((px, py, row, hole))
 
+    if not assembly:
+        _notes(g, part, request, len(annotations))
+    if annotations:
+        # Fail a bad base arrangement once, before searching for hole leaders.
+        check_print(g.sheet, planning=True)
     detail_count = 0
     for view, entries in by_view.items():
         visible = [(px, py) for px, py, row, _ in entries if row["visibility"] == "visible"]
@@ -329,7 +350,6 @@ def _holes(g, part, pos, mesh, pieces, right, views, envelope, assembly):
             if row["visibility"] == "hidden":
                 continue
             grouped[(row["face"], row["spec"])].append((px, py, row, hole))
-        occupied = _line_boxes(g)
         for (_, spec), rows in grouped.items():
             px, py, row, hole = rows[0]
             if len(rows) > 1:
@@ -341,38 +361,45 @@ def _holes(g, part, pos, mesh, pieces, right, views, envelope, assembly):
                     assembly.detail_size(hole, views[view], px-cx, py-cy, g.ratio)):
                 letter = assembly.cut_letter(detail_count)
                 target = ((73, 39), (390, 39))[detail_count]
-                extent = max(hole.get(k, 0) for k in ("width", "diameter", "height"))
-                if assembly.try_mark(g, _open_detail, letter, views[view], (px, py), (cx, cy),
-                                     target, caption, extent):
+                span = d if view in ("left", "right") else w
+                edge = cx + (1 if px >= cx else -1)*(span/(2*g.ratio)+1)
+                if try_mark(g, _open_detail, letter, views[view], (px, py), (cx, cy),
+                            target, caption, hole, edge):
                     for _, _, r, _ in rows:
                         r["labelPlacement"] = "view-and-table"
                         r["detail"] = letter
                     detail_count += 1
-                    occupied = _line_boxes(g)
                     continue
-            leader = _leader_site(g, occupied, (px, py), (cx, cy), caption, hole)
-            if leader is not None:
-                start, bend, rightwards = leader
-                g.leader(*start, bend, caption, rightwards, h=2.65)
+            # In the closed assembly a lock can hide the matching machining.
+            # Land its leader on the visible lock, leaving the true cut centre
+            # and specification in the schedule and in the door-inside view.
+            cover = None
+            if assembly and row["face"] == "door":
+                hx, _, hz = row["worldCenter"]
+                cover = next((key for key, (x, _, z) in assembly.locks.items()
+                              if hypot(hx-x, hz-z) < .01), None)
+                if cover:
+                    caption = "锁下孔 " + caption
+            for start, bend, rightwards in _leader_sites(g, view, (px, py), caption, hole, cover):
+                if not try_mark(g, type(g).leader, *start, bend, caption, rightwards):
+                    continue
                 for _, _, mark, _ in rows:
                     mark["labelPlacement"] = "view-and-table"
+                break
     return annotations
 
 
 def _line_boxes(g):
-    """Conservative bounds for avoiding printed edges, braces and dimension lines."""
-    edges = []
+    """No leader caption in the blank middle of a large projection."""
+    edges, groups = [], defaultdict(list)
     for item in g.items:
-        if item["layer"] not in {"VIEW", "HIDDEN", "FITTING", "DIM"} or item["op"] == "text":
+        if item["op"] == "text":
             continue
-        if item["op"] == "circle":
-            x, y, r = item["cx"], item["cy"], item["r"]
-            edges.append((x-r, y-r, x+r, y+r))
-        else:
-            coords = [(v[i], v[i+1]) for v in item["d"] for i in range(1, len(v), 2)]
-            xs, ys = zip(*coords)
-            edges.append((min(xs), min(ys), max(xs), max(ys)))
-    return edges
+        if group := item.get("group"):
+            groups[group].append(bounds(item))
+        elif item["layer"] == "DIM" and not item.get("witness"):
+            edges.append(bounds(item))
+    return edges, {name: union(boxes) for name, boxes in groups.items()}
 
 
 def _cuts_text(bounds, px, py, dx, dy, start):
@@ -383,32 +410,83 @@ def _cuts_text(bounds, px, py, dx, dy, start):
     return max(a, c, start) <= min(b, d, 1)
 
 
-def _leader_site(g, edges, origin, center, caption, hole):
-    """Keep aperture labels clear of the geometry and the other dimensions."""
+def _lock_rim(g, key, px, py, dx, dy):
+    """Last forward ray intersection with the installed lock silhouette."""
+    hits = []
+    for item in g.items:
+        if item.get("group") != "front" or item.get("lock") != key:
+            continue
+        for (_, a, b), (_, c, d) in zip(item["d"], item["d"][1:]):
+            det = dx*(d-b) - dy*(c-a)
+            if abs(det) < 1e-9:
+                continue
+            t = ((a-px)*(d-b) - (b-py)*(c-a))/det
+            u = ((a-px)*dy - (b-py)*dx)/det
+            if 0 < t < 1 and 0 <= u <= 1:
+                hits.append(t)
+    return max(hits, default=None)
+
+
+def _rim_fraction(hole, ratio, run, rise):
+    """Where the ray from the centre exits this cut, in paper space."""
+    if hole["type"] == "circle":
+        return hole["diameter"]/(2*ratio*hypot(run, rise))
+    x, y = hole["width"]/(2*ratio), hole["height"]/(2*ratio)
+    if hole["type"] == "rectangle":
+        return min(x/run, y/rise)
+    if hole["type"] != "slot":
+        # A concave profile need not even contain its envelope centre. Use
+        # its verified coordinates instead of labelling the empty centre.
+        return None
+    if y > x:
+        x, y, run, rise = y, x, rise, run
+    straight = x-y
+    if run*y <= straight*rise:
+        return y/rise
+    length2 = run**2+rise**2
+    return (run*straight+sqrt(max(0, y*y*length2-(rise*straight)**2)))/length2
+
+
+def _leader_sites(g, view, origin, caption, hole, cover):
+    """Search outwards from the aperture rim, shortest readable shank first."""
     px, py = origin
-    sx = -1 if px >= center[0] else 1
-    sy = -1 if py >= center[1] else 1
-    width = label_width(caption, 2.65)+2
-    for run, rise in ((7, 10), (6, 16), (11, 21), (4, 24), (15, 8), (13, 29), (24, 16), (39, 14), (48, 20)):
+    edges, groups = _line_boxes(g)
+    l, t, r, b = groups[view]
+    edges.extend(groups.values())
+    width = dimension_width(caption)+3
+    runs = {px-l, r-px}
+    rises = {py-t, b-py}
+    options = {(d+gap, h) for d in runs for gap in (4, 12, 20)
+               for h in (9, 17, 25, 33, 47, 58, 75)}
+    options.update((w, d+gap) for d in rises for gap in (8, 16, 24)
+                   for w in (7, 14, 21, 32, 45, 58))
+    for run, rise in sorted(options, key=lambda p: (hypot(*p), p)):
+        if min(run, rise) < 2:
+            continue
         distance = hypot(run, rise)
-        factor = hole.get("diameter", 0)/(2*g.ratio*distance)
-        if hole["type"] == "rectangle":
-            factor = min(hole["width"]/run, hole["height"]/rise)/(2*g.ratio)
+        factor = _rim_fraction(hole, g.ratio, run, rise)
+        if factor is None:
+            return
         if (1-factor)*distance < 3:
             continue
-        for dx, dy in ((sx, sy), (sx, -sy), (-sx, sy), (-sx, -sy)):
+        for dx, dy in ((1, -1), (-1, -1), (1, 1), (-1, 1)):
             x, y = px+dx*run, py+dy*rise
-            a, b = sorted((x, x+width*dx))
-            if (a < 29 or b > 410 or y < 13 or y > 286
-                    or (y > 220 and b > 232) or (y > 239 and a < 125)):
+            a, end = sorted((x, x+width*dx))
+            if (a < 29 or end > 410 or y < 14 or y > 286
+                    or (y > 233 and end > 232) or (y > 239 and a < 125)):
                 continue
-            if any(a < x2+1 and b > x1-1 and y-4 < y2+1 and y > y1-1 for x1,y1,x2,y2 in g.occupied):
+            if any(a < x2+1 and end > x1-1 and y-5 < y2+1 and y > y1-1 for x1,y1,x2,y2 in g.occupied):
                 continue
-            if any(a < x2+.35 and b > x1-.35 and y-4 < y2+.35 and y > y1-.35 for x1,y1,x2,y2 in edges):
+            if any(a < x2+1 and end > x1-1 and y-5 < y2+1 and y > y1-1 for x1,y1,x2,y2 in edges):
                 continue
             if any(_cuts_text(box, px, py, dx*run, dy*rise, factor) for box in g.occupied):
                 continue
-            return (px+factor*dx*run, py+factor*dy*rise), (x, y), dx > 0
+            if any(k != view and _cuts_text(box, px, py, dx*run, dy*rise, factor)
+                   for k, box in groups.items()):
+                continue
+            at = _lock_rim(g, cover, px, py, dx*run, dy*rise) if cover else factor
+            if at is not None and (1-at)*distance >= 3:
+                yield (px+at*dx*run, py+at*dy*rise), (x, y), dx > 0
 
 
 def _locations(g, coordinates, datum, rail, offset, horizontal):
@@ -441,7 +519,7 @@ def _locate(g, part, face, points, cx, cy, pieces, size, envelope, assembly=None
     if part == "door_weld":
         w, _, h = pieces["door"]["size"]
         x0, y0 = cx+w/(2*r), cy+h/(2*r)
-        y_rail, x_rail = y0+8, cx-w/(2*r)-12
+        y_rail, x_rail = y0+8, cx-w/(2*r)-16
     elif part == "formed_top":
         w, h, _ = pieces["top"]["size"]
         x0, y0 = cx-w/(2*r), cy-h/(2*r)
@@ -472,11 +550,11 @@ def _locate(g, part, face, points, cx, cy, pieces, size, envelope, assembly=None
     for coords, datum, rail, centre, horizontal in (
             (points, x0, y_rail, cy, True), ([(v, u) for u, v in points], y0, x_rail, cx, False)):
         offset = 6 if rail > centre else -6
-        if assembly is None:
+        if not g.scaled:
             _locations(g, coords, datum, rail, offset, horizontal)
         else:
-            for candidate in (rail, rail+offset):
-                if assembly.try_mark(g, _locations, coords, datum, candidate, offset, horizontal):
+            for candidate in (rail, rail+offset, rail-offset, rail+2*offset):
+                if try_mark(g, _locations, coords, datum, candidate, offset, horizontal):
                     break
 
 
@@ -491,7 +569,7 @@ def _notes(g, part, request, count):
                        "图签长、宽取自本版展开轮廓。"],
     }[part]
     if count:
-        lines.append(f"本图涉及 {count} 处工程开孔，孔号、基准及完整坐标见同版孔位表。")
+        lines.append(f"工程开孔 {count} 处，孔号、基准及坐标见同版孔位表。")
     lines.append("本图供工程核对，未经签审不得投产。")
     y = 284 - len(lines)*6.4
     g.text("技术要求", 31, y, 3.6, left=True, layer="NOTE")
@@ -499,27 +577,26 @@ def _notes(g, part, request, count):
         g.text(f"{i}. {line}", 31, y+i*6.4, 3.35, left=True, limit=96, layer="NOTE")
     project = " ".join(request["drawingProject"].split())
     y = 228 if part != "door_weld" else 215 - 7*g.bom_rows
-    g.text(project, 240, y, 3.2, left=True, limit=160, layer="NOTE")
+    # Leave the last hole-location rail free on the large top projection.
+    x = 280 if part == "formed_top" and count else 240
+    g.text(project, x, y, 3.5, left=True, limit=410-x, layer="NOTE")
 
 
-def annotate(g, part, views, mesh, pieces, request, envelope=None, assembly=None):
-    pos = LAYOUTS[part]
+def annotate(g, part, pos, views, mesh, pieces, request, envelope=None, assembly=None):
     if views.keys() != pos.keys():
         raise ValueError("工程视图缺失或多出未排版视图")
     for name, origin in pos.items():
         g.view(name, views[name], *origin)
     if part in ("assembly", "body_weld"):
-        _cabinet(g, part, pos, mesh, pieces, envelope)
+        overhang = _cabinet(g, part, pos, mesh, pieces, envelope)
     elif part == "door_weld":
         _door(g, pos, views, mesh, pieces)
     else:
         _formed(g, pos, views, pieces)
     if part == "assembly":
-        assembly.draw(g, pos, views, request)
-    annotations = _holes(g, part, pos, mesh, pieces, request["doorHinge"] == "right", views, envelope, assembly)
+        assembly.draw(g, pos, views, request, overhang)
+    annotations = _holes(g, part, pos, mesh, pieces, request, views, envelope, assembly)
     if part == "assembly":
         assembly.check(g, annotations)
-    else:
-        _notes(g, part, request, len(annotations))
     g.break_centers()
     return annotations

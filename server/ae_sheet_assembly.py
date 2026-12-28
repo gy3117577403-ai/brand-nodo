@@ -1,9 +1,10 @@
 """Dimension the frozen single-door assembly from its projected geometry, in paper mm."""
 
 from collections import defaultdict
-from math import ceil, hypot, isclose, sqrt
+from math import ceil, copysign, hypot, isclose, sqrt
 
 from ae_sheet_marks import number
+from ae_sheet_fit import Crowded
 
 
 def mounting_pattern(rear, width, height):
@@ -26,14 +27,21 @@ def mounting_pattern(rear, width, height):
     return xs, ys, corners[xs[-1], ys[0]]
 
 
-def _detail_mark(g, name, x, y, radius, direction):
-    """Tag a view at its exact crop centre, keeping the letter inside the case."""
+def _detail_mark(g, name, x, y, radius, side, edge, rise):
+    """Route the flag into the free strip immediately outside the case."""
     g.circle(x, y, radius)
-    dx, dy = direction
-    step = radius / sqrt(2)
-    tip = (x+dx*(step+8), y+dy*(step+8))
-    g.path([(x+dx*step, y+dy*step), tip, (tip[0]+dx*6, tip[1])])
-    g.text(name, tip[0]+dx*3, tip[1]-2.5, 3.2)
+    dx = edge - x
+    if hypot(dx, rise) <= radius:
+        raise Crowded(f"详图 {name} 的引线折点落入索引圈")
+    if abs(dx) < radius:
+        # The corner bubble already crosses the cabinet edge. Take the flag
+        # from its outer arc, rather than crossing the outline a second time.
+        source = (edge, y + copysign(sqrt(radius**2-dx**2), rise))
+    else:
+        fraction = radius / hypot(dx, rise)
+        source = (x+dx*fraction, y+rise*fraction)
+    g.path([source, (edge, y+rise), (edge+side*5.5, y+rise)])
+    g.text(name, edge+side*2.75, y+rise-3, 3.5)
 
 
 def _bore_edges(rear, x, y, bore):
@@ -50,10 +58,10 @@ def _check_labels(g):
     """Reject ambiguous mandatory dimensions before producing any release files."""
     for i, (x, y, u, v) in enumerate(g.occupied):
         if x < 25 or u > 415 or y < 5 or v > 292 or (u > 235 and v > 236):
-            raise ValueError("总装图标注越出图框或进入图签")
+            raise Crowded("总装图标注越出图框或进入图签")
         if any(min(u, c)-max(x, a) > 0 and min(v, d)-max(y, b) > 0
                for a, b, c, d in g.occupied[:i]):
-            raise ValueError("总装图文字重叠，请核对尺寸及局部放大图")
+            raise Crowded("总装图文字重叠，请核对尺寸及局部放大图")
 
 
 class Assembly:
@@ -67,7 +75,7 @@ class Assembly:
                       if p["type"] == "lock"}
         self.notes = []
 
-    def _rear(self, g, origin):
+    def _rear(self, g, origin, detail_x, overhang):
         ox, oy = origin
         xs, ys, bore = self.pattern
         left, right = [ox + x/g.ratio for x in xs]
@@ -75,26 +83,29 @@ class Assembly:
         for a in (left, right):
             for b in (top, bottom):
                 g.cross(a, b, 4, 4)
-        g.horizontal(left, right, top, oy-self.h/(2*g.ratio)-26)
-        g.vertical(top, bottom, left, ox-self.w/(2*g.ratio)-8)
+        # The back projection reverses horizontal handedness. Route outside
+        # the installed cover, but measure from the original hole centres.
+        west, east, above = overhang
+        g.horizontal(left, right, top, oy-self.h/(2*g.ratio)-above-26)
+        g.vertical(top, bottom, left, ox-self.w/(2*g.ratio)-east-8)
         offset = 4  # Include the actual outer corner in the enlarged projection.
-        _detail_mark(g, "A", right+offset/g.ratio, top-offset/g.ratio, 24/g.ratio, (-1, 1))
+        _detail_mark(g, "A", right+offset/g.ratio, top-offset/g.ratio, 24/g.ratio, 1, ox+self.w/(2*g.ratio)+west+.8, 18)
 
         # The detail shows the parent metal even if a bracket covers the bore.
         # Its 1:1 dimensions are measured from the real, unscaled part edges.
-        x, y = 234-offset, 41+offset
+        x, y = detail_x-offset, 41+offset
         crop = xs[-1]+offset, ys[0]-offset
-        g.detail("A", _bore_edges(self.rear, xs[-1], ys[0], bore), crop, (234, 41), 24)
+        g.detail("A", _bore_edges(self.rear, xs[-1], ys[0], bore), crop, (detail_x, 41), 24)
         dx, dy = self.w/2-xs[-1], self.h/2+ys[0]
         g.horizontal(x, x+dx, y-bore/2-2, 12, number(dx))
-        g.vertical(y-dy, y, x-bore/2-2, 205, number(dy))
+        g.vertical(y-dy, y, x-bore/2-2, detail_x-29, number(dy))
         g.cross(x, y, bore+5, bore+5)
         delta = bore/sqrt(8)
-        g.leader(x+delta, y+delta, (259, 56), f"4-Ø{number(bore)} 通孔", h=3.2)
+        g.leader(x+delta, y+delta, (detail_x+26, 56), f"4-Ø{number(bore)} 通孔", h=3.5)
         if not isclose(bore, 10, abs_tol=.001):
-            g.text("原图 Ø10，孔径待核", 259, 61, 3, left=True)
+            g.text("原图 Ø10，孔径待核", detail_x+26, 61, 3.5, left=True)
 
-    def _lock(self, g, origin, view, request):
+    def _lock(self, g, origin, view, request, overhang):
         if not self.locks:
             return
         door = self.pieces["door"]
@@ -114,7 +125,8 @@ class Assembly:
             u, v = px-self.w/2, self.h/2-pz
             x, y = ox+u/g.ratio, oy+v/g.ratio
             g.cross(x, y, 8, 8)
-            rail = ox+sign*(self.w/(2*g.ratio)+7)
+            outside = ox+sign*(self.w/(2*g.ratio)+overhang[int(sign > 0)])
+            rail = outside+sign*7
             end = high[2] if i == 0 else low[2]
             g.vertical(oy+(self.h/2-end)/g.ratio, y, x, rail)
             if i:
@@ -129,7 +141,7 @@ class Assembly:
             extent = max(hypot(a-u-shift, b-v) for a, b in pts)
             ratio = max(2, ceil(max(extent+1, setback-abs(shift)+2)/23))
             radius = 23*ratio
-            _detail_mark(g, "B", x+shift/g.ratio, y, radius/g.ratio, (-sign, -1))
+            _detail_mark(g, "B", x+shift/g.ratio, y, radius/g.ratio, sign, outside+sign*.8, -13)
             cx, cy = 332, 41
             g.detail("B", view, (u+shift, v), (cx, cy), radius, ratio=ratio,
                      layers=("VIEW", "FITTING"))
@@ -150,9 +162,10 @@ class Assembly:
             g.leader(axis+(ax-u)/ratio, cy+(ay-v)/ratio, (cx+24, cy+15), name, h=3)
             g.text("以成品门边为基准", cx+24, cy+20, 2.9, left=True)
 
-    def draw(self, g, pos, views, request):
-        self._rear(g, pos["rear"])
-        self._lock(g, pos["front"], views["front"], request)
+    def draw(self, g, pos, views, request, overhang=(0, 0, 0)):
+        edge = pos["above"][0]+self.w/(2*g.ratio)+overhang[1]
+        self._rear(g, pos["rear"], max(234, edge+39), overhang)
+        self._lock(g, pos["front"], views["front"], request, overhang)
         start = 284 - len(self.notes)*6.35
         g.text("技术要求", 31, start, 3.8, left=True, layer="NOTE")
         for i, line in enumerate(self.notes, 1):
@@ -161,19 +174,6 @@ class Assembly:
 
     def cut_letter(self, index):
         return "BCD"[index+bool(self.locks)]
-
-    @staticmethod
-    def try_mark(g, draw, *args):
-        """Keep mandatory dimensions. Crowded optional cuts still have a verified schedule."""
-        start, old = len(g.items), len(g.occupied)
-        draw(g, *args)
-        try:
-            _check_labels(g)
-        except ValueError:
-            del g.items[start:]
-            del g.occupied[old:]
-            return False
-        return True
 
     @staticmethod
     def detail_size(hole, view, dx, dy, ratio):

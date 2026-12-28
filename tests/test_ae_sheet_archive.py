@@ -13,12 +13,19 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 import engineering_drawings as drawings
-from ae_sheet_bridge import ASSEMBLY_EDITION, INSTALLATION_EDITION, INSTALLATION_RATIO, STYLE
+from ae_sheet_bridge import ASSEMBLY_EDITION, INSTALLATION_EDITION, INSTALLATION_RATIO, SHEETS, STYLE
 import workbench as wb
 from workspace_common import Problem
 
 
 class SheetArchiveTest(unittest.TestCase):
+    @staticmethod
+    def printed_scale(entry, ratio):
+        entry.update(sheetStyle=STYLE, plotRatio=ratio)
+        entry["attributes"].update({"图纸比例": f"1:{ratio:g}", "标记A": "V02"})
+        entry["validation"].update(sheetStyle=STYLE, plotRatio=ratio, layoutVerified=True,
+                                   frameAndTitlePreserved=True, attributes=dict(entry["attributes"]))
+
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -56,11 +63,14 @@ class SheetArchiveTest(unittest.TestCase):
             self.paths[key + "p"] = f"preview/{part}.svg"
             dwg = b"AC1032-" + part.encode()
             (self.out / self.paths[key]).write_bytes(dwg)
-            (self.out / self.paths[key + "p"]).write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"/>')
+            svg = f'<svg xmlns="http://www.w3.org/2000/svg"><title>{part}</title></svg>'.encode()
+            (self.out / self.paths[key + "p"]).write_bytes(svg)
             entry = dict(part=part, category=category, name=part, sha256=drawings.digest(dwg),
                          validation=dict(roundtripGeometryEqual=True), attributes={"图纸编号": f"TEST-{i}"})
             if ratio:
-                entry.update(sheetStyle=STYLE, plotRatio=ratio)
+                entry["name"], entry["attributes"]["图纸名称"], _ = SHEETS[part]
+                self.printed_scale(entry, ratio)
+                entry["standardPreviewHash"] = drawings.digest(svg)
                 self.paths[key + "pdf"] = f"standard/{part}.pdf"
             if part == "assembly":
                 entry["oppositeEdges"] = {"REFERENCE_BACK_HIDDEN": 1}
@@ -198,6 +208,47 @@ class SheetArchiveTest(unittest.TestCase):
         self.assertEqual([s["name"] for s in data["sheets"]], ["原总装", "旧顶板"])
         self.assertFalse(any("pdf" in s for s in data["sheets"]))
         self.assertFalse(any(d["url"].endswith(".pdf") for d in data["downloads"]))
+
+    def test_adaptive_scales_follow_the_dwg_proof_and_stay_in_the_archive(self):
+        for entry, ratio in zip(self.proof["drawings"], (5, 2.5, None, 6, None, 3)):
+            if ratio:
+                self.printed_scale(entry, ratio)
+        data = json.loads(self.serve()[1])
+        self.assertEqual(data["state"], "ready")
+        standard = data["sheets"][:4]
+        self.assertEqual([s["scale"] for s in standard], ["1:5", "1:6", "1:3", "1:2.5"])
+        self.assertEqual(standard[0]["assemblyEdition"], 3)
+        for s in standard:
+            key = s["key"]
+            self.assertEqual(self.serve(key + ".svg")[1], (self.out / self.paths[key + "p"]).read_bytes())
+            self.assertEqual(self.serve(key + ".pdf")[1], (self.out / self.paths[key + "pdf"]).read_bytes())
+            self.assertEqual(self.serve(key + ".dwg")[1], (self.out / self.paths[key]).read_bytes())
+        # The viewer always reads the saved manifest, even if CAD later chooses another scale.
+        self.printed_scale(self.proof["drawings"][-1], 4)
+        self.assertEqual(json.loads(self.serve()[1])["sheets"][2], standard[2])
+
+    def test_invalid_scale_or_inconsistent_readback_cannot_be_archived(self):
+        door = self.proof["drawings"][-1]
+        self.printed_scale(door, 3)
+        job = drawings.lookup(self.db, "project", 2, True)
+        payload = dict(self.payload, drawingProject="样板")
+        for key, changes in (
+                ("validation", {"plotRatio": 4}), ("validation", {"layoutVerified": False}),
+                ("attributes", {"图纸比例": "1:4"}), ("attributes", {"标记A": "V01"}),
+                ("entry", {"name": "箱体焊接图"}), ("attributes", {"图纸名称": "箱体焊接"}),
+                ("entry", {"standardPreviewHash": self.proof["drawings"][0]["standardPreviewHash"]}),
+                ("entry", {"sheetStyle": "AE-SINGLE-A3-02"}), ("entry", {"plotRatio": "3"}),
+                ("all", {"plotRatio": 2.5})):
+            with self.subTest(key=key, changes=changes):
+                page = self.proof["drawings"][-1] = json.loads(json.dumps(door))
+                if key == "all":
+                    self.printed_scale(page, changes["plotRatio"])
+                else:
+                    (page if key == "entry" else page[key]).update(changes)
+                (self.out / "result.json").write_text(json.dumps(self.proof), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    drawings.collect(self.db, "project", 2, True, job, self.folder, self.status, payload)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM engineering_drawing_files").fetchone()[0], 0)
 
     def test_other_dimensions_keep_original_sheet_order_and_ids(self):
         self.payload["parameters"]["width"] = 600

@@ -8,6 +8,8 @@ import { Button } from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { CabinetTakeoff } from "./engineering-cabinet-takeoff";
 import { useProductionForms } from "./engineering-production";
+import { hasPrintBook } from "./engineering-print-book";
+import { PrintBookDialog } from "./engineering-print-dialog";
 import type { FormKind } from "./production-data";
 import {
   generateCabinetDrawings, getCabinetDrawings, type CabinetDrawingLink, type CabinetDrawingSheet, type CabinetDrawingStatus,
@@ -46,7 +48,7 @@ function zoomed(view: typeof fit, multiplier: number, x = 0, y = 0) {
 
 function DrawingSurface({ sheet, children, page, actions, local }: {
   sheet: Pick<CabinetDrawingSheet, "name" | "preview" | "hiddenPreview">;
-  children: ReactNode; page?: Projection; actions?: DeliveryActions; local?: boolean;
+  children?: ReactNode; page?: Projection; actions?: DeliveryActions; local?: boolean;
 }) {
   const [view, setView] = useState(fit);
   const [loaded, setLoaded] = useState(false);
@@ -73,7 +75,7 @@ function DrawingSurface({ sheet, children, page, actions, local }: {
 
   const transform = "translate(" + view.x + "px, " + view.y + "px) scale(" + view.scale + ")";
   return <>
-    <header className="eng-draw-caption">
+    {(children != null || sheet.hiddenPreview) && <header className="eng-draw-caption">
       {children}
       {sheet.hiddenPreview && <div className="eng-line-tools">
         {lines === "failed" && <span role="alert">隐藏线读取失败，请重新开启。</span>}
@@ -84,7 +86,7 @@ function DrawingSurface({ sheet, children, page, actions, local }: {
           显示隐藏线<i aria-hidden="true" />
         </button>
       </div>}
-    </header>
+    </header>}
     <div className="eng-draw-surface">
     <div ref={canvas} className="eng-draw-canvas" role="region" aria-label={local ? "清单打印预览" : "图纸画布"} tabIndex={0}
       onKeyDown={event => {
@@ -297,7 +299,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
   const signal = useRef<AbortSignal | null>(null);
   const task = project.id;
   const production = tab === "production";
-  const forms = useProductionForms(task + ":" + revision, production);
+  const forms = useProductionForms(task, revision, workspace, production, !draftGeometry && revision > 0);
   const view = !draftGeometry && loadedView?.revision === revision ? loadedView : null;
   useEffect(() => {
     setRequesting(false);
@@ -412,6 +414,8 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
         {onViewArchive && <Button type="button" size="sm" variant="secondary" onClick={onViewArchive}>查看已归档图纸</Button>}
         <Button type="button" size="sm" variant={measuring ? "secondary" : "ghost"} aria-pressed={measuring}
           onClick={() => pickTab(measuring ? paperTab : "takeoff")}><Layers2 size={14} aria-hidden="true" />取量</Button>
+        {showingPaper && !reference && !production && view && hasPrintBook(view) &&
+          <PrintBookDialog task={task} workspace={workspace} view={view} Surface={DrawingSurface} />}
         {production ? forms.toolbar : <DrawingDownloads key={[task, revision, tab, current?.preview].join(":")} label={label} sheet={showingPaper ? current : undefined}
           downloads={showingPaper && reference ? [] : view?.downloads ?? []} />}
         {!production&&pendingDraft&&!reference&&!view?.sheets.length&&<small className="eng-draw-note">保存修订后可生成新图纸</small>}
@@ -447,7 +451,8 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
           </div>)}
         </nav>
         <div className="eng-draw-workspace">
-          {production ? <DrawingSurface key={forms.kind} sheet={{ name: forms.title, preview: forms.preview }} local>
+          {production && !forms.preview ? <header className="eng-draw-caption">{forms.caption}</header>
+          : production ? <DrawingSurface key={forms.kind} sheet={{ name: forms.title, preview: forms.preview }} local>
             {forms.caption}
           </DrawingSurface> : current && <DrawingSurface key={current.preview} sheet={current} actions={actions} page={page}>
             <div><h3>{current.name}</h3>

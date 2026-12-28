@@ -1,0 +1,86 @@
+{
+  "base": "626c23785b27666dd7aebbede486ed5ec8a85594",
+  "technicalBase": "8493d5e9668010e9a1e9321072c49a5181ab424c",
+  "sources": [
+    "arc-segmented-control/src/quote-detail-tabs.tsx",
+    "arc-segmented-control/src/quote-excel.ts",
+    "arc-segmented-control/src/quote-product-discount.tsx",
+    "arc-segmented-control/src/quote-project-cost.ts"
+  ],
+  "uiSources": {
+    "arc-segmented-control/src/engineering-api.ts": [
+      "184d16ea0fa4428b129f7847487448023d356c204016b8df36e52d59a17d9363",
+      "afcb69407fa331185da7e42f82f06d9c6072edacd5b2a36456407142912a1c3e"
+    ],
+    "arc-segmented-control/src/engineering-cabinet-drawings.tsx": [
+      "da1a0b48389e8e338e62defeb7cb6431d271d1cd4b77b5f104dbd61b84398f4d",
+      "2b6e35f96aa0b4a66d27de4199db72650a5246ada95c5200a6a02304c5795654"
+    ],
+    "arc-segmented-control/src/engineering-production.tsx": [
+      "3d8642ab352d791f3ca4ec2db848c16d57063c6928584029d5d2fd837b10adcb",
+      "873cd36db926c6ef1f51be4de66c147e38939e66d64647ffc12f34aa7ef29457"
+    ],
+    "arc-segmented-control/src/engineering-production.css": [
+      "8c269e9e96a1660d452995ad32f49ef2ba92638d5159e3ffd94dc865043177a8",
+      "e8e1f741db7f16ae2088fde72bfc944cd582bf59107547ab5dec89eeef173d9e"
+    ],
+    "arc-segmented-control/src/production-data.ts": [
+      "bf1b9c0dc81d7093cbb663f5ec64daf26f53a87e2b56d3212f64342f1b69006b",
+      "d8b209f53ec006d9e4095893120724d367d2f1455952c39f5f47c06cdeea16e6"
+    ],
+    "arc-segmented-control/src/production-excel.ts": [
+      "9c7b39c2c939b8be8c870276e3ee67df1487bf767fcb666dbc01a685198170d7",
+      "f6f529f1e23d59e5f323386672a9023c2ce3e1f5ebd5063bc220443c199682d1"
+    ],
+    "arc-segmented-control/src/production-paper.ts": [
+      "2f65d90b88eda264c04d8e78c1aa3127f3169af908b0500505440f611e655763",
+      "aaf129414064456f7417519459f20f64328257c098c81ace5effb67a3a99d120"
+    ],
+    "arc-segmented-control/src/production-edit.ts": [
+      "21d39a79a8155eb4840180afc20af78a13d1d33889c75588a4488b9ca4c5cc97",
+      "2be93947d577160b247fff25471d68ea3676dda99cb1af2076d0e321caaa7d98"
+    ],
+    "arc-segmented-control/src/production-editor.tsx": [
+      "cc253d15c27eda98ab66feaac267bc1b6ba448aa1d2c3bfdfa0b72875bffbcc8",
+      "f43df5cc37e5f1db11e6d3916e6fa03535878596531f6b0ed9077063d66635da"
+    ],
+    "arc-segmented-control/src/production-revision.tsx": [
+      null,
+      "65a9174508d01771bb289598a1fff7a7ab5f8ebd9c673ca79007b0588fa51a78"
+    ]
+  },
+  "files": {
+    "arc-segmented-control/dist/project-scope.js": [
+      "aa87e6b77ada9a6b6705fd5b1a43a745b50222aa8ddbd1c8088249ca001a136d",
+      "59cfdad100ef337ca48214bd99beb0e45a5d7470532b9f737f248a95b77efb7d"
+    ],
+    "arc-segmented-control/dist/project-scope.css": [
+      "7e008029f3eb496577c9b2e39419aaf9eb2a326d46841e61a2b4b5a041b005e5",
+      "51e6fc5354a094342a3c15a35b4bcea3a35043e1814e213c7423a6c1bb08e7f2"
+    ],
+    "arc-segmented-control/dist/production-forms.js": [
+      "2636d3f389f282cb4483e5422de15daaa6f347484e8fe260009e0a0e7cd45d10",
+      "839c955d8a7f85380b32f94fb41b7f0ea6354803ff485f49ffc64126901f2656"
+    ],
+    "server/workbench.py": [
+      "d8eb1e2054591a95f3819ac3f8f5564e4b1619d5e20e160f309899c83b5318ff",
+      "093befea73a3a5739f31e27a886c4bab94547b847ffa1c5acee99ae60b6ece62"
+    ],
+    "server/engineering_production.py": [
+      null,
+      "eb497b13f824e8fb1a1ca28529f29c7a0e701523d06bf2d72e97648a3f6a59bd"
+    ],
+    "server/production_edits.py": [
+      null,
+      "63e67d2814c6cd318ab6991954d621cf100c8f5c554327adbef92b2b23652f91"
+    ],
+    "server/production_sources.py": [
+      null,
+      "b7392846df298ce60e2498bccbbdedd636d601e70d4bdcf77a2530a2cdb1a629"
+    ],
+    "server/production_geometry.py": [
+      null,
+      "4e5db703aba74139df9af1cdb9907a86900e7aac20975e62757b911e9f604992"
+    ]
+  }
+}

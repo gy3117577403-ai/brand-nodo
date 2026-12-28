@@ -53,6 +53,7 @@ import engineering_projects
 import engineering_stock
 import engineering_takeoff
 import engineering_drawings
+import engineering_production
 import price_library
 import material_face_prices
 import material_catalog
@@ -229,7 +230,8 @@ def init(path, *, route_orders=False):
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + material_bom.SCHEMA + mount_reviews.SCHEMA + quote_flow.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
-                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + contracts.SCHEMA + quote_ledger.SCHEMA
+                         + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + engineering_production.SCHEMA
+                         + contracts.SCHEMA + quote_ledger.SCHEMA
                          + order_work.SCHEMA + messages.SCHEMA + opportunities.SCHEMA + quote_technical_costing.SCHEMA
                          + quote_color_options.SCHEMA + customer_templates.SCHEMA)
         quote_flow.ensure_order_sources(db)
@@ -3576,10 +3578,28 @@ class Handler(BaseHTTPRequestHandler):
         )
         return self.reply(200, encoded(result).encode())
 
+    def serve_production(self, db, reference, revision, origin, member, *, workspace):
+        need(re.fullmatch(r"[1-9][0-9]{0,8}", revision), "工程修订无效。", 404)
+        data = None
+        if self.command == "POST":
+            need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "engineering",
+                 "请求来源无效。", 403)
+            length = int(self.headers.get("Content-Length", 0))
+            need(0 < length <= engineering_production.MAX_REQUEST, "生产清单过大。", 413)
+            data = json.loads(self.rfile.read(length))
+            need(isinstance(data, dict), "清单请求格式无效。", 400)
+        else:
+            need(self.command in ("GET", "HEAD"), "生产清单地址无效。", 404)
+        result = engineering_production.handle(
+            db, COMPANY, member, self.office_team, reference, int(revision), workspace, data)
+        return self.reply(200, encoded(result).encode(), extra={"Cache-Control": "no-store"})
+
     def serve_cabinet(self, db, steps, origin, role, member):
         need(role in {"engineering", "admin"}, "当前岗位无权查看柜体工程。", 403)
         task_id = uid(steps[0])
         exchange = getattr(self.server, "cad_exchange", None)
+        if len(steps) == 4 and steps[3] == "production":
+            return self.serve_production(db, task_id, steps[2], origin, member, workspace=False)
         if len(steps) >= 4 and steps[3] == "drawings":
             need(len(steps) in (4, 5) and re.fullmatch(r"[1-9][0-9]{0,8}", steps[2]), "工程修订无效。", 404)
             if self.command == "POST":
@@ -3678,6 +3698,8 @@ class Handler(BaseHTTPRequestHandler):
 
         reference = uid(steps[1]) if len(steps) > 1 else None
         path = steps[2:]
+        if len(path) == 3 and path[0] == "previews" and path[2] == "production":
+            return self.serve_production(db, reference, path[1], origin, member, workspace=True)
         if read and not (path and path[0] in {"previews", "hole-imports", "plate-review"}):
             need(reference and not path, "工程项目地址无效。", 404)
         data = None

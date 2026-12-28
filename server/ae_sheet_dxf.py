@@ -137,7 +137,10 @@ def write_dxf(sheet, path):
             layer.off()
 
     def point(x, y):
-        return ezdxf.math.Vec3(_number(x) * ratio, (height - _number(y)) * ratio)
+        # DWG serialisation can move a binary float across a decimal tie at
+        # fractional scales. Emit the drawing at the native verifier's 5-place
+        # precision so both endpoints of a shared edge survive the round trip.
+        return ezdxf.math.Vec3(round(_number(x) * ratio, 5), round((height - _number(y)) * ratio, 5))
 
     for item in sheet["items"]:
         group = item.get("group")
