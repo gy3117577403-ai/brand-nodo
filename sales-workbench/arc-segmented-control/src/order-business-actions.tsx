@@ -2,12 +2,22 @@ import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronRight, FilePlus2, Files, Plus, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
+import { useSalesError } from "./sales-error";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { useCustomers } from "./customers-api";
 import { progressOrderTypes } from "./order-ledger/data";
 import "./order-business-actions.css";
 
 type DirectContract = { id: string; customer: string; project: string; origin: "direct" };
+function CreationSteps({ contract = false }: { contract?: boolean }) {
+  return <div className="quote-status-strip creation-steps">
+    <ol aria-label="环节行">
+      {contract && <li aria-current="step">合同单</li>}
+      <li aria-current={contract ? undefined : "step"}>订单</li>
+    </ol>
+  </div>;
+}
+
 type Options = { opener: HTMLElement | null; created: (record: DirectContract) => void; merge: () => void };
 
 const blankLine = (key: number) => ({ key, name: "", specification: "", quantity: "1", unit: "台", price: "", note: "" });
@@ -60,11 +70,11 @@ function DirectContractForm({ created, close, busy, setBusy, customerInput }: Op
   close: () => void; busy: boolean; setBusy: (busy: boolean) => void; customerInput: Ref<HTMLInputElement>;
 }) {
   const { items } = useCustomers(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useSalesError();
   const [lines, setLines] = useState(() => [blankLine(1)]);
   const [requestId] = useState(() => crypto.randomUUID());
   const [number, setNumber] = useState("");
-  const [numberError, setNumberError] = useState("");
+  const [numberError, setNumberError] = useSalesError();
   const [numberAttempt, setNumberAttempt] = useState(0);
   const saving = useRef(false);
   const total = lines.reduce((sum, line) => sum + lineAmount(line), 0);
@@ -200,6 +210,7 @@ function ContractAction({ options, openRequest }: {
           options.merge();
         }
       }}>
+      <CreationSteps contract />
       {direct ? <DirectContractForm {...options} customerInput={customerInput} close={() => setOpen(false)}
         busy={busy} setBusy={setBusy} /> : <div className="contract-create-choices">
         <button type="button" className="contract-create-choice" aria-labelledby="contract-direct-label"
@@ -236,7 +247,7 @@ function DirectOrderEntry({ close, created }: { close: () => void; created: (id:
   const [requestId] = useState(() => crypto.randomUUID());
   const [lines, setLines] = useState(() => [blankLine(1)]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useSalesError();
   const locked = useRef(false);
   const total = lines.reduce((sum, row) => sum + lineAmount(row), 0);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -276,6 +287,7 @@ function DirectOrderEntry({ close, created }: { close: () => void; created: (id:
   }
   return <Dialog open onOpenChange={open => { if (!open && !locked.current) close(); }}>
     <DialogContent title="直接下单" closeLabel="关闭直接下单" className="arc-workbench-theme business-action-dialog">
+      <CreationSteps />
       <form onSubmit={submit}>
         <fieldset className="contract-form-fields" disabled={busy}>
           <div className="contract-fields">

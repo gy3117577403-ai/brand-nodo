@@ -9,8 +9,32 @@ export function legacyCostKey(label: string) {
 }
 export type Category = typeof projectCategories[number];
 
-export function quoteCostRows(summary?: Record<string, number>, costs?: QuoteCostLine[]) {
+// The net selling price already includes the discount and accessories, but no project freight.
+// Round each charge to a cent per unit before multiplying by the ordered quantity.
+const chargeRates = { 制造成本: 4, 管理费用: 5 } as const;
+type Charge = keyof typeof chargeRates;
+function unitCharge(priceCents: number | undefined, category: Charge) {
+  if (priceCents == null || !Number.isSafeInteger(priceCents) || priceCents < 0) return undefined;
+  return Math.round(priceCents * chargeRates[category] / 100);
+}
+function chargeFormula(category: Charge, priceCents: number) {
+  return "单台／单套报价 " + (priceCents / 100).toFixed(2) + " × " + chargeRates[category] + "%";
+}
+
+type PricedLine = { lineId?: string; key?: string; quantity: number; unitPriceCents: number };
+export function quoteCostRows(summary?: Record<string, number>, costs?: QuoteCostLine[], lines?: PricedLine[]) {
   return projectCategories.map(label => {
+    if (lines?.length && (label === "制造成本" || label === "管理费用")) {
+      const details = lines.map((line, index): QuoteCostLine => {
+        const fee = unitCharge(line.unitPriceCents, label);
+        const valid = fee !== undefined && Number.isSafeInteger(line.quantity) && line.quantity > 0;
+        return { id: index + ":" + label, lineId: line.lineId ?? line.key, category: label, name: label,
+          formula: valid ? chargeFormula(label, line.unitPriceCents) + " × " + line.quantity : undefined,
+          amount: valid ? fee * line.quantity / 100 : undefined };
+      });
+      const total = sum(details.map(item => cents(item.amount)));
+      return { label, amount: total === undefined ? undefined : total / 100, details };
+    }
     const key = legacyCostKey(label);
     const amount = summary?.[label] ?? summary?.[key];
     return {
@@ -81,6 +105,15 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
       const details = items.filter(item => item.category === category);
       amounts.set(category, sum(details.map(row => cents(row.amount))));
     }
+    const price = cents(line.unitPrice);
+    const charges: QuoteCostLine[] = [];
+    for (const category of Object.keys(chargeRates) as Charge[]) {
+      const fee = unitCharge(price, category);
+      if (fee === undefined) continue;
+      amounts.set(category, fee);
+      charges.push({ id: line.id + ":" + category, lineId: line.id, category, name: category,
+        formula: chargeFormula(category, price!), amount: fee / 100 });
+    }
     const breakdown = sum([...amounts.values()]);
     // Live categories are partial ledgers. They cannot supply a complete unit cost.
     if (material) {
@@ -103,7 +136,10 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     const shipping = freight[line.id] ?? 0;
     const base = cents(line.amount);
     const revenue = base === undefined ? undefined : base + shipping;
-    return { line, qty, items, parts, material, amounts, unit, cost, grossCost, shipping, revenue, conflict, knownParts,
+    // Calculated charges must not hide material estimates or duplicate the recorded fee rows.
+    const details = charges.length ? [...items.filter(item => !(item.category in chargeRates)), ...charges]
+      .sort((a, b) => categoryIndex(a) - categoryIndex(b)) : items;
+    return { line, qty, items, details, parts, material, amounts, unit, cost, grossCost, shipping, revenue, conflict, knownParts,
       totals: projectCategories.map(category => times(amounts.get(category))) };
   });
   const revenue = cents(total) ?? sum(rows.map(row => row.revenue));
@@ -139,10 +175,10 @@ export type RecordedCost = Pick<QuoteCostLine, "id" | "name" | "specification" |
 };
 
 // The selection panel and the whole-quote report use the same per-unit ledger.
-// A quote-level summary, selling price or freight allocation is not a line cost.
+// Aggregate costs and allocated freight are never used as per-unit charge bases.
 export function productCostSections(row: ProductRow) {
   return projectCategories.map(category => {
-    const details: RecordedCost[] = row.items.filter(item => item.category === category)
+    const details: RecordedCost[] = row.details.filter(item => item.category === category)
       .map(item => ({ ...item, source: "产品核算明细", amountCents: cents(item.amount) }));
     const amount = row.amounts.get(category);
     if (category === "附件成本" && !row.items.length) {

@@ -222,7 +222,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
     <div className="quote-detail-scroll" role="region" aria-label="整单成本表格" tabIndex={0}>
       <table className="quote-detail-table quote-project-cost" data-workbench-table-off="">
         <thead><tr>{columns.map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
-        <tbody>{data.rows.map(({ line, qty, items, parts, material, unit, amounts, cost, grossCost, revenue, shipping, conflict, knownParts }, index) => {
+        <tbody>{data.rows.map(({ line, qty, items, details: ledger, parts, material, unit, amounts, cost, grossCost, revenue, shipping, conflict, knownParts }, index) => {
           const open = expanded === line.id;
           const materialCell = (details: boolean) => {
             const amount = amounts.get("材料成本");
@@ -254,12 +254,13 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
             <div><strong>{line.name} · 单件成本明细</strong>
               {material && materialCell(true)}
               {!material && cost === undefined && <p>{conflict ? "成本单价与保存的总价不一致，请核对原单。" :
-                "本项缺少完整成本，已知的附件费用仅供核对，未用销售价补算。"}</p>}
-              {items.length ? details(items) : parts.length ? details(parts.map(part => ({
+                "本项成本尚未核算完整，以下仅列已知费用。"}</p>}
+              {!!ledger.length && details(ledger)}
+              {!items.length && (parts.length ? details(parts.map(part => ({
                 ...part, category: "附件成本", amount: part.costCents == null ? undefined : part.costCents / 100,
                 formula: part.trial?.formula, unit: part.trial ? "根" : undefined, unitPrice: part.trial?.unitPrice,
                 note: part.trial ? "按尺寸试算 · 每台 " + part.trial.usage + " 根" : part.costCents == null ? "待完善" : "已含每台用量",
-              }))) : !material && <p>{salesDetail?.audit?.[line.id]?.standalone ? "独立附件成本 " + money(unit) : "本版未记录成本分项。"}</p>}
+              }))) : !material && <p>{salesDetail?.audit?.[line.id]?.standalone ? "独立附件成本 " + money(unit) : "本版未记录其他成本分项。"}</p>)}
             </div>
           </td></tr>}
           </Fragment>;

@@ -32,6 +32,22 @@
   min-height: 0;
   background: var(--raised);
 }
+#sales-error-dialog {
+  pointer-events: auto;
+  width: min(400px, calc(100vw - 32px));
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 22px;
+  color: var(--ink);
+  background: var(--raised);
+  box-shadow: 0 16px 48px #17223a26;
+}
+#sales-error-dialog::backdrop { background: #13203b55; }
+#sales-error-dialog h2 { margin: 0; font-size: 18px; color: var(--danger, #ad2340); }
+#sales-error-dialog p { margin: 12px 0 20px; overflow-wrap: anywhere; line-height: 1.6; white-space: pre-wrap; }
+#sales-error-dialog button { display: block; margin-inline-start: auto; }
+.sales-order-match p { line-height: 1.65; margin-block: 0 12px; }
+.sales-order-match dd { overflow-wrap: anywhere; }
 #sales-record-body {
   position: relative;
   grid-row: 3;
@@ -130,14 +146,14 @@
 }
 #sales-record > .sales-output-bar { margin-block-start: var(--panel-gap); }
 #sales-record .quote-info,
-#sales-record .quote-step-actions, #sales-record .quote-step-summary {
+#sales-record .quote-step-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
 #sales-record :is(.quote-info, .quote-step-actions, .quote-step-actions > *)[hidden] { display: none; }
-#sales-output-bar { container-type: inline-size; }
+#sales-output-bar, #order-stage-row { container-type: inline-size; }
 .quote-status-strip {
   --step-tip: 11px;
   --step-height: 34px;
@@ -153,9 +169,15 @@
   border: 1px solid var(--edge);
   border-radius: var(--workspace-control-radius);
   background: var(--operation-surface);
-  font: var(--sales-field-type);
+  font: var(--sales-field-type, 500 14px/1.4 var(--workspace-font-body, sans-serif));
 }
-#sales-output-progress {
+.quote-status-strip[hidden], :is(#sales-output-progress, .quote-status-strip > ol) li[hidden] { display: none; }
+.quote-status-strip > ol:not(#sales-output-progress):not(:has(li:nth-child(7))) {
+  flex: 0 1 auto;
+  grid-auto-columns: 102px;
+}
+.creation-steps { margin-block: 10px; }
+:is(#sales-output-progress, .quote-status-strip > ol) {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -164,7 +186,7 @@
   padding: 0;
   list-style: none;
 }
-#sales-output-progress li {
+:is(#sales-output-progress, .quote-status-strip > ol) li {
   display: grid;
   place-items: center;
   height: var(--step-height);
@@ -175,17 +197,17 @@
   white-space: nowrap;
   clip-path: polygon(0 0, calc(100% - var(--step-tip)) 0, 100% 50%, calc(100% - var(--step-tip)) 100%, 0 100%, var(--step-tip) 50%);
 }
-#sales-output-progress li + li { margin-inline-start: calc(var(--step-gap) - var(--step-tip)); }
-#sales-output-progress li:first-child {
+:is(#sales-output-progress, .quote-status-strip > ol) li + li { margin-inline-start: calc(var(--step-gap) - var(--step-tip)); }
+:is(#sales-output-progress, .quote-status-strip > ol) li:first-child {
   padding-inline-start: 0;
   border-radius: 6px 0 0 6px;
   clip-path: polygon(0 0, calc(100% - var(--step-tip)) 0, 100% 50%, calc(100% - var(--step-tip)) 100%, 0 100%);
 }
-#sales-output-progress li.complete {
+:is(#sales-output-progress, .quote-status-strip > ol) li.complete {
   color: var(--operation-ink);
   background: color-mix(in srgb, var(--operation-ink) 9%, var(--operation-surface));
 }
-#sales-output-progress li[aria-current="step"] {
+:is(#sales-output-progress, .quote-status-strip > ol) li[aria-current="step"] {
   color: var(--raised);
   background: var(--operation-ink);
   font-weight: 600;
@@ -242,18 +264,18 @@
 }
 @container (max-width: 860px) {
   .quote-status-strip { --step-tip: 8px; padding: 5px; font-size: var(--workspace-control-size); }
-  #sales-output-progress { flex-basis: 100%; }
+  :is(#sales-output-progress, .quote-status-strip > ol) { flex-basis: 100%; }
   #quote-owner { margin-inline-start: auto; }
   .quote-status-meta { width: 100%; justify-content: space-between; padding: 0 8px 3px; gap: 6px; }
   .quote-status-meta > span:not([hidden]) + span:not([hidden]) { padding: 0; border: 0; }
 }
 @container (max-width: 490px) {
-  #sales-output-progress {
+  :is(#sales-output-progress, #order-stage-row > ol:has(li:nth-child(7))) {
     grid-auto-flow: row;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     row-gap: 3px;
   }
-  #sales-output-progress li:nth-child(4) {
+  :is(#sales-output-progress, .quote-status-strip > ol) li:nth-child(3n+1) {
     margin-inline-start: 0;
     padding-inline-start: 0;
     border-radius: 6px 0 0 6px;
@@ -270,13 +292,20 @@
   padding-block: 12px;
   justify-content: flex-end;
 }
-#sales-record .quote-step-summary { margin-right: auto; gap: 16px; color: var(--secondary); font-size: 14px; }
-#sales-record .quote-step-summary strong { color: var(--operation-ink); font-size: 16px; }
 @media (max-width: 720px) {
-  #sales-record .quote-step-summary { gap: 5px; }
   #sales-record .quote-step-actions { position: static; }
   #sales-record .sales-record-heading { flex-basis: 13rem; }
   #sales-record .quote-info { margin-left: auto; }
+}
+.quote-contract-step { min-width: 0; }
+.quote-contract-step #contract-record-bar :is(.sales-output-navigation, #contract-record-sheet, #contract-document-related, #contract-scope-filter, [data-plan-flow]) { display: none; }
+.quote-contract-step #contract-record-bar { margin: 0; }
+.quote-contract-step #contract-record-bar .sales-output-actions {
+  justify-content: flex-end;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 #contract-record-bar { margin-block: 0 var(--panel-gap, 12px); }
 #contract-record-bar[hidden] { display: none; }
@@ -1346,7 +1375,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .sel-workspace[data-checking] .sel-form-scroll { padding: 0; overflow: visible; }
 #sales-record .sales-workspace-tabs[hidden] { display: none; }
 #sales-record .quote-check-panel {
-  --pricing-gap: 16px;
+  --pricing-gap: var(--sales-card-inset);
   border: 1px solid var(--edge);
   border-radius: 12px;
   background: var(--surface);
@@ -1398,10 +1427,16 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 #sales-record .quote-check-panel .quote-pricing-actions [role="status"] { flex-basis: 100%; text-align: end; }
 @container (max-width: 540px) {
   #sales-record .quote-check-total { flex-basis: 100%; justify-content: space-between; }
-  #sales-record .quote-check-panel .quote-pricing-actions button { flex: 1; }
 }
 #sales-record .quote-check-panel .quote-pricing-actions button,
-#sales-record .quote-generate-actions .quote-primary-action { min-height: 36px; padding-inline: 16px; font: var(--sales-primary-type); border-radius: 8px; }
+#sales-record .quote-generate-actions .quote-primary-action,
+#sales-record .quote-step-actions :is(#sales-output-generate, #sales-output-followup) {
+  font: var(--sales-primary-type);
+  min-inline-size: calc(5em + 34px);
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+}
 #sales-record .quote-check-panel .quote-product-pricing-summary > div:last-child {
   display: flex; align-items: baseline; gap: 8px;
 }
@@ -1712,7 +1747,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   .contract-paper dl div:nth-last-child(2) { border-bottom: 1px solid var(--line); }
 }
 .contract-template-switch { display: flex; gap: 4px; margin-inline-end: auto; }
-.contract-template-switch .button[aria-pressed="true"] {
+:is(#sales-record, #business-record) .contract-template-switch .button[aria-pressed="true"] {
   color: var(--toolbar-selected-text, #fff);
   background: var(--toolbar-selected-fill, #20666e);
   border-color: transparent;
@@ -1805,15 +1840,15 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   margin-inline: var(--sales-record-inset);
   font: var(--sales-field-type);
 }
-.quote-receipt header, .quote-receipt-links {
+.quote-receipt > header, .quote-receipt-links {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
 }
-.quote-receipt header { justify-content: space-between; padding-block: 12px 18px; }
-.quote-receipt h2 { color: var(--operation-ink); font-size: 19px; margin: 0; }
-.quote-receipt header p { margin: 6px 0 0; color: var(--secondary); }
+.quote-receipt > header { justify-content: space-between; padding-block: 12px 18px; }
+.quote-receipt > header h2 { color: var(--operation-ink); font-size: 19px; margin: 0; }
+.quote-receipt > header p { margin: 6px 0 0; color: var(--secondary); }
 .quote-receipt > dl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
@@ -1831,8 +1866,8 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   .quote-receipt-links { gap: 6px; }
 }
 
-#sales-output-progress li:has(button) { padding: 0; }
-#sales-output-progress button {
+:is(#sales-output-progress, .quote-status-strip > ol) li:has(button) { padding: 0; }
+:is(#sales-output-progress, .quote-status-strip > ol) button {
   width: 100%;
   height: 100%;
   background: transparent;
@@ -1842,7 +1877,8 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   font: inherit;
   cursor: pointer;
 }
-#sales-output-progress button:is(:hover, :focus-visible) {
+.quote-status-strip > ol button.sales-step-help { color: inherit; cursor: help; }
+:is(#sales-output-progress, .quote-status-strip > ol) button:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--operation-ink) 14%, transparent);
   text-decoration: underline;
   text-underline-offset: 4px;

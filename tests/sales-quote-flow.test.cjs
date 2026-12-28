@@ -47,7 +47,87 @@ test("退回重走选型、调价与报价单，审核后的合同及订单按�
   assert.equal(flow("sent", {}, undefined, true).current, 6);
 });
 
+test("订单详情环节行按新建来源展示，订单本身始终排在最后", () => {
+  const { orderStageLabels } = setup();
+  const labels = order => Array.from(orderStageLabels(order));
+  const sourceQuote = { code: "S10001", version: "V1" };
+  assert.deepEqual(labels({ origin: "direct-order" }), ["订单"]);
+  assert.deepEqual(labels({ origin: "direct-contract" }), ["合同单", "订单"]);
+  assert.deepEqual(labels({ sourceQuote }), ["选型配置", "调价", "报价单", "审核", "报价中", "合同单", "订单"]);
+  assert.deepEqual(labels({ sourceQuote: {} }), []);
+  assert.deepEqual(labels({ sourceQuote, isDemo: true }), []);
+});
+
+test("面包屑按正在回看的单据取编号，合同短号不改关联键", () => {
+  const { salesDocumentPath: path, salesContractCode } = setup();
+  const contractId = "HT-0000ABCD-1234-4432-8123-000000000001";
+  const version = { contractId, salesOrderId: "PO-10" };
+  for (let step = 0; step < 5; step++) {
+    assert.deepEqual({ ...path(step, "S10", version) }, { kind: "销售报价", code: "S10" });
+  }
+  assert.deepEqual({ ...path(5, "S10", version) }, { kind: "合同", code: "HT-0000ABCD", full: contractId });
+  assert.deepEqual({ ...path(6, "S10", version) }, { kind: "订单", code: "PO-10" });
+  assert.equal(path(6, "S10", { contractId }, { id: "PO-11" }).code, "PO-11");
+  assert.equal(salesContractCode("HT-20261228-ABCDEF12"), "HT-20261228-ABCDEF12");
+  assert.equal(version.contractId, contractId);
+});
+
+test("未到达的环节提示下一步操作，已到达的环节不报错", () => {
+  const { blockedSalesStep } = setup();
+  assert.match(blockedSalesStep(1, 0, false), /添加产品/);
+  assert.match(blockedSalesStep(1, 0, true), /保存并计算/);
+  assert.match(blockedSalesStep(3, 1, true), /生成报价单/);
+  assert.match(blockedSalesStep(6, 5, true), /生成销售订单/);
+  assert.equal(blockedSalesStep(4, 5, true), "");
+  assert.equal(blockedSalesStep(6, 6, true), "");
+});
+
+test("回看选型保留已达到的调价、报价单和后续环节，未计算的草稿不提前点亮", () => {
+  const { reachedQuoteStep: reached } = setup();
+  assert.equal(reached(0, { canCheck: false }), 0);
+  assert.equal(reached(0, { canCheck: true }), 1);
+  assert.equal(reached(0, { draftOutput: { currentSheet: true } }), 2);
+  assert.equal(reached(1, { revisionSheet: true }), 2);
+  for (const stage of [3, 4, 5, 6]) assert.equal(reached(stage, { canCheck: true }), stage);
+});
+
 const costOrder = ["材料成本", "辅材成本", "人工成本", "喷涂费用", "附件成本", "制造成本", "管理费用", "税费", "成本运费"];
+
+test("制造与管理分别按折后单价计费，逐台舍入再按数量汇总，销售运费不参与", () => {
+  const lines = [
+    { id: "a", quantity: 3, unitPrice: 326.70, amount: 980.10, discountFactor: 0.9 },
+    { id: "b", quantity: 2, unitPrice: 147.02, amount: 294.04 },
+    { id: "c", quantity: 5, unitPrice: 0, amount: 0 },
+  ];
+  const data = projectCost(lines, [], {}, { a: 100001, b: 30 });
+  assert.deepEqual(data.rows.map(row => productCostSections(row).slice(5, 7).map(item => item.amountCents)),
+    [[1307, 1634], [588, 735], [0, 0]]);
+  assert.deepEqual(data.totals.slice(5, 7), [5097, 6372]);
+  assert.equal(data.cost, undefined);
+  const sheet = lines.map(line => ({ key: line.id, quantity: line.quantity, unitPriceCents: Math.round(line.unitPrice * 100) }));
+  const rows = quoteCostRows(undefined, [], sheet).slice(5, 7);
+  assert.deepEqual(rows.map(r => r.amount), [50.97, 63.72]);
+  assert.match(rows[0].details[0].formula, /326\.70 × 4% × 3/);
+  assert.match(rows[1].details[1].formula, /147\.02 × 5% × 2/);
+  assert.equal(quoteCostRows(undefined, [], [...sheet, { quantity: 1 }])[5].amount, undefined);
+});
+
+test("费用公式不挤掉材料或附件明细，已记录的制造和管理项不重复计费", () => {
+  const line = { id: "a", quantity: 2, unitPrice: 100 };
+  const audit = { a: { attachments: [{ id: "p", name: "锁", costCents: 123 }] } };
+  const row = projectCost([line], [], audit, {}, undefined,
+    { a: { subtotal: 12, complete: true, trial: true, partIds: [] } }).rows[0];
+  const sections = productCostSections(row);
+  assert.equal(sections[0].amountCents, 1200);
+  assert.equal(sections[4].details[0].name, "锁");
+  const saved = projectCategories.map(category => ({ lineId: "a", category, amount: 1 }));
+  const complete = projectCost([line], saved, {}, {}).rows[0];
+  assert.equal(complete.details.length, 9);
+  assert.equal(complete.unit, 1600);
+  assert.equal(complete.cost, 3200);
+  assert.equal(complete.grossCost, 2000);
+  assert.equal(saved[5].amount, 1);
+});
 
 test("价格九项始终保留，只有当前产品的有效单台明细可以填入金额", () => {
   const item = { id: "a", name: "样柜", quantity: 3, amount: 9999 };
@@ -292,4 +372,37 @@ test("绑线条从价格库按柜宽取成本，按根数及台数各乘一次�
     audit.a.attachments[0].costCents = 999;
     assert.equal(amount(), 999);
   }
+});
+
+const { matchOrder } = require("../sales-workbench/arc-segmented-control/src/quote-history-match.ts");
+const target = { series: "AE", width: "300", height: "400", depth: "200", customerId: "A", customer: "客户甲", quoteId: "now" };
+const line = { name: "同名", series: "AE", specification: "300x400x200 mm" };
+const order = { id: "old", customerId: "A", confirmedOn: "2026-02-01", customer: "客户甲", lines: [line] };
+
+test("同客户同系列完整规格只取最近有效订单", async () => {
+  const recent = { ...order, id: "recent", confirmedOn: "2026-02-02" };
+  const later = { ...order, confirmedOn: "2026-02-03" };
+  const invalid = [{ cancelled: true }, { isDemo: true }, { confirmedOn: "" }, { customerId: "B" },
+    { sourceQuote: { quoteId: "now" } }, { lines: [{ ...line, series: "XX" }] },
+    { lines: [{ ...line, specification: "300x200x400" }] }, { lines: [{ ...line, series: "" }] }];
+  const orders = [order, ...invalid.map(item => ({ ...later, ...item })), recent];
+  const find = input => matchOrder(input, orders, assert.fail, new AbortController().signal);
+  assert.equal((await find(target)).order.id, "recent");
+  assert.equal(await find({ ...target, depth: "" }), undefined);
+  assert.equal(await find({ ...target, series: "" }), undefined);
+});
+
+test("无客户编号时要求全名一致，按来源明细读取选型并复用版本", async () => {
+  let calls = 0;
+  const load = async id => {
+    assert.equal(id, "v");
+    calls++;
+    return { selection: [{ key: "b", fields: { kind: "cabinet", model: "AE_SINGLE", width: 300, height: 400, depth: 200 } }] };
+  };
+  const fromQuote = { ...order, customerId: null, sourceQuote: { versionId: "v" },
+    lines: ["a", "b"].map(sourceQuoteLineId => ({ sourceQuoteLineId, name: "产品" })) };
+  const find = customer => matchOrder({ ...target, customer }, [fromQuote], load, new AbortController().signal);
+  assert.equal(await find("客户"), undefined);
+  assert.equal((await find("客户甲")).line.sourceQuoteLineId, "b");
+  assert.equal(calls, 1);
 });
