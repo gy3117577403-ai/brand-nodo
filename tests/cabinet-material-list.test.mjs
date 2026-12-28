@@ -5,7 +5,7 @@ import {registerHooks} from "node:module";
 const hook=registerHooks({resolve(name,ctx,next){
   return next(ctx.parentURL?.includes("/arc-segmented-control/src/")&&/^\.\/[\w-]+$/.test(name)?name+".ts":name,ctx);
 }});
-const {materialRows,summaryRows,matchesMaterial,selectedMaterial}=await import("../arc-segmented-control/src/cabinet-materials.ts");
+const {materialRows,materialPickTargets,summaryRows,matchesMaterial,selectedMaterial}=await import("../arc-segmented-control/src/cabinet-materials.ts");
 const {entryMatches,assemblyEntries}=await import("../arc-segmented-control/src/assembly-entries.ts");
 hook.deregister();
 
@@ -31,7 +31,7 @@ test("one row per installed material, cabinet quantities, no hierarchy, search b
   assert.deepEqual(p.sheet,before);
 });
 
-test("door, stock seal and original hinge kit fold together, changed and linked fittings stay visible",()=>{
+test("stock seal and hinge kit stay in the checklist without the supplied door",()=>{
   const hinge={...lock,id:"hinge",code:"30209000001",name:"铰链"};
   const p=input([hinge],[
     {id:"structure/door",name:"外门板",source:"标配",count:1,unit:"扇",fields:[["单扇尺寸","395 × 564 mm"]]},
@@ -42,13 +42,59 @@ test("door, stock seal and original hinge kit fold together, changed and linked 
   p.foam={length:1800};
   p.sheet.linkage={settings:{radius:6},foam:{manual:false}};
   const lines=materialRows(p);
-  assert.deepEqual(lines.map(r=>r.standard),[true,true,true,true,true,false]);
-  assert.equal(lines[2].specification,"395 × 564 mm");
-  assert.equal(lines[5].specification,"M5 × 10 mm");
-  assert.equal(entryMatches(lines[2].entry,"structure/door#0"),true);
+  assert.deepEqual(lines.map(r=>r.standard),[true,true,true,true,false]);
+  assert.equal(lines[4].specification,"M5 × 10 mm");
+  assert.equal(selectedMaterial(lines,"structure/door#0"),undefined);
   assert.equal(entryMatches(lines[1].entry,"foam-left"),true);
   p.structure[1].source="手选";p.sheet.linkage.foam.manual=true;
   assert.deepEqual(materialRows(p).filter(r=>!r.standard).map(r=>r.id),["foam","structure/hinge-tube","structure/bolt"]);
+});
+
+const panels=["door","wrap","top","bottom","mount"].map(id=>"structure/"+id);
+test("the eight stock materials remain searchable and the five omitted panels still receive 3D picks",()=>{
+  const hinge={...lock,id:"hinge",code:"30209000001",name:"铰链"};
+  const board=(id,name,count,extra)=>({id,name,count,unit:"件",source:"标配",fields:[],...extra});
+  const p=input([hinge,lock],[
+    ...panels.map(id=>board(id,id,1)),
+    board("structure/door/brace","弯角件",2,{parent:"structure/door"}),
+    board("structure/stud","种焊螺柱",4,{parent:"structure/wrap"}),
+    board("structure/earth","接地螺柱",2,{parent:"structure/wrap"}),
+    board("structure/hinge-tube","动铰链管",2,{source:"联动",owner:hinge.id}),
+    board("structure/hinge-pin","铰链插销",2,{source:"联动",owner:hinge.id}),
+    board("structure/door/strip","门安装条",3,{source:"自选"}),
+  ]);
+  p.foam={length:1800};
+  p.sheet.linkage={settings:{radius:6},foam:{manual:false}};
+  const lines=materialRows(p);
+  assert.deepEqual(lines.filter(r=>r.standard).map(r=>r.id),["hinge","lock","foam","structure/door/brace",
+    "structure/stud","structure/earth","structure/hinge-tube","structure/hinge-pin"]);
+  assert.deepEqual(lines.filter(r=>!r.standard).map(r=>r.name),["门安装条"]);
+  assert.equal(lines.filter(r=>matchesMaterial(r,"螺柱")).length,2);
+  assert.equal(selectedMaterial(lines,"structure/door/brace#1").name,"弯角件");
+  const targets=materialPickTargets(lines,p.structure);
+  for(const id of panels){
+    assert.ok(targets.has(id));
+    assert.equal(selectedMaterial(lines,id),undefined);
+    assert.ok(assemblyEntries(p).entries.some(e=>e.id===id));
+  }
+});
+
+for(const model of ["AE-101","AE-202"])test(model+" frozen summary omits only stock panels, keeping manual mounting plates",()=>{
+  const sheet={spec:{...spec,model},rows:[lock],structurePlan:{
+    config:{},gauge:{door:2,mount:2.5},panel:{top:1.5,bottom:1.5},wrap:1.5,width:345,height:535,studs:[[20,20]]}};
+  const before=structuredClone(sheet);
+  assert.deepEqual(summaryRows({sheet}).map(r=>r.id),["lock","structure/stud"]);
+  assert.deepEqual(sheet,before);
+  sheet.structurePlan.config.mounting={edition:"manual"};
+  assert.deepEqual(summaryRows({sheet}).filter(r=>!r.standard).map(r=>r.name),["安装板"]);
+});
+
+test("a handoff without a structure plan keeps real accessories with similar names",()=>{
+  const standard=[...panels.map(id=>({...lock,id})),{...lock,name:"顶板吊环"}];
+  const items=[{...box,id:"structure/mount",name:"安装板"}];
+  for(const snapshot of [{standard,items},{sheet:{spec,rows:[...standard,...items]}}]){
+    assert.deepEqual(summaryRows(snapshot).map(r=>r.name),["顶板吊环","安装板"]);
+  }
 });
 
 test("a lock drawing is not a material, and a paired stay is shown at its two placements without an extra BOM row",()=>{

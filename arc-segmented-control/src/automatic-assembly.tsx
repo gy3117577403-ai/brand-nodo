@@ -12,7 +12,7 @@ import {structureGroup,structureItems,isStructure} from "./assembly-structure";
 import {AssemblyList,type Editor} from "./engineering-assembly-list";
 import {createPortal} from "react-dom";
 import {CabinetMaterialList, CabinetMaterialSummary} from "./cabinet-material-list";
-import {materialRows} from "./cabinet-materials";
+import {materialPickTargets,materialRows} from "./cabinet-materials";
 import {AssemblyExplosion} from "./assembly-explosion";
 import type {AssemblySource} from "./explosion-scene";
 import type {CheckInput} from "./explosion-check";
@@ -508,7 +508,7 @@ export function AssemblyScene({materialHost,originalActive,engineering,avoid,she
   };
   const materials=materialHost&&!status?materialRows(selection):[];
   const materialTargets=materialHost&&!fit.active&&!position.active&&!originalActive
-    ?new Set(materials.map(row=>row.entry.target)):undefined;
+    ?materialPickTargets(materials,status?[]:structure):undefined;
   return <section ref={sceneRef} className="auto-shell" data-engineering={!!engineering||undefined} data-exploding={showing||undefined} aria-label="整柜自动装配" aria-busy={!!refreshing&&!adjust&&!(fixed&&onFixing)}>
     {materialHost&&createPortal(status
       ? <CabinetMaterialSummary sheet={sheet} message={status}/>

@@ -1,5 +1,5 @@
 import {assemblyEntries,entryMatches,type AssemblyInput,type Entry} from "./assembly-entries";
-import {pinId,structureItems,tubeId} from "./assembly-structure";
+import {doorId,pinId,structureItems,tubeId,wrapId} from "./assembly-structure";
 import type {Sheet} from "./bom-data";
 import type {EngineeringTask} from "./engineering-api";
 import {getSpec} from "./fitting-layout";
@@ -8,6 +8,16 @@ export type MaterialLine={
   id:string;name:string;qty:string;standard:boolean;code?:string;specification?:string;
   risk?:string;entry?:Entry;meshId?:string;
 };
+
+// Keep the cabinet panels selectable in 3D, but omit the stock sheet metal
+// from the checklist. A brace or stud on a panel is a separate material.
+const panelIds=new Set([doorId,wrapId,"structure/top","structure/bottom","structure/mount"]);
+
+export function materialPickTargets(rows:ReturnType<typeof materialRows>,structure:AssemblyInput["structure"]){
+  const targets=new Set(rows.map(row=>row.entry.target));
+  for(const item of structure)if(panelIds.has(item.id))targets.add(item.id);
+  return targets;
+}
 
 // A support and its control share the same selectable mesh. A list pick can
 // name the support, while a pick in the model resolves to the control itself.
@@ -72,6 +82,7 @@ export function materialRows(input:Omit<AssemblyInput,"draft">){
       sheet.rows.some(r=>!r.depth&&r.id===e.structure?.owner&&r.standard);
     const standard=item?.standard??(e.source==="标配"||e.source==="随门"||hinge||
       e.id==="foam-lap"&&!sheet.linkage?.foam?.manual);
+    if(standard&&e.structure&&panelIds.has(e.structure.id))continue;
     const qty=e.row?e.qty+" "+e.row.unit:e.qty==="1"?"1 件":e.qty;
     result.push({id:e.id,name:e.name,specification,code,qty,standard,risk:e.risk,entry:e});
   }
@@ -113,7 +124,7 @@ export function summaryRows({sheet,parts,items,standard,meshParts}:MaterialSnaps
   ];
   return rows.flatMap((row,i)=>{
     const count=row.perUnit??row.quantity;
-    if(!row.name||count==null||!(count>0))return [];
+    if(!row.name||count==null||!(count>0)||row.standard&&row.id&&panelIds.has(row.id))return [];
     return [{id:"summary/"+i,meshId:sheet?byId.get(row.id):locate(row),name:row.name,code:row.code,specification:row.specification,
       standard:!!row.standard,qty:count+" "+(row.unit||"件")}];
   });
