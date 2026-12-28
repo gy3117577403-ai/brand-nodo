@@ -23,7 +23,7 @@ if (CSS.supports("appearance", "base-select") && CSS.supports("selector(select:o
 export { mountHomeWorkbench } from "./home-workbench";
 export { salesWarningSla, salesWarningThreshold } from "./sales-warning-rules";
 export { mountHomeKpis } from "./home-kpis";
-export { mountBusinessAction, openDirectOrderEntry } from "./order-business-actions";
+export { openDirectEntry } from "./order-business-actions";
 export { mountHomePipeline } from "./home-pipeline";
 export { parseQuoteSentRange } from "./recent-quote-data";
 export { switchWorkspaceRole, decideQuoteReview } from "./supervisor-workbench";

@@ -493,7 +493,75 @@ def save_customer_quote(desk, data):
     return result
 
 
-def register(db, header, parts, *, draft_code=None, importing=False):
+def start_direct_selection(db, qid, data):
+    '''Use the selection engine without reserving a quotation number or opening a review.'''
+    actor = db.principal
+    need(actor and actor.id == db.owner and actor.team, "请使用本人的销售工作区。", 403)
+    kind, order_type = data.get("kind"), data.get("orderType")
+    need(kind in ("contract", "order") and order_type in ("内部", "外部"), "请选择单据和订单类型。")
+    customer_id = uid(data.get("customerId"))
+    flow = {"kind": kind, "orderType": order_type}
+    if db.execute("SELECT 1 FROM quotes WHERE id=?", (qid,)).fetchone():
+        doc = documents(db, qid)
+        need(doc["ownerId"] == db.owner and doc.get("directFlow") == flow and doc.get("customerId") == customer_id,
+             "选型草稿已变化，请重新打开。", 409)
+        return doc
+    code = ("HTX-" if kind == "contract" else "DDX-") + qid[:8].upper()
+    header = dict(id=qid, companyId=COMPANY, ownerId=db.owner, kind="quote", lines=[], createdAt=now(),
+                  customerId=customer_id, inquiryType="常规")
+    return register(db, header, {}, draft_code=code, direct_flow=flow)
+
+
+def direct_selection_lines(doc, result):
+    settings = doc.get("draftQuoteOutput", {})
+    freight = quote_flow.draft_freight_total(settings)
+    shares = quote_flow.allocate_project_freight(freight, doc["lines"])
+    need(sum(shares.values()) == freight, "请核对运费分摊。")
+    rows = []
+    for line, row in zip(doc["lines"], result["lines"], strict=True):
+        qty = row["quantity"]
+        need(row["id"] == line["key"] and 0 < qty <= 1000000 and int(qty) == qty, "请核对产品和数量。")
+        amount = int((Decimal(str(row["amount"])) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        unit, remainder = divmod(amount + shares.get(line["key"], 0), int(qty))
+        # A one-cent remainder cannot be represented by a single two-decimal unit price.
+        for count, price in ((int(qty) - remainder, unit), (remainder, unit + 1)):
+            if count:
+                rows.append(dict(name=line["name"], specification=row.get("specification") or "",
+                                 unit=row["unit"], quantity=count, unitPriceCents=price,
+                                 note=line["fields"].get("quoteRemark") or line.get("suggestedQuoteRemark") or ""))
+    return rows
+
+
+def finish_direct_selection(db, qid, data):
+    actor = db.principal
+    doc = documents(db, qid)
+    flow = doc.get("directFlow")
+    need(actor and actor.id == db.owner == doc["ownerId"] and actor.team and flow, "无法办理此选型。", 403)
+    if flow.get("documentId"):
+        return {"id": flow["documentId"], "kind": flow["kind"]}
+    need(data.get("outputRevision") == doc.get("draftQuoteOutput", {}).get("revision", 0),
+         "调价已更新，请刷新后重新核算。", 409)
+    need(all(line["status"] in ("confirmed", "submitted") for line in doc["lines"]), "请完成所有产品选型。")
+    customers.check_business(db, COMPANY, doc)
+    checked = confirm_sales_calculation(db, qid, {"lines": data.get("lines")})
+    lines = direct_selection_lines(checked["selection"], checked["result"])
+    total = sum(item["quantity"] * item["unitPriceCents"] for item in lines)
+    need(total == data.get("amountCents"), "核算金额已变化，请重新调价后再生成。", 409)
+    payload = dict(customer=doc["customer"], customerId=doc["customerId"], lines=lines)
+    if flow["kind"] == "contract":
+        contract, created = contracts.create_direct(db, COMPANY, db.owner, actor.name, dict(payload, amountCents=total),
+                                                    selection_id=qid, order_type=flow["orderType"])
+        number = contract["id"]
+    else:
+        number, created = quote_flow.create_direct_order(db, COMPANY, db.owner, actor.team,
+                                                        dict(payload, requestId=qid, type=flow["orderType"]), selection_id=qid)
+    if created:
+        accounts.audit(db, db.owner, "提交直签合同审核" if flow["kind"] == "contract" else "直接创建销售订单", number)
+    db.execute("UPDATE quotes SET header=json_set(header,'$.directFlow.documentId',?) WHERE id=?", (number, qid))
+    return {"id": number, "kind": flow["kind"]}
+
+
+def register(db, header, parts, *, draft_code=None, importing=False, direct_flow=None):
     qid = uid(header.get("id"))
     principal = db.principal
     need(
@@ -558,6 +626,8 @@ def register(db, header, parts, *, draft_code=None, importing=False):
         if isinstance(project, dict)
         else None
     )
+    if direct_flow:
+        info["directFlow"] = direct_flow
     info["code"] = draft_code or issue_quote_code(db, imported=header["code"] if importing else "")
     if db.owner == SUPERVISOR_OWNER:
         info["owner"] = SUPERVISOR
@@ -570,7 +640,7 @@ def register(db, header, parts, *, draft_code=None, importing=False):
         opportunities.link_created_quote(db, COMPANY, db.owner, opportunity_id, info, info["owner"])
     if principal:
         db.execute("INSERT INTO office_quote_teams VALUES(?,?)", (qid, principal.team))
-        accounts.audit(db, principal.id, "新建报价", qid)
+        accounts.audit(db, principal.id, "新建单据选型" if direct_flow else "新建报价", qid)
     for row in rows:
         key = uid(row["key"])
         seed = line_seed(row, row["number"])
@@ -5040,7 +5110,8 @@ class Handler(BaseHTTPRequestHandler):
                         else [
                             documents(db, row[0])
                             for row in db.execute(
-                                """SELECT id FROM quotes WHERE company=? AND owner=? AND NOT EXISTS(
+                                """SELECT id FROM quotes WHERE company=? AND owner=?
+                                   AND json_extract(header,'$.directFlow.documentId') IS NULL AND NOT EXISTS(
                                    SELECT 1 FROM quote_ledger_states s WHERE s.quote_id=quotes.id AND s.state='trash')
                                    ORDER BY rowid DESC""",
                                 (COMPANY, self.owner),
@@ -5057,6 +5128,13 @@ class Handler(BaseHTTPRequestHandler):
                     length = int(self.headers.get("Content-Length", 0))
                     need(0 < length <= MAX_BODY, "本次原图和表单合计须小于 128 MiB。", 413)
                     body = self.rfile.read(length)
+                    if len(rest) >= 2 and rest[1] not in ("direct-start", "direct-finish"):
+                        flow_row = db.execute("SELECT json_extract(header,'$.directFlow') FROM quotes WHERE id=? AND company=?",
+                                              (rest[0], COMPANY)).fetchone()
+                        if flow_row and flow_row[0]:
+                            need(rest[1] not in ("quote-generated", "quote-output", "submit-review", "submit", "revision-quote-sheet"),
+                                 "直接选型无须生成或送审报价单。", 409)
+                            need(not json.loads(flow_row[0]).get("documentId"), "单据已生成，选型不能再修改。", 409)
                     log_state = None
                     line_files = len(rest) == 4 and rest[1] == "lines" and rest[3] == "files"
                     replace_drawing = len(rest) == 5 and rest[1] == "lines" and rest[3:] == ["files", "replace"]
@@ -5098,7 +5176,11 @@ class Handler(BaseHTTPRequestHandler):
                                 "quote-output", "products", "lines", "bid-tracking"
                             }:
                                 log_state = quote_log_state(db, uid(rest[0]))
-                        if calculating:
+                        if len(rest) == 2 and rest[1] == "direct-start" and self.command == "POST":
+                            result = start_direct_selection(db, uid(rest[0]), data)
+                        elif len(rest) == 2 and rest[1] == "direct-finish" and self.command == "POST":
+                            result = finish_direct_selection(db, uid(rest[0]), data)
+                        elif calculating:
                             result = calculate_quote(db, uid(rest[0]), data)
                         elif sales_pricing:
                             # Pricing results already contain the sales totals, without selection fields.

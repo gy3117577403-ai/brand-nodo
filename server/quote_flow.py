@@ -748,7 +748,7 @@ def import_sales_orders(db, company, manifest):
     db.execute("INSERT OR IGNORE INTO quote_order_sources(company) VALUES(?)", (company,))
 
 
-def create_direct_order(db, company, owner, team, data):
+def create_direct_order(db, company, owner, team, data, *, selection_id=None):
     from order_work import checked_date
 
     need(isinstance(data, dict) and not set(data) - {
@@ -793,6 +793,7 @@ def create_direct_order(db, company, owner, team, data):
     order_type = string(data.get("type"), 100)
     need(order_type in ("内部", "外部"), "请选择内部或外部订单。")
     snapshot = {
+        **({"selectionId": selection_id} if selection_id else {}),
         "origin": "direct-order", "trackingVersion": 2, "customer": customer, "stage": "sales", "currentNode": "",
         "cancelled": False, "name": "、".join(dict.fromkeys(line["name"] for line in lines))[:300],
         "type": order_type, "due": due, "amount": amount_cents / 100,

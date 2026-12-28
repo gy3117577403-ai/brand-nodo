@@ -1215,7 +1215,7 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=sales-orders-20261215b">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=margin-row-1228k">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-actions-1228a">
 <style id="cabinet-contract-style">
     .cabinet-contract { max-width: 910px; color: #111; background: #fff; font: 13px/1.4 "SimSun","Songti SC",serif; }
     .cabinet-contract h2 { margin: 0 0 4px; font-size: 22px; font-weight: 500; text-align: center; }
@@ -1250,7 +1250,7 @@
       .cabinet-grid tfoot { display: table-row-group; }
     }
   </style>
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=partial-pricing-1228f">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=direct-flow-1228c">
   <link rel="stylesheet" href="/workbench-toolbar.css?v=order-workflow-20261216">
   <script defer src="/workbench-toolbar.js?v=toolbar-states-20261216"></script>
 </head>
@@ -1561,13 +1561,6 @@
                   <path d="M6 14h12v7H6zM6 12h.01"/>
                 </svg>
               </button>
-              <button type="button" class="button icon-button" id="sales-output-save" aria-label="保存报价单" title="保存报价单">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12l4 4v12a2 2 0 0 1-2 2Z"/>
-                  <path d="M7 3v6h10V3M7 21v-8h10v8"/>
-                </svg>
-              </button>
               <button type="button" class="button icon-button" id="sales-output-export" aria-label="导出 Excel" title="导出 Excel">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -1625,11 +1618,11 @@
         </section>
         <footer class="quote-step-actions" hidden>
           <button type="button" class="button" data-selection-action="reload" hidden>重新载入选型</button>
-          <button type="button" class="button" id="sales-output-previous-review" hidden>上一轮报价单</button>
           <button type="button" class="button" id="sales-output-check-freight" hidden>核对历史运费</button>
           <button type="button" class="button" id="sales-output-save-review" hidden>保存修改</button>
           <button type="button" class="button" id="sales-output-generate" hidden>重新生成并核对</button>
           <button type="button" class="button" id="sales-output-back" hidden>返回修改</button>
+          <button type="button" class="button" id="sales-output-save" hidden>保存</button>
           <span id="sales-output-review" hidden><button type="button" class="button primary" disabled>确认并提交审核</button></span>
           <button type="button" class="button" id="sales-review-details" aria-controls="sales-record-content" aria-expanded="false" hidden>报价详情</button>
           <button type="button" class="button" id="sales-review-return" hidden>退回修改</button>
@@ -2026,7 +2019,6 @@
           <button type="button" class="button primary" id="contract-submit-review" aria-haspopup="dialog"
             aria-controls="contract-review-dialog" hidden>提交审核</button>
         </footer>
-        <div id="contract-create-root"></div>
         <dialog id="contract-review-dialog" class="ow-dialog arc-workbench-theme" aria-labelledby="contract-review-title"></dialog>
       </section>
     <section id="order-hub" aria-label="订单办理" hidden></section>
@@ -2134,7 +2126,6 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
             </button>
           </header>
-          <div class="quote-status-strip creation-steps"><ol aria-label="环节行"><li aria-current="step">合同单</li><li>订单</li></ol></div>
           <section class="ow-fields">
             <div class="ow-wide" id="contract-merge-fields" hidden>
               <label class="ow-field"><span>签约客户</span><select id="contract-merge-party" required></select></label>
@@ -2183,13 +2174,9 @@
   </dialog>
   <dialog id="new-sales-order-dialog" class="ow-dialog arc-workbench-theme" aria-labelledby="new-sales-order-title">
     <form method="dialog" class="ow-form">
-      <header><div><h2 id="new-sales-order-title">新建订单</h2></div>
+      <header><div><h2 id="new-sales-order-title">从已确认报价转单</h2></div>
         <button type="submit" class="ow-close" aria-label="关闭新建订单">×</button></header>
-      <div class="ow-fields" id="new-sales-order-choice">
-        <button type="button" class="button primary" id="new-sales-order-direct">直接下单</button>
-        <button type="button" class="button" id="new-sales-order-from-quote">从已确认报价转单</button>
-      </div>
-      <div class="ow-fields" id="new-sales-order-quote" hidden>
+      <div class="ow-fields" id="new-sales-order-quote">
         <label class="ow-field ow-wide"><span>搜索报价</span>
           <input type="search" placeholder="报价编号、客户或项目" autocomplete="off" autofocus></label>
         <ul class="document-picker-list ow-wide" aria-label="可转单报价"></ul>
@@ -2232,10 +2219,10 @@
   <script src="/order-work.js?v=contract-stages-1228b"></script>
   <link id="knowledge-styles" rel="stylesheet" media="not all" href="/sales-workbench/arc-segmented-control/dist/knowledge.css?v=spec-label-1228q">
   <script src="/sales-workbench/arc-segmented-control/dist/knowledge.js?v=fan-filter-1228"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=review-dialog-1228"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=direct-flow-1228c"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=review-edit-1228"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=direct-flow-1228c"></script>
   <script src="/sales-workbench/workbench-home.js?v=home-1228d"></script>
   <script>
     "use strict";
@@ -2351,7 +2338,7 @@
     ledger.head.hidden = true;
     const businessRecord = byId("business-record");
     const orderBusiness = byId("order-business");
-    const renderContractAction = window.WorkbenchArcScope.mountBusinessAction(byId("contract-create-root"));
+
     const orderSalesReport = byId("order-sales-report");
     const orderHub = byId("order-hub");
     const fulfillment = window.NodoOrders.fulfillment;
@@ -3121,14 +3108,6 @@
     let contractRequest;
     let contractRead = 0;
 
-    function showDirectContract(record) {
-      contractRead++;
-      contractRequest = null;
-      contractDocuments = [record, ...(contractDocuments || []).filter(doc => doc.id !== record.id)];
-      if (businessSection() === "order-contracts" && !businessRecord.hidden) switchContractRecord(record.id);
-      contractRequest = loadContractDocuments();
-    }
-
     async function loadContractDocuments() {
       const read = ++contractRead;
       try {
@@ -3793,6 +3772,10 @@
         const previous = contractHistoryLabels(record).map((label, index) => {
           const item = document.createElement("li");
           item.className = "complete";
+          if (record.selectionId) {
+            item.textContent = label;
+            return item;
+          }
           if (!source) {
             item.append(salesStepHelp(label, "该合同缺少可回看的报价版本。"));
             return item;
@@ -3840,9 +3823,6 @@
         toolbar.querySelector(".contract-template-switch").replaceChildren();
         toolbar.querySelector(".contract-file-actions").replaceChildren();
       }
-      if (!inline) renderContractAction(visible ? {
-        opener: workspaceSidebar.querySelector('[data-workspace-view="create"]'),
-        created: showDirectContract, merge: () => openOrderContract({ merge: true }) } : null);
       const buttons = byId("contract-record-actions");
       buttons.replaceChildren();
       if (!visible) return;
@@ -5754,6 +5734,10 @@
         item.textContent = label;
         if (index === labels.length - 1) {
           item.setAttribute("aria-current", "step");
+          return item;
+        }
+        if (order.selectionId && index < 2) {
+          item.className = "complete";
           return item;
         }
         if (label === "合同单" && !contract) return item;
@@ -7919,7 +7903,7 @@
       salesWorkbench?.syncDetails(onHome ? route.get("quoteDetail") : null);
       if (openNewQuote) salesWorkbench.openCreate();
       if (openNewOrder) void salesWorkbench.openNewOrder();
-      if (openNewContract) renderContractAction.openContract();
+      if (openNewContract) salesWorkbench.openNewContract(() => openOrderContract({ merge: true }));
       byId("knowledge-styles").media = onPrices ? "all" : "not all";
       renderPrices?.(onPrices, route);
       renderTemplates?.(onTemplates, route.get("template"), route.get("preview") === "1", invoiceLibrary);

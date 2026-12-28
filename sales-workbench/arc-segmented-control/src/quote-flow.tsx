@@ -196,7 +196,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
     }
   }
 
-  function saveVersion(action: () => Promise<QuoteVersion>, message: string) {
+  function saveVersion(action: () => Promise<QuoteVersion>, message = "") {
     void update(action, saved => {
       setDetail(saved);
       onChanged(saved);
@@ -238,7 +238,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
       recipient: String(fields.get("recipient") ?? "").trim(), channel,
     } : undefined;
     if (dispatchOnly) {
-      if (actualDispatch) saveVersion(() => registerQuoteDispatch(version.id, actualDispatch), "报价发出已登记。");
+      if (actualDispatch) saveVersion(() => registerQuoteDispatch(version.id, actualDispatch));
       return;
     }
     const note = String(fields.get("note") ?? "").trim();

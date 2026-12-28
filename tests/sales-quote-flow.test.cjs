@@ -121,6 +121,20 @@ test("退回重走选型、调价与报价单，审核后的合同及订单按�
   assert.equal(flow("sent", {}, undefined, true).current, 6);
 });
 
+test("合同和订单复用选型调价，跳过报价单、审核和报价跟进", () => {
+  const { getSalesQuoteFlow: flow, orderStageLabels } = setup();
+  for (const kind of ["contract", "order"]) {
+    const quote = { selection: { directFlow: { kind } } };
+    const expected = ["选型配置", "调价", ...(kind === "contract" ? ["合同单"] : []), "订单"];
+    for (const index of [0, 1]) {
+      const progress = flow("selection", quote, index);
+      assert.equal(progress.current, index);
+      assert.deepEqual(Array.from(progress.steps), expected);
+    }
+    assert.deepEqual(Array.from(orderStageLabels({ origin: "direct-" + kind, selectionId: "draft" })), expected);
+  }
+});
+
 test("订单详情环节行按新建来源展示，订单本身始终排在最后", () => {
   const { orderStageLabels } = setup();
   const labels = order => Array.from(orderStageLabels(order));
@@ -163,6 +177,9 @@ test("回看选型保留已达到的调价、报价单和后续环节，未计�
   assert.equal(reached(0, { canCheck: true }), 1);
   assert.equal(reached(0, { draftOutput: { currentSheet: true } }), 2);
   assert.equal(reached(1, { revisionSheet: true }), 2);
+  assert.equal(reached(0, { canCheck: true }, true), 2);
+  assert.equal(reached(1, { canCheck: true }, true), 2);
+  assert.equal(reached(0, { canCheck: true }, false), 1);
   for (const stage of [3, 4, 5, 6]) assert.equal(reached(stage, { canCheck: true }), stage);
 });
 

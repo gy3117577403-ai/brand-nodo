@@ -964,9 +964,9 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   --focus-outline: var(--focus);
 }
 #sales-record a[href]:where(:not([download])) { color: var(--focus); }
-#sales-record :where(a[download], button:enabled, .sales-output-menu > summary):not([aria-disabled="true"], [role="tab"], [role="combobox"]),
+#sales-record :where(a[download], button:enabled, .sales-output-menu > summary):not(.ow-primary, .primary, .quote-primary-action, [aria-disabled="true"], [role="tab"], [role="combobox"]),
 :where(.sel-dialog, .quote-product-dialog, .price-drawer-picker)
-  :where(a[href], button:enabled, summary):not([aria-disabled="true"], [role="tab"], [role="combobox"]) {
+  :where(a[href], button:enabled, summary):not(.ow-primary, .primary, .quote-primary-action, [aria-disabled="true"], [role="tab"], [role="combobox"]) {
   color: var(--operation-ink);
 }
 #sales-record :where(a[download], button, .sales-output-menu > summary):not([role="tab"], [role="combobox"], [aria-pressed], .sales-record-path > button):focus-visible,
