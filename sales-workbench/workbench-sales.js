@@ -386,7 +386,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   const recordCode = recordPage.querySelector("#sales-record-code");
   const recordCopy = recordPage.querySelector("#sales-record-copy");
   const copyStatus = recordPage.querySelector("#sales-record-copy-status");
-  const recordType = recordPage.querySelector("#sales-record-type");
   const recordStage = recordPage.querySelector("#sales-record-stage");
   const recordLine = recordPage.querySelector("#sales-record-line");
   const discuss = recordPage.querySelector("#sales-output-discuss");
@@ -1381,15 +1380,13 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     recordCopy.disabled = code === "待同步";
     recordCopy.title = recordCopy.disabled ? "等待服务器确认单号" : "复制报价单号";
     recordCopy.setAttribute("aria-label", recordCopy.title);
-    const type = quote && quote.intake?.kind !== "inquiry" ? quoteType(quote) : "";
-    recordType.hidden = !type || type === "常规";
-    recordType.textContent = recordType.hidden ? "" : type + "报价";
-    recordStage.textContent = stage;
-    recordStage.hidden = preview || !stage || Boolean(quote && quote.intake?.kind !== "inquiry");
-    const current = preview ? ["报价单", sheetVersionLabel(outputSheet)].filter(Boolean).join(" · ") : label;
-    recordLine.textContent = current;
-    recordLine.title = current;
-    recordLine.hidden = !current || (!preview && Boolean(quote?.versionId)) || (!preview && Boolean(quote?.intake?.kind === "quote" && !quote.selection?.review));
+    // Only an inquiry needs a separate product label below the breadcrumb.
+    const inquiry = !preview && quote?.intake?.kind === "inquiry";
+    recordStage.textContent = inquiry ? stage : "";
+    recordStage.hidden = !recordStage.textContent;
+    recordLine.textContent = inquiry ? label : "";
+    recordLine.title = recordLine.textContent;
+    recordLine.hidden = !recordLine.textContent;
     const ref = quote && ledgerQuoteId(quote);
     discuss.hidden = preview || !ref || ref !== new URLSearchParams(location.search).get("rid") ||
       !JSON.parse(document.getElementById("nodo-account")?.textContent || "{}").messages ||
@@ -1401,6 +1398,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       delete discuss.dataset.chatKind;
       delete discuss.dataset.chatRef;
     }
+    const current = preview ? ["报价单", sheetVersionLabel(outputSheet)].filter(Boolean).join(" · ") : label;
     document.title = [current, customer, code, "销售报价", "NODO"].filter(Boolean).join(" · ");
   }
 
@@ -1504,16 +1502,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     product.textContent = index === 0 ? selectionControls?.currentProduct ?? "" : "";
     product.title = product.textContent;
     product.hidden = !product.textContent;
-    const note = recordPage.querySelector("#quote-stage-note");
-    note.textContent = selectionControls?.revisionNote || (index === 3
-      ? !version || selectionControls?.pendingRevision ? "审核中" : version.approvalRequired === false ? "已定稿" : "已通过"
-      : index !== stage ? labels[stage] + " · 只读" : index === 4 && version
-      ? quote.customerOutcome === "lost" ? "已输单"
-        : version.customerHold ? "已搁置" : version.versionOutcome === "won" ? "客户已确认" : version.dispatch ? "跟进中"
-        : "待发出"
-      : quote.stage === "revision" ? "退回修改"
-      : index === 1 && selectionControls?.stale ? "待重新计算" : "");
-    note.hidden = !note.textContent;
     const draft = selectionControls?.draftOutput;
     const legacy = !preview && recordContent.querySelector("#sales-workspace-pricing-tab:not(:disabled)");
     const enabled = labels.map((_, i) => {
@@ -1648,7 +1636,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           : "当前版本已批准。";
     outputGenerate.hidden = selectionControls?.revisionSheet !== undefined || preview || !readable || !revising || !selectionControls?.checkingData;
     outputGenerate.textContent = busy ? "正在生成…" : "重新生成并核对";
-    outputBack.hidden = !preview || outputSheet?.status === "approval";
+    outputBack.hidden = !preview || outputSheet?.status === "approval"
+      || (approved && !viewingPriorReview && Boolean(outputProgress.querySelector("button")));
     outputBack.textContent = viewingPriorReview || approved || !writable ? "返回报价详情" : "返回修改";
     if (preview) outputPrint.hidden = outputExport.hidden = !approved;
     const editCustomer = recordPage.querySelector("#sales-output-customer-edit");

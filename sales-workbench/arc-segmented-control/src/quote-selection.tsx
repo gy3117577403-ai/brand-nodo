@@ -164,10 +164,10 @@ type Props = {
       saved: (result: QuoteOutputSettings) => void;
     };
     inspectStep?: number; pendingRevision?: boolean;
-    revisionNote?: string; revisionSheet?: boolean;
+    revisionSheet?: boolean;
     switchStep?: (step: number) => void;
     canCheck: boolean;
-    actions: SelectionActions; currentProduct?: string; checkingData: boolean; stale: boolean; feedback?: { text: string; error: boolean };
+    actions: SelectionActions; currentProduct?: string; checkingData: boolean; feedback?: { text: string; error: boolean };
     notify: typeof showQuoteToast;
     technicalCosting?: () => void;
     technicalCostingReason?: string;
@@ -659,8 +659,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       currentProduct: addProductOpen ? "新增产品" : ("第 " + (currentIndex + 1) + " / " + doc.lines.length + " 项 · " + line.name),
       pendingRevision: reprice.state?.pending,
       inspectStep: showReceipt && inspecting ? (checkingData ? reprice.show ? 2 : 1 : 0) : pastStep,
-      revisionNote: reprice.state && checkingData && inspecting ? reprice.state.version +
-        (reprice.state.pending ? " · 审核中" : reprice.needsGeneration ? " · 待重新生成" : reprice.show ? " · 待送审" : " · 调价") : undefined,
       revisionSheet: reprice.state && inspecting && checkingData ? Boolean(reprice.sheet && !reprice.needsGeneration) : undefined,
       canCheck: canAdjust && !addProductOpen && !renaming,
       switchStep: reprice.busy || busy || calculating || reviewDialog || modal || deleting ? undefined : step => {
@@ -675,8 +673,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         }
         else openWorkspaceTab(tab);
       },
-      stale: Boolean((currentCalculation || generated) && !hasCurrentSheet &&
-        (calculationStale || pricingIssue || Object.keys(edits).length || (generated && !matchesGeneratedSheet))),
       draftOutput: !review && !readOnly ? {
         reason: draftOutputReason,
         submitReason: draftSubmitReason,
