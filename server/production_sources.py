@@ -289,7 +289,7 @@ NO_COAT = {"无", "不喷塑", "不喷涂", "不喷粉", "免喷塑"}
 COAT = ("喷塑", "喷涂", "喷粉", "橘纹", "桔纹", "平光", "砂纹")
 
 
-def spray_rows(rows, manifest, specs, coating, estimated, count, issues, brace_disabled):
+def spray_rows(rows, manifest, specs, coating, estimated, count, issues, brace_disabled, reviews):
     groups = defaultdict(list)
     for r in rows:
         groups[r.get("part")].append(r)
@@ -314,7 +314,8 @@ def spray_rows(rows, manifest, specs, coating, estimated, count, issues, brace_d
             continue
         docs = [d for d in welds if d.get("name") in (name, name + "图")]
         code = text(docs[0].get("code")) if len(docs) == 1 else ""
-        review = []
+        linked = reviews["weld/" + key]
+        review = list(linked)
         if not code:
             review.append("缺本版焊接图号，组焊范围待核")
         complete = all(groups[g] for g in members) and all(positive(r.get("per")) for r in pieces)
@@ -330,7 +331,7 @@ def spray_rows(rows, manifest, specs, coating, estimated, count, issues, brace_d
             if any(token in common for token in COAT):
                 finish = common
         specified = any(word in finish for word in COAT)
-        if not specified or not color:
+        if (not specified or not color) and "coating" not in linked.values():
             review.append("喷塑工艺或色号待核")
         planned = complete
         if requirements & NO_COAT:
@@ -415,7 +416,19 @@ def generate(payload, mesh, delivery, manifest, sizes, takeoff, specs):
     estimated = paint.get("estimated", False)
     rows = snapshot.get("rows", []) if delivery is not None else fallback(payload, mesh, issues)
     origin = "同版工程清单" if delivery is not None else "三维与工程选料"
-    alerts = {i.get("no") for i in snapshot.get("issues", [])}
+    # New drawings archive exact issue-to-row links. Old drawings and other
+    # products keep their original generic notices; never re-derive a pilot
+    # difference from today's template or the user's editable row text.
+    alerts, reviews = set(), defaultdict(dict)
+    for issue in snapshot.get("issues", ()):
+        targets = issue.get("production")
+        if not issue.get("reviewKey") or not isinstance(targets, list):
+            alerts.add(issue.get("no"))
+        elif not targets:
+            issues.append(issue["text"])
+        else:
+            for key in targets:
+                reviews[key][issue["text"]] = issue["reviewKey"]
     if "" in alerts:
         issues.append("本版装配清单仍有待核项，请核对固定点或板面加工。")
     standalone, plates = [], []
@@ -423,6 +436,7 @@ def generate(payload, mesh, delivery, manifest, sizes, takeoff, specs):
         source = text(r.get("source"))
         via = origin + " · " + source if source in ("标配", "条件标配", "选配", "手选", "联动", "结构") else origin
         row = base_row(r, count, via, review)
+        review.extend(reviews[r["key"]])
         if r.get("no") in alerts:
             review.append("装配定位或开孔待核，请查看同版工程清单")
         note = r.get("note") or ""
@@ -463,5 +477,5 @@ def generate(payload, mesh, delivery, manifest, sizes, takeoff, specs):
     brace_disabled = (params.get("structureMachining") or {}).get("braceDisabled") is True or (
         (panels.get("config") or {}).get("braceDisabled") is True and (panels.get("brace") or {}).get("perUnit") == 0)
     book["spray"]["rows"] = list(spray_rows(
-        plates, manifest or [], specs, coating, estimated, count, issues, brace_disabled)) + standalone
+        plates, manifest or [], specs, coating, estimated, count, issues, brace_disabled, reviews)) + standalone
     return dict(book=book, issues=list(dict.fromkeys(issues)))

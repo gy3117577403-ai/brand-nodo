@@ -9,6 +9,9 @@ from ae_delivery import collect_kits, parameter
 _METALS = {"cold_rolled": "冷轧板", "galvanized": "镀锌板", "stainless": "不锈钢板"}
 _LOCKS = {"MS813": "MS813 小方锁", "MS821": "MS821 大锁"}
 
+# Reference-order notes only. They are not tolerances on new CAD geometry.
+TOLERANCES = "原图未注尺寸公差 GB1804-m、形位公差 GB1184-k，其余按京能标准，适用性待核。"
+
 
 def _stock(request, params, key):
     """Use the selected stock, never a template's example paint or sales preview."""
@@ -122,5 +125,10 @@ def assembly_info(title, mesh, pieces, request, hole_count):
              "顶孔按顶板左后角定位" if "top" in faces else "")
         note(f"工程开孔 {hole_count} 处", "孔号、基准及坐标见同版孔位表")
     note("配件位置及数量见同版 AZ-01 装配图" if request.get("delivery") else "配件位置及数量见本版工程明细")
+    from ae_sheet_bridge import BOOK_PARTS, print_parts
+    if print_parts(request) == BOOK_PARTS:
+        from ae_sheet_reviews import sheet_notes
+        lines.append("原图未注尺寸 GB1804-m，形位 GB1184-k，待核。")
+        lines.extend(sheet_notes("assembly", request, pieces))
     note("本图供工程核对", "未经签审不得投产")
     return title, lines

@@ -96,7 +96,7 @@ def _check_view(key, visible, center, size):
             raise ValueError("视图与当前实体尺寸或位置不符：" + key)
 
 
-def _door(p, records):
+def _door(p, records, mesh_parts=None):
     from cadgen import build123d as bd
     from incremental import load_components
     from projections import project
@@ -104,8 +104,14 @@ def _door(p, records):
 
     # load_components applies the job's handedness once, before projection.
     pieces = load_components({k: records[k] for k in weld_members(p, "door_weld")})
+    if mesh_parts is not None:
+        from ae_projection_check import check_door_solids
+        check_door_solids(pieces, mesh_parts)
     shapes = [part["shape"] for part in pieces]
-    whole = bd.Compound(children=shapes)
+    # A complete solid below A-A belongs to both projections. Assembly children
+    # can only have one parent, and HLR traverses children even when the wrapped
+    # compound still contains all solids. Keep both groups geometry-only.
+    whole = bd.Compound(shapes)
     # A-A looks down at the lower half, including the hinge below the cut plane.
     z = p["height"] / 2
     plane = bd.Plane(origin=(0, 0, z))
@@ -117,7 +123,7 @@ def _door(p, records):
         kept = shape if box.max.Z <= z else shape.split(plane, bd.Keep.BOTTOM)
         if kept is not None:
             lower.extend(kept if isinstance(kept, list) else [kept])
-    section = bd.Compound(children=lower)
+    section = bd.Compound(lower)
     views = {}
     for key, source, direction, axis in (
         ("front", whole, (0, 1, 0), (-1, 0, 0)),
@@ -171,7 +177,7 @@ def project_views(part, p, job, records, pieces=None):
     from engineering_assembly_layers import LAYER, matches
 
     if part == "door_weld":
-        return _door(p, records)
+        return _door(p, records, pieces)
     if part == "assembly":
         from assembly_template import sheet_layout
         layout = sheet_layout(p)

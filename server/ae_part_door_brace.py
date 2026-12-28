@@ -91,7 +91,7 @@ def _end_view(g, view, x, y, end, width, length):
     g.leader(cx-r/sqrt(2), cy-r/sqrt(2), (cx-24, cy-40), "Ø"+number(diameter), False)
 
 
-def draw(g, views, piece, request, hatch):
+def draw(g, views, piece, hatch):
     width, depth, length = piece["size"]
     upper, lower, pitch = _pattern(views, length)
     row = lower[1:-1]
@@ -127,14 +127,7 @@ def draw(g, views, piece, request, hatch):
     g.leader(a+diameter/(2*r), y, (a+18, 150), f"{count}-Ø{number(diameter)}")
     _end_view(g, views["lower"], x, 171, lower[-1], width, length)
 
-    notes = ["去除毛刺，折弯后核对两翼尺寸、槽口方向和孔位。"]
-    if piece["code"] == "FJ.WJJ.510":
-        notes += [
-            f"本版排孔 {count}-Ø{number(diameter)}，孔距 {span}，两翼端孔 Ø{number(lower[0][2])}。",
-            "同图号原图排孔 Ø3.4，孔距 18×25=450，端孔 Ø5。孔径、孔数及位置差异待核。",
-        ]
-        strip = request.get("structurePlan", {}).get("panels", {}).get("strips")
-        status = "与本版通用安装条的差异" if strip else "本版未选配"
-        notes.append(f"嘉盛前门安装条 FJ.JSAZT.347 {status}，配合孔位待核。")
-    notes.append("本图供工程核对，禁止按待核尺寸加工。未经签审不得投产。")
-    return notes
+    g.sheet["reviewFacts"] = dict(count=int(count), bore=float(diameter),
+                                  endBore=float(lower[0][2]), pitch=float(pitch))
+    return ["去除毛刺，折弯后核对两翼尺寸、槽口方向和孔位。",
+            f"本版排孔 {count}-Ø{number(diameter)}，孔距 {span}，两翼端孔 Ø{number(lower[0][2])}。"]

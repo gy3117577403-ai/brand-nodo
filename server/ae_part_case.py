@@ -87,6 +87,7 @@ def _fold(g, letter, view, origin, target, edge, tip, sign, gauge):
     g.arrow(x0+arc*cos(theta[-1]), y1+sign*arc*sin(theta[-1]), slope, -sign, 2)
     caption = number(90+angle, 1)+"°"
     g.leader(x0+arc, y1, (tx+30, ty+(26 if sign > 0 else -18.5)), caption)
+    g.sheet["reviewFacts"] = dict(fold=float(tip-base))
     review = ""
     if number(tip-base) != "16.5":
         review = f"详图 {letter} 折边深度 {number(tip-base)}，原图 16.5，待核。"
@@ -133,8 +134,7 @@ def _bottom(g, views, piece):
     g.leader(x+(a+c)/(2*r), front+(v+t)/(2*r), (right+7, front-12), caption)
     notes = ["主视为仰视。去除飞边及毛刺，板面不得有划伤、破损。",
              "折边朝柜内，折弯时避免拉边。"+review,
-             "原图箱底 3 号凸台 380×100，本版未建模，待核。不得据此冲压。",
-             "转焊接前核对成形尺寸，图签长、宽取自本版展开轮廓。"]
+             "按图复核成形尺寸和公差，合格后转焊接。图签长、宽取自本版展开轮廓。"]
     return pos, {"bottom": ("bottom", "main", "x", "y", l, b, right+10, b+10)}, notes
 
 
@@ -234,6 +234,7 @@ def _wrap(g, views, piece, mesh, request):
     bore = _rear(g, views["main"], pos["main"], width, height, -side)
     datum, _, review = _fold(g, "C", views["plan"], pos["plan"], (345, 168),
                              width/2, depth/2, 1, piece["thickness"])
+    g.sheet["reviewFacts"]["bore"] = float(bore)
     back = sx-depth/(2*r)
     g.horizontal(back, sx+datum/r, top, top-10)
     g.horizontal(back, sx+depth/(2*r), top, top-20, number(depth, 1))
@@ -242,8 +243,8 @@ def _wrap(g, views, piece, mesh, request):
         g.line(px, top, px, y+_edge(views["side"], 0, at)/r, witness=True)
     g.vertical(py-depth/(2*r), py+datum/r, left, left-11)
     g.line(x, py-depth/(2*r)-3, x, py+depth/(2*r)+3, "CENTER", .13)
-    notes = ["去除飞边及毛刺，折弯时避免拉边。"+review,
-             "主视为柜内正视，左侧视图列于右侧，对侧孔以虚线表示。",
+    notes = ["去除飞边、毛刺，板面无划伤、破损。折弯避免拉边。"+review,
+             "主视为柜内正视，左视图在右，对侧孔为虚线。按图复核尺寸和公差，合格后转焊接。",
              hinge_note]
     if not isclose(bore, 10, abs_tol=.01):
         notes.append(f"柜背挂装孔按模型 Ø{number(bore)} 标注，原图 Ø10，孔径待核。")
@@ -256,6 +257,7 @@ def _wrap(g, views, piece, mesh, request):
 def annotate(g, part, views, mesh, pieces, request):
     """Compose all marks in paper millimetres with unscaled cut coordinates."""
     from ae_part_holes import mark
+    from ae_sheet_reviews import sheet_notes
 
     if part == "formed_bottom":
         pos, mapping, notes = _bottom(g, views, pieces["bottom"])
@@ -263,11 +265,13 @@ def annotate(g, part, views, mesh, pieces, request):
         pos, mapping, notes = _wrap(g, views, pieces["wrap"], mesh, request)
     else:
         raise ValueError("未登记的箱体零件视图")
+    notes.extend(sheet_notes(part, request, pieces, g.sheet.get("reviewFacts")))
     notes.append("开孔按同版孔位表复核。待核项不得据图加工，未经签审不得投产。")
-    y = 284-len(notes)*6.3
-    g.text("技术要求", 31, y, 3.8, left=True, layer="NOTE")
+    step = 5.6 if part == "formed_wrap" else 6.3
+    y = 284-len(notes)*step
+    g.text("技术要求（原图工艺待核）", 31, y, 3.8, left=True, layer="NOTE")
     for i, text in enumerate(notes, 1):
-        g.text(f"{i}. {text}", 31, y+i*6.3, 3.5, left=True, limit=195, layer="NOTE")
+        g.text(f"{i}. {text}", 31, y+i*step, 3.5, left=True, limit=195, layer="NOTE")
     project = " ".join(request["drawingProject"].split())
     g.text(project, 240, 229, 3.5, left=True, layer="NOTE",
            limit=66 if part == "formed_bottom" else 170)

@@ -186,6 +186,7 @@ def _door(g, pos, views, mesh, pieces):
     dy = (222-7*max(2, g.bom_rows))/2
     g.detail("I", views["section"], (hinge_offset, rel_y), (dx, dy), radius, ratio=1/zoom)
     axis = hinge_y-door["bounds"][0][1]
+    g.sheet["reviewFacts"] = dict(axis=float(axis), inset=float(inset))
     top = dy - axis*zoom
     edge = dx + direction*inset*zoom
     rail = dx+direction*(radius*zoom+11)
@@ -268,6 +269,7 @@ def _formed(g, pos, views, pieces):
                            if abs(line[0]-line[2]) > 3 and abs(line[1]-line[3]) > 3),
                           key=lambda line: line[0]+line[2])
     g.leader(ax+(x0+x1)/(2*r), ay+(z0+z1)/(2*r), (right+6, ay+8), caption)
+    g.sheet["reviewFacts"] = dict(shortEdge=float(shorter), fold=float(limit-outer))
 
 
 
@@ -333,7 +335,7 @@ def _holes(g, part, pos, mesh, pieces, request, views, envelope, assembly):
         by_view[view].append((px, py, row, hole))
 
     if not assembly:
-        _notes(g, part, request, len(annotations))
+        _notes(g, part, request, pieces, len(annotations))
     if annotations:
         # Fail a bad base arrangement once, before searching for hole leaders.
         check_print(g.sheet, planning=True)
@@ -558,23 +560,40 @@ def _locate(g, part, face, points, cx, cy, pieces, size, envelope, assembly=None
                     break
 
 
-def _notes(g, part, request, count):
+def _notes(g, part, request, pieces, count):
+    from ae_sheet_reviews import sheet_notes
+
     lines = {
-        "body_weld": ["拼焊前核对围板、顶板、底板及螺柱位置。",
-                      "焊后检查箱体外形尺寸及开孔，核对接地螺柱位置。"],
-        "door_weld": ["主视图为门板内侧，开孔与总装正视图左右相反。",
-                      "铰链按轴线定位，弯角件与门板焊接后核对位置及平整度。"],
+        "body_weld": ["拼焊前按图检查围板、顶板、底板及螺柱位置。",
+                      "点焊固定并找平拼接边，确认后用氩弧焊满焊。",
+                      "焊缝均匀，不得虚焊、脱焊或断焊。",
+                      "焊后打磨光滑，接缝不得有间隙。",
+                      "复查外形尺寸、开孔及螺柱位置，超差返修。"],
+        "door_weld": ["主视为门板内侧，开孔与总装正视图左右相反。铰链管用工装按轴线定位，焊平、焊牢。",
+                      "弯角件用模板定位焊接，复查两侧间距及焊接牢度。",
+                      "焊后打磨，四角平顺无缝，板面平整，不得有裂纹、焊渣或明显的焊缝凹凸。",
+                      "复核全部尺寸及开孔，表面处理须经客户确认。未经签审不得投产。"],
         "formed_top": ["去除飞边及毛刺，板面不得有划伤、破损。",
-                       "折弯时避免拉边，按图核对成形尺寸和折边方向。",
+                       "折弯时避免拉边。按图复核成形尺寸、公差和折边方向，合格后转焊接。",
                        "图签长、宽取自本版展开轮廓。"],
     }[part]
+    review = list(sheet_notes(part, request, pieces, g.sheet.get("reviewFacts")))
     if count:
-        lines.append(f"工程开孔 {count} 处，孔号、基准及坐标见同版孔位表。")
-    lines.append("本图供工程核对，未经签审不得投产。")
-    y = 284 - len(lines)*6.4
-    g.text("技术要求", 31, y, 3.6, left=True, layer="NOTE")
+        review.append(f"工程开孔 {count} 处，孔号、基准及坐标见同版孔位表。")
+    if part == "door_weld":
+        # Keep the full A–A section at the largest scale. The free band above
+        # the parts table is aligned with detail I, whose offsets are reviewed.
+        for i, line in enumerate(reversed(review), 1):
+            g.text(line, 240, 215-7*g.bom_rows-i*6.2, 3.5, left=True, limit=170, layer="NOTE")
+    else:
+        lines.extend(review)
+        lines.append("本图供工程核对，未经签审不得投产。")
+    step = 6.0 if part == "door_weld" else 6.4
+    limit = 87 if part == "body_weld" else 198
+    y = 284 - len(lines)*step
+    g.text("技术要求（原图工艺待核）", 31, y, 3.8, left=True, layer="NOTE")
     for i, line in enumerate(lines, 1):
-        g.text(f"{i}. {line}", 31, y+i*6.4, 3.35, left=True, limit=96, layer="NOTE")
+        g.text(f"{i}. {line}", 31, y+i*step, 3.5, left=True, limit=limit, layer="NOTE")
     project = " ".join(request["drawingProject"].split())
     y = 228 if part != "door_weld" else 215 - 7*g.bom_rows
     # Leave the last hole-location rail free on the large top projection.

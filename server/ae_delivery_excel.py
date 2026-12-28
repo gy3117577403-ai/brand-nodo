@@ -1,9 +1,17 @@
 """Small, formula-free OpenXML workbooks for the isolated CAD interpreter."""
 import io
+from math import ceil
 import re
 from ae_delivery import confirmed_mass, parameter
 from xml.sax.saxutils import escape
 from zipfile import ZipFile, ZIP_DEFLATED
+
+
+def _review_height(text, width):
+    """Room for full-width CJK characters and line breaks in wrapped review cells."""
+    lines = sum(max(1, ceil(sum(1 if ch.isascii() else 2 for ch in line) / (width - 4)))
+                for line in str(text or "").splitlines())
+    return min(409, max(38, 4 + 17 * lines))
 
 
 def workbook(title, columns, rows):
@@ -37,9 +45,14 @@ def workbook(title, columns, rows):
         for i, (_, width) in enumerate(columns,1):
             xml.append(f'<col min="{i}" max="{i}" width="{width}" customWidth="1"/>')
         xml.append('</cols><sheetData>')
+        review = next((i for i, (name, _) in enumerate(columns)
+                       if name in ("复核内容", "装配 / 核对", "核对事项")), None)
         for n, record in enumerate([[c for c,w in columns], *rows],1):
             assert len(record)==len(columns)
-            xml.append(f'<row r="{n}" ht="{28 if n==1 else 38}" customHeight="1">')
+            height = 28 if n == 1 else 38
+            if n > 1 and review is not None:
+                height = _review_height(record[review], columns[review][1])
+            xml.append(f'<row r="{n}" ht="{height}" customHeight="1">')
             for j, val in enumerate(record):
                 addr=chr(65+j)+str(n)
                 if val is None or val == "":

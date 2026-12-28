@@ -13,6 +13,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 import engineering_drawings as drawings
+from ae_projection_check import expected_projection
 from ae_sheet_bridge import ASSEMBLY_EDITION, INSTALLATION_EDITION, INSTALLATION_RATIO, SHEETS, STYLE
 import workbench as wb
 from workspace_common import Problem
@@ -43,7 +44,12 @@ class SheetArchiveTest(unittest.TestCase):
         config = dict(kind="single", version=2, templateId="AE-SINGLE-02")
         dims = dict(width=400, height=570, depth=250)
         self.payload = dict(parameters=dict(**dims, configuration=config, holes=[], revision="V02"))
-        mesh = json.dumps(dict(dimensions=dims, faces=[], parts=[])).encode()
+        members = ("top", "bottom", "mount", "wrap", "door", "hinge_top", "hinge_bottom")
+        pieces = {}
+        for key in members:
+            z = 8 if key == "hinge_top" else 0
+            pieces[key] = dict(id=key, bounds=[[0, 0, z], [10, 10, z + 10]], valid=True, solids=1, volume=1000)
+        mesh = json.dumps(dict(dimensions=dims, faces=[], parts=list(pieces.values()))).encode()
         (self.out / "mesh.json").write_bytes(mesh)
         self.db.execute("""INSERT INTO engineering_project_previews(task_id,revision,token,payload,state,mesh,created)
                            VALUES('project',2,'model',?,'ready',?,'')""", (json.dumps(self.payload), gzip.compress(mesh)))
@@ -69,6 +75,7 @@ class SheetArchiveTest(unittest.TestCase):
                          validation=dict(roundtripGeometryEqual=True), attributes={"图纸编号": f"TEST-{i}"})
             if ratio:
                 entry["name"], entry["attributes"]["图纸名称"], _ = SHEETS[part]
+                entry["projectionCheck"] = expected_projection(part, pieces)
                 self.printed_scale(entry, ratio)
                 entry["standardPreviewHash"] = drawings.digest(svg)
                 self.paths[key + "pdf"] = f"standard/{part}.pdf"

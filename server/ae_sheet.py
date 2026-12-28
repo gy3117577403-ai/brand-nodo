@@ -59,6 +59,24 @@ def _mass(items):
     return number(sum(values), 4) if values and all(values) else ""
 
 
+def _stock_fields(part, members):
+    """Keep plate measurements separate from the finished welded unit."""
+    if part in ("body_weld", "door_weld"):
+        plates = [piece for piece in members if piece["id"] in ("wrap", "top", "bottom", "door")
+                  or piece["id"].startswith("brace_")]
+    else:
+        plates = members
+    materials = {_material(piece) for piece in plates}
+    finishes = {parameter((piece.get("material") or {}).get("finish")) for piece in plates}
+    fields = dict(material=next(iter(materials)) if len(materials) == 1 else "",
+                  finish=next(iter(finishes)) if len(finishes) == 1 else "",
+                  weight=_mass(members))
+    if part in ("body_weld", "door_weld") and not fields["weight"]:
+        # Unknown stud or hinge mass must never be silently counted as zero.
+        fields["plateWeight"] = _mass(plates)
+    return fields
+
+
 def _door_bom(members):
     groups = defaultdict(list)
     for piece in members:
@@ -97,11 +115,8 @@ def _title(part, p, work, pieces):
              "door_weld": pieces["door"]["code"].rsplit(".", 1)[0]}
     if part in BLANKS:
         codes[part] = members[0]["code"]
-    materials = {_material(piece) for piece in members} - {""}
-    label = next(iter(materials)) if len(materials) == 1 else "见明细" if materials else ""
-    finish = parameter((members[0].get("material") or {}).get("finish")) if len(members) == 1 else "见零件图"
-    title = dict(number=codes[part], name=SHEETS[part][1], material=label, finish=finish,
-                 revision=p["revision"], weight=_mass(members), count="1", page="1")
+    title = dict(number=codes[part], name=SHEETS[part][1], revision=p["revision"],
+                 stage="工程核对", count="1", page="1", **_stock_fields(part, members))
     blank = None
     if part in BLANKS:
         kind = part.removeprefix("formed_")
@@ -110,18 +125,22 @@ def _title(part, p, work, pieces):
         ext = bbox.extents(ezdxf.readfile(work / cut).modelspace())
         length, width = (ext.size[i] for i in axes)
         blank = dict(cut=cut, axes=list(axes), size=[length, width], basis="cut-profile")
+        # The developed face is a single net area, not a powder-coating allowance.
         title.update(length=number(length), width=number(width), thickness=number(members[0]["thickness"]),
-                     area=number(prepared_flat(kind, p)["face"].area / 1e6, 4))
+                     flatArea=number(prepared_flat(kind, p)["face"].area / 1e6, 4))
     bom = _door_bom(members) if part == "door_weld" else []
     return title, blank, bom
 
 
 def compose(part, p, work, records, request, scene=None):
+    from ae_projection_check import check_projection
+
     mesh = _mesh(work)
     pieces = {q["id"]: q for q in mesh["parts"]}
     title, blank, bom = _title(part, p, work, pieces)
     name = SHEETS[part][0]
     views = project_views(part, p, work, records, pieces)
+    projection = check_projection(part, views, pieces)
     envelope = None
     assembly = None
     if part == "assembly":
@@ -144,7 +163,8 @@ def compose(part, p, work, records, request, scene=None):
         draw_part = None
     placements = ((scale, None) for scale in SCALES[part]) if draw_part else arrangements(part, views)
     for ratio, pos in placements:
-        sheet = dict(key=part, width=420, height=297, ratio=ratio, items=[], title=title, bom=bom)
+        sheet = dict(key=part, width=420, height=297, ratio=ratio, items=[], title=title, bom=bom,
+                     projectionCheck=projection)
         _add_frame(sheet)
         try:
             if draw_part:
@@ -162,7 +182,8 @@ def compose(part, p, work, records, request, scene=None):
     write_dxf(sheet, work / "drawing" / f"{part}.dxf")
     attrs = {"图纸名称": title["name"], "图纸编号": title["number"], "图纸比例": sheet_scale(part, ratio),
              "标记A": p["revision"], "更改文件号A": "", "材料名称": title["material"], "表面处理": title["finish"],
-             "重量": title["weight"], "表面积": title.get("area", ""), "厚度": title.get("thickness", ""),
+             "阶段标记": title["stage"], "重量": title["weight"], "板件净重": title.get("plateWeight", ""),
+             "表面积": title.get("area", ""), "展开面积": title.get("flatArea", ""), "厚度": title.get("thickness", ""),
              "长度": title.get("length", ""), "宽度": title.get("width", ""), "页数": "1", "页码": "1"}
     return dict(sheet=sheet, name=name, number=title["number"], ratio=ratio, titleBlank=blank,
                 attributes=attrs, holeAnnotations=marks)

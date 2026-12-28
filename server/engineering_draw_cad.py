@@ -229,6 +229,7 @@ class CadHelpers(MetaPathFinder):
 
     names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_hinge_cad", "engineering_structure_cad", "engineering_assembly_layers", "workspace_common",
                        "ae_sheet", "ae_sheet_frame", "ae_sheet_dxf", "ae_sheet_views", "ae_sheet_plot",
+                       "ae_projection_check", "ae_sheet_reviews",
                        "ae_sheet_bridge", "ae_sheet_layout", "ae_sheet_fit", "ae_sheet_marks", "ae_sheet_info", "ae_sheet_assembly",
                        "ae_part_case", "ae_part_door", "ae_part_door_brace", "ae_part_holes",
                        "ae_installation", "ae_installation_table", "ae_installation_field",

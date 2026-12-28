@@ -358,6 +358,29 @@ def verify_hole_records(mesh, drawings, coordinates, expected_holes):
                     raise ValueError("展开图与孔位表坐标不符")
 
 
+def _verify_projections(drawings, sheets, mesh, payload):
+    """Reconstruct the required view membership from the archived model, not CAD output."""
+    parts = ae_sheet_bridge.print_parts(payload)
+    if not parts:
+        return
+    from ae_projection_check import expected_projection
+    pieces = {piece["id"]: piece for piece in mesh["parts"]}
+    if len(pieces) != len(mesh["parts"]):
+        raise ValueError("归档三维存在重复零件标识")
+    checked = set()
+    for entry, sheet in zip(drawings, sheets):
+        part = entry["part"]
+        if part not in parts:
+            continue
+        expected = expected_projection(part, pieces)
+        if not expected or entry.get("projectionCheck") != expected or part in checked:
+            raise ValueError(ae_sheet_bridge.SHEETS[part][0] + "投影与归档三维零件不一致")
+        sheet["projectionEdition"] = ae_sheet_bridge.PROJECTION_EDITION
+        checked.add(part)
+    if checked != parts.keys():
+        raise ValueError("标准图投影核对不完整")
+
+
 def _archive_pdfs(output, bundle, paths, drawings, sheets, files, payload):
     """Bind printed sheets to the original DWG IDs, independently of print order."""
     parts = ae_sheet_bridge.print_parts(payload)
@@ -493,8 +516,38 @@ def _field_source(db, job, page, baseline, position_sheets=None):
     return digest(assets["revision.json"])
 
 
-def _book_source(db, job, sheets, baseline, source):
-    """Check the archived, unprinted part views and the existing AZ sheets before a layout-only revision."""
+def _prior_prints(require, keys, revision):
+    """Bind the full pre-check book to the signed-off model and the exact archived files."""
+    with zipfile.ZipFile(io.BytesIO(require("bundle.zip"))) as bundle:
+        if bundle.getinfo("result.json").file_size > 8 * 1024 * 1024:
+            return False
+        records = json.loads(bundle.read("result.json"))["drawings"]
+    seen = set()
+    for index, entry in enumerate(records, 1):
+        part = entry["part"]
+        key = f"d{index}"
+        item = keys[key]
+        if part not in ae_sheet_bridge.BOOK_PARTS:
+            if item["category"] != entry["category"] or item["category"] not in ("flat", "bom"):
+                return False
+            continue
+        attrs = entry["attributes"]
+        if (part in seen or "projectionCheck" in entry or entry["sheetStyle"] != ae_sheet_bridge.STYLE
+                or entry["name"] != item["name"] or entry["category"] != item["category"]
+                or attrs["标记A"] != revision or attrs["图纸编号"] != item["code"]
+                or ae_sheet_bridge.sheet_scale(part, entry["plotRatio"]) != item["scale"]
+                or digest(require(key + ".pdf")) != entry["printHash"]
+                or digest(require(key + ".dwg")) != entry["sha256"]
+                or digest(require(key + ".svg")) != entry["standardPreviewHash"]):
+            return False
+        if part == "assembly" and digest(require("sheets.pdf")) != entry["bookHash"]:
+            return False
+        seen.add(part)
+    return seen == ae_sheet_bridge.BOOK_PARTS.keys()
+
+
+def _book_source(db, job, sheets, baseline, source, *, printed=False):
+    """Check native cuts, prior views and AZ sheets before a layout-only revision."""
     if ae_sheet_bridge.print_parts(dict(baseline, drawingProject=True)) != ae_sheet_bridge.BOOK_PARTS:
         return None
     keys = {sheet["key"]: sheet for sheet in sheets}
@@ -514,6 +567,8 @@ def _book_source(db, job, sheets, baseline, source):
 
     data = json.loads(require("revision.json"))
     if fingerprints["revision.json"] != source:
+        return None
+    if printed and not _prior_prints(require, keys, data["revision"]):
         return None
     for code, name in ae_sheet_bridge.POSITION_PAGES.items():
         entry, = [p for p in data["pages"] if p["code"] == code]
@@ -539,7 +594,8 @@ def _book_source(db, job, sheets, baseline, source):
         flat, = [keys[k] for k in row["docs"] if keys[k]["category"] == "flat"]
         title = "加强件" if kind == "brace" else ae_sheet_bridge.SHEETS[part][1]
         if (not row["code"] or row["code"] != formed["code"] or flat["name"] != title + "展开图"
-                or (kind != "top" and (formed.get("paper") or formed["name"] != title + "成形设计图"))):
+                or (printed and (formed.get("paper") != "A3" or formed["name"] != ae_sheet_bridge.SHEETS[part][0]))
+                or (not printed and kind != "top" and (formed.get("paper") or formed["name"] != title + "成形设计图"))):
             return None
         for sheet in (formed, flat):
             if not re.fullmatch(r"d[1-9]\d{0,3}", sheet["key"]):
@@ -569,11 +625,13 @@ def prior_assembly_job(db, project, active, baseline):
     if not isinstance(sheets, list) or not all(isinstance(s, dict) for s in sheets):
         return None
     standard = [s for s in sheets if s.get("paper") == "A3" and s.get("category") != "installation"]
-    if len(standard) != len(ae_sheet_bridge.PARTS):
+    full = len(standard) == len(ae_sheet_bridge.BOOK_PARTS)
+    parts = ae_sheet_bridge.BOOK_PARTS if full else ae_sheet_bridge.PARTS
+    if len(standard) != len(parts) or any("projectionEdition" in sheet for sheet in sheets):
         return None
     upgrade = "assembly"
     keys = set()
-    for sheet, (part, category) in zip(standard, ae_sheet_bridge.PARTS.items()):
+    for sheet, (part, category) in zip(standard, parts.items()):
         name, _, ratio = ae_sheet_bridge.SHEETS[part]
         key = sheet.get("key")
         if "assemblyEdition" in sheet:
@@ -593,6 +651,8 @@ def prior_assembly_job(db, project, active, baseline):
                 or not sheet["code"].strip()):
             return None
         keys.add(key)
+    if full and upgrade != "position":
+        return None
     files = dict(db.execute("SELECT asset, length(content)>0 FROM engineering_drawing_files WHERE token=?",
                             (job["token"],)))
     if not files.get("sheets.pdf") or any(not files.get(key + ext) for key in keys for ext in (".pdf", ".dwg")):
@@ -613,6 +673,8 @@ def prior_assembly_job(db, project, active, baseline):
         positions = upgrade == "position"
         printed = [s for s in sheets if s is not page and s.get("category") == "installation"
                    and "installationEdition" in s]
+        if full and not printed:
+            return None
         if positions and page.get("installationEdition") != ae_sheet_bridge.FIELD_EDITION:
             return None
         if "installationEdition" in page:
@@ -623,12 +685,12 @@ def prior_assembly_job(db, project, active, baseline):
                 if len(printed) != len(ae_sheet_bridge.POSITION_PAGES):
                     return None
                 try:
-                    source = _book_source(db, job, sheets, baseline, source)
-                except (ValueError, TypeError, AttributeError, KeyError, IndexError):
+                    source = _book_source(db, job, sheets, baseline, source, printed=full)
+                except (ValueError, TypeError, AttributeError, KeyError, IndexError, zipfile.BadZipFile):
                     return None
                 if not source:
                     return None
-                upgrade = "parts"
+                upgrade = "projection" if full else "parts"
             if page["installationEdition"] == ae_sheet_bridge.FIELD_EDITION:
                 if any(not files.get(k + ".svg") or sum(s.get("key") == k for s in sheets) != 1 for k in keys):
                     return None
@@ -743,6 +805,7 @@ def collect(db, task_id, revision, workspace, job, folder, status, payload):
         extension = path.rsplit(".", 1)[1]
         files[key + "." + extension] = (f"{payload['parameters']['revision']}·{label}.{extension}", file_bytes(output, path))
     verify_hole_records(mesh, proof["drawings"], files["holes.csv"][1], payload["parameters"]["holes"])
+    _verify_projections(proof["drawings"], sheets, mesh, payload)
     with zipfile.ZipFile(io.BytesIO(files["bundle.zip"][1])) as bundle:
         if bundle.testzip() is not None:
             raise ValueError("图包文件校验失败")

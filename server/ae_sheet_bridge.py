@@ -21,6 +21,7 @@ BLANKS = {"formed_top": ("top", (1, 0)), "formed_bottom": ("bottom", (1, 0)),
           "formed_door": ("door", (1, 0)), "formed_brace": ("brace_left", (0, 1))}
 FIXED_EDITION = 2
 ASSEMBLY_EDITION = 3
+PROJECTION_EDITION = 1
 INSTALLATION_EDITION = 1
 FIELD_EDITION = 2
 INSTALLATION_RATIO = 5
@@ -388,7 +389,10 @@ def adapters(work, request, scene=None):
                     entry["bookHash"] = hashlib.sha256((work / "standard/sheets.pdf").read_bytes()).hexdigest()
                 entry.update(name=data["name"], attributes=data["attributes"], sheetStyle=STYLE,
                              plotRatio=data["ratio"], holeAnnotations=data.get("holeAnnotations", []),
-                             standardPreviewHash=hashlib.sha256(preview).hexdigest())
+                             standardPreviewHash=hashlib.sha256(preview).hexdigest(),
+                             projectionCheck=data["sheet"]["projectionCheck"])
+                if data["sheet"].get("reviewFacts"):
+                    entry["reviewFacts"] = data["sheet"]["reviewFacts"]
                 if part in BLANKS:
                     entry["titleBlank"] = data["titleBlank"]
                 if part in ("assembly", "body_weld"):
