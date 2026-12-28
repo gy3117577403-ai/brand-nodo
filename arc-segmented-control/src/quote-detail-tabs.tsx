@@ -1,5 +1,6 @@
-import { projectCategories, projectCost, type MaterialEstimate, type ProjectAudit } from "./quote-project-cost";
-import { Fragment, useState, type ReactNode } from "react";
+import { projectCategories, projectCost, type Category, type MaterialEstimate, type ProjectAudit } from "./quote-project-cost";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { createRoot } from "react-dom/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { partLabels, partTypeLabel } from "./part-labels";
@@ -67,11 +68,14 @@ export interface QuoteAccessory {
   components?: Partial<Record<typeof accessoryComponents[number], AccessoryCost>>;
 }
 
+export type CostInspection = { lineId: string; category: Category; trigger: HTMLButtonElement };
+
 interface Props {
   salesDetail?: {
     audit?: Record<string, ProjectAudit>;
     materials?: Record<string, MaterialEstimate>;
-    onMaterial?: (lineId: string) => void;
+    onCost?: (target: CostInspection) => void;
+    activeLineId?: string;
     selectedId?: string;
     onSelectProduct?: (lineId?: string) => void;
     stale?: boolean;
@@ -222,90 +226,155 @@ function groupByProduct<T extends { id: string; lineId?: string }>(lines: QuoteD
 
 function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total, productFreightCents = {} }: Props) {
   const [expanded, setExpanded] = useState<string>();
+  const [summary, setSummary] = useState<{ category: Category; trigger: HTMLButtonElement }>();
+  const table = useRef<HTMLTableElement>(null);
+  const onCost = salesDetail?.onCost;
+  // Only the visible cost tab owns the shortcuts. A different row can have keyboard focus.
+  useEffect(() => {
+    if (!onCost || !table.current || summary) return;
+    const root = table.current;
+    function key(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey ||
+          event.shiftKey || event.metaKey || !root.getClientRects().length) return;
+      const category = ({ m: "材料成本", f: "辅材成本", l: "人工成本" } as const)[event.key.toLowerCase() as "m" | "f" | "l"];
+      if (!category || (event.target instanceof Element && event.target.closest(
+        'input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=combobox]'))) return;
+      // The sales shell also mounts hidden contract panels and an error dialog.
+      const overlays = document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]');
+      if (Array.from(overlays).some(el => el.getClientRects().length)) return;
+      const row = document.activeElement?.closest("tr[data-cost-product]");
+      const product = row && root.contains(row) ? row :
+        Array.from(root.rows).find(tr => tr.dataset.costProduct === salesDetail?.activeLineId && tr.hasAttribute("data-cost-product"));
+      const button = product?.querySelector<HTMLButtonElement>('button[data-cost="' + category + '"]');
+      if (button && !button.disabled) {
+        event.preventDefault();
+        button.click();
+      }
+    }
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onCost, summary, salesDetail?.activeLineId, salesDetail?.stale, lines.length]);
   const data = projectCost(lines, costs, salesDetail?.audit ?? {}, productFreightCents, total, salesDetail?.materials);
   if (!lines.length) return <p className="quote-detail-empty">暂无产品</p>;
   if (salesDetail?.stale) return <p role="status">报价数据已变更，请更新报价后再核对整单成本。</p>;
   const money = (n?: number) => n === undefined ? "—" : formatAmount(n / 100);
   const materialAmount = (amount: number, trial: boolean, partial: boolean) =>
     (trial ? "试算" : "") + (partial ? "小计" : "") + (trial || partial ? " " : "") + money(amount);
-  const onMaterial = salesDetail?.onMaterial;
+  const totals = projectCategories.map((category, index) => {
+    const value = data.totals[index];
+    const known = category === "材料成本" ? data.knownMaterials : category === "辅材成本" ? data.knownSupplies
+      : category === "人工成本" ? data.knownLabor : undefined;
+    const trial = category === "材料成本" ? data.materialTrial : category === "辅材成本" ? data.supplyTrial
+      : category === "人工成本" && data.laborTrial;
+    const amount = value ?? known;
+    return { category, label: amount === undefined ? "—" : materialAmount(amount, trial, value === undefined) };
+  });
+  const summaryIndex = summary && projectCategories.indexOf(summary.category);
+  function entry(line: QuoteDetailLine, category: Category, label: string, caption = false) {
+    const text = (caption ? category + " " : "") + label;
+    if (!onCost) return text;
+    const shortcut = category === "材料成本" ? "M" : category === "辅材成本" ? "F" : category === "人工成本" ? "L" : undefined;
+    return <button type="button" className="cost-entry" data-cost={category} aria-haspopup="dialog"
+      aria-label={line.name + category + " " + (label === "—" ? "待核算" : label)}
+      aria-keyshortcuts={shortcut} title={"查看" + category + "明细" + (shortcut ? " (" + shortcut + ")" : "")}
+      onClick={e => {
+        e.stopPropagation();
+        onCost({ lineId: line.id, category, trigger: e.currentTarget });
+      }}>{text}</button>;
+  }
   const quantity = [...data.quantities].map(([unit, qty]) => qty + " " + unit).join("、");
   const columns = ["序号", "产品名称", "规格型号", "数量", "成本单价", "成本总价",
     ...projectCategories];
-  const details = (items: QuoteCostLine[]) => <table className="quote-detail-table">
+  const details = (items: QuoteCostLine[], line?: QuoteDetailLine) => <table className="quote-detail-table">
     <thead><tr>{["成本类型", "明细项目", "规格 / 说明", "计算公式", "单位", "单价", "金额", "备注"].map(name =>
       <th scope="col" key={name}>{name}</th>)}</tr></thead>
     <tbody>{items.map((item, index) => <tr key={index}><td>{item.category}</td><td>{item.name}</td>
       <td>{item.specification || "—"}</td><td>{item.formula || "—"}</td><td>{item.unit || "—"}</td>
-      <td>{moneyValue(item.unitPrice)}</td><td>{moneyValue(item.amount)}</td><td>{item.note || "—"}</td></tr>)}</tbody>
+      <td>{moneyValue(item.unitPrice)}</td><td>{line && projectCategories.includes(item.category as Category)
+        ? entry(line, item.category as Category, moneyValue(item.amount)) : moneyValue(item.amount)}</td><td>{item.note || "—"}</td></tr>)}</tbody>
   </table>;
   function moneyValue(value?: number) { return value == null || !Number.isFinite(value) ? "—" : formatAmount(value); }
   return <div className="quote-cost-report">
     <div className="quote-detail-scroll" role="region" aria-label="整单成本表格" tabIndex={0}>
-      <table className="quote-detail-table quote-project-cost" data-workbench-table-off="">
+      <table ref={table} className="quote-detail-table quote-project-cost" data-workbench-table-off="">
         <thead><tr>{columns.map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
         <tbody>{data.rows.map(({ line, qty, items, details: ledger, parts, material, unit, amounts, cost, conflict, knownParts }, index) => {
           const open = expanded === line.id;
-          const materialCell = (details: boolean) => {
-            const amount = amounts.get("材料成本");
-            if (!material) return money(amount);
-            const label = material.lookup === "checking" ? "核对中…" : material.lookup === "failed" ? "重新查价"
-              : amount === undefined ? (onMaterial ? "查价" : "—")
-              : material.partsOnly ? "自制件小计 " + money(amount) : materialAmount(amount, material.trial, !material.complete);
-            const text = (details ? "材料成本 " : "") + label;
-            return onMaterial ? <button type="button" aria-label={line.name + "材料成本 " + label}
-              title="查看材料价格和公式" onClick={() => onMaterial(line.id)}>{text}</button> : text;
+          const cell = (name: Category, caption = false) => {
+            const value = amounts.get(name);
+            let label = money(value);
+            if (name === "材料成本" && material) {
+              label = material.lookup === "checking" ? "核对中…" : material.lookup === "failed" ? "重新查价"
+                : value === undefined ? (onCost ? "查价" : "—")
+                : material.partsOnly ? "自制件小计 " + money(value) : materialAmount(value, material.trial, !material.complete);
+            } else if (name === "辅材成本" && material?.supplies && value !== undefined) {
+              label = materialAmount(value, material.supplies.trial, !material.supplies.complete);
+            } else if (name === "人工成本" && material?.labor && value !== undefined) {
+              label = materialAmount(value, material.labor.trial, false);
+            } else if (name === "附件成本" && knownParts !== undefined) label = "已知 " + money(knownParts);
+            return entry(line, name, label, caption);
           };
-          return <Fragment key={line.id}><tr {...productRow(salesDetail, line.id)}>
+          return <Fragment key={line.id}><tr {...productRow(salesDetail, line.id)} data-cost-product={line.id}>
             <td>{line.number ?? index + 1}</td>
             <td>{line.name} <button type="button" aria-expanded={open} aria-label={line.name + "成本明细"}
               onClick={() => setExpanded(open ? undefined : line.id)}>{open ? "收起" : "明细"}</button></td>
             <td>{line.specification || "—"}</td><td>{qty ?? "—"} {line.unit}</td>
             <td>{unit === undefined ? "未核算" : money(unit)}</td>
             <td>{conflict ? "待核对" : cost === undefined ? "待完善" : money(cost)}</td>
-            {projectCategories.map(name => <td key={name}>{name === "材料成本" ? materialCell(false)
-              : name === "辅材成本" && material?.supplies?.subtotal != null
-              ? materialAmount(amounts.get(name)!, material.supplies.trial, !material.supplies.complete)
-              : name === "人工成本" && material?.labor
-              ? materialAmount(amounts.get(name)!, material.labor.trial, false)
-              : name === "附件成本" && knownParts !== undefined
-              ? "已知 " + money(knownParts) : money(amounts.get(name))}</td>)}
+            {projectCategories.map(name => <td key={name}>{cell(name)}</td>)}
           </tr>
           {open && <tr className="quote-cost-expanded"><td colSpan={columns.length}>
             <div><strong>{line.name} · 单件成本明细</strong>
-              {material && materialCell(true)}
+              {material && <div className="cost-inline">{cell("材料成本", true)}
+                {material.supplies && cell("辅材成本", true)}{material.labor && cell("人工成本", true)}
+              </div>}
               {!material && cost === undefined && <p>{conflict ? "成本单价与保存的总价不一致，请核对原单。" :
                 "本项成本尚未核算完整，以下仅列已知费用。"}</p>}
-              {!!ledger.length && details(ledger)}
+              {!!ledger.length && details(ledger, line)}
               {!items.length && (parts.length ? details(parts.map(part => ({
                 ...part, category: "附件成本", amount: part.costCents == null ? undefined : part.costCents / 100,
                 formula: part.trial?.formula, unit: part.trial ? "根" : undefined, unitPrice: part.trial?.unitPrice,
                 note: part.trial ? "按尺寸试算 · 每台 " + part.trial.usage + " 根" : part.costCents == null ? "待完善" : "已含每台用量",
-              }))) : !material && <p>{salesDetail?.audit?.[line.id]?.standalone ? "独立附件成本 " + money(unit) : "本版未记录其他成本分项。"}</p>)}
+              })), line) : !material && <p>{salesDetail?.audit?.[line.id]?.standalone ? "独立附件成本 " + money(unit) : "本版未记录其他成本分项。"}</p>)}
             </div>
           </td></tr>}
           </Fragment>;
         })}</tbody>
         <tfoot><tr onClick={() => salesDetail?.onSelectProduct?.()}><th scope="row" colSpan={3}>{salesDetail?.partial ? "已选型产品小计" : "整单汇总"}</th><td>{quantity || "—"}</td>
           <td>—</td><td>{money(data.cost)}</td>
-          {data.totals.map((value, i) => {
-            if (projectCategories[i] === "人工成本") {
-              const labor = value ?? data.knownLabor;
-              return <td key={i}>{labor !== undefined
-                ? materialAmount(labor, data.laborTrial, value === undefined) : money(value)}</td>;
-            }
-            if (projectCategories[i] === "辅材成本") {
-              const supplies = value ?? data.knownSupplies;
-              return <td key={i}>{supplies !== undefined
-                ? materialAmount(supplies, data.supplyTrial, value === undefined) : money(value)}</td>;
-            }
-            const amount = value ?? data.knownMaterials;
-            return <td key={i}>{projectCategories[i] === "材料成本" && amount !== undefined
-              ? materialAmount(amount, data.materialTrial, value === undefined) : money(value)}</td>;
-          })}
+          {totals.map(({ category, label }) => <td key={category}>{onCost
+            ? <button type="button" className="cost-entry" aria-haspopup="dialog"
+                aria-label={(salesDetail?.partial ? "已选型产品小计" : "整单汇总") + category + " " + label}
+                title={"查看" + category + "汇总"} onClick={e => {
+                  e.stopPropagation();
+                  setSummary({ category, trigger: e.currentTarget });
+                }}>{label}</button>
+            : label}</td>)}
         </tr></tfoot>
       </table>
     </div>
+    {summary && summaryIndex !== undefined && onCost && <Dialog open onOpenChange={open => { if (!open) setSummary(undefined); }}>
+      <DialogContent title={summary.category + "汇总"} closeLabel="关闭成本汇总"
+        description={(salesDetail?.partial ? "已选型产品小计" : "整单汇总") + " · " + totals[summaryIndex].label}
+        className="arc-workbench-theme sel-dialog cost-summary-dialog" onCloseAutoFocus={e => {
+          e.preventDefault();
+          summary.trigger.focus({ preventScroll: true });
+        }}>
+        <div className="cost-summary-list">
+          <div><span>产品</span><span>单价</span><span>数量</span><span>金额</span></div>
+          {data.rows.map(row => {
+            const value = row.amounts.get(summary.category);
+            const partial = summary.category === "材料成本" ? row.material && !row.material.complete
+              : summary.category === "辅材成本" && row.material?.supplies && !row.material.supplies.complete;
+            return <div key={row.line.id}>
+              <span>{row.line.name}{partial && value !== undefined && <small>小计</small>}</span>
+              <span>{money(value)}</span><span>{row.qty ?? "—"} {row.line.unit}</span>
+              <strong>{money(row.totals[summaryIndex])}</strong>
+            </div>;
+          })}
+        </div>
+      </DialogContent>
+    </Dialog>}
     {data.unassigned.length > 0 && <details><summary>归属待核对 · {data.unassigned.length} 项，暂不合计</summary>
       {details(data.unassigned)}</details>}
   </div>;

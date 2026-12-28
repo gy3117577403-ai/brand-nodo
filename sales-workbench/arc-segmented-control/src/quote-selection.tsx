@@ -40,7 +40,7 @@ import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
 import { usePriceRevision, PriceRevisionCheck } from "./quote-reprice";
-import { type QuoteCostLine, QuoteDetailTabs } from "./quote-detail-tabs";
+import { type CostInspection, type QuoteCostLine, QuoteDetailTabs } from "./quote-detail-tabs";
 import { QuoteProductList, type ProductProgress } from "./quote-product-list";
 import { ProductDeleteDialog, type ProductActions } from "./quote-product-menu";
 import type { FolderImportProps } from "./quote-folder-import";
@@ -447,8 +447,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const partDirectory = usePartDirectory(checkingData);
   const materialBook = useMaterialBook(id,
     checkingData && !approved && !doc?.review && !doc?.hasOfficialVersion && !readOnly ? doc ?? undefined : undefined);
-  const [costDialogOpen, setCostDialogOpen] = useState(false);
-  const [inspectMaterial, setInspectMaterial] = useState(false);
+  const [costTarget, setCostTarget] = useState<CostInspection>();
+  const costDialogOpen = Boolean(costTarget);
   const [legacyCalculation, setLegacyCalculation] = useState(() => approved ? null : recentCalculation<CalculationResult>("nodo.quote.calculation." + id));
   const [calculation, setCalculation] = useState(() => approved ? null : recentCalculation<SalesPriceResult>(salesCalculationKey(id)));
   const lastCalculation = useRef(-Infinity);
@@ -1035,7 +1035,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       price: price == null ? part.price : price / 100 / part.perUnit,
       quoteTotal: price == null ? undefined : price * quantity / 100};
   });
-  const activeProduct = checkingData && inspectMaterial && displayLines.find(item => item.id === line.key);
+  const activeProduct = checkingData && costTarget?.lineId === line.key && displayLines.find(item => item.id === line.key);
   const priceRow = activeProduct && projectCost([activeProduct],
     costResult?.costs ?? [], costAudit ?? {}, {}, undefined, materialView).rows[0];
   const calculationAmount = (value?: number) => typeof value === "number" ? formatAmount(value) : "—";
@@ -1314,7 +1314,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       setRenaming(pendingNames.current.has(k) ? k : null);
     }
     if (k !== line.key) {
-      setInspectMaterial(false);
+      setCostTarget(undefined);
       if (recovery.state === "pending" || recovery.state === "offline") recovery.ref.current?.wake();
       if (!checkingData) productViews.current.set(line.key, { tab: workspaceTab, top: section.current?.scrollTop ?? 0, side });
       const view = productViews.current.get(k);
@@ -1565,7 +1565,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   function openWorkspaceTab(value: string) {
     setCaptureKey("");
     setOpenAccessory(false);
-    setInspectMaterial(false);
+    setCostTarget(undefined);
     setWorkspaceTab(value);
     if (checkingData || value === "pricing") {
       section.current?.closest("#sales-record-body")?.scrollTo(0, 0);
@@ -2388,27 +2388,25 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         </DialogContent>
       </Dialog>
     </section>
-          {priceRow && <Dialog open onOpenChange={open => { if (!open) setInspectMaterial(false); }}>
-            <DialogContent className="arc-workbench-theme sel-dialog quote-material-dialog" title={line.name + " · 成本查价"} closeLabel="关闭">
-            <QuotePricePanel key={line.key + ":" + line.revision} quote={id} line={line} fields={f}
-              sections={productCostSections(priceRow)} preview={Boolean(priceRow.material) || (!costResult && materialProduct(f))}
-              initialMaterial={inspectMaterial} unit={priceRow.line.unit || f.unit || line.unit}
-              draft={Boolean(buffer || migrated.has(line.key))} grades={materialBook.grades}
-              cabinet={materialParent} cabinetDraft={Boolean(materialParent && edits[materialParent.key])}
-              remember={materialBook.remember} onInspect={setCostDialogOpen}
-              laborEditable={!locked && !line.receipt && (!login || login.id === doc.ownerId)}
-              rememberLabor={materialBook.rememberLabor}
-              onLaborSaved={(setting, result, grade) => {
-                if (!alive.current) return;
-                const saved = { ...line, laborSetting: setting };
-                const next = { ...doc, lines: doc.lines.map(item => item.key === saved.key ? saved : item) };
-                materialBook.rememberLabor(saved, f, grade, result);
-                setDoc(next);
-                onChanged(next, true);
-              }}
-              onConfigure={() => setInspectMaterial(false)} />
-            </DialogContent>
-          </Dialog>}
+    {priceRow && costTarget && !pricingReadOnly &&
+      <QuotePricePanel key={line.key + ":" + line.revision} quote={id} line={line} fields={f}
+        sections={productCostSections(priceRow)}
+        preview={Boolean(materialView && !costResult && (priceRow.material || materialProduct(f)))}
+        target={costTarget} unit={priceRow.line.unit || f.unit || line.unit}
+        draft={Boolean(buffer || migrated.has(line.key))} grades={materialBook.grades}
+        cabinet={materialParent} cabinetDraft={Boolean(materialParent && edits[materialParent.key])}
+        remember={materialBook.remember}
+        laborEditable={!locked && !line.receipt && (!login || login.id === doc.ownerId)}
+        rememberLabor={materialBook.rememberLabor}
+        onLaborSaved={(setting, result, grade) => {
+          if (!alive.current) return;
+          const saved = { ...line, laborSetting: setting };
+          const next = { ...doc, lines: doc.lines.map(item => item.key === saved.key ? saved : item) };
+          materialBook.rememberLabor(saved, f, grade, result);
+          setDoc(next);
+          onChanged(next, true);
+        }}
+        onClose={() => setCostTarget(undefined)} />}
     {checkingData && <QuoteDetailTabs className="quote-selection-detail-section" formatAmount={formatAmount}
       lines={displayLines} costs={costResult?.costs} freight={pendingFreight || partial ? 0 : Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={displayedShares}
       salesDetail={{
@@ -2420,10 +2418,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           setMarginLine(key);
         },
         materials: materialView,
-        onMaterial: pricingReadOnly ? undefined : key => {
-          if (busy) return;
-          choose(key);
-          setInspectMaterial(true);
+        activeLineId: line.key,
+        onCost: pricingReadOnly || busy ? undefined : target => {
+          choose(target.lineId);
+          setCostTarget(target);
         },
         freightPending: pendingFreight && !previewShares,
         costStatus: approved || review ? "未记录" : calculationStale ? "待重算" : currentCalculation ? "未核算" : "待计算",
