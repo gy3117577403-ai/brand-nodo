@@ -68,6 +68,7 @@ interface Props {
     stale?: boolean;
     costStatus?: string;
     freightPending?: boolean;
+    showParts?: boolean;
     renderFactor?: (line: QuoteDetailLine) => ReactNode;
     actions?: ReactNode;
   };
@@ -83,6 +84,7 @@ interface Props {
 }
 
 const salesColumns = ["序号", "产品名称", "产品系列", "规格型号", "数量", "运费", "成本单价", "成本总价", "报价", "报价总价", "折扣系数"];
+const adjustmentColumns = [...salesColumns.slice(0, 5), partLabels.accessory, partLabels.auxiliary, ...salesColumns.slice(5)];
 const quoteColumns = ["序号", "物料名称", "规格型号", "材质", "报价数量", "类型", "成本单价", "成本总价", "单价", "折扣总价", "折扣"];
 const costColumns = ["序号", "物料名称", "规格型号", "计算公式", "单位", "单价", "金额", "备注"];
 const accessoryLabel = "附件清单";
@@ -95,6 +97,7 @@ interface DetailRow {
 
 function columnProps(column: string) {
   return {
+    "data-parts": column === partLabels.accessory || column === partLabels.auxiliary || undefined,
     "data-numeric": /数量|单价|总价|金额|运费|大小|^成本$|^报价$/.test(column) || undefined,
     "data-center": /^(序号|折扣|折扣系数)$/.test(column) || undefined,
     "data-wrap": /^(计算公式|备注)$/.test(column) || accessoryComponents.some(item => item === column) || undefined,
@@ -116,7 +119,7 @@ function DetailTable({ label, columns, groups, empty, total, freight }: {
   total?: string;
   freight?: string;
 }) {
-  const flat = columns === salesColumns;
+  const flat = columns === salesColumns || columns === adjustmentColumns;
   const emptyRow = <tr><td colSpan={columns.length} className="quote-detail-empty">{empty}</td></tr>;
   return <div className="quote-detail-scroll" role="region" aria-label={label + "表格"} tabIndex={0}>
     <table data-workbench-table-off="" className="quote-detail-table">
@@ -295,12 +298,17 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
     id: line.id, title: `产品 ${String(line.number ?? index + 1).padStart(2, "0")} · ${line.name}`,
   }));
   const allocated = salesDetail ? Object.values(productFreightCents).reduce((sum, n) => sum + n, 0) / 100 : 0;
+  const parts = salesDetail?.showParts ? groupByProduct(lines, accessories).groups : undefined;
   const priceGroups = lines.map((line, index) => {
     if (salesDetail) {
       const { specification } = quoteSpecification(line);
       const pendingCost = <span className="quote-cost-state">{salesDetail.costStatus ?? "—"}</span>;
+      const names = (label: string) => [...new Set(parts?.get(line.id)
+        ?.filter(item => partTypeLabel(item.type) === label).map(item => item.name.trim()).filter(Boolean))].join("、") || null;
+      const size = parts ? specification?.replace(/(\d)\s*mm$/i, "$1") : specification;
       const cells = [index + 1, line.name, line.series || line.type || null,
-        specification || null, line.quantity ?? null,
+        size || null, line.quantity ?? null,
+        ...(parts ? [names(partLabels.accessory), names(partLabels.auxiliary)] : []),
         salesDetail.freightPending ? "待计算" : freight > 0 && productFreightCents[line.id] === undefined
           ? "—" : formatAmount((productFreightCents[line.id] ?? 0) / 100),
         line.costUnit == null ? pendingCost : money(line.costUnit),
@@ -364,7 +372,7 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
       </TabsList>
       <TabsContent value="quote">
         {salesDetail?.actions}
-        <DetailTable label="报价明细" columns={salesDetail ? salesColumns : quoteColumns} groups={priceGroups} empty="暂无报价明细"
+        <DetailTable label="报价明细" columns={parts ? adjustmentColumns : salesDetail ? salesColumns : quoteColumns} groups={priceGroups} empty="暂无报价明细"
           freight={freight + allocated > 0 ? formatAmount(freight + allocated) : undefined}
           total={total === undefined ? undefined : formatAmount(total)} />
       </TabsContent>

@@ -229,7 +229,7 @@ class CustomerDeskTests(unittest.TestCase):
         self.assertEqual(detail["addresses"][0]["postalCode"], "000010")
         self.assertEqual(detail["addresses"][1]["contactIds"], [p["id"] for p in detail["contacts"]])
         for desk in (self.agent, self.other):
-            self.assertEqual(desk.view(desk.row(key), True), detail | {"canManage":False})
+            self.assertEqual(desk.view(desk.row(key), True), detail | {"canManage":False, "canAssignPending":False})
         for h in ({"customerId": key}, {"customer": live["name"]}):
             self.denied(409, wb.customers.check_business, self.db, wb.COMPANY, h)
         self.denied(409, self.admin.save, key, dict(detail, sourceCode="009"))
@@ -388,6 +388,48 @@ class CustomerDeskTests(unittest.TestCase):
         self.db.execute("INSERT INTO quote_versions VALUES(?,?,?,?,?,?,?,?)",
                         (new_key(),wb.COMPANY,qid,1,json.dumps(current),"time","user","ref"))
         self.denied(409,sync,self.agent,dict(payload,confirmed=True,revision=4))
+
+    def test_pending_quote_and_assignment_permissions(self):
+        from dataclasses import replace
+        special, mirror = new_key(), new_key()
+        for field, key in (("UNASSIGNED_QUOTE_ACCOUNT", special), ("LOCAL_ADMIN_MIRROR", mirror)):
+            override = patch.object(wb.customers, field, hashlib.sha256(key.encode()).hexdigest())
+            override.start()
+            self.addCleanup(override.stop)
+        sales = self.agent.actor
+        for actor in (self.admin.actor, self.lead.actor, replace(sales, id=special),
+                      replace(sales, id=mirror, username="dev-sales")):
+            with self.subTest(actor=actor.id):
+                desk = wb.customer_desk.Desk(self.db, wb.COMPANY, actor, actor.id, actor.role)
+                key = new_key()
+                self.admin.save("", {"id": key, "name": "核验客户" + key})
+                self.assertTrue(desk.view(desk.row(key))["canAssignPending"])
+                self.assertFalse(self.agent.view(self.agent.row(key))["canAssignPending"])
+                request = dict(requestId=new_key(), customerId=key, revision=1, code="S00219")
+                # The fixture only creates real accounts for its four roles.
+                if actor in (self.admin.actor, self.lead.actor):
+                    result = wb.quote_customers.sync(desk, request)
+                    self.assertTrue(result["customer"]["pendingOwner"])
+                    self.assertEqual(result["customer"]["ownerId"], "")
+                doc = {"customerId": key}
+                with patch.object(self.db, "principal", actor), patch.object(self.db, "owner", actor.id):
+                    wb.quote_customers.guard_submission(self.db, wb.COMPANY, doc, check_owner=True)
+                    self.denied(409, wb.customers.check_business, self.db, wb.COMPANY, doc)
+                with patch.object(self.db, "principal", sales), patch.object(self.db, "owner", sales.id):
+                    self.denied(409, wb.quote_customers.guard_submission, self.db, wb.COMPANY, doc)
+                assignment = dict(action="assign", revision=1, target=sales.id)
+                self.denied(403, self.agent.change, key, assignment)
+                if not desk.admin:
+                    self.denied(403, desk.change, key, dict(action="pause", revision=1))
+                    self.denied(422, desk.change, key, dict(assignment, target=self.other.me))
+                desk.change(key, assignment)
+                self.assertEqual(self.admin.row(key)["owner"], sales.id)
+                self.assertNotIn("pendingOwner", self.admin.view(self.admin.row(key)))
+        self.assertFalse(wb.customers.may_quote_unassigned(replace(sales, name="同名销售")))
+        self.assertFalse(wb.customers.may_quote_unassigned(replace(sales, name="管理员")))
+        self.assertFalse(wb.customers.may_quote_unassigned(replace(sales, id=mirror)))
+        self.assertFalse(wb.customers.may_quote_unassigned(replace(sales, username="dev-sales")))
+        self.assertFalse(wb.customers.may_quote_unassigned(replace(self.lead.actor, temporary=True)))
 
     def test_admin_draft_stays_unassigned_failed_claim_and_first_sales_draft(self):
         sync = wb.quote_customers.sync

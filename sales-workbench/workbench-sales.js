@@ -6,7 +6,7 @@ const approvedQuoteExample = {
   drawing: { file: "AE-202-B1.pdf", revision: "B1" }, updated: "2026-12-03T10:42:00"
 };
 
-const salesQuoteSteps = ["选型配置", "调价", "报价单", "审核", "报价中", "合同", "订单"];
+const salesQuoteSteps = ["选型配置", "调价", "报价单", "审核", "报价中", "合同单", "订单"];
 const salesDayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai" });
 
 function isEmptySalesDraft(quote) {

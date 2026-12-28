@@ -909,7 +909,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       }));
     }
     const configured = [
-      ...fields.extras.flatMap((part, index) => part.name.trim() ? [{ id: item.key + ":" + index, name: part.name }] : []),
+      ...fields.extras.flatMap((part, index) => part.name.trim() ? [{ id: item.key + ":" + index, name: part.name, type: "自制件" as const }] : []),
       ...(["accessory", "auxiliary"] as const).flatMap(kind => (fields.catalogParts?.[kind] ?? []).map(part => ({
         id: item.key + ":" + part.id, name: part.name, specification: part.specification,
         type: kind === "accessory" ? "自制件" as const : "采购件" as const,
@@ -925,6 +925,14 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       return { ...part, ...priced, lineId: item.key, price: adjustedPartPrices.get(part.id) ?? priced?.price };
     });
   });
+  // Standard fittings belong in the detail columns without increasing the optional parts count.
+  const tableAccessories = [...detailAccessories, ...calculationLines.flatMap(item => {
+    const fields = item.key === line.key ? f : item.fields;
+    return isBound(fields) ? [] : (fields.salesAssembly?.standard ?? []).map(part => ({
+      id: item.key + ":" + part.id, lineId: item.key, name: part.name,
+      type: part.kind === "accessory" ? "自制件" as const : "采购件" as const,
+    }));
+  })];
   const selectedAccessories = detailAccessories.filter(part => part.lineId === line.key);
   const calculationStale = currentCalculation ? currentCalculation.signature !== salesSignature : Boolean(legacyCalculation);
   const costAudit = approved?.priceAudit ?? (calculationStale ? undefined : withCableTrials(
@@ -2058,7 +2066,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     </section>;
   }
   if (approved && reprice.state && inspecting && checkingData)
-    return <PriceRevisionCheck version={approved} edit={reprice} lines={detailLines}
+    return <PriceRevisionCheck version={approved} edit={reprice} lines={detailLines} accessories={tableAccessories}
       formatAmount={formatAmount} />;
   const bidWarning = !doc.bid?.submitted && !doc.bid?.result ? bidDeadlineWarning(doc.bid?.deadline) : "";
   return <>
@@ -2301,7 +2309,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     {checkingData && <QuoteDetailTabs className="quote-selection-detail-section" formatAmount={formatAmount}
       lines={displayLines} costs={costResult?.costs} freight={pendingFreight ? 0 : Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={displayedShares}
       salesDetail={{
-        audit: costAudit,
+        showParts: true, audit: costAudit,
         materials: materialView,
         onMaterial: key => {
           if (busy) return;
@@ -2327,7 +2335,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
                 event.stopPropagation();
                 if (rate.valid) event.currentTarget.blur();
               }
-            }} /><small>{discountLabel(rate.value)}</small></div>;
+            }} /></div>;
         },
         actions: pendingLines.length > 0 && <div className="quote-line-actions">
           {pendingLines.some(r => !r.valid) && <span role="alert">折扣系数须在 0 到 1 之间</span>}
@@ -2337,10 +2345,10 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         </div>,
       }}
       total={checkTotal}
-      accessories={detailAccessories} />}
+      accessories={tableAccessories} />}
     {checkingData && !pricingReadOnly && !review && onPreview && (
       <div className="quote-generate-actions arc-workbench-theme">
-        <Button type="button" variant="primary" disabled={busy || calculating || !readyToPreview}
+        <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={busy || calculating || !readyToPreview}
           title={draftOutputReason || undefined} onClick={onPreview}>生成报价单</Button>
       </div>
     )}

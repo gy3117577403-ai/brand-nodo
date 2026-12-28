@@ -79,10 +79,16 @@ def guard_submission(db, company, doc, *, check_owner=False):
     if not key:
         guard_unlinked(db, company, doc)
         return
-    customers.check_business(db, company, doc)
-    if check_owner or db.principal and db.principal.role == "sales":
-        current = db.execute("SELECT owner,data FROM customers WHERE company=? AND id=?", (company, key)).fetchone()
-        need(current and (current["owner"] == db.owner or db.owner in json.loads(current["data"]).get("quoteGrants", {})),
+    current = db.execute("SELECT owner,data FROM customers WHERE company=? AND id=?",
+                         (company, uid(key))).fetchone()
+    need(current, "找不到关联的客户档案。", 409)
+    data = json.loads(current["data"])
+    # Only the quote workflow can proceed before assignment. Contracts and orders keep their own checks.
+    pending = (not current["owner"] and data.get("pendingOwner") and
+               customers.may_quote_unassigned(db.principal) and db.principal.id == db.owner)
+    customers.require_available(data, assigning=pending)
+    if not pending and (check_owner or db.principal and db.principal.role == "sales"):
+        need(current["owner"] == db.owner or db.owner in data.get("quoteGrants", {}),
              "客户归属或报价授权已变化，请与负责人核对。", 403)
 
 
@@ -207,7 +213,7 @@ def sync(desk, payload):
         db.execute("UPDATE quotes SET header=? WHERE company=? AND id=?", (encoded(header), company, qid))
     now = datetime.now(timezone.utc).isoformat()
     row = old if delegated else desk.row(key)
-    claim = bool(desk.actor and desk.actor.role == "sales" and desk.actor.id == me and not desk.admin
+    claim = bool(desk.actor and desk.actor.role == "sales" and desk.actor.id == me and not desk.pending_quotes
                  and not desk.actor.temporary and not (quote or link or delegated or row["owner"])
                  and before.get("pendingOwner"))
     db.execute("""INSERT INTO quote_customer_links

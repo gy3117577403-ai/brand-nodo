@@ -122,6 +122,7 @@ export function CustomerActions({customer:c, desk, complete, refresh}:{
     setTarget(action==="release" && teams.length===1 ? teams[0] : "");
     setError(""); setPending({action,customer:c});
   };
+  const label=(action:Action)=>action==="assign" && c.canAssignPending ? "指定负责人" : actions[action][0];
   const name=pending?.action, choose=name==="assign"||name==="release";
   async function run(){
     if(!pending || sending.current) return;
@@ -135,7 +136,7 @@ export function CustomerActions({customer:c, desk, complete, refresh}:{
   }
   const button=(action:Action,primary=false)=><Button size="sm" variant={primary?"primary":"secondary"}
     className={primary?"customer-primary":""} onClick={()=>open(action)}>{action==="request"&&<UserRoundPlus size={15}/>}
-    {action==="approve"&&<Check size={14}/>}{actions[action][0]}</Button>;
+    {action==="approve"&&<Check size={14}/>}{label(action)}</Button>;
   return <>
     {c.canGrantQuote && !c.poolTeam && <QuoteGrants customer={c} desk={desk} refresh={refresh}/>}
     {c.poolTeam?<section className="crm-pool">
@@ -147,14 +148,15 @@ export function CustomerActions({customer:c, desk, complete, refresh}:{
           {c.canReview ? <>{button("approve",true)}{button("reject")}</> : c.mine?button("withdraw"):!c.requested&&button("request",true)}
         </>}{c.canManage&&!c.requested&&button(c.paused?"resume":"pause")}</div>
       </div>
-    </section>:c.canManage && <div className="crm-manage">
+    </section>:c.canAssignPending && !c.canManage ? (available.length>0 && button("assign")) :
+      c.canManage && <div className="crm-manage">
       {desk.planning&&<Button size="sm" variant="secondary" data-plan-flow="客户管理">人员预排</Button>}
       {!c.paused&&<>{available.length>0 && button("assign")}{teams.length>0&&button("release")}</>}
       {button(c.paused?"resume":"pause")}
     </div>}
     <Dialog open={Boolean(pending)} onOpenChange={v=>{if(!v&&!busy)setPending(null);}}>
-      <DialogContent className="arc-workbench-theme crm-dialog" title={name?actions[name][0]:"客户管理"}
-        description={name?actions[name][1]:""} closeLabel="关闭确认">
+      <DialogContent className="arc-workbench-theme crm-dialog" title={name?label(name):"客户管理"}
+        description={name==="assign" && c.canAssignPending ? "指定后由所选销售负责此客户，已有报价的负责人保持不变。" : name?actions[name][1]:""} closeLabel="关闭确认">
         <strong className="crm-dialog-name">{pending?.customer.name}{name==="approve" && " → "+pending?.customer.claimant}</strong>
         {choose && <Combobox label={name==="release"?"目标办理组":"新负责人"} value={target} onValueChange={setTarget}
           disabled={busy} placeholder={name==="release"?"选择办理组":"搜索姓名、工号、部门或账号"}
@@ -162,7 +164,7 @@ export function CustomerActions({customer:c, desk, complete, refresh}:{
         {error&&<p role="alert" className="customer-error">{error}</p>}
         <div className="crm-actions"><Button variant="secondary" size="sm" disabled={busy} onClick={()=>setPending(null)}>取消</Button>
           <Button size="sm" className={name==="pause"||name==="release"?"crm-danger":"customer-primary"}
-            loading={busy} disabled={busy || (choose&&!target)} onClick={()=>void run()}>确认{name?actions[name][0]:""}</Button></div>
+            loading={busy} disabled={busy || (choose&&!target)} onClick={()=>void run()}>确认{name?label(name):""}</Button></div>
       </DialogContent>
     </Dialog>
   </>;

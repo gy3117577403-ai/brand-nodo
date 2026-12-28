@@ -250,19 +250,19 @@ class SalesMaterialTests(unittest.TestCase):
         self.assertEqual(count, self.db.total_changes)
         self.assertEqual(wb.documents(self.db, QUOTE)["lines"][0], saved)
 
-    def test_admin_preview_does_not_assign_a_pending_customer_or_authorize_submission(self):
+    def test_admin_preview_and_quote_keep_customer_unassigned(self):
         key = "af1aea93-ac56-450d-997d-c5fce43e3a1d"
         db = self.db
         self.addCleanup(setattr, db, "principal", db.principal)
         db.execute("INSERT INTO customers VALUES(?,?,1,'','fixture',1,?)",
                    (key, COMPANY, json.dumps(dict(name="试算客户", pendingOwner=True))))
         db.execute("UPDATE quotes SET header=json_set(header,'$.customerId',?) WHERE id=?", (key, QUOTE))
-        db.principal = SimpleNamespace(id=db.owner, role="admin")
+        db.principal = SimpleNamespace(id=db.owner, role="admin", temporary=False)
         count = db.total_changes
         self.assertEqual(self.preview()["grade"], "SUS304")
         self.assertEqual(count, db.total_changes)
-        with self.assertRaisesRegex(Problem, "分配客户负责人"):
-            wb.quote_customers.guard_submission(db, COMPANY, wb.documents(db, QUOTE))
+        wb.quote_customers.guard_submission(db, COMPANY, wb.documents(db, QUOTE))
+        self.assertEqual(count, db.total_changes)
         for flag in ("paused", "poolTeam", "trashed"):
             with self.subTest(flag=flag):
                 db.execute("UPDATE customers SET data=? WHERE id=?",
