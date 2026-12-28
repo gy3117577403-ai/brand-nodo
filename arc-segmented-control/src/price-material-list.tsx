@@ -38,7 +38,7 @@ export function MaterialCatalogView(props:Props) {
 }
 
 const orderByCode=new Intl.Collator("zh-CN",{numeric:true});
-function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:string;info:MaterialCatalog}){
+function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{storage:string;info:MaterialCatalog}){
   const [scope]=useCabinetScope(false);
   const manage=!!data.canManage;
   const hidden=!data.items.length||data.items.some(p=>p.priceHidden);
@@ -66,8 +66,12 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   const firstCategories=useMemo(()=>[...new Set(catalog.map(row=>row.firstCategory))].sort(orderByCode.compare),[catalog]);
   const categories=useMemo(()=>{
     const actual=catalog.map(row=>categoryOf(row.p)).filter(Boolean);
-    return [...new Set([...info.categories.filter(c=>c.scope==="both"||c.scope===kind).map(c=>c.name),...actual])];
-  },[catalog,info,kind]);
+    // Keep the shared lifting folder in purchased parts and supplies. A real
+    // self-made assignment still appears via the unfiltered catalogue below.
+    const folders=info.categories.filter(c=>c.scope==="both"||c.scope===kind)
+      .filter(c=>kind!=="accessory"||supplies||c.name!=="吊装与固定");
+    return [...new Set([...folders.map(c=>c.name),...actual])];
+  },[catalog,info,kind,supplies]);
   const words=normalize(query.text).split(/\s+/).filter(Boolean);
   const {book,failed,reload}=useRegister(data.items,info,manage);
   const verdicts=useMemo(()=>new Map(catalog.map(({p,group})=>{
