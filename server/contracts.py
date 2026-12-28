@@ -146,9 +146,29 @@ def preorder_money_permission(db, company, actor, row, contract_id, operation):
                                   company, crew=crew, project=contract_id))
 
 
+def credit_authority(db, company, actor, row, *, review=False):
+    policy = getattr(db, "staff_policy", None)
+    if (not policy or getattr(actor, "role", None) != "sales" or actor.temporary
+            or actor.id != policy.subject or policy.company != company
+            or not actor.team or actor.team != row["team"] or policy.team != actor.team):
+        return False
+    if review:
+        return actor.id != row["owner"] and row["owner"] in getattr(policy, "credit_reports", {})
+    return actor.id == row["owner"] and getattr(policy, "credit_requester", False)
+
+
+def can_review_credit(db, company, actor, row, credit):
+    if not credit or credit["state"] != "pending" or not credit_authority(db, company, actor, row, review=True):
+        return False
+    if "applicantId" in credit:
+        return credit["applicantId"] == row["owner"]
+    # Legacy applications stored the contract owner's name only. Never grant by name.
+    return credit.get("by") == db.staff_policy.credit_reports[row["owner"]]
+
+
 def finance_access(db, company, actor, row, contract_id):
-    return any(preorder_money_permission(db, company, actor, row, contract_id, operation)
-               for operation in ("确认预付款", "审批授信"))
+    return (preorder_money_permission(db, company, actor, row, contract_id, "确认预付款")
+            or credit_authority(db, company, actor, row, review=True))
 
 
 def preorder_contract(document):
@@ -291,7 +311,9 @@ def preorder_view(db, company, actor, row, document, order_ids, *, verify=False)
             and not signature.get("checkedAt")
             and contract_reviewer(actor, row["owner"], row["team"])),
         "canConfirmPayments": bool(active and actor and actor.id == row["owner"]),
-        "canReviewCredit": bool(active and preorder_money_permission(db, company, actor, row, document["id"], "审批授信")),
+        "canRequestCredit": bool(active and not funded and not (version_credit and credit["state"] == "pending")
+                                 and credit_authority(db, company, actor, row)),
+        "canReviewCredit": bool(active and version_credit and can_review_credit(db, company, actor, row, credit)),
         "canHold": bool(manages and not holding and blocked),
         "canGenerate": bool(manages and not blocked),
     }
@@ -661,7 +683,10 @@ def change_preorder(db, company, actor, data):
         "setPrepayment": view["canConfirmPayments"], "confirmPayment": view["canConfirmPayments"],
         "returnPayment": view["canConfirmPayments"], "approveCredit": view["canReviewCredit"],
         "returnCredit": view["canReviewCredit"],
+        "requestCredit": view["canRequestCredit"],
     }.get(action, manager)
+    if action == "requestCredit" and not permission and credit_authority(db, company, actor, row):
+        raise Problem(409, "资金条件已满足，无需再次申请授信。" if view["funded"] else "本合同已有待审核的授信申请。")
     need(permission, "当前账号无权办理这项合同操作。", 403)
     need(type(data.get("revision")) is int and data["revision"] == view["revision"], "合同已更新，请刷新后再办理。", 409)
     saved = document.setdefault("preorder", {})
@@ -728,12 +753,11 @@ def change_preorder(db, company, actor, data):
         payment.update(reviewedBy=actor.name, reviewedAt=at, reviewNote=note)
         event["paymentId"] = payment["id"]
     elif action == "requestCredit":
-        credit = view["credit"]
-        need(not (view["creditCurrent"] and credit["state"] == "pending"), "本合同已有待审核的授信申请。", 409)
         amount = money_cents(data.get("amountCents"), total, "申请授信额度")
         valid = checked_date(data.get("validUntil"), "申请有效期")
         need(valid >= today() and note, "请填写尚未到期的有效期及授信理由。")
         saved["credit"] = {"state": "pending", "amountCents": amount, "requestedUntil": valid, "note": note,
+                           "applicantId": actor.id,
                            "by": actor.name, "at": at, "fingerprint": preorder_fingerprint(document)}
     elif action in ("approveCredit", "returnCredit"):
         credit = view["credit"]
@@ -746,7 +770,7 @@ def change_preorder(db, company, actor, data):
         else:
             need(note, "请填写退回原因。")
             credit["state"] = "returned"
-        credit.update(reviewedAt=at, reviewedBy=actor.name, reviewNote=note)
+        credit.update(reviewedAt=at, reviewedBy=actor.name, reviewerId=actor.id, reviewNote=note)
     elif action == "holdOrder":
         need(view["canHold"], "签章和资金条件均通过后，暂缓下单自动失效。", 409)
         next_on = checked_date(data.get("nextOn"), "下次跟进日期")

@@ -557,11 +557,12 @@ class QuoteFlowTest(unittest.TestCase):
             self.assert_problem(409, contracts.change_preorder, self.db, company, owner,
                                 {"id": contract, "action": "generateOrder", "revision": 2, "due": "2099-01-01"})
             amount = self.v1["amountCents"]
-            contracts.change_preorder(self.db, company, owner, {"id": contract, "action": "requestCredit", "revision": 2,
-                "amountCents": amount, "validUntil": "2099-01-01", "note": "按合同账期付款"})
+            with patch.object(contracts, "credit_authority", return_value=True):
+                contracts.change_preorder(self.db, company, owner, {"id": contract, "action": "requestCredit", "revision": 2,
+                    "amountCents": amount, "validUntil": "2099-01-01", "note": "按合同账期付款"})
             approval = {"id": contract, "action": "approveCredit", "revision": 3, "amountCents": amount, "validUntil": "2099-01-01"}
             self.assert_problem(403, contracts.change_preorder, self.db, company, owner, approval)
-            with patch.object(contracts, "preorder_money_permission", return_value=True):
+            with patch.object(contracts, "credit_authority", return_value=True):
                 contracts.change_preorder(self.db, company, lead, approval)
             self.assertIsNone(flow.sales_orders(self.db, *self.scope))
             order = contracts.change_preorder(self.db, company, owner,

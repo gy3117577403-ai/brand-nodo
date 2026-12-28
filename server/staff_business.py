@@ -22,7 +22,7 @@ def binding(db, actor):
     return row[0] if row else None
 
 
-def verified_links(db, state):
+def verified_links(db, state, *, enrolled=None):
     """Only trusted current links supply a business record's department or crew."""
     import staff_accounts
     links, units = {}, {}
@@ -36,6 +36,8 @@ def verified_links(db, state):
             continue
         person = state["people"][pid]
         links[account] = pid
+        if enrolled is not None and row["role_key"]:
+            enrolled[account] = row["role_key"]
         units[account] = (person["department"], access.crew_of(state, person))
     return links, units
 
@@ -85,9 +87,19 @@ def read_policy(database, office, actor, pid, company):
     need(policy.roles, "岗位权限尚未确认或需要重审。", 403)
     # Convert the subject only after checking the one-to-one binding. Business
     # records always use office ids. Never equate a name or a login with an id.
-    links, policy.units = verified_links(office, state)
+    enrolled = {}
+    links, policy.units = verified_links(office, state, enrolled=enrolled)
     need(links.get(actor.id) == pid, "员工绑定需要重新核实。", 403)
     policy.subject = actor.id
+    # A quote reviewer's team is wider than the direct reports eligible for credit.
+    policy.credit_requester = enrolled.get(actor.id) == "sales" and "sales" in policy.roles
+    policy.credit_reports = {}
+    if enrolled.get(actor.id) == "supervisor" and "supervisor" in policy.roles:
+        for account, role in enrolled.items():
+            person = state["people"][links[account]]
+            if (role == "sales" and account != actor.id and person.get("manager") == pid
+                    and organization.team_of(state, person) == actor.team):
+                policy.credit_reports[account] = person["name"]
     return policy
 
 

@@ -1199,6 +1199,9 @@
     .contract-check-facts .contract-signature-file { grid-column: 1 / -1; }
     .contract-check-facts dt, .contract-check-meta { color: var(--secondary); font-size: var(--workspace-caption-size); }
     .contract-check-facts dd { margin: 3px 0 0; font-weight: 600; }
+    .contract-credit-application { margin-top: 8px; overflow-wrap: anywhere; }
+    .contract-credit-application > div:last-child { grid-column: 1 / -1; }
+    .contract-credit-application > div:last-child dd { font-weight: 400; white-space: pre-wrap; }
     .contract-check-section { margin-top: 12px; padding-top: 10px; border-block-start: 1px solid var(--line); }
     .contract-check-section h4 { margin: 0 0 6px; font-size: inherit; }
     .contract-check-records { list-style: none; padding: 0; margin: 0; }
@@ -3433,6 +3436,19 @@
         if (!id) history.replaceState(history.state, "", contractListUrl(completed, record.id));
         renderBusinessRecord(section, record.id, { focus, data: paymentQueue ? { ...data, records } : data });
         const address = new URL(location.href);
+        if (contractDocuments !== undefined && address.searchParams.get("action") === "reviewCredit") {
+          address.searchParams.delete("action");
+          history.replaceState(history.state, "", address);
+          if (requested && pendingCreditReview(record.preorderView)) requestAnimationFrame(() => {
+            const panel = byId("contract-funding-panel");
+            const trigger = byId("contract-record-funding");
+            if (panel.dataset.contractId !== record.id || !trigger.getClientRects().length ||
+                !panel.querySelector('[data-contract-preorder-action="approveCredit"]')) return;
+            trigger.focus({ preventScroll: true });
+            if (!panel.matches(":popover-open")) panel.showPopover({ source: trigger });
+            panel.scrollTop = 0;
+          });
+        }
         if (contractDocuments !== undefined && address.searchParams.get("action") === "editReturnedContract") {
           address.searchParams.delete("action");
           history.replaceState(history.state, "", address);
@@ -4109,6 +4125,19 @@
       }) : ""}${work.canCheckSignature ? contractPreorderButton("checkSignature", { primary: true }) : ""}</div>`;
     }
 
+    function pendingCreditReview(work) {
+      return work?.canReviewCredit && work.creditCurrent && work.credit?.state === "pending";
+    }
+
+    function creditApplication(credit) {
+      if (!credit) return "";
+      return `<dl class="contract-check-facts contract-credit-application ow-wide">
+        <div><dt>申请人</dt><dd>${textValue(credit.by || "—")}</dd></div>
+        <div><dt>申请截止日期</dt><dd>${textValue(credit.requestedUntil || "—")}</dd></div>
+        <div><dt>申请理由及付款条件</dt><dd>${textValue(credit.note || "—")}</dd></div>
+      </dl>`;
+    }
+
     function contractFundingMarkup(record) {
       const work = record.preorderView;
       const action = contractPreorderButton;
@@ -4120,12 +4149,24 @@
       const receipts = work.payments;
       const pending = receipts.some(item => item.state === "pending");
       const canRecord = work.canConfirmPayments && work.receivedCents < work.contractCents;
-      const canRequestCredit = work.canManage && !(work.creditCurrent && credit?.state === "pending") && !work.funded;
-      const canReviewCredit = work.canReviewCredit && work.creditCurrent && credit?.state === "pending";
+      const canRequestCredit = work.canRequestCredit === true && record.owner === homeOwnerId;
+      const canReviewCredit = pendingCreditReview(work);
+      const creditSection = credit || canRequestCredit ? `<section class="contract-check-section">
+        <h4>授信</h4>
+        ${credit ? `<div class="contract-check-record-heading">
+          <strong>${money(credit.approvedCents ?? credit.amountCents)}</strong>${businessPill(creditLabel)}
+        </div>
+        ${creditApplication(credit)}
+        ${credit.validUntil ? `<p class="contract-check-meta">批准有效至 ${textValue(credit.validUntil)}</p>` : ""}
+        ${credit.reviewNote ? `<p class="contract-check-meta">${textValue(credit.reviewNote)}</p>` : ""}` : ""}
+        <div class="contract-release-actions">${canRequestCredit ? action("requestCredit", { label: "申请授信" }) : ""}
+          ${canReviewCredit ? action("approveCredit", { primary: true }) + action("returnCredit") : ""}</div>
+      </section>` : "";
       return `<dl class="contract-check-facts">
         <div><dt>约定预付款</dt><dd>${money(work.requiredCents)}</dd></div>
         <div><dt>已确认到账</dt><dd>${money(work.receivedCents)}</dd></div>
       </dl>
+      ${canReviewCredit ? creditSection : ""}
       ${work.canConfirmPayments || receipts.length ? `<section class="contract-check-section">
         <h4>预付款</h4>
         <p class="contract-check-meta">由合同负责人填写约定预付款，按实际到账金额登记收款。保存后直接计入已确认到账。</p>
@@ -4151,16 +4192,7 @@
           }) : ""}
         </div>` : ""}
       </section>` : ""}
-      ${credit || canRequestCredit || canReviewCredit ? `<section class="contract-check-section">
-        <h4>授信</h4>
-        ${credit ? `<div class="contract-check-record-heading">
-          <strong>${money(credit.approvedCents ?? credit.amountCents)}</strong>${businessPill(creditLabel)}
-        </div>
-        ${credit.validUntil ? `<p class="contract-check-meta">有效至 ${textValue(credit.validUntil)}</p>` : ""}
-        ${credit.reviewNote ? `<p class="contract-check-meta">${textValue(credit.reviewNote)}</p>` : ""}` : ""}
-        <div class="contract-release-actions">${canRequestCredit ? action("requestCredit", { label: "申请授信" }) : ""}
-          ${canReviewCredit ? action("approveCredit", { primary: true }) + action("returnCredit") : ""}</div>
-      </section>` : ""}`;
+      ${canReviewCredit ? "" : creditSection}`;
     }
 
     function contractOrderBlockReason(record) {
@@ -4287,9 +4319,9 @@
         returnPayment: note("取消原因", true),
         requestCredit: moneyField("授信金额", credit?.amountCents ?? Math.max(0, work.contractCents - work.receivedCents))
           + date("validUntil", "申请授信有效期", credit?.requestedUntil, 'min="' + businessToday() + '"') + note("申请理由及付款条件", true),
-        approveCredit: moneyField("批准授信金额", credit?.amountCents)
-          + date("validUntil", "授信有效期", credit?.requestedUntil, 'min="' + businessToday() + '"') + note("审批说明"),
-        returnCredit: note("退回原因", true),
+        approveCredit: creditApplication(credit) + moneyField("批准授信金额", credit?.amountCents)
+          + date("validUntil", "授信有效期", credit?.requestedUntil, 'min="' + businessToday() + '" max="' + textValue(credit?.requestedUntil || "") + '"') + note("审批说明"),
+        returnCredit: creditApplication(credit) + note("退回原因", true),
         holdOrder: note("暂缓原因", true) + date("nextOn", "下次跟进日期", "", 'min="' + businessToday() + '"'),
         resumeOrder: `${work.hold ? `<p class="ow-wide">暂缓原因 ${textValue(work.hold.note)} · 下次跟进 ${textValue(work.hold.nextOn)}</p>` : ""}
           <p class="ow-wide">恢复后按当前签章和账款状态办理。</p>`,
@@ -6514,12 +6546,13 @@
         const reviewing = record.review?.state === "pending";
         const href = workspaceDestination({ view: "order-contracts", contract: record.id }, location.pathname);
         const work = record.preorderView;
-        if (work?.canReviewCredit && work.creditCurrent && work.credit?.state === "pending") {
+        if (pendingCreditReview(work)) {
           const updated = work.credit.at;
+          const creditHref = workspaceDestination({ view: "order-contracts", contract: record.id, action: "reviewCredit" }, location.pathname);
           tasks.push({ id: "contract-credit:" + record.id, docCode: record.id, category: "合同", activity: "approval",
             approvalStep: "review", title: "授信审批", label: "待审批授信", tone: "amber", customer: record.customer,
             context: record.project, assignee: homeOwnerId, updated, updatedAt: Date.parse(updated) || 0,
-            date: formatQueueDate(updated), waitingSince: updated, next: work.credit.note, href, stageHref: href });
+            date: formatQueueDate(updated), waitingSince: updated, next: work.credit.note, href: creditHref, stageHref: creditHref });
         }
         const returned = record.canSubmit && record.review?.state === "returned";
         if (!record.canReview && !record.canSubmit && !(reviewing && record.owner === homeOwnerId)) continue;
