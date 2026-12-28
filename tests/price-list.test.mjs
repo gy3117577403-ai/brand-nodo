@@ -89,6 +89,25 @@ test("self-made rows keep formulas and targets together within each material",()
   assert.equal([...specificationGroups([wide]).values()][0][0].salesPrice,"118.8187");
 });
 
+test("glass door folders keep their own models and face prices, including after a code search",()=>{
+  const door={kind:"accessory",name:"玻璃门",category:"门与隔板",material:"SECC",salesPrice:"90"};
+  const box={...door,id:"a",code:"JN-XL-47-128",purpose:"控制箱附件"};
+  const cabinet={...door,id:"b",code:"JN-XL-56-202",purpose:"控制柜附件"};
+  const standard={...box,id:"base",code:"JN-ATT-025",material:"",specification:"标准规格",salesPrice:null};
+  const items=[standard,box,cabinet,{...cabinet,id:"c",code:"JN-XL-56-203"}];
+  const key=specificationKeys(items);
+  const groups=specificationGroups(items,key);
+  assert.equal(groups.size,2);
+  assert.deepEqual(groups.get(key(box)),[standard,box]);
+  assert.equal(key(standard),key(box));
+  assert.notEqual(key(cabinet),key(box));
+  const prices=specificationPrices(items,key);
+  assert.deepEqual(prices.get(key(cabinet)).map(p=>p.id),["b","c"]);
+  assert.deepEqual(prices.get(key(box)).map(p=>p.id),["base","a"]);
+  assert.deepEqual(items.filter(p=>inGroup(p,"控制箱附件")),[standard,box]);
+  assert.deepEqual([...specificationGroups([cabinet],key).keys()],[key(cabinet)]);
+});
+
 test("JP side panels split by material before filtering, with separate face prices",()=>{
   const base={id:"drawing",kind:"accessory",code:"JN-ATT-001",name:"JP 控制柜侧板",specification:"JP"};
   const steel={...base,id:"a",code:"JN-XL-02-002",material:"SECC",salesPrice:"524.5939"};

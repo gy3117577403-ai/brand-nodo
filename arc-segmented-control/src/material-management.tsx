@@ -259,7 +259,7 @@ export function MaterialDetail({ data, item: original, done }: { data: Data; ite
   const [definition,define]=useState(false);
   const item = data.items.find(i => i.id === original.id) ?? original;
   return <div className="mat-detail">
-    <span className="mat-category">用途分类　{item.purpose || "未分类"}</span>
+    <span className="mat-category">附件分类　{item.purpose || "未分类"}</span>
     {item.selectable === false && <span className="mat-category">仅供查看，不能加入选料清单</span>}
     <span>适用柜型</span><MaterialTags item={item} info={data.materialCatalog} full />
     <MaterialProgress item={item} info={data.materialCatalog} full />
@@ -333,11 +333,11 @@ function CategoryList({ info, kind, category, change }: {
   const visible = options.filter(c => c.name.toLowerCase().includes(search.trim().toLowerCase()));
   const missing = category && !options.some(c => c.name === category);
   return <>
-    <label className="mat-field">用途分类<input type="search" aria-label="搜索用途分类" placeholder="搜索已有分类"
+    <label className="mat-field">附件分类<input type="search" aria-label="搜索附件分类" placeholder="搜索已有分类"
       value={search} onChange={e => setSearch(e.target.value)} /></label>
-    <label className="mat-field"><select aria-label="选择用途分类" value={category === undefined ? "" : "v" + category}
+    <label className="mat-field"><select aria-label="选择附件分类" value={category === undefined ? "" : "v" + category}
       onChange={e => { change(e.target.value.slice(1)); setSearch(""); }}>
-      <option disabled value="">请选择用途分类</option>
+      <option disabled value="">请选择附件分类</option>
       {category && !visible.some(c => c.name === category) &&
         <option value={"v" + category} disabled>{category}{missing ? "（已停用或不适用）" : "（已选）"}</option>}
       {visible.map(c => <option key={c.name} value={"v" + c.name}>{c.name}</option>)}
@@ -714,9 +714,9 @@ function ManageDialog({ info, job, items, close, done }: {
               <Button type="button" size="sm" variant="secondary" onClick={() => directory({ tab: "category", quick: "category", scope })}>新增分类</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => directory({ tab: "category", scope })}>管理分类</Button>
             </div>
-            <p>仅修改目录中的用途分类，保留原计价依据和适用柜型。</p>
+            <p>仅修改目录中的附件分类，保留原计价依据和适用柜型。</p>
           </>}
-          {action === "move" && <p>将 {rows.length} 项从{priceLabels[rows[0].kind]}移至{priceLabels[destination]}。保留原价、用途分类和适用柜型，原库不再重复展示。</p>}
+          {action === "move" && <p>将 {rows.length} 项从{priceLabels[rows[0].kind]}移至{priceLabels[destination]}。保留原价、附件分类和适用柜型，原库不再重复展示。</p>}
           {log && <BatchHistory info={info} id={one?.id} busy={busy} restore={batch => check({ action: "restore", batch })} />}
         </>}
       </div>

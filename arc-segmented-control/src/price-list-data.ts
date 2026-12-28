@@ -90,6 +90,9 @@ function specificationName(p:PriceRecord){
   if(p.code==="FJ.AE.HDXBGJ.40")name=name.replace(/40$/,"");
   if(p.code?.startsWith("FJ.AE.FJD1."))name=name.replace(/fjd1$/,"");
   if(p.code?.startsWith("JN-ATT-037-GD-")&&name==="福马轮")return "family:JN-ATT-037-GD";
+  // Cabinet and enclosure accessories have separate size lists even for the same material.
+  const category=categoryOf(p);
+  if(category==="控制柜附件"||category==="控制箱附件")return "family:"+category+":"+name;
   return "family:"+name;
 }
 
