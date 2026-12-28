@@ -923,12 +923,13 @@ def generate_contract(db, company, owner, version_id, data, *, desk=None):
     return version_view(db, row, detail=True)
 
 
-def from_sales_order(db, company, owner, order_id, order_ids=None, *, contract_id=None, revision=None, project=None):
+def from_sales_order(db, company, owner, order_id, order_ids=None, *, contract_id=None, revision=None, project=None, customer_pdf=None):
     if not contract_id:
         order_id = required_text(order_id, 100, "订单编号")
     if order_ids is None and not contract_id:
         order_ids = [order_id]
-    return contracts.save_order_contract(db, company, owner, order_id, order_ids, contract_id, revision, project)
+    return contracts.save_order_contract(db, company, owner, order_id, order_ids, contract_id, revision, project,
+                                         customer_pdf=customer_pdf)
 
 
 def create_quote_contract(db, company, owner, row, version, *, template="company", upload=None):

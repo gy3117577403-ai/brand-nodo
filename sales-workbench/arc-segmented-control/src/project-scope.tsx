@@ -129,5 +129,5 @@ import "./workspace-motion.css";
 
 export { beginTask } from "./work-progress";
 
-export { renderContractPdf } from "./contract-pdf";
+export { renderContractPdf, readContractPdf } from "./contract-pdf";
 export { mountQuoteDataLog } from "./quote-data-log";
