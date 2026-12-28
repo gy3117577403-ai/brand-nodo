@@ -15,7 +15,7 @@ import { PriceTable } from "./price-list-table";
 import { Rate, TrialAmount } from "./price-list-rate";
 import { MaterialCostTrial } from "./material-cost-trial";
 import { FacePriceManager } from "./face-price-manager";
-import { categoryOf, costLabel, catalogEntries, specificationGroups, specificationKeys, parentDrawing, specificationPrices, orderedSpecifications, jpPanelFamily, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
+import { categoryOf, costLabel, catalogEntries, specificationParents, specificationGroups, specificationKeys, parentDrawing, specificationPrices, orderedSpecifications, jpPanelFamily, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
@@ -70,6 +70,17 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     if(supplies)return [...new Set(actual)].sort(orderByCode.compare);
     return attachmentCategories(info.categories,[kind],actual);
   },[catalog,info,kind,supplies]);
+  const models=useMemo(()=>catalog.map(row=>row.p),[catalog]);
+  const parents=useMemo(()=>specificationParents(models),[models]);
+  const specificationKey=useMemo(()=>specificationKeys(models,parents),[models,parents]);
+  const purchaseRates=useMemo(()=>{
+    const result=new Map<string,PriceRecord[]>();
+    for(const item of models){
+      const head=parents.get(item.id);
+      if(head?.kind==="auxiliary"&&head!==item)result.set(head.id,[...(result.get(head.id)??[]),item]);
+    }
+    return result;
+  },[models,parents]);
   const words=normalize(query.text).split(/\s+/).filter(Boolean);
   const {book,failed,reload}=useRegister(data.items,info,manage);
   const verdicts=useMemo(()=>new Map(catalog.map(({p,group})=>{
@@ -83,14 +94,15 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     const match=matchingPart(r,query,words,trialLabel(extra.get(r.id)??[]));
     if(!match)return false;
     if(r.group?.paired)matchedItems.set(r.id,match.p);
-    if(manage&&query.assembly&&book&&verdicts.get(r.id)!.label!==query.assembly)return false;
+    const model=parents.get(r.id);
+    const matchId=model?.kind==="auxiliary"?model.id:r.id;
+    if(manage&&query.assembly&&book&&verdicts.get(matchId)!.label!==query.assembly)return false;
     if(!query.progress.length)return true;
     const states=listProgress(r,info,scope);
     return query.progress.every(value=>states.some(s=>s===value));
   }).map(r=>r.p);
   const manager=useMaterials(data,kind,JSON.stringify(query),[],candidates,true,(p,f)=>coversTrial(extra.get(p.id)??[],info,f));
   const trialText=(p:PriceRecord)=>manager.batch?"":trialLabel(extra.get(p.id)??[]);
-  const specificationKey=useMemo(()=>specificationKeys(catalog.map(row=>row.p)),[catalog]);
   const families=useMemo(()=>{
     const members=specificationPrices(catalog.map(row=>row.p),specificationKey);
     return new Map([...members].map(([key,items])=>[key,modelPriceRows(items,library)]));
@@ -101,7 +113,21 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   const groups=specificationGroups(manager.rows.filter(p=>inGroup(p,query.category)),specificationKey);
   // Keep the family in place when switching from a priced variant to an unpriced one.
   const byId=new Map(catalog.map(row=>[row.id,row]));
+  // A purchased specification supplies the prices, while the model owns the
+  // thumbnail, assembly approval, cabinet types and batch actions.
+  const activeRates=new Map<string,Entry>();
   const entries=Array.from(groups,([key,items])=>{
+    const head=parents.get(items[0].id);
+    if(head?.kind==="auxiliary"){
+      const choices=orderedSpecifications(purchaseRates.get(head.id)!,key);
+      const hits=choices.filter(p=>items.includes(p));
+      const available=hits.length ? hits : choices;
+      const rate=available.find(p=>p.id===selectedSpecs[key])??available[0];
+      const priceRow=byId.get(rate.id)!;
+      activeRates.set(head.id,priceRow);
+      return {...byId.get(head.id)!,price:priceRow.price,face:priceRow.face,spec:priceRow.spec,
+        assembly:verdicts.get(head.id)!.label};
+    }
     const p=items.find(item=>item.id===selectedSpecs[key])??
       items.find(parentDrawing)??items[0];
     return {...byId.get(p.id)!,assembly:verdicts.get(p.id)!.label};
@@ -109,7 +135,8 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   const visible=new Set(entries.map(row=>row.id));
   function specPicker({p,name}:Entry){
     const key=specificationKey(p);
-    const options=groups.get(key);
+    const options=purchaseRates.get(p.id)??groups.get(key);
+    p=activeRates.get(p.id)?.p??p;
     if(!options||options.length<2)return null;
     const count=families.get(key)?.length??options.length;
     const spec=specificationLabel(p)||p.code;
@@ -132,7 +159,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
         onChange={event=>{
           const id=event.currentTarget.value;
           setSelectedSpecs(old=>({...old,[key]:id}));
-          mark(id);
+          mark(parents.get(id)?.kind==="auxiliary"?parents.get(id)!.id:id);
         }}>
         {"HTMLSelectedContentElement" in window&&<button type="button">{caption}</button>}
         {Array.from(optionsByMaterial,([label,items])=>label
@@ -147,7 +174,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   const ids=rows.map(r=>r.id);
   // A pair has no single editable price, assignment or configuration.
   const actionRows=ordered.filter(r=>!r.group?.paired).map(r=>r.p);
-  const editableRows=ordered.filter(r=>!r.group?.paired&&!r.formula&&!r.reason&&editable(r.p));
+  const editableRows=ordered.map(row=>activeRates.get(row.id)??row).filter(r=>!r.group?.paired&&!r.formula&&!r.reason&&editable(r.p));
   const picked=manager.selected.filter(k=>visible.has(k));
 
   function resetTop(){
@@ -185,6 +212,8 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   }
   function rate(row:Entry,mode:Trial["mode"]){
     if(hidden)return null;
+    const model=row.p;
+    row=activeRates.get(model.id)??row;
     const item=row.p;
     if(row.group?.paired)return <button type="button" className="pc-rate pc-inspect-price"
       aria-label={"分件查看 "+row.name+" "+(mode==="cost"?"成本价":"面价")} onClick={e=>open(item,e.currentTarget)}>
@@ -195,7 +224,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
       const only=variants.length===1 && variants[0].p.id!==item.id ? variants[0].p : undefined;
       const source=only && byId.get(only.id);
       return <TrialAmount row={source??row} mode={mode} readOnly={false}
-        show={(_,mode,origin)=>inspect(item,mode,origin)} familyCount={variants.length}/>;
+        show={(_,mode,origin)=>inspect(model,mode,origin)} familyCount={variants.length}/>;
     }
     if(mode==="faces"||row.formula||row.reason)return <TrialAmount row={row} mode={mode} readOnly={manager.batch} show={inspect}/>;
     const index=editableRows.findIndex(entry=>entry.id===item.id);
@@ -220,7 +249,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     window.addEventListener("pagehide",save);
     return ()=>{window.removeEventListener("pagehide",save);save();};
   },[scope,query,sort,last,storage,byCode]);
-  const priceVisible=visible.has(price);
+  const priceVisible=visible.has(price)||[...activeRates.values()].some(rate=>rate.id===price);
   useEffect(()=>{
     if(price&&!priceVisible)edit("");
   },[price,priceVisible]);
@@ -272,7 +301,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
           <SearchX/><strong>{data.items.length?"没有符合条件的物料":"暂无物料档案"}</strong>
           {!!data.items.length&&<Button size="sm" variant="secondary" onClick={reset}>清空筛选</Button>}
         </div>:list?
-          <PriceTable key={columns.map(c=>c.key).join()+sortReset} rows={entries} columns={columns} layout={layout} arrange={arrange} pin={trial?.id||price}
+          <PriceTable key={columns.map(c=>c.key).join()+sortReset} rows={entries} columns={columns} layout={layout} arrange={arrange} pin={trial?.id||parents.get(price)?.id||price}
             caption={libraryName+"物料清单"} sort={sort} onSort={value=>{resetTop();sortBy(value);}}
             top={memory.current.scope===scope?memory.current.top:0} onScroll={top=>{memory.current.top=top;}}
             onOpen={(id,trigger)=>{

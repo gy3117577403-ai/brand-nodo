@@ -10,12 +10,9 @@ import { progressOrderTypes } from "./order-ledger/data";
 import "./order-business-actions.css";
 
 type DirectContract = { id: string; customer: string; project: string; origin: "direct" };
-function CreationSteps({ contract = false }: { contract?: boolean }) {
+function CreationSteps() {
   return <div className="quote-status-strip creation-steps">
-    <ol aria-label="环节行">
-      {contract && <li aria-current="step">合同单</li>}
-      <li aria-current={contract ? undefined : "step"}>订单</li>
-    </ol>
+    <ol aria-label="环节行"><li aria-current="step">订单</li></ol>
   </div>;
 }
 
@@ -211,7 +208,6 @@ function ContractAction({ options, openRequest }: {
           options.merge();
         }
       }}>
-      <CreationSteps contract />
       {direct ? <DirectContractForm {...options} customerInput={customerInput} close={() => setOpen(false)}
         busy={busy} setBusy={setBusy} /> : <div className="contract-create-choices">
         <button type="button" className="contract-create-choice" aria-labelledby="contract-direct-label"

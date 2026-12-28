@@ -233,6 +233,42 @@ class QuoteProductTests(unittest.TestCase):
             self.doc = wb.mark_quote_generated(self.db, QUOTE, {"lines": rows, "signature": "JA-JE", "outputRevision": 0})
         return rows
 
+    def test_returned_sheet_edits_preserve_history_and_validate_source(self):
+        rows = self.generate()
+        refs = versions(self.doc)
+        with self.db:
+            saved = wb.save_quote_output(self.db, QUOTE, {"revision": 0, "orderNature": "EXTERNAL",
+                "projectFreightCents": 10001, "freightLines": refs, "edits": []})
+            wb.submit_sales_review(self.db, QUOTE, {"outputRevision": saved["revision"],
+                "lines": [{**row, **ref} for row, ref in zip(rows, refs)]})
+            wb.record_review_return(self.db, QUOTE, "V1", "核对单价", "主管")
+        prior = wb.previous_review_quote_sheet(self.db, QUOTE)
+        source = prior["reviewSource"]
+        with self.db:
+            opened = wb.generate_revision_quote_sheet(self.db, QUOTE, source)
+        self.assertNotIn("generationId", opened)
+        self.assertEqual(opened["sheet"]["amountCents"], prior["amountCents"])
+        edit = {**source["lines"][0], "unitPriceCents": 32000, "note": "核定价"}
+        with self.assertRaises(wb.Problem), self.db:
+            wb.generate_revision_quote_sheet(self.db, QUOTE, {**source, "edits": [{**edit, "unitPriceCents": -1}]})
+        with self.db:
+            result = wb.generate_revision_quote_sheet(self.db, QUOTE, {**source, "edits": [edit]})
+        sheet = result["sheet"]
+        self.assertEqual(sheet["amountCents"], prior["amountCents"] - prior["lines"][0]["amountCents"] + 64000)
+        self.assertEqual(sheet["lines"][0]["note"], "核定价")
+        for key in ("freightCents", "productFreightCents", "productDiscountFactors"):
+            self.assertEqual(sheet[key], prior[key])
+        self.assertEqual(wb.previous_review_quote_sheet(self.db, QUOTE)["lines"], prior["lines"])
+        self.assertEqual(result["document"]["review"]["totalCents"], sheet["amountCents"])
+        with self.assertRaises(wb.Problem), self.db:
+            wb.generate_revision_quote_sheet(self.db, QUOTE, {**source, "edits": [edit]})
+        with self.db:
+            submitted = wb.resubmit_quote_review(self.db, QUOTE, {**sheet["reviewSource"],
+                "generationId": result["generationId"]})
+        self.assertEqual(submitted["review"]["status"], "approval")
+        with self.assertRaises(wb.Problem), self.db:
+            wb.generate_revision_quote_sheet(self.db, QUOTE, sheet["reviewSource"])
+
     def test_output_product_discount_and_project_freight_are_saved_together(self):
         rows = self.generate()
         refs = versions(self.doc)

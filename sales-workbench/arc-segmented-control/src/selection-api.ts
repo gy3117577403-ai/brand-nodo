@@ -393,6 +393,7 @@ export type RevisionQuoteSheet = {
   round: number;
   version: string;
   status: "revision-preview";
+  reviewSource: { round: number; lines: { key: string; revision: number }[]; outputRevision: number };
   date: string;
   freightCents: number;
   productFreightCents: Record<string, number>;
@@ -400,10 +401,10 @@ export type RevisionQuoteSheet = {
   lines: { key: string; name: string; quantity: number; unit: string; specification: string;
     unitPriceCents: number; amountCents: number; note: string }[];
 };
-export const generateRevisionQuoteSheet = (id: string, round: number, lines: SelectionLine[], outputRevision: number) =>
-  request<{ sheet: RevisionQuoteSheet; generationId: string }>("/quotes/" + id + "/revision-quote-sheet", "POST", {
-    round, lines: lines.map(({ key, revision }) => ({ key, revision })), outputRevision,
-  });
+export const generateRevisionQuoteSheet = (id: string, source: RevisionQuoteSheet["reviewSource"],
+  edits?: { key: string; revision: number; unitPriceCents?: number; note?: string }[]) =>
+  request<{ sheet: RevisionQuoteSheet; generationId?: string; document?: SelectionDoc }>(
+    "/quotes/" + id + "/revision-quote-sheet", "POST", { ...source, edits });
 export type QuotePricingSettings = {
   lineDiscountFactors?: Record<string, number>;
   revision: number;

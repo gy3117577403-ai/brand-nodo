@@ -1163,15 +1163,34 @@ def generate_revision_quote_sheet(db, qid, data):
     review = doc.get("review")
     need(review and review["status"] == "revision", "当前报价不在退回修改阶段。", 409)
     expected = revision_sheet_source(doc, review["round"])
-    need(data == expected, "报价已更新，请刷新后重新生成报价单。", 409)
-    need(review["ready"], "请先保存修改并核对选型及拟报单价。", 409)
+    edits = data.get("edits", [])
+    need(isinstance(edits, list) and {k: v for k, v in data.items() if k != "edits"} == expected,
+         "报价已更新，请刷新后重新生成报价单。", 409)
+    need(review["totalCents"] is not None and doc["lines"] and
+         all(line["status"] in ("confirmed", "submitted") for line in doc["lines"]),
+         "请先保存修改并核对选型及拟报单价。", 409)
+    if edits:
+        save_quote_output(db, qid, {"revision": expected["outputRevision"], "reviewSource": expected,
+                                    "edits": edits}, revision_sheet=True)
+        quote = record(db, qid)
+        doc = documents(db, qid)
+        review = doc["review"]
+        expected = revision_sheet_source(doc, review["round"])
     sheet = review_quote_sheet(qid, revision_with_audit(db, doc), review["round"], review["version"], now(), "revision-preview")
-    generation_id = str(uuid.uuid4())
-    header = json.loads(quote["header"])
-    header["revisionQuoteGenerated"] = {**expected, "id": generation_id}
-    db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     sheet["reviewSource"] = expected
-    return {"sheet": sheet, "generationId": generation_id}
+    for item, line in zip(sheet["lines"], doc["lines"]):
+        item["revision"] = line["revision"]
+    result = {"sheet": sheet}
+    # Opening an unchanged return must not qualify it for resubmission.
+    if review["ready"]:
+        generation_id = str(uuid.uuid4())
+        header = json.loads(quote["header"])
+        header["revisionQuoteGenerated"] = {**expected, "id": generation_id}
+        db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+        result["generationId"] = review["generationId"] = generation_id
+    if edits:
+        result["document"] = doc
+    return result
 
 
 def previous_review_quote_sheet(db, qid):
@@ -2647,7 +2666,7 @@ def apply_output_discounts(pricing, lines, changes):
     pricing["seriesDiscountFactors"] = series_rates
 
 
-def save_quote_output(db, qid, data):
+def save_quote_output(db, qid, data, *, revision_sheet=False):
     quote = record(db, qid)
     header = json.loads(quote["header"])
     version_id = data.get("versionId")
@@ -2745,6 +2764,17 @@ def save_quote_output(db, qid, data):
         audits = revision_with_audit(db, doc).get("priceAudit", {})
         for edit in edits:
             line = lines[edit["key"]]
+            if revision_sheet:
+                need(set(edit) <= {"key", "revision", "unitPriceCents", "note"} and
+                     ("unitPriceCents" in edit or "note" in edit), "请仅调整报价单价格和备注。")
+                fields = {**line["fields"], "reviewUnitPriceCents": edit.get("unitPriceCents", line["unitPriceCents"])}
+                if "note" in edit:
+                    fields.update(quoteRemark=edit["note"], quoteRemarkManual=True)
+                # A commercial edit must not detach a technical receipt from the selected drawing.
+                step = 0 if line.get("engineering") and line["engineering"]["state"] != "superseded" else 1
+                db.execute("UPDATE lines SET fields=?,revision=revision+?,updated=? WHERE quote_id=? AND id=?",
+                           (encoded(fields), step, now(), qid, line["key"]))
+                continue
             need(set(edit) == {"key", "revision", "unitPriceCents", "discountFactor"}, "请仅调整产品折扣和运费。")
             rate = edit["discountFactor"]
             base = line.get("unitPriceCents")
@@ -5087,6 +5117,10 @@ class Handler(BaseHTTPRequestHandler):
                             result = resubmit_quote_review(db, uid(rest[0]), data)
                         elif len(rest) == 2 and rest[1] == "revision-quote-sheet" and self.command == "POST":
                             result = generate_revision_quote_sheet(db, uid(rest[0]), data)
+                            if "document" in result and self.principal and self.role == "sales":
+                                sales_response(result["document"])
+                            if not data.get("edits") and not result.get("generationId"):
+                                log_state = None
                         elif deletion and self.command == "POST":
                             result = delete_draft(db, uid(rest[0]), data)
                         elif len(rest) == 2 and rest[1] == "clear-draft" and self.command == "POST":
