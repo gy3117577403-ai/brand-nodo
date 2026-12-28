@@ -1468,6 +1468,10 @@ def resubmit_quote_review(db, qid, data):
          == {line["key"]: line["revision"] for line in doc["lines"]},
          "报价已更新，请刷新并核对修改。", 409)
     if review["status"] == "approval":
+        if "orderNature" in data:
+            saved = doc.get("draftQuoteOutput", {}).get("orderNature")
+            need(data["orderNature"] in ("INTERNAL", "EXTERNAL"), "请选择内部或外部。")
+            need(data["orderNature"] == saved, "报价已提交审核，订单性质与本次提交不一致，请刷新。", 409)
         return doc
     need(not doc["hasOfficialVersion"],
          "报价已有正式版本，请刷新。", 409)

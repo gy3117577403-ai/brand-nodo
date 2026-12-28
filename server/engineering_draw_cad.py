@@ -43,7 +43,7 @@ class OrientationImports(MetaPathFinder):
     """CADGen reloads source modules between subjobs in the same process."""
 
     def __init__(self, source, adapters):
-        self.source = source
+        self.source = Path(source).resolve()  # Match the resolved module origin even through a junction.
         self.adapters = adapters
 
     def find_spec(self, fullname, path=None, target=None):

@@ -39,7 +39,9 @@ class FreightWeights(unittest.TestCase):
             pick = dict(id=BOX, revision=wb.price_library.find(db, COMPANY, BOX)["revision"], perUnit=1)
             selected = {"accessory": [pick]}
             wb.register(db, *fixture())
-            for key, fields in [(CABINET, sample()), (OPTIONAL, sample(quantity="2", catalogParts=selected))]:
+            ring = dict(id=RING, revision=wb.price_library.find(db, COMPANY, RING)["revision"], perUnit=4)
+            cabinet = sample(catalogParts={"auxiliary": [ring]})
+            for key, fields in [(CABINET, cabinet), (OPTIONAL, sample(quantity="2", catalogParts=selected))]:
                 wb.save_line(db, QUOTE, key, dict(fields=fields, revision=0, status="confirmed"))
             loose = dict(kind="accessory", model="A4 · 碳钢", catalogParts=selected)
             wb.append_product(db, QUOTE, dict(key=LOOSE, quantity="3", unit="件", name="单发资料盒",
@@ -74,6 +76,8 @@ class FreightWeights(unittest.TestCase):
         self.assertEqual(base["rate"], 1)
         self.assertEqual(sorted(row["quantity"] for row in base["rows"]), [1, 1, 1, 4, 4, 4])
         self.assertTrue(all(row["status"] == "pending" and row["weight"] is None for row in base["rows"]))
+        standard = self.read(OPTIONAL)["freight"]["rows"]
+        self.assertNotIn(RING, {row["id"] for row in standard})
         for mode, size in [("none", 3), ("MS813", 4)]:
             rows = self.read(fields=sample(doorLock=mode))["freight"]["rows"]
             self.assertEqual(len(rows), size)

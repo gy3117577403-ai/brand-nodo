@@ -28,6 +28,19 @@ class MeasurementTests(unittest.TestCase):
             (self.src / (name + ".py")).touch()
         self.restart()
 
+    def test_linked_engine_tracks_top_panel_at_the_resolved_location(self):
+        engine = self.src.parent
+        real = self.root / "runtime/ae-cabinet"
+        panel = real.parent / "top-panel/core.py"
+        panel.parent.mkdir(parents=True)
+        real.mkdir()
+        panel.write_text("first")
+        resolve = Path.resolve
+        with patch.object(Path, "resolve", lambda p: real if p == engine else resolve(p)):
+            before = cache._stamp(self.root, "solid")
+            panel.write_text("second")
+            self.assertNotEqual(before, cache._stamp(self.root, "solid"))
+
     def restart(self):
         self.dev = material.Developments()
         self.addCleanup(self.dev.pool.shutdown)

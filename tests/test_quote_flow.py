@@ -379,6 +379,12 @@ class QuoteFlowTest(unittest.TestCase):
                 **source, "generationId": generated["generationId"], "orderNature": "EXTERNAL",
             })
             self.assertEqual(revised["draftQuoteOutput"]["orderNature"], "EXTERNAL")
+            retry = {**source, "generationId": generated["generationId"]}
+            for nature, status in (("OTHER", 422), ("INTERNAL", 409)):
+                self.assert_problem(status, wb.resubmit_quote_review, self.db, doc["id"],
+                                    {**retry, "orderNature": nature})
+            same = wb.resubmit_quote_review(self.db, doc["id"], {**retry, "orderNature": "EXTERNAL"})
+            self.assertEqual(same["draftQuoteOutput"]["orderNature"], "EXTERNAL")
             self.assertEqual(wb.previous_review_quote_sheet(self.db, doc["id"]), previous)
         self.assertEqual(revised["review"]["status"], "approval")
         self.assertIn({"id": doc["id"], "round": 2, "status": "approval"}, wb.own_quote_review_states(self.db))

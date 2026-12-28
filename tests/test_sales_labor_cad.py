@@ -69,6 +69,25 @@ class LaborGeometryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "开孔"):
             cad.get(spec, None, None, mesh=mesh)
 
+    def test_adapter_matches_resolved_module_in_linked_engine(self):
+        from importlib.machinery import ModuleSpec
+        from engineering_draw_cad import OrientationImports, OrientedLoader
+
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "linked" / "src"
+            real = Path(folder).resolve() / "engine" / "src"
+            spec = ModuleSpec("features", None, origin=str(real / "features.py"))
+            with patch.object(Path, "resolve", return_value=real):
+                finder = OrientationImports(source, {"features": lambda module: None})
+            self.assertIsInstance(finder.orient_spec("features", spec).loader, OrientedLoader)
+
+    def test_missing_top_panel_reports_resource_instead_of_user_dimensions(self):
+        with tempfile.TemporaryDirectory() as root, patch("cad_runtime.problem", return_value=None), \
+                patch("sales_material_flat._run_engine") as run:
+            with self.assertRaisesRegex(ValueError, "顶板模型缺失"):
+                cad._run(root, "{}")
+            run.assert_not_called()
+
     def test_single_flight_failure_retry_and_machining_key(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(cad, "_jobs", OrderedDict()), \
                 patch.object(cad, "_pool") as pool:
@@ -105,9 +124,11 @@ class LaborGeometryTests(unittest.TestCase):
                                  mount_stud_rule.register_lock_brace):
                     register(db, wb.COMPANY, "test", wb.now())
                 match_part(db, wb.COMPANY, key="auxiliary-rate-6", scope="AE-101:left")
+                eye = "auxiliary-rate-6"
                 fields = sample()
                 sales_mount.apply(fields)
-                sheet = sales_assembly.Assembly(db, wb.COMPANY, fields).check([])
+                assembly = sales_assembly.Assembly(db, wb.COMPANY, fields)
+                sheet = assembly.check([dict(assembly.options[eye], perUnit=4)])
                 dims, _ = sales_assembly.dimensions(fields)
                 spec = dict(dims, cabinetMaterial="stainless", mountMaterial="galvanized",
                             doorHinge="left", sheetStock=fields["sheetStock"])

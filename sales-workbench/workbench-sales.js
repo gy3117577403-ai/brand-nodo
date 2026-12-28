@@ -319,7 +319,8 @@ function exampleRequestId(code) {
 // Preview-only cleanup of old browser drafts. Leave the underlying records accessible
 // in the quote list, and never suppress a synced, assigned or ambiguous set of tasks.
 function previewDraftTodos(tasks, ownerId, archive) {
-  if (!archive || !Number.isSafeInteger(archive.count) || archive.count < 1) return tasks;
+  if (!ownerId || !archive || typeof archive.customer !== "string" || !archive.customer.trim() ||
+      !Number.isSafeInteger(archive.count) || archive.count < 1) return tasks;
   const from = Date.parse(archive.from), until = Date.parse(archive.until);
   const matches = new Set(tasks.filter(task => {
     const entry = task.intake;

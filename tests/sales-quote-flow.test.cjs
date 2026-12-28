@@ -68,6 +68,10 @@ test("预览待办清理仅匹配指定账号、客户、时间和数量，保�
   const tasks = [task, {...task}, ...keep];
   assert.deepEqual(previewDraftTodos(tasks, "me", archive), keep);
   assert.equal(previewDraftTodos(tasks, "me"), tasks);
+  for (const [ownerId, customer] of [[undefined, "A"], ["me", ""]]) {
+    const incomplete = [{...task, intake:{...task.intake, ownerId, customer}}];
+    assert.equal(previewDraftTodos(incomplete, ownerId, {...archive, customer, count:1}), incomplete);
+  }
   assert.equal(previewDraftTodos(tasks, "me", {...archive,count:1}), tasks);
 });
 

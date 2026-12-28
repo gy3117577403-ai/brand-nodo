@@ -61,7 +61,8 @@ def _content(path, modified, changed, size):
 def _stamp(root, kind):
     if not root:
         return ""
-    engine = Path(root) / ".nodo-draw/engineering/ae-cabinet"
+    # geometry.py loads the sibling top-panel from the resolved engine, including linked installs.
+    engine = (Path(root) / ".nodo-draw/engineering/ae-cabinet").resolve()
     # The installed CAD engine can change without restarting the workbench.
     # Unchanged sources and DXF templates require only metadata checks.
     files = []

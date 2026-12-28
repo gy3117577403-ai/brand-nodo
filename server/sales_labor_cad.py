@@ -84,6 +84,9 @@ def _run(root, data):
 
     if issue := cad_runtime.problem():
         raise ValueError(issue)
+    engine = (Path(root) / ".nodo-draw/engineering/ae-cabinet").resolve()
+    if not (engine.parent / "top-panel/core.py").is_file():
+        raise ValueError("AE 顶板模型缺失，无法核算净重。请联系管理员补齐 CAD 资源后重试。")
     command = [*cad_runtime.command(), "-I", "-B", "-X", "utf8", str(Path(__file__).resolve()), str(root)]
     try:
         result = json.loads(_run_engine(command, data))

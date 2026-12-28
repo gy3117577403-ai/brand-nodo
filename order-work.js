@@ -583,16 +583,19 @@
 
   function reviewForm(order, key) {
     const w = order.work;
+    const handoff = w.productionOrder?.status === "未下单"
+      ? "审核通过后，订单负责人需在「生产与交付」中点击「确认技术交接」，填写资金条件和依据后，订单才会进入技术主管待办。"
+      : "审核通过后，订单将按当前流程转交技术主管。";
     if (key === "submit") {
       openForm(order, "submit",
-        '<p class="ow-wide">此订单将进入销售主管的「待审批」。审核通过后自动进入技术主管待办。</p>' +
+        '<p class="ow-wide">此订单将进入销售主管的「待审批」。' + handoff + '</p>' +
         note("交接说明（选填）", "note", "", false),
         { title: labels.submit, submit: "确认提交" });
       return;
     }
     if (key === "review") {
       openForm(order, "approve",
-        '<p class="ow-wide">审核通过后，订单自动进入技术主管待办。</p>' +
+        '<p class="ow-wide">' + handoff + '</p>' +
         select("line", "关联明细", lineOptions(order), "整张订单") +
         note("审批意见（退回时必填）", "note", "", false),
         { title: labels.review, submit: "审批通过", extra: btn("reject") });

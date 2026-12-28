@@ -142,7 +142,9 @@ class SalesEstimateCacheTests(unittest.TestCase):
             self.price("auxiliary-rate-8", 25)
             with patch.object(sales_material, "_plate", side_effect=AssertionError("plates repriced")):
                 lock = self.material()
-            self.assertEqual(lock["supplies"]["subtotal"], 78.6)
+            # Lifting rings are optional purchases, not part of the standard supply subtotal.
+            self.assertNotIn("30315000020", {r["code"] for r in lock["supplies"]["rows"]})
+            self.assertEqual(lock["supplies"]["subtotal"], 56.6)
             self.assertEqual(lock["plates"], first["plates"])
             self.price("sheet-3", 25)
             stamps = self.stamps()[KEYS[0]]
