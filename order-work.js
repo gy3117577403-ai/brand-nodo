@@ -21,7 +21,7 @@
     edit:"编辑订单", submit:"提交审核", review:"审批订单", approve:"审批通过",
     reject:"退回修改", change:"申请变更", decide:"审批变更", acceptChange:"同意变更", denyChange:"退回变更",
     assign:"调整经办人", issue:"下发整改单", supplement:"补充资料",
-    acceptTechnical:"接收技术任务", assignTechnical:"分配技术任务",
+    acceptTechnical:"接收技术任务", assignTechnical:"分配技术任务", question:"标记疑问",
     take:"接收任务", return:"退回补资料", finish:"完成技术处理", verify:"验收整改", rework:"退回整改",
     comment:"添加评论", upload:"上传附件", records:"查看办理记录", files:"动态与附件",
     mark:"标为已读", details:"查看任务"
@@ -114,6 +114,7 @@
       ({complaint:"已登记客诉",caseStep:"客诉处理记录已保存",comment:"评论已发送",upload:"附件已保存",invoice:"已完成开票登记。",invoiceBatch:"已完成开票登记。",
         rescheduleDue:action === "rescheduleDue" ? "已更新 "+data.orders.length+" 张订单的交货日期。" : "",submit:"已提交销售主管审核。",handoff:"已交给技术岗",issue:"整改单已下发到工厂",
         reject:"已退回修改",approve:"评审通过",change:"已提交变更申请",finish:"处理结果已提交",
+        acceptTechnical:"任务已接收，可继续分配",assignTechnical:"已分配给技术人员",question:"已将疑问提交给销售",
         verify:"整改已验收",rework:"已退回整改",take:"任务已接收",return:"已退回补资料",mark:"已标为已读"})[action] || "订单已更新");
   }
 
@@ -221,6 +222,7 @@
     if (!formState) { dialog.close(); return true; }
     if (!force && (pending || formState.dirty && !confirm("放弃本次未保存的内容？"))) return false;
     const {form, trigger} = formState;
+    formState.viewer?.destroy();
     formState = null;
     if (dialog.open) dialog.close();
     form.remove();
@@ -251,6 +253,7 @@
       body.prepend(form);
       body.scrollTop = 0;
     } else {
+      dialog.classList.toggle("ow-technical",Boolean(form.querySelector("[data-tech-body]")));
       dialog.classList.toggle("ow-compact",["assign","comment","upload","change","submit"].includes(action));
       dialog.replaceChildren(form);
       if (!dialog.open) dialog.showModal();
@@ -312,6 +315,10 @@
       if (orderChoices) delete values.complaintOrder;
       await save(target, alternative || action, values, nonce);
       closeForm(true);
+      if (action === "acceptTechnical") {
+        const next = api?.handoff?.(ref);
+        if (next?.task.state === "awaitingAssignment") processTask(next,"details",ref);
+      }
     } catch (e) {
       if (action === "verifyComplaint" && (e.status === 404 || e.status === 409)) {
         await refreshVerifications();
@@ -639,8 +646,12 @@
       <span>${esc(lineName(l,i))}　${esc(l.drawingVersion)}</span></label>`).join("")}
       </fieldset>`;
   }
-  function pickFiles(order) {
-    const files = (order.work.files || []).filter(f=>f.current && ["技术资料","整改资料"].includes(f.category));
+  function pickFiles(order,task) {
+    const handoff=task?.type==="handoff";
+    const files = (order.work.files || []).filter(f=>f.current && (handoff ?
+      f.category==="技术资料" && !task.files.includes(f.id) && (!f.task || f.task===task.id) :
+      ["技术资料","整改资料"].includes(f.category)));
+    if (handoff && !files.length) return '<small class="ow-wide">如需补图，请先在「动态与附件」上传技术资料。</small>';
     return `<fieldset class="ow-wide ow-checks"><legend>随任务发送的附件</legend>
       ${files.map(f=>`<label><input name="files" type="checkbox" value="${esc(f.id)}">
       <span>${esc(f.name)} · V${f.version}</span></label>`).join("") ||
@@ -658,6 +669,201 @@
       {submit:"下发工厂",fields:complaint?{complaintId:complaint.id}:{}});
   }
 
+  function technicalTaskLines(order, task) {
+    // A task can contain just a few nonconsecutive indices of the original order.
+    const included = new Set(task.lines || []);
+    return (order.lines || []).map((line,i) => ({...line,index:line.index ?? i}))
+      .filter(line => included.has(line.index));
+  }
+
+  function technicalFacts(rows) {
+    const facts = rows.filter(([,value]) => value != null && String(value).trim());
+    return facts.length ? `<dl class="ow-tech-facts">${facts.map(([name,value]) =>
+      `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>` : "";
+  }
+
+  function technicalParts(parts, quantity) {
+    if (!parts?.length) return "";
+    // Show the frozen rows, including kits and per-cabinet quantities, exactly once.
+    const children = new Map(), seen = new Set();
+    for (const row of parts) {
+      if (!row.parent) continue;
+      const candidates = parts.filter(item => item !== row && item.name === row.parent);
+      const parent = candidates.find(item => item.location === row.location) ??
+        (candidates.length === 1 ? candidates[0] : undefined);
+      if (!parent) continue;
+      if (!children.has(parent)) children.set(parent,[]);
+      children.get(parent).push(row);
+    }
+    const nested = new Set([...children.values()].flat());
+    const render = (row, parent) => {
+      if (seen.has(row)) return "";
+      seen.add(row);
+      const branch = (children.get(row) || []).map(child => render(child,row)).join("");
+      const prefix = [parent && row.kind === "optional" && parent.kind !== row.kind ? "选配" : "",
+        row.location && row.location !== parent?.location ? row.location : ""].filter(Boolean).join(" · ");
+      return `<li><div>${prefix ? `<small>${esc(prefix)}</small>` : ""}<span>${esc(row.name)}</span>
+        <span>${esc(row.quantity ?? "—")} ${esc(row.unit)}</span></div>${branch ? `<ul>${branch}</ul>` : ""}</li>`;
+    };
+    const group = (title,items) => {
+      const rows = items.map(item => render(item)).join("");
+      return rows ? `<section class="ow-tech-parts"><h4>${title}${Number(quantity)>1 ? "<small>每台</small>" : ""}</h4>
+        <ul>${rows}</ul></section>` : "";
+    };
+    const roots = parts.filter(row => !nested.has(row));
+    return group("标配", roots.filter(row => row.kind === "standard")) +
+      group("选配", roots.filter(row => row.kind === "optional")) +
+      group("联动件", parts.filter(row => !seen.has(row)));
+  }
+
+  function technicalConfiguration(line) {
+    const c = line.config || {};
+    const names = { AE_SINGLE:"AE-101", AE_DOUBLE:"AE-202", SINGLE:"单门", DOUBLE:"双开门", PANEL:"后背板",
+      LEFT_SINGLE:"左单门", RIGHT_SINGLE:"右单门", left:"左侧", right:"右侧", stock:"标准锁",
+      "MS813-pair":"MS813 双锁", none:"不装锁", stainless:"不锈钢板", galvanized:"镀锌板", cold_rolled:"冷轧板" };
+    const label = value => Object.hasOwn(names,value) ? names[value] : value;
+    const mm = value => value != null && String(value).trim() ? String(value).trim().replace(/\s*mm$/i,"") + " mm" : "";
+    const size = [c.width,c.height,c.depth];
+    const complete = size.every(value => value != null && String(value).trim());
+    const dimensions = complete
+      ? [["宽 × 高 × 深",size.join(" × ")+" mm"]] : [["宽",mm(c.width)],["高",mm(c.height)],["深",mm(c.depth)]];
+    const structure = label(c.structure);
+    const facts = technicalFacts([
+      ["产品系列",c.series],["型号",label(c.model)],["规格",complete ? "" : line.specification], ...dimensions,
+      ["结构",structure !== label(c.frontDoor) && structure !== label(c.rearDoor) ? structure : ""],
+      ["底座高度",mm(c.baseHeight)],["柜体材质",label(c.cabinetMaterial || c.material || line.material)],
+      ["箱体料厚",mm(c.thickness)],["安装板材质",label(c.mountMaterial)],["前门",label(c.frontDoor)],
+      ["铰链方向",label(c.doorHinge)],["后门",label(c.rearDoor)],["外门锁",label(c.doorLock)],
+      ["表面处理",c.finish],["色号",c.color || line.color]
+    ]);
+    return facts + technicalParts(line.parts,line.quantity) || '<p class="ow-tech-empty">未记录选型配置</p>';
+  }
+
+  function technicalRequirements(order, task, line) {
+    const seen = new Set();
+    const notes = [["产品要求",line.config?.requirements],["技术要求",task.requirements],["技术备注",order.technicalNotes],
+      ["办理说明",task.instructions],["分配说明",task.assignmentNote],
+      ["退回原因",task.returnLine == null || task.returnLine === line.index ? task.reason : ""],["补充说明",task.supplement]]
+      .filter(([,value]) => value && !seen.has(value) && seen.add(value));
+    const questions = (task.questions || []).filter(item => item.line == null || item.line === line.index);
+    const content = notes.map(([title,value]) => `<section><h4>${title}</h4><p>${esc(value)}</p></section>`).join("");
+    const doubts = questions.map(item => `<article class="ow-event"><small>${esc(item.by)} · ${esc(date(item.at))}</small>
+      <p>${esc(item.note)}</p></article>`).join("");
+    const changes=(order.technicalChanges || []).filter(row=>row.line==null || row.line===line.index)
+      .map(row=>`<article class="ow-event"><b>${esc(row.label)} · ${row.pending?"待业务系统执行":"已生效"}</b>
+        <p>${esc(row.before ?? "未填写")} → ${esc(row.after)}</p><small>${esc(date(row.at))}</small></article>`).join("");
+    return (changes ? `<section><h4>订单变更</h4>${changes}</section>` : "") + content + (doubts ? `<section><h4>技术疑问</h4>${doubts}</section>` : "") ||
+      '<p class="ow-tech-empty">暂无技术要求</p>';
+  }
+
+  function technicalOrderInfo(order, task, line) {
+    const events = (order.work.events || []).filter(event => event.task === task.id);
+    const info = technicalFacts([["订单名称",order.name],["来源报价",[order.quoteCode,order.quoteVersion].filter(Boolean).join(" · ")],
+      ["订单交期",task.commitmentDue && task.commitmentDue !== order.due ? order.due : ""],
+      ["产品名称",line.name],["图号",line.config?.drawingNo],["图纸版本",line.drawingVersion],
+      ["产品配置备注",line.config?.requirements],
+      ["任务编号",task.id],["发起人",task.issuerName],["当前处理人",task.personName],
+      ["发起时间",task.created && date(task.created)],["处理结果",task.result],["验收意见",task.acceptance]]);
+    return info + `<section><h4>任务记录</h4>${events.map(event =>
+      `<article class="ow-event"><b>${esc(event.title)}</b><small>${esc(event.name)} · ${esc(date(event.at))}</small>
+        ${event.note ? `<p>${esc(event.note)}</p>` : ""}</article>`).join("") || "<small>暂无办理记录</small>"}</section>`;
+  }
+
+  function technicalTaskBody(order, task) {
+    const lines = technicalTaskLines(order,task);
+    const originals = new Set(lines.map(line => line.fileId).filter(Boolean));
+    const files = (order.work.files || []).filter(file => task.files?.includes(file.id) && !originals.has(file.id));
+    const summary = [["订单号",order.id],["客户",order.customer],["销售",order.salesperson],
+      [task.commitmentDue ? "产品交期" : "订单交期",task.commitmentDue || order.due],
+      ["图纸截止",task.drawingDeadline ? drawingDate(task.drawingDeadline) : "未分配"],["状态",task.stateLabel]];
+    const tabs = [["config","选型配置"],["notes",order.technicalChanges?.length ? "技术要求 · 有变更" : "技术要求"],["order","订单信息"]];
+    return `<div class="ow-wide ow-tech-body" data-tech-body>
+      <dl class="ow-tech-summary">${summary.map(([key,value]) =>
+        `<div><dt>${key}</dt><dd>${esc(value || "—")}</dd></div>`).join("")}</dl>
+      <div class="ow-tech-workspace">
+        <aside class="ow-tech-rail" aria-label="任务产品">
+          <h3>产品<small>${lines.length} 项</small></h3>
+          <div class="ow-tech-list">${lines.map(line => {
+            const issue = task.questions?.some(item => item.line === line.index);
+            return `<button type="button" data-tech-line="${esc(line.index)}" aria-pressed="false">
+              <strong>${esc(line.name || line.specification || "产品")}</strong>
+              <span>第 ${Number(line.index)+1} 项 · ${esc(line.quantity ?? "—")} ${esc(line.unit)}
+                ${!line.fileId ? "<em>缺图</em>" : ""}${issue ? "<em>有疑问</em>" : ""}</span></button>`;
+          }).join("") || "<small>暂无产品</small>"}</div>
+          ${files.length ? `<h3>补充附件<small>${files.length} 项</small></h3>
+            <div class="ow-tech-list">${files.map(file => `<button type="button" data-tech-file="${esc(file.id)}"
+              aria-pressed="false">${esc(file.name)}</button>`).join("")}</div>` : ""}
+        </aside>
+        <div data-tech-viewer></div>
+        <section class="ow-tech-detail" aria-label="产品详情">
+          <div role="tablist" aria-label="任务详情">${tabs.map(([key,name],i) =>
+            `<button type="button" role="tab" id="ow-tech-tab-${key}" aria-controls="ow-tech-section"
+              data-tech-tab="${key}" tabindex="${i ? -1 : 0}" aria-selected="${!i}">${name}</button>`).join("")}</div>
+          <div id="ow-tech-section" role="tabpanel" tabindex="0"></div>
+        </section>
+      </div>
+    </div>`;
+  }
+
+  function wireTechnicalTask(body, order, task) {
+    const preview = initTechnicalViewer(body.querySelector("[data-tech-viewer]"),order,task);
+    const lines = technicalTaskLines(order,task);
+    const products = [...body.querySelectorAll("[data-tech-line]")];
+    const files = [...body.querySelectorAll("[data-tech-file]")];
+    const tabs = [...body.querySelectorAll("[data-tech-tab]")];
+    const panel = body.querySelector('[role="tabpanel"]');
+    let current, activeTab = tabs[0], shown;
+    function render() {
+      for (const tab of tabs) {
+        tab.setAttribute("aria-selected",String(tab === activeTab));
+        tab.tabIndex = tab === activeTab ? 0 : -1;
+      }
+      panel.setAttribute("aria-labelledby",activeTab.id);
+      panel.innerHTML = !current ? "" : activeTab.dataset.techTab === "notes" ? technicalRequirements(order,task,current)
+        : activeTab.dataset.techTab === "order" ? technicalOrderInfo(order,task,current) : technicalConfiguration(current);
+      panel.scrollTop = 0;
+    }
+    function display(id, lineChanged = false) {
+      if (shown === id && !lineChanged) return;
+      shown = id;
+      for (const button of files) button.setAttribute("aria-pressed",String(button.dataset.techFile === id));
+      preview.show(id);
+    }
+    function selectLine(line) {
+      const changed = current !== line;
+      if (changed) {
+        current = line;
+        body.dataset.activeLine = String(line.index);
+        for (const button of products) button.setAttribute("aria-pressed",String(button.dataset.techLine === body.dataset.activeLine));
+        render();
+        body.dispatchEvent(new CustomEvent("technical-line-change",{bubbles:true,detail:{line:line.index}}));
+      }
+      display(line.fileId || "",changed);
+    }
+    function navigation(buttons, selectItem, vertical) {
+      buttons.forEach((button,index) => {
+        button.onclick = () => selectItem(button,index);
+        button.onkeydown = event => {
+          const last = buttons.length-1;
+          const next = event.key === "Home" ? 0 : event.key === "End" ? last
+            : event.key === "ArrowRight" || vertical && event.key === "ArrowDown" ? index === last ? 0 : index+1
+            : event.key === "ArrowLeft" || vertical && event.key === "ArrowUp" ? index === 0 ? last : index-1
+            : -1;
+          if (next < 0 || event.altKey || event.ctrlKey || event.metaKey || buttons[next].disabled) return;
+          event.preventDefault();
+          buttons[next].focus();
+          buttons[next].click();
+        };
+      });
+    }
+    navigation(products,(_,index) => selectLine(lines[index]),true);
+    navigation(files,button => display(button.dataset.techFile),true);
+    navigation(tabs,tab => { if (activeTab !== tab) { activeTab = tab; render(); } },false);
+    if (lines.length) selectLine(lines[0]);
+    else { render(); display(""); }
+    return preview;
+  }
+
   function taskBody(order, task) {
     const files = (order.work.files || []).filter(f=>task.files.includes(f.id));
     const lines = (order.lines || []).map((line,i) => task.lines.includes(line.index ?? i) ?
@@ -666,7 +872,10 @@
       <div class="ow-box ow-stack"><b>${esc(task.title)} · ${esc(task.stateLabel)}</b>
       <small>${esc(task.id)}　${esc(task.issuerName)} 发起　${esc(task.source || "")}</small>
       <p>${esc(order.customer)}　${task.commitmentDue ? "该产品最近承诺交期 " + esc(task.commitmentDue) : "交货日期 " + esc(order.due || "未记录")}</p>
-      <p>${portrait(task.person || task.supervisor,task.personName)}${esc(task.personName)}　${task.type==="handoff"?"画图截止时间":"办理期限"} ${esc(drawingDate(task.drawingDeadline || task.deadline))}</p>${lines}</div>
+      <p>${portrait(task.person || task.supervisor,task.personName)}${esc(task.personName)}　${task.type==="handoff"?"画图截止时间":"办理期限"} ${esc(task.type==="handoff" && !task.drawingDeadline ? "未分配" : drawingDate(task.drawingDeadline || task.deadline))}</p>${lines}</div>
+      ${(task.questions || []).map(q=>`<div class="ow-tech-question"><b>${esc(order.lines?.[q.line]?.name)} · 技术疑问</b>
+        <p>${esc(q.note)}</p><small>${esc(q.by)} · ${esc(date(q.at))}</small></div>`).join("")}
+      ${task.returnLine != null && task.state==="returned" ? `<p><small>需补资料的产品</small>　${esc(order.lines?.[task.returnLine]?.name)}</p>` : ""}
       ${[["技术要求",task.requirements],["办理说明",task.instructions],["退回原因",task.reason],["补充说明",task.supplement],
          ["分配说明",task.assignmentNote],["处理结果",task.result],["验收意见",task.acceptance]].filter(([,value])=>value)
         .map(([title,value])=>`<p><small>${title}</small>　${esc(value)}</p>`).join("")}
@@ -685,23 +894,120 @@
       ${task.state === "verify" && (task.issuer===w.actor || w.reviewer) && w.actions.includes("verify")
         ? btn("verify",undefined,true,task.id) : ""}</div>`).join("")}</section>`;
   }
+  function technicalPrompt(action, order, task, body) {
+    const index = Number(body.dataset.activeLine);
+    const line = order.lines.find(l=>l.index===index);
+    const feedback = action==="question" || action==="return";
+    if (pending || (feedback && !line)) return;
+    const assigning = action==="assignTechnical", reviewing=action==="approveDrawings";
+    const noteLabel = {return:"退回原因",question:"需要销售确认的内容",finish:"办理结果",approveDrawings:"审核意见或退回原因"};
+    const submit = {return:"退回补资料",question:"提交疑问",finish:"完成处理",assignTechnical:"确认分配",approveDrawings:"审核通过"};
+    const content = assigning ? select("person","技术人员",order.work.designers || [],"选择技术人员",true)+
+      field("drawingDeadline","画图截止时间",task.drawingDeadline || "","datetime-local",
+        task.commitmentDue ? 'required max="'+esc(task.commitmentDue)+'T23:59"' : "required")+
+      note("分配说明","note","",false) :
+      (reviewing?'<label><input type="checkbox" name="customerConfirmed" value="yes"> 客户已确认图纸与 BOM</label>':"")+
+      note(noteLabel[action],"note","",!reviewing);
+    const modal = document.createElement("dialog");
+    modal.className="ow-dialog ow-feedback arc-workbench-theme";
+    modal.setAttribute("aria-labelledby","ow-decision-title");
+    modal.innerHTML='<form class="ow-form"><header><div><h2 id="ow-decision-title">'+esc(reviewing?"审核图纸":labels[action])+
+      '</h2><small>'+esc(order.id+" · "+(feedback?line.name:order.customer))+'</small></div></header>'+
+      '<section class="ow-fields">'+content+'</section><div role="alert" class="ow-error" hidden></div>'+
+      '<footer><small class="ow-unsaved" role="status"></small><button type="button" class="ow-btn">取消</button>'+
+      (reviewing?'<button type="submit" value="returnDrawings" class="ow-btn">退回修改</button>':"")+
+      '<button type="submit" class="ow-btn ow-primary">'+submit[action]+'</button></footer></form>';
+    const form=modal.querySelector("form"), error=form.querySelector(".ow-error");
+    const original=formState, nonce=crypto.randomUUID();
+    let dirty=false;
+    function cancel() {
+      if (pending || (dirty && !confirm("放弃本次未保存的内容？"))) return;
+      modal.close();
+    }
+    form.oninput=()=>{dirty=true;original.dirty=true;};
+    form.querySelector('button[type=button]').onclick=cancel;
+    modal.oncancel=e=>{e.preventDefault();cancel();};
+    modal.onclose=()=>{original.dirty=false;modal.remove();};
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if (pending || formState!==original) return;
+      const cmd=event.submitter?.value || action;
+      const values=Object.fromEntries(new FormData(form));
+      if (feedback) values.line=index;
+      if (cmd==="returnDrawings" && !values.note.trim()) {
+        error.textContent="请填写图纸退回原因。";error.hidden=false;return;
+      }
+      pending=true;error.hidden=true;
+      for (const el of form.elements) el.disabled=true;
+      const started=performance.now();
+      const showTime=()=>{form.querySelector(".ow-unsaved").textContent="正在提交 · "+((performance.now()-started)/1000).toFixed(1)+" 秒";};
+      showTime();
+      const timer=setInterval(showTime,200);
+      try {
+        await save(order,cmd,{...values,ref:task.id},nonce);
+        modal.close();
+        const latest=api?.handoff?.(task.id);
+        if (cmd==="question" && latest && latest.task.state===task.state &&
+            JSON.stringify(order.lines)===JSON.stringify(latest.lines) &&
+            JSON.stringify(order.work.files)===JSON.stringify(latest.work.files)) {
+          Object.assign(order,latest,{task:Object.assign(task,latest.task)});
+          original.dirty=false;
+          original.nonce=crypto.randomUUID();
+          body.querySelector('[data-tech-tab="notes"]').click();
+          const panel=body.querySelector('[role="tabpanel"]');
+          panel.innerHTML=technicalRequirements(order,task,line);
+          const flags=body.querySelector('[data-tech-line="'+index+'"] span');
+          if (flags && !flags.textContent.includes("有疑问")) flags.insertAdjacentHTML("beforeend","<em>有疑问</em>");
+        } else closeForm(true);
+      } catch (err) {
+        error.textContent=err.message || "提交失败，请重试。";error.hidden=false;
+      } finally {
+        clearInterval(timer);pending=false;
+        form.querySelector(".ow-unsaved").textContent="";
+        for (const el of form.elements) el.disabled=false;
+      }
+    };
+    document.body.append(modal);modal.showModal();
+    form.querySelector("select,textarea")?.focus();
+  }
+
+  function openTechnicalHandoff(order, task, reviewing=false) {
+    const state=task.state;
+    const receiving=!reviewing && (state==="awaitingSupervisor" || state==="waiting");
+    const dispatch=state==="awaitingAssignment";
+    const action=state==="awaitingSupervisor"?"acceptTechnical":"take";
+    const ask=!reviewing && (receiving || dispatch || state==="active");
+    const command=(key,name,primary=false)=>'<button type="button" class="ow-btn'+(primary?" ow-primary":"")+
+      '" data-decision="'+key+'">'+name+'</button>';
+    const tools=[];
+    if (task.person===account?.id && !reviewing) tools.push(discuss("handoff",order.id,task.id));
+    if (ask) tools.push(command("question","标记疑问"));
+    if (ask && state!=="waiting") tools.push(command("return","退回补资料"));
+    if (reviewing) tools.push(command("approveDrawings","审核图纸",true));
+    else if (dispatch) tools.push(order.work.designers?.length ? command("assignTechnical","继续分配",true):
+      '<small>暂无可分配的技术人员</small>');
+    else if (state==="active") tools.push(btn("engUpload","上传技术资料"),command("finish","完成技术处理",true));
+    const title = reviewing?"审核图纸":receiving?labels[action]:dispatch?labels.assignTechnical:"订单技术交接";
+    const form=openForm(order,receiving?action:"details",technicalTaskBody(order,task),{
+      title,ref:task.id,submit:"确认接收",readOnly:!receiving,extra:tools.join("")
+    });
+    if (!form) return;
+    const body=form.querySelector("[data-tech-body]");
+    formState.viewer=wireTechnicalTask(body,order,task);
+    form.querySelector("[data-ow=engUpload]")?.addEventListener("click",()=>uploadForm(order,task.id));
+    for (const command of form.querySelectorAll("[data-decision]"))
+      command.onclick=()=>technicalPrompt(command.dataset.decision,order,task,body);
+    form.querySelector("[data-tech-line]")?.focus({preventScroll:true});
+  }
+
   function processTask(order, key, ref) {
     const task = order.task || order.work.tasks.find(t=> t.id===ref || !ref &&
       (key==="supplement" ? t.state==="returned" : t.state==="verify" && (order.work.reviewer || t.issuer===order.work.actor)));
     if (!task) return;
+    if (order.task && task.type==="handoff") return openTechnicalHandoff(order,task);
     const ctx = taskBody(order,task);
     const options = {ref:task.id};
-    if (order.task && task.state === "awaitingSupervisor") return openForm(order,"acceptTechnical",ctx,options);
-    if (order.task && task.state === "awaitingAssignment") {
-      const people = order.work.designers || [];
-      if (!people.length) return openForm(order,"details",ctx+'<p class="ow-wide">本组暂无可分配的技术人员。</p>',
-        {...options,readOnly:true});
-      return openForm(order,"assignTechnical",ctx+select("person","技术人员",people,"选择技术人员",true)+
-        field("drawingDeadline","画图截止时间",task.drawingDeadline || (task.deadline ? task.deadline+"T23:59" : ""),
-          "datetime-local",task.commitmentDue ? 'required max="' + esc(task.commitmentDue) + 'T23:59"' : "required")+
-        note("分配说明","note","",false),options);
-    }
-    if (key === "supplement") return openForm(order,key, ctx+note("补件说明")+pickFiles(order),{...options,submit:"重新提交"});
+    if (key === "supplement") return openForm(order,key, ctx+note("补件说明")+pickFiles(order,task),{...options,submit:"重新提交"});
     if (key === "verify") return openForm(order,key,ctx+note("验收意见"),{...options,submit:"验收通过",extra:btn("rework")});
     if (order.task && task.state === "waiting") return openForm(order,"take",ctx,{...options,submit:"接收任务"});
     if (order.task && task.state === "active") {
@@ -758,7 +1064,17 @@
   }
 
 
-  function openDrawingApproval(order) {
+  function openDrawingApproval(order, handoffs) {
+    const rows=handoffs.filter(row=>row.id===order.id && row.task.reviewOnly && row.work.version===order.work.version);
+    if (rows.length) {
+      const first=rows[0], unique=items=>Array.from(new Map(items.map(i=>[i.id,i])).values());
+      const lines=rows.flatMap(row=>row.lines).sort((a,b)=>a.index-b.index);
+      const files=unique([...rows.flatMap(row=>row.work.files),...(order.work.technicalFiles || [])]);
+      const task={...first.task,stateLabel:"待审核图纸",files:files.map(f=>f.id),lines:lines.map(l=>l.index),
+        questions:rows.flatMap(row=>row.task.questions || [])};
+      const work={...order.work,files,events:rows.flatMap(row=>row.work.events)};
+      return openTechnicalHandoff({...first,task,lines,work},task,true);
+    }
     const materials = (order.work.technicalFiles || []).map(file=>
       `<a class="ow-link" href="${endpoint}?file=${encodeURIComponent(file.id)}" download>${esc(file.name)}</a>`).join(" ");
     const lines = (order.lines || []).map(line=>
@@ -772,6 +1088,7 @@
   function engineering(host, publish) {
     if (account?.role !== "engineering") return;
     let tasks = [], reviews = [], productionTasks = [], complaints = [], supervisor = account.technicalSupervisor, failure = "", run = 0;
+    const handoffs=new Map();
     const categories = {waiting:"pending", awaitingSupervisor:"assignment", awaitingAssignment:"assignment",
       active:"working", returned:"supplement", done:"done"};
     const reviewOps = order => order.work.ops.includes("approveDrawings");
@@ -800,7 +1117,7 @@
         reviews = assigned.value.filter(reviewOps).map(order=>({
           id:"drawings:"+order.id, name:order.name, customer:order.customer, reference:order.id,
           status:"review", phase:"待审核图纸", due:order.work.drawingDeadline || "", assignedToMe:true,
-          open:()=>openDrawingApproval(order)
+          open:()=>openDrawingApproval(order,orders.status==="fulfilled" ? orders.value.items : [])
         }));
         productionTasks = assigned.value.flatMap(order => {
           const action = ["scheduleProduction","receiveProduction","step","receiveQuality","inspect","stock","recordMaterials"]
@@ -811,18 +1128,21 @@
             assignedToMe:true, open:()=>fulfillment.handle(fulfillmentView(order),action)}];
         });
       }
+      handoffs.clear();
       if (orders.status === "fulfilled") {
         const result = orders.value;
         supervisor = Boolean(result.supervisor || account.technicalSupervisor);
-        tasks = result.items.filter(item=>categories[item.task.state]).map(item=>{
+        tasks = result.items.filter(item=>categories[item.task.state] && !item.task.reviewOnly).map(item=>{
           const task = item.task;
           const order = {...item,work:{...item.work,designers:result.designers || []}};
+          if (task.type==="handoff") handoffs.set(task.id,order);
           return {id:task.id, name:task.commitmentDue ? task.title : item.name, customer:item.customer, reference:item.id,
             searchText:item.lines.flatMap(line=>[line.name,line.specification,line.drawingVersion]).join(" "),
             status:categories[task.state], phase:task.stateLabel, due:task.drawingDeadline || task.deadline || "",
             assignedToMe:!task.person || task.person===account.id, assignee:task.personName,
             open:()=>{
               processTask(order,"details",task.id);
+              if (task.type==="handoff") return;
               if (task.state==="active") formState?.form.querySelector("footer")?.insertAdjacentHTML("afterbegin",
                 btn("engUpload","上传技术资料"));
               formState?.form.querySelector("[data-ow=engUpload]")?.addEventListener("click",()=>uploadForm(order,task.id));
@@ -832,7 +1152,7 @@
       update();
       return !failure;
     }
-    const controller = {refresh, dispose:()=>{
+    const controller = {refresh, handoff:ref=>handoffs.get(ref), dispose:()=>{
       ++run;
       if (api === controller) api = undefined;
       stopVerifications();
@@ -934,15 +1254,289 @@
       pickFile(true)+`<small class="ow-wide">同类同名文件保留历史版本。上传新版本不会替换已交接的图纸。</small>`,
       {ref,submit:"上传",fields:order.task ? {category} : {}});
   }
+  // The stand-alone handoff dialog also works without the quotation editor bundle.
+  // Use the same frame and title-block criteria as drawing-orientation.ts. Keep
+  // embedded rotation if there is no unambiguous lower right corner.
+  async function sheetOrientation(page, signal) {
+    const size=page.getViewport({scale:1});
+    const viewport=page.getViewport({scale:640/Math.max(size.width,size.height)});
+    if (Math.min(viewport.width,viewport.height)<160 || signal.aborted) return 0;
+    const canvas=document.createElement("canvas");
+    const w=canvas.width=Math.ceil(viewport.width), h=canvas.height=Math.ceil(viewport.height);
+    const ctx=canvas.getContext("2d",{willReadFrequently:true});
+    const job=page.render({canvas,viewport,background:"white"});
+    const cancel=()=>job.cancel();
+    signal.addEventListener("abort",cancel,{once:true});
+    try {
+      await job.promise;
+      if (signal.aborted) return 0;
+      const pixels=ctx.getImageData(0,0,w,h).data;
+      const ink=new Uint8Array(w*h);
+      for (let i=0,p=0; i<ink.length; i++,p+=4)
+        ink[i]=Number(Math.min(pixels[p],pixels[p+1],pixels[p+2])<232);
+      const border=(start,across,along,distance,length)=>{
+        for (let i=3;i<distance*.16;i++) {
+          let hits=0;
+          for (let j=0,p=start+i*across;j<length;j++,p+=along) hits+=ink[p];
+          if (hits>=length*.60) return i;
+        }
+        return -1;
+      };
+      const gaps=[border(0,1,w,w,h),border((h-1)*w,-w,1,h,w),border(w-1,-1,w,w,h),border(0,w,1,h,w)];
+      if (gaps.includes(-1)) return 0;
+      const [left,bottom,right,top]=gaps, x=w-right-1, y=h-bottom-1;
+      const short=Math.min(x-left,y-top);
+      const [first,second]=[...gaps].sort((a,b)=>b-a);
+      const binding=first-second>short*.04;
+      const positions=[[y*w+x,-1,-w,x-left],[top*w+x,w,-1,y-top],
+        [top*w+left,1,w,x-left],[y*w+left,-w,1,y-top]];
+      const titles=positions.map(([origin,a,b,width],index)=>{
+        if (binding && first!==gaps[index]) return false;
+        function rules(dx,dy,depth,length,min) {
+          let last=0,count=0,longest=0;
+          for (let i=4;i<depth;i++) {
+            let edge=0;
+            for (let j=3;j<length && j-edge<=4;j++) if (ink[origin+i*dx+j*dy]) edge=j;
+            if (edge<min) continue;
+            if (i-last>2) count++;
+            last=i;longest=Math.max(edge,longest);
+          }
+          return count>=(binding?2:3)?longest:0;
+        }
+        const rows=rules(b,a,short*.35,width*.65,width*.16);
+        const columns=rules(a,b,width*.65,short*.35,short*.045);
+        if (!columns || rows<Math.max(width*.24,columns*1.4)) return false;
+        let strokes=0;
+        const dx=Math.min(rows,width*.4),dy=Math.min(columns,short*.18);
+        for (let r=4;r<dy;r++) for (let i=4,p=origin+r*b+i*a;i<dx;i++,p+=a)
+          if (ink[p] && !ink[p-a] && !(ink[p+3*b] && ink[p-3*b])) strokes++;
+        return strokes>dx*dy*.005;
+      });
+      return titles.filter(Boolean).length===1 ? titles.indexOf(true)*90 : 0;
+    } finally {
+      signal.removeEventListener("abort",cancel);
+      canvas.width=canvas.height=0;
+    }
+  }
+
+  // Keep document bytes and each view's position only for the lifetime of this task.
+  function initTechnicalViewer(host, order, task) {
+    const files = new Map((order.work.files || []).filter(f=>task.files.includes(f.id)).map(f=>[f.id,f]));
+    const assets = "/api/selection/pdf-assets/";
+    const shapes = {
+      prev:"m15 6-6 6 6 6", next:"m9 6 6 6-6 6", out:"M5 12h14", in:"M5 12h14M12 5v14",
+      fit:"M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M8 9h8v6H8z",
+      rotate:"M4 11a8 8 0 1 1 2.4 7M4 5v6h6",
+      expand:"M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6",
+      shrink:"M4 10h6V4m4 0v6h6m0 4h-6v6m-4 0v-6H4",
+      download:"M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"
+    };
+    const icon = key=>'<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+shapes[key]+'"/></svg>';
+    const control = (key,name)=>'<button type="button" data-sheet="'+key+'" aria-label="'+name+'" title="'+name+'">'+icon(key)+'</button>';
+    host.innerHTML = '<div class="ow-sheet-head"><b></b><small></small><a download aria-label="下载原图" title="下载原图">'+icon("download")+'</a>'+control("expand","全屏预览")+'</div>'+
+      '<div class="ow-sheet-area" tabindex="0" aria-label="图纸预览"><div></div><p role="status"></p></div>'+
+      '<div class="ow-sheet-bar" role="toolbar" aria-label="图纸操作" hidden><span>'+control("prev","上一页")+'<output></output>'+control("next","下一页")+'</span>'+
+      control("rotate","顺时针旋转")+control("out","缩小")+'<output></output>'+control("in","放大")+control("fit","适应窗口")+'</div>';
+    const head = host.querySelector(".ow-sheet-head"), area = host.querySelector(".ow-sheet-area");
+    const stage = area.firstElementChild, status = area.lastElementChild, bar = host.querySelector(".ow-sheet-bar");
+    const pager = bar.firstElementChild, download = head.querySelector("a");
+    const cache = new Map(), button = key=>host.querySelector('[data-sheet="'+key+'"]');
+    const controller = new AbortController();
+    let view, render, timer, revision = 0, closed = false, drag, frame;
+    async function load(v) {
+      const response = await fetch(endpoint+"?file="+encodeURIComponent(v.file.id)+"&preview=1",
+        {signal:controller.signal,cache:"no-store"});
+      if (!response.ok) throw Error("读取失败");
+      const blob = await response.blob();
+      if (/\.pdf$/i.test(v.file.name)) {
+        const pdf = await import(assets+"build/pdf.min.mjs");
+        if (closed) return;
+        pdf.GlobalWorkerOptions.workerSrc = assets+"build/pdf.worker.min.mjs";
+        const data = new Uint8Array(await blob.arrayBuffer());
+        if (closed) return;
+        v.loading = pdf.getDocument({data, useSystemFonts:true, cMapUrl:assets+"cmaps/",cMapPacked:true,
+          standardFontDataUrl:assets+"standard_fonts/",iccUrl:assets+"iccs/",wasmUrl:assets+"wasm/"});
+        v.pdf = await v.loading.promise;
+        v.count = v.pdf.numPages;
+      } else {
+        v.image = await createImageBitmap(blob);
+        if (closed) v.image.close();
+      }
+    }
+    function stop() {
+      revision++; clearInterval(timer); cancelAnimationFrame(frame); render?.cancel(); render = null;
+    }
+    function remember() {
+      if (view && stage.childElementCount && !stage.hidden) {
+        view.left = area.scrollLeft; view.top = area.scrollTop;
+      }
+    }
+    function resetPosition(v) { v.left = v.top = 0; }
+    async function paint() {
+      stop();
+      const n = revision, v = view;
+      if (!v || closed || !area.clientWidth || !area.clientHeight) return;
+      const start = performance.now();
+      const progress = ()=>{
+        status.hidden=false;
+        status.textContent = "读取图纸中 · "+((performance.now()-start)/1000).toFixed(1)+" 秒";
+      };
+      if (!stage.childElementCount) progress();
+      timer=setInterval(progress,200);
+      try {
+        await v.ready;
+        if (n!==revision) return;
+        const page = v.pdf && await v.pdf.getPage(v.page);
+        if (n!==revision) return;
+        if (page && !v.turns.has(v.page))
+          v.turns.set(v.page,sheetOrientation(page,controller.signal).catch(()=>0));
+        const automatic=page ? await v.turns.get(v.page) : 0;
+        if (n!==revision) return;
+        const rotation = ((page?.rotate || 0)+automatic+v.angle)%360;
+        const landscape = rotation%180!==0;
+        const size = page ? page.getViewport({scale:1,rotation}) : {
+          width:landscape?v.image.height:v.image.width, height:landscape?v.image.width:v.image.height};
+        const fit = Math.max(.01,Math.min((area.clientWidth-20)/size.width,(area.clientHeight-20)/size.height));
+        const w = size.width*fit*v.zoom, h = size.height*fit*v.zoom;
+        const ratio = Math.min(Math.max(devicePixelRatio,1.55),2.5,Math.sqrt(11000000/(w*h)),8192/Math.max(w,h));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(w*ratio); canvas.height = Math.ceil(h*ratio);
+        canvas.style.width=w+"px";canvas.style.height=h+"px";
+        canvas.setAttribute("aria-label",v.file.name+" 第 "+v.page+" 页");
+        const ctx=canvas.getContext("2d",{alpha:false});
+        if (page) {
+          render = page.render({canvasContext:ctx,viewport:page.getViewport({scale:fit*v.zoom*ratio,rotation})});
+          await render.promise;
+          if (n!==revision) return;
+          render=null;
+        } else {
+          ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+          ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(rotation*Math.PI/180);
+          const iw=landscape?canvas.height:canvas.width,ih=landscape?canvas.width:canvas.height;
+          ctx.drawImage(v.image,-iw/2,-ih/2,iw,ih);
+        }
+        status.hidden = true;
+        stage.replaceChildren(canvas);
+        bar.hidden=false; pager.hidden=v.count===1;
+        pager.querySelector("output").textContent=v.page+" / "+v.count;
+        bar.querySelector(":scope > output").textContent=Math.round(v.zoom*100)+"%";
+        button("prev").disabled=v.page<=1;button("next").disabled=v.page>=v.count;
+        button("in").disabled=v.zoom>=6;button("out").disabled=v.zoom<=.5;
+        area.scrollLeft=v.left;area.scrollTop=v.top;
+      } catch (error) {
+        if (n!==revision) return;
+        cache.delete(v.file.id);
+        void v.loading?.destroy(); v.image?.close();
+        view=null;stage.replaceChildren(); bar.hidden=true;
+        status.hidden=false;status.textContent="图纸读取失败，可下载原图或";
+        const retry=document.createElement("button");retry.type="button";retry.className="ow-link";
+        retry.textContent="重试";retry.onclick=()=>show(v.file.id);status.append(retry);
+      } finally {
+        if (n===revision) clearInterval(timer);
+      }
+    }
+    function show(id) {
+      if (closed || (id && id===view?.file.id)) return;
+      remember();stop();view=null;stage.replaceChildren();bar.hidden=true;
+      const file = files.get(id);
+      head.querySelector("b").textContent=file?.name || "客户图纸";
+      head.querySelector("small").textContent=file ? file.revision || "V"+file.version : "";
+      download.hidden=!file;
+      download.href=file?endpoint+"?file="+encodeURIComponent(file.id):"";
+      status.hidden=false;
+      if (!file || !file.preview) {
+        status.textContent=file?"此格式暂不支持预览，请下载查看":"本产品暂无已关联图纸";return;
+      }
+      if (!cache.has(id)) {
+        const v={file, page:1,count:1,angle:0,zoom:1,left:0,top:0,turns:new Map()};
+        v.ready=load(v);v.ready.catch(()=>{});
+        cache.set(id,v);
+      }
+      view=cache.get(id);void paint();
+    }
+    function zoom(to,x=area.clientWidth/2,y=area.clientHeight/2) {
+      const v=view;
+      if (!v) return;
+      const k = Math.max(.5,Math.min(6,to))/v.zoom;
+      if (k===1) return;
+      v.zoom*=k;
+      v.left=Math.max(0,(area.scrollLeft+x)*k-x);
+      v.top=Math.max(0,(area.scrollTop+y)*k-y);
+      cancelAnimationFrame(frame); frame=requestAnimationFrame(paint);
+    }
+    function expand() {
+      remember();
+      const wide=host.classList.toggle("ow-sheet-wide");
+      const label=wide?"退出全屏":"全屏预览";
+      button("expand").innerHTML=icon(wide?"shrink":"expand");
+      button("expand").title=label; button("expand").setAttribute("aria-label",label);
+      button("expand").focus({preventScroll:true});
+    }
+    const owner=host.closest("dialog");
+    const cancelWide=e=>{
+      if (!host.classList.contains("ow-sheet-wide")) return;
+      e.preventDefault();e.stopImmediatePropagation();expand();
+    };
+    owner.addEventListener("cancel",cancelWide,{capture:true,signal:controller.signal});
+    host.onclick=e=>{
+      const key=e.target.closest("[data-sheet]")?.dataset.sheet;
+      if (!key) return;
+      if (key==="expand") return expand();
+      if (!view) return;
+      if (key==="in" || key==="out") return zoom(view.zoom*(key==="in"?1.25:.8));
+      if (key==="rotate") view.angle=(view.angle+90)%360;
+      if (key==="fit") view.zoom=1;
+      if (key==="prev" || key==="next") view.page=Math.min(view.count,Math.max(1,view.page+(key==="prev"?-1:1)));
+      resetPosition(view);void paint();
+    };
+    area.onwheel=e=>{
+      if (!view || !stage.firstChild || !e.deltaY) return;
+      e.preventDefault();
+      const r=area.getBoundingClientRect();
+      zoom(view.zoom*(e.deltaY>0 ? .9 : 1.1),e.clientX-r.left,e.clientY-r.top);
+    };
+    area.onpointerdown=e=>{
+      if (e.button || !e.target.closest("canvas")) return;
+      e.preventDefault();area.setPointerCapture(e.pointerId);
+      drag={x:e.clientX+area.scrollLeft,y:e.clientY+area.scrollTop};
+    };
+    area.onpointermove=e=>{if (drag) {area.scrollLeft=drag.x-e.clientX;area.scrollTop=drag.y-e.clientY;}};
+    area.onlostpointercapture=()=>{drag=null;};
+    const observer=new ResizeObserver(()=>{if (view) {remember();void paint();}});
+    observer.observe(area);
+    return {show,destroy(){
+      closed=true;stop();observer.disconnect();controller.abort();
+      for (const v of cache.values()) {void v.loading?.destroy();v.image?.close();}
+      cache.clear();
+    }};
+  }
+
   function fileLinks(files) {
     return files.map(f=>{
       const url = endpoint+"?file="+encodeURIComponent(f.id);
       return `<div class="ow-row ow-file"><div>${esc(f.name)} · ${esc(f.revision || "V"+f.version)}${f.current?"":" （历史）"}
         <small>${esc(f.by)}　${date(f.at)} · ${Math.max(1,Math.round(f.size/1024))} KB</small></div>
-        ${f.preview ? `<a class="ow-link" href="${url}&amp;preview=1" target="_blank" rel="noopener">预览</a>` : ""}
+        ${f.preview ? `<button class="ow-link" type="button" data-ow-preview="${esc(f.id)}">预览</button>` : ""}
         <a class="ow-link" href="${url}" download>下载</a></div>`;
     }).join("");
   }
+  // Sales may open the technical file from the sales-side supplement form.
+  // Keep its partially written explanation and the parent dialog intact.
+  document.addEventListener("click",event=>{
+    const id=event.target.closest("[data-ow-preview]")?.dataset.owPreview;
+    const order=formState?.order || current;
+    if (!id || !order?.work?.files?.some(f=>f.id===id && f.preview)) return;
+    const modal=document.createElement("dialog");
+    modal.className="ow-dialog ow-sheet-modal arc-workbench-theme";
+    modal.setAttribute("aria-label","附件预览");
+    modal.innerHTML='<div data-tech-viewer></div><button type="button" class="ow-close" aria-label="关闭预览">×</button>';
+    document.body.append(modal);
+    modal.showModal();
+    const preview=initTechnicalViewer(modal.firstElementChild,order,{files:[id]});
+    modal.lastElementChild.onclick=()=>modal.close();
+    modal.onclose=()=>{preview.destroy();modal.remove();};
+    preview.show(id);
+  });
   function filePanel(order) {
     const files = order.work.files || [];
     return `<section class="ow-stack ow-box"><div class="ow-row"><h3>订单附件 · ${files.length}</h3>
@@ -1005,6 +1599,10 @@
   document.addEventListener("click", e => {
     const trigger = e.target.closest("button,[data-ow],a");
     if (!trigger) return;
+    if (trigger.dataset.chatKind==="handoff" && formState?.form.contains(trigger) && dialog.classList.contains("ow-technical")) {
+      closeForm();
+      return;
+    }
     const key = trigger.dataset.ow, ref = trigger.dataset.ref;
     if (formState && !dialog.open && !formState.form.contains(trigger) && !closeForm()) {
       e.stopImmediatePropagation(); e.preventDefault(); return;
@@ -1076,6 +1674,13 @@
         api.side("comments");
         const comment = document.querySelector("[data-unread=true]");
         comment?.scrollIntoView({block:"nearest"});
+      } else if (key === "supplement" || key === "technical-info") {
+        api.tab("execution");
+        const ref = route.get("ref");
+        const task = order.work.tasks?.find(t=>t.id===ref && t.type==="handoff");
+        if (!task || pending || formState) return;
+        const supply = key === "supplement" && task.state === "returned" && order.work.actions.includes("supplement");
+        processTask(order, supply ? "supplement" : "details", ref);
       } else if (key === "edit-returned" && order.work.phase === "returned" && order.work.actions.includes("edit")) {
         if (route.has("reviewRound") && route.get("reviewRound") !== reviewRound(order.work)) return api.tab("review");
         edit(order);

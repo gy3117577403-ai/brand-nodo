@@ -60,9 +60,11 @@ export function ApprovalNotice({ ownerId, notifications, onNavigate }: Props) {
     if (!item || paused) return;
     const timer = window.setTimeout(() => setCurrent(undefined), 7000);
     return () => window.clearTimeout(timer);
-  }, [item, paused]);
+  }, [item?.id, paused]);
   if (!item?.href) return null;
-  const result = item.orderId && new URL(item.href, location.href).searchParams.get("orderTask") !== "review";
+  const route = item.orderId && new URL(item.href, location.href).searchParams.get("orderTask");
+  const action = route === "technical-info" ? "查看疑问" : route === "supplement" ? "补充资料"
+    : !route || route === "review" ? "去审批" : item.tone === "warning" ? "查看退回原因" : "查看结果";
   return createPortal(
     <aside className={styles.notice} aria-label="审批提醒" key={item.id}
       onMouseEnter={() => pause(true)} onMouseLeave={() => pause(false)}
@@ -79,7 +81,7 @@ export function ApprovalNotice({ ownerId, notifications, onNavigate }: Props) {
         <span role="status">
           <strong>{item.title}</strong>
           <span>{item.description}</span>
-          <b>{result ? (item.tone === "warning" ? "查看退回原因" : "查看结果") : "去审批"} <ArrowRight size={14} /></b>
+          <b>{action} <ArrowRight size={14} /></b>
         </span>
       </a>
       <button type="button" aria-label="关闭审批提醒" onClick={() => setCurrent(undefined)}><X size={16} /></button>

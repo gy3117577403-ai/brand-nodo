@@ -287,18 +287,23 @@ function orderHandoffAfterApproval(work, approvedAt) {
 function technicalTaskStart(work, task) {
   const transition = (...titles) => (work.events ?? []).find(event => event.task === task.id &&
     titles.some(title => event.title === title + " · " + task.id))?.at;
+  const resumed = transition("补充资料并重提");
+  const resumedSince = started => Date.parse(resumed) > Date.parse(started) ? resumed : started ?? resumed;
   switch (task.state) {
+    case "awaitingSupervisor":
+      return resumedSince(task.created);
     case "awaitingAssignment":
-      return task.receivedBySupervisor ?? transition("技术主管接收任务") ?? task.created;
+      return resumedSince(task.receivedBySupervisor ?? transition("技术主管接收任务") ?? task.created);
     case "waiting":
-      return task.assignedAt ?? transition("分配技术任务") ?? task.created;
+      return resumedSince(task.assignedAt ?? transition("分配技术任务") ?? task.created);
     case "active": {
       const returned = work.technicalApproval?.state === "returned" ? work.technicalApproval.at : undefined;
       const entered = [task.started, returned, transition("补充资料并重提", "接收任务")].filter(Boolean);
       return entered.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1) ?? task.created;
     }
     case "returned":
-      return transition("退回补资料") ?? task.created;
+      return work.events?.find(event => event.task === task.id && event.title?.startsWith("退回补资料"))?.at
+        ?? task.updated ?? task.created;
     default:
       return task.created;
   }
@@ -670,6 +675,68 @@ function orderHasShipment(order) {
   return delivery?.hasShipped ?? Boolean(delivery?.shipments?.length || delivery?.complete || order?.work?.delivered);
 }
 
+// One projection is used by the sales inbox, notifications and the current step in the order timeline.
+// Split drawings can be returned separately. A drawing review or sign-off is an order-wide event.
+function salesTechnicalProgress(order, now = Date.now()) {
+  const work = order.work;
+  if (!work || !["working", "technicalReview", "done"].includes(work.phase) || work.change ||
+      work.externalChanges?.length || work.active === false || order.cancelled || order.stage === "closed") return [];
+  const handoffs = (work.tasks ?? []).filter(task => task.type === "handoff" && task.id);
+  const review = work.technicalApproval;
+  const labels = { awaitingSupervisor: "待技术主管接收", awaitingAssignment: "待技术主管分派",
+    waiting: "待技术员接收", active: "出图中", returned: "待补技术资料" };
+  const reviewing = review?.state === "pending" || work.phase === "technicalReview";
+  const complete = !reviewing && work.phase === "done";
+  const pending = handoffs.filter(task => labels[task.state]);
+  const targets = reviewing || complete ? handoffs.slice(0, 1) : pending;
+  const directory = [...(work.engineering ?? []), ...(work.sales ?? [])];
+  const member = id => directory.find(person => person.id === id)?.name;
+  const rows = [];
+  for (const task of targets) {
+    const returned = !reviewing && !complete && task.state === "returned";
+    const canSupply = returned && work.actions?.includes("supplement");
+    const question = !complete && !reviewing && task.questions?.at(-1);
+    const response = question && work.events?.find(event => event.task === task.id && event.title?.startsWith("补充资料并重提"));
+    const unresolved = question && (!response || Date.parse(question.at) > Date.parse(response.at));
+    const label = complete ? "技术完成" : reviewing ? "待技术主管审图" : labels[task.state];
+    const waitingSince = reviewing ? review?.submittedAt ?? work.nodeStarted
+      : complete ? review?.submittedAt ?? task.started ?? task.created : technicalTaskStart(work, task);
+    const handledAt = complete ? review?.at ?? task.drawingApprovedAt ?? task.completed : undefined;
+    const updated = handledAt ?? waitingSince ?? work.nodeStarted ?? order.confirmedOn;
+    const supervisor = task.state === "awaitingSupervisor" || task.state === "awaitingAssignment";
+    const sales = work.assignee || order.owner;
+    const assignee = returned ? sales : complete ? "technical-complete"
+      : reviewing ? (work.ops?.includes("approveDrawings") ? work.actor : "技术主管")
+      : supervisor ? task.supervisor || "技术主管" : task.person || "技术员";
+    const owner = returned ? member(sales) || (sales === order.owner ? order.ownerName : "") || "销售经办人"
+      : complete ? review?.reviewer || task.personName || "技术主管"
+      : reviewing ? member(assignee) || "技术主管"
+      : supervisor ? task.supervisorName || member(task.supervisor) || "技术主管"
+      : task.personName || member(task.person) || "技术员";
+    const line = (returned ? task.returnLine : null) ?? question?.line;
+    const indices = (returned || unresolved) && Number.isInteger(line) ? [line] : reviewing || complete ? [] : task.lines ?? [];
+    const lineName = [...new Set(indices.map(index => order.lines?.[index]?.name).filter(Boolean))].join("、");
+    const detail = [returned && task.reason, unresolved && question.note].filter((item, i, all) => item && all.indexOf(item) === i).join(" · ");
+    const href = "?" + new URLSearchParams({ project: order.id, orderTask: canSupply ? "supplement" : "technical-info", ref: task.id });
+    const due = !reviewing && !complete && (task.drawingDeadline || task.deadline);
+    const deadline = due ? todoDeadline(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(due) ? due + ":00+08:00" : due) : NaN;
+    rows.push({
+      id: "order:" + order.id + ":" + (reviewing || complete ? "execution.drawings" : task.id),
+      docCode: order.id, category: "订单", module: "技术交接", activity: returned ? "order" : "drawing",
+      technicalProgress: canSupply ? "supplement" : complete ? "complete" : "progress",
+      technicalQuestions: !!unresolved, questionAt: !returned && unresolved ? question.at : undefined,
+      label, title: label, assignee, owner, lineName,
+      context: order.name, customer: order.customer, updated, waitingSince, handledAt,
+      date: updated ? formatQueueDate(updated) : "—", tone: returned ? "amber" : complete ? "green" : "blue",
+      next: [lineName, detail || label].filter(Boolean).join(" · "), href, stageHref: href,
+      deadlineAt: Number.isFinite(deadline) ? deadline : undefined,
+      alert: Number.isFinite(deadline) ? todoAlert(deadline, now, "", "drawing") : undefined
+    });
+  }
+  return rows.sort((a, b) => Number(b.label === labels.returned) - Number(a.label === labels.returned) ||
+    (Date.parse(a.waitingSince) || 0) - (Date.parse(b.waitingSince) || 0));
+}
+
 function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, complaintVerifications, now }) {
   const rows = new Map();
   const cases = new Map(complaints.map(item => [item.id, item]));
@@ -729,6 +796,7 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
         tone: returned ? "amber" : task.tone,
         alert: approvalStep === "review" ? undefined : todoAlert(deadlineAt, now, "", drawings.has(key) ? "drawing" : undefined) });
     }
+    const technical = salesTechnicalProgress(order, now);
     for (const item of work.cases ?? []) {
       const opened = work.events?.find(event => event.title === "登记客诉 · " + item.id);
       const saved = cases.get(item.id);
@@ -761,7 +829,7 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
       });
     }
     if (!active) continue;
-    if (work.technicalApproval?.state === "pending" && !work.change && !work.externalChanges?.length) {
+    if (!technical.length && work.technicalApproval?.state === "pending" && !work.change && !work.externalChanges?.length) {
       const id = prefix + "execution.drawings";
       const assigned = work.ops?.includes("approveDrawings");
       const href = "?" + new URLSearchParams(order.fulfillmentAssignment
@@ -915,6 +983,18 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
           activity === "shipment" ? salesAgeAlert("shipment", production.stockedOn, now)
             : activity === "production" ? planningAlert(work, now) : undefined)
       });
+    }
+    if (technical.length) {
+      // After the individual drawings finish, the review belongs to the whole order.
+      for (const task of work.tasks ?? []) {
+        if (task.type === "handoff" && task.state === "done") rows.delete(prefix + task.id);
+      }
+    }
+    for (const item of technical) {
+      // Replace the service todo and any deadline reminder for the very same handoff.
+      const prior = rows.get(item.id);
+      rows.set(item.id, { ...item, alert: highestTodoAlert(item.alert, prior?.alert),
+        deadlineAt: item.deadlineAt ?? prior?.deadlineAt });
     }
   }
   const closed = new Set(["已处理", "已关闭", "已完成", "已解决", "已取消", "已撤销", "已结案"]);
@@ -1084,10 +1164,23 @@ function orderReviewNotifications(orders, currentOwner, now) {
 
 function getWorkspaceNotifications(tasks, opportunities, currentOwner, now = Date.now(), orders = []) {
   const tones = { green: "success", blue: "info", amber: "warning" };
-  const orderIds = new Set(orders.filter(order => order.work).map(order => order.id));
-  const ordinary = tasks.filter(task => task.category !== "订单" || !orderIds.has(task.docCode) ||
-    !(task.approvalStep === "review" || task.activity === "revision" || task.activity === "approval-passed"));
-  return [...orderReviewNotifications(orders, currentOwner, now),
+  const byOrder = new Map(orders.filter(order => order.work).map(order => [order.id, order]));
+  const supplements = new Map();
+  for (const task of tasks) {
+    const returned = task.technicalProgress === "supplement";
+    const order = byOrder.get(task.docCode);
+    if (!order || !(returned || task.questionAt) || !currentOwner || order.isDemo || task.isExample || task.previewOnly ||
+        (order.work.actor && order.work.actor !== currentOwner) || (order.work.assignee || order.owner) !== currentOwner) continue;
+    const updated = returned ? task.updated : task.questionAt;
+    const id = (returned ? "supplement:" : "question:") + task.id + ":" + updated;
+    supplements.set(id, { id, orderId: task.docCode, approvalNotice: true, title: returned ? "技术退回 · 待补资料" : "技术提问",
+      description: [task.docCode, task.customer, task.lineName || task.context].filter(Boolean).join(" · "),
+      detail: task.next, href: task.href, updated, tone: returned ? "warning" : "info",
+      time: formatNotificationTime(updated, formatQueueDate(updated), now) });
+  }
+  const ordinary = tasks.filter(task => !task.technicalProgress && (task.category !== "订单" || !byOrder.has(task.docCode) ||
+    !(task.approvalStep === "review" || task.activity === "revision" || task.activity === "approval-passed")));
+  return [...supplements.values(), ...orderReviewNotifications(orders, currentOwner, now),
     ...tenderNotifications(opportunities, currentOwner, now), ...ordinary.map(task => ({
     id: task.id + ":" + (task.approvalStep === "review" ? task.waitingSince ?? task.updated : task.updated),
     ...(task.activity === "approval" && task.approvalStep === "review" && currentOwner &&

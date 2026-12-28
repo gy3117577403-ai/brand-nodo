@@ -44,7 +44,7 @@ NODES = {"review": "待主管审核", "returned": "评审退回",
          "approved": "待技术交接", "working": "技术处理中", "technicalReview": "待技术主管审核图纸",
          "done": "技术处理完成"}
 SOURCE = f"""SELECT o.id,o.snapshot,o.version_id,v.snapshot AS approved,{ORDER_OWNER} AS owner,
-    {ORDER_HEADER} AS header,{ORDER_TEAM} AS team,w.document
+    {ORDER_HEADER} AS header,{ORDER_TEAM} AS team,w.document,q.code AS quote_code,v.number AS quote_number
     {ORDER_JOINS} LEFT JOIN order_work w ON w.company=o.company AND w.number=o.id
     WHERE o.company=?"""
 
@@ -73,6 +73,7 @@ class Order:
         self.id, self.owner, self.team = row["id"], row["owner"], row["team"]
         self.version_id = row["version_id"]
         self.approved = row["approved"]
+        self.quote_code, self.quote_number = row["quote_code"], row["quote_number"]
         self.customer_id = json.loads(row["header"]).get("customerId")
         self.source = json.loads(row["snapshot"])
         self.data = json.loads(row["document"]) if row["document"] else {}
@@ -885,16 +886,22 @@ def selected_files(c, data):
 
 def source_drawings(c):
     """Only recommend uniquely matched lines of the order's approved version."""
-    originals = json.loads(c.approved or "{}").get("lines", [])
+    return {i: line for i, line in approved_lines(c, json.loads(c.approved or "{}")).items()
+            if line.get("fileId") and line.get("drawing")}
+
+
+def approved_lines(c, approved):
+    """A linked line wins over its label. Older unlinked orders need a unique exact match."""
+    originals = approved.get("lines", [])
     selected = {}
     for i, line in enumerate(c.lines):
         source_line = line.get("sourceQuoteLineId")
         matches = [
-            src for src in originals if (not source_line or src.get("lineId") == source_line)
-            and all(line.get(k) == src.get(k) for k in ("name", "specification", "unit"))
+            src for src in originals if (src.get("lineId") == source_line if source_line else
+                                         all(line.get(k) == src.get(k) for k in ("name", "specification", "unit")))
             and (not line.get("drawingVersion") or line["drawingVersion"] == src.get("revision"))
         ]
-        if len(matches) == 1 and matches[0].get("fileId") and matches[0].get("drawing"):
+        if len(matches) == 1:
             selected[i] = matches[0]
     return selected
 
@@ -914,7 +921,8 @@ def attach_original(c, task, source):
     c.db.execute("INSERT INTO order_files VALUES(?,?,?,?,?,?)", (c.company, c.id, file_id, name, mime, content))
     c.data.setdefault("files", []).append({
         "id": file_id, "name": name, "category": "技术资料", "at": c.now, "by": "系统",
-        "size": len(content), "version": 1, "revision": source.get("revision"), "current": True,
+        "sourceLine": source["lineId"], "size": len(content), "version": 1,
+        "revision": source.get("revision"), "current": True,
         "digest": hashlib.sha256(content).hexdigest(), "task": task["id"],
         "preview": mime != "application/octet-stream"})
     return file_id
@@ -1217,8 +1225,14 @@ def progress(c, action, data):
     if action == "supplement":
         need(task["state"] == "returned", "当前任务不需要补件。", 409)
         need(note, "请填写补充说明。")
-        task["files"] = list(dict.fromkeys(task["files"] + selected_files(c, data)))
-        task.update(state="active", supplement=note)
+        files = selected_files(c, data)
+        if task["type"] == "handoff":
+            available = {f["id"] for f in c.data.get("files", []) if f["category"] == "技术资料"
+                         and (not f.get("task") or f["task"] == task["id"])}
+            need(set(files) <= available, "请仅选择本次交接的技术资料。", 403)
+        task["files"] = list(dict.fromkeys(task["files"] + files))
+        resume = task.pop("returnState", "active")
+        task.update(state=resume, supplement=note)
         title = "补充资料并重提"
     else:
         need(task["state"] == "verify" and (c.actor.id == task["issuer"] or c.reviewer),
@@ -1234,10 +1248,41 @@ def progress(c, action, data):
     c.event(title + " · " + task["id"], note, task=task)
 
 
+def handoff_feedback(c, task, action, data):
+    dispatch = task["state"] in DISPATCH_STATES
+    if dispatch:
+        need(manages_technical_task(c, task), "仅当前技术主管可办理。", 403)
+    else:
+        need(task.get("person") == c.actor.id and (task["state"] == "active" or
+             (action == "question" and task["state"] == "waiting")), "请先接收该任务。", 403)
+    need(not c.data.get("change"), "订单变更处理中，请稍后办理。", 409)
+    note = required_text(data.get("note"), 1500, "疑问说明" if action == "question" else "退回原因")
+    value = data.get("line")
+    index = None
+    if dispatch or action == "question" or value is not None:
+        index = line_index(c, str(value) if type(value) is int else value)
+        need(index in task["lines"], "请选择当前任务中的产品。")
+    if action == "question":
+        task.setdefault("questions", []).append(dict(line=index, note=note, by=c.actor.name, at=c.now))
+        title = "标记疑问"
+    else:
+        task.update(returnState=task["state"], state="returned", reason=note)
+        if index is None:
+            task.pop("returnLine", None)
+        else:
+            task["returnLine"] = index
+        title = "退回补资料"
+    if index is not None:
+        title += f" · 第{index + 1}项 {c.lines[index].get('name', '')}"
+    c.event(title + " · " + task["id"], note, task=task)
+
+
 def handle_engineer(c, action, data):
     task = get_task(c, data)
     need(not (task["type"] == "handoff" and not c.local), "当前订单已离开技术办理阶段。", 409)
     if task["type"] == "handoff":
+        if action in ("question", "return"):
+            return handoff_feedback(c, task, action, data)
         need(task["person"] == c.actor.id, "等待技术主管分配任务。", 403)
     note = string(data.get("note"), 1500)
     if action == "take":
@@ -1268,19 +1313,143 @@ def handle_engineer(c, action, data):
 
 def sales_tasks(c):
     return [{**t, "stateLabel": TASK_STATES[t["state"]],
+             **({"supervisorName": c.name(t["supervisor"])} if t.get("supervisor") else {}),
              "personName": c.name(t["person"] or t.get("supervisor", "")) or
                            ("工厂待接收队列" if factory_issue(t) else "技术主管")}
             for t in c.data.get("tasks", [])]
 
 
+HANDOFF_FIELDS = ("series", "model", "width", "height", "depth", "material", "cabinetMaterial", "thickness",
+                  "frontDoor", "rearDoor", "doorHinge", "doorLock", "mountMaterial", "finish", "color",
+                  "requirements", "drawingNo", "baseHeight", "structure")
+
+
+def handoff_parts(fields):
+    """Use only the approved per-unit installation. Never query today's assortment or return pricing."""
+    from standard_library import INNER, KITS, POSTS
+    from material_standards import AE_LARGE_LOCK, GROUPS
+
+    assembly = fields.get("salesAssembly") or {}
+    parents = assembly.get("optionParents") or {}
+    inner = assembly.get("innerEquipment") or {}
+    standard = assembly.get("standard", [])
+    selected = [p for group in (fields.get("catalogParts") or {}).values() for p in group]
+    rows = [(p, "linked" if p.get("linked") else "standard") for p in standard]
+    rows += [(p, "optional") for p in selected]
+    if not rows:
+        for p in (fields.get("materialBom") or {}).get("rows", []):
+            kind = "linked" if p.get("depth") or p.get("source") == "关联" else "standard" if p.get("standard") else "optional"
+            rows.append((p, kind))
+    names = {p["id"]: p["name"] for p, _ in rows if p.get("id") and p.get("name")}
+    by_code = {p["code"]: p["name"] for p, _ in rows if p.get("code") and p.get("name")}
+    leaf = names.get(inner.get("parentItemId")) or by_code.get(INNER["leaf"], "内门板")
+    result = []
+
+    def append(p, kind, parent="", location=""):
+        name, count, unit = p.get("name"), p.get("perUnit", p.get("quantity")), p.get("unit")
+        if not isinstance(name, str) or not name:
+            return
+        record = dict(name=name, kind=kind, unit=unit if isinstance(unit, str) else "",
+                      quantity=count if type(count) in (int, float, str) else None)
+        for key, value in (("parent", parent), ("location", location)):
+            if value and isinstance(value, str):
+                record[key] = value
+        result.append(record)
+
+    # Combine only a complete equal-quantity pair belonging to the same installation.
+    groups = {}
+    for i, (part, kind) in enumerate(rows):
+        parent = part.get("parentItemId") or parents.get(part.get("id"))
+        groups.setdefault((kind, parent), {}).setdefault(part.get("code"), []).append(i)
+    paired = {}
+    for (kind, parent), group in groups.items():
+        for kit, (name, codes) in KITS.items():
+            if not all(len(group.get(code, ())) == 1 for code in codes):
+                continue
+            first, other = (group[code][0] for code in codes)
+            count = rows[first][0].get("perUnit")
+            if not count or rows[other][0].get("perUnit") != count:
+                continue
+            paired[first], paired[other] = (kit, name), None
+    for i, (part, kind) in enumerate(rows):
+        parent = names.get(part.get("parentItemId") or parents.get(part.get("id")), "")
+        location = "外门" if GROUPS.get(part.get("code")) in ("门锁", "铰链") else ""
+        if i in paired:
+            if not paired[i]:
+                continue
+            kit, name = paired[i]
+            part = dict(part, name=name, unit="套")
+            location = "内门" if kit == POSTS else "外门"
+            if not parent:
+                parent = leaf if kit == POSTS else by_code.get(AE_LARGE_LOCK, "")
+        append(part, kind, parent, location)
+    for part in assembly.get("processes", ()):
+        append(part, "linked" if part.get("inner") else "standard", leaf if part.get("inner") else "",
+               "内门" if part.get("inner") else "外门")
+    for part in inner.get("rows", assembly.get("innerHardware", [])):
+        append(part, "linked", leaf, "内门")
+    return result
+
+
+def handoff_lines(c, task, lines, files):
+    approved = json.loads(c.approved or "{}")
+    originals = approved_lines(c, approved)
+    selections = {item["key"]: item.get("fields") or {} for item in approved.get("selection", []) if item.get("key")}
+    for line in lines:
+        original = originals.get(line["index"])
+        if not original or not original.get("lineId"):
+            continue
+        key = original["lineId"]
+        if fields := selections.get(key):
+            line["config"] = {k: fields[k] for k in HANDOFF_FIELDS
+                              if type(fields.get(k)) in (str, int, float) and fields[k] != ""}
+            line["parts"] = handoff_parts(fields)
+        # The quote file id is not an order download token. Pre-linkage handoffs
+        # may only fall back to an unambiguous system copy in this very task.
+        if original.get("fileId"):
+            matches = [f for f in files if f.get("task") == task["id"] and f.get("by") == "系统"
+                       and (f.get("sourceLine") == key if f.get("sourceLine") else
+                            f["name"] == original.get("drawing") and f.get("revision") == original.get("revision"))]
+            if len(matches) == 1:
+                line["fileId"] = matches[0]["id"]
+
+
+def technical_changes(c, task):
+    """Expose only approved engineering facts, never the reason text or commercial changes."""
+    changes = []
+    for row in c.data.get("changeHistory", []):
+        key, line = row.get("key"), row.get("line")
+        if key not in ("due", "technicalNotes", "packaging", "quantity", "specification", "drawing"):
+            continue
+        if line is not None and line not in task["lines"]:
+            continue
+        if row.get("result") not in ("变更已生效", "变更已核准 · 待业务系统执行"):
+            continue
+        for label, before, after in row.get("changes", []):
+            changes.append(dict(line=line, label=label, before=before, after=after,
+                                pending=bool(row.get("external")), at=row.get("at")))
+    return changes
+
+
 def task_record(c, task, include_customer=False):
     lines = [{k: line.get(k) for k in ("name", "specification", "quantity", "unit", "drawingVersion", "material", "color")}
              | {"index": i} for i, line in enumerate(c.lines) if i in task["lines"]]
-    return {"id": c.id, "name": c.values.get("name"), "customer": c.values.get("customer") if include_customer else "",
-            "due": c.values.get("due"), "lines": lines, "task": task,
-            "work": {"actor": c.actor.id, "version": c.version,
-                     "files": [f for f in c.data.get("files", []) if f["id"] in task["files"]],
-                     "events": [e for e in c.data.get("events", []) if e.get("task") == task["id"]]}}
+    files = [f for f in c.data.get("files", []) if f["id"] in task["files"]]
+    result = {"id": c.id, "name": c.values.get("name"), "customer": c.values.get("customer") if include_customer else "",
+              "due": c.values.get("due"), "lines": lines, "task": task,
+              "work": {"actor": c.actor.id, "version": c.version, "files": files,
+                       "events": [e for e in c.data.get("events", []) if e.get("task") == task["id"]]}}
+    if include_customer and task["type"] == "handoff" and c.actor.role == "engineering":
+        seller = c.people.get(c.assignee) or c.people.get(c.owner)
+        result["salesperson"] = seller.name if seller else ""
+        if c.quote_code and c.quote_number:
+            result.update(quoteCode=c.quote_code, quoteVersion="V" + str(c.quote_number))
+        if changes := technical_changes(c, task):
+            result["technicalChanges"] = changes
+        if "technicalNotes" in c.data.get("fields", {}):
+            result["task"] = dict(task, requirements=c.values.get("technicalNotes", ""))
+        handoff_lines(c, task, lines, files)
+    return result
 
 
 def factory_inbox(db, company, actor):
@@ -1340,8 +1509,14 @@ def inbox(db, company, actor):
         c = Order(db, company, actor, row, people)
         if not supervisor:
             supervisor = technical_supervisor(c)
+        review = c.local and c.phase == "technicalReview" and "approveDrawings" in fulfillment.actions(c)
+        allowed_files = {f["id"] for f in fulfillment.production_files(c)} if review else set()
         for task in sales_tasks(c):
-            if factory_issue(task) or (not c.active and task["type"] != "issue") or not visible_task(c, task):
+            if factory_issue(task) or (not c.active and task["type"] != "issue"):
+                continue
+            if review and task["type"] == "handoff" and task["state"] == "done":
+                task = dict(task, reviewOnly=True, files=[key for key in task["files"] if key in allowed_files])
+            elif not visible_task(c, task):
                 continue
             if designers is None and task["state"] == "awaitingAssignment":
                 designers = technical_designers(c)

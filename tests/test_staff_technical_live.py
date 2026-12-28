@@ -85,6 +85,49 @@ class StaffTechnical(unittest.TestCase):
         self.act(self.tech_lead, "acceptTechnical", ref=task)
         return task
 
+    def test_handoff_questions_and_supplement_resume_the_exact_stage(self):
+        old = self.seller
+        self.seller, = self.enrol((10, "sales"))
+        with self.db:
+            self.db.execute("UPDATE quotes SET owner=? WHERE owner=?", (self.seller.id, old.id))
+        self.act(self.seller, "edit", fields={"due": work.today()})
+        self.act(self.seller, "submit")
+        self.act(self.reviewer, "approve")
+        task = self.case().data["tasks"][0]["id"]
+        for actor, line in ((self.other, 0), (self.external, 0), (self.engineer, 0), (self.tech_lead, 99)):
+            with self.assertRaises(wb.Problem):
+                self.act(actor, "question", ref=task, line=line, note="越权")
+        self.act(self.tech_lead, "question", ref=task, line=0, note="请确认门型")
+        for state in ("awaitingSupervisor", "awaitingAssignment"):
+            with self.assertRaises(wb.Problem):
+                self.act(self.tech_lead, "return", ref=task, note="缺少产品")
+            self.act(self.tech_lead, "return", ref=task, line=1, note="请补图")
+            self.as_user(self.seller)
+            row, = work.sales_tasks(self.case())
+            self.assertEqual((row["state"], row["returnLine"], row["questions"][0]["note"]),
+                             ("returned", 1, "请确认门型"))
+            self.assertEqual(work.sales_todos(self.case())[0]["note"], "请补图")
+            self.act(self.seller, "upload", category="技术资料", filename="资料.pdf",
+                     content=base64.b64encode(b"%PDF-1.7 " + state.encode()).decode())
+            file = self.case().data["files"][-1]["id"]
+            self.act(self.seller, "supplement", ref=task, note="已补", files=[file])
+            item, = work.inbox(*self.as_user(self.tech_lead))["items"]
+            self.assertEqual(item["task"]["state"], state)
+            self.assertIn(file, item["task"]["files"])
+            if state == "awaitingSupervisor":
+                self.act(self.tech_lead, "acceptTechnical", ref=task)
+        self.act(self.tech_lead, "assignTechnical", ref=task, person=self.engineer.id)
+        self.act(self.engineer, "question", ref=task, line=1, note="核对安装板")
+        row, = work.sales_tasks(self.case())
+        self.assertEqual((row["state"], len(row["questions"])), ("waiting", 2))
+        self.act(self.engineer, "take", ref=task)
+        self.act(self.engineer, "finish", ref=task, note="完成")
+        review, = work.inbox(*self.as_user(self.tech_lead))["items"]
+        self.assertTrue(review["task"]["reviewOnly"])
+        self.assertFalse(work.inbox(*self.as_user(self.other))["items"])
+        with self.assertRaises(wb.Problem):
+            self.act(self.tech_lead, "question", ref=task, line=0, note="只读")
+
     def test_dispatch_and_drawing_review(self):
         self.assertTrue(work.inbox(*self.as_user(self.tech_lead))["supervisor"])
         self.assertTrue(work.technical_report(*self.as_user(self.tech_lead))["supervisor"])

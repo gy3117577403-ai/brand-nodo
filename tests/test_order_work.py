@@ -209,6 +209,56 @@ class OrderWorkTest(unittest.TestCase):
             wb.quote_flow.import_sales_orders(self.db, wb.COMPANY, {"schemaVersion":1, "orders":[
                 {**self.source,"lines":self.source["lines"][:1]}]})
 
+    def test_handoff_reads_only_approved_technical_configuration_and_own_drawing(self):
+        from standard_library import KITS, RODS
+        case = self.case()
+        approved = json.loads(case.approved)
+        first, second = approved["lines"]
+        rods = [dict(code=code, name=code, unit="件", perUnit=1, linked=True) for code in KITS[RODS][1]]
+        leaf = dict(id="inner", name="内门板", perUnit=1, unit="件", price="99")
+        assembly = dict(standard=rods, processes=[dict(name="PU 发泡条", perUnit=3.2, unit="米", inner=True)],
+                        innerEquipment=dict(parentItemId="inner", rows=[dict(name="内门锁", perUnit=1, unit="件")]))
+        fields = dict(model="AE_SINGLE", width="1000", height="1800", depth="600", material="不锈钢板",
+                      catalogParts=dict(accessory=[leaf]), salesAssembly=assembly, temporaryPrices={"inner": 9999},
+                      phone="PRIVATE", contractNumber="PRIVATE", notes="PRIVATE", structure={"price": 99})
+        # The order label may have changed. Never pair a selection or a drawing by list position.
+        approved["selection"] = [dict(key=second["lineId"], fields=dict(material="冷轧板")),
+                                 dict(key=first["lineId"], fields=fields)]
+        with self.db:
+            self.db.execute("UPDATE quote_versions SET snapshot=? WHERE id=?", (json.dumps(approved), case.version_id))
+            self.db.execute("UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.lines[0].sourceQuoteLineId',?,"
+                            "'$.lines[1].sourceQuoteLineId',?) WHERE id=?", (first["lineId"], second["lineId"], self.number))
+        self.approve()
+        order, = work.inbox(self.db, wb.COMPANY, self.tech_lead)["items"]
+        self.assertEqual((order["salesperson"], order["quoteVersion"]), (self.seller.name, "V2"))
+        self.assertTrue(order["quoteCode"])
+        cabinet, plate = order["lines"]
+        self.assertEqual((cabinet["config"]["width"], plate["config"]["material"]), ("1000", "冷轧板"))
+        self.assertEqual([p["name"] for p in cabinet["parts"]], ["配套锁杆", "内门板", "PU 发泡条", "内门锁"])
+        self.assertEqual(cabinet["parts"][0]["unit"], "套")
+        self.assertEqual(cabinet["parts"][-1]["parent"], "内门板")
+        name, _, _ = work.download(self.db, wb.COMPANY, self.tech_lead, cabinet["fileId"])
+        self.assertEqual(name, first["drawing"])
+        for hidden in ("PRIVATE", "temporaryPrices", "price", "contractNumber", "phone"):
+            self.assertNotIn(hidden, json.dumps(order))
+        self.dispatch_technical()
+        view, = work.inbox(self.db, wb.COMPANY, self.engineer)["items"]
+        self.assertEqual(view["lines"], order["lines"])
+
+    def test_handoff_changes_are_limited_to_task_and_technical_fields(self):
+        case = self.case()
+        def change(key, index, result="变更已生效"):
+            return dict(key=key, line=index, changes=[[key, "原值", "新值"]], note="内部说明",
+                        result=result, external=index is not None, at="2026-12-29T11:31:00+08:00")
+        case.data["changeHistory"] = [
+            change("amount", None), change("technicalNotes", None), change("quantity", 1),
+            change("drawing", 0, "变更已核准 · 待业务系统执行"), change("due", None, "变更退回"),
+        ]
+        changes = work.technical_changes(case, {"lines": [0]})
+        self.assertEqual([(v["label"], v["pending"]) for v in changes],
+                         [("technicalNotes", False), ("drawing", True)])
+        self.assertNotIn("内部说明", str(changes))
+
     def test_handoff_and_technical_visibility(self):
         self.confirm()
         self.assertEqual(work.inbox(self.db, wb.COMPANY, self.engineer)["items"], [])

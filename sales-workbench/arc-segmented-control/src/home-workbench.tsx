@@ -59,6 +59,8 @@ type WorkbenchTask = {
   date: string;
   next: string;
   technicalCostingLabel?: string;
+  technicalProgress?: "progress" | "supplement" | "complete";
+  technicalQuestions?: boolean;
   returnReason?: string;
   revisionHref?: string;
   stageHref: string;
@@ -85,7 +87,7 @@ const categories: { value: string; label: string; help?: string }[] = [
   { value: "approval", label: "审批" },
   { value: "quote", label: "待报价" },
   { value: "followup", label: "已报价", help: "已发出且仍在跟进的报价，包括议价和待签约" },
-  { value: "won", label: "赢单", help: "合同下单状态、订单提交和审核进度、退回待修改的合同与订单" },
+  { value: "won", label: "赢单", help: "合同下单、订单评审、技术交接和补资料进度" },
   { value: "shipment", label: "待发货" },
   { value: "invoice", label: "待开票" },
   { value: "lost-hold", label: "输单/搁置", help: "已登记输单或暂停跟进的报价" }
@@ -124,7 +126,7 @@ function assignedReview(task: WorkbenchTask, supervisor: boolean, currentOwner: 
 
 function isSalesBusinessTask(task: WorkbenchTask) {
   return task.category === "报价" || task.category === "询价" ||
-    (task.category === "订单" && task.activity === "revision") || isOrderApproval(task) ||
+    (task.category === "订单" && (task.activity === "revision" || !!task.technicalProgress)) || isOrderApproval(task) ||
     (task.category === "合同" && task.activity !== "signing");
 }
 
@@ -133,6 +135,7 @@ function matchesSalesCategory(task: WorkbenchTask, category: string, mayApprove:
     return (task.alert?.bucket === "overdue" || task.alert?.bucket === "near") &&
       task.activity !== "complaint" && task.category !== "客诉" && !task.complaintRelated;
   }
+  if (task.technicalProgress) return category === "won" || (category === "all" && task.technicalProgress !== "complete");
   if (task.activity && Object.hasOwn(orderProgressLabels, task.activity)) return false;
   if (category === "all") return true;
   if (task.activity === "revision") {
@@ -667,8 +670,8 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
         }
         if (businessQueue) {
           const status = shownStage(task);
-          const tone = activeCategory === "won" ? "amber" : task.tone;
-          return <span className="home-todo-status" data-tone={tone}>{status}</span>;
+          const tone = activeCategory === "won" && !task.technicalProgress ? "amber" : task.tone;
+          return <span className="home-todo-status" data-tone={tone} title={task.technicalProgress ? task.next : undefined}>{status}</span>;
         }
         if (technical) return <TaskFlow task={task} />;
         return <>
@@ -704,7 +707,9 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
         const opensQuote = task.salesRecord && (task.activity === "revision" || task.isExample || task.quoteFollowupLocked);
         const verify = task.verificationAction && actionable;
         const submit = actionable && task.approvalStep === "submit";
-        const orderAction = task.category === "订单" && (task.label === "订单交付" ? "查看交付安排"
+        const orderAction = task.technicalProgress
+          ? task.technicalProgress === "supplement" && actionable ? "补资料" : task.technicalQuestions ? "查看疑问" : "看进度"
+          : task.category === "订单" && (task.label === "订单交付" ? "查看交付安排"
           : orderTodoActions[task.activity ?? ""]?.[actionable ? 0 : 1]);
         const revisionHref = actionable && task.activity === "revision" ? task.revisionHref : undefined;
         const action = verify ? "去验证" : task.activity === "technical-costing" ? (actionable ? "查看协同反馈" : "查看技术协同")

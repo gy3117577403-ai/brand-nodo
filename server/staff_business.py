@@ -139,6 +139,7 @@ WRITES = {
     "stock": ("质量管理", "检验"), "recordArrival": ("发货管理", "发货"),
     "plan": ("发货管理", "备货"),
     "take": ("技术交接", "设计"), "finish": ("技术交接", "设计"), "return": ("技术交接", "设计"),
+    "question": ("技术交接", "设计"), "supplement": ("订单管理", "编辑"),
     "upload": ("技术交接", "设计"), "payment": ("回款与开票", "登记回款"), "invoice": ("回款与开票", "登记开票"),
     "reverse": ("回款与开票", "冲正"), "approve": ("订单管理", "审批"), "reject": ("订单管理", "审批"),
     "assign": ("订单管理", "指派"), "delegate": ("订单管理", "指派"),
@@ -171,6 +172,12 @@ def check_write(case, action, data):
         return
     need(action in WRITES, "该业务操作未向员工账号开放。", 403)
     menu, op = WRITES[action]
+    if action == "supplement" or (action == "upload" and case.sales):
+        need(action == "supplement" or data.get("category") == "技术资料", "仅可补充技术资料。", 403)
+        need(any(t["type"] == "handoff" and t["state"] == "returned"
+                 and (action == "upload" or t["id"] == data.get("ref")) for t in case.data.get("tasks", [])),
+             "找不到待补资料的技术交接。", 403)
+        menu, op = "订单管理", "编辑"
     if action in ("acceptTechnical", "assignTechnical"):
         # Dispatch validates both the live supervisor and the exact work item.
         return
@@ -182,6 +189,10 @@ def check_write(case, action, data):
     target = order_resource(case, menu, case.data.get("submittedBy"))
     if menu == "技术交接":
         task = next((x for x in case.data.get("tasks", []) if x["id"] == data.get("ref")), None)
+        if action in ("return", "question") and task and task["type"] == "handoff":
+            from order_work import manages_technical_task
+            if manages_technical_task(case, task):
+                return
         need(task and (action == "take" or task.get("person") == case.actor.id),
              "不能处理未指派的技术任务。", 403)
         target = technical_assignment(case, task)
