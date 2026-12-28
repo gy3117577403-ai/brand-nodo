@@ -46,7 +46,7 @@ export function Categories({categories,query,update,manager:m,manage,kind}:Props
     </button>;
   return <nav className="md-nav pc-categories" aria-label="物料分类">
     {group("","全部物料",<Boxes/>)}
-    {group(":pending","用途待分类",<FolderSearch/>)}
+    {group(":pending","产品分类",<FolderSearch/>)}
     {group(":reference","参考模型",<Box/>)}
     <hr/><div className="md-nav-label">用途分类
       {manage&&<Button type="button" size="sm" variant="ghost" aria-label="新增分类" title="新增分类"
@@ -162,7 +162,7 @@ export function Filters(props:Props){
   const chips=(["rate","formula","face","firstCategory","mesh"] as const).filter(k=>q[k]&&(!hidden||k==="firstCategory"||k==="mesh"));
   const captions={rate:costLabel(props.kind),formula:"成本公式",face:"面价",firstCategory:"一级分类",mesh:"模型状态"};
   const filtered=m.filter||q.category||q.text||chips.length||q.config||q.progress.length||q.assembly;
-  const category=q.category===":reference"?"参考模型":q.category===":pending"?"用途待分类":q.category;
+  const category=q.category===":reference"?"参考模型":q.category===":pending"?"产品分类":q.category;
   const label=layout.collapsed?"展开分类":"收起分类";
   return <>
     <div className="md-bar pc-actions">

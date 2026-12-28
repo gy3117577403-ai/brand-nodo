@@ -1,5 +1,5 @@
 import type { CostLibrary, MaterialCatalog, PriceRecord } from "./price-library-api";
-import { boundCost, specificationCount, validSale } from "./material-cost";
+import { boundCost, specificationCount, specificationLabel, validSale } from "./material-cost";
 import { drawingReview, groupName, priceGroups, type PriceGroup } from "./price-material-groups";
 import { registeredTrial } from "./fixing-layout";
 import type {Directory} from "./mount-directory-data";
@@ -155,7 +155,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   if(!review&&!p.meshUrl&&p.modelStatus==="no_mesh")warnings.push("暂无三维，请核对模型资料");
   const name=groupName(p,group);
   const paired=!!group?.paired;
-  const spec=paired?"铰链侧、锁侧各 1 根":p.specification.replace(/(钢)配置$/,"$1");
+  const spec=paired?"铰链侧、锁侧各 1 根":specificationLabel(p.specification).replace(/(钢)配置$/,"$1");
   const cabinet=names.join("、")||"待分类";
   const firstCategory=firstCategoryOf(p);
   const formula=!paired&&!p.priceHidden&&p.kind==="accessory"&&!!p.costRule;

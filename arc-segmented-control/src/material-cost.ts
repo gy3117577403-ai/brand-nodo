@@ -180,12 +180,16 @@ function specifications(rule: CostRule, material: string, item?: PriceRecord) {
 }
 
 // Only archived prices and valid, maintained overrides belong to the family list.
+export function specificationLabel(spec: string) {
+  return spec.replace(/^控制箱\s*·\s*(?=\S)/, "");
+}
+
 export function modelPriceRows(items: PriceRecord[], library?: CostLibrary) {
   return items.filter(p => !p.priceHidden).flatMap(p => {
     const rule = selectedRule(library, p.costRule?.rule);
     const material = p.costRule?.material || p.material || "";
     const original = p.costRule?.cabinet ?? {};
-    const archive = { p, spec: p.specification || p.name, material, sale: p.salesPrice, issue: p.facePriceIssue };
+    const archive = { p, spec: specificationLabel(p.specification || "") || p.name, material, sale: p.salesPrice, issue: p.facePriceIssue };
     if (!rule) return [archive];
     const sizes = new Map<string, FacePrice[]>();
     for (const face of currentFaces(p, rule)) {

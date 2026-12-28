@@ -5,6 +5,16 @@ import {
   modelPriceRows, specificationRows, validDimension, validSale,
 } from "../arc-segmented-control/src/material-cost.ts";
 
+test("规格面价隐藏控制箱前缀，保留原档案和其他柜型", () => {
+  const glass = { specification: "控制箱 · 玻璃门宽380 玻璃门高300 mm · SECC", salesPrice: "97.8851" };
+  const shelf = { specification: "JP · JP791164 · SECC" };
+  const [first, second] = modelPriceRows([glass, shelf]);
+  assert.equal(first.spec, "玻璃门宽380 玻璃门高300 mm · SECC");
+  assert.equal(first.sale, glass.salesPrice);
+  assert.equal(first.p.specification, "控制箱 · 玻璃门宽380 玻璃门高300 mm · SECC");
+  assert.equal(second.spec, shelf.specification);
+});
+
 function fixture() {
   const dims = { 宽度: 500, 深度: 200 };
   const other = { 宽度: 500, 深度: 250 };

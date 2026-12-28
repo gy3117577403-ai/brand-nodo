@@ -5,7 +5,7 @@ import Button from "./arc/button/button";
 import { sortDataTableRows, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { useCabinetScope } from "./material-zone-controls";
 import { useMaterials } from "./material-management";
-import { modelPriceRows } from "./material-cost";
+import { modelPriceRows, specificationLabel } from "./material-cost";
 import { priceLabels, type ModelKind, type MaterialCatalog, type PriceRecord, type FacePrice } from "./price-library-api";
 import type { CatalogProps } from "./price-catalog";
 import { Preview } from "./mount-directory-parts";
@@ -109,19 +109,25 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     const options=groups.get(key);
     if(!options||options.length<2)return null;
     const count=families.get(key)?.length??options.length;
+    const spec=specificationLabel(p.specification)||p.code;
+    const material=p.costRule?.material||p.material;
+    const suffix=material?" · "+material:"";
+    const size=suffix&&spec.endsWith(suffix)?spec.slice(0,-suffix.length):spec;
+    const caption=size.replaceAll(name+"宽","宽").replaceAll(name+"高","高").replaceAll(name+"深","深");
     return <label className="pc-size-picker">
-      <select value={p.id} aria-label={name+"规格"} title={p.specification}
+      <select value={p.id} aria-label={name+"规格"} title={spec}
         disabled={manager.batch && manager.selected.includes(p.id)}
         onChange={event=>{
           const id=event.currentTarget.value;
           setSelectedSpecs(old=>({...old,[key]:id}));
           mark(id);
         }}>
+        {"HTMLSelectedContentElement" in window&&<button type="button">{caption}</button>}
         {[...options].sort((a,b)=>orderByCode.compare(a.code,b.code)).map(item=><option key={item.id} value={item.id} title={item.code}>
-          {item.specification||item.code}
+          {specificationLabel(item.specification)||item.code}
         </option>)}
       </select>
-      <small>{[p.costRule?.material||p.material,count+" 个规格"].filter(Boolean).join(" · ")}</small>
+      <small>{[material,count+" 个规格"].filter(Boolean).join(" · ")}</small>
     </label>;
   }
   const ordered=sortDataTableRows(entries,sort??null);

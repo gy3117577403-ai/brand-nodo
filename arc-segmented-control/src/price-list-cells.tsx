@@ -10,6 +10,7 @@ import { costLabel, listProgress, targetName, type Entry } from "./price-list-da
 import { Command, type Manager } from "./price-list-filters";
 import type { MaterialCatalog, PriceRecord } from "./price-library-api";
 import { titleOf } from "./standard-config";
+import { specificationLabel } from "./material-cost";
 import { MaterialProgress } from "./material-zone-controls";
 import { MaterialTags } from "./material-management";
 
@@ -26,7 +27,7 @@ export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<
   const {p,warnings,group,name=p.name}=row;
   const target=useRef<HTMLButtonElement>(null);
   const caption=listedCode(p,group);
-  const title=[name,caption,group?.paired?"":p.specification].filter(Boolean).join(" · ");
+  const title=[name,caption,group?.paired?"":specificationLabel(p.specification)].filter(Boolean).join(" · ");
   return <div className="md-item" data-item={p.id} data-selected={selected||undefined} data-grouped={!!group||undefined}>
     {manage&&<Checkbox aria-label={"选择 "+title} disabled={!!group?.paired}
       title={group?.paired?"请在分件档案中分别维护":undefined} checked={m.selected.includes(p.id)} onCheckedChange={()=>m.toggle(p.id)}/>}
@@ -113,7 +114,7 @@ export function Actions({row,manager:m,manage,open,preview,info}:RowProps&Detail
 export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,trial}:RowProps&Detail&{specPicker?:ReactNode;rate:ReactNode;face:ReactNode;evidence?:ReactNode;trial?:string}){
   const {p,group,name}=row;
   const batch=m.batch&&!group?.paired;
-  const caption=[listedCode(p,group),group?.paired?"":p.specification].filter(Boolean).join(" · ");
+  const caption=[listedCode(p,group),group?.paired?"":row.spec].filter(Boolean).join(" · ");
   return <Card className="price-card" title={name} description={caption}
     media={<div className="price-cover">
       <GridPoster key={posterKey(p)} item={p}/>
