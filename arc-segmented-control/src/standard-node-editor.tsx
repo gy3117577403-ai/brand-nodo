@@ -8,6 +8,7 @@ import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
 import type { Condition, ConfigItem, ConfigNode, ConfigRule, Quantity } from "./standard-api";
 import profile from "./ae-linkage.json" with {type:"json"};
+import { aeKitPartName } from "./ae-kits";
 import "./standard-node-editor.css";
 
 type Props = {
@@ -55,7 +56,7 @@ function MaterialFields({ target, update, items, node, readOnly }: Pick<Props, "
       {item && !item.priced && <small>待补价</small>}
       {item?.parts && <details>
         <summary>套件组成 · {item.parts.length} 件</summary>
-        {item.parts.map(part => <div key={part.id}><small>{part.name} · {part.code}</small></div>)}
+        {item.parts.map(part => <div key={part.id}><small title={part.code}>{aeKitPartName(part.code,part.name)}</small></div>)}
       </details>}
     </div>
     <div className="snde-qty">

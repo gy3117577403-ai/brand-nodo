@@ -5,6 +5,35 @@ import profile from "./ae-linkage.json" with {type:"json"};
 type Item={id?:string;guide?:Mount["guide"];row?:BomRow;parts:Mount[];structure?:{id:string;parent?:string;owner?:string}};
 const inner=profile.innerDoor.codes;
 const postCodes=[inner.post03,inner.post0301];
+const innerPrefix="structure/inner-panel/";
+const parentKit:Record<string,string>={
+  stud:"lift",nut:"lift",sleeve:"lift",pin:"hinge",tube:"hinge",
+  upper:"lock",lower:"lock",guide:"lock",brace:"strip",
+};
+
+type SectionEntry=Item&{source?:string;roleItem?:BomRow;related?:boolean};
+export function assemblySection(entry:SectionEntry){
+  const item=entry.row??entry.roleItem;
+  if(item){
+    if(item.innerFollower||item.lockFollower||entry.related||item.source==="关联")return "hardware";
+    return item.standard?"standard":"optional";
+  }
+  if(entry.id==="foam")return entry.source==="自选"?"optional":"standard";
+  if(entry.structure&&!entry.structure.owner)return "structure";
+  if(entry.related||entry.structure?.owner||entry.guide||entry.source==="联动")return "hardware";
+  return entry.source==="标配"||entry.source==="随门"?"standard":"optional";
+}
+
+// Display names and per-cabinet quantities follow the same installation as
+// sales. Keep the underlying lengths, mesh targets and fasteners untouched.
+export function assemblyCaption(id:string,name:string,qty:string,sheet:Sheet){
+  const seal=id==="foam"?sheet.linkage?.foam?.perUnit:
+    id===innerPrefix+"foam"?sheet.fixingPlan?.innerDoor?.kits?.find(k=>k.kind==="foam")?.length:undefined;
+  if(id===innerPrefix+"hinge")name="内门铰链";
+  if(id.startsWith("control/lift/")&&!name.startsWith("外门"))name="外门"+name.replace(/^门/,"");
+  if(id==="foam"&&!name.startsWith("外门"))name="外门 "+name;
+  return {name,qty:seal&&seal>0?Number((seal/1000).toFixed(5))+" 米":qty};
+}
 
 // This is a projection for the assembly inspector only. The BOM order, quantities,
 // edit permissions and the distinction between manual and automatic rows stay intact.
@@ -29,6 +58,12 @@ export function assemblyTree<T extends Item>(entries:readonly T[],fix?:Sheet["fi
     const r=e.row;
     if(e.guide)return byId.get(e.guide.owner);
     if(e.parts.length&&e.parts.every(m=>m.interior?.linked))return entries.find(owner=>owner.id==="control/light/0");
+    if(e.id?.startsWith(innerPrefix)){
+      const role=parentKit[e.id.slice(innerPrefix.length)];
+      // Resolve within the same inner leaf, even if both doors use the same SKU.
+      const owners=role&&entries.filter(v=>v.id===innerPrefix+role&&v.structure?.owner===e.structure?.owner);
+      if(owners&&owners.length===1)return owners[0];
+    }
     if(e.structure?.owner)return byId.get(e.structure.owner);
     if(e.id?.startsWith("support/control/"))return entries.find(owner=>owner.id===e.id!.slice(8));
     if(e.id==="foam-lap")return entries.find(owner=>owner.id==="foam");

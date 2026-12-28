@@ -1,7 +1,9 @@
 import { aeKits } from "./ae-kits.ts";
+export { aeKitPartName } from "./ae-kits.ts";
 
 type Part = {
   id?: string; code?: string; unit: string; group?: string; parentItemId?: string;
+  key?: string; lineId?: string; position?: string; inner?: boolean; kitId?: string; kitRole?: string;
   quantity?: number | null; perUnit?: number; total?: number;
 };
 type Entry<T> = { first: T; kit?: undefined } | {
@@ -10,21 +12,33 @@ type Entry<T> = { first: T; kit?: undefined } | {
 
 export const kitFor = (code?: string) => aeKits.find(kit => kit.codes.includes(code ?? ""));
 
-// Group only within one ledger. Never use a kit as a persisted article or an extra charge.
+// Keep each product, parent installation and ledger separate. A kit is not an extra charge.
 export function kitEntries<T extends Part>(rows: readonly T[]): Entry<T>[] {
   const pairs = new Map<T, Entry<T>>();
   const taken = new Set<T>();
   for (const kit of aeKits) {
-    const parts = rows.filter(row => kit.codes.includes(row.code ?? ""));
-    if (parts.length !== 2) continue;
-    const [first, second] = parts;
-    const quantity = first.quantity ?? first.perUnit;
-    if (first.code === second.code || first.id === second.id || first.unit !== second.unit ||
-        first.parentItemId !== second.parentItemId || first.group !== second.group ||
-        !quantity || quantity < 1 || !Number.isInteger(quantity) ||
-        quantity !== (second.quantity ?? second.perUnit) || first.total !== second.total) continue;
-    pairs.set(first, { first, kit, members: [first, second], quantity });
-    taken.add(second);
+    const scopes = new Map<string, T[]>();
+    for (const row of rows) {
+      if (row.kitId ? row.kitId !== "kit:ae:" + kit.id : !kit.codes.includes(row.code ?? "")) continue;
+      const key = JSON.stringify([row.lineId, row.parentItemId, row.group, row.position, !!row.inner]);
+      const parts = scopes.get(key) ?? [];
+      parts.push(row);
+      scopes.set(key, parts);
+    }
+    for (const parts of scopes.values()) {
+      if (parts.length !== 2) continue;
+      const [first, second] = parts;
+      const quantity = first.quantity ?? first.perUnit;
+      const roles = kit.id === "posts" ? ["hinge","lock"] : ["top","bottom"];
+      const matched = first.kitId || second.kitId
+        ? first.kitId === second.kitId && roles.every(role => parts.some(p => p.kitRole === role))
+        : first.code !== second.code;
+      if (!matched || (first.id ?? first.key) === (second.id ?? second.key) || first.unit !== second.unit ||
+          !quantity || (quantity < 0 && !first.key) || !Number.isInteger(quantity) ||
+          quantity !== (second.quantity ?? second.perUnit) || first.total !== second.total) continue;
+      pairs.set(first, { first, kit, members: [first, second], quantity });
+      taken.add(second);
+    }
   }
   return rows.filter(row => !taken.has(row)).map(first => pairs.get(first) ?? { first });
 }

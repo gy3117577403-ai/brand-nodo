@@ -23,7 +23,7 @@ export function InnerPostPanel({test,field,measure,space,update}:{
   const status=test.adjusting?"核对中":error?"检查失败":!ready?"核对中":space?"仅核空间":blocked?"装配受阻":"试装待核";
   return <div className="cpr-panel">
     <header><div><h3>{space?"内门安装空间":"内门板与立柱"}</h3>
-      <span className="cp-code">{space?"双开门 · 未选配":"03 / 03.01 · Z 形折弯"}</span></div>
+      <span className="cp-code">{space?"双开门 · 未选配":"铰链侧与锁侧立柱 · Z 形折弯"}</span></div>
       <span className="cp-status" role="status" data-tone={error||blocked?"red":ready?"amber":"gray"}>{status}</span>
     </header>
     {blocked&&<div className="cp-warn" role="alert">{issues.map(t=><div key={t}>{t}</div>)}</div>}
@@ -40,12 +40,12 @@ export function InnerPostPanel({test,field,measure,space,update}:{
         {space?<Facts lines={[
           ["内门参考面","距柜前 "+m.recess+" mm"],
           ["立柱后沿","距柜前 "+m.back+" mm"],
-          ["03 / 03.01 宽度",(m.rule.joint?.postWidth??m.rule.postWidth)+" / "+m.rule.postWidth+" mm"]
+          ["铰链侧 / 锁侧立柱宽度",(m.rule.joint?.postWidth??m.rule.postWidth)+" / "+m.rule.postWidth+" mm"]
         ]}/>:<Facts lines={[
-          ["转轴侧 03",m.plan?.config.hand==="right"?"右侧":"左侧"],
+          ["铰链侧立柱",m.plan?.config.hand==="right"?"右侧":"左侧"],
           ["转轴距柜前",m.plan?.pivot[1]+" mm"],
-          ["03 / 03.01 宽度",(m.rule.joint?.postWidth??m.rule.postWidth)+" / "+m.rule.postWidth+" mm"],
-          ["锁侧 03.01",m.plan?.config.hand==="right"?"左侧":"右侧"],
+          ["铰链侧 / 锁侧立柱宽度",(m.rule.joint?.postWidth??m.rule.postWidth)+" / "+m.rule.postWidth+" mm"],
+          ["锁侧立柱",m.plan?.config.hand==="right"?"左侧":"右侧"],
           ["焊点距柜底",m.studs.slice(0,3).map(p=>p[2]).join(" / ")+" mm"]
         ]}/>}
       </section>

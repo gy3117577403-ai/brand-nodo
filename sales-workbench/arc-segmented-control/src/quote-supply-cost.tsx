@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import type { SupplyBreakdown, SupplyCostRow } from "./selection-api";
 import { money } from "./quote-material-cost";
-import { kitEntries, kitAmount } from "./quote-kits";
+import { aeKitPartName, kitEntries, kitAmount } from "./quote-kits";
 import "./quote-supply-cost.css";
 
 const pending = (row: SupplyCostRow) => !row.included && (Boolean(row.issue) || row.amount == null);
@@ -34,7 +34,7 @@ export function SupplyItem({ row, usageLabel = "每台用量" }: { row: SupplyCo
   const priceSource = row.priceSource;
   return <details className="mat-item supply-item">
     <summary>
-      <span><strong>{row.name}</strong>
+      <span><strong>{aeKitPartName(row.code,row.name)}</strong>
         {row.specification && <small>{row.specification}</small>}
         {pending(row) && row.issue && <small className="supply-issue">{row.issue}</small>}
       </span>

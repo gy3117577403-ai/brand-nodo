@@ -1,3 +1,4 @@
+import {aeKitPartName,aeMountedPartName} from "./ae-kits";
 import {parameter,stockName} from "./assembly-mass";
 import {braceVariant} from "./door-brace";
 import {modes} from "./profile-geometry";
@@ -109,7 +110,7 @@ function Details({row:r,items,sheet}:{row:BomRow;items:PriceRecord[];sheet:Sheet
     ...(explanation?[["带入依据",explanation]]:[]),
   ];
   return <details className="bom-row-detail">
-    <summary><ChevronRight size={14}/><span><strong>{r.name}</strong><small>{custom?r.mountLink?.issue||sites.map(([k,v])=>k+" · "+v).join("、"):r.mountEdition?.placement?.kind==="panel"&&r.mountEdition.placement.host?r.mountLink?.issue||"装于 "+hostTitle(r.mountEdition.placement.host):fitted||r.specification||r.code}
+    <summary><ChevronRight size={14}/><span><strong>{aeMountedPartName(r)}</strong><small>{custom?r.mountLink?.issue||sites.map(([k,v])=>k+" · "+v).join("、"):r.mountEdition?.placement?.kind==="panel"&&r.mountEdition.placement.host?r.mountLink?.issue||"装于 "+hostTitle(r.mountEdition.placement.host):fitted||r.specification||r.code}
       {r.modelStatus==="unmatched"?" · 模型待核对":""}</small></span></summary>
     <dl>{data.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
   </details>;
@@ -132,12 +133,12 @@ export function Actual({sheet,items,edit}:ViewProps){
       <div className="bom-name"><Details row={r} items={items} sheet={sheet}/>
         <small>{r.kind==="accessory"?"自制":"采购"} · {r.source}{r.mode!=="leaf"?" · 总成":""}</small>
       </div>
-      {edit&&!r.assemblyCount?<button className="bom-qty" type="button" aria-label={"修改用量 "+r.name} onClick={()=>edit({type:"quantity",row:r})}>
+      {edit&&!r.assemblyCount?<button className="bom-qty" type="button" aria-label={"修改用量 "+aeMountedPartName(r)} onClick={()=>edit({type:"quantity",row:r})}>
         × {r.perUnit} {r.unit} <Pencil size={12}/></button>:<span>× {r.perUnit} {r.unit}</span>}
       {sheet.total!==undefined&&<b>{money(r.subtotal)}</b>}
       {edit&&<div className="bom-line bom-row-tools">
-        <button type="button" aria-label={"更换 "+r.name} onClick={()=>edit({type:"replace",row:r})}><ArrowLeftRight size={14}/>更换</button>
-        <button type="button" aria-label={"移除 "+r.name} onClick={()=>edit({type:"remove",row:r})}><Trash2 size={14}/>移除</button>
+        <button type="button" aria-label={"更换 "+aeMountedPartName(r)} onClick={()=>edit({type:"replace",row:r})}><ArrowLeftRight size={14}/>更换</button>
+        <button type="button" aria-label={"移除 "+aeMountedPartName(r)} onClick={()=>edit({type:"remove",row:r})}><Trash2 size={14}/>移除</button>
       </div>}
     </div>;
       if(!pair)return part(row);
@@ -190,7 +191,7 @@ export function Tree({sheet,items,edit}:ViewProps){
     {kitRows(sheet.fixingPlan?.innerDoor?.kits??[],k=>k.code?{id:k.kind??k.name,code:k.code}:undefined,
       ()=>"inner",(a,b)=>a.unit===b.unit&&a.perUnit===b.perUnit&&Number.isInteger(a.perUnit)&&a.perUnit>0).map(({row,pair})=>{
       const line=(kit:typeof row)=><div className="bom-line link-length" key={kit.name}>
-      {kit.name}{kit.code&&" · "+kit.code}{kit.length!=null&&" · "+kit.length+" mm"} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>;
+      {aeKitPartName(kit.code,kit.name)}{kit.code&&" · "+kit.code}{kit.length!=null&&" · "+kit.length+" mm"} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>;
       return pair?<details key={pair.key}><summary style={{cursor:"pointer"}}>内门 · {pair.kit.name} · 每台 {row.perUnit} 套 · 合计 {sheet.units*row.perUnit} 套 · 待核价，未计入金额</summary>
         {pair.parts.map(line)}</details>:line(row);
     })}
@@ -220,7 +221,7 @@ export function Tree({sheet,items,edit}:ViewProps){
                 <td><div className="bom-tree-name" style={{paddingLeft:Math.min(45,r.depth*13)}}>
                   <small>{index+1}.{path.join(".")}{member?"."+member:""}</small>
                   <div><Details row={r} items={items} sheet={sheet}/><small>{r.code} · {r.kind==="accessory"?"自制":"采购"}</small>
-                    {r.rod?.length!=null&&<small>{r.rod.side==="top"?"上杆":"下杆"} · 装配长度 {r.rod.length} mm</small>}
+                    {r.rod?.length!=null&&<small>装配长度 {r.rod.length} mm</small>}
                     {rodNote(r.rod)&&<small className="link-alert">{rodNote(r.rod)}</small>}
                     {r.seal&&<small className={r.seal.issue?"link-alert":""}>{r.seal.issue||"上下各一件 · 示意 "+r.seal.size.join(" × ")+" mm"}</small>}
                   </div>
@@ -231,7 +232,7 @@ export function Tree({sheet,items,edit}:ViewProps){
                   {r.charged&&r.mode!=="children"&&<small>{r.unitCost==null?"缺价":r.basis}</small>}</td>
                   <td>{!r.charged?"仅展开":money(r.total)}{r.charged&&r.mode==="children"&&<small>汇总值</small>}</td></>}
                 {edit&&<td>{r.measure!=="metre"&&<button type="button" className="bom-text"
-                  onClick={()=>edit({type:"assembly",row:r})} aria-label={"设置组成 "+r.name}>
+                  onClick={()=>edit({type:"assembly",row:r})} aria-label={"设置组成 "+aeMountedPartName(r)}>
                   {r.mode==="leaf"?"＋ 组成":"编辑"}</button>}</td>}
               </tr>;
               if(!pair)return part(r);
@@ -260,7 +261,7 @@ export function Tree({sheet,items,edit}:ViewProps){
 function Diff({rows}:{rows:LineChange[]}){
   return <div className="bom-diff">
     {rows.map(c=><div key={c.path}>
-      <span>{c.name}<small>{c.specification||c.code}</small></span>
+      <span>{aeKitPartName(c.code,c.name)}<small>{c.specification||c.code}</small></span>
       <span>{c.oldCount} → {c.newCount} {c.unit}</span>
       {c.oldCost!==undefined&&<span>{c.oldCost===null?"—":money(c.oldCost)} → {c.newCost===null?"—":money(c.newCost)}</span>}
     </div>)}

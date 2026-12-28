@@ -1,5 +1,6 @@
 import type { CostLibrary, MaterialCatalog, PriceRecord } from "./price-library-api";
 import { attachmentCategory } from "./attachment-categories";
+import { kitWords } from "./ae-kits";
 import { boundCost, specificationCount, specificationLabel, validSale } from "./material-cost";
 import { drawingReview, groupName, priceGroups, type PriceGroup } from "./price-material-groups";
 import { registeredTrial } from "./fixing-layout";
@@ -254,7 +255,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   const sale=p.priceHidden||paired||faceIssue?null:formula?trial?.sale:p.salesPrice;
   const face=validSale(sale)?Number(sale):null;
   const faceStatus=p.priceHidden?"":paired?"分件查看":faceIssue?"待核对":face!==null?"已定面价":p.selectable===false?"仅参考":"待补面价";
-  const aliases=group?.parts.flatMap(part=>[part.name,part.name.replace(/\s/g,""),part.code,part.specification])??[];
+  const aliases=group?.parts.flatMap(part=>[part.name,part.name.replace(/\s/g,""),part.code,part.specification,kitWords(part.code)])??[];
   return {p,id:p.id,name,spec,group,review,price,face,faceCount,faceStatus,formula,reason,rateIssue,faceIssue,firstCategory,
     cabinet,config:configs.join("、"),configs,details,warnings,
     text:normalize([name,p.name,p.code,p.modelCode,p.specification,p.material,firstCategory,categoryOf(p),cabinet,...targets,...configs,

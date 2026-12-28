@@ -4,6 +4,7 @@ import { materialsChanged, MaterialTags, useMaterials } from "./material-managem
 import { QuickPrice } from "./material-pricing";
 import { MaterialCatalogView } from "./price-material-list";
 import { priceGroups } from "./price-material-groups";
+import { aeKitPartName, kitWords } from "./ae-kits";
 import { Identity } from "./price-list-cells";
 import { GridPoster, Preview, posterKey } from "./mount-directory-parts";
 import { recent } from "./workspace-snapshot";
@@ -150,8 +151,9 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
     const group = groups?.get(item.id);
     return group?.paired ? group.labels[group.parts.indexOf(item)] : "";
   };
+  const partLabel = (item: PriceRecord) => item.kitPartName || aeKitPartName(item.code,item.name);
   const filtered = data.items.filter((item) => {
-    const haystack = normalized([item.name, item.code, item.modelCode, groups?.get(item.id)?.name, role(item), ...(sheet
+    const haystack = normalized([item.name, item.code, item.modelCode, groups?.get(item.id)?.name, role(item), kitWords(item.code), ...(sheet
       ? [item.category, item.supplyCondition] : [item.specification]),
       ...(models ? [priceLabels[kind], categoryLabel(item)] : [])].join(" "));
     return words.every((word) => haystack.includes(word)) && filters.every((chip) => chip.id === "config" || statusFilter(chip) || matches(item, chip));
@@ -216,7 +218,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
         </div>
           : models && mode === "grid" ? <div className="price-grid" aria-label={priceLabels[kind]}>
             {rows.map((item) => <Card key={item.id} className="price-card"
-              title={item.name} description={[role(item), item.code, item.specification].filter(Boolean).join(" · ")}
+              title={partLabel(item)} description={[groups?.get(item.id)?.name, item.code, item.specification].filter(Boolean).join(" · ")}
               media={<div className="price-cover">
                 {cabinetPicker ? <GridPoster key={posterKey(item)} item={item}/> : item.imageUrl ? <img alt="" width={320} height={216} loading="lazy" decoding="async"
                   src={assetUrl(item.imageUrl)}
@@ -250,11 +252,11 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
                 <td><button className="price-table-link" type="button"
                   aria-label={manager.batch ? "选择 " + [item.name, item.code, item.specification].filter(Boolean).join(" ") : undefined}
                   aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}>
-                  {sheet ? item.code || item.category : item.name}</button>
+                  {sheet ? item.code || item.category : partLabel(item)}</button>
                   {sheet ? (item.code || item.supplyCondition) &&
                     <small>{[item.code && item.category, item.supplyCondition].filter(Boolean).join(" · ")}</small>
                     : item.code && item.code !== item.name && <small>{item.code}</small>}</td>
-                {kind !== "coating" && <td>{sheet ? item.density ?? "待补" : [role(item),item.specification].filter(Boolean).join(" · ") || "—"}</td>}
+                {kind !== "coating" && <td>{sheet ? item.density ?? "待补" : [groups?.get(item.id)?.name,item.specification].filter(Boolean).join(" · ") || "—"}</td>}
                 <td>{price(item)}</td>
                 {sheet && <td>{item.basis}</td>}
                 {kind !== "coating" && !freight && <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")

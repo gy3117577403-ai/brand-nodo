@@ -4,6 +4,7 @@ import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Input } from "./arc/input/input";
 import { TimedLoad } from "./quote-cost-progress";
+import { aeKitPartName, kitEntries } from "./quote-kits";
 import { explain, type AccessoryPriceDetail, type SelectionLine } from "./selection-api";
 import "./quote-accessory-prices.css";
 
@@ -144,22 +145,25 @@ export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact 
               {!working && !error && (!rows.length || onlyPending && !pending) && <p>{onlyPending ? "没有待补价的附件" : "暂无附件价格明细"}</p>}
               {groups.map(group => {
                 const { line, details } = group;
-                const visible = onlyPending ? details.filter(row => row.source === "pending") : details;
+                const visible = kitEntries(details).filter(entry => !onlyPending ||
+                  (entry.kit ? entry.members : [entry.first]).some(row => row.source === "pending"));
                 if (!visible.length) return null;
                 return <section key={line.key} aria-label={line.name}>
                   <h3>第 {line.number} 项 · {line.name}<small>{line.fields.quantity} {line.fields.unit}</small></h3>
                   <div className="accessory-price-grid accessory-price-head" aria-hidden="true">
                     <span>附件</span><span>整单用量</span><span>单价（元）</span><span>来源</span><span>金额（元）</span>
                   </div>
-                  {visible.map(row => {
+                  {visible.map(entry => {
+                    const renderRow = (row: AccessoryPriceDetail) => {
                     const id = keyFor(group, row);
                     const raw = draft[id] ?? (row.unitCents == null ? "" : price(row.unitCents));
                     const count = Number(line.fields.quantity);
                     const changing = Object.hasOwn(draft, id);
                     const temporary = row.source === "temporary";
-                    const name = [line.name, row.position, row.name].filter(Boolean).join(" ");
+                    const label = aeKitPartName(row.code,row.name);
+                    const name = [line.name, row.position, label].filter(Boolean).join(" ");
                     return <div className="accessory-price-grid accessory-price-row" key={row.key} data-source={row.source}>
-                      <span>{row.name}<small>{[row.position, row.code].filter(Boolean).join(" · ")}</small></span>
+                      <span title={row.code}>{label}<small>{entry.kit ? row.position : [row.position, row.code].filter(Boolean).join(" · ")}</small></span>
                       <span>{numberFormat.format(row.perUnit * count)} {row.unit}
                         {count > 1 && <small>{numberFormat.format(row.perUnit)} × {count}</small>}</span>
                       {editable ? <div>
@@ -177,6 +181,21 @@ export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact 
                       <span className="accessory-price-source">{changing ? raw.trim() ? "待应用" : restoreLabel(row.key) : sources[row.source]}</span>
                       <strong>{row.amountCents == null ? "—" : yuan(row.amountCents * count)}</strong>
                     </div>;
+                    };
+                    if (!entry.kit) return renderRow(entry.first);
+                    const [a,b] = entry.members;
+                    const total = entry.quantity * Number(line.fields.quantity);
+                    const pending = a.amountCents == null || b.amountCents == null;
+                    return <details className="accessory-price-kit" key={a.key} open={onlyPending}>
+                      <summary className="accessory-price-grid accessory-price-row">
+                        <span>{entry.kit.name}<small>{a.position}</small></span>
+                        <span>{numberFormat.format(total)} 套</span>
+                        <span>{a.unitCents == null || b.unitCents == null ? "—" : yuan(a.unitCents+b.unitCents)}</span>
+                        <span>{pending ? "待补价" : "查看分件"}</span>
+                        <strong>{pending ? "—" : yuan((a.amountCents!+b.amountCents!)*Number(line.fields.quantity))}</strong>
+                      </summary>
+                      {entry.members.map(renderRow)}
+                    </details>;
                   })}
                 </section>;
               })}

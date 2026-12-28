@@ -156,8 +156,14 @@ class SalesDoorLockTests(SalesSelectionFixture):
         price(None)
         saved = self.save(fields)["fields"]
         self.assertIsNone(saved["salesAssembly"]["doorLock"]["deltaCents"])
-        with self.assertRaises(Problem):
-            self.price(fields)
+        audit = self.price(fields)["priceAudit"][KEYS[0]]
+        self.assertTrue(audit["pending"])
+        details = audit["priceDetails"]
+        self.assertEqual([p["amountCents"] for p in details if p["source"] == "pending"], [None])
+        # A missing lock price must not drop or duplicate the two priced rods.
+        self.assertCountEqual([(p["code"], p["amountCents"]) for p in details
+                               if p["code"] in wb.material_standards.AE_RODS],
+                              [("30199000155", 200), ("30199000156", 200)])
         price("35.00")
         self.assertEqual(self.save(fields)["fields"]["salesAssembly"]["doorLock"]["deltaCents"], 1900)
         price("40.00")

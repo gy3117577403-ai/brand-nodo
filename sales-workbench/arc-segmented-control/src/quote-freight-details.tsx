@@ -5,7 +5,7 @@ import { Input } from "./arc/input/input";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { TimedLoad } from "./quote-cost-progress";
 import { money } from "./quote-material-cost";
-import { kitEntries } from "./quote-kits";
+import { aeKitPartName, kitEntries } from "./quote-kits";
 import { calculateFreight, freightMode, inputCents, type FreightBasis, type FreightMode,
   type FreightSetting } from "./quote-cost-freight";
 import "./quote-freight-details.css";
@@ -42,7 +42,7 @@ function Weights({ basis }: { basis: FreightBasis }) {
     row.weight == null || !Number.isFinite(row.weight) || row.weight <= 0);
   const pending = entries.filter(entry => entry.kit ? entry.members.some(missing) : missing(entry.first)).length;
   const item = (row: Part) => <div className="freight-item" key={row.key}>
-    <span title={row.code}>{row.name}<small>{row.status === "include" && kg(row.unitKg, 6) + " × "}
+    <span title={row.code}>{aeKitPartName(row.code,row.name)}<small>{row.status === "include" && kg(row.unitKg, 6) + " × "}
       {row.quantity > 0 && row.quantity + " " + row.unit + " · "}{row.issue || row.source}</small></span>
     <span data-pending={missing(row) || undefined}>{row.status === "exempt" ? "免计" : kg(row.weight, 6)}</span>
   </div>;

@@ -3,7 +3,7 @@ import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { CostProgress, TimedLoad } from "./quote-cost-progress";
 import { revisedSelection, type MaterialBook } from "./quote-material-book";
-import { kitEntries, kitAmount } from "./quote-kits";
+import { aeKitPartName, kitEntries, kitAmount } from "./quote-kits";
 import { type MaterialBreakdown, type MaterialCostRow, type SelectionLine, type Specs } from "./selection-api";
 import "./quote-material-cost.css";
 
@@ -34,7 +34,7 @@ function CostItem({ row, loss }: { row: MaterialCostRow; loss: number }) {
   const blank = row.length != null && row.width != null;
   return <details className="mat-item">
     <summary>
-      <span><strong>{row.name}</strong><small>{row.grade}</small></span>
+      <span><strong>{aeKitPartName(row.code,row.name)}</strong><small>{row.grade}</small></span>
       <span>{blank ? concise(row.length!) + " × " + concise(row.width!) : row.code}</span>
       <span>{quantity(row)}</span>
       <span>{row.weight != null ? concise(row.weight) + " kg" : "—"}</span>
@@ -74,7 +74,7 @@ export function Breakdown({ result, group }: { result: MaterialBreakdown; group?
             <summary>{entry.kit.name} × {entry.quantity} 套 <span>{reason(entry.members.find(pending)!)}</span></summary>
             {entry.members.map(part => <CostItem key={part.key} row={part} loss={result.lossPercent} />)}
           </details>
-          : <><span>{row.name} × {quantity(row)}{row.code ? " · " + row.code : ""}
+          : <><span>{aeKitPartName(row.code,row.name)} × {quantity(row)}{row.code ? " · " + row.code : ""}
             {row.grade && " · " + row.grade}</span><span title={row.issue}>{reason(row)}</span></>}
         </li>;
       })}</ul>

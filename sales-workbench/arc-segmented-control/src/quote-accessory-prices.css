@@ -11,6 +11,10 @@
   font-variant-numeric: tabular-nums;
 }
 .accessory-price-row label:empty { display: none; }
+.accessory-price-kit > summary { cursor: pointer; }
+.accessory-price-kit > summary > span:first-child::before { content:"›"; display:inline-block; margin-inline-end:7px; }
+.accessory-price-kit[open] > summary > span:first-child::before { transform:rotate(90deg); }
+.accessory-price-kit > div > span:first-child { padding-inline-start:16px; }
 .accessory-price-tools, .accessory-price-footer {
   display: flex;
   gap: 8px;

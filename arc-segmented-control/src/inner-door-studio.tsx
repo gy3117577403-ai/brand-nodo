@@ -201,7 +201,7 @@ function Editor({embedded,source,spec,setSpec,records,close,start,sheet,apply,po
                 <small>名义外露 {fit.projection} mm · 焊后啮合待核</small>
                 <small>先紧固立柱，再装铰链</small>
               </details>}
-              <details><summary>立柱宽度 · 03 为 {r.joint?.postWidth??r.postWidth} mm，03.01 为 {r.postWidth} mm</summary>
+              <details><summary>立柱宽度 · 铰链侧 {r.joint?.postWidth??r.postWidth} mm，锁侧 {r.postWidth} mm</summary>
                 {r.joint&&<small>铰链孔 {r.joint.slot.join(" × ")} mm，孔距 {r.joint.pitch} mm</small>}
                 <small>图号 {r.drawing} · 规则 V{r.revision}。短折边朝门，长折边朝柜内。按展开图长圆孔 {r.slot.join(" × ")} mm 试装，成形图孔心相差 4 mm。</small>
               </details>

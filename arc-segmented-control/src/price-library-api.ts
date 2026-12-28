@@ -50,6 +50,10 @@ export type FacePriceEntry = Omit<FacePrice, "actor" | "created"> & { id: string
 export type FreightMode = "auto" | "include" | "exempt" | "pending";
 type FreightEdit = { freightMode: FreightMode; freightUnitKg?: string };
 export type PriceRecord = {
+  kitId?: string;
+  kitRole?: "hinge" | "lock" | "top" | "bottom";
+  kitName?: string;
+  kitPartName?: string;
   freightMode?: FreightMode;
   freightUnitKg?: number;
   costRule?: CostBinding;

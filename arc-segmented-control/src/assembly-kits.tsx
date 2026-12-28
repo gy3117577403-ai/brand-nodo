@@ -4,10 +4,7 @@ import type {BomRow,Sheet} from "./bom-data";
 
 type Kit=typeof aeKits[number];
 export type TechnicalPair<T>={kit:Kit;parts:[T,T];key:string};
-export const kitWords=(code:string)=>{
-  const kit=aeKits.find(v=>v.codes.includes(code));
-  return kit?[kit.name,...kit.codes,...kit.labels].join(" "):"";
-};
+export {kitWords} from "./ae-kits";
 
 // No synthetic material is ever passed to a save, review, pick or placement.
 export function kitRows<T>(rows:T[],record:(r:T)=>{code:string;id:string}|undefined,
@@ -64,6 +61,6 @@ export function KitSwitch({kit,value,change}:{kit:Kit;value:number;change:(n:num
   return <select aria-label={kit.name+"分件"} value={value} title={kit.codes[value]}
     style={{font:"inherit",fontSize:12,color:"var(--focus)",background:"transparent",border:"1px solid var(--border)",borderRadius:5,maxWidth:"100%",padding:"2px 3px"}}
     onClick={e=>e.stopPropagation()} onChange={e=>change(Number(e.target.value))}>
-    {kit.codes.map((code,i)=><option key={code} value={i}>{kit.labels[i]} · {code.split(".800.").pop()?.slice(-5)}</option>)}
+    {kit.codes.map((code,i)=><option key={code} value={i}>{kit.labels[i]}</option>)}
   </select>;
 }

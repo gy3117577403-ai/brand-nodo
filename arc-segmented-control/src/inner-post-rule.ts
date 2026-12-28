@@ -62,7 +62,7 @@ export function postMeshIssue(plan:InnerPlan,assets:Record<string,MeshData>){
     if(p.kind==="leaf")continue;
     const mesh=assets[p.item],key=p.kind==="post03"?"post-03":"post-0301";
     const side=mesh?.parts[0]?.vertices??[],lip=mesh?.parts[2]?.vertices??[];
-    const problem="请核对立柱 "+(p.kind==="post03"?"03":"03.01")+" 的折边及长圆孔模型。";
+    const problem="请核对"+(p.kind==="post03"?"铰链侧立柱":"锁侧立柱")+"的折边及长圆孔模型。";
     if(!mesh||mesh.parts.length!==3||mesh.parts.some((a,i)=>a.id!==key+"-"+(i+1))||!lip.length||
       !near(Math.min(...lip.map(a=>a[2])),0)||!near(Math.max(...lip.map(a=>a[2])),r.lip))return problem;
     for(const center of [r.postEnd,370,740-r.postEnd]){

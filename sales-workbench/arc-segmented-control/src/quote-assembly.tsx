@@ -13,7 +13,7 @@ import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyProcess,
   type DoorLockChoice, type InnerAssembly, type InnerEquipment, type Specs } from "./selection-api";
 import { isAssemblyOption, useAssembly, useAssemblyDirectory, type PartDirectory } from "./quote-assembly-cache";
 import linkage from "./ae-linkage.json" with { type: "json" };
-import { kitEntries, kitFor } from "./quote-kits";
+import { aeKitPartName, kitEntries, kitFor } from "./quote-kits";
 import { QuoteDoorLock } from "./quote-door-lock";
 import { AccessoryOption, AccessoryPreview, type ModelPreview } from "./quote-accessory-preview";
 import { confirmedLocks } from "./door-lock-policy";
@@ -71,7 +71,7 @@ function assemblyList(rows: AssemblyRow[], selected: PricePart[], invalid: Map<s
   processes: AssemblyProcess[], configured: boolean, optionParents: Record<string, string> = {}, inner?: InnerAssembly) {
   const aliases = new Map<string, string>();
   const installed: AssemblyNode[] = kitEntries(rows).map(entry => {
-    const row = { ...entry.first, title: partTitle(entry.first), children: [] };
+    const row = { ...entry.first, name: aeKitPartName(entry.first.code,entry.first.name), title: partTitle(entry.first), children: [] };
     if (!entry.kit) return row;
     aliases.set(entry.members[1].id, row.id);
     return { ...row, name: entry.kit.name, unit: "套", linked: false, title: entry.members.map(partTitle).join("\n") };
@@ -110,9 +110,12 @@ function assemblyList(rows: AssemblyRow[], selected: PricePart[], invalid: Map<s
   // The inner and outer door may share catalogue IDs. Keep the inner kit local
   // to its panel and never include these automatic parts in the manual picks.
   const panel = inner && index.get(canonical(inner.parentItemId));
-  if (panel && inner) panel.children.push(...inner.rows.map((row, i) => ({
-    ...row, id: "inner:" + i + ":" + row.id, inner: true, title: row.code, total: null, children: [],
-  })));
+  if (panel && inner) panel.children.push(...kitEntries(inner.rows).map((entry, i) => {
+    const row = entry.first;
+    return { ...row, id: "inner:" + i + ":" + row.id, inner: true, total: null, children: [],
+      name: entry.kit?.name ?? aeKitPartName(row.code,row.name), unit: entry.kit ? "套" : row.unit,
+      title: entry.kit ? entry.members.map(p => p.code).join("、") : row.code };
+  }));
   const standards = roots.filter(node => !node.selected);
   const optional = roots.filter(node => node.selected);
   return { standards, optional, lockRow, index, canonical };

@@ -1,3 +1,4 @@
+import {aeMountedPartName} from "./ae-kits";
 import {resolveParents} from "./mount-parents";
 import {crossModel,crossMount,crossLabel} from "./crossbar-layout";
 import {innerModel,innerMount,mountLabel} from "./inner-door-layout";
@@ -142,7 +143,7 @@ export function planAssembly(sheet:Sheet, records:PriceRecord[], local:TrialItem
       fail(row.measure==="piece"?"单项支持 1–12 件":"按长度计量"); continue;
     }
     const fitting=row.fitting ?? live.fitting;
-    const material={...live, fitting, name:row.name};
+    const material={...live, fitting, name:aeMountedPartName(row)};
     const kind=fitting?.canopy?undefined:hardware(material);
     if(kind==="crossbar"){
       const group=fix?.crossbars?.parts.filter(p=>p.item===row.id&&p.code===row.code);

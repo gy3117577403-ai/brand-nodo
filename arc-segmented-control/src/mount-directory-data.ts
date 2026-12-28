@@ -255,7 +255,7 @@ export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalo
   const outer=structural(d.outerDoorRule,doorPlaces,"柜门 门缝 板厚 单门 双门 双开门 开门顺序");
   const board=structural(d.mountPlateRule,["back","mount"],"安装板组件 安装板 板厚 镀锌板 折边 缺口 九宫格 定位 焊点 M8");
   const weld=structural(d.studRule,["back"],(d.studRule?.host??"")+" 安装板组件 背板 M8×32 M8x32 M8*32");
-  const post=structural(d.innerPostRule,["left","right","inner"],"内门组件 内门板 立柱03 03.01 Z形 M6×16 M6x16 M6*16");
+  const post=structural(d.innerPostRule,["left","right","inner"],"内门组件 内门板 铰链侧立柱 锁侧立柱 立柱03 03.01 Z形 M6×16 M6x16 M6*16");
   const ground=structural(d.earthRule,["left","right"],"柜内安装件 左侧板 右侧板 接地螺柱 接地螺钉 M6×14 M6x14 M6*14");
   const {byParent,hidden}=assemblyIndex(list);
   const matchesChild=new Set<string>();

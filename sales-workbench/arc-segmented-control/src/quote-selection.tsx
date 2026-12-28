@@ -29,7 +29,7 @@ import { FitStudio } from "./fitting-studio";
 import { isAE, type TrialItem } from "./fitting-layout";
 import { loadPrices, modelKinds, type PriceList } from "./price-library-api";
 import { withCableTrials } from "./attachment-trial";
-import { kitEntries } from "./quote-kits";
+import { aeKitPartName, kitEntries } from "./quote-kits";
 import { QuoteBom, isBound, onCabinetChanged } from "./quote-bom";
 import { readContractPdf } from "./contract-pdf";
 import { saveBidTracking, sendToCosting } from "./selection-api";
@@ -1101,7 +1101,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const costAudit = approved?.priceAudit ?? (calculationStale ? undefined : withCableTrials(
     currentCalculation?.result.priceAudit, calculationLines, trialCatalog?.key === trialKey ? trialCatalog.prices : undefined));
   // Audit amounts are per cabinet and already include the quantity of each part.
-  const tableAccessories: SalesPriceResult["accessories"] = allAccessories.filter(part => {
+  const pricedParts: SalesPriceResult["accessories"] = allAccessories.filter(part => {
     const id = part.id.slice((part.lineId?.length ?? 0) + 1);
     const record = partDirectory?.get(id);
     return part.included ? !!partDirectory && !record?.supplySource : isAssemblyOption(record);
@@ -1127,7 +1127,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     const resolvedTotal = estimate == null ? undefined : Math.round(estimate * 100) * quantity / 100;
     if (!item) {
       const catalog = partDirectory?.get(part.id.slice(key.length + 1));
-      const current = catalog && !catalog.priceHidden && catalog.name === part.name &&
+      const current = catalog && !catalog.priceHidden &&
+        (catalog.name === part.name || aeKitPartName(undefined,part.name) === catalog.name) &&
         (!part.specification || part.specification === catalog.specification) ? catalog : undefined;
       const factor = part.factor ?? (approved || review ? audit?.factor : rates.get(key)?.factor)
         ?? displayLines.find(row => row.id === key)?.discountFactor ?? 1;
@@ -1153,6 +1154,20 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       costTotal: useLiveCost ? resolvedTotal : component.costCents != null ? component.costCents * quantity / 100 : undefined,
       price: price == null ? part.price : price / 100 / part.perUnit,
       quoteTotal: price == null ? undefined : price * quantity / 100};
+  });
+  // Display only. Aggregate after the two original IDs have been priced and audited.
+  const tableAccessories: SalesPriceResult["accessories"] = kitEntries(pricedParts.map(part => {
+    const record = partDirectory?.get(part.id.slice((part.lineId?.length ?? 0) + 1));
+    return { ...part, code: record?.code, kitId: record?.kitId, kitRole: record?.kitRole,
+      unit: record?.unit ?? "件", group: [part.type, !!part.included, part.factor].join(":") };
+  })).map(entry => {
+    const first = entry.first;
+    if (!entry.kit) return { ...first, name: aeKitPartName(first.code, first.name) };
+    const [a,b] = entry.members;
+    const sum = (key: "cost" | "price" | "costTotal" | "quoteTotal") =>
+      a[key] == null || b[key] == null ? undefined : a[key] + b[key];
+    return { ...first, name: entry.kit.name, specification: "套", price: sum("price"), cost: sum("cost"),
+      quoteTotal: sum("quoteTotal"), costTotal: sum("costTotal"), referencePrice: a.referencePrice || b.referencePrice };
   });
   // Inner fittings are already in the quoted amount. Resolve each installation
   // once, without borrowing a price or a cost from an outer door with the same SKU.
@@ -1198,11 +1213,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     for (const group of kitEntries(rows)) {
       const members = group.kit ? group.members : [group.first];
       const { id, perUnit, type } = group.first;
-      const name = group.kit?.name ?? group.first.name;
+      const name = group.kit?.name ?? aeKitPartName(group.first.code,group.first.name);
       const price = members.every(row => row.price != null) ? members.reduce((sum, row) => sum + row.price!, 0) / 100 : undefined;
       const cost = members.every(row => row.cost != null) ? members.reduce((sum, row) => sum + row.cost!, 0) : undefined;
       tableAccessories.push({ id, lineId: key, name: name.startsWith("内门") ? name : "内门 · " + name,
-        specification: members.map(row => row.specification).filter(Boolean).join(" / "),
+        specification: group.kit ? "套" : members.map(row => row.specification).filter(Boolean).join(" / "),
         perUnit, type, factor: 1, price: price == null ? undefined : price / perUnit,
         quoteTotal: price == null || !(quantity > 0) ? undefined : price * quantity,
         cost: cost == null ? undefined : cost / perUnit,

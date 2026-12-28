@@ -221,10 +221,10 @@ export function describeAssembly(s:Subject,data:Data,sheet:Sheet,plan:Plan):Deta
       if(post&&j){
         const seat=mounts.find(v=>v.inner?.kind==="post03")?.inner;
         positions.push(["立柱距外门外表面",mm(seat?.bounds[1]??post.doorFaceGap)],["转轴距门侧边",mm(seat?.axis??j.axis)],["转轴距内门正面",mm(seat?.pivot??j.pivot)]);
-        params.push(["03 / 03.01 宽度",j.postWidth+" / "+mm(post.postWidth)],["铰链固定孔",j.slot.join(" × ")+" mm"],["每组孔距",mm(j.pitch)]);
+        params.push(["铰链侧 / 锁侧立柱宽度",j.postWidth+" / "+mm(post.postWidth)],["铰链固定孔",j.slot.join(" × ")+" mm"],["每组孔距",mm(j.pitch)]);
         rules.push("内门居中，内外门同向并采用同款 AE 铰链。静铰链装在 03 立柱，铰链管随内门转动。立柱距外门默认 "+mm(post.doorFaceGap)+"，可整组调节。"+j.pending.join("、")+"待核。");
         rules.push("选配外门提升器 TS015 时立柱距外门 "+mm(combinations.liftPostDistance)+"，取消后恢复原值。");
-        rules.push("内门 MS813 锁舌朝向 03.01 立柱，锁闭时距立柱背面 "+mm(j.tongueClearance)+"，开门前先解锁。实际锁紧方式待核。");
+        rules.push("内门 MS813 锁舌朝向锁侧立柱，锁闭时距立柱背面 "+mm(j.tongueClearance)+"，开门前先解锁。实际锁紧方式待核。");
       }
       rules.push("内门默认无孔，宽 W−60、高 H−60，折边 15 mm。可在板面开孔中手动开孔、导入图纸或套用模板。","两侧各 3 组焊钉和法兰螺母。门锁按各自门高独立选配，MS813 双锁距上下边各 100 mm，MS821 居中。");
       material(v=>!!v.inner);panel(wrapId);

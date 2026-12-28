@@ -3,6 +3,8 @@ import hashlib
 import json
 from decimal import Decimal
 
+import ae_kits
+from ae_kits import KITS, POSTS, RODS
 import ae_linkage
 import configuration_rules
 import material_catalog
@@ -18,7 +20,6 @@ CREATE TABLE IF NOT EXISTS cabinet_configurations (
 );
 """
 FOAM = "process:" + ae_linkage.PROFILE["foamRule"]["family"]
-RODS, POSTS = "kit:ae:rods", "kit:ae:posts"
 INNER = ae_linkage.PROFILE["innerDoor"]["codes"]
 # These are positions in the inner-leaf solver, never price-catalogue IDs.
 INNER_OPTIONS = {
@@ -28,21 +29,21 @@ INNER_OPTIONS = {
     "inner:strip": "内门安装条",
     "inner:lift": "内门提升器 TS015",
 }
-KITS = {
-    RODS: ("配套锁杆", tuple(s["code"] for s in standards.FAMILIES["MS821"]["slots"])),
-    POSTS: ("内门立柱", (INNER["post03"], INNER["post0301"])),
-}
 
 
-def _kits(items):
-    """Resolve both drawings in the current scope. A kit is never an extra stock line."""
-    for key, (name, codes) in KITS.items():
-        matches = [[p for p in items.values() if p["code"] == code] for code in codes]
+def _kits(items, masters):
+    """Resolve the two bound IDs within this target. Never swap in a lookalike SKU."""
+    for key, (default, codes) in KITS.items():
+        name, pair = masters.get(key, (default, ()))
+        parts = []
+        for member, code in zip(pair, codes):
+            item = items.get(member)
+            if item and item["code"] == code and item["measure"] == "piece":
+                parts.append(dict(id=member, name=ae_kits.part_name(code, item["name"]), code=code))
         owner = standards.AE_LARGE_LOCK if key == RODS else INNER["leaf"]
-        if not any(matches) and not any(p["code"] == owner for p in items.values()):
+        if not parts and not any(p["code"] == owner for p in items.values()):
             continue
-        parts = [dict(id=p["id"], name=p["name"], code=p["code"]) for group in matches for p in group]
-        complete = all(len(group) == 1 and group[0]["measure"] == "piece" for group in matches)
+        complete = len(parts) == 2
         items[key] = dict(id=key, name=name, code=" / ".join(codes), kind="kit", unit="套",
                           specification="", measure="piece", parts=parts, complete=complete,
                           priced=complete and all(items[p["id"]]["priced"] for p in parts))
@@ -88,7 +89,7 @@ def _items(db, company, target, info, *, inventory=None, book=None):
                           specification=item.get("specification", ""), unit=item.get("unit") or "件",
                           measure=item.get("measure") or "piece", priced=Decimal(item.get("price") or 0) > 0)
     if target in standards.AE["doors"] or target == "AE":
-        _kits(items)
+        _kits(items, ae_kits.masters(db, company, inventory.values()))
         # A registered process can be configured before a supplier has supplied its rate.
         rule = ae_linkage.PROFILE["foamRule"]
         items[FOAM] = dict(id=FOAM, name=rule["name"], code=rule["code"], kind="process",

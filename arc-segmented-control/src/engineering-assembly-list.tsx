@@ -1,3 +1,4 @@
+import {aeMountedPartName} from "./ae-kits";
 import {useReplacementChoices} from "./mount-directory-data";
 import {detach} from "./assembly-removal";
 import {BaseSizeFields} from "./base-depth";
@@ -14,10 +15,11 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import {AssemblyFacts} from "./assembly-facts";
 import {stripId,braceId,tubeId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
 import {braceFitError} from "./door-brace";
-import {assemblyTree,branchView} from "./assembly-list-tree";
-import {kitRows,equalUsage} from "./assembly-kits";
+import {assemblyTree,branchView,assemblySection,assemblyCaption} from "./assembly-list-tree";
+import {materialSections} from "./material-outline";
+import {kitRows,equalUsage,kitWords} from "./assembly-kits";
 import {blocks} from "./ae-issues";
-import {ChevronRight} from "lucide-react";
+import {ChevronRight,Search} from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import {AssemblyActions,type Operation} from "./assembly-actions";
 import {lockOptions} from "./assembly-locks";
@@ -188,7 +190,7 @@ function describeEntry(row:BomRow,p:Props):Entry {
   const custom=!!(explicit||rowEdit(sheet,row)||lock&&lockMode(sheet)!=="stock");
   const source=localRoof(row)?"仅本柜":related?"联动":linked?"混合":explicit?"选配":custom?(row.source==="改量"&&!lock?"改量":row.source==="替换"?"已更换":"手动"):
     row.standard?"标配":row.source;
-  const name=rod?(rod===1?"上锁杆":"下锁杆")+" "+row.code.slice(-3):row.name;
+  const name=aeMountedPartName(row,rod);
   return {id:row.id,name,source,qty:String(row.perUnit),row,parts,related,lock,custom,
     risk:p.issue(row.id),target:parts[0]?.id??"row/"+row.id};
 }
@@ -302,12 +304,26 @@ export function AssemblyList(p:Props){
     entries.push({id:guide.id,target:guide.id,guide,name:(m.direction===1?"上":"下")+"锁杆导向块",
       source:"联动",qty:"1 件",parts:[],related:true});
   }
+  for(const item of entries)Object.assign(item,assemblyCaption(item.id,item.name,item.qty,sheet));
   const tree=assemblyTree(entries,sheet.fixingPlan);
   const {parents}=tree;
   // Add read-only disclosures to the outline only. Actions and positioning
   // continue to resolve against the original physical parent.
   const outline=new Map(parents),children=new Map(tree.children);
   const kits=new Set<Entry>();
+  const sections=new Set<Entry>();
+  const groupRoots:Entry[]=[];
+  for(const {entry:item} of tree.ordered){
+    const owner=parents.get(item);
+    // Panel ownership stays physical. Sales options remain visible when the panel group is collapsed.
+    const section=assemblySection(item);
+    if(!owner)groupRoots.push(item);
+    else if(assemblySection(owner)==="structure"&&(section==="standard"||section==="optional")){
+      groupRoots.push(item);
+      const peers=children.get(owner)?.filter(child=>child!==item);
+      if(peers?.length)children.set(owner,peers);else children.delete(owner);
+    }
+  }
   const ordered:typeof tree.ordered=[];
   const equipment=sheet.fixingPlan?.innerDoor?.kits;
   const member=(e:Entry)=>{
@@ -317,7 +333,7 @@ export function AssemblyList(p:Props){
   };
   function append(e:Entry,branches:boolean[]){
     ordered.push({entry:e,branches});
-    const members=tree.children.get(e);
+    const members=children.get(e);
     if(!members)return;
     const groups=kitRows(members,member,()=>e.id,(a,b)=>a.row&&b.row?equalUsage(a.row,b.row):
       !a.row&&!b.row&&a.qty===b.qty&&Number.isInteger(a.structure?.count)&&!!a.structure?.count);
@@ -331,7 +347,15 @@ export function AssemblyList(p:Props){
       pair.parts.forEach((part,n)=>{outline.set(part,head);append(part,[...path,!n]);});
     });
   }
-  for(const item of tree.ordered)if(!item.branches.length)append(item.entry,[]);
+  for(const [key,name] of materialSections){
+    const group=groupRoots.filter(item=>assemblySection(item)===key);
+    if(!group.length)continue;
+    const header:Entry={id:"section/"+key,name,target:"",parts:[],source:"",qty:String(group.length)};
+    ordered.push({entry:header,branches:[]});
+    children.set(header,group);
+    sections.add(header);
+    group.forEach((child,i)=>{outline.set(child,header);append(child,[i<group.length-1]);});
+  }
   const entry=entries.find(e=>e.target===active||e.id==="foam"&&(active==="foam-left"||active==="foam-right")||e.structure?.id===structureGroup(active)||e.parts.some(m=>m.id===active));
   const {openBranches,setOpenBranches,lastReveal,pickRequest,locateRequest}=p.branches;
   const hits=new Map<Entry,typeof fit.pending[number]>();
@@ -344,7 +368,22 @@ export function AssemblyList(p:Props){
       if(blocks(q)){conflicts.set(e,q);break;}
     }
   }
-  const {visible,path,hiddenIssues}=branchView(ordered,outline,openBranches,entry,conflicts);
+  const [search,setSearch]=useState<string|null>(null);
+  const query=search?.trim().toLowerCase()??"";
+  const matched=new Set<Entry>();
+  const opened=new Set(openBranches);
+  if(query)for(const {entry:item} of ordered){
+    if(sections.has(item))continue;
+    const code=member(item)?.code??"";
+    if(![item.name,item.row?.name,item.row?.specification,code,kitWords(code)].join(" ").toLowerCase().includes(query))continue;
+    matched.add(item);
+    for(let owner=outline.get(item);owner;owner=outline.get(owner)){
+      matched.add(owner);
+      opened.add(owner.id);
+    }
+  }
+  const filtered=query?ordered.filter(item=>matched.has(item.entry)):ordered;
+  const {visible,path,hiddenIssues}=branchView(filtered,outline,opened,entry,conflicts);
   const branchIds=Array.from(children.keys(),e=>e.id);
   const canExpand=branchIds.some(id=>!openBranches.has(id));
   const canFold=branchIds.some(id=>openBranches.has(id));
@@ -359,6 +398,7 @@ export function AssemblyList(p:Props){
   useLayoutEffect(()=>{
     if(lastReveal.current===revealKey)return;
     lastReveal.current=revealKey;
+    if(entry&&query&&!matched.has(entry))setSearch("");
     if(path.some(id=>!openBranches.has(id)))setOpenBranches(new Set([...openBranches,...path]));
   },[revealKey,lastReveal]);
   const liftLeaf=entry?.target.startsWith("control/lift/")?control?.leaves[+entry.target.split("/")[2]]:undefined;
@@ -490,8 +530,10 @@ export function AssemblyList(p:Props){
     <div className="asm-title"><strong>装配清单</strong>
       <div className="asm-count"><div className="asm-totals" role="status">{p.total}{vents.length>0&&<span>通风 {vents.length} 组</span>}</div>
         {branchIds.length>0&&<div className="asm-branch-actions">
-          <button type="button" disabled={!canExpand||disabled} onClick={()=>setOpenBranches(new Set(branchIds))}>全部展开</button>
-          <button type="button" disabled={!canFold||disabled} onClick={()=>setOpenBranches(new Set())}>全部收起</button>
+          <button type="button" title="搜索装配清单" aria-label="搜索装配清单" aria-expanded={search!==null}
+            onClick={()=>setSearch(search===null?"":null)}><Search size={14}/></button>
+          <button type="button" disabled={!!query||!canExpand||disabled} onClick={()=>setOpenBranches(new Set(branchIds))}>全部展开</button>
+          <button type="button" disabled={!!query||!canFold||disabled} onClick={()=>setOpenBranches(new Set())}>全部收起</button>
         </div>}
       </div>
       {p.explosion}
@@ -499,6 +541,9 @@ export function AssemblyList(p:Props){
         <SegmentedControl label="装配检查模式" fullWidth value={fit.mode} onValueChange={v=>fit.changeMode?.(v as NonNullable<typeof fit.mode>)}
           options={[{value:"free",label:"自由设计"},{value:"smart",label:"智能检查"},{value:"release",label:"加工复核"}]}/></div>}{p.links}</ConfigMenu>}
     </div>
+    {search!==null&&<input type="search" autoFocus className="asm-search" aria-label="搜索物料" placeholder="名称、规格或物料编码"
+      value={search} onChange={event=>setSearch(event.target.value)}
+      onKeyDown={event=>{if(event.key==="Escape"&&!event.nativeEvent.isComposing){event.stopPropagation();setSearch(null);}}}/>}
     {fit.top}
     <div className="asm-columns" onClick={()=>select("")}><span>名称</span><span>来源</span><span>数量</span><span>操作</span></div>
     <div className="asm-scroll" ref={table} inert={disabled} onClick={e=>{if(e.target===e.currentTarget)select("");}}>
@@ -511,15 +556,24 @@ export function AssemblyList(p:Props){
       </div>}
       {firstIssue&&!fit.choices.some(q=>q.title.endsWith(firstIssue.split(" · ").at(-1)!)||firstIssue.includes("与其他资料盒重叠")&&q.title.includes("资料盒")&&q.title.endsWith("重叠"))&&<div className="asm-risk" role="alert">{firstIssue}</div>}
       {p.notices}
+      {query&&!visible.length&&<div role="status" className="asm-summary">没有匹配的物料</div>}
       {showLock&&!diagram&&<div className="asm-no-lock"><span>本柜未装锁</span>
         {mayEdit&&<button type="button" onClick={()=>ask({type:"lock"})}>选择门锁</button>}</div>}
       {visible.map(({entry:e,branches})=>{
+        if(sections.has(e)){
+          const count=children.get(e)?.filter(child=>!query||matched.has(child)).length;
+          return <button type="button" className="asm-section" key={e.id} disabled={!!query}
+            aria-expanded={opened.has(e.id)} onClick={()=>toggleBranch(e.id)}>
+            <ChevronRight aria-hidden="true" size={14}/>{e.name}<small>{count}</small>{hiddenIssues.has(e)&&<small>干涉</small>}
+          </button>;
+        }
         if(kits.has(e)){
-          const open=openBranches.has(e.id),hit=hiddenIssues.get(e);
+          const open=opened.has(e.id),hit=hiddenIssues.get(e);
           return <div key={e.id} className="asm-row" data-child data-risk={!!e.risk||!!hit||undefined}>
             <button className="asm-pick" type="button" aria-expanded={open} onClick={()=>toggleBranch(e.id)}
               title={children.get(e)?.map(m=>member(m)?.code).join(" / ")}>
               <span style={{paddingInlineStart:branches.length*14}}>
+                <i className="asm-branches" aria-hidden="true">{branches.map((more,i)=><i key={i} data-more={more||undefined}/>)}</i>
                 <ChevronRight size={13} style={{transform:open?"rotate(90deg)":undefined}}/>
                 <b>{e.name}</b>{hit?<small>干涉</small>:e.risk&&<small>待核对</small>}
               </span><span>{e.source}</span><span>{e.qty}</span>
@@ -544,7 +598,7 @@ export function AssemblyList(p:Props){
         if(e.parts.length||e.vent||e.id==="diagram"||e.target.startsWith("control/"))
           actions.push({label:asleep?"恢复试装":"仅试装停用",run:()=>fit.toggle(asleep??(selected&&current?current.id:e.target))});
         return <Line key={e.id} branches={branches} review={hit?()=>fit.show(hit):undefined} paused={!!asleep} secondary={fit.active&&!selected&&ids.some(fit.related)} entry={e} selected={selected} hover={hover} actions={actions} parent={parent}
-          branch={children.has(e)?{open:openBranches.has(e.id),containsSelection:path.includes(e.id),toggle:()=>toggleBranch(e.id)}:undefined}
+          branch={children.has(e)?{open:opened.has(e.id),containsSelection:path.includes(e.id),toggle:()=>toggleBranch(e.id)}:undefined}
           conflict={!!hit&&blocks(hit)}
           choose={()=>select(e.target,e.parts.length>1)}/>;
       })}
@@ -706,7 +760,7 @@ export function AssemblyList(p:Props){
       {factsLast&&facts}
       {row&&!multi&&!entry.lock&&!current?.rod&&<div className="asm-pair"><span>本柜用量</span><span>{row.perUnit} {row.unit}</span></div>}
       {row&&<details className="asm-basis"><summary>{showRule?"物料与标配依据":"物料信息"}</summary>
-        <div>{row.name} · {row.code}</div>
+        <div>{entry.name} · {row.code}</div>
         {current?.site?<div>安装面 · {assemblySide(current)}{row.mountLink?.issue?" · "+row.mountLink.issue:""}</div>:
           row.mountEdition?.placement?.kind==="panel"&&row.mountEdition.placement.host&&<div>
           装于 {hostTitle(row.mountEdition.placement.host)}{row.mountLink?.issue?" · "+row.mountLink.issue:""}

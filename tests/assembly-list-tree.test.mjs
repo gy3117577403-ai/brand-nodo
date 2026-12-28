@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {assemblyTree,branchView} from "../arc-segmented-control/src/assembly-list-tree.ts";
+import {assemblyTree,branchView,assemblySection,assemblyCaption} from "../arc-segmented-control/src/assembly-list-tree.ts";
 import profile from "../arc-segmented-control/src/ae-linkage.json" with {type:"json"};
 
 const codes=profile.innerDoor.codes;
@@ -78,4 +78,25 @@ test("unresolved, shared and cyclic parent references stay visible once without 
     part("orphan",codes.post0301,{innerFollower:true}),part("unknown","unknown",{dependencies:[{id:"c"}]})];
   check(entries,entries.map(e=>[e.id,"",0]));
   check([],[]);
+});
+
+test("the two doors keep separate TS015 fixings, with the inner sets nested under their owners",()=>{
+  const inner=(name)=>({id:"structure/inner-panel/"+name,structure:{id:"structure/inner-panel/"+name,owner:"leaf"},parts:[]});
+  const leaf=part("leaf",codes.leaf,{standard:false}),lift=inner("lift"),nut=inner("nut"),strip=inner("strip"),brace=inner("brace");
+  const lock=inner("lock"),top=inner("upper"),bottom=inner("lower"),hinge=inner("hinge"),pin=inner("pin");
+  const outer={id:"control/lift/0",roleItem:{standard:false},parts:[]},bolt={id:"lift-kit/0/stud",parts:[],related:true};
+  const all=[leaf,nut,bolt,top,lift,outer,lock,bottom,hinge,pin,brace,strip];
+  const {ordered,parents}=assemblyTree(all);
+  for(const [child,owner] of [[nut,lift],[lift,leaf],[bolt,outer],[top,lock],[bottom,lock],[pin,hinge],[brace,strip]]){
+    assert.equal(parents.get(child),owner);
+  }
+  assert.deepEqual(branchView(ordered,parents,new Set(),nut,new Map()).visible.map(v=>v.entry.id),["leaf","control/lift/0"]);
+  assert.equal(assemblySection(leaf),"optional");
+  assert.equal(assemblySection(outer),"optional");
+  assert.equal(assemblySection(bolt),"hardware");
+  assert.equal(assemblySection(part("lock","lock",{standard:true})),"standard");
+  const sheet={linkage:{foam:{perUnit:5454.41}},fixingPlan:{innerDoor:{kits:[{kind:"foam",length:5236.41}]}}};
+  assert.equal(assemblyCaption("foam","PU","1 圈",sheet).qty,"5.45441 米");
+  assert.equal(assemblyCaption(inner("foam").id,"PU","1 圈",sheet).qty,"5.23641 米");
+  assert.equal(assemblyCaption("foam","PU","1 圈",{}).qty,"1 圈");
 });

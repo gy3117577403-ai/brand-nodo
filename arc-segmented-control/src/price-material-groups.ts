@@ -1,11 +1,11 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import type {PriceRecord} from "./price-library-api";
-import { aeKits } from "./ae-kits";
+import { aeKits, aeKitPartName } from "./ae-kits";
 
 const {post03}=profile.innerDoor.codes;
 const rodSlots=profile.followerFamilies.find(f=>f.key==="MS821")!.slots;
 const {base,weld}=profile.outfitCodes;
-export type PriceGroup=({paired:true;labels:readonly string[]}|{paired:false})&{
+export type PriceGroup=({paired:true;kitId:string;labels:readonly string[]}|{paired:false})&{
   head:PriceRecord;
   name:string;
   parts:PriceRecord[];
@@ -20,8 +20,7 @@ function branches(p:PriceRecord){
   return JSON.stringify([scopes(p),Object.entries(p.standard?.trees??{}).sort(),rules]);
 }
 
-// Only the price browser groups these drawings. Do not synthesize a price ID or
-// replace any record passed to the editor, assembly rules, quote picker or BOM.
+// The kit identifies one catalogue entry. Prices and models still belong to its members.
 export function priceGroups(items:readonly PriceRecord[]){
   const groups=new Map<string,PriceGroup>();
   const byCode=new Map<string,PriceRecord|null>();
@@ -38,6 +37,18 @@ export function priceGroups(items:readonly PriceRecord[]){
     for(const p of group.parts)groups.set(p.id,group);
   }
   for(const kit of aeKits){
+    const kitId="kit:ae:"+kit.id;
+    const members=items.filter(p=>p.kitId===kitId);
+    if(members.length){
+      const roles=kit.id==="posts"?["hinge","lock"]:["top","bottom"];
+      const [head,other]=roles.map(role=>members.find(p=>p.kitRole===role));
+      if(members.length===2&&head&&other&&head.id!==other.id&&head.unit===other.unit){
+        register({kitId,head,parts:[head,other],paired:true,name:head.kitName||kit.name,
+          labels:[head.kitPartName||kit.labels[0],other.kitPartName||kit.labels[1]]});
+      }
+      continue;
+    }
+    // Historical snapshots predate kit IDs. Require an unambiguous drawing match.
     const parts=kit.codes.map(code=>{
       if(kit.id==="posts")return drawing(code);
       const slot=rodSlots.find(s=>s.code===code);
@@ -46,10 +57,10 @@ export function priceGroups(items:readonly PriceRecord[]){
       return rows.length===1&&slot&&p.version===slot.version&&p.modelCode===slot.model?p:undefined;
     });
     const [head,other]=parts;
-    if(!head||!other||head.id===other.id||!head.targets?.length||head.unit!==other.unit||
+    if(!head||!other||head.kitId||other.kitId||head.id===other.id||!head.targets?.length||head.unit!==other.unit||
        parts.some(p=>p?.selectable===false||p?.customModel||p?.measure==="metre"||p?.modelStatus==="retired")||
        branches(head)!==branches(other))continue;
-    register({name:kit.name,head,parts:[head,other],paired:true,labels:kit.labels});
+    register({kitId,name:kit.name,head,parts:[head,other],paired:true,labels:kit.labels});
   }
   for(const [code,name] of [[base,"底座"],[weld,"防雨顶（焊接款）"]]){
     const head=drawing(code);
@@ -62,7 +73,7 @@ export function priceGroups(items:readonly PriceRecord[]){
 }
 
 export function groupName(p:PriceRecord,group?:PriceGroup){
-  return group&&(group.paired||group.head.id===p.id)?group.name:p.name;
+  return group&&(group.paired||group.head.id===p.id)?group.name:p.kitPartName||aeKitPartName(p.code,p.name);
 }
 
 // Drawing reviews are visible to both roles and never change pricing eligibility.

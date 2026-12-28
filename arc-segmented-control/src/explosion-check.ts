@@ -1,3 +1,4 @@
+import {aeMountedPartName} from "./ae-kits";
 import * as T from "three";
 import {drawingFrame} from "./profile-geometry";
 import {mountingFace,type Surface,surfaces} from "./datum-layout";
@@ -348,7 +349,7 @@ export function checkAssembly(c:CheckInput):CheckLine[]{
       const key=trialId(r.id,i),matches=reading.instances.filter(p=>p.id===key);
       const plans=plan.mounts.filter(p=>p.id===key),m=plans[0],instance=matches[0];
       const no=number(index)+(count>1?"-"+(i+1):"");
-      const line:CheckLine={...blank(key,no,r.name),row:r,mount:m,instance,edition:edition(r,m),
+      const line:CheckLine={...blank(key,no,aeMountedPartName(r,m?.direction)),row:r,mount:m,instance,edition:edition(r,m),
         source:r.source||"配料清单",link:m?key:"row/"+r.id};
       if(instance)used.add(instance);
       if(m){line.group=group(m);line.parent=owner(m);line.side=assemblySide(m);}

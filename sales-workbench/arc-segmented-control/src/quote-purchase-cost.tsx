@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { SupplyDetails, SupplyEntries, type supplyGroups } from "./quote-supply-cost";
-import { kitEntries } from "./quote-kits";
+import { aeKitPartName, kitEntries } from "./quote-kits";
 import type { MaterialCostRow, PurchaseBreakdown, Specs } from "./selection-api";
 import "./quote-purchase-cost.css";
 
@@ -27,7 +27,7 @@ export function PurchaseDetails({ result, groups, group, unit, fields, parts }: 
       {made.map(entry => <div key={entry.first.key}>
         <span title={entry.kit && entry.members.map(part => part.code).join("、")}>{entry.kit
           ? entry.kit.name + " × " + entry.quantity + " 套"
-          : entry.first.name + " × " + entry.first.quantity + " " + entry.first.unit}</span>
+          : aeKitPartName(entry.first.code,entry.first.name) + " × " + entry.first.quantity + " " + entry.first.unit}</span>
         <span>{entry.kit ? entry.members.some(part => part.issue || part.amount == null)
           ? "待补价" : "已归入材料成本" : entry.first.issue || "已归入材料成本"}</span>
       </div>)}

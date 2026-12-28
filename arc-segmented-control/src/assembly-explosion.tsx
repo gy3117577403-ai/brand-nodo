@@ -1,3 +1,4 @@
+import {kitWords} from "./ae-kits";
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {ArrowLeft,ArrowRight,Eye,EyeOff,Maximize2,Minimize2,ChevronDown,ChevronRight,FileDown,Focus,ImageDown,Layers,RotateCcw,Search,ScanLine,Undo2,X} from "lucide-react";
 import {checkAssembly,formatPoint,installationResult,isProblem,parentName,pointOf,type CheckInput,type CheckLine} from "./explosion-check";
@@ -124,7 +125,7 @@ export function AssemblyExplosion({input:c,connect,close,back,initialKey,initial
   const term=query.trim().toLowerCase(),filtered=!!term||filter!=="全部";
   const matchesName=(n:Unit)=>{
     const r=n.line;
-    return [caption(n),n.name,r?.no,r?.side,r?.group,r?.row?.modelCode,r?.row?.code,r?.reason,r?.ruleText,
+    return [caption(n),n.name,kitWords(r?.row?.code??""),r?.no,r?.side,r?.group,r?.row?.modelCode,r?.row?.code,r?.reason,r?.ruleText,
       ...(r?.audit?.items.flatMap(i=>[i.title,i.reading,i.state])??[])].join(" ").toLowerCase().includes(term);
   };
   const found=order.filter(n=>(!partsOnly||inParts(n))&&(filter==="全部"||n.line&&matches(n.line,filter))&&matchesName(n));

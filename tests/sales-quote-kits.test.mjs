@@ -55,3 +55,12 @@ test("分件金额只加一次，已含不计，缺价时整套不显示为完�
   assert.equal(kitAmount([a, { ...b, issue: "待核算" }]), null);
   assert.equal(kitAmount(entry.members.map(row => ({ ...row, included: true }))), null);
 });
+
+test("同柜内外门按位置分别成套，扣回旧锁杆保留负数", () => {
+  const rows = ["外门扣除", "内门"].flatMap((position,i) => rods.map((code,j) => ({
+    key: position + code, position, code, unit:"件", perUnit:i ? 1 : -1,
+    kitId:"kit:ae:rods", kitRole:j ? "bottom" : "top",
+  })));
+  assert.deepEqual(kitEntries(rows).map(g=>[g.kit.name,g.quantity]),[["配套锁杆",-1],["配套锁杆",1]]);
+  assert.equal(kitEntries(rows.slice(0,2).map(p=>({...p,kitRole:"top"}))).length,2);
+});

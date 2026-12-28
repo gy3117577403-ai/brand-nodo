@@ -10,7 +10,7 @@ import aePolicy from "./ae-standard.json";
 import { BomStudio } from "./bom-studio";
 import { isAE } from "./fitting-layout";
 import { permitsLockSelection } from "./door-lock-policy";
-import { aeKits } from "./ae-kits";
+import { aeKitPartName, aeKits } from "./ae-kits";
 import { kitRows } from "./assembly-kits";
 
 type PreviewLine = { id: string; code: string; kind: ModelKind; name: string; unit: string; perUnit: number;
@@ -129,14 +129,14 @@ export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;sc
                       <span>× {line.perUnit} 套</span>
                       {priced&&<b data-missing={subtotal===null}>{subtotal===null?"待补价":amount(subtotal)}</b>}
                     </summary>
-                    <div>{pair.parts.map(p=><p key={p.id}>{p.name} · {p.code} · {p.perUnit} {p.unit}
+                    <div>{pair.parts.map(p=><p key={p.id} title={p.code}>{aeKitPartName(p.code,p.name)} · {p.perUnit} {p.unit}
                       {priced&&(" · "+(p.subtotal==null?"待补价":amount(p.subtotal)))}</p>)}</div>
                   </details>;
                 }
                 return <details key={line.id} className="std-result">
                 <summary>
                   <ChevronRight size={15}/>
-                  <span><strong>{line.name}</strong><small>{line.specification || line.code} · {line.manual?"手动试选":modes[line.rule!.mode]}
+                  <span><strong>{aeKitPartName(line.code,line.name)}</strong><small>{line.specification || line.code} · {line.manual?"手动试选":modes[line.rule!.mode]}
                     {catalog.get(line.id)?.modelStatus==="unmatched"?" · 模型待核对":""}</small></span>
                   <span>× {line.perUnit} {line.unit}</span>
                   {priced&&<b data-missing={line.price===null}>{amount(line.subtotal??null)}</b>}

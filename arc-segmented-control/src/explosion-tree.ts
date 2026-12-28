@@ -193,7 +193,7 @@ export function assemblyTree(spec:Spec,reading:AssemblyReading,lines:CheckLine[]
     if(!parent){parent=group(root,"unassigned","待定位",V());offset=V();}
     const surfaces=physical&&!seen.has(physical)?physical.surfaces:[];
     if(physical)seen.add(physical);
-    const name=!m?.site&&outfit?.kind==="cover"&&outfit.seat?"底座盖板 · "+seatName(outfit.seat.side,m?.editionPose?.[5]):m?.direction?(m.direction>0?"上锁杆":"下锁杆")+" · "+m.material.code.slice(-3):line.name;
+    const name=!m?.site&&outfit?.kind==="cover"&&outfit.seat?"底座盖板 · "+seatName(outfit.seat.side,m?.editionPose?.[5]):line.name;
     // One purchased/manufactured BOM line, two physical welded halves.
     // Keep the original inspection key and the parent's pose for the assembly.
     if(outfit?.kind==="base"&&surfaces.some(s=>s.part==="weldment/one")&&surfaces.some(s=>s.part==="weldment/two")){

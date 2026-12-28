@@ -1447,8 +1447,10 @@ HANDOFF_FIELDS = ("series", "model", "width", "height", "depth", "material", "ca
 
 def handoff_parts(fields):
     """Use only the approved per-unit installation. Never query today's assortment or return pricing."""
-    from standard_library import INNER, KITS, POSTS
+    from ae_kits import KITS, POSTS, RODS, part_name
+    from ae_inner_door import CODES as INNER
     from material_standards import AE_LARGE_LOCK, GROUPS
+    from decimal import InvalidOperation
 
     assembly = fields.get("salesAssembly") or {}
     parents = assembly.get("optionParents") or {}
@@ -1464,52 +1466,70 @@ def handoff_parts(fields):
     names = {p["id"]: p["name"] for p, _ in rows if p.get("id") and p.get("name")}
     by_code = {p["code"]: p["name"] for p, _ in rows if p.get("code") and p.get("name")}
     leaf = names.get(inner.get("parentItemId")) or by_code.get(INNER["leaf"], "内门板")
-    result = []
+    kit_codes = {code: key for key in (RODS, POSTS) for code in KITS[key][1]}
+    result, groups = [], {}
 
-    def append(p, kind, parent="", location=""):
-        name, count, unit = p.get("name"), p.get("perUnit", p.get("quantity")), p.get("unit")
+    def append(p, kind, *, inside=False):
+        code, count, unit = p.get("code"), p.get("perUnit"), p.get("unit")
+        if count in (None, ""):
+            count = p.get("quantity")
+        kit = kit_codes.get(code)
+        packed = unit == "套" or p.get("kind") == "rods"
+        name = p.get("name")
+        if kit and not packed:
+            name = part_name(code, name)
         if not isinstance(name, str) or not name:
             return
+        parent_id = p.get("parentItemId") or parents.get(p.get("id"))
+        path = p["path"].rpartition("/")[0] if isinstance(p.get("path"), str) else ""
+        parent_id = parent_id or path.rsplit("/", 1)[-1]
+        if inside and not parent_id:
+            parent_id = inner.get("parentItemId") or ""
+        parent = names.get(parent_id, "")
+        position = p.get("location") or p.get("position") or ""
+        location = ""
+        if (inside or p.get("inner") or kit == POSTS or position in ("inner", "内门")
+                or parent_id and parent_id == inner.get("parentItemId")):
+            location = "内门"
+            parent = parent or leaf
+        elif kit == RODS or GROUPS.get(code) in ("门锁", "铰链") or position in ("outer", "外门"):
+            location = "外门"
+            if kit == RODS and not parent_id:
+                parent = by_code.get(AE_LARGE_LOCK, "")
         record = dict(name=name, kind=kind, unit=unit if isinstance(unit, str) else "",
                       quantity=count if type(count) in (int, float, str) else None)
         for key, value in (("parent", parent), ("location", location)):
             if value and isinstance(value, str):
                 record[key] = value
         result.append(record)
+        if not kit or packed:
+            return
+        try:
+            qty = Decimal(str(count))
+        except InvalidOperation:
+            return
+        if not qty.is_finite() or qty <= 0 or qty != qty.to_integral_value():
+            return
+        # A BOM path separates installations even when both refer to the same catalogue parent.
+        place = "" if position in ("inner", "outer", "内门", "外门") else str(position)
+        scope = (kit, kind, parent_id, path, location, place, qty)
+        groups.setdefault(scope, {}).setdefault(code, []).append(len(result) - 1)
 
-    # Combine only a complete equal-quantity pair belonging to the same installation.
-    groups = {}
-    for i, (part, kind) in enumerate(rows):
-        parent = part.get("parentItemId") or parents.get(part.get("id"))
-        groups.setdefault((kind, parent), {}).setdefault(part.get("code"), []).append(i)
-    paired = {}
-    for (kind, parent), group in groups.items():
-        for kit, (name, codes) in KITS.items():
-            if not all(len(group.get(code, ())) == 1 for code in codes):
-                continue
-            first, other = (group[code][0] for code in codes)
-            count = rows[first][0].get("perUnit")
-            if not count or rows[other][0].get("perUnit") != count:
-                continue
-            paired[first], paired[other] = (kit, name), None
-    for i, (part, kind) in enumerate(rows):
-        parent = names.get(part.get("parentItemId") or parents.get(part.get("id")), "")
-        location = "外门" if GROUPS.get(part.get("code")) in ("门锁", "铰链") else ""
-        if i in paired:
-            if not paired[i]:
-                continue
-            kit, name = paired[i]
-            part = dict(part, name=name, unit="套")
-            location = "内门" if kit == POSTS else "外门"
-            if not parent:
-                parent = leaf if kit == POSTS else by_code.get(AE_LARGE_LOCK, "")
-        append(part, kind, parent, location)
+    for part, kind in rows:
+        append(part, kind)
     for part in assembly.get("processes", ()):
-        append(part, "linked" if part.get("inner") else "standard", leaf if part.get("inner") else "",
-               "内门" if part.get("inner") else "外门")
+        append(dict(part, location="内门" if part.get("inner") else "外门"),
+               "linked" if part.get("inner") else "standard")
+    # New snapshots carry presentation rows. The legacy hardware array mirrors the same leaf.
     for part in inner.get("rows", assembly.get("innerHardware", [])):
-        append(part, "linked", leaf, "内门")
-    return result
+        append(part, "linked", inside=True)
+    for (kit, *_), members in groups.items():
+        title, codes = KITS[kit]
+        if all(len(members.get(code, ())) == 1 for code in codes):
+            first, second = sorted(members[code][0] for code in codes)
+            result[first].update(name=title, unit="套")
+            result[second] = None
+    return [entry for entry in result if entry is not None]
 
 
 def handoff_lines(c, task, lines, files):

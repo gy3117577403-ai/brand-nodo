@@ -1,3 +1,4 @@
+import {aeMountedPartName} from "./ae-kits";
 import {useFitReview} from "./fit-review";
 import {stayIds} from "./purchase-selection";
 import {usePlacement,PositionTools,boxRule} from "./ae-position";
@@ -102,7 +103,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
   const [door,setDoor]=useState<boolean>();
   const [collapsed,collapse]=useState(!!engineering);
   // Keep the tree local to this cabinet, including while its inspector is hidden.
-  const [openBranches,setOpenBranches]=useState<ReadonlySet<string>>(()=>new Set());
+  const [openBranches,setOpenBranches]=useState<ReadonlySet<string>>(()=>new Set(["section/standard","section/optional"]));
   const [pickRequest,bumpPick]=useState(0);
   const lastReveal=useRef("");
   const [browse,setBrowse]=useState(false);
@@ -532,7 +533,7 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
         {showFoam&&config&&foam&&<div className="auto-caption">发泡条 R{config.radius} · {foamLabel}</div>}
         {showHinge&&<div className={"auto-caption"+(hingeProblem&&inspect==="cabinet"?" hinge-warning":"")}><span>{inspect==="holes"?(offsets?.sides==="none"?"仅定位，不开孔":offsets?.sides==="installed"?"按安装侧 · 2 × Ø5":"围板双侧预留 · 2 × Ø5"):inspect==="axis"?"轴线示意 · 销轴随视图显示":hingeProblem||"静铰链固定 · 铰链管随门"}</span></div>}
         {!fit.active&&selected&&!showHinge&&<div className="auto-caption">
-          <span>{selected.material.name}{selected.direction ? (selected.direction===1?" · 上杆":" · 下杆") :
+          <span>{aeMountedPartName(selected.material,selected.direction)}{
             selected.crossbar?(selected.crossbar.position.support?" · 侧支承回边 "+selected.crossbar.position.support+" mm · 试装":" · 仅定位"):selected.hardware==="seal"?" · "+assemblySide(selected)+"示意":""}{selected.rod?.length?" "+selected.rod.length+" mm":""}</span>
           {selected.crossbar&&canCross&&<button type="button" className="inside-launch" onClick={()=>showCross(true)}><Move/>{applyCross?"调整位置":"查看位置"}</button>}
           {canCore&&(isBox(selected.material.code)||selected.inner)&&<button type="button" className="inside-launch" onClick={()=>showPoints(true)}><Move/>固定点</button>}
@@ -580,18 +581,18 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
             const issue=checks.find(c=>c.row===row)?.reason || parts.map(trouble).find(Boolean);
             const next=parts[active?(active.index+1)%parts.length:0];
             const hint=active||parts[0];
-            const text=hint?.rod ? (hint.direction===1?"上杆":"下杆")+" "+hint.rod.length+" mm"+(issue?" · "+issue:"") :
+            const name=aeMountedPartName(row,hint?.direction); const text=hint?.rod ? hint.rod.length+" mm"+(issue?" · "+issue:"") :
               issue || (hint?.direction ? (hint.direction===1?"上杆":"下杆") : hint?.hardware==="seal"?(active?assemblySide(active):"中缝 · 上下各一件") :
               row.perUnit>1 ? (active?assemblySide(active)+" · "+(active.index+1)+"/"+parts.length:"点击逐件查看") :
               hint ? assemblySide(hint) : "待核对");
             return <div className="auto-row" data-active={!!active||undefined} data-issue={!!issue||undefined} key={row.id}>
-              <button type="button" aria-pressed={!!active} disabled={!next} title={row.name+" · "+row.specification}
+              <button type="button" aria-pressed={!!active} disabled={!next} title={name+" · "+row.specification}
                 onClick={()=>next&&pick(next.id)}>
                 {issue?<AlertCircle/>:assets[row.id]?<Check/>:<Box/>}
-                <span><b>{row.name}</b><small>{text}</small></span>
+                <span><b>{name}</b><small>{text}</small></span>
                 <em>×{row.perUnit}</em>
               </button>
-              {change&&<button type="button" className="auto-remove" title="从清单移除" aria-label={"移除 "+row.name}
+              {change&&<button type="button" className="auto-remove" title="从清单移除" aria-label={"移除 "+name}
                 onClick={()=>change({type:"remove",row})}><Trash2/></button>}
             </div>;
           })}

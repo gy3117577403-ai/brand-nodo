@@ -1,3 +1,4 @@
+import {aeKitPartName} from "./ae-kits";
 import {useEffect, useRef, useState} from "react";
 import {ArrowRight, BookOpen, Box, ChevronRight, CircleAlert, Grid2X2, LayoutList, Focus, Search, X} from "lucide-react";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
@@ -25,7 +26,7 @@ type BrowseProps={
   locate:(entry:CabinetEntry)=>void; selected?:string; active:boolean; passed?:string; pending:boolean;
 };
 const pages=[["candidate","本柜候选"],["confirmed","人工确认"],["trial","试装通过"],["installed","已装配"],["all","全部物料"]] as const;
-const title=(p:PriceRecord)=>[p.name,pickerCode(p),parameter(p.specification)].filter(Boolean).join(" · ");
+const title=(p:PriceRecord)=>[aeKitPartName(p.code,p.name),pickerCode(p),parameter(p.specification)].filter(Boolean).join(" · ");
 const iconSize=16;
 export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search,group,category,inspect,locate,selected,active,passed,pending}:BrowseProps){
   const [preview,show]=useState<PriceRecord>();
@@ -114,7 +115,7 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
         aria-label={"预览 "+name} aria-disabled={!p.meshUrl}><GridPoster key={posterKey(p)} item={p}/></button>:
         <Thumbnail key={posterKey(p)} item={thumbnail} preview={()=>show(p)}/>}
       <button type="button" className="md-name" title={name} aria-label={"查看 "+name} onClick={e=>open(e.currentTarget)}>
-        <strong>{pair?.kit.name??p.name}</strong><small>{pair?pair.kit.labels[index]:pickerCode(p)}</small>
+        <strong>{pair?.kit.name??aeKitPartName(p.code,p.name)}</strong><small>{pair?pair.kit.labels[index]:pickerCode(p)}</small>
       </button>
       {!grid&&toggle}
     </div>;
@@ -128,7 +129,7 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
     const units=installed?.perUnit??entry.strip?.rows.flat().length??entry.bottom?.count??entry.wall?.rule.quantity??entry.brace?.count??entry.foam?.count;
     const price=unitPrice(entry);
     const amount=price&&<small className="ae-money">{pair&&pair.kit.labels[index]+" · "}{p.basis} {price}</small>;
-    const sign=entry.proof&&<EvidenceTag value={entry.proof} label={p.name}/>;
+    const sign=entry.proof&&<EvidenceTag value={entry.proof} label={aeKitPartName(p.code,p.name)}/>;
     if(grid)return <article key={p.id} className="cp-card" data-active={selectedRow}>
       {id}<div>{toggle}{spec}{amount}{entry.hint&&<small className="cp-hint">{entry.hint}</small>}</div><div>{sign}{state}</div><footer>
         <button type="button" onClick={e=>open(e.currentTarget)}>详情<ChevronRight/></button>{go}</footer></article>;

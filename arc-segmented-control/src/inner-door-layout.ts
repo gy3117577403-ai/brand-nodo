@@ -54,7 +54,7 @@ export const innerKinds=Object.keys(inner.codes) as InnerKind[];
 export const innerModel=(r:PriceRecord)=>innerCodes.includes(r.code)&&r.code===r.modelCode&&r.version===1&&!r.fitting?.revision;
 export const innerAvailable=(m:PriceRecord)=>innerModel(m)&&m.selectable!==false&&!!m.meshUrl&&m.applicable!==false&&
   m.targets?.some(t=>["AE-101","AE","*"].includes(t));
-export const partName=(p:InnerPart)=>p.kind==="leaf"?"内门板":(p.hand==="left"?"左":"右")+"立柱 "+(p.kind==="post03"?"03":"03.01");
+export const partName=(p:InnerPart)=>p.kind==="leaf"?"内门板":(p.kind==="post03"?"铰链侧立柱":"锁侧立柱")+(p.hand==="left"?"（左）":"（右）");
 export const mountLabel=(p:InnerPart)=>p.kind==="leaf"?(p.hand==="left"?"左轴":"右轴")+" · "+p.size[0]+" × "+p.size[1]:
   (p.hand==="left"?"左侧":"右侧")+" · 长 "+p.size[1]+" mm";
 export const overlapsBounds=(a:Bounds,b:Bounds)=>[0,1,2].every(i=>Math.min(a[i+3],b[i+3])>Math.max(a[i],b[i])+.001);
@@ -177,7 +177,7 @@ export function previewInner(s:Spec,cfg:InnerConfig,records:PriceRecord[],prior?
     parts.push(part);
   }
   const complete=parts.length===3;
-  if(!complete)issues.unshift("内门需配内门板、03 和 03.01 立柱各一件");
+  if(!complete)issues.unshift("内门需配内门板、铰链侧立柱和锁侧立柱各一件");
   return {version:2,config:cfg,width,height,wrap,gauge,parts,complete,fits,issues,windows,blocks,kits:prior?.kits??[...inner.kits,...joints],...(registered?{postRule:registered}:{}),
     pivot:[mm(cfg.hand==="left"?edge+cfg.axis:s.width-edge-cfg.axis),mm(front+cfg.pivot)]};
 }

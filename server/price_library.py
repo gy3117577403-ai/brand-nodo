@@ -8,6 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
 
+import ae_kits
 import catalog_corrections
 import material_catalog
 import material_face_prices
@@ -65,13 +66,14 @@ CREATE TABLE IF NOT EXISTS price_recent_views(
  FOREIGN KEY(company,item_id) REFERENCES price_catalog(company,id)
 );
 CREATE INDEX IF NOT EXISTS price_recent_views_order ON price_recent_views(company,member,opened_at DESC);
-""" + material_catalog.SCHEMA + standards.SCHEMA + price_changes.SCHEMA + material_face_prices.SCHEMA
+""" + ae_kits.SCHEMA + material_catalog.SCHEMA + standards.SCHEMA + price_changes.SCHEMA + material_face_prices.SCHEMA
 
 
 def ensure_schema(db):
     columns = {column["name"] for column in db.execute("PRAGMA table_info(price_catalog)")}
     if "archived" not in columns:
         db.execute("ALTER TABLE price_catalog ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+    ae_kits.register(db)
 
 
 def normalized_price(value, may_be_empty):
@@ -187,6 +189,7 @@ def import_snapshot(db, company, path, *, assets=None):
             "INSERT OR IGNORE INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) VALUES(?,?,?,?,?,?,?,?)",
             records,
         ).rowcount
+        ae_kits.register(db, company)
     return {"records": len(records), "inserted": inserted, "retained": len(records) - inserted}
 
 
@@ -401,6 +404,7 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
     ]
     management = {}
     if kind in MODEL_KINDS:
+        ae_kits.describe(db, company, rows)
         info = material_catalog.catalog(db, company)
         states = material_catalog.assignments(db, company)
         manager = role in material_catalog.MANAGERS

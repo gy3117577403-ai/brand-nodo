@@ -1,3 +1,4 @@
+import {aeKitPartName} from "./ae-kits";
 import type {PriceRecord} from "./price-library-api";
 import {type Changes,type Correction,zero} from "./review-pose";
 
@@ -15,7 +16,7 @@ export type ReviewView={
   turn:number|null;step:number;related:string[];kits:{name:string;perUnit:number;unit?:string}[];parent?:string;
   length?:number;stock?:number;
 };
-export const partTitle=(item:Pick<PriceRecord,"name">)=>item.name.replace(/^AE\s*箱\s*/,"")
+export const partTitle=(item:Pick<PriceRecord,"name"> & {code?:string})=>aeKitPartName(item.code,item.name).replace(/^AE\s*箱\s*/,"")
   .replace(/焊接总成$|（图纸版）$/,"").trim()||item.name;
 export const mm=(value:number)=>Number(value.toFixed(3));
 export const formatSize=(values:number[])=>values.map(mm).join(" × ")+" mm";
