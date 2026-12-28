@@ -312,17 +312,11 @@ export function SpecForm({
   );
   const category = cabinetCategory(f);
   const savedCategory = cabinetCategory(savedFields);
-  const doorMaterial = f.sheetStock?.door ? "门板按技术指定" : "门板同材";
-  const plateMaterial = (cabinetLabel(plate) || "镀锌板").replace(/板$/, "安装板");
-  const hardware = category === "stainless" ? "不锈钢配件" : "普钢配件";
-  const materialHint = !category ? plateMaterial + " · 配件随柜体材质匹配"
-    : [doorMaterial, plateMaterial, hardware].join(" · ") +
-      (category === "galvanized" ? "\n暂无柜体面价，可先确认选型。" : "");
   const chooseMaterial = salesAE ? (
     <div data-spec="cabinetMaterial" className="sel-field">
       {bind("material", category !== savedCategory ? cabinetLabel(savedCategory) : "")}
       <Select label="柜体材质" value={category ?? ""} options={cabinetMaterials} placeholder={f.material || "选择柜体材质"}
-        className="sel-material-select" description={materialHint}
+        description={category === "galvanized" ? "暂无柜体面价，可先确认选型。" : undefined}
         disabled={readOnly} aria-invalid={problem === "material"}
         onValueChange={value => {
           const choice = cabinetMaterials.find(item => item.value === value);

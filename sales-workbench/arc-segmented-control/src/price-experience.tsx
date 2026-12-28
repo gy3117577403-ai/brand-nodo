@@ -4,7 +4,7 @@ import { SortableDataTable, type DataColumn } from "./arc/sortable-data-table/so
 import experience from "./price-experience-data.json";
 import { experienceSeries } from "./price-experience-series";
 
-const experienceRows = experience.rows.map((row) => ({
+const experienceRows = experience.rows.map((row: (typeof experience.rows)[number] & { model?: string }) => ({
   ...row,
   // JA 和 JE 的原始序号有重叠，行标识仍使用来源系列。
   id: `${row.series}:${row.serial}`,

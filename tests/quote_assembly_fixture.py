@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from selection_fixture import wb
-from sales_engineering_fixture import BOX, match_part, seed_assembly
+from sales_engineering_fixture import BOX, match_ae_supplies, match_part, seed_assembly
 
 
 def preview_assets(db):
@@ -28,6 +28,15 @@ def preview_assets(db):
 
 
 def seed_sales_assembly(db, directory, *, with_rules=True):
+    if "--supplied-standards" in sys.argv:
+        catalog = Path(__file__).resolve().parents[1] / "data/price-library/catalog.sql"
+        db.executescript(catalog.read_text(encoding="utf8"))
+        db.execute("BEGIN")
+        match_ae_supplies(db, wb.COMPANY)
+        # Two fitted candidates, only the document box can be sold as an add-on.
+        for key in ("accessory-rate-2", "auxiliary-model-30209000002"):
+            match_part(db, wb.COMPANY, key=key, scope="AE-101:left")
+        return
     # This subprocess runs only the --assembly fixture. Keep its cabinet rate deterministic.
     rates = directory / "assembly-rates.json"
     rows = [dict(series="JA", material=grade, width=1000, height=800, depth=300, unitPrice=price, serial=serial)

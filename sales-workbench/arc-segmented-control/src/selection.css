@@ -67,13 +67,6 @@
   border: 0;
   cursor: pointer;
 }
-.sel-badge {
-  padding: 3px 9px;
-  border-radius: 6px;
-  color: var(--green-ink);
-  background: var(--selected);
-  font-weight: 600;
-}
 .sel-workspace {
   min-height: 0;
   min-width: 0;
@@ -326,19 +319,17 @@
 }
 .sel-badge {
   display: inline-flex;
+  padding: 3px 9px;
+  border-radius: 6px;
   font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
-}
-.sel-badge[data-tone="missing"],
-.sel-reason {
-  color: var(--amber-ink);
-  background: var(--amber-bg, var(--well));
-}
-.sel-badge[data-tone="submitted"] {
   color: var(--blue-ink);
   background: var(--well);
 }
 .sel-reason {
+  color: var(--amber-ink);
+  background: var(--amber-bg, var(--well));
   font-size: 13px;
   margin: 0 0 12px !important;
   border-left: 2px solid currentColor;
@@ -384,13 +375,6 @@
 .sel-finishes > [data-wide],
 .sel-finishes > [data-spec="color"]:has([role="alert"], .sel-long-color) { flex-basis: 100%; }
 .sel-finishes input[role="combobox"]:not(:focus) { text-overflow: ellipsis; }
-.sel-material-select ~ span[id$="-description"] {
-  color: var(--secondary);
-  line-height: 1.5;
-  white-space: pre-line;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
 .sel-finishes :has(> input[role="combobox"]) { gap: 4px; }
 /* Keep the menus inside the column even when the two fields share a row. */
 .sel-finishes .nodo-option-panel {

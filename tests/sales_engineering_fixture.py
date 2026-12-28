@@ -4,10 +4,30 @@ import json
 from selection_fixture import wb
 import mount_directory
 import mount_reviews
+import mount_stud_rule
 
 
 BOX = "accessory-rate-9101"
 UNMATCHED = "accessory-rate-9102"
+
+
+def match_ae_supplies(db, company):
+    """Match the same single-door assembly for browser and costing tests."""
+    for register in (mount_stud_rule.register, mount_stud_rule.register_earth, mount_stud_rule.register_foam,
+                     mount_stud_rule.register_lifting, mount_stud_rule.register_hinge_joint):
+        register(db, company, "fixture", wb.now())
+    scope = "AE-101:left"
+    available = mount_directory.directory(db, company)["adaptations"]
+    cases = mount_reviews.index(db, company)
+    for key in ("auxiliary-rate-7", "auxiliary-rate-8"):
+        if scope not in available[key]["available"]:
+            db.execute("INSERT INTO material_mount_reviews VALUES(?,?,?,?,?,?,?,?)",
+                       (company, key, scope, 1, cases[key][scope]["stamp"], "test", wb.now(),
+                        json.dumps({"state": "confirmed"})))
+    for number in (5, 6, 7, 8, 10, 11):
+        key = f"auxiliary-rate-{number}"
+        if scope not in available[key]["scopes"]:
+            match_part(db, company, key=key, scope=scope)
 
 
 def seed_assembly(db, company, *, stainless=False, pending_review=False):

@@ -221,8 +221,7 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
   </>;
 }
 
-// Standard rows in older selections carry only a catalogue identity. Keep the
-// assembly intact for costing and lock replacement, filter only the presentation.
+// The catalogue classifies billable additions. It does not define the installed BOM.
 export function usePartDirectory(active: boolean) {
   const [parts, setParts] = useState<Map<string, PriceRecord>>();
   useEffect(() => {
@@ -244,14 +243,14 @@ export function QuoteAssembly(props: Props) {
   const { data, loading, refreshing, message, retry, error, accept } = useAssembly(props, choice);
   const snapshot = !onChange ? fields.salesAssembly : undefined;
   const lock = data?.doorLock;
-  const directory = usePartDirectory(true);
-  const allStandards = snapshot?.standard ?? (data?.ready ? data.standard : []);
-  const standards = directory ? allStandards.filter(row => !directory.get(row.id)?.supplySource) : [];
+  const directory = usePartDirectory(Boolean(onChange));
+  // Show every installed standard, even when its cost belongs to 辅材.
+  const standards = snapshot?.standard ?? (data?.ready ? data.standard : []);
   const showTotals = multipleUnits(fields.quantity);
   const amountLabels = showTotals && <div className="assembly-row-labels">每台　/　整单</div>;
   const lockRow = standards.find(row => !row.linked && Object.values(confirmedLocks).some(part => part.code === row.code));
   const lockTrigger = useRef<HTMLButtonElement>(null);
-  const included = new Set(allStandards.map(row => row.id));
+  const included = new Set(standards.map(row => row.id));
   // Never copy standard rows into the billable selection, even if a catalogue
   // changes while the user is editing an old draft.
   const separate = new Set(data?.independent);
@@ -351,11 +350,10 @@ export function QuoteAssembly(props: Props) {
     }} />;
   // An omitted lock has no part or quantity. Keep its recovery action out of the bill of materials.
   const lockStatus = !lockRow && (lock && lockControl
-    ? <span className="assembly-door-lock">{allStandards.some(row => directory?.get(row.id)?.supplySource &&
-        Object.values(confirmedLocks).some(part => part.code === row.code)) ? "门锁" : lock.current}{lockControl}</span>
-    : snapshot?.doorLock && !allStandards.length && <small>门锁 · {snapshot.doorLock.current}</small>);
+    ? <span className="assembly-door-lock">{lock.current}{lockControl}</span>
+    : snapshot?.doorLock && !standards.length && <small>门锁 · {snapshot.doorLock.current}</small>);
 
-  if (!onChange && snapshot && directory && !standards.length && !selected.length && !lockStatus) return null;
+  if (!onChange && snapshot && !standards.length && !selected.length && !lockStatus) return null;
   return <section aria-label="附件" className="quote-assembly" aria-busy={loading || undefined}>
     <div className="price-material-heading">
       <h3>附件</h3>

@@ -2,6 +2,7 @@
 // Add --missing-rules to test an empty technical catalogue and recovery by saving a draft.
 // Add --pending-review to exercise match, unmatch and rematch without a whole-part review.
 // Add --door-lock for the approved MS813, MS821, linkage and price fixtures.
+// Add --supplied-standards to compare the stainless AE panel against the installed BOM and supply ledger.
 // Optional A4 preview: NODO_TEST_MODEL_ROOT, NODO_TEST_MODEL_ASSET (stem) and NODO_TEST_VIEWER.
 // NODO_PLAYWRIGHT and NODO_BROWSER select local tools. Keep optional NODO_SHOTS outside the checkout.
 const assert = require("node:assert/strict");
@@ -304,8 +305,9 @@ async function run() {
     const blank = (await read())[0];
     const missingRules = process.argv.includes("--missing-rules");
     const doorLocks = process.argv.includes("--door-lock");
+    const suppliedStandards = process.argv.includes("--supplied-standards");
     const pendingReview = process.argv.includes("--pending-review");
-    if (!missingRules && !doorLocks && !pendingReview) await recoverLegacyDraft(browser, context, page.url(), line, blank);
+    if (!missingRules && !doorLocks && !pendingReview && !suppliedStandards) await recoverLegacyDraft(browser, context, page.url(), line, blank);
     assert.deepEqual((await read())[0], blank, "Restoring the old selection must not write to the quote");
     async function historical(hasSnapshot) {
       const url = new URL(page.url());
@@ -356,6 +358,89 @@ async function run() {
     assert(await add.isDisabled());
     assert.equal(await input("material").count(), 0, "An empty, unclassified line has no material selector");
     await option("kind", "AE", /^AE$/);
+    if (suppliedStandards) {
+      const title = page.locator(".sel-form-title");
+      const edit = title.getByRole("button", { name: /编辑产品名称/ });
+      await edit.waitFor();
+      assert.doesNotMatch(await title.innerText(), /配置中|新增产品/);
+      const rail = page.locator(".sel-product-rail");
+      await button(rail, "添加产品").waitFor();
+      await rail.getByText(/配置中/).waitFor();
+      for (const [action, name] of [[edit, "重命名产品"], [button(rail, "添加产品"), "新增产品"]]) {
+        await action.click();
+        const form = page.getByRole("form", { name, exact: true });
+        await button(form, "取消").click();
+        await edit.waitFor();
+      }
+      const field = page.locator('[data-spec="cabinetMaterial"]');
+      assert.doesNotMatch(await field.innerText(), /安装板|配件随柜体材质匹配/);
+      await chooseCabinet(stainless);
+      assert.doesNotMatch(await field.innerText(), /安装板|门板同材|不锈钢配件/);
+      await option("finish", "平光", /平光/);
+      await door("左单门");
+      const preview = () => page.waitForResponse(r => r.url() === line + "/assembly-preview" && r.ok());
+      const list = assembly.getByRole("list", { name: "标配清单" });
+      const trigger = button(assembly, "换锁");
+      async function verify(response, size, amount) {
+        const fields = response.request().postDataJSON().fields;
+        const { standard } = await response.json();
+        assert.equal(standard.length, size);
+        await list.waitFor();
+        const rows = list.getByRole("listitem");
+        assert.equal(await rows.count(), size);
+        for (const [index, item] of standard.entries()) {
+          const row = rows.nth(index);
+          assert.equal(await row.locator("[title]").first().evaluate(node => node.firstChild.textContent), item.name);
+          await singleAmount(row, item.perUnit);
+        }
+        assert.equal(await trigger.count(), 1);
+        assert.equal(await button(list, "换锁").count(), size === 3 ? 0 : 1);
+        assert.equal(await optional.count(), 0);
+        assert.deepEqual(Object.values(fields.catalogParts || {}).flat(), []);
+        const costs = await page.request.post(line + "/material-preview", {
+          headers, data: { fields, revision: blank.revision, partsOnly: true },
+        });
+        assert(costs.ok(), "Read the same configuration from the supply ledger");
+        const { supplies } = await costs.json();
+        assert.equal(supplies.subtotal, amount);
+        for (const item of standard) {
+          assert.equal(supplies.rows.filter(part => part.id === item.id).length, 1, item.name);
+        }
+      }
+      for (const [key, value] of Object.entries({ width: "1000", height: "1800", thickness: "1.5" })) {
+        await input(key).fill(value);
+      }
+      const initial = preview();
+      await input("depth").fill("600");
+      const installed = await initial;
+      assert.deepEqual((await installed.json()).options.map(part => part.name).sort(), ["A4 资料盒", "AE 箱铰链管"]);
+      await verify(installed, 6, 76.60);
+      await shot("supplied-standards", assembly);
+      for (const name of ["添加附件", "添加独立附件"]) {
+        await button(assembly, name).click();
+        const popup = dialog(name);
+        await popup.locator(".assembly-options").getByText(/A4 资料盒/).first().waitFor();
+        const search = popup.getByRole("searchbox", { name: "查找附件" });
+        for (const value of ["铰链", "MS821", "吊环", "配套锁杆"]) {
+          await search.fill(value);
+          await popup.getByText("没有匹配的附件。").waitFor();
+        }
+        await button(popup, "取消").click();
+        await popup.waitFor({ state: "hidden" });
+      }
+      for (const [label, size, amount] of [["MS813 小方锁", 4, 65], ["本柜不装锁", 3, 42], ["恢复随规格", 6, 76.60]]) {
+        await trigger.click();
+        const menu = dialog("更换标配门锁");
+        const next = preview();
+        await button(menu, label).click();
+        await menu.waitFor({ state: "hidden" });
+        await verify(await next, size, amount);
+      }
+      assert.deepEqual((await read())[0], blank);
+      assert.deepEqual(errors, []);
+      console.log("AE 1000×1800×600: panel matches all installed standards, each charged once as supplies, lock links restored.");
+      return;
+    }
     await assembly.getByText(/门型/).waitFor();
     assert(await add.isDisabled());
     await input("quantity").fill("2");
@@ -813,9 +898,8 @@ async function run() {
       await amounts(selected, 2, 4);
       await cabinet.filter({ hasText: material.label }).waitFor();
       const hint = await cabinet.locator("..").innerText();
-      assert.match(hint, /镀锌安装板/);
+      assert.doesNotMatch(hint, /安装板|门板同材|配件随柜体材质匹配|不锈钢配件|普钢配件/);
       assert.equal(await changeMarkers.count(), 0, "Saved material is now the baseline");
-      assert.match(hint, material === stainless ? /不锈钢配件/ : /普钢配件/);
       if (material === galvanized) assert.match(hint, /暂无柜体面价/);
       assert(await button(assembly, "添加独立附件").isDisabled(), "An attached item cannot be sold separately again");
       await cabinet.scrollIntoViewIfNeeded();

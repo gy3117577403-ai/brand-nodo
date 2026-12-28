@@ -7,11 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from selection_fixture import KEYS, QUOTE, fixture, wb
-from sales_engineering_fixture import match_part
+from sales_engineering_fixture import match_ae_supplies
 from test_sales_material import sample
-import mount_directory
-import mount_reviews
-import mount_stud_rule
 import quote_bom
 import sales_assembly
 import sales_material
@@ -33,21 +30,7 @@ class SupplyTests(unittest.TestCase):
         cls.db.executescript((ROOT / "data/price-library/catalog.sql").read_text(encoding="utf8"))
         with cls.db as db:
             db.execute("BEGIN")
-            for register in (mount_stud_rule.register, mount_stud_rule.register_earth, mount_stud_rule.register_foam,
-                             mount_stud_rule.register_lifting, mount_stud_rule.register_hinge_joint):
-                register(db, COMPANY, "fixture", wb.now())
-            scope = "AE-101:left"
-            available = mount_directory.directory(db, COMPANY)["adaptations"]
-            cases = mount_reviews.index(db, COMPANY)
-            for key in ("auxiliary-rate-7", "auxiliary-rate-8"):
-                if scope not in available[key]["available"]:
-                    db.execute("INSERT INTO material_mount_reviews VALUES(?,?,?,?,?,?,?,?)",
-                               (COMPANY, key, scope, 1, cases[key][scope]["stamp"], "test", wb.now(),
-                                json.dumps({"state": "confirmed"})))
-            for number in (5, 6, 7, 8, 10, 11):
-                key = f"auxiliary-rate-{number}"
-                if scope not in available[key]["scopes"]:
-                    match_part(db, COMPANY, key=key, scope=scope)
+            match_ae_supplies(db, COMPANY)
             header, files = fixture()
             wb.register(db, header, files)
             cls.line = wb.documents(db, QUOTE)["lines"][0]

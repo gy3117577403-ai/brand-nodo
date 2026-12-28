@@ -42,7 +42,7 @@ import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
 import { usePriceRevision, PriceRevisionCheck } from "./quote-reprice";
 import { type QuoteCostLine, QuoteDetailTabs } from "./quote-detail-tabs";
-import { QuoteProductList, progressText, type ProductProgress } from "./quote-product-list";
+import { QuoteProductList, type ProductProgress } from "./quote-product-list";
 import { ProductDeleteDialog, type ProductActions } from "./quote-product-menu";
 import type { FolderImportProps } from "./quote-folder-import";
 import type { PdfViewState } from "./draft-drawing-preview";
@@ -71,7 +71,6 @@ import {
   saveSelection,
   saveQuotePricing,
   selectionFileUrl,
-  statusNames,
   supplement,
   type CalculationResult,
   type SalesPriceLine,
@@ -1875,12 +1874,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                 onClick={() => openProductEditor(line)}>
                 <span>{line.name}</span><span><Pencil aria-hidden size={14} />编辑</span>
               </button> : line.name}</h3>}
-          <span className="sel-badge" data-tone={line.status}>
-            {line.status === "submitted" && line.fields.materialBom ? "已交核算" :
-              line.status === "missing" ? statusNames.missing : progressText[productProgress(line)]}
-          </span>
-          {editableProducts && !renaming && <Button type="button" size="sm" variant="secondary"
-            disabled={productBusy} onClick={() => openProductEditor()}>新增产品</Button>}
+          {line.status === "submitted" && line.fields.materialBom && <span className="sel-badge">已交核算</span>}
         </div>
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
         {f.kind === "accessory" && !locked ? (
