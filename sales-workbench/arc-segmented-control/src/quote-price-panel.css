@@ -79,6 +79,17 @@
 .price-nav { flex: none; margin: 0 0 12px -6px; color: var(--green-ink); }
 .price-nav > div { width: min(165px, 52%); }
 .labor-dialog .price-nav { margin-block: 8px 0; }
+.plate-coating {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.plate-coating > div:nth-child(2) { width: min(100%, 180px); }
+.plate-fee { color: var(--green-ink); font-variant-numeric: tabular-nums; }
+.plate-coating [role="alert"] { flex-basis: 100%; color: var(--danger); }
+.quote-check-product .plate-coating { min-height: 38px; }
 .price-group-empty { margin: 0; padding: 24px 8px; text-align: center; color: var(--secondary); }
 .arc-workbench-theme.sel-dialog.price-dialog {
   width: min(520px, calc(100vw - 32px));

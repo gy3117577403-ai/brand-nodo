@@ -100,7 +100,7 @@ function prompt(fields: Specs) {
 
 export function useMaterialPreview(
   { quote, line, fields, draft, cabinet, cabinetDraft, grades, remember }: MaterialProps,
-  mode?: "materials" | "supplies",
+  mode?: "materials" | "supplies" | "coating",
 ) {
   const message = draft && revisedSelection(line, fields) ? "交接后的选型有改动，请先保存并核对技术版本。" : prompt(fields);
   const refresh = useMaterialRefresh(Boolean(mode && !message));
@@ -114,7 +114,8 @@ export function useMaterialPreview(
   });
   const body = draft && line.status !== "submitted" && !line.receipt ? JSON.stringify(fields) : "";
   const suppliesOnly = mode === "supplies";
-  const key = JSON.stringify([mode, quote, line.key, line.revision, body, source, refresh, attempt, grade]);
+  const key = JSON.stringify([mode, quote, line.key, line.revision, body, source, refresh, attempt, grade,
+    line.coatingSetting?.version]);
   useEffect(() => {
     if (!mode || message) return;
     const controller = new AbortController();
@@ -126,6 +127,10 @@ export function useMaterialPreview(
       if (signal.aborted) return;
       if (suppliesOnly && !data.supplies) {
         setResponse({ key, issue: data.supplyIssue || "未取得装配清单，请重试。" });
+        return;
+      }
+      if (mode === "coating" && !data.coating) {
+        setResponse({ key, issue: "未取得喷涂明细，请重试。" });
         return;
       }
       // A dismissed dialog or a failed trial must never clear a previously priced row.

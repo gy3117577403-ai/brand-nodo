@@ -12,6 +12,7 @@ import engineering_stock as stock
 import sheet_rates
 import quote_bom
 import sales_assembly
+import sales_coating
 import sales_material_flat as flat
 import sales_material_parts as parts
 import sales_mount
@@ -183,6 +184,9 @@ def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, par
     need(grade is None or grade in GRADES, "请选择 SUS304 或 SUS316。")
     if fields["kind"] == "accessory":
         return _standalone(db, company, fields, source)
+    # A finish change can reuse the saved assembly. Keep the requested finish,
+    # even when the cabinet resolver uses the prior selection for its BOM.
+    finish = fields.get("finish")
     cabinet = cabinet_context(db, company, qid, line, fields)
     spec, qty, fields, source = cabinet.spec, cabinet.quantity, cabinet.fields, cabinet.source
     sheet, picks = cabinet.sheet, cabinet.picks
@@ -210,4 +214,5 @@ def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, par
               for cut in cuts]
     origin = f"技术工作台 · 模型 V{source['revision']:02}" if spec.get("parameters") else "技术工作台 · 按本次选型展开"
     size = " × ".join(format(spec[k], "g") for k in ("width", "height", "depth"))
-    return _result(plates, made, qty, "台", choice, origin, model=spec["model"], size=size, **auxiliary)
+    coating = sales_coating.calculate(db, company, cuts, finish, line.get("coatingSetting", {}), qty, origin)
+    return _result(plates, made, qty, "台", choice, origin, model=spec["model"], size=size, coating=coating, **auxiliary)

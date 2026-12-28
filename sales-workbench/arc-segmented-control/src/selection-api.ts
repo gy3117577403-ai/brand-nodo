@@ -88,6 +88,7 @@ export type EngineeringReview = {
 };
 export interface SelectionLine {
   laborSetting?: LaborSetting;
+  coatingSetting?: CoatingSetting;
   key: string;
   number: number;
   name: string;
@@ -253,7 +254,22 @@ export interface SupplyBreakdown {
   rows: SupplyCostRow[]; subtotal: number | null; total: number | null; quantity: number;
   complete: boolean; trial: boolean; source: string;
 }
+export type CoatingMode = "off" | "follow" | "平光" | "橘纹";
+export interface CoatingSetting { mode: CoatingMode; version: number }
+export interface CoatingRow {
+  key: string; name: string; length: number | null; width: number | null; quantity: number;
+  area: number | null; active: boolean; finish: string; unitPrice: number | null;
+  amount: number | null; basis: string; issue?: string; source?: string;
+}
+export interface CoatingBreakdown extends CoatingSetting {
+  rows: CoatingRow[]; finish: string; area: number; quantity: number; source: string;
+  subtotal: number | null; total: number | null; complete: boolean; trial: boolean;
+}
+export const setCoating = (quote: string, line: string, input: CoatingSetting & { revision: number; fields?: Specs }) =>
+  request<{ setting: CoatingSetting }>("/quotes/" + quote + "/lines/" + line + "/coating-setting", "PUT", input);
+
 export interface MaterialBreakdown {
+  coating?: CoatingBreakdown;
   supplies?: SupplyBreakdown; supplyIssue?: string;
   plates: MaterialCostRow[]; parts: MaterialCostRow[];
   plateSubtotal: number | null; partSubtotal: number | null; subtotal: number | null; total: number | null;
