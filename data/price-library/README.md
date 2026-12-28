@@ -16,7 +16,7 @@
 
 ## 数据说明
 
-- [catalog.sql](catalog.sql) 包含 `price_catalog`、`material_first_categories`、`material_assignments`、`material_directory_entries` 和 `material_cost_library`。包含 317 条分类、204 条柜型关联、3 条目录配置和 30 条成本公式规则，其中 208 项物料绑定了公式。
+- [catalog.sql](catalog.sql) 包含 `price_catalog`、`material_first_categories`、`material_assignments`、`material_directory_entries` 和 `material_cost_library`。包含 317 条分类、222 条柜型关联（含活动底座 18 个规格，均适用于 JP、JS）、3 条目录配置和 30 条成本公式规则，其中 208 项物料绑定了公式。
 - 辅材沿用原物料编号，按 `metadata.supplySource` 区分。按原库统计时，274 条自制件记录和 64 条采购件记录已经包含上述 19 项辅材。
 - 自制件和采购件的销售价使用 `metadata.salesPrice`。有 181 项自制件和 31 项采购件已填销售价。成本、进价及参考价不能代替销售价。
 - 仅保留模型标识和档案元数据。快照不含三维资源文件、装配试算记录、价格变更日志、客户、账号或单据。

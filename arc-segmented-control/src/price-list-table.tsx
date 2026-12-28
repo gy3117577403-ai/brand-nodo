@@ -60,7 +60,7 @@ export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,
   return <div ref={ref} className="md-table pc-table" style={{"--pc-width":total+"px"} as React.CSSProperties}
     onClick={e=>{
       const hit=e.target as HTMLElement;
-      if(hit.closest("button,a,input,label,[role=dialog]")||!ref.current?.contains(hit))return;
+      if(hit.closest("button,a,input,select,label,[role=dialog]")||!ref.current?.contains(hit))return;
       const entry=hit.closest("tr")?.querySelector<HTMLElement>("[data-item]");
       const trigger=entry?.querySelector<HTMLElement>(".md-name");
       if(entry?.dataset.item&&trigger)onOpen(entry.dataset.item,trigger);

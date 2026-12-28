@@ -27,8 +27,6 @@ interface QuoteFlowOptions {
   mountContract?: ComponentProps<typeof QuoteSelectionScreen>["mountContract"];
   onSelectionControls?: ComponentProps<typeof QuoteSelectionScreen>["onSelectionControls"];
   allowSimulation?: boolean;
-  versions: { label: string; href: string; current: boolean }[];
-  focusFollowup: boolean;
   formatAmount: (amount: number) => string;
   onActions: (actions?: QuoteActions) => void;
   onSimulateDispatch: () => void;
@@ -100,7 +98,7 @@ function QuoteHistory({ detail, preview }: { detail: QuoteVersion; preview: bool
   </section>;
 }
 
-function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmount, onChanged, onActions,
+function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
   onDestination, onSimulateDispatch, allowSimulation = false, readOnly = false,
   mountContract, onSelectionControls, orderLinked, allowLinkedOrderContract = false }: QuoteFlowOptions) {
   const [detail, setDetail] = useState<QuoteVersion | null>(null);
@@ -311,8 +309,8 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
       {loadError && <Button size="sm" variant="secondary" onClick={() => retry(value => value + 1)}>重新读取</Button>}
     </div>}
     {detail && <QuoteSelectionScreen key={detail.id} mountContract={mountContract} canRevise={!readOnly && !previewRecord && !orderLinked} approved={detail} orderLinked={orderLinked} onSelectionControls={onSelectionControls} readOnly initialLine={detail.lines[0].lineId}
-      focusHistory={focusFollowup} formatAmount={formatAmount} discountScope={"approved-" + detail.id}
-      versions={versions} flowHistory={<QuoteHistory detail={detail} preview={Boolean(previewRecord)} />}
+      formatAmount={formatAmount} discountScope={"approved-" + detail.id}
+      flowHistory={<QuoteHistory detail={detail} preview={Boolean(previewRecord)} />}
       onChanged={() => {}} onLine={() => {}} />}
     <p className={status || error && !followupOpen && !orderOpen && !contractOpen ? "quote-flow-message" : "sr-only"} role="status">
       {error && !followupOpen && !orderOpen && !contractOpen ? error : status}

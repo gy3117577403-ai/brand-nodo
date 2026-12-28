@@ -671,7 +671,7 @@ INSERT OR ROLLBACK INTO material_first_categories (company,item,identity,categor
   ('nodo', 'auxiliary-rate-82642250', '["JN-XL-64-225","福马轮","标准规格","个",null]', '配置变形'),
   ('nodo', 'auxiliary-rate-82682320', '["JN-XL-68-232","铜排","十字螺丝铜排","件",null]', '其他附件');
 
--- material_assignments · 204 条
+-- material_assignments · 222 条
 INSERT OR ROLLBACK INTO material_assignments (company,item,category,targets,version) VALUES
   ('nodo', 'accessory-model-106355407', NULL, '["AE-101"]', 1),
   ('nodo', 'accessory-model-113815448', NULL, '["AE-101","AE-202"]', 2),
@@ -798,6 +798,24 @@ INSERT OR ROLLBACK INTO material_assignments (company,item,category,targets,vers
   ('nodo', 'accessory-rate-82110570', NULL, '["JP","JS"]', 1),
   ('nodo', 'accessory-rate-82110580', NULL, '["JP","JS"]', 1),
   ('nodo', 'accessory-rate-82110590', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120600', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120610', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120620', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120630', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120640', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120650', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120660', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120670', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120680', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120690', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120700', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120710', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120720', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120730', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120740', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120750', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120760', NULL, '["JP","JS"]', 1),
+  ('nodo', 'accessory-rate-82120770', NULL, '["JP","JS"]', 1),
   ('nodo', 'accessory-rate-82451130', NULL, '["AE"]', 1),
   ('nodo', 'accessory-rate-82451140', NULL, '["AE"]', 1),
   ('nodo', 'accessory-rate-82451150', NULL, '["AE"]', 1),

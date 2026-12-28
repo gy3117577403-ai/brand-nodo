@@ -81,6 +81,27 @@ export function trialLabel(models:string[]){
   return models.length>1?"单开、双开仅试装":models[0]==="AE-202"?"双开仅试装":models[0]==="AE-101"?"单开仅试装":"";
 }
 
+
+// Imported size variants share a pricing rule. Keep each archive ID for edits and batch operations.
+export function specificationKey(p:PriceRecord, batch=false) {
+  const rule=p.costRule;
+  if(batch || p.kind!=="accessory" || !p.code?.startsWith("JN-XL-") || p.selectable===false ||
+     p.supplySource || !rule?.cabinet || !Object.keys(rule.cabinet).length)return p.id;
+  return JSON.stringify([p.name,rule.rule,rule.material,p.material,p.unit,categoryOf(p),p.firstCategory,
+    [...(p.targets??[])].sort(),Object.keys(rule.cabinet).sort()]);
+}
+
+export function specificationGroups(items:PriceRecord[],batch:boolean) {
+  const groups=new Map<string,PriceRecord[]>();
+  for(const p of items){
+    const key=specificationKey(p,batch);
+    const members=groups.get(key);
+    if(members)members.push(p);
+    else groups.set(key,[p]);
+  }
+  return groups;
+}
+
 export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:string,library?:CostLibrary):Entry[] {
   const groups=priceGroups(items);
   return items.filter(p=>(groups.get(p.id)?.head.id??p.id)===p.id)

@@ -1446,7 +1446,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     recordLine.title = recordLine.textContent;
     recordLine.hidden = !recordLine.textContent;
     const ref = quote && ledgerQuoteId(quote);
-    discuss.hidden = preview || !ref || ref !== new URLSearchParams(location.search).get("rid") ||
+    discuss.hidden = path.kind !== "销售报价" || preview || !ref || ref !== new URLSearchParams(location.search).get("rid") ||
       !JSON.parse(document.getElementById("nodo-account")?.textContent || "{}").messages ||
       !currentQuotes().some(q => q.id === code && !q.isExample && ledgerQuoteId(q) === ref);
     if (!discuss.hidden) {
@@ -2734,7 +2734,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         historical ? "" : listStage(quote).label);
       recordBody.scrollTop = 0;
       showOutputActions(quote);
-      const focusFollowup = location.hash === "#customer-followup";
       let requestedStep = historical ? quoteHistorySteps.indexOf(route.get("quoteStep")) : -1;
       disposeRecord = window.WorkbenchArcScope.mountQuoteFlow(recordContent, {
         version: quote.approved,
@@ -2758,12 +2757,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           }
         },
         previewRecord: quote.previewRecord,
-        versions: published.filter(item => item.requestId === quote.requestId)
-          .sort((a, b) => a.approved.number - b.approved.number).map(item => ({
-            label: item.version, href: salesRecordUrl(item, undefined, focusFollowup, historical).href,
-            current: item.versionId === quote.versionId
-          })),
-        focusFollowup, formatAmount, allowSimulation: Boolean(intakeOptions.allowQuoteSimulation),
+        formatAmount, allowSimulation: Boolean(intakeOptions.allowQuoteSimulation),
         readOnly: historical || !ownsQuote(quote),
         allowLinkedOrderContract: ownsQuote(quote) && !legacyAEQuote(quote) && Boolean(linkedSalesOrder(quote)),
         onSimulateDispatch() {
@@ -2847,13 +2841,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       readOnly: historical || !ownsQuote(quote), direct: !intakeOptions.office && supervisor && ownsQuote(quote),
       initialStagedDrawing: stagedPreviewByQuote.get(quote.intake.requestId),
       onStagedDrawing: id => stagedPreviewByQuote.set(quote.intake.requestId, id),
-      versions: published.filter(item => item.requestId === quote.intake.requestId)
-        .sort((a, b) => b.approved.number - a.approved.number)
-        .map(item => ({ label: item.version, href: salesRecordUrl(item).href })),
       onPreview() {
         if (outputQuote?.intake?.requestId === quote.intake.requestId && outputDocument.hidden) void generateOutput();
       },
-      onDiscuss: discuss.hidden ? undefined : () => discuss.click(),
       onReviewControls(controls) {
         reviewControls = controls;
         renderOutputAvailability();

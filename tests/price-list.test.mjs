@@ -7,12 +7,26 @@ const hook = registerHooks({resolve(name,context,next) {
   const local = context.parentURL?.includes("/arc-segmented-control/src/") && /^\.\/[\w-]+$/.test(name);
   return next(local ? name+".ts" : name,context);
 }});
-const { catalogEntries, describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, listProgress, preferences, targetName } =
+const { specificationGroups, catalogEntries, describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, listProgress, preferences, targetName } =
   await import("../arc-segmented-control/src/price-list-data.ts");
 const { priceGroups } = await import("../arc-segmented-control/src/price-material-groups.ts");
 const { catalogProductSeries, experienceSeries } =
   await import("../arc-segmented-control/src/price-experience-series.ts");
 hook.deregister();
+
+test("self-made size groups preserve distinct formulas, materials, targets and batch IDs",()=>{
+  const top={id:"a",kind:"accessory",code:"JN-XL-50-141",name:"防雨顶",targets:["AE"],
+    costRule:{rule:50,material:"SECC",cabinet:{宽度:200,深度:150}}};
+  const wide={...top,id:"b",code:"JN-XL-50-147",salesPrice:"118.8187",
+    costRule:{...top.costRule,cabinet:{宽度:600,深度:350}}};
+  const items=[top,wide,{...wide,id:"c",costRule:{...wide.costRule,rule:59}},
+    {...wide,id:"d",targets:["JP"]},{...wide,id:"e",costRule:{...wide.costRule,material:"SUS304"}}];
+  const groups=specificationGroups(items,false);
+  assert.equal(groups.size,4);
+  assert.deepEqual([...groups.values()][0],[top,wide]);
+  assert.equal(specificationGroups(items,true).size,5);
+  assert.equal([...specificationGroups([wide],false).values()][0][0].salesPrice,"118.8187");
+});
 
 const cabinet = (code,name,parent="AE") => ({code,displayCode:code,name,parent,active:true});
 const info = {

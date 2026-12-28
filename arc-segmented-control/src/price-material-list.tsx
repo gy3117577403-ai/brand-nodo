@@ -14,7 +14,7 @@ import { PriceTable } from "./price-list-table";
 import { Rate, TrialAmount } from "./price-list-rate";
 import { MaterialCostTrial } from "./material-cost-trial";
 import { FacePriceManager } from "./face-price-manager";
-import { categoryOf, costLabel, catalogEntries, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
+import { categoryOf, costLabel, catalogEntries, specificationGroups, specificationKey, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
@@ -87,7 +87,29 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   }).map(r=>r.p);
   const manager=useMaterials(data,kind,JSON.stringify(query),[],candidates,true,(p,f)=>coversTrial(extra.get(p.id)??[],info,f));
   const trialText=(p:PriceRecord)=>manager.batch?"":trialLabel(extra.get(p.id)??[]);
-  const visible=new Set(manager.rows.filter(p=>inGroup(p,query.category)).map(p=>p.id));
+  const [selectedSpecs,setSelectedSpecs]=useState<Record<string,string>>({});
+  // Filter first so an exact code or size search selects that archive, even in a collapsed family.
+  const groups=specificationGroups(manager.rows.filter(p=>inGroup(p,query.category)),manager.batch);
+  const visible=new Set(Array.from(groups,([key,items])=>
+    (items.find(p=>p.id===selectedSpecs[key])??items[0]).id));
+  function specPicker({p,name}:Entry){
+    const key=specificationKey(p,manager.batch);
+    const options=groups.get(key);
+    if(!options||options.length<2)return null;
+    return <label className="pc-size-picker">
+      <select value={p.id} aria-label={name+"规格"} title={p.specification}
+        onChange={event=>{
+          const id=event.currentTarget.value;
+          setSelectedSpecs(old=>({...old,[key]:id}));
+          mark(id);
+        }}>
+        {options.map(item=><option key={item.id} value={item.id} title={item.code}>
+          {Object.values(item.costRule!.cabinet!).join("×")} mm
+        </option>)}
+      </select>
+      <small>{[p.costRule?.material||p.material,options.length+" 个规格"].filter(Boolean).join(" · ")}</small>
+    </label>;
+  }
   const entries=catalog.filter(row=>visible.has(row.id)).map(row=>({...row,assembly:verdicts.get(row.id)!.label}));
   const ordered=sortDataTableRows(entries,sort??null);
   const rows=ordered.map(r=>r.p);
@@ -170,9 +192,9 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     order:sort?"":byCode?"code":"priced",orderBy:(code:boolean)=>{resetTop();sortBy(undefined);setByCode(code);resetSort(n=>n+1);},
     canMaintain:!!data.canMaintain&&!hidden&&actionRows.some(editable),list,showList:(on:boolean)=>{resetTop();edit("");showList(on);}};
   const columns:DataColumn<Entry>[]=[{key:"name",label:"物料名称 / 型号",render:(_,row)=>
-    <Identity {...common(row)} code={!layout.hidden.includes("code")}
-      selected={manager.batch?picked.includes(row.id):last===row.id}/>}];
-  if(!layout.hidden.includes("spec"))columns.push({key:"spec",label:"规格 / 材质",render:(_,r)=>
+    <><Identity {...common(row)} code={!layout.hidden.includes("code")}
+      selected={manager.batch?picked.includes(row.id):last===row.id}/>{layout.hidden.includes("spec")&&specPicker(row)}</>}];
+  if(!layout.hidden.includes("spec"))columns.push({key:"spec",label:"规格 / 材质",render:(_,r)=>specPicker(r)??
     <span className="pc-spec" title={[r.spec,r.p.material,r.p.firstCategory].filter(Boolean).join(" · ")}>
       {r.spec.replace(/(\d) × (?=\d)/g,"$1×")||r.p.material||"—"}{r.p.firstCategory&&<small>{r.firstCategory}</small>}
     </span>});
@@ -219,7 +241,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
               if(p)manager.batch&&actionRows.includes(p)?manager.toggle(id):open(p,trigger);
             }}/>:
           <div className="pc-scroll" ref={grid}><div className="price-grid" aria-label={priceLabels[kind]}>
-            {ordered.map(r=><GridCard key={r.id} {...common(r)} trial={trialText(r.p)} evidence={badge(r)}
+            {ordered.map(r=><GridCard key={r.id} specPicker={specPicker(r)} {...common(r)} trial={trialText(r.p)} evidence={badge(r)}
               rate={rate(r,"cost")} face={rate(r,"faces")}/>)}
           </div></div>}
       </div>

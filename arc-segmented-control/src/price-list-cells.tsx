@@ -110,7 +110,7 @@ export function Actions({row,manager:m,manage,open,preview,info}:RowProps&Detail
   </div>;
 }
 
-export function GridCard({row,manager:m,open,info,rate,face,evidence,trial}:RowProps&Detail&{rate:ReactNode;face:ReactNode;evidence?:ReactNode;trial?:string}){
+export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,trial}:RowProps&Detail&{specPicker?:ReactNode;rate:ReactNode;face:ReactNode;evidence?:ReactNode;trial?:string}){
   const {p,group,name}=row;
   const batch=m.batch&&!group?.paired;
   const caption=[listedCode(p,group),group?.paired?"":p.specification].filter(Boolean).join(" · ");
@@ -121,6 +121,7 @@ export function GridCard({row,manager:m,open,info,rate,face,evidence,trial}:RowP
       {p.meshUrl&&<span className="price-3d-mark"><Box size={13}/>3D</span>}
     </div>}>
     {p.firstCategory&&<small className="pc-level">{p.firstCategory}</small>}
+    {specPicker}
     {(rate||face)&&<div className="pc-card-prices">
       <div><small>{costLabel(p.kind)}</small>{rate}</div>
       <div><small>面价</small>{face}</div>

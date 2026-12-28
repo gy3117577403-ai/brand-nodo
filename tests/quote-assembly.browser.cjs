@@ -973,8 +973,9 @@ async function run() {
             await freight.fill(delivery);
             await freight.press("Enter");
             assert(await generate.isDisabled());
-            const preview = await page.locator(".quote-check-total strong").innerText();
-            assert((await cells.nth(7).innerText()).endsWith(delivery));
+            assert.equal(await page.locator(".quote-check-total, .quote-pricing-details").count(), 0);
+            const preview = await page.locator(".quote-detail-table tfoot tr:last-child td[data-numeric]").innerText();
+            assert((await cells.nth(4).innerText()).endsWith(delivery));
             const unload = () => page.evaluate(() =>
               !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
             assert(await unload());
@@ -987,14 +988,14 @@ async function run() {
             await page.locator(".quote-generate-actions button:enabled").waitFor();
             assert.equal(await page.locator('#sales-output-progress [aria-current="step"]').innerText(), "调价");
             assert.equal(await cells.nth(12).locator("input").inputValue(), discount);
-            assert((await cells.nth(7).innerText()).endsWith(delivery));
+            assert((await cells.nth(4).innerText()).endsWith(delivery));
             const amount = Number((await cells.nth(11).innerText()).replace(/[^0-9.]/g, ""));
-            assert(discount === "1" ? amount === cold.total : amount > 0 && amount < cold.total);
-            const total = await page.locator(".quote-check-total strong").innerText();
+            assert(discount === "1" ? amount === cold.total : amount > 0 && amount - Number(delivery) < cold.total);
+            const total = await page.locator(".quote-detail-table tfoot tr:last-child td[data-numeric]").innerText();
             assert.equal(preview, total);
             assert.equal(calculations, 1);
             assert.equal(await unload(), false);
-            assert.equal(Number(total.replace(/[^0-9.]/g, "")), amount + Number(delivery));
+            assert.equal(Number(total.replace(/[^0-9.]/g, "")), amount);
             await generate.click();
             await page.locator("#sales-output-document").waitFor();
             assert((await page.locator("#sales-output-document").innerText()).includes(total));
@@ -1027,7 +1028,7 @@ async function run() {
     await amounts(hinge, 6, 12);
     await button(page, "确认选型").click();
     assert.equal(await tab("数据日志").count(), 0);
-    await page.locator("details:not([open]) > summary").filter({ hasText: "历史版本与图纸" }).click();
+    assert.equal(await page.getByText("历史版本与图纸", {exact:true}).count(), 0);
     await button(page, "交技术核对").click();
     const handoff = dialog("交技术核对");
     await handoff.getByLabel("要核对的问题").fill("核对镀锌板柜体及五金配置");

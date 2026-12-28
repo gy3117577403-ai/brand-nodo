@@ -59,9 +59,10 @@ body:has(#costing .price-library[data-materials]){height:100dvh;grid-template-ro
 .pc-categories>button[aria-pressed] small{font-size:12px}
 .pc-table.md-table{border-top:0;overflow:hidden}
 .pc-table.md-table table[role=table]{width:var(--pc-width);min-width:0;table-layout:fixed;--space-4:9px}
-.pc-table.md-table table[role=table] th,.pc-table.md-table table[role=table] th button{height:36px}
+.pc-table.md-table table[role=table] th,.pc-table.md-table table[role=table] th button:not(.table-column-filter-trigger){height:36px}
 .pc-table.md-table [role=table] th:last-child,.pc-table [role=table] td:last-child{text-align:center;padding-inline:6px}
-.pc-table.md-table [role=table] th:first-child button{padding-inline-start:14px}
+.pc-table.md-table table[role=table] th .table-column-filter-trigger{width:27px;height:27px;padding:0;place-items:center}
+.pc-table.md-table [role=table] th:first-child button:not(.table-column-filter-trigger){padding-inline-start:14px}
 .pc-table.md-table [role=table] td{height:54px;font-size:13px}
 .pc-table .md-item{gap:9px}
 .pc-table .md-item .md-name{flex:1;max-width:none;min-width:0;gap:0;line-height:20px}
@@ -94,6 +95,9 @@ body:has(#costing .price-library[data-materials]){height:100dvh;grid-template-ro
 .pc-table .md-item [role=checkbox]{display:grid;place-items:center;flex:none;min-width:20px;min-height:22px}
 .pc-table .md-item>div:has([role=checkbox]){flex:none}
 .pc-table .md-item:has([role=checkbox]){gap:8px}
+.pc-size-picker{display:grid;min-width:0;gap:2px;position:relative;z-index:1}
+.pc-size-picker select{width:100%;min-width:0;white-space:nowrap;cursor:pointer;padding:2px 4px;border-radius:6px;border:1px solid var(--line);background:var(--raised);font:inherit;color:var(--md-ink);text-overflow:ellipsis}
+.pc-size-picker small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--md-dim)}
 .pc-spec{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:18px;color:var(--md-ink);overflow-wrap:anywhere}
 .pc-spec small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-tag,.pc-rate{border:0;padding:0;background:none;min-width:0;max-width:100%;font:inherit;display:inline-flex;
@@ -191,12 +195,12 @@ body [data-side]:has(>.pc-tip){max-width:min(340px,90vw);border-radius:11px;
 @media(max-width:620px){
   .pc-library .pc-rails{display:none}
   .pc-library .pc-table [role=table] thead{background:var(--surface-muted)}
-  .pc-library .pc-table [role=table] th,.pc-library .pc-table [role=table] th button{height:30px;background:transparent}
+  .pc-library .pc-table [role=table] th,.pc-library .pc-table [role=table] th button:not(.table-column-filter-trigger){height:30px;background:transparent}
   .pc-library .pc-table [role=table] tbody tr{align-items:center;gap:3px 7px;padding:8px 9px}
   .pc-library .pc-table [role=table] tbody tr td{height:auto;padding:0;background:transparent;font-size:12px;max-width:100%}
   .pc-library .pc-table [role=table] tbody tr:has(.md-item[data-selected]){background:var(--md-selected)}
   .pc-library .pc-table [role=table] tbody tr td:has(.pc-more){order:0}
-  .pc-library .pc-table [role=table] tbody tr td:has(.pc-spec){flex:1 0 100%}
+  .pc-library .pc-table [role=table] tbody tr td:has(.pc-spec,.pc-size-picker){flex:1 0 100%}
   .pc-library .pc-table [role=table] tbody tr td[data-numeric]:has(.pc-money-caption){
     display:flex;order:2;align-items:center;justify-content:space-between;gap:5px;flex:1 1 46%;
     min-width:136px;margin:0;padding:0 4px;background-color:var(--surface-muted);border-radius:6px}

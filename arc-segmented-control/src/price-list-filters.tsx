@@ -11,7 +11,7 @@ import { ModelAudit } from "./model-audit";
 import type { useMaterials } from "./material-management";
 import { progressOptions } from "./material-zone";
 import { type MaterialCatalog, type ModelKind, type PriceRecord } from "./price-library-api";
-import { costLabel, defaults, inGroup, normalize, otherScopes, targetName, type Layout, type Query } from "./price-list-data";
+import { costLabel, defaults, inGroup, specificationKey, normalize, otherScopes, targetName, type Layout, type Query } from "./price-list-data";
 
 export type Manager=ReturnType<typeof useMaterials>;
 type Props={
@@ -42,7 +42,7 @@ export function CatalogTools({query,update,list,showList,manage,manager,tryCost}
 export function Categories({categories,query,update,manager:m,manage,kind}:Props){
   const group=(key:string,label:string,icon:ReactNode)=>
     <button type="button" key={key} title={label} aria-pressed={key===query.category} onClick={()=>update({category:key})}>
-      {icon}<span>{label}</span><small>{m.rows.filter(p=>inGroup(p,key)).length}</small>
+      {icon}<span>{label}</span><small>{new Set(m.rows.filter(p=>inGroup(p,key)).map(p=>specificationKey(p,m.batch))).size}</small>
     </button>;
   return <nav className="md-nav pc-categories" aria-label="物料分类">
     {group("","全部物料",<Boxes/>)}
