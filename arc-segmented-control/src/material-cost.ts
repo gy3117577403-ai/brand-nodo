@@ -1,7 +1,8 @@
 import type { CostLibrary, CostRule, CostStep, FacePrice, PriceRecord } from "./price-library-api";
 
 type Reference = NonNullable<CostRule["references"]>[number];
-type Rate = CostLibrary["materials"][number];
+type Material = CostLibrary["materials"][number];
+type Rate = Material & { density: number; price: number };
 export type Dimensions = Record<string, number>;
 export type CostResult = {
   total: number | null;
@@ -18,6 +19,10 @@ export type CostResult = {
 
 const empty = (reason: string): CostResult => ({ reason, total: null, rows: [], sameSpec: false });
 const positive = (n: number) => Number.isFinite(n) && n > 0;
+function priced(rate: Material): rate is Rate {
+  return !rate.rateIssue && rate.density != null && positive(rate.density) &&
+    rate.price != null && positive(rate.price);
+}
 export const validDimension = (n: number) => positive(n) && n <= 100000 && Number(n.toFixed(3)) === n;
 export const readDimension = (value?: string) => value && /^(?:\d+|\d*\.\d{1,3})$/.test(value.trim()) ?
   Number(value) : NaN;
@@ -90,7 +95,8 @@ export function evaluateCost(library: CostLibrary, rule: CostRule, dims: Dimensi
   const rates = library.materials.filter(r => r.code === material);
   const rate = metal && rates.length === 1 ? rates[0] : undefined;
   if (metal && (!material || !rate)) return empty(material ? "材质未唯一匹配" : "请选择材质");
-  if (rate && (!positive(rate.density) || !positive(rate.price) || !Number.isFinite(rate.spray) || rate.spray < 0))
+  if (rate && !priced(rate)) return empty("板料待补 · " + (rate.rateIssue || "请核对材质单价和密度"));
+  if (rate && (!Number.isFinite(rate.spray) || rate.spray < 0))
     return empty("材质费率待核");
   const values = new Map<string, number>(Object.entries(dims));
   if (rate) {

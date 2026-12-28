@@ -156,10 +156,15 @@ class MaterialPartsTests(unittest.TestCase):
         price = rate.pop("price")
         rate.pop("spray")
         self.save()
-        self.missing(self.row(A4), "单价")
-        rate["price"] = price * 2
+        self.assertEqual(self.row(A4)["amount"], 6.79)
+        rate["price"] = 999
         self.save()
-        self.assertEqual(self.row(A4)["amount"], 13.58)
+        self.db.execute("UPDATE price_catalog SET price=?, revision=revision+1 "
+                        "WHERE kind='sheet' AND json_extract(metadata,'$.code')='SECC'", (price * 2,))
+        changed = self.row(A4)
+        self.assertEqual((changed["amount"], changed["priceRevision"]), (13.58, 2))
+        self.db.execute("UPDATE price_catalog SET archived=1 WHERE kind='sheet'")
+        self.missing(self.row(A4), "单价")
         self.library["materials"].append(rate)
         self.save()
         self.missing(self.row(A4), "唯一")

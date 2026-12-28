@@ -211,7 +211,7 @@ class SalesMaterialTests(unittest.TestCase):
         low_carbon = cost._plate(self.db, COMPANY, dict(fixed, grade="SUS304L"), cut(), "SUS316")
         self.assertIsNone(low_carbon["amount"])
 
-    def test_priced_by_the_exact_material_and_gauge_and_valid_date(self):
+    def test_same_grade_conflicts_are_not_resolved_by_gauge_and_future_rates_are_excluded(self):
         board = dict(category="stainless", grade="SUS304", thickness=1.5)
         for code, thickness, price in [("SUS316", "1.5", "50"), ("SUS304", "2.0", "14"),
                                        ("SUS304", "1.5", "18")]:
@@ -219,26 +219,60 @@ class SalesMaterialTests(unittest.TestCase):
                             "VALUES(?,?,'sheet',?,?,'业务价','',1)", (COMPANY, "sheet-" + price, json.dumps(
                                 dict(category="不锈钢板", code=code, unit="kg", specification=thickness+" mm")), price))
         rate, issue = cost._rate(self.db, COMPANY, board)
-        self.assertEqual((rate["unitPrice"], rate["reference"], issue), (18, False, ""))
+        self.assertIsNone(rate)
+        self.assertIn("不一致", issue)
         self.db.execute("UPDATE price_catalog SET archived=1 WHERE id='sheet-18'")
         rate, _ = cost._rate(self.db, COMPANY, board)
-        self.assertTrue(rate["reference"])
-        self.assertEqual(rate["unitPrice"], 16)
+        self.assertEqual((rate["unitPrice"], rate["reference"]), (14, False))
+        self.db.execute("UPDATE price_catalog SET archived=1 WHERE id='sheet-14'")
+        self.assertEqual(cost._rate(self.db, COMPANY, board)[0]["unitPrice"], 16)
         self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.effectiveFrom','2999-01-01') "
                         "WHERE kind='sheet' AND basis='参考价'")
         self.assertIsNone(cost._rate(self.db, COMPANY, board)[0])
 
-    def test_galvanized_never_uses_carbon_price_or_another_thickness(self):
+    def test_galvanized_uses_the_same_grade_at_all_thicknesses_never_the_carbon_price(self):
         plate = self.preview(fields=sample(cabinetMaterial="galvanized"))
         wrap, mount = plate["plates"]
-        self.assertIsNone(wrap["amount"])
-        self.assertIn("单价", wrap["issue"])
-        self.assertEqual(plate["subtotal"], mount["amount"])
-        self.assertFalse(plate["complete"])
+        self.assertEqual((wrap["unitPrice"], mount["unitPrice"]), (5, 5))
+        self.assertEqual(plate["subtotal"], 150.72)
+        self.assertTrue(plate["complete"])
+        self.db.execute("UPDATE price_catalog SET archived=1 WHERE id='sheet-3'")
+        self.assertIsNone(self.preview(fields=sample(cabinetMaterial="galvanized"))["subtotal"])
         self.db.execute("UPDATE price_catalog SET price=NULL WHERE kind='sheet'")
         unavailable = self.preview()
         self.assertIsNone(unavailable["subtotal"])
         self.assertIsNone(unavailable["total"])
+
+    def test_plate_and_bound_part_share_live_price_density_and_revision(self):
+        # Only the disposable fixture binds the A4 material expression to each grade.
+        payload = json.loads(self.db.execute("SELECT payload FROM material_cost_library WHERE company=?",
+                                            (COMPANY,)).fetchone()[0])
+        key = "accessory-rate-2"
+        for grade, rho, price in [("SUS304", 7.93, 16), ("SUS316", 7.98, 32.4)]:
+            payload["bindings"][key]["selection"]["material"] = grade
+            self.db.execute("UPDATE material_cost_library SET payload=? WHERE company=?", (json.dumps(payload), COMPANY))
+            def pair():
+                cabinet = cost._plate(self.db, COMPANY, dict(category="stainless", grade=grade,
+                                      materialSource="技术选材"), cut("door", thickness=2), "SUS304")
+                made, = cost.parts.calculate(self.db, COMPANY, dict(catalogParts={
+                    "accessory": [dict(id=key, perUnit=1)]}))
+                for prop in ("unitPrice", "density", "priceSource", "priceRevision"):
+                    self.assertEqual(cabinet[prop], made[prop])
+                return cabinet, made
+            old, part = pair()
+            self.assertEqual((part["density"], part["unitPrice"]), (rho, price))
+            item = self.db.execute("SELECT id,revision FROM price_catalog WHERE company=? AND kind='sheet' "
+                                   "AND json_extract(metadata,'$.code')=?", (COMPANY, grade)).fetchone()
+            density = 7.94 if grade == "SUS304" else 7.98
+            wb.price_library.update_price(self.db, COMPANY, item["id"], dict(
+                price=str(price + 1), basis="业务价", note="试验", revision=item["revision"],
+                details=dict(category="不锈钢板", code=grade, density=density)))
+            now, changed = pair()
+            self.assertEqual((changed["density"], changed["unitPrice"]), (density, price + 1))
+            self.assertGreater(now["amount"], old["amount"])
+            self.assertGreater(changed["amount"], part["amount"])
+            self.assertEqual(changed["priceRevision"], item["revision"] + 1)
+        self.assertEqual(wb.documents(self.db, QUOTE)["lines"][0], self.line)
 
     def test_saved_snapshot_validated_and_no_grade_override_persisted(self):
         fields = sample()

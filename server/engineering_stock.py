@@ -1,6 +1,7 @@
 """Edition-bound sheet stock for the AE drawing templates."""
 
 import math
+import re
 
 import price_library
 from workspace_common import need, string
@@ -48,17 +49,21 @@ def requested(db, company, raw, saved=None):
             continue
         if "id" in entry:
             item_id = entry.get("id")
-            need(isinstance(item_id, str) and price_library.ITEM_KEY.fullmatch(item_id), "板材档案标识无效。")
+            need(isinstance(item_id, str) and item_id.startswith("sheet-")
+                 and (price_library.ITEM_KEY.fullmatch(item_id) or re.fullmatch(r"sheet-local-[0-9a-f]{32}", item_id)),
+                 "板材档案标识无效。")
             row = price_library.find(db, company, item_id)
-            need(row["kind"] == "sheet" and row["revision"] == entry.get("revision"),
+            need(row["kind"] == "sheet" and type(entry.get("revision")) is int and row["revision"] == entry["revision"],
                  "板材档案已更新，请重新选择。", 409)
             meta = price_library.metadata_for(row)
             category = next((code for code, label in CATEGORIES.items() if label == meta["category"]), "")
             need(category, "此板材类别暂无对应的 AE 工程模板。")
+            # Only legacy requests could bind a gauge-specific price row by ID alone.
+            gauge = entry.get("thickness", meta.get("thicknessMm"))
             result[key] = {
                 "id": item_id, "revision": row["revision"], "category": category,
                 "grade": meta["code"], "condition": meta.get("supplyCondition", ""),
-                "thickness": thickness(meta.get("thicknessMm"), key),
+                "thickness": thickness(gauge, key),
                 "note": string(row["note"], 120),
             }
         else:

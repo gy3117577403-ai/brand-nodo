@@ -182,7 +182,12 @@ def run():
                 env.update(folder_fixture(db, temp))
             if "--roles" in sys.argv:
                 seed_costing_inbox(db, actors, password, env["NODO_DRAWING_FOLDER"])
-            if "--assembly" in sys.argv:
+            if "--sheet-rates" in sys.argv:
+                catalog = Path(__file__).resolve().parents[1] / "data/price-library/catalog.sql"
+                db.executescript(catalog.read_text(encoding="utf8"))
+                wb.accounts.create(db, "sheet-tech", "工程选材", "engineering", "north", False, password, "fixture")
+                db.execute("UPDATE office_accounts SET temporary=0 WHERE username='sheet-tech'")
+            elif "--assembly" in sys.argv:
                 from quote_assembly_fixture import preview_assets, seed_sales_assembly
                 seed_sales_assembly(db, Path(temp), with_rules="--missing-rules" not in sys.argv)
                 if "--missing-rules" not in sys.argv and "--door-lock" not in sys.argv:
@@ -225,6 +230,8 @@ def run():
                 script = "quote-assembly.browser.cjs"
             if "--dimensions" in sys.argv:
                 script = "quote-dimensions.browser.cjs"
+            if "--sheet-rates" in sys.argv:
+                script = "price-sheet.browser.cjs"
             subprocess.run(["node", str(Path(__file__).with_name(script)), *sys.argv[1:]],
                            check=True, env=dict(env, NODO_FIXTURE_URL=service.office_origin))
         finally:

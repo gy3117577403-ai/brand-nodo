@@ -33,7 +33,7 @@ import { withCableTrials } from "./attachment-trial";
 import { QuoteBom, isBound, onCabinetChanged } from "./quote-bom";
 import { saveBidTracking, sendToCosting } from "./selection-api";
 import { bidDeadlineWarning } from "./sales-warning-rules";
-import { useMaterialBook, materialProduct, materialSummary } from "./quote-material-book";
+import { useMaterialBook, useMaterialRefresh, materialProduct, materialSummary } from "./quote-material-book";
 import { projectCost, productCostSections, margin, quoteWeight } from "./quote-project-cost";
 import { QuotePricePanel } from "./quote-price-panel";
 import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
@@ -471,6 +471,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const awaitingReview = review?.status === "approval";
   const trialKey = checkingData && !approved && !awaitingReview && !readOnly &&
     doc?.lines.some(l => l.fields.catalogParts?.accessory?.some(p => p.name === "绑线条")) ? id : "";
+  const trialRefresh = useMaterialRefresh(Boolean(trialKey));
   const [trialCatalog, setTrialCatalog] = useState<{ key: string; prices: PriceList }>();
   useEffect(() => {
     setTrialCatalog(undefined);
@@ -480,7 +481,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       if (!controller.signal.aborted) setTrialCatalog({ key: trialKey, prices });
     }).catch(() => { /* Missing rates remain unpriced. */ });
     return () => controller.abort();
-  }, [trialKey]);
+  }, [trialKey, trialRefresh]);
   const revisionGenerateReason = !revising ? "当前报价不能重新生成待审核报价单。"
     : busy || calculating ? "请等待当前操作完成。"
       : !review.changed ? "请根据退回意见修改并保存原报价。"

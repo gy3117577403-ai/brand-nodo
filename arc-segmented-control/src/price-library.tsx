@@ -10,6 +10,7 @@ import { comparePriceRecords, ModelNavigation, PriceCatalog, usePriceCatalog } f
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { PriceDetailDialog, PriceFacts, PriceModelDetail } from "./price-detail";
 import { MaterialDetail } from "./material-management";
+import { notifyMaterialsChanged } from "./material-events";
 import {MountReviewLibrary} from "./mount-review-library";
 import { MaterialZoneProvider } from "./material-zone-controls";
 import { PriceEditor } from "./price-editor";
@@ -193,12 +194,14 @@ function LibraryTab({ kind, toolbarHost, target, supplies = false }: {
   function saved(row: PriceRecord) {
     catalog.store(row);
     if (model) catalog.refresh();
+    if (kind === "sheet") notifyMaterialsChanged();
     setNotice("已保存 " + groupName(row,groups.get(row.id)) + "。");
     if (model) setItem(row);
     end(model ? "edit" : "close");
   }
   function archived(id: string) {
     catalog.remove(id);
+    if (kind === "sheet") notifyMaterialsChanged();
     setNotice("已将 " + item?.name + " 移出可用价格。");
     end("close");
   }

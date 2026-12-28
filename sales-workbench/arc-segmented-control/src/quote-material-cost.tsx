@@ -33,7 +33,7 @@ function CostItem({ row, loss }: { row: MaterialCostRow; loss: number }) {
   const blank = row.length != null && row.width != null;
   return <details className="mat-item">
     <summary>
-      <span><strong>{row.name}</strong><small>{[row.grade, row.thickness && row.thickness + " mm"].filter(Boolean).join(" · ")}</small></span>
+      <span><strong>{row.name}</strong><small>{row.grade}</small></span>
       <span>{blank ? concise(row.length!) + " × " + concise(row.width!) : row.code}</span>
       <span>{quantity(row)}</span>
       <span>{row.weight != null ? concise(row.weight) + " kg" : "—"}</span>
@@ -43,7 +43,7 @@ function CostItem({ row, loss }: { row: MaterialCostRow; loss: number }) {
     <dl>
       <dt>取值来源</dt><dd>{[row.source, row.materialSource, row.assumed && "未指定牌号，按 " + row.grade + " 试算"].filter(Boolean).join(" · ")}</dd>
       {row.priceSource && <><dt>单价来源</dt><dd>{row.priceSource}{row.priceRevision ? " · 第 " + row.priceRevision + " 版" : ""}</dd></>}
-      {blank && row.density != null && <><dt>计算依据</dt><dd>展开最大长 × 宽 × 板厚（mm）× 密度（{row.density} g/cm³）× 件数 × {1 + loss / 100} ÷ 1,000,000</dd></>}
+      {blank && row.density != null && <><dt>计算依据</dt><dd>展开最大长 × 宽 × 板厚（{row.thickness} mm）× 密度（{row.density} g/cm³）× 件数 × {1 + loss / 100} ÷ 1,000,000</dd></>}
       {weight && <><dt>计料重量</dt><dd>{weight}</dd></>}
       {price && <><dt>材料金额</dt><dd>{price}</dd></>}
     </dl>
@@ -65,7 +65,7 @@ export function Breakdown({ result, group }: { result: MaterialBreakdown; group?
       <strong>待补 {missing.length} 项</strong>
       <ul>{missing.map(row => <li key={row.key}>
         <span>{row.name} × {quantity(row)}{row.code ? " · " + row.code : ""}
-          {row.thickness && " · " + row.grade + " " + row.thickness + " mm"}</span>
+          {row.grade && " · " + row.grade}</span>
         <span>{row.issue}</span>
       </li>)}</ul>
     </section>}

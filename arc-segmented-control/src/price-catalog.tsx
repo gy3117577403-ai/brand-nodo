@@ -31,7 +31,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
   });
 
   useEffect(() => {
-    if (!isModelKind(kind)) return;
+    if (!isModelKind(kind) && kind !== "sheet") return;
     const update = () => refresh(n => n + 1);
     window.addEventListener(materialsChanged, update);
     if (picking) window.addEventListener("focus", update);
@@ -132,6 +132,8 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
   const [mode, setMode] = useState<"grid" | "list">(cabinetPicker ? "list" : "grid");
   const [sort, setSort] = useState("priced");
   const models = isModelKind(kind);
+  const sheet = kind === "sheet";
+  const searchLabel = sheet ? "搜索材质、牌号或来料状态" : "搜索名称、型号或规格";
   useEffect(() => {
     if (!models || data.busy || data.error) return;
     setFilters(previous => previous.some(f => f.id === "category" && !data.items.some(i => categoryLabel(i) === f.value))
@@ -140,7 +142,8 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
   const canCreate = !models && data.canMaintain && onCreate;
   const words = normalized(query).split(/\s+/).filter(Boolean);
   const filtered = data.items.filter((item) => {
-    const haystack = normalized([item.name, item.code, item.modelCode, item.specification,
+    const haystack = normalized([item.name, item.code, item.modelCode, ...(sheet
+      ? [item.category, item.supplyCondition] : [item.specification]),
       ...(models ? [priceLabels[kind], categoryLabel(item)] : [])].join(" "));
     return words.every((word) => haystack.includes(word)) && filters.every((chip) => chip.id === "config" || statusFilter(chip) || matches(item, chip));
   });
@@ -165,7 +168,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
   const toolbar = <div className="price-toolbar">
       <label className="price-search">
         <Search size={17} aria-hidden="true" />
-        <input type="search" aria-label="搜索名称、型号或规格" placeholder="搜索名称、型号或规格"
+        <input type="search" aria-label={searchLabel} placeholder={searchLabel}
           value={query} onChange={(event) => setQuery(event.target.value)} />
       </label>
       <FilterToolbar label="目录筛选" filters={filters}
@@ -178,7 +181,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
       {!hidden && <label className="price-sort">
         <span className="price-sr">目录排序</span>
         <select aria-label="目录排序" value={sort} onChange={(event) => setSort(event.target.value)}>
-          <option value="priced">已定价优先</option><option value="code">按型号排序</option>
+          <option value="priced">已定价优先</option><option value="code">{sheet ? "按材质排序" : "按型号排序"}</option>
         </select>
       </label>}
       {models && <div className="price-mode" role="group" aria-label="目录显示方式">
@@ -225,9 +228,11 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
             : cabinetPicker ? <CabinetPickList rows={rows} data={data} manager={manager}
                 selectedId={cabinetPicker.selectedId} open={open} />
             : <div className="price-table-wrap"><WorkbenchTable className="price-table">
-              <thead><tr><th>{kind === "coating" ? "纹理" : "名称 / 型号"}</th>{kind !== "coating" && <th>规格</th>}
+              <thead><tr><th>{sheet ? "材质 / 牌号" : kind === "coating" ? "纹理" : "名称 / 型号"}</th>
+                {kind !== "coating" && <th>{sheet ? "密度（g/cm³）" : "规格"}</th>}
                 <th>{kind === "coating" ? "喷涂参考单价（元/㎡）" : "单价"}</th>
-                {kind !== "coating" && <th>{models ? "模型" : kind === "sheet" ? "板材类别" : "生效日期"}</th>}
+                {sheet && <th>价格性质</th>}
+                {kind !== "coating" && <th>{models ? "模型" : "生效日期"}</th>}
                 {models && <th>适用柜型</th>}{data.canManage && <th>{manager.batch ? "选择" : "管理"}</th>}</tr></thead>
               <tbody>{rows.map((item) => <tr key={item.id} className="price-table-row" onClick={(event) => {
                 const trigger = event.currentTarget.querySelector("button");
@@ -235,12 +240,16 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
               }}>
                 <td><button className="price-table-link" type="button"
                   aria-label={manager.batch ? "选择 " + [item.name, item.code, item.specification].filter(Boolean).join(" ") : undefined}
-                  aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}>{item.name}</button>
-                  {item.code && item.code !== item.name && <small>{item.code}</small>}</td>
-                {kind !== "coating" && <td>{item.specification || "—"}</td>}
+                  aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}>
+                  {sheet ? item.code || item.category : item.name}</button>
+                  {sheet ? (item.code || item.supplyCondition) &&
+                    <small>{[item.code && item.category, item.supplyCondition].filter(Boolean).join(" · ")}</small>
+                    : item.code && item.code !== item.name && <small>{item.code}</small>}</td>
+                {kind !== "coating" && <td>{sheet ? item.density ?? "待补" : item.specification || "—"}</td>}
                 <td>{price(item)}</td>
+                {sheet && <td>{item.basis}</td>}
                 {kind !== "coating" && <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
-                  : (kind === "sheet" ? item.category : item.effectiveFrom) || "—"}</td>}
+                  : item.effectiveFrom || "—"}</td>}
                 {models && <td><MaterialTags item={item} info={data.materialCatalog} />{manager.badge(item)}
                   {!data.picking && <MaterialProgress item={item} info={data.materialCatalog} full />}</td>}
                 {data.canManage && <td>{manager.action(item)}</td>}

@@ -22,8 +22,8 @@ export function TrialAmount({row,mode,readOnly,show}:AmountProps){
   const value=cost?row.price:row.face;
   const label=cost?costLabel(p.kind):"面价";
   const hint=cost?row.reason:row.faceIssue;
-  const archive=cost?p.price:p.salesPrice;
-  const text=hint?(validSale(archive)?"原价 "+amount(archive):"待核对"):value===null?(cost?"待试算":faceStatus):amount(value);
+  const archive=cost?(row.rateIssue?null:p.price):p.salesPrice;
+  const text=cost&&row.rateIssue?"板料待补":hint?(validSale(archive)?"原价 "+amount(archive):"待核对"):value===null?(cost?"待试算":faceStatus):amount(value);
   const link=cost?(!formula?"查看档案":value===null?"按尺寸试算":"查看公式"):
     formula||value!==null?"查看面价":hint?"查看档案":editable(p)?"维护面价":"查看档案";
   const caption=!cost&&row.faceCount>1?"查看 "+row.faceCount+" 档":link;

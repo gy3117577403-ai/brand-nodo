@@ -32,6 +32,8 @@ class MaterialFacesTest(unittest.TestCase):
         self.payload = dict(rules=[self.rule], bindings={ITEM: self.binding},
                             materials=[dict(code="SECC", density=7.8, spray=12, price=3)])
         for company in ("one", "two"):
+            prices.create_price(self.db, company, dict(kind="sheet", price="3", basis="业务价", note="测试材质",
+                                details=dict(category="冷轧板", code="SECC", density=7.8)))
             self.db.execute("INSERT INTO price_catalog VALUES(?,?,?,?,'8.0000','业务价','样例',1,0)",
                             (company, ITEM, "accessory", encoded(self.record)))
             self.db.execute("INSERT INTO material_cost_library VALUES(?,?)", (company, encoded(self.payload)))
@@ -47,7 +49,14 @@ class MaterialFacesTest(unittest.TestCase):
 
     def publish_fixture(self):
         self.db.execute("UPDATE material_cost_library SET payload=? WHERE company='one'", (encoded(self.payload),))
-        self.db.execute("UPDATE price_catalog SET metadata=? WHERE company='one'", (encoded(self.record),))
+        self.db.execute("UPDATE price_catalog SET metadata=? WHERE company='one' AND id=?", (encoded(self.record), ITEM))
+
+    def test_empty_company_sheet_catalogue_never_uses_the_formula_example_or_other_company(self):
+        self.db.execute("DELETE FROM price_catalog WHERE company='one' AND kind='sheet'")
+        material, = self.directory()["costLibrary"]["materials"]
+        self.assertIn("缺少", material["rateIssue"])
+        self.assertTrue({"density", "price"}.isdisjoint(material))
+        self.assertEqual(material["spray"], 12)
 
     def save(self, *entries):
         with self.db:

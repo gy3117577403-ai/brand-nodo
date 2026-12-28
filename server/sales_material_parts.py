@@ -127,6 +127,8 @@ class _Formula:
         rates = [m for m in self.library.get("materials", []) if m.get("code") == self.grade]
         if not self.grade or len(rates) != 1:
             raise Incomplete(f"未绑定唯一的公式材质费率（{label}）")
+        if label in ("材质密度", "材质单价") and rates[0].get("rateIssue"):
+            raise Incomplete(rates[0]["rateIssue"])
         value = rates[0].get(faces.RATES[label])
         if not _number(value) or value < 0 or (value == 0 and label != "喷塑单价"):
             raise Incomplete(f"缺少有效的{label}")
@@ -183,6 +185,10 @@ def _material(row, rule, selection, library, fields):
             row["density"] = float(used["材质密度"])
         if "材质单价" in used:
             row["unitPrice"] = float(used["材质单价"])
+    if "材质单价" in used or "材质密度" in used:
+        rate = next(m for m in library["materials"] if m["code"] == evaluator.grade)
+        if rate.get("priceSource"):
+            row.update(priceSource=rate["priceSource"], priceRevision=rate["priceRevision"])
     glass = {"玻璃门高度", "玻璃门宽度"}.issubset(used)
     if glass:
         row["grade"] = "玻璃"

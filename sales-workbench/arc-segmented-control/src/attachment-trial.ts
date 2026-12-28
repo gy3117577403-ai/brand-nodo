@@ -53,8 +53,9 @@ export function withCableTrials(audit: Record<string, ProjectAudit> | undefined,
           saved.unit !== item.unit || !(item.unit === "根" || item.unit === "件" && item.code === "JN-ATT-006") ||
           !Number.isSafeInteger(saved.perUnit) || saved.perUnit <= 0) return part;
       const rates = library.materials.filter(m => m.code === item.costRule?.material);
-      if (rates.length !== 1 || !(rates[0].density > 0 && rates[0].price > 0)) return part;
       const rate = rates[0];
+      if (rates.length !== 1 || rate.rateIssue || !rate.density || !rate.price ||
+          rate.density < 0 || rate.price < 0) return part;
       const values = new Map<string, number>([["宽度", width], ["材质密度", rate.density],
         ["材质单价", rate.price], ["喷塑单价", rate.spray]]);
       let cents = 0;
