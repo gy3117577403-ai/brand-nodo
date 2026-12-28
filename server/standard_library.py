@@ -20,6 +20,14 @@ CREATE TABLE IF NOT EXISTS cabinet_configurations (
 FOAM = "process:" + ae_linkage.PROFILE["foamRule"]["family"]
 RODS, POSTS = "kit:ae:rods", "kit:ae:posts"
 INNER = ae_linkage.PROFILE["innerDoor"]["codes"]
+# These are positions in the inner-leaf solver, never price-catalogue IDs.
+INNER_OPTIONS = {
+    "inner:lock": "内门锁",
+    "inner:hinges": "内门铰链",
+    "inner:brace": "内门弯角件",
+    "inner:strip": "内门安装条",
+    "inner:lift": "内门提升器 TS015",
+}
 KITS = {
     RODS: ("配套锁杆", tuple(s["code"] for s in standards.FAMILIES["MS821"]["slots"])),
     POSTS: ("内门立柱", (INNER["post03"], INNER["post0301"])),
@@ -86,6 +94,10 @@ def _items(db, company, target, info, *, inventory=None, book=None):
         items[FOAM] = dict(id=FOAM, name=rule["name"], code=rule["code"], kind="process",
                            unit="米", specification="门板发泡工艺", measure="metre",
                            priced=bool(foam_rate(db, company, rule)))
+    if target == "AE-101":
+        for key, name in INNER_OPTIONS.items():
+            items[key] = dict(id=key, name=name, code="", kind="inner", unit="组",
+                              specification="内门专用位置", measure="position", priced=False)
     return items
 
 
@@ -156,6 +168,9 @@ def _example(items, target):
         add("inner-seal", items[FOAM]["name"], "linked", "inner", FOAM, "length")
         if POSTS in items:
             add("posts", items[POSTS]["name"], "linked", "inner", POSTS, "follow")
+        for key, name in INNER_OPTIONS.items():
+            if key in items:
+                add(key.replace(":", "-"), name, "optional", "inner", key)
     # Preserve confirmed options when a company opens the default tree for the first time.
     # A published tree is always read verbatim, including any deliberate omissions.
     used = {choice["itemId"] for n in tree for choice in n["rules"] or [n]}
@@ -392,7 +407,8 @@ def active(db, company, info, items, spec, *, revision=None, book=None):
     rule = mount_stud_rule.foam_for(db, company, spec["doors"] == 2) if ae else None
     rate = foam_rate(db, company, rule) if rule else None
     return dict(target=target, revision=rev, nodes=nodes, items=data, allowed=allowed, measured=quantities,
-                material=spec.get("configurationMaterial", spec["material"]), foam=rule, rate=rate)
+                material=spec.get("configurationMaterial", spec["material"]), foam=rule, rate=rate,
+                innerPanel=(book or {}).get("innerPostRule", {}).get("panel") if model == "AE-101" else None)
 
 
 def _context(spec):
@@ -407,7 +423,8 @@ def resolve_tree(items, spec, selected, changes, binding, show_price):
     import ae_inner_door
     import mount_profiles
     need(isinstance(selected, list) and len(selected) <= 200 and
-         all(isinstance(k, str) and k in items for k in selected), "选配物料已变化，请刷新选型。")
+         all(isinstance(k, str) and k in items and k not in INNER_OPTIONS for k in selected),
+         "选配物料已变化，请刷新选型。")
     nodes, catalog = binding["nodes"], binding["items"]
     indexed = {n["id"]: n for n in nodes}
     context = _context(spec) if spec["model"] in standards.AE["doors"] else spec
@@ -431,6 +448,8 @@ def resolve_tree(items, spec, selected, changes, binding, show_price):
     allowed = binding["allowed"]
     options = {k: n for k, n in evaluated["options"].items() if k in allowed and n is not None}
     for key, node_id in evaluated["owners"].items():
+        if key in INNER_OPTIONS:
+            continue
         parent = owner(indexed[node_id], direct=True)
         if parent and parent != key:
             parents[key] = parent
@@ -527,6 +546,27 @@ def resolve_tree(items, spec, selected, changes, binding, show_price):
         if previous == len(rows):
             break
     mount_profiles.conflicts(related, items, amounts, warnings)
+    # The technical panel owns all quantities, including lock rods and strip braces.
+    # Its options must never turn into standalone lines, even when the outer door
+    # uses the same stock. Only an actually installed inner leaf opens these slots.
+    panel = binding.get("innerPanel")
+    if panel and spec["model"] == "AE-101":
+        supported = set(panel.get("accessories", ()))
+        if panel.get("lockKinds"):
+            supported.add("lock")
+        if "defaultHinges" in panel:
+            supported.add("hinges")
+        inner_options = []
+        for key in INNER_OPTIONS:
+            node_id = evaluated["owners"].get(key)
+            if not node_id:
+                continue
+            leaf = active.get(indexed[node_id]["parent"])
+            position = key.split(":")[1]
+            if position in supported and leaf in rows and rows[leaf]["code"] == INNER["leaf"]:
+                inner_options.append(position)
+        if inner_options:
+            result["innerOptions"] = inner_options
     result["processes"] = list(processes.values())
     view = dict(items=list(rows.values()), warnings=list(dict.fromkeys(warnings)), configuration=result)
     if show_price:
@@ -582,14 +622,41 @@ def preview(db, company, data):
          ("width", "height", "doors", "doorWidth", "doorHeight"))), "请核对试算门型和尺寸。")
     if (side or target == "AE") and (rule := mount_stud_rule.foam_for(db, company, spec.get("doors") == 2)):
         spec = _trial_lengths(nodes, spec, items, rule)
+    # A strip always requires its own pair of braces, even when standalone
+    # selection of inner braces is disabled. Keep this trial local to the editor.
+    selected = set(spec.get("selected", ()))
+    strips = {n["parent"] for n in nodes if n["enabled"] and n["itemId"] == "inner:strip" and n["id"] in selected}
+    linked = {n["id"] for n in nodes if n["enabled"] and n["itemId"] == "inner:brace" and n["parent"] in strips}
+    if linked:
+        spec = dict(spec, selected=sorted(selected | linked))
     result = configuration_rules.evaluate(nodes, spec, items)
+    for row in result["rows"]:
+        if row["id"] in linked - selected:
+            row["reason"] = "随安装条联动"
+        if row["itemId"] == "inner:strip" and not linked:
+            row["reason"] = "选配 · 含弯角件"
     indexed = {node["id"]: node for node in nodes}
     members = _members(items)
+    slots = {n["id"] for n in nodes if n["itemId"] in INNER_OPTIONS}
     seen = set()
     for node in nodes:
-        if not _enabled(node, indexed) or node["mode"] == "group":
+        if not _enabled(node, indexed):
             continue
         keys = _keys(node)
+        if node["parent"] in slots or any(
+                t.get("field") == "has" and isinstance(t.get("value"), str) and t["value"] in slots
+                for r in node["rules"] for g in r["groups"] if isinstance(g, list) for t in g if isinstance(t, dict)):
+            result["errors"].append(node["name"] + " 不能依赖内门专用位置。")
+        for key in keys & INNER_OPTIONS.keys():
+            parent = indexed.get(node["parent"])
+            owners = {items.get(k, {}).get("code") for k in _keys(parent)} if parent else set()
+            if (target != "AE-101" or owners != {INNER["leaf"]} or node["itemId"] != key
+                    or node["mode"] != "optional" or node["rules"] or node["replaceable"]
+                    or node["qty"] != dict(type="fixed", value=1) or key in seen):
+                result["errors"].append(INNER_OPTIONS[key] + " 仅可在内门板下设置一个专用选配位置。")
+            seen.add(key)
+        if node["mode"] == "group":
+            continue
         for key, parts in members.items():
             name = items[key]["name"]
             if keys & parts:

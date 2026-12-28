@@ -136,6 +136,45 @@
   --font-body: var(--workspace-font-body);
   overflow-wrap: anywhere;
 }
+.assembly-inner-dialog.arc-workbench-theme { width: min(450px, calc(100vw - 26px)); }
+.assembly-inner {
+  --control-height-md: 34px;
+  --text-sm: var(--workspace-control-size, 13px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+.assembly-inner-lock, .assembly-inner-parts > div {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline-end: 8px;
+}
+.assembly-inner small { color: var(--text-secondary); font-size: var(--workspace-caption-size, 12px); }
+.assembly-inner-parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-block-start: 5px;
+}
+.assembly-inner-parts:empty { display: none; }
+.assembly-inner-parts > div {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding-block: 2px;
+  flex-wrap: wrap;
+}
+.assembly-inner-parts > div:has([aria-checked="true"]) {
+  background: var(--selected);
+  border-color: var(--selected-outline);
+}
+.assembly-inner-parts > div:focus-within { outline: 2px solid var(--operation-ink); outline-offset: 1px; }
+.assembly-inner-parts small { margin-inline-start: auto; }
+.assembly-inner [aria-label="内门锁型"] button { padding-inline: 8px; }
+.assembly-batch:has(.assembly-inner) { height: clamp(500px, 75dvh, 740px); }
+.assembly-batch:has(.assembly-inner) .assembly-basket { max-height: 110px; }
+.assembly-batch:has(.assembly-inner) .assembly-areas { min-height: 130px; }
 .assembly-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .assembly-batch {
   display: flex;

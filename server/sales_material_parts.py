@@ -315,7 +315,7 @@ def _current_parts(db, company, fields, companions, sheet):
     # A verified additional installation can share a catalogue ID with an
     # existing part, e.g. identical locks mounted on the inner and outer doors.
     for extra in companions:
-        key = extra["id"]
+        key = extra.get("installation", extra["id"])
         if key in picks:
             pick, kind = picks[key]
             total = Decimal(str(pick["perUnit"])) + Decimal(str(extra["perUnit"]))
@@ -326,12 +326,12 @@ def _current_parts(db, company, fields, companions, sheet):
         return []
     current = {key: (kind, metadata) for key, kind, metadata in db.execute(
         "SELECT id,kind,metadata FROM price_catalog WHERE company=? AND archived=0 "
-        "AND id IN (SELECT value FROM json_each(?))", (company, json.dumps(list(picks))))}
+        "AND id IN (SELECT value FROM json_each(?))", (company, json.dumps([p["id"] for p, _ in picks.values()])))}
     # A missing former self-made part needs a review row. A positive move back
     # to purchasing removes it from this ledger even if its formula still exists.
     result = []
-    for key, (pick, original) in picks.items():
-        kind, metadata = current.get(key, (original, None))
+    for pick, original in picks.values():
+        kind, metadata = current.get(pick["id"], (original, None))
         if kind == "accessory":
             result.append((pick, metadata))
     return result
@@ -353,12 +353,14 @@ def calculate(db, company, fields, *, companions=(), sheet=None):
     result = []
     for pick, metadata in picks:
         key = pick["id"]
-        row = dict(id=key, key="part:" + key, quantity=pick.get("perUnit"), source="自制件成本库",
+        row = dict(id=key, key="part:" + pick.get("installation", key), quantity=pick.get("perUnit"), source="自制件成本库",
                    code=pick.get("code", ""), name=pick.get("name", ""), unit=pick.get("unit", ""),
                    amount=None, weight=None, grade="", reference=False, formula="")
         try:
             item = json.loads(metadata) if metadata else {}
             row.update({k: pick.get(k, item.get(k, "")) for k in ("name", "code", "unit")})
+            if pick.get("label"):
+                row["name"] = pick["label"]
             if inner_part(sheet, pick, item):
                 # The binding signs the model's source size. Formula inputs still use this cabinet.
                 pick = dict(pick, specification=item["specification"])

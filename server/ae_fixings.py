@@ -136,6 +136,16 @@ def explicit_rows(db, company, parts):
 distance = ae_outfit.footprint
 
 
+def inner_defaults(rule):
+    """Keep the sales and engineering leaf on the same (unshifted) post datum."""
+    default = dict(ae_inner_door.DEFAULT)
+    if rule:
+        default["recess"] = rule["recess"]
+        if rule.get("joint"):
+            default.update(jointRevision=5, axis=rule["joint"]["axis"], pivot=rule["joint"]["pivot"])
+    return default
+
+
 def plan(sheet, manual=(), override=None, stock=None):
     if not sheet.get("linkage"):
         return None
@@ -286,11 +296,7 @@ def plan(sheet, manual=(), override=None, stock=None):
     if groups["innerDoor"]:
         blocks = extra["interior"]["blocks"] if "interior" in extra else ae_interior.obstacles(spec, manual, t, stations, extra.get("outfit"), core)
         rule = sheet.get("innerPostRule")
-        default = ae_inner_door.DEFAULT
-        if rule:
-            default = dict(default, recess=rule["recess"])
-            if rule.get("joint"):
-                default.update(jointRevision=5,axis=rule["joint"]["axis"],pivot=rule["joint"]["pivot"])
+        default = inner_defaults(rule)
         if not (rule and rule.get("followOuter")) and spec["model"] == "AE-101" and any(
                 q.get("stopR1") for q in core.get("controls", {}).get("leaves", ())):
             default = dict(default, hand="right" if spec.get("hinge") == "left" else "left")

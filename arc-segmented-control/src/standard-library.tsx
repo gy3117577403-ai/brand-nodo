@@ -53,6 +53,8 @@ function Trial({spec, nodes, target, change}:{spec:ConfigSpec; nodes:ConfigNode[
   for (const n of nodes) if (!active(n)) hidden.add(n.id);
   for (const key of hidden) for (const n of nodes) if(n.parent===key) hidden.add(n.id);
   const choices = nodes.filter(n=>n.enabled && n.mode === "optional" && !hidden.has(n.parent));
+  const needsBrace = (n:ConfigNode) => n.itemId === "inner:brace" &&
+    choices.some(p=>p.parent === n.parent && p.itemId === "inner:strip" && spec.selected.includes(p.id));
   const [manual, setManual] = useState(()=>({
     doorHeight:spec.doorHeight!==spec.height-2*outerDoorRule.endGap,
     doorWidth:spec.doorWidth!==leafWidth(spec.width,spec.doors),
@@ -96,9 +98,13 @@ function Trial({spec, nodes, target, change}:{spec:ConfigSpec; nodes:ConfigNode[
       })}
     </div>
     {choices.length>0 && <div className="std-actions std-choices"><strong>选配</strong>{choices.map(n=>
-      <label key={n.id}><input type="checkbox" checked={spec.selected.includes(n.id)}
+      <label key={n.id}><input type="checkbox" checked={spec.selected.includes(n.id)||needsBrace(n)} disabled={needsBrace(n)}
         onChange={e=>{
-          if(e.target.checked) return update({selected:[...spec.selected,n.id]});
+          if(e.target.checked) {
+            const defaults = nodes.filter(p=>p.enabled && p.parent===n.id && p.itemId==="inner:hinges" &&
+              profile.innerDoor.postRule.panel.defaultHinges);
+            return update({selected:[...spec.selected,n.id,...defaults.map(p=>p.id)]});
+          }
           const removed=branch(nodes,n.id);
           update({selected:spec.selected.filter(id=>!removed.has(id)),
             measurements:Object.fromEntries(Object.entries(spec.measurements).filter(([key])=>!removed.has(key)))});
@@ -207,6 +213,7 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
     published ? "已发布 V"+published : book.source ? "默认配置" : "未配置";
   const versions = revision && revision!==published ? "草稿 V"+revision+" · "+live : live;
   const catalog = new Map(items.map(p=>[p.id,p]));
+  const innerSlot = (n:ConfigNode) => catalog.get(n.itemId)?.kind === "inner";
   const matches = (t:ConfigBook["targets"][number]) => [t.name,t.code,t.parent].join(" ").toLowerCase().includes(filter.trim().toLowerCase());
   const groups = targets.filter(t=>!t.parent || !targets.some(p=>p.code===t.parent)).map(t=>{
     const children=targets.filter(child=>child.parent===t.code && (matches(t)||matches(child)));
@@ -232,7 +239,7 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
             <span>{n.name||"未命名"}</span>
             <small data-kind={n.enabled?n.mode:"off"}>{n.enabled?modes[n.mode]:"已停用"}</small>
           </button>
-          {book?.editable&&<button className="std-icon" aria-label={"给"+n.name+"添加下级"} title="添加下级"
+          {book?.editable&&!innerSlot(n)&&<button className="std-icon" aria-label={"给"+n.name+"添加下级"} title="添加下级"
             disabled={!!busy} onClick={()=>add(n.id)}><Plus size={16}/></button>}
         </div>
         {!leaf&&!folded&&<ul>{walk(n.id,depth+1)}</ul>}
@@ -289,16 +296,16 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
           {book.editable&&<Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>add()}><Plus size={16}/> 添加配置</Button>}</div>
         {nodes.length?<ul>{walk("")}</ul>:<div className="std-empty"><FolderTree/><p>暂无配置</p></div>}
         {current&&book.editable&&<div className="std-manage">
-          <label>上级<select value={current.parent} disabled={!editable} onChange={e=>{
+          <label>上级<select value={current.parent} disabled={!editable||innerSlot(current)} onChange={e=>{
             const parent=e.target.value;
             edit(nodes.map(n=>n===current?{...n,parent}:n));reveal(current.id);
           }}>
             <option value="">顶层</option>
-            {nodes.filter(n=>!subtree.has(n.id)).map(n=><option key={n.id} value={n.id}>{n.name}</option>)}
+            {nodes.filter(n=>!subtree.has(n.id)&&!innerSlot(n)).map(n=><option key={n.id} value={n.id}>{n.name}</option>)}
           </select></label>
           <button aria-label="上移" title="上移" disabled={!editable||index<=0} onClick={()=>order(-1)}><ArrowUp size={15}/></button>
           <button aria-label="下移" title="下移" disabled={!editable||index>=siblings.length-1} onClick={()=>order(1)}><ArrowDown size={15}/></button>
-          <button aria-label="复制配置" title="复制配置及下级" disabled={!editable} onClick={duplicate}><Copy size={15}/></button>
+          <button aria-label="复制配置" title="复制配置及下级" disabled={!editable||innerSlot(current)} onClick={duplicate}><Copy size={15}/></button>
           <button aria-label="删除配置" title="删除配置" disabled={!editable} onClick={()=>show("delete")}><Trash2 size={15}/></button>
         </div>}
       </section>
@@ -327,7 +334,7 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
             <div><strong>匹配配件</strong><strong>每台用量</strong><strong>匹配依据</strong></div>
             {result.rows.map((r,i)=><button key={r.id+i} onClick={()=>reveal(r.id)} title={"定位到"+labels.get(r.id)}>
               <span>{trialName(nodes,r.id,r.name)}<small>{catalog.get(r.itemId)?.code}</small></span>
-              <span>{r.quantity==null?"待取量":r.quantity+" "+r.unit}</span>
+              <span>{catalog.get(r.itemId)?.kind==="inner"?"随技术装配":r.quantity==null?"待取量":r.quantity+" "+r.unit}</span>
               <span>{r.reason} <ChevronRight size={14}/></span>
             </button>)}</div>:!result.errors.length&&<p>当前条件未匹配到配件</p>)}
         </>}

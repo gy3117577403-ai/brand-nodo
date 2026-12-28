@@ -557,7 +557,7 @@ def compose(db, company, actor, key, revision, data, prior, prices, **options):
 def _compose(db, company, actor, key, revision, data, prior, prices, *, project_parts=(), lock_rules=None, hinge_settings=None, fixing_settings=None, sheet_stock=None,
              sales_trial=False, mount_policy=None, mount_trial=None, trial_item=None, ensure_trial_parts=False,
              lifting_trial=False, lamp_strip=False, sales_assembly=False, assembly_book=None, sales_lock=None,
-             configuration_revision=None):
+             configuration_revision=None, sales_inner=None):
     units = data.get("units")
     need(type(units) is int and 1 <= units <= 10000, "台数需为 1 至 10000 的整数。")
     info = material_catalog.catalog(db, company)
@@ -748,6 +748,19 @@ def _compose(db, company, actor, key, revision, data, prior, prices, *, project_
                 if r["id"] == trial_item and not r["depth"]:
                     need(ae_fixings.kind(r) == "weld" and r["perUnit"] == 1, "安装基准或数量已变化，请重新试装。", 409)
         mount_editions.attach(db, company, result, mount_policy, mount_trial, project_parts)
+        if sales_inner is not None:
+            # Options belong to the inset leaf. Do not edit the outer lock, controls
+            # or independent picks, or copy the derived TS015 offset back to the datum.
+            allowed = set(result.get("configuration", {}).get("innerOptions", ()))
+            rule = result.get("innerPostRule", {})
+            need(allowed and rule.get("panel") and spec["model"] == "AE-101",
+                 "当前内门板未开放附件选配，请核对标准配置。")
+            if sales_inner.get("strip") and "strip" in allowed:
+                allowed.add("brace")
+            need(allowed.issuperset(sales_inner), "内门配件配置已变更，请重新核对内门板。")
+            fixing_settings = dict(fixing_settings or ae_fixings.trial_settings())
+            leaf = fixing_settings.get("innerDoor") or ae_fixings.inner_defaults(rule)
+            fixing_settings["innerDoor"] = dict(leaf, equipment=sales_inner)
         for part in result["rows"]:
             mount_profiles.attach(part)
         ae_linkage.attach(result, ae_linkage.defaults(rules, spec["model"]), project_parts, lock_rules, fixing_settings)

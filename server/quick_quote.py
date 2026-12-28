@@ -8,6 +8,7 @@ from pathlib import Path
 import material_catalog
 import price_library
 import sales_assembly
+import sales_inner_cost
 import sales_lock_prices
 import sales_mount
 from workspace_common import Problem, need, string
@@ -124,6 +125,7 @@ def cabinet_picks(db, company, fields, raw, prior, *, confirm=False, copying=Fal
     if uses_sales_assembly(fields, prior):
         managed = (sales_assembly.bound(prior) or "mountMaterial" in fields or "mountMaterial" in prior
                    or "doorLock" in fields or "doorLock" in prior
+                   or "innerEquipment" in fields or "innerEquipment" in prior
                    or any(p.get("assemblyScope") for p in sales_assembly.parts(saved)))
         # Freeze real standards on confirmation, even with no optional parts.
         # Preserve pre-matching rows through the assembly resolver on copies and edits.
@@ -146,6 +148,7 @@ def _selected_sale(db, company, kind, part):
 
 
 def check_catalog_sales(db, company, fields):
+    sales_inner_cost.billable(fields.get("salesAssembly", {}), fields.get("innerEquipment"))
     for kind, parts in fields.get("catalogParts", {}).items():
         for part in parts:
             _selected_sale(db, company, kind, part)
@@ -159,9 +162,22 @@ def attachment_groups(db, company, line, fields, factor):
     raw = {kind: fields[key] for kind, key in (("accessory", "accessories"), ("auxiliary", "purchased"))
            if fields.get(key) is not None}
     cabinet = dict(fields, kind="cabinet")
+    cabinet.pop("salesAssembly", None)
     if not raw and uses_sales_assembly(cabinet, line["fields"]):
         raw = fields.get("catalogParts")
-    picks = cabinet_picks(db, company, cabinet, raw or None, line["fields"], confirm=True)
+    # An assembly in the request is not evidence of a sale price. Let the server
+    # restore the saved version or resolve a fresh one for this calculation.
+    inner = fields.get("innerEquipment") or line["fields"].get("salesAssembly", {}).get("innerHardware")
+    picks = cabinet_picks(db, company, cabinet, raw or None, line["fields"], confirm=True,
+                          freeze_at="preview" if inner else None)
+    for row in sales_inner_cost.billable(cabinet.get("salesAssembly", {}), cabinet.get("innerEquipment")):
+        # This fitting belongs to this leaf, even if another installation shares its SKU.
+        amount = Decimal(row["saleCents"]) / 100
+        count = Decimal(str(row["perUnit"]))
+        length = f'{row["lengthMm"]:g} mm' if row.get("lengthMm") else ""
+        part = dict(id="inner-" + row["kind"] + "-" + row["id"], type="内门配套", name=row["name"],
+                    specification=" · ".join(filter(None, (row.get("specification"), length))), unit=row["unit"])
+        yield part, amount / count, count, False, amount
     for kind, original in ((k, p) for k in price_library.MODEL_KINDS for p in picks.get(k, [])):
         part = {**original, "type": price_library.MODEL_LABELS[kind]}
         name = part["name"]
@@ -284,7 +300,8 @@ def calculate_sales(db, company, checked_rows):
                     amount=float(attachment_total),
                 ))
                 accessories.append(dict(id=line["key"] + ":" + part["id"], lineId=line["key"], name=part["name"],
-                                        specification=part["specification"], price=float(price), type=part["type"]))
+                                        specification=part["specification"], price=float(price), type=part["type"],
+                                        **({"perUnit": float(per_unit)} if part["id"].startswith("inner-") else {})))
                 original = money(price * per_unit)
                 unit += original
                 components.append(dict(id=part["id"], name=part["name"], specification=part["specification"],

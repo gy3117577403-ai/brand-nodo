@@ -3,6 +3,7 @@
 // Add --pending-review to exercise match, unmatch and rematch without a whole-part review.
 // Add --door-lock for the approved MS813, MS821, linkage and price fixtures.
 // Add --supplied-standards to compare the stainless AE panel against the installed BOM and supply ledger.
+// Add --inner for the AE-101 inner door, its own lock dialog and saved positions.
 // Optional A4 preview: NODO_TEST_MODEL_ROOT, NODO_TEST_MODEL_ASSET (stem) and NODO_TEST_VIEWER.
 // NODO_PLAYWRIGHT and NODO_BROWSER select local tools. Keep optional NODO_SHOTS outside the checkout.
 const assert = require("node:assert/strict");
@@ -355,7 +356,8 @@ async function run() {
     const blank = (await read())[0];
     const missingRules = process.argv.includes("--missing-rules");
     const doorLocks = process.argv.includes("--door-lock");
-    const suppliedStandards = process.argv.includes("--supplied-standards");
+    const innerMode = process.argv.includes("--inner");
+    const suppliedStandards = process.argv.includes("--supplied-standards") || innerMode;
     const pendingReview = process.argv.includes("--pending-review");
     if (!missingRules && !doorLocks && !pendingReview && !suppliedStandards) await recoverLegacyDraft(browser, context, page.url(), line, blank);
     assert.deepEqual((await read())[0], blank, "Restoring the old selection must not write to the quote");
@@ -481,6 +483,90 @@ async function run() {
       await input("depth").fill("600");
       const installed = await initial;
       const catalogue = (await installed.json()).options;
+      if (innerMode) {
+        const leaf = catalogue.find(item => item.name === "内门板");
+        assert(leaf, "The confirmed AE-101 leaf must be available for this cabinet");
+        assert(!catalogue.some(item => item.id.startsWith("inner:")), "Inner positions are not additional products");
+        await openPicker("添加附件");
+        await picker.getByRole("searchbox", { name: "查找附件" }).fill(leaf.code);
+        await picker.locator(".assembly-choose").filter({ hasText: leaf.code }).click();
+        const [attached] = await Promise.all([preview(), button(picker, "加入选配").click()]);
+        const response = await attached.json();
+        assert.deepEqual(response.invalid, []);
+        assert.equal(response.innerEquipment?.parentItemId, leaf.id);
+        assert.deepEqual([...response.innerEquipment.options].sort(), ["brace", "hinges", "lift", "lock", "strip"]);
+        assert.equal(response.processes.filter(p => p.inner && p.parentItemId === leaf.id).length, 1);
+        await picker.waitFor({ state: "hidden" });
+
+        const children = optional.getByRole("list", { name: "内门板配件", exact: true });
+        const outer = list.locator(".assembly-door-lock");
+        const open = button(optional, "为内门板添加附件");
+        const panel = dialog("为内门板添加附件");
+        const controls = panel.getByRole("group", { name: "内门配件", exact: true });
+        const toggle = name => controls.getByRole("checkbox", { name, exact: true });
+        const mode = name => button(controls, name);
+        const pressed = name => mode(name).getAttribute("aria-pressed");
+        await children.getByText("内门立柱", { exact: true }).waitFor();
+        assert.equal(await children.getByText(/发泡/).count(), 1);
+        assert.match(await outer.innerText(), /外门.*MS821/);
+        assert.doesNotMatch(await children.innerText(), /MS821|锁杆/);
+
+        await open.click();
+        await controls.waitFor();
+        assert.equal(await toggle("内门锁").isChecked(), false);
+        assert.equal(await toggle("铰链").isChecked(), true);
+        assert.equal(await pressed("不装"), "true");
+        await toggle("铰链").click();
+        await toggle("门安装条").click();
+        assert(await toggle("弯角件").isChecked());
+        assert(await toggle("弯角件").isDisabled());
+        await mode("MS813").click();
+        await button(panel, "取消").click();
+        await panel.waitFor({ state: "hidden" });
+        assert.doesNotMatch(await children.innerText(), /MS813|安装条|弯角件/);
+
+        await open.click();
+        await controls.waitFor();
+        assert(await toggle("铰链").isChecked());
+        assert.equal(await toggle("门安装条").isChecked(), false);
+        assert.equal(await pressed("不装"), "true");
+        await toggle("内门锁").click();
+        assert.equal(await pressed("按门高"), "true");
+        await mode("MS821").click();
+        assert.equal(await pressed("MS821"), "true");
+        await shot("inner-lock-dialog", panel);
+        const [changed] = await Promise.all([preview(), button(panel, "确认配置").click()]);
+        const fitted = await changed.json();
+        assert.deepEqual(fitted.invalid, []);
+        assert.equal(fitted.innerEquipment?.settings.lock, "MS821");
+        await panel.waitFor({ state: "hidden" });
+        await children.getByText(/MS821/).waitFor();
+        assert.match(await children.innerText(), /锁杆/);
+        assert.match(await outer.innerText(), /外门.*MS821/);
+        await shot("inner-installed", assembly);
+        const stored = await saved();
+        assert.equal(stored.fields.innerEquipment.lock, "MS821");
+        assert.deepEqual(parts(stored).map(p => p.id), [leaf.id], "Do not duplicate inner equipment in manual picks");
+        await page.reload();
+        await children.getByText(/MS821/).waitFor();
+        await open.click();
+        await controls.waitFor();
+        assert.equal(await pressed("MS821"), "true");
+        await mode("不装").click();
+        assert.equal(await toggle("内门锁").isChecked(), false);
+        await button(panel, "确认配置").click();
+        await panel.waitFor({ state: "hidden" });
+        assert.doesNotMatch(await children.innerText(), /MS821|锁杆/);
+        assert.match(await outer.innerText(), /外门.*MS821/);
+        await button(optional, "移除内门板").click();
+        await optional.waitFor({ state: "hidden" });
+        const removed = await saved();
+        assert.deepEqual(parts(removed), []);
+        assert(!removed.fields.innerEquipment, "Removing the panel must also clear its configuration");
+        assert.deepEqual(errors, []);
+        console.log("PASS AE-101 1000×1800×600 inner equipment: independent lock, posts, seal, cancel, reload and removal.");
+        return;
+      }
       assert.deepEqual(catalogue.map(part => part.name).sort(), ["A4 资料盒", "AE 箱铰链管", "吊环"]);
       const boxCode = "JN-ATT-011";
       const ringCode = "30315000020";

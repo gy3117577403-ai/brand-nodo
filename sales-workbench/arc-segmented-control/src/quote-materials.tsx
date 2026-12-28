@@ -184,7 +184,7 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
   standaloneRequest, standaloneTrigger, onStandaloneConsumed, onStandaloneReady }: {
   fields: Specs; revision: number;
   onPreview?:()=>void; parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
-  onChange?: (parts: QuoteParts) => void;
+  onChange?: (parts: QuoteParts, innerEquipment?: Specs["innerEquipment"]) => void;
   onDoorLock?: (choice: DoorLockChoice) => void;
   onAddStandalone?: (items: StandaloneAccessory[]) => Promise<void>;
   openAccessoryInitially?: boolean;

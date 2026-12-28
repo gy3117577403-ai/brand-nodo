@@ -12,7 +12,7 @@ import sales_measure_cache
 
 
 # Bump the relevant version when the corresponding calculation changes.
-VERSIONS = dict(blanks=1, plates=2, parts=5, coating=1, solids=1, labor=1)
+VERSIONS = dict(blanks=1, plates=2, parts=6, coating=1, solids=1, labor=1)
 LIMIT = 8192
 
 
@@ -110,7 +110,7 @@ class AssemblyMatches:
     """
     def __init__(self, path, company, quote, line, fitting):
         self.store = Store(path, None)
-        self.scope = ["assembly-options", 1, company, quote, line, fitting]
+        self.scope = ["assembly-options", 2, company, quote, line, fitting]
 
     def resolve(self, assembly, sheet, selected, independent, compute):
         def items(rows):
@@ -120,7 +120,8 @@ class AssemblyMatches:
                  for k, part in (assembly.sheet_stock or {}).items() if isinstance(part, dict)}
         installed = [(p["id"], p["perUnit"], p.get("ruleVersion"), p.get("modelVersion"))
                      for p in sheet["rows"]]
-        key = digest([self.scope, assembly.spec, assembly.door_lock, stock, installed, items(selected),
+        key = digest([self.scope, assembly.spec, assembly.door_lock, assembly.fields.get("innerEquipment"),
+                      stock, installed, items(selected),
                       items(independent), sorted(assembly.options)])
         # Coalesce a reload racing the original request, including a client which
         # went away while the server was still matching its last few candidates.

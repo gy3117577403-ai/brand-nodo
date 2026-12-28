@@ -131,6 +131,67 @@ class ConfiguredSales(unittest.TestCase):
         self.assertEqual([item["id"] for item in valid], ["parent", "child", "leaf"])
         self.assertEqual(invalid, [dict(id="bad", reason="装配位置重叠")])
 
+    def test_inner_positions_follow_panel_and_release_without_duplicate_stock(self):
+        positions = [item for item in self.catalog if item["kind"] == "inner"]
+        names = ["lock", "hinges", "brace", "strip", "lift"]
+        self.assertCountEqual([p["id"] for p in positions], ["inner:" + name for name in names])
+        for name in names:
+            node = self.nodes["inner-" + name]
+            self.assertEqual((node["parent"], node["mode"], node["itemId"]), ("inner", "optional", "inner:" + name))
+        double = library.read(self.db, wb.COMPANY, {"target": ["AE-202"]}, True)
+        self.assertFalse(any(p["kind"] == "inner" for p in double["items"]))
+        library.mount_stud_rule.register_inner(self.db, wb.COMPANY, "test", wb.now())
+        leaf = self.nodes["inner"]["itemId"]
+        spec = dict(model="AE-101", width=1000, height=1800, depth=600, thickness=1.5, doors=1,
+                    door="single", hinge="left", material="stainless")
+
+        def resolve(selected, **override):
+            inventory = library.standards.inventory(self.db, wb.COMPANY)
+            info = library.material_catalog.catalog(self.db, wb.COMPANY)
+            binding = library.active(self.db, wb.COMPANY, info, inventory, spec)
+            # The cabinet fixture only grants approvals for a subset of the real catalogue.
+            return library.resolve_tree(inventory, spec, selected, {}, dict(binding, allowed={leaf}, **override), True)
+
+        self.assertNotIn("innerOptions", resolve([])["configuration"])
+        self.assertNotIn("innerOptions", resolve([leaf], innerPanel=None)["configuration"])
+        mounted = resolve([leaf])
+        self.assertFalse(mounted["warnings"])
+        self.assertEqual(mounted["configuration"]["innerOptions"], names)
+        self.assertEqual([p["inner"] for p in mounted["configuration"]["processes"]], [False, True])
+        self.assertTrue(set(library.INNER_OPTIONS).isdisjoint(mounted["configuration"]["parentItemIds"]))
+        self.assertTrue(set(library.INNER_OPTIONS).isdisjoint(mounted["configuration"]["optionIds"]))
+        with self.assertRaises(Problem):
+            resolve([leaf, "inner:lock"])
+        self.nodes["inner-lift"]["enabled"] = False
+        self.release(0)
+        self.assertEqual(resolve([leaf])["configuration"]["innerOptions"], names[:-1])
+        for name in names:
+            del self.nodes["inner-" + name]
+        self.release(1)
+        old = resolve([leaf])
+        self.assertNotIn("innerOptions", old["configuration"])
+        self.assertEqual(old["total"], mounted["total"])
+        self.assertEqual([p["id"] for p in old["items"]], [p["id"] for p in mounted["items"]])
+
+    def test_inner_positions_cannot_be_duplicated_or_rebound_to_outer_door(self):
+        spec = dict(width=1000, height=1800, depth=600, thickness=1.5, doors=1, door="single", hinge="left",
+                    material="stainless", doorWidth=994, doorHeight=1794, selected=["inner", "inner-strip", "inner-lock"])
+        trial = library.preview(self.db, wb.COMPANY, dict(target="AE-101", spec=spec, nodes=list(self.nodes.values())))
+        self.assertEqual(trial["errors"], [])
+        self.assertFalse(any("内门安装条" in text for text in trial["warnings"]))
+        self.assertEqual([p["reason"] for p in trial["rows"] if p["itemId"] == "inner:brace"], ["随安装条联动"])
+        self.assertEqual(sum(row["id"] in ("lock", "inner-lock") for row in trial["rows"]), 2)
+        self.nodes["copy"] = dict(self.nodes["inner-lock"], id="copy")
+        with self.assertRaises(Problem):
+            self.release(0)
+        del self.nodes["copy"]
+        self.nodes["inner-lock"]["parent"] = "outside"
+        with self.assertRaises(Problem):
+            self.release(0)
+        self.nodes["inner-lock"].update(parent="inner", mode="standard")
+        with self.assertRaises(Problem):
+            self.release(0)
+
     def test_one_rule_and_two_drawings_per_kit(self):
         kits = {r["id"]: r for r in self.catalog if r["kind"] == "kit"}
         self.assertEqual(set(kits), {library.RODS, library.POSTS})

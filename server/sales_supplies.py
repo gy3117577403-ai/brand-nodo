@@ -11,6 +11,7 @@ import material_standards as standards
 import mount_stud_rule
 import price_library
 import sales_assembly
+import sales_inner_cost
 import sales_material_parts as parts
 
 
@@ -46,6 +47,12 @@ def matches_archive(sheet, fields, selected, dims, qty):
                or pick["perUnit"] != roots[key]["perUnit"] for key, pick in optional.items()):
             return False
         saved = fields["salesAssembly"]
+        if "innerHardware" in saved:
+            # Reconcile actual installed quantities and lengths, not today's prices.
+            def hardware(rows):
+                return sorted((r["kind"], r["code"], r["perUnit"], r.get("lengthMm")) for r in rows)
+            if hardware(saved["innerHardware"]) != hardware(sales_inner_cost.installed(sheet)):
+                return False
         current = sales_assembly.rows_for_display(sheet, set(optional))
         snapshot = sales_assembly.configuration_snapshot(sheet)
         return (saved.get("doorLock", {}).get("value", "stock") == fields.get("doorLock", "stock")
@@ -139,8 +146,20 @@ def _kits(sheet):
     rules = [sheet.get("studRule") or mount_stud_rule.standard(),
              sheet.get("earthRule") or mount_stud_rule.earth_standard()]
     configuration = sheet.get("configuration")
+    active_inner = bool((configuration or {}).get("innerOptions"))
+    if active_inner:
+        yield from sales_inner_cost.installed(sheet)
+    # ae_sales.bind records the exact placement of a priced outer-door option.
+    # Its controls entry can lack a code, but is still that same physical item.
+    positioned = {(r["assemblyKit"], r["perUnit"]) for r in sheet["rows"]
+                  if r.get("assemblyKit") and r.get("assemblyRole") and not r.get("depth")}
     for section, plan in ae_delivery.collect_kits(sheet):
         for i, kit in enumerate(plan.get("kits", ())):
+            if section == "controls" and (kit.get("name"), kit.get("perUnit")) in positioned:
+                continue
+            if active_inner and section == "innerDoor" and kit.get("kind"):
+                # The leaf's equipment is also mirrored on its post and in the kit summary.
+                continue
             if not kit.get("perUnit") or kit.get("charged") is False or kit.get("charge") is False:
                 continue
             if configuration is not None and kit.get("kind") == "foam":
@@ -210,6 +229,10 @@ def _match(pick, catalog, *, rate_only=False):
         if code:
             if code != item.get("code"):
                 continue
+            if pick.get("inner") and code in standards.GROUPS and spec in standards.VARIANTS:
+                family = item.get("standardVariant") or standards.VARIANTS.get(item.get("specification"))
+                if family != standards.VARIANTS[spec]:
+                    continue
         elif not spec:
             if item.get("name") != name or not item.get("supplySource"):
                 continue
@@ -299,6 +322,11 @@ def _price(pick, item, sheet, fields, library, bindings, today):
     row = {k: pick[k] for k in ("key", "id", "name", "group", "code", "specification", "unit", "source", "companions")
            if k in pick}
     row.update(measure=pick.get("measure") or "piece", quantity=pick["perUnit"], amount=None, reference=False)
+    if pick["key"].startswith("inner:"):
+        if pick.get("lengthMm"):
+            row["lengthMm"] = pick["lengthMm"]
+        if item:
+            row.update(specification=item.get("specification", ""), unit=item["unit"])
     try:
         if pick.get("issue"):
             raise parts.Incomplete(pick["issue"])
@@ -359,7 +387,8 @@ def companion_parts(ledger):
         if row.get("id") and not row["key"].startswith("bom:"):
             amount = row.get("metres") if row["measure"] == "metre" else row["quantity"]
             if amount:
-                yield dict(id=row["id"], perUnit=amount)
+                source = {"installation": row["key"], "label": row["name"]} if row["key"].startswith("inner:") else {}
+                yield dict(id=row["id"], perUnit=amount, **source)
 
 
 def current_catalog(db, company, *, item=None):

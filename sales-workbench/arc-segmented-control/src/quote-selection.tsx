@@ -29,6 +29,7 @@ import { FitStudio } from "./fitting-studio";
 import { isAE, type TrialItem } from "./fitting-layout";
 import { loadPrices, modelKinds, type PriceList } from "./price-library-api";
 import { withCableTrials } from "./attachment-trial";
+import { kitEntries } from "./quote-kits";
 import { QuoteBom, isBound, onCabinetChanged } from "./quote-bom";
 import { readContractPdf } from "./contract-pdf";
 import { saveBidTracking, sendToCosting } from "./selection-api";
@@ -264,6 +265,12 @@ function detailMaterial(fields: Specs, fallback = fields.material) {
   };
 }
 
+function innerPricingFields(fields: Specs) {
+  if (!fields.innerEquipment) return undefined;
+  const { hinges, lock, brace, strip, lift } = fields.innerEquipment;
+  return { hinges, lock, brace, strip, lift };
+}
+
 function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
   if (fields.kind === "accessory") {
     const catalogParts = Object.fromEntries((["accessory", "auxiliary"] as const).flatMap(kind => {
@@ -288,7 +295,8 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
     ...(isSalesAE(fields) && fields.cabinetMaterial !== undefined ? { cabinetMaterial: fields.cabinetMaterial } : {}),
     ...(isSalesAE(fields) && fields.mountMaterial !== undefined ? { mountMaterial: fields.mountMaterial } : {}),
     ...(isSalesAE(fields) && fields.doorLock ? { doorLock: fields.doorLock } : {}),
-    ...(fields.kind === "cabinet" && (fields.mountMaterial !== undefined ||
+    ...(isSalesAE(fields) && fields.innerEquipment ? { innerEquipment: innerPricingFields(fields) } : {}),
+    ...(fields.kind === "cabinet" && (fields.mountMaterial !== undefined || fields.innerEquipment ||
       (fields.doorLock && fields.doorLock !== "stock") || modelKinds.some(kind => fields.catalogParts?.[kind]?.length)) ? {
       kind: fields.kind, frontDoor: fields.frontDoor, doorHinge: fields.doorHinge,
       baseHeight: fields.baseHeight, thickness: fields.thickness, unit: fields.unit,
@@ -302,6 +310,10 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
 const lockPricingKeys = ["series", "model", "frontDoor", "doorHinge", "width", "height", "depth",
   "material", "cabinetMaterial", "thickness"] as const;
 function lockPriceChanged(before: Specs, after: Specs) {
+  const innerPrices = (fields: Specs) => JSON.stringify([innerPricingFields(fields),
+    (fields.salesAssembly?.innerHardware ?? []).filter(row => row.charged)
+      .map(row => [row.id, row.kind, row.perUnit, row.pending])]);
+  if (innerPrices(before) !== innerPrices(after)) return true;
   const choice = after.doorLock ?? "stock";
   if (choice !== (before.doorLock ?? "stock")) return true;
   if (choice === "stock") return false;
@@ -1080,7 +1092,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const costAudit = approved?.priceAudit ?? (calculationStale ? undefined : withCableTrials(
     currentCalculation?.result.priceAudit, calculationLines, trialCatalog?.key === trialKey ? trialCatalog.prices : undefined));
   // Audit amounts are per cabinet and already include the quantity of each part.
-  const tableAccessories = allAccessories.filter(part => {
+  const tableAccessories: SalesPriceResult["accessories"] = allAccessories.filter(part => {
     const id = part.id.slice((part.lineId?.length ?? 0) + 1);
     const record = partDirectory?.get(id);
     return part.included ? !!partDirectory && !record?.supplySource : isAssemblyOption(record);
@@ -1130,6 +1142,59 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       price: price == null ? part.price : price / 100 / part.perUnit,
       quoteTotal: price == null ? undefined : price * quantity / 100};
   });
+  // Inner fittings are already in the quoted amount. Resolve each installation
+  // once, without borrowing a price or a cost from an outer door with the same SKU.
+  const innerPrices = new Map<string, Map<string, SalesPriceResult["accessories"][number]>>();
+  if (!calculationStale) for (const item of pricedAccessories.values()) {
+    if (!item.lineId) continue;
+    const prefix = item.lineId + ":inner-";
+    if (!item.id.startsWith(prefix)) continue;
+    const [kind] = item.id.slice(prefix.length).split("-");
+    const installed = innerPrices.get(item.lineId) ?? new Map();
+    installed.set(kind, item);
+    innerPrices.set(item.lineId, installed);
+  }
+  for (const { key, fields } of calculationLines) {
+    const prefix = key + ":inner-";
+    const frozen = edits[key] ? [] : fields.salesAssembly?.innerHardware ?? [];
+    const actual = new Map(frozen.filter(row => row.charged).map(row => [row.kind, row]));
+    const priced = innerPrices.get(key);
+    if (!actual.size && !priced) continue;
+    const costs = materialView && materialBook.job(key).material?.data?.supplies?.rows;
+    const quantity = Number(fields.quantity);
+    const rows = [...new Set([...actual.keys(), ...(priced?.keys() ?? [])])].flatMap(kind => {
+      const record = actual.get(kind);
+      const result = priced?.get(kind);
+      const perUnit = result?.perUnit ?? record?.perUnit;
+      if (!perUnit) return [];
+      const partId = result?.id.slice(prefix.length + kind.length + 1) ?? record?.id;
+      const id = result?.id ?? prefix + kind + "-" + (partId ?? "pending");
+      const catalog = partId ? partDirectory?.get(partId) : undefined;
+      const auditId = id.slice(key.length + 1);
+      const audit = costAudit?.[key]?.attachments.find(item => item.id === auditId) as
+        Partial<QuotePriceAudit["attachments"][number]> | undefined;
+      const price = outputPrice(key)?.componentPrices?.["attachment:" + auditId] ?? audit?.amountCents ??
+        (result?.price != null ? Math.round(result.price * perUnit * 100) : undefined);
+      const cost = costs?.find(row => row.key === "inner:" + kind && (!partId || row.id === partId))?.amount;
+      return [{ id, name: result?.name ?? record!.name, code: record?.code ?? catalog?.code,
+        specification: result?.specification ?? [record?.specification, record?.lengthMm && record.lengthMm + " mm"].filter(Boolean).join(" · "),
+        perUnit, unit: record?.unit ?? "件", price, cost,
+        type: catalog?.kind === "accessory" ? "自制件" as const : "采购件" as const }];
+    });
+    for (const group of kitEntries(rows)) {
+      const members = group.kit ? group.members : [group.first];
+      const { id, perUnit, type } = group.first;
+      const name = group.kit?.name ?? group.first.name;
+      const price = members.every(row => row.price != null) ? members.reduce((sum, row) => sum + row.price!, 0) / 100 : undefined;
+      const cost = members.every(row => row.cost != null) ? members.reduce((sum, row) => sum + row.cost!, 0) : undefined;
+      tableAccessories.push({ id, lineId: key, name: name.startsWith("内门") ? name : "内门 · " + name,
+        specification: members.map(row => row.specification).filter(Boolean).join(" / "),
+        perUnit, type, factor: 1, price: price == null ? undefined : price / perUnit,
+        quoteTotal: price == null || !(quantity > 0) ? undefined : price * quantity,
+        cost: cost == null ? undefined : cost / perUnit,
+        costTotal: cost == null || !(quantity > 0) ? undefined : cost * quantity });
+    }
+  }
   // A copied draft has prices for every confirmed line, but must be recalculated before issue.
   const copiedPrices = doc.copiedVersionId && !Object.keys(edits).length && doc.lines.length > 0 &&
     doc.lines.every(item => item.status === "confirmed" &&
@@ -2134,7 +2199,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           standaloneTrigger={addButton.current ?? undefined} onStandaloneConsumed={onStandaloneConsumed}
           onStandaloneReady={onStandaloneReady}
           onDoorLock={locked || !hasCabinetAttachmentPicker || !isSalesAE(f) ? undefined : doorLock => edit({ ...f, doorLock })}
-          onChange={locked || busy || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
+          onChange={locked || busy || !hasCabinetAttachmentPicker ? undefined
+            : (catalogParts, innerEquipment) => edit({ ...f, catalogParts, innerEquipment })} />}
         {revising && <div className="sel-save-actions">
           <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={busy || calculating}
             onClick={() => openWorkspaceTab("pricing")}>进入调价</Button>

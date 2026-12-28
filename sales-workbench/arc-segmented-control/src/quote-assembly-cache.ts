@@ -40,10 +40,11 @@ type Response = { key: string; data?: AssemblyPreview; error?: string };
 export function useAssembly({ context, fields, revision, onChange }: Props, picker?: object) {
   const { quote, line } = context;
   const hint = onChange ? missingConfiguration(fields) : "";
-  const keyFor = (parts?: QuoteParts, lock = fields.doorLock) => !hint && onChange && quote && line ? JSON.stringify([
+  const keyFor = (parts?: QuoteParts, lock = fields.doorLock, inner: Specs["innerEquipment"] | null = fields.innerEquipment) =>
+    !hint && onChange && quote && line ? JSON.stringify([
     "quote:assembly", quote, line, revision, fields.kind, fields.series, fields.model, fields.frontDoor, fields.rearDoor,
     fields.doorHinge, fields.width, fields.height, fields.depth, fields.baseHeight, fields.thickness,
-    fields.quantity, fields.unit, fields.material, fields.cabinetMaterial, fields.mountMaterial, lock ?? "stock",
+    fields.quantity, fields.unit, fields.material, fields.cabinetMaterial, fields.mountMaterial, lock ?? "stock", inner,
     modelKinds.map(kind => parts?.[kind]?.map(p => [p.id, p.version, p.revision, p.perUnit]) ?? []),
   ]) : "";
   const key = keyFor(fields.catalogParts);
@@ -96,8 +97,8 @@ export function useAssembly({ context, fields, revision, onChange }: Props, pick
   }, [key, picker, attempt]);
   return { loading: Boolean(key && !current.data && !current.error), refreshing: Boolean(key && updating === key),
     data: current.data, retry, error: current.error,
-    accept: (parts: QuoteParts | undefined, data: AssemblyPreview, lock?: DoorLockChoice) => {
-      const next = keyFor(parts, lock);
+    accept: (parts: QuoteParts | undefined, data: AssemblyPreview, lock?: DoorLockChoice, inner?: Specs["innerEquipment"] | null) => {
+      const next = keyFor(parts, lock, inner);
       if (next) setResponse({ key: next, data: remember(next, data) });
     },
     message: hint || current.data?.message || "" };

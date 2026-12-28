@@ -49,7 +49,16 @@ def freeze(db, company, lock):
     return dict(lock, pricingVersion=1, deltaCents=cents)
 
 
+def _inner_prices(data):
+    return [(row.get("id"), row["kind"], row["perUnit"], row.get("saleCents"))
+            for row in data.get("salesAssembly", {}).get("innerHardware", ()) if row["charged"]]
+
+
 def price_changed(prior, fields):
+    if prior.get("innerEquipment") != fields.get("innerEquipment"):
+        return True
+    if "salesAssembly" in fields and _inner_prices(prior) != _inner_prices(fields):
+        return True
     old, new = prior.get("doorLock", "stock"), fields.get("doorLock", "stock")
     if old != new:
         return True

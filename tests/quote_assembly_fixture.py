@@ -28,11 +28,18 @@ def preview_assets(db):
 
 
 def seed_sales_assembly(db, directory, *, with_rules=True):
-    if "--supplied-standards" in sys.argv:
+    if "--supplied-standards" in sys.argv or "--inner" in sys.argv:
         catalog = Path(__file__).resolve().parents[1] / "data/price-library/catalog.sql"
         db.executescript(catalog.read_text(encoding="utf8"))
         db.execute("BEGIN")
         match_ae_supplies(db, wb.COMPANY)
+        if "--inner" in sys.argv:
+            import mount_stud_rule
+            panel = mount_stud_rule.register_inner(db, wb.COMPANY, "fixture", wb.now())
+            leaf, = db.execute("SELECT id FROM price_catalog WHERE company=? AND json_extract(metadata, '$.code')=?",
+                               (wb.COMPANY, panel["codes"]["leaf"])).fetchone()
+            match_part(db, wb.COMPANY, key=leaf, scope="AE-101:left")
+            return
         # Two fitted candidates, only the document box can be sold as an add-on.
         for key in ("accessory-rate-2", "auxiliary-model-30209000002"):
             match_part(db, wb.COMPANY, key=key, scope="AE-101:left")

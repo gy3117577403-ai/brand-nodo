@@ -2,6 +2,8 @@
 import json
 
 import ae_fixings
+import ae_inner_door
+import ae_inner_hardware
 import ae_sales
 import material_bom
 import material_catalog
@@ -12,6 +14,7 @@ import mount_reviews
 import price_library
 import quote_bom
 import sales_door_lock
+import sales_inner_cost
 import sales_lock_prices
 import sales_mount
 from workspace_common import Problem, need, string
@@ -24,10 +27,49 @@ LOCATE_ONLY = "该附件仅供定位，暂不能添加到报价。"
 NOT_SUPPORTED = "该系列暂无已确认的随柜附件适配。"
 
 
+def inner_choice(raw):
+    need(isinstance(raw, dict) and not raw.keys() - {"lock", "hinges", "brace", "strip", "lift"},
+         "请核对内门板配件。")
+    return ae_inner_hardware.equipment(raw)
+
+
+def inner_snapshot(db, company, sheet, *, priced=False):
+    options = (sheet.get("configuration") or {}).get("innerOptions")
+    door = (sheet.get("fixingPlan") or {}).get("innerDoor") or {}
+    if not options or not door.get("complete"):
+        return {}
+    leaf = next(p for p in door["parts"] if p["kind"] == "leaf")
+    panel = sheet["innerPostRule"]["panel"]
+    settings = dict(hinges=panel["defaultHinges"], lock=panel["lock"], brace=False, strip=False, lift=False)
+    equipment = door["config"].get("equipment", {})
+    settings.update({k: v for k, v in equipment.items() if k in settings})
+    # Group the installation only for display. The pricing snapshot retains actual
+    # upper/lower lengths and the individual hinge hardware, each on the leaf once.
+    actual = sales_inner_cost.snapshot(db, company, sheet)
+    rows = []
+    for part in actual:
+        kind = part["kind"]
+        if kind not in ("hinge", "lock", "upper", "brace", "strip", "lift"):
+            continue
+        row = {k: part[k] for k in ("kind", "name", "code", "perUnit", "unit", "pending")}
+        if kind == "upper":
+            row.update(name="配套锁杆", unit="套", kind="rods",
+                       pending=any(r["pending"] for r in actual if r["kind"] in ("upper", "lower")))
+        elif kind == "hinge":
+            row.update(name="内门铰链")
+        rows.append(dict(row, id="inner:" + row["kind"]))
+    result = dict(innerEquipment=dict(parentItemId=leaf["item"], height=door["height"],
+                                      settings=settings, options=options, rows=rows))
+    if priced:
+        result["innerHardware"] = actual
+    return result
+
+
 def same_configuration(fields, prior):
     # Omitted installation fields may be an older pricing projection. Omitting
     # doorLock explicitly restores the stock group after a manual selection.
     return (sales_door_lock.choice(fields) == prior.get("doorLock", "stock") and
+            fields.get("innerEquipment") == prior.get("innerEquipment") and
             all((fields.get(k, prior.get(k)) or "") == (prior.get(k) or "") for k in CONFIGURATION))
 
 
@@ -197,6 +239,7 @@ class Assembly:
         # This is supplied only by callers rechecking a stored confirmation, never from posted fields.
         self.configuration_revision = frozen.get("configuration", {}) if frozen is not None else None
         self.door_lock = sales_door_lock.choice(fields)
+        self.inner = inner_choice(fields["innerEquipment"]) if "innerEquipment" in fields else None
         dims, self.units = dimensions(fields)
         info = material_catalog.catalog(db, company)
         self.spec = material_standards.parameters(info, dims)
@@ -216,6 +259,7 @@ class Assembly:
         if not self.book or self.base["warnings"]:
             return
         items = material_standards.inventory(db, company)
+        self.inventory = items
         _, lift, _, _ = ae_sales.prepare_hardware(db, company, items, self.spec)
         # The same scope, version and live match as the technical picker.
         # A whole-part review is separate and cannot grant or replace this match.
@@ -265,10 +309,14 @@ class Assembly:
     def compose(self, steps, *, lock_value=None, **engineering):
         data = dict(spec=self.spec, units=self.units, steps=steps)
         value = self.door_lock if lock_value is None else lock_value
+        # Match probes and removal checks may intentionally omit the parent.
+        inner = self.inner if not engineering and any(
+            self.options[step["id"]]["code"] == ae_inner_door.CODES["leaf"] for step in steps) else None
         sheet = material_bom.compose(self.db, self.company, "sales", "preview", 0, data, None, False,
                                      sales_trial=not engineering, sales_assembly=True, assembly_book=self.book,
                                      sheet_stock=self.sheet_stock, sales_lock=sales_door_lock.setting(value),
                                      configuration_revision=self.configuration_revision,
+                                     sales_inner=inner,
                                      **engineering)
         if value != "stock" and "configuration" in sheet:
             need(sheet["configuration"]["replaceable"], "当前标准配置不允许换锁，请恢复随规格。", 409)
@@ -320,6 +368,7 @@ class Assembly:
     def snapshot(self, sheet, selected, at, *, previous_lock=None):
         source = self.scope + " · " + material_standards.AE["version"]
         snapshot = configuration_snapshot(sheet)
+        snapshot.update(inner_snapshot(self.db, self.company, sheet, priced=True))
         if config := snapshot.get("configuration"):
             label = "V" + str(config["revision"]) if config["revision"] else "默认"
             source = f'{self.scope} · 标准配置库 {config["target"]} {label}'
@@ -360,6 +409,8 @@ class Assembly:
             steps.append(dict(type="add", id=key, qty=pick["perUnit"]))
         sheet = self.compose(steps, lock_value=lock_value, **engineering)
         need(not sheet["warnings"], " ".join(sheet["warnings"][:3]))
+        if any(self.options[pick["id"]]["code"] == ae_inner_door.CODES["leaf"] for pick in selected):
+            self.check_inner(sheet)
         roots = {r["id"]: r for r in sheet["rows"] if not r["depth"]}
         if not self.configuration:
             need(all(key in roots and roots[key]["perUnit"] >= row["perUnit"]
@@ -396,6 +447,19 @@ class Assembly:
                 if rectangles is not None:
                     rectangles[part["id"]] = tuple(fitting_rectangles(self.spec, part.get("trialFit")))
         return sheet
+
+    def check_inner(self, sheet):
+        if not (sheet.get("configuration") or {}).get("innerOptions"):
+            return
+        door = (sheet.get("fixingPlan") or {}).get("innerDoor") or {}
+        need(door.get("complete") and door.get("fits") and not door.get("issues"),
+             " ".join(door.get("issues", ())[:2]) or "内门板未完整装配，请核对规格和立柱。")
+        for part in sales_inner_cost.installed(sheet):
+            if part["kind"] in ("lock", "upper", "lower"):
+                need(any(item.get("code") == part["code"] and item.get("modelCode") == part["modelCode"]
+                         and sales_door_lock.approved(dict(part, id=key), self.spec, self.book)
+                         for key, item in self.inventory.items()),
+                     part["name"] + "未完成当前材质或开向的装配适配，请联系技术核对。", 409)
 
     def check_addition(self, selected, item, independent, *, rectangles=None):
         # Test a single installation, even for a separately quoted piece. An
@@ -592,6 +656,11 @@ def verified_selection(assembly, fields):
     sheet = assembly.check(selected)
     prior = fields["salesAssembly"]
     current = assembly.snapshot(sheet, selected, None)
+    if "innerHardware" in prior or "innerEquipment" in fields:
+        def installed(snapshot):
+            return [(p["kind"], p["code"], p["perUnit"], p.get("lengthMm"))
+                    for p in snapshot.get("innerHardware", ())]
+        need(installed(prior) == installed(current), "内门配件或用量已变化，请重新核对选型。", 409)
     need(prior["scope"] == current["scope"] and _identity(prior["standard"]) == _identity(current["standard"])
          and prior.get("configuration") == current.get("configuration")
          and prior.get("processes", []) == current.get("processes", [])
@@ -621,6 +690,10 @@ def sync_parts(db, company, parts, prior, depth, *, previous=(), fixing=None):
     if had_base and not any(p.get("code") == base for p in parts):
         parts = [p for p in parts if p.get("code") != cover]
         ae_sales.clear_base(fixing)
+    leaf = ae_sales.ae_inner_door.CODES["leaf"]
+    if fixing and not any(p.get("code") == leaf for p in parts) and any(
+            r.get("code") == leaf and not r.get("standard") for r in (*prior["rows"], *previous)):
+        fixing.pop("innerDoor", None)
     return ae_sales.ae_lifting.sync_parts(db, company, parts, depth) if depth else parts
 
 
@@ -640,6 +713,10 @@ def engineering_revision(db, company, configuration, previous, prior, loose, *, 
                  and (chosen == "stock" or previous.get("cabinetMaterial") == fields.get("cabinetMaterial")))
     original_assembly = Assembly(db, company, previous, frozen=previous["salesAssembly"])
     original = verified_selection(original_assembly, previous)
+    leaf = ae_sales.ae_inner_door.CODES["leaf"]
+    if not any(p.get("code") == leaf for p in loose) and not any(
+            r.get("standard") and r.get("code") == leaf for r in original["rows"]):
+        fields.pop("innerEquipment", None)
     assembly = original_assembly if unchanged else Assembly(db, company, fields)
     existing = {p["id"]: p for p in quote_bom.selected(previous)}
     requested = {p["id"]: p["perUnit"] for p in loose}
@@ -662,11 +739,43 @@ def engineering_revision(db, company, configuration, previous, prior, loose, *, 
     same = unchanged and requested == {k: p["perUnit"] for k, p in existing.items()}
     default = original if same else assembly.check(selected)
     settings = ae_sales.engineering_settings(default, prior, fixing, assembly.options, assembly.spec)
+    inner = (default.get("fixingPlan") or {}).get("innerDoor")
+    allowed = set((default.get("configuration") or {}).get("innerOptions", ()))
+    if not inner:
+        settings.pop("innerDoor", None)
+        fields.pop("innerEquipment", None)
+    elif allowed:
+        # A position-only edit must retain the quoted hardware. Older dossiers
+        # can contain settings for a leaf which has since been removed.
+        current_door = (prior.get("fixingPlan") or {}).get("innerDoor")
+        if not current_door and not (fixing or {}).get("innerDoor"):
+            settings.pop("innerDoor", None)
+        choice = settings.get("innerDoor", {}).get("equipment")
+        if choice is None and previous.get("innerEquipment"):
+            door = settings.setdefault("innerDoor", dict(inner["config"]))
+            door["equipment"] = dict(previous["innerEquipment"])
     if not hinges and "hingePlan" in default:
         plan = default["hingePlan"]
         hinges = dict(hingeTop=plan["top"], hingeBottom=plan["bottom"], sides=plan["sides"])
     sheet = assembly.check(selected, project_parts=loose, fixing_settings=settings,
                            lock_rules=locks, hinge_settings=hinges, mount_policy=policy)
+    if inner and allowed:
+        # Only the equipment on the resolved leaf is a sale. Foam is a process;
+        # pivots, recesses and custom cuts remain solely in the engineering plan.
+        actual = sheet["fixingPlan"]["innerDoor"]["config"].get("equipment", {})
+        raw = {k: actual[k] for k in ("hinges", "lock", "brace", "strip", "lift") if k in actual}
+        panel = sheet["innerPostRule"]["panel"]
+        defaults = dict(hinges=panel["defaultHinges"], lock=panel["lock"], brace=False, strip=False, lift=False)
+        changed = {k: v for k, v in raw.items() if v != defaults[k]}
+        if "strip" in allowed and changed.get("strip"):
+            allowed.add("brace")
+        need(allowed.issuperset(changed), "内门五金未在当前标准配置中开放，请重新核对。", 409)
+        if {**defaults, **raw} != {**defaults, **previous.get("innerEquipment", {})}:
+            if raw:
+                fields["innerEquipment"] = inner_choice({k: v for k, v in raw.items() if k in allowed})
+            else:
+                fields.pop("innerEquipment", None)
+    same = same and fields.get("innerEquipment") == previous.get("innerEquipment")
     # The price library is not an input to the CAD payload. Keep the original
     # quote picks and charge an added option once, never a follower or stock part.
     if confirmed_at:
@@ -710,6 +819,9 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
             previous.remove(extra)
     picks, assembly = resolve(db, company, fields, raw, saved)
     selected = parts(picks)
+    if "innerEquipment" in fields:
+        need(any(p.get("code") == ae_inner_door.CODES["leaf"] for p in selected),
+             "请先添加内门板，再选择内门配件。")
     # Old quick-price requests omitted installation fields. Only an unchanged, saved
     # selection may use that projection. A new add-on always needs the current full spec.
     manual_lock = sales_door_lock.choice(fields) != "stock"
@@ -717,7 +829,8 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
     if unchanged:
         original = {p["id"]: p for p in parts(saved)}
         matches = all(p == original.get(p["id"]) for p in selected)
-        if matches and len(selected) == len(original) and (
+        pending = not confirmed and any(p.get("pending") for p in prior.get("salesAssembly", {}).get("innerHardware", ()))
+        if matches and not pending and len(selected) == len(original) and (
                 prior.get("salesAssembly") or confirmed and "mountMaterial" not in fields and not manual_lock):
             # No backfilling of historical confirmations and no change to a frozen calculation.
             if prior.get("salesAssembly") and freeze_at:
@@ -820,6 +933,9 @@ def preview(db, company, fields, raw, prior, *, independent=(), option_cache=Non
                if option_cache and not invalid else match())
     options = [assembly.describe_choice(p) for p in matched["options"]]
     snapshot = configuration_snapshot(sheet)
+    snapshot.update(inner_snapshot(db, company, sheet))
+    if "innerEquipment" in fields and not invalid and "innerEquipment" not in snapshot:
+        need(False, "请先添加内门板，再选择内门配件。")
     previous = prior.get("salesAssembly", {})
     frozen = (previous.get("doorLock", {}) if same_configuration(fields, prior) and
               previous.get("configuration") == snapshot.get("configuration") else {})

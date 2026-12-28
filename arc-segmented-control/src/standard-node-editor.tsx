@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTrigger } from "./arc/dialog/dialog";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
 import type { Condition, ConfigItem, ConfigNode, ConfigRule, Quantity } from "./standard-api";
+import profile from "./ae-linkage.json" with {type:"json"};
 import "./standard-node-editor.css";
 
 type Props = {
@@ -212,7 +213,7 @@ function RuleDialog({ node, nodes, items, onChange, readOnly }: Props) {
 }
 
 export function StandardNodeEditor(props: Props) {
-  const { node, items, onChange, readOnly } = props;
+  const { node, nodes, items, onChange, readOnly } = props;
   const [pending, setPending] = useState<ConfigNode>();
   const update = (delta: Partial<ConfigNode>) => {
     setPending(undefined);
@@ -228,6 +229,21 @@ export function StandardNodeEditor(props: Props) {
     if (first && !withRules) setPending(next);
     else update(next);
   }
+  const position = items.find(item => item.id === node.itemId && item.kind === "inner");
+  if (position) {
+    const auto = position.id === "inner:hinges" && profile.innerDoor.postRule.panel.defaultHinges;
+    return <section className="snde-editor" aria-label="内门选配位置">
+      <div className="snde-row"><h3>{position.name}</h3>
+        <Checkbox label="启用" disabled={readOnly} checked={node.enabled} onCheckedChange={enabled => update({enabled: !!enabled})} />
+      </div>
+      <span>{auto ? "随内门板默认选中，可取消" :
+        position.id === "inner:strip" ? "选配时自动带入弯角件" : "随内门板选配"}</span>
+    </section>;
+  }
+  const parent = nodes.find(n => n.id === node.parent);
+  const onInner = items.some(item => item.id === parent?.itemId && item.code === profile.innerDoor.codes.leaf);
+  const positions = new Set(items.filter(i => i.kind === "inner").map(i => i.id));
+  const available = items.filter(i => !positions.has(i.id) || onInner && !nodes.some(n => n.itemId === i.id));
   const ruled = node.mode === "conditional" || node.mode === "optional" && node.rules.length > 0;
   return <section className="snde-editor" aria-label="配置属性">
     <div className="snde-row"><h3>配置属性</h3>
@@ -245,9 +261,15 @@ export function StandardNodeEditor(props: Props) {
       <Button variant="danger" size="sm" disabled={readOnly} onClick={() => update(pending)}>确认切换</Button>
     </div>}
     {node.mode !== "group" && <>
-      {ruled ? <RuleDialog {...props} /> :
-        <MaterialFields {...{ node, readOnly, items }} target={node} update={delta => {
-          const name = items.find(p => p.id === delta.itemId)?.name;
+      {ruled ? <RuleDialog {...props} items={items.filter(i => !positions.has(i.id))}
+          nodes={nodes.filter(n => !positions.has(n.itemId))} /> :
+        <MaterialFields node={node} readOnly={readOnly} items={available} target={node} update={delta => {
+          const item = items.find(p => p.id === delta.itemId);
+          if (item?.kind === "inner") {
+            update({itemId:item.id, name:item.name, mode:"optional", replaceable:false, rules:[], qty:{type:"fixed", value:1}});
+            return;
+          }
+          const name = item?.name;
           const autoName = !node.name || node.name === "新配置" || node.name === items.find(p => p.id === node.itemId)?.name;
           update(name && autoName ? { ...delta, name } : delta);
         }} />}

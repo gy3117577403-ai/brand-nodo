@@ -7,9 +7,13 @@ import unittest
 from unittest.mock import patch
 
 from selection_fixture import KEYS, QUOTE, fixture, wb
-from sales_engineering_fixture import match_ae_supplies
+from sales_engineering_fixture import match_ae_supplies, match_part
 from test_sales_material import sample
 import quote_bom
+import ae_inner_door
+import mount_stud_rule
+import sales_freight
+import sales_inner_cost
 import sales_assembly
 import sales_material
 import sales_supplies as supplies
@@ -204,6 +208,137 @@ class SupplyTests(unittest.TestCase):
         self.assertEqual(self.ledger()["subtotal"], 5.8)
         self.assertEqual(self.ledger(selected=[root])["rows"], [])
         self.assertIsNone(self.ledger(company="another")["subtotal"])
+
+    def install_inner(self, **options):
+        rule = ae_inner_door.P
+        spec = self.sheet["spec"]
+        cfg = dict(ae_inner_door.DEFAULT, equipment=options)
+        issues = []
+        gear, _ = ae_inner_door.hardware.gear(cfg, spec, spec["width"] - 2 * rule["edge"],
+                                              spec["height"] - 2 * rule["edge"], 2, rule["postRule"]["panel"], issues)
+        self.assertEqual(issues, [])
+        self.sheet["configuration"]["innerOptions"] = ["hinges", "lock", "brace", "strip", "lift"]
+        self.sheet["fixingPlan"] = dict(innerDoor=dict(kits=gear, parts=[
+            dict(kind="leaf", equipment=gear), dict(kind="post03", equipment=gear)]))
+        return sales_inner_cost.snapshot(self.db, COMPANY, self.sheet)
+
+    def test_leaf_owns_inner_hardware_and_same_outer_sku_remains_separate(self):
+        self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.freightMode','include',"
+                        "'$.freightUnitKg',0.4) WHERE id='auxiliary-rate-8'")
+        hardware = self.install_inner(lock="auto", foam=True)
+        sale = sales_inner_cost.billable(dict(innerHardware=hardware))
+        self.assertEqual([(r["kind"], r["saleCents"]) for r in sale],
+                         [("lock", 2300), ("upper", 580), ("lower", 580)])
+        ledger = self.ledger(qty=2)
+        extra = {r["key"]: r for r in ledger["rows"] if r["key"].startswith("inner:")}
+        self.assertEqual(set(extra), {"inner:" + p["kind"] for p in hardware})
+        self.assertEqual(extra["inner:hinge"]["id"], "auxiliary-rate-5")
+        self.assertEqual(extra["inner:hinge"]["amount"], 5 * extra["inner:hinge"]["quantity"])
+        self.assertEqual(ledger["subtotal"], 54.6 + 34.6 + extra["inner:hinge"]["amount"])
+        self.assertNotIn("inner:foam", extra)
+        catalog = supplies.current_catalog(self.db, COMPANY)
+        freight = sales_freight.calculate(self.db, COMPANY, self.sheet, [], catalog, supplies=ledger)
+        self.assertEqual([r["weight"] for r in freight["rows"] if r.get("id") == "auxiliary-rate-8"], [.4, .4])
+        self.assertEqual(next(r["status"] for r in freight["rows"] if r["key"] == "inner:pin"), "pending")
+        purchases = supplies.purchases(self.fields, self.sheet, [], catalog, 2, supplies=ledger)
+        self.assertFalse(purchases["rows"])
+        self.assertEqual(sum(r["id"] == "auxiliary-rate-8" for r in purchases["excluded"]), 2)
+
+    def inner_sale(self):
+        rule = mount_stud_rule.register_inner(self.db, COMPANY, "test", wb.now())
+        leaf, = self.db.execute("SELECT id FROM price_catalog WHERE company=? AND json_extract(metadata,'$.code')=?",
+                                (COMPANY, rule["codes"]["leaf"])).fetchone()
+        self.db.execute("UPDATE price_catalog SET price='10',basis='业务价' WHERE id=?", (leaf,))
+        match_part(self.db, COMPANY, key=leaf, scope="AE-101:left")
+        fields = sample(innerEquipment={"lock": "MS821"}, catalogParts={"accessory": [dict(id=leaf, revision=1, perUnit=1)]})
+        return wb.save_line(self.db, QUOTE, KEYS[0], dict(revision=0, fields=fields, status="confirmed"))["lines"][0]
+
+    def test_inner_sales_freeze_is_server_owned_and_missing_price_never_becomes_free(self):
+        line = self.inner_sale()
+        prior = line["fields"]
+        forged = dict(prior, salesAssembly=dict(innerHardware=[]))
+        def calculate():
+            return wb.quick_quote.calculate_sales(self.db, COMPANY, [(line, dict(fields=forged, factor=1))])
+        original = calculate()
+        items = [p for p in original["priceAudit"][line["key"]]["attachments"] if p["id"].startswith("inner-")]
+        self.assertEqual(sum(item["amountCents"] for item in items), 3460)
+        self.assertEqual(len({item["id"] for item in items}), 3)
+        self.db.execute("UPDATE price_catalog SET metadata=json_set(metadata,'$.salesPrice','39.5')"
+                        " WHERE id='auxiliary-rate-8'")
+        self.assertEqual(calculate(), original)
+        changed = self.install_inner(lock="MS821")
+        self.assertEqual(sum(row["saleCents"] for row in changed if row["charged"]), 5110)
+        pending = self.install_inner(lock="none", brace=True, strip=True, lift=True)
+        self.assertEqual({row["kind"] for row in pending if row["pending"]}, {"brace", "strip", "lift"})
+        with self.assertRaisesRegex(wb.Problem, "待补价"):
+            sales_inner_cost.billable(dict(innerHardware=pending))
+        ledger = self.ledger()
+        material = sales_material.parts.calculate(self.db, COMPANY, self.fields,
+            companions=supplies.companion_parts(ledger), sheet=self.sheet)
+        strip, = [row for row in material if row["key"] == "part:inner:strip"]
+        self.assertEqual(strip["quantity"], 1)
+        self.assertIsNone(strip["amount"])
+
+    def test_inner_handoff_replaces_equipment_and_clears_removed_leaf(self):
+        fields = self.inner_sale()["fields"]
+        prior = sales_assembly.handoff(self.db, COMPANY, fields)
+        parts = quote_bom.selected(fields)
+        spec = dict(model="AE-101", dimensions=dict(width=1000, depth=600, height=1800), doorHinge="left",
+                    sheetStock=fields["sheetStock"], material=fields["material"], cabinetMaterial="stainless",
+                    mountMaterial="galvanized")
+        fixing = deepcopy(prior["fixingPlan"]["settings"])
+        fixing["innerDoor"]["equipment"].update(lock="MS813")
+        def changed(selected):
+            return sales_assembly.engineering_revision(
+                self.db, COMPANY, spec, fields, prior, selected, fixing=fixing, hinges={}, locks={},
+                policy=prior.get("mountPolicy"), confirmed_at=wb.now())
+        sheet, updated = changed(parts)
+        self.assertEqual(updated["innerEquipment"]["lock"], "MS813")
+        self.assertEqual([r["kind"] for r in sales_inner_cost.billable(updated["salesAssembly"])], ["lock"])
+        self.assertEqual(sheet["fixingPlan"]["innerDoor"]["config"]["equipment"]["lock"], "MS813")
+        sheet, removed = changed([])
+        self.assertNotIn("innerEquipment", removed)
+        self.assertNotIn("innerHardware", removed["salesAssembly"])
+        self.assertNotIn("innerDoor", sheet.get("fixingPlan", {}).get("settings", {}))
+        self.assertEqual(fields["innerEquipment"]["lock"], "MS821")
+
+    def test_inner_archive_checks_lock_lengths_and_sells_only_fitted_hardware(self):
+        hardware = self.install_inner(lock="MS821")
+        snapshot = sales_assembly.configuration_snapshot(self.sheet)
+        snapshot.update(innerHardware=hardware, standard=sales_assembly.rows_for_display(self.sheet, set()))
+        fields = dict(self.fields, salesAssembly=snapshot, innerEquipment=dict(lock="MS821"))
+        dims, qty = sales_assembly.dimensions(fields)
+        self.assertTrue(supplies.matches_archive(self.sheet, fields, [], dims, qty))
+        next(r for r in hardware if r["kind"] == "lower")["lengthMm"] += 3
+        self.assertFalse(supplies.matches_archive(self.sheet, fields, [], dims, qty))
+        self.assertFalse(wb.sales_lock_prices.price_changed(fields, dict(fields, finish="平光")))
+        self.assertTrue(wb.sales_lock_prices.price_changed(fields, dict(fields, innerEquipment=dict(lock="none"))))
+        with self.assertRaisesRegex(wb.Problem, "技术装配不符"):
+            sales_inner_cost.billable(dict(innerHardware=[r for r in hardware if r["kind"] != "lower"]),
+                                      fields["innerEquipment"])
+        self.assertFalse(sales_inner_cost.billable(dict(innerHardware=self.install_inner(lock="none"))))
+        self.assertEqual([row["kind"] for row in sales_inner_cost.billable(
+            dict(innerHardware=self.install_inner(lock="MS813")))], ["lock"])
+
+    def test_outer_lift_kit_is_its_selection_but_inner_lift_is_a_second_installation(self):
+        self.db.execute("UPDATE price_catalog SET price='17.50', basis='业务价' "
+                        "WHERE json_extract(metadata,'$.code')='TS015F3D001'")
+        catalog = supplies.current_catalog(self.db, COMPANY)
+        item, = [p for p in catalog.values() if p["code"] == "TS015F3D001"]
+        name = item["name"]
+        row = dict(item, perUnit=1, assemblyRole="lift", assemblyKit=name, source="选配", depth=0)
+        self.sheet["rows"].append(row)
+        self.sheet["structurePlan"]["controls"] = dict(kits=[
+            dict(name=name, perUnit=1, unit="件"), dict(name="门提升器隔套", perUnit=2, unit="件")])
+        def check(count):
+            ledger = self.ledger(selected=[row])
+            rows = supplies.purchases(self.fields, self.sheet, [row], catalog, 1, supplies=ledger)["rows"]
+            actual = [r for r in ledger["rows"] + rows if "TS015" in r["name"]]
+            self.assertEqual([r["amount"] for r in actual], [17.5] * count)
+            self.assertEqual(sum(r["name"] == "门提升器隔套" for r in ledger["rows"]), 1)
+        check(1)
+        self.install_inner(lift=True)
+        check(2)
 
     def test_inner_lock_and_measured_rod_are_distinct_from_outer_installation(self):
         original = next(r for r in self.sheet["rows"] if r["id"] == "auxiliary-rate-8")

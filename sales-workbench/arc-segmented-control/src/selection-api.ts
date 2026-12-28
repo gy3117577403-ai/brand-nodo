@@ -37,6 +37,20 @@ export type SpecKey =
   | "structure";
 export type CabinetMaterial = "cold_rolled" | "galvanized" | "stainless";
 export type DoorLockChoice = "stock" | "MS813" | "MS813-pair" | "MS821" | "none";
+export type InnerEquipment = {
+  hinges?: boolean;
+  lock?: "none" | "auto" | "MS813" | "MS821";
+  brace?: boolean;
+  strip?: boolean;
+  lift?: boolean;
+};
+export type InnerAssembly = {
+  parentItemId: string;
+  height: number;
+  options: (keyof InnerEquipment)[];
+  settings: InnerEquipment;
+  rows: { id: string; kind: string; name: string; code: string; perUnit: number; unit: string; pending?: boolean }[];
+};
 export type AssemblyDoorLock = {
   value: DoorLockChoice;
   current: string;
@@ -50,6 +64,7 @@ export type Specs = Record<SpecKey, string> & {
   cabinetMaterial?: CabinetMaterial | "";
   mountMaterial?: CabinetMaterial | "";
   doorLock?: DoorLockChoice;
+  innerEquipment?: InnerEquipment;
   sheetStock?: Record<string, unknown>;
   accessoryFacePrice?: string;
   accessoryCatalogPriced?: boolean;
@@ -64,6 +79,11 @@ export type Specs = Record<SpecKey, string> & {
     configuration?: AssemblyConfiguration;
     optionParents?: Record<string, string>;
     processes?: AssemblyProcess[];
+    innerEquipment?: InnerAssembly;
+    innerHardware?: {
+      id?: string; kind: string; code: string; name: string; specification?: string; unit: string;
+      perUnit: number; lengthMm?: number; charged: boolean; pending: boolean;
+    }[];
     doorLock?: Pick<AssemblyDoorLock, "value" | "current" | "deltaCents">;
   };
   materialBom?: import("./bom-data").Sheet;
@@ -241,6 +261,7 @@ export type AssemblyPreview = {
   matchVersion?: string;
   message: string;
   doorLock?: AssemblyDoorLock;
+  innerEquipment?: InnerAssembly;
   standard: AssemblyRow[];
   configuration?: AssemblyConfiguration;
   optionParents?: Record<string, string>;
@@ -616,6 +637,7 @@ export type SalesPriceLine = {
     cabinetMaterial?: Specs["cabinetMaterial"];
     mountMaterial?: Specs["mountMaterial"];
     doorLock?: DoorLockChoice;
+    innerEquipment?: InnerEquipment;
     unit?: string;
     frontDoor?: string;
     doorHinge?: string;

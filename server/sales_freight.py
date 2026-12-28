@@ -173,9 +173,11 @@ def calculate(db, company, sheet, selected, catalog, *, standalone=False, revisi
     # already have an unambiguous catalogue ID and count from the assembly ledger.
     for kit in (supplies or {}).get("rows", ()):
         key = kit["key"]
-        if key.startswith("bom:") or key in seen or not kit.get("id"):
+        inner = key.startswith("inner:")
+        if key.startswith("bom:") or key in seen or (not kit.get("id") and not inner):
             continue
         seen.add(key)
         part = dict(kit, path=key, perUnit=kit["quantity"])
-        rows.append(_row(db, part, catalog.get(part["id"]), "配套附件", sheet["spec"], None))
+        rows.append(_row(db, part, catalog.get(part.get("id")), "内门配套" if inner else "配套附件",
+                         sheet["spec"], None))
     return result

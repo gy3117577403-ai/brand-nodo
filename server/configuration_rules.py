@@ -316,7 +316,7 @@ def evaluate(nodes, spec, items, *, runtime=None):
             elif not _number(quantity, .000001, 100000000) or item.get("measure") == "piece" and int(quantity) != quantity:
                 errors.append(name + "：试算用量无效")
                 continue
-            if not item.get("priced"):
+            if item.get("kind") != "inner" and not item.get("priced"):
                 warnings.append(name + "：待补价")
             active[key] = quantity
             row = dict(id=key, itemId=item_id, name=item["name"], quantity=quantity, unit=item["unit"], reason=reason)

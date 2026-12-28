@@ -264,6 +264,21 @@ def differences(before, after, previous, proposal, *, round_hole_measurements=Fa
     append("门控与照明", *(ae_controls.describe(p.get("structurePlan",{}).get("controls")) for p in (previous,proposal)))
     append("门板与通风", *(ae_panels.describe(p.get("structurePlan",{}).get("panels")) for p in (previous,proposal)))
     plans = [p.get("fixingPlan") or {} for p in (previous, proposal)]
+    if any(p.get("innerDoor") for p in plans):
+        def hardware(plan):
+            door = plan.get("innerDoor") or {}
+            leaf = next((p for p in door.get("parts", ()) if p.get("kind") == "leaf"), {})
+            parts = []
+            for item in leaf.get("equipment", ()):
+                if item["kind"] == "foam":
+                    continue
+                name = item["name"].removeprefix("内门").strip()
+                length = f' · {item["length"]:g} mm' if item.get("length") else ""
+                parts.append(f'{name} × {item["perUnit"]:g} {item["unit"]}{length}')
+            if door.get("config", {}).get("equipment", {}).get("lock") == "auto":
+                parts.append("锁型随规格")
+            return "、".join(parts) or "无"
+        append("内门五金", *(hardware(p) for p in plans))
     if any(p.get("crossbars") for p in plans):
         append("1U 面板与支架", *(ae_crossbars.describe(p["crossbars"]) if p.get("crossbars") else "无" for p in plans))
         plans = [{k: v for k, v in p.items() if k != "crossbars"} for p in plans]
@@ -430,6 +445,12 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
                     db, task["company"], after, previous_fields, source, candidate["assembly"],
                     fixing=fixing, hinges=offsets, locks=overrides, policy=policy, confirmed_at=engineering.timestamp())
                 fields.update(catalogParts=selection["catalogParts"], salesAssembly=selection["salesAssembly"])
+                if "innerEquipment" in selection:
+                    fields["innerEquipment"] = selection["innerEquipment"]
+                else:
+                    fields.pop("innerEquipment", None)
+                if fields.get("innerEquipment") != previous_fields.get("innerEquipment"):
+                    fields["evidence"].pop("innerEquipment", None)
                 sales_door_lock.apply_choice(fields, selection)
                 sales_door_lock.apply_choice(candidate, selection)
                 if fields.get("doorLock") != previous_fields.get("doorLock"):

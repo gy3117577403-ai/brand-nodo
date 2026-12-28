@@ -703,6 +703,9 @@ def checked_fields(data, files, confirm):
         fields["doorLock"] = data["doorLock"]
         if sales_door_lock.choice(fields) == "stock":
             fields.pop("doorLock")
+    if "innerEquipment" in data:
+        need(sales_ae(fields) and fields["model"] == "AE_SINGLE", "内门配件仅适用于 AE 单开门柜体。")
+        fields["innerEquipment"] = sales_assembly.inner_choice(data["innerEquipment"])
     ae = re.sub(r"_(?:SINGLE|DOUBLE)$", "", series.upper()) == "AE"
     current_ae = "cabinetMaterial" in data and (ae or fields["model"].upper() in ("AE_SINGLE", "AE_DOUBLE"))
     legacy_ae = "mountMaterial" in data and fields["kind"] == "cabinet" and ae
@@ -1089,6 +1092,8 @@ def sales_response(documents):
         for line in lines:
             if line["fields"].get("materialBom"):
                 line["fields"]["materialBom"] = material_bom.visible(line["fields"]["materialBom"], False)
+            for item in line["fields"].get("salesAssembly", {}).get("innerHardware", ()):
+                item.pop("saleCents", None)
             for group in line["fields"].get("catalogParts", {}).values():
                 for item in group:
                     price_library.hide_prices(item)
@@ -1519,7 +1524,8 @@ def check_sales_review_fields(db, fields):
 
 
 def require_reviewed_configuration(saved, fields):
-    keys = ("kind", "model", "doorHinge", "frontDoor", "doorLock", "width", "height", "depth", "sheetStock", "quantity", "unit")
+    keys = ("kind", "model", "doorHinge", "frontDoor", "doorLock", "innerEquipment",
+            "width", "height", "depth", "sheetStock", "quantity", "unit")
     if "mountMaterial" in saved or "mountMaterial" in fields:
         keys += ("cabinetMaterial", "mountMaterial", "material", "thickness")
     configuration_matches = all(fields.get(key) == saved.get(key) for key in keys)
@@ -1831,7 +1837,7 @@ def insert_draft_line(db, qid, key, seed, configuration=None, *, cabinet=None, v
             fields["catalogParts"] = verified_parts if verified_parts is not None else sales_assembly.independent_pick(
                 db, COMPANY, qid, cabinet, configuration.get("catalogParts"))
         fields = standalone_accessory_selection(db, {"fields": fields}, fields, configuration)
-    elif configuration and ("catalogParts" in configuration or fields["extras"] or "doorLock" in fields):
+    elif configuration and ("catalogParts" in configuration or fields["extras"] or "doorLock" in fields or "innerEquipment" in fields):
         fields["catalogParts"] = quick_quote.cabinet_picks(
             db, COMPANY, fields, configuration.get("catalogParts"), {}, copying=True
         )
@@ -3158,12 +3164,15 @@ def calculate_sales_price(db, qid, data):
         else:
             quote_bom.guard_price(dict(fields, kind="cabinet"))
             if ("cabinetMaterial" in fields or "mountMaterial" in fields or "mountMaterial" in line["fields"]
-                    or "doorLock" in fields or "doorLock" in line["fields"]):
+                    or "doorLock" in fields or "doorLock" in line["fields"]
+                    or "innerEquipment" in fields or "innerEquipment" in line["fields"]):
                 normalized = configuration_fields(db, qid, line, dict(fields, kind="cabinet"))
                 if line.get("engineering") and line["status"] == "submitted":
                     need(normalized.get("doorLock") == line["fields"].get("doorLock"),
                          "已交接的门锁配置有变更，请先重新交技术核对。", 409)
-                fields = {k: v for k, v in fields.items() if k not in ("salesAssembly", "doorLock")}
+                    need(normalized.get("innerEquipment") == line["fields"].get("innerEquipment"),
+                         "已交接的内门配件有变更，请先重新交技术核对。", 409)
+                fields = {k: v for k, v in fields.items() if k not in ("salesAssembly", "doorLock", "innerEquipment")}
                 fields = {**fields, **normalized}
             if sales_ae(line["fields"]):
                 requested = {kind: fields[key] for kind, key in (("accessory", "accessories"), ("auxiliary", "purchased"))
