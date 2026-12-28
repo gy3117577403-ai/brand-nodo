@@ -2,7 +2,6 @@
 import base64
 import json
 from types import SimpleNamespace
-from unittest.mock import patch
 import unittest
 from uuid import uuid4
 from contextlib import closing
@@ -84,7 +83,7 @@ class DirectContracts(unittest.TestCase):
         contract = item["id"]
         self.assertEqual(item["template"], "customer")
         self.assertEqual(item["customerTemplate"], {"name": pdf[0], "size": len(pdf[2])})
-        for action in ("setPrepayment", "requestPayment"):
+        for action in ("setPrepayment", "recordPayment"):
             error = self.preorder(seller, contract, action, 0, 422, amountCents=100000)
             self.assertIn("360.00", error["error"])
         signed = b"%PDF-1.4\nsigned\n%%EOF"
@@ -241,6 +240,39 @@ class ContractOrderLifecycle(unittest.TestCase):
     visible = DirectContracts.visible
     preorder = DirectContracts.preorder
 
+    def test_only_owner_resolves_legacy_receipts_without_double_counting(self):
+        seller = self.login("sales-a")
+        other = self.login("sales-b")
+        contract = self.create(seller, dict(customer="收款测试", project="柜体", amountCents=20000))["contract"]["id"]
+        fields = dict(amountCents=12000, receivedOn="2025-04-18", reference="LEGACY-01")
+        self.preorder(seller, contract, "requestPayment", 0, 409, **fields)
+        with closing(office.wb.connect(self.path)) as db, db:
+            doc = json.loads(db.execute("SELECT snapshot FROM contract_documents WHERE id=?", (contract,)).fetchone()[0])
+            doc["preorder"] = {"revision": 3, "requiredCents": 20000, "payments": [
+                dict(id=key, state="pending", amountCents=12000, receivedOn="2025-04-18")
+                for key in ("old", "duplicate")]}
+            db.execute("UPDATE contract_documents SET snapshot=? WHERE id=?", (json.dumps(doc), contract))
+        view = self.visible(seller)[contract]["preorderView"]
+        self.assertTrue(view["canConfirmPayments"])
+        self.assertEqual(view["fundingStatus"], "待负责人确认收款")
+        self.assertEqual(view["receivedCents"], 0)
+        with patch.object(office.wb.contracts, "preorder_money_permission", return_value=True):
+            for action in ("confirmPayment", "returnPayment"):
+                self.preorder(other, contract, action, 3, 403, paymentId="old", **fields)
+        self.preorder(seller, contract, "confirmPayment", 3, paymentId="old", **fields)
+        self.preorder(seller, contract, "confirmPayment", 4, 409, paymentId="old", **fields)
+        self.preorder(seller, contract, "returnPayment", 4, paymentId="duplicate", note="重复登记")
+        view = self.visible(seller)[contract]["preorderView"]
+        self.assertEqual(view["fundingStatus"], "待负责人登记收款")
+        self.assertEqual(view["receivedCents"], 12000)
+        self.assertFalse(view["funded"])
+        self.preorder(seller, contract, "recordPayment", 5, amountCents=8000, receivedOn="2025-04-18", reference="LEGACY-02")
+        view = self.visible(seller)[contract]["preorderView"]
+        self.assertEqual(view["fundingStatus"], "已通过")
+        self.assertEqual(view["receivedCents"], 20000)
+        self.assertTrue(view["funded"])
+        self.assertFalse(view["canGenerate"])
+
     def test_signature_and_payment_release_hold_but_require_manual_order(self):
         seller = self.login("sales-a")
         with closing(office.wb.connect(self.path)) as db, db:
@@ -271,23 +303,26 @@ class ContractOrderLifecycle(unittest.TestCase):
         self.assertFalse(self.visible(seller)[contract]["preorderView"]["authorized"])
         self.preorder(seller, contract, "attachSignature", 4, signedOn="2025-04-18", file=file)
         self.preorder(lead, contract, "checkSignature", 5)
-        self.preorder(seller, contract, "requestPayment", 6, amountCents=45000, receivedOn="2025-04-18")
-        payment = self.visible(seller)[contract]["preorderView"]["payments"][0]["id"]
-        fields = dict(paymentId=payment, amountCents=45000, receivedOn="2025-04-18", reference="BANK-FIXTURE-01")
-        self.preorder(seller, contract, "confirmPayment", 7, 403, **fields)
-        def can_confirm(db, company, actor, row, contract_id, operation):
-            return getattr(actor, "username", "") == "sales-b" and operation == "确认预付款"
-        with patch.object(office.wb.contracts, "preorder_money_permission", side_effect=can_confirm):
-            self.preorder(lead, contract, "confirmPayment", 7, **fields)
+        fields = dict(amountCents=45000, receivedOn="2025-04-18", reference="BANK-FIXTURE-01")
+        with patch.object(office.wb.contracts, "preorder_money_permission", return_value=True):
+            self.assertFalse(self.visible(lead)[contract]["preorderView"]["canConfirmPayments"])
+            self.preorder(lead, contract, "recordPayment", 6, 403, **fields)
+        self.preorder(seller, contract, "recordPayment", 6, **fields)
+        self.preorder(seller, contract, "recordPayment", 6, 409, **fields)
+        self.preorder(seller, contract, "recordPayment", 7, 409, **{**fields, "reference": " bank-fixture-01 "})
+        self.preorder(seller, contract, "recordPayment", 7, 422, **{**fields, "amountCents": 50001})
+        self.preorder(seller, contract, "recordPayment", 7, 422, **{**fields, "receivedOn": "2099-01-01"})
         ready = self.visible(seller)[contract]["preorderView"]
+        self.assertEqual(ready["receivedCents"], 45000)
+        self.assertEqual([p["state"] for p in ready["payments"]], ["confirmed"])
         self.assertTrue(ready["canGenerate"])
         self.assertIsNone(ready["hold"])
         self.assertFalse(ready["canHold"])
         with closing(office.wb.connect(self.path)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM quote_sales_orders WHERE direct_contract=?", (contract,)).fetchone()[0], 0)
-        self.preorder(seller, contract, "holdOrder", 8, 409, note="等通知", nextOn="2099-01-01")
-        order = self.preorder(seller, contract, "generateOrder", 8)["orderId"]
-        self.assertEqual(self.preorder(seller, contract, "generateOrder", 8)["orderId"], order)
+        self.preorder(seller, contract, "holdOrder", 7, 409, note="等通知", nextOn="2099-01-01")
+        order = self.preorder(seller, contract, "generateOrder", 7)["orderId"]
+        self.assertEqual(self.preorder(seller, contract, "generateOrder", 7)["orderId"], order)
         self.assertRegex(order, r"^PO-\d{5}$")
 
         code, _, body = seller.request("/api/quote-flow/orders")

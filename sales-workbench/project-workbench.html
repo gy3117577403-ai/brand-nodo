@@ -3437,7 +3437,7 @@
       } else {
         restoreBusinessReturnLink(section);
         renderEmptyBusinessDetail("合同管理", loading ? "正在读取合同资料…" : unavailable ? "暂时无法读取合同资料，请刷新页面重试。"
-          : id ? "找不到该合同，或当前账号没有查看权限。" : paymentQueue ? "暂无待核对的合同预付款。"
+          : id ? "找不到该合同，或当前账号没有查看权限。" : paymentQueue ? "暂无待负责人确认的合同预付款。"
             : completed ? "暂无已完成合同。" : "暂无在办合同。");
         renderContractToolbar(null, paymentQueue ? records : data.records, true);
       }
@@ -4076,8 +4076,8 @@
 
     const contractPreorderActions = {
       enterOrderLines: "补录订货明细",
-      setPrepayment: "填写约定预付款", attachSignature: "提交签章", checkSignature: "核验签章", requestPayment: "提交到账核对",
-      confirmPayment: "确认到账", returnPayment: "退回到账核对", requestCredit: "提交授信申请",
+      setPrepayment: "填写约定预付款", attachSignature: "提交签章", checkSignature: "核验签章", requestPayment: "登记客户付款", recordPayment: "登记收款",
+      confirmPayment: "确认到账", returnPayment: "取消登记", requestCredit: "提交授信申请",
       approveCredit: "批准授信", returnCredit: "退回授信", holdOrder: "暂缓下单", resumeOrder: "恢复下单",
       generateOrder: "生成销售订单", releaseHold: "自动解除暂缓"
     };
@@ -4112,32 +4112,38 @@
       const creditLabel = credit && (!work.creditCurrent ? "合同版本已变更"
         : credit.state === "pending" ? "审批中" : credit.state === "returned" ? "已退回"
           : work.creditUsable ? "已批准" : "已过期");
-      const reviewPayments = work.payments.filter(item => item.state !== "confirmed");
+      const receipts = work.payments;
+      const pending = receipts.some(item => item.state === "pending");
+      const canRecord = work.canConfirmPayments && work.receivedCents < work.contractCents;
       const canRequestCredit = work.canManage && !(work.creditCurrent && credit?.state === "pending") && !work.funded;
       const canReviewCredit = work.canReviewCredit && work.creditCurrent && credit?.state === "pending";
       return `<dl class="contract-check-facts">
         <div><dt>约定预付款</dt><dd>${money(work.requiredCents)}</dd></div>
         <div><dt>已确认到账</dt><dd>${money(work.receivedCents)}</dd></div>
       </dl>
-      ${work.canManage || reviewPayments.length ? `<section class="contract-check-section">
+      ${work.canConfirmPayments || receipts.length ? `<section class="contract-check-section">
         <h4>预付款</h4>
-        <p class="contract-check-meta">合同负责人登记约定金额和客户付款，有确认预付款权限的财务人员核对到账。负责人不能确认本人合同的到账。</p>
-        ${reviewPayments.length ? `<ul class="contract-check-records">${reviewPayments.map(item => `<li>
+        <p class="contract-check-meta">由合同负责人填写约定预付款，按实际到账金额登记收款。保存后直接计入已确认到账。</p>
+        ${receipts.length ? `<ul class="contract-check-records">${receipts.map(item => `<li>
           <div class="contract-check-record-heading">
-            <strong>${money(item.amountCents)}</strong><span class="contract-check-meta">${textValue(item.receivedOn)}</span>
-            ${businessPill(item.state === "pending" ? "待核对" : "已退回")}
+            <strong>${money(item.confirmedCents ?? item.amountCents)}</strong>
+            <span class="contract-check-meta">${textValue(item.confirmedOn || item.receivedOn)}</span>
+            ${businessPill(item.state === "confirmed" ? "已到账" : item.state === "pending" ? "待负责人确认" : "未计入")}
           </div>
-          ${item.reviewNote ? `<p class="contract-check-meta">${textValue(item.reviewNote)}</p>` : ""}
+          ${item.state === "confirmed" ? `<p class="contract-check-meta">确认人 ${textValue(item.reviewedBy || item.by)}</p>` : ""}
+          ${item.reviewNote || item.note ? `<p class="contract-check-meta">${textValue(item.reviewNote || item.note)}</p>` : ""}
           ${work.canConfirmPayments && item.state === "pending" ? `<div class="contract-release-actions">
             ${action("confirmPayment", { paymentId: item.id, primary: true })}
-            ${action("returnPayment", { label: "退回", paymentId: item.id })}
+            ${action("returnPayment", { paymentId: item.id })}
           </div>` : ""}
         </li>`).join("")}</ul>` : ""}
-        ${work.canManage ? `<div class="contract-release-actions">
+        ${work.canConfirmPayments ? `<div class="contract-release-actions">
           ${action("setPrepayment", {
             label: work.requiredCents == null ? "填写约定预付款" : "修改约定预付款", primary: work.requiredCents == null,
           })}
-          ${action("requestPayment", { primary: work.requiredCents != null && !work.funded })}
+          ${canRecord ? action("recordPayment", {
+            label: pending ? "登记另一笔收款" : "登记收款", primary: !pending && work.requiredCents != null && !work.funded,
+          }) : ""}
         </div>` : ""}
       </section>` : ""}
       ${credit || canRequestCredit || canReviewCredit ? `<section class="contract-check-section">
@@ -4228,7 +4234,7 @@
       const contractId = work ? record.id : "";
       const checks = [
         { key: "signature", status: work?.authorized ? "已核验" : work?.signature ? "待核验" : "待提交", markup: contractSignatureMarkup },
-        { key: "funding", status: work?.funded ? "已通过" : work?.payments.some(p => p.state === "pending") ? "待财务核对到账" : work?.creditCurrent && work.credit?.state === "pending" ? "待授信审批" : "待负责人登记", markup: contractFundingMarkup },
+        { key: "funding", status: work?.fundingStatus, markup: contractFundingMarkup },
       ];
       for (const { key, status, markup } of checks) {
         const panel = contractToolbarPanel(key, contractId);
@@ -4260,6 +4266,10 @@
       const moneyField = (title, cents, min = "0.01") =>
         field("amount", title + "（元）", "number", cents == null ? "" : (cents / 100).toFixed(2), 'step="0.01" min="' + min + '"');
       const date = (name, title, value = "", attributes) => field(name, title, "date", value, attributes);
+      const receiptFields = moneyField("实际到账金额", payment?.amountCents)
+        + date("receivedOn", "实际到账日期", payment?.receivedOn || businessToday(), 'max="' + businessToday() + '"')
+        + field("reference", "银行流水号", "text", "", 'maxlength="120"') + note("收款说明")
+        + `<p class="ow-wide">本次最多可登记 ${businessMoney((work.contractCents - work.receivedCents) / 100)}。请确认款项已到账，保存后立即计入收款。</p>`;
       const line = () => `<div class="contract-release-line" data-contract-line>
         ${field("product", "产品名称", "text", "", 'maxlength="200"')}
         <label class="ow-field">规格型号<input name="specification" maxlength="300"></label>
@@ -4276,13 +4286,9 @@
         attachSignature: date("signedOn", "双方实际签订日期", work.signature?.signedOn || businessToday(), 'max="' + businessToday() + '"')
           + '<label class="ow-field ow-wide">双方签章 PDF（不超过 10 MB）<input name="file" type="file" accept=".pdf,application/pdf" required></label>',
         checkSignature: '<p class="ow-wide">请先核对双方签章件与审核通过的合同版本，再确认。</p>',
-        requestPayment: moneyField("客户付款金额", null)
-          + date("receivedOn", "客户付款日期", businessToday(), 'max="' + businessToday() + '"') + note("付款说明")
-          + '<p class="ow-wide">付款金额不得超过合同总额。提交后由有确认预付款权限的财务人员核对到账。</p>',
-        confirmPayment: moneyField("实际到账金额", payment?.amountCents)
-          + date("receivedOn", "实际到账日期", payment?.receivedOn, 'max="' + businessToday() + '"')
-          + field("reference", "银行流水号", "text", "", 'maxlength="120"') + note("核对说明"),
-        returnPayment: note("退回原因", true),
+        recordPayment: receiptFields,
+        confirmPayment: receiptFields,
+        returnPayment: note("取消原因", true),
         requestCredit: moneyField("授信金额", credit?.amountCents ?? Math.max(0, work.contractCents - work.receivedCents))
           + date("validUntil", "申请授信有效期", credit?.requestedUntil, 'min="' + businessToday() + '"') + note("申请理由及付款条件", true),
         approveCredit: moneyField("批准授信金额", credit?.amountCents)
@@ -7100,7 +7106,8 @@
         dueThrough: state.filters.through,
         opportunities, opportunityError, opportunityId: opportunityId || undefined, opportunityCreateRequest,
         orderQueue: visible ? selectedOrderQueue(parameters) : "",
-        prepaymentHref: contractDocuments?.some(contract => contract.preorderView?.canConfirmPayments)
+        prepaymentHref: contractDocuments?.some(({ preorderView: work }) =>
+          work?.canConfirmPayments && work.payments.some(item => item.state === "pending"))
           ? workspaceDestination({ view: "order-contracts", contractWork: "prepayments" }, location.pathname) : undefined,
         settlementOrders: visible && homePipelineTab === "settlement" && orderSourceState() === "ready"
           ? fulfillmentOrders().filter(order => order.finance).map(order => ({ ...order,
@@ -8127,6 +8134,10 @@
         await contractRequest;
         if (byId("contract-review-dialog").open) byId("contract-review-dialog").close();
         if (preorder) {
+          if (["recordPayment", "confirmPayment", "returnPayment"].includes(action)) {
+            const panel = byId("contract-funding-panel");
+            if (panel.dataset.contractId === result.id && panel.isConnected && !byId("contract-record-funding").hidden) panel.showPopover();
+          }
           if (uploading) {
             const work = contractDocuments?.find(item => item.id === result.id)?.preorderView;
             if (!work?.signature || work.revision <= Number(form.dataset.revision)

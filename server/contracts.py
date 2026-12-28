@@ -188,6 +188,18 @@ def preorder_view(db, company, actor, row, document, order_ids):
     received = sum(item["confirmedCents"] for item in payments if item["state"] == "confirmed")
     required = saved.get("requiredCents")
     funded = bool((required and received >= required) or (credited and credit["approvedCents"] >= max(0, contract_amount(document) - received)))
+    if funded:
+        funding_status = "已通过"
+    elif any(item["state"] == "pending" for item in payments):
+        funding_status = "待负责人确认收款"
+    elif version_credit and credit["state"] == "pending":
+        funding_status = "待授信审批"
+    elif required is None:
+        funding_status = "待填写约定预付款"
+    elif required == 0:
+        funding_status = "待申请授信"
+    else:
+        funding_status = "待负责人登记收款"
     holding = saved.get("hold") if active and not (authorized and funded) else None
     amount_valid = bool(document.get("lines") and contract_amount(document) > 0)
     if order_ids:
@@ -201,11 +213,11 @@ def preorder_view(db, company, actor, row, document, order_ids):
     elif not authorized:
         node = "待核验签章" if signature and signature.get("fingerprint") == fingerprint else "待签章"
     elif not funded:
-        node = "待财务确认"
+        node = funding_status
     else:
         node = "待下单"
     return {
-        "node": node, "active": active, "revision": saved.get("revision", 0),
+        "node": node, "fundingStatus": funding_status, "active": active, "revision": saved.get("revision", 0),
         "authorized": authorized, "funded": funded, "amountValid": amount_valid,
         "receivedCents": received, "requiredCents": required, "contractCents": contract_amount(document),
         "signature": signature, "credit": credit, "creditCurrent": bool(version_credit),
@@ -213,7 +225,7 @@ def preorder_view(db, company, actor, row, document, order_ids):
         "canManage": bool(manages), "canCheckSignature": bool(active and state == "approved" and signature
             and signature.get("fingerprint") == fingerprint and not signature.get("checkedAt")
             and contract_reviewer(actor, row["owner"], row["team"])),
-        "canConfirmPayments": bool(active and preorder_money_permission(db, company, actor, row, document["id"], "确认预付款")),
+        "canConfirmPayments": bool(active and actor and actor.id == row["owner"]),
         "canReviewCredit": bool(active and preorder_money_permission(db, company, actor, row, document["id"], "审批授信")),
         "canHold": bool(manages and not holding and not (authorized and funded)),
         "canGenerate": bool(manages and authorized and funded and amount_valid),
@@ -519,8 +531,8 @@ def get_document(db, company, contract_id, actor):
 PREORDER_ACTIONS = {
     "enterOrderLines": "录入合同订货明细",
     "setPrepayment": "登记合同约定预付款", "attachSignature": "上传合同签章件", "checkSignature": "核验合同签章件",
-    "requestPayment": "提交合同到账核对", "confirmPayment": "确认合同预付款",
-    "returnPayment": "退回合同到账核对", "requestCredit": "提交合同授信申请", "approveCredit": "批准合同授信",
+    "recordPayment": "登记合同收款", "confirmPayment": "确认合同预付款",
+    "returnPayment": "取消合同收款登记", "requestCredit": "提交合同授信申请", "approveCredit": "批准合同授信",
     "returnCredit": "退回合同授信", "holdOrder": "暂缓下单", "resumeOrder": "恢复下单", "generateOrder": "从合同生成销售订单",
 }
 
@@ -562,6 +574,8 @@ def change_preorder(db, company, actor, data):
     from order_work import checked_date, today
     contract_id = string(data.get("id"), 100)
     action = data.get("action")
+    # An old tab submitted a request for review, never turn that into a confirmed receipt.
+    need(action != "requestPayment", "收款流程已更新，请刷新后由合同负责人登记到账。", 409)
     need(isinstance(action, str) and action in PREORDER_ACTIONS, "请选择下单办理事项。")
     row = db.execute("""SELECT d.id,d.owner,d.snapshot,a.team FROM contract_documents d LEFT JOIN office_accounts a
                       ON d.owner=a.id WHERE d.company=? AND d.id=?""", (company, contract_id)).fetchone()
@@ -575,7 +589,8 @@ def change_preorder(db, company, actor, data):
     view = preorder_view(db, company, actor, row, {**document, "id": contract_id}, ids)
     need(view and view["active"], "当前合同无法办理下单条件。", 409)
     permission = {
-        "checkSignature": view["canCheckSignature"], "confirmPayment": view["canConfirmPayments"],
+        "checkSignature": view["canCheckSignature"], "recordPayment": view["canConfirmPayments"],
+        "setPrepayment": view["canConfirmPayments"], "confirmPayment": view["canConfirmPayments"],
         "returnPayment": view["canConfirmPayments"], "approveCredit": view["canReviewCredit"],
         "returnCredit": view["canReviewCredit"],
     }.get(action, manager)
@@ -615,18 +630,19 @@ def change_preorder(db, company, actor, data):
     elif action == "checkSignature":
         saved["signature"].update(checkedBy=actor.name, checkedAt=at)
         document["signedOn"] = saved["signature"]["signedOn"]
-    elif action == "requestPayment":
+    elif action in ("recordPayment", "confirmPayment", "returnPayment"):
         payments = saved.setdefault("payments", [])
-        need(len(payments) < 120, "本合同已达到预付款核对记录上限。")
-        amount = money_cents(data.get("amountCents"), total, "客户付款金额")
-        paid_on = checked_date(data.get("receivedOn"), "客户付款日期")
-        need(paid_on <= today(), "客户付款日期不能晚于今天。")
-        payments.append({"id": str(uuid.uuid4()), "state": "pending", "amountCents": amount,
-                         "receivedOn": paid_on, "note": note, "by": actor.name, "at": at})
-    elif action in ("confirmPayment", "returnPayment"):
-        payment = next((item for item in view["payments"] if item["id"] == data.get("paymentId")), None)
-        need(payment and payment["state"] == "pending", "该笔到款已经处理，请刷新。", 409)
-        if action == "confirmPayment":
+        if action == "recordPayment":
+            need(len(payments) < 120, "本合同已达到收款记录上限。")
+            payment = {"id": str(uuid.uuid4()), "note": note, "by": actor.name, "at": at}
+        else:
+            # Pending entries from the previous workflow must be resolved explicitly.
+            payment = next((item for item in payments if item["id"] == data.get("paymentId")), None)
+            need(payment and payment["state"] == "pending", "该笔到款已经处理，请刷新。", 409)
+        if action == "returnPayment":
+            need(note, "请填写取消原因。")
+            payment["state"] = "returned"
+        else:
             amount = money_cents(data.get("amountCents"), total - view["receivedCents"], "实际到账金额")
             paid_on = checked_date(data.get("receivedOn"), "实际到账日期")
             need(paid_on <= today(), "到账日期不能晚于今天。")
@@ -637,10 +653,11 @@ def change_preorder(db, company, actor, data):
                                   (company, canonical, contract_id))
             need(inserted.rowcount == 1, "此银行流水已用于确认合同预付款。", 409)
             payment.update(state="confirmed", confirmedCents=amount, bankReference=reference, confirmedOn=paid_on)
-        else:
-            need(note, "请填写退回原因。")
-            payment["state"] = "returned"
+            if action == "recordPayment":
+                payment.update(amountCents=amount, receivedOn=paid_on)
+                payments.append(payment)
         payment.update(reviewedBy=actor.name, reviewedAt=at, reviewNote=note)
+        event["paymentId"] = payment["id"]
     elif action == "requestCredit":
         credit = view["credit"]
         need(not (view["creditCurrent"] and credit["state"] == "pending"), "本合同已有待审核的授信申请。", 409)
