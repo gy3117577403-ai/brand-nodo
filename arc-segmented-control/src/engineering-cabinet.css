@@ -23,6 +23,14 @@
   gap: 8px;
 }
 .eng-cabinet-tools[data-local] { grid-template-columns: minmax(108px, 1fr); }
+.eng-cabinet-tools[data-assembly] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.eng-cabinet-tools[data-assembly] > .eng-cabinet-control { flex: 1 1 100px; min-width: 0; }
+.eng-cabinet-tools[data-assembly] > button { min-height: 36px; border-radius: 8px; white-space: nowrap; }
 .eng-cabinet-header label {
   position: absolute;
   inline-size: 1px;
@@ -266,6 +274,8 @@
 
 .eng-cabinet-model-header { margin-bottom: 12px; }
 .eng-cabinet-model[data-assembly-view] { padding: 8px; }
+.eng-cabinet-model[data-original] > :not(.eng-cabinet-model-header,.eng-original-viewer) { display: none; }
+.eng-cabinet-side > .eng-material-host { display: flex; min-width: 0; min-height: 0; }
 [data-assembly-view] .eng-cabinet-model-header { gap: 8px; margin-bottom: 8px; }
 [data-assembly-view] .eng-model-caption { display: flex; align-items: center; gap: 9px; }
 [data-assembly-view] .eng-model-heading { display: flex; flex-wrap: wrap; gap: 3px 9px; align-items: baseline; }
@@ -276,6 +286,7 @@
 .eng-model-caption .eng-config-fold svg { transform: scaleX(-1); }
 @container engineering-cabinet (width < 720px) {
   .eng-model-caption .eng-config-fold { display: none; }
+  .eng-cabinet-side > .eng-material-host { max-height: 52dvh; }
 }
 .eng-cabinet-model-state { display: flex; gap: 8px; align-items: center; margin-inline-start: auto; }
 .eng-cabinet-views {
@@ -529,6 +540,7 @@
 @container engineering-cabinet (width < 665px) {
   .eng-cabinet-header { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .eng-cabinet-project { max-width: none; }
+  .eng-cabinet-tools[data-assembly] { justify-content: flex-start; }
 }
 
 @container engineering-cabinet (width < 390px) {

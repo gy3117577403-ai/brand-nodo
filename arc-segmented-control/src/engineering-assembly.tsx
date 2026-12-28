@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { CabinetMaterialSummary } from "./cabinet-material-list";
 import { difference, type CabinetEditor } from "./assembly-choices";
 import { localRoof } from "./assembly-layout";
 import {activeHoles} from "./hole-policy";
@@ -13,6 +15,8 @@ import type { Sheet } from "./bom-data";
 import type { MeshData, TrialItem } from "./fitting-layout";
 
 type Props={
+  materialHost?: HTMLDivElement | null;
+  originalActive?: boolean;
   stock?:CabinetDraft["sheetStock"];
   live:ReturnType<typeof usePlateLocks>;retryLive:()=>void;
   onApply:CabinetEditor["apply"];replace:CabinetEditor["replace"];startEdit?:()=>void;undo?:()=>void;
@@ -58,7 +62,7 @@ export function usePlateLocks(project:string,draft?:CabinetDraft,attempt=0,check
   return result?.key===key?result:undefined;
 }
 
-export function EngineeringAssembly({stock,locateRequest,onSnapshot,live,retryLive,project,onApply,replace,startEdit,undo,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
+export function EngineeringAssembly({materialHost,originalActive,stock,locateRequest,onSnapshot,live,retryLive,project,onApply,replace,startEdit,undo,readOnly,reviewOpen,onReviewClose,onLock,onHinge,onFixing,revision,frozen,savedHoles,draft,items,cabinet,fallback,selectedId,onPick,onAdjust}:Props){
   const [result,update]=useState<{key:string;project:string;sheet?:Sheet;error?:string}>();
   const [attempt,retry]=useState(0);
   // Keep the last matching scene while server-side hole and keeper checks settle.
@@ -113,16 +117,20 @@ export function EngineeringAssembly({stock,locateRequest,onSnapshot,live,retryLi
       notify(details.length?details:["件数不变，已重算位置和尺寸"]);
     }else notify(undefined);
   },[sheet,project,!!draft]);
+  const pendingList = materialHost && !sheet && createPortal(
+    <CabinetMaterialSummary message={current?.error || "正在读取装配清单…"} />, materialHost);
   if (!sheet && current?.error) return <>
+    {pendingList}
     <div className="bom-line mat-warning" role="alert">自动装配待核对 · {current.error}
       {undo&&<button type="button" onClick={undo}>撤销上一步</button>}
       <button type="button" onClick={()=>{update(undefined);if(draft)retryLive();else retry(n=>n+1);}}>重试</button></div>
     {fallback}
   </>;
-  if(!preview) return <div className="eng-plate-empty" role="status">正在匹配柜型与装配件…</div>;
+  if(!preview) return <>{pendingList}<div className="eng-plate-empty" role="status">正在匹配柜型与装配件…</div></>;
   const spec=getSpec({model:preview.spec.model,dimensions:preview.spec,doorHinge:preview.spec.hinge});
   const editable=draft&&!readOnly;
   return <AssemblyScene key={project} sheet={preview} refreshing={!sheet} items={items} records={records} projectCatalog={catalog} status={status}
+    materialHost={materialHost} originalActive={originalActive}
     engineering={{stock,project,draft:editable?draft:undefined,apply:onApply,replace,startEdit,undo,refreshMounts:editable?retryLive:undefined,
       revision:draft?undefined:revision,frozen:!!frozen&&!draft,notice,dismiss:()=>notify(undefined)}}
     reviewOpen={reviewOpen} onReviewClose={onReviewClose}

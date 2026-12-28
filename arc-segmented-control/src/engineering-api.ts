@@ -590,7 +590,7 @@ export function sendEngineeringReview(quoteId: string, line: SelectionLine, file
 }
 
 export function actOnEngineering(task: EngineeringTask, action: "claim" | "return" | "complete", note = "", reason?: ReturnKind, point?: Point) {
-  return request<EngineeringTask>("/" + task.id + "/" + action, { version: task.version, note, reason, point });
+  return request<EngineeringTask & { modelNotice?: string }>("/" + task.id + "/" + action, { version: task.version, note, reason, point });
 }
 
 export function resubmitEngineering(task: EngineeringSummary, note: string, files: File[]) {

@@ -110,11 +110,15 @@
   right:8px; top:50%; bottom:auto; transform:translateY(-50%); padding:8px; border-radius:9px; z-index:3;
 }
 @container engineering-cabinet (width >= 720px) {
-  .engineering-model-layout.eng-cabinet-columns:has(> [data-structure]) { grid-template-columns:clamp(264px,20cqi,292px) minmax(0,1fr); gap:8px; }
+  .engineering-model-layout.eng-cabinet-columns:has(> [data-structure]) {
+    grid-template-columns:var(--cabinet-side-width,clamp(264px,20cqi,292px)) minmax(0,1fr); gap:8px;
+  }
+  .eng-cabinet-columns[data-materials] { --cabinet-side-width:clamp(264px,25cqi,332px); }
   .eng-cabinet-side[data-structure] { display:flex; flex-direction:column; gap:8px; }
   .engineering-model-layout.eng-cabinet-columns[data-config-folded] { grid-template-columns:minmax(0,1fr); }
   .eng-cabinet-columns[data-config-folded] > .eng-cabinet-side { display:none; }
   .eng-cabinet-side[data-structure] > * { flex:none; }
+  .eng-cabinet-side[data-structure] > .eng-material-host { flex:1 0 174px; }
   .eng-cabinet-side[data-structure] > .ae-options { flex:1 0 174px; display:flex; flex-direction:column; min-height:0; }
   .ae-options-scroll { flex:1; overflow:auto; overscroll-behavior:contain; }
 }

@@ -13,7 +13,7 @@ export type CabinetView = keyof typeof views;
 export type GeneratedView = "holes" | "drawings";
 
 export function CabinetViews({ active, pending, onSelect }: {
-  active: CabinetView;
+  active?: CabinetView;
   pending?: GeneratedView;
   onSelect: (view: CabinetView) => void;
 }) {

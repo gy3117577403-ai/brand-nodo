@@ -4103,6 +4103,13 @@ class Handler(BaseHTTPRequestHandler):
                         label = {"claim": "技术接单", "return": "技术退回", "complete": "完成核对"}[action]
                         accounts.audit(db, self.owner, label, task["id"])
                 db.commit()
+                if action == "claim" and engineering_projects.supported(updated_task):
+                    notice = engineering_changes.initialize_claimed(
+                        db, updated_task, getattr(self.server, "cad_exchange", None),
+                        team=team, cad_root=getattr(self.server, "cad_drawing_root", None),
+                    )
+                    if notice:
+                        result["modelNotice"] = notice
             if self.principal and role == "sales":
                 sales_response(result)
             return self.reply(200, encoded(result).encode())

@@ -55,6 +55,8 @@ export type SceneProps = {
     pins?:{target:{readonly current:HTMLDivElement|null};points:{x:number;y:number;z?:number}[];margin?:number}};
   spotlight?:Spotlight;
   inspection?:Inspection;
+  /** Reuse the active list so a pick can't open an option editor in review. */
+  materialTargets?:ReadonlySet<string>;
   hiddenTrial?:string[];
   spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
   select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
@@ -1208,9 +1210,13 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     if(surface==="back"&&props.cabinet&&Math.abs(Math.cos(az))<.08)surface=undefined;
     let hit: string | undefined, hand: Hand | undefined;
     while (node) {
+      const target=node.userData.assembly;
+      if(!hit&&target&&props.materialTargets?.has(structureGroup(target)))
+        hit=target;
       if(props.assemblySource&&props.spec.structure?.panels&&(node.userData.assembly?.startsWith(braceId+"#")||node.userData.assembly?.startsWith(stripId+"#")))
         hit=node.userData.assembly;
-      if (node.userData.item&&!(props.inspection&&hit?.startsWith("guide/"))) hit = node.userData.item;
+      const nested=hit&&props.materialTargets?.has(structureGroup(hit));
+      if (node.userData.item&&!nested&&!(props.inspection&&hit?.startsWith("guide/"))) hit = node.userData.item;
       if (node.userData.control) {
         device=node.userData.control;
         surface=controlId(device!);
@@ -1322,7 +1328,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if(d.parentHit)props.parentPick?.pick(d.parentHit.id,d.parentHit.at);
       else if(d.windowSide)props.windowPick?.pick(d.windowSide);
       else if(d.board)props.boardView?.pick(d.board);
-      else if(d.hit?.startsWith(braceId+"#")||d.hit?.startsWith(stripId+"#"))props.select(d.hit);
+      else if(d.hit&&(isStructure(d.hit)||!d.item&&props.materialTargets?.has(d.hit)&&
+        !d.hit.startsWith("panel/v")&&!d.hit.startsWith("foam")))props.select(d.hit);
       else if(props.inspection&&!props.inspection.ruler&&!d.hit&&!d.surface&&!d.hand)props.select("");
     }
     delete canvas.dataset.tool;

@@ -13,9 +13,9 @@ const minPanelHeight=128;
 
 // Measure the natural field height, not the scroll viewport. A short selection
 // can give space back to the list without a cycle of resize notifications.
-export function InspectorSplit({list,name,views,fields,actions,minimized,toggle,clear}:{
+export function InspectorSplit({list,name,views,fields,actions,minimized,toggle,clear,detailsOnly}:{
   list:ReactNode;name?:string;views:ReactNode;fields:ReactNode;actions:ReactNode;
-  minimized:boolean;toggle:()=>void;clear:()=>void;
+  minimized:boolean;toggle:()=>void;clear:()=>void;detailsOnly?:boolean;
 }){
   const root=useRef<HTMLDivElement>(null), panel=useRef<HTMLElement>(null);
   const [manual,setManual]=useState<number>();
@@ -26,7 +26,7 @@ export function InspectorSplit({list,name,views,fields,actions,minimized,toggle,
   const [moving,move]=useState(false);
   useLayoutEffect(()=>{
     drag.current=null;move(false);
-    if(!open)return;
+    if(!open||detailsOnly)return;
     const parent=root.current!,box=panel.current!;
     const items=box.querySelectorAll<HTMLElement>(".asm-title,.asm-fields,.asm-actions");
     const update=()=>{
@@ -39,16 +39,16 @@ export function InspectorSplit({list,name,views,fields,actions,minimized,toggle,
     observer.observe(parent);
     items.forEach(el=>observer.observe(el));
     return ()=>observer.disconnect();
-  },[name,open,!!actions]);
+  },[name,open,!!actions,detailsOnly]);
   const maxShare=height>0?Math.max(minShare,Math.min(86,Math.floor(100-minPanelHeight*100/height))):72;
   const clampShare=(n:number)=>Math.max(minShare,Math.min(maxShare,Math.round(n)));
   const share=clampShare(manual??(height>0?Math.floor(100-natural*100/height):minShare));
   const size=open?Math.floor(height*(100-share)/100):name?40:0;
   return <div ref={root} className="asm-split" data-moving={moving||undefined}
-    style={{gridTemplateRows:"minmax(0,1fr) "+(open?11:0)+"px "+size+"px"}}>
-    <section id={top} className="asm-catalog" aria-label="装配清单"
+    style={{gridTemplateRows:detailsOnly&&open?"fit-content(45%) 0px minmax(0,1fr)":"minmax(0,1fr) "+(open?11:0)+"px "+size+"px"}}>
+    <section id={top} className="asm-catalog" aria-label={detailsOnly?"装配详情":"装配清单"}
       onClick={e=>{if(e.target===e.currentTarget)clear();}}>{list}</section>
-    <div className="asm-divider" role="separator" aria-orientation="horizontal" aria-label="调整清单和属性高度"
+    {!detailsOnly&&<div className="asm-divider" role="separator" aria-orientation="horizontal" aria-label="调整清单和属性高度"
       aria-controls={top+" "+bottom} aria-valuemin={minShare} aria-valuemax={maxShare} aria-valuenow={share}
       aria-valuetext={"清单 "+share+"%，属性 "+(100-share)+"%"} hidden={!open} tabIndex={open?0:-1}
       title="上下拖动调整高度，双击自动适应内容"
@@ -69,7 +69,7 @@ export function InspectorSplit({list,name,views,fields,actions,minimized,toggle,
         const by=e.shiftKey?10:2;
         const next=({ArrowUp:share-by,ArrowDown:share+by,Home:minShare,End:maxShare} as Record<string,number>)[e.key];
         if(next!==undefined){e.preventDefault();setManual(clampShare(next));}
-      }}/>
+      }}/>}
     <section ref={panel} className="asm-properties" aria-label="装配属性" aria-hidden={!name} inert={!name}
       data-minimized={minimized||undefined}>
       {name&&<>
