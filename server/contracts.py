@@ -169,13 +169,54 @@ def preorder_fingerprint(document):
                                    document.get("preorder", {}).get("requiredCents")]).encode()).hexdigest()
 
 
-def preorder_view(db, company, actor, row, document, order_ids):
+def readable_signature_pdf(raw):
+    # Do not let a viewer's recovery of a truncated file qualify it for ordering.
+    if not raw or len(raw) > MAX_TEMPLATE_BYTES or not raw.startswith(b"%PDF-") or not raw.rstrip().endswith(b"%%EOF"):
+        return False
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        raise Problem(503, "签章 PDF 校验服务暂不可用，请联系管理员。")
+    try:
+        with PdfReader(io.BytesIO(raw), strict=True) as reader:
+            if reader.is_encrypted or not reader.pages:
+                return False
+            for page in reader.pages:
+                if page.mediabox.width <= 0 or page.mediabox.height <= 0:
+                    return False
+                # Resolve the content stream too, not just the page tree.
+                page.get_contents()
+        return True
+    except Exception:
+        # Malformed objects and streams can also raise built-in exceptions.
+        return False
+
+
+def converted_to_order(document):
+    # Existing orders grouped into a contract follow their own approval workflow.
+    return bool(document.get("sourceOrderId") and not document.get("orderGroups") and preorder_contract(document))
+
+
+def current_signature(db, company, document, signature, *, verify=False):
+    if not signature or signature.get("fingerprint") != preorder_fingerprint(document):
+        return False
+    # Files are inserted with fresh IDs and never overwritten. Avoid loading every
+    # validated BLOB on the list page. Check actual content before workflow writes.
+    checked_size = None if verify else signature.get("validatedBytes")
+    row = db.execute("""SELECT length(content), CASE WHEN length(content) IS NOT ? THEN content END
+                        FROM contract_signature_files WHERE company=? AND contract_id=? AND id=?""",
+                     (checked_size, company, document["id"], signature.get("id"))).fetchone()
+    return bool(row and row[0] and (row[0] == checked_size or readable_signature_pdf(row[1])))
+
+
+def preorder_view(db, company, actor, row, document, order_ids, *, verify=False):
     from order_work import today
     if not preorder_contract(document):
         return None
     saved = document.get("preorder", {})
     state = approval_state(document)
-    active = not (document.get("completedAt") or order_ids or state == "cancelled" or document.get("cancelled"))
+    open_contract = not (document.get("completedAt") or state == "cancelled" or document.get("cancelled"))
+    active = open_contract and not order_ids
     manages = active and actor and (actor.id == row["owner"])
     signature = saved.get("signature")
     credit = saved.get("credit")
@@ -183,9 +224,8 @@ def preorder_view(db, company, actor, row, document, order_ids):
     fingerprint = preorder_fingerprint(document)
     version_credit = credit and credit.get("fingerprint") == fingerprint
     credited = bool(version_credit and credit["state"] == "approved" and credit["validUntil"] >= today())
-    signed = bool(signature and signature.get("fingerprint") == fingerprint and db.execute(
-        "SELECT 1 FROM contract_signature_files WHERE company=? AND contract_id=? AND id=? AND length(content)>0",
-        (company, document["id"], signature.get("id"))).fetchone())
+    signed = current_signature(db, company, document, signature, verify=verify)
+    needs_resign = bool(open_contract and order_ids and converted_to_order(document) and not signed)
     authorized = bool(state == "approved" and signed and signature.get("checkedAt"))
     received = sum(item["confirmedCents"] for item in payments if item["state"] == "confirmed")
     required = saved.get("requiredCents")
@@ -244,7 +284,10 @@ def preorder_view(db, company, actor, row, document, order_ids):
         "receivedCents": received, "requiredCents": required, "contractCents": contract_amount(document),
         "signature": signature, "credit": credit, "creditCurrent": bool(version_credit),
         "creditUsable": credited, "payments": payments, "hold": holding,
-        "canManage": bool(manages), "canCheckSignature": bool(active and state == "approved" and signed
+        "needsResign": needs_resign,
+        "canAttachSignature": bool(manages or (needs_resign and actor and actor.id == row["owner"])),
+        "canManage": bool(manages), "canCheckSignature": bool(open_contract and (active or converted_to_order(document))
+            and state == "approved" and signed
             and not signature.get("checkedAt")
             and contract_reviewer(actor, row["owner"], row["team"])),
         "canConfirmPayments": bool(active and actor and actor.id == row["owner"]),
@@ -608,9 +651,12 @@ def change_preorder(db, company, actor, data):
     ids = contract_order_ids(db, company, contract_id, document)
     if action == "generateOrder" and manager and ids:
         return {"id": contract_id, "orderId": ids[0], "reused": True}
-    view = preorder_view(db, company, actor, row, {**document, "id": contract_id}, ids)
-    need(view and view["active"], "当前合同无法办理下单条件。", 409)
+    view = preorder_view(db, company, actor, row, {**document, "id": contract_id}, ids,
+                         verify=action in ("generateOrder", "checkSignature"))
+    need(view and (view["active"] or action in ("attachSignature", "checkSignature")),
+         "当前合同无法办理下单条件。", 409)
     permission = {
+        "attachSignature": view["canAttachSignature"],
         "checkSignature": view["canCheckSignature"], "recordPayment": view["canConfirmPayments"],
         "setPrepayment": view["canConfirmPayments"], "confirmPayment": view["canConfirmPayments"],
         "returnPayment": view["canConfirmPayments"], "approveCredit": view["canReviewCredit"],
@@ -644,10 +690,11 @@ def change_preorder(db, company, actor, data):
         need(isinstance(data.get("file"), dict), "请选择双方签章的 PDF。")
         name, mime, raw = customer_template_upload(data["file"])
         need(mime == "application/pdf", "签章件请上传 PDF。")
+        need(readable_signature_pdf(raw), "签章 PDF 已损坏、加密或没有可读取的页面，请检查后重新上传。")
         file_id = str(uuid.uuid4())
         db.execute("INSERT INTO contract_signature_files VALUES(?,?,?,?,?)", (company, contract_id, file_id, name, raw))
         saved["signature"] = {"id": file_id, "name": name, "signedOn": signed, "by": actor.name, "at": at,
-                              "fingerprint": preorder_fingerprint(document)}
+                              "fingerprint": preorder_fingerprint(document), "validatedBytes": len(raw)}
         document["signedOn"] = ""
     elif action == "checkSignature":
         saved["signature"].update(checkedBy=actor.name, checkedAt=at)
@@ -934,6 +981,10 @@ def review_document(db, company, actor, data):
         need(action in ("approve", "return"), "请选择合同审核操作。")
         need(contract_reviewer(actor, row["owner"], row["team"]), "仅有权限的主管可审核合同。", 403)
         need(state == "pending", "合同已处理，请刷新审核状态。", 409)
+        if action == "approve" and converted_to_order(document):
+            signature = document.get("preorder", {}).get("signature")
+            need(current_signature(db, company, {**document, "id": contract_id}, signature, verify=True),
+                 "合同已转单，请先由合同负责人补传当前版本的双方签章 PDF。", 409)
         new_state, label = ("approved", "已审核") if action == "approve" else ("returned", "退回修改")
         if action == "approve" and not (document.get("orderGroups") or document.get("sourceQuote", {}).get("versionId")):
             order = related_order(db, company, document)

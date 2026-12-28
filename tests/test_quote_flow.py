@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
 from quote_flow_fixture import manifest, quotation, wb
+from selection_fixture import drawing
 
 flow = wb.quote_flow
 
@@ -511,7 +512,7 @@ class QuoteFlowTest(unittest.TestCase):
             generate = dict(id=cid, action="generateOrder", revision=1, due="2099-01-01")
             self.assert_problem(409, change, *args, generate)
             change(*args, dict(id=cid, action="attachSignature", revision=1, signedOn="2025-04-18",
-                               file={"name": "双方签章.pdf", "content": "JVBERi0xLjQK"}))
+                               file={"name": "双方签章.pdf", "content": base64.b64encode(drawing()).decode()}))
             generate["revision"] = 2
             self.db.execute("UPDATE customers SET data=json_set(data,'$.pendingOwner',1) WHERE id=?", (customer["id"],))
             self.assert_problem(409, wb.customers.check_business, self.db, company, {"customerId": customer["id"]})
@@ -545,7 +546,7 @@ class QuoteFlowTest(unittest.TestCase):
             with patch.object(contracts, "contract_reviewer", return_value=True):
                 contracts.review_document(self.db, company, lead, {"id": contract, "action": "approve", "revision": 1})
                 contracts.change_preorder(self.db, company, owner, {"id": contract, "action": "attachSignature", "revision": 0,
-                    "signedOn": "2025-04-18", "file": {"name": "双方签章.pdf", "content": "JVBERi0xLjQK"}})
+                    "signedOn": "2025-04-18", "file": {"name": "双方签章.pdf", "content": base64.b64encode(drawing()).decode()}})
                 contracts.change_preorder(self.db, company, lead, {"id": contract, "action": "checkSignature", "revision": 1})
             self.assert_problem(409, contracts.change_preorder, self.db, company, owner,
                                 {"id": contract, "action": "generateOrder", "revision": 2, "due": "2099-01-01"})

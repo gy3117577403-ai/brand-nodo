@@ -4103,7 +4103,8 @@
         ${signature?.signedOn ? `<div><dt>签订日期</dt><dd>${textValue(signature.signedOn)}</dd></div>` : ""}
         ${signature?.checkedBy && work.authorized ? `<div><dt>核验人</dt><dd>${textValue(signature.checkedBy)}</dd></div>` : ""}
       </dl>
-      <div class="contract-release-actions contract-check-footer">${work.canManage ? contractPreorderButton("attachSignature", {
+      ${work.needsResign ? "<p>合同已转单，请由合同负责人补传当前版本的双方签章 PDF 后再审核。</p>" : ""}
+      <div class="contract-release-actions contract-check-footer">${work.canAttachSignature ? contractPreorderButton("attachSignature", {
         label: signature ? "更新签章件" : "提交签章", primary: !work.canCheckSignature,
       }) : ""}${work.canCheckSignature ? contractPreorderButton("checkSignature", { primary: true }) : ""}</div>`;
     }
@@ -4194,6 +4195,9 @@
       const history = byId("contract-record-review");
       for (const button of byId("contract-review-actions").querySelectorAll("[data-contract-review-action]")) {
         button.hidden = !record?.canReview;
+        const needsResign = button.dataset.contractReviewAction === "approve" && record?.preorderView?.needsResign;
+        button.disabled = Boolean(needsResign);
+        button.title = needsResign ? "请先由合同负责人补传当前版本的双方签章 PDF" : "";
         button.onclick = record?.canReview ? () => openContractReview(record, button.dataset.contractReviewAction) : null;
       }
       history.hidden = !record || record.canReview || (record.canSubmit && record.review?.state !== "returned"
@@ -4225,7 +4229,7 @@
       const work = record?.preorderView;
       const contractId = work ? record.id : "";
       const checks = [
-        { key: "signature", status: work?.authorized ? "已核验" : work?.signatureCurrent ? "已提交" : work?.signature ? "待更新" : "待提交", markup: contractSignatureMarkup },
+        { key: "signature", status: work?.needsResign ? "待补签" : work?.authorized ? "已核验" : work?.signatureCurrent ? "已提交" : work?.signature ? "待更新" : "待提交", markup: contractSignatureMarkup },
         { key: "funding", status: work?.fundingStatus, markup: contractFundingMarkup },
       ];
       for (const { key, status, markup } of checks) {
@@ -8132,7 +8136,7 @@
           }
           if (uploading) {
             const work = contractDocuments?.find(item => item.id === result.id)?.preorderView;
-            if (!work?.signature || work.revision <= Number(form.dataset.revision)
+            if (!work?.signatureCurrent || !work.signature || work.revision <= Number(form.dataset.revision)
                 || work.signature.name !== fields.file.name.trim() || work.signature.signedOn !== fields.signedOn) {
               showSalesError("签章件已提交，未能读取最新状态。请刷新合同后核对。");
               return;

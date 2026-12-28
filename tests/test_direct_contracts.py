@@ -10,6 +10,7 @@ from zipfile import ZipFile
 from unittest.mock import patch
 
 import test_office_access as office
+from selection_fixture import drawing
 
 
 class DirectContracts(unittest.TestCase):
@@ -86,7 +87,7 @@ class DirectContracts(unittest.TestCase):
         for action in ("setPrepayment", "recordPayment"):
             error = self.preorder(seller, contract, action, 0, 422, amountCents=100000)
             self.assertIn("360.00", error["error"])
-        signed = b"%PDF-1.4\nsigned\n%%EOF"
+        signed = drawing()
         self.preorder(seller, contract, "attachSignature", 0, signedOn="2025-04-18",
                       file={"name": "签章.pdf", "content": base64.b64encode(signed).decode()})
         loaded = self.visible(seller)[contract]
@@ -189,13 +190,13 @@ class DirectContracts(unittest.TestCase):
         self.assertEqual(dispatch(seller, 5)[0], 200)
         self.assertEqual(dispatch(seller, 5)[0], 200)
         self.assertEqual(self.visible(seller)[contract]["dispatch"]["recipient"], "客户项目经理")
-        signature = {"name": "双方签章.pdf", "content": base64.b64encode(b"%PDF-1.4\n").decode()}
+        signature = {"name": "双方签章.pdf", "content": base64.b64encode(drawing()).decode()}
         self.preorder(seller, contract, "attachSignature", 0, signedOn="2025-04-18", file=signature)
         self.preorder(seller, contract, "checkSignature", 1, 403)
         self.preorder(lead, contract, "checkSignature", 1)
         self.assertEqual(self.visible(seller)[contract]["signedOn"], "2025-04-18")
         self.assertEqual(outside.request("/api/contracts/signature-file?id=" + contract)[0], 404)
-        self.assertEqual(seller.request("/api/contracts/signature-file?id=" + contract)[2], b"%PDF-1.4\n")
+        self.assertEqual(seller.request("/api/contracts/signature-file?id=" + contract)[2], drawing())
         with closing(office.wb.connect(self.path)) as db, db:
             self.assertEqual(db.execute("SELECT count(*) FROM office_audit WHERE action='登记合同发送' AND subject=?", (contract,)).fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT count(*) FROM office_audit WHERE action='核验合同签章件' AND subject=?", (contract,)).fetchone()[0], 1)
@@ -273,12 +274,85 @@ class ContractOrderLifecycle(unittest.TestCase):
         self.assertTrue(view["funded"])
         self.assertFalse(view["canGenerate"])
 
+    def test_bad_pdf_cannot_replace_a_signature_or_release_legacy_order(self):
+        owner = self.login("sales-a")
+        contract = self.create(owner, dict(customer="签章校验", amountCents=20000, orderDue="2099-01-01",
+            lines=[dict(name="柜体", unit="台", quantity=1, unitPriceCents=20000)]))["contract"]["id"]
+
+        def upload(raw, expected):
+            self.preorder(owner, contract, "attachSignature", 1, expected, signedOn="2025-04-18",
+                          file={"name": "签章.pdf", "content": base64.b64encode(raw).decode()})
+
+        self.preorder(owner, contract, "recordPayment", 0, amountCents=20000,
+                      receivedOn="2025-04-18", reference="PDF-01")
+        for bad in (drawing()[:9], b"%PDF-1.4\
+%%EOF", drawing()[:-100] + b"%%EOF"):
+            upload(bad, 422)
+        self.preorder(owner, contract, "generateOrder", 1, 409)
+        upload(drawing(), 200)
+        self.preorder(owner, contract, "attachSignature", 2, 422, signedOn="2025-04-18",
+                      file={"name": "坏文件.pdf", "content": "JVBERi0xLjQK"})
+        self.assertEqual(owner.request("/api/contracts/signature-file?id=" + contract)[2], drawing())
+        with closing(office.wb.connect(self.path)) as db, db:
+            db.execute("UPDATE contract_signature_files SET content=? WHERE contract_id=?", (drawing()[:9], contract))
+            db.execute("""UPDATE contract_documents SET snapshot=json_remove(snapshot,
+                          '$.preorder.signature.validatedBytes') WHERE id=?""", (contract,))
+        self.assertFalse(self.visible(owner)[contract]["preorderView"]["signatureCurrent"])
+        self.preorder(owner, contract, "generateOrder", 2, 409)
+
+    def test_owner_can_resign_returned_order_without_reopening_payments(self):
+        owner = self.login("sales-a")
+        with closing(office.wb.connect(self.path)) as db, db:
+            db.execute("INSERT OR IGNORE INTO office_quote_reviewers SELECT id FROM office_accounts WHERE username='sales-b'")
+        lead = self.login("sales-b")
+        contract = self.create(owner, dict(customer="已转单补签", amountCents=20000, orderDue="2099-01-01",
+            lines=[dict(name="柜体", unit="台", quantity=1, unitPriceCents=20000)]))["contract"]["id"]
+
+        def review(actor, action, revision, expected=200, **details):
+            code, _, body = actor.request("/api/contracts/review", route="sales-workspace",
+                data=dict(id=contract, action=action, revision=revision, **details))
+            self.assertEqual(code, expected, body.decode())
+
+        def sign(actor, revision, expected, pdf):
+            self.preorder(actor, contract, "attachSignature", revision, expected, signedOn="2025-04-18",
+                          file={"name": "双方签章.pdf", "content": base64.b64encode(pdf).decode()})
+
+        sign(owner, 0, 200, drawing())
+        self.preorder(owner, contract, "recordPayment", 1, amountCents=20000,
+                      receivedOn="2025-04-18", reference="RESIGN-01")
+        order = self.preorder(owner, contract, "generateOrder", 2)["orderId"]
+        review(lead, "return", 1, note="请修改条款")
+        review(owner, "editTerms", 2, terms="补充交付约定")
+        review(owner, "submit", 3)
+        view = self.visible(owner)[contract]["preorderView"]
+        self.assertTrue(view["needsResign"] and view["canAttachSignature"])
+        self.assertFalse(view["canConfirmPayments"] or view["canGenerate"])
+        review(lead, "approve", 4, 409)
+        sign(lead, 3, 403, drawing())
+        self.preorder(owner, contract, "recordPayment", 3, 409, amountCents=1,
+                      receivedOn="2025-04-18", reference="RESIGN-02")
+        sign(owner, 3, 422, drawing()[:9])
+        updated = drawing("C3")
+        sign(owner, 3, 200, updated)
+        self.assertEqual(owner.request("/api/contracts/signature-file?id=" + contract)[2], updated)
+        view = self.visible(owner)[contract]["preorderView"]
+        self.assertTrue(view["signatureCurrent"])
+        self.assertFalse(view["needsResign"] or view["canAttachSignature"])
+        self.assertEqual(view["receivedCents"], 20000)
+        review(lead, "approve", 4)
+        self.preorder(lead, contract, "checkSignature", 4)
+        self.assertEqual(self.preorder(owner, contract, "generateOrder", 2)["orderId"], order)
+        self.assertEqual(self.visible(owner)[contract]["orderIds"], [order])
+        with closing(office.wb.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM contract_signature_files WHERE contract_id=?",
+                                        (contract,)).fetchone()[0], 2)
+
     def test_missing_signature_file_blocks_paid_contract_order(self):
         seller = self.login("sales-a")
         contract = self.create(seller, dict(customer="签章测试", amountCents=20000, orderDue="2099-01-01",
             lines=[dict(name="柜体", unit="台", quantity=1, unitPriceCents=20000)]))["contract"]["id"]
         self.preorder(seller, contract, "attachSignature", 0, signedOn="2025-04-18",
-                      file={"name": "签章.pdf", "content": "JVBERi0xLjQK"})
+                      file={"name": "签章.pdf", "content": base64.b64encode(drawing()).decode()})
         self.preorder(seller, contract, "recordPayment", 1, amountCents=20000,
                       receivedOn="2025-04-18", reference="SIGNED-01")
         self.assertTrue(self.visible(seller)[contract]["preorderView"]["canGenerate"])
@@ -296,7 +370,7 @@ class ContractOrderLifecycle(unittest.TestCase):
         item = self.create(seller, dict(customer="原合同客户", amountCents=20000, orderDue="2099-01-01",
             lines=[dict(name="柜体", unit="台", quantity=1, unitPriceCents=20000)]))["contract"]
         contract = item["id"]
-        signature = dict(signedOn="2025-04-18", file={"name": "签章.pdf", "content": "JVBERi0xLjQK"})
+        signature = dict(signedOn="2025-04-18", file={"name": "签章.pdf", "content": base64.b64encode(drawing()).decode()})
         self.preorder(seller, contract, "attachSignature", 0, **signature)
         self.preorder(seller, contract, "setPrepayment", 1, amountCents=12000)
         self.preorder(seller, contract, "recordPayment", 2, amountCents=11999, receivedOn="2025-04-18", reference="R-1")
@@ -331,7 +405,7 @@ class ContractOrderLifecycle(unittest.TestCase):
             self.assertEqual(status, expected, body.decode())
             return json.loads(body)
         self.preorder(seller, contract, "generateOrder", 0, 409)
-        file = {"name": "双方签章.pdf", "content": base64.b64encode(b"%PDF-1.4\n").decode()}
+        file = {"name": "双方签章.pdf", "content": base64.b64encode(drawing()).decode()}
         self.preorder(seller, contract, "attachSignature", 0, signedOn="2025-04-18", file=file)
         self.preorder(seller, contract, "holdOrder", 1, note="等待客户通知", nextOn="2099-01-01")
         self.assertEqual(self.visible(seller)[contract]["preorderView"]["node"], "暂缓下单")
