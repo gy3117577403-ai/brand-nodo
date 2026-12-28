@@ -217,6 +217,12 @@ def _dependencies(db, company, qid, doc, catalog, only_key=None):
         model = sales_mount.model(fields)
         independent = sorted(loose[key])
         ids = {p["id"] for group in (fields.get("catalogParts") or {}).values() for p in group}
+        if fields.get("kind") == "accessory" and fields.get("accessorySource"):
+            # Only the linked material ID, its live category, rate and any bound
+            # manufacturing formula can affect an independent item's unit cost.
+            prices = {item: catalog.parts[item][1] for item in ids if item in catalog.parts}
+            result[key] = dict(structure="", sheets="", coating="", supplies=catalog.price_stamp(prices))
+            continue
         ids.update(p["id"] for p in (fields.get("salesAssembly") or {}).get("standard", ()))
         scope = (model, frozenset(ids.union(independent)))
         if scope not in scopes:

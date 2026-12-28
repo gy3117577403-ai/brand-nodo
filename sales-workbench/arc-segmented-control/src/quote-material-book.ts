@@ -48,7 +48,10 @@ export function revisedSelection(line: SelectionLine, fields: Specs) {
   return (line.status === "submitted" || Boolean(line.receipt)) && identity(line, fields) !== identity(line, line.fields);
 }
 
-type Estimate = MaterialEstimate & { coating?: CoatingBreakdown };
+type Estimate = MaterialEstimate & {
+  coating?: CoatingBreakdown;
+  currentKinds?: Record<string, "采购件" | "自制件">;
+};
 type Entry = Estimate & { signature: string };
 
 function partsOf(fields: Specs) {
@@ -60,6 +63,7 @@ function partsOf(fields: Specs) {
 // a previously displayed estimate is safe to count as the cost of these picks.
 function unverified(signature: string, fields: Specs, lookup: "checking" | "failed"): Entry {
   return { signature, subtotal: null, complete: false, trial: false, lookup,
+    purchases: undefined, standalone: fields.kind === "accessory",
     partIds: partsOf(fields).map(part => part.id) };
 }
 
@@ -68,13 +72,23 @@ function estimate(signature: string, fields: Specs, data: MaterialBreakdown): En
   const weighed = rows.filter(row => row.weight != null && Number.isFinite(row.weight));
   const parts = [...data.parts, ...(data.supplies?.rows ?? [])];
   const partCosts: Record<string, number> = {};
+  const currentKinds: NonNullable<Estimate["currentKinds"]> = {};
   for (const part of parts) {
     if (part.id && part.amount != null && Number.isFinite(part.amount)) {
       partCosts[part.id] = (partCosts[part.id] ?? 0) + part.amount;
     }
   }
+  for (const part of data.parts) if (part.id) currentKinds[part.id] = "自制件";
+  // The add-on list represents the selected installation only, not an automatic
+  // fitting which may share its catalogue ID. Never inherit an old all-in cost.
+  for (const part of data.purchases?.rows ?? []) {
+    if (!part.id) continue;
+    currentKinds[part.id] = "采购件";
+    if (part.amount == null) delete partCosts[part.id];
+    else partCosts[part.id] = part.amount;
+  }
   return {
-    partCosts,
+    partCosts, currentKinds, purchases: data.purchases, standalone: fields.kind === "accessory",
     weightKg: weighed.length ? weighed.reduce((kg, row) => kg + row.weight!, 0) : undefined,
     partialWeight: !!data.partsOnly || rows.length !== weighed.length,
     signature, subtotal: data.subtotal, complete: data.complete, trial: data.trial, partsOnly: data.partsOnly,
@@ -141,11 +155,8 @@ export function useMaterialBook(quote: string, saved: SelectionDoc | undefined,
       const { material, labor } = job(line.key);
       const current = target && (material?.data ? estimate(target.material, f, material.data)
         : unverified(target.material, f, material?.timing?.state === "failed" ? "failed" : "checking"));
-      // A linked purchase is eligible for lookup, but only a self-made item
-      // (including one awaiting its formula) replaces its purchase cost.
-      if (f.kind === "accessory" && !(current ? current.partIds.length : f.catalogParts?.accessory?.length)) continue;
       results[line.key] = current ?? {
-        subtotal: null, complete: false, trial: false,
+        subtotal: null, complete: false, trial: false, purchases: undefined, standalone: f.kind === "accessory",
         partIds: [...(f.catalogParts?.accessory ?? []),
           ...(f.salesAssembly?.standard ?? []).filter(row => row.kind === "accessory")].map(row => row.id),
       };
@@ -172,6 +183,7 @@ export function materialSummary(lines: SelectionLine[], view?: Record<string, Ma
   let amount = 0, count = 0, partial = false, trial = false;
   for (const {key, fields} of lines) {
     if (category && fields.kind !== "cabinet") continue;
+    if (view[key]?.standalone && view[key]?.purchases?.rows.length) continue;
     const item = category ? view[key]?.[category] : view[key];
     const units = Number(fields.quantity);
     if (!item) { partial = true; continue; }

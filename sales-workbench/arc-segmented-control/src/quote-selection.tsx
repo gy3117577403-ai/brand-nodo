@@ -1052,22 +1052,31 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     const quantity = Number(displayLines.find(row => row.id === key)?.quantity);
     const item = audit?.attachments.find(row => key + ":" + row.id === part.id);
     if (!(quantity > 0)) return part;
-    const estimate = materialView?.[key]?.partCosts?.[part.id.slice(key.length + 1)];
+    const live = !costResult && materialView?.[key];
+    const partKey = part.id.slice(key.length + 1);
+    const estimate = live ? live.partCosts?.[partKey] : undefined;
+    const liveType = live && live.currentKinds?.[partKey];
+    const type = liveType || part.type;
+    // A saved sale can outlive a purchase price or a move to in-house production.
+    // Only its selling terms are reusable on a live selection.
+    const useLiveCost = live && Boolean(liveType || live.lookup || live.partIds.includes(partKey));
+    const resolvedCost = estimate == null ? undefined : estimate / part.perUnit;
+    const resolvedTotal = estimate == null ? undefined : Math.round(estimate * 100) * quantity / 100;
     if (!item) {
       const catalog = partDirectory?.get(part.id.slice(key.length + 1));
       const current = catalog && !catalog.priceHidden && catalog.name === part.name &&
         (!part.specification || part.specification === catalog.specification) ? catalog : undefined;
       const factor = part.factor ?? (approved || review ? audit?.factor : rates.get(key)?.factor)
         ?? displayLines.find(row => row.id === key)?.discountFactor ?? 1;
-      const cost = estimate != null ? estimate / part.perUnit : part.cost ??
+      const cost = useLiveCost ? resolvedCost : part.cost ??
         (current?.kind === "auxiliary" && current.price ? Number(current.price) : undefined);
       // Display only. Never add a standard part to the quoted cabinet amount a second time.
       const face = current?.salesPrice && !current.facePriceIssue ? Number(current.salesPrice) : undefined;
       const price = part.price ?? (face != null && face > 0 && Number.isFinite(factor)
         ? discountedCents(Math.round(face * 100), factor) / 100 : undefined);
-      return { ...part, factor: Number.isFinite(factor) ? factor : undefined, cost, price,
+      return { ...part, type, factor: Number.isFinite(factor) ? factor : undefined, cost, price,
         referencePrice: part.price == null && price != null,
-        costTotal: estimate == null ? part.costTotal : estimate * quantity };
+        costTotal: useLiveCost ? resolvedTotal : part.costTotal };
     }
     const component = item as ProjectAudit["attachments"][number] & Partial<QuotePriceAudit["attachments"][number]>;
     const rate = rates.get(key);
@@ -1076,11 +1085,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     const price = factor === audit?.factor && base === component.amountCents && component.discountedCents != null
       ? component.discountedCents : base != null && factor != null && Number.isFinite(factor)
         ? discountedCents(base, factor) : undefined;
-    return {...part, included: part.included && price == null, factor: Number.isFinite(factor) ? factor : undefined,
-      cost: component.costCents != null ? component.costCents / 100 / part.perUnit
-        : estimate == null ? part.cost : estimate / part.perUnit,
-      costTotal: component.costCents != null ? component.costCents * quantity / 100
-        : estimate == null ? undefined : estimate * quantity,
+    return {...part, type, included: part.included && price == null, factor: Number.isFinite(factor) ? factor : undefined,
+      cost: useLiveCost ? resolvedCost : component.costCents != null ? component.costCents / 100 / part.perUnit : part.cost,
+      costTotal: useLiveCost ? resolvedTotal : component.costCents != null ? component.costCents * quantity / 100 : undefined,
       price: price == null ? part.price : price / 100 / part.perUnit,
       quoteTotal: price == null ? undefined : price * quantity / 100};
   });

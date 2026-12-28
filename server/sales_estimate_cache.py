@@ -11,7 +11,7 @@ import sales_measure_cache
 
 
 # Bump the relevant version when the corresponding calculation changes.
-VERSIONS = dict(blanks=1, plates=1, parts=1, coating=1, solids=1, labor=1)
+VERSIONS = dict(blanks=1, plates=1, parts=2, coating=1, solids=1, labor=1)
 LIMIT = 8192
 
 
@@ -98,11 +98,23 @@ class Store:
 
 
 class Book:
-    def __init__(self, store, company, qid, line, fields, deps, grade, *, method=None, discount=1, kits=None):
+    def __init__(self, store, company, qid, line, fields, deps, grade, *, method=None, discount=1, kits=None,
+                 source=None):
         self.store = store
         self.kits = kits
         self.mode = line.get("coatingSetting", {})
         self.fields = fields
+        self.data = {}
+        self.writes = {}
+        if fields.get("kind") == "accessory":
+            # Independent add-ons have their own order quantity. A reclassification to
+            # in-house production can introduce formulas that depend on the parent dimensions.
+            dims = [source.get(k) for k in ("model", "width", "height", "depth", "baseHeight")]
+            key = digest(["independent", VERSIONS["parts"], company, qid, line["key"], fields["accessorySource"],
+                          fields["catalogParts"], fields["unit"], dims, deps["supplies"]])
+            self.keys = {"parts": key}
+            self.stamps = {"material": key, "labor": ""}
+            return
         # When only the number of cabinets changed, validate the actual original binding,
         # never a freshly generated configuration under the original assembly's key.
         self.assembly_fields = (line["fields"] if fields.get("salesAssembly") else fields)
@@ -125,8 +137,6 @@ class Book:
             "labor": digest(["labor", solids, VERSIONS["labor"], self.grade, method, str(Decimal(str(discount)).normalize()),
                              fields.get("quantity")]),
         }
-        self.data = {}
-        self.writes = {}
         self.stamps = {
             "material": digest([self.keys[k] for k in ("parts", "plates", "coating")]),
             "labor": self.keys["labor"] if method else self.keys["solids"],
@@ -157,6 +167,8 @@ class Book:
         self.store.write(self.writes)
 
     def ready(self, kind):
+        if self.fields.get("kind") == "accessory":
+            return kind == "material" and "parts" in self.data
         if kind == "material":
             return all(name in self.data for name in ("parts", "plates", "coating", "blanks"))
         return ("solids" if self.stamps["labor"] == self.keys["solids"] else "labor") in self.data

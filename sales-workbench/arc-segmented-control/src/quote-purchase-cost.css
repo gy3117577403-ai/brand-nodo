@@ -1,0 +1,40 @@
+.purchase-details { min-width: 0; }
+.purchase-details .purchase-empty {
+  margin: 0;
+  color: var(--secondary);
+  font-size: var(--workspace-control-size);
+}
+.purchase-excluded, .purchase-made {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.purchase-excluded > summary, .purchase-made h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--text);
+  font-weight: 600;
+  font-size: var(--workspace-control-size);
+  list-style: none;
+  margin: 0;
+}
+.purchase-excluded > summary { cursor: pointer; }
+.purchase-excluded > summary::-webkit-details-marker { display: none; }
+.purchase-excluded > summary span, .purchase-made > div > span + span {
+  color: var(--secondary);
+  font-weight: 400;
+}
+.purchase-made > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.purchase-excluded > summary:focus-visible { outline: 2px solid var(--focus); border-radius: 6px; }
+.purchase-excluded > summary:hover, .purchase-excluded > summary svg { color: var(--green-ink); }
+.purchase-excluded > summary svg { margin-left: auto; transition: transform 160ms ease; }
+.purchase-excluded[open] > summary svg { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .purchase-excluded > summary svg { transition: none; }
+}

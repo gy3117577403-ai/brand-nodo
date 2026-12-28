@@ -99,16 +99,36 @@ def _result(plates, made, quantity, unit, grade, source, **context):
                 grade=grade if changeable else None, source=source, lossPercent=int((LOSS - 1) * 100), **context)
 
 
-def _standalone(db, company, fields, source):
-    # A migrated item keeps its original group in the quote. Its live catalogue
-    # kind determines whether this line contributes a material cost.
-    need(len(quote_bom.selected(fields)) == 1, "独立附件需关联一个物料档案。")
+def standalone_quantity(fields):
+    selected = quote_bom.selected(fields)
+    need(len(selected) == 1 and selected[0].get("perUnit") == 1, "独立附件需关联一个物料档案。")
     qty = quote_bom.numeric(fields.get("quantity"))
     need(qty and 0 < qty <= 10000 and qty.is_integer(), "请核对独立附件数量。")
+    return int(qty)
+
+
+def _standalone_result(fields, components):
+    from sales_estimate_cache import for_quantity
+    qty = standalone_quantity(fields)
+    return _result([], components["made"], qty, fields["unit"], None, "独立附件",
+                   purchases=for_quantity(components["purchases"], qty))
+
+
+def _standalone(db, company, fields, source, book=None):
+    # A migrated item keeps its original group in the quote. The current
+    # catalogue decides which one of the two cost ledgers receives this item.
+    standalone_quantity(fields)
     need(source and sales_mount.model(source), "请先核对关联的 AE 柜体。", 409)
-    dimensions = {k: source.get(k) for k in ("width", "height", "depth", "baseHeight")}
-    made = parts.calculate(db, company, dict(fields, **dimensions))
-    return _result([], made, int(qty), fields["unit"], None, "独立附件")
+    components = book.data.get("parts") if book else None
+    if components is None:
+        selected = quote_bom.selected(fields)
+        catalog = sales_supplies.current_catalog(db, company, item=selected[0]["id"])
+        purchases = sales_supplies.purchases(fields, None, selected, catalog, 1, standalone=True)
+        dimensions = {k: source.get(k) for k in ("width", "height", "depth", "baseHeight")}
+        components = dict(made=parts.calculate(db, company, dict(fields, **dimensions)), purchases=purchases)
+        if book:
+            book.put("parts", components)
+    return _standalone_result(fields, components)
 
 
 @dataclass
@@ -181,21 +201,25 @@ def cabinet_context(db, company, qid, line, fields, *, include_mesh=False):
 
 def _components(db, company, cabinet):
     companions = ()
+    catalog = sales_supplies.current_catalog(db, company)
     if cabinet.sheet is None:
         auxiliary = dict(supplyIssue="缺少与当前选型一致的技术装配清单，请核对生效模型。")
     else:
         ledger = sales_supplies.calculate(db, company, cabinet.fields, cabinet.sheet, cabinet.picks,
-                                          cabinet.quantity, revision=cabinet.source.get("revision"))
+                                          cabinet.quantity, revision=cabinet.source.get("revision"), catalog=catalog)
         auxiliary = dict(supplies=ledger)
         companions = sales_supplies.companion_parts(ledger)
+    auxiliary["purchases"] = sales_supplies.purchases(
+        cabinet.fields, cabinet.sheet, cabinet.picks, catalog, cabinet.quantity, supplies=auxiliary.get("supplies"))
     return dict(made=parts.calculate(db, company, cabinet.fields, companions=companions), auxiliary=auxiliary)
 
 
 def _summary(components, qty, blanks=None, plates=None, grade=None, coating=None, setting=None):
     from sales_estimate_cache import for_quantity
-    auxiliary = components["auxiliary"]
-    if "supplies" in auxiliary:
-        auxiliary = dict(supplies=for_quantity(auxiliary["supplies"], qty))
+    auxiliary = dict(components["auxiliary"])
+    for category in ("supplies", "purchases"):
+        if category in auxiliary:
+            auxiliary[category] = for_quantity(auxiliary[category], qty)
     if blanks is None:
         return dict(_result([], components["made"], qty, "台", None, "自制件成本库"),
                     complete=False, partsOnly=True, **auxiliary)
@@ -205,6 +229,8 @@ def _summary(components, qty, blanks=None, plates=None, grade=None, coating=None
 
 
 def stored(book):
+    if book.fields.get("kind") == "accessory":
+        return _standalone_result(book.fields, book.data["parts"])
     _, qty = sales_assembly.dimensions(book.fields)
     data = book.data
     return _summary(data["parts"], qty, data["blanks"], data["plates"], book.grade,
@@ -214,7 +240,7 @@ def stored(book):
 def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, parts_only=False, book=None):
     need(grade is None or grade in GRADES, "请选择 SUS304 或 SUS316。")
     if fields["kind"] == "accessory":
-        return _standalone(db, company, fields, source)
+        return _standalone(db, company, fields, source, book)
     choice = grade or GRADES[0]
     _, qty = sales_assembly.dimensions(fields)
     assembly_fields = book.assembly_fields if book else fields

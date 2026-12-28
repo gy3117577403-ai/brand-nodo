@@ -1,4 +1,4 @@
-"""Per-cabinet auxiliary costs from the verified AE installation, never the sales delta."""
+"""Auxiliary and purchased material costs from the verified AE installation."""
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
@@ -245,7 +245,7 @@ def _price(pick, item, sheet, fields, library, bindings, today):
         if pick.get("issue"):
             raise parts.Incomplete(pick["issue"])
         if item:
-            if pick["key"].startswith("bom:") and (pick["unit"] != item.get("unit") or
+            if pick["key"].startswith(("bom:", "purchase:")) and (pick["unit"] != item.get("unit") or
                     pick.get("specification") != item.get("specification") and not pick.get("coverSizes")
                     and pick.get("assemblyRole") not in ("cover", "base")):
                 raise parts.Incomplete("当前价档与装配规格不符")
@@ -305,22 +305,82 @@ def companion_parts(ledger):
                 yield dict(id=row["id"], perUnit=amount)
 
 
-def calculate(db, company, fields, sheet, selected, quantity, *, revision=None):
+def current_catalog(db, company, *, item=None):
+    # Standalone lines only need their one stable catalogue ID. For a cabinet
+    # the assembly kits also need to be matched by code and specification.
+    sql = ("SELECT id,kind,metadata,price,basis,revision FROM price_catalog "
+           "WHERE company=? AND archived=0 AND kind IN ('auxiliary','accessory')")
+    rows = db.execute(sql + " AND id=?", (company, item)) if item else db.execute(sql, (company,))
+    return {key: dict(json.loads(meta), id=key, kind=kind, price=price, basis=basis, revision=version)
+            for key, kind, meta, price, basis, version in rows}
+
+
+def _ledger(rows, quantity, source):
+    amounts = [Decimal(str(row["amount"])) for row in rows if row["amount"] is not None]
+    complete = bool(amounts) and len(amounts) == len(rows)
+    return dict(rows=rows, quantity=quantity, subtotal=float(sum(amounts)) if amounts else None,
+                total=float(sum(amounts) * quantity) if complete else None,
+                complete=complete, trial=any(row["reference"] for row in rows), source=source)
+
+
+def calculate(db, company, fields, sheet, selected, quantity, *, revision=None, catalog=None):
     """Reprice only the installed, chargeable parts at this company's current cost rates."""
     today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
-    catalog = {key: dict(json.loads(meta), id=key, kind=kind, price=price, basis=basis, revision=version)
-               for key, kind, meta, price, basis, version in db.execute(
-                   "SELECT id,kind,metadata,price,basis,revision FROM price_catalog "
-                   "WHERE company=? AND archived=0 AND kind IN ('auxiliary','accessory')", (company,))}
+    if catalog is None:
+        catalog = current_catalog(db, company)
     try:
         library, bindings = faces.library(db, company)
     except (ValueError, TypeError, AttributeError):
         library, bindings = {}, {}
     rows = [_price(pick, item, sheet, fields, library, bindings, today)
             for pick, item in _picks(sheet, selected, catalog)]
-    amounts = [Decimal(str(row["amount"])) for row in rows if row["amount"] is not None]
-    complete = bool(amounts) and len(amounts) == len(rows)
-    subtotal = float(sum(amounts)) if amounts else None
     source = f"技术工作台 · 模型 V{revision:02}" if revision else "技术工作台 · 当前装配清单"
-    return dict(rows=rows, quantity=quantity, subtotal=subtotal, total=float(sum(amounts) * quantity) if complete else None,
-                complete=complete, trial=any(row["reference"] for row in rows), source=source)
+    return _ledger(rows, quantity, source)
+
+
+def _selected_installations(sheet, selected, standalone):
+    """The same item can be installed under two parents, or in an automatic kit and as an option."""
+    if standalone:
+        for pick in selected:
+            yield pick["id"], dict(pick, perUnit=1), pick
+        return
+    roots = {p["id"]: p for p in selected}
+    seen = set()
+    for part in sheet["rows"] if sheet else ():
+        path = part.get("path") or part["id"]
+        if path in seen or path.split("/", 1)[0] not in roots:
+            continue
+        seen.add(path)
+        if part.get("charged", True) and part.get("mode") != "children":
+            yield path, part, roots.get(path)
+    for key in roots.keys() - seen:
+        yield key, dict(roots[key], issue="缺少与选型一致的装配用量"), roots[key]
+
+
+def purchases(fields, sheet, selected, catalog, quantity, *, supplies=None, standalone=False):
+    """Only the explicit sales installations enter this ledger. Automatic kits stay in supplies."""
+    source = "独立附件" if standalone else (supplies or {}).get("source", "技术工作台 · 选配清单")
+    group = "独立附件" if standalone else "随柜选配"
+    today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+    excluded = [dict(row, group="辅材已计" if row["amount"] is not None else "辅材待补")
+                for row in (supplies or {}).get("rows", ())
+                if catalog.get(row.get("id"), {}).get("kind") == "auxiliary"]
+    former = {p["id"] for p in (fields.get("catalogParts") or {}).get("auxiliary", ())}
+    rows = []
+    for path, part, saved in _selected_installations(sheet, selected, standalone):
+        key = part["id"]
+        item = catalog.get(key)
+        if item and item["kind"] != "auxiliary":
+            continue
+        if not item and key not in former and part.get("kind") != "auxiliary":
+            continue
+        # A frozen sales revision is evidence of the selected specification, never a cost rate.
+        pick = {k: (item or {}).get(k, "") for k in ("name", "code", "unit", "measure", "specification")}
+        pick.update(part, key="purchase:" + path, source=source, group=group)
+        if not item:
+            pick["issue"] = "采购件档案不存在或已停用"
+        elif saved and any(k in saved and saved[k] != item.get(k) for k in
+                           ("code", "name", "unit", "measure", "specification", "version")):
+            pick["issue"] = "当前采购件与选用规格不符"
+        rows.append(_price(pick, item, sheet or {"spec": {}}, fields, {}, {}, today))
+    return dict(_ledger(rows, quantity, source), excluded=excluded)

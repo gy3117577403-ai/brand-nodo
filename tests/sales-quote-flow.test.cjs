@@ -5,6 +5,51 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { projectCost, quoteWeight, margin, projectCategories, productCostSections, quoteCostRows } = require("../arc-segmented-control/src/quote-project-cost.ts");
 
+test("采购件只汇总本次另计用量，空柜、已归辅材的标配和旧价均不叠加", () => {
+  const line = (id, quantity) => ({ id, quantity, unit: id === "loose" ? "件" : "台" });
+  const lines = [line("cab", 1), line("lamp", 2), line("loose", 3)];
+  const audit = {
+    cab: { attachments: [{ id: "lock", costCents: 2300 }] },
+    lamp: { attachments: [{ id: "light", costCents: 2500 }] },
+    loose: { standalone: true, costCents: 2500, attachments: [] },
+  };
+  const input = { partIds: [], weightKg: 91, subtotal: 100, trial: false, complete: true,
+    supplies: { subtotal: 76.60, complete: true, trial: true } };
+  const empty = { ...input, purchases: { subtotal: null, complete: false, trial: false,
+    rows: [], excluded: [{ id: "lock", amount: 23 }] } };
+  const lamp = { ...input, purchases: { subtotal: 8.5, complete: true, trial: true, rows: [{ amount: 8.5 }] } };
+  const loose = { standalone: true, partIds: [], subtotal: null, complete: false, trial: false,
+    purchases: { subtotal: 19.06, complete: true, trial: false, rows: [{ amount: 19.06 }] } };
+  const estimate = (item, extra = loose) => projectCost(lines, [], audit, {}, undefined, { cab: empty, lamp: item, loose: extra });
+  const start = estimate(lamp);
+  assert.equal(start.rows[0].amounts.get("附件成本"), undefined);
+  assert.deepEqual(start.rows.map(r => r.totals[4]), [undefined, 1700, 5718]);
+  assert.equal(start.totals[4], 7418);
+  assert.equal(start.totals[0], 30000);
+  assert.equal(start.totals[1], 22980);
+  assert.equal(start.purchaseTrial, true);
+  assert.equal(start.knownPurchases, undefined);
+  assert.equal(productCostSections(start.rows[1])[4].amountCents, 850);
+  assert.equal(quoteWeight(lines, { cab: empty, lamp, loose }), "273 kg");
+  const missing = { ...lamp, purchases: { ...lamp.purchases, complete: false, rows: [{ amount: 8.5 }, { amount: null }] } };
+  const partial = estimate(missing);
+  assert.equal(partial.knownPurchases, 7418);
+  assert.equal(partial.totals[4], undefined);
+  assert.equal(productCostSections(partial.rows[1])[4].partial, true);
+  assert.equal(estimate({ ...empty, partIds: ["light"] }).totals[4], 5718);
+  for (const item of [{ ...input, lookup: "failed" }, { ...input, purchases: undefined },
+    { ...empty, purchases: { ...empty.purchases, rows: [{ amount: null }] } }]) {
+    const pending = estimate(item);
+    assert.equal(pending.totals[4], undefined);
+    assert.equal(pending.knownPurchases, 5718);
+    assert.equal(pending.rows[1].amounts.get("附件成本"), undefined);
+  }
+  const none = estimate(empty, { ...empty, standalone: true });
+  assert.equal(none.totals[4], undefined);
+  assert.equal(none.knownAttachments, undefined);
+  assert.equal(projectCost(lines, [], audit, {}).rows[1].amounts.get("附件成本"), 2500);
+});
+
 test("自制件重量按行数量汇总，损耗只计一次，缺少记录时标明范围", () => {
   const lines = [{ id: "a", quantity: 2 }, { id: "b", quantity: 3 }];
   const a = { weightKg: 10.215 };

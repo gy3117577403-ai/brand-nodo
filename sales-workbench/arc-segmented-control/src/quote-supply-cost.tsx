@@ -22,7 +22,7 @@ export function supplyGroups(result?: SupplyBreakdown) {
   });
 }
 
-function SupplyItem({ row }: { row: SupplyCostRow }) {
+export function SupplyItem({ row, usageLabel = "每台用量" }: { row: SupplyCostRow; usageLabel?: string }) {
   const byLength = row.measure === "metre";
   const count = row.quantity == null ? "待核对" : row.quantity + " " + (byLength && /^(米|m)$/.test(row.unit) ? "件" : row.unit);
   const usage = byLength && row.metres != null ? row.metres + " 米" : count;
@@ -45,7 +45,7 @@ function SupplyItem({ row }: { row: SupplyCostRow }) {
       {row.code && <><dt>物料编码</dt><dd>{row.code}</dd></>}
       <dt>用量来源</dt><dd>{row.source}</dd>
       {row.companions && <><dt>随件配套</dt><dd>{row.companions}</dd></>}
-      {byLength && <><dt>每台用量</dt><dd>{count}</dd>
+      {byLength && <><dt>{usageLabel}</dt><dd>{count}</dd>
         {row.lengthMm != null && <><dt>单件长度</dt><dd>{row.lengthMm} mm</dd></>}
         {row.metres != null && <><dt>计价长度</dt><dd>{row.metres} 米</dd></>}</>}
       {row.included && <><dt>计价方式</dt><dd>随组件联动，不单计</dd></>}
@@ -64,9 +64,10 @@ type DetailProps = {
   groups: ReturnType<typeof supplyGroups>;
   group?: string;
   unit: string;
+  purchase?: boolean;
 };
 
-export function SupplyDetails({ result, groups, group, unit }: DetailProps) {
+export function SupplyDetails({ result, groups, group, unit, purchase }: DetailProps) {
   const visible = group ? groups.filter(item => item.name === group) : groups;
   if (!visible.length) return null;
   const selected = group ? visible[0] : undefined;
@@ -75,6 +76,7 @@ export function SupplyDetails({ result, groups, group, unit }: DetailProps) {
   const trial = selected ? selected.trial : result.trial;
   const missing = visible.reduce((sum, item) => sum + item.pending, 0);
   const partial = selected ? missing > 0 : !result.complete;
+  const usageLabel = "每" + unit + "用量";
   return <>
     <div className="mat-summary">
       <div aria-live="polite">
@@ -89,12 +91,12 @@ export function SupplyDetails({ result, groups, group, unit }: DetailProps) {
       {missing > 0 && <span className="supply-issue">待补 {missing} 项</span>}
     </div>
     <div className="mat-columns" aria-hidden>
-      <span>名称 / 规格</span><span>每台用量</span><span>单价</span><span>金额</span>
+      <span>名称 / 规格</span><span>{usageLabel}</span><span>单价</span><span>金额</span>
     </div>
     {visible.map(item => <section key={item.name} className="mat-group">
-      {!group && <h3><span>{item.name}</span><strong>{money(item.cost)}</strong></h3>}
-      {item.rows.map(row => <SupplyItem row={row} key={row.key} />)}
+      {!group && <h3><span>{item.name}</span>{(!purchase || visible.length > 1) && <strong>{money(item.cost)}</strong>}</h3>}
+      {item.rows.map(row => <SupplyItem row={row} key={row.key} usageLabel={usageLabel} />)}
     </section>)}
-    {result.source && <div className="mat-basis">{result.source}</div>}
+    {!purchase && result.source && <div className="mat-basis">{result.source}</div>}
   </>;
 }

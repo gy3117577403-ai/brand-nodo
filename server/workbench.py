@@ -2240,6 +2240,15 @@ def cost_document(db, qid):
     return doc
 
 
+def accessory_cost_origin(lines, line, fields):
+    key = line["fields"].get("accessorySource")
+    cabinet = lines.get(key)
+    need(cabinet and sales_ae(cabinet["fields"]) and fields.get("accessorySource") == key and
+         fields.get("catalogParts") == line["fields"].get("catalogParts"),
+         "独立附件需从已适配的 AE 柜体选取。", 409)
+    return cabinet
+
+
 def cost_stamps(db, qid, data, *, cad_root):
     """One permitted quote, one catalogue snapshot. Never start CAD from a refresh check."""
     from sales_cost_dependencies import dependencies_with_broad
@@ -2261,17 +2270,40 @@ def cost_stamps(db, qid, data, *, cad_root):
             if sales_ae(edited):
                 sales_material.check_handoff(line, edited)
                 projected[line["key"]] = sales_estimate_cache.bound_fields(line, edited)
+            elif edited.get("kind") == "accessory" and edited.get("accessorySource"):
+                projected[line["key"]] = edited
         except Problem:
             continue
     resolved = dict(doc, lines=[dict(l, fields=projected[l["key"]]) if l["key"] in projected else l
                                 for l in doc["lines"]])
     dependencies_by_line, catalogue = dependencies_with_broad(db, COMPANY, qid, resolved)
     books, versions, wanted, labor_lines = {}, {}, set(), set()
+    lines = {l["key"]: l for l in doc["lines"]}
     for line in doc["lines"]:
         key = line["key"]
         if key in drafts and key not in projected:
             continue
         fields = projected.get(key, line["fields"])
+        if fields.get("kind") == "accessory" and fields.get("accessorySource"):
+            try:
+                cabinet = accessory_cost_origin(lines, line, fields)
+                origin = cabinet["key"]
+                if origin in drafts and origin not in projected:
+                    continue
+                source = projected.get(origin, cabinet["fields"])
+                sales_assembly.dimensions(source)
+                qty = sales_material.standalone_quantity(fields)
+            except Problem:
+                continue
+            book = sales_estimate_cache.Book(store, COMPANY, qid, line, fields, dependencies_by_line[key],
+                                            None, source=source)
+            stamp = sales_estimate_cache.digest([book.stamps, qty, line["revision"], cabinet["revision"]])
+            books[key] = book
+            versions[key] = dict(stamp=stamp, revision=line["revision"], keys=book.stamps,
+                                 originRevision=cabinet["revision"], laborVersion=0, coatingVersion=0)
+            if known.get(key) != stamp:
+                wanted.update(book.keys.values())
+            continue
         if not sales_ae(fields) or not fields.get("cabinetMaterial"):
             continue
         try:
@@ -2405,23 +2437,21 @@ def preview_material_cost(db, qid, lid, data, *, cad_root):
     doc, line, fields = cost_preview_target(db, qid, lid, data, "材料成本")
     source = None
     if fields["kind"] == "accessory":
-        key = line["fields"].get("accessorySource")
-        cabinet = next((item for item in doc["lines"] if item["key"] == key), None)
+        cabinet = accessory_cost_origin({item["key"]: item for item in doc["lines"]}, line, fields)
         link = data.get("origin")
-        need(cabinet and sales_ae(cabinet["fields"]) and fields.get("accessorySource") == key and
-             fields.get("catalogParts") == line["fields"].get("catalogParts"),
-             "独立附件需从已适配的 AE 柜体选取。", 409)
-        need(isinstance(link, dict) and link.get("key") == key and type(link.get("revision")) is int
+        need(isinstance(link, dict) and link.get("key") == cabinet["key"] and type(link.get("revision")) is int
              and link["revision"] == cabinet["revision"], "配套柜体已更新，请重新载入后核对。", 409)
         source = cabinet["fields"]
         if link.get("fields") is not None:
             need(cabinet["status"] != "submitted" and not cabinet.get("receipt"),
                  "已交接的柜体只能按原选型核对。", 409)
             source = selection_fields(db, qid, cabinet, link["fields"], bind=False)
+            sales_material.check_handoff(cabinet, source)
         sales_assembly.dimensions(source)
+        sales_material.standalone_quantity(fields)
     grade = data.get("grade")
-    book = (sales_estimate_cache.for_line(db, COMPANY, qid, doc, line, fields, cad_root, grade)
-            if sales_ae(fields) else None)
+    book = (sales_estimate_cache.for_line(db, COMPANY, qid, doc, line, fields, cad_root, grade, source=source)
+            if sales_ae(fields) or source is not None else None)
     result = sales_material.preview(db, COMPANY, qid, line, fields, grade, cad_root, source=source,
                                     parts_only=data.get("partsOnly") is True, book=book)
     if book:

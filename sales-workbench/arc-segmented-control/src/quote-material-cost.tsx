@@ -98,7 +98,7 @@ function prompt(fields: Specs) {
 
 export function useMaterialPreview(
   { line, fields, draft, book }: MaterialProps,
-  mode?: "materials" | "supplies" | "coating",
+  mode?: "materials" | "supplies" | "coating" | "purchases",
 ) {
   const message = draft && revisedSelection(line, fields) ? "交接后的选型有改动，请先保存并核对技术版本。"
     : prompt(fields) || (!book.eligible(line.key) ? "请先完成选型。" : "");
@@ -106,8 +106,10 @@ export function useMaterialPreview(
   const grade = book.grades.get(line.key) ?? "SUS304";
   const issue = timing?.state === "failed" ? timing.issue : !data ? undefined
     : mode === "supplies" && !data.supplies ? data.supplyIssue || "未取得装配清单，请重试。"
+    : mode === "purchases" && !data.purchases ? data.supplyIssue || "未取得采购明细，请重试。"
     : mode === "coating" && !data.partsOnly && !data.coating ? "未取得喷涂明细，请重试。" : undefined;
   const result = !mode || message || !data ? undefined
+    : mode === "purchases" ? data.purchases ? data : undefined
     : mode === "supplies" ? data.supplies ? data : undefined : !data.partsOnly && !issue ? data : undefined;
   const options = mode === "materials" && (data?.grade || book.grades.has(line.key)) && <div className="mat-grade">
     <span>试算牌号</span>

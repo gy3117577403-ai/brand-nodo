@@ -8,6 +8,7 @@ import { type Category, type RecordedCost, type productCostSections } from "./qu
 import { selectedSeries } from "./product-series";
 import { Breakdown, materialGroups, money, useMaterialPreview, type MaterialProps } from "./quote-material-cost";
 import { SupplyDetails, supplyGroups } from "./quote-supply-cost";
+import { PurchaseDetails } from "./quote-purchase-cost";
 import { CoatingDetails, type CoatingControl } from "./quote-coating-cost";
 import { LaborDetails, type LaborProps, useSavedLabor } from "./quote-labor-cost";
 import { isSalesAE } from "./selection-mount-material";
@@ -24,6 +25,7 @@ const material = "材料成本";
 const supply = "辅材成本";
 const labor = "人工成本";
 const coating = "喷涂费用";
+const purchase = "附件成本";
 const amount = (cents?: number) => cents === undefined ? "" : money(cents / 100);
 
 function RecordedDetails({ entries }: { entries: RecordedCost[] }) {
@@ -56,6 +58,7 @@ export function QuotePricePanel(props: Props) {
   const saving = savingLabor || props.coating?.saving;
   // Resolve only the requested ledger. In particular the assembly list does not need CAD unfolding.
   const mode = !open || !preview ? undefined : category === material ? "materials"
+    : category === purchase ? "purchases"
     : category === coating && isSalesAE(fields) && !selected?.details.length ? "coating"
     : category === supply && fields.kind === "cabinet" ? "supplies" : undefined;
   const { result, options, status } = useMaterialPreview(props, mode);
@@ -66,8 +69,9 @@ export function QuotePricePanel(props: Props) {
   const savedLabor = useSavedLabor(laborContext, open && liveLabor);
   const plates = mode === "materials" && result ? materialGroups(result) : [];
   const supplies = mode === "supplies" ? result?.supplies : undefined;
-  const groups = supplyGroups(supplies);
-  const choices = supplies ? groups : plates;
+  const purchases = mode === "purchases" ? result?.purchases : undefined;
+  const groups = supplyGroups(supplies ?? purchases);
+  const choices = supplies || purchases ? groups : plates;
   const activeGroup = choices.find(item => item.name === group)?.name;
   const part = plates.find(item => item.name === activeGroup);
   const subtotal = part ? part.cost : result?.subtotal;
@@ -95,7 +99,7 @@ export function QuotePricePanel(props: Props) {
   return <Dialog open={open} onOpenChange={next => { if (!saving) setOpen(next); }}>
     <DialogContent title={title} description={description} closeLabel={"关闭" + title}
       className={"arc-workbench-theme sel-dialog " + (liveLabor ? "labor-dialog"
-        : category === supply && preview ? "mat-dialog supply-dialog"
+        : (category === supply || category === purchase) && preview ? "mat-dialog supply-dialog"
         : (category === material && preview) || mode === "coating" ? "mat-dialog" : "price-dialog")}
       onCloseAutoFocus={event => {
         event.preventDefault();
@@ -126,6 +130,8 @@ export function QuotePricePanel(props: Props) {
         setSaving={setSavingLabor} close={() => setOpen(false)} />
       : mode ? !result ? <>{options}{status}</> : mode === "coating"
         ? result.coating ? <CoatingDetails result={result.coating} control={props.coating} /> : empty
+        : purchases ? <PurchaseDetails result={purchases} groups={groups} group={activeGroup}
+            unit={unit} fields={fields} parts={result.parts} />
         : !choices.length ? empty : supplies
         ? <SupplyDetails result={supplies} groups={groups} group={activeGroup} unit={unit} />
         : <>

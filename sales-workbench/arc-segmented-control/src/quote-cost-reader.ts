@@ -231,7 +231,7 @@ export class QuoteCostReader {
         known[target.line.key] = job.stamp;
     }
     const grades = Object.fromEntries(targets.map(item => [item.line.key, item.grade]));
-    const drafts = Object.fromEntries(targets.filter(item => item.draft && item.fields.kind === "cabinet")
+    const drafts = Object.fromEntries(targets.filter(item => item.draft)
       .map(item => [item.line.key, item.fields]));
     let snapshot: Awaited<ReturnType<typeof costStamps>> | undefined;
     const started = this.unavailable?.state === "offline" ? this.unavailable.started : Date.now();
@@ -267,6 +267,7 @@ export class QuoteCostReader {
         const key = row?.keys[type] ?? snapshot.catalogue;
         const last = group[type];
         const changed = row && (row.revision !== line.revision ||
+          (row.originRevision !== undefined && row.originRevision !== target.parent?.revision) ||
           row.laborVersion !== (line.laborSetting?.version ?? 0) ||
           row.coatingVersion !== (line.coatingSetting?.version ?? 0));
         if (!changed && last?.identity === identity && last.key === key) continue;

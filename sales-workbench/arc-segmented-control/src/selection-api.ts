@@ -254,6 +254,9 @@ export interface SupplyBreakdown {
   rows: SupplyCostRow[]; subtotal: number | null; total: number | null; quantity: number;
   complete: boolean; trial: boolean; source: string;
 }
+export interface PurchaseBreakdown extends SupplyBreakdown {
+  excluded: SupplyCostRow[];
+}
 export type CoatingMode = "off" | "follow" | "平光" | "橘纹";
 export interface CoatingSetting { mode: CoatingMode; version: number }
 export interface CoatingRow {
@@ -270,6 +273,7 @@ export const setCoating = (quote: string, line: string, input: CoatingSetting & 
 
 export interface MaterialBreakdown {
   coating?: CoatingBreakdown;
+  purchases?: PurchaseBreakdown;
   supplies?: SupplyBreakdown; supplyIssue?: string;
   plates: MaterialCostRow[]; parts: MaterialCostRow[];
   plateSubtotal: number | null; partSubtotal: number | null; subtotal: number | null; total: number | null;
@@ -280,7 +284,7 @@ export type MaterialOrigin = { key: string; revision: number; fields?: Specs };
 export type CostPending = { pending: true; partial?: MaterialBreakdown;
   timing?: { state: "queued" | "running"; elapsed: number; remaining?: number; stage: string; ticket?: string; running?: number } };
 export type CostStamp = { stamp: string; revision: number; keys: { material: string; labor: string };
-  laborVersion: number; coatingVersion: number;
+  laborVersion: number; coatingVersion: number; originRevision?: number;
   material?: MaterialBreakdown; labor?: LaborResult | { measured: true } };
 export const costProgress = (quote: string, tickets: string[], signal: AbortSignal) =>
   request<Record<string, CostPending["timing"]>>("/quotes/" + quote + "/cost-progress", "POST", { tickets }, signal);

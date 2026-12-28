@@ -70,6 +70,27 @@ test("选型变更后丢弃迟到的响应，其他页面修改设置时隐藏�
   assert.equal(reader.current(next).material.data, undefined);
 });
 
+test("独立采购按编辑数量核对，来源柜体版本变化时不沿用原明细", async () => {
+  const target = {
+    ...targets[1], draft: true, labor: undefined, parent: targets[0].line,
+    fields: { kind: "accessory", accessorySource: "a", quantity: "7" },
+  };
+  const { reader, rows, api, calls } = setup();
+  api.costStamps = async (_, _known, _grades, drafts) => {
+    assert.equal(drafts.b.quantity, "7");
+    return { lines: rows, catalogue: "v1" };
+  };
+  rows.b.originRevision = 1;
+  rows.b.material = { purchases: { quantity: 7, subtotal: 2, total: 14 } };
+  await reader.sync([target]);
+  assert.equal(reader.current(target).material.data.purchases.total, 14);
+  assert.deepEqual(calls, []);
+  rows.b.originRevision++;
+  await reader.sync([target]);
+  assert.equal(reader.current(target).material.data, undefined);
+  assert.equal(reader.current(target).material.timing.state, "failed");
+});
+
 test("核对失败不显示旧金额，复核恢复后无重复测量", async () => {
   const { reader, api, calls } = setup();
   await reader.sync(targets);

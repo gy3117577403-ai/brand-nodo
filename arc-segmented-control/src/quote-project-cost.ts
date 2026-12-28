@@ -59,6 +59,7 @@ export type ProjectAudit = Pick<QuotePriceAudit, "standalone"> & {
 };
 // Per unit in yuan. Even a part awaiting a price belongs to the materials ledger.
 export type MaterialEstimate = {
+  standalone?: boolean;
   weightKg?: number;
   partialWeight?: boolean;
   partCosts?: Record<string, number>;
@@ -66,17 +67,40 @@ export type MaterialEstimate = {
   supplies?: { subtotal: number | null; complete: boolean; trial: boolean };
   labor?: { subtotal: number; trial: boolean; complete: boolean };
   coating?: { subtotal: number | null; complete: boolean; trial: boolean };
+  purchases?: { subtotal: number | null; complete: boolean; trial: boolean; rows: { amount: number | null }[] };
   lookup?: "checking" | "failed";
 };
+
+// New projections supply this key even while checking a match. Older snapshots
+// only know their audit lines and must keep their recorded amounts.
+function hasPurchaseLedger(material?: MaterialEstimate) {
+  return Boolean(material && ("purchases" in material || material.lookup));
+}
+function purchaseOnly(material?: MaterialEstimate) {
+  return Boolean(material?.standalone && material.purchases?.rows.length);
+}
+
+// Confirmed empty ledgers do not make another product's amount partial.
+// Unverified lines and selected items without prices still count as missing.
+function appliesToLine(material: MaterialEstimate | undefined, category: Category) {
+  if (category === "附件成本") return material?.purchases?.rows.length !== 0;
+  if (!material?.standalone) return true;
+  if (category === "材料成本") return !purchaseOnly(material);
+  return category !== "辅材成本" && category !== "人工成本" && category !== "喷涂费用";
+}
+
 export function liveCost(material: MaterialEstimate | undefined, category: Category) {
+  if (!appliesToLine(material, category)) return undefined;
   switch (category) {
     case "材料成本": return material;
     case "辅材成本": return material?.supplies;
     case "人工成本": return material?.labor;
     case "喷涂费用": return material?.coating;
+    case "附件成本": return material?.purchases;
     default: return undefined;
   }
 }
+
 const cents = (value?: number) => Number.isFinite(value) ? Math.round(value! * 100) : undefined;
 const recorded = (value?: number | null) => value != null && Number.isSafeInteger(value) ? value : undefined;
 function sum(items: (number | undefined)[]) {
@@ -88,6 +112,7 @@ export function quoteWeight(lines: QuoteDetailLine[], materials?: Record<string,
   let kg = 0, known = false, partial = false;
   for (const line of lines) {
     const item = materials?.[line.id];
+    if (purchaseOnly(item)) continue;
     const count = Number(line.quantity);
     if (item?.weightKg == null || !Number.isFinite(item.weightKg) || item.weightKg < 0 || !Number.isFinite(count) || !(count > 0)) {
       partial = true;
@@ -129,7 +154,8 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     const stored = cents(line.costTotal);
     const savedUnit = cents(line.costUnit);
     const material = !items.length && stored === undefined && savedUnit === undefined ? materials?.[line.id] : undefined;
-    const attachments = snapshot?.attachments ?? [];
+    const livePurchases = hasPurchaseLedger(material);
+    const attachments = livePurchases ? [] : snapshot?.attachments ?? [];
     const parts = material ? attachments.filter(part => !material.partIds.includes(part.id)) : attachments;
     const amounts = new Map<Category, number | undefined>();
     for (const category of projectCategories) {
@@ -150,12 +176,13 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     if (material) {
       for (const category of projectCategories) {
         const estimate = liveCost(material, category);
+        if (category === "附件成本" && !material.purchases?.rows.some(row => Number.isFinite(row.amount))) continue;
         if (estimate) amounts.set(category, cents(estimate.subtotal ?? undefined));
       }
     }
     // A standalone self-made part may have an older, all-in cost in the audit.
     const standaloneCost = snapshot?.standalone && !material ? recorded(snapshot.costCents) : undefined;
-    if (!items.length && snapshot) {
+    if (!items.length && snapshot && !livePurchases) {
       amounts.set("附件成本", snapshot.standalone ? standaloneCost : sum(parts.map(part => recorded(part.costCents))));
     }
     const recordedParts = parts.map(part => recorded(part.costCents)).filter(value => value !== undefined);
@@ -181,7 +208,8 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     const amount = row.amounts.get("附件成本") ?? row.knownParts;
     return amount !== undefined && row.qty ? [amount * row.qty] : [];
   }));
-  const totals = projectCategories.map((_, i) => sum(rows.map(row => row.totals[i])));
+  const totals = projectCategories.map((category, i) =>
+    sum(rows.filter(row => appliesToLine(row.material, category)).map(row => row.totals[i])));
   function liveSummary(category: Category) {
     const index = projectCategories.indexOf(category);
     const estimates = rows.map(row => liveCost(row.material, category));
@@ -195,8 +223,9 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
   const { trial: supplyTrial, known: knownSupplies } = liveSummary("辅材成本");
   const { trial: laborTrial, known: knownLabor } = liveSummary("人工成本");
   const { trial: coatingTrial, known: knownCoating } = liveSummary("喷涂费用");
+  const { trial: purchaseTrial, known: knownPurchases } = liveSummary("附件成本");
   return { rows, unassigned, revenue, cost, grossCost, quantities, knownAttachments, knownMaterials, materialTrial,
-    knownSupplies, supplyTrial, knownLabor, laborTrial, knownCoating, coatingTrial,
+    knownSupplies, supplyTrial, knownLabor, laborTrial, knownCoating, coatingTrial, knownPurchases, purchaseTrial,
     missing: rows.filter(row => row.cost === undefined).length, totals };
 }
 
@@ -212,7 +241,7 @@ export function productCostSections(row: ProductRow) {
     const details: RecordedCost[] = row.details.filter(item => item.category === category)
       .map(item => ({ ...item, source: "产品核算明细", amountCents: cents(item.amount) }));
     const amount = row.amounts.get(category);
-    if (category === "附件成本" && !row.items.length) {
+    if (category === "附件成本" && !row.items.length && !hasPurchaseLedger(row.material)) {
       for (const part of row.parts) {
         const trial = part.trial;
         details.push({
