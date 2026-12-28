@@ -55,6 +55,8 @@ export type SceneProps = {
     pins?:{target:{readonly current:HTMLDivElement|null};points:{x:number;y:number;z?:number}[];margin?:number}};
   spotlight?:Spotlight;
   inspection?:Inspection;
+  /** Report an actual geometry hit, including after async mesh loading. */
+  onInspectionMatch?:(found:boolean)=>void;
   /** Reuse the active list so a pick can't open an option editor in review. */
   materialTargets?:ReadonlySet<string>;
   hiddenTrial?:string[];
@@ -84,6 +86,7 @@ function visibleControlPlan(props:SceneProps,view:LockView){
 function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:HTMLCanvasElement,
                      first: StageInput,report:(r:Reading)=>void,marks:HTMLDivElement) {
   const player=playback(report);
+  let reported: { listener:SceneProps["onInspectionMatch"]; found:boolean } | undefined;
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer:true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
@@ -464,6 +467,13 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const board=props.boardView?.value;
     const selection=!board&&props.inspection&&props.lockView!=="holes"?props.inspection:undefined;
     const box=selection&&colors.collect(selection,base,props.mounts,pieces,paths,id=>hit?.id===id||hit?.other===id);
+    if(props.onInspectionMatch && box){
+      const found=!box.isEmpty();
+      if(reported?.listener!==props.onInspectionMatch||reported.found!==found){
+        reported={listener:props.onInspectionMatch,found};
+        props.onInspectionMatch(found);
+      }
+    }
     const fitting=props.reviewPose?.roofLabels?.part;
     const frameRoof=fitting&&["installation","plan"].includes(props.reviewPose!.camera)&&!closeUp;
     const plinth=!board&&selected?.outfit?.kind==="base"&&props.reviewPose?.camera.startsWith("plinth-")&&

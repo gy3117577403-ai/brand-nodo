@@ -1014,6 +1014,20 @@ export function CabinetWorkspace({ taskId, navigate, specTab, onSpecTab }: {
   }, [needsSpecs, onSpecTab]);
   const liveBom=visibleDraft&&(structureMode||local&&
     (visibleDraft.fixingSettings?.outfit?.windows||revision?.fixingSettings?.outfit?.windows));
+  const bomSource={
+    revision: selected?.revision, draftPreview: showingDraft || usingPlateReview, items: selected?.parts ?? [],
+    braceGauge: assemblyStock(selected ?? spec)?.brace?.thickness,
+    mesh: modelMesh.mesh, loading: modelMesh.loading, error: modelMesh.error,
+  };
+  const draftBomSource=visibleDraft ? {
+    ...bomSource, draft: visibleDraft, items: visibleDraft.parts,
+    braceGauge: assemblyStock(visibleDraft)?.brace?.thickness,
+    mesh: matchingGeometry ? modelMesh.mesh : undefined,
+  } : undefined;
+  // A confirmed handoff can precede CAD generation. Never attach a working
+  // preview (even one of the same dimensions) to a different, confirmed BOM.
+  const boundSource=bomSource.draftPreview && !selected?.materialBom
+    ? {items: [], loading: false, error: "已确认清单暂无对应的三维网格"} : bomSource;
   const problemRows=problems(reviewSheet,notes,machining,fault||locks?.error||"",invalid,policy,
     visibleDraft?reviewSheet?.holeFindings:selected?.holeFindings??reviewSheet?.holeFindings,(visibleDraft??selected)?.fitReview).filter(redIssue);
   const quantity=machining.length+owned.length;
@@ -1427,12 +1441,12 @@ export function CabinetWorkspace({ taskId, navigate, specTab, onSpecTab }: {
                   onSpecTab(collapse ? "spec" : value);
                 }} />
             {liveBom?<div className="eng-spec-bom">
-              {reviewSheet?<BomSnapshot sheet={reviewSheet} label="草稿物料 BOM" compact/>:
+              {reviewSheet?<BomSnapshot engineering={draftBomSource} sheet={reviewSheet} label="草稿物料 BOM" compact/>:
                 <Button size="sm" variant="secondary" type="button" disabled>BOM</Button>}
             </div>:materialsVisible && frozenBom ? <div className="eng-spec-bom">
-              <BomSnapshot sheet={frozenBom} label="本版物料 BOM" compact/>
+              <BomSnapshot engineering={bomSource} sheet={frozenBom} label="本版物料 BOM" compact/>
             </div>:local && revision && <div className="eng-spec-bom">
-              <BomSnapshot key={taskId+"-"+revision.revision} label="预览物料 BOM" compact modelRevision={revision.revision}
+              <BomSnapshot key={taskId+"-"+revision.revision} engineering={bomSource} label="预览物料 BOM" compact modelRevision={revision.revision}
                 preview={()=>previewLocalBom(taskId,revision.revision)}/>
             </div>}
             </div>
@@ -1478,8 +1492,8 @@ export function CabinetWorkspace({ taskId, navigate, specTab, onSpecTab }: {
             </div>
           </section>
           {!materialsVisible && !local && (selected?.materialBom || !historicalRevision&&task?.materialBom) && <div className="bound-bom-summary">
-            <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
-              label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
+            <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!} engineering={boundSource}
+              label={bomSource.draftPreview&&selected?.materialBom?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
           {materialsVisible ? <div className="eng-material-host" ref={setMaterialHost}>
             {!(available && automatic) && <CabinetMaterialSummary sheet={sideSheet}
