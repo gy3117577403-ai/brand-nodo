@@ -1,4 +1,5 @@
 import {rodNote} from "./ae-linkage";
+import {hardwareRule,usesBrace,usesFoam,usesHingeJoint} from "./ae-assembly-policy";
 import {parameter,stockName} from "./assembly-mass";
 import {braceId,pinId,stripId,tubeId} from "./assembly-structure";
 import type {BomRow,Sheet} from "./bom-data";
@@ -36,7 +37,9 @@ function materialLine(sheet:Sheet,row:BomRow,parent?:string):EngineeringBomLine{
     (sheet.rows.find(r=>!r.depth&&r.id===v.id)?.name??v.id)+" × "+v.count).join("、")]);
   if(row.rod?.length!=null)fields.push(["装配长度",mm(row.rod.length)]);
   if(row.seal&&!row.seal.issue)fields.push(["密封垫示意",mm(...row.seal.size)]);
-  if(modelIssues[row.modelStatus])issues.push(modelIssues[row.modelStatus]);
+  const applied=hardwareRule(sheet,row);
+  if(applied&&!row.mountEdition)fields.push(["装配规则",applied]);
+  if(!applied&&modelIssues[row.modelStatus])issues.push(modelIssues[row.modelStatus]);
   if(row.fitting?.placeholder)issues.push("模型待核 · 简化占位，禁止作为加工依据");
   const fixing=sheet.fixingPlan;
   const outfit=!depth&&fixing?.outfit?.parts?.filter(p=>p.item===id&&(!row.coverFaces||p.side&&row.coverFaces.includes(p.side)));
@@ -92,8 +95,10 @@ export function engineeringBomLines(sheet:Sheet):EngineeringBomLine[]{
       fields.push(["材质",variant.material],["板厚",mm(variant.thickness)]);
       if(variant.unitKg!=null)fields.push(["单重",variant.unitKg+" kg"]);
     }
+    const applied=usesBrace(sheet.spec,base,b,panel.config.braceVariant);
+    if(applied)fields.push(["装配规则","门板弯角件 V1"]);
     const issues=panel.config.braceVariant?["加工待核 · 弯角件试装，孔位与装配待核"]:
-      (b.endPending??base?.pending)?["试装待核 · 端孔 Ø"+b.endBore+" mm"]:[];
+      !applied&&(b.endPending??base?.pending)?["试装待核 · 端孔 Ø"+b.endBore+" mm"]:[];
     add({id:"brace",target:braceId,category:"自制件",name:base?.name??"弯角件",code,
       spec:(variant?variant.profile+" 型 · ":"")+mm(b.length),source:panel.config.braceVariant?"手选":"随门板",
       perUnit:b.perUnit??(sheet.spec.model==="AE-202"?4:2),unit:"根",issues,fields});
@@ -152,11 +157,13 @@ export function engineeringBomLines(sheet:Sheet):EngineeringBomLine[]{
   const hinge=sheet.hingePlan;
   if(hinge?.joint){
     const {rule,length,manual,endGap}=hinge.joint;
+    const applied=usesHingeJoint(sheet.spec,hinge);
+    const fields:[string,string][]=applied?[["装配规则","动静铰链 V2"]]:[];
     add({id:"tube",target:tubeId,name:"动铰链管",code:rule.tubeCode,spec:mm(length),
-      perUnit:hinge.count,unit:"根",source:manual?"手选":"随铰链",fields:[["上下端间隙","各 "+mm(endGap)]],
-      issues:["试装待核 · 凸焊贴合"],notes:["未另计价"]});
+      perUnit:hinge.count,unit:"根",source:manual?"手选":"随铰链",fields:[...fields,["上下端间隙","各 "+mm(endGap)]],
+      issues:applied?[]:["试装待核 · 凸焊贴合"],notes:["未另计价"]});
     add({id:"pin",target:pinId,name:"铰链插销",spec:"Ø"+mm(rule.pinDiameter,rule.pinLength),
-      perUnit:hinge.count,unit:"根",source:"随铰链",issues:["试装待核 · 插销供货"],notes:["未另计价"]});
+      perUnit:hinge.count,unit:"根",source:"随铰链",fields,issues:applied?[]:["试装待核 · 插销供货"],notes:["未另计价"]});
   }
   if(sheet.linkage?.foam){
     const {settings,foam}=sheet.linkage,seal=settings.foamRule;
@@ -168,7 +175,8 @@ export function engineeringBomLines(sheet:Sheet):EngineeringBomLine[]{
     }else if(foam.perDoor!=null)fields.push(["每扇用量",mm(foam.perDoor)]);
     if(foam.issue)issues.push("用量待核 · "+foam.issue);
     else if(foam.perUnit==null||foam.totalLength==null)issues.push("用量待核 · 缺少长度");
-    if(seal?.pending)issues.push("试装待核 · 外角轨迹与合门压缩量");
+    if(usesFoam(sheet.spec,seal)&&settings.radius===seal?.radius)fields.push(["装配规则","门板发泡 V1"]);
+    else if(seal?.pending)issues.push("试装待核 · 外角轨迹与合门压缩量");
     add({id:"foam",target:"foam",name:seal?.name??"发泡条",spec:"R"+settings.radius,
       perUnit:foam.perUnit??NaN,quantity:foam.totalLength??NaN,unit:"mm",source:foam.manual?"自选":"随门",
       fields,issues,notes:seal?[]:["仅计长度"]});

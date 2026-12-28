@@ -82,14 +82,14 @@ export function Position({ spec, m, change }: { spec:Spec; m:Mount; change?:(r:R
   </>;
 }
 
-function LatchSection({m,spec,edge,overlap}:{m:Mount;spec:Spec;edge:number;overlap:number}) {
+function LatchSection({m,spec,edge,overlap,applied}:{m:Mount;spec:Spec;edge:number;overlap:number;applied?:boolean}) {
   const dual=spec.model==="AE-202"&&!m.lockFrame;
   const t=spec.gauge??2, frame=spec.frameGauge??1.5;
   const contact=dual?10:m.lockFrame?19:19.5, rear=dual?19.5+t:20+frame;
   const target=m.lockFrame==="top"?"上框":m.lockFrame==="bottom"?"下框":dual?"中缝":"柜框";
   const a=contact-overlap;
   return <details className="latch-detail">
-    <summary>{target}搭接 {Number(overlap.toFixed(3))} mm · 试装</summary>
+    <summary>{target}搭接 {Number(overlap.toFixed(3))} mm{!applied&&" · 试装"}</summary>
     <svg viewBox="-9 -9 91 43" aria-label={"锁舌与"+target+"搭接剖面示意"} role="img">
       <g transform={m.hand==="left"?"translate(73,0) scale(-1,1)":undefined}>
         <path d={`M${edge-10.6} 0H0V15 M${edge+10.6} 0H82`} fill="none" stroke="#849cad" strokeWidth={t}/>
@@ -107,7 +107,8 @@ function LatchSection({m,spec,edge,overlap}:{m:Mount;spec:Spec;edge:number;overl
   </details>;
 }
 
-export function LockSettings({m,spec,change,plan,confirm,foam,busy,inspector}:{
+export function LockSettings({m,spec,change,plan,confirm,foam,busy,inspector,applied}:{
+  applied?:boolean;
   m:Mount;spec:Spec;change?:(rule:Rule)=>void;plan?:LockPlan;confirm?:(token:string)=>void;foam?:LinkSettings;busy?:boolean;inspector?:boolean;
 }) {
   const kind=kindOf(m);
@@ -127,7 +128,7 @@ export function LockSettings({m,spec,change,plan,confirm,foam,busy,inspector}:{
     {cut&&(inspector&&change?<details className="asm-hole"><summary>{pattern} mm</summary>{allowance}</details>:
       <><span>{pattern} mm</span>{allowance}</>)}
     {warning?<span className="lock-alert">{warning}</span>:small?
-      <LatchSection m={m} spec={spec} edge={reach} overlap={overlap}/>:
+      <LatchSection m={m} spec={spec} edge={reach} overlap={overlap} applied={applied}/>:
       <span>传动轴{m.rotation===2?"上":"下"}偏 15 mm</span>}
     {dual&&small&&!cut&&!warning&&<span className="lock-alert">{keeper}待核 · 仅定位</span>}
     {dual&&small&&cut&&!warning&&(confirm&&plan?.check?

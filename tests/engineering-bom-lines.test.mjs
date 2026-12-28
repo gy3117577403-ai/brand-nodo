@@ -1,11 +1,13 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {registerHooks} from "node:module";
+import rules from "../arc-segmented-control/src/ae-linkage.json" with {type:"json"};
 
 const hook=registerHooks({resolve(name,ctx,next){
   return next(ctx.parentURL?.includes("/arc-segmented-control/src/")&&/^\.\/[\w-]+$/.test(name)?name+".ts":name,ctx);
 }});
 const {engineeringBomLines}=await import("../arc-segmented-control/src/engineering-bom-lines.ts");
+const {structureItems,tubeId,pinId,braceId}=await import("../arc-segmented-control/src/assembly-structure.ts");
 const {bomResults,bomAmount,bomStatus}=await import("../arc-segmented-control/src/engineering-bom-filter.ts");
 hook.deregister();
 
@@ -15,6 +17,76 @@ const core=()=>({width:345,height:535,gauge:{mount:2.5},config:{},mountPlateRule
   panels:{brace:{length:510,perUnit:2,endBore:6,endPending:true},config:{},kits:[]},
   kits:[{name:"安装板种焊螺柱 M8×32",unit:"根",perUnit:4},{name:"接地种焊螺柱 M6×14",unit:"根",perUnit:2}]});
 const hingePlan={count:2,joint:{length:25,endGap:0.5,rule:{tubeCode:"30209000002",pinDiameter:4.9,pinLength:60}}};
+
+function singleDoor(hinge="left"){
+  const structurePlan={...core(),doorBraceRule:rules.doorBraceRule,lockBraceRule:rules.lockBraceRule,
+    wrap:1.5,panel:{top:1.5,bottom:1.5},gauge:{door:2,mount:2.5},studs:[]};
+  Object.assign(structurePlan.panels.brace,{inset:31,end:30,count:18,first:42.5,revision:1});
+  structurePlan.panels.config.brace={inset:31,end:30};
+  return structuredClone({
+    spec:{model:"AE-101",width:400,height:570,depth:250,material:"steel",hinge},units:1,structurePlan,
+    rows:[
+      row("hinge",{code:"30209000001",modelCode:"AE-PUR-30209000001",modelVersion:1,
+        modelAsset:"ae-pur-30209000001-v1",perUnit:2,quantity:2,modelStatus:"pending",fitting:{revision:0}}),
+      row("lock",{code:"30102000002",modelCode:"JN-MS813-ZINC",modelVersion:1,
+        modelAsset:"jn-ms813-zinc-v1",modelStatus:"pending",fitting:{template:"lock"}})],
+    hingePlan:{version:2,count:2,tubeCount:0,levels:[57.5,512.5],axis:rules.hingeAxis,
+      joint:{rule:rules.hingeJointRule,length:25,endGap:0.5}},
+    lockPlan:[{id:"lock/0",kind:"MS813",hand:hinge,rule:{enabled:true,cut:false},holes:[]}],
+    linkage:{settings:{radius:6,foamRule:rules.foamRule},foam:{loops:1,perDoor:1794.41,perUnit:1794.41,totalLength:1794.41}},
+    cost:"60",total:"60"
+  });
+}
+
+test("current single-door assemblies use the same rules in the bill and 3D details without signing the archive",()=>{
+  for(const hand of ["left","right"]){
+    const s=singleDoor(hand),before=structuredClone(s);
+    const bill=engineeringBomLines(s);
+    assert.equal(bill.length,9);
+    assert.deepEqual(bomResults(bill,"全部","",true),[]);
+    assert.deepEqual(bill.filter(line=>line.fields.some(([name])=>name==="装配规则")).map(line=>line.id),
+      ["brace","row/hinge","row/lock","tube","pin","foam"]);
+    assert.deepEqual(bill.map(v=>v.quantity),[1,2,2,1,4,2,2,2,1794.41]);
+    assert.match(bill[4].notes[0],/待核价/);
+    const mounts=s.hingePlan.levels.map(y=>({hardware:"hinge",material:s.rows[0],hand,y}));
+    const parts=structureItems(s,mounts).filter(q=>[braceId,pinId,tubeId].includes(q.id));
+    assert.equal(parts.length,3);
+    assert.doesNotMatch(JSON.stringify(parts),/待核/);
+    assert.match(JSON.stringify(parts),/Ø4\.9 × 60 mm/);
+    assert.deepEqual(s,before);
+  }
+});
+
+test("real problems and unrecognised material or rule revisions remain reviewable",()=>{
+  for(const [key,change] of [
+    ["row/lock",s=>s.rows[1].modelStatus="no_mesh"],
+    ["row/lock",s=>s.rows[1].modelAsset="another-asset"],
+    ["row/lock",s=>s.rows[1].modelVersion=2],
+    ["row/lock",s=>s.rows[1].fitting.placeholder=true],
+    ["row/lock",s=>s.lockPlan[0].issue="锁舌干涉"],
+    ["row/lock",s=>s.lockPlan[0].check="changed"],
+    ["row/lock",s=>s.structurePlan.lockBraceRule.revision++],
+    ["row/hinge",s=>s.rows[0].modelStatus="retired"],
+    ["row/hinge",s=>s.rows[0].perUnit++],
+    ["row/hinge",s=>s.hingePlan.issue="缺少铰链"],
+    ["tube",s=>s.hingePlan.joint.length=21.2],
+    ["pin",s=>s.hingePlan.joint.rule.pinDiameter=5],
+    ["tube",s=>s.hingePlan.joint.rule.revision--],
+    ["brace",s=>s.structurePlan.panels.config.braceVariant="FJ.WJJ.940(SUS)"],
+    ["brace",s=>s.structurePlan.panels.brace.length=640],
+    ["brace",s=>s.structurePlan.panels.brace.endBore=5],
+    ["foam",s=>s.linkage.foam.issue="门板过小"],
+    ["foam",s=>s.linkage.settings.foamRule.meeting={revision:3}],
+    ["foam",s=>s.linkage.settings.foamRule.scopes=["AE-202"]],
+  ]){
+    const s=singleDoor();
+    change(s);
+    assert.ok(bomResults(engineeringBomLines(s),"全部","",true).some(q=>q.id===key),String(change));
+  }
+  const s=singleDoor();
+  s.rows[1].modelStatus="no_mesh";
+  assert.deepEqual(bomResults(engineeringBomLines(s),"全部","",true).map(v=>v.id),["row/lock"]);
+});
 
 test("one bill includes structural, catalogue and companion lines without changing the frozen sheet",()=>{
   const sheet={spec:{model:"AE-101"},units:1,structurePlan:core(),hingePlan,cost:"60",total:"60",

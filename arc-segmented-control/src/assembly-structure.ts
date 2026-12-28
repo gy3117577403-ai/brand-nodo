@@ -1,4 +1,5 @@
 import {groundPoints} from "./structure-layout";
+import {usesBrace,usesHingeJoint} from "./ae-assembly-policy";
 import type {Mount} from "./fitting-layout";
 import type {Sheet} from "./bom-data";
 import {braceSideLabel,braceStandard,isBraceStayNote,braceVariant,doorBraces} from "./door-brace";
@@ -40,6 +41,7 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
   const panel=p.panels;
   if(panel?.brace&&!panel.config.braceDisabled){
     const b=panel.brace,r=p.doorBraceRule??braceStandard;
+    const applied=usesBrace(s,p.doorBraceRule,b,panel.config.braceVariant);
     const v=braceVariant(panel.config.braceVariant);
     const calc=doorBraces(s.height,dual,r,b,v?.code),count=b.perUnit??calc.perUnit;
     const custom=!!panel.config.braceRevision||panel.config.brace.seam!=null||panel.config.brace.inset!==r.inset||b.end!==r.end;
@@ -50,7 +52,7 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
       [braceSideLabel(v,dual?"中缝侧":"锁侧"),mm(calc.seam-r.width/2)],
       ["距柜顶 / 底",mm(b.end)],
       ["每根排孔",b.count+" × Ø"+(v??r).bore+" · 间距 "+mm((v??r).pitch)],
-      [v?"排孔面端孔":"端孔","Ø"+b.endBore+((b.endPending??r.pending)?" · 试装待核":"")]
+      [v?"排孔面端孔":"端孔","Ø"+b.endBore+(!applied&&(b.endPending??r.pending)?" · 试装待核":"")]
     ];
     if(v)fields.push(["背面孔",v.backCount+" × Ø"+v.backBore],["试装状态","加工待核"]);
     const stay=p.controls?.notes?.filter(isBraceStayNote);
@@ -92,13 +94,14 @@ export function structureItems(sheet:Pick<Sheet,"structurePlan"|"spec"|"hingePla
   const tubes=sheet.hingePlan?mounts.filter(m=>m.hardware==="hinge"&&(joint||m.tubeLength!==25)):[];
   if(joint&&tubes.length){
     const {manual,endGap}=joint;
+    const applied=usesHingeJoint(s,sheet.hingePlan);
     const common={owner:tubes[0].material.id,count:tubes.length,unit:"根",through:true,
       positions:tubes.map(m=>(m.hand==="left"?"左":"右")+"侧 · "+mm(m.y)),
       labels:tubes.map((_,i)=>String(i+1))};
     rows.push({...common,id:tubeId,name:"动铰链管",source:manual?"手选":"联动",
-      fields:[["上下端间隙","各 "+mm(endGap)],["凸焊贴合","待核"]]});
+      fields:[["上下端间隙","各 "+mm(endGap)],applied?["管长",mm(joint.length)]:["凸焊贴合","待核"]]});
     rows.push({...common,id:pinId,name:"铰链插销",source:"联动",
-      fields:[["插销供货","待核"]]});
+      fields:[applied?["插销规格","Ø"+joint.rule.pinDiameter+" × "+mm(joint.rule.pinLength)]:["插销供货","待核"]]});
   }else if(tubes.length)rows.push({id:tubeId,name:"铰链焊接管",owner:tubes[0].material.id,
     source:"随门",count:tubes.length,unit:"根",through:true,
     fields:[["位置","外门板铰链侧"],["管长","21.2 mm · 待核"]],

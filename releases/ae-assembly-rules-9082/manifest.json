@@ -1,0 +1,30 @@
+{
+  "base": "7f578e700bf9f649fe2d741d7f5196ae8f9b0b94",
+  "technicalBase": "694083a72f0402a438465d7a45caacddef2a1433",
+  "uiBase": "ff65c3f79156e1691824cedc6fbfe8de3a3f9e79",
+  "files": {
+    "arc-segmented-control/dist/project-scope.js": [
+      "4685f7c28aae5779e0efa0bea48e52fab6dfcee49fc94166cb4c53be9ff7e191",
+      "dc5d7d7a16e68e1b76d753d0cd9f2d89814c9d4188bb270dc39cc8d4d52ac3de"
+    ]
+  },
+  "recipe": [
+    "从 technicalBase 取源码，沿用 ae-engineering-bom-9082 记录的 12 项现场源码差异。",
+    "应用本次 sources，使用原锁文件构建。仅更新技术端 project-scope.js。"
+  ],
+  "sources": {
+    "arc-segmented-control/src/ae-assembly-policy.ts": "a807ca39e36e85ba0bb1cc1c6001620b2c5c79af21e3c20dddd045b83b676a67",
+    "arc-segmented-control/src/assembly-facts.tsx": "a50bd6d2b8c1fdf7785b42dff8d371e877e835137faf7632c06f9c6772f58201",
+    "arc-segmented-control/src/automatic-assembly.tsx": "4f44588641e7d5b868c8becd4b908fd5d10b38e50af762847b40ed0570a4d5b1",
+    "arc-segmented-control/src/fitting-controls.tsx": "e9d0600fc6d3eed6557ee157eb5aa0e4ffb75a31c901b5aa170464315b105805",
+    "arc-segmented-control/src/hinge-controls.tsx": "d0792cc711fde3e699a729ee06c1d4920ce3a187c7b085b871890196f97eddd4",
+    "arc-segmented-control/src/hinge-layout.ts": "a5defd2819d2323ed32525312528fe6bf43a0b8ce4ae356933fbdf2a122a7811",
+    "arc-segmented-control/src/assembly-structure.ts": "65d4fe245933fc36fb4a3b8d9ee9b6e38ed6ddfda8c0de941ca93a3a56952d57",
+    "arc-segmented-control/src/cabinet-brace-panel.tsx": "42eb1104f957c331cffc7fc898df65710e703958afb0ba32282c00f2e4f7ea88",
+    "arc-segmented-control/src/cabinet-foam.tsx": "f4e81943b74bb9dfd4b04c404d2dbd14b925518677040919a1546fd9b095b5ab",
+    "arc-segmented-control/src/cabinet-hinge-panel.tsx": "438a1a79cc6b97a55bf1ba5dba27efb67db0bc48159adecdb60525cddbd2bc37",
+    "arc-segmented-control/src/engineering-assembly-list.tsx": "96f884a3bce61c57a35df19346c8057e4bb9778bd062c46a7599ed78bdcdd0df",
+    "arc-segmented-control/src/engineering-bom-lines.ts": "523ee1f2ec8d98c302018395b880ae1f03b8c9b9df9649c4f7a8bec21b0aec5b",
+    "arc-segmented-control/src/engineering-bom.tsx": "ae43233cbab9aaafeb620a22d6ac4d72ae7bf575ce0d1d880b6a90ec21c23d18"
+  }
+}

@@ -36,6 +36,7 @@ import {FixControls,dragMount} from "./fixing-controls";
 import type {Fixing} from "./fixing-layout";
 import type {FixView} from "./fixing-geometry";
 import { HingeControls } from "./hinge-controls";
+import { hardwareRule } from "./ae-assembly-policy";
 import { doorLimit, isJoint, motionIssues, moveMiddle, moveStation, type HingeSettings, type HingeView, type Angles } from "./hinge-layout";
 import { LinkControls, type LinkPage, type Tuner } from "./linkage-controls";
 import { panelSize, trialId, type Rule } from "./fitting-layout";
@@ -265,10 +266,16 @@ export function AssemblyScene({materialHost,originalActive,engineering,avoid,she
     if(m.end)updateHinge(moveStation(spec,offsets,n,m.end,z));
     else if(engineering&&m.rank!=null)updateHinge(moveMiddle(spec,offsets,n,m.rank,z));
   }:undefined;
+  const roots=sheet.rows.filter(r=>!r.depth);
+  function appliedRule(m?:Mount) {
+    if(!engineering||!m||m.issue||errors[m.material.id])return false;
+    const row=roots.find(r=>r.id===m.material.id);
+    return !!row&&!!hardwareRule(sheet,row);
+  }
   const hingeUI=hp&&offsets?<HingeControls plan={plan} selected={currentHinge} pick={pick} gaps={offsets}
+    applied={appliedRule(currentHinge)}
     layout={hp} edit={updateHinge} inspect={inspect} view={view} angles={angles} turn={turn}
     inspector={!!engineering} warning={hingeProblem} review={!!onHinge} busy={refreshing}/>:undefined;
-  const roots=sheet.rows.filter(r=>!r.depth);
   const trouble=(m:Mount)=>errors[m.material.id]||m.issue||m.outfit?.warning||motion.get(m.id)||rodNote(m.rod);
   const formedCount=entry?.standard&&!entry.issues.length?entry.plates.length:0;
   const stayCount=stays.length*(devices?.innerGuide?2:1);
@@ -494,6 +501,7 @@ export function AssemblyScene({materialHost,originalActive,engineering,avoid,she
           value={lockY} change={editLockY!}/>mm</label>
       </div>}
       <LockSettings spec={spec} m={lockSelected} change={adjust} plan={savedLock} busy={refreshing} foam={config} inspector={!!engineering}
+        applied={appliedRule(lockSelected)}
         confirm={adjust?token=>adjust(lockSelected.rule,token):undefined}/>
     </div>}
   </>;

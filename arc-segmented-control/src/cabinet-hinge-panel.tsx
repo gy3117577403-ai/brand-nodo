@@ -1,4 +1,5 @@
 import type {HingePlan,TubeLength} from "./hinge-layout";
+import {usesHingeJoint} from "./ae-assembly-policy";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import type {CheckView} from "./cabinet-selection-check";
 
@@ -13,11 +14,13 @@ export function TubeOptions({value,select,manual}:{value:TubeChoice;select:(v:Tu
 
 export function JointPanel({hp,test,value,select}:{hp:HingePlan;test:CheckView;value:TubeChoice;select:(v:TubeChoice)=>void}){
   const joint=hp.joint!,r=joint.rule,axis=hp.axis!;
-  const current=test.result?.sheet.hingePlan?.joint;
+  const sheet=test.result?.sheet,current=sheet?.hingePlan?.joint;
+  const applied=sheet&&usesHingeJoint(sheet.spec,sheet.hingePlan);
   const issues=test.error?[test.error]:test.result?.problems??[];
   return <div className="cpr-panel">
     <header><div><h3>动铰链管</h3><div className="cp-code">每扇 {joint.perLeaf} 套 · 本柜 {hp.count} 套</div></div>
-      <span className="cp-status" data-tone={issues.length?"red":"amber"}>{issues.length?"装配受阻":"试装待核"}</span></header>
+      <span className="cp-status" data-tone={issues.length?"red":!test.ready?"gray":applied?"green":"amber"}>
+        {issues.length?"装配受阻":!test.ready?"核对中":applied?"正式装配":"试装待核"}</span></header>
     <section><div className="cpr-heading"><h4>管长</h4><span>标配 {r.defaultLength} mm</span></div>
       <TubeOptions value={value} select={select} manual={joint.manual}/>
       <dl className="cpr-facts">
@@ -32,9 +35,9 @@ export function JointPanel({hp,test,value,select}:{hp:HingePlan;test:CheckView;v
     <section><div className="cpr-heading"><h4>随静铰链联动</h4><span>每处 1 套</span></div>
       <dl className="cpr-facts">
         <div><dt>动铰链管 / 插销</dt><dd>各 {hp.count} 根</dd></div>
-        <div><dt>插销试装尺寸</dt><dd>Ø{r.pinDiameter} × {r.pinLength} mm</dd></div>
+        <div><dt>{applied?"插销规格":"插销试装尺寸"}</dt><dd>Ø{r.pinDiameter} × {r.pinLength} mm</dd></div>
       </dl>
-      <small>{r.pending.join("、")}待核</small>
+      {test.ready&&!applied&&<small>{r.pending.join("、")}待核</small>}
     </section>
   </div>;
 }

@@ -34,7 +34,9 @@ export function EngineeringBom({ sheet, source, preview, trigger }: Props) {
   const back = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const lines = useMemo(() => engineeringBomLines(sheet), [sheet]);
-  const results = useMemo(() => bomResults(lines, category, query, pending), [lines, category, query, pending]);
+  const reviewCount = lines.filter(line => line.issues.length).length;
+  const onlyReview = pending && reviewCount > 0;
+  const results = useMemo(() => bomResults(lines, category, query, onlyReview), [lines, category, query, onlyReview]);
   const active = results.find(line => line.id === id);
   const index = active ? results.indexOf(active) : -1;
   const canShow = isAE(sheet.spec.model);
@@ -44,13 +46,14 @@ export function EngineeringBom({ sheet, source, preview, trigger }: Props) {
     source.revision ? "V" + String(source.revision).padStart(2, "0") : "";
   const s = sheet.spec;
   const many = sheet.units > 1;
-  const filtered = category !== "全部" || !!query || pending;
+  const filtered = category !== "全部" || !!query || onlyReview;
   const counts = categories.map(value => ({
     value, label: value,
     accessory: <span className="eb-count">{value === "全部" ? lines.length : lines.filter(l => l.category === value).length}</span>,
   }));
   const warnings = sheet.warnings ?? [];
-  useEffect(() => { table.current?.scrollTo(0, 0); }, [category, pending, query]);
+  useEffect(() => { if (!reviewCount) setPending(false); }, [reviewCount]);
+  useEffect(() => { table.current?.scrollTo(0, 0); }, [category, onlyReview, query]);
   useEffect(() => {
     if (view === "table" && active) selected.current?.scrollIntoView({block: "nearest"});
   }, [view, active?.id]);
@@ -103,8 +106,8 @@ export function EngineeringBom({ sheet, source, preview, trigger }: Props) {
           <SearchField label="搜索物料" clearLabel="清除搜索" placeholder="名称、编码、图号或规格"
             value={query} onValueChange={value => { setQuery(value); setId(""); }}/>
         </div>
-        <Checkbox checked={pending} onCheckedChange={value => { setPending(value === true); setId(""); }}
-          label={"仅待核 " + lines.filter(l => l.issues.length).length}/>
+        {reviewCount > 0 && <Checkbox checked={onlyReview} onCheckedChange={value => { setPending(value === true); setId(""); }}
+          label={"仅待核 " + reviewCount}/>}
         {!!history && <Button type="button" size="sm" variant="ghost" onClick={() => setView("log")}><History size={16}/>调整记录</Button>}
         {canShow && <Button type="button" size="sm" variant="secondary" onClick={() => setView("model")}><Box size={16}/>三维装配</Button>}
       </div>
@@ -124,7 +127,8 @@ export function EngineeringBom({ sheet, source, preview, trigger }: Props) {
             <thead><tr>
               <th>序号</th><th>物料名称</th><th className="eb-code">编码 / 图号</th><th className="eb-spec">规格型号</th>
               <th className="eb-kind">分类</th><th className="eb-amount">单台用量</th>
-              {many && <th className="eb-amount">总用量</th>}<th className="eb-state">技术状态</th><th aria-label="详情"/>
+              {many && <th className="eb-amount">总用量</th>}
+              {reviewCount > 0 && <th className="eb-state">技术状态</th>}<th aria-label="详情"/>
             </tr></thead>
             <tbody>{results.map((line, i) => {
               const current = line === active;
@@ -143,7 +147,7 @@ export function EngineeringBom({ sheet, source, preview, trigger }: Props) {
                 <td className="eb-kind">{line.category}</td>
                 <td className="eb-amount">{bomAmount(line.perUnit, line.unit)}</td>
                 {many && <td className="eb-amount">{bomAmount(line.quantity, line.unit)}</td>}
-                <td className="eb-state">{status ? <span className="eb-pending" title={line.issues.join("；")}>{status}</span> : "—"}</td>
+                {reviewCount > 0 && <td className="eb-state">{status ? <span className="eb-pending" title={line.issues.join("；")}>{status}</span> : "—"}</td>}
                 <td><ChevronRight size={15} aria-hidden="true"/></td>
               </tr>;
             })}</tbody>

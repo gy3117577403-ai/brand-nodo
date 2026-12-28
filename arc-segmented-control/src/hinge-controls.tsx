@@ -10,12 +10,13 @@ import type { Plan } from "./assembly-layout";
 import "./hinge.css";
 
 type Props={
+  applied?:boolean;
   plan:Plan;selected?:Mount;pick:(id:string)=>void;gaps:HingeSettings;layout:HingePlan;
   edit?:(next:HingeSettings)=>void;inspect:HingeView;view:(v:HingeView)=>void;
   angles:Angles;turn:(next:Angles)=>void;warning?:string;review?:boolean;busy?:boolean;inspector?:boolean;
 };
 
-export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,angles,turn,warning,review,busy,inspector}:Props) {
+export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,angles,turn,warning,review,busy,inspector,applied}:Props) {
   const {spec,mounts}=plan,dual=spec.model==="AE-202";
   const groups=mounts.filter(m=>m.hardware==="hinge");
   const side=selected?.hand??(dual?"left":spec.hinge);
@@ -62,7 +63,7 @@ export function HingeControls({plan,selected,pick,gaps,layout,edit,inspect,view,
     <div className="hinge-current"><ScanLine/>
       <span>{inspect==="holes"&&gaps.sides==="none"?"仅定位":inspect==="holes"?returnPattern:layout.joint?layout.joint.length+" mm 管 · 上下各 "+layout.joint.endGap+" mm":active.tubeLength===25?"25 mm 采购管 · 原形":"21.2 mm 焊接管"}</span>
     </div>
-    {layout.axis&&<small className="hinge-current">{axisLabel(layout.axis)}</small>}
+    {layout.axis&&<small className="hinge-current">{axisLabel(layout.axis,applied&&!issue)}</small>}
     {issue&&<small className="link-alert" role="status">{issue}</small>}
     {clip&&<div className="hinge-weld">
       <small>25 mm 管 × {layout.tubeCount} · 自下向上{dual?"，同高先左后右":""}</small>
