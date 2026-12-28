@@ -894,13 +894,31 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
             payload["parameters"]["revision"] = f"V{newest['revision'] + 1:02}"
             review = [revision, payload, row["draft"], active["token"], prior["token"],
                       prior["model_hash"], prior["manifest"], ae_sheet_bridge.STYLE]
-            if prior["upgrade"] == "installation":
+            if prior["upgrade"] == "parts":
+                differences = [dict(label="零件图与整套打印", before="四张工程图合订本",
+                                    after="补齐底板、围板、安装板、门板、弯角件五张 A3 零件图，沿用原装配和孔位")]
+                review.extend([list(ae_sheet_bridge.BOOK_PARTS), prior["field_source"]])
+            elif prior["upgrade"] == "position":
+                differences = [dict(label="装配定位图版式", before="AZ-02、AZ-03 · 正视投影和整柜坐标表",
+                                    after="门板装配与定位、箱体装配与定位改用 A3 横向自适应排版，沿用原装配和孔位")]
+                review.extend([ae_sheet_bridge.POSITION_EDITION, prior["field_source"]])
+            elif prior["upgrade"] == "adaptive":
+                differences = [dict(label="工程图版式", before="四张工程图固定比例和位置",
+                                    after="总装图、箱体焊接图、门板焊接图和顶板零件图改用 A3 横向自适应排版，沿用原装配和孔位")]
+                review.extend([ae_sheet_bridge.FIELD_EDITION, prior["field_source"]])
+            elif prior["upgrade"] == "field":
+                differences = [dict(label="整柜装配图版式", before="AZ-01 · 装配明细同页",
+                                    after="双主视图、六组详图、13 项明细和技术要求同页 · 沿用原装配和孔位")]
+                review.extend([ae_sheet_bridge.FIELD_EDITION, prior["field_source"]])
+            elif prior["upgrade"] == "installation":
                 differences = [dict(label="整柜装配图版式", before="AZ-01 · 明细另查",
                                     after="A3 同页列出序号、名称、规格和数量 · 沿用原装配和孔位")]
                 review.append(ae_sheet_bridge.INSTALLATION_EDITION)
             else:
                 differences = [dict(label="总装图版式", before="A3 初版",
                                     after=f"A3 第 {ae_sheet_bridge.ASSEMBLY_EDITION} 版 · 沿用原装配和孔位")]
+            if prior["upgrade"] not in ("adaptive", "position", "parts"):
+                differences[0]["after"] += "，四张工程图同步自适应排版"
         # Bind approval to the exact normalized model input and archived baseline.
         token = sha256(encoded(review).encode()).hexdigest()
         if confirmation is None:

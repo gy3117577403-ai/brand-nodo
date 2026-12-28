@@ -229,8 +229,11 @@ class CadHelpers(MetaPathFinder):
 
     names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_hinge_cad", "engineering_structure_cad", "engineering_assembly_layers", "workspace_common",
                        "ae_sheet", "ae_sheet_frame", "ae_sheet_dxf", "ae_sheet_views", "ae_sheet_plot",
-                       "ae_sheet_bridge", "ae_sheet_layout", "ae_sheet_marks", "ae_sheet_info", "ae_sheet_assembly",
-                       "ae_installation", "ae_installation_table",
+                       "ae_sheet_bridge", "ae_sheet_layout", "ae_sheet_fit", "ae_sheet_marks", "ae_sheet_info", "ae_sheet_assembly",
+                       "ae_part_case", "ae_part_door", "ae_part_door_brace", "ae_part_holes",
+                       "ae_installation", "ae_installation_table", "ae_installation_field",
+                       "ae_installation_views", "ae_installation_joint", "ae_installation_fittings",
+                       "ae_position", "ae_position_views", "ae_position_details",
                        "engineering_native", "ae_delivery", "ae_delivery_cad", "ae_delivery_step", "ae_delivery_excel", "ae_delivery_paper"})
     folder = Path(__file__).resolve().parent
 
@@ -371,7 +374,7 @@ def run(legacy, folder):
         if ae_sheet_bridge.applies(request):
             from ae_sheet import package
             failure = "archive"
-            package(work, result["files"])
+            package(work, result["files"], request)
         publish(status, {"state": "done", "sourceHash": request["sourceHash"], **result})
     except Exception as error:
         if failure == "build":

@@ -62,6 +62,16 @@ class DxfWriterTest(unittest.TestCase):
                 self.assertTrue(vp.flags & const.VSF_VIEWPORT_ZOOM_LOCKING)
                 self.assertFalse(doc.layers.get(vp.layer).dxf.plot)
 
+    def test_shared_detail_vertices_survive_fractional_scale_rounding(self):
+        detail = dict(op="path", layer="VIEW", lw=.30,
+                      d=[["M", 290, 90], ["L", 290.80315, 96.66435], ["L", 291, 98]])
+        first, second = self.readback([detail], ratio=2.5).modelspace().query("LINE")
+        vertex = first.dxf.end
+        self.assertEqual(vertex, second.dxf.start)
+        for value, expected in zip(vertex, (727.007875, 500.839125, 0)):
+            self.assertAlmostEqual(value, expected, delta=.000005001)
+            self.assertEqual(value, round(value, 5))
+
     def test_editable_block_curves_holes_and_fills(self):
         block = dict(layer="VIEW", group="左视图", lw=.33)
         curve = dict(**block, op="path", fill=True,

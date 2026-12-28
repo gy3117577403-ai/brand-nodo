@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire, registerHooks } from "node:module";
 import { test } from "node:test";
-import { blankForm, formKinds, formTotals, maxFormRows } from "../arc-segmented-control/src/production-data.ts";
+import { blankForm, formKinds, formTotals, maxFormRows, maxRevisionRows } from "../arc-segmented-control/src/production-data.ts";
 
 const requireUI = createRequire(new URL("../arc-segmented-control/package.json", import.meta.url));
 const ExcelJS = requireUI("exceljs");
@@ -64,6 +64,74 @@ test("empty templates and incomplete figures never silently total to zero", asyn
   assert.equal(partial.worksheets[0].getCell("M2").result, 1.75);
   const noQty = await exportBook([{ ...forms[0], rows: [spray, { ...spray, qty: null }] }]);
   for (const ref of ["I2", "K2", "M2"]) assert.equal(noQty.worksheets[0].getCell(ref).result, undefined);
+});
+
+test("engineering worksheets keep scalar values, reuse, reviews and units separate from editable notes", async () => {
+  const input = forms.map(f => ({ ...f, revision: 3, units: 10, rows: [
+    { ...f.rows[0], unit: "件", reuse: 0, review: ["待核"], manual: ["qty"] },
+    { ...f.rows[0], unit: "件", qty: 1, reuse: 9 },
+  ] }));
+  const book = await exportBook(input);
+  const [s, c, p] = book.worksheets;
+  assert.deepEqual(book.worksheets.map(sheet => sheet.pageSetup.printArea), ["A1:R24", "A1:N23", "A1:L23"]);
+  assert.deepEqual([s.getCell("P1").text, c.getCell("L1").text, p.getCell("J1").text], Array(3).fill("V03 · 10 台"));
+  assert.deepEqual([s.getCell("I2").result, c.getCell("J2").result, p.getCell("I2").result], [6, 2, 11]);
+  assert.match(s.getCell("I2").numFmt, /件/);
+  assert.match(s.getCell("I2").formula, /P5:P24="件"/);
+  assert.equal(s.getCell("O5").value, spray.note);
+  assert.equal(s.getCell("Q5").value, 0);
+  assert.equal(s.getCell("Q6").value, 9);
+  assert.equal(s.getCell("R5").value, "待核\n手调量");
+  assert.equal(s.getCell("K2").result, 0);
+  assert.equal(s.getCell("M2").result, 1.05);
+  c.getCell("M4").value = -1;
+  await assert.rejects(readProductionExcel(await book.xlsx.writeBuffer()), /M4/);
+});
+
+test("mixed-unit worksheets use per-unit formulas across pages and never add pieces to lengths", async () => {
+  const input = forms.map(f => {
+    const part = { ...f.rows[0], qty: 1, unit: "件" };
+    return { ...f, revision: 3, units: 10, rows: [...Array(20).fill(part), { ...part, qty: .5, unit: "米" }] };
+  });
+  const book = await exportBook(input);
+  const [s, c, p] = book.worksheets;
+  assert.deepEqual([s.getCell("I2").result, c.getCell("J2").result], ["按单位", "按单位"]);
+  assert.equal(s.getCell("M2").result, 3.5875);
+  for (const cell of [s.getCell("N2"), c.getCell("K2"), p.getCell("I2")]) {
+    assert.equal(cell.result, "20 件 · 0.5 米");
+    assert.match(cell.formula, /SUMPRODUCT/);
+    assert.match(cell.formula, /="米"/);
+    assert.ok(!cell.formula.includes("SUM("));
+  }
+  assert.equal(p.getCell("I25").result, "20 件 · 0.5 米");
+  const incomplete = await exportBook([{ ...input[0], rows: [input[0].rows[0], {
+    ...input[0].rows.at(-1), qty: null, review: ["待核"],
+  }] }]);
+  for (const ref of ["I2", "K2", "M2", "N2"]) assert.equal(incomplete.worksheets[0].getCell(ref).result, undefined);
+  p.getCell("J24").value = "V04 · 10 台";
+  await assert.rejects(readProductionExcel(await book.xlsx.writeBuffer()), /续页信息/);
+});
+
+test("a 2000-line engineering revision round-trips with bounded formulas, while unversioned lists stop at 500", async () => {
+  const part = { ...forms[2].rows[0], unit: "件", qty: 1 };
+  const rows = [...Array(maxRevisionRows - 1).fill(part), { ...part, unit: "米", qty: .5 }];
+  const input = { ...forms[2], revision: 3, units: 1, rows };
+  const book = await exportBook([input]);
+  const sheet = book.worksheets[0];
+  assert.equal(sheet.pageSetup.printArea, "A1:L2300");
+  assert.equal(sheet.getImages().length, 100);
+  assert.equal(sheet.getCell("A2300").value, 2000);
+  assert.equal(sheet.getCell("I2").result, "1999 件 · 0.5 米");
+  assert.equal(sheet.getCell("I2279").result, sheet.getCell("I2").result);
+  assert.equal(sheet.getColumn("M").hidden, true);
+  assert.match(sheet.getCell("P2278").formula, /J2281:J2300="米".*H2281:H2300/);
+  sheet.eachRow(row => row.eachCell(cell => assert.ok((cell.formula?.length ?? 0) <= 8192, cell.address)));
+  await assert.rejects(writeProductionExcel([{ ...input, rows: rows.concat(part) }], logo), /2000 行/);
+  await assert.rejects(writeProductionExcel([{ ...input, revision: undefined, rows: rows.slice(0, 501) }], logo), /500 行/);
+  sheet.getCell("B2301").value = "extra";
+  await assert.rejects(readProductionExcel(await book.xlsx.writeBuffer()), /2000 行/);
+  sheet.getCell("J1").value = "1 台";
+  await assert.rejects(readProductionExcel(await book.xlsx.writeBuffer()), /500 行/);
 });
 
 test("a long part name stays editable without increasing the physical row height", async () => {

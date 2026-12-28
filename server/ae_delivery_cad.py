@@ -111,6 +111,29 @@ def changes(bill,request):
         result.append(f'板面孔位  {len(prior["openings"])} → {len(opened)} 处')
 
 
+def _ordered_parts(mesh, order):
+    """Reorder only a matching set for numbering. The machining mesh is never rewritten."""
+    if not order:
+        return mesh
+    parts = {p["id"]: p for p in mesh["parts"]}
+    if len(parts) != len(mesh["parts"]) or len(order) != len(parts) or set(order) != parts.keys():
+        return mesh
+    return dict(mesh, parts=[parts[key] for key in order])
+
+
+def _part_reviews(bill, request):
+    """Record differences from the supplied drawing set without creating an order item or a cut."""
+    brace = next((r for r in bill["rows"] if r.get("part") == "brace" and r["code"] == "FJ.WJJ.510"), None)
+    if not brace:
+        return
+    bill["issues"].append(dict(no=brace["no"], action="drawing",
+        text="弯角件排孔、端孔与同图号原图不同，孔径、孔数及位置待核，详见弯角件零件图。"))
+    panels = request["materialBom"]["structurePlan"]["panels"]
+    status = "本版为通用安装条" if panels.get("strips") else "本版未选配"
+    bill["issues"].append(dict(no="", action="drawing",
+        text=f"嘉盛前门安装条 FJ.JSAZT.347（{status}）与通用件的排孔和端槽位置待核，勿直接套用。"))
+
+
 def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=None):
     progress("装配配件并生成整柜 STEP", 87)
     # The read-only drawing lookup is also used in the workbench, outside the CAD runtime.
@@ -122,8 +145,10 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
     import numpy as np
     if scene is None:
         scene=scene_for(work,request)
-    mesh=read(work/"mesh.json")
+    mesh=_ordered_parts(read(work/"mesh.json"),request.get("installationOrder"))
     bill=build_bill(request,mesh,scene)
+    if ae_sheet_bridge.print_parts(request) == ae_sheet_bridge.BOOK_PARTS:
+        _part_reviews(bill, request)
     changes(bill,request)
     bill.update(hash=request["sourceHash"],pages=[],downloads={})
     schema=request["materialBom"]
@@ -181,8 +206,8 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
         page=register(title,code,nums,category,paper.hits)
         paper.save(folder,page["key"])
         files[page["svg"]]=folder/(page["key"]+".svg")
-        if printable and code=="AZ-01":
-            page.update(paper="A3",installationEdition=ae_sheet_bridge.INSTALLATION_EDITION,
+        if printable and (code == "AZ-01" or getattr(paper, "edition", None) == ae_sheet_bridge.POSITION_EDITION):
+            page.update(paper="A3",installationEdition=paper.edition,
                         plotRatio=paper.sheet["ratio"],pdf=page["dwg"][:-4]+".pdf")
             files[page["pdf"]]=folder/(page["key"]+".pdf")
         fresh.append(page)
@@ -199,7 +224,8 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
         dwg=converted/(stem+".dwg")
         if "installationEdition" in page:
             from drawings import signature
-            expected=dict(part="installation",plotRatio=page["plotRatio"],attributes={"图纸编号":page["code"]})
+            expected=dict(part="installation",plotRatio=page["plotRatio"],
+                          attributes={"图纸编号":page["code"], "标记A":bill["revision"]})
             proof=ae_sheet_bridge._verify(work,folder/(stem+".dxf"),again/(stem+".dxf"),expected,signature)
             page["roundtrip"]=proof["roundtripGeometryEqual"] and proof["layoutVerified"]
             files[page["dwg"]]=dwg

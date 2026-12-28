@@ -1,3 +1,4 @@
+import { previewFreight } from "./quote-freight";
 import { registerAccountSwitchDraft } from "./preview-account-drafts";
 import { useSelectionBackup, useQuoteReadRetry } from "./draft-recovery";
 import { cabinetSpecification, discountLabel } from "./quote-presentation";
@@ -24,7 +25,7 @@ import { FileDropzone } from "./arc/file-dropzone/file-dropzone";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
 import { DrawingViewer } from "./selection-drawing";
 import { SpecForm, DimensionOrigins, labels, findIssue, cabinetDoorFields, doorOptionLabel, doorValue,
-  hasCombinedDoorField, withCabinetUnit, dimensionKeys, isDimensionField, formatSelectionDimensions } from "./selection-specs";
+  quantityIssue, hasCombinedDoorField, withCabinetUnit, dimensionKeys, isDimensionField, formatSelectionDimensions } from "./selection-specs";
 import { cabinetCategory, cabinetLabel, draftCabinetFields, isSalesAE, mountingPlate } from "./selection-mount-material";
 import { FitStudio } from "./fitting-studio";
 import { isAE, type TrialItem } from "./fitting-layout";
@@ -270,6 +271,18 @@ function matchesOutputRates(signature: string, lines: SalesPriceLine[], output?:
   } catch { return false; }
 }
 
+function PendingPricingGuard() {
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+  return null;
+}
+
 function priceInCents(value: string) {
   const amount = Number(value);
   return /^(?:\d{1,10}(?:\.\d{0,2})?|\.\d{1,2})$/.test(value) && amount <= 1_000_000_000
@@ -373,6 +386,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   const [inspectMaterial, setInspectMaterial] = useState(false);
   const [legacyCalculation, setLegacyCalculation] = useState(() => approved ? null : recentCalculation<CalculationResult>("nodo.quote.calculation." + id));
   const [calculation, setCalculation] = useState(() => approved ? null : recentCalculation<SalesPriceResult>(salesCalculationKey(id)));
+  const lastCalculation = useRef(-Infinity);
   const [calculating, setCalculating] = useState(false);
   const [calculationError, setCalculationError] = useState("");
   const [freightEdit, setFreightEdit] = useState<string>();
@@ -762,7 +776,6 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   const allocatedFreight = Object.values(savedProductFreight).reduce((sum, cents) => sum + cents, 0);
   const freightCents = approved ? approved.freightCents ?? allocatedFreight
     : settings?.projectFreightCents ?? (allocatedFreight + (settings?.freightCents ?? 0));
-  const productFreight = savedProductFreight[line.key] ?? 0;
   const freightText = freightEdit ?? (freightCents ? (freightCents / 100).toFixed(2) : "");
   const freightDraft = freightText.trim() ? priceInCents(freightText.trim()) : 0;
   const migrateFreight = !pricingReadOnly && freightCents > 0 && settings?.projectFreightCents === undefined;
@@ -773,6 +786,10 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     const quantity = Number(item.fields.quantity || item.quantity);
     return Number.isSafeInteger(quantity) && quantity > 0 ? sum + quantity : NaN;
   }, 0);
+  const previewShares = pendingFreight && freightDraft !== undefined
+    ? previewFreight(freightDraft, freightItems) : undefined;
+  const displayedShares = pendingFreight ? previewShares ?? {} : savedProductFreight;
+  const productFreight = displayedShares[line.key] ?? 0;
   const freightUnit = products.length ? "台" : "件";
   const freightHint = freightDraft === undefined ? "请填写非负金额，最多两位小数。"
     : pricingReadOnly && (approved || settings?.projectFreightCents === undefined) ? "已按当前版本记录计入报价。"
@@ -781,7 +798,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     : "共 " + unitCount + " " + freightUnit + "，每" + freightUnit + (freightDraft % unitCount ? "约 " : " ")
       + formatAmount(freightDraft / unitCount / 100)
       + (products.length && products.length !== calculationLines.length ? "，附件不参与分摊" : "")
-      + (pendingFreight ? "，核算后生效" : "，本产品分摊 " + formatAmount(productFreight / 100));
+      + (pendingFreight && !previewShares ? "，核算后生效" : "，本产品分摊 " + formatAmount(productFreight / 100));
   const pendingDiscounts = seriesDiscounts.filter(group => group.changed);
   const rates = new Map(calculationLines.map((item, index) => {
     const key = item.key;
@@ -874,8 +891,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     return { ...row, series: series === "ACCESSORY" ? "独立附件" : selectedSeries(item.fields)?.label ?? series,
       unitPrice, amount, discountFactor: rate.fixed ? 1 : row.discountFactor };
   });
-  const previewTotal = displayLines.every(row => row.amount !== undefined) && displayLines.length
-    ? displayLines.reduce((sum, row) => sum + Math.round((row.amount ?? 0) * 100), freightCents) / 100 : undefined;
+  const previewTotal = freightDraft !== undefined && (!pendingFreight || previewShares) && displayLines.every(row => row.amount !== undefined) && displayLines.length
+    ? displayLines.reduce((sum, row) => sum + Math.round((row.amount ?? 0) * 100), freightDraft) / 100 : undefined;
   const productAmount = displayLines.find(item => item.id === line.key)?.amount;
   const productSubtotal = productAmount === undefined ? undefined : Math.round(productAmount * 100 + productFreight) / 100;
   const revisionTotal = detailLines.every(item => item.amount !== undefined)
@@ -1041,6 +1058,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
 
   async function submitCalculation(confirm = false) {
     if (busy || calculating || pricingReadOnly) return;
+    // Very fast responses can re-enable the button between the two clicks.
+    if (!pricingIssue && !Object.keys(edits).length && performance.now() - lastCalculation.current < 600) return;
     setCalculationError("");
     setError("");
     setNotice("");
@@ -1048,6 +1067,19 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
     if (pricingIssue && !pricing) {
       if (!confirm) setCalculationError(pricingIssue);
       return;
+    }
+    if (pricing) {
+      const zeroRows = displayLines.filter(row => {
+        const rate = rates.get(row.id)!;
+        return !rate.fixed && rate.factor === 0 && (rate.changed ||
+          pendingDiscounts.some(group => group.series === rate.series));
+      });
+      if (zeroRows.length) {
+        const sample = zeroRows.slice(0, 3).map(row => row.name).join("、");
+        const total = previewTotal === undefined ? "整单金额待重新计算。" : "预计含运费合计 " + formatAmount(previewTotal) + "。";
+        if (!window.confirm("确认使用零折扣？\n" + sample + (zeroRows.length > 3 ? "等" : "") +
+          "共 " + zeroRows.length + " 项的可折扣部分将按 0 元计价。固定价部分与运费不打折。\n" + total)) return;
+      }
     }
     if (revising && pricing) {
       void change(() => saveQuotePricing(id, pricing), () => {
@@ -1064,6 +1096,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       else setCalculationError(reason);
     }
     for (const [index, item] of calculationLines.entries()) {
+      const quantityError = quantityIssue(item.fields);
+      if (quantityError) return showConfigurationIssue(item, "quantity", quantityError);
       const series = salesLines[index].fields.series?.replace(/_(SINGLE|DOUBLE)$/, "");
       if (item.fields.kind !== "accessory" && mergedSeries(series ?? "") !== "AE") {
         incomplete(item, "kind", series ? "当前核算支持 AE，请核对产品系列。" : "请选择产品系列。");
@@ -1114,6 +1148,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         });
       }
       const snapshot = { signature: quoteSalesSignature(salesLines.map(row => ({ ...row, factor: rates.get(row.key)?.factor ?? row.factor })), result.priceAudit), result, reviewRound: review?.round };
+      lastCalculation.current = performance.now();
       setCalculation(snapshot);
       if (!checkingData) {
         openWorkspaceTab("pricing");
@@ -1371,6 +1406,10 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   }
   function saveReviewEdits() {
     if (!doc || busy || !revising) return;
+    for (const item of calculationLines) {
+      const message = quantityIssue(item.fields);
+      if (message) return showConfigurationIssue(item, "quantity", message);
+    }
     if (Object.values(edits).some(item => item.calculated) && (!currentCalculation || calculationStale)) {
       setWorkspaceTab("pricing");
       setError("报价数据已修改，请在调价页重新计算后保存。");
@@ -1429,6 +1468,8 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
   const issueNumber = /^第 (\d+) 项/.exec(calculationError)?.[1];
   const issueProduct = doc.lines.find(item => String(item.number) === issueNumber);
   function store(status: "draft" | "confirmed", afterSave?: () => void) {
+    const quantityError = quantityIssue(f);
+    if (quantityError) return showConfigurationIssue(line, "quantity", quantityError);
     if (revising && buffer?.calculated && (!currentCalculation || calculationStale)) {
       setWorkspaceTab("pricing");
       setError("报价数据已修改，请在调价页重新计算后保存。");
@@ -1680,7 +1721,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
         setCalculationError("");
       }} />
   );
-  const checkTotal = pendingLines.length || pendingDiscounts.length ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal;
+  const checkTotal = pendingLines.length || pendingDiscounts.length || pendingFreight ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal;
   const right = (
     <section className="sel-form-pane" aria-label={checkingData ? "调价" : "逐项选型"}>
       <Tabs className="sel-workspace-tabs" value={activeTab} onValueChange={openWorkspaceTab}>
@@ -1868,7 +1909,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
                   <div className="quote-product-pricing-summary">
                     <div>{doc.lines.length === 1 && <h3>{selectedProduct}</h3>}<small>{selectedAccessories.length ? selectedAccessories.length + " 项选配零件" : "无选配零件"}</small></div>
                     <div><small>{productFreight ? "本产品小计（含运费）" : "本产品小计"}</small>
-                      <strong className="tabular">{pendingFreight ? "运费待核算" : calculationAmount(productSubtotal)}</strong></div>
+                      <strong className="tabular">{pendingFreight && !previewShares ? "运费待核算" : calculationAmount(productSubtotal)}</strong></div>
                   </div>
                   {quoteResult && <PriceBreakdown label="固定报价" rows={fixedPricing} formatAmount={formatAmount}/>}
                   {quoteResult && <PriceBreakdown label="折扣面价" rows={productPriceRows(quoteResult.discounted, true)} formatAmount={formatAmount}/>}
@@ -2021,6 +2062,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       formatAmount={formatAmount} />;
   const bidWarning = !doc.bid?.submitted && !doc.bid?.result ? bidDeadlineWarning(doc.bid?.deadline) : "";
   return <>
+    {!pricingReadOnly && (pendingLines.length > 0 || pendingDiscounts.length > 0 || (pendingFreight && freightEdit !== undefined)) && <PendingPricingGuard />}
     {technicalCostingOpen && <QuoteTechnicalCostingDialog quoteId={id} code={doc.code} canRequest={!readOnly && !approved && !awaitingReview}
       onClose={() => {
         setTechnicalCostingOpen(false);
@@ -2257,7 +2299,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
       </Dialog>
     </section>
     {checkingData && <QuoteDetailTabs className="quote-selection-detail-section" formatAmount={formatAmount}
-      lines={displayLines} costs={costResult?.costs} freight={Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={savedProductFreight}
+      lines={displayLines} costs={costResult?.costs} freight={pendingFreight ? 0 : Math.max(0, freightCents - allocatedFreight) / 100} productFreightCents={displayedShares}
       salesDetail={{
         audit: costAudit,
         materials: materialView,
@@ -2267,7 +2309,7 @@ export function QuoteSelectionScreen({ quote, approved, canRevise, orderLinked, 
           openWorkspaceTab("prices", true);
           setSide("spec");
         },
-        freightPending: pendingFreight,
+        freightPending: pendingFreight && !previewShares,
         costStatus: approved || review ? "未记录" : calculationStale ? "待重算" : currentCalculation ? "未核算" : "待计算",
         stale: Boolean(currentCalculation && calculationStale || pendingFreight || pendingLines.length || pendingDiscounts.length),
         renderFactor: row => {

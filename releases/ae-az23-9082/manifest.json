@@ -1,0 +1,62 @@
+{
+  "base": "2578b5c29a65e2c56f3cb8acab65cceb49585e15",
+  "technicalBase": "2578b5c29a65e2c56f3cb8acab65cceb49585e15",
+  "files": {
+    "server/ae_delivery_cad.py": [
+      "70b0568426fc8a0782fa73cabb87e285eb9a00db54797d1cd72a9165521fd3ad",
+      "269bd2946bff79cb632b84ad6c8009ffae8f2a90ee6e5d75c26deedca60822e4"
+    ],
+    "server/ae_delivery_paper.py": [
+      "86d8c00c2533c3ad8357cc67cbcace78ad7278bd3c983a28d8c52d44076f41a3",
+      "cf71ea1374cc16ea4af5a918c0020373ee4242371f3dcdc02990e853e0002033"
+    ],
+    "server/ae_installation_fittings.py": [
+      "13a1f5bbb4d91cf2ddf30f541192ae27bebc3799f00fc2220827b2de78f3b531",
+      "880f27dab070d54136f5e31b56bbfc7c5377a3b94585a312a66e86973fc1aa29"
+    ],
+    "server/ae_installation_joint.py": [
+      "d33a3fbaf21c4e0ae7a4cf7b025fc23dee2cb6e3e4fc5a4d0affd820ab91330f",
+      "ac99fbe8a483315f472b32662d2b031e8ae3f1bdc3c579dd7662d17e50ea3709"
+    ],
+    "server/ae_installation_views.py": [
+      "2343bd02f30ff8bd8c75cdb54ad76dceb29145e39acfb2cf9c19675a8b8cf17e",
+      "d1d9351837aa2faafc3e918c8fe04a70f54c3e1ca2c74ebfe80b57d5d71b265e"
+    ],
+    "server/ae_position.py": [
+      null,
+      "e1baedfdfb8695c923b88d7ebc7437de266d9b3a2caffdfae913fbf6cb1d523f"
+    ],
+    "server/ae_position_details.py": [
+      null,
+      "da6bab45bb0af1c5b32db60967ea73ef076b487623adbeda30af7d2d3b5e30b2"
+    ],
+    "server/ae_position_views.py": [
+      null,
+      "f847756ec9a8153d0dac956f7fd644ef35fb50c69f76a5d4b5b84cbb9ab45094"
+    ],
+    "server/ae_sheet_bridge.py": [
+      "cf6458d8d3ae400dfe3156d5f4e03f1cc6aedf9b1c7aa8e978576e757334f234",
+      "180aee77c61148c22bfaee67f4b5b07726398cae493e864f78edee52a259e224"
+    ],
+    "server/ae_sheet_frame.py": [
+      "35b351011402308cfe0c28f555b36e97cf05405222a27bc5f53c0c9b52ed906b",
+      "d89d28522c3b92790c8c29ebcd790433dd33e3740c8295f8e77dc2a54ae75ab3"
+    ],
+    "server/ae_sheet_marks.py": [
+      "e0d45acd8065dfbd6389b636dcb6397fe326fe0d9752c4e32fc4fb789d0ff090",
+      "f4658cf644723e0a16475e55d31592cef25e1070b999f4d07e6e5ae4c924950e"
+    ],
+    "server/engineering_draw_cad.py": [
+      "0b5b4b50defb810fb98400abd42b5ddced9192528ffe07d7199f55ab7f0ab9ae",
+      "174d436164000e12fbaddf6ed3bf9e5a51fe9891fc1907156d223d38bdb90644"
+    ],
+    "server/engineering_drawings.py": [
+      "b3efd486a148ed22af35067e3d35f9bc0b1e82fa382bdecb793943106937efe3",
+      "d56a66664f4f41a3d1c66d7550a37e1bc6e4b3dc059bb7b834f1ec2e38554c0c"
+    ],
+    "server/engineering_projects.py": [
+      "c5360b678fc88be811a6c894a5e0ba598aababcb34c96d63faee211973928cd8",
+      "7d320a4c1ad9f005977c8aafa404898c38872f4f9c34f15a566bcc7c9e41e38b"
+    ]
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "base": "1f31cc99161e7a4ab8fb96b4a126939905652cc7",
+  "technicalBase": "30ae5fbd57710f98046d921ebeca6e0be4ad4377",
+  "files": {
+    "server/ae_delivery_cad.py": [
+      "d38fce7adcec02ad40c5ee3955380aed03bc7a22aae77fd78082e53950f665ea",
+      "70b0568426fc8a0782fa73cabb87e285eb9a00db54797d1cd72a9165521fd3ad"
+    ],
+    "server/ae_delivery_paper.py": [
+      "60fc00c56d37d92f09c6749387b878238b60188886e5141a097e1175c48355a0",
+      "86d8c00c2533c3ad8357cc67cbcace78ad7278bd3c983a28d8c52d44076f41a3"
+    ],
+    "server/ae_installation.py": [
+      "26d36f69e5d3472278f45298b90f77827de7a9ebfca5f21d6d94fee07821ae2d",
+      "6b6c8d420f0255bb020fb7f9e53f53aebd0a799bd49cbcf61b8fd03e62b87f14"
+    ],
+    "server/ae_installation_field.py": [
+      null,
+      "8fe844b57dad8f13199553cc039ecd84eef6a0c7676bdb96a37f6d326528ed0d"
+    ],
+    "server/ae_installation_fittings.py": [
+      null,
+      "13a1f5bbb4d91cf2ddf30f541192ae27bebc3799f00fc2220827b2de78f3b531"
+    ],
+    "server/ae_installation_joint.py": [
+      null,
+      "d33a3fbaf21c4e0ae7a4cf7b025fc23dee2cb6e3e4fc5a4d0affd820ab91330f"
+    ],
+    "server/ae_installation_views.py": [
+      null,
+      "2343bd02f30ff8bd8c75cdb54ad76dceb29145e39acfb2cf9c19675a8b8cf17e"
+    ],
+    "server/ae_sheet_bridge.py": [
+      "48dbc1ef237719f831488eff2cf53f39dfb69ea42c4bfb40bca3074ef05ef360",
+      "6e7ba0e45f17d9cbace1800e886ae6cccd508026ffb844b616678b83fa9acba9"
+    ],
+    "server/engineering_draw_cad.py": [
+      "9524dc113019b6ec8e543f23ae4e32aab6997a0a81c2eb9d490fafb1f851347a",
+      "11982ea2d1e7416cf1a4da2ab1a4dd75f82526c6bbd3b39b8f77b81e6fc5093b"
+    ],
+    "server/engineering_drawings.py": [
+      "58cc73613cc42e4d2e81be374685ade8dbc4263f8bdfdd2a6963c3541e4212ba",
+      "c4bae21882faf029fc45d356a7d4171ca031092d116819752bfb231a13430575"
+    ],
+    "server/engineering_projects.py": [
+      "f155b37b4a5ae457bfba5a9c25b77cd87af3db8397c318c4080d4b41f9dc3e3a",
+      "290c4a8dc88f52a3ec44e657dc4157a4d01dd969e37a00fbdbaa4fce909b0425"
+    ]
+  }
+}

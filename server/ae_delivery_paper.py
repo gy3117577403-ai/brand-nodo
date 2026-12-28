@@ -165,14 +165,21 @@ def documents(bill,mesh,scene,sheet,*,printable=False):
         objs.append(dict(p,layer="FITTING",face=p.get("face","right" if p["side"]=="右门" else "left")))
     if printable:
         from ae_installation import Installation
-        paper=Installation(bill,objs,hinge)
+        paper=Installation(bill,objs,hinge,sheet)
     else:
         paper=Paper(bill,"整柜装配    /    "+size,"AZ-01","正视投影显示内部轮廓。开门视图用于核对装配方向，实际位置见定位表。")
         for x,y,w,h,mode,label in [(11,119,211,143,"front","正视 · 含内部件"),(227,119,182,143,"side","侧视"),
                                    (11,24,162,89,"top","俯视"),(179,24,230,89,"open","开门 · 110° 方位示意")]:
             draw_view(paper,objs,(x,y,w,h),mode,label,width,hinge,mode=="front")
     yield paper,"整柜装配图","AZ-01",[r["no"] for r in rows if r["points"]],"installation"
-    for area,code in (("门板","AZ-02"),("箱体","AZ-03")):
+    areas = (("门板", "AZ-02"), ("箱体", "AZ-03"))
+    if printable:
+        from ae_sheet_bridge import FIELD_EDITION
+        if paper.edition == FIELD_EDITION:
+            from ae_position import positions
+            yield from positions(bill, objs, hinge, sheet)
+            areas = ()  # Keep independent CK component sheets below.
+    for area,code in areas:
         relevant=[r for r in rows if r["area"]==area and r["points"]]
         if not relevant:continue
         numbers=[r["no"] for r in relevant]

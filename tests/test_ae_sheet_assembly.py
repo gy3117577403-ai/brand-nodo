@@ -9,7 +9,8 @@ from unittest.mock import Mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 
 from ae_sheet_assembly import Assembly, _bore_edges, _check_labels, mounting_pattern
-from ae_sheet_layout import LAYOUTS, _cabinet, _locate
+from ae_sheet_layout import _cabinet, _locate
+from ae_sheet_fit import try_mark
 from ae_sheet_marks import Paper
 
 
@@ -34,7 +35,10 @@ class AssemblyTest(unittest.TestCase):
         self.mesh = dict(dimensions=dict(width=400, height=570, depth=250), hinge=[9.05, 7.9, 0])
         self.pieces = dict(door=dict(bounds=[[2.5, 0, 3], [397.5, 15, 567]]), wrap={},
                            mount=dict(bounds=[[27.5, 222.5, 17.5], [372.5, 225, 552.5]]))
-        self.pos = LAYOUTS["assembly"]
+        # Keep the original rig to test the dimension routines independently
+        # of the new placement search.
+        self.pos = dict(front=(161, 146), left=(67, 146), right=(256, 146), rear=(353, 146),
+                        above=(161, 48), below=(161, 244))
 
     def test_one_small_through_bore_per_concentric_stack(self):
         entities = rear()
@@ -50,6 +54,16 @@ class AssemblyTest(unittest.TestCase):
         snapshot = deepcopy(source)
         self.assertEqual(list(_bore_edges(source, 180, -265, 8.5)), rear()+[beyond])
         self.assertEqual(source, snapshot)
+
+    def test_cover_expands_paper_rails_without_moving_the_case_datums(self):
+        g = paper()
+        overhang = _cabinet(g, "assembly", self.pos, self.mesh, self.pieces,
+                            ((-30, -30.1, 0), (430, 250, 630)))
+        self.assertEqual(overhang, (5, 5, 10))
+        self.assertTrue({"400", "570", "250 柜深", "460", "630", "280.1 含附件"} <= set(labels(g)))
+        left = self.pos["front"][0] - 230/g.ratio
+        height = next(it for it in g.items if it.get("text") == "564")
+        self.assertLess(height["x"], left)
 
     def test_model_dimensions_and_review_flag_do_not_force_original_values(self):
         for bore in (8.5, 10):
@@ -102,10 +116,10 @@ class AssemblyTest(unittest.TestCase):
         g = paper()
         g.text("530", 308, 145)
         for point in ((308, 145), (255, 240), (24, 55)):
-            self.assertFalse(Assembly.try_mark(g, Paper.text, "H1", *point))
+            self.assertFalse(try_mark(g, Paper.text, "H1", *point))
         self.assertEqual(labels(g), ["530"])
         self.assertEqual(len(g.occupied), 1)
-        self.assertTrue(Assembly.try_mark(g, Paper.text, "H1", 75, 60))
+        self.assertTrue(try_mark(g, Paper.text, "H1", 75, 60))
         g.line(30, 60, 110, 60, witness=True)
         g.line(30, 60, 110, 60, "VIEW")
         g.break_centers()

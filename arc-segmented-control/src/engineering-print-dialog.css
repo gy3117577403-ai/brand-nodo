@@ -1,0 +1,77 @@
+.eng-print-book[role="dialog"] {
+  display: flex;
+  flex-direction: column;
+  width: min(1450px, 100vw - 32px);
+  height: min(1060px, 100dvh - 32px);
+}
+.eng-print-book[role="dialog"] > div:first-child { padding: 14px 18px; }
+.eng-print-book[role="dialog"] > div:last-child {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px;
+}
+.eng-print-book .eng-print-pages {
+  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 250px;
+}
+.eng-print-pages .eng-draw-directory button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.eng-print-pages .eng-draw-directory button span {
+  flex: none;
+  width: 3ch;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  text-align: end;
+}
+.eng-print-pages .eng-draw-surface { min-height: 0; }
+.eng-print-pages select { display: none; }
+.eng-print-turn, .eng-print-book footer, .eng-print-book footer > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.eng-print-turn span {
+  min-width: 8ch;
+  text-align: center;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.eng-print-book footer { flex-wrap: wrap; }
+.eng-print-book footer > span {
+  flex: 1 1 220px;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.eng-print-book footer [role="alert"] { color: var(--overdue); }
+.eng-print-book footer > div { margin-inline-start: auto; flex-wrap: wrap; }
+
+@media (max-width: 740px) {
+  .eng-print-book[role="dialog"] > div:first-child,
+  .eng-print-book[role="dialog"] > div:last-child { padding: 12px; gap: 10px; }
+  .eng-print-book .eng-print-pages { grid-template-columns: minmax(0, 1fr); }
+  .eng-print-pages .eng-draw-directory, .eng-print-pages .eng-print-page-title { display: none; }
+  .eng-print-pages .eng-draw-workspace { border: 0; padding: 0; }
+  .eng-print-pages .eng-draw-caption { padding-inline: 0; }
+  .eng-print-pages select {
+    display: block;
+    flex: 1 1 175px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--surface-raised);
+    color: var(--text);
+    font: inherit;
+  }
+  .eng-print-turn { margin-inline-start: auto; }
+  .eng-print-book .eng-draw-zoom { gap: 2px; right: 5px; }
+  .eng-print-book .eng-draw-zoom button { padding-inline: 8px; }
+}

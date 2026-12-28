@@ -571,6 +571,14 @@ async function run() {
     await button(adjust, "保存调整").click();
     await adjust.waitFor({ state: "hidden" });
     await singleAmount(selected, 2);
+    for (const text of ["-7", "0", "1.5", "3a4", ""]) {
+      await input("quantity").fill(text);
+      await input("quantity").press("Tab");
+      assert.equal(await input("quantity").inputValue(), text);
+      assert.equal(await input("quantity").getAttribute("aria-invalid"), "true");
+      await button(page.locator(".sel-save-actions"), "保存并计算").click();
+      await page.locator('[data-spec="quantity"] [role="alert"]').waitFor();
+    }
     await input("quantity").fill("2");
     await input("quantity").press("Tab");
     await amounts(hinge, 6, 12);
@@ -859,14 +867,36 @@ async function run() {
           assert.equal(await groups.locator("input").count(), 1);
           await groups.getByText("AE 系列", { exact: true }).waitFor();
           const factor = groups.locator("input").first();
+          const confirm = button(page.locator(".quote-pricing-actions"), "保存并计算");
+          let calculations = 0;
+          const countCalculation = req => {
+            if (req.url() === quote + "/confirm-calculation" && req.method() === "POST") calculations++;
+          };
+          page.on("request", countCalculation);
+          await factor.fill("0");
+          const prompt = page.waitForEvent("dialog");
+          const click = confirm.click();
+          const warning = await prompt;
+          await warning.dismiss();
+          await click;
+          assert.match(warning.message(), /共 1 项.*0 元/);
+          assert(await generate.isDisabled());
+          assert.equal(calculations, 0);
           for (const [discount, delivery] of [["0.9", "100.01"], ["1", "0.00"]]) {
             await factor.fill(discount);
             await factor.press("Enter");
             await freight.fill(delivery);
+            await freight.press("Enter");
             assert(await generate.isDisabled());
+            const preview = await page.locator(".quote-check-total strong").innerText();
+            assert((await cells.nth(5).innerText()).endsWith(delivery));
+            const unload = () => page.evaluate(() =>
+              !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+            assert(await unload());
+            calculations = 0;
             const [saved] = await Promise.all([
               page.waitForResponse(r => r.url() === quote + "/confirm-calculation" && r.request().method() === "POST"),
-              button(page.locator(".quote-pricing-actions"), "保存并计算").click(),
+              confirm.dblclick({ delay: 45 }),
             ]);
             assert(saved.ok(), await saved.text());
             await page.locator(".quote-generate-actions button:enabled").waitFor();
@@ -876,12 +906,16 @@ async function run() {
             const amount = Number((await cells.nth(9).innerText()).replace(/[^0-9.]/g, ""));
             assert(discount === "1" ? amount === cold.total : amount > 0 && amount < cold.total);
             const total = await page.locator(".quote-check-total strong").innerText();
+            assert.equal(preview, total);
+            assert.equal(calculations, 1);
+            assert.equal(await unload(), false);
             assert.equal(Number(total.replace(/[^0-9.]/g, "")), amount + Number(delivery));
             await generate.click();
             await page.locator("#sales-output-document").waitFor();
             assert((await page.locator("#sales-output-document").innerText()).includes(total));
             await button(page, "返回修改").click();
           }
+          page.off("request", countCalculation);
         }
       }
       if (material !== galvanized) await page.locator("#sales-output-progress").getByRole("button", { name: "选型配置", exact: true }).click();

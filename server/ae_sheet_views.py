@@ -180,11 +180,11 @@ def project_views(part, p, job, records, pieces=None):
         from source_design import layout as weld_layout, shape_for
         layout = weld_layout(p, part, shape_for(p, part, records))
         filename = "body_weld_projection.dxf"
-    elif part == "formed_top":
+    elif part.startswith("formed_"):
         from formed_template import layout as formed_layout
         from reference_models import legacy_parameters
-        layout = formed_layout("top", legacy_parameters(p))
-        filename = "formed_top_projection.dxf"
+        layout = formed_layout(part.removeprefix("formed_"), legacy_parameters(p))
+        filename = f"{part}_projection.dxf"
     else:
         raise ValueError("未登记的 AE 样板视图")
 
@@ -194,8 +194,12 @@ def project_views(part, p, job, records, pieces=None):
     else:
         from modular_drawing import views
         entities = _entities(views(records, p, part.removeprefix("formed_")))
-    names = _TOP if part == "formed_top" else _CABINET
-    opposite = {} if part == "formed_top" else _opposite(p, layout, part == "body_weld")
+    if part.startswith("formed_"):
+        names = _TOP if part == "formed_top" else {v["id"]: v["id"] for v in layout["views"]}
+        opposite = {}
+    else:
+        names = _CABINET
+        opposite = _opposite(p, layout, part == "body_weld")
     layers = entities.groupby(dxfattrib="layer")
     result = {}
     for view in layout["views"]:
