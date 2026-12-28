@@ -948,6 +948,8 @@ async function run() {
         if (material === cold) {
           const generate = page.locator(".quote-generate-actions button");
           const freight = page.locator("#quote-project-freight");
+          assert.equal(await freight.inputValue(), "");
+          assert.equal(await page.locator("#quote-project-freight-description").count(), 0);
           const groups = page.locator(".quote-product-discount");
           assert.equal(await groups.locator("input").count(), 1);
           await groups.getByText("AE 系列", { exact: true }).waitFor();

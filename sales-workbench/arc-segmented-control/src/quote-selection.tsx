@@ -876,7 +876,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const freightHint = freightDraft === undefined ? "请填写非负金额，最多两位小数。"
     : pricingReadOnly && (approved || settings?.projectFreightCents === undefined) ? "已按当前版本记录计入报价。"
     : !unitCount ? "填写产品数量后自动平摊。"
-    : !freightDraft ? "共 " + unitCount + " " + freightUnit + "，整单填写一次，按数量平摊。"
+    : !freightDraft ? undefined
     : "共 " + unitCount + " " + freightUnit + "，每" + freightUnit + (freightDraft % unitCount ? "约 " : " ")
       + formatAmount(freightDraft / unitCount / 100)
       + (products.length && products.length !== calculationLines.length ? "，附件不参与分摊" : "")
