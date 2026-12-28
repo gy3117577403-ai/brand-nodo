@@ -38,7 +38,8 @@ export function SupplyItem({ row, usageLabel = "每台用量" }: { row: SupplyCo
       <span>{usage}</span>
       <span>{rate}</span>
       {row.included ? <strong className="supply-included">已含</strong> : row.amount == null
-        ? <strong className="supply-issue">待补</strong> : <strong>{money(row.amount)}</strong>}
+        ? <strong className="supply-issue">{/价|未绑定自制件成本公式/.test(row.issue ?? "") ? "待补价" : "待补"}</strong>
+        : <strong>{money(row.amount)}</strong>}
       <ChevronDown size={15} aria-hidden />
     </summary>
     <dl>

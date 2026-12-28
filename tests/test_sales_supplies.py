@@ -64,40 +64,61 @@ class SupplyTests(unittest.TestCase):
             data = self.read(sample(salesAssembly={"standard": []}, supplies={"subtotal": 0}, quantity="2"))
         bill = data["supplies"]
         self.assertEqual((bill["subtotal"], bill["total"], bill["quantity"], bill["trial"], bill["complete"]),
-                         (76.60, None, 2, True, False))
+                         (54.60, None, 2, True, False))
         rows = {r["name"]: r for r in bill["rows"]}
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), 7)
         self.assertEqual({r["name"]: r["amount"] for r in rows.values() if r["amount"] is not None},
-                         {"AE 箱铰链配件": 20, "吊环": 22, "MS821 大锁": 23,
+                         {"AE 箱铰链配件": 20, "MS821 大锁": 23,
                           "配套锁杆（155）": 5.8, "配套锁杆（156）": 5.8})
         self.assertEqual({r["name"]: r["quantity"] for r in rows.values() if r.get("issue")},
-                         {"吊环加强板": 4, "安装板种焊螺柱": 6, "接地种焊螺柱": 2, "PU 发泡密封条": 1})
+                         {"安装板种焊螺柱": 6, "接地种焊螺柱": 2, "PU 发泡密封条": 1})
         self.assertEqual(rows["PU 发泡密封条"]["metres"], 5.45441)
         self.assertIn("铰链插销", rows["AE 箱铰链配件"]["companions"])
         self.assertNotIn("安装板", rows)
         self.assertIsNone(data["subtotal"])
 
     def test_current_lock_set_and_per_cabinet_quantity_replace_the_stock_set(self):
-        for mode, keys, amount in [("MS813", {7: 1}, 65), ("MS813-pair", {7: 2}, 88), ("none", {}, 42),
-                                   ("MS821", {8: 1, 10: 1, 11: 1}, 76.6), ("stock", {8: 1, 10: 1, 11: 1}, 76.6)]:
+        for mode, keys, amount in [("MS813", {7: 1}, 43), ("MS813-pair", {7: 2}, 66), ("none", {}, 20),
+                                   ("MS821", {8: 1, 10: 1, 11: 1}, 54.6), ("stock", {8: 1, 10: 1, 11: 1}, 54.6)]:
             with self.subTest(mode=mode):
                 data = self.read(sample(doorLock=mode, quantity="2"))["supplies"]
                 lock = {r["id"]: r["quantity"] for r in data["rows"] if r["group"] == "门锁组件"}
                 self.assertEqual(lock, {f"auxiliary-rate-{k}": v for k, v in keys.items()})
                 self.assertEqual((data["subtotal"], data["quantity"]), (amount, 2))
 
+    def test_lifting_kit_is_optional_and_only_the_selected_depth_tier_is_charged(self):
+        ring, plate = "30315000020", "FJ.AE.DHJQB.50"
+        for depth, count in (("499", 2), ("500", 4), ("600", 4)):
+            with self.subTest(depth=depth):
+                fields = dict(self.fields, depth=depth)
+                empty = sales_assembly.preview(self.db, COMPANY, fields, {}, {})
+                self.assertTrue(empty["ready"], empty["message"])
+                self.assertFalse({r["code"] for r in empty["standard"]} & {ring, plate})
+                eye, = [p for p in empty["options"] if p["code"] == ring]
+                self.assertEqual((eye["specification"], eye["perUnit"], eye["fixed"]),
+                                 ("不锈钢配置", count, True))
+                self.assertNotIn(plate, {r["code"] for r in empty["options"]})
+                selected = {"auxiliary": [dict(id=eye["id"], revision=eye["revision"], perUnit=count)]}
+                bill = self.read(sample(depth=depth, catalogParts=selected))
+                self.assertNotIn(ring, {r["code"] for r in bill["supplies"]["rows"]})
+                purchase, = bill["purchases"]["rows"]
+                self.assertEqual((purchase["code"], purchase["quantity"], purchase["amount"]),
+                                 (ring, count, count * 5.5))
+                follower, = [r for r in bill["parts"] if r["code"] == plate]
+                self.assertEqual((follower["quantity"], follower["amount"]), (count, None))
+
     def test_saved_lock_reprices_without_rewriting_the_frozen_sales_difference(self):
         saved = wb.save_line(self.db, QUOTE, KEYS[0], dict(key=KEYS[0], revision=self.line["revision"],
                              fields=sample(doorLock="MS813"), status="confirmed"))["lines"][0]
-        self.assertEqual(self.read(line=saved)["supplies"]["subtotal"], 65)
+        self.assertEqual(self.read(line=saved)["supplies"]["subtotal"], 43)
         self.db.execute("""UPDATE price_catalog SET price='17.1234', basis='业务价', revision=revision+1,
                         metadata=json_set(metadata,'$.salesPrice','900.00') WHERE id='auxiliary-rate-7'""")
         updated = self.read(line=saved)["supplies"]
         lock, = [r for r in updated["rows"] if r.get("id") == "auxiliary-rate-7"]
-        self.assertEqual((updated["subtotal"], lock["reference"], lock["priceRevision"]), (59.12, False, 2))
+        self.assertEqual((updated["subtotal"], lock["reference"], lock["priceRevision"]), (37.12, False, 2))
         self.db.execute("UPDATE price_catalog SET price=NULL WHERE id='auxiliary-rate-7'")
         missing = self.read(line=saved)["supplies"]
-        self.assertEqual(missing["subtotal"], 42)
+        self.assertEqual(missing["subtotal"], 20)
         self.assertIsNone(next(r for r in missing["rows"] if r.get("id") == "auxiliary-rate-7")["amount"])
         self.assertEqual(wb.documents(self.db, QUOTE)["lines"][0], saved)
 
@@ -107,13 +128,13 @@ class SupplyTests(unittest.TestCase):
         self.insert("poly", "PU 发泡密封条", "R6", "2", "米")
         self.insert("other", "PU 发泡密封条", "R5", "199", "米")
         data = self.ledger(qty=2)
-        self.assertEqual(data["subtotal"], 90.11)
+        self.assertEqual(data["subtotal"], 68.11)
         foam, = [r for r in data["rows"] if r["name"] == "PU 发泡密封条"]
         self.assertEqual((foam["lengthMm"], foam["amount"], foam["reference"]), (5454.41, 10.91, False))
         self.assertIn("÷ 1000", foam["formula"])
         self.insert("collision", "PU 发泡密封条", "R6", "83", "米")
         data = self.ledger()
-        self.assertEqual(data["subtotal"], 79.2)
+        self.assertEqual(data["subtotal"], 57.2)
         self.assertIn("多个", next(r for r in data["rows"] if r["name"] == "PU 发泡密封条")["issue"])
 
     def test_length_rule_multiplies_internal_count_once_even_for_a_pair_of_cabinets(self):
@@ -156,7 +177,7 @@ class SupplyTests(unittest.TestCase):
         inner.update(kind="lock", name="内门 MS821 大锁", perUnit=1)
         rod = dict(name="内门上锁杆", kind="upper", perUnit=1, length=800, unit="根", code="30199000155")
         self.sheet["structurePlan"]["inner"] = dict(kits=[inner, rod])
-        self.assertEqual(self.ledger()["subtotal"], 105.4)
+        self.assertEqual(self.ledger()["subtotal"], 83.4)
         self.db.execute("""UPDATE price_catalog SET price='6',
                         metadata=json_set(metadata,'$.unit','米','$.measure','metre') WHERE id='auxiliary-rate-10'""")
         data = self.ledger()
@@ -207,7 +228,7 @@ class SupplyTests(unittest.TestCase):
         self.db.execute("""UPDATE price_catalog SET metadata=json_set(metadata,'$.specification','新规格')
                         WHERE id='auxiliary-rate-8'""")
         data = self.ledger()
-        self.assertEqual(data["subtotal"], 53.6)
+        self.assertEqual(data["subtotal"], 31.6)
         self.assertIsNone(next(r for r in data["rows"] if r["name"] == "MS821 大锁")["amount"])
         foam = next(r for r in data["rows"] if r["name"] == "PU 发泡密封条")
         self.assertIsNone(foam["amount"])

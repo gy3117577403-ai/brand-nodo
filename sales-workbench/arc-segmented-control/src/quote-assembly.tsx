@@ -8,7 +8,8 @@ import { SearchField } from "./arc/search-field/search-field";
 import { Input } from "./arc/input/input";
 import { materialsChanged } from "./material-management";
 import { amount, loadPrices, type PriceRecord, modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
-import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type DoorLockChoice, type Specs } from "./selection-api";
+import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type AssemblyRow, type DoorLockChoice, type Specs } from "./selection-api";
+import linkage from "./ae-linkage.json" with { type: "json" };
 import { QuoteDoorLock } from "./quote-door-lock";
 import { AccessoryOption, AccessoryPreview, type ModelPreview } from "./quote-accessory-preview";
 import { confirmedLocks } from "./door-lock-policy";
@@ -105,6 +106,44 @@ function Amounts({ part, total }: { part: Pick<PricePart, "perUnit" | "unit">; t
     <span aria-label={total == null ? "用量" : "每台用量"}>{part.perUnit} {part.unit}</span>
     {total != null && <span aria-label="整单用量">{total} {part.unit}</span>}
   </span>;
+}
+
+const rods = linkage.followerFamilies.find(family => family.key === "MS821")?.slots.map(slot => slot.code) ?? [];
+const { leaf, post03, post0301 } = linkage.innerDoor.codes;
+const { code: ring, plate } = linkage.liftingRule;
+// Lifting eyes use the supply catalogue's original ID, even when ordered as optional hardware.
+export const isAssemblyOption = (item?: PriceRecord) => !item?.supplySource || item.code === ring;
+const posts = [post03, post0301];
+const partTitle = (row: AssemblyRow) => [row.code, row.specification].filter(Boolean).join(" · ");
+
+// Presentation only. Matching, saving and costing must retain both original catalogue IDs.
+function assemblyList(rows: AssemblyRow[], selected: PricePart[], invalid: Map<string, string>) {
+  const entries = rows.map(row => ({ ...row, title: partTitle(row) }));
+  function pair(codes: string[], name: string) {
+    const parts = entries.filter(row => codes.includes(row.code));
+    const [first, second] = parts;
+    if (codes.length !== 2 || parts.length !== 2 || first.code === second.code || first.id === second.id ||
+        !Number.isInteger(first.perUnit) || first.perUnit < 1 || first.perUnit !== second.perUnit ||
+        first.total !== second.total || first.unit !== second.unit) return;
+    first.name = name;
+    first.unit = "套";
+    first.linked = false;
+    first.title = parts.map(partTitle).join("\n");
+    entries.splice(entries.indexOf(second), 1);
+  }
+  pair(rods, "配套锁杆");
+  pair(posts, "内门立柱");
+
+  const followers = new Map<string, typeof entries>();
+  const standards = entries.filter(row => {
+    const parent = posts.includes(row.code) ? leaf : row.code === plate ? ring : undefined;
+    if (!parent) return true;
+    const owner = selected.find(item => item.code === parent && !invalid.has(item.id));
+    if (!owner) return true;
+    followers.set(owner.id, [...(followers.get(owner.id) ?? []), row]);
+    return false;
+  });
+  return { standards, followers };
 }
 
 // Preview URLs belong to the current quote line only. Save the same part fields in both flows.
@@ -241,7 +280,7 @@ function useAssemblyDirectory(active: boolean, picker?: Picker) {
       const records = books.flatMap(book => book.items);
       const folders = books.flatMap(book => book.materialCatalog?.categories ?? []);
       const categories = attachmentCategories(folders, modelKinds,
-        records.filter(item => !item.supplySource).map(attachmentCategory));
+        records.filter(isAssemblyOption).map(attachmentCategory));
       setDirectory({ parts: new Map(records.map(item => [item.id, item])), categories });
     });
     return () => controller.abort();
@@ -261,21 +300,21 @@ export function QuoteAssembly(props: Props) {
   const lock = data?.doorLock;
   const catalog = useAssemblyDirectory(Boolean(onChange), choice);
   const directory = catalog?.parts;
-  // Show every installed standard, even when its cost belongs to 辅材.
-  const standards = snapshot?.standard ?? (data?.ready ? data.standard : []);
+  const installed = snapshot?.standard ?? (data?.ready ? data.standard : []);
+  const invalid = new Map(data?.invalid.map(item => [item.id, item.reason]));
+  const { standards, followers } = assemblyList(installed, selected, invalid);
   const showTotals = multipleUnits(fields.quantity);
   const amountLabels = showTotals && <div className="assembly-row-labels">每台　/　整单</div>;
   const lockRow = standards.find(row => !row.linked && Object.values(confirmedLocks).some(part => part.code === row.code));
   const lockTrigger = useRef<HTMLButtonElement>(null);
-  const included = new Set(standards.map(row => row.id));
+  const included = new Set(installed.map(row => row.id));
   // Never copy standard rows into the billable selection, even if a catalogue
   // changes while the user is editing an old draft.
   const separate = new Set(data?.independent);
-  const options = data?.ready && directory ? data.options.filter(item => !directory.get(item.id)?.supplySource && !included.has(item.id) && !separate.has(item.id)) : [];
+  const options = data?.ready && directory ? data.options.filter(item => isAssemblyOption(directory.get(item.id)) && !included.has(item.id) && !separate.has(item.id)) : [];
   const independentOptions = options.filter(item => item.standalone !== false && !selected.some(p => p.id === item.id));
   const emptyMessage = message || "当前配置暂无已适配的选配件";
   const emptyCatalog = directory && data?.ready && !options.length && !data.independent?.length;
-  const invalid = new Map(data?.invalid.map(item => [item.id, item.reason]));
   const [checking, setChecking] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), [props.context.quote, props.context.line, props.revision]);
@@ -394,7 +433,7 @@ export function QuoteAssembly(props: Props) {
         {amountLabels}
           <ul aria-label="标配清单">{standards.map(item => {
             const isLock = item === lockRow;
-            const name = <span title={[item.code, item.specification].filter(Boolean).join(" · ")}>
+            const name = <span title={item.title}>
               {item.name}{item.linked && <small>联动</small>}
             </span>;
             return <li key={isLock ? "door-lock" : item.id}>
@@ -410,16 +449,24 @@ export function QuoteAssembly(props: Props) {
       </div>
       {amountLabels}
       <ul aria-label="选配清单">{selected.map(part => {
+        const live = onChange && data?.ready ? data.options.find(item => item.id === part.id) : undefined;
+        const current = live ?? part;
         const reason = invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : "");
         const quantities = <Amounts part={part} total={showTotals ? usage(part.perUnit, fields.quantity) : undefined} />;
         return <li key={part.id} data-invalid={reason ? true : undefined}>
           <span title={part.code}>{part.name}
-            {part.price != null && part.basis === "业务价" && <small>{amount(part.price)} / {part.unit}</small>}
+            {live?.hasBusinessPrice === false
+              ? <small>待补价</small>
+              : current.price != null && current.basis === "业务价" && <small>{amount(current.price)} / {current.unit}</small>}
           </span>
           {canPick && !reason && options.some(item => item.id === part.id) ? <button className="assembly-adjust" type="button" aria-label={"调整" + part.name}
             onClick={event => { returnTo.current = event.currentTarget; setChoice({ initial: part }); }}>{quantities}</button> : quantities}
           {onChange && <button type="button" disabled={disabled} className="price-remove" aria-label={"移除" + part.name}
             onClick={() => change(part)}><Trash2 size={14} aria-hidden /></button>}
+          {followers.get(part.id)?.map(item => <div className="assembly-follower" key={item.id}>
+            <span title={item.title}>{item.name}</span>
+            <Amounts part={item} total={showTotals ? item.total : undefined} />
+          </div>)}
           {reason && <small role="alert">待处理 · {reason}</small>}
         </li>;
       })}</ul>

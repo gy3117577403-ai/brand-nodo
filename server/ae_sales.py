@@ -90,15 +90,9 @@ def selection(items, db, company, spec, book, lift):
             item["aePick"] = (spec["width"] - 2*spec["thickness"] >= controls.PROFILE["lightSize"][0]
                               and (ready("holder") if support == controls.LAMP else support in available_codes))
         if lift and item.get("liftingTrial") and code == lift["code"]:
+            # Keep the engineering rule optional. Depth fixes the quantity only
+            # after selection, and the support plate follows the selected eye.
             item["assemblyCount"] = lift["quantity"]
-            # Keep the quotation's automatic inclusion for tall single doors.
-            # Short and double doors can still choose the same depth-based kit.
-            if model == "AE-101":
-                from material_standards import presets
-                rules = [dict(rule, qty=dict(type="fixed", value=lift["quantity"]))
-                         for rule in presets(item) if rule["target"] == model]
-                if rules:
-                    item["standard"] = dict(item["standard"], rules=rules)
         if code == (book.get("doorStripRule") or {}).get("code"):
             role = "strip"
         else:

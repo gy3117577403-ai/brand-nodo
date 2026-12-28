@@ -64,7 +64,7 @@ export function Breakdown({ result, group }: { result: MaterialBreakdown; group?
       <ul>{missing.map(row => <li key={row.key}>
         <span>{row.name} × {quantity(row)}{row.code ? " · " + row.code : ""}
           {row.grade && " · " + row.grade}</span>
-        <span>{row.issue}</span>
+        <span title={row.issue}>{/价|未绑定自制件成本公式/.test(row.issue ?? "") ? "待补价" : row.issue}</span>
       </li>)}</ul>
     </section>}
     {groups.map(({ name, rows, cost }) => {

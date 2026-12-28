@@ -226,7 +226,7 @@ class SalesEstimateCacheTests(unittest.TestCase):
             wb.save_line(self.db, QUOTE, KEYS[0],
                          dict(fields=sample(quantity=qty, doorLock="MS813"), revision=rev, status="confirmed"))
             value = self.material(revision=rev + 1)
-            self.assertEqual(value["supplies"]["subtotal"], 65)
+            self.assertEqual(value["supplies"]["subtotal"], 43)
             self.assertEqual(value["supplies"]["quantity"], int(qty))
             self.assertAlmostEqual(value["coating"]["total"], int(qty) * 20.8)
         self.assertEqual(self.flat.call_count, 1)

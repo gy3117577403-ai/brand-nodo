@@ -9,7 +9,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
 import price_library
+import sales_freight
 import sales_material_parts as parts
+import sales_supplies
 
 
 A3 = "accessory-rate-1"
@@ -51,6 +53,47 @@ class MaterialPartsTests(unittest.TestCase):
         self.assertIsNone(row["amount"])
         self.assertFalse(row["reference"])
         self.assertIn(message, row["issue"])
+
+    def test_formed_inner_posts_keep_catalogue_identity_and_require_actual_freight_mass(self):
+        items = sales_supplies.current_catalog(self.db, "nodo")
+        door = dict(complete=True, parts=[], postRule={"joint": {"postWidth": 50}})
+        sheet = dict(spec=dict(model="AE-101", height=1800), fixingPlan=dict(innerDoor=door), rows=[])
+        fields = dict(height="1800", salesAssembly=dict(standard=sheet["rows"]))
+        for key, width, kind in (("accessory-model-106355407", 50, "post03"),
+                                 ("accessory-model-264447082", 45, "post0301")):
+            item = items[key]
+            door["parts"].append(dict(item=key, code=item["code"], kind=kind, size=[width, 1740, 30]))
+            sheet["rows"].append(dict(id=key, code=item["code"], name=item["name"], unit=item["unit"],
+                                      perUnit=1, specification=f"{width} × 1740 × 30 mm", modelVersion=1,
+                                      modelCode=item["code"], modelAsset=item["asset"], path=key, key="bom:"+key))
+        for row in parts.calculate(self.db, "nodo", fields, sheet=sheet):
+            self.missing(row, "未绑定")
+        # Isolated synthetic binding verifies the company's cabinet-height formula is used once per ID.
+        rule = dict(id=900, name="测试立柱", unit="件", dimensions=["高度"], steps=[
+            dict(label="材料成本", unit="元", tokens=["高度", 60, "-", 100, "/"]),
+            dict(label="辅材", unit="元", tokens=["高度", 60, "-", 1000, "/"])])
+        self.library["rules"].append(rule)
+        for pick in sheet["rows"]:
+            item = items[pick["id"]]
+            self.library["bindings"][pick["id"]] = dict(selection={"rule": 900},
+                identity=[item.get(k) for k in parts.faces.IDENTITY])
+        self.save()
+        costs = parts.calculate(self.db, "nodo", fields, sheet=sheet)
+        self.assertEqual([r["amount"] for r in costs], [17.4, 17.4])
+        pick = sheet["rows"][0]
+        item = items[pick["id"]]
+        supply = sales_supplies._price(pick, item, sheet, fields, self.library, self.library["bindings"], "")
+        self.assertEqual((supply["amount"], supply["specification"]), (1.74, "50 × 1740 × 30 mm"))
+        freight = dict(item, freightMode="include", freightUnitKg=1)
+        rate = sales_freight._row(self.db, pick, freight, "", sheet["spec"], None, sheet=sheet)
+        self.assertIsNone(rate["weight"])
+        mass = dict(item=pick["id"], code=pick["code"], per=1, asset=item["asset"], model=1,
+                    unitKg=3.2, massSource="测试实测")
+        rate = sales_freight._row(self.db, pick, freight, "", sheet["spec"], mass, sheet=sheet)
+        self.assertEqual(rate["weight"], 3.2)
+        pick["specification"] = "50 × 1770 × 30 mm"
+        self.missing(parts.calculate(self.db, "nodo", fields, sheet=sheet)[0], "不符")
+        self.assertEqual(item["specification"], "45 × 740 × 30 mm")
 
     def test_current_catalogue_overrides_old_group_but_never_identity_quantity_or_company(self):
         pick = dict(id=A4, perUnit=2, name="A4 资料盒", price=9000)

@@ -413,14 +413,22 @@ async function run() {
         assert.equal(standard.length, size);
         await list.waitFor();
         const rows = list.getByRole("listitem");
-        assert.equal(await rows.count(), size);
-        for (const [index, item] of standard.entries()) {
+        const single = standard.filter(item => !["30199000155", "30199000156"].includes(item.code));
+        const rods = size === 4;
+        assert.equal(await rows.count(), single.length + Number(rods));
+        for (const [index, item] of single.entries()) {
           const row = rows.nth(index);
           assert.equal(await row.locator("[title]").first().evaluate(node => node.firstChild.textContent), item.name);
           await singleAmount(row, item.perUnit);
         }
+        if (rods) {
+          const pair = rows.filter({ hasText: "配套锁杆" });
+          assert.equal(await pair.count(), 1);
+          assert.equal(await pair.locator(".assembly-amounts").innerText(), "1 套");
+          assert.doesNotMatch(await pair.innerText(), /155|156/);
+        }
         assert.equal(await trigger.count(), 1);
-        assert.equal(await button(list, "换锁").count(), size === 3 ? 0 : 1);
+        assert.equal(await button(list, "换锁").count(), size === 1 ? 0 : 1);
         assert.equal(await optional.count(), 0);
         assert.deepEqual(Object.values(fields.catalogParts || {}).flat(), []);
         const costs = await page.request.post(line + "/material-preview", {
@@ -439,8 +447,8 @@ async function run() {
       const initial = preview();
       await input("depth").fill("600");
       const installed = await initial;
-      assert.deepEqual((await installed.json()).options.map(part => part.name).sort(), ["A4 资料盒", "AE 箱铰链管"]);
-      await verify(installed, 6, 76.60);
+      assert.deepEqual((await installed.json()).options.map(part => part.name).sort(), ["A4 资料盒", "AE 箱铰链管", "吊环"]);
+      await verify(installed, 4, 54.60);
       await shot("supplied-standards", assembly);
       for (const name of ["添加附件", "添加独立附件"]) {
         await button(assembly, name).click();
@@ -448,14 +456,16 @@ async function run() {
         await popup.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
         await popup.locator(".assembly-options").getByText(/A4 资料盒/).first().waitFor();
         const search = popup.getByRole("searchbox", { name: "查找附件" });
-        for (const value of ["铰链", "MS821", "吊环", "配套锁杆"]) {
+        await search.fill("吊环");
+        await popup.locator(".assembly-options").getByText(/吊环/).first().waitFor();
+        for (const value of ["MS821", "吊环加强板", "配套锁杆"]) {
           await search.fill(value);
           await popup.getByText("没有匹配的附件。").waitFor();
         }
         await button(popup, "取消").click();
         await popup.waitFor({ state: "hidden" });
       }
-      for (const [label, size, amount] of [["MS813 小方锁", 4, 65], ["本柜不装锁", 3, 42], ["恢复随规格", 6, 76.60]]) {
+      for (const [label, size, amount] of [["MS813 小方锁", 2, 43], ["本柜不装锁", 1, 20], ["恢复随规格", 4, 54.60]]) {
         await trigger.click();
         const menu = dialog("更换标配门锁");
         const next = preview();

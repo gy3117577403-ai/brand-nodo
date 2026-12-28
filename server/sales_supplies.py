@@ -245,6 +245,9 @@ def _price(pick, item, sheet, fields, library, bindings, today):
         if pick.get("issue"):
             raise parts.Incomplete(pick["issue"])
         if item:
+            if item["kind"] == "accessory" and parts.inner_part(sheet, pick, item):
+                # Keep the actual formed size on the ledger, but verify the original binding.
+                pick = dict(pick, specification=item["specification"])
             if pick["key"].startswith(("bom:", "purchase:")) and (pick["unit"] != item.get("unit") or
                     pick.get("specification") != item.get("specification") and not pick.get("coverSizes")
                     and pick.get("assemblyRole") not in ("cover", "base")):

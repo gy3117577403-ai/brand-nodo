@@ -68,9 +68,9 @@ class SalesMaterialTests(unittest.TestCase):
         saved = wb.save_line(self.db, QUOTE, KEYS[0], dict(key=KEYS[0], revision=self.revision,
                              fields=sample(), status="confirmed"))["lines"][0]
         standard = saved["fields"]["salesAssembly"]["standard"]
-        lifting = next(p for p in standard if p["name"] == "吊环")
-        key = lifting["id"]
-        self.assertEqual((lifting["kind"], lifting["perUnit"]), ("auxiliary", 4))
+        hinge = next(p for p in standard if p["name"] == "AE 箱铰链配件")
+        key = hinge["id"]
+        self.assertEqual((hinge["kind"], hinge["perUnit"]), ("auxiliary", 4))
 
         def read():
             count = self.db.total_changes
@@ -184,7 +184,8 @@ class SalesMaterialTests(unittest.TestCase):
 
     def test_current_line_before_save_is_read_only_even_when_other_products_are_incomplete(self):
         count = self.db.total_changes
-        a = self.preview(fields=sample(salesAssembly={"standard": []}, unitPrice=1, quantity="2"))
+        picks = {"auxiliary": [dict(id="auxiliary-rate-6", revision=1, perUnit=4)]}
+        a = self.preview(fields=sample(salesAssembly={"standard": []}, catalogParts=picks, unitPrice=1, quantity="2"))
         self.assertEqual((a["grade"], a["quantity"], a["unit"]), ("SUS304", 2, "台"))
         self.assertEqual([p["amount"] for p in a["plates"]], [182.71, 94.2])
         self.assertAlmostEqual(a["plates"][0]["weight"], 1000 * 800 * 1.5 * 7.93 * 1.2 / 1e6)

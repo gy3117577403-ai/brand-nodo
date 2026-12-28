@@ -75,10 +75,10 @@ class PurchaseTests(unittest.TestCase):
         base = self.read(CABINET)
         empty = base["purchases"]
         self.assertEqual((empty["rows"], empty["subtotal"], empty["total"]), ([], None, None))
-        self.assertEqual(len(empty["excluded"]), 5)
+        self.assertEqual(len(empty["excluded"]), 4)
         self.assertTrue(all(row["group"] == "辅材已计" for row in empty["excluded"]))
-        self.assertAlmostEqual(sum(row["amount"] for row in empty["excluded"]), 76.6)
-        self.assertEqual(base["supplies"]["subtotal"], 76.6)
+        self.assertAlmostEqual(sum(row["amount"] for row in empty["excluded"]), 54.6)
+        self.assertEqual(base["supplies"]["subtotal"], 54.6)
         purchase = self.read()["purchases"]
         self.assertEqual((purchase["subtotal"], purchase["total"]), (12.02, 24.04))
         self.assertEqual(purchase["excluded"], empty["excluded"])

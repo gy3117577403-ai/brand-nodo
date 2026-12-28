@@ -108,7 +108,7 @@ def _count(part, spec):
         return None
 
 
-def _row(db, part, item, group, spec, measured):
+def _row(db, part, item, group, spec, measured, *, sheet=None):
     count = _count(part, spec)
     known = _positive(count) and int(count) == count
     unit = part.get("unit") or "件"
@@ -117,7 +117,9 @@ def _row(db, part, item, group, spec, measured):
                unitKg=None, weight=None, status="pending", source="技术工作台 · 装配清单")
     if not item:
         return dict(row, issue="未关联有效的附件档案")
-    if not _matches(part, item):
+    formed = sales_material_parts.inner_part(sheet, part, item)
+    resized = formed and part.get("specification") != item.get("specification")
+    if not _matches(dict(part, specification=item["specification"]) if resized else part, item):
         return dict(row, issue="附件档案与装配规格不符")
     mode = item.get("freightMode")
     if mode == "exempt":
@@ -126,14 +128,14 @@ def _row(db, part, item, group, spec, measured):
         return dict(row, issue="待核实装件数")
     if mode == "pending":
         return dict(row, issue="待确认计重方式", source="价格库 · 待确认")
-    kg = item.get("freightUnitKg") if mode == "include" else None
+    kg = item.get("freightUnitKg") if mode == "include" and not resized else None
     source = "价格库 · 附件单重"
     if kg is None:
         if (measured and measured.get("item") == part["id"] and measured.get("per") == count
                 and measured.get("code") == part.get("code") and measured.get("asset") == part.get("modelAsset")
                 and measured.get("model") == part.get("modelVersion")):
             kg, source = measured["unitKg"], "技术工作台 · " + measured["massSource"]
-        else:
+        elif not resized:
             kg, source = _box_mass(db, item, part), "技术工作台 · 原始 STEP 净体积"
     if not _positive(kg):
         return dict(row, issue="缺少已确认的单重")
@@ -166,7 +168,7 @@ def calculate(db, company, sheet, selected, catalog, *, standalone=False, revisi
         seen.add(path)
         group = "随柜选配" if path.split("/", 1)[0] in roots else "标配附件"
         rows.append(_row(db, dict(part, path=path), catalog.get(part["id"]), group,
-                         sheet["spec"], measured.get("item/" + path)))
+                         sheet["spec"], measured.get("item/" + path), sheet=sheet))
     # Matched, separately installed kits (e.g. another lock on an inner door)
     # already have an unambiguous catalogue ID and count from the assembly ledger.
     for kit in (supplies or {}).get("rows", ()):

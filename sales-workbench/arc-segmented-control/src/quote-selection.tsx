@@ -98,7 +98,7 @@ import { discountedCents, quoteComponentPricing, type QuotePriceAudit } from "./
 import { matchOrder, specificationKey } from "./quote-history-match";
 import { reportSalesError, useSalesError } from "./sales-error";
 import { formatQuoteTime, quoteConfirmedForOrder, listSalesOrders, readQuoteVersion, type QuoteVersion } from "./quote-flow-api";
-import { usePartDirectory } from "./quote-assembly";
+import { isAssemblyOption, usePartDirectory } from "./quote-assembly";
 import "./selection.css";
 
 type Editor = { fields: Specs; revision: number; unitPrice?: string; calculated?: boolean };
@@ -1070,7 +1070,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   // Audit amounts are per cabinet and already include the quantity of each part.
   const tableAccessories = allAccessories.filter(part => {
     const id = part.id.slice((part.lineId?.length ?? 0) + 1);
-    return partDirectory ? !partDirectory.get(id)?.supplySource : !part.included;
+    const record = partDirectory?.get(id);
+    return part.included ? !!partDirectory && !record?.supplySource : isAssemblyOption(record);
   }).map(part => {
     const key = part.lineId;
     if (!key || !part.perUnit) return part;

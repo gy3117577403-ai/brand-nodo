@@ -4,6 +4,7 @@ import math
 import operator
 from decimal import Decimal, DecimalException, ROUND_HALF_UP
 
+import ae_inner_door
 import material_face_prices as faces
 
 
@@ -200,6 +201,24 @@ def _material(row, rule, selection, library, fields):
     row["source"] += " · " + ("玻璃面积试算" if glass else "材质费率试算")
 
 
+def inner_part(sheet, pick, item):
+    """Match only the three formed AE parts resized by ae_fixings.attach on this cabinet."""
+    if (not sheet or not item or pick.get("depth") or pick.get("code") != item.get("code")
+            or not ae_inner_door.catalog_part(item) or pick.get("modelVersion") != item["version"]
+            or pick.get("unit") != item.get("unit") or pick.get("name") != item.get("name")
+            or pick.get("perUnit") != 1 or sheet["spec"].get("model") != "AE-101"):
+        return None
+    door = (sheet.get("fixingPlan") or {}).get("innerDoor") or {}
+    if not door.get("complete") or not (door.get("postRule") or {}).get("joint"):
+        return None
+    for part in door["parts"]:
+        if (part["item"] == pick["id"] and part["code"] == item["code"]
+                and part["kind"] == ae_inner_door.KINDS[item["code"]]
+                and pick.get("specification") == " × ".join(f"{v:g}" for v in part["size"]) + " mm"):
+            return part
+    return None
+
+
 def _bound_rule(pick, item, library, binding, row=None):
     if not item:
         raise Incomplete("自制件档案不存在或已停用")
@@ -299,7 +318,7 @@ def _current_parts(db, company, fields, companions):
     return result
 
 
-def calculate(db, company, fields, *, companions=()):
+def calculate(db, company, fields, *, companions=(), sheet=None):
     """Use the validated standard/selected quantities once. Order quantity belongs to the caller."""
     picks = _current_parts(db, company, fields, companions)
     # Pre-catalogue manual rows have no identity. Do not silently drop them or bind by a similar name.
@@ -321,6 +340,9 @@ def calculate(db, company, fields, *, companions=()):
         try:
             item = json.loads(metadata) if metadata else {}
             row.update({k: pick.get(k, item.get(k, "")) for k in ("name", "code", "unit")})
+            if inner_part(sheet, pick, item):
+                # The binding signs the model's source size. Formula inputs still use this cabinet.
+                pick = dict(pick, specification=item["specification"])
             rule, selection = _bound_rule(pick, item, library, bindings.get(key), row)
             _material(row, rule, selection, library, fields)
         except Incomplete as exc:

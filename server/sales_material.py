@@ -230,7 +230,8 @@ def _components(db, company, cabinet):
     auxiliary["freight"] = sales_freight.calculate(
         db, company, cabinet.sheet, cabinet.picks, catalog, supplies=auxiliary.get("supplies"),
         revision=cabinet.source.get("revision"), task=cabinet.source.get("task"))
-    return dict(made=parts.calculate(db, company, cabinet.fields, companions=companions), auxiliary=auxiliary)
+    return dict(made=parts.calculate(db, company, cabinet.fields, companions=companions, sheet=cabinet.sheet),
+                auxiliary=auxiliary)
 
 
 def _summary(components, qty, blanks=None, plates=None, grade=None, coating=None, setting=None):
