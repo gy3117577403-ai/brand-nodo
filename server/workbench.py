@@ -1525,12 +1525,27 @@ def save_confirmed_configurations(db, doc, checked, at):
     return revisions
 
 
+def sales_calculation_scope(doc, data):
+    """Partial pricing never changes the set of lines required for issue or review."""
+    pending = data.get("pendingLines", [])
+    if not pending:
+        return doc
+    need(not doc.get("review") and not doc["hasOfficialVersion"], "审核中的报价须按整单核算。", 409)
+    need(isinstance(pending, list) and all(isinstance(row, dict) for row in pending), "待选型明细格式无效。")
+    keys = {uid(row.get("key")) for row in pending}
+    expected = [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]
+                if line["key"] in keys and line["status"] in ("draft", "missing")]
+    need(pending == expected, "待选型明细已变化，请刷新后重新计算。", 409)
+    return {**doc, "lines": [line for line in doc["lines"] if line["key"] not in keys]}
+
+
 def confirm_sales_calculation(db, qid, data):
     doc = documents(db, qid)
     quote_customers.guard_submission(db, COMPANY, doc)
     need(doc["ownerId"] == db.owner, "只能确认本人负责的报价。", 403)
     need(not doc.get("review") and not doc["hasOfficialVersion"], "当前报价已进入审核。", 409)
-    checked = list(prepared_sales_lines(db, doc, data.get("lines"), confirm=True))
+    scope = sales_calculation_scope(doc, data)
+    checked = list(prepared_sales_lines(db, scope, data.get("lines"), confirm=True))
     pricing_update = data.get("pricing")
     if pricing_update is None:
         result = quick_quote.calculate_sales(db, COMPANY, checked)
@@ -2673,7 +2688,7 @@ def calculate_quote(db, qid, data):
 
 
 def calculate_sales_price(db, qid, data):
-    doc = documents(db, qid)
+    doc = sales_calculation_scope(documents(db, qid), data)
     require_review_editable(doc.get("review"))
     checked = []
     for line, item in calculation_rows(doc, data.get("lines")):

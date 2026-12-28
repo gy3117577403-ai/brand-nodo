@@ -305,6 +305,33 @@ class QuoteProductTests(unittest.TestCase):
             repeated = wb.confirm_sales_calculation(self.db, QUOTE, {"lines": lines})
         self.assertEqual(versions(repeated["selection"]), versions(doc))
 
+    def test_partial_pricing_keeps_drafts_and_requires_full_sheet(self):
+        lines = self.confirmation_inputs()
+        pending = versions(self.doc)[:2]
+        payload = {"lines": lines[2:], "pendingLines": pending}
+        with self.db:
+            result = wb.confirm_sales_calculation(self.db, QUOTE, payload)
+        saved = result["selection"]
+        self.assertEqual(saved["lines"][:2], self.doc["lines"][:2])
+        self.assertEqual(saved["lines"][2]["status"], "confirmed")
+        self.assertEqual([row["id"] for row in result["result"]["lines"]], [KEYS[2]])
+        lines[2]["revision"] = saved["lines"][2]["revision"]
+        payload["pricing"] = {"revision": 0, "lineDiscountFactors": {KEYS[2]: 0.8}}
+        with self.db:
+            adjusted = wb.confirm_sales_calculation(self.db, QUOTE, payload)
+        self.assertEqual(adjusted["selection"]["lines"][:2], self.doc["lines"][:2])
+        self.assertEqual(adjusted["selection"]["draftQuoteOutput"]["productDiscountFactors"][KEYS[2]], 0.8)
+        with self.assertRaises(wb.Problem):
+            wb.mark_quote_generated(self.db, QUOTE, {**payload, "signature": "partial", "outputRevision": 1})
+        with self.assertRaises(wb.Problem):
+            wb.confirm_sales_calculation(self.db, QUOTE, {"lines": lines[:2], "pendingLines": versions(saved)[2:]})
+        with self.assertRaises(wb.Problem):
+            wb.confirm_sales_calculation(self.db, QUOTE, {**payload, "pendingLines": [*pending[:1], dict(pending[1], revision=999)]})
+        lines[2]["revision"] = adjusted["selection"]["lines"][2]["revision"]
+        with self.db:
+            complete = wb.confirm_sales_calculation(self.db, QUOTE, {"lines": lines})
+        self.assertEqual(len(complete["result"]["lines"]), 3)
+
     def test_confirm_calculation_does_not_save_with_incomplete_product(self):
         lines = self.confirmation_inputs()
         lines[1]["configuration"]["series"] = ""
