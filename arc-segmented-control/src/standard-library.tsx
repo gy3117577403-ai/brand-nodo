@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Calculator, ChevronDown, ChevronRight, CircleAlert, Copy, FolderTree, History, Plus, Search, Trash2 } from "lucide-react";
+import Button from "./arc/button/button";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { StandardNodeEditor } from "./standard-node-editor";
+import { loadBook, previewBook, saveBook, type ConfigBook, type ConfigNode, type ConfigResult, type ConfigSpec } from "./standard-api";
+import profile from "./ae-linkage.json" with {type:"json"};
+import "./standard-library.css";
+
+const {outerDoorRule} = profile;
+function leafWidth(width:number,doors:number) {
+  return Math.max(0, (width-outerDoorRule.sideGap*2-(doors===2 ? outerDoorRule.middleGap : 0))/doors);
+}
+
+const modes = {group:"分组", standard:"标配", conditional:"规则搭配", linked:"自动联动", optional:"选配"};
+const failure = (error:unknown) => error instanceof Error ? error.message : "请求失败，请重试";
+const newId = () => "n" + Array.from(crypto.getRandomValues(new Uint32Array(3)), i => i.toString(36)).join("");
+function initialSpec(target:string):ConfigSpec {
+  const dual = target === "AE-202";
+  return {width:1000, height:1800, depth:600, thickness:1.5, doorWidth:leafWidth(1000,dual ? 2 : 1), doorHeight:1800-2*outerDoorRule.endGap,
+    doors:dual ? 2 : 1, door:dual ? "double" : "single", material:"steel", hinge:dual ? "both" : "left",
+    measurements:{}, selected:[]};
+}
+function Loading({label}:{label:string}) {
+  const [start] = useState(Date.now);
+  const [seconds, set] = useState(0);
+  useEffect(() => {
+    const tick = window.setInterval(() => set(Math.floor((Date.now() - start)/1000)), 1000);
+    return () => window.clearInterval(tick);
+  }, [start]);
+  return <span role="status">{label} · {seconds} 秒</span>;
+}
+
+function branch(nodes:ConfigNode[], root:string) {
+  const ids = new Set([root]);
+  for (const id of ids) for (const n of nodes) if (n.parent === id) ids.add(n.id);
+  return ids;
+}
+
+const foamId = "process:" + profile.foamRule.family;
+function trialName(nodes:ConfigNode[],id:string,name:string) {
+  const node=nodes.find(n=>n.id===id);
+  const owner=nodes.find(n=>n.id===node?.parent);
+  return owner && (node?.itemId===foamId || nodes.some(n=>n.id!==id&&n.name===node?.name))
+    ? owner.name+" · "+name : name;
+}
+
+function Trial({spec, nodes, target, change}:{spec:ConfigSpec; nodes:ConfigNode[]; target:string; change:(v:ConfigSpec)=>void}) {
+  const dims = {width:"柜宽",height:"柜高",depth:"柜深",thickness:"板厚",doorWidth:"门板宽",doorHeight:"门板高"};
+  const hidden = new Set<string>();
+  const active = (n:ConfigNode)=>n.enabled && (n.mode!=="optional" || spec.selected.includes(n.id));
+  for (const n of nodes) if (!active(n)) hidden.add(n.id);
+  for (const key of hidden) for (const n of nodes) if(n.parent===key) hidden.add(n.id);
+  const choices = nodes.filter(n=>n.enabled && n.mode === "optional" && !hidden.has(n.parent));
+  const [manual, setManual] = useState(()=>({
+    doorHeight:spec.doorHeight!==spec.height-2*outerDoorRule.endGap,
+    doorWidth:spec.doorWidth!==leafWidth(spec.width,spec.doors),
+  }));
+  const update = (changes:Partial<ConfigSpec>) => {
+    const next = {...spec,...changes};
+    if (changes.height !== undefined && !manual.doorHeight && target.startsWith("AE-")) next.doorHeight = Math.max(0,next.height-2*outerDoorRule.endGap);
+    if (changes.width !== undefined && !manual.doorWidth && target.startsWith("AE-")) next.doorWidth = leafWidth(next.width,next.doors);
+    change(next);
+  };
+  return <>
+    <div className="std-dims">
+      {(Object.keys(dims) as (keyof typeof dims)[]).map(key=><label key={key}>{dims[key]} (mm)
+        <input type="number" min="0.01" step="any" value={spec[key]||""} onChange={e=>{
+          if (key==="doorHeight" || key==="doorWidth") setManual({...manual,[key]:true});
+          update({[key]:Number(e.target.value)});
+        }}/>
+      </label>)}
+      <label>柜体材质<select value={spec.material} onChange={e=>update({material:e.target.value as ConfigSpec["material"]})}>
+        <option value="steel">普钢</option><option value="stainless">不锈钢</option><option value="galvanized">镀锌板</option>
+      </select></label>
+      <label>门型<select value={spec.hinge} onChange={e=>{
+        const dual=e.target.value==="both";
+        update({hinge:e.target.value as ConfigSpec["hinge"],door:dual?"double":"single",doors:dual?2:1,width:spec.width});
+      }}>
+        {target!=="AE-202" && <><option value="left">左单门</option><option value="right">右单门</option></>}
+        {target!=="AE-101" && <option value="both">双开门</option>}
+      </select></label>
+      {nodes.filter(n=>!hidden.has(n.id)).map(n=>{
+        const unit = [n.qty, ...n.rules.map(r=>r.qty)].find(q=>q.type==="length" || q.type==="model");
+        if (!unit) return null;
+        return <label key={n.id}>{trialName(nodes,n.id,n.name)}（{unit.type==="length"?"米":"模型量"}）
+          <input type="number" min="0.0001" step="any" placeholder={n.itemId===foamId?"自动取量":"待补用量"} value={spec.measurements[n.id]??""}
+            onChange={e=>{
+              const measurements={...spec.measurements};
+              if (e.target.value) measurements[n.id]=Number(e.target.value);
+              else delete measurements[n.id];
+              update({measurements});
+            }}/>
+        </label>;
+      })}
+    </div>
+    {choices.length>0 && <div className="std-actions std-choices"><strong>选配</strong>{choices.map(n=>
+      <label key={n.id}><input type="checkbox" checked={spec.selected.includes(n.id)}
+        onChange={e=>{
+          if(e.target.checked) return update({selected:[...spec.selected,n.id]});
+          const removed=branch(nodes,n.id);
+          update({selected:spec.selected.filter(id=>!removed.has(id)),
+            measurements:Object.fromEntries(Object.entries(spec.measurements).filter(([key])=>!removed.has(key)))});
+        }}/>{trialName(nodes,n.id,n.name)}</label>)}</div>}
+  </>;
+}
+
+type Panel = "trial"|"history"|"publish"|"delete"|"leave"|"restore"|"check";
+type Guard = { current: ((leave:()=>void)=>void) | null };
+export function StandardLibrary({guard}:{guard:Guard}) {
+  const [book,setBook] = useState<ConfigBook>();
+  const [nodes,setNodes] = useState<ConfigNode[]>([]);
+  const [focused,setFocused] = useState("");
+  const [fold,setFold] = useState<Set<string>>(new Set());
+  const [filter,setFilter] = useState("");
+  const [panel,show] = useState<Panel>();
+  const [busy,setBusy] = useState("读取配置");
+  const [error,setError] = useState("");
+  const [spec,setSpec] = useState(()=>initialSpec(""));
+  const [trialKey,resetTrial] = useState(0);
+  const [result,setResult] = useState<ConfigResult>();
+  const [restore,setRestore] = useState(0);
+  const leave = useRef<()=>void>(()=>{});
+  const token = useRef<AbortController|null>(null);
+  const current = nodes.find(n=>n.id===focused);
+  const dirty = !!book && nodes !== book.nodes;
+  const editable = !!book?.editable && !busy;
+  const ask = (action:()=>void) => {
+    if (busy) return;
+    if (!dirty) {action();return;}
+    leave.current=action;
+    show("leave");
+  };
+  useEffect(()=>{
+    guard.current=ask;
+    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault(); e.returnValue=true;};
+    if(dirty) window.addEventListener("beforeunload",warn);
+    return ()=>{guard.current=null;window.removeEventListener("beforeunload",warn);};
+  },[dirty,busy,guard]);
+
+  function adopt(next:ConfigBook, historical=false) {
+    setBook(next);setNodes(historical ? [...next.nodes] : next.nodes);
+    setFocused(next.nodes[0]?.id || "");setFold(new Set());setSpec(initialSpec(next.target));
+    setResult(undefined);show(undefined);
+  }
+  async function read(target?:string, revision?:number) {
+    token.current?.abort();
+    const controller=new AbortController();
+    token.current=controller;
+    setBusy("读取配置");setError("");
+    try {
+      const next=await loadBook(target,controller.signal,revision);
+      if(!controller.signal.aborted) adopt(next,revision!==undefined);
+    } catch(e) {if(!controller.signal.aborted) setError(failure(e));}
+    finally {if(!controller.signal.aborted) setBusy("");}
+  }
+  useEffect(()=>{void read();return ()=>token.current?.abort();},[]);
+
+  function edit(next:ConfigNode[],active=focused) {
+    setNodes(next);setFocused(active);setResult(undefined);setError("");
+    const ids=new Set(next.map(n=>n.id));
+    setSpec({...spec,selected:spec.selected.filter(id=>next.some(n=>n.id===id && n.mode==="optional")),
+      measurements:Object.fromEntries(Object.entries(spec.measurements).filter(([key])=>ids.has(key)))});
+  }
+  function add(parent="") {
+    const id = newId();
+    const node:ConfigNode={id,parent,name:"新配置",mode:"standard",itemId:"",qty:{type:"fixed",value:1},
+      enabled:true,replaceable:false,rules:[]};
+    const next=new Set(fold);next.delete(parent);setFold(next);edit([...nodes,node],id);
+    scrollToNode(id);
+  }
+  function duplicate() {
+    if(!current)return;
+    const ids = new Map([...branch(nodes,current.id)].map(id=>[id,newId()]));
+    const cloned=nodes.filter(n=>ids.has(n.id)).map(n=>({...n,id:ids.get(n.id)!,parent:ids.get(n.parent)??n.parent,
+      name:n.id===current.id ? n.name+" 副本" : n.name,
+      rules:n.rules.map(r=>({...r,groups:r.groups.map(g=>g.map(c=>c.field==="has" ?
+        {...c,value:ids.get(String(c.value))??c.value}:c))}))}));
+    const id=ids.get(current.id)!;
+    edit([...nodes,...cloned],id);
+    scrollToNode(id);
+  }
+  function scrollToNode(id:string) {
+    window.requestAnimationFrame(()=>document.getElementById("std-"+id)?.scrollIntoView({block:"nearest"}));
+  }
+  function reveal(id:string) {
+    setFold(new Set());setFocused(id);show(undefined);
+    scrollToNode(id);
+  }
+  if (!book) return <div className="std-actions">{busy ? <Loading label={busy}/> : <>
+    <span role="alert">{error}</span><Button size="sm" onClick={()=>read()}>重试</Button></>}</div>;
+
+  const {items,targets,target,history,revision,published} = book;
+  const label = targets.find(t=>t.code===target)?.name || target;
+  const subtree = current ? branch(nodes,current.id) : new Set<string>();
+  const siblings = nodes.filter(n=>n.parent===current?.parent);
+  const index = siblings.findIndex(n=>n===current);
+  const versions = book.sample ? "示例 · 未保存" : revision ? (revision===published ? "已发布 V"+published :
+    "草稿 V"+revision+(published ? " · 已发布 V"+published : "")) : "未配置";
+  const catalog = new Map(items.map(p=>[p.id,p]));
+  const matches = (t:ConfigBook["targets"][number]) => [t.name,t.code,t.parent].join(" ").toLowerCase().includes(filter.trim().toLowerCase());
+  const groups = targets.filter(t=>!t.parent || !targets.some(p=>p.code===t.parent)).map(t=>{
+    const children=targets.filter(child=>child.parent===t.code && (matches(t)||matches(child)));
+    return matches(t)||children.length ? [t,...children] : [];
+  }).filter(group=>group.length>0);
+  const labels = new Map(nodes.map(n=>[n.id,n.name]));
+  function order(offset:number) {
+    if(!current)return;
+    const next = [...nodes], a=next.indexOf(current), b=next.indexOf(siblings[index+offset]);
+    [next[a],next[b]]=[next[b],next[a]];
+    edit(next);
+  }
+  function walk(parent:string, depth=0):React.ReactNode {
+    return nodes.filter(n=>n.parent===parent).map(n=>{
+      const leaf = !nodes.some(child=>child.parent===n.id);
+      const folded=fold.has(n.id);
+      return <li key={n.id}>
+        <div id={"std-"+n.id} className="std-node" data-current={focused===n.id} style={{paddingInlineStart:6+Math.min(depth,5)*14}}>
+          {!leaf ? <button className="std-icon" aria-label={(folded?"展开":"收起")+n.name} aria-expanded={!folded}
+            onClick={()=>{const next=new Set(fold);if(folded)next.delete(n.id);else next.add(n.id);setFold(next);}}>
+            {folded?<ChevronRight size={15}/>:<ChevronDown size={15}/>}</button> : <span className="std-tick"/>}
+          <button className="std-name" aria-pressed={focused===n.id} onClick={()=>setFocused(n.id)}>
+            <span>{n.name||"未命名"}</span>
+            <small data-kind={n.enabled?n.mode:"off"}>{n.enabled?modes[n.mode]:"已停用"}</small>
+          </button>
+          {book?.editable&&<button className="std-icon" aria-label={"给"+n.name+"添加下级"} title="添加下级"
+            disabled={!!busy} onClick={()=>add(n.id)}><Plus size={16}/></button>}
+        </div>
+        {!leaf&&!folded&&<ul>{walk(n.id,depth+1)}</ul>}
+      </li>;
+    });
+  }
+  async function check(intent:"trial"|"publish"|"check") {
+    setBusy(intent==="trial"?"正在试算":"检查配置");setError("");setResult(undefined);show(intent);
+    try {setResult(await previewBook(target,nodes,spec));}
+    catch(e){setError(failure(e));}
+    finally{setBusy("");}
+  }
+  async function save(publish:boolean) {
+    setBusy(publish?"正在发布":"保存草稿");setError("");
+    try {
+      const next=await saveBook(target,revision,nodes,spec,publish);
+      setBook(next);setNodes(next.nodes);setResult(undefined);show(undefined);
+    } catch(e){setError(failure(e));}
+    finally{setBusy("");}
+  }
+  const close=()=>{if(!busy){show(undefined);setError("");}};
+  const title = {trial:"配置试算",history:"版本记录",publish:"发布配置",check:"配置检查",delete:"删除配置",leave:"放弃未保存的更改？",restore:"载入历史版本"};
+  return <section className="std-lib" aria-label="标准配置库">
+    <div className="std-head">
+      <div className="std-actions"><strong>{label}</strong>
+        <span role="status">{busy&&!panel?<Loading label={busy}/> : dirty?"有未保存的修改":versions}</span>
+      </div>
+      <div className="std-actions">
+        <Button variant="ghost" size="sm" disabled={!history.length||!!busy} onClick={()=>show("history")}><History size={15}/> 版本记录</Button>
+        <Button variant="secondary" size="sm" disabled={!!busy} onClick={()=>check("check")}>检查冲突</Button>
+        <Button variant="secondary" size="sm" disabled={!!busy} onClick={()=>check("trial")}><Calculator size={15}/> 试算</Button>
+        {book.editable&&<>
+          <Button variant="secondary" size="sm" disabled={!editable||(!dirty&&!book.sample)} onClick={()=>save(false)}>保存草稿</Button>
+          <Button size="sm" disabled={!editable||!nodes.length||(!dirty&&revision===published&&!book.sample)}
+            onClick={()=>check("publish")}>发布</Button>
+        </>}
+      </div>
+    </div>
+    {error&&!panel&&<div role="alert" className="std-actions std-warn">{error}
+      <Button variant="secondary" size="sm" onClick={()=>ask(()=>read(target))}>重新读取</Button></div>}
+    <div className="std-layout">
+      <nav aria-label="产品系列" className="std-targets"><h3>产品系列</h3>
+        <label className="std-search"><Search size={15}/><input aria-label="查找柜型" placeholder="查找柜型" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
+        {groups.map(group=><div key={group[0].code}>
+          {group.map((t,i)=><button key={t.code} data-child={i>0||undefined} aria-current={t.code===target}
+            disabled={!!busy} onClick={()=>{if(t.code!==target)ask(()=>read(t.code));}}>
+            {t.name}{!t.name.includes(t.code)&&<small>{t.code}</small>}</button>)}
+        </div>)}
+        {!groups.length&&<p>未找到柜型</p>}
+      </nav>
+      <section aria-label="配置结构树" className="std-tree">
+        <div className="std-head"><h3>配置结构树</h3>
+          {book.editable&&<Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>add()}><Plus size={16}/> 添加配置</Button>}</div>
+        {nodes.length?<ul>{walk("")}</ul>:<div className="std-empty"><FolderTree/><p>暂无配置</p></div>}
+        {current&&book.editable&&<div className="std-manage">
+          <label>上级<select value={current.parent} disabled={!editable} onChange={e=>{
+            const parent=e.target.value;
+            edit(nodes.map(n=>n===current?{...n,parent}:n));reveal(current.id);
+          }}>
+            <option value="">顶层</option>
+            {nodes.filter(n=>!subtree.has(n.id)).map(n=><option key={n.id} value={n.id}>{n.name}</option>)}
+          </select></label>
+          <button aria-label="上移" title="上移" disabled={!editable||index<=0} onClick={()=>order(-1)}><ArrowUp size={15}/></button>
+          <button aria-label="下移" title="下移" disabled={!editable||index>=siblings.length-1} onClick={()=>order(1)}><ArrowDown size={15}/></button>
+          <button aria-label="复制配置" title="复制配置及下级" disabled={!editable} onClick={duplicate}><Copy size={15}/></button>
+          <button aria-label="删除配置" title="删除配置" disabled={!editable} onClick={()=>show("delete")}><Trash2 size={15}/></button>
+        </div>}
+      </section>
+      <div className="std-properties">
+        {current ? <StandardNodeEditor key={current.id} node={current} nodes={nodes} items={items}
+          readOnly={!editable} onChange={value=>edit(nodes.map(n=>n===current?value:n))}/> :
+          <><h3>配置属性</h3><div className="std-empty">请选择配置</div></>}
+      </div>
+    </div>
+    <Dialog open={!!panel} onOpenChange={open=>{if(!open)close();}}>
+      <DialogContent className={"arc-workbench-theme std-dialog"+(panel==="trial"?" std-wide":"")}
+        title={panel?title[panel]:""} closeLabel="关闭" aria-describedby={undefined}>
+        {panel==="trial"&&<fieldset disabled={!!busy}>
+          <Trial key={trialKey} spec={spec} nodes={nodes} target={target} change={next=>{setSpec(next);setResult(undefined);setError("");}}/>
+        </fieldset>}
+        {busy&&<Loading label={busy}/>}
+        {!!error&&<p role="alert" className="std-warn">{error}</p>}
+        {panel==="publish"&&<p>将更新「{label}」的配置库版本。当前销售报价和技术装配仍沿用原配置。</p>}
+        {(panel==="trial"||panel==="check"||panel==="publish")&&result&&<>
+          {result.errors.length ? <div className="std-warn" role="alert">
+            <strong><CircleAlert size={15}/> 发现 {result.errors.length} 项问题，修改后可发布</strong>
+            {result.errors.map((text,i)=><div key={i}>{text}</div>)}</div> :
+            panel!=="trial"&&<p className="std-ok">未发现规则冲突</p>}
+          {result.warnings.length>0&&<div className="std-note">{result.warnings.map((text,i)=><div key={i}>{text}</div>)}</div>}
+          {panel==="trial"&&(result.rows.length>0 ? <div className="std-table">
+            <div><strong>匹配配件</strong><strong>每台用量</strong><strong>匹配依据</strong></div>
+            {result.rows.map((r,i)=><button key={r.id+i} onClick={()=>reveal(r.id)} title={"定位到"+labels.get(r.id)}>
+              <span>{trialName(nodes,r.id,r.name)}<small>{catalog.get(r.itemId)?.code}</small></span>
+              <span>{r.quantity==null?"待取量":r.quantity+" "+r.unit}</span>
+              <span>{r.reason} <ChevronRight size={14}/></span>
+            </button>)}</div>:!result.errors.length&&<p>当前条件未匹配到配件</p>)}
+        </>}
+        {panel==="history"&&history.map(h=><div key={h.revision} className="std-head std-revision">
+          <div><strong>V{h.revision} · {h.published?"已发布":"草稿"}</strong>
+            <small>{h.actor} · {new Date(h.created).toLocaleString("zh-CN")}</small></div>
+          {book.editable&&<Button size="sm" variant="secondary" disabled={!!busy} onClick={()=>{setRestore(h.revision);show("restore");}}>载入</Button>}
+        </div>)}
+        {panel==="restore"&&<p>将 V{restore} 载入编辑区，替换当前未保存的修改。保存后生成新版本。</p>}
+        {panel==="delete"&&<p>删除「{current?.name}」{subtree.size>1?"及下级 "+(subtree.size-1)+" 项配置":""}？物料档案会保留。</p>}
+        <div className="std-actions std-footer">
+          <Button size="sm" variant="secondary" disabled={!!busy} onClick={close}>{panel==="leave"?"继续编辑":"关闭"}</Button>
+          {panel==="trial"&&<Button size="sm" variant="secondary" disabled={!!busy} onClick={()=>{
+            resetTrial(k=>k+1);setSpec(initialSpec(target));setResult(undefined);setError("");
+          }}>重置参数</Button>}
+          {panel==="trial"&&<Button size="sm" disabled={!!busy} onClick={()=>check("trial")}>重新试算</Button>}
+          {panel==="publish"&&<Button size="sm" disabled={!editable||!result||!!result.errors.length||!!error}
+            onClick={()=>save(true)}>确认发布</Button>}
+          {panel==="leave"&&<Button size="sm" variant="danger" onClick={()=>{close();leave.current();}}>放弃修改</Button>}
+          {panel==="restore"&&<Button size="sm" disabled={!editable} onClick={()=>read(target,restore)}>确认载入</Button>}
+          {panel==="delete"&&<Button size="sm" variant="danger" onClick={()=>{
+            const remaining=nodes.filter(n=>!subtree.has(n.id));
+            edit(remaining,current?.parent||remaining[0]?.id||"");close();
+          }}>确认删除</Button>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  </section>;
+}

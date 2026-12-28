@@ -1,0 +1,115 @@
+.std-lib {
+  container: std-lib / inline-size;
+  color: var(--foreground);
+  font-size: 14px;
+}
+.std-head, .std-actions, .std-node, .std-name, .std-manage, .std-search, .std-manage label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.std-head, .std-actions { flex-wrap: wrap; }
+.std-head { justify-content: space-between; }
+.std-lib > .std-head { margin-bottom: 12px; }
+.std-head [role=status], .std-lib small, .std-dialog small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.std-lib h3 { margin: 0; font-size: 15px; color: var(--foreground); font-weight: 600; }
+.std-layout {
+  display: grid;
+  grid-template-columns: minmax(164px, .6fr) minmax(295px, 1.2fr) minmax(356px, 1.35fr);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 12px;
+  overflow: hidden;
+  height: clamp(450px,calc(100dvh - 196px),880px);
+}
+.std-layout > * {
+  min-width: 0;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.std-layout > * + * { border-inline-start: 1px solid var(--border); }
+.std-targets { background: var(--surface-muted); }
+.std-targets > div { margin-block: 6px; }
+.std-targets button[data-child] { padding-inline-start: 24px; font-size: 13px; }
+.std-search { padding-inline: 9px; margin-top: 12px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; }
+.std-search input { background: transparent; border: 0; width: 100%; height: 34px; min-width: 0; font: inherit; color: inherit; }
+.std-search:focus-within { border-color: var(--focus); }
+.std-search input:focus-visible { outline: none; }
+.std-targets button, .std-icon, .std-name, .std-manage button, .std-table button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.std-targets button { display: block; width: 100%; padding: 8px 10px; margin-block: 3px; }
+.std-targets button[aria-current=true], .std-node[data-current=true] {
+  background: var(--selected);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.std-targets button:hover:not([aria-current=true]) { background: var(--surface); }
+.std-tree { display: flex; flex-direction: column; }
+.std-tree ul { padding: 0; margin: 0; list-style: none; }
+.std-tree > ul { overflow: auto; flex: 1; margin-block: 10px; scrollbar-width: thin; }
+.std-node { padding: 4px; margin-block: 3px; gap: 2px; border-radius: 8px; }
+.std-node:hover:not([data-current=true]), .std-table button:hover { background: var(--surface-muted); }
+.std-name { flex: 1; justify-content: space-between; padding: 6px 4px; }
+.std-name small { flex-shrink: 0; font-weight: 400; }
+.std-name [data-kind=conditional], .std-icon:hover, .std-manage button:enabled:hover, .std-ok { color: var(--green-ink); }
+.std-name [data-kind=optional] { color: var(--accent-strong); }
+.std-icon, .std-tick, .std-manage button { flex-shrink: 0; display: grid; place-items: center; width: 26px; height: 30px; padding: 0; }
+.std-tick::before { content: ""; inline-size: 5px; block-size: 5px; border-radius: 50%; background: var(--text-muted); opacity: .65; }
+.std-manage { border-top: 1px solid var(--border); padding-top: 11px; gap: 4px; }
+.std-manage label { white-space: nowrap; flex: 1; font-size: 13px; }
+.std-manage button:disabled { opacity: .35; cursor: default; }
+.std-manage select, .std-dims :is(input,select) {
+  height: 34px; width: 100%; min-width: 0; box-sizing: border-box; border-radius: 8px; padding: 0 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--foreground); font: inherit;
+}
+.std-empty { margin: auto; padding-block: 36px; color: var(--text-secondary); text-align: center; }
+.std-dialog.std-wide { width: min(800px,calc(100vw - 32px)); }
+.std-dialog fieldset { margin: 0; border: 0; padding: 0; min-width: 0; }
+.std-dims { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); gap: 12px; }
+.std-dims label { min-width: 0; display: grid; gap: 5px; font-size: 13px; color: var(--text-secondary); }
+.std-choices { margin-block: 12px; }
+.std-choices label { display: inline-flex; align-items: center; gap: 5px; }
+.std-choices input { margin: 0; accent-color: var(--green-ink); }
+.std-table > * { display: grid; grid-template-columns: 1fr .6fr 1.4fr; width: 100%; gap: 8px; border-radius: 0; border-bottom: 1px solid var(--border); padding: 10px 6px; overflow-wrap: anywhere; }
+.std-table { max-block-size: 35dvh; overflow: auto; scrollbar-width: thin; }
+.std-table > div { position: sticky; top: 0; color: var(--text-secondary); background: var(--surface-muted); }
+.std-table svg, .std-warn svg { vertical-align: middle; }
+.std-revision { padding-block: 8px; border-bottom: 1px solid var(--border); }
+.std-warn { margin-block: 10px; border-inline-start: 2px solid var(--overdue); padding-inline: 12px; overflow-wrap: anywhere; color: var(--overdue); }
+.std-note { display: flex; gap: 3px 14px; flex-wrap: wrap; margin-block: 10px; font-size: 12px; color: var(--text-secondary); }
+.std-footer { justify-content: flex-end; margin-top: 12px; }
+.std-wide .std-footer { position: sticky; bottom: 0; background: var(--surface-raised); padding-block: 8px; }
+@container std-lib (max-width: 850px) {
+  .std-layout { grid-template-columns: minmax(0,1fr) minmax(0,1.12fr); height: auto; }
+  .std-targets { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padding-block: 8px; white-space: nowrap; }
+  .std-targets > div { display:flex; align-items: center; margin:0; }
+  .std-targets button { width: auto; }
+  .std-search { margin-top: 0; min-width: 118px; }
+  .std-layout > :is(section,.std-properties) { max-height: 74dvh; border-top: 1px solid var(--border); padding: 12px; }
+  .std-tree { min-height: 340px; }
+}
+@container std-lib (max-width: 650px) {
+  .std-layout { grid-template-columns: minmax(0,1fr); }
+  .std-layout > :is(section,.std-properties) { border-inline-start: 0; max-height: none; }
+  .std-layout .std-tree { max-height: 48dvh; min-height: 200px; }
+  .std-manage { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .std-node, .std-targets button, .std-table button { transition: background-color .15s ease, color .15s ease; }
+}

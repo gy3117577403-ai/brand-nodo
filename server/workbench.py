@@ -55,6 +55,7 @@ import engineering_takeoff
 import engineering_drawings
 import engineering_production
 import price_library
+import standard_library
 import material_face_prices
 import material_catalog
 import material_bom
@@ -146,6 +147,8 @@ STATIC = {
     "/arc-segmented-control/dist/quote-excel.js",
     "/arc-segmented-control/dist/production-forms.js",
     "/arc-segmented-control/dist/project-scope.css",
+    "/sales-workbench/arc-segmented-control/dist/knowledge.js",
+    "/sales-workbench/arc-segmented-control/dist/knowledge.css",
     "/assets/brand/space-grotesk-nodo-700.woff2",
 }
 OFFICE_SALES_ASSETS = {
@@ -159,8 +162,6 @@ OFFICE_SALES_ASSETS = {
     "/sales-workbench/arc-segmented-control/dist/project-scope.js",
     "/sales-workbench/arc-segmented-control/dist/project-scope.css",
     "/arc-segmented-control/dist/knowledge.js", "/arc-segmented-control/dist/knowledge.css",
-    "/sales-workbench/arc-segmented-control/dist/knowledge.js",
-    "/sales-workbench/arc-segmented-control/dist/knowledge.css",
     "/sales-workbench/arc-segmented-control/dist/quote-excel.js",
     "/sales-workbench/templates/company-quote.xlsx",
     "/sales-workbench/templates/company-quote.pdf",
@@ -232,6 +233,7 @@ def init(path, *, route_orders=False):
     try:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + material_bom.SCHEMA + mount_reviews.SCHEMA + quote_flow.SCHEMA
+                         + standard_library.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
                          + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + engineering_production.SCHEMA
                          + contracts.SCHEMA + quote_ledger.SCHEMA
@@ -4485,14 +4487,22 @@ class Handler(BaseHTTPRequestHandler):
         office = bool(self.principal)
         allowed = price_library.maintenance_kinds(self.role, office=office,
                                                   maintain=office and self.principal.maintain_prices)
-        if action == "rates":
+        edit_tree = manager or (self.role == "sales" and bool(allowed))
+        if action in ("configuration", "configuration-preview"):
+            need(price_library.can_open_library(self.role, office=office), "当前岗位无权查看标准配置库。", 403)
+            if action == "configuration" and self.command == "POST":
+                need(edit_tree, "当前岗位无权维护标准配置。", 403)
+        elif action == "rates":
             need(bool(allowed), "当前岗位无权维护单价。", 403)
         elif action in ("simulate", "bom", "bom-save"):
             need(price_library.can_open_library(self.role, office=office), "当前岗位无权预览标配。", 403)
         else:
             need(manager or (action == "check" and self.role == "sales"), "当前岗位无权管理物料。", 403)
         with closing(self.connect_workspace()) as db:
-            if self.command == "GET" and action == "bom":
+            if self.command == "GET" and action == "configuration":
+                db.execute("BEGIN")
+                result = standard_library.read(db, COMPANY, query, edit_tree)
+            elif self.command == "GET" and action == "bom":
                 result = material_bom.read(db, COMPANY, self.owner, query, self.role != "engineering")
             elif self.command == "GET" and action == "rates":
                 result = price_library.price_changes.history(db, COMPANY, query.get("id", [""])[0], allowed)
@@ -4534,13 +4544,14 @@ class Handler(BaseHTTPRequestHandler):
                 need(self.command == "POST" and action in ("preview", "apply", "configure", "check", "fitting",
                                                             "standards", "simulate", "rates", "bom", "bom-save", "linkage",
                                                             "model-convert", "model-mount", "mount-trial", "mount-reviews",
-                                                            "mount-directory", "mount-features"),
+                                                            "mount-directory", "mount-features", "configuration", "configuration-preview"),
                      "物料管理地址无效。", 405)
                 need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
                      "请求来源无效。", 403)
                 length = int(self.headers.get("Content-Length", 0))
                 need(0 < length <= (34*1024 if action in ("model-convert","model-mount") else
-                                    512 if action in ("rates", "bom", "bom-save") else 128) * 1024, "物料管理请求过大。", 413)
+                                    512 if action in ("rates", "bom", "bom-save", "configuration",
+                                                      "configuration-preview") else 128) * 1024, "物料管理请求过大。", 413)
                 data = json.loads(self.rfile.read(length))
                 need(isinstance(data, dict), "请核对物料管理表单。")
                 actor = self.principal.name if self.principal else self.role
@@ -4550,9 +4561,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, encoded(result).encode())
                 with db:
                     writing = action in ("model-mount", "apply", "configure", "fitting", "rates", "standards", "bom-save",
-                                         "linkage", "mount-reviews", "mount-directory")
+                                         "linkage", "mount-reviews", "mount-directory", "configuration")
                     db.execute("BEGIN IMMEDIATE" if writing else "BEGIN")
-                    if action == "mount-directory":
+                    if action == "configuration":
+                        result = standard_library.save(db, COMPANY, data, actor, now())
+                    elif action == "configuration-preview":
+                        result = standard_library.preview(db, COMPANY, data)
+                    elif action == "mount-directory":
                         result = mount_directory.update(db, COMPANY, data, actor, now())
                     elif action == "mount-features":
                         result = mount_directory.features(db, COMPANY, data)
@@ -4587,7 +4602,10 @@ class Handler(BaseHTTPRequestHandler):
                         result = material_catalog.plan(db, COMPANY, data, self.role == "admin")
                     else:
                         result = material_catalog.apply(db, COMPANY, data, self.role == "admin", actor, now())
-                    if writing and self.principal and action == "mount-directory":
+                    if writing and self.principal and action == "configuration":
+                        accounts.audit(db, self.owner, "发布标准配置" if data["publish"] else "保存标准配置草稿",
+                                       result["target"] + " V" + str(result["revision"]))
+                    elif writing and self.principal and action == "mount-directory":
                         accounts.audit(db, self.owner, "维护装配目录", data["kind"]+" "+data["task"])
                     elif writing and self.principal and action == "mount-reviews":
                         accounts.audit(db, self.owner, "核对装配规则", data["id"] + " " + data["scope"] + " R" + str(result["revision"]))
