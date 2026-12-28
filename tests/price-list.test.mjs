@@ -7,12 +7,36 @@ const hook = registerHooks({resolve(name,context,next) {
   const local = context.parentURL?.includes("/arc-segmented-control/src/") && /^\.\/[\w-]+$/.test(name);
   return next(local ? name+".ts" : name,context);
 }});
-const { specificationGroups, catalogEntries, describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, listProgress, preferences, targetName } =
+const { shelfPrices, specificationGroups, catalogEntries, describe, matches, editable, emptyQuery, normalize, rateOf, inGroup, listProgress, preferences, targetName } =
   await import("../arc-segmented-control/src/price-list-data.ts");
 const { priceGroups } = await import("../arc-segmented-control/src/price-material-groups.ts");
 const { catalogProductSeries, experienceSeries } =
   await import("../arc-segmented-control/src/price-experience-series.ts");
 hook.deregister();
+
+test("JP shelf model prices stay separate by hole type and exclude the base drawing and hidden prices",()=>{
+  const base={kind:"accessory",id:"base",code:"JN-ATT-029",name:"无孔承板",selectable:true};
+  const solid={...base,id:"a",code:"JN-XL-52-170",salesPrice:"255.9814",specification:"JP · JP791088 · SECC"};
+  const holes={...base,id:"b",code:"JN-XL-53-186",salesPrice:"157.2217",name:"有孔承板"};
+  const hidden={...solid,id:"hidden",code:"JN-XL-52-171",priceHidden:true};
+  const items=[base,solid,holes,hidden];
+  assert.equal(specificationGroups(items,false).size,2);
+  assert.equal(specificationGroups(items,true).size,4);
+  assert.deepEqual([...shelfPrices(items).values()],[[solid],[holes]]);
+});
+
+test("GD casters share a row across price and scope differences without merging auxiliary records",()=>{
+  const caster={name:"福马轮",kind:"accessory",id:"80",code:"JN-ATT-037-GD-80-F",specification:"GD-80-F",
+    targets:["JP","JS"],price:"22.0000"};
+  const pending={...caster,id:"60",code:"JN-ATT-037-GD-60-F-PEU",specification:"GD-60-F-PEU",targets:[],price:null};
+  const items=[caster,pending,{...caster,id:"aux",kind:"auxiliary",code:"JN-XL-64-225"},
+    {...caster,id:"other",code:"JN-ATT-038-GD-80-F"}];
+  const groups=specificationGroups(items,false);
+  assert.equal(groups.size,3);
+  assert.deepEqual([...groups.values()][0],[caster,pending]);
+  assert.equal(specificationGroups(items,true).size,4);
+  assert.deepEqual([...specificationGroups([pending],false).values()],[[pending]]);
+});
 
 test("self-made size groups preserve distinct formulas, materials, targets and batch IDs",()=>{
   const top={id:"a",kind:"accessory",code:"JN-XL-50-141",name:"防雨顶",targets:["AE"],

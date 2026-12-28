@@ -14,7 +14,7 @@ import { PriceTable } from "./price-list-table";
 import { Rate, TrialAmount } from "./price-list-rate";
 import { MaterialCostTrial } from "./material-cost-trial";
 import { FacePriceManager } from "./face-price-manager";
-import { categoryOf, costLabel, catalogEntries, specificationGroups, specificationKey, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
+import { categoryOf, costLabel, catalogEntries, specificationGroups, specificationKey, shelfFamily, shelfPrices, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
@@ -87,15 +87,24 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   }).map(r=>r.p);
   const manager=useMaterials(data,kind,JSON.stringify(query),[],candidates,true,(p,f)=>coversTrial(extra.get(p.id)??[],info,f));
   const trialText=(p:PriceRecord)=>manager.batch?"":trialLabel(extra.get(p.id)??[]);
+  const shelves=useMemo(()=>shelfPrices(data.items),[data.items]);
+  const pricesFor=(item:PriceRecord)=>shelves.get(shelfFamily(item)??"");
   const [selectedSpecs,setSelectedSpecs]=useState<Record<string,string>>({});
   // Filter first so an exact code or size search selects that archive, even in a collapsed family.
   const groups=specificationGroups(manager.rows.filter(p=>inGroup(p,query.category)),manager.batch);
-  const visible=new Set(Array.from(groups,([key,items])=>
-    (items.find(p=>p.id===selectedSpecs[key])??items[0]).id));
+  // Keep the family in place when switching from a priced variant to an unpriced one.
+  const byId=new Map(catalog.map(row=>[row.id,row]));
+  const entries=Array.from(groups,([key,items])=>{
+    const p=items.find(item=>item.id===selectedSpecs[key])??
+      (shelves.has(key)?items.find(item=>item.code.startsWith("JN-ATT-")):undefined)??items[0];
+    return {...byId.get(p.id)!,assembly:verdicts.get(p.id)!.label};
+  });
+  const visible=new Set(entries.map(row=>row.id));
   function specPicker({p,name}:Entry){
     const key=specificationKey(p,manager.batch);
     const options=groups.get(key);
     if(!options||options.length<2)return null;
+    const count=shelves.get(key)?.length??options.length;
     return <label className="pc-size-picker">
       <select value={p.id} aria-label={name+"规格"} title={p.specification}
         onChange={event=>{
@@ -103,14 +112,14 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
           setSelectedSpecs(old=>({...old,[key]:id}));
           mark(id);
         }}>
-        {options.map(item=><option key={item.id} value={item.id} title={item.code}>
-          {Object.values(item.costRule!.cabinet!).join("×")} mm
+        {[...options].sort((a,b)=>orderByCode.compare(a.code,b.code)).map(item=><option key={item.id} value={item.id} title={item.code}>
+          {shelves.has(key) ? item.specification.split(" · ")[1]||item.specification :
+            item.costRule?.cabinet ? Object.values(item.costRule.cabinet).join("×")+" mm" : item.specification||item.code}
         </option>)}
       </select>
-      <small>{[p.costRule?.material||p.material,options.length+" 个规格"].filter(Boolean).join(" · ")}</small>
+      <small>{[p.costRule?.material||p.material,count+" 个规格"].filter(Boolean).join(" · ")}</small>
     </label>;
   }
-  const entries=catalog.filter(row=>visible.has(row.id)).map(row=>({...row,assembly:verdicts.get(row.id)!.label}));
   const ordered=sortDataTableRows(entries,sort??null);
   const rows=ordered.map(r=>r.p);
   const ids=rows.map(r=>r.id);
@@ -159,6 +168,14 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
       aria-label={"分件查看 "+row.name+" "+(mode==="cost"?"成本价":"面价")} onClick={e=>open(item,e.currentTarget)}>
       <span className="pc-money"><small className="pc-price-link">{mode==="cost"?"分件成本":"分件面价"}</small></span>
     </button>;
+    const variants=pricesFor(item);
+    if(mode==="faces"&&variants?.length&&library&&item.costRule&&!manager.batch){
+      return <button type="button" className="pc-rate pc-inspect-price" aria-label={row.name+"多规格面价"}
+        onClick={e=>inspect(item,mode,e.currentTarget)}>
+        <span className="pc-money"><span>{item.salesPrice?"¥"+item.salesPrice:"多规格面价"}</span>
+          <small className="pc-price-link">查看 {variants.length} 档</small></span>
+      </button>;
+    }
     if(mode==="faces"||row.formula||row.reason)return <TrialAmount row={row} mode={mode} readOnly={manager.batch} show={inspect}/>;
     const index=editableRows.findIndex(entry=>entry.id===item.id);
     return <Rate row={row} open={price===item.id} select={id=>{edit(id);if(id)mark(id);}} readOnly={manager.batch}
@@ -248,7 +265,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     </div>
     <Preview item={preview} close={()=>show(undefined)}/>
     {library&&trial&&(!trial.id||current)&&<MaterialCostTrial library={library} item={current} initial={current?.costRule}
-      mode={trial.mode} origin={trial.origin} close={closeTrial}
+      modelPrices={current?pricesFor(current):undefined} mode={trial.mode} origin={trial.origin} close={closeTrial}
       onManage={allowFaces?(price,seed)=>setManageFace({price,seed}):undefined}/>}
     {allowFaces&&current&&library&&manageFace&&<FacePriceManager item={current} library={library}
       initial={manageFace.price} seed={manageFace.seed} close={()=>setManageFace(undefined)}

@@ -21,6 +21,7 @@ type Props = {
   library?: CostLibrary;
   initial?: CostBinding;
   item?: PriceRecord;
+  modelPrices?: PriceRecord[];
   mode?: Mode;
   close: () => void;
   origin?: HTMLElement | null;
@@ -135,10 +136,29 @@ function SpecList({ rows, rule, dims, material, query, search, choose, manage, t
   </>;
 }
 
-function Trial({ library, initial, item, rule, mode = "cost", onManage }: Props & { library: CostLibrary; rule: CostRule }) {
+function ModelPriceList({ items, query, search }: {items: PriceRecord[]; query: string; search: (q: string) => void}) {
+  const visible=items.filter(p=>normalize(p.specification+" "+p.code).includes(normalize(query)));
+  return <>
+    <div className="pctrial-tools">
+      <SearchField label="筛选规格" placeholder="型号、编码或材质" value={query} onValueChange={search} clearLabel="清空规格搜索" />
+    </div>
+    <div className="pctrial-specs">
+      <table className="pctrial-formula" aria-label="各型号面价">
+        <thead><tr><th>材质</th><th>规格型号</th><th>物料编码</th><th>面价（元/件）</th></tr></thead>
+        <tbody>{visible.map(p=><tr key={p.id}>
+          <td>{p.material}</td><td>{p.specification.split(" · ")[1]||p.specification}</td><td>{p.code}</td>
+          <td>{p.salesPrice?money(p.salesPrice):"待补面价"}</td>
+        </tr>)}</tbody>
+      </table>
+      {!visible.length && <p className="pctrial-empty" role="status">没有匹配的规格</p>}
+    </div>
+  </>;
+}
+
+function Trial({ library, initial, item, rule, mode = "cost", onManage, modelPrices }: Props & { library: CostLibrary; rule: CostRule }) {
   const binding = item ? item.costRule : initial?.rule === rule.id ? initial : undefined;
   const metal = needsMaterial(rule);
-  const startMaterial = metal ? binding?.material ?? (item ? "" : library.materials[0]?.code ?? "") : "";
+  const startMaterial = metal ? binding?.material ?? modelPrices?.[0]?.material ?? (item ? "" : library.materials[0]?.code ?? "") : "";
   const startDims = binding?.cabinet ?? (item ? {} : rule.defaults);
   const [material, setMaterial] = useState(startMaterial);
   const [inputs, setInputs] = useState(() => asText(startDims));
@@ -153,6 +173,7 @@ function Trial({ library, initial, item, rule, mode = "cost", onManage }: Props 
   const manage = item?.costRuleVersion && !pending && item.costRule?.rule === rule.id && material === startMaterial ?
     onManage : undefined;
   const rows = specificationRows(library, rule, material, item);
+  const count = modelPrices?.length || rows.length;
   const guide = invalid ? "尺寸须大于 0 且不超过 100000 mm，最多三位小数" :
     cost.reason || cost.faceIssue || cost.referenceIssue;
   const restore = () => { setInputs(asText(startDims)); setMaterial(startMaterial); search(""); };
@@ -162,6 +183,7 @@ function Trial({ library, initial, item, rule, mode = "cost", onManage }: Props 
       <Button size="sm" type="button" variant="ghost" onClick={restore}>
         <RotateCcw size={14} aria-hidden="true" />{item ? "恢复档案参数" : "恢复示例"}</Button>
     </div>
+    {(!modelPrices?.length || tab==="cost") && <>
     {pending && <p className="pctrial-warn">价格待核 · {pending.replace(/[。，]$/, "")}，仅供试算。</p>}
     {!item && <p className="pctrial-note">{!rule.unit ? "原表单位待核。" : ""}独立试算，未关联档案。仅供参考，不修改库价。</p>}
     <div className="pctrial-fields">
@@ -179,12 +201,14 @@ function Trial({ library, initial, item, rule, mode = "cost", onManage }: Props 
     </div>
     <Summary cost={cost} unit={rule.unit} trial={trial} />
     {guide && <p className="pctrial-warn" role="status">{guide}</p>}
+    </>}
     <Segments label="查看核价依据" value={tab} onValueChange={setTab} options={[
       { value: "cost", label: "成本明细" },
-      { value: "faces", label: rows.length ? "多规格面价（" + rows.length + "）" : "多规格面价" },
+      { value: "faces", label: count ? "多规格面价（" + count + "）" : "多规格面价" },
     ]} />
     <div className="pctrial-panel" data-trial={trial || undefined} data-manage={!!manage || undefined}>
       {tab === "cost" ? <Breakdown rule={rule} cost={cost} /> :
+        modelPrices?.length ? <ModelPriceList items={modelPrices} query={query} search={search}/> :
         <SpecList rows={rows} rule={rule} material={material} dims={dims} choose={size => setInputs(asText(size))}
           query={query} search={search} manage={manage} trial={trial} />}
     </div>

@@ -82,11 +82,34 @@ export function trialLabel(models:string[]){
 }
 
 
+// These JP models have catalogue prices, but the actual cutting dimensions come from the drawing.
+export function shelfFamily(p:PriceRecord){
+  if(p.kind!=="accessory"||p.supplySource||p.selectable===false)return;
+  if(p.name==="无孔承板"&&(p.code==="JN-ATT-029"||p.code?.startsWith("JN-XL-52-")))return "family:JP-solid";
+  if(p.name==="有孔承板"&&(p.code==="JN-ATT-030"||p.code?.startsWith("JN-XL-53-")))return "family:JP-perforated";
+}
+
+export function shelfPrices(items:PriceRecord[]){
+  const families=new Map<string,PriceRecord[]>();
+  for(const p of items){
+    const key=shelfFamily(p);
+    if(!key||p.priceHidden||!p.code.startsWith("JN-XL-"))continue;
+    const group=families.get(key)??[];
+    group.push(p);
+    families.set(key,group);
+  }
+  return families;
+}
+
 // Imported size variants share a pricing rule. Keep each archive ID for edits and batch operations.
 export function specificationKey(p:PriceRecord, batch=false) {
+  if(batch || p.kind!=="accessory" || p.selectable===false || p.supplySource)return p.id;
+  const shelf=shelfFamily(p);
+  if(shelf)return shelf;
+  // GD casters are individual models, including variants with no assigned cabinet or price yet.
+  if(p.name==="福马轮" && p.code?.startsWith("JN-ATT-037-GD-"))return "family:JN-ATT-037-GD";
   const rule=p.costRule;
-  if(batch || p.kind!=="accessory" || !p.code?.startsWith("JN-XL-") || p.selectable===false ||
-     p.supplySource || !rule?.cabinet || !Object.keys(rule.cabinet).length)return p.id;
+  if(!p.code?.startsWith("JN-XL-") || !rule?.cabinet || !Object.keys(rule.cabinet).length)return p.id;
   return JSON.stringify([p.name,rule.rule,rule.material,p.material,p.unit,categoryOf(p),p.firstCategory,
     [...(p.targets??[])].sort(),Object.keys(rule.cabinet).sort()]);
 }
