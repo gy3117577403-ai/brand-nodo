@@ -74,7 +74,7 @@ function DirectContractForm({ created, close, busy, setBusy, customerInput }: Op
   const [lines, setLines] = useState(() => [blankLine(1)]);
   const [requestId] = useState(() => crypto.randomUUID());
   const [number, setNumber] = useState("");
-  const [numberError, setNumberError] = useState("");
+  const [numberError, setNumberError] = useSalesError();
   const [numberAttempt, setNumberAttempt] = useState(0);
   const saving = useRef(false);
   const total = lines.reduce((sum, line) => sum + lineAmount(line), 0);

@@ -153,7 +153,7 @@
   gap: 8px;
 }
 #sales-record :is(.quote-info, .quote-step-actions, .quote-step-actions > *)[hidden] { display: none; }
-#sales-output-bar { container-type: inline-size; }
+#sales-output-bar, #order-stage-row { container-type: inline-size; }
 .quote-status-strip {
   --step-tip: 11px;
   --step-height: 34px;
@@ -172,7 +172,7 @@
   font: var(--sales-field-type, 500 14px/1.4 var(--workspace-font-body, sans-serif));
 }
 .quote-status-strip[hidden], :is(#sales-output-progress, .quote-status-strip > ol) li[hidden] { display: none; }
-.quote-status-strip > ol:not(#sales-output-progress) {
+.quote-status-strip > ol:not(#sales-output-progress):not(:has(li:nth-child(7))) {
   flex: 0 1 auto;
   grid-auto-columns: 102px;
 }
@@ -270,12 +270,12 @@
   .quote-status-meta > span:not([hidden]) + span:not([hidden]) { padding: 0; border: 0; }
 }
 @container (max-width: 490px) {
-  #sales-output-progress {
+  :is(#sales-output-progress, #order-stage-row > ol:has(li:nth-child(7))) {
     grid-auto-flow: row;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     row-gap: 3px;
   }
-  :is(#sales-output-progress, .quote-status-strip > ol) li:nth-child(4) {
+  :is(#sales-output-progress, .quote-status-strip > ol) li:nth-child(3n+1) {
     margin-inline-start: 0;
     padding-inline-start: 0;
     border-radius: 6px 0 0 6px;
@@ -1877,6 +1877,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   font: inherit;
   cursor: pointer;
 }
+.quote-status-strip > ol button.sales-step-help { color: inherit; cursor: help; }
 :is(#sales-output-progress, .quote-status-strip > ol) button:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--operation-ink) 14%, transparent);
   text-decoration: underline;

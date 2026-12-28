@@ -56,6 +56,10 @@
   const fulfillment = window.NodoFulfillment({discuss,esc,today,date,openForm,field,note,select,notify,account,
     factoryQueue:mountFactoryQueue,
     tab:key=>api.tab(key),pickFile:required=>pickFile(required),orders:()=>api?.orders?.()||[]});
+  function reportOrderError(message) {
+    window.dispatchEvent(new CustomEvent("nodo:sales-error", { detail: message }));
+  }
+
   function notify(text) {
     toast.textContent = text;
     toast.hidden = false;
@@ -248,6 +252,7 @@
         if (e.dataTransfer.files.length !== 1) {
           error.hidden = false;
           error.textContent = "请每次选择一个文件。";
+          reportOrderError(error.textContent);
           return;
         }
         error.hidden = true;
@@ -300,6 +305,7 @@
       if (action === "rescheduleDue" && e.status === 409) void api.refresh();
       error.hidden = false;
       error.textContent = e.message || "提交失败，请重试。";
+      reportOrderError(error.textContent);
       form.querySelector(".ow-unsaved").textContent = "尚未提交";
     } finally {
       buttons.forEach(b => { b.disabled = false; });
@@ -837,6 +843,7 @@
           ${rows || '<tr><td colspan="5">暂无出图记录</td></tr>'}</tbody></table></div>`;
       } catch (error) {
         result.textContent = error.message;
+        reportOrderError(result.textContent);
       } finally {
         reload.disabled = false;
       }
@@ -985,7 +992,7 @@
     if (key==="files") return api.tab("updates");
     if (key==="comment") return comment(order,ref);
     if (key==="upload") return uploadForm(order);
-    if (key==="mark") return save(order,"mark",{}).catch(err=>notify(err.message));
+    if (key==="mark") return save(order,"mark",{}).catch(err=>{ notify(err.message); reportOrderError(err.message); });
     if (key==="issue") return issue(order);
     if (["details","verify","supplement"].includes(key)) return processTask(order,key,ref);
     if (["submit","review","decide"].includes(key)) return reviewForm(order,key);

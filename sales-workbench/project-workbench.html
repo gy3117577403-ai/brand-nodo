@@ -1215,7 +1215,7 @@
     }
   </style>
   <link rel="stylesheet" href="/sales-workbench/workbench-queue.css?v=sales-orders-20261215b">
-  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-stages-1228f">
+  <link rel="stylesheet" id="sales-output-styles" href="/sales-workbench/workbench-sales.css?v=quote-stages-1228j">
 <style id="cabinet-contract-style">
     .cabinet-contract { max-width: 910px; color: #111; background: #fff; font: 13px/1.4 "SimSun","Songti SC",serif; }
     .cabinet-contract h2 { margin: 0 0 4px; font-size: 22px; font-weight: 500; text-align: center; }
@@ -1250,7 +1250,7 @@
       .cabinet-grid tfoot { display: table-row-group; }
     }
   </style>
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=quote-stages-1228f">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=quote-stages-1228j">
   <link rel="stylesheet" href="/workbench-toolbar.css?v=order-workflow-20261216">
   <script defer src="/workbench-toolbar.js?v=toolbar-states-20261216"></script>
 </head>
@@ -2097,7 +2097,7 @@
             </button>
             <a id="order-record-list"></a>
             <span aria-hidden="true">›</span><span id="order-record-code"></span>
-            <span aria-hidden="true">›</span><strong aria-current="page">订单详情</strong>
+            <span aria-hidden="true">›</span><strong id="order-record-customer" aria-current="page">订单详情</strong>
             <span id="order-record-discussion" hidden></span>
           </nav>
           <section class="order-record-status" aria-label="订单流转状态" tabindex="0">
@@ -2117,7 +2117,7 @@
           </section>
         </header>
         <div id="order-stage-row" class="quote-status-strip" hidden>
-          <ol aria-label="环节行"><li class="complete"><button type="button">合同单</button></li><li aria-current="step">订单</li></ol>
+          <ol aria-label="环节行"></ol>
         </div>
         <section class="sales-output-bar" aria-label="订单操作栏">
           <div class="sales-output-actions">
@@ -2288,13 +2288,13 @@
   <script src="/staff-directory.js"></script>
   <link rel="stylesheet" href="/order-fulfillment.css?v=reschedule-table">
   <script src="/order-fulfillment.js?v=invoice-after-first-shipment"></script>
-  <script src="/order-work.js?v=reschedule-table"></script>
+  <script src="/order-work.js?v=quote-stages-1228j"></script>
   <link id="knowledge-styles" rel="stylesheet" media="not all" href="/arc-segmented-control/dist/knowledge.css?v=price-list-1">
   <script src="/arc-segmented-control/dist/knowledge.js?v=price-list-1"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-stages-1228f"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=quote-stages-1228j"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=quote-stages-1228f"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=quote-stages-1228j"></script>
   <script src="/sales-workbench/workbench-home.js?v=quote-adjust-1227b"></script>
   <script>
     "use strict";
@@ -2920,6 +2920,7 @@
           : "订单已导入，请更新列表。";
       } catch (error) {
         orderDataStatus.textContent = error.message || "导入失败，请检查订单清单。";
+        showSalesError(orderDataStatus.textContent);
       } finally {
         setOrderDataBusy(false);
       }
@@ -3202,7 +3203,11 @@
       }
       contractRequest = null;
       refreshQuoteContract?.();
-      if (!orderRecord.page.hidden) renderOrderContractAction(listRecords().find(order => order.id === state.selected));
+      if (!orderRecord.page.hidden) {
+        const order = listRecords().find(order => order.id === state.selected);
+        renderOrderContractAction(order);
+        if (order) renderOrderStages(order);
+      }
       const params = new URLSearchParams(location.search);
       if ((!orderBusiness.hidden || !businessRecord.hidden) && params.get("view") === "order-contracts") {
         renderOrderBusiness("order-contracts", { focus: false, recordId: params.get("contract") || "" });
@@ -3457,6 +3462,7 @@
         host.insertBefore(byId("contract-record-bar"), body);
         body.replaceChildren(message);
         if (!contractRequest) {
+          showSalesError(message.textContent);
           const retry = document.createElement("button");
           retry.className = "button";
           retry.type = "button";
@@ -3695,7 +3701,7 @@
         back.textContent = view.title;
         back.href = businessListUrl(section).href;
       }
-      byId("business-record-code").textContent = code;
+      byId("business-record-code").textContent = contract ? salesContractCode(code) : code;
       byId("business-record-code").nextElementSibling.hidden = false;
       const kind = byId("business-record-kind");
       kind.textContent = view.detailKind;
@@ -3879,6 +3885,9 @@
           orderButton.textContent = "订单";
           orderButton.onclick = () => generate.click();
           next.replaceChildren(orderButton);
+        } else if (record) {
+          next.replaceChildren(salesStepHelp("订单", work?.canManage && !work.canGenerate
+            ? contractOrderBlockReason(record) : "请先在合同单中生成销售订单。"));
         }
       }
       generate.hidden = !(work?.canManage || orderId);
@@ -3965,7 +3974,8 @@
       try {
         contractRequest ??= loadContractDocuments();
         const [, ordersUpdated] = await Promise.all([contractRequest, salesWorkbench.refreshOrders()]);
-        window.NodoOrders.notify(contractDocuments !== null && ordersUpdated ? "合同资料已更新。" : "部分资料未能更新，请重试。");
+        if (contractDocuments !== null && ordersUpdated) window.NodoOrders.notify("合同资料已更新。");
+        else if (!refreshQuoteContract || contractDocuments !== null) showSalesError("部分资料未能更新，请重试。");
       } finally {
         button.disabled = false;
       }
@@ -4143,7 +4153,7 @@
           printWindow.print();
         } catch {
           frame.remove();
-          window.NodoOrders.notify("无法打开打印窗口，请重试。");
+          showSalesError("无法打开打印窗口，请重试。");
         }
       }, { once: true });
       frame.srcdoc = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
@@ -4183,6 +4193,7 @@
           } catch (error) {
             if (error.name === "AbortError") return;
             notice.textContent = "共享失败。可下载文件后发送。";
+            showSalesError(notice.textContent);
             notice.hidden = false;
           }
         };
@@ -5919,6 +5930,37 @@
       else if (order) renderOrderRecord(order);
     });
 
+    function renderOrderStages(order) {
+      const stages = byId("order-stage-row");
+      const labels = canUseSales ? orderStageLabels(order) : [];
+      stages.hidden = !labels.length;
+      const contract = orderContractId(order);
+      stages.querySelector("ol").replaceChildren(...labels.map((label, index) => {
+        const item = document.createElement("li");
+        item.textContent = label;
+        if (index === labels.length - 1) {
+          item.setAttribute("aria-current", "step");
+          return item;
+        }
+        if (label === "合同单" && !contract) return item;
+        item.className = "complete";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = label;
+        button.onclick = () => {
+          if (order.origin === "direct-contract") {
+            openWorkspaceDestination(new URL(orderContractDestination(order.id, contract), location.href));
+            return;
+          }
+          const url = new URL(orderQuoteHref(order.sourceQuote));
+          url.searchParams.set("quoteStep", quoteHistorySteps[index]);
+          location.assign(url.href);
+        };
+        item.replaceChildren(button);
+        return item;
+      }));
+    }
+
     function renderOrderRecord(order) {
       renderOrderContractAction(order);
       byId("order-document-related").onclick = () => openOrderRelations(order);
@@ -5933,15 +5975,7 @@
       drawOrderProgress(orderRecord.departments, department, completed);
       drawOrderProgress(orderRecord.operations, activeStep, production?.steps.slice(0, production.completed) ?? []);
       orderRecord.code.textContent = order.id;
-      const stages = byId("order-stage-row");
-      stages.hidden = !canUseSales || !["direct-contract", "direct-order"].includes(order.origin);
-      const contractStep = stages.querySelector("li");
-      contractStep.hidden = order.origin !== "direct-contract";
-      const contract = orderContractId(order);
-      const backToContract = contractStep.querySelector("button");
-      backToContract.disabled = !contract;
-      backToContract.onclick = contract ? () => openWorkspaceDestination(
-        new URL(orderContractDestination(order.id, contract), location.href)) : null;
+      renderOrderStages(order);
       if (order.work) window.NodoOrders.locate(order);
       const related = byId("order-related-tab");
       const reviewing = canUseSales && order.stage === "sales";
@@ -5956,7 +5990,11 @@
       byId("order-rectification-new").hidden = !!order.work || !mayIssueRectification(order);
       byId("order-rectification-result").textContent = "";
       orderRecord.breadcrumb.href = history.state?.orderListPosition?.href ?? orderUrl().href;
-      orderRecord.breadcrumb.textContent = canUseSales ? (state.scope === "mine" ? "订单列表" : "全部订单") : "订单管理";
+      const salesOrder = canUseSales && orderStageLabels(order).length > 0;
+      const listName = canUseSales ? (state.scope === "mine" ? "订单列表" : "全部订单") : "订单管理";
+      orderRecord.breadcrumb.textContent = salesOrder ? "订单" : listName;
+      orderRecord.breadcrumb.title = "返回" + listName;
+      byId("order-record-customer").textContent = salesOrder && order.customer || "订单详情";
       const origin = history.state?.projectOrigin;
       byId("order-record-back").hidden = !origin;
       byId("order-record-return-label").textContent = origin ?? "";
@@ -5993,7 +6031,7 @@
         button.disabled = !ids.length || (index < 0 ? !filtered || button.dataset.orderNav === "previous"
           : (forward ? index === ids.length - 1 : index === 0));
       });
-      document.title = order.name + " · " + orderRecord.breadcrumb.textContent + " · NODO";
+      document.title = [order.name, order.id, orderRecord.breadcrumb.textContent, "NODO"].filter(Boolean).join(" · ");
     }
 
     function selectProject(id, requestedTab) {
@@ -6181,6 +6219,7 @@
         if (contractOrderSelection !== selection || !orderContractDialog.open) return;
         byId("order-contract-context").textContent = "";
         orderContractNotice.textContent = error.message;
+        showSalesError(error.message);
         orderContractNotice.hidden = false;
       }
     }
@@ -6241,6 +6280,7 @@
         if (!active()) return;
         byId("order-contract-context").textContent = "";
         orderContractNotice.textContent = error.message;
+        showSalesError(error.message);
         orderContractNotice.hidden = false;
       }
     }
@@ -6277,6 +6317,7 @@
         else location.assign(orderContractDestination(orderId, contract.id));
       } catch (error) {
         orderContractNotice.textContent = error.message;
+        showSalesError(error.message);
         orderContractNotice.hidden = false;
       } finally {
         controls.forEach(control => control.disabled = false);
@@ -6320,6 +6361,7 @@
         visibleToTechnical: fields.has("visibleToTechnical") };
       if (!data.source || !data.department || !data.issue || !data.action) {
         rectificationError.textContent = "请填写整改来源、接收部门、整改事项和整改说明。";
+        showSalesError(rectificationError.textContent);
         return;
       }
       issuingRectification = true;
@@ -6354,6 +6396,7 @@
         }
       } catch (error) {
         rectificationError.textContent = error.message || "暂时无法下发整改单，请重试。";
+        showSalesError(rectificationError.textContent);
       } finally {
         issuingRectification = false;
         buttons.forEach(button => { button.disabled = false; });
@@ -8109,7 +8152,8 @@
 
     function navigateWorkspace(event) {
       const link = event.target.closest("a");
-      if (link?.hasAttribute("data-workspace-switch")) return;
+      if (link?.hasAttribute("data-workspace-switch") || link?.hasAttribute("download") ||
+          (link?.target && link.target !== "_self")) return;
       if (event.defaultPrevented || !link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       if (!orderRecord.page.hidden && (link === orderRecord.breadcrumb || link.dataset.workspaceView === "all")) {
         event.preventDefault();

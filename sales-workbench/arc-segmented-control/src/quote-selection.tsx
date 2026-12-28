@@ -237,7 +237,7 @@ function HistoryOrders({ target }: { target: Parameters<typeof matchOrder>[0] })
         <div><dt>产品名称</dt><dd>{result.line.name}</dd></div>
         <div><dt>订货数量</dt><dd>{result.line.quantity} {result.line.unit}</dd></div>
       </dl>
-      <a href={"?role=sales&project=" + encodeURIComponent(result.order.id)} target="_blank" rel="noopener">查看历史订单</a></>}
+      <a href={"?project=" + encodeURIComponent(result.order.id)} target="_blank" rel="noopener">查看历史订单</a></>}
   </section>;
 }
 
@@ -420,7 +420,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const draftKey = login?.previewAccountSwitch ? legacyDraftKey + "." + login.id : legacyDraftKey;
   const recoverLegacy = login?.previewAccountSwitch && login.role === "sales" && !readOnly;
   const [edits, setEdits] = useState<Record<string, Editor>>(() => approved ? {} : reviewCache(draftKey, recoverLegacy ? legacyDraftKey : undefined));
-  const [loadError, setLoadError] = useState(""),
+  const [loadError, setLoadError] = useSalesError(),
     [attempt, retry] = useState(0),
     [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(""),
@@ -2101,13 +2101,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   }
   if (showReceipt && !inspecting) {
     if (stage === "合同单" && approved?.contractId && mountContract) {
-      return <section className="quote-receipt arc-workbench-theme" aria-label="合同单">
-        <header>
-          <h2 tabIndex={-1} data-stage-focus>合同单 · {approved.contractId}</h2>
-          <div className="quote-receipt-links">
-            <Button size="sm" variant="secondary" onClick={() => inspectTab("versions")}>数据日志</Button>
-          </div>
-        </header>
+      return <section className="quote-receipt arc-workbench-theme" aria-label="合同单" tabIndex={-1} data-stage-focus>
         <QuoteContractStep id={approved.contractId} mount={mountContract} />
       </section>;
     }
@@ -2419,6 +2413,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                 event.preventDefault();
                 event.stopPropagation();
                 if (rate.valid) event.currentTarget.blur();
+                else setCalculationError("折扣系数须在 0 到 1 之间。");
               }
             }} /></div>;
         },
@@ -2433,8 +2428,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       accessories={tableAccessories} />}
     {checkingData && !pricingReadOnly && !review && onPreview && (
       <div className="quote-generate-actions arc-workbench-theme">
-        <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={busy || calculating || !readyToPreview}
-          title={draftOutputReason || undefined} onClick={onPreview}>生成报价单</Button>
+        <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={busy || calculating}
+          title={draftOutputReason || undefined} onClick={() => {
+            if (readyToPreview) onPreview();
+            else setCalculationError(draftOutputReason || "请先保存并计算。");
+          }}>生成报价单</Button>
       </div>
     )}
   </>;

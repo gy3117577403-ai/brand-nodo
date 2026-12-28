@@ -47,6 +47,41 @@ test("退回重走选型、调价与报价单，审核后的合同及订单按�
   assert.equal(flow("sent", {}, undefined, true).current, 6);
 });
 
+test("订单详情环节行按新建来源展示，订单本身始终排在最后", () => {
+  const { orderStageLabels } = setup();
+  const labels = order => Array.from(orderStageLabels(order));
+  const sourceQuote = { code: "S10001", version: "V1" };
+  assert.deepEqual(labels({ origin: "direct-order" }), ["订单"]);
+  assert.deepEqual(labels({ origin: "direct-contract" }), ["合同单", "订单"]);
+  assert.deepEqual(labels({ sourceQuote }), ["选型配置", "调价", "报价单", "审核", "报价中", "合同单", "订单"]);
+  assert.deepEqual(labels({ sourceQuote: {} }), []);
+  assert.deepEqual(labels({ sourceQuote, isDemo: true }), []);
+});
+
+test("面包屑按正在回看的单据取编号，合同短号不改关联键", () => {
+  const { salesDocumentPath: path, salesContractCode } = setup();
+  const contractId = "HT-0000ABCD-1234-4432-8123-000000000001";
+  const version = { contractId, salesOrderId: "PO-10" };
+  for (let step = 0; step < 5; step++) {
+    assert.deepEqual({ ...path(step, "S10", version) }, { kind: "销售报价", code: "S10" });
+  }
+  assert.deepEqual({ ...path(5, "S10", version) }, { kind: "合同", code: "HT-0000ABCD", full: contractId });
+  assert.deepEqual({ ...path(6, "S10", version) }, { kind: "订单", code: "PO-10" });
+  assert.equal(path(6, "S10", { contractId }, { id: "PO-11" }).code, "PO-11");
+  assert.equal(salesContractCode("HT-20261228-ABCDEF12"), "HT-20261228-ABCDEF12");
+  assert.equal(version.contractId, contractId);
+});
+
+test("未到达的环节提示下一步操作，已到达的环节不报错", () => {
+  const { blockedSalesStep } = setup();
+  assert.match(blockedSalesStep(1, 0, false), /添加产品/);
+  assert.match(blockedSalesStep(1, 0, true), /保存并计算/);
+  assert.match(blockedSalesStep(3, 1, true), /生成报价单/);
+  assert.match(blockedSalesStep(6, 5, true), /生成销售订单/);
+  assert.equal(blockedSalesStep(4, 5, true), "");
+  assert.equal(blockedSalesStep(6, 6, true), "");
+});
+
 test("回看选型保留已达到的调价、报价单和后续环节，未计算的草稿不提前点亮", () => {
   const { reachedQuoteStep: reached } = setup();
   assert.equal(reached(0, { canCheck: false }), 0);

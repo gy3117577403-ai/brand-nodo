@@ -104,7 +104,7 @@ function QuoteFlow({ version, previewRecord, versions, focusFollowup, formatAmou
   onDestination, onSimulateDispatch, allowSimulation = false, readOnly = false,
   mountContract, onSelectionControls, orderLinked, allowLinkedOrderContract = false }: QuoteFlowOptions) {
   const [detail, setDetail] = useState<QuoteVersion | null>(null);
-  const [loadError, setLoadError] = useState("");
+  const [loadError, setLoadError] = useSalesError();
   const [error, setError] = useSalesError();
   const [status, setStatus] = useState("");
   const [followupOpen, setFollowupOpen] = useState(false);
