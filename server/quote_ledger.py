@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 import customers
 import quote_flow
+import quote_technical_costing
 from workspace_common import Problem, encoded, need, string, uid
 
 
@@ -109,14 +110,24 @@ def card(db, row, *, versions=None):
     }
 
 
+def change_token(quote_id, action, revision, condition=None):
+    return hashlib.sha256(encoded([quote_id, action, revision, condition]).encode()).hexdigest()
+
+
 def state_view(db, company, team_access):
     allowed, values = scope(db, team_access)
     rows = db.execute(
-        f"""SELECT q.*,s.state,s.changed_at FROM quote_ledger_states s JOIN quotes q ON q.id=s.quote_id
+        f"""SELECT q.*,s.state,s.changed_at,s.revision AS ledger_revision FROM quote_ledger_states s JOIN quotes q ON q.id=s.quote_id
             WHERE q.company=? AND s.state<>'active' AND {allowed} ORDER BY s.changed_at DESC,q.code""",
         (company, *values),
     )
-    return [{**card(db, row), "state": row["state"], "changedAt": row["changed_at"]} for row in rows]
+    result = []
+    for row in rows:
+        entry = dict(card(db, row), state=row["state"], changedAt=row["changed_at"])
+        if row["state"] == "trash" and row["owner"] == db.owner:
+            entry["restoreToken"] = change_token(row["id"], "restore", row["ledger_revision"])
+        result.append(entry)
+    return result
 
 
 def detail(db, company, team_access, quote_id, version_id=None):
@@ -174,6 +185,8 @@ def evidence(db, row, action, check_draft):
     if action in {"trash", "restore"}:
         need(row["owner"] == db.owner, "回收与恢复仅限本人的未使用草稿。", 403)
     if action == "trash":
+        need(not quote_technical_costing.active(db, row["company"], row["id"]),
+             "报价已有技术核算申请，不能移入回收站。", 409)
         return check_draft(db, row["id"])["token"]
     if action == "archive":
         version = next(iter(quote_version_rows(db, row["company"], row["id"])), None)
@@ -204,11 +217,14 @@ def changes(db, company, team_access, data, check_draft, delete_draft):
             row = record(db, company, quote_id, team_access)
             result["code"] = row["code"]
             condition = evidence(db, row, action, check_draft)
-            token = hashlib.sha256(encoded([quote_id, action, row["ledger_revision"], condition]).encode()).hexdigest()
+            token = change_token(quote_id, action, row["ledger_revision"], condition)
             if apply:
                 need(item.get("token") == token, "报价在确认后发生变更，请重新核对。", 409)
                 if action == "trash":
                     delete_draft(db, quote_id, {"token": condition})
+                    # Undo must match this particular removal, even if another tab later
+                    # restores and deletes the same draft again.
+                    result["restoreToken"] = change_token(quote_id, "restore", row["ledger_revision"] + 1)
                 else:
                     if action == "restore":
                         db.execute("DELETE FROM deleted_quote_drafts WHERE company=? AND owner=? AND id=?",

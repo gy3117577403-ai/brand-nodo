@@ -102,6 +102,45 @@ class QuoteLedgerTest(unittest.TestCase):
         actions = self.request(sales, BASE + "/history?quote=" + a_id)["items"]
         self.assertEqual({entry["action"] for entry in actions}, {"新建报价", "移入回收站", "恢复草稿"})
 
+    def test_technical_request_between_preview_and_apply_blocks_removal(self):
+        sales = self.login()
+        target = self.draft("S90118")
+        params = {"action": "trash", "items": [{"id": target["id"]}]}
+        checked = self.request(sales, BASE + "/changes", params)["items"]
+        self.assertEqual(checked[0]["status"], "ready")
+        with closing(wb.connect(self.db_path, principal=self.members["sales-a"])) as db, db:
+            db.execute("""INSERT INTO quote_technical_costings
+                          (company,id,quote_id,owner,team,state,snapshot,created_at)
+                          VALUES(?,?,?,?,?,'pending','{}',?)""",
+                       (COMPANY, str(uuid.uuid4()), target["id"], db.owner, "office", wb.now()))
+        for request in (dict(params, apply=True, items=checked), params):
+            row = self.request(sales, BASE + "/changes", request)["items"][0]
+            self.assertEqual(row["status"], "skipped")
+            self.assertIn("技术核算", row["reason"])
+        self.assertEqual(sales.request("/api/selection/quotes/" + target["id"])[0], 200)
+
+    def test_undo_applies_only_to_the_same_removal(self):
+        sales = self.login()
+        quote = self.draft("S90117")
+        target = {"id": quote["id"]}
+
+        def change(action, item, apply=True):
+            return self.request(sales, BASE + "/changes", {
+                "action": action, "apply": apply, "items": [item]})["items"][0]
+
+        def remove():
+            receipt = change("trash", change("trash", target, False))
+            self.assertEqual(receipt["status"], "applied")
+            row = next(r for r in self.request(sales, BASE)["records"] if r["id"] == target["id"])
+            self.assertEqual(row["restoreToken"], receipt["restoreToken"])
+            return dict(target, token=receipt["restoreToken"])
+
+        previous = remove()
+        self.assertEqual(change("restore", previous)["status"], "applied")
+        current = remove()
+        self.assertEqual(change("restore", previous)["status"], "skipped")
+        self.assertEqual(change("restore", current)["status"], "applied")
+
     def test_supervisor_scope_and_approved_version_after_archiving(self):
         lead = self.login("sales-manager")
         sales = self.login()

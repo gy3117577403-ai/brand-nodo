@@ -2,11 +2,12 @@ import { contractCode } from "./contract-code";
 import { ArrowRight, Check, ChevronDown, Columns3, ListTodo, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { workspaceMotion } from "./workspace-motion";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { SalesHomeMetrics } from "./home-kpis";
 import { HomeWarningRules } from "./home-warning-rules";
+import { HomeQuoteBatch } from "./home-quote-batch";
 import { sentQuoteFilterStatuses } from "./quote-flow-api";
 import { Button } from "./arc/button/button";
 import { Select } from "./arc/select/select";
@@ -24,6 +25,7 @@ import "./sales-home-polish.css";
 
 type WorkbenchTask = {
   id: string;
+  requestId?: string | null;
   docCode?: string;
   lineName?: string;
   productNames?: string[];
@@ -148,6 +150,7 @@ function openTaskFromRow(event: MouseEvent<HTMLDivElement>) {
   const target = event.target;
   if (!(target instanceof Element) || event.defaultPrevented || event.button > 1 || event.altKey ||
       target.closest("a, button, input, select, textarea, summary, [role=separator], [contenteditable=true]") ||
+      target.closest("td")?.querySelector("input[data-nav=row]") ||
       window.getSelection()?.isCollapsed === false) return;
   const action = target.closest("tbody tr")?.querySelector<HTMLElement>("[data-task-id]");
   if (!action) return;
@@ -519,6 +522,26 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     matchesCategory(task, activeCategory) && matchesFilters(task)) : [];
   const visibleTasks = technical ? categoryTasks : [...filteredTasks, ...finishing].map(task =>
     task.updatedAt && task.docCode ? task : { ...task, docCode: task.docCode ?? task.id, updatedAt: task.updatedAt || undefined });
+  const [checked, setChecked] = useState<string[]>([]);
+  useLayoutEffect(() => { setChecked([]); }, [activeCategory, activeScope, currentOwner, visible]);
+  const syncSelection = useCallback((keys: string[]) => {
+    setChecked(previous => {
+      if (!previous.length) return previous;
+      const selected = new Set(previous);
+      return keys.filter(key => selected.has(key));
+    });
+  }, []);
+  const byId = new Map(visibleTasks.map(task => [task.id, task]));
+  const selectedTasks = checked.flatMap(key => {
+    const task = byId.get(key);
+    if (!task) return [];
+    const quoteId = task.category === "报价" && task.salesRecord && !task.isExample && !task.previewOnly
+      && task.requestId && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(task.requestId) ? task.requestId : null;
+    return [{
+      id: quoteId ?? key, code: contractCode(task.docCode ?? task.id), customer: task.customer ?? "",
+      reason: quoteId ? undefined : "仅可回收本人的报价草稿"
+    }];
+  });
   useLayoutEffect(() => {
     const frame = tableFrame.current;
     if (!frame) return;
@@ -839,7 +862,8 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     ? displayed.filter(({ key }) => (key !== "label" || showQuoteReason) && key !== "rowAction" && customWidth(key) === undefined)
     : [stretchColumn]);
   const widthsForFill = businessQueue ? columnWidths : defaultWidths;
-  const remainingWidth = Math.max(0, tableWidth - widthsForFill.reduce((sum, width) => sum + width, 0));
+  const selectionWidth = businessQueue ? 44 : 0;
+  const remainingWidth = Math.max(0, tableWidth - selectionWidth - widthsForFill.reduce((sum, width) => sum + width, 0));
   const extraWidth = remainingWidth / Math.max(1, flexibleColumns.size);
   const cells = displayed.map((column, index) => {
     const render = (value: unknown, task: WorkbenchTask) => <div className="home-todo-cell">{column.render!(value, task)}</div>;
@@ -850,7 +874,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
       onPreview={next => setColumnPreview(next === undefined ? undefined : { key, width: next })}
       onCommit={next => saveColumns({ ...columnConfig, widths: { ...columnConfig.widths, [key]: next } })} /> };
   });
-  const configuredTableWidth = cells.reduce((total, column) => total + Number(column.width), 0);
+  const configuredTableWidth = cells.reduce((total, column) => total + Number(column.width), selectionWidth);
 
   // Use one set of categories, counts and selection state for the cards and tabs.
   const options = availableCategories.filter(option => technical || (option.value === "approval" ? supervisor
@@ -896,6 +920,8 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
           />
         </div>}
         <div className="home-todo-controls">
+          {businessQueue && visible && <HomeQuoteBatch key={currentOwner} owner={currentOwner} selected={selectedTasks}
+            clear={() => setChecked([])} />}
           {visibleExampleCount > 0 && <span className="queue-count">状态示例 {visibleExampleCount} 条</span>}
           {showScope && <Select className="home-todo-scope" label="待办范围" hideLabel value={scope}
             onValueChange={value => {
@@ -923,6 +949,13 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
             key={shipment ? "shipment" : "todo"}
             rows={visibleTasks}
             rowKey="id"
+            selectable={businessQueue}
+            selectedKeys={checked}
+            onSelectionChange={setChecked}
+            selectionToolbar={businessQueue ? {
+              allLabel: "全选当前筛选结果", rowLabel: task => "选择 " + contractCode(task.docCode ?? task.id),
+              onVisibleKeys: syncSelection
+            } : undefined}
             columns={cells}
             caption={complaintQueue ? "客诉记录" : orderQueue ? category === "shipment" ? "待发货订单" : "待开票订单" : "待办事项"}
             emptyMessage={emptyMessage !== "暂无待办" ? emptyMessage : activeCategory !== "all" ? "此分类暂无待办" : "当前范围暂无待办"}

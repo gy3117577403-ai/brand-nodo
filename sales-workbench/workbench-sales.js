@@ -3046,6 +3046,11 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   function openCreate({ customer, customerName, opportunity } = {}) {
     intake?.open(customer, customerName, opportunity);
   }
+  window.addEventListener("nodo:quote-ledger-changed", () => {
+    try { localStorage.setItem(selectionSignal, Date.now() + "." + Math.random()); }
+    catch { /* Storage can be unavailable. This tab still reloads from the server. */ }
+    void restoreDrafts();
+  });
   window.addEventListener("storage", event => {
     if (event.key === draftSignal || event.key === selectionSignal) void restoreDrafts();
   });

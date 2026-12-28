@@ -42,6 +42,12 @@ export type SortableDataTableProps<T extends Record<string, unknown>> = {
   getSortLabel?: (column: string, direction?: SortDirection) => string;
   /** Adds a checkbox column, row click selection, and a count line with a clear action. */
   selectable?: boolean;
+  /** Keep row navigation when selection actions live in the surrounding workbench. */
+  selectionToolbar?: {
+    allLabel: string;
+    rowLabel: (row: T) => string;
+    onVisibleKeys: (keys: string[]) => void;
+  };
   selectedKeys?: string[];
   defaultSelectedKeys?: string[];
   onSelectionChange?: (keys: string[]) => void;
@@ -150,7 +156,7 @@ function SelectBox({ checked, mixed = false, label, nav, reduced, onToggle, inpu
   </label>;
 }
 
-export function SortableDataTable<T extends Record<string, unknown>>({ rows, columns, rowKey, caption = "Data table", emptyMessage = "No rows to show", defaultSort, onSortChange, getSortLabel, selectable = false, selectedKeys, defaultSelectedKeys, onSelectionChange, itemName = { one: "row", other: "rows" } }: SortableDataTableProps<T>) {
+export function SortableDataTable<T extends Record<string, unknown>>({ rows, columns, rowKey, caption = "Data table", emptyMessage = "No rows to show", defaultSort, onSortChange, getSortLabel, selectable = false, selectionToolbar, selectedKeys, defaultSelectedKeys, onSelectionChange, itemName = { one: "row", other: "rows" } }: SortableDataTableProps<T>) {
   const reduced = useReducedMotion() ?? false;
   const tableRef = useRef<HTMLTableElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -183,6 +189,13 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
   const order = keys.join("\u0000");
   const selectedCount = keys.filter(key => selection.has(key)).length;
   const allSelected = keys.length > 0 && selectedCount === keys.length;
+  const reportVisible = selectionToolbar?.onVisibleKeys;
+  useLayoutEffect(() => {
+    if (reportVisible) reportVisible(keys);
+  }, [reportVisible, order]);
+  useLayoutEffect(() => {
+    if (selectionToolbar && !selectedCount) anchor.current = null;
+  }, [selectedCount, selectionToolbar]);
 
   // Measure the natural column widths once, then hold them with a fixed layout so nothing reflows while rows move.
   const signature = [selectable ? "select" : "", ...columns.map(column => column.key)].join("\u0000");
@@ -249,7 +262,8 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
     const list = keys.filter(key => next.has(key));
     if (selectedKeys === undefined) setInternalSelection(list);
     onSelectionChange?.(list);
-    setAnnouncement(list.length ? `${list.length} of ${keys.length} selected` : "Selection cleared");
+    setAnnouncement(selectionToolbar ? (list.length ? `已选 ${list.length} 行` : "已取消选择")
+      : list.length ? `${list.length} of ${keys.length} selected` : "Selection cleared");
   }
 
   function toggleRow(key: string, extend: boolean) {
@@ -268,6 +282,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
   }
 
   function onRowClick(event: ReactMouseEvent<HTMLTableRowElement>, key: string) {
+    if (selectionToolbar) return;
     if (!selectable || (event.target as HTMLElement).closest("a, button, input, label, select, textarea, [role='button'], [contenteditable='true']") || window.getSelection()?.toString()) return;
     toggleRow(key, event.shiftKey);
     // Keep the keyboard path where the pointer left off, so arrows continue from this row.
@@ -308,7 +323,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
           {columns.map((column, index) => <col key={column.key} style={{ width: column.width !== undefined ? (typeof column.width === "number" ? `${column.width}px` : column.width) : widths && index > 0 ? `${widths[column.key]}%` : undefined }} />)}
         </colgroup>
         <thead role="rowgroup"><tr role="row">
-          {selectable ? <th scope="col" role="columnheader" className={styles.selectCell}><SelectBox inputRef={selectAllRef} checked={allSelected} mixed={selectedCount > 0 && !allSelected} label="Select all rows" nav="head" reduced={reduced} onToggle={() => commit(allSelected ? new Set() : new Set(keys))} /></th> : null}
+          {selectable ? <th scope="col" role="columnheader" className={styles.selectCell}><SelectBox inputRef={selectAllRef} checked={allSelected} mixed={selectedCount > 0 && !allSelected} label={selectionToolbar?.allLabel ?? "Select all rows"} nav="head" reduced={reduced} onToggle={() => { anchor.current = null; commit(allSelected ? new Set() : new Set(keys)); }} /></th> : null}
           {columns.map((column, index) => {
             const active = sort?.key === column.key;
             const nameFilter = canFilter(column);
@@ -329,13 +344,13 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
           const key = keys[index]!;
           const selected = selectable && selection.has(key);
           return <motion.tr key={key} role="row" layout={reduced ? false : "position"} layoutDependency={order} transition={motionTokens.spring.smooth} data-selected={selected || undefined} onClick={event => onRowClick(event, key)} onMouseDown={event => { if (selectable && event.shiftKey) event.preventDefault(); }}>
-            {selectable ? <td role="cell" className={styles.selectCell}><SelectBox checked={selected} label={`Select ${String(row[columns[0]?.key as string] ?? key)}`} nav="row" reduced={reduced} onToggle={extend => toggleRow(key, extend)} /></td> : null}
+            {selectable ? <td role="cell" className={styles.selectCell}><SelectBox checked={selected} label={selectionToolbar?.rowLabel(row) ?? `Select ${String(row[columns[0]?.key as string] ?? key)}`} nav="row" reduced={reduced} onToggle={extend => toggleRow(key, extend)} /></td> : null}
             {columns.map((column, columnIndex) => <td key={column.key} role="cell" data-label={column.label} data-primary={columnIndex === 0 || undefined} data-sorted={sort?.key === column.key || undefined} data-numeric={numeric.has(column.key) || undefined}>{column.render ? column.render(row[column.key], row) : String(row[column.key] ?? "–")}</td>)}
           </motion.tr>;
         }) : <tr role="row"><td role="cell" className={styles.empty} colSpan={columns.length + (selectable ? 1 : 0)}>{activeFilters.length ? "没有符合筛选条件的记录。" : emptyMessage}</td></tr>}</tbody>
       </table>
     </div>
-    {selectable ? <div className={styles.footer}>
+    {selectable && !selectionToolbar ? <div className={styles.footer}>
       <span className={styles.srOnly}>{shownCount} {noun}</span>
       <span className={styles.count} data-active={selectedCount > 0 || undefined} aria-hidden="true">
         <Swap className={styles.number} value={String(shownCount)} direction={countDirection} reduced={reduced} />

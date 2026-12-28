@@ -1,0 +1,99 @@
+#home-workbench[data-sales-home] .home-todo-table[data-todo-columns] table[data-selectable] {
+  --control-on: var(--accent-strong);
+  & :is(td, th):has(input[type="checkbox"][data-nav]) {
+    display: table-cell;
+    position: sticky;
+    inset: auto auto auto 0;
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+    z-index: 1;
+    vertical-align: middle;
+    background-color: var(--surface);
+  }
+  & th:has(input[data-nav="head"]) { background: var(--well); }
+  & label:has(input[type="checkbox"][data-nav]) { justify-content: center; user-select: none; }
+  & th label:has(input[data-nav="head"]) { height: 36px; }
+  & tr[data-selected] td, & tr[data-selected] td:has(input[data-nav="row"]) {
+    --cell-fill: color-mix(in oklab, var(--accent) 8%, var(--surface));
+    background-color: var(--cell-fill);
+  }
+  & tr[data-selected]:hover td { --cell-fill: color-mix(in oklab, var(--accent) 12%, var(--surface)); }
+}
+
+.home-quote-tools, .quote-batch-notice, .quote-batch-actions, .quote-bin-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-quote-tools {
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 4px;
+  font-size: 13px;
+  white-space: nowrap;
+  & strong { color: var(--accent-strong); margin-inline-end: 6px; font-weight: 600; }
+  & button[aria-label="取消选择"] { width: 32px; padding: 0; }
+  & .quote-batch-delete { color: var(--danger, #b42318); }
+}
+.arc-workbench-theme.quote-batch-dialog {
+  --control-on: var(--accent-strong);
+  width: min(580px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  & > div:last-child { display: grid; gap: 14px; }
+  & h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+  & textarea { width: 100%; min-height: 9rem; }
+  & [role="alert"] { color: var(--danger, #b42318); }
+}
+.quote-batch-scroll { overflow: auto; max-height: min(45dvh, 440px); overscroll-behavior: contain; }
+.quote-batch-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  & + h3 { margin-top: 18px; }
+  & li {
+    display: grid;
+    grid-template-columns: minmax(5em, auto) 1fr;
+    gap: 2px 12px;
+    padding: 10px 4px;
+    border-block-start: 1px solid var(--border);
+    overflow-wrap: anywhere;
+  }
+  & b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  & small { grid-column: 2; color: var(--text-secondary); font-size: 13px; }
+}
+.quote-batch-actions { justify-content: flex-end; flex-wrap: wrap; }
+.quote-batch-empty { padding: 24px; text-align: center; color: var(--text-secondary); }
+.quote-bin-title { justify-content: space-between; color: var(--text-secondary); }
+.quote-bin-item {
+  display: grid;
+  grid-template-columns: 7rem 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  & time { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-secondary); }
+}
+.arc-workbench-theme.quote-batch-notice {
+  position: fixed;
+  z-index: 120;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 8px 10px 8px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 18px rgb(22 34 57 / 12%);
+  font-size: 14px;
+  & button[aria-label] { width: 32px; padding: 0; }
+}
+@media (max-width: 560px) {
+  .quote-bin-item { grid-template-columns: 1fr auto; }
+  .quote-bin-item > span { grid-column: 1 / -1; grid-row: 2; }
+  .home-quote-tools { white-space: normal; }
+}
