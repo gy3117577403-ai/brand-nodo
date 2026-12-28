@@ -19,6 +19,8 @@ export interface NotificationItem {
   updated?: string;
   detail?: string;
   href?: string;
+  approvalNotice?: boolean;
+  orderId?: string;
   read?: boolean;
   tone?: "info" | "success" | "warning";
   /** A local portrait asset for person-generated updates. */
@@ -27,6 +29,7 @@ export interface NotificationItem {
 
 export interface NotificationCenterProps {
   notifications: NotificationItem[];
+  direct?: boolean;
   label?: string;
   onReadChange?: (notification: NotificationItem, read: boolean) => void;
   onDismiss?: (notification: NotificationItem) => void;
@@ -124,7 +127,7 @@ function NotificationVisual({ item }: { item: NotificationItem }) {
 }
 
 export function NotificationCenter({
-  notifications: initial, label = "通知", onReadChange, onDismiss, open, onOpenChange, avoidCollisions = true,
+  notifications: initial, direct = false, label = "通知", onReadChange, onDismiss, open, onOpenChange, avoidCollisions = true,
   placement, side = placement === "sidebar" ? "right" : "bottom", triggerRef, onUnreadCountChange, children, onNavigate,
 }: NotificationCenterProps) {
   const reduce = useReducedMotion();
@@ -134,7 +137,7 @@ export function NotificationCenter({
   const [view, setView] = useState<View>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [bulk, setBulk] = useState(false);
-  const itemRefs = useRef(new Map<string, HTMLButtonElement>());
+  const itemRefs = useRef(new Map<string, HTMLButtonElement | HTMLAnchorElement>());
   const allTabRef = useRef<HTMLButtonElement>(null);
   const unreadTabRef = useRef<HTMLButtonElement>(null);
   const navigating = useRef(false);
@@ -185,11 +188,13 @@ export function NotificationCenter({
     if (!item.read) toggleRead(item, true);
   }
 
-  function openSource(event: ReactMouseEvent<HTMLAnchorElement>) {
-    if (!onNavigate || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  function openSource(event: ReactMouseEvent<HTMLAnchorElement>, item: NotificationItem) {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (direct && !item.read) toggleRead(item, true);
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || (!direct && !onNavigate)) return;
     navigating.current = true;
     setOpen(false);
-    onNavigate(event.nativeEvent);
+    onNavigate?.(event.nativeEvent);
   }
 
   function markAllRead() {
@@ -234,7 +239,7 @@ export function NotificationCenter({
     {/* Register the custom anchor after Radix's temporary trigger anchor. */}
     {!triggerRef && children && <PopoverPrimitive.Anchor asChild><span className={nodo.anchor} aria-hidden="true" /></PopoverPrimitive.Anchor>}
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content className={`${styles.panel} ${nodo.panel} arc-workbench-theme`}
+      <PopoverPrimitive.Content className={`${styles.panel} ${nodo.panel} ${direct ? nodo.direct : ""} arc-workbench-theme`}
         align={children || placement ? "end" : "center"} side={side}
         sideOffset={side === "right" ? 24 : 10}
         collisionPadding={16} avoidCollisions={avoidCollisions} aria-label={label} aria-hidden={!isOpen || undefined} inert={!isOpen || undefined}
@@ -257,32 +262,63 @@ export function NotificationCenter({
 
         <div className={styles.toolbar}>
           <div className={styles.viewSwitch} role="group" aria-label="通知筛选">
-            {(["all", "unread"] as const).map((next) => <button key={next} ref={next === "unread" ? unreadTabRef : allTabRef} type="button" className={view === next ? styles.viewActive : undefined} aria-pressed={view === next} onClick={() => { setBulk(false); setView(next); setExpandedId(null); }}>{view === next && <motion.span className={styles.viewHighlight} layoutId={`${layoutId}-view`} transition={reduce ? instant : motionTokens.spring.morph} />}<span>{next === "all" ? "全部" : "未读"}</span></button>)}
+            {(["all", "unread"] as const).map((next) => <button key={next} ref={next === "unread" ? unreadTabRef : allTabRef} type="button" className={view === next ? styles.viewActive : undefined} aria-pressed={view === next} onClick={() => { setBulk(false); setView(next); setExpandedId(null); }}>{view === next && <motion.span className={`${styles.viewHighlight} ${direct ? nodo.highlight : ""}`} layoutId={`${layoutId}-view`} transition={reduce ? instant : motionTokens.spring.morph} />}<span>{next === "all" ? "全部" : "未读"}</span></button>)}
           </div>
           <AnimatePresence initial={false}>{unreadCount > 0 && <motion.button key="mark-all" type="button" className={styles.markAll} aria-label="全部标为已读" onClick={markAllRead} initial={reduce ? { opacity: 0 } : { opacity: 0, filter: `blur(${motionTokens.blur.subtle}px)` }} animate={{ opacity: 1, filter: "blur(0px)" }} exit={reduce ? fadeOut : { opacity: 0, filter: `blur(${motionTokens.blur.subtle}px)`, transition: exitFast }} transition={reduce ? instant : enter}><CheckCheck size={15} strokeWidth={1.75} aria-hidden="true" /><span>全部标为已读</span></motion.button>}</AnimatePresence>
         </div>
 
         {/* Rows collapse their own height on the way out, so the list and the panel close the gap together. */}
-        <div className={styles.list} role="list" aria-label={view === "all" ? "全部通知" : "未读通知"}>
+        <div className={`${styles.list} ${direct ? nodo.scroll : ""}`} role="list" aria-label={view === "all" ? "全部通知" : "未读通知"}>
           <AnimatePresence initial={false} custom={bulk}>
-            {visible.map((item, index) => <PresenceDiv key={item.id} role="listitem" className={styles.row} custom={bulk}
+            {visible.map((item, index) => {
+              const linked = direct && !!item.href;
+              const label = `${item.title}${item.read ? "" : "，未读"}`;
+              const readLabel = item.read ? "标为未读" : "标为已读";
+              const keepRef = (node: HTMLAnchorElement | HTMLButtonElement | null) => {
+                if (node) itemRefs.current.set(item.id, node);
+                else itemRefs.current.delete(item.id);
+              };
+              const time = <time className={styles.time} dateTime={item.updated}>{item.time}</time>;
+              const content = <>
+                <span className={styles.itemTitle}><strong>{item.title}</strong>
+                  {linked && <ArrowUpRight size={14} strokeWidth={1.8} aria-hidden="true" />}
+                  <AnimatePresence initial={false} custom={bulk}>{!item.read && <motion.span key="dot" className={`${styles.unreadDot} ${direct ? nodo.dot : ""}`} aria-hidden="true" custom={bulk}
+                    variants={{ exit: (isBulk: boolean) => reduce ? fadeOut : { opacity: 0, scale: .7, transition: { ...exitFast, delay: isBulk ? cascade(index) : 0 } } }}
+                    initial={reduce ? { opacity: 0 } : { opacity: 0, scale: .7 }} animate={{ opacity: 1, scale: 1 }} exit="exit" transition={reduce ? instant : motionTokens.spring.snappy} />}</AnimatePresence>
+                </span>
+                <span className={styles.itemPreview}>{item.description ?? (linked ? item.detail : undefined) ?? (item.actor ? `来自 ${item.actor.name}` : "查看通知详情")}</span>
+              </>;
+              return <PresenceDiv key={item.id} role="listitem" className={styles.row} custom={bulk}
               variants={{ exit: (isBulk: boolean) => reduce ? fadeOut : { height: 0, opacity: 0, transition: { height: { ...motionTokens.spring.smooth, delay: isBulk ? cascade(index) : 0 }, opacity: { ...exitFast, delay: isBulk ? cascade(index) : 0 } } } }}
               initial={reduce ? { opacity: 0 } : { height: 0 }} animate={{ height: "auto", opacity: 1 }} exit="exit" transition={height}>
-              <article className={[styles.item, item.read ? styles.itemRead : "", expandedId === item.id ? styles.itemExpanded : ""].filter(Boolean).join(" ")} style={{ "--index": Math.min(index, 7) } as CSSProperties}>
+              <article data-expanded={expandedId === item.id || undefined} className={[styles.item, item.read ? styles.itemRead : "", expandedId === item.id ? styles.itemExpanded : ""].filter(Boolean).join(" ")} style={{ "--index": Math.min(index, 7) } as CSSProperties}>
                 <div className={styles.itemMain}>
                   <NotificationVisual item={item} />
-                  <button ref={(node) => { if (node) itemRefs.current.set(item.id, node); else itemRefs.current.delete(item.id); }} type="button" className={styles.itemToggle} aria-expanded={expandedId === item.id} aria-label={`${item.title}${item.read ? "" : "，未读"}，${expandedId === item.id ? "收起详情" : "展开详情"}`} onClick={() => toggleDetails(item)}>
-                    <span className={styles.itemTitle}><strong>{item.title}</strong>
-                      <AnimatePresence initial={false} custom={bulk}>{!item.read && <motion.span key="dot" className={styles.unreadDot} aria-hidden="true" custom={bulk}
-                        variants={{ exit: (isBulk: boolean) => reduce ? fadeOut : { opacity: 0, scale: .7, transition: { ...exitFast, delay: isBulk ? cascade(index) : 0 } } }}
-                        initial={reduce ? { opacity: 0 } : { opacity: 0, scale: .7 }} animate={{ opacity: 1, scale: 1 }} exit="exit" transition={reduce ? instant : motionTokens.spring.snappy} />}</AnimatePresence>
-                    </span>
-                    <span className={styles.itemPreview}>{item.description ?? (item.actor ? `来自 ${item.actor.name}` : "查看通知详情")}</span>
-                  </button>
-                  <time className={styles.time} dateTime={item.updated}>{item.time}</time>
+                  {linked ? <a className={`${styles.itemToggle} ${nodo.directLink}`} ref={keepRef}
+                    href={item.href} title={item.detail || item.description || item.title}
+                    aria-label={`${label}，打开原单`} onClick={event => openSource(event, item)}
+                    onKeyDown={event => {
+                      if (event.key !== " " || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                      event.preventDefault();
+                      if (!event.repeat) event.currentTarget.click();
+                    }}>{content}</a> :
+                    <button ref={keepRef} type="button" className={styles.itemToggle} aria-expanded={expandedId === item.id}
+                      aria-label={`${label}，${expandedId === item.id ? "收起详情" : "展开详情"}`}
+                      onClick={() => toggleDetails(item)}>{content}</button>}
+                  {linked ? <div className={nodo.rowAside}>
+                    {time}
+                    <div className={nodo.quickActions}>
+                      <button type="button" title={readLabel} aria-label={`${readLabel}，${item.title}`} onClick={() => toggleRead(item)}>
+                        {item.read ? <CircleDot size={15} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
+                      </button>
+                      <button type="button" title="移除通知" aria-label={`移除通知，${item.title}`} onClick={() => dismiss(item)}>
+                        <X size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div> : time}
                 </div>
                 <AnimatePresence initial={false}>
-                  {expandedId === item.id && <PresenceDiv className={styles.details} initial={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={reduce ? fadeOut : { height: 0, opacity: 0, transition: { height: motionTokens.spring.smooth, opacity: exitFast } }} transition={height}>
+                  {!linked && expandedId === item.id && <PresenceDiv className={styles.details} initial={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={reduce ? fadeOut : { height: 0, opacity: 0, transition: { height: motionTokens.spring.smooth, opacity: exitFast } }} transition={height}>
                     <p>{item.detail ?? item.description ?? (item.actor ? `${item.actor.name} 分享了一条通知。` : "通知可查看。")}</p>
                     <div className={styles.itemActions}>
                       <button type="button" onClick={() => toggleRead(item)}><MorphWidth reduce={reduce} morphKey={item.read ? "read" : "unread"}>
@@ -290,14 +326,15 @@ export function NotificationCenter({
                         <SwapText reduce={reduce}>{item.read ? "标为未读" : "标为已读"}</SwapText>
                       </MorphWidth></button>
                       <button type="button" onClick={() => dismiss(item)}><X size={14} strokeWidth={1.75} aria-hidden="true" />移除</button>
-                      {item.href && <a className={nodo.sourceLink} href={item.href} onClick={openSource}>
+                      {item.href && <a className={nodo.sourceLink} href={item.href} onClick={event => openSource(event, item)}>
                         查看原单 <ArrowUpRight size={13} strokeWidth={1.75} aria-hidden="true" />
                       </a>}
                     </div>
                   </PresenceDiv>}
                 </AnimatePresence>
               </article>
-            </PresenceDiv>)}
+            </PresenceDiv>;
+            })}
             {/* The empty state opens its height on the same spring the rows close on, so the panel morphs between them instead of stacking both. After a bulk action it waits for the cascade to get going, so the panel never grows before it shrinks. */}
             {visible.length === 0 && <PresenceDiv key="empty" className={styles.emptyFrame} initial={reduce ? { opacity: 0 } : { height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={reduce ? fadeOut : { height: 0, opacity: 0, transition: { height: motionTokens.spring.smooth, opacity: exitFast } }} transition={reduce ? instant : { height: { ...motionTokens.spring.smooth, delay: bulk ? cascade(3) : 0 }, opacity: { ...enter, delay: motionTokens.duration.fast } }}>
               <motion.div className={styles.empty} initial={reduce ? false : { y: 6 }} animate={{ y: 0 }} transition={reduce ? instant : { ...enter, delay: motionTokens.duration.fast }}><CircleCheck size={24} strokeWidth={1.5} aria-hidden="true" /><strong><SwapText reduce={reduce}>{view === "unread" ? "没有未读通知" : "暂无通知"}</SwapText></strong><p><SwapText reduce={reduce}>{view === "unread" ? "所有通知均已阅读。" : "新通知会出现在这里。"}</SwapText></p>{view === "unread" && items.length > 0 && <button type="button" onClick={() => { setBulk(false); setView("all"); }}>查看全部通知</button>}</motion.div>

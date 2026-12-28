@@ -1253,7 +1253,7 @@
       .cabinet-grid tfoot { display: table-row-group; }
     }
   </style>
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=direct-flow-1228c">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=order-review-1229">
   <link rel="stylesheet" href="/workbench-toolbar.css?v=order-workflow-20261216">
   <script defer src="/workbench-toolbar.js?v=toolbar-states-20261216"></script>
 </head>
@@ -2228,14 +2228,14 @@
   <script src="/staff-directory.js?v=workload-1228d"></script>
   <link rel="stylesheet" href="/order-fulfillment.css?v=reschedule-table">
   <script src="/order-fulfillment.js?v=invoice-after-first-shipment"></script>
-  <script src="/order-work.js?v=contract-stages-1228b"></script>
+  <script src="/order-work.js?v=order-review-1229"></script>
   <link id="knowledge-styles" rel="stylesheet" media="not all" href="/sales-workbench/arc-segmented-control/dist/knowledge.css?v=spec-label-1228q">
   <script src="/sales-workbench/arc-segmented-control/dist/knowledge.js?v=fan-filter-1228"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=direct-flow-1228c"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=order-review-1229"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
   <script src="/sales-workbench/workbench-sales.js?v=direct-flow-1228c"></script>
-  <script src="/sales-workbench/workbench-home.js?v=home-1228d"></script>
+  <script src="/sales-workbench/workbench-home.js?v=order-review-1229"></script>
   <script>
     "use strict";
 
@@ -2715,6 +2715,46 @@
     }
     window.NodoOrders?.connect({
       orders: fulfillmentOrders,
+      watchOrderReviews: canUseSales && !framePreview,
+      async reviewDocuments(order, host) {
+        const { versionId } = order.sourceQuote ?? {};
+        const start = Date.now();
+        const loading = () => { host.textContent = "读取审批资料 · " + Math.floor((Date.now() - start) / 1000) + " 秒"; };
+        loading();
+        const timer = setInterval(loading, 1000);
+        try {
+          const [version] = await Promise.all([
+            versionId ? window.WorkbenchArcScope.readQuoteVersion(versionId).catch(() => null) : null,
+            contractRequest
+          ]);
+          if (!host.isConnected) return;
+          const record = contractDocuments?.find(item => item.id === order.contractNumber);
+          const work = record?.preorderView;
+          const links = [];
+          const link = (href, label) => links.push(`<a class="sales-line-link" target="_blank" rel="noopener" href="${textValue(href)}">${textValue(label)}</a>`);
+          if (record) link(workspaceDestination({view: "order-contracts", contract: record.id}, location.pathname), "查看合同");
+          if (work?.signatureCurrent) link("/api/contracts/signature-file?id=" + encodeURIComponent(record.id), "双方签章件");
+          const approved = work?.creditCurrent && work.credit?.state === "approved";
+          const amounts = approved ? (work.creditUsable ? "授信已批准 " : "授信已到期 ") +
+            businessMoney(work.credit.approvedCents / 100) + " · 有效至 " + work.credit.validUntil
+            : work?.fundingStatus;
+          const drawings = new Set();
+          for (const line of order.lines ?? []) {
+            const original = version?.lines.find(row => row.lineId === line.sourceQuoteLineId);
+            if (!original?.fileId || drawings.has(original.fileId)) continue;
+            drawings.add(original.fileId);
+            link("/api/selection/files/" + encodeURIComponent(original.fileId), original.drawing || line.name + " 图纸");
+          }
+          if (versionId && !drawings.size && order.sourceQuote.quoteId) {
+            link(workspaceDestination({role: "sales", quote: order.sourceQuote.code, rid: order.sourceQuote.quoteId,
+              version: order.sourceQuote.version, task: "current", quoteHistory: "1"}, location.pathname), "查看报价与图纸");
+          }
+          host.innerHTML = (amounts ? "<p>" + textValue(amounts) + "</p>" : "") +
+            (links.length ? "<p>" + links.join("　") + "</p>" : "");
+        } catch {
+          host.textContent = "审批资料暂时无法读取，请重新打开核对。";
+        } finally { clearInterval(timer); }
+      },
       refresh: () => {
         void refreshShipmentAssignments();
         return salesWorkbench.refreshOrders();
@@ -6446,7 +6486,9 @@
     });
 
     function workspaceNotificationItems() {
-      return [...complaintNotices, ...getWorkspaceNotifications(homeTasks, opportunities, homeOwnerId)];
+      return [...complaintNotices, ...getWorkspaceNotifications(
+        homeTasks, opportunities, homeOwnerId, Date.now(), scopedOrderRecords() ?? []
+      )];
     }
 
     function syncWorkspaceNavigation() {
@@ -6798,6 +6840,7 @@
           }
           homeTasks = tasksForQuotes();
           refreshHomeTodos();
+          syncWorkspaceNavigation();
           refreshActiveOrderList();
           const route = new URLSearchParams(location.search);
           if (activeView === customerView) refreshCustomerHistory(route, true);
@@ -6966,6 +7009,7 @@
       previewRole: !workspaceAccount,
       meetingPeople: workspaceAccount ? [accountName] : Object.values(people).map(person => person.name),
       notifications: workspaceNotificationItems(),
+      directNotifications: canUseSales,
       appearance: workbenchAppearance,
       onProfile() {
         byId("account-profile-name").textContent = accountName;

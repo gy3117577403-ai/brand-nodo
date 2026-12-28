@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ApprovalNotice } from "./approval-notice";
 import { MessageCenter } from "./message-center";
 import { Bell, MessagesSquare, CalendarDays, Repeat2, UserRound, KeyRound } from "lucide-react";
 import { FloatingButtonGroup } from "./arc/floating-button-group/floating-button-group";
@@ -15,6 +16,7 @@ export interface WorkspaceToolsOptions {
   previewRole?: boolean;
   meetingPeople?: readonly string[];
   notifications: NotificationItem[];
+  directNotifications?: boolean;
   appearance: {
     preference: ThemePreference;
     select: (preference: ThemePreference) => void;
@@ -25,7 +27,7 @@ export interface WorkspaceToolsOptions {
 
 type ToolSurface = "messages" | "account" | "account-switch" | "profile" | "security" | "notifications" | "meetings";
 
-export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, appearance,
+export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, directNotifications, appearance,
   onProfile, onNavigate, collapsed, compact }: WorkspaceToolsOptions & { collapsed: boolean; compact: boolean }) {
   const [surface, setSurface] = useState<ToolSurface | null>(null);
   const account = workspaceLogin();
@@ -50,7 +52,30 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
   const calendarTrigger = useRef<HTMLButtonElement>(null);
   const notificationTrigger = useRef<HTMLButtonElement>(null);
   const storagePrefix = "brand-nodo.notifications.read." + ownerId + ".";
-  const notificationVersion = JSON.stringify(notifications.map(item => item.id));
+  const [noticeRevision, setNoticeRevision] = useState(0);
+  const notificationVersion = JSON.stringify([storagePrefix, noticeRevision,
+    notifications.map(item => directNotifications ? [item.id, item.href, item.approvalNotice, item.orderId] : item.id)]);
+  useEffect(() => {
+    if (!directNotifications) return;
+    const onRead = (event: Event) => {
+      const detail = (event as CustomEvent<{ownerId: string; id: string}>).detail;
+      if (detail?.ownerId === ownerId && detail.id) setNoticeRevision(value => value + 1);
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key?.startsWith(storagePrefix)) return;
+      setNoticeRevision(value => value + 1);
+      if (event.newValue === "1" || event.newValue === "dismissed") {
+        const id = event.key.slice(storagePrefix.length);
+        window.dispatchEvent(new CustomEvent("nodo:notice-seen", { detail: { ownerId, id } }));
+      }
+    };
+    window.addEventListener("nodo:notice-read", onRead);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("nodo:notice-read", onRead);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [directNotifications, ownerId, storagePrefix]);
   const initialNotifications = useMemo(() => {
     try {
       return notifications.flatMap(item => {
@@ -84,9 +109,10 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
     calendar?.setAttribute("aria-haspopup", "dialog");
     calendar?.setAttribute("aria-expanded", String(surface === "meetings"));
     notice?.setAttribute("aria-label", unreadCount ? "通知，" + unreadCount + " 条未读" : "通知");
+    notice?.toggleAttribute("data-direct-notices", !!directNotifications);
     notice?.setAttribute("aria-haspopup", "dialog");
     notice?.setAttribute("aria-expanded", String(surface === "notifications"));
-  }, [collapsed, surface, unreadCount, messageCount]);
+  }, [collapsed, surface, unreadCount, messageCount, directNotifications]);
 
   useEffect(() => {
     const close = () => setSurface(null);
@@ -104,6 +130,9 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
       localStorage.setItem(storagePrefix + id, status);
     } catch {
       // Arc still retains the notification state for this page.
+    }
+    if (directNotifications && status !== "0") {
+      window.dispatchEvent(new CustomEvent("nodo:notice-seen", { detail: { ownerId, id } }));
     }
   }
 
@@ -150,8 +179,10 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
         open={surface === "meetings"}
         onOpenChange={open => changeSurface("meetings", open)}
       />
+      {directNotifications && <ApprovalNotice notifications={initialNotifications} ownerId={ownerId} onNavigate={onNavigate} />}
       <NotificationCenter key={notificationVersion}
         notifications={initialNotifications}
+        direct={directNotifications}
         triggerRef={notificationTrigger}
         onUnreadCountChange={setUnreadCount}
         open={surface === "notifications"}

@@ -227,7 +227,7 @@ export function HomeQuoteBatch({ owner, selected, clear }: Props) {
         <Button size="sm" variant="secondary" aria-label="复制单号" disabled={!!busy} onClick={copy}>
           <Copy size={15} /><span aria-live="polite">{copied === codes.join("\n") ? "已复制" : "复制单号"}</span>
         </Button>
-        {canManage && <Button size="sm" variant="secondary" className="quote-batch-delete" disabled={!!busy}
+        {canManage && selected.some(row => !row.reason) && <Button size="sm" variant="secondary" className="quote-batch-delete" disabled={!!busy}
           onClick={() => read("trash")}><Trash2 size={15} />批量删除</Button>}
         <Button size="sm" variant="ghost" aria-label="取消选择" title="取消选择" disabled={!!busy} onClick={clear}><X size={16} /></Button>
       </>}

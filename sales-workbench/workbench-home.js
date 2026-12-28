@@ -700,7 +700,7 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
     const generated = new Set(risks.map(risk => risk.uid));
     const existing = new Map();
     for (const task of tasks.get(order.id) ?? []) {
-      const key = task.id.slice(prefix.length);
+      const key = task.orderTask ?? task.id.slice(prefix.length);
       if (["待签收", "签收超期", "订单签收"].includes(task.label.replace(/^超期 · /, "")) || key.startsWith("RC-") || (!active && key !== "comments") ||
           (work.delivered && key.startsWith("execution."))) continue;
       if (generated.has(key)) {
@@ -718,6 +718,7 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
       const label = approvalStep === "review" ? "待主管审核" : approvalStep === "submit" ? "待提交审核"
         : returned ? "待修改" : drawings.get(key) ?? task.label.replace(/^超期 · /, "");
       rows.set(task.id, { ...task, deadlineAt, label, approvalStep,
+        title: key === "review" && work.change ? "订单变更审批" : task.title,
         waitingSince: orderTaskStart(order, key),
         complaintRelated: complaintTasks.has(key),
         returnReason: returned ? work.reason || work.reviewed?.note : undefined,
@@ -1037,10 +1038,60 @@ function tenderNotifications(data, currentOwner, now) {
   return notices.sort((left, right) => left.updated.localeCompare(right.updated));
 }
 
-function getWorkspaceNotifications(tasks, opportunities, currentOwner, now = Date.now()) {
+function orderReviewNotifications(orders, currentOwner, now) {
+  const notices = new Map();
+  for (const order of orders) {
+    const work = order.work;
+    if (!currentOwner || !work || order.cancelled || order.isDemo || (work.actor && work.actor !== currentOwner)) continue;
+    const change = work.change;
+    const pending = change || work.phase === "review";
+    const round = change ? "change:" + change.at : String(work.round || work.submittedAt || 1);
+    const append = (event, title, tone, updated, detail, orderTask, cycle = round) => {
+      if (!Number.isFinite(Date.parse(updated))) return;
+      const id = "order:" + order.id + ":" + event + ":" + cycle;
+      const href = new URL(location.pathname, location.href);
+      href.searchParams.set("project", order.id);
+      href.searchParams.set("orderTask", orderTask);
+      href.searchParams.set("reviewRound", cycle);
+      notices.set(id, { id, orderId: order.id, approvalNotice: true, title, tone, updated, detail,
+        description: [order.id, order.customer, order.name].filter(Boolean).join(" · "),
+        time: formatNotificationTime(updated, formatQueueDate(updated), now), href: href.href });
+    };
+    if (pending) {
+      if (work.active !== false && order.stage !== "closed" && work.actions?.includes(change ? "decide" : "review")) {
+        append("review", change ? "订单变更待审批" : "订单待审批", "info", change?.at || work.submittedAt,
+          change?.note || "核对订单与交付要求，选择通过或退回。", "review");
+      }
+      continue;
+    }
+    const latest = work.changeHistory?.at(-1);
+    const review = work.reviewed;
+    const responsible = [order.owner, work.assignee].includes(currentOwner);
+    if (latest && (!review || Date.parse(latest.at) >= Date.parse(review.at))) {
+      if (!responsible && latest.by !== currentOwner) continue;
+      const returned = latest.result === "变更退回";
+      append("change-result", returned ? "订单变更已退回" : "订单变更已通过", returned ? "warning" : "success",
+        latest.at, latest.reason || latest.result, "approval-result", latest.at);
+    } else if (review && (responsible || work.submittedBy === currentOwner)) {
+      const returned = !review.approved;
+      const edit = returned && work.phase === "returned" && work.actions?.includes("edit");
+      append("review-result", returned ? "订单评审已退回" : "订单评审已通过", returned ? "warning" : "success",
+        review.at, review.note || work.reason || "查看订单评审结果与下一步安排。", edit ? "edit-returned" : "approval-result");
+    }
+  }
+  return Array.from(notices.values()).sort((a,b) => Date.parse(b.updated) - Date.parse(a.updated));
+}
+
+function getWorkspaceNotifications(tasks, opportunities, currentOwner, now = Date.now(), orders = []) {
   const tones = { green: "success", blue: "info", amber: "warning" };
-  return [...tenderNotifications(opportunities, currentOwner, now), ...tasks.map(task => ({
-    id: task.id + ":" + task.updated,
+  const orderIds = new Set(orders.filter(order => order.work).map(order => order.id));
+  const ordinary = tasks.filter(task => task.category !== "订单" || !orderIds.has(task.docCode) ||
+    !(task.approvalStep === "review" || task.activity === "revision" || task.activity === "approval-passed"));
+  return [...orderReviewNotifications(orders, currentOwner, now),
+    ...tenderNotifications(opportunities, currentOwner, now), ...ordinary.map(task => ({
+    id: task.id + ":" + (task.approvalStep === "review" ? task.waitingSince ?? task.updated : task.updated),
+    ...(task.activity === "approval" && task.approvalStep === "review" && currentOwner &&
+      task.assignee === currentOwner && !task.previewOnly && !task.isExample ? {approvalNotice: true} : {}),
     title: task.notificationTitle ?? task.title,
     description: task.context,
     time: formatNotificationTime(task.updated, task.date, now),

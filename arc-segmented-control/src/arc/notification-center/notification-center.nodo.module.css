@@ -73,6 +73,57 @@
 }
 .sourceLink:hover { background: var(--surface); text-decoration: underline; text-underline-offset: 3px; }
 
+/* The sales rail uses an external Arc trigger. Keep its pressed state above the hover highlight. */
+[data-fbg-item][data-direct-notices][aria-expanded="true"] {
+  z-index: 2;
+  background: var(--operation-surface, var(--selected));
+  color: var(--operation-ink, var(--action-bottom));
+}
+.panel.direct {
+  --notice-ink: var(--operation-ink, var(--action-bottom));
+  --notice-hover: var(--operation-surface, var(--selected));
+  width: min(432px, calc(100vw - 32px));
+  max-height: min(790px, calc(100dvh - 32px), var(--radix-popover-content-available-height, 790px));
+}
+.direct .highlight { background: var(--notice-hover); }
+.direct button[aria-pressed="true"] { color: var(--notice-ink); font-weight: 650; }
+.direct .dot { background: var(--notice-ink); }
+.direct .scroll { scrollbar-width: thin; padding: 6px; }
+.direct .scroll::-webkit-scrollbar { display: block; width: 6px; }
+.direct article { padding: 7px 10px; border-radius: 9px; }
+.direct article:is(:hover, :focus-within, [data-expanded]) { background: var(--notice-hover); }
+.direct article:is(:hover, :focus-within, [data-expanded]) strong { color: var(--notice-ink); }
+.directLink,
+.directLink:visited { color: var(--text); text-decoration: none; }
+.directLink svg { color: var(--notice-ink); flex: none; }
+.directLink::after { content: ""; position: absolute; inset: 0; border-radius: 9px; }
+.directLink:focus-visible { outline: 0; }
+.directLink:focus-visible::after,
+.quickActions button:focus-visible { outline: 2px solid var(--notice-ink); outline-offset: -2px; }
+.rowAside { display: grid; justify-items: end; flex: none; }
+.rowAside time { padding-top: 1px; color: var(--secondary); }
+.quickActions { display: flex; }
+.quickActions button {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  padding: 0;
+  background: transparent;
+  color: var(--notice-ink);
+  cursor: pointer;
+}
+.quickActions button:last-child { color: var(--secondary); }
+.quickActions button:is(:hover, :focus-visible) { background: var(--surface); }
+.quickActions button:last-child:is(:hover, :focus-visible) { color: var(--overdue); }
+@media (pointer: coarse) {
+  .quickActions button { width: 34px; height: 34px; }
+}
+
 @media (width < 768px) {
   .anchor { inset-block-end: 2px; }
 }

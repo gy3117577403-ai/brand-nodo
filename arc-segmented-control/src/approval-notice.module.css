@@ -1,0 +1,54 @@
+.notice {
+  position: fixed;
+  inset-block-start: 18px;
+  inset-inline-end: 18px;
+  z-index: 62;
+  width: min(348px, calc(100vw - 36px));
+  display: flex;
+  align-items: flex-start;
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  color: var(--text);
+  background: var(--surface, Canvas);
+  box-shadow: 0 10px 32px rgb(30 46 66 / 15%);
+  font-size: 14px;
+}
+.notice a {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 12px;
+  padding: 15px 0 15px 16px;
+  border-radius: inherit;
+  color: inherit;
+  text-decoration: none;
+}
+.notice a > svg { flex-shrink: 0; color: var(--action-bottom); }
+.notice a > span { display: grid; gap: 6px; min-width: 0; }
+.notice strong, .notice a span span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notice a span span { font-size: 13px; color: var(--secondary); }
+.notice b { display: flex; gap: 5px; align-items: center; font-weight: 600; color: var(--action-bottom); }
+.notice a:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.notice button {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  margin: 6px;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  color: var(--secondary);
+  cursor: pointer;
+}
+.notice button:hover { background: var(--selected); color: var(--text); }
+.notice :focus-visible { outline: 2px solid var(--action-bottom); }
+@media (prefers-reduced-motion: no-preference) {
+  .notice { animation: arrival 180ms ease-out; }
+}
+@keyframes arrival { from { opacity: 0; transform: translateY(-6px); } }
+@media print { .notice { display: none; } }

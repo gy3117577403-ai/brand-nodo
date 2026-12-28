@@ -251,7 +251,7 @@
       body.prepend(form);
       body.scrollTop = 0;
     } else {
-      dialog.classList.toggle("ow-compact",["assign","comment","upload","change","submit","approve"].includes(action));
+      dialog.classList.toggle("ow-compact",["assign","comment","upload","change","submit"].includes(action));
       dialog.replaceChildren(form);
       if (!dialog.open) dialog.showModal();
     }
@@ -281,6 +281,8 @@
       form.querySelector(".ow-unsaved").textContent = "尚未保存";
     });
     form.addEventListener("submit", e => { e.preventDefault(); if (!readOnly) sendForm(); });
+    const reviewDocs = form.querySelector("[data-review-documents]");
+    if (reviewDocs) void api.reviewDocuments(order, reviewDocs);
     form.querySelector("input:not([readonly]),select,textarea,button[type=submit]")?.focus({preventScroll:true});
     return form;
   }
@@ -522,7 +524,9 @@
       }).join("");
     const help = order.work.canRescheduleDue ? "请通过操作栏的「修改交货日期」调整交货日期。"
       : "已登记的交货日期和生效条款请通过「申请变更」修改。";
-    openForm(order,"edit", `<small class="ow-wide">${help}按 Ctrl + S 保存。</small>`+inputs,
+    const reason = order.work.phase === "returned" && (order.work.reason || order.work.reviewed?.note);
+    const feedback = reason ? `<div class="ow-box ow-wide"><b>退回原因</b><p>${esc(reason)}</p></div>` : "";
+    openForm(order,"edit", feedback + `<small class="ow-wide">${help}按 Ctrl + S 保存。</small>`+inputs,
       {inline:true,submit:"保存订单"});
   }
 
@@ -566,18 +570,19 @@
   }
 
   function reviewSummary(order) {
-    const w = order.work, decision = w.reviewed;
-    const decisions = w.change || w.externalChanges?.length || w.round || decision;
+    const w = order.work, decision = w.phase === "review" ? null : w.reviewed;
+    const decisions = w.change || w.changeHistory?.length || w.externalChanges?.length || w.round || decision;
     if (!decisions) return "";
     return `<section class="ow-box ow-stack">
-      ${w.round ? `<strong>订单审核 · 第 ${w.round} 次提交</strong>
+      ${w.round ? `<strong>订单审核 · 第 ${esc(w.round)} 次提交</strong>
         <small>${esc(member(w,w.submittedBy))}　${date(w.submittedAt)}</small>` : ""}
       ${w.phase === "review" ? "<b>待主管审核</b>" : ""}
       ${decision ? `<p>${esc(decision.name)} · ${date(decision.at)}　${decision.approved ? "通过" : "退回"}</p>
         <p>${esc(decision.note)}</p>`:""}
       ${diff(w.differences)}
       ${w.change ? `<b>待审批变更</b>${diff(w.change.changes)}<p>${esc(w.change.note)}</p>` : ""}
-      ${(w.externalChanges || []).map(x => `<b>已核准，待业务系统执行</b>${diff(x.changes)}`).join("")}
+      ${(w.changeHistory || []).slice(-1).map(x => `<b>${esc(x.result)} · ${date(x.at)}</b>${diff(x.changes)}<p>${esc(x.reason)}</p>`).join("")}
+      ${(w.externalChanges || []).filter(x => x.approvedAt !== w.changeHistory?.at(-1)?.at).map(x => `<b>已核准，待业务系统执行</b>${diff(x.changes)}`).join("")}
     </section>`;
   }
 
@@ -593,26 +598,31 @@
         { title: labels.submit, submit: "确认提交" });
       return;
     }
-    if (key === "review") {
-      openForm(order, "approve",
-        '<p class="ow-wide">' + handoff + '</p>' +
-        select("line", "关联明细", lineOptions(order), "整张订单") +
-        note("审批意见（退回时必填）", "note", "", false),
-        { title: labels.review, submit: "审批通过", extra: btn("reject") });
-      return;
-    }
     const previous = (w.events || []).filter(e => /评审|提交|变更/.test(e.title));
     const contract = order.contract || {};
     const context = `<div class="ow-wide ow-stack ow-box">
-      <strong>${esc(order.customer)} · ${esc(order.sourceQuote.code)} ${esc(order.sourceQuote.version)}</strong>
+      <strong>${esc([order.customer, order.sourceQuote?.code, order.sourceQuote?.version].filter(Boolean).join(" · "))}</strong>
       <p>${esc(contractCode(order.contractNumber) || "未关联合同")}　交货日期 ${esc(order.due || "未填写")}</p>
       ${Object.entries({付款方式:contract.payment,税价口径:contract.taxBasis,交货地址:order.address,
         交货方式:order.shipping,技术要求:order.technicalNotes,包装及运输:order.packaging}).filter(([,v])=>v)
         .map(([k,v])=>`<p>${k}　${esc(v)}</p>`).join("")}
       ${(order.lines || []).map((l,i) => `<p>${esc(lineName(l,i))}</p>`).join("")}
+      ${api.reviewDocuments && (order.contractNumber || order.sourceQuote?.versionId) ?
+        '<div class="ow-stack" data-review-documents role="status"></div>' : ""}
       <b>${order.amount == null ? "订单金额未记录" : esc(order.amount.toLocaleString("zh-CN",{style:"currency",currency:"CNY"}))}</b>
       ${fileLinks((w.files || []).filter(f=>f.current))}
       </div>`;
+    if (key === "review") {
+      openForm(order, "approve",
+        context + '<div class="ow-box ow-wide">' +
+        '<b>第 ' + esc(w.round || 1) + ' 次提交 · ' + esc(member(w,w.submittedBy)) + '</b>　' + date(w.submittedAt) +
+        '<p>' + esc(previous.find(event=>event.at===w.submittedAt && event.title.includes("提交"))?.note) + '</p>' +
+        diff(w.differences) + '</div><p class="ow-wide">' + handoff + '</p>' +
+        select("line", "关联明细", lineOptions(order), "整张订单") +
+        note("审批意见（退回时必填）", "note", "", false),
+        { title: labels.review, submit: "审批通过", extra: btn("reject") });
+      return;
+    }
     const body = `<div class="ow-box ow-wide"><b>${esc(member(w,w.change.by))} · 变更申请</b>
       ${diff(w.change.changes)}<p>${esc(w.change.note)}</p>${w.change.external ? "<p>核准仅记录审批结论，需另行执行业务变更。</p>" : ""}</div>`;
     openForm(order, "acceptChange",
@@ -1016,17 +1026,29 @@
     editing(order,key);
   },true);
 
+  function reviewRound(work) {
+    return work.change ? "change:" + work.change.at : String(work.round || work.submittedAt || 1);
+  }
+
   function todos(orders) {
     return (orders || []).flatMap(order=>(order.work?.todos || []).map(item=>{
       const href = new URL(location.pathname,location.href);
       href.searchParams.set("project",order.id);
       href.searchParams.set("orderTask",item.key);
-      const updated = item.at || order.confirmedOn, deadline = item.deadline;
-      return {id:"order:"+order.id+":"+(item.uid||item.key), docCode:order.id, title:item.label, customer:order.customer,
+      const work = order.work, review = item.key === "review";
+      const returned = item.key === "order" && work.phase === "returned";
+      if (review || returned) href.searchParams.set("reviewRound", reviewRound(work));
+      const started = review ? work.change?.at || work.submittedAt : returned ? work.reviewed?.at : null;
+      const updated = started || item.at || order.confirmedOn, deadline = item.deadline;
+      const slot = review || returned ? item.key + ":" + reviewRound(work) : item.uid || item.key;
+      const waitingFor = review && !item.approval && order.currentOwner !== work.actor && order.currentOwner;
+      const reviewer = waitingFor && work.sales?.find(person => person.id === waitingFor);
+      return {id:"order:"+order.id+":"+slot, orderTask:review || returned ? item.key : item.uid || item.key,
+        docCode:order.id, title:item.label, customer:order.customer,
         context:order.name, module:"订单管理",category:"订单",activity:item.approval?"approval":"order",
         label:item.label,tone:deadline && deadline<today() ? "amber":"blue",
         updated,updatedAt:Date.parse(updated)||0,deadlineAt:deadline ? Date.parse(deadline+"T23:59:00+08:00"):undefined,
-        date:date(updated), assignee:item.person,owner:item.personName,next:item.note || item.label,
+        date:date(updated), assignee:waitingFor || item.person,owner:reviewer?.name || item.personName,next:item.note || item.label,
         href:href.href,stageHref:href.href};
     }));
   }
@@ -1042,23 +1064,32 @@
       <strong>${esc(row.label)}　›</strong></a>`).join("")}</div>` : "";
   }
   function locate(order) {
-    const key = new URLSearchParams(location.search).get("orderTask");
-    if (!key || lastLocation === location.href) return;
-    lastLocation = location.href;
+    const route = new URLSearchParams(location.search), key = route.get("orderTask");
+    if (!key) { lastLocation = ""; return; }
+    const target = location.href;
+    if (lastLocation === target || route.get("project") !== order.id) return;
+    lastLocation = target;
     requestAnimationFrame(() => {
-      if (api.selected() !== order.id) return;
+      if (location.href !== target || api.selected() !== order.id) return;
       if (fulfillment.locate(key)) return;
       if (key === "comments") {
         api.side("comments");
         const comment = document.querySelector("[data-unread=true]");
         comment?.scrollIntoView({block:"nearest"});
       } else if (key === "edit-returned" && order.work.phase === "returned" && order.work.actions.includes("edit")) {
+        if (route.has("reviewRound") && route.get("reviewRound") !== reviewRound(order.work)) return api.tab("review");
         edit(order);
-      } else if (key === "approval-result" && order.work.reviewed?.approved) {
+      } else if (key === "approval-result" || key === "review") {
         api.tab("review");
-      } else if (key === "review") {
-        api.tab(order.work.change ? "review" : "overview");
-        byId("order-review-actions")?.querySelector("button")?.focus({ preventScroll: true });
+        const work = order.work;
+        const action = work.change ? "decide" : work.phase === "review" ? "review" : "";
+        if (key !== "review" || !action || !work.actions?.includes(action) || work.active === false ||
+            order.cancelled || pending || formState) return;
+        if (route.has("reviewRound") && route.get("reviewRound") !== reviewRound(work)) {
+          notify("这轮审批已结束，请核对最新提交。");
+          return;
+        }
+        reviewForm(order, action);
       }
       else if (key.startsWith("RC-") || key.startsWith("TH-")) {
         api.tab("execution");
@@ -1075,9 +1106,12 @@
     const poll = () => {
       if (document.hidden || pending || formState || polling) return;
       const route = new URLSearchParams(location.search);
-      if (!document.querySelector("#home-workbench-todos")?.getClientRects().length && route.get("queue")!=="approval") return;
+      if (!api.watchOrderReviews && !document.querySelector("#home-workbench-todos")?.getClientRects().length &&
+          route.get("queue")!=="approval") return;
+      if (api.watchOrderReviews && (document.querySelector("dialog[open], [role=dialog][aria-modal=true]") ||
+          document.activeElement?.matches("input, textarea, select, [contenteditable=true]"))) return;
       polling = true;
-      api.refresh().catch(()=>{}).finally(() => { polling = false; });
+      Promise.resolve().then(() => api.refresh()).catch(()=>{}).finally(() => { polling = false; });
     };
     window.addEventListener("focus",poll);
     document.addEventListener("visibilitychange",poll);
