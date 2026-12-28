@@ -18,6 +18,30 @@ CREATE TABLE IF NOT EXISTS cabinet_configurations (
 );
 """
 FOAM = "process:" + ae_linkage.PROFILE["foamRule"]["family"]
+RODS, POSTS = "kit:ae:rods", "kit:ae:posts"
+INNER = ae_linkage.PROFILE["innerDoor"]["codes"]
+KITS = {
+    RODS: ("配套锁杆", tuple(s["code"] for s in standards.FAMILIES["MS821"]["slots"])),
+    POSTS: ("内门立柱", (INNER["post03"], INNER["post0301"])),
+}
+
+
+def _kits(items):
+    """Resolve both drawings in the current scope. A kit is never an extra stock line."""
+    for key, (name, codes) in KITS.items():
+        matches = [[p for p in items.values() if p["code"] == code] for code in codes]
+        owner = standards.AE_LARGE_LOCK if key == RODS else INNER["leaf"]
+        if not any(matches) and not any(p["code"] == owner for p in items.values()):
+            continue
+        parts = [dict(id=p["id"], name=p["name"], code=p["code"]) for group in matches for p in group]
+        complete = all(len(group) == 1 and group[0]["measure"] == "piece" for group in matches)
+        items[key] = dict(id=key, name=name, code=" / ".join(codes), kind="kit", unit="套",
+                          specification="", measure="piece", parts=parts, complete=complete,
+                          priced=complete and all(items[p["id"]]["priced"] for p in parts))
+
+
+def _members(items):
+    return {key: {p["id"] for p in row["parts"]} for key, row in items.items() if key in KITS}
 
 
 def version(db, company, model, parent=""):
@@ -56,6 +80,7 @@ def _items(db, company, target, info, *, inventory=None, book=None):
                           specification=item.get("specification", ""), unit=item.get("unit") or "件",
                           measure=item.get("measure") or "piece", priced=Decimal(item.get("price") or 0) > 0)
     if target in standards.AE["doors"] or target == "AE":
+        _kits(items)
         # A registered process can be configured before a supplier has supplied its rate.
         rule = ae_linkage.PROFILE["foamRule"]
         items[FOAM] = dict(id=FOAM, name=rule["name"], code=rule["code"], kind="process",
@@ -112,10 +137,9 @@ def _example(items, target):
         add("hinges", "铰链", "conditional", "outside", rules=rules)
     if rules := variants(locks):
         add("lock", "门锁", "conditional", "outside", rules=rules)
-        for code in sorted(standards.AE_RODS):
-            if key := find(code):
-                tests = [dict(field="parentCode", op="=", value=standards.AE_LARGE_LOCK)]
-                add("rod-" + code, items[key]["name"], "conditional", "lock", rules=[branch(key, tests, 1)])
+        if RODS in items:
+            tests = [dict(field="parentCode", op="=", value=standards.AE_LARGE_LOCK)]
+            add("rods", items[RODS]["name"], "conditional", "lock", rules=[branch(RODS, tests, 1)])
     if strip := find("FJ.AE.AZT.477"):
         add("strip", items[strip]["name"], "optional", "outside", strip)
     lift = ae_linkage.PROFILE["liftingRule"]
@@ -130,9 +154,8 @@ def _example(items, target):
     if leaf := find(inner["leaf"]):
         add("inner", "内门板", "optional", item=leaf)
         add("inner-seal", items[FOAM]["name"], "linked", "inner", FOAM, "length")
-        for post in ("post03", "post0301"):
-            if key := find(inner[post]):
-                add(post, items[key]["name"], "linked", "inner", key, "follow")
+        if POSTS in items:
+            add("posts", items[POSTS]["name"], "linked", "inner", POSTS, "follow")
     # Preserve confirmed options when a company opens the default tree for the first time.
     # A published tree is always read verbatim, including any deliberate omissions.
     used = {choice["itemId"] for n in tree for choice in n["rules"] or [n]}
@@ -193,8 +216,9 @@ def read(db, company, query, editable):
         nodes = _definition(db, company, source, live)
     else:
         nodes = _example(items, target)
-    return dict(targets=targets, target=target, items=list(items.values()), editable=editable, nodes=nodes,
-                source=source, live=live,
+    hidden = set().union(*_members(items).values())
+    return dict(targets=targets, target=target, items=[v for k, v in items.items() if k not in hidden],
+                editable=editable, nodes=nodes, source=source, live=live,
                 revision=current, published=next((r["revision"] for r in history if r["published"]), 0),
                 history=history, sample=bool(nodes and not current))
 
@@ -228,6 +252,10 @@ def _keys(node):
     return {choice.get("itemId") or node.get("itemId") for choice in node.get("rules") or [node]} - {""}
 
 
+def _stock_keys(node, members):
+    return {part for k in _keys(node) for part in members.get(k, (k,))}
+
+
 def _definition(db, company, target, revision):
     found = db.execute("SELECT definition FROM cabinet_configurations "
                        "WHERE company=? AND target=? AND revision=? AND published=1",
@@ -255,6 +283,8 @@ def catalog_rules(db, company, info, inventory, relations):
             continue
         if revision:
             nodes = _definition(db, company, target, revision)
+            candidates = (_editor_items(db, company, model, info, book)
+                          if any(_keys(n) & KITS.keys() for n in nodes) else {})
         else:
             if book is None:
                 book = ae_sales.catalogue(db, company)
@@ -265,6 +295,7 @@ def catalog_rules(db, company, info, inventory, relations):
                 continue
             nodes = _example(candidates, model)
         managed[model] = target
+        members = _members(candidates)
         for peers in relations.values():
             for k, link in list(peers.items()):
                 link["models"] = [m for m in link["models"] if m != model]
@@ -275,13 +306,13 @@ def catalog_rules(db, company, info, inventory, relations):
             if node["mode"] == "group" or not _enabled(node, indexed):
                 continue
             parent = indexed.get(node["parent"])
-            for key in sorted(_keys(node) & inventory.keys()):
+            for key in sorted(_stock_keys(node, members) & inventory.keys()):
                 label = standards.GROUPS.get(inventory[key]["code"], "")
                 caption = ("V" + str(revision)) if revision else "默认"
                 mode = "conditional" if node["mode"] == "linked" else node["mode"]
                 if parent:
                     caption += " · " + parent["name"]
-                    for owner in sorted(_keys(parent) & inventory.keys()):
+                    for owner in sorted(_stock_keys(parent, members) & inventory.keys()):
                         for a, b, direction in ((owner,key,"child"),(key,owner,"parent")):
                             link = relations.setdefault(a, {}).setdefault(b, dict(
                                 name=inventory[b]["name"], direction=direction, models=[]))
@@ -289,6 +320,8 @@ def catalog_rules(db, company, info, inventory, relations):
                                 link["models"].append(model)
                 rule = dict(target=model, mode=mode, groups=[], variant="", group=label,
                             exclusive=bool(label), qty=node["qty"], tree="标准配置库 · " + caption)
+                if any(key in members.get(k, ()) for k in _keys(node)):
+                    rule["kitBranch"] = node["id"]
                 projected.setdefault(key, []).append(rule)
     for key, item in inventory.items():
         trees = {m: source for m, source in managed.items() if standards.available(item, m, info)}
@@ -434,7 +467,7 @@ def resolve_tree(items, spec, selected, changes, binding, show_price):
         node = indexed[row["id"]]
         key, qty = row["itemId"], row["quantity"]
         parent = owner(node)
-        if parent:
+        if parent and key not in KITS:
             parents[key] = parent
         if key == FOAM:
             owner_key = active.get(node["parent"], parent)
@@ -447,6 +480,17 @@ def resolve_tree(items, spec, selected, changes, binding, show_price):
             continue
         if qty is None:
             warnings.append(row["name"] + "：待技术取量")
+            continue
+        if key in KITS:
+            members = [p["id"] for p in catalog[key]["parts"]]
+            if not catalog[key]["complete"] or any(k not in items or k in rows or k in runtime["removed"]
+                    or runtime["quantities"].get(k, qty) != qty for k in members):
+                warnings.append(row["name"] + " 分件缺失、重复或数量不一致，请核对整套。")
+                continue
+            for part in members:
+                if parent:
+                    parents[part] = parent
+                install(part, qty, node["mode"], parent=parent)
             continue
         if key in rows:
             warnings.append(row["name"] + " 在多个位置重复，请核对标准配置。")
@@ -532,6 +576,35 @@ def preview(db, company, data):
     if (side or target == "AE") and (rule := mount_stud_rule.foam_for(db, company, spec.get("doors") == 2)):
         spec = _trial_lengths(nodes, spec, items, rule)
     result = configuration_rules.evaluate(nodes, spec, items)
+    indexed = {node["id"]: node for node in nodes}
+    members = _members(items)
+    seen = set()
+    for node in nodes:
+        if not _enabled(node, indexed) or node["mode"] == "group":
+            continue
+        keys = _keys(node)
+        for key, parts in members.items():
+            name = items[key]["name"]
+            if keys & parts:
+                result["errors"].append(name + " 请按套配置，不能单独添加分件。")
+            if key not in keys:
+                continue
+            if not items[key]["complete"] or key in seen:
+                result["errors"].append(name + " 分件缺失或配置重复。")
+            seen.add(key)
+            parent = indexed.get(node["parent"])
+            owners = {items.get(k, {}).get("code") for k in _keys(parent)} if parent else set()
+            if key == RODS:
+                valid = node["mode"] == "conditional" and standards.AE_LARGE_LOCK in owners and all(
+                    r["qty"] == dict(type="fixed", value=1) and all(
+                        dict(field="parentCode", op="=", value=standards.AE_LARGE_LOCK) in group
+                        for group in r["groups"])
+                    for r in node["rules"] if (r["itemId"] or node["itemId"]) == key)
+            else:
+                valid = (node["mode"] == "linked" and owners == {INNER["leaf"]} and
+                         node["qty"] == dict(type="follow", value=1))
+            if not valid:
+                result["errors"].append(name + (" 请随 MS821 门锁搭配。" if key == RODS else " 请随内门板联动。"))
     if not any(n.get("enabled", True) and n["mode"] != "group" for n in nodes):
         result["errors"].append("请至少启用一项配件。")
     return result

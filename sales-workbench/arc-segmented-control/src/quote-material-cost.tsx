@@ -3,6 +3,7 @@ import Button from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { CostProgress, TimedLoad } from "./quote-cost-progress";
 import { revisedSelection, type MaterialBook } from "./quote-material-book";
+import { kitEntries, kitAmount } from "./quote-kits";
 import { type MaterialBreakdown, type MaterialCostRow, type SelectionLine, type Specs } from "./selection-api";
 import "./quote-material-cost.css";
 
@@ -16,6 +17,8 @@ export const money = (value?: number | null) => value == null || !Number.isFinit
 const kg = (weight: number) => Number(weight.toFixed(6)) + " kg";
 const concise = (value: number) => Number(value.toFixed(3));
 const quantity = (row: MaterialCostRow) => row.quantity + " " + row.unit;
+const pending = (row: MaterialCostRow) => !!row.issue || row.amount == null;
+const reason = (row: MaterialCostRow) => !row.issue || /价|未绑定自制件成本公式/.test(row.issue) ? "待补价" : row.issue;
 
 function operands(row: MaterialCostRow, loss: number) {
   if (row.weightFormula) return row.weightFormula;
@@ -36,9 +39,10 @@ function CostItem({ row, loss }: { row: MaterialCostRow; loss: number }) {
       <span>{quantity(row)}</span>
       <span>{row.weight != null ? concise(row.weight) + " kg" : "—"}</span>
       <span>{row.unitPrice != null ? row.unitPrice + " 元/kg" : "—"}</span>
-      <strong>{money(row.amount)}</strong><ChevronDown size={15} aria-hidden />
+      <strong>{money(row.amount) || reason(row)}</strong><ChevronDown size={15} aria-hidden />
     </summary>
     <dl>
+      {row.issue && <><dt>待补原因</dt><dd>{row.issue}</dd></>}
       <dt>取值来源</dt><dd>{[row.source, row.materialSource, row.assumed && "未指定牌号，按 " + row.grade + " 试算"].filter(Boolean).join(" · ")}</dd>
       {row.priceSource && <><dt>单价来源</dt><dd>{row.priceSource}{row.priceRevision ? " · 第 " + row.priceRevision + " 版" : ""}</dd></>}
       {blank && row.density != null && <><dt>计算依据</dt><dd>展开最大长 × 宽 × 板厚（{row.thickness} mm）× 密度（{row.density} g/cm³）× 件数 × {1 + loss / 100} ÷ 1,000,000</dd></>}
@@ -56,26 +60,47 @@ export function materialGroups(result: MaterialBreakdown) {
 }
 
 export function Breakdown({ result, group }: { result: MaterialBreakdown; group?: string }) {
-  const groups = materialGroups(result).filter(item => !group || item.name === group);
-  const missing = groups.flatMap(item => item.rows.filter(row => row.issue));
+  const groups = materialGroups(result).filter(item => !group || item.name === group)
+    .map(item => ({ ...item, entries: kitEntries(item.rows) }));
+  const missing = groups.flatMap(item => item.entries.filter(entry =>
+    entry.kit ? entry.members.some(pending) : pending(entry.first)));
   return <>
     {missing.length > 0 && <section className="mat-missing" aria-label="待补项">
       <strong>待补 {missing.length} 项</strong>
-      <ul>{missing.map(row => <li key={row.key}>
-        <span>{row.name} × {quantity(row)}{row.code ? " · " + row.code : ""}
-          {row.grade && " · " + row.grade}</span>
-        <span title={row.issue}>{/价|未绑定自制件成本公式/.test(row.issue ?? "") ? "待补价" : row.issue}</span>
-      </li>)}</ul>
+      <ul>{missing.map(entry => {
+        const row = entry.first;
+        return <li key={row.key}>{entry.kit
+          ? <details className="mat-kit-missing">
+            <summary>{entry.kit.name} × {entry.quantity} 套 <span>{reason(entry.members.find(pending)!)}</span></summary>
+            {entry.members.map(part => <CostItem key={part.key} row={part} loss={result.lossPercent} />)}
+          </details>
+          : <><span>{row.name} × {quantity(row)}{row.code ? " · " + row.code : ""}
+            {row.grade && " · " + row.grade}</span><span title={row.issue}>{reason(row)}</span></>}
+        </li>;
+      })}</ul>
     </section>}
-    {groups.map(({ name, rows, cost }) => {
-      const known = rows.filter(row => !row.issue);
+    {groups.map(({ name, entries, cost }) => {
+      const known = entries.filter(entry => !missing.includes(entry));
       return known.length > 0 && <section className="mat-group" key={name}>
-        {!group && <h3><span>{name}{known.length < rows.length && " · 已核算"}</span><strong>{money(cost)}</strong></h3>}
+        {!group && <h3><span>{name}{known.length < entries.length && " · 已核算"}</span><strong>{money(cost)}</strong></h3>}
         <div className="mat-columns" aria-hidden>
           <span>名称 / 材质</span><span>{name === "柜体板件" ? "展开长 × 宽（mm）" : "物料编码"}</span>
           <span>用量</span><span>计料重量</span><span>单价</span><span>金额</span>
         </div>
-        {known.map(row => <CostItem key={row.key} row={row} loss={result.lossPercent} />)}
+        {known.map(entry => {
+          if (!entry.kit) return <CostItem key={entry.first.key} row={entry.first} loss={result.lossPercent} />;
+          const [a, b] = entry.members;
+          return <details key={a.key} className="mat-item mat-kit">
+            <summary>
+              <span><strong>{entry.kit.name}</strong><small>{a.grade === b.grade && a.grade}</small></span>
+              <span /><span>{entry.quantity} 套</span>
+              <span>{a.weight != null && b.weight != null ? concise(a.weight + b.weight) + " kg" : "—"}</span>
+              <span>{a.unitPrice != null && a.unitPrice === b.unitPrice ? a.unitPrice + " 元/kg" : "—"}</span>
+              <strong>{money(kitAmount(entry.members))}</strong><ChevronDown size={15} aria-hidden />
+            </summary>
+            {entry.members.map(part => <CostItem key={part.key} row={part} loss={result.lossPercent} />)}
+          </details>;
+        })}
       </section>;
     })}
     <div className="mat-basis">

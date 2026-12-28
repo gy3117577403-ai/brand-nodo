@@ -82,7 +82,7 @@ export function QuotePricePanel(props: Props) {
   const activeGroup = choices.find(item => item.name === group)?.name;
   const part = plates.find(item => item.name === activeGroup);
   const subtotal = part ? part.cost : result?.subtotal;
-  const partial = part ? part.rows.some(row => row.issue) : !result?.complete;
+  const partial = part ? part.rows.some(row => row.issue || row.amount == null) : !result?.complete;
   const trial = part ? part.rows.some(row => row.reference || row.assumed) : result?.trial;
   const sizes = [fields.width, fields.height, fields.depth];
   const size = fields.kind === "cabinet" && sizes.every(Boolean) ? sizes.join(" × ") : result?.size;

@@ -1,6 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import type { SupplyBreakdown, SupplyCostRow } from "./selection-api";
 import { money } from "./quote-material-cost";
+import { kitEntries, kitAmount } from "./quote-kits";
 import "./quote-supply-cost.css";
 
 const pending = (row: SupplyCostRow) => !row.included && (Boolean(row.issue) || row.amount == null);
@@ -17,8 +18,10 @@ export function supplyGroups(result?: SupplyBreakdown) {
     // inspection but contributes neither a second charge nor a missing price.
     const priced = rows.filter((row): row is SupplyCostRow & { amount: number } => !row.included && row.amount != null);
     const cents = priced.reduce((sum, row) => sum + Math.round(row.amount * 100), 0);
-    return { name, rows, cost: priced.length ? cents / 100 : null,
-      trial: priced.some(row => row.reference), pending: rows.filter(pending).length };
+    const entries = kitEntries(rows);
+    return { name, rows, entries, cost: priced.length ? cents / 100 : null,
+      trial: priced.some(row => row.reference), pending: entries.filter(entry =>
+        entry.kit ? entry.members.some(pending) : pending(entry.first)).length };
   });
 }
 
@@ -60,6 +63,28 @@ export function SupplyItem({ row, usageLabel = "每台用量" }: { row: SupplyCo
   </details>;
 }
 
+export function SupplyEntries({ entries, usageLabel }: {
+  entries: ReturnType<typeof kitEntries<SupplyCostRow>>; usageLabel?: string;
+}) {
+  return <>{entries.map(entry => {
+    if (!entry.kit) return <SupplyItem key={entry.first.key} row={entry.first} usageLabel={usageLabel} />;
+    const amount = kitAmount(entry.members);
+    const included = entry.members.every(row => row.included);
+    return <details key={entry.first.key} className="mat-item mat-kit supply-item">
+      <summary>
+        <span><strong>{entry.kit.name}</strong></span>
+        <span>{entry.quantity} 套</span>
+        <span>{amount != null && Number.isInteger(Math.round(amount * 100) / entry.quantity)
+          ? Math.round(amount * 100) / entry.quantity / 100 + " 元/套" : ""}</span>
+        {included ? <strong className="supply-included">已含</strong> : amount == null
+          ? <strong className="supply-issue">待补价</strong> : <strong>{money(amount)}</strong>}
+        <ChevronDown size={15} aria-hidden />
+      </summary>
+      {entry.members.map(row => <SupplyItem key={row.key} row={row} usageLabel={usageLabel} />)}
+    </details>;
+  })}</>;
+}
+
 type DetailProps = {
   result: SupplyBreakdown;
   groups: ReturnType<typeof supplyGroups>;
@@ -96,7 +121,7 @@ export function SupplyDetails({ result, groups, group, unit, purchase }: DetailP
     </div>
     {visible.map(item => <section key={item.name} className="mat-group">
       {!group && <h3><span>{item.name}</span>{(!purchase || visible.length > 1) && <strong>{money(item.cost)}</strong>}</h3>}
-      {item.rows.map(row => <SupplyItem row={row} key={row.key} usageLabel={usageLabel} />)}
+      <SupplyEntries entries={item.entries} usageLabel={usageLabel} />
     </section>)}
     {!purchase && result.source && <div className="mat-basis">{result.source}</div>}
   </>;

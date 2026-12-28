@@ -237,6 +237,41 @@ test("missing, ambiguous, independent or unrelated drawings stay visible",()=>{
   assert.equal(priceGroups([hinge,lock]).get(lock.id).head.id,hinge.id);
 });
 
+test("AE lock rods form a single searchable kit and retain both purchasing records",()=>{
+  const rods=["30199000155","30199000156"].map((code,i)=>drawing(code,"配套锁杆（"+code.slice(-3)+"）",{
+    kind:"auxiliary",modelCode:"AE-PUR-"+code,measure:"piece",unit:"件",supplySource:"辅材BOM清单 · "+code,
+    price:"5.8000",salesPrice:i?"7.0002":"6.0001",
+  }));
+  const [top,bottom]=rods;
+  const original=structuredClone(rods);
+  const rows=catalogEntries([bottom,top],info,"AE");
+  assert.equal(rows.length,1);
+  const [row]=rows;
+  assert.equal(row.name,"配套锁杆");
+  assert.equal(row.price,11.6);
+  assert.equal(row.face,13.0003);
+  assert.deepEqual(row.group.parts,rods);
+  for(const term of ["上锁杆","下锁杆",top.code,bottom.code,top.name,bottom.name])
+    assert.ok(matches(row,emptyQuery,[normalize(term)]));
+  for(const patch of [{kind:"accessory"},{selectable:false},{supplySource:""},{measure:"metre"},
+    {customModel:true},{version:2},{targets:["AE-101"]},{modelCode:"other"},{standard:{rules:[]}}]){
+    assert.equal(catalogEntries([top,{...bottom,...patch}],info,"AE").length,2);
+  }
+  assert.equal(catalogEntries([top,bottom,{...bottom,id:"duplicate"}],info,"AE").length,3);
+  for(const patch of [{price:null,salesPrice:null},{priceHidden:true}]){
+    const [kit]=catalogEntries([top,{...bottom,...patch}],info,"AE");
+    assert.equal(kit.price,null);
+    assert.equal(kit.face,null);
+  }
+  assert.deepEqual(rods,original);
+  const branch=(item,kitBranch)=>({...item,standard:{rules:[{...p.standard.rules[0],tree:"标准配置库",kitBranch}]}});
+  assert.equal(catalogEntries([branch(top,"A"),branch(bottom,"A")],info,"AE").length,1);
+  assert.equal(catalogEntries([branch(top,"A"),branch(bottom,"B")],info,"AE").length,2);
+  const [posts]=catalogEntries([hinge,{...lock,price:"2",salesPrice:"3"}],info,"AE");
+  assert.equal(posts.price,14.5);
+  assert.equal(posts.face,33);
+});
+
 test("drawing concerns stay separate from the price review, including price-hidden accounts",()=>{
   for(const [code,previewKind,label] of [["JN-ATT-024","jk","图纸待核"],["JN-ATT-037-GD-100-F-PUS","gd100","轮径待核"]]){
     const original=drawing(code,"待复查模型",{modelStatus:"active",salesPrice:"23",previewKind});

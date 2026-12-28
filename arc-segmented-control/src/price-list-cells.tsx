@@ -64,16 +64,17 @@ export function ScopeTags({row,info,manager:m,manage,trial}:RowProps&{trial?:str
     </button>
   </Tooltip>;
 }
-export function Rule({row,manager:m,manage}:RowProps){
-  const {p,configs,details,config}=row;
-  if(row.group?.paired)return <span className="pc-pair-label">按分件</span>;
-  const active=manage&&!m.batch&&p.selectable!==false;
+export function Rule({row,manager:m,manage,matched}:RowProps&{matched?:PriceRecord}){
+  const {configs,details,config}=row;
+  const p=matched??row.p;
+  const tree=!!p.standard?.trees;
+  const active=manage&&!m.batch&&p.selectable!==false&&(!row.group?.paired||tree);
   const summary=p.selectable===false?"仅作模型参考，不参与选料":config==="待设置"?
     (p.standard?.trees?"未加入标准配置库":"未设置专用规则，按选配处理"):"";
   return <Tooltip side="left" content={<span className="pc-tip">
     <strong>{row.name} · {config}</strong>{summary}
     {details.map((text,i)=><span key={i}>{text}</span>)}
-    {active&&<span>点击编辑配置规则</span>}
+    {active&&<span>{tree?"查看标准配置库":"点击编辑配置规则"}</span>}
   </span>}>
     <button type="button" className="pc-tag" aria-label={"配置规则 "+(row.group?.name??titleOf(p))+" "+config} aria-disabled={!active}
       onClick={()=>{if(active)m.edit("standards",p);}}>
@@ -92,7 +93,7 @@ export function Actions({row,manager:m,manage,open,preview,info}:RowProps&Detail
   }
   const title=row.group?.name??titleOf(p);
   if(row.group?.paired)return <div className="pc-more" ref={target}>
-    <button className="md-icon" type="button" aria-label="查看内门立柱分件" title="查看分件" onClick={details}><FileText size={16}/></button>
+    <button className="md-icon" type="button" aria-label={"查看"+title+"分件"} title="查看分件" onClick={details}><FileText size={16}/></button>
   </div>;
   return <div className="pc-more" ref={target}>
     <Menu title={"管理 "+title} icon align="end" trigger={<Ellipsis size={17}/>}>

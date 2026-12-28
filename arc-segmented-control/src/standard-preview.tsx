@@ -10,6 +10,8 @@ import aePolicy from "./ae-standard.json";
 import { BomStudio } from "./bom-studio";
 import { isAE } from "./fitting-layout";
 import { permitsLockSelection } from "./door-lock-policy";
+import { aeKits } from "./ae-kits";
+import { kitRows } from "./assembly-kits";
 
 type PreviewLine = { id: string; code: string; kind: ModelKind; name: string; unit: string; perUnit: number;
   price?: string|null; subtotal?: string|null; version: number; rule: StandardRule|null; specification: string; manual: boolean };
@@ -34,7 +36,8 @@ export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;sc
   const door=aeDoors[values.model]||values.door;
   const invalid = (Object.keys(inputs) as (keyof typeof inputs)[]).some(k=>!values[k]||
     Number(values[k]) < (k==="baseHeight"?0:.01) || Number(values[k])>100000);
-  const candidates = items.filter(item=>(!ae||permitsLockSelection(item))&&!values.selected.includes(item.id) && inZone(item,info,values.model));
+  const candidates = items.filter(item=>(!ae||permitsLockSelection(item)&&!aeKits.some(k=>k.codes.includes(item.code)))&&
+    !values.selected.includes(item.id) && inZone(item,info,values.model));
   function update(patch:Partial<typeof initial>) {
     setValues(prev=>({...prev,...patch})); setError(""); setResult(undefined);
   }
@@ -53,7 +56,14 @@ export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;sc
   const catalog = new Map(items.map(p=>[p.id,p]));
   const reference = priced && result?.items.some(line=>line.price!=null && catalog.get(line.id)?.basis.includes("参考"));
   const totals = new Map<string,number>();
-  result?.items.forEach(line=>totals.set(line.unit,(totals.get(line.unit)||0)+line.perUnit));
+  const lines=kitRows(result?.items??[],line=>line,()=>ae?values.model:undefined,
+    (a,b)=>!a.manual&&!b.manual&&a.kind===b.kind&&a.unit===b.unit&&a.perUnit===b.perUnit&&
+      Number.isInteger(a.perUnit)&&a.perUnit>0&&a.rule?.mode===b.rule?.mode);
+  for(const {row,pair} of lines){
+    const unit=pair?"套":row.unit;
+    totals.set(unit,(totals.get(unit)||0)+row.perUnit);
+  }
+  const missing=lines.filter(({row,pair})=>(pair?.parts??[row]).some(p=>p.price===null)).length;
   const quantity=Array.from(totals).map(([unit,number])=>Number(number.toFixed(3))+" "+unit).join(" · ");
   const fail=loadError||error||(invalid?"请检查尺寸和板厚，底座高度可为 0。":!values.model?"请先启用柜型。":"");
   function dimension(k:keyof typeof inputs) {
@@ -100,17 +110,30 @@ export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;sc
         </div>
         <div className="std-results" aria-busy={!result&&!fail}>
           <div className="std-result-head" role="status">
-            <div><small>每台物料 {result?"· "+result.items.length+" 项":""}</small><strong>{quantity||"—"}</strong></div>
+            <div><small>每台物料 {result?"· "+lines.length+" 项":""}</small><strong>{quantity||"—"}</strong></div>
             {priced && result&&<div><small>{values.selected.length?"物料成本（含试选）":"标配成本"}{reference?" · 含参考价":""}</small>
               <strong>{result.warnings.length?"待核对":result.total!==null?amount(result.total!):"待补价"}</strong>
-              {!!result.missing&&<small>缺价 {result.missing} 项{result.known!=null?" · 已知金额 "+amount(result.known):""}</small>}</div>}
+              {!!result.missing&&<small>缺价 {missing || result.missing} 项{result.known!=null?" · 已知金额 "+amount(result.known):""}</small>}</div>}
           </div>
           {fail?<p className="mat-warning" role="alert">{fail}</p>:!result?<p role="status">正在核对配置…</p>:<>
             <div className="std-lines">
               {result.warnings.length>0&&<div className="std-warnings" role="alert">
                 {result.warnings.map((w,i)=><p key={i}>{w}</p>)}</div>}
               {!result.items.length&&<p className="rate-empty">当前条件下没有自动带入的物料</p>}
-              {result.items.map(line=><details key={line.id} className="std-result">
+              {lines.map(({row:line,pair})=>{
+                if(pair){
+                  const subtotal=pair.parts.some(p=>p.subtotal==null)?null:
+                    pair.parts.reduce((sum,p)=>sum+Math.round(Number(p.subtotal)*10000),0)/10000;
+                  return <details key={pair.key} className="std-result">
+                    <summary><ChevronRight size={15}/><span><strong>{pair.kit.name}</strong></span>
+                      <span>× {line.perUnit} 套</span>
+                      {priced&&<b data-missing={subtotal===null}>{subtotal===null?"待补价":amount(subtotal)}</b>}
+                    </summary>
+                    <div>{pair.parts.map(p=><p key={p.id}>{p.name} · {p.code} · {p.perUnit} {p.unit}
+                      {priced&&(" · "+(p.subtotal==null?"待补价":amount(p.subtotal)))}</p>)}</div>
+                  </details>;
+                }
+                return <details key={line.id} className="std-result">
                 <summary>
                   <ChevronRight size={15}/>
                   <span><strong>{line.name}</strong><small>{line.specification || line.code} · {line.manual?"手动试选":modes[line.rule!.mode]}
@@ -122,7 +145,7 @@ export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;sc
                   <p>{priceLabels[line.kind]} · {line.code}{priced?" · "+(line.price?catalog.get(line.id)?.basis||"":"")+" "+amount(line.price??null)+" / "+line.unit:""}</p>
                   <p>{line.rule ? (line.version?"规则 V"+line.version:"沿用原标配")+" · "+describeRule(line.rule,items) : "试选物料 · 每台 1 "+line.unit}</p>
                 </div>
-              </details>)}
+              </details>;})}
             </div>
           </>}
         </div>

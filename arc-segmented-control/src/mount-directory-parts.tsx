@@ -1,3 +1,4 @@
+import {KitSwitch} from "./assembly-kits";
 import {childItem,childLocation,type Child} from "./welded-assemblies";
 import {useEffect,useRef,useState,type CSSProperties} from "react";
 import {Box,BoxSelect,ChevronRight,Info,Pencil} from "lucide-react";
@@ -183,13 +184,14 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
     row.visible.find(q=>q.key===selected&&q.ready)??row.first:row.first;
   return [
     {key:"title",label:"物料名称",width:"30%",render:(_,r)=>{
+      const pair=r.displayKit;
       if(r.child&&r.kit){
         const c=r.kit.find(x=>x.role===r.child)!;
-        return <button type="button" className="md-item rk-child" data-item={r.id} onClick={()=>kit.select(resume(r),c.role)}>
+        return <div className="md-item"><button type="button" className="md-item rk-child" data-item={r.id} onClick={()=>kit.select(resume(r),c.role)}>
           <span className="rk-joint" aria-hidden="true"/>
           <span className="rk-mini" data-role={c.role} aria-hidden="true"><i/></span>
-          <span className="md-name"><strong>{c.name}</strong><small>{childItem(c,resume(r),r.kit)?.code||"缺少原件"}</small></span>
-        </button>;
+          <span className="md-name"><strong>{pair?.kit.name??c.name}</strong><small>{childItem(c,resume(r),r.kit)?.code||"缺少原件"}</small></span>
+        </button>{pair&&<KitSwitch {...pair}/>}</div>;
       }
       const p=r.p;
       const spec=!r.title.includes("资料盒")&&p.specification?.includes("钢")?p.specification.replace(/配置$/,""):"";
@@ -200,9 +202,10 @@ export function columns(view:View,filters:Filter,selected:string,open:(s:Subject
         <button type="button" className="md-name" onClick={e=>r.first.scope==="reference"?
           editScope(p,e.currentTarget):open(resume(r))}
           title={[p.name,p.code,p.specification].filter(Boolean).join(" · ")}>
-          <strong>{r.title}{r.kit&&<span className="rk-tag">总成</span>}{view.roofSample?.id===p.id&&<span className="ae-pdf-label" title="结构与联动中查看 R2 试装">R2 试装</span>}</strong>
+          <strong>{pair?.kit.name??r.title}{r.kit&&<span className="rk-tag">总成</span>}{view.roofSample?.id===p.id&&<span className="ae-pdf-label" title="结构与联动中查看 R2 试装">R2 试装</span>}</strong>
           <small>{[p.kind==="accessory"?"自制件":"采购件",spec||p.code].filter(Boolean).join(" · ")}</small>
         </button>
+        {pair&&<KitSwitch {...pair}/>}
         {!!r.problems.length&&<Tooltip content={<span className="md-tip">{r.problems.join(" · ")}</span>}>
           <button type="button" className="md-alert" aria-label={r.problems.join(" · ")} onClick={e=>r.first.scope==="reference"?editScope(p,e.currentTarget):open(r.first)}><Info/></button>
         </Tooltip>}

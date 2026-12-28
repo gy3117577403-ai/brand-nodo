@@ -32,6 +32,7 @@ class ConfiguredSales(unittest.TestCase):
         self.addCleanup(self.db.rollback)
         self.line = wb.documents(self.db, QUOTE)["lines"][0]
         tree = library.read(self.db, wb.COMPANY, {"target": ["AE-101"]}, True)
+        self.catalog = tree["items"]
         self.nodes = {n["id"]: n for n in tree["nodes"]}
 
     def release(self, revision, *, publish=True):
@@ -44,6 +45,50 @@ class ConfiguredSales(unittest.TestCase):
         result = wb.preview_assembly(self.db, QUOTE, KEYS[0], dict(revision=self.line["revision"], fields=sample(**changes)))
         self.assertTrue(result["ready"], result["message"])
         return result
+
+    def test_one_rule_and_two_drawings_per_kit(self):
+        kits = {r["id"]: r for r in self.catalog if r["kind"] == "kit"}
+        self.assertEqual(set(kits), {library.RODS, library.POSTS})
+        members = {p["id"] for kit in kits.values() for p in kit["parts"]}
+        self.assertEqual(len(members), 4)
+        self.assertFalse(members.intersection(r["id"] for r in self.catalog))
+        self.assertFalse(self.db.execute("SELECT 1 FROM price_catalog WHERE id='auxiliary-model-17'").fetchone())
+        spec = dict(width=1000, height=1800, depth=600, thickness=1.5, doors=1, door="single",
+                    hinge="left", material="steel", doorWidth=994, doorHeight=1794, selected=["inner"])
+        trial = library.preview(self.db, wb.COMPANY, dict(target="AE-101", spec=spec, nodes=list(self.nodes.values())))
+        self.assertEqual(trial["errors"], [])
+        self.assertCountEqual([(r["name"], r["quantity"], r["unit"]) for r in trial["rows"] if r["itemId"] in kits],
+                              [("配套锁杆", 1, "套"), ("内门立柱", 1, "套")])
+        self.release(0)
+        inventory = library.standards.inventory(self.db, wb.COMPANY)
+        info = library.material_catalog.catalog(self.db, wb.COMPANY)
+        library.catalog_rules(self.db, wb.COMPANY, info, inventory, {})
+        for item in kits.values():
+            for p in item["parts"]:
+                rules = inventory[p["id"]]["standard"]["rules"]
+                self.assertEqual([r.get("kitBranch") for r in rules if r["target"] == "AE-101"],
+                                 [item["id"].split(":")[-1]])
+        # Exercise the stock expansion separately from the fixture's limited mount approvals.
+        leaf = self.nodes["inner"]["itemId"]
+        spec["model"] = "AE-101"
+        binding = library.active(self.db, wb.COMPANY, info, inventory, spec)
+        result = library.resolve_tree(inventory, spec, [leaf], {}, dict(binding, allowed={leaf}), True)
+        self.assertEqual(result["warnings"], [])
+        self.assertCountEqual([r["id"] for r in result["items"] if r["id"] in members], members)
+        self.assertFalse(kits.keys() & {r["id"] for r in result["items"]})
+        broken = library.resolve_tree(inventory, spec, [], {"removed": {kits[library.RODS]["parts"][0]["id"]}},
+                                      binding, True)
+        self.assertTrue(broken["warnings"])
+        self.assertIsNone(broken["total"])
+
+    def test_reject_individual_kit_members_and_duplicate_kit(self):
+        posts = next(r for r in self.catalog if r["id"] == library.POSTS)
+        self.nodes["copy"] = dict(self.nodes["posts"], id="copy")
+        with self.assertRaises(Problem):
+            self.release(0)
+        self.nodes["copy"]["itemId"] = posts["parts"][0]["id"]
+        with self.assertRaises(Problem):
+            self.release(0)
 
     def test_price_catalog_and_sales_hide_the_same_disabled_branch_after_publish(self):
         def ring_rules():

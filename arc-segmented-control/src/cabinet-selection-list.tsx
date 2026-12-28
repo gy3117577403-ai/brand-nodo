@@ -8,6 +8,7 @@ import {unitPrice} from "./assembly-evidence";
 import {EvidenceTag} from "./assembly-badge";
 import {parameter} from "./assembly-mass";
 import {norm} from "./material-category-proposal";
+import {kitRows,kitWords,KitSwitch,type TechnicalPair} from "./assembly-kits";
 
 export function PickStatus({entry,passed=false,pending=false}:{entry:CabinetEntry;passed?:boolean;pending?:boolean}){
   const good=!!entry.installed;
@@ -32,21 +33,25 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
   const list=useRef<HTMLDivElement>(null);
   const nav=useRef<HTMLElement>(null);
   const input=useRef<HTMLInputElement>(null);
+  const [chosen,setChosen]=useState<Record<string,number>>({});
   const words=norm(query).split(/\s+/).filter(Boolean);
   const matches=entries.filter(({p,category,caption,roofMount,local})=>{
-    const text=norm([category,p.name,pickerCode(p),p.modelCode,p.specification,caption,roofMount?"R2":local].join(" "));
+    const text=norm([category,p.name,p.code,kitWords(p.code),pickerCode(p),p.modelCode,p.specification,caption,roofMount?"R2":local].join(" "));
     return words.every(w=>text.includes(w));
   });
-  const available=matches.filter(x=>inPickPage(x,page));
+  const pageRows=(key:PickPage)=>kitRows(matches.filter(x=>inPickPage(x,key)),e=>e.p,
+    e=>JSON.stringify([e.category,e.required,!!e.installed,e.p.kind]),(a,b)=>a.p.unit===b.p.unit&&
+    (!a.installed||a.installed.perUnit===b.installed?.perUnit&&a.installed.perUnit>0&&Number.isInteger(a.installed.perUnit)));
+  const available=pageRows(page);
   const counts=new Map<string,number>();
   if(purchase&&!query)for(const i of entries)counts.set(i.category,0);
   if(!purchase&&page==="candidate")for(const i of matches)if(i.installed)counts.set(i.category,0);
-  available.forEach(i=>counts.set(i.category,(counts.get(i.category)??0)+1));
+  available.forEach(({row:i})=>counts.set(i.category,(counts.get(i.category)??0)+1));
   if(group&&!counts.has(group))counts.set(group,0);
   const rank=(e:CabinetEntry)=>e.proof?.grade==="confirmed"?0:e.proof?.grade==="trial"?1:2;
-  const rows=available.filter(i=>!group||i.category===group);
-  if(page==="candidate")rows.sort((a,b)=>rank(a)-rank(b));
-  const scopes=pages.map(([value,label])=>({value,label,accessory:<span className="cp-total">{matches.filter(r=>inPickPage(r,value)).length}</span>}));
+  const rows=available.filter(({row})=>!group||row.category===group);
+  if(page==="candidate")rows.sort((a,b)=>rank(a.row)-rank(b.row));
+  const scopes=pages.map(([value,label])=>({value,label,accessory:<span className="cp-total">{pageRows(value).length}</span>}));
   const all=[["",available.length] as const,...counts];
   const scope=(key:string)=>{setPage(key as PickPage);category("");};
   const sizeNotice=page==="candidate"&&(query||group)?matches.find(e=>e.category==="门提升器"&&e.state==="尺寸不符"&&(!group||e.category===group))?.reason:undefined;
@@ -60,7 +65,10 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
   const headline=pages.find(([k])=>k===page)!.at(1);
   const clearSearch=()=>{search("");input.current?.focus();};
   const reset=()=>{category("");clearSearch();};
-  const row=(entry:CabinetEntry)=>{
+  const row=({row:first,pair}:{row:CabinetEntry;pair?:TechnicalPair<CabinetEntry>})=>{
+    const index=pair?chosen[pair.key]??Number(pair.parts[1].p.id===selected):0;
+    const entry=pair?.parts[index]??first;
+    const toggle=pair&&<KitSwitch kit={pair.kit} value={index} change={i=>setChosen(old=>({...old,[pair.key]:i}))}/>;
     const {p,installed}=entry, approved=passed===p.id;
     const name=title(p), selectedRow=selected===p.id;
     const trial=entry.state==="可试装";
@@ -106,8 +114,9 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
         aria-label={"预览 "+name} aria-disabled={!p.meshUrl}><GridPoster key={posterKey(p)} item={p}/></button>:
         <Thumbnail key={posterKey(p)} item={thumbnail} preview={()=>show(p)}/>}
       <button type="button" className="md-name" title={name} aria-label={"查看 "+name} onClick={e=>open(e.currentTarget)}>
-        <strong>{p.name}</strong><small>{pickerCode(p)}</small>
+        <strong>{pair?.kit.name??p.name}</strong><small>{pair?pair.kit.labels[index]:pickerCode(p)}</small>
       </button>
+      {!grid&&toggle}
     </div>;
     const state=<><PickStatus entry={entry} passed={approved} pending={approved&&pending}/>{(entry.local||entry.origin)&&<small>{entry.local||entry.origin}</small>}</>;
     const go=<button type="button" className="cp-row-action" data-primary={trial||!!installed}
@@ -115,13 +124,13 @@ export function CabinetBrowser({purchase,retry,entries,page,setPage,query,search
       {entry.plate||entry.strip||entry.foam||entry.brace?<Box/>:entry.roofMode||(entry.bottom||entry.wall||entry.lift)&&installed?<BookOpen/>:installed?<Focus/>:trial?<Box/>:<CircleAlert/>}{action}</button>;
     const value=parameter(p.specification);
     const spec=[(entry.local||entry.roofMount)&&value?"原规格 "+value:value,
-      installed && installed.perUnit+" "+installed.unit+"/台"].filter(Boolean).join(" · ");
+      installed && installed.perUnit+" "+(pair?"套":installed.unit)+"/台"].filter(Boolean).join(" · ");
     const units=installed?.perUnit??entry.strip?.rows.flat().length??entry.bottom?.count??entry.wall?.rule.quantity??entry.brace?.count??entry.foam?.count;
     const price=unitPrice(entry);
-    const amount=price&&<small className="ae-money">{p.basis} {price}</small>;
+    const amount=price&&<small className="ae-money">{pair&&pair.kit.labels[index]+" · "}{p.basis} {price}</small>;
     const sign=entry.proof&&<EvidenceTag value={entry.proof} label={p.name}/>;
     if(grid)return <article key={p.id} className="cp-card" data-active={selectedRow}>
-      {id}<div>{spec}{amount}{entry.hint&&<small className="cp-hint">{entry.hint}</small>}</div><div>{sign}{state}</div><footer>
+      {id}<div>{toggle}{spec}{amount}{entry.hint&&<small className="cp-hint">{entry.hint}</small>}</div><div>{sign}{state}</div><footer>
         <button type="button" onClick={e=>open(e.currentTarget)}>详情<ChevronRight/></button>{go}</footer></article>;
     return <tr key={p.id} data-active={selectedRow} onClick={e=>{
       if((e.target as HTMLElement).closest("button"))return;

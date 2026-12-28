@@ -1,14 +1,24 @@
 import profile from "./ae-linkage.json" with {type:"json"};
 import type {PriceRecord} from "./price-library-api";
+import { aeKits } from "./ae-kits";
 
-const {post03,post0301}=profile.innerDoor.codes;
+const {post03}=profile.innerDoor.codes;
+const rodSlots=profile.followerFamilies.find(f=>f.key==="MS821")!.slots;
 const {base,weld}=profile.outfitCodes;
-export type PriceGroup={
-  name:string;
+export type PriceGroup=({paired:true;labels:readonly string[]}|{paired:false})&{
   head:PriceRecord;
+  name:string;
   parts:PriceRecord[];
-  paired:boolean;
 };
+
+const scopes=(p:PriceRecord)=>JSON.stringify([...(p.targets??[])].sort());
+function branches(p:PriceRecord){
+  const rules=(p.standard?.rules??[]).map(r=>JSON.stringify(
+    "kitBranch" in r&&r.kitBranch?[r.target,r.kitBranch]:
+      [r.target,r.mode,r.tree,r.variant,r.qty,r.groups],
+  )).sort();
+  return JSON.stringify([scopes(p),Object.entries(p.standard?.trees??{}).sort(),rules]);
+}
 
 // Only the price browser groups these drawings. Do not synthesize a price ID or
 // replace any record passed to the editor, assembly rules, quote picker or BOM.
@@ -27,10 +37,19 @@ export function priceGroups(items:readonly PriceRecord[]){
     groups.set(group.head.id,group);
     for(const p of group.parts)groups.set(p.id,group);
   }
-  const hinge=drawing(post03),lock=drawing(post0301);
-  const scopes=(p:PriceRecord)=>JSON.stringify([...(p.targets??[])].sort());
-  if(hinge&&lock&&hinge.selectable!==false&&lock.selectable!==false&&scopes(hinge)===scopes(lock)){
-    register({name:"内门立柱",head:hinge,parts:[hinge,lock],paired:true});
+  for(const kit of aeKits){
+    const parts=kit.codes.map(code=>{
+      if(kit.id==="posts")return drawing(code);
+      const slot=rodSlots.find(s=>s.code===code);
+      const rows=items.filter(p=>p.kind==="auxiliary"&&p.supplySource&&p.code===code);
+      const p=rows[0];
+      return rows.length===1&&slot&&p.version===slot.version&&p.modelCode===slot.model?p:undefined;
+    });
+    const [head,other]=parts;
+    if(!head||!other||head.id===other.id||!head.targets?.length||head.unit!==other.unit||
+       parts.some(p=>p?.selectable===false||p?.customModel||p?.measure==="metre"||p?.modelStatus==="retired")||
+       branches(head)!==branches(other))continue;
+    register({name:kit.name,head,parts:[head,other],paired:true,labels:kit.labels});
   }
   for(const [code,name] of [[base,"底座"],[weld,"防雨顶（焊接款）"]]){
     const head=drawing(code);

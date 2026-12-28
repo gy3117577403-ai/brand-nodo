@@ -10,6 +10,7 @@ import { materialsChanged } from "./material-management";
 import { amount, loadPrices, type PriceRecord, modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
 import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type AssemblyProcess, type AssemblyRow, type DoorLockChoice, type Specs } from "./selection-api";
 import linkage from "./ae-linkage.json" with { type: "json" };
+import { kitEntries, kitFor } from "./quote-kits";
 import { QuoteDoorLock } from "./quote-door-lock";
 import { AccessoryOption, AccessoryPreview, type ModelPreview } from "./quote-accessory-preview";
 import { confirmedLocks } from "./door-lock-policy";
@@ -109,32 +110,18 @@ function Amounts({ part, total }: { part: Pick<AssemblyProcess, "perUnit" | "uni
   </span>;
 }
 
-const rods = linkage.followerFamilies.find(family => family.key === "MS821")?.slots.map(slot => slot.code) ?? [];
-const { leaf, post03, post0301 } = linkage.innerDoor.codes;
+const { leaf } = linkage.innerDoor.codes;
 const { code: ring, plate } = linkage.liftingRule;
 // Lifting eyes use the supply catalogue's original ID, even when ordered as optional hardware.
 export const isAssemblyOption = (item?: PriceRecord) => !item?.supplySource || item.code === ring;
-const posts = [post03, post0301];
 const partTitle = (row: AssemblyRow) => [row.code, row.specification].filter(Boolean).join(" · ");
 
 // Presentation only. Matching, saving and costing must retain both original catalogue IDs.
 function assemblyList(rows: AssemblyRow[], selected: PricePart[], invalid: Map<string, string>,
   processes: AssemblyProcess[], configured: boolean) {
-  const entries = rows.map(row => ({ ...row, title: partTitle(row) }));
-  function pair(codes: string[], name: string) {
-    const parts = entries.filter(row => codes.includes(row.code));
-    const [first, second] = parts;
-    if (codes.length !== 2 || parts.length !== 2 || first.code === second.code || first.id === second.id ||
-        !Number.isInteger(first.perUnit) || first.perUnit < 1 || first.perUnit !== second.perUnit ||
-        first.total !== second.total || first.unit !== second.unit || first.parentItemId !== second.parentItemId) return;
-    first.name = name;
-    first.unit = "套";
-    first.linked = false;
-    first.title = parts.map(partTitle).join("\n");
-    entries.splice(entries.indexOf(second), 1);
-  }
-  pair(rods, "配套锁杆");
-  pair(posts, "内门立柱");
+  const entries = kitEntries(rows).map(entry => entry.kit
+    ? { ...entry.first, name: entry.kit.name, unit: "套", linked: false, title: entry.members.map(partTitle).join("\n") }
+    : { ...entry.first, title: partTitle(entry.first) });
 
   // A measured seal belongs to the door where it was applied. It is never a pickable price line.
   const measured = processes.map(row => ({ ...row, linked: false, id: "process:" + row.id,
@@ -142,7 +129,7 @@ function assemblyList(rows: AssemblyRow[], selected: PricePart[], invalid: Map<s
   const combined = [...entries, ...measured];
   const followers = new Map<string, typeof combined>();
   const standards = combined.filter(row => {
-    const legacy = posts.includes(row.code) ? leaf : row.code === plate ? ring : undefined;
+    const legacy = kitFor(row.code)?.id === "posts" ? leaf : row.code === plate ? ring : undefined;
     const owner = selected.find(item => !invalid.has(item.id) &&
       (configured ? item.id === row.parentItemId : item.code === legacy));
     if (!owner) return true;
@@ -185,7 +172,7 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
   const visible = options.map(item => {
     const part = directory?.parts.get(item.id);
     return { item, name: optionName(item), category: (part && attachmentCategory(part)) || "待分类" };
-  }).filter(({ item, name, category }) => [item.code, item.name, name, category, item.specification]
+  }).filter(({ item, name, category }) => [item.code, item.name, name, category, item.specification, kitFor(item.code)?.name]
     .join(" ").toLowerCase().includes(term));
   const current = visible.find(row => row.item.id === id)?.item;
   const fixed = !independent && current?.fixed;

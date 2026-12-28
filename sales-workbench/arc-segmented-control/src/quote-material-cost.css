@@ -59,6 +59,11 @@
 .mat-missing li { display: flex; flex-wrap: wrap; gap: 2px 12px; justify-content: space-between; }
 .mat-missing li + li { margin-top: 6px; }
 .mat-missing li span + span { color: var(--secondary); }
+.mat-kit-missing { flex: 1 1 100%; }
+.mat-kit-missing > summary { cursor: pointer; }
+.mat-kit-missing > summary span { float: right; color: var(--amber-ink); }
+.mat-kit > .mat-item { margin-left: 12px; }
+.mat-kit > .mat-item:last-child { border-bottom: 0; }
 .mat-group h3 { font-size: 15px; color: var(--text); font-weight: 650; margin: 20px 0 8px; }
 .mat-columns, .mat-item summary {
   display: grid;
@@ -87,14 +92,14 @@
   border-radius: 6px;
 }
 .mat-item summary::-webkit-details-marker { display: none; }
-.mat-item summary:hover, .mat-item[open] summary {
+.mat-item summary:hover, .mat-item[open] > summary {
   background: color-mix(in srgb, var(--green-ink) 5%, var(--raised));
 }
 .mat-item summary strong { font-weight: 600; }
 .mat-columns > span:first-child, .mat-item summary > span:first-child { text-align: left; }
 .mat-item summary small { display: block; color: var(--secondary); font-size: 12px; }
 .mat-item summary svg { color: var(--green-ink); transition: transform 160ms ease; }
-.mat-item[open] summary svg { transform: rotate(180deg); }
+.mat-item[open] > summary svg { transform: rotate(180deg); }
 .mat-item dl {
   display: grid;
   grid-template-columns: auto 1fr;

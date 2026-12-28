@@ -192,15 +192,29 @@ export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:st
   return items.filter(p=>(groups.get(p.id)?.head.id??p.id)===p.id)
     .map(p=>{
       const group=groups.get(p.id);
-      const row=describe(p,info,scope,library,group);
-      if(!group?.paired)return row;
-      const partFilters=group.parts.map((part,index)=>{
-        const entry=describe(part,info,scope,library);
-        const side=index===0?"铰链侧":"锁侧";
-        return {...entry,text:[entry.text,side,row.name,normalize(part.name.replace(/\s/g,"")),row.review.split(" · ")[0]].join(" ")};
-      });
-      return {...row,partFilters};
+      return group?.paired?kitEntry(group,info,scope,library):describe(p,info,scope,library,group);
     });
+}
+
+export function kitEntry(group:PriceGroup&{paired:true},info:MaterialCatalog,scope:string,library?:CostLibrary){
+  const row=describe(group.head,info,scope,library,group);
+  const partFilters=group.parts.map((part,index)=>{
+    const entry=describe(part,info,scope,library);
+    return {...entry,text:[entry.text,group.labels[index],row.name,normalize(part.name.replace(/\s/g,"")),row.review.split(" · ")[0]].join(" ")};
+  });
+  // Both sides must be priced independently. Never write this display total to the head article.
+  function sum(field:"price"|"face"){
+    let total=0;
+    for(const entry of partFilters){
+      const value=entry[field];
+      if(entry.p.priceHidden||value===null||!Number.isFinite(value)||value<=0)return null;
+      total+=Math.round(value*10000);
+    }
+    return total/10000;
+  }
+  const price=sum("price"),face=sum("face");
+  return {...row,partFilters,price,face,faceStatus:group.parts.some(p=>p.priceHidden)?"":face===null?"待补面价":"已定面价",
+    warnings:[...new Set(partFilters.flatMap(part=>part.warnings))]};
 }
 
 export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library?:CostLibrary,group?:PriceGroup) {
@@ -225,7 +239,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   if(!review&&!p.meshUrl&&p.modelStatus==="no_mesh")warnings.push("暂无三维，请核对模型资料");
   const name=groupName(p,group);
   const paired=!!group?.paired;
-  const spec=paired?"铰链侧、锁侧各 1 根":specificationLabel(p).replace(/(钢)配置$/,"$1");
+  const spec=paired?group.labels.join("、")+"各 1 根":specificationLabel(p).replace(/(钢)配置$/,"$1");
   const cabinet=names.join("、")||"待分类";
   const firstCategory=firstCategoryOf(p);
   const formula=!paired&&!p.priceHidden&&p.kind==="accessory"&&!!p.costRule;
@@ -271,8 +285,10 @@ function matchesPart(row:PartEntry,q:Query) {
     && (!q.config||row.configs.includes(q.config)||(q.config==="选配"&&row.config==="待设置"));
 }
 export function matchingPart(row:Entry,q:Query,words:string[],trial="") {
-  // Codes, roles and prices must refer to the same post. The review is for the set.
-  return (row.partFilters??[row]).find(part=>
+  // Match an exact code before its prefix (03 and 03.01) and keep filters on one real part.
+  const parts=row.partFilters??[row];
+  const exact=parts.find(part=>words.includes(normalize(part.p.code)));
+  return (exact?[exact]:parts).find(part=>
     words.every(w=>part.text.includes(w)||trial.includes(w))
     && (!q.firstCategory||q.firstCategory===part.firstCategory)
     && (!q.mesh || (q.mesh==="待核" ? !!row.review : q.mesh==="有三维" ? !!part.p.meshUrl : !part.p.meshUrl))

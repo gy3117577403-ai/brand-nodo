@@ -52,6 +52,10 @@ function MaterialFields({ target, update, items, node, readOnly }: Pick<Props, "
         disabled={readOnly} value={itemId} options={options} onValueChange={id => update({ itemId: id })} />
       {itemId && !item && <small role="alert">原物料不可用，请重新选择</small>}
       {item && !item.priced && <small>待补价</small>}
+      {item?.parts && <details>
+        <summary>套件组成 · {item.parts.length} 件</summary>
+        {item.parts.map(part => <div key={part.id}><small>{part.name} · {part.code}</small></div>)}
+      </details>}
     </div>
     <div className="snde-qty">
       <Select label="数量来源" value={qty.type} disabled={readOnly} popupClassName="arc-workbench-theme"

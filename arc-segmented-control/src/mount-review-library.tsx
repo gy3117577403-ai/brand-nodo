@@ -15,6 +15,7 @@ import Button from "./arc/button/button";
 import Progress from "./arc/progress/progress";
 import type {SortState} from "./arc/sortable-data-table/sortable-data-table";
 import DirectoryTable from "./directory-table";
+import {kitRows} from "./assembly-kits";
 import {hingeBand,StructureIndex} from "./assembly-structure-index";
 import { recent, refreshSnapshot, remember as rememberSnapshot } from "./workspace-snapshot";
 import {errorText} from "./standard-config";
@@ -29,7 +30,7 @@ import {RuleDetail} from "./mount-review-detail";
 import {partTitle} from "./part-review-data";
 import type {PriceRecord} from "./price-library-api";
 import {adapted,canPreviewRule,clearFilter,cleanFilter,criteria,makeDirectory,queueFor,useEvidence,canReview,
-  type Filter,type Facet,type Directory} from "./mount-directory-data";
+  type Filter,type Facet,type Directory,type Row} from "./mount-directory-data";
 import {StateBar,Sidebar,Toolbar,type Manage} from "./mount-directory-filters";
 import {DirectoryEditor,type EditTarget} from "./mount-directory-editor";
 import {columns,Preview} from "./mount-directory-parts";
@@ -179,8 +180,22 @@ function TechnicalReview({open,close,start}:Props){
   };
   const expanded=useCallback((id:string)=>(tree?.query===filter.query?tree.value[id]:undefined)??!!view?.matchesChild.has(id),[tree,filter.query,view]);
   const branch=(id:string,open:boolean)=>expandTree(old=>({query:filter.query,value:{...(old?.query===filter.query?old.value:{}),[id]:open}}));
-  const treeRows=useMemo(()=>view?.rows.flatMap(row=>row.kit&&expanded(row.id)?
-    [row,...row.members.map(c=>({...row,id:row.id+"/"+c.role,child:c.role,childCases:c.cases}))]:[row])??[],[view,expanded]);
+  const [choice,pickMember]=useState<Record<string,number>>({});
+  const treeRows=useMemo<Row[]>(()=>{
+    const rows:Row[]=view?.rows.flatMap(row=>row.kit&&expanded(row.id)?
+      [row,...row.members.map(c=>({...row,id:row.id+"/"+c.role,child:c.role,childCases:c.cases}))]:[row])??[];
+    const item=(r:Row)=>r.child?r.childCases?.[0]?.item:r.p;
+    const scope=(r:Row)=>(r.childCases??r.visible).map(s=>s.scope).sort().join(",");
+    return kitRows(rows,item,r=>r.child?r.p.id:"catalogue",
+      (a,b)=>scope(a)===scope(b)&&item(a)?.kind===item(b)?.kind).map(({row,pair})=>{
+      if(!pair)return row;
+      const second=item(pair.parts[1])!;
+      const value=choice[pair.key]??Number(second.code===filter.query.trim()||
+        (pair.parts[1].childCases??pair.parts[1].cases).some(c=>c.key===memory.current.last));
+      return {...pair.parts[value],displayKit:{kit:pair.kit,value,
+        change:n=>pickMember(old=>({...old,[pair.key]:n}))}};
+    });
+  },[view,expanded,choice,filter.query]);
   const selected=queue.indexOf(active);
   const following=selected<0?undefined:queue.slice(selected+1).find(key=>{
     const candidate=list.find(q=>q.key===key);

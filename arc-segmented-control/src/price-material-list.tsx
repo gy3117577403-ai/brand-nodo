@@ -6,7 +6,7 @@ import { sortDataTableRows, type DataColumn } from "./arc/sortable-data-table/so
 import { useCabinetScope } from "./material-zone-controls";
 import { useMaterials } from "./material-management";
 import { modelPriceRows, specificationCategory, specificationLabel } from "./material-cost";
-import { priceLabels, type ModelKind, type MaterialCatalog, type PriceRecord, type FacePrice } from "./price-library-api";
+import { amount, priceLabels, type ModelKind, type MaterialCatalog, type PriceRecord, type FacePrice } from "./price-library-api";
 import type { CatalogProps } from "./price-catalog";
 import { Preview } from "./mount-directory-parts";
 import { Actions, GridCard, Identity, ScopeTags, Rule } from "./price-list-cells";
@@ -72,7 +72,11 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   },[catalog,info,kind,supplies]);
   const models=useMemo(()=>catalog.map(row=>row.p),[catalog]);
   const parents=useMemo(()=>specificationParents(models),[models]);
-  const specificationKey=useMemo(()=>specificationKeys(models,parents),[models,parents]);
+  const specificationKey=useMemo(()=>{
+    const kits=new Set(catalog.filter(r=>r.group?.paired).map(r=>r.id));
+    const normal=specificationKeys(models,parents);
+    return (p:PriceRecord)=>kits.has(p.id)?p.id:normal(p);
+  },[models,parents,catalog]);
   const purchaseRates=useMemo(()=>{
     const result=new Map<string,PriceRecord[]>();
     for(const item of models){
@@ -215,10 +219,20 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     const model=row.p;
     row=activeRates.get(model.id)??row;
     const item=row.p;
-    if(row.group?.paired)return <button type="button" className="pc-rate pc-inspect-price"
-      aria-label={"分件查看 "+row.name+" "+(mode==="cost"?"成本价":"面价")} onClick={e=>open(item,e.currentTarget)}>
-      <span className="pc-money"><small className="pc-price-link">{mode==="cost"?"分件成本":"分件面价"}</small></span>
-    </button>;
+    if(row.group?.paired){
+      const cost=mode==="cost",value=cost?row.price:row.face;
+      const text=amount(value)+(value===null?"":" / 套");
+      const reference=cost&&row.group.parts.some(p=>p.basis==="参考价");
+      const summary=row.partFilters?.map((r,i)=>row.group!.parts[i].name+" "+amount(cost?r.price:r.face)).join(" + ");
+      return <button type="button" className="pc-rate pc-inspect-price" title={summary}
+        aria-label={["分件查看",row.name,cost?costLabel(item.kind):"面价",text].join(" ")}
+        onClick={e=>{e.stopPropagation();open(item,e.currentTarget);}}>
+        <span className="pc-money">
+          <span className={value===null?"pc-pending":undefined}>{text}</span>
+          {value!==null&&reference&&<small className="pc-reference">参考价</small>}
+        </span>
+      </button>;
+    }
     const variants=pricesFor(item);
     if(mode==="faces"&&variants?.length&&!manager.batch){
       const only=variants.length===1 && variants[0].p.id!==item.id ? variants[0].p : undefined;
@@ -280,14 +294,14 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     const content=<>{matched?<CircleCheck size={14}/>:<i/>}{value.label}</>;
     const hint=matched?value.scopes.map(v=>labels[v]).join("、"):book.directory.adaptations?.[p.id]?.available?.length?"预览并匹配":"查看未匹配原因";
     return !manager.batch?<button type="button" className="pc-fit-state" data-match={matched} data-match-item={p.id}
-      aria-label={value.label+" · "+row.name} title={row.group?.paired?"分别查看铰链侧和锁侧的装配状态":hint}
+      aria-label={value.label+" · "+row.name} title={row.group?.paired?"分别查看"+row.group.labels.join("和")+"的装配状态":hint}
       onClick={e=>{e.stopPropagation();if(row.group?.paired)open(p,e.currentTarget);else{mark(p.id);manager.review(p.id);}}}>{content}</button>:
       <span className="pc-fit-state" data-match={matched}>{content}</span>;
   }
   if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:"装配状态",render:(_,r)=>badge(r)});
   columns.push(
     {key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)} trial={trialText(r.p)}/>},
-    {key:"config",label:"配置属性",render:(_,r)=><Rule {...common(r)}/>},
+    {key:"config",label:"配置属性",render:(_,r)=><Rule {...common(r)} matched={matchedItems.get(r.id)}/>},
     {key:"actions",label:"操作",sortable:false,render:(_,r)=><Actions {...common(r)}/>});
 
   return <section className="price-catalog pc-library" aria-label={libraryName}>

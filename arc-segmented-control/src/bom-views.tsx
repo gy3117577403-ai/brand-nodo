@@ -7,7 +7,14 @@ import {boardNames,faceTitle} from "./mount-faces";
 import {hostTitle} from "./mount-parents";
 import { WorkbenchTable } from "./workbench-table";
 import { rodNote } from "./ae-linkage";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
+import { bomKitRows, kitRows, type TechnicalPair } from "./assembly-kits";
+
+function kitAmount(pair:TechnicalPair<BomRow>,key:"unitCost"|"subtotal"|"total"){
+  if(!pair.parts[0].charged)return "仅展开";
+  const values=pair.parts.map(p=>p[key]);
+  return values.some(v=>v==null)?"待补价":amount(values.reduce((sum,v)=>sum+Math.round(Number(v)*10000),0)/10000);
+}
 import { ArrowLeftRight, ChevronRight, Layers3, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
 import { amount, priceLabels, type PriceRecord } from "./price-library-api";
@@ -21,7 +28,7 @@ export function Summary({sheet:s}:{sheet:Sheet}){
   const roots=s.rows.filter(r=>!r.depth);
   const invalid=s.warnings.length>0;
   return <div className="bom-summary" role="status">
-    <div><small>实际物料 · {s.units} 台</small><strong>{roots.length} 项</strong></div>
+    <div><small>实际物料 · {s.units} 台</small><strong>{bomKitRows(s,roots).length} 项</strong></div>
     {s.total!==undefined&&<>
       <div><small>单台物料</small><strong>{invalid?"待核对":money(s.cost)}</strong></div>
       <div><small>单台较标配</small><strong>{invalid||s.difference==null?"—":difference(s.difference)}</strong></div>
@@ -120,7 +127,8 @@ export function Actual({sheet,items,edit}:ViewProps){
       </>}
     </div>
     {!rows.length&&<p className="rate-empty">当前条件下没有物料</p>}
-    {rows.map(r=><div key={r.id} className="bom-actual">
+    {bomKitRows(sheet,rows).map(({row,pair})=>{
+      const part=(r:BomRow)=><div key={r.id} className="bom-actual">
       <div className="bom-name"><Details row={r} items={items} sheet={sheet}/>
         <small>{r.kind==="accessory"?"自制":"采购"} · {r.source}{r.mode!=="leaf"?" · 总成":""}</small>
       </div>
@@ -131,7 +139,17 @@ export function Actual({sheet,items,edit}:ViewProps){
         <button type="button" aria-label={"更换 "+r.name} onClick={()=>edit({type:"replace",row:r})}><ArrowLeftRight size={14}/>更换</button>
         <button type="button" aria-label={"移除 "+r.name} onClick={()=>edit({type:"remove",row:r})}><Trash2 size={14}/>移除</button>
       </div>}
-    </div>)}
+    </div>;
+      if(!pair)return part(row);
+      return <details key={pair.key}>
+        <summary className="bom-actual" style={{cursor:"pointer"}} title={pair.kit.codes.join(" / ")}>
+          <strong className="bom-name"><ChevronRight size={14}/>{pair.kit.name}</strong>
+          <span>× {row.perUnit} 套</span>
+          {sheet.total!==undefined&&<b>{kitAmount(pair,"subtotal")}</b>}
+        </summary>
+        <div style={{paddingInlineStart:16}}>{pair.parts.map(part)}</div>
+      </details>;
+    })}
     {Object.entries(sheet.edits).filter(([,e])=>e.type==="remove"||e.type==="group").map(([key,e])=>
       <div className="bom-line bom-removed" key={key}>
         <span className="bom-fill">{e.type==="group"?"本柜不配":"已移除 · "}{e.label}</span>
@@ -141,6 +159,7 @@ export function Actual({sheet,items,edit}:ViewProps){
 }
 
 export function Tree({sheet,items,edit}:ViewProps){
+  const [expanded,setExpanded]=useState<Record<string,boolean>>({});
   const price=sheet.total!==undefined;
   const panels=sheet.structurePlan?.panels;
   const brace=panels&&!panels.config.braceDisabled?panels.brace:undefined;
@@ -168,8 +187,13 @@ export function Tree({sheet,items,edit}:ViewProps){
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
     {sheet.fixingPlan?.crossbars?.kits?.map(kit=><div className="bom-line link-length" key={"cross-"+kit.name}>
       {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
-    {sheet.fixingPlan?.innerDoor?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
-      {kit.name}{kit.code&&" · "+kit.code}{kit.length!=null&&" · "+kit.length+" mm"} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
+    {kitRows(sheet.fixingPlan?.innerDoor?.kits??[],k=>k.code?{id:k.kind??k.name,code:k.code}:undefined,
+      ()=>"inner",(a,b)=>a.unit===b.unit&&a.perUnit===b.perUnit&&Number.isInteger(a.perUnit)&&a.perUnit>0).map(({row,pair})=>{
+      const line=(kit:typeof row)=><div className="bom-line link-length" key={kit.name}>
+      {kit.name}{kit.code&&" · "+kit.code}{kit.length!=null&&" · "+kit.length+" mm"} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>;
+      return pair?<details key={pair.key}><summary style={{cursor:"pointer"}}>内门 · {pair.kit.name} · 每台 {row.perUnit} 套 · 合计 {sheet.units*row.perUnit} 套 · 待核价，未计入金额</summary>
+        {pair.parts.map(line)}</details>:line(row);
+    })}
     {sheet.fixingPlan?.outfit?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
       {kit.name}{kit.specification&&" · "+kit.specification} · 每台 {kit.perUnit} 套 · 合计 {sheet.units*kit.perUnit} 套{kit.pending&&" · 长度及锁紧待核"} · 待核价，未计入金额</div>)}
     {sheet.hingePlan?.joint&&<div className="bom-line link-length">
@@ -188,13 +212,13 @@ export function Tree({sheet,items,edit}:ViewProps){
           const lines=price||edit?rows:rows.flatMap(r=>r.coverSizes?.map(v=>({...r,...v,coverFaces:v.sides,path:r.path+"/"+v.sides[0]}))??[r]);
           return <Fragment key={name}>
             <tr className="bom-category"><th scope="rowgroup" colSpan={4+Number(!!edit)+Number(price)*2}>{name}</th></tr>
-            {lines.map(r=>{
+            {bomKitRows(sheet,lines).map(({row:r,pair})=>{
               if(!r.depth)i++;
               path.length=r.depth+1;
               path[r.depth]=r.depth?(path[r.depth]||0)+1:i;
-              return <tr key={r.path} className={r.depth?"bom-child":""}>
+              const part=(r:BomRow,member?:number)=><tr key={r.path} className={r.depth||member?"bom-child":""}>
                 <td><div className="bom-tree-name" style={{paddingLeft:Math.min(45,r.depth*13)}}>
-                  <small>{index+1}.{path.join(".")}</small>
+                  <small>{index+1}.{path.join(".")}{member?"."+member:""}</small>
                   <div><Details row={r} items={items} sheet={sheet}/><small>{r.code} · {r.kind==="accessory"?"自制":"采购"}</small>
                     {r.rod?.length!=null&&<small>{r.rod.side==="top"?"上杆":"下杆"} · 装配长度 {r.rod.length} mm</small>}
                     {rodNote(r.rod)&&<small className="link-alert">{rodNote(r.rod)}</small>}
@@ -210,6 +234,20 @@ export function Tree({sheet,items,edit}:ViewProps){
                   onClick={()=>edit({type:"assembly",row:r})} aria-label={"设置组成 "+r.name}>
                   {r.mode==="leaf"?"＋ 组成":"编辑"}</button>}</td>}
               </tr>;
+              if(!pair)return part(r);
+              const open=!!expanded[pair.key];
+              return <Fragment key={pair.key}>
+                <tr><td><div className="bom-tree-name"><small>{index+1}.{path.join(".")}</small>
+                  <button type="button" className="bom-text" title={pair.kit.codes.join(" / ")} aria-expanded={open}
+                    onClick={()=>setExpanded(old=>({...old,[pair.key]:!open}))}>
+                    <ChevronRight size={14} style={{transform:open?"rotate(90deg)":undefined}}/>{pair.kit.name}
+                  </button></div></td>
+                  <td>{r.source}</td><td>{r.perUnit} 套</td><td>{r.quantity} 套</td>
+                  {price&&<><td>{kitAmount(pair,"unitCost")}</td><td>{kitAmount(pair,"total")}</td></>}
+                  {edit&&<td/>}
+                </tr>
+                {open&&pair.parts.map((p,n)=>part(p,n+1))}
+              </Fragment>;
             })}
           </Fragment>;
         })}

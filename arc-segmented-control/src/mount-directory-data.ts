@@ -150,6 +150,7 @@ export function useReplacementChoices(records:PriceRecord[],scope:string){
   return useMemo(()=>replacementChoices(records,scope,book),[scope,records,book]);
 }
 
+import {kitWords,type TechnicalPair} from "./assembly-kits";
 function directoryTitle(item:PriceRecord){
   if(item.code==="FJ.A4")return "A4 资料盒（图纸版）";
   if(/^JN-ATT-01[01](-SS)?$/.test(item.code))
@@ -272,7 +273,7 @@ export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalo
       holes:s.ready?facts?.holes:false,kit:s.ready?facts?.kit:false
     };
     if(Object.entries(f.advanced).some(([key,value])=>value!==available[key as Facet]))return false;
-    return !query||matchesChild.has(item.id)||tidy([directoryTitle(item),item.code,item.name,item.specification,item.modelCode,item.category,
+    return !query||matchesChild.has(item.id)||tidy([directoryTitle(item),item.code,kitWords(item.code),item.name,item.specification,item.modelCode,item.category,
       item.purpose,group(s)?.name,...positions(s).map(r=>r.name),s.area,s.place,s.current?.note,modelCode(s),name(modelCode(s)),labels[s.scope]].join(" ")).includes(query);
   });
   const fitsScope=(s:Subject)=>!f.scopes.length||f.scopes.includes(s.scope)||
@@ -380,4 +381,6 @@ export function makeDirectory(subjects:Subject[],d:Directory,info:MaterialCatalo
     counts,totals,name,related,options,design:model?.[1],sample,independent:count(progress),reference:count(pool.filter(r=>r.item.selectable===false))};
 }
 export type View=ReturnType<typeof makeDirectory>;
-export type Row=View["rows"][number];
+export type Row=View["rows"][number]&{displayKit?:{
+  kit:TechnicalPair<unknown>["kit"];value:number;change:(n:number)=>void;
+}};

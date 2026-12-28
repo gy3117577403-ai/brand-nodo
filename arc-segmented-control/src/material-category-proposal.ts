@@ -163,7 +163,6 @@ const proposal: Group[] = [
     ["auxiliary", "JN-MS830-STAINLESS", "不锈钢配置", "MS830 双门锁", "MS830 双门锁（不锈钢配置）"],
     ["auxiliary", "30199000155", "通用", "配套锁杆（155）"],
     ["auxiliary", "30199000156", "通用", "配套锁杆（156）"],
-    ["auxiliary", "JN-AE-LOCK-ROD", "", "锁杆 · 大锁头", "锁杆（大锁头）"],
   ] },
 ];
 

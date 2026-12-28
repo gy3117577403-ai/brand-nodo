@@ -3,6 +3,7 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
 import { QuickPrice } from "./material-pricing";
 import { MaterialCatalogView } from "./price-material-list";
+import { priceGroups } from "./price-material-groups";
 import { Identity } from "./price-list-cells";
 import { GridPoster, Preview, posterKey } from "./mount-directory-parts";
 import { recent } from "./workspace-snapshot";
@@ -143,8 +144,14 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
   }, [data.items, data.busy, data.error, models]);
   const canCreate = !models && !freight && data.canMaintain && onCreate;
   const words = normalized(query).split(/\s+/).filter(Boolean);
+  // This picker writes one real part at a time. Keep both choices and make their kit roles searchable.
+  const groups = models ? priceGroups(data.items) : undefined;
+  const role = (item: PriceRecord) => {
+    const group = groups?.get(item.id);
+    return group?.paired ? group.labels[group.parts.indexOf(item)] : "";
+  };
   const filtered = data.items.filter((item) => {
-    const haystack = normalized([item.name, item.code, item.modelCode, ...(sheet
+    const haystack = normalized([item.name, item.code, item.modelCode, groups?.get(item.id)?.name, role(item), ...(sheet
       ? [item.category, item.supplyCondition] : [item.specification]),
       ...(models ? [priceLabels[kind], categoryLabel(item)] : [])].join(" "));
     return words.every((word) => haystack.includes(word)) && filters.every((chip) => chip.id === "config" || statusFilter(chip) || matches(item, chip));
@@ -209,7 +216,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
         </div>
           : models && mode === "grid" ? <div className="price-grid" aria-label={priceLabels[kind]}>
             {rows.map((item) => <Card key={item.id} className="price-card"
-              title={item.name} description={[item.code, item.specification].filter(Boolean).join(" · ")}
+              title={item.name} description={[role(item), item.code, item.specification].filter(Boolean).join(" · ")}
               media={<div className="price-cover">
                 {cabinetPicker ? <GridPoster key={posterKey(item)} item={item}/> : item.imageUrl ? <img alt="" width={320} height={216} loading="lazy" decoding="async"
                   src={assetUrl(item.imageUrl)}
@@ -227,7 +234,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
               {manager.action(item)}
             </Card>)}
           </div>
-            : cabinetPicker ? <CabinetPickList rows={rows} data={data} manager={manager}
+            : cabinetPicker ? <CabinetPickList rows={rows} data={data} manager={manager} role={role}
                 selectedId={cabinetPicker.selectedId} open={open} />
             : <div className="price-table-wrap"><WorkbenchTable className="price-table">
               <thead><tr><th>{sheet ? "材质 / 牌号" : kind === "coating" ? "纹理" : freight ? "项目" : "名称 / 型号"}</th>
@@ -247,7 +254,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
                   {sheet ? (item.code || item.supplyCondition) &&
                     <small>{[item.code && item.category, item.supplyCondition].filter(Boolean).join(" · ")}</small>
                     : item.code && item.code !== item.name && <small>{item.code}</small>}</td>
-                {kind !== "coating" && <td>{sheet ? item.density ?? "待补" : item.specification || "—"}</td>}
+                {kind !== "coating" && <td>{sheet ? item.density ?? "待补" : [role(item),item.specification].filter(Boolean).join(" · ") || "—"}</td>}
                 <td>{price(item)}</td>
                 {sheet && <td>{item.basis}</td>}
                 {kind !== "coating" && !freight && <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
@@ -260,7 +267,8 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
   </div>;
 }
 
-function CabinetPickList({rows, data, manager, selectedId, open}: {
+function CabinetPickList({rows, data, manager, selectedId, open, role}: {
+  role: (item: PriceRecord) => string;
   rows: PriceRecord[]; data: CatalogProps["data"]; manager: ReturnType<typeof useMaterials>;
   selectedId?: string; open: (item: PriceRecord, trigger: HTMLElement) => void;
 }) {
@@ -281,7 +289,7 @@ function CabinetPickList({rows, data, manager, selectedId, open}: {
         }}>
           <td><Identity row={{p:item, warnings:[]}} manager={manager} manage={false} code
             selected={selectedId === item.id} open={open} preview={p=>preview(p.id)} /></td>
-          <td>{item.specification || "—"}
+          <td>{[role(item),item.specification].filter(Boolean).join(" · ") || "—"}
             {!item.meshUrl && <small>{modelStatus[item.modelStatus] || "暂无三维模型"}</small>}
           </td>
           {showPrice && <td><UnitPrice item={item}/></td>}

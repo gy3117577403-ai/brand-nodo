@@ -11,6 +11,7 @@ export type ConfigNode = {
 export type ConfigItem = {
   id: string; name: string; code: string; unit: string; specification: string;
   kind: string; priced: boolean; measure: string;
+  parts?: {id: string; name: string; code: string}[];
 };
 export type ConfigSpec = {
   width: number; height: number; depth: number; thickness: number;

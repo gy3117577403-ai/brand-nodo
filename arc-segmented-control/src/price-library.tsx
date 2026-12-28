@@ -5,6 +5,7 @@ import { useIsPresent, useReducedMotion } from "motion/react";
 import Button from "./arc/button/button";
 import Segments from "./arc/segmented-control/segmented-control";
 import { drawingReview, groupName, priceGroups } from "./price-material-groups";
+import { costLabel, kitEntry } from "./price-list-data";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { comparePriceRecords, ModelNavigation, PriceCatalog, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
@@ -82,7 +83,8 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
   const items = useMemo(() => !isModelKind(kind) ? loaded.items :
     loaded.items.filter(row => Boolean(row.supplySource) === supplies), [loaded.items, kind, supplies]);
   const catalog = { ...loaded, items };
-  const groups = useMemo(() => priceGroups(items), [items]);
+  // Links created before the supplies tab still point to the purchased article's original kind.
+  const groups = useMemo(() => priceGroups(loaded.items), [loaded.items]);
   const present = useIsPresent();
   const [item, setItem] = useState<PriceRecord>();
   const [opened, setOpened] = useState(false);
@@ -103,6 +105,10 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
   const reduced = useReducedMotion();
   const model = isModelKind(kind);
   const group = item && groups.get(item.id);
+  const kit = group?.paired && catalog.materialCatalog && !group.parts.some(p=>p.priceHidden)
+    ? kitEntry(group,catalog.materialCatalog,"",catalog.costLibrary) : undefined;
+  const configTarget = group?.paired && item?.standard?.rules.find(rule=>rule.tree && item.standard?.trees?.[rule.target])?.target;
+  const configTree = configTarget && item?.standard?.trees?.[configTarget];
   const review = item && drawingReview(group?.paired ? group.head : item);
   const index = item ? order.indexOf(group?.head.id ?? item.id) : -1;
 
@@ -153,7 +159,7 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
       return;
     }
     const visible = catalog.items.filter(p => (groups.get(p.id)?.head.id ?? p.id) === p.id);
-    open(undefined, record, (catalog.items.includes(record) ? visible : [record]).sort(comparePriceRecords).map(row => row.id));
+    open(undefined, record, (catalog.items.includes(record) ? visible : [groups.get(record.id)?.head??record]).sort(comparePriceRecords).map(row => row.id));
   }, [catalog.busy, catalog.error, catalog.items, loaded.items, groups, model, open, present, target]);
 
   const viewingId = opened && model ? item?.id : undefined;
@@ -214,7 +220,7 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
   const editorProps = { kind: item?.kind ?? kind, item, onDirty: setDirty, onBusy: setBusy, onConflict: catalog.refresh, onSaved: saved };
   function showRecord(id: string) {
     if (editing || busy) return;
-    const record = catalog.items.find(row => row.id === id);
+    const record = loaded.items.find(row => row.id === id);
     if (!record || record.id === item?.id) return;
     flight.current?.cancel();
     if (source.current) source.current.waiting = false;
@@ -244,14 +250,24 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
       }}>
       {model && item ? <>
         <div className="pc-record-nav">
-          {group?.paired && <Segments label="内门立柱分件" value={item.id} onValueChange={showRecord}
-            options={group.parts.map((part,i)=>({value:part.id,label:i===0?"铰链侧":"锁侧",title:part.code,disabled:editing||busy}))}/>}
+          {group?.paired && <Segments label={group.name+"分件"} value={item.id} onValueChange={showRecord}
+            options={group.parts.map((part,i)=>({value:part.id,label:group.labels[i],title:part.code,disabled:editing||busy}))}/>}
+          {configTree && <Button size="sm" variant="ghost" disabled={editing||busy} onClick={()=>{
+            requestEnd("close");
+            window.dispatchEvent(new CustomEvent("nodo:open-standard",{detail:{target:configTree,item:item.id}}));
+          }}>查看配置<ArrowUpRight size={14}/></Button>}
           <ModelNavigation index={index} length={order.length} disabled={editing||busy}
             step={delta=>showRecord(order[index+delta])}/>
         </div>
         <PriceModelDetail item={item} cover={cover} viewportRef={setStage} traveling={traveling}>
           {review && <p className="pc-review-note">{review}</p>}
-          {group?.paired && <p className="pc-pair-note">每套含两根立柱，当前为{item.id===group.head.id?"铰链侧":"锁侧"}档案。</p>}
+          {group?.paired && <div className="pc-pair-note">
+            <strong>1 套 · {group.labels.join("、")}各 1 根</strong>
+            {kit && <div className="pc-kit-rates">
+              <span>每套{costLabel(item.kind)}{kit.price!==null&&group.parts.some(p=>p.basis==="参考价")?"（参考）":""} <b>{amount(kit.price)}</b></span>
+              <span>每套面价 <b>{amount(kit.face)}</b></span>
+            </div>}
+          </div>}
           <PriceEditor key={session + ":" + item.id} {...editorProps}
             modelView={{ editing, onEdit: () => setEditing(true),
               recent: <>
@@ -278,9 +294,9 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
 type LibrarySection = PriceKind | "supplies" | "quotes" | "standards";
 
 // Keep the source record's kind for edits and refresh both sources after a mutation.
-function SupplyLibrary({ toolbarHost }: { toolbarHost: HTMLDivElement | null }) {
-  const purchased = usePriceCatalog("auxiliary");
-  const made = usePriceCatalog("accessory");
+function SupplyLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement | null; target?:PriceTarget }) {
+  const purchased = usePriceCatalog("auxiliary",undefined,!target);
+  const made = usePriceCatalog("accessory",undefined,!target);
   const items = useMemo(()=>[...purchased.items,...made.items], [purchased.items,made.items]);
   const loaded = {
     ...purchased, items, busy:purchased.busy || made.busy,
@@ -295,7 +311,7 @@ function SupplyLibrary({ toolbarHost }: { toolbarHost: HTMLDivElement | null }) 
     refresh:()=>{made.refresh();purchased.refresh();},
     reload:()=>{made.reload();purchased.reload();},
   };
-  return <LibraryContent kind="auxiliary" supplies loaded={loaded} toolbarHost={toolbarHost}/>;
+  return <LibraryContent kind="auxiliary" supplies loaded={loaded} toolbarHost={toolbarHost} target={target}/>;
 }
 
 function PriceLibrary({ kind, select, target, canViewFacePrices }: {
@@ -333,7 +349,7 @@ function PriceLibrary({ kind, select, target, canViewFacePrices }: {
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
       <TabsContent value="supplies" data-materials>
-        <SupplyLibrary toolbarHost={toolbarHost} />
+        <SupplyLibrary toolbarHost={toolbarHost} target={kind==="supplies"?target:undefined}/>
       </TabsContent>
       {priceKinds.map((type) => <TabsContent key={type} value={type} data-materials={isModelKind(type)||undefined}>
         <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />
@@ -358,7 +374,7 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
     const kind = tab === "standards" || tab === "supplies" || (tab === "quotes" && canViewFacePrices) ? tab :
       priceKinds.find((type) => type === tab) ?? "accessory";
     const id = route.get("priceItem");
-    const target = id && kind !== "standards" && kind !== "quotes" && kind !== "supplies" && isModelKind(kind)
+    const target = id && (kind==="supplies" || (kind !== "standards" && kind !== "quotes" && isModelKind(kind)))
       ? { id, version: route.get("modelVersion") } : undefined;
     if(!review){
       previous=kind;

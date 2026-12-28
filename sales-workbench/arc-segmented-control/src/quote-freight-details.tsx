@@ -5,6 +5,7 @@ import { Input } from "./arc/input/input";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { TimedLoad } from "./quote-cost-progress";
 import { money } from "./quote-material-cost";
+import { kitEntries } from "./quote-kits";
 import { calculateFreight, freightMode, inputCents, type FreightBasis, type FreightMode,
   type FreightSetting } from "./quote-cost-freight";
 import "./quote-freight-details.css";
@@ -34,7 +35,17 @@ function Group({ name, value, children }: { name: string; value: string; childre
 }
 
 function Weights({ basis }: { basis: FreightBasis }) {
-  const { plates, parts, pending, partKg } = basis;
+  const { plates, parts, partKg } = basis;
+  const entries = kitEntries(parts);
+  type Part = FreightBasis["parts"][number];
+  const missing = (row: Part) => row.status !== "exempt" && (row.status !== "include" ||
+    row.weight == null || !Number.isFinite(row.weight) || row.weight <= 0);
+  const pending = entries.filter(entry => entry.kit ? entry.members.some(missing) : missing(entry.first)).length;
+  const item = (row: Part) => <div className="freight-item" key={row.key}>
+    <span title={row.code}>{row.name}<small>{row.status === "include" && kg(row.unitKg, 6) + " × "}
+      {row.quantity > 0 && row.quantity + " " + row.unit + " · "}{row.issue || row.source}</small></span>
+    <span data-pending={missing(row) || undefined}>{row.status === "exempt" ? "免计" : kg(row.weight, 6)}</span>
+  </div>;
   return <>
     {!!plates.length && <Group name="柜体计价重量" value={kg(basis.plateKg)}>
       {plates.map(row => <div className="freight-item" key={row.key}>
@@ -46,11 +57,15 @@ function Weights({ basis }: { basis: FreightBasis }) {
     </Group>}
     {!!parts.length && <Group name={"附件计价重量" + (pending && partKg ? " · 待补 " + pending + " 项" : "")}
       value={pending && !partKg ? "待补 " + pending + " 项" : kg(partKg)}>
-      {parts.map(row => <div className="freight-item" key={row.key}>
-        <span>{row.name}<small>{row.status === "include" && kg(row.unitKg, 6) + " × "}
-          {row.quantity > 0 && row.quantity + " " + row.unit + " · "}{row.issue || row.source}</small></span>
-        <span data-pending={row.status === "pending" || undefined}>{row.status === "exempt" ? "免计" : kg(row.weight, 6)}</span>
-      </div>)}
+      {entries.map(entry => {
+        if (!entry.kit) return item(entry.first);
+        const counted = entry.members.filter(row => row.status === "include");
+        const value = entry.members.some(missing) ? "待补" : !counted.length ? "免计"
+          : kg(counted.reduce((sum, row) => sum + row.weight!, 0), 6);
+        return <Group key={entry.first.key} name={entry.kit.name + " × " + entry.quantity + " 套"} value={value}>
+          {entry.members.map(item)}
+        </Group>;
+      })}
     </Group>}
   </>;
 }

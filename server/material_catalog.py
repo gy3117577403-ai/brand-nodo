@@ -287,7 +287,10 @@ def plan(db, company, data, show_prices):
         row = db.execute("SELECT changes FROM material_batches WHERE company=? AND id=?", (company, batch)).fetchone()
         need(row, "找不到这一批变更。", 404)
         undo = {c["id"]: c for c in json.loads(row["changes"])}
-        ids = list(undo)
+        # The retired AE placeholder can occur in mixed, historical category batches.
+        # Keep the audit trail and restore only the remaining articles in that batch.
+        ids = [k for k, change in undo.items() if k in items or
+               (k, change.get("code")) != ("auxiliary-model-17", "JN-AE-LOCK-ROD")]
         log = directory.load_log(db, company, batch)
         if log:
             updated = directory.reverse(db, company, entries, items, log)
@@ -360,7 +363,8 @@ def plan(db, company, data, show_prices):
         patches = {c["id"]: dict(category=c["after"]["category"]) for c in changes}
     delta = directory.difference(entries, updated, items, patches) if updated is not entries else []
     need(changes or delta, "所选档案已经符合本次设置，无需更改。")
-    result = dict(action=title, changes=changes, skipped=len(ids)-len(changes), directory=delta)
+    requested = len(undo) if action == "restore" else len(ids)
+    result = dict(action=title, changes=changes, skipped=requested-len(changes), directory=delta)
     result["check"] = directory.digest([company, data.get("batch"), entries, result])
     return result
 

@@ -154,7 +154,8 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
       if(!controller.signal.aborted) {
         adopt(next,revision!==undefined);
         if(!book && start) {
-          const node=next.nodes.find(n=>n.itemId===start.item || n.rules.some(r=>r.itemId===start.item));
+          const item=next.items.find(i=>i.parts?.some(part=>part.id===start.item))?.id ?? start.item;
+          const node=next.nodes.find(n=>n.itemId===item || n.rules.some(r=>r.itemId===item));
           if(node) reveal(node.id);
         }
       }

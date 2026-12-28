@@ -15,6 +15,7 @@ import {AssemblyFacts} from "./assembly-facts";
 import {stripId,braceId,tubeId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
 import {braceFitError} from "./door-brace";
 import {assemblyTree,branchView} from "./assembly-list-tree";
+import {kitRows,equalUsage} from "./assembly-kits";
 import {blocks} from "./ae-issues";
 import {ChevronRight} from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
@@ -301,7 +302,36 @@ export function AssemblyList(p:Props){
     entries.push({id:guide.id,target:guide.id,guide,name:(m.direction===1?"上":"下")+"锁杆导向块",
       source:"联动",qty:"1 件",parts:[],related:true});
   }
-  const {ordered,parents,children}=assemblyTree(entries,sheet.fixingPlan);
+  const tree=assemblyTree(entries,sheet.fixingPlan);
+  const {parents}=tree;
+  // Add read-only disclosures to the outline only. Actions and positioning
+  // continue to resolve against the original physical parent.
+  const outline=new Map(parents),children=new Map(tree.children);
+  const kits=new Set<Entry>();
+  const ordered:typeof tree.ordered=[];
+  const equipment=sheet.fixingPlan?.innerDoor?.kits;
+  const member=(e:Entry)=>{
+    if(e.row)return e.row;
+    const kit=equipment?.find(k=>k.kind&&e.structure?.id==="structure/inner-panel/"+k.kind);
+    return kit?.code?{id:e.id,code:kit.code,perUnit:kit.perUnit,unit:kit.unit}:undefined;
+  };
+  function append(e:Entry,branches:boolean[]){
+    ordered.push({entry:e,branches});
+    const members=tree.children.get(e);
+    if(!members)return;
+    const groups=kitRows(members,member,()=>e.id,(a,b)=>a.row&&b.row?equalUsage(a.row,b.row):
+      !a.row&&!b.row&&a.qty===b.qty&&Number.isInteger(a.structure?.count)&&!!a.structure?.count);
+    groups.forEach(({row,pair},i)=>{
+      const path=[...branches,i<groups.length-1];
+      if(!pair){append(row,path);return;}
+      const head:Entry={id:"kit/"+pair.key,name:pair.kit.name,target:"",parts:[],
+        source:row.source,qty:member(row)!.perUnit+" 套",risk:pair.parts.find(v=>v.risk)?.risk};
+      ordered.push({entry:head,branches:path});
+      kits.add(head);outline.set(head,e);children.set(head,pair.parts);
+      pair.parts.forEach((part,n)=>{outline.set(part,head);append(part,[...path,!n]);});
+    });
+  }
+  for(const item of tree.ordered)if(!item.branches.length)append(item.entry,[]);
   const entry=entries.find(e=>e.target===active||e.id==="foam"&&(active==="foam-left"||active==="foam-right")||e.structure?.id===structureGroup(active)||e.parts.some(m=>m.id===active));
   const {openBranches,setOpenBranches,lastReveal,pickRequest,locateRequest}=p.branches;
   const hits=new Map<Entry,typeof fit.pending[number]>();
@@ -314,7 +344,7 @@ export function AssemblyList(p:Props){
       if(blocks(q)){conflicts.set(e,q);break;}
     }
   }
-  const {visible,path,hiddenIssues}=branchView(ordered,parents,openBranches,entry,conflicts);
+  const {visible,path,hiddenIssues}=branchView(ordered,outline,openBranches,entry,conflicts);
   const branchIds=Array.from(children.keys(),e=>e.id);
   const canExpand=branchIds.some(id=>!openBranches.has(id));
   const canFold=branchIds.some(id=>openBranches.has(id));
@@ -484,6 +514,18 @@ export function AssemblyList(p:Props){
       {showLock&&!diagram&&<div className="asm-no-lock"><span>本柜未装锁</span>
         {mayEdit&&<button type="button" onClick={()=>ask({type:"lock"})}>选择门锁</button>}</div>}
       {visible.map(({entry:e,branches})=>{
+        if(kits.has(e)){
+          const open=openBranches.has(e.id),hit=hiddenIssues.get(e);
+          return <div key={e.id} className="asm-row" data-child data-risk={!!e.risk||!!hit||undefined}>
+            <button className="asm-pick" type="button" aria-expanded={open} onClick={()=>toggleBranch(e.id)}
+              title={children.get(e)?.map(m=>member(m)?.code).join(" / ")}>
+              <span style={{paddingInlineStart:branches.length*14}}>
+                <ChevronRight size={13} style={{transform:open?"rotate(90deg)":undefined}}/>
+                <b>{e.name}</b>{hit?<small>干涉</small>:e.risk&&<small>待核对</small>}
+              </span><span>{e.source}</span><span>{e.qty}</span>
+            </button>
+          </div>;
+        }
         const selected=e===entry;
         const actions=[...viewActions(e),...editActions(e)];
         const material=e.row?.id??e.parts[0]?.material.id;

@@ -60,7 +60,7 @@
 .freight-group summary::-webkit-details-marker { display: none; }
 .freight-group summary:is(:hover, :focus-visible) { background: var(--subtle, var(--raised)); color: var(--green-ink); }
 .freight-group summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.freight-group[open] summary svg { transform: rotate(180deg); }
+.freight-group[open] > summary svg { transform: rotate(180deg); }
 .freight-group > div { padding: 0 12px 5px; background: var(--subtle); border-radius: 8px; margin-bottom: 8px; }
 .freight-item { padding-block: 9px; }
 .freight-item[aria-current] { color: var(--green-ink); font-weight: 600; }
