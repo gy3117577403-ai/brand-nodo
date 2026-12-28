@@ -96,7 +96,12 @@ def serve(port, browser):
         server.login_attempts = wb.accounts.LoginAttempts()
         server.auth_slots = threading.BoundedSemaphore(4)
         server.price_assets = server.price_viewer = server.price_covers = None
-        server.cad_exchange = server.cad_drawing_root = None
+        # Optional local material preview. Keep the production CAD job queue disconnected.
+        server.cad_exchange = None
+        cad = folder / "cad"
+        server.cad_drawing_root = cad if (cad / ".nodo-draw/engineering/ae-cabinet/src/flats.py").is_file() else None
+        if server.cad_drawing_root and (cad / "python/python.exe").is_file():
+            os.environ.setdefault("NODO_CAD_PYTHON", str((cad / "python/python.exe").resolve()))
         print(f"\nNODO  ·  本机开发环境\n{origin}/login\n账号文件  {note}")
         print("仅使用本机虚构数据。请保留本窗口，按 Ctrl+C 停止。", flush=True)
         if browser:

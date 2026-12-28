@@ -3,7 +3,7 @@ window.NodoStaffManagement = function(host,hooks) {
   "use strict";
   const {escape:e,icon,identity}=hooks;
   const sections={tree:"组织架构",units:"部门管理",jobs:"岗位管理",roles:"角色模板",identity:"身份核对",match:"岗位建议",
-    access:"权限管理",accounts:"员工账号",plans:"业务预排",log:"变更记录"};
+    access:"权限管理",accounts:"员工账号",workload:"人员负荷",log:"变更记录"};
   const values = map => Object.entries(map).map(([key,v])=>({...v,key}));
   const ref = (arr,key) => arr.find(x=>x.key===key);
   const list = arr => arr.filter(Boolean).join("、")||"—";
@@ -54,7 +54,7 @@ window.NodoStaffManagement = function(host,hooks) {
     submit:hooks.submit,edit:staffEditor,bulkReview,assignRoles,dialog:()=>currentDialog});
   const accounts=window.NodoStaffAccounts(host,{...tools,context,person,open,save,fail,header,history,edit:staffEditor,bulkReview,
     submit:hooks.submit,dialog:()=>currentDialog});
-  const planner=window.NodoStaffPlanner({...tools,context,navigate:hooks.navigate,deptList,person,open,save,fail,render,dirty:()=>{if(editor)editor.dirty=true;},focus:id=>{focusKey=id;},getFocus:()=>focusKey});
+  const workload=window.NodoStaffWorkload({...tools,context});
   function attach(payload,nodes,staff,key) {
     data=payload; units=nodes; people=staff;
     for (const u of units) { u.key=data.units[u.id].id;u.full=u.path.map(x=>x.name).join(" / ")||u.name; }
@@ -69,7 +69,7 @@ window.NodoStaffManagement = function(host,hooks) {
     for (const d of host.querySelectorAll("dialog[open]"))d.close();
     currentDialog=editor=data=units=people=jobs=roles=null;
     focusKey=query=viewFilter=orgFilter="";
-    saving=stale=false;planner.clear();review.clear();accounts.clear();
+    saving=stale=false;workload.clear();review.clear();accounts.clear();
   }
   function notify(message) {
     find(".mg-toast")?.remove();
@@ -147,7 +147,7 @@ window.NodoStaffManagement = function(host,hooks) {
     const rights=["access","match","roles"].includes(section);
     const home=rights?"access":"accounts";
     const back=section===home?"":`<button type="button" class="sd-icon" data-mg="goto" data-key="${home}" aria-label="返回${sections[home]}">${icon("left")}</button>`;
-    const links=(rights?["log"]:["tree","units","jobs","identity","plans","log"])
+    const links=(rights?["log"]:["tree","units","jobs","identity","log"])
       .filter(x=>x!==section).map(x=>link(sections[x],"goto",x)).join("");
     return `<header class="sd-heading mg-heading"><div>${back}<h1>${sections[section]}</h1></div>
       <div><button type="button" class="sd-button" popovertarget="mg-more">更多${icon("down")}</button>
@@ -537,7 +537,7 @@ window.NodoStaffManagement = function(host,hooks) {
     });
   }
   function content() {
-    if(section==="plans")return planner.content();
+    if(section==="workload")return workload.content();
     if(section==="tree")return treePane();
     if(section==="roles")return rolePane();
     if(section==="units")return unitPane();
@@ -560,7 +560,7 @@ window.NodoStaffManagement = function(host,hooks) {
   }
   function render() {
     const add={tree:primary("新增部门","unit"),units:primary("新增部门","unit"),
-      jobs:primary("新增岗位","job"),roles:primary("新增角色","role"),plans:primary("新建预排","plan")};
+      jobs:primary("新增岗位","job"),roles:primary("新增角色","role")};
     if(["access","match","identity"].includes(section))return review.render(section==="access"?"verify":section);
     if(section==="accounts")return accounts.render();
     const counts={tree:`${units.length} 个组织节点　·　${people.length} 人`,units:`${units.length} 个组织节点`,
@@ -569,11 +569,10 @@ window.NodoStaffManagement = function(host,hooks) {
     const filters=optionsBySection[section];
     const labels={tree:"搜索部门",units:"搜索部门或办理组",jobs:"搜索岗位",roles:"搜索角色、工作台或菜单",log:"搜索变更记录"};
     host.innerHTML=`<div class="sd-wrap">${header(add[section])}<section class="mg-layout sd-panel">
-      ${section==="plans"?planner.toolbar():`<div class="mg-toolbar"><strong>${counts[section]}</strong>
+      ${section==="workload"?workload.toolbar():`<div class="mg-toolbar"><strong>${counts[section]}</strong>
         <div>${filters?select("viewFilter",items(filters),viewFilter,"全部", 'aria-label="筛选记录"'):""}${search(labels[section],query)}</div></div>`}
       <div class="mg-body">${content()}</div></section></div>`;
     labelTables(host);
-    if(section==="plans")planner.ready();
   }
   function editFromList(id) {
     const p=person(id);
@@ -583,12 +582,12 @@ window.NodoStaffManagement = function(host,hooks) {
   host.addEventListener("input",ev=>{
     if(!data||!ev.target.closest(".mg-layout"))return;
     if(ev.target.name==="query"){query=ev.target.value;redraw();}
-    if(ev.target.name==="planSearch"){planner.search(ev.target.value);redraw();}
+    if(ev.target.name==="planSearch"){workload.search(ev.target.value);redraw();}
   });
   host.addEventListener("change",ev=>{
     if(!data||!ev.target.closest(".mg-layout"))return;
     if(ev.target.name==="viewFilter"){viewFilter=ev.target.value;redraw();}
-    if(ev.target.name==="planFilter"){planner.filter(ev.target.value);redraw();}
+    if(ev.target.name==="planFilter"){workload.filter(ev.target.value);redraw();}
   });
   function routeRights(cmd,key){
       const p=person(key);
@@ -630,7 +629,6 @@ window.NodoStaffManagement = function(host,hooks) {
     if(cmd==="unit"||cmd==="job")return catalogEditor(cmd,key);
     if(cmd==="role"||cmd==="copy")return roleEditor(key,cmd==="copy");
     if(cmd==="preview")return editFromList(key);
-    planner.handle(cmd,key,btn);
   });
   return {attach,reset,render,get section(){return section;},
     pauseEditor(){

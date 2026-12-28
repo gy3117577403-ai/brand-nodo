@@ -616,15 +616,15 @@ async function run() {
       assert.equal(await page.locator(".quote-terms").count(), 0);
       assert.equal(await button(page, "返回选型").count(), 0);
       await button(page, "撤销明细修改").click();
-      for (const name of ["整单成本", "报价明细"]) {
+      for (const name of ["成本明细", "报价明细"]) {
         await tab(name).click();
         const header = page.getByRole("tabpanel", { name, exact: true }).locator(".quote-detail-table thead");
         await header.getByText("规格型号", { exact: true }).waitFor();
         assert.equal(await header.locator("button, .table-column-filter-heading").count(), 0, name);
       }
-      assert.deepEqual(await details.getByRole("tab").allTextContents(), ["报价明细", "整单成本"]);
+      assert.deepEqual(await details.getByRole("tab").allTextContents(), ["报价明细", "成本明细"]);
       assert.equal(await page.getByRole("tablist", { name: "报价单明细" }).count(), 0);
-      await tab("整单成本").click();
+      await tab("成本明细").click();
       const costs = page.getByRole("region", { name: "整单成本表格" });
       const stale = page.getByText("报价数据已变更，请更新报价后再核对整单成本。", { exact: true });
       await costs.or(stale).waitFor();
@@ -644,7 +644,7 @@ async function run() {
       assert.equal(await page.locator("#quote-count").count(), 0);
       await button(page, "确认并提交审核").waitFor();
       await button(page, "返回修改").click();
-      await tab("整单成本").click();
+      await tab("成本明细").click();
       await costs.waitFor();
       await tab("报价明细").click();
       return response;
@@ -848,12 +848,12 @@ async function run() {
         assert.deepEqual((await read())[0].fields.salesAssembly, confirmed.salesAssembly);
         const pricingTable = page.locator(".quote-selection-detail-section .quote-detail-table:not(.quote-project-cost):visible");
         assert.deepEqual(await pricingTable.locator("thead th").allTextContents(),
-          ["序号", "产品名称", "产品系列", "规格型号", "数量", "自制件", "采购件", "运费", "成本单价", "成本总价", "报价", "报价总价", "折扣系数"]);
+          ["序号", "产品名称", "产品系列", "规格型号", "运费", "自制件", "采购件", "数量", "成本单价", "成本总价", "报价", "报价总价", "折扣系数"]);
         const cells = pricingTable.locator("tbody tr").first().locator("td");
         assert.equal(await pricingTable.locator("tbody tr").count(), 1);
         assert.equal(await cells.count(), 13);
-        assert.match(await cells.nth(7).innerText(), /0\.00$/);
-        assert.match(await cells.nth(4).innerText(), /^\d+(?:\.\d+)?$/);
+        assert.match(await cells.nth(4).innerText(), /0\.00$/);
+        assert.match(await cells.nth(7).innerText(), /^\d+(?:\.\d+)?$/);
         assert.equal(await cells.nth(1).innerText(), priced.selection.lines[0].name);
         assert.match(await cells.nth(2).innerText(), /AE/);
         assert.match(await cells.nth(3).innerText(), /1000\s*×\s*800\s*×\s*300/);

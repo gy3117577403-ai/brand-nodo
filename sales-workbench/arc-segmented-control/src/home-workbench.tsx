@@ -27,7 +27,6 @@ type WorkbenchTask = {
   docCode?: string;
   lineName?: string;
   productNames?: string[];
-  pendingProducts?: { lineKey: string; lineName: string; label: string; href: string }[];
   project?: string;
   amount?: number;
   relatedFields?: RelatedTodoFields;
@@ -382,8 +381,6 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     (shipment ? setShipmentConfig : setStandardConfig)(next);
   }
 
-  const [productTaskId, setProductTaskId] = useState<string>();
-  const productTask = tasks.find(task => task.id === productTaskId);
   const [progressId, setProgressId] = useState<string | null>(null);
   const progressTask = tasks.find(task => task.id === progressId);
   const [sort, setSort] = useState<SortState>({ key: "updatedAt", direction: "desc" });
@@ -628,12 +625,6 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
         if (businessQueue) {
           const status = shownStage(task);
           const tone = activeCategory === "won" ? "amber" : task.tone;
-          if (task.pendingProducts?.length) return <button type="button" className="home-pending-products"
-            aria-haspopup="dialog" aria-label={task.docCode + "，选择待处理产品，共 " + task.pendingProducts.length + " 项"}
-            onClick={() => setProductTaskId(task.id)}>
-            <span className="home-todo-status" data-tone={tone}>{status}</span>
-            <span>{task.pendingProducts.length} 项 ▾</span>
-          </button>;
           return <span className="home-todo-status" data-tone={tone}>{status}</span>;
         }
         if (technical) return <TaskFlow task={task} />;
@@ -944,14 +935,6 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
               setColumnSettingsOpen(false);
             }} />
         </DialogContent>}
-      </Dialog>
-      <Dialog open={Boolean(productTask?.pendingProducts)} onOpenChange={open => { if (!open) setProductTaskId(undefined); }}>
-        <DialogContent title={productTask?.docCode + " · 选择待处理产品"} closeLabel="关闭" className="arc-workbench-theme">
-          <div className="home-pending-options">
-            {productTask?.pendingProducts?.map((item, index) =>
-              <a key={item.lineKey} href={item.href}><span>{index + 1}. {item.lineName}</span><span>{item.label} →</span></a>)}
-          </div>
-        </DialogContent>
       </Dialog>
       <Dialog open={warningDialog.open} onOpenChange={open => setWarningDialog(previous => ({ ...previous, open }))}>
         <HomeWarningRules key={warningDialog.session} onClose={() => setWarningDialog(previous => ({ ...previous, open: false }))}

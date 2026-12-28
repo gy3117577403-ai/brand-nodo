@@ -41,8 +41,7 @@ async page=>{
   await page.setViewportSize({width:1440,height:910});
   await page.goto(o+"/start");
   if(run("people")){
-    await go("plans");
-    await btn("前往员工账号").click();
+    await go();
     await has("共 48 人");
     checks.push("无可选人员时可返回目录");
     const line=root.locator("tbody tr");
@@ -108,85 +107,23 @@ async page=>{
     await tab("变更记录");await has("新增角色");
   }
   async function fillSearch(text){await role("searchbox","搜索员工").fill(text);}
-  async function pick(name,who,countOne=false,photo=false){
-    const modal=root.locator(".mg-person-picker");
-    await btn("选择"+name,dialog).click();await modal.waitFor();
-    if(photo){
-      await choose("eligible","全部人员",modal);await shot("picker");
-      await choose("eligible","可选人员",modal);
-      await fill("lookup","EMP-01",modal);
-      check((await modal.locator("input[name=candidate]").count())===1,"按工号定位员工");
-      await fill("lookup","",modal);
-    }
-    if(countOne)check((await modal.locator("input[name=candidate]").count())===1,"排除本人审核");
-    for(const item of who)await modal.locator("label.mg-candidate").filter({hasText:item}).locator("input").check();
-    await btn("确认选择",modal).click();
-    await modal.waitFor({state:"hidden"});
-  }
   if(run("plans")){
-    await go("plans");await btn("新建预排").click();
-    await choose("flow","技术交接");await dialog.locator("select[name=ref]").selectOption({index:1});
-    await pick("技术分配",["沈砚秋"],false,true);
-    await pick("图纸设计",["沈砚秋"]);
-    await pick("技术审核",["林栖远"],true);
-    await save("保存预排");
-    await btn("开始模拟").click();await has("模拟通过");
-    await btn("模拟通过").click();await has("退回上一步");
-    await shot("simulation");
-    await btn("退回上一步").click();await fill("reason","请补充图版");await save("退回上一步");
-    await has("请补充图版");await btn("调整分工").click();
-    await pick("技术分配",["林栖远"]);await fill("reason","调整排班");await save("保存调整");
-    await btn("模拟待办").click();await has("技术分配");await has("林栖远");
-    await btn("人员负荷").click();await has("未结束预排");
-    await btn("预排列表").click();await btn("撤销预排").click();await fill("reason","本轮已核对");await save("撤销预排");
-    await has("已撤销",root.locator(".mg-info"));
+    await go("plans");
+    check(!await btn("新建预排").count(),"旧预排链接不再进入预排页面");
+    await go("workload");await has("未结束预排");
+    check(!await btn("预排列表").count(),"人员负荷仅供查看");
   }
-  if(run("links")){
-    await page.goto(o+"/project-workbench.html?scope=all&project=PO-2612-048");
-    await page.locator("#order-record [data-plan-flow]").click();
-    await dialog.waitFor();
-    check(await dialog.locator("select[name=ref]").inputValue()==="PO-2612-048","从订单带入来源");
-    await btn("取消",dialog).click();
-    await page.goto(o+"/project-workbench.html?role=sales&view=customers");
-    await page.locator("#customer-directory [data-plan-flow]").click();await dialog.waitFor();
-    check(await dialog.locator("select[name=flow]").inputValue()==="客户管理","客户预排");
-    await btn("取消",dialog).click();
-    await page.goto(o+"/project-workbench.html?role=sales&scope=all&queue=all");
-    await page.locator("#sales-workbench [data-plan-flow]").click();await dialog.waitFor();
-    check(await dialog.locator("select[name=flow]").inputValue()==="销售报价","报价预排");
-    await btn("取消",dialog).click();
-  }
-  if(run("entries")){
-    await page.setViewportSize({width:1280,height:800});
-    for(const [view,flow] of [["order-contracts","合同管理"],["order-finance","回款与开票"],
-                              ["order-complaints","客诉处理"],["order-delivery","生产与交付"]]){
-      await page.goto(o+"/project-workbench.html?view="+view);
-      const entry=page.locator((view==="order-delivery"?"#order-hub":"#order-business")+" [data-plan-flow]");
-      await entry.waitFor();
-      check(await entry.evaluate(b=>b.getBoundingClientRect().right<=window.innerWidth),flow+"入口可见");
-      await entry.click();await dialog.waitFor();
-      check(await dialog.locator("[name=flow]").inputValue()===flow,"带入"+flow);
-      await btn("取消",dialog).click();
+  if(run("links")||run("entries")){
+    for(const query of ["scope=all&project=PO-2612-048","role=sales&view=customers","role=sales&scope=all&queue=all",
+        "view=order-contracts","view=order-finance","view=order-complaints","view=order-delivery"]){
+      await page.goto(o+"/project-workbench.html?"+query);
+      check(!await page.locator("[data-plan-flow]").count(),"移除预排入口 "+query);
     }
     await go("roles");await btn("编辑角色").click();
     await shot("matrix");await btn("取消",dialog).click();
-    await go("plans");await btn("新建预排").click();
-    await choose("flow","客户管理");
-    await choose("team","office");await fill("label","外出走访");
-    await pick("客户负责人",["沈砚秋"]);
-    await save("保存预排");
-    await has("补齐人员后再模拟");check(!await btn("开始模拟").count(),"空节点不能启动");
-    await btn("调整分工").click();await pick("协作跟进",["沈砚秋","林栖远"]);await fill("reason","人员已确认");
-    await save("保存调整");await btn("开始模拟").click();await btn("模拟通过").click();
-    await btn("完成模拟").click();await has("已完成",root.locator(".mg-info"));
   }
   if(run("layout")){
-    await go("plans");await page.evaluate(()=>workbenchAppearance.select("dark"));
-    await page.setViewportSize({width:820,height:780});await btn("新建预排").click();
-    await choose("flow","订单全流程");await choose("team","office");
-    await pick("生产执行",["沈砚秋","林栖远"]);
-    check((await dialog.locator(".mg-person-token").count())===2,"生产多人");
-    await btn("取消",dialog).click();await btn("放弃修改",dialog).click();
+    await go("workload");await page.evaluate(()=>workbenchAppearance.select("dark"));
     await page.setViewportSize({width:540,height:760});
     await go("roles");await shot("role-narrow");
     check(await root.evaluate(el=>el.clientWidth+1>=el.scrollWidth),"角色窄窗口");
@@ -203,9 +140,7 @@ async page=>{
     await root.locator("[data-aa-filter=flag]").selectOption("approved");await btn("完成").click();
     check(await root.locator("[data-aa-filter=flag]").inputValue()==="approved","复核筛选");
     await page.goto(o+"/project-workbench.html?view=order-contracts&contract=HT-2612-048");
-    await page.locator("#business-record [data-plan-flow]").click();await dialog.waitFor();
-    check(await dialog.locator("[name=ref]").inputValue()==="PO-2612-048","合同唯一订单自动关联");
-    await btn("取消",dialog).click();
+    check(!await page.locator("#business-record [data-plan-flow]").count(),"合同详情不再显示预排");
   }
   if(run("stale")){
     await go("jobs");await btn("新增岗位").click();await fill("name","等候确认");

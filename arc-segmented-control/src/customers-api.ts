@@ -13,7 +13,7 @@ export const businessFields = {
 };
 export type BusinessKey = keyof typeof businessFields;
 export type Member = { id:string; name:string; account:string; number:string; department:string; team:string; sales:boolean; supervisor:boolean };
-export type DirectoryOptions = { admin:boolean; supervisor:boolean; planning:boolean; hiddenSources?: string[]; me:string; team:string; people:Member[] };
+export type DirectoryOptions = { admin:boolean; supervisor:boolean; hiddenSources?: string[]; me:string; team:string; people:Member[] };
 export const accountLabel = (p:Member) => [p.name, p.number ? "工号 "+p.number : "账号 "+p.account,
   p.department, p.team].filter(Boolean).join(" · ");
 export const memberLabel = (desk:DirectoryOptions | undefined, id?:string) =>

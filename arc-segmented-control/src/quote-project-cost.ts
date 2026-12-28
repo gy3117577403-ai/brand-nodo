@@ -52,12 +52,16 @@ function categoryIndex(item: QuoteCostLine) {
 }
 
 export type ProjectAudit = Pick<QuotePriceAudit, "standalone"> & {
+  factor?: number;
   costCents?: number | null;
   attachments: { id: string; name: string; specification?: string; costCents?: number | null;
     trial?: { unitPrice: number; formula: string; usage: number } }[];
 };
 // Per unit in yuan. Even a part awaiting a price belongs to the materials ledger.
 export type MaterialEstimate = {
+  weightKg?: number;
+  partialWeight?: boolean;
+  partCosts?: Record<string, number>;
   subtotal: number | null; complete: boolean; trial: boolean; partIds: string[]; partsOnly?: boolean;
   supplies?: { subtotal: number | null; complete: boolean; trial: boolean };
   labor?: { subtotal: number; trial: boolean; complete: boolean };
@@ -69,6 +73,23 @@ function sum(items: (number | undefined)[]) {
   if (!items.length || items.some(value => value === undefined)) return undefined;
   return items.reduce<number>((total, value) => total + value!, 0);
 }
+// Material rows already include the quantity within one set and any applicable loss.
+export function quoteWeight(lines: QuoteDetailLine[], materials?: Record<string, MaterialEstimate>) {
+  let kg = 0, known = false, partial = false;
+  for (const line of lines) {
+    const item = materials?.[line.id];
+    const count = Number(line.quantity);
+    if (item?.weightKg == null || !Number.isFinite(item.weightKg) || item.weightKg < 0 || !Number.isFinite(count) || !(count > 0)) {
+      partial = true;
+      continue;
+    }
+    known = true;
+    partial ||= !!item.partialWeight;
+    kg += item.weightKg * count;
+  }
+  return known ? (partial ? "已知 " : "") + Number(kg.toFixed(3)) + " kg" : "待核算";
+}
+
 export function margin(revenue?: number, cost?: number) {
   if (!revenue || revenue < 0 || cost === undefined) return "—";
   return ((revenue - cost) / revenue * 100).toFixed(2) + "%";

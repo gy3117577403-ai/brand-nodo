@@ -24,7 +24,7 @@ window.NodoStaffDirectory = function (host,navigate) {
   const admin=window.NodoStaffManagement(host,{escape,icon,identity,submit,apply,reload:load,navigate});
   function section(){
     const tab=new URLSearchParams(location.search).get("tab");
-    return ["access","match","identity","tree","units","jobs","roles","plans","log"].includes(tab)?tab:"accounts";
+    return ["access","match","identity","tree","units","jobs","roles","workload","log"].includes(tab)?tab:"accounts";
   }
   host.addEventListener("click",ev=>{
     if(ev.target.closest('[data-action="refresh"]'))load();

@@ -173,7 +173,7 @@ export function useMaterialPreview({ quote, line, fields, draft, cabinet, cabine
     ? "板件仍在展开，可先查看其他产品。" : "正在展开本柜板件…";
   const status = problem ? <div className="mat-status">
     <p role={error ? "alert" : "status"}>{problem}</p>
-    <div><Button variant="secondary" type="button" size="sm" onClick={onConfigure}>返回选型</Button>
+    <div><Button variant="secondary" type="button" size="sm" onClick={onConfigure}>返回调价</Button>
       {error && <Button type="button" size="sm" variant="secondary" onClick={() => retry(attempt + 1)}>
         <RotateCw size={14} aria-hidden />重试</Button>}</div>
   </div> : !result && <div className="mat-status" role="status">

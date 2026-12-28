@@ -4612,8 +4612,6 @@ class Handler(BaseHTTPRequestHandler):
                               if key else desk.directory())
                     if key == "options":
                         result["hiddenSources"] = customer_recycle.hidden_sources(desk)
-                        result["planning"] = staff_directory.available(self) and accounts.is_password_session(
-                            accounts.read_token(self.headers.get("Cookie")))
                 else:
                     need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "customers", "请求来源无效。", 403)
                     length = int(self.headers.get("Content-Length", 0))

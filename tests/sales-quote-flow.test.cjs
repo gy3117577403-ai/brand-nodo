@@ -3,7 +3,16 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { projectCost, margin, projectCategories, productCostSections, quoteCostRows } = require("../arc-segmented-control/src/quote-project-cost.ts");
+const { projectCost, quoteWeight, margin, projectCategories, productCostSections, quoteCostRows } = require("../arc-segmented-control/src/quote-project-cost.ts");
+
+test("自制件重量按行数量汇总，损耗只计一次，缺少记录时标明范围", () => {
+  const lines = [{ id: "a", quantity: 2 }, { id: "b", quantity: 3 }];
+  const a = { weightKg: 10.215 };
+  assert.equal(quoteWeight(lines), "待核算");
+  assert.equal(quoteWeight(lines, { a }), "已知 20.43 kg");
+  assert.equal(quoteWeight(lines, { a, b: { weightKg: 1.5, partialWeight: true } }), "已知 24.93 kg");
+  assert.equal(quoteWeight(lines, { a, b: { weightKg: 1.5 } }), "24.93 kg");
+});
 
 test("直签合同省略报价环节，报价和订单形成的合同保留前五步", () => {
   const { contractHistoryLabels } = setup();
