@@ -1325,6 +1325,12 @@ def question_event(c, task, action, data):
         need(note, "请填写疑问说明。")
         q = dict(id=str(uuid.uuid4()), task=task["id"], line=index, note=note, author=c.actor.id,
                  by=c.actor.name, at=c.now, status="sales", kind=kind, pause=pause, history=[])
+        if "sourcePost" in data:
+            q["sourcePost"] = messages.number(data, "sourcePost")
+            need(q["sourcePost"], "请选择订单群中的原消息。")
+        attachments = data.get("files", [])
+        need(isinstance(attachments, list), "请重新选择疑问附图。")
+        files.extend(attachments)
         for key in ("current", "expected"):
             if text := string(data.get(key), 200):
                 q[key] = text

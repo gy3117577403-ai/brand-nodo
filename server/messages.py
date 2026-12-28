@@ -21,6 +21,7 @@ BULLETIN = "company"
 ROLES = {"admin", "sales", "engineering"}
 PAGE = 48
 MAX_BYTES = 10 * 1024 * 1024
+SHARES = {"order": "订单", "quote": "报价", "product": "产品", "drawing": "原图"}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS message_rooms(
     company TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL,
@@ -47,6 +48,9 @@ CREATE INDEX IF NOT EXISTS msg_history ON message_posts(company,room,seq);
 CREATE TABLE IF NOT EXISTS message_order_context(
     post INTEGER PRIMARY KEY REFERENCES message_posts(seq),
     task TEXT NOT NULL, line INTEGER NOT NULL, question TEXT, event TEXT
+);
+CREATE TABLE IF NOT EXISTS message_shares(
+    post INTEGER PRIMARY KEY REFERENCES message_posts(seq), kind TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS message_files(
     company TEXT NOT NULL, id TEXT NOT NULL, post INTEGER NOT NULL REFERENCES message_posts(seq),
@@ -99,20 +103,22 @@ def identity_list(value, valid):
     return value
 
 
-def receive_files(items):
+def receive_files(items, *, images_only=False):
     need(isinstance(items, list) and len(items) <= 4, "一次最多发送 4 个文件。")
     total = 0
     result = []
     for item in items:
         exact(item, "name data")
-        name = string(item["name"], 150)
+        name = string(item.get("name"), 150)
         need(name and not any(ch in "/\\:" or ord(ch) < 32 or 0x202a <= ord(ch) <= 0x202e for ch in name),
              "文件名无效。")
         suffix = PurePath(name).suffix.lower()
+        if images_only:
+            need(suffix in (".jpg", ".jpeg", ".png"), "疑问附图仅支持 PNG 或 JPG 图片。")
         need(suffix in {*order_work.TYPES, ".docx", ".xlsx", ".dwg", ".dxf", ".step", ".stp", ".zip", ".txt"},
              "暂不支持此文件格式。")
         try:
-            raw = base64.b64decode(string(item["data"], 14_000_000), validate=True)
+            raw = base64.b64decode(string(item.get("data"), 14_000_000), validate=True)
         except (binascii.Error, ValueError):
             need(False, "文件读取失败，请重新选择。")
         total += len(raw)
@@ -157,6 +163,18 @@ def product(room, context):
          any(item["task"] == task and item["line"] == line for item in card["lines"]),
          "该产品不属于当前任务或已转派。", 403)
     return task, line
+
+
+def share_title(room, kind, target):
+    """A share is only a pointer to this room's live, recipient-specific business projection."""
+    card = room.get("card") or {}
+    need(isinstance(kind, str) and kind in SHARES and card, "请选择本会话关联的业务。", 403)
+    if kind in ("order", "quote"):
+        need(card["kind"] == kind, "业务与当前会话不符。", 403)
+    else:
+        item = next((line for line in card.get("lines", []) if (line["task"], line["line"]) == target), None)
+        need(item and (kind != "drawing" or item.get("fileId")), "本产品或交接原图已不可用。", 403)
+    return "[" + SHARES[kind] + "]"
 
 
 def scope(rooms, context=None):
@@ -262,8 +280,26 @@ class Inbox:
                     members=ids if not bulletin else [], owner=row["owner"], count=len(ids),
                     post=not bulletin or self.publish, card=card,
                     manage=kind in ("group", "project") and row["owner"] == self.me)
+        if official:
+            self.question_images(info)
         self.visible[rid] = info
         return info
+
+    def question_images(self, room):
+        # A todo can open a question outside the current chat page. Do not copy
+        # its bytes into order JSON or expose an attachment after a reassignment.
+        owners = {q[key]: q for q in room["card"]["questions"] for key in ("seq", "sourcePost") if q.get(key)}
+        if not owners:
+            return
+        sql, params = scope([room])
+        for row in self.db.execute("""SELECT f.post,f.id,f.name,f.size,f.mime FROM message_files f
+                JOIN message_posts p ON p.seq=f.post AND p.company=f.company
+                WHERE p.company=? AND p.room=? AND p.seq IN (SELECT value FROM json_each(?))
+                AND f.thumb IS NOT NULL""" + sql + " ORDER BY f.rowid",
+                (self.company, room["id"], encoded(list(owners)), *params)):
+            item = dict(row)
+            owner = owners[item.pop("post")]
+            owner.setdefault("files", []).append(dict(item, picture=1))
 
     def room(self, rid):
         need(type(rid) is str, "请选择会话。")
@@ -415,20 +451,33 @@ class Inbox:
         return {k:v for k,v in dict(row).items() if v is not None} if row else None
 
     def send(self, data, *, question=None, event=None):
-        exact(data, "room text mentions parent files nonce context")
+        exact(data, "room text mentions parent files nonce context share")
         room = self.room(data["room"])
         rid = room["id"]
         need(room["post"], "只有管理员和销售主管可以发布公司公告。", 403)
         text = string(data.get("text"), 4000)
-        need(text or data.get("files"), "请填写消息或添加文件。")
         parent = number(data, "parent")
         need(not parent or self.find(rid,parent), "引用消息不属于这个会话。")
         context = data.get("context")
         target = product(room, context) if context is not None else None
-        if parent and (prior := self.context(parent)):
+        prior = self.context(parent) if parent else None
+        if prior:
             inherited = prior["task"], prior["line"]
             need(not target or target == inherited, "请在原产品下回复。")
             target = inherited
+        if parent and event == "question":
+            need(not prior or not prior.get("question"), "请在原疑问中继续处理。")
+            # Order writes use BEGIN IMMEDIATE, so two clients cannot both promote a post.
+            duplicate = self.db.execute("""SELECT 1 FROM message_posts p
+                JOIN message_order_context x ON x.post=p.seq
+                WHERE p.company=? AND p.room=? AND p.parent=? AND x.event='question' LIMIT 1""",
+                (self.company, rid, parent)).fetchone()
+            need(not duplicate, "该消息已转为疑问，请查看原疑问。", 409)
+        share = data.get("share")
+        if share is not None:
+            label = share_title(room, share, target)
+            text = text or label
+        need(text or data.get("files"), "请填写消息或添加文件。")
         mentions = identity_list(data.get("mentions", []), room["members"])
         need(self.me not in mentions, "不能提醒自己。")
         need(room["kind"] != "notice" or not parent, "公司公告不支持引用回复。")
@@ -439,13 +488,15 @@ class Inbox:
         if old:
             need(old["checksum"] == checksum, "已处理过该请求，请核对消息。",409)
             return dict(seq=old["seq"])
-        files = receive_files(data.get("files", []))
+        files = receive_files(data.get("files", []), images_only=event == "question")
         seq = self.db.execute("""INSERT INTO message_posts(company,room,author,sent,body,mentions,parent,nonce,checksum)
              VALUES(?,?,?,?,?,?,?,?,?)""",
              (self.company,rid,self.me,now(),text,encoded(mentions),parent or None,nonce,checksum)).lastrowid
         if target:
             self.db.execute("INSERT INTO message_order_context(post,task,line,question,event) VALUES(?,?,?,?,?)",
                             (seq,*target,question,event))
+        if share is not None:
+            self.db.execute("INSERT INTO message_shares(post,kind) VALUES(?,?)", (seq,share))
         self.db.executemany("INSERT INTO message_files VALUES(?,?,?,?,?,?,?,?)",
                             [(self.company,key,seq,*rest) for key,*rest in files])
         self.notify.update(self.all if rid == BULLETIN else room["members"])
@@ -462,12 +513,16 @@ class Inbox:
     def post(self, row):
         parent = self.find(row["room"], row["parent"]) if row["parent"] else None
         context = self.context(row["seq"])
+        files = self.file_list(row["seq"])
+        if parent and context and context.get("event") == "question":
+            files = [f for f in self.file_list(parent["seq"]) if f["picture"]] + files
         return dict(seq=row["seq"], room=row["room"], author=row["author"], name=self.label(row["author"]),
-                    sent=row["sent"], text=row["body"], files=self.file_list(row["seq"]),
+                    sent=row["sent"], text=row["body"], files=files,
                     mentions=[dict(id=p,name=self.label(p)) for p in json.loads(row["mentions"])],
                     reply=dict(seq=parent["seq"], name=self.label(parent["author"]),
                                text=parent["body"][:120] or "[文件]") if parent else None,
-                    **({"context": context} if context else {}))
+                    **({"context": context} if context else {}),
+                    **({"share": row["share"]} if row["share"] else {}))
 
     def history(self, data):
         exact(data,"room before around after context")
@@ -477,7 +532,7 @@ class Inbox:
         need(sum(bool(i) for i in [before,around,after])<=1,"一次只能定位一条消息。")
         clause, params = scope([room],data.get("context"))
         query = " FROM message_posts p WHERE company=? AND room=?" + clause + " "
-        sql = "SELECT *" + query
+        sql = "SELECT p.*, (SELECT kind FROM message_shares WHERE post=p.seq) AS share" + query
         args = (self.company,rid,*params)
         if around:
             need(self.db.execute(sql+"AND seq=?", (*args,around)).fetchone(),"找不到该条消息。",404)
@@ -502,7 +557,8 @@ class Inbox:
         if not ids:
             return {"items":[],"more":False}
         sql, params = scope(rooms)
-        rows = list(self.db.execute("""SELECT p.* FROM message_posts p WHERE p.company=?
+        rows = list(self.db.execute("""SELECT p.*, (SELECT kind FROM message_shares WHERE post=p.seq) AS share
+            FROM message_posts p WHERE p.company=?
             AND p.room IN (SELECT value FROM json_each(?)) AND p.seq<?
             AND ((?=0 AND instr(lower(p.body),?)) OR EXISTS(
                 SELECT 1 FROM message_files f WHERE f.company=p.company AND f.post=p.seq AND instr(lower(f.name),?)))
@@ -542,6 +598,8 @@ def order_post(case, task, question, event, files=None):
     text.append(question["history"][-1]["note"])
     post = dict(room=rid, text=" · ".join(filter(None,text)), files=files or [], nonce=str(uuid.uuid4()),
                 context=dict(task=task["id"],line=line), mentions=mentions)
+    if event == "question" and question.get("sourcePost"):
+        post["parent"] = question["sourcePost"]
     result = box.send(post, question=question["id"], event=event)
     case.db.order_message_members = box.notify
     return dict(result, room=rid, recipients=list(box.notify))

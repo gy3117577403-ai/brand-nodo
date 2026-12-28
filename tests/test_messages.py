@@ -286,6 +286,83 @@ class Chat(unittest.TestCase):
                          ["question", None, "answerQuestion", "resolveQuestion"])
         self.assertEqual(self.case().data["tasks"][0]["state"], "awaitingSupervisor")
 
+    def test_order_message_to_question_reuses_photos_and_rejects_cross_room_or_duplicate(self):
+        self.approve()
+        self.dispatch_technical()
+        task = self.case().data["tasks"][0]["id"]
+        self.act(self.engineer, "take", ref=task)
+        original = self.case().source
+        buf = io.BytesIO()
+        Image.new("RGB",(30,20),"red").save(buf,"PNG")
+        photo = dict(name="门锁.png", data=base64.b64encode(buf.getvalue()).decode())
+        with self.db:
+            rid = self.box().orderRoom(dict(ref=self.number))["room"]
+            private = self.box().start(dict(kind="direct",members=[self.engineer.id]))["room"]
+            outside = self.write(private,files=[photo])
+            source = self.write(rid,text="请核对门锁",context=dict(task=task,line=0),files=[photo,textfile()])
+        values = dict(ref=task,line=0,kind="config",current="MS821",expected="MS830",
+                      note="图纸与选型不符",sourcePost=source)
+        for changes in (dict(sourcePost=outside),dict(sourcePost=0),dict(sourcePost=True),dict(line=1),
+                        dict(files=[textfile()]),dict(files=[dict(photo,data="AA==")]),dict(files=[photo]*5)):
+            self.restrict(self.act,self.engineer,"question",**{**values,**changes})
+        self.restrict(self.act,self.tech_lead,"question",**values)
+        self.restrict(self.act,self.seller,"question",**values)
+        self.assertFalse(self.case().data["tasks"][0].get("questions"))
+        self.assertEqual(len(self.box().history(dict(room=rid))["items"]),1)
+        request = self.payload(self.engineer,"question",files=[dict(photo,name="标注.png")],**values)
+        self.send(self.engineer,request)
+        self.send(self.engineer,request)
+        self.restrict(self.act,self.engineer,"question",**values)
+        box = self.box()
+        previous, post = box.history(dict(room=rid))["items"]
+        self.restrict(self.act,self.engineer,"question",**dict(values,sourcePost=post["seq"]))
+        q, = box.room(rid)["card"]["questions"]
+        self.assertEqual((q["sourcePost"],q["seq"],post["reply"]["seq"]),(source,post["seq"],source))
+        self.assertEqual(post["files"],q["files"])
+        self.assertEqual(post["files"][0],previous["files"][0])
+        self.assertEqual([f["name"] for f in q["files"]],["门锁.png","标注.png"])
+        self.assertNotIn(photo["data"],str(self.case().data))
+        for f in q["files"]:
+            self.assertEqual(box.download(f["id"],False)[1],buf.getvalue())
+            self.restrict(self.box(self.reviewer).download,f["id"],True)
+        self.assertTrue(q["canAnswer"])
+        self.assertEqual(self.case().source,original)
+        self.act(self.seller,"answerQuestion",ref=task,question=q["id"],note="核对后以图纸为准")
+        self.act(self.engineer,"resolveQuestion",ref=task,question=q["id"])
+        self.assertEqual(self.box().room(rid)["card"]["questions"][0]["status"],"resolved")
+        self.assertEqual(self.case().data["tasks"][0]["state"],"active")
+
+    def test_shares_use_only_live_topic_and_product_access(self):
+        task, _ = orders.OrderWorkTest.drawing_handoff(self)
+        with self.db:
+            rid = self.box().orderRoom(dict(ref=self.number))["room"]
+            quote = self.discussion("quote",self.reviewer)
+            self.write(quote,share="quote",text="")
+            self.restrict(self.write,quote,share="order")
+            self.restrict(self.write,self.group(),share="order")
+            context = dict(task=task,line=0)
+            self.write(rid,share="order",text="")
+            self.write(rid,share="product",text="",context=context)
+            self.write(rid,share="drawing",text="",context=context)
+            self.restrict(self.write,rid,share="quote")
+            self.restrict(self.write,rid,share="product")
+            self.restrict(self.write,rid,share="drawing",context=dict(task=task,line=1))
+            self.restrict(self.write,rid,share="product",context=dict(task=task,line=9))
+            self.restrict(self.write,rid,share={"kind":"order","href":"untrusted"})
+        self.assertEqual(self.box(self.reviewer).history(dict(room=quote))["items"][0]["share"],"quote")
+        visible = self.box(self.tech_lead)
+        self.assertEqual([p["share"] for p in visible.history(dict(room=rid))["items"]],
+                         ["order","product","drawing"])
+        matched, = visible.search(dict(room=rid,query="原图"))["items"]
+        self.assertEqual((matched["share"],matched["context"]),("drawing",context))
+        self.assertNotIn("href",matched)
+        self.assertNotIn("fileId",matched)
+        self.restrict(self.box(self.outside).history,dict(room=rid))
+        with self.db:
+            self.db.execute("DELETE FROM office_quote_reviewers WHERE account_id=?",(self.reviewer.id,))
+        actor = work.roster(self.db)[self.reviewer.id]
+        self.restrict(self.box(actor).history,dict(room=quote))
+
     def test_split_handoff_scopes_posts_previews_files_and_search_after_transfer(self):
         self.approve()
         self.dispatch_technical()

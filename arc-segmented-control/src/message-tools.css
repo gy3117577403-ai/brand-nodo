@@ -1,0 +1,47 @@
+/* Keep supporting actions on a single row and use the host's theme. */
+.mc-compose {container-type:inline-size}
+.mc-actions {position:relative}
+.mc-action-menu,.mc-post-actions,.mc-issue-pictures {display:flex;align-items:center;gap:2px}
+.mc-post-actions {align-self:flex-end;flex:none;flex-direction:column;gap:0}
+.mc-post .mc-post-actions .mc-reply {transition:opacity .12s ease,background .12s ease}
+.mc-post-actions button.mc-icon {height:24px;width:24px}
+.mc-post .mc-message {min-width:0}
+.mc-issue-pictures {gap:8px;color:var(--on);font-size:12px}
+.mc-issue-pictures .mc-icon {background:var(--wash);color:var(--on)}
+.mc-ui .mc-actions .mc-shortcuts {left:0;right:auto;display:grid;padding:6px;width:min(276px,100%);max-height:min(364px,46dvh)}
+.mc-shortcuts>div,.mc-shortcuts>button,.mc-phrases>button {display:flex;align-items:center;width:100%;gap:8px;padding:5px 10px;font-size:13px;line-height:1.5}
+.mc-ui .mc-shortcuts>button,.mc-ui .mc-phrases>button {padding:8px 10px;font-size:13px}
+.mc-ui .mc-shortcuts>small {display:block;margin:0;padding:6px 10px}
+.mc-shortcuts>button:hover,.mc-phrases>button:hover,.mc-phrases>button[aria-pressed=true] {background:var(--pick);color:var(--on)}
+.mc-shortcuts button span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-shortcuts kbd {margin-left:auto;line-height:1.6;font-weight:500;font-family:inherit;font-size:12px;color:var(--sub);padding:1px 6px;background:var(--wash);border:1px solid var(--line);border-radius:5px}
+.mc-ui .mc-pending .mc-edit-picture {position:relative;flex:none;display:block;overflow:hidden;width:44px;height:36px;border-radius:6px}
+.mc-pending .mc-edit-picture img {width:100%;height:100%;display:block;object-fit:cover}
+.mc-edit-picture svg {position:absolute;bottom:1px;right:1px;padding:2px;color:white;background:#142338bf;border-radius:4px}
+.mc-edit-picture:hover {outline:2px solid var(--ring)}
+.mc-ui .mc-shared {display:flex;align-items:center;gap:10px;padding:11px;border:1px solid var(--line);background:var(--surface);color:var(--ink);width:min(315px,100%);max-width:100%;text-align:left;border-radius:10px}
+.mc-shared .mc-text {min-width:0;display:grid;gap:3px}
+.mc-shared small {color:var(--sub)}
+.mc-shared svg {color:var(--on);width:19px;height:19px}
+.mc-shared svg:last-child {margin-left:auto}
+.mc-ui .mc-shared:hover {border-color:var(--ring)}
+.mc-ui .mc-clear-draft {font-size:12px;color:var(--sub);padding:5px}
+.mc-ui .mc-clear-draft:hover {color:var(--danger)}
+.mc-edit-body .mc-image {max-width:100%;height:auto;max-height:170px;object-fit:contain}
+.mc-edit-body .mc-image img {max-height:168px;object-fit:contain}
+.mc-edit-body .mc-reference>span {max-width:100%}
+.mc-embedded .mc-edit-actions {gap:4px}
+.mc-embedded .mc-edit-actions>small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+@container (max-width:475px) {
+  .mc-actions>small {display:none}
+  .mc-actions .mc-primary {margin-left:auto}
+}
+@container (max-width:340px) {
+  .mc-ui .mc-actions .mc-icon {min-width:0;width:28px}
+  .mc-actions {gap:1px}
+  .mc-actions .mc-primary {padding-inline:8px}
+  .mc-actions .mc-primary svg {display:none}
+}
+@media (prefers-reduced-motion:reduce) {
+  .mc-post .mc-post-actions .mc-reply {transition:none}
+}

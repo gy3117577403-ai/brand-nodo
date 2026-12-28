@@ -8,11 +8,13 @@ import { Composer, Thread, type ComposerProps, type ThreadProps } from "./messag
 import { Contact, Create, Details, Face, Filter, Icon, Modal, SearchResults, Source, type Pane } from "./message-panels";
 import { count, draft, encode, note, personMatches, request, useInbox, when,
   type Draft, type Room, type Start, type Topic, type OrderTarget, type Product, matchesLine } from "./message-service";
+import {useMessageDrafts, issueKey} from "./message-drafts";
+import {pending, productKey} from "./message-service";
 import "./message-center.css";
+import "./message-tools.css";
 
 type Props={me:string;open:boolean;show:(v:boolean)=>void;badge:(n:number)=>void};
 const initial:Draft={text:"",files:[],mentions:[],nonce:""};
-const pending=(d?:Draft)=>!!(d&&(d.text.trim()||d.files.length||d.reply));
 const matchCount=(n:number)=>n>99?"99+":String(n);
 
 function Welcome({create,available}:{create:(v:Start)=>void;available:boolean}){
@@ -36,7 +38,7 @@ export function MessageCenter({me,open,show,badge}:Props){
   const [announce,setAnnounce]=useState(false);
   const [issue,setIssue]=useState("");
   const [opening,setOpening]=useState("");
-  const [drafts,setDrafts]=useState<Record<string,Draft>>({});
+  const {drafts,setDrafts,failed,ready}=useMessageDrafts(me,mail,expired);
   const [sending,setSending]=useState<Record<string,boolean>>({});
   const [errors,setErrors]=useState<Record<string,string>>({});
   const [signals,setSignals]=useState<Record<string,number>>({});
@@ -55,7 +57,7 @@ export function MessageCenter({me,open,show,badge}:Props){
   const requestId=useRef(0);
   const host=entry?.host;
   const ticket=room?.card?.orderRoom?room.card:undefined;
-  const currentKey=context?JSON.stringify([selected,context.task,context.line]):selected;
+  const currentKey=productKey(selected,context);
   const current=drafts[currentKey]||initial;
   const q=search.trim();
   const notice=room?.kind==="notice";
@@ -72,6 +74,9 @@ export function MessageCenter({me,open,show,badge}:Props){
   const related=(topic:Topic)=>groups.get(topicKey(topic))||[];
   const memberNames=(r:Room)=>members.filter(p=>r.members.includes(p.id)).map(p=>p.name).join("、")||"仅自己";
   const contacts=members.filter(p=>!rooms.some(r=>r.kind==="direct"&&r.members.includes(p.id))&&personMatches(p,q));
+  const questionDraft=(p:Product,id=selected)=>drafts[issueKey(id,p)];
+  const unsent=(r:Room)=>pending(drafts[r.id])?drafts[r.id]:r.card?.orderRoom?
+    r.card.lines.flatMap(l=>[drafts[productKey(r.id,l)],questionDraft(l,r.id)]).find(pending):undefined;
   const list=rooms.filter(r=>q?
     r.title.toLowerCase().includes(q.toLowerCase())||r.card?.title.includes(q)||r.card?.number.toLowerCase().includes(q.toLowerCase()):
     tab==="全部"||tab==="未读"&&r.unread||tab==="群聊"&&(r.kind==="group"||r.kind==="project"))
@@ -130,12 +135,12 @@ export function MessageCenter({me,open,show,badge}:Props){
     return ()=>window.removeEventListener("nodo:order-chat",onOpen);
   },[join]);
   useEffect(()=>{
-    if(!joining&&!(entry&&!room&&!issue))return;
+    if(!joining&&!(entry&&!room&&!issue)&&!(!ready&&room))return;
     setElapsed(0);
     const start=performance.now();
     const id=window.setInterval(()=>setElapsed((performance.now()-start)/1000),200);
     return ()=>window.clearInterval(id);
-  },[joining,entry,!!room,issue]);
+  },[joining,entry,!!room,issue,ready]);
   useEffect(()=>{
     const hash=()=>{if(location.hash==="#messages")show(true)};
     const openCard=(ev:MouseEvent)=>{
@@ -176,16 +181,7 @@ export function MessageCenter({me,open,show,badge}:Props){
     }
     wasOpen.current=open;
   },[open]);
-  useEffect(()=>{
-    if(expired){setDrafts({});locate("");return}
-    if(!mail)return;
-    const allowed=new Set(mail.rooms.map(r=>r.id));
-    for(const r of mail.rooms)if(r.card?.orderRoom){
-      for(const line of r.card.lines)allowed.add(JSON.stringify([r.id,line.task,line.line]));
-    }
-    setDrafts(old=>Object.keys(old).some(id=>!allowed.has(id))?
-      Object.fromEntries(Object.entries(old).filter(([id])=>allowed.has(id))):old);
-  },[mail,expired,locate]);
+  useEffect(()=>{if(expired)locate("")},[expired,locate]);
   const previous=useRef("");
   useEffect(()=>{
     if(room)previous.current=room.id;
@@ -194,12 +190,6 @@ export function MessageCenter({me,open,show,badge}:Props){
       locate("");setIssue("该会话已不可用");
     }
   },[room,selected,locate]);
-  useEffect(()=>{
-    if(!Object.values(drafts).some(pending))return;
-    const guard=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true};
-    window.addEventListener("beforeunload",guard);
-    return ()=>window.removeEventListener("beforeunload",guard);
-  },[drafts]);
   function update(d:Draft){
     setDrafts(old=>({...old,[currentKey]:d}));setErrors(old=>({...old,[currentKey]:""}));
   }
@@ -223,9 +213,9 @@ export function MessageCenter({me,open,show,badge}:Props){
     setErrors(old=>({...old,[currentKey]:""}));
     setAnnounce(false);
     try{
-      const {text,reply,files,nonce,mentions}=current;
+      const {text,reply,files,nonce,mentions,share}=current;
       const linked=reply?.context||context;
-      const payload={room:id,text,parent:reply?.seq||0,nonce,
+      const payload={room:id,text,parent:reply?.seq||0,nonce,share,
         context:ticket&&linked?{task:linked.task,line:linked.line}:undefined,
         mentions:mentions.filter(p=>text.includes("@"+p.name)).map(p=>p.id),files:await Promise.all(files.map(encode))};
       await request(me,"send",payload);
@@ -245,15 +235,26 @@ export function MessageCenter({me,open,show,badge}:Props){
     reply:m=>{if(!sending[selected])update({...current,reply:m,nonce:crypto.randomUUID()})}
   };
   const composer:ComposerProps|undefined=room&&{
-    room,me,people,update,offline,busy:!!sending[selected],error:errors[currentKey]||"",value:current,
+    room,me,people,update,offline,busy:!!sending[selected],error:errors[currentKey]||(failed?"草稿无法保存到本机，请勿刷新":""),value:current,
     send:()=>notice?setAnnounce(true):void send()
   };
-  const conversation=room&&thread&&composer&&(ticket?
+  function saveQuestion(p:Product,value?:Draft,sent=false){
+    const key=issueKey(selected,p);
+    setDrafts(old=>{
+      if(value)return {...old,[key]:value};
+      const next={...old};
+      const origin=old[key]?.form?.origin;
+      if(sent&&origin&&old[origin.key]?.nonce===origin.nonce)delete next[origin.key];
+      delete next[key];
+      return next;
+    });
+  }
+  const conversation=room&&thread&&composer&&ready&&(ticket?
     context&&!ticket.lines.some(row=>matchesLine(row,context))?
       <p className="mc-quiet">该产品已不在当前任务中。<button type="button" className="mc-link" onClick={()=>selectProduct()}>查看全部</button></p>:
-      <OrderThread key={selected} {...{thread,composer,entry,context}} card={ticket} select={selectProduct} dismiss={close}/>:
+      <OrderThread key={selected} {...{thread,composer,entry,context,questionDraft,saveQuestion,currentKey}} card={ticket} select={selectProduct} dismiss={close}/>:
     <><Thread {...thread}/><Composer {...composer}/></>);
-  const waiting=<p className="mc-quiet" role="status">正在进入会话 · {elapsed.toFixed(1)} 秒</p>;
+  const waiting=<p className="mc-quiet" role="status">{!ready&&room?"正在恢复草稿":"正在进入会话"} · {elapsed.toFixed(1)} 秒</p>;
   if(host)return createPortal(<div className="mc-ui mc-embedded" aria-label="订单群聊" onKeyDown={e=>{
     if(e.key==="Enter"&&e.target instanceof HTMLInputElement&&e.target.type==="text")e.preventDefault();
   }}>
@@ -274,9 +275,10 @@ export function MessageCenter({me,open,show,badge}:Props){
         const el=triggered.current?.isConnected?triggered.current:document.querySelector<HTMLElement>('[data-message-toggle]');
         el?.focus({preventScroll:true});triggered.current=null;
       }}
+      onInteractOutside={e=>{if(document.querySelector(".mc-capture"))e.preventDefault()}}
       onEscapeKeyDown={e=>{
         if(e.defaultPrevented)return;
-        if(document.querySelector(".mc-suggest")){e.preventDefault();return}
+        if(document.querySelector(".mc-suggest,.mc-capture")){e.preventDefault();return}
         if(pane){e.preventDefault();setPane(undefined)}
         else if(search){e.preventDefault();setSearch("")}
         else if(room&&window.innerWidth<=720){e.preventDefault();locate("")}
@@ -300,8 +302,8 @@ export function MessageCenter({me,open,show,badge}:Props){
               <span><strong title={r.title}>{r.title}</strong>{r.pinned&&<Pin/>}{r.muted&&<BellOff/>}
                 {r.last>0&&<time>{when(r.updated)}</time>}</span>
               {r.card&&related(r.card).length>1&&<small className="mc-recipients" title={memberNames(r)}>{memberNames(r)}</small>}
-              <span><small>{r.id!==selected&&pending(drafts[r.id])?<em>草稿 · </em>:r.important>0?<em>有人提醒你 · </em>:null}
-                {r.id!==selected&&pending(drafts[r.id])?(drafts[r.id].text||"附件或回复"):r.summary||r.card?.title||
+              <span><small>{r.id!==selected&&unsent(r)?<em>草稿 · </em>:r.important>0?<em>有人提醒你 · </em>:null}
+                {r.id!==selected&&unsent(r)?(unsent(r)?.text||"待发送内容"):r.summary||r.card?.title||
                   (r.kind==="notice"?"暂无公告":"暂无消息")}</small>
                 {r.unread>0&&<b data-muted={!count(r)}>{matchCount(r.unread)}</b>}</span>
             </span>
@@ -333,7 +335,7 @@ export function MessageCenter({me,open,show,badge}:Props){
         {room&&mail?<div className="mc-split" key={room.id}>
           <div className="mc-body-pane">
             {room.card&&<Source card={room.card}/>}
-            {conversation}
+            {conversation||waiting}
           </div>
           {pane&&<Details key={pane} me={me} mail={mail} pane={pane} room={room} locate={locate}
             start={setCreate} show={setPane} close={()=>setPane(undefined)} toggle={toggle} leave={()=>locate("")}/>}

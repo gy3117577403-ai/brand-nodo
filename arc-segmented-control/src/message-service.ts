@@ -11,7 +11,7 @@ export type ProductLine = Product & {name:string;specification:string;fileId?:st
 export type Question = Product & {
   id:string; note:string; by:string; at:string; status:"sales"|"review"|"resolved"; kind:"config"|"drawing"|"info";
   current?:string; expected?:string; pause:boolean; answer?:string; canAnswer:boolean; canReview:boolean;
-  region?:Region; seq?:number;
+  region?:Region; seq?:number; sourcePost?:number; files?:Upload[];
   history?:{event:"question"|"answerQuestion"|"resolveQuestion"|"reopenQuestion";by:string;at:string;note:string}[];
 };
 type BusinessCard = Topic & { number:string; label:string; title:string; status:string; eligible:string[]; href:string; autoOrder?:boolean };
@@ -24,16 +24,24 @@ export type Room = {
   pinned:boolean; muted:boolean; unread:number; important:number; cursor:number; summary:string; last:number; updated:number;
 };
 export type Upload = { id:string; name:string; size:number; picture:number; mime:string };
+export type Share = "order"|"quote"|"product"|"drawing";
 export type Post = {
+  share?: Share;
   seq:number; author:string; name:string; room:string; sent:number; text:string; files:Upload[];
   context?: Product & {question?:string;event?:string};
   mentions:{id:string;name:string}[]; reply:{seq:number; name:string; text:string}|null;
 };
-export type Draft = { text:string; reply?:Post; files:File[]; nonce:string; mentions:Person[] };
+export type QuestionForm = {
+  kind:Question["kind"]; current:string; expected:string; pause:boolean; region?:Region; source?:Post;
+  origin?:{key:string; nonce:string};
+};
+export type Draft = { share?:Share; form?:QuestionForm; text:string; reply?:Post; files:File[]; nonce:string; mentions:Person[] };
 export type Mail = { people:Person[]; rooms:Room[]; publish:boolean; since:string };
 export type HistoryPage = { items:Post[]; older:boolean; newer:boolean };
 export type Locate = (id:string,seq?:number)=>void;
 export type Start = "direct"|"group"|"project"|Topic|{edit:Room};
+export const pending=(d?:Draft)=>!!(d&&(d.text.trim()||d.files.length||d.reply||d.share||d.form));
+export const productKey=(id:string,product?:Product)=>product?JSON.stringify([id,product.task,product.line]):id;
 export const preview = (m:Post)=> m.text || m.files.map(f=>f.name).join("、");
 export const count = (r:Room)=>r.muted?r.important:r.unread;
 export const shortSize = (n:number)=> n<1048576?Math.max(1, Math.ceil(n/1024))+" KB":(n/1048576).toFixed(1)+" MB";
