@@ -973,6 +973,7 @@ async function run() {
             await factor.fill(discount);
             await factor.press("Enter");
             await freight.fill(delivery);
+            assert.equal(await page.locator("#quote-project-freight-description").count(), 0);
             await freight.press("Enter");
             assert(await generate.isDisabled());
             assert.equal(await page.locator(".quote-check-total, .quote-pricing-details").count(), 0);

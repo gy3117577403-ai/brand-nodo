@@ -864,23 +864,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const pendingFreight = migrateFreight || freightDraft !== freightCents;
   const products = calculationLines.filter(item => item.fields.kind !== "accessory");
   const freightItems = products.length ? products : calculationLines;
-  const unitCount = freightItems.reduce((sum, item) => {
-    const quantity = Number(item.fields.quantity || item.quantity);
-    return Number.isSafeInteger(quantity) && quantity > 0 ? sum + quantity : NaN;
-  }, 0);
   const previewShares = (pendingFreight || partial) && freightDraft !== undefined
     ? previewFreight(freightDraft, freightItems) : undefined;
   const displayedShares = pendingFreight || partial ? previewShares ?? {} : savedProductFreight;
   const productFreight = displayedShares[line.key] ?? 0;
-  const freightUnit = products.length ? "台" : "件";
-  const freightHint = freightDraft === undefined ? "请填写非负金额，最多两位小数。"
-    : pricingReadOnly && (approved || settings?.projectFreightCents === undefined) ? "已按当前版本记录计入报价。"
-    : !unitCount ? "填写产品数量后自动平摊。"
-    : !freightDraft ? undefined
-    : "共 " + unitCount + " " + freightUnit + "，每" + freightUnit + (freightDraft % unitCount ? "约 " : " ")
-      + formatAmount(freightDraft / unitCount / 100)
-      + (products.length && products.length !== calculationLines.length ? "，附件不参与分摊" : "")
-      + (pendingFreight && !previewShares ? "，核算后生效" : "，本产品分摊 " + formatAmount(productFreight / 100));
+  const freightHint = freightDraft === undefined ? "请填写非负金额，最多两位小数。" : undefined;
   const pendingDiscounts = seriesDiscounts.filter(group => group.changed);
   const rates = new Map(calculationLines.map((item, index) => {
     const key = item.key;
