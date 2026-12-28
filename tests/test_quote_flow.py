@@ -561,6 +561,31 @@ class QuoteFlowTest(unittest.TestCase):
             self.assertEqual(order["due"], "2027-01-01")
             self.assertEqual(flow.from_sales_order(self.db, *self.scope, "PO-BEFORE-CONTRACT"), contract_id)
 
+    def test_order_contract_upload_keeps_original_and_scope(self):
+        ids = ["PO-GROUP-A", "PO-GROUP-B"]
+        with self.db:
+            for index, version in enumerate((self.v1, self.v2)):
+                flow.add_followup(self.db, *self.scope, version["id"],
+                                  self.note(outcome="won", lineId=None, actualDispatch=self.dispatch))
+                flow.convert_to_sales_order(self.db, *self.scope, version["id"], {
+                    "id": ids[index], "confirmedOn": flow.current_time(), "due": f"2027-01-0{index + 1}",
+                    "quantities": {version["firstLine"]["lineId"]: index + 1},
+                })
+            file = {"name": "客户合同.pdf", "content": base64.b64encode(b"%PDF-1.4\nsample\n%%EOF").decode()}
+            pdf = wb.contracts.contract_pdf_upload(file)
+            self.assert_problem(422, wb.contracts.contract_pdf_upload, dict(file, content="JVBERi0="))
+            def upload(original):
+                return flow.from_sales_order(self.db, *self.scope, ids[0], ids, customer_pdf=original)
+            contract_id = upload(pdf)
+            self.assertEqual(upload(pdf), contract_id)
+            self.assert_problem(409, upload, (pdf[0], pdf[1], b"changed"))
+            record, = wb.contracts.list_documents(self.db, *self.scope)
+            self.assertEqual(record["template"], "customer")
+            self.assertEqual(record["customerTemplate"]["name"], pdf[0])
+            self.assertEqual([group["id"] for group in record["orderGroups"]], ids)
+            self.assertEqual(wb.contracts.download_customer_template(self.db, wb.COMPANY, contract_id, wb.OWNER), pdf)
+            self.assert_problem(404, wb.contracts.download_customer_template, self.db, wb.COMPANY, contract_id, "other")
+
     def test_grouped_contract_checks_every_order_before_linking_and_exports_both(self):
         ids = ["PO-GROUP-A", "PO-GROUP-B"]
         customer = self.v1["customer"]

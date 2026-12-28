@@ -2133,11 +2133,16 @@
             </div>
             <p class="ow-wide" id="order-contract-context" role="status"></p>
             <div class="ow-wide" id="order-contract-choices"></div>
+            <label class="ow-field ow-wide" id="order-contract-upload" hidden>
+              <span>客户合同 PDF（最多 10 MB）</span>
+              <input type="file" accept=".pdf,application/pdf" id="order-contract-pdf">
+            </label>
           </section>
           <p class="ow-error" id="order-contract-feedback" role="alert" hidden></p>
           <footer>
             <span id="order-contract-total" role="status"></span>
             <button type="button" class="ow-btn" id="order-contract-cancel">取消</button>
+            <button type="button" class="ow-btn" id="order-contract-source">上传合同</button>
             <button type="submit" class="ow-btn ow-primary" id="order-contract-submit">生成合同草稿</button>
           </footer>
         </form>
@@ -5972,6 +5977,20 @@
     const orderContractSubmit = byId("order-contract-submit");
     const orderContractNotice = byId("order-contract-feedback");
     let contractOrderSelection;
+    const contractSource = byId("order-contract-source");
+    const contractUpload = byId("order-contract-upload");
+    const contractPdf = byId("order-contract-pdf");
+    function setOrderContractSource(upload) {
+      contractUpload.hidden = !upload;
+      contractPdf.disabled = !upload;
+      contractPdf.required = upload;
+      contractPdf.value = "";
+      contractSource.textContent = upload ? "改用公司模板" : "上传合同";
+      orderContractSubmit.textContent = upload ? "确认上传" : "生成合同草稿";
+      orderContractNotice.hidden = true;
+      if (upload) contractPdf.focus();
+    }
+    contractSource.onclick = () => setOrderContractSource(contractUpload.hidden);
 
     function updateOrderContractTotal() {
       const inputs = [...orderContractChoices.querySelectorAll("input:checked")];
@@ -6014,7 +6033,9 @@
       byId("order-contract-total").textContent = "已选 0 张";
       orderContractNotice.hidden = true;
       orderContractChoices.replaceChildren();
-      orderContractSubmit.textContent = record ? "保存关联订单" : "生成合同草稿";
+      setOrderContractSource(false);
+      contractSource.hidden = Boolean(record);
+      if (record) orderContractSubmit.textContent = "保存关联订单";
       orderContractSubmit.disabled = true;
       orderContractDialog.showModal();
       if (!merge) return loadOrderContractChoices(selection, record ? { contractId: record.id } : { orderId: order.id });
@@ -6042,6 +6063,7 @@
     mergeParty.addEventListener("change", () => {
       const selection = contractOrderSelection;
       selection.orderId = mergeParty.value;
+      contractPdf.value = "";
       delete selection.orders;
       orderContractChoices.replaceChildren();
       orderContractSubmit.disabled = true;
@@ -6119,11 +6141,15 @@
       orderContractSubmit.disabled = true;
       orderContractNotice.hidden = true;
       orderContractForm.setAttribute("aria-busy", "true");
-      const controls = [orderContractCancel, orderContractClose, ...orderContractChoices.querySelectorAll("input:enabled, select"),
+      const controls = [orderContractCancel, orderContractClose, contractSource,
+        ...(!contractUpload.hidden ? [contractPdf] : []), ...orderContractChoices.querySelectorAll("input:enabled, select"),
         ...(merge ? [mergeParty, mergeProject] : [])];
       controls.forEach(control => control.disabled = true);
       try {
+        const customerPdf = contractUpload.hidden ? undefined
+          : await window.WorkbenchArcScope.readContractPdf(contractPdf.files[0]);
         const contract = await postContractAction("from-order", {
+          customerPdf,
           orderId: merge ? orderIds[0] : orderId, orderIds, contractId, revision,
           ...(merge ? { project: mergeProject.value } : {})
         });

@@ -99,6 +99,12 @@ def customer_template_upload(upload):
     return name, mime, content
 
 
+def contract_pdf_upload(upload):
+    result = customer_template_upload(upload)
+    need(result[1] == "application/pdf" and b"%%EOF" in result[2][-1024:], "请上传完整的合同 PDF。")
+    return result
+
+
 def download_customer_template(db, company, contract_id, owner=None, *, team=None):
     sql = """SELECT f.name,f.mime,f.content FROM contract_template_files f
              JOIN contract_documents d ON d.company=f.company AND d.id=f.contract_id
@@ -358,7 +364,8 @@ def signing_parties(db, company, owner):
     return sorted(groups.values(), key=lambda group: group["customer"])
 
 
-def save_order_contract(db, company, owner, order_id, order_ids, contract_id=None, revision=None, project=None):
+def save_order_contract(db, company, owner, order_id, order_ids, contract_id=None, revision=None, project=None, *, customer_pdf=None):
+    need(not (contract_id and customer_pdf), "调整关联订单时不能替换合同原件。", 409)
     need(isinstance(order_ids, list) and order_ids
          and all(isinstance(key, str) and key for key in order_ids), "请至少选择一张订单。")
     need(len(set(order_ids)) == len(order_ids), "请选择不同的订单。")
@@ -384,6 +391,11 @@ def save_order_contract(db, company, owner, order_id, order_ids, contract_id=Non
             prior = db.execute("SELECT snapshot FROM contract_documents WHERE company=? AND id=? AND owner=?",
                                (company, prior_id, owner)).fetchone()
             prior_document = json.loads(prior["snapshot"]) if prior else {}
+            if customer_pdf:
+                original = db.execute("SELECT name,content FROM contract_template_files WHERE company=? AND contract_id=?",
+                                      (company, prior_id)).fetchone()
+                need(original and tuple(original) == (customer_pdf[0], customer_pdf[2]),
+                     "订单已有关联合同，请查看已有合同，不能覆盖原件。", 409)
             prior_groups = prior_document.get("orderGroups", [])
             if len(order_ids) == 1:
                 if approval_state(prior_document) == "approved":
@@ -419,8 +431,13 @@ def save_order_contract(db, company, owner, order_id, order_ids, contract_id=Non
                         ownerName=json.loads(primary_row["header"]).get("owner") or owner,
                         generatedOn=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                         review={"state": "draft", "revision": 0}, reviewIssues=[])
+        if customer_pdf:
+            document.update(template="customer", customerTemplate={"name": customer_pdf[0], "size": len(customer_pdf[2])})
         db.execute("INSERT INTO contract_documents(company,id,owner,source_sha256,snapshot) VALUES(?,?,?,?,?)",
                    (company, contract_id, owner, hashlib.sha256(encoded(groups).encode()).hexdigest(), encoded(document)))
+        if customer_pdf:
+            db.execute("INSERT INTO contract_template_files(company,contract_id,name,mime,content) VALUES(?,?,?,?,?)",
+                       (company, contract_id, *customer_pdf))
     db.executemany("INSERT INTO contract_order_links(company,order_id,contract_id) VALUES(?,?,?)",
                    ((company, group["id"], contract_id) for group in groups))
     return contract_id

@@ -373,7 +373,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
     </Dialog>}
     {detail && <Dialog open={contractOpen} onOpenChange={open => { if (!pending.current) setContractOpen(open); }}>
       <DialogContent className="arc-workbench-theme sel-dialog" title={contractTemplate === "customer" ? "上传合同" : "生成合同"}
-        closeLabel="关闭生成合同" description={detail.code + " · " + detail.version}>
+        closeLabel={contractTemplate === "customer" ? "关闭上传合同" : "关闭生成合同"} description={detail.code + " · " + detail.version}>
         <form className="quote-flow-form" onSubmit={generateContract}>
           <Select label="合同模板" value={contractTemplate} disabled={busy}
             options={[{ value: "company", label: "公司模板" }, { value: "customer", label: "客户模板" }]}

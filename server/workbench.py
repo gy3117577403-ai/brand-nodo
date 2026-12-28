@@ -550,8 +550,7 @@ def finish_direct_selection(db, qid, data):
     upload = None
     if "customerPdf" in data:
         need(flow["kind"] == "contract", "仅合同选型可以上传客户合同。")
-        upload = contracts.customer_template_upload(data["customerPdf"])
-        need(upload[1] == "application/pdf" and b"%%EOF" in upload[2][-1024:], "请上传完整的合同 PDF。")
+        upload = contracts.contract_pdf_upload(data["customerPdf"])
     payload = dict(customer=doc["customer"], customerId=doc["customerId"], lines=lines)
     if flow["kind"] == "contract":
         contract, created = contracts.create_direct(db, COMPANY, db.owner, actor.name, dict(payload, amountCents=total),
@@ -4799,13 +4798,14 @@ class Handler(BaseHTTPRequestHandler):
         if path in {contracts.FROM_ORDER, contracts.DISPATCH}:
             need(self.command == "POST" and self.principal and self.role in {"sales", "admin"},
                  "当前账号无权办理合同。", 403)
-            data = self.workspace_post(origin)
+            data = self.workspace_post(origin, limit=contracts.MAX_TEMPLATE_REQUEST if path == contracts.FROM_ORDER else 16_384)
             with closing(self.connect_workspace()) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 if path == contracts.FROM_ORDER:
                     contract_id = quote_flow.from_sales_order(
                         db, COMPANY, self.owner, data.get("orderId"), data.get("orderIds"),
                         contract_id=data.get("contractId"), revision=data.get("revision"), project=data.get("project"),
+                        customer_pdf=contracts.contract_pdf_upload(data["customerPdf"]) if "customerPdf" in data else None,
                     )
                     accounts.audit(db, self.owner, "调整合同关联订单" if data.get("contractId") else "从销售订单办理合同", contract_id)
                     result = {"id": contract_id}
