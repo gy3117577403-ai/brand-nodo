@@ -1,5 +1,6 @@
 """Company-scoped customer master used by both the sales directory and intake."""
 
+import hashlib
 import json
 import re
 import unicodedata
@@ -69,6 +70,22 @@ def normalized(text):
 
 def compact_name(text):
     return normalized(text).replace(" ", "")
+
+
+# Match the two existing sales identities by stable id without publishing directory ids.
+# The local administrator mirror is a sales account, not a global administrator.
+UNASSIGNED_QUOTE_ACCOUNT = "4386851579dbae7d1da4d8feaa44a6772e29be39ebb004d154986896748eb245"
+LOCAL_ADMIN_MIRROR = "28e2ada22a95013b355149fd58f383db77ca34062f43b2919cafa66a9fda87bb"
+
+
+def may_quote_unassigned(actor):
+    if not actor or actor.temporary or actor.role not in ("admin", "sales"):
+        return False
+    if actor.role == "admin" or actor.can_review_quotes:
+        return True
+    identity = hashlib.sha256(actor.id.encode()).hexdigest()
+    return identity == UNASSIGNED_QUOTE_ACCOUNT or (
+        actor.username == "dev-sales" and identity == LOCAL_ADMIN_MIRROR)
 
 
 def require_available(data, *, assigning=False):

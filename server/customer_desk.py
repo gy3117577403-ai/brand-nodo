@@ -16,6 +16,7 @@ class Desk:
         self.admin = role == "admin"
         self.team = actor.team if actor else ""
         self.supervisor = bool(actor and role == "sales" and actor.can_review_quotes)
+        self.pending_quotes = customers.may_quote_unassigned(actor) and actor.id == owner
         self.people = {}
         if actor:
             import staff_business
@@ -111,6 +112,8 @@ class Desk:
             c["canGrantQuote"] = not c.get("paused") or bool(grants)
             c["quoteGrants"] = [{"id": who, "name": self.people.get(who, {}).get("name") or name}
                                 for who, name in grants.items()]
+        c["canAssignPending"] = bool(self.pending_quotes and not c["ownerId"] and c.get("pendingOwner")
+                                     and not c.get("paused") and not c.get("poolTeam"))
         c["canEdit"] = not c.get("paused") and (self.admin or not self.actor or c["ownerId"] == self.me or bool(c.get("pendingOwner")))
         c["ownerName"] = self.people.get(c["ownerId"], {}).get("name", "")
         if self.actor and self.me == c["ownerId"]:
@@ -140,7 +143,7 @@ class Desk:
             existing = self.db.execute("SELECT * FROM customers WHERE id=?", (uid(raw.get("id")),)).fetchone()
             if existing:
                 need(existing["company"] == self.company and self.visible(existing)
-                     and (existing["owner"] == self.me or (self.admin and not existing["owner"]
+                     and (existing["owner"] == self.me or (self.pending_quotes and (self.admin or source) and not existing["owner"]
                           and json.loads(existing["data"]).get("pendingOwner"))),
                      "找不到本人可办理的客户档案。", 404)
                 return self.view(existing, True)
@@ -152,7 +155,7 @@ class Desk:
         attribution = (self.actor.name if self.actor else self.me) + ((" · " + source) if source else "")
         out = customers.save(self.db, self.company, self.me, raw, updating=bool(key),
                              private=own_only, own_only=own_only, members=allowed, attribution=attribution,
-                             pending=bool(self.actor and self.admin and not old))
+                             pending=bool(not old and self.pending_quotes and (self.admin or source)))
         return self.view(self.row(out["id"]), True)
 
     def change(self, key, raw):
@@ -212,7 +215,10 @@ class Desk:
                         label = "退回认领"
                 del c["claim"]
         else:
-            need(self.admin or (self.supervisor and owner == self.me and not pool), "当前账号无权调整客户归属或状态。", 403)
+            assign_pending = (action == "assign" and self.pending_quotes and not owner
+                              and c.get("pendingOwner") and not pool)
+            need(self.admin or assign_pending or (self.supervisor and owner == self.me and not pool),
+                 "当前账号无权调整客户归属或状态。", 403)
             need(not claim, "请先处理正在审批的认领申请。", 409)
             if action in ("pause", "resume"):
                 need(bool(c.get("paused")) != (action == "pause"), "客户状态已变化，请刷新。", 409)

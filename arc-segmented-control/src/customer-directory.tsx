@@ -331,6 +331,10 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
           {navigationButton("下一家","›",position+1)}
           {navigationButton("最后一家","≫",records.length-1)}
         </div>
+        {!showCreateActions && quoteCustomer?.canAssignPending &&
+          <button type="button" className="button" onClick={()=>openQuote(quoteCustomer)}>
+            <Plus size={15} aria-hidden="true"/>新建报价
+          </button>}
         {editableCustomer&&<button type="button" className="button" aria-haspopup="dialog"
           onClick={event=>{
             openTool(event.currentTarget);

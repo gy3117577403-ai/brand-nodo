@@ -1,7 +1,7 @@
 import { cabinetSpecification, discountLabel } from "./quote-presentation";
 import { useState } from "react";
 import { revisePrices, type QuoteVersion } from "./quote-flow-api";
-import { QuoteDetailTabs, type QuoteDetailLine } from "./quote-detail-tabs";
+import { QuoteDetailTabs, type QuoteAccessory, type QuoteDetailLine } from "./quote-detail-tabs";
 
 export function usePriceRevision(approved?: QuoteVersion) {
   const [updated, setUpdated] = useState<QuoteVersion["priceRevision"]>();
@@ -55,8 +55,8 @@ export function usePriceRevision(approved?: QuoteVersion) {
     busy, message, fixed, act, show, preview, reset: () => { setRates({}); setShipping(undefined); setMessage(""); } };
 }
 
-export function PriceRevisionCheck({ version, edit, lines, formatAmount }: {
-  version: QuoteVersion; edit: ReturnType<typeof usePriceRevision>; lines: QuoteDetailLine[];
+export function PriceRevisionCheck({ version, edit, lines, accessories, formatAmount }: {
+  version: QuoteVersion; edit: ReturnType<typeof usePriceRevision>; lines: QuoteDetailLine[]; accessories: QuoteAccessory[];
   formatAmount: (n: number) => string;
 }) {
   const { state, sheet, busy, needsGeneration, dirty, show } = edit;
@@ -110,11 +110,11 @@ export function PriceRevisionCheck({ version, edit, lines, formatAmount }: {
         })}
         productFreightCents={sheet?.productFreightCents ?? version.productFreightCents}
         total={dirty ? undefined : (sheet?.amountCents ?? version.amountCents) / 100}
-        salesDetail={{ audit: version.priceAudit, costStatus: "未记录", stale: dirty, renderFactor: line =>
+        accessories={accessories} salesDetail={{ showParts: true, audit: version.priceAudit, costStatus: "未记录", stale: dirty, renderFactor: line =>
           edit.fixed.has(line.id) || state.pending ? discountLabel(edit.texts[line.id]) :
             <div className="quote-factor-value"><input className="quote-line-rate" aria-label={line.name + "折扣系数"} inputMode="decimal"
               disabled={busy} value={edit.texts[line.id]} onChange={e => edit.setRates({ ...edit.rates,
-                [line.id]: e.target.value.trim().replace("。", ".") })} /><small>{discountLabel(edit.texts[line.id])}</small></div> }} />
+                [line.id]: e.target.value.trim().replace("。", ".") })} /></div> }} />
     </>}
   </section>;
 }

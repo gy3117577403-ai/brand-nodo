@@ -639,7 +639,7 @@ async function run() {
       await page.locator("#sales-output-document").waitFor();
       assert.equal(await page.locator("#sales-output-bar :is(a, input, button:not(#sales-output-progress button))").count(), 0);
       const steps = page.locator("#sales-output-progress");
-      assert.deepEqual(await steps.locator("li").allTextContents(), ["选型配置", "调价", "报价单", "审核", "报价中", "合同", "订单"]);
+      assert.deepEqual(await steps.locator("li").allTextContents(), ["选型配置", "调价", "报价单", "审核", "报价中", "合同单", "订单"]);
       assert.equal(await steps.locator('[aria-current="step"]').innerText(), "报价单");
       assert.equal(await page.locator("#quote-count").count(), 0);
       await button(page, "确认并提交审核").waitFor();
@@ -848,17 +848,18 @@ async function run() {
         assert.deepEqual((await read())[0].fields.salesAssembly, confirmed.salesAssembly);
         const pricingTable = page.locator(".quote-selection-detail-section .quote-detail-table:not(.quote-project-cost):visible");
         assert.deepEqual(await pricingTable.locator("thead th").allTextContents(),
-          ["序号", "产品名称", "产品系列", "规格型号", "数量", "运费", "成本单价", "成本总价", "报价", "报价总价", "折扣系数"]);
+          ["序号", "产品名称", "产品系列", "规格型号", "数量", "自制件", "采购件", "运费", "成本单价", "成本总价", "报价", "报价总价", "折扣系数"]);
         const cells = pricingTable.locator("tbody tr").first().locator("td");
         assert.equal(await pricingTable.locator("tbody tr").count(), 1);
-        assert.equal(await cells.count(), 11);
-        assert.match(await cells.nth(5).innerText(), /0\.00$/);
+        assert.equal(await cells.count(), 13);
+        assert.match(await cells.nth(7).innerText(), /0\.00$/);
         assert.match(await cells.nth(4).innerText(), /^\d+(?:\.\d+)?$/);
         assert.equal(await cells.nth(1).innerText(), priced.selection.lines[0].name);
         assert.match(await cells.nth(2).innerText(), /AE/);
         assert.match(await cells.nth(3).innerText(), /1000\s*×\s*800\s*×\s*300/);
-        assert((await cells.nth(9).innerText()).includes(material.total.toLocaleString("en-US", { minimumFractionDigits: 2 })));
-        assert.doesNotMatch(await cells.nth(3).innerText(), /安装板/);
+        assert((await cells.nth(11).innerText()).includes(material.total.toLocaleString("en-US", { minimumFractionDigits: 2 })));
+        assert.doesNotMatch(await cells.nth(3).innerText(), /安装板|mm/i);
+        assert.equal(await cells.nth(12).locator("small").count(), 0);
         await shot("priced-" + material.value);
         if (material === cold) {
           const generate = page.locator(".quote-generate-actions button");
@@ -889,7 +890,7 @@ async function run() {
             await freight.press("Enter");
             assert(await generate.isDisabled());
             const preview = await page.locator(".quote-check-total strong").innerText();
-            assert((await cells.nth(5).innerText()).endsWith(delivery));
+            assert((await cells.nth(7).innerText()).endsWith(delivery));
             const unload = () => page.evaluate(() =>
               !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
             assert(await unload());
@@ -901,9 +902,9 @@ async function run() {
             assert(saved.ok(), await saved.text());
             await page.locator(".quote-generate-actions button:enabled").waitFor();
             assert.equal(await page.locator('#sales-output-progress [aria-current="step"]').innerText(), "调价");
-            assert.equal(await cells.nth(10).locator("input").inputValue(), discount);
-            assert((await cells.nth(5).innerText()).endsWith(delivery));
-            const amount = Number((await cells.nth(9).innerText()).replace(/[^0-9.]/g, ""));
+            assert.equal(await cells.nth(12).locator("input").inputValue(), discount);
+            assert((await cells.nth(7).innerText()).endsWith(delivery));
+            const amount = Number((await cells.nth(11).innerText()).replace(/[^0-9.]/g, ""));
             assert(discount === "1" ? amount === cold.total : amount > 0 && amount < cold.total);
             const total = await page.locator(".quote-check-total strong").innerText();
             assert.equal(preview, total);
