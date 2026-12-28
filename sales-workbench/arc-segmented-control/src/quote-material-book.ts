@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { MaterialEstimate } from "./quote-project-cost";
 import { previewLabor, previewMaterialCost, type LaborRequest, type LaborResult, type MaterialBreakdown, type MaterialOrigin,
   type SelectionLine, type SelectionDoc, type Specs } from "./selection-api";
+import { materialsChanged } from "./material-events";
 import { isSalesAE } from "./selection-mount-material";
 
 export function materialProduct(f: Specs) {
@@ -20,10 +21,12 @@ export function useMaterialRefresh(enabled: boolean) {
       window.clearTimeout(timer);
       if (!document.hidden) timer = window.setTimeout(() => setRevision(value => value + 1), 120);
     };
+    window.addEventListener(materialsChanged, refresh);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       window.clearTimeout(timer);
+      window.removeEventListener(materialsChanged, refresh);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };

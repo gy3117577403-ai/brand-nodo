@@ -67,6 +67,25 @@ class QuoteMainDrawingTests(unittest.TestCase):
         row = self.db.execute("SELECT id,snapshot FROM quote_versions WHERE quote_id=?", (QUOTE,)).fetchone()
         return row["id"], json.loads(row["snapshot"])
 
+    def test_approved_quote_is_frozen_when_material_price_and_density_change(self):
+        data = dict(kind="sheet", price="4.20", basis="业务价", note="报价基准",
+                    details=dict(category="冷轧板", code="SECC", density=7.85))
+        sheet = wb.price_library.create_price(self.db, wb.COMPANY, data)
+        self.submit()
+        version, approved = self.approve()
+        def snapshots():
+            return [tuple(r) for r in self.db.execute(
+                "SELECT v.snapshot,l.revision,l.fields FROM quote_versions v JOIN lines l "
+                "ON l.quote_id=v.quote_id WHERE v.id=?", (version,))]
+        before = snapshots()
+        self.assertEqual(json.loads(before[0][0]), approved)
+        wb.price_library.update_price(self.db, wb.COMPANY, sheet["id"],
+            dict(data, revision=sheet["revision"], price="8", details=dict(data["details"], density=7.9)))
+        with self.assertRaises(wb.Problem) as blocked:
+            wb.preview_material_cost(self.db, QUOTE, KEYS[0], dict(revision=before[0][1]), cad_root=None)
+        self.assertEqual(blocked.exception.status, 409)
+        self.assertEqual(snapshots(), before)
+
     def test_confirmed_main_survives_costing_review_approval_and_order(self):
         snapshot = self.submit("details")
         receipt = self.db.execute("SELECT snapshot FROM costing WHERE quote_id=?", (QUOTE,)).fetchone()

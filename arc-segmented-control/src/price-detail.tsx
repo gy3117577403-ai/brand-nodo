@@ -30,7 +30,11 @@ export function PriceModelDetail({ item, cover, viewportRef, traveling, children
 }
 
 export function PriceFacts({ item, compact = false }: { item: PriceRecord; compact?: boolean }) {
-  const facts = [
+  const facts = item.kind === "sheet" ? [
+    ["板材类别", item.code ? item.category : ""],
+    ["密度", item.density ? item.density + " g/cm³" : "待补"],
+    ["来料状态或镀层", item.supplyCondition ?? ""],
+  ] : [
     ["采购规格", item.specification],
     ["模型版次", item.version ? [item.modelCode !== item.code ? item.modelCode : "", "V" + String(item.version).padStart(2, "0")].filter(Boolean).join(" · ") : ""],
   ];

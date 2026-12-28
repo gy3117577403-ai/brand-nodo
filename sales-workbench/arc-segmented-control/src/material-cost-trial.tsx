@@ -10,10 +10,17 @@ export function MaterialCostTrial({ library, initial, close }: Props) {
   const [material, setMaterial] = useState(initial.material);
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const rule = library.rules.find(r => r.id === id) ?? library.rules[0];
-  const rate = library.materials.find(m => m.code === material) ?? library.materials[0];
+  const rates = library.materials.filter(m => m.code === material);
+  const rate = material ? (rates.length === 1 ? rates[0] : undefined) : library.materials[0];
   const metal = rule.steps.some(s => s.tokens.includes("材质密度"));
   const sprayed = rule.steps.some(s => s.label === "喷塑面积" && s.expression !== "0");
-  const values = new Map<string, number>([["材质密度", rate.density], ["材质单价", rate.price], ["喷塑单价", rate.spray]]);
+  const values = new Map<string, number>();
+  if (rate && !rate.rateIssue && rate.density && rate.density > 0 && rate.price && rate.price > 0) {
+    values.set("材质密度", rate.density);
+    values.set("材质单价", rate.price);
+  }
+  if (rate) values.set("喷塑单价", rate.spray);
+  const pendingRate = metal && !values.has("材质单价");
   const cabinet = initial.rule === rule.id ? initial.cabinet : undefined;
   const dimension = (key: string) => inputs[key] ?? cabinet?.[key] ?? rule.defaults[key] ?? "";
   for (const key of rule.dimensions) {
@@ -23,7 +30,7 @@ export function MaterialCostTrial({ library, initial, close }: Props) {
   const references = rule.references ?? [];
   const reference = references.find(ref => rule.dimensions.every(k => ref.dims[k] === values.get(k)));
   const original = cabinet && rule.dimensions.every(k => cabinet[k] === values.get(k));
-  const showSale = !metal || rate.code === library.materials[0].code;
+  const showSale = !metal || (!pendingRate && rate?.code === library.materials[0].code);
   const describe = (dims: Record<string, number>) =>
     Object.entries(dims).map(([k, n]) => k + " " + n).join(" × ") + " mm";
   const missing = rule.dimensions.some(key => !values.has(key));
@@ -46,7 +53,8 @@ export function MaterialCostTrial({ library, initial, close }: Props) {
             </option>)}
           </select>
         </label>
-        {metal && <label>材质<select value={rate.code} onChange={e => setMaterial(e.target.value)}>
+        {metal && <label>材质<select value={rate?.code ?? ""} onChange={e => setMaterial(e.target.value)}>
+          {!rate && <option value="" disabled>请选择材质</option>}
           {library.materials.map(m => <option key={m.code}>{m.code}</option>)}
         </select></label>}
       </div>
@@ -76,8 +84,9 @@ export function MaterialCostTrial({ library, initial, close }: Props) {
             : "该规格或材质暂无匹配销售价"}
         </span>}
         {Object.entries(rule.defaults).map(([key, val]) => <span key={key}>原表示例{key} {val} mm</span>)}
-        {metal && <><span>密度 {rate.density} g/cm³</span><span>材料 ¥{rate.price.toFixed(2)}/kg</span></>}
-        {sprayed && <span>喷塑 ¥{rate.spray.toFixed(2)}/㎡</span>}
+        {metal && (pendingRate ? <span role="status">{rate?.rateIssue || "请核对材质单价和密度"}</span> :
+          <><span>密度 {rate?.density} g/cm³</span><span>材料 ¥{rate?.price}/kg</span></>)}
+        {sprayed && rate && <span>喷塑 ¥{rate.spray.toFixed(2)}/㎡</span>}
       </div>
       <table data-workbench-table-off="" className="cost-breakdown">
         <thead><tr><th>项目</th><th>计算公式</th><th>结果</th></tr></thead>
@@ -88,7 +97,7 @@ export function MaterialCostTrial({ library, initial, close }: Props) {
         </tr>)}</tbody>
       </table>
       <div className="cost-result" role="status"><span>材料成本 + 喷塑成本 + 辅材 + 人工</span>
-        <strong>{missing ? "请补全尺寸" : invalid ? "请检查尺寸" : "¥" + total.toFixed(2) + (rule.unit ? " / " + rule.unit : "（原表未标单位）")}</strong>
+        <strong>{pendingRate ? "板料待补" : missing ? "请补全尺寸" : invalid ? "请检查尺寸" : "¥" + total.toFixed(2) + (rule.unit ? " / " + rule.unit : "（原表未标单位）")}</strong>
       </div>
       <small>公式法报价 · 第 {rule.id} 行　各项金额取到分后合计</small>
     </DialogContent>

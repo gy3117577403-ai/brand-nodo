@@ -160,7 +160,8 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   const firstCategory=firstCategoryOf(p);
   const formula=!paired&&!p.priceHidden&&p.kind==="accessory"&&!!p.costRule;
   const trial=formula?boundCost(p,library):undefined;
-  const reason=p.priceHidden||paired?"":p.facePriceIssue||trial?.reason||"";
+  const rateIssue=formula&&p.costRule?.material?library?.materials.find(m=>m.code===p.costRule?.material)?.rateIssue:undefined;
+  const reason=p.priceHidden||paired?"":rateIssue||p.facePriceIssue||trial?.reason||"";
   const faceIssue=reason||trial?.faceIssue||"";
   if(faceIssue)warnings.push("价格待核 · "+faceIssue);
   const price=p.priceHidden||paired||reason?null:formula?trial?.total??null:p.price===null?null:Number(p.price);
@@ -170,7 +171,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   const face=validSale(sale)?Number(sale):null;
   const faceStatus=p.priceHidden?"":paired?"分件查看":faceIssue?"待核对":face!==null?"已定面价":p.selectable===false?"仅参考":"待补面价";
   const aliases=group?.parts.flatMap(part=>[part.name,part.name.replace(/\s/g,""),part.code,part.specification])??[];
-  return {p,id:p.id,name,spec,group,review,price,face,faceCount,faceStatus,formula,reason,faceIssue,firstCategory,
+  return {p,id:p.id,name,spec,group,review,price,face,faceCount,faceStatus,formula,reason,rateIssue,faceIssue,firstCategory,
     cabinet,config:configs.join("、"),configs,details,warnings,
     text:normalize([name,p.name,p.code,p.modelCode,p.specification,p.material,firstCategory,categoryOf(p),cabinet,...targets,...configs,
       ...aliases,paired?spec:"",review?"模型待核":"",review.split(" · ")[0],p.previewKind==="plate"?"AE03":""].join(" "))};

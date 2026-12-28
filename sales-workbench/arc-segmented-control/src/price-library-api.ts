@@ -31,7 +31,7 @@ export type PriceBasis = "参考价" | "业务价" | "试算参考价";
 export type CostBinding = { rule: number; material?: string; cabinet?: Record<string, number> };
 export type CostStep = { label: string; expression: string; unit: string; tokens: (number | string)[] };
 export type CostLibrary = {
-  materials: { code: string; density: number; price: number; spray: number }[];
+  materials: { code: string; density?: number; price?: number; spray: number; rateIssue?: string }[];
   rules: {
     id: number; name: string; group: string; series: string; unit: string;
     references?: { model: string; dims: Record<string, number>; sale: string; unit: string; row: number }[];
@@ -84,7 +84,7 @@ export type PriceRecord = {
   managementVersion?: number;
   applicable?: boolean;
   confirmedMounts?: Record<string,number>;
-  thicknessMm?: string;
+  density?: number;
   supplyCondition?: string;
 };
 
@@ -105,7 +105,7 @@ export type PriceChange = {
   basis: PriceBasis;
   note: string;
   details: Partial<Pick<PriceRecord,
-    "specification" | "name" | "code" | "category" | "unit" | "effectiveFrom" | "thicknessMm" | "supplyCondition">>;
+    "specification" | "name" | "code" | "category" | "unit" | "effectiveFrom" | "density" | "supplyCondition">>;
 };
 
 export type QuoteUse = {

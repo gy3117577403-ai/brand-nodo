@@ -78,6 +78,27 @@ test("bound costs use real cabinet dimensions and preserve weight precision befo
   assert.deepEqual({ library, item }, saved);
 });
 
+test("a live material rate replaces only density and sheet price, while missing rates block stale totals", () => {
+  const { item, library } = fixture();
+  const rate = library.materials.find(m => m.code === "X");
+  const before = boundCost(item, library);
+  Object.assign(rate, { price: 32.4, density: 7.98 });
+  const after = boundCost(item, library);
+  assert.equal(after.rows[0].result, 0.798);
+  assert.equal(after.rows[1].result, 25.86);
+  assert.deepEqual(after.rows.slice(2), before.rows.slice(2));
+  assert.equal(after.sale, before.sale);
+  rate.rateIssue = "缺少匹配的板材单价";
+  const pending = boundCost(item, library);
+  assert.match(pending.reason, /板料待补/);
+  assert.equal(pending.total, null);
+  assert.equal(pending.rate, undefined);
+  assert.deepEqual(pending.rows, []);
+  delete rate.price;
+  delete rate.density;
+  assert.equal(boundCost(item, library).total, null);
+});
+
 test("no inferred material, default size, item, duplicate identity, unit conversion or hidden price", () => {
   const { library, item, rule } = fixture();
   const copy = mods => ({ ...item, costRule: { ...item.costRule, ...mods } });

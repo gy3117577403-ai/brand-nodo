@@ -244,11 +244,43 @@ class PriceCatalogTest(unittest.TestCase):
             prices.create_price(self.db, "nodo", request)
         self.assertEqual(duplicate.exception.status, 409)
         changed = prices.update_price(self.db, "nodo", "sheet-1", {**request, "revision": 1})
-        self.assertEqual((changed["price"], prices.metadata_for(changed)["specification"]), ("5.0009", "退火 · 1.25 mm"))
+        self.assertEqual((changed["price"], prices.metadata_for(changed)["specification"]), ("5.0009", "退火"))
         prices.archive_price(self.db, "nodo", "sheet-1", {"revision": 2})
         prices.import_snapshot(self.db, "nodo", self.path)
         self.assertEqual(prices.directory(self.db, "nodo", "sheet", "admin", None, None)["items"], [])
         self.assertEqual(self.db.execute("SELECT archived FROM price_catalog WHERE id='sheet-1'").fetchone()[0], 1)
+
+    def test_legacy_gauges_share_one_rate_and_cannot_reappear_after_maintenance(self):
+        catalog = json.loads(self.path.read_text(encoding="utf-8"))
+        for n, gauge, basis in [(1, "1.5", "业务价"), (2, "2", "试算参考价")]:
+            catalog["items"].append(dict(id=f"sheet-{n}", kind="sheet", name="冷轧板", code="", category="冷轧板",
+                                         specification=gauge + " mm", unit="kg", price="5", basis=basis))
+        self.path.write_text(json.dumps(catalog), encoding="utf-8")
+        prices.import_snapshot(self.db, "nodo", self.path)
+        def sheets():
+            return prices.directory(self.db, "nodo", "sheet", "admin", None, None)["items"]
+        changes = self.db.total_changes
+        item, = sheets()
+        self.assertEqual(self.db.total_changes, changes)
+        self.assertEqual((item["basis"], item["specification"], item["density"]), ("业务价", "", 7.85))
+        self.assertNotIn("thicknessMm", item)
+        data = dict(kind="sheet", basis="业务价", price="6.25", note="统一单价",
+                    details=dict(category="冷轧板", code="", density=7.86))
+        with self.assertRaises(Problem) as duplicate:
+            prices.create_price(self.db, "nodo", data)
+        self.assertEqual(duplicate.exception.status, 409)
+        row = prices.update_price(self.db, "nodo", item["id"], dict(data, revision=item["revision"]))
+        rate, issue = prices.sheet_rates.resolve(prices.sheet_rates.load(self.db, "nodo"), "", category="冷轧板")
+        self.assertEqual((rate["unitPrice"], rate["density"], issue), (6.25, 7.86, ""))
+        prices.archive_price(self.db, "nodo", row["id"], {"revision": row["revision"]})
+        prices.import_snapshot(self.db, "nodo", self.path)
+        self.assertEqual(sheets(), [])
+        self.assertEqual(prices.sheet_rates.load(self.db, "nodo"), [])
+
+    def test_sus316_density_cannot_be_overridden_with_an_alias(self):
+        for code in ("SUS316", "AISI 316", "316"):
+            with self.assertRaisesRegex(Problem, "7.98"):
+                prices.rate_details("sheet", dict(category="不锈钢板", code=code, density=7.93))
 
     def test_existing_sqlite_schema_accepts_archive_migration(self):
         self.db.execute("ALTER TABLE price_catalog DROP COLUMN archived")
