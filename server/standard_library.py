@@ -420,17 +420,19 @@ def resolve_tree(items, spec, selected, changes, binding, show_price):
     warnings = evaluated["errors"]
     rows, amounts, parents, processes = {}, {}, {}, {}
     active = {r["id"]: r["itemId"] for r in evaluated["rows"]}
-    def owner(node):
+    def owner(node, *, direct=False):
         parent = node["parent"]
         while parent and parent in indexed:
-            if indexed[parent]["mode"] == "optional" and parent in active:
+            if parent in active and (indexed[parent]["mode"] == "optional" or
+                                     direct and active[parent] not in KITS and active[parent] != FOAM):
                 return active[parent]
             parent = indexed[parent]["parent"]
         return ""
     allowed = binding["allowed"]
     options = {k: n for k, n in evaluated["options"].items() if k in allowed and n is not None}
     for key, node_id in evaluated["owners"].items():
-        if parent := owner(indexed[node_id]):
+        parent = owner(indexed[node_id], direct=True)
+        if parent and parent != key:
             parents[key] = parent
     option_ids = {k for n in nodes if n["mode"] == "optional" and _enabled(n, indexed)
                   for k in _keys(n) if k in allowed}
@@ -467,15 +469,18 @@ def resolve_tree(items, spec, selected, changes, binding, show_price):
         node = indexed[row["id"]]
         key, qty = row["itemId"], row["quantity"]
         parent = owner(node)
-        if parent and key not in KITS:
-            parents[key] = parent
+        # Display the actual parent, including standard hardware. Installation
+        # rules continue to depend on the nearest selectable ancestor.
+        direct = owner(node, direct=True)
+        if direct and direct != key and key not in KITS and key != FOAM:
+            parents[key] = direct
         if key == FOAM:
             owner_key = active.get(node["parent"], parent)
             inner = bool(owner_key and catalog[owner_key]["code"] == ae_inner_door.CODES["leaf"])
             if inner in processes:
                 warnings.append("同一门板的发泡密封条重复配置。")
                 continue
-            processes[inner] = dict(id=node["id"], parentItemId=parent, inner=inner, code=catalog[key]["code"],
+            processes[inner] = dict(id=node["id"], parentItemId=direct, inner=inner, code=catalog[key]["code"],
                                     name=row["name"], unit=row["unit"], perUnit=qty, price=binding["rate"])
             continue
         if qty is None:
@@ -488,8 +493,8 @@ def resolve_tree(items, spec, selected, changes, binding, show_price):
                 warnings.append(row["name"] + " 分件缺失、重复或数量不一致，请核对整套。")
                 continue
             for part in members:
-                if parent:
-                    parents[part] = parent
+                if direct:
+                    parents[part] = direct
                 install(part, qty, node["mode"], parent=parent)
             continue
         if key in rows:
@@ -516,6 +521,8 @@ def resolve_tree(items, spec, selected, changes, binding, show_price):
             if not required or key in rows or key not in catalog or key in runtime["removed"]:
                 continue
             install(key, sum(q for _, q in required), "linked", companion=required)
+            if len(required) == 1:
+                parents[key] = required[0][0]
             options.pop(key, None)
         if previous == len(rows):
             break

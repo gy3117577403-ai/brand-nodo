@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, Folder, Plus, Trash2 } from "lucide-react";
 import { TimedLoad } from "./quote-cost-progress";
 import { Accordion } from "./arc/accordion/accordion";
@@ -30,7 +30,10 @@ type Props = {
   onChange?: (parts: QuoteParts) => void;
   onDoorLock?: (choice: DoorLockChoice) => void;
   onStandalone?: (item: StandaloneAccessory) => Promise<void>;
-  onOtherStandalone?: () => void;
+  standaloneRequest?: number;
+  standaloneTrigger?: HTMLElement;
+  onStandaloneConsumed?: () => void;
+  onStandaloneReady?: (ready: boolean) => void;
   openInitially?: boolean;
 };
 
@@ -52,7 +55,7 @@ function missingConfiguration(fields: Specs) {
   return need.length ? "请补充" + need.join("、") + "，系统将自动匹配附件。" : "";
 }
 
-type Picker = { initial?: PricePart; independentKey?: string };
+type Picker = { initial?: PricePart; independentKey?: string; parent?: { id: string; name: string } };
 
 function useAssembly({ context, fields, revision, onChange }: Props, picker?: Picker) {
   const { quote, line } = context;
@@ -115,28 +118,54 @@ const { code: ring, plate } = linkage.liftingRule;
 // Lifting eyes use the supply catalogue's original ID, even when ordered as optional hardware.
 export const isAssemblyOption = (item?: PriceRecord) => !item?.supplySource || item.code === ring;
 const partTitle = (row: AssemblyRow) => [row.code, row.specification].filter(Boolean).join(" · ");
+type AssemblyNode = AssemblyProcess & {
+  title: string; selected?: PricePart; linked?: boolean; children: AssemblyNode[];
+};
 
 // Presentation only. Matching, saving and costing must retain both original catalogue IDs.
 function assemblyList(rows: AssemblyRow[], selected: PricePart[], invalid: Map<string, string>,
-  processes: AssemblyProcess[], configured: boolean) {
-  const entries = kitEntries(rows).map(entry => entry.kit
-    ? { ...entry.first, name: entry.kit.name, unit: "套", linked: false, title: entry.members.map(partTitle).join("\n") }
-    : { ...entry.first, title: partTitle(entry.first) });
-
-  // A measured seal belongs to the door where it was applied. It is never a pickable price line.
-  const measured = processes.map(row => ({ ...row, linked: false, id: "process:" + row.id,
-    title: [row.inner ? "内门" : "外门", row.code].filter(Boolean).join(" · ") }));
-  const combined = [...entries, ...measured];
-  const followers = new Map<string, typeof combined>();
-  const standards = combined.filter(row => {
-    const legacy = kitFor(row.code)?.id === "posts" ? leaf : row.code === plate ? ring : undefined;
-    const owner = selected.find(item => !invalid.has(item.id) &&
-      (configured ? item.id === row.parentItemId : item.code === legacy));
-    if (!owner) return true;
-    followers.set(owner.id, [...(followers.get(owner.id) ?? []), row]);
-    return false;
+  processes: AssemblyProcess[], configured: boolean, optionParents: Record<string, string> = {}) {
+  const aliases = new Map<string, string>();
+  const installed: AssemblyNode[] = kitEntries(rows).map(entry => {
+    const row = { ...entry.first, title: partTitle(entry.first), children: [] };
+    if (!entry.kit) return row;
+    aliases.set(entry.members[1].id, row.id);
+    return { ...row, name: entry.kit.name, unit: "套", linked: false, title: entry.members.map(partTitle).join("\n") };
   });
-  return { standards, followers };
+  const canonical = (id: string) => aliases.get(id) ?? id;
+  const nodes: AssemblyNode[] = [
+    ...installed,
+    ...processes.map(row => ({ ...row, id: "process:" + row.id, children: [],
+      title: [row.inner ? "内门" : "外门", row.code].filter(Boolean).join(" · ") })),
+    ...selected.map(part => ({ ...part, total: null, selected: part, title: part.code, children: [],
+      parentItemId: optionParents[part.id] })),
+  ];
+  const index = new Map(nodes.filter(node => !node.selected || !invalid.has(node.id)).map(node => [node.id, node]));
+  const lockRow = installed.find(row => !row.linked && Object.values(confirmedLocks).some(part => part.code === row.code));
+  const parents = new Map<AssemblyNode, AssemblyNode>();
+  for (const node of nodes) {
+    if (node.selected && invalid.has(node.id)) continue;
+    let parent = node.parentItemId ? index.get(canonical(node.parentItemId)) : undefined;
+    // Older snapshots only knew optional owners, or had no recorded ownership at all.
+    if (!node.parentItemId && !node.selected) {
+      const kit = kitFor(node.code);
+      if (kit?.id === "rods" && lockRow?.code === confirmedLocks.MS821.code) parent = lockRow;
+      if (!configured) {
+        const code = kit?.id === "posts" || node.inner ? leaf : node.code === plate ? ring : undefined;
+        if (code) parent = nodes.find(item => item.selected && !invalid.has(item.id) && item.code === code);
+      }
+    }
+    if (!parent) continue;
+    let ancestor: AssemblyNode | undefined = parent;
+    while (ancestor && ancestor !== node) ancestor = parents.get(ancestor);
+    if (ancestor) continue;
+    parents.set(node, parent);
+    parent.children.push(node);
+  }
+  const roots = nodes.filter(node => !parents.has(node));
+  const standards = roots.filter(node => !node.selected);
+  const optional = roots.filter(node => node.selected);
+  return { standards, optional, lockRow, index, canonical };
 }
 
 // Preview URLs belong to the current quote line only. Save the same part fields in both flows.
@@ -180,7 +209,7 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
   const priced = (item: AssemblyItem) => independent ? item.hasSalesPrice : item.hasBusinessPrice;
   function choose(item: AssemblyItem) {
     setError("");
-    if (independent && item.id === id) {
+    if (item.id === id) {
       setId(undefined);
       setCount("");
       return;
@@ -205,12 +234,12 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
   const categories = new Set([...(directory?.categories ?? []), ...visible.map(row => row.category)]);
   const sections = [...categories].flatMap(category => {
     const rows = visible.filter(row => row.category === category);
-    if (!rows.length && term) return [];
+    if (!rows.length) return [];
     return [{
       id: category,
       title: <span className="assembly-area"><Folder size={16} aria-hidden />{category}
         <small aria-label={rows.length + " 项"}>{rows.length}</small></span>,
-      content: rows.length ? <ul className="assembly-options">
+      content: <ul className="assembly-options">
         {rows.map(({ item, name }) => <AccessoryOption key={item.id} item={item} name={name}
           selected={item.id === id} disabled={disabled || existing(item)}
           choose={() => choose(item)} preview={setPreview}>
@@ -220,7 +249,7 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
             {item.id === id && <Check size={15} aria-hidden />}
           </span>}
         </AccessoryOption>)}
-      </ul> : <small>当前柜体在此分类暂无可选附件。</small>,
+      </ul>,
     }];
   });
   const openCategory = sections.findIndex(section => visible.some(row =>
@@ -245,7 +274,6 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
         <Input label={(independent ? "独立数量" : showTotal ? "每台用量" : "用量") + "（" + current.unit + "）"}
           inputMode={!independent && current.measure === "metre" ? "decimal" : "numeric"}
           value={fixed ? String(current.perUnit) : count} disabled={disabled || fixed}
-          description={fixed ? "按装配规则确定用量" : undefined}
           onChange={event => { setCount(event.target.value); setError(""); }} />
         <span>{optionName(current)}
           {showTotal && <> · 整单 {Number(count) > 0 ? usage(Number(count), independent ? "1" : quantity) : "—"} {current.unit}</>}
@@ -286,7 +314,8 @@ export function usePartDirectory(active: boolean) {
 }
 
 export function QuoteAssembly(props: Props) {
-  const { fields, selected, disabled, onChange, onStandalone, onOtherStandalone } = props;
+  const { fields, selected, disabled, onChange, onStandalone, standaloneRequest,
+    standaloneTrigger, onStandaloneConsumed, onStandaloneReady } = props;
   const [choice, setChoice] = useState<Picker>();
   const { data, loading, refreshing, message, retry, error, accept } = useAssembly(props, choice);
   const snapshot = !onChange ? fields.salesAssembly : undefined;
@@ -297,11 +326,10 @@ export function QuoteAssembly(props: Props) {
   const invalid = new Map(data?.invalid.map(item => [item.id, item.reason]));
   const configuration = snapshot?.configuration ?? data?.configuration;
   const origin = configuration && `标准配置库 · ${configuration.target} · ${configuration.revision ? "V" + configuration.revision : "默认"}`;
-  const { standards, followers } = assemblyList(installed, selected, invalid,
-    snapshot?.processes ?? data?.processes ?? [], Boolean(configuration));
+  const { standards, optional, lockRow, index, canonical } = assemblyList(installed, selected, invalid,
+    snapshot?.processes ?? data?.processes ?? [], Boolean(configuration), snapshot?.optionParents ?? data?.optionParents);
   const showTotals = multipleUnits(fields.quantity);
   const amountLabels = showTotals && <div className="assembly-row-labels">每台　/　整单</div>;
-  const lockRow = standards.find(row => !row.linked && Object.values(confirmedLocks).some(part => part.code === row.code));
   const lockTrigger = useRef<HTMLButtonElement>(null);
   const included = new Set(installed.map(row => row.id));
   // Never copy standard rows into the billable selection, even if a catalogue
@@ -309,21 +337,46 @@ export function QuoteAssembly(props: Props) {
   const separate = new Set(data?.independent);
   const options = data?.ready && directory ? data.options.filter(item =>
     (configuration || isAssemblyOption(directory.get(item.id))) && !included.has(item.id) && !separate.has(item.id)) : [];
-  const independentOptions = options.filter(item => item.standalone !== false && !selected.some(p => p.id === item.id));
+  const independentOptions = options.filter(item => item.standalone !== false && !item.parentItemId && !selected.some(p => p.id === item.id));
+  const childOf = (item: AssemblyItem, id: string) => item.parentItemId && canonical(item.parentItemId) === id;
+  const pickerOptions = choice?.independentKey ? independentOptions : choice?.parent
+    ? options.filter(item => childOf(item, choice.parent!.id)) : options;
   const emptyMessage = message || "当前配置暂无已适配的选配件";
   const emptyCatalog = directory && data?.ready && !options.length && !data.independent?.length;
   const [checking, setChecking] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), [props.context.quote, props.context.line, props.revision]);
   const entry = useRef<HTMLButtonElement>(null);
-  const returnTo = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<HTMLElement>(null);
   const automatic = useRef(props.openInitially);
   const canPick = Boolean(onChange && !disabled && data?.ready && options.length);
+  const canSeparate = Boolean(onStandalone && canPick && independentOptions.length && !invalid.size && !checking && !choice);
+  const consumed = useRef<number | undefined>(undefined);
+  useEffect(() => { onStandaloneReady?.(canSeparate); }, [onStandaloneReady, canSeparate]);
   useEffect(() => {
-    if (!automatic.current || !canPick) return;
+    if (!standaloneRequest) {
+      consumed.current = undefined;
+      return;
+    }
+    if (consumed.current === standaloneRequest) return;
+    if (onStandalone && onChange && !error && (loading || !directory)) return;
+    consumed.current = standaloneRequest;
+    automatic.current = false;
+    onStandaloneConsumed?.();
+    if (!canSeparate) {
+      showQuoteToast({ tone: "info", message: invalid.size ? "请先处理失效的选配件。"
+        : error || message || "当前没有可独立添加的附件。" });
+      return;
+    }
+    returnTo.current = standaloneTrigger ?? null;
+    setChoice({ independentKey: crypto.randomUUID() });
+  }, [standaloneRequest, standaloneTrigger, onStandaloneConsumed, canSeparate, invalid.size, message, error,
+    onStandalone, onChange, loading, directory]);
+  useEffect(() => {
+    if (!automatic.current || !canPick || standaloneRequest) return;
     automatic.current = false;
     setChoice({});
-  }, [canPick]);
+  }, [canPick, standaloneRequest]);
 
   const submitting = useRef(false);
   async function addSeparate(key: string, item: AssemblyItem, count: number) {
@@ -359,8 +412,14 @@ export function QuoteAssembly(props: Props) {
       selected.some(item => item.id !== previous?.id && item.id === next.id))) return;
     const parts: QuoteParts = { ...fields.catalogParts };
     if (previous) {
+      const removed = new Set([previous.id]);
+      const removeChildren = (node?: AssemblyNode): void => node?.children.forEach(child => {
+        if (child.selected) removed.add(child.id);
+        removeChildren(child);
+      });
+      if (previous.id !== next?.id) removeChildren(index.get(previous.id));
       for (const kind of modelKinds) {
-        if (parts[kind]) parts[kind] = parts[kind].filter(item => item.id !== previous.id);
+        if (parts[kind]) parts[kind] = parts[kind].filter(item => !removed.has(item.id));
       }
     }
     if (next && perUnit) {
@@ -407,6 +466,44 @@ export function QuoteAssembly(props: Props) {
     ? <span className="assembly-door-lock">{lock.current}{lockControl}</span>
     : snapshot?.doorLock && !standards.length && <small>门锁 · {snapshot.doorLock.current}</small>);
 
+  function renderNode(node: AssemblyNode): ReactNode {
+    const part = node.selected;
+    const live = part && onChange && data?.ready ? data.options.find(item => item.id === part.id) : undefined;
+    const current = live ?? part;
+    const reason = part && (invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : ""));
+    const parent = node.parentItemId && index.get(canonical(node.parentItemId));
+    const canAdd = onChange && !reason && options.some(item => childOf(item, node.id) &&
+      !selected.some(chosen => chosen.id === item.id));
+    const total = part ? usage(part.perUnit, fields.quantity) : node.total;
+    const quantities = <Amounts part={node} total={showTotals ? total : undefined} />;
+    const name = <span title={node.title}>{node.name}
+      {live?.hasBusinessPrice === false ? <small>待补价</small>
+        : current?.price != null && current.basis === "业务价" && <small>{amount(current.price)} / {current.unit}</small>}
+    </span>;
+    return <li key={node === lockRow ? "door-lock" : node.id} data-invalid={reason ? true : undefined}
+      data-actions={canAdd || (part && onChange) ? true : undefined}>
+      {node === lockRow && lockControl ? <span className="assembly-door-lock">{name}{lockControl}</span> : name}
+      {part && canPick && !reason && live ? <button className="assembly-adjust" type="button" aria-label={"调整" + part.name}
+        onClick={event => {
+          returnTo.current = event.currentTarget;
+          setChoice({ initial: part, parent: parent || undefined });
+        }}>{quantities}</button> : quantities}
+      {(canAdd || (part && onChange)) && <span className="assembly-actions">
+        {canAdd && <Button type="button" variant="ghost" size="sm" disabled={!canPick || checking}
+          aria-haspopup="dialog" aria-label={"为" + node.name + "添加附件"} title={"添加" + node.name + "配件"}
+          onClick={event => { returnTo.current = event.currentTarget; setChoice({ parent: node }); }}>
+          <Plus size={14} aria-hidden />
+        </Button>}
+        {part && <button type="button" disabled={disabled || checking || loading} className="price-remove"
+          aria-label={"移除" + part.name} onClick={() => change(part)}><Trash2 size={14} aria-hidden /></button>}
+      </span>}
+      {reason && <small role="alert">待处理 · {reason}</small>}
+      {node.children.length > 0 && <ul className="assembly-children" aria-label={node.name + "配件"}>
+        {node.children.map(renderNode)}
+      </ul>}
+    </li>;
+  }
+
   if (!onChange && snapshot && !standards.length && !selected.length && !lockStatus) return null;
   return <section aria-label="附件" className="quote-assembly" aria-busy={loading || undefined}>
     <div className="price-material-heading">
@@ -419,86 +516,43 @@ export function QuoteAssembly(props: Props) {
     {(loading || message) && !data?.ready && <p className="assembly-hint" role={loading ? undefined : "status"}>
       {loading ? <TimedLoad compact label="正在匹配当前柜体" /> : message}
     </p>}
-    {selected.length > 0 && onChange && !loading && !data?.ready &&
-      <p className="assembly-hint">原选配已保留，适配情况待核对。</p>}
     {error && <div className="assembly-retry">
       <p role="alert">{error}</p><Button type="button" size="sm" variant="ghost" onClick={retry}>重试匹配</Button>
     </div>}
-    {standards.length ? <div className="assembly-standard"><Accordion defaultOpen={lockControl || standards.length <= 4 ? 0 : -1} items={[{
+    {standards.length ? <div className="assembly-standard"><Accordion defaultOpen={0} items={[{
       title: <span title={origin}>标配 {standards.length} 项{snapshot && <small>确认时的标配</small>}</span>,
       content: <>
         {lockStatus}
         {amountLabels}
-          <ul aria-label="标配清单">{standards.map(item => {
-            const isLock = item === lockRow;
-            const name = <span title={item.title}>
-              {item.name}{item.linked && <small>联动</small>}
-            </span>;
-            return <li key={isLock ? "door-lock" : item.id}>
-              {isLock && lockControl ? <span className="assembly-door-lock">{name}{lockControl}</span> : name}
-              <Amounts part={item} total={showTotals ? item.total : undefined} />
-            </li>;
-          })}</ul>
+        <ul aria-label="标配清单">{standards.map(renderNode)}</ul>
       </>,
     }]} /></div> : lockStatus}
-    {selected.length > 0 && <div className="assembly-selected">
+    {optional.length > 0 && <div className="assembly-selected">
       <div className="assembly-heading">
-        <strong>选配 {selected.length} 项</strong>
+        <strong>选配 {optional.length} 项</strong>
       </div>
       {amountLabels}
-      <ul aria-label="选配清单">{selected.map(part => {
-        const live = onChange && data?.ready ? data.options.find(item => item.id === part.id) : undefined;
-        const current = live ?? part;
-        const reason = invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : "");
-        const quantities = <Amounts part={part} total={showTotals ? usage(part.perUnit, fields.quantity) : undefined} />;
-        return <li key={part.id} data-invalid={reason ? true : undefined}>
-          <span title={part.code}>{part.name}
-            {live?.hasBusinessPrice === false
-              ? <small>待补价</small>
-              : current.price != null && current.basis === "业务价" && <small>{amount(current.price)} / {current.unit}</small>}
-          </span>
-          {canPick && !reason && options.some(item => item.id === part.id) ? <button className="assembly-adjust" type="button" aria-label={"调整" + part.name}
-            onClick={event => { returnTo.current = event.currentTarget; setChoice({ initial: part }); }}>{quantities}</button> : quantities}
-          {onChange && <button type="button" disabled={disabled} className="price-remove" aria-label={"移除" + part.name}
-            onClick={() => change(part)}><Trash2 size={14} aria-hidden /></button>}
-          {followers.get(part.id)?.map(item => <div className="assembly-follower" key={item.id}>
-            <span title={item.title}>{item.name}</span>
-            <Amounts part={item} total={showTotals ? item.total : undefined} />
-          </div>)}
-          {reason && <small role="alert">待处理 · {reason}</small>}
-        </li>;
-      })}</ul>
-    </div>}
-    {(onStandalone || onOtherStandalone) && <div className="assembly-independent">
-      <Button type="button" size="sm" variant="ghost"
-        disabled={disabled || Boolean(onStandalone && (!canPick || !independentOptions.length || invalid.size))}
-        onClick={event => {
-          if (onOtherStandalone) return onOtherStandalone();
-          returnTo.current = event.currentTarget;
-          setChoice({ independentKey: crypto.randomUUID() });
-        }}>
-        <Plus size={14} aria-hidden />添加独立附件
-      </Button>
-      {onStandalone && data?.ready && !emptyCatalog && !independentOptions.length && <small>暂无可单独添加的适配件</small>}
+      <ul aria-label="选配清单">{optional.map(renderNode)}</ul>
     </div>}
     {emptyCatalog && <div className="assembly-retry">
       <p role="status" className="assembly-hint">{emptyMessage}</p>
       <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={retry}>重新匹配</Button>
     </div>}
     <Dialog open={Boolean(choice)} onOpenChange={open => { if (!open) cancel(); }}>
-      <DialogContent title={choice?.independentKey ? "添加独立附件" : choice?.initial ? "调整附件" : "添加附件"}
+      <DialogContent title={choice?.independentKey ? "添加独立附件" : choice?.initial ? "调整附件"
+        : choice?.parent ? "为" + choice.parent.name + "添加附件" : "添加附件"}
         className="arc-workbench-theme assembly-picker-dialog"
-        description={choice?.independentKey ? "按整单数量单独报价。再次点击已选项可取消选择。" :
-          "已按当前柜体匹配，按每台用量添加。"} closeLabel="关闭附件选择"
+        aria-describedby={undefined} closeLabel="关闭附件选择"
         onCloseAutoFocus={event => {
           event.preventDefault();
           const button = returnTo.current;
           (button?.isConnected ? button : entry.current)?.focus({ preventScroll: true });
         }}>
-        {choice && <AccessoryPicker directory={catalog} options={refreshing ? [] : choice.independentKey ? independentOptions : options}
+        {choice && <AccessoryPicker directory={catalog} options={refreshing ? [] : pickerOptions}
           notice={error || message} refreshing={refreshing}
           independent={Boolean(choice.independentKey)} selected={selected} initial={choice.initial}
-          quantity={fields.quantity} disabled={!canPick || checking} cancel={cancel} refresh={retry}
+          quantity={fields.quantity} disabled={!canPick || checking || Boolean(choice.independentKey && invalid.size)}
+          cancel={cancel} refresh={retry}
           save={(item, count) => choice.independentKey ? addSeparate(choice.independentKey, item, count) : change(choice.initial, item, count)} />}
       </DialogContent>
     </Dialog>

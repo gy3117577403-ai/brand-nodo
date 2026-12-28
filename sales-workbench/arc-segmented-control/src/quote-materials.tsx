@@ -2,9 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, Plus, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
-import { Checkbox } from "./arc/checkbox/checkbox";
-import { Input } from "./arc/input/input";
-import { explain, type DoorLockChoice, type Specs } from "./selection-api";
+import type { DoorLockChoice, Specs } from "./selection-api";
 import { isAE } from "./fitting-layout";
 import { QuoteAssembly } from "./quote-assembly";
 import { useDrawerItem } from "./arc/drawer/drawer";
@@ -27,8 +25,6 @@ export type StandaloneAccessory = {
 };
 type MaterialActions = {
   onAdd: (kind: ModelKind, part: PricePart) => void;
-  onAddStandalone?: (item: StandaloneAccessory) => Promise<void>;
-  allowAttached: boolean;
   afterClose: () => void;
 };
 
@@ -41,26 +37,14 @@ function MaterialDialog({ picking, context, productUnit, ...actions }: {
 }
 
 function MaterialChooser({ kind: initialKind, initial, visible, context, productUnit,
-  onAdd, onAddStandalone, allowAttached, afterClose }: {
+  onAdd, afterClose }: {
   kind: ModelKind; initial?: PricePart; visible: boolean; context: ModelContext; productUnit: string;
 } & MaterialActions) {
   const [kind, setKind] = useState(initialKind);
-  const [manual, setManual] = useState(false);
-  const [manualName, setManualName] = useState("");
-  const [manualSpec, setManualSpec] = useState("");
-  const [manualUnit, setManualUnit] = useState("件");
-  const [standaloneKey] = useState(() => crypto.randomUUID());
-  const [saving, setSaving] = useState(false);
-  const pending = useRef(false);
   const catalog = usePriceCatalog(kind, context);
   const [previewId, setPreview] = useState("");
   const [order, setOrder] = useState<string[]>([]);
-  const [selection, setSelection] = useState<{ item: PriceRecord | PricePart; standalone: boolean } | undefined>(
-    initial ? { item: initial, standalone: false } : undefined,
-  );
-  const choice = selection?.item;
-  const separateOnly = Boolean(onAddStandalone && !allowAttached);
-  const standalone = separateOnly || Boolean(onAddStandalone && (manual || selection?.standalone));
+  const [choice, setChoice] = useState<PriceRecord | PricePart | undefined>(initial);
   const [quantity, setQuantity] = useState(initial ? String(initial.perUnit) : "1");
   const [error, setError] = useState("");
   const focus = useRef<HTMLElement>(null);
@@ -95,102 +79,44 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
     const next = modelKinds.find(category => category === value);
     if (!next || next === kind) return;
     setKind(next);
-    setSelection(undefined);
+    setChoice(undefined);
     setQuantity("1");
     setError("");
     if (scroller.current) scroller.current.scrollTop = 0;
   }
-  function select(record: PriceRecord, separate = separateOnly) {
-    if (separateOnly && choice?.id === record.id) {
-      setSelection(undefined);
-      setQuantity("1");
-      setError("");
-      return;
-    }
-    if (choice?.id !== record.id || standalone !== separate) setQuantity("1");
-    setSelection({ item: record, standalone: separate });
+  function select(record: PriceRecord) {
+    if (choice?.id !== record.id) setQuantity("1");
+    setChoice(record);
     setError("");
   }
-
-  function changeManual(next: boolean) {
-    setManual(next);
-    setSelection(undefined);
-    setQuantity("1");
-    setError("");
-  }
-
-  function quoteMode(record: PriceRecord) {
-    if (separateOnly) return <div className="quote-attachment-item-control" onClick={event => event.stopPropagation()}>
-      <Button type="button" size="sm" variant="secondary" disabled={saving || record.applicable === false}
-        aria-pressed={record.id === choice?.id} onClick={() => select(record)}>
-        {record.id === choice?.id ? "已选" : "选用"}
-      </Button>
-    </div>;
-    return <div className="quote-attachment-item-control" onClick={event => event.stopPropagation()}>
-      <Checkbox label="单独报价" aria-label={record.name + "，单独报价"}
-        checked={choice?.id === record.id && standalone}
-        disabled={!onAddStandalone || saving || record.applicable === false || record.hasSalesPrice === false}
-        onCheckedChange={checked => select(record, checked === true)} />
-    </div>;
-  }
-  async function add() {
-    if (pending.current || (!standalone && !allowAttached) || (!manual && (!choice || !valid || missingPrice))) return;
+  function add() {
+    if (!choice || !valid || missingPrice) return;
     const count = Number(quantity);
-    const byMetre = !standalone && choice?.measure === "metre";
+    const byMetre = choice.measure === "metre";
     const format = byMetre ? /^\d+(\.\d{1,3})?$/ : /^\d+$/;
     if (!format.test(quantity) || !(count > 0 && count <= 10000)) {
       setError(byMetre ? "请输入有效用量，按米最多三位小数。" : "请输入 1–10000 的整数数量。");
       return;
     }
-    const part = !manual && choice && {
+    onAdd(kind, {
       id: choice.id, code: choice.code, name: choice.name, unit: choice.unit, measure: choice.measure,
       specification: choice.specification, version: choice.version, price: choice.price,
-      basis: choice.basis, note: choice.note, revision: choice.revision, perUnit: standalone ? 1 : count,
-    };
-    if (!standalone) {
-      if (part) onAdd(kind, part);
-      return;
-    }
-    const item: StandaloneAccessory = part ? {
-      key: standaloneKey, name: part.name, specification: part.specification || part.code || part.name,
-      unit: part.unit, quantity: String(count), catalogParts: { [kind]: [part] },
-    } : {
-      key: standaloneKey, name: manualName.trim(), specification: manualSpec.trim(),
-      unit: manualUnit.trim(), quantity: String(count),
-    };
-    if (!item.name || !item.specification || !item.unit) {
-      setError("请填写附件名称、规格型号和单位。");
-      return;
-    }
-    pending.current = true;
-    setSaving(true);
-    setError("");
-    try {
-      await onAddStandalone?.(item);
-    } catch (cause) {
-      setError(explain(cause));
-    } finally {
-      pending.current = false;
-      setSaving(false);
-    }
+      basis: choice.basis, note: choice.note, revision: choice.revision, perUnit: count,
+    });
   }
 
-  const description = item ? [item.code, item.specification].filter(Boolean).join(" · ") :
-    separateOnly ? "独立附件单列为报价产品，按整单填写数量。" : undefined;
-  const resultList = <PriceCatalog key={kind} kind={kind} data={catalog} onOpen={open}
-    renderItemControl={!initial ? quoteMode : undefined}
-    toolbarAction={onAddStandalone && !initial && <Button type="button" size="sm" variant="secondary" disabled={saving}
-      onClick={() => changeManual(true)}>手工录入独立附件</Button>} />;
+  const description = item ? [item.code, item.specification].filter(Boolean).join(" · ") : undefined;
+  const resultList = <PriceCatalog key={kind} kind={kind} data={catalog} onOpen={open} />;
   return <DialogContent className="arc-workbench-theme price-drawer-picker" closeLabel="关闭选材"
-    title={item?.name ?? (initial ? "选择" + partLabels[kind] : separateOnly ? "添加独立附件" : "添加附件")}
+    title={item?.name ?? (initial ? "选择" + partLabels[kind] : "添加附件")}
     description={description}
     {...(!description && { "aria-describedby": undefined })}
     onEscapeKeyDown={(event) => {
-      if (saving || scroller.current?.querySelector('[data-filter-trigger][aria-expanded="true"]')) event.preventDefault();
+      if (scroller.current?.querySelector('[data-filter-trigger][aria-expanded="true"]')) event.preventDefault();
       else if (previewId) { event.preventDefault(); closePreview(); }
     }}
     onCloseAutoFocus={(event) => { event.preventDefault(); afterClose(); }}>
-    <div className="price-pick-results" ref={scroller} hidden={Boolean(item) || manual}>
+    <div className="price-pick-results" ref={scroller} hidden={Boolean(item)}>
       {initial ? resultList : <Tabs value={kind} onValueChange={changeKind}>
         <TabsList variant="workbench" aria-label="附件类别">
           {modelKinds.map(category => <TabsTrigger key={category} value={category}>{partLabels[category]}</TabsTrigger>)}
@@ -209,7 +135,6 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
         <section className="price-detail-info" aria-label="当前预览型号">
           <PriceFacts item={item} />
           <MaterialTags item={item} info={catalog.materialCatalog} full />
-          {!initial && !separateOnly && quoteMode(item)}
           <Button size="sm" variant="secondary"
             disabled={item.hasSalesPrice === false || item.applicable === false || (choice?.id === item.id && choice.revision === item.revision)} onClick={() => select(item)}>
             {item.hasSalesPrice === false ? "请联系管理员补充销售价" : item.applicable === false ? "不适用当前柜型" : choice?.id === item.id && choice.revision === item.revision ? "已选此型号" : "选用此型号"}
@@ -217,31 +142,16 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
         </section>
       </div>
     </>}
-    {manual && <>
-      <div className="price-pick-header">
-        <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => changeManual(false)}>
-          <ChevronLeft size={15} />返回选料目录
-        </Button>
-      </div>
-      <fieldset className="quote-accessory-manual" disabled={saving}>
-        <Input label="附件名称" value={manualName} maxLength={200} onChange={event => setManualName(event.target.value)} />
-        <Input label="规格型号" value={manualSpec} maxLength={200} onChange={event => setManualSpec(event.target.value)} />
-        <Input label="单位" value={manualUnit} maxLength={24} onChange={event => setManualUnit(event.target.value)} />
-      </fieldset>
-    </>}
     <div className="price-pick-footer">
-      <div className="price-choice"><small>{manual ? "录入方式" : "已选型号"}</small><strong>{manual ? "手工录入" : choice?.name || "尚未选择"}</strong></div>
-      <label>{standalone ? "订购数量" : "每" + productUnit + "用量"}
-        <input inputMode={standalone ? "numeric" : "decimal"} value={quantity}
-          disabled={saving || !manual && !choice} onChange={(event) => { setQuantity(event.target.value); setError(""); }} />
-        <span>{manual ? manualUnit : choice?.unit}</span>
+      <div className="price-choice"><small>已选型号</small><strong>{choice?.name || "尚未选择"}</strong></div>
+      <label>每{productUnit}用量
+        <input inputMode={choice?.measure === "metre" ? "decimal" : "numeric"} value={quantity}
+          disabled={!choice} onChange={event => { setQuantity(event.target.value); setError(""); }} />
+        <span>{choice?.unit}</span>
       </label>
-      <Button type="button" size="sm" loading={saving} disabled={saving || ((!valid || missingPrice) && !manual) || (!allowAttached && !standalone)}
-        onClick={() => void add()}>{standalone ? "加入报价" : "加入清单"}</Button>
-      {!allowAttached && !standalone && <p className="price-pick-note">随柜附件可在物料 BOM 中选配。</p>}
-      {!initial && !onAddStandalone && <p className="price-pick-note">选择柜体系列后可单独报价。</p>}
-      {!manual && missingPrice && valid && <p className="price-error" role="alert">请更换附件或联系管理员补充销售价。</p>}
-      {choice && !manual && !catalog.busy && !valid && <p className="price-error" role="alert">已选型号已更新、已迁移或不适用，请重新选择。</p>}
+      <Button type="button" size="sm" disabled={!valid || missingPrice} onClick={add}>加入清单</Button>
+      {missingPrice && valid && <p className="price-error" role="alert">请更换附件或联系管理员补充销售价。</p>}
+      {choice && !catalog.busy && !valid && <p className="price-error" role="alert">已选型号已更新、已迁移或不适用，请重新选择。</p>}
       {error && <p className="price-error" role="alert">{error}</p>}
     </div>
   </DialogContent>;
@@ -270,19 +180,24 @@ export function QuotePartsList({ items, base, change, remove, invalid, empty = "
   </>;
 }
 
-export function QuoteMaterials({ fields, revision, onPreview, parts, context, base, disabled, onChange, onDoorLock, onAddStandalone, openAccessoryInitially }: {
+export function QuoteMaterials({ fields, revision, onPreview, parts, context, base, disabled, onChange, onDoorLock, onAddStandalone, openAccessoryInitially,
+  standaloneRequest, standaloneTrigger, onStandaloneConsumed, onStandaloneReady }: {
   fields: Specs; revision: number;
   onPreview?:()=>void; parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
   onChange?: (parts: QuoteParts) => void;
   onDoorLock?: (choice: DoorLockChoice) => void;
   onAddStandalone?: (item: StandaloneAccessory) => Promise<void>;
   openAccessoryInitially?: boolean;
+  standaloneRequest?: number;
+  standaloneTrigger?: HTMLElement;
+  onStandaloneConsumed?: () => void;
+  onStandaloneReady?: (ready: boolean) => void;
 }) {
   // AE-101/202 use the existing technical BOM. New sales cabinets use assembly-approved parts only.
   const assembly = !fields.kind || (fields.kind === "cabinet" && !isAE(fields.model));
   const allowAttached = !assembly && Boolean(onChange);
   const matched = isSalesAE(fields);
-  const canPick = !matched && Boolean(allowAttached || onAddStandalone);
+  const canPick = !matched && allowAttached;
   const [picking, setPicking] = useState<Picking | undefined>(() => !assembly && openAccessoryInitially && canPick
     ? { kind: "accessory", sequence: 1 } : undefined);
   const sequence = useRef(1);
@@ -303,14 +218,15 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
     {assembly ? <QuoteAssembly fields={fields} revision={revision} context={context} selected={selected}
       disabled={disabled} onChange={onChange} onDoorLock={matched ? onDoorLock : undefined} openInitially={openAccessoryInitially}
       onStandalone={matched ? onAddStandalone : undefined}
-      onOtherStandalone={!matched && onAddStandalone ? () => open("accessory") : undefined} /> : <section aria-label="附件">
+      standaloneRequest={standaloneRequest} standaloneTrigger={standaloneTrigger}
+      onStandaloneConsumed={onStandaloneConsumed} onStandaloneReady={onStandaloneReady} /> : <section aria-label="附件">
       <div className="price-material-heading">
         <h3>附件</h3>
         {canPick && <Button ref={addTrigger} size="sm" variant="ghost" disabled={disabled} onClick={() => open("accessory")}>
           <Plus size={14} aria-hidden="true" />添加附件
         </Button>}
       </div>
-      {(onChange || selected.length > 0 || !onAddStandalone) && <QuotePartsList invalid={compatibility.invalid} items={selected} base={base} empty="暂无附件"
+      <QuotePartsList invalid={compatibility.invalid} items={selected} base={base} empty="暂无附件"
         change={onChange && !disabled ? part => {
           const kind = kindOf(part);
           if (kind) open(kind, part);
@@ -318,14 +234,10 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
         remove={onChange && !disabled ? part => {
           const kind = kindOf(part);
           if (kind) onChange({ ...data, [kind]: data[kind]?.filter(entry => entry.id !== part.id) });
-        } : undefined} />}
+        } : undefined} />
     </section>}
     {canPick && <Dialog open={Boolean(picking)} onOpenChange={(next) => { if (!next && !disabled) setPicking(undefined); }}>
-      <MaterialDialog picking={picking} context={context} productUnit={base} allowAttached={allowAttached}
-        onAddStandalone={onAddStandalone && (async item => {
-          await onAddStandalone(item);
-          setPicking(undefined);
-        })}
+      <MaterialDialog picking={picking} context={context} productUnit={base}
         afterClose={() => (trigger.current ?? addTrigger.current)?.focus({ preventScroll: true })}
         onAdd={(kind, part) => {
           if (!allowAttached) return;

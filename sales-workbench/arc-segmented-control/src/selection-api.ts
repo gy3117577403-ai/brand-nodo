@@ -62,6 +62,7 @@ export type Specs = Record<SpecKey, string> & {
   salesAssembly?: {
     scope: string; standard: AssemblyRow[]; source: string; confirmedAt: string;
     configuration?: AssemblyConfiguration;
+    optionParents?: Record<string, string>;
     processes?: AssemblyProcess[];
     doorLock?: Pick<AssemblyDoorLock, "value" | "current" | "deltaCents">;
   };
@@ -232,6 +233,7 @@ export type AssemblyProcess = Pick<AssemblyRow, "id" | "name" | "code" | "unit" 
 export type AssemblyItem = Omit<PricePart, "note"> & Partial<Pick<PriceRecord,
   "meshUrl" | "imageUrl" | "image2x" | "previewKind" | "modelCode" | "customModel">> & {
   kind: ModelKind; fixed: boolean; standalone?: boolean; hasSalesPrice?: boolean; hasBusinessPrice?: boolean;
+  parentItemId?: string;
 };
 export type AssemblyPreview = {
   ready: boolean;
@@ -239,6 +241,7 @@ export type AssemblyPreview = {
   doorLock?: AssemblyDoorLock;
   standard: AssemblyRow[];
   configuration?: AssemblyConfiguration;
+  optionParents?: Record<string, string>;
   processes?: AssemblyProcess[];
   options: AssemblyItem[];
   independent?: string[];

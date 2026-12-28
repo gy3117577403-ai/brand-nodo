@@ -138,10 +138,30 @@ async function run() {
   const assembly = page.locator(".quote-assembly");
   const button = (host, name) => host.getByRole("button", { name, exact: true });
   const dialog = name => page.getByRole("dialog", { name, exact: true });
+  const rail = page.locator(".sel-product-rail");
+  async function productCommand(name, checkEnabled) {
+    await button(rail, "添加产品").click();
+    const menu = page.getByRole("menu", { name: "添加产品", exact: true });
+    const command = menu.getByRole("menuitem", { name, exact: true });
+    if (checkEnabled === undefined) {
+      await command.click();
+    } else {
+      await menu.getByRole("menuitem", { name, exact: true, disabled: !checkEnabled }).waitFor();
+      assert.equal((await command.getAttribute("aria-disabled")) === "true", !checkEnabled);
+      await page.keyboard.press("Escape");
+    }
+    await menu.waitFor({ state: "hidden" });
+  }
+  const checkStandalone = enabled => productCommand("新增独立附件", enabled);
+  async function openPicker(name) {
+    assert.equal(await button(assembly, "添加独立附件").count(), 0);
+    if (name === "添加独立附件") await productCommand("新增独立附件");
+    else await button(assembly, name).click();
+  }
   const input = name => page.locator('.sel-specs [data-spec="' + name + '"] input:visible');
   const optional = assembly.locator(".assembly-selected");
-  const selected = optional.getByRole("list", { name: "选配清单" }).locator("li").filter({ hasText: box });
-  const hinge = assembly.getByRole("list", { name: "标配清单" }).locator("li").filter({ hasText: "AE 箱铰链配件" });
+  const selected = optional.getByRole("list", { name: "选配清单" }).locator(":scope > li").filter({ hasText: box });
+  const hinge = assembly.getByRole("list", { name: "标配清单" }).locator(":scope > li").filter({ hasText: "AE 箱铰链配件" });
   const add = button(assembly, "添加附件");
   const picker = dialog("添加附件");
   const choice = popup => popup.locator(".assembly-options button[aria-pressed]").filter({ hasText: box });
@@ -219,9 +239,12 @@ async function run() {
       && el.getBoundingClientRect().left >= -1 && el.getBoundingClientRect().right <= innerWidth + 1);
     if (narrow) {
       assert(await fits(popup) && await fits(row));
-      // The unfiltered eight-area accordion scrolls even with a single matching part.
-      const offset = await popup.locator(".assembly-areas").evaluate(el => { el.scrollTop = 12; return el.scrollTop; });
-      assert(offset > 0);
+      // Empty categories are hidden. A single compatible item can fit without a scrollbar.
+      const { offset, overflow } = await popup.locator(".assembly-areas").evaluate(el => {
+        el.scrollTop = 12;
+        return { offset: el.scrollTop, overflow: el.scrollHeight > el.clientHeight };
+      });
+      assert.equal(offset > 0, overflow);
     }
     const state = () => popup.evaluate(el => ({
       search: el.querySelector('input[type="search"]').value,
@@ -294,13 +317,14 @@ async function run() {
     await page.locator('[data-spec="frontDoor"] [role="combobox"]').click();
     await page.getByRole("option", { name, exact: true }).click();
   }
-  async function amounts(row, perUnit, total) {
-    await row.locator('[aria-label="每台用量"]').filter({ hasText: perUnit + " 件" }).waitFor();
-    assert.equal(await row.locator('[aria-label="整单用量"]').textContent(), total + " 件");
+  const ownAmounts = row => row.locator(":scope > .assembly-amounts, :scope > .assembly-adjust > .assembly-amounts");
+  async function amounts(row, perUnit, total, unit = "件") {
+    await ownAmounts(row).locator('[aria-label="每台用量"]').filter({ hasText: perUnit + " " + unit }).waitFor();
+    assert.equal(await ownAmounts(row).locator('[aria-label="整单用量"]').textContent(), total + " " + unit);
   }
   async function singleAmount(row, count) {
-    await row.locator('[aria-label="用量"]').waitFor();
-    assert.equal(await row.locator(".assembly-amounts").innerText(), count + " 件");
+    await ownAmounts(row).locator('[aria-label="用量"]').waitFor();
+    assert.equal(await ownAmounts(row).innerText(), count + " 件");
     assert.equal(await assembly.locator('.assembly-row-labels, [aria-label="整单用量"], [aria-label="每台用量"]').count(), 0);
   }
   try {
@@ -356,7 +380,7 @@ async function run() {
             await history.keyboard.press("l");
             assert.equal(await history.getByRole("dialog", { name: "更换标配门锁" }).count(), 0);
           }
-          await amounts(section.getByRole("list", { name: "标配清单" }).locator("li").filter({ hasText: "AE 箱铰链配件" }), 6, 12);
+          await amounts(section.getByRole("list", { name: "标配清单" }).locator(":scope > li").filter({ hasText: "AE 箱铰链配件" }), 6, 12);
           await shot("history", section);
         } else {
           await section.getByText(/历史选型未记录标配明细/).waitFor();
@@ -389,11 +413,11 @@ async function run() {
       const edit = title.getByRole("button", { name: /编辑产品名称/ });
       await edit.waitFor();
       assert.doesNotMatch(await title.innerText(), /配置中|新增产品/);
-      const rail = page.locator(".sel-product-rail");
       await button(rail, "添加产品").waitFor();
       await rail.getByText(/配置中/).waitFor();
-      for (const [action, name] of [[edit, "重命名产品"], [button(rail, "添加产品"), "新增产品"]]) {
-        await action.click();
+      for (const name of ["重命名产品", "新增产品"]) {
+        if (name === "重命名产品") await edit.click();
+        else await productCommand("新增柜体产品");
         const form = page.getByRole("form", { name, exact: true });
         await button(form, "取消").click();
         await edit.waitFor();
@@ -416,20 +440,21 @@ async function run() {
         assert(!Object.hasOwn(processes[0], "price"));
         assert.equal(standard.length, size);
         await list.waitFor();
-        const rows = list.getByRole("listitem");
+        const rows = list.locator(":scope > li");
         const single = standard.filter(item => !["30199000155", "30199000156"].includes(item.code));
-        const rods = size === 4;
+        const rods = standard.some(item => item.code === "30199000155");
         const foam = rows.filter({ hasText: /发泡/ });
         await foam.waitFor();
         assert.equal(await foam.locator(".assembly-amounts").innerText(), "5.45441 米");
-        assert.equal(await rows.count(), single.length + Number(rods) + 1);
+        await assembly.getByRole("button", { name: "标配 " + (single.length + 1) + " 项", exact: true }).waitFor();
+        assert.equal(await rows.count(), single.length + 1);
         for (const [index, item] of single.entries()) {
           const row = rows.nth(index);
           assert.equal(await row.locator("[title]").first().evaluate(node => node.firstChild.textContent), item.name);
           await singleAmount(row, item.perUnit);
         }
         if (rods) {
-          const pair = rows.filter({ hasText: "配套锁杆" });
+          const pair = rows.filter({ hasText: "MS821" }).locator(":scope > .assembly-children > li").filter({ hasText: "配套锁杆" });
           assert.equal(await pair.count(), 1);
           assert.equal(await pair.locator(".assembly-amounts").innerText(), "1 套");
           assert.doesNotMatch(await pair.innerText(), /155|156/);
@@ -459,7 +484,7 @@ async function run() {
       await verify(installed, 4, 54.60);
       await shot("supplied-standards", assembly);
       for (const name of ["添加附件", "添加独立附件"]) {
-        await button(assembly, name).click();
+        await openPicker(name);
         const popup = dialog(name);
         await popup.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
         await popup.locator(".assembly-options").getByText(/A4 资料盒/).first().waitFor();
@@ -482,6 +507,36 @@ async function run() {
         await verify(await next, size, amount);
       }
       assert.deepEqual((await read())[0], blank);
+      await openPicker("添加附件");
+      const pick = async (popup, text) => {
+        await popup.getByRole("searchbox", { name: "查找附件" }).fill(text);
+        await popup.locator(".assembly-options button[aria-pressed]").first().click();
+      };
+      await pick(picker, "吊环");
+      await button(picker, "加入选配").click();
+      const plate = optional.getByRole("list", { name: "吊环配件" }).getByText("吊环加强板", { exact: true });
+      await plate.waitFor();
+      await Promise.all([
+        page.waitForResponse(r => r.url() === line && r.request().method() === "PUT"),
+        button(page, "暂存").click(),
+      ]);
+      const attached = await read();
+      assert.equal(attached.length, 1);
+      assert.deepEqual(parts(attached[0]).map(p => [p.code, p.perUnit]), [["30315000020", 4]]);
+      await page.reload();
+      await plate.waitFor();
+      await openPicker("添加独立附件");
+      const loose = dialog("添加独立附件");
+      await pick(loose, "JN-ATT-011");
+      await loose.getByRole("textbox", { name: /独立数量/ }).fill("3");
+      await button(loose, "添加独立附件").click();
+      await loose.waitFor({ state: "hidden" });
+      const inserted = await read();
+      assert.equal(inserted.length, 2);
+      assert.deepEqual(parts(inserted[0]), parts(attached[0]));
+      assert.equal(inserted[1].fields.accessorySource, inserted[0].key);
+      assert.equal(inserted[1].fields.quantity, "3");
+      assert.equal(parts(inserted[1])[0].code, "JN-ATT-011");
       assert.deepEqual(errors, []);
       console.log("AE 1000×1800×600: panel matches all installed standards, each charged once as supplies, lock links restored.");
       return;
@@ -545,7 +600,6 @@ async function run() {
     await checkLabels();
     await shot("empty", assembly);
     if (pendingReview) {
-      const separate = button(assembly, "添加独立附件");
       const prompt = "当前配置暂无已适配的选配件";
       const refresh = button(assembly, "重新匹配");
       const endpoint = origin + "/api/price-library/materials/mount-directory";
@@ -570,7 +624,8 @@ async function run() {
         });
         assert.equal(session.status(), 303);
         await assembly.getByText(prompt, { exact: true }).waitFor();
-        assert(await add.isDisabled() && await separate.isDisabled());
+        assert(await add.isDisabled());
+        await checkStandalone(false);
         assert.equal(await add.getAttribute("title"), prompt);
         assert.doesNotMatch(await assembly.innerText(), /暂无可单独添加的适配件|试装资料盒/);
         await shot("pending-review", assembly);
@@ -585,7 +640,7 @@ async function run() {
         checkStandard(active.standard, cold);
         assert.deepEqual(active.options.map(p => p.id), [key]);
         for (const name of ["添加附件", "添加独立附件"]) {
-          await button(assembly, name).click();
+          await openPicker(name);
           const popup = dialog(name);
           await popup.getByRole("searchbox", { name: "查找附件" }).fill("JN-ATT-011");
           await choice(popup).waitFor();
@@ -613,12 +668,13 @@ async function run() {
         checkStandard(revoked.standard, cold);
         assert.deepEqual(revoked.options, []);
         await amounts(hinge, 6, 12);
-        assert(await add.isDisabled() && await separate.isDisabled());
+        assert(await add.isDisabled());
+        await checkStandalone(false);
         await match(true);
         await refresh.click();
         await page.waitForFunction(() => [...document.querySelectorAll(".quote-assembly button")]
           .some(b => b.textContent.trim() === "添加附件" && !b.disabled));
-        assert(await separate.isEnabled());
+        await checkStandalone(true);
         assert.deepEqual((await read())[0], draft, "Match changes do not rewrite a sales draft");
         assert.deepEqual(errors, []);
         console.log("PASS both pickers follow technical matching, stale additions rejected, draft preserved");
@@ -635,7 +691,7 @@ async function run() {
       console.log("PASS AE door lock selection, persisted standards, history, pricing, door and product changes");
       return;
     }
-    const lockRow = assembly.getByRole("list", { name: "标配清单" }).locator("li").filter({ hasText: "MS813" });
+    const lockRow = assembly.getByRole("list", { name: "标配清单" }).locator(":scope > li").filter({ hasText: "MS813" });
     assert(await button(lockRow, "换锁").isDisabled(), "Without an approved lock model the standard lock is read-only");
     await assembly.getByText(/暂无可更换的已适配门锁/).waitFor();
     await assembly.scrollIntoViewIfNeeded();
@@ -650,7 +706,10 @@ async function run() {
     await candidate.click();
     const amount = picker.getByRole("textbox", { name: /每台用量/ });
     await candidate.click();
-    assert.equal(await candidate.getAttribute("aria-pressed"), "true", "Attached picker keeps the current part selected");
+    assert.equal(await candidate.getAttribute("aria-pressed"), "false", "A second click clears the attached choice");
+    await amount.waitFor({ state: "hidden" });
+    assert(await button(picker, "加入选配").isDisabled());
+    await candidate.click();
     assert(await amount.isVisible());
     assert(await button(picker, "加入选配").isEnabled());
     if (withModel) {
@@ -807,10 +866,13 @@ async function run() {
           return;
         }
         const [id, perUnit, total] = expected[0];
-        const row = list.locator("li").filter({ hasText: id === "9203" ? "MS821" : "MS813" });
+        const row = list.locator(":scope > li").filter({ hasText: id === "9203" ? "MS821" : "MS813" });
         assert.equal((text.match(/MS813|MS821/g) ?? []).length, 1, "The only lock name belongs to its standard part");
         assert.equal(await button(row, "换锁").count(), 1);
         await amounts(row, perUnit, total);
+        const rods = row.locator(":scope > .assembly-children > li").filter({ hasText: "配套锁杆" });
+        assert.equal(await rods.count(), id === "9203" ? 1 : 0);
+        if (id === "9203") await amounts(rods, 1, 2, "套");
       }
       async function changeLock(value, expected, shortcut = false) {
         if (shortcut) {
@@ -908,7 +970,7 @@ async function run() {
       await page.getByText(/双开门不适用单把 MS813/).first().waitFor();
       assert.deepEqual(locks((await (await restored).json()).standard), pair);
       await changeLock("MS821", large);
-      await button(page.locator(".sel-product-rail"), "添加产品").click();
+      await productCommand("新增柜体产品");
       const form = page.locator(".sel-form-pane").getByRole("form", { name: "新增产品" });
       await form.getByRole("textbox").fill("第二件门锁试件");
       await button(form, "添加").click();
@@ -949,7 +1011,7 @@ async function run() {
       assert.doesNotMatch(hint, /安装板|门板同材|配件随柜体材质匹配|不锈钢配件|普钢配件/);
       assert.equal(await changeMarkers.count(), 0, "Saved material is now the baseline");
       if (material === galvanized) assert.match(hint, /暂无柜体面价/);
-      assert(await button(assembly, "添加独立附件").isDisabled(), "An attached item cannot be sold separately again");
+      await checkStandalone(false);
       await cabinet.scrollIntoViewIfNeeded();
       await shot("configured-" + material.value);
       assert.equal(await page.locator("#sales-output-progress").getByRole("button", { name: "调价" }).count(), 0);
@@ -1176,7 +1238,7 @@ async function run() {
     if (withModel) {
       await page.setViewportSize({ width: 390, height: 720 });
       await button(page, "逐项选型").click();
-      await button(assembly, "添加独立附件").click();
+      await openPicker("添加独立附件");
       await preview(standalone, "inspect");
       await button(standalone, "取消").click();
       await standalone.waitFor({ state: "hidden" });
@@ -1186,9 +1248,7 @@ async function run() {
     await input("quantity").fill("3");
     await input("quantity").press("Tab");
     await amounts(hinge, 6, 18);
-    const independent = assembly.locator(".assembly-independent");
-    assert.equal(await independent.innerText(), "添加独立附件");
-    await button(assembly, "添加独立附件").click();
+    await openPicker("添加独立附件");
     await checkAreas(standalone);
     assert.doesNotMatch(await standalone.innerText(), /未匹配附件|铰链配件|手工录入/);
     const optionButton = choice(standalone);
@@ -1232,8 +1292,7 @@ async function run() {
     await page.locator('button[data-product-key="' + enclosure.key + '"]').click();
     await amounts(hinge, 6, 18);
     assert(await add.isDisabled(), "Independent item unavailable as an attached part");
-    assert(await button(assembly, "添加独立附件").isDisabled(), "Independent item unavailable twice");
-    assert.match(await independent.innerText(), /暂无可单独添加的适配件/);
+    await checkStandalone(false);
     const standalonePrice = await calculate();
     assert(standalonePrice.ok(), "Independent price returned " + standalonePrice.status());
     assert.equal((await standalonePrice.json()).result.total, 3050, "3 cabinets and 4 separate accessories once");

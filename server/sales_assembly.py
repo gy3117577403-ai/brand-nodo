@@ -100,7 +100,13 @@ def configuration_snapshot(sheet):
         item = {k: row[k] for k in ("id", "name", "code", "unit", "perUnit", "inner", "parentItemId") if k in row}
         item["total"] = round(row["perUnit"] * sheet["units"], 6) if row.get("perUnit") is not None else None
         processes.append(item)
-    return dict(configuration={k: configuration[k] for k in ("target", "revision")}, processes=processes)
+    snapshot = dict(configuration={k: configuration[k] for k in ("target", "revision")}, processes=processes)
+    installed = {r["id"] for r in sheet["rows"] if not r["depth"]}
+    parents = {k: v for k, v in configuration.get("parentItemIds", {}).items()
+               if k in configuration.get("options", {}) and k in installed and v in installed}
+    if parents:
+        snapshot["optionParents"] = parents
+    return snapshot
 
 
 def lock_groups(sheet):
@@ -328,7 +334,8 @@ class Assembly:
         show = quote_bom.prices_visible(self.db)
         chosen = {p["id"]: p for p in selected}
         separate = {p["id"] for p in independent}
-        available = (sheet or self.base).get("configuration", {}).get("options")
+        configuration = (sheet or self.base).get("configuration", {})
+        available = configuration.get("options")
         for key, item in self.options.items():
             if available is not None and available.get(key) is None:
                 continue
@@ -344,8 +351,10 @@ class Assembly:
                 count = chosen[key]["perUnit"]
             fields = {k: item[k] for k in ("id", "code", "name", "kind", "unit", "measure",
                                             "specification", "revision", "version")}
+            if parent := configuration.get("parentItemIds", {}).get(key):
+                fields["parentItemId"] = parent
             yield dict(fields, perUnit=count, fixed=bool(self.configuration or item.get("assemblyCount") or key in self.following),
-                       standalone=key not in self.following,
+                       standalone=key not in self.following and not parent,
                        hasSalesPrice=price_library.sales_price(item) is not None,
                        hasBusinessPrice=item["price"] is not None and item["basis"] == "业务价",
                        price=item["price"] if show else None, basis=item["basis"] if show else "")
@@ -376,7 +385,8 @@ def check_independent(assembly, attached, independent, *, sheet=None):
     for part in installation_picks(assembly, independent):
         key = part["id"]
         item = assembly.options.get(key)
-        need(item and key not in assembly.following, NO_MATCH)
+        need(item and key not in assembly.following and
+             key not in mounted.get("configuration", {}).get("parentItemIds", {}), NO_MATCH)
         # The sales line holds the order quantity. The technical fit is tested at the
         # same per-cabinet quantity as in Assembly.choices, including dedicated hardware.
         assembly.check([*attached, dict(part, perUnit=item.get("assemblyCount"))])
@@ -393,7 +403,9 @@ def independent_pick(db, company, qid, cabinet, raw):
     assembly.require_sale(part)
     need(part["id"] not in assembly.following, NO_MATCH)
     attached = installation_picks(assembly, parts(fields.get("catalogParts", {})))
-    check_distinct({row["id"] for row in assembly.check(attached)["rows"]}, [*existing, part])
+    mounted = assembly.check(attached)
+    need(part["id"] not in mounted.get("configuration", {}).get("parentItemIds", {}), NO_MATCH)
+    check_distinct({row["id"] for row in mounted["rows"]}, [*existing, part])
     assembly.check_addition(attached, part, existing)
     return picks
 

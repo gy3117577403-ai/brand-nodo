@@ -113,6 +113,13 @@
 .quote-product-menu [role="menuitem"] > svg:last-child { margin-inline-start: auto; }
 .quote-product-menu [role="menuitem"][aria-expanded="true"] { background: var(--surface-muted); }
 .quote-product-menu-divider { height: 1px; margin: 4px 7px; background: var(--border); }
+.quote-product-add-reason {
+  padding: 1px 11px 6px;
+  color: var(--text-secondary);
+  font-size: var(--workspace-caption-size, 12px);
+  line-height: 1.4;
+  white-space: normal;
+}
 .quote-product-delete-dialog { overflow-wrap: anywhere; }
 .quote-product-delete-dialog [role="alert"] { color: var(--rose-ink); }
 .quote-product-delete-actions { display: flex; justify-content: flex-end; gap: 8px; }

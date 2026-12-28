@@ -75,6 +75,12 @@ class ConfiguredSales(unittest.TestCase):
         result = library.resolve_tree(inventory, spec, [leaf], {}, dict(binding, allowed={leaf}), True)
         self.assertEqual(result["warnings"], [])
         self.assertCountEqual([r["id"] for r in result["items"] if r["id"] in members], members)
+        parents = result["configuration"]["parentItemIds"]
+        for part in kits[library.POSTS]["parts"]:
+            self.assertEqual(parents[part["id"]], leaf)
+        lock = next(r["id"] for r in result["items"] if r["code"] == library.standards.AE_LARGE_LOCK)
+        for part in kits[library.RODS]["parts"]:
+            self.assertEqual(parents[part["id"]], lock)
         self.assertFalse(kits.keys() & {r["id"] for r in result["items"]})
         broken = library.resolve_tree(inventory, spec, [], {"removed": {kits[library.RODS]["parts"][0]["id"]}},
                                       binding, True)
@@ -131,6 +137,29 @@ class ConfiguredSales(unittest.TestCase):
         self.assertTrue(removed["invalid"])
         with self.assertRaises(Problem):
             sales_assembly.independent_pick(self.db, wb.COMPANY, QUOTE, dict(self.line, fields=sample()), picks)
+
+    def test_optional_branch_is_bound_to_installed_hardware_and_not_a_loose_sale(self):
+        self.nodes["ring"]["parent"] = "hinges"
+        self.release(0)
+        current = self.preview(quantity="2")
+        eye, = [p for p in current["options"] if p["code"] == "30315000020"]
+        self.assertFalse(eye["standalone"])
+        self.assertIn(eye["parentItemId"], {r["id"] for r in current["standard"]})
+        loose = {"auxiliary": [dict(id=eye["id"], revision=eye["revision"], perUnit=1)]}
+        with self.assertRaises(Problem):
+            sales_assembly.independent_pick(self.db, wb.COMPANY, QUOTE, dict(self.line, fields=sample()), loose)
+        loose["auxiliary"][0]["perUnit"] = 4
+        doc = wb.save_line(self.db, QUOTE, KEYS[0], dict(revision=self.line["revision"],
+                           fields=sample(quantity="2", catalogParts=loose), status="confirmed"))
+        fields = doc["lines"][0]["fields"]
+        self.assertEqual([r["id"] for r in sales_assembly.parts(fields["catalogParts"])], [eye["id"]])
+        snapshot = fields["salesAssembly"]
+        self.assertEqual(snapshot["optionParents"], {eye["id"]: eye["parentItemId"]})
+        plate, = [p for p in snapshot["standard"] if p.get("parentItemId") == eye["id"]]
+        self.assertEqual((plate["perUnit"], plate["total"]), (4, 8))
+        mounted = sales_assembly.handoff(self.db, wb.COMPANY, fields)
+        self.assertCountEqual([(p["id"], p["quantity"]) for p in mounted["rows"]
+                               if p["id"] in (eye["id"], plate["id"])], [(eye["id"], 8), (plate["id"], 8)])
 
     def test_unchanged_confirmation_replays_its_release_without_repricing_or_exposing_prices(self):
         self.release(0)

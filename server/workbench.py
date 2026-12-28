@@ -599,7 +599,7 @@ def register(db, header, parts, *, draft_code=None, importing=False, direct_flow
         numbers.add(number)
         revisions[key] = string(row.get("revisionLabel"))
     need(not any(isinstance(row.get("selectionFields"), dict) and row["selectionFields"].get("kind") == "accessory"
-                 for row in rows), "请从柜体选型的「添加附件」中新增单独报价的附件。")
+                 for row in rows), "请在产品栏点击「＋」，选择「新增独立附件」。")
     info = {
         k: string(header.get(k), 500)
         for k in ("customer", "subject", "due", "source", "owner", "company", "createdAt")
@@ -2124,7 +2124,7 @@ def append_product(db, qid, data, *, drawing=None):
             db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     if append_accessory(data):
         source = data.get("cabinetSource")
-        need(isinstance(source, dict), "请从柜体选型的「添加附件」中新增单独报价的附件。")
+        need(isinstance(source, dict), "请在产品栏点击「＋」，选择「新增独立附件」。")
         cabinet_id = uid(source.get("key"))
         cabinet = next((line for line in documents(db, qid)["lines"] if line["key"] == cabinet_id), None)
         need(cabinet and type(source.get("revision")) is int and source["revision"] == cabinet["revision"],
@@ -2282,7 +2282,7 @@ def configuration_fields(db, qid, line, data, confirm=False):
                 data = {**data, key: line["fields"][key]}
     fields = checked_fields(data, {file["id"] for file in line["files"]}, confirm)
     need((fields["kind"] == "accessory") == (line["fields"].get("kind") == "accessory"),
-         "请从柜体选型的「添加附件」中新增单独报价的附件。")
+         "请在产品栏点击「＋」，选择「新增独立附件」。")
     if "mountMaterial" in fields:
         bind_sales_stock(db, qid, fields, line)
     elif fields["kind"] == "cabinet":

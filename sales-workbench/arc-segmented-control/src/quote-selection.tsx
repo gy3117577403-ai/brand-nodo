@@ -4,11 +4,10 @@ import { useSelectionBackup, useQuoteReadRetry } from "./draft-recovery";
 import { cabinetSpecification, discountLabel } from "./quote-presentation";
 import { QuoteFeedback, showQuoteToast } from "./quote-toast";
 import { workspaceLogin } from "./preview-account-switch";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
-  Plus,
   Pencil,
   FileCheck2,
   MapPin,
@@ -45,7 +44,7 @@ import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
 import { usePriceRevision, PriceRevisionCheck } from "./quote-reprice";
 import { type CostInspection, type QuoteCostLine, QuoteDetailTabs } from "./quote-detail-tabs";
 import { QuoteProductList, type ProductProgress } from "./quote-product-list";
-import { ProductDeleteDialog, type ProductActions } from "./quote-product-menu";
+import { ProductAddMenu, ProductDeleteDialog, type ProductActions } from "./quote-product-menu";
 import type { FolderImportProps } from "./quote-folder-import";
 import type { PdfViewState } from "./draft-drawing-preview";
 import type { Size } from "./selection-dimension-crop";
@@ -444,6 +443,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const drawingViews = useRef(new Map<string, PdfViewState>());
   const activeFiles = useRef(new Map<string, string>());
   const addButton = useRef<HTMLButtonElement>(null);
+  const standaloneSequence = useRef(0);
+  const [standaloneRequest, requestStandalone] = useState<{ line: string; revision: number; sequence: number }>();
+  const [standaloneReady, setStandaloneReady] = useState<string>();
+  const onStandaloneReady = useCallback((ready: boolean) => setStandaloneReady(ready ? key : undefined), [key]);
+  const onStandaloneConsumed = useCallback(() => requestStandalone(undefined), []);
   const preferredStagedDrawing = useRef(initialStagedDrawing);
   const [previewLine,setPreviewLine] = useState<{key:string;items?:TrialItem[]}>();
   const [openAccessory, setOpenAccessory] = useState(openAccessoryInitially);
@@ -496,6 +500,13 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const reviewReason = review?.reason?.trim();
   const revising = !readOnly && review?.status === "revision";
   const awaitingReview = review?.status === "approval";
+  useEffect(() => {
+    if (workspaceTab !== "configuration" || (compact && side === "drawing") || addProductOpen ||
+        readOnly || approved || awaitingReview) {
+      requestStandalone(undefined);
+      setStandaloneReady(undefined);
+    }
+  }, [workspaceTab, compact, side, addProductOpen, readOnly, approved, awaitingReview]);
   const trialKey = checkingData && !approved && !awaitingReview && !readOnly &&
     doc?.lines.some(l => l.fields.catalogParts?.accessory?.some(p => p.name === "绑线条")) ? id : "";
   const trialRefresh = useMaterialRefresh(Boolean(trialKey));
@@ -1433,6 +1444,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       setRenaming(pendingNames.current.has(k) ? k : null);
     }
     if (k !== line.key) {
+      requestStandalone(undefined);
+      setStandaloneReady(undefined);
       setCostTarget(undefined);
       if (recovery.state === "pending" || recovery.state === "offline") recovery.ref.current?.wake();
       if (!checkingData && !removedCurrent) productViews.current.set(line.key, { tab: workspaceTab, top: section.current?.scrollTop ?? 0, side });
@@ -1471,8 +1484,23 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const editableProducts = !readOnly && !approved && !awaitingReview && !doc.hasOfficialVersion &&
     doc.lines.every(item => !item.receipt && (revising || item.status !== "submitted"));
   const productBusy = busy || calculating;
-  const canAddStandaloneAccessory = editableProducts && !locked && f.kind === "cabinet";
   const hasCabinetAttachmentPicker = f.kind !== "accessory" && !isBound(f) && (!line.fields.materialBom || f.detachBom);
+  const canAddStandaloneAccessory = editableProducts && !locked && hasCabinetAttachmentPicker && isSalesAE(f);
+  const standalonePending = standaloneRequest?.line === line.key && standaloneRequest.revision === line.revision;
+  const assemblyMounted = activeTab === "configuration" && (!compact || side === "spec");
+  const accessoryBlock = addProductOpen || renaming ? "请先完成产品编辑" :
+    f.kind !== "cabinet" ? "请先选择柜体产品" : !canAddStandaloneAccessory ? "当前柜体暂无适配附件" :
+    !f.model || !f.frontDoor || ![f.width, f.height, f.depth, f.thickness, f.quantity].every(v => Number(v) > 0) ||
+      (!cabinetCategory(f) && !f.material) ? "请先完成柜体选型" :
+    assemblyMounted && standaloneReady !== line.key ? "当前暂无可独立添加的适配件" : "";
+  function openStandaloneAccessory() {
+    if (accessoryBlock || productBusy || standalonePending || !canAddStandaloneAccessory) return;
+    setCaptureKey("");
+    setOpenAccessory(false);
+    setWorkspaceTab("configuration");
+    setSide("spec");
+    requestStandalone({ line: line.key, revision: line.revision, sequence: ++standaloneSequence.current });
+  }
   const picked = batchKeys ? doc.lines.filter(item => batchKeys.has(item.key)) : [];
   const deletingBatch = Array.isArray(deleting);
   const deleteKeys = new Set(deletingBatch ? deleting : deleting ? [deleting] : []);
@@ -1630,10 +1658,16 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     }
   }
   async function addStandaloneAccessory(accessory: StandaloneAccessory) {
-    if (!editableProducts || productBusy || f.kind !== "cabinet") {
+    if (!canAddStandaloneAccessory || productBusy || addProductOpen || selectedLine?.key !== line.key) {
       throw new Error("当前柜体暂不能新增单独报价的附件。");
     }
     const { key, name, specification, quantity, unit, catalogParts } = accessory;
+    const ids = modelKinds.flatMap(kind => catalogParts?.[kind]?.map(p => p.id) ?? []);
+    if (ids.length !== 1) throw new Error("请从适配件清单选择一项附件。");
+    const includes = (fields: Specs) => modelKinds.some(kind => fields.catalogParts?.[kind]?.some(p => p.id === ids[0]));
+    if (includes(f) || productLines.some(row => row.fields.accessorySource === line.key && includes(row.fields))) {
+      throw new Error("该柜体已有此附件，请在原行调整数量。");
+    }
     const selectionFields: Specs = {
       kind: "accessory", model: specification, quantity, unit, catalogParts,
       material: "", thickness: "", finish: "", color: "", frontDoor: "", rearDoor: "",
@@ -2081,13 +2115,16 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           locked={locked||!!review||!!line.engineering&&["pending","working","supplement"].includes(line.engineering.state)}
           unsaved={!!buffer} confirm={()=>store("confirmed")} fit={items=>setPreviewLine({key:line.key,items})}
           send={readOnly||review?undefined:()=>void change(()=>sendToCosting(id,[line]),()=>setNotice("核算岗已收到物料清单。"))}/>}
-        {(hasCabinetAttachmentPicker || canAddStandaloneAccessory) && <QuoteMaterials key={"materials-"+line.key}
+        {hasCabinetAttachmentPicker && <QuoteMaterials key={"materials-"+line.key}
           fields={f} revision={line.revision}
           onPreview={hasCabinetAttachmentPicker && isAE(f.model) ? ()=>setPreviewLine({key:line.key}) : undefined}
           parts={hasCabinetAttachmentPicker ? f.catalogParts : undefined}
           context={{ quote: id, line: line.key, model: f.model, series: f.series }}
           base={f.unit || line.unit || "台"} disabled={productBusy} openAccessoryInitially={openAccessory}
           onAddStandalone={canAddStandaloneAccessory ? addStandaloneAccessory : undefined}
+          standaloneRequest={canAddStandaloneAccessory && standalonePending ? standaloneRequest?.sequence : undefined}
+          standaloneTrigger={addButton.current ?? undefined} onStandaloneConsumed={onStandaloneConsumed}
+          onStandaloneReady={onStandaloneReady}
           onDoorLock={locked || !hasCabinetAttachmentPicker || !isSalesAE(f) ? undefined : doorLock => edit({ ...f, doorLock })}
           onChange={locked || busy || !hasCabinetAttachmentPicker ? undefined : (catalogParts) => edit({ ...f, catalogParts })} />}
         {revising && <div className="sel-save-actions">
@@ -2216,9 +2253,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         <span className="sel-muted">{doc.lines.length} 项</span>
         {editableProducts && <div className="quote-product-tools">
           <Button ref={batchButton} type="button" variant="ghost" size="sm" className="quote-batch-enter"
-            disabled={productBusy} onClick={() => { setError(""); setBatchKeys(new Set()); }}>多选</Button>
-          <button ref={addButton} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
-            aria-expanded={addProductOpen} disabled={productBusy} onClick={() => openProductEditor()}><Plus size={15} /></button>
+            disabled={productBusy || standalonePending} onClick={() => { setError(""); setBatchKeys(new Set()); }}>多选</Button>
+          <ProductAddMenu key={line.key} button={addButton} accessoryBlock={accessoryBlock}
+            disabled={productBusy || standalonePending || doc.lines.length >= 1000}
+            addCabinet={() => openProductEditor()} addAccessory={openStandaloneAccessory}/>
         </div>}
       </header>}
       {approved && <div className="sel-muted sel-product-progress">已完成 {doc.lines.length}/{doc.lines.length}</div>}

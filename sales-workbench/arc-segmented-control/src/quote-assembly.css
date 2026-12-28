@@ -4,7 +4,7 @@
   overflow-wrap: anywhere;
   font-size: var(--workspace-control-size, 13px);
 }
-.quote-assembly .price-material-heading, .assembly-heading, .assembly-independent,
+.quote-assembly .price-material-heading, .assembly-heading,
 .assembly-retry, .assembly-pick-actions {
   display: flex;
   align-items: center;
@@ -32,7 +32,7 @@
 /* Arc keeps the panel mounted for the exit animation. Skip its controls in the tab order. */
 .assembly-standard [role="region"][data-state="closed"] { interactivity: inert; }
 @supports not (interactivity: inert) {
-  .assembly-standard [data-state="closed"] .assembly-door-lock > button { visibility: hidden; }
+  .assembly-standard [role="region"][data-state="closed"] button { visibility: hidden; }
 }
 .assembly-door-lock kbd {
   font: inherit;
@@ -56,33 +56,62 @@
   overflow: auto;
   padding: 3px;
 }
-.assembly-standard [aria-expanded] small, .assembly-standard li > span:not(.assembly-door-lock) small { display: inline; margin-inline-start: 5px; }
+.assembly-standard [aria-expanded] small { display: inline; margin-inline-start: 5px; }
 .assembly-heading { margin-block-start: 8px; }
 .assembly-heading strong { font-weight: 550; }
 .quote-assembly .assembly-row-labels { text-align: right; }
-.quote-assembly .assembly-selected:has(.price-remove) .assembly-row-labels { padding-inline-end: 30px; }
+.quote-assembly :is(.assembly-standard, .assembly-selected):has(.assembly-actions) .assembly-row-labels { padding-inline-end: 30px; }
 .quote-assembly li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 3px 6px;
   padding-block: 5px;
   font-size: var(--workspace-control-size, 13px);
 }
 .quote-assembly li + li { border-top: 1px solid var(--line); }
-.quote-assembly .assembly-standard li { grid-template-columns: minmax(0, 1fr) auto; }
-.quote-assembly .assembly-follower {
-  grid-column: 1 / 3;
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: center;
+.quote-assembly li[data-actions] { grid-template-columns: minmax(0, 1fr) auto auto; }
+.quote-assembly .assembly-actions { display: inline-flex; align-items: center; gap: 2px; }
+.quote-assembly .assembly-actions > button {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 5px;
+}
+.quote-assembly .price-remove:enabled:hover { background: var(--surface-muted); }
+.quote-assembly :is(.price-remove, .assembly-adjust):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.quote-assembly .assembly-children {
+  grid-column: 1 / -1;
+  margin-inline-start: 5px;
+  padding-inline-start: 13px;
+  position: relative;
+}
+.quote-assembly .assembly-children > li {
+  position: relative;
+  padding-block: 3px;
+  border: 0;
   color: var(--text-secondary);
   font-size: var(--workspace-caption-size, 12px);
 }
-.assembly-follower > span:first-child {
-  padding-inline-start: 9px;
-  border-inline-start: 2px solid var(--line);
+.quote-assembly .assembly-children > li::before, .quote-assembly .assembly-children > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: -13px;
+  inset-block-start: 0;
+  height: 50%;
+  width: 8px;
+  border-inline-start: 1px solid var(--border);
+  pointer-events: none;
 }
+.quote-assembly .assembly-children > li::before {
+  border-block-end: 1px solid var(--border);
+  border-end-start-radius: 4px;
+}
+.quote-assembly .assembly-children > li:not(:last-child)::after { inset-block-start: 50%; }
+.quote-assembly li:has(> .assembly-children) > .assembly-children > li:has(> ul)::before { height: 14px; }
+.quote-assembly .assembly-children > li:not(:last-child):has(> ul)::after { inset-block-start: 14px; height: calc(100% - 14px); }
 .quote-assembly [role="alert"], .assembly-picker [role="alert"] {
   grid-column: 1 / -1;
   font-size: var(--workspace-caption-size, 12px);
@@ -97,11 +126,8 @@
 .assembly-amounts > span + span::before { content: "/"; color: var(--text-secondary); margin: 0 6px; }
 .assembly-adjust { padding: 2px 0; border: 0; background: transparent; color: var(--operation-ink); }
 .assembly-adjust:hover { text-decoration: underline; text-underline-offset: 3px; }
-.assembly-independent { padding-block-start: 5px; margin-block-start: 7px; border-block-start: 1px solid var(--line); }
-.assembly-independent > button { margin-inline-start: -8px; }
 @container (max-width: 240px) {
   .quote-assembly li > span:first-child { grid-column: 1 / -1; }
-  .quote-assembly .assembly-follower { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; }
   .quote-assembly .assembly-row-labels { text-align: left; }
   .quote-assembly .assembly-adjust { justify-self: start; }
 }

@@ -1,7 +1,7 @@
-import { useRef } from "react";
+import { useRef, type Ref } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronRight, Copy,
-  Download, FilePlus2, FileUp, Menu, Pencil, Trash2, type LucideIcon } from "lucide-react";
+  Box, Download, FilePlus2, FileUp, Menu, Pencil, Plus, Puzzle, Trash2, type LucideIcon } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import menu from "./arc/button-group/button-group.module.css";
@@ -30,6 +30,32 @@ type Props = {
 
 const surface = "arc-workbench-theme quote-product-menu " + menu.menu;
 type Handoff = (action: (button: HTMLButtonElement) => void) => void;
+
+export function ProductAddMenu({ button, disabled, accessoryBlock, addCabinet, addAccessory }: {
+  button: Ref<HTMLButtonElement>; disabled: boolean; accessoryBlock: string;
+  addCabinet: () => void; addAccessory: () => void;
+}) {
+  const handoff = useRef(false);
+  return <Dropdown.Root modal={false} onOpenChange={opened => { if (opened) handoff.current = false; }}>
+    <Dropdown.Trigger asChild>
+      <button ref={button} type="button" className="button quote-product-add" aria-label="添加产品" title="添加产品"
+        disabled={disabled}><Plus size={15} aria-hidden /></button>
+    </Dropdown.Trigger>
+    <Dropdown.Portal>
+      <Dropdown.Content className={surface} aria-label="添加产品" sideOffset={5} align="end" collisionPadding={8}
+        loop onCloseAutoFocus={event => { if (handoff.current) event.preventDefault(); }}>
+        <Dropdown.Item className={menu.item} disabled={disabled} onSelect={() => { handoff.current = true; addCabinet(); }}>
+          <span className={menu.itemIcon}><Box aria-hidden /></span>新增柜体产品
+        </Dropdown.Item>
+        <Dropdown.Item className={menu.item} disabled={disabled || !!accessoryBlock} title={accessoryBlock || undefined}
+          aria-label="新增独立附件" onSelect={() => { handoff.current = true; addAccessory(); }}>
+          <span className={menu.itemIcon}><Puzzle aria-hidden /></span>新增独立附件
+        </Dropdown.Item>
+        {accessoryBlock && <Dropdown.Label className="quote-product-add-reason">{accessoryBlock}</Dropdown.Label>}
+      </Dropdown.Content>
+    </Dropdown.Portal>
+  </Dropdown.Root>;
+}
 
 // Radix only mounts the open menu. A change to the configuration should not
 // allocate every action and attachment submenu for every product in the quote.
