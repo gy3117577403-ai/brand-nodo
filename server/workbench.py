@@ -281,7 +281,15 @@ def documents(db, qid):
         (qid, review["round"]),
     ).fetchone()[0] if review and review["round"] > 1 else None
     has_official_version = db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone() is not None
-    if review and has_official_version:
+    header = json.loads(quote["header"])
+    draft_version = header.get("draftVersion")
+    if draft_version:
+        # A previous approval cannot lock the new working version.
+        has_official_version = False
+        if review and review["version"] != draft_version:
+            review = None
+            prior_round = None
+    elif review and has_official_version:
         review = None
     for row in db.execute(
         """SELECT l.*,c.id AS receipt FROM lines l LEFT JOIN costing c
@@ -317,7 +325,7 @@ def documents(db, qid):
             line["engineeringHistory"] = history[1:]
         lines.append(line)
     doc = {
-        **json.loads(quote["header"]),
+        **header,
         "lines": lines,
         "draftDrawings": list_draft_drawings(db, qid),
         "previousDraftDrawings": list_draft_drawings(db, qid, historical=True),
@@ -331,6 +339,7 @@ def documents(db, qid):
         doc.pop("draftQuoteGenerated")
     doc["ownerId"] = quote["owner"]
     doc.pop("priceRevisionDraft", None)
+    doc.pop("copyRequestId", None)
     doc["hasOfficialVersion"] = has_official_version
     if prior_round is not None:
         doc["previousReviewRound"] = prior_round
@@ -698,6 +707,19 @@ def checked_fields(data, files, confirm):
     return fields
 
 
+def selection_price_changed(doc, before, after):
+    if sales_lock_prices.price_changed(before, after):
+        return True
+    if not doc.get("copiedVersionId"):
+        return False
+    # The copied unit price includes the original attachment list. Recalculate
+    # just the affected product when adding, removing or resizing a fitting.
+    def fittings(fields):
+        return sorted((kind, part["id"], float(part["perUnit"]))
+                      for kind, group in fields.get("catalogParts", {}).items() for part in group)
+    return fittings(before) != fittings(after) or before.get("extras", []) != after.get("extras", [])
+
+
 def save_line(db, qid, lid, data):
     doc = documents(db, qid)
     need(not doc["hasOfficialVersion"], "此报价已有正式版本。", 409)
@@ -724,7 +746,7 @@ def save_line(db, qid, lid, data):
                  "请核对独立附件的规格型号、数量和单位。")
         check_sales_review_fields(db, fields)
     quote_remarks.set_remark(fields, data["fields"], line["fields"])
-    if sales_lock_prices.price_changed(line["fields"], fields):
+    if selection_price_changed(doc, line["fields"], fields):
         header = json.loads(record(db, qid)["header"])
         sales_lock_prices.clear_price(header, lid, fields)
         db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
@@ -1169,11 +1191,12 @@ def previous_review_quote_sheet(db, qid):
 def own_quote_review_states(db):
     rows = db.execute(
         """SELECT q.id, r.round,
-                  CASE WHEN EXISTS(SELECT 1 FROM quote_versions v WHERE v.quote_id=q.id) THEN 'approved'
+                  CASE WHEN EXISTS(SELECT 1 FROM quote_versions v WHERE v.quote_id=q.id AND 'V'||v.number=r.version) THEN 'approved'
                        WHEN r.submitted_at IS NOT NULL THEN 'approval'
                        ELSE 'revision' END AS status
            FROM quotes q JOIN quote_review_rounds r ON r.quote_id=q.id
            WHERE q.company=? AND q.owner=?
+             AND coalesce(json_extract(q.header,'$.draftVersion'),r.version)=r.version
              AND r.round=(SELECT MAX(s.round) FROM quote_review_rounds s WHERE s.quote_id=q.id)
              AND NOT EXISTS(SELECT 1 FROM quote_ledger_states s WHERE s.quote_id=q.id AND s.state='trash')""",
         (COMPANY, db.owner),
@@ -1293,6 +1316,7 @@ def review_snapshot(doc, previous=None):
         lines.append(item)
     return {
         "code": doc["code"], "customer": doc["customer"],
+        **({"selectionRevisionOf": doc["copiedVersionId"]} if doc.get("draftVersion") else {}),
         **({"freightCents": freight} if freight else {}),
         **({"productFreightCents": pricing["productFreightCents"]} if pricing.get("productFreightCents") else {}),
         **({"productDiscountFactors": discounts} if discounts else {}),
@@ -1334,7 +1358,7 @@ def resubmit_quote_review(db, qid, data):
          "报价已更新，请刷新并核对修改。", 409)
     if review["status"] == "approval":
         return doc
-    need(not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+    need(not doc["hasOfficialVersion"],
          "报价已有正式版本，请刷新。", 409)
     need(review["ready"], "请保存修改并核对整单选型和报价单价。", 409)
     if review["quick"] or "generationId" in data:
@@ -1412,7 +1436,7 @@ def submit_sales_review(db, qid, data):
     quote = record(db, qid)
     doc = documents(db, qid)
     quote_customers.guard_submission(db, COMPANY, doc)
-    need(not doc.get("review") and not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+    need(not doc.get("review") and not doc["hasOfficialVersion"],
          "当前报价已进入审核或已有批准版本。", 409)
     settings = doc.get("draftQuoteOutput", {})
     need(type(data.get("outputRevision")) is int and settings.get("revision", 0) == data["outputRevision"],
@@ -1431,7 +1455,7 @@ def submit_sales_review(db, qid, data):
     at = now()
     for (line, item), row in zip(checked, result["lines"]):
         fields = {key: value for key, value in item["fields"].items() if key not in ("accessories", "purchased")}
-        if sales_lock_prices.price_changed(line["fields"], fields):
+        if selection_price_changed(doc, line["fields"], fields):
             sales_lock_prices.clear_price({"draftQuoteOutput": settings}, line["key"], fields)
         edits = settings.get("edits", {}).get(line["key"], {})
         unit = sales_result_unit_cents(row)
@@ -1464,9 +1488,11 @@ def submit_sales_review(db, qid, data):
     header["salesApprovalFlow"] = True
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     encoded_snapshot = encoded(snapshot)
+    previous = latest_review(db, qid)
+    next_round = previous["round"] + 1 if previous else 1
     db.execute("INSERT INTO quote_review_rounds(quote_id,round,version,reason,reviewer,returned_at,"
                "previous_snapshot,submitted_at,submitted_snapshot) VALUES(?,?,?,?,?,?,?,?,?)",
-               (qid, 1, "V1", "", "", at, encoded_snapshot, at, encoded_snapshot))
+               (qid, next_round, doc.get("draftVersion", "V1"), "", "", at, encoded_snapshot, at, encoded_snapshot))
     if db.principal:
         accounts.audit(db, db.owner, "提交报价审批", qid)
     return documents(db, qid)
@@ -1483,7 +1509,7 @@ def save_confirmed_configurations(db, doc, checked, at):
         after_parts = {kind: parts for kind, parts in fields["catalogParts"].items() if parts}
         changed = {**fields, "catalogParts": after_parts} != {**original, "catalogParts": before_parts}
         if line["status"] != "submitted" and (line["status"] != "confirmed" or changed):
-            if sales_lock_prices.price_changed(original, fields):
+            if selection_price_changed(doc, original, fields):
                 changed_locks[line["key"]] = fields
             if line.get("engineering"):
                 engineering.before_selection_change(db, doc["id"], line["key"], doc["owner"])
@@ -1719,6 +1745,76 @@ def copy_product(db, qid, line, data):
     return key
 
 
+def copy_approved_quote(desk, data):
+    """Open a working version under the original quote. Issued snapshots remain immutable."""
+    db = desk.db
+    need(db.in_transaction and db.owner == desk.me and desk.company == COMPANY, "请在当前销售工作区另存。", 403)
+    token, version_id = uid(data.get("requestId")), uid(data.get("versionId"))
+    version = quote_flow.version_rows(db, COMPANY, desk.me, version_id)
+    qid = version["quote_id"]
+    quote = record(db, qid)
+    header = json.loads(quote["header"])
+    need(header.get("customerId"), "原报价缺少客户档案，无法另存。", 409)
+    desk.quote_row(header["customerId"])
+    if header.get("draftVersion"):
+        need(header["copiedVersionId"] == version_id and header["copyRequestId"] == token,
+             f"已有 {header['draftVersion']}，请从报价列表继续办理，避免覆盖已保存的修改。", 409)
+        return customer_quote_receipt(desk, qid)
+    latest = db.execute("SELECT id,number FROM quote_versions WHERE quote_id=? ORDER BY number DESC LIMIT 1",
+                        (qid,)).fetchone()
+    review = latest_review(db, qid)
+    number = latest["number"] + 1
+    need(number < 1000000 and not header.get("priceRevisionDraft") and
+         not (review and review["version"] == f"V{number}"), "已有修改稿或待审核版本，请先处理。", 409)
+    need(latest["id"] == version_id, "请从最新批准版另存，避免覆盖后续选型。", 409)
+    snapshot = json.loads(version["snapshot"])
+    rows = snapshot["lines"]
+    selection = {line["key"]: line for line in snapshot.get("selection") or []}
+    doc = documents(db, qid)
+    need(rows and len(rows) == len(selection) and {row["lineId"] for row in rows} == set(selection)
+         and {line["key"] for line in doc["lines"]} == set(selection),
+         "该版本没有完整选型，无法另存为草稿。", 409)
+    need(all(line["status"] == "confirmed" and not line.get("receipt") and not line.get("engineering")
+             for line in doc["lines"]), "已有技术交接的报价请先核对技术资料。", 409)
+    changes = data.get("edits")
+    need(isinstance(changes, list) and len(changes) <= len(rows), "报价明细无效。")
+    prices = {}
+    for edit in changes:
+        need(isinstance(edit, dict) and set(edit) == {"key", "unitPriceCents"}, "请仅修改报价金额。")
+        key, price = uid(edit["key"]), edit["unitPriceCents"]
+        need(key in selection and key not in prices and type(price) is int and 0 <= price <= 100_000_000_000,
+             "产品重复或折扣单价无效。")
+        prices[key] = price
+
+    edits = {row["lineId"]: {"unitPriceCents": prices.get(row["lineId"], row["unitPriceCents"]),
+                              "note": row.get("note") or ""} for row in rows}
+    output = {"revision": header.get("draftQuoteOutput", {}).get("revision", 0) + 1, "edits": edits,
+              "productDiscountFactors": snapshot.get("productDiscountFactors", {})}
+    if snapshot.get("discountFactor") is not None:
+        output["discountFactor"] = snapshot["discountFactor"]
+    freight = snapshot.get("freightCents", 0)
+    shares = snapshot.get("productFreightCents", {})
+    if shares == quote_flow.allocate_project_freight(freight, doc["lines"]):
+        output["projectFreightCents"] = freight
+    else:
+        output["productFreightCents"] = shares
+        output["freightCents"] = freight - sum(shares.values())
+    for line in doc["lines"]:
+        frozen = selection[line["key"]]
+        need({f["id"] for f in frozen.get("files") or []} == {f["id"] for f in line["files"]},
+             "图纸已变化，请先核对原版本。", 409)
+        fields = dict(frozen["fields"])
+        fields.pop("reviewUnitPriceCents", None)
+        db.execute("UPDATE lines SET fields=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
+                   (encoded(fields), now(), qid, line["key"]))
+    header.pop("draftQuoteGenerated", None)
+    header.pop("revisionQuoteGenerated", None)
+    header.update(copiedVersionId=version_id, copyRequestId=token, draftVersion=f"V{number}", draftQuoteOutput=output)
+    db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
+    quote_ledger.log(db, qid, "另存报价草稿", f"V{number-1}", header["draftVersion"])
+    return customer_quote_receipt(desk, qid)
+
+
 def change_product(db, qid, data):
     doc = documents(db, qid)
     need(doc["ownerId"] == db.owner, "只能修改本人负责的报价。", 403)
@@ -1742,6 +1838,10 @@ def change_product(db, qid, data):
         need(len(keys) < 1000, "本报价最多支持 1000 项产品。")
         keys.insert(index + 1, copy_product(db, qid, line, data))
     elif action == "delete":
+        if doc.get("draftVersion"):
+            need(not db.execute("SELECT 1 FROM quote_versions v,json_each(v.snapshot,'$.lines') l "
+                                "WHERE v.quote_id=? AND json_extract(l.value,'$.lineId')=?", (qid, key)).fetchone(),
+                 "已批准版本的产品需保留，可修改附件。", 409)
         guard_last_cabinet(lines, line)
         need(not line.get("engineering"), "该产品已有技术交接记录，不能删除。", 409)
         db.execute("DELETE FROM files WHERE quote_id=? AND line_id=?", (qid, key))
@@ -1789,7 +1889,10 @@ def append_accessory(data):
 def append_product(db, qid, data, *, drawing=None):
     quote = record(db, qid)
     need(quote["owner"] == db.owner, "只能修改本人负责的报价。", 403)
+    draft_version = json.loads(quote["header"]).get("draftVersion")
     review = latest_review(db, qid)
+    if draft_version and review and review["version"] != draft_version:
+        review = None
     need(not review or not review["submitted_at"], "报价正在审核，送审内容只读。", 409)
     key = uid(data.get("key"))
     existing = db.execute("SELECT ordinal,seed FROM lines WHERE quote_id=? AND id=?", (qid, key)).fetchone()
@@ -1803,7 +1906,7 @@ def append_product(db, qid, data, *, drawing=None):
         )
         return documents(db, qid)
     need(
-        not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=? AND company=?", (qid, COMPANY)).fetchone(),
+        draft_version or not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=? AND company=?", (qid, COMPANY)).fetchone(),
         "报价已有批准版，新增产品需先通过报价修订。", 409,
     )
     count, last = db.execute(
@@ -2414,7 +2517,7 @@ def save_quote_output(db, qid, data):
     if version_id is None:
         doc = documents(db, qid)
         require_review_editable(doc.get("review"))
-        need(not db.execute("SELECT 1 FROM quote_versions WHERE quote_id=?", (qid,)).fetchone(),
+        need(not doc["hasOfficialVersion"],
              "报价已有批准版本，请重新打开。", 409)
         existing = header.get("draftQuoteOutput", {})
     else:
@@ -2618,7 +2721,8 @@ def supervisor_queue(db, owners, quote_ids, *, pending_only=False):
             WHERE q.company=? AND q.owner<>? AND q.owner IN ({placeholders})
               AND r.round=(SELECT MAX(s.round) FROM quote_review_rounds s WHERE s.quote_id=q.id)
               AND (NOT EXISTS(SELECT 1 FROM quote_versions v WHERE v.quote_id=q.id)
-                   OR (json_extract(r.previous_snapshot,'$.priceRevisionOf') IS NOT NULL
+                   OR ((json_extract(r.previous_snapshot,'$.priceRevisionOf') IS NOT NULL
+                        OR json_extract(q.header,'$.draftVersion')=r.version)
                        AND r.version='V'||(SELECT max(number)+1 FROM quote_versions v WHERE v.quote_id=q.id)))
               AND (NOT ? OR r.submitted_at IS NOT NULL)
             ORDER BY r.submitted_at, q.code""",
@@ -2653,6 +2757,8 @@ def price_revision_state(db, version):
         return None
     quote = db.execute("SELECT header FROM quotes WHERE id=? AND owner=?", (qid, db.owner)).fetchone()
     if not quote or db.execute("SELECT 1 FROM quote_ledger_states WHERE quote_id=? AND state='trash'", (qid,)).fetchone():
+        return None
+    if json.loads(quote["header"]).get("draftVersion"):
         return None
     draft = json.loads(quote["header"]).get("priceRevisionDraft")
     number = f"V{latest + 1}"
@@ -2765,7 +2871,8 @@ def supervisor_review(db, qid, owners):
     latest = db.execute("SELECT id,number FROM quote_versions WHERE quote_id=? ORDER BY number DESC LIMIT 1",
                         (qid,)).fetchone()
     if latest:
-        need(snapshot.get("priceRevisionOf") == latest["id"] and review["version"] == f"V{latest['number'] + 1}",
+        revision = snapshot.get("priceRevisionOf") or snapshot.get("selectionRevisionOf")
+        need(revision == latest["id"] and review["version"] == f"V{latest['number'] + 1}",
              "当前报价已处理，请刷新待审批列表。", 409)
     return quote, review, snapshot
 
@@ -2826,6 +2933,11 @@ def decide_supervisor_review(db, qid, owners, data):
         need(not any(base.get(k) for k in ("contractId", "salesOrderId", "customerOutcome", "customerHold")),
              "原报价状态已变化，无法批准改价。", 409)
     save_official_quote(db, quote, snapshot, int(version[1]), at)
+    if snapshot.get("selectionRevisionOf"):
+        current = json.loads(db.execute("SELECT header FROM quotes WHERE id=?", (qid,)).fetchone()[0])
+        for field in ("draftVersion", "copiedVersionId", "copyRequestId"):
+            current.pop(field, None)
+        db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(current), qid))
     if snapshot.get("priceRevisionOf"):
         current = json.loads(db.execute("SELECT header FROM quotes WHERE id=?", (qid,)).fetchone()[0])
         current.pop("priceRevisionDraft", None)
@@ -4626,13 +4738,15 @@ class Handler(BaseHTTPRequestHandler):
                     action = self.command == "POST" and key.endswith("/action")
                     updating = self.command == "PUT" and bool(key)
                     recycling = self.command == "POST" and key == "recycle"
-                    syncing = self.command == "POST" and key == "quote"
+                    syncing = self.command == "POST" and key in ("quote", "quote-copy")
                     need(syncing or recycling or updating or action or (self.command == "POST" and not key), "客户接口不存在。", 404)
                     need(0 < length <= 512 * 1024, "客户资料过大。", 413)
                     data = json.loads(self.rfile.read(length))
                     need(isinstance(data, dict) and (not updating or key == data.get("id")), "客户标识无效。", 400)
                     db.execute("BEGIN IMMEDIATE")
-                    if syncing:
+                    if syncing and key == "quote-copy":
+                        result = copy_approved_quote(desk, data)
+                    elif syncing:
                         result = save_customer_quote(desk, data)
                     elif recycling:
                         result = customer_recycle.apply(desk, data)

@@ -142,6 +142,8 @@ export type QuoteOutputUpdate = {
   edits: (QuoteOutputEdit & { key: string; revision: number })[];
 };
 export interface SelectionDoc {
+  copiedVersionId?: string;
+  draftVersion?: string;
   inquiryType?: "常规" | "投标";
   bid?: { deadline: string; opening: string; submitted?: string; result?: string; lossReason?: string };
   hasOfficialVersion?: boolean;

@@ -87,12 +87,13 @@ import {
   type QuotePricingSettings,
 } from "./selection-api";
 import type { SalesDraft } from "./quote-intake-store";
-import { QuoteActivity, QuoteDataLog } from "./quote-data-log";
+import { QuoteActivity } from "./quote-data-log";
 import type { ProjectAudit } from "./quote-project-cost";
 import { discountedCents, quoteComponentPricing, type QuotePriceAudit } from "./quote-price-audit";
 import { matchOrder, specificationKey } from "./quote-history-match";
 import { reportSalesError, useSalesError } from "./sales-error";
 import { formatQuoteTime, quoteConfirmedForOrder, listSalesOrders, readQuoteVersion, type QuoteVersion } from "./quote-flow-api";
+import { usePartDirectory } from "./quote-assembly";
 import "./selection.css";
 
 type Editor = { fields: Specs; revision: number; unitPrice?: string; calculated?: boolean };
@@ -131,6 +132,7 @@ type Props = {
   canRevise?: boolean;
   orderLinked?: boolean;
   openSheetInitially?: boolean;
+  openConfigInitially?: boolean;
   flowHistory?: ReactNode;
   focusHistory?: boolean;
   readOnly?: boolean;
@@ -412,7 +414,7 @@ function frozenSelection(version: QuoteVersion): SelectionDoc {
   };
 }
 
-export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise, orderLinked, openSheetInitially, flowHistory, focusHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, versions, formatAmount, discountScope, onPreview, onDiscuss, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
+export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise, orderLinked, openSheetInitially, openConfigInitially, flowHistory, focusHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, versions, formatAmount, discountScope, onPreview, onDiscuss, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
   const id = approved?.quoteId ?? quote!.intake.requestId;
   const [doc, setDoc] = useState<SelectionDoc | null>(() => approved ? frozenSelection(approved) : null),
     [key, setKey] = useState(initialLine);
@@ -447,9 +449,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const resumed = useRef(false);
   const [pastStep, setPastStep] = useState<3 | 4 | 5>();
   const [inspecting, setInspecting] = useState(false);
-  const [workspaceTab, setWorkspaceTab] = useState(focusHistory ? "versions" : "configuration");
+  const [workspaceTab, setWorkspaceTab] = useState("configuration");
   const reprice = usePriceRevision(canRevise ? approved : undefined);
   const checkingData = workspaceTab === "pricing";
+  const partDirectory = usePartDirectory(checkingData);
   const materialBook = useMaterialBook(id,
     checkingData && !approved && !doc?.review && !doc?.hasOfficialVersion && !readOnly ? doc ?? undefined : undefined);
   const [costDialogOpen, setCostDialogOpen] = useState(false);
@@ -645,7 +648,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     }
     if (!resumed.current) {
       resumed.current = true;
-      if (!review && !readOnly && !openAccessoryInitially && !openTechnicalCostingInitially && !focusHistory && !aeOnly &&
+      if (!review && !readOnly && !openConfigInitially && !openAccessoryInitially && !openTechnicalCostingInitially && !focusHistory && !aeOnly &&
           canAdjust) {
         setWorkspaceTab("pricing");
         if (openSheetInitially && hasCurrentSheet) previewPending.current = true;
@@ -818,10 +821,12 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const materialView = !approved && !doc.hasOfficialVersion && !readOnly && !review
     ? materialBook.projection(calculationLines) : undefined;
   const quoteResult = currentCalculation?.result ?? costResult;
-  // A manual amount belongs to the saved lock configuration. Keep the other
-  // lines' overrides, and let the server clear only the changed prices on save.
+  // A copied unit price includes its original fittings. Mirror the server's invalidation.
+  const fittings = (fields: Specs) => JSON.stringify([fields.extras, ...modelKinds.map(kind =>
+    (fields.catalogParts?.[kind] ?? []).map(part => [part.id, Number(part.perUnit)]).sort())]);
   const changedLocks = new Set(calculationLines.filter((item, index) =>
-    lockPriceChanged(doc.lines[index].fields, item.fields)).map(item => item.key));
+    lockPriceChanged(doc.lines[index].fields, item.fields) || doc.copiedVersionId &&
+      fittings(doc.lines[index].fields) !== fittings(item.fields)).map(item => item.key));
   const outputPrice = (key: string) => review || approved || changedLocks.has(key) ? undefined : settings?.edits[key];
   const componentPricing = new Map<string, ReturnType<typeof quoteComponentPricing>>();
   for (const [key, audit] of Object.entries(currentCalculation?.result.priceAudit ?? {})) {
@@ -992,7 +997,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       return { ...part, ...priced, lineId: item.key, price: adjustedPartPrices.get(part.id) ?? priced?.price };
     });
   });
-  // Standard fittings belong in the detail columns without increasing the optional parts count.
+  // Include standard fittings for display only. Supplies are resolved separately below.
   const allAccessories: SalesPriceResult["accessories"] = [...detailAccessories, ...calculationLines.flatMap(item => {
     const fields = item.key === line.key ? f : item.fields;
     return isBound(fields) ? [] : (fields.salesAssembly?.standard ?? []).map(part => ({
@@ -1006,7 +1011,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const costAudit = approved?.priceAudit ?? (calculationStale ? undefined : withCableTrials(
     currentCalculation?.result.priceAudit, calculationLines, trialCatalog?.key === trialKey ? trialCatalog.prices : undefined));
   // Audit amounts are per cabinet and already include the quantity of each part.
-  const tableAccessories = allAccessories.map(part => {
+  const tableAccessories = allAccessories.filter(part => {
+    const id = part.id.slice((part.lineId?.length ?? 0) + 1);
+    return partDirectory ? !partDirectory.get(id)?.supplySource : !part.included;
+  }).map(part => {
     const key = part.lineId;
     if (!key || !part.perUnit) return part;
     const audit = costAudit?.[key];
@@ -1014,7 +1022,22 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     const item = audit?.attachments.find(row => key + ":" + row.id === part.id);
     if (!(quantity > 0)) return part;
     const estimate = materialView?.[key]?.partCosts?.[part.id.slice(key.length + 1)];
-    if (!item) return estimate == null ? part : { ...part, cost: estimate / part.perUnit, costTotal: estimate * quantity };
+    if (!item) {
+      const catalog = partDirectory?.get(part.id.slice(key.length + 1));
+      const current = catalog && !catalog.priceHidden && catalog.name === part.name &&
+        (!part.specification || part.specification === catalog.specification) ? catalog : undefined;
+      const factor = part.factor ?? (approved || review ? audit?.factor : rates.get(key)?.factor)
+        ?? displayLines.find(row => row.id === key)?.discountFactor ?? 1;
+      const cost = estimate != null ? estimate / part.perUnit : part.cost ??
+        (current?.kind === "auxiliary" && current.price ? Number(current.price) : undefined);
+      // Display only. Never add a standard part to the quoted cabinet amount a second time.
+      const face = current?.salesPrice && !current.facePriceIssue ? Number(current.salesPrice) : undefined;
+      const price = part.price ?? (face != null && face > 0 && Number.isFinite(factor)
+        ? discountedCents(Math.round(face * 100), factor) / 100 : undefined);
+      return { ...part, factor: Number.isFinite(factor) ? factor : undefined, cost, price,
+        referencePrice: part.price == null && price != null,
+        costTotal: estimate == null ? part.costTotal : estimate * quantity };
+    }
     const component = item as ProjectAudit["attachments"][number] & Partial<QuotePriceAudit["attachments"][number]>;
     const rate = rates.get(key);
     const factor = component.discountable === false ? 1 : approved || review ? audit?.factor : rate?.factor;
@@ -1045,8 +1068,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       matchesLegacyAttachmentSignature(generated.signature, salesLines, doc.lines));
   const hasCurrentSheet = matchesGeneratedSheet && (generated?.outputRevision ?? 0) === (settings?.revision ?? 0) &&
     !pricingIssue;
-  // A saved configuration alone has no prices. Retain access to issued documents and valid snapshots.
-  const canAdjust = Boolean(approved || review || (!aeOnly && (matchesGeneratedSheet ||
+  // A copied draft has prices for every confirmed line, but must be recalculated before issue.
+  const copiedPrices = doc.copiedVersionId && !Object.keys(edits).length && doc.lines.length > 0 &&
+    doc.lines.every(item => item.status === "confirmed" &&
+      outputPrice(item.key)?.unitPriceCents != null);
+  const canAdjust = Boolean(approved || review || (!aeOnly && (copiedPrices || matchesGeneratedSheet ||
     (currentCalculation && !calculationStale && !Object.keys(edits).length &&
       doc.lines.every(item => item.status === "confirmed")))));
   const draftOutputReason = aeOnly ? aeReason : busy || calculating ? "请等待当前操作完成。"
@@ -1822,7 +1848,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         setCalculationError("");
       }} />
   );
-  const checkTotal = pendingLines.length || pendingDiscounts.length || pendingFreight ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal;
+  const checkTotal = pendingLines.length || pendingDiscounts.length || pendingFreight ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal ?? (copiedPrices ? previewTotal : undefined);
   const summary = checkingData && !calculationStale && checkTotal != null ? projectCost(displayLines,
     costResult?.costs ?? [], costAudit ?? {}, displayedShares, checkTotal, materialView) : undefined;
   const right = (
@@ -1831,7 +1857,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         {!checkingData && <TabsList aria-label="报价单明细">
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
           <TabsTrigger value="matches">历史订单匹配</TabsTrigger>
-          <TabsTrigger value="versions">数据日志</TabsTrigger>
         </TabsList>}
         <div className="sel-form-scroll" ref={section}>
           <TabsContent value="configuration" key={line.key}>
@@ -1941,9 +1966,27 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             保存并计算</Button>}
           {confirmForEngineering && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
             disabled={busy || calculating || (!buffer && line.status === "confirmed")}
-            onClick={() => store("confirmed", () => openWorkspaceTab("versions"))}>确认选型</Button>}
+            onClick={() => store("confirmed")}>确认选型</Button>}
         </div>}
         </>}
+            <details open={focusHistory}><summary>历史版本与图纸</summary>
+            {!approved && <OfficeEngineeringHandoff key={"handoff:" + line.key} quoteId={id} line={line}
+              disabled={locked || busy || Boolean(buffer)}
+              onChanged={updated => { setDoc(updated); onChanged(updated, true); }} />}
+            {versions.length > 0 && <ul className="sel-version-list">
+              {versions.map(version => <li key={version.href}><a href={version.href} aria-current={version.current ? "page" : undefined}>{version.label}</a></li>)}
+            </ul>}
+            {flowHistory}
+            {previousDrawings.length > 0 && <>
+              <h3>历史图纸</h3>
+              <ul className="sel-version-list">
+                {[...previousDrawings].reverse().map(file => <li key={file.id}>
+                  <a href={selectionFileUrl(file.id)} download={file.name}>{[file.name, file.revisionLabel].filter(Boolean).join(" · ")}</a>
+                </li>)}
+              </ul>
+            </>}
+            {onDiscuss && <Button type="button" variant="secondary" size="sm" onClick={onDiscuss}>发起讨论</Button>}
+            </details>
           </TabsContent>
           {checkingData && <section className="sales-quote-side-panel" aria-label="核对报价数据">
             {aeOnly?<section className="bound-bom-card">
@@ -1958,7 +2001,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                   <h3>折扣系数</h3>
                   {seriesDiscounts.map(group => <QuoteDiscountCard key={group.series} label={group.label}
                     factorLabel={pendingLines.some(row => row.series === group.series)
-                      ? "明细已单独调整" : discountLabel(group.value)}
+                      ? "明细已单独调整" : ""}
                     count={group.count} selected={quotePricingGroup(f) === group.series} mixed={group.mixed && !group.changed}
                     value={group.value} disabled={pricingReadOnly || busy || calculating}
                     onChange={value => {
@@ -1970,7 +2013,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                       setDiscountEdits(previous => ({ ...previous, [group.series]: value }));
                       setCalculationError("");
                     }} />)}
-                  <small className="sel-muted">0.9 为九折，1 为原价。运费不打折。</small>
+                  <small className="sel-muted">折扣系数仅用于可折扣项，运费按原额计入。</small>
                 </section>}
                 {freightInput}
                 <dl className="quote-check-metrics">
@@ -2035,27 +2078,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
               series: quoteProductSeries(f), width: f.width, height: f.height, depth: f.depth,
               model: f.kind === "cabinet" ? "" : f.model,
             }} />}
-          </TabsContent>
-          <TabsContent value="versions" className="sales-quote-side-panel">
-            {onDiscuss && <Button type="button" variant="secondary" size="sm" onClick={onDiscuss}>发起讨论</Button>}
-            <QuoteDataLog quoteId={id} key={id + ":" + (doc.draftQuoteOutput?.revision ?? 0) + ":" + doc.lines.map(row => row.revision).join(",")} />
-            <details open={focusHistory}><summary>历史版本与图纸</summary>
-            {!approved && <OfficeEngineeringHandoff key={"handoff:" + line.key} quoteId={id} line={line}
-              disabled={locked || busy || Boolean(buffer)}
-              onChanged={updated => { setDoc(updated); onChanged(updated, true); }} />}
-            {versions.length > 0 && <ul className="sel-version-list">
-              {versions.map(version => <li key={version.href}><a href={version.href} aria-current={version.current ? "page" : undefined}>{version.label}</a></li>)}
-            </ul>}
-            {flowHistory}
-            {previousDrawings.length > 0 && <>
-              <h3>历史图纸</h3>
-              <ul className="sel-version-list">
-                {[...previousDrawings].reverse().map(file => <li key={file.id}>
-                  <a href={selectionFileUrl(file.id)} download={file.name}>{[file.name, file.revisionLabel].filter(Boolean).join(" · ")}</a>
-                </li>)}
-              </ul>
-            </>}
-            </details>
           </TabsContent>
         </div>
       </Tabs>
@@ -2366,7 +2388,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       </Dialog>
       <Dialog open={reviewDialog} onOpenChange={open => { if (!busy) setReviewDialog(open); }}>
         <DialogContent className="arc-workbench-theme sel-dialog" title="提交审核"
-          description={doc.code + " · " + (review?.version ?? "V1") + (direct
+          description={doc.code + " · " + (review?.version ?? doc.draftVersion ?? "V1") + (direct
             ? " 按主管权限提交并确认，随后进入待发出。" : " 将提交给销售主管审核，送审期间报价内容只读。")}
           onOpenAutoFocus={event => { event.preventDefault(); reviewCancel.current?.focus(); }}
           onCloseAutoFocus={event => {

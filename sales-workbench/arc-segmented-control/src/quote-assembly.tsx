@@ -6,7 +6,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { SearchField } from "./arc/search-field/search-field";
 import { Input } from "./arc/input/input";
 import { materialsChanged } from "./material-management";
-import { amount, modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
+import { amount, loadPrices, type PriceRecord, modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
 import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyPreview, type DoorLockChoice, type Specs } from "./selection-api";
 import { QuoteDoorLock } from "./quote-door-lock";
 import { AccessoryOption, AccessoryPreview, type ModelPreview } from "./quote-accessory-preview";
@@ -221,25 +221,44 @@ function AccessoryPicker({ options, selected, initial, quantity, disabled, indep
   </>;
 }
 
+// Standard rows in older selections carry only a catalogue identity. Keep the
+// assembly intact for costing and lock replacement, filter only the presentation.
+export function usePartDirectory(active: boolean) {
+  const [parts, setParts] = useState<Map<string, PriceRecord>>();
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    Promise.allSettled(modelKinds.map(kind => loadPrices(kind, undefined, controller.signal))).then(results => {
+      if (controller.signal.aborted) return;
+      const records = results.flatMap(result => result.status === "fulfilled" ? result.value.items : []);
+      setParts(new Map(records.map(item => [item.id, item])));
+    });
+    return () => controller.abort();
+  }, [active]);
+  return parts;
+}
+
 export function QuoteAssembly(props: Props) {
   const { fields, selected, disabled, onChange, onStandalone, onOtherStandalone } = props;
   const [choice, setChoice] = useState<Picker>();
   const { data, loading, refreshing, message, retry, error, accept } = useAssembly(props, choice);
   const snapshot = !onChange ? fields.salesAssembly : undefined;
   const lock = data?.doorLock;
-  const standards = snapshot?.standard ?? (data?.ready ? data.standard : []);
+  const directory = usePartDirectory(true);
+  const allStandards = snapshot?.standard ?? (data?.ready ? data.standard : []);
+  const standards = directory ? allStandards.filter(row => !directory.get(row.id)?.supplySource) : [];
   const showTotals = multipleUnits(fields.quantity);
   const amountLabels = showTotals && <div className="assembly-row-labels">每台　/　整单</div>;
   const lockRow = standards.find(row => !row.linked && Object.values(confirmedLocks).some(part => part.code === row.code));
   const lockTrigger = useRef<HTMLButtonElement>(null);
-  const included = new Set(standards.map(row => row.id));
+  const included = new Set(allStandards.map(row => row.id));
   // Never copy standard rows into the billable selection, even if a catalogue
   // changes while the user is editing an old draft.
   const separate = new Set(data?.independent);
-  const options = data?.ready ? data.options.filter(item => !included.has(item.id) && !separate.has(item.id)) : [];
+  const options = data?.ready && directory ? data.options.filter(item => !directory.get(item.id)?.supplySource && !included.has(item.id) && !separate.has(item.id)) : [];
   const independentOptions = options.filter(item => item.standalone !== false && !selected.some(p => p.id === item.id));
   const emptyMessage = message || "当前配置暂无已适配的选配件";
-  const emptyCatalog = data?.ready && !options.length && !data.independent?.length;
+  const emptyCatalog = directory && data?.ready && !options.length && !data.independent?.length;
   const invalid = new Map(data?.invalid.map(item => [item.id, item.reason]));
   const [checking, setChecking] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -332,9 +351,11 @@ export function QuoteAssembly(props: Props) {
     }} />;
   // An omitted lock has no part or quantity. Keep its recovery action out of the bill of materials.
   const lockStatus = !lockRow && (lock && lockControl
-    ? <span className="assembly-door-lock">{lock.current}{lockControl}</span>
-    : snapshot?.doorLock && <small>门锁 · {snapshot.doorLock.current}</small>);
+    ? <span className="assembly-door-lock">{allStandards.some(row => directory?.get(row.id)?.supplySource &&
+        Object.values(confirmedLocks).some(part => part.code === row.code)) ? "门锁" : lock.current}{lockControl}</span>
+    : snapshot?.doorLock && !allStandards.length && <small>门锁 · {snapshot.doorLock.current}</small>);
 
+  if (!onChange && snapshot && directory && !standards.length && !selected.length && !lockStatus) return null;
   return <section aria-label="附件" className="quote-assembly" aria-busy={loading || undefined}>
     <div className="price-material-heading">
       <h3>附件</h3>
@@ -349,12 +370,11 @@ export function QuoteAssembly(props: Props) {
     {error && <div className="assembly-retry">
       <p role="alert">{error}</p><Button type="button" size="sm" variant="ghost" onClick={retry}>重试匹配</Button>
     </div>}
-    {(snapshot || data?.ready) ? <div className="assembly-standard"><Accordion defaultOpen={lockControl || standards.length <= 4 ? 0 : -1} items={[{
+    {standards.length ? <div className="assembly-standard"><Accordion defaultOpen={lockControl || standards.length <= 4 ? 0 : -1} items={[{
       title: <span>标配 {standards.length} 项{snapshot && <small>确认时的标配</small>}</span>,
       content: <>
         {lockStatus}
-        {standards.length ? <>
-          {amountLabels}
+        {amountLabels}
           <ul aria-label="标配清单">{standards.map(item => {
             const isLock = item === lockRow;
             const name = <span title={[item.code, item.specification].filter(Boolean).join(" · ")}>
@@ -365,7 +385,6 @@ export function QuoteAssembly(props: Props) {
               <Amounts part={item} total={showTotals ? item.total : undefined} />
             </li>;
           })}</ul>
-        </> : !lockStatus && <p>当前配置暂无标配。</p>}
       </>,
     }]} /></div> : lockStatus}
     {selected.length > 0 && <div className="assembly-selected">

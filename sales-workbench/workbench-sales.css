@@ -1297,7 +1297,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   color: var(--operation-ink); font: inherit; font-weight: 600; cursor: pointer;
 }
 #sales-record .quote-detail-table tbody .quote-part-row > td { background: var(--well); font-size: var(--workspace-caption-size); }
-#sales-record .quote-detail-table .quote-part-row td:nth-child(2) { padding-inline-start: 18px; color: var(--operation-ink); }
+#sales-record .quote-detail-table .quote-part-row td:is(:nth-child(6), :nth-child(7)) { color: var(--operation-ink); }
 .quote-material-dialog .price-panel { overflow: auto; max-height: 68dvh; }
 #sales-record .quote-check-fields .quote-pricing-settings {
   display: grid;

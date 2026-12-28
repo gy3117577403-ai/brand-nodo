@@ -104,7 +104,7 @@ class QuoteFlowTest(unittest.TestCase):
                             self.db, wb.COMPANY, contract_id, "other-sales")
 
     def test_customer_template_from_archive_is_copied_only_from_the_quote_customer(self):
-        actor = SimpleNamespace(id=wb.OWNER, name="销售管理员", role="admin", team="sales")
+        actor = SimpleNamespace(id=wb.OWNER, name="销售管理员", role="admin", team="sales", temporary=False)
         desk = wb.customer_desk.Desk(self.db, wb.COMPANY, actor, wb.OWNER, actor.role)
         self.record_dispatch()
         with self.db:
