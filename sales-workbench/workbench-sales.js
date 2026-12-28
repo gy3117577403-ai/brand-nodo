@@ -2136,9 +2136,11 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     return amount;
   }
 
-  function renderAuditCosts(list, sheet) {
+  function renderAuditCosts(list, sheet, lines = sheet.lines) {
+    const expanded = new Set(Array.from(list.querySelectorAll("details[open] summary"), node => node.textContent));
+    list.replaceChildren();
     const money = amount => Number.isFinite(amount) ? formatAmount(amount) : "—";
-    const rows = window.WorkbenchArcScope.quoteCostRows(sheet.costSummary, sheet.costs);
+    const rows = window.WorkbenchArcScope.quoteCostRows(sheet.costSummary, sheet.costs, lines);
     for (const { label, amount, details: items } of rows) {
       const estimate = amount === undefined && !items?.length &&
         (label === "材料成本" ? sheet.materialCheck : label === "辅材成本" ? sheet.supplyCheck :
@@ -2150,6 +2152,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       const details = document.createElement("details");
       const summary = document.createElement("summary");
       summary.textContent = label;
+      details.open = expanded.has(label);
       details.append(summary);
       for (const item of items) {
         const description = document.createElement("div");
@@ -2232,7 +2235,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       row.insertCell().append(list);
       return list;
     }
-    renderAuditCosts(column("成本"), sheet);
+    const costColumn = column("成本");
+    renderAuditCosts(costColumn, sheet);
     const money = cents => cents == null ? "—" : formatAmount(cents / 100);
     const products = sheet.lines.map((line, index) => {
       const key = line.lineId ?? line.key;
@@ -2275,10 +2279,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (!standalone && line.productKind !== "sheet" && !audit?.attachments?.length) auditEntry(list, "附件", audit ? "无" : "—");
       return { key, line, input, audit, freightCell };
     });
-    if (trial) renderAuditTrial(sheet, products, freightInput);
+    if (trial) renderAuditTrial(sheet, products, freightInput, costColumn);
   }
 
-  function renderAuditTrial(sheet, products, freightInput) {
+  function renderAuditTrial(sheet, products, freightInput, costColumn) {
     const storageKey = JSON.stringify(["nodo.audit.v2", intakeOptions.companyId, intakeOptions.ownerId,
       sheet.quoteId, sheet.id ?? sheet.status, sheet.round, sheet.reviewSource]);
     const controls = document.createElement("div");
@@ -2350,6 +2354,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         const shares = freightChanged ? allocateAuditFreight(sheet.lines, cents) : sheet.productFreightCents ?? {};
         const edits = [];
         let sum = cents;
+        const trialLines = [];
         for (const { line, key, input, audit, freightCell } of products) {
           const share = shares[key] ?? 0;
           freightCell.textContent = formatAmount(share / 100);
@@ -2363,7 +2368,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           }
           const amount = unit === line.unitPriceCents ? line.amountCents : Math.round(unit * line.quantity);
           sum += amount;
+          trialLines.push({ ...line, unitPriceCents: unit });
         }
+        renderAuditCosts(costColumn, sheet, trialLines);
         total.textContent = changed ? "试算合计 " + formatAmount(sum / 100) : "";
         save.disabled = !changed;
         if (apply) apply.disabled = !edits.length && !freightChanged;
@@ -2650,7 +2657,16 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
 
   function updateQuoteOutputPreview() {
     outputSaveStatus.textContent = "";
-    try { collectQuoteOutputEdits(); }
+    try {
+      const edits = collectQuoteOutputEdits();
+      const list = outputAudit?.querySelector("tbody td:first-child dl");
+      if (list && outputSheet) {
+        const prices = new Map(edits.map(edit => [edit.key, edit.unitPriceCents]));
+        renderAuditCosts(list, outputSheet, outputSheet.lines.map(line => ({
+          ...line, unitPriceCents: prices.get(line.key) ?? line.unitPriceCents
+        })));
+      }
+    }
     catch { /* Save validates prices after the user finishes editing. */ }
   }
 

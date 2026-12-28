@@ -93,6 +93,42 @@ test("回看选型保留已达到的调价、报价单和后续环节，未计�
 
 const costOrder = ["材料成本", "辅材成本", "人工成本", "喷涂费用", "附件成本", "制造成本", "管理费用", "税费", "成本运费"];
 
+test("制造与管理分别按折后单价计费，逐台舍入再按数量汇总，销售运费不参与", () => {
+  const lines = [
+    { id: "a", quantity: 3, unitPrice: 326.70, amount: 980.10, discountFactor: 0.9 },
+    { id: "b", quantity: 2, unitPrice: 147.02, amount: 294.04 },
+    { id: "c", quantity: 5, unitPrice: 0, amount: 0 },
+  ];
+  const data = projectCost(lines, [], {}, { a: 100001, b: 30 });
+  assert.deepEqual(data.rows.map(row => productCostSections(row).slice(5, 7).map(item => item.amountCents)),
+    [[1307, 1634], [588, 735], [0, 0]]);
+  assert.deepEqual(data.totals.slice(5, 7), [5097, 6372]);
+  assert.equal(data.cost, undefined);
+  const sheet = lines.map(line => ({ key: line.id, quantity: line.quantity, unitPriceCents: Math.round(line.unitPrice * 100) }));
+  const rows = quoteCostRows(undefined, [], sheet).slice(5, 7);
+  assert.deepEqual(rows.map(r => r.amount), [50.97, 63.72]);
+  assert.match(rows[0].details[0].formula, /326\.70 × 4% × 3/);
+  assert.match(rows[1].details[1].formula, /147\.02 × 5% × 2/);
+  assert.equal(quoteCostRows(undefined, [], [...sheet, { quantity: 1 }])[5].amount, undefined);
+});
+
+test("费用公式不挤掉材料或附件明细，已记录的制造和管理项不重复计费", () => {
+  const line = { id: "a", quantity: 2, unitPrice: 100 };
+  const audit = { a: { attachments: [{ id: "p", name: "锁", costCents: 123 }] } };
+  const row = projectCost([line], [], audit, {}, undefined,
+    { a: { subtotal: 12, complete: true, trial: true, partIds: [] } }).rows[0];
+  const sections = productCostSections(row);
+  assert.equal(sections[0].amountCents, 1200);
+  assert.equal(sections[4].details[0].name, "锁");
+  const saved = projectCategories.map(category => ({ lineId: "a", category, amount: 1 }));
+  const complete = projectCost([line], saved, {}, {}).rows[0];
+  assert.equal(complete.details.length, 9);
+  assert.equal(complete.unit, 1600);
+  assert.equal(complete.cost, 3200);
+  assert.equal(complete.grossCost, 2000);
+  assert.equal(saved[5].amount, 1);
+});
+
 test("价格九项始终保留，只有当前产品的有效单台明细可以填入金额", () => {
   const item = { id: "a", name: "样柜", quantity: 3, amount: 9999 };
   const view = costs => productCostSections(projectCost([item], costs, {}, { a: 8800 }).rows[0]);
