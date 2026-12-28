@@ -1,3 +1,4 @@
+export { contractCode } from "./contract-code";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import SegmentedControl from "./arc/segmented-control/segmented-control";

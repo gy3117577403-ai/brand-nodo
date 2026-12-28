@@ -1,3 +1,4 @@
+import { contractCode } from "../contract-code";
 import { normalizeProgressTime, progressColumns, progressTimeText } from "./progress";
 import { tableMode } from "../workbench-table-values";
 import { badge } from "../portrait";
@@ -92,7 +93,8 @@ function displayCell(order: Order, key: string, today: string, ctx: TableContext
     case "amount": return `<span class="ol-money">${money(order.amount ?? null)}</span>`;
     case "owner": return profile(order.owner,person(order.owner, order.ownerName) || "未记录");
     case "confirmedOn": return ctx.field(order, ["", "confirmedOn", "date"]);
-    case "contractNumber": case "type": return primary(order[key] || "—");
+    case "contractNumber": return primary(contractCode(order.contractNumber) || "—");
+    case "type": return primary(order[key] || "—");
     default: return "";
   }
 }

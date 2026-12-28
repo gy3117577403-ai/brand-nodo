@@ -5,8 +5,16 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { projectCost, margin, projectCategories, productCostSections, quoteCostRows } = require("../arc-segmented-control/src/quote-project-cost.ts");
 
+test("直签合同省略报价环节，报价和订单形成的合同保留前五步", () => {
+  const { contractHistoryLabels } = setup();
+  assert.deepEqual([...contractHistoryLabels({ origin: "direct" })], []);
+  for (const record of [{ sourceQuote: { version: "V1" } }, { origin: "orders" }]) {
+    assert.deepEqual([...contractHistoryLabels(record)], ["选型配置", "调价", "报价单", "审核", "报价中"]);
+  }
+});
+
 function setup() {
-  const api = vm.createContext({ URL, document: { getElementById: () => ({ addEventListener() {} }) }, location: new URL("http://127.0.0.1/") });
+  const api = vm.createContext({ window: { WorkbenchArcScope: require("../arc-segmented-control/src/contract-code.ts") }, URL, document: { getElementById: () => ({ addEventListener() {} }) }, location: new URL("http://127.0.0.1/") });
   for (const file of ["workbench-sales.js", "workbench-home.js"]) {
     vm.runInContext(readFileSync(path.join(__dirname, "..", "sales-workbench", file), "utf8"), api);
   }

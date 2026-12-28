@@ -6,10 +6,17 @@
   scrollbar-gutter: stable;
 }
 
+/* Task updates must not cover the category tabs during rapid switching. */
+body:has(#price-library:not([hidden])) .wt-toast {
+  top: auto;
+  bottom: var(--panel-gap, 12px);
+}
+
 .price-library {
-  width: min(100%, 1380px);
+  width: min(100%, 1680px);
   margin-inline: auto;
-  padding: 20px var(--page-gutter, 28px) 44px;
+  box-sizing: border-box;
+  padding: 14px 20px 16px;
   color: var(--foreground);
 }
 .price-target-error {
@@ -30,7 +37,7 @@
   gap: 10px 16px;
 }
 .price-tabs-slot { min-width: 0; max-width: 100%; }
-.price-tabs-slot [role="tab"] { min-width: 0; min-height: 30px; padding-inline: 11px; }
+.price-library .price-tabs-slot [role="tab"] { min-width: 0; min-height: 32px; font-size: 13px; padding-inline: 11px; }
 .price-tabs-slot [role="tab"][data-state="active"] { --surface: var(--selected); color: var(--green-ink); }
 .price-library-tools { flex: 1 1 505px; min-width: 0; }
 .price-library-tools .price-toolbar { justify-content: flex-end; gap: 8px; margin: 0; }

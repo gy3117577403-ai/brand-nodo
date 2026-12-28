@@ -37,7 +37,7 @@ function quoteDraftStep(quote) {
 
 // Keep the complete identifier for lookups and issued documents.
 function salesContractCode(id) {
-  return String(id || "").replace(/^(HT-[0-9a-f]{8})(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, "$1");
+  return window.WorkbenchArcScope.contractCode(id);
 }
 
 function salesDocumentPath(step, quoteCode, version, order) {
@@ -59,6 +59,10 @@ function getSalesQuoteFlow(stage, quote, page, linkedOrder = false) {
 
 // An order created directly starts at 订单. Only a quote-backed order has quote history.
 const quoteHistorySteps = ["selection", "pricing", "sheet", "approval", "followup", "contract"];
+
+function contractHistoryLabels(record) {
+  return !record || record.origin === "direct" ? [] : salesQuoteSteps.slice(0, 5);
+}
 
 function orderStageLabels(order) {
   if (order.origin === "direct-order") return salesQuoteSteps.slice(6);
@@ -1426,7 +1430,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     recordPage.setAttribute("aria-label", path.kind + "原单");
     if (recordCode.textContent !== path.code) copyStatus.textContent = "";
     recordCode.textContent = path.code;
-    recordCode.title = path.full || "";
+    recordCode.title = path.code || "";
     recordCopy.hidden = recordPage.querySelector("[data-code-separator]").hidden = !path.code;
     recordCopy.disabled = path.code === "待同步";
     recordCopy.title = recordCopy.disabled ? "等待服务器确认单号" : "复制" + kind + (kind === "报价" ? "单号" : "编号");
@@ -2571,7 +2575,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       { label: version ? "报价单 · " + version.version : "报价单", value: outputQuote.id },
       [
         { label: "合同", records: [{
-          value: contract || "未关联合同",
+          value: salesContractCode(contract) || "未关联合同",
           href: contract && !version?.simulation
             ? workspaceDestination({ view: "order-contracts", contract, from: "quote" }) : null
         }] },

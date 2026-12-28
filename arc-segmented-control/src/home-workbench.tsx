@@ -1,3 +1,4 @@
+import { contractCode } from "./contract-code";
 import { ArrowRight, Check, ChevronDown, Columns2, ListTodo, StickyNote, X } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
@@ -106,7 +107,7 @@ function TaskProgressDialog({ task, flow, onClose }: {
     <header className="form-heading home-todo-progress-heading">
       <div>
         <h2 id="home-todo-progress-title">报价进度</h2>
-        <p id="home-todo-progress-context"><span className="tabular">{task.docCode ?? task.id}</span> · {task.context}</p>
+        <p id="home-todo-progress-context"><span className="tabular">{contractCode(task.docCode ?? task.id)}</span> · {task.context}</p>
       </div>
       <button className="button ghost icon-button" type="button" autoFocus aria-label="关闭进度"
         onClick={() => dialog.current?.close()}>
@@ -336,7 +337,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
           <div className="home-todo-item-heading">
             <div className="home-todo-identity">
               <span className="home-todo-order-line">
-                <span className="home-todo-number">{task.docCode ?? task.id}</span>
+                <span className="home-todo-number">{contractCode(task.docCode ?? task.id)}</span>
                 {task.version && <span className="home-todo-version tabular">{task.version}</span>}
                 <span className="home-todo-type" data-type={task.category}>{task.category}</span>
               </span>
@@ -373,7 +374,7 @@ function HomeWorkbench({ tasks, currentOwner, visible, activeTaskId, scope, cate
         const action = finished ? "查看回执" : actionable ? (task.todoAction ?? "去办理") : "看进度";
         const preview = !finished && !actionable && task.salesRecord && task.flow;
         const itemLabel = task.lineName ?? task.version;
-        const actionLabel = (task.docCode ?? task.id) + "，" + (itemLabel ? itemLabel + "，" : "") + action + "，" + task.label;
+        const actionLabel = contractCode(task.docCode ?? task.id) + "，" + (itemLabel ? itemLabel + "，" : "") + action + "，" + task.label;
         return <div className="home-todo-row-end">
           {preview ? <button type="button" className="home-todo-open" data-task-id={task.id}
             aria-label={actionLabel} aria-haspopup="dialog" onKeyDown={focusAdjacentTask}

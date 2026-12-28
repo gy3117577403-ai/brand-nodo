@@ -1,3 +1,4 @@
+import { contractCode } from "./contract-code";
 import { useState, type ComponentProps } from "react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Timeline } from "./customer-activity";
@@ -150,7 +151,7 @@ export function CustomerBusiness({ documents, orders, cancelledOrders, communica
             <th scope="col">合同编号</th><th scope="col">下单日期</th><th scope="col" className="ci-history-amount">订单金额</th><th scope="col">状态</th></tr></thead>
           <tbody>{orderRows.length ? orderRows.map(order => <tr key={order.id}>
             <td>{ref(order.id, order.href)}</td><td>{ref(order.sourceQuote?.code, order.sourceQuoteHref)}</td>
-            <td>{text(order.contractNumber)}</td><td>{shortDate(order.confirmedOn)}</td>
+            <td>{text(contractCode(order.contractNumber))}</td><td>{shortDate(order.confirmedOn)}</td>
             <td className="ci-history-amount">{businessMoney(order.amount, order.currency)}</td><td>{statusBadge(orderStatus(order))}</td>
           </tr>) : <tr><td colSpan={6} className="ci-empty">{orders ? "暂无关联订单" : "暂未获取订单数据"}</td></tr>}</tbody>
         </table></div>

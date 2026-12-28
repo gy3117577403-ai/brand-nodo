@@ -1,3 +1,4 @@
+import { contractCode } from "./contract-code";
 import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { createRoot } from "react-dom/client";
 import { ChevronRight, FilePlus2, Files, Plus, Trash2 } from "lucide-react";
@@ -153,7 +154,7 @@ function DirectContractForm({ created, close, busy, setBusy, customerInput }: Op
         <datalist id="direct-customers">{items.map(c => <option key={c.id} value={c.name}>{c.code}</option>)}</datalist>
         <label className="field"><span>供方</span><input readOnly value="浙江京能电力设备有限公司" /></label>
         <label className="field"><span>合同编号</span>
-          <input readOnly value={number} placeholder={numberError ? "获取编号失败" : "正在生成合同编号"} /></label>
+          <input readOnly value={contractCode(number)} placeholder={numberError ? "获取编号失败" : "正在生成合同编号"} /></label>
         <label className="field"><span>交货日期</span><input name="orderDue" type="date" required /></label>
       </div>
       <DocumentLines lines={lines} change={setLines} heading="产品明细" />
