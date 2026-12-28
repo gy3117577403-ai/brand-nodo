@@ -1772,6 +1772,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       : "客户确认本版报价后可生成合同";
     const receipt = selectionControls?.inspectStep;
     outputFollowup.parentElement.hidden = preview || receipt != null || selectionControls?.pendingRevision === true || outputFollowup.disabled;
+    recordPage.querySelector("#sales-upload-contract").disabled = outputContract.disabled;
     outputContract.parentElement.hidden = Boolean(version?.contractId) || receipt != null || selectionControls?.pendingRevision === true || preview || outputContract.disabled;
     const followupStage = approved && outputContract.disabled && !order;
     outputGenerate.classList.toggle("primary", revising);
@@ -1848,6 +1849,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     void quoteDetails.showHistory(ledgerQuoteId(outputQuote));
   });
   outputFollowup.addEventListener("click", () => quoteFlowControls?.followup?.());
+  recordPage.querySelector("#sales-upload-contract").addEventListener("click", () => quoteFlowControls?.contract?.(true));
   outputContract.addEventListener("click", () => quoteFlowControls?.contract?.());
   outputOrder.addEventListener("click", () => {
     const order = linkedSalesOrder(outputQuote);

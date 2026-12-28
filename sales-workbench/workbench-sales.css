@@ -155,6 +155,8 @@
 #sales-record :is(.quote-info, .quote-step-actions, .quote-step-actions > *)[hidden] { display: none; }
 #sales-output-bar, #order-stage-row { container-type: inline-size; }
 .quote-status-strip {
+  --operation-ink: var(--accent);
+  --operation-surface: var(--selected);
   --step-tip: 11px;
   --step-height: 34px;
   --step-gap: 2px;
@@ -243,7 +245,11 @@
   font-weight: 600;
 }
 .quote-factor-value { display: inline-grid; justify-items: center; gap: 2px; }
-#sales-record .quote-generate-actions { display: flex; justify-content: flex-end; padding-inline: calc(var(--sales-card-inset) + 1px); margin: 0 var(--page-gutter, 16px) 24px; }
+.contract-pdf-pages { width: min(100%, 940px); margin: auto; text-align: center; color: var(--secondary); }
+.contract-pdf-pages [data-page] { background: white; border: 1px solid var(--edge); }
+.contract-pdf-pages canvas { display: block; width: 100%; height: auto; }
+.contract-pdf-pages p { margin: 8px 0 16px; }
+#sales-record .quote-generate-actions { display: flex; gap: 8px; justify-content: flex-end; padding-inline: calc(var(--sales-card-inset) + 1px); margin: 0 var(--page-gutter, 16px) 24px; }
 #sales-record .quote-selection-detail-section .quote-detail-table td[data-parts] { max-width: 15em; }
 #sales-output-audit td small {
   color: var(--text);
@@ -1576,9 +1582,14 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   .contract-paper dl div:nth-last-child(2) { border-bottom: 1px solid var(--line); }
 }
 .contract-template-switch { display: flex; gap: 4px; margin-inline-end: auto; }
+:is(#sales-record, #business-record) .contract-template-switch .button {
+  color: var(--accent);
+  --operation-ink: var(--accent);
+  --operation-surface: var(--selected);
+}
 :is(#sales-record, #business-record) .contract-template-switch .button[aria-pressed="true"] {
-  color: var(--toolbar-selected-text, #fff);
-  background: var(--toolbar-selected-fill, #20666e);
+  color: var(--raised);
+  background: var(--accent);
   border-color: transparent;
 }
 

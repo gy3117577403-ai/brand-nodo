@@ -6,6 +6,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Select } from "./arc/select/select";
 import { useSalesError } from "./sales-error";
 import { QuoteSelectionScreen } from "./quote-selection";
+import { readContractPdf } from "./contract-pdf";
 import { customerTemplateAccept, readTemplateFile, useCustomerTemplates } from "./customer-template-api";
 import {
   convertQuoteToSalesOrder, formatQuoteTime, generateQuoteContract, quoteChannelLabels, quoteConfirmedForOrder, quoteInputTime,
@@ -15,7 +16,7 @@ import {
 import "./quote-flow.css";
 
 type QuoteActions = {
-  dispatch?: (attachment: string) => boolean; followup?: () => void; contract?: () => void; order?: () => void;
+  dispatch?: (attachment: string) => boolean; followup?: () => void; contract?: (upload?: boolean) => void; order?: () => void;
 };
 type Simulation = Pick<QuoteVersion, "dispatch" | "followups" | "nextFollowup" | "versionOutcome" | "simulationAttachment">;
 
@@ -165,8 +166,8 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
       } : undefined,
       contract: !canUseContract ? undefined : detail.contractId
         ? () => onDestination("contract", detail.contractId!)
-        : customerConfirmed ? () => {
-          setContractTemplate("company");
+        : customerConfirmed ? (upload = false) => {
+          setContractTemplate(upload ? "customer" : "company");
           setTemplateSource("local");
           setError("");
           setContractOpen(true);
@@ -276,7 +277,8 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
       if (templateSource !== "local") {
         return generateQuoteContract(version.id, { template: "customer", customerTemplateId: templateSource });
       }
-      return generateQuoteContract(version.id, { template: "customer", customerTemplate: await readTemplateFile(selected) });
+      return generateQuoteContract(version.id, { template: "customer", customerTemplate: selected instanceof File && /\.pdf$/i.test(selected.name)
+        ? await readContractPdf(selected) : await readTemplateFile(selected) });
     }, saved => {
       setDetail(saved);
       onChanged(saved);
@@ -370,7 +372,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
       </DialogContent>
     </Dialog>}
     {detail && <Dialog open={contractOpen} onOpenChange={open => { if (!pending.current) setContractOpen(open); }}>
-      <DialogContent className="arc-workbench-theme sel-dialog" title="生成合同"
+      <DialogContent className="arc-workbench-theme sel-dialog" title={contractTemplate === "customer" ? "上传合同" : "生成合同"}
         closeLabel="关闭生成合同" description={detail.code + " · " + detail.version}>
         <form className="quote-flow-form" onSubmit={generateContract}>
           <Select label="合同模板" value={contractTemplate} disabled={busy}
@@ -395,7 +397,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
           {error && <p role="alert">{error}</p>}
           <div className="sel-dialog-actions">
             <Button type="button" variant="secondary" disabled={busy} onClick={() => setContractOpen(false)}>取消</Button>
-            <Button type="submit" variant="primary" loading={busy}>生成合同草稿</Button>
+            <Button type="submit" variant="primary" loading={busy}>{contractTemplate === "customer" ? "使用客户合同" : "生成合同草稿"}</Button>
           </div>
         </form>
       </DialogContent>

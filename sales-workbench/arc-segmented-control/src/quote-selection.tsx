@@ -31,6 +31,7 @@ import { isAE, type TrialItem } from "./fitting-layout";
 import { loadPrices, modelKinds, type PriceList } from "./price-library-api";
 import { withCableTrials } from "./attachment-trial";
 import { QuoteBom, isBound, onCabinetChanged } from "./quote-bom";
+import { readContractPdf } from "./contract-pdf";
 import { saveBidTracking, sendToCosting } from "./selection-api";
 import { bidDeadlineWarning } from "./sales-warning-rules";
 import { useMaterialBook, useMaterialRefresh, materialProduct, materialSummary } from "./quote-material-book";
@@ -442,6 +443,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const [openAccessory, setOpenAccessory] = useState(openAccessoryInitially);
   const previewPending = useRef(false);
   const finishing = useRef(false);
+  const [contractUpload, setContractUpload] = useState(false);
+  const [contractFile, setContractFile] = useState<File>();
   const resumed = useRef(false);
   const [pastStep, setPastStep] = useState<3 | 4 | 5>();
   const [inspecting, setInspecting] = useState(false);
@@ -1144,7 +1147,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
 
   const directLabel = doc?.directFlow?.kind === "contract" ? "生成合同" : "生成销售订单";
   const directReason = draftOutputReason.replaceAll("生成报价单", directLabel);
-  async function finishSelection() {
+  async function finishSelection(file?: File) {
     if (!doc?.directFlow || !onDirectCreated || finishing.current) return;
     if (directReason || !currentCalculation || draftQuoteTotal === undefined) {
       setCalculationError(directReason || "请先保存并计算。");
@@ -1153,10 +1156,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     finishing.current = true;
     setBusy(true);
     try {
+      const upload = file ? await readContractPdf(file) : undefined;
       const result = await finishDirectSelection(id, salesLines.map((item, index) => ({
         key: item.key, revision: item.revision, factor: item.factor,
         configuration: { ...calculationLines[index].fields, series: item.fields.series },
-      })), settings?.revision ?? 0, Math.round(draftQuoteTotal * 100));
+      })), settings?.revision ?? 0, Math.round(draftQuoteTotal * 100), upload);
       if (alive.current) onDirectCreated(result);
     } catch (error) {
       finishing.current = false;
@@ -2550,6 +2554,33 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       accessories={tableAccessories} />}
     {checkingData && !pricingReadOnly && !review && (doc?.directFlow ? onDirectCreated : onPreview) && (
       <div className="quote-generate-actions arc-workbench-theme">
+        {doc?.directFlow?.kind === "contract" && <>
+          <Button type="button" variant="secondary" size="sm" disabled={busy || calculating}
+            onClick={() => {
+              if (directReason) return setCalculationError(directReason);
+              setContractFile(undefined);
+              setContractUpload(true);
+            }}>上传合同</Button>
+          <Dialog open={contractUpload} onOpenChange={open => { if (!busy) setContractUpload(open); }}>
+            <DialogContent className="arc-workbench-theme sel-dialog" title="上传合同" closeLabel="关闭"
+              description="请核对客户合同与调价明细。确认后将按调价结果提交合同审核。">
+              <p>合同金额　¥{draftQuoteTotal?.toFixed(2)}</p>
+              <label className="quote-flow-field">客户合同 PDF（最多 10 MB）
+                <input type="file" accept=".pdf,application/pdf" disabled={busy} aria-label="客户合同 PDF"
+                  onChange={event => setContractFile(event.currentTarget.files?.[0])} />
+              </label>
+              <div className="sel-save-actions">
+                <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => setContractUpload(false)}>取消</Button>
+                <Button type="button" variant="primary" size="sm" disabled={busy || calculating || !contractFile}
+                  onClick={() => {
+                    if (!contractFile) return;
+                    setContractUpload(false);
+                    void finishSelection(contractFile);
+                  }}>确认上传</Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        </>}
         <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={busy || calculating}
           title={(doc?.directFlow ? directReason : draftOutputReason) || undefined} onClick={() => {
             if (doc?.directFlow) void finishSelection();

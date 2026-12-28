@@ -70,6 +70,34 @@ class DirectContracts(unittest.TestCase):
                          ("机柜", data["clauseTerms"], "带安装板"))
         self.assertEqual(loaded["signedOn"], "")
 
+    def test_selection_customer_contract_and_signed_copy_are_separate(self):
+        seller = self.login("sales-a")
+        pdf = ("客户合同.pdf", "application/pdf", b"%PDF-1.4\n%%EOF")
+        with closing(office.wb.connect(self.path)) as db, db:
+            owner = db.execute("SELECT id FROM office_accounts WHERE username='sales-a'").fetchone()[0]
+            item, created = office.wb.contracts.create_direct(
+                db, office.wb.COMPANY, owner, "sales-a",
+                dict(customer="客户", amountCents=36000, lines=[
+                    dict(name="机柜", unit="台", quantity=1, unitPriceCents=36000)]),
+                selection_id=str(uuid4()), order_type="外部", customer_pdf=pdf)
+        self.assertTrue(created)
+        contract = item["id"]
+        self.assertEqual(item["template"], "customer")
+        self.assertEqual(item["customerTemplate"], {"name": pdf[0], "size": len(pdf[2])})
+        for action in ("setPrepayment", "requestPayment"):
+            error = self.preorder(seller, contract, action, 0, 422, amountCents=100000)
+            self.assertIn("360.00", error["error"])
+        signed = b"%PDF-1.4\nsigned\n%%EOF"
+        self.preorder(seller, contract, "attachSignature", 0, signedOn="2025-04-18",
+                      file={"name": "签章.pdf", "content": base64.b64encode(signed).decode()})
+        loaded = self.visible(seller)[contract]
+        self.assertEqual(loaded["preorderView"]["signature"]["name"], "签章.pdf")
+        self.assertFalse(loaded["preorderView"]["authorized"])
+        for kind, expected in (("customer-template", pdf[2]), ("signature-file", signed)):
+            uri = "/api/contracts/" + kind + "?id=" + contract
+            self.assertEqual(seller.request(uri)[2], expected)
+            self.assertNotEqual(self.login("eng-a").request(uri)[0], 200)
+
     def test_company_template_downloads_original_for_sales(self):
         endpoint = "/api/contracts/company-template"
         self.assertEqual(office.Client(self.origin).request(endpoint)[0], 401)

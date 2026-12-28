@@ -425,8 +425,8 @@ export const saveQuoteOutput = (id: string, data: QuoteOutputUpdate) =>
 type SalesConfigurationLine = Pick<SalesPriceLine, "key" | "revision" | "factor"> & { configuration: Specs };
 export const startDirectSelection = (id: string, kind: "contract" | "order", customerId: string, orderType: string) =>
   request<SelectionDoc>("/quotes/" + id + "/direct-start", "POST", { kind, customerId, orderType });
-export const finishDirectSelection = (id: string, lines: SalesConfigurationLine[], outputRevision: number, amountCents: number) =>
-  request<{ id: string; kind: "contract" | "order" }>("/quotes/" + id + "/direct-finish", "POST", { lines, outputRevision, amountCents });
+export const finishDirectSelection = (id: string, lines: SalesConfigurationLine[], outputRevision: number, amountCents: number, customerPdf?: {name: string; content: string}) =>
+  request<{ id: string; kind: "contract" | "order" }>("/quotes/" + id + "/direct-finish", "POST", { lines, outputRevision, amountCents, customerPdf });
 export const markQuoteGenerated = (id: string, signature: string, lines: SalesConfigurationLine[], outputRevision: number) =>
   request<SelectionDoc>("/quotes/" + id + "/quote-generated", "POST", { signature, lines, outputRevision });
 type PendingLines = Pick<SelectionLine, "key" | "revision">[];

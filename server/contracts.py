@@ -519,7 +519,9 @@ def signed_file(db, company, actor, contract_id):
 
 
 def money_cents(value, ceiling, label, *, allow_zero=False):
-    need(type(value) is int and int(not allow_zero) <= value <= ceiling, f"请核对{label}。")
+    need(type(value) is int and value >= int(not allow_zero),
+         f"{label}不能为负数。" if allow_zero else f"{label}必须大于零。")
+    need(value <= ceiling, f"{label}不能超过上限 {ceiling / 100:,.2f} 元。")
     return value
 
 
@@ -948,7 +950,7 @@ def reserve_direct_number(db, company, owner, data):
     return number
 
 
-def create_direct(db, company, owner, name, data, *, selection_id=None, order_type=None):
+def create_direct(db, company, owner, name, data, *, selection_id=None, order_type=None, customer_pdf=None):
     """Record a direct contract; a new contract with an order due date creates its order on approval."""
     need("id" not in data, "直签合同编号由系统生成。")
     need(not set(data) - {"requestId", "customer", "customerId", "project", "terms", "amountCents", "lines", "orderDue", "clauseTerms"},
@@ -1001,9 +1003,14 @@ def create_direct(db, company, owner, name, data, *, selection_id=None, order_ty
         **({"orderDue": order_due} if order_due else {}),
         **({"customerId": customer_id} if customer_id else {}),
     }
+    if customer_pdf:
+        snapshot.update(template="customer", customerTemplate={"name": customer_pdf[0], "size": len(customer_pdf[2])})
     content = encoded(snapshot)
     db.execute("INSERT INTO contract_documents(company,id,owner,source_sha256,snapshot) VALUES(?,?,?,?,?)",
                (company, contract_id, owner, hashlib.sha256(content.encode()).hexdigest(), content))
+    if customer_pdf:
+        db.execute("INSERT INTO contract_template_files(company,contract_id,name,mime,content) VALUES(?,?,?,?,?)",
+                   (company, contract_id, *customer_pdf))
     if reservation:
         db.execute("""UPDATE direct_contract_numbers SET saved_digest=?
                       WHERE company=? AND owner=? AND request_id=?""", (digest, *key))
