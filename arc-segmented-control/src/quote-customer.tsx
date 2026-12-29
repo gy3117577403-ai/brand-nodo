@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useIntakeBackup } from "./draft-recovery";
 import Button from "./arc/button/button";
-import { Combobox } from "./arc/combobox/combobox";
+import { ArrowRight, Check, FilePlus2, History, Plus } from "lucide-react";
+import { RadioCards } from "./arc/radio-cards/radio-cards";
+import SegmentedControl from "./arc/segmented-control/segmented-control";
+import { Input } from "./arc/input/input";
+import { IntakeProgress, ResultName, StartSearch, type ResultRow } from "./quote-start-search";
+import { initialHistory, OrderPicker, type QuoteOrder } from "./quote-order-picker";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { CustomerEditor } from "./customer-editor";
 import { newCustomer, normalizedName, notifyChanges, quotable, readCustomer,
@@ -87,33 +92,17 @@ export function EditQuoteCustomer({options, target, code, done, close}: {
     </Dialog>;
 }
 
-// Rank normalized business fields before passing the result to the stock Arc listbox.
-function searchCustomers(items: Customer[], recent: string[], owner: string, name: string) {
-  const query=compact(name);
-  if (!query) {
-    const available=new Map(items.filter(quotable).map(c=>[c.id,c]));
-    const last: Customer[]=[];
-    for (const id of recent) {
-      const c=available.get(id);
-      if (!c) continue;
-      last.push(c);
-      available.delete(id);
-      if (last.length===5) break;
-    }
-    const mine=owner ? [...available.values()].filter(c=>c.ownerId===owner&&!c.pendingOwner) : [];
-    const rest=mine.length ? mine : [...available.values()];
-    return {found:[...last,...rest], recentCount:last.length, mineCount:mine.length};
-  }
-  const needle=searchKey(query);
-  const terms=normalizedName(name).split(" ").filter(Boolean).map(searchKey);
-  const found=items.flatMap(c=>{
-    const values=searchTerms(c).filter(Boolean).map(searchKey);
-    const full=compact(c.name);
-    if (!values.some(s=>s.includes(needle))&&!terms.every(t=>values.some(s=>s.includes(t)))) return [];
-    const rank=full===query || searchKey(c.code)===needle ? 0 : full.startsWith(query) ? 1 : full.includes(query) ? 2 : 3;
-    return [{c,rank}];
-  }).sort((a,b)=>a.rank-b.rank||Number(b.c.ownerId===owner)-Number(a.c.ownerId===owner)).map(v=>v.c);
-  return {found,recentCount:0,mineCount:0};
+// Pinyin initials are a search hint only. Never resolve a customer's identity from transliteration.
+const pinyin=new Intl.Collator("zh-CN-u-co-pinyin");
+const letters="abcdefghjklmnopqrstwxyz";
+const initials=Array.from("阿八嚓搭妸发旮哈击喀垃妈拿哦趴七然撒塌挖夕压匝");
+function nameInitials(text:string){
+  return Array.from(text.toLowerCase(),char=>{
+    if(!/\p{Script=Han}/u.test(char))return char;
+    let i=initials.length-1;
+    while(i>0 && pinyin.compare(char,initials[i])<0)i--;
+    return letters[i];
+  }).join("");
 }
 
 function searchKey(value:string) {
@@ -122,265 +111,260 @@ function searchKey(value:string) {
   return /^[+()\d-]+$/.test(text) && /\d/.test(text) ? text.replace(/\D/g,"") : text;
 }
 
-// Reserve the actual height of Arc's animated popover, including wrapped names.
-function useMenuSpace(host: HTMLDivElement|null) {
-  useEffect(()=>{
-    if (!host) return;
-    const size=new ResizeObserver(([entry])=>{
-      if (entry) host.style.setProperty("--quote-menu-height",entry.borderBoxSize[0].blockSize+"px");
-    });
-    let panel:Element|null=null;
-    const track=()=>{
-      const next=host.querySelector(".nodo-option-panel");
-      if (panel===next) return;
-      if (panel) size.unobserve(panel);
-      panel=next;
-      if (panel) size.observe(panel);
+function useCustomerSearch(records:Customer[], recent:string[], owner:string, name:string, group:string) {
+  const index=useMemo(()=>records.map(c=>({
+    c, full:compact(c.name), code:searchKey(c.code), mine:c.ownerId===owner && !!owner && !c.pendingOwner,
+    terms:[...searchTerms(c).filter(Boolean).map(searchKey),nameInitials(compact(c.name))]
+  })),[records,owner]);
+  return useMemo(()=>{
+    const key=compact(name);
+    const ids=new Map(index.map(row=>[row.c.id,row]));
+    const last=recent.map(id=>ids.get(id)?.c).filter((c):c is Customer=>!!c && quotable(c)).slice(0,5);
+    const mine=index.filter(row=>row.mine && quotable(row.c)).map(row=>row.c);
+    const section=group || (!last.length && mine.length?"mine":"recent");
+    if(!key)return {section,found:section==="mine"?mine:last,exact:[] as Customer[]};
+    const needle=searchKey(key);
+    const words=normalizedName(name).split(" ").filter(Boolean).map(searchKey);
+    const hits=index.filter(row=>row.terms.some(s=>s.includes(needle)) ||
+      words.every(word=>row.terms.some(s=>s.includes(word))));
+    const codes=hits.filter(row=>row.code===needle);
+    const legacy=hits.filter(row=>row.c.sourceCode && compact(row.c.sourceCode)===key);
+    const exact=codes.length?codes:legacy.length?legacy:hits.filter(row=>row.full===key);
+    const rank=(row:typeof hits[number])=>{
+      const used=recent.indexOf(row.c.id);
+      return (exact.includes(row)?0:1000)+(row.mine?0:100)+(used<0?60:used*10)+
+        (row.full.startsWith(key)?0:row.full.includes(key)?1:2);
     };
-    const changes=new MutationObserver(track);
-    changes.observe(host,{childList:true,subtree:true});
-    track();
-    return ()=>{changes.disconnect();size.disconnect();};
-  },[host]);
+    return {section,found:hits.sort((a,b)=>rank(a)-rank(b)).map(row=>row.c),exact:exact.map(row=>row.c)};
+  },[index,recent,name,group]);
 }
 
-function useSearchHighlight(name: string) {
-  useEffect(()=>{
-    if (!name.trim() || !("highlights" in CSS) || typeof Highlight==="undefined") return;
-    const draw=()=>{
-      const ranges: Range[]=[];
-      document.querySelectorAll("#quote-customer-listbox [role=option] span").forEach(s=>{
-        const node=s.firstChild;
-        if (!node || node.nodeType!==Node.TEXT_NODE) return;
-        const label=node.textContent?.toLocaleLowerCase()||"";
-        for(const term of normalizedName(name).split(" ").filter(Boolean)) {
-          const start=label.indexOf(term);
-          if (start<0 || start+term.length>node.textContent!.length) continue;
-          const range=new Range();
-          range.setStart(node,start); range.setEnd(node,start+term.length);
-          ranges.push(range);
-        }
-      });
-      CSS.highlights.set("quote-match", new Highlight(...ranges));
-    };
-    const observer=new MutationObserver(draw);
-    const host=document.getElementById("sales-create-form");
-    if (host) observer.observe(host,{childList:true,subtree:true,characterData:true});
-    draw();
-    return ()=>{observer.disconnect();CSS.highlights.delete("quote-match");};
-  },[name]);
-}
+const methods=[
+  {value:"new", icon:<FilePlus2/>, label:"全新报价", description:"从零开始选型"},
+  {value:"history", icon:<History/>, label:"历史订单报价", description:"复用已有配置"}
+];
+const noIds:string[]=[];
+const customerGroups=[{value:"recent",label:"最近使用"},{value:"mine",label:"我的客户"}];
+const batchSize=30;
 
 export function QuickQuoteIntake({open, session, options, close}: {
   open:boolean; session:Session; options:IntakeOptions; close:()=>void;
 }) {
-  const origin = session.opportunity;
-  const [inquiryType, setInquiryType] = useState<InquiryType>(origin?.tender ? "投标" : "常规");
-  const [bidDeadline, setBidDeadline] = useState(origin?.tender?.deadline ?? "");
-  const [bidOpening, setBidOpening] = useState(origin?.tender?.opening ?? "");
+  const origin=session.opportunity;
+  const [inquiryType,setInquiryType]=useState<InquiryType>(origin?.tender ? "投标" : "常规");
+  const [bidDeadline,setBidDeadline]=useState(origin?.tender?.deadline ?? "");
+  const [bidOpening,setBidOpening]=useState(origin?.tender?.opening ?? "");
   const [name,setName]=useState(session.customer?.name ?? session.customerName ?? "");
   const [picked,setPicked]=useState(session.customer?.id ?? "");
+  const [explicitNew,setExplicitNew]=useState(false);
+  const [group,setGroup]=useState("");
+  const [limit,setLimit]=useState(batchSize);
+  const [method,setMethod]=useState("new");
+  const [history,setHistory]=useState(initialHistory);
+  const [order,setOrder]=useState<QuoteOrder|null>(null);
   const [suggest,setSuggest]=useState<Suggestions>();
   const [loadError,setLoadError]=useState("");
   const [attempt,retry]=useState(0);
   const [error,setError]=useState("");
   const [saving,setSaving]=useState(false);
-  const [explicitNew,setExplicitNew]=useState(false);
-  const [spacer,setSpacer]=useState<HTMLDivElement|null>(null);
   const input=useRef<HTMLInputElement>(null);
   const locked=useRef(false);
   const completed=useRef(false);
   const [requestId,setRequestId]=useState(session.id);
   const [fresh,setFresh]=useState(()=>newCustomer());
-  const backup=useIntakeBackup("quick:"+ (session.customer?.id??"new"),open,
-    {name,picked,explicitNew,kind:inquiryType,deadline:bidDeadline,opening:bidOpening,requestId,newId:fresh.id},data=>{
+  const backup=useIntakeBackup("quick:"+(origin?.id??session.customer?.id??"new"),open,
+    {name,picked,group,explicitNew,method,history,kind:inquiryType,deadline:bidDeadline,opening:bidOpening,requestId,newId:fresh.id},data=>{
       if(locked.current||completed.current)return false;
       setInquiryType(origin?.tender || data.kind==="投标" ? "投标" : "常规");
       setBidDeadline(data.deadline ?? origin?.tender?.deadline ?? "");
       setBidOpening(data.opening ?? origin?.tender?.opening ?? "");
-      setName(data.name);setPicked(data.picked);
+      setName(data.name);setPicked(data.picked);setGroup(data.group??"");
       setExplicitNew(!!data.explicitNew);
-      if(data.requestId) setRequestId(data.requestId);
-      if(data.newId) setFresh(current=>({...current,id:data.newId}));
+      setMethod(data.method==="history"?"history":"new");
+      setHistory(data.history??initialHistory);setOrder(null);
+      if(data.requestId)setRequestId(data.requestId);
+      if(data.newId)setFresh(current=>({...current,id:data.newId}));
       return true;
     });
   const directory=useCustomers(open);
-  useMenuSpace(spacer);
-  useSearchHighlight(name);
   useEffect(()=>{
     if(!open)return;
-    let active=true;
+    const controller=new AbortController();
     setLoadError("");
-    request<Suggestions>("/quote").then(data=>{if(active)setSuggest(data);})
-      .catch(e=>{if(active)setLoadError(message(e));});
-    return ()=>{active=false;};
+    request<Suggestions>("/quote","GET",undefined,controller.signal).then(data=>{
+      if(!controller.signal.aborted)setSuggest(data);
+    }).catch(e=>{if(!controller.signal.aborted)setLoadError(message(e));});
+    return ()=>controller.abort();
   },[open,attempt]);
   const notice=directory.error||loadError;
   const ready=directory.loaded && !!suggest && !notice;
   // Delegated customers are quote-only references, never a grant to browse their CRM data.
   const records=useMemo(()=>{
-    if (!ready) return [];
+    if(!ready)return [];
     const ids=new Set(directory.items.map(c=>c.id));
-    const granted=(suggest.granted??[]).filter(c=>!ids.has(c.id)).map(c=>({...fresh,...c}));
-    return directory.items.concat(granted);
+    return directory.items.concat((suggest.granted??[]).filter(c=>!ids.has(c.id)).map(c=>({...fresh,...c})));
   },[directory.items,ready,suggest,fresh]);
-  const {found,recentCount,mineCount}=useMemo(()=>searchCustomers(records,suggest?.recent??[],options.ownerId,name),
-    [records,suggest,options.ownerId,name]);
+  const byId=useMemo(()=>new Map(records.map(c=>[c.id,c])),[records]);
+  const {section,found,exact}=useCustomerSearch(records,suggest?.recent??noIds,options.ownerId,name,group);
+  const fromOrder=method==="history";
   const draftName=name.trim();
   const key=compact(name);
   const needle=searchKey(key);
-  const exactId=key ? found.find(c=>searchKey(c.code)===needle) : undefined;
-  const legacyMatches=key && !exactId ? found.filter(c=>c.sourceCode && compact(c.sourceCode)===key) : [];
-  const exact=exactId ? [exactId] : legacyMatches.length ? legacyMatches : key ? found.filter(c=>compact(c.name)===key) : [];
   const removed=key && !exact.length && suggest?.removed.some(c=>searchKey(c.code??"")===needle || compact(c.name)===key);
-  const match=picked ? records.find(c=>c.id===picked) : exact.length===1 ? exact[0] : undefined;
-  const wrongLead=!!origin && normalizedName(match?.name??name)!==normalizedName(session.customerName??"");
-  const blockReason=wrongLead ? "请选择与商机名称相同的客户。" :
-    picked && !match ? "档案或报价授权已变更，请重新选择。" :
-    removed ? "回收站有匹配的客户，请联系管理员恢复。" :
-    !match && exact.length>1 ? "存在同名客户，请用完整客户编号或联系人查找。" :
-    match?.paused ? "客户已停用，无法新建报价。" : match?.poolTeam ? "请先完成公海认领。" : "";
-  const needsChoice=!!draftName && !match && !explicitNew;
-  const choices=useMemo(()=>{
-    const names=new Map<string,number>();
-    const selectable=found.filter(quotable);
-    for (const c of selectable) names.set(compact(c.name),(names.get(compact(c.name))??0)+1);
-    return selectable.map((c,i)=>({value:"customer-"+c.id+(recentCount && !mineCount && i===recentCount ? "-more" : ""),
-      label:c.name, keywords:[name],
-      disabled:names.get(compact(c.name))!>1 && c.id!==exactId?.id}));
-  },[found,name,exactId,recentCount,mineCount]);
-  const entries=[...choices];
-  if (!key) {
-    if (mineCount) entries.splice(recentCount,0,{value:"group-mine",label:"我的客户",keywords:[],disabled:true});
-    if (recentCount) entries.unshift({value:"group-recent",label:"最近使用",keywords:[],disabled:true});
-  }
-  const lookupHit=needsChoice && found.length>0 && (/^\d{4,}$/.test(needle)||/^kh\d+$/.test(needle) ||
+  const chosenId=fromOrder?order?.customerId:picked;
+  const customer=chosenId ? byId.get(chosenId) : undefined;
+  const match=customer ?? (!fromOrder && exact.length===1 ? exact[0] : undefined);
+  const wrongLead=!!origin && !!(match||!fromOrder) && normalizedName(match?.name??name)!==normalizedName(session.customerName??"");
+  const blockReason=!ready ? "" : wrongLead ? "请选择与商机名称相同的客户。" :
+    chosenId && !customer ? "客户资料或报价授权已变更，请重新选择。" :
+    !fromOrder && removed ? "回收站有匹配的客户，请联系管理员恢复。" :
+    !fromOrder && !customer && exact.length>1 ? "存在同名客户，请用完整客户编号或联系人查找。" :
+    match?.paused ? "客户已停用，无法发起报价。" : match?.poolTeam ? "请先完成公海认领。" : "";
+  const lookupHit=found.length>0 && (/^\d{4,}$/.test(needle)||/^kh\d+$/.test(needle) ||
     found.some(c=>compact(c.alias||"")===key || c.contacts.some(p=>compact(p.name||"")===key)));
-  const canCreate=ready && needsChoice && !blockReason && !lookupHit;
-  if (canCreate) entries.push({value:"new-"+fresh.id,label:"＋ 新建客户「"+draftName+"」",keywords:[name],disabled:false});
+  const canCreate=!fromOrder && ready && !!key && !exact.length && !blockReason && !lookupHit;
+  const validOrder=order && order.id===history.choice?.orderId && order.token===history.choice.token &&
+    history.choice.lineKeys.length>0 && history.choice.lineKeys.every(k=>order.lines.some(line=>line.key===k));
+  const canSubmit=ready && !blockReason && !saving && (fromOrder ? !!customer && validOrder : !!customer || (explicitNew && canCreate));
+  const available=found.filter(quotable);
+  const counts=new Map<string,number>();
+  for(const c of available)counts.set(compact(c.name),(counts.get(compact(c.name))??0)+1);
+  const rows:ResultRow[]=available.slice(0,limit).map(c=>({
+    key:"customer-"+c.id,label:c.name,selected:picked===c.id,
+    disabled:counts.get(compact(c.name))!>1 && !(exact.length===1 && exact[0].id===c.id) && picked!==c.id,
+    content:<><ResultName text={c.name} query={name}/>{picked===c.id && <Check size={17} aria-hidden/>}</>
+  }));
+  if(canCreate){
+    const text="新建客户「"+draftName+"」";
+    rows.push({key:"new-"+fresh.id,label:text,selected:explicitNew,
+      content:<><Plus size={16} aria-hidden/><ResultName text={text}/>{explicitNew && <Check size={17} aria-hidden/>}</>});
+  }
 
   function change(value:string) {
-    setError("");
-    const selected=found.find(c=>value==="customer-"+c.id || value==="customer-"+c.id+"-more");
-    const create=canCreate && value==="new-"+fresh.id;
-    setExplicitNew(create);
-    setPicked(selected?.id ?? "");
-    setName(create ? draftName : selected?.name ?? value);
+    setError("");setName(value);setPicked("");setExplicitNew(false);setLimit(batchSize);
   }
-  function commitSearch() {
-    if (!key || !ready || blockReason || picked || explicitNew) return;
-    if (match) change("customer-"+match.id);
-    else if (choices.length===1 && !choices[0].disabled) change(choices[0].value);
-    else if (!choices.length && canCreate) change("new-"+fresh.id);
-    else setError("请选择对应的客户名称。");
+  function select(value:string) {
+    if(locked.current)return;
+    setError("");
+    if(value==="new-"+fresh.id && canCreate){
+      setExplicitNew(!explicitNew);setPicked("");
+    } else {
+      const c=byId.get(value.slice("customer-".length));
+      if(c){setPicked(picked===c.id?"":c.id);setExplicitNew(false);}
+    }
+    input.current?.focus({preventScroll:true});
+  }
+  function reload(){
+    setSuggest(undefined);void directory.reload();retry(v=>v+1);input.current?.focus();
   }
   function cancel() {
-    if (locked.current) return;
-    backup.clear();
-    close();
+    if(locked.current)return;
+    backup.clear();close();
   }
   async function submit(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if(locked.current || blockReason || needsChoice || !ready || !draftName)return;
-    if (inquiryType === "投标" && (!bidDeadline || !bidOpening || bidOpening < bidDeadline)) {
+    if(locked.current || completed.current || !canSubmit)return;
+    if(inquiryType==="投标" && (!bidDeadline || !bidOpening || bidOpening<bidDeadline)){
       setError(!bidDeadline || !bidOpening ? "请填写截标时间和开标时间。" : "开标时间不能早于截标时间。");
       return;
     }
     locked.current=true;setSaving(true);setError("");
     try {
-      const c=match ?? {...fresh,name:draftName};
+      const c=customer ?? {...fresh,name:draftName};
       const draft={
-        inquiryType, bid: inquiryType === "投标" ? { deadline: bidDeadline, opening: bidOpening } : undefined,
-        originOpportunityId: origin?.id,
-        project: origin ? { id: origin.id, name: origin.project, customer: c.name } : null,
-        source: origin?.tender?.url ? "招投标网站" : origin ? "商机线索" : "", due:""
+        inquiryType, bid: inquiryType==="投标" ? {deadline:bidDeadline,opening:bidOpening} : undefined,
+        originOpportunityId:origin?.id,
+        project:origin ? {id:origin.id,name:origin.project,customer:c.name} : null,
+        source:origin?.tender?.url ? "招投标网站" : origin ? "商机线索" : "",due:""
       };
-      type Receipt = { customerId:string; code:string; createdAt:string; party:LinkedParty;
-        selection?:Parameters<IntakeOptions["onCreated"]>[1] };
-      let receipt: Receipt;
+      type Receipt = {customerId:string;code:string;createdAt:string;party:LinkedParty;
+        selection?:Parameters<IntakeOptions["onCreated"]>[1]};
+      let receipt:Receipt;
       try {
         receipt=await request<Receipt>("/quote","POST",{
           requestId,customerId:c.id,revision:c.revision,create:!c.revision,
-          fields:!c.revision?{name:c.name}:undefined,contactId:null,confirmed:false,draft
+          fields:!c.revision?{name:c.name}:undefined,contactId:null,confirmed:false,draft,
+          history:fromOrder?history.choice:undefined
         });
       } catch(err) {
-        // A lost response may follow a successful commit. Never generate a second request id here.
+        // A lost response may follow a successful commit. Keep the original request id on retries.
         const found=await request<Receipt>("/quote/"+requestId).catch(()=>null);
-        if(!found?.code || found.customerId!==c.id) throw err;
+        if(!found?.code || found.customerId!==c.id)throw err;
+        const sources=found.selection?.lines.map(line=>"sourceOrder" in line
+          ? line.sourceOrder as {id:string;lineKey:string} : undefined) ?? [];
+        const expected=fromOrder ? history.choice : null;
+        if(expected ? sources.length!==expected.lineKeys.length || sources.some((source,index)=>
+          source?.id!==expected.orderId || source.lineKey!==expected.lineKeys[index]) : sources.some(Boolean))throw err;
         receipt=found;
       }
-      if(!receipt.code || receipt.customerId!==c.id) throw new Error("未能确认报价编号，请刷新后核对草稿。");
+      if(!receipt.code || receipt.customerId!==c.id)throw new Error("未能确认报价编号，请刷新后核对草稿。");
       const saved=asSalesDraft({...draft,...receipt.party,requestId,kind:"quote",key:0,lines:[],
         ownerId:options.ownerId,companyId:options.companyId,owner:options.owner,company:options.company,
         createdAt:receipt.createdAt,officialCode:receipt.code});
       completed.current=true;
-      backup.clear();
-      close();
-      notifyChanges();
-      options.onCreated(saved,receipt.selection);
+      backup.clear();close();notifyChanges();options.onCreated(saved,receipt.selection);
     } catch(err) {
-      setError(message(err));
-      setSuggest(undefined);void directory.reload();retry(v=>v+1);
+      setError(message(err));reload();
+      if(fromOrder)setOrder(null);
     } finally {locked.current=false;setSaving(false);}
   }
+  const selectionName=customer?.name??name;
+  const issue=error||blockReason;
+  const customerStatus=!ready ? !notice && <IntakeProgress label="读取客户"/> :
+    !rows.length && !issue && <span role="status">{key?"没有可选客户":section==="recent"?"暂无最近使用的客户":"暂无本人负责的客户"}</span>;
   return <Dialog open={open} onOpenChange={v=>{if(!v)cancel();}}>
-      <DialogContent id="sales-create-dialog" className="arc-workbench-theme quick-quote-intake" title="新建报价" closeLabel="关闭新建报价"
-        onOpenAutoFocus={e=>{
-          e.preventDefault();
-          if (session.customer) document.querySelector<HTMLButtonElement>("#sales-create-form .quick-quote-actions button:enabled")?.focus();
-          else input.current?.focus();
-        }}
-        onEscapeKeyDown={e=>{if(input.current?.getAttribute("aria-expanded")==="true")e.preventDefault();}}
-        onCloseAutoFocus={e=>{e.preventDefault();if(!completed.current&&session.trigger?.isConnected)session.trigger.focus({preventScroll:true});}}>
-        <form id="sales-create-form" className="quick-quote-form" onSubmit={submit} noValidate
-          onPointerDownCapture={event=>{
-            // Arc closes on outside pointerdown. Keep the pressed target stationary until click.
-            const slot=spacer;
-            if(!slot||slot.contains(event.target as Node)||input.current?.getAttribute("aria-expanded")!=="true")return;
-            slot.style.paddingBottom=getComputedStyle(slot).paddingBottom;
-            const release=()=>{
-              window.removeEventListener("pointerup",release);
-              window.removeEventListener("pointercancel",release);
-              requestAnimationFrame(()=>slot.style.removeProperty("padding-bottom"));
-            };
-            window.addEventListener("pointerup",release);
-            window.addEventListener("pointercancel",release);
-          }}>
-          <div className="quote-customer-search" ref={setSpacer}>
-            <Combobox ref={input} id="quote-customer" label="客户名称" placeholder="搜索或新建客户" value={name}
-              autoComplete="off" maxLength={500} required disabled={saving} allowCustomValue
-              onKeyDownCapture={e=>{if(e.nativeEvent.isComposing||e.nativeEvent.keyCode===229)e.stopPropagation();}}
-              aria-invalid={!!error||!!blockReason} options={entries} onValueChange={change} onCommitCustomValue={commitSearch}
-              emptyMessage={notice?"暂时无法读取客户":!ready?"正在读取客户…":blockReason?"暂无可选客户":
-                explicitNew?"输入其他名称可重新搜索":key?"暂无可选客户":"输入名称搜索或新建客户"}/>
-          </div>
-          {notice && <p role="alert" className="intake-error">{notice} <button type="button" className="customer-text-button"
-            onClick={()=>{setSuggest(undefined);void directory.reload();retry(v=>v+1);input.current?.focus();}}>重新读取</button></p>}
-          {ready && blockReason && !error && <p className="intake-error" role="alert">{blockReason}</p>}
-          {origin && <div className="quote-link-summary"><span>来源商机</span><strong>{origin.project}</strong></div>}
-          <label className="quote-pick-contact">报价类型
-            <select value={inquiryType} disabled={saving || Boolean(origin?.tender)}
-              onChange={event => setInquiryType(event.target.value === "投标" ? "投标" : "常规")}>
-              <option>常规</option><option>投标</option>
-            </select>
-          </label>
-          {inquiryType === "投标" && <div className="quick-quote-bid-dates">
-            <label className="quote-pick-contact">截标时间（北京时间）
-              <input type="datetime-local" value={bidDeadline} required disabled={saving}
-                onChange={event => setBidDeadline(event.target.value)} />
-            </label>
-            <label className="quote-pick-contact">开标时间（北京时间）
-              <input type="datetime-local" value={bidOpening} min={bidDeadline} required disabled={saving}
-                onChange={event => setBidOpening(event.target.value)} />
-            </label>
-          </div>}
-          {error&&<p className="intake-error" role="alert">{error}</p>}
-          <div className="quick-quote-actions">
-            {backup.notice}
-            <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={cancel}>取消</Button>
-            <Button type="submit" variant="primary" size="sm" disabled={!draftName||!!blockReason||needsChoice||!ready} loading={saving}>创建草稿</Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>;
+    <DialogContent id="sales-create-dialog" className="arc-workbench-theme quick-quote-intake" title="发起报价" closeLabel="关闭发起报价"
+      onOpenAutoFocus={e=>{e.preventDefault();input.current?.focus();}}
+      onCloseAutoFocus={e=>{e.preventDefault();if(!completed.current&&session.trigger?.isConnected)session.trigger.focus({preventScroll:true});}}>
+      <form id="sales-create-form" className="quick-quote-form" onSubmit={submit} noValidate
+        onKeyDownCapture={e=>{
+          if(e.nativeEvent.isComposing || e.nativeEvent.keyCode===229){e.stopPropagation();return;}
+          if(e.key==="Enter" && (e.ctrlKey||e.metaKey)){
+            e.preventDefault();e.stopPropagation();e.currentTarget.requestSubmit();
+          } else if(e.key==="Enter" && e.target instanceof HTMLInputElement && e.target.type!=="search"){
+            e.preventDefault();
+          }
+        }}>
+        <RadioCards className="start-method" options={methods} aria-label="报价方式" minColumnWidth={186}
+          value={method} disabled={saving} onValueChange={choice=>{
+            setError("");setMethod(choice);
+            requestAnimationFrame(()=>input.current?.focus({preventScroll:true}));
+          }}/>
+        {origin && <div className="quote-link-summary"><span>来源商机</span><strong>{origin.project}</strong></div>}
+        {fromOrder ? <OrderPicker input={input} customerId={session.customer?.id}
+          customerName={origin?session.customerName:undefined} disabled={saving}
+          search={history} current={order} update={(next,item)=>{
+            setHistory(next);setOrder(item);
+            if(next!==history)setError("");
+          }}/> :
+          <StartSearch id="quote-customer" input={input} label="客户名称" value={selectionName}
+            placeholder="搜索或新建客户" change={change} disabled={saving} choose={select}
+            rows={rows} resetKey={section+"|"+name} invalid={!!issue} status={customerStatus}
+            controls={!key && <SegmentedControl label="客户范围" className="start-groups"
+              value={section} options={customerGroups.map(g=>({...g,disabled:saving}))}
+              onValueChange={value=>{if(value!==section){change("");setGroup(value);}}}/>}
+            more={available.length>limit?()=>setLimit(prev=>prev+batchSize):undefined}/>}
+        {notice && <p role="alert" className="intake-error">{notice}
+          <button type="button" className="customer-text-button" onClick={reload}>重新读取</button></p>}
+        {fromOrder && !ready && !notice && <IntakeProgress label="核对客户"/>}
+        {inquiryType==="投标" && <div className="quick-quote-bid-dates">
+          <Input label="截标时间（北京时间）" type="datetime-local" value={bidDeadline} required disabled={saving}
+            onChange={event=>{setError("");setBidDeadline(event.target.value);}}/>
+          <Input label="开标时间（北京时间）" type="datetime-local" value={bidOpening} min={bidDeadline} required disabled={saving}
+            onChange={event=>{setError("");setBidOpening(event.target.value);}}/>
+        </div>}
+        {issue && <p className="intake-error" role="alert">{issue}</p>}
+        <div className="quick-quote-actions">
+          {backup.notice}
+          <SegmentedControl className="start-kind" label="报价类型" value={inquiryType}
+            options={["常规","投标"].map(value=>({value,label:value+"报价",disabled:saving||!!origin?.tender}))}
+            onValueChange={value=>{setError("");setInquiryType(value==="投标"?"投标":"常规");}}/>
+          {saving && <IntakeProgress label="创建报价"/>}
+          <Button type="submit" variant="primary" disabled={!canSubmit} loading={saving} aria-keyshortcuts="Control+Enter Meta+Enter">
+            开始报价<ArrowRight size={16} aria-hidden/>
+          </Button>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>;
 }

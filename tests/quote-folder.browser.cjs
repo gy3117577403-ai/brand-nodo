@@ -342,10 +342,10 @@ async function run() {
   try {
     await login();
     await page.goto(home);
-    const dialog = page.getByRole("dialog", { name: "新建报价", exact: true });
+    const dialog = page.getByRole("dialog", { name: "发起报价", exact: true });
     await dialog.getByRole("option", { name: "云砚成套协作组", exact: true }).click();
     const created = page.waitForResponse(r => r.url() === origin + "/api/customers/quote" && r.request().method() === "POST");
-    await button(dialog, "创建草稿").click();
+    await button(dialog, "开始报价").click();
     const result = await created;
     assert(result.ok());
     rid = result.request().postDataJSON().requestId;

@@ -187,7 +187,7 @@ async function run(){
    await click("建立档案",editor);
    await panel().getByText("000312",{exact:true}).waitFor();
    const record=page.url();
-   for(const name of ["新建询价","新建报价"]){
+   for(const name of ["新建询价","发起报价"]){
      await click(name,panel());
      const dialog=page.getByRole("dialog",{name,exact:true});
      await dialog.waitFor();
@@ -199,10 +199,12 @@ async function run(){
        assert(await dialog.locator("#intake-contact").evaluate(e=>e===document.activeElement));
      await shot("customer-inquiry");
      }else{
-       await dialog.getByText(/已关联 KH-/).waitFor();
-       assert((await dialog.locator("select option:checked").innerText()).includes("季澜"));
-       if(await dialog.locator("#quote-customer").getAttribute("aria-expanded")==="true")await page.keyboard.press("Escape");
+       const linked=dialog.getByRole("option",{name:"青栖云桥器件联络组",exact:true,selected:true});
+       await linked.waitFor();
+       assert.equal(await linked.getAttribute("id"),"quote-customer-option-customer-"+new URL(record).searchParams.get("customer"));
        assert.equal(await dialog.locator("#quote-customer").inputValue(),"青栖云桥器件联络组");
+       assert(await button("开始报价",dialog).isEnabled());
+       assert.doesNotMatch(await dialog.innerText(),/KH-\d+|季澜/);
      }
      await page.keyboard.press("Escape");
      await dialog.waitFor({state:"hidden"});
@@ -231,7 +233,7 @@ async function run(){
    await panel().waitFor({state:"hidden"});
    await page.locator("tr").filter({hasText:"辰岚装配组"}).getByText("已停用").waitFor();
    await click(/辰岚装配组/);
-   assert.equal(await button("新建报价",panel()).count(),0);
+   assert.equal(await button("发起报价",panel()).count(),0);
    assert.equal(await button("编辑资料",panel()).count(),0);
    await click("恢复使用",panel());
    await click("确认恢复使用",page.locator(".crm-dialog"));

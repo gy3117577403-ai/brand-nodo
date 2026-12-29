@@ -317,6 +317,19 @@
   line-height: 1.4;
   letter-spacing: -0.02em;
 }
+.sel-order-reference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  color: var(--secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.sel-form-title + .sel-order-reference { margin-block: -7px 14px; }
+.sel-order-reference > span { overflow-wrap: anywhere; }
+.sel-order-reference b { color: var(--text); font-weight: 500; }
+.sel-order-reference strong { color: var(--green-ink); font-weight: 600; }
 .sel-badge {
   display: inline-flex;
   padding: 3px 9px;

@@ -31,9 +31,9 @@ async function run() {
   const thickness = () => page.locator('.sel-specs [data-spec="thickness"] input:visible');
   async function createQuote() {
     await page.goto(origin + "/project-workbench.html?role=sales&view=dashboard&newQuote=1");
-    const intake = page.getByRole("dialog", { name: "新建报价", exact: true });
+    const intake = page.getByRole("dialog", { name: "发起报价", exact: true });
     await intake.getByRole("option", { name: "云砚成套协作组", exact: true }).click();
-    await button(intake, "创建草稿").click();
+    await button(intake, "开始报价").click();
     await page.locator("#sales-workspace-config-tab").waitFor();
     const rid = new URL(page.url()).searchParams.get("rid");
     assert(rid);

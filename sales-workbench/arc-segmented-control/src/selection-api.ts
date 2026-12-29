@@ -122,6 +122,7 @@ export type EngineeringReview = {
   };
 };
 export interface SelectionLine {
+  sourceOrder?: { id: string; lineKey: string; unitPriceCents: number | null };
   laborSetting?: LaborSetting;
   coatingSetting?: CoatingSetting;
   key: string;
@@ -490,8 +491,8 @@ export const confirmSalesCalculation = (id: string, lines: SalesConfigurationLin
   request<{ selection: SelectionDoc; result: SalesPriceResult }>("/quotes/" + id + "/confirm-calculation", "POST", { lines, pricing, pendingLines });
 export const calculateQuote = (id: string, input: CalculationInput) =>
   request<CalculationResult>("/quotes/" + id + "/calculate", "POST", input);
-export const calculateSalesQuote = (id: string, lines: SalesPriceLine[], pendingLines?: PendingLines, refreshSalesPrices?: boolean) =>
-  request<SalesPriceResult>("/quotes/" + id + "/calculate-sales", "POST", { lines, pendingLines, refreshSalesPrices });
+export const calculateSalesQuote = (id: string, lines: SalesPriceLine[], pendingLines?: PendingLines, refreshSalesPrices?: boolean, signal?: AbortSignal) =>
+  request<SalesPriceResult>("/quotes/" + id + "/calculate-sales", "POST", { lines, pendingLines, refreshSalesPrices }, signal);
 export const draftQuoteDrawings = (id: string) => request<Original[]>("/quotes/" + id + "/drawings");
 export const draftDrawingHistory = (id: string) => request<Original[]>("/quotes/" + id + "/drawings/history");
 type DraftDrawingUpdate = { files: Original[]; uploaded: string; previousDrawings?: Original[] };

@@ -54,9 +54,9 @@ async function run() {
   try {
     await login();
     await page.goto(origin+"/project-workbench.html?role=sales&view=dashboard&newQuote=1");
-    const dialog=page.getByRole("dialog",{name:"新建报价",exact:true});
+    const dialog=page.getByRole("dialog",{name:"发起报价",exact:true});
     await dialog.getByRole("option",{name:"云砚成套协作组",exact:true}).click();
-    await btn("创建草稿",dialog).click();
+    await btn("开始报价",dialog).click();
     await page.locator("#sales-record-line").filter({hasText:"待添加产品"}).waitFor();
     const [chooser]=await Promise.all([page.waitForEvent("filechooser"),btn("上传图纸",page).click()]);
     await chooser.setFiles(folder);

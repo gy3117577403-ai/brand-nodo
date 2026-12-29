@@ -35,6 +35,7 @@ import customer_desk
 import customer_templates
 import customer_recycle
 import quote_customers
+import quote_order_reuse
 import customer_preflight
 import engineering_cabinet
 import engineering_changes
@@ -318,6 +319,9 @@ def documents(db, qid):
             "files": files.get(row["id"], []),
         }
         line.pop("accessoryBatch", None)
+        if db.principal and not (db.principal.role == "admin" or
+                                 db.principal.role == "sales" and quote["owner"] == db.principal.id):
+            line.pop("sourceOrder", None)
         if not has_official_version and not any(file.get("importPath") for file in line["files"]):
             line["name"] = display_product_name(line["name"])
         if ("quoteRemark" not in fields and row["status"] in ("draft", "missing")
@@ -348,6 +352,7 @@ def documents(db, qid):
     doc["ownerId"] = quote["owner"]
     doc.pop("priceRevisionDraft", None)
     doc.pop("copyRequestId", None)
+    doc.pop("orderReuseDigest", None)
     doc["hasOfficialVersion"] = has_official_version
     if has_official_version or (db.principal and db.principal.role not in ("admin", "sales")):
         doc.pop("costFreightSetting", None)
@@ -467,6 +472,11 @@ def save_customer_quote(desk, data):
     row = quote_customers.draft_only(db, COMPANY, qid, db.owner)
     draft = data.get("draft")
     recovering = data.get("recover") is True
+    history = data.get("history")
+    if history is not None:
+        need(not recovering and not data.get("create") and data.get("fields") is None and isinstance(draft, dict),
+             "历史订单报价请使用原客户档案。")
+        digest = hashlib.sha256(json.dumps(history, sort_keys=True).encode()).hexdigest()
     if row and draft is None and not recovering:
         return quote_customers.sync(desk, dict(data, code=row["code"]))
     need(isinstance(draft, dict), "请先更新销售页面，再创建报价草稿。", 409)
@@ -477,9 +487,14 @@ def save_customer_quote(desk, data):
     if row:
         # The response can be lost after commit. A retry must not overwrite later edits.
         need(link and json.loads(row["header"]).get("customerId") == key, "请重新打开原草稿。", 409)
+        if history is not None:
+            need(json.loads(row["header"]).get("orderReuseDigest") == digest,
+                 "这次请求已经创建了其他报价，请返回报价列表核对。", 409)
         desk.quote_row(key)
         return customer_quote_receipt(desk, qid)
     need(bool(link) == recovering, "请核对原客户关联后重新同步。", 409)
+    if history is not None:
+        sources = list(quote_order_reuse.selected(desk, key, history))
     if recovering:
         # Import only the owner's old empty draft. Never reassign or edit its customer.
         desk.quote_row(key)
@@ -496,8 +511,57 @@ def save_customer_quote(desk, data):
                   createdAt=link["changed_at"] if recovering else now(),
                   subject=project.get("name") if isinstance(project, dict) else "")
     doc = register(db, header, {}, draft_code=code)
+    if history is not None:
+        add_order_products(db, qid, history["orderId"], sources)
+        db.execute("""UPDATE quotes SET header=json_set(header,'$.orderReuseDigest',?,'$.subject',?)
+                      WHERE id=?""", (digest, doc.get("subject") or sources[0]["line"]["name"], qid))
+        doc = documents(db, qid)
     result.update(customer_quote_receipt(desk, qid, doc))
     return result
+
+
+def add_order_products(db, qid, order_id, sources):
+    """A new line owns all its IDs. Linked accessories must reference its newly copied cabinet."""
+    cabinets = {}
+    rows = list(enumerate(sources, 1))
+    for number, source in sorted(rows, key=lambda pair: bool(pair[1]["cabinet"])):
+        line, original, saved = source["line"], source["original"], source["fields"]
+        key = source["key"]
+        seed = line_seed(dict(name=line["name"], unit=line["unit"], quantity=format(Decimal(str(line["quantity"])), "f"),
+                              revisionLabel=original.get("revisionLabel") or original.get("revision"),
+                              material=saved.get("material") or source["item"].get("material"),
+                              thickness=saved.get("thickness"), requirements=saved.get("requirements")), number)
+        seed.update(createdAt=now(), sourceOrder=dict(id=order_id, lineKey=line["key"],
+                                                     unitPriceCents=line["unitPriceCents"]))
+        file_ids = {old: str(uuid.uuid4()) for old in source["files"]}
+        fields = initial_fields(seed)
+        if saved:
+            data = quote_order_reuse.current_fields(db, COMPANY, saved, file_ids)
+            data.update(quantity=seed["quantity"], unit=seed["unit"])
+            prior = dict(data, catalogParts=saved.get("catalogParts", {}))
+            if "salesAssembly" in saved:
+                prior["salesAssembly"] = saved["salesAssembly"]
+            fresh = dict(key=key, name=seed["name"], fields=prior, files=[dict(id=f) for f in file_ids.values()])
+            if data.get("kind") == "accessory":
+                seed["standaloneAccessory"] = True
+                prior["catalogParts"] = {}
+                if source["cabinet"]:
+                    cabinet = cabinets.get(source["cabinet"])
+                    need(cabinet and sales_ae(cabinet["fields"]), "独立附件需要匹配原柜体。", 409)
+                    prior["accessorySource"] = cabinet["key"]
+                    prior["catalogParts"] = sales_assembly.independent_pick(
+                        db, COMPANY, qid, cabinet, data["catalogParts"])
+                    data["catalogParts"] = prior["catalogParts"]
+            fields = selection_fields(db, qid, fresh, data, copying=True)
+            quote_bom.check_new_use(fields)
+            quote_remarks.set_remark(fields, {}, {})
+            if fields["kind"] == "cabinet":
+                cabinets[key] = dict(key=key, fields=fields)
+        elif line["specification"]:
+            fields["requirements"] = line["specification"]
+        db.execute("INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
+                   (qid, key, number, encoded(seed), encoded(fields), "draft", 0, "", seed["createdAt"]))
+        quote_order_reuse.copy_drawings(db, qid, source, file_ids)
 
 
 def start_direct_selection(db, qid, data):
@@ -1041,7 +1105,8 @@ def submit(db, qid, data, *, automatic=False):
         snapshot.update(
             {
                 "line": {
-                    **{key: value for key, value in line.items() if key not in ("engineering", "engineeringHistory")},
+                    **{key: value for key, value in line.items()
+                       if key not in ("engineering", "engineeringHistory", "sourceOrder")},
                     "files": transferred_files,
                 },
                 "receipt": rid,
@@ -5383,6 +5448,11 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts) > 1 and parts[1] == "contract-templates":
                     return self.serve_customer_templates(desk, parts, origin)
                 if self.command == "GET":
+                    if key == "quote-orders":
+                        with db:
+                            db.execute("BEGIN")
+                            orders = quote_order_reuse.search(desk, parse_qs(route.query))
+                        return self.reply(200, encoded(orders).encode())
                     result = (customer_recycle.listing(desk) if key == "recycle" else
                               customer_quote_receipt(desk, parts[1]) if len(parts) == 2 and parts[0] == "quote" else
                               quote_customers.suggestions(desk) if key == "quote" else

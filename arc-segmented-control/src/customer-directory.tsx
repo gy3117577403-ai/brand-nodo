@@ -249,7 +249,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
       {showCreateActions && <div className="customer-create-actions">
         {quoteCustomer&&<Button type="button" size="sm" className="customer-primary"
           onClick={()=>quoteCustomer.unfiled ? openQuote(undefined,quoteCustomer.name) : openQuote(quoteCustomer)}>
-          <Plus size={16} aria-hidden="true"/>新建报价
+          <Plus size={16} aria-hidden="true"/>发起报价
         </Button>}
         <Button type="button" size="sm" className="customer-primary" disabled={!canView}
           onClick={event=>{openTool(event.currentTarget);setEditing(newCustomer());}}><Plus size={16} aria-hidden="true"/>新建客户</Button>
@@ -333,7 +333,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
         </div>
         {!showCreateActions && quoteCustomer?.canAssignPending &&
           <button type="button" className="button" onClick={()=>openQuote(quoteCustomer)}>
-            <Plus size={15} aria-hidden="true"/>新建报价
+            <Plus size={15} aria-hidden="true"/>发起报价
           </button>}
         {editableCustomer&&<button type="button" className="button" aria-haspopup="dialog"
           onClick={event=>{

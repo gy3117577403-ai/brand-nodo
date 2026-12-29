@@ -36,46 +36,62 @@ async function run() {
       return response.json();
     }
     function picker(page) {
-      const dialog = page.getByRole("dialog", { name: "新建报价", exact: true });
+      const dialog = page.getByRole("dialog", { name: "发起报价", exact: true });
       const input = dialog.locator("#quote-customer");
-      const list = dialog.getByRole("listbox");
-      const rows = list.locator('[role="option"][id*="-option-customer-"]');
+      const list = dialog.locator("#quote-customer-listbox");
+      const rows = list.locator('[role="option"][id^="quote-customer-option-customer-"]');
       const option = name => list.getByRole("option", { name, exact: true });
-      const add = list.getByRole("option").filter({ hasText: /新建客户/ });
-      const submit = dialog.getByRole("button", { name: "创建草稿", exact: true });
+      const add = list.getByRole("option", { name: /^新建客户「/ });
+      const button = name => dialog.getByRole("button", { name, exact: true });
+      const submit = button("开始报价");
       const writes = [];
       page.on("request", request => {
         if (request.url().startsWith(customers) && request.method() !== "GET") writes.push(request.url());
       });
       async function open() {
         await page.goto(createUrl);
-        await rows.first().waitFor();
+        await dialog.getByRole("combobox", { name: "客户名称", exact: true }).waitFor();
+        // An account with neither recent nor private customers starts with an empty result pane.
+        await dialog.locator('#quote-customer-listbox [role="option"], .start-result-status > [role="status"]').first().waitFor();
+        assert(await dialog.getByRole("radio", { name: "全新报价", exact: true }).isChecked());
+        assert(!(await dialog.getByRole("radio", { name: "历史订单报价", exact: true }).isChecked()));
+        assert.equal(await button("常规报价").getAttribute("aria-pressed"), "true");
+        assert.equal(await button("投标报价").getAttribute("aria-pressed"), "false");
+        assert.equal(await input.getAttribute("aria-controls"), "quote-customer-listbox");
         assert.equal(await input.getAttribute("aria-expanded"), "true");
+        assert(await input.evaluate(el => el === document.activeElement));
         assert(await submit.isDisabled());
       }
       async function shot(name) {
         await page.waitForFunction(() => {
-          const host = document.querySelector(".quote-customer-search");
-          const menu = host.querySelector(".nodo-option-panel");
-          return !menu || menu.getBoundingClientRect().bottom <= host.getBoundingClientRect().bottom + 1;
+          const host = document.querySelector("#sales-create-dialog");
+          const pane = host?.querySelector(".start-results");
+          if (!pane || pane.clientHeight === 0 || pane.scrollWidth > pane.clientWidth + 1) return false;
+          const box = host.getBoundingClientRect(), results = pane.getBoundingClientRect();
+          return results.left >= box.left - 1 && results.right <= box.right + 1 &&
+            results.bottom <= box.bottom + 1 && results.top >= box.top - 1;
         }, undefined, { timeout: 2000 });
         assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "No horizontal overflow");
         if (shots) await dialog.screenshot({ path: path.join(shots, "quote-picker-" + name + ".png"), animations: "disabled" });
       }
       async function selected(name) {
-        await list.waitFor({ state: "hidden" });
+        const checked = list.getByRole("option", { selected: true });
+        await checked.waitFor();
+        assert([name, "新建客户「" + name + "」"].includes(await checked.getAttribute("aria-label")));
         assert.equal(await input.inputValue(), name);
         assert(await submit.isEnabled());
         assert.doesNotMatch(await dialog.innerText(), /KH-\d+|客户 ID|待分配|客户负责人|本单联系人|补充资料|已选客户|同步新客户/);
-        assert.equal(await dialog.locator("select").count(), 1, "Only quote type remains");
+        assert.equal(await dialog.locator("select").count(), 0);
+        assert.equal(await dialog.getByRole("group", { name: "报价类型" }).getByRole("button").count(), 2);
       }
       async function cancel() {
-        await dialog.getByRole("button", { name: "取消", exact: true }).click();
+        await button("关闭发起报价").click();
         await dialog.waitFor({ state: "hidden" });
       }
-      async function save() {
+      async function save(shortcut = false) {
         const result = page.waitForResponse(r => r.url() === customers + "/quote" && r.request().method() === "POST");
-        await submit.click();
+        if (shortcut) await input.press("Control+Enter");
+        else await submit.click();
         const response = await result;
         assert(response.ok(), "Save quote customer returned " + response.status());
         const { party, code } = await response.json();
@@ -87,7 +103,7 @@ async function run() {
         await page.locator("#sales-record:visible").waitFor();
         return party;
       }
-      return { dialog, input, list, rows, option, add, submit, writes, open, shot, selected, cancel, save };
+      return { dialog, input, list, rows, option, add, button, submit, writes, open, shot, selected, cancel, save };
     }
 
     const adminPage = await login("admin");
@@ -120,6 +136,7 @@ async function run() {
     await admin.shot("contact");
     await admin.input.fill(repeated.name);
     await admin.dialog.getByText(/同名/).first().waitFor();
+    await admin.input.press("Enter");
     assert(await admin.submit.isDisabled(), "An ambiguous name must never silently pick a customer");
     assert.equal(await admin.add.count(), 0);
     await admin.shot("namesakes");
@@ -177,8 +194,13 @@ async function run() {
     const first = picker(firstPage);
     const firstId = (await api(firstPage, "/options")).me;
     await first.open();
-    assert.equal(await first.option("最近使用").count(), 0);
-    assert.equal(await first.option("我的客户").count(), 0);
+    assert.equal(await first.button("最近使用").getAttribute("aria-pressed"), "true");
+    assert.equal(await first.rows.count(), 0, "Do not list all unassigned records on open");
+    await first.button("我的客户").click();
+    assert.equal(await first.button("我的客户").getAttribute("aria-pressed"), "true");
+    assert.equal(await first.rows.count(), 0);
+    await first.input.fill("云岫资料组000");
+    await first.option("云岫资料组0001").waitFor();
     const available = new Set((await api(firstPage)).map(c => c.name));
     assert((await first.rows.allInnerTexts()).every(label => available.has(label)));
     await first.shot("pending");
@@ -196,23 +218,27 @@ async function run() {
     assert.deepEqual(await customer(unassigned.id), unassigned);
     await first.open();
     await selectUnassigned();
-    assert.equal((await first.save()).customerId, unassigned.id);
+    assert.equal((await first.save(true)).customerId, unassigned.id);
+    assert.deepEqual(first.writes, [customers + "/quote"], "Ctrl+Enter must create exactly one draft");
     const assigned = await customer(unassigned.id);
     assert.equal(assigned.ownerId, firstId);
     assert(!assigned.pendingOwner);
     await first.open();
-    await first.option("最近使用").waitFor();
+    assert.equal(await first.button("最近使用").getAttribute("aria-pressed"), "true");
     assert.equal(await first.option(adminNew).count(), 1);
     await first.cancel();
-    console.log("PASS unassigned fallback, keyboard, cancelled and completed first claim, recent history");
+    console.log("PASS empty lists, keyboard search, cancelled and completed first claim, recent history");
 
     const page = await login("agent");
-    const { dialog, input, list, rows, option, add, submit, writes, open, shot, selected, cancel, save } = picker(page);
+    const { dialog, input, list, rows, option, add, button, submit, writes, open, shot, selected, cancel, save } = picker(page);
     const me = (await api(page, "/options")).me;
     const mine = (await api(page)).filter(c => c.ownerId === me && !c.paused);
     await open();
-    await option("我的客户").waitFor();
-    assert.equal(await option("最近使用").count(), 0);
+    assert.equal(await button("我的客户").getAttribute("aria-pressed"), "true");
+    assert.equal(await button("最近使用").getAttribute("aria-pressed"), "false");
+    assert.deepEqual((await rows.allInnerTexts()).sort(), mine.map(c => c.name).sort());
+    await input.fill("yyctxzz");
+    await option("云砚成套协作组").waitFor();
     await input.fill(adminNew);
     assert.equal(await rows.count(), 0, "Unapproved sales cannot select another owner's customer");
     assert(await submit.isDisabled());
@@ -231,8 +257,11 @@ async function run() {
     const rid = blank.searchParams.get("rid");
     async function checkQuote(tab, line = "待添加产品") {
       const nav = tab.locator("#sales-record .sales-record-path");
-      await tab.locator("#sales-record-line").filter({ hasText: line }).waitFor();
-      assert.equal(await tab.locator("#sales-record-line").innerText(), line);
+      // The product is in the document title. The extra line under the breadcrumb is inquiry-only.
+      await tab.waitForFunction(expected => document.title.split(" · ")[0] === expected, line, { timeout: 7000 });
+      assert(await tab.locator("#sales-record-line").isHidden());
+      if (line === "待添加产品") await tab.locator("#sales-record [data-workspace-add-product]").waitFor();
+      else await tab.locator("#sales-record [data-product-key]").filter({ hasText: line }).waitFor();
       assert.doesNotMatch(await nav.innerText(), /工作台/);
       assert.deepEqual(await nav.locator(".sales-record-kind, #sales-record-customer").allTextContents(), ["销售报价", ownName]);
       assert(await tab.locator("#sales-record-back").isVisible());
@@ -280,48 +309,66 @@ async function run() {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setViewportSize({ width: 1280, height: 720 });
     await open();
-    await option("最近使用").waitFor();
-    await option("我的客户").waitFor();
-    assert.equal(await rows.first().innerText(), ownName);
-    assert.deepEqual((await rows.allInnerTexts()).sort(), [ownName, ...mine.map(c => c.name)].sort());
+    assert.equal(await button("最近使用").getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await rows.allInnerTexts(), [ownName]);
     await shot("default");
-    console.log("PASS sales ownership, visibility and recent/private deduplication");
+    await option(ownName).click();
+    await selected(ownName);
+    await option(ownName).click();
+    assert(await submit.isDisabled(), "A second click should deselect the customer");
+    await button("我的客户").click();
+    assert.equal(await button("我的客户").getAttribute("aria-pressed"), "true");
+    assert.deepEqual((await rows.allInnerTexts()).sort(), [ownName, ...mine.map(c => c.name)].sort());
+    await button("最近使用").click();
+    assert.deepEqual(await rows.allInnerTexts(), [ownName]);
+    console.log("PASS sales ownership, pinyin search, deselection and independent recent/private groups");
 
     await input.press("ArrowDown");
     assert((await input.getAttribute("aria-activedescendant")).includes("option-customer-"));
     await input.press("Escape");
-    await list.waitFor({ state: "hidden" });
-    assert(await dialog.isVisible());
-    await input.press("ArrowDown");
-    await list.waitFor();
-    await input.press("Escape");
-    await input.press("ArrowDown");
+    await dialog.waitFor({ state: "hidden" });
+    await open();
     await input.fill("云岫资料组");
-    await option(pending.name).waitFor();
+    await rows.nth(29).waitFor();
+    assert.equal(await rows.count(), 30, "Search must only render the first batch");
+    await button("加载更多").waitFor();
+    const pane = dialog.locator(".start-results");
+    for (let count = 30; count < 801; count += 30) {
+      await pane.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await rows.nth(Math.min(801, count + 30) - 1).waitFor();
+    }
+    assert.equal(new Set(await rows.allInnerTexts()).size, 801, "All 801 matches must remain reachable");
     assert.equal(await rows.count(), 801);
+    assert.equal(await option(pending.name).count(), 1);
+    assert.equal(await button("加载更多").count(), 0);
     await input.fill("云岫资料组000");
     await option("云岫资料组0001").waitFor();
+    assert.equal(await pane.evaluate(el => el.scrollTop), 0, "A new query must reset scroll position");
     await shot("medium");
     await page.setViewportSize({ width: 390, height: 768 });
     await input.fill("青峦多项目");
     await option(ownName).waitFor();
     await shot("narrow");
-    await dialog.getByRole("button", { name: "清除选择" }).click();
-    await option("最近使用").waitFor();
+    await button("清除选择").click();
+    assert.equal(await button("最近使用").getAttribute("aria-pressed"), "true");
+    assert.equal(await input.inputValue(), "");
+    assert(await input.evaluate(el => document.activeElement === el));
     await shot("narrow-default");
     const newBid = "岚川装配工坊新客户";
     await input.fill(newBid);
     await add.waitFor();
     await input.press("Enter");
     await selected(newBid);
-    await dialog.getByLabel("报价类型").selectOption("投标");
+    await button("投标报价").click();
+    assert.equal(await button("投标报价").getAttribute("aria-pressed"), "true");
     const dates = dialog.locator('input[type="datetime-local"]');
     await dates.nth(0).fill("2031-01-01T09:00");
     await dates.nth(1).fill("2031-01-01T10:00");
-    await dialog.locator('.nodo-recovery[data-state="saved"]').waitFor();
+    await dialog.locator('.nodo-recovery[data-state="saved"]').waitFor({ state: "attached" });
     await page.goto(createUrl);
     await dates.nth(0).waitFor();
     await dialog.locator('button[type="submit"]:enabled').waitFor();
+    assert.equal(await button("投标报价").getAttribute("aria-pressed"), "true");
     assert.equal(await input.inputValue(), newBid);
     assert.equal(await dates.nth(0).inputValue(), "2031-01-01T09:00");
     assert.equal(await dates.nth(1).inputValue(), "2031-01-01T10:00");

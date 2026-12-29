@@ -1931,7 +1931,7 @@ function mountSalesWorkbench(page, salesperson, formatAmount, onDraftCreated, on
   }
   const createQuote = page.querySelector("#sales-create-quote");
   createQuote.disabled = !canUseSales;
-  if (!canUseSales) createQuote.title = "当前账号无权新建报价";
+  if (!canUseSales) createQuote.title = "当前账号无权发起报价";
   createQuote.addEventListener("click", () => openCreate());
   window.addEventListener("storage", event => {
     if (event.key === draftSignal || event.key === selectionSignal) void restoreDrafts();

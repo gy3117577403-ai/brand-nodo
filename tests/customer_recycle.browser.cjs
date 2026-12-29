@@ -18,7 +18,7 @@ module.exports=async ({page,src,open,button,click,panel,close,shot})=>{
   assert.deepEqual(await rows.locator("td").allInnerTexts(),["云岫资料组0123","待分配","雨澄",""]);
   await rows.locator("td").last().click();
   await panel().getByText("原经办",{exact:true}).waitFor();
-  assert.equal(await button("新建报价",panel()).count(),1);
+  assert.equal(await button("发起报价",panel()).count(),1);
   await shot("customer-import-profile");
   await removeCustomer();
   await button("移入回收站",removal).waitFor();

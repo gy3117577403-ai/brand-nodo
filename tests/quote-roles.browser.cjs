@@ -59,11 +59,11 @@ async function run() {
   }
   async function sales(page, role) {
     await page.goto(origin + "/project-workbench.html?role=sales&view=dashboard&newQuote=1");
-    const dialog = page.getByRole("dialog", { name: "新建报价", exact: true });
+    const dialog = page.getByRole("dialog", { name: "发起报价", exact: true });
     const customer = role === "admin" ? "北岫装配一组" : "云砚成套协作组";
     await dialog.locator("#quote-customer").fill(customer);
     await dialog.getByRole("option", { name: customer, exact: true }).click();
-    await dialog.getByRole("button", { name: "创建草稿", exact: true }).click();
+    await dialog.getByRole("button", { name: "开始报价", exact: true }).click();
     const record = page.locator("#sales-record");
     await record.locator("#sales-record-line").filter({ hasText: "待添加产品" }).waitFor();
     const rid = new URL(page.url()).searchParams.get("rid");

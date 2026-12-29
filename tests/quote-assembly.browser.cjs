@@ -338,9 +338,9 @@ async function run() {
     let quote, line;
     async function createCabinet() {
       await page.goto(origin + "/project-workbench.html?role=sales&view=dashboard&newQuote=1");
-      const create = dialog("新建报价");
+      const create = dialog("发起报价");
       await create.getByRole("option", { name: "云砚成套协作组", exact: true }).click();
-      await button(create, "创建草稿").click();
+      await button(create, "开始报价").click();
       await page.locator("#sales-record [data-workspace-add-product]").click();
       const entry = page.locator("#sales-workspace-config").getByRole("form", { name: "新增产品" });
       await entry.getByRole("textbox").fill("青峦测试箱体");

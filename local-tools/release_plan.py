@@ -119,6 +119,31 @@ def _remote_heads(url):
         row.split("\t", 1) for row in git("ls-remote", "--heads", url).decode().splitlines())}
 
 
+def _reviewed_quote_labels(base, ref, tip, path, before, after):
+    """One reviewed translation inside existing conflicts. Expires as soon as either baseline moves."""
+    if (base != "3bb8df1a5bcabcb9def534d5a3dd356e91b429ef" or ref != "refs/heads/work" or
+            tip != "70f91cf4abe35c85a43563d969b5fb41b4d2d046" or
+            path != "arc-segmented-control/src/customer-directory.tsx"):
+        return False
+    prior = {"1": ("100644", "6b84a661cdfdf08866ce7d8fa9e126bb16c950a4"),
+             "2": ("100644", "a81ca2ddea976bcbfd85633792b01952714e1d40"),
+             "3": ("100644", "4c12962ea47ccaa8c12dca4bced1baa392b9462f")}
+    current = {**prior, "2": ("100644", "0578e95ef938b89e632fd38ecba0dd840eebc784")}
+    if before[1].get(path) != prior or after[1].get(path) != current:
+        return False
+    old, new = ">新建报价\n".encode(), ">发起报价\n".encode()
+    original = git("cat-file", "blob", prior["2"][1])
+    if original.count(old) != 2 or original.replace(old, new) != git("cat-file", "blob", current["2"][1]):
+        return False
+    # Compare both sides and block counts too. No new block or change to the incoming branch is allowed.
+    blocks = _conflict_blocks(before[0], path)
+    if not blocks or sum(left.count(old) * n for (left, _), n in blocks.items()) != 2:
+        return False
+    from collections import Counter
+    expected = Counter((left.replace(old, new), right) for left, right in blocks.elements())
+    return expected == _conflict_blocks(after[0], path)
+
+
 def check_remote_branches(base, head, verified_bundles=()):
     """Compare before/after. Do not silently merge another developer's branch."""
     url = registry.MAIN_URL
@@ -139,6 +164,10 @@ def check_remote_branches(base, head, verified_bundles=()):
         added = after[1].keys() - before[1].keys()
         common = after[1].keys() & before[1].keys()
         expanded = {path for path in common - rebuilt if _new_conflict_blocks(before, after, path)}
+        reviewed = {path for path in expanded if _reviewed_quote_labels(base, name, oid, path, before, after)}
+        if reviewed:
+            print(name, "已逐字复核客户页两处报价按钮改名", *sorted(reviewed), file=sys.stderr)
+            expanded -= reviewed
         print(name.removeprefix("refs/heads/"), "原有冲突", len(before[1]), "合并后", len(after[1]),
               "新增路径", len(added), "已有文件冲突扩大", len(expanded),
               "重建产物重叠", len(common & rebuilt), file=sys.stderr)

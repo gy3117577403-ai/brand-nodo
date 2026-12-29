@@ -264,7 +264,7 @@ export function OpportunityBoard({ data, failed, selectedId, visible, format, re
             </select>
             <Button size="sm" disabled={busy || !quote} onClick={() => void save("link", { quoteId: quote })}>关联报价</Button>
             <Button size="sm" disabled={busy} onClick={() => startQuote(record)}>
-              {record.publicTender || record.bid ? "确认参投并新建报价" : "新建报价"}
+              {record.publicTender || record.bid ? "确认参投并发起报价" : "发起报价"}
             </Button>
           </div>}
           <h3>跟进记录</h3><ol>{record.history.slice().reverse().map((item, index) =>

@@ -105,16 +105,3 @@
   .intake-quantity { grid-template-columns: 1fr 1fr; }
   .intake-remove { grid-column: 1 / -1; height: 24px; }
 }
-.quick-quote-intake#sales-create-dialog {
-  --surface: var(--raised);
-  --foreground: var(--text);
-  --text-secondary: var(--secondary);
-  --border: var(--edge);
-  --radius-control: 8px;
-  --control-height-md: 38px;
-  width: min(512px, calc(100vw - 24px));
-}
-.quick-quote-form { display: grid; gap: 12px; }
-.quick-quote-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 3px; }
-.quick-quote-actions [type="submit"] { background: var(--action-top); color: var(--action-ink); border-color: var(--action-outline); }
-.quick-quote-actions [type="submit"]:hover:enabled { background: var(--action-hover); }

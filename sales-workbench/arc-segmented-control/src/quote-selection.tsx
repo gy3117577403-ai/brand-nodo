@@ -312,6 +312,48 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
   };
 }
 
+// Fetch the new quote's live unit prices as one read-only preview. The original
+// order is reference metadata only, never a price input or a confirmed calculation.
+type OrderPriceRequest = { id: string; lines: SalesPriceLine[]; pending: Pick<SelectionLine, "key" | "revision">[] };
+function useOrderPreview(request?: OrderPriceRequest) {
+  const [attempt, retry] = useState(0);
+  const [preview, setPreview] = useState<{
+    request: OrderPriceRequest; attempt: number; result?: SalesPriceResult; error?: string;
+  }>();
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void calculateSalesQuote(request.id, request.lines, request.pending, true, controller.signal).then(result => {
+        if (!controller.signal.aborted) setPreview({ request, attempt, result });
+      }).catch(reason => {
+        if (!controller.signal.aborted) setPreview({ request, attempt, error: explain(reason) });
+      });
+    }, 220);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [request, attempt]);
+  return (key: string, format: Props["formatAmount"]) => {
+    if (!request?.lines.some(item => item.key === key)) return null;
+    if (request !== preview?.request || attempt !== preview.attempt) return <TimedLoad compact label="读取单价" />;
+    if (preview.error) return <Button type="button" size="sm" variant="ghost" title={preview.error}
+      onClick={() => retry(n => n + 1)}>取价失败，重试</Button>;
+    const price = preview.result?.lines.find(item => item.id === key)?.unitPrice;
+    const pending = preview.result?.priceAudit?.[key]?.pending;
+    if (price == null || (pending && price === 0)) return "待补价";
+    return <>{pending ? "试算小计" : "试算单价"} <strong>{format(price)}</strong>{pending && " · 待补价"}</>;
+  };
+}
+
+function OrderReference({ source, format, children }: {
+  source: NonNullable<SelectionLine["sourceOrder"]>; format: Props["formatAmount"]; children?: ReactNode;
+}) {
+  return <div className="sel-order-reference" aria-label="历史订单参考" role="group">
+    <span>{source.id}</span>
+    <span>原成交单价 <b>{source.unitPriceCents == null ? "—" : format(source.unitPriceCents / 100)}</b></span>
+    {children && <span aria-live="polite">{children}</span>}
+  </div>;
+}
+
 // Keep draft overrides aligned with sales_lock_prices.price_changed.
 const lockPricingKeys = ["series", "model", "frontDoor", "doorHinge", "width", "height", "depth",
   "material", "cabinetMaterial", "thickness"] as const;
@@ -682,6 +724,27 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const storedCabinets = useMemo(() => doc && !readOnly ? draftCabinetFields(doc, {}) : new Map<string, Specs>(), [doc, readOnly]);
   const migrated = useMemo(() => doc && !readOnly && Object.keys(edits).length ? draftCabinetFields(doc, edits) : storedCabinets,
     [doc, edits, readOnly, storedCabinets]);
+  const orderRequest = useMemo<OrderPriceRequest | undefined>(() => {
+    if (!doc || readOnly || doc.review || doc.hasOfficialVersion || !doc.lines.some(item =>
+      item.sourceOrder && (item.status === "draft" || edits[item.key]))) return;
+    const request: OrderPriceRequest = { id: doc.id, lines: [], pending: [] };
+    for (const item of doc.lines) {
+      const fields = selectionFields(item);
+      const ready = !findIssue(fields) && (fields.kind === "accessory" || (fields.kind === "cabinet" &&
+        !isAE(fields.model) && mergedSeries(quoteProductSeries(fields)) === "AE" && cabinetCategory(fields) !== "galvanized"));
+      // The pricing API accepts skipped drafts, but always requires every confirmed product.
+      if (item.status === "draft" || item.status === "missing") {
+        if (!item.sourceOrder || !ready) {
+          request.pending.push({ key: item.key, revision: item.revision });
+          continue;
+        }
+      } else if (!ready) return;
+      request.lines.push({ key: item.key, revision: edits[item.key]?.revision ?? item.revision,
+        fields: salesPricingFields(fields), factor: 1 });
+    }
+    return request.lines.length ? request : undefined;
+  }, [doc, edits, migrated, readOnly]);
+  const previewOrderPrice = useOrderPreview(orderRequest);
   const materialBook = useMaterialBook(id,
     !approved && !doc?.review && !doc?.hasOfficialVersion && !readOnly ? doc ?? undefined : undefined,
     edits, migrated, checkingData);
@@ -2204,6 +2267,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const pricesButton = <AccessoryPrices groups={priceGroups(priceScope)} compact={!checkingData}
     busy={productBusy} blocked={priceBlocked} apply={canChangePrices ? priceAttachments : undefined} />;
   const selectedProduct = displayLines.find(product => product.id === marginLine);
+  const selectedSource = (marginLine ? doc.lines.find(row => row.key === marginLine)
+    : displayLines.length === 1 ? calculationLines[0] : undefined)?.sourceOrder;
   const metrics = summary?.rows.find(row => row.line.id === marginLine) ?? summary;
   function selectPricingProduct(key?: string) {
     if (busy || calculating) return;
@@ -2237,6 +2302,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           {costProgress(line.key)}
           {line.status === "submitted" && line.fields.materialBom && <span className="sel-badge">已交核算</span>}
         </div>
+        {line.sourceOrder && <OrderReference source={line.sourceOrder} format={formatAmount}>
+          {previewOrderPrice(line.key, formatAmount)}
+        </OrderReference>}
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
         {f.kind === "accessory" && !locked ? (
           <fieldset disabled={busy}><QuoteAccessorySpecs key={line.key} quoteId={id} lineId={line.key}
@@ -2345,6 +2413,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             <div className="quote-check-panel">
             <div className="quote-check-fields">
               <div className="quote-pricing-settings">
+                {selectedSource && <OrderReference source={selectedSource} format={formatAmount} />}
                 {seriesDiscounts.length > 0 && <section className="quote-product-discount" aria-label="折扣系数">
                   <h3>折扣系数</h3>
                   {seriesDiscounts.map(group => <QuoteDiscountCard key={group.series} label={group.label}
