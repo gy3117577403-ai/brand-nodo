@@ -79,13 +79,27 @@ LOCAL_ADMIN_MIRROR = "28e2ada22a95013b355149fd58f383db77ca34062f43b2919cafa66a9f
 
 
 def may_quote_unassigned(actor):
+    return may_order_unassigned(actor) or bool(actor and not actor.temporary and actor.role == "sales"
+                                                and actor.can_review_quotes)
+
+
+def may_order_unassigned(actor):
     if not actor or actor.temporary or actor.role not in ("admin", "sales"):
         return False
-    if actor.role == "admin" or actor.can_review_quotes:
+    if actor.role == "admin":
         return True
     identity = hashlib.sha256(actor.id.encode()).hexdigest()
     return identity == UNASSIGNED_QUOTE_ACCOUNT or (
         actor.username == "dev-sales" and identity == LOCAL_ADMIN_MIRROR)
+
+
+def pending_order_customer(db, company, customer_id):
+    actor = getattr(db, "principal", None)
+    if not may_order_unassigned(actor) or actor.id != db.owner:
+        return False
+    row = db.execute("SELECT data FROM customers WHERE company=? AND id=? AND owner=''",
+                     (company, uid(customer_id))).fetchone()
+    return bool(row and json.loads(row[0]).get("pendingOwner"))
 
 
 def require_available(data, *, assigning=False):
@@ -102,7 +116,9 @@ def check_business(db, company, header, *, allow_pending_owner=False):
                          (company, uid(header["customerId"]))).fetchone()
         need(row, "找不到关联的客户档案。", 409)
         # Existing signed and paid contracts can proceed without assigning the customer.
-        require_available(json.loads(row[0]), assigning=allow_pending_owner)
+        data = json.loads(row[0])
+        pending = data.get("pendingOwner") and pending_order_customer(db, company, header["customerId"])
+        require_available(data, assigning=allow_pending_owner or pending)
     elif header.get("customer"):
         rows = db.execute("SELECT data FROM customers WHERE company=? AND replace(name_key,' ','')=?",
                           (company, compact_name(header["customer"])))

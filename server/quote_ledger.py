@@ -235,6 +235,52 @@ def changes(db, company, team_access, data, check_draft, delete_draft):
     return {"items": results}
 
 
+def attach_order_history(db, company, actor, orders):
+    """Expose pre-conversion history only for visible source quotes, without copying it into order_work."""
+    ids = [key for key, order in orders.items() if order.get("sourceQuote", {}).get("versionId") and "work" in order]
+    if not ids or not db.principal or db.principal.id != actor.id:
+        return
+    from contracts import PREORDER_ACTIONS
+    contract_actions = [*PREORDER_ACTIONS.values(), "提交合同到账核对", "提交合同审核", "批准合同",
+                        "退回合同", "编辑合同条款", "确认合同签订"]
+    allowed, values = scope(db, actor.can_review_quotes)
+    rows = db.execute(f"""
+        WITH sources AS (
+            SELECT o.id AS number, o.confirmed_at AS cutoff, q.id AS qid, q.code, v.id AS vid,
+                   v.number AS version, c.id AS cid
+            FROM quote_sales_orders o
+            JOIN quote_versions v ON v.company=o.company AND v.id=o.version_id
+            JOIN quotes q ON q.company=o.company AND q.id=v.quote_id
+            LEFT JOIN contract_documents c ON c.company=o.company AND c.id=json_extract(o.snapshot,'$.contractNumber')
+                AND json_extract(c.snapshot,'$.sourceQuote.versionId')=v.id
+                AND json_extract(c.snapshot,'$.sourceOrderId')=o.id
+            WHERE o.company=? AND o.id IN (SELECT value FROM json_each(?)) AND {allowed}
+        ), events AS (
+            SELECT s.number, s.cutoff, a.id, a.actor, a.action,
+                   strftime('%Y-%m-%dT%H:%M:%SZ',a.at,'unixepoch') AS occurred,
+                   CASE WHEN a.subject=s.cid THEN s.cid ELSE s.code || ' · V' || s.version END AS source,
+                   a.subject=s.cid AS is_contract, '' AS before_value, '' AS after_value
+            FROM sources s JOIN office_audit a ON a.subject IN (s.qid,s.vid,s.cid)
+            WHERE (a.subject=s.qid AND a.action IN ('新建报价','提交报价审批','退回报价','批准报价','分配技术核算','保存核算信息','完成技术核算'))
+               OR (a.subject=s.vid AND a.action IN ('登记发出','报价跟进','生成合同','报价转单'))
+               OR (a.subject=s.cid AND a.action IN (SELECT value FROM json_each(?)))
+            UNION ALL
+            SELECT s.number,s.cutoff,e.id,e.actor,e.action,e.recorded_at,s.code,0,e.before_value,e.after_value
+            FROM sources s JOIN quote_ledger_events e ON e.quote_id=s.qid
+        )
+        SELECT e.*,COALESCE(a.name,e.actor) AS actor_name FROM events e
+        LEFT JOIN office_accounts a ON a.id=e.actor
+        WHERE julianday(e.occurred)<=julianday(e.cutoff)
+        ORDER BY julianday(e.occurred) DESC,e.id DESC
+    """, (company, encoded(ids), *values, encoded(contract_actions)))
+    for row in rows:
+        event = {"title": ("合同 · " if row["is_contract"] else "报价 · ") + row["action"],
+                 "actor": row["actor"], "name": row["actor_name"], "at": row["occurred"], "note": row["source"]}
+        if row["before_value"] or row["after_value"]:
+            event["changes"] = [[row["action"], row["before_value"], row["after_value"]]]
+        orders[row["number"]]["work"].setdefault("sourceEvents", []).append(event)
+
+
 def history(db, company, team_access, quote_id, offset):
     allowed, values = scope(db, team_access)
     query = f"""

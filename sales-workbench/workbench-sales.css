@@ -1290,9 +1290,14 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 #sales-record .quote-detail-table .quote-cost-state { color: var(--secondary); font: var(--sales-note-type); }
 #sales-record .quote-check-panel .quote-pricing-actions [role="status"] { flex-basis: 100%; text-align: end; }
+#sales-record #customer-followup #sales-output-followup {
+  display: flex;
+  margin: 16px 0 0 auto;
+}
 #sales-record .quote-check-panel .quote-pricing-actions button,
 #sales-record .quote-generate-actions .quote-primary-action,
-#sales-record .quote-step-actions :is(#sales-output-generate, #sales-output-followup) {
+#sales-record .quote-step-actions #sales-output-generate,
+#sales-record #customer-followup #sales-output-followup {
   font: var(--sales-primary-type);
   min-inline-size: calc(5em + 34px);
   min-height: 36px;

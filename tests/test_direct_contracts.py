@@ -447,7 +447,10 @@ class ContractOrderLifecycle(unittest.TestCase):
         self.assertEqual(document["sourceQuote"], {})
         self.assertEqual(document["origin"], "direct-contract")
         self.assertEqual(document["lines"][0]["quantity"], 2)
-        self.assertEqual(document["work"]["phase"], "draft")
+        self.assertEqual(document["work"]["phase"], "review")
+        self.assertEqual(document["work"]["round"], 1)
+        self.assertNotIn("submit", document["work"]["actions"])
+        self.assertNotIn("approve", document["work"]["actions"])
         self.assertEqual(self.visible(seller)[contract]["relatedOrder"]["id"], order)
         action(seller, "complete", 5, 409)
         with closing(office.wb.connect(self.path)) as db, db:

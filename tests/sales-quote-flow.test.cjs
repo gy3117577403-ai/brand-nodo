@@ -126,7 +126,7 @@ test("退回重走选型、调价与报价单，审核后的合同及订单按�
 });
 
 test("合同和订单复用选型调价，跳过报价单、审核和报价跟进", () => {
-  const { getSalesQuoteFlow: flow, orderStageLabels } = setup();
+  const { getSalesQuoteFlow: flow } = setup();
   for (const kind of ["contract", "order"]) {
     const quote = { selection: { directFlow: { kind } } };
     const expected = ["选型配置", "调价", ...(kind === "contract" ? ["合同单"] : []), "订单"];
@@ -135,19 +135,20 @@ test("合同和订单复用选型调价，跳过报价单、审核和报价跟�
       assert.equal(progress.current, index);
       assert.deepEqual(Array.from(progress.steps), expected);
     }
-    assert.deepEqual(Array.from(orderStageLabels({ origin: "direct-" + kind, selectionId: "draft" })), expected);
   }
 });
 
-test("订单详情环节行按新建来源展示，订单本身始终排在最后", () => {
-  const { orderStageLabels } = setup();
-  const labels = order => Array.from(orderStageLabels(order));
-  const sourceQuote = { code: "S10001", version: "V1" };
-  assert.deepEqual(labels({ origin: "direct-order" }), ["订单"]);
-  assert.deepEqual(labels({ origin: "direct-contract" }), ["合同单", "订单"]);
-  assert.deepEqual(labels({ sourceQuote }), ["选型配置", "调价", "报价单", "审核", "报价中", "合同单", "订单"]);
-  assert.deepEqual(labels({ sourceQuote: {} }), []);
-  assert.deepEqual(labels({ sourceQuote, isDemo: true }), []);
+test("转单后显示履约进度，全量发货后显示开票进度", () => {
+  const { orderProgress } = setup();
+  for (const source of [{origin:"direct-order"}, {origin:"direct-contract"}, {sourceQuote:{code:"S10001"}}]) {
+    assert.equal(orderProgress({...source, stage:"sales"}).current, "销售");
+  }
+  const closed = { stage:"closed", delivery:{complete:true} };
+  assert.equal(orderProgress({stage:"delivery"}).current, "发货");
+  assert.equal(orderProgress(closed).current, "开票");
+  const billed = orderProgress({...closed, finance:{invoiceStatus:"已开票"}});
+  assert.equal(billed.current, null);
+  assert.deepEqual(Array.from(billed.completed), ["销售", "技术", "生产", "质量", "发货", "开票"]);
 });
 
 test("面包屑按正在回看的单据取编号，合同短号不改关联键", () => {

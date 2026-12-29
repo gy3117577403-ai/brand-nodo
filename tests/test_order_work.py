@@ -62,6 +62,68 @@ class OrderWorkTest(unittest.TestCase):
         self.act(self.seller, "upload", category=category, filename=name, content=base64.b64encode(content).decode())
         return self.case().data["files"][-1]["id"]
 
+    def test_quote_conversion_submits_once_in_same_transaction(self):
+        self.db.principal = self.seller
+        self.db.owner = self.seller.id
+        flow = wb.quote_flow
+        version = self.case().version_id
+        line = json.loads(self.case().approved)["lines"][0]["lineId"]
+        with self.db:
+            self.db.execute("DELETE FROM quote_sales_orders WHERE id=?", (self.number,))
+            flow.add_followup(self.db, wb.COMPANY, self.seller.id, version,
+                              {"id": str(uuid.uuid4()), "lineId": None, "outcome": "won", "note": "客户确认"})
+            data = {"confirmedOn": flow.current_time(), "due": work.today(), "quantities": {line: 1}}
+            for _ in range(2):
+                result = flow.convert_to_sales_order(self.db, wb.COMPANY, self.seller.id, version, data)
+        self.number = result["id"]
+        self.assertEqual((self.case().phase, self.case().data["round"]), ("review", 1))
+        self.assertNotIn("submit", work.sales_actions(self.case()))
+        self.act(self.reviewer, "approve")
+        self.assertEqual(self.case().data["tasks"][0]["state"], "awaitingSupervisor")
+
+    def test_converted_order_auto_review_then_technical_inbox(self):
+        with self.db:
+            self.db.execute("""UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.trackingVersion',2,
+                             '$.due',?) WHERE company=? AND id=?""", (work.today(), wb.COMPANY, self.number))
+            for _ in range(2):
+                work.submit_converted(self.db, wb.COMPANY, self.number)
+        case = self.case()
+        self.assertEqual((case.phase, case.data["round"], case.data["submittedBy"]), ("review", 1, self.seller.id))
+        self.assertNotIn("submit", work.sales_actions(case))
+        self.assertTrue(any(t["approval"] for t in work.sales_todos(self.case(self.reviewer))))
+        self.assertFalse(work.inbox(self.db, wb.COMPANY, self.tech_lead)["items"])
+        self.deny(self.seller, "approve")
+        self.act(self.reviewer, "reject", note="请核实交期")
+        self.assertFalse(self.case().data.get("tasks"))
+        self.act(self.seller, "submit")
+        self.act(self.reviewer, "approve")
+        self.deny(self.reviewer, "approve")
+        tasks = work.inbox(self.db, wb.COMPANY, self.tech_lead)["items"]
+        self.assertEqual([t["task"]["state"] for t in tasks], ["awaitingSupervisor"])
+
+    def test_order_history_follows_visible_source_before_conversion(self):
+        self.db.principal = self.seller
+        self.db.owner = self.seller.id
+        version = self.case().version_id
+        with self.db:
+            self.db.execute("UPDATE quote_sales_orders SET confirmed_at='2026-01-02T00:00:00Z' WHERE id=?", (self.number,))
+            self.db.execute("""INSERT INTO office_audit(at,actor,action,subject)
+                               VALUES(1,?,'报价跟进',?),(2,?,'生成合同','unrelated')""",
+                            (self.seller.id, version, self.seller.id))
+            for day in ('01', '03'):
+                self.db.execute("""INSERT INTO quote_ledger_events(quote_id,actor,action,before_value,after_value,recorded_at)
+                    SELECT quote_id,?,'修改报价','原值','新值',? FROM quote_versions WHERE id=?""",
+                    (self.seller.id, f'2026-01-{day}T00:00:00Z', version))
+        def events():
+            return wb.quote_flow.sales_orders(self.db, wb.COMPANY)[0]["work"].get("sourceEvents", [])
+        history = events()
+        self.assertEqual([e["title"] for e in history], ["报价 · 修改报价", "报价 · 报价跟进"])
+        self.assertEqual(history[0]["changes"][0][1:], ["原值", "新值"])
+        self.assertNotIn("sourceEvents", self.case().data)
+        self.db.principal = self.outside
+        self.db.owner = self.outside.id
+        self.assertEqual(events(), [])
+
     def test_source_owner_does_not_invent_processing_history(self):
         case = self.case()
         record = dict(case.source)

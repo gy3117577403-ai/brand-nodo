@@ -156,7 +156,7 @@ class Order:
                 "local": self.local, "actions": sales_actions(self), "tasks": sales_tasks(self),
                 "sales": self.directory("sales"), "engineering": self.directory("engineering"),
                 "todos": sales_todos(self)}
-        if self.source.get("trackingVersion") == 2:
+        if self.source.get("trackingVersion") == 2 and (not w.get("autoReview") or w.get("productionOrder")):
             work["productionOrder"] = production_order_state(self)
         work["contacts"] = [{"id": p.id, "name": p.name} for p in self.people.values()
                             if p.role in SALES and (p.id == self.owner or w.get("assignee") == p.id
@@ -177,7 +177,7 @@ class Order:
         as_of = today()
         work["overduePromise"] = overdue_promise(self, order["delivery"], as_of)
         work["dueOverdueReasons"] = due_overdue_reasons(self, order["delivery"], as_of, work["risks"])
-        blocked = due_reschedule_block(self, work["dueOverdueReasons"])
+        blocked = due_reschedule_block(self, order["delivery"])
         work["canRescheduleDue"] = blocked is None
         if blocked:
             work["rescheduleDueBlockedReason"] = blocked[1]
@@ -192,6 +192,8 @@ def enrich(db, company, actor, orders):
     for row in db.execute(SOURCE, (company,)):
         if row["id"] in by_id:
             Order(db, company, actor, row, people).describe(by_id[row["id"]])
+    import quote_ledger
+    quote_ledger.attach_order_history(db, company, actor, by_id)
 
 
 def load(db, company, actor, number):
@@ -434,11 +436,11 @@ def pending_due(case):
     return (case.data.get("change") or {}).get("key") == "due"
 
 
-def due_reschedule_block(case, reasons):
+def due_reschedule_block(case, delivery):
     if not case.permits("订单管理", "编辑"):
         return 403, "当前账号没有本单的订单编辑权限，请由订单负责人或有权限的销售主管修改交货日期。"
-    if not reasons:
-        return 409, "仅可修改交货日期或办理环节已逾期且尚未发完的订单。"
+    if not case.active or delivery["complete"] or not any(item["sent"] < item["ordered"] for item in delivery["items"]):
+        return 409, "仅可修改办理中且尚未发完的订单。"
     if pending_due(case):
         return 409, "本单已有待处理的交货日期变更。"
     return None
@@ -447,7 +449,7 @@ def due_reschedule_block(case, reasons):
 def reschedule_due(db, company, actor, data, receipt):
     need(actor.role in SALES, "当前账号无权修改交货日期。", 403)
     orders = data.get("orders")
-    need(isinstance(orders, list) and orders, "请至少勾选一张逾期订单。")
+    need(isinstance(orders, list) and orders, "请至少勾选一张订单。")
     due = checked_date(data.get("due"), "新交货日期")
     as_of = today()
     need(due >= as_of, "新交货日期不能早于今天。")
@@ -461,7 +463,7 @@ def reschedule_due(db, company, actor, data, receipt):
             case = load(db, company, actor, number)
             delivery = fulfillment.progress(case)
             reasons = due_overdue_reasons(case, delivery, as_of)
-            blocked = due_reschedule_block(case, reasons)
+            blocked = due_reschedule_block(case, delivery)
             if blocked:
                 raise Problem(*blocked)
             need(case.version == entry.get("version"), "订单已有更新，请重新打开改期窗口核对。", 409)
@@ -685,6 +687,24 @@ def submitted_order_content(c):
             "attachments": [f for f in saved.get("attachments", []) if tuple(f) not in contract_files]}
 
 
+def submit_converted(db, company, number):
+    """Start the first sales review in the conversion transaction. Never approve or resubmit here."""
+    row = db.execute(SOURCE + " AND o.id=?", (company, number)).fetchone()
+    need(row, "找不到转单记录。", 404)
+    people = roster(db)
+    owner = people.get(row["owner"])
+    need(owner and owner.role in SALES, "请先确认订单的销售负责人。", 409)
+    case = Order(db, company, owner, row, people)
+    if case.phase != "draft" or case.data.get("submitted"):
+        return
+    need(case.local and case.team and (case.version_id or case.source.get("origin") == "direct-contract"),
+         "当前订单无法自动送审。", 409)
+    submit(case, {"note": "转为销售订单后自动送审"})
+    case.data.update(autoReview=True, nodeStarted=case.now)
+    save_case(case)
+    accounts.audit(db, owner.id, "订单办理 · 自动提交审核", number)
+
+
 def submit(c, data):
     need(c.values.get("due") or c.data.get("commitments"), "请登记交货日期或分批交期。")
     need(order_quantities_ready(c), "请先核实订货明细和数量。")
@@ -720,7 +740,11 @@ def review(c, data, approved):
                   reviewed={"name": c.actor.name, "at": c.now, "approved": approved, "note": reason})
     c.event("订单评审通过" if approved else "评审退回", reason)
     if approved:
-        route_to_technical(c)
+        if c.data.get("autoReview"):
+            c.data["productionOrder"] = {"actor": c.actor.id, "by": c.actor.name, "at": c.now, "automatic": True}
+            need(route_to_technical(c), "未能创建技术主管待办，请核对订单明细后重试。", 409)
+        else:
+            route_to_technical(c)
 
 
 def guard_import(db, company, number, item, snapshot, old):
@@ -943,8 +967,6 @@ def route_to_technical(c):
     split = bool(c.data.get("commitments"))
     if (not c.local or not c.team or c.data.get("change") or
             phase not in (("approved", "working", "technicalReview", "done") if split else ("approved", "working"))):
-        return False
-    if needs_production_release(c):
         return False
     if needs_production_release(c):
         return False

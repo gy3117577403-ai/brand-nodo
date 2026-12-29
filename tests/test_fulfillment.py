@@ -439,7 +439,6 @@ class FulfillmentTest(unittest.TestCase):
 
         for actor, orders, due, status in (
             (self.seller, [second, first], self.today, 409),
-            (self.seller, [first, entry("PO-DUE-TODAY")], self.shift(12), 409),
             (self.seller, [first, entry("PO-DUE-COMPLETE")], self.shift(12), 409),
             (self.seller, [first, entry("PO-DUE-ARCHIVED")], self.shift(12), 409),
             (self.seller, [first, {**second, "version": "stale"}], self.shift(12), 409),
@@ -475,6 +474,10 @@ class FulfillmentTest(unittest.TestCase):
         reviewed = case("PO-DUE-REVIEW")
         self.assertEqual(reviewed.phase, "review")
         self.act(self.reviewer, "approve", id=reviewed.id, version=reviewed.version)
+
+        for days in (30, 15):
+            self.act(self.seller, "rescheduleDue", orders=[entry("PO-DUE-TODAY")], due=self.shift(days), note="客户确认")
+            self.assertEqual(case("PO-DUE-TODAY").values["due"], self.shift(days))
 
     def test_reschedule_after_production_deadline_before_promise(self):
         self.technical()
@@ -526,7 +529,7 @@ class FulfillmentTest(unittest.TestCase):
         after = self.render()
         self.assertEqual(after["due"], self.shift(12))
         self.assertFalse(after["work"]["overduePromise"])
-        self.assertFalse(after["work"]["canRescheduleDue"])
+        self.assertTrue(after["work"]["canRescheduleDue"])
         self.assertEqual(after["work"]["dueOverdueReasons"], [])
         self.assertEqual(after["delivery"]["batches"], before["delivery"]["batches"])
         self.assertEqual(after["delivery"]["shipments"], before["delivery"]["shipments"])

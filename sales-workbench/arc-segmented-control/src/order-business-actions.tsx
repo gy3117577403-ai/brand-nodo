@@ -25,7 +25,7 @@ function DirectEntry({ options, close }: { options: Options; close: () => void }
   const locked = useRef(false);
   const contract = options.kind === "contract";
   const title = contract ? "新建合同" : "新建订单";
-  const choices = items.filter(item => !item.paused && !item.pendingOwner && !item.poolTeam)
+  const choices = items.filter(item => !item.paused && (!item.pendingOwner || item.canOrderPending) && !item.poolTeam)
     .map(item => ({ value: item.id, label: item.name, keywords: [item.code, item.alias || ""] }));
   const ready = loaded && choices.some(item => item.value === customerId) && !!orderType;
 

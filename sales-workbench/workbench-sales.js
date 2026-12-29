@@ -71,11 +71,16 @@ function contractHistoryLabels(record) {
   return !record || record.origin === "direct" ? [] : salesQuoteSteps.slice(0, 5);
 }
 
-function orderStageLabels(order) {
-  if (order.selectionId) return [...salesQuoteSteps.slice(0, 2), ...salesQuoteSteps.slice(order.origin === "direct-contract" ? 5 : 6)];
-  if (order.origin === "direct-order") return salesQuoteSteps.slice(6);
-  if (order.origin === "direct-contract") return salesQuoteSteps.slice(5);
-  return order.sourceQuote?.code && order.sourceQuote.version && !order.isDemo ? salesQuoteSteps : [];
+function orderProgress(order) {
+  const stages = ["销售", "技术", "生产", "质量", "发货", "开票"];
+  const phases = ["sales", "technical", "production", "quality", "delivery", "closed"];
+  const shipped = order.delivery?.complete || order.stage === "closed";
+  const billed = order.finance?.invoiceStatus === "已开票";
+  const index = shipped ? 5 : Math.max(0, phases.indexOf(order.stage));
+  return {
+    current: shipped && billed ? null : stages[index],
+    completed: stages.filter((_, i) => i < index || (i === 5 && billed)),
+  };
 }
 
 function salesStepHelp(label, message) {
@@ -478,7 +483,11 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   const outputSaveReview = recordPage.querySelector("#sales-output-save-review");
   const outputProgress = recordPage.querySelector("#sales-output-progress");
 
-  const outputFollowup = recordPage.querySelector("#sales-output-followup");
+  const outputFollowup = document.createElement("button");
+  outputFollowup.id = "sales-output-followup";
+  outputFollowup.type = "button";
+  outputFollowup.className = "button";
+  outputFollowup.setAttribute("aria-haspopup", "dialog");
   const outputHistory = recordPage.querySelector("#sales-output-history");
   const outputContract = recordPage.querySelector("#sales-output-contract");
   const outputOrder = recordPage.querySelector("#sales-output-order");
@@ -1754,7 +1763,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const followupLabel = outputQuote?.customerOutcome === "lost" || version?.customerHold ? "恢复跟进" : "报价跟进";
     outputFollowup.textContent = followupLabel;
     outputFollowup.disabled = locked || !quoteFlowControls?.followup;
-    outputFollowup.parentElement.title = !version ? "报价审核通过后可跟进"
+    outputFollowup.title = !version ? "报价审核通过后可跟进"
       : !writable ? "仅报价负责人可跟进" : order ? "本版已转为销售订单" : version.contractId ? "本版已有合同"
       : followupLabel === "恢复跟进" ? "恢复本报价的跟进"
         : version.dispatch ? "登记客户反馈、输单或搁置" : "登记报价发出与客户反馈";
@@ -1772,7 +1781,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       : demonstration ? "演示报价不能生成合同"
       : "客户确认本版报价后可生成合同";
     const receipt = selectionControls?.inspectStep;
-    outputFollowup.parentElement.hidden = preview || receipt != null || selectionControls?.pendingRevision === true || outputFollowup.disabled;
+    const historyPanel = recordPage.querySelector("#customer-followup");
+    if (!historyPanel || preview || receipt != null || selectionControls?.pendingRevision || outputFollowup.disabled) {
+      outputFollowup.remove();
+    } else if (historyPanel.lastElementChild !== outputFollowup) {
+      historyPanel.append(outputFollowup);
+    }
     recordPage.querySelector("#sales-upload-contract").disabled = outputContract.disabled;
     outputContract.parentElement.hidden = Boolean(version?.contractId) || receipt != null || selectionControls?.pendingRevision === true || preview || outputContract.disabled;
     const followupStage = approved && outputContract.disabled && !order;
@@ -2109,11 +2123,66 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     return collectQuoteOutputEdits().length > 0;
   }
 
-  function showGeneratedQuote(version, draft, reveal = true) {
-    version = { ...version, lines: version.lines.map(line => ({
+  function quoteForDisplay(version) {
+    return { ...version, lines: version.lines.map(line => ({
       ...line, specification: line.productKind === "accessory" || version.priceAudit?.[line.lineId]?.standalone
         ? line.specification : window.WorkbenchArcScope.cabinetSpecification(line.specification, line.productKind)?.replace(/(?<=\d)\s*mm\s*$/i, ""),
     })) };
+  }
+
+  function renderQuoteRows(root, outputLines, outputTotal, version, editRow) {
+    outputTotal.textContent = formatAmount(version.amountCents / 100);
+    const productFreight = version.productFreightCents ?? {};
+    const unallocatedFreight = (version.freightCents ?? 0) - Object.values(productFreight).reduce((sum, cents) => sum + cents, 0);
+    const freightRow = root.querySelector("#sales-output-freight-row");
+    if (freightRow) {
+      freightRow.hidden = unallocatedFreight <= 0;
+      freightRow.querySelector("#sales-output-freight").textContent = formatAmount(unallocatedFreight / 100);
+    }
+    outputLines.replaceChildren();
+    for (const [index, line] of version.lines.entries()) {
+      const row = outputLines.insertRow();
+      row.insertCell().textContent = index + 1;
+      const product = document.createElement("th");
+      product.scope = "row";
+      product.textContent = line.name;
+      row.append(product);
+      row.insertCell().textContent = line.specification || "—";
+      row.insertCell().textContent = line.quantity;
+      row.cells[3].className = "tabular";
+      row.insertCell().textContent = line.unit;
+      const priceCell = row.insertCell();
+      const amountCell = row.insertCell();
+      const noteCell = row.insertCell();
+      priceCell.className = amountCell.className = "tabular";
+      const freightCents = productFreight[line.lineId ?? line.key] ?? 0;
+      const delivered = deliveredUnit(line, freightCents);
+      priceCell.textContent = formatAmount(delivered / 100);
+      amountCell.textContent = formatAmount((line.amountCents + freightCents) / 100);
+      noteCell.textContent = line.note || "—";
+      editRow?.({ line, priceCell, amountCell, noteCell, delivered, freightCents, index });
+    }
+  }
+
+  // Capture the empty sheet, so unsaved edits in the sales workspace cannot appear on an order.
+  const orderSheetTemplate = outputDocument.querySelector(".sales-output-sheet")?.cloneNode(true);
+  function orderQuoteSheet(version) {
+    const sheet = orderSheetTemplate.cloneNode(true);
+    const field = key => sheet.querySelector("#sales-output-" + key);
+    field("code").textContent = [version.code, version.version].filter(Boolean).join(" · ");
+    field("customer").textContent = version.customer;
+    const date = new Date(version.approvedAt ?? "");
+    field("date").textContent = Number.isFinite(date.getTime()) ? salesDayFormat.format(date) : "—";
+    renderQuoteRows(sheet, field("lines"), field("total"), quoteForDisplay(version));
+    for (const node of [sheet, ...sheet.querySelectorAll("[id], [aria-labelledby]")]) {
+      if (node.id) node.id = "order-" + node.id;
+      if (node.hasAttribute("aria-labelledby")) node.setAttribute("aria-labelledby", "order-" + node.getAttribute("aria-labelledby"));
+    }
+    return sheet;
+  }
+
+  function showGeneratedQuote(version, draft, reveal = true) {
+    version = quoteForDisplay(version);
     outputSheet = version;
     outputEditors = [];
     const reviewCopy = version.status === "revision-preview" || version.status === "review-history";
@@ -2149,35 +2218,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       if (validUntil) validUntil.textContent = version.validUntil ? salesDayFormat.format(new Date(version.validUntil)) : "—";
       recordPage.querySelector(".sales-output-total > span").textContent = draft ? "整单报价合计" : "整单含税合计";
     }
-    outputTotal.textContent = formatAmount(version.amountCents / 100);
-    const productFreight = version.productFreightCents ?? {};
-    const unallocatedFreight = (version.freightCents ?? 0) - Object.values(productFreight).reduce((sum, cents) => sum + cents, 0);
-    const freightRow = recordPage.querySelector("#sales-output-freight-row");
-    if (freightRow) {
-      freightRow.hidden = unallocatedFreight <= 0;
-      freightRow.querySelector("#sales-output-freight").textContent = formatAmount(unallocatedFreight / 100);
-    }
-    outputLines.replaceChildren();
-    for (const [index, line] of version.lines.entries()) {
-      const row = outputLines.insertRow();
-      row.insertCell().textContent = index + 1;
-      const product = document.createElement("th");
-      product.scope = "row";
-      product.textContent = line.name;
-      row.append(product);
-      row.insertCell().textContent = line.specification || "—";
-      row.insertCell().textContent = line.quantity;
-      row.cells[3].className = "tabular";
-      row.insertCell().textContent = line.unit;
-      const priceCell = row.insertCell();
-      const amountCell = row.insertCell();
-      const noteCell = row.insertCell();
-      priceCell.className = amountCell.className = "tabular";
-      const freightCents = productFreight[line.lineId ?? line.key] ?? 0;
-      const delivered = deliveredUnit(line, freightCents);
-      priceCell.textContent = formatAmount(delivered / 100);
-      amountCell.textContent = formatAmount((line.amountCents + freightCents) / 100);
-      noteCell.textContent = line.note || "—";
+    renderQuoteRows(recordPage, outputLines, outputTotal, version, ({ line, priceCell, amountCell, noteCell, delivered, freightCents, index }) => {
       if (editableReturn || (draft && outputNatureDialog) || (canCopy && !nextVersion)) {
         const price = document.createElement("input");
         price.type = "text";
@@ -2204,7 +2245,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         const noteText = draft || editableReturn ? mountQuoteOutputEditor(noteCell, note) : noteCell;
         outputEditors.push(Object.assign(editor, { priceText, totalText, noteText }));
       }
-    }
+    });
     if (!reveal) return;
     if (draft && !outputQuote?.selection?.review) setDraftPreviewAddress(true);
     outputScrollTop = recordBody.scrollTop;
@@ -3079,7 +3120,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   void restoreDrafts();
 
   return {
-    openCreate, openNewOrder, openNewContract, openRecord, closeRecord, syncDetails: id => quoteDetails?.sync(id),
+    orderQuoteSheet, openCreate, openNewOrder, openNewContract, openRecord, closeRecord, syncDetails: id => quoteDetails?.sync(id),
     refresh: restoreDrafts, refreshOrders, refreshTeamReviews, refreshOwnQuoteReviews,
     get orderSourceState() { return orderSourceState; },
     get recordsLoaded() { return recordsLoaded; },

@@ -114,6 +114,7 @@ class Desk:
                                 for who, name in grants.items()]
         c["canAssignPending"] = bool(self.pending_quotes and not c["ownerId"] and c.get("pendingOwner")
                                      and not c.get("paused") and not c.get("poolTeam"))
+        c["canOrderPending"] = c["canAssignPending"] and customers.may_order_unassigned(self.actor)
         c["canEdit"] = not c.get("paused") and (self.admin or not self.actor or c["ownerId"] == self.me or bool(c.get("pendingOwner")))
         c["ownerName"] = self.people.get(c["ownerId"], {}).get("name", "")
         if self.actor and self.me == c["ownerId"]:

@@ -434,13 +434,7 @@
         <span>${esc(hint)}</span>${!main || reviewAction ? "" : btn(main)}</div>`);
       facts?.parentElement.insertAdjacentHTML("beforeend", summary(order));
     }
-    if (tab === "review") {
-      const review = reviewSummary(order);
-      if (review) {
-        host.querySelector(":scope > .ol-no-data:only-child")?.remove();
-        host.insertAdjacentHTML("afterbegin", review);
-      }
-    }
+    if (tab === "overview") host.insertAdjacentHTML("beforeend", reviewSummary(order));
     if (["overview","execution","updates"].includes(tab)) {
       const tasks = taskCards(order);
       if (tasks) host.insertAdjacentHTML(tab === "overview" ? "beforeend" : "afterbegin", tasks);
@@ -465,7 +459,10 @@
   }
 
   function records(order, stage = "") {
-    const events = (order.work.events || []).filter(e => e.flow && (!stage || e.stage === stage));
+    const events = (order.work.events || []).filter(e => {
+      const name = e.title?.includes("开票") ? "开票" : e.stage === "交付" ? "发货" : e.stage;
+      return e.flow && (!stage || name === stage);
+    });
     const imported = (order.activity || []).filter(e => !stage || e.label.includes(stage));
     const items = [...events, ...imported.map(e => ({title:e.label, at:e.completedAt || e.startedAt,
       name:e.owner, note:e.note || e.action}))].sort((a,b) => Date.parse(b.at)-Date.parse(a.at));
@@ -473,7 +470,7 @@
     const status=p && ["生产","质量"].includes(stage) ?
       `<div class="fo-hint ow-wide">生产 · ${esc(order.work.operatorNames.factory)}　质检 · ${esc(order.work.operatorNames.inspector)}
       <br>计划 ${p.start} 至 ${p.end}　完成 ${p.steps.length*25}%<br>接收 ${date(p.started)}　完成 ${date(p.finished)}</div>` :
-      stage==="交付" && order.work.operators?.dispatcher ? `<div class="fo-hint ow-wide">发货经办人 · ${esc(order.work.operatorNames.dispatcher)}
+      stage==="发货" && order.work.operators?.dispatcher ? `<div class="fo-hint ow-wide">发货经办人 · ${esc(order.work.operatorNames.dispatcher)}
       <br>计划 ${order.delivery.batches.length} 批，已登记 ${order.delivery.shipments.length} 张发货单</div>`:"";
     openForm(order, "records", status+`<div class="ow-stack ow-wide">${items.map(eventRow).join("") ||
       "当前阶段暂无办理记录。"} </div>`, {readOnly:true, title:stage ? stage+"办理记录" : "办理记录"});
@@ -504,13 +501,13 @@
         ${order.id === currentId ? "checked" : ""}></td>
         <th scope="row"><strong>${esc(order.id)}</strong><small>${esc(order.name)}</small></th>
         <td>${esc(order.customer || "—")}</td>
-        <td><div class="ow-due-reasons">${reasons}</div></td><td>${esc(amounts || "—")}</td><td>${esc(order.due || "—")}</td>
+        <td><div class="ow-due-reasons">${reasons || "—"}</div></td><td>${esc(amounts || "—")}</td><td>${esc(order.due || "—")}</td>
         <td><span data-due-preview>—</span><small data-due-conflict hidden></small></td></tr>`;
     }).join("");
     const form = openForm(orders[0],"rescheduleDue",
       field("due","新的交货日期","","date",`required min="${minimum}"`)+note("改期原因")+
-      `<div class="fo-table ow-wide ow-due-table" tabindex="0" role="region" aria-label="可改期的逾期订单"><table>
-        <thead><tr><th scope="col">选择</th><th scope="col">订单编号</th><th scope="col">客户</th><th scope="col">逾期环节</th><th scope="col">待发货</th>
+      `<div class="fo-table ow-wide ow-due-table" tabindex="0" role="region" aria-label="可改期的订单"><table>
+        <thead><tr><th scope="col">选择</th><th scope="col">订单编号</th><th scope="col">客户</th><th scope="col">延期提示</th><th scope="col">待发货</th>
           <th scope="col">原交货日期</th><th scope="col">新交货日期</th></tr></thead><tbody>${rows}</tbody></table></div>`,
       {title:"修改交货日期",submit:"确认修改",subtitle:"确认后立即更新所选订单的交货日期。",
         collect: values => ({
@@ -626,7 +623,7 @@
     const w = order.work;
     const handoff = w.productionOrder?.status === "未下单"
       ? "审核通过后，订单负责人需在「生产与交付」中点击「确认技术交接」，填写资金条件和依据后，订单才会进入技术主管待办。"
-      : "审核通过后，订单将按当前流程转交技术主管。";
+      : "审核通过后，订单自动进入技术主管待办。";
     if (key === "submit") {
       openForm(order, "submit",
         '<p class="ow-wide">此订单将进入销售主管的「待审批」。' + handoff + '</p>' +
@@ -2038,7 +2035,8 @@
     const panel = byId("order-side-comments"), logs = byId("order-side-log");
     panel.querySelector(".ow-comments")?.remove();
     logs.querySelector(".ow-events")?.remove();
-    const comments = w.comments || [], events = w.events || [];
+    const comments = w.comments || [];
+    const events = [...(w.events || []), ...(w.sourceEvents || [])].sort((a,b) => Date.parse(b.at) - Date.parse(a.at));
     const tab = byId("order-side-tab-comments");
     tab.textContent = "评论" + (w.unread.length ? " "+w.unread.length:"");
     const canComment = w.actions.includes("comment");
@@ -2171,10 +2169,10 @@
         const supply = key === "supplement" && task.state === "returned" && order.work.actions.includes("supplement");
         processTask(order, supply ? "supplement" : "details", ref);
       } else if (key === "edit-returned" && order.work.phase === "returned" && order.work.actions.includes("edit")) {
-        if (route.has("reviewRound") && route.get("reviewRound") !== reviewRound(order.work)) return api.tab("review");
+        if (route.has("reviewRound") && route.get("reviewRound") !== reviewRound(order.work)) return api.tab("overview");
         edit(order);
       } else if (key === "approval-result" || key === "review") {
-        api.tab("review");
+        api.tab("overview");
         const work = order.work;
         const action = work.change ? "decide" : work.phase === "review" ? "review" : "";
         if (key !== "review" || !action || !work.actions?.includes(action) || work.active === false ||

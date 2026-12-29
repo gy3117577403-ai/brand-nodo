@@ -619,10 +619,11 @@ def register(db, header, parts, *, draft_code=None, importing=False, direct_flow
         _, delegated = desk.quote_row(header["customerId"])
     if "customerId" in header:
         need(header["customerId"], "请从客户档案选择报价客户。")
+        pending_direct = bool(direct_flow and customers.pending_order_customer(db, COMPANY, header["customerId"]))
         info.update(quote_customers.draft_party(
             db, COMPANY, header["customerId"], header.get("contactId"),
-            owner=None if link or db.owner == SUPERVISOR_OWNER or (principal and principal.role == "admin") else db.owner,
-            private=bool(principal), draft=bool(link), delegated=delegated,
+            owner=None if link or pending_direct or db.owner == SUPERVISOR_OWNER or (principal and principal.role == "admin") else db.owner,
+            private=bool(principal), draft=bool(link) or pending_direct, delegated=delegated,
         ))
     else:
         quote_customers.guard_unlinked(db, COMPANY, info)

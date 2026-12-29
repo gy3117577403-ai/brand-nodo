@@ -229,7 +229,7 @@ class CustomerDeskTests(unittest.TestCase):
         self.assertEqual(detail["addresses"][0]["postalCode"], "000010")
         self.assertEqual(detail["addresses"][1]["contactIds"], [p["id"] for p in detail["contacts"]])
         for desk in (self.agent, self.other):
-            self.assertEqual(desk.view(desk.row(key), True), detail | {"canManage":False, "canAssignPending":False})
+            self.assertEqual(desk.view(desk.row(key), True), detail | {"canManage":False, "canAssignPending":False, "canOrderPending":False})
         for h in ({"customerId": key}, {"customer": live["name"]}):
             self.denied(409, wb.customers.check_business, self.db, wb.COMPANY, h)
         self.denied(409, self.admin.save, key, dict(detail, sourceCode="009"))
@@ -414,7 +414,13 @@ class CustomerDeskTests(unittest.TestCase):
                 doc = {"customerId": key}
                 with patch.object(self.db, "principal", actor), patch.object(self.db, "owner", actor.id):
                     wb.quote_customers.guard_submission(self.db, wb.COMPANY, doc, check_owner=True)
-                    self.denied(409, wb.customers.check_business, self.db, wb.COMPANY, doc)
+                    allowed = actor != self.lead.actor
+                    self.assertEqual(desk.view(desk.row(key))["canOrderPending"], allowed)
+                    if allowed:
+                        wb.customers.check_business(self.db, wb.COMPANY, doc)
+                        self.assertEqual(self.admin.row(key)["owner"], "")
+                    else:
+                        self.denied(409, wb.customers.check_business, self.db, wb.COMPANY, doc)
                 with patch.object(self.db, "principal", sales), patch.object(self.db, "owner", sales.id):
                     self.denied(409, wb.quote_customers.guard_submission, self.db, wb.COMPANY, doc)
                 assignment = dict(action="assign", revision=1, target=sales.id)

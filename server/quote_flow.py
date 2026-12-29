@@ -769,8 +769,9 @@ def create_direct_order(db, company, owner, team, data, *, selection_id=None):
     customer_id = string(data.get("customerId"), 100)
     if customer_id:
         actor = getattr(db, "principal", None)
+        pending = customers.pending_order_customer(db, company, customer_id)
         customer_record = customers.get(db, company, customer_id,
-                                        owner=None if actor and actor.can_review_quotes else owner)
+                                        owner=None if pending or (actor and actor.can_review_quotes) else owner)
         need(customers.normalized(customer_record["name"]) == customers.normalized(customer), "客户资料与名称不一致。")
     customers.check_business(db, company, {"customer": customer, "customerId": customer_id})
 
@@ -1035,6 +1036,9 @@ def convert_to_sales_order(db, company, owner, version_id, data, *, contract_id=
                         paid_contract_id=paid_contract_id)
     db.execute("""UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.trackingVersion',2)
                   WHERE company=? AND id=?""", (company, order_id))
+    if getattr(db, "principal", None):
+        import order_work
+        order_work.submit_converted(db, company, order_id)
     return {"id": order_id}
 
 

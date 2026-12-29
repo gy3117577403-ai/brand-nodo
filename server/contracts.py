@@ -10,7 +10,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import zipfile
 from datetime import datetime, timedelta, timezone
 
-from customers import check_business, get as get_customer, normalized
+from customers import check_business, get as get_customer, normalized, pending_order_customer
 from workspace_common import Problem, encoded, need, string, uid
 
 BASE = "/api/contracts"
@@ -885,6 +885,8 @@ def create_contract_order(db, company, contract_id, document, owner, team, *, si
                   direct_owner,direct_team,direct_customer) VALUES(?,?,?,?,?,?,?,?)""",
                (company, number, current_time(), encoded(snapshot), contract_id, owner, team, document.get("customerId")))
     db.execute("INSERT OR IGNORE INTO quote_order_sources(company) VALUES(?)", (company,))
+    import order_work
+    order_work.submit_converted(db, company, number)
     return number
 
 
@@ -1106,7 +1108,10 @@ def create_direct(db, company, owner, name, data, *, selection_id=None, order_ty
     customer_id = string(data.get("customerId"), 100)
     if customer_id:
         allowed_owner = None if getattr(getattr(db, "principal", None), "can_review_quotes", False) else owner
-        record = get_customer(db, company, customer_id, owner=allowed_owner)
+        pending = pending_order_customer(db, company, customer_id)
+        record = get_customer(db, company, customer_id, owner=None if pending else allowed_owner)
+        if record.get("pendingOwner"):
+            check_business(db, company, {"customerId": customer_id})
         need(normalized(record["name"]) == normalized(customer), "请选择与合同客户相符的档案。")
         customer_id = record["id"]
     order_due = None
