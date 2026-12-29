@@ -21,7 +21,7 @@ export function tone(id: string) {
   return (seed >>> 0) % palette.length;
 }
 const login = document.getElementById("nodo-account")?.textContent;
-const pictures: Record<string, string> = login ? JSON.parse(login).portraits || {} : {};
+const pictures: Record<string, string> = JSON.parse(login || "null")?.portraits ?? {};
 export function setPortrait(id: string, image: string) {
   pictures[id] = image;
   for (const el of document.querySelectorAll<HTMLElement>("[data-office-person]")) {

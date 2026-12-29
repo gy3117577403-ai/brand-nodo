@@ -1,16 +1,31 @@
 .eng-plate-studio {
-  display: flex; flex: 1; flex-direction: column; gap: 8px;
-  min-height: 0; margin-top: 10px;
+  display: flex; flex: 1; flex-direction: column; min-height: 0;
+  --plate-glass: color-mix(in srgb, var(--surface) 90%, transparent);
+  --plate-shadow: 0 2px 9px rgb(var(--shadow-rgb) / .08);
   --plate-steel: var(--eng-card-surface, #fff);
   --plate-grid: color-mix(in oklab, var(--edge) 64%, transparent);
   --plate-hole: var(--eng-operation, #246a72);
   --plate-focus: var(--eng-accent, #655389);
 }
+.eng-plate-studio[data-focus] {
+  position: fixed; inset: 0; z-index: 40; background: var(--surface); padding: 8px;
+  overflow: auto; overscroll-behavior: contain;
+}
+.eng-plate-surface {
+  display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; container: plate / inline-size;
+}
 .eng-plate-tools {
   display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px;
+  position: absolute; inset: 10px 10px auto; z-index: 2; pointer-events: none;
   min-width: 0; color: var(--muted); font-size: 12px;
 }
-.eng-plate-tools:empty { display: none; }
+.eng-plate-tools > * { pointer-events: auto; box-shadow: var(--plate-shadow); }
+.eng-plate-tools > :is(.hr-search, [role="status"]), .eng-plate-drawing .eng-import-canvas-tools, .eng-plate-footer > span {
+  background: var(--plate-glass); backdrop-filter: blur(10px);
+}
+.eng-plate-tools > [role="status"] {
+  margin-right: auto; padding: 6px 10px; border-radius: 9px; border: 1px solid var(--edge);
+}
 .eng-plate-tools strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .eng-plate-drawing { position: relative; display: flex; flex: 1; min-height: 290px; }
 .eng-plate-drawing[data-manual] { gap: 8px; }
@@ -21,8 +36,13 @@
 }
 .eng-plate-drawing .eng-import-canvas > svg { position: absolute; inset: 0; }
 .eng-plate-drawing .eng-import-canvas > svg:focus-visible { outline: 2px solid var(--plate-focus); outline-offset: -3px; }
-.eng-plate-drawing .eng-import-canvas-tools { bottom: 10px; right: 10px; gap: 5px; }
+.eng-plate-drawing .eng-import-canvas-tools {
+  bottom: 9px; right: 9px; gap: 3px; padding: 3px; border: 1px solid var(--edge);
+  border-radius: 11px; box-shadow: var(--plate-shadow);
+}
 .eng-plate-drawing .eng-import-canvas-tools button { min-width: 32px; padding-inline: 7px; }
+.eng-plate-drawing .eng-import-canvas-tools button:not(:hover):not([aria-pressed="true"]) { background: transparent; border-color: transparent; }
+.eng-plate-drawing .eng-import-canvas-tools button[aria-pressed="true"] { background: var(--selected); color: var(--plate-focus); }
 .eng-plate-material { fill: var(--plate-steel); }
 .eng-plate-edge { fill: none; stroke: var(--muted); stroke-width: 1.05; }
 .eng-plate-restored, .eng-plate-drawing [data-state="plate-restored"] { fill: var(--plate-steel); stroke: var(--plate-steel); stroke-width: 1.8; }
@@ -127,8 +147,24 @@
 .eng-manual-origin { display: grid; gap: 2px; margin: 0 0 5px; color: var(--muted); font-size: 12px; }
 .eng-manual-board-review { display: grid; gap: 5px; font-size: 12px; }
 .eng-manual-board-review > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.eng-plate-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--muted); font-size: 12px; }
+.eng-plate-footer {
+  position: absolute; bottom: 10px; left: 10px; max-width: calc(100% - 225px); pointer-events: none;
+  display: flex; align-items: flex-start; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px;
+}
+.eng-plate-footer > span {
+  padding: 5px 9px; border: 1px solid var(--edge); border-radius: 8px; box-shadow: var(--plate-shadow);
+  max-width: 100%; overflow-wrap: anywhere;
+}
+.eng-plate-footer .eng-plate-cursor { font-variant-numeric: tabular-nums; color: var(--plate-hole); }
+.eng-plate-cursor:empty, .eng-plate-cursor:not(:empty) + .eng-plate-axes { display: none; }
+.eng-plate-surface:has(.hr-queue) .eng-plate-footer { bottom: 58px; }
 .eng-plate-footer [role="alert"] { color: var(--overdue); }
+@container plate (width < 530px) {
+  .eng-plate-footer { bottom: 58px; max-width: calc(100% - 20px); }
+  .eng-plate-surface:has(.hr-queue) .eng-plate-footer { bottom: 104px; }
+  .eng-plate-tools { gap: 4px; }
+  .eng-plate-tools > button { padding-inline: 6px; }
+}
 .eng-plate-empty {
   display: grid; place-content: center; justify-items: center; gap: 10px; flex: 1;
   min-height: 290px; margin-top: 10px; border: 1px solid var(--edge); border-radius: 11px; background: var(--well); color: var(--muted);

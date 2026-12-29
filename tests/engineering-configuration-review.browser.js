@@ -16,8 +16,16 @@ async page => {
   for (const tab of [engineer, sales]) {
     tab.setDefaultTimeout(12000);
     tab.on("pageerror", error => errors.push(error.message));
+    tab.on("response", response => {
+      if (response.status() === 422) errors.push("422 " + new URL(response.url()).pathname);
+    });
   }
   const engineeringApi = address.origin + "/api/engineering/" + taskId + "/cabinet";
+  engineer.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/engineering/model-projects/" + taskId + "/bom") {
+      errors.push("报价任务不应调用本地建模工程的 BOM 接口");
+    }
+  });
   const salesOrigin = "http://127.0.0.1:" + salesPort;
   const salesApi = salesOrigin + "/api/selection/quotes/" + address.searchParams.get("quoteId");
   const dashboard = salesOrigin + "/project-workbench.html?view=dashboard";
@@ -52,27 +60,36 @@ async page => {
     await button(entry, "确认送审").click();
     await stage("待销售审批");
   };
-  const openApproval = async (lineId, direct) => {
-    if (direct) {
-      await sales.goto(dashboard);
-      await sales.getByRole("button", { name: /^待审批 1$/ }).click();
-      await sales.getByRole("row").filter({ hasText: "S00048" })
-        .getByRole("link", { name: /审批变更/ }).click();
-    } else {
-      await sales.reload();
-    }
-    await button(sales, "审批变更").click();
-    assert(new URL(sales.url()).searchParams.get("line") === lineId, "销售审批对应原报价的第一条明细");
-    return dialog(sales, "审批工程变更");
+  const approvalLink = code => sales.getByRole("row").filter({ hasText: code }).getByRole("link", { name: /审批变更/ });
+  const openApproval = async (quote, direct) => {
+    if (!direct) await sales.goto(dashboard);
+    const link = approvalLink(quote.code);
+    await link.waitFor({ timeout: 20000 });
+    const href = new URL(await link.getAttribute("href"), sales.url());
+    const current = await readJson(sales, salesApi);
+    const change = current.lines[0].engineering.change;
+    assert(change.state === "pending" && href.searchParams.get("engineeringChange") === change.id &&
+      href.searchParams.get("quote") === quote.code && href.searchParams.get("quoteStep") === "configuration" &&
+      href.searchParams.get("line") === quote.lines[0].key && href.searchParams.get("rid") === quote.id,
+      "销售待办直接指向该报价第一项的当前待审批变更");
+    await link.click();
+    const review = dialog(sales, "工程变更");
+    await review.waitFor();
+    assert(new URL(sales.url()).searchParams.get("line") === quote.lines[0].key, "审批自动打开原报价的第一项");
+    return review;
   };
   try {
     const initial = await readJson(engineer, engineeringApi);
     const quote = await readJson(sales, salesApi);
-    assert(initial.task.quoteCode === "S00048" && initial.task.drawingRevision === "B2"
+    assert(/^S\d+$/.test(quote.code) && initial.task.quoteCode === quote.code && initial.task.id === taskId && initial.task.drawingRevision === "B2"
       && initial.activeRevision === 1 && initial.previews.some(item => item.revision === 3)
       && initial.task.state === "working" && !quote.lines[0].engineering.change, "需要尚未送审的 B2 基线和 V03 历史");
     const original = initial.task.originalFileId;
-    const lineId = quote.lines[0].key;
+    assert(quote.lines[0].engineering.id === taskId && !quote.lines[0].receipt && !quote.lines[1].receipt, "工程对应首项，两项均未交核算");
+    await sales.goto(dashboard);
+    const quoteRow = sales.getByRole("row").filter({ hasText: quote.code }).first();
+    await quoteRow.waitFor();
+    assert(!await approvalLink(quote.code).count(), "送审前没有审批变更待办");
     await engineer.goto(route.href);
     await button(basics, "基础规格").waitFor();
     assert(await button(basics, "基础规格").getAttribute("aria-pressed") === "false", "首次进入时收起基础规格");
@@ -135,11 +152,11 @@ async page => {
     await button(board, "应用到配置").click();
     await publish("复核装配间隙后，顶板改为 1.8 mm。");
 
-    let review = await openApproval(lineId, true);
+    let review = await openApproval(quote, true);
     await review.getByRole("rowheader", exact("顶板")).waitFor();
     const diff = await review.getByRole("row").filter({ has: sales.getByRole("rowheader", exact("顶板")) }).innerText();
     assert(diff.includes("1.5 mm") && diff.includes("1.8 mm"), "审批区可对照顶板新旧用料");
-    assert(await review.locator(".eng-config-diff").evaluate(table =>
+    assert(await review.getByRole("table").evaluate(table =>
       table.getBoundingClientRect().right <= table.closest('[role="dialog"]').getBoundingClientRect().right
       && table.scrollWidth <= table.clientWidth + 1), "审批对照表完整显示在弹窗中");
     await capture(sales, "engineering-config-approval.jpg");
@@ -150,7 +167,7 @@ async page => {
     await button(main, "修改变更").click();
     assert((await material("顶板").innerText()).includes("1.8 mm"), "退回后恢复原改动待重提");
     await publish("已核对装配间隙，保留原图版并采用 1.8 mm 顶板。");
-    review = await openApproval(lineId, false);
+    review = await openApproval(quote, false);
     const approvalResponse = sales.waitForResponse(response =>
       response.ok() && response.request().method() === "POST" && response.url().includes("/changes/"));
     await button(review, "同意变更").click();
@@ -178,22 +195,31 @@ async page => {
     await finish.getByLabel("核对结论").fill("已核对 B2 原图与新修订顶板，可提交核算。");
     await button(finish, "保存结论").click();
     await finish.waitFor({ state: "hidden" });
-    await sales.reload();
-    const submit = sales.getByRole("button", { name: /^提交核算（[1-9]\d*）$/ });
-    await submit.click();
-    const costing = dialog(sales, "提交核算");
-    await costing.getByRole("checkbox", exact("AE-202 双门控制柜")).waitFor();
-    assert(await costing.getByRole("checkbox").count() === 1, "仅测试明细处于可交核算状态");
-    await button(costing, "确认提交 1 项").click();
-    await sales.getByRole("link", { name: "查看回执" }).waitFor();
+    const completed = await readJson(engineer, engineeringApi);
     const receipt = await readJson(sales, salesApi);
-    assert(receipt.lines[0].receipt && receipt.lines[1].receipt === quote.lines[1].receipt, "原明细独立进入核算");
+    const [first, second] = receipt.lines;
+    assert(completed.task.state === "done" && first.status === "submitted" && first.receipt
+      && first.engineering.change.state === "applied" && first.revision === published.lines[0].revision
+      && first.fields.sheetStock.top.thickness === 1.8, "技术完成后首项按生效版自动提交核算");
+    assert(second.status === "draft" && second.revision === quote.lines[1].revision && !second.receipt, "第二项保留原草稿");
+    await sales.goto(dashboard);
+    await quoteRow.waitFor();
+    assert(!await approvalLink(quote.code).count(), "核算后待审批变更已清除");
+    const originalQuote = new URL("/project-workbench.html", salesOrigin);
+    originalQuote.search = new URLSearchParams({ role: "sales", quote: quote.code, rid: quote.id, line: first.key, task: "current" });
+    await sales.goto(originalQuote.href);
+    await button(sales, "查看变更").click();
+    const viewer = dialog(sales, "工程变更");
+    await viewer.getByRole("rowheader", exact("顶板")).waitFor();
+    assert((await viewer.innerText()).includes("1.8 mm") && !await button(viewer, "同意变更").count(),
+      "生效后的顶板变更只读，不能再次审批");
+    await capture(sales, "engineering-config-applied.jpg");
     assert(!errors.length, errors.join("\n"));
     return [
       "B2/V01 只读规格、用料详情、V03 装配定位、B1 原图与跨版保留页签",
       "销售待办直达原明细，审批对照、退回、重提",
       "真实 CAD 板厚核对，批准版本生效，原图和历史工程修订可查",
-      "技术完成核对，原报价单项交核算，其他明细保留",
+      "技术完成核对，原报价首项自动交核算，第二项保留草稿，已生效变更只读",
     ];
   } finally {
     await Promise.all([engineerContext.close(), salesContext.close()]);

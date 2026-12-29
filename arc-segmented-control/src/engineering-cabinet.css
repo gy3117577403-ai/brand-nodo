@@ -273,10 +273,15 @@
 .eng-cabinet-message[role="alert"] { color: var(--overdue); }
 
 .eng-cabinet-model-header { margin-bottom: 12px; }
-.eng-cabinet-model[data-assembly-view] { padding: 8px; }
+.eng-cabinet-model:is([data-assembly-view], [data-mode="holes"]:not([data-original])) { padding: 8px; }
 .eng-cabinet-model[data-original] > :not(.eng-cabinet-model-header,.eng-original-viewer) { display: none; }
 .eng-cabinet-side > .eng-material-host { display: flex; min-width: 0; min-height: 0; }
-[data-assembly-view] .eng-cabinet-model-header { gap: 8px; margin-bottom: 8px; }
+:is([data-assembly-view], [data-mode="holes"]:not([data-original])) > .eng-cabinet-model-header { gap: 8px; margin-bottom: 8px; }
+[data-mode="holes"]:not([data-original]) .eng-model-caption > div {
+  display: flex; align-items: baseline; gap: 2px 10px; flex-wrap: wrap;
+}
+[data-mode="holes"]:not([data-original]) .eng-model-caption p { margin: 0; font-variant-numeric: tabular-nums; }
+[data-mode="holes"]:not([data-original]) .eng-model-heading h2 { font-size: 16px; }
 [data-assembly-view] .eng-model-caption { display: flex; align-items: center; gap: 9px; }
 [data-assembly-view] .eng-model-heading { display: flex; flex-wrap: wrap; gap: 3px 9px; align-items: baseline; }
 [data-assembly-view] .eng-model-heading h2 { font-size: 16px; }
@@ -335,8 +340,10 @@
 }
 @keyframes eng-view-progress { to { transform: rotate(1turn); } }
 @container cabinet-header (width >= 720px) {
-  [data-assembly-view] .eng-cabinet-views { width: auto; grid-template-columns: repeat(4, auto); }
-  [data-assembly-view] .eng-cabinet-views button { min-height: 36px; padding-inline: clamp(6px, 1cqi, 14px); gap: 5px; font-size: 13px; }
+  :is([data-assembly-view], [data-mode="holes"]:not([data-original])) .eng-cabinet-views { width: auto; grid-template-columns: repeat(4, auto); }
+  :is([data-assembly-view], [data-mode="holes"]:not([data-original])) .eng-cabinet-views button {
+    min-height: 36px; padding-inline: clamp(6px, 1cqi, 14px); gap: 5px; font-size: 13px;
+  }
 }
 @container cabinet-header (width < 860px) {
   .eng-cabinet-views { width: 100%; }

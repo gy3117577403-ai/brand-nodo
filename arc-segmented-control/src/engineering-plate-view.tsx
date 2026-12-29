@@ -4,8 +4,8 @@ import {FindHole,HoleEditor,HoleQueue} from "./hole-tools";
 import {ignored} from "./ae-issues";
 import {focusText} from "./hole-policy";
 import {useWork} from "./ae-workflow";
-import { Copy, Crosshair, LockKeyhole, Pencil, RotateCcw, ScanLine, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { Copy, Crosshair, LockKeyhole, Maximize2, Minimize2, Pencil, RotateCcw, ScanLine, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Select } from "./arc/select/select";
@@ -201,6 +201,20 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
     ??work?.issues.find(q=>q.point===inspection&&q.finding&&!ignored(q))??work?.issues.find(q=>q.point===inspection&&q.finding);
   const related=current?.finding?.at;
   const [hoverTip,hint]=useState("");
+  const [focused, setFocused] = useState(false);
+  const cursor = useRef<HTMLSpanElement>(null);
+  const studio = useRef<HTMLDivElement>(null);
+  const focusLabel = focused ? "退出专注模式" : "专注模式";
+  useEffect(() => {
+    if (!focused || activeManual || batch || adjust.open || confirming || work?.fixing) return;
+    function exitFocus(event: globalThis.KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || !studio.current?.getClientRects().length
+        || document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+      setFocused(false);
+    }
+    window.addEventListener("keydown", exitFocus);
+    return () => window.removeEventListener("keydown", exitFocus);
+  }, [focused, activeManual, batch, adjust.open, confirming, work?.fixing]);
   const marks=new Map<string,string>();
   for(const q of work?.issues??[]){
     if(!q.point||q.go!=="board"||flow?.layer==="off"||ignored(q)&&flow?.layer!=="all")continue;
@@ -346,9 +360,10 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
   function keyboard(event: KeyboardEvent<SVGSVGElement>) {
     if(adjust.open)return;
     if (event.key === "Escape") {
+      if (activeManual || activeBatch) event.stopPropagation();
       if (activeManual) cancelManual();
       else if (activeBatch) leaveBatch();
-      else inspect(null);
+      else if (!focused) inspect(null);
       return;
     }
     if (activeManual) return;
@@ -457,7 +472,29 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
     </g>;
   }
 
-  return <div className="eng-plate-studio">
+  function readCursor(p: Point | null, radius: number) {
+    const local = p && real(p);
+    // The cursor is already sampled once per frame by HoleCanvas. Keep the mesh out of that render loop.
+    if (cursor.current) cursor.current.textContent = local && local.x >= 0 && local.x <= face.width && local.y >= 0 && local.y <= face.height
+      ? coordinatePair(local, ["U", "V"], "mm") : "";
+    const hit = local && !activeManual && !activeBatch && !adjust.open
+      && holes.find(h => outlineDistance(h, centerOf(h), local) <= radius / 2);
+    hint(hit ? [focusText(hit), paused?.has(hit.id) ? "停用" : work?.issues.find(q => q.point === hit.id)?.title]
+      .filter(Boolean).join(" · ") : "");
+  }
+
+  function keepFocus(event: KeyboardEvent<HTMLDivElement>) {
+    if (!focused || event.key !== "Tab" || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button,input,select,textarea,[tabindex]"))
+      .filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length);
+    const first = items[0], last = items[items.length - 1];
+    if (first && (event.shiftKey ? event.target === first : event.target === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
+  }
+
+  const tools = (
     <div className="eng-plate-tools">
       {!activeBatch&&!adjust.open&&<FindHole/>}
       {shelved&&manual&&<Button size="sm" variant="secondary" onClick={()=>{shelve(false);flow?.exit();}}>继续手动开孔</Button>}
@@ -491,87 +528,104 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
         onClick={() => { inspect(null); setSelectionIssue(""); setBatch(true); }}>
         <ScanLine size={15} aria-hidden="true" />批量操作
       </Button>}
+      <Button type="button" variant="secondary" size="sm" aria-label={focusLabel} aria-pressed={focused}
+        title={focused ? "退出专注模式 · Esc" : "专注模式 · 双击空白处"} onClick={() => setFocused(value => !value)}>
+        {focused ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+      </Button>
     </div>
+  );
+
+  return <div className="eng-plate-studio" ref={studio} data-focus={focused || undefined} onKeyDown={keepFocus}>
     <div className="eng-plate-drawing" data-manual={Boolean(activeManual) || undefined}>
-      <HoleCanvas label="二维板面画布" bounds={bounds} onPoint={pick} onBox={activeBatch ? boxSelect : undefined}
-        overlay={zoom=><PlateMeasurements face={face} reverse={reverse} zoom={zoom} caption={!activeManual?inspected?.id:undefined}
-          point={position ?? (!activeManual && point ? real(point) : null)}
-          showPointLines={!position || (!guides && activeManual?.mode !== "datum")}/>}
-        onMovePoint={adjust.open?adjust.drag:undefined}
-        onEditPoint={editable&&!activeManual&&!activeBatch&&!adjust.open?(p,r)=>{
-          const h=available.find(v=>outlineDistance(v,centerOf(v),real(p))<=r/2);
-          if(h){inspect(h.id);adjust.start(h);}
-        }:undefined}
-        onHover={activeManual||activeBatch||adjust.open?undefined:(p,r)=>{
-          const h=p&&holes.find(v=>outlineDistance(v,centerOf(v),real(p))<=r/2);
-          hint(h?[focusText(h),paused?.has(h.id)?"停用":work?.issues.find(q=>q.point===h.id)?.title].filter(Boolean).join(" · "):"");
-        }}
-        renderHover={activeManual ? renderManualHover : undefined}
-        fitText="适应板面" wheelZoom={activeManual ? "pointer" : true} focusArea={focusArea} onKeyDown={keyboard}>
-        <path className="eng-plate-material" d={material.area} />
-        <path className="eng-plate-edge" d={material.edge} vectorEffect="non-scaling-stroke" />
-        {removed.map(hole => {
-          const contour = surface.openings.find(loop => contourContains(loop, centerOf(hole)));
-          return contour ? <path key={hole.id} className="eng-plate-restored" d={outlinePath(contour, real)}
-            vectorEffect="non-scaling-stroke" />
-            : <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} reverseU={reverse} state="plate-restored" />;
-        })}
-        {holes.map(hole => {
-          const state = matchedCut(hole)?.cutStatus;
-          const focused = selectedIds.includes(hole.id) || inspected?.id === hole.id;
-          if (editingHole?.id === hole.id && candidate) return <HoleOutline key={hole.id} shape={hole}
-            point={real(centerOf(hole))} reverseU={reverse} state="plate-manual-reference" />;
-          const contour = state && state !== "through";
-          return <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} reverseU={reverse} holeId={hole.id}
-            state={paused?.has(hole.id)?"hr-disabled":contour ? (focused ? "plate-contour-selected" : "plate-contour")
-              : focused ? "plate-selected" : linked.has(hole.id) ? "plate-locked"
-              : needsReview.some(item => item.id === hole.id) && editable ? "plate-manual-review"
-              : hole.manualPlacement && !matchedCut(hole) ? "plate-manual-draft" : "plate-hole"} />;
-        })}
-        <g fill="none" pointerEvents="none" aria-label="样冲点 Ø1.5 通孔">
-          {holes.filter(h=>isPunch(h)).map(h=>{
-            const p=real(centerOf(h)), r=Math.max(1.2,Math.min(4,face.width/185));
-            return <path key={h.id} data-punch={h.id} stroke={selectedIds.includes(h.id)||inspection===h.id?"var(--accent)":"#8747ce"}
-              strokeWidth={1.5} vectorEffect="non-scaling-stroke" d={`M${p.x-r} ${-p.y}h${r*2} M${p.x} ${-p.y-r}v${r*2}`}/>;
+      <div className="eng-plate-surface">
+        {tools}
+        <HoleCanvas label="二维板面画布" bounds={bounds} onPoint={pick} onBox={activeBatch ? boxSelect : undefined}
+          overlay={zoom=><PlateMeasurements face={face} reverse={reverse} zoom={zoom} caption={!activeManual?inspected?.id:undefined}
+            point={position ?? (!activeManual && point ? real(point) : null)}
+            showPointLines={!position || (!guides && activeManual?.mode !== "datum")}/>}
+          onMovePoint={adjust.open?adjust.drag:undefined}
+          onEditPoint={!activeManual && !activeBatch && !adjust.open ? (p, r) => {
+            const local = real(p);
+            const near = (h: CabinetHole) => outlineDistance(h, centerOf(h), local) <= r / 2;
+            const target = editable && available.find(near);
+            if (target) { inspect(target.id); adjust.start(target); }
+            else if (!holes.some(near) && !originalOpenings.some(loop => contourContains(loop, local))) setFocused(value => !value);
+          } : undefined}
+          onHover={readCursor}
+          renderHover={activeManual ? renderManualHover : undefined}
+          fitText="适应板面" wheelZoom="pointer" focusArea={focusArea} onKeyDown={keyboard}>
+          <path className="eng-plate-material" d={material.area} />
+          <path className="eng-plate-edge" d={material.edge} vectorEffect="non-scaling-stroke" />
+          {removed.map(hole => {
+            const contour = surface.openings.find(loop => contourContains(loop, centerOf(hole)));
+            return contour ? <path key={hole.id} className="eng-plate-restored" d={outlinePath(contour, real)}
+              vectorEffect="non-scaling-stroke" />
+              : <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} reverseU={reverse} state="plate-restored" />;
           })}
-        </g>
-        <g className="hr-marks" pointerEvents="none">
-          {holes.map(h=>{
-            const tag=h.id===inspection?"selected":marks.get(h.id);
-            if(!tag)return null;
-            const p=real(centerOf(h)),r=Math.max(...dimensionsOf(h))/2;
-            const ring=r+Math.max(1.2,Math.min(3,r*.35));
-            return <g key={h.id} data-mark={tag} data-point={h.id}>
-              <HoleOutline shape={h} point={p} reverseU={reverse} state="hr-highlight"/>
-              <circle cx={p.x} cy={-p.y} r={ring}/>
-              {tag==="selected"&&<path d={`M ${p.x-ring*1.32} ${-p.y}h ${ring*.42} M ${p.x+ring*1.32} ${-p.y}h ${-ring*.42} M ${p.x} ${-p.y-ring*1.32}v ${ring*.42} M ${p.x} ${-p.y+ring*1.32}v ${-ring*.42}`}/>}
-            </g>;
+          {holes.map(hole => {
+            const state = matchedCut(hole)?.cutStatus;
+            const focused = selectedIds.includes(hole.id) || inspected?.id === hole.id;
+            if (editingHole?.id === hole.id && candidate) return <HoleOutline key={hole.id} shape={hole}
+              point={real(centerOf(hole))} reverseU={reverse} state="plate-manual-reference" />;
+            const contour = state && state !== "through";
+            return <HoleOutline key={hole.id} shape={hole} point={real(centerOf(hole))} reverseU={reverse} holeId={hole.id}
+              state={paused?.has(hole.id)?"hr-disabled":contour ? (focused ? "plate-contour-selected" : "plate-contour")
+                : focused ? "plate-selected" : linked.has(hole.id) ? "plate-locked"
+                : needsReview.some(item => item.id === hole.id) && editable ? "plate-manual-review"
+                : hole.manualPlacement && !matchedCut(hole) ? "plate-manual-draft" : "plate-hole"} />;
           })}
-          {related&&point&&<g data-mark="related">
-            <line x1={real(point).x} y1={-point.y} x2={real({x:related[0],y:related[1]}).x} y2={-related[1]}/>
-            <circle cx={real({x:related[0],y:related[1]}).x} cy={-related[1]} r={2.4}/>
+          <g fill="none" pointerEvents="none" aria-label="样冲点 Ø1.5 通孔">
+            {holes.filter(h=>isPunch(h)).map(h=>{
+              const p=real(centerOf(h)), r=Math.max(1.2,Math.min(4,face.width/185));
+              return <path key={h.id} data-punch={h.id} stroke={selectedIds.includes(h.id)||inspection===h.id?"var(--accent)":"#8747ce"}
+                strokeWidth={1.5} vectorEffect="non-scaling-stroke" d={`M${p.x-r} ${-p.y}h${r*2} M${p.x} ${-p.y-r}v${r*2}`}/>;
+            })}
+          </g>
+          <g className="hr-marks" pointerEvents="none">
+            {holes.map(h=>{
+              const tag=h.id===inspection?"selected":marks.get(h.id);
+              if(!tag)return null;
+              const p=real(centerOf(h)),r=Math.max(...dimensionsOf(h))/2;
+              const ring=r+Math.max(1.2,Math.min(3,r*.35));
+              return <g key={h.id} data-mark={tag} data-point={h.id}>
+                <HoleOutline shape={h} point={p} reverseU={reverse} state="hr-highlight"/>
+                <circle cx={p.x} cy={-p.y} r={ring}/>
+                {tag==="selected"&&<path d={`M ${p.x-ring*1.32} ${-p.y}h ${ring*.42} M ${p.x+ring*1.32} ${-p.y}h ${-ring*.42} M ${p.x} ${-p.y-ring*1.32}v ${ring*.42} M ${p.x} ${-p.y+ring*1.32}v ${-ring*.42}`}/>}
+              </g>;
+            })}
+            {related&&point&&<g data-mark="related">
+              <line x1={real(point).x} y1={-point.y} x2={real({x:related[0],y:related[1]}).x} y2={-related[1]}/>
+              <circle cx={real({x:related[0],y:related[1]}).x} cy={-related[1]} r={2.4}/>
+            </g>}
+            {adjust.ghosts.map(h=><HoleOutline key={h.id} shape={h} point={real(centerOf(h))} reverseU={reverse} state="hr-proposed"/>)}
+          </g>
+          {original && <path className="eng-plate-original-selection" d={outlinePath(original, real)} vectorEffect="non-scaling-stroke" />}
+          {guides && <g className="eng-manual-guides" aria-hidden="true">
+            <path data-manual-edge={guides.horizontal.from} d={`M ${selectedSideX} 0 V ${-face.height}`} />
+            <path data-manual-edge={guides.vertical.from} d={`M 0 ${-selectedSideY} H ${face.width}`} />
+            {position && edgeDimensions && <>
+              <path className="eng-manual-measure" d={`M ${selectedSideX} ${-position.y} H ${position.x +
+                (edgeDimensions.horizontal.to === "edge" ? (selectedSideX === 0 ? -1 : 1) * candidateWidth / 2 : 0)}`} />
+              <path className="eng-manual-measure" d={`M ${position.x} ${-selectedSideY} V ${-position.y -
+                (edgeDimensions.vertical.to === "edge" ? (selectedSideY === 0 ? -1 : 1) * candidateHeight / 2 : 0)}`} />
+            </>}
           </g>}
-          {adjust.ghosts.map(h=><HoleOutline key={h.id} shape={h} point={real(centerOf(h))} reverseU={reverse} state="hr-proposed"/>)}
-        </g>
-        {original && <path className="eng-plate-original-selection" d={outlinePath(original, real)} vectorEffect="non-scaling-stroke" />}
-        {guides && <g className="eng-manual-guides" aria-hidden="true">
-          <path data-manual-edge={guides.horizontal.from} d={`M ${selectedSideX} 0 V ${-face.height}`} />
-          <path data-manual-edge={guides.vertical.from} d={`M 0 ${-selectedSideY} H ${face.width}`} />
-          {position && edgeDimensions && <>
-            <path className="eng-manual-measure" d={`M ${selectedSideX} ${-position.y} H ${position.x +
-              (edgeDimensions.horizontal.to === "edge" ? (selectedSideX === 0 ? -1 : 1) * candidateWidth / 2 : 0)}`} />
-            <path className="eng-manual-measure" d={`M ${position.x} ${-selectedSideY} V ${-position.y -
-              (edgeDimensions.vertical.to === "edge" ? (selectedSideY === 0 ? -1 : 1) * candidateHeight / 2 : 0)}`} />
-          </>}
-        </g>}
-        {candidate && position && <HoleOutline shape={candidate} point={position} reverseU={reverse} state="plate-manual-preview" />}
-        {position && activeManual?.mode === "datum" && <g className="eng-manual-datum-marks" aria-hidden="true">
-          <path className="eng-manual-datum-offset" vectorEffect="non-scaling-stroke"
-            d={`M ${datumOrigin.x} ${-datumOrigin.y} H ${position.x} V ${-position.y}`} />
-        </g>}
-      </HoleCanvas>
-      {!activeManual&&!activeBatch&&<HoleQueue/>}
-      {hoverTip&&!activeManual&&!adjust.open&&<span className="hr-hover">{hoverTip}</span>}
+          {candidate && position && <HoleOutline shape={candidate} point={position} reverseU={reverse} state="plate-manual-preview" />}
+          {position && activeManual?.mode === "datum" && <g className="eng-manual-datum-marks" aria-hidden="true">
+            <path className="eng-manual-datum-offset" vectorEffect="non-scaling-stroke"
+              d={`M ${datumOrigin.x} ${-datumOrigin.y} H ${position.x} V ${-position.y}`} />
+          </g>}
+        </HoleCanvas>
+        {!activeManual&&!activeBatch&&<HoleQueue/>}
+        <div className="eng-plate-footer">
+          {selectionIssue && !activeManual && <span role="alert">{selectionIssue}</span>}
+          {activeBatch && <span>拖框选择，单击可补选或取消</span>}
+          {undo && !activeBatch && <span role="status">{undo.name} · 已删 {undo.count} 孔</span>}
+          {hoverTip && !activeManual && !activeBatch && !adjust.open && <span className="hr-hover">{hoverTip}</span>}
+          <span ref={cursor} className="eng-plate-cursor" aria-label="板面坐标" />
+          <span className="eng-plate-axes">{axisText}</span>
+        </div>
+      </div>
       {activeManual && <ManualOpeningPanel board={board} boardName={name} revision={revision} form={activeManual}
         candidate={candidate} original={editingHole} requiresReview={Boolean(editingHole && needsReview.includes(editingHole))}
         pickingDatum={pickingDatum} onDatumPick={() => setPickingDatum(!pickingDatum)}
@@ -615,12 +669,6 @@ export function CabinetPlateView({ project, mesh, face, name, revision, board, h
             onClick={() => remove([inspected.id])}><Trash2 size={14} aria-hidden="true" />删除此孔</Button>}
         </div>}
       </aside>}
-    </div>
-    <div className="eng-plate-footer">
-      <span>{axisText}</span>
-      {activeBatch && <span>拖框选择，单击可补选或取消</span>}
-      {undo && !activeBatch && <span role="status">{undo.name} · 已删 {undo.count} 孔</span>}
-      {selectionIssue && !activeManual && <span role="alert">{selectionIssue}</span>}
     </div>
     <Dialog open={confirming && activeBatch} onOpenChange={setConfirming}>
       <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog"

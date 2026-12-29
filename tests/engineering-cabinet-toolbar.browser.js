@@ -16,9 +16,13 @@ async page => {
   const writes = [];
   tab.on("pageerror", error => errors.push(error.message));
   tab.on("request", request => {
-    if (new URL(request.url()).pathname.startsWith("/api/") && !["GET", "HEAD"].includes(request.method())) {
-      writes.push(request.method() + " " + new URL(request.url()).pathname);
-    }
+    const { pathname } = new URL(request.url());
+    if (!pathname.startsWith("/api/") || ["GET", "HEAD"].includes(request.method())) return;
+    // The workbench polls these two read services via POST, including the release read marker.
+    if (request.method() === "POST" && pathname === "/api/workspace/messages" && request.postDataJSON().op === "sync") return;
+    if (request.method() === "POST" && pathname === "/api/workspace/releases" &&
+      Object.keys(request.postDataJSON()).every(field => ["actor", "seen"].includes(field))) return;
+    writes.push(request.method() + " " + pathname);
   });
   const main = tab.getByRole("main", exact("3D 模型配置"));
   const toolbar = main.locator(".eng-cabinet-header");
@@ -79,9 +83,9 @@ async page => {
       const workspace = node.closest("main").getBoundingClientRect();
       const visible = selector => [...node.querySelectorAll(selector)].find(item => item.clientHeight > 0);
       const scene = visible(".auto-canvas .fit-stage");
-      const canvas = (scene || visible(".price-viewport, .eng-plate-drawing")).getBoundingClientRect();
+      const canvas = (scene || visible(".price-viewport")).getBoundingClientRect();
       const actions = (scene ? scene.querySelector(".fit-view-tools")
-        : visible(".price-viewport-actions, .eng-plate-footer")).getBoundingClientRect();
+        : visible(".price-viewport-actions")).getBoundingClientRect();
       return {
         cardBottom: card.bottom,
         workspaceBottom: workspace.bottom,
@@ -96,14 +100,48 @@ async page => {
       "三维画布充分利用高度，操作按钮完整留在视口内");
   }
 
+  async function checkPlate(height, minimum) {
+    await tab.setViewportSize({ ...desktop, height });
+    await mode("手动开孔").waitFor();
+    await mode("专注模式").waitFor();
+    await mode("适应板面").waitFor();
+    const drawing = model.locator(".eng-plate-drawing .eng-import-canvas:visible");
+    await drawing.waitFor();
+    await drawing.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const layout = await drawing.evaluate(node => {
+      const model = node.closest(".eng-cabinet-model");
+      const card = model.getBoundingClientRect();
+      const board = node.closest(".eng-plate-surface");
+      const canvas = node.getBoundingClientRect();
+      const inside = (rect, bounds) => rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1
+        && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+      const controls = [...board.querySelectorAll("button")].filter(button => button.getClientRects().length);
+      const outside = controls.filter(button => {
+        const box = button.getBoundingClientRect();
+        return !inside(box, canvas) || !inside(box, card);
+      });
+      return {
+        ratio: canvas.height / card.height, controls: controls.length,
+        clipped: outside.map(button => button.getAttribute("aria-label") || button.textContent),
+        inBounds: inside(canvas, board.getBoundingClientRect()) && inside(canvas, card)
+          && inside(card, { top: 0, left: 0, right: innerWidth, bottom: innerHeight })
+          && Math.abs(card.bottom - model.closest("main").getBoundingClientRect().bottom) < 1,
+      };
+    });
+    assert(layout.inBounds && layout.ratio >= minimum && layout.controls >= 6 && !layout.clipped.length,
+      "板面开孔 " + desktop.width + "×" + height + " 画布与工具完整，画布占比至少 " + minimum * 100 + "% " + JSON.stringify(layout));
+    await capture("engineering-plate-" + height + ".jpg");
+    return desktop.width + "×" + height + " 实际画布占比 " + (layout.ratio * 100).toFixed(2) + "%，" + layout.controls + " 个操作按钮完整可见";
+  }
+
   try {
     const configuration = await tab.request.get(start.origin + "/api/engineering/" + taskId + "/cabinet");
     assert(configuration.ok(), "AE-202 工程可读取");
     const { task, previews, drawingVersions, activeRevision } = await configuration.json();
     const b1 = drawingVersions.find(version => version.label === "B1" && version.historical);
-    assert(task.drawingRevision === "B2" && task.quoteCode === "S00048" && task.lineNumber === 1 &&
+    assert(task.drawingRevision === "B2" && /^S\d+$/.test(task.quoteCode) && task.id === taskId && task.lineNumber === 1 &&
       activeRevision && previews.some(item => item.revision === 3) && b1,
-      "预览库包含 S00048 明细 01 B2/V03 及 B1 历史");
+      "预览库包含当前工程明细 01 B2/V03 及 B1 历史");
 
     const route = new URL(start.pathname, start.origin);
     route.searchParams.set("view", "models");
@@ -135,7 +173,7 @@ async page => {
     await control(label.project).press("Enter");
     const projects = tab.getByRole("grid", exact("可切换的工程"));
     const current = projects.getByRole("row", { selected: true });
-    await current.getByRole("button", { name: /^AE-202 双门控制柜.*S00048.*明细 01/ }).waitFor();
+    await current.getByRole("button", { name: new RegExp("^AE-202 双门控制柜.*" + task.quoteCode + ".*明细 01") }).waitFor();
     await tab.keyboard.press("Escape");
     await projects.waitFor({ state: "hidden" });
     assert(tab.url() === initialUrl, "工程下拉保留当前原单");
@@ -159,7 +197,23 @@ async page => {
     await checkCanvasHeight();
     await mode("板面开孔").click();
     await main.locator(".eng-holes").waitFor();
-    await checkCanvasHeight();
+    const compactPlate = await checkPlate(680, .80);
+    const desktopPlate = await checkPlate(881, .85);
+    const plate = model.locator(".eng-plate-surface .eng-import-canvas > svg");
+    const fitted = await plate.getAttribute("viewBox");
+    await mode("二维板面画布放大").click();
+    const zoomed = await plate.getAttribute("viewBox");
+    assert(fitted !== zoomed, "板面可以放大");
+    await plate.dblclick();
+    await mode("退出专注模式").waitFor();
+    const focused = await plate.boundingBox();
+    assert(focused.width > desktop.width * .95 && focused.height > desktop.height * .95 &&
+      await plate.getAttribute("viewBox") === zoomed, "双击空白处展开画布，保留当前缩放");
+    await tab.keyboard.press("Escape");
+    await mode("专注模式").waitFor();
+    assert(await plate.getAttribute("viewBox") === zoomed, "退出专注后保留视图");
+    await mode("适应板面").click();
+    assert(await plate.getAttribute("viewBox") === fitted, "一键复位回到原板面");
     await mode("工程出图").click();
     await mode("取量").click();
     await model.getByRole("table", exact("板料展开明细")).waitFor();
@@ -233,15 +287,16 @@ async page => {
     await mode("复位视角").click();
     await tab.setViewportSize(desktop);
     await tab.getByRole("button", exact("展开侧栏")).click();
-    await tab.getByRole("button", exact("工作台")).click();
-    await tab.getByRole("link", exact("技术待办")).click();
+    await tab.getByRole("link", exact("工作台")).click();
     const tasks = tab.getByRole("main", exact("技术工作台"));
-    await tasks.getByRole("heading", exact("技术待办")).waitFor();
+    await tasks.getByRole("heading", exact("我的待办")).waitFor();
+    await tasks.getByText("AE-202 双门控制柜 · B2", { exact: true }).first().waitFor();
     assert(await tasks.evaluate(node => parseFloat(getComputedStyle(node).paddingBlockStart) > 0), "技术待办保留原页边距");
     assert(!writes.length && !errors.length, [...writes, ...errors].join("；"));
     return [
       "B2/V03 紧凑工具栏保留读屏名称及工程选择",
       "桌面画布铺底，窗口缩短时参数独立滚动",
+      compactPlate, desktopPlate,
       "板面开孔、出图内取量和整柜视图切换",
       "B2/V02 与 V03 原位切换",
       "B1/V01 只读归档网格与旋转",

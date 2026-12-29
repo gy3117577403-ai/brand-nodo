@@ -64,6 +64,8 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, r
   const [box, setBox] = useState<Bounds | null>(null);
   const [hover, setHover] = useState<CanvasHover | null>(null);
   const drag = useRef<Drag | null>(null);
+  const tap = useRef<CanvasHover | null>(null);
+  const firstClick = useRef<CanvasHover | null>(null);
   const hoverFrame = useRef<HoverFrame | null>(null);
   const canvas = useRef<SVGSVGElement>(null);
   const centerX = (bounds.left + bounds.right) / 2;
@@ -150,6 +152,7 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, r
 
   function pointerDown(event: PointerEvent<SVGSVGElement>) {
     if (drag.current || (event.button !== 0 && event.button !== 1)) return;
+    tap.current = null;
     if (event.button === 1) event.preventDefault();
     const matrix = event.currentTarget.getScreenCTM();
     if (!matrix) return;
@@ -199,7 +202,23 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, r
     }
     if (active.pan && (!pickWhilePanning || event.button !== 0)) return;
     clearHover();
-    onPoint?.(active.from, pickRadius(active.inverse));
+    const radius = pickRadius(active.inverse);
+    if (onEditPoint && event.button === 0) tap.current = { point: active.from, radius };
+    else onPoint?.(active.from, radius);
+  }
+
+  function plateClick(detail: number) {
+    const hit = tap.current;
+    tap.current = null;
+    // Opening the inspector resizes the SVG. A double click must use the first click's plate coordinates.
+    if (hit && detail === 2 && firstClick.current) {
+      const { point, radius } = firstClick.current;
+      firstClick.current = null;
+      onEditPoint?.(point, radius);
+      return;
+    }
+    firstClick.current = hit;
+    if (hit) onPoint?.(hit.point, hit.radius);
   }
 
   function cancelDrag(event: PointerEvent<SVGSVGElement>) {
@@ -214,7 +233,7 @@ export function HoleCanvas({ label, bounds, children, onPoint, onBox, onHover, r
       tabIndex={onKeyDown ? 0 : undefined} aria-label={onKeyDown ? label : undefined} onKeyDown={onKeyDown} data-pan={hand || undefined}
       data-pick={pending || Boolean(onPoint) || undefined} onPointerDown={pointerDown}
       onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
-      onDoubleClick={e=>{const inv=e.currentTarget.getScreenCTM()?.inverse();if(inv&&onEditPoint)onEditPoint(project(e,inv),pickRadius(inv));}}
+      onClick={onEditPoint ? event => plateClick(event.detail) : undefined}
       onPointerLeave={clearHover}>
       {children}
       {overlay?.(zoom)}

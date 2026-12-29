@@ -1510,7 +1510,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     recordLine.hidden = !recordLine.textContent;
     const ref = quote && ledgerQuoteId(quote);
     discuss.hidden = path.kind !== "销售报价" || preview || !ref || ref !== new URLSearchParams(location.search).get("rid") ||
-      !JSON.parse(document.getElementById("nodo-account")?.textContent || "{}").messages ||
+      !workspaceAccount?.messages ||
       !currentQuotes().some(q => q.id === code && !q.isExample && ledgerQuoteId(q) === ref);
     if (!discuss.hidden) {
       discuss.dataset.chatKind = "quote";

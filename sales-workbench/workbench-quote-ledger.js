@@ -77,7 +77,7 @@ function mountQuoteDetails(options) {
   const confirm = operationNode("confirm");
   const openOriginal = drawerNode("open");
   const discuss = document.createElement("button");
-  if (JSON.parse(document.getElementById("nodo-account")?.textContent || "{}").messages) {
+  if (workspaceAccount?.messages) {
     discuss.type = "button";
     discuss.className = "button";
     discuss.textContent = "发起讨论";
