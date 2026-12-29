@@ -287,11 +287,33 @@ async function run() {
             Math.abs(box.top + box.height / 2 - (rect.top + rect.height / 2)) < 1;
         });
       }), "Quote heading should keep one row, including long customer names");
+      const rail = tab.locator("#sales-output-progress");
+      assert.deepEqual(await rail.locator("li").allTextContents(),
+        ["产品选型", "价格调整", "报价预览", "内部审核", "报价跟进", "销售合同", "销售订单"]);
+      assert.equal(await rail.locator('[aria-current="step"]').innerText(), "产品选型");
+      assert(await rail.evaluate(el => {
+        const items = [...el.children].map(item => item.getBoundingClientRect());
+        const words = [...el.querySelectorAll(".quote-word")].map(word => word.getBoundingClientRect());
+        const lens = el.parentElement.querySelector(".quote-crystal").getBoundingClientRect();
+        return items.length === words.length && items.every((item, i) =>
+          item.top === items[0].top && words[i].left >= item.left - 1 && words[i].right <= item.right + 1)
+          && Math.abs(lens.left + lens.width / 2 - items[0].left - items[0].width / 2) < 1;
+      }), "All seven labels and the selected glass should fit on one line");
       const url = new URL(tab.url());
       assert.equal(url.searchParams.get("quote"), code);
       assert.equal(url.searchParams.get("rid"), rid);
     }
     await checkQuote(page);
+    const stages = page.locator("#sales-output-progress button");
+    const hint = page.locator("#quote-step-tip");
+    await stages.first().press("End");
+    assert(await stages.last().evaluate(el => el === document.activeElement));
+    await stages.last().press("Enter");
+    await hint.waitFor();
+    assert.match(await hint.innerText(), /添加产品/);
+    await page.keyboard.press("Escape");
+    await hint.waitFor({ state: "hidden" });
+    assert.equal(await page.locator('#sales-output-progress [aria-current="step"]').innerText(), "产品选型");
     const nameButton = page.locator("#sales-record-customer button");
     const card = page.locator("#quote-header-card");
     await nameButton.press("Enter");

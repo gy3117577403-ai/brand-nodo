@@ -220,7 +220,7 @@ async function run() {
     const details = page.getByRole("tablist", { name: "底部明细页签" });
     assert.equal(await details.count(), 0);
     assert.equal(await page.getByRole("tab", { name: "调价" }).count(), 0);
-    const adjust = page.locator("#sales-output-progress button:not(.sales-step-help)").filter({ hasText: /^调价$/ });
+    const adjust = page.locator("#sales-output-progress button:not(.sales-step-help)").filter({ hasText: /^价格调整$/ });
     assert.equal(await adjust.count(), 0);
     const [a, b, c] = await importPdfs(3);
     await selected(a.key, a.name);

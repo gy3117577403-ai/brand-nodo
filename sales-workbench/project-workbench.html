@@ -1517,11 +1517,13 @@
       </div>
       <section class="sales-output-bar" id="sales-output-bar" aria-label="销售报价环节行" hidden>
         <div class="quote-status-strip">
+          <span class="quote-crystal" aria-hidden="true" hidden><span></span></span>
           <ol id="sales-output-progress" aria-label="环节行"></ol>
           <div class="quote-status-meta">
             <span id="quote-current-product" hidden></span>
-            <span id="quote-owner">负责人<strong></strong></span>
+            <span id="quote-owner"><span>负责人</span><strong></strong></span>
           </div>
+          <div id="quote-step-tip" role="tooltip" hidden><b></b><span></span></div>
         </div>
       </section>
       <dialog id="sales-output-delete-dialog" aria-labelledby="sales-output-delete-title" aria-describedby="sales-output-delete-description">

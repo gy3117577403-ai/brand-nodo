@@ -93,8 +93,13 @@ function salesStepHelp(label, message) {
   return button;
 }
 
-function blockedSalesStep(step, reached, hasProducts) {
+function blockedSalesStep(step, reached, hasProducts, journey = false) {
   if (step <= reached) return "";
+  if (journey) return [
+    hasProducts ? "请先完成产品选型，点击「保存并计算」。" : "先添加产品，选型后点「保存并计算」。",
+    "完成价格调整，保存并计算后即可预览报价。", "核对报价单并提交后即可进入内部审核。",
+    "内部审核通过后即可跟进报价。", "客户确认后，在报价跟进中生成合同。", "在销售合同中生成订单后即可查看。"
+  ][reached] || "";
   if (!reached) return hasProducts ? "请在选型配置中完成至少一个产品的「保存并计算」，再进入调价。"
     : "请先添加产品，完成选型配置并点击「保存并计算」。";
   return ["", "请在调价页保存并计算，再点击「生成报价单」。", "请在报价单页确认并提交审核。",
@@ -105,6 +110,210 @@ function reachedQuoteStep(stage, controls, canOpenRevision = false) {
   if (stage >= 3) return stage;
   if (controls?.draftOutput?.currentSheet || controls?.revisionSheet || canOpenRevision) return 2;
   return controls?.canCheck ? Math.max(stage, 1) : stage;
+}
+
+// The seven-step quote uses presentation labels only. Home, direct orders and
+// contract history continue to use their own stage names and permission checks.
+const quoteJourneyLabels = ["产品选型", "价格调整", "报价预览", "内部审核", "报价跟进", "销售合同", "销售订单"];
+
+function mountQuoteJourney(rail, reduce) {
+  const nav = rail.parentElement;
+  const byline = nav.querySelector(".quote-status-meta");
+  const lens = nav.querySelector(".quote-crystal");
+  const tip = nav.querySelector("#quote-step-tip");
+  let selected = -1, documentId, glide, gleam, anchor, delay, fade;
+  let x, y, tx, ty, last = 0, frame = 0;
+
+  function hideTip() {
+    clearTimeout(delay);
+    clearTimeout(fade);
+    delay = fade = null;
+    anchor?.removeAttribute("aria-describedby");
+    anchor = null;
+    tip.hidden = true;
+  }
+
+  function showTip(button, duration) {
+    hideTip();
+    if (!rail.offsetWidth || !rail.contains(button)) return;
+    anchor = button;
+    button.setAttribute("aria-describedby", tip.id);
+    tip.firstElementChild.textContent = button.dataset.heading;
+    tip.lastElementChild.textContent = button.dataset.hint;
+    tip.hidden = false;
+    const box = nav.getBoundingClientRect(), item = button.getBoundingClientRect();
+    const left = item.x - box.x + (item.width - tip.offsetWidth) / 2;
+    tip.style.left = Math.round(Math.max(0, Math.min(left, box.width - tip.offsetWidth))) + "px";
+    if (duration) fade = setTimeout(hideTip, duration);
+  }
+
+  function waitForTip(button, ms) {
+    hideTip();
+    delay = setTimeout(() => showTip(button), ms);
+  }
+
+  function land() {
+    glide?.cancel();
+    gleam?.cancel();
+    glide = gleam = null;
+  }
+
+  // Sample the in-flight position before cancelling, including reversals.
+  function align(animate) {
+    if (selected < 0 || !rail.offsetWidth) return;
+    const item = rail.children[selected].getBoundingClientRect();
+    const pad = Math.max(1, Math.min(19, (item.width - 86) / 2, item.width * .136));
+    const left = nav.getBoundingClientRect().left, box = lens.getBoundingClientRect();
+    const offset = item.left - left + pad, width = item.width - 2 * pad;
+    const from = box.left - left + (box.width - width) / 2, delta = offset - from;
+    if (!animate && lens.style.width === width + "px" && lens.dataset.offset === String(offset)) return;
+    land();
+    lens.dataset.offset = String(offset);
+    rail.style.setProperty("--cell", item.width + "px");
+    lens.style.width = width + "px";
+    const position = (at, sx = 1, sy = 1) => "translate3d(" + at + "px,0,0) scale(" + sx + "," + sy + ")";
+    lens.style.transform = position(offset);
+    if (!animate || reduce.matches || !box.width || Math.abs(delta) < .4) return;
+    const dir = Math.sign(delta), steps = Math.abs(delta) / item.width;
+    const bump = dir * Math.min(3, width * .03, .85 + steps * .7);
+    const elasticity = Math.min(.095, .048 + .012 * steps);
+    const duration = Math.round(350 * Math.min(1.18, .91 + .045 * steps));
+    glide = lens.animate([
+      { offset: 0, transform: position(from, Math.min(1.07, box.width / width), .985), easing: "cubic-bezier(.3,.05,.55,.95)" },
+      { offset: .14, transform: position(from + delta * .048, .985, .959), easing: "cubic-bezier(.28,.19,.72,.64)" },
+      { offset: .38, transform: position(from + delta * .57, 1 + elasticity, .965), easing: "cubic-bezier(.18,.58,.47,1)" },
+      { offset: .706, transform: position(offset + bump, 1.006, 1.018), easing: "cubic-bezier(.31,0,.32,1)" },
+      { offset: 1, transform: position(offset) }
+    ], { duration });
+    gleam = lens.firstElementChild.animate([
+      { transform: "translateX(" + -dir * 83 + "%)", opacity: 0 },
+      { offset: .36, opacity: .82 }, { offset: .72, opacity: .58 },
+      { transform: "translateX(" + dir * 80 + "%)", opacity: 0 }
+    ], { duration: Math.round(duration * 1.025), easing: "cubic-bezier(.29,.05,.33,1)" });
+  }
+
+  function dim() {
+    cancelAnimationFrame(frame);
+    frame = last = 0;
+    nav.classList.remove("tracking");
+  }
+
+  function glint(time) {
+    frame = 0;
+    if (reduce.matches || selected < 0 || !rail.offsetWidth) return dim();
+    const strength = last ? 1 - Math.exp(-Math.min(52, time - last) / 29) : 1;
+    x += (tx - x) * strength;
+    y += (ty - y) * strength;
+    last = time;
+    const bounds = rail.getBoundingClientRect(), glass = lens.getBoundingClientRect();
+    const local = (x + bounds.left - glass.left) / glass.width;
+    rail.style.setProperty("--sx", x.toFixed(2) + "px");
+    rail.style.setProperty("--sy", y.toFixed(2) + "px");
+    lens.style.setProperty("--lens-x", Math.round(Math.max(.05, Math.min(.95, local)) * 100) + "%");
+    lens.style.setProperty("--lens-y", Math.round(y / bounds.height * 90) + "%");
+    lens.style.setProperty("--near", Math.max(0, 1 - Math.abs(local - .5) * .84).toFixed(3));
+    if (Math.abs(tx - x) + Math.abs(ty - y) > .25 || glide?.playState === "running") frame = requestAnimationFrame(glint);
+  }
+
+  function track(event) {
+    if (selected < 0 || reduce.matches || event.pointerType === "touch") return;
+    const bounds = rail.getBoundingClientRect();
+    tx = event.clientX - bounds.left;
+    ty = event.clientY - bounds.top;
+    if (!last) {
+      x = tx;
+      y = ty;
+      nav.classList.add("tracking");
+    }
+    if (!frame) frame = requestAnimationFrame(glint);
+  }
+
+  rail.addEventListener("pointermove", track);
+  rail.addEventListener("pointerenter", track);
+  rail.addEventListener("pointerleave", dim);
+  rail.addEventListener("pointercancel", dim);
+  rail.addEventListener("keydown", event => {
+    if (selected < 0) return;
+    const buttons = [...rail.querySelectorAll("button")], i = buttons.indexOf(event.target);
+    const next = { ArrowRight: (i + 1) % buttons.length, ArrowLeft: (i + buttons.length - 1) % buttons.length,
+      Home: 0, End: buttons.length - 1 }[event.key];
+    if (i < 0 || !Number.isInteger(next)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    buttons[next].focus({ preventScroll: true });
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && (anchor || delay)) {
+      hideTip();
+      event.stopPropagation();
+    }
+  }, true);
+  document.addEventListener("pointerdown", event => {
+    if (!nav.contains(event.target)) hideTip();
+  });
+  reduce.addEventListener("change", () => {
+    if (reduce.matches) { land(); dim(); }
+  });
+  new ResizeObserver(() => {
+    if (selected < 0) return;
+    hideTip();
+    if (!rail.offsetWidth) { land(); dim(); }
+    else align(false);
+  }).observe(rail);
+
+  return function paint(quote, items, index, reached, hints, returned) {
+    const previousFocus = documentId === quote.id ? [...rail.children].findIndex(li => li.contains(document.activeElement)) : -1;
+    const active = Boolean(hints);
+    const move = active && documentId === quote.id && selected >= 0 && selected !== index;
+    hideTip();
+    nav.classList.toggle("quote-journey", active);
+    nav.classList.toggle("quote-status-strip", !active);
+    byline.className = active ? "quote-byline" : "quote-status-meta";
+    lens.hidden = !active;
+    selected = active ? index : -1;
+    documentId = quote.id;
+    if (active) {
+      items.forEach((li, i) => {
+        const label = quoteJourneyLabels[i], isReturn = returned && i === 3;
+        const phase = i < reached ? "done" : i === reached ? "reached" : isReturn ? "returned" : "waiting";
+        li.dataset.phase = phase;
+        const action = li.querySelector("button");
+        const button = action || document.createElement("button");
+        button.type = "button";
+        if (!action) {
+          button.className = "sales-step-help";
+          button.setAttribute("aria-label", label + (phase === "waiting" ? "，查看进入条件" : "，查看环节说明"));
+        }
+        const word = document.createElement("span"), bead = document.createElement("span");
+        word.className = "quote-word";
+        bead.className = "quote-bead";
+        bead.setAttribute("aria-hidden", "true");
+        word.append(bead, label);
+        button.replaceChildren(word);
+        if (!action) li.replaceChildren(button);
+        const state = { done: "已完成", reached: "当前环节", waiting: "待解锁", returned: "审核退回" }[phase];
+        button.dataset.heading = label + " · " + state;
+        button.dataset.hint = hints[i];
+        button.addEventListener("pointerenter", e => { if (e.pointerType !== "touch") waitForTip(button, 720); });
+        button.addEventListener("pointerleave", hideTip);
+        button.addEventListener("pointercancel", hideTip);
+        button.addEventListener("focus", () => { if (button.matches(":focus-visible")) waitForTip(button, 180); });
+        button.addEventListener("blur", hideTip);
+        button.addEventListener("click", () => {
+          if (action || (i === index && anchor === button)) hideTip();
+          else showTip(button, isReturn ? 3800 : 3000);
+        }, true);
+      });
+    } else { land(); dim(); }
+    rail.replaceChildren(...items);
+    if (active) {
+      align(move);
+      if (move && nav.classList.contains("tracking")) {
+        if (!frame) frame = requestAnimationFrame(glint);
+      }
+      if (previousFocus >= 0) items[previousFocus]?.querySelector("button")?.focus({ preventScroll: true });
+    }
+  };
 }
 
 function legacyAEQuote(quote) {
@@ -1547,6 +1756,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   });
 
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const paintJourney = mountQuoteJourney(outputProgress, reduceMotion);
   header.addEventListener("pointermove", event => {
     if (reduceMotion.matches || !header.classList.contains("quote-compact")) return;
     const button = event.target.closest("button");
@@ -1762,8 +1972,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const checkingData = selectionControls?.checkingData ??
       Boolean(recordContent.querySelector(".sales-workspace.is-data-check"));
     const preview = !outputDocument.hidden && outputSheet?.status !== "review-history";
-    const { steps: labels, current } = getSalesQuoteFlow(quote.stage, quote,
+    const { steps, current } = getSalesQuoteFlow(quote.stage, quote,
       preview ? 2 : checkingData ? 1 : 0, Boolean(linkedSalesOrder(quote)));
+    const journey = !quote.selection?.directFlow && quote.intake?.kind !== "inquiry";
+    const labels = journey ? quoteJourneyLabels : steps;
     const stage = selectionControls?.pendingRevision ? 3 : current;
     const inspecting = selectionControls?.inspectStep;
     const index = preview ? (version ? 2 : stage) : inspecting ?? stage;
@@ -1793,10 +2005,25 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     // Viewing an earlier step does not undo progress on the document.
     const reached = reachedQuoteStep(stage, selectionControls, canOpenRevision);
     const hasProducts = Boolean((quote.selection?.lines ?? quote.intake?.lines)?.length);
-    const stamp = JSON.stringify([labels, index, reached, enabled, Boolean(legacy), quote.id, hasProducts]);
+    const owner = quote.owner || quote.selection?.owner || quote.intake?.owner || (ownsQuote(quote) ? salesperson : "");
+    const person = recordPage.querySelector("#quote-owner");
+    person.hidden = !owner;
+    person.querySelector("strong").textContent = owner;
+    person.title = owner ? "负责人 " + owner : "";
+    const returned = quote.stage === "revision" && reached < 3;
+    const stamp = JSON.stringify([labels, index, reached, enabled, Boolean(legacy), quote.id, hasProducts, returned,
+      version?.contractId, version?.salesOrderId, quote.version]);
     if (outputProgress.dataset.state !== stamp) {
       outputProgress.dataset.state = stamp;
-      outputProgress.replaceChildren(...labels.map((text, i) => {
+      const hints = journey && [
+        hasProducts ? "核对各产品的图纸、规格和附件。" : "添加产品或上传图纸，开始选型。",
+        "核对各产品价格和项目总运费。", "核对报价内容，确认后提交审核。",
+        returned ? "本版已退回，请根据审核意见修改后重新提交。" : reached > 3 ? "本版报价已通过审核。" : "等待销售主管审核。",
+        "跟进客户反馈，确认后生成合同。",
+        version?.contractId ? "合同编号 · " + salesContractCode(version.contractId) : "核对合同和签章信息。",
+        version?.salesOrderId ? "订单编号 · " + version.salesOrderId : "查看销售订单和办理进度。"
+      ];
+      const items = labels.map((text, i) => {
         const item = document.createElement("li");
         if (i === index) item.setAttribute("aria-current", "step");
         else if (i <= reached) item.className = "complete";
@@ -1828,16 +2055,14 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         } else if (i > reached && i !== index) {
           const tip = quote.selection?.directFlow && i > 1
             ? (i === 3 ? "请先完成合同办理。" : "请在调价页保存并计算后生成单据。")
-            : blockedSalesStep(i, reached, hasProducts);
-          item.append(salesStepHelp(text, tip));
+            : blockedSalesStep(i, reached, hasProducts, journey);
+          if (!journey) item.append(salesStepHelp(text, tip));
+          else if (!returned || i !== 3) hints[i] = tip;
         } else item.textContent = text;
         return item;
-      }));
+      });
+      paintJourney(quote, items, index, reached, hints, returned);
     }
-    const owner = quote.owner || quote.selection?.owner || quote.intake?.owner || (ownsQuote(quote) ? salesperson : "");
-    const person = recordPage.querySelector("#quote-owner");
-    person.hidden = !owner;
-    person.querySelector("strong").textContent = owner;
   }
 
   function editQuoteCustomer(quote) {

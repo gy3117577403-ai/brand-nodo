@@ -123,7 +123,7 @@
 #quote-header-tools:not([popover]) { display: contents; }
 
 /* The contract, order and inquiry paths retain their original breadcrumbs. */
-#sales-record .quote-compact, #quote-header-card {
+#sales-record .quote-compact, #quote-header-card, .quote-journey {
   --quote-serif: "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
   --quote-ink: color-mix(in srgb, var(--text) 80%, var(--rock-green));
   --quote-tool: color-mix(in srgb, var(--secondary) 66%, var(--rock-green));
@@ -409,6 +409,313 @@
 }
 #sales-record :is(.quote-info, .quote-step-actions, .quote-step-actions > *)[hidden] { display: none; }
 #sales-output-bar, #order-stage-row { container-type: inline-size; }
+/* Only the seven quote stages use this rail. The shorter direct-order,
+   contract and inquiry paths keep the original step controls. */
+#sales-output-bar { container-name: quote-flow; }
+.quote-journey {
+  --hit: 38px;
+  --milk: color-mix(in srgb, #fff9ee 22%, #fcfcfd);
+  --haze: color-mix(in srgb, #f4ebdd 22%, #f3f4f7);
+  --veil: color-mix(in srgb, #d8cdc0 22%, #dcdfe7);
+  position: relative;
+  z-index: 2;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  height: var(--hit);
+  padding-inline: 4px 2px;
+  border-radius: calc(var(--hit) / 2);
+  background:
+    linear-gradient(107deg, #ffffff95, transparent 26%, #ffffff73 49%, transparent 71%, #ffffff82),
+    linear-gradient(180deg, #fff, var(--milk) 30%, var(--haze) 86%, var(--milk));
+  box-shadow: inset 0 0 0 .8px var(--veil), inset 0 1.75px 1px #fff,
+    inset 0 -1.8px 1px #ffffffd9, 0 1.5px 3px -1.5px #22243310;
+  color: #54565e;
+  font: 550 13px/1.35 var(--quote-serif);
+  letter-spacing: .035em;
+  white-space: nowrap;
+}
+.quote-journey > ol {
+  --cell: 100px;
+  --join: clamp(5px, var(--cell) - 84px, 38px);
+  --pad: clamp(0px, (var(--cell) - 68px) / 2, 9px);
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.quote-journey > ol::before, .quote-journey > ol::after,
+.quote-journey li + li::before, .quote-journey button::after,
+.quote-crystal::before, .quote-crystal::after, .quote-crystal > span {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.quote-journey > ol::before, .quote-journey > ol::after {
+  z-index: -2;
+  inset: 1px 0;
+  border-radius: 20px;
+  opacity: 0;
+  transition: opacity .29s ease;
+  background:
+    radial-gradient(ellipse 16% 112% at var(--sx, 50%) var(--sy, 45%), #fff 3%, #ffffffdb 41%, #fff0 98%),
+    radial-gradient(ellipse 15% 13px at var(--sx, 50%) 105%, #c2bccc4a, transparent 99%);
+}
+.quote-journey > ol::after {
+  inset: 0 0 .45px;
+  background:
+    radial-gradient(ellipse 12% 2.1px at var(--sx, 50%) 1px, #fff 13%, #fff8 66%, transparent 98%),
+    radial-gradient(ellipse 11% 1.7px at var(--sx, 50%) 100%, #fff, #ffffffa3 52%, transparent 99%);
+}
+.quote-journey.tracking > ol::before, .quote-journey.tracking > ol::after { opacity: .82; transition-duration: .15s; }
+.quote-journey li { position: relative; min-width: 0; }
+.quote-journey li + li::before {
+  z-index: -2;
+  width: var(--join);
+  height: 1px;
+  left: 0;
+  top: 50%;
+  background: linear-gradient(90deg, transparent, #a5a4ac 32%, #a5a4ac 68%, transparent);
+  transform: translate(-50%, -.15px) scaleY(.76);
+  opacity: .55;
+}
+.quote-journey li[data-phase="done"] + li::before {
+  background: linear-gradient(90deg, transparent, #9185a6 33%, #9185a6 67%, transparent);
+  opacity: .65;
+}
+.quote-journey button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--hit);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-shadow: 0 .7px .4px #fff;
+  cursor: pointer;
+  transition: color .19s ease;
+}
+.quote-journey button.sales-step-help { cursor: help; }
+.quote-journey li[data-phase="done"], .quote-journey li[data-phase="reached"] { color: #46454e; }
+.quote-journey li[data-phase="reached"] { font-weight: 645; }
+.quote-journey li[aria-current] { color: #383445; font-weight: 710; }
+.quote-journey button:focus-visible { outline: 2px solid #71658d; outline-offset: -3px; }
+.quote-journey li:not([aria-current]) button::after {
+  inset: 4.5px var(--pad);
+  z-index: -1;
+  border-radius: 100px;
+  opacity: 0;
+  transform: scale(.976, .92);
+  background: linear-gradient(177deg, #fff, #ffffff66 77%, #fff9);
+  box-shadow: 0 0 0 .6px #9693a220, inset 0 1px 1px #fff, inset 0 -1px .85px #ffffffc9, 0 1px 3px -1px #3c355c15;
+  transition: opacity .2s ease-out, transform .275s cubic-bezier(.19,.84,.32,1.2);
+}
+.quote-journey li:not([aria-current]) button:is(:hover, :focus-visible) { color: #37353e; }
+.quote-journey li:not([aria-current]) button:is(:hover, :focus-visible)::after { opacity: .72; transform: none; }
+.quote-journey li:not([aria-current]) button:active::after { opacity: .96; transform: scale(.963, .91); transition-duration: 70ms; }
+.quote-word {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  line-height: 1.45;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: transform .28s cubic-bezier(.22,.88,.29,1.24);
+}
+.quote-journey button:active .quote-word { transform: scale(.975) translateY(.25px); transition-duration: 70ms; }
+.quote-bead { display: inline-grid; place-items: center; width: 9px; height: 12px; margin-right: 6px; color: #71658d; }
+.quote-journey [data-phase="waiting"] .quote-bead { display: none; }
+.quote-journey [data-phase="returned"] .quote-bead { color: #bb5253; }
+.quote-bead::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.quote-journey [data-phase="done"] .quote-bead::before {
+  width: 9px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 0 1.4px 1.4px;
+  border-radius: 0;
+  background: none;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.quote-crystal {
+  --near: 0;
+  --lens-x: 48%;
+  --lens-y: 30%;
+  position: absolute;
+  z-index: -1;
+  inset: 3.5px auto 3.5px 0;
+  overflow: hidden;
+  border-radius: 100px;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 96% 95% at 52% -26%, #fff, #ffffffa8 59%, transparent 94%),
+    radial-gradient(ellipse 68% 57% at 51% 119%, #fff 5%, transparent),
+    linear-gradient(180deg, #fffefaeb 1%, #ffffffbe 47%, #ececf492 97%);
+  backdrop-filter: blur(8px) saturate(1.04);
+  box-shadow: inset 0 0 0 .85px #fffffffa, inset 0 1.6px 1.4px #fff, inset 0 -1.5px 1.4px #8d849e13,
+    0 0 0 .7px #625b7428, 0 1px 2px -.2px #3a374c17, 0 2.5px 5px -2px #372e4c16;
+  transition: scale .24s cubic-bezier(.23,1.1,.37,1.22);
+}
+.quote-journey:has([aria-current] button:active) .quote-crystal { scale: .974 .92; transition-duration: 85ms; }
+.quote-crystal::before {
+  inset: 0;
+  border-radius: inherit;
+  transition: opacity .29s ease;
+  opacity: .18;
+  background:
+    radial-gradient(ellipse 52% 124% at var(--lens-x) var(--lens-y), white, #ffffff90 43%, transparent 96%),
+    radial-gradient(ellipse 43% 12% at calc(100% - var(--lens-x)) 96%, #fff 18%, transparent 91%),
+    linear-gradient(117deg, #fff6 8%, transparent 37%, #c1bed72a 78%, #fff8);
+}
+.quote-journey.tracking .quote-crystal::before { opacity: calc(.18 + var(--near) * .82); transition-duration: 90ms; }
+.quote-crystal::after {
+  inset: .6px;
+  border-radius: inherit;
+  opacity: .87;
+  background: linear-gradient(164deg, #fff, #ffffff8f 40%, #fff1 56%, #fff9 88%, white);
+  padding: 1.1px;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.quote-crystal span {
+  opacity: 0;
+  inset: -2px -4px;
+  background: linear-gradient(108deg, transparent 10%, #ffffffe6 38%, #fff 45%, #fffc 50%, #ffffff20 63%, transparent 86%);
+}
+.quote-byline, .quote-byline #quote-owner:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.quote-byline {
+  position: relative;
+  margin-left: 6px;
+  padding: 0 15px 0 18px;
+  font: 500 12px/1.4 var(--quote-serif);
+  color: #706e74;
+  letter-spacing: .018em;
+}
+.quote-byline::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9%;
+  height: 82%;
+  width: 1px;
+  background: linear-gradient(180deg, transparent, #d8d7da 24%, #d8d7da 76%, transparent);
+  box-shadow: .75px 0 #fff;
+}
+.quote-byline strong, .quote-byline #quote-current-product {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #393941;
+  max-width: 7em;
+  font-size: 13px;
+  font-weight: 650;
+}
+.quote-byline #quote-current-product { max-width: min(18vw, 30ch); font-weight: 550; }
+.quote-byline:not(:has(> span:not([hidden]))) { display: none; }
+#quote-step-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 3;
+  white-space: normal;
+  width: max-content;
+  max-width: min(260px, 100%);
+  padding: 10px 14px;
+  color: #626064;
+  background: #fff;
+  border: 1px solid #e6e6ea;
+  border-radius: 13px;
+  box-shadow: 0 2px 4px #46455106, 0 9px 23px -3px #3e394915;
+  font: 500 12px/1.65 var(--quote-serif);
+  letter-spacing: normal;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+#quote-step-tip b { display: block; color: #414047; font: 650 13px/1.5 var(--quote-serif); margin-bottom: 3px; }
+#quote-step-tip:not([hidden]) { animation: quote-step-reveal .15s ease-out; }
+@keyframes quote-step-reveal { from { opacity: 0; transform: translateY(-3px); } }
+@container quote-flow (max-width: 1030px) {
+  .quote-byline #quote-current-product { display: none; }
+  .quote-byline:has(#quote-owner[hidden]) { display: none; }
+}
+@container quote-flow (max-width: 820px) {
+  .quote-byline { gap: 6px; padding: 0 10px 0 13px; margin-left: 4px; }
+  .quote-journey { letter-spacing: .012em; }
+}
+@container quote-flow (max-width: 760px) {
+  .quote-byline #quote-owner > span { display: none; }
+}
+@container quote-flow (max-width: 706px) {
+  .quote-journey > ol { --join: clamp(4px, var(--cell) - 74px, 15px); }
+  .quote-bead { margin-right: 4px; }
+  .quote-journey { font-size: 12.5px; }
+  .quote-byline strong { font-size: 12px; font-weight: 550; }
+}
+@container quote-flow (max-width: 623px) {
+  .quote-byline { display: none; }
+}
+@container quote-flow (max-width: 612px) {
+  .quote-journey { font-size: 12px; }
+}
+@container quote-flow (max-width: 550px) {
+  .quote-journey { padding-inline: 3px; letter-spacing: 0; border-radius: 14px; }
+  .quote-journey li + li::before { width: 4px; }
+  .quote-bead { position: absolute; left: 50%; margin: 0; top: calc(100% + 2px); transform: translateX(-50%); height: 3px; }
+  .quote-bead::before { width: 4px; height: 4px; }
+  .quote-journey [data-phase="done"] .quote-bead::before { width: 7px; height: 3.5px; }
+  .quote-crystal { border-radius: 11px; }
+}
+@container quote-flow (max-width: 456px) {
+  .quote-journey { font-size: 11.5px; padding-inline: 1px; border-radius: 11px; }
+  .quote-crystal { border-radius: 9px; }
+  .quote-journey li + li::before, .quote-journey li[data-phase] + li::before {
+    width: 1px;
+    height: 9px;
+    transform: translate(-50%, -50%) scaleX(.73);
+    background: linear-gradient(transparent, #a6a4ac 39%, #a6a4ac 65%, transparent);
+  }
+}
+@container quote-flow (max-width: 365px) {
+  .quote-journey { font-size: 11px; letter-spacing: -.025em; }
+  .quote-word { scale: .93 1; }
+}
+@container quote-flow (max-width: 334px) { .quote-word { scale: .881 1; } }
+@container quote-flow (max-width: 305px) { .quote-word { scale: .83 1; } }
+@container quote-flow (max-width: 284px) { .quote-word { scale: .756 1; } }
+/* A collapsed sidebar still takes 64px. The bar itself has no scroll gutter. */
+@media (max-width: 390px) {
+  #sales-record > #sales-output-bar:has(.quote-journey) { padding-inline: 3px; }
+}
+@media (pointer: coarse) {
+  .quote-journey { --hit: 44px; }
+  .quote-crystal { top: 5px; bottom: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quote-journey *, .quote-journey *::before, .quote-journey *::after { transition: none !important; }
+  .quote-journey button:active .quote-word { transform: none; }
+  .quote-journey:has([aria-current] button:active) .quote-crystal { scale: none; }
+  #quote-step-tip:not([hidden]) { animation: none; }
+}
+@media (forced-colors: active) {
+  .quote-journey [aria-current] button { border: 2px solid Highlight; }
+  .quote-bead::before { background: Highlight; }
+}
+
 .quote-status-strip {
   --operation-ink: var(--accent);
   --operation-surface: var(--selected);
@@ -428,12 +735,12 @@
   background: var(--operation-surface);
   font: var(--sales-field-type, 500 14px/1.4 var(--workspace-font-body, sans-serif));
 }
-.quote-status-strip[hidden], :is(#sales-output-progress, .quote-status-strip > ol) li[hidden] { display: none; }
+.quote-status-strip[hidden], .quote-status-strip > ol li[hidden] { display: none; }
 .quote-status-strip > ol:not(#sales-output-progress):not(:has(li:nth-child(7))) {
   flex: 0 1 auto;
   grid-auto-columns: 102px;
 }
-:is(#sales-output-progress, .quote-status-strip > ol) {
+.quote-status-strip > ol {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -442,7 +749,7 @@
   padding: 0;
   list-style: none;
 }
-:is(#sales-output-progress, .quote-status-strip > ol) li {
+.quote-status-strip > ol li {
   display: grid;
   place-items: center;
   height: var(--step-height);
@@ -453,17 +760,17 @@
   white-space: nowrap;
   clip-path: polygon(0 0, calc(100% - var(--step-tip)) 0, 100% 50%, calc(100% - var(--step-tip)) 100%, 0 100%, var(--step-tip) 50%);
 }
-:is(#sales-output-progress, .quote-status-strip > ol) li + li { margin-inline-start: calc(var(--step-gap) - var(--step-tip)); }
-:is(#sales-output-progress, .quote-status-strip > ol) li:first-child {
+.quote-status-strip > ol li + li { margin-inline-start: calc(var(--step-gap) - var(--step-tip)); }
+.quote-status-strip > ol li:first-child {
   padding-inline-start: 0;
   border-radius: 6px 0 0 6px;
   clip-path: polygon(0 0, calc(100% - var(--step-tip)) 0, 100% 50%, calc(100% - var(--step-tip)) 100%, 0 100%);
 }
-:is(#sales-output-progress, .quote-status-strip > ol) li.complete {
+.quote-status-strip > ol li.complete {
   color: var(--operation-ink);
   background: color-mix(in srgb, var(--operation-ink) 9%, var(--operation-surface));
 }
-:is(#sales-output-progress, .quote-status-strip > ol) li[aria-current="step"] {
+.quote-status-strip > ol li[aria-current="step"] {
   color: var(--raised);
   background: var(--operation-ink);
   font-weight: 600;
@@ -524,18 +831,18 @@
 }
 @container (max-width: 860px) {
   .quote-status-strip { --step-tip: 8px; padding: 5px; font-size: var(--workspace-control-size); }
-  :is(#sales-output-progress, .quote-status-strip > ol) { flex-basis: 100%; }
-  #quote-owner { margin-inline-start: auto; }
+  .quote-status-strip > ol { flex-basis: 100%; }
+  .quote-status-meta #quote-owner { margin-inline-start: auto; }
   .quote-status-meta { width: 100%; justify-content: space-between; padding: 0 8px 3px; gap: 6px; }
   .quote-status-meta > span:not([hidden]) + span:not([hidden]) { padding: 0; border: 0; }
 }
 @container (max-width: 490px) {
-  :is(#sales-output-progress, #order-stage-row > ol:has(li:nth-child(7))) {
+  :is(.quote-status-strip > #sales-output-progress, #order-stage-row > ol:has(li:nth-child(7))) {
     grid-auto-flow: row;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     row-gap: 3px;
   }
-  :is(#sales-output-progress, .quote-status-strip > ol) li:nth-child(3n+1) {
+  .quote-status-strip > ol li:nth-child(3n+1) {
     margin-inline-start: 0;
     padding-inline-start: 0;
     border-radius: 6px 0 0 6px;
@@ -1423,12 +1730,12 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   --focus-outline: var(--focus);
 }
 #sales-record a[href]:where(:not([download], .sales-record-path a)) { color: var(--workspace-link-ink); }
-#sales-record :where(a[download], button:enabled):not(.ow-primary, .primary, .quote-primary-action, [aria-disabled="true"], [role="tab"], [role="combobox"], .sales-record-path button),
+#sales-record :where(a[download], button:enabled):not(.ow-primary, .primary, .quote-primary-action, [aria-disabled="true"], [role="tab"], [role="combobox"], .sales-record-path button, .quote-journey button),
 :where(.sel-dialog, .quote-product-dialog, .price-drawer-picker)
   :where(a[href], button:enabled, summary):not(.ow-primary, .primary, .quote-primary-action, [aria-disabled="true"], [role="tab"], [role="combobox"]) {
   color: var(--operation-ink);
 }
-#sales-record :where(a[download], button):not([role="tab"], [role="combobox"], [aria-pressed], .sales-record-path > button):focus-visible,
+#sales-record :where(a[download], button):not([role="tab"], [role="combobox"], [aria-pressed], .sales-record-path > button, .quote-journey button):focus-visible,
 :where(.sel-dialog, .quote-product-dialog, .price-drawer-picker) :is(a[href], button:where(:not([role="tab"], [role="combobox"])), summary):focus-visible {
   outline-color: var(--operation-ink);
 }
@@ -1979,8 +2286,8 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   .quote-receipt > dl { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; }
 }
 
-:is(#sales-output-progress, .quote-status-strip > ol) li:has(button) { padding: 0; }
-:is(#sales-output-progress, .quote-status-strip > ol) button {
+.quote-status-strip > ol li:has(button) { padding: 0; }
+.quote-status-strip > ol button {
   width: 100%;
   height: 100%;
   background: transparent;
@@ -1991,7 +2298,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   cursor: pointer;
 }
 .quote-status-strip > ol button.sales-step-help { color: inherit; cursor: help; }
-:is(#sales-output-progress, .quote-status-strip > ol) button:is(:hover, :focus-visible) {
+.quote-status-strip > ol button:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--operation-ink) 14%, transparent);
   text-decoration: underline;
   text-underline-offset: 4px;

@@ -1,6 +1,6 @@
 // Start on a sales quote with a manageable contract in an isolated workspace.
 async page => {
-  const step = page.locator("#sales-output-progress li").filter({ hasText: "合同单" });
+  const step = page.locator("#sales-output-progress li").filter({ hasText: /^销售合同$/ });
   await step.waitFor();
   if (await step.getAttribute("aria-current") !== "step") await step.click();
   await page.locator("#contract-record-signature").click();

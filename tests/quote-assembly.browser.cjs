@@ -14,6 +14,10 @@ const { NODO_FIXTURE_URL: origin, NODO_FIXTURE_PASSWORD: password, NODO_SHOTS: s
 assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) && password && process.argv.includes("--assembly"),
   "Use the isolated --assembly fixture");
 
+function quoteStep(page, label) {
+  return page.locator("#sales-output-progress button:not(.sales-step-help)").filter({ hasText: label });
+}
+
 async function checkCostEntries(page, costs) {
   const categories = ["材料成本", "辅材成本", "人工成本", "喷涂费用", "附件成本", "制造成本", "管理费用", "税费", "成本运费"];
   const cells = costs.locator("tbody > tr[data-cost-product]").first().locator("button[data-cost]");
@@ -71,8 +75,8 @@ async function legacySheets(browser, context, address, quote, selection) {
       const price = mode === "unchanged" ? page.waitForRequest(quote + "/calculate-sales") : undefined;
       await page.goto(address);
       if (mode === "unchanged") {
-        await page.locator('#sales-output-progress [aria-current="step"]').filter({ hasText: "调价" }).waitFor();
-        await page.locator("#sales-output-progress").getByRole("button", { name: "选型配置", exact: true }).click();
+        await page.locator('#sales-output-progress [aria-current="step"]').filter({ hasText: "价格调整" }).waitFor();
+        await quoteStep(page, /^产品选型$/).click();
       }
       await page.locator(".quote-assembly .assembly-standard").waitFor();
       if (mode !== "unchanged") {
@@ -994,7 +998,7 @@ async function run() {
         button(page.locator(".sel-save-actions"), "保存并计算").click(),
       ]);
       if (!response.ok()) {
-        assert.equal(await stepsBar.locator('[aria-current="step"]').innerText(), "选型配置");
+        assert.equal(await stepsBar.locator('[aria-current="step"]').innerText(), "产品选型");
         return response;
       }
       await details.waitFor();
@@ -1003,7 +1007,7 @@ async function run() {
       await rate.fill("0.45");
       await rate.press("Enter");
       assert.equal(await rate.inputValue(), "0.45");
-      assert.equal(await stepsBar.locator('[aria-current="step"]').innerText(), "调价");
+      assert.equal(await stepsBar.locator('[aria-current="step"]').innerText(), "价格调整");
       assert.equal(await page.getByText("折扣已修改，待保存", { exact: true }).count(), 0);
       assert.equal(await page.locator(".quote-terms").count(), 0);
       assert.equal(await button(page, "返回选型").count(), 0);
@@ -1025,14 +1029,14 @@ async function run() {
       assert.equal(await tab("系数").count(), 0);
       const generate = page.locator(".quote-generate-actions").getByRole("button", { name: "生成报价单", exact: true });
       await generate.waitFor();
-      assert.equal(await page.locator('#sales-output-progress [aria-current="step"]').innerText(), "调价");
+      assert.equal(await page.locator('#sales-output-progress [aria-current="step"]').innerText(), "价格调整");
       assert.equal(await page.locator("#sales-output-document").isVisible(), false);
       await generate.click();
       await page.locator("#sales-output-document").waitFor();
       assert.equal(await page.locator("#sales-output-bar :is(a, input, button:not(#sales-output-progress button))").count(), 0);
       const steps = page.locator("#sales-output-progress");
-      assert.deepEqual(await steps.locator("li").allTextContents(), ["选型配置", "调价", "报价单", "审核", "报价中", "合同单", "订单"]);
-      assert.equal(await steps.locator('[aria-current="step"]').innerText(), "报价单");
+      assert.deepEqual(await steps.locator("li").allTextContents(), ["产品选型", "价格调整", "报价预览", "内部审核", "报价跟进", "销售合同", "销售订单"]);
+      assert.equal(await steps.locator('[aria-current="step"]').innerText(), "报价预览");
       assert.equal(await page.locator("#quote-count").count(), 0);
       await button(page, "确认并提交审核").waitFor();
       await button(page, "返回修改").click();
@@ -1123,7 +1127,7 @@ async function run() {
         await page.locator(".quote-generate-actions button:enabled").waitFor();
         await page.getByText("数据已修改，待重新核算", { exact: true }).waitFor({ state: "hidden" });
         await shot("door-price-" + value);
-        await page.locator("#sales-output-progress").getByRole("button", { name: "选型配置", exact: true }).click();
+        await quoteStep(page, /^产品选型$/).click();
         await trigger.waitFor();
       }
       await checkLockRow(pair);
@@ -1150,9 +1154,9 @@ async function run() {
       await page.getByRole("tab", { name: "报价明细", exact: true }).waitFor();
       const details = page.locator(".quote-selection-detail-section");
       await details.getByText(/1,554\.00/).first().waitFor();
-      await page.locator("#sales-output-progress").getByRole("button", { name: "选型配置", exact: true }).click();
+      await quoteStep(page, /^产品选型$/).click();
       await changeLock("none", []);
-      assert.equal(await page.locator("#sales-output-progress").getByRole("button", { name: "调价" }).count(), 0);
+      assert.equal(await quoteStep(page, /^价格调整$/).count(), 0);
       assert.equal(await details.count(), 0);
       await confirmLock("none", [], 1960);
       const after = await (await page.request.get(quote)).json();
@@ -1215,7 +1219,7 @@ async function run() {
       await checkStandalone(false);
       await cabinet.scrollIntoViewIfNeeded();
       await shot("configured-" + material.value);
-      assert.equal(await page.locator("#sales-output-progress").getByRole("button", { name: "调价" }).count(), 0);
+      assert.equal(await quoteStep(page, /^价格调整$/).count(), 0);
       if (material === galvanized) {
         assert.equal(await button(page.locator(".sel-save-actions"), "保存并计算").count(), 0);
         await button(page, "确认选型").waitFor();
@@ -1229,7 +1233,7 @@ async function run() {
           assert.equal((await calculate()).status(), 409);
           await page.getByRole("alert").filter({ hasText: "测试核算失败" }).first().waitFor();
           assert.equal(await page.locator(".quote-selection-detail-section").count(), 0);
-          assert.equal(await page.locator("#sales-output-progress").getByRole("button", { name: "调价" }).count(), 0);
+          assert.equal(await quoteStep(page, /^价格调整$/).count(), 0);
         }
         const response = await calculate();
         assert(response.ok(), "Confirm returned " + response.status());
@@ -1300,7 +1304,7 @@ async function run() {
             ]);
             assert(saved.ok(), await saved.text());
             await page.locator(".quote-generate-actions button:enabled").waitFor();
-            assert.equal(await page.locator('#sales-output-progress [aria-current="step"]').innerText(), "调价");
+            assert.equal(await page.locator('#sales-output-progress [aria-current="step"]').innerText(), "价格调整");
             assert.equal(await cells.nth(12).locator("input").inputValue(), discount);
             assert((await cells.nth(4).innerText()).endsWith(delivery));
             const amount = Number((await cells.nth(11).innerText()).replace(/[^0-9.]/g, ""));
@@ -1318,7 +1322,7 @@ async function run() {
           page.off("request", countCalculation);
         }
       }
-      if (material !== galvanized) await page.locator("#sales-output-progress").getByRole("button", { name: "选型配置", exact: true }).click();
+      if (material !== galvanized) await quoteStep(page, /^产品选型$/).click();
       await amounts(hinge, 6, 12);
     }
     assert.equal(await page.locator("#sales-output-technical-costing").count(), 0);
@@ -1365,7 +1369,7 @@ async function run() {
     assert(seeded.ok(), "Confirmed legacy fixture " + seeded.status());
     await page.reload();
     await amounts(hinge, 6, 12);
-    assert.equal(await page.locator("#sales-output-progress").getByRole("button", { name: "调价" }).count(), 0);
+    assert.equal(await quoteStep(page, /^价格调整$/).count(), 0);
     await cabinet.filter({ hasText: cold.label }).waitFor();
     const unchanged = (await read())[0];
     assert.equal(unchanged.fields.material, "SECC");
@@ -1381,7 +1385,7 @@ async function run() {
     const { selection, result } = await pricing.json();
     assert.equal(result.total, 2050);
     checkCabinet(selection.lines[0].fields, cold, "SECC");
-    await page.locator("#sales-output-progress").getByRole("button", { name: "选型配置", exact: true }).click();
+    await quoteStep(page, /^产品选型$/).click();
     await amounts(hinge, 6, 12);
     await historical(true);
     await legacySheets(browser, context, page.url(), quote, await (await page.request.get(quote)).json());

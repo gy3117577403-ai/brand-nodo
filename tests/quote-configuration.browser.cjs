@@ -43,7 +43,7 @@ module.exports = async function startQuoteFromSelection(page) {
   await checkTabs();
   assert.equal(await pane.locator(".sel-field-problem").count(), 0);
   const progress = page.locator("#sales-output-progress");
-  assert.equal(await progress.getByRole("button", { name: "调价", exact: true }).count(), 0);
+  assert.equal(await progress.locator("button:not(.sales-step-help)").filter({ hasText: /^价格调整$/ }).count(), 0);
   assert.equal(await details.count(), 0);
   await page.getByRole("button", { name: "添加附件", exact: true }).waitFor();
   await page.locator(".sel-save-actions").getByRole("button", { name: "保存并计算", exact: true }).waitFor();
