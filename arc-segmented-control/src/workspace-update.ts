@@ -6,7 +6,8 @@ import type { ModelKind } from "./price-library-api";
 
 type Views = {
   cabinet: { id:string; version:number; mode:CabinetView; specTab:string; doorsOpen:boolean;
-    showDraftModel:boolean; part:string; camera?:CameraState };
+    showDraftModel:boolean; part:string; camera?:CameraState; editPanel?:"options"|"holes";
+    selectedRevision?:number|null; originalOpen?:boolean };
   picker: { id:string; kind:ModelKind; page:PickPage; group:string; query:string; replace?:string };
 };
 export type PickerResume = Views["picker"];
@@ -32,6 +33,8 @@ export function useUpdateGuard(name:keyof Views, read:()=>Gate) {
 export function restoreCabinet(id:string) {
   const state=window.nodoUpdate?.take("cabinet");
   if (state?.id!==id || !["cabinet","drawings","audit","holes"].includes(state.mode)) return;
+  if (state.selectedRevision!=null && (!Number.isSafeInteger(state.selectedRevision)||state.selectedRevision<1)) delete state.selectedRevision;
+  if (state.editPanel!=="options" && state.editPanel!=="holes") delete state.editPanel;
   if (state.camera) {
     const {az,pitch,zoom,x,y,z}=state.camera;
     if (![az,pitch,zoom,x,y,z].every(Number.isFinite)||zoom<=0) delete state.camera;

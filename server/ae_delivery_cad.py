@@ -9,6 +9,7 @@ import subprocess
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from ae_delivery import build_bill, digest
+from ae_sheet_reviews import part_reviews as _part_reviews
 
 
 def read(path):
@@ -121,19 +122,6 @@ def _ordered_parts(mesh, order):
     return dict(mesh, parts=[parts[key] for key in order])
 
 
-def _part_reviews(bill, request):
-    """Record differences from the supplied drawing set without creating an order item or a cut."""
-    brace = next((r for r in bill["rows"] if r.get("part") == "brace" and r["code"] == "FJ.WJJ.510"), None)
-    if not brace:
-        return
-    bill["issues"].append(dict(no=brace["no"], action="drawing",
-        text="弯角件排孔、端孔与同图号原图不同，孔径、孔数及位置待核，详见弯角件零件图。"))
-    panels = request["materialBom"]["structurePlan"]["panels"]
-    status = "本版为通用安装条" if panels.get("strips") else "本版未选配"
-    bill["issues"].append(dict(no="", action="drawing",
-        text=f"嘉盛前门安装条 FJ.JSAZT.347（{status}）与通用件的排孔和端槽位置待核，勿直接套用。"))
-
-
 def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=None):
     progress("装配配件并生成整柜 STEP", 87)
     # The read-only drawing lookup is also used in the workbench, outside the CAD runtime.
@@ -141,14 +129,15 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
     from ae_delivery_paper import documents
     from ae_delivery_step import step_with_parts
     import ae_sheet_bridge
+    import ae_installation_rules
     import ezdxf
     import numpy as np
     if scene is None:
         scene=scene_for(work,request)
     mesh=_ordered_parts(read(work/"mesh.json"),request.get("installationOrder"))
     bill=build_bill(request,mesh,scene)
-    if ae_sheet_bridge.print_parts(request) == ae_sheet_bridge.BOOK_PARTS:
-        _part_reviews(bill, request)
+    drawings=read(work/"result.json")["drawings"]
+    _part_reviews(bill, request, mesh, drawings)
     changes(bill,request)
     bill.update(hash=request["sourceHash"],pages=[],downloads={})
     schema=request["materialBom"]
@@ -159,7 +148,6 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
     bill["model"]={"instances":len(scene["placements"]), "faces":complete.count(b"=FACE_SURFACE("),
                    "shells":complete.count(b"=SHELL_BASED_SURFACE_MODEL("),
                    "faceted":complete.count(b"=FACETED_BREP("),"sha256":digest(complete)}
-    drawings=read(work/"result.json")["drawings"]
     links={s["part"]:f"d{i}" for i,s in enumerate(drawings,1)}
     for row in bill["rows"]:
         key=row.get("part","")
@@ -174,7 +162,7 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
     byno={r["no"]:r for r in bill["rows"]}
     def register(title,code,numbers,category,hits):
         key="e"+str(len(bill["pages"])+1)
-        sub="03-parts" if category=="component" else "01-assembly" if code=="AZ-01" else "02-installation"
+        sub="03-parts" if category=="component" else "01-assembly" if code.startswith("AZ-01") else "02-installation"
         path=sub+"/"+key+"-"+re.sub(r"[^a-zA-Z0-9_.-]","_",code)
         page=dict(name=title,key=key,code=code,nos=numbers,category=category,hits=hits,dwg=path+".dwg",svg=path+".svg")
         bill["pages"].append(page)
@@ -206,7 +194,8 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
         page=register(title,code,nums,category,paper.hits)
         paper.save(folder,page["key"])
         files[page["svg"]]=folder/(page["key"]+".svg")
-        if printable and (code == "AZ-01" or getattr(paper, "edition", None) == ae_sheet_bridge.POSITION_EDITION):
+        if printable and (code == "AZ-01" or getattr(paper, "edition", None) in
+                          (ae_sheet_bridge.POSITION_EDITION, ae_installation_rules.EDITION)):
             page.update(paper="A3",installationEdition=paper.edition,
                         plotRatio=paper.sheet["ratio"],pdf=page["dwg"][:-4]+".pdf")
             files[page["pdf"]]=folder/(page["key"]+".pdf")
@@ -226,6 +215,8 @@ def generate(work,request,engine,converter,progress=lambda *_: None, *, scene=No
             from drawings import signature
             expected=dict(part="installation",plotRatio=page["plotRatio"],
                           attributes={"图纸编号":page["code"], "标记A":bill["revision"]})
+            if page["installationEdition"] == ae_installation_rules.EDITION:
+                expected["installationTitle"] = page["name"]
             proof=ae_sheet_bridge._verify(work,folder/(stem+".dxf"),again/(stem+".dxf"),expected,signature)
             page["roundtrip"]=proof["roundtripGeometryEqual"] and proof["layoutVerified"]
             files[page["dwg"]]=dwg

@@ -1,5 +1,6 @@
 """AE revision bill. One quantity owner per item; render geometry never determines demand."""
 from collections import defaultdict
+from ae_bom_integrity import annotate_kits, bind_stay
 import hashlib
 import math
 import re
@@ -305,6 +306,8 @@ def build_bill(request, mesh, scene):
         row = add("item/"+r["path"],kind,r["name"],code,size,mat,r["perUnit"],r["unit"],
                   r["source"],area," · ".join(note),item=item,depth=r["depth"],model=r.get("modelVersion"),
                   charge=r.get("charged", True),asset=r.get("modelAsset"),drawing=r.get("drawing") or "")
+        if r.get("rod"):
+            row["rodSide"] = r["rod"].get("side")
         if r.get("mountEdition"):
             row["mountEdition"] = r["mountEdition"]["number"]
         if abs(row["total"] - r["quantity"]) > .0001:
@@ -413,8 +416,8 @@ def build_bill(request, mesh, scene):
                             place(row,{"id":f'lift-kit/{p["index"]}/{kind}/{i}'},point,p["side"],"长圆孔中心")
                     if len(row["points"]) != n:
                         raise ValueError(name+"与门提升器数量不符")
-                elif stay and name==stay["name"]:
-                    add(join,"采购件",name,stay["code"],"90°","",n,unit,"手动","门板","上框固定孔位、锁止配合待核")
+                elif key == "controls" and stay and name==stay["name"]:
+                    add(join,"采购件",name,stay["code"],"90°","",n,"件","手动","门板")
                 else:
                     add(join,"配套",name,kit_code,"", "",n,unit,"联动","配套","规格及价格待核")
     if joint:
@@ -486,6 +489,8 @@ def build_bill(request, mesh, scene):
                   "外角轨迹试装待核 · 不计价" if rule else "工艺用量 · 不计价",charge=False)
         for p in foam:
             place(row,p,p["point"],p["side"],"路径基点")
+    bind_stay(sheet, rows, placements, add, place, warn)
+    annotate_kits(rows, request.get("bomKits", {}), warn)
     extras=placements.pop("@reference",[])
     if extras:
         row=add("extras","工艺","结构配套定位","","按工艺清单核对","",1,"组","随柜","箱体","试装示意 · 不重复计量",charge=False)

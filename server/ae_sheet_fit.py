@@ -142,7 +142,7 @@ def check_print(sheet, start=0, *, planning=False):
     """Reject crowded placements before the single display list goes to all formats."""
     labels, strokes, views = [], [], {}
     right = 236
-    if sheet["key"] == "door_weld":
+    if sheet["key"] in ("door_weld", "door_right_weld"):
         right = 222 - 7*max(2, len(sheet["bom"]))
     for index, item in enumerate(sheet["items"]):
         if planning and (item.get("witness") or item["layer"] == "CENTER"):

@@ -21,12 +21,15 @@ def labels(g):
 
 
 class PaperLayoutTest(unittest.TestCase):
-    def test_only_current_ae_single_sample_uses_the_four_sheets(self):
+    def test_current_ae_sizes_share_the_book_but_templates_cannot_be_mixed(self):
         config = dict(kind="single", templateId="AE-SINGLE-02", version=2)
         params = dict(width=400, height=570, depth=250, configuration=config)
         self.assertTrue(applies(dict(parameters=params, drawingProject="V01")))
         self.assertFalse(applies(dict(parameters=params)))
         for change in (dict(height=571), dict(depth=300), dict(width=600),
+                       dict(configuration=dict(config, kind="double", templateId="AE-DOUBLE-02"))):
+            self.assertTrue(applies(dict(parameters={**params, **change}, drawingProject="V01")))
+        for change in (dict(height=0), dict(width=-1), dict(depth=float('nan')),
                        dict(configuration=dict(config, kind="double")),
                        dict(configuration=dict(config, templateId="AE-SINGLE-01"))):
             self.assertFalse(applies(dict(parameters={**params, **change}, drawingProject="V01")))

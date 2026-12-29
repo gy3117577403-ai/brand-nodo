@@ -1,18 +1,20 @@
 import { duration, followTask, snapshot as taskSnapshot, subscribe } from "./work-progress";
 import { useClock, WorkProgress } from "./task-center";
 import * as Popover from "@radix-ui/react-popover";
-import {IndexRail,MaterialTable,MarkerLayer,type DeliveryActions,type Projection} from "./engineering-delivery";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { EngineeringBom, type EngineeringBomSource } from "./engineering-bom";
+import {IndexRail,MarkerLayer,type DeliveryActions,type Projection} from "./engineering-delivery";
 import { ListTree, Check, ChevronDown, Download, FileArchive, FileText, Focus, History, Layers2, Minus, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { CabinetTakeoff } from "./engineering-cabinet-takeoff";
 import { useProductionForms } from "./engineering-production";
-import { hasPrintBook } from "./engineering-print-book";
+import { hasPrintBook, isEngineeringPage } from "./engineering-print-book";
 import { PrintBookDialog } from "./engineering-print-dialog";
 import type { FormKind } from "./production-data";
 import {
-  generateCabinetDrawings, getCabinetDrawings, type CabinetDrawingLink, type CabinetDrawingSheet, type CabinetDrawingStatus,
+  generateCabinetDrawings, getCabinetDrawings, upgradeProjectLayout, type ModelProjectConfiguration, type CabinetDrawingLink, type CabinetDrawingSheet, type CabinetDrawingStatus,
   type CabinetDrawingVersion, type ModelProject,
 } from "./engineering-api";
 import { assetUrl } from "./price-library-api";
@@ -239,9 +241,11 @@ function DrawingDownloads({ sheet, downloads, label }: { sheet?: CabinetDrawingS
   if (!sheet && !downloads.length) return null;
   const busy = state?.phase === "fetching";
   const currentFiles: { format: DrawingFormat; url: string }[] = [];
-  if (sheet?.pdf) currentFiles.push({ format: "PDF", url: sheet.pdf });
+  const pdf=sheet?.pdf??(sheet?.category==="installation"
+    ? downloads.find(item=>item.url===sheet.dwg.replace(/\.dwg$/,".pdf"))?.url : undefined);
+  if (pdf) currentFiles.push({ format: "PDF", url: pdf });
   if (sheet) currentFiles.push({ format: "DWG", url: sheet.dwg });
-  return <div className="eng-file-actions" data-pdf={sheet?.pdf ? "" : undefined}>
+  return <div className="eng-file-actions" data-pdf={pdf ? "" : undefined}>
     {currentFiles.map(({ format, url }) => <Button key={format} type="button" size="sm" variant="secondary" disabled={busy}
       aria-label={"下载当前 " + format} title={["下载当前 " + format, sheet?.name, sheet?.code, label].filter(Boolean).join(" · ")}
       onClick={() => void download(url, format)}>
@@ -290,7 +294,9 @@ function DrawingDownloads({ sheet, downloads, label }: { sheet?: CabinetDrawingS
 }
 
 export function CabinetDrawings({ project, revision, workspace, label, historical, draftGeometry, pendingDraft,
-  model, disabled, onRevision, onViewArchive, go, restore, onRestore, snapshot, onArchive }: {
+  model, disabled, onRevision, onViewArchive, go, restore, onRestore, snapshot, bomSource, onArchive, onUpgrade }: {
+  onUpgrade?:(next:ModelProjectConfiguration)=>void;
+  bomSource: EngineeringBomSource;
   onArchive?: () => void;
   snapshot?:import('./bom-data').Sheet;
   go:DeliveryActions["go"]; restore?:{no:string;key:string};onRestore:(no:string,key:string)=>void;
@@ -301,7 +307,12 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
 }) {
   const [tab, setTab] = useState("drawings");
   const [active,pick]=useState(restore?.no??"");
-  const [initial,section]=useState("engineering");
+  const [bill,setBill]=useState<"engineering"|"review">();
+  const billTrigger=useRef<HTMLButtonElement>(null);
+  const [confirmUpgrade,confirm]=useState(false);
+  const [upgrading,setUpgrading]=useState(false);
+  const [upgradeError,upgradeFailure]=useState("");
+  const upgradePending=useRef(false);
   const [listOpen,display]=useState(true);
   const [paperTab, setPaperTab] = useState("drawings");
   const [loadedView, setView] = useState<CabinetDrawingStatus | null>(null);
@@ -316,6 +327,11 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
   const production = tab === "production";
   const forms = useProductionForms(task, revision, workspace, production, !draftGeometry && revision > 0);
   const view = !draftGeometry && loadedView?.revision === revision ? loadedView : null;
+  useEffect(()=>{
+    const archive=bomSource.archive;
+    if(archive && view && !draftGeometry && archive.task===task && archive.revision===view.revision)
+      archive.view=view.state==="ready" ? view : undefined;
+  },[bomSource.archive,view,draftGeometry,task]);
   const notified = useRef(false);
   useEffect(() => {
     if (view?.state !== "ready" || notified.current || !onArchive) return;
@@ -373,33 +389,30 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
 
   const measuring = tab === "takeoff";
   const modeling = tab === "model" && !draftGeometry;
-  const billing = tab==="bill" && !!view?.delivery;
-  const showingPaper = !measuring && !modeling && !billing;
+  const showingPaper = !measuring && !modeling;
   const reference = paperTab === "reference" && !draftGeometry;
   const sheets = (reference ? view?.base?.sheets : view?.sheets) ?? [];
-  const engineeringSheets = sheets.filter(sheet => sheet.pdf);
+  const engineeringSheets = sheets.filter(isEngineeringPage);
   const groups = [
     { name: "工程图", rows: engineeringSheets },
     ...categories.map(group => ({
       name: group.name,
-      rows: sheets.filter(sheet => !sheet.pdf && group.includes.includes(sheet.category)),
+      rows: sheets.filter(sheet => !isEngineeringPage(sheet) && group.includes.includes(sheet.category)),
     })),
   ];
   const paperKey = revision + ":" + paperTab;
   const data=view?.delivery;
+  const assemblySheet=view?.sheets.find(sheet=>sheet.category==="installation"&&sheet.code==="AZ-01");
   const chosenKey = chosen[paperKey] ?? (reference ? undefined
-    : restore?.key ?? engineeringSheets[0]?.key ?? data?.pages[0]?.key);
+    : restore?.key ?? assemblySheet?.key ?? engineeringSheets[0]?.key ?? data?.pages?.[0]?.key);
   const current = sheets.find(sheet => sheet.key === chosenKey) ?? sheets[0];
-  const page=reference?undefined:data?.pages.find(p=>p.key===current?.key);
+  const page=reference?undefined:data?.pages?.find(p=>p.key===current?.key);
+  const backPage=data?.pages?.find(p=>p.nos.includes(active));
   const actions:DeliveryActions|undefined=data&&view?{data,active,sheets:view.sheets,pick:no=>{pick(no);display(true);},
     go:(mode,id,face)=>{onRestore(active,current?.key??"");go(mode,id,face);},
     open:(key,no)=>{setTab("drawings");setPaperTab("drawings");display(true);
       choose(before=>({...before,[revision+":drawings"]:key}));pick(no);}
   }:undefined;
-  function openBill(sectionName:string){
-    if(billing){pickTab("drawings");return;}
-    section(sectionName);setTab("bill");
-  }
   const running = view?.state === "running" || view?.state === "queued" || requesting;
   const failure = !running && view?.state === "failed" && !view.cancelled ? view.message : "";
   const reuse = view?.state === "reference";
@@ -416,8 +429,30 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
       : !view.canGenerate ? "当前修订暂不可出图" : "");
   const canGenerate = !block && !running && !!view?.canGenerate && (view.state === "idle" || view.state === "failed");
 
+  const canUpgrade=!!onUpgrade && !!view?.layoutUpgrade && view.state==="ready"
+    && !historical && !draftGeometry && !pendingDraft && !disabled && !running;
+  async function upgrade() {
+    const active=signal.current;
+    if(!active || active.aborted || !canUpgrade || !onUpgrade || upgradePending.current)return;
+    upgradePending.current=true;
+    setUpgrading(true);
+    upgradeFailure("");
+    try {
+      const next=await upgradeProjectLayout(task,revision,active);
+      if(active.aborted)return;
+      if(next.project.id!==task || !next.activeRevision || next.activeRevision<=revision ||
+        !next.previews.some(item=>item.revision===next.activeRevision))throw new Error("新版修订未返回，请重新读取工程。");
+      onUpgrade(next);
+    } catch(cause) {
+      if(!active.aborted)upgradeFailure(explain(cause));
+    } finally {
+      upgradePending.current=false;
+      if(!active.aborted)setUpgrading(false);
+    }
+  }
+
   function showOutput() {
-    const first = view?.sheets.find(sheet => sheet.pdf) ?? view?.sheets[0];
+    const first = assemblySheet ?? view?.sheets.find(isEngineeringPage) ?? view?.sheets[0];
     if (!first) return;
     pickTab("drawings");
     pick("");
@@ -437,18 +472,18 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
     setPaperTab("drawings");
   }
 
-  return <section className="eng-drawings" aria-label="本版出图" onKeyDown={e=>{if(e.key==="Escape"&&active){pick("");e.stopPropagation();}}}>
+  return <section className="eng-drawings" aria-label="本版出图" onKeyDown={e=>{if(!bill&&!confirmUpgrade&&e.key==="Escape"&&active){pick("");e.stopPropagation();}}}>
     <div className="eng-draw-toolbar">
       <div className="eng-draw-tabs">
         {!draftGeometry && <DrawingVersions project={project} label={label} revision={revision}
-          versions={loadedView?.versions ?? []} disabled={disabled} onRevision={onRevision} />}
-        <SegmentedControl options={draftGeometry ? modes.slice(0, 1) : modes} value={measuring || billing ? "" : production ? "drawings" : tab}
+          versions={loadedView?.versions ?? []} disabled={disabled||upgrading} onRevision={onRevision} />}
+        <SegmentedControl options={draftGeometry ? modes.slice(0, 1) : modes} value={measuring ? "" : production ? "drawings" : tab}
           onValueChange={pickTab} label="出图视图" />
         {reuse && showingPaper && !reference && !production && <span className="eng-draw-origin">复用基础原图</span>}
         {!current && showingPaper && !reference && <Button type="button" variant={production ? "secondary" : "ghost"} size="sm"
           aria-pressed={production} onClick={() => production ? pickTab("drawings") : showForm(forms.kind)}>生产清单</Button>}
-        {data&&<Button type="button" variant={billing?"secondary":"ghost"} size="sm" aria-pressed={billing} onClick={()=>openBill("engineering")}><ListTree size={15}/>BOM 清单</Button>}
-        {data&&!billing&&data.issues.length>0&&<button type="button" className="ae-review-link" onClick={()=>openBill("review")}>待核 {data.issues.length}</button>}
+        {data&&<Button type="button" ref={billTrigger} variant="ghost" size="sm" aria-haspopup="dialog" onClick={()=>setBill("engineering")}><ListTree size={15}/>BOM 清单</Button>}
+        {data&&data.issues.length>0&&<button type="button" className="ae-review-link" onClick={()=>setBill("review")}>待核 {data.issues.length}</button>}
         {!production && !data&&!reference && showingPaper && view?.state === "ready" && <span className="eng-draw-origin">工程核对版</span>}
       </div>
       <div className="eng-draw-actions">
@@ -459,6 +494,8 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
           <PrintBookDialog task={task} workspace={workspace} view={view} Surface={DrawingSurface} />}
         {production ? forms.toolbar : <DrawingDownloads key={[task, revision, tab, current?.preview].join(":")} label={label} sheet={showingPaper ? current : undefined}
           downloads={showingPaper && reference ? [] : view?.downloads ?? []} />}
+        {canUpgrade && <Button type="button" size="sm" variant="secondary" disabled={upgrading}
+          onClick={()=>{upgradeFailure("");confirm(true);}}>新版出图</Button>}
         {block && !error && <small className="eng-draw-note" role="status">{block}</small>}
         <Button type="button" size="sm" className="eng-primary-action eng-draw-submit"
           title={block || label + (archived ? " · 查看本版出图成果" : running ? " · 出图处理中" : " · 生成本版图纸")}
@@ -470,11 +507,27 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
         </Button>
       </div>
     </div>
+    {confirmUpgrade&&<Dialog open onOpenChange={open=>{if(!upgrading)confirm(open);}}>
+      <DialogContent className="arc-workbench-theme eng-theme eng-config-dialog" title="按新版格式出图" closeLabel="取消新版出图"
+        description={project.name+" · "+label}>
+        <p>沿用当前模型、开孔和配置，生成新修订的图纸与 BOM。原 {label} 图纸和模型保留。</p>
+        {upgrading&&<WorkProgress label="创建出图修订"/>}
+        {upgradeError&&<p role="alert" className="eng-config-error">{upgradeError}</p>}
+        <div className="eng-config-dialog-actions">
+          <Button type="button" size="sm" variant="secondary" disabled={upgrading} onClick={()=>confirm(false)}>取消</Button>
+          <Button type="button" size="sm" variant="primary" disabled={!canUpgrade||upgrading} loading={upgrading}
+            onClick={()=>void upgrade()}>确认新版出图</Button>
+        </div>
+      </DialogContent>
+    </Dialog>}
     {(error || failure) && <div className="eng-cabinet-message" role="alert">
       <span>{error || failure}</span>
       {error && <Button type="button" size="sm" variant="secondary" onClick={() => reload(value => value + 1)}>重新读取</Button>}
     </div>}
-    {actions&&billing&&<MaterialTable actions={actions} initial={initial} downloads={view?.downloads??[]}/>}
+    {actions&&view&&bill&&<Dialog open onOpenChange={open=>{if(!open)setBill(undefined);}}>
+      <EngineeringBom sheet={snapshot} source={bomSource} preview={false} trigger={billTrigger}
+        archive={view} actions={actions} review={bill==="review"} close={()=>setBill(undefined)}/>
+    </Dialog>}
     {measuring && <CabinetTakeoff key={revision + ":" + draftGeometry} task={task} workspace={workspace || draftGeometry}
       revision={revision} label={label} draft={pendingDraft} />}
     {modeling && <section className="eng-draw-model" aria-label="本版三维">{model}</section>}
@@ -484,14 +537,14 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
           {groups.map(({ name, rows }) => rows.length > 0 && <div key={name} role="group" aria-label={name}>
             <h3>{name}<small>{rows.length}</small></h3>
             {rows.map(sheet => <button type="button" key={sheet.key}
-              title={sheet.pdf && sheet.code ? sheet.name + " · " + sheet.code : sheet.name}
+              title={sheet.code ? sheet.name + " · " + sheet.code : sheet.name}
               aria-pressed={!production && sheet.key === current?.key} onClick={() => {
                 if (production) setTab("drawings");
                 pick("");choose(before => ({ ...before, [paperKey]: sheet.key }));
               }}>
               <FileText size={14} aria-hidden="true" />
               <span>{sheet.name.replace('（图纸版）','')}
-                {sheet.pdf && sheet.code && <small aria-hidden="true">{sheet.code}</small>}
+                {(sheet.pdf || sheet.category==="installation") && sheet.code && <small aria-hidden="true">{sheet.code}</small>}
               </span>
             </button>)}
           </div>)}
@@ -506,7 +559,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
                 (reference || reuse) && base?.label].filter(Boolean).join(" · ")}</p>
             </div>
             {page&&<Button type="button" size="sm" variant="ghost" aria-pressed={listOpen} onClick={()=>display(!listOpen)}><ListTree size={14}/>{listOpen?"收起明细":"装配明细"}</Button>}
-            {!page&&active&&!reference&&actions&&<Button type="button" size="sm" variant="ghost" onClick={()=>actions.open(actions.data.pages[0].key,active)}>返回装配图</Button>}
+            {!page&&active&&!reference&&actions&&backPage&&<Button type="button" size="sm" variant="ghost" onClick={()=>actions.open(backPage.key,active)}>返回装配图</Button>}
             {(reference || reuse) && base && <small>{[base.dimensions.width, base.dimensions.height, base.dimensions.depth].join(" × ")} mm</small>}
           </DrawingSurface>}
           {!production && pendingDraft && !reference && <small className="eng-draw-note">图纸对应已保存的 {label}。</small>}

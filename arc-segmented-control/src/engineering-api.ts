@@ -431,6 +431,7 @@ export interface CabinetDrawingVersion {
 }
 
 export interface CabinetDrawingStatus {
+  layoutUpgrade?: boolean;
   jobId?: string;
   cancelled?: boolean;
   delivery?:import("./engineering-delivery").Delivery;
@@ -538,6 +539,8 @@ export const deleteLocalModelProject = (id: string) =>
   request<{ deleted: true }>(projectPath(id) + "/delete", {});
 export const saveModelDraft = (id: string, version: number, base: CabinetDraftBase, value: CabinetDraft | null) =>
   request<SavedCabinetDraft>(projectPath(id) + "/draft", { version, base, value });
+export const upgradeProjectLayout = (id:string, revision:number, signal:AbortSignal) =>
+  request<ModelProjectConfiguration>(projectPath(id)+"/layout-upgrade", {revision}, signal);
 export const generateProjectModel = (id: string, version: number, confirmation?: string) =>
   request<ModelProjectConfiguration & { saveDecision?: ModelProjectSaveDecision }>(
     projectPath(id) + "/generate", { version, confirmation },
@@ -656,7 +659,7 @@ export function sendEngineeringReview(quoteId: string, line: SelectionLine, file
 }
 
 export function actOnEngineering(task: EngineeringTask, action: "claim" | "return" | "complete", note = "", reason?: ReturnKind, point?: Point) {
-  return request<EngineeringTask>("/" + task.id + "/" + action, { version: task.version, note, reason, point });
+  return request<EngineeringTask & { modelNotice?: string }>("/" + task.id + "/" + action, { version: task.version, note, reason, point });
 }
 
 export function resubmitEngineering(task: EngineeringSummary, note: string, files: File[]) {

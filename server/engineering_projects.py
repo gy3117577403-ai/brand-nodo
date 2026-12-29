@@ -901,7 +901,11 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
             payload["parameters"]["revision"] = f"V{newest['revision'] + 1:02}"
             review = [revision, payload, row["draft"], active["token"], prior["token"],
                       prior["model_hash"], prior["manifest"], ae_sheet_bridge.STYLE]
-            if prior["upgrade"] == "parts":
+            if prior["upgrade"] == "projection":
+                differences = [dict(label="二维投影与工艺核对", before="九张工程图合订本",
+                                    after="补全门板下铰链管、技术要求和图签，统一待核并核对三维投影，沿用原装配和孔位")]
+                review.extend([ae_sheet_bridge.PROJECTION_EDITION, prior["field_source"]])
+            elif prior["upgrade"] == "parts":
                 differences = [dict(label="零件图与整套打印", before="四张工程图合订本",
                                     after="补齐底板、围板、安装板、门板、弯角件五张 A3 零件图，沿用原装配和孔位")]
                 review.extend([list(ae_sheet_bridge.BOOK_PARTS), prior["field_source"]])
@@ -924,7 +928,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
             else:
                 differences = [dict(label="总装图版式", before="A3 初版",
                                     after=f"A3 第 {ae_sheet_bridge.ASSEMBLY_EDITION} 版 · 沿用原装配和孔位")]
-            if prior["upgrade"] not in ("adaptive", "position", "parts"):
+            if prior["upgrade"] not in ("adaptive", "position", "parts", "projection"):
                 differences[0]["after"] += "，四张工程图同步自适应排版"
         # Bind approval to the exact normalized model input and archived baseline.
         token = sha256(encoded(review).encode()).hexdigest()

@@ -4241,6 +4241,10 @@ class Handler(BaseHTTPRequestHandler):
             })
 
         result = engineering_drawings.public_drawings(db, subject, revision, workspace, exchange, root, payload, allowed, url)
+        if (workspace and allowed and not row["draft"] and versions[0]["revision"] == revision
+                and result["state"] == "ready" and engineering_drawings.requires_layout(payload, result["sheets"])):
+            if not link or engineering_orders.owner_info(db, reference, self.principal)["editable"]:
+                result["layoutUpgrade"] = True
         result["versions"] = engineering_drawings.archive_versions(
             db, subject, workspace, versions, active, exchange, root, result,
         )
@@ -4442,7 +4446,7 @@ class Handler(BaseHTTPRequestHandler):
                 if reference is None:
                     reference = engineering_projects.create(db, COMPANY, member, data)
                 else:
-                    need(path in (["draft"], ["generate"], ["plate-review"]), "工程项目地址无效。", 404)
+                    need(path in (["draft"], ["generate"], ["plate-review"], ["layout-upgrade"]), "工程项目地址无效。", 404)
                     if managed:
                         engineering_orders.guard(db, reference, self.principal, path, writing=True)
                     row, task = engineering_projects.find(db, COMPANY, member, reference, create_sales=True)
@@ -4452,6 +4456,10 @@ class Handler(BaseHTTPRequestHandler):
                             saved["changeSummary"] = engineering_orders.draft_summary(
                                 db, engineering_orders.project(db, reference))
                             saved["requiresChange"] = bool(saved["changeSummary"])
+                    elif path == ["layout-upgrade"]:
+                        need(row and task is None and set(data) == {"revision"}, "仅支持当前工程的版式升级。", 409)
+                        root = engineering_drawings.legacy_root(exchange, getattr(self.server, "cad_drawing_root", None))
+                        engineering_drawings.upgrade_layout(db, row, data["revision"], exchange, root, self.catalog_assets)
                     elif path == ["plate-review"]:
                         engineering_projects.start_plate_review(db, row, task, data.get("version"), exchange)
                     else:
@@ -4670,6 +4678,13 @@ class Handler(BaseHTTPRequestHandler):
                         label = {"claim": "技术接单", "return": "技术退回", "complete": "完成核对"}[action]
                         accounts.audit(db, self.owner, label, task["id"])
                 db.commit()
+                if action == "claim" and engineering_projects.supported(updated_task):
+                    notice = engineering_changes.initialize_claimed(
+                        db, updated_task, getattr(self.server, "cad_exchange", None),
+                        team=team, cad_root=getattr(self.server, "cad_drawing_root", None),
+                    )
+                    if notice:
+                        result["modelNotice"] = notice
             if self.principal and role == "sales":
                 sales_response(result)
             return self.reply(200, encoded(result).encode())

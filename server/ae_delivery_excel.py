@@ -1,9 +1,18 @@
 """Small, formula-free OpenXML workbooks for the isolated CAD interpreter."""
 import io
+from math import ceil
 import re
+from ae_bom_integrity import BOUGHT, IN_HOUSE
 from ae_delivery import confirmed_mass, parameter
 from xml.sax.saxutils import escape
 from zipfile import ZipFile, ZIP_DEFLATED
+
+
+def _review_height(text, width):
+    """Room for full-width CJK characters and line breaks in wrapped review cells."""
+    lines = sum(max(1, ceil(sum(1 if ch.isascii() else 2 for ch in line) / (width - 4)))
+                for line in str(text or "").splitlines())
+    return min(409, max(38, 4 + 17 * lines))
 
 
 def workbook(title, columns, rows):
@@ -37,9 +46,14 @@ def workbook(title, columns, rows):
         for i, (_, width) in enumerate(columns,1):
             xml.append(f'<col min="{i}" max="{i}" width="{width}" customWidth="1"/>')
         xml.append('</cols><sheetData>')
+        review = next((i for i, (name, _) in enumerate(columns)
+                       if name in ("复核内容", "装配 / 核对", "核对事项")), None)
         for n, record in enumerate([[c for c,w in columns], *rows],1):
             assert len(record)==len(columns)
-            xml.append(f'<row r="{n}" ht="{28 if n==1 else 38}" customHeight="1">')
+            height = 28 if n == 1 else 38
+            if n > 1 and review is not None:
+                height = _review_height(record[review], columns[review][1])
+            xml.append(f'<row r="{n}" ht="{height}" customHeight="1">')
             for j, val in enumerate(record):
                 addr=chr(65+j)+str(n)
                 if val is None or val == "":
@@ -65,19 +79,25 @@ def mass_values(row):
     return [parameter(row.get("installedSize")), parameter(row.get("gauge")), *numeric, source]
 
 
+def kit_reference(row):
+    if not row.get("kitKey"):
+        return ""
+    return f'{row["kitName"]} · 每台 {row["kitCount"]:g} {row["kitUnit"]}内分件'
+
+
 def exports(bill):
     columns=[("序号",8),("名称",26),("编码 / 原图号",25),("规格 · mm",38),("材质",22),("单台",9),("合计",9),
              ("单位",8),("分类",11),("来源",12),("部位",11),("加工识别码",18),("装配 / 核对",48),("图号索引",22),("柜型",12),("工程版",10),("BOM 版",10),("台数",9)]
     columns.extend([("装配尺寸", 31), ("板厚", 15), ("单重 kg", 15), ("每柜合计 kg", 17),
                     ("合计重量 kg", 17), ("重量依据", 24)])
     prefix=[bill["cabinet"],bill["revision"],bill["bomRevision"],bill["qty"]]
-    for alias,title,kinds in [("engineering","工程BOM",None),("production","自制件",("自制",)),
-                              ("purchase","采购与待分类配套",("采购","配套"))]:
+    for alias,title,kinds in [("engineering","工程BOM",None),("production","自制件",IN_HOUSE),
+                              ("purchase","采购与待分类配套",BOUGHT)]:
         rows=[]
         for r in bill["rows"]:
             if kinds and r["kind"] not in kinds:
                 continue
-            notes=[r["note"],*(i["text"] for i in bill["issues"] if i["no"]==r["no"])]
+            notes=[kit_reference(r),r["note"],*(i["text"] for i in bill["issues"] if i["no"]==r["no"])]
             rows.append([r["no"],r["name"],r["code"],parameter(r["spec"]),parameter(r["material"]),r["per"],r["total"],r["unit"],
                          r["kind"],r["source"],r["area"],r.get("mark"),
                          " · ".join(filter(None,notes)),", ".join(r["docs"]),*prefix,*mass_values(r)])
@@ -97,8 +117,8 @@ def costing(bill):
     rows=[]
     for row in bill["rows"]:
         method=("不重复计价" if row.get("charge") is False else "核对原单业务价" if row.get("item")
-                else "待核价" if row["kind"] in ("配套","采购") else "按工艺核对")
-        notes=[row["note"],*(issue["text"] for issue in bill["issues"] if issue["no"]==row["no"])]
+                else "待核价" if row["kind"] in BOUGHT else "按工艺核对")
+        notes=[kit_reference(row),row["note"],*(issue["text"] for issue in bill["issues"] if issue["no"]==row["no"])]
         rows.append([row[k] for k in ("no","name","code","spec","material","kind","per","total","unit")]
                     +[method," · ".join(filter(None,notes)),bill["cabinet"],bill["revision"],
                       bill["bomRevision"] or "随工程版",bill["qty"]])

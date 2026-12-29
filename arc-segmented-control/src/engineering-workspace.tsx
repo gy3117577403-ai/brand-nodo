@@ -11,17 +11,17 @@ import { Select } from "./arc/select/select";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { SortableDataTable, sortDataTableRows, type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
 import { Textarea } from "./arc/textarea/textarea";
-import { actOnEngineering, engineeringFileUrl, engineeringTaskReference, getEngineeringQueue, returnReasons,
+import { actOnEngineering, engineeringTaskReference, getEngineeringQueue, returnReasons,
   type EngineeringQueue, type EngineeringState, type EngineeringTask, type ReturnKind } from "./engineering-api";
 import { quoteTimeInput } from "./quote-flow-api";
 import { explain, type Point } from "./selection-api";
-import { DrawingViewer } from "./selection-drawing";
+import { EngineeringTaskDrawing, type TaskDrawing } from "./engineering-original";
 import { CabinetEntry, CabinetWorkspace, cabinetHref, canOpenCabinet } from "./engineering-cabinet";
 import { EngineeringReminders } from "./engineering-reminders";
 import { EngineeringRecentReviews, recentReviews } from "./engineering-recent-reviews";
 import { EngineeringModelResources } from "./engineering-model-resources";
 import { EngineeringReviewStudio } from "./engineering-review-studio";
-import { EngineeringTaskDetail, ReviewStatus, engineeringTaskFiles } from "./engineering-task-detail";
+import { EngineeringTaskDetail, ReviewStatus } from "./engineering-task-detail";
 import { EngineeringWorkweek } from "./engineering-workweek";
 import { EngineeringQuoteCosting } from "./engineering-quote-costing";
 import { costingStatus } from "./quote-technical-costing-api";
@@ -56,7 +56,6 @@ const resultMessages = { claim: "已接单", return: "已退回，请销售补�
 function orderFilter(row: OrderDrawingRow): TaskFilter {
   return row.costing && row.status !== "done" ? "collaboration" : taskFilter(row.status);
 }
-type Filing = { task: EngineeringTask; file: string; point?: Point };
 type ReviewDialog = { task: EngineeringTask; action: "return" | "complete" };
 type TaskAction = keyof typeof resultMessages;
 type OrderDrawingRow = {
@@ -79,25 +78,15 @@ function dueTone(task: EngineeringTask, today: string) {
 }
 
 function EngineeringDrawing({ opened, onClose, onRestoreFocus }: {
-  opened: Filing; onClose: () => void; onRestoreFocus: (event: Event) => void;
+  opened: TaskDrawing; onClose: () => void; onRestoreFocus: (event: Event) => void;
 }) {
-  const { task, file, point } = opened;
-  const url = useCallback((id: string) => engineeringFileUrl(task.id, id), [task.id]);
-  const files = engineeringTaskFiles(task);
-  const fileTabs = files.map(({ file: entry, label }, index) => {
-    if (label === "主原图") return { value: entry.id, label: (entry.revisionLabel || task.drawingRevision) + " 主图" };
-    const sizeInName = label === "补件" && files.length === 2 ? entry.name.match(/\bA[0-6]\b/i)?.[0].toUpperCase() : "";
-    const shortLabel = sizeInName ? sizeInName + " " + label : files.length > 2 ? label + " " + index : label;
-    return { value: entry.id, label: shortLabel };
-  });
+  const { task } = opened;
   return <Dialog open onOpenChange={(value) => { if (!value) onClose(); }}>
     <DialogContent title={task.name + " · " + task.drawingRevision}
       closeLabel="关闭图纸预览"
       description={task.quoteCode + " · 明细 " + String(task.lineNumber).padStart(2, "0")} onCloseAutoFocus={onRestoreFocus}
       className="arc-workbench-theme eng-theme eng-drawing-dialog">
-      <DrawingViewer line={{ files: files.map(item => item.file), revisionLabel: task.drawingRevision }}
-        fileUrl={url} preferredFile={file} fileTabs={fileTabs}
-        locate={point ? { point, label: "补件问题", seq: 0 } : null} />
+      <EngineeringTaskDrawing {...opened} />
     </DialogContent>
   </Dialog>;
 }
@@ -234,7 +223,7 @@ function EngineeringTasks({ active, openCabinet, openCosting }: {
   const [listSort, setListSort] = useState<SortState | null>(null);
   const [compact, setCompact] = useState(() => matchMedia(compactQuery).matches);
   const [selection, setSelection] = useState<TaskSelection | null>(null);
-  const [viewer, openFile] = useState<Filing | null>(null);
+  const [viewer, openFile] = useState<TaskDrawing | null>(null);
   const [dialog, setDialog] = useState<ReviewDialog | null>(null);
   const [reason, setReason] = useState<ReturnKind>("details");
   const [note, setNote] = useState("");
@@ -469,7 +458,7 @@ function EngineeringTasks({ active, openCabinet, openCosting }: {
         setSelection({ id: updated.id, source: "queue" });
         selectStatus(taskFilter(updated.state));
         setDialog(null);
-        setNotice(resultMessages[action]);
+        setNotice([resultMessages[action], updated.modelNotice].filter(Boolean).join(" "));
         processing.current = false;
         setBusy(false);
         void refreshing();
@@ -625,8 +614,6 @@ function EngineeringWorkspace({ view, catalogHref, taskId, host, taskScroll, nav
   const active = view === "tasks";
   const [visitedTasks, setVisitedTasks] = useState(active);
   const [specTab, setSpecTab] = useState("spec");
-  const [drawing, setDrawing] = useState<Filing | null>(null);
-  const drawingOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => { if (active) setVisitedTasks(true); }, [active]);
   useLayoutEffect(() => { host.scrollTop = active ? taskScroll : 0; }, [active, host, taskId, taskScroll]);
   const openCosting = useCallback((id: string, category: "collaboration" | "done") => {
@@ -650,15 +637,7 @@ function EngineeringWorkspace({ view, catalogHref, taskId, host, taskScroll, nav
     </div>}
     {view === "costing" && taskId && <EngineeringQuoteCosting key={taskId} taskId={taskId} back={costingBack.href} />}
     {view === "models" && (taskId ? <CabinetWorkspace key={taskId} taskId={taskId} navigate={navigate}
-      specTab={specTab} onSpecTab={setSpecTab} onDrawing={(task, opener) => {
-      drawingOpener.current = opener;
-      setDrawing({ task, file: task.originalFileId });
-    }} /> : <CabinetEntry catalogHref={catalogHref} navigate={navigate} />)}
-    {view === "models" && drawing && drawing.task.id === taskId && <EngineeringDrawing opened={drawing}
-      onClose={() => setDrawing(null)} onRestoreFocus={event => {
-        event.preventDefault();
-        drawingOpener.current?.focus({ preventScroll: true });
-      }} />}
+      specTab={specTab} onSpecTab={setSpecTab} /> : <CabinetEntry catalogHref={catalogHref} navigate={navigate} />)}
   </>;
 }
 

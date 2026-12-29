@@ -1,6 +1,7 @@
 """Review and activate a configuration change against the original quotation line."""
 
 import json
+import logging
 import mount_editions as editions
 import engineering_choices as choices
 import uuid
@@ -27,7 +28,7 @@ import ae_panels
 import ae_controls
 import ae_entry
 import ae_fastening
-from workspace_common import encoded, need, string
+from workspace_common import Problem, encoded, need, string
 
 
 def parts_key(parts):
@@ -94,7 +95,7 @@ def initialize(db, task, exchange):
     source = cabinet.cabinet_specs(task)
     existing = baseline(db, task, rows, source)
     if existing and existing["state"] != "failed":
-        return
+        return existing["revision"]
     items = cabinet.previews(db, task["id"])
     payload = cabinet.prepare_preview(db, task, {"dimensions": source["dimensions"]}, source, 0, {}, verify_stock=True)
     packet = engineering.configuration_packet(task)
@@ -109,7 +110,34 @@ def initialize(db, task, exchange):
         sheet = ae_lockcuts.explicit(db, task["company"], payload)
         ae_lockcuts.apply(payload, sheet, initial=True)
         ae_fixings.apply(payload, sheet, initial=True)
-    cabinet.queue_preview(db, task, payload, exchange, items)
+    return cabinet.queue_preview(db, task, payload, exchange, items)
+
+
+def initialize_claimed(db, claimed, exchange, *, team, cad_root=None):
+    """Start the accepted handoff independently of the browser and its draft."""
+    try:
+        # The claim and its audit have committed. An intervening return, new
+        # drawing or reassignment must not launch a job for the earlier owner.
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            task = engineering.find(db, claimed["company"], claimed["id"], team=team)
+            if (task["state"] != "working" or task["version"] != claimed["version"]
+                    or task["assignee"] != claimed["assignee"]):
+                return ""
+            revision = initialize(db, task, exchange)
+            preview = next(row for row in cabinet.previews(db, task["id"]) if row["revision"] == revision)
+        # The CAD worker and archive observer must both see the committed row.
+        if preview["state"] == "queued":
+            _, message = cabinet.synchronize(db, preview, exchange, cabinet.worker_state(exchange), cad_root=cad_root)
+            return message
+        return ""
+    except Problem as error:
+        return "三维暂未生成。" + error.message
+    except Exception:
+        # A failed launch is recoverable via the existing model page. Never
+        # report a failed claim or expose a filesystem/database error to a user.
+        logging.getLogger(__name__).exception("Unable to start cabinet model after engineering claim")
+        return "三维暂未就绪，请打开工程查看或重试。"
 
 
 def verification_view(db, task, member, exchange, viewer_available, standard_parts, *, cad_root=None):

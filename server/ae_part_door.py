@@ -4,6 +4,7 @@ from math import hypot, isclose, sqrt
 
 from ae_part_holes import mark
 from ae_sheet_fit import Crowded
+from ae_sheet_info import TOLERANCES
 from ae_sheet_layout import center
 from ae_sheet_marks import number
 
@@ -12,11 +13,17 @@ def _caption(g, text, x, y, h=3.8):
     g.text(text, x, y, h, layer="NOTE", limit=164)
 
 
-def _notes(g, request, lines):
-    y = 285 - len(lines)*6.6
-    g.text("技术要求", 31, y, 4.1, left=True, layer="NOTE")
+def _notes(g, request, pieces, lines):
+    from ae_sheet_reviews import sheet_notes
+
+    part = g.sheet["key"]
+    lines.extend(sheet_notes(part, request, pieces, g.sheet.get("reviewFacts")))
+    lines.append("图签长、宽为本版展开尺寸。待核项不得据图加工，未经签审不得投产。")
+    step = 5.9 if part == "formed_mount" else 6.6
+    y = 285 - len(lines)*step
+    g.text("技术要求（原图工艺待核）", 31, y, 4.1, left=True, layer="NOTE")
     for i, line in enumerate(lines, 1):
-        g.text(f"{i}. {line}", 31, y+i*6.6, 3.55, left=True, layer="NOTE", limit=198)
+        g.text(f"{i}. {line}", 31, y+i*step, 3.55, left=True, layer="NOTE", limit=198)
     g.text(" ".join(request["drawingProject"].split()), 240, 228, 3.55,
            left=True, limit=170, layer="NOTE")
 
@@ -112,10 +119,9 @@ def _door(g, views, mesh, pieces, request):
     _door_section(g, door, y, left, right)
     if not cut and any(lock.get("kind") == "MS813" for lock in request.get("lockPlan", ())):
         _caption(g, "MS813 仅定位，门板未开锁孔。固定方式待核。", 327, 210)
-    _notes(g, request, [
-        "去除飞边、毛刺，板面不得有划伤。折弯时避免拉边，四角焊后打磨平整。",
+    _notes(g, request, pieces, [
+        "去除飞边、毛刺，板面不得有划伤、破损。折弯时避免拉边，四角焊后打磨平整。",
         "工程开孔、孔号及定位基准见同版孔位表。" if cut else "本图为成形件，弯角件、铰链管位置见门板焊接图。",
-        "图签长、宽为本版展开尺寸。未经签审不得投产。",
     ])
     return mark(g, mesh, pieces, request, pos,
                 {"door": ("door", "main", "-x", "-z", right, foot, right+9, foot+9)})
@@ -199,6 +205,7 @@ def _mount(g, views, mesh, pieces, request):
     part, main = pieces["mount"], views["main"]
     w, _, h = part["size"]
     a, b, radius, corner = _slots(main, w, h)
+    g.sheet["reviewFacts"] = dict(slotX=float(2*a), slotZ=float(2*b))
     r = g.ratio
     x, y = 128, 144
     left, right = x-w/(2*r), x+w/(2*r)
@@ -218,10 +225,10 @@ def _mount(g, views, mesh, pieces, request):
     studs = {round(center(piece, 2), 4) for key, piece in pieces.items() if key.startswith("stud_")}
     if len(studs) == 2:
         _caption(g, f"槽底弧心纵距 {number(2*b)}，螺柱纵距 {number(max(studs)-min(studs))}。装配见 AZ-03。", 321, 211)
-    _notes(g, request, [
-        "去除飞边、毛刺，板面不得有划伤。槽宽和槽底半径见 A。",
-        "板面工程开孔及定位基准见同版孔位表。" if _has_cuts(part) else "按成品外边核对槽口位置，装配时板面朝门。",
-        "图签长、宽为本版展开尺寸。未经签审不得投产。",
+    _notes(g, request, pieces, [
+        TOLERANCES,
+        "去除飞边、毛刺，板面不得有划伤。槽宽和槽底半径见 A。"
+        + ("工程开孔见同版孔位表。" if _has_cuts(part) else "按成品外边核对槽口位置，装配时板面朝门。"),
     ])
     return mark(g, mesh, pieces, request, {"main": (x, y)},
                 {"mount": ("mount", "main", "x", "-z", left, foot, left-13, foot+8)})
@@ -231,8 +238,8 @@ def annotate(g, part, views, mesh, pieces, request):
     if part == "formed_brace":
         from ae_part_door_brace import draw
 
-        notes = draw(g, views, pieces["brace_left"], request, _cut)
-        _notes(g, request, notes)
+        notes = draw(g, views, pieces["brace_left"], _cut)
+        _notes(g, request, pieces, [TOLERANCES, *notes])
         result = []
     elif part == "formed_door":
         result = _door(g, views, mesh, pieces, request)

@@ -150,8 +150,9 @@ def draw_view(paper,objects,frame,mode,title,width,hinge,leaders=False):
 
 
 def documents(bill,mesh,scene,sheet,*,printable=False):
-    width,height,depth=bill["size"]
-    size=" × ".join(f"{n:g}" for n in bill["size"])
+    from ae_installation_rules import adaptive
+
+    width=bill["size"][0]
     hinge=mesh.get("hinge") or [9.1,8.5]
     rows=bill["rows"]
     objs=[]
@@ -163,6 +164,18 @@ def documents(bill,mesh,scene,sheet,*,printable=False):
             objs.append(dict(no=p["no"],layer="CABINET",face=hand,solids=[p],id=p["id"]))
     for p in scene["placements"]:
         objs.append(dict(p,layer="FITTING",face=p.get("face","right" if p["side"]=="右门" else "left")))
+    if printable and adaptive(sheet, rows):
+        from ae_installation_adaptive import installation_pages
+        yield from installation_pages(bill, objs, sheet)
+    else:
+        yield from _reference_pages(bill, objs, hinge, sheet, printable)
+    yield from _components(bill, objs, width, hinge)
+
+
+def _reference_pages(bill, objs, hinge, sheet, printable):
+    width=bill["size"][0]
+    size=" × ".join(f"{n:g}" for n in bill["size"])
+    rows=bill["rows"]
     if printable:
         from ae_installation import Installation
         paper=Installation(bill,objs,hinge,sheet)
@@ -221,8 +234,11 @@ def documents(bill,mesh,scene,sheet,*,printable=False):
                 paper.text(408,y,(p["mode"].split(" · ")[0] or "装配")[:8],2.85,"FITTING","right")
                 paper.line(242,y-5,408,y-5)
             yield paper,area+"装配与定位"+(f" {start//21+1}" if start else ""),serial,numbers,"installation"
+
+
+def _components(bill, objs, width, hinge):
     # A missing flat pattern may never be inferred from a triangulated outer envelope.
-    for r in rows:
+    for r in bill["rows"]:
         if r["kind"]!="自制" or not r.get("item") or r.get("standardDrawing"):continue
         group=next((obj for obj in objs if obj["no"]==r["no"]),None)
         if not group:continue

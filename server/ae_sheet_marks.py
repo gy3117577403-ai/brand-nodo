@@ -62,8 +62,6 @@ def _clipped_line(a, b, x, y, radius):
 
 def _crop(items, x, y, radius, layers=("VIEW",)):
     # Preserve curves entirely within the circle. Only trim crossing edges.
-    from ezdxf import path
-
     for item in items:
         if item["layer"] not in layers:
             continue
@@ -85,6 +83,12 @@ def _crop(items, x, y, radius, layers=("VIEW",)):
             if (min(px for px, _ in coords) > x + radius or max(px for px, _ in coords) < x - radius
                     or min(py for _, py in coords) > y + radius or max(py for _, py in coords) < y - radius):
                 continue
+            if all(c[0] == "L" for c in commands[1:]):
+                for a, b in zip(coords, coords[1:]):
+                    if segment := _clipped_line(a, b, x, y, radius):
+                        yield dict(op="path", layer=item["layer"], lw=item["lw"], d=segment)
+                continue
+            from ezdxf import path
             curve = path.Path(commands[0][1:])
             for cmd, *v in commands[1:]:
                 if cmd == "C":
@@ -105,8 +109,8 @@ class Paper:
         self.ratio = sheet["ratio"]
         self.items = sheet["items"]
         self.occupied = []
-        from ae_sheet_bridge import BOOK_PARTS
-        self.scaled = sheet.get("key") in BOOK_PARTS or sheet.get("key") == "position"
+        from ae_sheet_bridge import SHEETS
+        self.scaled = sheet.get("key") in SHEETS or sheet.get("key") == "position"
         self.bom_rows = len(sheet.get("bom", ()))
 
     def path(self, points, layer="DIM", lw=.18, fill=False):

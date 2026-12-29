@@ -7,8 +7,8 @@ class _Paper:
         if (width, height) != (420, 297):
             raise ValueError("工程样板统一使用横向 A3")
         self.width = width
-        from ae_sheet_bridge import BOOK_PARTS
-        self.engineering = sheet.get("key") in BOOK_PARTS or sheet.get("key") == "position"
+        from ae_sheet_bridge import SHEETS
+        self.engineering = sheet.get("key") in SHEETS or sheet.get("key") == "position"
         self.items = []
         self.layer = "FRAME"
         self.pen, self.fine, self.axis = .35, .18, .60
@@ -107,7 +107,11 @@ def _title(p, title, ratio):
 
     p.label(x + 5, 253.5, title.get("revision"), 3.2, 8)
     p.label(x + 44, 253.5, title.get("change"), 3.2, 14)
-    p.label(x + 105, 250, title.get("material"), 6.6, 48)
+    if title.get("plateWeight"):
+        p.label(x + 105, 243, title.get("material"), 5.3, 48)
+        p.label(x + 105, 251.5, f"板件净重 {title['plateWeight']} kg", 3.6, 48)
+    else:
+        p.label(x + 105, 246.5 if title.get("stage") else 250, title.get("material"), 6.6, 48)
     cuts = (80, 88.3, 96.65, 105, 113.35, 121.7, 130)
     for dx in cuts[1:-1]:
         p.line(x + dx, 257, x + dx, 264)
@@ -121,8 +125,14 @@ def _title(p, title, ratio):
         p.line(x + dx, 264, x + dx, 283)
     for dx in (86.5, 93, 99.5):
         p.line(x + dx, 274, x + dx, 283)
-    for dx, text in ((93, "阶段标记"), (112, "重量"), (124, "比例")):
+    for dx, text in ((93, "阶段标记"), (124, "比例")):
         p.label(x + dx, 269, text, 4.45, 22)
+    if title.get("stage"):
+        p.label(x + 112, 269, "重量 kg", 3.5, 10.8)
+    else:
+        p.label(x + 112, 269, "重量", 4.45, 22)
+    for i, ch in enumerate(title.get("stage", "")):
+        p.label(x + 83.25 + 6.5*i, 278.5, ch, 3.7, 5.5)
     p.label(x + 112, 278.5, title.get("weight"), 3.5, 10.8)
     p.label(x + 124, 278.5, title.get("scale", f"1:{ratio:g}"), 3.5, 10.8)
     for dx, key in ((92, "count"), (118, "page")):
@@ -134,9 +144,10 @@ def _title(p, title, ratio):
         p.line(x + 130, y, x + 180, y)
     p.line(x + 145, 236, x + 145, 256)
     p.label(x + 137.5, 241, "表面处理", 4.45, 13.7)
-    p.label(x + 137.5, 251, "表面积", 4.45, 13.7)
+    flat = title.get("flatArea")
+    p.label(x + 137.5, 251, "展开面积" if flat else "表面积", 3.7 if flat else 4.45, 13.7)
     p.label(x + 162.5, 241, title.get("finish"), 4.45, 33)
-    p.label(x + 162.5, 251, title.get("area"), 3.5, 33)
+    p.label(x + 162.5, 251, f"{flat} m²" if flat else title.get("area"), 3.5, 33)
     p.label(x + 155, 261, title.get("number"), 5.1, 48)
     p.label(x + 155, 271, title.get("name"), 6.6, 48)
 
@@ -172,6 +183,6 @@ def frame_items(sheet):
     paper = _Paper(sheet)
     _border(paper)
     _title(paper, sheet["title"], sheet["ratio"])
-    if sheet["key"] == "door_weld":
+    if sheet["key"] in ("door_weld", "door_right_weld"):
         _door_bom(paper, sheet.get("bom", []))
     return paper.items

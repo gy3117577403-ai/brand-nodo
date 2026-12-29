@@ -9,6 +9,9 @@ from ae_delivery import collect_kits, parameter
 _METALS = {"cold_rolled": "冷轧板", "galvanized": "镀锌板", "stainless": "不锈钢板"}
 _LOCKS = {"MS813": "MS813 小方锁", "MS821": "MS821 大锁"}
 
+# Reference-order notes only. They are not tolerances on new CAD geometry.
+TOLERANCES = "原图未注尺寸公差 GB1804-m、形位公差 GB1184-k，其余按京能标准，适用性待核。"
+
 
 def _stock(request, params, key):
     """Use the selected stock, never a template's example paint or sales preview."""
@@ -82,7 +85,8 @@ def assembly_info(title, mesh, pieces, request, hole_count):
 
     hand = {"left": "左铰链", "right": "右铰链"}.get(request.get("doorHinge"))
     metal = _sheet(pieces["wrap"], stock)
-    note("AE 单门箱", hand, f"{subject} {metal}" if metal else "")
+    double = "door_right" in pieces
+    note("AE 双门箱" if double else "AE 单门箱", "" if double else hand, f"{subject} {metal}" if metal else "")
     door = pieces.get("door", {})
     gauge = _sheet(door, {})
     if "mount" in pieces:
@@ -114,13 +118,19 @@ def assembly_info(title, mesh, pieces, request, hole_count):
         review = "弯角件与门锁固定点待核" if locks and "lockBraceRule" in pending else "弯角件固定点待核"
     else:
         review = "固定点或板面加工待核" if pending else ""
-    note(_lock_note(locks, pieces.get("door", {})), review)
+    doors = {"holes": [cut for k in ("door", "door_right") for cut in pieces.get(k, {}).get("holes", ())]}
+    note(_lock_note(locks, doors), review)
     if hole_count:
         visible = {h["id"] for p in pieces.values() for h in p.get("holes", ()) if h.get("cutStatus") != "outside"}
         faces = {h["face"] for h in params.get("holes", ()) if h["id"] in visible}
-        note("门孔按柜体左上角定位" if "door" in faces else "",
+        note("门孔按柜体左上角定位" if "door" in faces and not double else "",
              "顶孔按顶板左后角定位" if "top" in faces else "")
         note(f"工程开孔 {hole_count} 处", "孔号、基准及坐标见同版孔位表")
     note("配件位置及数量见同版 AZ-01 装配图" if request.get("delivery") else "配件位置及数量见本版工程明细")
+    from ae_sheet_bridge import BOOK_PARTS, is_pilot, print_parts
+    if is_pilot(request) and print_parts(request) == BOOK_PARTS:
+        from ae_sheet_reviews import sheet_notes
+        lines.append("原图未注尺寸 GB1804-m，形位 GB1184-k，待核。")
+        lines.extend(sheet_notes("assembly", request, pieces))
     note("本图供工程核对", "未经签审不得投产")
     return title, lines

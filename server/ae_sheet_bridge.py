@@ -18,9 +18,11 @@ BOOK_PARTS = {"assembly": "assembly", "body_weld": "weld",
 # Native component, and the two axes of the flat cut to put in the length/width cells.
 BLANKS = {"formed_top": ("top", (1, 0)), "formed_bottom": ("bottom", (1, 0)),
           "formed_wrap": ("wrap", (0, 1)), "formed_mount": ("mount", (1, 0)),
+          "formed_door_right": ("door_right", (1, 0)),
           "formed_door": ("door", (1, 0)), "formed_brace": ("brace_left", (0, 1))}
 FIXED_EDITION = 2
 ASSEMBLY_EDITION = 3
+PROJECTION_EDITION = 1
 INSTALLATION_EDITION = 1
 FIELD_EDITION = 2
 INSTALLATION_RATIO = 5
@@ -41,8 +43,12 @@ SHEETS = {
     "formed_wrap": ("围板零件图", "围板", 6),
     "formed_mount": ("安装板零件图", "安装板", 6),
     "formed_door": ("门板零件图", "门板", 6),
+    "door_right_weld": ("右门板焊接图", "右门板焊接", 8),
+    "formed_door_right": ("右门板零件图", "右门板", 6),
     "formed_brace": ("弯角件零件图", "弯角件", 3),
 }
+# Fractional denominators are also used by some small door and brace sheets.
+ADAPTIVE_RATIOS = (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 16, 20, 25, 30, 40, 50, 75, 100)
 SCALES = {
     "assembly": (5, 6),
     "body_weld": (5, 6),
@@ -54,11 +60,22 @@ SCALES = {
     "formed_door": (2.5, 3, 4, 5),
     "formed_brace": (2, 2.5, 3),
 }
+SCALES.update(door_right_weld=ADAPTIVE_RATIOS, formed_door_right=ADAPTIVE_RATIOS)
+
+
+def sheet_title(part, request):
+    if request["parameters"]["configuration"]["kind"] == "double":
+        if part == "assembly":
+            return "总装图", "AE箱双开门"
+        if part in ("door_weld", "formed_door"):
+            name, title, _ = SHEETS[part]
+            return "左" + name, "左" + title
+    return SHEETS[part][:2]
 
 
 def sheet_scale(part, ratio):
     """Use the actual selected denominator, including fractional A3 scales."""
-    if type(ratio) not in (int, float) or ratio not in SCALES[part]:
+    if type(ratio) not in (int, float) or part not in SHEETS or ratio not in ADAPTIVE_RATIOS:
         raise ValueError("标准图打印比例不在本图允许范围内")
     return f"1:{ratio:g}"
 
@@ -66,31 +83,43 @@ def sheet_scale(part, ratio):
 def applies(request):
     p = request.get("parameters", {})
     config = p.get("configuration") or {}
-    return (bool(request.get("drawingProject")) and config.get("kind") == "single"
-            and config.get("version") == 2 and config.get("templateId") == "AE-SINGLE-02"
-            and (p.get("width"), p.get("height"), p.get("depth")) == (400, 570, 250))
+    return (bool(request.get("drawingProject")) and config.get("version") == 2
+            and (config.get("kind"), config.get("templateId")) in
+            (("single", "AE-SINGLE-02"), ("double", "AE-DOUBLE-02"))
+            and all(type(p.get(k)) in (int, float) and math.isfinite(p[k]) and p[k] > 0
+                    for k in ("width", "height", "depth")))
 
 
-def print_parts(request):
-    """The extended part set needs the standard AE single-door pair of formed braces.
-
-    A missing or substituted component must never be invented for a print run.
-    Keep the previous engineering book available to other configurations.
-    """
-    if not applies(request):
-        return {}
+def is_pilot(request):
+    """Use the measured sample only where its exact door and brace construction applies."""
+    p = request.get("parameters", {})
+    if (not applies(request) or p["configuration"]["kind"] != "single"
+            or (p["width"], p["height"], p["depth"]) != (400, 570, 250)
+            or (p.get("structureMachining") or {}).get("braceDisabled")):
+        return False
     schema = request.get("materialBom") or {}
     spec = schema.get("spec") or {}
     core = schema.get("structurePlan") or {}
-    panels = core.get("panels") or {}
-    brace = panels.get("brace") or {}
-    if (spec.get("model") == "AE-101" and spec.get("doors") == 1
-            and spec.get("hinge") in ("left", "right")
-            and brace.get("length") == 510 and brace.get("perUnit") == 2
-            and not brace.get("profile") and not core.get("folded")
-            and core.get("width") and core.get("height")):
-        return BOOK_PARTS
-    return PARTS
+    brace = (core.get("panels") or {}).get("brace") or {}
+    return bool(spec.get("model") == "AE-101" and spec.get("doors") == 1
+                and spec.get("hinge") in ("left", "right")
+                and brace.get("length") == 510 and brace.get("perUnit") == 2
+                and not brace.get("profile") and not core.get("folded")
+                and core.get("width") and core.get("height"))
+
+
+def print_parts(request):
+    """One sheet per real native part, in book order, independent of engine IDs."""
+    if not applies(request):
+        return {}
+    p = request["parameters"]
+    parts = dict(BOOK_PARTS)
+    parts.pop("formed_brace")
+    if p["configuration"]["kind"] == "double":
+        parts.update(door_right_weld="weld", formed_door_right="formed")
+    if not (p.get("structureMachining") or {}).get("braceDisabled"):
+        parts["formed_brace"] = "formed"
+    return parts
 
 
 _FIELD_COUNTS = {"wrap": 1, "top": 1, "bottom": 1, "door": 1, "tube": 2, "brace": 2,
@@ -262,11 +291,16 @@ def _verify(work, source, returned, expected, signature):
     number = expected["attributes"]["图纸编号"]
     if len(frame) < 8 or not number or number not in titles:
         raise ValueError("标准图回读缺少图框或工程图号")
-    if expected["part"] in BOOK_PARTS:
+    if expected["part"] in SHEETS:
         scale = sheet_scale(expected["part"], ratio)
         attrs = expected["attributes"]
-        if attrs.get("图纸比例") != scale or not {scale, attrs.get("标记A"), SHEETS[expected["part"]][1]} <= titles:
+        if attrs.get("图纸比例") != scale or not {scale, attrs.get("标记A"), attrs.get("图纸名称")} <= titles:
             raise ValueError("标准图 DWG 回读图名、版次或打印比例不符")
+    elif expected.get("installationTitle"):
+        from ae_installation_rules import RATIOS
+        if (ratio not in RATIOS or not {f"1:{ratio:g}", expected["attributes"].get("标记A"),
+                                        expected["installationTitle"]} <= titles):
+            raise ValueError("装配图 DWG 回读图名、版次或打印比例不符")
     elif number in POSITION_PAGES:
         if (ratio not in POSITION_RATIOS
                 or not {f"1:{ratio}", expected["attributes"].get("标记A"), POSITION_PAGES[number]} <= titles):
@@ -349,7 +383,7 @@ def adapters(work, request, scene=None):
 
         @wraps(native)
         def compose(ident, p, job, components):
-            if ident in ("door_weld", "body_weld"):
+            if ident in parts and parts[ident] == "weld":
                 return pending(ident, components)
             return native(ident, p, job, components)
 
@@ -378,7 +412,8 @@ def adapters(work, request, scene=None):
             write_plots(work / "standard", [data["sheet"] for data in plan.values()])
             for part, data in plan.items():
                 entry = sheets[part]
-                if (data["attributes"]["图纸编号"] != data["number"]
+                if ((data["name"], data["attributes"].get("图纸名称")) != sheet_title(part, request)
+                        or data["attributes"]["图纸编号"] != data["number"]
                         or data["attributes"]["图纸比例"] != sheet_scale(part, data["sheet"]["ratio"])
                         or data["ratio"] != data["sheet"]["ratio"]):
                     raise ValueError("标准图图号或比例与图签不符")
@@ -388,7 +423,10 @@ def adapters(work, request, scene=None):
                     entry["bookHash"] = hashlib.sha256((work / "standard/sheets.pdf").read_bytes()).hexdigest()
                 entry.update(name=data["name"], attributes=data["attributes"], sheetStyle=STYLE,
                              plotRatio=data["ratio"], holeAnnotations=data.get("holeAnnotations", []),
-                             standardPreviewHash=hashlib.sha256(preview).hexdigest())
+                             standardPreviewHash=hashlib.sha256(preview).hexdigest(),
+                             projectionCheck=data["sheet"]["projectionCheck"])
+                if data["sheet"].get("reviewFacts"):
+                    entry["reviewFacts"] = data["sheet"]["reviewFacts"]
                 if part in BLANKS:
                     entry["titleBlank"] = data["titleBlank"]
                 if part in ("assembly", "body_weld"):

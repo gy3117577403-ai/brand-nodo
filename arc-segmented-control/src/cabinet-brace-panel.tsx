@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {usesBrace} from "./ae-assembly-policy";
 import {RotateCcw} from "lucide-react";
 import {Select} from "./arc/select/select";
 import {engineeringSelectPopup} from "./engineering-project-picker";
@@ -58,6 +59,7 @@ export function BracePanel({input,test,update,edit}:Props&{edit?:BraceEdit}){
   const height=+draft.dimensions.height,dual=draft.model==="AE-202";
   const error=positionError(pos,height,2*rule.minMargin,code);
   const b=doorBraces(height,dual,rule,error?position:pos,code);
+  const applied=usesBrace({model:draft.model,hinge:draft.doorHinge},rule,b,code);
   const issues=error?[error]:test.error?[test.error]:test.adjusting?[]:test.result?.problems??[];
   const label=issues.length?"请调整":!test.ready?"核对中":edit?.restore?"恢复标配":manual||edit?"手动选配":"已标配";
   const metric=braceMeasure(draft.sheetStock,rule,b,code);
@@ -114,7 +116,7 @@ export function BracePanel({input,test,update,edit}:Props&{edit?:BraceEdit}){
         <div><dt>{dual?"铰链侧 / 中缝侧孔心":"铰链侧 / 锁侧孔心"}</dt><dd>{mm(b.hole)} / {mm(b.seamHole)} mm</dd></div>
         <div><dt>每根排孔</dt><dd>{b.count} × Ø{section.bore} · 间距 {section.pitch} mm</dd></div>
         <div><dt>首末孔距端</dt><dd>{b.count?mm(b.first)+" mm":""}</dd></div>
-        <div><dt>{v?"排孔面端孔":"两端孔"}</dt><dd>Ø{section.endBore} · 距端 {section.endInset} mm{!v&&rule.pending&&" · 试装待核"}</dd></div>
+        <div><dt>{v?"排孔面端孔":"两端孔"}</dt><dd>Ø{section.endBore} · 距端 {section.endInset} mm{!v&&!applied&&rule.pending&&" · 试装待核"}</dd></div>
         {v&&<div><dt>背面孔</dt><dd>{v.backCount} × Ø{v.backBore} · 端距 {v.backInset} mm</dd></div>}
       </dl>
     </section>}

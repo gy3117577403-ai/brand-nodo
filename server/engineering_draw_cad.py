@@ -280,7 +280,9 @@ class CadHelpers(MetaPathFinder):
     names = frozenset({"engineering_openings", "engineering_opening_cad", "engineering_hinge_cad", "engineering_structure_cad", "engineering_assembly_layers", "workspace_common",
                        "ae_sheet", "ae_sheet_frame", "ae_sheet_dxf", "ae_sheet_views", "ae_sheet_plot",
                        "ae_sheet_bridge", "ae_sheet_layout", "ae_sheet_fit", "ae_sheet_marks", "ae_sheet_info", "ae_sheet_assembly",
-                       "ae_sheet_reviews", "ae_projection_check",
+                       "ae_sheet_reviews", "ae_projection_check", "ae_sheet_orthography", "ae_sheet_series",
+                       "ae_bom_integrity", "ae_installation_rules", "ae_installation_adaptive",
+                       "ae_installation_enlargements", "ae_installation_register",
                        "ae_part_case", "ae_part_door", "ae_part_door_brace", "ae_part_holes",
                        "ae_installation", "ae_installation_table", "ae_installation_field",
                        "ae_installation_views", "ae_installation_joint", "ae_installation_fittings",
@@ -391,6 +393,9 @@ def run(legacy, folder):
         if ae_sheet_bridge.applies(request) and request.get("delivery"):
             from ae_delivery_cad import scene_for
             scene = scene_for(work, request)
+        if ae_sheet_bridge.applies(request) and not ae_sheet_bridge.is_pilot(request):
+            from ae_sheet_orthography import series_adapters
+            adapters.append(series_adapters(ae_sheet_bridge.print_parts(request)))
         adapters.append(ae_sheet_bridge.adapters(work, request, scene))
         install_adapters(engine / "src", *adapters)
         import build_cabinet

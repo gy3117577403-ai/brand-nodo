@@ -1,4 +1,4 @@
-"""Contract tests for the nine-sheet AE book and layout-only archive upgrades."""
+"""Contract tests for single/double AE books and layout-only archive upgrades."""
 
 import copy
 import json
@@ -37,21 +37,25 @@ class PartBookTest(unittest.TestCase):
         self.assertEqual(sum(q["op"] == "path" and q.get("fill", False) for q in g.items), 3)
         self.assertEqual(sum(q["layer"] == "VIEW" for q in g.items), 2)
 
-    def test_only_existing_single_door_components_enable_the_book(self):
+    def test_only_exact_sample_uses_pilot_layout_but_all_ae_sizes_get_the_book(self):
         p = sample()
+        self.assertTrue(bridge.is_pilot(p))
         self.assertEqual(bridge.print_parts(p), bridge.BOOK_PARTS)
         p["materialBom"]["spec"]["hinge"] = "right"
+        self.assertTrue(bridge.is_pilot(p))
         self.assertEqual(bridge.print_parts(p), bridge.BOOK_PARTS)
         plan = p["materialBom"]["structurePlan"]
         for brace in ({}, dict(length=940, perUnit=2), dict(length=510, perUnit=1),
                       dict(length=510, perUnit=2, profile="Z")):
             plan["panels"]["brace"] = brace
-            self.assertEqual(bridge.print_parts(p), bridge.PARTS)
+            self.assertFalse(bridge.is_pilot(p))
+            self.assertEqual(bridge.print_parts(p), bridge.BOOK_PARTS)
         p = sample()
         p["materialBom"]["structurePlan"]["folded"] = True
-        self.assertEqual(bridge.print_parts(p), bridge.PARTS)
+        self.assertFalse(bridge.is_pilot(p))
+        self.assertEqual(bridge.print_parts(p), bridge.BOOK_PARTS)
         p["parameters"]["height"] = 800
-        self.assertFalse(bridge.print_parts(p))
+        self.assertEqual(bridge.print_parts(p), bridge.BOOK_PARTS)
         self.assertFalse(bridge.print_parts(dict(sample(), drawingProject="")))
 
     def test_hole_differences_do_not_create_items_or_change_cuts(self):
@@ -73,8 +77,10 @@ class PartBookTest(unittest.TestCase):
             self.assertEqual("未选配" in strip["text"], not installed)
             self.assertTrue(all("待核" in item["text"] for item in (brace, strip)))
 
-    def archive(self, damage=None):
+    def archive(self, damage=None, *, request=None):
         # Native IDs follow the engine. Paper order follows the drawing index.
+        request = request or sample()
+        parts = bridge.print_parts(request)
         with TemporaryDirectory() as tmp, ZipFile(Path(tmp) / "book.zip", "w") as bundle:
             out = Path(tmp)
             (out / "standard").mkdir()
@@ -87,10 +93,10 @@ class PartBookTest(unittest.TestCase):
                 bundle.writestr(name, body)
                 return drawings.digest(body)
 
-            for i, part in enumerate(reversed(bridge.BOOK_PARTS), 1):
+            for i, part in enumerate(reversed(parts), 1):
                 key = f"d{i}"
-                title, name, _ = bridge.SHEETS[part]
-                pages.append(dict(key=key, name=title, code=f"TEST-{i}", category=bridge.BOOK_PARTS[part]))
+                title, name = bridge.sheet_title(part, request)
+                pages.append(dict(key=key, name=title, code=f"TEST-{i}", category=parts[part]))
                 preview = part.encode()
                 files[key + ".svg"] = (title, preview)
                 scale = bridge.SCALES[part][0]
@@ -109,7 +115,7 @@ class PartBookTest(unittest.TestCase):
                 records.append(entry)
             if damage:
                 damage(records, paths)
-            drawings._archive_pdfs(out, bundle, paths, records, pages, files, sample())
+            drawings._archive_pdfs(out, bundle, paths, records, pages, files, request)
             return pages, files
 
     def test_all_nine_in_order_keep_native_file_keys(self):
@@ -137,6 +143,27 @@ class PartBookTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.archive(change)
 
+    def test_book_tracks_real_doors_and_explicit_brace_omission(self):
+        for double, disabled, count, number in ((False, True, 8, "八"), (False, False, 9, "九"),
+                                                (True, True, 10, "十"), (True, False, 11, "十一")):
+            with self.subTest(double=double, disabled=disabled):
+                p = sample()
+                p["parameters"].update(width=1200 if double else 1000, height=1800, depth=600,
+                                       structureMachining=dict(braceDisabled=disabled))
+                if double:
+                    p["parameters"]["configuration"].update(kind="double", templateId="AE-DOUBLE-02")
+                    p["materialBom"]["spec"].update(model="AE-202", doors=2)
+                pages, files = self.archive(request=p)
+                names = ["总装图", "箱体焊接图", "顶板零件图", "底板零件图", "围板零件图", "安装板零件图"]
+                names += (["左门板焊接图", "左门板零件图", "右门板焊接图", "右门板零件图"]
+                          if double else ["门板焊接图", "门板零件图"])
+                if not disabled:
+                    names.append("弯角件零件图")
+                self.assertEqual([s["name"] for s in pages], names)
+                self.assertEqual([s["key"] for s in pages], [f"d{i}" for i in range(count, 0, -1)])
+                self.assertEqual(len([k for k in files if k.endswith(".pdf")]), count + 1)
+                self.assertEqual(files["sheets.pdf"][0], number + "张工程图合订本.pdf")
+
     def test_upgrade_binds_flat_and_formed_sources_and_prior_position_sheets(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
@@ -150,7 +177,9 @@ class PartBookTest(unittest.TestCase):
             db.execute("INSERT INTO engineering_drawing_files VALUES('prior',?,?)", (name, body))
             return drawings.digest(body)
 
-        for n, part in enumerate(bridge.BLANKS, 1):
+        single = [p for p in bridge.BLANKS if p in bridge.BOOK_PARTS]
+        self.assertEqual(len(single), 6)
+        for n, part in enumerate(single, 1):
             name = "加强件" if part == "formed_brace" else bridge.SHEETS[part][1]
             code = f"TEST-{n}"
             formed, flat = f"d{n}", f"d{n+6}"

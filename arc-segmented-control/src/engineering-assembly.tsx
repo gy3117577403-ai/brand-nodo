@@ -151,6 +151,7 @@ export function EngineeringAssembly({originalBoards,draftBoards,originalSheet,on
   const spec=getSpec({model:preview.spec.model,dimensions:preview.spec,doorHinge:preview.spec.hinge});
   const editable=draft&&!readOnly&&!viewing;
   return <AssemblyScene key={project} sheet={preview} refreshing={!sheet} items={viewing?[]:items} records={records} projectCatalog={catalog} status={status}
+    materialHost={materialHost} originalActive={originalActive}
     engineering={{stock,project,listHost:materialHost,comparison,onQuestion,pending:pending?.project===project&&pending.revision===revision?pending:undefined,
       schedule:(id,label)=>{if(startEdit){setPending({id,label,project,revision});startEdit();}},consume:()=>setPending(undefined),
       draft:editable?draft:undefined,apply:onApply,replace,startEdit,undo,refreshMounts:editable?retryLive:undefined,

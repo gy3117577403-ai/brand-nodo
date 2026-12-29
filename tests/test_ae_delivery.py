@@ -144,7 +144,12 @@ class DeliveryTest(unittest.TestCase):
 
     def test_orphan_and_stock_shortage(self):
         req, mesh, scene = fixture()
-        req["materialBom"]["rows"][0].update(rod=dict(length=570.5, stock=520.6, extension=49.9))
+        # A geometric extension is not a supplier limit. Only a confirmed
+        # shortfall on this exact rod should reach the handoff.
+        record = req["materialBom"]["rows"][0]
+        record.update(rod=dict(length=570.5, stock=520.6, extension=49.9))
+        self.assertFalse(any(i["action"] == "stock" for i in build_bill(req, mesh, scene)["issues"]))
+        record["rod"].update(supplyLimit=520.6, overLimit=49.9)
         bill = build_bill(req, mesh, scene)
         self.assertTrue(any(i["action"] == "stock" and "49.9" in i["text"] for i in bill["issues"]))
         scene["placements"].append(dict(item="unknown", id="other"))

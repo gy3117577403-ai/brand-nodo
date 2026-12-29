@@ -24,7 +24,7 @@ def _dimensions(g, points, x0, y0, xrail, yrail, cx, cy):
                 break
 
 
-def mark(g, mesh, pieces, request, pos, mapping):
+def mark(g, mesh, pieces, request, pos, mapping, *, hidden_faces=("right",)):
     """Map face -> (piece, view, paper axes, datums and dimension rails).
 
     Axis signs describe paper right and down in this view. The mirrored job's
@@ -54,7 +54,7 @@ def mark(g, mesh, pieces, request, pos, mapping):
         px = cx + _project(pieces[key], world, u) / g.ratio
         py = cy + _project(pieces[key], world, v) / g.ratio
         spec = label(hole) if state == "through" else RESULT_LABELS.get(state, "见孔位表")
-        hidden = face == "right"
+        hidden = face in hidden_faces
         row = dict(id=cut["id"], face=face, view=view, worldCenter=world,
                    center=[px*g.ratio, (g.sheet["height"]-py)*g.ratio], spec=spec,
                    visibility="hidden" if hidden else "visible", labelPlacement="schedule")

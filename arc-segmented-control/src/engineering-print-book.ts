@@ -4,23 +4,44 @@ import { formKinds, formPages, formTitles } from "./production-data";
 import { planned } from "./production-edit";
 import { productionPage } from "./production-paper";
 
-// Same order as the archived engineering PDF. Installation sheets have separate PDFs.
-const categories = ["assembly", "weld", "formed", "formed", "formed", "formed", "weld", "formed", "formed"];
-const installationCodes = ["AZ-01", "AZ-02", "AZ-03"];
+// Engineering sheets share one archived PDF. Every AZ sheet, including a
+// continuation, has its own PDF and stays in the installation directory.
+export const isEngineeringPage = (sheet: CabinetDrawingStatus["sheets"][number]) =>
+  sheet.category !== "installation" && !!sheet.pdf;
+
+function completeInstallations(rows: CabinetDrawingStatus["sheets"]) {
+  let base = 0, page = 0;
+  for (const row of rows) {
+    const code = /^AZ-0([123])(?:-(\d+))?$/.exec(row.code);
+    if (!code) return false;
+    if (!code[2]) {
+      if (Number(code[1]) !== base + 1) return false;
+      base++; page = 1;
+    } else if (Number(code[1]) !== base || Number(code[2]) !== ++page) return false;
+  }
+  return base === 3;
+}
 
 export function hasPrintBook(view: CabinetDrawingStatus) {
-  return view.state === "ready" && view.sheets.filter(sheet => sheet.pdf).length === categories.length;
+  if (view.state !== "ready" || !view.downloads.some(item => item.url.endsWith("/sheets.pdf"))) return false;
+  const pages = view.sheets.filter(isEngineeringPage);
+  // Each leaf adds one weld and one formed drawing. Only the optional
+  // brace sheet can be absent from the end of the engineering section.
+  const leaves = view.delivery?.cabinet === "AE-202" || pages.length >= 10 ? 2 : 1;
+  if (leaves === 2 && view.delivery?.cabinet === "AE-101") return false;
+  const categories = ["assembly", "weld", "formed", "formed", "formed", "formed",
+    ...Array.from({length: leaves}, () => ["weld", "formed"]).flat()];
+  if (pages.length === categories.length + 1) categories.push("formed");
+  return pages.length === categories.length && categories.every((category, i) => pages[i].category === category);
 }
 
 export function printBook(view: CabinetDrawingStatus, snapshot: ProductionSnapshot, folder: string) {
   const label = "V" + String(view.revision).padStart(2, "0");
-  const engineering = view.sheets.filter(sheet => sheet.pdf);
+  const engineering = view.sheets.filter(isEngineeringPage);
   const installation = view.sheets.filter(sheet => sheet.category === "installation");
   const drawings = [...engineering, ...installation];
   const files = ["sheets.pdf", ...installation.map(sheet => sheet.key + ".pdf")].map(file => folder + "/" + file);
-  if (!hasPrintBook(view) || view.delivery?.revision !== label
-    || categories.some((category, i) => engineering[i].category !== category)
-    || installation.length !== installationCodes.length || installationCodes.some((code, i) => installation[i].code !== code)
+  if (!hasPrintBook(view) || view.delivery?.revision !== label || !completeInstallations(installation)
     || new Set(drawings.map(sheet => sheet.key)).size !== drawings.length
     || drawings.some(sheet => sheet.paper !== "A3" || sheet.preview !== folder + "/" + sheet.key + ".svg")
     || engineering.some(sheet => sheet.pdf !== folder + "/" + sheet.key + ".pdf")
@@ -48,7 +69,7 @@ export function printBook(view: CabinetDrawingStatus, snapshot: ProductionSnapsh
   });
   const { order, cabinet, size } = book.spray;
   const title = [cabinet, size, order, label, "整套图纸"].filter(Boolean).join("-");
-  return { title, forms, drawings, files, groups: [
+  return { title, forms, drawings, files, engineeringCount: engineering.length, groups: [
     { name: "生产清单", items: forms }, { name: "工程图", items: engineering }, { name: "装配与定位", items: installation },
   ] };
 }

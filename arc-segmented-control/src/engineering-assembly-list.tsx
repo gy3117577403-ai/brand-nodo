@@ -2,6 +2,7 @@ import {createPortal} from "react-dom";
 import {CabinetMaterialList} from "./cabinet-material-list";
 import {materialRows,type MaterialLine} from "./cabinet-materials";
 import {stayHead,stopPosition,type Comparison} from "./assembly-edit-model";
+import {usesFoam} from "./ae-assembly-policy";
 import {useReplacementChoices} from "./mount-directory-data";
 import {detach} from "./assembly-removal";
 import {BaseSizeFields} from "./base-depth";
@@ -662,7 +663,7 @@ export function AssemblyList(p:Props){
           <div className="asm-pair"><span>中缝距边 · 左 / 右</span><span>{seal.inset} / {meeting.rightInset} mm</span></div>}
           <div className="asm-pair"><span>搭边纵条</span><button type="button" onClick={()=>select("foam-lap")}>定位纵条</button></div></>:
           loops===2&&<div className="asm-pair"><span>中缝侧</span><span>R{seal.seam} · 原轨迹</span></div>}
-        <div className="asm-pair"><span>装配规则</span><span>V{meeting?.revision??seal.revision} · 试装待核</span></div>
+        <div className="asm-pair"><span>装配规则</span><span>V{meeting?.revision??seal.revision}{!usesFoam(sheet.spec,seal)&&" · 试装待核"}</span></div>
       </>}
       {entry.id==="foam-lap"&&meeting&&<>
         <div className="asm-pair"><span>贴合面</span><span>左门搭边居中 · 朝外</span></div>

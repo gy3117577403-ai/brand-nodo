@@ -6,11 +6,11 @@ current assembly rules and historical spreadsheets have no role in these forms.
 from collections import defaultdict
 import re
 
+from ae_bom_integrity import BOUGHT, BUNDLED, IN_HOUSE
 from ae_delivery import collect_kits, confirmed_mass, fingerprint, group_key, native_measure, parameter
 
 
 PLATES = ("top", "bottom", "wrap", "mount", "door", "door_right", "brace", "strip")
-BOUGHT = {"采购", "采购件", "紧固件", "配套"}
 METALS = {"cold_rolled": "冷轧板", "galvanized": "镀锌板", "stainless": "不锈钢板"}
 
 
@@ -164,10 +164,11 @@ def fallback(payload, mesh, issues):
             if code in codes:
                 issues.append(name + "已列入选料，请核对配套范围。")
                 continue
-            signature = (key, name, code, kit.get("specification"), kit.get("unit"))
+            unit = "件" if key == "controls" and name == (sheet.get("stayRule") or {}).get("name") else kit.get("unit")
+            signature = (key, name, code, kit.get("specification"), unit)
             row = kits.setdefault(signature, dict(
                 key=f"kit/{key}/{name}", kind="配套", name=name, code=code, spec=kit.get("specification"),
-                unit=kit.get("unit"), per=0, source="联动"))
+                unit=unit, per=0, source="联动"))
             row["per"] = row["per"] + count if count and row["per"] is not None else None
     # Different lengths or units under one kit name cannot share an edit key.
     variants = defaultdict(list)
@@ -207,7 +208,7 @@ def routed_rows(rows, issues):
         if any(index[p]["kind"] in BOUGHT for p in ancestors.get(key, ()) if p in index):
             continue
         if key in parents:
-            if r["kind"] == "自制":
+            if r["kind"] in IN_HOUSE:
                 issues.append(f"{r['name']}按子件列出，请核对总成工艺。")
                 continue
             yield r, ["按总成列出，未重复计入子件，请核对成套供货范围"]
@@ -281,7 +282,7 @@ def purchased(row, r):
         review.append("缺物料编码")
     if not row["spec"]:
         review.append("规格型号待核")
-    if r["kind"] in ("配套", "紧固件") or "供货待核" in (r.get("note") or ""):
+    if r["kind"] in BUNDLED or "供货待核" in (r.get("note") or ""):
         review.append("按装配用量列出，是否随主件供货待核")
 
 
@@ -289,7 +290,7 @@ NO_COAT = {"无", "不喷塑", "不喷涂", "不喷粉", "免喷塑"}
 COAT = ("喷塑", "喷涂", "喷粉", "橘纹", "桔纹", "平光", "砂纹")
 
 
-def spray_rows(rows, manifest, specs, coating, estimated, count, issues, brace_disabled):
+def spray_rows(rows, manifest, specs, coating, estimated, count, issues, brace_disabled, reviews):
     groups = defaultdict(list)
     for r in rows:
         groups[r.get("part")].append(r)
@@ -314,7 +315,8 @@ def spray_rows(rows, manifest, specs, coating, estimated, count, issues, brace_d
             continue
         docs = [d for d in welds if d.get("name") in (name, name + "图")]
         code = text(docs[0].get("code")) if len(docs) == 1 else ""
-        review = []
+        linked = reviews["weld/" + key]
+        review = list(linked)
         if not code:
             review.append("缺本版焊接图号，组焊范围待核")
         complete = all(groups[g] for g in members) and all(positive(r.get("per")) for r in pieces)
@@ -330,7 +332,7 @@ def spray_rows(rows, manifest, specs, coating, estimated, count, issues, brace_d
             if any(token in common for token in COAT):
                 finish = common
         specified = any(word in finish for word in COAT)
-        if not specified or not color:
+        if (not specified or not color) and "coating" not in linked.values():
             review.append("喷塑工艺或色号待核")
         planned = complete
         if requirements & NO_COAT:
@@ -415,7 +417,19 @@ def generate(payload, mesh, delivery, manifest, sizes, takeoff, specs):
     estimated = paint.get("estimated", False)
     rows = snapshot.get("rows", []) if delivery is not None else fallback(payload, mesh, issues)
     origin = "同版工程清单" if delivery is not None else "三维与工程选料"
-    alerts = {i.get("no") for i in snapshot.get("issues", [])}
+    # New drawings archive exact issue-to-row links. Old drawings and other
+    # products keep their original generic notices; never re-derive a pilot
+    # difference from today's template or the user's editable row text.
+    alerts, reviews = set(), defaultdict(dict)
+    for issue in snapshot.get("issues", ()):
+        targets = issue.get("production")
+        if not issue.get("reviewKey") or not isinstance(targets, list):
+            alerts.add(issue.get("no"))
+        elif not targets:
+            issues.append(issue["text"])
+        else:
+            for key in targets:
+                reviews[key][issue["text"]] = issue["reviewKey"]
     if "" in alerts:
         issues.append("本版装配清单仍有待核项，请核对固定点或板面加工。")
     standalone, plates = [], []
@@ -423,6 +437,7 @@ def generate(payload, mesh, delivery, manifest, sizes, takeoff, specs):
         source = text(r.get("source"))
         via = origin + " · " + source if source in ("标配", "条件标配", "选配", "手选", "联动", "结构") else origin
         row = base_row(r, count, via, review)
+        review.extend(reviews[r["key"]])
         if r.get("no") in alerts:
             review.append("装配定位或开孔待核，请查看同版工程清单")
         note = r.get("note") or ""
@@ -438,7 +453,7 @@ def generate(payload, mesh, delivery, manifest, sizes, takeoff, specs):
         finish = text(stock.get("finish")) if isinstance(stock, dict) else ""
         if group:
             plates.append(dict(r, finish=finish))
-        if r["kind"] == "自制":
+        if r["kind"] in IN_HOUSE:
             cutting(row, r, parts, sizes, sheets)
             book["cut"]["rows"].append(row)
             if group not in ("wrap", "top", "bottom", "door", "door_right", "brace", "tube"):
@@ -463,5 +478,5 @@ def generate(payload, mesh, delivery, manifest, sizes, takeoff, specs):
     brace_disabled = (params.get("structureMachining") or {}).get("braceDisabled") is True or (
         (panels.get("config") or {}).get("braceDisabled") is True and (panels.get("brace") or {}).get("perUnit") == 0)
     book["spray"]["rows"] = list(spray_rows(
-        plates, manifest or [], specs, coating, estimated, count, issues, brace_disabled)) + standalone
+        plates, manifest or [], specs, coating, estimated, count, issues, brace_disabled, reviews)) + standalone
     return dict(book=book, issues=list(dict.fromkeys(issues)))

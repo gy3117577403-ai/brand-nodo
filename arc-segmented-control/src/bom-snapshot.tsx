@@ -6,6 +6,7 @@ import { dateLabel, type Sheet } from "./bom-data";
 import { Summary, Tree, Log } from "./bom-views";
 import { errorText, options } from "./standard-config";
 import { AutomaticAssembly } from "./automatic-assembly";
+import { EngineeringBom, type EngineeringBomSource } from "./engineering-bom";
 import { isAE } from "./fitting-layout";
 import "./bom.css";
 import "./bound-bom.css";
@@ -13,7 +14,8 @@ import "./bound-bom.css";
 type Props={sheet:Sheet; label?:string; history?:(version:number)=>Promise<Sheet>; preview?:never; modelRevision?:never}
   | {sheet?:never; label:string; history?:never; preview:()=>Promise<Sheet>; modelRevision:number};
 
-export function BomSnapshot({sheet,compact,label,history,preview,modelRevision,context,assembly=false,hideModels=false}:Props & {
+export function BomSnapshot({sheet,compact,label,history,preview,modelRevision,context,assembly=false,hideModels=false,engineering}:Props & {
+  engineering?: EngineeringBomSource;
   context?:{quote:string;line:string}; assembly?:boolean; hideModels?:boolean; compact?:boolean
 }){
   const [open,setOpen]=useState(false);
@@ -48,6 +50,8 @@ export function BomSnapshot({sheet,compact,label,history,preview,modelRevision,c
     </Button>
     {!open&&error&&<small role="alert">{error}</small>}
     {open&&row&&s&&<Dialog open onOpenChange={setOpen}>
+      {engineering ? <EngineeringBom key={engineering.draft?"draft":engineering.revision}
+        sheet={row} source={engineering} preview={!!preview} trigger={source} close={()=>setOpen(false)}/> :
       <DialogContent className="arc-workbench-theme mat-dialog bom-dialog linked-snapshot" closeLabel="关闭"
         title={view3d?"三维装配":preview?"物料 BOM 预览 · 工程 V"+modelRevision:label==="草稿物料 BOM"?label:row.revision?"物料 BOM · V"+row.revision:"物料 BOM"} description={
           [row.cabinet, [s.width,s.height,s.depth].join(" × ")+" mm",options.material[s.material],s.hinge==="left"?"左铰链":s.hinge==="right"?"右铰链":"",
@@ -71,7 +75,7 @@ export function BomSnapshot({sheet,compact,label,history,preview,modelRevision,c
         <div key={row.revision+String(log)} className="bom-scroll" aria-busy={busy}>
           {view3d&&isAE(s.model)?<AutomaticAssembly context={context} sheet={row}/>:log?<Log sheet={row} items={[]}/>:<Tree sheet={row} items={[]}/>}
         </div>
-      </DialogContent>
+      </DialogContent>}
     </Dialog>}
   </>;
 }

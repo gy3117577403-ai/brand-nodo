@@ -22,7 +22,7 @@ async function saveBook(book: PrintBook, signal: AbortSignal) {
   }))]);
   signal.throwIfAborted();
   if (!api.writePrintBookPdf) throw new Error("请在更新中心应用新版本后再导出整套 PDF。");
-  const bytes = await api.writePrintBookPdf(book.forms.map(form => form.page), logo, book.title, files);
+  const bytes = await api.writePrintBookPdf(book.forms.map(form => form.page), logo, book.title, files, book.engineeringCount);
   signal.throwIfAborted();
   const name = book.title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "_");
   saveDrawingFile(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }), name + ".pdf");

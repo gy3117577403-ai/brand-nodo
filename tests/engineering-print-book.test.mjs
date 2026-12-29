@@ -110,3 +110,33 @@ test("the full PDF preserves original A3 page order and geometry after every A4 
   blank.addPage([420 * pt, 297 * pt]);
   await assert.rejects(writePrintBookPdf(pages, logo, "", [...files.slice(0, 3), await blank.save()]), /页数/);
 });
+
+test("AE double doors, optional braces and AZ continuation sheets retain the archive order",()=>{
+  const double=archive();
+  double.delivery.cabinet="AE-202";
+  const extra=(key,category)=>({key,name:key,category,paper:"A3",
+    preview:folder+"/"+key+".svg",pdf:folder+"/"+key+".pdf"});
+  double.sheets.splice(8,0,extra("right-weld","weld"),extra("right-formed","formed"));
+  double.sheets.splice(13,0,{...extra("extra","installation"),code:"AZ-02-2"});
+  double.downloads.push({url:folder+"/extra.pdf"});
+  assert.ok(hasPrintBook(double));
+  const complete=printBook(double,forms(),folder);
+  assert.deepEqual(complete.groups.map(group=>group.items.length),[3,11,4]);
+  assert.equal(complete.engineeringCount,11);
+  assert.deepEqual(complete.files,["sheets","e1","e2","extra","e3"].map(key=>folder+"/"+key+".pdf"));
+  double.sheets.splice(10,1);
+  assert.equal(printBook(double,forms(),folder).engineeringCount,10);
+  double.sheets.find(sheet=>sheet.code==="AZ-02-2").code="AZ-02-3";
+  assert.throws(()=>printBook(double,forms(),folder),/不全/);
+});
+
+test("double door PDF assembly checks the actual engineering count and preserves extra sheets",async t=>{
+  const original=globalThis.document;
+  t.after(()=>{if(original)globalThis.document=original;else delete globalThis.document;});
+  globalThis.document={createElement:()=>({getContext:()=>({})})};
+  const pages=Array(3).fill({texts:[],grid:[],logo:{x:1,y:1,width:3,height:3}});
+  const files=await Promise.all([sheets(11,1),sheets(1,12),sheets(1,13),sheets(1,14),sheets(1,15)]);
+  const result=await PDFDocument.load(await writePrintBookPdf(pages,logo,"AE-202",files,11));
+  assert.equal(result.getPageCount(),18);
+  await assert.rejects(writePrintBookPdf(pages,logo,"AE-202",files,10),/页数/);
+});

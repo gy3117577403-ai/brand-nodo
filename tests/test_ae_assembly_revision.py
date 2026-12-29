@@ -384,7 +384,8 @@ class AssemblyRevisionTest(unittest.TestCase):
     def test_only_matching_unmarked_a3_sheets_in_a_local_project_qualify(self):
         row, active, original = self.row(), self.previews()[0], json.loads(self.frozen)
         self.assertIsNone(drawings.prior_assembly_job(self.db, dict(row, sales_task="handoff"), active, original))
-        for change in [dict(width=401), dict(configuration=dict(kind="double", version=2))]:
+        for change in [dict(width=401), dict(configuration=dict(kind="double", version=2)),
+                       dict(configuration=dict(kind="double", version=2, templateId="AE-DOUBLE-02"))]:
             payload = dict(original, parameters=dict(original["parameters"], **change))
             self.assertIsNone(drawings.prior_assembly_job(self.db, row, active, payload))
         for change in [dict(assemblyEdition=2), dict(name="旧总装"), dict(paper="A2"), dict(key="d2")]:

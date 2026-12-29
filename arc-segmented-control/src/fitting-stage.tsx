@@ -55,6 +55,10 @@ export type SceneProps = {
     pins?:{target:{readonly current:HTMLDivElement|null};points:{x:number;y:number;z?:number}[];margin?:number}};
   spotlight?:Spotlight;
   inspection?:Inspection;
+  /** Report an actual geometry hit, including after async mesh loading. */
+  onInspectionMatch?:(found:boolean)=>void;
+  /** Reuse the active list so a pick can't open an option editor in review. */
+  materialTargets?:ReadonlySet<string>;
   hiddenTrial?:string[];
   spec: Spec; cabinet?: MeshData; assets: Record<string, MeshData>; mounts: Mount[]; selected?: Mount;
   select: (id: string) => void; change?: (rule: Rule) => void; open: boolean; setOpen: (value: boolean) => void;
@@ -82,6 +86,7 @@ function visibleControlPlan(props:SceneProps,view:LockView){
 function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:HTMLCanvasElement,
                      first: StageInput,report:(r:Reading)=>void,marks:HTMLDivElement) {
   const player=playback(report);
+  let reported: { listener:SceneProps["onInspectionMatch"]; found:boolean } | undefined;
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer:true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
@@ -462,6 +467,13 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     const board=props.boardView?.value;
     const selection=!board&&props.inspection&&props.lockView!=="holes"?props.inspection:undefined;
     const box=selection&&colors.collect(selection,base,props.mounts,pieces,paths,id=>hit?.id===id||hit?.other===id);
+    if(props.onInspectionMatch && box){
+      const found=!box.isEmpty();
+      if(reported?.listener!==props.onInspectionMatch||reported.found!==found){
+        reported={listener:props.onInspectionMatch,found};
+        props.onInspectionMatch(found);
+      }
+    }
     const fitting=props.reviewPose?.roofLabels?.part;
     const frameRoof=fitting&&["installation","plan"].includes(props.reviewPose!.camera)&&!closeUp;
     const plinth=!board&&selected?.outfit?.kind==="base"&&props.reviewPose?.camera.startsWith("plinth-")&&
@@ -1208,9 +1220,13 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
     if(surface==="back"&&props.cabinet&&Math.abs(Math.cos(az))<.08)surface=undefined;
     let hit: string | undefined, hand: Hand | undefined;
     while (node) {
+      const target=node.userData.assembly;
+      if(!hit&&target&&props.materialTargets?.has(structureGroup(target)))
+        hit=target;
       if(props.assemblySource&&props.spec.structure?.panels&&(node.userData.assembly?.startsWith(braceId+"#")||node.userData.assembly?.startsWith(stripId+"#")))
         hit=node.userData.assembly;
-      if (node.userData.item&&!(props.inspection&&hit?.startsWith("guide/"))) hit = node.userData.item;
+      const nested=hit&&props.materialTargets?.has(structureGroup(hit));
+      if (node.userData.item&&!nested&&!(props.inspection&&hit?.startsWith("guide/"))) hit = node.userData.item;
       if (node.userData.control) {
         device=node.userData.control;
         surface=controlId(device!);
@@ -1322,7 +1338,8 @@ function renderStage(canvas: HTMLCanvasElement, overlay: SVGSVGElement, section:
       if(d.parentHit)props.parentPick?.pick(d.parentHit.id,d.parentHit.at);
       else if(d.windowSide)props.windowPick?.pick(d.windowSide);
       else if(d.board)props.boardView?.pick(d.board);
-      else if(d.hit?.startsWith(braceId+"#")||d.hit?.startsWith(stripId+"#"))props.select(d.hit);
+      else if(d.hit&&(isStructure(d.hit)||!d.item&&props.materialTargets?.has(d.hit)&&
+        !d.hit.startsWith("panel/v")&&!d.hit.startsWith("foam")))props.select(d.hit);
       else if(props.inspection&&!props.inspection.ruler&&!d.hit&&!d.surface&&!d.hand)props.select("");
     }
     delete canvas.dataset.tool;

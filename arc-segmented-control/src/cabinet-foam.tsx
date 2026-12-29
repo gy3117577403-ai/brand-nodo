@@ -1,4 +1,5 @@
 import {type FoamRule,trialPath,mm} from "./ae-linkage";
+import {usesFoam} from "./ae-assembly-policy";
 import type {CabinetDraft,CabinetPart} from "./engineering-api";
 import type {CabinetEntry} from "./cabinet-selection";
 import type {CheckView} from "./cabinet-selection-check";
@@ -57,12 +58,14 @@ export function FoamReadout({rule:r,dual,width,height}:{rule:FoamRule;dual:boole
 }
 
 export function FoamPanel({item,test,restore,toggle}:{item:FoamChoice;test:CheckView;restore:boolean;toggle:()=>void}){
-  const {rule:r,count,manual}=item,usage=test.result?.sheet.linkage?.foam;
+  const {rule:r,count,manual}=item,sheet=test.result?.sheet,usage=sheet?.linkage?.foam;
+  const applied=sheet&&usesFoam(sheet.spec,r)&&!usage?.issue&&usage?.perUnit!=null;
   const seam=count===2?r.meeting:undefined;
   const issues=test.error?[test.error]:test.result?.problems??[];
   return <div className="cpr-panel">
     <header><div><h3>{r.name}</h3><div className="cp-code">R{r.radius} · V{seam?.revision??r.revision}</div></div>
-      <span className="cp-status" data-tone={issues.length?"red":"amber"}>{issues.length?"装配受阻":"试装待核"}</span></header>
+      <span className="cp-status" data-tone={issues.length?"red":!test.ready?"gray":applied?"green":"amber"}>
+        {issues.length?"装配受阻":!test.ready?"核对中":applied?"正式装配":"试装待核"}</span></header>
     <section><div className="cpr-heading"><h4>门板内侧</h4><span>{seam?.leftOpen?"左右门各三边":seam?.rightOpen?"左门一圈 · 右门三边":seam?"两圈 + 左搭边纵条":"每扇一圈"}</span></div>
       <dl className="cpr-facts">
         <div><dt>直段距门边</dt><dd>{r.inset} mm</dd></div>
