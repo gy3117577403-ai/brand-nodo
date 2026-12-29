@@ -44,6 +44,112 @@ def code_path(name):
                  and (p.suffix in CODE or p.name == "LICENSE"))))
 
 
+# Only immutable, committed application files come from main. Site-specific
+# customer documents and installed dependencies stay in the verified baseline.
+MAIN_URL = "https://github.com/gy3117577403-ai/brand-nodo.git"
+MAIN_REF = "refs/heads/main"
+ARC = "arc-segmented-control/"
+PRICE_ALIASES = {ARC + "dist/" + name: "sales-workbench/" + ARC + "dist/" + name
+                 for name in ("knowledge.js", "knowledge.css", "KNOWLEDGE-LICENSES.md")}
+
+
+def runtime_path(name):
+    if name in SALES_TEMPLATES or not code_path(name):
+        return False
+    if name.startswith("server/"):
+        return name != "server/requirements-contracts.txt"
+    if name.startswith((ARC, "sales-workbench/" + ARC)):
+        return ("/dist/" in name or
+                (name.startswith(ARC + "src/") and name.count("/") == 2 and name.endswith(".json")))
+    return True
+
+
+def runtime_tree(raw):
+    """Map runtime paths to Git blob ids. Keep legacy catalogue URLs in lockstep."""
+    files = {}
+    for record in raw.rstrip(b"\0").split(b"\0"):
+        if not record:
+            continue
+        info, path = record.split(b"\t", 1)
+        name = path.decode("utf-8")
+        if runtime_path(name):
+            mode, kind, oid = info.decode("ascii").split()
+            check(kind == "blob" and mode in ("100644", "100755"), "发布文件不能是链接 " + name)
+            files[name] = oid
+    for alias, source in PRICE_ALIASES.items():
+        check(alias not in files or source in files, "缺少共用价格库入口 " + source)
+        if source in files:
+            check(files.get(alias, files[source]) == files[source], "价格库旧入口内容不同 " + alias)
+            files[alias] = files[source]
+    return files
+
+
+def main_trees(base, target):
+    """Fetch trees only, without checking out or executing GitHub code."""
+    env = dict(PATH=os.defpath, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1")
+    if os.name == "nt":
+        env.update({k: os.environ[k] for k in ("SYSTEMROOT", "TEMP", "PATH") if k in os.environ})
+    with tempfile.TemporaryDirectory(prefix="nodo-main-") as temp:
+        def git(*args):
+            try:
+                return subprocess.check_output(
+                    ["git", "-c", "http.version=HTTP/1.1", "-c", "protocol.version=2", *args],
+                    cwd=temp, env=env, stderr=subprocess.PIPE, timeout=60)
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ValueError("无法核验 GitHub 主支，停止切换，请检查连接后重试") from exc
+
+        git("init", "--quiet", "--bare", "--template=")
+        git("fetch", "--quiet", "--no-tags", "--filter=blob:none", MAIN_URL, MAIN_REF)
+        tip = git("rev-parse", "FETCH_HEAD").decode().strip()
+        check(tip == target, "目标不是 GitHub 最新主支，请合并后重新生成清单")
+        check(base.encode() in git("rev-list", tip).splitlines(), "当前运行版本不在主支历史中，请先合并")
+        return tuple(runtime_tree(git("ls-tree", "-r", "-z", rev)) for rev in (base, tip))
+
+
+def verify_main(state, plan, candidate, expected):
+    previous, current = main_trees(state["revision"], plan["commit"])
+    # Compare the ENTIRE candidate, including files omitted from the plan. A
+    # valid old/new digest pair alone does not prove that the target is main.
+    for source in PRICE_ALIASES.values():
+        check(source not in previous or source in current, "不能删除共用价格库入口 " + source)
+    outside = plan["files"].keys() - (previous.keys() | current.keys())
+    check(not outside, "发布清单包含主支以外的文件 " + ", ".join(sorted(outside)))
+    wrong = [name for name in previous.keys() - current.keys() if name in expected]
+    for name, oid in current.items():
+        if name not in expected:
+            wrong.append(name)
+            continue
+        raw = (candidate / name).read_bytes()
+        git_id = hashlib.sha1(b"blob %d\0" % len(raw) + raw, usedforsecurity=False).hexdigest()
+        if git_id != oid or digest(raw) != expected[name]:
+            wrong.append(name)
+    check(not wrong, "候选程序与主支不一致，检查漏发或旧文件 " + ", ".join(sorted(wrong)))
+
+
+def parallel_conflicts(state, plan, actual):
+    """Protect other pending edits. Already divergent files stay quarantined."""
+    overlaps = set()
+    for report in state["plans"].values():
+        other = report["plan"]["files"]
+        for name in other.keys() & plan["files"].keys():
+            old, new = other[name]
+            if actual.get(name) == old and plan["files"][name][1] != new:
+                overlaps.add(name)
+    return sorted(overlaps)
+
+
+def check_transition(state, plan):
+    check(plan["base"] == state["revision"], "发布基线已过期，请核对主支和现场后重新生成清单")
+    check(plan["commit"] != state["revision"] and
+          not any(row.get("commit") == plan["commit"] for row in state["history"]),
+          "禁止重新发布旧版本，请从最新主支提交修订")
+    blocked = parallel_conflicts(state, plan, state["manifest"])
+    check(not blocked, "与其他待发布计划冲突，请先合并 " + ", ".join(blocked))
+    stale = [k for k, (old, _) in plan["files"].items() if state["manifest"].get(k) != old]
+    check(not stale, "发布文件基线不符 " + ", ".join(stale))
+
+
 def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
@@ -106,6 +212,17 @@ def compare(plan, actual):
                 status="有冲突" if blocked else "待同步" if left else "已同步")
 
 
+def plan_status(state, plan, actual):
+    result = compare(plan, actual)
+    if result["remaining"]:
+        blocked = set(result["conflicts"]) | set(parallel_conflicts(state, plan, actual))
+        if blocked:
+            result.update(status="有冲突", conflicts=sorted(blocked))
+        elif state["revision"] != plan["base"]:
+            result.update(status="基线已过期")
+    return result
+
+
 def read(path):
     return json.loads(path.read_bytes())
 
@@ -161,6 +278,7 @@ def preflight(state, plan, root, candidate):
     diff = compare(plan, actual)
     check(not diff["conflicts"], "文件冲突，停止覆盖 " + ", ".join(diff["conflicts"]))
     check(diff["remaining"], "本批文件已经同步")
+    check_transition(state, plan)
     check(candidate.resolve() != root and revision(candidate) == plan["commit"], "候选版本不匹配")
     expected = actual.copy()
     for name, (_, target) in plan["files"].items():
@@ -292,6 +410,10 @@ def execute(args, plan, publisher):
         save(path, dict(history=[], plans={}, failures=[], revision=args.baseline, manifest=inventory(root)))
         return "基线已核实"
     state = read(path)
+    if args.op == "snapshot":
+        check(revision(root) == state["revision"] and inventory(root) == state["manifest"],
+              "运行文件或版本与登记不一致，不能导出基线")
+        return {k: state[k] for k in ("revision", "manifest")}
     if args.op in ("data-check", "data-publish"):
         return data_release(args, state, plan, root, publisher)
     key = validate(plan)
@@ -300,7 +422,7 @@ def execute(args, plan, publisher):
               "这批改动已由其他账号上报")
         state["plans"][key] = dict(plan=plan, time=now(), operator=publisher)
         save(path, state)
-        return compare(plan, inventory(root))
+        return plan_status(state, plan, inventory(root))
     if args.op == "withdraw":
         check(key in state["plans"] and state["plans"][key]["operator"] == publisher, "仅上报人可撤回")
         del state["plans"][key]
@@ -313,6 +435,8 @@ def execute(args, plan, publisher):
         observed = {k: [state["manifest"].get(k), actual.get(k)] for k in changed(state["manifest"], actual)}
         check(plan["files"] == observed and plan["commit"] == revision(root)
               and plan["base"] == state["revision"], "补录必须与所有现场差异完全相符")
+        check_transition(state, plan)
+        verify_main(state, plan, root, actual)
         row = entry(state, plan, name, actual, "补录", tone, publisher)
         save(path, state)
         return row["version"]
@@ -320,9 +444,14 @@ def execute(args, plan, publisher):
     candidate = args.candidate.resolve(strict=True)
     try:
         expected = preflight(state, plan, root, candidate)
+        verify_main(state, plan, candidate, expected)
         if args.op == "check":
             return "校验通过"
         check(args.command, "需要切换和健康检查命令")
+        # Network verification may take time. Never switch if the active
+        # service, local candidate or baseline changed while Git was running.
+        check(active_root(args) == root and preflight(state, plan, root, candidate) == expected,
+              "主支核验期间运行版本或文件变化，请重新预检")
         subprocess.run(args.command, check=True)
         check(active_root(args) == candidate and revision(candidate) == plan["commit"]
               and inventory(candidate) == expected, "切换结果不匹配，请核实现场")
@@ -350,10 +479,10 @@ def main():
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--baseline")
     parser.add_argument("--plan", type=Path, help="缺省从标准输入读取")
-    parser.add_argument("op", choices=("init", "report", "withdraw", "check", "publish", "adopt", "data-check", "data-publish"))
+    parser.add_argument("op", choices=("init", "snapshot", "report", "withdraw", "check", "publish", "adopt", "data-check", "data-publish"))
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
-    plan = None if args.op == "init" else read(args.plan) if args.plan else json.load(sys.stdin.buffer)
+    plan = None if args.op in ("init", "snapshot") else read(args.plan) if args.plan else json.load(sys.stdin.buffer)
     publisher = os.getenv("SUDO_USER") or getpass.getuser()
     with exclusive(args.journal):
         result = execute(args, plan, publisher)

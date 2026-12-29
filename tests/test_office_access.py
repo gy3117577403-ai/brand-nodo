@@ -563,7 +563,7 @@ class OfficeAccessTests(unittest.TestCase):
                 shared = "/arc-segmented-control/dist/" + module
                 if role == "sales" or b'id="price-program"' in html:
                     self.assertEqual(len(assets), 1)
-                    self.assertIn(assets[0], [shared, "/sales-workbench" + shared] if role == "sales" else [shared])
+                    self.assertEqual(assets[0], "/sales-workbench" + shared)
                     self.assertIn(assets[0].encode(), html)
                 else:
                     self.assertFalse(assets)
@@ -571,8 +571,10 @@ class OfficeAccessTests(unittest.TestCase):
                 url = f["url"]
                 self.assertTrue(url.split("?")[0].endswith((".js", ".css")))
                 self.assertNotIn("/api/", url)
-                if role == "engineering":
-                    self.assertFalse(url.startswith("/sales-workbench/"))
+                if role == "engineering" and url.startswith("/sales-workbench/"):
+                    self.assertIn(url.split("?")[0], {
+                        "/sales-workbench/arc-segmented-control/dist/knowledge." + ext for ext in ("js", "css")
+                    })
                 status, headers, body = client.request(url)
                 self.assertEqual(status, 200, url)
                 self.assertIn("immutable", headers["Cache-Control"])

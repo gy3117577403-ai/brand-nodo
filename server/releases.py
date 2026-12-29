@@ -43,7 +43,7 @@ def feed(state, seen, manager, root):
             plans.append(dict(title=plan["title"], author=plan["author"], detail=plan["detail"],
                               source=plan["source"], commit=plan["commit"], files=sorted(plan["files"]),
                               time=report["time"], operator=report["operator"],
-                              **registry.compare(plan, actual)))
+                              **registry.plan_status(state, plan, actual)))
         drift = registry.changed(state["manifest"], actual)
         ref = root / "REVISION"
         result["management"] = dict(plans=sorted(plans, key=lambda p: p["time"], reverse=True),

@@ -28,6 +28,9 @@ class Releases(unittest.TestCase):
         self.args = SimpleNamespace(journal=home / "journal.json", active=self.old,
                                     service=None, candidate=self.new, command=["switch"], op="init",
                                     baseline="a"*40)
+        remote = patch.object(registry, "main_trees", side_effect=self.remote_trees)
+        remote.start()
+        self.addCleanup(remote.stop)
         session = patch.dict("os.environ", SSH_CONNECTION="192.0.2.7 111 192.0.2.9 22",
                              SSH_CLIENT="192.0.2.7 111 22")
         session.start()
@@ -39,6 +42,15 @@ class Releases(unittest.TestCase):
         self.plan = dict(author="开发", title="报价单", detail="显示审批进度", source="sales",
                          module="销售端", kind="新增", action="刷新", impact="销售", base="a"*40, commit="b"*40,
                          files={"sales.js":[registry.digest(b"old"), registry.digest(b"new")]})
+
+    def remote_trees(self, base, tip):
+        # This fixture has synthetic revisions. Exercise the real Git path in test_release_main.
+        import hashlib
+        def index(sales):
+            shared = b"other team" if base == "d" * 40 else b"keep"
+            return {name: hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+                    for name, data in (("sales.js", sales), ("shared.js", shared))}
+        return index(b"old"), index(b"new")
 
     def run_op(self, op, plan=None):
         self.args.op = op
@@ -91,6 +103,13 @@ class Releases(unittest.TestCase):
     def test_parallel_reports_and_visibility(self):
         self.assertEqual(self.run_op("report")["status"], "待同步")
         other = dict(self.plan, author="乙", commit="c"*40, files={"sales.js":[registry.digest(b"old"),"f"*64]})
+        self.assertEqual(self.run_op("report", other)["conflicts"], ["sales.js"])
+        with self.assertRaisesRegex(ValueError, "其他待发布计划冲突"):
+            self.run_op("check")
+        self.assertEqual(len(self.state()["plans"]), 2)
+        self.run_op("withdraw", other)
+        # An already divergent plan stays visible, but cannot roll back the current file.
+        other["files"]["sales.js"][0] = registry.digest(b"superseded")
         self.run_op("report", other)
         self.run_op("check")
         with patch.object(subprocess, "run", self.switch):
@@ -159,8 +178,9 @@ class Releases(unittest.TestCase):
         self.assertEqual(releases.feed(state, set(), True, self.old)["management"]["drift"], ["extra.js"])
         with self.assertRaisesRegex(ValueError, "补录"):
             self.run_op("adopt")
-        self.run_op("adopt", dict(self.plan, commit="a"*40, files={"extra.js":[None, registry.digest(b"unregistered")]}))
-        self.assertEqual(self.state()["history"][0]["mode"], "补录")
+        with self.assertRaisesRegex(ValueError, "旧版本"):
+            self.run_op("adopt", dict(self.plan, commit="a"*40, files={"extra.js":[None, registry.digest(b"unregistered")]}))
+        self.assertFalse(self.state()["history"])
 
     def test_command_failure_or_no_switch(self):
         with patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, ["switch"])):
@@ -180,8 +200,41 @@ class Releases(unittest.TestCase):
         previous["revision"] = "d"*40
         (self.old / "REVISION").write_text("d"*40)
         registry.save(self.args.journal, previous)
-        self.run_op("check")
+        self.assertEqual(self.run_op("report")["status"], "基线已过期")
+        with self.assertRaisesRegex(ValueError, "过期"):
+            self.run_op("check")
+        self.run_op("check", dict(self.plan, base="d"*40))
         self.assertNotIn("shared.js", self.plan["files"])
+
+    def test_verified_snapshot_and_reused_commit(self):
+        self.assertEqual(set(self.run_op("snapshot")), {"revision", "manifest"})
+        state = self.state()
+        state["history"].append({"commit": self.plan["commit"]})
+        registry.save(self.args.journal, state)
+        with self.assertRaisesRegex(ValueError, "旧版本"):
+            self.run_op("check")
+        (self.old / "unexpected.js").write_text("unexpected")
+        with self.assertRaisesRegex(ValueError, "登记"):
+            self.run_op("snapshot")
+
+    def test_change_during_main_verification_aborts_before_switch(self):
+        def change_during_fetch(*args):
+            (self.new / "sales.js").write_bytes(b"late")
+        with patch.object(registry, "verify_main", side_effect=change_during_fetch), \
+                patch.object(subprocess, "run") as switch:
+            with self.assertRaisesRegex(ValueError, "候选版本"):
+                self.run_op("publish")
+            switch.assert_not_called()
+        self.assertFalse(self.state()["history"])
+
+    def test_digest_matching_plan_but_not_main_is_rejected_before_switch(self):
+        (self.new / "sales.js").write_text("old build")
+        self.plan["files"]["sales.js"][1] = registry.digest(b"old build")
+        with patch.object(subprocess, "run") as switch:
+            with self.assertRaisesRegex(ValueError, "主支不一致.*sales.js"):
+                self.run_op("publish")
+            switch.assert_not_called()
+        self.assertFalse(self.state()["history"])
 
     def test_receipts_isolated_and_checked(self):
         db = self.args.journal.with_suffix(".reads")

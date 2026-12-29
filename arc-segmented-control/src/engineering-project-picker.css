@@ -35,7 +35,7 @@
 
 @container engineering-cabinet (width < 465px) {
   .eng-cabinet-header:has(.eng-cabinet-tools[data-local]) {
-    grid-template-columns: minmax(0, 1fr) 108px;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 8px;
   }
   .eng-cabinet-header:has(.eng-cabinet-tools[data-local]) :is(.eng-cabinet-project, .eng-project-picker) { display: contents; }

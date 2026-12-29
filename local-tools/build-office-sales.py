@@ -28,6 +28,18 @@ def dependencies(arc, reuse):
     return reuse
 
 
+def publish_sales_bundles(root, output):
+    # The pinned workbench can still request either catalogue URL. Both use
+    # the single price build made before applying the sales-only sources.
+    if not all((output / name).is_file() for name in DIST):
+        raise RuntimeError("销售页面构建产物不完整，原资源未替换。")
+    for folder, names in ((root / "sales-workbench" / ARC / "dist", DIST),
+                          (root / ARC / "dist", ("knowledge.js", "knowledge.css", "KNOWLEDGE-LICENSES.md"))):
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            shutil.copyfile(output / name, folder / name)
+
+
 def build_sales(root, staging, reuse):
     """Sales overrides shared sources by relative path. Never reconstruct or overwrite the HTML/JS frame."""
     common = root / ARC
@@ -62,11 +74,7 @@ def build_sales(root, staging, reuse):
     for css in (arc / "src").rglob("*.module.css"):
         css.write_bytes(css.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     subprocess.run([NPM, "run", "build"], cwd=arc, check=True)
-    if not all((arc / "dist" / name).is_file() for name in DIST):
-        raise RuntimeError("销售页面构建产物不完整，原资源未替换。")
-    (sales / "dist").mkdir(exist_ok=True)
-    for name in DIST:
-        shutil.copyfile(arc / "dist" / name, sales / "dist" / name)
+    publish_sales_bundles(root, arc / "dist")
 
 
 def main():

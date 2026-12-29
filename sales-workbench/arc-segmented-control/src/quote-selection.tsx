@@ -859,13 +859,14 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const previousDiscount = (item: (typeof calculationLines)[number]) =>
     savedSeriesDiscount(quotePricingGroup(item.fields)) ?? savedSeriesDiscount(quoteProductSeries(item.fields))
       ?? savedProductDiscount(item.key) ?? inheritedFactors?.get(item.key);
-  const productsBySeries = new Map<string, { label: string; factors: Set<number> }>();
+  const productsBySeries = new Map<string, { label: string; count: number; factors: Set<number> }>();
   for (const item of calculationLines) {
     const series = quotePricingGroup(item.fields);
     if (!series || fixedPriceAccessory(item.fields)) continue;
     const option = selectedSeries(item.fields);
     const label = series === "ACCESSORY" ? "独立附件（适用类别）" : option && option.label !== series ? option.label : series + " 系列";
-    const group = productsBySeries.get(series) ?? { label, factors: new Set<number>() };
+    const group = productsBySeries.get(series) ?? { label, count: 0, factors: new Set<number>() };
+    group.count++;
     const factor = previousDiscount(item);
     if (factor !== undefined) group.factors.add(factor);
     else if (series === "AE" && !approved) group.factors.add(1);
@@ -973,11 +974,23 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const pendingFreight = migrateFreight || freightDraft !== freightCents;
   const products = calculationLines.filter(item => item.fields.kind !== "accessory");
   const freightItems = products.length ? products : calculationLines;
+  const unitCount = freightItems.reduce((sum, item) => {
+    const quantity = Number(item.fields.quantity || item.quantity);
+    return Number.isSafeInteger(quantity) && quantity > 0 ? sum + quantity : NaN;
+  }, 0);
   const previewShares = (pendingFreight || partial) && freightDraft !== undefined
     ? previewFreight(freightDraft, freightItems) : undefined;
   const displayedShares = pendingFreight || partial ? previewShares ?? {} : savedProductFreight;
   const productFreight = displayedShares[line.key] ?? 0;
-  const freightHint = freightDraft === undefined ? "请填写非负金额，最多两位小数。" : undefined;
+  const freightUnit = products.length ? "台" : "件";
+  const freightHint = freightDraft === undefined ? "请填写非负金额，最多两位小数。"
+    : pricingReadOnly && (approved || settings?.projectFreightCents === undefined) ? "已按当前版本记录计入报价。"
+    : !unitCount ? "填写产品数量后自动平摊。"
+    : !freightDraft ? "共 " + unitCount + " " + freightUnit + "，整单填写一次，按数量平摊。"
+    : "共 " + unitCount + " " + freightUnit + "，每" + freightUnit + (freightDraft % unitCount ? "约 " : " ")
+      + formatAmount(freightDraft / unitCount / 100)
+      + (products.length && products.length !== calculationLines.length ? "，附件不参与分摊" : "")
+      + (pendingFreight && !previewShares ? "，核算后生效" : "，本产品分摊 " + formatAmount(productFreight / 100));
   const pendingDiscounts = seriesDiscounts.filter(group => group.changed);
   const rates = new Map(calculationLines.map((item, index) => {
     const key = item.key;
@@ -2189,6 +2202,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     busy={productBusy} blocked={priceBlocked} apply={canChangePrices ? priceAttachments : undefined} />;
   const selectedProduct = displayLines.find(product => product.id === marginLine);
   const metrics = summary?.rows.find(row => row.line.id === marginLine) ?? summary;
+  function selectPricingProduct(key?: string) {
+    if (busy || calculating) return;
+    if (key && key !== line.key) choose(key);
+    setMarginLine(key);
+  }
   const right = (
     <section className="sel-form-pane" aria-label={checkingData ? "调价" : "逐项选型"}>
       <Tabs className="sel-workspace-tabs" value={activeTab} onValueChange={openWorkspaceTab}>
@@ -2328,7 +2346,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                   {seriesDiscounts.map(group => <QuoteDiscountCard key={group.series} label={group.label}
                     factorLabel={pendingLines.some(row => row.series === group.series)
                       ? "明细已单独调整" : ""}
-                    selected={quotePricingGroup(f) === group.series} mixed={group.mixed && !group.changed}
+                    count={group.count} selected={quotePricingGroup(f) === group.series} mixed={group.mixed && !group.changed}
                     value={group.value} disabled={pricingReadOnly || busy || calculating}
                     onChange={value => {
                       setLineRates(previous => {
@@ -2339,6 +2357,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                       setDiscountEdits(previous => ({ ...previous, [group.series]: value }));
                       setCalculationError("");
                     }} />)}
+                  <small className="sel-muted">折扣系数仅用于可折扣项，运费按原额计入。</small>
                 </section>}
                 {freightInput}
                 <dl className="quote-check-metrics" aria-live="polite"
@@ -2348,11 +2367,13 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                   <div><dt>自制件重量</dt><dd>{quoteWeight(displayLines, materialView)}</dd></div>
                 </dl>
               </div>
-              {coating && <div className="quote-check-product">
-                {includedLines.length > 1 && <strong>{line.number} · {line.name}</strong>}
-                <PlateCoating control={coating} plate={materialView?.[line.key]?.coating?.rows.find(row => row.key === "mount")} />
-              </div>}
-              {review && <div className="quote-check-product">
+              {(includedLines.length > 1 || review || coating) && <div className="quote-check-product">
+                {includedLines.length > 1 && <Select label="当前产品" value={line.key} disabled={busy || calculating}
+                  onValueChange={selectPricingProduct} options={includedLines.map(item => ({
+                    value: item.key, label: item.number + " · " + item.name,
+                  }))} />}
+                {coating && <PlateCoating control={coating} plate={materialView?.[line.key]?.coating?.rows.find(row => row.key === "mount")} />}
+                {review ? <>
                   <fieldset disabled={busy || locked}>
                     <Input label={includedLines.length > 1 ? line.name + " · 拟报价单价（元）" : "拟报价单价（元）"} type="number" inputMode="decimal" min={0}
                       max={1_000_000_000} step="0.01" value={unitPrice} onChange={event => edit(f, event.currentTarget.value)} />
@@ -2361,6 +2382,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                     <div className="sales-workspace-summary-total"><dt>本产品已保存报价</dt>
                       <dd className="tabular">{calculationAmount(productSubtotal)}</dd></div>
                   </dl>}
+                </> : null}
               </div>}
             </div>
             {!awaitingReview && <>
@@ -2804,11 +2826,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       salesDetail={{
         partial, showParts: true, audit: costAudit, costReport,
         selectedId: selectedProduct?.id,
-        onSelectProduct: key => {
-          if ((review || materialView) && (busy || calculating)) return;
-          if ((review || materialView) && key && key !== line.key) choose(key);
-          setMarginLine(key);
-        },
+        onSelectProduct: selectPricingProduct,
         materials: materialView,
         activeLineId: line.key,
         renderCostProgress: row => costProgress(row.id, true),

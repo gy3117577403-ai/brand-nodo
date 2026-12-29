@@ -227,7 +227,7 @@ function groupByProduct<T extends { id: string; lineId?: string }>(lines: QuoteD
   return { groups, unassigned };
 }
 
-function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total, productFreightCents = {} }: Props) {
+function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total, freight = 0, productFreightCents = {} }: Props) {
   const [expanded, setExpanded] = useState<string>();
   const [summary, setSummary] = useState<{ category: Category; trigger: HTMLButtonElement }>();
   const table = useRef<HTMLTableElement>(null);
@@ -289,8 +289,9 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
         onCost({ lineId: line.id, category, trigger: e.currentTarget });
       }}>{text}</button>;
   }
+  const totalFreight = data.rows.reduce((sum, row) => sum + row.shipping, Math.round(freight * 100));
   const quantity = [...data.quantities].map(([unit, qty]) => qty + " " + unit).join("、");
-  const columns = ["序号", "产品名称", "规格型号", "数量", "成本单价", "成本总价",
+  const columns = ["序号", "产品名称", "规格型号", "数量", "报价运费", "报价总价", "成本单价", "成本总价",
     ...projectCategories];
   const details = (items: QuoteCostLine[], line?: QuoteDetailLine) => <table className="quote-detail-table">
     <thead><tr>{["成本类型", "明细项目", "规格 / 说明", "计算公式", "单位", "单价", "金额", "备注"].map(name =>
@@ -309,7 +310,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
     <div className="quote-detail-scroll" role="region" aria-label="整单成本表格" tabIndex={0}>
       <table ref={table} className="quote-detail-table quote-project-cost" data-workbench-table-off="">
         <thead><tr>{columns.map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>
-        <tbody>{data.rows.map(({ line, qty, items, details: ledger, parts, material, unit, amounts, cost, conflict, knownParts }, index) => {
+        <tbody>{data.rows.map(({ line, qty, items, details: ledger, parts, material, unit, amounts, cost, revenue, shipping, conflict, knownParts }, index) => {
           const open = expanded === line.id;
           const cell = (name: Category, caption = false) => {
             const value = amounts.get(name);
@@ -331,6 +332,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
               onClick={() => setExpanded(open ? undefined : line.id)}>{open ? "收起" : "明细"}</button>
               {salesDetail?.renderCostProgress?.(line)}</td>
             <td>{line.specification || "—"}</td><td>{qty ?? "—"} {line.unit}</td>
+            <td>{money(shipping)}</td><td>{money(revenue)}</td>
             <td>{unit === undefined ? "未核算" : money(unit)}</td>
             <td>{conflict ? "待核对" : cost === undefined ? "待完善" : money(cost)}</td>
             {projectCategories.map(name => <td key={name}>{cell(name)}</td>)}
@@ -357,6 +359,7 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
           </Fragment>;
         })}</tbody>
         <tfoot><tr onClick={() => salesDetail?.onSelectProduct?.()}><th scope="row" colSpan={3}>{salesDetail?.partial ? "已选型产品小计" : "整单汇总"}</th><td>{quantity || "—"}</td>
+          <td>{money(totalFreight)}</td><td>{money(data.revenue)}</td>
           <td>—</td><td>{money(data.cost)}</td>
           {totals.map(({ category, label }) => <td key={category}>{onCost
             ? <button type="button" className="cost-entry" aria-haspopup="dialog"
