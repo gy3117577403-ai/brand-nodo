@@ -1465,11 +1465,12 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
           </button>
           <nav class="sales-record-path" aria-label="报价位置">
-            <span class="sales-record-kind">销售报价</span>
+            <label class="sales-record-kind">销售报价</label>
             <span aria-hidden="true" data-code-separator hidden>›</span>
             <button type="button" id="sales-record-copy" title="复制报价单号" aria-label="复制报价单号" hidden>
               <span id="sales-record-code" class="tabular"></span><span id="sales-record-version" hidden></span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"/></svg>
+              <svg class="quote-copy-check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>
             </button>
             <span aria-hidden="true" data-record-customer-separator hidden>›</span>
             <strong id="sales-record-customer" aria-current="page"></strong>
@@ -1481,10 +1482,19 @@
           </div>
         </div>
         <div class="quote-info" hidden>
-          <button type="button" class="button" id="sales-output-discuss" hidden>发起讨论</button>
-          <button type="button" class="button icon-button" id="quote-record-picker" data-document-picker aria-label="报价列表" title="报价列表" aria-haspopup="dialog" aria-controls="document-picker" aria-expanded="false">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><use href="#document-picker-icon"></use></svg>
+          <button type="button" id="quote-header-more" popovertarget="quote-header-tools" aria-label="更多报价操作" hidden>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 12h.1M12 12h.1M19.5 12h.1"/></svg>
+          </button>
+          <div id="quote-header-tools">
+            <button type="button" class="button" id="sales-output-discuss" title="发起讨论" aria-label="发起讨论" hidden>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 11.3c0 4.45-3.9 8-8.7 8-1.34 0-2.6-.28-3.73-.78L3.6 20l1.12-4.55a7.45 7.45 0 0 1-1.48-4.15c0-4.46 3.88-8 8.67-8s8.69 3.54 8.69 8Z"/><path d="M8.5 11.4h.02m3.43 0h.02m3.43 0h.02" stroke-width="2.2"/></svg>
+              <span>发起讨论</span>
             </button>
+            <button type="button" class="button icon-button" id="quote-record-picker" data-document-picker aria-label="报价列表" title="报价列表" aria-haspopup="dialog" aria-controls="document-picker" aria-expanded="false">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><use href="#document-picker-icon"></use></svg>
+              <span>报价列表</span>
+            </button>
+          </div>
           <div hidden>
               <button type="button" id="sales-output-related" aria-haspopup="dialog">关联查询</button>
               <button type="button" id="sales-output-customer-edit" hidden>编辑客户资料</button>
@@ -1494,6 +1504,16 @@
               <button type="button" id="sales-toolbar-delete" aria-haspopup="dialog" aria-controls="sales-output-delete-dialog" hidden>删除报价草稿</button>
           </div>
         </div>
+      </div>
+      <div id="quote-header-card" popover="auto" role="dialog" aria-labelledby="quote-header-name">
+        <div class="quote-card-title">
+          <strong id="quote-header-name"></strong>
+          <button type="button" popovertarget="quote-header-card" popovertargetaction="hide" aria-label="关闭客户资料">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>
+          </button>
+        </div>
+        <dl></dl>
+        <a hidden>查看客户档案<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
       </div>
       <section class="sales-output-bar" id="sales-output-bar" aria-label="销售报价环节行" hidden>
         <div class="quote-status-strip">

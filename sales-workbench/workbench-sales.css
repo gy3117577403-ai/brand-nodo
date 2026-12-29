@@ -119,6 +119,261 @@
 #sales-record-copy:hover #sales-record-code { text-decoration: underline; text-underline-offset: 3px; }
 #sales-record-copy-status:empty { display: none; }
 #sales-record-copy-status { order: 1; color: var(--text); }
+#sales-record-copy .quote-copy-check, #quote-record-picker > span, #sales-output-discuss > svg { display: none; }
+#quote-header-tools:not([popover]) { display: contents; }
+
+/* The contract, order and inquiry paths retain their original breadcrumbs. */
+#sales-record .quote-compact, #quote-header-card {
+  --quote-serif: "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --quote-ink: color-mix(in srgb, var(--text) 80%, var(--rock-green));
+  --quote-tool: color-mix(in srgb, var(--secondary) 66%, var(--rock-green));
+  --quote-sheen: color-mix(in srgb, var(--raised) 93%, var(--rock-green));
+}
+#sales-record .quote-compact {
+  container: quote-heading / inline-size;
+  position: relative;
+  height: 40px;
+  padding-block: 0;
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+/* Include the existing gap above the workflow in the compact header's footprint. */
+#sales-record .quote-compact:has(~ .sales-output-bar:not([hidden])) {
+  margin-block-end: calc(-1 * var(--panel-gap));
+}
+#sales-record .quote-compact .sales-record-heading {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 5px;
+}
+#sales-record .quote-compact .sales-record-path {
+  display: flex;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: visible;
+  align-items: center;
+  gap: 0;
+  font: 500 12.5px/1.4 var(--quote-serif);
+}
+#sales-record .quote-compact .sales-record-kind {
+  color: var(--secondary);
+  font: inherit;
+  flex: none;
+  cursor: pointer;
+}
+.quote-compact [data-record-customer-separator] {
+  flex: none;
+  width: 1px;
+  height: 13px;
+  margin-inline: 12px;
+  color: transparent;
+  background: color-mix(in srgb, var(--secondary) 25%, transparent);
+  overflow: hidden;
+}
+#sales-record .quote-compact #sales-record-customer {
+  min-width: 0;
+  font: 675 15px/1.5 var(--quote-serif);
+  letter-spacing: .01em;
+}
+#sales-record .quote-compact #sales-record-customer button {
+  display: block;
+  max-width: 100%;
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--quote-ink);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0;
+  min-height: 27px;
+  border-radius: 4px;
+  cursor: pointer;
+  text-decoration: none;
+  background: none;
+}
+#sales-record .quote-compact #sales-record-back,
+#sales-record .quote-compact #sales-record-copy,
+#sales-record .quote-compact .quote-info :is(#quote-header-more, #quote-header-tools button) {
+  position: relative;
+  isolation: isolate;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 33px;
+  height: 27px;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  box-shadow: none;
+  color: var(--quote-tool);
+  cursor: pointer;
+  text-decoration: none;
+}
+#sales-record .quote-compact #sales-record-back { width: 19px; }
+.quote-compact :is(#sales-record-back,#quote-record-picker) svg { width: 16px; height: 16px; }
+#sales-record .quote-compact #sales-record-copy {
+  width: auto;
+  margin-inline-start: 9px;
+  padding: 0 4px;
+  gap: 5px;
+  border-radius: 8px;
+  font: 500 12.5px/1 var(--workspace-font-body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .025em;
+  white-space: nowrap;
+}
+.quote-compact #sales-record-code { text-decoration: none; }
+.quote-compact #sales-record-copy svg { width: 12px; height: 12px; }
+.quote-compact #sales-record-copy.copied svg:not(.quote-copy-check) { display: none; }
+.quote-compact #sales-record-copy.copied .quote-copy-check { display: block; color: var(--rock-green); }
+#sales-record .quote-compact .sales-record-meta {
+  position: absolute;
+  inset-block-start: 100%;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: var(--queue-card-shadow);
+  z-index: 4;
+}
+#sales-record .quote-compact:has(.copied) .sales-record-meta {
+  width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%);
+}
+#sales-record .quote-compact .quote-info {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 0;
+  border-radius: 20px;
+  background: linear-gradient(172deg,var(--quote-sheen),var(--raised) 42%,var(--quote-sheen));
+  box-shadow: 0 0 0 .7px #48636c30, 0 1px 2px #31475514, inset 0 1px 1px #ffffff70, inset 0 -1px 1.3px #aabcc32e;
+}
+#sales-record .quote-compact #quote-header-tools:not([popover]) {
+  display: flex; align-items: center;
+}
+#sales-record .quote-compact #sales-output-discuss > svg { display: block; }
+.quote-compact #quote-header-tools:not([popover]) button > span { display: none; }
+.quote-compact #quote-header-tools:not([popover]) #sales-output-discuss:not([hidden])::after {
+  content: ""; position: absolute; right: 0; width: 1px; height: 12px; background: var(--edge);
+}
+#sales-record .quote-compact :is(#sales-record-back, #sales-record-copy, #quote-header-more, #quote-header-tools button):enabled::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  z-index: -1;
+  pointer-events: none;
+  height: 26px;
+  border-radius: inherit;
+  background: radial-gradient(ellipse 70% 90% at var(--glint-x,25%) var(--glint-y,15%),#ffffff70,transparent 85%),
+    linear-gradient(160deg,var(--raised),var(--quote-sheen));
+  box-shadow: 0 1px 3px #234c5325, 0 0 0 .6px #47687125, inset 0 1px 1px #ffffff90, inset 0 -1px 1.5px #829ca330;
+  opacity: 0;
+  transform: translateY(-50%) scale(.88);
+}
+#sales-record .quote-compact #sales-record-back:enabled::before { inset-inline: -3px; }
+#sales-record .quote-compact #sales-record-copy:enabled::before { height: 23px; }
+#sales-record .quote-compact button:enabled:is(:hover,:focus-visible,[aria-expanded=true],.copied)::before {
+  opacity: 1; transform: translateY(-50%);
+}
+#sales-record .quote-compact :is(#sales-record-customer button,.sales-record-kind):is(:hover,:focus-visible,[aria-expanded=true]) {
+  color: var(--rock-green);
+}
+#sales-record .quote-compact button:focus-visible, #quote-header-card :focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 1px;
+}
+#sales-record .quote-compact button:disabled { cursor: default; opacity: .6; }
+
+#quote-header-card, #quote-header-tools[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(320px, calc(100vw - 20px));
+  max-height: calc(100dvh - 65px);
+  padding: 13px 16px 15px;
+  border-radius: 18px;
+  border: 1px solid var(--edge);
+  box-shadow: 0 20px 48px -16px #192b393f, 0 3px 9px #26384414;
+  background: var(--raised);
+  color: var(--text);
+  font: 500 13px/1.55 var(--quote-serif);
+  overflow-wrap: anywhere;
+}
+#quote-header-card .quote-card-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 15px; }
+#quote-header-card button {
+  display: grid; place-items: center; flex: none; width: 28px; height: 28px;
+  padding: 0; border: 0; border-radius: 50%; background: var(--well); cursor: pointer;
+}
+#quote-header-card dl {
+  display: grid; grid-template-columns: auto minmax(0,1fr); gap: 7px 16px;
+  margin: 12px 0 0; font: 400 13px/1.55 var(--workspace-font-body);
+}
+#quote-header-card dt { color: var(--secondary); }
+#quote-header-card dd { margin: 0; text-align: end; }
+#quote-header-card a:not([hidden]) {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-top: 10px; margin-top: 12px; border-top: 1px solid var(--line); text-decoration: none;
+}
+#quote-header-card a:hover { text-decoration: underline; text-underline-offset: 3px; }
+#quote-header-more { anchor-name: --quote-more; }
+#quote-header-tools[popover] {
+  width: 142px; padding: 5px; border-radius: 14px; top: 46px; right: 12px;
+}
+@supports (top: anchor(bottom)) {
+  #quote-header-tools[popover] { top: anchor(--quote-more bottom,40px); right: anchor(--quote-more right,12px); margin-top: 5px; }
+}
+#sales-record .quote-compact .quote-info #quote-header-tools[popover] button {
+  width: 100%; height: 44px; gap: 10px; justify-content: start; padding-inline: 11px;
+  font: 500 13px/1.5 var(--workspace-font-body); border-radius: 10px;
+}
+#quote-header-tools[popover] #quote-record-picker > span { display: inline; }
+#quote-header-more[aria-expanded=true] { anchor-name: --document-picker-trigger; }
+@container quote-heading (max-width: 500px) {
+  #sales-record .quote-compact .sales-record-heading { gap: 3px; }
+  #sales-record .quote-compact .sales-record-path { font-size: 12px; }
+  .quote-compact [data-record-customer-separator] { margin-inline: 6px; }
+  #sales-record .quote-compact #sales-record-copy { margin-inline-start: 6px; padding-inline: 2px; font-size: 12px; gap: 4px; }
+  #sales-record .quote-compact #sales-record-customer { font-size: 14px; }
+}
+@container quote-heading (max-width: 355px) {
+  #sales-record .quote-compact .sales-record-path { font-size: 11.5px; }
+  .quote-compact [data-record-customer-separator] { margin-inline: 4px; }
+  #sales-record .quote-compact #sales-record-copy { margin-inline-start: 4px; padding: 0; font-size: 11.5px; gap: 2px; }
+  #sales-record .quote-compact #sales-record-customer { font-size: 13px; letter-spacing: 0; }
+}
+@container quote-heading (max-width: 309px) {
+  .quote-compact :is(.sales-record-kind, [data-record-customer-separator]) { display: none; }
+}
+@media (pointer: coarse) {
+  #sales-record .quote-compact { height: 44px; }
+  #sales-record .quote-compact .quote-info :is(#quote-header-tools button,#quote-header-more),
+  #sales-record .quote-compact :is(#sales-record-back,#sales-record-copy,#sales-record-customer button),
+  #quote-header-card :is(button,a) { min-width: 44px; min-height: 44px; }
+  #sales-record .quote-compact .quote-info { height: 28px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quote-compact button, .quote-compact button::before, .quote-compact button > svg {
+    transition: transform .22s cubic-bezier(.22,1.15,.32,1),opacity .17s,color .18s;
+  }
+  .quote-compact button:enabled:active { transform: scale(.96); }
+  .quote-compact #sales-record-back:hover svg { transform: translateX(-1.5px); }
+  .quote-compact #sales-output-discuss:hover svg { transform: rotate(-5deg) scale(1.05); }
+  .quote-compact .copied .quote-copy-check { animation: quote-header-reveal .2s ease-out; }
+  :is(#quote-header-card,#quote-header-tools[popover]) {
+    transform-origin: top right; opacity: 0; transform: translateY(-4px) scale(.98);
+    transition: opacity .15s, transform .18s ease-out;
+  }
+  #quote-header-card { transition: opacity .15s, transform .18s ease-out, display .18s allow-discrete, overlay .18s allow-discrete; }
+  :is(#quote-header-card,#quote-header-tools[popover]):popover-open { opacity: 1; transform: none; }
+  @starting-style {
+    :is(#quote-header-card,#quote-header-tools[popover]):popover-open { opacity: 0; transform: translateY(-4px) scale(.98); }
+  }
+}
+@keyframes quote-header-reveal { from { transform: scale(.65); opacity: 0; } }
 @media (max-width: 560px) {
   .sales-record-meta { grid-column: 1 / -1; column-gap: 9px; }
 

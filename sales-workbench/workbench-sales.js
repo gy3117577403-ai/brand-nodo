@@ -192,8 +192,10 @@ documentPicker.addEventListener("keydown", event => {
 function setDocumentPicker(trigger, records, { disabled = false, canDeleteDraft = false } = {}) {
   trigger.disabled = disabled || !records.length;
   trigger.onclick = () => {
+    // On compact screens the menu closes, so anchor the list to its visible opener.
+    const anchor = trigger.closest("#quote-header-tools[popover]") ? document.getElementById("quote-header-more") : trigger;
     if (documentPicker.matches(":popover-open")) {
-      const sameTrigger = documentPickerTrigger === trigger;
+      const sameTrigger = documentPickerTrigger === anchor;
       documentPicker.hidePopover();
       if (sameTrigger) return;
     }
@@ -224,7 +226,7 @@ function setDocumentPicker(trigger, records, { disabled = false, canDeleteDraft 
       link.addEventListener("click", event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         documentPicker.hidePopover();
-        trigger.focus({ preventScroll: true });
+        anchor.focus({ preventScroll: true });
         if (record.select) {
           event.preventDefault();
           record.select();
@@ -248,9 +250,9 @@ function setDocumentPicker(trigger, records, { disabled = false, canDeleteDraft 
       empty.hidden = matches > 0;
       list.scrollTop = 0;
     };
-    documentPickerTrigger = trigger;
-    trigger.setAttribute("aria-expanded", "true");
-    documentPicker.showPopover({ source: trigger });
+    documentPickerTrigger = anchor;
+    anchor.setAttribute("aria-expanded", "true");
+    documentPicker.showPopover({ source: anchor });
     search.focus({ preventScroll: true });
     const current = list.querySelector('[aria-current="page"]');
     if (current) list.scrollTop = current.offsetTop - list.offsetTop - current.offsetHeight;
@@ -1437,7 +1439,129 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       && team.status === "fulfilled" && team.value;
   }
 
+  const header = recordPage.querySelector(".sales-record-top");
+  const kindLabel = header.querySelector(".sales-record-kind");
+  const more = header.querySelector("#quote-header-more");
+  const tools = header.querySelector("#quote-header-tools");
+  const card = recordPage.querySelector("#quote-header-card");
+  const customerButton = document.createElement("button");
+  customerButton.type = "button";
+  customerButton.popoverTargetElement = card;
+  customerButton.setAttribute("aria-haspopup", "dialog");
+  customerButton.setAttribute("aria-controls", card.id);
+  customerButton.setAttribute("aria-expanded", "false");
+  let peekTimer, leaveTimer, peeking = false, headerWidth = 0;
+
+  function fitHeader() {
+    const collapse = header.classList.contains("quote-compact") && !discuss.hidden && headerWidth <= 380;
+    if (collapse === !more.hidden) return;
+    if (tools.matches(":popover-open")) tools.hidePopover();
+    if (documentPickerTrigger === more || documentPickerTrigger === header.querySelector("#quote-record-picker"))
+      documentPicker.hidePopover();
+    more.hidden = !collapse;
+    tools.popover = collapse ? "auto" : null;
+  }
+  new ResizeObserver(([entry]) => {
+    headerWidth = entry.contentRect.width;
+    fitHeader();
+    if (card.matches(":popover-open")) positionCard();
+  }).observe(header);
+  tools.addEventListener("click", event => {
+    if (event.target.closest("button") && tools.matches(":popover-open")) tools.hidePopover();
+  }, true);
+
+  function clearPeek() {
+    clearTimeout(peekTimer);
+    clearTimeout(leaveTimer);
+  }
+  function resetHeader() {
+    clearPeek();
+    if (card.matches(":popover-open")) card.hidePopover();
+    if (tools.matches(":popover-open")) tools.hidePopover();
+  }
+  function positionCard() {
+    const box = customerButton.getBoundingClientRect();
+    const left = Math.max(10, Math.min(box.left - 10, document.documentElement.clientWidth - card.offsetWidth - 10));
+    card.style.left = left + "px";
+    card.style.top = box.bottom + 6 + "px";
+    card.style.transformOrigin = (box.left + box.width / 2 - left) + "px 0";
+  }
+  function showCustomer(preview) {
+    clearPeek();
+    const { quote } = recordPath;
+    if (!quote || !customerButton.getClientRects().length) return;
+    const intake = quote.intake;
+    const customerId = intake?.customerId || quote.approved?.customerId;
+    const contact = intake?.customerSnapshot?.contact;
+    card.querySelector("strong").textContent = customerButton.textContent;
+    const rows = card.querySelector("dl");
+    rows.replaceChildren();
+    for (const [label, value] of [
+      ["报价单号", recordCode.textContent], ["报价负责人", quote.owner || quote.approved?.owner],
+      ["本单联系人", contact?.name], ["联系电话", contact?.mobile || contact?.phone],
+      ["关联项目", intake?.project?.name], ["期望交期", intake?.due]
+    ]) {
+      if (!value) continue;
+      const key = document.createElement("dt"), detail = document.createElement("dd");
+      key.textContent = label;
+      detail.textContent = value;
+      rows.append(key, detail);
+    }
+    const link = card.querySelector("a");
+    link.hidden = !customerId || !canUseSales || quote.isExample;
+    if (link.hidden) link.removeAttribute("href");
+    else link.href = workspaceDestination({ role: "sales", view: "customers", customer: customerId });
+    peeking = preview;
+    if (!card.matches(":popover-open")) card.showPopover({ source: customerButton });
+    positionCard();
+    customerButton.setAttribute("aria-expanded", "true");
+    if (!preview) card.querySelector("button").focus({ preventScroll: true });
+  }
+  function leaveCustomer() {
+    clearPeek();
+    if (peeking) leaveTimer = setTimeout(() => {
+      if (peeking && !card.matches(":hover, :focus-within")) card.hidePopover();
+    }, 180);
+  }
+  card.addEventListener("beforetoggle", event => {
+    if (event.newState === "closed") {
+      peeking = false;
+      clearPeek();
+      customerButton.setAttribute("aria-expanded", "false");
+    }
+  });
+  customerButton.addEventListener("pointerenter", event => {
+    clearPeek();
+    if (event.pointerType !== "touch" && !card.matches(":popover-open"))
+      peekTimer = setTimeout(() => {
+        if (customerButton.matches(":hover") && !document.querySelector(":popover-open, dialog[open]")) showCustomer(true);
+      }, 1000);
+  });
+  customerButton.addEventListener("pointerleave", leaveCustomer);
+  card.addEventListener("pointerenter", clearPeek);
+  card.addEventListener("pointerleave", leaveCustomer);
+  customerButton.addEventListener("click", event => {
+    event.preventDefault();
+    if (!peeking && card.matches(":popover-open")) card.hidePopover();
+    else showCustomer(false);
+  });
+
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  header.addEventListener("pointermove", event => {
+    if (reduceMotion.matches || !header.classList.contains("quote-compact")) return;
+    const button = event.target.closest("button");
+    if (!button || button === customerButton || button.closest("[popover]")) return;
+    const rect = button.getBoundingClientRect();
+    button.style.setProperty("--glint-x", (event.clientX - rect.left) / rect.width * 100 + "%");
+    button.style.setProperty("--glint-y", (event.clientY - rect.top) / rect.height * 100 + "%");
+  }, { passive: true });
+
   let copyFeedbackTimer;
+  function clearCopyFeedback() {
+    clearTimeout(copyFeedbackTimer);
+    copyStatus.textContent = "";
+    recordCopy.classList.remove("copied");
+  }
   recordCopy.addEventListener("click", async () => {
     const source = recordPath;
     const code = recordCode.textContent;
@@ -1459,8 +1583,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     }
     if (recordPath !== source || recordCode.textContent !== code) return;
     clearTimeout(copyFeedbackTimer);
+    recordCopy.classList.toggle("copied", copied);
     copyStatus.textContent = copied ? "已复制" : "请手动复制单号";
-    copyFeedbackTimer = setTimeout(() => { copyStatus.textContent = ""; }, 2200);
+    copyFeedbackTimer = setTimeout(clearCopyFeedback, copied ? 1500 : 2200);
   });
 
   function quoteType(quote) {
@@ -1471,8 +1596,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   }
 
   function setRecordPath(code, label, quote, stage = "") {
-    clearTimeout(copyFeedbackTimer);
-    copyStatus.textContent = "";
+    resetHeader();
+    clearCopyFeedback();
     recordPath = { code, label, quote, stage };
     renderRecordPath();
   }
@@ -1481,23 +1606,42 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const { code, label, quote, stage } = recordPath;
     const preview = !outputDocument.hidden;
     const customer = quote?.customer || quote?.intake?.customer || "";
-    recordCustomer.textContent = quote?.selection?.directFlow ? customer + " · " + quote.selection.directFlow.orderType : customer;
-    recordCustomer.title = customer;
-    recordCustomerSeparator.hidden = !customer;
     const direct = quote?.selection?.directFlow;
     const path = direct ? { kind: direct.kind === "contract" ? "新建合同" : "新建订单", code }
       : salesDocumentPath(preview ? 2 : recordPath.step, code, quote?.approved, linkedSalesOrder(quote));
     const kind = path.kind === "销售报价" ? "报价" : path.kind;
-    recordPage.querySelector(".sales-record-kind").textContent = path.kind;
+    const compact = path.kind === "销售报价" && quote?.intake?.kind !== "inquiry";
+    const codeSeparator = header.querySelector("[data-code-separator]");
+    header.classList.toggle("quote-compact", compact);
+    if (compact) {
+      kindLabel.htmlFor = "sales-record-back";
+      if (recordCopy.previousElementSibling !== recordCustomer) recordCustomer.after(recordCopy);
+      if (customerButton.textContent !== customer) {
+        resetHeader();
+        customerButton.textContent = customer;
+      }
+      if (!recordCustomer.contains(customerButton)) recordCustomer.replaceChildren(customerButton);
+      recordCustomer.removeAttribute("title");
+    } else {
+      resetHeader();
+      kindLabel.removeAttribute("for");
+      if (recordCopy.previousElementSibling !== codeSeparator) codeSeparator.after(recordCopy);
+      recordCustomer.textContent = direct ? customer + " · " + direct.orderType : customer;
+      recordCustomer.title = customer;
+    }
+    kindLabel.textContent = path.kind;
+    recordCustomer.hidden = !customer;
+    recordCustomerSeparator.hidden = !customer;
     recordPage.querySelector(".sales-record-path").setAttribute("aria-label", kind + "位置");
     recordPage.setAttribute("aria-label", path.kind + "原单");
-    if (recordCode.textContent !== path.code) copyStatus.textContent = "";
+    if (recordCode.textContent !== path.code) clearCopyFeedback();
     recordCode.textContent = path.code;
     recordCode.title = path.code || "";
     const revision = recordPage.querySelector("#sales-record-version");
     revision.textContent = path.kind === "销售报价" ? quote?.selection?.draftVersion ?? "" : "";
     revision.hidden = !revision.textContent;
-    recordCopy.hidden = recordPage.querySelector("[data-code-separator]").hidden = !path.code;
+    codeSeparator.hidden = compact || !path.code;
+    recordCopy.hidden = !path.code;
     recordCopy.disabled = path.code === "待同步";
     recordCopy.title = recordCopy.disabled ? "等待服务器确认单号" : "复制" + kind + (kind === "报价" ? "单号" : "编号");
     recordCopy.setAttribute("aria-label", recordCopy.title);
@@ -1519,6 +1663,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       delete discuss.dataset.chatKind;
       delete discuss.dataset.chatRef;
     }
+    fitHeader();
     const current = preview ? ["报价单", sheetVersionLabel(outputSheet)].filter(Boolean).join(" · ") : label;
     document.title = [path.kind === "销售报价" ? current : "", customer, path.code, path.kind, "NODO"].filter(Boolean).join(" · ");
   }
@@ -2771,6 +2916,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   }
 
   function closeRecord() {
+    resetHeader();
+    clearCopyFeedback();
     activeRecordKey = null;
     disposeRecord?.();
     disposeRecord = undefined;

@@ -276,11 +276,31 @@ async function run() {
       assert.deepEqual(await nav.locator(".sales-record-kind, #sales-record-customer").allTextContents(), ["销售报价", ownName]);
       assert(await tab.locator("#sales-record-back").isVisible());
       assert.equal(await tab.locator("#sales-record-code").innerText(), code);
+      const header = tab.locator("#sales-record .quote-compact");
+      assert(await header.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const parts = [...el.querySelectorAll("button, .sales-record-kind")]
+          .filter(item => item.offsetWidth && !item.closest("[popover]"));
+        return rect.height <= 44 && el.scrollWidth <= el.clientWidth && parts.every(item => {
+          const box = item.getBoundingClientRect();
+          return box.left >= rect.left && box.right <= rect.right &&
+            Math.abs(box.top + box.height / 2 - (rect.top + rect.height / 2)) < 1;
+        });
+      }), "Quote heading should keep one row, including long customer names");
       const url = new URL(tab.url());
       assert.equal(url.searchParams.get("quote"), code);
       assert.equal(url.searchParams.get("rid"), rid);
     }
     await checkQuote(page);
+    const nameButton = page.locator("#sales-record-customer button");
+    const card = page.locator("#quote-header-card");
+    await nameButton.press("Enter");
+    await card.waitFor();
+    assert.equal(await card.locator("strong").innerText(), ownName);
+    assert.equal(new URL(await card.locator("a").evaluate(a => a.href)).searchParams.get("customer"), mineNew.customerId);
+    await page.keyboard.press("Escape");
+    await card.waitFor({ state: "hidden" });
+    assert(await nameButton.evaluate(el => document.activeElement === el));
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
     await page.bringToFront();
     await page.locator("#sales-record-copy").click();
@@ -296,6 +316,9 @@ async function run() {
       await other.setViewportSize({ width: 390, height: 768 });
       await other.goto(blank.href);
       await checkQuote(other);
+      await other.locator("#sales-record-customer button").click();
+      assert.equal(await other.locator("#quote-header-name").innerText(), ownName);
+      await other.keyboard.press("Escape");
       for (const id of ["sales-record-customer", "sales-record-code", "sales-record-copy"]) {
         const box = await other.locator("#" + id).boundingBox();
         assert(box && box.width > 0 && box.x >= 0 && box.x + box.width <= 391, id + " must fit at 390px");
