@@ -4,6 +4,8 @@ import {hook} from "./engineering-bom-runtime.mjs";
 import rules from "../arc-segmented-control/src/ae-linkage.json" with {type:"json"};
 
 const {engineeringBomLines}=await import("../arc-segmented-control/src/engineering-bom-lines.ts");
+const {priceChecks,inspectCabinet}=await import("../arc-segmented-control/src/cabinet-review.ts");
+const {problems,blocks}=await import("../arc-segmented-control/src/ae-issues.ts");
 const {structureItems,tubeId,pinId,braceId}=await import("../arc-segmented-control/src/assembly-structure.ts");
 const {bomResults,bomAmount,bomStatus}=await import("../arc-segmented-control/src/engineering-bom-filter.ts");
 hook.deregister();
@@ -177,7 +179,56 @@ test("kit pricing distinguishes included inner fittings, unbound usage and expli
     [included,"待核价",usage,usage,usage,included,usage,included,usage]);
   assert.deepEqual(lines.map(line=>line.quantity),[8,2,2,2,4,2,2,8,4]);
   assert.deepEqual(lines.flatMap(line=>line.issues),["装配待核 · 实际锁紧方式","装配待核 · 长度及锁紧方式"]);
+  const pricing=priceChecks(sheet);
+  assert.deepEqual(pricing.map(g=>g.title),["待核价 1 项","配套明细 8 项"]);
+  assert.deepEqual(pricing[0].parts.map(p=>[p.name,p.target]),[["内门锁","structure/inner-panel/lock"]]);
+  for(const part of pricing.flatMap(g=>g.parts)){
+    const line=lines.find(q=>q.id===part.id);
+    assert.equal(part.basis,Object.fromEntries(line.fields)["核算方式"]);
+    assert.equal(part.target,line.target);
+  }
   assert.deepEqual(sheet,before);
+});
+
+test("a selected control owns its kit once, while the inner door keeps its separate price and target",()=>{
+  const name="门提升器 TS015",code="TS015F3D001";
+  const sheet={units:1,structurePlan:{...core(),controls:{kits:[
+    {name,code,perUnit:1,charged:true,price:null},
+    {name:"提升器螺柱",perUnit:2,unit:"件",charged:false,price:null},
+  ]}},rows:[row("lift",{name,code,assemblyRole:"lift",assemblyKit:name,charged:true,price:"9",basis:"参考价"})],
+    fixingPlan:{innerDoor:{parts:[],kits:[{kind:"lift",name:"内门提升器 TS015",perUnit:1,code,charge:true,price:null}]}}};
+  const before=structuredClone(sheet),groups=priceChecks(sheet),lines=engineeringBomLines(sheet);
+  assert.deepEqual(groups.map(g=>g.title),["待核价 1 项","参考价 1 项","配套明细 3 项"]);
+  assert.equal(groups[0].parts[0].target,"structure/inner-panel/lift");
+  assert.equal(groups[1].parts[0].id,"row/lift");
+  assert.deepEqual(lines.find(l=>l.id==="row/lift").notes,["参考价"]);
+  assert.equal(lines.filter(l=>l.code===code).length,2);
+  assert.deepEqual(sheet,before);
+});
+
+test("only explicit missing leaf prices are reminders and real hole conflicts stay actionable",()=>{
+  const spec={model:"AE-101",hinge:"right",width:1000,height:1800,depth:600};
+  const priced=(id,data)=>row(id,{charged:true,mode:"leaf",...data});
+  const sheet={spec,units:1,rows:[
+    priced("hidden",{basis:"参考价"}),priced("included",{charged:false,price:null}),
+    priced("subtotal",{mode:"children",price:null}),priced("free",{price:"0.00"}),
+    priced("ref",{price:"12",basis:"参考价"}),priced("missing",{price:null,basis:"参考价"}),
+  ]};
+  const before=structuredClone(sheet),plan={spec,mounts:[],checks:[]};
+  const manual=[{face:"back",id:"H1",u:999,v:100,type:"circle",diameter:10}];
+  const report=inspectCabinet(sheet,plan,manual);
+  assert.deepEqual(report.pricing.map(g=>[g.title,g.parts.map(p=>p.id)]),[
+    ["待核价 1 项",["row/missing"]],["参考价 1 项",["row/ref"]],
+  ]);
+  const reminder=report.notes.filter(q=>q.text.includes("价"));
+  assert.deepEqual(reminder.map(q=>q.text),["待核价 1 项"]);
+  assert.ok(report.notes.some(q=>q.point==="H1"&&q.level==="干涉"));
+  const issue=problems(sheet,reminder,manual,"","").find(p=>p.title===reminder[0].text);
+  assert.equal(issue.level,"提醒");
+  assert.equal(blocks(issue),false);
+  assert.deepEqual(sheet,before);
+  const redacted={...sheet,rows:sheet.rows.map(({basis,price,...row})=>row)};
+  assert.deepEqual(inspectCabinet(redacted,plan).pricing,[]);
 });
 
 test("dual door lengths use the archived precision and an invalid run never becomes zero",()=>{

@@ -86,18 +86,26 @@ function Center({actor}:{actor:string}) {
       if([401,403,409].includes(resp.status)){
         setData(undefined);
         failed.current=[];
-        feedback("登录已变化，请刷新页面。");
+        pending.current.clear();
+        select("全部");
+        expand("");
+        window.dispatchEvent(new CustomEvent("nodo:release-access",{detail:resp.status}));
+        feedback(resp.status===401?"登录已过期，请在新标签页重新登录原账号后重试。":
+          resp.status===409?"账号已切换，请切回原账号后重试。":"当前账号无权查看更新，请核对工作台权限。");
         return;
       }
-      if(!resp.ok) throw new Error();
+      if(!resp.ok) throw new Error("service");
       const result:Feed=await resp.json();
       if(!Array.isArray(result.items)) throw new Error();
       failed.current=[];
       setData(result);
       feedback("");
-    } catch {
+      window.dispatchEvent(new CustomEvent("nodo:release-access",{detail:200}));
+    } catch (error) {
       failed.current=seen;
-      feedback(seen.length?"已读未保存，请重试。":"读取失败，请重试。");
+      const reason=!navigator.onLine?"网络已断开":error instanceof Error&&error.name==="TimeoutError"?"读取超时":
+        error instanceof TypeError?"无法连接更新服务":"更新服务暂不可用";
+      feedback(reason+(seen.length?"，已读未保存，请重试。":"，请重试。"));
     } finally {
       fetching.current=false;
       setBusy(false);

@@ -26,11 +26,12 @@ async function updateEngineering(path: string, data: object | FormData): Promise
   return doc;
 }
 
-export function OfficeEngineeringHandoff({ quoteId, line, disabled, onChanged }: {
+export function OfficeEngineeringHandoff({ quoteId, line, disabled, onChanged, initialChange }: {
   quoteId: string;
   line: SelectionLine;
   disabled: boolean;
   onChanged: (doc: SelectionDoc) => void;
+  initialChange?: string;
 }) {
   const review = line.engineering;
   const change = review?.change;
@@ -39,7 +40,8 @@ export function OfficeEngineeringHandoff({ quoteId, line, disabled, onChanged }:
   const canSend = (!review || review.state === "superseded") && line.status === "confirmed";
   const canSupplement = review?.state === "supplement" && review.returnKind !== "revision";
   const canDecide = !disabled && review?.state === "working" && change?.state === "pending";
-  const [mode, setMode] = useState<Mode>();
+  const [mode, setMode] = useState<Mode | undefined>(
+    canDecide && initialChange && change?.id === initialChange ? "change" : undefined);
   const [original, setOriginal] = useState("");
   const [due, setDue] = useState("");
   const [note, setNote] = useState("");
@@ -105,8 +107,9 @@ export function OfficeEngineeringHandoff({ quoteId, line, disabled, onChanged }:
     {change && <p>{changeStates[change.state] ?? "工程变更"} <Button size="sm" variant="secondary"
       onClick={() => open("change")}>{canDecide ? "审批变更" : "查看变更"}</Button></p>}
     <Dialog open={Boolean(mode)} onOpenChange={value => { if (!value && !busy) setMode(undefined); }}>
-      <DialogContent title={title} description={line.name}>
-        <form className="form-body form-grid" onSubmit={send}>
+      <DialogContent className="arc-workbench-theme sel-dialog" title={title} description={line.name}
+        closeLabel="关闭" style={mode === "change" ? { width: "min(820px, calc(100vw - 32px))" } : undefined}>
+        <form className="form-body form-grid" style={{ gridTemplateColumns: "minmax(0, 1fr)", overflowWrap: "anywhere" }} onSubmit={send}>
           {mode === "send" && <>
             <label>主原图<select value={original} onChange={event => setOriginal(event.currentTarget.value)}>
               {originals.map(file => <option value={file.id} key={file.id}>{file.name}</option>)}
@@ -117,7 +120,8 @@ export function OfficeEngineeringHandoff({ quoteId, line, disabled, onChanged }:
             onChange={event => setUploads(Array.from(event.currentTarget.files ?? []))} /></label>}
           {mode === "change" && change && <>
             <p>{change.reason}</p>
-            <WorkbenchTable><thead><tr><th>参数</th><th>原值</th><th>新值</th></tr></thead>
+            <WorkbenchTable style={{ minWidth: 0, width: "100%", tableLayout: "fixed" }}>
+              <thead><tr><th>参数</th><th>原值</th><th>新值</th></tr></thead>
               <tbody>{change.differences.map((row, index) => <tr key={index}>
                 <th scope="row">{row.label}</th><td>{row.before}</td><td>{row.after}</td>
               </tr>)}</tbody>
@@ -128,7 +132,7 @@ export function OfficeEngineeringHandoff({ quoteId, line, disabled, onChanged }:
             label={mode === "send" ? "要核对的问题" : mode === "supplement" ? "补件说明" : "退回原因"}
             required maxLength={1600} value={note} onChange={event => setNote(event.currentTarget.value)} />}
           {error && <p role="alert">{error}</p>}
-          <div className="form-actions">
+          <div className="sel-dialog-actions" style={{ flexWrap: "wrap" }}>
             <Button type="button" variant="ghost" disabled={busy} onClick={() => setMode(undefined)}>取消</Button>
             {mode === "change" && canDecide && !returning && <Button type="button" variant="secondary"
               disabled={busy} onClick={() => setReturning(true)}>退回修改</Button>}

@@ -1748,7 +1748,8 @@ export function CabinetWorkspace({ taskId, navigate, specTab, onSpecTab }: {
             }} onLock={lockRules=>{
               setError(""); setSaveNotice(""); edit({lockRules});
             }} revision={revision?.revision}
-            locateRequest={locateRequest} onSnapshot={rememberSheet} draft={trialSource} items={trialSource?.parts??selected?.parts??items} frozen={frozenBom} savedHoles={selected?.holes}
+            locateRequest={locateRequest} onSnapshot={local ? rememberSheet : undefined}
+            draft={trialSource} items={trialSource?.parts??selected?.parts??items} frozen={frozenBom} savedHoles={selected?.holes}
             selectedId={trialSelection} onPick={selectTrial} onAdjust={openTrial}
             cabinet={!trialSource||matchingGeometry?modelMesh.mesh:undefined}
             fallback={editing&&trialSource&&items.length?<LiveTrial items={items} source={trialSource} id={trialSelection}

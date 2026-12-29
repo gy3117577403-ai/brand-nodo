@@ -123,6 +123,41 @@ test("待办用关联记录填合同编号，遇到多份合同记录保留空�
 function tasks(options) {
   return home.getHomeWorkbenchTasks({ now, projects: [], quotes: [], people: {}, currentOwner: "lin", ...options });
 }
+
+test("工程变更直达本人报价的对应产品，不合并其他待选型项或重复生成待调价", () => {
+  const line = i => ({ key: "L" + i, name: "产品" + i, status: "confirmed", revision: 4,
+    engineering: { id: "T" + i, state: "working", inputRevision: 4,
+      change: { id: "C" + i, state: "pending", created: "2026-12-10T17:00:00Z" } } });
+  const list = (lines, extra = {}) => tasks({ quotes: [{
+    id: "Q", stage: "selection", ownerId: "lin", intake: { kind: "quote", requestId: "R" },
+    selection: { id: "R", ownerId: "lin", lines }, ...extra
+  }] });
+  const mixed = list([line(1), { key: "L2", name: "第二项", status: "draft" }]);
+  assert.equal(mixed.length, 2);
+  const [review, draft] = mixed;
+  assert.equal(review.approvalStep, "review");
+  assert.equal(review.assignee, "lin");
+  assert.equal(review.quoteEngineeringChange, true);
+  assert.equal(review.salesRecord, undefined);
+  const params = new URL(review.stageHref).searchParams;
+  assert.equal(params.get("line"), "L1");
+  assert.equal(params.get("engineeringChange"), "C1");
+  assert.equal(params.get("quoteStep"), "configuration");
+  assert.equal(new URL(draft.stageHref).searchParams.get("line"), "L2");
+  assert.equal(draft.label, "待选型");
+  const both = list([line(1), line(2)]);
+  assert.deepEqual(Array.from(both, task => task.lineKey), ["L1", "L2"]);
+  assert.equal(new Set(both.map(task => task.id)).size, 2);
+  for (const override of [{ teamRead: true }, { versionId: "V01" },
+    { selection: { ownerId: "other", lines: [line(1)] } }]) {
+    assert.ok(!list([line(1)], override).some(task => task.quoteEngineeringChange));
+  }
+  const inactive = line(1);
+  inactive.engineering.change.state = "returned";
+  assert.equal(list([inactive])[0].label, "待调价");
+  assert.ok(!list([{ ...line(1), revision: 5 }]).some(task => task.quoteEngineeringChange));
+});
+
 test("已报价、赢单、输单和搁置按真实单据状态归类", () => {
   const quote = (id, fields = {}) => ({ id, requestId: id, versionId: id + "-v2", stage: "sent", updated: "2026-12-08",
     approved: {}, ...fields });

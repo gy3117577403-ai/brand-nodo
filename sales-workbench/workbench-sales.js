@@ -1315,10 +1315,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   }
 
   function refreshOwnQuoteReviews() {
-    if (!officeSales || !recordsLoaded || ownReviewsRequest) return;
-    ownReviewsRequest = quoteWorkspaceJson("/api/selection/quotes", { query: { review: "status" } })
-      .then(({ reviews }) => {
-        if (!recordPage.hidden) return;
+    if (!officeSales || !recordsLoaded || ownReviewsRequest || !recordPage.hidden) return;
+    const run = restoreRun;
+    const current = () => recordPage.hidden && run === restoreRun;
+    ownReviewsRequest = quoteWorkspaceJson("/api/selection/quotes", { query: { review: "status", engineering: "1" } })
+      .then(async ({ reviews, ownerId, engineeringChanges }) => {
+        if (!current() || (ownerId !== undefined && ownerId !== intakeOptions.ownerId)) return;
         const selections = new Map(quotes.filter(quote => quote.selection).map(quote => [quote.selection.id, quote.selection]));
         const changed = reviews.some(({ id, round, status }) => {
           const selection = selections.get(id);
@@ -1326,6 +1328,35 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
             : selection?.review?.round !== round || selection.review.status !== status;
         });
         if (changed) return restoreDrafts();
+        if (!Array.isArray(engineeringChanges)) return; // Older compatible server.
+        // Compare both directions: a return removes a pending change, a resubmission has a new id.
+        const key = ({id, line, task, inputRevision, change, state}) =>
+          JSON.stringify([id, line, task, inputRevision, change, state]);
+        const remaining = new Map(engineeringChanges.map(item => [key(item), item.id]));
+        const refresh = new Set();
+        for (const doc of selections.values()) {
+          if (doc.ownerId !== ownerId) continue;
+          for (const line of doc.lines ?? []) {
+            const task = line.engineering;
+            if (task?.state !== "working" || line.status !== "confirmed" || task.inputRevision !== line.revision ||
+                !["pending", "applying"].includes(task.change?.state)) continue;
+            if (!remaining.delete(key({ id:doc.id, line:line.key, task:task.id, inputRevision:task.inputRevision,
+              change:task.change.id, state:task.change.state }))) refresh.add(doc.id);
+          }
+        }
+        for (const id of remaining.values()) refresh.add(id);
+        if (!refresh.size) return;
+        const results = await Promise.allSettled([...refresh].map(id => window.WorkbenchArcScope.getSelection(id)));
+        if (!current()) return;
+        let updated = false;
+        for (const result of results) {
+          if (result.status !== "fulfilled") continue;
+          const doc = result.value;
+          if (doc.ownerId !== ownerId || !refresh.has(doc.id) || deletedDrafts.has(doc.id)) continue;
+          acceptSelection(doc);
+          updated = true;
+        }
+        if (updated) onQuoteChanged();
       }).catch(() => {}).finally(() => { ownReviewsRequest = undefined; });
   }
 
@@ -2900,9 +2931,11 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     }
     const openSheetInitially = route.get("quoteStep") === "sheet";
     const openAccessoryInitially = route.get("picker") === "accessory";
+    const engineeringChange = !historical && ownsQuote(quote) && line && route.get("line") === line.key
+      ? route.get("engineeringChange") : null;
     syncAddress(line);
     const reviewStatus = quote.selection?.review?.status;
-    if (activeRecordKey === keyFor(line?.key) && activeReviewStatus === reviewStatus) return;
+    if (activeRecordKey === keyFor(line?.key) && activeReviewStatus === reviewStatus && !engineeringChange) return;
     closeRecord();
     recordPage.dataset.quoteHistory = String(historical);
     activeRecordKey = keyFor(line?.key);
@@ -2921,6 +2954,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     disposeRecord = window.WorkbenchArcScope.mountQuoteSelection(recordContent, {
       quote, initialLine: line.key, openAccessoryInitially, openSheetInitially, openConfigInitially: route.get("quoteStep") === "configuration", formatAmount, discountScope: quote.discountScope ?? quote.intake.requestId,
       openTechnicalCostingInitially: route.get("technicalCosting") === "1",
+      initialEngineeringChange: engineeringChange ?? undefined,
       readOnly: historical || !ownsQuote(quote), direct: !intakeOptions.office && supervisor && ownsQuote(quote),
       initialStagedDrawing: stagedPreviewByQuote.get(quote.intake.requestId),
       onStagedDrawing: id => stagedPreviewByQuote.set(quote.intake.requestId, id),

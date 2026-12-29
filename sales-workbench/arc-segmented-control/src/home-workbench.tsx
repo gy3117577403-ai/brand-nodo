@@ -39,6 +39,7 @@ type WorkbenchTask = {
   category: "询价" | "报价" | "审批" | "技术" | "补件" | "客诉" | "订单" | "合同";
   activity?: string;
   approvalStep?: "submit" | "review";
+  quoteEngineeringChange?: boolean;
   isExample?: boolean;
   previewOnly?: boolean;
   flow?: { steps: string[]; current: number; completed: number; showAll?: boolean } | null;
@@ -122,7 +123,8 @@ function isOrderApproval(task: WorkbenchTask) {
 
 function assignedReview(task: WorkbenchTask, supervisor: boolean, currentOwner: string) {
   // Only an authorized handoff produces this task; its first decision belongs to the salesperson.
-  const salesConfirmation = task.technicalProgress === "engineering-change" && task.engineeringStage === "sales";
+  const salesConfirmation = task.quoteEngineeringChange ||
+    (task.technicalProgress === "engineering-change" && task.engineeringStage === "sales");
   return (supervisor || salesConfirmation) && task.activity === "approval" && task.approvalStep === "review" &&
     task.assignee === currentOwner && !task.previewOnly;
 }
@@ -463,7 +465,8 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   const complaintQueue = !technical && category === "complaint";
   const orderQueue = !technical && ["shipment", "invoice"].includes(category);
   const businessQueue = !technical && !complaintQueue && !orderQueue;
-  const activeCategory = category === "approval" && !supervisor ? "all"
+  const showApproval = supervisor || groups.mine.some(task => assignedReview(task, false, currentOwner));
+  const activeCategory = category === "approval" && !showApproval ? "all"
     : complaintQueue || availableCategories.some(option => option.value === category) ? category : "all";
   const showQuoteReason = businessQueue && activeCategory === "lost-hold";
   const activeScope = technical && supervisor ? scope : "all";
@@ -659,7 +662,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
                   {technical ? (task.activity === "technical-task" ? "任务" : "订单") : task.category}
                 </span>
               </span>
-              <span className="home-todo-context">{technical && (task.customer || task.title)}</span>
+              <span className="home-todo-context">{technical ? task.customer || task.title : task.quoteEngineeringChange && task.lineName}</span>
             </div>
           </div>
         </div>
@@ -728,6 +731,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
           : task.activity === "hold" ? "查看跟进"
           : actionable && task.activity === "signing" ? "去确认签订"
           : actionable && task.activity === "convert" ? "去转单"
+          : actionable && task.quoteEngineeringChange ? "审批变更"
           : actionable && task.approvalStep === "review" ? orderAction || "去审批"
           : actionable && task.activity === "approved" && task.salesRecord && !task.handledAt ? "发出报价"
           : task.activity === "followup" && task.quoteFollowupLocked ? "查看报价"
@@ -907,7 +911,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   const configuredTableWidth = cells.reduce((total, column) => total + Number(column.width), selectionWidth);
 
   // Use one set of categories, counts and selection state for the cards and tabs.
-  const options = availableCategories.filter(option => technical || (option.value === "approval" ? supervisor
+  const options = availableCategories.filter(option => technical || (option.value === "approval" ? showApproval
     : !["all", "alert", "shipment", "invoice"].includes(option.value)))
     .map(({ help, ...option }) => {
     const count = tasksForCategory(option.value).filter(task => !isFinished(task)).length;

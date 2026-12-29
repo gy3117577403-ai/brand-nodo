@@ -148,6 +148,7 @@ type Props = {
   onStagedDrawing?: (id: string) => void;
   openAccessoryInitially?: boolean;
   openTechnicalCostingInitially?: boolean;
+  initialEngineeringChange?: string;
   formatAmount: (amount: number) => string;
   discountScope: string;
   onPreview?: () => void;
@@ -423,7 +424,7 @@ function frozenSelection(version: QuoteVersion): SelectionDoc {
   };
 }
 
-export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise, orderLinked, openSheetInitially, openConfigInitially, flowHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, formatAmount, discountScope, onPreview, onDirectCreated, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
+export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise, orderLinked, openSheetInitially, openConfigInitially, flowHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, initialEngineeringChange, formatAmount, discountScope, onPreview, onDirectCreated, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
   const id = approved?.quoteId ?? quote!.intake.requestId;
   const [doc, setDoc] = useState<SelectionDoc | null>(() => approved ? frozenSelection(approved) : null),
     [key, setKey] = useState(initialLine);
@@ -685,6 +686,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     !approved && !doc?.review && !doc?.hasOfficialVersion && !readOnly ? doc ?? undefined : undefined,
     edits, migrated, checkingData);
   const [technicalCostingOpen, setTechnicalCostingOpen] = useState(Boolean(openTechnicalCostingInitially));
+  const [requestedChange, setRequestedChange] = useState(initialEngineeringChange);
+  useEffect(() => { if (key !== initialLine) setRequestedChange(undefined); }, [initialLine, key]);
   useEffect(() => {
     if (!doc || !selectedLine) {
       onSelectionControls?.();
@@ -2329,6 +2332,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         </div>}
         </>}
             {!approved && (line.engineering || line.files.length > 0 || confirmForEngineering) && <OfficeEngineeringHandoff key={"handoff:" + line.key} quoteId={id} line={line}
+              initialChange={line.key === initialLine ? requestedChange : undefined}
               disabled={locked || busy || Boolean(buffer)}
               onChanged={updated => { setDoc(updated); onChanged(updated, true); }} />}
           </TabsContent>

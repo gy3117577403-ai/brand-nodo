@@ -1328,6 +1328,26 @@ def own_quote_review_states(db):
     return [dict(row) for row in rows]
 
 
+def own_engineering_review_states(db, team):
+    """Lightweight owner-only poll. Do not load proposals, models or drawings."""
+    rows = db.execute(
+        """SELECT q.id, l.id AS line, t.id AS task, t.input_revision AS inputRevision,
+                  c.id AS change, c.state
+           FROM engineering_configuration_changes c
+           JOIN engineering_tasks t ON t.id=c.task_id
+           JOIN quotes q ON q.id=t.quote_id
+           JOIN lines l ON l.quote_id=q.id AND l.id=t.line_id
+           WHERE c.state IN ('pending','applying') AND t.state='working' AND l.status='confirmed'
+             AND c.company=? AND t.company=? AND q.company=? AND q.owner=?
+             AND t.version=c.base_version AND l.revision=t.input_revision AND t.input_revision=c.base_input_revision
+             AND (? IS NULL OR EXISTS(SELECT 1 FROM office_quote_teams g WHERE g.quote_id=q.id AND g.team=?))
+             AND json_extract(q.header,'$.directFlow.documentId') IS NULL
+             AND NOT EXISTS(SELECT 1 FROM quote_ledger_states s WHERE s.quote_id=q.id AND s.state='trash')""",
+        (COMPANY, COMPANY, COMPANY, db.owner, team, team),
+    )
+    return [dict(row) for row in rows]
+
+
 def pricing_series(fields):
     if fields.get("kind") == "accessory":
         return "ACCESSORY"
@@ -5443,7 +5463,10 @@ class Handler(BaseHTTPRequestHandler):
                     if previous_review_sheet:
                         return self.reply(200, encoded(previous_review_quote_sheet(db, uid(rest[0]))).encode())
                     if not rest and parse_qs(route.query).get("review") == ["status"]:
-                        return self.reply(200, encoded({"reviews": own_quote_review_states(db)}).encode())
+                        result = {"reviews": own_quote_review_states(db)}
+                        if parse_qs(route.query).get("engineering") == ["1"]:
+                            result.update(ownerId=self.owner, engineeringChanges=own_engineering_review_states(db, self.office_team))
+                        return self.reply(200, encoded(result).encode())
                     if deletion:
                         return self.reply(200, encoded(draft_deletion(db, uid(rest[0]))).encode())
                     if rest == ["deleted-drafts"]:

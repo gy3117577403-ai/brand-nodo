@@ -98,7 +98,8 @@
   }
   // Detection may only display an offer. The two actions below are user gestures.
   let trigger, panel, main, message, meter, phase = "offer", progress = 0, hint = "", error = false;
-  let target = null, checking = false, channel;
+  let target = null, checking = false, channel, epoch = 0;
+  let installed = build.slice(0, 8);
   const busy = () => phase === "download" || phase === "verify";
   const ready = () => phase === "ready" || phase === "verify";
   const compactVersion = data => data.version || data.build.slice(0, 8);
@@ -140,10 +141,18 @@
       main = panel.querySelector(".nu-actions button:last-child");
       message = panel.querySelector(".nu-message");
       meter = panel.querySelector("progress");
-      trigger.addEventListener("click", () => { if (panel.hidden) { open(); main.focus(); } else close(); });
+      trigger.addEventListener("click", () => {
+        if (!panel.hidden) return close();
+        open();
+        main.focus();
+        if (target) void check();
+      });
       panel.querySelector(".nu-title button").addEventListener("click", () => close(true));
       panel.querySelector(".nu-actions button").addEventListener("click", () => close(true));
-      main.addEventListener("click", () => { if (!busy()) void (ready() ? install() : download()); });
+      main.addEventListener("click", () => {
+        if (busy() || checking) return;
+        void (!target ? check() : ready() ? install() : download());
+      });
       document.addEventListener("pointerdown", e => {
         if (!panel.contains(e.target) && !trigger.contains(e.target)) close();
       }, true);
@@ -157,22 +166,22 @@
   }
   function paint() {
     const rail = document.querySelector(".workspace-rail-tools");
-    if (!target || !rail) {
+    if (!rail || (!target && phase !== "retry")) {
       close();
       if (trigger) trigger.hidden = true;
       return;
     }
     mount(rail);
     trigger.hidden = false;
-    const label = phase === "download" ? "正在下载 " + progress + "%" : ready() ? "新版已下载" : "发现新版本";
+    const label = !target ? "更新暂停" : phase === "download" ? "正在下载 " + progress + "%" : ready() ? "新版已下载" : "发现新版本";
     trigger.querySelector("span").textContent = label;
-    trigger.title = label + " · " + compactVersion(target);
+    trigger.title = target ? label + " · " + compactVersion(target) : label;
     trigger.setAttribute("aria-label", trigger.title);
-    panel.querySelector(".nu-edition").textContent = "当前 " + (target.installed || build.slice(0, 8)) + "   →   " + compactVersion(target);
-    panel.querySelector(".nu-subject").textContent = target.title || "工作台有可用更新";
-    panel.querySelector(".nu-notes").textContent = target.detail || "";
-    main.disabled = busy();
-    main.textContent = phase === "verify" ? "正在核对…" : phase === "download" ? "下载中…" : ready() ? "立即更新" : "下载更新";
+    panel.querySelector(".nu-edition").textContent = "当前 " + installed + (target ? "   →   " + compactVersion(target) : "");
+    panel.querySelector(".nu-subject").textContent = target ? target.title || "工作台有可用更新" : "未能确认可用版本";
+    panel.querySelector(".nu-notes").textContent = target?.detail || "";
+    main.disabled = busy() || checking;
+    main.textContent = checking ? "检查中…" : !target ? "重新检查" : phase === "verify" ? "正在核对…" : phase === "download" ? "下载中…" : ready() ? "立即更新" : "下载更新";
     meter.hidden = phase !== "download";
     meter.value = progress;
     message.textContent = hint || (ready() ? "校验完成。更新将重新载入当前标签页。" : "下载时可继续工作，点击立即更新后才会切换。");
@@ -188,20 +197,49 @@
   function accept(data) {
     const next = data.build === build ? null : data;
     const changed = target?.build !== next?.build;
+    if (data.installed) installed = data.installed;
     target = next;
-    if (changed) state("offer");
+    if (changed || phase === "retry") state("offer");
     else paint();
     if (changed && next) channel?.postMessage(next.build);
   }
-  const sameActor = data => data.actor === account.id && data.role === account.role;
+  const access = {
+    401: "登录已过期，请在新标签页重新登录原账号后重试。",
+    403: "当前账号无权更新，请核对工作台权限。",
+    409: "账号或岗位已切换，请切回原账号和岗位后重试。",
+  };
+  const offline = "网络已断开，连接恢复后将重新检查。";
+  class UpdateError extends Error {}
+  function failure(reason) {
+    if (!navigator.onLine) return offline;
+    if (reason instanceof UpdateError) return reason.message;
+    if (reason?.name === "TimeoutError") return "更新请求超时，请重试。";
+    return "无法连接更新服务，请检查网络后重试。";
+  }
+  function invalidate(reason) {
+    // A release feed response or offline event can arrive during a check,
+    // download or draft verification. Never let a late response revive it.
+    epoch++;
+    checking = false;
+    if (!target && phase !== "retry") return;
+    target = null;
+    state("retry", reason, true);
+  }
+  const sameActor = data => data?.actor === account.id && data?.role === account.role;
   async function readJSON(url) {
     const response = await request(url, {
       cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
       headers: { "X-NODO-Update": "manual" },
+    }).catch(reason => { throw new UpdateError(failure(reason)); });
+    if (response.status === 409) throw new UpdateError("版本已变化，请重新检查。");
+    if (!response.ok) throw new UpdateError(access[response.status] || "更新服务暂不可用，请稍后重试。");
+    const data = await response.json().catch(reason => {
+      if (reason.name === "SyntaxError") throw new UpdateError("版本信息无效，请重新检查。");
+      throw reason;
     });
-    if (!response.ok) throw Error();
-    const data = await response.json();
-    if (!sameActor(data) || !/^[a-f0-9]{24}$/.test(data.build)) throw Error();
+    if (typeof data?.build !== "string" || !/^[a-f0-9]{24}$/.test(data.build))
+      throw new UpdateError("版本信息无效，请重新检查。");
+    if (!sameActor(data)) throw new UpdateError(access[409]);
     return data;
   }
   const probe = () => readJSON("/api/workspace/build?from=" + build);
@@ -213,28 +251,29 @@
   }
   async function check() {
     if (checking || leaving || document.hidden || busy()) return;
-    if (!navigator.onLine) {
-      if (target) state(phase, "连接中断，恢复后可重试。", true);
-      return;
-    }
+    if (!navigator.onLine) return invalidate(offline);
+    const turn = epoch;
     checking = true;
+    paint();
     try {
       const data = await probe();
-      if (!busy() && !leaving) {
-        if (error && hint.startsWith("连接中断")) { hint = ""; error = false; }
-        accept(data);
-      }
-    } catch {
-      if (!busy() && target) state(phase, "暂时无法检查版本，请核对网络和登录状态。", true);
-    } finally { checking = false; }
+      if (turn !== epoch || leaving) return;
+      checking = false;
+      accept(data);
+    } catch (reason) {
+      if (turn === epoch) invalidate(failure(reason));
+    }
   }
   async function download() {
     if (!target || leaving || busy()) return;
+    if (!navigator.onLine) return invalidate(offline);
+    const turn = epoch;
     const version = target.build;
     progress = 0;
     state("download", "正在核对更新内容…");
     try {
       const pkg = await readJSON("/api/workspace/update-package?workspace=" + workspace + "&build=" + version);
+      if (turn !== epoch) return;
       if (!current(pkg)) return;
       if (!Array.isArray(pkg.files) || !pkg.files.length || pkg.files.length > 128) throw Error();
       let done = 0;
@@ -249,20 +288,29 @@
         const res = await request(url.href, {
           integrity: file.integrity, redirect: "error", signal: AbortSignal.timeout(45000),
         });
+        if (turn !== epoch) return;
+        if (res.status === 401 || res.status === 403) return invalidate(access[res.status]);
         if (!res.ok || res.headers.get("X-Nodo-Build") !== version ||
             (await res.arrayBuffer()).byteLength !== file.size) throw Error();
+        if (turn !== epoch) return;
         done += file.size;
         progress = Math.floor(100 * done / total);
         state("download", "已下载 " + progress + "% · 共 " + (total/1048576).toFixed(1) + " MB");
       }
-      if (current(await probe())) state("ready");
-    } catch {
+      const latest = await probe();
+      if (turn === epoch && current(latest)) state("ready");
+    } catch (reason) {
+      if (turn !== epoch) return;
+      if (reason instanceof UpdateError || reason?.name === "TimeoutError" || !navigator.onLine)
+        return invalidate(failure(reason));
       state("offer", "下载或校验未完成，当前页面已保留。请重试。", true);
       void check();
     }
   }
   async function install() {
     if (!target || leaving || phase !== "ready") return;
+    if (!navigator.onLine) return invalidate(offline);
+    const turn = epoch;
     const pause = reason => state("ready", reason, true);
     const reason = hold();
     if (reason) return pause(reason);
@@ -273,6 +321,9 @@
     if (!unchanged()) return pause("请联网并在当前操作完成后重试。");
     state("verify", "正在核对本页草稿和版本…");
     try {
+      const version = await probe();
+      if (turn !== epoch || !current(version)) return;
+      if (!unchanged() || hold()) return pause("页面已变化，请完成编辑后重试。");
       const views = {}, checks = [];
       for (const [name, read] of readers) {
         const s = read();
@@ -282,10 +333,14 @@
       }
       for (const verify of checks) {
         const problem = await verify(AbortSignal.timeout(12000));
+        if (turn !== epoch) return;
         if (problem) return pause(problem);
         if (!unchanged()) return pause("页面已变化，请完成编辑后重试。");
       }
-      if (!current(await probe())) return;
+      if (checks.length) {
+        const latest = await probe();
+        if (turn !== epoch || !current(latest)) return;
+      }
       if (!unchanged() || hold()) return pause("操作尚未完成，请稍后再点立即更新。");
       for (const [name, read] of readers) {
         const s = read();
@@ -303,10 +358,13 @@
       }
       leaving = true;
       location.reload();
-    } catch {
+    } catch (reason) {
+      if (turn !== epoch) return;
       try { sessionStorage.removeItem(key); } catch { /* No storage, no switch. */ }
       leaving = false;
-      pause("更新已暂停，请核对网络、登录状态和浏览器暂存。");
+      if (reason instanceof UpdateError || reason?.name === "TimeoutError" || reason instanceof TypeError || !navigator.onLine)
+        return invalidate(failure(reason));
+      pause("更新已暂停，请检查草稿和浏览器暂存后重试。");
     }
   }
   try {
@@ -315,6 +373,11 @@
       if (event.data !== build && event.data !== target?.build) void check();
     };
   } catch { /* Older browsers will detect releases on the next foreground check. */ }
+  addEventListener("nodo:release-access", e => {
+    if (access[e.detail]) invalidate(access[e.detail]);
+    else if (e.detail === 200 && phase === "retry") void check();
+  });
+  addEventListener("offline", () => invalidate(offline));
   addEventListener("online", check);
   addEventListener("pageshow", () => { leaving = false; void check(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void check(); });

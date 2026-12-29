@@ -192,9 +192,35 @@ function salesLineStageLabel(line) {
   return { missing: "待补件", confirmed: "已选型", submitted: "待核算" }[line.status] || "待选型";
 }
 
+function quoteChangeTasks(quote, currentOwner) {
+  const doc = quote.selection;
+  if (!currentOwner || doc?.ownerId !== currentOwner || doc.hasOfficialVersion || doc.review ||
+      quote.versionId || quote.teamRead || quote.isExample || quote.previewRecord) return [];
+  return doc.lines.flatMap(line => {
+    const task = line.engineering, change = task?.change;
+    if (line.status !== "confirmed" || task?.state !== "working" || task.inputRevision !== line.revision ||
+        change?.state !== "pending" || !change.id) return [];
+    const target = salesRecordUrl(quote, line.key);
+    target.searchParams.set("quoteStep", "configuration");
+    target.searchParams.set("engineeringChange", change.id);
+    const label = "工程变更待审批";
+    return [{
+      id: "quote-change:" + task.id + ":" + change.id, docCode: quote.id, requestId: doc.id,
+      lineKey: line.key, lineName: line.name, category: "报价", activity: "approval", approvalStep: "review",
+      quoteEngineeringChange: true, customer: quote.customer, assignee: currentOwner, label, tone: "amber",
+      title: label, notificationTitle: label, context: [quote.id, quote.customer, line.name].filter(Boolean).join(" · "),
+      next: change.reason, updated: change.created ?? task.updated, waitingSince: change.created ?? task.updated,
+      href: target.href
+    }];
+  });
+}
+
 function quoteLineTasks(quote, currentOwner) {
   if (!["selection","costing"].includes(quote.stage)) return [getQuoteTask(quote,currentOwner)];
-  const step = quoteDraftStep(quote);
+  // A confirmed line can still need a decision. Keep each such line out of
+  // the grouped selection task and out of bulk quote operations.
+  const changes = quoteChangeTasks(quote, currentOwner);
+  const step = changes.length ? 0 : quoteDraftStep(quote);
   if (step) {
     const selected = quote.selection?.lines ?? [];
     const lastConfirmation = selected.map(line => line.updated).filter(Boolean).sort().at(-1);
@@ -205,7 +231,7 @@ function quoteLineTasks(quote, currentOwner) {
       waitingSince: quote.selection?.draftQuoteGenerated?.at ?? lastConfirmation,
       label: "待提交审核", next: "核对报价单后提交销售主管审核。" }];
   }
-  if (quote.intake?.kind !== "quote") return [getQuoteTask(quote,currentOwner)];
+  if (quote.intake?.kind !== "quote") return changes.length ? changes : [getQuoteTask(quote,currentOwner)];
   const lines = quote.selection?.lines ?? quote.intake.lines;
   if (!lines.length) return [{
     ...getQuoteTask(quote, currentOwner), id: quote.intake.requestId, docCode: quote.id, quoteId: quote.id,
@@ -220,21 +246,21 @@ function quoteLineTasks(quote, currentOwner) {
       waitingSince: line.status === "submitted" ? line.updated : line.createdAt ?? task.waitingSince,
       next:line.status==="missing" ? line.reason : task.next, href:salesRecordUrl(quote, line.key).href };
   });
-  if (pending.length < 2) return pending;
+  if (pending.length < 2) return [...changes, ...pending];
   // Keep one work item per quote and owner, with direct links to each open line.
   const owners = new Map();
   for (const task of pending) {
     if (!owners.has(task.assignee)) owners.set(task.assignee, []);
     owners.get(task.assignee).push(task);
   }
-  return [...owners.values()].map(items => {
+  return changes.concat([...owners.values()].map(items => {
     const first = items.find(item => item.activity === "selection") ?? items[0];
     const byTime = (a, b) => Date.parse(a) - Date.parse(b);
     const since = items.map(item => item.waitingSince).filter(Boolean).sort(byTime)[0];
     return { ...first, id: quote.intake.requestId + ".pending." + first.assignee,
       waitingSince: since, updated: items.map(item => item.updated).filter(Boolean).sort(byTime).at(-1) ?? first.updated,
       productNames: items.map(item => item.lineName) };
-  });
+  }));
 }
 
 // Business dates end at midnight in Beijing. A scheduled follow-up has an exact time.

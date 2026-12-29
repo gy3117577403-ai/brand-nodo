@@ -4,8 +4,7 @@ import {parameter,stockName} from "./assembly-mass";
 import {braceId,pinId,stripId,tubeId} from "./assembly-structure";
 import type {BomRow,Sheet} from "./bom-data";
 import {braceVariant} from "./door-brace";
-import {controlKitListed,kitBasis,type EngineeringKit} from "./engineering-kit-basis";
-import {innerKitId} from "./inner-door-layout";
+import {engineeringKits,kitBasis} from "./engineering-kit-basis";
 import {describeRule} from "./standard-config";
 
 export type EngineeringBomLine={
@@ -61,10 +60,9 @@ function materialLine(sheet:Sheet,row:BomRow,parent?:string):EngineeringBomLine{
     problems.push(inner.issue);
   }
   for(const message of new Set(problems))if(message)issues.push("装配待核 · "+message);
-  if(row.charged===false)notes.push("总成明细，未另计价");
-  // Omitted prices can be permission-filtered. A missing price only belongs
-  // in business notes when the bill explicitly reports it on a charged leaf.
-  else if(row.charged && row.mode!=="children" && row.price===null)notes.push("待核价");
+  const basis=kitBasis(row);
+  if(basis==="随主件，不重复计价")notes.push("总成明细，未另计价");
+  else if(basis==="待核价"||basis==="参考价")notes.push(basis);
   return {id:"row/"+row.path,row,name,code:code||drawing||"",spec:parameter(row.specification),
     category:row.kind==="accessory"?"自制件":"采购件",perUnit,quantity,unit,source,depth,parent,fields,issues,notes};
 }
@@ -74,7 +72,7 @@ type Part=Pick<EngineeringBomLine,"id"|"name"|"perUnit"|"unit"|"source">&Partial
 // Display only. The snapshot owns the item counts, even while meshes load.
 // Derived rows never become priced BOM rows or inputs to assembly selection.
 export function engineeringBomLines(sheet:Sheet):EngineeringBomLine[]{
-  const lines:EngineeringBomLine[]=[],p=sheet.structurePlan,f=sheet.fixingPlan;
+  const lines:EngineeringBomLine[]=[],p=sheet.structurePlan;
   const panel=p?.panels,strip=panel?.strips,rule=p?.doorStripRule;
   function add(part:Part){
     lines.push({code:"",spec:"",category:"配套件",depth:0,fields:[],issues:[],notes:[],
@@ -125,38 +123,20 @@ export function engineeringBomLines(sheet:Sheet):EngineeringBomLine[]{
     }else lines.push(materialLine(sheet,row,parent));
   }
 
-  function kits(group:string,source:string,items?:EngineeringKit[]){
-    items?.forEach((kit,i)=>{
-      if(group==="control"&&controlKitListed(sheet.rows,kit))return;
-      const {perUnit,code,unit}=kit;
-      const issues:string[]=[];
-      if(kit.pending)issues.push("装配待核 · 长度及锁紧方式");
-      if(kit.latchPending)issues.push("装配待核 · 实际锁紧方式");
-      if(kit.name.endsWith("（试装待核）"))issues.push("试装待核");
-      let name=kit.name.replace(/（试装待核）$/,"");
-      let spec=kit.specification??(kit.length==null?"":mm(kit.length));
-      let target=group==="inner"&&kit.kind?innerKitId(kit.kind):undefined;
-      if(group==="structure"){
-        const stud=p?.studRule,earth=p?.earthRule;
-        if(name===(stud?stud.name+" "+stud.code:"安装板种焊螺柱 M8×32"))target="structure/stud";
-        if(name===(earth?earth.name+" "+earth.code:"接地种焊螺柱 M6×14"))target="structure/earth";
-        if(target){
-          const split=name.lastIndexOf(" ");
-          spec=name.slice(split+1);name=name.slice(0,split);
-        }
-      }
-      add({id:"kit/"+group+"/"+i,target,name,code:code??"",spec,perUnit,unit:unit??"套",source,issues,
-        fields:[["核算方式",kitBasis(kit,group==="inner")]]});
-    });
+  for(const {kit,id,source,target,basis} of engineeringKits(sheet)){
+    const {perUnit,code,unit}=kit;
+    const issues:string[]=[];
+    if(kit.pending)issues.push("装配待核 · 长度及锁紧方式");
+    if(kit.latchPending)issues.push("装配待核 · 实际锁紧方式");
+    if(kit.name.endsWith("（试装待核）"))issues.push("试装待核");
+    let name=kit.name.replace(/（试装待核）$/,"");
+    let spec=kit.specification??(kit.length==null?"":mm(kit.length));
+    if(target==="structure/stud"||target==="structure/earth"){
+      const split=name.lastIndexOf(" ");
+      spec=name.slice(split+1);name=name.slice(0,split);
+    }
+    add({id,target,name,code:code??"",spec,perUnit,unit:unit??"套",source,issues,fields:[["核算方式",basis]]});
   }
-  kits("fastening","紧固件",p?.fastening?.kits);
-  kits("entry","进线板",p?.entry?.kits);
-  kits("control","门控配套",p?.controls?.kits);
-  kits("panel","板件配套",panel?.kits);
-  kits("structure","柜体配套",p?.kits);
-  kits("crossbar","横装配套",f?.crossbars?.kits);
-  kits("inner","随内门",f?.innerDoor?.kits);
-  kits("outfit","总成配套",f?.outfit?.kits);
   const hinge=sheet.hingePlan;
   if(hinge?.joint){
     const {rule,length,manual,endGap}=hinge.joint;

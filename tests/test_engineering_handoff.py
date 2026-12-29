@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from threading import Barrier
 
@@ -68,6 +69,31 @@ class EngineeringHandoffTests(unittest.TestCase):
         line = self.line()
         with self.db:
             return wb.submit(self.db, QUOTE, {"lines": [{"key": self.line_id, "revision": line["revision"]}]})
+
+    def test_own_engineering_review_poll_tracks_exact_open_change(self):
+        tid = self.send()
+        self.act("claim")
+        task = self.row()
+        def poll():
+            return wb.own_engineering_review_states(self.db, None)
+
+        self.assertEqual(poll(), [])
+        for attempt in ("first", "retry"):
+            with self.db:
+                self.db.execute(
+                    """INSERT INTO engineering_configuration_changes
+                       (id,task_id,company,base_version,base_input_revision,author,reason,differences,proposal,state,created)
+                       VALUES(?,?,?,?,?,'zhou','调整顶板','[]','{}','pending','now')""",
+                    (attempt, tid, wb.COMPANY, task["version"], task["input_revision"]))
+            line = self.line()
+            self.assertEqual(poll(), [dict(id=QUOTE, line=self.line_id, task=tid, inputRevision=line["revision"],
+                                           change=line["engineering"]["change"]["id"], state="pending")])
+            self.assertEqual(wb.own_engineering_review_states(self.db, "other"), [])
+            with closing(wb.connect(self.path, owner="another", team_read=True)) as other:
+                self.assertEqual(wb.own_engineering_review_states(other, None), [])
+            with self.db:
+                self.db.execute("UPDATE engineering_configuration_changes SET state='rejected' WHERE id=?", (attempt,))
+            self.assertEqual(poll(), [])
 
     def test_b1_handoff_to_costing_retains_scope_and_history(self):
         task_id = self.send()

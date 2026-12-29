@@ -1,5 +1,5 @@
 import {useWork} from "./ae-workflow";
-import {useEffect,useMemo,useRef,useState} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {AlertTriangle,ArrowRight,Box,CheckCircle2,ChevronRight,Download,Focus,RotateCcw,ScanLine} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {materialRequest,loadAssemblyPrices,modelKinds,type PriceRecord} from "./price-library-api";
@@ -8,6 +8,8 @@ import {outline} from "./cut-audit";
 import {FittingStage,type Spotlight} from "./fitting-stage";
 import {useAssemblyMeshes} from "./fitting-data";
 import {planAssembly,type Plan} from "./assembly-layout";
+import {assemblyEntries} from "./assembly-entries";
+import {structureItems} from "./assembly-structure";
 import {presets,type Spec,type MeshData,type Size} from "./fitting-layout";
 import type {Draft,Sheet,Step} from "./bom-data";
 import type {CabinetHole} from "./engineering-api";
@@ -19,7 +21,7 @@ import {defaultSettings} from "./control-layout";
 import {defaults,stock} from "./panel-layout";
 import {swing as fullSwing} from "./lock-motion";
 import {previewLimit} from "./hinge-layout";
-import {inspectCabinet,kinds,assemblyReviewCSV,reviewCSV,type Operation,type Note,type Board} from "./cabinet-review";
+import {inspectCabinet,kinds,assemblyReviewCSV,reviewCSV,type Operation,type Note,type Board,type PriceCheck} from "./cabinet-review";
 import {choices,dimensionsOf,samplePose} from "./reference-trial";
 import "./cabinet-review.css";
 
@@ -101,11 +103,16 @@ export function ReviewStudio(props:Props){
   const [error,fail]=useState(""),[attempt,retry]=useState(0);
   const [draft,transfer]=useState<Draft>();
   const [tab,page]=useState<Page>("check");
-  const [active,pick]=useState(""),[open,door]=useState(true);
+  const [picked,pick]=useState(""),[open,door]=useState(true);
   const [layer,filter]=useState("全部"),[face,board]=useState(""),[index,select]=useState<Operation>();
   const [focus,highlight]=useState<Spotlight>();
   const [issue,viewIssue]=useState<Note>();
-  function clear(){highlight(undefined);viewIssue(undefined);}
+  const [price,showPrice]=useState<{id:string;ids:string[];focus:number;found?:boolean}>();
+  const match=useCallback((found:boolean)=>{
+    showPrice(v=>v&&v.id===price?.id&&v.found!==found?{...v,found}:v);
+  },[price?.id]);
+  const priceGroup=useRef<HTMLDetailsElement>(null);
+  function clear(){highlight(undefined);viewIssue(undefined);showPrice(undefined);}
   useEffect(()=>{clear();},[source,data,tab]);
   const [sample,change]=useState(0),[alt,swap]=useState(false),[closeup,zoom]=useState(true);
   const [shift,move]=useState<Size>(zero),[turn,rotate]=useState(0);
@@ -152,6 +159,7 @@ export function ReviewStudio(props:Props){
   const handled=conflicts.filter(p=>p.fit?.decision);
   const resolved=(n:Note)=>!!n.fit&&handled.some(p=>p.fit?.key===n.fit?.key);
   const items=notes;
+  const active=price?.ids[0]??picked;
   const selectedMount=mounts.find(m=>m.id===active);
   const loading=mounts.some(m=>!assets[m.material.id]&&!errors[m.material.id]);
   const hit=notes.filter(q=>q.level==="干涉"&&!resolved(q)).length;
@@ -167,6 +175,7 @@ export function ReviewStudio(props:Props){
     /资料盒/.test(n.text)?mounts.find(m=>m.profile==="box")?.id:/内门/.test(n.text)?mounts.find(m=>m.inner?.kind==="leaf")?.id:
     /门锁|锁杆|锁轴/.test(n.text)?mounts.find(m=>m.profile==="lock")?.id:undefined);
   function chooseIssue(n:Note){
+    showPrice(undefined);
     const row=n.fit&&conflicts.find(q=>q.fit?.key===n.fit?.key);
     if(row&&flow){close(true);flow.visit(row);return;}
     if(n.face){page("board");filter("全部");board(n.face);select(all.find(r=>r.face===n.face&&r.id===n.point));}
@@ -177,12 +186,29 @@ export function ReviewStudio(props:Props){
       highlight({key,other:n.contact?.other,contact:n.contact});
     }
   }
+  function locatePrice(line:PriceCheck){
+    clear();pick("");
+    if(!sheet||line.id===price?.id)return;
+    const {row,target}=line;
+    let ids=target?[target]:[];
+    if(row&&!row.depth){
+      if(row.assemblyRole){
+        const {entries}=assemblyEntries({sheet,spec,mounts,structure:structureItems(sheet,mounts),issue:()=>undefined});
+        ids=entries.filter(e=>e.roleItem?.id===row.id).map(e=>e.target);
+      }else ids=mounts.filter(m=>m.material.id===row.id).map(m=>m.id);
+    }
+    showPrice({id:line.id,ids,focus:(price?.focus??0)+1});
+  }
   useEffect(()=>{
     const q=flow?.next;if(!q||q.go!=="audit")return;
+    if(priceGroup.current&&report?.pricing.some(g=>g.label==="待核价"&&g.title===q.title)){
+      priceGroup.current.open=true;
+      priceGroup.current.querySelector("summary")?.focus();
+    }
     const item=notes.find(n=>n.text===q.title);
     if(item)chooseIssue(item);
     flow?.ready();
-  },[flow?.next]);
+  },[flow?.next,report]);
   function download(assembly=false){
     if(!report)return;
     const link=document.createElement("a");
@@ -203,6 +229,9 @@ export function ReviewStudio(props:Props){
               <FittingStage spec={spec} assets={assets} mounts={mounts} cabinet={props.cabinet} linked automatic compact
                 open={tab==="sample"?sample>=3:open} setOpen={door} hideDoorButton manualHoles={props.cabinet?props.manual:manual}
                 spotlight={tab==="check"?focus:undefined}
+                inspection={tab==="check"&&price?.ids.length?{ids:price.ids,focus:price.focus,through:true,isolate:false,
+                  locate:()=>showPrice(v=>v&&{...v,focus:v.focus+1})}:undefined}
+                onInspectionMatch={price?.ids.length?match:undefined}
                 selected={tab==="check"?selectedMount:undefined} select={id=>{clear();pick(id);}} sample={ghost} linkage={sheet.linkage?.settings}/>}
           </div>
           <div className="audit-bar">
@@ -263,10 +292,21 @@ export function ReviewStudio(props:Props){
                 {!items.length&&<small>暂无干涉</small>}
                 {!!warnings.length&&<button type="button" onClick={reload}>重新加载模型</button>}
               </div>
-              {!!(report.prices.length+report.kits.length)&&<details><summary>核对物料与配套</summary>
-                {report.prices.map(q=><small key={q.path}>{q.name} × {q.perUnit} · {q.price==null?"缺价":"参考价"}</small>)}
-                {report.kits.map((k,i)=><small key={i}>{k.name} × {k.perUnit} · 待核价</small>)}
-              </details>}
+              {report.pricing.map(group=><details key={group.label} className="audit-points"
+                ref={group.label==="待核价"?priceGroup:undefined}
+                onToggle={e=>{if(!e.currentTarget.open&&group.parts.some(q=>q.id===price?.id))clear();}}>
+                <summary>{group.title}</summary>
+                {group.parts.map(part=>{
+                  const {id,kit,name,basis,source}=part,chosen=price?.id===id;
+                  const spec=kit.specification??(kit.length==null?"":kit.length+" mm");
+                  return <button type="button" key={id} aria-pressed={chosen} onClick={()=>locatePrice(part)}>
+                    <span>{name}{group.label==="配套明细"&&<small>{basis}</small>}
+                      {chosen&&<><small>{[source,kit.code,spec].filter(Boolean).join(" · ")}</small>
+                        {(!price?.ids.length||price.found===false&&!loading)&&<small>本版无独立三维位置</small>}</>}
+                    </span><b>{kit.perUnit} {kit.unit??"套"}</b>
+                  </button>;
+                })}
+              </details>)}
               <small>按装配包络采样，检查解锁、开门、合门和回锁。试装尺寸待实物核对。</small>
             </>}
             {tab==="board"&&report&&<>

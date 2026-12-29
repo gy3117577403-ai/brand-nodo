@@ -1,5 +1,7 @@
 import {groundPoints} from "./structure-layout";
-import type {Sheet} from "./bom-data";
+import type {BomRow,Sheet} from "./bom-data";
+import {aeMountedPartName} from "./ae-kits";
+import {engineeringKits,kitBasis,type EngineeringKit} from "./engineering-kit-basis";
 import type {Plan} from "./assembly-layout";
 import type {Spec,MeshData} from "./fitting-layout";
 import {stayHeaderIssue} from "./header-section";
@@ -209,6 +211,23 @@ export function doorContacts(sheet:Sheet,{spec:s,mounts}:Plan){
   return {trip,goal,end,contacts:scan.path(trip)};
 }
 
+export type PriceCheck={id:string;source:string;target?:string;row?:BomRow;kit:EngineeringKit;basis:ReturnType<typeof kitBasis>};
+export function priceChecks(sheet:Sheet){
+  const missing:PriceCheck[]=[],reference:PriceCheck[]=[],companions:PriceCheck[]=[];
+  function collect(line:PriceCheck){
+    if(line.basis==="待核价")missing.push(line);
+    else if(line.basis==="参考价")reference.push(line);
+    else if(!line.row)companions.push(line);
+  }
+  for(const row of sheet.rows)collect({id:"row/"+row.path,source:row.source,row,kit:row,basis:kitBasis(row)});
+  for(const line of engineeringKits(sheet))collect(line);
+  return [{label:"待核价",parts:missing},{label:"参考价",parts:reference},{label:"配套明细",parts:companions}]
+    .filter(group=>group.parts.length)
+    .map(({label,parts})=>({label,title:label+" "+parts.length+" 项",parts:parts.map(line=>({
+      ...line,name:aeMountedPartName(line.row??line.kit),
+    }))}));
+}
+
 export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cabinet?:MeshData){
   const {spec:s,mounts,checks}=plan,{structurePlan:c,fixingPlan:f,hingePlan:hp}=sheet;
   const p=c?.panels,l=c?.controls,e=c?.entry,a=c?.fastening,inner=f?.innerDoor,dual=s.model==="AE-202";
@@ -306,12 +325,9 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
   if(suggested&&suggested!==s.model)report("待核","按柜宽推荐 "+suggested+"，保留当前柜型");
 
   if(c&&[c.wrap,c.panel.top,c.panel.bottom].some(t=>t<minimum||t>1.5))report("待核","围板或顶底板厚度超出推荐范围");
-  const kits=[...c?.kits??[],...p?.kits??[],...l?.kits??[],...a?.kits??[],...e?.kits??[],...inner?.kits??[],
-    ...f?.crossbars?.kits??[],...f?.outfit?.kits??[]];
-  const prices=sheet.rows.filter(q=>q.charged&&q.mode!=="children"&&("price" in q||"basis" in q)&&
-    (q.price==null||q.basis?.includes("参考")));
-  if(kits.length||prices.length)report("待核",[kits.length?"配套待核价 "+kits.length+" 项":"",
-    prices.length?"参考价或缺价 "+prices.length+" 项":""].filter(Boolean).join(" · "));
+  const pricing=priceChecks(sheet);
+  const missing=pricing.find(group=>group.label==="待核价");
+  if(missing)report("待核",missing.title);
   for(const hit of plan.lockContacts??[])notes.push({...hit,level:"干涉",at:[hit.u,hit.v],basis:[s.model,s.hinge,s.width,s.height,s.depth,hit.u,hit.v]});
   for(const q of checkPatterns(sheet,rows,faces)){
     if(q.seal)notes.push(q);
@@ -363,7 +379,7 @@ export function inspectCabinet(sheet:Sheet,plan:Plan,manual:CabinetHole[]=[],cab
       contact:{id,other,label,pose:goal,inner:angle,spot:overlapPoint(moving,obstacle)}});
   });
   classifyContacts(notes,plan,sheet);
-  return {faces,notes,travel,rows,kits,prices,end,swing,hit};
+  return {faces,notes,travel,rows,pricing,end,swing,hit};
 }
 
 function quote(value:string|number){
