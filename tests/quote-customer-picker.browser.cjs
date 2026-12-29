@@ -188,6 +188,7 @@ async function run() {
     }
     await admin.add.click();
     const created = await admin.save();
+    const firstAdminQuote = new URL(adminPage.url()).searchParams;
     assert(created.customerCreatedForQuote && created.customer === adminNew);
     const unassigned = await customer(created.customerId);
     assert(unassigned.pendingOwner && !unassigned.ownerId, "Admin-created customer must be unassigned");
@@ -199,6 +200,46 @@ async function run() {
     const unchanged = await customer(pending.id);
     assert(unchanged.pendingOwner && !unchanged.ownerId && unchanged.revision === pending.revision);
     console.log("PASS retry and administrator creation and selection without taking ownership");
+
+    async function openQuoteList(tab) {
+      const trigger = tab.locator("#quote-record-picker");
+      await trigger.locator("#sales-record-code").click();
+      const menu = tab.locator("#document-picker");
+      await menu.waitFor();
+      assert.equal(await trigger.getAttribute("aria-expanded"), "true");
+      assert.equal(await tab.locator("#sales-toolbar-delete, #sales-output-delete, #document-picker-draft-actions").count(), 0);
+      assert.equal(await menu.getByRole("button", { name: /删除|回收站/ }).count(), 0);
+      const search = menu.locator("input");
+      assert(await search.evaluate(el => document.activeElement === el));
+      assert(await menu.evaluate(el => {
+        const panel = el.getBoundingClientRect();
+        const field = el.querySelector("input").getBoundingClientRect();
+        const list = el.querySelector("ul").getBoundingClientRect();
+        return field.top >= panel.top && field.bottom <= list.top && list.bottom <= panel.bottom + 1 &&
+          [...el.querySelectorAll("a")].some(a => {
+            const box = a.getBoundingClientRect();
+            return box.height > 0 && box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
+          });
+      }), "The search box and a full result must be on screen, not clipped inside the popover");
+      return { trigger, menu, search };
+    }
+    const secondCode = new URL(adminPage.url()).searchParams.get("quote");
+    const switcher = await openQuoteList(adminPage);
+    const entries = switcher.menu.locator(".document-picker-entry:visible");
+    assert((await switcher.menu.locator('.document-picker-entry[aria-current="page"]').innerText()).includes(secondCode));
+    await switcher.search.fill("没有这份报价");
+    assert.equal(await entries.count(), 0);
+    const firstCode = firstAdminQuote.get("quote");
+    await switcher.search.fill(adminNew + " " + firstCode);
+    assert.equal(await entries.count(), 1);
+    await switcher.search.press("ArrowDown");
+    assert(await entries.evaluate(el => document.activeElement === el));
+    await adminPage.keyboard.press("Enter");
+    await adminPage.waitForURL(url => url.searchParams.get("rid") === firstAdminQuote.get("rid"));
+    await switcher.menu.waitFor({ state: "hidden" });
+    await switcher.trigger.getByText(firstCode, { exact: true }).waitFor();
+    assert.equal(await adminPage.locator("#sales-record-customer").innerText(), adminNew);
+    console.log("PASS quote number opens search, keyboard switches quotes and neither surface offers draft deletion");
 
     const firstPage = await login("other");
     const first = picker(firstPage);
@@ -275,8 +316,16 @@ async function run() {
       assert.doesNotMatch(await nav.innerText(), /工作台/);
       assert.deepEqual(await nav.locator(".sales-record-kind, #sales-record-customer").allTextContents(), ["销售报价", ownName]);
       assert(await tab.locator("#sales-record-back").isVisible());
-      assert.equal(await tab.locator("#sales-record-code").innerText(), code);
+      assert.equal(await nav.locator("#quote-record-picker #sales-record-code").innerText(), code);
       const header = tab.locator("#sales-record .quote-compact");
+      await header.locator("#sales-output-discuss").waitFor();
+      assert.deepEqual(await header.locator(".quote-info button:visible").evaluateAll(nodes => nodes.map(el => el.id)),
+        ["sales-output-discuss"], "Discussion must stay directly accessible even on a narrow screen");
+      assert(await header.evaluate(el => {
+        const picker = el.querySelector("#quote-record-picker").getBoundingClientRect();
+        const copy = el.querySelector("#sales-record-copy").getBoundingClientRect();
+        return copy.width > 0 && picker.width > 0 && copy.left >= picker.right - 1 && copy.left - picker.right <= 12;
+      }), "Quote number and its separate copy control must stay together");
       assert(await header.evaluate(el => {
         const rect = el.getBoundingClientRect();
         const parts = [...el.querySelectorAll("button, .sales-record-kind")]
@@ -344,6 +393,7 @@ async function run() {
     await page.locator("#sales-record-copy").click();
     await page.locator("#sales-record-copy-status").filter({ hasText: "已复制" }).waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), code);
+    assert(await page.locator("#document-picker").isHidden(), "Copy must not open the quote selector");
     await page.reload();
     await checkQuote(page);
     if (shots) await page.screenshot({ path: path.join(shots, "quote-number.png"), animations: "disabled" });
@@ -357,11 +407,20 @@ async function run() {
       await other.locator("#sales-record-customer button").click();
       assert.equal(await other.locator("#quote-header-name").innerText(), ownName);
       await other.keyboard.press("Escape");
-      for (const id of ["sales-record-customer", "sales-record-code", "sales-record-copy"]) {
+      for (const id of ["sales-record-customer", "quote-record-picker", "sales-record-code", "sales-record-copy"]) {
         const box = await other.locator("#" + id).boundingBox();
         assert(box && box.width > 0 && box.x >= 0 && box.x + box.width <= 391, id + " must fit at 390px");
       }
       if (shots) await other.screenshot({ path: path.join(shots, "quote-number-narrow.png"), animations: "disabled" });
+      const compact = await openQuoteList(other);
+      assert(await compact.menu.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight && el.scrollWidth <= el.clientWidth + 1;
+      }), "Quote selector must fit the narrow viewport");
+      await compact.search.press("Escape");
+      await compact.menu.waitFor({ state: "hidden" });
+      assert(await compact.trigger.evaluate(el => document.activeElement === el));
+      assert.equal(new URL(other.url()).searchParams.get("rid"), rid);
       await other.setViewportSize({ width: 1440, height: 900 });
       await other.locator("#sales-record [data-workspace-add-product]").click();
       const entry = other.getByRole("form", { name: "新增产品" });

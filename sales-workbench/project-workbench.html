@@ -1467,13 +1467,17 @@
           <nav class="sales-record-path" aria-label="报价位置">
             <label class="sales-record-kind">销售报价</label>
             <span aria-hidden="true" data-code-separator hidden>›</span>
-            <button type="button" id="sales-record-copy" title="复制报价单号" aria-label="复制报价单号" hidden>
+            <span aria-hidden="true" data-record-customer-separator hidden>›</span>
+            <strong id="sales-record-customer" aria-current="page"></strong>
+            <button type="button" class="button icon-button" id="quote-record-picker" data-document-picker aria-label="报价列表" title="切换报价" aria-haspopup="dialog" aria-controls="document-picker" aria-expanded="false">
               <span id="sales-record-code" class="tabular"></span><span id="sales-record-version" hidden></span>
+              <svg class="quote-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              <svg class="quote-list-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><use href="#document-picker-icon"></use></svg>
+            </button>
+            <button type="button" id="sales-record-copy" title="复制报价单号" aria-label="复制报价单号" hidden>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"/></svg>
               <svg class="quote-copy-check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>
             </button>
-            <span aria-hidden="true" data-record-customer-separator hidden>›</span>
-            <strong id="sales-record-customer" aria-current="page"></strong>
           </nav>
           <div class="sales-record-meta">
             <span id="sales-record-copy-status" role="status"></span>
@@ -1482,26 +1486,16 @@
           </div>
         </div>
         <div class="quote-info" hidden>
-          <button type="button" id="quote-header-more" popovertarget="quote-header-tools" aria-label="更多报价操作" hidden>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 12h.1M12 12h.1M19.5 12h.1"/></svg>
+          <button type="button" class="button" id="sales-output-discuss" title="发起讨论" aria-label="发起讨论" hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 11.3c0 4.45-3.9 8-8.7 8-1.34 0-2.6-.28-3.73-.78L3.6 20l1.12-4.55a7.45 7.45 0 0 1-1.48-4.15c0-4.46 3.88-8 8.67-8s8.69 3.54 8.69 8Z"/><path d="M8.5 11.4h.02m3.43 0h.02m3.43 0h.02" stroke-width="2.2"/></svg>
+            <span>发起讨论</span>
           </button>
-          <div id="quote-header-tools">
-            <button type="button" class="button" id="sales-output-discuss" title="发起讨论" aria-label="发起讨论" hidden>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 11.3c0 4.45-3.9 8-8.7 8-1.34 0-2.6-.28-3.73-.78L3.6 20l1.12-4.55a7.45 7.45 0 0 1-1.48-4.15c0-4.46 3.88-8 8.67-8s8.69 3.54 8.69 8Z"/><path d="M8.5 11.4h.02m3.43 0h.02m3.43 0h.02" stroke-width="2.2"/></svg>
-              <span>发起讨论</span>
-            </button>
-            <button type="button" class="button icon-button" id="quote-record-picker" data-document-picker aria-label="报价列表" title="报价列表" aria-haspopup="dialog" aria-controls="document-picker" aria-expanded="false">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><use href="#document-picker-icon"></use></svg>
-              <span>报价列表</span>
-            </button>
-          </div>
           <div hidden>
               <button type="button" id="sales-output-related" aria-haspopup="dialog">关联查询</button>
               <button type="button" id="sales-output-customer-edit" hidden>编辑客户资料</button>
               <button type="button" id="sales-output-history" hidden>操作记录</button>
               <button type="button" id="sales-output-refresh">更新数据</button>
               <button type="button" id="sales-output-clear" aria-haspopup="dialog" aria-controls="sales-output-clear-dialog" hidden>清空报价内容</button>
-              <button type="button" id="sales-toolbar-delete" aria-haspopup="dialog" aria-controls="sales-output-delete-dialog" hidden>删除报价草稿</button>
           </div>
         </div>
       </div>
@@ -1526,17 +1520,6 @@
           <div id="quote-step-tip" role="tooltip" hidden><b></b><span></span></div>
         </div>
       </section>
-      <dialog id="sales-output-delete-dialog" aria-labelledby="sales-output-delete-title" aria-describedby="sales-output-delete-description">
-        <header class="form-heading"><h2 id="sales-output-delete-title">删除报价草稿</h2></header>
-        <div class="form-body">
-          <p id="sales-output-delete-description">报价 <strong id="sales-output-delete-code" class="tabular"></strong><span id="sales-output-delete-impact"></span></p>
-          <p id="sales-output-delete-status" role="status"></p>
-        </div>
-        <footer class="form-actions">
-          <button type="button" class="button" id="sales-output-delete-cancel" autofocus>取消</button>
-          <button type="button" class="button" id="sales-output-delete-confirm" disabled>移入回收站</button>
-        </footer>
-      </dialog>
       <dialog id="sales-output-clear-dialog" aria-labelledby="sales-output-clear-title" aria-describedby="sales-output-clear-impact">
         <header class="form-heading"><h2 id="sales-output-clear-title">清空报价内容</h2></header>
         <div class="form-body">
@@ -2192,9 +2175,6 @@
       <input type="search" autocomplete="off" aria-label="搜索单据" placeholder="搜索编号、客户或项目" autofocus>
     </label>
     <ul class="document-picker-list"></ul>
-    <div id="document-picker-draft-actions" hidden>
-      <button type="button" id="sales-output-delete" class="button" aria-haspopup="dialog" aria-controls="sales-output-delete-dialog">删除当前草稿</button>
-    </div>
   </div>
   <dialog id="sales-error-dialog" role="alertdialog" aria-labelledby="sales-error-title" aria-describedby="sales-error-description">
     <form method="dialog">
@@ -6869,10 +6849,6 @@
           if (destination.searchParams.get("quoteDetail") !== id) return;
           destination.searchParams.delete("quoteDetail");
           history.replaceState(history.state, "", destination);
-        },
-        onDeleted() {
-          history.replaceState(null, "", workspaceDestination({ view: "dashboard" }) + todoAnchor);
-          applyWorkspaceLocation();
         }
       });
       homeTasks = tasksForQuotes();

@@ -394,20 +394,39 @@ documentPicker.addEventListener("beforetoggle", event => {
 });
 
 documentPicker.addEventListener("keydown", event => {
-  if (event.key !== "Escape") return;
+  if (event.isComposing) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    const trigger = documentPickerTrigger;
+    documentPicker.hidePopover();
+    trigger?.focus({ preventScroll: true });
+    return;
+  }
+  if (!documentPicker.hasAttribute("data-quote-switcher") ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const search = documentPicker.querySelector("input");
+  const choice = "li:not([hidden]) > .document-picker-entry";
+  if (event.key === "Enter" && event.target === search) {
+    event.preventDefault();
+    documentPicker.querySelector(choice)?.click();
+    return;
+  }
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
   event.preventDefault();
-  const trigger = documentPickerTrigger;
-  documentPicker.hidePopover();
-  trigger?.focus({ preventScroll: true });
+  const entries = [...documentPicker.querySelectorAll(choice)];
+  if (!entries.length) return;
+  const index = entries.indexOf(event.target);
+  const next = event.key === "ArrowDown" ? entries[index + 1]
+    : index < 0 ? entries.at(-1) : entries[index - 1];
+  (next || search).focus({ preventScroll: true });
+  next?.scrollIntoView({ block: "nearest" });
 });
 
-function setDocumentPicker(trigger, records, { disabled = false, canDeleteDraft = false } = {}) {
+function setDocumentPicker(trigger, records, { disabled = false } = {}) {
   trigger.disabled = disabled || !records.length;
   trigger.onclick = () => {
-    // On compact screens the menu closes, so anchor the list to its visible opener.
-    const anchor = trigger.closest("#quote-header-tools[popover]") ? document.getElementById("quote-header-more") : trigger;
     if (documentPicker.matches(":popover-open")) {
-      const sameTrigger = documentPickerTrigger === anchor;
+      const sameTrigger = documentPickerTrigger === trigger;
       documentPicker.hidePopover();
       if (sameTrigger) return;
     }
@@ -417,7 +436,8 @@ function setDocumentPicker(trigger, records, { disabled = false, canDeleteDraft 
     documentPicker.setAttribute("aria-label", label);
     search.setAttribute("aria-label", "搜索" + label.replace("列表", ""));
     search.value = "";
-    documentPicker.querySelector("#document-picker-draft-actions").hidden = !canDeleteDraft;
+    const switching = trigger.matches(".quote-compact #quote-record-picker");
+    documentPicker.toggleAttribute("data-quote-switcher", switching);
 
     const items = records.map(record => {
       const item = document.createElement("li");
@@ -435,10 +455,16 @@ function setDocumentPicker(trigger, records, { disabled = false, canDeleteDraft 
         context.textContent = record.context;
         link.append(context);
       }
+      if (switching) link.title = [record.code, record.subject, record.context].filter(Boolean).join(" · ");
       link.addEventListener("click", event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         documentPicker.hidePopover();
-        anchor.focus({ preventScroll: true });
+        trigger.focus({ preventScroll: true });
+        if (switching && record.current && !record.select) {
+          // Keep the current product, unsaved edits and scroll position intact.
+          event.preventDefault();
+          return;
+        }
         if (record.select) {
           event.preventDefault();
           record.select();
@@ -451,20 +477,23 @@ function setDocumentPicker(trigger, records, { disabled = false, canDeleteDraft 
     empty.className = "document-picker-empty";
     empty.textContent = "没有匹配的记录";
     empty.hidden = true;
+    empty.setAttribute("role", "status");
     list.replaceChildren(...items, empty);
+    const searchable = items.map((item, i) =>
+      [item.textContent, records[i].project].filter(Boolean).join(" ").toLowerCase());
     search.oninput = () => {
       const terms = search.value.trim().toLowerCase().split(/\s+/);
       let matches = 0;
-      for (const item of items) {
-        item.hidden = !terms.every(term => item.textContent.toLowerCase().includes(term));
+      items.forEach((item, i) => {
+        item.hidden = !terms.every(term => searchable[i].includes(term));
         if (!item.hidden) matches++;
-      }
+      });
       empty.hidden = matches > 0;
       list.scrollTop = 0;
     };
-    documentPickerTrigger = anchor;
-    anchor.setAttribute("aria-expanded", "true");
-    documentPicker.showPopover({ source: anchor });
+    documentPickerTrigger = trigger;
+    trigger.setAttribute("aria-expanded", "true");
+    documentPicker.showPopover({ source: trigger });
     search.focus({ preventScroll: true });
     const current = list.querySelector('[aria-current="page"]');
     if (current) list.scrollTop = current.offsetTop - list.offsetTop - current.offsetHeight;
@@ -703,12 +732,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   const outputOrder = recordPage.querySelector("#sales-output-order");
 
   const outputRelated = document.getElementById("sales-output-related-dialog");
-  const outputDelete = document.getElementById("sales-output-delete");
-  const toolbarDelete = recordPage.querySelector("#sales-toolbar-delete");
-  const deleteDialog = recordPage.querySelector("#sales-output-delete-dialog");
-  const deleteCancel = deleteDialog.querySelector("#sales-output-delete-cancel");
-  const deleteConfirm = deleteDialog.querySelector("#sales-output-delete-confirm");
-  const deleteStatus = deleteDialog.querySelector("#sales-output-delete-status");
   const outputClear = recordPage.querySelector("#sales-output-clear");
   const clearDialog = recordPage.querySelector("#sales-output-clear-dialog");
   const clearCancel = clearDialog.querySelector("#sales-output-clear-cancel");
@@ -749,8 +772,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   let quoteFlowControls;
   let disposeRecord;
   let outputQuote = null;
-  let deleteTarget = null;
-  let deletingDraft = false;
   let outputPrecheck;
   let outputError = "";
   let outputScrollTop = 0;
@@ -766,7 +787,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     if (e.target.closest(".sel-page [data-spec]")) draftFields.add(e.target);
   }, true);
   window.nodoUpdate?.register("quote", () => {
-    if (savingOutput || exportingOutput || deletingDraft || outputSheet) return { hold: "完成报价操作后更新" };
+    if (savingOutput || exportingOutput || outputSheet) return { hold: "完成报价操作后更新" };
     const selection = recordContent.querySelector(".sel-page");
     if (!selection) return {};
     if (!selectionControls) return { hold: "正在读取报价" };
@@ -1653,8 +1674,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
 
   const header = recordPage.querySelector(".sales-record-top");
   const kindLabel = header.querySelector(".sales-record-kind");
-  const more = header.querySelector("#quote-header-more");
-  const tools = header.querySelector("#quote-header-tools");
+  const recordPicker = header.querySelector("#quote-record-picker");
+  const revision = header.querySelector("#sales-record-version");
   const card = recordPage.querySelector("#quote-header-card");
   const customerButton = document.createElement("button");
   customerButton.type = "button";
@@ -1662,25 +1683,11 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   customerButton.setAttribute("aria-haspopup", "dialog");
   customerButton.setAttribute("aria-controls", card.id);
   customerButton.setAttribute("aria-expanded", "false");
-  let peekTimer, leaveTimer, peeking = false, headerWidth = 0;
+  let peekTimer, leaveTimer, peeking = false;
 
-  function fitHeader() {
-    const collapse = header.classList.contains("quote-compact") && !discuss.hidden && headerWidth <= 380;
-    if (collapse === !more.hidden) return;
-    if (tools.matches(":popover-open")) tools.hidePopover();
-    if (documentPickerTrigger === more || documentPickerTrigger === header.querySelector("#quote-record-picker"))
-      documentPicker.hidePopover();
-    more.hidden = !collapse;
-    tools.popover = collapse ? "auto" : null;
-  }
-  new ResizeObserver(([entry]) => {
-    headerWidth = entry.contentRect.width;
-    fitHeader();
+  new ResizeObserver(() => {
     if (card.matches(":popover-open")) positionCard();
   }).observe(header);
-  tools.addEventListener("click", event => {
-    if (event.target.closest("button") && tools.matches(":popover-open")) tools.hidePopover();
-  }, true);
 
   function clearPeek() {
     clearTimeout(peekTimer);
@@ -1689,7 +1696,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   function resetHeader() {
     clearPeek();
     if (card.matches(":popover-open")) card.hidePopover();
-    if (tools.matches(":popover-open")) tools.hidePopover();
+    if (documentPickerTrigger === recordPicker) documentPicker.hidePopover();
   }
   function positionCard() {
     const box = customerButton.getBoundingClientRect();
@@ -1828,7 +1835,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     header.classList.toggle("quote-compact", compact);
     if (compact) {
       kindLabel.htmlFor = "sales-record-back";
-      if (recordCopy.previousElementSibling !== recordCustomer) recordCustomer.after(recordCopy);
+      if (recordCode.parentElement !== recordPicker) {
+        recordPicker.prepend(recordCode, revision);
+        recordCustomer.after(recordPicker, recordCopy);
+      }
       if (customerButton.textContent !== customer) {
         resetHeader();
         customerButton.textContent = customer;
@@ -1838,7 +1848,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     } else {
       resetHeader();
       kindLabel.removeAttribute("for");
-      if (recordCopy.previousElementSibling !== codeSeparator) codeSeparator.after(recordCopy);
+      // Contracts, orders and inquiries still use the original breadcrumb.
+      if (recordCode.parentElement !== recordCopy) {
+        recordCopy.prepend(recordCode, revision);
+        codeSeparator.after(recordCopy);
+        discuss.after(recordPicker);
+      }
       recordCustomer.textContent = direct ? customer + " · " + direct.orderType : customer;
       recordCustomer.title = customer;
     }
@@ -1850,7 +1865,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     if (recordCode.textContent !== path.code) clearCopyFeedback();
     recordCode.textContent = path.code;
     recordCode.title = path.code || "";
-    const revision = recordPage.querySelector("#sales-record-version");
     revision.textContent = path.kind === "销售报价" ? quote?.selection?.draftVersion ?? "" : "";
     revision.hidden = !revision.textContent;
     codeSeparator.hidden = compact || !path.code;
@@ -1876,7 +1890,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       delete discuss.dataset.chatKind;
       delete discuss.dataset.chatRef;
     }
-    fitHeader();
+    recordPicker.title = compact ? "切换报价" : "报价列表";
+    if (compact) recordPicker.setAttribute("aria-description", [path.code, revision.textContent].filter(Boolean).join(" · "));
+    else recordPicker.removeAttribute("aria-description");
     const current = preview ? ["报价单", sheetVersionLabel(outputSheet)].filter(Boolean).join(" · ") : label;
     document.title = [path.kind === "销售报价" ? current : "", customer, path.code, path.kind, "NODO"].filter(Boolean).join(" · ");
   }
@@ -2116,13 +2132,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     quoteInfo.hidden = outputBar.hidden;
     const preview = !outputDocument.hidden;
     renderQuoteProgress(outputQuote);
-    const deleteReason = draftDeletionReason(outputQuote);
-    toolbarDelete.disabled = outputDelete.disabled = historical || Boolean(deleteReason) || deletingDraft;
-    toolbarDelete.title = deleteReason || "删除报价草稿";
     const clearReason = draftClearReason(outputQuote);
     outputClear.disabled = historical || Boolean(clearReason) || clearingDraft;
     outputClear.title = clearReason || "清空报价内容";
-    toolbarDelete.hidden = preview || toolbarDelete.disabled;
     outputClear.hidden = preview || outputClear.disabled;
     outputGenerate.disabled = !readable || busy || !outputDocument.hidden;
     if (outputCheckFreight) {
@@ -2215,12 +2227,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const index = available.findIndex(quote => requestId
       ? (quote.requestId ?? quote.intake?.requestId) === requestId
       : quote.id === outputQuote?.id);
-    setDocumentPicker(recordPage.querySelector("#quote-record-picker"), available.map((quote, position) => ({
+    setDocumentPicker(recordPicker, available.map((quote, position) => ({
       code: [quote.id, quote.version].filter(Boolean).join(" · "),
       subject: isEmptySalesDraft(quote) ? [quote.intake.project?.name, listStage(quote).label].filter(Boolean).join(" · ") : quote.subject,
-      context: quote.customer, current: position === index,
+      context: quote.customer, project: quote.intake?.project?.name, current: position === index,
       href: salesRecordUrl(quote).href
-    })), { disabled: busy, canDeleteDraft: !outputDelete.disabled });
+    })), { disabled: busy });
   }
 
   function showOutputActions(quote) {
@@ -2322,12 +2334,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     return "";
   }
 
-  function reportDeletion(message, error = false) {
-    deleteStatus.textContent = message;
-    deleteStatus.toggleAttribute("data-error", error);
-    if (error) showSalesError(message);
-  }
-
   function draftClearReason(quote) {
     const doc = quote?.selection;
     if (!doc || quote.isExample) return "仅已保存的报价草稿可以清空内容。";
@@ -2412,97 +2418,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       openRecord(address.searchParams);
     }
     onQuoteChanged();
-  });
-
-  function dismissDeleteDialog() {
-    deleteTarget = null;
-    if (deleteDialog.open) deleteDialog.close();
-  }
-
-  async function openDeleteDialog(event) {
-    const quote = outputQuote;
-    if (draftDeletionReason(quote) || deletingDraft || deleteDialog.open) return;
-    if (event.currentTarget === outputDelete) {
-      documentPicker.hidePopover();
-      recordPage.querySelector("#quote-record-picker").focus({ preventScroll: true });
-    }
-    const target = { id: draftDeletionId(quote), code: quote.id };
-    deleteTarget = target;
-    deleteConfirm.disabled = true;
-    deleteConfirm.textContent = intakeOptions.office ? "移入回收站" : "删除草稿";
-    deleteCancel.disabled = false;
-    deleteDialog.querySelector("#sales-output-delete-code").textContent = target.code;
-    const impact = deleteDialog.querySelector("#sales-output-delete-impact");
-    impact.textContent = "";
-    reportDeletion("正在核对草稿状态…");
-    deleteDialog.showModal();
-    try {
-      const check = await window.WorkbenchArcScope.checkQuoteDraftDeletion(target.id);
-      if (deleteTarget !== target) return;
-      const displayed = quote.selection?.lines ?? [];
-      if (check.lines.length !== displayed.length || check.lines.some(({ key, revision }) =>
-        !displayed.some(line => line.key === key && line.revision === revision)
-      )) {
-        reportDeletion("报价已更新，请刷新后重新确认删除。", true);
-        return;
-      }
-      target.token = check.token;
-      target.recoverable = check.recoverable;
-      impact.textContent = check.recoverable ? " 将进入回收站，可恢复草稿和原图。" : " 仅保存在本机。删除后无法恢复。";
-      deleteConfirm.textContent = check.recoverable ? "移入回收站" : "删除本机草稿";
-      deleteConfirm.disabled = false;
-      reportDeletion("");
-    } catch (error) {
-      if (deleteTarget === target) reportDeletion(error.message, true);
-    }
-  }
-
-  outputDelete.addEventListener("click", openDeleteDialog);
-  toolbarDelete.addEventListener("click", openDeleteDialog);
-
-  deleteCancel.addEventListener("click", dismissDeleteDialog);
-  deleteDialog.addEventListener("cancel", event => {
-    event.preventDefault();
-    if (!deletingDraft) dismissDeleteDialog();
-  });
-  deleteConfirm.addEventListener("click", async () => {
-    const target = deleteTarget;
-    if (!target?.token || deletingDraft) return;
-    deletingDraft = true;
-    deleteCancel.disabled = true;
-    deleteConfirm.disabled = true;
-    deleteConfirm.textContent = "删除中…";
-    reportDeletion("正在删除报价草稿…");
-    const api = window.WorkbenchArcScope;
-    try {
-      await api.deleteQuoteDraft(target.id, target.token);
-    } catch (error) {
-      if (deleteTarget === target) {
-        deleteCancel.disabled = false;
-        deleteConfirm.disabled = [403, 409, 410].includes(error.status);
-        deleteConfirm.textContent = target.recoverable ? "移入回收站" : "删除本机草稿";
-        reportDeletion(error.message, true);
-        deleteCancel.focus();
-      }
-      return;
-    } finally {
-      deletingDraft = false;
-    }
-
-    deletedDrafts.add(target.id);
-    const index = quotes.findIndex(quote => draftDeletionId(quote) === target.id);
-    if (index >= 0) quotes.splice(index, 1);
-    try { localStorage.setItem(selectionSignal, crypto.randomUUID()); }
-    catch { /* The service already recorded the deletion. */ }
-    const workspace = { ...intakeOptions, owner: salesperson };
-    void api.forgetQuoteDraft(workspace, target.id).catch(() => {
-      // The server prevents a stale copy from reappearing or being saved again.
-    });
-    const returnToList = deleteTarget === target;
-    dismissDeleteDialog();
-
-    onQuoteChanged();
-    if (returnToList) intakeOptions.onDeleted();
   });
 
   function outputHasChanges() {
@@ -3165,7 +3080,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     disposeDrawing = undefined;
     if (outputRelated.open && !recordPage.hidden) outputRelated.close();
     if (clearDialog.open) clearDialog.close();
-    dismissDeleteDialog();
     lastOutputFeedback = "";
     if (!outputDocument.hidden) {
       outputDocument.hidden = true;
