@@ -802,7 +802,7 @@ def create_direct_order(db, company, owner, team, data, *, selection_id=None):
         "type": order_type, "due": due, "amount": amount_cents / 100,
         "notes": string(data.get("notes"), 3000), "lines": lines,
     }
-    number = next_sales_order_id(db, company)
+    number = getattr(db, "trial_order_id", next_sales_order_id)(db, company)
     db.execute("""INSERT INTO quote_sales_orders(company,id,confirmed_at,snapshot,direct_owner,direct_team,
                                                  direct_customer,direct_request,request_digest) VALUES(?,?,?,?,?,?,?,?,?)""",
                (company, number, current_time(), encoded(snapshot), owner, team, customer_id or None, request_id, digest))

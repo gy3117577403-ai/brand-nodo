@@ -1,3 +1,5 @@
+import { trialPrefix, workspaceTransport, workspaceUrl } from "./trial-route";
+
 /** Shared tracker. Browser requests are transient. Only the office can declare a CAD job complete. */
 export type Task = {
   id: string; name: string; stage: string; percent: number; elapsed: number; remaining?: number;
@@ -17,7 +19,7 @@ export function duration(value: number) {
 }
 
 export function taskUrl(task: Task) {
-  const next = new URL("/project-workbench.html", location.origin);
+  const next = new URL(workspaceUrl("/project-workbench.html"), location.origin);
   next.searchParams.set("view", "models");
   next.searchParams.set(task.local ? "cabinetProject" : "cabinetTask", task.project!);
   if (task.type === "drawing") {
@@ -40,7 +42,7 @@ const notify = () => listeners.forEach(cb => cb());
 const role = typeof document !== "undefined" && document.querySelector<HTMLMetaElement>('meta[name="nodo-workspace-role"]')?.content;
 const enabled = role === "engineering" || role === "admin";
 const base = "/api/engineering/jobs";
-const nativeFetch = globalThis.fetch.bind(globalThis);
+const nativeFetch = workspaceTransport(globalThis.fetch.bind(globalThis));
 
 type Snapshot = { items: Task[]; engineering: boolean; offline: boolean; notice?: Task };
 let state: Snapshot = { items: [], engineering: false, offline: false };
@@ -211,7 +213,8 @@ function trackedCost(path: string) {
 if (typeof document !== "undefined" && document.getElementById("nodo-account")) {
   window.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-    const path = url.pathname;
+    const path = trialPrefix && url.pathname.startsWith(trialPrefix + "/")
+      ? url.pathname.slice(trialPrefix.length) : url.pathname;
     if (url.origin !== location.origin || !path.startsWith("/api/") ||
         /\/jobs$|\/workspace\/messages|heartbeat|\/presence|\/events|\/unread|\/notifications|\/session/.test(path)) {
       return nativeFetch(input, init);
@@ -275,7 +278,7 @@ export function upload(url: string, data: FormData, headers: HeadersInit, signal
   return new Promise<Response>((resolve, reject) => {
     if (signal?.aborted) { reject(signal.reason); return; }
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", url);
+    xhr.open("POST", workspaceUrl(url));
     new Headers(headers).forEach((v, k) => xhr.setRequestHeader(k, v));
     const transfer = beginTask("上传文件", "发送文件");
     const abort = () => xhr.abort();

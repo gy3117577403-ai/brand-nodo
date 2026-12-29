@@ -4,6 +4,7 @@ import { ArrowUpRight, BellOff, Check, ChevronRight, Download, FileText, FolderO
   HardHat, Image as ImageIcon, LogOut, Megaphone, Paperclip, PencilLine, Pin,
   Search, ShoppingBag, Users, Wrench, X, type LucideIcon } from "lucide-react";
 import { Avatar } from "./portrait";
+import { workspaceUrl } from "./trial-route";
 import { download, fileUrl, note, personMatches, preview, request, same, shortSize, when,
   type Card, type Locate, type Mail, type Person, type Post, type Room, type Start, type Upload } from "./message-service";
 
@@ -48,7 +49,7 @@ function CardRow({card}:{card:Card}){
     <small>{card.label} · {card.number} · {card.status}</small></span></>;
 }
 export function Source({card}:{card:Card}){
-  return <a className="mc-source" title={"查看"+card.label+" · "+card.title} href={card.href}>
+  return <a className="mc-source" title={"查看"+card.label+" · "+card.title} href={workspaceUrl(card.href)}>
     <CardRow card={card}/><span className="mc-jump">查看{card.label}</span><ArrowUpRight/></a>;
 }
 

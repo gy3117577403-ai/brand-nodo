@@ -1,3 +1,4 @@
+import { trialPrefix } from "./trial-route";
 import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -39,7 +40,7 @@ type Panel = { kind: "review" | "version" | "order" | "production"; id: string }
 const currency = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" });
 const amount = (value: number | null) => value === null ? "—" : currency.format(value);
 const cents = (value: number | null) => value === null ? "—" : amount(value / 100);
-const endpoint = "/api/workspace";
+const endpoint = trialPrefix + "/api/workspace";
 
 async function request<T>(path: string, body?: object, signal?: AbortSignal): Promise<T> {
   const response = await fetch(endpoint + path, {

@@ -7,6 +7,7 @@ import { Combobox } from "./arc/combobox/combobox";
 import { CustomerContractTemplates } from "./customer-contract-templates";
 import { businessFields, useCustomers, type BusinessKey, type Customer } from "./customers-api";
 import { maskCustomerNumber, ReadField } from "./customer-profile";
+import { trialPrefix } from "./trial-route";
 import "./document-templates.css";
 
 type TemplateSection = "quote" | "contract" | "shipment";
@@ -16,7 +17,7 @@ type ShipmentTemplate = {
   print: (paper: HTMLElement) => void;
 };
 
-const templateFiles = "/sales-workbench/templates/";
+const templateFiles = trialPrefix + "/sales-workbench/templates/";
 const templates = {
   quote: {
     category: "报价单",
@@ -33,7 +34,7 @@ const templates = {
     title: "公司机柜购销合同模板",
     description: "包含产品明细、合同条款和双方签章栏的 Word 模板。",
     icon: FileText,
-    download: "/api/contracts/company-template",
+    download: trialPrefix + "/api/contracts/company-template",
     filename: "公司机柜购销合同模板.docx",
     downloadLabel: "下载 Word",
     preview: templateFiles + "company-contract.pdf?v=cabinet-contract",

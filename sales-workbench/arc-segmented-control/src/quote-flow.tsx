@@ -1,5 +1,6 @@
 import { type ComponentProps, useEffect, useRef, useState, type FormEvent } from "react";
 import { TimedLoad } from "./quote-cost-progress";
+import { trialPrefix } from "./trial-route";
 import { createRoot } from "react-dom/client";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -240,7 +241,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
     const fields = new FormData(event.currentTarget);
     const channel = String(fields.get("channel") ?? "") as QuoteDispatch["channel"];
     if (needsActualDispatch && !actualChannels.some(item => item.value === channel)) {
-      setError("请选择实际发出渠道。");
+      setError(trialPrefix ? "请选择模拟发出渠道。" : "请选择实际发出渠道。");
       return;
     }
     const actualDispatch = needsActualDispatch ? {
@@ -341,14 +342,14 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
               options={feedbackOptions} disabled={busy}
               onValueChange={value => { setOutcome(value); setError(""); }} />
             {needsActualDispatch && <>
-              <p className="quote-flow-empty">请补充这版报价的实际发出信息。</p>
+              <p className="quote-flow-empty">{trialPrefix ? "仅作模拟登记。请使用虚构收件人，无需联系客户。" : "请补充这版报价的实际发出信息。"}</p>
               <div className="quote-flow-fields">
-                <label className="quote-flow-field">实际发出时间（北京时间）
+                <label className="quote-flow-field">{trialPrefix ? "模拟发出时间（北京时间）" : "实际发出时间（北京时间）"}
                   <input name="occurredAt" type="datetime-local" step="1" required disabled={busy} />
                 </label>
-                <Select label="实际发出渠道" name="channel" placeholder="选择渠道" options={actualChannels} disabled={busy} />
+                <Select label={trialPrefix ? "模拟发出渠道" : "实际发出渠道"} name="channel" placeholder="选择渠道" options={actualChannels} disabled={busy} />
               </div>
-              <label className="quote-flow-field">实际收件人
+              <label className="quote-flow-field">{trialPrefix ? "模拟收件人" : "实际收件人"}
                 <input name="recipient" required maxLength={200} disabled={busy} />
               </label>
             </>}

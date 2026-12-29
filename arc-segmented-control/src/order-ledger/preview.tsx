@@ -1,4 +1,5 @@
 import { contractCode } from "../contract-code";
+import { workspaceUrl } from "../trial-route";
 import { Avatar } from "../portrait";
 import { useLayoutEffect, useRef, useState } from "react";
 import { workspaceMotion } from "../workspace-motion";
@@ -48,7 +49,7 @@ function QuickWork({ order }: { order: Order }) {
   return <section className="ow-preview">
     {work.reason && <p>{work.reason}</p>}
     {work.files?.filter(file => file.current).map(file =>
-      <a key={file.id} href={"/api/workspace/order-work?file=" + encodeURIComponent(file.id)}>{file.name}</a>)}
+      <a key={file.id} href={workspaceUrl("/api/workspace/order-work?file=" + encodeURIComponent(file.id))}>{file.name}</a>)}
     <div className="ow-row">
       {work.actions.includes("comment") && <button className="ow-link" disabled={busy} onClick={() => setCommenting(true)}>添加评论</button>}
     </div>

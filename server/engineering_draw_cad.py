@@ -363,6 +363,15 @@ def run(legacy, folder):
         from engineering_openings import uses_material_intersection
         import worker
 
+        # A full drawing runs in its own interpreter. It cannot inherit the trial
+        # model worker's catalogue location and must not read the live exchange.
+        exchange = folder.parent.parent
+        if exchange.parent.name == "flow-trial":
+            if (folder.parent.name != "brand-nodo-drawings" or exchange.name != "exchange"
+                    or not (exchange.parent / "trial.sqlite3").is_file() or exchange.resolve() != exchange):
+                raise ValueError("测试出图资源路径无效。")
+            worker.EXCHANGE = exchange
+
         request = json.loads((folder / "request.json").read_text(encoding="utf-8"))
         work.mkdir()
         failure = "resources"

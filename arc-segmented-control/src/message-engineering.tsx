@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from "react";
+import {workspaceUrl} from "./trial-route";
 import {ChevronRight, X} from "lucide-react";
 import {Attachment, Icon} from "./message-panels";
 import type {EngineeringRequest, Impact, OrderCard, ProductLine} from "./message-service";
@@ -100,9 +101,9 @@ export function EngineeringReview({card,item,line,me,offline,close,busyChange,sh
       <div className="mc-change-lines">{item.summary.split("；").map((text,i)=><div key={i}>{text}</div>)}</div>
       <p>{item.reason}</p>
       <div className="mc-change-links">
-        <a className="mc-link" href={card.href}>查看订单</a>
+        <a className="mc-link" href={workspaceUrl(card.href)}>查看订单</a>
         {line.fileId&&<button type="button" className="mc-link" disabled={busy} onClick={drawing}>核对原图</button>}
-        {item.canModel&&<a className="mc-link" href={"/?view=models&cabinetProject="+encodeURIComponent(item.projectId)}>查看三维</a>}
+        {item.canModel&&<a className="mc-link" href={"./project-workbench.html?view=models&cabinetProject="+encodeURIComponent(item.projectId)}>查看三维</a>}
         {item.question&&<button type="button" className="mc-link" disabled={busy} onClick={()=>showQuestion(item.question!)}>关联疑问</button>}
       </div>
       {item.files?.map(f=><Attachment key={f.id} me={me} file={f}/>)}

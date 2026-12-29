@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApprovalNotice } from "./approval-notice";
 import { MessageCenter } from "./message-center";
-import { Bell, MessagesSquare, CalendarDays, Repeat2, UserRound, KeyRound } from "lucide-react";
+import { FlowTrial, trialHome, useTrialNavigation } from "./flow-trial";
+import { Bell, MessagesSquare, CalendarDays, Repeat2, UserRound, KeyRound, FlaskConical, LogOut } from "lucide-react";
 import { FloatingButtonGroup } from "./arc/floating-button-group/floating-button-group";
 import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
 import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
@@ -31,6 +32,8 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
   onProfile, onNavigate, collapsed, compact }: WorkspaceToolsOptions & { collapsed: boolean; compact: boolean }) {
   const [surface, setSurface] = useState<ToolSurface | null>(null);
   const account = workspaceLogin();
+  const trialNav = useTrialNavigation();
+  const trial = account?.flowTrial;
   const [messageCount, setMessageCount] = useState(0);
   const messageTrigger = useRef<HTMLButtonElement>(null);
   const attachMessage = useCallback((icon: HTMLSpanElement | null) => {
@@ -203,8 +206,15 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
           onOpenChange={open => changeSurface("account", open)}
           defaultTheme={appearance.preference}
           onThemeChange={appearance.select}
-          onSignOut={logout ? () => logout.requestSubmit() : undefined}
-          items={[
+          onSignOut={logout && !trial ? () => logout.requestSubmit() : undefined}
+          items={trial ? [{
+            label: "退出测试", icon: <LogOut size={16} strokeWidth={1.75} />,
+            onSelect: () => trialNav.navigate("/"),
+          }] : [
+            ...(account?.flowTrialAvailable ? [{
+              label: "全流程测试模式", icon: <FlaskConical size={16} strokeWidth={1.75}/>,
+              onSelect: () => trialNav.navigate(trialHome("sales")),
+            }] : []),
             { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />,
               onSelect: account ? () => changeSurface("profile", true) : onProfile },
             ...(account ? [{label:"账号安全",icon:<KeyRound size={16} strokeWidth={1.75}/>,
@@ -216,6 +226,7 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
           ]}
         />
       </div>
+      {(trial || account?.flowTrialAvailable) && <FlowTrial trial={trial} {...trialNav} />}
       {account && (surface==="profile" || surface==="security") && <AccountSettings
         id={account.id} tab={surface} job={accountCaption({...account,number:undefined})}
         onPhoto={setAvatar} onClose={()=>changeSurface(surface,false)}/>}

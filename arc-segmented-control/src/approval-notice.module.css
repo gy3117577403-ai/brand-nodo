@@ -1,6 +1,6 @@
 .notice {
   position: fixed;
-  inset-block-start: 18px;
+  inset-block-start: calc(var(--trial-height, 0px) + 18px);
   inset-inline-end: 18px;
   z-index: 62;
   width: min(348px, calc(100vw - 36px));

@@ -1,3 +1,4 @@
+import { trialPrefix } from "./trial-route";
 import { upload } from "./work-progress";
 import type { SalesDraft } from "./quote-intake-store";
 import type { ModelKind, PricePart, PriceRecord, QuoteParts } from "./price-library-api";
@@ -219,7 +220,7 @@ export const statusNames: Record<LineStatus, string> = {
   submitted: "已确认",
 };
 export const kindNames: Record<string, string> = { cabinet: "成套柜体", sheet: "钣金件", other: "其他产品", accessory: "独立附件" };
-export const workspaceApiOrigin = location.origin === "http://127.0.0.1:53251" ? "http://127.0.0.1:53252" : location.origin;
+export const workspaceApiOrigin = location.origin === "http://127.0.0.1:53251" ? "http://127.0.0.1:53252" : location.origin + trialPrefix;
 const origin = workspaceApiOrigin;
 const base = origin + "/api/selection";
 export type CatalogProduct = { product_code: string; product_name: string; models: string[] };

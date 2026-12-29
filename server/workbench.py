@@ -80,6 +80,7 @@ import quote_calculation
 import quote_flow
 import quote_ledger
 import quote_remarks
+import trial_workspace
 from workspace_common import Problem, drawing_point, encoded, need, string, uid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -449,7 +450,7 @@ def issue_quote_code(db, *, legacy="", imported=""):
     need(number < 10**15, "报价编号已达上限，请联系管理员。", 409)
     db.execute("""INSERT INTO quote_sequences VALUES(?,?,?) ON CONFLICT(company)
                   DO UPDATE SET last_number=excluded.last_number""", (COMPANY, max(high, number), legacy_max))
-    return imported or f"S{number:05d}"
+    return imported or f"{getattr(db, 'number_prefix', '')}S{number:05d}"
 
 
 def customer_quote_receipt(desk, qid, doc=None):
@@ -3238,6 +3239,7 @@ def calculation_rows(doc, submitted):
 
 
 def calculate_quote(db, qid, data):
+    need(not getattr(db, "number_prefix", ""), "测试区请使用工作台内的报价试算和技术核算。", 403)
     doc = documents(db, qid)
     require_review_editable(doc.get("review"))
     coefficients = data.get("coefficients")
@@ -3620,6 +3622,7 @@ def mesh_encoding(accept):
 
 class Handler(BaseHTTPRequestHandler):
     principal = None
+    trial = None
     timeout = 30
 
     @property
@@ -3642,11 +3645,19 @@ class Handler(BaseHTTPRequestHandler):
     def can_review_quotes(self):
         return self.principal.can_review_quotes if self.principal else self.role == "admin"
 
+    def session_actor(self, db, token):
+        if self.trial:
+            return trial_workspace.session_actor(self, db, COMPANY, token)
+        return accounts.session_account(db, token)
+
     def connect_workspace(self):
         db = connect(self.server.db_path, principal=self.principal)
         db.cad_exchange = getattr(self.server, "cad_exchange", None)
         db.preview_fulfillment = getattr(self.server, "preview_fulfillment", {})
         db.staff_database = self.server.db_path
+        if self.trial:
+            db.number_prefix = "TEST-"
+            db.trial_order_id = trial_workspace.order_id
         if getattr(self, "workspace_policy", None):
             db.staff_policy = self.workspace_policy
         return db
@@ -3668,6 +3679,12 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, status, body=b"", mime="application/json; charset=utf-8", extra=None):
+        if self.trial:
+            self.trial_status = status
+            if extra and "Content-Disposition" in extra:
+                disposition = re.sub(r"filename\*=UTF-8''(?!TEST-)", "filename*=UTF-8''TEST-",
+                                     extra["Content-Disposition"], count=1)
+                extra = {**extra, "Content-Disposition": disposition}
         self.send_response(status)
         if status != 304:
             self.send_header("Content-Type", mime)
@@ -3718,6 +3735,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, body, extra=headers)
 
     def redirect(self, location, cookie=None):
+        if self.trial and location.startswith("/"):
+            location = self.trial["prefix"] + location
         headers = {"Location": location}
         if cookie is not None:
             headers["Set-Cookie"] = cookie
@@ -3945,6 +3964,8 @@ class Handler(BaseHTTPRequestHandler):
                          "order": quote_flow.convert_to_sales_order, "reprice": revise_approved_prices}[parts[1]]
                 with db:
                     db.execute("BEGIN IMMEDIATE")
+                    if self.trial and parts[1] == "order":
+                        data["id"] = db.trial_order_id(db, COMPANY, parts[0])
                     if parts[1] == "contract" and "customerTemplateId" in data:
                         desk = customer_desk.Desk(db, COMPANY, self.principal, self.owner, self.role, self.server.db_path)
                         result = apply(db, COMPANY, self.owner, parts[0], data, desk=desk)
@@ -5112,8 +5133,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(204)
         if self.office_origin:
             need(self.command in {"GET", "HEAD"} or origin == self.office_origin, "请求来源无效。", 403)
-            if self.serve_office(path):
+            if (not path.startswith(trial_workspace.PREFIX)
+                    and urlsplit(self.headers.get("Referer", "")).path.startswith(trial_workspace.PREFIX)):
+                need(self.command in {"GET", "HEAD"} and not path.startswith("/api/"), "请在测试工作台内办理。", 403)
+            # A protected trial page must never fall through to a production login form.
+            trial_request = path.startswith(trial_workspace.PREFIX)
+            if self.serve_office("/api/flow-trial" if trial_request else path):
                 return
+            if trial_request:
+                route = trial_workspace.mount(self, route, COMPANY, STATIC | OFFICE_SALES_ASSETS,
+                                              connect, init, start_workspace_jobs)
+                path = route.path
+                if path.startswith(WORKSPACE + "/trial-documents/"):
+                    need(self.command in {"GET", "HEAD"}, "请使用下载功能。", 405)
+                    sample = path.rsplit("/", 1)[1]
+                    need(sample in {"signature", "drawing"}, "未找到测试样件。", 404)
+                    return self.reply(200, trial_workspace.sample_pdf(sample == "signature"), "application/pdf", {
+                        "Content-Disposition": f'attachment; filename="TEST-{sample}.pdf"',
+                        "Content-Security-Policy": "sandbox; default-src 'none'",
+                    })
             actor = self.headers.get("X-NODO-Draft-Actor")
             if actor is not None:
                 need(actor == str(self.owner), "登录身份已变化，原草稿已保留。", 403)
@@ -5216,6 +5254,8 @@ class Handler(BaseHTTPRequestHandler):
             with closing(self.connect_workspace()) as db:
                 row = contracts.get_document(db, COMPANY, contract_id, self.principal)
                 document = contracts.document_view(db, COMPANY, row)
+            if self.trial and not document["id"].startswith("TEST-"):
+                document["id"] = "TEST-" + document["id"]
             name = quote(document["id"] + "-合同单.docx", safe="")
             return self.reply(200, contract_sheet.render(document), contract_sheet.MIME,
                               {"Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
@@ -5320,7 +5360,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, encoded({"contracts": rows}).encode())
         if path == "/api/products/catalog" and self.command == "GET":
             need(self.role in {"sales", "admin"}, "当前岗位无权进入报价选型。", 403)
-            return self.reply(200, encoded(quote_calculation.product_catalog()).encode())
+            return self.reply(200, encoded(quote_calculation.product_catalog(local_only=bool(self.trial))).encode())
         if self.command in ("GET", "HEAD") and path.startswith(BASE + "/pdf-assets/"):
             match = re.fullmatch(
                 re.escape(BASE)
@@ -5372,7 +5412,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == WORKBENCH_PAGE and self.principal and not self.principal.temporary:
                 current = workspace_update.build(ROOT, STATIC, OFFICE_SALES_ASSETS, OFFICE_SALES_PAGE)
                 preference = workspace_update.preference(self.owner, self.role)
-                pinned = workspace_update.preferred(self.headers.get("Cookie"), preference)
+                pinned = current if self.trial else workspace_update.preferred(self.headers.get("Cookie"), preference)
                 older = workspace_update.previous(pinned, page=True) if pinned != current else None
                 # A bookmarked live quote must not keep loading an archived follow-up form.
                 # Leave the user's manual update preference intact for the rest of the workspace.
@@ -5401,6 +5441,10 @@ class Handler(BaseHTTPRequestHandler):
                            "canReviewOwnQuote": quote_flow.is_designated_admin(self.principal),
                            "messages": self.role in messages.ROLES,
                            "previewAccountSwitch": self.preview_account_switch}
+                if self.trial:
+                    account["flowTrial"] = self.trial
+                elif trial_workspace.eligible(self.server, self.principal, accounts.read_token(self.headers.get("Cookie"))):
+                    account["flowTrialAvailable"] = True
                 with closing(self.connect_workspace()) as profile_db:
                     photos = account_profile.thumbnails(profile_db, self.principal)
                     if photos:
@@ -5430,10 +5474,19 @@ class Handler(BaseHTTPRequestHandler):
                     account["staffDirectory"] = accounts.is_password_session(token)
                 identity = encoded(account).replace("<", "\\u003c")
                 tag = f'<script type="application/json" id="nodo-account">{identity}</script>'
-                if not self.principal.temporary:
+                if self.trial:
+                    # Only this tab is mounted in the private ledger. Block every unscoped API
+                    # request, including uploads from cached or incompatible clients.
+                    base = self.office_origin + self.trial["prefix"] + "/"
+                    extra["Content-Security-Policy"] = (
+                        f"connect-src {base} blob: data:; form-action 'none'; base-uri 'none'; "
+                        "frame-ancestors 'none'; object-src 'none'")
+                    tag += '<script>' + (ROOT / "workbench-trial.js").read_text("utf-8") + '</script>'
+                elif not self.principal.temporary:
                     tag += '<link rel="stylesheet" href="/arc-segmented-control/dist/release-center.css"><script defer src="/arc-segmented-control/dist/release-center.js"></script>'
                 if path == WORKBENCH_PAGE and not self.principal.temporary:
-                    tag += workspace_update.tags(version, "sales" if sales_page else "engineering", preference)
+                    if not self.trial:
+                        tag += workspace_update.tags(version, "sales" if sales_page else "engineering", preference)
                     body = body.replace(WORKSPACE_ACCOUNT, tag.encode("utf-8"), 1)
                     body = workspace_update.stamp_html(body, version)
                 else:
@@ -5759,6 +5812,9 @@ class Handler(BaseHTTPRequestHandler):
         ).fetchone()
 
     def dispatch(self):
+        host = self.server
+        self.trial = None
+        self.trial_status = 500
         try:
             self.run()
         except Problem as e:
@@ -5774,6 +5830,17 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.reply(503, encoded({"error": "工作区暂时无法读写，请重试。"}).encode())
 
+        finally:
+            if self.trial:
+                # All business transactions have closed. Never contend with our own write
+                # transaction or report failure for a mutation that has already committed.
+                try:
+                    trial_workspace.log(self, self.trial_status)
+                except sqlite3.Error:
+                    import logging
+                    logging.exception("Trial activity log unavailable")
+                self.server = host
+
     do_OPTIONS = do_GET = do_HEAD = do_POST = do_PUT = dispatch
 
 
@@ -5782,6 +5849,13 @@ def start_quote_changes(service):
         service.db_path, COMPANY, service.cad_exchange, getattr(service, "cad_drawing_root", None),
         connect, standard_parts)
     service.quote_changes()
+
+
+def start_workspace_jobs(service):
+    service.order_models = engineering_orders.coordinator(
+        service.db_path, service.cad_exchange, service.cad_drawing_root, connect)
+    service.order_models()
+    start_quote_changes(service)
 
 
 def main():
@@ -5887,10 +5961,7 @@ def main():
     service.cad_exchange = args.cad_exchange.resolve() if args.cad_exchange else None
     service.cad_drawing_root = args.cad_drawing_root.resolve() if args.cad_drawing_root else None
     service.price_covers = args.price_covers
-    service.order_models = engineering_orders.coordinator(
-        service.db_path, service.cad_exchange, service.cad_drawing_root, connect)
-    service.order_models()
-    start_quote_changes(service)
+    start_workspace_jobs(service)
     service.serve_forever()
 
 

@@ -50,8 +50,8 @@ def calculate(payload):
     return result
 
 
-def product_catalog():
-    url = os.environ.get("NODO_PRODUCT_CATALOG_URL", "").strip()
+def product_catalog(*, local_only=False):
+    url = "" if local_only else os.environ.get("NODO_PRODUCT_CATALOG_URL", "").strip()
     if not url:
         path = Path(__file__).resolve().parents[1] / "arc-segmented-control" / "src" / "quote-product-catalog.json"
         return json.loads(path.read_text(encoding="utf-8"))

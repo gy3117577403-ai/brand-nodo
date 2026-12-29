@@ -641,7 +641,7 @@ def serve(handler, company, route):
         need(handler.headers.get("X-NODO-Actor")==actor.id, "账号已切换，请刷新。",409)
         with closing(handler.connect_workspace()) as db:
             db.execute("BEGIN")
-            need(accounts.session_account(db,token)==actor,"登录已失效。",401)
+            need(handler.session_actor(db,token)==actor,"登录已失效。",401)
             box = Inbox(db,company,actor)
             thumb = params.get("thumb")==["1"]
             name, body, mime = box.download(params.get("file",[""])[0],thumb)
@@ -667,7 +667,7 @@ def serve(handler, company, route):
         bookmark = hub.listen(actor.id,string(data.get("since"),64))
     with closing(handler.connect_workspace()) as db, db:
         db.execute("BEGIN IMMEDIATE" if op in mutations else "BEGIN")
-        need(accounts.session_account(db,token)==actor,"登录已失效，请重新登录。",401)
+        need(handler.session_actor(db,token)==actor,"登录已失效，请重新登录。",401)
         box = Inbox(db,company,actor)
         if op=="sync":
             result = dict(**box.overview(), since=bookmark)

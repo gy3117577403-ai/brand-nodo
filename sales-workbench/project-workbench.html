@@ -8,6 +8,7 @@
   <script type="application/json" id="nodo-account">null</script>
   <script>
     const workspaceAccount = JSON.parse(document.getElementById("nodo-account").textContent);
+    const workspaceBase = workspaceAccount?.flowTrial?.prefix || "";
     if (!crypto.randomUUID) {
       crypto.randomUUID = () => {
         const random = crypto.getRandomValues(new Uint8Array(16));
@@ -2730,7 +2731,7 @@
           const links = [];
           const link = (href, label) => links.push(`<a class="sales-line-link" target="_blank" rel="noopener" href="${textValue(href)}">${textValue(label)}</a>`);
           if (record) link(workspaceDestination({view: "order-contracts", contract: record.id}, location.pathname), "查看合同");
-          if (work?.signatureCurrent) link("/api/contracts/signature-file?id=" + encodeURIComponent(record.id), "双方签章件");
+          if (work?.signatureCurrent) link(workspaceBase + "/api/contracts/signature-file?id=" + encodeURIComponent(record.id), "双方签章件");
           const approved = work?.creditCurrent && work.credit?.state === "approved";
           const amounts = approved ? (work.creditUsable ? "授信已批准 " : "授信已到期 ") +
             businessMoney(work.credit.approvedCents / 100) + " · 有效至 " + work.credit.validUntil
@@ -2740,7 +2741,7 @@
             const original = version?.lines.find(row => row.lineId === line.sourceQuoteLineId);
             if (!original?.fileId || drawings.has(original.fileId)) continue;
             drawings.add(original.fileId);
-            link("/api/selection/files/" + encodeURIComponent(original.fileId), original.drawing || line.name + " 图纸");
+            link(workspaceBase + "/api/selection/files/" + encodeURIComponent(original.fileId), original.drawing || line.name + " 图纸");
           }
           if (versionId && !drawings.size && order.sourceQuote.quoteId) {
             link(workspaceDestination({role: "sales", quote: order.sourceQuote.code, rid: order.sourceQuote.quoteId,
@@ -3907,7 +3908,7 @@
     }
 
     function contractExportHref(id) {
-      return "/api/contracts/export?id=" + encodeURIComponent(id);
+      return workspaceBase + "/api/contracts/export?id=" + encodeURIComponent(id);
     }
 
     function contractAmountInWords(cents) {
@@ -4009,8 +4010,8 @@
       const isCustomer = record.template === "customer" || isSigned;
       const attachment = isSigned ? signed : record.customerTemplate;
       const isPdf = isCustomer && /\.pdf$/i.test(attachment?.name || "");
-      const fileHref = isSigned ? "/api/contracts/signature-file?id=" + encodeURIComponent(record.id)
-        : isCustomer ? "/api/contracts/customer-template?id=" + encodeURIComponent(record.id)
+      const fileHref = isSigned ? workspaceBase + "/api/contracts/signature-file?id=" + encodeURIComponent(record.id)
+        : isCustomer ? workspaceBase + "/api/contracts/customer-template?id=" + encodeURIComponent(record.id)
         : contractExportHref(record.id);
       const toolbar = byId("contract-record-bar");
       const templates = toolbar.querySelector(".contract-template-switch");
@@ -4144,7 +4145,7 @@
       const work = record.preorderView;
       const signature = work.signature;
       const file = signature && !record.preorderFinanceOnly
-        ? `<a class="sales-line-link" href="/api/contracts/signature-file?id=${encodeURIComponent(record.id)}">${textValue(signature.name)}</a>`
+        ? `<a class="sales-line-link" href="${workspaceBase}/api/contracts/signature-file?id=${encodeURIComponent(record.id)}">${textValue(signature.name)}</a>`
         : signature ? textValue(signature.name) : "暂无签章件";
       return `<dl class="contract-check-facts">
         <div class="contract-signature-file"><dt>签章件</dt><dd>${file}</dd></div>
@@ -4201,7 +4202,7 @@
       ${canReviewCredit ? creditSection : ""}
       ${work.canConfirmPayments || receipts.length ? `<section class="contract-check-section">
         <h4>预付款</h4>
-        <p class="contract-check-meta">由合同负责人填写约定预付款，按实际到账金额登记收款。保存后直接计入已确认到账。</p>
+        <p class="contract-check-meta">${workspaceBase ? "只登记模拟到账或演练授信，不计入正式收款。" : "由合同负责人填写约定预付款，按实际到账金额登记收款。保存后直接计入已确认到账。"}</p>
         ${receipts.length ? `<ul class="contract-check-records">${receipts.map(item => `<li>
           <div class="contract-check-record-heading">
             <strong>${money(item.confirmedCents ?? item.amountCents)}</strong>
@@ -4326,10 +4327,10 @@
       const moneyField = (title, cents, min = "0.01") =>
         field("amount", title + "（元）", "number", cents == null ? "" : (cents / 100).toFixed(2), 'step="0.01" min="' + min + '"');
       const date = (name, title, value = "", attributes) => field(name, title, "date", value, attributes);
-      const receiptFields = moneyField("实际到账金额", payment?.amountCents)
-        + date("receivedOn", "实际到账日期", payment?.receivedOn || businessToday(), 'max="' + businessToday() + '"')
-        + field("reference", "银行流水号", "text", "", 'maxlength="120"') + note("收款说明")
-        + `<p class="ow-wide">本次最多可登记 ${businessMoney((work.contractCents - work.receivedCents) / 100)}。请确认款项已到账，保存后立即计入收款。</p>`;
+      const receiptFields = moneyField(workspaceBase ? "模拟到账金额" : "实际到账金额", payment?.amountCents)
+        + date("receivedOn", workspaceBase ? "模拟到账日期" : "实际到账日期", payment?.receivedOn || businessToday(), 'max="' + businessToday() + '"')
+        + field("reference", workspaceBase ? "模拟流水号" : "银行流水号", "text", "", 'maxlength="120"') + note("收款说明")
+        + `<p class="ow-wide">本次最多可登记 ${businessMoney((work.contractCents - work.receivedCents) / 100)}。${workspaceBase ? "请填写虚构流水号，保存后只计入测试账套。" : "请确认款项已到账，保存后立即计入收款。"}</p>`;
       const line = () => `<div class="contract-release-line" data-contract-line>
         ${field("product", "产品名称", "text", "", 'maxlength="200"')}
         <label class="ow-field">规格型号<input name="specification" maxlength="300"></label>
@@ -4343,9 +4344,9 @@
           <button type="button" class="ow-btn ow-wide" data-add-contract-line>添加一项</button>`,
         setPrepayment: moneyField("合同约定预付款", work.requiredCents, "0")
           + '<p class="ow-wide">由合同负责人按合同填写，不得超过合同总额。无预付款时填 0。调整约定金额后需更新签章件，已审核的合同需重新提交审核。</p>',
-        attachSignature: date("signedOn", "双方实际签订日期", work.signature?.signedOn || businessToday(), 'max="' + businessToday() + '"')
-          + '<label class="ow-field ow-wide">双方签章 PDF（不超过 10 MB）<input name="file" type="file" accept=".pdf,application/pdf" required></label>',
-        checkSignature: '<p class="ow-wide">请先核对双方签章件与审核通过的合同版本，再确认。</p>',
+        attachSignature: date("signedOn", workspaceBase ? "模拟签订日期" : "双方实际签订日期", work.signature?.signedOn || businessToday(), 'max="' + businessToday() + '"')
+          + '<label class="ow-field ow-wide">' + (workspaceBase ? "模拟签章 PDF（从操作指引下载）" : "双方签章 PDF（不超过 10 MB）") + '<input name="file" type="file" accept=".pdf,application/pdf" required></label>',
+        checkSignature: workspaceBase ? '<p class="ow-wide">请核对模拟签章件，仅用于测试流程。</p>' : '<p class="ow-wide">请先核对双方签章件与审核通过的合同版本，再确认。</p>',
         recordPayment: receiptFields,
         confirmPayment: receiptFields,
         returnPayment: note("取消原因", true),
@@ -4888,7 +4889,7 @@
           <div class="business-card-body"><p>${requested ? "找不到该订单的票据。" : "该订单暂无已登记的票据。"}</p></div></section>`;
         return;
       }
-      const original = entry.file && "/api/workspace/order-work?file=" + encodeURIComponent(entry.file);
+      const original = entry.file && workspaceBase + "/api/workspace/order-work?file=" + encodeURIComponent(entry.file);
       body.innerHTML = `<section class="business-card invoice-voucher">
         <header><h2>票据详情</h2></header>
         <div class="business-card-body">
@@ -5010,7 +5011,7 @@
               <header><h2>附件证据</h2></header>
               <div class="business-card-body">
                 ${files.size ? `<ul class="complaint-linked-rectifications">${[...files].map(([id, name]) =>
-                  `<li><a download href="/api/workspace/order-work?file=${encodeURIComponent(id)}">${textValue(name)}</a></li>`).join("")}</ul>` : ""}
+                  `<li><a download href="${workspaceBase}/api/workspace/order-work?file=${encodeURIComponent(id)}">${textValue(name)}</a></li>`).join("")}</ul>` : ""}
                 ${record.attachments?.map(file => `<p class="business-note">${textValue(file.name)} · ${textValue(file.text)}</p>`).join("") || ""}
                 ${upload ? `<div class="complaint-evidence-drop" data-complaint-evidence-drop>${upload}</div>` : ""}
                 ${!upload && !files.size && !record.attachments?.length ? '<p class="business-note">暂无附件。</p>' : ""}
@@ -5670,7 +5671,7 @@
         if (!record || record.preorderFinanceOnly) throw new Error("无法读取合同");
         host.replaceChildren();
         if (record.template === "customer" && record.customerTemplate) {
-          appendOrderPdf(host, record.customerTemplate, "/api/contracts/customer-template?id=" + encodeURIComponent(record.id));
+          appendOrderPdf(host, record.customerTemplate, workspaceBase + "/api/contracts/customer-template?id=" + encodeURIComponent(record.id));
         } else {
           host.innerHTML = contractPaper(record, "order-contract-paper-title");
         }
@@ -5681,7 +5682,7 @@
           host.append(signed);
           signed.ontoggle = () => {
             if (!signed.open || signed.children.length > 1) return;
-            appendOrderPdf(signed, record.preorderView.signature, "/api/contracts/signature-file?id=" + encodeURIComponent(record.id));
+            appendOrderPdf(signed, record.preorderView.signature, workspaceBase + "/api/contracts/signature-file?id=" + encodeURIComponent(record.id));
           };
         }
       } catch {
@@ -8046,7 +8047,7 @@
       const next = new URL(link.href);
       if (next.origin !== location.origin) return;
       if (next.pathname !== location.pathname) {
-        const workspaceAliases = ["/", "/project-workbench.html"];
+        const workspaceAliases = [workspaceBase + "/", workspaceBase + "/project-workbench.html"];
         if (!workspaceAliases.includes(next.pathname) || !workspaceAliases.includes(location.pathname)) return;
         if (!next.searchParams.size) return;
         next.pathname = location.pathname;

@@ -21,6 +21,13 @@ def workspace_key(database):
 
 
 def store_path(database):
+    # Trial staff and their management snapshot must stay in the disposable ledger.
+    path = Path(database)
+    if path.name == "trial.sqlite3" and path.parent.name == "flow-trial":
+        resolved = path.resolve()
+        need(resolved.name == path.name and resolved.parent.name == path.parent.name,
+             "测试人员库路径无效。", 403)
+        return resolved.with_name("trial-personnel.sqlite3")
     # A local, private file per workspace, separate from both the repository and the business DB.
     root = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
     folder = Path(os.environ.get("NODO_PERSONNEL_DIR", root / "brand-nodo" / "personnel"))

@@ -159,8 +159,9 @@ def sync(desk, payload):
     need(db.in_transaction, "请在保存草稿时关联客户。", 409)
     qid, key = uid(payload.get("requestId")), uid(payload.get("customerId"))
     quote = draft_only(db, company, qid, me)
-    code = quote["code"] if quote else string(payload.get("code"), 18)
-    need(re.fullmatch(r"S[0-9]{1,15}", code), "请核对报价单号。")
+    code = quote["code"] if quote else string(payload.get("code"), 21)
+    prefix = getattr(db, "number_prefix", "")
+    need(re.fullmatch(re.escape(prefix) + r"S[0-9]{1,15}", code), "请核对报价单号。")
     link = db.execute("SELECT * FROM quote_customer_links WHERE company=? AND request_id=?",
                       (company, qid)).fetchone()
     need(not link or link["actor"] == me, "只能修改本人的报价草稿。", 403)

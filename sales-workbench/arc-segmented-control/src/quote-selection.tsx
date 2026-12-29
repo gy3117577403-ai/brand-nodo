@@ -43,6 +43,7 @@ import { QuoteMaterials, type StandaloneAccessory } from "./quote-materials";
 import { AccessoryPrices, type PriceChanges, type PriceGroup } from "./quote-accessory-prices";
 import { OfficeEngineeringHandoff } from "./office-engineering-handoff";
 import { QuoteTechnicalCostingDialog } from "./quote-technical-costing-dialog";
+import { trialPrefix } from "./trial-route";
 import { usePriceRevision, PriceRevisionCheck } from "./quote-reprice";
 import { type CostInspection, type QuoteCostLine, QuoteDetailTabs } from "./quote-detail-tabs";
 import { QuoteProductList, type ProductProgress } from "./quote-product-list";
@@ -680,7 +681,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   }, [draftKey, edits, legacyDraftKey, recoverLegacy, Boolean(approved)]);
 
   useEffect(() => {
-    if (!login?.previewAccountSwitch || readOnly || Boolean(approved)) return;
+    if ((!trialPrefix && !login?.previewAccountSwitch) || readOnly || Boolean(approved)) return;
     return registerAccountSwitchDraft({
       pending: () => busy || Object.keys(edits).length > 0,
       save: async () => {
@@ -749,6 +750,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     !approved && !doc?.review && !doc?.hasOfficialVersion && !readOnly ? doc ?? undefined : undefined,
     edits, migrated, checkingData);
   const [technicalCostingOpen, setTechnicalCostingOpen] = useState(Boolean(openTechnicalCostingInitially));
+  const canRequestCosting = !readOnly && !approved && !awaitingReview && !busy && !Object.keys(edits).length;
   const [requestedChange, setRequestedChange] = useState(initialEngineeringChange);
   useEffect(() => { if (key !== initialLine) setRequestedChange(undefined); }, [initialLine, key]);
   useEffect(() => {
@@ -766,7 +768,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     }
     onSelectionControls?.({
       notify: showQuoteToast,
-      technicalCosting: !readOnly && !approved && !awaitingReview && !busy && !Object.keys(edits).length
+      technicalCosting: canRequestCosting
         ? () => setTechnicalCostingOpen(true) : undefined,
       technicalCostingReason: Object.keys(edits).length ? "请先保存当前明细。" : undefined,
       checkingData,
@@ -2579,6 +2581,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       : !approved ? "本轮报价已提交，审核期间只读。审核人可在工作台的「审批」中办理。"
       : approved.customerOutcome === "lost" ? approved.customerOutcomeNote
       : approved.customerHold ? approved.customerHold.note
+      : trialPrefix ? (quoteConfirmedForOrder(approved) ? "已登记模拟客户确认，可生成测试合同。"
+        : approved.dispatch ? "已模拟登记发出。请在「报价跟进」中登记模拟客户反馈。"
+        : "仅供测试，无需外发。请在「报价跟进」中模拟登记发出信息。")
       : quoteConfirmedForOrder(approved) ? "客户已确认本版报价，可据此生成合同。"
       : approved.dispatch ? "报价已发出，客户反馈和下次联系时间记录在报价跟进中。"
       : "核对正式报价单，发给客户后在报价跟进中登记发出信息。";
@@ -2941,6 +2946,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       accessories={tableAccessories} />}
     {checkingData && !pricingReadOnly && !review && (doc?.directFlow ? onDirectCreated : onPreview) && (
       <div className="quote-generate-actions arc-workbench-theme">
+        {trialPrefix && !doc?.directFlow && !approved && !awaitingReview &&
+          <Button id="sales-output-technical-costing" type="button" variant="secondary" size="sm"
+            disabled={!canRequestCosting || calculating} aria-haspopup="dialog"
+            onClick={() => setTechnicalCostingOpen(true)}>技术协同</Button>}
         {doc?.directFlow?.kind === "contract" && <>
           <Button type="button" variant="secondary" size="sm" disabled={busy || calculating}
             onClick={() => {

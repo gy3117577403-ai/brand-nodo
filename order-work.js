@@ -1,9 +1,10 @@
 /* Shared order controls for the sales record and the engineering task list. */
 (() => {
   "use strict";
-  const endpoint = "/api/workspace/order-work";
   const byId = id => document.getElementById(id);
   const account = JSON.parse(byId("nodo-account")?.textContent || "null");
+  const workspaceBase = account?.flowTrial?.prefix || "";
+  const endpoint = workspaceBase + "/api/workspace/order-work";
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c =>
     ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c]);
   const discuss = (kind,ref,task="",label="发起讨论") => account?.messages ?
@@ -196,7 +197,7 @@
     const handling = [["根因分析",item.rootCause],["责任部门",item.responsibleDepartment],["纠正 / 预防措施",item.measures]]
       .filter(([,value])=>value).map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join("");
     const evidence = (item.materials || []).map(file =>
-      `<li><a download href="/api/workspace/order-work?file=${encodeURIComponent(file.id)}">${esc(file.name)}</a></li>`).join("");
+      `<li><a download href="${endpoint}?file=${encodeURIComponent(file.id)}">${esc(file.name)}</a></li>`).join("");
     const form = openForm({id:item.orderId || item.id, name:item.id, customerOnly:item.customerOnly, work:{actor:account.id, version:item.version}}, "verifyComplaint",
       `<div class="fo-hint ow-wide"><strong>${esc(item.issue)}</strong>
         <p>${esc(item.description || item.issue)}</p>
@@ -745,7 +746,7 @@
     if (!project) return "";
     const links=(project.results || []).map(file=>{
       if (!file.url || !file.url.startsWith("/") || new URL(file.url,location.href).origin!==location.origin) return "";
-      return `<a class="ow-link" download href="${esc(file.url)}">${esc(file.name)}</a>`;
+      return `<a class="ow-link" download href="${esc(workspaceBase + file.url)}">${esc(file.name)}</a>`;
     }).join("");
     const flags=project.state==="ready" ? [
       [project.assembly,"装配"],[!!project.holes,project.holes==="none"?"无需开孔":"开孔"],
@@ -1460,7 +1461,10 @@
     if (rows.length) {
       const first=rows[0], unique=items=>Array.from(new Map(items.map(i=>[i.id,i])).values());
       const lines=rows.flatMap(row=>row.lines).sort((a,b)=>a.index-b.index);
-      const files=unique([...rows.flatMap(row=>row.work.files),...(order.work.technicalFiles || [])]);
+      const attachments=order.work.technicalFiles || [], originals=rows.flatMap(row=>row.work.files);
+      // Trial review needs the handoff's verified preview flag and revision. The
+      // production summary of the same file contains only its ID and name.
+      const files=unique(workspaceBase ? [...attachments,...originals] : [...originals,...attachments]);
       const task={...first.task,stateLabel:"待审核图纸",files:files.map(f=>f.id),lines:lines.map(l=>l.index),
         projects:rows.flatMap(row=>row.task.projects || []),questions:rows.flatMap(row=>row.task.questions || [])};
       const work={...order.work,files,events:rows.flatMap(row=>row.work.events)};
@@ -1725,7 +1729,7 @@
   }
 
   async function loadDrawing(v,controller) {
-    const assets = "/api/selection/pdf-assets/";
+    const assets = workspaceBase + "/api/selection/pdf-assets/";
     const response = await fetch(endpoint+"?file="+encodeURIComponent(v.file.id)+"&preview=1",
       {signal:controller.signal,cache:"no-store"});
     if (!response.ok) throw Error("读取失败");

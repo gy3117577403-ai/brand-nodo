@@ -28,7 +28,7 @@ window.NodoFulfillment = function (kit) {
     <div><strong>${title}</strong>${sub?`<small>${sub}</small>`:""}</div><div class="fo-buttons">${side}</div></div>`;
   const attr = (label,value) => `<div><small>${label}</small><b>${value}</b></div>`;
   const badge = (s,tone="") => `<span class="fo-badge" data-tone="${tone}">${e(s)}</span>`;
-  const file = id => id ? `<a download class="ow-link" href="/api/workspace/order-work?file=${encodeURIComponent(id)}">下载凭证</a>` : "";
+  const file = id => id ? `<a download class="ow-link" href="${account?.flowTrial?.prefix || ""}/api/workspace/order-work?file=${encodeURIComponent(id)}">下载凭证</a>` : "";
   const orderLink = (o,target,text,cls="ow-link",href) => `<a class="${cls}" data-fo-route href="${e(href ??
     "?project="+encodeURIComponent(o.id)+"&orderTask="+encodeURIComponent(target))}">${text}</a>`;
   const refItem = (arr,ref) => arr?.find(x=>x.id===ref);

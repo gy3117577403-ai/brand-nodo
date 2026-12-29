@@ -1,4 +1,4 @@
-import { contractCode } from "../contract-code";
+import { contractCode, contractExportCode } from "../contract-code";
 import { normalizeProgressTime, progressColumns, progressTimeText } from "./progress";
 import { tableMode } from "../workbench-table-values";
 import { badge } from "../portrait";
@@ -148,7 +148,7 @@ export function exportRows(ctx: TableContext, orders: Order[], fields: string, l
       amount: order.amount ?? "",
       owner: ctx.person(order.owner, order.ownerName),
       confirmedOn: fieldValue(order, ["", "confirmedOn", "date"]),
-      contractNumber: order.contractNumber ?? "",
+      contractNumber: contractExportCode(order.contractNumber),
       type: order.type ?? ""
     };
     const lines = (fields === "all" || fields === "lines") && order.lines?.length ? order.lines : [undefined];

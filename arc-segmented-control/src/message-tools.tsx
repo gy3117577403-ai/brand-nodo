@@ -2,6 +2,7 @@ import {useEffect, useRef, useState, type RefObject} from "react";
 import {ArrowUpRight, BookOpen, ChevronRight, FileText, Keyboard, Package, Paperclip,
   Scan, Scissors, ShoppingBag, X} from "lucide-react";
 import {MessageCapture} from "./message-capture";
+import {workspaceUrl} from "./trial-route";
 import {Icon} from "./message-panels";
 import {matchesLine, shortSize, type Card, type Post, type Product, type Share} from "./message-service";
 
@@ -89,7 +90,7 @@ export function BusinessPost({post,card,openDrawing}:{post:Post;card:Card;openDr
   if(share==="drawing"&&line?.fileId&&openDrawing&&window.NodoOrderDiscussion)
     return <button className="mc-shared" type="button" onClick={openDrawing}>{body}</button>;
   // Technical handoffs can open the exact cabinet. Sales has its own order page.
-  const target=new URL(card.href,location.href);
+  const target=new URL(workspaceUrl(card.href),location.href);
   if(line&&share==="product"&&target.searchParams.has("workTask")){
     target.searchParams.set("workTask",line.task);
     target.searchParams.set("workLine",String(line.line));

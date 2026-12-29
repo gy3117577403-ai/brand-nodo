@@ -1,4 +1,5 @@
 import type { Original } from "./selection-api";
+import { trialPrefix } from "./trial-route";
 
 export type CostingRequestSummary = {
   id: string; code: string; customer: string; assignee: string;
@@ -15,7 +16,7 @@ export type CostingRequest = CostingRequestSummary & { products: CostingProduct[
   revision: number; assigneeId?: string | null; designers: Designer[] };
 type SalesCosting = { request: CostingRequest | null; products: CostingProduct[]; designers: Designer[] };
 
-const base = "/api/quote-technical-costing";
+const base = trialPrefix + "/api/quote-technical-costing";
 export const costingStatus = { pending: "待技术分配", working: "技术核算中", done: "技术核算完成", superseded: "已换版" };
 export const costingDrawingUrl = (task: string, file: string) => base + "/" + encodeURIComponent(task) + "/files/" + encodeURIComponent(file);
 

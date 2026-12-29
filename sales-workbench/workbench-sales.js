@@ -3370,7 +3370,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       const files = review.lines.flatMap(item => item.files.map(file => {
         const link = document.createElement("a");
         link.className = "ow-link";
-        link.href = "/api/workspace/reviews/" + encodeURIComponent(id) + "/drawings/" + encodeURIComponent(file.id);
+        link.href = (document.documentElement.dataset.trialPrefix || "") + "/api/workspace/reviews/" + encodeURIComponent(id) + "/drawings/" + encodeURIComponent(file.id);
         link.textContent = item.name + " · " + file.name;
         return link;
       }));

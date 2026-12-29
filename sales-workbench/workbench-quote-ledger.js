@@ -207,7 +207,7 @@ function mountQuoteDetails(options) {
     const lineColumns = lines.map(line => {
       const drawings = drawerReview ? (line.files ?? []).map(file => {
         const link = ledgerElement("a", file.name);
-        link.href = "/api/workspace/reviews/" + encodeURIComponent(record.id) + "/drawings/" + encodeURIComponent(file.id);
+        link.href = (document.documentElement.dataset.trialPrefix || "") + "/api/workspace/reviews/" + encodeURIComponent(record.id) + "/drawings/" + encodeURIComponent(file.id);
         link.download = file.name;
         return link;
       }) : [];

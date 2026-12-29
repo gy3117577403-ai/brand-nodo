@@ -524,7 +524,7 @@ def save_order_contract(db, company, owner, order_id, order_ids, contract_id=Non
                    (encoded(document), company, contract_id))
         db.execute("DELETE FROM contract_order_links WHERE company=? AND contract_id=?", (company, contract_id))
     else:
-        contract_id = "HT-" + str(uuid.uuid4()).upper()
+        contract_id = getattr(db, "number_prefix", "") + "HT-" + str(uuid.uuid4()).upper()
         document.update(customer=order_values(primary_row).get("customer", ""),
                         project=string(project, 300) or primary["project"], status="待提交审核", template="company", origin="orders",
                         ownerName=json.loads(primary_row["header"]).get("owner") or owner,
@@ -788,8 +788,10 @@ def change_preorder(db, company, actor, data):
             from quote_flow import convert_to_sales_order, current_time, get_version
             quote = get_version(db, company, owner, version)
             quantities = {line["lineId"]: line["quantity"] for line in quote["lines"]}
-            created = convert_to_sales_order(db, company, owner, version,
-                                             {"due": due, "quantities": quantities, "confirmedOn": current_time()},
+            order = {"due": due, "quantities": quantities, "confirmedOn": current_time()}
+            if getattr(db, "trial_order_id", None):
+                order["id"] = db.trial_order_id(db, company, version)
+            created = convert_to_sales_order(db, company, owner, version, order,
                                              contract_id=contract_id, signed_and_paid=view["signedAndPaid"])
             order_id = created["id"]
         else:
@@ -869,7 +871,7 @@ def create_contract_order(db, company, contract_id, document, owner, team, *, si
                        (company, contract_id)).fetchone()
     if order:
         return order["id"]
-    number = next_sales_order_id(db, company)
+    number = getattr(db, "trial_order_id", next_sales_order_id)(db, company)
     snapshot = {
         "origin": "direct-contract", "customer": document["customer"], "contractNumber": contract_id,
         **({"selectionId": document["selectionId"], "type": document["orderType"]} if document.get("selectionId") else {}),
@@ -1066,7 +1068,7 @@ def contract_number_taken(db, company, number):
 
 def new_direct_number(db, company, now):
     while True:
-        number = f"HT-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"
+        number = f"{getattr(db, 'number_prefix', '')}HT-{now:%Y%m%d}-{uuid.uuid4().hex[:8].upper()}"
         reserved = db.execute("SELECT 1 FROM direct_contract_numbers WHERE company=? AND number=?",
                               (company, number)).fetchone()
         if not reserved and not contract_number_taken(db, company, number):

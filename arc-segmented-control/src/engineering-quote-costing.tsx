@@ -3,6 +3,8 @@ import { Button } from "./arc/button/button";
 import { DrawingViewer } from "./selection-drawing";
 import { costingDrawingUrl, costingEntryLabel, costingFieldUnit, costingStatus, getCostingTask, updateCostingTask,
   type CostingRequest, type CostingResults } from "./quote-technical-costing-api";
+import { registerAccountSwitchDraft } from "./preview-account-drafts";
+import { trialPrefix } from "./trial-route";
 import "./engineering-quote-costing.css";
 
 export function EngineeringQuoteCosting({ taskId, back }: { taskId: string; back: string }) {
@@ -27,8 +29,8 @@ export function EngineeringQuoteCosting({ taskId, back }: { taskId: string; back
     return () => { alive = false; };
   }, [taskId, attempt]);
 
-  async function update(action: "assign" | "save" | "complete") {
-    if (!task || busy) return;
+  const update = useCallback(async (action: "assign" | "save" | "complete") => {
+    if (!task || busy) return false;
     setBusy(true);
     setError("");
     setNotice("");
@@ -37,12 +39,22 @@ export function EngineeringQuoteCosting({ taskId, back }: { taskId: string; back
       setTask(result);
       setResults(result.results);
       setNotice(action === "assign" ? "已分配给" + result.assignee : action === "save" ? "核算信息已保存" : "已反馈给销售，销售可在原报价的「技术协同」中查看。");
+      return true;
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "保存失败，请重试。");
+      return false;
     } finally {
       setBusy(false);
     }
-  }
+  }, [task, busy, person, results]);
+
+  useEffect(() => {
+    if (!trialPrefix || !task?.canEdit || (!busy && task.results === results)) return;
+    return registerAccountSwitchDraft({
+      pending: () => true,
+      save: () => update("save"),
+    });
+  }, [task, busy, results, update]);
 
   const product = task?.products.find(item => item.id === selected) ?? task?.products[0];
   const fields = task?.fields ?? [];
