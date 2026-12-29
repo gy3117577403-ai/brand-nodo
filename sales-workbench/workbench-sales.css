@@ -413,43 +413,56 @@
    contract and inquiry paths keep the original step controls. */
 #sales-output-bar { container-name: quote-flow; }
 .quote-journey {
-  --hit: 38px;
+  --hit: 34px;
+  --band: clamp(640px, 50cqw, 696px);
   --milk: color-mix(in srgb, #fff9ee 22%, #fcfcfd);
   --haze: color-mix(in srgb, #f4ebdd 22%, #f3f4f7);
-  --veil: color-mix(in srgb, #d8cdc0 22%, #dcdfe7);
   position: relative;
   z-index: 2;
   isolation: isolate;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 100%;
   align-items: center;
   width: 100%;
   min-width: 0;
   height: var(--hit);
-  padding-inline: 4px 2px;
   border-radius: calc(var(--hit) / 2);
-  background:
-    linear-gradient(107deg, #ffffff95, transparent 26%, #ffffff73 49%, transparent 71%, #ffffff82),
-    linear-gradient(180deg, #fff, var(--milk) 30%, var(--haze) 86%, var(--milk));
-  box-shadow: inset 0 0 0 .8px var(--veil), inset 0 1.75px 1px #fff,
-    inset 0 -1.8px 1px #ffffffd9, 0 1.5px 3px -1.5px #22243310;
   color: #54565e;
-  font: 550 13px/1.35 var(--quote-serif);
+  font: 550 12.5px/1.35 var(--quote-serif);
   letter-spacing: .035em;
   white-space: nowrap;
 }
+/* Keep glass and buttons in the same grid cell, below the moving lens
+   and above it respectively. Spare width separates the rail and byline. */
+.quote-journey::before, .quote-journey > ol {
+  grid-area: 1 / 1;
+  width: min(100%, var(--band));
+  min-width: 0;
+  height: 100%;
+  box-sizing: border-box;
+}
+.quote-journey::before {
+  content: "";
+  z-index: -3;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(110deg, #fff9, transparent 30%, #fff6 50%, transparent 80%, #fff6),
+    linear-gradient(180deg, #fff, var(--milk) 35%, var(--haze) 90%, var(--milk));
+  box-shadow: inset 0 0 0 .75px #dcdde3, inset 0 1.5px 1px #fff,
+    inset 0 -1.6px 1px #ffffffd9, 0 1.5px 3px -1.8px #2224330d;
+}
 .quote-journey > ol {
-  --cell: 100px;
-  --join: clamp(5px, var(--cell) - 84px, 38px);
-  --pad: clamp(0px, (var(--cell) - 68px) / 2, 9px);
+  --cell: 98px;
+  --join: clamp(5px, var(--cell) - 84px, 14px);
+  --pad: 7px;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   position: relative;
-  flex: 1;
-  min-width: 0;
-  height: 100%;
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 5px;
 }
 .quote-journey > ol::before, .quote-journey > ol::after,
 .quote-journey li + li::before, .quote-journey button::after,
@@ -484,7 +497,7 @@
   top: 50%;
   background: linear-gradient(90deg, transparent, #a5a4ac 32%, #a5a4ac 68%, transparent);
   transform: translate(-50%, -.15px) scaleY(.76);
-  opacity: .55;
+  opacity: .5;
 }
 .quote-journey li[data-phase="done"] + li::before {
   background: linear-gradient(90deg, transparent, #9185a6 33%, #9185a6 67%, transparent);
@@ -539,7 +552,7 @@
 .quote-bead { display: inline-grid; place-items: center; width: 9px; height: 12px; margin-right: 6px; color: #71658d; }
 .quote-journey [data-phase="waiting"] .quote-bead { display: none; }
 .quote-journey [data-phase="returned"] .quote-bead { color: #bb5253; }
-.quote-bead::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.quote-bead::before { content: ""; width: 4.5px; height: 4.5px; border-radius: 50%; background: currentColor; }
 .quote-journey [data-phase="done"] .quote-bead::before {
   width: 9px;
   height: 5px;
@@ -555,7 +568,7 @@
   --lens-y: 30%;
   position: absolute;
   z-index: -1;
-  inset: 3.5px auto 3.5px 0;
+  inset: 3px auto 3px 0;
   overflow: hidden;
   border-radius: 100px;
   pointer-events: none;
@@ -597,34 +610,24 @@
 .quote-byline, .quote-byline #quote-owner:not([hidden]) {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
 }
 .quote-byline {
-  position: relative;
-  margin-left: 6px;
-  padding: 0 15px 0 18px;
+  grid-area: 1 / 2;
+  margin-left: 12px;
+  padding-right: 3px;
   font: 500 12px/1.4 var(--quote-serif);
-  color: #706e74;
+  color: #6e7079;
   letter-spacing: .018em;
-}
-.quote-byline::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 9%;
-  height: 82%;
-  width: 1px;
-  background: linear-gradient(180deg, transparent, #d8d7da 24%, #d8d7da 76%, transparent);
-  box-shadow: .75px 0 #fff;
 }
 .quote-byline strong, .quote-byline #quote-current-product {
   overflow: hidden;
   text-overflow: ellipsis;
-  color: #393941;
+  color: #3b3f48;
   max-width: 7em;
-  font-size: 13px;
-  font-weight: 650;
+  font-size: 12.5px;
+  font-weight: 620;
 }
 .quote-byline #quote-current-product { max-width: min(18vw, 30ch); font-weight: 550; }
 .quote-byline:not(:has(> span:not([hidden]))) { display: none; }
@@ -654,16 +657,18 @@
   .quote-byline:has(#quote-owner[hidden]) { display: none; }
 }
 @container quote-flow (max-width: 820px) {
-  .quote-byline { gap: 6px; padding: 0 10px 0 13px; margin-left: 4px; }
+  .quote-byline { margin-left: 8px; }
   .quote-journey { letter-spacing: .012em; }
+}
+@container quote-flow (max-width: 780px) {
+  .quote-journey > ol { padding-inline: 3px; }
 }
 @container quote-flow (max-width: 760px) {
   .quote-byline #quote-owner > span { display: none; }
 }
 @container quote-flow (max-width: 706px) {
-  .quote-journey > ol { --join: clamp(4px, var(--cell) - 74px, 15px); }
+  .quote-journey > ol { --join: clamp(4px, var(--cell) - 74px, 14px); }
   .quote-bead { margin-right: 4px; }
-  .quote-journey { font-size: 12.5px; }
   .quote-byline strong { font-size: 12px; font-weight: 550; }
 }
 @container quote-flow (max-width: 623px) {
@@ -673,15 +678,18 @@
   .quote-journey { font-size: 12px; }
 }
 @container quote-flow (max-width: 550px) {
-  .quote-journey { padding-inline: 3px; letter-spacing: 0; border-radius: 14px; }
+  .quote-journey { letter-spacing: 0; border-radius: 14px; }
   .quote-journey li + li::before { width: 4px; }
   .quote-bead { position: absolute; left: 50%; margin: 0; top: calc(100% + 2px); transform: translateX(-50%); height: 3px; }
   .quote-bead::before { width: 4px; height: 4px; }
   .quote-journey [data-phase="done"] .quote-bead::before { width: 7px; height: 3.5px; }
   .quote-crystal { border-radius: 11px; }
 }
+@container quote-flow (max-width: 490px) {
+  .quote-journey > ol { padding-inline: 1px; }
+}
 @container quote-flow (max-width: 456px) {
-  .quote-journey { font-size: 11.5px; padding-inline: 1px; border-radius: 11px; }
+  .quote-journey { font-size: 11.5px; border-radius: 11px; }
   .quote-crystal { border-radius: 9px; }
   .quote-journey li + li::before, .quote-journey li[data-phase] + li::before {
     width: 1px;
@@ -703,7 +711,7 @@
 }
 @media (pointer: coarse) {
   .quote-journey { --hit: 44px; }
-  .quote-crystal { top: 5px; bottom: 5px; }
+  .quote-crystal { top: 6px; bottom: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .quote-journey *, .quote-journey *::before, .quote-journey *::after { transition: none !important; }

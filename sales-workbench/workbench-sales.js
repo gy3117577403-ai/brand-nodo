@@ -162,7 +162,9 @@ function mountQuoteJourney(rail, reduce) {
   function align(animate) {
     if (selected < 0 || !rail.offsetWidth) return;
     const item = rail.children[selected].getBoundingClientRect();
-    const pad = Math.max(1, Math.min(19, (item.width - 86) / 2, item.width * .136));
+    // The 98px desktop step holds an 84px lens. Give space back to the
+    // label on narrow rails, keeping hover and selection on the same edges.
+    const pad = Math.max(1, Math.min((item.width - 80) / 2, 7 + (item.width - 98) * .32));
     const left = nav.getBoundingClientRect().left, box = lens.getBoundingClientRect();
     const offset = item.left - left + pad, width = item.width - 2 * pad;
     const from = box.left - left + (box.width - width) / 2, delta = offset - from;
@@ -170,6 +172,7 @@ function mountQuoteJourney(rail, reduce) {
     land();
     lens.dataset.offset = String(offset);
     rail.style.setProperty("--cell", item.width + "px");
+    rail.style.setProperty("--pad", pad + "px");
     lens.style.width = width + "px";
     const position = (at, sx = 1, sy = 1) => "translate3d(" + at + "px,0,0) scale(" + sx + "," + sy + ")";
     lens.style.transform = position(offset);

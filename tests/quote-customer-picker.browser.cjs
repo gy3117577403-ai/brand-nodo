@@ -292,10 +292,13 @@ async function run() {
         ["产品选型", "价格调整", "报价预览", "内部审核", "报价跟进", "销售合同", "销售订单"]);
       assert.equal(await rail.locator('[aria-current="step"]').innerText(), "产品选型");
       assert(await rail.evaluate(el => {
+        const band = el.getBoundingClientRect();
+        const byline = el.parentElement.querySelector(".quote-byline").getBoundingClientRect();
         const items = [...el.children].map(item => item.getBoundingClientRect());
         const words = [...el.querySelectorAll(".quote-word")].map(word => word.getBoundingClientRect());
         const lens = el.parentElement.querySelector(".quote-crystal").getBoundingClientRect();
-        return items.length === words.length && items.every((item, i) =>
+        return band.width <= 696 && (!byline.width || band.right < byline.left)
+          && items.length === words.length && items.every((item, i) =>
           item.top === items[0].top && words[i].left >= item.left - 1 && words[i].right <= item.right + 1)
           && Math.abs(lens.left + lens.width / 2 - items[0].left - items[0].width / 2) < 1;
       }), "All seven labels and the selected glass should fit on one line");
@@ -304,6 +307,19 @@ async function run() {
       assert.equal(url.searchParams.get("rid"), rid);
     }
     await checkQuote(page);
+    // The quote content column drives the rail. Extra desktop space belongs
+    // between the controls and the owner, never between individual labels.
+    const initialSize = page.viewportSize();
+    for (const width of [1707, 2560]) {
+      await page.setViewportSize({ width, height: 889 });
+      await page.waitForFunction(() => document.querySelector(".quote-crystal").offsetWidth === 84);
+      await checkQuote(page);
+      assert.deepEqual(await page.locator("#sales-output-progress").evaluate(el => [
+        el.offsetWidth, el.offsetHeight, el.firstElementChild.offsetWidth,
+        el.parentElement.querySelector(".quote-crystal").offsetHeight,
+      ]), [696, 34, 98, 28]);
+    }
+    await page.setViewportSize(initialSize);
     const stages = page.locator("#sales-output-progress button");
     const hint = page.locator("#quote-step-tip");
     await stages.first().press("End");
