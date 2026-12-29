@@ -35,6 +35,16 @@ export function ResultName({ text, query="" }: { text:string; query?:string }) {
 
 export type ResultRow={key:string; label:string; content:ReactNode; disabled?:boolean; selected?:boolean};
 
+// Both highlight layers live inside the scrolling list. Measure the actual row so a
+// multi-line customer name or a font/width change never offsets the check mark.
+function highlight(list:HTMLElement, row:HTMLElement|null, layer:"pick"|"hover"){
+  if(row){
+    list.style.setProperty("--"+layer+"-y",row.offsetTop+"px");
+    list.style.setProperty("--"+layer+"-h",row.offsetHeight+"px");
+  }
+  list.toggleAttribute("data-"+layer,!!row);
+}
+
 export function StartSearch({ id, input, label, placeholder, value, change, choose, rows, disabled,
   controls, status, more, resetKey, invalid, loadingMore }: {
   id:string; input:RefObject<HTMLInputElement|null>; label:string; placeholder:string; value:string;
@@ -43,6 +53,8 @@ export function StartSearch({ id, input, label, placeholder, value, change, choo
 }) {
   const [active,focus]=useState("");
   const list=useRef<HTMLDivElement>(null);
+  const options=useRef<HTMLDivElement>(null);
+  const selected=rows.find(row=>row.selected)?.key;
   const listId=id+"-listbox";
   const statusId=useId();
   const activeIndex=rows.findIndex(row=>row.key===active && !row.disabled);
@@ -54,8 +66,25 @@ export function StartSearch({ id, input, label, placeholder, value, change, choo
   useLayoutEffect(()=>{
     if(active) document.getElementById(optionId(active))?.scrollIntoView({block:"nearest"});
   },[active]);
+  useLayoutEffect(()=>{
+    const host=options.current;
+    if(!host || !controls)return;
+    const current=host.querySelector<HTMLElement>('[aria-selected="true"]');
+    const measure=()=>highlight(host,current,"pick");
+    measure();
+    if(!current)return;
+    const viewport=list.current;
+    if(viewport && (current.offsetTop<viewport.scrollTop ||
+        current.offsetTop+current.offsetHeight>viewport.scrollTop+viewport.clientHeight)){
+      viewport.scrollTop=current.offsetTop;
+    }
+    const observer=new ResizeObserver(measure);
+    observer.observe(host);
+    observer.observe(current);
+    return ()=>observer.disconnect();
+  },[selected,resetKey,rows.length,!!controls]);
   return <section className="start-search">
-    <SearchField id={id} ref={input} label={label} clearLabel="清除选择" value={value}
+    <SearchField id={id} ref={input} label={controls?"选择客户":label} aria-label={label} clearLabel="清除选择" value={value}
       aria-invalid={invalid||undefined} aria-describedby={status ? statusId : undefined}
       placeholder={placeholder} disabled={disabled} maxLength={500} autoComplete="off"
       role="combobox" aria-controls={listId} aria-expanded={true} aria-autocomplete="list"
@@ -84,7 +113,12 @@ export function StartSearch({ id, input, label, placeholder, value, change, choo
       if(!loadingMore && el.scrollHeight-el.clientHeight-el.scrollTop<32) more?.();
     }}>
       <Hint.Provider delayDuration={1000} skipDelayDuration={0}>
-        <div id={listId} role="listbox" aria-label={label}>
+        <div id={listId} ref={options} role="listbox" aria-label={label}
+          onPointerOver={e=>{
+            if(controls && e.pointerType==="mouse")
+              highlight(e.currentTarget,(e.target as Element).closest<HTMLElement>(".start-row:enabled"),"hover");
+          }}
+          onPointerLeave={e=>highlight(e.currentTarget,null,"hover")}>
           {rows.map(row=><button key={row.key} type="button" role="option" className="start-row"
             id={optionId(row.key)} tabIndex={-1} aria-selected={!!row.selected} aria-label={row.label}
             disabled={disabled||row.disabled} data-active={active===row.key||undefined}

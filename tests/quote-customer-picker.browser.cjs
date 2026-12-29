@@ -51,6 +51,7 @@ async function run() {
       async function open() {
         await page.goto(createUrl);
         await dialog.getByRole("combobox", { name: "客户名称", exact: true }).waitFor();
+        assert(await dialog.getByText("选择客户", { exact: true }).isVisible());
         // An account with neither recent nor private customers starts with an empty result pane.
         await dialog.locator('#quote-customer-listbox [role="option"], .start-result-status > [role="status"]').first().waitFor();
         assert(await dialog.getByRole("radio", { name: "全新报价", exact: true }).isChecked());
@@ -72,13 +73,22 @@ async function run() {
             results.bottom <= box.bottom + 1 && results.top >= box.top - 1;
         }, undefined, { timeout: 2000 });
         assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "No horizontal overflow");
+        assert(await dialog.getByRole("radio").evaluateAll(radios => {
+          const [fresh, history] = radios.map(el => el.getBoundingClientRect());
+          return radios.length === 2 && Math.abs(fresh.top - history.top) <= 1 && fresh.right <= history.left + 1;
+        }), "Quote methods must fit side by side without overlap: " + name);
         if (shots) await dialog.screenshot({ path: path.join(shots, "quote-picker-" + name + ".png"), animations: "disabled" });
       }
-      async function selected(name) {
+      async function selected(name, query = name) {
         const checked = list.getByRole("option", { selected: true });
         await checked.waitFor();
         assert([name, "新建客户「" + name + "」"].includes(await checked.getAttribute("aria-label")));
-        assert.equal(await input.inputValue(), name);
+        assert.equal(await input.inputValue(), query, "Choosing a row must preserve the search query");
+        assert(await checked.evaluate(row => {
+          const label = row.querySelector(".start-name").getBoundingClientRect();
+          const mark = row.querySelector(".start-customer-icon").getBoundingClientRect();
+          return mark.width > 0 && mark.left >= label.right - 1 && mark.right <= row.getBoundingClientRect().right + 1;
+        }), "The selection mark must fit beside the customer name on the right");
         assert(await submit.isEnabled());
         assert.doesNotMatch(await dialog.innerText(), /KH-\d+|客户 ID|待分配|客户负责人|本单联系人|补充资料|已选客户|同步新客户/);
         assert.equal(await dialog.locator("select").count(), 0);
@@ -132,7 +142,7 @@ async function run() {
     assert.equal(await admin.add.count(), 0);
     await admin.input.fill(contact.code.replace("-", ""));
     await admin.input.press("Enter");
-    await admin.selected(contact.name);
+    await admin.selected(contact.name, contact.code.replace("-", ""));
     await admin.shot("contact");
     await admin.input.fill(repeated.name);
     await admin.dialog.getByText(/同名/).first().waitFor();
@@ -142,7 +152,7 @@ async function run() {
     await admin.shot("namesakes");
     await admin.input.fill(repeated.code);
     await admin.option(repeated.name).click();
-    await admin.selected(repeated.name);
+    await admin.selected(repeated.name, repeated.code);
     for (const term of [removed.name, removed.code]) {
       await admin.input.fill(term);
       await admin.dialog.getByText(/回收站/).first().waitFor();
@@ -313,20 +323,30 @@ async function run() {
     assert.deepEqual(await rows.allInnerTexts(), [ownName]);
     await shot("default");
     await option(ownName).click();
-    await selected(ownName);
+    await selected(ownName, "");
     await option(ownName).click();
+    assert.equal(await list.getByRole("option", { selected: true }).count(), 0);
     assert(await submit.isDisabled(), "A second click should deselect the customer");
     await button("我的客户").click();
     assert.equal(await button("我的客户").getAttribute("aria-pressed"), "true");
     assert.deepEqual((await rows.allInnerTexts()).sort(), [ownName, ...mine.map(c => c.name)].sort());
+    const privateNames = await rows.allInnerTexts();
+    await option(privateNames[0]).click();
+    await selected(privateNames[0], "");
+    await option(privateNames[1]).click();
+    await selected(privateNames[1], "");
+    assert.deepEqual(await rows.allInnerTexts(), privateNames, "Picking another customer must preserve the list and order");
+    assert.equal(await button("我的客户").getAttribute("aria-pressed"), "true");
+    await shot("my-customers");
     await button("最近使用").click();
+    assert(await submit.isDisabled(), "Changing the customer group must clear the previous selection");
     assert.deepEqual(await rows.allInnerTexts(), [ownName]);
     console.log("PASS sales ownership, pinyin search, deselection and independent recent/private groups");
 
     await input.press("ArrowDown");
     assert.equal(await input.getAttribute("aria-activedescendant"), "quote-customer-option-customer-" + mineNew.customerId);
     await input.press("Enter");
-    await selected(ownName);
+    await selected(ownName, "");
     const methods = dialog.getByRole("radiogroup", { name: "报价方式" });
     assert.deepEqual(await methods.getByRole("radio").allTextContents(), ["全新报价", "历史订单报价"],
       "Quote methods must only display their names");
@@ -338,7 +358,7 @@ async function run() {
     assert(await submit.isDisabled(), "The recent customer alone cannot submit a historical order");
     await history.press("ArrowLeft");
     assert(await fresh.isChecked());
-    await selected(ownName);
+    await selected(ownName, "");
     assert.equal(await button("最近使用").getAttribute("aria-pressed"), "true");
     assert.deepEqual(await rows.allInnerTexts(), [ownName]);
     await input.press("Escape");
@@ -357,6 +377,17 @@ async function run() {
     assert.equal(await rows.count(), 801);
     assert.equal(await option(pending.name).count(), 1);
     assert.equal(await button("加载更多").count(), 0);
+    const savedRow = rows.nth(42);
+    const savedName = await savedRow.getAttribute("aria-label");
+    await savedRow.click();
+    await dialog.locator('.nodo-recovery[data-state="saved"]').waitFor({ state: "attached" });
+    await page.goto(createUrl);
+    await selected(savedName, "云岫资料组");
+    assert(await option(savedName).evaluate(row => {
+      const pane = row.closest(".start-results").getBoundingClientRect(), box = row.getBoundingClientRect();
+      return box.top >= pane.top - 1 && box.bottom <= pane.bottom + 1;
+    }), "A restored selection outside the first batch must be in view before submitting");
+    assert(await rows.count() <= 31, "Recovery must not load every previous batch");
     await input.fill("云岫资料组000");
     await option("云岫资料组0001").waitFor();
     assert.equal(await pane.evaluate(el => el.scrollTop), 0, "A new query must reset scroll position");
@@ -364,12 +395,25 @@ async function run() {
     await page.setViewportSize({ width: 390, height: 768 });
     await input.fill("青峦多项目");
     await option(ownName).waitFor();
+    await option(ownName).click();
+    await selected(ownName, "青峦多项目");
+    assert(await option(ownName).locator(".start-name").evaluate(el =>
+      el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
+    ), "The full customer name must wrap at 390px");
     await shot("narrow");
     await button("清除选择").click();
+    assert(await submit.isDisabled(), "Clearing a query must also clear the selected customer");
     assert.equal(await button("最近使用").getAttribute("aria-pressed"), "true");
     assert.equal(await input.inputValue(), "");
     assert(await input.evaluate(el => document.activeElement === el));
     await shot("narrow-default");
+    await history.click();
+    await dialog.getByText("暂无可复用的历史订单", { exact: true }).waitFor();
+    assert(await submit.isDisabled());
+    await shot("narrow-history");
+    await fresh.click();
+    await option(ownName).waitFor();
+    assert.equal(await input.inputValue(), "");
     const newBid = "岚川装配工坊新客户";
     await input.fill(newBid);
     await add.waitFor();

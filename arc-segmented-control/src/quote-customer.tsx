@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useIntakeBackup } from "./draft-recovery";
 import Button from "./arc/button/button";
-import { ArrowRight, Building2, Check, FilePlus2, History, Plus } from "lucide-react";
+import { ArrowRight, Check, Plus } from "lucide-react";
+import { QuoteSwitch, useQuoteGlass } from "./quote-intake-motion";
 import { RadioCards } from "./arc/radio-cards/radio-cards";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { Input } from "./arc/input/input";
@@ -140,8 +141,8 @@ function useCustomerSearch(records:Customer[], recent:string[], owner:string, na
 }
 
 const methods=[
-  {value:"new", icon:<FilePlus2/>, label:"全新报价"},
-  {value:"history", icon:<History/>, label:"历史订单报价"}
+  {value:"new", label:"全新报价"},
+  {value:"history", label:"历史订单报价"}
 ];
 const noIds:string[]=[];
 const customerGroups=[{value:"recent",label:"最近使用"},{value:"mine",label:"我的客户"}];
@@ -151,6 +152,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
   open:boolean; session:Session; options:IntakeOptions; close:()=>void;
 }) {
   const origin=session.opportunity;
+  const {observeForm,...glass}=useQuoteGlass();
   const [inquiryType,setInquiryType]=useState<InquiryType>(origin?.tender ? "投标" : "常规");
   const [bidDeadline,setBidDeadline]=useState(origin?.tender?.deadline ?? "");
   const [bidOpening,setBidOpening]=useState(origin?.tender?.opening ?? "");
@@ -229,19 +231,23 @@ export function QuickQuoteIntake({open, session, options, close}: {
   const available=found.filter(quotable);
   const counts=new Map<string,number>();
   for(const c of available)counts.set(compact(c.name),(counts.get(compact(c.name))??0)+1);
-  const rows:ResultRow[]=available.slice(0,limit).map(c=>({
+  // Recovery restores an ID and a query, not the previous pagination depth.
+  // Include a valid saved selection without rendering hundreds of earlier matches.
+  const visible=available.slice(0,limit);
+  if(!fromOrder && customer && quotable(customer) && !visible.some(c=>c.id===customer.id))
+    visible.unshift(customer);
+  const rows:ResultRow[]=visible.map(c=>({
     key:"customer-"+c.id,label:c.name,selected:picked===c.id,
     disabled:counts.get(compact(c.name))!>1 && !(exact.length===1 && exact[0].id===c.id) && picked!==c.id,
-    content:<><span className="start-customer-icon" aria-hidden="true">
-      {picked===c.id ? <Check size={16} strokeWidth={2.4}/> : <Building2 size={16} strokeWidth={1.7}/>}
-    </span><ResultName text={c.name} query={name}/></>
+    content:<><ResultName text={c.name} query={name}/>
+      {picked===c.id && <span className="start-customer-icon" aria-hidden="true"><Check size={13} strokeWidth={2.5}/></span>}</>
   }));
   if(canCreate){
     const text="新建客户「"+draftName+"」";
     rows.push({key:"new-"+fresh.id,label:text,selected:explicitNew,
-      content:<><span className="start-customer-icon" aria-hidden="true">
-        {explicitNew ? <Check size={16} strokeWidth={2.4}/> : <Plus size={16}/>}
-      </span><ResultName text={text}/></>});
+      content:<><ResultName text={text}/><span className="start-customer-icon" aria-hidden="true">
+        {explicitNew ? <Check size={13} strokeWidth={2.5}/> : <Plus size={16}/>}
+      </span></>});
   }
 
   function change(value:string) {
@@ -312,15 +318,14 @@ export function QuickQuoteIntake({open, session, options, close}: {
       if(fromOrder)setOrder(null);
     } finally {locked.current=false;setSaving(false);}
   }
-  const selectionName=customer?.name??name;
   const issue=error||blockReason;
   const customerStatus=!ready ? !notice && <IntakeProgress label="读取客户"/> :
     !rows.length && !issue && <span role="status">{key?"没有可选客户":section==="recent"?"暂无最近使用的客户":"暂无本人负责的客户"}</span>;
   return <Dialog open={open} onOpenChange={v=>{if(!v)cancel();}}>
-    <DialogContent id="sales-create-dialog" className="arc-workbench-theme quick-quote-intake" title="发起报价" closeLabel="关闭发起报价"
+    <DialogContent {...glass} id="sales-create-dialog" className="arc-workbench-theme quick-quote-intake" title="发起报价" closeLabel="关闭发起报价"
       onOpenAutoFocus={e=>{e.preventDefault();input.current?.focus();}}
       onCloseAutoFocus={e=>{e.preventDefault();if(!completed.current&&session.trigger?.isConnected)session.trigger.focus({preventScroll:true});}}>
-      <form id="sales-create-form" className="quick-quote-form" onSubmit={submit} noValidate
+      <form ref={observeForm} id="sales-create-form" className="quick-quote-form" onSubmit={submit} noValidate
         data-recent-count={suggest?.recent.length} data-method={method}
         onKeyDownCapture={e=>{
           if(e.nativeEvent.isComposing || e.nativeEvent.keyCode===229){e.stopPropagation();return;}
@@ -330,11 +335,13 @@ export function QuickQuoteIntake({open, session, options, close}: {
             e.preventDefault();
           }
         }}>
-        <RadioCards className="start-method" options={methods} aria-label="报价方式" minColumnWidth={186}
-          value={method} disabled={saving} onValueChange={choice=>{
-            setError("");setMethod(choice);
-            requestAnimationFrame(()=>input.current?.focus({preventScroll:true}));
-          }}/>
+        <QuoteSwitch placement="method" second={fromOrder} disabled={saving}>
+          <RadioCards className="start-method" options={methods} aria-label="报价方式" minColumnWidth={85}
+            value={method} disabled={saving} onValueChange={choice=>{
+              setError("");setMethod(choice);
+              requestAnimationFrame(()=>input.current?.focus({preventScroll:true}));
+            }}/>
+        </QuoteSwitch>
         {origin && <div className="quote-link-summary"><span>来源商机</span><strong>{origin.project}</strong></div>}
         {fromOrder ? <OrderPicker input={input} customerId={session.customer?.id}
           customerName={origin?session.customerName:undefined} disabled={saving}
@@ -342,12 +349,12 @@ export function QuickQuoteIntake({open, session, options, close}: {
             setHistory(next);setOrder(item);
             if(next!==history)setError("");
           }}/> :
-          <StartSearch id="quote-customer" input={input} label="客户名称" value={selectionName}
+          <StartSearch id="quote-customer" input={input} label="客户名称" value={name}
             placeholder="搜索或新建客户" change={change} disabled={saving} choose={select}
             rows={rows} resetKey={section+"|"+name} invalid={!!issue} status={customerStatus}
-            controls={!key && <SegmentedControl label="客户范围" className="start-groups"
+            controls={<SegmentedControl label="客户范围" className="start-groups"
               value={section} options={customerGroups.map(g=>({...g,disabled:saving}))}
-              onValueChange={value=>{if(value!==section){change("");setGroup(value);}}}/>}
+              onValueChange={value=>{if(key||value!==section){change("");setGroup(value);}}}/>}
             more={available.length>limit?()=>setLimit(prev=>prev+batchSize):undefined}/>}
         {notice && <p role="alert" className="intake-error">{notice}
           <button type="button" className="customer-text-button" onClick={reload}>重新读取</button></p>}
@@ -361,12 +368,14 @@ export function QuickQuoteIntake({open, session, options, close}: {
         {issue && <p className="intake-error" role="alert">{issue}</p>}
         <div className="quick-quote-actions">
           {backup.notice}
-          <SegmentedControl className="start-kind" label="报价类型" value={inquiryType}
-            options={["常规","投标"].map(value=>({value,label:value+"报价",disabled:saving||!!origin?.tender}))}
-            onValueChange={value=>{setError("");setInquiryType(value==="投标"?"投标":"常规");}}/>
+          <QuoteSwitch placement="kind" second={inquiryType==="投标"} disabled={saving||!!origin?.tender}>
+            <SegmentedControl className="start-kind" label="报价类型" fullWidth value={inquiryType}
+              options={["常规","投标"].map(value=>({value,label:value+"报价",disabled:saving||!!origin?.tender}))}
+              onValueChange={value=>{setError("");setInquiryType(value==="投标"?"投标":"常规");}}/>
+          </QuoteSwitch>
           {saving && <IntakeProgress label="创建报价"/>}
           <Button type="submit" variant="primary" disabled={!canSubmit} loading={saving} aria-keyshortcuts="Control+Enter Meta+Enter">
-            开始报价<ArrowRight size={16} aria-hidden/>
+            开始报价<ArrowRight size={15} strokeWidth={1.75} aria-hidden/>
           </Button>
         </div>
       </form>
